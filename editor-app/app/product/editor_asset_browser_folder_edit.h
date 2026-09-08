@@ -23,25 +23,25 @@ class SceneWorld;
 
 namespace duct::editor {
 
-inline constexpr std::string_view kEditorAssetBrowserNewFolderLabel = "New Folder";
-inline constexpr std::string_view kEditorAssetBrowserPreparingFolderDeletion =
+inline constexpr std::string_view kAssetBrowserNewFolderLabel = "New Folder";
+inline constexpr std::string_view kAssetBrowserPreparingFolderDeletion =
     "Preparing folder deletion...";
-inline constexpr std::string_view kEditorAssetBrowserApplyingAssetOperation =
+inline constexpr std::string_view kAssetBrowserApplyingAssetOperation =
     "Applying asset operation...";
-inline constexpr std::string_view kEditorAssetBrowserCatalogRefreshFailed =
+inline constexpr std::string_view kAssetBrowserCatalogRefreshFailed =
     "operation completed, catalog refresh failed";
 
-enum class EditorAssetBrowserFolderEditKind : std::uint8_t {
+enum class AssetBrowserFolderEditKind : std::uint8_t {
     Created,
     Existing,
 };
 
-struct EditorAssetBrowserFolderEdit {
+struct AssetBrowserFolderEdit {
     std::string folderId{};
     std::string parentFolderId{};
     std::string previousName{};
     std::string draft{};
-    EditorAssetBrowserFolderEditKind kind = EditorAssetBrowserFolderEditKind::Created;
+    AssetBrowserFolderEditKind kind = AssetBrowserFolderEditKind::Created;
     bool awaitingCatalog = false;
     bool focusRequested = false;
     std::uint64_t sessionEpoch = 0;
@@ -56,17 +56,17 @@ struct EditorAssetBrowserFolderEdit {
 [[nodiscard]] auto ContentRelativeFolderPath(std::string_view folderId)
     -> Result<std::filesystem::path>;
 
-[[nodiscard]] auto SiblingFolderLabels(const EditorAssetBrowserCatalog& catalog,
+[[nodiscard]] auto SiblingFolderLabels(const AssetBrowserCatalog& catalog,
                                        std::string_view parentFolderId)
     -> std::vector<std::string_view>;
 
-[[nodiscard]] auto CatalogHasFolder(const EditorAssetBrowserCatalog& catalog,
+[[nodiscard]] auto CatalogHasFolder(const AssetBrowserCatalog& catalog,
                                     std::string_view folderId) noexcept -> bool;
 
-[[nodiscard]] auto FolderLabel(const EditorAssetBrowserCatalog& catalog, std::string_view folderId)
+[[nodiscard]] auto FolderLabel(const AssetBrowserCatalog& catalog, std::string_view folderId)
     -> Result<std::string_view>;
 
-enum class EditorAssetPathDialogPhase : std::uint8_t {
+enum class AssetPathDialogPhase : std::uint8_t {
     Ready,
     Preparing,
     Executing,
@@ -75,8 +75,8 @@ enum class EditorAssetPathDialogPhase : std::uint8_t {
     Completed,
 };
 
-struct EditorAssetPathDialogStatus {
-    EditorAssetPathDialogPhase phase = EditorAssetPathDialogPhase::Ready;
+struct AssetPathDialogStatus {
+    AssetPathDialogPhase phase = AssetPathDialogPhase::Ready;
     std::string listing{};
     std::string error{};
     std::string status{};
@@ -87,38 +87,38 @@ struct EditorAssetPathDialogStatus {
     std::uint64_t previewRequestId = 0;
 };
 
-struct EditorFolderTrashConfirmation {
+struct FolderTrashConfirmation {
     std::string folderId{};
-    EditorAssetPathDialogStatus dialog{};
+    AssetPathDialogStatus dialog{};
 };
 
-[[nodiscard]] auto FormatFolderTrashConfirmation(const EditorFolderTrashPreview& preview)
+[[nodiscard]] auto FormatFolderTrashConfirmation(const FolderTrashPreview& preview)
     -> std::string;
 
-[[nodiscard]] auto FormatCatalogRefreshFailed(const EditorAssetOperationReceipt& receipt)
+[[nodiscard]] auto FormatCatalogRefreshFailed(const AssetOperationReceipt& receipt)
     -> std::string;
 
-[[nodiscard]] auto PrepareFolderTrashConfirmation(EditorProjectAssets& assets,
+[[nodiscard]] auto PrepareFolderTrashConfirmation(ProjectAssets& assets,
                                                   std::string_view folderId,
                                                   const scene::SceneWorld& scene,
                                                   core::TypeRegistry& types,
                                                   const std::filesystem::path& activeSceneSource)
-    -> Result<EditorFolderTrashConfirmation>;
+    -> Result<FolderTrashConfirmation>;
 
 [[nodiscard]] auto PublishFolderTrashPreview(
-    EditorAssetPathDialogStatus& dialog,
-    const std::optional<EditorFolderTrashPreviewResult>& preview) -> bool;
+    AssetPathDialogStatus& dialog,
+    const std::optional<FolderTrashPreviewResult>& preview) -> bool;
 
-void ApplyAssetOperationReceipt(EditorAssetPathDialogStatus& dialog,
-                                const EditorAssetOperationReceipt& receipt,
+void ApplyAssetOperationReceipt(AssetPathDialogStatus& dialog,
+                                const AssetOperationReceipt& receipt,
                                 std::string_view diagnostic);
 
-void ApplyAssetOperationFailure(EditorAssetPathDialogStatus& dialog, const Error& error);
+void ApplyAssetOperationFailure(AssetPathDialogStatus& dialog, const Error& error);
 
-[[nodiscard]] auto AssetPathDialogBusy(const EditorAssetPathDialogStatus& dialog) noexcept -> bool;
+[[nodiscard]] auto AssetPathDialogBusy(const AssetPathDialogStatus& dialog) noexcept -> bool;
 
-[[nodiscard]] auto AssetPathDialogPrimaryLabel(EditorAssetBrowserAction action,
-                                               const EditorAssetPathDialogStatus& dialog)
+[[nodiscard]] auto AssetPathDialogPrimaryLabel(AssetBrowserAction action,
+                                               const AssetPathDialogStatus& dialog)
     -> std::string_view;
 
 } // namespace duct::editor

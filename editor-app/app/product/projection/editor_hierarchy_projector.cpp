@@ -34,8 +34,8 @@ struct EntityRecord {
 
 } // namespace
 
-auto ValidateEditorHierarchyUiState(const EditorHierarchyUiState& state) -> Result<void> {
-    if (state.activeTab != EditorSceneHierarchyTab::Scene || !std::isfinite(state.scrollOffset) ||
+auto ValidateHierarchyUiState(const HierarchyUiState& state) -> Result<void> {
+    if (state.activeTab != SceneHierarchyTab::Scene || !std::isfinite(state.scrollOffset) ||
         state.scrollOffset < 0.0F) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
@@ -51,25 +51,25 @@ auto ValidateEditorHierarchyUiState(const EditorHierarchyUiState& state) -> Resu
     return Result<void>::Ok();
 }
 
-auto EditorHierarchyProjection::Project(const EditorHierarchyProjectorInput& input)
-    -> Result<EditorHierarchyProjection> {
+auto HierarchyProjection::Project(const HierarchyProjectorInput& input)
+    -> Result<HierarchyProjection> {
     if (input.sceneWorld == nullptr || input.uiState == nullptr || input.frame.frameSerial == 0 ||
         input.frame.activeDocumentName.empty()) {
-        return Result<EditorHierarchyProjection>::Err(
+        return Result<HierarchyProjection>::Err(
             ErrorCode::InvalidData,
             "Hierarchy projection requires a live scene, frame, document, and UI state",
             ErrorSubsystem::Editor);
     }
     if (input.capabilities.layers || input.capabilities.selectionSets ||
         input.capabilities.visibility || input.capabilities.locking) {
-        return Result<EditorHierarchyProjection>::Err(
+        return Result<HierarchyProjection>::Err(
             ErrorCode::InvalidData,
             "Hierarchy capability was enabled without a product backend implementation",
             ErrorSubsystem::Editor);
     }
-    DUCT_TRY(ValidateEditorHierarchyUiState(*input.uiState));
+    DUCT_TRY(ValidateHierarchyUiState(*input.uiState));
 
-    EditorHierarchyProjection projection;
+    HierarchyProjection projection;
     projection.activeTab_ = input.uiState->activeTab;
     projection.tabEnabled_ = {true, input.capabilities.layers, input.capabilities.selectionSets};
     projection.filter_ = input.uiState->filter;
@@ -91,17 +91,17 @@ auto EditorHierarchyProjection::Project(const EditorHierarchyProjectorInput& inp
     idsByHandle.reserve(entities.size());
     for (const EntityRecord& entity : entities) {
         if (!idsByHandle.emplace(entity.handle, entity.id).second) {
-            return Result<EditorHierarchyProjection>::Err(
+            return Result<HierarchyProjection>::Err(
                 ErrorCode::InvalidData, "Hierarchy projection encountered duplicate entities",
                 ErrorSubsystem::Editor);
         }
     }
 
     projection.rowStorage_.push_back({
-        .key = EditorUiKey{1},
-        .address = {.kind = EditorHierarchyAddressKind::SceneRoot},
+        .key = UiKey{1},
+        .address = {.kind = HierarchyAddressKind::SceneRoot},
         .label = std::string(input.frame.activeDocumentName),
-        .kind = EditorSceneHierarchyRowKind::SceneRoot,
+        .kind = SceneHierarchyRowKind::SceneRoot,
         .expandable = !entities.empty(),
         .expanded = !entities.empty() && input.uiState->sceneRootExpanded,
         .selectable = false,
@@ -116,7 +116,7 @@ auto EditorHierarchyProjection::Project(const EditorHierarchyProjectorInput& inp
             continue;
         }
         if (!idsByHandle.contains(*parent)) {
-            return Result<EditorHierarchyProjection>::Err(
+            return Result<HierarchyProjection>::Err(
                 ErrorCode::InvalidData,
                 "Hierarchy projection encountered a parent without persistent scene identity",
                 ErrorSubsystem::Editor);
@@ -152,11 +152,11 @@ auto EditorHierarchyProjection::Project(const EditorHierarchyProjectorInput& inp
             label = FallbackEntityLabel(record.id);
         }
         projection.rowStorage_.push_back({
-            .key = EditorUiKey{nextKey++},
-            .address = {.kind = EditorHierarchyAddressKind::Entity, .entity = record.id},
+            .key = UiKey{nextKey++},
+            .address = {.kind = HierarchyAddressKind::Entity, .entity = record.id},
             .label = std::move(label),
             .depth = depth,
-            .kind = EditorSceneHierarchyRowKind::Object,
+            .kind = SceneHierarchyRowKind::Object,
             .expandable = !children.empty(),
             .expanded = !children.empty() && !input.uiState->collapsedEntities.contains(record.id),
             .selected =
@@ -176,26 +176,26 @@ auto EditorHierarchyProjection::Project(const EditorHierarchyProjectorInput& inp
         DUCT_TRY(appendEntity(root, 1));
     }
     if (visited.size() != entities.size()) {
-        return Result<EditorHierarchyProjection>::Err(
+        return Result<HierarchyProjection>::Err(
             ErrorCode::InvalidData,
             "Hierarchy projection found entities disconnected by an invalid hierarchy",
             ErrorSubsystem::Editor);
     }
 
     projection.RebuildViews();
-    DUCT_TRY(ValidateEditorSceneHierarchyModel(projection.model_));
-    return Result<EditorHierarchyProjection>::Ok(std::move(projection));
+    DUCT_TRY(ValidateSceneHierarchyModel(projection.model_));
+    return Result<HierarchyProjection>::Ok(std::move(projection));
 }
 
-EditorHierarchyProjection::EditorHierarchyProjection(EditorHierarchyProjection&& other) noexcept
+HierarchyProjection::HierarchyProjection(HierarchyProjection&& other) noexcept
     : activeTab_(other.activeTab_), tabEnabled_(other.tabEnabled_),
       filter_(std::move(other.filter_)), scrollOffset_(other.scrollOffset_),
       rowStorage_(std::move(other.rowStorage_)) {
     RebuildViews();
 }
 
-auto EditorHierarchyProjection::operator=(EditorHierarchyProjection&& other) noexcept
-    -> EditorHierarchyProjection& {
+auto HierarchyProjection::operator=(HierarchyProjection&& other) noexcept
+    -> HierarchyProjection& {
     if (this == &other) {
         return *this;
     }
@@ -208,7 +208,7 @@ auto EditorHierarchyProjection::operator=(EditorHierarchyProjection&& other) noe
     return *this;
 }
 
-void EditorHierarchyProjection::RebuildViews() {
+void HierarchyProjection::RebuildViews() {
     rows_.clear();
     rows_.reserve(rowStorage_.size());
     for (const RowStorage& row : rowStorage_) {
@@ -234,19 +234,19 @@ void EditorHierarchyProjection::RebuildViews() {
               .scrollOffset = scrollOffset_};
 }
 
-auto EditorHierarchyProjection::Model() const noexcept -> const EditorSceneHierarchyModel& {
+auto HierarchyProjection::Model() const noexcept -> const SceneHierarchyModel& {
     return model_;
 }
 
-auto EditorHierarchyProjection::Resolve(EditorUiKey key) const -> Result<EditorHierarchyAddress> {
+auto HierarchyProjection::Resolve(UiKey key) const -> Result<HierarchyAddress> {
     const auto found = std::find_if(rowStorage_.begin(), rowStorage_.end(),
                                     [key](const RowStorage& row) { return row.key == key; });
     if (found == rowStorage_.end()) {
-        return Result<EditorHierarchyAddress>::Err(ErrorCode::InvalidData,
+        return Result<HierarchyAddress>::Err(ErrorCode::InvalidData,
                                                    "Hierarchy intent references an unknown UI key",
                                                    ErrorSubsystem::Editor);
     }
-    return Result<EditorHierarchyAddress>::Ok(found->address);
+    return Result<HierarchyAddress>::Ok(found->address);
 }
 
 } // namespace duct::editor

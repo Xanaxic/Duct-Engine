@@ -13,7 +13,7 @@ SetTransformCommand::SetTransformCommand(core::SceneEntityId entityId, scene::Tr
                                          scene::Transform after)
     : entityId_(entityId), before_(before), after_(after) {}
 
-auto SetTransformCommand::WriteTransform(editor_framework::IEditorCommandContext& ctx,
+auto SetTransformCommand::WriteTransform(editor_framework::ICommandContext& ctx,
                                          const scene::Transform& transform) -> Result<void> {
     auto* sceneCtx = dynamic_cast<SceneCommandContext*>(&ctx);
     if (sceneCtx == nullptr) {
@@ -46,11 +46,11 @@ auto SetTransformCommand::WriteTransform(editor_framework::IEditorCommandContext
     return Result<void>::Ok();
 }
 
-auto SetTransformCommand::Apply(editor_framework::IEditorCommandContext& ctx) -> Result<void> {
+auto SetTransformCommand::Apply(editor_framework::ICommandContext& ctx) -> Result<void> {
     return WriteTransform(ctx, after_);
 }
 
-auto SetTransformCommand::Revert(editor_framework::IEditorCommandContext& ctx) -> Result<void> {
+auto SetTransformCommand::Revert(editor_framework::ICommandContext& ctx) -> Result<void> {
     return WriteTransform(ctx, before_);
 }
 

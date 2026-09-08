@@ -10,7 +10,7 @@ reported separately
   一致性和 owner-local 故障恢复。
 
 自动 unit/integration/checker/soak 由实现者在提交前统一执行。人工验收不替代自动验证，也不要求修改
-仓库源码。正式 Editor 当前通过 `EditorProductUiHost` 强制使用 `MultiViewportPolicy::Required`，并已接通
+仓库源码。正式 Editor 当前通过 `ProductUiHost` 强制使用 `MultiViewportPolicy::Required`，并已接通
 managed Floating Tool Window、Pane detach/redock、custom Chrome、placement 与 supplemental
 presentation 生命周期。Project Manager 仍保持 `Disabled`；engine-only `multi_window_lab` 继续作为底层
 双 backend gate，但不能替代正式 Editor 的产品人工验收。
@@ -677,7 +677,7 @@ M1-08 等待真实 100%/200% DPI 双显示器环境，不得把 scripted soak、
 | H1 自动 contract | §12 记录的 Windows build、CTest 及定向 GPU/Shader 结果 | 使用各条记录中的日期、日志与修复 commit；本次纯文档修改未重跑 |
 | H2 engine-only lab | §7--§10 记录的双 backend scripted/manual、fault injection、detach/redock 与 resize 结果 | 只验收 foundation/lab；M1-08 的 200% DPI 双显示器仍为 `Not run` |
 | H3 Editor product / S1 | §11 的 Vulkan/D3D12 × Project Manager/CLI 四入口通过；S1-11 startup cancellation 通过 | 只证明 Splash → Workspace；S1-03、S1-12 与完整 S1-09 仍未全项签收 |
-| H3 Editor product / multi-window | v0 wired；当前机器交互通过 | `EditorProductUiHost` 强制 Required；Workspace Floating Tool Window 已接通；完整硬件矩阵仍未认证 |
+| H3 Editor product / multi-window | v0 wired；当前机器交互通过 | `ProductUiHost` 强制 Required；Workspace Floating Tool Window 已接通；完整硬件矩阵仍未认证 |
 
 因此，当前可以声明“startup product handoff 与 Floating Tool Window v0 已进入正式 Editor 产品路径，
 且当前机器交互通过”；不能声明“所有 backend / DPI / 显示器组合已认证”。后续平台认证仍必须按本手册

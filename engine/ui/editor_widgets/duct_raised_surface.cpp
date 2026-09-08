@@ -21,7 +21,7 @@ namespace {
 constexpr std::uint8_t kInsetBorderAlpha = 96;
 constexpr float kInsetBorderThickness = 1.0F;
 
-[[nodiscard]] auto ValidateDesc(const DuctRaisedSurfaceDesc& desc) -> Result<void> {
+[[nodiscard]] auto ValidateDesc(const RaisedSurfaceDesc& desc) -> Result<void> {
     if (!dgui::IsFiniteNonEmptyRect(desc.rect) || !std::isfinite(desc.rounding) ||
         desc.rounding < 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -31,7 +31,7 @@ constexpr float kInsetBorderThickness = 1.0F;
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ValidateDesc(const DuctInsetSurfaceDesc& desc) -> Result<void> {
+[[nodiscard]] auto ValidateDesc(const InsetSurfaceDesc& desc) -> Result<void> {
     if (!dgui::IsFiniteNonEmptyRect(desc.rect) || !std::isfinite(desc.rounding) ||
         desc.rounding < 0.0F || !std::isfinite(desc.scale.Value()) || desc.scale.Value() <= 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -43,7 +43,7 @@ constexpr float kInsetBorderThickness = 1.0F;
 
 } // namespace
 
-auto DrawDuctRaisedSurface(dgui::DguiCanvas& canvas, const DuctRaisedSurfaceDesc& desc)
+auto DrawRaisedSurface(dgui::Canvas& canvas, const RaisedSurfaceDesc& desc)
     -> Result<void> {
     auto valid = ValidateDesc(desc);
     if (valid.IsErr()) {
@@ -67,13 +67,13 @@ auto DrawDuctRaisedSurface(dgui::DguiCanvas& canvas, const DuctRaisedSurfaceDesc
     int bottomDelta = -7;
     int rightDelta = -5;
     int centerDelta = 0;
-    if (desc.state == DuctRaisedSurfaceState::Hovered) {
+    if (desc.state == RaisedSurfaceState::Hovered) {
         topDelta = 8;
         leftDelta = 4;
         bottomDelta = -6;
         rightDelta = -4;
         centerDelta = 1;
-    } else if (desc.state == DuctRaisedSurfaceState::Pressed) {
+    } else if (desc.state == RaisedSurfaceState::Pressed) {
         topDelta = -6;
         leftDelta = -4;
         bottomDelta = 5;
@@ -95,14 +95,14 @@ auto DrawDuctRaisedSurface(dgui::DguiCanvas& canvas, const DuctRaisedSurfaceDesc
     const float bottom = std::ceil(desc.rect.max.y) - 0.5F;
     const float cornerInset = std::max(1.0F, desc.rounding);
     const std::array edges{
-        std::pair{dgui::DguiVec2{left + cornerInset, top},
-                  dgui::DguiVec2{right - cornerInset, top}},
-        std::pair{dgui::DguiVec2{left, top + cornerInset},
-                  dgui::DguiVec2{left, bottom - cornerInset}},
-        std::pair{dgui::DguiVec2{left + cornerInset, bottom},
-                  dgui::DguiVec2{right - cornerInset, bottom}},
-        std::pair{dgui::DguiVec2{right, top + cornerInset},
-                  dgui::DguiVec2{right, bottom - cornerInset}},
+        std::pair{dgui::Vec2{left + cornerInset, top},
+                  dgui::Vec2{right - cornerInset, top}},
+        std::pair{dgui::Vec2{left, top + cornerInset},
+                  dgui::Vec2{left, bottom - cornerInset}},
+        std::pair{dgui::Vec2{left + cornerInset, bottom},
+                  dgui::Vec2{right - cornerInset, bottom}},
+        std::pair{dgui::Vec2{right, top + cornerInset},
+                  dgui::Vec2{right, bottom - cornerInset}},
     };
     const std::array deltas{topDelta, leftDelta, bottomDelta, rightDelta};
     for (std::size_t index = 0; index < edges.size(); ++index) {
@@ -113,7 +113,7 @@ auto DrawDuctRaisedSurface(dgui::DguiCanvas& canvas, const DuctRaisedSurfaceDesc
         }
     }
 
-    if (desc.state != DuctRaisedSurfaceState::Pressed) {
+    if (desc.state != RaisedSurfaceState::Pressed) {
         const float shadowY = std::ceil(desc.rect.max.y) + 0.5F;
         auto shadow = canvas.AddLine({left + cornerInset, shadowY}, {right - cornerInset, shadowY},
                                      dgui::MakeSrgbDeltaOverlay(desc.baseColor, -4), 1.0F);
@@ -124,8 +124,8 @@ auto DrawDuctRaisedSurface(dgui::DguiCanvas& canvas, const DuctRaisedSurfaceDesc
     return Result<void>::Ok();
 }
 
-auto DrawDuctInsetSurface(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                          const DuctInsetSurfaceDesc& desc) -> Result<void> {
+auto DrawInsetSurface(const dgui::Context& context, dgui::Canvas& canvas,
+                          const InsetSurfaceDesc& desc) -> Result<void> {
     auto valid = ValidateDesc(desc);
     if (valid.IsErr()) {
         return valid;

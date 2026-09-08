@@ -33,18 +33,18 @@ class ResourceRegistry;
 } // namespace duct::resource
 
 namespace duct::editor_framework {
-class EditorDocumentRegistry;
+class DocumentRegistry;
 }
 
 namespace duct::editor {
 
-struct EditorMeshPlacementAssets {
+struct MeshPlacementAssets {
     core::AssetId meshId;
     core::AssetId materialId;
     std::string name;
 };
 
-struct EditorProjectAssetSnapshot {
+struct ProjectAssetSnapshot {
     core::ProjectId projectId{};
     std::uint64_t sessionEpoch = 0;
     std::uint64_t revision = 0;
@@ -52,33 +52,33 @@ struct EditorProjectAssetSnapshot {
     std::vector<core::AssetId> reloadRequired;
 };
 
-struct EditorFolderTrashPreviewEntry {
+struct FolderTrashPreviewEntry {
     core::AssetId sourceId{};
     std::string sourcePath;
     std::string typeName;
 };
 
-struct EditorFolderTrashPreview {
+struct FolderTrashPreview {
     std::string folderName;
-    std::vector<EditorFolderTrashPreviewEntry> entries;
+    std::vector<FolderTrashPreviewEntry> entries;
 };
 
-struct EditorFolderTrashPreviewResult {
+struct FolderTrashPreviewResult {
     std::uint64_t requestId = 0;
     std::uint64_t sessionEpoch = 0;
-    std::optional<EditorFolderTrashPreview> preview;
+    std::optional<FolderTrashPreview> preview;
     std::string error;
 };
 
-enum class EditorAssetCommitState { NotCommitted, Committed, RecoveryRequired };
-enum class EditorAssetCatalogState { Pending, Published, Failed };
-enum class EditorAssetWriteAdmission { Healthy, RecoveryRequired, Recovering };
+enum class AssetCommitState { NotCommitted, Committed, RecoveryRequired };
+enum class AssetCatalogState { Pending, Published, Failed };
+enum class AssetWriteAdmission { Healthy, RecoveryRequired, Recovering };
 
-struct EditorAssetOperationReceipt {
+struct AssetOperationReceipt {
     std::uint64_t operationId = 0;
     std::uint64_t sessionEpoch = 0;
-    EditorAssetCommitState commitState = EditorAssetCommitState::NotCommitted;
-    EditorAssetCatalogState catalogState = EditorAssetCatalogState::Pending;
+    AssetCommitState commitState = AssetCommitState::NotCommitted;
+    AssetCatalogState catalogState = AssetCatalogState::Pending;
     bool terminal = false;
     std::string writeDiagnostic{};
     std::string catalogDiagnostic{};
@@ -87,16 +87,16 @@ struct EditorAssetOperationReceipt {
 };
 
 // Owner-thread API. Workers retain only an owned request and a cancellable result mailbox.
-class EditorProjectAssets final {
+class ProjectAssets final {
   public:
-    EditorProjectAssets() = default;
-    ~EditorProjectAssets();
-    EditorProjectAssets(const EditorProjectAssets&) = delete;
-    auto operator=(const EditorProjectAssets&) -> EditorProjectAssets& = delete;
+    ProjectAssets() = default;
+    ~ProjectAssets();
+    ProjectAssets(const ProjectAssets&) = delete;
+    auto operator=(const ProjectAssets&) -> ProjectAssets& = delete;
 
     [[nodiscard]] auto Open(const config::Project& project, jobs::JobSystem& jobs,
                             resource::AssetRegistry* registry = nullptr, io::VFS* vfs = nullptr,
-                            editor_framework::EditorDocumentRegistry* documents = nullptr)
+                            editor_framework::DocumentRegistry* documents = nullptr)
         -> Result<void>;
     [[nodiscard]] auto Refresh() -> Result<void>;
     [[nodiscard]] auto ValidateWriteAdmission() const -> Result<void>;
@@ -118,9 +118,9 @@ class EditorProjectAssets final {
         const std::function<void(asset_database::ProjectAssetCommitStage, std::size_t)>& observe =
             {}) -> Result<void>;
     [[nodiscard]] auto RegisterAuthoredSource(const std::filesystem::path& source) -> Result<void>;
-    [[nodiscard]] auto PrepareMeshPlacement(const EditorAssetDragPayload& payload,
+    [[nodiscard]] auto PrepareMeshPlacement(const AssetDragPayload& payload,
                                             resource::ResourceRegistry& resources)
-        -> Result<EditorMeshPlacementAssets>;
+        -> Result<MeshPlacementAssets>;
     [[nodiscard]] auto Trash(std::string_view stableId, const scene::SceneWorld& scene,
                              core::TypeRegistry& types) -> Result<void>;
     [[nodiscard]] auto PreviewTrashFolder(const std::filesystem::path& contentRelativeFolder,
@@ -129,7 +129,7 @@ class EditorProjectAssets final {
         -> Result<std::uint64_t>;
     void CancelTrashPreview(std::uint64_t requestId) noexcept;
     [[nodiscard]] auto TrashPreview() const noexcept
-        -> const std::optional<EditorFolderTrashPreviewResult>& { return trashPreview_; }
+        -> const std::optional<FolderTrashPreviewResult>& { return trashPreview_; }
     [[nodiscard]] auto TrashFolder(const std::filesystem::path& contentRelativeFolder,
                                    const scene::SceneWorld& scene, core::TypeRegistry& types,
                                    const std::filesystem::path& activeSceneSource = {})
@@ -144,14 +144,14 @@ class EditorProjectAssets final {
     [[nodiscard]] auto Poll() -> Result<void>;
     void Close() noexcept;
     [[nodiscard]] auto Snapshot() const noexcept
-        -> const std::shared_ptr<const EditorProjectAssetSnapshot>& {
+        -> const std::shared_ptr<const ProjectAssetSnapshot>& {
         return snapshot_;
     }
     [[nodiscard]] auto Diagnostic() const noexcept -> std::string_view { return diagnostic_; }
-    [[nodiscard]] auto OperationReceipt() const noexcept -> const EditorAssetOperationReceipt& {
+    [[nodiscard]] auto OperationReceipt() const noexcept -> const AssetOperationReceipt& {
         return receipt_;
     }
-    [[nodiscard]] auto WriteAdmission() const noexcept -> EditorAssetWriteAdmission {
+    [[nodiscard]] auto WriteAdmission() const noexcept -> AssetWriteAdmission {
         return writeAdmission_;
     }
     [[nodiscard]] auto IsOpen() const noexcept -> bool { return project_.has_value(); }
@@ -171,7 +171,7 @@ class EditorProjectAssets final {
         -> Result<asset_database::ProjectAssetRecord>;
     [[nodiscard]] auto
     SubmitWrite(std::function<Result<std::string>(const std::atomic_bool&)> write) -> Result<void>;
-    [[nodiscard]] auto AdoptCatalog(EditorProjectAssetSnapshot& snapshot) -> Result<void>;
+    [[nodiscard]] auto AdoptCatalog(ProjectAssetSnapshot& snapshot) -> Result<void>;
     [[nodiscard]] auto ValidateFolderTrashDocuments(const std::filesystem::path& folder) const
         -> Result<void>;
     [[nodiscard]] auto CollectFolderRenameDocuments(const std::filesystem::path& folder,
@@ -179,8 +179,8 @@ class EditorProjectAssets final {
         -> Result<void>;
     [[nodiscard]] auto ApplyPendingFolderRelocation() -> Result<void>;
     struct FolderDocumentRelocation {
-        editor_framework::EditorDocumentInstanceId handle{};
-        editor_framework::EditorDocumentId previousId{};
+        editor_framework::DocumentInstanceId handle{};
+        editor_framework::DocumentId previousId{};
         std::filesystem::path nextAbsolute{};
         std::filesystem::path nextProjectRelative{};
         std::string revision{};
@@ -188,7 +188,7 @@ class EditorProjectAssets final {
     std::vector<FolderDocumentRelocation> pendingDocumentRelocations_{};
     std::filesystem::path pendingDefaultScene_{};
     bool pendingFolderRelocation_ = false;
-    editor_framework::EditorDocumentRegistry* documents_ = nullptr;
+    editor_framework::DocumentRegistry* documents_ = nullptr;
     bool sceneMutationBlocked_ = false;
     resource::AssetRegistry* registry_ = nullptr;
     io::VFS* vfs_ = nullptr;
@@ -200,14 +200,14 @@ class EditorProjectAssets final {
     jobs::JobCounter counter_{};
     jobs::JobSystem* jobs_ = nullptr;
     std::optional<config::Project> project_{};
-    std::shared_ptr<const EditorProjectAssetSnapshot> snapshot_{};
+    std::shared_ptr<const ProjectAssetSnapshot> snapshot_{};
     std::uint64_t epoch_ = 0;
     std::uint64_t revision_ = 0;
     std::string diagnostic_{"Asset Browser requires an open project."};
     std::uint64_t nextOperationId_ = 1;
-    EditorAssetOperationReceipt receipt_;
-    EditorAssetWriteAdmission writeAdmission_ = EditorAssetWriteAdmission::Healthy;
-    std::optional<EditorFolderTrashPreviewResult> trashPreview_;
+    AssetOperationReceipt receipt_;
+    AssetWriteAdmission writeAdmission_ = AssetWriteAdmission::Healthy;
+    std::optional<FolderTrashPreviewResult> trashPreview_;
 };
 
 } // namespace duct::editor

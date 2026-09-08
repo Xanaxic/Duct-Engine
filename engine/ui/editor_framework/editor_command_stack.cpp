@@ -11,7 +11,7 @@
 
 namespace duct::editor_framework {
 
-auto EditorCommandStack::BeginMergeGesture(EditorCommandMergeKey mergeKey) -> Result<void> {
+auto CommandStack::BeginMergeGesture(CommandMergeKey mergeKey) -> Result<void> {
     if (!mergeKey.IsActive()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Editor command merge gesture requires a non-zero key",
@@ -36,7 +36,7 @@ auto EditorCommandStack::BeginMergeGesture(EditorCommandMergeKey mergeKey) -> Re
     return Result<void>::Ok();
 }
 
-auto EditorCommandStack::CommitMergeGesture(EditorCommandMergeKey mergeKey) -> Result<void> {
+auto CommandStack::CommitMergeGesture(CommandMergeKey mergeKey) -> Result<void> {
     if (!activeMergeGesture_.has_value() ||
         activeMergeGesture_->key.gestureId != mergeKey.gestureId) {
         return Result<void>::Err(ErrorCode::InvalidState,
@@ -53,8 +53,8 @@ auto EditorCommandStack::CommitMergeGesture(EditorCommandMergeKey mergeKey) -> R
     return Result<void>::Ok();
 }
 
-auto EditorCommandStack::CancelMergeGesture(EditorCommandMergeKey mergeKey,
-                                            IEditorCommandContext& ctx) -> Result<void> {
+auto CommandStack::CancelMergeGesture(CommandMergeKey mergeKey,
+                                            ICommandContext& ctx) -> Result<void> {
     if (!activeMergeGesture_.has_value() ||
         activeMergeGesture_->key.gestureId != mergeKey.gestureId) {
         return Result<void>::Err(ErrorCode::InvalidState,
@@ -85,17 +85,17 @@ auto EditorCommandStack::CancelMergeGesture(EditorCommandMergeKey mergeKey,
     return Result<void>::Ok();
 }
 
-auto EditorCommandStack::IsMergeGestureActive() const noexcept -> bool {
+auto CommandStack::IsMergeGestureActive() const noexcept -> bool {
     return activeMergeGesture_.has_value();
 }
 
-auto EditorCommandStack::Execute(std::unique_ptr<IEditorCommand> command,
-                                 IEditorCommandContext& ctx) -> Result<void> {
-    return Execute(std::move(command), ctx, EditorCommandMergeKey{});
+auto CommandStack::Execute(std::unique_ptr<ICommand> command,
+                                 ICommandContext& ctx) -> Result<void> {
+    return Execute(std::move(command), ctx, CommandMergeKey{});
 }
 
-auto EditorCommandStack::Execute(std::unique_ptr<IEditorCommand> command,
-                                 IEditorCommandContext& ctx, EditorCommandMergeKey mergeKey)
+auto CommandStack::Execute(std::unique_ptr<ICommand> command,
+                                 ICommandContext& ctx, CommandMergeKey mergeKey)
     -> Result<void> {
     if (!command) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -136,7 +136,7 @@ auto EditorCommandStack::Execute(std::unique_ptr<IEditorCommand> command,
     return Result<void>::Ok();
 }
 
-auto EditorCommandStack::Undo(IEditorCommandContext& ctx) -> Result<void> {
+auto CommandStack::Undo(ICommandContext& ctx) -> Result<void> {
     if (activeMergeGesture_.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "Editor command undo is blocked during a merge gesture",
@@ -154,7 +154,7 @@ auto EditorCommandStack::Undo(IEditorCommandContext& ctx) -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto EditorCommandStack::Redo(IEditorCommandContext& ctx) -> Result<void> {
+auto CommandStack::Redo(ICommandContext& ctx) -> Result<void> {
     if (activeMergeGesture_.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "Editor command redo is blocked during a merge gesture",
@@ -172,19 +172,19 @@ auto EditorCommandStack::Redo(IEditorCommandContext& ctx) -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto EditorCommandStack::CanUndo() const noexcept -> bool {
+auto CommandStack::CanUndo() const noexcept -> bool {
     return !activeMergeGesture_.has_value() && cursor_ > 0;
 }
 
-auto EditorCommandStack::CanRedo() const noexcept -> bool {
+auto CommandStack::CanRedo() const noexcept -> bool {
     return !activeMergeGesture_.has_value() && cursor_ < commands_.size();
 }
 
-void EditorCommandStack::MarkSavePoint() {
+void CommandStack::MarkSavePoint() {
     savePoint_ = cursor_;
 }
 
-auto EditorCommandStack::IsDirty() const noexcept -> bool {
+auto CommandStack::IsDirty() const noexcept -> bool {
     return !savePoint_.has_value() || cursor_ != *savePoint_;
 }
 

@@ -30,7 +30,7 @@ enum class WorkspaceNodeAttachmentKind : std::uint8_t {
 
 struct WorkspaceNodeAttachment {
     WorkspaceNodeAttachmentKind kind = WorkspaceNodeAttachmentKind::FloatingRoot;
-    EditorWorkspaceNodeId parent{};
+    WorkspaceNodeId parent{};
     std::size_t floatingRootIndex = 0;
 };
 
@@ -41,12 +41,12 @@ enum class WorkspaceNodeVisitState : std::uint8_t {
 };
 
 struct WorkspaceNodeNormalization {
-    std::optional<EditorWorkspaceNodeId> retainedNode;
+    std::optional<WorkspaceNodeId> retainedNode;
     std::size_t viewportCount = 0;
 };
 
 struct WorkspaceNodeTraversalFrame {
-    EditorWorkspaceNodeId node;
+    WorkspaceNodeId node;
     bool expanded = false;
 };
 
@@ -55,7 +55,7 @@ struct CanonicalWorkspaceSplitRatios {
     float nested = 0.5F;
 };
 
-[[nodiscard]] auto ResolveWorkspaceNodeIndex(EditorWorkspaceNodeId node, std::size_t nodeCount)
+[[nodiscard]] auto ResolveWorkspaceNodeIndex(WorkspaceNodeId node, std::size_t nodeCount)
     -> Result<std::size_t> {
     if (!node.IsValid() || static_cast<std::size_t>(node.Value()) > nodeCount) {
         return InvalidLayoutOperation<std::size_t>(
@@ -83,7 +83,7 @@ struct CanonicalWorkspaceSplitRatios {
 }
 
 [[nodiscard]] auto ResolveWorkspaceTreeNormalization(
-    EditorWorkspaceNodeId root, std::span<const EditorWorkspaceNode> nodes,
+    WorkspaceNodeId root, std::span<const WorkspaceNode> nodes,
     std::vector<WorkspaceNodeVisitState>& visitStates,
     std::vector<WorkspaceNodeNormalization>& normalizationByNode,
     std::unordered_set<std::string>& paneKeys) -> Result<WorkspaceNodeNormalization> {
@@ -107,7 +107,7 @@ struct CanonicalWorkspaceSplitRatios {
             visitState = WorkspaceNodeVisitState::Visiting;
             pending.push_back({.node = frame.node, .expanded = true});
 
-            if (const auto* group = std::get_if<EditorWorkspacePaneGroup>(&content)) {
+            if (const auto* group = std::get_if<WorkspacePaneGroup>(&content)) {
                 if (group->tabs.empty()) {
                     continue;
                 }
@@ -131,7 +131,7 @@ struct CanonicalWorkspaceSplitRatios {
                 continue;
             }
 
-            const auto* split = std::get_if<EditorWorkspaceBinarySplit>(&content);
+            const auto* split = std::get_if<WorkspaceBinarySplit>(&content);
             if (split == nullptr) {
                 continue;
             }
@@ -153,15 +153,15 @@ struct CanonicalWorkspaceSplitRatios {
         }
 
         auto& normalization = normalizationByNode[index];
-        if (std::holds_alternative<EditorWorkspaceViewportLeaf>(content)) {
+        if (std::holds_alternative<WorkspaceViewportLeaf>(content)) {
             normalization.retainedNode = frame.node;
             normalization.viewportCount = 1U;
-        } else if (const auto* group = std::get_if<EditorWorkspacePaneGroup>(&content)) {
+        } else if (const auto* group = std::get_if<WorkspacePaneGroup>(&content)) {
             if (!group->tabs.empty()) {
                 normalization.retainedNode = frame.node;
             }
         } else {
-            const auto& split = std::get<EditorWorkspaceBinarySplit>(content);
+            const auto& split = std::get<WorkspaceBinarySplit>(content);
             auto firstIndexResult = ResolveWorkspaceNodeIndex(split.first, nodes.size());
             if (firstIndexResult.IsErr()) {
                 return Result<WorkspaceNodeNormalization>::Err(
@@ -194,33 +194,33 @@ struct CanonicalWorkspaceSplitRatios {
 }
 
 [[nodiscard]] auto RemapWorkspaceNode(
-    EditorWorkspaceNodeId source, std::span<const WorkspaceNodeNormalization> normalizationByNode,
-    std::span<const EditorWorkspaceNodeId> normalizedNodeIds) -> Result<EditorWorkspaceNodeId> {
+    WorkspaceNodeId source, std::span<const WorkspaceNodeNormalization> normalizationByNode,
+    std::span<const WorkspaceNodeId> normalizedNodeIds) -> Result<WorkspaceNodeId> {
     auto sourceIndexResult = ResolveWorkspaceNodeIndex(source, normalizationByNode.size());
     if (sourceIndexResult.IsErr()) {
-        return Result<EditorWorkspaceNodeId>::Err(std::move(sourceIndexResult).TakeError());
+        return Result<WorkspaceNodeId>::Err(std::move(sourceIndexResult).TakeError());
     }
     const auto& retainedNode = normalizationByNode[sourceIndexResult.Unwrap()].retainedNode;
     if (!retainedNode.has_value()) {
-        return InvalidLayoutOperation<EditorWorkspaceNodeId>(
+        return InvalidLayoutOperation<WorkspaceNodeId>(
             "Workspace normalization cannot map an empty subtree");
     }
     auto retainedNodeIndexResult =
         ResolveWorkspaceNodeIndex(*retainedNode, normalizedNodeIds.size());
     if (retainedNodeIndexResult.IsErr()) {
-        return Result<EditorWorkspaceNodeId>::Err(std::move(retainedNodeIndexResult).TakeError());
+        return Result<WorkspaceNodeId>::Err(std::move(retainedNodeIndexResult).TakeError());
     }
     const auto normalized = normalizedNodeIds[retainedNodeIndexResult.Unwrap()];
     if (!normalized.IsValid()) {
-        return InvalidLayoutOperation<EditorWorkspaceNodeId>(
+        return InvalidLayoutOperation<WorkspaceNodeId>(
             "Workspace normalization lost a retained node mapping");
     }
-    return Result<EditorWorkspaceNodeId>::Ok(normalized);
+    return Result<WorkspaceNodeId>::Ok(normalized);
 }
 
-[[nodiscard]] auto FindUniqueWorkspaceNodeAttachment(const EditorWorkspaceLayout& layout,
-                                                     EditorWorkspaceNodeId node,
-                                                     EditorWorkspaceNodeId excludedParent = {})
+[[nodiscard]] auto FindUniqueWorkspaceNodeAttachment(const WorkspaceLayout& layout,
+                                                     WorkspaceNodeId node,
+                                                     WorkspaceNodeId excludedParent = {})
     -> Result<WorkspaceNodeAttachment> {
     std::optional<WorkspaceNodeAttachment> attachment;
     bool hasMultipleAttachments = false;
@@ -242,7 +242,7 @@ struct CanonicalWorkspaceSplitRatios {
         if (candidate.id == excludedParent) {
             continue;
         }
-        const auto* split = std::get_if<EditorWorkspaceBinarySplit>(&candidate.content);
+        const auto* split = std::get_if<WorkspaceBinarySplit>(&candidate.content);
         if (split == nullptr) {
             continue;
         }
@@ -263,8 +263,8 @@ struct CanonicalWorkspaceSplitRatios {
     return Result<WorkspaceNodeAttachment>::Ok(*attachment);
 }
 
-[[nodiscard]] auto NextActivePane(const EditorWorkspacePaneGroup& group, std::size_t removedIndex)
-    -> EditorPaneStableKey {
+[[nodiscard]] auto NextActivePane(const WorkspacePaneGroup& group, std::size_t removedIndex)
+    -> PaneStableKey {
     if (group.activePane != group.tabs[removedIndex]) {
         return group.activePane;
     }
@@ -274,47 +274,47 @@ struct CanonicalWorkspaceSplitRatios {
     return group.tabs[removedIndex - 1U];
 }
 
-[[nodiscard]] auto PaneGroupContainsActivePane(const EditorWorkspacePaneGroup& group) -> bool {
+[[nodiscard]] auto PaneGroupContainsActivePane(const WorkspacePaneGroup& group) -> bool {
     return std::ranges::find(group.tabs, group.activePane) != group.tabs.end();
 }
 
 } // namespace
 
-auto EditorWorkspaceNodeArena::ResolveNode(EditorWorkspaceNodeId id)
-    -> Result<std::reference_wrapper<EditorWorkspaceNode>> {
+auto WorkspaceNodeArena::ResolveNode(WorkspaceNodeId id)
+    -> Result<std::reference_wrapper<WorkspaceNode>> {
     if (!id.IsValid() || static_cast<std::size_t>(id.Value()) > nodes_.size()) {
-        return InvalidLayoutOperation<std::reference_wrapper<EditorWorkspaceNode>>(
+        return InvalidLayoutOperation<std::reference_wrapper<WorkspaceNode>>(
             "Workspace layout operation references an unknown node");
     }
-    return Result<std::reference_wrapper<EditorWorkspaceNode>>::Ok(
+    return Result<std::reference_wrapper<WorkspaceNode>>::Ok(
         std::ref(nodes_[static_cast<std::size_t>(id.Value() - 1U)]));
 }
 
-EditorWorkspaceNodeRemap::EditorWorkspaceNodeRemap(
-    std::vector<EditorWorkspaceNodeId> normalizedNodeIds)
+WorkspaceNodeRemap::WorkspaceNodeRemap(
+    std::vector<WorkspaceNodeId> normalizedNodeIds)
     : normalizedNodeIds_(std::move(normalizedNodeIds)) {}
 
-auto EditorWorkspaceNodeRemap::Resolve(EditorWorkspaceNodeId sourceNodeId) const
-    -> Result<EditorWorkspaceNodeId> {
+auto WorkspaceNodeRemap::Resolve(WorkspaceNodeId sourceNodeId) const
+    -> Result<WorkspaceNodeId> {
     if (!sourceNodeId.IsValid() ||
         static_cast<std::size_t>(sourceNodeId.Value()) > normalizedNodeIds_.size()) {
-        return InvalidLayoutOperation<EditorWorkspaceNodeId>(
+        return InvalidLayoutOperation<WorkspaceNodeId>(
             "Workspace node remap references an unknown source node");
     }
     const auto normalizedNodeId =
         normalizedNodeIds_[static_cast<std::size_t>(sourceNodeId.Value() - 1U)];
     if (!normalizedNodeId.IsValid()) {
-        return InvalidLayoutOperation<EditorWorkspaceNodeId>(
+        return InvalidLayoutOperation<WorkspaceNodeId>(
             "Workspace node remap source has no retained product node");
     }
-    return Result<EditorWorkspaceNodeId>::Ok(normalizedNodeId);
+    return Result<WorkspaceNodeId>::Ok(normalizedNodeId);
 }
 
-auto EditorWorkspaceSubtreeContainsNode(const EditorWorkspaceLayout& layout,
-                                        EditorWorkspaceNodeId root, EditorWorkspaceNodeId candidate)
+auto WorkspaceSubtreeContainsNode(const WorkspaceLayout& layout,
+                                        WorkspaceNodeId root, WorkspaceNodeId candidate)
     -> Result<bool> {
     const std::size_t nodeCount = layout.nodes.Nodes().size();
-    const auto nodeIsKnown = [nodeCount](EditorWorkspaceNodeId node) {
+    const auto nodeIsKnown = [nodeCount](WorkspaceNodeId node) {
         return node.IsValid() && static_cast<std::size_t>(node.Value()) <= nodeCount;
     };
     if (!nodeIsKnown(root) || !nodeIsKnown(candidate)) {
@@ -322,7 +322,7 @@ auto EditorWorkspaceSubtreeContainsNode(const EditorWorkspaceLayout& layout,
     }
 
     std::vector<bool> visited(nodeCount, false);
-    std::vector<EditorWorkspaceNodeId> pending{root};
+    std::vector<WorkspaceNodeId> pending{root};
     while (!pending.empty()) {
         const auto current = pending.back();
         pending.pop_back();
@@ -339,7 +339,7 @@ auto EditorWorkspaceSubtreeContainsNode(const EditorWorkspaceLayout& layout,
             return Result<bool>::Ok(true);
         }
         if (const auto* split =
-                std::get_if<EditorWorkspaceBinarySplit>(&layout.nodes.Nodes()[nodeIndex].content)) {
+                std::get_if<WorkspaceBinarySplit>(&layout.nodes.Nodes()[nodeIndex].content)) {
             pending.push_back(split->second);
             pending.push_back(split->first);
         }
@@ -347,10 +347,10 @@ auto EditorWorkspaceSubtreeContainsNode(const EditorWorkspaceLayout& layout,
     return Result<bool>::Ok(false);
 }
 
-auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout,
-                                    std::span<const EditorWorkspaceNodeId> productRoots,
-                                    std::span<const EditorWorkspaceNodeId> discardedEmptyPaneTrees)
-    -> Result<EditorWorkspaceNodeRemap> {
+auto NormalizeWorkspaceLayout(WorkspaceLayout& layout,
+                                    std::span<const WorkspaceNodeId> productRoots,
+                                    std::span<const WorkspaceNodeId> discardedEmptyPaneTrees)
+    -> Result<WorkspaceNodeRemap> {
     const auto sourceNodes = layout.nodes.Nodes();
     std::vector<WorkspaceNodeVisitState> visitStates(sourceNodes.size(),
                                                      WorkspaceNodeVisitState::Unvisited);
@@ -358,22 +358,22 @@ auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout,
     std::unordered_set<std::string> paneKeys;
 
     if (productRoots.empty()) {
-        return InvalidLayoutOperation<EditorWorkspaceNodeRemap>(
+        return InvalidLayoutOperation<WorkspaceNodeRemap>(
             "Workspace normalization requires a main work area root");
     }
     for (std::size_t index = 0; index < productRoots.size(); ++index) {
         auto normalization = ResolveWorkspaceTreeNormalization(
             productRoots[index], sourceNodes, visitStates, normalizationByNode, paneKeys);
         if (normalization.IsErr()) {
-            return Result<EditorWorkspaceNodeRemap>::Err(std::move(normalization).TakeError());
+            return Result<WorkspaceNodeRemap>::Err(std::move(normalization).TakeError());
         }
         if (index == 0U && (!normalization.Unwrap().retainedNode.has_value() ||
                             normalization.Unwrap().viewportCount != 1U)) {
-            return InvalidLayoutOperation<EditorWorkspaceNodeRemap>(
+            return InvalidLayoutOperation<WorkspaceNodeRemap>(
                 "Workspace normalization requires one viewport in the main work area tree");
         }
         if (index != 0U && normalization.Unwrap().viewportCount != 0U) {
-            return InvalidLayoutOperation<EditorWorkspaceNodeRemap>(
+            return InvalidLayoutOperation<WorkspaceNodeRemap>(
                 "Workspace normalization cannot retain a viewport outside the main work area");
         }
     }
@@ -382,11 +382,11 @@ auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout,
         auto floatingNormalization = ResolveWorkspaceTreeNormalization(
             floatingRoot.root, sourceNodes, visitStates, normalizationByNode, paneKeys);
         if (floatingNormalization.IsErr()) {
-            return Result<EditorWorkspaceNodeRemap>::Err(
+            return Result<WorkspaceNodeRemap>::Err(
                 std::move(floatingNormalization).TakeError());
         }
         if (floatingNormalization.Unwrap().viewportCount != 0U) {
-            return InvalidLayoutOperation<EditorWorkspaceNodeRemap>(
+            return InvalidLayoutOperation<WorkspaceNodeRemap>(
                 "Workspace normalization cannot retain a viewport in a floating tree");
         }
     }
@@ -394,64 +394,64 @@ auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout,
         auto discardedNormalization = ResolveWorkspaceTreeNormalization(
             discardedRoot, sourceNodes, visitStates, normalizationByNode, paneKeys);
         if (discardedNormalization.IsErr()) {
-            return Result<EditorWorkspaceNodeRemap>::Err(
+            return Result<WorkspaceNodeRemap>::Err(
                 std::move(discardedNormalization).TakeError());
         }
         if (discardedNormalization.Unwrap().retainedNode.has_value() ||
             discardedNormalization.Unwrap().viewportCount != 0U) {
-            return InvalidLayoutOperation<EditorWorkspaceNodeRemap>(
+            return InvalidLayoutOperation<WorkspaceNodeRemap>(
                 "Workspace normalization can only discard an explicitly emptied Pane tree");
         }
     }
     if (std::ranges::find(visitStates, WorkspaceNodeVisitState::Unvisited) != visitStates.end()) {
-        return InvalidLayoutOperation<EditorWorkspaceNodeRemap>(
+        return InvalidLayoutOperation<WorkspaceNodeRemap>(
             "Workspace normalization cannot discard an orphan product node");
     }
 
-    std::vector<EditorWorkspaceNodeId> normalizedNodeIds(sourceNodes.size());
+    std::vector<WorkspaceNodeId> normalizedNodeIds(sourceNodes.size());
     std::uint32_t nextNodeId = 1U;
     for (std::size_t index = 0; index < sourceNodes.size(); ++index) {
         if (normalizationByNode[index].retainedNode == sourceNodes[index].id) {
-            normalizedNodeIds[index] = EditorWorkspaceNodeId{nextNodeId};
+            normalizedNodeIds[index] = WorkspaceNodeId{nextNodeId};
             ++nextNodeId;
         }
     }
 
-    EditorWorkspaceNodeArena normalizedNodes;
+    WorkspaceNodeArena normalizedNodes;
     for (std::size_t index = 0; index < sourceNodes.size(); ++index) {
         if (!normalizedNodeIds[index].IsValid()) {
             continue;
         }
         auto content = sourceNodes[index].content;
-        if (auto* split = std::get_if<EditorWorkspaceBinarySplit>(&content)) {
+        if (auto* split = std::get_if<WorkspaceBinarySplit>(&content)) {
             auto first = RemapWorkspaceNode(split->first, normalizationByNode, normalizedNodeIds);
             if (first.IsErr()) {
-                return Result<EditorWorkspaceNodeRemap>::Err(std::move(first).TakeError());
+                return Result<WorkspaceNodeRemap>::Err(std::move(first).TakeError());
             }
             auto second = RemapWorkspaceNode(split->second, normalizationByNode, normalizedNodeIds);
             if (second.IsErr()) {
-                return Result<EditorWorkspaceNodeRemap>::Err(std::move(second).TakeError());
+                return Result<WorkspaceNodeRemap>::Err(std::move(second).TakeError());
             }
             split->first = first.Unwrap();
             split->second = second.Unwrap();
         }
         auto added = normalizedNodes.AddNode(std::move(content));
         if (added.IsErr()) {
-            return Result<EditorWorkspaceNodeRemap>::Err(std::move(added).TakeError());
+            return Result<WorkspaceNodeRemap>::Err(std::move(added).TakeError());
         }
         if (added.Unwrap() != normalizedNodeIds[index]) {
-            return InvalidLayoutOperation<EditorWorkspaceNodeRemap>(
+            return InvalidLayoutOperation<WorkspaceNodeRemap>(
                 "Workspace normalization produced an inconsistent node mapping");
         }
     }
 
-    std::vector<EditorWorkspaceFloatingRoot> floatingRoots;
+    std::vector<WorkspaceFloatingRoot> floatingRoots;
     floatingRoots.reserve(layout.floatingRoots.size());
     for (std::size_t index = 0; index < layout.floatingRoots.size(); ++index) {
         auto sourceRootIndex =
             ResolveWorkspaceNodeIndex(layout.floatingRoots[index].root, normalizationByNode.size());
         if (sourceRootIndex.IsErr()) {
-            return Result<EditorWorkspaceNodeRemap>::Err(std::move(sourceRootIndex).TakeError());
+            return Result<WorkspaceNodeRemap>::Err(std::move(sourceRootIndex).TakeError());
         }
         if (!normalizationByNode[sourceRootIndex.Unwrap()].retainedNode.has_value()) {
             continue;
@@ -459,14 +459,14 @@ auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout,
         auto root = RemapWorkspaceNode(layout.floatingRoots[index].root, normalizationByNode,
                                        normalizedNodeIds);
         if (root.IsErr()) {
-            return Result<EditorWorkspaceNodeRemap>::Err(std::move(root).TakeError());
+            return Result<WorkspaceNodeRemap>::Err(std::move(root).TakeError());
         }
         floatingRoots.push_back({.windowId = layout.floatingRoots[index].windowId,
                                  .root = root.Unwrap(),
                                  .logicalRect = layout.floatingRoots[index].logicalRect});
     }
 
-    std::vector<EditorWorkspaceNodeId> preservedNormalizedRoots;
+    std::vector<WorkspaceNodeId> preservedNormalizedRoots;
     preservedNormalizedRoots.reserve(productRoots.size());
     for (const auto sourceRoot : productRoots) {
         const auto sourceIndex = static_cast<std::size_t>(sourceRoot.Value() - 1U);
@@ -485,7 +485,7 @@ auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout,
     do {
         splitRotated = false;
         for (auto& node : normalizedNodes.nodes_) {
-            auto* split = std::get_if<EditorWorkspaceBinarySplit>(&node.content);
+            auto* split = std::get_if<WorkspaceBinarySplit>(&node.content);
             if (split == nullptr) {
                 continue;
             }
@@ -497,9 +497,9 @@ auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout,
             auto nestedIndex =
                 ResolveWorkspaceNodeIndex(nestedSplitNode, normalizedNodes.nodes_.size());
             if (nestedIndex.IsErr()) {
-                return Result<EditorWorkspaceNodeRemap>::Err(std::move(nestedIndex).TakeError());
+                return Result<WorkspaceNodeRemap>::Err(std::move(nestedIndex).TakeError());
             }
-            auto* nestedSplit = std::get_if<EditorWorkspaceBinarySplit>(
+            auto* nestedSplit = std::get_if<WorkspaceBinarySplit>(
                 &normalizedNodes.nodes_[nestedIndex.Unwrap()].content);
             if (nestedSplit == nullptr || nestedSplit->axis != split->axis) {
                 continue;
@@ -507,7 +507,7 @@ auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout,
 
             auto ratios = CanonicalizeSplitRatios(split->ratio, nestedSplit->ratio);
             if (ratios.IsErr()) {
-                return Result<EditorWorkspaceNodeRemap>::Err(std::move(ratios).TakeError());
+                return Result<WorkspaceNodeRemap>::Err(std::move(ratios).TakeError());
             }
             const auto canonicalRatios = ratios.Unwrap();
             const auto first = nestedSplit->first;
@@ -523,7 +523,7 @@ auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout,
         }
     } while (splitRotated);
 
-    std::vector<EditorWorkspaceNodeId> remappedNodeIds(sourceNodes.size());
+    std::vector<WorkspaceNodeId> remappedNodeIds(sourceNodes.size());
     for (std::size_t index = 0; index < sourceNodes.size(); ++index) {
         if (!normalizationByNode[index].retainedNode.has_value()) {
             continue;
@@ -531,26 +531,26 @@ auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout,
         auto remapped =
             RemapWorkspaceNode(sourceNodes[index].id, normalizationByNode, normalizedNodeIds);
         if (remapped.IsErr()) {
-            return Result<EditorWorkspaceNodeRemap>::Err(std::move(remapped).TakeError());
+            return Result<WorkspaceNodeRemap>::Err(std::move(remapped).TakeError());
         }
         remappedNodeIds[index] = remapped.Unwrap();
     }
 
-    layout = EditorWorkspaceLayout{
+    layout = WorkspaceLayout{
         .floatingRoots = std::move(floatingRoots),
         .nodes = std::move(normalizedNodes),
     };
-    return Result<EditorWorkspaceNodeRemap>::Ok(
-        EditorWorkspaceNodeRemap(std::move(remappedNodeIds)));
+    return Result<WorkspaceNodeRemap>::Ok(
+        WorkspaceNodeRemap(std::move(remappedNodeIds)));
 }
 
-auto ActivateEditorWorkspacePaneTab(EditorWorkspaceLayout& layout, EditorWorkspaceNodeId paneGroup,
-                                    const EditorPaneStableKey& pane) -> Result<void> {
+auto ActivateWorkspacePaneTab(WorkspaceLayout& layout, WorkspaceNodeId paneGroup,
+                                    const PaneStableKey& pane) -> Result<void> {
     auto nodeResult = layout.nodes.ResolveNode(paneGroup);
     if (nodeResult.IsErr()) {
         return Result<void>::Err(std::move(nodeResult).TakeError());
     }
-    auto* group = std::get_if<EditorWorkspacePaneGroup>(&nodeResult.Unwrap().get().content);
+    auto* group = std::get_if<WorkspacePaneGroup>(&nodeResult.Unwrap().get().content);
     if (group == nullptr) {
         return InvalidLayoutOperation<void>(
             "Pane tab activation target must be a workspace pane group");
@@ -563,26 +563,26 @@ auto ActivateEditorWorkspacePaneTab(EditorWorkspaceLayout& layout, EditorWorkspa
     return Result<void>::Ok();
 }
 
-auto RemoveEditorWorkspacePaneTab(EditorWorkspaceLayout& layout, EditorWorkspaceNodeId paneGroup,
-                                  const EditorPaneStableKey& pane)
-    -> Result<EditorWorkspacePaneTabRemoval> {
+auto RemoveWorkspacePaneTab(WorkspaceLayout& layout, WorkspaceNodeId paneGroup,
+                                  const PaneStableKey& pane)
+    -> Result<WorkspacePaneTabRemoval> {
     auto sourceNodeResult = layout.nodes.ResolveNode(paneGroup);
     if (sourceNodeResult.IsErr()) {
-        return Result<EditorWorkspacePaneTabRemoval>::Err(std::move(sourceNodeResult).TakeError());
+        return Result<WorkspacePaneTabRemoval>::Err(std::move(sourceNodeResult).TakeError());
     }
-    auto* source = std::get_if<EditorWorkspacePaneGroup>(&sourceNodeResult.Unwrap().get().content);
+    auto* source = std::get_if<WorkspacePaneGroup>(&sourceNodeResult.Unwrap().get().content);
     if (source == nullptr) {
-        return InvalidLayoutOperation<EditorWorkspacePaneTabRemoval>(
+        return InvalidLayoutOperation<WorkspacePaneTabRemoval>(
             "Pane removal source must be a workspace Pane group");
     }
     const auto sourcePane = std::ranges::find(source->tabs, pane);
     if (sourcePane == source->tabs.end()) {
-        return InvalidLayoutOperation<EditorWorkspacePaneTabRemoval>(
+        return InvalidLayoutOperation<WorkspacePaneTabRemoval>(
             "Pane removal requires a Pane contained by the source group");
     }
 
     DUCT_TRY_ASSIGN(auto attachment, FindUniqueWorkspaceNodeAttachment(layout, paneGroup));
-    EditorWorkspacePaneTabRemoval removal{
+    WorkspacePaneTabRemoval removal{
         .sourceGroup = paneGroup,
         .sourceIndex = static_cast<std::size_t>(sourcePane - source->tabs.begin()),
     };
@@ -590,20 +590,20 @@ auto RemoveEditorWorkspacePaneTab(EditorWorkspaceLayout& layout, EditorWorkspace
         attachment.kind == WorkspaceNodeAttachmentKind::SecondChild) {
         auto parentNode = layout.nodes.ResolveNode(attachment.parent);
         if (parentNode.IsErr()) {
-            return Result<EditorWorkspacePaneTabRemoval>::Err(std::move(parentNode).TakeError());
+            return Result<WorkspacePaneTabRemoval>::Err(std::move(parentNode).TakeError());
         }
         const auto* parent =
-            std::get_if<EditorWorkspaceBinarySplit>(&parentNode.Unwrap().get().content);
+            std::get_if<WorkspaceBinarySplit>(&parentNode.Unwrap().get().content);
         if (parent == nullptr) {
-            return InvalidLayoutOperation<EditorWorkspacePaneTabRemoval>(
+            return InvalidLayoutOperation<WorkspacePaneTabRemoval>(
                 "Pane removal parent must remain a workspace binary split");
         }
         const bool sourceIsFirst = attachment.kind == WorkspaceNodeAttachmentKind::FirstChild;
-        removal.parentSplit = EditorWorkspacePaneTabParentSplit{
+        removal.parentSplit = WorkspacePaneTabParentSplit{
             .siblingNode = sourceIsFirst ? parent->second : parent->first,
             .axis = parent->axis,
-            .placement = sourceIsFirst ? EditorWorkspaceSplitPlacement::Before
-                                       : EditorWorkspaceSplitPlacement::After,
+            .placement = sourceIsFirst ? WorkspaceSplitPlacement::Before
+                                       : WorkspaceSplitPlacement::After,
             .firstChildRatio = parent->ratio,
         };
     }
@@ -615,24 +615,24 @@ auto RemoveEditorWorkspacePaneTab(EditorWorkspaceLayout& layout, EditorWorkspace
         source->activePane = NextActivePane(*source, removal.sourceIndex);
         source->tabs.erase(source->tabs.begin() + static_cast<std::ptrdiff_t>(removal.sourceIndex));
     }
-    return Result<EditorWorkspacePaneTabRemoval>::Ok(std::move(removal));
+    return Result<WorkspacePaneTabRemoval>::Ok(std::move(removal));
 }
 
-auto ExtractEditorWorkspacePaneTab(EditorWorkspaceLayout& layout, EditorWorkspaceNodeId sourceGroup,
-                                   const EditorPaneStableKey& pane)
-    -> Result<EditorWorkspaceNodeId> {
-    DUCT_TRY_ASSIGN(auto ignored, RemoveEditorWorkspacePaneTab(layout, sourceGroup, pane));
+auto ExtractWorkspacePaneTab(WorkspaceLayout& layout, WorkspaceNodeId sourceGroup,
+                                   const PaneStableKey& pane)
+    -> Result<WorkspaceNodeId> {
+    DUCT_TRY_ASSIGN(auto ignored, RemoveWorkspacePaneTab(layout, sourceGroup, pane));
     (void)ignored;
-    return layout.nodes.AddNode(EditorWorkspacePaneGroup{.tabs = {pane}, .activePane = pane});
+    return layout.nodes.AddNode(WorkspacePaneGroup{.tabs = {pane}, .activePane = pane});
 }
 
-auto ExtractEditorWorkspacePaneGroup(EditorWorkspaceLayout& layout,
-                                     EditorWorkspaceNodeId sourceGroup)
-    -> Result<EditorWorkspaceNodeId> {
+auto ExtractWorkspacePaneGroup(WorkspaceLayout& layout,
+                                     WorkspaceNodeId sourceGroup)
+    -> Result<WorkspaceNodeId> {
     DUCT_TRY_ASSIGN(auto sourceNode, layout.nodes.ResolveNode(sourceGroup));
-    auto* source = std::get_if<EditorWorkspacePaneGroup>(&sourceNode.get().content);
+    auto* source = std::get_if<WorkspacePaneGroup>(&sourceNode.get().content);
     if (source == nullptr || source->tabs.empty() || !PaneGroupContainsActivePane(*source)) {
-        return InvalidLayoutOperation<EditorWorkspaceNodeId>(
+        return InvalidLayoutOperation<WorkspaceNodeId>(
             "Pane group extraction requires a valid source group");
     }
     auto extracted = *source;
@@ -641,14 +641,14 @@ auto ExtractEditorWorkspacePaneGroup(EditorWorkspaceLayout& layout,
     return layout.nodes.AddNode(std::move(extracted));
 }
 
-auto InsertEditorWorkspacePaneTab(EditorWorkspaceLayout& layout, EditorWorkspaceNodeId paneGroup,
-                                  const EditorPaneStableKey& pane, std::size_t destinationIndex)
+auto InsertWorkspacePaneTab(WorkspaceLayout& layout, WorkspaceNodeId paneGroup,
+                                  const PaneStableKey& pane, std::size_t destinationIndex)
     -> Result<void> {
     auto targetNode = layout.nodes.ResolveNode(paneGroup);
     if (targetNode.IsErr()) {
         return Result<void>::Err(std::move(targetNode).TakeError());
     }
-    auto* target = std::get_if<EditorWorkspacePaneGroup>(&targetNode.Unwrap().get().content);
+    auto* target = std::get_if<WorkspacePaneGroup>(&targetNode.Unwrap().get().content);
     if (target == nullptr || !PaneGroupContainsActivePane(*target)) {
         return InvalidLayoutOperation<void>(
             "Pane insertion target must be a valid workspace Pane group");
@@ -665,20 +665,20 @@ auto InsertEditorWorkspacePaneTab(EditorWorkspaceLayout& layout, EditorWorkspace
     return Result<void>::Ok();
 }
 
-auto SplitEditorWorkspacePane(EditorWorkspaceLayout& layout, const EditorPaneStableKey& pane,
-                              EditorWorkspaceNodeId targetNode, EditorWorkspaceSplitAxis axis,
-                              EditorWorkspaceSplitPlacement placement, float firstChildRatio)
-    -> Result<EditorWorkspacePaneSplit> {
+auto SplitWorkspacePane(WorkspaceLayout& layout, const PaneStableKey& pane,
+                              WorkspaceNodeId targetNode, WorkspaceSplitAxis axis,
+                              WorkspaceSplitPlacement placement, float firstChildRatio)
+    -> Result<WorkspacePaneSplit> {
     if (!IsSplitAxis(axis) || !IsSplitPlacement(placement) || !std::isfinite(firstChildRatio) ||
         firstChildRatio <= 0.0F || firstChildRatio >= 1.0F) {
-        return InvalidLayoutOperation<EditorWorkspacePaneSplit>(
+        return InvalidLayoutOperation<WorkspacePaneSplit>(
             "Pane split requires a valid axis, placement, and ratio");
     }
     DUCT_TRY_ASSIGN(auto attachment, FindUniqueWorkspaceNodeAttachment(layout, targetNode));
-    DUCT_TRY_ASSIGN(auto paneGroup, layout.nodes.AddNode(EditorWorkspacePaneGroup{
+    DUCT_TRY_ASSIGN(auto paneGroup, layout.nodes.AddNode(WorkspacePaneGroup{
                                         .tabs = {pane}, .activePane = pane}));
-    const bool insertBefore = placement == EditorWorkspaceSplitPlacement::Before;
-    DUCT_TRY_ASSIGN(auto split, layout.nodes.AddNode(EditorWorkspaceBinarySplit{
+    const bool insertBefore = placement == WorkspaceSplitPlacement::Before;
+    DUCT_TRY_ASSIGN(auto split, layout.nodes.AddNode(WorkspaceBinarySplit{
                                     .axis = axis,
                                     .first = insertBefore ? paneGroup : targetNode,
                                     .second = insertBefore ? targetNode : paneGroup,
@@ -695,11 +695,11 @@ auto SplitEditorWorkspacePane(EditorWorkspaceLayout& layout, const EditorPaneSta
     case WorkspaceNodeAttachmentKind::SecondChild: {
         auto parentNode = layout.nodes.ResolveNode(attachment.parent);
         if (parentNode.IsErr()) {
-            return Result<EditorWorkspacePaneSplit>::Err(std::move(parentNode).TakeError());
+            return Result<WorkspacePaneSplit>::Err(std::move(parentNode).TakeError());
         }
-        auto* parent = std::get_if<EditorWorkspaceBinarySplit>(&parentNode.Unwrap().get().content);
+        auto* parent = std::get_if<WorkspaceBinarySplit>(&parentNode.Unwrap().get().content);
         if (parent == nullptr) {
-            return InvalidLayoutOperation<EditorWorkspacePaneSplit>(
+            return InvalidLayoutOperation<WorkspacePaneSplit>(
                 "Pane split parent must remain a workspace binary split");
         }
         if (attachment.kind == WorkspaceNodeAttachmentKind::FirstChild) {
@@ -710,13 +710,13 @@ auto SplitEditorWorkspacePane(EditorWorkspaceLayout& layout, const EditorPaneSta
         break;
     }
     }
-    return Result<EditorWorkspacePaneSplit>::Ok({.paneGroup = paneGroup, .split = split});
+    return Result<WorkspacePaneSplit>::Ok({.paneGroup = paneGroup, .split = split});
 }
 
-auto ClearEditorWorkspacePaneTree(EditorWorkspaceLayout& layout, EditorWorkspaceNodeId root)
+auto ClearWorkspacePaneTree(WorkspaceLayout& layout, WorkspaceNodeId root)
     -> Result<void> {
     std::unordered_set<std::uint32_t> visited;
-    std::vector<EditorWorkspaceNodeId> pending{root};
+    std::vector<WorkspaceNodeId> pending{root};
     while (!pending.empty()) {
         const auto current = pending.back();
         pending.pop_back();
@@ -728,12 +728,12 @@ auto ClearEditorWorkspacePaneTree(EditorWorkspaceLayout& layout, EditorWorkspace
         if (node.IsErr()) {
             return Result<void>::Err(std::move(node).TakeError());
         }
-        if (auto* group = std::get_if<EditorWorkspacePaneGroup>(&node.Unwrap().get().content)) {
+        if (auto* group = std::get_if<WorkspacePaneGroup>(&node.Unwrap().get().content)) {
             group->tabs.clear();
             group->activePane = {};
             continue;
         }
-        auto* split = std::get_if<EditorWorkspaceBinarySplit>(&node.Unwrap().get().content);
+        auto* split = std::get_if<WorkspaceBinarySplit>(&node.Unwrap().get().content);
         if (split == nullptr) {
             return InvalidLayoutOperation<void>("Pane tree cleanup cannot include the Viewport");
         }
@@ -743,14 +743,14 @@ auto ClearEditorWorkspacePaneTree(EditorWorkspaceLayout& layout, EditorWorkspace
     return Result<void>::Ok();
 }
 
-auto MoveEditorWorkspacePaneTab(EditorWorkspaceLayout& layout, EditorWorkspaceNodeId paneGroup,
-                                const EditorPaneStableKey& pane, std::size_t destinationIndex)
+auto MoveWorkspacePaneTab(WorkspaceLayout& layout, WorkspaceNodeId paneGroup,
+                                const PaneStableKey& pane, std::size_t destinationIndex)
     -> Result<void> {
     auto nodeResult = layout.nodes.ResolveNode(paneGroup);
     if (nodeResult.IsErr()) {
         return Result<void>::Err(std::move(nodeResult).TakeError());
     }
-    auto* group = std::get_if<EditorWorkspacePaneGroup>(&nodeResult.Unwrap().get().content);
+    auto* group = std::get_if<WorkspacePaneGroup>(&nodeResult.Unwrap().get().content);
     if (group == nullptr) {
         return InvalidLayoutOperation<void>(
             "Pane tab movement target must be a workspace pane group");
@@ -774,10 +774,10 @@ auto MoveEditorWorkspacePaneTab(EditorWorkspaceLayout& layout, EditorWorkspaceNo
     return Result<void>::Ok();
 }
 
-auto TransferEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
-                                    EditorWorkspaceNodeId sourceGroup,
-                                    EditorWorkspaceNodeId destinationGroup,
-                                    const EditorPaneStableKey& pane, std::size_t destinationIndex)
+auto TransferWorkspacePaneTab(WorkspaceLayout& layout,
+                                    WorkspaceNodeId sourceGroup,
+                                    WorkspaceNodeId destinationGroup,
+                                    const PaneStableKey& pane, std::size_t destinationIndex)
     -> Result<void> {
     if (sourceGroup == destinationGroup) {
         return InvalidLayoutOperation<void>(
@@ -792,13 +792,13 @@ auto TransferEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
     if (destinationNodeResult.IsErr()) {
         return Result<void>::Err(std::move(destinationNodeResult).TakeError());
     }
-    auto* source = std::get_if<EditorWorkspacePaneGroup>(&sourceNodeResult.Unwrap().get().content);
+    auto* source = std::get_if<WorkspacePaneGroup>(&sourceNodeResult.Unwrap().get().content);
     if (source == nullptr) {
         return InvalidLayoutOperation<void>(
             "Pane tab transfer source must be a workspace pane group");
     }
     auto* destination =
-        std::get_if<EditorWorkspacePaneGroup>(&destinationNodeResult.Unwrap().get().content);
+        std::get_if<WorkspacePaneGroup>(&destinationNodeResult.Unwrap().get().content);
     if (destination == nullptr) {
         return InvalidLayoutOperation<void>(
             "Pane tab transfer destination must be a workspace pane group");
@@ -835,9 +835,9 @@ auto TransferEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
     return Result<void>::Ok();
 }
 
-auto MergeEditorWorkspacePaneGroups(EditorWorkspaceLayout& layout,
-                                    EditorWorkspaceNodeId sourceGroup,
-                                    EditorWorkspaceNodeId destinationGroup,
+auto MergeWorkspacePaneGroups(WorkspaceLayout& layout,
+                                    WorkspaceNodeId sourceGroup,
+                                    WorkspaceNodeId destinationGroup,
                                     std::size_t destinationIndex) -> Result<void> {
     if (sourceGroup == destinationGroup) {
         return InvalidLayoutOperation<void>(
@@ -852,13 +852,13 @@ auto MergeEditorWorkspacePaneGroups(EditorWorkspaceLayout& layout,
     if (destinationNodeResult.IsErr()) {
         return Result<void>::Err(std::move(destinationNodeResult).TakeError());
     }
-    auto* source = std::get_if<EditorWorkspacePaneGroup>(&sourceNodeResult.Unwrap().get().content);
+    auto* source = std::get_if<WorkspacePaneGroup>(&sourceNodeResult.Unwrap().get().content);
     if (source == nullptr) {
         return InvalidLayoutOperation<void>(
             "Pane group merge source must be a workspace pane group");
     }
     auto* destination =
-        std::get_if<EditorWorkspacePaneGroup>(&destinationNodeResult.Unwrap().get().content);
+        std::get_if<WorkspacePaneGroup>(&destinationNodeResult.Unwrap().get().content);
     if (destination == nullptr) {
         return InvalidLayoutOperation<void>(
             "Pane group merge destination must be a workspace pane group");
@@ -889,7 +889,7 @@ auto MergeEditorWorkspacePaneGroups(EditorWorkspaceLayout& layout,
     return Result<void>::Ok();
 }
 
-auto SetEditorWorkspaceSplitRatio(EditorWorkspaceLayout& layout, EditorWorkspaceNodeId splitNode,
+auto SetWorkspaceSplitRatio(WorkspaceLayout& layout, WorkspaceNodeId splitNode,
                                   float ratio) -> Result<void> {
     if (!std::isfinite(ratio) || ratio <= 0.0F || ratio >= 1.0F) {
         return InvalidLayoutOperation<void>(
@@ -899,7 +899,7 @@ auto SetEditorWorkspaceSplitRatio(EditorWorkspaceLayout& layout, EditorWorkspace
     if (node.IsErr()) {
         return Result<void>::Err(std::move(node).TakeError());
     }
-    auto* split = std::get_if<EditorWorkspaceBinarySplit>(&node.Unwrap().get().content);
+    auto* split = std::get_if<WorkspaceBinarySplit>(&node.Unwrap().get().content);
     if (split == nullptr) {
         return InvalidLayoutOperation<void>(
             "Workspace split ratio target must identify a binary split");
@@ -908,74 +908,74 @@ auto SetEditorWorkspaceSplitRatio(EditorWorkspaceLayout& layout, EditorWorkspace
     return Result<void>::Ok();
 }
 
-auto SplitEditorWorkspacePaneTab(EditorWorkspaceLayout& layout, EditorWorkspaceNodeId sourceGroup,
-                                 const EditorPaneStableKey& pane, EditorWorkspaceNodeId targetNode,
-                                 EditorWorkspaceSplitAxis axis,
-                                 EditorWorkspaceSplitPlacement placement, float firstChildRatio)
-    -> Result<EditorWorkspacePaneTabSplit> {
+auto SplitWorkspacePaneTab(WorkspaceLayout& layout, WorkspaceNodeId sourceGroup,
+                                 const PaneStableKey& pane, WorkspaceNodeId targetNode,
+                                 WorkspaceSplitAxis axis,
+                                 WorkspaceSplitPlacement placement, float firstChildRatio)
+    -> Result<WorkspacePaneTabSplit> {
     if (!IsSplitAxis(axis)) {
-        return InvalidLayoutOperation<EditorWorkspacePaneTabSplit>(
+        return InvalidLayoutOperation<WorkspacePaneTabSplit>(
             "Pane tab split axis is invalid");
     }
     if (!IsSplitPlacement(placement)) {
-        return InvalidLayoutOperation<EditorWorkspacePaneTabSplit>(
+        return InvalidLayoutOperation<WorkspacePaneTabSplit>(
             "Pane tab split placement is invalid");
     }
     if (!std::isfinite(firstChildRatio) || firstChildRatio <= 0.0F || firstChildRatio >= 1.0F) {
-        return InvalidLayoutOperation<EditorWorkspacePaneTabSplit>(
+        return InvalidLayoutOperation<WorkspacePaneTabSplit>(
             "Pane tab split ratio must be finite and strictly between zero and one");
     }
 
     auto sourceNodeResult = layout.nodes.ResolveNode(sourceGroup);
     if (sourceNodeResult.IsErr()) {
-        return Result<EditorWorkspacePaneTabSplit>::Err(std::move(sourceNodeResult).TakeError());
+        return Result<WorkspacePaneTabSplit>::Err(std::move(sourceNodeResult).TakeError());
     }
-    auto* source = std::get_if<EditorWorkspacePaneGroup>(&sourceNodeResult.Unwrap().get().content);
+    auto* source = std::get_if<WorkspacePaneGroup>(&sourceNodeResult.Unwrap().get().content);
     if (source == nullptr) {
-        return InvalidLayoutOperation<EditorWorkspacePaneTabSplit>(
+        return InvalidLayoutOperation<WorkspacePaneTabSplit>(
             "Pane tab split source must be a workspace pane group");
     }
     const auto sourcePane = std::ranges::find(source->tabs, pane);
     if (sourcePane == source->tabs.end()) {
-        return InvalidLayoutOperation<EditorWorkspacePaneTabSplit>(
+        return InvalidLayoutOperation<WorkspacePaneTabSplit>(
             "Pane tab split requires a pane contained by the source group");
     }
     if (sourceGroup == targetNode && source->tabs.size() <= 1U) {
-        return InvalidLayoutOperation<EditorWorkspacePaneTabSplit>(
+        return InvalidLayoutOperation<WorkspacePaneTabSplit>(
             "Pane tab split cannot replace its only source pane with itself");
     }
     auto sourceAttachment = FindUniqueWorkspaceNodeAttachment(layout, sourceGroup);
     if (sourceAttachment.IsErr()) {
-        return Result<EditorWorkspacePaneTabSplit>::Err(std::move(sourceAttachment).TakeError());
+        return Result<WorkspacePaneTabSplit>::Err(std::move(sourceAttachment).TakeError());
     }
     auto attachmentResult = FindUniqueWorkspaceNodeAttachment(layout, targetNode);
     if (attachmentResult.IsErr()) {
-        return Result<EditorWorkspacePaneTabSplit>::Err(std::move(attachmentResult).TakeError());
+        return Result<WorkspacePaneTabSplit>::Err(std::move(attachmentResult).TakeError());
     }
     const auto attachment = attachmentResult.Unwrap();
     const auto sourceIndex = static_cast<std::size_t>(sourcePane - source->tabs.begin());
     const bool sourceWillBeEmpty = source->tabs.size() == 1U;
     const auto nextSourceActivePane =
-        sourceWillBeEmpty ? EditorPaneStableKey{} : NextActivePane(*source, sourceIndex);
+        sourceWillBeEmpty ? PaneStableKey{} : NextActivePane(*source, sourceIndex);
 
     source->activePane = nextSourceActivePane;
     source->tabs.erase(source->tabs.begin() + sourceIndex);
 
     auto detachedGroupResult =
-        layout.nodes.AddNode(EditorWorkspacePaneGroup{.tabs = {pane}, .activePane = pane});
+        layout.nodes.AddNode(WorkspacePaneGroup{.tabs = {pane}, .activePane = pane});
     if (detachedGroupResult.IsErr()) {
-        return Result<EditorWorkspacePaneTabSplit>::Err(std::move(detachedGroupResult).TakeError());
+        return Result<WorkspacePaneTabSplit>::Err(std::move(detachedGroupResult).TakeError());
     }
     const auto detachedGroup = detachedGroupResult.Unwrap();
-    const bool insertBefore = placement == EditorWorkspaceSplitPlacement::Before;
-    auto splitResult = layout.nodes.AddNode(EditorWorkspaceBinarySplit{
+    const bool insertBefore = placement == WorkspaceSplitPlacement::Before;
+    auto splitResult = layout.nodes.AddNode(WorkspaceBinarySplit{
         .axis = axis,
         .first = insertBefore ? detachedGroup : targetNode,
         .second = insertBefore ? targetNode : detachedGroup,
         .ratio = firstChildRatio,
     });
     if (splitResult.IsErr()) {
-        return Result<EditorWorkspacePaneTabSplit>::Err(std::move(splitResult).TakeError());
+        return Result<WorkspacePaneTabSplit>::Err(std::move(splitResult).TakeError());
     }
     const auto split = splitResult.Unwrap();
 
@@ -989,12 +989,12 @@ auto SplitEditorWorkspacePaneTab(EditorWorkspaceLayout& layout, EditorWorkspaceN
     case WorkspaceNodeAttachmentKind::SecondChild: {
         auto parentResult = layout.nodes.ResolveNode(attachment.parent);
         if (parentResult.IsErr()) {
-            return Result<EditorWorkspacePaneTabSplit>::Err(std::move(parentResult).TakeError());
+            return Result<WorkspacePaneTabSplit>::Err(std::move(parentResult).TakeError());
         }
         auto* parent =
-            std::get_if<EditorWorkspaceBinarySplit>(&parentResult.Unwrap().get().content);
+            std::get_if<WorkspaceBinarySplit>(&parentResult.Unwrap().get().content);
         if (parent == nullptr) {
-            return InvalidLayoutOperation<EditorWorkspacePaneTabSplit>(
+            return InvalidLayoutOperation<WorkspacePaneTabSplit>(
                 "Pane tab split parent must remain a workspace binary split");
         }
         if (attachment.kind == WorkspaceNodeAttachmentKind::FirstChild) {
@@ -1006,37 +1006,37 @@ auto SplitEditorWorkspacePaneTab(EditorWorkspaceLayout& layout, EditorWorkspaceN
     }
     }
 
-    return Result<EditorWorkspacePaneTabSplit>::Ok({
+    return Result<WorkspacePaneTabSplit>::Ok({
         .paneGroup = detachedGroup,
         .split = split,
     });
 }
 
-auto SplitEditorWorkspacePaneGroup(EditorWorkspaceLayout& layout, EditorWorkspaceNodeId sourceGroup,
-                                   EditorWorkspaceNodeId targetNode, EditorWorkspaceSplitAxis axis,
-                                   EditorWorkspaceSplitPlacement placement, float firstChildRatio)
-    -> Result<EditorWorkspacePaneSplit> {
+auto SplitWorkspacePaneGroup(WorkspaceLayout& layout, WorkspaceNodeId sourceGroup,
+                                   WorkspaceNodeId targetNode, WorkspaceSplitAxis axis,
+                                   WorkspaceSplitPlacement placement, float firstChildRatio)
+    -> Result<WorkspacePaneSplit> {
     if (!IsSplitAxis(axis) || !IsSplitPlacement(placement) || !std::isfinite(firstChildRatio) ||
         firstChildRatio <= 0.0F || firstChildRatio >= 1.0F) {
-        return InvalidLayoutOperation<EditorWorkspacePaneSplit>(
+        return InvalidLayoutOperation<WorkspacePaneSplit>(
             "Pane group split requires a valid axis, placement, and ratio");
     }
     if (sourceGroup == targetNode) {
-        return InvalidLayoutOperation<EditorWorkspacePaneSplit>(
+        return InvalidLayoutOperation<WorkspacePaneSplit>(
             "Pane group split cannot target its own group");
     }
     auto sourceNode = layout.nodes.ResolveNode(sourceGroup);
     if (sourceNode.IsErr()) {
-        return Result<EditorWorkspacePaneSplit>::Err(std::move(sourceNode).TakeError());
+        return Result<WorkspacePaneSplit>::Err(std::move(sourceNode).TakeError());
     }
-    const auto* source = std::get_if<EditorWorkspacePaneGroup>(&sourceNode.Unwrap().get().content);
+    const auto* source = std::get_if<WorkspacePaneGroup>(&sourceNode.Unwrap().get().content);
     if (source == nullptr || source->tabs.size() < 2U || !PaneGroupContainsActivePane(*source)) {
-        return InvalidLayoutOperation<EditorWorkspacePaneSplit>(
+        return InvalidLayoutOperation<WorkspacePaneSplit>(
             "Pane group split source must be a group with two or more tabs");
     }
 
     const auto setAttachment = [&](const WorkspaceNodeAttachment& attachment,
-                                   EditorWorkspaceNodeId node) -> Result<void> {
+                                   WorkspaceNodeId node) -> Result<void> {
         switch (attachment.kind) {
         case WorkspaceNodeAttachmentKind::DetachedRoot:
             return Result<void>::Ok();
@@ -1047,7 +1047,7 @@ auto SplitEditorWorkspacePaneGroup(EditorWorkspaceLayout& layout, EditorWorkspac
         case WorkspaceNodeAttachmentKind::SecondChild: {
             DUCT_TRY_ASSIGN(auto attachmentParent, layout.nodes.ResolveNode(attachment.parent));
             auto* parentSplit =
-                std::get_if<EditorWorkspaceBinarySplit>(&attachmentParent.get().content);
+                std::get_if<WorkspaceBinarySplit>(&attachmentParent.get().content);
             if (parentSplit == nullptr) {
                 return InvalidLayoutOperation<void>(
                     "Workspace node attachment parent must remain a binary split");
@@ -1073,24 +1073,24 @@ auto SplitEditorWorkspacePaneGroup(EditorWorkspaceLayout& layout, EditorWorkspac
     if (sourceAttachment.kind == WorkspaceNodeAttachmentKind::DetachedRoot) {
         DUCT_TRY_ASSIGN(auto targetAttachment,
                         FindUniqueWorkspaceNodeAttachment(layout, targetNode));
-        const bool insertBefore = placement == EditorWorkspaceSplitPlacement::Before;
-        DUCT_TRY_ASSIGN(auto split, layout.nodes.AddNode(EditorWorkspaceBinarySplit{
+        const bool insertBefore = placement == WorkspaceSplitPlacement::Before;
+        DUCT_TRY_ASSIGN(auto split, layout.nodes.AddNode(WorkspaceBinarySplit{
                                         .axis = axis,
                                         .first = insertBefore ? sourceGroup : targetNode,
                                         .second = insertBefore ? targetNode : sourceGroup,
                                         .ratio = firstChildRatio,
                                     }));
         DUCT_TRY(setAttachment(targetAttachment, split));
-        std::optional<EditorWorkspaceRootChange> occupiedRoot;
+        std::optional<WorkspaceRootChange> occupiedRoot;
         if (targetAttachment.kind == WorkspaceNodeAttachmentKind::DetachedRoot) {
             occupiedRoot =
-                EditorWorkspaceRootChange{.previousRoot = targetNode, .replacementRoot = split};
+                WorkspaceRootChange{.previousRoot = targetNode, .replacementRoot = split};
         }
-        const std::optional<EditorWorkspaceRootChange> vacatedRoot =
+        const std::optional<WorkspaceRootChange> vacatedRoot =
             sourceWasFloatingRoot
                 ? std::nullopt
-                : std::optional{EditorWorkspaceRootChange{.previousRoot = sourceGroup}};
-        return Result<EditorWorkspacePaneSplit>::Ok({
+                : std::optional{WorkspaceRootChange{.previousRoot = sourceGroup}};
+        return Result<WorkspacePaneSplit>::Ok({
             .paneGroup = sourceGroup,
             .split = split,
             .vacatedRoot = vacatedRoot,
@@ -1098,12 +1098,12 @@ auto SplitEditorWorkspacePaneGroup(EditorWorkspaceLayout& layout, EditorWorkspac
         });
     }
     DUCT_TRY_ASSIGN(auto parentNode, layout.nodes.ResolveNode(sourceAttachment.parent));
-    auto* parent = std::get_if<EditorWorkspaceBinarySplit>(&parentNode.get().content);
+    auto* parent = std::get_if<WorkspaceBinarySplit>(&parentNode.get().content);
     if (parent == nullptr) {
-        return InvalidLayoutOperation<EditorWorkspacePaneSplit>(
+        return InvalidLayoutOperation<WorkspacePaneSplit>(
             "Pane group detach parent must remain a binary split");
     }
-    const EditorWorkspaceNodeId sibling =
+    const WorkspaceNodeId sibling =
         sourceAttachment.kind == WorkspaceNodeAttachmentKind::FirstChild ? parent->second
                                                                          : parent->first;
     DUCT_TRY_ASSIGN(auto parentAttachment,
@@ -1111,23 +1111,23 @@ auto SplitEditorWorkspacePaneGroup(EditorWorkspaceLayout& layout, EditorWorkspac
     DUCT_TRY(setAttachment(parentAttachment, sibling));
     DUCT_TRY_ASSIGN(auto targetAttachment,
                     FindUniqueWorkspaceNodeAttachment(layout, targetNode, sourceAttachment.parent));
-    const bool insertBefore = placement == EditorWorkspaceSplitPlacement::Before;
+    const bool insertBefore = placement == WorkspaceSplitPlacement::Before;
     parent->axis = axis;
     parent->first = insertBefore ? sourceGroup : targetNode;
     parent->second = insertBefore ? targetNode : sourceGroup;
     parent->ratio = firstChildRatio;
     DUCT_TRY(setAttachment(targetAttachment, sourceAttachment.parent));
-    std::optional<EditorWorkspaceRootChange> vacatedRoot;
+    std::optional<WorkspaceRootChange> vacatedRoot;
     if (parentAttachment.kind == WorkspaceNodeAttachmentKind::DetachedRoot) {
-        vacatedRoot = EditorWorkspaceRootChange{.previousRoot = sourceAttachment.parent,
+        vacatedRoot = WorkspaceRootChange{.previousRoot = sourceAttachment.parent,
                                                 .replacementRoot = sibling};
     }
-    std::optional<EditorWorkspaceRootChange> occupiedRoot;
+    std::optional<WorkspaceRootChange> occupiedRoot;
     if (targetAttachment.kind == WorkspaceNodeAttachmentKind::DetachedRoot) {
-        occupiedRoot = EditorWorkspaceRootChange{.previousRoot = targetNode,
+        occupiedRoot = WorkspaceRootChange{.previousRoot = targetNode,
                                                  .replacementRoot = sourceAttachment.parent};
     }
-    return Result<EditorWorkspacePaneSplit>::Ok({
+    return Result<WorkspacePaneSplit>::Ok({
         .paneGroup = sourceGroup,
         .split = sourceAttachment.parent,
         .vacatedRoot = vacatedRoot,

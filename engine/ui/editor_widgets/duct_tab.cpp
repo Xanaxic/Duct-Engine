@@ -35,7 +35,7 @@ struct TabRecipe {
     bool hoverPromotesText = false;
     bool metricsAreResolved = false;
     float rounding = 0.0F;
-    dgui::DguiRectRoundedCorners roundedCorners = dgui::DguiRectRoundedCorners::All;
+    dgui::RectRoundedCorners roundedCorners = dgui::RectRoundedCorners::All;
     float iconSize = 0.0F;
     float iconOriginX = 0.0F;
     float iconOriginY = 0.0F;
@@ -45,14 +45,14 @@ struct TabRecipe {
     ui_theme::UiColorRole idleFill = ui_theme::UiColorRole::TabInactive;
 };
 
-[[nodiscard]] auto Scale(const DuctTabDesc& desc, float value) noexcept -> float {
+[[nodiscard]] auto Scale(const TabDesc& desc, float value) noexcept -> float {
     return value * desc.scale.Value();
 }
 
-[[nodiscard]] auto RecipeFor(const DuctTabDesc& desc,
-                             const std::optional<DuctPaneTabStyle>& paneStyle) noexcept
+[[nodiscard]] auto RecipeFor(const TabDesc& desc,
+                             const std::optional<PaneTabStyle>& paneStyle) noexcept
     -> TabRecipe {
-    if (desc.kind == DuctTabKind::Workspace) {
+    if (desc.kind == TabKind::Workspace) {
         return {
             .fillIdle = true,
             .selectedAccents = true,
@@ -60,14 +60,14 @@ struct TabRecipe {
             .selectedFill = ui_theme::UiColorRole::SurfaceActive,
         };
     }
-    if (desc.kind == DuctTabKind::Pane && paneStyle.has_value()) {
+    if (desc.kind == TabKind::Pane && paneStyle.has_value()) {
         return {
             .fillIdle = true,
             .leadingIcon = true,
             .hoverPromotesText = true,
             .metricsAreResolved = true,
             .rounding = paneStyle->rounding,
-            .roundedCorners = dgui::DguiRectRoundedCorners::Top,
+            .roundedCorners = dgui::RectRoundedCorners::Top,
             .iconSize = paneStyle->iconSize,
             .iconOriginX = paneStyle->horizontalPadding,
             .iconLabelInset =
@@ -93,62 +93,62 @@ struct TabRecipe {
     };
 }
 
-[[nodiscard]] auto ValidateDesc(const DuctTabDesc& desc) -> Result<void> {
+[[nodiscard]] auto ValidateDesc(const TabDesc& desc) -> Result<void> {
     if (!desc.id.IsValid()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DuctTab requires a stable control id",
+        return Result<void>::Err(ErrorCode::InvalidData, "Tab requires a stable control id",
                                  ErrorSubsystem::Editor);
     }
     if (!dgui::IsFiniteNonEmptyRect(desc.rect)) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DuctTab requires finite ordered geometry",
+        return Result<void>::Err(ErrorCode::InvalidData, "Tab requires finite ordered geometry",
                                  ErrorSubsystem::Editor);
     }
     if (desc.label.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DuctTab requires a label",
+        return Result<void>::Err(ErrorCode::InvalidData, "Tab requires a label",
                                  ErrorSubsystem::Editor);
     }
-    if (desc.kind != DuctTabKind::Basic && desc.kind != DuctTabKind::Pane &&
-        desc.kind != DuctTabKind::Workspace) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DuctTab kind is out of range",
+    if (desc.kind != TabKind::Basic && desc.kind != TabKind::Pane &&
+        desc.kind != TabKind::Workspace) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Tab kind is out of range",
                                  ErrorSubsystem::Editor);
     }
     if (static_cast<std::size_t>(desc.fontRole) >= ui_theme::kUiFontRoleCount) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DuctTab font role is out of range",
+        return Result<void>::Err(ErrorCode::InvalidData, "Tab font role is out of range",
                                  ErrorSubsystem::Editor);
     }
     if (!std::isfinite(desc.scale.Value()) || desc.scale.Value() <= 0.0F ||
         desc.scale.Value() > 8.0F) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DuctTab requires a positive finite scale",
+        return Result<void>::Err(ErrorCode::InvalidData, "Tab requires a positive finite scale",
                                  ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ResolveRecipeMetric(const DuctTabDesc& desc, const TabRecipe& recipe,
+[[nodiscard]] auto ResolveRecipeMetric(const TabDesc& desc, const TabRecipe& recipe,
                                        float value) noexcept -> float {
     return recipe.metricsAreResolved ? value : Scale(desc, value);
 }
 
-[[nodiscard]] auto DrawTabFill(dgui::DguiCanvas& canvas, const DuctTabDesc& desc,
-                               const TabRecipe& recipe, dgui::DguiColor color) -> Result<void> {
+[[nodiscard]] auto DrawTabFill(dgui::Canvas& canvas, const TabDesc& desc,
+                               const TabRecipe& recipe, dgui::Color color) -> Result<void> {
     const float rounding = ResolveRecipeMetric(desc, recipe, recipe.rounding);
     return canvas.AddRectFilled(desc.rect.min, desc.rect.max, color, rounding,
                                 recipe.roundedCorners);
 }
 
-[[nodiscard]] auto ResolveColor(const dgui::DguiContext& context, ui_theme::UiColorRole role)
-    -> Result<dgui::DguiColor> {
+[[nodiscard]] auto ResolveColor(const dgui::Context& context, ui_theme::UiColorRole role)
+    -> Result<dgui::Color> {
     return context.ResolveColor(role);
 }
 
-[[nodiscard]] auto FillFor(const TabRecipe& recipe, const DuctTabDesc& desc,
-                           dgui::DguiButtonInteractionState state, dgui::DguiColor selected,
-                           dgui::DguiColor hover, dgui::DguiColor idle)
-    -> std::optional<dgui::DguiColor> {
+[[nodiscard]] auto FillFor(const TabRecipe& recipe, const TabDesc& desc,
+                           dgui::ButtonInteractionState state, dgui::Color selected,
+                           dgui::Color hover, dgui::Color idle)
+    -> std::optional<dgui::Color> {
     if (desc.selected) {
         return selected;
     }
-    if (!desc.disabled && (state == dgui::DguiButtonInteractionState::Hovered ||
-                           state == dgui::DguiButtonInteractionState::Pressed)) {
+    if (!desc.disabled && (state == dgui::ButtonInteractionState::Hovered ||
+                           state == dgui::ButtonInteractionState::Pressed)) {
         return hover;
     }
     if (recipe.fillIdle) {
@@ -157,8 +157,8 @@ struct TabRecipe {
     return std::nullopt;
 }
 
-[[nodiscard]] auto TextRole(const TabRecipe& recipe, const DuctTabDesc& desc,
-                            const dgui::DguiInteractionResult& interaction)
+[[nodiscard]] auto TextRole(const TabRecipe& recipe, const TabDesc& desc,
+                            const dgui::InteractionResult& interaction)
     -> ui_theme::UiColorRole {
     if (desc.disabled || desc.ghost) {
         return ui_theme::UiColorRole::TextDisabled;
@@ -172,22 +172,22 @@ struct TabRecipe {
 
 } // namespace
 
-auto DuctTab(const dgui::DguiContext& context, dgui::DguiCanvas& canvas, const DuctTabDesc& desc)
-    -> Result<DuctTabResult> {
+auto Tab(const dgui::Context& context, dgui::Canvas& canvas, const TabDesc& desc)
+    -> Result<TabResult> {
     DUCT_TRY(ValidateDesc(desc));
-    DUCT_TRY(detail::ValidateContext(context, "DuctTab"));
+    DUCT_TRY(detail::ValidateContext(context, "Tab"));
     if (canvas.HostFrameSerial() == 0 || canvas.HostFrameSerial() != context.HostFrameSerial()) {
-        return Result<DuctTabResult>::Err(ErrorCode::InvalidData,
-                                          "DuctTab requires a canvas from the active DGUI frame",
+        return Result<TabResult>::Err(ErrorCode::InvalidData,
+                                          "Tab requires a canvas from the active DGUI frame",
                                           ErrorSubsystem::Editor);
     }
     if (desc.icon.has_value()) {
-        DUCT_TRY(detail::ValidateIconRole(context, *desc.icon, "DuctTab"));
+        DUCT_TRY(detail::ValidateIconRole(context, *desc.icon, "Tab"));
     }
 
-    std::optional<DuctPaneTabStyle> paneStyle;
-    if (desc.kind == DuctTabKind::Pane) {
-        DUCT_TRY_ASSIGN(auto resolved, ResolveDuctPaneTabStyle(context));
+    std::optional<PaneTabStyle> paneStyle;
+    if (desc.kind == TabKind::Pane) {
+        DUCT_TRY_ASSIGN(auto resolved, ResolvePaneTabStyle(context));
         paneStyle = resolved;
     }
     const TabRecipe recipe = RecipeFor(desc, paneStyle);
@@ -196,7 +196,7 @@ auto DuctTab(const dgui::DguiContext& context, dgui::DguiCanvas& canvas, const D
     DUCT_TRY_ASSIGN(auto hoverFill, ResolveColor(context, recipe.hoverFill));
     DUCT_TRY_ASSIGN(auto idleFill, ResolveColor(context, recipe.idleFill));
     DUCT_TRY_ASSIGN(auto accent, ResolveColor(context, ui_theme::UiColorRole::Accent));
-    dgui::DguiInteractionResult interaction{};
+    dgui::InteractionResult interaction{};
     if (!desc.ghost) {
         DUCT_TRY_ASSIGN(interaction,
                         canvas.HitTarget({.id = desc.id,
@@ -210,7 +210,7 @@ auto DuctTab(const dgui::DguiContext& context, dgui::DguiCanvas& canvas, const D
         accent = dgui::WithAlpha(accent, kGhostAlpha);
     }
     const auto state =
-        dgui::ResolveDguiButtonInteractionState(interaction, desc.disabled, desc.selected);
+        dgui::ResolveButtonInteractionState(interaction, desc.disabled, desc.selected);
     if (const auto fill = FillFor(recipe, desc, state, selectedFill, hoverFill, idleFill)) {
         DUCT_TRY(DrawTabFill(canvas, desc, recipe, *fill));
     }
@@ -229,7 +229,7 @@ auto DuctTab(const dgui::DguiContext& context, dgui::DguiCanvas& canvas, const D
     }
     if (recipe.leadingIcon && desc.icon.has_value()) {
         const float iconSize = ResolveRecipeMetric(desc, recipe, recipe.iconSize);
-        const dgui::DguiVec2 iconMin{
+        const dgui::Vec2 iconMin{
             .x = desc.rect.min.x + ResolveRecipeMetric(desc, recipe, recipe.iconOriginX),
             .y = recipe.metricsAreResolved
                      ? desc.rect.min.y + (desc.rect.Height() - iconSize) * 0.5F
@@ -250,11 +250,11 @@ auto DuctTab(const dgui::DguiContext& context, dgui::DguiCanvas& canvas, const D
             textColor, desc.label, desc.rect.min, desc.rect.max));
     } else {
         DUCT_TRY_ASSIGN(auto measured, canvas.MeasureText(font, desc.label));
-        const dgui::DguiRect textRect = dgui::CenterInRect(desc.rect, measured);
+        const dgui::Rect textRect = dgui::CenterInRect(desc.rect, measured);
         DUCT_TRY(canvas.AddText(font, textRect.min, textColor, desc.label));
     }
 
-    return Result<DuctTabResult>::Ok({
+    return Result<TabResult>::Ok({
         .interaction = interaction,
         .interactionState = state,
     });

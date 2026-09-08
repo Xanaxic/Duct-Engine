@@ -15,21 +15,21 @@
 
 namespace duct::editor {
 
-struct EditorConsoleContextModel {
+struct ConsoleContextModel {
     std::string_view stableId;
     std::string_view label;
 };
 
-struct EditorConsoleTranscriptEntryModel {
+struct ConsoleTranscriptEntryModel {
     std::string_view stableId;
     std::string_view context;
     std::string_view command;
     std::string_view response;
 };
 
-struct EditorConsoleModel {
-    std::span<const EditorConsoleContextModel> contexts{};
-    std::span<const EditorConsoleTranscriptEntryModel> transcript{};
+struct ConsoleModel {
+    std::span<const ConsoleContextModel> contexts{};
+    std::span<const ConsoleTranscriptEntryModel> transcript{};
     std::string_view activeContextId{};
     std::string_view search{};
     std::string_view draft{};
@@ -38,54 +38,54 @@ struct EditorConsoleModel {
     bool wrap = true;
 };
 
-struct EditorSetConsoleContextIntent {
+struct SetConsoleContextIntent {
     std::string stableId;
 };
-struct EditorClearConsoleIntent {};
-struct EditorSetConsolePausedIntent {
+struct ClearConsoleIntent {};
+struct SetConsolePausedIntent {
     bool paused = false;
 };
-struct EditorSetConsoleWrapIntent {
+struct SetConsoleWrapIntent {
     bool wrap = true;
 };
-struct EditorSetConsoleSearchIntent {
+struct SetConsoleSearchIntent {
     std::string search;
 };
-struct EditorSetConsoleDraftIntent {
+struct SetConsoleDraftIntent {
     std::string draft;
 };
-struct EditorRequestConsoleHistoryIntent {
+struct RequestConsoleHistoryIntent {
     int direction = 0;
 };
-struct EditorRequestConsoleCompletionIntent {};
-struct EditorExecuteConsoleCommandIntent {};
-struct EditorSetConsoleScrollIntent {
+struct RequestConsoleCompletionIntent {};
+struct ExecuteConsoleCommandIntent {};
+struct SetConsoleScrollIntent {
     float offset = 0.0F;
 };
 
-using EditorConsoleIntent =
-    std::variant<EditorSetConsoleContextIntent, EditorClearConsoleIntent,
-                 EditorSetConsolePausedIntent, EditorSetConsoleWrapIntent,
-                 EditorSetConsoleSearchIntent, EditorSetConsoleDraftIntent,
-                 EditorRequestConsoleHistoryIntent, EditorRequestConsoleCompletionIntent,
-                 EditorExecuteConsoleCommandIntent, EditorSetConsoleScrollIntent>;
+using ConsoleIntent =
+    std::variant<SetConsoleContextIntent, ClearConsoleIntent,
+                 SetConsolePausedIntent, SetConsoleWrapIntent,
+                 SetConsoleSearchIntent, SetConsoleDraftIntent,
+                 RequestConsoleHistoryIntent, RequestConsoleCompletionIntent,
+                 ExecuteConsoleCommandIntent, SetConsoleScrollIntent>;
 
-struct EditorConsoleDesc {
-    dgui::DguiRect rect{};
-    EditorConsoleModel model{};
-    EditorWorkTrayFonts fonts{};
-    EditorWorkTrayStyle style{};
-    EditorSurfaceAvailability availability{};
-    dgui::DguiInputState input{};
+struct ConsoleDesc {
+    dgui::Rect rect{};
+    ConsoleModel model{};
+    WorkTrayFonts fonts{};
+    WorkTrayStyle style{};
+    SurfaceAvailability availability{};
+    dgui::InputState input{};
     bool interactionEnabled = true;
 };
 
-struct EditorConsoleResult {
-    std::vector<EditorConsoleIntent> intents;
+struct ConsoleResult {
+    std::vector<ConsoleIntent> intents;
 };
 
-[[nodiscard]] auto ValidateEditorConsoleModel(const EditorConsoleModel& model) -> Result<void>;
-[[nodiscard]] auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiContext,
-                                     const EditorConsoleDesc& desc) -> Result<EditorConsoleResult>;
+[[nodiscard]] auto ValidateConsoleModel(const ConsoleModel& model) -> Result<void>;
+[[nodiscard]] auto DrawConsole(dgui::Canvas& canvas, const dgui::Context& dguiContext,
+                                     const ConsoleDesc& desc) -> Result<ConsoleResult>;
 
 } // namespace duct::editor

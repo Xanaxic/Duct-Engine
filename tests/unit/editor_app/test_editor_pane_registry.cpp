@@ -15,52 +15,52 @@ namespace {
 
 using duct::ErrorCode;
 using duct::Result;
-using duct::editor::EditorPaneAvailabilityContext;
-using duct::editor::EditorPaneCapabilities;
-using duct::editor::EditorPaneCategory;
-using duct::editor::EditorPaneDescriptor;
-using duct::editor::EditorPaneDrawContext;
-using duct::editor::EditorPaneRegistry;
-using duct::editor::EditorPaneStableKey;
-using duct::editor::EditorSurfaceAvailability;
-using duct::editor::EditorSurfaceAvailabilityState;
-using duct::editor::EditorWorkspaceLogicalExtent;
-using duct::editor::EditorWorkspaceSizeContract;
-using duct::editor::IEditorPaneProvider;
+using duct::editor::PaneAvailabilityContext;
+using duct::editor::PaneCapabilities;
+using duct::editor::PaneCategory;
+using duct::editor::PaneDescriptor;
+using duct::editor::PaneDrawContext;
+using duct::editor::PaneRegistry;
+using duct::editor::PaneStableKey;
+using duct::editor::SurfaceAvailability;
+using duct::editor::SurfaceAvailabilityState;
+using duct::editor::WorkspaceLogicalExtent;
+using duct::editor::WorkspaceSizeContract;
+using duct::editor::IPaneProvider;
 
-class StubPaneProvider final : public IEditorPaneProvider {
+class StubPaneProvider final : public IPaneProvider {
   public:
-    [[nodiscard]] auto EvaluateAvailability(const EditorPaneAvailabilityContext&) const
-        -> Result<EditorSurfaceAvailability> override {
-        return Result<EditorSurfaceAvailability>::Ok(
-            {.state = EditorSurfaceAvailabilityState::Ready});
+    [[nodiscard]] auto EvaluateAvailability(const PaneAvailabilityContext&) const
+        -> Result<SurfaceAvailability> override {
+        return Result<SurfaceAvailability>::Ok(
+            {.state = SurfaceAvailabilityState::Ready});
     }
 
-    [[nodiscard]] auto Draw(const EditorPaneDrawContext&) const -> Result<void> override {
+    [[nodiscard]] auto Draw(const PaneDrawContext&) const -> Result<void> override {
         return Result<void>::Ok();
     }
 };
 
-[[nodiscard]] auto MakeDescriptor(std::string_view stableKey) -> EditorPaneDescriptor {
+[[nodiscard]] auto MakeDescriptor(std::string_view stableKey) -> PaneDescriptor {
     return {
-        .stableKey = EditorPaneStableKey{.value = std::string(stableKey)},
+        .stableKey = PaneStableKey{.value = std::string(stableKey)},
         .title = "Pane",
         .icon = duct::ui_theme::EditorIconRole::EditorPanel,
-        .category = EditorPaneCategory::Panel,
-        .capabilities = EditorPaneCapabilities::Close | EditorPaneCapabilities::Tab |
-                        EditorPaneCapabilities::Split,
+        .category = PaneCategory::Panel,
+        .capabilities = PaneCapabilities::Close | PaneCapabilities::Tab |
+                        PaneCapabilities::Split,
         .sizeContract =
-            EditorWorkspaceSizeContract{
-                .ideal = EditorWorkspaceLogicalExtent{.width = 320.0F, .height = 320.0F},
-                .usableMinimum = EditorWorkspaceLogicalExtent{.width = 240.0F, .height = 180.0F},
-                .emergencyMinimum = EditorWorkspaceLogicalExtent{.width = 180.0F, .height = 100.0F},
+            WorkspaceSizeContract{
+                .ideal = WorkspaceLogicalExtent{.width = 320.0F, .height = 320.0F},
+                .usableMinimum = WorkspaceLogicalExtent{.width = 240.0F, .height = 180.0F},
+                .emergencyMinimum = WorkspaceLogicalExtent{.width = 180.0F, .height = 100.0F},
             },
         .provider = std::make_unique<StubPaneProvider>(),
     };
 }
 
 TEST(EditorPaneRegistry, RejectsEmptyStableKey) {
-    EditorPaneRegistry registry;
+    PaneRegistry registry;
 
     auto registered = registry.RegisterPane(MakeDescriptor(""));
 
@@ -69,7 +69,7 @@ TEST(EditorPaneRegistry, RejectsEmptyStableKey) {
 }
 
 TEST(EditorPaneRegistry, RejectsEmptyTitle) {
-    EditorPaneRegistry registry;
+    PaneRegistry registry;
     auto descriptor = MakeDescriptor("scene.hierarchy");
     descriptor.title.clear();
 
@@ -80,9 +80,9 @@ TEST(EditorPaneRegistry, RejectsEmptyTitle) {
 }
 
 TEST(EditorPaneRegistry, RejectsUnknownCategory) {
-    EditorPaneRegistry registry;
+    PaneRegistry registry;
     auto descriptor = MakeDescriptor("scene.hierarchy");
-    descriptor.category = static_cast<EditorPaneCategory>(9);
+    descriptor.category = static_cast<PaneCategory>(9);
 
     auto registered = registry.RegisterPane(std::move(descriptor));
 
@@ -91,7 +91,7 @@ TEST(EditorPaneRegistry, RejectsUnknownCategory) {
 }
 
 TEST(EditorPaneRegistry, RejectsUnknownIconRole) {
-    EditorPaneRegistry registry;
+    PaneRegistry registry;
     auto descriptor = MakeDescriptor("scene.hierarchy");
     descriptor.icon =
         static_cast<duct::ui_theme::EditorIconRole>(duct::ui_theme::kEditorIconRoleCount);
@@ -103,7 +103,7 @@ TEST(EditorPaneRegistry, RejectsUnknownIconRole) {
 }
 
 TEST(EditorPaneRegistry, RejectsDuplicateStableKey) {
-    EditorPaneRegistry registry;
+    PaneRegistry registry;
     ASSERT_TRUE(registry.RegisterPane(MakeDescriptor("scene.hierarchy")).IsOk());
 
     auto duplicate = registry.RegisterPane(MakeDescriptor("scene.hierarchy"));
@@ -113,7 +113,7 @@ TEST(EditorPaneRegistry, RejectsDuplicateStableKey) {
 }
 
 TEST(EditorPaneRegistry, RejectsMissingProvider) {
-    EditorPaneRegistry registry;
+    PaneRegistry registry;
     auto descriptor = MakeDescriptor("scene.hierarchy");
     descriptor.provider.reset();
 
@@ -124,9 +124,9 @@ TEST(EditorPaneRegistry, RejectsMissingProvider) {
 }
 
 TEST(EditorPaneRegistry, RejectsUnknownCapabilityBits) {
-    EditorPaneRegistry registry;
+    PaneRegistry registry;
     auto descriptor = MakeDescriptor("scene.hierarchy");
-    descriptor.capabilities = static_cast<EditorPaneCapabilities>(1U << 7U);
+    descriptor.capabilities = static_cast<PaneCapabilities>(1U << 7U);
 
     auto registered = registry.RegisterPane(std::move(descriptor));
 
@@ -136,7 +136,7 @@ TEST(EditorPaneRegistry, RejectsUnknownCapabilityBits) {
 
 TEST(EditorPaneRegistry, RejectsInvalidSizeContract) {
     const float infinity = (std::numeric_limits<float>::infinity)();
-    const std::array<EditorWorkspaceSizeContract, 4> invalidContracts{{
+    const std::array<WorkspaceSizeContract, 4> invalidContracts{{
         {.ideal = {.width = infinity, .height = 320.0F},
          .usableMinimum = {.width = 240.0F, .height = 180.0F},
          .emergencyMinimum = {.width = 180.0F, .height = 100.0F}},
@@ -152,7 +152,7 @@ TEST(EditorPaneRegistry, RejectsInvalidSizeContract) {
     }};
 
     for (std::size_t index = 0; index < invalidContracts.size(); ++index) {
-        EditorPaneRegistry registry;
+        PaneRegistry registry;
         auto descriptor = MakeDescriptor("scene.hierarchy");
         descriptor.sizeContract = invalidContracts[index];
 
@@ -165,7 +165,7 @@ TEST(EditorPaneRegistry, RejectsInvalidSizeContract) {
 }
 
 TEST(EditorPaneRegistry, FreezeRejectsFurtherRegistration) {
-    EditorPaneRegistry registry;
+    PaneRegistry registry;
     ASSERT_TRUE(registry.RegisterPane(MakeDescriptor("scene.hierarchy")).IsOk());
     auto frozen = registry.Freeze();
     ASSERT_TRUE(frozen.IsOk()) << frozen.GetError().Message();
@@ -177,7 +177,7 @@ TEST(EditorPaneRegistry, FreezeRejectsFurtherRegistration) {
 }
 
 TEST(EditorPaneRegistry, FreezeCanRunOnce) {
-    EditorPaneRegistry registry;
+    PaneRegistry registry;
     ASSERT_TRUE(registry.Freeze().IsOk());
 
     auto frozen = registry.Freeze();
@@ -187,13 +187,13 @@ TEST(EditorPaneRegistry, FreezeCanRunOnce) {
 }
 
 TEST(FrozenEditorPaneRegistry, FindsRegisteredPane) {
-    EditorPaneRegistry registry;
+    PaneRegistry registry;
     ASSERT_TRUE(registry.RegisterPane(MakeDescriptor("scene.hierarchy")).IsOk());
     auto frozenResult = registry.Freeze();
     ASSERT_TRUE(frozenResult.IsOk()) << frozenResult.GetError().Message();
     auto frozen = std::move(frozenResult).Unwrap();
 
-    auto found = frozen.Find(EditorPaneStableKey{.value = "scene.hierarchy"});
+    auto found = frozen.Find(PaneStableKey{.value = "scene.hierarchy"});
 
     ASSERT_TRUE(found.IsOk()) << found.GetError().Message();
     EXPECT_EQ(found.Unwrap().get().stableKey.value, "scene.hierarchy");
@@ -201,7 +201,7 @@ TEST(FrozenEditorPaneRegistry, FindsRegisteredPane) {
 }
 
 TEST(FrozenEditorPaneRegistry, PreservesRegistrationOrder) {
-    EditorPaneRegistry registry;
+    PaneRegistry registry;
     ASSERT_TRUE(registry.RegisterPane(MakeDescriptor("scene.inspector")).IsOk());
     ASSERT_TRUE(registry.RegisterPane(MakeDescriptor("scene.hierarchy")).IsOk());
     auto frozenResult = registry.Freeze();

@@ -17,7 +17,7 @@ namespace {
 using namespace duct::editor;
 
 using ProjectManagerDrawResult = decltype(DrawProjectManagerSurface(
-    std::declval<duct::dgui::DguiFrame&>(), std::declval<const ProjectManagerSurfaceFonts&>(),
+    std::declval<duct::dgui::Frame&>(), std::declval<const ProjectManagerSurfaceFonts&>(),
     std::declval<const ProjectManagerContentView&>(), std::declval<ProjectManagerSurfaceState&>(),
     std::declval<std::optional<ProjectManagerStartupErrorView>>(), 0.0F));
 

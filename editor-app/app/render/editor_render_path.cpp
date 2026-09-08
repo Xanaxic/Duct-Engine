@@ -58,18 +58,18 @@
 
 namespace duct::editor {
 
-auto ResolveEditorWorkbenchShutdownPolicy(app::RenderPathShutdownDisposition disposition)
-    -> Result<EditorWorkbenchShutdownPolicy> {
+auto ResolveWorkbenchShutdownPolicy(app::RenderPathShutdownDisposition disposition)
+    -> Result<WorkbenchShutdownPolicy> {
     switch (disposition) {
     case app::RenderPathShutdownDisposition::NormalExit:
     case app::RenderPathShutdownDisposition::RuntimeFailure:
-        return Result<EditorWorkbenchShutdownPolicy>::Ok(
-            EditorWorkbenchShutdownPolicy::PersistUserState);
+        return Result<WorkbenchShutdownPolicy>::Ok(
+            WorkbenchShutdownPolicy::PersistUserState);
     case app::RenderPathShutdownDisposition::StartupFailed:
-        return Result<EditorWorkbenchShutdownPolicy>::Ok(
-            EditorWorkbenchShutdownPolicy::DiscardTransientState);
+        return Result<WorkbenchShutdownPolicy>::Ok(
+            WorkbenchShutdownPolicy::DiscardTransientState);
     }
-    return Result<EditorWorkbenchShutdownPolicy>::Err(
+    return Result<WorkbenchShutdownPolicy>::Err(
         ErrorCode::InvalidData, "Editor render path shutdown disposition is invalid",
         ErrorSubsystem::Editor);
 }
@@ -305,7 +305,7 @@ struct EditorRenderPath::Impl {
     std::string shaderDir;
 
     std::unique_ptr<render_runtime::RenderRuntimeInstance> scene;
-    std::unique_ptr<EditorProductUiHost> uiHost;
+    std::unique_ptr<ProductUiHost> uiHost;
     std::optional<ui_runtime::UiUserScale> windowSizeScaleChoice;
     bool uiHostRetirementSubscriberRegistered = false;
     render::RenderSetupDesc setupDesc;
@@ -317,7 +317,7 @@ struct EditorRenderPath::Impl {
     render::FrameContext frameContext;
     render::RenderFrameSerial activeSerial{};
     bool renderFramePreparationActive = false;
-    std::optional<EditorViewportSize> fallbackViewportSize;
+    std::optional<ViewportSize> fallbackViewportSize;
     std::shared_ptr<render_overlays::AnalyticGridOverlayPass> gridOverlay;
     std::shared_ptr<render_overlays::EditorSelectionOutlinePass> selectionOutline;
 
@@ -331,10 +331,10 @@ struct EditorRenderPath::Impl {
     rhi::SamplerHandle viewportSampler{};
     ui_runtime::UiTextureHandle viewportTextureId{};
     bool viewportTextureRegistered = false;
-    std::unique_ptr<EditorWorkbench> workbench;
-    rhi::ClearColor previewClearColor = EditorViewportController::BuildPreviewClearColor();
+    std::unique_ptr<Workbench> workbench;
+    rhi::ClearColor previewClearColor = ViewportController::BuildPreviewClearColor();
     render_runtime::RenderRuntimeEnvironmentOverride previewEnvironment =
-        EditorViewportController::BuildPreviewEnvironmentOverride();
+        ViewportController::BuildPreviewEnvironmentOverride();
     std::optional<Error> recoverableFrameFailure;
     std::optional<std::string> pendingUiFrameErrorBanner;
     bool uiFrameErrorBannerDrawnThisFrame = false;
@@ -347,7 +347,7 @@ struct EditorRenderPath::Impl {
     }
 
     [[nodiscard]] auto DrawUiFrameErrorPresentation(platform::Window& window,
-                                                    EditorUiFrameSession& session) -> Result<void> {
+                                                    UiFrameSession& session) -> Result<void> {
         if (!pendingUiFrameErrorBanner.has_value()) {
             return Result<void>::Err(ErrorCode::InvalidState,
                                      "Editor UI error presentation requires a diagnostic",
@@ -368,10 +368,10 @@ struct EditorRenderPath::Impl {
         DUCT_TRY_ASSIGN(auto canvasColor,
                         ui_theme::TryColor(theme, ui_theme::UiColorRole::SurfaceCanvas));
         DUCT_TRY_ASSIGN(auto root,
-                        dgui::DguiWindowScope::Begin(
+                        dgui::WindowScope::Begin(
                             frame, {.stableId = "duct.editor.ui_frame_error",
                                     .title = "Editor UI Frame Error",
-                                    .placement = dgui::DguiWindowPlacement::MainViewportOverlay,
+                                    .placement = dgui::WindowPlacement::MainViewportOverlay,
                                     .overlayHeight = height,
                                     .noSavedState = true,
                                     .noBackground = true,
@@ -385,18 +385,18 @@ struct EditorRenderPath::Impl {
                                     .noScrollWithMouse = true,
                                     .noWindowPadding = true,
                                     .noWindowBorder = true}));
-        DUCT_TRY_ASSIGN(auto canvas, dgui::DguiCanvas::Create(frame));
+        DUCT_TRY_ASSIGN(auto canvas, dgui::Canvas::Create(frame));
         DUCT_TRY(canvas.AddRectFilled({0.0F, 0.0F}, {width, height}, dgui::PackColor(canvasColor)));
 
         const float margin = std::clamp(width * 0.04F, 8.0F, 24.0F);
         const float top = std::clamp(height * 0.12F, 8.0F, 96.0F);
-        const dgui::DguiRect banner{
+        const dgui::Rect banner{
             .min = {margin, top},
             .max = {std::max(margin, width - margin),
                     std::max(top, std::min(height - margin, top + 190.0F))},
         };
         DUCT_TRY(
-            editor_widgets::DuctFeedbackBanner(frame.Context(), canvas,
+            editor_widgets::FeedbackBanner(frame.Context(), canvas,
                                                {.id = {.value = "editor.ui_frame_error.banner"},
                                                 .rect = banner,
                                                 .diagnostic = *pendingUiFrameErrorBanner}));
@@ -459,7 +459,7 @@ struct EditorRenderPath::Impl {
         }
         DUCT_TRY(ApplyEditorWindowSizePolicy(*engine.window, scaleChoice));
         windowSizeScaleChoice = scaleChoice;
-        auto hostDesc = BuildFormalEditorProductUiHostDesc(
+        auto hostDesc = BuildProductUiHostDesc(
             shaderDir, setupDesc.framesInFlight.maxFramesInFlight);
         hostDesc.initialUserScale = initialUserScale;
         auto initialized = uiHost->Initialize(engine, hostDesc);
@@ -534,8 +534,8 @@ struct EditorRenderPath::Impl {
 
     [[nodiscard]] auto PrepareUiTransitionsBeforeRenderFrame(app::EngineContext& engine)
         -> Result<void> {
-        if (uiHost == nullptr || uiHost->State() == EditorUiHostState::Cold ||
-            uiHost->State() == EditorUiHostState::Destroyed) {
+        if (uiHost == nullptr || uiHost->State() == UiHostState::Cold ||
+            uiHost->State() == UiHostState::Destroyed) {
             return Result<void>::Ok();
         }
         if (workbench == nullptr) {
@@ -547,7 +547,7 @@ struct EditorRenderPath::Impl {
         DUCT_TRY_ASSIGN(const float userScale,
                         ui_runtime::ResolveUiUserScaleMultiplier(scaleChoice));
 
-        const bool rebuildPending = uiHost->State() == EditorUiHostState::RebuildPending;
+        const bool rebuildPending = uiHost->State() == UiHostState::RebuildPending;
         bool scaleChanged = rebuildPending;
         std::optional<float> notifiedDisplayScale;
         if (!rebuildPending) {
@@ -620,7 +620,7 @@ struct EditorRenderPath::Impl {
     }
 
     [[nodiscard]] auto BeginSceneFrameAfterLayout(app::EngineContext& engine,
-                                                  EditorViewportSize viewportSize) -> Result<void> {
+                                                  ViewportSize viewportSize) -> Result<void> {
         if (!renderFramePreparationActive || activeToken.has_value() ||
             !fallbackViewportSize.has_value()) {
             return Result<void>::Err(
@@ -699,7 +699,7 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
             std::move(validateResult).TakeError());
     }
 
-    auto shaderGate = BeginStartupGate(startupGates, EditorLoadShaderPackagesGate());
+    auto shaderGate = BeginStartupGate(startupGates, LoadShaderPackagesGate());
     if (shaderGate.IsErr()) {
         return duct::PropagateError(std::move(shaderGate).TakeError(),
                                     "EditorRenderPath shader-package startup gate");
@@ -717,13 +717,13 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
                                     "EditorRenderPath shader-package startup completion");
     }
 
-    auto renderRuntimeGate = BeginStartupGate(startupGates, EditorCreateRenderRuntimeGate());
+    auto renderRuntimeGate = BeginStartupGate(startupGates, CreateRenderRuntimeGate());
     if (renderRuntimeGate.IsErr()) {
         return duct::PropagateError(std::move(renderRuntimeGate).TakeError(),
                                     "EditorRenderPath render-runtime startup gate");
     }
 
-    auto sceneOptions = EditorViewportController::BuildScenePreviewCreateOptions();
+    auto sceneOptions = ViewportController::BuildScenePreviewCreateOptions();
     auto pipelineProvider = render_pipeline_forward_runtime::CreateForwardRenderRuntimeProvider();
     render_runtime::RenderRuntimePipelineRegistry pipelineRegistry;
     auto providerRegistration = pipelineRegistry.Register(std::move(pipelineProvider));
@@ -853,8 +853,8 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
     path->impl_->scene = std::move(scene);
     path->impl_->gridOverlay = std::move(gridOverlayPass);
     path->impl_->selectionOutline = std::move(selectionOutlinePass);
-    path->impl_->uiHost = std::make_unique<EditorProductUiHost>();
-    path->impl_->workbench = std::make_unique<EditorWorkbench>();
+    path->impl_->uiHost = std::make_unique<ProductUiHost>();
+    path->impl_->workbench = std::make_unique<Workbench>();
     path->impl_->setupDesc = std::move(setupDesc);
     path->impl_->lifecycle = std::move(lifecycleResult).Unwrap();
 
@@ -914,7 +914,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     }
 
     // Compute deltaSeconds once with a steady clock. Used for both the fly-camera
-    // movement integration (EditorWorkbench) and the ImGui frame (requires > 0).
+    // movement integration (Workbench) and the ImGui frame (requires > 0).
     const auto now = std::chrono::steady_clock::now();
     float dt = 1.0F / 60.0F;
     if (impl_->haveLastTime) {
@@ -941,18 +941,18 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         if (captureState.IsErr()) {
             return Result<void>::Err(std::move(captureState).TakeError());
         }
-        impl_->workbench->SetInputCaptureState(EditorInputCaptureState{
+        impl_->workbench->SetInputCaptureState(InputCaptureState{
             .imguiInitialized = impl_->uiHost->IsInitialized(),
             .wantCaptureKeyboard = captureState.Unwrap().wantCaptureKeyboard,
             .wantTextInput = captureState.Unwrap().wantTextInput,
         });
 
-        EditorFrameDesc frameDesc;
+        WorkbenchFrameDesc frameDesc;
         auto dguiFrame = uiSession.ActiveDguiFrame();
         if (dguiFrame.IsErr()) {
             return Result<void>::Err(std::move(dguiFrame).TakeError());
         }
-        DUCT_TRY_ASSIGN(const auto paneTabStyle, editor_widgets::ResolveDuctPaneTabStyle(
+        DUCT_TRY_ASSIGN(const auto paneTabStyle, editor_widgets::ResolvePaneTabStyle(
                                                      dguiFrame.Unwrap().get().Context()));
         DUCT_TRY(impl_->workbench->LoadWorkspaceIfNeeded(*engine.window, paneTabStyle.tabHeight));
         frameDesc.dguiFrame = &dguiFrame.Unwrap().get();
@@ -960,7 +960,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         frameDesc.scenePreview = impl_->scene.get();
         frameDesc.input = engine.input;
         frameDesc.deltaSeconds = dt;
-        auto workbenchBegin = impl_->workbench->BeginEditorFrame(engine, frameDesc);
+        auto workbenchBegin = impl_->workbench->BeginFrame(engine, frameDesc);
         if (workbenchBegin.IsErr()) {
             return Result<void>::Err(std::move(workbenchBegin).TakeError());
         }
@@ -996,7 +996,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
             return Result<void>::Err(std::move(regResult).TakeError());
         }
 
-        EditorDrawContext drawContext;
+        WorkbenchDrawContext drawContext;
         drawContext.scenePreview = impl_->scene.get();
         drawContext.managedWindows = impl_->uiHost.get();
         if (impl_->viewportTextureRegistered) {
@@ -1021,7 +1021,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
                                                       : "Editor semantic UI frame failed");
         bool cleanupFailed = false;
         if (workbenchFrameActive) {
-            auto aborted = impl_->workbench->AbortEditorFrame(engine);
+            auto aborted = impl_->workbench->AbortFrame(engine);
             workbenchFrameActive = false;
             if (aborted.IsErr()) {
                 cleanupFailed = true;
@@ -1049,9 +1049,9 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     if (endResult.IsErr()) {
         Error failure =
             std::move(endResult).TakeError().WithContext("Editor UI frame finalization failed");
-        bool cleanupFailed = impl_->uiHost->State() != EditorUiHostState::Ready;
+        bool cleanupFailed = impl_->uiHost->State() != UiHostState::Ready;
         if (workbenchFrameActive) {
-            auto aborted = impl_->workbench->AbortEditorFrame(engine);
+            auto aborted = impl_->workbench->AbortFrame(engine);
             workbenchFrameActive = false;
             if (aborted.IsErr()) {
                 cleanupFailed = true;
@@ -1076,12 +1076,12 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     };
 
     if (workbenchFrameActive) {
-        auto workbenchEnd = impl_->workbench->EndEditorFrame(engine);
+        auto workbenchEnd = impl_->workbench->EndFrame(engine);
         if (workbenchEnd.IsErr()) {
             Error failure =
                 std::move(workbenchEnd).TakeError().WithContext("Editor product UI commit failed");
             bool cleanupFailed = false;
-            auto aborted = impl_->workbench->AbortEditorFrame(engine);
+            auto aborted = impl_->workbench->AbortFrame(engine);
             workbenchFrameActive = false;
             if (aborted.IsErr()) {
                 cleanupFailed = true;
@@ -1381,7 +1381,7 @@ void EditorRenderPath::OnFramebufferResized(app::EngineContext& engine, std::uin
 }
 
 void EditorRenderPath::Shutdown(app::RenderPathShutdownContext context) {
-    auto shutdownPolicy = ResolveEditorWorkbenchShutdownPolicy(context.disposition);
+    auto shutdownPolicy = ResolveWorkbenchShutdownPolicy(context.disposition);
     if (shutdownPolicy.IsErr()) {
         DUCT_LOG_FATAL(kLogCategory, "Editor render path shutdown disposition failed: %s",
                        std::string(shutdownPolicy.GetError().Message()).c_str());
@@ -1493,7 +1493,7 @@ auto EditorRenderPath::BeginRenderFrame(app::EngineContext& engine) -> Result<vo
         return Result<void>::Err(std::move(fallbackViewportExtent).TakeError());
     }
     const auto fallbackViewportExtentValue = fallbackViewportExtent.Unwrap();
-    impl_->fallbackViewportSize = EditorViewportSize{
+    impl_->fallbackViewportSize = ViewportSize{
         .width = fallbackViewportExtentValue.width,
         .height = fallbackViewportExtentValue.height,
     };
@@ -1504,7 +1504,7 @@ auto EditorRenderPath::BeginRenderFrame(app::EngineContext& engine) -> Result<vo
 auto EditorRenderPath::BindFrameResourceContext(app::RenderFrameResourceContext context)
     -> Result<void> {
     const auto validation =
-        app::ValidateRenderFrameResourceBinding(app::FrameResourceBindingDesc{
+        app::ValidateFrameResourceBinding(app::FrameResourceBindingDesc{
             .ownerName = "EditorRenderPath",
             .activeToken = impl_->activeToken.has_value() ? &*impl_->activeToken : nullptr,
             .expectedFramesInFlight = impl_->setupDesc.framesInFlight.maxFramesInFlight,
@@ -1824,7 +1824,7 @@ auto EditorRenderPath::HandleEvent(app::EngineContext& engine, const platform::E
         break;
     }
 
-    impl_->workbench->SetInputCaptureState(EditorInputCaptureState{
+    impl_->workbench->SetInputCaptureState(InputCaptureState{
         .imguiInitialized = eventResult.Unwrap().initialized,
         .wantCaptureKeyboard = eventResult.Unwrap().capture.wantCaptureKeyboard,
         .wantTextInput = eventResult.Unwrap().capture.wantTextInput,

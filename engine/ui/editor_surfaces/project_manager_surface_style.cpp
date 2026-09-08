@@ -111,7 +111,7 @@ auto ResolveProjectManagerSurfaceColors(const ui_theme::UiThemeRuntimeStore& the
     return Result<ProjectManagerSurfaceColors>::Ok(colors);
 }
 
-auto ResolveProjectManagerSurfaceColors(const dgui::DguiContext& context)
+auto ResolveProjectManagerSurfaceColors(const dgui::Context& context)
     -> Result<ProjectManagerSurfaceColors> {
     if (!context.IsActive()) {
         return Result<ProjectManagerSurfaceColors>::Err(

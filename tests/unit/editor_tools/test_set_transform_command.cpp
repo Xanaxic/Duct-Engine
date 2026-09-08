@@ -20,17 +20,17 @@ using namespace duct::editor_documents;
 using namespace duct::editor_framework;
 
 // A non-Scene command context (for the type-mismatch test).
-class MaterialCommandContext final : public IEditorCommandContext {
+class MaterialCommandContext final : public ICommandContext {
   public:
-    [[nodiscard]] auto DocumentType() const noexcept -> EditorDocumentType override {
-        return EditorDocumentType::Material;
+    [[nodiscard]] auto DocumentType() const noexcept -> DocumentType override {
+        return DocumentType::Material;
     }
 };
 
-class SceneTypedWrongCommandContext final : public IEditorCommandContext {
+class SceneTypedWrongCommandContext final : public ICommandContext {
   public:
-    [[nodiscard]] auto DocumentType() const noexcept -> EditorDocumentType override {
-        return EditorDocumentType::Scene;
+    [[nodiscard]] auto DocumentType() const noexcept -> DocumentType override {
+        return DocumentType::Scene;
     }
 };
 

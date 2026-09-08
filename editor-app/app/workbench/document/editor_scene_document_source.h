@@ -17,30 +17,30 @@ class SceneWorld;
 
 namespace duct::editor {
 
-enum class EditorSceneDocumentSourceKind : std::uint8_t {
+enum class SceneDocumentSourceKind : std::uint8_t {
     Unsaved,
     ProjectSceneFile,
     ExternalSceneFile,
 };
 
-struct EditorSceneDocumentSource {
-    EditorSceneDocumentSourceKind kind = EditorSceneDocumentSourceKind::Unsaved;
+struct SceneDocumentSource {
+    SceneDocumentSourceKind kind = SceneDocumentSourceKind::Unsaved;
     std::string suggestedName = "Untitled.ductscene";
     std::filesystem::path absolutePath{};
     std::filesystem::path projectRelativePath{};
     std::optional<core::AssetId> sourceAssetId{};
 
-    [[nodiscard]] static auto Unsaved(std::string suggestedName) -> EditorSceneDocumentSource;
+    [[nodiscard]] static auto Unsaved(std::string suggestedName) -> SceneDocumentSource;
 
     [[nodiscard]] static auto ProjectSceneFile(std::filesystem::path absolutePath,
                                                std::filesystem::path projectRelativePath)
-        -> EditorSceneDocumentSource;
+        -> SceneDocumentSource;
 
     [[nodiscard]] static auto ExternalSceneFile(std::filesystem::path absolutePath)
-        -> EditorSceneDocumentSource;
+        -> SceneDocumentSource;
 };
 
-struct EditorSceneDocumentSaveContext {
+struct SceneDocumentSaveContext {
     scene::SceneWorld* sceneWorld = nullptr;
     const scene::SceneSerializer* serializer = nullptr;
     std::optional<std::filesystem::path> projectContentRoot{};
@@ -60,13 +60,13 @@ enum class SaveSceneDocumentStatus : std::uint8_t {
 struct SceneDocumentSaveRequest {
     std::uint64_t requestId = 0;
     std::string capturedRevision{};
-    EditorSceneDocumentSource source{};
+    SceneDocumentSource source{};
     std::vector<std::byte> sceneBytes{};
 };
 
 struct SaveSceneDocumentResult {
     SaveSceneDocumentStatus status = SaveSceneDocumentStatus::Failed;
-    EditorSceneDocumentSource source{};
+    SceneDocumentSource source{};
     std::string cleanupDiagnostic{};
     std::uint64_t requestId = 0;
     std::string capturedRevision{};
@@ -75,23 +75,23 @@ struct SaveSceneDocumentResult {
 [[nodiscard]] auto
 ClassifySceneDocumentPath(const std::filesystem::path& absolutePath,
                           const std::optional<std::filesystem::path>& projectContentRoot)
-    -> Result<EditorSceneDocumentSource>;
+    -> Result<SceneDocumentSource>;
 
-[[nodiscard]] auto SaveSceneDocument(const EditorSceneDocumentSource& source,
-                                     const EditorSceneDocumentSaveContext& context)
+[[nodiscard]] auto SaveSceneDocument(const SceneDocumentSource& source,
+                                     const SceneDocumentSaveContext& context)
     -> Result<SaveSceneDocumentResult>;
 
-[[nodiscard]] auto SaveSceneDocumentAs(const EditorSceneDocumentSource& source,
-                                       const EditorSceneDocumentSaveContext& context,
+[[nodiscard]] auto SaveSceneDocumentAs(const SceneDocumentSource& source,
+                                       const SceneDocumentSaveContext& context,
                                        const std::optional<std::filesystem::path>& selectedPath)
     -> Result<SaveSceneDocumentResult>;
 
-[[nodiscard]] auto CaptureSceneDocumentSaveRequest(const EditorSceneDocumentSource& source,
-                                                   const EditorSceneDocumentSaveContext& context)
+[[nodiscard]] auto CaptureSceneDocumentSaveRequest(const SceneDocumentSource& source,
+                                                   const SceneDocumentSaveContext& context)
     -> Result<SceneDocumentSaveRequest>;
 
 [[nodiscard]] auto CommitSceneDocumentSaveRequest(SceneDocumentSaveRequest& request,
-                                                  const EditorSceneDocumentSaveContext& context)
+                                                  const SceneDocumentSaveContext& context)
     -> Result<SaveSceneDocumentResult>;
 
 } // namespace duct::editor

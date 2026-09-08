@@ -301,8 +301,8 @@ struct DecodedLayout {
     return Result<std::unordered_set<std::uint32_t>>::Ok(std::move(ids));
 }
 
-[[nodiscard]] auto DecodePayload(const DguiScopedDockLayoutBlob& blob) -> Result<DecodedLayout> {
-    if (blob.schemaVersion != DguiScopedDockLayoutBlob::kSchemaVersion) {
+[[nodiscard]] auto DecodePayload(const ScopedDockLayoutBlob& blob) -> Result<DecodedLayout> {
+    if (blob.schemaVersion != ScopedDockLayoutBlob::kSchemaVersion) {
         return LayoutError<DecodedLayout>(ErrorCode::SchemaVersionMismatch,
                                           "DGUI scoped dock layout schema is unsupported");
     }
@@ -317,8 +317,8 @@ struct DecodedLayout {
 
     DecodedLayout decoded;
     std::unordered_set<std::uint32_t> nativeNodes;
-    std::unordered_set<DguiDockSemanticNodeId> semanticNodes;
-    std::unordered_set<DguiDockPaneId> paneIds;
+    std::unordered_set<DockSemanticNodeId> semanticNodes;
+    std::unordered_set<DockPaneId> paneIds;
     std::unordered_set<std::string> paneStableIds;
     std::size_t cursor = 0;
     const auto nextLine = [&]() -> std::optional<std::string_view> {
@@ -370,14 +370,14 @@ struct DecodedLayout {
                 ParseUnsigned<std::uint64_t>(line->substr(separator + 1), "semantic node");
             if (nativeNode.IsErr() || semanticNode.IsErr() || nativeNode.Unwrap() == 0 ||
                 semanticNode.Unwrap() == 0 || !nativeNodes.insert(nativeNode.Unwrap()).second ||
-                !semanticNodes.insert(DguiDockSemanticNodeId{semanticNode.Unwrap()}).second) {
+                !semanticNodes.insert(DockSemanticNodeId{semanticNode.Unwrap()}).second) {
                 return LayoutError<DecodedLayout>(
                     ErrorCode::InvalidData,
                     "DGUI scoped dock node bindings are invalid or duplicated");
             }
             decoded.nodes.push_back(
                 {.nativeNode = nativeNode.Unwrap(),
-                 .semanticNode = DguiDockSemanticNodeId{semanticNode.Unwrap()}});
+                 .semanticNode = DockSemanticNodeId{semanticNode.Unwrap()}});
             continue;
         }
         if (line->starts_with(kPanePrefix)) {
@@ -391,14 +391,14 @@ struct DecodedLayout {
             const auto stableId = line->substr(separator + 1);
             if (pane.IsErr() || pane.Unwrap() == 0 || stableId.empty() ||
                 HasReservedStableIdCharacter(stableId) ||
-                !paneIds.insert(DguiDockPaneId{pane.Unwrap()}).second ||
+                !paneIds.insert(DockPaneId{pane.Unwrap()}).second ||
                 !paneStableIds.insert(std::string(stableId)).second) {
                 return LayoutError<DecodedLayout>(
                     ErrorCode::InvalidData,
                     "DGUI scoped dock pane bindings are invalid or duplicated");
             }
             decoded.panes.push_back(
-                {.pane = DguiDockPaneId{pane.Unwrap()}, .stableWindowId = std::string(stableId)});
+                {.pane = DockPaneId{pane.Unwrap()}, .stableWindowId = std::string(stableId)});
             continue;
         }
         if (!line->starts_with(kIniSizePrefix)) {
@@ -473,7 +473,7 @@ struct DecodedLayout {
 
 } // namespace
 
-auto ValidateDguiScopedDockLayoutBlob(const DguiScopedDockLayoutBlob& blob) -> Result<void> {
+auto ValidateScopedDockLayoutBlob(const ScopedDockLayoutBlob& blob) -> Result<void> {
     auto decoded = DecodePayload(blob);
     if (decoded.IsErr()) {
         return Result<void>::Err(std::move(decoded).TakeError());
@@ -484,43 +484,43 @@ auto ValidateDguiScopedDockLayoutBlob(const DguiScopedDockLayoutBlob& blob) -> R
 namespace detail {
 
 auto CaptureDguiScopedDockLayout(const DguiScopedDockLayoutCaptureDesc& desc)
-    -> Result<DguiScopedDockLayoutBlob> {
+    -> Result<ScopedDockLayoutBlob> {
     if (ImGui::GetCurrentContext() == nullptr ||
         (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_DockingEnable) == 0) {
-        return LayoutError<DguiScopedDockLayoutBlob>(
+        return LayoutError<ScopedDockLayoutBlob>(
             ErrorCode::InvalidState,
             "DGUI scoped dock capture requires an active native docking context");
     }
     if (desc.hostStableId.empty() || HasReservedStableIdCharacter(desc.hostStableId) ||
         desc.nativeRoot == 0 || desc.nodes.empty()) {
-        return LayoutError<DguiScopedDockLayoutBlob>(
+        return LayoutError<ScopedDockLayoutBlob>(
             ErrorCode::InvalidData,
             "DGUI scoped dock capture requires a valid host and native node mapping");
     }
     std::unordered_set<std::uint32_t> nativeNodes;
-    std::unordered_set<DguiDockSemanticNodeId> semanticNodes;
+    std::unordered_set<DockSemanticNodeId> semanticNodes;
     for (const auto& node : desc.nodes) {
         if (node.nativeNode == 0 || !node.semanticNode.IsValid() ||
             !nativeNodes.insert(node.nativeNode).second ||
             !semanticNodes.insert(node.semanticNode).second) {
-            return LayoutError<DguiScopedDockLayoutBlob>(
+            return LayoutError<ScopedDockLayoutBlob>(
                 ErrorCode::InvalidData,
                 "DGUI scoped dock capture node mappings are invalid or duplicated");
         }
     }
     if (!nativeNodes.contains(desc.nativeRoot)) {
-        return LayoutError<DguiScopedDockLayoutBlob>(
+        return LayoutError<ScopedDockLayoutBlob>(
             ErrorCode::InvalidData,
             "DGUI scoped dock capture root is absent from the native node mapping");
     }
-    std::unordered_set<DguiDockPaneId> paneIds;
+    std::unordered_set<DockPaneId> paneIds;
     std::unordered_set<std::string_view> paneStableIds;
     for (const auto& pane : desc.panes) {
         if (!pane.pane.IsValid() || pane.stableWindowId.empty() ||
             HasReservedStableIdCharacter(pane.stableWindowId) ||
             !paneIds.insert(pane.pane).second ||
             !paneStableIds.insert(pane.stableWindowId).second) {
-            return LayoutError<DguiScopedDockLayoutBlob>(
+            return LayoutError<ScopedDockLayoutBlob>(
                 ErrorCode::InvalidData,
                 "DGUI scoped dock capture pane mappings are invalid or duplicated");
         }
@@ -528,7 +528,7 @@ auto CaptureDguiScopedDockLayout(const DguiScopedDockLayoutCaptureDesc& desc)
 
     auto ini = CaptureFilteredIni(desc);
     if (ini.IsErr()) {
-        return Result<DguiScopedDockLayoutBlob>::Err(std::move(ini).TakeError());
+        return Result<ScopedDockLayoutBlob>::Err(std::move(ini).TakeError());
     }
     std::ostringstream payload;
     payload << kMagic << '\n' << kVersion << '\n' << kRootPrefix << desc.nativeRoot << '\n';
@@ -539,16 +539,16 @@ auto CaptureDguiScopedDockLayout(const DguiScopedDockLayoutCaptureDesc& desc)
         payload << kPanePrefix << pane.pane.Value() << '|' << pane.stableWindowId << '\n';
     }
     payload << kIniSizePrefix << ini.Unwrap().size() << '\n' << ini.Unwrap();
-    DguiScopedDockLayoutBlob blob{.hostStableId = std::string(desc.hostStableId),
+    ScopedDockLayoutBlob blob{.hostStableId = std::string(desc.hostStableId),
                                   .nativePayload = payload.str()};
-    auto valid = ValidateDguiScopedDockLayoutBlob(blob);
+    auto valid = ValidateScopedDockLayoutBlob(blob);
     if (valid.IsErr()) {
-        return Result<DguiScopedDockLayoutBlob>::Err(std::move(valid).TakeError());
+        return Result<ScopedDockLayoutBlob>::Err(std::move(valid).TakeError());
     }
-    return Result<DguiScopedDockLayoutBlob>::Ok(std::move(blob));
+    return Result<ScopedDockLayoutBlob>::Ok(std::move(blob));
 }
 
-auto RestoreDguiScopedDockLayout(const DguiScopedDockLayoutBlob& blob)
+auto RestoreDguiScopedDockLayout(const ScopedDockLayoutBlob& blob)
     -> Result<DguiScopedDockLayoutRestoreState> {
     auto decoded = DecodePayload(blob);
     if (decoded.IsErr()) {

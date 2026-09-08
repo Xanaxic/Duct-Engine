@@ -20,27 +20,27 @@ template <typename T> [[nodiscard]] auto CompositionError(std::string message) -
     return Result<T>::Err(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto ToDguiRect(const EditorWorkspaceLogicalRect& rect) noexcept -> dgui::DguiRect {
+[[nodiscard]] auto ToDguiRect(const WorkspaceLogicalRect& rect) noexcept -> dgui::Rect {
     return {
         .min = {.x = rect.x, .y = rect.y},
         .max = {.x = rect.x + rect.width, .y = rect.y + rect.height},
     };
 }
 
-[[nodiscard]] auto IsFiniteNonEmptyRect(const EditorWorkspaceLogicalRect& rect) noexcept -> bool {
+[[nodiscard]] auto IsFiniteNonEmptyRect(const WorkspaceLogicalRect& rect) noexcept -> bool {
     return std::isfinite(rect.x) && std::isfinite(rect.y) && std::isfinite(rect.width) &&
            std::isfinite(rect.height) && rect.width > 0.0F && rect.height > 0.0F;
 }
 
-class EditorSceneProductViewportOverlay final : public IEditorSceneViewportOverlay {
+class EditorSceneProductViewportOverlay final : public ISceneViewportOverlay {
   public:
-    EditorSceneProductViewportOverlay(EditorDomainSession& domain, float deltaSeconds) noexcept
+    EditorSceneProductViewportOverlay(DomainSession& domain, float deltaSeconds) noexcept
         : domain_(&domain), deltaSeconds_(deltaSeconds) {}
 
-    auto Draw(dgui::DguiCanvas& viewportCanvas, const dgui::DguiContext& context,
-              const EditorSceneViewportOverlayFrame& frame)
-        -> Result<EditorSceneViewportOverlayResult> override {
-        const editor_widgets::EditorViewportRect viewportRect{
+    auto Draw(dgui::Canvas& viewportCanvas, const dgui::Context& context,
+              const SceneViewportOverlayFrame& frame)
+        -> Result<SceneViewportOverlayResult> override {
+        const editor_widgets::ViewportRect viewportRect{
             .x = frame.imageRect.min.x,
             .y = frame.imageRect.min.y,
             .width = frame.imageRect.Width(),
@@ -48,48 +48,48 @@ class EditorSceneProductViewportOverlay final : public IEditorSceneViewportOverl
         };
         DUCT_TRY(domain_->DrawViewportOverlay(
             viewportCanvas, context, viewportRect, frame.dpiScale, deltaSeconds_,
-            EditorGizmoOwnerFacts{.imageFocused = frame.imageFocused,
+            GizmoOwnerFacts{.imageFocused = frame.imageFocused,
                                   .activationAllowed = frame.activationAllowed}));
         const auto gizmoClaim = domain_->Tools().ViewportGizmoClaim();
-        return Result<EditorSceneViewportOverlayResult>::Ok(EditorSceneViewportOverlayResult{
+        return Result<SceneViewportOverlayResult>::Ok(SceneViewportOverlayResult{
             .pointerHovered = gizmoClaim.hovered,
             .pointerActive = gizmoClaim.active,
         });
     }
 
   private:
-    EditorDomainSession* domain_ = nullptr;
+    DomainSession* domain_ = nullptr;
     float deltaSeconds_ = 0.0F;
 };
 
 } // namespace
 
-auto ComposeEditorSceneProductUnits(const EditorSceneProductUnitsDesc& desc)
-    -> Result<EditorSceneProductUnitsResult> {
+auto ComposeSceneProductUnits(const SceneProductUnitsDesc& desc)
+    -> Result<SceneProductUnitsResult> {
     if (desc.engine == nullptr || desc.engine->window == nullptr || desc.domain == nullptr ||
         desc.frame == nullptr || desc.typography == nullptr || desc.geometry == nullptr ||
         desc.scene == nullptr || !std::isfinite(desc.uiScale.Value()) ||
         desc.uiScale.Value() <= 0.0F || !IsFiniteNonEmptyRect(desc.geometry->scopes.viewport) ||
         !std::isfinite(desc.frameDeltaSeconds) || desc.frameDeltaSeconds < 0.0F) {
-        return CompositionError<EditorSceneProductUnitsResult>(
+        return CompositionError<SceneProductUnitsResult>(
             "Scene product units require a window, solved geometry, and live projections");
     }
 
-    EditorSceneProductUnitsResult result{
+    SceneProductUnitsResult result{
         .nextToolRailScrollOffset = desc.toolRailScrollOffset,
         .contextDeckTool = std::nullopt,
     };
-    DUCT_TRY_ASSIGN(auto canvas, dgui::DguiCanvas::Create(*desc.frame));
+    DUCT_TRY_ASSIGN(auto canvas, dgui::Canvas::Create(*desc.frame));
     if (desc.geometry->scopes.toolStation.has_value()) {
         if (!IsFiniteNonEmptyRect(*desc.geometry->scopes.toolStation)) {
-            return CompositionError<EditorSceneProductUnitsResult>(
+            return CompositionError<SceneProductUnitsResult>(
                 "Tool Station requires finite solved geometry");
         }
         DUCT_TRY_ASSIGN(auto foreground,
-                        dgui::DguiCanvas::Create(*desc.frame, dgui::DguiCanvasLayer::Foreground));
+                        dgui::Canvas::Create(*desc.frame, dgui::CanvasLayer::Foreground));
         DUCT_TRY_ASSIGN(
             auto toolbox,
-            DrawEditorToolbox(canvas, foreground, desc.frame->Context(),
+            DrawToolbox(canvas, foreground, desc.frame->Context(),
                               {.contentRect = ToDguiRect(*desc.geometry->scopes.toolStation),
                                .model = desc.controls.toolbox,
                                .fonts = {.panelTitle = desc.typography->panelTitle,
@@ -110,9 +110,9 @@ auto ComposeEditorSceneProductUnits(const EditorSceneProductUnitsDesc& desc)
     EditorSceneProductViewportOverlay overlay{*desc.domain, desc.frameDeltaSeconds};
     DUCT_TRY_ASSIGN(
         auto viewport,
-        DrawEditorSceneViewportPane(
+        DrawSceneViewportPane(
             canvas, {.contentRect = ToDguiRect(desc.geometry->scopes.viewport),
-                     .mode = EditorSceneViewportPaneMode::Product,
+                     .mode = SceneViewportPaneMode::Product,
                      .metrics = {.quadCellGap = 2.0F},
                      .model = scene.viewport,
                      .fonts = {.body = desc.typography->body},
@@ -138,7 +138,7 @@ auto ComposeEditorSceneProductUnits(const EditorSceneProductUnitsDesc& desc)
              .scenePreviewAvailable = viewport.scenePreviewAvailable,
              .gizmoClaim = viewport.overlayClaim}));
     }
-    return Result<EditorSceneProductUnitsResult>::Ok(std::move(result));
+    return Result<SceneProductUnitsResult>::Ok(std::move(result));
 }
 
 } // namespace duct::editor

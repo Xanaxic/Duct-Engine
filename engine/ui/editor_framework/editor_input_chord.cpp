@@ -32,31 +32,31 @@ namespace {
     return out;
 }
 
-[[nodiscard]] auto ModifierToString(EditorModifierFlag m) -> std::string_view {
+[[nodiscard]] auto ModifierToString(ModifierFlag m) -> std::string_view {
     switch (m) {
-    case EditorModifierFlag::Ctrl:
+    case ModifierFlag::Ctrl:
         return "Ctrl";
-    case EditorModifierFlag::Shift:
+    case ModifierFlag::Shift:
         return "Shift";
-    case EditorModifierFlag::Alt:
+    case ModifierFlag::Alt:
         return "Alt";
-    case EditorModifierFlag::Gui:
+    case ModifierFlag::Gui:
         return "Gui";
     default:
         return {};
     }
 }
 
-[[nodiscard]] auto ParseModifier(std::string_view name) -> std::optional<EditorModifierFlag> {
+[[nodiscard]] auto ParseModifier(std::string_view name) -> std::optional<ModifierFlag> {
     const auto lower = ToLower(name);
     if (lower == "ctrl" || lower == "control")
-        return EditorModifierFlag::Ctrl;
+        return ModifierFlag::Ctrl;
     if (lower == "shift")
-        return EditorModifierFlag::Shift;
+        return ModifierFlag::Shift;
     if (lower == "alt" || lower == "option")
-        return EditorModifierFlag::Alt;
+        return ModifierFlag::Alt;
     if (lower == "gui" || lower == "cmd" || lower == "win" || lower == "command")
-        return EditorModifierFlag::Gui;
+        return ModifierFlag::Gui;
     return std::nullopt;
 }
 
@@ -261,14 +261,14 @@ auto FormatChord(const InputChord& chord) -> Result<std::string> {
 
     // Modifiers (in a fixed order for stable output).
     const auto m = chord.modifiers;
-    if (static_cast<std::uint8_t>(m & EditorModifierFlag::Ctrl) != 0)
-        out << ModifierToString(EditorModifierFlag::Ctrl) << "+";
-    if (static_cast<std::uint8_t>(m & EditorModifierFlag::Shift) != 0)
-        out << ModifierToString(EditorModifierFlag::Shift) << "+";
-    if (static_cast<std::uint8_t>(m & EditorModifierFlag::Alt) != 0)
-        out << ModifierToString(EditorModifierFlag::Alt) << "+";
-    if (static_cast<std::uint8_t>(m & EditorModifierFlag::Gui) != 0)
-        out << ModifierToString(EditorModifierFlag::Gui) << "+";
+    if (static_cast<std::uint8_t>(m & ModifierFlag::Ctrl) != 0)
+        out << ModifierToString(ModifierFlag::Ctrl) << "+";
+    if (static_cast<std::uint8_t>(m & ModifierFlag::Shift) != 0)
+        out << ModifierToString(ModifierFlag::Shift) << "+";
+    if (static_cast<std::uint8_t>(m & ModifierFlag::Alt) != 0)
+        out << ModifierToString(ModifierFlag::Alt) << "+";
+    if (static_cast<std::uint8_t>(m & ModifierFlag::Gui) != 0)
+        out << ModifierToString(ModifierFlag::Gui) << "+";
 
     // Trigger.
     switch (chord.kind) {
@@ -300,7 +300,7 @@ auto ParseChord(std::string_view text) -> Result<InputChord> {
     }
 
     InputChord chord{};
-    EditorModifierFlag mods = EditorModifierFlag::None;
+    ModifierFlag mods = ModifierFlag::None;
 
     // Split by '+'. The last segment is the trigger; earlier segments are
     // modifiers or a held-mouse-button gate.

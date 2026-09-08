@@ -18,53 +18,53 @@ namespace {
 using namespace duct::editor;
 
 constexpr std::array kCells{
-    EditorSceneViewportCellModel{"perspective", "Perspective"},
-    EditorSceneViewportCellModel{"top", "Top"},
-    EditorSceneViewportCellModel{"front", "Front"},
-    EditorSceneViewportCellModel{"side", "Side"},
+    SceneViewportCellModel{"perspective", "Perspective"},
+    SceneViewportCellModel{"top", "Top"},
+    SceneViewportCellModel{"front", "Front"},
+    SceneViewportCellModel{"side", "Side"},
 };
 constexpr std::array<std::string_view, 3> kStats{"1920 × 1080", "Camera 0, 2, -6", "FOV 90.0°"};
 
-auto ValidDesc() -> EditorSceneViewportPaneDesc {
+auto ValidDesc() -> SceneViewportPaneDesc {
     return {
         .contentRect = {.min = {.x = 20.0F, .y = 30.0F}, .max = {.x = 820.0F, .y = 630.0F}},
-        .mode = EditorSceneViewportPaneMode::Product,
+        .mode = SceneViewportPaneMode::Product,
         .model = {.cells = kCells,
                   .activeCellId = "perspective",
                   .stats = kStats,
                   .toolLabel = "Select",
                   .coordinateSummary = "CAMERA · PERSPECTIVE"},
         .fonts = {.body = {.handle = {.slot = 1, .generation = 1}, .sizePx = 11.0F}},
-        .texture = {.state = EditorSceneViewportTextureState::Unavailable,
+        .texture = {.state = SceneViewportTextureState::Unavailable,
                     .unavailableReason = "Viewport output is not ready"},
         .uiScale = duct::test::MakeUiLayoutScale(),
     };
 }
 
-auto ValidPreviewDesc() -> EditorSceneViewportPaneDesc {
+auto ValidPreviewDesc() -> SceneViewportPaneDesc {
     auto desc = ValidDesc();
-    desc.texture = {.state = EditorSceneViewportTextureState::Valid,
+    desc.texture = {.state = SceneViewportTextureState::Valid,
                     .texture = {.index = 7, .generation = 2}};
     return desc;
 }
 
 TEST(EditorSceneViewportPaneSurface, ProductModeRequiresExplicitTextureState) {
     auto desc = ValidDesc();
-    EXPECT_TRUE(ValidateEditorSceneViewportPane(desc).IsOk());
+    EXPECT_TRUE(ValidateSceneViewportPane(desc).IsOk());
 
     desc.texture.unavailableReason = {};
-    EXPECT_TRUE(ValidateEditorSceneViewportPane(desc).IsErr());
+    EXPECT_TRUE(ValidateSceneViewportPane(desc).IsErr());
 
     desc = ValidPreviewDesc();
-    EXPECT_TRUE(ValidateEditorSceneViewportPane(desc).IsOk());
+    EXPECT_TRUE(ValidateSceneViewportPane(desc).IsOk());
 
     desc.texture.unavailableReason = "stale failure";
-    EXPECT_TRUE(ValidateEditorSceneViewportPane(desc).IsErr());
+    EXPECT_TRUE(ValidateSceneViewportPane(desc).IsErr());
 }
 
 TEST(EditorSceneViewportPaneSurface, GeometryCarriesDpiAndImageInteraction) {
     const auto desc = ValidDesc();
-    auto geometry = BuildEditorSceneViewportPaneGeometry(desc);
+    auto geometry = BuildSceneViewportPaneGeometry(desc);
 
     ASSERT_TRUE(geometry.IsOk()) << geometry.GetError().Message();
     EXPECT_FLOAT_EQ(geometry.Unwrap().dpiScale, 1.0F);
@@ -79,28 +79,28 @@ TEST(EditorSceneViewportPaneSurface, PaneHoverFollowsTheScreenSpacePointer) {
     auto desc = ValidDesc();
     desc.input.pointerPosition = {.x = 400.0F, .y = 300.0F};
 
-    auto inside = BuildEditorSceneViewportPaneGeometry(desc);
+    auto inside = BuildSceneViewportPaneGeometry(desc);
     ASSERT_TRUE(inside.IsOk()) << inside.GetError().Message();
     EXPECT_TRUE(inside.Unwrap().paneHovered);
     EXPECT_TRUE(inside.Unwrap().imageHovered);
 
     desc.input.pointerPosition = {.x = 900.0F, .y = 300.0F};
-    auto outside = BuildEditorSceneViewportPaneGeometry(desc);
+    auto outside = BuildSceneViewportPaneGeometry(desc);
     ASSERT_TRUE(outside.IsOk()) << outside.GetError().Message();
     EXPECT_FALSE(outside.Unwrap().paneHovered);
 }
 
 TEST(EditorSceneViewportPaneSurface, VisualHarnessAcceptsTexturelessPreviewContract) {
     auto desc = ValidDesc();
-    desc.mode = EditorSceneViewportPaneMode::VisualHarness;
+    desc.mode = SceneViewportPaneMode::VisualHarness;
     desc.texture.unavailableReason = {};
 
-    EXPECT_TRUE(ValidateEditorSceneViewportPane(desc).IsOk());
+    EXPECT_TRUE(ValidateSceneViewportPane(desc).IsOk());
 }
 
 TEST(EditorSceneViewportPaneSurface, EmptyImageInteractionUsesThePaneContentRect) {
     const auto desc = ValidDesc();
-    auto geometry = BuildEditorSceneViewportPaneGeometry(desc);
+    auto geometry = BuildSceneViewportPaneGeometry(desc);
     ASSERT_TRUE(geometry.IsOk()) << geometry.GetError().Message();
     EXPECT_FLOAT_EQ(geometry.Unwrap().imageRect.min.x, desc.contentRect.min.x);
     EXPECT_FLOAT_EQ(geometry.Unwrap().imageRect.min.y, desc.contentRect.min.y);
@@ -109,12 +109,12 @@ TEST(EditorSceneViewportPaneSurface, EmptyImageInteractionUsesThePaneContentRect
 }
 
 TEST(EditorSceneViewportPaneSurface, OverlayRequiresADguiContext) {
-    class UnusedOverlay final : public IEditorSceneViewportOverlay {
+    class UnusedOverlay final : public ISceneViewportOverlay {
       public:
-        auto Draw(duct::dgui::DguiCanvas&, const duct::dgui::DguiContext&,
-                  const EditorSceneViewportOverlayFrame&)
-            -> duct::Result<EditorSceneViewportOverlayResult> override {
-            return duct::Result<EditorSceneViewportOverlayResult>::Ok({});
+        auto Draw(duct::dgui::Canvas&, const duct::dgui::Context&,
+                  const SceneViewportOverlayFrame&)
+            -> duct::Result<SceneViewportOverlayResult> override {
+            return duct::Result<SceneViewportOverlayResult>::Ok({});
         }
     };
 
@@ -122,37 +122,37 @@ TEST(EditorSceneViewportPaneSurface, OverlayRequiresADguiContext) {
     auto desc = ValidDesc();
     desc.overlay = &overlay;
 
-    auto result = ValidateEditorSceneViewportPane(desc);
+    auto result = ValidateSceneViewportPane(desc);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_NE(result.GetError().Message().find("DGUI context"), std::string_view::npos);
 }
 
-class RecordingViewportOverlay final : public IEditorSceneViewportOverlay {
+class RecordingViewportOverlay final : public ISceneViewportOverlay {
   public:
     int drawCount = 0;
-    duct::dgui::DguiRect lastImageRect{};
+    duct::dgui::Rect lastImageRect{};
     bool lastInteractionEnabled = false;
     bool lastActivationAllowed = false;
-    EditorSceneViewportOverlayResult result{};
+    SceneViewportOverlayResult result{};
 
-    auto Draw(duct::dgui::DguiCanvas&, const duct::dgui::DguiContext&,
-              const EditorSceneViewportOverlayFrame& frame)
-        -> duct::Result<EditorSceneViewportOverlayResult> override {
+    auto Draw(duct::dgui::Canvas&, const duct::dgui::Context&,
+              const SceneViewportOverlayFrame& frame)
+        -> duct::Result<SceneViewportOverlayResult> override {
         ++drawCount;
         lastImageRect = frame.imageRect;
         lastInteractionEnabled = frame.interactionEnabled;
         lastActivationAllowed = frame.activationAllowed;
-        return duct::Result<EditorSceneViewportOverlayResult>::Ok(result);
+        return duct::Result<SceneViewportOverlayResult>::Ok(result);
     }
 };
 
-class FailingViewportOverlay final : public IEditorSceneViewportOverlay {
+class FailingViewportOverlay final : public ISceneViewportOverlay {
   public:
-    auto Draw(duct::dgui::DguiCanvas&, const duct::dgui::DguiContext&,
-              const EditorSceneViewportOverlayFrame&)
-        -> duct::Result<EditorSceneViewportOverlayResult> override {
-        return duct::Result<EditorSceneViewportOverlayResult>::Err(
+    auto Draw(duct::dgui::Canvas&, const duct::dgui::Context&,
+              const SceneViewportOverlayFrame&)
+        -> duct::Result<SceneViewportOverlayResult> override {
+        return duct::Result<SceneViewportOverlayResult>::Err(
             duct::ErrorCode::InvalidState, "viewport overlay failed", duct::ErrorSubsystem::Editor);
     }
 };
@@ -212,11 +212,11 @@ class EditorSceneViewportPaneSurfaceTest : public ::testing::Test {
 
 TEST_F(EditorSceneViewportPaneSurfaceTest, OverlayDrawsDuringThePanePass) {
     duct::dgui::test::ImGuiWindowScope window{"viewport-pane-overlay", 900.0F, 700.0F};
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     auto frameResult = duct::dgui::test::BeginFrame(runtime, ui_);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
-    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    auto canvasResult = duct::dgui::Canvas::Create(frame);
     ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
     auto canvas = std::move(canvasResult).Unwrap();
 
@@ -225,7 +225,7 @@ TEST_F(EditorSceneViewportPaneSurfaceTest, OverlayDrawsDuringThePanePass) {
     desc.input.pointerPosition = {.x = 740.0F, .y = 45.0F};
     desc.context = &frame.Context();
     desc.overlay = &overlay;
-    auto drawn = DrawEditorSceneViewportPane(canvas, desc);
+    auto drawn = DrawSceneViewportPane(canvas, desc);
     auto ended = frame.End();
     ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
     EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
@@ -243,11 +243,11 @@ TEST_F(EditorSceneViewportPaneSurfaceTest, OverlayDrawsDuringThePanePass) {
 
 TEST_F(EditorSceneViewportPaneSurfaceTest, OverlayFailureStillClosesClip) {
     duct::dgui::test::ImGuiWindowScope window{"viewport-pane-overlay-failure", 900.0F, 700.0F};
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     auto frameResult = duct::dgui::test::BeginFrame(runtime, ui_);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
-    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    auto canvasResult = duct::dgui::Canvas::Create(frame);
     ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
     auto canvas = std::move(canvasResult).Unwrap();
 
@@ -255,7 +255,7 @@ TEST_F(EditorSceneViewportPaneSurfaceTest, OverlayFailureStillClosesClip) {
     auto desc = ValidDesc();
     desc.context = &frame.Context();
     desc.overlay = &overlay;
-    auto drawn = DrawEditorSceneViewportPane(canvas, desc);
+    auto drawn = DrawSceneViewportPane(canvas, desc);
     auto ended = frame.End();
     ASSERT_TRUE(drawn.IsErr());
     EXPECT_NE(drawn.GetError().Message().find("viewport overlay failed"), std::string_view::npos);
@@ -265,11 +265,11 @@ TEST_F(EditorSceneViewportPaneSurfaceTest, OverlayFailureStillClosesClip) {
 
 TEST_F(EditorSceneViewportPaneSurfaceTest, OwnedPointerInsideValidPreviewAllowsActivation) {
     duct::dgui::test::ImGuiWindowScope window{"viewport-pane-activation-owned", 900.0F, 700.0F};
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     auto frameResult = duct::dgui::test::BeginFrame(runtime, ui_);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
-    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    auto canvasResult = duct::dgui::Canvas::Create(frame);
     ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
     auto canvas = std::move(canvasResult).Unwrap();
 
@@ -279,7 +279,7 @@ TEST_F(EditorSceneViewportPaneSurfaceTest, OwnedPointerInsideValidPreviewAllowsA
     desc.context = &frame.Context();
     desc.overlay = &overlay;
     desc.viewportKeyboardOwned = true;
-    auto drawn = DrawEditorSceneViewportPane(canvas, desc);
+    auto drawn = DrawSceneViewportPane(canvas, desc);
     ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
     EXPECT_TRUE(overlay.lastActivationAllowed);
     EXPECT_TRUE(frame.End().IsOk());
@@ -287,11 +287,11 @@ TEST_F(EditorSceneViewportPaneSurfaceTest, OwnedPointerInsideValidPreviewAllowsA
 
 TEST_F(EditorSceneViewportPaneSurfaceTest, PointerWithoutKeyboardOwnershipCannotActivate) {
     duct::dgui::test::ImGuiWindowScope window{"viewport-pane-activation-unowned", 900.0F, 700.0F};
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     auto frameResult = duct::dgui::test::BeginFrame(runtime, ui_);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
-    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    auto canvasResult = duct::dgui::Canvas::Create(frame);
     ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
     auto canvas = std::move(canvasResult).Unwrap();
 
@@ -300,7 +300,7 @@ TEST_F(EditorSceneViewportPaneSurfaceTest, PointerWithoutKeyboardOwnershipCannot
     desc.input.pointerPosition = {.x = 400.0F, .y = 300.0F};
     desc.context = &frame.Context();
     desc.overlay = &overlay;
-    auto drawn = DrawEditorSceneViewportPane(canvas, desc);
+    auto drawn = DrawSceneViewportPane(canvas, desc);
     ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
     EXPECT_FALSE(overlay.lastActivationAllowed);
     EXPECT_TRUE(frame.End().IsOk());
@@ -308,11 +308,11 @@ TEST_F(EditorSceneViewportPaneSurfaceTest, PointerWithoutKeyboardOwnershipCannot
 
 TEST_F(EditorSceneViewportPaneSurfaceTest, ChromePointerCannotActivateTheOverlay) {
     duct::dgui::test::ImGuiWindowScope window{"viewport-pane-activation-chrome", 900.0F, 700.0F};
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     auto frameResult = duct::dgui::test::BeginFrame(runtime, ui_);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
-    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    auto canvasResult = duct::dgui::Canvas::Create(frame);
     ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
     auto canvas = std::move(canvasResult).Unwrap();
 
@@ -322,7 +322,7 @@ TEST_F(EditorSceneViewportPaneSurfaceTest, ChromePointerCannotActivateTheOverlay
     desc.context = &frame.Context();
     desc.overlay = &overlay;
     desc.viewportKeyboardOwned = true;
-    auto drawn = DrawEditorSceneViewportPane(canvas, desc);
+    auto drawn = DrawSceneViewportPane(canvas, desc);
     ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
     EXPECT_FALSE(overlay.lastActivationAllowed);
     EXPECT_TRUE(drawn.Unwrap().chromePointerClaimed);
@@ -331,11 +331,11 @@ TEST_F(EditorSceneViewportPaneSurfaceTest, ChromePointerCannotActivateTheOverlay
 
 TEST_F(EditorSceneViewportPaneSurfaceTest, OverlayClaimPropagatesToThePaneResult) {
     duct::dgui::test::ImGuiWindowScope window{"viewport-pane-claim", 900.0F, 700.0F};
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     auto frameResult = duct::dgui::test::BeginFrame(runtime, ui_);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
-    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    auto canvasResult = duct::dgui::Canvas::Create(frame);
     ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
     auto canvas = std::move(canvasResult).Unwrap();
 
@@ -345,7 +345,7 @@ TEST_F(EditorSceneViewportPaneSurfaceTest, OverlayClaimPropagatesToThePaneResult
     desc.input.pointerPosition = {.x = 740.0F, .y = 45.0F};
     desc.context = &frame.Context();
     desc.overlay = &overlay;
-    auto drawn = DrawEditorSceneViewportPane(canvas, desc);
+    auto drawn = DrawSceneViewportPane(canvas, desc);
     ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
     EXPECT_TRUE(drawn.Unwrap().overlayClaim.pointerHovered);
     EXPECT_TRUE(drawn.Unwrap().overlayClaim.pointerActive);
@@ -354,22 +354,22 @@ TEST_F(EditorSceneViewportPaneSurfaceTest, OverlayClaimPropagatesToThePaneResult
 
 TEST_F(EditorSceneViewportPaneSurfaceTest, HarnessPreviewReportsLayoutChrome) {
     duct::dgui::test::ImGuiWindowScope window{"viewport-pane-chrome", 900.0F, 700.0F};
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     auto frameResult = duct::dgui::test::BeginFrame(runtime, ui_);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
-    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    auto canvasResult = duct::dgui::Canvas::Create(frame);
     ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
     auto canvas = std::move(canvasResult).Unwrap();
 
     RecordingViewportOverlay overlay;
     auto desc = ValidDesc();
-    desc.mode = EditorSceneViewportPaneMode::VisualHarness;
+    desc.mode = SceneViewportPaneMode::VisualHarness;
     desc.texture.unavailableReason = {};
     desc.input.pointerPosition = {.x = 740.0F, .y = 45.0F};
     desc.context = &frame.Context();
     desc.overlay = &overlay;
-    auto drawn = DrawEditorSceneViewportPane(canvas, desc);
+    auto drawn = DrawSceneViewportPane(canvas, desc);
     auto ended = frame.End();
     ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
     EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();

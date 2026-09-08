@@ -15,7 +15,7 @@ template <typename Value> [[nodiscard]] auto FrameError(std::string message) -> 
     return Result<Value>::Err(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto ContentRect(const EditorWorkspaceLogicalRect& rect) -> dgui::DguiRect {
+[[nodiscard]] auto ContentRect(const WorkspaceLogicalRect& rect) -> dgui::Rect {
     return {
         .min = {.x = rect.x, .y = rect.y},
         .max = {.x = rect.x + rect.width, .y = rect.y + rect.height},
@@ -28,14 +28,14 @@ void AppendIntents(std::vector<Intent>& destination, std::vector<Intent> source)
                        std::make_move_iterator(source.end()));
 }
 
-[[nodiscard]] auto Unavailable(std::string_view reason) -> EditorSurfaceAvailability {
-    return {.state = EditorSurfaceAvailabilityState::Unavailable, .reason = reason};
+[[nodiscard]] auto Unavailable(std::string_view reason) -> SurfaceAvailability {
+    return {.state = SurfaceAvailabilityState::Unavailable, .reason = reason};
 }
 
-[[nodiscard]] auto RequireReady(EditorSurfaceAvailability availability, std::string_view paneName)
+[[nodiscard]] auto RequireReady(SurfaceAvailability availability, std::string_view paneName)
     -> Result<void> {
-    DUCT_TRY(ValidateEditorSurfaceAvailability(availability));
-    if (availability.state != EditorSurfaceAvailabilityState::Ready) {
+    DUCT_TRY(ValidateSurfaceAvailability(availability));
+    if (availability.state != SurfaceAvailabilityState::Ready) {
         return FrameError<void>(std::string(paneName) + " Pane is unavailable in the active frame");
     }
     return Result<void>::Ok();
@@ -43,12 +43,12 @@ void AppendIntents(std::vector<Intent>& destination, std::vector<Intent> source)
 
 } // namespace
 
-auto EditorScenePaneIntentCollector::Empty() const noexcept -> bool {
+auto ScenePaneIntentCollector::Empty() const noexcept -> bool {
     return hierarchy.empty() && inspector.empty() && assetBrowser.empty() && console.empty() &&
            outputLog.empty();
 }
 
-void EditorScenePaneIntentCollector::Clear() noexcept {
+void ScenePaneIntentCollector::Clear() noexcept {
     hierarchy.clear();
     inspector.clear();
     inspectorOwner = {};
@@ -57,7 +57,7 @@ void EditorScenePaneIntentCollector::Clear() noexcept {
     outputLog.clear();
 }
 
-auto EditorScenePaneFrameContext::BeginFrame(const EditorScenePaneFrame& frame) -> Result<void> {
+auto ScenePaneFrameContext::BeginFrame(const ScenePaneFrame& frame) -> Result<void> {
     if (activeFrame_ != nullptr || frame.frameSerial == 0) {
         return FrameError<void>(
             "Scene Pane frame context requires one non-zero active product frame");
@@ -69,80 +69,80 @@ auto EditorScenePaneFrameContext::BeginFrame(const EditorScenePaneFrame& frame) 
     return Result<void>::Ok();
 }
 
-auto EditorScenePaneFrameContext::FinishFrame(std::uint64_t frameSerial) -> Result<void> {
+auto ScenePaneFrameContext::FinishFrame(std::uint64_t frameSerial) -> Result<void> {
     DUCT_TRY_ASSIGN(auto frame, RequireFrame(frameSerial));
     (void)frame;
     activeFrame_ = nullptr;
     return Result<void>::Ok();
 }
 
-auto EditorScenePaneFrameContext::AbortFrame(std::uint64_t frameSerial) -> Result<void> {
+auto ScenePaneFrameContext::AbortFrame(std::uint64_t frameSerial) -> Result<void> {
     DUCT_TRY_ASSIGN(auto frame, RequireFrame(frameSerial));
     frame.get().intents.Clear();
     activeFrame_ = nullptr;
     return Result<void>::Ok();
 }
 
-auto EditorScenePaneFrameContext::RequireFrame(std::uint64_t frameSerial) const
-    -> Result<std::reference_wrapper<const EditorScenePaneFrame>> {
+auto ScenePaneFrameContext::RequireFrame(std::uint64_t frameSerial) const
+    -> Result<std::reference_wrapper<const ScenePaneFrame>> {
     if (activeFrame_ == nullptr || activeFrame_->frameSerial != frameSerial) {
-        return FrameError<std::reference_wrapper<const EditorScenePaneFrame>>(
+        return FrameError<std::reference_wrapper<const ScenePaneFrame>>(
             "Scene Pane frame context does not own the requested product frame");
     }
-    return Result<std::reference_wrapper<const EditorScenePaneFrame>>::Ok(std::cref(*activeFrame_));
+    return Result<std::reference_wrapper<const ScenePaneFrame>>::Ok(std::cref(*activeFrame_));
 }
 
-auto EditorScenePaneFrameContext::RequireActiveFrame() const
-    -> Result<std::reference_wrapper<const EditorScenePaneFrame>> {
+auto ScenePaneFrameContext::RequireActiveFrame() const
+    -> Result<std::reference_wrapper<const ScenePaneFrame>> {
     if (activeFrame_ == nullptr) {
-        return FrameError<std::reference_wrapper<const EditorScenePaneFrame>>(
+        return FrameError<std::reference_wrapper<const ScenePaneFrame>>(
             "Scene Pane provider requires an active product frame");
     }
-    return Result<std::reference_wrapper<const EditorScenePaneFrame>>::Ok(std::cref(*activeFrame_));
+    return Result<std::reference_wrapper<const ScenePaneFrame>>::Ok(std::cref(*activeFrame_));
 }
 
-auto EditorScenePaneFrameContext::HierarchyAvailability(std::uint64_t frameSerial) const
-    -> Result<EditorSurfaceAvailability> {
+auto ScenePaneFrameContext::HierarchyAvailability(std::uint64_t frameSerial) const
+    -> Result<SurfaceAvailability> {
     DUCT_TRY_ASSIGN(auto frame, RequireFrame(frameSerial));
-    return Result<EditorSurfaceAvailability>::Ok(
+    return Result<SurfaceAvailability>::Ok(
         frame.get().hierarchy.has_value() ? frame.get().hierarchy->availability
                                           : Unavailable("Hierarchy projection is unavailable."));
 }
 
-auto EditorScenePaneFrameContext::InspectorAvailability(std::uint64_t frameSerial) const
-    -> Result<EditorSurfaceAvailability> {
+auto ScenePaneFrameContext::InspectorAvailability(std::uint64_t frameSerial) const
+    -> Result<SurfaceAvailability> {
     DUCT_TRY_ASSIGN(auto frame, RequireFrame(frameSerial));
-    return Result<EditorSurfaceAvailability>::Ok(
+    return Result<SurfaceAvailability>::Ok(
         frame.get().inspector.has_value() ? frame.get().inspector->availability
                                           : Unavailable("Inspector projection is unavailable."));
 }
 
-auto EditorScenePaneFrameContext::AssetBrowserAvailability(std::uint64_t frameSerial) const
-    -> Result<EditorSurfaceAvailability> {
+auto ScenePaneFrameContext::AssetBrowserAvailability(std::uint64_t frameSerial) const
+    -> Result<SurfaceAvailability> {
     DUCT_TRY_ASSIGN(auto frame, RequireFrame(frameSerial));
-    return Result<EditorSurfaceAvailability>::Ok(
+    return Result<SurfaceAvailability>::Ok(
         frame.get().assetBrowser.has_value()
             ? frame.get().assetBrowser->availability
             : Unavailable("Asset Browser projection is unavailable."));
 }
 
-auto EditorScenePaneFrameContext::ConsoleAvailability(std::uint64_t frameSerial) const
-    -> Result<EditorSurfaceAvailability> {
+auto ScenePaneFrameContext::ConsoleAvailability(std::uint64_t frameSerial) const
+    -> Result<SurfaceAvailability> {
     DUCT_TRY_ASSIGN(auto frame, RequireFrame(frameSerial));
-    return Result<EditorSurfaceAvailability>::Ok(
+    return Result<SurfaceAvailability>::Ok(
         frame.get().console.has_value() ? frame.get().console->availability
                                         : Unavailable("Console service is unavailable."));
 }
 
-auto EditorScenePaneFrameContext::OutputLogAvailability(std::uint64_t frameSerial) const
-    -> Result<EditorSurfaceAvailability> {
+auto ScenePaneFrameContext::OutputLogAvailability(std::uint64_t frameSerial) const
+    -> Result<SurfaceAvailability> {
     DUCT_TRY_ASSIGN(auto frame, RequireFrame(frameSerial));
-    return Result<EditorSurfaceAvailability>::Ok(
+    return Result<SurfaceAvailability>::Ok(
         frame.get().outputLog.has_value() ? frame.get().outputLog->availability
                                           : Unavailable("Output Log projection is unavailable."));
 }
 
-auto EditorScenePaneFrameContext::DrawHierarchy(const EditorPaneDrawContext& context) const
+auto ScenePaneFrameContext::DrawHierarchy(const PaneDrawContext& context) const
     -> Result<void> {
     DUCT_TRY_ASSIGN(auto frame, RequireActiveFrame());
     if (!frame.get().hierarchy.has_value()) {
@@ -154,12 +154,12 @@ auto EditorScenePaneFrameContext::DrawHierarchy(const EditorPaneDrawContext& con
     desc.rect = ContentRect(context.contentRect);
     desc.interactionEnabled = context.interactionEnabled;
     DUCT_TRY_ASSIGN(auto result,
-                    DrawEditorSceneHierarchy(context.canvas, context.dguiContext, desc));
+                    DrawSceneHierarchy(context.canvas, context.dguiContext, desc));
     AppendIntents(frame.get().intents.hierarchy, std::move(result.intents));
     return Result<void>::Ok();
 }
 
-auto EditorScenePaneFrameContext::DrawInspector(const EditorPaneDrawContext& context) const
+auto ScenePaneFrameContext::DrawInspector(const PaneDrawContext& context) const
     -> Result<void> {
     DUCT_TRY_ASSIGN(auto frame, RequireActiveFrame());
     if (!frame.get().inspector.has_value()) {
@@ -170,13 +170,13 @@ auto EditorScenePaneFrameContext::DrawInspector(const EditorPaneDrawContext& con
     auto desc = pane.surface;
     desc.rect = ContentRect(context.contentRect);
     desc.interactionEnabled = context.interactionEnabled;
-    DUCT_TRY_ASSIGN(auto result, DrawEditorInspector(context.canvas, context.dguiContext, desc));
+    DUCT_TRY_ASSIGN(auto result, ::duct::editor::DrawInspector(context.canvas, context.dguiContext, desc));
     AppendIntents(frame.get().intents.inspector, std::move(result.intents));
     frame.get().intents.inspectorOwner = result.owner;
     return Result<void>::Ok();
 }
 
-auto EditorScenePaneFrameContext::DrawAssetBrowser(const EditorPaneDrawContext& context) const
+auto ScenePaneFrameContext::DrawAssetBrowser(const PaneDrawContext& context) const
     -> Result<void> {
     DUCT_TRY_ASSIGN(auto frame, RequireActiveFrame());
     if (!frame.get().assetBrowser.has_value()) {
@@ -188,12 +188,12 @@ auto EditorScenePaneFrameContext::DrawAssetBrowser(const EditorPaneDrawContext& 
     desc.rect = ContentRect(context.contentRect);
     desc.availability = pane.availability;
     desc.interactionEnabled = context.interactionEnabled;
-    DUCT_TRY_ASSIGN(auto result, DrawEditorAssetBrowser(context.canvas, context.dguiContext, desc));
+    DUCT_TRY_ASSIGN(auto result, ::duct::editor::DrawAssetBrowser(context.canvas, context.dguiContext, desc));
     AppendIntents(frame.get().intents.assetBrowser, std::move(result.intents));
     return Result<void>::Ok();
 }
 
-auto EditorScenePaneFrameContext::DrawConsole(const EditorPaneDrawContext& context) const
+auto ScenePaneFrameContext::DrawConsole(const PaneDrawContext& context) const
     -> Result<void> {
     DUCT_TRY_ASSIGN(auto frame, RequireActiveFrame());
     if (!frame.get().console.has_value()) {
@@ -205,12 +205,12 @@ auto EditorScenePaneFrameContext::DrawConsole(const EditorPaneDrawContext& conte
     desc.rect = ContentRect(context.contentRect);
     desc.availability = pane.availability;
     desc.interactionEnabled = context.interactionEnabled;
-    DUCT_TRY_ASSIGN(auto result, DrawEditorConsole(context.canvas, context.dguiContext, desc));
+    DUCT_TRY_ASSIGN(auto result, ::duct::editor::DrawConsole(context.canvas, context.dguiContext, desc));
     AppendIntents(frame.get().intents.console, std::move(result.intents));
     return Result<void>::Ok();
 }
 
-auto EditorScenePaneFrameContext::DrawOutputLog(const EditorPaneDrawContext& context) const
+auto ScenePaneFrameContext::DrawOutputLog(const PaneDrawContext& context) const
     -> Result<void> {
     DUCT_TRY_ASSIGN(auto frame, RequireActiveFrame());
     if (!frame.get().outputLog.has_value()) {
@@ -222,7 +222,7 @@ auto EditorScenePaneFrameContext::DrawOutputLog(const EditorPaneDrawContext& con
     desc.rect = ContentRect(context.contentRect);
     desc.availability = pane.availability;
     desc.interactionEnabled = context.interactionEnabled;
-    DUCT_TRY_ASSIGN(auto result, DrawEditorOutputLog(context.canvas, context.dguiContext, desc));
+    DUCT_TRY_ASSIGN(auto result, ::duct::editor::DrawOutputLog(context.canvas, context.dguiContext, desc));
     AppendIntents(frame.get().intents.outputLog, std::move(result.intents));
     return Result<void>::Ok();
 }

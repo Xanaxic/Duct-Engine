@@ -7,7 +7,7 @@ namespace duct::editor {
 
 class TranslateTool final : public GizmoToolBase {
 public:
-    TranslateTool() : GizmoToolBase(editor_widgets::EditorGizmoOperation::Translate) {}
+    TranslateTool() : GizmoToolBase(editor_widgets::GizmoOperation::Translate) {}
     [[nodiscard]] auto Name() const noexcept -> std::string_view override { return "translate"; }
 };
 

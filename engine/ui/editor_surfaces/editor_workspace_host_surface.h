@@ -9,33 +9,33 @@
 
 namespace duct::editor {
 
-struct EditorWorkspaceHostSurfaceDesc {
-    dgui::DguiId id{};
-    dgui::DguiRect rect{};
-    editor_widgets::DuctWorkspaceTabStripDesc tabStrip;
+struct WorkspaceHostSurfaceDesc {
+    dgui::Id id{};
+    dgui::Rect rect{};
+    editor_widgets::WorkspaceTabStripDesc tabStrip;
     bool primaryHost = false;
     bool restoreSceneAvailable = true;
     bool restoreAllAvailable = true;
 };
 
-struct EditorWorkspaceHostSurfaceLayout {
-    dgui::DguiRect tabStripRect{};
-    dgui::DguiRect contentRect{};
+struct WorkspaceHostSurfaceLayout {
+    dgui::Rect tabStripRect{};
+    dgui::Rect contentRect{};
     bool empty = false;
 };
 
-struct EditorWorkspaceHostSurfaceResult {
-    EditorWorkspaceHostSurfaceLayout layout{};
-    editor_widgets::DuctWorkspaceTabStripResult tabStrip{};
-    std::optional<EditorWorkspaceEmptySurfaceResult> empty{};
+struct WorkspaceHostSurfaceResult {
+    WorkspaceHostSurfaceLayout layout{};
+    editor_widgets::WorkspaceTabStripResult tabStrip{};
+    std::optional<WorkspaceEmptySurfaceResult> empty{};
 };
 
-[[nodiscard]] auto BuildEditorWorkspaceHostSurfaceLayout(const EditorWorkspaceHostSurfaceDesc& desc)
-    -> Result<EditorWorkspaceHostSurfaceLayout>;
+[[nodiscard]] auto BuildWorkspaceHostSurfaceLayout(const WorkspaceHostSurfaceDesc& desc)
+    -> Result<WorkspaceHostSurfaceLayout>;
 
-[[nodiscard]] auto DrawEditorWorkspaceHostSurface(const dgui::DguiContext& context,
-                                                  dgui::DguiCanvas& canvas,
-                                                  const EditorWorkspaceHostSurfaceDesc& desc)
-    -> Result<EditorWorkspaceHostSurfaceResult>;
+[[nodiscard]] auto DrawWorkspaceHostSurface(const dgui::Context& context,
+                                                  dgui::Canvas& canvas,
+                                                  const WorkspaceHostSurfaceDesc& desc)
+    -> Result<WorkspaceHostSurfaceResult>;
 
 } // namespace duct::editor

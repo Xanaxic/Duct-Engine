@@ -8,30 +8,30 @@
 
 namespace duct::editor_widgets {
 
-auto EditorGizmo::Draw(const EditorGizmoDrawDesc& desc) -> Result<EditorGizmoResult> {
+auto Gizmo::Draw(const GizmoDrawDesc& desc) -> Result<GizmoResult> {
     if (desc.canvas == nullptr) {
-        return Result<EditorGizmoResult>::Err(ErrorCode::InvalidData,
+        return Result<GizmoResult>::Err(ErrorCode::InvalidData,
                                               "EditorGizmo::Draw: DGUI canvas is required",
                                               duct::ErrorSubsystem::Editor);
     }
     if (desc.dguiContext == nullptr) {
-        return Result<EditorGizmoResult>::Err(ErrorCode::InvalidData,
+        return Result<GizmoResult>::Err(ErrorCode::InvalidData,
                                               "EditorGizmo::Draw: DGUI context is required",
                                               duct::ErrorSubsystem::Editor);
     }
 
     auto result = dgui::DrawGizmo(
         *desc.canvas, *desc.dguiContext,
-        dgui::DguiGizmoDesc{
+        dgui::GizmoDesc{
             .view = desc.view,
             .projection = desc.projection,
             .objectMatrix = desc.objectMatrix,
-            .operation = static_cast<dgui::DguiGizmoOperation>(desc.operation),
-            .mode = static_cast<dgui::DguiGizmoMode>(desc.mode),
+            .operation = static_cast<dgui::GizmoOperation>(desc.operation),
+            .mode = static_cast<dgui::GizmoMode>(desc.mode),
             .viewportRect =
-                dgui::DguiRect{
-                    .min = dgui::DguiVec2{.x = desc.viewportRect.x, .y = desc.viewportRect.y},
-                    .max = dgui::DguiVec2{.x = desc.viewportRect.x + desc.viewportRect.width,
+                dgui::Rect{
+                    .min = dgui::Vec2{.x = desc.viewportRect.x, .y = desc.viewportRect.y},
+                    .max = dgui::Vec2{.x = desc.viewportRect.x + desc.viewportRect.width,
                                           .y = desc.viewportRect.y + desc.viewportRect.height},
                 },
             .snapEnabled = desc.snapEnabled,
@@ -39,14 +39,14 @@ auto EditorGizmo::Draw(const EditorGizmoDrawDesc& desc) -> Result<EditorGizmoRes
             .activationAllowed = desc.activationAllowed,
         });
     if (result.IsErr()) {
-        return Result<EditorGizmoResult>::Err(std::move(result).TakeError());
+        return Result<GizmoResult>::Err(std::move(result).TakeError());
     }
 
     const auto& dguiResult = result.Unwrap();
     const bool started = dguiResult.active && !wasActive_;
     const bool ended = !dguiResult.active && wasActive_;
     wasActive_ = dguiResult.active;
-    return Result<EditorGizmoResult>::Ok(EditorGizmoResult{
+    return Result<GizmoResult>::Ok(GizmoResult{
         .objectMatrix = dguiResult.objectMatrix,
         .hovered = dguiResult.hovered,
         .active = dguiResult.active,

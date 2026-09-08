@@ -15,7 +15,7 @@ namespace duct::editor {
 
 using namespace detail;
 
-auto DrawProjectManagerChrome(dgui::DguiFrame& frame, const ProjectManagerSurfaceFonts& fonts,
+auto DrawProjectManagerChrome(dgui::Frame& frame, const ProjectManagerSurfaceFonts& fonts,
                               const ProjectManagerChromeDesc& desc)
     -> Result<ProjectManagerChromeResult> {
     auto contextResult = MakeDrawContext(frame, fonts);
@@ -23,40 +23,40 @@ auto DrawProjectManagerChrome(dgui::DguiFrame& frame, const ProjectManagerSurfac
         return Result<ProjectManagerChromeResult>::Err(std::move(contextResult).TakeError());
     }
     const DrawContext context = std::move(contextResult).Unwrap();
-    const dgui::DguiVec2 windowOrigin = context.canvas.WindowPosition();
-    const dgui::DguiVec2 windowSize = context.canvas.WindowSize();
+    const dgui::Vec2 windowOrigin = context.canvas.WindowPosition();
+    const dgui::Vec2 windowSize = context.canvas.WindowSize();
     auto valid = ValidateChromeDesc(desc, windowSize);
     if (valid.IsErr()) {
         return Result<ProjectManagerChromeResult>::Err(std::move(valid).TakeError());
     }
 
-    const dgui::DguiVec2 chromeMax{windowOrigin.x + windowSize.x, windowOrigin.y + desc.height};
+    const dgui::Vec2 chromeMax{windowOrigin.x + windowSize.x, windowOrigin.y + desc.height};
     context.canvas.AddRectFilled(windowOrigin, chromeMax, context.colors.chrome).Unwrap();
     context.canvas
-        .AddLine(dgui::DguiVec2{windowOrigin.x, chromeMax.y},
-                 dgui::DguiVec2{chromeMax.x, chromeMax.y}, context.colors.border)
+        .AddLine(dgui::Vec2{windowOrigin.x, chromeMax.y},
+                 dgui::Vec2{chromeMax.x, chromeMax.y}, context.colors.border)
         .Unwrap();
 
     const float brandX = windowOrigin.x + Scaled(context, kProjectManagerChromeBrandInset);
     const float logoSize = Scaled(context, kProjectManagerChromeLogoSize);
     const float logoTop = windowOrigin.y + Scaled(context, 8.0F);
-    auto logo = Icon(context, ui_theme::EditorIconRole::DuctLogo, dgui::DguiVec2{brandX, logoTop},
-                     dgui::DguiVec2{brandX + logoSize, logoTop + logoSize}, 0xFFFFFFFFU);
+    auto logo = Icon(context, ui_theme::EditorIconRole::DuctLogo, dgui::Vec2{brandX, logoTop},
+                     dgui::Vec2{brandX + logoSize, logoTop + logoSize}, 0xFFFFFFFFU);
     if (logo.IsErr()) {
         return Result<ProjectManagerChromeResult>::Err(std::move(logo).TakeError());
     }
-    const dgui::DguiVec2 wordmarkMin{brandX + Scaled(context, 58.0F),
+    const dgui::Vec2 wordmarkMin{brandX + Scaled(context, 58.0F),
                                      windowOrigin.y + Scaled(context, 22.0F)};
     auto wordmark =
         Icon(context, ui_theme::EditorIconRole::DuctWordmark, wordmarkMin,
-             dgui::DguiVec2{wordmarkMin.x + Scaled(context, kProjectManagerChromeWordmarkWidth),
+             dgui::Vec2{wordmarkMin.x + Scaled(context, kProjectManagerChromeWordmarkWidth),
                             wordmarkMin.y + Scaled(context, kProjectManagerChromeWordmarkHeight)},
              0xFFFFFFFFU);
     if (wordmark.IsErr()) {
         return Result<ProjectManagerChromeResult>::Err(std::move(wordmark).TakeError());
     }
     Text(context.canvas, context.fonts.ui,
-         dgui::DguiVec2{brandX + Scaled(context, 192.0F), windowOrigin.y + Scaled(context, 22.0F)},
+         dgui::Vec2{brandX + Scaled(context, 192.0F), windowOrigin.y + Scaled(context, 22.0F)},
          context.colors.secondary, "Project Manager");
 
     const float buttonY = windowOrigin.y;
@@ -66,19 +66,19 @@ auto DrawProjectManagerChrome(dgui::DguiFrame& frame, const ProjectManagerSurfac
     const float minimizeX = maximizeX - buttonWidth;
 
     const auto drawButton = [&](const char* stableId,
-                                editor_widgets::DuctWindowChromeButtonRole role,
+                                editor_widgets::WindowChromeButtonRole role,
                                 float x) -> Result<bool> {
         DUCT_TRY_ASSIGN(auto button,
-                        editor_widgets::DuctWindowChromeButton(
+                        editor_widgets::WindowChromeButton(
                             *context.dgui, context.canvas,
-                            editor_widgets::DuctWindowChromeButtonDesc{
-                                .id = dgui::DguiId{.value = stableId},
+                            editor_widgets::WindowChromeButtonDesc{
+                                .id = dgui::Id{.value = stableId},
                                 .rect =
-                                    dgui::DguiRect{
+                                    dgui::Rect{
                                         .min = {.x = x, .y = buttonY},
                                         .max = {.x = x + buttonWidth, .y = buttonY + desc.height},
                                     },
-                                .kind = editor_widgets::DuctWindowChromeButtonKind::ProjectManager,
+                                .kind = editor_widgets::WindowChromeButtonKind::ProjectManager,
                                 .role = role,
                                 .maximized = desc.maximized,
                                 .scale = context.uiScale,
@@ -88,14 +88,14 @@ auto DrawProjectManagerChrome(dgui::DguiFrame& frame, const ProjectManagerSurfac
 
     DUCT_TRY_ASSIGN(const bool minimize,
                     drawButton("pm.chrome.minimize",
-                               editor_widgets::DuctWindowChromeButtonRole::Minimize, minimizeX));
+                               editor_widgets::WindowChromeButtonRole::Minimize, minimizeX));
     DUCT_TRY_ASSIGN(const bool maximize,
                     drawButton("pm.chrome.maximize",
-                               editor_widgets::DuctWindowChromeButtonRole::MaximizeOrRestore,
+                               editor_widgets::WindowChromeButtonRole::MaximizeOrRestore,
                                maximizeX));
     DUCT_TRY_ASSIGN(
         const bool close,
-        drawButton("pm.chrome.close", editor_widgets::DuctWindowChromeButtonRole::Close, closeX));
+        drawButton("pm.chrome.close", editor_widgets::WindowChromeButtonRole::Close, closeX));
     const ProjectManagerChromeResult result{
         .minimize = minimize,
         .maximizeOrRestore = maximize,
@@ -104,7 +104,7 @@ auto DrawProjectManagerChrome(dgui::DguiFrame& frame, const ProjectManagerSurfac
     return Result<ProjectManagerChromeResult>::Ok(result);
 }
 
-auto DrawProjectManagerSurface(dgui::DguiFrame& frame, const ProjectManagerSurfaceFonts& fonts,
+auto DrawProjectManagerSurface(dgui::Frame& frame, const ProjectManagerSurfaceFonts& fonts,
                                const ProjectManagerContentView& content,
                                ProjectManagerSurfaceState& state,
                                std::optional<ProjectManagerStartupErrorView> startupError,
@@ -119,16 +119,16 @@ auto DrawProjectManagerSurface(dgui::DguiFrame& frame, const ProjectManagerSurfa
         return Result<ProjectManagerSurfaceResult>::Err(std::move(contextResult).TakeError());
     }
     const DrawContext context = std::move(contextResult).Unwrap();
-    const dgui::DguiVec2 windowOrigin = context.canvas.WindowPosition();
-    const dgui::DguiVec2 windowSize = context.canvas.WindowSize();
+    const dgui::Vec2 windowOrigin = context.canvas.WindowPosition();
+    const dgui::Vec2 windowSize = context.canvas.WindowSize();
     if (!std::isfinite(contentTopInset) || contentTopInset < 0.0F ||
         contentTopInset >= windowSize.y) {
         return Result<ProjectManagerSurfaceResult>::Err(
             ErrorCode::InvalidData, "ProjectManager surface content inset is invalid",
             duct::ErrorSubsystem::Editor);
     }
-    const dgui::DguiVec2 origin{windowOrigin.x, windowOrigin.y + contentTopInset};
-    const dgui::DguiVec2 size{windowSize.x, windowSize.y - contentTopInset};
+    const dgui::Vec2 origin{windowOrigin.x, windowOrigin.y + contentTopInset};
+    const dgui::Vec2 size{windowSize.x, windowSize.y - contentTopInset};
     auto layoutResult = ResolveProjectManagerSurfaceLayout(size.x / context.uiScale.Value(),
                                                            size.y / context.uiScale.Value());
     if (layoutResult.IsErr()) {
@@ -146,7 +146,7 @@ auto DrawProjectManagerSurface(dgui::DguiFrame& frame, const ProjectManagerSurfa
     ProjectManagerSurfaceResult surfaceResult{};
 
     context.canvas
-        .AddRectFilled(origin, dgui::DguiVec2{origin.x + size.x, origin.y + size.y},
+        .AddRectFilled(origin, dgui::Vec2{origin.x + size.x, origin.y + size.y},
                        context.colors.canvas)
         .Unwrap();
     auto navigation = DrawNavigation(context, origin, layout, state);

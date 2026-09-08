@@ -7,11 +7,11 @@
 
 namespace duct::editor_widgets {
 
-inline constexpr char kDuctDockEmptyStateTitle[] = "No editor open";
-inline constexpr char kDuctDockEmptyStateDetail[] = "Drop a viewport or document here";
-inline constexpr char kDuctDockEmptyStateAction[] = "Open Scene Viewport";
+inline constexpr char kDockEmptyStateTitle[] = "No editor open";
+inline constexpr char kDockEmptyStateDetail[] = "Drop a viewport or document here";
+inline constexpr char kDockEmptyStateAction[] = "Open Scene Viewport";
 
-struct DuctDockEmptyStateMetrics {
+struct DockEmptyStateMetrics {
     float contentWidth = 320.0F;
     float iconSize = 32.0F;
     float iconToTitleGap = 12.0F;
@@ -24,47 +24,47 @@ struct DuctDockEmptyStateMetrics {
     float actionRounding = 3.0F;
 };
 
-struct DuctDockEmptyStateStyle {
+struct DockEmptyStateStyle {
     ui_theme::UiFontBinding titleFont{};
     ui_theme::UiFontBinding detailFont{};
-    dgui::DguiColor titleText = 0;
-    dgui::DguiColor detailText = 0;
-    dgui::DguiColor icon = 0;
-    dgui::DguiColor actionSurface = 0;
-    dgui::DguiColor actionSurfaceHovered = 0;
-    dgui::DguiColor actionSurfacePressed = 0;
-    dgui::DguiColor actionBorder = 0;
-    dgui::DguiColor actionText = 0;
+    dgui::Color titleText = 0;
+    dgui::Color detailText = 0;
+    dgui::Color icon = 0;
+    dgui::Color actionSurface = 0;
+    dgui::Color actionSurfaceHovered = 0;
+    dgui::Color actionSurfacePressed = 0;
+    dgui::Color actionBorder = 0;
+    dgui::Color actionText = 0;
 };
 
-struct DuctDockEmptyStateDesc {
-    dgui::DguiId id{};
-    dgui::DguiRect centralRect{};
-    DuctDockEmptyStateMetrics metrics{};
-    DuctDockEmptyStateStyle style{};
+struct DockEmptyStateDesc {
+    dgui::Id id{};
+    dgui::Rect centralRect{};
+    DockEmptyStateMetrics metrics{};
+    DockEmptyStateStyle style{};
     bool interactionEnabled = true;
 };
 
-struct DuctDockEmptyStateLayout {
-    dgui::DguiRect centralRect{};
-    dgui::DguiRect contentBounds{};
-    dgui::DguiRect iconRect{};
-    dgui::DguiRect titleRect{};
-    dgui::DguiRect detailRect{};
-    dgui::DguiRect actionRect{};
+struct DockEmptyStateLayout {
+    dgui::Rect centralRect{};
+    dgui::Rect contentBounds{};
+    dgui::Rect iconRect{};
+    dgui::Rect titleRect{};
+    dgui::Rect detailRect{};
+    dgui::Rect actionRect{};
 };
 
-struct DuctDockEmptyStateResult {
-    DuctDockEmptyStateLayout layout{};
+struct DockEmptyStateResult {
+    DockEmptyStateLayout layout{};
     bool openSceneViewportRequested = false;
 };
 
-[[nodiscard]] auto ResolveDuctDockEmptyStateStyle(const ui_theme::UiThemeRuntimeTokens& tokens)
-    -> Result<DuctDockEmptyStateStyle>;
-[[nodiscard]] auto BuildDuctDockEmptyStateLayout(const DuctDockEmptyStateDesc& desc)
-    -> Result<DuctDockEmptyStateLayout>;
-[[nodiscard]] auto DrawDuctDockEmptyState(dgui::DguiCanvas& canvas,
-                                          const DuctDockEmptyStateDesc& desc)
-    -> Result<DuctDockEmptyStateResult>;
+[[nodiscard]] auto ResolveDockEmptyStateStyle(const ui_theme::UiThemeRuntimeTokens& tokens)
+    -> Result<DockEmptyStateStyle>;
+[[nodiscard]] auto BuildDockEmptyStateLayout(const DockEmptyStateDesc& desc)
+    -> Result<DockEmptyStateLayout>;
+[[nodiscard]] auto DrawDockEmptyState(dgui::Canvas& canvas,
+                                          const DockEmptyStateDesc& desc)
+    -> Result<DockEmptyStateResult>;
 
 } // namespace duct::editor_widgets

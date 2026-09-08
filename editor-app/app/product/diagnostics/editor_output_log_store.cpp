@@ -26,20 +26,20 @@ constexpr std::string_view kEntryPrefix = "output:/entry/";
     return std::string(kEntryPrefix) + std::to_string(sequence);
 }
 
-[[nodiscard]] auto Severity(log::Level level) noexcept -> EditorOutputLogSeverity {
+[[nodiscard]] auto Severity(log::Level level) noexcept -> OutputLogSeverity {
     switch (level) {
     case log::Level::Fatal:
     case log::Level::Error:
-        return EditorOutputLogSeverity::Error;
+        return OutputLogSeverity::Error;
     case log::Level::Warn:
-        return EditorOutputLogSeverity::Warning;
+        return OutputLogSeverity::Warning;
     case log::Level::Info:
-        return EditorOutputLogSeverity::Info;
+        return OutputLogSeverity::Info;
     case log::Level::Debug:
     case log::Level::Verbose:
-        return EditorOutputLogSeverity::Debug;
+        return OutputLogSeverity::Debug;
     }
-    return EditorOutputLogSeverity::Debug;
+    return OutputLogSeverity::Debug;
 }
 
 [[nodiscard]] auto FormatTime(std::chrono::system_clock::time_point timestamp) -> std::string {
@@ -65,16 +65,16 @@ constexpr std::string_view kEntryPrefix = "output:/entry/";
     return entry.file + ':' + std::to_string(entry.line);
 }
 
-[[nodiscard]] auto SeveritySearchLabel(EditorOutputLogSeverity severity) noexcept
+[[nodiscard]] auto SeveritySearchLabel(OutputLogSeverity severity) noexcept
     -> std::string_view {
     switch (severity) {
-    case EditorOutputLogSeverity::Error:
+    case OutputLogSeverity::Error:
         return "ERROR";
-    case EditorOutputLogSeverity::Warning:
+    case OutputLogSeverity::Warning:
         return "WARN";
-    case EditorOutputLogSeverity::Info:
+    case OutputLogSeverity::Info:
         return "INFO";
-    case EditorOutputLogSeverity::Debug:
+    case OutputLogSeverity::Debug:
         return "DEBUG";
     }
     return {};
@@ -93,25 +93,25 @@ constexpr std::string_view kEntryPrefix = "output:/entry/";
 
 } // namespace
 
-EditorOutputLogStore::EditorOutputLogStore() {
+OutputLogStore::OutputLogStore() {
     ResetChannels();
 }
 
-void EditorOutputLogStore::ResetChannels() {
+void OutputLogStore::ResetChannels() {
     channelStorage_.clear();
     channelStorage_.push_back(
-        {.stableId = std::string(kEditorOutputAllChannelsId), .label = "All", .allChannels = true});
+        {.stableId = std::string(kOutputAllChannelsId), .label = "All", .allChannels = true});
 }
 
-auto EditorOutputLogStore::Projection() const noexcept -> const EditorOutputLogProjection& {
+auto OutputLogStore::Projection() const noexcept -> const OutputLogProjection& {
     return projection_;
 }
 
-auto EditorOutputLogStore::LastSyncStats() const noexcept -> EditorOutputLogSyncStats {
+auto OutputLogStore::LastSyncStats() const noexcept -> OutputLogSyncStats {
     return stats_;
 }
 
-auto EditorOutputLogStore::MakeFilterKey(const EditorOutputLogUiState& state) const -> FilterKey {
+auto OutputLogStore::MakeFilterKey(const OutputLogUiState& state) const -> FilterKey {
     return FilterKey{
         .sourceRevision = sourceRevision_.value,
         .activeChannelId = state.activeChannelId,
@@ -123,14 +123,14 @@ auto EditorOutputLogStore::MakeFilterKey(const EditorOutputLogUiState& state) co
     };
 }
 
-auto EditorOutputLogStore::VisibleInPauseClearWindow(const EntryStorage& entry,
-                                                     const EditorOutputLogUiState& state) const
+auto OutputLogStore::VisibleInPauseClearWindow(const EntryStorage& entry,
+                                                     const OutputLogUiState& state) const
     -> bool {
     const std::uint64_t pauseLimit = state.pauseAfterSequence.value_or(lastSequence_);
     return entry.sequence > state.clearedThroughSequence && entry.sequence <= pauseLimit;
 }
 
-void EditorOutputLogStore::InternChannel(std::string_view category) {
+void OutputLogStore::InternChannel(std::string_view category) {
     const auto stableId = ChannelId(category);
     if (std::ranges::any_of(channelStorage_,
                             [&](const auto& channel) { return channel.stableId == stableId; })) {
@@ -144,8 +144,8 @@ void EditorOutputLogStore::InternChannel(std::string_view category) {
     channelStorage_.insert(insertAt, std::move(channel));
 }
 
-void EditorOutputLogStore::EnsureActiveChannel(const EditorOutputLogUiState& state) {
-    if (state.activeChannelId == kEditorOutputAllChannelsId ||
+void OutputLogStore::EnsureActiveChannel(const OutputLogUiState& state) {
+    if (state.activeChannelId == kOutputAllChannelsId ||
         std::ranges::any_of(channelStorage_, [&](const auto& channel) {
             return channel.stableId == state.activeChannelId;
         })) {
@@ -159,7 +159,7 @@ void EditorOutputLogStore::EnsureActiveChannel(const EditorOutputLogUiState& sta
         {.stableId = state.activeChannelId, .label = std::move(label), .allChannels = false});
 }
 
-auto EditorOutputLogStore::AppendFormatted(const log::RecentEntry& source) -> Result<void> {
+auto OutputLogStore::AppendFormatted(const log::RecentEntry& source) -> Result<void> {
     if (source.sequence == 0 || source.entry.category.empty() || source.entry.message.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Recent log entries require ordered stable sequences",
@@ -180,12 +180,12 @@ auto EditorOutputLogStore::AppendFormatted(const log::RecentEntry& source) -> Re
                              .channelLabel = std::string(source.entry.category),
                              .message = source.entry.message,
                              .detail = FormatDetail(source.entry),
-                             .action = EditorOutputLogEntryAction::None});
+                             .action = OutputLogEntryAction::None});
     stats_.formattedEntries = true;
     return Result<void>::Ok();
 }
 
-void EditorOutputLogStore::TrimLivePrefix(std::uint64_t firstSequence) {
+void OutputLogStore::TrimLivePrefix(std::uint64_t firstSequence) {
     if (firstSequence == 0 || entryStorage_.empty()) {
         return;
     }
@@ -198,20 +198,20 @@ void EditorOutputLogStore::TrimLivePrefix(std::uint64_t firstSequence) {
     filterDirty_ = true;
 }
 
-void EditorOutputLogStore::RecomputeCounts(const EditorOutputLogUiState& state) {
+void OutputLogStore::RecomputeCounts(const OutputLogUiState& state) {
     projection_.counts_ = {};
     for (const auto& entry : entryStorage_) {
         if (!VisibleInPauseClearWindow(entry, state)) {
             continue;
         }
         projection_.counts_.messages += 1;
-        projection_.counts_.errors += entry.severity == EditorOutputLogSeverity::Error ? 1U : 0U;
+        projection_.counts_.errors += entry.severity == OutputLogSeverity::Error ? 1U : 0U;
         projection_.counts_.warnings +=
-            entry.severity == EditorOutputLogSeverity::Warning ? 1U : 0U;
+            entry.severity == OutputLogSeverity::Warning ? 1U : 0U;
     }
 }
 
-auto EditorOutputLogStore::RebuildFilter(const EditorOutputLogUiState& state) -> Result<void> {
+auto OutputLogStore::RebuildFilter(const OutputLogUiState& state) -> Result<void> {
     projection_.entries_.clear();
     const auto active =
         std::ranges::find(channelStorage_, state.activeChannelId, &ChannelStorage::stableId);
@@ -250,7 +250,7 @@ auto EditorOutputLogStore::RebuildFilter(const EditorOutputLogUiState& state) ->
     return Result<void>::Ok();
 }
 
-void EditorOutputLogStore::BindLayoutFields(const EditorOutputLogUiState& state) {
+void OutputLogStore::BindLayoutFields(const OutputLogUiState& state) {
     if (boundExpandedSequence_ != state.expandedEntrySequence) {
         boundExpandedSequence_ = state.expandedEntrySequence;
         projection_.expandedEntryId_ = state.expandedEntrySequence.has_value()
@@ -277,7 +277,7 @@ void EditorOutputLogStore::BindLayoutFields(const EditorOutputLogUiState& state)
     projection_.model_.cleared = projection_.cleared_;
 }
 
-void EditorOutputLogStore::BindProjection(const EditorOutputLogUiState& state) {
+void OutputLogStore::BindProjection(const OutputLogUiState& state) {
     projection_.channels_.clear();
     projection_.channels_.reserve(channelStorage_.size());
     for (const auto& channel : channelStorage_) {
@@ -300,8 +300,8 @@ void EditorOutputLogStore::BindProjection(const EditorOutputLogUiState& state) {
     projection_.model_.search = projection_.search_;
 }
 
-auto EditorOutputLogStore::ConsumeDelta(const log::RecentDelta& delta,
-                                        const EditorOutputLogUiState& state, bool paneOpen)
+auto OutputLogStore::ConsumeDelta(const log::RecentDelta& delta,
+                                        const OutputLogUiState& state, bool paneOpen)
     -> Result<void> {
     if (delta.resetRequired) {
         entryStorage_.clear();
@@ -332,11 +332,11 @@ auto EditorOutputLogStore::ConsumeDelta(const log::RecentDelta& delta,
     return Result<void>::Ok();
 }
 
-auto EditorOutputLogStore::ApplySnapshot(const log::RecentSnapshot& source,
-                                         const EditorOutputLogUiState& state, bool paneOpen)
+auto OutputLogStore::ApplySnapshot(const log::RecentSnapshot& source,
+                                         const OutputLogUiState& state, bool paneOpen)
     -> Result<void> {
     stats_ = {};
-    DUCT_TRY(ValidateEditorOutputLogUiState(state));
+    DUCT_TRY(ValidateOutputLogUiState(state));
     log::RecentDelta delta{
         .entries = source.entries,
         .firstSequence = source.entries.empty() ? 0 : source.entries.front().sequence,
@@ -351,15 +351,15 @@ auto EditorOutputLogStore::ApplySnapshot(const log::RecentSnapshot& source,
     paneOpen_ = paneOpen;
     BindProjection(state);
     if (paneOpen) {
-        DUCT_TRY(ValidateEditorOutputLogModel(projection_.model_));
+        DUCT_TRY(ValidateOutputLogModel(projection_.model_));
     }
     return Result<void>::Ok();
 }
 
-auto EditorOutputLogStore::Sync(const EditorOutputLogUiState& state, bool paneOpen)
+auto OutputLogStore::Sync(const OutputLogUiState& state, bool paneOpen)
     -> Result<void> {
     stats_ = {};
-    DUCT_TRY(ValidateEditorOutputLogUiState(state));
+    DUCT_TRY(ValidateOutputLogUiState(state));
     const auto revision = log::GetRecentRevision();
     const auto nextKey = FilterKey{
         .sourceRevision = revision.value,
@@ -408,7 +408,7 @@ auto EditorOutputLogStore::Sync(const EditorOutputLogUiState& state, bool paneOp
     paneOpen_ = paneOpen;
     BindProjection(state);
     if (paneOpen) {
-        DUCT_TRY(ValidateEditorOutputLogModel(projection_.model_));
+        DUCT_TRY(ValidateOutputLogModel(projection_.model_));
     }
     return Result<void>::Ok();
 }

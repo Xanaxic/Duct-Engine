@@ -17,7 +17,7 @@ namespace {
     return font.handle.IsValid() && std::isfinite(font.sizePx) && font.sizePx > 0.0F;
 }
 
-[[nodiscard]] auto WrapText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
+[[nodiscard]] auto WrapText(dgui::Canvas& canvas, const ui_theme::UiFontBinding& font,
                             std::string_view text, float maximumWidth)
     -> Result<std::vector<std::string>> {
     std::vector<std::string> lines;
@@ -49,16 +49,16 @@ namespace {
 
 } // namespace
 
-auto ValidateEditorSurfaceAvailability(EditorSurfaceAvailability availability) -> Result<void> {
+auto ValidateSurfaceAvailability(SurfaceAvailability availability) -> Result<void> {
     switch (availability.state) {
-    case EditorSurfaceAvailabilityState::Ready:
+    case SurfaceAvailabilityState::Ready:
         if (!availability.reason.empty()) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Ready Editor surface cannot carry an unavailable reason",
                                      ErrorSubsystem::Editor);
         }
         return Result<void>::Ok();
-    case EditorSurfaceAvailabilityState::Unavailable:
+    case SurfaceAvailabilityState::Unavailable:
         if (availability.reason.empty()) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Unavailable Editor surface requires a reason",
@@ -70,10 +70,10 @@ auto ValidateEditorSurfaceAvailability(EditorSurfaceAvailability availability) -
                              ErrorSubsystem::Editor);
 }
 
-auto DrawEditorUnavailableSurface(dgui::DguiCanvas& canvas,
-                                  const EditorUnavailableSurfaceDesc& desc) -> Result<void> {
-    DUCT_TRY(ValidateEditorSurfaceAvailability(desc.availability));
-    if (desc.availability.state != EditorSurfaceAvailabilityState::Unavailable ||
+auto DrawUnavailableSurface(dgui::Canvas& canvas,
+                                  const UnavailableSurfaceDesc& desc) -> Result<void> {
+    DUCT_TRY(ValidateSurfaceAvailability(desc.availability));
+    if (desc.availability.state != SurfaceAvailabilityState::Unavailable ||
         !dgui::IsFiniteNonEmptyRect(desc.rect) || !IsValidFont(desc.titleFont) ||
         !IsValidFont(desc.bodyFont) || !std::isfinite(desc.uiScale.Value()) ||
         desc.uiScale.Value() <= 0.0F) {

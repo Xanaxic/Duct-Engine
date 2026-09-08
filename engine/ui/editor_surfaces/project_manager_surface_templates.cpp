@@ -18,7 +18,7 @@ namespace duct::editor::detail {
 
 [[nodiscard]] auto DrawTemplateCard(const DrawContext& context,
                                     const ProjectManagerSurfaceLayout& layout,
-                                    const dgui::DguiVec2& min, const dgui::DguiVec2& max,
+                                    const dgui::Vec2& min, const dgui::Vec2& max,
                                     float previewHeight, const ProjectManagerTemplateView& item,
                                     std::size_t index, ProjectManagerSurfaceState& state)
     -> Result<void> {
@@ -54,24 +54,24 @@ namespace duct::editor::detail {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto DrawTemplateList(const DrawContext& context, const dgui::DguiVec2& origin,
+[[nodiscard]] auto DrawTemplateList(const DrawContext& context, const dgui::Vec2& origin,
                                     const ProjectManagerSurfaceLayout& layout,
                                     const ProjectManagerContentView& content,
                                     ProjectManagerSurfaceState& state,
                                     std::span<const std::size_t> visible) -> Result<void> {
-    const dgui::DguiVec2 min = Min(origin, layout.projectList);
-    const dgui::DguiVec2 max = Max(origin, layout.projectList);
+    const dgui::Vec2 min = Min(origin, layout.projectList);
+    const dgui::Vec2 max = Max(origin, layout.projectList);
     DrawProjectManagerPanelFrame(Controls(context), min, max);
 
     auto cursor = SetCanvasCursor(context, min);
     if (cursor.IsErr()) {
         return cursor;
     }
-    auto childStyleResult = dgui::DguiStyleScope::Begin(
+    auto childStyleResult = dgui::StyleScope::Begin(
         *context.dgui,
-        dgui::DguiStyleScopeDesc{
-            .preset = dgui::DguiStylePreset::ChildList,
-            .padding = dgui::DguiVec2{Scaled(context, 12.0F), Scaled(context, 12.0F)},
+        dgui::StyleScopeDesc{
+            .preset = dgui::StylePreset::ChildList,
+            .padding = dgui::Vec2{Scaled(context, 12.0F), Scaled(context, 12.0F)},
             .firstColor = context.colors.modal,
             .secondColor = context.colors.modalSidebarInset,
             .thirdColor = context.colors.scrollbarGrab,
@@ -82,10 +82,10 @@ namespace duct::editor::detail {
     }
     auto childStyle = std::move(childStyleResult).Unwrap();
     auto result = Result<void>::Ok();
-    auto childScopeResult = dgui::DguiChildScope::Begin(
-        *context.dgui, dgui::DguiChildDesc{
+    auto childScopeResult = dgui::ChildScope::Begin(
+        *context.dgui, dgui::ChildDesc{
                            .stableId = "pm_visual_template_list",
-                           .size = dgui::DguiVec2{max.x - min.x, max.y - min.y},
+                           .size = dgui::Vec2{max.x - min.x, max.y - min.y},
                            .border = false,
                        });
     if (childScopeResult.IsErr()) {
@@ -99,7 +99,7 @@ namespace duct::editor::detail {
         } else {
             const DrawContext child = std::move(childBound).Unwrap();
 
-            const dgui::DguiVec2 gridOrigin = child.canvas.CursorScreenPosition();
+            const dgui::Vec2 gridOrigin = child.canvas.CursorScreenPosition();
             const float availableWidth = child.canvas.ContentRegionAvailable().x;
             auto columnCount = ResolveProjectManagerTemplateColumnCount(
                 availableWidth / context.uiScale.Value(), layout.responsiveClass);
@@ -123,10 +123,10 @@ namespace duct::editor::detail {
                             static_cast<int>(visibleIndex % static_cast<std::size_t>(columns));
                         const int row =
                             static_cast<int>(visibleIndex / static_cast<std::size_t>(columns));
-                        const dgui::DguiVec2 cardMin{
+                        const dgui::Vec2 cardMin{
                             gridOrigin.x + static_cast<float>(column) * (cardWidth + cardGap),
                             gridOrigin.y + static_cast<float>(row) * (cardHeight + cardGap)};
-                        const dgui::DguiVec2 cardMax{cardMin.x + cardWidth, cardMin.y + cardHeight};
+                        const dgui::Vec2 cardMax{cardMin.x + cardWidth, cardMin.y + cardHeight};
                         const std::size_t itemIndex = visible[visibleIndex];
                         auto card = DrawTemplateCard(
                             child, layout, cardMin, cardMax, previewHeight.Unwrap(),
@@ -139,8 +139,8 @@ namespace duct::editor::detail {
                     if (visible.empty()) {
                         DrawProjectManagerCenteredMessage(
                             Controls(child), "No matching templates",
-                            dgui::DguiVec2{gridOrigin.x, gridOrigin.y + Scaled(context, 48.0F)},
-                            dgui::DguiVec2{gridOrigin.x + availableWidth,
+                            dgui::Vec2{gridOrigin.x, gridOrigin.y + Scaled(context, 48.0F)},
+                            dgui::Vec2{gridOrigin.x + availableWidth,
                                            gridOrigin.y + Scaled(context, 48.0F)});
                     }
                     const std::size_t rowCount =
@@ -151,7 +151,7 @@ namespace duct::editor::detail {
                         result = scrollCursor;
                     } else {
                         auto dummy = AddCanvasDummy(
-                            child, dgui::DguiVec2{availableWidth, static_cast<float>(rowCount) *
+                            child, dgui::Vec2{availableWidth, static_cast<float>(rowCount) *
                                                                       (cardHeight + cardGap)});
                         if (dummy.IsErr()) {
                             result = dummy;
@@ -166,7 +166,7 @@ namespace duct::editor::detail {
     return result;
 }
 
-[[nodiscard]] auto DrawTemplateDetailPanel(const DrawContext& context, const dgui::DguiVec2& origin,
+[[nodiscard]] auto DrawTemplateDetailPanel(const DrawContext& context, const dgui::Vec2& origin,
                                            const ProjectManagerSurfaceLayout& layout,
                                            const ProjectManagerContentView& content,
                                            ProjectManagerSurfaceState& state,
@@ -176,8 +176,8 @@ namespace duct::editor::detail {
     if (layout.detailIsDrawer && !state.detailDrawerOpen) {
         return Result<void>::Ok();
     }
-    const dgui::DguiVec2 min = Min(origin, layout.detailPanel);
-    const dgui::DguiVec2 max = Max(origin, layout.detailPanel);
+    const dgui::Vec2 min = Min(origin, layout.detailPanel);
+    const dgui::Vec2 max = Max(origin, layout.detailPanel);
     auto detail = DrawProjectManagerTemplateDetail(
         Controls(context),
         ProjectManagerTemplateDetailDesc{
@@ -189,8 +189,8 @@ namespace duct::editor::detail {
             .includes = item == nullptr ? std::span<const std::string_view>{} : item->includes,
             .min = min,
             .max = max,
-            .drawerMaskMin = dgui::DguiVec2{origin.x, min.y},
-            .drawerMaskMax = dgui::DguiVec2{min.x, max.y},
+            .drawerMaskMin = dgui::Vec2{origin.x, min.y},
+            .drawerMaskMax = dgui::Vec2{min.x, max.y},
             .hasTemplate = item != nullptr,
             .customTemplate =
                 item != nullptr && item->source == ProjectManagerTemplateSource::Custom,
@@ -224,7 +224,7 @@ namespace duct::editor::detail {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto DrawTemplates(const DrawContext& context, const dgui::DguiVec2& origin,
+[[nodiscard]] auto DrawTemplates(const DrawContext& context, const dgui::Vec2& origin,
                                  const ProjectManagerSurfaceLayout& layout,
                                  const ProjectManagerContentView& content,
                                  ProjectManagerSurfaceState& state,

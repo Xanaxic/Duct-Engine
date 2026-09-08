@@ -15,7 +15,7 @@
 //   - Commit once on mouse-up.
 //   - Cancel on Escape / document close.
 //
-// Document close rule: the owner (EditorWorkbench / document) MUST call Cancel()
+// Document close rule: the owner (Workbench / document) MUST call Cancel()
 // before destroying a document that holds an active transaction.
 //
 // Ownership rule (unique_ptr):
@@ -29,17 +29,17 @@
 
 namespace duct::editor_framework {
 
-class IEditorDocument;
-class IEditorCommand;
+class IDocument;
+class ICommand;
 
-struct EditorTransactionDesc {
+struct TransactionDesc {
     std::string_view label; // e.g. "Transform Entity"  (undo stack display + diagnostic)
 };
 
 /// Interface for a preview mutation applied during a drag gesture.
 ///
-/// Each drag frame the tool creates a new IEditorPreviewMutation and passes it
-/// to EditorTransaction::Preview.  The transaction owns the previous mutation;
+/// Each drag frame the tool creates a new IPreviewMutation and passes it
+/// to Transaction::Preview.  The transaction owns the previous mutation;
 /// it calls Revert() before replacing it.
 ///
 /// Implementations:
@@ -47,36 +47,36 @@ struct EditorTransactionDesc {
 ///   Revert() — undo the preview write, restore prior value, mark dirty.
 ///
 /// Both methods are Result<void> so the transaction can surface ECS errors.
-class IEditorPreviewMutation {
+class IPreviewMutation {
   public:
-    virtual ~IEditorPreviewMutation() = default;
+    virtual ~IPreviewMutation() = default;
 
     [[nodiscard]] virtual auto Apply() -> Result<void> = 0;
     [[nodiscard]] virtual auto Revert() -> Result<void> = 0;
 };
 
-class EditorTransaction {
+class Transaction {
   public:
-    EditorTransaction() = default;
-    ~EditorTransaction() = default;
+    Transaction() = default;
+    ~Transaction() = default;
 
-    EditorTransaction(const EditorTransaction&) = delete;
-    auto operator=(const EditorTransaction&) -> EditorTransaction& = delete;
-    EditorTransaction(EditorTransaction&&) = default;
-    auto operator=(EditorTransaction&&) -> EditorTransaction& = default;
+    Transaction(const Transaction&) = delete;
+    auto operator=(const Transaction&) -> Transaction& = delete;
+    Transaction(Transaction&&) = default;
+    auto operator=(Transaction&&) -> Transaction& = default;
 
     // ---- Session control ------------------------------------------------
 
     /// Start a transaction bound to the given document.
     /// Fails if a transaction is already active — callers must Cancel() first.
-    [[nodiscard]] auto Begin(IEditorDocument& document, EditorTransactionDesc desc) -> Result<void>;
+    [[nodiscard]] auto Begin(IDocument& document, TransactionDesc desc) -> Result<void>;
 
     /// Apply a preview mutation for this drag frame.
     ///
     /// Automatically reverts the previous owned mutation before applying the new
     /// one.  Fails if no transaction is active.  Ownership of mutation transfers
     /// to the transaction.
-    [[nodiscard]] auto Preview(std::unique_ptr<IEditorPreviewMutation> mutation) -> Result<void>;
+    [[nodiscard]] auto Preview(std::unique_ptr<IPreviewMutation> mutation) -> Result<void>;
 
     /// Commit the transaction: revert preview, then execute command on the bound
     /// document's CommandStack.  Exits active state.
@@ -84,7 +84,7 @@ class EditorTransaction {
     /// For absolute-value commands (SetTransformCommand): Revert restores the
     /// before-state; command.Apply sets the after-state — idempotent, no
     /// double-increment.
-    [[nodiscard]] auto Commit(std::unique_ptr<IEditorCommand> command) -> Result<void>;
+    [[nodiscard]] auto Commit(std::unique_ptr<ICommand> command) -> Result<void>;
 
     /// Cancel the transaction: revert preview, do NOT push command.
     /// Exits active state.
@@ -95,8 +95,8 @@ class EditorTransaction {
     [[nodiscard]] bool IsActive() const noexcept { return active_; }
 
   private:
-    IEditorDocument* document_ = nullptr;
-    std::unique_ptr<IEditorPreviewMutation> preview_ = nullptr;
+    IDocument* document_ = nullptr;
+    std::unique_ptr<IPreviewMutation> preview_ = nullptr;
     bool active_ = false;
 };
 

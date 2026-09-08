@@ -6,15 +6,15 @@
 
 namespace duct::dgui {
 
-auto ValidateDguiPlatformViewportInfo(const DguiPlatformViewportInfo& info) -> Result<void> {
+auto ValidatePlatformViewportInfo(const PlatformViewportInfo& info) -> Result<void> {
     if (!info.id.IsValid() || !info.windowId.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DGUI platform viewport requires valid viewport and WindowId",
                                  ErrorSubsystem::Editor);
     }
     switch (info.kind) {
-    case DguiPlatformViewportKind::Primary:
-    case DguiPlatformViewportKind::Auxiliary:
+    case PlatformViewportKind::Primary:
+    case PlatformViewportKind::Auxiliary:
         break;
     default:
         return Result<void>::Err(ErrorCode::InvalidData, "DGUI platform viewport kind is invalid",

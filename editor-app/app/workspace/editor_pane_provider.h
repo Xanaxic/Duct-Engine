@@ -5,17 +5,17 @@
 
 namespace duct::editor {
 
-struct EditorPaneAvailabilityContext;
-struct EditorPaneDrawContext;
+struct PaneAvailabilityContext;
+struct PaneDrawContext;
 
-class IEditorPaneProvider {
+class IPaneProvider {
   public:
-    virtual ~IEditorPaneProvider() = default;
+    virtual ~IPaneProvider() = default;
 
     [[nodiscard]] virtual auto
-    EvaluateAvailability(const EditorPaneAvailabilityContext& context) const
-        -> Result<EditorSurfaceAvailability> = 0;
-    [[nodiscard]] virtual auto Draw(const EditorPaneDrawContext& context) const -> Result<void> = 0;
+    EvaluateAvailability(const PaneAvailabilityContext& context) const
+        -> Result<SurfaceAvailability> = 0;
+    [[nodiscard]] virtual auto Draw(const PaneDrawContext& context) const -> Result<void> = 0;
 };
 
 } // namespace duct::editor

@@ -15,50 +15,50 @@
 
 namespace duct::editor {
 
-struct EditorPaneDescriptor {
-    EditorPaneStableKey stableKey;
+struct PaneDescriptor {
+    PaneStableKey stableKey;
     std::string title;
     ui_theme::EditorIconRole icon = ui_theme::EditorIconRole::EditorPanel;
-    EditorPaneCategory category = EditorPaneCategory::Panel;
-    EditorPaneCapabilities capabilities = EditorPaneCapabilities::None;
-    EditorWorkspaceSizeContract sizeContract;
-    std::unique_ptr<IEditorPaneProvider> provider;
+    PaneCategory category = PaneCategory::Panel;
+    PaneCapabilities capabilities = PaneCapabilities::None;
+    WorkspaceSizeContract sizeContract;
+    std::unique_ptr<IPaneProvider> provider;
 };
 
-class FrozenEditorPaneRegistry final {
+class FrozenPaneRegistry final {
   public:
-    FrozenEditorPaneRegistry(const FrozenEditorPaneRegistry&) = delete;
-    auto operator=(const FrozenEditorPaneRegistry&) -> FrozenEditorPaneRegistry& = delete;
-    FrozenEditorPaneRegistry(FrozenEditorPaneRegistry&&) noexcept = default;
-    auto operator=(FrozenEditorPaneRegistry&&) noexcept -> FrozenEditorPaneRegistry& = default;
+    FrozenPaneRegistry(const FrozenPaneRegistry&) = delete;
+    auto operator=(const FrozenPaneRegistry&) -> FrozenPaneRegistry& = delete;
+    FrozenPaneRegistry(FrozenPaneRegistry&&) noexcept = default;
+    auto operator=(FrozenPaneRegistry&&) noexcept -> FrozenPaneRegistry& = default;
 
-    [[nodiscard]] auto Find(const EditorPaneStableKey& stableKey) const
-        -> Result<std::reference_wrapper<const EditorPaneDescriptor>>;
-    [[nodiscard]] auto Descriptors() const noexcept -> std::span<const EditorPaneDescriptor> {
+    [[nodiscard]] auto Find(const PaneStableKey& stableKey) const
+        -> Result<std::reference_wrapper<const PaneDescriptor>>;
+    [[nodiscard]] auto Descriptors() const noexcept -> std::span<const PaneDescriptor> {
         return descriptors_;
     }
 
   private:
-    friend class EditorPaneRegistry;
-    explicit FrozenEditorPaneRegistry(std::vector<EditorPaneDescriptor> descriptors);
+    friend class PaneRegistry;
+    explicit FrozenPaneRegistry(std::vector<PaneDescriptor> descriptors);
 
-    std::vector<EditorPaneDescriptor> descriptors_;
+    std::vector<PaneDescriptor> descriptors_;
     std::unordered_map<std::string, std::size_t> descriptorIndexByKey_;
 };
 
-class EditorPaneRegistry final {
+class PaneRegistry final {
   public:
-    EditorPaneRegistry() = default;
-    EditorPaneRegistry(const EditorPaneRegistry&) = delete;
-    auto operator=(const EditorPaneRegistry&) -> EditorPaneRegistry& = delete;
-    EditorPaneRegistry(EditorPaneRegistry&&) noexcept = default;
-    auto operator=(EditorPaneRegistry&&) noexcept -> EditorPaneRegistry& = default;
+    PaneRegistry() = default;
+    PaneRegistry(const PaneRegistry&) = delete;
+    auto operator=(const PaneRegistry&) -> PaneRegistry& = delete;
+    PaneRegistry(PaneRegistry&&) noexcept = default;
+    auto operator=(PaneRegistry&&) noexcept -> PaneRegistry& = default;
 
-    [[nodiscard]] auto RegisterPane(EditorPaneDescriptor descriptor) -> Result<void>;
-    [[nodiscard]] auto Freeze() -> Result<FrozenEditorPaneRegistry>;
+    [[nodiscard]] auto RegisterPane(PaneDescriptor descriptor) -> Result<void>;
+    [[nodiscard]] auto Freeze() -> Result<FrozenPaneRegistry>;
 
   private:
-    std::vector<EditorPaneDescriptor> descriptors_;
+    std::vector<PaneDescriptor> descriptors_;
     bool frozen_ = false;
 };
 

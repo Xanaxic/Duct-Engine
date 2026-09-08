@@ -21,7 +21,7 @@ namespace duct::editor {
 ///
 /// No-project mode: project == nullopt, HasProject() == false.
 /// In this mode Save is unavailable and explicitly fails.
-struct EditorProjectSession {
+struct ProjectSession {
     // ------------------------------------------------------------------
     // Project authority snapshot.
     // Use optional<> presence as the single fact source — no redundant bool.

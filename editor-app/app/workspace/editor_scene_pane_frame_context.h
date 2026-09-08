@@ -14,84 +14,84 @@
 
 namespace duct::editor {
 
-struct EditorSceneHierarchyPaneFrame {
-    EditorSurfaceAvailability availability{};
-    EditorSceneHierarchyDesc surface{};
+struct SceneHierarchyPaneFrame {
+    SurfaceAvailability availability{};
+    SceneHierarchyDesc surface{};
 };
 
-struct EditorInspectorPaneFrame {
-    EditorSurfaceAvailability availability{};
-    EditorInspectorDesc surface{};
+struct InspectorPaneFrame {
+    SurfaceAvailability availability{};
+    InspectorDesc surface{};
 };
 
-struct EditorAssetBrowserPaneFrame {
-    EditorSurfaceAvailability availability{};
-    EditorAssetBrowserDesc surface{};
+struct AssetBrowserPaneFrame {
+    SurfaceAvailability availability{};
+    AssetBrowserDesc surface{};
 };
 
-struct EditorConsolePaneFrame {
-    EditorSurfaceAvailability availability{};
-    EditorConsoleDesc surface{};
+struct ConsolePaneFrame {
+    SurfaceAvailability availability{};
+    ConsoleDesc surface{};
 };
 
-struct EditorOutputLogPaneFrame {
-    EditorSurfaceAvailability availability{};
-    EditorOutputLogDesc surface{};
+struct OutputLogPaneFrame {
+    SurfaceAvailability availability{};
+    OutputLogDesc surface{};
 };
 
-struct EditorScenePaneIntentCollector {
-    std::vector<EditorSceneHierarchyIntent> hierarchy;
-    std::vector<EditorInspectorIntent> inspector;
-    EditorInspectorOwnerObservation inspectorOwner{};
-    std::vector<EditorAssetBrowserIntent> assetBrowser;
-    std::vector<EditorConsoleIntent> console;
-    std::vector<EditorOutputLogIntent> outputLog;
+struct ScenePaneIntentCollector {
+    std::vector<SceneHierarchyIntent> hierarchy;
+    std::vector<InspectorIntent> inspector;
+    InspectorOwnerObservation inspectorOwner{};
+    std::vector<AssetBrowserIntent> assetBrowser;
+    std::vector<ConsoleIntent> console;
+    std::vector<OutputLogIntent> outputLog;
 
     [[nodiscard]] auto Empty() const noexcept -> bool;
     void Clear() noexcept;
 };
 
-struct EditorScenePaneFrame {
+struct ScenePaneFrame {
     std::uint64_t frameSerial = 0;
-    std::optional<EditorSceneHierarchyPaneFrame> hierarchy{};
-    std::optional<EditorInspectorPaneFrame> inspector{};
-    std::optional<EditorAssetBrowserPaneFrame> assetBrowser{};
-    std::optional<EditorConsolePaneFrame> console{};
-    std::optional<EditorOutputLogPaneFrame> outputLog{};
-    EditorScenePaneIntentCollector& intents;
+    std::optional<SceneHierarchyPaneFrame> hierarchy{};
+    std::optional<InspectorPaneFrame> inspector{};
+    std::optional<AssetBrowserPaneFrame> assetBrowser{};
+    std::optional<ConsolePaneFrame> console{};
+    std::optional<OutputLogPaneFrame> outputLog{};
+    ScenePaneIntentCollector& intents;
 };
 
-class EditorScenePaneFrameContext final {
+class ScenePaneFrameContext final {
   public:
-    [[nodiscard]] auto BeginFrame(const EditorScenePaneFrame& frame) -> Result<void>;
+    [[nodiscard]] auto BeginFrame(const ScenePaneFrame& frame) -> Result<void>;
     [[nodiscard]] auto FinishFrame(std::uint64_t frameSerial) -> Result<void>;
     [[nodiscard]] auto AbortFrame(std::uint64_t frameSerial) -> Result<void>;
     [[nodiscard]] auto HasActiveFrame() const noexcept -> bool { return activeFrame_ != nullptr; }
 
     [[nodiscard]] auto HierarchyAvailability(std::uint64_t frameSerial) const
-        -> Result<EditorSurfaceAvailability>;
+        -> Result<SurfaceAvailability>;
     [[nodiscard]] auto InspectorAvailability(std::uint64_t frameSerial) const
-        -> Result<EditorSurfaceAvailability>;
+        -> Result<SurfaceAvailability>;
     [[nodiscard]] auto AssetBrowserAvailability(std::uint64_t frameSerial) const
-        -> Result<EditorSurfaceAvailability>;
+        -> Result<SurfaceAvailability>;
     [[nodiscard]] auto ConsoleAvailability(std::uint64_t frameSerial) const
-        -> Result<EditorSurfaceAvailability>;
+        -> Result<SurfaceAvailability>;
     [[nodiscard]] auto OutputLogAvailability(std::uint64_t frameSerial) const
-        -> Result<EditorSurfaceAvailability>;
+        -> Result<SurfaceAvailability>;
 
-    [[nodiscard]] auto DrawHierarchy(const EditorPaneDrawContext& context) const -> Result<void>;
-    [[nodiscard]] auto DrawInspector(const EditorPaneDrawContext& context) const -> Result<void>;
-    [[nodiscard]] auto DrawAssetBrowser(const EditorPaneDrawContext& context) const -> Result<void>;
-    [[nodiscard]] auto DrawConsole(const EditorPaneDrawContext& context) const -> Result<void>;
-    [[nodiscard]] auto DrawOutputLog(const EditorPaneDrawContext& context) const -> Result<void>;
+    [[nodiscard]] auto DrawHierarchy(const PaneDrawContext& context) const -> Result<void>;
+    [[nodiscard]] auto DrawInspector(const PaneDrawContext& context) const -> Result<void>;
+    [[nodiscard]] auto DrawAssetBrowser(const PaneDrawContext& context) const -> Result<void>;
+    [[nodiscard]] auto DrawConsole(const PaneDrawContext& context) const -> Result<void>;
+    [[nodiscard]] auto DrawOutputLog(const PaneDrawContext& context) const -> Result<void>;
 
   private:
     [[nodiscard]] auto RequireFrame(std::uint64_t frameSerial) const
-        -> Result<std::reference_wrapper<const EditorScenePaneFrame>>;
+        -> Result<std::reference_wrapper<const ScenePaneFrame>>;
     [[nodiscard]] auto RequireActiveFrame() const
-        -> Result<std::reference_wrapper<const EditorScenePaneFrame>>;
+        -> Result<std::reference_wrapper<const ScenePaneFrame>>;
 
-    const EditorScenePaneFrame* activeFrame_ = nullptr;
+    const ScenePaneFrame* activeFrame_ = nullptr;
 };
 
 } // namespace duct::editor

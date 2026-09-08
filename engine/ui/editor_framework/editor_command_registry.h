@@ -5,15 +5,15 @@
 // handle.
 //
 // Identity model: the stable string name is the
-// contract, EditorCommandId is a process-local interned handle, never
+// contract, CommandId is a process-local interned handle, never
 // persisted.
 //
-// Naming distinction (spec §11.0): EditorCommandInvokeContext is the
+// Naming distinction (spec §11.0): CommandInvokeContext is the
 // "command invocation context" given to command handlers (holds services /
-// selection / active document). This is DIFFERENT from IEditorCommandContext
-// (the document mutation context given to IEditorCommand::Apply/Revert). Do
+// selection / active document). This is DIFFERENT from ICommandContext
+// (the document mutation context given to ICommand::Apply/Revert). Do
 // not mix them — the command registry deals with handlers + invoke context;
-// the command stack deals with IEditorCommand + IEditorCommandContext.
+// the command stack deals with ICommand + ICommandContext.
 
 #include "engine/core/error/result.h"
 
@@ -25,74 +25,74 @@
 
 namespace duct::editor_framework {
 
-struct EditorServices;
+struct Services;
 
 /// Process-local interned handle for commands.
-struct EditorCommandId {
+struct CommandId {
     std::uint64_t value = 0;
     [[nodiscard]] auto IsValid() const noexcept -> bool { return value != 0; }
-    bool operator==(const EditorCommandId&) const = default;
+    bool operator==(const CommandId&) const = default;
 };
 
-struct EditorCommandDesc {
+struct CommandDesc {
     std::string_view stableName;        // "duct.file.save"
     std::string_view displayName;       // "Save"
     std::string_view defaultActionName; // "duct.action.save"
 };
 
-/// Command invocation context — passed to IEditorCommandHandler availability and execution.
+/// Command invocation context — passed to ICommandHandler availability and execution.
 /// Holds borrowed services + active document state for the current invocation.
 /// Runtime service bag, not a persistent contract.
-struct EditorCommandInvokeContext {
-    EditorServices* services = nullptr;
+struct CommandInvokeContext {
+    Services* services = nullptr;
 };
 
 /// Command handler interface. A handler is the top-level "what happens when
 /// this command fires" logic (e.g. file.save -> take active document -> Save).
 /// It does NOT directly mutate document data — that goes through the command
-/// stack (IEditorCommand + IEditorCommandContext).
-class IEditorCommandHandler {
+/// stack (ICommand + ICommandContext).
+class ICommandHandler {
   public:
-    virtual ~IEditorCommandHandler() = default;
-    [[nodiscard]] virtual auto CanExecute(const EditorCommandInvokeContext& ctx) const
+    virtual ~ICommandHandler() = default;
+    [[nodiscard]] virtual auto CanExecute(const CommandInvokeContext& ctx) const
         -> Result<bool> = 0;
-    [[nodiscard]] virtual auto Execute(EditorCommandInvokeContext& ctx) -> Result<void> = 0;
+    [[nodiscard]] virtual auto Execute(CommandInvokeContext& ctx) -> Result<void> = 0;
 };
 
-class EditorCommandRegistry {
+class CommandRegistry {
   public:
-    EditorCommandRegistry(); // defined in .cpp (Impl incomplete here)
-    ~EditorCommandRegistry();
+    CommandRegistry(); // defined in .cpp (Impl incomplete here)
+    ~CommandRegistry();
 
-    EditorCommandRegistry(const EditorCommandRegistry&) = delete;
-    auto operator=(const EditorCommandRegistry&) -> EditorCommandRegistry& = delete;
-    EditorCommandRegistry(
-        EditorCommandRegistry&&) noexcept; // defined in .cpp (Impl incomplete here)
-    auto operator=(EditorCommandRegistry&&) noexcept -> EditorCommandRegistry&; // defined in .cpp
+    CommandRegistry(const CommandRegistry&) = delete;
+    auto operator=(const CommandRegistry&) -> CommandRegistry& = delete;
+    CommandRegistry(
+        CommandRegistry&&) noexcept; // defined in .cpp (Impl incomplete here)
+    auto operator=(CommandRegistry&&) noexcept -> CommandRegistry&; // defined in .cpp
 
     /// Register a command + handler. Duplicate stableName or non-empty defaultActionName
     /// returns Err.
-    [[nodiscard]] auto Register(EditorCommandDesc desc,
-                                std::unique_ptr<IEditorCommandHandler> handler)
-        -> Result<EditorCommandId>;
+    [[nodiscard]] auto Register(CommandDesc desc,
+                                std::unique_ptr<ICommandHandler> handler)
+        -> Result<CommandId>;
 
     /// Resolve a stable name to its handle. Unknown name returns Err.
-    [[nodiscard]] auto Find(std::string_view stableName) const -> Result<EditorCommandId>;
+    [[nodiscard]] auto Find(std::string_view stableName) const -> Result<CommandId>;
 
     /// Resolve the single command associated with a registered action. A missing mapping is
     /// normal control flow; duplicate non-empty mappings are rejected during Register().
     [[nodiscard]] auto FindByDefaultActionName(std::string_view actionName) const
-        -> Result<std::optional<EditorCommandId>>;
+        -> Result<std::optional<CommandId>>;
 
     /// Query whether a registered command is currently executable.
-    [[nodiscard]] auto CanExecute(EditorCommandId id, const EditorCommandInvokeContext& ctx) const
+    [[nodiscard]] auto CanExecute(CommandId id, const CommandInvokeContext& ctx) const
         -> Result<bool>;
 
     /// Execute a registered command by handle.
-    [[nodiscard]] auto Execute(EditorCommandId id, EditorCommandInvokeContext& ctx) -> Result<void>;
+    [[nodiscard]] auto Execute(CommandId id, CommandInvokeContext& ctx) -> Result<void>;
 
     /// Look up a command's desc by handle. Invalid handle returns nullptr.
-    [[nodiscard]] auto Get(EditorCommandId id) const noexcept -> const EditorCommandDesc*;
+    [[nodiscard]] auto Get(CommandId id) const noexcept -> const CommandDesc*;
 
   private:
     struct Impl;

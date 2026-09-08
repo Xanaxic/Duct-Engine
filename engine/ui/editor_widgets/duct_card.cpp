@@ -13,24 +13,24 @@ namespace duct::editor_widgets {
 
 namespace {
 
-[[nodiscard]] auto ValidateDesc(const DuctCardDesc& desc) -> Result<void> {
+[[nodiscard]] auto ValidateDesc(const CardDesc& desc) -> Result<void> {
     if (!desc.id.IsValid()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DuctCard requires a stable control id",
+        return Result<void>::Err(ErrorCode::InvalidData, "Card requires a stable control id",
                                  ErrorSubsystem::Editor);
     }
     if (!dgui::IsFiniteNonEmptyRect(desc.rect)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctCard requires finite non-empty geometry",
+                                 "Card requires finite non-empty geometry",
                                  ErrorSubsystem::Editor);
     }
-    if (desc.kind != DuctCardKind::ProjectManagerTemplate) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DuctCard kind is out of range",
+    if (desc.kind != CardKind::ProjectManagerTemplate) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Card kind is out of range",
                                  ErrorSubsystem::Editor);
     }
     if (!std::isfinite(desc.scale.Value()) || desc.scale.Value() <= 0.0F ||
         desc.scale.Value() > 8.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctCard requires a positive finite scale",
+                                 "Card requires a positive finite scale",
                                  ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
@@ -38,13 +38,13 @@ namespace {
 
 } // namespace
 
-auto DuctCard(const dgui::DguiContext& context, dgui::DguiCanvas& canvas, const DuctCardDesc& desc)
-    -> Result<DuctCardResult> {
+auto Card(const dgui::Context& context, dgui::Canvas& canvas, const CardDesc& desc)
+    -> Result<CardResult> {
     DUCT_TRY(ValidateDesc(desc));
-    DUCT_TRY(detail::ValidateContext(context, "DuctCard"));
+    DUCT_TRY(detail::ValidateContext(context, "Card"));
     if (canvas.HostFrameSerial() == 0 || canvas.HostFrameSerial() != context.HostFrameSerial()) {
-        return Result<DuctCardResult>::Err(ErrorCode::InvalidData,
-                                           "DuctCard requires a canvas from the active DGUI frame",
+        return Result<CardResult>::Err(ErrorCode::InvalidData,
+                                           "Card requires a canvas from the active DGUI frame",
                                            ErrorSubsystem::Editor);
     }
 
@@ -52,10 +52,10 @@ auto DuctCard(const dgui::DguiContext& context, dgui::DguiCanvas& canvas, const 
         auto interaction,
         canvas.HitTarget({.id = desc.id, .rect = desc.rect, .disabled = desc.disabled}));
     const auto interactionState =
-        dgui::ResolveDguiButtonInteractionState(interaction, desc.disabled, desc.selected);
+        dgui::ResolveButtonInteractionState(interaction, desc.disabled, desc.selected);
     DUCT_TRY(detail::DrawProjectManagerSelectableChrome(context, canvas, desc.rect, interaction,
                                                         desc.selected, desc.scale.Value()));
-    return Result<DuctCardResult>::Ok({
+    return Result<CardResult>::Ok({
         .interaction = interaction,
         .interactionState = interactionState,
     });

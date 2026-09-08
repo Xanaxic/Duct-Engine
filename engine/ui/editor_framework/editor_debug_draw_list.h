@@ -23,7 +23,7 @@ namespace duct::editor {
 /// A single line-list vertex (position + RGBA colour).
 /// Position uses three floats + one float padding to avoid padding
 /// before the alignas(16) float4 colour field.
-struct EditorDebugLineVertex {
+struct DebugLineVertex {
     float px = 0.0F;   // position x
     float py = 0.0F;   // position y
     float pz = 0.0F;   // position z
@@ -32,15 +32,15 @@ struct EditorDebugLineVertex {
 };
 
 /// CPU-side debug draw list for the editor overlay pass.
-class EditorDebugDrawList {
+class DebugDrawList {
   public:
-    EditorDebugDrawList() = default;
-    ~EditorDebugDrawList() = default;
+    DebugDrawList() = default;
+    ~DebugDrawList() = default;
 
-    EditorDebugDrawList(const EditorDebugDrawList&) = default;
-    auto operator=(const EditorDebugDrawList&) -> EditorDebugDrawList& = default;
-    EditorDebugDrawList(EditorDebugDrawList&&) = default;
-    auto operator=(EditorDebugDrawList&&) -> EditorDebugDrawList& = default;
+    DebugDrawList(const DebugDrawList&) = default;
+    auto operator=(const DebugDrawList&) -> DebugDrawList& = default;
+    DebugDrawList(DebugDrawList&&) = default;
+    auto operator=(DebugDrawList&&) -> DebugDrawList& = default;
 
     /// Add a single line segment (two vertices).
     void AddLine(duct::math::float3 a, duct::math::float3 b, duct::math::float4 color);
@@ -63,7 +63,7 @@ class EditorDebugDrawList {
     void Clear() noexcept;
 
     /// Read-only access for the GPU upload pass.
-    [[nodiscard]] const std::vector<EditorDebugLineVertex>& GetVertices() const noexcept {
+    [[nodiscard]] const std::vector<DebugLineVertex>& GetVertices() const noexcept {
         return vertices_;
     }
 
@@ -74,7 +74,7 @@ class EditorDebugDrawList {
     [[nodiscard]] std::size_t LineCount() const noexcept { return vertices_.size() / 2; }
 
   private:
-    std::vector<EditorDebugLineVertex> vertices_;
+    std::vector<DebugLineVertex> vertices_;
 };
 
 } // namespace duct::editor

@@ -20,19 +20,19 @@
 
 namespace {
 
-using duct::editor::EditorSceneViewportEventTarget;
-using duct::editor::EditorViewportInputDecision;
-using duct::editor::EditorViewportInputFacts;
-using duct::editor::EditorViewportInputRoute;
-using duct::editor::EditorViewportInputRouter;
-using duct::editor::EditorViewportPointerMode;
+using duct::editor::SceneViewportEventTarget;
+using duct::editor::ViewportInputDecision;
+using duct::editor::ViewportInputFacts;
+using duct::editor::ViewportInputRoute;
+using duct::editor::ViewportInputRouter;
+using duct::editor::ViewportPointerMode;
 
 constexpr auto Window(std::uint32_t index) -> duct::platform::WindowId {
     return {.index = index, .generation = 1};
 }
 
 constexpr auto kNavigationButton =
-    static_cast<std::uint8_t>(EditorViewportInputRouter::kNavigationButton);
+    static_cast<std::uint8_t>(ViewportInputRouter::kNavigationButton);
 
 auto MouseButtonEvent(duct::platform::EventType type, duct::platform::WindowId window,
                       std::uint8_t button) -> duct::platform::Event {
@@ -61,12 +61,12 @@ auto KeyEvent(duct::platform::EventType type, duct::platform::WindowId window,
     return event;
 }
 
-auto OverViewport() -> EditorViewportInputFacts {
-    return {.target = EditorSceneViewportEventTarget::Pointer};
+auto OverViewport() -> ViewportInputFacts {
+    return {.target = SceneViewportEventTarget::Pointer};
 }
 
-auto OverPanel() -> EditorViewportInputFacts {
-    return {.target = EditorSceneViewportEventTarget::None};
+auto OverPanel() -> ViewportInputFacts {
+    return {.target = SceneViewportEventTarget::None};
 }
 
 TEST(EditorViewportInputRouter, PrimaryPressAssignsKeyboardOwnershipFromItsFinalRoute) {
@@ -75,29 +75,29 @@ TEST(EditorViewportInputRouter, PrimaryPressAssignsKeyboardOwnershipFromItsFinal
         MouseButtonEvent(duct::platform::EventType::MouseButtonDown, Window(1), kLeftButton);
 
     auto owned = duct::editor::ResolveViewportKeyboardOwnership(
-        press, {.target = EditorSceneViewportEventTarget::Pointer},
-        {.route = EditorViewportInputRoute::Engine});
+        press, {.target = SceneViewportEventTarget::Pointer},
+        {.route = ViewportInputRoute::Engine});
     ASSERT_TRUE(owned.has_value());
     EXPECT_TRUE(*owned);
 
     auto uiOwned = duct::editor::ResolveViewportKeyboardOwnership(
-        press, {.target = EditorSceneViewportEventTarget::Pointer},
-        {.route = EditorViewportInputRoute::Editor});
+        press, {.target = SceneViewportEventTarget::Pointer},
+        {.route = ViewportInputRoute::Editor});
     ASSERT_TRUE(uiOwned.has_value());
     EXPECT_FALSE(*uiOwned);
 
     auto outside = duct::editor::ResolveViewportKeyboardOwnership(
-        press, {.target = EditorSceneViewportEventTarget::None},
-        {.route = EditorViewportInputRoute::Engine});
+        press, {.target = SceneViewportEventTarget::None},
+        {.route = ViewportInputRoute::Engine});
     ASSERT_TRUE(outside.has_value());
     EXPECT_FALSE(*outside);
 }
 
 TEST(EditorViewportInputRouter, NonPrimaryPressEventsDoNotChangeKeyboardOwnership) {
-    const EditorViewportInputFacts facts{
-        .target = EditorSceneViewportEventTarget::Pointer,
+    const ViewportInputFacts facts{
+        .target = SceneViewportEventTarget::Pointer,
     };
-    const EditorViewportInputDecision decision{.route = EditorViewportInputRoute::Engine};
+    const ViewportInputDecision decision{.route = ViewportInputRoute::Engine};
     constexpr auto kLeftButton = static_cast<std::uint8_t>(duct::platform::MouseButton::Left);
 
     EXPECT_FALSE(
@@ -118,20 +118,20 @@ TEST(EditorViewportInputRouter, NonPrimaryPressEventsDoNotChangeKeyboardOwnershi
 }
 
 TEST(EditorViewportInputRouter, NavigationPressOverTheImageStartsCapture) {
-    EditorViewportInputRouter router;
+    ViewportInputRouter router;
 
     auto press = router.Observe(
         MouseButtonEvent(duct::platform::EventType::MouseButtonDown, Window(1), kNavigationButton),
         OverViewport());
     ASSERT_TRUE(press.IsOk()) << press.GetError().Message();
-    EXPECT_EQ(press.Unwrap().route, EditorViewportInputRoute::Engine);
+    EXPECT_EQ(press.Unwrap().route, ViewportInputRoute::Engine);
     EXPECT_TRUE(press.Unwrap().captured);
-    EXPECT_EQ(press.Unwrap().desiredPointerMode, EditorViewportPointerMode::Relative);
+    EXPECT_EQ(press.Unwrap().desiredPointerMode, ViewportPointerMode::Relative);
     EXPECT_EQ(router.CaptureWindow(), Window(1));
 }
 
 TEST(EditorViewportInputRouter, GestureSurvivesThePointerLeavingTheViewportRect) {
-    EditorViewportInputRouter router;
+    ViewportInputRouter router;
     ASSERT_TRUE(router
                     .Observe(MouseButtonEvent(duct::platform::EventType::MouseButtonDown, Window(1),
                                               kNavigationButton),
@@ -142,18 +142,18 @@ TEST(EditorViewportInputRouter, GestureSurvivesThePointerLeavingTheViewportRect)
     // owns the input.
     auto motion = router.Observe(MouseMoveEvent(Window(1), 40.0F, -12.0F), OverPanel());
     ASSERT_TRUE(motion.IsOk()) << motion.GetError().Message();
-    EXPECT_EQ(motion.Unwrap().route, EditorViewportInputRoute::Engine);
+    EXPECT_EQ(motion.Unwrap().route, ViewportInputRoute::Engine);
 
     auto key = router.Observe(
         KeyEvent(duct::platform::EventType::KeyDown, Window(1), duct::platform::KeyCode::W),
         OverPanel());
     ASSERT_TRUE(key.IsOk()) << key.GetError().Message();
-    EXPECT_EQ(key.Unwrap().route, EditorViewportInputRoute::Engine);
-    EXPECT_EQ(router.DesiredPointerMode(), EditorViewportPointerMode::Relative);
+    EXPECT_EQ(key.Unwrap().route, ViewportInputRoute::Engine);
+    EXPECT_EQ(router.DesiredPointerMode(), ViewportPointerMode::Relative);
 }
 
 TEST(EditorViewportInputRouter, OnlyTheNavigationButtonReleaseEndsTheGesture) {
-    EditorViewportInputRouter router;
+    ViewportInputRouter router;
     ASSERT_TRUE(router
                     .Observe(MouseButtonEvent(duct::platform::EventType::MouseButtonDown, Window(1),
                                               kNavigationButton),
@@ -177,14 +177,14 @@ TEST(EditorViewportInputRouter, OnlyTheNavigationButtonReleaseEndsTheGesture) {
         OverPanel());
     ASSERT_TRUE(release.IsOk()) << release.GetError().Message();
     // The release itself still reaches the engine so platform::Input sees the button go up.
-    EXPECT_EQ(release.Unwrap().route, EditorViewportInputRoute::Engine);
+    EXPECT_EQ(release.Unwrap().route, ViewportInputRoute::Engine);
     EXPECT_FALSE(release.Unwrap().captured);
-    EXPECT_EQ(release.Unwrap().desiredPointerMode, EditorViewportPointerMode::Absolute);
+    EXPECT_EQ(release.Unwrap().desiredPointerMode, ViewportPointerMode::Absolute);
     EXPECT_FALSE(router.IsCaptured());
 }
 
 TEST(EditorViewportInputRouter, KeyReleaseKeepsTheOwnerThatReceivedItsPress) {
-    EditorViewportInputRouter router;
+    ViewportInputRouter router;
     duct::platform::Input input;
     input.BeginFrame();
 
@@ -192,14 +192,14 @@ TEST(EditorViewportInputRouter, KeyReleaseKeepsTheOwnerThatReceivedItsPress) {
         MouseButtonEvent(duct::platform::EventType::MouseButtonDown, Window(1), kNavigationButton);
     auto navigatePress = router.Observe(navigateDown, OverViewport());
     ASSERT_TRUE(navigatePress.IsOk()) << navigatePress.GetError().Message();
-    ASSERT_EQ(navigatePress.Unwrap().route, EditorViewportInputRoute::Engine);
+    ASSERT_EQ(navigatePress.Unwrap().route, ViewportInputRoute::Engine);
     input.ApplyEvent(navigateDown);
 
     const auto keyDown =
         KeyEvent(duct::platform::EventType::KeyDown, Window(1), duct::platform::KeyCode::W);
     auto keyPress = router.Observe(keyDown, OverPanel());
     ASSERT_TRUE(keyPress.IsOk()) << keyPress.GetError().Message();
-    ASSERT_EQ(keyPress.Unwrap().route, EditorViewportInputRoute::Engine);
+    ASSERT_EQ(keyPress.Unwrap().route, ViewportInputRoute::Engine);
     input.ApplyEvent(keyDown);
     ASSERT_TRUE(input.IsKeyDown(duct::platform::KeyCode::W));
 
@@ -207,7 +207,7 @@ TEST(EditorViewportInputRouter, KeyReleaseKeepsTheOwnerThatReceivedItsPress) {
         MouseButtonEvent(duct::platform::EventType::MouseButtonUp, Window(1), kNavigationButton);
     auto navigateRelease = router.Observe(navigateUp, OverPanel());
     ASSERT_TRUE(navigateRelease.IsOk()) << navigateRelease.GetError().Message();
-    ASSERT_EQ(navigateRelease.Unwrap().route, EditorViewportInputRoute::Engine);
+    ASSERT_EQ(navigateRelease.Unwrap().route, ViewportInputRoute::Engine);
     input.ApplyEvent(navigateUp);
     ASSERT_FALSE(router.IsCaptured());
 
@@ -215,14 +215,14 @@ TEST(EditorViewportInputRouter, KeyReleaseKeepsTheOwnerThatReceivedItsPress) {
         KeyEvent(duct::platform::EventType::KeyUp, Window(1), duct::platform::KeyCode::W);
     auto keyRelease = router.Observe(keyUp, OverPanel());
     ASSERT_TRUE(keyRelease.IsOk()) << keyRelease.GetError().Message();
-    ASSERT_EQ(keyRelease.Unwrap().route, EditorViewportInputRoute::Engine);
+    ASSERT_EQ(keyRelease.Unwrap().route, ViewportInputRoute::Engine);
     input.ApplyEvent(keyUp);
     EXPECT_FALSE(input.IsKeyDown(duct::platform::KeyCode::W));
     EXPECT_TRUE(input.WasKeyReleased(duct::platform::KeyCode::W));
 }
 
 TEST(EditorViewportInputRouter, MouseReleaseKeepsTheOwnerThatReceivedItsPress) {
-    EditorViewportInputRouter router;
+    ViewportInputRouter router;
     ASSERT_TRUE(router
                     .Observe(MouseButtonEvent(duct::platform::EventType::MouseButtonDown, Window(1),
                                               kNavigationButton),
@@ -234,7 +234,7 @@ TEST(EditorViewportInputRouter, MouseReleaseKeepsTheOwnerThatReceivedItsPress) {
         MouseButtonEvent(duct::platform::EventType::MouseButtonDown, Window(1), kLeftButton),
         OverPanel());
     ASSERT_TRUE(leftPress.IsOk()) << leftPress.GetError().Message();
-    ASSERT_EQ(leftPress.Unwrap().route, EditorViewportInputRoute::Engine);
+    ASSERT_EQ(leftPress.Unwrap().route, ViewportInputRoute::Engine);
 
     ASSERT_TRUE(router
                     .Observe(MouseButtonEvent(duct::platform::EventType::MouseButtonUp, Window(1),
@@ -247,11 +247,11 @@ TEST(EditorViewportInputRouter, MouseReleaseKeepsTheOwnerThatReceivedItsPress) {
         MouseButtonEvent(duct::platform::EventType::MouseButtonUp, Window(1), kLeftButton),
         OverPanel());
     ASSERT_TRUE(leftRelease.IsOk()) << leftRelease.GetError().Message();
-    EXPECT_EQ(leftRelease.Unwrap().route, EditorViewportInputRoute::Engine);
+    EXPECT_EQ(leftRelease.Unwrap().route, ViewportInputRoute::Engine);
 }
 
 TEST(EditorViewportInputRouter, NavigationOverridesAStaleUiKeyboardClaim) {
-    EditorViewportInputRouter router;
+    ViewportInputRouter router;
     EXPECT_TRUE(router.ShouldSuppressViewportActions(true));
 
     ASSERT_TRUE(router
@@ -270,7 +270,7 @@ TEST(EditorViewportInputRouter, NavigationOverridesAStaleUiKeyboardClaim) {
 }
 
 TEST(EditorViewportInputRouter, EndingCapturePreservesOutstandingEngineReleases) {
-    EditorViewportInputRouter router;
+    ViewportInputRouter router;
     ASSERT_TRUE(router
                     .Observe(MouseButtonEvent(duct::platform::EventType::MouseButtonDown, Window(1),
                                               kNavigationButton),
@@ -289,11 +289,11 @@ TEST(EditorViewportInputRouter, EndingCapturePreservesOutstandingEngineReleases)
         KeyEvent(duct::platform::EventType::KeyUp, Window(1), duct::platform::KeyCode::W),
         OverPanel());
     ASSERT_TRUE(release.IsOk()) << release.GetError().Message();
-    EXPECT_EQ(release.Unwrap().route, EditorViewportInputRoute::Engine);
+    EXPECT_EQ(release.Unwrap().route, ViewportInputRoute::Engine);
 }
 
 TEST(EditorViewportInputRouter, FocusLossClearsOutstandingEngineOwnership) {
-    EditorViewportInputRouter router;
+    ViewportInputRouter router;
     ASSERT_TRUE(router
                     .Observe(MouseButtonEvent(duct::platform::EventType::MouseButtonDown, Window(1),
                                               kNavigationButton),
@@ -320,35 +320,35 @@ TEST(EditorViewportInputRouter, FocusLossClearsOutstandingEngineOwnership) {
         KeyEvent(duct::platform::EventType::KeyUp, Window(1), duct::platform::KeyCode::W),
         OverPanel());
     ASSERT_TRUE(release.IsOk()) << release.GetError().Message();
-    EXPECT_EQ(release.Unwrap().route, EditorViewportInputRoute::Editor);
+    EXPECT_EQ(release.Unwrap().route, ViewportInputRoute::Editor);
 }
 
 TEST(EditorViewportInputRouter, PressOutsideTheViewportNeverStartsAGesture) {
-    EditorViewportInputRouter router;
+    ViewportInputRouter router;
 
     auto press = router.Observe(
         MouseButtonEvent(duct::platform::EventType::MouseButtonDown, Window(1), kNavigationButton),
         OverPanel());
     ASSERT_TRUE(press.IsOk()) << press.GetError().Message();
-    EXPECT_EQ(press.Unwrap().route, EditorViewportInputRoute::Editor);
+    EXPECT_EQ(press.Unwrap().route, ViewportInputRoute::Editor);
     EXPECT_FALSE(router.IsCaptured());
-    EXPECT_EQ(router.DesiredPointerMode(), EditorViewportPointerMode::Absolute);
+    EXPECT_EQ(router.DesiredPointerMode(), ViewportPointerMode::Absolute);
 }
 
 TEST(EditorViewportInputRouter, ViewportGeometryOwnsPointerEventsWithoutAGesture) {
-    EditorViewportInputRouter router;
+    ViewportInputRouter router;
 
     auto inside = router.Observe(MouseMoveEvent(Window(1), 1.0F, 1.0F), OverViewport());
     ASSERT_TRUE(inside.IsOk());
-    EXPECT_EQ(inside.Unwrap().route, EditorViewportInputRoute::Engine);
+    EXPECT_EQ(inside.Unwrap().route, ViewportInputRoute::Engine);
 
     auto outside = router.Observe(MouseMoveEvent(Window(1), 1.0F, 1.0F), OverPanel());
     ASSERT_TRUE(outside.IsOk());
-    EXPECT_EQ(outside.Unwrap().route, EditorViewportInputRoute::Editor);
+    EXPECT_EQ(outside.Unwrap().route, ViewportInputRoute::Editor);
 }
 
 TEST(EditorViewportInputRouter, LosingFocusEndsTheGestureWithoutAButtonRelease) {
-    EditorViewportInputRouter router;
+    ViewportInputRouter router;
     ASSERT_TRUE(router
                     .Observe(MouseButtonEvent(duct::platform::EventType::MouseButtonDown, Window(1),
                                               kNavigationButton),
@@ -368,11 +368,11 @@ TEST(EditorViewportInputRouter, LosingFocusEndsTheGestureWithoutAButtonRelease) 
     focusLost.data.windowFocus.gained = false;
     router.ObserveLifecycleEvent(focusLost);
     EXPECT_FALSE(router.IsCaptured());
-    EXPECT_EQ(router.DesiredPointerMode(), EditorViewportPointerMode::Absolute);
+    EXPECT_EQ(router.DesiredPointerMode(), ViewportPointerMode::Absolute);
 }
 
 TEST(EditorViewportInputRouter, InputFromAnotherWindowIsNotPartOfTheGesture) {
-    EditorViewportInputRouter router;
+    ViewportInputRouter router;
     ASSERT_TRUE(router
                     .Observe(MouseButtonEvent(duct::platform::EventType::MouseButtonDown, Window(1),
                                               kNavigationButton),
@@ -381,12 +381,12 @@ TEST(EditorViewportInputRouter, InputFromAnotherWindowIsNotPartOfTheGesture) {
 
     auto foreign = router.Observe(MouseMoveEvent(Window(2), 5.0F, 5.0F), OverPanel());
     ASSERT_TRUE(foreign.IsOk());
-    EXPECT_EQ(foreign.Unwrap().route, EditorViewportInputRoute::Editor);
+    EXPECT_EQ(foreign.Unwrap().route, ViewportInputRoute::Editor);
     EXPECT_TRUE(router.IsCaptured());
 }
 
 TEST(EditorViewportInputRouter, NonInputEventsAreRejectedRatherThanGivenAnOwner) {
-    EditorViewportInputRouter router;
+    ViewportInputRouter router;
 
     duct::platform::Event resize;
     resize.type = duct::platform::EventType::WindowResize;
@@ -399,15 +399,15 @@ TEST(EditorViewportInputRouter, NonInputEventsAreRejectedRatherThanGivenAnOwner)
 // The end-to-end anchor for the original defect: events the router hands to the engine must land
 // in platform::Input and light up the real navigate action resolved from the builtin bindings.
 TEST(EditorViewportInputRouter, RoutedNavigationPressReachesInputAndActivatesTheNavigateAction) {
-    duct::editor_framework::EditorActionRegistry actions;
-    duct::editor_framework::EditorBindingRegistry bindings(actions);
+    duct::editor_framework::ActionRegistry actions;
+    duct::editor_framework::BindingRegistry bindings(actions);
     ASSERT_TRUE(
         duct::editor_framework::RegisterBuiltinActionsAndBindings(actions, bindings).IsOk());
-    duct::editor_framework::EditorInputSystem inputSystem(actions, bindings);
+    duct::editor_framework::InputSystem inputSystem(actions, bindings);
     auto navIds = duct::editor_framework::ResolveViewportNavIds(actions);
     ASSERT_TRUE(navIds.IsOk()) << navIds.GetError().Message();
 
-    EditorViewportInputRouter router;
+    ViewportInputRouter router;
     duct::platform::Input input;
     input.BeginFrame();
 
@@ -415,13 +415,13 @@ TEST(EditorViewportInputRouter, RoutedNavigationPressReachesInputAndActivatesThe
         MouseButtonEvent(duct::platform::EventType::MouseButtonDown, Window(1), kNavigationButton);
     auto decision = router.Observe(press, OverViewport());
     ASSERT_TRUE(decision.IsOk()) << decision.GetError().Message();
-    ASSERT_EQ(decision.Unwrap().route, EditorViewportInputRoute::Engine);
+    ASSERT_EQ(decision.Unwrap().route, ViewportInputRoute::Engine);
     input.ApplyEvent(press);
     ASSERT_TRUE(input.IsMouseButtonDown(duct::platform::MouseButton::Right));
 
     constexpr std::array kContexts{
-        duct::editor_framework::EditorInputContext::Viewport,
-        duct::editor_framework::EditorInputContext::Global,
+        duct::editor_framework::InputContext::Viewport,
+        duct::editor_framework::InputContext::Global,
     };
     auto resolved = inputSystem.ResolveFrame({
         .input = input,

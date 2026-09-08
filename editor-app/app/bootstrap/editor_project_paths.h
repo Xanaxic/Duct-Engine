@@ -11,40 +11,40 @@ struct EngineContext;
 
 namespace duct::editor {
 
-struct EditorDefaultSceneLoadPath {
+struct DefaultSceneLoadPath {
     std::filesystem::path path;
     bool exists = false;
 };
 
-[[nodiscard]] auto ResolveEditorDefaultSceneSavePath(const app::EngineContext& engine)
+[[nodiscard]] auto ResolveDefaultSceneSavePath(const app::EngineContext& engine)
     -> Result<std::filesystem::path>;
 
-[[nodiscard]] auto ResolveEditorDefaultSceneLoadPath(const app::EngineContext& engine)
-    -> Result<EditorDefaultSceneLoadPath>;
+[[nodiscard]] auto ResolveDefaultSceneLoadPath(const app::EngineContext& engine)
+    -> Result<DefaultSceneLoadPath>;
 
 /// Resolve the global-user editor settings file path:
 ///   <UserConfig>/Duct/Editor/editor_settings.toml
 /// <UserConfig> = %APPDATA% on Windows, $XDG_CONFIG_HOME (or $HOME/.config) on
 /// POSIX. Returns Err only when no user-config base can be determined from the
 /// environment (so the caller can fall back to in-memory defaults).
-[[nodiscard]] auto ResolveEditorSettingsPath() -> Result<std::filesystem::path>;
+[[nodiscard]] auto ResolveSettingsPath() -> Result<std::filesystem::path>;
 
 /// Resolve the global-user product Workspace state path:
 ///   <UserConfig>/Duct/Editor/editor_workspace.json
-[[nodiscard]] auto ResolveEditorGlobalWorkspacePath() -> Result<std::filesystem::path>;
+[[nodiscard]] auto ResolveGlobalWorkspacePath() -> Result<std::filesystem::path>;
 
 /// Resolve the global-user recent projects index path:
 ///   <UserConfig>/Duct/Editor/recent_projects.toml
-[[nodiscard]] auto ResolveEditorRecentProjectsPath() -> Result<std::filesystem::path>;
+[[nodiscard]] auto ResolveRecentProjectsPath() -> Result<std::filesystem::path>;
 
 /// Resolve the machine-local project editor config directory:
 ///   <UserConfig>/Duct/Editor/projects/<ProjectId>/
-[[nodiscard]] auto ResolveEditorUserProjectConfigDir(core::ProjectId projectId)
+[[nodiscard]] auto ResolveUserProjectConfigDir(core::ProjectId projectId)
     -> Result<std::filesystem::path>;
 
 /// Resolve the machine-local product Workspace state path:
 ///   <UserConfig>/Duct/Editor/projects/<ProjectId>/editor_workspace.json
-[[nodiscard]] auto ResolveEditorUserProjectWorkspacePath(core::ProjectId projectId)
+[[nodiscard]] auto ResolveUserProjectWorkspacePath(core::ProjectId projectId)
     -> Result<std::filesystem::path>;
 
 } // namespace duct::editor

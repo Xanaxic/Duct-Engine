@@ -27,49 +27,49 @@ constexpr std::uint8_t kHeaderShadowAlpha = 64;
 
 struct ResolvedHeaderStyle {
     ui_theme::UiFontBinding titleFont{};
-    dgui::DguiColor toolbar = 0;
-    dgui::DguiColor textSecondary = 0;
-    dgui::DguiColor muted = 0;
+    dgui::Color toolbar = 0;
+    dgui::Color textSecondary = 0;
+    dgui::Color muted = 0;
 };
 
-[[nodiscard]] auto Scale(const DuctPanelHeaderDesc& desc, float value) noexcept -> float {
+[[nodiscard]] auto Scale(const PanelHeaderDesc& desc, float value) noexcept -> float {
     return value * desc.scale.Value();
 }
 
-[[nodiscard]] auto ValidateDesc(const DuctPanelHeaderDesc& desc) -> Result<void> {
+[[nodiscard]] auto ValidateDesc(const PanelHeaderDesc& desc) -> Result<void> {
     if (!desc.id.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctPanelHeader requires a stable control id",
+                                 "PanelHeader requires a stable control id",
                                  ErrorSubsystem::Editor);
     }
     if (!dgui::IsFiniteNonEmptyRect(desc.rect)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctPanelHeader requires finite ordered geometry",
+                                 "PanelHeader requires finite ordered geometry",
                                  ErrorSubsystem::Editor);
     }
-    if (desc.kind != DuctPanelHeaderKind::Inspector &&
-        desc.kind != DuctPanelHeaderKind::Workspace) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DuctPanelHeader kind is out of range",
+    if (desc.kind != PanelHeaderKind::Inspector &&
+        desc.kind != PanelHeaderKind::Workspace) {
+        return Result<void>::Err(ErrorCode::InvalidData, "PanelHeader kind is out of range",
                                  ErrorSubsystem::Editor);
     }
     if (!std::isfinite(desc.scale.Value()) || desc.scale.Value() <= 0.0F ||
         desc.scale.Value() > 8.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctPanelHeader requires a positive finite scale",
+                                 "PanelHeader requires a positive finite scale",
                                  ErrorSubsystem::Editor);
     }
-    if (desc.kind == DuctPanelHeaderKind::Inspector && desc.title.empty()) {
+    if (desc.kind == PanelHeaderKind::Inspector && desc.title.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctPanelHeader Inspector requires a title",
+                                 "PanelHeader Inspector requires a title",
                                  ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ResolveStyle(const dgui::DguiContext& context) -> Result<ResolvedHeaderStyle> {
-    DUCT_TRY(detail::ValidateContext(context, "DuctPanelHeader"));
+[[nodiscard]] auto ResolveStyle(const dgui::Context& context) -> Result<ResolvedHeaderStyle> {
+    DUCT_TRY(detail::ValidateContext(context, "PanelHeader"));
     DUCT_TRY(
-        detail::ValidateIconRole(context, ui_theme::EditorIconRole::EditorMore, "DuctPanelHeader"));
+        detail::ValidateIconRole(context, ui_theme::EditorIconRole::EditorMore, "PanelHeader"));
     DUCT_TRY_ASSIGN(auto titleFont, context.ResolveFont(ui_theme::UiFontRole::PanelTitle));
     DUCT_TRY_ASSIGN(auto toolbar, context.ResolveColor(ui_theme::UiColorRole::SurfaceToolbar));
     DUCT_TRY_ASSIGN(auto textSecondary, context.ResolveColor(ui_theme::UiColorRole::TextSecondary));
@@ -82,13 +82,13 @@ struct ResolvedHeaderStyle {
     });
 }
 
-[[nodiscard]] auto DrawChrome(dgui::DguiCanvas& canvas, const DuctPanelHeaderDesc& desc,
+[[nodiscard]] auto DrawChrome(dgui::Canvas& canvas, const PanelHeaderDesc& desc,
                               const ResolvedHeaderStyle& style) -> Result<void> {
     return canvas.AddRectFilled(desc.rect.min, desc.rect.max, style.toolbar,
                                 Scale(desc, kRounding));
 }
 
-[[nodiscard]] auto DrawTitle(dgui::DguiCanvas& canvas, const DuctPanelHeaderDesc& desc,
+[[nodiscard]] auto DrawTitle(dgui::Canvas& canvas, const PanelHeaderDesc& desc,
                              const ResolvedHeaderStyle& style) -> Result<void> {
     if (desc.title.empty()) {
         return Result<void>::Ok();
@@ -100,7 +100,7 @@ struct ResolvedHeaderStyle {
                           style.textSecondary, desc.title);
 }
 
-[[nodiscard]] auto DrawMore(dgui::DguiCanvas& canvas, const DuctPanelHeaderDesc& desc,
+[[nodiscard]] auto DrawMore(dgui::Canvas& canvas, const PanelHeaderDesc& desc,
                             const ResolvedHeaderStyle& style) -> Result<void> {
     return canvas.AddIcon(ui_theme::EditorIconRole::EditorMore,
                           {.x = desc.rect.max.x - Scale(desc, kMoreMinX),
@@ -112,8 +112,8 @@ struct ResolvedHeaderStyle {
 
 } // namespace
 
-auto DrawDuctHeaderDropShadow(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                              const DuctHeaderDropShadowDesc& desc) -> Result<void> {
+auto DrawHeaderDropShadow(const dgui::Context& context, dgui::Canvas& canvas,
+                              const HeaderDropShadowDesc& desc) -> Result<void> {
     DUCT_TRY(detail::ValidateContext(context, "DuctHeaderDropShadow"));
     if (!dgui::IsFiniteNonEmptyRect(desc.headerRect) || !std::isfinite(desc.scale.Value()) ||
         desc.scale.Value() <= 0.0F || desc.scale.Value() > 8.0F) {
@@ -127,23 +127,23 @@ auto DrawDuctHeaderDropShadow(const dgui::DguiContext& context, dgui::DguiCanvas
          .max = {.x = desc.headerRect.max.x,
                  .y = desc.headerRect.max.y + desc.scale.Value() * kHeaderShadowHeight}},
         canvas.FramebufferScale());
-    const dgui::DguiColor near = dgui::WithAlpha(shadow, kHeaderShadowAlpha);
-    const dgui::DguiColor transparent = dgui::WithAlpha(shadow, 0);
+    const dgui::Color near = dgui::WithAlpha(shadow, kHeaderShadowAlpha);
+    const dgui::Color transparent = dgui::WithAlpha(shadow, 0);
     return canvas.AddRectFilledMultiColor(rect.min, rect.max, near, near, transparent, transparent);
 }
 
-auto DuctPanelHeader(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                     const DuctPanelHeaderDesc& desc) -> Result<DuctPanelHeaderResult> {
+auto PanelHeader(const dgui::Context& context, dgui::Canvas& canvas,
+                     const PanelHeaderDesc& desc) -> Result<PanelHeaderResult> {
     DUCT_TRY(ValidateDesc(desc));
     DUCT_TRY_ASSIGN(const auto style, ResolveStyle(context));
     DUCT_TRY(DrawChrome(canvas, desc, style));
     DUCT_TRY(DrawTitle(canvas, desc, style));
-    if (desc.kind == DuctPanelHeaderKind::Inspector) {
+    if (desc.kind == PanelHeaderKind::Inspector) {
         DUCT_TRY(DrawMore(canvas, desc, style));
     }
     DUCT_TRY(
-        DrawDuctHeaderDropShadow(context, canvas, {.headerRect = desc.rect, .scale = desc.scale}));
-    return Result<DuctPanelHeaderResult>::Ok({});
+        DrawHeaderDropShadow(context, canvas, {.headerRect = desc.rect, .scale = desc.scale}));
+    return Result<PanelHeaderResult>::Ok({});
 }
 
 } // namespace duct::editor_widgets

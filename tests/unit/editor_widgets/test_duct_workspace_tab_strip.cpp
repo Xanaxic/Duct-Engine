@@ -10,24 +10,24 @@ namespace {
 
 using namespace duct::editor_widgets;
 
-constexpr auto Tab(std::uint64_t id, const char* label) -> DuctWorkspaceTabItemDesc {
+constexpr auto Tab(std::uint64_t id, const char* label) -> WorkspaceTabItemDesc {
     return {.id = {.value = id}, .label = label};
 }
 
-auto BaseDesc(std::span<const DuctWorkspaceTabItemDesc> tabs) -> DuctWorkspaceTabStripDesc {
+auto BaseDesc(std::span<const WorkspaceTabItemDesc> tabs) -> WorkspaceTabStripDesc {
     return {
         .id = {.value = "workspace-tabs"},
         .rect = {.min = {.x = 10.0F, .y = 20.0F}, .max = {.x = 610.0F, .y = 54.0F}},
         .tabs = tabs,
         .activeTab =
-            tabs.empty() ? std::nullopt : std::optional<DuctWorkspaceTabId>{tabs.front().id},
+            tabs.empty() ? std::nullopt : std::optional<WorkspaceTabId>{tabs.front().id},
         .scale = duct::test::MakeUiLayoutScale(),
     };
 }
 
 TEST(DuctWorkspaceTabStrip, SingleTabAlwaysRetainsAVisibleDragHandle) {
     const std::array tabs{Tab(1, "Scene")};
-    auto layout = BuildDuctWorkspaceTabStripLayout(BaseDesc(tabs));
+    auto layout = BuildWorkspaceTabStripLayout(BaseDesc(tabs));
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
     ASSERT_EQ(layout.Unwrap().visibleTabs.size(), 1U);
     EXPECT_EQ(layout.Unwrap().visibleTabs.front().sourceIndex, 0U);
@@ -38,13 +38,13 @@ TEST(DuctWorkspaceTabStrip, DragKeepsGhostAndBuildsInsertionLineWithoutRemovingS
     const std::array tabs{Tab(1, "Scene"), Tab(2, "Materials"), Tab(3, "Animation")};
     auto desc = BaseDesc(tabs);
     desc.activeTab = tabs[1].id;
-    desc.drag = DuctWorkspaceTabDragVisual{
+    desc.drag = WorkspaceTabDragVisual{
         .workspace = tabs[1].id,
         .pointer = {.x = 25.0F, .y = 30.0F},
         .sourceIsThisHost = true,
         .acceptsDrop = true,
     };
-    auto layout = BuildDuctWorkspaceTabStripLayout(desc);
+    auto layout = BuildWorkspaceTabStripLayout(desc);
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
     EXPECT_EQ(layout.Unwrap().visibleTabs.size(), tabs.size());
     EXPECT_TRUE(layout.Unwrap().ghostPlaceholderRect.has_value());
@@ -56,13 +56,13 @@ TEST(DuctWorkspaceTabStrip, DragKeepsGhostAndBuildsInsertionLineWithoutRemovingS
 TEST(DuctWorkspaceTabStrip, CrossHostDropCanInsertAfterLastTab) {
     const std::array tabs{Tab(1, "Scene"), Tab(2, "Materials")};
     auto desc = BaseDesc(tabs);
-    desc.drag = DuctWorkspaceTabDragVisual{
+    desc.drag = WorkspaceTabDragVisual{
         .workspace = {.value = 9},
         .pointer = {.x = 600.0F, .y = 30.0F},
         .sourceIsThisHost = false,
         .acceptsDrop = true,
     };
-    auto layout = BuildDuctWorkspaceTabStripLayout(desc);
+    auto layout = BuildWorkspaceTabStripLayout(desc);
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
     ASSERT_TRUE(layout.Unwrap().insertionIndex.has_value());
     EXPECT_EQ(*layout.Unwrap().insertionIndex, 2U);
@@ -71,13 +71,13 @@ TEST(DuctWorkspaceTabStrip, CrossHostDropCanInsertAfterLastTab) {
 TEST(DuctWorkspaceTabStrip, SameHostInsertionIndexAccountsForTheGhostSourceSlot) {
     const std::array tabs{Tab(1, "Scene"), Tab(2, "Materials"), Tab(3, "Animation")};
     auto desc = BaseDesc(tabs);
-    desc.drag = DuctWorkspaceTabDragVisual{
+    desc.drag = WorkspaceTabDragVisual{
         .workspace = tabs[1].id,
         .pointer = {.x = 280.0F, .y = 30.0F},
         .sourceIsThisHost = true,
         .acceptsDrop = true,
     };
-    auto layout = BuildDuctWorkspaceTabStripLayout(desc);
+    auto layout = BuildWorkspaceTabStripLayout(desc);
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
     ASSERT_TRUE(layout.Unwrap().insertionIndex.has_value());
     EXPECT_EQ(*layout.Unwrap().insertionIndex, 1U);
@@ -89,7 +89,7 @@ TEST(DuctWorkspaceTabStrip, OverflowKeepsActiveTabVisibleAndPreservesModelOrder)
     auto desc = BaseDesc(tabs);
     desc.rect.max.x = 260.0F;
     desc.activeTab = tabs[3].id;
-    auto layout = BuildDuctWorkspaceTabStripLayout(desc);
+    auto layout = BuildWorkspaceTabStripLayout(desc);
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
     ASSERT_TRUE(layout.Unwrap().overflowButtonRect.has_value());
     EXPECT_FALSE(layout.Unwrap().overflowedIndices.empty());
@@ -98,14 +98,14 @@ TEST(DuctWorkspaceTabStrip, OverflowKeepsActiveTabVisibleAndPreservesModelOrder)
 }
 
 TEST(DuctWorkspaceTabStrip, ContextActionsExposeProductCommandsWithHostAwareAvailability) {
-    const auto primary = BuildDuctWorkspaceTabContextActions(true, 0);
+    const auto primary = BuildWorkspaceTabContextActions(true, 0);
     ASSERT_EQ(primary.size(), 5U);
     EXPECT_FALSE(primary[0].enabled);
     EXPECT_FALSE(primary[1].enabled);
-    EXPECT_EQ(primary[2].action, DuctWorkspaceTabContextAction::MoveToNewWindow);
-    EXPECT_EQ(primary[3].action, DuctWorkspaceTabContextAction::ResetWorkspaceLayout);
+    EXPECT_EQ(primary[2].action, WorkspaceTabContextAction::MoveToNewWindow);
+    EXPECT_EQ(primary[3].action, WorkspaceTabContextAction::ResetWorkspaceLayout);
 
-    const auto auxiliary = BuildDuctWorkspaceTabContextActions(false, 2);
+    const auto auxiliary = BuildWorkspaceTabContextActions(false, 2);
     EXPECT_TRUE(auxiliary[0].enabled);
     EXPECT_TRUE(auxiliary[1].enabled);
 }

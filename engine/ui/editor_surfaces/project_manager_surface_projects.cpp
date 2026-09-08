@@ -11,7 +11,7 @@ namespace duct::editor::detail {
 
 [[nodiscard]] auto DrawProjectRow(const DrawContext& context,
                                   const ProjectManagerSurfaceLayout& layout,
-                                  const dgui::DguiVec2& min, const dgui::DguiVec2& max,
+                                  const dgui::Vec2& min, const dgui::Vec2& max,
                                   const ProjectManagerProjectView& project, std::size_t index,
                                   ProjectManagerSurfaceState& state) -> Result<void> {
     std::array<ProjectManagerTagDesc, 4> tags{};
@@ -52,22 +52,22 @@ namespace duct::editor::detail {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto DrawProjectList(const DrawContext& context, const dgui::DguiVec2& origin,
+[[nodiscard]] auto DrawProjectList(const DrawContext& context, const dgui::Vec2& origin,
                                    const ProjectManagerSurfaceLayout& layout,
                                    const ProjectManagerContentView& content,
                                    std::span<const std::size_t> visible,
                                    ProjectManagerSurfaceState& state) -> Result<void> {
-    const dgui::DguiVec2 min = Min(origin, layout.projectList);
-    const dgui::DguiVec2 max = Max(origin, layout.projectList);
+    const dgui::Vec2 min = Min(origin, layout.projectList);
+    const dgui::Vec2 max = Max(origin, layout.projectList);
     DrawProjectManagerPanelFrame(Controls(context), min, max, false);
     auto cursor = SetCanvasCursor(context, min);
     if (cursor.IsErr()) {
         return cursor;
     }
-    auto childStyleResult = dgui::DguiStyleScope::Begin(
-        *context.dgui, dgui::DguiStyleScopeDesc{
-                           .preset = dgui::DguiStylePreset::ChildList,
-                           .padding = dgui::DguiVec2{0.0F, 0.0F},
+    auto childStyleResult = dgui::StyleScope::Begin(
+        *context.dgui, dgui::StyleScopeDesc{
+                           .preset = dgui::StylePreset::ChildList,
+                           .padding = dgui::Vec2{0.0F, 0.0F},
                            .firstColor = context.colors.modal,
                            .secondColor = context.colors.modalSidebarInset,
                            .thirdColor = context.colors.scrollbarGrab,
@@ -78,10 +78,10 @@ namespace duct::editor::detail {
     }
     auto childStyle = std::move(childStyleResult).Unwrap();
     auto result = Result<void>::Ok();
-    auto childScopeResult = dgui::DguiChildScope::Begin(
-        *context.dgui, dgui::DguiChildDesc{
+    auto childScopeResult = dgui::ChildScope::Begin(
+        *context.dgui, dgui::ChildDesc{
                            .stableId = "pm_visual_project_list",
-                           .size = dgui::DguiVec2{max.x - min.x, max.y - min.y},
+                           .size = dgui::Vec2{max.x - min.x, max.y - min.y},
                            .border = false,
                            .verticalScrollbarSemanticTarget = "pm.project_list.scrollbar.thumb",
                        });
@@ -106,16 +106,16 @@ namespace duct::editor::detail {
                 }
             }
             for (const std::size_t sourceIndex : visible) {
-                const dgui::DguiVec2 rowMin = child.canvas.CursorScreenPosition();
+                const dgui::Vec2 rowMin = child.canvas.CursorScreenPosition();
                 const float width = child.canvas.ContentRegionAvailable().x;
-                const dgui::DguiVec2 rowMax{rowMin.x + width, rowMin.y + layout.projectRowHeight};
+                const dgui::Vec2 rowMax{rowMin.x + width, rowMin.y + layout.projectRowHeight};
                 auto row = DrawProjectRow(child, layout, rowMin, rowMax,
                                           content.projects[sourceIndex], sourceIndex, state);
                 if (row.IsErr()) {
                     result = Result<void>::Err(std::move(row).TakeError());
                     break;
                 }
-                auto dummy = AddCanvasDummy(child, dgui::DguiVec2{0.0F, layout.projectRowGap});
+                auto dummy = AddCanvasDummy(child, dgui::Vec2{0.0F, layout.projectRowGap});
                 if (dummy.IsErr()) {
                     result = dummy;
                     break;
@@ -128,7 +128,7 @@ namespace duct::editor::detail {
     return result;
 }
 
-[[nodiscard]] auto DrawDetailPanel(const DrawContext& context, const dgui::DguiVec2& origin,
+[[nodiscard]] auto DrawDetailPanel(const DrawContext& context, const dgui::Vec2& origin,
                                    const ProjectManagerSurfaceLayout& layout,
                                    const ProjectManagerContentView& content,
                                    ProjectManagerSurfaceState& state,
@@ -136,8 +136,8 @@ namespace duct::editor::detail {
     if (layout.detailIsDrawer && !state.detailDrawerOpen) {
         return Result<void>::Ok();
     }
-    const dgui::DguiVec2 min = Min(origin, layout.detailPanel);
-    const dgui::DguiVec2 max = Max(origin, layout.detailPanel);
+    const dgui::Vec2 min = Min(origin, layout.detailPanel);
+    const dgui::Vec2 max = Max(origin, layout.detailPanel);
     if (content.projects.empty() || state.selectedIndex < 0) {
         DrawProjectManagerPanelFrame(Controls(context), min, max);
         if (content.projects.empty()) {
@@ -162,8 +162,8 @@ namespace duct::editor::detail {
                                .projectType = project.projectType,
                                .min = min,
                                .max = max,
-                               .drawerMaskMin = dgui::DguiVec2{origin.x, min.y},
-                               .drawerMaskMax = dgui::DguiVec2{min.x, max.y},
+                               .drawerMaskMin = dgui::Vec2{origin.x, min.y},
+                               .drawerMaskMax = dgui::Vec2{min.x, max.y},
                                .drawer = layout.detailIsDrawer,
                                .openProjectEnabled = content.capabilities.openProject,
                                .openProjectFolderEnabled = content.capabilities.openProjectFolder,

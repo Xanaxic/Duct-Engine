@@ -4,7 +4,7 @@
 
 namespace duct::dgui {
 
-struct DguiFrameStats {
+struct FrameStats {
     int cmdLists = 0;
     int drawCommands = 0;
     int totalVertices = 0;
@@ -13,6 +13,6 @@ struct DguiFrameStats {
     int offscreenPasses = 0;
 };
 
-[[nodiscard]] auto CollectDguiFrameStats() -> Result<DguiFrameStats>;
+[[nodiscard]] auto CollectFrameStats() -> Result<FrameStats>;
 
 } // namespace duct::dgui

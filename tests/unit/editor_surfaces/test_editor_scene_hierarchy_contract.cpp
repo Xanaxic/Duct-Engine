@@ -18,32 +18,32 @@
 namespace {
 
 constexpr std::array kSceneRows{
-    duct::editor::EditorSceneHierarchyRowModel{
-        .key = duct::editor::EditorUiKey{1},
+    duct::editor::SceneHierarchyRowModel{
+        .key = duct::editor::UiKey{1},
         .label = "Foundry",
-        .kind = duct::editor::EditorSceneHierarchyRowKind::SceneRoot,
+        .kind = duct::editor::SceneHierarchyRowKind::SceneRoot,
         .expandable = true,
         .expanded = false,
     },
-    duct::editor::EditorSceneHierarchyRowModel{
-        .key = duct::editor::EditorUiKey{2},
+    duct::editor::SceneHierarchyRowModel{
+        .key = duct::editor::UiKey{2},
         .label = "Architecture",
         .depth = 1,
-        .kind = duct::editor::EditorSceneHierarchyRowKind::Collection,
+        .kind = duct::editor::SceneHierarchyRowKind::Collection,
         .expandable = true,
         .expanded = true,
     },
-    duct::editor::EditorSceneHierarchyRowModel{
-        .key = duct::editor::EditorUiKey{3},
+    duct::editor::SceneHierarchyRowModel{
+        .key = duct::editor::UiKey{3},
         .label = "Main Hall",
         .depth = 2,
-        .kind = duct::editor::EditorSceneHierarchyRowKind::Object,
+        .kind = duct::editor::SceneHierarchyRowKind::Object,
     },
-    duct::editor::EditorSceneHierarchyRowModel{
-        .key = duct::editor::EditorUiKey{4},
+    duct::editor::SceneHierarchyRowModel{
+        .key = duct::editor::UiKey{4},
         .label = "Lighting",
         .depth = 1,
-        .kind = duct::editor::EditorSceneHierarchyRowKind::Collection,
+        .kind = duct::editor::SceneHierarchyRowKind::Collection,
         .expandable = true,
         .expanded = true,
     },
@@ -82,7 +82,7 @@ struct HierarchyFixture {
     duct::ui_runtime::UiIconRegistry icons;
     duct::ui_runtime::UiTexturePolicy texturePolicy;
     duct::ui_runtime::UiDrawContext ui;
-    duct::editor::EditorSceneHierarchyFonts fonts;
+    duct::editor::SceneHierarchyFonts fonts;
 
     explicit HierarchyFixture(float userScale = 1.0F) {
         TestFontResolver resolver;
@@ -115,37 +115,37 @@ struct HierarchyFixture {
     }
 };
 
-[[nodiscard]] auto DrawHierarchy(duct::dgui::DguiRuntime& runtime, HierarchyFixture& fixture,
-                                 duct::dgui::DguiRect rect = {.min = {.x = 10.0F, .y = 10.0F},
+[[nodiscard]] auto DrawHierarchy(duct::dgui::Runtime& runtime, HierarchyFixture& fixture,
+                                 duct::dgui::Rect rect = {.min = {.x = 10.0F, .y = 10.0F},
                                                               .max = {.x = 344.0F, .y = 350.0F}},
                                  float uiScale = 1.0F)
-    -> duct::Result<duct::editor::EditorSceneHierarchyResult> {
+    -> duct::Result<duct::editor::SceneHierarchyResult> {
     duct::dgui::test::ImGuiWindowScope window{"hierarchy", 420.0F, 380.0F};
     auto ui = fixture.ui;
     auto scaleEnvironment = duct::ui_runtime::MakeUiScaleEnvironment(1.0F, uiScale);
     if (scaleEnvironment.IsErr()) {
-        return duct::Result<duct::editor::EditorSceneHierarchyResult>::Err(
+        return duct::Result<duct::editor::SceneHierarchyResult>::Err(
             std::move(scaleEnvironment).TakeError());
     }
     ui.scale = scaleEnvironment.Unwrap();
     auto frameResult = duct::dgui::test::BeginFrame(runtime, ui);
     if (frameResult.IsErr()) {
-        return duct::Result<duct::editor::EditorSceneHierarchyResult>::Err(
+        return duct::Result<duct::editor::SceneHierarchyResult>::Err(
             std::move(frameResult).TakeError());
     }
     auto frame = std::move(frameResult).Unwrap();
-    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    auto canvasResult = duct::dgui::Canvas::Create(frame);
     if (canvasResult.IsErr()) {
-        return duct::Result<duct::editor::EditorSceneHierarchyResult>::Err(
+        return duct::Result<duct::editor::SceneHierarchyResult>::Err(
             std::move(canvasResult).TakeError());
     }
     auto canvas = std::move(canvasResult).Unwrap();
     auto input = duct::dgui::QueryInputState(frame.Context());
     if (input.IsErr()) {
-        return duct::Result<duct::editor::EditorSceneHierarchyResult>::Err(
+        return duct::Result<duct::editor::SceneHierarchyResult>::Err(
             std::move(input).TakeError());
     }
-    auto result = duct::editor::DrawEditorSceneHierarchy(canvas, frame.Context(),
+    auto result = duct::editor::DrawSceneHierarchy(canvas, frame.Context(),
                                                          {.rect = rect,
                                                           .model = {.rows = kSceneRows},
                                                           .fonts = fixture.fonts,
@@ -166,7 +166,7 @@ struct HierarchyFixture {
         return result;
     }
     if (ended.IsErr()) {
-        return duct::Result<duct::editor::EditorSceneHierarchyResult>::Err(
+        return duct::Result<duct::editor::SceneHierarchyResult>::Err(
             std::move(ended).TakeError());
     }
     return result;
@@ -177,9 +177,9 @@ struct HierarchyFixture {
 namespace duct::editor::test {
 
 TEST(EditorSceneHierarchyContract, CollapsedParentHidesItsDescendants) {
-    const EditorSceneHierarchyModel model{.rows = kSceneRows};
+    const SceneHierarchyModel model{.rows = kSceneRows};
 
-    auto projected = ProjectEditorSceneHierarchyRows(model);
+    auto projected = ProjectSceneHierarchyRows(model);
 
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     ASSERT_EQ(projected.Unwrap().size(), 1U);
@@ -187,9 +187,9 @@ TEST(EditorSceneHierarchyContract, CollapsedParentHidesItsDescendants) {
 }
 
 TEST(EditorSceneHierarchyContract, FilterKeepsAncestorPathWithoutChangingExpansion) {
-    const EditorSceneHierarchyModel model{.rows = kSceneRows, .filter = "MAIN"};
+    const SceneHierarchyModel model{.rows = kSceneRows, .filter = "MAIN"};
 
-    auto projected = ProjectEditorSceneHierarchyRows(model);
+    auto projected = ProjectSceneHierarchyRows(model);
 
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     const std::vector<std::size_t> expected{0, 1, 2};
@@ -199,54 +199,54 @@ TEST(EditorSceneHierarchyContract, FilterKeepsAncestorPathWithoutChangingExpansi
 
 TEST(EditorSceneHierarchyContract, RejectsFlatTabsWithHierarchyState) {
     constexpr std::array invalidRows{
-        EditorSceneHierarchyRowModel{
-            .key = EditorUiKey{1},
+        SceneHierarchyRowModel{
+            .key = UiKey{1},
             .label = "Layer",
             .depth = 1,
-            .kind = EditorSceneHierarchyRowKind::Layer,
+            .kind = SceneHierarchyRowKind::Layer,
         },
     };
-    const EditorSceneHierarchyModel model{
-        .activeTab = EditorSceneHierarchyTab::Layers,
+    const SceneHierarchyModel model{
+        .activeTab = SceneHierarchyTab::Layers,
         .rows = invalidRows,
     };
 
-    EXPECT_TRUE(ValidateEditorSceneHierarchyModel(model).IsErr());
+    EXPECT_TRUE(ValidateSceneHierarchyModel(model).IsErr());
 }
 
 TEST(EditorSceneHierarchyContract, StoresOwningTypedIntents) {
-    EditorSceneHierarchyResult result{
+    SceneHierarchyResult result{
         .intents =
             {
-                EditorSelectSceneHierarchyTabIntent{EditorSceneHierarchyTab::Sets},
-                EditorSetSceneHierarchyFilterIntent{.filter = "light"},
-                EditorSelectSceneHierarchyRowIntent{.key = EditorUiKey{3}},
-                EditorSetSceneHierarchyRowExpandedIntent{.key = EditorUiKey{2}, .expanded = false},
-                EditorSetSceneHierarchyRowVisibleIntent{.key = EditorUiKey{3}, .visible = false},
-                EditorSetSceneHierarchyRowLockedIntent{.key = EditorUiKey{3}, .locked = true},
-                EditorSetSceneHierarchyScrollIntent{46.0F},
+                SelectSceneHierarchyTabIntent{SceneHierarchyTab::Sets},
+                SetSceneHierarchyFilterIntent{.filter = "light"},
+                SelectSceneHierarchyRowIntent{.key = UiKey{3}},
+                SetSceneHierarchyRowExpandedIntent{.key = UiKey{2}, .expanded = false},
+                SetSceneHierarchyRowVisibleIntent{.key = UiKey{3}, .visible = false},
+                SetSceneHierarchyRowLockedIntent{.key = UiKey{3}, .locked = true},
+                SetSceneHierarchyScrollIntent{46.0F},
             },
     };
 
     ASSERT_EQ(result.intents.size(), 7U);
-    EXPECT_TRUE(std::holds_alternative<EditorSelectSceneHierarchyTabIntent>(result.intents[0]));
-    const auto* filter = std::get_if<EditorSetSceneHierarchyFilterIntent>(&result.intents[1]);
+    EXPECT_TRUE(std::holds_alternative<SelectSceneHierarchyTabIntent>(result.intents[0]));
+    const auto* filter = std::get_if<SetSceneHierarchyFilterIntent>(&result.intents[1]);
     ASSERT_NE(filter, nullptr);
     EXPECT_EQ(filter->filter, "light");
-    const auto* selected = std::get_if<EditorSelectSceneHierarchyRowIntent>(&result.intents[2]);
+    const auto* selected = std::get_if<SelectSceneHierarchyRowIntent>(&result.intents[2]);
     ASSERT_NE(selected, nullptr);
-    EXPECT_EQ(selected->key, EditorUiKey{3});
+    EXPECT_EQ(selected->key, UiKey{3});
     EXPECT_TRUE(
-        std::holds_alternative<EditorSetSceneHierarchyRowExpandedIntent>(result.intents[3]));
-    EXPECT_TRUE(std::holds_alternative<EditorSetSceneHierarchyRowVisibleIntent>(result.intents[4]));
-    EXPECT_TRUE(std::holds_alternative<EditorSetSceneHierarchyRowLockedIntent>(result.intents[5]));
-    EXPECT_TRUE(std::holds_alternative<EditorSetSceneHierarchyScrollIntent>(result.intents[6]));
+        std::holds_alternative<SetSceneHierarchyRowExpandedIntent>(result.intents[3]));
+    EXPECT_TRUE(std::holds_alternative<SetSceneHierarchyRowVisibleIntent>(result.intents[4]));
+    EXPECT_TRUE(std::holds_alternative<SetSceneHierarchyRowLockedIntent>(result.intents[5]));
+    EXPECT_TRUE(std::holds_alternative<SetSceneHierarchyScrollIntent>(result.intents[6]));
 }
 
 TEST(EditorSceneHierarchyContract, SkipsTransientEmptyRowsViewportAtHighScale) {
     dgui::test::ImGuiContextGuard guard(420.0F, 380.0F);
     HierarchyFixture fixture(1.5F);
-    dgui::DguiRuntime runtime;
+    dgui::Runtime runtime;
 
     auto drawn =
         DrawHierarchy(runtime, fixture,
@@ -259,7 +259,7 @@ TEST(EditorSceneHierarchyContract, SkipsTransientEmptyRowsViewportAtHighScale) {
 TEST(EditorSceneHierarchyInteraction, ReturnsSelectionWithoutOwningSessionState) {
     dgui::test::ImGuiContextGuard guard(420.0F, 380.0F);
     HierarchyFixture fixture;
-    dgui::DguiRuntime runtime;
+    dgui::Runtime runtime;
 
     ASSERT_TRUE(DrawHierarchy(runtime, fixture).IsOk());
     dgui::test::QueueMousePosition(100.0F, 80.0F);
@@ -272,9 +272,9 @@ TEST(EditorSceneHierarchyInteraction, ReturnsSelectionWithoutOwningSessionState)
     ASSERT_TRUE(released.IsOk()) << released.GetError().Message();
     ASSERT_EQ(released.Unwrap().intents.size(), 1U);
     const auto* selected =
-        std::get_if<EditorSelectSceneHierarchyRowIntent>(&released.Unwrap().intents[0]);
+        std::get_if<SelectSceneHierarchyRowIntent>(&released.Unwrap().intents[0]);
     ASSERT_NE(selected, nullptr);
-    EXPECT_EQ(selected->key, EditorUiKey{1});
+    EXPECT_EQ(selected->key, UiKey{1});
 }
 
 } // namespace duct::editor::test

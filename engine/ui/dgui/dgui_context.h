@@ -11,37 +11,37 @@
 
 namespace duct::dgui {
 
-class DguiRuntime;
-class DguiContext;
-class DguiChildScope;
-class DguiDockRuntime;
-enum class DguiSemanticTargetKind : std::uint8_t;
+class Runtime;
+class Context;
+class ChildScope;
+class DockRuntime;
+enum class SemanticTargetKind : std::uint8_t;
 
 namespace detail {
 struct DguiContextAccess;
-[[nodiscard]] auto BuildDguiContext(DguiRuntime& runtime, ui_runtime::UiHostFrameToken hostToken,
-                                    const ui_runtime::UiDrawContext& ui) -> Result<DguiContext>;
+[[nodiscard]] auto BuildDguiContext(Runtime& runtime, ui_runtime::UiHostFrameToken hostToken,
+                                    const ui_runtime::UiDrawContext& ui) -> Result<Context>;
 } // namespace detail
 
-struct DguiVec2 {
+struct Vec2 {
     float x = 0.0F;
     float y = 0.0F;
 };
 
-struct DguiRect {
-    DguiVec2 min{};
-    DguiVec2 max{};
+struct Rect {
+    Vec2 min{};
+    Vec2 max{};
 
     [[nodiscard]] constexpr auto Width() const noexcept -> float { return max.x - min.x; }
     [[nodiscard]] constexpr auto Height() const noexcept -> float { return max.y - min.y; }
 };
 
 namespace detail {
-[[nodiscard]] auto RecordWidgetSemanticTarget(const DguiContext& context, std::string_view id,
-                                              DguiRect logicalRect) -> Result<void>;
+[[nodiscard]] auto RecordWidgetSemanticTarget(const Context& context, std::string_view id,
+                                              Rect logicalRect) -> Result<void>;
 }
 
-enum class DguiSemanticScopeKind : std::uint8_t {
+enum class SemanticScopeKind : std::uint8_t {
     Group,
     Style,
     Popup,
@@ -58,16 +58,16 @@ enum class DguiSemanticScopeKind : std::uint8_t {
     AuxiliaryHostWindow,
 };
 
-class DguiContext final {
+class Context final {
   public:
     [[nodiscard]] auto IsActive() const noexcept -> bool;
-    [[nodiscard]] auto ResolveColor(ui_theme::UiColorRole role) const -> Result<DguiColor>;
+    [[nodiscard]] auto ResolveColor(ui_theme::UiColorRole role) const -> Result<Color>;
     [[nodiscard]] auto ResolveFont(ui_theme::UiFontRole role) const
         -> Result<ui_theme::UiFontBinding>;
     [[nodiscard]] auto ResolveMetric(ui_theme::UiMetricRole role) const -> Result<float>;
     [[nodiscard]] auto ValidateIconRole(ui_theme::EditorIconRole role) const -> Result<void>;
     [[nodiscard]] auto LayoutScale() const -> Result<ui_runtime::UiLayoutScale>;
-    [[nodiscard]] auto Style() const noexcept -> const DguiStyle& { return style_; }
+    [[nodiscard]] auto Style() const noexcept -> const dgui::Style& { return style_; }
     [[nodiscard]] auto HostFrameSerial() const noexcept -> std::uint64_t {
         return hostFrameSerial_;
     }
@@ -76,39 +76,39 @@ class DguiContext final {
     [[nodiscard]] auto RuntimeGeneration() const noexcept -> std::uint64_t {
         return runtimeGeneration_;
     }
-    [[nodiscard]] auto RegisterSemanticScope(DguiSemanticScopeKind kind, bool nativeEndRequired,
+    [[nodiscard]] auto RegisterSemanticScope(SemanticScopeKind kind, bool nativeEndRequired,
                                              std::uint8_t variant = 0,
                                              void* nativeTarget = nullptr) const
         -> Result<std::uint64_t>;
-    [[nodiscard]] auto CloseSemanticScope(std::uint64_t scopeId, DguiSemanticScopeKind kind,
+    [[nodiscard]] auto CloseSemanticScope(std::uint64_t scopeId, SemanticScopeKind kind,
                                           bool nativeEndRequired, std::uint8_t variant = 0) const
         -> Result<void>;
     // Internal modal-policy bridge used by DGUI popup controls. Product code
-    // must enter modals through DguiPopupScope and OpenPopup.
+    // must enter modals through PopupScope and OpenPopup.
     [[nodiscard]] auto ValidatePopupOpenRequest(std::string_view stableId) const -> Result<void>;
     [[nodiscard]] auto RegisterVisibleModal(std::string_view stableId, std::uint32_t nativeId) const
         -> Result<void>;
     [[nodiscard]] auto CloseActiveModal() const -> Result<void>;
 
   private:
-    DguiContext() = default;
+    Context() = default;
 
-    [[nodiscard]] auto RecordSemanticTarget(std::string_view id, DguiSemanticTargetKind kind,
-                                            DguiRect logicalRect) const -> Result<void>;
+    [[nodiscard]] auto RecordSemanticTarget(std::string_view id, SemanticTargetKind kind,
+                                            Rect logicalRect) const -> Result<void>;
 
-    DguiRuntime* runtime_ = nullptr;
+    Runtime* runtime_ = nullptr;
     ui_runtime::UiDrawContext ui_{};
-    DguiStyle style_{};
+    dgui::Style style_{};
     std::uint64_t hostFrameSerial_ = 0;
     std::uint64_t runtimeGeneration_ = 0;
 
-    friend auto detail::BuildDguiContext(DguiRuntime&, ui_runtime::UiHostFrameToken,
-                                         const ui_runtime::UiDrawContext&) -> Result<DguiContext>;
+    friend auto detail::BuildDguiContext(Runtime&, ui_runtime::UiHostFrameToken,
+                                         const ui_runtime::UiDrawContext&) -> Result<Context>;
     friend struct detail::DguiContextAccess;
-    friend class DguiFrame;
-    friend class DguiChildScope;
-    friend class DguiDockRuntime;
-    friend auto detail::RecordWidgetSemanticTarget(const DguiContext&, std::string_view, DguiRect)
+    friend class Frame;
+    friend class ChildScope;
+    friend class DockRuntime;
+    friend auto detail::RecordWidgetSemanticTarget(const Context&, std::string_view, Rect)
         -> Result<void>;
 };
 

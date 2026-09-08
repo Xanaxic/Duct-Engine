@@ -12,7 +12,7 @@
 
 namespace duct::editor_widgets {
 
-enum class DuctToolbarKind : std::uint8_t {
+enum class ToolbarKind : std::uint8_t {
     AssetBrowser,
     Console,
     OutputLog,
@@ -21,7 +21,7 @@ enum class DuctToolbarKind : std::uint8_t {
     ContextSegmentedGroup,
 };
 
-enum class DuctToolbarItemKind : std::uint8_t {
+enum class ToolbarItemKind : std::uint8_t {
     GlobalFileCommand,
     GlobalHistoryCommand,
     GlobalDebugSession,
@@ -31,47 +31,47 @@ enum class DuctToolbarItemKind : std::uint8_t {
     ContextToggleIcon,
 };
 
-enum class DuctToolbarItemIconTone : std::uint8_t {
+enum class ToolbarItemIconTone : std::uint8_t {
     Default,
     Muted,
 };
 
-struct DuctToolbarDesc {
-    dgui::DguiId id{};
-    dgui::DguiRect rect{};
-    DuctToolbarKind kind = DuctToolbarKind::AssetBrowser;
+struct ToolbarDesc {
+    dgui::Id id{};
+    dgui::Rect rect{};
+    ToolbarKind kind = ToolbarKind::AssetBrowser;
     ui_runtime::UiLayoutScale scale;
 };
 
-struct DuctToolbarResult {};
+struct ToolbarResult {};
 
-struct DuctToolbarItemDesc {
-    dgui::DguiId id{};
-    dgui::DguiRect rect{};
-    DuctToolbarItemKind kind = DuctToolbarItemKind::GlobalFileCommand;
+struct ToolbarItemDesc {
+    dgui::Id id{};
+    dgui::Rect rect{};
+    ToolbarItemKind kind = ToolbarItemKind::GlobalFileCommand;
     ui_theme::EditorIconRole iconRole = ui_theme::EditorIconRole::DuctLogo;
-    DuctToolbarItemIconTone iconTone = DuctToolbarItemIconTone::Default;
+    ToolbarItemIconTone iconTone = ToolbarItemIconTone::Default;
     std::string_view label{};
     bool selected = false;
     bool disabled = false;
     ui_runtime::UiLayoutScale scale;
 };
 
-struct DuctToolbarItemResult {
-    dgui::DguiInteractionResult interaction{};
-    dgui::DguiButtonInteractionState interactionState = dgui::DguiButtonInteractionState::Idle;
+struct ToolbarItemResult {
+    dgui::InteractionResult interaction{};
+    dgui::ButtonInteractionState interactionState = dgui::ButtonInteractionState::Idle;
     bool clicked = false;
 };
 
 /// Draws one catalog Toolbar chrome region. Asset, Console/Output, Global, and Context retain
 /// their registered regional pixels; action semantics and product layout remain in the caller.
-[[nodiscard]] auto DuctToolbar(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                               const DuctToolbarDesc& desc) -> Result<DuctToolbarResult>;
+[[nodiscard]] auto Toolbar(const dgui::Context& context, dgui::Canvas& canvas,
+                               const ToolbarDesc& desc) -> Result<ToolbarResult>;
 
 /// Draws one standard toolbar item with the registered Global or Context regional pixels. Product
 /// state remains with the caller; this recipe only owns canvas interaction and chrome.
-[[nodiscard]] auto DuctToolbarItem(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                                   const DuctToolbarItemDesc& desc)
-    -> Result<DuctToolbarItemResult>;
+[[nodiscard]] auto ToolbarItem(const dgui::Context& context, dgui::Canvas& canvas,
+                                   const ToolbarItemDesc& desc)
+    -> Result<ToolbarItemResult>;
 
 } // namespace duct::editor_widgets

@@ -15,48 +15,48 @@
 
 namespace duct::dgui {
 
-[[nodiscard]] auto HasActiveWindow(const DguiContext& context) noexcept -> bool;
-[[nodiscard]] auto CursorScreenPosition(const DguiContext& context) -> Result<DguiVec2>;
-[[nodiscard]] auto ContentRegionAvailable(const DguiContext& context) -> Result<DguiVec2>;
-[[nodiscard]] auto LastItemRect(const DguiContext& context) -> Result<DguiRect>;
-[[nodiscard]] auto CurrentFramebufferScale(const DguiContext& context) -> Result<float>;
-[[nodiscard]] auto ItemHovered(const DguiContext& context) noexcept -> bool;
-[[nodiscard]] auto ItemActive(const DguiContext& context) noexcept -> bool;
-[[nodiscard]] auto ItemActivated(const DguiContext& context) noexcept -> bool;
-[[nodiscard]] auto ItemEdited(const DguiContext& context) noexcept -> bool;
-[[nodiscard]] auto ItemId(const DguiContext& context) noexcept -> std::uint32_t;
+[[nodiscard]] auto HasActiveWindow(const Context& context) noexcept -> bool;
+[[nodiscard]] auto CursorScreenPosition(const Context& context) -> Result<Vec2>;
+[[nodiscard]] auto ContentRegionAvailable(const Context& context) -> Result<Vec2>;
+[[nodiscard]] auto LastItemRect(const Context& context) -> Result<Rect>;
+[[nodiscard]] auto CurrentFramebufferScale(const Context& context) -> Result<float>;
+[[nodiscard]] auto ItemHovered(const Context& context) noexcept -> bool;
+[[nodiscard]] auto ItemActive(const Context& context) noexcept -> bool;
+[[nodiscard]] auto ItemActivated(const Context& context) noexcept -> bool;
+[[nodiscard]] auto ItemEdited(const Context& context) noexcept -> bool;
+[[nodiscard]] auto ItemId(const Context& context) noexcept -> std::uint32_t;
 
-[[nodiscard]] auto Dummy(const DguiContext& context, DguiVec2 size) -> Result<void>;
-[[nodiscard]] auto Spacing(const DguiContext& context) -> Result<void>;
-[[nodiscard]] auto NextInlineItem(const DguiContext& context) -> Result<void>;
-[[nodiscard]] auto SetNextItemWidth(const DguiContext& context, float width) -> Result<void>;
-[[nodiscard]] auto SetNextWindowPosition(const DguiContext& context, DguiVec2 position)
+[[nodiscard]] auto Dummy(const Context& context, Vec2 size) -> Result<void>;
+[[nodiscard]] auto Spacing(const Context& context) -> Result<void>;
+[[nodiscard]] auto NextInlineItem(const Context& context) -> Result<void>;
+[[nodiscard]] auto SetNextItemWidth(const Context& context, float width) -> Result<void>;
+[[nodiscard]] auto SetNextWindowPosition(const Context& context, Vec2 position)
     -> Result<void>;
-[[nodiscard]] auto SetNextWindowSize(const DguiContext& context, DguiVec2 size) -> Result<void>;
-[[nodiscard]] auto SetItemDefaultFocus(const DguiContext& context) -> Result<void>;
-[[nodiscard]] auto SetCursorScreenPosition(const DguiContext& context, DguiVec2 position)
+[[nodiscard]] auto SetNextWindowSize(const Context& context, Vec2 size) -> Result<void>;
+[[nodiscard]] auto SetItemDefaultFocus(const Context& context) -> Result<void>;
+[[nodiscard]] auto SetCursorScreenPosition(const Context& context, Vec2 position)
     -> Result<void>;
 
-enum class DguiPointerCursorShape : std::uint8_t {
+enum class PointerCursorShape : std::uint8_t {
     Arrow,
     ResizeNorthSouth,
     ResizeEastWest,
 };
 
-[[nodiscard]] auto SetPointerCursorShape(const DguiContext& context, DguiPointerCursorShape shape)
+[[nodiscard]] auto SetPointerCursorShape(const Context& context, PointerCursorShape shape)
     -> Result<void>;
 
-[[nodiscard]] auto TextLabel(const DguiContext& context, std::string_view text) -> Result<void>;
-[[nodiscard]] auto TextDisabled(const DguiContext& context, std::string_view text) -> Result<void>;
-[[nodiscard]] auto TextWrapped(const DguiContext& context, std::string_view text,
+[[nodiscard]] auto TextLabel(const Context& context, std::string_view text) -> Result<void>;
+[[nodiscard]] auto TextDisabled(const Context& context, std::string_view text) -> Result<void>;
+[[nodiscard]] auto TextWrapped(const Context& context, std::string_view text,
                                ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Ui)
     -> Result<void>;
-[[nodiscard]] auto Separator(const DguiContext& context) -> Result<void>;
-[[nodiscard]] auto SeparatorText(const DguiContext& context, std::string_view text) -> Result<void>;
-[[nodiscard]] auto LabelValue(const DguiContext& context, std::string_view label,
+[[nodiscard]] auto Separator(const Context& context) -> Result<void>;
+[[nodiscard]] auto SeparatorText(const Context& context, std::string_view text) -> Result<void>;
+[[nodiscard]] auto LabelValue(const Context& context, std::string_view label,
                               std::string_view value) -> Result<void>;
 
-struct DguiMenuItemDesc {
+struct MenuItemDesc {
     std::string_view label{};
     std::string_view shortcut{};
     ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Ui;
@@ -64,48 +64,48 @@ struct DguiMenuItemDesc {
     bool disabled = false;
 };
 
-struct DguiMenuItemResult {
+struct MenuItemResult {
     bool activated = false;
 };
 
-using DguiTextInputFontSource = std::variant<ui_theme::UiFontRole, ui_theme::UiFontBinding>;
+using TextInputFontSource = std::variant<ui_theme::UiFontRole, ui_theme::UiFontBinding>;
 
-struct DguiTextInputDesc {
-    DguiId id{};
+struct TextInputDesc {
+    Id id{};
     std::string_view placeholder{};
     char* buffer = nullptr;
     std::size_t bufferSize = 0;
-    DguiTextInputFontSource font = ui_theme::UiFontRole::Ui;
+    TextInputFontSource font = ui_theme::UiFontRole::Ui;
     float width = 0.0F;
-    DguiVec2 multilineSize{};
+    Vec2 multilineSize{};
     bool multiline = false;
 };
 
-struct DguiDynamicTextInputDesc {
-    DguiId id{};
+struct DynamicTextInputDesc {
+    Id id{};
     std::string_view placeholder{};
     std::string* value = nullptr;
-    DguiTextInputFontSource font = ui_theme::UiFontRole::Ui;
+    TextInputFontSource font = ui_theme::UiFontRole::Ui;
     float width = 0.0F;
     bool focus = false;
     bool selectAll = false;
 };
 
-using DguiTextInputResult = DguiInteractionResult;
+using TextInputResult = InteractionResult;
 
-struct DguiSelectOptionDesc {
-    DguiId id{};
+struct SelectOptionDesc {
+    Id id{};
     std::string_view label{};
     bool selected = false;
     ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Ui;
 };
 
-struct DguiSelectOptionResult {
-    DguiInteractionResult interaction{};
+struct SelectOptionResult {
+    InteractionResult interaction{};
     bool selected = false;
 };
 
-enum class DguiKey : std::uint8_t {
+enum class Key : std::uint8_t {
     Escape,
     A,
     E,
@@ -124,11 +124,11 @@ enum class DguiKey : std::uint8_t {
     DownArrow,
 };
 
-struct DguiKeyPressResult {
+struct KeyPressResult {
     bool pressed = false;
 };
 
-struct DguiInputState {
+struct InputState {
     bool textInputActive = false;
     bool shiftDown = false;
     bool ctrlDown = false;
@@ -137,22 +137,22 @@ struct DguiInputState {
     bool primaryPointerReleased = false;
     // Pointer geometry is reported in framebuffer/screen coordinates. Scroll delta is a
     // backend-neutral per-frame input amount and must not be multiplied by DPI scale.
-    DguiVec2 pointerPosition{};
-    DguiVec2 pointerDelta{};
-    DguiVec2 scrollDelta{};
-    DguiPlatformViewportId pointerViewport{};
+    Vec2 pointerPosition{};
+    Vec2 pointerDelta{};
+    Vec2 scrollDelta{};
+    PlatformViewportId pointerViewport{};
 };
 
-enum class DguiStylePreset : std::uint8_t {
+enum class StylePreset : std::uint8_t {
     TransparentInput,
     Popup,
     ModalPopup,
     ChildList,
 };
 
-struct DguiStyleScopeDesc {
-    DguiStylePreset preset = DguiStylePreset::TransparentInput;
-    DguiVec2 padding{};
+struct StyleScopeDesc {
+    StylePreset preset = StylePreset::TransparentInput;
+    Vec2 padding{};
     std::uint32_t firstColor = 0;
     std::uint32_t secondColor = 0;
     std::uint32_t thirdColor = 0;
@@ -162,10 +162,10 @@ struct DguiStyleScopeDesc {
     float scrollbarRounding = 6.0F;
 };
 
-struct DguiPopupDesc {
+struct PopupDesc {
     std::string_view stableId{};
     std::string_view title{};
-    DguiVec2 initialSize{};
+    Vec2 initialSize{};
     bool noCollapse = true;
     bool noSavedState = true;
     bool noTitleBar = true;
@@ -181,15 +181,15 @@ struct DguiPopupDesc {
     bool applyDefaultModalStyle = true;
 };
 
-struct DguiPopupInteraction {
+struct PopupInteraction {
     bool visible = false;
     bool escapePressed = false;
     bool enterPressed = false;
 };
 
-struct DguiChildDesc {
+struct ChildDesc {
     std::string_view stableId{};
-    DguiVec2 size{};
+    Vec2 size{};
     bool border = false;
     bool noScrollbar = false;
     /// Resets vertical scroll before this child begins; callers own one-shot request state.
@@ -198,240 +198,240 @@ struct DguiChildDesc {
     std::string_view verticalScrollbarSemanticTarget{};
 };
 
-struct DguiTreeNodeDesc {
-    DguiId id{};
+struct TreeNodeDesc {
+    Id id{};
     std::string_view label{};
     bool leaf = false;
     bool selected = false;
     bool defaultOpen = false;
 };
 
-struct DguiBoolEditDesc {
-    DguiId id{};
+struct BoolEditDesc {
+    Id id{};
     std::string_view label{};
     bool value = false;
 };
 
-struct DguiInt32EditDesc {
-    DguiId id{};
+struct Int32EditDesc {
+    Id id{};
     std::string_view label{};
     std::int32_t value = 0;
 };
 
-struct DguiFloatEditDesc {
-    DguiId id{};
+struct FloatEditDesc {
+    Id id{};
     std::string_view label{};
     float value = 0.0F;
 };
 
-struct DguiFloat3EditDesc {
-    DguiId id{};
+struct Float3EditDesc {
+    Id id{};
     std::string_view label{};
     math::float3 value{};
 };
 
 template <typename T> struct DguiEditResult {
-    DguiInteractionResult interaction{};
+    InteractionResult interaction{};
     T value{};
 };
 
-class DguiGroupScope final {
+class GroupScope final {
   public:
-    DguiGroupScope() = default;
-    ~DguiGroupScope();
-    DguiGroupScope(const DguiGroupScope&) = delete;
-    auto operator=(const DguiGroupScope&) -> DguiGroupScope& = delete;
-    DguiGroupScope(DguiGroupScope&& other) noexcept;
-    auto operator=(DguiGroupScope&& other) noexcept -> DguiGroupScope&;
+    GroupScope() = default;
+    ~GroupScope();
+    GroupScope(const GroupScope&) = delete;
+    auto operator=(const GroupScope&) -> GroupScope& = delete;
+    GroupScope(GroupScope&& other) noexcept;
+    auto operator=(GroupScope&& other) noexcept -> GroupScope&;
 
-    [[nodiscard]] static auto Begin(const DguiContext& context) -> Result<DguiGroupScope>;
+    [[nodiscard]] static auto Begin(const Context& context) -> Result<GroupScope>;
     [[nodiscard]] auto End() -> Result<void>;
 
   private:
-    const DguiContext* context_ = nullptr;
+    const Context* context_ = nullptr;
     std::uint64_t scopeId_ = 0;
     bool active_ = false;
 };
 
-class DguiDisabledScope final {
+class DisabledScope final {
   public:
-    DguiDisabledScope() = default;
-    ~DguiDisabledScope();
-    DguiDisabledScope(const DguiDisabledScope&) = delete;
-    auto operator=(const DguiDisabledScope&) -> DguiDisabledScope& = delete;
-    DguiDisabledScope(DguiDisabledScope&& other) noexcept;
-    auto operator=(DguiDisabledScope&& other) noexcept -> DguiDisabledScope&;
+    DisabledScope() = default;
+    ~DisabledScope();
+    DisabledScope(const DisabledScope&) = delete;
+    auto operator=(const DisabledScope&) -> DisabledScope& = delete;
+    DisabledScope(DisabledScope&& other) noexcept;
+    auto operator=(DisabledScope&& other) noexcept -> DisabledScope&;
 
-    [[nodiscard]] static auto Begin(const DguiContext& context) -> Result<DguiDisabledScope>;
+    [[nodiscard]] static auto Begin(const Context& context) -> Result<DisabledScope>;
     [[nodiscard]] auto End() -> Result<void>;
     [[nodiscard]] auto IsActive() const noexcept -> bool { return active_; }
 
   private:
-    const DguiContext* context_ = nullptr;
+    const Context* context_ = nullptr;
     std::uint64_t scopeId_ = 0;
     bool active_ = false;
 };
 
-class DguiStyleScope final {
+class StyleScope final {
   public:
-    DguiStyleScope() = default;
-    ~DguiStyleScope();
-    DguiStyleScope(const DguiStyleScope&) = delete;
-    auto operator=(const DguiStyleScope&) -> DguiStyleScope& = delete;
-    DguiStyleScope(DguiStyleScope&& other) noexcept;
-    auto operator=(DguiStyleScope&& other) noexcept -> DguiStyleScope&;
+    StyleScope() = default;
+    ~StyleScope();
+    StyleScope(const StyleScope&) = delete;
+    auto operator=(const StyleScope&) -> StyleScope& = delete;
+    StyleScope(StyleScope&& other) noexcept;
+    auto operator=(StyleScope&& other) noexcept -> StyleScope&;
 
-    [[nodiscard]] static auto Begin(const DguiContext& context, const DguiStyleScopeDesc& desc)
-        -> Result<DguiStyleScope>;
+    [[nodiscard]] static auto Begin(const Context& context, const StyleScopeDesc& desc)
+        -> Result<StyleScope>;
     [[nodiscard]] auto End() -> Result<void>;
     [[nodiscard]] auto IsActive() const noexcept -> bool { return active_; }
 
   private:
-    const DguiContext* context_ = nullptr;
+    const Context* context_ = nullptr;
     std::uint8_t nativeStyleToken_ = 0;
     std::uint64_t scopeId_ = 0;
     bool active_ = false;
 };
 
-class DguiPopupScope final {
+class PopupScope final {
   public:
-    DguiPopupScope() = default;
-    ~DguiPopupScope();
-    DguiPopupScope(const DguiPopupScope&) = delete;
-    auto operator=(const DguiPopupScope&) -> DguiPopupScope& = delete;
-    DguiPopupScope(DguiPopupScope&& other) noexcept;
-    auto operator=(DguiPopupScope&& other) noexcept -> DguiPopupScope&;
+    PopupScope() = default;
+    ~PopupScope();
+    PopupScope(const PopupScope&) = delete;
+    auto operator=(const PopupScope&) -> PopupScope& = delete;
+    PopupScope(PopupScope&& other) noexcept;
+    auto operator=(PopupScope&& other) noexcept -> PopupScope&;
 
-    [[nodiscard]] static auto Begin(const DguiContext& context, const DguiPopupDesc& desc)
-        -> Result<DguiPopupScope>;
-    [[nodiscard]] static auto BeginModal(const DguiContext& context, const DguiPopupDesc& desc)
-        -> Result<DguiPopupScope>;
+    [[nodiscard]] static auto Begin(const Context& context, const PopupDesc& desc)
+        -> Result<PopupScope>;
+    [[nodiscard]] static auto BeginModal(const Context& context, const PopupDesc& desc)
+        -> Result<PopupScope>;
     [[nodiscard]] auto IsVisible() const noexcept -> bool { return interaction_.visible; }
     [[nodiscard]] auto IsActive() const noexcept -> bool { return active_; }
-    [[nodiscard]] auto Interaction() const noexcept -> const DguiPopupInteraction& {
+    [[nodiscard]] auto Interaction() const noexcept -> const PopupInteraction& {
         return interaction_;
     }
     [[nodiscard]] auto End() -> Result<void>;
 
   private:
-    const DguiContext* context_ = nullptr;
+    const Context* context_ = nullptr;
     std::uint64_t scopeId_ = 0;
     bool active_ = false;
-    DguiSemanticScopeKind scopeKind_ = DguiSemanticScopeKind::Popup;
+    SemanticScopeKind scopeKind_ = SemanticScopeKind::Popup;
     std::uint8_t scopeVariant_ = 0;
-    DguiPopupInteraction interaction_{};
+    PopupInteraction interaction_{};
 };
 
-class DguiChildScope final {
+class ChildScope final {
   public:
-    DguiChildScope() = default;
-    ~DguiChildScope();
-    DguiChildScope(const DguiChildScope&) = delete;
-    auto operator=(const DguiChildScope&) -> DguiChildScope& = delete;
-    DguiChildScope(DguiChildScope&& other) noexcept;
-    auto operator=(DguiChildScope&& other) noexcept -> DguiChildScope&;
+    ChildScope() = default;
+    ~ChildScope();
+    ChildScope(const ChildScope&) = delete;
+    auto operator=(const ChildScope&) -> ChildScope& = delete;
+    ChildScope(ChildScope&& other) noexcept;
+    auto operator=(ChildScope&& other) noexcept -> ChildScope&;
 
-    [[nodiscard]] static auto Begin(const DguiContext& context, const DguiChildDesc& desc)
-        -> Result<DguiChildScope>;
+    [[nodiscard]] static auto Begin(const Context& context, const ChildDesc& desc)
+        -> Result<ChildScope>;
     [[nodiscard]] auto IsVisible() const noexcept -> bool { return visible_; }
     [[nodiscard]] auto End() -> Result<void>;
 
   private:
-    const DguiContext* context_ = nullptr;
+    const Context* context_ = nullptr;
     std::uint64_t scopeId_ = 0;
     bool active_ = false;
     bool visible_ = false;
 };
 
-class DguiMenuBarScope final {
+class MenuBarScope final {
   public:
-    DguiMenuBarScope() = default;
-    ~DguiMenuBarScope();
-    DguiMenuBarScope(const DguiMenuBarScope&) = delete;
-    auto operator=(const DguiMenuBarScope&) -> DguiMenuBarScope& = delete;
-    DguiMenuBarScope(DguiMenuBarScope&& other) noexcept;
-    auto operator=(DguiMenuBarScope&& other) noexcept -> DguiMenuBarScope&;
+    MenuBarScope() = default;
+    ~MenuBarScope();
+    MenuBarScope(const MenuBarScope&) = delete;
+    auto operator=(const MenuBarScope&) -> MenuBarScope& = delete;
+    MenuBarScope(MenuBarScope&& other) noexcept;
+    auto operator=(MenuBarScope&& other) noexcept -> MenuBarScope&;
 
-    [[nodiscard]] static auto Begin(const DguiContext& context) -> Result<DguiMenuBarScope>;
+    [[nodiscard]] static auto Begin(const Context& context) -> Result<MenuBarScope>;
     [[nodiscard]] auto IsVisible() const noexcept -> bool { return visible_; }
     [[nodiscard]] auto End() -> Result<void>;
 
   private:
-    const DguiContext* context_ = nullptr;
+    const Context* context_ = nullptr;
     std::uint64_t scopeId_ = 0;
     bool active_ = false;
     bool visible_ = false;
 };
 
-class DguiMenuScope final {
+class MenuScope final {
   public:
-    DguiMenuScope() = default;
-    ~DguiMenuScope();
-    DguiMenuScope(const DguiMenuScope&) = delete;
-    auto operator=(const DguiMenuScope&) -> DguiMenuScope& = delete;
-    DguiMenuScope(DguiMenuScope&& other) noexcept;
-    auto operator=(DguiMenuScope&& other) noexcept -> DguiMenuScope&;
+    MenuScope() = default;
+    ~MenuScope();
+    MenuScope(const MenuScope&) = delete;
+    auto operator=(const MenuScope&) -> MenuScope& = delete;
+    MenuScope(MenuScope&& other) noexcept;
+    auto operator=(MenuScope&& other) noexcept -> MenuScope&;
 
-    [[nodiscard]] static auto Begin(const DguiContext& context, std::string_view label,
+    [[nodiscard]] static auto Begin(const Context& context, std::string_view label,
                                     ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Ui)
-        -> Result<DguiMenuScope>;
+        -> Result<MenuScope>;
     [[nodiscard]] auto IsVisible() const noexcept -> bool { return visible_; }
     [[nodiscard]] auto End() -> Result<void>;
 
   private:
-    const DguiContext* context_ = nullptr;
+    const Context* context_ = nullptr;
     std::uint64_t scopeId_ = 0;
     bool active_ = false;
     bool visible_ = false;
 };
 
-[[nodiscard]] auto MenuItem(const DguiContext& context, const DguiMenuItemDesc& desc)
-    -> Result<DguiMenuItemResult>;
-[[nodiscard]] auto TextInput(const DguiContext& context, const DguiTextInputDesc& desc)
-    -> Result<DguiTextInputResult>;
-[[nodiscard]] auto TextInput(const DguiContext& context, const DguiDynamicTextInputDesc& desc)
-    -> Result<DguiTextInputResult>;
-[[nodiscard]] auto SelectOption(const DguiContext& context, const DguiSelectOptionDesc& desc)
-    -> Result<DguiSelectOptionResult>;
-[[nodiscard]] auto KeyPressed(const DguiContext& context, DguiKey key, bool repeat = true)
-    -> Result<DguiKeyPressResult>;
-[[nodiscard]] auto QueryInputState(const DguiContext& context) -> Result<DguiInputState>;
-[[nodiscard]] auto OpenPopup(const DguiContext& context, std::string_view id) -> Result<void>;
-[[nodiscard]] auto ClosePopup(const DguiContext& context, std::string_view id) -> Result<void>;
-[[nodiscard]] auto CloseCurrentPopup(const DguiContext& context) -> Result<void>;
-[[nodiscard]] auto IsPopupOpen(const DguiContext& context, std::string_view id) -> Result<bool>;
-[[nodiscard]] auto BoolEdit(const DguiContext& context, const DguiBoolEditDesc& desc)
+[[nodiscard]] auto MenuItem(const Context& context, const MenuItemDesc& desc)
+    -> Result<MenuItemResult>;
+[[nodiscard]] auto TextInput(const Context& context, const TextInputDesc& desc)
+    -> Result<TextInputResult>;
+[[nodiscard]] auto TextInput(const Context& context, const DynamicTextInputDesc& desc)
+    -> Result<TextInputResult>;
+[[nodiscard]] auto SelectOption(const Context& context, const SelectOptionDesc& desc)
+    -> Result<SelectOptionResult>;
+[[nodiscard]] auto KeyPressed(const Context& context, Key key, bool repeat = true)
+    -> Result<KeyPressResult>;
+[[nodiscard]] auto QueryInputState(const Context& context) -> Result<InputState>;
+[[nodiscard]] auto OpenPopup(const Context& context, std::string_view id) -> Result<void>;
+[[nodiscard]] auto ClosePopup(const Context& context, std::string_view id) -> Result<void>;
+[[nodiscard]] auto CloseCurrentPopup(const Context& context) -> Result<void>;
+[[nodiscard]] auto IsPopupOpen(const Context& context, std::string_view id) -> Result<bool>;
+[[nodiscard]] auto BoolEdit(const Context& context, const BoolEditDesc& desc)
     -> Result<DguiEditResult<bool>>;
-[[nodiscard]] auto Int32Edit(const DguiContext& context, const DguiInt32EditDesc& desc)
+[[nodiscard]] auto Int32Edit(const Context& context, const Int32EditDesc& desc)
     -> Result<DguiEditResult<std::int32_t>>;
-[[nodiscard]] auto FloatEdit(const DguiContext& context, const DguiFloatEditDesc& desc)
+[[nodiscard]] auto FloatEdit(const Context& context, const FloatEditDesc& desc)
     -> Result<DguiEditResult<float>>;
-[[nodiscard]] auto Float3Edit(const DguiContext& context, const DguiFloat3EditDesc& desc)
+[[nodiscard]] auto Float3Edit(const Context& context, const Float3EditDesc& desc)
     -> Result<DguiEditResult<math::float3>>;
 
-class DguiTreeNodeScope final {
+class TreeNodeScope final {
   public:
-    DguiTreeNodeScope() = default;
-    ~DguiTreeNodeScope();
-    DguiTreeNodeScope(const DguiTreeNodeScope&) = delete;
-    auto operator=(const DguiTreeNodeScope&) -> DguiTreeNodeScope& = delete;
-    DguiTreeNodeScope(DguiTreeNodeScope&& other) noexcept;
-    auto operator=(DguiTreeNodeScope&& other) noexcept -> DguiTreeNodeScope&;
+    TreeNodeScope() = default;
+    ~TreeNodeScope();
+    TreeNodeScope(const TreeNodeScope&) = delete;
+    auto operator=(const TreeNodeScope&) -> TreeNodeScope& = delete;
+    TreeNodeScope(TreeNodeScope&& other) noexcept;
+    auto operator=(TreeNodeScope&& other) noexcept -> TreeNodeScope&;
 
-    [[nodiscard]] static auto Begin(const DguiContext& context, const DguiTreeNodeDesc& desc)
-        -> Result<DguiTreeNodeScope>;
+    [[nodiscard]] static auto Begin(const Context& context, const TreeNodeDesc& desc)
+        -> Result<TreeNodeScope>;
     [[nodiscard]] auto IsOpen() const noexcept -> bool { return open_; }
     [[nodiscard]] auto WasClicked() const noexcept -> bool { return clicked_; }
     [[nodiscard]] auto End() -> Result<void>;
 
   private:
-    const DguiContext* context_ = nullptr;
+    const Context* context_ = nullptr;
     std::uint64_t scopeId_ = 0;
     bool active_ = false;
     bool open_ = false;
     bool clicked_ = false;
     bool popRequired_ = false;
-    DguiIdScope idScope_{};
+    IdScope idScope_{};
 };
 
 [[nodiscard]] auto PackColor(const math::float4& color) noexcept -> std::uint32_t;

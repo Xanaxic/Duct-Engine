@@ -8,18 +8,18 @@ namespace duct::dgui {
 
 namespace {
 
-[[nodiscard]] auto IsRectValid(DguiRect rect) noexcept -> bool {
+[[nodiscard]] auto IsRectValid(Rect rect) noexcept -> bool {
     return rect.max.x >= rect.min.x && rect.max.y >= rect.min.y;
 }
 
 [[nodiscard]] auto AlignAxis(float origin, float outerSize, float innerSize,
-                             DguiAlign align) noexcept -> float {
+                             Align align) noexcept -> float {
     switch (align) {
-    case DguiAlign::Start:
+    case Align::Start:
         return origin;
-    case DguiAlign::Center:
+    case Align::Center:
         return origin + (outerSize - innerSize) * 0.5F;
-    case DguiAlign::End:
+    case Align::End:
         return origin + (outerSize - innerSize);
     }
     return origin;
@@ -27,53 +27,53 @@ namespace {
 
 } // namespace
 
-auto IsFiniteRect(DguiRect rect) noexcept -> bool {
+auto IsFiniteRect(Rect rect) noexcept -> bool {
     return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
            std::isfinite(rect.max.y);
 }
 
-auto IsFiniteNonEmptyRect(DguiRect rect) noexcept -> bool {
+auto IsFiniteNonEmptyRect(Rect rect) noexcept -> bool {
     return IsFiniteRect(rect) && rect.Width() > 0.0F && rect.Height() > 0.0F;
 }
 
-auto InsetRect(DguiRect rect, float left, float top, float right, float bottom) noexcept
-    -> DguiRect {
-    return DguiRect{
-        .min = DguiVec2{.x = rect.min.x + left, .y = rect.min.y + top},
-        .max = DguiVec2{.x = rect.max.x - right, .y = rect.max.y - bottom},
+auto InsetRect(Rect rect, float left, float top, float right, float bottom) noexcept
+    -> Rect {
+    return Rect{
+        .min = Vec2{.x = rect.min.x + left, .y = rect.min.y + top},
+        .max = Vec2{.x = rect.max.x - right, .y = rect.max.y - bottom},
     };
 }
 
-auto InsetRect(DguiRect rect, float horizontal, float vertical) noexcept -> DguiRect {
+auto InsetRect(Rect rect, float horizontal, float vertical) noexcept -> Rect {
     return InsetRect(rect, horizontal, vertical, horizontal, vertical);
 }
 
-auto CenterInRect(DguiRect outer, DguiVec2 size) noexcept -> DguiRect {
-    return AlignInRect(outer, size, DguiAlign::Center, DguiAlign::Center);
+auto CenterInRect(Rect outer, Vec2 size) noexcept -> Rect {
+    return AlignInRect(outer, size, Align::Center, Align::Center);
 }
 
-auto AlignInRect(DguiRect outer, DguiVec2 size, DguiAlign horizontal, DguiAlign vertical) noexcept
-    -> DguiRect {
+auto AlignInRect(Rect outer, Vec2 size, Align horizontal, Align vertical) noexcept
+    -> Rect {
     const float x = AlignAxis(outer.min.x, outer.Width(), size.x, horizontal);
     const float y = AlignAxis(outer.min.y, outer.Height(), size.y, vertical);
-    return DguiRect{
-        .min = DguiVec2{.x = x, .y = y},
-        .max = DguiVec2{.x = x + size.x, .y = y + size.y},
+    return Rect{
+        .min = Vec2{.x = x, .y = y},
+        .max = Vec2{.x = x + size.x, .y = y + size.y},
     };
 }
 
-auto Column(DguiRect rect) -> Result<DguiColumn> {
+auto Column(Rect rect) -> Result<ColumnLayout> {
     if (!IsFiniteRect(rect) || rect.max.x < rect.min.x || rect.max.y < rect.min.y) {
-        return Result<DguiColumn>::Err(ErrorCode::InvalidData,
+        return Result<ColumnLayout>::Err(ErrorCode::InvalidData,
                                        "Column: rect must be finite and non-inverted",
                                        duct::ErrorSubsystem::Editor);
     }
-    return Result<DguiColumn>::Ok(DguiColumn(rect));
+    return Result<ColumnLayout>::Ok(ColumnLayout(rect));
 }
 
-auto DguiColumn::Take(float height) -> Result<DguiRect> {
+auto ColumnLayout::Take(float height) -> Result<Rect> {
     if (!std::isfinite(height) || height < 0.0F || height > remaining_.Height()) {
-        return Result<DguiRect>::Err(
+        return Result<Rect>::Err(
             ErrorCode::InvalidData,
             "Column: height must be finite, non-negative, and within the remaining rect",
             duct::ErrorSubsystem::Editor);
@@ -81,27 +81,27 @@ auto DguiColumn::Take(float height) -> Result<DguiRect> {
 
     const float maxY = height == 0.0F ? remaining_.min.y : remaining_.min.y + height;
     if (!std::isfinite(maxY) || maxY > remaining_.max.y) {
-        return Result<DguiRect>::Err(ErrorCode::InvalidData,
+        return Result<Rect>::Err(ErrorCode::InvalidData,
                                      "Column: height produces an invalid remaining rect",
                                      duct::ErrorSubsystem::Editor);
     }
 
-    const DguiRect taken{
+    const Rect taken{
         .min = remaining_.min,
-        .max = DguiVec2{.x = remaining_.max.x, .y = maxY},
+        .max = Vec2{.x = remaining_.max.x, .y = maxY},
     };
     remaining_.min.y = maxY;
-    return Result<DguiRect>::Ok(taken);
+    return Result<Rect>::Ok(taken);
 }
 
 auto SnapToPixel(float value) noexcept -> float {
     return std::round(value);
 }
 
-auto SnapRectToPixelGrid(DguiRect rect) noexcept -> DguiRect {
-    return DguiRect{
-        .min = DguiVec2{.x = SnapToPixel(rect.min.x), .y = SnapToPixel(rect.min.y)},
-        .max = DguiVec2{.x = SnapToPixel(rect.max.x), .y = SnapToPixel(rect.max.y)},
+auto SnapRectToPixelGrid(Rect rect) noexcept -> Rect {
+    return Rect{
+        .min = Vec2{.x = SnapToPixel(rect.min.x), .y = SnapToPixel(rect.min.y)},
+        .max = Vec2{.x = SnapToPixel(rect.max.x), .y = SnapToPixel(rect.max.y)},
     };
 }
 
@@ -112,33 +112,33 @@ auto SnapToFramebufferPixel(float value, float framebufferScale) noexcept -> flo
     return std::round(value * framebufferScale) / framebufferScale;
 }
 
-auto SnapToFramebufferPixelGrid(DguiVec2 value, float framebufferScale) noexcept -> DguiVec2 {
+auto SnapToFramebufferPixelGrid(Vec2 value, float framebufferScale) noexcept -> Vec2 {
     return {
         .x = SnapToFramebufferPixel(value.x, framebufferScale),
         .y = SnapToFramebufferPixel(value.y, framebufferScale),
     };
 }
 
-auto SnapRectToFramebufferPixelGrid(DguiRect rect, float framebufferScale) noexcept -> DguiRect {
+auto SnapRectToFramebufferPixelGrid(Rect rect, float framebufferScale) noexcept -> Rect {
     return {
         .min = SnapToFramebufferPixelGrid(rect.min, framebufferScale),
         .max = SnapToFramebufferPixelGrid(rect.max, framebufferScale),
     };
 }
 
-auto Split3(const DguiSplit3Desc& desc) -> Result<DguiSplit3> {
+auto Split3(const Split3Desc& desc) -> Result<Split3Layout> {
     if (!IsRectValid(desc.rect)) {
-        return Result<DguiSplit3>::Err(ErrorCode::InvalidData, "Split3: rect max is below min",
+        return Result<Split3Layout>::Err(ErrorCode::InvalidData, "Split3: rect max is below min",
                                        duct::ErrorSubsystem::Editor);
     }
     if (desc.leftWidth < 0.0F || desc.rightWidth < 0.0F || desc.gap < 0.0F) {
-        return Result<DguiSplit3>::Err(ErrorCode::InvalidData,
+        return Result<Split3Layout>::Err(ErrorCode::InvalidData,
                                        "Split3: widths and gap must be non-negative",
                                        duct::ErrorSubsystem::Editor);
     }
     const float required = desc.leftWidth + desc.rightWidth + desc.gap * 2.0F;
     if (required > desc.rect.Width()) {
-        return Result<DguiSplit3>::Err(ErrorCode::InvalidData,
+        return Result<Split3Layout>::Err(ErrorCode::InvalidData,
                                        "Split3: columns exceed available width",
                                        duct::ErrorSubsystem::Editor);
     }
@@ -147,33 +147,33 @@ auto Split3(const DguiSplit3Desc& desc) -> Result<DguiSplit3> {
     const float centerMinX = leftMaxX + desc.gap;
     const float rightMinX = desc.rect.max.x - desc.rightWidth;
     const float centerMaxX = rightMinX - desc.gap;
-    return Result<DguiSplit3>::Ok(DguiSplit3{
+    return Result<Split3Layout>::Ok(Split3Layout{
         .left = SnapRectToPixelGrid(
-            DguiRect{.min = desc.rect.min, .max = DguiVec2{.x = leftMaxX, .y = desc.rect.max.y}}),
+            Rect{.min = desc.rect.min, .max = Vec2{.x = leftMaxX, .y = desc.rect.max.y}}),
         .center =
-            SnapRectToPixelGrid(DguiRect{.min = DguiVec2{.x = centerMinX, .y = desc.rect.min.y},
-                                         .max = DguiVec2{.x = centerMaxX, .y = desc.rect.max.y}}),
+            SnapRectToPixelGrid(Rect{.min = Vec2{.x = centerMinX, .y = desc.rect.min.y},
+                                         .max = Vec2{.x = centerMaxX, .y = desc.rect.max.y}}),
         .right = SnapRectToPixelGrid(
-            DguiRect{.min = DguiVec2{.x = rightMinX, .y = desc.rect.min.y}, .max = desc.rect.max}),
+            Rect{.min = Vec2{.x = rightMinX, .y = desc.rect.min.y}, .max = desc.rect.max}),
     });
 }
 
-auto RowColumns(const DguiRowColumnsDesc& desc) -> Result<DguiRowColumns> {
+auto RowColumns(const RowColumnsDesc& desc) -> Result<RowColumnsLayout> {
     if (!IsRectValid(desc.rect)) {
-        return Result<DguiRowColumns>::Err(ErrorCode::InvalidData,
+        return Result<RowColumnsLayout>::Err(ErrorCode::InvalidData,
                                            "RowColumns: rect max is below min",
                                            duct::ErrorSubsystem::Editor);
     }
     if (desc.iconWidth < 0.0F || desc.versionWidth < 0.0F || desc.statusWidth < 0.0F ||
         desc.chevronWidth < 0.0F || desc.gap < 0.0F) {
-        return Result<DguiRowColumns>::Err(ErrorCode::InvalidData,
+        return Result<RowColumnsLayout>::Err(ErrorCode::InvalidData,
                                            "RowColumns: widths and gap must be non-negative",
                                            duct::ErrorSubsystem::Editor);
     }
     const float required =
         desc.iconWidth + desc.versionWidth + desc.statusWidth + desc.chevronWidth + desc.gap * 4.0F;
     if (required > desc.rect.Width()) {
-        return Result<DguiRowColumns>::Err(ErrorCode::InvalidData,
+        return Result<RowColumnsLayout>::Err(ErrorCode::InvalidData,
                                            "RowColumns: columns exceed available width",
                                            duct::ErrorSubsystem::Editor);
     }
@@ -188,19 +188,19 @@ auto RowColumns(const DguiRowColumnsDesc& desc) -> Result<DguiRowColumns> {
     const float versionMinX = versionMaxX - desc.versionWidth;
     const float mainMaxX = versionMinX - desc.gap;
 
-    return Result<DguiRowColumns>::Ok(DguiRowColumns{
+    return Result<RowColumnsLayout>::Ok(RowColumnsLayout{
         .icon = SnapRectToPixelGrid(
-            DguiRect{.min = desc.rect.min, .max = DguiVec2{.x = iconMaxX, .y = desc.rect.max.y}}),
-        .main = SnapRectToPixelGrid(DguiRect{.min = DguiVec2{.x = mainMinX, .y = desc.rect.min.y},
-                                             .max = DguiVec2{.x = mainMaxX, .y = desc.rect.max.y}}),
+            Rect{.min = desc.rect.min, .max = Vec2{.x = iconMaxX, .y = desc.rect.max.y}}),
+        .main = SnapRectToPixelGrid(Rect{.min = Vec2{.x = mainMinX, .y = desc.rect.min.y},
+                                             .max = Vec2{.x = mainMaxX, .y = desc.rect.max.y}}),
         .version =
-            SnapRectToPixelGrid(DguiRect{.min = DguiVec2{.x = versionMinX, .y = desc.rect.min.y},
-                                         .max = DguiVec2{.x = versionMaxX, .y = desc.rect.max.y}}),
+            SnapRectToPixelGrid(Rect{.min = Vec2{.x = versionMinX, .y = desc.rect.min.y},
+                                         .max = Vec2{.x = versionMaxX, .y = desc.rect.max.y}}),
         .status =
-            SnapRectToPixelGrid(DguiRect{.min = DguiVec2{.x = statusMinX, .y = desc.rect.min.y},
-                                         .max = DguiVec2{.x = statusMaxX, .y = desc.rect.max.y}}),
-        .chevron = SnapRectToPixelGrid(DguiRect{
-            .min = DguiVec2{.x = chevronMinX, .y = desc.rect.min.y}, .max = desc.rect.max}),
+            SnapRectToPixelGrid(Rect{.min = Vec2{.x = statusMinX, .y = desc.rect.min.y},
+                                         .max = Vec2{.x = statusMaxX, .y = desc.rect.max.y}}),
+        .chevron = SnapRectToPixelGrid(Rect{
+            .min = Vec2{.x = chevronMinX, .y = desc.rect.min.y}, .max = desc.rect.max}),
     });
 }
 

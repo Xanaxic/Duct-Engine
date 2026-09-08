@@ -13,11 +13,11 @@ namespace duct::dgui::detail {
 
 struct DguiScopedDockNativeNodeBinding {
     std::uint32_t nativeNode = 0;
-    DguiDockSemanticNodeId semanticNode;
+    DockSemanticNodeId semanticNode;
 };
 
 struct DguiScopedDockNativePaneBinding {
-    DguiDockPaneId pane;
+    DockPaneId pane;
     std::string stableWindowId;
 };
 
@@ -36,9 +36,9 @@ struct DguiScopedDockLayoutRestoreState {
 };
 
 [[nodiscard]] auto CaptureDguiScopedDockLayout(const DguiScopedDockLayoutCaptureDesc& desc)
-    -> Result<DguiScopedDockLayoutBlob>;
+    -> Result<ScopedDockLayoutBlob>;
 
-[[nodiscard]] auto RestoreDguiScopedDockLayout(const DguiScopedDockLayoutBlob& blob)
+[[nodiscard]] auto RestoreDguiScopedDockLayout(const ScopedDockLayoutBlob& blob)
     -> Result<DguiScopedDockLayoutRestoreState>;
 
 [[nodiscard]] auto ApplyDguiScopedDockLayouts(

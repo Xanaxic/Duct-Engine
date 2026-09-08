@@ -74,7 +74,7 @@ struct ProjectManagerSurfaceColors {
 
 [[nodiscard]] auto ResolveProjectManagerSurfaceColors(const ui_theme::UiThemeRuntimeStore& theme)
     -> Result<ProjectManagerSurfaceColors>;
-[[nodiscard]] auto ResolveProjectManagerSurfaceColors(const dgui::DguiContext& context)
+[[nodiscard]] auto ResolveProjectManagerSurfaceColors(const dgui::Context& context)
     -> Result<ProjectManagerSurfaceColors>;
 
 } // namespace duct::editor

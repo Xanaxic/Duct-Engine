@@ -25,7 +25,7 @@ template <typename Value> [[nodiscard]] auto InvalidLayout(std::string message) 
     return std::isfinite(ratio) && ratio > 0.0F && ratio < 1.0F;
 }
 
-[[nodiscard]] auto ResolveNodeIndex(EditorWorkspaceNodeId id, std::size_t nodeCount)
+[[nodiscard]] auto ResolveNodeIndex(WorkspaceNodeId id, std::size_t nodeCount)
     -> Result<std::size_t> {
     if (!id.IsValid() || static_cast<std::size_t>(id.Value()) > nodeCount) {
         return InvalidLayout<std::size_t>("Workspace layout references an unknown node");
@@ -33,8 +33,8 @@ template <typename Value> [[nodiscard]] auto InvalidLayout(std::string message) 
     return Result<std::size_t>::Ok(static_cast<std::size_t>(id.Value() - 1U));
 }
 
-[[nodiscard]] auto ValidatePaneGroup(const EditorWorkspacePaneGroup& group,
-                                     const FrozenEditorPaneRegistry& paneRegistry,
+[[nodiscard]] auto ValidatePaneGroup(const WorkspacePaneGroup& group,
+                                     const FrozenPaneRegistry& paneRegistry,
                                      std::unordered_set<std::string>& layoutPaneKeys)
     -> Result<void> {
     if (group.tabs.empty()) {
@@ -42,7 +42,7 @@ template <typename Value> [[nodiscard]] auto InvalidLayout(std::string message) 
     }
 
     std::unordered_set<std::string> groupPaneKeys;
-    std::optional<EditorPaneCategory> groupCategory;
+    std::optional<PaneCategory> groupCategory;
     bool activePaneFound = false;
     for (const auto& stableKey : group.tabs) {
         if (!groupPaneKeys.insert(stableKey.value).second) {
@@ -71,10 +71,10 @@ template <typename Value> [[nodiscard]] auto InvalidLayout(std::string message) 
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto CountViewportsFromRoot(EditorWorkspaceNodeId root,
-                                          std::span<const EditorWorkspaceNode> nodes,
+[[nodiscard]] auto CountViewportsFromRoot(WorkspaceNodeId root,
+                                          std::span<const WorkspaceNode> nodes,
                                           std::vector<bool>& reachedNodes) -> Result<std::size_t> {
-    std::vector<EditorWorkspaceNodeId> pending{root};
+    std::vector<WorkspaceNodeId> pending{root};
     std::size_t viewportCount = 0;
     while (!pending.empty()) {
         const auto current = pending.back();
@@ -91,9 +91,9 @@ template <typename Value> [[nodiscard]] auto InvalidLayout(std::string message) 
         reachedNodes[index] = true;
 
         const auto& content = nodes[index].content;
-        if (std::holds_alternative<EditorWorkspaceViewportLeaf>(content)) {
+        if (std::holds_alternative<WorkspaceViewportLeaf>(content)) {
             ++viewportCount;
-        } else if (const auto* split = std::get_if<EditorWorkspaceBinarySplit>(&content)) {
+        } else if (const auto* split = std::get_if<WorkspaceBinarySplit>(&content)) {
             pending.push_back(split->second);
             pending.push_back(split->first);
         }
@@ -103,22 +103,22 @@ template <typename Value> [[nodiscard]] auto InvalidLayout(std::string message) 
 
 } // namespace
 
-auto EditorWorkspaceNodeArena::AddNode(EditorWorkspaceNodeContent content)
-    -> Result<EditorWorkspaceNodeId> {
+auto WorkspaceNodeArena::AddNode(WorkspaceNodeContent content)
+    -> Result<WorkspaceNodeId> {
     constexpr auto maximumNodeId = (std::numeric_limits<std::uint32_t>::max)();
     if (nodes_.size() >= static_cast<std::size_t>(maximumNodeId)) {
-        return Result<EditorWorkspaceNodeId>::Err(ErrorCode::PoolExhausted,
+        return Result<WorkspaceNodeId>::Err(ErrorCode::PoolExhausted,
                                                   "Workspace node identity space is exhausted",
                                                   ErrorSubsystem::Editor);
     }
-    const EditorWorkspaceNodeId id{static_cast<std::uint32_t>(nodes_.size() + 1U)};
-    nodes_.push_back(EditorWorkspaceNode{.id = id, .content = std::move(content)});
-    return Result<EditorWorkspaceNodeId>::Ok(id);
+    const WorkspaceNodeId id{static_cast<std::uint32_t>(nodes_.size() + 1U)};
+    nodes_.push_back(WorkspaceNode{.id = id, .content = std::move(content)});
+    return Result<WorkspaceNodeId>::Ok(id);
 }
 
-auto ValidateEditorWorkspaceLayout(const EditorWorkspaceLayout& layout,
-                                   std::span<const EditorWorkspaceNodeId> productRoots,
-                                   const FrozenEditorPaneRegistry& paneRegistry) -> Result<void> {
+auto ValidateWorkspaceLayout(const WorkspaceLayout& layout,
+                                   std::span<const WorkspaceNodeId> productRoots,
+                                   const FrozenPaneRegistry& paneRegistry) -> Result<void> {
     const auto nodes = layout.nodes.Nodes();
     const auto nodeCount = nodes.size();
 
@@ -127,7 +127,7 @@ auto ValidateEditorWorkspaceLayout(const EditorWorkspaceLayout& layout,
     }
 
     std::vector<bool> rootNodes(nodeCount, false);
-    const auto markRoot = [&](EditorWorkspaceNodeId root) -> Result<void> {
+    const auto markRoot = [&](WorkspaceNodeId root) -> Result<void> {
         auto indexResult = ResolveNodeIndex(root, nodeCount);
         if (indexResult.IsErr()) {
             return Result<void>::Err(std::move(indexResult).TakeError());
@@ -169,14 +169,14 @@ auto ValidateEditorWorkspaceLayout(const EditorWorkspaceLayout& layout,
     std::vector<std::size_t> parentCounts(nodeCount, 0);
     std::unordered_set<std::string> layoutPaneKeys;
     for (const auto& node : nodes) {
-        if (const auto* group = std::get_if<EditorWorkspacePaneGroup>(&node.content)) {
+        if (const auto* group = std::get_if<WorkspacePaneGroup>(&node.content)) {
             auto validGroup = ValidatePaneGroup(*group, paneRegistry, layoutPaneKeys);
             if (validGroup.IsErr()) {
                 return validGroup;
             }
             continue;
         }
-        const auto* split = std::get_if<EditorWorkspaceBinarySplit>(&node.content);
+        const auto* split = std::get_if<WorkspaceBinarySplit>(&node.content);
         if (split == nullptr) {
             continue;
         }

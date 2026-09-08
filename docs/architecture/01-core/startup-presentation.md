@@ -177,7 +177,7 @@ Windows `StartupWindow` 额外固定：
 
 ## 当前缺口
 
-Windows repo-run 产品路径已经拥有 `EditorStartupSession`、固定 visual spec、专用 1x/2x/4x clean-plate/font
+Windows repo-run 产品路径已经拥有 `StartupSession`、固定 visual spec、专用 1x/2x/4x clean-plate/font
 bundle 和真实 bootstrap 接线；Linux 继续显式 typed-unavailable 并 headless 执行同一 startup transaction。
 仍未关闭的是正式可见 Splash 的视觉 oracle、焦点与黑/白帧人工门，真实 150% Project Manager 视觉门，
 以及 install/package staging。Linux native compositor/deferred-show 也未实现；因此不能宣称最终视觉或
@@ -216,7 +216,7 @@ tools 全套 175/175 cases 通过，当前仓库实扫为 0 error/0 warning。
 snapshot → 产品文案/subject/progress → presentation update 与 terminal close；
 `duct_test_editor_startup_visual_spec` 3 个 cases 锁定 800×450 DIP、固定 slots、palette、120 ms reveal 和
 loose asset catalog；Windows-only `duct_test_editor_startup_native_product` 通过真实
-`config/engine.toml` → `ResolveEditorProductResourceRoot()` 路径，在始终抑制显示的 Per-Monitor V2 HWND 上
+`config/engine.toml` → `ResolveProductResourceRoot()` 路径，在始终抑制显示的 Per-Monitor V2 HWND 上
 用 WIC/DirectWrite/Direct2D 解码正式 1x/2x/4x JPEG 与字体、绘制 Unicode，并验证 96/144/192/288 DPI 的
 800×450/1200×675/1344×756/2400×1350 physical layout 与 1x/2x/2x/4x tier。repo asset checker 另有
 7/7 cases；这些自动证据不替代上述可见人工门。

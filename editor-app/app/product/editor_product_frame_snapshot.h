@@ -16,73 +16,73 @@
 
 namespace duct::editor {
 
-class EditorDomainSession;
+class DomainSession;
 
-struct EditorProductFrameInput {
+struct ProductFrameInput {
     std::uint64_t frameSerial = 0;
     std::string_view activeDocumentName{};
-    editor_framework::EditorDocumentType activeDocumentType =
-        editor_framework::EditorDocumentType::Scene;
+    editor_framework::DocumentType activeDocumentType =
+        editor_framework::DocumentType::Scene;
     bool activeDocumentDirty = false;
     std::span<const core::SceneEntityId> selectedEntities{};
     std::optional<core::SceneEntityId> primarySelection{};
     std::string_view activeToolName{};
-    EditorViewportCameraState viewportCamera{};
-    std::optional<EditorViewportSize> viewportSize{};
-    EditorViewportPreviewDiagnosticState viewportDiagnostic =
-        EditorViewportPreviewDiagnosticState::Ready;
+    ViewportCameraState viewportCamera{};
+    std::optional<ViewportSize> viewportSize{};
+    ViewportPreviewDiagnosticState viewportDiagnostic =
+        ViewportPreviewDiagnosticState::Ready;
     std::string_view viewportDiagnosticMessage{};
 };
 
-struct EditorProductFrameView {
+struct ProductFrameView {
     std::uint64_t frameSerial = 0;
     std::string_view activeDocumentName{};
-    editor_framework::EditorDocumentType activeDocumentType =
-        editor_framework::EditorDocumentType::Scene;
+    editor_framework::DocumentType activeDocumentType =
+        editor_framework::DocumentType::Scene;
     bool activeDocumentDirty = false;
     std::span<const core::SceneEntityId> selectedEntities{};
     std::optional<core::SceneEntityId> primarySelection{};
     std::string_view activeToolName{};
-    EditorViewportCameraState viewportCamera{};
-    std::optional<EditorViewportSize> viewportSize{};
-    EditorViewportPreviewDiagnosticState viewportDiagnostic =
-        EditorViewportPreviewDiagnosticState::Ready;
+    ViewportCameraState viewportCamera{};
+    std::optional<ViewportSize> viewportSize{};
+    ViewportPreviewDiagnosticState viewportDiagnostic =
+        ViewportPreviewDiagnosticState::Ready;
     std::string_view viewportDiagnosticMessage{};
 };
 
-// Owns every string and array referenced by EditorProductFrameView. Returned
+// Owns every string and array referenced by ProductFrameView. Returned
 // views remain valid until the snapshot is moved or destroyed.
-class EditorProductFrameSnapshot final {
+class ProductFrameSnapshot final {
   public:
-    [[nodiscard]] static auto Capture(const EditorProductFrameInput& input)
-        -> Result<EditorProductFrameSnapshot>;
+    [[nodiscard]] static auto Capture(const ProductFrameInput& input)
+        -> Result<ProductFrameSnapshot>;
 
-    EditorProductFrameSnapshot(const EditorProductFrameSnapshot&) = delete;
-    auto operator=(const EditorProductFrameSnapshot&) -> EditorProductFrameSnapshot& = delete;
-    EditorProductFrameSnapshot(EditorProductFrameSnapshot&&) noexcept = default;
-    auto operator=(EditorProductFrameSnapshot&&) noexcept -> EditorProductFrameSnapshot& = default;
+    ProductFrameSnapshot(const ProductFrameSnapshot&) = delete;
+    auto operator=(const ProductFrameSnapshot&) -> ProductFrameSnapshot& = delete;
+    ProductFrameSnapshot(ProductFrameSnapshot&&) noexcept = default;
+    auto operator=(ProductFrameSnapshot&&) noexcept -> ProductFrameSnapshot& = default;
 
-    [[nodiscard]] auto View() const noexcept -> EditorProductFrameView;
+    [[nodiscard]] auto View() const noexcept -> ProductFrameView;
 
   private:
-    EditorProductFrameSnapshot() = default;
+    ProductFrameSnapshot() = default;
 
     std::uint64_t frameSerial_ = 0;
     std::string activeDocumentName_;
-    editor_framework::EditorDocumentType activeDocumentType_ =
-        editor_framework::EditorDocumentType::Scene;
+    editor_framework::DocumentType activeDocumentType_ =
+        editor_framework::DocumentType::Scene;
     bool activeDocumentDirty_ = false;
     std::vector<core::SceneEntityId> selectedEntities_;
     std::optional<core::SceneEntityId> primarySelection_;
     std::string activeToolName_;
-    EditorViewportCameraState viewportCamera_{};
-    std::optional<EditorViewportSize> viewportSize_;
-    EditorViewportPreviewDiagnosticState viewportDiagnostic_ =
-        EditorViewportPreviewDiagnosticState::Ready;
+    ViewportCameraState viewportCamera_{};
+    std::optional<ViewportSize> viewportSize_;
+    ViewportPreviewDiagnosticState viewportDiagnostic_ =
+        ViewportPreviewDiagnosticState::Ready;
     std::string viewportDiagnosticMessage_;
 };
 
-[[nodiscard]] auto CaptureEditorProductFrameSnapshot(const EditorDomainSession& domain)
-    -> Result<EditorProductFrameSnapshot>;
+[[nodiscard]] auto CaptureProductFrameSnapshot(const DomainSession& domain)
+    -> Result<ProductFrameSnapshot>;
 
 } // namespace duct::editor

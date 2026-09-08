@@ -13,7 +13,7 @@ namespace duct::app {
 [[nodiscard]] auto BuildSceneRenderSetupDesc(EngineContext& context)
     -> Result<render::RenderSetupDesc>;
 
-[[nodiscard]] auto ValidateSceneProductRenderSetup(EngineContext& context)
+[[nodiscard]] auto ValidateSceneRenderSetup(EngineContext& context)
     -> Result<render::RenderSetupValidationReport>;
 
 class SceneRenderPathAdapter final : public IRenderPath,

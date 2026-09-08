@@ -9,13 +9,13 @@ using namespace duct::dgui;
 using namespace duct::dgui::test_support;
 
 TEST(DguiDockRuntimeTopology, ExtractsReorderAndActiveTabEvents) {
-    const DguiDockTopologySnapshot before{
+    const DockTopologySnapshot before{
         .host = HostId(10),
         .root = NodeId(100),
         .nodes = {Leaf(100, {PaneId(101), PaneId(102)}, PaneId(101))},
         .panes = {Pane(101, 100, true), Pane(102, 100, true)},
     };
-    const DguiDockTopologySnapshot after{
+    const DockTopologySnapshot after{
         .host = HostId(10),
         .root = NodeId(100),
         .nodes = {Leaf(100, {PaneId(102), PaneId(101)}, PaneId(102))},
@@ -23,19 +23,19 @@ TEST(DguiDockRuntimeTopology, ExtractsReorderAndActiveTabEvents) {
     };
     auto events = DiffDguiDockTopology(before, after);
     ASSERT_TRUE(events.IsOk()) << events.GetError().Message();
-    EXPECT_TRUE(HasEvent(events.Unwrap(), DguiDockTopologyEventKind::PaneTabReordered));
-    EXPECT_TRUE(HasEvent(events.Unwrap(), DguiDockTopologyEventKind::ActiveTabChanged));
+    EXPECT_TRUE(HasEvent(events.Unwrap(), DockTopologyEventKind::PaneTabReordered));
+    EXPECT_TRUE(HasEvent(events.Unwrap(), DockTopologyEventKind::ActiveTabChanged));
 }
 
 TEST(DguiDockRuntimeTopology, ExtractsDockUndockFloatingCollapseAndEmptyEvents) {
-    const DguiDockTopologySnapshot before{
+    const DockTopologySnapshot before{
         .host = HostId(11),
         .root = NodeId(110),
         .nodes = {Split(110, NodeId(111), NodeId(112), 0.5F),
                   Leaf(111, {PaneId(1111)}, PaneId(1111)), Leaf(112, {}, std::nullopt, true)},
         .panes = {Pane(1111, 111, true)},
     };
-    const DguiDockTopologySnapshot floating{
+    const DockTopologySnapshot floating{
         .host = HostId(11),
         .root = NodeId(112),
         .nodes = {Leaf(112, {}, std::nullopt, true)},
@@ -43,33 +43,33 @@ TEST(DguiDockRuntimeTopology, ExtractsDockUndockFloatingCollapseAndEmptyEvents) 
     };
     auto undocked = DiffDguiDockTopology(before, floating);
     ASSERT_TRUE(undocked.IsOk()) << undocked.GetError().Message();
-    EXPECT_TRUE(HasEvent(undocked.Unwrap(), DguiDockTopologyEventKind::PaneUndocked));
-    EXPECT_TRUE(HasEvent(undocked.Unwrap(), DguiDockTopologyEventKind::PaneBecameRawFloating));
-    EXPECT_TRUE(HasEvent(undocked.Unwrap(), DguiDockTopologyEventKind::DockNodeCollapsed));
+    EXPECT_TRUE(HasEvent(undocked.Unwrap(), DockTopologyEventKind::PaneUndocked));
+    EXPECT_TRUE(HasEvent(undocked.Unwrap(), DockTopologyEventKind::PaneBecameRawFloating));
+    EXPECT_TRUE(HasEvent(undocked.Unwrap(), DockTopologyEventKind::DockNodeCollapsed));
     auto redocked = DiffDguiDockTopology(floating, before);
     ASSERT_TRUE(redocked.IsOk()) << redocked.GetError().Message();
-    EXPECT_TRUE(HasEvent(redocked.Unwrap(), DguiDockTopologyEventKind::PaneDocked));
+    EXPECT_TRUE(HasEvent(redocked.Unwrap(), DockTopologyEventKind::PaneDocked));
 
-    const DguiDockTopologySnapshot empty{
+    const DockTopologySnapshot empty{
         .host = HostId(11),
         .root = NodeId(112),
         .nodes = {Leaf(112, {}, std::nullopt, true)},
     };
     auto emptied = DiffDguiDockTopology(before, empty);
     ASSERT_TRUE(emptied.IsOk()) << emptied.GetError().Message();
-    EXPECT_TRUE(HasEvent(emptied.Unwrap(), DguiDockTopologyEventKind::HostBecameEmpty));
+    EXPECT_TRUE(HasEvent(emptied.Unwrap(), DockTopologyEventKind::HostBecameEmpty));
 }
 
 TEST(DguiDockRuntimeTopology, RequestedActiveTabSurvivesNativeSubmissionOrder) {
     duct::dgui::test::ImGuiContextGuard guard(480.0F, 320.0F);
     NativeDockFixture fixture;
-    DguiRuntime frameRuntime;
-    DguiDockRuntime dockRuntime;
+    Runtime frameRuntime;
+    DockRuntime dockRuntime;
     const auto hostId = HostId(12);
     const auto nodeId = NodeId(120);
     const auto firstPane = PaneId(121);
     const auto secondPane = PaneId(122);
-    const DguiDockTopologySnapshot topology{
+    const DockTopologySnapshot topology{
         .host = hostId,
         .root = nodeId,
         .nodes = {Leaf(120, {firstPane, secondPane}, firstPane, true)},
@@ -104,7 +104,7 @@ TEST(DguiDockRuntimeTopology, RequestedActiveTabSurvivesNativeSubmissionOrder) {
     EXPECT_FALSE(visible[1]);
     auto observed = dockRuntime.Topology(hostId);
     ASSERT_TRUE(observed.IsOk()) << observed.GetError().Message();
-    const auto* leaf = std::get_if<DguiDockLeafNode>(&observed.Unwrap().nodes.front().content);
+    const auto* leaf = std::get_if<DockLeafNode>(&observed.Unwrap().nodes.front().content);
     ASSERT_NE(leaf, nullptr);
     EXPECT_EQ(leaf->activeTab, firstPane);
 }
@@ -112,14 +112,14 @@ TEST(DguiDockRuntimeTopology, RequestedActiveTabSurvivesNativeSubmissionOrder) {
 TEST(DguiDockRuntimeTopology, FiniteTinyPaneGeometryIsNeverADataError) {
     duct::dgui::test::ImGuiContextGuard guard(80.0F, 80.0F);
     NativeDockFixture fixture;
-    DguiRuntime frameRuntime;
-    DguiDockRuntime dockRuntime;
+    Runtime frameRuntime;
+    DockRuntime dockRuntime;
     const auto hostId = HostId(13);
     const auto paneId = PaneId(131);
     const auto nodeId = NodeId(132);
     const auto topology = SinglePaneTopology(hostId, paneId, nodeId);
 
-    DguiDockPanePresentationState presentation = DguiDockPanePresentationState::Hidden;
+    DockPanePresentationState presentation = DockPanePresentationState::Hidden;
     for (int frameIndex = 0; frameIndex < 2; ++frameIndex) {
         BeginNativeDockWindow(32.0F, 32.0F);
         auto frameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.draw);
@@ -138,7 +138,7 @@ TEST(DguiDockRuntimeTopology, FiniteTinyPaneGeometryIsNeverADataError) {
         ASSERT_TRUE(frame.End().IsOk());
         EndNativeDockWindow();
     }
-    EXPECT_NE(presentation, DguiDockPanePresentationState::Transitioning);
+    EXPECT_NE(presentation, DockPanePresentationState::Transitioning);
 }
 
 } // namespace

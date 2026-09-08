@@ -6,7 +6,7 @@
 
 namespace duct::editor {
 
-auto EditorToolManager::Register(std::unique_ptr<IEditorTool> tool) -> Result<void> {
+auto ToolManager::Register(std::unique_ptr<ITool> tool) -> Result<void> {
     if (!tool) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorToolManager::Register: tool must not be null",
@@ -27,7 +27,7 @@ auto EditorToolManager::Register(std::unique_ptr<IEditorTool> tool) -> Result<vo
     return Result<void>::Ok();
 }
 
-auto EditorToolManager::Activate(std::string_view name) -> Result<void> {
+auto ToolManager::Activate(std::string_view name) -> Result<void> {
     for (std::size_t i = 0; i < tools_.size(); ++i) {
         if (tools_[i].name == name) {
             if (activeIndex_ == i) {
@@ -46,21 +46,21 @@ auto EditorToolManager::Activate(std::string_view name) -> Result<void> {
                              duct::ErrorSubsystem::Editor);
 }
 
-auto EditorToolManager::ActiveToolName() const noexcept -> std::string_view {
+auto ToolManager::ActiveToolName() const noexcept -> std::string_view {
     if (activeIndex_ == std::size_t(-1)) {
         return "";
     }
     return tools_[activeIndex_].name;
 }
 
-auto EditorToolManager::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
+auto ToolManager::Tick(const ToolFrameDesc& desc) -> Result<void> {
     gizmoClaim_ = {};
     gizmoObservation_ = {};
     if (activeIndex_ == std::size_t(-1)) {
         return Result<void>::Ok();
     }
 
-    EditorToolFrameDesc toolDesc = desc;
+    ToolFrameDesc toolDesc = desc;
     toolDesc.gizmoClaim = &gizmoClaim_;
     toolDesc.gizmoObservation = &gizmoObservation_;
 

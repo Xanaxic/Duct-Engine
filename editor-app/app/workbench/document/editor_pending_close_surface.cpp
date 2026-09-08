@@ -10,7 +10,7 @@ namespace duct::editor {
 
 namespace {
 
-[[nodiscard]] auto PendingErrorMessage(const EditorPendingCloseSurfaceDesc& desc)
+[[nodiscard]] auto PendingErrorMessage(const PendingCloseSurfaceDesc& desc)
     -> std::string_view {
     if (desc.pendingClose != nullptr && !desc.pendingClose->errorMessage.empty()) {
         return desc.pendingClose->errorMessage;
@@ -22,7 +22,7 @@ namespace {
     return {};
 }
 
-[[nodiscard]] auto PromptText(const EditorPendingCloseSurfaceDesc& desc) noexcept
+[[nodiscard]] auto PromptText(const PendingCloseSurfaceDesc& desc) noexcept
     -> std::string_view {
     if (desc.pendingDocumentAction != nullptr) {
         return "Save changes before opening another scene?";
@@ -32,28 +32,28 @@ namespace {
 
 } // namespace
 
-auto DrawEditorPendingCloseSurface(const EditorPendingCloseSurfaceDesc& desc)
-    -> Result<EditorPendingCloseSurfaceResult> {
+auto DrawPendingCloseSurface(const PendingCloseSurfaceDesc& desc)
+    -> Result<PendingCloseSurfaceResult> {
     if (desc.pendingClose == nullptr && desc.pendingDocumentAction == nullptr) {
-        return Result<EditorPendingCloseSurfaceResult>::Ok({});
+        return Result<PendingCloseSurfaceResult>::Ok({});
     }
 
     if (desc.frame == nullptr) {
-        return Result<EditorPendingCloseSurfaceResult>::Err(
+        return Result<PendingCloseSurfaceResult>::Err(
             ErrorCode::InvalidData, "Pending dirty decision surface requires the active DGUI frame",
             ErrorSubsystem::Editor);
     }
 
-    auto dialog = DrawEditorDirtyDocumentDialog(EditorDirtyDocumentDialogDesc{
+    auto dialog = DrawDirtyDocumentDialog(DirtyDocumentDialogDesc{
         .frame = desc.frame,
         .documentName = desc.documentName,
         .prompt = PromptText(desc),
         .errorMessage = PendingErrorMessage(desc),
     });
     if (dialog.IsErr()) {
-        return Result<EditorPendingCloseSurfaceResult>::Err(std::move(dialog).TakeError());
+        return Result<PendingCloseSurfaceResult>::Err(std::move(dialog).TakeError());
     }
-    return Result<EditorPendingCloseSurfaceResult>::Ok(EditorPendingCloseSurfaceResult{
+    return Result<PendingCloseSurfaceResult>::Ok(PendingCloseSurfaceResult{
         .visible = true, .action = std::move(dialog).Unwrap().action});
 }
 

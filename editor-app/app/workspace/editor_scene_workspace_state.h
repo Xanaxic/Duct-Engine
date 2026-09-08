@@ -9,48 +9,48 @@
 
 namespace duct::editor {
 
-enum class EditorBottomStripCoverage : std::uint8_t {
+enum class BottomStripCoverage : std::uint8_t {
     Main,
     LeftAndMain,
     MainAndRight,
     Full,
 };
 
-inline constexpr std::array kEditorBottomStripCoverages{
-    EditorBottomStripCoverage::Main,
-    EditorBottomStripCoverage::LeftAndMain,
-    EditorBottomStripCoverage::MainAndRight,
-    EditorBottomStripCoverage::Full,
+inline constexpr std::array kBottomStripCoverages{
+    BottomStripCoverage::Main,
+    BottomStripCoverage::LeftAndMain,
+    BottomStripCoverage::MainAndRight,
+    BottomStripCoverage::Full,
 };
 
-[[nodiscard]] constexpr auto IsBottomStripCoverage(EditorBottomStripCoverage coverage) noexcept
+[[nodiscard]] constexpr auto IsBottomStripCoverage(BottomStripCoverage coverage) noexcept
     -> bool {
-    return coverage == EditorBottomStripCoverage::Main ||
-           coverage == EditorBottomStripCoverage::LeftAndMain ||
-           coverage == EditorBottomStripCoverage::MainAndRight ||
-           coverage == EditorBottomStripCoverage::Full;
+    return coverage == BottomStripCoverage::Main ||
+           coverage == BottomStripCoverage::LeftAndMain ||
+           coverage == BottomStripCoverage::MainAndRight ||
+           coverage == BottomStripCoverage::Full;
 }
 
 struct SceneWorkspaceBottomStrip {
-    std::optional<EditorWorkspaceNodeId> root{};
-    EditorBottomStripCoverage coverage = EditorBottomStripCoverage::LeftAndMain;
+    std::optional<WorkspaceNodeId> root{};
+    BottomStripCoverage coverage = BottomStripCoverage::LeftAndMain;
     bool collapsed = false;
     float rememberedHeight = 0.0F;
 };
 
 struct SceneWorkspaceAnchors {
-    EditorWorkspaceNodeId viewportLeaf{};
-    EditorWorkspaceNodeId mainWorkAreaRoot{};
-    std::optional<EditorWorkspaceNodeId> leftSideRoot{};
-    std::optional<EditorWorkspaceNodeId> rightSideRoot{};
+    WorkspaceNodeId viewportLeaf{};
+    WorkspaceNodeId mainWorkAreaRoot{};
+    std::optional<WorkspaceNodeId> leftSideRoot{};
+    std::optional<WorkspaceNodeId> rightSideRoot{};
     float leftSideRememberedWidth = 0.0F;
     float rightSideRememberedWidth = 0.0F;
     SceneWorkspaceBottomStrip bottomStrip{};
 };
 
 [[nodiscard]] inline auto SceneWorkspaceProductRoots(const SceneWorkspaceAnchors& anchors)
-    -> std::vector<EditorWorkspaceNodeId> {
-    std::vector<EditorWorkspaceNodeId> roots{anchors.mainWorkAreaRoot};
+    -> std::vector<WorkspaceNodeId> {
+    std::vector<WorkspaceNodeId> roots{anchors.mainWorkAreaRoot};
     if (anchors.leftSideRoot.has_value()) {
         roots.push_back(*anchors.leftSideRoot);
     }

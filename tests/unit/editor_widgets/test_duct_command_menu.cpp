@@ -74,29 +74,29 @@ struct CommandMenuFixture {
     }
 };
 
-[[nodiscard]] auto DrawMenu(duct::dgui::DguiRuntime& runtime, CommandMenuFixture& fixture,
-                            const duct::editor_widgets::DuctCommandMenuDesc& desc)
-    -> duct::Result<duct::editor_widgets::DuctCommandMenuResult> {
+[[nodiscard]] auto DrawMenu(duct::dgui::Runtime& runtime, CommandMenuFixture& fixture,
+                            const duct::editor_widgets::CommandMenuDesc& desc)
+    -> duct::Result<duct::editor_widgets::CommandMenuResult> {
     duct::dgui::test::ImGuiWindowScope window{"command menu host", 320.0F, 240.0F};
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     if (frameResult.IsErr()) {
-        return duct::Result<duct::editor_widgets::DuctCommandMenuResult>::Err(
+        return duct::Result<duct::editor_widgets::CommandMenuResult>::Err(
             std::move(frameResult).TakeError());
     }
     auto frame = std::move(frameResult).Unwrap();
-    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    auto canvasResult = duct::dgui::Canvas::Create(frame);
     if (canvasResult.IsErr()) {
-        return duct::Result<duct::editor_widgets::DuctCommandMenuResult>::Err(
+        return duct::Result<duct::editor_widgets::CommandMenuResult>::Err(
             std::move(canvasResult).TakeError());
     }
     auto canvas = std::move(canvasResult).Unwrap();
-    auto result = duct::editor_widgets::DuctCommandMenu(frame.Context(), canvas, desc);
+    auto result = duct::editor_widgets::CommandMenu(frame.Context(), canvas, desc);
     auto ended = frame.End();
     if (result.IsErr()) {
         return result;
     }
     if (ended.IsErr()) {
-        return duct::Result<duct::editor_widgets::DuctCommandMenuResult>::Err(
+        return duct::Result<duct::editor_widgets::CommandMenuResult>::Err(
             std::move(ended).TakeError());
     }
     return result;
@@ -168,20 +168,20 @@ struct CommandMenuFixture {
 } // namespace
 
 TEST(DuctCommandMenu, RejectsInvalidStaticContractsBeforeDrawing) {
-    duct::dgui::DguiCanvas inactiveCanvas;
-    const duct::dgui::DguiFrame inactiveFrame;
+    duct::dgui::Canvas inactiveCanvas;
+    const duct::dgui::Frame inactiveFrame;
     const auto& inactiveContext = inactiveFrame.Context();
-    constexpr std::array<duct::editor_widgets::DuctCommandMenuItem, 1> items{{
+    constexpr std::array<duct::editor_widgets::CommandMenuItem, 1> items{{
         {.id = "save", .label = "Save"},
     }};
 
-    auto missingId = duct::editor_widgets::DuctCommandMenu(
+    auto missingId = duct::editor_widgets::CommandMenu(
         inactiveContext, inactiveCanvas,
         {.popupId = {}, .origin = {.x = 8.0F, .y = 8.0F}, .items = items});
     ASSERT_TRUE(missingId.IsErr());
     EXPECT_EQ(missingId.GetError().Code(), duct::ErrorCode::InvalidData);
 
-    auto empty = duct::editor_widgets::DuctCommandMenu(
+    auto empty = duct::editor_widgets::CommandMenu(
         inactiveContext, inactiveCanvas,
         {.popupId = "test.command_menu", .origin = {.x = 8.0F, .y = 8.0F}, .items = {}});
     ASSERT_TRUE(empty.IsErr());
@@ -191,12 +191,12 @@ TEST(DuctCommandMenu, RejectsInvalidStaticContractsBeforeDrawing) {
 TEST(DuctCommandMenu, PopupShellUsesSurfaceChromeAndPrimaryText) {
     duct::dgui::test::ImGuiContextGuard guard(320.0F, 240.0F);
     CommandMenuFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     constexpr std::array items{
-        duct::editor_widgets::DuctCommandMenuItem{.id = "save", .label = "Save"},
-        duct::editor_widgets::DuctCommandMenuItem{.id = "open", .label = "Open"},
+        duct::editor_widgets::CommandMenuItem{.id = "save", .label = "Save"},
+        duct::editor_widgets::CommandMenuItem{.id = "open", .label = "Open"},
     };
-    const duct::editor_widgets::DuctCommandMenuDesc desc{
+    const duct::editor_widgets::CommandMenuDesc desc{
         .popupId = "test.command_menu.popup",
         .origin = {.x = 24.0F, .y = 36.0F},
         .items = items,
@@ -230,12 +230,12 @@ TEST(DuctCommandMenu, PopupShellUsesSurfaceChromeAndPrimaryText) {
 TEST(DuctCommandMenu, WidthOmitsCheckSlotWhenNoItemProjectsChecked) {
     duct::dgui::test::ImGuiContextGuard guard(320.0F, 240.0F);
     CommandMenuFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     constexpr std::array plain{
-        duct::editor_widgets::DuctCommandMenuItem{.id = "save", .label = "Reset Workspace Layout"},
+        duct::editor_widgets::CommandMenuItem{.id = "save", .label = "Reset Workspace Layout"},
     };
     constexpr std::array checked{
-        duct::editor_widgets::DuctCommandMenuItem{
+        duct::editor_widgets::CommandMenuItem{
             .id = "save", .label = "Reset Workspace Layout", .checked = true},
     };
 
@@ -263,10 +263,10 @@ TEST(DuctCommandMenu, WidthOmitsCheckSlotWhenNoItemProjectsChecked) {
 TEST(DuctCommandMenu, ShortLabelsUseFamilyMinimumOuterWidth) {
     duct::dgui::test::ImGuiContextGuard guard(320.0F, 240.0F);
     CommandMenuFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     constexpr std::array items{
-        duct::editor_widgets::DuctCommandMenuItem{.id = "save", .label = "Save"},
-        duct::editor_widgets::DuctCommandMenuItem{.id = "open", .label = "Open"},
+        duct::editor_widgets::CommandMenuItem{.id = "save", .label = "Save"},
+        duct::editor_widgets::CommandMenuItem{.id = "open", .label = "Open"},
     };
     auto opened = DrawMenu(runtime, fixture,
                            {.popupId = "test.command_menu.min_width",
@@ -283,12 +283,12 @@ TEST(DuctCommandMenu, ShortLabelsUseFamilyMinimumOuterWidth) {
 TEST(DuctCommandMenu, SeparatorAddsCompactStripWithoutActivating) {
     duct::dgui::test::ImGuiContextGuard guard(320.0F, 240.0F);
     CommandMenuFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     constexpr std::array items{
-        duct::editor_widgets::DuctCommandMenuItem{.id = "save", .label = "Save"},
-        duct::editor_widgets::DuctCommandMenuItem{
-            .kind = duct::editor_widgets::DuctCommandMenuItemKind::Separator},
-        duct::editor_widgets::DuctCommandMenuItem{.id = "quit", .label = "Quit"},
+        duct::editor_widgets::CommandMenuItem{.id = "save", .label = "Save"},
+        duct::editor_widgets::CommandMenuItem{
+            .kind = duct::editor_widgets::CommandMenuItemKind::Separator},
+        duct::editor_widgets::CommandMenuItem{.id = "quit", .label = "Quit"},
     };
     auto opened = DrawMenu(runtime, fixture,
                            {.popupId = "test.command_menu.separator",
@@ -305,13 +305,13 @@ TEST(DuctCommandMenu, SeparatorAddsCompactStripWithoutActivating) {
 TEST(DuctCommandMenu, DisabledCommandDoesNotActivate) {
     duct::dgui::test::ImGuiContextGuard guard(320.0F, 240.0F);
     CommandMenuFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     constexpr std::array items{
-        duct::editor_widgets::DuctCommandMenuItem{.id = "save", .label = "Save"},
-        duct::editor_widgets::DuctCommandMenuItem{
+        duct::editor_widgets::CommandMenuItem{.id = "save", .label = "Save"},
+        duct::editor_widgets::CommandMenuItem{
             .id = "locked", .label = "Locked", .disabled = true},
     };
-    const duct::editor_widgets::DuctCommandMenuDesc desc{
+    const duct::editor_widgets::CommandMenuDesc desc{
         .popupId = "test.command_menu.disabled",
         .origin = {.x = 24.0F, .y = 36.0F},
         .items = items,
@@ -343,24 +343,24 @@ TEST(DuctCommandMenu, DisabledCommandDoesNotActivate) {
 TEST(DuctCommandMenu, ChildPopupIsAtLeastAsWideAsParent) {
     duct::dgui::test::ImGuiContextGuard guard(640.0F, 400.0F);
     CommandMenuFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     static constexpr std::array children{
-        duct::editor_widgets::DuctCommandMenuItem{
+        duct::editor_widgets::CommandMenuItem{
             .id = "hierarchy", .label = "Hierarchy", .checked = true},
-        duct::editor_widgets::DuctCommandMenuItem{
+        duct::editor_widgets::CommandMenuItem{
             .id = "inspector", .label = "Inspector", .checked = false},
     };
     const std::array items{
-        duct::editor_widgets::DuctCommandMenuItem{
-            .kind = duct::editor_widgets::DuctCommandMenuItemKind::Group,
+        duct::editor_widgets::CommandMenuItem{
+            .kind = duct::editor_widgets::CommandMenuItemKind::Group,
             .id = "panels",
             .label = "Panels",
             .children = children,
         },
-        duct::editor_widgets::DuctCommandMenuItem{
+        duct::editor_widgets::CommandMenuItem{
             .id = "reset", .label = "Reset Workspace Layout"},
     };
-    const duct::editor_widgets::DuctCommandMenuDesc desc{
+    const duct::editor_widgets::CommandMenuDesc desc{
         .popupId = "test.command_menu.tree",
         .origin = {.x = 20.0F, .y = 30.0F},
         .items = items,
@@ -394,24 +394,24 @@ TEST(DuctCommandMenu, ChildPopupIsAtLeastAsWideAsParent) {
 TEST(DuctCommandMenu, OpenGroupRowUsesRaisedHoverNotActive) {
     duct::dgui::test::ImGuiContextGuard guard(640.0F, 400.0F);
     CommandMenuFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     static constexpr std::array children{
-        duct::editor_widgets::DuctCommandMenuItem{
+        duct::editor_widgets::CommandMenuItem{
             .id = "hierarchy", .label = "Hierarchy", .checked = true},
-        duct::editor_widgets::DuctCommandMenuItem{
+        duct::editor_widgets::CommandMenuItem{
             .id = "inspector", .label = "Inspector", .checked = false},
     };
     const std::array items{
-        duct::editor_widgets::DuctCommandMenuItem{
-            .kind = duct::editor_widgets::DuctCommandMenuItemKind::Group,
+        duct::editor_widgets::CommandMenuItem{
+            .kind = duct::editor_widgets::CommandMenuItemKind::Group,
             .id = "panels",
             .label = "Panels",
             .children = children,
         },
-        duct::editor_widgets::DuctCommandMenuItem{
+        duct::editor_widgets::CommandMenuItem{
             .id = "reset", .label = "Reset Workspace Layout"},
     };
-    const duct::editor_widgets::DuctCommandMenuDesc desc{
+    const duct::editor_widgets::CommandMenuDesc desc{
         .popupId = "test.command_menu.open_hover",
         .origin = {.x = 20.0F, .y = 30.0F},
         .items = items,
@@ -454,32 +454,32 @@ TEST(DuctCommandMenu, OpenGroupRowUsesRaisedHoverNotActive) {
 TEST(DuctCommandMenu, SwitchingRootGroupClosesPreviousChildOverlay) {
     duct::dgui::test::ImGuiContextGuard guard(640.0F, 400.0F);
     CommandMenuFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     static constexpr std::array panelChildren{
-        duct::editor_widgets::DuctCommandMenuItem{
+        duct::editor_widgets::CommandMenuItem{
             .id = "hierarchy", .label = "Hierarchy", .checked = true},
-        duct::editor_widgets::DuctCommandMenuItem{
+        duct::editor_widgets::CommandMenuItem{
             .id = "inspector", .label = "Inspector", .checked = false},
     };
     static constexpr std::array utilityChildren{
-        duct::editor_widgets::DuctCommandMenuItem{
+        duct::editor_widgets::CommandMenuItem{
             .id = "console", .label = "Console", .checked = false},
     };
     const std::array items{
-        duct::editor_widgets::DuctCommandMenuItem{
-            .kind = duct::editor_widgets::DuctCommandMenuItemKind::Group,
+        duct::editor_widgets::CommandMenuItem{
+            .kind = duct::editor_widgets::CommandMenuItemKind::Group,
             .id = "panels",
             .label = "Panels",
             .children = panelChildren,
         },
-        duct::editor_widgets::DuctCommandMenuItem{
-            .kind = duct::editor_widgets::DuctCommandMenuItemKind::Group,
+        duct::editor_widgets::CommandMenuItem{
+            .kind = duct::editor_widgets::CommandMenuItemKind::Group,
             .id = "utilities",
             .label = "Utilities",
             .children = utilityChildren,
         },
     };
-    const duct::editor_widgets::DuctCommandMenuDesc desc{
+    const duct::editor_widgets::CommandMenuDesc desc{
         .popupId = "test.command_menu.switch_group",
         .origin = {.x = 20.0F, .y = 30.0F},
         .items = items,

@@ -6,29 +6,29 @@
 #include <span>
 
 namespace duct::editor_framework {
-class EditorReflectionContext;
+class ReflectionContext;
 } // namespace duct::editor_framework
 
 namespace duct::editor {
 
-class EditorInspectorIntentDispatcher;
-class EditorInspectorProjection;
-class EditorSceneEditCoordinator;
-class EditorSceneVisualReview;
-struct EditorInspectorUiState;
+class InspectorIntentDispatcher;
+class InspectorProjection;
+class SceneEditCoordinator;
+class SceneVisualReview;
+struct InspectorUiState;
 
-struct EditorInspectorIntentRouteDesc {
-    EditorSceneVisualReview* visualReview = nullptr;
-    EditorInspectorIntentDispatcher* dispatcher = nullptr;
-    EditorInspectorUiState* state = nullptr;
-    const EditorInspectorProjection* projection = nullptr;
-    EditorSceneEditCoordinator* sceneEdit = nullptr;
-    std::span<const EditorInspectorIntent> intents{};
-    const EditorInspectorOwnerObservation* owner = nullptr;
-    const editor_framework::EditorReflectionContext* reflection = nullptr;
+struct InspectorIntentRouteDesc {
+    SceneVisualReview* visualReview = nullptr;
+    InspectorIntentDispatcher* dispatcher = nullptr;
+    InspectorUiState* state = nullptr;
+    const InspectorProjection* projection = nullptr;
+    SceneEditCoordinator* sceneEdit = nullptr;
+    std::span<const InspectorIntent> intents{};
+    const InspectorOwnerObservation* owner = nullptr;
+    const editor_framework::ReflectionContext* reflection = nullptr;
 };
 
-[[nodiscard]] auto RouteEditorInspectorIntents(const EditorInspectorIntentRouteDesc& desc)
+[[nodiscard]] auto RouteInspectorIntents(const InspectorIntentRouteDesc& desc)
     -> Result<void>;
 
 } // namespace duct::editor

@@ -10,34 +10,34 @@
 
 namespace duct::dgui {
 
-class DguiDockRuntime;
+class DockRuntime;
 
-enum class DguiDockPaneScrollOwner : std::uint8_t {
+enum class DockPaneScrollOwner : std::uint8_t {
     NativeWindow,
     PaneContent,
 };
 
-enum class DguiDockPanePresentationState : std::uint8_t {
+enum class DockPanePresentationState : std::uint8_t {
     Hidden,
     Transitioning,
     Ready,
 };
 
-struct DguiDockPaneDesc {
-    DguiDockHostId host;
-    DguiDockPaneId id;
-    std::optional<DguiDockSemanticNodeId> semanticNode{};
+struct DockPaneDesc {
+    DockHostId host;
+    DockPaneId id;
+    std::optional<DockSemanticNodeId> semanticNode{};
     std::string_view title;
     std::string_view stableWindowId;
     std::optional<ui_theme::EditorIconRole> iconRole{};
-    DguiDockPaneScrollOwner scrollOwner = DguiDockPaneScrollOwner::NativeWindow;
+    DockPaneScrollOwner scrollOwner = DockPaneScrollOwner::NativeWindow;
     bool floatingCloseButton = false;
     bool requestFocus = false;
     bool* open = nullptr;
 };
 
-struct DguiDockPaneResult {
-    DguiDockPanePresentationState presentation = DguiDockPanePresentationState::Hidden;
+struct DockPaneResult {
+    DockPanePresentationState presentation = DockPanePresentationState::Hidden;
     bool visible = false;
     bool focused = false;
     bool hovered = false;
@@ -45,33 +45,33 @@ struct DguiDockPaneResult {
     bool rawFloating = false;
     bool tabPressed = false;
     bool closeRequested = false;
-    DguiRect contentRect{};
-    DguiPlatformViewportId platformViewport{};
+    Rect contentRect{};
+    PlatformViewportId platformViewport{};
     float dpiScale = 1.0F;
 };
 
-class DguiDockPaneScope final {
+class DockPaneScope final {
   public:
-    DguiDockPaneScope() = default;
-    ~DguiDockPaneScope();
+    DockPaneScope() = default;
+    ~DockPaneScope();
 
-    DguiDockPaneScope(const DguiDockPaneScope&) = delete;
-    auto operator=(const DguiDockPaneScope&) -> DguiDockPaneScope& = delete;
-    DguiDockPaneScope(DguiDockPaneScope&& other) noexcept;
-    auto operator=(DguiDockPaneScope&& other) noexcept -> DguiDockPaneScope&;
+    DockPaneScope(const DockPaneScope&) = delete;
+    auto operator=(const DockPaneScope&) -> DockPaneScope& = delete;
+    DockPaneScope(DockPaneScope&& other) noexcept;
+    auto operator=(DockPaneScope&& other) noexcept -> DockPaneScope&;
 
     [[nodiscard]] auto IsActive() const noexcept -> bool { return active_; }
-    [[nodiscard]] auto FrameResult() const noexcept -> const DguiDockPaneResult& { return result_; }
-    [[nodiscard]] auto End() -> Result<DguiDockPaneResult>;
+    [[nodiscard]] auto FrameResult() const noexcept -> const DockPaneResult& { return result_; }
+    [[nodiscard]] auto End() -> Result<DockPaneResult>;
 
   private:
-    DguiDockRuntime* runtime_ = nullptr;
-    DguiDockPaneId pane_;
+    DockRuntime* runtime_ = nullptr;
+    DockPaneId pane_;
     std::uint64_t hostFrameSerial_ = 0;
-    DguiDockPaneResult result_{};
+    DockPaneResult result_{};
     bool active_ = false;
 
-    friend class DguiDockRuntime;
+    friend class DockRuntime;
 };
 
 } // namespace duct::dgui

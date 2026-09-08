@@ -7,7 +7,7 @@
 
 namespace duct::editor_framework {
 
-auto EditorTransaction::Begin(IEditorDocument& document, EditorTransactionDesc /*desc*/)
+auto Transaction::Begin(IDocument& document, TransactionDesc /*desc*/)
     -> Result<void> {
     if (active_) {
         return Result<void>::Err(
@@ -21,7 +21,7 @@ auto EditorTransaction::Begin(IEditorDocument& document, EditorTransactionDesc /
     return Result<void>::Ok();
 }
 
-auto EditorTransaction::Preview(std::unique_ptr<IEditorPreviewMutation> mutation) -> Result<void> {
+auto Transaction::Preview(std::unique_ptr<IPreviewMutation> mutation) -> Result<void> {
     if (!active_) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorTransaction::Preview: no active transaction",
@@ -54,7 +54,7 @@ auto EditorTransaction::Preview(std::unique_ptr<IEditorPreviewMutation> mutation
     return Result<void>::Ok();
 }
 
-auto EditorTransaction::Commit(std::unique_ptr<IEditorCommand> command) -> Result<void> {
+auto Transaction::Commit(std::unique_ptr<ICommand> command) -> Result<void> {
     if (!active_) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorTransaction::Commit: no active transaction",
@@ -93,7 +93,7 @@ auto EditorTransaction::Commit(std::unique_ptr<IEditorCommand> command) -> Resul
     return Result<void>::Ok();
 }
 
-auto EditorTransaction::Cancel() -> Result<void> {
+auto Transaction::Cancel() -> Result<void> {
     if (!active_) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorTransaction::Cancel: no active transaction",

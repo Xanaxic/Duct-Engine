@@ -6,7 +6,7 @@
 
 namespace duct::editor_widgets {
 
-struct DuctPaneTabStyle {
+struct PaneTabStyle {
     ui_theme::UiColorRole backdropRole = ui_theme::UiColorRole::SurfaceCanvas;
     ui_theme::UiFontBinding font{};
     float horizontalPadding = 0.0F;
@@ -17,9 +17,9 @@ struct DuctPaneTabStyle {
     float rounding = 0.0F;
 };
 
-[[nodiscard]] auto ResolveDuctPaneTabStyle(const ui_theme::UiThemeRuntimeTokens& tokens)
-    -> Result<DuctPaneTabStyle>;
-[[nodiscard]] auto ResolveDuctPaneTabStyle(const dgui::DguiContext& context)
-    -> Result<DuctPaneTabStyle>;
+[[nodiscard]] auto ResolvePaneTabStyle(const ui_theme::UiThemeRuntimeTokens& tokens)
+    -> Result<PaneTabStyle>;
+[[nodiscard]] auto ResolvePaneTabStyle(const dgui::Context& context)
+    -> Result<PaneTabStyle>;
 
 } // namespace duct::editor_widgets

@@ -9,13 +9,13 @@
 
 namespace duct::editor_widgets {
 
-struct DuctFeedbackBannerDesc {
-    dgui::DguiId id{};
-    dgui::DguiRect rect{};
+struct FeedbackBannerDesc {
+    dgui::Id id{};
+    dgui::Rect rect{};
     std::string_view diagnostic{};
 };
 
-[[nodiscard]] auto DuctFeedbackBanner(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                                      const DuctFeedbackBannerDesc& desc) -> Result<void>;
+[[nodiscard]] auto FeedbackBanner(const dgui::Context& context, dgui::Canvas& canvas,
+                                      const FeedbackBannerDesc& desc) -> Result<void>;
 
 } // namespace duct::editor_widgets

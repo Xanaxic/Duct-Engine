@@ -2,14 +2,14 @@
 
 namespace duct::editor {
 
-void EditorDebugDrawList::AddLine(duct::math::float3 a, duct::math::float3 b,
+void DebugDrawList::AddLine(duct::math::float3 a, duct::math::float3 b,
                                   duct::math::float4 color) {
-    EditorDebugLineVertex va;
+    DebugLineVertex va;
     va.px = a.x;
     va.py = a.y;
     va.pz = a.z;
     va.color = color;
-    EditorDebugLineVertex vb;
+    DebugLineVertex vb;
     vb.px = b.x;
     vb.py = b.y;
     vb.pz = b.z;
@@ -18,7 +18,7 @@ void EditorDebugDrawList::AddLine(duct::math::float3 a, duct::math::float3 b,
     vertices_.push_back(vb);
 }
 
-void EditorDebugDrawList::AddGridXZ(float spacingMinor, std::int32_t halfLineCount,
+void DebugDrawList::AddGridXZ(float spacingMinor, std::int32_t halfLineCount,
                                     duct::math::float4 colorMinor, duct::math::float4 colorMajor,
                                     duct::math::float4 colorAxisX, duct::math::float4 colorAxisZ) {
     if (spacingMinor <= 0.0F || halfLineCount <= 0) {
@@ -53,7 +53,7 @@ void EditorDebugDrawList::AddGridXZ(float spacingMinor, std::int32_t halfLineCou
     }
 }
 
-void EditorDebugDrawList::Clear() noexcept {
+void DebugDrawList::Clear() noexcept {
     vertices_.clear();
 }
 

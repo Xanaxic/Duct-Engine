@@ -8,24 +8,24 @@
 #include <string_view>
 
 namespace duct::dgui {
-class DguiFrame;
+class Frame;
 } // namespace duct::dgui
 
 namespace duct::editor {
 
-struct EditorDirtyDocumentDialogDesc {
-    dgui::DguiFrame* frame = nullptr;
+struct DirtyDocumentDialogDesc {
+    dgui::Frame* frame = nullptr;
     std::string_view title = "Unsaved Changes";
     std::string_view documentName{};
     std::string_view prompt{};
     std::string_view errorMessage{};
 };
 
-struct EditorDirtyDocumentDialogResult {
-    std::optional<EditorDirtyDecisionAction> action;
+struct DirtyDocumentDialogResult {
+    std::optional<DirtyDecisionAction> action;
 };
 
-[[nodiscard]] auto DrawEditorDirtyDocumentDialog(const EditorDirtyDocumentDialogDesc& desc)
-    -> Result<EditorDirtyDocumentDialogResult>;
+[[nodiscard]] auto DrawDirtyDocumentDialog(const DirtyDocumentDialogDesc& desc)
+    -> Result<DirtyDocumentDialogResult>;
 
 } // namespace duct::editor

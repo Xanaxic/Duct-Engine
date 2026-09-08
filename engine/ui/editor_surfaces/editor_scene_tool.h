@@ -6,7 +6,7 @@
 
 namespace duct::editor {
 
-enum class EditorSceneTool : std::uint8_t {
+enum class SceneTool : std::uint8_t {
     Select,
     Move,
     Rotate,
@@ -16,52 +16,52 @@ enum class EditorSceneTool : std::uint8_t {
     Create,
 };
 
-inline constexpr std::size_t kEditorSceneToolCount = 7;
+inline constexpr std::size_t kSceneToolCount = 7;
 
-[[nodiscard]] constexpr auto EditorSceneToolIndex(EditorSceneTool tool) noexcept -> std::size_t {
+[[nodiscard]] constexpr auto SceneToolIndex(SceneTool tool) noexcept -> std::size_t {
     switch (tool) {
-    case EditorSceneTool::Select:
+    case SceneTool::Select:
         return 0;
-    case EditorSceneTool::Move:
+    case SceneTool::Move:
         return 1;
-    case EditorSceneTool::Rotate:
+    case SceneTool::Rotate:
         return 2;
-    case EditorSceneTool::Scale:
+    case SceneTool::Scale:
         return 3;
-    case EditorSceneTool::Transform:
+    case SceneTool::Transform:
         return 4;
-    case EditorSceneTool::Pivot:
+    case SceneTool::Pivot:
         return 5;
-    case EditorSceneTool::Create:
+    case SceneTool::Create:
         return 6;
     }
-    return kEditorSceneToolCount;
+    return kSceneToolCount;
 }
 
-[[nodiscard]] constexpr auto EditorSceneToolFromIndex(std::size_t index) noexcept
-    -> std::optional<EditorSceneTool> {
+[[nodiscard]] constexpr auto SceneToolFromIndex(std::size_t index) noexcept
+    -> std::optional<SceneTool> {
     switch (index) {
     case 0:
-        return EditorSceneTool::Select;
+        return SceneTool::Select;
     case 1:
-        return EditorSceneTool::Move;
+        return SceneTool::Move;
     case 2:
-        return EditorSceneTool::Rotate;
+        return SceneTool::Rotate;
     case 3:
-        return EditorSceneTool::Scale;
+        return SceneTool::Scale;
     case 4:
-        return EditorSceneTool::Transform;
+        return SceneTool::Transform;
     case 5:
-        return EditorSceneTool::Pivot;
+        return SceneTool::Pivot;
     case 6:
-        return EditorSceneTool::Create;
+        return SceneTool::Create;
     default:
         return std::nullopt;
     }
 }
 
-[[nodiscard]] constexpr auto IsValidEditorSceneTool(EditorSceneTool tool) noexcept -> bool {
-    return EditorSceneToolIndex(tool) < kEditorSceneToolCount;
+[[nodiscard]] constexpr auto IsValidSceneTool(SceneTool tool) noexcept -> bool {
+    return SceneToolIndex(tool) < kSceneToolCount;
 }
 
 } // namespace duct::editor

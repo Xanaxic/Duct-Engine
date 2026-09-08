@@ -6,11 +6,11 @@
 
 namespace {
 
-using duct::dgui::DguiRect;
-using duct::editor_widgets::BuildDuctDockEmptyStateLayout;
-using duct::editor_widgets::DuctDockEmptyStateDesc;
+using duct::dgui::Rect;
+using duct::editor_widgets::BuildDockEmptyStateLayout;
+using duct::editor_widgets::DockEmptyStateDesc;
 
-[[nodiscard]] auto Contains(const DguiRect& outer, const DguiRect& inner) noexcept -> bool {
+[[nodiscard]] auto Contains(const Rect& outer, const Rect& inner) noexcept -> bool {
     return inner.min.x >= outer.min.x && inner.min.y >= outer.min.y && inner.max.x <= outer.max.x &&
            inner.max.y <= outer.max.y;
 }
@@ -18,11 +18,11 @@ using duct::editor_widgets::DuctDockEmptyStateDesc;
 } // namespace
 
 TEST(DuctDockEmptyStateLayout, RetainsTheFullPersistentCentralGeometry) {
-    const DguiRect centralRect{
+    const Rect centralRect{
         .min = {.x = 100.0F, .y = 50.0F},
         .max = {.x = 900.0F, .y = 650.0F},
     };
-    const auto layout = BuildDuctDockEmptyStateLayout(DuctDockEmptyStateDesc{
+    const auto layout = BuildDockEmptyStateLayout(DockEmptyStateDesc{
         .id = {.value = "test.empty-central"},
         .centralRect = centralRect,
     });
@@ -34,9 +34,9 @@ TEST(DuctDockEmptyStateLayout, RetainsTheFullPersistentCentralGeometry) {
     EXPECT_EQ(layout.Unwrap().centralRect.max.y, centralRect.max.y);
     EXPECT_TRUE(Contains(centralRect, layout.Unwrap().contentBounds));
     EXPECT_TRUE(Contains(centralRect, layout.Unwrap().actionRect));
-    EXPECT_EQ(std::string_view{duct::editor_widgets::kDuctDockEmptyStateTitle}, "No editor open");
-    EXPECT_EQ(std::string_view{duct::editor_widgets::kDuctDockEmptyStateDetail},
+    EXPECT_EQ(std::string_view{duct::editor_widgets::kDockEmptyStateTitle}, "No editor open");
+    EXPECT_EQ(std::string_view{duct::editor_widgets::kDockEmptyStateDetail},
               "Drop a viewport or document here");
-    EXPECT_EQ(std::string_view{duct::editor_widgets::kDuctDockEmptyStateAction},
+    EXPECT_EQ(std::string_view{duct::editor_widgets::kDockEmptyStateAction},
               "Open Scene Viewport");
 }

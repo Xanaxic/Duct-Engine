@@ -7,13 +7,13 @@
 
 namespace duct::dgui {
 
-DguiDockPaneScope::~DguiDockPaneScope() {
+DockPaneScope::~DockPaneScope() {
     if (active_ && runtime_ != nullptr) {
         runtime_->AbortPane(pane_, hostFrameSerial_);
     }
 }
 
-DguiDockPaneScope::DguiDockPaneScope(DguiDockPaneScope&& other) noexcept
+DockPaneScope::DockPaneScope(DockPaneScope&& other) noexcept
     : runtime_(other.runtime_), pane_(other.pane_), hostFrameSerial_(other.hostFrameSerial_),
       result_(other.result_), active_(other.active_) {
     other.runtime_ = nullptr;
@@ -23,7 +23,7 @@ DguiDockPaneScope::DguiDockPaneScope(DguiDockPaneScope&& other) noexcept
     other.active_ = false;
 }
 
-auto DguiDockPaneScope::operator=(DguiDockPaneScope&& other) noexcept -> DguiDockPaneScope& {
+auto DockPaneScope::operator=(DockPaneScope&& other) noexcept -> DockPaneScope& {
     if (this == &other) {
         return *this;
     }
@@ -43,10 +43,10 @@ auto DguiDockPaneScope::operator=(DguiDockPaneScope&& other) noexcept -> DguiDoc
     return *this;
 }
 
-auto DguiDockPaneScope::End() -> Result<DguiDockPaneResult> {
+auto DockPaneScope::End() -> Result<DockPaneResult> {
     if (!active_ || runtime_ == nullptr) {
-        return Result<DguiDockPaneResult>::Err(
-            ErrorCode::InvalidState, "DguiDockPaneScope::End called without an active scope",
+        return Result<DockPaneResult>::Err(
+            ErrorCode::InvalidState, "DockPaneScope::End called without an active scope",
             ErrorSubsystem::Editor);
     }
     auto ended = runtime_->EndPane(pane_, hostFrameSerial_);
@@ -60,7 +60,7 @@ auto DguiDockPaneScope::End() -> Result<DguiDockPaneResult> {
     if (ended.IsErr()) {
         return ended;
     }
-    return Result<DguiDockPaneResult>::Ok(result_);
+    return Result<DockPaneResult>::Ok(result_);
 }
 
 } // namespace duct::dgui

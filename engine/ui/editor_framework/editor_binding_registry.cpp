@@ -4,10 +4,10 @@
 
 namespace duct::editor_framework {
 
-EditorBindingRegistry::EditorBindingRegistry(const EditorActionRegistry& actions)
+BindingRegistry::BindingRegistry(const ActionRegistry& actions)
     : actions_(&actions) {}
 
-auto EditorBindingRegistry::Bind(EditorActionBindingDesc desc) -> Result<void> {
+auto BindingRegistry::Bind(ActionBindingDesc desc) -> Result<void> {
     auto idResult = actions_->Find(desc.actionName);
     if (idResult.IsErr()) {
         return duct::PropagateError(std::move(idResult).TakeError(), "EditorBindingRegistry::Bind");
@@ -28,18 +28,18 @@ auto EditorBindingRegistry::Bind(EditorActionBindingDesc desc) -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto EditorBindingRegistry::Resolve(EditorInputContext context, const InputChord& chord) const
-    -> Result<std::optional<EditorActionId>> {
+auto BindingRegistry::Resolve(InputContext context, const InputChord& chord) const
+    -> Result<std::optional<ActionId>> {
     for (const auto& binding : bindings_) {
         if (binding.context == context && binding.chord == chord) {
-            return Result<std::optional<EditorActionId>>::Ok(binding.actionId);
+            return Result<std::optional<ActionId>>::Ok(binding.actionId);
         }
     }
-    return Result<std::optional<EditorActionId>>::Ok(std::nullopt);
+    return Result<std::optional<ActionId>>::Ok(std::nullopt);
 }
 
-void EditorBindingRegistry::ForEachBinding(
-    const std::function<void(EditorActionId, EditorInputContext, const InputChord&)>& callback)
+void BindingRegistry::ForEachBinding(
+    const std::function<void(ActionId, InputContext, const InputChord&)>& callback)
     const {
     for (const auto& b : bindings_) {
         callback(b.actionId, b.context, b.chord);

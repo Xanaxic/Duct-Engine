@@ -15,21 +15,21 @@
 
 namespace duct::editor_widgets {
 
-struct DuctWorkspaceTabId {
+struct WorkspaceTabId {
     std::uint64_t value = 0;
 
     [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return value != 0; }
-    friend constexpr auto operator==(DuctWorkspaceTabId, DuctWorkspaceTabId) noexcept
+    friend constexpr auto operator==(WorkspaceTabId, WorkspaceTabId) noexcept
         -> bool = default;
 };
 
-struct DuctWorkspaceTabItemDesc {
-    DuctWorkspaceTabId id{};
+struct WorkspaceTabItemDesc {
+    WorkspaceTabId id{};
     std::string_view label{};
     bool disabled = false;
 };
 
-enum class DuctWorkspaceTabContextAction : std::uint8_t {
+enum class WorkspaceTabContextAction : std::uint8_t {
     ReturnToMainWindow,
     MoveToWindow,
     MoveToNewWindow,
@@ -37,20 +37,20 @@ enum class DuctWorkspaceTabContextAction : std::uint8_t {
     CloseWorkspace,
 };
 
-struct DuctWorkspaceTabContextActionDesc {
-    DuctWorkspaceTabContextAction action = DuctWorkspaceTabContextAction::ReturnToMainWindow;
+struct WorkspaceTabContextActionDesc {
+    WorkspaceTabContextAction action = WorkspaceTabContextAction::ReturnToMainWindow;
     std::string_view label{};
     bool enabled = true;
 };
 
-struct DuctWorkspaceTabDragVisual {
-    DuctWorkspaceTabId workspace{};
-    dgui::DguiVec2 pointer{};
+struct WorkspaceTabDragVisual {
+    WorkspaceTabId workspace{};
+    dgui::Vec2 pointer{};
     bool sourceIsThisHost = false;
     bool acceptsDrop = false;
 };
 
-struct DuctWorkspaceTabStripMetrics {
+struct WorkspaceTabStripMetrics {
     float height = 34.0F;
     float minimumTabWidth = 92.0F;
     float preferredTabWidth = 132.0F;
@@ -62,55 +62,55 @@ struct DuctWorkspaceTabStripMetrics {
     float insertionLineThickness = 2.0F;
 };
 
-struct DuctWorkspaceTabLayoutItem {
+struct WorkspaceTabLayoutItem {
     std::size_t sourceIndex = 0;
-    dgui::DguiRect rect{};
+    dgui::Rect rect{};
 };
 
-struct DuctWorkspaceTabStripLayout {
-    dgui::DguiRect stripRect{};
-    std::vector<DuctWorkspaceTabLayoutItem> visibleTabs{};
+struct WorkspaceTabStripLayout {
+    dgui::Rect stripRect{};
+    std::vector<WorkspaceTabLayoutItem> visibleTabs{};
     std::vector<std::size_t> overflowedIndices{};
-    std::optional<dgui::DguiRect> overflowButtonRect{};
-    std::optional<dgui::DguiRect> ghostPlaceholderRect{};
+    std::optional<dgui::Rect> overflowButtonRect{};
+    std::optional<dgui::Rect> ghostPlaceholderRect{};
     std::optional<std::size_t> insertionIndex{};
-    std::optional<dgui::DguiRect> insertionLineRect{};
+    std::optional<dgui::Rect> insertionLineRect{};
 };
 
-struct DuctWorkspaceTabStripDesc {
-    dgui::DguiId id{};
-    dgui::DguiRect rect{};
-    std::span<const DuctWorkspaceTabItemDesc> tabs{};
-    std::optional<DuctWorkspaceTabId> activeTab{};
-    std::optional<DuctWorkspaceTabId> contextMenuTab{};
-    std::optional<DuctWorkspaceTabDragVisual> drag{};
-    dgui::DguiInputState input{};
-    DuctWorkspaceTabStripMetrics metrics{};
+struct WorkspaceTabStripDesc {
+    dgui::Id id{};
+    dgui::Rect rect{};
+    std::span<const WorkspaceTabItemDesc> tabs{};
+    std::optional<WorkspaceTabId> activeTab{};
+    std::optional<WorkspaceTabId> contextMenuTab{};
+    std::optional<WorkspaceTabDragVisual> drag{};
+    dgui::InputState input{};
+    WorkspaceTabStripMetrics metrics{};
     std::size_t otherHostCount = 0;
     bool primaryHost = false;
     bool interactionEnabled = true;
     ui_runtime::UiLayoutScale scale;
 };
 
-struct DuctWorkspaceTabStripResult {
-    DuctWorkspaceTabStripLayout layout{};
-    std::optional<DuctWorkspaceTabId> activatedTab{};
-    std::optional<DuctWorkspaceTabId> heldTab{};
-    std::optional<DuctWorkspaceTabId> openContextMenuFor{};
-    std::optional<DuctWorkspaceTabId> contextActionWorkspace{};
-    std::optional<DuctWorkspaceTabContextAction> contextAction{};
+struct WorkspaceTabStripResult {
+    WorkspaceTabStripLayout layout{};
+    std::optional<WorkspaceTabId> activatedTab{};
+    std::optional<WorkspaceTabId> heldTab{};
+    std::optional<WorkspaceTabId> openContextMenuFor{};
+    std::optional<WorkspaceTabId> contextActionWorkspace{};
+    std::optional<WorkspaceTabContextAction> contextAction{};
     std::optional<std::size_t> dropIndex{};
     bool overflowPressed = false;
 };
 
-[[nodiscard]] auto BuildDuctWorkspaceTabStripLayout(const DuctWorkspaceTabStripDesc& desc)
-    -> Result<DuctWorkspaceTabStripLayout>;
+[[nodiscard]] auto BuildWorkspaceTabStripLayout(const WorkspaceTabStripDesc& desc)
+    -> Result<WorkspaceTabStripLayout>;
 
-[[nodiscard]] auto BuildDuctWorkspaceTabContextActions(bool primaryHost, std::size_t otherHostCount)
-    -> std::vector<DuctWorkspaceTabContextActionDesc>;
+[[nodiscard]] auto BuildWorkspaceTabContextActions(bool primaryHost, std::size_t otherHostCount)
+    -> std::vector<WorkspaceTabContextActionDesc>;
 
-[[nodiscard]] auto DuctWorkspaceTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                                         const DuctWorkspaceTabStripDesc& desc)
-    -> Result<DuctWorkspaceTabStripResult>;
+[[nodiscard]] auto WorkspaceTabStrip(const dgui::Context& context, dgui::Canvas& canvas,
+                                         const WorkspaceTabStripDesc& desc)
+    -> Result<WorkspaceTabStripResult>;
 
 } // namespace duct::editor_widgets

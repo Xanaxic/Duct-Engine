@@ -77,7 +77,7 @@ struct InspectorHeaderFixture {
 };
 
 [[nodiscard]] auto MakeDesc(const InspectorHeaderFixture& fixture)
-    -> duct::editor_widgets::DuctInspectorSectionHeaderDesc {
+    -> duct::editor_widgets::InspectorSectionHeaderDesc {
     return {
         .id = {.value = "test.inspector.transform"},
         .rect = {.min = {.x = 10.0F, .y = 20.0F}, .max = {.x = 310.0F, .y = 47.0F}},
@@ -96,29 +96,29 @@ struct InspectorHeaderFixture {
     };
 }
 
-[[nodiscard]] auto DrawHeader(duct::dgui::DguiRuntime& runtime, InspectorHeaderFixture& fixture,
-                              const duct::editor_widgets::DuctInspectorSectionHeaderDesc& desc)
-    -> duct::Result<duct::editor_widgets::DuctInspectorSectionHeaderResult> {
+[[nodiscard]] auto DrawHeader(duct::dgui::Runtime& runtime, InspectorHeaderFixture& fixture,
+                              const duct::editor_widgets::InspectorSectionHeaderDesc& desc)
+    -> duct::Result<duct::editor_widgets::InspectorSectionHeaderResult> {
     duct::dgui::test::ImGuiWindowScope window{"inspector header", 340.0F, 200.0F};
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     if (frameResult.IsErr()) {
-        return duct::Result<duct::editor_widgets::DuctInspectorSectionHeaderResult>::Err(
+        return duct::Result<duct::editor_widgets::InspectorSectionHeaderResult>::Err(
             std::move(frameResult).TakeError());
     }
     auto frame = std::move(frameResult).Unwrap();
-    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    auto canvasResult = duct::dgui::Canvas::Create(frame);
     if (canvasResult.IsErr()) {
-        return duct::Result<duct::editor_widgets::DuctInspectorSectionHeaderResult>::Err(
+        return duct::Result<duct::editor_widgets::InspectorSectionHeaderResult>::Err(
             std::move(canvasResult).TakeError());
     }
     auto canvas = std::move(canvasResult).Unwrap();
-    auto result = duct::editor_widgets::DrawDuctInspectorSectionHeader(canvas, desc);
+    auto result = duct::editor_widgets::DrawInspectorSectionHeader(canvas, desc);
     auto ended = frame.End();
     if (result.IsErr()) {
         return result;
     }
     if (ended.IsErr()) {
-        return duct::Result<duct::editor_widgets::DuctInspectorSectionHeaderResult>::Err(
+        return duct::Result<duct::editor_widgets::InspectorSectionHeaderResult>::Err(
             std::move(ended).TakeError());
     }
     return result;
@@ -130,9 +130,9 @@ TEST(DuctInspectorSectionHeader, AcceptsFiniteZeroWidthGeometryWithoutDrawing) {
     InspectorHeaderFixture fixture;
     auto desc = MakeDesc(fixture);
     desc.rect.max.x = desc.rect.min.x;
-    duct::dgui::DguiCanvas inactiveCanvas;
+    duct::dgui::Canvas inactiveCanvas;
 
-    const auto result = duct::editor_widgets::DrawDuctInspectorSectionHeader(inactiveCanvas, desc);
+    const auto result = duct::editor_widgets::DrawInspectorSectionHeader(inactiveCanvas, desc);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_FALSE(result.Unwrap().hovered);
@@ -144,9 +144,9 @@ TEST(DuctInspectorSectionHeader, RejectsReversedGeometryBeforeDrawing) {
     InspectorHeaderFixture fixture;
     auto desc = MakeDesc(fixture);
     desc.rect.max.x = desc.rect.min.x - 1.0F;
-    duct::dgui::DguiCanvas inactiveCanvas;
+    duct::dgui::Canvas inactiveCanvas;
 
-    const auto result = duct::editor_widgets::DrawDuctInspectorSectionHeader(inactiveCanvas, desc);
+    const auto result = duct::editor_widgets::DrawInspectorSectionHeader(inactiveCanvas, desc);
 
     EXPECT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
@@ -155,7 +155,7 @@ TEST(DuctInspectorSectionHeader, RejectsReversedGeometryBeforeDrawing) {
 TEST(DuctInspectorSectionHeader, ReturnsToggleIntentWithoutOwningExpandedState) {
     duct::dgui::test::ImGuiContextGuard guard(340.0F, 200.0F);
     InspectorHeaderFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
 
     const auto desc = MakeDesc(fixture);
     ASSERT_TRUE(DrawHeader(runtime, fixture, desc).IsOk());
@@ -173,7 +173,7 @@ TEST(DuctInspectorSectionHeader, ReturnsToggleIntentWithoutOwningExpandedState) 
 TEST(DuctInspectorSectionHeader, TouchingInteractionClipDoesNotSubmitAnEmptyHitTarget) {
     duct::dgui::test::ImGuiContextGuard guard(340.0F, 200.0F);
     InspectorHeaderFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     auto desc = MakeDesc(fixture);
     desc.interactionClip.min.y = desc.rect.max.y;
 

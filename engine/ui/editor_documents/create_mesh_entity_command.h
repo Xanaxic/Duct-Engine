@@ -21,13 +21,13 @@ struct CreateMeshEntityDesc {
     core::AssetId materialAssetId{};
 };
 
-class CreateMeshEntityCommand final : public editor_framework::IEditorCommand {
+class CreateMeshEntityCommand final : public editor_framework::ICommand {
   public:
     [[nodiscard]] static auto Create(CreateMeshEntityDesc desc)
         -> Result<std::unique_ptr<CreateMeshEntityCommand>>;
 
-    auto Apply(editor_framework::IEditorCommandContext& ctx) -> Result<void> override;
-    auto Revert(editor_framework::IEditorCommandContext& ctx) -> Result<void> override;
+    auto Apply(editor_framework::ICommandContext& ctx) -> Result<void> override;
+    auto Revert(editor_framework::ICommandContext& ctx) -> Result<void> override;
     [[nodiscard]] auto Label() const -> std::string_view override;
 
     [[nodiscard]] auto EntityId() const noexcept -> core::SceneEntityId { return entityId_; }

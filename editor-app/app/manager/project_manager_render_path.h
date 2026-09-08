@@ -14,7 +14,7 @@
 
 namespace duct::editor {
 
-class EditorSettingsSession;
+class SettingsSession;
 
 namespace detail {
 
@@ -44,7 +44,7 @@ struct ProjectManagerRenderPathDesc {
     std::optional<ProjectManagerVisualTarget> visualPreviewTarget;
     ProjectManagerLaunchRequestSink* launchRequestSink = nullptr;
     platform::WindowChromeMode windowChromeMode = platform::WindowChromeMode::NativeDecorated;
-    EditorSettingsSession* settings = nullptr;
+    SettingsSession* settings = nullptr;
 };
 
 class ProjectManagerRenderPath final : public app::IRenderPath,

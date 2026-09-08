@@ -40,10 +40,10 @@ constexpr log::Category kLogCategory{"SceneDocument"};
 // SceneDocument private ctor
 // -----------------------------------------------------------------------------
 
-SceneDocument::SceneDocument(editor_framework::EditorDocumentId id, std::string displayName,
+SceneDocument::SceneDocument(editor_framework::DocumentId id, std::string displayName,
                              std::filesystem::path absoluteSavePath, scene::SceneWorld& world,
                              const scene::SceneSerializer& serializer,
-                             editor_framework::EditorCommandStack& commandStack,
+                             editor_framework::CommandStack& commandStack,
                              bool requiresInitialSave)
     : id_(std::move(id)), displayName_(std::move(displayName)),
       absoluteSavePath_(std::move(absoluteSavePath)), world_(&world), serializer_(&serializer),
@@ -56,16 +56,16 @@ SceneDocument::SceneDocument(editor_framework::EditorDocumentId id, std::string 
 
 auto SceneDocument::Create(std::string projectRelativePath, std::filesystem::path absoluteSavePath,
                            scene::SceneWorld& world, const scene::SceneSerializer& serializer,
-                           editor_framework::EditorCommandStack& commandStack,
+                           editor_framework::CommandStack& commandStack,
                            bool requiresInitialSave) -> Result<std::unique_ptr<SceneDocument>> {
     // Validate the path before building the id.
-    if (auto valid = editor_framework::EditorDocumentId::ValidateRelativePath(projectRelativePath);
+    if (auto valid = editor_framework::DocumentId::ValidateRelativePath(projectRelativePath);
         valid.IsErr()) {
         return duct::PropagateError(std::move(valid).TakeError(), "SceneDocument::Create");
     }
 
-    auto id = editor_framework::EditorDocumentId::FromRelativePath(
-        editor_framework::EditorDocumentType::Scene, projectRelativePath);
+    auto id = editor_framework::DocumentId::FromRelativePath(
+        editor_framework::DocumentType::Scene, projectRelativePath);
 
     std::string displayName = ExtractDisplayName(projectRelativePath);
     auto doc = std::unique_ptr<SceneDocument>(
@@ -75,7 +75,7 @@ auto SceneDocument::Create(std::string projectRelativePath, std::filesystem::pat
 }
 
 // -----------------------------------------------------------------------------
-// IEditorDocument overrides
+// IDocument overrides
 // -----------------------------------------------------------------------------
 
 auto SceneDocument::SourcePath() const noexcept -> std::optional<std::filesystem::path> {

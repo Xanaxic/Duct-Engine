@@ -1235,7 +1235,7 @@ auto MultiWindowLabRenderPath::BeginRenderFrame(app::EngineContext& engine) -> R
 
 auto MultiWindowLabRenderPath::BindFrameResourceContext(app::RenderFrameResourceContext context)
     -> Result<void> {
-    auto valid = app::ValidateRenderFrameResourceBinding(app::FrameResourceBindingDesc{
+    auto valid = app::ValidateFrameResourceBinding(app::FrameResourceBindingDesc{
         .ownerName = "MultiWindowLab",
         .activeToken = impl_->activeToken.has_value() ? &*impl_->activeToken : nullptr,
         .expectedFramesInFlight = kFramesInFlight,

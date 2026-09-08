@@ -15,7 +15,7 @@ namespace duct::editor {
 
 namespace {
 
-class SceneEntityTransformPreviewMutation final : public editor_framework::IEditorPreviewMutation {
+class SceneEntityTransformPreviewMutation final : public editor_framework::IPreviewMutation {
   public:
     SceneEntityTransformPreviewMutation(scene::SceneWorld& world, core::SceneEntityId entityId,
                                         const scene::Transform& before,
@@ -43,65 +43,65 @@ class SceneEntityTransformPreviewMutation final : public editor_framework::IEdit
     scene::Transform preview_{};
 };
 
-[[nodiscard]] auto CancelContext(EditorInteractionCancelReason reason) -> const char* {
+[[nodiscard]] auto CancelContext(InteractionCancelReason reason) -> const char* {
     switch (reason) {
-    case EditorInteractionCancelReason::Escape:
-        return "EditorSceneInteractionSession cancelled the interaction by Escape";
-    case EditorInteractionCancelReason::PointerLeftControl:
-        return "EditorSceneInteractionSession cancelled the interaction because the pointer left "
+    case InteractionCancelReason::Escape:
+        return "SceneInteractionSession cancelled the interaction by Escape";
+    case InteractionCancelReason::PointerLeftControl:
+        return "SceneInteractionSession cancelled the interaction because the pointer left "
                "the control";
-    case EditorInteractionCancelReason::PointerCaptureLost:
-        return "EditorSceneInteractionSession cancelled the interaction after pointer capture loss";
-    case EditorInteractionCancelReason::ViewportFocusLost:
-        return "EditorSceneInteractionSession cancelled the interaction after viewport focus loss";
-    case EditorInteractionCancelReason::WindowFocusLost:
-        return "EditorSceneInteractionSession cancelled the interaction after window focus loss";
-    case EditorInteractionCancelReason::SelectionChanging:
-        return "EditorSceneInteractionSession cancelled the interaction because selection is "
+    case InteractionCancelReason::PointerCaptureLost:
+        return "SceneInteractionSession cancelled the interaction after pointer capture loss";
+    case InteractionCancelReason::ViewportFocusLost:
+        return "SceneInteractionSession cancelled the interaction after viewport focus loss";
+    case InteractionCancelReason::WindowFocusLost:
+        return "SceneInteractionSession cancelled the interaction after window focus loss";
+    case InteractionCancelReason::SelectionChanging:
+        return "SceneInteractionSession cancelled the interaction because selection is "
                "changing";
-    case EditorInteractionCancelReason::ToolChanging:
-        return "EditorSceneInteractionSession cancelled the interaction because the tool is "
+    case InteractionCancelReason::ToolChanging:
+        return "SceneInteractionSession cancelled the interaction because the tool is "
                "changing";
-    case EditorInteractionCancelReason::DocumentChanging:
-        return "EditorSceneInteractionSession cancelled the interaction because the document is "
+    case InteractionCancelReason::DocumentChanging:
+        return "SceneInteractionSession cancelled the interaction because the document is "
                "changing";
-    case EditorInteractionCancelReason::ModalOpening:
-        return "EditorSceneInteractionSession cancelled the interaction because a modal is opening";
-    case EditorInteractionCancelReason::FrameAborted:
-        return "EditorSceneInteractionSession cancelled the interaction because the frame aborted";
-    case EditorInteractionCancelReason::OwnerNotObserved:
-        return "EditorSceneInteractionSession cancelled the interaction because the owner was not "
+    case InteractionCancelReason::ModalOpening:
+        return "SceneInteractionSession cancelled the interaction because a modal is opening";
+    case InteractionCancelReason::FrameAborted:
+        return "SceneInteractionSession cancelled the interaction because the frame aborted";
+    case InteractionCancelReason::OwnerNotObserved:
+        return "SceneInteractionSession cancelled the interaction because the owner was not "
                "observed";
-    case EditorInteractionCancelReason::TargetInvalidated:
-        return "EditorSceneInteractionSession cancelled the interaction because the target is "
+    case InteractionCancelReason::TargetInvalidated:
+        return "SceneInteractionSession cancelled the interaction because the target is "
                "invalid";
-    case EditorInteractionCancelReason::PreviewFailed:
-        return "EditorSceneInteractionSession cancelled the interaction because the edit failed";
+    case InteractionCancelReason::PreviewFailed:
+        return "SceneInteractionSession cancelled the interaction because the edit failed";
     }
-    return "EditorSceneInteractionSession cancelled the interaction";
+    return "SceneInteractionSession cancelled the interaction";
 }
 
 } // namespace
 
-auto EditorSceneInteractionSession::Kind() const noexcept -> EditorInteractionKind {
+auto SceneInteractionSession::Kind() const noexcept -> InteractionKind {
     if (gizmo_.has_value()) {
-        return EditorInteractionKind::GizmoTransform;
+        return InteractionKind::GizmoTransform;
     }
     if (inspector_.has_value()) {
-        return EditorInteractionKind::InspectorProperty;
+        return InteractionKind::InspectorProperty;
     }
-    return EditorInteractionKind::None;
+    return InteractionKind::None;
 }
 
-auto EditorSceneInteractionSession::IsActive() const noexcept -> bool {
+auto SceneInteractionSession::IsActive() const noexcept -> bool {
     return HasActiveGesture();
 }
 
-auto EditorSceneInteractionSession::HasActiveGesture() const noexcept -> bool {
+auto SceneInteractionSession::HasActiveGesture() const noexcept -> bool {
     return gizmo_.has_value() || inspector_.has_value();
 }
 
-auto EditorSceneInteractionSession::Identity() const noexcept -> const EditorInteractionIdentity* {
+auto SceneInteractionSession::Identity() const noexcept -> const InteractionIdentity* {
     if (gizmo_.has_value()) {
         return &gizmo_->identity;
     }
@@ -111,68 +111,68 @@ auto EditorSceneInteractionSession::Identity() const noexcept -> const EditorInt
     return nullptr;
 }
 
-auto EditorSceneInteractionSession::OwnerObservedThisFrame() const noexcept -> bool {
+auto SceneInteractionSession::OwnerObservedThisFrame() const noexcept -> bool {
     return observedThisFrame_;
 }
 
-auto EditorSceneInteractionSession::GizmoBefore() const noexcept -> const scene::Transform* {
+auto SceneInteractionSession::GizmoBefore() const noexcept -> const scene::Transform* {
     return gizmo_.has_value() ? &gizmo_->before : nullptr;
 }
 
-auto EditorSceneInteractionSession::GizmoOperation() const noexcept
-    -> const editor_widgets::EditorGizmoOperation* {
+auto SceneInteractionSession::GizmoOperation() const noexcept
+    -> const editor_widgets::GizmoOperation* {
     return gizmo_.has_value() ? &gizmo_->operation : nullptr;
 }
 
-auto EditorSceneInteractionSession::InspectorKey() const noexcept -> const EditorUiKey* {
+auto SceneInteractionSession::InspectorKey() const noexcept -> const UiKey* {
     return inspector_.has_value() ? &inspector_->key : nullptr;
 }
 
-auto EditorSceneInteractionSession::InspectorAddress() const noexcept
-    -> const EditorInspectorPropertyAddress* {
+auto SceneInteractionSession::InspectorAddress() const noexcept
+    -> const InspectorPropertyAddress* {
     return inspector_.has_value() ? &inspector_->address : nullptr;
 }
 
-auto EditorSceneInteractionSession::AwaitingPointerRelease() const noexcept -> bool {
+auto SceneInteractionSession::AwaitingPointerRelease() const noexcept -> bool {
     return awaitingPointerRelease_;
 }
 
-void EditorSceneInteractionSession::ResetHeartbeat() noexcept {
+void SceneInteractionSession::ResetHeartbeat() noexcept {
     observedThisFrame_ = false;
 }
 
-void EditorSceneInteractionSession::ObserveOwner() noexcept {
+void SceneInteractionSession::ObserveOwner() noexcept {
     observedThisFrame_ = true;
 }
 
-void EditorSceneInteractionSession::NotePointerReleased() noexcept {
+void SceneInteractionSession::NotePointerReleased() noexcept {
     awaitingPointerRelease_ = false;
 }
 
-auto EditorSceneInteractionSession::BeginGizmo(EditorInteractionIdentity identity,
-                                               editor_widgets::EditorGizmoOperation operation,
+auto SceneInteractionSession::BeginGizmo(InteractionIdentity identity,
+                                               editor_widgets::GizmoOperation operation,
                                                scene::Transform before,
-                                               editor_framework::IEditorDocument& document)
+                                               editor_framework::IDocument& document)
     -> Result<void> {
     if (HasActiveGesture()) {
         return Result<void>::Err(ErrorCode::InvalidState,
-                                 "EditorSceneInteractionSession already has an active interaction",
+                                 "SceneInteractionSession already has an active interaction",
                                  ErrorSubsystem::Editor);
     }
     if (awaitingPointerRelease_) {
         return Result<void>::Err(
             ErrorCode::InvalidState,
-            "EditorSceneInteractionSession cannot begin a gizmo until the pointer is released",
+            "SceneInteractionSession cannot begin a gizmo until the pointer is released",
             ErrorSubsystem::Editor);
     }
     if (identity.entityId.IsNull()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorSceneInteractionSession cannot begin a gizmo without a "
+                                 "SceneInteractionSession cannot begin a gizmo without a "
                                  "SceneEntityId",
                                  ErrorSubsystem::Editor);
     }
 
-    EditorGizmoInteractionState state;
+    GizmoInteractionState state;
     if (identity.leaseId == 0) {
         identity.leaseId = nextLeaseId_++;
     }
@@ -188,12 +188,12 @@ auto EditorSceneInteractionSession::BeginGizmo(EditorInteractionIdentity identit
     return Result<void>::Ok();
 }
 
-auto EditorSceneInteractionSession::PreviewGizmo(scene::SceneWorld& world,
+auto SceneInteractionSession::PreviewGizmo(scene::SceneWorld& world,
                                                  const scene::Transform& candidate)
     -> Result<void> {
     if (!gizmo_.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState,
-                                 "EditorSceneInteractionSession has no active gizmo to preview",
+                                 "SceneInteractionSession has no active gizmo to preview",
                                  ErrorSubsystem::Editor);
     }
     auto previewed =
@@ -207,10 +207,10 @@ auto EditorSceneInteractionSession::PreviewGizmo(scene::SceneWorld& world,
     return Result<void>::Ok();
 }
 
-auto EditorSceneInteractionSession::CommitGizmo(const scene::Transform& after) -> Result<void> {
+auto SceneInteractionSession::CommitGizmo(const scene::Transform& after) -> Result<void> {
     if (!gizmo_.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState,
-                                 "EditorSceneInteractionSession has no active gizmo to commit",
+                                 "SceneInteractionSession has no active gizmo to commit",
                                  ErrorSubsystem::Editor);
     }
     auto command = std::make_unique<editor_documents::SetTransformCommand>(
@@ -220,30 +220,30 @@ auto EditorSceneInteractionSession::CommitGizmo(const scene::Transform& after) -
     awaitingPointerRelease_ = false;
     if (committed.IsErr()) {
         return Result<void>::Err(std::move(committed).TakeError().WithContext(
-            "EditorSceneInteractionSession failed to commit the gizmo transform"));
+            "SceneInteractionSession failed to commit the gizmo transform"));
     }
     return Result<void>::Ok();
 }
 
-auto EditorSceneInteractionSession::BeginInspector(EditorInteractionIdentity identity,
-                                                   EditorUiKey key,
-                                                   EditorInspectorPropertyAddress address,
-                                                   editor_framework::IEditorDocument& document)
+auto SceneInteractionSession::BeginInspector(InteractionIdentity identity,
+                                                   UiKey key,
+                                                   InspectorPropertyAddress address,
+                                                   editor_framework::IDocument& document)
     -> Result<void> {
     if (HasActiveGesture()) {
         return Result<void>::Err(ErrorCode::InvalidState,
-                                 "EditorSceneInteractionSession already has an active interaction",
+                                 "SceneInteractionSession already has an active interaction",
                                  ErrorSubsystem::Editor);
     }
     if (!key.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorSceneInteractionSession cannot begin an Inspector edit "
+                                 "SceneInteractionSession cannot begin an Inspector edit "
                                  "without a property key",
                                  ErrorSubsystem::Editor);
     }
     if (identity.entityId.IsNull() || address.entity.IsNull()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorSceneInteractionSession cannot begin an Inspector edit "
+                                 "SceneInteractionSession cannot begin an Inspector edit "
                                  "without a SceneEntityId",
                                  ErrorSubsystem::Editor);
     }
@@ -254,10 +254,10 @@ auto EditorSceneInteractionSession::BeginInspector(EditorInteractionIdentity ide
     if (nextMergeGestureId_ == 0) {
         nextMergeGestureId_ = 1;
     }
-    const editor_framework::EditorCommandMergeKey mergeKey{.gestureId = nextMergeGestureId_++};
+    const editor_framework::CommandMergeKey mergeKey{.gestureId = nextMergeGestureId_++};
     DUCT_TRY(document.CommandStack().BeginMergeGesture(mergeKey));
 
-    inspector_ = EditorInspectorInteractionState{
+    inspector_ = InspectorInteractionState{
         .identity = identity,
         .key = key,
         .address = std::move(address),
@@ -267,11 +267,11 @@ auto EditorSceneInteractionSession::BeginInspector(EditorInteractionIdentity ide
     return Result<void>::Ok();
 }
 
-auto EditorSceneInteractionSession::UpdateInspector(
-    std::unique_ptr<editor_framework::IEditorCommand> command) -> Result<void> {
+auto SceneInteractionSession::UpdateInspector(
+    std::unique_ptr<editor_framework::ICommand> command) -> Result<void> {
     if (!inspector_.has_value() || inspector_->document == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidState,
-                                 "EditorSceneInteractionSession has no active Inspector edit",
+                                 "SceneInteractionSession has no active Inspector edit",
                                  ErrorSubsystem::Editor);
     }
     auto executed = inspector_->document->CommandStack().Execute(
@@ -283,10 +283,10 @@ auto EditorSceneInteractionSession::UpdateInspector(
     return Result<void>::Ok();
 }
 
-auto EditorSceneInteractionSession::CommitInspector() -> Result<void> {
+auto SceneInteractionSession::CommitInspector() -> Result<void> {
     if (!inspector_.has_value() || inspector_->document == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidState,
-                                 "EditorSceneInteractionSession has no active Inspector edit to "
+                                 "SceneInteractionSession has no active Inspector edit to "
                                  "commit",
                                  ErrorSubsystem::Editor);
     }
@@ -296,7 +296,7 @@ auto EditorSceneInteractionSession::CommitInspector() -> Result<void> {
     return document->CommandStack().CommitMergeGesture(mergeKey);
 }
 
-auto EditorSceneInteractionSession::FinishWithoutCommand() -> Result<void> {
+auto SceneInteractionSession::FinishWithoutCommand() -> Result<void> {
     if (inspector_.has_value()) {
         return CommitInspector();
     }
@@ -304,7 +304,7 @@ auto EditorSceneInteractionSession::FinishWithoutCommand() -> Result<void> {
     return ReleaseGizmo();
 }
 
-auto EditorSceneInteractionSession::Cancel(EditorInteractionCancelReason reason) -> Result<void> {
+auto SceneInteractionSession::Cancel(InteractionCancelReason reason) -> Result<void> {
     if (inspector_.has_value()) {
         auto released = ReleaseInspector();
         if (released.IsErr()) {
@@ -325,7 +325,7 @@ auto EditorSceneInteractionSession::Cancel(EditorInteractionCancelReason reason)
     return Result<void>::Ok();
 }
 
-auto EditorSceneInteractionSession::ReleaseGizmo() -> Result<void> {
+auto SceneInteractionSession::ReleaseGizmo() -> Result<void> {
     if (!gizmo_.has_value()) {
         return Result<void>::Ok();
     }
@@ -340,7 +340,7 @@ auto EditorSceneInteractionSession::ReleaseGizmo() -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto EditorSceneInteractionSession::ReleaseInspector() -> Result<void> {
+auto SceneInteractionSession::ReleaseInspector() -> Result<void> {
     if (!inspector_.has_value()) {
         return Result<void>::Ok();
     }

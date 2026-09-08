@@ -20,7 +20,7 @@ using duct::ecs::EntityHandle;
 using duct::editor_documents::ReparentEntityCommand;
 using duct::editor_documents::SceneCommandContext;
 using duct::editor_documents::SceneDocument;
-using duct::editor_framework::EditorCommandStack;
+using duct::editor_framework::CommandStack;
 
 void ExpectChildren(const duct::scene::SceneWorld& world, EntityHandle parent,
                     std::initializer_list<EntityHandle> expected) {
@@ -37,7 +37,7 @@ TEST(ReparentEntityCommand, UndoRedoRestoresParentAndSiblingOrder) {
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
     SceneCommandContext context{sceneWorld};
-    EditorCommandStack stack;
+    CommandStack stack;
     const auto oldParent = sceneWorld.CreateEntity().Unwrap();
     const auto newParent = sceneWorld.CreateEntity().Unwrap();
     const auto first = sceneWorld.CreateEntity().Unwrap();
@@ -71,7 +71,7 @@ TEST(ReparentEntityCommand, ClearParentUndoRestoresOriginalSiblingIndex) {
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
     SceneCommandContext context{sceneWorld};
-    EditorCommandStack stack;
+    CommandStack stack;
     const auto parent = sceneWorld.CreateEntity().Unwrap();
     const auto first = sceneWorld.CreateEntity().Unwrap();
     const auto moved = sceneWorld.CreateEntity().Unwrap();
@@ -101,7 +101,7 @@ TEST(ReparentEntityCommand, CycleFailureLeavesWorldAndHistoryUnchanged) {
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
     SceneCommandContext context{sceneWorld};
-    EditorCommandStack stack;
+    CommandStack stack;
     const auto grandparent = sceneWorld.CreateEntity().Unwrap();
     const auto parent = sceneWorld.CreateEntity().Unwrap();
     const auto child = sceneWorld.CreateEntity().Unwrap();
@@ -129,7 +129,7 @@ TEST(ReparentEntityCommand, StaleDestinationFailsBeforeMutation) {
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
     SceneCommandContext context{sceneWorld};
-    EditorCommandStack stack;
+    CommandStack stack;
     const auto oldParent = sceneWorld.CreateEntity().Unwrap();
     const auto destination = sceneWorld.CreateEntity().Unwrap();
     const auto child = sceneWorld.CreateEntity().Unwrap();
@@ -152,7 +152,7 @@ TEST(ReparentEntityCommand, StaleChildFailsWithoutMutatingDestinationOrHistory) 
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
     SceneCommandContext context{sceneWorld};
-    EditorCommandStack stack;
+    CommandStack stack;
     const auto oldParent = sceneWorld.CreateEntity().Unwrap();
     const auto destination = sceneWorld.CreateEntity().Unwrap();
     const auto child = sceneWorld.CreateEntity().Unwrap();
@@ -188,9 +188,9 @@ TEST(ReparentEntityCommand, CreatingNoOpCommandReturnsExplicitError) {
 TEST(ReparentEntityCommand, SceneDocumentDirtyAndPersistenceFollowCommandHistory) {
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
-    auto reflection = duct::editor_framework::EditorReflectionContext::Create().Unwrap();
+    auto reflection = duct::editor_framework::ReflectionContext::Create().Unwrap();
     duct::scene::SceneSerializer serializer{reflection.Types()};
-    EditorCommandStack stack;
+    CommandStack stack;
     const auto parent = sceneWorld.CreateEntity().Unwrap();
     const auto child = sceneWorld.CreateEntity().Unwrap();
     const auto savePath =

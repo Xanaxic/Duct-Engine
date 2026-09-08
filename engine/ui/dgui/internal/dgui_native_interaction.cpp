@@ -5,9 +5,9 @@
 namespace duct::dgui::detail {
 
 auto CaptureNativeInteraction(bool pressed, bool edited, bool disabled) noexcept
-    -> DguiInteractionResult {
+    -> InteractionResult {
     const bool hovered = !disabled && ImGui::IsItemHovered();
-    return DguiInteractionResult{
+    return InteractionResult{
         .pressed = !disabled && pressed,
         .contextPressed = hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right),
         .doublePressed = hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left),
@@ -21,20 +21,20 @@ auto CaptureNativeInteraction(bool pressed, bool edited, bool disabled) noexcept
 }
 
 auto CaptureActivatedNativeInteraction(bool edited, bool disabled) noexcept
-    -> DguiInteractionResult {
+    -> InteractionResult {
     return CaptureNativeInteraction(ImGui::IsItemActivated(), edited, disabled);
 }
 
 auto SubmitNativeInvisibleButton(const char* nativeId, float width, float height,
-                                 bool disabled) noexcept -> DguiInteractionResult {
+                                 bool disabled) noexcept -> InteractionResult {
     const bool pressed = ImGui::InvisibleButton(nativeId, ImVec2{width, height});
     return CaptureNativeInteraction(pressed, false, disabled);
 }
 
 auto CaptureNativePointerInteraction(bool hovered, bool disabled) noexcept
-    -> DguiInteractionResult {
+    -> InteractionResult {
     const bool enabledHover = !disabled && hovered;
-    return DguiInteractionResult{
+    return InteractionResult{
         .pressed = enabledHover && ImGui::IsMouseClicked(ImGuiMouseButton_Left),
         .contextPressed = enabledHover && ImGui::IsMouseClicked(ImGuiMouseButton_Right),
         .doublePressed = enabledHover && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left),

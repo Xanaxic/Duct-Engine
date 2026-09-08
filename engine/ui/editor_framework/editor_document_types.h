@@ -8,7 +8,7 @@ namespace duct::editor_framework {
 ///
 /// Each type owns its command boundary: a SceneDocument mutation is applied
 /// through SceneCommandContext, a MaterialDocument through its own context, etc.
-enum class EditorDocumentType {
+enum class DocumentType {
     Scene,
     Material,
     Blueprint,

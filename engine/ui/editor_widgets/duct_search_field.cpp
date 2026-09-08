@@ -45,22 +45,22 @@ struct SearchRecipe {
 
 struct ResolvedSearchStyle {
     ui_theme::UiFontBinding font{};
-    dgui::DguiColor inset = 0;
-    dgui::DguiColor search = 0;
-    dgui::DguiColor border = 0;
-    dgui::DguiColor text = 0;
-    dgui::DguiColor muted = 0;
-    dgui::DguiColor accent = 0;
-    dgui::DguiColor overlay = 0;
+    dgui::Color inset = 0;
+    dgui::Color search = 0;
+    dgui::Color border = 0;
+    dgui::Color text = 0;
+    dgui::Color muted = 0;
+    dgui::Color accent = 0;
+    dgui::Color overlay = 0;
 };
 
-[[nodiscard]] auto Scale(const DuctSearchFieldDesc& desc, float value) noexcept -> float {
+[[nodiscard]] auto Scale(const SearchFieldDesc& desc, float value) noexcept -> float {
     return value * desc.scale.Value();
 }
 
-[[nodiscard]] auto RecipeFor(DuctSearchFieldKind kind) noexcept -> SearchRecipe {
+[[nodiscard]] auto RecipeFor(SearchFieldKind kind) noexcept -> SearchRecipe {
     switch (kind) {
-    case DuctSearchFieldKind::Hierarchy:
+    case SearchFieldKind::Hierarchy:
         return {
             .canvasHint = true,
             .iconSize = kHierarchyIconSize,
@@ -68,19 +68,19 @@ struct ResolvedSearchStyle {
             .iconOriginY = 4.0F,
             .inputPadY = kHierarchyPadY,
         };
-    case DuctSearchFieldKind::AssetBrowser:
+    case SearchFieldKind::AssetBrowser:
         return {
             .canvasHint = true,
             .focusLine = true,
             .inputPadY = kAssetPadY,
         };
-    case DuctSearchFieldKind::WorkTray:
+    case SearchFieldKind::WorkTray:
         return {
             .insetInput = true,
             .nativePlaceholder = true,
             .inputPadX = 4.0F,
         };
-    case DuctSearchFieldKind::ProjectManager:
+    case SearchFieldKind::ProjectManager:
         return {
             .filledChrome = true,
             .nativePlaceholder = true,
@@ -94,67 +94,67 @@ struct ResolvedSearchStyle {
     return {};
 }
 
-[[nodiscard]] auto UsesDynamicValue(DuctSearchFieldKind kind) noexcept -> bool {
-    return kind != DuctSearchFieldKind::ProjectManager;
+[[nodiscard]] auto UsesDynamicValue(SearchFieldKind kind) noexcept -> bool {
+    return kind != SearchFieldKind::ProjectManager;
 }
 
-[[nodiscard]] auto ValidateDesc(const DuctSearchFieldDesc& desc) -> Result<void> {
+[[nodiscard]] auto ValidateDesc(const SearchFieldDesc& desc) -> Result<void> {
     if (!desc.id.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctSearchField requires a stable control id",
+                                 "SearchField requires a stable control id",
                                  ErrorSubsystem::Editor);
     }
     if (!dgui::IsFiniteNonEmptyRect(desc.rect)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctSearchField requires finite ordered geometry",
+                                 "SearchField requires finite ordered geometry",
                                  ErrorSubsystem::Editor);
     }
-    if (desc.kind != DuctSearchFieldKind::Hierarchy &&
-        desc.kind != DuctSearchFieldKind::AssetBrowser &&
-        desc.kind != DuctSearchFieldKind::WorkTray &&
-        desc.kind != DuctSearchFieldKind::ProjectManager) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DuctSearchField kind is out of range",
+    if (desc.kind != SearchFieldKind::Hierarchy &&
+        desc.kind != SearchFieldKind::AssetBrowser &&
+        desc.kind != SearchFieldKind::WorkTray &&
+        desc.kind != SearchFieldKind::ProjectManager) {
+        return Result<void>::Err(ErrorCode::InvalidData, "SearchField kind is out of range",
                                  ErrorSubsystem::Editor);
     }
     if (desc.placeholder.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DuctSearchField requires a placeholder",
+        return Result<void>::Err(ErrorCode::InvalidData, "SearchField requires a placeholder",
                                  ErrorSubsystem::Editor);
     }
     if (!std::isfinite(desc.scale.Value()) || desc.scale.Value() <= 0.0F ||
         desc.scale.Value() > 8.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctSearchField requires a positive finite scale",
+                                 "SearchField requires a positive finite scale",
                                  ErrorSubsystem::Editor);
     }
     if (UsesDynamicValue(desc.kind)) {
         if (desc.value == nullptr || desc.buffer != nullptr || desc.bufferSize != 0) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "DuctSearchField requires owned string storage",
+                                     "SearchField requires owned string storage",
                                      ErrorSubsystem::Editor);
         }
     } else if (desc.buffer == nullptr || desc.bufferSize == 0 || desc.value != nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctSearchField requires a writable buffer",
+                                 "SearchField requires a writable buffer",
                                  ErrorSubsystem::Editor);
     }
     if (static_cast<std::size_t>(desc.font) >= ui_theme::kUiFontRoleCount) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctSearchField font role is out of range",
+                                 "SearchField font role is out of range",
                                  ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ResolveColor(const dgui::DguiContext& context, ui_theme::UiColorRole role)
-    -> Result<dgui::DguiColor> {
+[[nodiscard]] auto ResolveColor(const dgui::Context& context, ui_theme::UiColorRole role)
+    -> Result<dgui::Color> {
     return context.ResolveColor(role);
 }
 
-[[nodiscard]] auto ResolveStyle(const dgui::DguiContext& context, const DuctSearchFieldDesc& desc)
+[[nodiscard]] auto ResolveStyle(const dgui::Context& context, const SearchFieldDesc& desc)
     -> Result<ResolvedSearchStyle> {
-    DUCT_TRY(detail::ValidateContext(context, "DuctSearchField"));
+    DUCT_TRY(detail::ValidateContext(context, "SearchField"));
     const SearchRecipe recipe = RecipeFor(desc.kind);
-    DUCT_TRY(detail::ValidateIconRole(context, recipe.icon, "DuctSearchField"));
+    DUCT_TRY(detail::ValidateIconRole(context, recipe.icon, "SearchField"));
     DUCT_TRY_ASSIGN(auto font, context.ResolveFont(desc.font));
     DUCT_TRY_ASSIGN(auto inset, ResolveColor(context, ui_theme::UiColorRole::SurfaceInset));
     DUCT_TRY_ASSIGN(auto search, ResolveColor(context, ui_theme::UiColorRole::SurfaceSearch));
@@ -175,7 +175,7 @@ struct ResolvedSearchStyle {
     });
 }
 
-[[nodiscard]] auto DrawChrome(dgui::DguiCanvas& canvas, const DuctSearchFieldDesc& desc,
+[[nodiscard]] auto DrawChrome(dgui::Canvas& canvas, const SearchFieldDesc& desc,
                               const SearchRecipe& recipe, const ResolvedSearchStyle& style)
     -> Result<void> {
     const float rounding = Scale(desc, recipe.rounding);
@@ -186,10 +186,10 @@ struct ResolvedSearchStyle {
     return canvas.AddRect(desc.rect.min, desc.rect.max, stroke, rounding, desc.scale.Value());
 }
 
-[[nodiscard]] auto IconRect(const DuctSearchFieldDesc& desc, const SearchRecipe& recipe) noexcept
-    -> dgui::DguiRect {
+[[nodiscard]] auto IconRect(const SearchFieldDesc& desc, const SearchRecipe& recipe) noexcept
+    -> dgui::Rect {
     const float iconSize = Scale(desc, recipe.iconSize);
-    const dgui::DguiVec2 min{
+    const dgui::Vec2 min{
         .x = desc.rect.min.x + Scale(desc, recipe.iconOriginX),
         .y = recipe.iconVerticallyCentered
                  ? desc.rect.min.y + (desc.rect.Height() - iconSize) * 0.5F
@@ -198,8 +198,8 @@ struct ResolvedSearchStyle {
     return {.min = min, .max = {.x = min.x + iconSize, .y = min.y + iconSize}};
 }
 
-[[nodiscard]] auto InputRect(const DuctSearchFieldDesc& desc, const SearchRecipe& recipe) noexcept
-    -> dgui::DguiRect {
+[[nodiscard]] auto InputRect(const SearchFieldDesc& desc, const SearchRecipe& recipe) noexcept
+    -> dgui::Rect {
     if (recipe.insetInput) {
         return {.min = {.x = desc.rect.min.x + Scale(desc, 22.0F),
                         .y = desc.rect.min.y + Scale(desc, 1.0F)},
@@ -213,9 +213,9 @@ struct ResolvedSearchStyle {
     return desc.rect;
 }
 
-[[nodiscard]] auto InputPadding(const DuctSearchFieldDesc& desc, const SearchRecipe& recipe,
-                                const ResolvedSearchStyle& style, dgui::DguiRect input) noexcept
-    -> dgui::DguiVec2 {
+[[nodiscard]] auto InputPadding(const SearchFieldDesc& desc, const SearchRecipe& recipe,
+                                const ResolvedSearchStyle& style, dgui::Rect input) noexcept
+    -> dgui::Vec2 {
     if (recipe.filledChrome) {
         return {.x = 0.0F, .y = std::max(0.0F, (desc.rect.Height() - style.font.sizePx) * 0.5F)};
     }
@@ -226,14 +226,14 @@ struct ResolvedSearchStyle {
     return {.x = Scale(desc, recipe.inputPadX), .y = Scale(desc, recipe.inputPadY)};
 }
 
-[[nodiscard]] auto ValueEmpty(const DuctSearchFieldDesc& desc) noexcept -> bool {
+[[nodiscard]] auto ValueEmpty(const SearchFieldDesc& desc) noexcept -> bool {
     if (desc.value != nullptr) {
         return desc.value->empty();
     }
     return desc.buffer == nullptr || desc.buffer[0] == '\0';
 }
 
-[[nodiscard]] auto DrawHint(dgui::DguiCanvas& canvas, const DuctSearchFieldDesc& desc,
+[[nodiscard]] auto DrawHint(dgui::Canvas& canvas, const SearchFieldDesc& desc,
                             const ResolvedSearchStyle& style) -> Result<void> {
     const float size = Scale(desc, kHintSize);
     DUCT_TRY_ASSIGN(auto measured, canvas.MeasureText(style.font, size, desc.placeholder));
@@ -243,8 +243,8 @@ struct ResolvedSearchStyle {
                           style.muted, desc.placeholder);
 }
 
-[[nodiscard]] auto DrawFocusLine(dgui::DguiCanvas& canvas, const DuctSearchFieldDesc& desc,
-                                 dgui::DguiColor accent) -> Result<void> {
+[[nodiscard]] auto DrawFocusLine(dgui::Canvas& canvas, const SearchFieldDesc& desc,
+                                 dgui::Color accent) -> Result<void> {
     const float y =
         std::floor((desc.rect.max.y - Scale(desc, 2.0F)) / desc.scale.Value()) * desc.scale.Value();
     return canvas.AddLine({.x = desc.rect.min.x + Scale(desc, 3.0F), .y = y},
@@ -254,29 +254,29 @@ struct ResolvedSearchStyle {
 
 } // namespace
 
-auto DuctSearchField(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                     const DuctSearchFieldDesc& desc) -> Result<DuctSearchFieldResult> {
+auto SearchField(const dgui::Context& context, dgui::Canvas& canvas,
+                     const SearchFieldDesc& desc) -> Result<SearchFieldResult> {
     DUCT_TRY(ValidateDesc(desc));
     if (canvas.HostFrameSerial() == 0 || canvas.HostFrameSerial() != context.HostFrameSerial()) {
-        return Result<DuctSearchFieldResult>::Err(
-            ErrorCode::InvalidData, "DuctSearchField requires a canvas from the active DGUI frame",
+        return Result<SearchFieldResult>::Err(
+            ErrorCode::InvalidData, "SearchField requires a canvas from the active DGUI frame",
             ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(auto style, ResolveStyle(context, desc));
     const SearchRecipe recipe = RecipeFor(desc.kind);
     DUCT_TRY(DrawChrome(canvas, desc, recipe, style));
 
-    const dgui::DguiRect icon = IconRect(desc, recipe);
+    const dgui::Rect icon = IconRect(desc, recipe);
     if (recipe.filledChrome) {
         DUCT_TRY(canvas.AddIcon(recipe.icon, icon.min, icon.max, style.muted));
     }
 
-    const dgui::DguiRect input = InputRect(desc, recipe);
+    const dgui::Rect input = InputRect(desc, recipe);
     const auto padding = InputPadding(desc, recipe, style, input);
     DUCT_TRY(dgui::SetCursorScreenPosition(context, input.min));
     DUCT_TRY_ASSIGN(
         auto inputStyle,
-        dgui::DguiStyleScope::Begin(context, {.preset = dgui::DguiStylePreset::TransparentInput,
+        dgui::StyleScope::Begin(context, {.preset = dgui::StylePreset::TransparentInput,
                                               .padding = padding,
                                               .firstColor = recipe.filledChrome ? style.overlay : 0,
                                               .secondColor = recipe.insetInput ? style.text : 0,
@@ -285,7 +285,7 @@ auto DuctSearchField(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
         recipe.filledChrome ? desc.rect.Width() - Scale(desc, 50.0F) : input.Width();
     const std::string_view nativePlaceholder =
         recipe.nativePlaceholder ? desc.placeholder : std::string_view{};
-    Result<dgui::DguiTextInputResult> drawn =
+    Result<dgui::TextInputResult> drawn =
         UsesDynamicValue(desc.kind) ? dgui::TextInput(context, {.id = desc.id,
                                                                 .placeholder = nativePlaceholder,
                                                                 .value = desc.value,
@@ -298,7 +298,7 @@ auto DuctSearchField(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
                                                                 .font = desc.font,
                                                                 .width = width});
     if (drawn.IsErr()) {
-        return Result<DuctSearchFieldResult>::Err(std::move(drawn).TakeError());
+        return Result<SearchFieldResult>::Err(std::move(drawn).TakeError());
     }
     DUCT_TRY(inputStyle.End());
     const auto interaction = drawn.Unwrap();
@@ -311,7 +311,7 @@ auto DuctSearchField(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
     if (recipe.focusLine && interaction.focused) {
         DUCT_TRY(DrawFocusLine(canvas, desc, style.accent));
     }
-    return Result<DuctSearchFieldResult>::Ok({.input = interaction});
+    return Result<SearchFieldResult>::Ok({.input = interaction});
 }
 
 } // namespace duct::editor_widgets

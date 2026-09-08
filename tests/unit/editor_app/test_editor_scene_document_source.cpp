@@ -26,8 +26,8 @@ struct SceneSaveHarness {
     duct::scene::SceneSerializer serializer{typeRegistry};
 
     [[nodiscard]] auto Context(std::optional<std::filesystem::path> projectContentRoot = {})
-        -> duct::editor::EditorSceneDocumentSaveContext {
-        return duct::editor::EditorSceneDocumentSaveContext{
+        -> duct::editor::SceneDocumentSaveContext {
+        return duct::editor::SceneDocumentSaveContext{
             .sceneWorld = &sceneWorld,
             .serializer = &serializer,
             .projectContentRoot = projectContentRoot,
@@ -56,25 +56,25 @@ struct SceneSaveHarness {
 TEST(EditorSceneDocumentSource, UnsavedSaveReturnsSaveAsRequiredWithoutWriting) {
     auto temp = duct::tests::TempDir::Create("editor_doc_source_unsaved_save").Unwrap();
     SceneSaveHarness harness;
-    const auto source = duct::editor::EditorSceneDocumentSource::Unsaved("Untitled.ductscene");
+    const auto source = duct::editor::SceneDocumentSource::Unsaved("Untitled.ductscene");
 
     auto saved = duct::editor::SaveSceneDocument(source, harness.Context(temp.Path()));
 
     ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
     EXPECT_EQ(saved.Unwrap().status, duct::editor::SaveSceneDocumentStatus::SaveAsRequired);
-    EXPECT_EQ(saved.Unwrap().source.kind, duct::editor::EditorSceneDocumentSourceKind::Unsaved);
+    EXPECT_EQ(saved.Unwrap().source.kind, duct::editor::SceneDocumentSourceKind::Unsaved);
     EXPECT_FALSE(std::filesystem::exists(temp.Subpath("Untitled.ductscene")));
 }
 
 TEST(EditorSceneDocumentSource, SaveAsCancelIsNonErrorAndKeepsSource) {
     SceneSaveHarness harness;
-    const auto source = duct::editor::EditorSceneDocumentSource::Unsaved("Untitled.ductscene");
+    const auto source = duct::editor::SceneDocumentSource::Unsaved("Untitled.ductscene");
 
     auto saved = duct::editor::SaveSceneDocumentAs(source, harness.Context(), std::nullopt);
 
     ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
     EXPECT_EQ(saved.Unwrap().status, duct::editor::SaveSceneDocumentStatus::Cancelled);
-    EXPECT_EQ(saved.Unwrap().source.kind, duct::editor::EditorSceneDocumentSourceKind::Unsaved);
+    EXPECT_EQ(saved.Unwrap().source.kind, duct::editor::SceneDocumentSourceKind::Unsaved);
     EXPECT_EQ(saved.Unwrap().source.suggestedName, "Untitled.ductscene");
 }
 
@@ -83,14 +83,14 @@ TEST(EditorSceneDocumentSource, SaveAsInsideProjectContentWritesProjectSceneFile
     const auto contentRoot = temp.Subpath("Content");
     const auto target = contentRoot / "Scenes" / "Saved.ductscene";
     SceneSaveHarness harness;
-    const auto source = duct::editor::EditorSceneDocumentSource::Unsaved("Untitled.ductscene");
+    const auto source = duct::editor::SceneDocumentSource::Unsaved("Untitled.ductscene");
 
     auto saved = duct::editor::SaveSceneDocumentAs(source, harness.Context(contentRoot), target);
 
     ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
     EXPECT_EQ(saved.Unwrap().status, duct::editor::SaveSceneDocumentStatus::Saved);
     EXPECT_EQ(saved.Unwrap().source.kind,
-              duct::editor::EditorSceneDocumentSourceKind::ProjectSceneFile);
+              duct::editor::SceneDocumentSourceKind::ProjectSceneFile);
     EXPECT_EQ(saved.Unwrap().source.projectRelativePath.generic_string(), "Scenes/Saved.ductscene");
     EXPECT_EQ(std::filesystem::weakly_canonical(saved.Unwrap().source.absolutePath),
               std::filesystem::weakly_canonical(target));
@@ -107,14 +107,14 @@ TEST(EditorSceneDocumentSource, SaveAsOutsideProjectContentWritesExternalSceneFi
     const auto contentRoot = temp.Subpath("Content");
     const auto target = temp.Subpath("External/Saved.ductscene");
     SceneSaveHarness harness;
-    const auto source = duct::editor::EditorSceneDocumentSource::Unsaved("Untitled.ductscene");
+    const auto source = duct::editor::SceneDocumentSource::Unsaved("Untitled.ductscene");
 
     auto saved = duct::editor::SaveSceneDocumentAs(source, harness.Context(contentRoot), target);
 
     ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
     EXPECT_EQ(saved.Unwrap().status, duct::editor::SaveSceneDocumentStatus::Saved);
     EXPECT_EQ(saved.Unwrap().source.kind,
-              duct::editor::EditorSceneDocumentSourceKind::ExternalSceneFile);
+              duct::editor::SceneDocumentSourceKind::ExternalSceneFile);
     EXPECT_TRUE(saved.Unwrap().source.projectRelativePath.empty());
     EXPECT_EQ(std::filesystem::weakly_canonical(saved.Unwrap().source.absolutePath),
               std::filesystem::weakly_canonical(target));
@@ -126,7 +126,7 @@ TEST(EditorSceneDocumentSource, SaveProjectSceneFileWritesExistingTarget) {
     const auto contentRoot = temp.Subpath("Content");
     const auto target = contentRoot / "Scenes" / "Main.ductscene";
     SceneSaveHarness harness;
-    const auto source = duct::editor::EditorSceneDocumentSource::ProjectSceneFile(
+    const auto source = duct::editor::SceneDocumentSource::ProjectSceneFile(
         target, std::filesystem::path("Scenes/Main.ductscene"));
 
     auto saved = duct::editor::SaveSceneDocument(source, harness.Context(contentRoot));
@@ -145,7 +145,7 @@ TEST(EditorSceneDocumentSource, SaveExternalSceneFileWritesExistingTarget) {
     auto temp = duct::tests::TempDir::Create("editor_doc_source_external_save").Unwrap();
     const auto target = temp.Subpath("External/Main.ductscene");
     SceneSaveHarness harness;
-    const auto source = duct::editor::EditorSceneDocumentSource::ExternalSceneFile(target);
+    const auto source = duct::editor::SceneDocumentSource::ExternalSceneFile(target);
 
     auto saved = duct::editor::SaveSceneDocument(source, harness.Context());
 
@@ -155,8 +155,8 @@ TEST(EditorSceneDocumentSource, SaveExternalSceneFileWritesExistingTarget) {
 }
 
 TEST(EditorSceneDocumentSource, MissingSerializerIsExplicitError) {
-    duct::editor::EditorSceneDocumentSaveContext context;
-    const auto source = duct::editor::EditorSceneDocumentSource::ExternalSceneFile(
+    duct::editor::SceneDocumentSaveContext context;
+    const auto source = duct::editor::SceneDocumentSource::ExternalSceneFile(
         std::filesystem::path("Saved.ductscene"));
 
     auto saved = duct::editor::SaveSceneDocument(source, context);

@@ -22,7 +22,7 @@ namespace duct::editor_framework {
 ///
 /// Shape: primary is the inspector/gizmo target; selected is the full set
 /// (including primary). An empty selected set means nothing is selected.
-struct EditorSelection {
+struct Selection {
     // Primary entity: the one inspected by the InspectorPanel / manipulated
     // by gizmos. nullopt means no entity is selected.
     std::optional<ecs::EntityHandle> primary;
@@ -99,8 +99,8 @@ struct EditorSelection {
 /// state from becoming serialized scene data.
 struct EditContext {
     scene::SceneWorld* sceneWorld = nullptr;
-    EditorCommandStack commandStack{};
-    EditorSelection selection{};
+    CommandStack commandStack{};
+    Selection selection{};
 };
 
 } // namespace duct::editor_framework

@@ -8,13 +8,13 @@ namespace duct::editor_framework {
 ///
 /// Each document type (Scene, Material, Blueprint, …) provides its own context
 /// subclass that holds the document state needed by commands.  Commands receive
-/// the context through IEditorCommand::Apply / Revert and downcast to the
+/// the context through ICommand::Apply / Revert and downcast to the
 /// concrete type they expect.
-class IEditorCommandContext {
+class ICommandContext {
 public:
-    virtual ~IEditorCommandContext() = default;
+    virtual ~ICommandContext() = default;
 
-    [[nodiscard]] virtual auto DocumentType() const noexcept -> EditorDocumentType = 0;
+    [[nodiscard]] virtual auto DocumentType() const noexcept -> ::duct::editor_framework::DocumentType = 0;
 };
 
 } // namespace duct::editor_framework

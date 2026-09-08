@@ -8,8 +8,8 @@ namespace duct::editor {
 
 // Fixed backend texture registry ceiling for font/icon/viewport and future
 // session resources. It is a resource-lifetime guard, not a visual-quality tier.
-inline constexpr std::uint32_t kEditorUiMaxTextures = 16;
+inline constexpr std::uint32_t kUiMaxTextures = 16;
 
-[[nodiscard]] auto BuildEditorUiTexturePolicyDesc() noexcept -> ui_runtime::UiTexturePolicyDesc;
+[[nodiscard]] auto BuildUiTexturePolicyDesc() noexcept -> ui_runtime::UiTexturePolicyDesc;
 
 } // namespace duct::editor

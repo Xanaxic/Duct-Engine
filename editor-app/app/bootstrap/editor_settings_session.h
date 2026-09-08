@@ -9,31 +9,31 @@
 
 namespace duct::editor {
 
-enum class EditorSettingsLoadStatus : std::uint8_t {
+enum class SettingsLoadStatus : std::uint8_t {
     Loaded,
     DefaultsNoPath,
     DefaultsLoadFailed,
 };
 
-struct EditorSettingsLoadReport {
-    EditorSettingsLoadStatus status = EditorSettingsLoadStatus::DefaultsNoPath;
+struct SettingsLoadReport {
+    SettingsLoadStatus status = SettingsLoadStatus::DefaultsNoPath;
     std::string message{};
 };
 
 // Bootstrap-lifetime owner of process-global editor preferences. Project Manager and Workspace
 // borrow this session; neither product surface owns or persists a second copy.
-class EditorSettingsSession final {
+class SettingsSession final {
   public:
-    [[nodiscard]] auto Load() -> Result<EditorSettingsLoadReport>;
+    [[nodiscard]] auto Load() -> Result<SettingsLoadReport>;
     [[nodiscard]] auto Persist() const -> Result<void>;
 
-    [[nodiscard]] auto Settings() const noexcept -> const editor_framework::EditorSettings&;
+    [[nodiscard]] auto Settings() const noexcept -> const editor_framework::Settings&;
     void SetUiScale(ui_runtime::UiUserScale scale) noexcept;
-    void SetViewportCamera(EditorViewportCameraTuning tuning) noexcept;
-    void SetWindowSettings(editor_framework::EditorWindowSettings settings) noexcept;
+    void SetViewportCamera(ViewportCameraTuning tuning) noexcept;
+    void SetWindowSettings(editor_framework::WindowSettings settings) noexcept;
 
   private:
-    editor_framework::EditorSettings settings_{};
+    editor_framework::Settings settings_{};
     std::filesystem::path settingsPath_;
     bool settingsPathValid_ = false;
 };

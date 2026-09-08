@@ -5,14 +5,14 @@
 
 namespace duct::editor {
 
-struct EditorWorkTrayScrollMetrics {
+struct WorkTrayScrollMetrics {
     float gutterWidth = 0.0F;
     float maximumOffset = 0.0F;
     bool visible = false;
 };
 
-[[nodiscard]] auto ComputeEditorWorkTrayScrollMetrics(float viewportHeight, float contentHeight,
+[[nodiscard]] auto ComputeWorkTrayScrollMetrics(float viewportHeight, float contentHeight,
                                                       ui_runtime::UiLayoutScale uiScale)
-    -> Result<EditorWorkTrayScrollMetrics>;
+    -> Result<WorkTrayScrollMetrics>;
 
 } // namespace duct::editor

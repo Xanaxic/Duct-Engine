@@ -13,17 +13,17 @@
 
 namespace duct::editor_widgets {
 
-enum class DuctTabKind : std::uint8_t {
+enum class TabKind : std::uint8_t {
     Basic,
     Pane,
     Workspace,
 };
 
-struct DuctTabDesc {
-    dgui::DguiId id{};
-    dgui::DguiRect rect{};
+struct TabDesc {
+    dgui::Id id{};
+    dgui::Rect rect{};
     std::string_view label{};
-    DuctTabKind kind = DuctTabKind::Basic;
+    TabKind kind = TabKind::Basic;
     ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Annotation;
     std::optional<ui_theme::EditorIconRole> icon{};
     bool selected = false;
@@ -33,16 +33,16 @@ struct DuctTabDesc {
     ui_runtime::UiLayoutScale scale;
 };
 
-struct DuctTabResult {
-    dgui::DguiInteractionResult interaction{};
-    dgui::DguiButtonInteractionState interactionState = dgui::DguiButtonInteractionState::Idle;
+struct TabResult {
+    dgui::InteractionResult interaction{};
+    dgui::ButtonInteractionState interactionState = dgui::ButtonInteractionState::Idle;
 };
 
 /// Draws one ordinary tab. Catalog Tab body is pending, so regional pixels stay as they are:
 /// Basic label tabs match Hierarchy; Basic icon tabs match Work Tray; Pane tabs use compact rounded
 /// chrome; Workspace keeps idle fill and selected accents. Drag, overflow, dirty, and context menu
 /// stay on their owning composition or Workspace strip.
-[[nodiscard]] auto DuctTab(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                           const DuctTabDesc& desc) -> Result<DuctTabResult>;
+[[nodiscard]] auto Tab(const dgui::Context& context, dgui::Canvas& canvas,
+                           const TabDesc& desc) -> Result<TabResult>;
 
 } // namespace duct::editor_widgets

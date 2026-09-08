@@ -13,60 +13,60 @@
 
 namespace duct::editor {
 
-class FrozenEditorPaneRegistry;
+class FrozenPaneRegistry;
 
-inline constexpr std::string_view kEditorProductWindowMenuPopupId =
+inline constexpr std::string_view kProductWindowMenuPopupId =
     "editor.product.main_menu.window.popup";
 
-struct EditorProductMainMenuPaneItem {
-    EditorPaneStableKey pane;
+struct MainMenuPaneItem {
+    PaneStableKey pane;
     std::string title;
     bool open = false;
 };
 
-struct EditorProductWorkspaceMenuModel {
-    std::vector<EditorProductMainMenuPaneItem> panels;
-    std::vector<EditorProductMainMenuPaneItem> utilities;
+struct WorkspaceMenuModel {
+    std::vector<MainMenuPaneItem> panels;
+    std::vector<MainMenuPaneItem> utilities;
 };
 
-struct EditorProductMainMenuModel {
-    std::optional<EditorProductWorkspaceMenuModel> workspace{};
+struct MainMenuModel {
+    std::optional<WorkspaceMenuModel> workspace{};
 };
 
-struct EditorShowWorkspacePaneMenuIntent {
-    EditorPaneStableKey pane;
+struct ShowWorkspacePaneIntent {
+    PaneStableKey pane;
 };
 
-struct EditorHideWorkspacePaneMenuIntent {
-    EditorPaneStableKey pane;
+struct HideWorkspacePaneIntent {
+    PaneStableKey pane;
 };
 
-struct EditorResetWorkspaceMenuIntent {};
+struct ResetWorkspaceIntent {};
 
-using EditorProductMainMenuIntent =
-    std::variant<EditorShowWorkspacePaneMenuIntent, EditorHideWorkspacePaneMenuIntent,
-                 EditorResetWorkspaceMenuIntent>;
+using MainMenuIntent =
+    std::variant<ShowWorkspacePaneIntent, HideWorkspacePaneIntent,
+                 ResetWorkspaceIntent>;
 
-struct EditorProductMainMenuDrawDesc {
-    dgui::DguiRect triggerRect{};
-    dgui::DguiVec2 popupOrigin{};
+struct MainMenuDrawDesc {
+    dgui::Rect triggerRect{};
+    dgui::Vec2 popupOrigin{};
     ui_runtime::UiLayoutScale uiScale;
     bool openRequested = false;
     bool interactionEnabled = true;
 };
 
-struct EditorProductMainMenuResult {
-    std::vector<EditorProductMainMenuIntent> intents;
+struct MainMenuResult {
+    std::vector<MainMenuIntent> intents;
 };
 
-[[nodiscard]] auto ProjectEditorProductMainMenu(const FrozenEditorPaneRegistry& paneRegistry,
-                                                const EditorWorkspaceAcceptedState& acceptedState)
-    -> Result<EditorProductMainMenuModel>;
+[[nodiscard]] auto BuildMainMenuModel(const FrozenPaneRegistry& paneRegistry,
+                                                const WorkspaceAcceptedState& acceptedState)
+    -> Result<MainMenuModel>;
 
-[[nodiscard]] auto DrawEditorProductMainMenu(const dgui::DguiContext& context,
-                                             dgui::DguiCanvas& canvas,
-                                             const EditorProductMainMenuModel& model,
-                                             const EditorProductMainMenuDrawDesc& desc)
-    -> Result<EditorProductMainMenuResult>;
+[[nodiscard]] auto DrawMainMenu(const dgui::Context& context,
+                                             dgui::Canvas& canvas,
+                                             const MainMenuModel& model,
+                                             const MainMenuDrawDesc& desc)
+    -> Result<MainMenuResult>;
 
 } // namespace duct::editor

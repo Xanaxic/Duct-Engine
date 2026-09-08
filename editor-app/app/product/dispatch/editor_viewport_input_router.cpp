@@ -9,7 +9,7 @@ namespace duct::editor {
 namespace {
 
 constexpr auto kNavigationButtonValue =
-    static_cast<std::uint8_t>(EditorViewportInputRouter::kNavigationButton);
+    static_cast<std::uint8_t>(ViewportInputRouter::kNavigationButton);
 
 [[nodiscard]] auto IsMouseEvent(platform::EventType type) noexcept -> bool {
     switch (type) {
@@ -37,18 +37,18 @@ constexpr auto kNavigationButtonValue =
 } // namespace
 
 auto ResolveViewportKeyboardOwnership(const platform::Event& event,
-                                      const EditorViewportInputFacts& facts,
-                                      const EditorViewportInputDecision& decision) noexcept
+                                      const ViewportInputFacts& facts,
+                                      const ViewportInputDecision& decision) noexcept
     -> std::optional<bool> {
     if (event.type != platform::EventType::MouseButtonDown ||
         event.data.mouseButton.button != static_cast<std::uint8_t>(platform::MouseButton::Left)) {
         return std::nullopt;
     }
-    return facts.target == EditorSceneViewportEventTarget::Pointer &&
-           decision.route == EditorViewportInputRoute::Engine;
+    return facts.target == SceneViewportEventTarget::Pointer &&
+           decision.route == ViewportInputRoute::Engine;
 }
 
-auto EditorViewportInputRouter::PressedControl(const platform::Event& event) noexcept
+auto ViewportInputRouter::PressedControl(const platform::Event& event) noexcept
     -> std::optional<OwnedControl> {
     if (event.type == platform::EventType::KeyDown) {
         return OwnedControl{
@@ -62,7 +62,7 @@ auto EditorViewportInputRouter::PressedControl(const platform::Event& event) noe
     return std::nullopt;
 }
 
-auto EditorViewportInputRouter::ReleasedControl(const platform::Event& event) noexcept
+auto ViewportInputRouter::ReleasedControl(const platform::Event& event) noexcept
     -> std::optional<OwnedControl> {
     if (event.type == platform::EventType::KeyUp) {
         return OwnedControl{
@@ -76,7 +76,7 @@ auto EditorViewportInputRouter::ReleasedControl(const platform::Event& event) no
     return std::nullopt;
 }
 
-void EditorViewportInputRouter::RememberEngineOwnedPress(const platform::Event& event) {
+void ViewportInputRouter::RememberEngineOwnedPress(const platform::Event& event) {
     const auto control = PressedControl(event);
     if (!control.has_value() || std::find(engineOwnedControls_.begin(), engineOwnedControls_.end(),
                                           *control) != engineOwnedControls_.end()) {
@@ -85,7 +85,7 @@ void EditorViewportInputRouter::RememberEngineOwnedPress(const platform::Event& 
     engineOwnedControls_.push_back(*control);
 }
 
-auto EditorViewportInputRouter::ReleaseEngineOwnedControl(const platform::Event& event) noexcept
+auto ViewportInputRouter::ReleaseEngineOwnedControl(const platform::Event& event) noexcept
     -> bool {
     const auto control = ReleasedControl(event);
     if (!control.has_value()) {
@@ -100,26 +100,26 @@ auto EditorViewportInputRouter::ReleaseEngineOwnedControl(const platform::Event&
     return true;
 }
 
-auto EditorViewportInputRouter::OwnsControlsFor(platform::WindowId window) const noexcept -> bool {
+auto ViewportInputRouter::OwnsControlsFor(platform::WindowId window) const noexcept -> bool {
     return std::any_of(engineOwnedControls_.begin(), engineOwnedControls_.end(),
                        [window](const OwnedControl& control) { return control.window == window; });
 }
 
-void EditorViewportInputRouter::EndCapture() noexcept {
+void ViewportInputRouter::EndCapture() noexcept {
     captureWindow_ = {};
 }
 
-void EditorViewportInputRouter::Reset() noexcept {
+void ViewportInputRouter::Reset() noexcept {
     EndCapture();
     engineOwnedControls_.clear();
 }
 
-auto EditorViewportInputRouter::ShouldSuppressViewportActions(bool uiWantsKeyboard) const noexcept
+auto ViewportInputRouter::ShouldSuppressViewportActions(bool uiWantsKeyboard) const noexcept
     -> bool {
     return uiWantsKeyboard && !IsCaptured();
 }
 
-void EditorViewportInputRouter::ObserveLifecycleEvent(const platform::Event& event) noexcept {
+void ViewportInputRouter::ObserveLifecycleEvent(const platform::Event& event) noexcept {
     const bool routingWindow = event.windowId == captureWindow_ || OwnsControlsFor(event.windowId);
     if (event.type == platform::EventType::Quit ||
         (event.type == platform::EventType::WindowClose && routingWindow) ||
@@ -131,11 +131,11 @@ void EditorViewportInputRouter::ObserveLifecycleEvent(const platform::Event& eve
     }
 }
 
-auto EditorViewportInputRouter::Observe(const platform::Event& event,
-                                        const EditorViewportInputFacts& facts)
-    -> Result<EditorViewportInputDecision> {
+auto ViewportInputRouter::Observe(const platform::Event& event,
+                                        const ViewportInputFacts& facts)
+    -> Result<ViewportInputDecision> {
     if (!IsMouseEvent(event.type) && !IsKeyboardEvent(event.type)) {
-        return Result<EditorViewportInputDecision>::Err(
+        return Result<ViewportInputDecision>::Err(
             ErrorCode::InvalidData, "Viewport input router only judges mouse and keyboard events",
             ErrorSubsystem::Editor);
     }
@@ -147,7 +147,7 @@ auto EditorViewportInputRouter::Observe(const platform::Event& event,
             event.windowId == captureWindow_) {
             EndCapture();
         }
-        return Result<EditorViewportInputDecision>::Ok({.route = EditorViewportInputRoute::Engine,
+        return Result<ViewportInputDecision>::Ok({.route = ViewportInputRoute::Engine,
                                                         .desiredPointerMode = DesiredPointerMode(),
                                                         .captured = IsCaptured()});
     }
@@ -155,16 +155,16 @@ auto EditorViewportInputRouter::Observe(const platform::Event& event,
     if (IsCaptured() && event.windowId != captureWindow_) {
         // A gesture confines the pointer to its own window, so input reported against a different
         // window is not part of it and must follow the normal UI rules.
-        return Result<EditorViewportInputDecision>::Ok({.route = EditorViewportInputRoute::Editor,
+        return Result<ViewportInputDecision>::Ok({.route = ViewportInputRoute::Editor,
                                                         .desiredPointerMode = DesiredPointerMode(),
                                                         .captured = true});
     }
 
     if (event.type == platform::EventType::MouseButtonDown &&
         event.data.mouseButton.button == kNavigationButtonValue &&
-        facts.target == EditorSceneViewportEventTarget::Pointer) {
+        facts.target == SceneViewportEventTarget::Pointer) {
         if (!event.windowId.IsValid()) {
-            return Result<EditorViewportInputDecision>::Err(
+            return Result<ViewportInputDecision>::Err(
                 ErrorCode::InvalidData,
                 "Viewport navigation cannot start from an event without a window identity",
                 ErrorSubsystem::Editor);
@@ -173,31 +173,31 @@ auto EditorViewportInputRouter::Observe(const platform::Event& event,
     }
 
     const bool capturedNow = IsCaptured();
-    EditorViewportInputRoute route = EditorViewportInputRoute::Editor;
+    ViewportInputRoute route = ViewportInputRoute::Editor;
     if (capturedNow) {
         // Everything belongs to the gesture while it is running, including keyboard: the WASDQE
         // fly chords are gated on the navigation button being held.
-        route = EditorViewportInputRoute::Engine;
+        route = ViewportInputRoute::Engine;
     } else if (IsMouseEvent(event.type)) {
         // The native backend receives every event before this router. Its WantCaptureMouse flag
         // includes a hovered pane window even when no control is targeted, so it cannot represent
         // product ownership inside the viewport. Exact viewport geometry is authoritative here;
         // pane chrome resolves its own actions later in the product arbitration pass.
-        route = facts.target == EditorSceneViewportEventTarget::Pointer
-                    ? EditorViewportInputRoute::Engine
-                    : EditorViewportInputRoute::Editor;
+        route = facts.target == SceneViewportEventTarget::Pointer
+                    ? ViewportInputRoute::Engine
+                    : ViewportInputRoute::Editor;
     } else {
         // Outside a navigation gesture, keyboard events stay on the editor shortcut/UI path. That
         // path may still pass unhandled input to platform::Input, but only it can adjudicate global
         // editor shortcuts and text capture correctly.
-        route = EditorViewportInputRoute::Editor;
+        route = ViewportInputRoute::Editor;
     }
 
-    if (route == EditorViewportInputRoute::Engine) {
+    if (route == ViewportInputRoute::Engine) {
         RememberEngineOwnedPress(event);
     }
 
-    return Result<EditorViewportInputDecision>::Ok(
+    return Result<ViewportInputDecision>::Ok(
         {.route = route, .desiredPointerMode = DesiredPointerMode(), .captured = capturedNow});
 }
 

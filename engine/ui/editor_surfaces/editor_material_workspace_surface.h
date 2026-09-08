@@ -17,12 +17,12 @@
 
 namespace duct::editor {
 
-enum class EditorMaterialWorkspaceView : std::uint8_t {
+enum class MaterialWorkspaceView : std::uint8_t {
     Graph,
     Preview,
 };
 
-enum class EditorMaterialWorkspaceTool : std::uint8_t {
+enum class MaterialWorkspaceTool : std::uint8_t {
     Select,
     Connect,
     Parameter,
@@ -31,14 +31,14 @@ enum class EditorMaterialWorkspaceTool : std::uint8_t {
     Comment,
 };
 
-inline constexpr std::size_t kEditorMaterialWorkspaceToolCount = 6;
+inline constexpr std::size_t kMaterialWorkspaceToolCount = 6;
 
-enum class EditorMaterialWorkspaceOption : std::uint8_t {
+enum class MaterialWorkspaceOption : std::uint8_t {
     LivePreview,
     TwoSided,
 };
 
-struct EditorMaterialNodeModel {
+struct MaterialNodeModel {
     std::string_view stableId{};
     std::string_view title{};
     std::string_view subtitle{};
@@ -48,168 +48,168 @@ struct EditorMaterialNodeModel {
     std::span<const std::string_view> detailLines{};
 };
 
-struct EditorMaterialNodeCategoryModel {
+struct MaterialNodeCategoryModel {
     std::string_view label{};
     std::string_view count{};
 };
 
-struct EditorMaterialParameterModel {
+struct MaterialParameterModel {
     std::string_view label{};
     std::string_view value{};
 };
 
-struct EditorMaterialWorkspaceModel {
+struct MaterialWorkspaceModel {
     std::string_view materialName{};
     std::string_view toolbarStatus{};
     std::string_view compileStatus{};
     std::string_view graphStats{};
     std::string_view domain{};
     std::string_view blendMode{};
-    EditorMaterialWorkspaceView view = EditorMaterialWorkspaceView::Graph;
-    EditorMaterialWorkspaceTool tool = EditorMaterialWorkspaceTool::Select;
+    MaterialWorkspaceView view = MaterialWorkspaceView::Graph;
+    MaterialWorkspaceTool tool = MaterialWorkspaceTool::Select;
     std::string_view selectedNodeId{};
-    std::span<const EditorMaterialNodeCategoryModel> nodeCategories{};
-    std::span<const EditorMaterialNodeModel> nodes{};
-    std::span<const EditorMaterialParameterModel> parameters{};
+    std::span<const MaterialNodeCategoryModel> nodeCategories{};
+    std::span<const MaterialNodeModel> nodes{};
+    std::span<const MaterialParameterModel> parameters{};
     bool livePreview = true;
     bool twoSided = false;
 };
 
-struct EditorMaterialWorkspaceLayout {
-    dgui::DguiRect contextToolbar{};
-    dgui::DguiRect toolRail{};
-    dgui::DguiRect contextDeck{};
-    dgui::DguiRect viewport{};
-    dgui::DguiRect viewportToolbar{};
-    dgui::DguiRect parameters{};
-    dgui::DguiRect inspector{};
+struct MaterialWorkspaceLayout {
+    dgui::Rect contextToolbar{};
+    dgui::Rect toolRail{};
+    dgui::Rect contextDeck{};
+    dgui::Rect viewport{};
+    dgui::Rect viewportToolbar{};
+    dgui::Rect parameters{};
+    dgui::Rect inspector{};
 };
 
-struct EditorMaterialWorkspaceFonts {
+struct MaterialWorkspaceFonts {
     ui_theme::UiFontBinding panelTitle{};
     ui_theme::UiFontBinding body{};
     ui_theme::UiFontBinding annotation{};
 };
 
-struct EditorMaterialWorkspaceStyle {
-    dgui::DguiColor canvas = 0;
-    dgui::DguiColor panel = 0;
-    dgui::DguiColor toolbar = 0;
-    dgui::DguiColor contextToolbar = 0;
-    dgui::DguiColor raised = 0;
-    dgui::DguiColor raisedHover = 0;
-    dgui::DguiColor inset = 0;
-    dgui::DguiColor popup = 0;
-    dgui::DguiColor border = 0;
-    dgui::DguiColor borderStrong = 0;
-    dgui::DguiColor divider = 0;
-    dgui::DguiColor text = 0;
-    dgui::DguiColor textSecondary = 0;
-    dgui::DguiColor textMuted = 0;
-    dgui::DguiColor accent = 0;
-    dgui::DguiColor accentHigh = 0;
-    dgui::DguiColor accentBorder = 0;
-    dgui::DguiColor surfaceSelected = 0;
-    dgui::DguiColor shadow = 0;
-    dgui::DguiColor success = 0;
-    dgui::DguiColor warning = 0;
-    dgui::DguiColor graphCanvas = 0;
-    dgui::DguiColor graphLink = 0;
-    dgui::DguiColor graphPin = 0;
-    dgui::DguiColor previewShadow = 0;
-    dgui::DguiColor previewSphereOuter = 0;
-    dgui::DguiColor previewSphereMid = 0;
-    dgui::DguiColor previewSphereInner = 0;
-    dgui::DguiColor previewSphereHighlight = 0;
+struct MaterialWorkspaceStyle {
+    dgui::Color canvas = 0;
+    dgui::Color panel = 0;
+    dgui::Color toolbar = 0;
+    dgui::Color contextToolbar = 0;
+    dgui::Color raised = 0;
+    dgui::Color raisedHover = 0;
+    dgui::Color inset = 0;
+    dgui::Color popup = 0;
+    dgui::Color border = 0;
+    dgui::Color borderStrong = 0;
+    dgui::Color divider = 0;
+    dgui::Color text = 0;
+    dgui::Color textSecondary = 0;
+    dgui::Color textMuted = 0;
+    dgui::Color accent = 0;
+    dgui::Color accentHigh = 0;
+    dgui::Color accentBorder = 0;
+    dgui::Color surfaceSelected = 0;
+    dgui::Color shadow = 0;
+    dgui::Color success = 0;
+    dgui::Color warning = 0;
+    dgui::Color graphCanvas = 0;
+    dgui::Color graphLink = 0;
+    dgui::Color graphPin = 0;
+    dgui::Color previewShadow = 0;
+    dgui::Color previewSphereOuter = 0;
+    dgui::Color previewSphereMid = 0;
+    dgui::Color previewSphereInner = 0;
+    dgui::Color previewSphereHighlight = 0;
 };
 
-struct EditorMaterialWorkspaceDesc {
-    EditorMaterialWorkspaceLayout layout{};
-    EditorMaterialWorkspaceModel model{};
-    EditorMaterialWorkspaceFonts fonts{};
-    EditorMaterialWorkspaceStyle style{};
-    EditorSurfaceAvailability availability{};
+struct MaterialWorkspaceDesc {
+    MaterialWorkspaceLayout layout{};
+    MaterialWorkspaceModel model{};
+    MaterialWorkspaceFonts fonts{};
+    MaterialWorkspaceStyle style{};
+    SurfaceAvailability availability{};
     ui_runtime::UiLayoutScale uiScale;
     bool interactionEnabled = true;
 };
 
-struct EditorSetMaterialWorkspaceViewIntent {
-    EditorMaterialWorkspaceView view = EditorMaterialWorkspaceView::Graph;
+struct SetMaterialWorkspaceViewIntent {
+    MaterialWorkspaceView view = MaterialWorkspaceView::Graph;
 };
 
-struct EditorSetMaterialWorkspaceToolIntent {
-    EditorMaterialWorkspaceTool tool = EditorMaterialWorkspaceTool::Select;
+struct SetMaterialWorkspaceToolIntent {
+    MaterialWorkspaceTool tool = MaterialWorkspaceTool::Select;
 };
 
-struct EditorSelectMaterialNodeIntent {
+struct SelectMaterialNodeIntent {
     std::string stableId;
 };
 
-struct EditorSetMaterialWorkspaceOptionIntent {
-    EditorMaterialWorkspaceOption option = EditorMaterialWorkspaceOption::LivePreview;
+struct SetMaterialWorkspaceOptionIntent {
+    MaterialWorkspaceOption option = MaterialWorkspaceOption::LivePreview;
     bool enabled = false;
 };
 
-using EditorMaterialWorkspaceIntent =
-    std::variant<EditorSetMaterialWorkspaceViewIntent, EditorSetMaterialWorkspaceToolIntent,
-                 EditorSelectMaterialNodeIntent, EditorSetMaterialWorkspaceOptionIntent>;
+using MaterialWorkspaceIntent =
+    std::variant<SetMaterialWorkspaceViewIntent, SetMaterialWorkspaceToolIntent,
+                 SelectMaterialNodeIntent, SetMaterialWorkspaceOptionIntent>;
 
-struct EditorMaterialWorkspaceResult {
-    std::vector<EditorMaterialWorkspaceIntent> intents;
+struct MaterialWorkspaceResult {
+    std::vector<MaterialWorkspaceIntent> intents;
 };
 
-struct EditorMaterialPaneSurfaceMetrics {
+struct MaterialPaneSurfaceMetrics {
     float toolRailWidth = 33.0F;
     float paneGap = 4.0F;
     float documentToolbarHeight = 28.0F;
 };
 
-struct EditorMaterialPaneSurfaceDesc {
-    dgui::DguiRect contentRect{};
-    EditorMaterialWorkspaceModel model{};
-    EditorMaterialWorkspaceFonts fonts{};
-    EditorMaterialWorkspaceStyle style{};
-    EditorSurfaceAvailability availability{};
-    EditorMaterialPaneSurfaceMetrics metrics{};
+struct MaterialPaneSurfaceDesc {
+    dgui::Rect contentRect{};
+    MaterialWorkspaceModel model{};
+    MaterialWorkspaceFonts fonts{};
+    MaterialWorkspaceStyle style{};
+    SurfaceAvailability availability{};
+    MaterialPaneSurfaceMetrics metrics{};
     ui_runtime::UiLayoutScale uiScale;
     bool interactionEnabled = true;
 };
 
-[[nodiscard]] auto IsValidEditorMaterialWorkspaceView(EditorMaterialWorkspaceView view) noexcept
+[[nodiscard]] auto IsValidMaterialWorkspaceView(MaterialWorkspaceView view) noexcept
     -> bool;
-[[nodiscard]] auto IsValidEditorMaterialWorkspaceTool(EditorMaterialWorkspaceTool tool) noexcept
+[[nodiscard]] auto IsValidMaterialWorkspaceTool(MaterialWorkspaceTool tool) noexcept
     -> bool;
-[[nodiscard]] auto ValidateEditorMaterialWorkspaceModel(const EditorMaterialWorkspaceModel& model)
+[[nodiscard]] auto ValidateMaterialWorkspaceModel(const MaterialWorkspaceModel& model)
     -> Result<void>;
-[[nodiscard]] auto DrawEditorMaterialContextBar(dgui::DguiCanvas& canvas,
-                                                const dgui::DguiContext& dguiContext,
-                                                const EditorMaterialPaneSurfaceDesc& desc)
-    -> Result<EditorMaterialWorkspaceResult>;
-[[nodiscard]] auto DrawEditorMaterialToolboxPane(dgui::DguiCanvas& canvas,
-                                                 dgui::DguiCanvas& foregroundCanvas,
-                                                 const dgui::DguiContext& dguiContext,
-                                                 const EditorMaterialPaneSurfaceDesc& desc)
-    -> Result<EditorMaterialWorkspaceResult>;
-[[nodiscard]] auto DrawEditorMaterialGraphPane(dgui::DguiCanvas& canvas,
-                                               const dgui::DguiContext& dguiContext,
-                                               const EditorMaterialPaneSurfaceDesc& desc)
-    -> Result<EditorMaterialWorkspaceResult>;
-[[nodiscard]] auto DrawEditorMaterialPreviewPane(dgui::DguiCanvas& canvas,
-                                                 const dgui::DguiContext& dguiContext,
-                                                 const EditorMaterialPaneSurfaceDesc& desc)
-    -> Result<EditorMaterialWorkspaceResult>;
-[[nodiscard]] auto DrawEditorMaterialParametersPane(dgui::DguiCanvas& canvas,
-                                                    const dgui::DguiContext& dguiContext,
-                                                    const EditorMaterialPaneSurfaceDesc& desc)
-    -> Result<EditorMaterialWorkspaceResult>;
-[[nodiscard]] auto DrawEditorMaterialNodeInspectorPane(dgui::DguiCanvas& canvas,
-                                                       const dgui::DguiContext& dguiContext,
-                                                       const EditorMaterialPaneSurfaceDesc& desc)
-    -> Result<EditorMaterialWorkspaceResult>;
-[[nodiscard]] auto DrawEditorMaterialWorkspace(dgui::DguiCanvas& canvas,
-                                               dgui::DguiCanvas& foregroundCanvas,
-                                               const dgui::DguiContext& dguiContext,
-                                               const EditorMaterialWorkspaceDesc& desc)
-    -> Result<EditorMaterialWorkspaceResult>;
+[[nodiscard]] auto DrawMaterialContextBar(dgui::Canvas& canvas,
+                                                const dgui::Context& dguiContext,
+                                                const MaterialPaneSurfaceDesc& desc)
+    -> Result<MaterialWorkspaceResult>;
+[[nodiscard]] auto DrawMaterialToolboxPane(dgui::Canvas& canvas,
+                                                 dgui::Canvas& foregroundCanvas,
+                                                 const dgui::Context& dguiContext,
+                                                 const MaterialPaneSurfaceDesc& desc)
+    -> Result<MaterialWorkspaceResult>;
+[[nodiscard]] auto DrawMaterialGraphPane(dgui::Canvas& canvas,
+                                               const dgui::Context& dguiContext,
+                                               const MaterialPaneSurfaceDesc& desc)
+    -> Result<MaterialWorkspaceResult>;
+[[nodiscard]] auto DrawMaterialPreviewPane(dgui::Canvas& canvas,
+                                                 const dgui::Context& dguiContext,
+                                                 const MaterialPaneSurfaceDesc& desc)
+    -> Result<MaterialWorkspaceResult>;
+[[nodiscard]] auto DrawMaterialParametersPane(dgui::Canvas& canvas,
+                                                    const dgui::Context& dguiContext,
+                                                    const MaterialPaneSurfaceDesc& desc)
+    -> Result<MaterialWorkspaceResult>;
+[[nodiscard]] auto DrawMaterialNodeInspectorPane(dgui::Canvas& canvas,
+                                                       const dgui::Context& dguiContext,
+                                                       const MaterialPaneSurfaceDesc& desc)
+    -> Result<MaterialWorkspaceResult>;
+[[nodiscard]] auto DrawMaterialWorkspace(dgui::Canvas& canvas,
+                                               dgui::Canvas& foregroundCanvas,
+                                               const dgui::Context& dguiContext,
+                                               const MaterialWorkspaceDesc& desc)
+    -> Result<MaterialWorkspaceResult>;
 
 } // namespace duct::editor

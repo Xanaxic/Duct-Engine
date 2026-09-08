@@ -18,7 +18,7 @@
 // ---------------------------------------------------------------------------
 
 TEST(EditorViewportCameraClamp, PitchClampedToMinus89To89Degrees) {
-    duct::editor::EditorViewportCameraState cam;
+    duct::editor::ViewportCameraState cam;
 
     cam.pitchRadians = duct::math::DegreesToRadians(200.0F);
     duct::editor::ClampCameraState(cam);
@@ -30,7 +30,7 @@ TEST(EditorViewportCameraClamp, PitchClampedToMinus89To89Degrees) {
 }
 
 TEST(EditorViewportCameraClamp, FovClampedTo20To120Degrees) {
-    duct::editor::EditorViewportCameraState cam;
+    duct::editor::ViewportCameraState cam;
 
     cam.horizontalFovRadians = duct::math::DegreesToRadians(5.0F);
     duct::editor::ClampCameraState(cam);
@@ -42,7 +42,7 @@ TEST(EditorViewportCameraClamp, FovClampedTo20To120Degrees) {
 }
 
 TEST(EditorViewportCameraClamp, NearPlaneClampedToPositive) {
-    duct::editor::EditorViewportCameraState cam;
+    duct::editor::ViewportCameraState cam;
 
     cam.nearPlane = 0.0F;
     duct::editor::ClampCameraState(cam);
@@ -54,7 +54,7 @@ TEST(EditorViewportCameraClamp, NearPlaneClampedToPositive) {
 }
 
 TEST(EditorViewportCameraClamp, FarPlaneClampedAboveNearPlane) {
-    duct::editor::EditorViewportCameraState cam;
+    duct::editor::ViewportCameraState cam;
     cam.nearPlane = 0.5F;
     cam.farPlane = 0.1F; // farPlane <= nearPlane
     duct::editor::ClampCameraState(cam);
@@ -62,14 +62,14 @@ TEST(EditorViewportCameraClamp, FarPlaneClampedAboveNearPlane) {
 }
 
 TEST(EditorViewportCameraClamp, NonFinitePitchResetToZero) {
-    duct::editor::EditorViewportCameraState cam;
+    duct::editor::ViewportCameraState cam;
     cam.pitchRadians = std::numeric_limits<float>::quiet_NaN();
     duct::editor::ClampCameraState(cam);
     EXPECT_TRUE(duct::math::IsFinite(cam.pitchRadians));
 }
 
 TEST(EditorViewportCameraClamp, NonFiniteFovResetToDefault) {
-    duct::editor::EditorViewportCameraState cam;
+    duct::editor::ViewportCameraState cam;
     cam.horizontalFovRadians = std::numeric_limits<float>::infinity();
     duct::editor::ClampCameraState(cam);
     EXPECT_TRUE(duct::math::IsFinite(cam.horizontalFovRadians));
@@ -81,7 +81,7 @@ TEST(EditorViewportCameraClamp, NonFiniteFovResetToDefault) {
 // ---------------------------------------------------------------------------
 
 TEST(EditorViewportCameraTuningClamp, MoveSpeedClampedToMin) {
-    duct::editor::EditorViewportCameraTuning t;
+    duct::editor::ViewportCameraTuning t;
     t.moveSpeed = 0.0F;
     duct::editor::ClampCameraTuning(t);
     EXPECT_GE(t.moveSpeed, t.minMoveSpeed);
@@ -89,14 +89,14 @@ TEST(EditorViewportCameraTuningClamp, MoveSpeedClampedToMin) {
 }
 
 TEST(EditorViewportCameraTuningClamp, MoveSpeedClampedToMax) {
-    duct::editor::EditorViewportCameraTuning t;
+    duct::editor::ViewportCameraTuning t;
     t.moveSpeed = 9999.0F;
     duct::editor::ClampCameraTuning(t);
     EXPECT_LE(t.moveSpeed, t.maxMoveSpeed);
 }
 
 TEST(EditorViewportCameraTuningClamp, NonFiniteMoveSpeedResetToMin) {
-    duct::editor::EditorViewportCameraTuning t;
+    duct::editor::ViewportCameraTuning t;
     t.moveSpeed = std::numeric_limits<float>::quiet_NaN();
     duct::editor::ClampCameraTuning(t);
     EXPECT_TRUE(duct::math::IsFinite(t.moveSpeed));
@@ -104,14 +104,14 @@ TEST(EditorViewportCameraTuningClamp, NonFiniteMoveSpeedResetToMin) {
 }
 
 TEST(EditorViewportCameraTuningClamp, BoostMultiplierClampedToAtLeastOne) {
-    duct::editor::EditorViewportCameraTuning t;
+    duct::editor::ViewportCameraTuning t;
     t.boostMultiplier = 0.5F;
     duct::editor::ClampCameraTuning(t);
     EXPECT_GE(t.boostMultiplier, 1.0F);
 }
 
 TEST(EditorViewportCameraTuningClamp, NonFiniteBoostMultiplierResetToOne) {
-    duct::editor::EditorViewportCameraTuning t;
+    duct::editor::ViewportCameraTuning t;
     t.boostMultiplier = std::numeric_limits<float>::quiet_NaN();
     duct::editor::ClampCameraTuning(t);
     EXPECT_GE(t.boostMultiplier, 1.0F);
@@ -123,7 +123,7 @@ TEST(EditorViewportCameraTuningClamp, NonFiniteBoostMultiplierResetToOne) {
 // ---------------------------------------------------------------------------
 
 TEST(EditorViewportSpeedAdjust, WheelUpMultipliesByFactor) {
-    duct::editor::EditorViewportCameraTuning t;
+    duct::editor::ViewportCameraTuning t;
     t.moveSpeed = 5.0F;
     t.speedAdjustFactor = 1.15F;
     t.minMoveSpeed = 0.05F;
@@ -138,7 +138,7 @@ TEST(EditorViewportSpeedAdjust, WheelUpMultipliesByFactor) {
 }
 
 TEST(EditorViewportSpeedAdjust, WheelDownDividesByFactor) {
-    duct::editor::EditorViewportCameraTuning t;
+    duct::editor::ViewportCameraTuning t;
     t.moveSpeed = 5.0F;
     t.speedAdjustFactor = 1.15F;
     t.minMoveSpeed = 0.05F;
@@ -153,7 +153,7 @@ TEST(EditorViewportSpeedAdjust, WheelDownDividesByFactor) {
 }
 
 TEST(EditorViewportSpeedAdjust, ClampAtMaxOnManyWheelUp) {
-    duct::editor::EditorViewportCameraTuning t;
+    duct::editor::ViewportCameraTuning t;
     t.moveSpeed = 400.0F;
     t.speedAdjustFactor = 1.15F;
     t.minMoveSpeed = 0.05F;
@@ -167,7 +167,7 @@ TEST(EditorViewportSpeedAdjust, ClampAtMaxOnManyWheelUp) {
 }
 
 TEST(EditorViewportSpeedAdjust, ClampAtMinOnManyWheelDown) {
-    duct::editor::EditorViewportCameraTuning t;
+    duct::editor::ViewportCameraTuning t;
     t.moveSpeed = 0.1F;
     t.speedAdjustFactor = 1.15F;
     t.minMoveSpeed = 0.05F;
@@ -181,7 +181,7 @@ TEST(EditorViewportSpeedAdjust, ClampAtMinOnManyWheelDown) {
 }
 
 TEST(EditorViewportSpeedAdjust, MultiNotchAccumulationIsGeometric) {
-    duct::editor::EditorViewportCameraTuning t;
+    duct::editor::ViewportCameraTuning t;
     t.moveSpeed = 5.0F;
     t.speedAdjustFactor = 1.15F;
     t.minMoveSpeed = 0.05F;
@@ -197,18 +197,18 @@ TEST(EditorViewportSpeedAdjust, MultiNotchAccumulationIsGeometric) {
 }
 
 // ---------------------------------------------------------------------------
-// EditorDebugDrawList tests
+// DebugDrawList tests
 // ---------------------------------------------------------------------------
 
 TEST(EditorDebugDrawList, AddLineProducesTwoVertices) {
-    duct::editor::EditorDebugDrawList dl;
+    duct::editor::DebugDrawList dl;
     dl.AddLine({0.0F, 0.0F, 0.0F}, {1.0F, 0.0F, 0.0F}, {1.0F, 0.0F, 0.0F, 1.0F});
     EXPECT_EQ(dl.VertexCount(), 2U);
     EXPECT_EQ(dl.LineCount(), 1U);
 }
 
 TEST(EditorDebugDrawList, ClearRemovesAllVertices) {
-    duct::editor::EditorDebugDrawList dl;
+    duct::editor::DebugDrawList dl;
     dl.AddLine({0.0F, 0.0F, 0.0F}, {1.0F, 0.0F, 0.0F}, {1.0F, 1.0F, 1.0F, 1.0F});
     dl.Clear();
     EXPECT_EQ(dl.VertexCount(), 0U);
@@ -216,7 +216,7 @@ TEST(EditorDebugDrawList, ClearRemovesAllVertices) {
 }
 
 TEST(EditorDebugDrawList, AddGridXZVertexCountMatchesFormula) {
-    duct::editor::EditorDebugDrawList dl;
+    duct::editor::DebugDrawList dl;
     const std::int32_t halfCount = 10;
     // Expected: (2 * halfCount + 1) lines along X + same along Z = 2*(21) = 42 lines
     // Each line = 2 vertices → 84 vertices.
@@ -230,13 +230,13 @@ TEST(EditorDebugDrawList, AddGridXZVertexCountMatchesFormula) {
 }
 
 TEST(EditorDebugDrawList, AddGridXZZeroHalfCountProducesNoLines) {
-    duct::editor::EditorDebugDrawList dl;
+    duct::editor::DebugDrawList dl;
     dl.AddGridXZ(1.0F, 0, {}, {}, {}, {});
     EXPECT_EQ(dl.LineCount(), 0U);
 }
 
 TEST(EditorDebugDrawList, AddGridXZOriginLineIsAxisColor) {
-    duct::editor::EditorDebugDrawList dl;
+    duct::editor::DebugDrawList dl;
     const duct::math::float4 minorColor{0.2F, 0.2F, 0.2F, 1.0F};
     const duct::math::float4 majorColor{0.5F, 0.5F, 0.5F, 1.0F};
     const duct::math::float4 axisX{1.0F, 0.0F, 0.0F, 1.0F};
@@ -267,7 +267,7 @@ TEST(EditorDebugDrawList, AddGridXZOriginLineIsAxisColor) {
 }
 
 // ---------------------------------------------------------------------------
-// EditorSettings round-trip tests
+// Settings round-trip tests
 // ---------------------------------------------------------------------------
 
 namespace {
@@ -285,12 +285,12 @@ TEST(EditorSettings, MissingFileReturnsDefaults) {
     std::error_code ec;
     std::filesystem::remove(path, ec);
 
-    auto result = duct::editor_framework::LoadEditorSettings(path);
+    auto result = duct::editor_framework::LoadSettings(path);
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
 
     const auto& s = result.Unwrap();
     // Should equal defaults.
-    const duct::editor_framework::EditorSettings defaults{};
+    const duct::editor_framework::Settings defaults{};
     EXPECT_EQ(s.viewportCamera.moveSpeed, defaults.viewportCamera.moveSpeed);
     EXPECT_EQ(s.viewportCamera.boostMultiplier, defaults.viewportCamera.boostMultiplier);
     EXPECT_EQ(s.viewportCamera.mouseSensitivity, defaults.viewportCamera.mouseSensitivity);
@@ -309,7 +309,7 @@ TEST(EditorSettings, WriteReadRoundTrip) {
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
 
-    duct::editor_framework::EditorSettings written;
+    duct::editor_framework::Settings written;
     written.uiScale = duct::ui_runtime::UiUserScale::Percent150;
     written.viewportCamera.moveSpeed = 12.5F;
     written.viewportCamera.boostMultiplier = 3.0F;
@@ -326,10 +326,10 @@ TEST(EditorSettings, WriteReadRoundTrip) {
         .maximized = true,
     };
 
-    auto saveResult = duct::editor_framework::SaveEditorSettingsAtomic(written, path);
+    auto saveResult = duct::editor_framework::SaveSettingsAtomic(written, path);
     ASSERT_TRUE(saveResult.IsOk()) << saveResult.GetError().Message();
 
-    auto loadResult = duct::editor_framework::LoadEditorSettings(path);
+    auto loadResult = duct::editor_framework::LoadSettings(path);
     ASSERT_TRUE(loadResult.IsOk()) << loadResult.GetError().Message();
 
     const auto& read = loadResult.Unwrap();
@@ -341,7 +341,7 @@ TEST(EditorSettings, WriteReadRoundTrip) {
     EXPECT_NEAR(read.viewportCamera.maxMoveSpeed, written.viewportCamera.maxMoveSpeed, 1e-4F);
     EXPECT_NEAR(read.viewportCamera.speedAdjustFactor, written.viewportCamera.speedAdjustFactor,
                 1e-5F);
-    EXPECT_EQ(read.version, duct::editor_framework::EditorSettings::kCurrentVersion);
+    EXPECT_EQ(read.version, duct::editor_framework::Settings::kCurrentVersion);
     EXPECT_EQ(read.uiScale, written.uiScale);
     EXPECT_EQ(read.window.chromeMode, written.window.chromeMode);
     ASSERT_TRUE(read.window.placement.has_value());
@@ -362,12 +362,12 @@ TEST(EditorSettings, BorderlessChromeModeRoundTripsWithoutFallback) {
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
 
-    duct::editor_framework::EditorSettings written;
+    duct::editor_framework::Settings written;
     written.window.chromeMode = duct::platform::WindowChromeMode::Borderless;
-    auto saved = duct::editor_framework::SaveEditorSettingsAtomic(written, path);
+    auto saved = duct::editor_framework::SaveSettingsAtomic(written, path);
     ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
 
-    auto loaded = duct::editor_framework::LoadEditorSettings(path);
+    auto loaded = duct::editor_framework::LoadSettings(path);
     ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
     EXPECT_EQ(loaded.Unwrap().window.chromeMode, duct::platform::WindowChromeMode::Borderless);
 
@@ -387,7 +387,7 @@ TEST(EditorSettings, CorruptedTomlReturnsErr) {
         f << "[unterminated_section";
     }
 
-    auto result = duct::editor_framework::LoadEditorSettings(path);
+    auto result = duct::editor_framework::LoadSettings(path);
     EXPECT_TRUE(result.IsErr());
 
     std::filesystem::remove(path, ec);
@@ -406,13 +406,13 @@ TEST(EditorSettings, MissingFieldsFilledWithDefaults) {
         f << "version = 1\n[viewport_camera]\nmove_speed = 7.5\n";
     }
 
-    auto result = duct::editor_framework::LoadEditorSettings(path);
+    auto result = duct::editor_framework::LoadSettings(path);
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
 
     const auto& s = result.Unwrap();
     EXPECT_NEAR(s.viewportCamera.moveSpeed, 7.5F, 1e-5F);
 
-    const duct::editor_framework::EditorSettings defaults{};
+    const duct::editor_framework::Settings defaults{};
     // Other fields should be defaults.
     EXPECT_NEAR(s.viewportCamera.boostMultiplier, defaults.viewportCamera.boostMultiplier, 1e-5F);
     EXPECT_NEAR(s.viewportCamera.mouseSensitivity, defaults.viewportCamera.mouseSensitivity, 1e-6F);
@@ -434,7 +434,7 @@ TEST(EditorSettings, InvalidUiScaleReturnsErr) {
         f << "version = 3\n[ui]\nscale = \"automatic\"\n";
     }
 
-    auto result = duct::editor_framework::LoadEditorSettings(path);
+    auto result = duct::editor_framework::LoadSettings(path);
     EXPECT_TRUE(result.IsErr());
     std::filesystem::remove(path, ec);
 }
@@ -451,7 +451,7 @@ TEST(EditorSettings, IncompleteWindowPlacementReturnsErr) {
         f << "version = 2\n[window]\nchrome_mode = \"custom_editor_chrome\"\nx = 20\n";
     }
 
-    auto result = duct::editor_framework::LoadEditorSettings(path);
+    auto result = duct::editor_framework::LoadSettings(path);
     EXPECT_TRUE(result.IsErr());
 
     std::filesystem::remove(path, ec);

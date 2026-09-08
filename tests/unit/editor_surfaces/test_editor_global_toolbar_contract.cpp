@@ -7,10 +7,10 @@
 namespace duct::editor::test {
 
 TEST(EditorGlobalToolbarContract, DefaultsToTheSceneDebugAndHundredPercentScaleModel) {
-    const EditorGlobalToolbarModel model{};
+    const GlobalToolbarModel model{};
 
-    EXPECT_EQ(model.activePage, EditorWorkspacePage::Scene);
-    EXPECT_EQ(model.buildConfiguration, EditorBuildConfiguration::Debug);
+    EXPECT_EQ(model.activePage, WorkspacePage::Scene);
+    EXPECT_EQ(model.buildConfiguration, BuildConfiguration::Debug);
     EXPECT_EQ(model.uiScale, ui_runtime::UiUserScale::Percent100);
     EXPECT_FALSE(model.debugSessionActive);
     EXPECT_TRUE(model.saveDocumentAvailable);
@@ -19,7 +19,7 @@ TEST(EditorGlobalToolbarContract, DefaultsToTheSceneDebugAndHundredPercentScaleM
 }
 
 TEST(EditorGlobalToolbarContract, StoresProjectedCommandAvailability) {
-    const EditorGlobalToolbarModel model{
+    const GlobalToolbarModel model{
         .saveDocumentAvailable = false,
         .undoAvailable = true,
         .redoAvailable = false,
@@ -31,7 +31,7 @@ TEST(EditorGlobalToolbarContract, StoresProjectedCommandAvailability) {
 }
 
 TEST(EditorGlobalToolbarContract, StoresCallerOwnedShellAnchors) {
-    const EditorGlobalToolbarShellAnchors anchors{
+    const GlobalToolbarShellAnchors anchors{
         .primaryDividerX = 190.0F,
         .primaryContentX = 204.0F,
     };
@@ -41,7 +41,7 @@ TEST(EditorGlobalToolbarContract, StoresCallerOwnedShellAnchors) {
 }
 
 TEST(EditorGlobalToolbarContract, StoresThemeOwnedWorkspaceTabColors) {
-    const EditorGlobalToolbarStyle style{
+    const GlobalToolbarStyle style{
         .raised = 0x01020304U,
         .text = 0x11121314U,
         .secondary = 0x21222324U,
@@ -55,23 +55,23 @@ TEST(EditorGlobalToolbarContract, StoresThemeOwnedWorkspaceTabColors) {
 }
 
 TEST(EditorGlobalToolbarContract, StoresEveryTypedIntentWithoutPreviewTypes) {
-    const EditorGlobalToolbarResult result{
+    const GlobalToolbarResult result{
         .intents =
             {
-                EditorGlobalCommandIntent{EditorGlobalCommand::SaveDocument},
-                EditorSelectWorkspacePageIntent{EditorWorkspacePage::Materials},
-                EditorToggleDebugSessionIntent{},
-                EditorSelectBuildConfigurationIntent{EditorBuildConfiguration::Development},
-                EditorSelectUiScaleIntent{ui_runtime::UiUserScale::Percent125},
+                GlobalCommandIntent{GlobalCommand::SaveDocument},
+                SelectWorkspacePageIntent{WorkspacePage::Materials},
+                ToggleDebugSessionIntent{},
+                SelectBuildConfigurationIntent{BuildConfiguration::Development},
+                SelectUiScaleIntent{ui_runtime::UiUserScale::Percent125},
             },
     };
 
     ASSERT_EQ(result.intents.size(), 5U);
-    EXPECT_TRUE(std::holds_alternative<EditorGlobalCommandIntent>(result.intents[0]));
-    EXPECT_TRUE(std::holds_alternative<EditorSelectWorkspacePageIntent>(result.intents[1]));
-    EXPECT_TRUE(std::holds_alternative<EditorToggleDebugSessionIntent>(result.intents[2]));
-    EXPECT_TRUE(std::holds_alternative<EditorSelectBuildConfigurationIntent>(result.intents[3]));
-    EXPECT_TRUE(std::holds_alternative<EditorSelectUiScaleIntent>(result.intents[4]));
+    EXPECT_TRUE(std::holds_alternative<GlobalCommandIntent>(result.intents[0]));
+    EXPECT_TRUE(std::holds_alternative<SelectWorkspacePageIntent>(result.intents[1]));
+    EXPECT_TRUE(std::holds_alternative<ToggleDebugSessionIntent>(result.intents[2]));
+    EXPECT_TRUE(std::holds_alternative<SelectBuildConfigurationIntent>(result.intents[3]));
+    EXPECT_TRUE(std::holds_alternative<SelectUiScaleIntent>(result.intents[4]));
 }
 
 } // namespace duct::editor::test

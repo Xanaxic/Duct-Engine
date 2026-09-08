@@ -36,11 +36,11 @@ struct Interaction {
 };
 
 struct DrawContext {
-    dgui::DguiCanvas& canvas;
-    dgui::DguiCanvas& foregroundCanvas;
-    const dgui::DguiContext& dguiContext;
-    const EditorAnimationWorkspaceDesc& desc;
-    EditorAnimationWorkspaceResult result{};
+    dgui::Canvas& canvas;
+    dgui::Canvas& foregroundCanvas;
+    const dgui::Context& dguiContext;
+    const AnimationWorkspaceDesc& desc;
+    AnimationWorkspaceResult result{};
     ui_runtime::UiLayoutScale scale;
 };
 
@@ -51,54 +51,54 @@ constexpr float kPanelRounding = 4.0F;
 constexpr float kContextDeckMinimumWidth = 112.0F;
 
 constexpr std::array kAnimationTools{
-    editor_widgets::DuctToolRailItemDesc{.id = {.value = "animation-tool-select"},
+    editor_widgets::ToolRailItemDesc{.id = {.value = "animation-tool-select"},
                                          .iconRole = ui_theme::EditorIconRole::EditorSelect,
                                          .label = "Select"},
-    editor_widgets::DuctToolRailItemDesc{.id = {.value = "animation-tool-move"},
+    editor_widgets::ToolRailItemDesc{.id = {.value = "animation-tool-move"},
                                          .iconRole = ui_theme::EditorIconRole::EditorMove,
                                          .label = "Move"},
-    editor_widgets::DuctToolRailItemDesc{.id = {.value = "animation-tool-rotate"},
+    editor_widgets::ToolRailItemDesc{.id = {.value = "animation-tool-rotate"},
                                          .iconRole = ui_theme::EditorIconRole::EditorRotate,
                                          .label = "Rotate"},
-    editor_widgets::DuctToolRailItemDesc{.id = {.value = "animation-tool-scale"},
+    editor_widgets::ToolRailItemDesc{.id = {.value = "animation-tool-scale"},
                                          .iconRole = ui_theme::EditorIconRole::EditorScale,
                                          .label = "Scale"},
-    editor_widgets::DuctToolRailItemDesc{.id = {.value = "animation-tool-key"},
+    editor_widgets::ToolRailItemDesc{.id = {.value = "animation-tool-key"},
                                          .iconRole = ui_theme::EditorIconRole::EditorAnimation,
                                          .label = "Key",
                                          .separatorBefore = true},
-    editor_widgets::DuctToolRailItemDesc{.id = {.value = "animation-tool-curve"},
+    editor_widgets::ToolRailItemDesc{.id = {.value = "animation-tool-curve"},
                                          .iconRole = ui_theme::EditorIconRole::EditorSpline,
                                          .label = "Curve"},
 };
 
-[[nodiscard]] constexpr auto ToolIndex(EditorAnimationWorkspaceTool tool) noexcept -> std::size_t {
+[[nodiscard]] constexpr auto ToolIndex(AnimationWorkspaceTool tool) noexcept -> std::size_t {
     return static_cast<std::size_t>(tool);
 }
 
-[[nodiscard]] auto ToolFromIndex(std::size_t index) -> std::optional<EditorAnimationWorkspaceTool> {
-    if (index >= kEditorAnimationWorkspaceToolCount) {
+[[nodiscard]] auto ToolFromIndex(std::size_t index) -> std::optional<AnimationWorkspaceTool> {
+    if (index >= kAnimationWorkspaceToolCount) {
         return std::nullopt;
     }
-    return static_cast<EditorAnimationWorkspaceTool>(index);
+    return static_cast<AnimationWorkspaceTool>(index);
 }
 
-[[nodiscard]] auto Min(const Rect& rect) noexcept -> dgui::DguiVec2 {
+[[nodiscard]] auto Min(const Rect& rect) noexcept -> dgui::Vec2 {
     return {.x = rect.x, .y = rect.y};
 }
 
-[[nodiscard]] auto Max(const Rect& rect) noexcept -> dgui::DguiVec2 {
+[[nodiscard]] auto Max(const Rect& rect) noexcept -> dgui::Vec2 {
     return {.x = rect.x + rect.width, .y = rect.y + rect.height};
 }
 
-[[nodiscard]] auto ToRect(const dgui::DguiRect& rect) noexcept -> Rect {
+[[nodiscard]] auto ToRect(const dgui::Rect& rect) noexcept -> Rect {
     return {.x = rect.min.x,
             .y = rect.min.y,
             .width = rect.max.x - rect.min.x,
             .height = rect.max.y - rect.min.y};
 }
 
-[[nodiscard]] auto ToDguiRect(const Rect& rect) noexcept -> dgui::DguiRect {
+[[nodiscard]] auto ToDguiRect(const Rect& rect) noexcept -> dgui::Rect {
     return {.min = Min(rect), .max = Max(rect)};
 }
 
@@ -120,49 +120,49 @@ constexpr std::array kAnimationTools{
             .height = rect.height / context.scale.Value()};
 }
 
-[[nodiscard]] auto Fill(DrawContext& context, const Rect& rect, dgui::DguiColor color,
+[[nodiscard]] auto Fill(DrawContext& context, const Rect& rect, dgui::Color color,
                         float rounding = 0.0F) -> Result<void> {
     return context.canvas.AddRectFilled(Min(rect), Max(rect), color, rounding);
 }
 
-[[nodiscard]] auto Stroke(DrawContext& context, const Rect& rect, dgui::DguiColor color,
+[[nodiscard]] auto Stroke(DrawContext& context, const Rect& rect, dgui::Color color,
                           float rounding = 0.0F, float thickness = 1.0F) -> Result<void> {
     return context.canvas.AddRect(Min(rect), Max(rect), color, rounding, thickness);
 }
 
-[[nodiscard]] auto Line(DrawContext& context, dgui::DguiVec2 start, dgui::DguiVec2 end,
-                        dgui::DguiColor color, float thickness = 1.0F) -> Result<void> {
+[[nodiscard]] auto Line(DrawContext& context, dgui::Vec2 start, dgui::Vec2 end,
+                        dgui::Color color, float thickness = 1.0F) -> Result<void> {
     return context.canvas.AddLine(start, end, color, thickness);
 }
 
 [[nodiscard]] auto HorizontalLine(DrawContext& context, float x0, float x1, float y,
-                                  dgui::DguiColor color, float thickness = 1.0F) -> Result<void> {
+                                  dgui::Color color, float thickness = 1.0F) -> Result<void> {
     const float snappedY = std::floor(y / context.scale.Value()) * context.scale.Value();
     return Line(context, {.x = x0, .y = snappedY}, {.x = x1, .y = snappedY}, color,
                 Scaled(context, thickness));
 }
 
 [[nodiscard]] auto VerticalLine(DrawContext& context, float x, float y0, float y1,
-                                dgui::DguiColor color, float thickness = 1.0F) -> Result<void> {
+                                dgui::Color color, float thickness = 1.0F) -> Result<void> {
     const float snappedX = std::floor(x / context.scale.Value()) * context.scale.Value();
     return Line(context, {.x = snappedX, .y = y0}, {.x = snappedX, .y = y1}, color,
                 Scaled(context, thickness));
 }
 
 [[nodiscard]] auto Measure(DrawContext& context, const ui_theme::UiFontBinding& font,
-                           std::string_view text, float size) -> Result<dgui::DguiVec2> {
+                           std::string_view text, float size) -> Result<dgui::Vec2> {
     return context.canvas.MeasureText(font, Scaled(context, size), text);
 }
 
 [[nodiscard]] auto Text(DrawContext& context, const ui_theme::UiFontBinding& font,
-                        dgui::DguiVec2 position, std::string_view text, dgui::DguiColor color,
+                        dgui::Vec2 position, std::string_view text, dgui::Color color,
                         float size) -> Result<void> {
     return context.canvas.AddText(font, Scaled(context, size), position, color, text);
 }
 
 [[nodiscard]] auto TextVerticalCenter(DrawContext& context, const ui_theme::UiFontBinding& font,
                                       const Rect& rect, std::string_view text,
-                                      dgui::DguiColor color, float leftInset, float size)
+                                      dgui::Color color, float leftInset, float size)
     -> Result<void> {
     auto measured = Measure(context, font, text, size);
     if (measured.IsErr()) {
@@ -189,11 +189,11 @@ constexpr std::array kAnimationTools{
 }
 
 [[nodiscard]] auto Icon(DrawContext& context, ui_theme::EditorIconRole role, const Rect& rect,
-                        dgui::DguiColor tint = 0xFFFFFFFFU) -> Result<void> {
+                        dgui::Color tint = 0xFFFFFFFFU) -> Result<void> {
     return context.canvas.AddIcon(role, Min(rect), Max(rect), tint);
 }
 
-[[nodiscard]] auto DrawFlatSurface(DrawContext& context, const Rect& rect, dgui::DguiColor color,
+[[nodiscard]] auto DrawFlatSurface(DrawContext& context, const Rect& rect, dgui::Color color,
                                    float rounding = 1.5F, bool border = true) -> Result<void> {
     auto fill = Fill(context, rect, color, Scaled(context, rounding));
     if (fill.IsErr() || !border) {
@@ -206,10 +206,10 @@ constexpr std::array kAnimationTools{
 [[nodiscard]] auto DrawPanelHeader(DrawContext& context, const Rect& rect, std::string_view id,
                                    std::string_view title = {}) -> Result<void> {
     auto drawn =
-        editor_widgets::DuctPanelHeader(context.dguiContext, context.canvas,
+        editor_widgets::PanelHeader(context.dguiContext, context.canvas,
                                         {.id = {.value = id},
                                          .rect = ToDguiRect(rect),
-                                         .kind = editor_widgets::DuctPanelHeaderKind::Workspace,
+                                         .kind = editor_widgets::PanelHeaderKind::Workspace,
                                          .title = title,
                                          .scale = context.scale});
     if (drawn.IsErr()) {
@@ -254,7 +254,7 @@ constexpr std::array kAnimationTools{
     const Rect box{rect.x + rect.width - Scaled(context, 14.0F),
                    rect.y + (rect.height - Scaled(context, 14.0F)) * 0.5F, Scaled(context, 14.0F),
                    Scaled(context, 14.0F)};
-    auto inset = editor_widgets::DrawDuctInsetSurface(
+    auto inset = editor_widgets::DrawInsetSurface(
         context.dguiContext, context.canvas,
         {.rect = ToDguiRect(box), .rounding = Scaled(context, 1.0F), .scale = context.scale});
     if (inset.IsErr() || !enabled) {
@@ -274,7 +274,7 @@ constexpr std::array kAnimationTools{
 
 [[nodiscard]] auto DrawField(DrawContext& context, const Rect& rect, std::string_view value)
     -> Result<void> {
-    auto inset = editor_widgets::DrawDuctInsetSurface(
+    auto inset = editor_widgets::DrawInsetSurface(
         context.dguiContext, context.canvas,
         {.rect = ToDguiRect(rect), .rounding = Scaled(context, 2.0F), .scale = context.scale});
     if (inset.IsErr()) {
@@ -308,7 +308,7 @@ constexpr std::array kAnimationTools{
                                         const Interaction& interaction, bool active = false)
     -> Result<void> {
     if (interaction.pressed) {
-        auto inset = editor_widgets::DrawDuctInsetSurface(
+        auto inset = editor_widgets::DrawInsetSurface(
             context.dguiContext, context.canvas,
             {.rect = ToDguiRect(rect), .rounding = Scaled(context, 2.0F), .scale = context.scale});
         if (inset.IsErr() || !active) {
@@ -363,7 +363,7 @@ constexpr std::array kAnimationTools{
     }
     const Rect identityIcon{deck.x + Scaled(context, 10.0F), y + Scaled(context, 9.0F),
                             Scaled(context, 38.0F), Scaled(context, 38.0F)};
-    auto iconSurface = editor_widgets::DrawDuctInsetSurface(context.dguiContext, context.canvas,
+    auto iconSurface = editor_widgets::DrawInsetSurface(context.dguiContext, context.canvas,
                                                             {.rect = ToDguiRect(identityIcon),
                                                              .rounding = Scaled(context, 2.0F),
                                                              .scale = context.scale});
@@ -393,7 +393,7 @@ constexpr std::array kAnimationTools{
 
 [[nodiscard]] auto DrawToggleRow(DrawContext& context, const Rect& deck, float y,
                                  std::string_view label, std::string_view stableId,
-                                 EditorAnimationWorkspaceOption option, bool value)
+                                 AnimationWorkspaceOption option, bool value)
     -> Result<void> {
     auto rowLabel = DrawDeckRowLabel(context, deck.x, y, label);
     if (rowLabel.IsErr()) {
@@ -407,7 +407,7 @@ constexpr std::array kAnimationTools{
     }
     if (interaction.Unwrap().clicked) {
         context.result.intents.emplace_back(
-            EditorSetAnimationWorkspaceOptionIntent{.option = option, .enabled = !value});
+            SetAnimationWorkspaceOptionIntent{.option = option, .enabled = !value});
     }
     return DrawSwitch(context, toggle, value);
 }
@@ -484,14 +484,14 @@ constexpr std::array kAnimationTools{
     y += Scaled(context, 25.0F);
     auto autoKey =
         DrawToggleRow(context, deck, y, "Auto Key", "animation-auto-key",
-                      EditorAnimationWorkspaceOption::AutoKey, context.desc.model.autoKey);
+                      AnimationWorkspaceOption::AutoKey, context.desc.model.autoKey);
     if (autoKey.IsErr()) {
         return autoKey;
     }
     y += Scaled(context, 25.0F);
     auto frameSnap =
         DrawToggleRow(context, deck, y, "Frame Snap", "animation-frame-snap",
-                      EditorAnimationWorkspaceOption::FrameSnap, context.desc.model.frameSnap);
+                      AnimationWorkspaceOption::FrameSnap, context.desc.model.frameSnap);
     if (frameSnap.IsErr()) {
         return frameSnap;
     }
@@ -512,7 +512,7 @@ constexpr std::array kAnimationTools{
 
     const Rect hint{deck.x + Scaled(context, 9.0F), y, deck.width - Scaled(context, 18.0F),
                     Scaled(context, 47.0F)};
-    auto hintSurface = editor_widgets::DrawDuctInsetSurface(
+    auto hintSurface = editor_widgets::DrawInsetSurface(
         context.dguiContext, context.canvas,
         {.rect = ToDguiRect(hint), .rounding = Scaled(context, 2.0F), .scale = context.scale});
     if (hintSurface.IsErr()) {
@@ -539,9 +539,9 @@ constexpr std::array kAnimationTools{
                                ui_theme::EditorIconRole::EditorStop};
     const std::array tints{context.desc.style.success, context.desc.style.warning,
                            context.desc.style.error};
-    constexpr std::array actions{EditorAnimationTransportAction::Play,
-                                 EditorAnimationTransportAction::Pause,
-                                 EditorAnimationTransportAction::Stop};
+    constexpr std::array actions{AnimationTransportAction::Play,
+                                 AnimationTransportAction::Pause,
+                                 AnimationTransportAction::Stop};
     for (std::size_t index = 0; index < roles.size(); ++index) {
         const Rect button{
             centerX - Scaled(context, 39.0F) + static_cast<float>(index) * Scaled(context, 27.0F),
@@ -552,17 +552,17 @@ constexpr std::array kAnimationTools{
             return Result<void>::Err(std::move(interaction).TakeError());
         }
         const bool pauseDisabled =
-            actions[index] == EditorAnimationTransportAction::Pause &&
-            context.desc.model.transport == EditorAnimationTransportState::Stopped;
+            actions[index] == AnimationTransportAction::Pause &&
+            context.desc.model.transport == AnimationTransportState::Stopped;
         if (interaction.Unwrap().clicked && !pauseDisabled) {
             context.result.intents.emplace_back(
-                EditorRequestAnimationTransportIntent{.action = actions[index]});
+                RequestAnimationTransportIntent{.action = actions[index]});
         }
         const bool active =
-            (actions[index] == EditorAnimationTransportAction::Play &&
-             context.desc.model.transport == EditorAnimationTransportState::Playing) ||
-            (actions[index] == EditorAnimationTransportAction::Pause &&
-             context.desc.model.transport == EditorAnimationTransportState::Paused);
+            (actions[index] == AnimationTransportAction::Play &&
+             context.desc.model.transport == AnimationTransportState::Playing) ||
+            (actions[index] == AnimationTransportAction::Pause &&
+             context.desc.model.transport == AnimationTransportState::Paused);
         auto background = DrawButtonBackground(context, button, interaction.Unwrap(), active);
         if (background.IsErr()) {
             return background;
@@ -604,28 +604,28 @@ constexpr std::array kAnimationTools{
         }
     }
 
-    const dgui::DguiVec2 designRoot{.x = designPreview.x + designPreview.width * 0.5F,
+    const dgui::Vec2 designRoot{.x = designPreview.x + designPreview.width * 0.5F,
                                     .y = designPreview.y + designPreview.height * 0.72F};
-    const dgui::DguiVec2 designPelvis{.x = designRoot.x, .y = designRoot.y - 58.0F};
-    const dgui::DguiVec2 designChest{.x = designRoot.x, .y = designRoot.y - 126.0F};
-    const dgui::DguiVec2 designHead{.x = designRoot.x, .y = designRoot.y - 174.0F};
+    const dgui::Vec2 designPelvis{.x = designRoot.x, .y = designRoot.y - 58.0F};
+    const dgui::Vec2 designChest{.x = designRoot.x, .y = designRoot.y - 126.0F};
+    const dgui::Vec2 designHead{.x = designRoot.x, .y = designRoot.y - 174.0F};
     const std::array designBonePairs{
         std::pair{designRoot, designPelvis},
         std::pair{designPelvis, designChest},
         std::pair{designChest, designHead},
         std::pair{designChest,
-                  dgui::DguiVec2{.x = designChest.x - 72.0F, .y = designChest.y + 28.0F}},
+                  dgui::Vec2{.x = designChest.x - 72.0F, .y = designChest.y + 28.0F}},
         std::pair{designChest,
-                  dgui::DguiVec2{.x = designChest.x + 72.0F, .y = designChest.y + 28.0F}},
+                  dgui::Vec2{.x = designChest.x + 72.0F, .y = designChest.y + 28.0F}},
         std::pair{designPelvis,
-                  dgui::DguiVec2{.x = designPelvis.x - 46.0F, .y = designRoot.y + 8.0F}},
+                  dgui::Vec2{.x = designPelvis.x - 46.0F, .y = designRoot.y + 8.0F}},
         std::pair{designPelvis,
-                  dgui::DguiVec2{.x = designPelvis.x + 46.0F, .y = designRoot.y + 8.0F}},
+                  dgui::Vec2{.x = designPelvis.x + 46.0F, .y = designRoot.y + 8.0F}},
     };
     for (const auto& [designFrom, designTo] : designBonePairs) {
-        const dgui::DguiVec2 from{.x = Scaled(context, designFrom.x),
+        const dgui::Vec2 from{.x = Scaled(context, designFrom.x),
                                   .y = Scaled(context, designFrom.y)};
-        const dgui::DguiVec2 to{.x = Scaled(context, designTo.x), .y = Scaled(context, designTo.y)};
+        const dgui::Vec2 to{.x = Scaled(context, designTo.x), .y = Scaled(context, designTo.y)};
         auto outer =
             Line(context, from, to, context.desc.style.rigBoneOuter, Scaled(context, 5.0F));
         if (outer.IsErr()) {
@@ -679,7 +679,7 @@ constexpr std::array kAnimationTools{
     }
     auto viewLabel = TextVerticalCenter(
         context, context.desc.fonts.body, {timeline.x, timeline.y, trackHeaderWidth, rulerHeight},
-        context.desc.model.view == EditorAnimationWorkspaceView::DopeSheet ? "DOPE SHEET"
+        context.desc.model.view == AnimationWorkspaceView::DopeSheet ? "DOPE SHEET"
                                                                            : "CURVE EDITOR",
         context.desc.style.textSecondary, 8.0F, kFontBody);
     if (viewLabel.IsErr()) {
@@ -743,9 +743,9 @@ constexpr std::array kAnimationTools{
             return trackLabel;
         }
 
-        if (context.desc.model.view == EditorAnimationWorkspaceView::CurveEditor) {
+        if (context.desc.model.view == AnimationWorkspaceView::CurveEditor) {
             const float baseY = rowY + rowHeight * 0.5F;
-            const dgui::DguiColor color = trackIndex % 3 == 0   ? context.desc.style.curveX
+            const dgui::Color color = trackIndex % 3 == 0   ? context.desc.style.curveX
                                           : trackIndex % 3 == 1 ? context.desc.style.curveY
                                                                 : context.desc.style.curveZ;
             auto curve = context.canvas.AddBezierCubic(
@@ -773,20 +773,20 @@ constexpr std::array kAnimationTools{
                 return Result<void>::Err(std::move(interaction).TakeError());
             }
             if (interaction.Unwrap().clicked) {
-                context.result.intents.emplace_back(EditorSelectAnimationKeyIntent{
+                context.result.intents.emplace_back(SelectAnimationKeyIntent{
                     .trackId = std::string(track.stableId), .frame = frame});
             }
-            const dgui::DguiColor color =
+            const dgui::Color color =
                 context.desc.model.currentFrame == frame &&
                         context.desc.model.selectedTrackId == track.stableId
                     ? context.desc.style.accentHigh
                     : (interaction.Unwrap().hovered ? context.desc.style.text
                                                     : context.desc.style.textSecondary);
-            const std::array<dgui::DguiVec2, 4> diamond{
-                dgui::DguiVec2{.x = x, .y = rowY + Scaled(context, 7.0F)},
-                dgui::DguiVec2{.x = x + Scaled(context, 5.0F), .y = rowY + Scaled(context, 12.0F)},
-                dgui::DguiVec2{.x = x, .y = rowY + Scaled(context, 17.0F)},
-                dgui::DguiVec2{.x = x - Scaled(context, 5.0F), .y = rowY + Scaled(context, 12.0F)},
+            const std::array<dgui::Vec2, 4> diamond{
+                dgui::Vec2{.x = x, .y = rowY + Scaled(context, 7.0F)},
+                dgui::Vec2{.x = x + Scaled(context, 5.0F), .y = rowY + Scaled(context, 12.0F)},
+                dgui::Vec2{.x = x, .y = rowY + Scaled(context, 17.0F)},
+                dgui::Vec2{.x = x - Scaled(context, 5.0F), .y = rowY + Scaled(context, 12.0F)},
             };
             auto key = context.canvas.AddConvexPolygonFilled(diamond, color);
             if (key.IsErr()) {
@@ -859,10 +859,10 @@ constexpr std::array kAnimationTools{
     return DrawTimeline(context, timeline);
 }
 
-[[nodiscard]] auto SelectedTrack(const EditorAnimationWorkspaceModel& model)
-    -> const EditorAnimationTrackModel* {
+[[nodiscard]] auto SelectedTrack(const AnimationWorkspaceModel& model)
+    -> const AnimationTrackModel* {
     const auto found = std::ranges::find(model.tracks, model.selectedTrackId,
-                                         &EditorAnimationTrackModel::stableId);
+                                         &AnimationTrackModel::stableId);
     return found == model.tracks.end() ? nullptr : &*found;
 }
 
@@ -889,7 +889,7 @@ constexpr std::array kAnimationTools{
         }
         if (interaction.Unwrap().clicked) {
             context.result.intents.emplace_back(
-                EditorSelectAnimationTrackIntent{.stableId = std::string(track.stableId)});
+                SelectAnimationTrackIntent{.stableId = std::string(track.stableId)});
         }
         const bool active = context.desc.model.selectedTrackId == track.stableId;
         if (active) {
@@ -928,7 +928,7 @@ constexpr std::array kAnimationTools{
 }
 
 [[nodiscard]] auto DrawKeyInspectorPaneContent(DrawContext& context) -> Result<void> {
-    const EditorAnimationTrackModel* selected = SelectedTrack(context.desc.model);
+    const AnimationTrackModel* selected = SelectedTrack(context.desc.model);
     if (selected == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "Animation selected track disappeared during drawing",
@@ -1014,17 +1014,17 @@ constexpr std::array kAnimationTools{
 [[nodiscard]] auto DrawToolbar(DrawContext& context) -> Result<void> {
     std::string status;
     switch (context.desc.model.transport) {
-    case EditorAnimationTransportState::Playing:
+    case AnimationTransportState::Playing:
         status = "PLAYING · " + std::to_string(context.desc.model.framesPerSecond) + " FPS";
         break;
-    case EditorAnimationTransportState::Paused:
+    case AnimationTransportState::Paused:
         status = "PAUSED · FRAME " + std::to_string(context.desc.model.currentFrame);
         break;
-    case EditorAnimationTransportState::Stopped:
+    case AnimationTransportState::Stopped:
         status = "STOPPED · FRAME " + std::to_string(context.desc.model.currentFrame);
         break;
     }
-    const EditorContextToolbarStyle toolbarStyle{
+    const ContextToolbarStyle toolbarStyle{
         .background = context.desc.style.contextToolbar,
         .dividerBase = context.desc.style.toolbar,
         .raised = context.desc.style.raised,
@@ -1037,10 +1037,10 @@ constexpr std::array kAnimationTools{
         .accent = context.desc.style.accent,
         .surfaceSelected = context.desc.style.surfaceSelected,
     };
-    auto drawn = DrawEditorPageContextToolbar(
+    auto drawn = DrawPageContextToolbar(
         context.canvas, context.dguiContext,
         {.rect = context.desc.layout.contextToolbar,
-         .page = EditorWorkspacePage::Animation,
+         .page = WorkspacePage::Animation,
          .activeMode = static_cast<std::size_t>(context.desc.model.view),
          .status = status,
          .fonts = {.body = context.desc.fonts.body, .annotation = context.desc.fonts.annotation},
@@ -1050,23 +1050,23 @@ constexpr std::array kAnimationTools{
     if (drawn.IsErr()) {
         return Result<void>::Err(std::move(drawn).TakeError());
     }
-    for (const EditorContextToolbarIntent& intent : drawn.Unwrap().intents) {
-        const auto* selected = std::get_if<EditorSelectPageModeIntent>(&intent);
-        if (selected == nullptr || selected->page != EditorWorkspacePage::Animation ||
-            selected->index > static_cast<std::size_t>(EditorAnimationWorkspaceView::CurveEditor)) {
+    for (const ContextToolbarIntent& intent : drawn.Unwrap().intents) {
+        const auto* selected = std::get_if<SelectPageModeIntent>(&intent);
+        if (selected == nullptr || selected->page != WorkspacePage::Animation ||
+            selected->index > static_cast<std::size_t>(AnimationWorkspaceView::CurveEditor)) {
             return Result<void>::Err(
                 ErrorCode::InvalidState,
                 "Animation context toolbar returned an invalid or scene-only intent",
                 ErrorSubsystem::Editor);
         }
-        context.result.intents.emplace_back(EditorSetAnimationWorkspaceViewIntent{
-            .view = static_cast<EditorAnimationWorkspaceView>(selected->index)});
+        context.result.intents.emplace_back(SetAnimationWorkspaceViewIntent{
+            .view = static_cast<AnimationWorkspaceView>(selected->index)});
     }
     return Result<void>::Ok();
 }
 
 [[nodiscard]] auto DrawToolRail(DrawContext& context) -> Result<void> {
-    const editor_widgets::DuctToolRailStyle style{
+    const editor_widgets::ToolRailStyle style{
         .bodyFont = context.desc.fonts.body,
         .annotationFont = context.desc.fonts.annotation,
         .surface = context.desc.style.toolbar,
@@ -1080,7 +1080,7 @@ constexpr std::array kAnimationTools{
         .tooltipShortcut = context.desc.style.accentHigh,
     };
     auto drawn =
-        editor_widgets::DuctToolRail(context.dguiContext, context.canvas, context.foregroundCanvas,
+        editor_widgets::ToolRail(context.dguiContext, context.canvas, context.foregroundCanvas,
                                      {.id = {.value = "animation-tools"},
                                       .rect = context.desc.layout.toolRail,
                                       .items = kAnimationTools,
@@ -1098,14 +1098,14 @@ constexpr std::array kAnimationTools{
                                      "Animation tool rail returned an invalid tool index",
                                      ErrorSubsystem::Editor);
         }
-        context.result.intents.emplace_back(EditorSetAnimationWorkspaceToolIntent{.tool = *tool});
+        context.result.intents.emplace_back(SetAnimationWorkspaceToolIntent{.tool = *tool});
     }
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ValidatePaneSurfaceDesc(const EditorAnimationPaneSurfaceDesc& desc)
+[[nodiscard]] auto ValidatePaneSurfaceDesc(const AnimationPaneSurfaceDesc& desc)
     -> Result<void> {
-    DUCT_TRY(ValidateEditorSurfaceAvailability(desc.availability));
+    DUCT_TRY(ValidateSurfaceAvailability(desc.availability));
     if (!dgui::IsFiniteNonEmptyRect(desc.contentRect) || !std::isfinite(desc.uiScale.Value()) ||
         desc.uiScale.Value() <= 0.0F || !std::isfinite(desc.metrics.toolRailWidth) ||
         desc.metrics.toolRailWidth <= 0.0F || !std::isfinite(desc.metrics.paneGap) ||
@@ -1115,17 +1115,17 @@ constexpr std::array kAnimationTools{
                                  "Animation pane surface requires valid geometry and metrics",
                                  ErrorSubsystem::Editor);
     }
-    return desc.availability.state == EditorSurfaceAvailabilityState::Ready
-               ? ValidateEditorAnimationWorkspaceModel(desc.model)
+    return desc.availability.state == SurfaceAvailabilityState::Ready
+               ? ValidateAnimationWorkspaceModel(desc.model)
                : Result<void>::Ok();
 }
 
-[[nodiscard]] auto DrawUnavailablePane(dgui::DguiCanvas& canvas,
-                                       const EditorAnimationPaneSurfaceDesc& desc) -> Result<bool> {
-    if (desc.availability.state == EditorSurfaceAvailabilityState::Ready) {
+[[nodiscard]] auto DrawUnavailablePane(dgui::Canvas& canvas,
+                                       const AnimationPaneSurfaceDesc& desc) -> Result<bool> {
+    if (desc.availability.state == SurfaceAvailabilityState::Ready) {
         return Result<bool>::Ok(false);
     }
-    DUCT_TRY(DrawEditorUnavailableSurface(canvas, {.rect = desc.contentRect,
+    DUCT_TRY(DrawUnavailableSurface(canvas, {.rect = desc.contentRect,
                                                    .availability = desc.availability,
                                                    .titleFont = desc.fonts.panelTitle,
                                                    .bodyFont = desc.fonts.body,
@@ -1136,8 +1136,8 @@ constexpr std::array kAnimationTools{
     return Result<bool>::Ok(true);
 }
 
-[[nodiscard]] auto BuildPaneWorkspaceDesc(const EditorAnimationPaneSurfaceDesc& desc)
-    -> EditorAnimationWorkspaceDesc {
+[[nodiscard]] auto BuildPaneWorkspaceDesc(const AnimationPaneSurfaceDesc& desc)
+    -> AnimationWorkspaceDesc {
     return {
         .layout = {.contextToolbar = desc.contentRect,
                    .toolRail = desc.contentRect,
@@ -1157,31 +1157,31 @@ constexpr std::array kAnimationTools{
 
 } // namespace
 
-auto IsValidEditorAnimationWorkspaceView(EditorAnimationWorkspaceView view) noexcept -> bool {
-    return view == EditorAnimationWorkspaceView::DopeSheet ||
-           view == EditorAnimationWorkspaceView::CurveEditor;
+auto IsValidAnimationWorkspaceView(AnimationWorkspaceView view) noexcept -> bool {
+    return view == AnimationWorkspaceView::DopeSheet ||
+           view == AnimationWorkspaceView::CurveEditor;
 }
 
-auto IsValidEditorAnimationWorkspaceTool(EditorAnimationWorkspaceTool tool) noexcept -> bool {
-    return ToolIndex(tool) < kEditorAnimationWorkspaceToolCount;
+auto IsValidAnimationWorkspaceTool(AnimationWorkspaceTool tool) noexcept -> bool {
+    return ToolIndex(tool) < kAnimationWorkspaceToolCount;
 }
 
-auto IsValidEditorAnimationTransportState(EditorAnimationTransportState state) noexcept -> bool {
-    return state == EditorAnimationTransportState::Stopped ||
-           state == EditorAnimationTransportState::Playing ||
-           state == EditorAnimationTransportState::Paused;
+auto IsValidAnimationTransportState(AnimationTransportState state) noexcept -> bool {
+    return state == AnimationTransportState::Stopped ||
+           state == AnimationTransportState::Playing ||
+           state == AnimationTransportState::Paused;
 }
 
-auto ValidateEditorAnimationWorkspaceModel(const EditorAnimationWorkspaceModel& model)
+auto ValidateAnimationWorkspaceModel(const AnimationWorkspaceModel& model)
     -> Result<void> {
     if (model.clipName.empty() || model.rigName.empty() || model.interpolation.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Animation workspace requires complete clip metadata",
                                  ErrorSubsystem::Editor);
     }
-    if (!IsValidEditorAnimationWorkspaceView(model.view) ||
-        !IsValidEditorAnimationWorkspaceTool(model.tool) ||
-        !IsValidEditorAnimationTransportState(model.transport)) {
+    if (!IsValidAnimationWorkspaceView(model.view) ||
+        !IsValidAnimationWorkspaceTool(model.tool) ||
+        !IsValidAnimationTransportState(model.transport)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Animation workspace view, tool, or transport is invalid",
                                  ErrorSubsystem::Editor);
@@ -1236,13 +1236,13 @@ auto ValidateEditorAnimationWorkspaceModel(const EditorAnimationWorkspaceModel& 
     return Result<void>::Ok();
 }
 
-auto DrawEditorAnimationContextBar(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiContext,
-                                   const EditorAnimationPaneSurfaceDesc& desc)
-    -> Result<EditorAnimationWorkspaceResult> {
+auto DrawAnimationContextBar(dgui::Canvas& canvas, const dgui::Context& dguiContext,
+                                   const AnimationPaneSurfaceDesc& desc)
+    -> Result<AnimationWorkspaceResult> {
     DUCT_TRY(ValidatePaneSurfaceDesc(desc));
     DUCT_TRY_ASSIGN(const bool unavailable, DrawUnavailablePane(canvas, desc));
     if (unavailable) {
-        return Result<EditorAnimationWorkspaceResult>::Ok(EditorAnimationWorkspaceResult{});
+        return Result<AnimationWorkspaceResult>::Ok(AnimationWorkspaceResult{});
     }
     auto workspace = BuildPaneWorkspaceDesc(desc);
     DrawContext context{.canvas = canvas,
@@ -1251,22 +1251,22 @@ auto DrawEditorAnimationContextBar(dgui::DguiCanvas& canvas, const dgui::DguiCon
                         .desc = workspace,
                         .scale = desc.uiScale};
     DUCT_TRY(DrawToolbar(context));
-    return Result<EditorAnimationWorkspaceResult>::Ok(std::move(context.result));
+    return Result<AnimationWorkspaceResult>::Ok(std::move(context.result));
 }
 
-auto DrawEditorAnimationToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroundCanvas,
-                                    const dgui::DguiContext& dguiContext,
-                                    const EditorAnimationPaneSurfaceDesc& desc)
-    -> Result<EditorAnimationWorkspaceResult> {
+auto DrawAnimationToolboxPane(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
+                                    const dgui::Context& dguiContext,
+                                    const AnimationPaneSurfaceDesc& desc)
+    -> Result<AnimationWorkspaceResult> {
     DUCT_TRY(ValidatePaneSurfaceDesc(desc));
     DUCT_TRY_ASSIGN(const bool unavailable, DrawUnavailablePane(canvas, desc));
     if (unavailable) {
-        return Result<EditorAnimationWorkspaceResult>::Ok(EditorAnimationWorkspaceResult{});
+        return Result<AnimationWorkspaceResult>::Ok(AnimationWorkspaceResult{});
     }
     const float railWidth = desc.metrics.toolRailWidth * desc.uiScale.Value();
     const float gap = desc.metrics.paneGap * desc.uiScale.Value();
     if (desc.contentRect.Width() < railWidth) {
-        return Result<EditorAnimationWorkspaceResult>::Ok(EditorAnimationWorkspaceResult{});
+        return Result<AnimationWorkspaceResult>::Ok(AnimationWorkspaceResult{});
     }
     auto workspace = BuildPaneWorkspaceDesc(desc);
     workspace.layout.toolRail = {
@@ -1285,24 +1285,24 @@ auto DrawEditorAnimationToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& 
     DUCT_TRY(DrawToolRail(context));
     const float deckWidth = desc.contentRect.Width() - railWidth - gap;
     if (deckWidth < kContextDeckMinimumWidth * desc.uiScale.Value()) {
-        return Result<EditorAnimationWorkspaceResult>::Ok(std::move(context.result));
+        return Result<AnimationWorkspaceResult>::Ok(std::move(context.result));
     }
     DUCT_TRY(DrawDeck(context));
-    return Result<EditorAnimationWorkspaceResult>::Ok(std::move(context.result));
+    return Result<AnimationWorkspaceResult>::Ok(std::move(context.result));
 }
 
-auto DrawEditorAnimationRigPreviewPane(dgui::DguiCanvas& canvas,
-                                       const dgui::DguiContext& dguiContext,
-                                       const EditorAnimationPaneSurfaceDesc& desc)
-    -> Result<EditorAnimationWorkspaceResult> {
+auto DrawAnimationRigPreviewPane(dgui::Canvas& canvas,
+                                       const dgui::Context& dguiContext,
+                                       const AnimationPaneSurfaceDesc& desc)
+    -> Result<AnimationWorkspaceResult> {
     DUCT_TRY(ValidatePaneSurfaceDesc(desc));
     DUCT_TRY_ASSIGN(const bool unavailable, DrawUnavailablePane(canvas, desc));
     if (unavailable) {
-        return Result<EditorAnimationWorkspaceResult>::Ok(EditorAnimationWorkspaceResult{});
+        return Result<AnimationWorkspaceResult>::Ok(AnimationWorkspaceResult{});
     }
     const float toolbarHeight = desc.metrics.documentToolbarHeight * desc.uiScale.Value();
     if (desc.contentRect.Height() <= toolbarHeight) {
-        return Result<EditorAnimationWorkspaceResult>::Ok(EditorAnimationWorkspaceResult{});
+        return Result<AnimationWorkspaceResult>::Ok(AnimationWorkspaceResult{});
     }
     auto workspace = BuildPaneWorkspaceDesc(desc);
     workspace.layout.viewport = desc.contentRect;
@@ -1336,17 +1336,17 @@ auto DrawEditorAnimationRigPreviewPane(dgui::DguiCanvas& canvas,
     const Rect preview = ScaleRect(context, designPreview);
     DUCT_TRY(Fill(context, preview, workspace.style.previewCanvas));
     DUCT_TRY(DrawRigPreview(context, designPreview));
-    return Result<EditorAnimationWorkspaceResult>::Ok(std::move(context.result));
+    return Result<AnimationWorkspaceResult>::Ok(std::move(context.result));
 }
 
-auto DrawEditorAnimationTrackListPane(dgui::DguiCanvas& canvas,
-                                      const dgui::DguiContext& dguiContext,
-                                      const EditorAnimationPaneSurfaceDesc& desc)
-    -> Result<EditorAnimationWorkspaceResult> {
+auto DrawAnimationTrackListPane(dgui::Canvas& canvas,
+                                      const dgui::Context& dguiContext,
+                                      const AnimationPaneSurfaceDesc& desc)
+    -> Result<AnimationWorkspaceResult> {
     DUCT_TRY(ValidatePaneSurfaceDesc(desc));
     DUCT_TRY_ASSIGN(const bool unavailable, DrawUnavailablePane(canvas, desc));
     if (unavailable) {
-        return Result<EditorAnimationWorkspaceResult>::Ok(EditorAnimationWorkspaceResult{});
+        return Result<AnimationWorkspaceResult>::Ok(AnimationWorkspaceResult{});
     }
     auto workspace = BuildPaneWorkspaceDesc(desc);
     workspace.layout.tracks = desc.contentRect;
@@ -1356,20 +1356,20 @@ auto DrawEditorAnimationTrackListPane(dgui::DguiCanvas& canvas,
                         .desc = workspace,
                         .scale = desc.uiScale};
     DUCT_TRY(DrawTrackListPaneContent(context));
-    return Result<EditorAnimationWorkspaceResult>::Ok(std::move(context.result));
+    return Result<AnimationWorkspaceResult>::Ok(std::move(context.result));
 }
 
 namespace {
 
-[[nodiscard]] auto DrawAnimationTimelinePane(dgui::DguiCanvas& canvas,
-                                             const dgui::DguiContext& dguiContext,
-                                             const EditorAnimationPaneSurfaceDesc& desc,
-                                             EditorAnimationWorkspaceView view)
-    -> Result<EditorAnimationWorkspaceResult> {
+[[nodiscard]] auto DrawTimelinePaneContent(dgui::Canvas& canvas,
+                                             const dgui::Context& dguiContext,
+                                             const AnimationPaneSurfaceDesc& desc,
+                                             AnimationWorkspaceView view)
+    -> Result<AnimationWorkspaceResult> {
     DUCT_TRY(ValidatePaneSurfaceDesc(desc));
     DUCT_TRY_ASSIGN(const bool unavailable, DrawUnavailablePane(canvas, desc));
     if (unavailable) {
-        return Result<EditorAnimationWorkspaceResult>::Ok(EditorAnimationWorkspaceResult{});
+        return Result<AnimationWorkspaceResult>::Ok(AnimationWorkspaceResult{});
     }
     auto workspace = BuildPaneWorkspaceDesc(desc);
     workspace.model.view = view;
@@ -1379,34 +1379,34 @@ namespace {
                         .desc = workspace,
                         .scale = desc.uiScale};
     DUCT_TRY(DrawTimeline(context, ToRect(desc.contentRect)));
-    return Result<EditorAnimationWorkspaceResult>::Ok(std::move(context.result));
+    return Result<AnimationWorkspaceResult>::Ok(std::move(context.result));
 }
 
 } // namespace
 
-auto DrawEditorAnimationTimelinePane(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiContext,
-                                     const EditorAnimationPaneSurfaceDesc& desc)
-    -> Result<EditorAnimationWorkspaceResult> {
-    return DrawAnimationTimelinePane(canvas, dguiContext, desc,
-                                     EditorAnimationWorkspaceView::DopeSheet);
+auto DrawAnimationTimelinePane(dgui::Canvas& canvas, const dgui::Context& dguiContext,
+                                     const AnimationPaneSurfaceDesc& desc)
+    -> Result<AnimationWorkspaceResult> {
+    return DrawTimelinePaneContent(canvas, dguiContext, desc,
+                                     AnimationWorkspaceView::DopeSheet);
 }
 
-auto DrawEditorAnimationCurveEditorPane(dgui::DguiCanvas& canvas,
-                                        const dgui::DguiContext& dguiContext,
-                                        const EditorAnimationPaneSurfaceDesc& desc)
-    -> Result<EditorAnimationWorkspaceResult> {
-    return DrawAnimationTimelinePane(canvas, dguiContext, desc,
-                                     EditorAnimationWorkspaceView::CurveEditor);
+auto DrawAnimationCurveEditorPane(dgui::Canvas& canvas,
+                                        const dgui::Context& dguiContext,
+                                        const AnimationPaneSurfaceDesc& desc)
+    -> Result<AnimationWorkspaceResult> {
+    return DrawTimelinePaneContent(canvas, dguiContext, desc,
+                                     AnimationWorkspaceView::CurveEditor);
 }
 
-auto DrawEditorAnimationKeyInspectorPane(dgui::DguiCanvas& canvas,
-                                         const dgui::DguiContext& dguiContext,
-                                         const EditorAnimationPaneSurfaceDesc& desc)
-    -> Result<EditorAnimationWorkspaceResult> {
+auto DrawAnimationKeyInspectorPane(dgui::Canvas& canvas,
+                                         const dgui::Context& dguiContext,
+                                         const AnimationPaneSurfaceDesc& desc)
+    -> Result<AnimationWorkspaceResult> {
     DUCT_TRY(ValidatePaneSurfaceDesc(desc));
     DUCT_TRY_ASSIGN(const bool unavailable, DrawUnavailablePane(canvas, desc));
     if (unavailable) {
-        return Result<EditorAnimationWorkspaceResult>::Ok(EditorAnimationWorkspaceResult{});
+        return Result<AnimationWorkspaceResult>::Ok(AnimationWorkspaceResult{});
     }
     auto workspace = BuildPaneWorkspaceDesc(desc);
     workspace.layout.inspector = desc.contentRect;
@@ -1416,16 +1416,16 @@ auto DrawEditorAnimationKeyInspectorPane(dgui::DguiCanvas& canvas,
                         .desc = workspace,
                         .scale = desc.uiScale};
     DUCT_TRY(DrawKeyInspectorPaneContent(context));
-    return Result<EditorAnimationWorkspaceResult>::Ok(std::move(context.result));
+    return Result<AnimationWorkspaceResult>::Ok(std::move(context.result));
 }
 
-auto DrawEditorAnimationWorkspace(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroundCanvas,
-                                  const dgui::DguiContext& dguiContext,
-                                  const EditorAnimationWorkspaceDesc& desc)
-    -> Result<EditorAnimationWorkspaceResult> {
-    DUCT_TRY(ValidateEditorSurfaceAvailability(desc.availability));
-    if (desc.availability.state == EditorSurfaceAvailabilityState::Unavailable) {
-        DUCT_TRY(DrawEditorUnavailableSurface(canvas, {.rect = desc.layout.viewport,
+auto DrawAnimationWorkspace(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
+                                  const dgui::Context& dguiContext,
+                                  const AnimationWorkspaceDesc& desc)
+    -> Result<AnimationWorkspaceResult> {
+    DUCT_TRY(ValidateSurfaceAvailability(desc.availability));
+    if (desc.availability.state == SurfaceAvailabilityState::Unavailable) {
+        DUCT_TRY(DrawUnavailableSurface(canvas, {.rect = desc.layout.viewport,
                                                        .availability = desc.availability,
                                                        .titleFont = desc.fonts.panelTitle,
                                                        .bodyFont = desc.fonts.body,
@@ -1433,11 +1433,11 @@ auto DrawEditorAnimationWorkspace(dgui::DguiCanvas& canvas, dgui::DguiCanvas& fo
                                                        .titleColor = desc.style.text,
                                                        .reasonColor = desc.style.textMuted,
                                                        .uiScale = desc.uiScale}));
-        return Result<EditorAnimationWorkspaceResult>::Ok(EditorAnimationWorkspaceResult{});
+        return Result<AnimationWorkspaceResult>::Ok(AnimationWorkspaceResult{});
     }
-    auto model = ValidateEditorAnimationWorkspaceModel(desc.model);
+    auto model = ValidateAnimationWorkspaceModel(desc.model);
     if (model.IsErr()) {
-        return Result<EditorAnimationWorkspaceResult>::Err(std::move(model).TakeError());
+        return Result<AnimationWorkspaceResult>::Err(std::move(model).TakeError());
     }
     if (!std::isfinite(desc.uiScale.Value()) || desc.uiScale.Value() <= 0.0F ||
         !dgui::IsFiniteNonEmptyRect(desc.layout.contextToolbar) ||
@@ -1447,7 +1447,7 @@ auto DrawEditorAnimationWorkspace(dgui::DguiCanvas& canvas, dgui::DguiCanvas& fo
         !dgui::IsFiniteNonEmptyRect(desc.layout.viewportToolbar) ||
         !dgui::IsFiniteNonEmptyRect(desc.layout.tracks) ||
         !dgui::IsFiniteNonEmptyRect(desc.layout.inspector)) {
-        return Result<EditorAnimationWorkspaceResult>::Err(
+        return Result<AnimationWorkspaceResult>::Err(
             ErrorCode::InvalidData,
             "Animation workspace requires positive scale and finite non-empty layout rectangles",
             ErrorSubsystem::Editor);
@@ -1456,7 +1456,7 @@ auto DrawEditorAnimationWorkspace(dgui::DguiCanvas& canvas, dgui::DguiCanvas& fo
     const float tracksRequired =
         desc.uiScale.Value() * (34.0F + 26.0F * static_cast<float>(desc.model.tracks.size()));
     if (desc.layout.tracks.Height() < tracksRequired) {
-        return Result<EditorAnimationWorkspaceResult>::Ok(EditorAnimationWorkspaceResult{});
+        return Result<AnimationWorkspaceResult>::Ok(AnimationWorkspaceResult{});
     }
     const float contentHeight =
         desc.layout.viewport.Height() - desc.layout.viewportToolbar.Height();
@@ -1465,7 +1465,7 @@ auto DrawEditorAnimationWorkspace(dgui::DguiCanvas& canvas, dgui::DguiCanvas& fo
     const float timelineRequired =
         desc.uiScale.Value() * (24.0F + 25.0F * static_cast<float>(desc.model.tracks.size()));
     if (timelineHeight < timelineRequired) {
-        return Result<EditorAnimationWorkspaceResult>::Ok(EditorAnimationWorkspaceResult{});
+        return Result<AnimationWorkspaceResult>::Ok(AnimationWorkspaceResult{});
     }
 
     DrawContext context{.canvas = canvas,
@@ -1475,25 +1475,25 @@ auto DrawEditorAnimationWorkspace(dgui::DguiCanvas& canvas, dgui::DguiCanvas& fo
                         .scale = desc.uiScale};
     auto toolbar = DrawToolbar(context);
     if (toolbar.IsErr()) {
-        return Result<EditorAnimationWorkspaceResult>::Err(std::move(toolbar).TakeError());
+        return Result<AnimationWorkspaceResult>::Err(std::move(toolbar).TakeError());
     }
     auto rail = DrawToolRail(context);
     if (rail.IsErr()) {
-        return Result<EditorAnimationWorkspaceResult>::Err(std::move(rail).TakeError());
+        return Result<AnimationWorkspaceResult>::Err(std::move(rail).TakeError());
     }
     auto deck = DrawDeck(context);
     if (deck.IsErr()) {
-        return Result<EditorAnimationWorkspaceResult>::Err(std::move(deck).TakeError());
+        return Result<AnimationWorkspaceResult>::Err(std::move(deck).TakeError());
     }
     auto workspace = DrawWorkspaceCanvas(context);
     if (workspace.IsErr()) {
-        return Result<EditorAnimationWorkspaceResult>::Err(std::move(workspace).TakeError());
+        return Result<AnimationWorkspaceResult>::Err(std::move(workspace).TakeError());
     }
     auto rightSide = DrawRightSide(context);
     if (rightSide.IsErr()) {
-        return Result<EditorAnimationWorkspaceResult>::Err(std::move(rightSide).TakeError());
+        return Result<AnimationWorkspaceResult>::Err(std::move(rightSide).TakeError());
     }
-    return Result<EditorAnimationWorkspaceResult>::Ok(std::move(context.result));
+    return Result<AnimationWorkspaceResult>::Ok(std::move(context.result));
 }
 
 } // namespace duct::editor

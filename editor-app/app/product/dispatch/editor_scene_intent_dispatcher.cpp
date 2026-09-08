@@ -11,25 +11,25 @@ namespace duct::editor {
 
 namespace {
 
-[[nodiscard]] auto ViewFromStableId(std::string_view stableId) -> Result<EditorSceneViewportView> {
+[[nodiscard]] auto ViewFromStableId(std::string_view stableId) -> Result<SceneViewportView> {
     if (stableId == "perspective") {
-        return Result<EditorSceneViewportView>::Ok(EditorSceneViewportView::Perspective);
+        return Result<SceneViewportView>::Ok(SceneViewportView::Perspective);
     }
     if (stableId == "top") {
-        return Result<EditorSceneViewportView>::Ok(EditorSceneViewportView::Top);
+        return Result<SceneViewportView>::Ok(SceneViewportView::Top);
     }
     if (stableId == "front") {
-        return Result<EditorSceneViewportView>::Ok(EditorSceneViewportView::Front);
+        return Result<SceneViewportView>::Ok(SceneViewportView::Front);
     }
     if (stableId == "side") {
-        return Result<EditorSceneViewportView>::Ok(EditorSceneViewportView::Side);
+        return Result<SceneViewportView>::Ok(SceneViewportView::Side);
     }
-    return Result<EditorSceneViewportView>::Err(ErrorCode::InvalidData,
+    return Result<SceneViewportView>::Err(ErrorCode::InvalidData,
                                                 "Scene viewport intent references an unknown view",
                                                 ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto Contains(const dgui::DguiRect& rect,
+[[nodiscard]] auto Contains(const dgui::Rect& rect,
                             const platform::DesktopLogicalPosition& point) noexcept -> bool {
     return point.x >= rect.min.x && point.y >= rect.min.y && point.x < rect.max.x &&
            point.y < rect.max.y;
@@ -55,29 +55,29 @@ namespace {
 
 } // namespace
 
-auto DispatchEditorSceneViewportIntents(EditorSceneViewportUiState& state,
-                                        std::span<const EditorSceneViewportIntent> intents,
-                                        const EditorSceneViewportIntentDispatchDesc& desc)
+auto DispatchSceneViewportIntents(SceneViewportUiState& state,
+                                        std::span<const SceneViewportIntent> intents,
+                                        const SceneViewportIntentDispatchDesc& desc)
     -> Result<void> {
     auto next = state;
     for (const auto& intent : intents) {
-        if (const auto* layout = std::get_if<EditorSetSceneViewportLayoutIntent>(&intent)) {
+        if (const auto* layout = std::get_if<SetSceneViewportLayoutIntent>(&intent)) {
             if (!desc.capabilities.layoutControl ||
-                !IsValidEditorSceneViewportLayoutMode(layout->mode)) {
+                !IsValidSceneViewportLayoutMode(layout->mode)) {
                 return Result<void>::Err(
                     ErrorCode::InvalidState,
                     "Scene viewport layout control is unavailable on the product render path",
                     ErrorSubsystem::Editor);
             }
             next.layoutMode = layout->mode;
-            if (layout->mode == EditorSceneViewportLayoutMode::Single) {
-                next.activeView = EditorSceneViewportView::Perspective;
+            if (layout->mode == SceneViewportLayoutMode::Single) {
+                next.activeView = SceneViewportView::Perspective;
             }
             continue;
         }
-        if (const auto* selected = std::get_if<EditorSelectSceneViewportCellIntent>(&intent)) {
+        if (const auto* selected = std::get_if<SelectSceneViewportCellIntent>(&intent)) {
             if (!desc.capabilities.layoutControl ||
-                next.layoutMode != EditorSceneViewportLayoutMode::Quad) {
+                next.layoutMode != SceneViewportLayoutMode::Quad) {
                 return Result<void>::Err(
                     ErrorCode::InvalidState,
                     "Scene viewport cell selection requires an enabled quad layout",
@@ -90,11 +90,11 @@ auto DispatchEditorSceneViewportIntents(EditorSceneViewportUiState& state,
             next.activeView = view.Unwrap();
             continue;
         }
-        if (std::holds_alternative<EditorDropAssetIntoSceneIntent>(intent))
+        if (std::holds_alternative<DropAssetIntoSceneIntent>(intent))
             return Result<void>::Err(ErrorCode::InvalidState,
                                      "Asset drop requires the Scene placement owner",
                                      ErrorSubsystem::Editor);
-        if (std::holds_alternative<EditorRequestSceneViewportTransportIntent>(intent)) {
+        if (std::holds_alternative<RequestSceneViewportTransportIntent>(intent)) {
             return Result<void>::Err(
                 ErrorCode::InvalidState,
                 desc.capabilities.transportControls
@@ -103,7 +103,7 @@ auto DispatchEditorSceneViewportIntents(EditorSceneViewportUiState& state,
                 ErrorSubsystem::Editor);
         }
     }
-    auto valid = ValidateEditorSceneViewportUiState(next);
+    auto valid = ValidateSceneViewportUiState(next);
     if (valid.IsErr()) {
         return valid;
     }
@@ -111,19 +111,19 @@ auto DispatchEditorSceneViewportIntents(EditorSceneViewportUiState& state,
     return Result<void>::Ok();
 }
 
-auto ResolveEditorSceneViewportEventTarget(const EditorSceneViewportInputBinding& binding,
+auto ResolveSceneViewportEventTarget(const SceneViewportInputBinding& binding,
                                            const platform::Event& event)
-    -> Result<EditorSceneViewportEventTarget> {
+    -> Result<SceneViewportEventTarget> {
     const auto& geometry = binding.geometry;
     if (!binding.window.IsValid() || !dgui::IsFiniteNonEmptyRect(geometry.imageRect) ||
         !std::isfinite(geometry.dpiScale) || geometry.dpiScale <= 0.0F) {
-        return Result<EditorSceneViewportEventTarget>::Err(
+        return Result<SceneViewportEventTarget>::Err(
             ErrorCode::InvalidData,
             "Scene viewport input binding requires a window and image geometry",
             ErrorSubsystem::Editor);
     }
     if (!geometry.visible || event.windowId != binding.window) {
-        return Result<EditorSceneViewportEventTarget>::Ok(EditorSceneViewportEventTarget::None);
+        return Result<SceneViewportEventTarget>::Ok(SceneViewportEventTarget::None);
     }
 
     switch (event.type) {
@@ -134,17 +134,17 @@ auto ResolveEditorSceneViewportEventTarget(const EditorSceneViewportInputBinding
         const auto* position = PointerDesktopPosition(event);
         const bool targeted =
             position != nullptr ? Contains(geometry.imageRect, *position) : geometry.imageHovered;
-        return Result<EditorSceneViewportEventTarget>::Ok(
-            targeted ? EditorSceneViewportEventTarget::Pointer
-                     : EditorSceneViewportEventTarget::None);
+        return Result<SceneViewportEventTarget>::Ok(
+            targeted ? SceneViewportEventTarget::Pointer
+                     : SceneViewportEventTarget::None);
     }
     case platform::EventType::KeyDown:
     case platform::EventType::KeyUp:
-        return Result<EditorSceneViewportEventTarget>::Ok(
-            geometry.imageFocused || geometry.paneFocused ? EditorSceneViewportEventTarget::Keyboard
-                                                          : EditorSceneViewportEventTarget::None);
+        return Result<SceneViewportEventTarget>::Ok(
+            geometry.imageFocused || geometry.paneFocused ? SceneViewportEventTarget::Keyboard
+                                                          : SceneViewportEventTarget::None);
     default:
-        return Result<EditorSceneViewportEventTarget>::Ok(EditorSceneViewportEventTarget::None);
+        return Result<SceneViewportEventTarget>::Ok(SceneViewportEventTarget::None);
     }
 }
 

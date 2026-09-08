@@ -18,89 +18,89 @@ namespace duct::editor_widgets {
 
 namespace {
 
-[[nodiscard]] auto OffsetRect(const DuctWindowChromeRect& rect, dgui::DguiVec2 origin)
-    -> dgui::DguiRect {
-    return dgui::DguiRect{
-        .min = dgui::DguiVec2{.x = origin.x + rect.x, .y = origin.y + rect.y},
-        .max = dgui::DguiVec2{.x = origin.x + rect.x + rect.width,
+[[nodiscard]] auto OffsetRect(const WindowChromeRect& rect, dgui::Vec2 origin)
+    -> dgui::Rect {
+    return dgui::Rect{
+        .min = dgui::Vec2{.x = origin.x + rect.x, .y = origin.y + rect.y},
+        .max = dgui::Vec2{.x = origin.x + rect.x + rect.width,
                               .y = origin.y + rect.y + rect.height},
     };
 }
 
-[[nodiscard]] auto IsButtonKindValid(DuctWindowChromeButtonKind kind) noexcept -> bool {
+[[nodiscard]] auto IsButtonKindValid(WindowChromeButtonKind kind) noexcept -> bool {
     switch (kind) {
-    case DuctWindowChromeButtonKind::ProjectManager:
-    case DuctWindowChromeButtonKind::MainWindow:
-    case DuctWindowChromeButtonKind::ToolWindow:
+    case WindowChromeButtonKind::ProjectManager:
+    case WindowChromeButtonKind::MainWindow:
+    case WindowChromeButtonKind::ToolWindow:
         return true;
     }
     return false;
 }
 
-[[nodiscard]] auto IsButtonRoleValid(DuctWindowChromeButtonRole role) noexcept -> bool {
+[[nodiscard]] auto IsButtonRoleValid(WindowChromeButtonRole role) noexcept -> bool {
     switch (role) {
-    case DuctWindowChromeButtonRole::Minimize:
-    case DuctWindowChromeButtonRole::MaximizeOrRestore:
-    case DuctWindowChromeButtonRole::Close:
+    case WindowChromeButtonRole::Minimize:
+    case WindowChromeButtonRole::MaximizeOrRestore:
+    case WindowChromeButtonRole::Close:
         return true;
     }
     return false;
 }
 
-[[nodiscard]] auto ValidateButtonDesc(const DuctWindowChromeButtonDesc& desc) -> Result<void> {
+[[nodiscard]] auto ValidateButtonDesc(const WindowChromeButtonDesc& desc) -> Result<void> {
     if (!desc.id.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctWindowChromeButton requires a stable ID",
+                                 "WindowChromeButton requires a stable ID",
                                  ErrorSubsystem::Editor);
     }
     if (!dgui::IsFiniteNonEmptyRect(desc.rect)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctWindowChromeButton requires finite non-empty geometry",
+                                 "WindowChromeButton requires finite non-empty geometry",
                                  ErrorSubsystem::Editor);
     }
     if (!IsButtonKindValid(desc.kind) || !IsButtonRoleValid(desc.role)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctWindowChromeButton kind or role is invalid",
+                                 "WindowChromeButton kind or role is invalid",
                                  ErrorSubsystem::Editor);
     }
     if (!std::isfinite(desc.scale.Value()) || desc.scale.Value() <= 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctWindowChromeButton requires a positive finite scale",
+                                 "WindowChromeButton requires a positive finite scale",
                                  ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto IconForRole(const DuctWindowChromeButtonDesc& desc) -> ui_theme::EditorIconRole {
+[[nodiscard]] auto IconForRole(const WindowChromeButtonDesc& desc) -> ui_theme::EditorIconRole {
     switch (desc.role) {
-    case DuctWindowChromeButtonRole::Minimize:
+    case WindowChromeButtonRole::Minimize:
         return ui_theme::EditorIconRole::ChromeMinimize;
-    case DuctWindowChromeButtonRole::MaximizeOrRestore:
+    case WindowChromeButtonRole::MaximizeOrRestore:
         return desc.maximized ? ui_theme::EditorIconRole::ChromeUnmaximize
                               : ui_theme::EditorIconRole::ChromeMaximize;
-    case DuctWindowChromeButtonRole::Close:
+    case WindowChromeButtonRole::Close:
         return ui_theme::EditorIconRole::ChromeClose;
     }
     return ui_theme::EditorIconRole::ChromeClose;
 }
 
-[[nodiscard]] auto ResolveThemeColor(const dgui::DguiContext& context, ui_theme::UiColorRole role)
-    -> Result<dgui::DguiColor> {
+[[nodiscard]] auto ResolveThemeColor(const dgui::Context& context, ui_theme::UiColorRole role)
+    -> Result<dgui::Color> {
     return context.ResolveColor(role);
 }
 
 } // namespace
 
-auto DuctWindowChromeButtonStrip(const DuctWindowChromeButtonStripDesc& desc)
-    -> Result<DuctWindowChromeButtonStripResult> {
+auto WindowChromeButtonStrip(const WindowChromeButtonStripDesc& desc)
+    -> Result<WindowChromeButtonStripResult> {
     if (desc.logicalWidth == 0) {
-        return Result<DuctWindowChromeButtonStripResult>::Err(
-            ErrorCode::InvalidData, "DuctWindowChromeButtonStrip requires non-zero width",
+        return Result<WindowChromeButtonStripResult>::Err(
+            ErrorCode::InvalidData, "WindowChromeButtonStrip requires non-zero width",
             duct::ErrorSubsystem::Editor);
     }
     if (desc.titleBarHeight <= 0 || desc.buttonWidth <= 0) {
-        return Result<DuctWindowChromeButtonStripResult>::Err(
-            ErrorCode::InvalidData, "DuctWindowChromeButtonStrip requires positive button metrics",
+        return Result<WindowChromeButtonStripResult>::Err(
+            ErrorCode::InvalidData, "WindowChromeButtonStrip requires positive button metrics",
             duct::ErrorSubsystem::Editor);
     }
     const float width = static_cast<float>(desc.logicalWidth);
@@ -110,18 +110,18 @@ auto DuctWindowChromeButtonStrip(const DuctWindowChromeButtonStripDesc& desc)
     const float buttonWidth = stripWidth / 3.0F;
     const float stripX = width - stripWidth;
 
-    const DuctWindowChromeRect titleBar{.x = 0.0F, .y = 0.0F, .width = width, .height = height};
-    const DuctWindowChromeRect strip{.x = stripX, .y = 0.0F, .width = stripWidth, .height = height};
-    const DuctWindowChromeRect minimize{
+    const WindowChromeRect titleBar{.x = 0.0F, .y = 0.0F, .width = width, .height = height};
+    const WindowChromeRect strip{.x = stripX, .y = 0.0F, .width = stripWidth, .height = height};
+    const WindowChromeRect minimize{
         .x = stripX, .y = 0.0F, .width = buttonWidth, .height = height};
-    const DuctWindowChromeRect maximize{
+    const WindowChromeRect maximize{
         .x = stripX + buttonWidth, .y = 0.0F, .width = buttonWidth, .height = height};
-    const DuctWindowChromeRect close{
+    const WindowChromeRect close{
         .x = stripX + (buttonWidth * 2.0F), .y = 0.0F, .width = buttonWidth, .height = height};
 
     // Painting is owned by DGUI.  This widget retains only the stable geometry
     // contract consumed by the window/chrome controller.
-    return Result<DuctWindowChromeButtonStripResult>::Ok(DuctWindowChromeButtonStripResult{
+    return Result<WindowChromeButtonStripResult>::Ok(WindowChromeButtonStripResult{
         .titleBarRect = titleBar,
         .buttonStripRect = strip,
         .minimizeButtonRect = minimize,
@@ -130,27 +130,27 @@ auto DuctWindowChromeButtonStrip(const DuctWindowChromeButtonStripDesc& desc)
     });
 }
 
-auto DuctWindowChromeButton(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                            const DuctWindowChromeButtonDesc& desc)
-    -> Result<DuctWindowChromeButtonResult> {
+auto WindowChromeButton(const dgui::Context& context, dgui::Canvas& canvas,
+                            const WindowChromeButtonDesc& desc)
+    -> Result<WindowChromeButtonResult> {
     DUCT_TRY(ValidateButtonDesc(desc));
-    DUCT_TRY(detail::ValidateContext(context, "DuctWindowChromeButton"));
+    DUCT_TRY(detail::ValidateContext(context, "WindowChromeButton"));
     if (canvas.HostFrameSerial() == 0 || canvas.HostFrameSerial() != context.HostFrameSerial()) {
-        return Result<DuctWindowChromeButtonResult>::Err(
-            ErrorCode::InvalidState, "DuctWindowChromeButton canvas belongs to another frame",
+        return Result<WindowChromeButtonResult>::Err(
+            ErrorCode::InvalidState, "WindowChromeButton canvas belongs to another frame",
             ErrorSubsystem::Editor);
     }
 
-    DUCT_TRY(detail::ValidateIconRole(context, IconForRole(desc), "DuctWindowChromeButton"));
-    DUCT_TRY_ASSIGN(auto interaction, canvas.HitTarget(dgui::DguiHitTargetDesc{
+    DUCT_TRY(detail::ValidateIconRole(context, IconForRole(desc), "WindowChromeButton"));
+    DUCT_TRY_ASSIGN(auto interaction, canvas.HitTarget(dgui::HitTargetDesc{
                                           .id = desc.id,
                                           .rect = desc.rect,
                                           .disabled = !desc.interactionEnabled,
                                       }));
 
-    if (desc.kind != DuctWindowChromeButtonKind::ToolWindow) {
+    if (desc.kind != WindowChromeButtonKind::ToolWindow) {
         if (interaction.hovered) {
-            const auto hoverRole = desc.role == DuctWindowChromeButtonRole::Close
+            const auto hoverRole = desc.role == WindowChromeButtonRole::Close
                                        ? ui_theme::UiColorRole::DangerHovered
                                        : ui_theme::UiColorRole::SurfaceControlHover;
             DUCT_TRY_ASSIGN(auto hoverColor, ResolveThemeColor(context, hoverRole));
@@ -160,9 +160,9 @@ auto DuctWindowChromeButton(const dgui::DguiContext& context, dgui::DguiCanvas& 
             context, IconForRole(desc),
             dgui::CenterInRect(desc.rect,
                                {.x = 20.0F * desc.scale.Value(), .y = 20.0F * desc.scale.Value()}),
-            interaction.hovered ? dgui::DguiTextRole::Primary : dgui::DguiTextRole::Secondary));
+            interaction.hovered ? dgui::TextRole::Primary : dgui::TextRole::Secondary));
     } else {
-        const bool close = desc.role == DuctWindowChromeButtonRole::Close;
+        const bool close = desc.role == WindowChromeButtonRole::Close;
         if (interaction.hovered) {
             DUCT_TRY_ASSIGN(
                 auto hoverColor,
@@ -172,84 +172,84 @@ auto DuctWindowChromeButton(const dgui::DguiContext& context, dgui::DguiCanvas& 
         }
         DUCT_TRY(dgui::DrawIcon(
             context, IconForRole(desc), dgui::CenterInRect(desc.rect, {.x = 14.0F, .y = 14.0F}),
-            interaction.hovered ? dgui::DguiTextRole::Primary : dgui::DguiTextRole::Secondary));
+            interaction.hovered ? dgui::TextRole::Primary : dgui::TextRole::Secondary));
     }
-    return Result<DuctWindowChromeButtonResult>::Ok({
+    return Result<WindowChromeButtonResult>::Ok({
         .interaction = interaction,
         .pressed = interaction.pressed,
     });
 }
 
-auto DuctWindowChrome(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                      const DuctWindowChromeDesc& desc) -> Result<DuctWindowChromeResult> {
-    DUCT_TRY(detail::ValidateContext(context, "DuctWindowChrome"));
+auto WindowChrome(const dgui::Context& context, dgui::Canvas& canvas,
+                      const WindowChromeDesc& desc) -> Result<WindowChromeResult> {
+    DUCT_TRY(detail::ValidateContext(context, "WindowChrome"));
     if (canvas.HostFrameSerial() == 0 || canvas.HostFrameSerial() != context.HostFrameSerial()) {
-        return Result<DuctWindowChromeResult>::Err(
-            ErrorCode::InvalidState, "DuctWindowChrome canvas belongs to another frame",
+        return Result<WindowChromeResult>::Err(
+            ErrorCode::InvalidState, "WindowChrome canvas belongs to another frame",
             ErrorSubsystem::Editor);
     }
     if (!desc.id.IsValid()) {
-        return Result<DuctWindowChromeResult>::Err(ErrorCode::InvalidData,
-                                                   "DuctWindowChrome requires a stable ID",
+        return Result<WindowChromeResult>::Err(ErrorCode::InvalidData,
+                                                   "WindowChrome requires a stable ID",
                                                    duct::ErrorSubsystem::Editor);
     }
     if (!dgui::IsFiniteNonEmptyRect(desc.rect)) {
-        return Result<DuctWindowChromeResult>::Err(
-            ErrorCode::InvalidData, "DuctWindowChrome requires finite non-empty geometry",
+        return Result<WindowChromeResult>::Err(
+            ErrorCode::InvalidData, "WindowChrome requires finite non-empty geometry",
             ErrorSubsystem::Editor);
     }
-    DUCT_TRY_ASSIGN(auto geometry, DuctWindowChromeButtonStrip(desc.strip));
+    DUCT_TRY_ASSIGN(auto geometry, WindowChromeButtonStrip(desc.strip));
     if (std::fabs(desc.rect.Width() - geometry.titleBarRect.width) > 0.01F ||
         std::fabs(desc.rect.Height() - geometry.titleBarRect.height) > 0.01F) {
-        return Result<DuctWindowChromeResult>::Err(
+        return Result<WindowChromeResult>::Err(
             ErrorCode::InvalidData,
-            "DuctWindowChrome geometry does not match its button strip metrics",
+            "WindowChrome geometry does not match its button strip metrics",
             ErrorSubsystem::Editor);
     }
-    const dgui::DguiVec2 origin = desc.rect.min;
+    const dgui::Vec2 origin = desc.rect.min;
     const auto titleBar = desc.rect;
     auto titleSurface = dgui::DrawSurface(
-        context, dgui::DguiSurfaceDesc{.rect = titleBar,
-                                       .surface = dgui::DguiSurfaceRole::PanelRaised,
-                                       .stroke = dgui::DguiStrokeRole::Strong,
+        context, dgui::SurfaceDesc{.rect = titleBar,
+                                       .surface = dgui::SurfaceRole::PanelRaised,
+                                       .stroke = dgui::StrokeRole::Strong,
                                        .radius = 0.0F});
     if (titleSurface.IsErr()) {
-        return Result<DuctWindowChromeResult>::Err(std::move(titleSurface).TakeError());
+        return Result<WindowChromeResult>::Err(std::move(titleSurface).TakeError());
     }
 
-    DUCT_TRY_ASSIGN(auto scope, dgui::DguiIdScope::Begin(context, desc.id));
+    DUCT_TRY_ASSIGN(auto scope, dgui::IdScope::Begin(context, desc.id));
     DUCT_TRY_ASSIGN(auto layoutScale, context.LayoutScale());
-    const std::array<DuctWindowChromeRect, 3> buttonRects{{
+    const std::array<WindowChromeRect, 3> buttonRects{{
         geometry.minimizeButtonRect,
         geometry.maximizeButtonRect,
         geometry.closeButtonRect,
     }};
-    constexpr std::array<DuctWindowChromeButtonRole, 3> buttonRoles{
-        DuctWindowChromeButtonRole::Minimize, DuctWindowChromeButtonRole::MaximizeOrRestore,
-        DuctWindowChromeButtonRole::Close};
-    DuctWindowChromeAction action = DuctWindowChromeAction::None;
+    constexpr std::array<WindowChromeButtonRole, 3> buttonRoles{
+        WindowChromeButtonRole::Minimize, WindowChromeButtonRole::MaximizeOrRestore,
+        WindowChromeButtonRole::Close};
+    WindowChromeAction action = WindowChromeAction::None;
     for (std::size_t index = 0; index < buttonRects.size(); ++index) {
         DUCT_TRY_ASSIGN(auto button,
-                        DuctWindowChromeButton(
+                        WindowChromeButton(
                             context, canvas,
-                            DuctWindowChromeButtonDesc{
-                                .id = index == 0 ? dgui::DguiId{.value = "minimize"}
-                                                 : (index == 1 ? dgui::DguiId{.value = "maximize"}
-                                                               : dgui::DguiId{.value = "close"}),
+                            WindowChromeButtonDesc{
+                                .id = index == 0 ? dgui::Id{.value = "minimize"}
+                                                 : (index == 1 ? dgui::Id{.value = "maximize"}
+                                                               : dgui::Id{.value = "close"}),
                                 .rect = OffsetRect(buttonRects[index], origin),
-                                .kind = DuctWindowChromeButtonKind::MainWindow,
+                                .kind = WindowChromeButtonKind::MainWindow,
                                 .role = buttonRoles[index],
                                 .scale = layoutScale,
                             }));
         if (!button.pressed) {
             continue;
         }
-        action = index == 0   ? DuctWindowChromeAction::Minimize
-                 : index == 1 ? DuctWindowChromeAction::MaximizeOrRestore
-                              : DuctWindowChromeAction::Close;
+        action = index == 0   ? WindowChromeAction::Minimize
+                 : index == 1 ? WindowChromeAction::MaximizeOrRestore
+                              : WindowChromeAction::Close;
     }
     DUCT_TRY(scope.End());
-    return Result<DuctWindowChromeResult>::Ok(DuctWindowChromeResult{
+    return Result<WindowChromeResult>::Ok(WindowChromeResult{
         .action = action,
         .geometry = geometry,
     });

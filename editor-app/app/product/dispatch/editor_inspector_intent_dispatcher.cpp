@@ -8,14 +8,14 @@
 
 namespace duct::editor {
 
-auto EditorInspectorIntentDispatcher::Dispatch(EditorInspectorUiState& state,
-                                               const EditorInspectorProjection& projection,
-                                               std::span<const EditorInspectorIntent> intents)
+auto InspectorIntentDispatcher::Dispatch(InspectorUiState& state,
+                                               const InspectorProjection& projection,
+                                               std::span<const InspectorIntent> intents)
     -> Result<void> {
-    EditorInspectorUiState next = state;
-    for (const EditorInspectorIntent& intent : intents) {
-        if (const auto* expanded = std::get_if<EditorSetInspectorSectionExpandedIntent>(&intent)) {
-            DUCT_TRY_ASSIGN(const EditorInspectorSectionAddress address,
+    InspectorUiState next = state;
+    for (const InspectorIntent& intent : intents) {
+        if (const auto* expanded = std::get_if<SetInspectorSectionExpandedIntent>(&intent)) {
+            DUCT_TRY_ASSIGN(const InspectorSectionAddress address,
                             projection.ResolveSection(expanded->key));
             if (expanded->expanded) {
                 next.collapsedComponents.erase(address.componentTypeHash);
@@ -24,7 +24,7 @@ auto EditorInspectorIntentDispatcher::Dispatch(EditorInspectorUiState& state,
             }
             continue;
         }
-        if (const auto* scroll = std::get_if<EditorSetInspectorScrollIntent>(&intent)) {
+        if (const auto* scroll = std::get_if<SetInspectorScrollIntent>(&intent)) {
             if (!std::isfinite(scroll->offset) || scroll->offset < 0.0F) {
                 return Result<void>::Err(ErrorCode::InvalidData,
                                          "Inspector scroll intent is invalid",
@@ -33,7 +33,7 @@ auto EditorInspectorIntentDispatcher::Dispatch(EditorInspectorUiState& state,
             next.scrollOffset = scroll->offset;
             continue;
         }
-        if (std::holds_alternative<EditorEditInspectorPropertyIntent>(intent)) {
+        if (std::holds_alternative<EditInspectorPropertyIntent>(intent)) {
             return Result<void>::Err(
                 ErrorCode::InvalidState,
                 "Inspector property edits require EditorSceneEditCoordinator",
@@ -42,7 +42,7 @@ auto EditorInspectorIntentDispatcher::Dispatch(EditorInspectorUiState& state,
         return Result<void>::Err(ErrorCode::InvalidData, "Unknown Inspector intent",
                                  ErrorSubsystem::Editor);
     }
-    DUCT_TRY(ValidateEditorInspectorUiState(next));
+    DUCT_TRY(ValidateInspectorUiState(next));
     state = std::move(next);
     return Result<void>::Ok();
 }

@@ -27,7 +27,7 @@ constexpr float kGeometryTolerance = 0.5F;
     return std::abs(left - right) <= kGeometryTolerance;
 }
 
-[[nodiscard]] auto Contains(const dgui::DguiRect& outer, const dgui::DguiRect& inner) noexcept
+[[nodiscard]] auto Contains(const dgui::Rect& outer, const dgui::Rect& inner) noexcept
     -> bool {
     return inner.min.x >= outer.min.x - kGeometryTolerance &&
            inner.min.y >= outer.min.y - kGeometryTolerance &&
@@ -35,15 +35,15 @@ constexpr float kGeometryTolerance = 0.5F;
            inner.max.y <= outer.max.y + kGeometryTolerance;
 }
 
-[[nodiscard]] auto ResolveColor(const dgui::DguiContext& context, ui_theme::UiColorRole role)
-    -> Result<dgui::DguiColor> {
+[[nodiscard]] auto ResolveColor(const dgui::Context& context, ui_theme::UiColorRole role)
+    -> Result<dgui::Color> {
     return context.ResolveColor(role);
 }
 
-[[nodiscard]] auto ValidateRegions(const DuctStructuredModalDesc& desc) -> Result<void> {
+[[nodiscard]] auto ValidateRegions(const StructuredModalDesc& desc) -> Result<void> {
     if (!desc.id.IsValid() || desc.title.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctStructuredModal requires a stable id and title",
+                                 "StructuredModal requires a stable id and title",
                                  ErrorSubsystem::Editor);
     }
     if (!dgui::IsFiniteNonEmptyRect(desc.modalRect) ||
@@ -51,7 +51,7 @@ constexpr float kGeometryTolerance = 0.5F;
         !dgui::IsFiniteNonEmptyRect(desc.bodyRect) ||
         !dgui::IsFiniteNonEmptyRect(desc.footerRect) || !std::isfinite(desc.headerDividerOffsetY)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctStructuredModal requires finite non-empty regions",
+                                 "StructuredModal requires finite non-empty regions",
                                  ErrorSubsystem::Editor);
     }
     const bool aligned = Contains(desc.modalRect, desc.headerRect) &&
@@ -70,24 +70,24 @@ constexpr float kGeometryTolerance = 0.5F;
     if (!aligned || desc.headerRect.Height() < kCloseButtonSize) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "DuctStructuredModal header, body, and footer must tile the modal bounds",
+            "StructuredModal header, body, and footer must tile the modal bounds",
             ErrorSubsystem::Editor);
     }
     if (desc.sidebarRect.has_value() && !dgui::IsFiniteNonEmptyRect(*desc.sidebarRect)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctStructuredModal sidebar geometry is invalid",
+                                 "StructuredModal sidebar geometry is invalid",
                                  ErrorSubsystem::Editor);
     }
     if (desc.sidebarRect.has_value() && !Contains(desc.bodyRect, *desc.sidebarRect)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctStructuredModal sidebar must stay inside the body",
+                                 "StructuredModal sidebar must stay inside the body",
                                  ErrorSubsystem::Editor);
     }
     if (desc.sidebarInsetRect.has_value() &&
         (!desc.sidebarRect.has_value() || !dgui::IsFiniteNonEmptyRect(*desc.sidebarInsetRect) ||
          !Contains(*desc.sidebarRect, *desc.sidebarInsetRect))) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctStructuredModal sidebar inset requires a containing sidebar",
+                                 "StructuredModal sidebar inset requires a containing sidebar",
                                  ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
@@ -95,81 +95,81 @@ constexpr float kGeometryTolerance = 0.5F;
 
 } // namespace
 
-auto ResolveDuctStructuredModalRegions(dgui::DguiRect modalRect, float headerHeight,
-                                       float footerHeight) -> Result<DuctStructuredModalRegions> {
+auto ResolveStructuredModalRegions(dgui::Rect modalRect, float headerHeight,
+                                       float footerHeight) -> Result<StructuredModalRegions> {
     if (!dgui::IsFiniteNonEmptyRect(modalRect) || !std::isfinite(headerHeight) ||
         !std::isfinite(footerHeight) || headerHeight <= 0.0F || footerHeight <= 0.0F) {
-        return Result<DuctStructuredModalRegions>::Err(
+        return Result<StructuredModalRegions>::Err(
             ErrorCode::InvalidData,
-            "DuctStructuredModal regions require a finite modal rect and positive band heights",
+            "StructuredModal regions require a finite modal rect and positive band heights",
             ErrorSubsystem::Editor);
     }
     if (headerHeight < kCloseButtonSize) {
-        return Result<DuctStructuredModalRegions>::Err(
-            ErrorCode::InvalidData, "DuctStructuredModal header cannot fit the close action",
+        return Result<StructuredModalRegions>::Err(
+            ErrorCode::InvalidData, "StructuredModal header cannot fit the close action",
             ErrorSubsystem::Editor);
     }
     if (headerHeight + footerHeight >= modalRect.Height()) {
-        return Result<DuctStructuredModalRegions>::Err(
-            ErrorCode::InvalidData, "DuctStructuredModal header and footer leave no body region",
+        return Result<StructuredModalRegions>::Err(
+            ErrorCode::InvalidData, "StructuredModal header and footer leave no body region",
             ErrorSubsystem::Editor);
     }
-    const dgui::DguiRect headerRect{
+    const dgui::Rect headerRect{
         .min = modalRect.min,
         .max = {.x = modalRect.max.x, .y = modalRect.min.y + headerHeight},
     };
-    const dgui::DguiRect footerRect{
+    const dgui::Rect footerRect{
         .min = {.x = modalRect.min.x, .y = modalRect.max.y - footerHeight},
         .max = modalRect.max,
     };
-    const dgui::DguiRect bodyRect{
+    const dgui::Rect bodyRect{
         .min = {.x = modalRect.min.x, .y = headerRect.max.y},
         .max = {.x = modalRect.max.x, .y = footerRect.min.y},
     };
     if (!dgui::IsFiniteNonEmptyRect(headerRect) || !dgui::IsFiniteNonEmptyRect(bodyRect) ||
         !dgui::IsFiniteNonEmptyRect(footerRect)) {
-        return Result<DuctStructuredModalRegions>::Err(
+        return Result<StructuredModalRegions>::Err(
             ErrorCode::InvalidData,
-            "DuctStructuredModal tiled regions must be finite and non-empty",
+            "StructuredModal tiled regions must be finite and non-empty",
             ErrorSubsystem::Editor);
     }
-    return Result<DuctStructuredModalRegions>::Ok({
+    return Result<StructuredModalRegions>::Ok({
         .headerRect = headerRect,
         .bodyRect = bodyRect,
         .footerRect = footerRect,
     });
 }
 
-auto ResolveDuctStructuredModalGeometry(const DuctStructuredModalDesc& desc)
-    -> Result<DuctStructuredModalGeometry> {
+auto ResolveStructuredModalGeometry(const StructuredModalDesc& desc)
+    -> Result<StructuredModalGeometry> {
     DUCT_TRY(ValidateRegions(desc));
     const float closeTop =
         desc.headerRect.min.y + (desc.headerRect.Height() - kCloseButtonSize) * 0.5F;
-    const dgui::DguiRect closeButtonRect{
+    const dgui::Rect closeButtonRect{
         .min = {.x = desc.headerRect.max.x - kCloseButtonRightInset - kCloseButtonSize,
                 .y = closeTop},
         .max = {.x = desc.headerRect.max.x - kCloseButtonRightInset,
                 .y = closeTop + kCloseButtonSize},
     };
-    const dgui::DguiRect titleRect{
+    const dgui::Rect titleRect{
         .min = {.x = desc.headerRect.min.x + kTitleInsetX, .y = desc.headerRect.min.y},
         .max = {.x = closeButtonRect.min.x - kTitleToCloseGap, .y = desc.headerRect.max.y},
     };
     if (!dgui::IsFiniteNonEmptyRect(titleRect)) {
-        return Result<DuctStructuredModalGeometry>::Err(
-            ErrorCode::InvalidData, "DuctStructuredModal header cannot fit title and close action",
+        return Result<StructuredModalGeometry>::Err(
+            ErrorCode::InvalidData, "StructuredModal header cannot fit title and close action",
             ErrorSubsystem::Editor);
     }
-    return Result<DuctStructuredModalGeometry>::Ok({
+    return Result<StructuredModalGeometry>::Ok({
         .titleRect = titleRect,
         .closeButtonRect = closeButtonRect,
     });
 }
 
-auto DuctStructuredModal(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                         const DuctStructuredModalDesc& desc) -> Result<DuctStructuredModalResult> {
-    DUCT_TRY(detail::ValidateContext(context, "DuctStructuredModal"));
-    DUCT_TRY_ASSIGN(auto geometry, ResolveDuctStructuredModalGeometry(desc));
+auto StructuredModal(const dgui::Context& context, dgui::Canvas& canvas,
+                         const StructuredModalDesc& desc) -> Result<StructuredModalResult> {
+    DUCT_TRY(detail::ValidateContext(context, "StructuredModal"));
+    DUCT_TRY_ASSIGN(auto geometry, ResolveStructuredModalGeometry(desc));
     DUCT_TRY_ASSIGN(auto modal, ResolveColor(context, ui_theme::UiColorRole::SurfaceModal));
     DUCT_TRY_ASSIGN(auto header, ResolveColor(context, ui_theme::UiColorRole::SurfaceModalHeader));
     DUCT_TRY_ASSIGN(auto footer, ResolveColor(context, ui_theme::UiColorRole::SurfaceModalFooter));
@@ -202,27 +202,27 @@ auto DuctStructuredModal(const dgui::DguiContext& context, dgui::DguiCanvas& can
                             {.x = desc.footerRect.max.x, .y = desc.footerRect.min.y}, divider));
 
     DUCT_TRY_ASSIGN(auto titleSize, canvas.MeasureText(heading, desc.title));
-    const dgui::DguiVec2 titlePosition{
+    const dgui::Vec2 titlePosition{
         .x = geometry.titleRect.min.x,
         .y = geometry.titleRect.min.y + (geometry.titleRect.Height() - titleSize.y) * 0.5F - 1.0F,
     };
     DUCT_TRY(canvas.AddTextClipped(heading, titlePosition, text, desc.title, geometry.titleRect.min,
                                    geometry.titleRect.max));
 
-    constexpr DuctActionSemantics kCloseSemantics{.role = DuctActionRole::Utility};
+    constexpr ActionSemantics kCloseSemantics{.role = ActionRole::Utility};
     static_assert(IsValid(kCloseSemantics));
     DUCT_TRY_ASSIGN(auto layoutScale, context.LayoutScale());
-    DUCT_TRY_ASSIGN(auto close, DuctButton(context, canvas,
+    DUCT_TRY_ASSIGN(auto close, Button(context, canvas,
                                            {
                                                .id = desc.id,
                                                .rect = geometry.closeButtonRect,
-                                               .kind = DuctButtonKind::ModalClose,
+                                               .kind = ButtonKind::ModalClose,
                                                .semantics = kCloseSemantics,
-                                               .presentation = DuctButtonPresentation::Icon,
+                                               .presentation = ButtonPresentation::Icon,
                                                .iconRole = ui_theme::EditorIconRole::ChromeClose,
                                                .scale = layoutScale,
                                            }));
-    return Result<DuctStructuredModalResult>::Ok({
+    return Result<StructuredModalResult>::Ok({
         .geometry = geometry,
         .closeClicked = close.clicked,
     });

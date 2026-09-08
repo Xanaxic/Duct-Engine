@@ -27,17 +27,17 @@ namespace duct::editor {
 
 namespace {
 
-[[nodiscard]] auto ToolName(EditorToolId tool) -> std::string_view {
+[[nodiscard]] auto ToolName(ToolId tool) -> std::string_view {
     switch (tool) {
-    case EditorToolId::Select:
+    case ToolId::Select:
         return "select";
-    case EditorToolId::Move:
+    case ToolId::Move:
         return "translate";
-    case EditorToolId::Rotate:
+    case ToolId::Rotate:
         return "rotate";
-    case EditorToolId::Scale:
+    case ToolId::Scale:
         return "scale";
-    case EditorToolId::Create:
+    case ToolId::Create:
         return "create";
     }
     return {};
@@ -55,15 +55,15 @@ namespace {
            math::NearlyEqual(left.scale, right.scale);
 }
 
-[[nodiscard]] auto ObservationCanBegin(const EditorGizmoObservation& observation) noexcept -> bool {
+[[nodiscard]] auto ObservationCanBegin(const GizmoObservation& observation) noexcept -> bool {
     return observation.started && observation.usingGizmo && observation.available &&
            !observation.entityId.IsNull() && TransformIsFinite(observation.source) &&
            TransformIsFinite(observation.candidate);
 }
 
 [[nodiscard]] auto
-ResolveInspectorProperty(const EditorInspectorPropertyAddress& address,
-                         const editor_framework::EditorReflectionContext& reflection)
+ResolveInspectorProperty(const InspectorPropertyAddress& address,
+                         const editor_framework::ReflectionContext& reflection)
     -> Result<core::PropertyInfo> {
     auto component = reflection.Types().GetComponentType(address.componentTypeHash);
     if (component.IsErr()) {
@@ -89,8 +89,8 @@ ResolveInspectorProperty(const EditorInspectorPropertyAddress& address,
 }
 
 [[nodiscard]] auto ValidateInspectorValue(
-    const core::PropertyInfo& property, const EditorInspectorPropertyValue& value,
-    const editor_framework::EditorReflectionContext& reflection) -> Result<const void*> {
+    const core::PropertyInfo& property, const InspectorPropertyValue& value,
+    const editor_framework::ReflectionContext& reflection) -> Result<const void*> {
     switch (property.type) {
     case core::PropertyType::Bool:
         if (const auto* typed = std::get_if<bool>(&value)) {
@@ -140,86 +140,86 @@ ResolveInspectorProperty(const EditorInspectorPropertyAddress& address,
                                     ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto AsPropertyEdit(const EditorInspectorIntent& intent)
-    -> const EditorEditInspectorPropertyIntent* {
-    return std::get_if<EditorEditInspectorPropertyIntent>(&intent);
+[[nodiscard]] auto AsPropertyEdit(const InspectorIntent& intent)
+    -> const EditInspectorPropertyIntent* {
+    return std::get_if<EditInspectorPropertyIntent>(&intent);
 }
 
 } // namespace
 
-EditorSceneEditCoordinator::EditorSceneEditCoordinator(
-    editor_framework::EditContext& editContext, EditorSceneInteractionSession& interaction,
-    EditorSelectionController& selection) noexcept
+SceneEditCoordinator::SceneEditCoordinator(
+    editor_framework::EditContext& editContext, SceneInteractionSession& interaction,
+    SelectionController& selection) noexcept
     : editContext_(&editContext), interaction_(&interaction), selection_(&selection) {}
 
-void EditorSceneEditCoordinator::SetToolManager(EditorToolManager* tools) noexcept {
+void SceneEditCoordinator::SetToolManager(ToolManager* tools) noexcept {
     tools_ = tools;
 }
 
-void EditorSceneEditCoordinator::SetActiveDocument(
-    editor_framework::IEditorDocument* document) noexcept {
+void SceneEditCoordinator::SetActiveDocument(
+    editor_framework::IDocument* document) noexcept {
     activeDocument_ = document;
 }
 
-auto EditorSceneEditCoordinator::DocumentGeneration() const noexcept -> std::uint64_t {
+auto SceneEditCoordinator::DocumentGeneration() const noexcept -> std::uint64_t {
     return documentGeneration_;
 }
 
-auto EditorSceneEditCoordinator::SelectionGeneration() const noexcept -> std::uint64_t {
+auto SceneEditCoordinator::SelectionGeneration() const noexcept -> std::uint64_t {
     return selection_->Generation();
 }
 
-auto EditorSceneEditCoordinator::HasActiveInteraction() const noexcept -> bool {
+auto SceneEditCoordinator::HasActiveInteraction() const noexcept -> bool {
     return interaction_->IsActive();
 }
 
-auto EditorSceneEditCoordinator::CancelActive(EditorInteractionCancelReason reason)
+auto SceneEditCoordinator::CancelActive(InteractionCancelReason reason)
     -> Result<void> {
     return interaction_->Cancel(reason);
 }
 
-auto EditorSceneEditCoordinator::BeginFrame() -> Result<void> {
+auto SceneEditCoordinator::BeginFrame() -> Result<void> {
     interaction_->ResetHeartbeat();
     ownerFactsObserved_ = false;
     lastOwnerFacts_ = {};
     return Result<void>::Ok();
 }
 
-auto EditorSceneEditCoordinator::EndFrame() -> Result<void> {
+auto SceneEditCoordinator::EndFrame() -> Result<void> {
     if (!interaction_->IsActive()) {
         return Result<void>::Ok();
     }
     const auto* identity = interaction_->Identity();
     if (identity != nullptr && identity->documentGeneration != documentGeneration_) {
-        return CancelActive(EditorInteractionCancelReason::DocumentChanging);
+        return CancelActive(InteractionCancelReason::DocumentChanging);
     }
     if (identity != nullptr && identity->selectionGeneration != selection_->Generation()) {
-        return CancelActive(EditorInteractionCancelReason::SelectionChanging);
+        return CancelActive(InteractionCancelReason::SelectionChanging);
     }
-    if (interaction_->Kind() == EditorInteractionKind::GizmoTransform) {
+    if (interaction_->Kind() == InteractionKind::GizmoTransform) {
         if (!interaction_->OwnerObservedThisFrame()) {
-            return CancelActive(EditorInteractionCancelReason::OwnerNotObserved);
+            return CancelActive(InteractionCancelReason::OwnerNotObserved);
         }
         if (ownerFactsObserved_ && lastOwnerFacts_.navigationCaptured) {
-            return CancelActive(EditorInteractionCancelReason::PointerCaptureLost);
+            return CancelActive(InteractionCancelReason::PointerCaptureLost);
         }
         if (ownerFactsObserved_ && !lastOwnerFacts_.imageFocused) {
-            return CancelActive(EditorInteractionCancelReason::ViewportFocusLost);
+            return CancelActive(InteractionCancelReason::ViewportFocusLost);
         }
         return Result<void>::Ok();
     }
-    if (interaction_->Kind() == EditorInteractionKind::InspectorProperty &&
+    if (interaction_->Kind() == InteractionKind::InspectorProperty &&
         !interaction_->OwnerObservedThisFrame()) {
-        return CancelActive(EditorInteractionCancelReason::OwnerNotObserved);
+        return CancelActive(InteractionCancelReason::OwnerNotObserved);
     }
     return Result<void>::Ok();
 }
 
-auto EditorSceneEditCoordinator::AbortFrame(EditorInteractionCancelReason reason) -> Result<void> {
+auto SceneEditCoordinator::AbortFrame(InteractionCancelReason reason) -> Result<void> {
     return CancelActive(reason);
 }
 
-auto EditorSceneEditCoordinator::RequestSelection(const EditorSelectionRequest& request)
+auto SceneEditCoordinator::RequestSelection(const SelectionRequest& request)
     -> Result<void> {
     if (request.target.has_value() && editContext_->sceneWorld == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidState,
@@ -229,7 +229,7 @@ auto EditorSceneEditCoordinator::RequestSelection(const EditorSelectionRequest& 
     return selection_->Apply(request, editContext_->sceneWorld, *editContext_, *interaction_);
 }
 
-auto EditorSceneEditCoordinator::RequestTool(EditorToolId tool) -> Result<void> {
+auto SceneEditCoordinator::RequestTool(ToolId tool) -> Result<void> {
     if (tools_ == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "EditorSceneEditCoordinator has no tool manager",
@@ -244,17 +244,17 @@ auto EditorSceneEditCoordinator::RequestTool(EditorToolId tool) -> Result<void> 
     if (tools_->ActiveToolName() == name) {
         return Result<void>::Ok();
     }
-    DUCT_TRY(CancelActive(EditorInteractionCancelReason::ToolChanging));
+    DUCT_TRY(CancelActive(InteractionCancelReason::ToolChanging));
     return tools_->Activate(name);
 }
 
-auto EditorSceneEditCoordinator::PlaceBox(const EditorBoxPlacementRequest& request)
+auto SceneEditCoordinator::PlaceBox(const BoxPlacementRequest& request)
     -> Result<void> {
     return PlaceMesh({request.worldPosition, scene_renderer::kEditorBoxMeshAssetId,
                       scene_renderer::kEditorBoxMaterialAssetId, "Box"});
 }
 
-auto EditorSceneEditCoordinator::PlaceMesh(const EditorMeshPlacementRequest& request)
+auto SceneEditCoordinator::PlaceMesh(const MeshPlacementRequest& request)
     -> Result<void> {
     if (editContext_->sceneWorld == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidState,
@@ -288,13 +288,13 @@ auto EditorSceneEditCoordinator::PlaceMesh(const EditorMeshPlacementRequest& req
     const auto entityId = command->EntityId();
     DUCT_TRY(activeDocument_->CommandStack().Execute(std::move(command),
                                                      activeDocument_->CommandContext()));
-    return RequestSelection(EditorSelectionRequest{
-        .source = EditorSelectionSource::Create,
+    return RequestSelection(SelectionRequest{
+        .source = SelectionSource::Create,
         .target = entityId,
     });
 }
 
-auto EditorSceneEditCoordinator::ReconcileSelection() -> Result<void> {
+auto SceneEditCoordinator::ReconcileSelection() -> Result<void> {
     if (editContext_->sceneWorld == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "EditorSceneEditCoordinator reconcile requires a SceneWorld",
@@ -303,22 +303,22 @@ auto EditorSceneEditCoordinator::ReconcileSelection() -> Result<void> {
     return selection_->Reconcile(*editContext_->sceneWorld, *editContext_, *interaction_);
 }
 
-auto EditorSceneEditCoordinator::NotifyDocumentChanging() -> Result<void> {
-    DUCT_TRY(CancelActive(EditorInteractionCancelReason::DocumentChanging));
+auto SceneEditCoordinator::NotifyDocumentChanging() -> Result<void> {
+    DUCT_TRY(CancelActive(InteractionCancelReason::DocumentChanging));
     ++documentGeneration_;
     return Result<void>::Ok();
 }
 
-auto EditorSceneEditCoordinator::NotifyModalOpening() -> Result<void> {
-    return CancelActive(EditorInteractionCancelReason::ModalOpening);
+auto SceneEditCoordinator::NotifyModalOpening() -> Result<void> {
+    return CancelActive(InteractionCancelReason::ModalOpening);
 }
 
-auto EditorSceneEditCoordinator::ObserveGizmo(const EditorGizmoObservation& observation,
-                                              EditorGizmoOwnerFacts ownerFacts) -> Result<void> {
+auto SceneEditCoordinator::ObserveGizmo(const GizmoObservation& observation,
+                                              GizmoOwnerFacts ownerFacts) -> Result<void> {
     lastOwnerFacts_ = ownerFacts;
     ownerFactsObserved_ = true;
 
-    const auto cancelObserved = [&](EditorInteractionCancelReason reason) -> Result<void> {
+    const auto cancelObserved = [&](InteractionCancelReason reason) -> Result<void> {
         auto cancelled = CancelActive(reason);
         if (!observation.usingGizmo) {
             interaction_->NotePointerReleased();
@@ -330,12 +330,12 @@ auto EditorSceneEditCoordinator::ObserveGizmo(const EditorGizmoObservation& obse
         interaction_->NotePointerReleased();
     }
 
-    if (interaction_->Kind() == EditorInteractionKind::InspectorProperty) {
+    if (interaction_->Kind() == InteractionKind::InspectorProperty) {
         if (ownerFacts.navigationCaptured || !ownerFacts.imageFocused ||
             interaction_->AwaitingPointerRelease() || !ObservationCanBegin(observation)) {
             return Result<void>::Ok();
         }
-        DUCT_TRY(CancelActive(EditorInteractionCancelReason::ToolChanging));
+        DUCT_TRY(CancelActive(InteractionCancelReason::ToolChanging));
     }
 
     if (!interaction_->IsActive()) {
@@ -357,7 +357,7 @@ auto EditorSceneEditCoordinator::ObserveGizmo(const EditorGizmoObservation& obse
                 ErrorSubsystem::Editor);
         }
 
-        EditorInteractionIdentity identity{
+        InteractionIdentity identity{
             .documentGeneration = documentGeneration_,
             .selectionGeneration = selection_->Generation(),
             .entityId = observation.entityId,
@@ -369,7 +369,7 @@ auto EditorSceneEditCoordinator::ObserveGizmo(const EditorGizmoObservation& obse
             auto previewed =
                 interaction_->PreviewGizmo(*editContext_->sceneWorld, observation.candidate);
             if (previewed.IsErr()) {
-                auto cancelled = cancelObserved(EditorInteractionCancelReason::PreviewFailed);
+                auto cancelled = cancelObserved(InteractionCancelReason::PreviewFailed);
                 if (cancelled.IsErr()) {
                     return Result<void>::Err(std::move(previewed).TakeError().WithRelated(
                         std::move(cancelled).TakeError()));
@@ -382,29 +382,29 @@ auto EditorSceneEditCoordinator::ObserveGizmo(const EditorGizmoObservation& obse
 
     interaction_->ObserveOwner();
     if (ownerFacts.navigationCaptured) {
-        return cancelObserved(EditorInteractionCancelReason::PointerCaptureLost);
+        return cancelObserved(InteractionCancelReason::PointerCaptureLost);
     }
     if (!ownerFacts.imageFocused) {
-        return cancelObserved(EditorInteractionCancelReason::ViewportFocusLost);
+        return cancelObserved(InteractionCancelReason::ViewportFocusLost);
     }
     const auto* identity = interaction_->Identity();
     if (identity == nullptr) {
-        return cancelObserved(EditorInteractionCancelReason::TargetInvalidated);
+        return cancelObserved(InteractionCancelReason::TargetInvalidated);
     }
     const auto* frozenOperation = interaction_->GizmoOperation();
     if (frozenOperation != nullptr && observation.available &&
         observation.operation != *frozenOperation) {
-        return cancelObserved(EditorInteractionCancelReason::ToolChanging);
+        return cancelObserved(InteractionCancelReason::ToolChanging);
     }
     if (!observation.available || observation.entityId.IsNull() ||
         observation.entityId != identity->entityId) {
-        return cancelObserved(EditorInteractionCancelReason::TargetInvalidated);
+        return cancelObserved(InteractionCancelReason::TargetInvalidated);
     }
     if (!TransformIsFinite(observation.source) || !TransformIsFinite(observation.candidate)) {
-        return cancelObserved(EditorInteractionCancelReason::PreviewFailed);
+        return cancelObserved(InteractionCancelReason::PreviewFailed);
     }
     if (editContext_->sceneWorld == nullptr) {
-        return cancelObserved(EditorInteractionCancelReason::TargetInvalidated);
+        return cancelObserved(InteractionCancelReason::TargetInvalidated);
     }
 
     if (observation.usingGizmo) {
@@ -414,7 +414,7 @@ auto EditorSceneEditCoordinator::ObserveGizmo(const EditorGizmoObservation& obse
         auto previewed =
             interaction_->PreviewGizmo(*editContext_->sceneWorld, observation.candidate);
         if (previewed.IsErr()) {
-            auto cancelled = cancelObserved(EditorInteractionCancelReason::PreviewFailed);
+            auto cancelled = cancelObserved(InteractionCancelReason::PreviewFailed);
             if (cancelled.IsErr()) {
                 return Result<void>::Err(
                     std::move(previewed).TakeError().WithRelated(std::move(cancelled).TakeError()));
@@ -425,12 +425,12 @@ auto EditorSceneEditCoordinator::ObserveGizmo(const EditorGizmoObservation& obse
     }
 
     if (!observation.ended) {
-        return cancelObserved(EditorInteractionCancelReason::PointerCaptureLost);
+        return cancelObserved(InteractionCancelReason::PointerCaptureLost);
     }
 
     const auto* before = interaction_->GizmoBefore();
     if (before == nullptr) {
-        return cancelObserved(EditorInteractionCancelReason::TargetInvalidated);
+        return cancelObserved(InteractionCancelReason::TargetInvalidated);
     }
     if (TransformsNearlyEqual(*before, observation.candidate)) {
         return interaction_->FinishWithoutCommand();
@@ -438,20 +438,20 @@ auto EditorSceneEditCoordinator::ObserveGizmo(const EditorGizmoObservation& obse
     return interaction_->CommitGizmo(observation.candidate);
 }
 
-auto EditorSceneEditCoordinator::ActiveInspectorKey() const noexcept -> const EditorUiKey* {
+auto SceneEditCoordinator::ActiveInspectorKey() const noexcept -> const UiKey* {
     return interaction_->InspectorKey();
 }
 
-auto EditorSceneEditCoordinator::DispatchInspector(
-    std::span<const EditorInspectorIntent> intents,
-    const EditorInspectorOwnerObservation& observation, const EditorInspectorProjection& projection,
-    const editor_framework::EditorReflectionContext& reflection) -> Result<void> {
-    if (interaction_->Kind() == EditorInteractionKind::GizmoTransform) {
+auto SceneEditCoordinator::DispatchInspector(
+    std::span<const InspectorIntent> intents,
+    const InspectorOwnerObservation& observation, const InspectorProjection& projection,
+    const editor_framework::ReflectionContext& reflection) -> Result<void> {
+    if (interaction_->Kind() == InteractionKind::GizmoTransform) {
         return Result<void>::Ok();
     }
 
-    const auto makeCommand = [&](const EditorInspectorPropertyAddress& address,
-                                 const EditorInspectorPropertyValue& value)
+    const auto makeCommand = [&](const InspectorPropertyAddress& address,
+                                 const InspectorPropertyValue& value)
         -> Result<std::unique_ptr<editor_documents::SetTrivialReflectedPropertyCommand>> {
         if (editContext_->sceneWorld == nullptr) {
             return Result<std::unique_ptr<editor_documents::SetTrivialReflectedPropertyCommand>>::
@@ -467,17 +467,17 @@ auto EditorSceneEditCoordinator::DispatchInspector(
     };
 
     const auto beginContinuous =
-        [&](EditorUiKey key, const EditorInspectorPropertyAddress& address) -> Result<void> {
+        [&](UiKey key, const InspectorPropertyAddress& address) -> Result<void> {
         if (activeDocument_ == nullptr) {
             return Result<void>::Err(
                 ErrorCode::InvalidState,
                 "EditorSceneEditCoordinator Inspector begin requires an active document",
                 ErrorSubsystem::Editor);
         }
-        if (interaction_->Kind() == EditorInteractionKind::InspectorProperty) {
-            DUCT_TRY(CancelActive(EditorInteractionCancelReason::ToolChanging));
+        if (interaction_->Kind() == InteractionKind::InspectorProperty) {
+            DUCT_TRY(CancelActive(InteractionCancelReason::ToolChanging));
         }
-        EditorInteractionIdentity identity{
+        InteractionIdentity identity{
             .documentGeneration = documentGeneration_,
             .selectionGeneration = selection_->Generation(),
             .entityId = address.entity,
@@ -499,8 +499,8 @@ auto EditorSceneEditCoordinator::DispatchInspector(
         consumed[index] = true;
 
         const auto applyFailure = [&](Result<void> error) -> Result<void> {
-            if (interaction_->Kind() == EditorInteractionKind::InspectorProperty) {
-                auto cancelled = CancelActive(EditorInteractionCancelReason::PreviewFailed);
+            if (interaction_->Kind() == InteractionKind::InspectorProperty) {
+                auto cancelled = CancelActive(InteractionCancelReason::PreviewFailed);
                 if (cancelled.IsErr()) {
                     return Result<void>::Err(
                         std::move(error).TakeError().WithRelated(std::move(cancelled).TakeError()));
@@ -510,7 +510,7 @@ auto EditorSceneEditCoordinator::DispatchInspector(
         };
 
         switch (edit->phase) {
-        case EditorPropertyEditPhase::Begin: {
+        case PropertyEditPhase::Begin: {
             std::size_t updateIndex = intents.size();
             std::size_t commitIndex = intents.size();
             for (std::size_t look = index + 1; look < intents.size(); ++look) {
@@ -518,15 +518,15 @@ auto EditorSceneEditCoordinator::DispatchInspector(
                 if (next == nullptr || next->key != edit->key) {
                     continue;
                 }
-                if (next->phase == EditorPropertyEditPhase::Begin ||
-                    next->phase == EditorPropertyEditPhase::Cancel) {
+                if (next->phase == PropertyEditPhase::Begin ||
+                    next->phase == PropertyEditPhase::Cancel) {
                     break;
                 }
-                if (next->phase == EditorPropertyEditPhase::Update &&
+                if (next->phase == PropertyEditPhase::Update &&
                     updateIndex == intents.size()) {
                     updateIndex = look;
                 }
-                if (next->phase == EditorPropertyEditPhase::Commit) {
+                if (next->phase == PropertyEditPhase::Commit) {
                     commitIndex = look;
                     break;
                 }
@@ -536,7 +536,7 @@ auto EditorSceneEditCoordinator::DispatchInspector(
                 dispatched = applyFailure(Result<void>::Err(std::move(resolved).TakeError()));
                 break;
             }
-            const EditorInspectorPropertyAddress address = std::move(resolved).Unwrap();
+            const InspectorPropertyAddress address = std::move(resolved).Unwrap();
             if (commitIndex < intents.size() && updateIndex < intents.size()) {
                 const auto* update = AsPropertyEdit(intents[updateIndex]);
                 auto command = makeCommand(address, update->value);
@@ -572,8 +572,8 @@ auto EditorSceneEditCoordinator::DispatchInspector(
             }
             break;
         }
-        case EditorPropertyEditPhase::Update: {
-            if (interaction_->Kind() != EditorInteractionKind::InspectorProperty ||
+        case PropertyEditPhase::Update: {
+            if (interaction_->Kind() != InteractionKind::InspectorProperty ||
                 interaction_->InspectorKey() == nullptr ||
                 *interaction_->InspectorKey() != edit->key) {
                 dispatched = applyFailure(
@@ -596,7 +596,7 @@ auto EditorSceneEditCoordinator::DispatchInspector(
             }
             if (projected.Unwrap() != *frozen) {
                 dispatched =
-                    applyFailure(CancelActive(EditorInteractionCancelReason::TargetInvalidated));
+                    applyFailure(CancelActive(InteractionCancelReason::TargetInvalidated));
                 break;
             }
             auto command = makeCommand(*frozen, edit->value);
@@ -615,8 +615,8 @@ auto EditorSceneEditCoordinator::DispatchInspector(
             }
             break;
         }
-        case EditorPropertyEditPhase::Commit: {
-            if (interaction_->Kind() != EditorInteractionKind::InspectorProperty ||
+        case PropertyEditPhase::Commit: {
+            if (interaction_->Kind() != InteractionKind::InspectorProperty ||
                 interaction_->InspectorKey() == nullptr ||
                 *interaction_->InspectorKey() != edit->key) {
                 dispatched = applyFailure(Result<void>::Err(
@@ -634,8 +634,8 @@ auto EditorSceneEditCoordinator::DispatchInspector(
             }
             break;
         }
-        case EditorPropertyEditPhase::Cancel: {
-            if (interaction_->Kind() != EditorInteractionKind::InspectorProperty) {
+        case PropertyEditPhase::Cancel: {
+            if (interaction_->Kind() != InteractionKind::InspectorProperty) {
                 break;
             }
             if (interaction_->InspectorKey() != nullptr &&
@@ -645,7 +645,7 @@ auto EditorSceneEditCoordinator::DispatchInspector(
                     ErrorSubsystem::Editor));
                 break;
             }
-            auto cancelled = CancelActive(EditorInteractionCancelReason::PointerLeftControl);
+            auto cancelled = CancelActive(InteractionCancelReason::PointerLeftControl);
             if (cancelled.IsErr()) {
                 dispatched = std::move(cancelled);
                 break;
@@ -658,14 +658,14 @@ auto EditorSceneEditCoordinator::DispatchInspector(
         }
     }
 
-    if (interaction_->Kind() != EditorInteractionKind::InspectorProperty) {
+    if (interaction_->Kind() != InteractionKind::InspectorProperty) {
         return Result<void>::Ok();
     }
     const auto* key = interaction_->InspectorKey();
     if (observation.paneDrawn && key != nullptr && observation.observedKey == *key) {
         interaction_->ObserveOwner();
         if (!observation.pointerInsideControl) {
-            return CancelActive(EditorInteractionCancelReason::PointerLeftControl);
+            return CancelActive(InteractionCancelReason::PointerLeftControl);
         }
     }
     return Result<void>::Ok();

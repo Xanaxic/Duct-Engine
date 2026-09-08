@@ -1,6 +1,6 @@
 #pragma once
 
-// EditorToolManager owns viewport tool activation. Keyboard tool shortcuts are
+// ToolManager owns viewport tool activation. Keyboard tool shortcuts are
 // consumed by the product session before overlay tick. Scene mutation is not
 // owned here.
 
@@ -14,21 +14,21 @@
 
 namespace duct::editor {
 
-class EditorToolManager {
+class ToolManager {
   public:
-    EditorToolManager() = default;
-    ~EditorToolManager() = default;
+    ToolManager() = default;
+    ~ToolManager() = default;
 
-    EditorToolManager(const EditorToolManager&) = delete;
-    auto operator=(const EditorToolManager&) -> EditorToolManager& = delete;
-    EditorToolManager(EditorToolManager&&) = default;
-    auto operator=(EditorToolManager&&) -> EditorToolManager& = default;
+    ToolManager(const ToolManager&) = delete;
+    auto operator=(const ToolManager&) -> ToolManager& = delete;
+    ToolManager(ToolManager&&) = default;
+    auto operator=(ToolManager&&) -> ToolManager& = default;
 
     // ---- Registration -------------------------------------------------------
 
     /// Register a tool.  Ownership transfers to the manager.
     /// Returns Err if a tool with the same Name() is already registered.
-    [[nodiscard]] auto Register(std::unique_ptr<IEditorTool> tool) -> Result<void>;
+    [[nodiscard]] auto Register(std::unique_ptr<ITool> tool) -> Result<void>;
 
     /// Activate a registered tool by name.
     /// Returns Err if the name is not registered.
@@ -40,28 +40,28 @@ class EditorToolManager {
     // ---- Per-frame ----------------------------------------------------------
 
     /// Tick the active tool. Keyboard tool switching is not consumed here.
-    [[nodiscard]] auto Tick(const EditorToolFrameDesc& desc) -> Result<void>;
+    [[nodiscard]] auto Tick(const ToolFrameDesc& desc) -> Result<void>;
 
     /// Gizmo hover/active recorded by the active tool during the last Tick.
-    [[nodiscard]] auto ViewportGizmoClaim() const noexcept -> EditorViewportGizmoClaim {
+    [[nodiscard]] auto ViewportGizmoClaim() const noexcept -> ::duct::editor::ViewportGizmoClaim {
         return gizmoClaim_;
     }
 
     /// Gizmo observation recorded by the active tool during the last Tick.
-    [[nodiscard]] auto LastGizmoObservation() const noexcept -> const EditorGizmoObservation& {
+    [[nodiscard]] auto LastGizmoObservation() const noexcept -> const GizmoObservation& {
         return gizmoObservation_;
     }
 
   private:
     struct Entry {
-        std::unique_ptr<IEditorTool> tool;
+        std::unique_ptr<ITool> tool;
         std::string name;
     };
 
     std::vector<Entry> tools_;
     std::size_t activeIndex_ = std::size_t(-1); // -1 = none
-    EditorViewportGizmoClaim gizmoClaim_{};
-    EditorGizmoObservation gizmoObservation_{};
+    ::duct::editor::ViewportGizmoClaim gizmoClaim_{};
+    GizmoObservation gizmoObservation_{};
 };
 
 } // namespace duct::editor

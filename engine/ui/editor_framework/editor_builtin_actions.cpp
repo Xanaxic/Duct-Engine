@@ -10,18 +10,18 @@ namespace duct::editor_framework {
 
 namespace {
 
-[[nodiscard]] auto RegAction(EditorActionRegistry& r, std::string_view name,
-                             std::string_view display, EditorActionKind kind) -> Result<void> {
-    auto res = r.Register(EditorActionDesc{name, display, kind});
+[[nodiscard]] auto RegAction(ActionRegistry& r, std::string_view name,
+                             std::string_view display, ActionKind kind) -> Result<void> {
+    auto res = r.Register(ActionDesc{name, display, kind});
     if (res.IsErr()) {
         return duct::PropagateError(std::move(res).TakeError(), "RegisterBuiltinActions");
     }
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto BindChord(EditorBindingRegistry& b, std::string_view name,
-                             EditorInputContext ctx, InputChord chord) -> Result<void> {
-    EditorActionBindingDesc desc;
+[[nodiscard]] auto BindChord(BindingRegistry& b, std::string_view name,
+                             InputContext ctx, InputChord chord) -> Result<void> {
+    ActionBindingDesc desc;
     desc.actionName = name;
     desc.context = ctx;
     desc.chord = chord;
@@ -34,13 +34,13 @@ namespace {
 
 } // namespace
 
-auto RegisterBuiltinActionsAndBindings(EditorActionRegistry& actions,
-                                       EditorBindingRegistry& bindings) -> Result<void> {
-    using K = EditorActionKind;
+auto RegisterBuiltinActionsAndBindings(ActionRegistry& actions,
+                                       BindingRegistry& bindings) -> Result<void> {
+    using K = ActionKind;
     using KC = platform::KeyCode;
     using MB = platform::MouseButton;
-    using CTX = EditorInputContext;
-    using F = EditorModifierFlag;
+    using CTX = InputContext;
+    using F = ModifierFlag;
 
     // Register action names before binding chords so invalid bindings fail explicitly.
 

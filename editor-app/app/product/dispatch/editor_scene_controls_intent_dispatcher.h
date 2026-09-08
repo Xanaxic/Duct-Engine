@@ -8,15 +8,15 @@
 
 namespace duct::editor {
 
-class EditorSceneEditCoordinator;
+class SceneEditCoordinator;
 
-[[nodiscard]] auto DispatchEditorToolboxIntents(EditorSceneControlsUiState& state,
-                                                std::span<const EditorToolboxIntent> intents,
-                                                EditorSceneEditCoordinator& sceneEdit,
-                                                std::optional<EditorSceneTool> deckTool)
+[[nodiscard]] auto DispatchToolboxIntents(SceneControlsUiState& state,
+                                                std::span<const ToolboxIntent> intents,
+                                                SceneEditCoordinator& sceneEdit,
+                                                std::optional<SceneTool> deckTool)
     -> Result<void>;
 [[nodiscard]] auto
-DispatchEditorSceneContextToolbarIntents(std::span<const EditorContextToolbarIntent> intents)
+DispatchSceneContextToolbarIntents(std::span<const ContextToolbarIntent> intents)
     -> Result<void>;
 
 } // namespace duct::editor

@@ -17,13 +17,13 @@ auto PlacementError(std::string message) -> Error {
     return Error(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor);
 }
 } // namespace
-auto EditorProjectAssets::PrepareMeshPlacement(const EditorAssetDragPayload& payload,
+auto ProjectAssets::PrepareMeshPlacement(const AssetDragPayload& payload,
                                                resource::ResourceRegistry& resources)
-    -> Result<EditorMeshPlacementAssets> {
+    -> Result<MeshPlacementAssets> {
     using namespace asset_database;
     if (!CanImport() || !snapshot_ || payload.projectId != project_->id ||
         payload.sessionEpoch != epoch_ || payload.assetId.IsNull())
-        return Result<EditorMeshPlacementAssets>::Err(
+        return Result<MeshPlacementAssets>::Err(
             PlacementError("Asset drop belongs to an unavailable or different project session"));
     const std::atomic_bool cancelled = false;
     DUCT_TRY_ASSIGN(auto catalog,
@@ -36,12 +36,12 @@ auto EditorProjectAssets::PrepareMeshPlacement(const EditorAssetDragPayload& pay
         record->artifact->kind != resource::ManifestAssetKind::Mesh ||
         (record->inputState != AssetInputState::Current &&
          record->inputState != AssetInputState::Unknown))
-        return Result<EditorMeshPlacementAssets>::Err(
+        return Result<MeshPlacementAssets>::Err(
             PlacementError("Asset drop requires a current, imported mesh source"));
     DUCT_TRY_ASSIGN(auto meshPathView, registry_->GetPath(payload.assetId));
     const std::string meshPath(meshPathView);
     if (meshPath != virtualRoot_ + "/" + record->artifact->latestOutputPath)
-        return Result<EditorMeshPlacementAssets>::Err(PlacementError(
+        return Result<MeshPlacementAssets>::Err(PlacementError(
             "ReloadRequired: reopen the project before placing this asset generation"));
     DUCT_TRY_ASSIGN(auto physicalMesh, io::PathFromUtf8(record->artifact->latestOutputPath));
     const auto physicalManifest =
@@ -49,7 +49,7 @@ auto EditorProjectAssets::PrepareMeshPlacement(const EditorAssetDragPayload& pay
     std::error_code ec;
     const auto size = std::filesystem::file_size(physicalManifest, ec);
     if (ec || size > 64U * 1024U * 1024U)
-        return Result<EditorMeshPlacementAssets>::Err(
+        return Result<MeshPlacementAssets>::Err(
             PlacementError("Asset manifest is unavailable or exceeds its byte limit"));
     DUCT_TRY_ASSIGN(auto nativeMeshPath, io::PathFromUtf8(meshPath));
     DUCT_TRY_ASSIGN(auto manifestPath,
@@ -57,7 +57,7 @@ auto EditorProjectAssets::PrepareMeshPlacement(const EditorAssetDragPayload& pay
     DUCT_TRY_ASSIGN(auto manifestBytes, vfs_->ReadBinary(manifestPath));
     DUCT_TRY_ASSIGN(auto manifest, asset_manifest_io::ParseManifestFromJson(manifestBytes));
     if (manifest.rootMeshAssetId != payload.assetId)
-        return Result<EditorMeshPlacementAssets>::Err(
+        return Result<MeshPlacementAssets>::Err(
             PlacementError("Asset manifest root identity does not match the dropped mesh"));
     for (const auto& entry : manifest.assets) {
         const auto indexed = std::ranges::find_if(
@@ -67,7 +67,7 @@ auto EditorProjectAssets::PrepareMeshPlacement(const EditorAssetDragPayload& pay
             indexed->artifactState != AssetArtifactState::Recorded || !indexed->artifact ||
             indexed->artifact->artifactId != entry.artifactId ||
             indexed->artifact->kind != entry.kind || indexed->artifact->slot != entry.slot)
-            return Result<EditorMeshPlacementAssets>::Err(
+            return Result<MeshPlacementAssets>::Err(
                 PlacementError("Asset dependency catalog does not match the import manifest"));
         DUCT_TRY_ASSIGN(auto path, registry_->GetPath(entry.assetId));
         DUCT_TRY_ASSIGN(auto type, registry_->GetRegisteredTypeHash(entry.assetId));
@@ -75,14 +75,14 @@ auto EditorProjectAssets::PrepareMeshPlacement(const EditorAssetDragPayload& pay
                         resource::ResolveManifestAssetTypeHash(entry.kind, entry.typeName));
         if (type != expectedType ||
             path != virtualRoot_ + "/" + indexed->artifact->latestOutputPath)
-            return Result<EditorMeshPlacementAssets>::Err(
+            return Result<MeshPlacementAssets>::Err(
                 PlacementError("Asset dependency requires project reload"));
         DUCT_TRY_ASSIGN(auto relative, io::PathFromUtf8(entry.path));
         DUCT_TRY_ASSIGN(
             auto resolved,
             io::PathToGenericUtf8((nativeMeshPath.parent_path() / relative).lexically_normal()));
         if (resolved != path)
-            return Result<EditorMeshPlacementAssets>::Err(
+            return Result<MeshPlacementAssets>::Err(
                 PlacementError("Asset dependency locator does not match its registered identity"));
     }
     DUCT_TRY_ASSIGN(auto meshHandle, resources.Load<resource::MeshResource>(meshPath));
@@ -90,7 +90,7 @@ auto EditorProjectAssets::PrepareMeshPlacement(const EditorAssetDragPayload& pay
     DUCT_TRY(resource::ValidateMeshAsset(mesh.get()));
     const auto& submeshes = mesh.get().GetAsset().submeshes;
     if (submeshes.size() != 1)
-        return Result<EditorMeshPlacementAssets>::Err(
+        return Result<MeshPlacementAssets>::Err(
             PlacementError("Scene placement supports one mesh submesh; this asset requires a "
                            "multi-material scene binding"));
     const auto material = std::ranges::find_if(manifest.assets, [&](const auto& entry) {
@@ -98,7 +98,7 @@ auto EditorProjectAssets::PrepareMeshPlacement(const EditorAssetDragPayload& pay
                entry.slot == submeshes.front().materialSlot;
     });
     if (material == manifest.assets.end())
-        return Result<EditorMeshPlacementAssets>::Err(
+        return Result<MeshPlacementAssets>::Err(
             PlacementError("Mesh material slot has no imported material identity"));
     DUCT_TRY_ASSIGN(auto materialPath, registry_->GetPath(material->assetId));
     DUCT_TRY_ASSIGN(auto materialHandle, resources.Load<resource::MaterialResource>(materialPath));
@@ -118,7 +118,7 @@ auto EditorProjectAssets::PrepareMeshPlacement(const EditorAssetDragPayload& pay
                 return dependency.fromAssetId == material->assetId &&
                        dependency.toAssetId == maps[index] && dependency.usage == usages[index];
             }))
-            return Result<EditorMeshPlacementAssets>::Err(PlacementError(
+            return Result<MeshPlacementAssets>::Err(PlacementError(
                 "Material texture reference does not match its dependency manifest"));
         DUCT_TRY_ASSIGN(auto texturePath, registry_->GetPath(maps[index]));
         DUCT_TRY_ASSIGN(auto texture, resources.Load<resource::TextureResource>(texturePath));
@@ -126,7 +126,7 @@ auto EditorProjectAssets::PrepareMeshPlacement(const EditorAssetDragPayload& pay
     }
     DUCT_TRY_ASSIGN(auto sourcePath, io::PathFromUtf8(record->sourcePath));
     DUCT_TRY_ASSIGN(auto name, io::PathToGenericUtf8(sourcePath.stem()));
-    return Result<EditorMeshPlacementAssets>::Ok(
+    return Result<MeshPlacementAssets>::Ok(
         {payload.assetId, material->assetId, std::move(name)});
 }
 } // namespace duct::editor

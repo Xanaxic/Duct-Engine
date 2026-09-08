@@ -16,7 +16,7 @@ constexpr auto Window(std::uint32_t index) -> duct::platform::WindowId {
     return {.index = index, .generation = 1};
 }
 
-auto Geometry(float width, float height, float dpi = 1.0F) -> EditorSceneViewportPaneGeometry {
+auto Geometry(float width, float height, float dpi = 1.0F) -> SceneViewportPaneGeometry {
     return {
         .paneRect = {.min = {.x = 0.0F, .y = 0.0F}, .max = {.x = width, .y = height}},
         .imageRect = {.min = {.x = 0.0F, .y = 0.0F}, .max = {.x = width, .y = height}},
@@ -29,20 +29,20 @@ auto Geometry(float width, float height, float dpi = 1.0F) -> EditorSceneViewpor
     };
 }
 
-auto Frame() -> EditorProductFrameView {
+auto Frame() -> ProductFrameView {
     return {
         .frameSerial = 7,
         .activeDocumentName = "foundry_blockout.ductscene",
         .activeToolName = "Select",
         .viewportCamera = {},
-        .viewportSize = EditorViewportSize{.width = 1920, .height = 1080},
+        .viewportSize = ViewportSize{.width = 1920, .height = 1080},
     };
 }
 
 TEST(EditorSceneViewportIntegration, ProjectsOnlyRealFrameAndTextureFacts) {
-    auto projection = EditorSceneProjection::Project({
+    auto projection = SceneProjection::Project({
         .frame = Frame(),
-        .texture = {.state = EditorSceneViewportTextureState::Valid,
+        .texture = {.state = SceneViewportTextureState::Valid,
                     .texture = {.index = 4, .generation = 2}},
     });
 
@@ -53,50 +53,50 @@ TEST(EditorSceneViewportIntegration, ProjectsOnlyRealFrameAndTextureFacts) {
     EXPECT_EQ(view.viewport.stats[2], "FOV 90.0°");
     EXPECT_FALSE(view.viewport.layoutControlEnabled);
     EXPECT_FALSE(view.viewport.transportControlsEnabled);
-    EXPECT_EQ(view.texture.state, EditorSceneViewportTextureState::Valid);
+    EXPECT_EQ(view.texture.state, SceneViewportTextureState::Valid);
 
     auto lost = Frame();
-    lost.viewportDiagnostic = EditorViewportPreviewDiagnosticState::DeviceLost;
+    lost.viewportDiagnostic = ViewportPreviewDiagnosticState::DeviceLost;
     lost.viewportDiagnosticMessage = "GPU device lost";
     EXPECT_TRUE(
-        EditorSceneProjection::Project({.frame = lost,
-                                        .texture = {.state = EditorSceneViewportTextureState::Valid,
+        SceneProjection::Project({.frame = lost,
+                                        .texture = {.state = SceneViewportTextureState::Valid,
                                                     .texture = {.index = 4, .generation = 2}}})
             .IsErr());
     EXPECT_TRUE(
-        EditorSceneProjection::Project({.frame = Frame(),
-                                        .texture = {.state = EditorSceneViewportTextureState::Valid,
+        SceneProjection::Project({.frame = Frame(),
+                                        .texture = {.state = SceneViewportTextureState::Valid,
                                                     .texture = {.index = 4, .generation = 2},
                                                     .unavailableReason = "stale failure"}})
             .IsErr());
-    auto unavailable = EditorSceneProjection::Project(
-        {.frame = lost, .texture = {.state = EditorSceneViewportTextureState::Unavailable}});
+    auto unavailable = SceneProjection::Project(
+        {.frame = lost, .texture = {.state = SceneViewportTextureState::Unavailable}});
     ASSERT_TRUE(unavailable.IsOk()) << unavailable.GetError().Message();
     EXPECT_EQ(unavailable.Unwrap().View().texture.unavailableReason, "GPU device lost");
 }
 
 TEST(EditorSceneViewportIntegration, DispatchesUiStateAtomicallyAndRejectsFakeTransport) {
-    EditorSceneViewportUiState state{};
+    SceneViewportUiState state{};
     const std::array valid{
-        EditorSceneViewportIntent{
-            EditorSetSceneViewportLayoutIntent{.mode = EditorSceneViewportLayoutMode::Quad}},
-        EditorSceneViewportIntent{EditorSelectSceneViewportCellIntent{.stableId = "front"}},
+        SceneViewportIntent{
+            SetSceneViewportLayoutIntent{.mode = SceneViewportLayoutMode::Quad}},
+        SceneViewportIntent{SelectSceneViewportCellIntent{.stableId = "front"}},
     };
     ASSERT_TRUE(
-        DispatchEditorSceneViewportIntents(state, valid, {.capabilities = {.layoutControl = true}})
+        DispatchSceneViewportIntents(state, valid, {.capabilities = {.layoutControl = true}})
             .IsOk());
-    EXPECT_EQ(state.layoutMode, EditorSceneViewportLayoutMode::Quad);
-    EXPECT_EQ(state.activeView, EditorSceneViewportView::Front);
+    EXPECT_EQ(state.layoutMode, SceneViewportLayoutMode::Quad);
+    EXPECT_EQ(state.activeView, SceneViewportView::Front);
 
     const auto before = state;
     const std::array invalid{
-        EditorSceneViewportIntent{
-            EditorSetSceneViewportLayoutIntent{.mode = EditorSceneViewportLayoutMode::Single}},
-        EditorSceneViewportIntent{EditorRequestSceneViewportTransportIntent{
-            .action = EditorSceneViewportTransportAction::Play}},
+        SceneViewportIntent{
+            SetSceneViewportLayoutIntent{.mode = SceneViewportLayoutMode::Single}},
+        SceneViewportIntent{RequestSceneViewportTransportIntent{
+            .action = SceneViewportTransportAction::Play}},
     };
     EXPECT_TRUE(
-        DispatchEditorSceneViewportIntents(
+        DispatchSceneViewportIntents(
             state, invalid, {.capabilities = {.layoutControl = true, .transportControls = true}})
             .IsErr());
     EXPECT_EQ(state.layoutMode, before.layoutMode);
@@ -104,7 +104,7 @@ TEST(EditorSceneViewportIntegration, DispatchesUiStateAtomicallyAndRejectsFakeTr
 }
 
 TEST(EditorSceneViewportIntegration, RoutesInputOnlyFromTheBoundPlatformWindowAndImage) {
-    const EditorSceneViewportInputBinding binding{
+    const SceneViewportInputBinding binding{
         .window = Window(3),
         .geometry = Geometry(800.0F, 600.0F),
     };
@@ -113,36 +113,36 @@ TEST(EditorSceneViewportIntegration, RoutesInputOnlyFromTheBoundPlatformWindowAn
     pointer.windowId = Window(3);
     pointer.data.mouseMove.position.hasDesktop = true;
     pointer.data.mouseMove.position.desktop = {.x = 400.0F, .y = 300.0F};
-    auto targeted = ResolveEditorSceneViewportEventTarget(binding, pointer);
+    auto targeted = ResolveSceneViewportEventTarget(binding, pointer);
     ASSERT_TRUE(targeted.IsOk());
-    EXPECT_EQ(targeted.Unwrap(), EditorSceneViewportEventTarget::Pointer);
+    EXPECT_EQ(targeted.Unwrap(), SceneViewportEventTarget::Pointer);
 
     pointer.windowId = Window(4);
-    auto wrongWindow = ResolveEditorSceneViewportEventTarget(binding, pointer);
+    auto wrongWindow = ResolveSceneViewportEventTarget(binding, pointer);
     ASSERT_TRUE(wrongWindow.IsOk());
-    EXPECT_EQ(wrongWindow.Unwrap(), EditorSceneViewportEventTarget::None);
+    EXPECT_EQ(wrongWindow.Unwrap(), SceneViewportEventTarget::None);
 
     pointer.windowId = Window(3);
     pointer.data.mouseMove.position.desktop = {.x = 900.0F, .y = 300.0F};
-    auto outside = ResolveEditorSceneViewportEventTarget(binding, pointer);
+    auto outside = ResolveSceneViewportEventTarget(binding, pointer);
     ASSERT_TRUE(outside.IsOk());
-    EXPECT_EQ(outside.Unwrap(), EditorSceneViewportEventTarget::None);
+    EXPECT_EQ(outside.Unwrap(), SceneViewportEventTarget::None);
 
     duct::platform::Event key;
     key.type = duct::platform::EventType::KeyDown;
     key.windowId = Window(3);
-    auto focusedKey = ResolveEditorSceneViewportEventTarget(binding, key);
+    auto focusedKey = ResolveSceneViewportEventTarget(binding, key);
     ASSERT_TRUE(focusedKey.IsOk());
-    EXPECT_EQ(focusedKey.Unwrap(), EditorSceneViewportEventTarget::Keyboard);
+    EXPECT_EQ(focusedKey.Unwrap(), SceneViewportEventTarget::Keyboard);
 
     key.windowId = Window(4);
-    auto wrongWindowKey = ResolveEditorSceneViewportEventTarget(binding, key);
+    auto wrongWindowKey = ResolveSceneViewportEventTarget(binding, key);
     ASSERT_TRUE(wrongWindowKey.IsOk());
-    EXPECT_EQ(wrongWindowKey.Unwrap(), EditorSceneViewportEventTarget::None);
+    EXPECT_EQ(wrongWindowKey.Unwrap(), SceneViewportEventTarget::None);
 }
 
 TEST(EditorSceneViewportIntegration, ProductViewportMovementPreservesDomainState) {
-    EditorViewportController controller;
+    ViewportController controller;
     controller.Camera().position = {3.0F, 4.0F, 5.0F};
     const auto cameraBefore = controller.Camera();
     const auto selectedEntity = duct::core::GenerateSceneEntityIdV4();
@@ -167,7 +167,7 @@ TEST(EditorSceneViewportIntegration, ProductViewportMovementPreservesDomainState
 }
 
 TEST(EditorSceneViewportIntegration, ObserveDoesNotGrantViewportKeyboardOwner) {
-    EditorViewportController controller;
+    ViewportController controller;
     controller.BeginViewportLayoutFrame();
     ASSERT_TRUE(controller.ObserveViewportPane(Window(1), Geometry(900.0F, 500.0F)).IsOk());
     EXPECT_FALSE(controller.LastImageFocused());
@@ -175,7 +175,7 @@ TEST(EditorSceneViewportIntegration, ObserveDoesNotGrantViewportKeyboardOwner) {
 }
 
 TEST(EditorSceneViewportIntegration, PointerHitAssignsViewportKeyboardOwnerAcrossLayoutReset) {
-    EditorViewportController controller;
+    ViewportController controller;
     EXPECT_FALSE(controller.LastImageFocused());
 
     controller.SetViewportKeyboardOwned(true);
@@ -190,20 +190,20 @@ TEST(EditorSceneViewportIntegration, PointerHitAssignsViewportKeyboardOwnerAcros
 }
 
 TEST(EditorSceneViewportIntegration, OverlayCameraViewUsesCurrentPaneSizeNotLastValidSize) {
-    EditorViewportController firstFrame;
+    ViewportController firstFrame;
     EXPECT_FALSE(firstFrame.LastValidCameraSize().has_value());
-    auto firstSize = EditorViewportController::MakeRenderSize(1200.0F, 700.0F, 1.0F);
+    auto firstSize = ViewportController::MakeRenderSize(1200.0F, 700.0F, 1.0F);
     ASSERT_TRUE(firstSize.IsOk()) << firstSize.GetError().Message();
     auto firstView = firstFrame.BuildCameraView(firstSize.Unwrap());
     ASSERT_TRUE(firstView.IsOk()) << firstView.GetError().Message();
 
-    EditorViewportController controller;
+    ViewportController controller;
     controller.BeginViewportLayoutFrame();
     ASSERT_TRUE(controller.ObserveViewportPane(Window(1), Geometry(900.0F, 500.0F)).IsOk());
     auto staleView = controller.BuildCurrentCameraView();
     ASSERT_TRUE(staleView.IsOk()) << staleView.GetError().Message();
 
-    auto currentSize = EditorViewportController::MakeRenderSize(1200.0F, 700.0F, 1.0F);
+    auto currentSize = ViewportController::MakeRenderSize(1200.0F, 700.0F, 1.0F);
     ASSERT_TRUE(currentSize.IsOk()) << currentSize.GetError().Message();
     EXPECT_EQ(currentSize.Unwrap().width, 1200U);
     EXPECT_EQ(currentSize.Unwrap().height, 700U);

@@ -24,15 +24,15 @@
 
 namespace duct::editor {
 
-struct EditorSceneDocumentController::ActiveSceneDocument {
-    editor_framework::EditorDocumentInstanceId handle{};
-    EditorSceneDocument* document = nullptr;
+struct SceneDocumentController::ActiveSceneDocument {
+    editor_framework::DocumentInstanceId handle{};
+    SceneDocument* document = nullptr;
 };
 
-EditorSceneDocumentController::EditorSceneDocumentController(EditorSceneDocumentControllerDesc desc)
+SceneDocumentController::SceneDocumentController(SceneDocumentControllerDesc desc)
     : desc_(desc) {}
 
-auto EditorSceneDocumentController::Validate() const -> Result<void> {
+auto SceneDocumentController::Validate() const -> Result<void> {
     if (desc_.documents == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorSceneDocumentController: documents are required",
@@ -71,7 +71,7 @@ auto EditorSceneDocumentController::Validate() const -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto EditorSceneDocumentController::ProjectContentRoot() const
+auto SceneDocumentController::ProjectContentRoot() const
     -> std::optional<std::filesystem::path> {
     if (desc_.projectSession != nullptr && desc_.projectSession->HasProject()) {
         return desc_.projectSession->project->contentRoot;
@@ -79,7 +79,7 @@ auto EditorSceneDocumentController::ProjectContentRoot() const
     return std::nullopt;
 }
 
-auto EditorSceneDocumentController::GetActiveSceneDocument() const -> Result<ActiveSceneDocument> {
+auto SceneDocumentController::GetActiveSceneDocument() const -> Result<ActiveSceneDocument> {
     if (auto valid = Validate(); valid.IsErr()) {
         return Result<ActiveSceneDocument>::Err(std::move(valid).TakeError());
     }
@@ -94,7 +94,7 @@ auto EditorSceneDocumentController::GetActiveSceneDocument() const -> Result<Act
     if (document.IsErr()) {
         return Result<ActiveSceneDocument>::Err(std::move(document).TakeError());
     }
-    auto* sceneDocument = dynamic_cast<EditorSceneDocument*>(document.Unwrap());
+    auto* sceneDocument = dynamic_cast<SceneDocument*>(document.Unwrap());
     if (sceneDocument == nullptr) {
         return Result<ActiveSceneDocument>::Err(
             ErrorCode::InvalidData, "EditorSceneDocumentController: active document is not a scene",
@@ -107,8 +107,8 @@ auto EditorSceneDocumentController::GetActiveSceneDocument() const -> Result<Act
     });
 }
 
-auto EditorSceneDocumentController::EnsureDocumentIdAvailableForActive(
-    const editor_framework::EditorDocumentId& id) const -> Result<void> {
+auto SceneDocumentController::EnsureDocumentIdAvailableForActive(
+    const editor_framework::DocumentId& id) const -> Result<void> {
     auto active = desc_.documents->ActiveDocument();
     auto existing = desc_.documents->Find(id);
     if (existing.IsOk() && existing.Unwrap() != active) {
@@ -120,10 +120,10 @@ auto EditorSceneDocumentController::EnsureDocumentIdAvailableForActive(
     return Result<void>::Ok();
 }
 
-void EditorSceneDocumentController::UpdateBindingFromSource(const EditorSceneDocumentSource& source,
+void SceneDocumentController::UpdateBindingFromSource(const SceneDocumentSource& source,
                                                             bool loadedFromDisk,
                                                             bool requiresInitialSave) const {
-    if (source.kind == EditorSceneDocumentSourceKind::Unsaved) {
+    if (source.kind == SceneDocumentSourceKind::Unsaved) {
         desc_.binding->scenePath.clear();
         desc_.binding->loadedFromDisk = false;
         desc_.binding->requiresInitialSave = requiresInitialSave;
@@ -135,7 +135,7 @@ void EditorSceneDocumentController::UpdateBindingFromSource(const EditorSceneDoc
     desc_.binding->requiresInitialSave = requiresInitialSave;
 }
 
-auto EditorSceneDocumentController::SaveActiveScene() -> Result<SaveSceneDocumentStatus> {
+auto SceneDocumentController::SaveActiveScene() -> Result<SaveSceneDocumentStatus> {
     auto active = GetActiveSceneDocument();
     if (active.IsErr()) {
         return Result<SaveSceneDocumentStatus>::Err(std::move(active).TakeError());
@@ -153,7 +153,7 @@ auto EditorSceneDocumentController::SaveActiveScene() -> Result<SaveSceneDocumen
     return Result<SaveSceneDocumentStatus>::Ok(result.status);
 }
 
-auto EditorSceneDocumentController::SaveActiveSceneAs(
+auto SceneDocumentController::SaveActiveSceneAs(
     const std::optional<std::filesystem::path>& selectedPath) -> Result<SaveSceneDocumentStatus> {
     auto active = GetActiveSceneDocument();
     if (active.IsErr()) {
@@ -167,7 +167,7 @@ auto EditorSceneDocumentController::SaveActiveSceneAs(
     if (source.IsErr()) {
         return Result<SaveSceneDocumentStatus>::Err(std::move(source).TakeError());
     }
-    auto targetId = EditorSceneDocument::BuildDocumentIdForSource(source.Unwrap(), 0);
+    auto targetId = SceneDocument::BuildDocumentIdForSource(source.Unwrap(), 0);
     if (targetId.IsErr()) {
         return Result<SaveSceneDocumentStatus>::Err(std::move(targetId).TakeError());
     }
@@ -205,7 +205,7 @@ auto EditorSceneDocumentController::SaveActiveSceneAs(
     return Result<SaveSceneDocumentStatus>::Ok(SaveSceneDocumentStatus::Saved);
 }
 
-auto EditorSceneDocumentController::OpenScene(
+auto SceneDocumentController::OpenScene(
     const std::optional<std::filesystem::path>& selectedPath, OpenSceneDirtyPolicy dirtyPolicy)
     -> Result<OpenSceneDocumentResult> {
     auto active = GetActiveSceneDocument();
@@ -248,7 +248,7 @@ auto EditorSceneDocumentController::OpenScene(
     }
     auto sourceValue = std::move(source).Unwrap();
     auto document =
-        EditorSceneDocument::Create(sourceValue, *desc_.sceneWorld, *desc_.serializer,
+        SceneDocument::Create(sourceValue, *desc_.sceneWorld, *desc_.serializer,
                                     *desc_.commandStack, ProjectContentRoot(), 0, false,
                                     desc_.projectSession->HasProject()
                                         ? std::optional{desc_.projectSession->project->projectRoot}
@@ -282,10 +282,10 @@ auto EditorSceneDocumentController::OpenScene(
         return Result<OpenSceneDocumentResult>::Err(std::move(replaced).TakeError());
     }
 
-    *desc_.commandStack = editor_framework::EditorCommandStack{};
+    *desc_.commandStack = editor_framework::CommandStack{};
     desc_.commandStack->MarkSavePoint();
-    DUCT_TRY(desc_.sceneEdit->RequestSelection(EditorSelectionRequest{
-        .source = EditorSelectionSource::DocumentLifecycle,
+    DUCT_TRY(desc_.sceneEdit->RequestSelection(SelectionRequest{
+        .source = SelectionSource::DocumentLifecycle,
         .target = std::nullopt,
     }));
     UpdateBindingFromSource(sourceValue, true, false);
@@ -296,7 +296,7 @@ auto EditorSceneDocumentController::OpenScene(
     });
 }
 
-auto EditorSceneDocumentController::SyncBindingFromActiveDocument() -> Result<void> {
+auto SceneDocumentController::SyncBindingFromActiveDocument() -> Result<void> {
     auto active = GetActiveSceneDocument();
     if (active.IsErr()) {
         return Result<void>::Err(std::move(active).TakeError());
@@ -305,7 +305,7 @@ auto EditorSceneDocumentController::SyncBindingFromActiveDocument() -> Result<vo
                             active.Unwrap().document->SourcePath().has_value(),
                             active.Unwrap().document->IsDirty() &&
                                 active.Unwrap().document->Source().kind ==
-                                    EditorSceneDocumentSourceKind::Unsaved);
+                                    SceneDocumentSourceKind::Unsaved);
     return Result<void>::Ok();
 }
 

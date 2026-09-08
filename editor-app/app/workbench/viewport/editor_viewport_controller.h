@@ -23,25 +23,25 @@ class RenderRuntimeInstance;
 
 namespace duct::editor {
 
-enum class EditorViewportPreviewDiagnosticState : std::uint8_t {
+enum class ViewportPreviewDiagnosticState : std::uint8_t {
     Ready,
     DeviceLost,
 };
 
-struct EditorViewportPreviewDiagnostic {
-    EditorViewportPreviewDiagnosticState state = EditorViewportPreviewDiagnosticState::Ready;
+struct ViewportPreviewDiagnostic {
+    ViewportPreviewDiagnosticState state = ViewportPreviewDiagnosticState::Ready;
     std::string message;
     bool previewEnvironmentInvalidated = false;
     bool rebuildDeferred = false;
 };
 
-struct EditorViewportPaneObservation {
+struct ViewportPaneObservation {
     platform::WindowId window;
-    EditorSceneViewportPaneGeometry geometry{};
-    EditorViewportSize renderSize{};
+    SceneViewportPaneGeometry geometry{};
+    ViewportSize renderSize{};
 };
 
-class EditorViewportController {
+class ViewportController {
   public:
     [[nodiscard]] static auto BuildScenePreviewCreateOptions() noexcept
         -> render_runtime::RenderRuntimeCreateOptions;
@@ -51,17 +51,17 @@ class EditorViewportController {
 
     [[nodiscard]] static auto BuildPreviewClearColor() noexcept -> rhi::ClearColor;
 
-    [[nodiscard]] auto Camera() noexcept -> EditorViewportCameraState&;
-    [[nodiscard]] auto Camera() const noexcept -> const EditorViewportCameraState&;
+    [[nodiscard]] auto Camera() noexcept -> ViewportCameraState&;
+    [[nodiscard]] auto Camera() const noexcept -> const ViewportCameraState&;
 
     [[nodiscard]] auto LastValidCameraSize() const noexcept
-        -> const std::optional<EditorViewportSize>&;
+        -> const std::optional<ViewportSize>&;
     [[nodiscard]] auto CurrentPane() const noexcept
-        -> const std::optional<EditorViewportPaneObservation>&;
+        -> const std::optional<ViewportPaneObservation>&;
 
     [[nodiscard]] static auto MakeRenderSize(float logicalWidth, float logicalHeight,
-                                             float dpiScale) -> Result<EditorViewportSize>;
-    [[nodiscard]] auto BuildCameraView(const EditorViewportSize& renderSize) const
+                                             float dpiScale) -> Result<ViewportSize>;
+    [[nodiscard]] auto BuildCameraView(const ViewportSize& renderSize) const
         -> Result<scene::SceneCameraView>;
 
     [[nodiscard]] auto SubmitSceneCameraView() -> Result<scene::SceneCameraView>;
@@ -74,12 +74,12 @@ class EditorViewportController {
     [[nodiscard]] auto LastImageFocused() const noexcept -> bool;
     [[nodiscard]] auto LastPaneHovered() const noexcept -> bool;
     [[nodiscard]] auto ObserveViewportPane(platform::WindowId window,
-                                           const EditorSceneViewportPaneGeometry& geometry)
+                                           const SceneViewportPaneGeometry& geometry)
         -> Result<void>;
 
     [[nodiscard]] auto ApplyViewportRenderSize(std::uint32_t fallbackWidth,
                                                std::uint32_t fallbackHeight)
-        -> Result<EditorViewportSize>;
+        -> Result<ViewportSize>;
 
     [[nodiscard]] auto BuildCurrentCameraView() const -> Result<scene::SceneCameraView>;
 
@@ -91,17 +91,17 @@ class EditorViewportController {
 
     void RecordPreviewDeviceLost(std::string_view message);
     void ClearPreviewDiagnostic() noexcept;
-    [[nodiscard]] auto PreviewDiagnostic() const noexcept -> const EditorViewportPreviewDiagnostic&;
+    [[nodiscard]] auto PreviewDiagnostic() const noexcept -> const ViewportPreviewDiagnostic&;
 
   private:
-    EditorViewportCameraState camera_{};
-    std::optional<EditorViewportSize> lastValidCameraSize_;
-    std::optional<EditorViewportSize> currentFrameRenderSize_;
-    std::optional<EditorViewportPaneObservation> currentPane_;
+    ViewportCameraState camera_{};
+    std::optional<ViewportSize> lastValidCameraSize_;
+    std::optional<ViewportSize> currentFrameRenderSize_;
+    std::optional<ViewportPaneObservation> currentPane_;
     bool lastImageFocused_ = false;
     bool lastPaneHovered_ = false;
     render_overlays::AnalyticGridOverlayConfig gridConfig_{};
-    EditorViewportPreviewDiagnostic previewDiagnostic_{};
+    ViewportPreviewDiagnostic previewDiagnostic_{};
 };
 
 } // namespace duct::editor

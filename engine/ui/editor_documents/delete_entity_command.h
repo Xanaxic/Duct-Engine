@@ -16,15 +16,15 @@ namespace duct::editor_documents {
 
 /// Deletes one SceneWorld subtree through a session-only snapshot. The command
 /// stores persistent identity, never a runtime EntityHandle or editor selection.
-class DeleteEntityCommand final : public editor_framework::IEditorCommand {
+class DeleteEntityCommand final : public editor_framework::ICommand {
   public:
     [[nodiscard]] static auto Create(scene::SceneWorld& world, core::SceneEntityId rootId)
         -> Result<std::unique_ptr<DeleteEntityCommand>>;
 
     [[nodiscard]] auto RootId() const noexcept -> core::SceneEntityId { return rootId_; }
 
-    auto Apply(editor_framework::IEditorCommandContext& ctx) -> Result<void> override;
-    auto Revert(editor_framework::IEditorCommandContext& ctx) -> Result<void> override;
+    auto Apply(editor_framework::ICommandContext& ctx) -> Result<void> override;
+    auto Revert(editor_framework::ICommandContext& ctx) -> Result<void> override;
     [[nodiscard]] auto Label() const -> std::string_view override;
 
   private:

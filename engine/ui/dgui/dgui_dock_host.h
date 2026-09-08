@@ -11,68 +11,68 @@
 
 namespace duct::dgui {
 
-class DguiDockRuntime;
+class DockRuntime;
 
-enum class DguiDockHostCapability : std::uint8_t {
+enum class DockHostCapability : std::uint8_t {
     None = 0,
     UserSplit = 1U << 0U,
     NativeTabExtraction = 1U << 1U,
 };
 
-struct DguiDockSplitResizePolicy {
-    DguiDockSplitAxis axis = DguiDockSplitAxis::Vertical;
+struct DockSplitResizePolicy {
+    DockSplitAxis axis = DockSplitAxis::Vertical;
     float minimumPaneExtentLogical = 0.0F;
 
-    friend auto operator==(const DguiDockSplitResizePolicy&,
-                           const DguiDockSplitResizePolicy&) noexcept -> bool = default;
+    friend auto operator==(const DockSplitResizePolicy&,
+                           const DockSplitResizePolicy&) noexcept -> bool = default;
 };
 
-[[nodiscard]] constexpr auto operator|(DguiDockHostCapability lhs,
-                                       DguiDockHostCapability rhs) noexcept
-    -> DguiDockHostCapability {
-    return static_cast<DguiDockHostCapability>(static_cast<std::uint8_t>(lhs) |
+[[nodiscard]] constexpr auto operator|(DockHostCapability lhs,
+                                       DockHostCapability rhs) noexcept
+    -> DockHostCapability {
+    return static_cast<DockHostCapability>(static_cast<std::uint8_t>(lhs) |
                                                static_cast<std::uint8_t>(rhs));
 }
 
-[[nodiscard]] constexpr auto HasFlag(DguiDockHostCapability flags,
-                                     DguiDockHostCapability flag) noexcept -> bool {
+[[nodiscard]] constexpr auto HasFlag(DockHostCapability flags,
+                                     DockHostCapability flag) noexcept -> bool {
     return (static_cast<std::uint8_t>(flags) & static_cast<std::uint8_t>(flag)) ==
            static_cast<std::uint8_t>(flag);
 }
 
-struct DguiDockHostDesc {
-    DguiDockHostId id;
+struct DockHostDesc {
+    DockHostId id;
     std::string_view stableId;
-    DguiVec2 size;
-    DguiDockTopologySnapshot topology;
+    Vec2 size;
+    DockTopologySnapshot topology;
     std::optional<ui_theme::UiFontBinding> tabFont{};
-    DguiDockHostCapability capabilities = DguiDockHostCapability::None;
-    std::optional<DguiDockSplitResizePolicy> splitResize{};
+    DockHostCapability capabilities = DockHostCapability::None;
+    std::optional<DockSplitResizePolicy> splitResize{};
     std::uint64_t topologyRevision = 1;
     bool initializeNativeTopology = true;
     bool captureTopology = true;
 };
 
-class DguiDockHostScope final {
+class DockHostScope final {
   public:
-    DguiDockHostScope() = default;
-    ~DguiDockHostScope();
+    DockHostScope() = default;
+    ~DockHostScope();
 
-    DguiDockHostScope(const DguiDockHostScope&) = delete;
-    auto operator=(const DguiDockHostScope&) -> DguiDockHostScope& = delete;
-    DguiDockHostScope(DguiDockHostScope&& other) noexcept;
-    auto operator=(DguiDockHostScope&& other) noexcept -> DguiDockHostScope&;
+    DockHostScope(const DockHostScope&) = delete;
+    auto operator=(const DockHostScope&) -> DockHostScope& = delete;
+    DockHostScope(DockHostScope&& other) noexcept;
+    auto operator=(DockHostScope&& other) noexcept -> DockHostScope&;
 
     [[nodiscard]] auto IsActive() const noexcept -> bool { return active_; }
     [[nodiscard]] auto End() -> Result<void>;
 
   private:
-    DguiDockRuntime* runtime_ = nullptr;
-    DguiDockHostId host_;
+    DockRuntime* runtime_ = nullptr;
+    DockHostId host_;
     std::uint64_t hostFrameSerial_ = 0;
     bool active_ = false;
 
-    friend class DguiDockRuntime;
+    friend class DockRuntime;
 };
 
 } // namespace duct::dgui

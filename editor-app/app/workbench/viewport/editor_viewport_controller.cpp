@@ -28,7 +28,7 @@ constexpr float kSelectionOutlineOccludedAlpha = 0.42F;
 
 } // namespace
 
-auto EditorViewportController::BuildScenePreviewCreateOptions() noexcept
+auto ViewportController::BuildScenePreviewCreateOptions() noexcept
     -> render_runtime::RenderRuntimeCreateOptions {
     render_runtime::RenderRuntimeCreateOptions options;
     options.output = render_runtime::RuntimeViewportOutput::ViewportTexture;
@@ -38,7 +38,7 @@ auto EditorViewportController::BuildScenePreviewCreateOptions() noexcept
     return options;
 }
 
-auto EditorViewportController::BuildPreviewEnvironmentOverride() noexcept
+auto ViewportController::BuildPreviewEnvironmentOverride() noexcept
     -> render_runtime::RenderRuntimeEnvironmentOverride {
     return render_runtime::RenderRuntimeEnvironmentOverride{
         .environmentAssetId = scene_renderer::kDefaultEnvironmentAssetId,
@@ -46,33 +46,33 @@ auto EditorViewportController::BuildPreviewEnvironmentOverride() noexcept
     };
 }
 
-auto EditorViewportController::BuildPreviewClearColor() noexcept -> rhi::ClearColor {
+auto ViewportController::BuildPreviewClearColor() noexcept -> rhi::ClearColor {
     return rhi::ClearColor{0.045F, 0.048F, 0.052F, 1.0F};
 }
 
-auto EditorViewportController::Camera() noexcept -> EditorViewportCameraState& {
+auto ViewportController::Camera() noexcept -> ViewportCameraState& {
     return camera_;
 }
 
-auto EditorViewportController::Camera() const noexcept -> const EditorViewportCameraState& {
+auto ViewportController::Camera() const noexcept -> const ViewportCameraState& {
     return camera_;
 }
 
-auto EditorViewportController::LastValidCameraSize() const noexcept
-    -> const std::optional<EditorViewportSize>& {
+auto ViewportController::LastValidCameraSize() const noexcept
+    -> const std::optional<ViewportSize>& {
     return lastValidCameraSize_;
 }
 
-auto EditorViewportController::CurrentPane() const noexcept
-    -> const std::optional<EditorViewportPaneObservation>& {
+auto ViewportController::CurrentPane() const noexcept
+    -> const std::optional<ViewportPaneObservation>& {
     return currentPane_;
 }
 
-auto EditorViewportController::MakeRenderSize(float logicalWidth, float logicalHeight,
-                                              float dpiScale) -> Result<EditorViewportSize> {
+auto ViewportController::MakeRenderSize(float logicalWidth, float logicalHeight,
+                                              float dpiScale) -> Result<ViewportSize> {
     if (!std::isfinite(logicalWidth) || !std::isfinite(logicalHeight) || !std::isfinite(dpiScale) ||
         logicalWidth <= 0.0F || logicalHeight <= 0.0F || dpiScale <= 0.0F) {
-        return Result<EditorViewportSize>::Err(
+        return Result<ViewportSize>::Err(
             ErrorCode::InvalidData,
             "Editor viewport render size requires finite positive logical size and DPI",
             duct::ErrorSubsystem::Editor);
@@ -81,16 +81,16 @@ auto EditorViewportController::MakeRenderSize(float logicalWidth, float logicalH
         static_cast<std::uint32_t>(std::max(1.0F, std::round(logicalWidth * dpiScale)));
     const auto physicalHeight =
         static_cast<std::uint32_t>(std::max(1.0F, std::round(logicalHeight * dpiScale)));
-    return Result<EditorViewportSize>::Ok(
-        EditorViewportSize{.width = physicalWidth, .height = physicalHeight});
+    return Result<ViewportSize>::Ok(
+        ViewportSize{.width = physicalWidth, .height = physicalHeight});
 }
 
-auto EditorViewportController::BuildCameraView(const EditorViewportSize& renderSize) const
+auto ViewportController::BuildCameraView(const ViewportSize& renderSize) const
     -> Result<scene::SceneCameraView> {
-    return BuildEditorSceneCameraView(camera_, renderSize.width, renderSize.height);
+    return BuildSceneCameraView(camera_, renderSize.width, renderSize.height);
 }
 
-auto EditorViewportController::SubmitSceneCameraView() -> Result<scene::SceneCameraView> {
+auto ViewportController::SubmitSceneCameraView() -> Result<scene::SceneCameraView> {
     if (!lastValidCameraSize_.has_value()) {
         return Result<scene::SceneCameraView>::Ok(scene::SceneCameraView{});
     }
@@ -98,30 +98,30 @@ auto EditorViewportController::SubmitSceneCameraView() -> Result<scene::SceneCam
     return BuildCameraView(*lastValidCameraSize_);
 }
 
-void EditorViewportController::BeginViewportLayoutFrame() noexcept {
+void ViewportController::BeginViewportLayoutFrame() noexcept {
     currentFrameRenderSize_.reset();
     currentPane_.reset();
 }
 
-void EditorViewportController::ClearViewportInputOwnership() noexcept {
+void ViewportController::ClearViewportInputOwnership() noexcept {
     lastImageFocused_ = false;
     lastPaneHovered_ = false;
 }
 
-void EditorViewportController::SetViewportKeyboardOwned(bool owned) noexcept {
+void ViewportController::SetViewportKeyboardOwned(bool owned) noexcept {
     lastImageFocused_ = owned;
 }
 
-auto EditorViewportController::LastImageFocused() const noexcept -> bool {
+auto ViewportController::LastImageFocused() const noexcept -> bool {
     return lastImageFocused_;
 }
 
-auto EditorViewportController::LastPaneHovered() const noexcept -> bool {
+auto ViewportController::LastPaneHovered() const noexcept -> bool {
     return lastPaneHovered_;
 }
 
-auto EditorViewportController::ObserveViewportPane(platform::WindowId window,
-                                                   const EditorSceneViewportPaneGeometry& geometry)
+auto ViewportController::ObserveViewportPane(platform::WindowId window,
+                                                   const SceneViewportPaneGeometry& geometry)
     -> Result<void> {
     if (!window.IsValid() || !geometry.visible || !dgui::IsFiniteNonEmptyRect(geometry.imageRect) ||
         !std::isfinite(geometry.dpiScale) || geometry.dpiScale <= 0.0F) {
@@ -133,7 +133,7 @@ auto EditorViewportController::ObserveViewportPane(platform::WindowId window,
     DUCT_TRY_ASSIGN(
         const auto renderSize,
         MakeRenderSize(geometry.imageRect.Width(), geometry.imageRect.Height(), geometry.dpiScale));
-    currentPane_ = EditorViewportPaneObservation{
+    currentPane_ = ViewportPaneObservation{
         .window = window,
         .geometry = geometry,
         .renderSize = renderSize,
@@ -145,25 +145,25 @@ auto EditorViewportController::ObserveViewportPane(platform::WindowId window,
     return Result<void>::Ok();
 }
 
-auto EditorViewportController::ApplyViewportRenderSize(std::uint32_t fallbackWidth,
+auto ViewportController::ApplyViewportRenderSize(std::uint32_t fallbackWidth,
                                                        std::uint32_t fallbackHeight)
-    -> Result<EditorViewportSize> {
-    EditorViewportSize target{.width = fallbackWidth, .height = fallbackHeight};
+    -> Result<ViewportSize> {
+    ViewportSize target{.width = fallbackWidth, .height = fallbackHeight};
     if (currentFrameRenderSize_.has_value()) {
         target = *currentFrameRenderSize_;
     }
     if (target.width == 0 || target.height == 0) {
-        return Result<EditorViewportSize>::Err(
+        return Result<ViewportSize>::Err(
             ErrorCode::InvalidData,
             "Editor viewport render size requires a non-zero observed or fallback size",
             duct::ErrorSubsystem::Editor);
     }
 
     lastValidCameraSize_ = target;
-    return Result<EditorViewportSize>::Ok(target);
+    return Result<ViewportSize>::Ok(target);
 }
 
-auto EditorViewportController::BuildCurrentCameraView() const -> Result<scene::SceneCameraView> {
+auto ViewportController::BuildCurrentCameraView() const -> Result<scene::SceneCameraView> {
     if (!lastValidCameraSize_.has_value()) {
         return Result<scene::SceneCameraView>::Err(ErrorCode::InvalidData,
                                                    "Editor viewport camera size is not available",
@@ -172,7 +172,7 @@ auto EditorViewportController::BuildCurrentCameraView() const -> Result<scene::S
     return BuildCameraView(*lastValidCameraSize_);
 }
 
-auto EditorViewportController::BuildAnalyticGridOverlayConfig(
+auto ViewportController::BuildAnalyticGridOverlayConfig(
     const ui_theme::UiThemeRuntimeStore& theme) const
     -> Result<render_overlays::AnalyticGridOverlayConfig> {
     auto config = gridConfig_;
@@ -213,7 +213,7 @@ auto EditorViewportController::BuildAnalyticGridOverlayConfig(
     return Result<render_overlays::AnalyticGridOverlayConfig>::Ok(config);
 }
 
-auto EditorViewportController::BuildSelectionOutlineConfig(
+auto ViewportController::BuildSelectionOutlineConfig(
     const ui_theme::UiThemeRuntimeStore& theme) const
     -> Result<render_overlays::EditorSelectionOutlineConfig> {
     auto selectionColor = ResolveThemeColor(theme, ui_theme::UiColorRole::SelectionOutline,
@@ -239,21 +239,21 @@ auto EditorViewportController::BuildSelectionOutlineConfig(
     return Result<render_overlays::EditorSelectionOutlineConfig>::Ok(config);
 }
 
-void EditorViewportController::RecordPreviewDeviceLost(std::string_view message) {
-    previewDiagnostic_ = EditorViewportPreviewDiagnostic{
-        .state = EditorViewportPreviewDiagnosticState::DeviceLost,
+void ViewportController::RecordPreviewDeviceLost(std::string_view message) {
+    previewDiagnostic_ = ViewportPreviewDiagnostic{
+        .state = ViewportPreviewDiagnosticState::DeviceLost,
         .message = std::string(message),
         .previewEnvironmentInvalidated = true,
         .rebuildDeferred = true,
     };
 }
 
-void EditorViewportController::ClearPreviewDiagnostic() noexcept {
-    previewDiagnostic_ = EditorViewportPreviewDiagnostic{};
+void ViewportController::ClearPreviewDiagnostic() noexcept {
+    previewDiagnostic_ = ViewportPreviewDiagnostic{};
 }
 
-auto EditorViewportController::PreviewDiagnostic() const noexcept
-    -> const EditorViewportPreviewDiagnostic& {
+auto ViewportController::PreviewDiagnostic() const noexcept
+    -> const ViewportPreviewDiagnostic& {
     return previewDiagnostic_;
 }
 

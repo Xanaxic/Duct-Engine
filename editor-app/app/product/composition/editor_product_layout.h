@@ -7,32 +7,32 @@
 
 namespace duct::editor {
 
-struct EditorProductLayout {
-    EditorWorkspaceLogicalRect titleBar;
-    EditorWorkspaceLogicalRect globalToolbar;
-    EditorWorkspaceLogicalRect workspaceBackground;
-    EditorWorkspaceLogicalRect contextToolbar;
-    EditorWorkspaceLogicalRect workspace;
-    EditorWorkspaceLogicalRect statusBar;
-    EditorWorkspaceSizeContract viewportSizeContract;
-    EditorSceneWorkspaceLayoutMetrics workspaceMetrics;
+struct ProductLayout {
+    WorkspaceLogicalRect titleBar;
+    WorkspaceLogicalRect globalToolbar;
+    WorkspaceLogicalRect workspaceBackground;
+    WorkspaceLogicalRect contextToolbar;
+    WorkspaceLogicalRect workspace;
+    WorkspaceLogicalRect statusBar;
+    WorkspaceSizeContract viewportSizeContract;
+    SceneWorkspaceLayoutMetrics workspaceMetrics;
 };
 
-struct EditorResetConfirmationLayout {
-    EditorWorkspaceLogicalRect modal;
-    EditorWorkspaceLogicalRect header;
-    EditorWorkspaceLogicalRect body;
-    EditorWorkspaceLogicalRect footer;
+struct ResetConfirmationLayout {
+    WorkspaceLogicalRect modal;
+    WorkspaceLogicalRect header;
+    WorkspaceLogicalRect body;
+    WorkspaceLogicalRect footer;
 };
 
-[[nodiscard]] auto ResolveEditorProductLayout(float width, float height,
+[[nodiscard]] auto ResolveProductLayout(float width, float height,
                                               ui_runtime::UiLayoutScale uiScale)
-    -> Result<EditorProductLayout>;
-[[nodiscard]] auto PlaceEditorProductLayout(EditorProductLayout layout,
-                                            EditorWorkspaceLogicalPoint origin)
-    -> Result<EditorProductLayout>;
-[[nodiscard]] auto ResolveEditorResetConfirmationLayout(float originX, float originY,
+    -> Result<ProductLayout>;
+[[nodiscard]] auto PlaceProductLayout(ProductLayout layout,
+                                            WorkspaceLogicalPoint origin)
+    -> Result<ProductLayout>;
+[[nodiscard]] auto ResolveResetConfirmationLayout(float originX, float originY,
                                                         ui_runtime::UiLayoutScale uiScale)
-    -> Result<EditorResetConfirmationLayout>;
+    -> Result<ResetConfirmationLayout>;
 
 } // namespace duct::editor

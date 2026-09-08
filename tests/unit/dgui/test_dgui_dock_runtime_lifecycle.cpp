@@ -7,16 +7,16 @@ namespace {
 using namespace duct::dgui;
 using namespace duct::dgui::test_support;
 
-static_assert(!std::is_convertible_v<DguiDockHostId, DguiDockPaneId>);
-static_assert(!std::is_convertible_v<DguiDockPaneId, DguiDockSemanticNodeId>);
-static_assert(std::is_move_constructible_v<DguiDockHostScope>);
-static_assert(!std::is_copy_constructible_v<DguiDockHostScope>);
-static_assert(std::is_move_constructible_v<DguiDockPaneScope>);
-static_assert(!std::is_copy_constructible_v<DguiDockPaneScope>);
+static_assert(!std::is_convertible_v<DockHostId, DockPaneId>);
+static_assert(!std::is_convertible_v<DockPaneId, DockSemanticNodeId>);
+static_assert(std::is_move_constructible_v<DockHostScope>);
+static_assert(!std::is_copy_constructible_v<DockHostScope>);
+static_assert(std::is_move_constructible_v<DockPaneScope>);
+static_assert(!std::is_copy_constructible_v<DockPaneScope>);
 
 TEST(DguiDockRuntimeLifecycle, PublicPaneResultUsesTypedGeometryAndViewportIdentity) {
-    const DguiDockPaneResult result{};
-    EXPECT_EQ(result.presentation, DguiDockPanePresentationState::Hidden);
+    const DockPaneResult result{};
+    EXPECT_EQ(result.presentation, DockPanePresentationState::Hidden);
     EXPECT_FALSE(result.visible);
     EXPECT_FALSE(result.focused);
     EXPECT_FALSE(result.hovered);
@@ -31,8 +31,8 @@ TEST(DguiDockRuntimeLifecycle, PublicPaneResultUsesTypedGeometryAndViewportIdent
 TEST(DguiDockRuntimeLifecycle, UnknownHostCapabilityFailsAtThePublicBoundary) {
     duct::dgui::test::ImGuiContextGuard guard(480.0F, 320.0F);
     NativeDockFixture fixture;
-    DguiRuntime frameRuntime;
-    DguiDockRuntime dockRuntime;
+    Runtime frameRuntime;
+    DockRuntime dockRuntime;
     const auto hostId = HostId(1);
     const auto paneId = PaneId(11);
     const auto nodeId = NodeId(12);
@@ -46,7 +46,7 @@ TEST(DguiDockRuntimeLifecycle, UnknownHostCapabilityFailsAtThePublicBoundary) {
                                        .stableId = "duct.test.unknown-capability",
                                        .size = {.x = 440.0F, .y = 280.0F},
                                        .topology = SinglePaneTopology(hostId, paneId, nodeId),
-                                       .capabilities = static_cast<DguiDockHostCapability>(0x80U)});
+                                       .capabilities = static_cast<DockHostCapability>(0x80U)});
     EXPECT_TRUE(host.IsErr());
     EXPECT_TRUE(frame.End().IsOk());
     EndNativeDockWindow();
@@ -55,8 +55,8 @@ TEST(DguiDockRuntimeLifecycle, UnknownHostCapabilityFailsAtThePublicBoundary) {
 TEST(DguiDockRuntimeLifecycle, OverlappingHostsFailAndEndedHostAllowsTheNextHost) {
     duct::dgui::test::ImGuiContextGuard guard(720.0F, 420.0F);
     NativeDockFixture fixture;
-    DguiRuntime frameRuntime;
-    DguiDockRuntime dockRuntime;
+    Runtime frameRuntime;
+    DockRuntime dockRuntime;
     const auto firstHost = HostId(2);
     const auto secondHost = HostId(3);
 
@@ -91,8 +91,8 @@ TEST(DguiDockRuntimeLifecycle, OverlappingHostsFailAndEndedHostAllowsTheNextHost
 TEST(DguiDockRuntimeLifecycle, ImplicitScopeRollbackLeavesRuntimeReusable) {
     duct::dgui::test::ImGuiContextGuard guard(480.0F, 320.0F);
     NativeDockFixture fixture;
-    DguiRuntime frameRuntime;
-    DguiDockRuntime dockRuntime;
+    Runtime frameRuntime;
+    DockRuntime dockRuntime;
     const auto hostId = HostId(4);
     const auto paneId = PaneId(41);
     const auto nodeId = NodeId(42);
@@ -130,13 +130,13 @@ TEST(DguiDockRuntimeLifecycle, ImplicitScopeRollbackLeavesRuntimeReusable) {
 TEST(DguiDockRuntimeLifecycle, TypedPaneFocusRequestFocusesTheSubmittedPane) {
     duct::dgui::test::ImGuiContextGuard guard(480.0F, 320.0F);
     NativeDockFixture fixture;
-    DguiRuntime frameRuntime;
-    DguiDockRuntime dockRuntime;
+    Runtime frameRuntime;
+    DockRuntime dockRuntime;
     const auto hostId = HostId(5);
     const auto firstPane = PaneId(51);
     const auto secondPane = PaneId(52);
     const auto nodeId = NodeId(53);
-    const DguiDockTopologySnapshot topology{
+    const DockTopologySnapshot topology{
         .host = hostId,
         .root = nodeId,
         .nodes = {Leaf(nodeId.Value(), {firstPane, secondPane}, firstPane, true)},

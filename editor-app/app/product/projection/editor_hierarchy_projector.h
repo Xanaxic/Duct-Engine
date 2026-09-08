@@ -16,60 +16,60 @@ class SceneWorld;
 
 namespace duct::editor {
 
-enum class EditorHierarchyAddressKind : std::uint8_t {
+enum class HierarchyAddressKind : std::uint8_t {
     SceneRoot,
     Entity,
 };
 
-struct EditorHierarchyAddress {
-    EditorHierarchyAddressKind kind = EditorHierarchyAddressKind::SceneRoot;
+struct HierarchyAddress {
+    HierarchyAddressKind kind = HierarchyAddressKind::SceneRoot;
     core::SceneEntityId entity{};
 
-    bool operator==(const EditorHierarchyAddress&) const = default;
+    bool operator==(const HierarchyAddress&) const = default;
 };
 
-struct EditorHierarchyUiState {
-    EditorSceneHierarchyTab activeTab = EditorSceneHierarchyTab::Scene;
+struct HierarchyUiState {
+    SceneHierarchyTab activeTab = SceneHierarchyTab::Scene;
     std::string filter{};
     float scrollOffset = 0.0F;
     bool sceneRootExpanded = true;
     std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> collapsedEntities{};
 };
 
-struct EditorHierarchyCapabilities {
+struct HierarchyCapabilities {
     bool layers = false;
     bool selectionSets = false;
     bool visibility = false;
     bool locking = false;
 };
 
-struct EditorHierarchyProjectorInput {
+struct HierarchyProjectorInput {
     const scene::SceneWorld* sceneWorld = nullptr;
-    EditorProductFrameView frame{};
-    const EditorHierarchyUiState* uiState = nullptr;
-    EditorHierarchyCapabilities capabilities{};
+    ProductFrameView frame{};
+    const HierarchyUiState* uiState = nullptr;
+    HierarchyCapabilities capabilities{};
 };
 
-class EditorHierarchyProjection final {
+class HierarchyProjection final {
   public:
-    [[nodiscard]] static auto Project(const EditorHierarchyProjectorInput& input)
-        -> Result<EditorHierarchyProjection>;
+    [[nodiscard]] static auto Project(const HierarchyProjectorInput& input)
+        -> Result<HierarchyProjection>;
 
-    EditorHierarchyProjection(const EditorHierarchyProjection&) = delete;
-    auto operator=(const EditorHierarchyProjection&) -> EditorHierarchyProjection& = delete;
-    EditorHierarchyProjection(EditorHierarchyProjection&& other) noexcept;
-    auto operator=(EditorHierarchyProjection&& other) noexcept -> EditorHierarchyProjection&;
+    HierarchyProjection(const HierarchyProjection&) = delete;
+    auto operator=(const HierarchyProjection&) -> HierarchyProjection& = delete;
+    HierarchyProjection(HierarchyProjection&& other) noexcept;
+    auto operator=(HierarchyProjection&& other) noexcept -> HierarchyProjection&;
 
-    [[nodiscard]] auto Model() const noexcept -> const EditorSceneHierarchyModel&;
-    [[nodiscard]] auto Resolve(EditorUiKey key) const -> Result<EditorHierarchyAddress>;
+    [[nodiscard]] auto Model() const noexcept -> const SceneHierarchyModel&;
+    [[nodiscard]] auto Resolve(UiKey key) const -> Result<HierarchyAddress>;
 
   private:
     struct RowStorage {
-        EditorUiKey key{};
-        EditorHierarchyAddress address{};
+        UiKey key{};
+        HierarchyAddress address{};
         std::string label{};
         std::size_t depth = 0;
-        EditorSceneHierarchyRowKind kind = EditorSceneHierarchyRowKind::Object;
+        SceneHierarchyRowKind kind = SceneHierarchyRowKind::Object;
         bool expandable = false;
         bool expanded = false;
         bool selected = false;
@@ -78,19 +78,19 @@ class EditorHierarchyProjection final {
         bool lockActionEnabled = false;
     };
 
-    EditorHierarchyProjection() = default;
+    HierarchyProjection() = default;
     void RebuildViews();
 
-    EditorSceneHierarchyTab activeTab_ = EditorSceneHierarchyTab::Scene;
+    SceneHierarchyTab activeTab_ = SceneHierarchyTab::Scene;
     std::array<bool, 3> tabEnabled_{true, false, false};
     std::string filter_{};
     float scrollOffset_ = 0.0F;
     std::vector<RowStorage> rowStorage_{};
-    std::vector<EditorSceneHierarchyRowModel> rows_{};
-    EditorSceneHierarchyModel model_{};
+    std::vector<SceneHierarchyRowModel> rows_{};
+    SceneHierarchyModel model_{};
 };
 
-[[nodiscard]] auto ValidateEditorHierarchyUiState(const EditorHierarchyUiState& state)
+[[nodiscard]] auto ValidateHierarchyUiState(const HierarchyUiState& state)
     -> Result<void>;
 
 } // namespace duct::editor

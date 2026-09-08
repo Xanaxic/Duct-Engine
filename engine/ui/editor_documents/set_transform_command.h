@@ -9,18 +9,18 @@
 
 namespace duct::editor_documents {
 
-class SetTransformCommand final : public editor_framework::IEditorCommand {
+class SetTransformCommand final : public editor_framework::ICommand {
   public:
     SetTransformCommand(core::SceneEntityId entityId, scene::Transform before,
                         scene::Transform after);
 
-    [[nodiscard]] auto Apply(editor_framework::IEditorCommandContext& ctx) -> Result<void> override;
-    [[nodiscard]] auto Revert(editor_framework::IEditorCommandContext& ctx)
+    [[nodiscard]] auto Apply(editor_framework::ICommandContext& ctx) -> Result<void> override;
+    [[nodiscard]] auto Revert(editor_framework::ICommandContext& ctx)
         -> Result<void> override;
     [[nodiscard]] auto Label() const -> std::string_view override;
 
   private:
-    [[nodiscard]] auto WriteTransform(editor_framework::IEditorCommandContext& ctx,
+    [[nodiscard]] auto WriteTransform(editor_framework::ICommandContext& ctx,
                                       const scene::Transform& transform) -> Result<void>;
 
     core::SceneEntityId entityId_{};

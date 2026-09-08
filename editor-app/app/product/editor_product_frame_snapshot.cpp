@@ -22,8 +22,8 @@ namespace duct::editor {
 
 namespace {
 
-[[nodiscard]] auto IsValidDocumentType(editor_framework::EditorDocumentType type) noexcept -> bool {
-    using Type = editor_framework::EditorDocumentType;
+[[nodiscard]] auto IsValidDocumentType(editor_framework::DocumentType type) noexcept -> bool {
+    using Type = editor_framework::DocumentType;
     switch (type) {
     case Type::Scene:
     case Type::Material:
@@ -37,7 +37,7 @@ namespace {
     return false;
 }
 
-[[nodiscard]] auto IsValidCamera(const EditorViewportCameraState& camera) noexcept -> bool {
+[[nodiscard]] auto IsValidCamera(const ViewportCameraState& camera) noexcept -> bool {
     const auto finite3 = [](const auto& value) {
         return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
     };
@@ -48,7 +48,7 @@ namespace {
            camera.farPlane > camera.nearPlane;
 }
 
-[[nodiscard]] auto ValidateInput(const EditorProductFrameInput& input) -> Result<void> {
+[[nodiscard]] auto ValidateInput(const ProductFrameInput& input) -> Result<void> {
     if (input.frameSerial == 0 || input.activeDocumentName.empty() ||
         input.activeToolName.empty() || !IsValidDocumentType(input.activeDocumentType) ||
         !IsValidCamera(input.viewportCamera)) {
@@ -64,14 +64,14 @@ namespace {
                                  ErrorSubsystem::Editor);
     }
     switch (input.viewportDiagnostic) {
-    case EditorViewportPreviewDiagnosticState::Ready:
+    case ViewportPreviewDiagnosticState::Ready:
         if (!input.viewportDiagnosticMessage.empty()) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Ready Editor viewport cannot carry a failure diagnostic",
                                      ErrorSubsystem::Editor);
         }
         break;
-    case EditorViewportPreviewDiagnosticState::DeviceLost:
+    case ViewportPreviewDiagnosticState::DeviceLost:
         if (input.viewportDiagnosticMessage.empty()) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Unavailable Editor viewport requires a diagnostic",
@@ -106,10 +106,10 @@ namespace {
 
 } // namespace
 
-auto EditorProductFrameSnapshot::Capture(const EditorProductFrameInput& input)
-    -> Result<EditorProductFrameSnapshot> {
+auto ProductFrameSnapshot::Capture(const ProductFrameInput& input)
+    -> Result<ProductFrameSnapshot> {
     DUCT_TRY(ValidateInput(input));
-    EditorProductFrameSnapshot snapshot;
+    ProductFrameSnapshot snapshot;
     snapshot.frameSerial_ = input.frameSerial;
     snapshot.activeDocumentName_ = input.activeDocumentName;
     snapshot.activeDocumentType_ = input.activeDocumentType;
@@ -121,11 +121,11 @@ auto EditorProductFrameSnapshot::Capture(const EditorProductFrameInput& input)
     snapshot.viewportSize_ = input.viewportSize;
     snapshot.viewportDiagnostic_ = input.viewportDiagnostic;
     snapshot.viewportDiagnosticMessage_ = input.viewportDiagnosticMessage;
-    return Result<EditorProductFrameSnapshot>::Ok(std::move(snapshot));
+    return Result<ProductFrameSnapshot>::Ok(std::move(snapshot));
 }
 
-auto EditorProductFrameSnapshot::View() const noexcept -> EditorProductFrameView {
-    return EditorProductFrameView{
+auto ProductFrameSnapshot::View() const noexcept -> ProductFrameView {
+    return ProductFrameView{
         .frameSerial = frameSerial_,
         .activeDocumentName = activeDocumentName_,
         .activeDocumentType = activeDocumentType_,
@@ -140,13 +140,13 @@ auto EditorProductFrameSnapshot::View() const noexcept -> EditorProductFrameView
     };
 }
 
-auto CaptureEditorProductFrameSnapshot(const EditorDomainSession& domain)
-    -> Result<EditorProductFrameSnapshot> {
+auto CaptureProductFrameSnapshot(const DomainSession& domain)
+    -> Result<ProductFrameSnapshot> {
     DUCT_TRY(domain.Validate());
     const auto* world = domain.SceneWorld();
     const auto* document = domain.Documents().GetActiveDocument();
     if (world == nullptr || document == nullptr || domain.FrameSerial() == 0) {
-        return Result<EditorProductFrameSnapshot>::Err(
+        return Result<ProductFrameSnapshot>::Err(
             ErrorCode::InvalidState,
             "Editor product frame projection requires live domain services",
             ErrorSubsystem::Editor);
@@ -158,7 +158,7 @@ auto CaptureEditorProductFrameSnapshot(const EditorDomainSession& domain)
     for (const auto entity : selection.selected) {
         const auto id = world->GetSceneId(entity);
         if (!id.has_value()) {
-            return Result<EditorProductFrameSnapshot>::Err(
+            return Result<ProductFrameSnapshot>::Err(
                 ErrorCode::InvalidState,
                 "Editor product frame projection found a stale selected entity",
                 ErrorSubsystem::Editor);
@@ -169,7 +169,7 @@ auto CaptureEditorProductFrameSnapshot(const EditorDomainSession& domain)
     if (selection.primary.has_value()) {
         primary = world->GetSceneId(*selection.primary);
         if (!primary.has_value()) {
-            return Result<EditorProductFrameSnapshot>::Err(
+            return Result<ProductFrameSnapshot>::Err(
                 ErrorCode::InvalidState,
                 "Editor product frame projection found a stale primary entity",
                 ErrorSubsystem::Editor);
@@ -178,7 +178,7 @@ auto CaptureEditorProductFrameSnapshot(const EditorDomainSession& domain)
 
     const auto& viewport = domain.Viewport();
     const auto& diagnostic = viewport.PreviewDiagnostic();
-    return EditorProductFrameSnapshot::Capture(EditorProductFrameInput{
+    return ProductFrameSnapshot::Capture(ProductFrameInput{
         .frameSerial = domain.FrameSerial(),
         .activeDocumentName = document->DisplayName(),
         .activeDocumentType = document->Type(),

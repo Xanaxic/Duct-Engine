@@ -15,7 +15,7 @@ struct ProjectManagerSurfaceFonts {
 
 [[nodiscard]] auto ResolveProjectManagerSurfaceFonts(const ui_theme::UiThemeRuntimeStore& theme)
     -> Result<ProjectManagerSurfaceFonts>;
-[[nodiscard]] auto ResolveProjectManagerSurfaceFonts(const dgui::DguiContext& context)
+[[nodiscard]] auto ResolveProjectManagerSurfaceFonts(const dgui::Context& context)
     -> Result<ProjectManagerSurfaceFonts>;
 
 } // namespace duct::editor

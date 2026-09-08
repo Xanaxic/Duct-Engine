@@ -19,53 +19,53 @@ namespace duct::dgui {
 
 namespace detail {
 
-auto RecordWidgetSemanticTarget(const DguiContext& context, std::string_view id,
-                                DguiRect logicalRect) -> Result<void> {
-    return context.RecordSemanticTarget(id, DguiSemanticTargetKind::HitTarget, logicalRect);
+auto RecordWidgetSemanticTarget(const Context& context, std::string_view id,
+                                Rect logicalRect) -> Result<void> {
+    return context.RecordSemanticTarget(id, SemanticTargetKind::HitTarget, logicalRect);
 }
 
 } // namespace detail
 
-auto ResolveDguiButtonInteractionState(const DguiInteractionResult& interaction, bool disabled,
+auto ResolveButtonInteractionState(const InteractionResult& interaction, bool disabled,
                                        bool selected,
-                                       DguiButtonInteractionState forcedState) noexcept
-    -> DguiButtonInteractionState {
+                                       ButtonInteractionState forcedState) noexcept
+    -> ButtonInteractionState {
     if (disabled) {
-        return DguiButtonInteractionState::Disabled;
+        return ButtonInteractionState::Disabled;
     }
-    if (forcedState != DguiButtonInteractionState::Idle) {
+    if (forcedState != ButtonInteractionState::Idle) {
         return forcedState;
     }
     if (interaction.active) {
-        return DguiButtonInteractionState::Pressed;
+        return ButtonInteractionState::Pressed;
     }
     if (interaction.hovered) {
-        return DguiButtonInteractionState::Hovered;
+        return ButtonInteractionState::Hovered;
     }
     if (selected) {
-        return DguiButtonInteractionState::Selected;
+        return ButtonInteractionState::Selected;
     }
-    return DguiButtonInteractionState::Idle;
+    return ButtonInteractionState::Idle;
 }
 
 namespace {
 
 struct ButtonRoles {
-    DguiSurfaceRole surface = DguiSurfaceRole::Control;
-    DguiSurfaceRole hoverSurface = DguiSurfaceRole::ControlHover;
-    DguiSurfaceRole pressedSurface = DguiSurfaceRole::ControlActive;
-    DguiStrokeRole stroke = DguiStrokeRole::Subtle;
-    DguiTextRole text = DguiTextRole::Primary;
+    SurfaceRole surface = SurfaceRole::Control;
+    SurfaceRole hoverSurface = SurfaceRole::ControlHover;
+    SurfaceRole pressedSurface = SurfaceRole::ControlActive;
+    StrokeRole stroke = StrokeRole::Subtle;
+    TextRole text = TextRole::Primary;
 };
 
 [[nodiscard]] auto IsFinite(float value) noexcept -> bool {
     return std::isfinite(value);
 }
 
-[[nodiscard]] auto ValidateContext(const DguiContext& ctx, const char* owner) -> Result<void> {
+[[nodiscard]] auto ValidateContext(const Context& ctx, const char* owner) -> Result<void> {
     if (!ctx.IsActive()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(owner) + " requires a DguiContext",
+                                 std::string(owner) + " requires a Context",
                                  duct::ErrorSubsystem::Editor);
     }
     if (ImGui::GetCurrentContext() == nullptr) {
@@ -90,10 +90,10 @@ struct ButtonRoles {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ValidateId(DguiId id, const char* owner) -> Result<void> {
+[[nodiscard]] auto ValidateId(Id id, const char* owner) -> Result<void> {
     if (!id.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(owner) + " requires a stable DguiId",
+                                 std::string(owner) + " requires a stable Id",
                                  duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
@@ -108,26 +108,26 @@ struct ButtonRoles {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ValidateButtonVariant(DguiButtonVariant variant) -> Result<void> {
+[[nodiscard]] auto ValidateButtonVariant(ButtonVariant variant) -> Result<void> {
     switch (variant) {
-    case DguiButtonVariant::Primary:
-    case DguiButtonVariant::Secondary:
-    case DguiButtonVariant::Danger:
-    case DguiButtonVariant::DangerSolid:
-    case DguiButtonVariant::Ghost:
+    case ButtonVariant::Primary:
+    case ButtonVariant::Secondary:
+    case ButtonVariant::Danger:
+    case ButtonVariant::DangerSolid:
+    case ButtonVariant::Ghost:
         return Result<void>::Ok();
     }
     return Result<void>::Err(ErrorCode::InvalidData, "DGUI button variant is invalid",
                              duct::ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto ValidateButtonIcon(const DguiContext& ctx, const DguiButtonDesc& desc,
+[[nodiscard]] auto ValidateButtonIcon(const Context& ctx, const ButtonDesc& desc,
                                       bool requireIcon) -> Result<void> {
     if (!requireIcon && !desc.hasIcon) {
         return Result<void>::Ok();
     }
     if (!ctx.IsActive()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DGUI button requires a DguiContext",
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI button requires a Context",
                                  duct::ErrorSubsystem::Editor);
     }
     const auto* ui = detail::DguiContextAccess::DrawContext(ctx);
@@ -144,156 +144,156 @@ struct ButtonRoles {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ValidateForcedState(DguiButtonInteractionState state) -> Result<void> {
+[[nodiscard]] auto ValidateForcedState(ButtonInteractionState state) -> Result<void> {
     switch (state) {
-    case DguiButtonInteractionState::Idle:
-    case DguiButtonInteractionState::Hovered:
-    case DguiButtonInteractionState::Pressed:
-    case DguiButtonInteractionState::Disabled:
-    case DguiButtonInteractionState::Selected:
+    case ButtonInteractionState::Idle:
+    case ButtonInteractionState::Hovered:
+    case ButtonInteractionState::Pressed:
+    case ButtonInteractionState::Disabled:
+    case ButtonInteractionState::Selected:
         return Result<void>::Ok();
     }
     return Result<void>::Err(ErrorCode::InvalidData, "DGUI button interaction state is invalid",
                              duct::ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto RolesFor(DguiButtonVariant variant, bool disabled, bool selected) noexcept
+[[nodiscard]] auto RolesFor(ButtonVariant variant, bool disabled, bool selected) noexcept
     -> ButtonRoles {
     if (disabled) {
         return ButtonRoles{
-            .surface = DguiSurfaceRole::PanelAlt,
-            .hoverSurface = DguiSurfaceRole::PanelAlt,
-            .pressedSurface = DguiSurfaceRole::PanelAlt,
-            .stroke = selected ? DguiStrokeRole::Accent : DguiStrokeRole::Subtle,
-            .text = DguiTextRole::Disabled,
+            .surface = SurfaceRole::PanelAlt,
+            .hoverSurface = SurfaceRole::PanelAlt,
+            .pressedSurface = SurfaceRole::PanelAlt,
+            .stroke = selected ? StrokeRole::Accent : StrokeRole::Subtle,
+            .text = TextRole::Disabled,
         };
     }
     if (selected) {
         return ButtonRoles{
-            .surface = DguiSurfaceRole::CardSelected,
-            .hoverSurface = DguiSurfaceRole::CardSelected,
-            .pressedSurface = DguiSurfaceRole::CardSelected,
-            .stroke = DguiStrokeRole::Accent,
-            .text = DguiTextRole::Primary,
+            .surface = SurfaceRole::CardSelected,
+            .hoverSurface = SurfaceRole::CardSelected,
+            .pressedSurface = SurfaceRole::CardSelected,
+            .stroke = StrokeRole::Accent,
+            .text = TextRole::Primary,
         };
     }
 
     switch (variant) {
-    case DguiButtonVariant::Primary:
+    case ButtonVariant::Primary:
         return ButtonRoles{
-            .surface = DguiSurfaceRole::Accent,
-            .hoverSurface = DguiSurfaceRole::AccentHover,
-            .pressedSurface = DguiSurfaceRole::AccentActive,
-            .stroke = DguiStrokeRole::Accent,
-            .text = DguiTextRole::OnAccent,
+            .surface = SurfaceRole::Accent,
+            .hoverSurface = SurfaceRole::AccentHover,
+            .pressedSurface = SurfaceRole::AccentActive,
+            .stroke = StrokeRole::Accent,
+            .text = TextRole::OnAccent,
         };
-    case DguiButtonVariant::Danger:
+    case ButtonVariant::Danger:
         return ButtonRoles{
-            .surface = DguiSurfaceRole::Control,
-            .hoverSurface = DguiSurfaceRole::ControlHover,
-            .pressedSurface = DguiSurfaceRole::ControlActive,
-            .stroke = DguiStrokeRole::Danger,
-            .text = DguiTextRole::Danger,
+            .surface = SurfaceRole::Control,
+            .hoverSurface = SurfaceRole::ControlHover,
+            .pressedSurface = SurfaceRole::ControlActive,
+            .stroke = StrokeRole::Danger,
+            .text = TextRole::Danger,
         };
-    case DguiButtonVariant::DangerSolid:
+    case ButtonVariant::DangerSolid:
         return ButtonRoles{
-            .surface = DguiSurfaceRole::Danger,
-            .hoverSurface = DguiSurfaceRole::DangerHover,
-            .pressedSurface = DguiSurfaceRole::DangerActive,
-            .stroke = DguiStrokeRole::Danger,
-            .text = DguiTextRole::OnAccent,
+            .surface = SurfaceRole::Danger,
+            .hoverSurface = SurfaceRole::DangerHover,
+            .pressedSurface = SurfaceRole::DangerActive,
+            .stroke = StrokeRole::Danger,
+            .text = TextRole::OnAccent,
         };
-    case DguiButtonVariant::Ghost:
+    case ButtonVariant::Ghost:
         return ButtonRoles{
-            .surface = DguiSurfaceRole::Transparent,
-            .hoverSurface = DguiSurfaceRole::ControlHover,
-            .pressedSurface = DguiSurfaceRole::ControlActive,
-            .stroke = DguiStrokeRole::Transparent,
-            .text = DguiTextRole::Secondary,
+            .surface = SurfaceRole::Transparent,
+            .hoverSurface = SurfaceRole::ControlHover,
+            .pressedSurface = SurfaceRole::ControlActive,
+            .stroke = StrokeRole::Transparent,
+            .text = TextRole::Secondary,
         };
-    case DguiButtonVariant::Secondary:
+    case ButtonVariant::Secondary:
         break;
     }
     return ButtonRoles{};
 }
 
-[[nodiscard]] auto ToRect(const ImVec2& min, const ImVec2& max) noexcept -> DguiRect {
-    return DguiRect{
-        .min = DguiVec2{.x = min.x, .y = min.y},
-        .max = DguiVec2{.x = max.x, .y = max.y},
+[[nodiscard]] auto ToRect(const ImVec2& min, const ImVec2& max) noexcept -> Rect {
+    return Rect{
+        .min = Vec2{.x = min.x, .y = min.y},
+        .max = Vec2{.x = max.x, .y = max.y},
     };
 }
 
-[[nodiscard]] auto RectLeft(DguiRect rect, float width) noexcept -> DguiRect {
-    return DguiRect{
+[[nodiscard]] auto RectLeft(Rect rect, float width) noexcept -> Rect {
+    return Rect{
         .min = rect.min,
-        .max = DguiVec2{.x = rect.min.x + width, .y = rect.max.y},
+        .max = Vec2{.x = rect.min.x + width, .y = rect.max.y},
     };
 }
 
-[[nodiscard]] auto RectAfterX(DguiRect rect, float minX) noexcept -> DguiRect {
-    return DguiRect{
-        .min = DguiVec2{.x = minX, .y = rect.min.y},
+[[nodiscard]] auto RectAfterX(Rect rect, float minX) noexcept -> Rect {
+    return Rect{
+        .min = Vec2{.x = minX, .y = rect.min.y},
         .max = rect.max,
     };
 }
 
 [[nodiscard]] auto SurfaceForInteraction(const ButtonRoles& roles,
-                                         DguiButtonInteractionState state) noexcept
-    -> DguiSurfaceRole {
+                                         ButtonInteractionState state) noexcept
+    -> SurfaceRole {
     switch (state) {
-    case DguiButtonInteractionState::Hovered:
+    case ButtonInteractionState::Hovered:
         return roles.hoverSurface;
-    case DguiButtonInteractionState::Pressed:
+    case ButtonInteractionState::Pressed:
         return roles.pressedSurface;
-    case DguiButtonInteractionState::Selected:
-        return DguiSurfaceRole::CardSelected;
-    case DguiButtonInteractionState::Disabled:
-    case DguiButtonInteractionState::Idle:
+    case ButtonInteractionState::Selected:
+        return SurfaceRole::CardSelected;
+    case ButtonInteractionState::Disabled:
+    case ButtonInteractionState::Idle:
         break;
     }
     return roles.surface;
 }
 
-[[nodiscard]] auto DrawButtonLike(const DguiContext& ctx, const DguiButtonDesc& desc,
-                                  bool requireIcon, bool includeText) -> Result<DguiButtonResult> {
+[[nodiscard]] auto DrawButtonLike(const Context& ctx, const ButtonDesc& desc,
+                                  bool requireIcon, bool includeText) -> Result<ButtonResult> {
     auto validVariant = ValidateButtonVariant(desc.variant);
     if (validVariant.IsErr()) {
-        return Result<DguiButtonResult>::Err(std::move(validVariant).TakeError());
+        return Result<ButtonResult>::Err(std::move(validVariant).TakeError());
     }
     auto validState = ValidateForcedState(desc.forcedState);
     if (validState.IsErr()) {
-        return Result<DguiButtonResult>::Err(std::move(validState).TakeError());
+        return Result<ButtonResult>::Err(std::move(validState).TakeError());
     }
     auto validLabel = ValidateLabel(desc.label, "DGUI button");
     if (validLabel.IsErr()) {
-        return Result<DguiButtonResult>::Err(std::move(validLabel).TakeError());
+        return Result<ButtonResult>::Err(std::move(validLabel).TakeError());
     }
     auto validId = ValidateId(desc.id, "DGUI button");
     if (validId.IsErr()) {
-        return Result<DguiButtonResult>::Err(std::move(validId).TakeError());
+        return Result<ButtonResult>::Err(std::move(validId).TakeError());
     }
     auto validSize = ValidateSize(desc.width, desc.height, "DGUI button");
     if (validSize.IsErr()) {
-        return Result<DguiButtonResult>::Err(std::move(validSize).TakeError());
+        return Result<ButtonResult>::Err(std::move(validSize).TakeError());
     }
     if (!IsFinite(desc.iconSize) || desc.iconSize < 0.0F || !IsFinite(desc.iconOffsetX) ||
         !IsFinite(desc.labelOffsetX) ||
         ((desc.iconOffsetX >= 0.0F) != (desc.labelOffsetX >= 0.0F)) ||
         ((desc.iconOffsetX >= 0.0F || desc.labelOffsetX >= 0.0F) &&
          (!includeText || (!requireIcon && !desc.hasIcon)))) {
-        return Result<DguiButtonResult>::Err(
+        return Result<ButtonResult>::Err(
             ErrorCode::InvalidData,
             "DGUI button custom content offsets require icon and text positions",
             duct::ErrorSubsystem::Editor);
     }
     auto validIcon = ValidateButtonIcon(ctx, desc, requireIcon);
     if (validIcon.IsErr()) {
-        return Result<DguiButtonResult>::Err(std::move(validIcon).TakeError());
+        return Result<ButtonResult>::Err(std::move(validIcon).TakeError());
     }
     auto validContext = ValidateContext(ctx, "DGUI button");
     if (validContext.IsErr()) {
-        return Result<DguiButtonResult>::Err(std::move(validContext).TakeError());
+        return Result<ButtonResult>::Err(std::move(validContext).TakeError());
     }
 
     const float pad = ctx.Style().metrics.padSm;
@@ -302,7 +302,7 @@ struct ButtonRoles {
     if (includeText) {
         auto textSize = MeasureText(ctx, desc.label, desc.fontRole);
         if (textSize.IsErr()) {
-            return Result<DguiButtonResult>::Err(std::move(textSize).TakeError());
+            return Result<ButtonResult>::Err(std::move(textSize).TakeError());
         }
         textWidth = textSize.Unwrap().x;
     }
@@ -316,41 +316,41 @@ struct ButtonRoles {
         desc.height > 0.0F ? desc.height : defaultHeight,
     };
 
-    DguiDisabledScope disabledScope;
+    DisabledScope disabledScope;
     if (desc.disabled) {
-        auto disabled = DguiDisabledScope::Begin(ctx);
+        auto disabled = DisabledScope::Begin(ctx);
         if (disabled.IsErr()) {
-            return Result<DguiButtonResult>::Err(std::move(disabled).TakeError());
+            return Result<ButtonResult>::Err(std::move(disabled).TakeError());
         }
         disabledScope = std::move(disabled).Unwrap();
     }
-    auto idScope = DguiIdScope::Begin(ctx, desc.id);
+    auto idScope = IdScope::Begin(ctx, desc.id);
     if (idScope.IsErr()) {
-        return Result<DguiButtonResult>::Err(std::move(idScope).TakeError());
+        return Result<ButtonResult>::Err(std::move(idScope).TakeError());
     }
     auto scope = std::move(idScope).Unwrap();
-    const DguiInteractionResult item =
+    const InteractionResult item =
         detail::SubmitNativeInvisibleButton("##dgui.button", size.x, size.y, desc.disabled);
-    const DguiButtonInteractionState interaction =
-        ResolveDguiButtonInteractionState(item, desc.disabled, desc.selected, desc.forcedState);
+    const ButtonInteractionState interaction =
+        ResolveButtonInteractionState(item, desc.disabled, desc.selected, desc.forcedState);
     auto closed = scope.End();
     if (closed.IsErr()) {
-        return Result<DguiButtonResult>::Err(std::move(closed).TakeError());
+        return Result<ButtonResult>::Err(std::move(closed).TakeError());
     }
     if (disabledScope.IsActive()) {
         auto enabled = disabledScope.End();
         if (enabled.IsErr()) {
-            return Result<DguiButtonResult>::Err(std::move(enabled).TakeError());
+            return Result<ButtonResult>::Err(std::move(enabled).TakeError());
         }
     }
 
-    const DguiRect rect = ToRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+    const Rect rect = ToRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
     auto semanticTarget = detail::RecordWidgetSemanticTarget(ctx, desc.id.value, rect);
     if (semanticTarget.IsErr()) {
-        return Result<DguiButtonResult>::Err(std::move(semanticTarget).TakeError());
+        return Result<ButtonResult>::Err(std::move(semanticTarget).TakeError());
     }
     const ButtonRoles roles = RolesFor(desc.variant, desc.disabled, desc.selected);
-    auto surface = DrawSurface(ctx, DguiSurfaceDesc{
+    auto surface = DrawSurface(ctx, SurfaceDesc{
                                         .rect = rect,
                                         .surface = SurfaceForInteraction(roles, interaction),
                                         .stroke = roles.stroke,
@@ -358,14 +358,14 @@ struct ButtonRoles {
                                         .selected = desc.selected,
                                     });
     if (surface.IsErr()) {
-        return Result<DguiButtonResult>::Err(std::move(surface).TakeError());
+        return Result<ButtonResult>::Err(std::move(surface).TakeError());
     }
 
     const bool hasCustomContentOffsets = desc.iconOffsetX >= 0.0F;
-    DguiRect textRect = InsetRect(rect, pad, 0.0F);
+    Rect textRect = InsetRect(rect, pad, 0.0F);
     if (requireIcon || desc.hasIcon) {
         const float iconEdge = iconSize > 1.0F ? iconSize : 1.0F;
-        DguiRect iconRect{};
+        Rect iconRect{};
         if (hasCustomContentOffsets) {
             const float iconY = rect.min.y + (rect.Height() - iconEdge) * 0.5F;
             iconRect = {
@@ -384,10 +384,10 @@ struct ButtonRoles {
         }
         auto icon = DrawIcon(ctx, desc.iconRole, iconRect, roles.text);
         if (icon.IsErr()) {
-            return Result<DguiButtonResult>::Err(std::move(icon).TakeError());
+            return Result<ButtonResult>::Err(std::move(icon).TakeError());
         }
         textRect = hasCustomContentOffsets
-                       ? DguiRect{.min = {.x = rect.min.x + desc.labelOffsetX, .y = rect.min.y},
+                       ? Rect{.min = {.x = rect.min.x + desc.labelOffsetX, .y = rect.min.y},
                                   .max = {.x = rect.max.x - pad, .y = rect.max.y}}
                        : RectAfterX(textRect, iconRect.max.x + pad);
     }
@@ -395,13 +395,13 @@ struct ButtonRoles {
     if (includeText) {
         auto text = DrawTextClipped(
             ctx, textRect, roles.text, desc.label,
-            hasCustomContentOffsets ? DguiTextAlign::Left : DguiTextAlign::Center, desc.fontRole);
+            hasCustomContentOffsets ? TextAlign::Left : TextAlign::Center, desc.fontRole);
         if (text.IsErr()) {
-            return Result<DguiButtonResult>::Err(std::move(text).TakeError());
+            return Result<ButtonResult>::Err(std::move(text).TakeError());
         }
     }
 
-    return Result<DguiButtonResult>::Ok(DguiButtonResult{
+    return Result<ButtonResult>::Ok(ButtonResult{
         .interaction = item,
         .interactionState = interaction,
     });
@@ -409,11 +409,11 @@ struct ButtonRoles {
 
 } // namespace
 
-auto Button(const DguiContext& ctx, const DguiButtonDesc& desc) -> Result<DguiButtonResult> {
+auto Button(const Context& ctx, const ButtonDesc& desc) -> Result<ButtonResult> {
     return DrawButtonLike(ctx, desc, desc.hasIcon, true);
 }
 
-auto IconButton(const DguiContext& ctx, const DguiButtonDesc& desc) -> Result<DguiButtonResult> {
+auto IconButton(const Context& ctx, const ButtonDesc& desc) -> Result<ButtonResult> {
     return DrawButtonLike(ctx, desc, true, false);
 }
 

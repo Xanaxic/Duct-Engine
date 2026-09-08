@@ -23,38 +23,38 @@ constexpr float kOrdinarySelectRoundingRatio = 0.375F;
 
 struct ResolvedSelectStyle {
     ui_theme::UiFontBinding font{};
-    dgui::DguiColor surface = 0;
-    dgui::DguiColor surfaceHover = 0;
-    dgui::DguiColor border = 0;
-    dgui::DguiColor borderStrong = 0;
-    dgui::DguiColor text = 0;
-    dgui::DguiColor textSecondary = 0;
-    dgui::DguiColor textDisabled = 0;
-    dgui::DguiColor popup = 0;
-    dgui::DguiColor popupBorder = 0;
+    dgui::Color surface = 0;
+    dgui::Color surfaceHover = 0;
+    dgui::Color border = 0;
+    dgui::Color borderStrong = 0;
+    dgui::Color text = 0;
+    dgui::Color textSecondary = 0;
+    dgui::Color textDisabled = 0;
+    dgui::Color popup = 0;
+    dgui::Color popupBorder = 0;
 };
 
-[[nodiscard]] auto ValidateDesc(const DuctSelectDesc& desc) -> Result<void> {
+[[nodiscard]] auto ValidateDesc(const SelectDesc& desc) -> Result<void> {
     if (!desc.id.IsValid()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DuctSelect requires a stable control id",
+        return Result<void>::Err(ErrorCode::InvalidData, "Select requires a stable control id",
                                  ErrorSubsystem::Editor);
     }
     if (!dgui::IsFiniteNonEmptyRect(desc.rect)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctSelect requires finite ordered geometry",
+                                 "Select requires finite ordered geometry",
                                  ErrorSubsystem::Editor);
     }
     if (desc.options.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DuctSelect requires at least one option",
+        return Result<void>::Err(ErrorCode::InvalidData, "Select requires at least one option",
                                  ErrorSubsystem::Editor);
     }
     if (!desc.selectedOption.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctSelect requires a selected option identity",
+                                 "Select requires a selected option identity",
                                  ErrorSubsystem::Editor);
     }
     if (static_cast<std::size_t>(desc.fontRole) >= ui_theme::kUiFontRoleCount) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DuctSelect font role is out of range",
+        return Result<void>::Err(ErrorCode::InvalidData, "Select font role is out of range",
                                  ErrorSubsystem::Editor);
     }
 
@@ -63,36 +63,36 @@ struct ResolvedSelectStyle {
         const auto& option = desc.options[index];
         if (!option.id.IsValid() || option.label.empty()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "DuctSelect options require stable identities and labels",
+                                     "Select options require stable identities and labels",
                                      ErrorSubsystem::Editor);
         }
         selectedFound = selectedFound || option.id.value == desc.selectedOption.value;
         for (std::size_t other = index + 1; other < desc.options.size(); ++other) {
             if (option.id.value == desc.options[other].id.value) {
                 return Result<void>::Err(ErrorCode::InvalidData,
-                                         "DuctSelect option identities must be unique",
+                                         "Select option identities must be unique",
                                          ErrorSubsystem::Editor);
             }
         }
     }
     if (!selectedFound) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctSelect selected option is not present in its options",
+                                 "Select selected option is not present in its options",
                                  ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ResolveColor(const dgui::DguiContext& context, ui_theme::UiColorRole role)
-    -> Result<dgui::DguiColor> {
+[[nodiscard]] auto ResolveColor(const dgui::Context& context, ui_theme::UiColorRole role)
+    -> Result<dgui::Color> {
     return context.ResolveColor(role);
 }
 
-[[nodiscard]] auto ResolveStyle(const dgui::DguiContext& context, ui_theme::UiFontRole fontRole)
+[[nodiscard]] auto ResolveStyle(const dgui::Context& context, ui_theme::UiFontRole fontRole)
     -> Result<ResolvedSelectStyle> {
-    DUCT_TRY(detail::ValidateContext(context, "DuctSelect"));
+    DUCT_TRY(detail::ValidateContext(context, "Select"));
     DUCT_TRY(detail::ValidateIconRole(context, ui_theme::EditorIconRole::EditorChevronDown,
-                                      "DuctSelect"));
+                                      "Select"));
     DUCT_TRY_ASSIGN(auto font, context.ResolveFont(fontRole));
     DUCT_TRY_ASSIGN(auto surface, ResolveColor(context, ui_theme::UiColorRole::SurfaceControl));
     DUCT_TRY_ASSIGN(auto surfaceHover,
@@ -120,15 +120,15 @@ struct ResolvedSelectStyle {
     });
 }
 
-[[nodiscard]] auto SelectedLabel(const DuctSelectDesc& desc) noexcept -> std::string_view {
+[[nodiscard]] auto SelectedLabel(const SelectDesc& desc) noexcept -> std::string_view {
     const auto selected = std::ranges::find(desc.options, desc.selectedOption.value,
                                             [](const auto& option) { return option.id.value; });
     return selected->label;
 }
 
-[[nodiscard]] auto DrawTrigger(dgui::DguiCanvas& canvas, const dgui::DguiContext& context,
-                               const DuctSelectDesc& desc, const ResolvedSelectStyle& style,
-                               bool open) -> Result<dgui::DguiInteractionResult> {
+[[nodiscard]] auto DrawTrigger(dgui::Canvas& canvas, const dgui::Context& context,
+                               const SelectDesc& desc, const ResolvedSelectStyle& style,
+                               bool open) -> Result<dgui::InteractionResult> {
     DUCT_TRY_ASSIGN(
         auto interaction,
         canvas.HitTarget({.id = desc.id, .rect = desc.rect, .disabled = desc.disabled}));
@@ -144,17 +144,17 @@ struct ResolvedSelectStyle {
     const float iconEdge =
         std::max(1.0F, std::min(style.font.sizePx,
                                 desc.rect.Height() - context.Style().metrics.padXs * 2.0F));
-    const dgui::DguiRect iconRect{
+    const dgui::Rect iconRect{
         .min = {.x = desc.rect.max.x - padding - iconEdge,
                 .y = desc.rect.min.y + (desc.rect.Height() - iconEdge) * 0.5F},
         .max = {.x = desc.rect.max.x - padding,
                 .y = desc.rect.min.y + (desc.rect.Height() + iconEdge) * 0.5F},
     };
-    const dgui::DguiVec2 textMin{
+    const dgui::Vec2 textMin{
         .x = desc.rect.min.x + padding,
         .y = desc.rect.min.y + (desc.rect.Height() - style.font.sizePx) * 0.5F,
     };
-    const dgui::DguiVec2 textMax{.x = iconRect.min.x - context.Style().metrics.gapXs,
+    const dgui::Vec2 textMax{.x = iconRect.min.x - context.Style().metrics.gapXs,
                                  .y = desc.rect.max.y};
     const auto textColor = desc.disabled ? style.textDisabled : style.text;
     const auto iconColor = desc.disabled ? style.textDisabled : style.textSecondary;
@@ -162,17 +162,17 @@ struct ResolvedSelectStyle {
                                    textMax));
     DUCT_TRY(canvas.AddIcon(ui_theme::EditorIconRole::EditorChevronDown, iconRect.min, iconRect.max,
                             iconColor));
-    return Result<dgui::DguiInteractionResult>::Ok(interaction);
+    return Result<dgui::InteractionResult>::Ok(interaction);
 }
 
 } // namespace
 
-auto DuctSelect(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                const DuctSelectDesc& desc) -> Result<DuctSelectResult> {
+auto Select(const dgui::Context& context, dgui::Canvas& canvas,
+                const SelectDesc& desc) -> Result<SelectResult> {
     DUCT_TRY(ValidateDesc(desc));
     if (canvas.HostFrameSerial() == 0 || canvas.HostFrameSerial() != context.HostFrameSerial()) {
-        return Result<DuctSelectResult>::Err(
-            ErrorCode::InvalidData, "DuctSelect requires a canvas from the active DGUI frame",
+        return Result<SelectResult>::Err(
+            ErrorCode::InvalidData, "Select requires a canvas from the active DGUI frame",
             ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(auto style, ResolveStyle(context, desc.fontRole));
@@ -185,20 +185,20 @@ auto DuctSelect(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
         DUCT_TRY(dgui::OpenPopup(context, popupId));
     }
 
-    DuctSelectResult result{.trigger = trigger, .popupVisible = wasOpen || trigger.pressed};
+    SelectResult result{.trigger = trigger, .popupVisible = wasOpen || trigger.pressed};
     DUCT_TRY(dgui::SetNextWindowPosition(
         context, {.x = desc.rect.min.x, .y = desc.rect.max.y + context.Style().metrics.gapXs}));
     DUCT_TRY(dgui::SetNextWindowSize(context, {.x = desc.rect.Width(), .y = 0.0F}));
     DUCT_TRY_ASSIGN(
         auto popupStyle,
-        dgui::DguiStyleScope::Begin(
+        dgui::StyleScope::Begin(
             context,
-            {.preset = dgui::DguiStylePreset::Popup,
+            {.preset = dgui::StylePreset::Popup,
              .padding = {.x = context.Style().metrics.padXs, .y = context.Style().metrics.padXs},
              .firstColor = style.popup,
              .secondColor = style.popupBorder,
              .popupRounding = context.Style().metrics.radiusSm * kOrdinarySelectRoundingRatio}));
-    DUCT_TRY_ASSIGN(auto popup, dgui::DguiPopupScope::Begin(
+    DUCT_TRY_ASSIGN(auto popup, dgui::PopupScope::Begin(
                                     context, {.stableId = popupId, .autoResize = true}));
     if (popup.IsVisible()) {
         result.popupVisible = !closeRequested && !desc.disabled;
@@ -223,7 +223,7 @@ auto DuctSelect(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
         DUCT_TRY(popup.End());
     }
     DUCT_TRY(popupStyle.End());
-    return Result<DuctSelectResult>::Ok(result);
+    return Result<SelectResult>::Ok(result);
 }
 
 } // namespace duct::editor_widgets

@@ -19,7 +19,7 @@ namespace {
 
 } // namespace
 
-auto EditorInteractiveResizeController::Initialize(platform::Window& window) -> Result<void> {
+auto InteractiveResizeController::Initialize(platform::Window& window) -> Result<void> {
     if (initialized_) {
         return Result<void>::Ok();
     }
@@ -45,19 +45,19 @@ auto EditorInteractiveResizeController::Initialize(platform::Window& window) -> 
     return Result<void>::Ok();
 }
 
-void EditorInteractiveResizeController::Shutdown() noexcept {
-    *this = EditorInteractiveResizeController{};
+void InteractiveResizeController::Shutdown() noexcept {
+    *this = InteractiveResizeController{};
 }
 
-void EditorInteractiveResizeController::HandleEvent(const platform::Event& event) noexcept {
+void InteractiveResizeController::HandleEvent(const platform::Event& event) noexcept {
     switch (event.type) {
     case platform::EventType::WindowInteractiveResizeBegin:
-        state_ = EditorInteractiveResizeState::InteractiveResize;
+        state_ = InteractiveResizeState::InteractiveResize;
         finalExtent_ = {};
         break;
     case platform::EventType::WindowInteractiveResizeEnd:
-        if (state_ == EditorInteractiveResizeState::InteractiveResize) {
-            state_ = EditorInteractiveResizeState::AwaitingFinalPresent;
+        if (state_ == InteractiveResizeState::InteractiveResize) {
+            state_ = InteractiveResizeState::AwaitingFinalPresent;
             finalExtent_ = latestExtent_;
         }
         break;
@@ -70,7 +70,7 @@ void EditorInteractiveResizeController::HandleEvent(const platform::Event& event
     }
 }
 
-auto EditorInteractiveResizeController::OnFramebufferResized(std::uint32_t width,
+auto InteractiveResizeController::OnFramebufferResized(std::uint32_t width,
                                                              std::uint32_t height) -> Result<void> {
     if (width == 0 || height == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -78,38 +78,38 @@ auto EditorInteractiveResizeController::OnFramebufferResized(std::uint32_t width
                                  duct::ErrorSubsystem::Editor);
     }
     latestExtent_ = FramebufferExtent{.width = width, .height = height};
-    if (state_ == EditorInteractiveResizeState::AwaitingFinalPresent) {
+    if (state_ == InteractiveResizeState::AwaitingFinalPresent) {
         finalExtent_ = latestExtent_;
     }
     return Result<void>::Ok();
 }
 
-auto EditorInteractiveResizeController::DrawPresentation(dgui::DguiFrame& frame) const
+auto InteractiveResizeController::DrawPresentation(dgui::Frame& frame) const
     -> Result<void> {
     if (!initialized_ || !FreezesInteraction() ||
         presentationOwner_ != platform::WindowInteractiveResizePresentationOwner::ProductUi) {
         return Result<void>::Ok();
     }
-    return frame.DrawMainViewportResizePresentation(dgui::DguiMainViewportResizePresentationDesc{
+    return frame.DrawMainViewportResizePresentation(dgui::MainViewportResizePresentationDesc{
         .label = platform::kInteractiveResizeLabel,
         .backgroundColor = PackColor(platform::kInteractiveResizeBackground),
         .labelColor = PackColor(platform::kInteractiveResizeLabelColor),
     });
 }
 
-void EditorInteractiveResizeController::NotifyPresentSucceeded(std::uint32_t width,
+void InteractiveResizeController::NotifyPresentSucceeded(std::uint32_t width,
                                                                std::uint32_t height) noexcept {
-    if (state_ != EditorInteractiveResizeState::AwaitingFinalPresent || !finalExtent_.IsValid()) {
+    if (state_ != InteractiveResizeState::AwaitingFinalPresent || !finalExtent_.IsValid()) {
         return;
     }
     if (FramebufferExtent{.width = width, .height = height} == finalExtent_) {
-        state_ = EditorInteractiveResizeState::Idle;
+        state_ = InteractiveResizeState::Idle;
         finalExtent_ = latestExtent_;
     }
 }
 
-void EditorInteractiveResizeController::Cancel() noexcept {
-    state_ = EditorInteractiveResizeState::Idle;
+void InteractiveResizeController::Cancel() noexcept {
+    state_ = InteractiveResizeState::Idle;
     finalExtent_ = latestExtent_;
 }
 

@@ -15,12 +15,12 @@
 
 namespace duct::editor {
 
-enum class EditorAssetBrowserMenu : std::uint8_t {
+enum class AssetBrowserMenu : std::uint8_t {
     None,
     Filter,
 };
 
-enum class EditorAssetBrowserAction : std::uint8_t {
+enum class AssetBrowserAction : std::uint8_t {
     Import,
     Refresh,
     Reimport,
@@ -33,15 +33,15 @@ enum class EditorAssetBrowserAction : std::uint8_t {
     NewPrefab,
 };
 
-struct EditorAssetBrowserUiState {
+struct AssetBrowserUiState {
     float preferredSourcesWidth = 232.0F;
     float sourceScroll = 0.0F;
     float contentScroll = 0.0F;
     bool sourcesOpen = true;
-    EditorAssetBrowserMenu openMenu = EditorAssetBrowserMenu::None;
+    AssetBrowserMenu openMenu = AssetBrowserMenu::None;
 };
 
-struct EditorAssetBrowserCapabilities {
+struct AssetBrowserCapabilities {
     bool refresh = false;
     bool reimport = false;
     bool renameAssets = false;
@@ -56,163 +56,163 @@ struct EditorAssetBrowserCapabilities {
     bool completeFolderRename = false;
 };
 
-struct EditorAssetBrowserFonts {
+struct AssetBrowserFonts {
     ui_theme::UiFontBinding body{};
     ui_theme::UiFontBinding annotation{};
 };
 
-struct EditorAssetBrowserStyle {
-    dgui::DguiColor canvas = 0;
-    dgui::DguiColor browser = 0;
-    dgui::DguiColor toolbar = 0;
-    dgui::DguiColor raised = 0;
-    dgui::DguiColor raisedHover = 0;
-    dgui::DguiColor control = 0;
-    dgui::DguiColor thumbnail = 0;
-    dgui::DguiColor popup = 0;
-    dgui::DguiColor border = 0;
-    dgui::DguiColor borderStrong = 0;
-    dgui::DguiColor divider = 0;
-    dgui::DguiColor text = 0;
-    dgui::DguiColor textSecondary = 0;
-    dgui::DguiColor textMuted = 0;
-    dgui::DguiColor accent = 0;
-    dgui::DguiColor accentHigh = 0;
-    dgui::DguiColor surfaceSelected = 0;
-    dgui::DguiColor folder = 0;
-    dgui::DguiColor meshStrip = 0;
-    dgui::DguiColor prefabStrip = 0;
-    dgui::DguiColor materialBase = 0;
-    dgui::DguiColor materialMid = 0;
-    dgui::DguiColor materialHighlight = 0;
-    dgui::DguiColor textureNeutral = 0;
+struct AssetBrowserStyle {
+    dgui::Color canvas = 0;
+    dgui::Color browser = 0;
+    dgui::Color toolbar = 0;
+    dgui::Color raised = 0;
+    dgui::Color raisedHover = 0;
+    dgui::Color control = 0;
+    dgui::Color thumbnail = 0;
+    dgui::Color popup = 0;
+    dgui::Color border = 0;
+    dgui::Color borderStrong = 0;
+    dgui::Color divider = 0;
+    dgui::Color text = 0;
+    dgui::Color textSecondary = 0;
+    dgui::Color textMuted = 0;
+    dgui::Color accent = 0;
+    dgui::Color accentHigh = 0;
+    dgui::Color surfaceSelected = 0;
+    dgui::Color folder = 0;
+    dgui::Color meshStrip = 0;
+    dgui::Color prefabStrip = 0;
+    dgui::Color materialBase = 0;
+    dgui::Color materialMid = 0;
+    dgui::Color materialHighlight = 0;
+    dgui::Color textureNeutral = 0;
 };
 
-struct EditorAssetBrowserDesc {
-    dgui::DguiRect rect{};
-    EditorAssetBrowserModel model{};
-    EditorAssetBrowserUiState uiState{};
-    EditorAssetBrowserFonts fonts{};
-    EditorAssetBrowserStyle style{};
-    EditorSurfaceAvailability availability{};
+struct AssetBrowserDesc {
+    dgui::Rect rect{};
+    AssetBrowserModel model{};
+    AssetBrowserUiState uiState{};
+    AssetBrowserFonts fonts{};
+    AssetBrowserStyle style{};
+    SurfaceAvailability availability{};
     std::string_view feedback{};
-    EditorAssetBrowserCapabilities capabilities{};
-    dgui::DguiInputState input{};
+    AssetBrowserCapabilities capabilities{};
+    dgui::InputState input{};
     bool interactionEnabled = true;
 };
 
-struct EditorNavigateAssetBrowserBackIntent {};
-struct EditorNavigateAssetBrowserForwardIntent {};
+struct NavigateAssetBrowserBackIntent {};
+struct NavigateAssetBrowserForwardIntent {};
 
-struct EditorNavigateAssetBrowserFolderIntent {
+struct NavigateAssetBrowserFolderIntent {
     std::string stableId;
 };
 
-struct EditorSetAssetBrowserSearchIntent {
+struct SetAssetBrowserSearchIntent {
     std::string search;
 };
 
-struct EditorSetAssetBrowserFilterIntent {
-    EditorAssetBrowserFilter filter = EditorAssetBrowserFilter::All;
+struct SetAssetBrowserFilterIntent {
+    AssetBrowserFilter filter = AssetBrowserFilter::All;
 };
 
-struct EditorSetAssetBrowserSortIntent {
-    EditorAssetBrowserSort sort = EditorAssetBrowserSort::Name;
+struct SetAssetBrowserSortIntent {
+    AssetBrowserSort sort = AssetBrowserSort::Name;
 };
 
-struct EditorSetAssetBrowserViewModeIntent {
-    EditorAssetBrowserViewMode viewMode = EditorAssetBrowserViewMode::Grid;
+struct SetAssetBrowserViewModeIntent {
+    AssetBrowserViewMode viewMode = AssetBrowserViewMode::Grid;
 };
 
-struct EditorSetAssetBrowserThumbnailSizeIntent {
-    EditorAssetBrowserThumbnailSize thumbnailSize = EditorAssetBrowserThumbnailSize::Medium;
+struct SetAssetBrowserThumbnailSizeIntent {
+    AssetBrowserThumbnailSize thumbnailSize = AssetBrowserThumbnailSize::Medium;
 };
 
-struct EditorSetAssetBrowserSourcesOpenIntent {
+struct SetAssetBrowserSourcesOpenIntent {
     bool open = true;
 };
 
-struct EditorSetAssetBrowserFolderExpandedIntent {
+struct SetAssetBrowserFolderExpandedIntent {
     std::string stableId;
     bool expanded = false;
 };
 
-struct EditorSetAssetBrowserAssetExpandedIntent {
+struct SetAssetBrowserAssetExpandedIntent {
     std::string stableId;
     bool expanded = false;
 };
 
-struct EditorSelectAssetBrowserAssetIntent {
+struct SelectAssetBrowserAssetIntent {
     std::string stableId;
 };
 
-struct EditorSelectAssetBrowserFolderIntent {
+struct SelectAssetBrowserFolderIntent {
     std::string stableId;
 };
 
-struct EditorNewAssetBrowserFolderIntent {
+struct NewAssetBrowserFolderIntent {
     std::string parentFolderId;
 };
 
-struct EditorBeginAssetBrowserFolderRenameIntent {
+struct BeginAssetBrowserFolderRenameIntent {
     std::string stableId;
 };
 
-struct EditorSetAssetBrowserFolderRenameDraftIntent {
+struct SetAssetBrowserFolderRenameDraftIntent {
     std::string name;
 };
 
-struct EditorCommitAssetBrowserFolderRenameIntent {};
+struct CommitAssetBrowserFolderRenameIntent {};
 
-struct EditorCancelAssetBrowserFolderRenameIntent {};
+struct CancelAssetBrowserFolderRenameIntent {};
 
-struct EditorTrashAssetBrowserFolderIntent {
+struct TrashAssetBrowserFolderIntent {
     std::string stableId;
 };
 
-struct EditorSetAssetBrowserSourceScrollIntent {
+struct SetAssetBrowserSourceScrollIntent {
     float offset = 0.0F;
 };
 
-struct EditorSetAssetBrowserContentScrollIntent {
+struct SetAssetBrowserContentScrollIntent {
     float offset = 0.0F;
 };
 
-struct EditorSetAssetBrowserSourcesWidthIntent {
+struct SetAssetBrowserSourcesWidthIntent {
     float width = 0.0F;
 };
 
-struct EditorSetAssetBrowserOpenMenuIntent {
-    EditorAssetBrowserMenu menu = EditorAssetBrowserMenu::None;
+struct SetAssetBrowserOpenMenuIntent {
+    AssetBrowserMenu menu = AssetBrowserMenu::None;
 };
 
-struct EditorRequestAssetBrowserActionIntent {
-    EditorAssetBrowserAction action = EditorAssetBrowserAction::Import;
+struct RequestAssetBrowserActionIntent {
+    AssetBrowserAction action = AssetBrowserAction::Import;
 };
 
-using EditorAssetBrowserIntent =
-    std::variant<EditorNavigateAssetBrowserBackIntent, EditorNavigateAssetBrowserForwardIntent,
-                 EditorNavigateAssetBrowserFolderIntent, EditorSetAssetBrowserSearchIntent,
-                 EditorSetAssetBrowserFilterIntent, EditorSetAssetBrowserSortIntent,
-                 EditorSetAssetBrowserViewModeIntent, EditorSetAssetBrowserThumbnailSizeIntent,
-                 EditorSetAssetBrowserSourcesOpenIntent, EditorSetAssetBrowserFolderExpandedIntent,
-                 EditorSetAssetBrowserAssetExpandedIntent, EditorSelectAssetBrowserAssetIntent,
-                 EditorSelectAssetBrowserFolderIntent, EditorNewAssetBrowserFolderIntent,
-                 EditorBeginAssetBrowserFolderRenameIntent,
-                 EditorSetAssetBrowserFolderRenameDraftIntent,
-                 EditorCommitAssetBrowserFolderRenameIntent,
-                 EditorCancelAssetBrowserFolderRenameIntent, EditorTrashAssetBrowserFolderIntent,
-                 EditorSetAssetBrowserSourceScrollIntent,
-                 EditorSetAssetBrowserContentScrollIntent, EditorSetAssetBrowserSourcesWidthIntent,
-                 EditorSetAssetBrowserOpenMenuIntent, EditorRequestAssetBrowserActionIntent>;
+using AssetBrowserIntent =
+    std::variant<NavigateAssetBrowserBackIntent, NavigateAssetBrowserForwardIntent,
+                 NavigateAssetBrowserFolderIntent, SetAssetBrowserSearchIntent,
+                 SetAssetBrowserFilterIntent, SetAssetBrowserSortIntent,
+                 SetAssetBrowserViewModeIntent, SetAssetBrowserThumbnailSizeIntent,
+                 SetAssetBrowserSourcesOpenIntent, SetAssetBrowserFolderExpandedIntent,
+                 SetAssetBrowserAssetExpandedIntent, SelectAssetBrowserAssetIntent,
+                 SelectAssetBrowserFolderIntent, NewAssetBrowserFolderIntent,
+                 BeginAssetBrowserFolderRenameIntent,
+                 SetAssetBrowserFolderRenameDraftIntent,
+                 CommitAssetBrowserFolderRenameIntent,
+                 CancelAssetBrowserFolderRenameIntent, TrashAssetBrowserFolderIntent,
+                 SetAssetBrowserSourceScrollIntent,
+                 SetAssetBrowserContentScrollIntent, SetAssetBrowserSourcesWidthIntent,
+                 SetAssetBrowserOpenMenuIntent, RequestAssetBrowserActionIntent>;
 
-struct EditorAssetBrowserResult {
-    std::vector<EditorAssetBrowserIntent> intents;
+struct AssetBrowserResult {
+    std::vector<AssetBrowserIntent> intents;
 };
 
-[[nodiscard]] auto DrawEditorAssetBrowser(dgui::DguiCanvas& canvas,
-                                          const dgui::DguiContext& dguiContext,
-                                          const EditorAssetBrowserDesc& desc)
-    -> Result<EditorAssetBrowserResult>;
+[[nodiscard]] auto DrawAssetBrowser(dgui::Canvas& canvas,
+                                          const dgui::Context& dguiContext,
+                                          const AssetBrowserDesc& desc)
+    -> Result<AssetBrowserResult>;
 
 } // namespace duct::editor

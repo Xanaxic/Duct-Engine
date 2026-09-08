@@ -8,13 +8,13 @@
 
 namespace duct::dgui {
 
-struct DguiId {
+struct Id {
     std::string_view value{};
 
     [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return !value.empty(); }
 };
 
-struct DguiInteractionResult {
+struct InteractionResult {
     bool pressed = false;
     bool contextPressed = false;
     bool doublePressed = false;
@@ -26,22 +26,22 @@ struct DguiInteractionResult {
     bool deactivatedAfterEdit = false;
 };
 
-class DguiIdScope final {
+class IdScope final {
   public:
-    DguiIdScope() = default;
-    ~DguiIdScope();
+    IdScope() = default;
+    ~IdScope();
 
-    DguiIdScope(const DguiIdScope&) = delete;
-    auto operator=(const DguiIdScope&) -> DguiIdScope& = delete;
-    DguiIdScope(DguiIdScope&& other) noexcept;
-    auto operator=(DguiIdScope&& other) noexcept -> DguiIdScope&;
+    IdScope(const IdScope&) = delete;
+    auto operator=(const IdScope&) -> IdScope& = delete;
+    IdScope(IdScope&& other) noexcept;
+    auto operator=(IdScope&& other) noexcept -> IdScope&;
 
-    [[nodiscard]] static auto Begin(const DguiContext& context, DguiId id) -> Result<DguiIdScope>;
+    [[nodiscard]] static auto Begin(const Context& context, Id id) -> Result<IdScope>;
     [[nodiscard]] auto End() -> Result<void>;
     [[nodiscard]] auto IsActive() const noexcept -> bool { return active_; }
 
   private:
-    const DguiContext* context_ = nullptr;
+    const Context* context_ = nullptr;
     std::uint64_t scopeId_ = 0;
     bool active_ = false;
 };

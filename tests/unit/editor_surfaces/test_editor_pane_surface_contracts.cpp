@@ -12,69 +12,69 @@ namespace {
 using namespace duct::editor;
 
 constexpr std::array kViewportCells{
-    EditorSceneViewportCellModel{"perspective", "Perspective"},
-    EditorSceneViewportCellModel{"top", "Top"},
-    EditorSceneViewportCellModel{"front", "Front"},
-    EditorSceneViewportCellModel{"side", "Side"},
+    SceneViewportCellModel{"perspective", "Perspective"},
+    SceneViewportCellModel{"top", "Top"},
+    SceneViewportCellModel{"front", "Front"},
+    SceneViewportCellModel{"side", "Side"},
 };
 constexpr std::array<std::string_view, 3> kStats{"144 FPS", "2.84 M tris", "1,126 draws"};
 
 TEST(EditorPaneSurfaceContracts, ToolboxOwnsExpandedAndRailOnlyGeometry) {
-    EditorToolboxSurfaceDesc desc{
+    ToolboxSurfaceDesc desc{
         .contentRect = {{0.0F, 0.0F}, {320.0F, 700.0F}},
-        .model = {.selectedTool = EditorSceneTool::Select,
+        .model = {.selectedTool = SceneTool::Select,
                   .contextDeckOpen = true,
-                  .contextDecks = MakeDefaultEditorSceneContextDeckModels()},
+                  .contextDecks = MakeDefaultSceneContextDeckModels()},
         .uiScale = duct::test::MakeUiLayoutScale(),
     };
-    EXPECT_TRUE(ValidateEditorToolbox(desc).IsOk());
+    EXPECT_TRUE(ValidateToolbox(desc).IsOk());
 
     desc.model.contextDeckOpen = false;
     desc.contentRect.max.x = 40.0F;
-    EXPECT_TRUE(ValidateEditorToolbox(desc).IsOk());
+    EXPECT_TRUE(ValidateToolbox(desc).IsOk());
 
     desc.contentRect.max.x = 32.5F;
-    EXPECT_TRUE(ValidateEditorToolbox(desc).IsOk());
+    EXPECT_TRUE(ValidateToolbox(desc).IsOk());
 
     desc.contentRect.max.x = 31.9F;
-    EXPECT_TRUE(ValidateEditorToolbox(desc).IsOk());
+    EXPECT_TRUE(ValidateToolbox(desc).IsOk());
 
     // An expanded deck can be requested before native docking has materialized its preferred
     // width. The draw path keeps the rail and skips deck controls until this minimum is reached.
     desc.model.contextDeckOpen = true;
-    EXPECT_TRUE(ValidateEditorToolbox(desc).IsOk());
+    EXPECT_TRUE(ValidateToolbox(desc).IsOk());
 
     desc.metrics.minimumContextDeckWidth = 0.0F;
-    EXPECT_TRUE(ValidateEditorToolbox(desc).IsErr());
+    EXPECT_TRUE(ValidateToolbox(desc).IsErr());
 }
 
 TEST(EditorPaneSurfaceContracts, ToolboxRailColumnStaysPutWhenTheContextDeckOpens) {
-    EditorToolboxSurfaceDesc desc{
+    ToolboxSurfaceDesc desc{
         .contentRect = {{12.0F, 8.0F}, {52.0F, 708.0F}},
-        .model = {.selectedTool = EditorSceneTool::Select,
+        .model = {.selectedTool = SceneTool::Select,
                   .contextDeckOpen = false,
-                  .contextDecks = MakeDefaultEditorSceneContextDeckModels()},
+                  .contextDecks = MakeDefaultSceneContextDeckModels()},
         .uiScale = duct::test::MakeUiLayoutScale(),
     };
-    const auto collapsedRail = EditorToolboxToolRailRect(desc);
+    const auto collapsedRail = ToolboxToolRailRect(desc);
     EXPECT_FLOAT_EQ(collapsedRail.min.x, 12.0F);
     EXPECT_FLOAT_EQ(collapsedRail.max.x, 52.0F);
 
     desc.model.contextDeckOpen = true;
     desc.contentRect.max.x = 332.0F;
-    const auto expandedRail = EditorToolboxToolRailRect(desc);
+    const auto expandedRail = ToolboxToolRailRect(desc);
     EXPECT_FLOAT_EQ(expandedRail.min.x, collapsedRail.min.x);
     EXPECT_FLOAT_EQ(expandedRail.max.x, collapsedRail.max.x);
-    EXPECT_FLOAT_EQ(EditorToolboxContextDeckRect(desc).min.x, expandedRail.max.x);
+    EXPECT_FLOAT_EQ(ToolboxContextDeckRect(desc).min.x, expandedRail.max.x);
 
     desc.uiScale = duct::test::MakeUiLayoutScale(duct::ui_runtime::UiUserScale::Percent150);
-    const auto scaledRail = EditorToolboxToolRailRect(desc);
+    const auto scaledRail = ToolboxToolRailRect(desc);
     EXPECT_FLOAT_EQ(scaledRail.min.x, 12.0F);
     EXPECT_FLOAT_EQ(scaledRail.max.x, 72.0F);
 }
 
 TEST(EditorPaneSurfaceContracts, ViewportDerivesItsLayoutFromThePaneContentRect) {
-    EditorSceneViewportPaneDesc desc{
+    SceneViewportPaneDesc desc{
         .contentRect = {{100.0F, 80.0F}, {1100.0F, 700.0F}},
         .model = {.cells = kViewportCells,
                   .activeCellId = "perspective",
@@ -83,15 +83,15 @@ TEST(EditorPaneSurfaceContracts, ViewportDerivesItsLayoutFromThePaneContentRect)
                   .coordinateSummary = "OBJECT · WORLD"},
         .uiScale = duct::test::MakeUiLayoutScale(),
     };
-    EXPECT_TRUE(ValidateEditorSceneViewportPane(desc).IsOk());
+    EXPECT_TRUE(ValidateSceneViewportPane(desc).IsOk());
 
-    desc.model.layoutMode = EditorSceneViewportLayoutMode::Quad;
-    EXPECT_TRUE(ValidateEditorSceneViewportPane(desc).IsOk());
+    desc.model.layoutMode = SceneViewportLayoutMode::Quad;
+    EXPECT_TRUE(ValidateSceneViewportPane(desc).IsOk());
 
-    desc.texture = EditorSceneViewportTextureSlot{
-        .state = EditorSceneViewportTextureState::Valid,
+    desc.texture = SceneViewportTextureSlot{
+        .state = SceneViewportTextureState::Valid,
     };
-    EXPECT_TRUE(ValidateEditorSceneViewportPane(desc).IsErr());
+    EXPECT_TRUE(ValidateSceneViewportPane(desc).IsErr());
 }
 
 } // namespace

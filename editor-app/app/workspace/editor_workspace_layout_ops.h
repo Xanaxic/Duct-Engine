@@ -9,131 +9,131 @@
 
 namespace duct::editor {
 
-class EditorWorkspaceNodeRemap final {
+class WorkspaceNodeRemap final {
   public:
-    [[nodiscard]] auto Resolve(EditorWorkspaceNodeId sourceNodeId) const
-        -> Result<EditorWorkspaceNodeId>;
+    [[nodiscard]] auto Resolve(WorkspaceNodeId sourceNodeId) const
+        -> Result<WorkspaceNodeId>;
 
   private:
-    explicit EditorWorkspaceNodeRemap(std::vector<EditorWorkspaceNodeId> normalizedNodeIds);
+    explicit WorkspaceNodeRemap(std::vector<WorkspaceNodeId> normalizedNodeIds);
 
-    std::vector<EditorWorkspaceNodeId> normalizedNodeIds_;
+    std::vector<WorkspaceNodeId> normalizedNodeIds_;
 
     friend auto
-    NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout,
-                                   std::span<const EditorWorkspaceNodeId> productRoots,
-                                   std::span<const EditorWorkspaceNodeId> discardedEmptyPaneTrees)
-        -> Result<EditorWorkspaceNodeRemap>;
+    NormalizeWorkspaceLayout(WorkspaceLayout& layout,
+                                   std::span<const WorkspaceNodeId> productRoots,
+                                   std::span<const WorkspaceNodeId> discardedEmptyPaneTrees)
+        -> Result<WorkspaceNodeRemap>;
 };
 
-struct EditorWorkspacePaneTabSplit {
-    EditorWorkspaceNodeId paneGroup{};
-    EditorWorkspaceNodeId split{};
+struct WorkspacePaneTabSplit {
+    WorkspaceNodeId paneGroup{};
+    WorkspaceNodeId split{};
 };
 
-struct EditorWorkspaceRootChange {
-    EditorWorkspaceNodeId previousRoot{};
-    std::optional<EditorWorkspaceNodeId> replacementRoot{};
+struct WorkspaceRootChange {
+    WorkspaceNodeId previousRoot{};
+    std::optional<WorkspaceNodeId> replacementRoot{};
 };
 
-struct EditorWorkspacePaneTabParentSplit {
-    EditorWorkspaceNodeId siblingNode;
-    EditorWorkspaceSplitAxis axis = EditorWorkspaceSplitAxis::LeftRight;
-    EditorWorkspaceSplitPlacement placement = EditorWorkspaceSplitPlacement::After;
+struct WorkspacePaneTabParentSplit {
+    WorkspaceNodeId siblingNode;
+    WorkspaceSplitAxis axis = WorkspaceSplitAxis::LeftRight;
+    WorkspaceSplitPlacement placement = WorkspaceSplitPlacement::After;
     float firstChildRatio = 0.5F;
 };
 
-struct EditorWorkspacePaneTabRemoval {
-    EditorWorkspaceNodeId sourceGroup{};
+struct WorkspacePaneTabRemoval {
+    WorkspaceNodeId sourceGroup{};
     std::size_t sourceIndex = 0;
-    std::optional<EditorWorkspacePaneTabParentSplit> parentSplit{};
+    std::optional<WorkspacePaneTabParentSplit> parentSplit{};
 };
 
-struct EditorWorkspacePaneSplit {
-    EditorWorkspaceNodeId paneGroup{};
-    EditorWorkspaceNodeId split{};
-    std::optional<EditorWorkspaceRootChange> vacatedRoot{};
-    std::optional<EditorWorkspaceRootChange> occupiedRoot{};
+struct WorkspacePaneSplit {
+    WorkspaceNodeId paneGroup{};
+    WorkspaceNodeId split{};
+    std::optional<WorkspaceRootChange> vacatedRoot{};
+    std::optional<WorkspaceRootChange> occupiedRoot{};
 };
 
 // Product roots remain disjoint container boundaries while empty nodes are removed and unrelated
 // same-axis branches inside each container are canonicalized. A caller may explicitly identify an
 // emptied Pane tree that this transaction detached; every other orphan remains invalid.
 [[nodiscard]] auto
-NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout,
-                               std::span<const EditorWorkspaceNodeId> productRoots,
-                               std::span<const EditorWorkspaceNodeId> discardedEmptyPaneTrees = {})
-    -> Result<EditorWorkspaceNodeRemap>;
+NormalizeWorkspaceLayout(WorkspaceLayout& layout,
+                               std::span<const WorkspaceNodeId> productRoots,
+                               std::span<const WorkspaceNodeId> discardedEmptyPaneTrees = {})
+    -> Result<WorkspaceNodeRemap>;
 
-[[nodiscard]] auto EditorWorkspaceSubtreeContainsNode(const EditorWorkspaceLayout& layout,
-                                                      EditorWorkspaceNodeId root,
-                                                      EditorWorkspaceNodeId candidate)
+[[nodiscard]] auto WorkspaceSubtreeContainsNode(const WorkspaceLayout& layout,
+                                                      WorkspaceNodeId root,
+                                                      WorkspaceNodeId candidate)
     -> Result<bool>;
 
 // Layout operations apply to a caller-owned candidate. Discard the candidate after an error;
 // structural normalization belongs to the workspace session transaction.
-[[nodiscard]] auto ActivateEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
-                                                  EditorWorkspaceNodeId paneGroup,
-                                                  const EditorPaneStableKey& pane) -> Result<void>;
+[[nodiscard]] auto ActivateWorkspacePaneTab(WorkspaceLayout& layout,
+                                                  WorkspaceNodeId paneGroup,
+                                                  const PaneStableKey& pane) -> Result<void>;
 
-[[nodiscard]] auto RemoveEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
-                                                EditorWorkspaceNodeId paneGroup,
-                                                const EditorPaneStableKey& pane)
-    -> Result<EditorWorkspacePaneTabRemoval>;
+[[nodiscard]] auto RemoveWorkspacePaneTab(WorkspaceLayout& layout,
+                                                WorkspaceNodeId paneGroup,
+                                                const PaneStableKey& pane)
+    -> Result<WorkspacePaneTabRemoval>;
 
-[[nodiscard]] auto ExtractEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
-                                                 EditorWorkspaceNodeId sourceGroup,
-                                                 const EditorPaneStableKey& pane)
-    -> Result<EditorWorkspaceNodeId>;
+[[nodiscard]] auto ExtractWorkspacePaneTab(WorkspaceLayout& layout,
+                                                 WorkspaceNodeId sourceGroup,
+                                                 const PaneStableKey& pane)
+    -> Result<WorkspaceNodeId>;
 
-[[nodiscard]] auto ExtractEditorWorkspacePaneGroup(EditorWorkspaceLayout& layout,
-                                                   EditorWorkspaceNodeId sourceGroup)
-    -> Result<EditorWorkspaceNodeId>;
+[[nodiscard]] auto ExtractWorkspacePaneGroup(WorkspaceLayout& layout,
+                                                   WorkspaceNodeId sourceGroup)
+    -> Result<WorkspaceNodeId>;
 
-[[nodiscard]] auto InsertEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
-                                                EditorWorkspaceNodeId paneGroup,
-                                                const EditorPaneStableKey& pane,
+[[nodiscard]] auto InsertWorkspacePaneTab(WorkspaceLayout& layout,
+                                                WorkspaceNodeId paneGroup,
+                                                const PaneStableKey& pane,
                                                 std::size_t destinationIndex) -> Result<void>;
 
 [[nodiscard]] auto
-SplitEditorWorkspacePane(EditorWorkspaceLayout& layout, const EditorPaneStableKey& pane,
-                         EditorWorkspaceNodeId targetNode, EditorWorkspaceSplitAxis axis,
-                         EditorWorkspaceSplitPlacement placement, float firstChildRatio)
-    -> Result<EditorWorkspacePaneSplit>;
+SplitWorkspacePane(WorkspaceLayout& layout, const PaneStableKey& pane,
+                         WorkspaceNodeId targetNode, WorkspaceSplitAxis axis,
+                         WorkspaceSplitPlacement placement, float firstChildRatio)
+    -> Result<WorkspacePaneSplit>;
 
-[[nodiscard]] auto ClearEditorWorkspacePaneTree(EditorWorkspaceLayout& layout,
-                                                EditorWorkspaceNodeId root) -> Result<void>;
+[[nodiscard]] auto ClearWorkspacePaneTree(WorkspaceLayout& layout,
+                                                WorkspaceNodeId root) -> Result<void>;
 
-[[nodiscard]] auto MoveEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
-                                              EditorWorkspaceNodeId paneGroup,
-                                              const EditorPaneStableKey& pane,
+[[nodiscard]] auto MoveWorkspacePaneTab(WorkspaceLayout& layout,
+                                              WorkspaceNodeId paneGroup,
+                                              const PaneStableKey& pane,
                                               std::size_t destinationIndex) -> Result<void>;
 
-[[nodiscard]] auto TransferEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
-                                                  EditorWorkspaceNodeId sourceGroup,
-                                                  EditorWorkspaceNodeId destinationGroup,
-                                                  const EditorPaneStableKey& pane,
+[[nodiscard]] auto TransferWorkspacePaneTab(WorkspaceLayout& layout,
+                                                  WorkspaceNodeId sourceGroup,
+                                                  WorkspaceNodeId destinationGroup,
+                                                  const PaneStableKey& pane,
                                                   std::size_t destinationIndex) -> Result<void>;
 
-[[nodiscard]] auto MergeEditorWorkspacePaneGroups(EditorWorkspaceLayout& layout,
-                                                  EditorWorkspaceNodeId sourceGroup,
-                                                  EditorWorkspaceNodeId destinationGroup,
+[[nodiscard]] auto MergeWorkspacePaneGroups(WorkspaceLayout& layout,
+                                                  WorkspaceNodeId sourceGroup,
+                                                  WorkspaceNodeId destinationGroup,
                                                   std::size_t destinationIndex) -> Result<void>;
 
-[[nodiscard]] auto SetEditorWorkspaceSplitRatio(EditorWorkspaceLayout& layout,
-                                                EditorWorkspaceNodeId splitNode, float ratio)
+[[nodiscard]] auto SetWorkspaceSplitRatio(WorkspaceLayout& layout,
+                                                WorkspaceNodeId splitNode, float ratio)
     -> Result<void>;
 
 [[nodiscard]] auto
-SplitEditorWorkspacePaneTab(EditorWorkspaceLayout& layout, EditorWorkspaceNodeId sourceGroup,
-                            const EditorPaneStableKey& pane, EditorWorkspaceNodeId targetNode,
-                            EditorWorkspaceSplitAxis axis, EditorWorkspaceSplitPlacement placement,
-                            float firstChildRatio) -> Result<EditorWorkspacePaneTabSplit>;
+SplitWorkspacePaneTab(WorkspaceLayout& layout, WorkspaceNodeId sourceGroup,
+                            const PaneStableKey& pane, WorkspaceNodeId targetNode,
+                            WorkspaceSplitAxis axis, WorkspaceSplitPlacement placement,
+                            float firstChildRatio) -> Result<WorkspacePaneTabSplit>;
 
 [[nodiscard]] auto
-SplitEditorWorkspacePaneGroup(EditorWorkspaceLayout& layout, EditorWorkspaceNodeId sourceGroup,
-                              EditorWorkspaceNodeId targetNode, EditorWorkspaceSplitAxis axis,
-                              EditorWorkspaceSplitPlacement placement, float firstChildRatio)
-    -> Result<EditorWorkspacePaneSplit>;
+SplitWorkspacePaneGroup(WorkspaceLayout& layout, WorkspaceNodeId sourceGroup,
+                              WorkspaceNodeId targetNode, WorkspaceSplitAxis axis,
+                              WorkspaceSplitPlacement placement, float firstChildRatio)
+    -> Result<WorkspacePaneSplit>;
 
 } // namespace duct::editor

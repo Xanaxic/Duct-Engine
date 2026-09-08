@@ -7,19 +7,19 @@
 
 namespace duct::editor {
 
-struct EditorPaneStableKey {
+struct PaneStableKey {
     std::string value{};
 
-    friend auto operator==(const EditorPaneStableKey&, const EditorPaneStableKey&)
+    friend auto operator==(const PaneStableKey&, const PaneStableKey&)
         -> bool = default;
 };
 
-enum class EditorPaneCategory : std::uint8_t {
+enum class PaneCategory : std::uint8_t {
     Utility,
     Panel,
 };
 
-enum class EditorPaneCapabilities : std::uint8_t {
+enum class PaneCapabilities : std::uint8_t {
     None = 0,
     Close = 1U << 0U,
     Tab = 1U << 1U,
@@ -27,10 +27,10 @@ enum class EditorPaneCapabilities : std::uint8_t {
     Float = 1U << 3U,
 };
 
-[[nodiscard]] constexpr auto operator|(EditorPaneCapabilities lhs,
-                                       EditorPaneCapabilities rhs) noexcept
-    -> EditorPaneCapabilities {
-    return static_cast<EditorPaneCapabilities>(static_cast<std::uint8_t>(lhs) |
+[[nodiscard]] constexpr auto operator|(PaneCapabilities lhs,
+                                       PaneCapabilities rhs) noexcept
+    -> PaneCapabilities {
+    return static_cast<PaneCapabilities>(static_cast<std::uint8_t>(lhs) |
                                                static_cast<std::uint8_t>(rhs));
 }
 

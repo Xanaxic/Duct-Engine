@@ -72,24 +72,24 @@ void WriteTextFile(const std::filesystem::path& path, std::string_view text) {
     output << text;
 }
 
-auto WorkspaceUserExitResult() -> duct::Result<duct::editor::EditorWorkspaceRunOutcome> {
-    return duct::Result<duct::editor::EditorWorkspaceRunOutcome>::Ok(
-        duct::editor::EditorWorkspaceUserExit{});
+auto WorkspaceUserExitResult() -> duct::Result<duct::editor::WorkspaceRunOutcome> {
+    return duct::Result<duct::editor::WorkspaceRunOutcome>::Ok(
+        duct::editor::WorkspaceUserExit{});
 }
 
 auto CreateHeadlessStartupSession(std::vector<duct::app::StartupGateSpec> productPlan,
-                                  duct::editor::EditorStartupLaunchSource launchSource)
-    -> duct::Result<duct::editor::EditorStartupSession> {
-    const duct::editor::detail::EditorStartupPresentationFactory unavailablePresentation =
+                                  duct::editor::StartupLaunchSource launchSource)
+    -> duct::Result<duct::editor::StartupSession> {
+    const duct::editor::detail::StartupPresentationFactory unavailablePresentation =
         [](duct::startup_presentation::StartupSplashSpec,
            duct::startup_presentation::StartupSplashSnapshot,
            std::shared_ptr<duct::startup_presentation::IStartupWindowEventSink>)
-        -> duct::Result<std::unique_ptr<duct::editor::detail::IEditorStartupPresentation>> {
-        return duct::Result<std::unique_ptr<duct::editor::detail::IEditorStartupPresentation>>::Err(
+        -> duct::Result<std::unique_ptr<duct::editor::detail::IStartupPresentation>> {
+        return duct::Result<std::unique_ptr<duct::editor::detail::IStartupPresentation>>::Err(
             duct::ErrorCode::InvalidState, "test intentionally runs the startup session headless",
             duct::ErrorSubsystem::Platform);
     };
-    return duct::editor::detail::EditorStartupSessionFactory::CreateWithFactory(
+    return duct::editor::detail::StartupSessionFactory::CreateWithFactory(
         std::move(productPlan), duct::startup_presentation::StartupSplashSpec{}, launchSource,
         unavailablePresentation);
 }
@@ -101,7 +101,7 @@ struct BootstrapPresentationState final {
 };
 
 class BootstrapRecordingPresentation final
-    : public duct::editor::detail::IEditorStartupPresentation {
+    : public duct::editor::detail::IStartupPresentation {
   public:
     explicit BootstrapRecordingPresentation(std::shared_ptr<BootstrapPresentationState> state)
         : state_(std::move(state)) {}
@@ -122,64 +122,64 @@ class BootstrapRecordingPresentation final
 };
 
 auto CreateRecordingStartupSession(std::vector<duct::app::StartupGateSpec> productPlan,
-                                   duct::editor::EditorStartupLaunchSource launchSource,
+                                   duct::editor::StartupLaunchSource launchSource,
                                    const std::shared_ptr<BootstrapPresentationState>& state)
-    -> duct::Result<duct::editor::EditorStartupSession> {
-    const duct::editor::detail::EditorStartupPresentationFactory recordingPresentation =
+    -> duct::Result<duct::editor::StartupSession> {
+    const duct::editor::detail::StartupPresentationFactory recordingPresentation =
         [state](duct::startup_presentation::StartupSplashSpec,
                 duct::startup_presentation::StartupSplashSnapshot initialSnapshot,
                 std::shared_ptr<duct::startup_presentation::IStartupWindowEventSink>)
-        -> duct::Result<std::unique_ptr<duct::editor::detail::IEditorStartupPresentation>> {
+        -> duct::Result<std::unique_ptr<duct::editor::detail::IStartupPresentation>> {
         state->initialSnapshot.emplace(std::move(initialSnapshot));
-        std::unique_ptr<duct::editor::detail::IEditorStartupPresentation> presentation =
+        std::unique_ptr<duct::editor::detail::IStartupPresentation> presentation =
             std::make_unique<BootstrapRecordingPresentation>(state);
-        return duct::Result<std::unique_ptr<duct::editor::detail::IEditorStartupPresentation>>::Ok(
+        return duct::Result<std::unique_ptr<duct::editor::detail::IStartupPresentation>>::Ok(
             std::move(presentation));
     };
-    return duct::editor::detail::EditorStartupSessionFactory::CreateWithFactory(
+    return duct::editor::detail::StartupSessionFactory::CreateWithFactory(
         std::move(productPlan), duct::startup_presentation::StartupSplashSpec{}, launchSource,
         recordingPresentation);
 }
 
-auto WorkspaceStartupFailureResult(const duct::editor::EditorLaunchDesc& desc,
+auto WorkspaceStartupFailureResult(const duct::editor::WorkspaceLaunchDesc& desc,
                                    std::size_t applicationGateIndex, duct::Error failure)
-    -> duct::Result<duct::editor::EditorWorkspaceRunOutcome> {
+    -> duct::Result<duct::editor::WorkspaceRunOutcome> {
     if (desc.startupTransaction == nullptr) {
-        return duct::Result<duct::editor::EditorWorkspaceRunOutcome>::Err(
+        return duct::Result<duct::editor::WorkspaceRunOutcome>::Err(
             duct::ErrorCode::InvalidState, "startup transaction was not handed to RunEditor",
             duct::ErrorSubsystem::Editor);
     }
     const auto gates = duct::app::ApplicationCreateStartupGates();
     if (applicationGateIndex >= gates.size()) {
-        return duct::Result<duct::editor::EditorWorkspaceRunOutcome>::Err(
+        return duct::Result<duct::editor::WorkspaceRunOutcome>::Err(
             duct::ErrorCode::InvalidData, "startup failure gate index is invalid",
             duct::ErrorSubsystem::Editor);
     }
     auto writerResult = desc.startupTransaction->CreateGateWriter(gates);
     if (writerResult.IsErr()) {
-        return duct::Result<duct::editor::EditorWorkspaceRunOutcome>::Err(
+        return duct::Result<duct::editor::WorkspaceRunOutcome>::Err(
             std::move(writerResult).TakeError());
     }
     auto writer = std::move(writerResult).Unwrap();
     for (std::size_t index = 0; index < applicationGateIndex; ++index) {
         auto begin = writer.BeginGate(gates[index].id);
         if (begin.IsErr()) {
-            return duct::Result<duct::editor::EditorWorkspaceRunOutcome>::Err(
+            return duct::Result<duct::editor::WorkspaceRunOutcome>::Err(
                 std::move(begin).TakeError());
         }
         auto complete = writer.CompleteGate();
         if (complete.IsErr()) {
-            return duct::Result<duct::editor::EditorWorkspaceRunOutcome>::Err(
+            return duct::Result<duct::editor::WorkspaceRunOutcome>::Err(
                 std::move(complete).TakeError());
         }
     }
     auto begin = writer.BeginGate(gates[applicationGateIndex].id);
     if (begin.IsErr()) {
-        return duct::Result<duct::editor::EditorWorkspaceRunOutcome>::Err(
+        return duct::Result<duct::editor::WorkspaceRunOutcome>::Err(
             std::move(begin).TakeError());
     }
-    return duct::Result<duct::editor::EditorWorkspaceRunOutcome>::Ok(
-        duct::editor::EditorWorkspaceStartupFailed{
+    return duct::Result<duct::editor::WorkspaceRunOutcome>::Ok(
+        duct::editor::WorkspaceStartupFailed{
             .gateId = gates[applicationGateIndex].id,
             .failure = std::move(failure),
         });
@@ -194,20 +194,20 @@ TEST(EditorProductResourceRoot, ResolvesDefaultProductConfigBeforeApplicationHan
     WriteTextFile(configPath, "[resources]\n"
                               "engine_resource_dir = \"../resources/engine\"\n");
 
-    auto result = duct::editor::ResolveEditorProductResourceRoot(std::nullopt, configPath);
+    auto result = duct::editor::ResolveProductResourceRoot(std::nullopt, configPath);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_EQ(result.Unwrap(), std::filesystem::weakly_canonical(resourceRoot));
 }
 
 TEST(EditorBootstrap, NoProjectOpensProjectManager) {
-    const duct::editor::EditorBootstrapDesc desc{};
+    const duct::editor::BootstrapDesc desc{};
 
-    auto result = duct::editor::ResolveEditorBootstrap(desc);
+    auto result = duct::editor::ResolveBootstrap(desc);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& plan = result.Unwrap();
-    EXPECT_EQ(plan.mode, duct::editor::EditorBootstrapMode::ProjectManager);
+    EXPECT_EQ(plan.mode, duct::editor::BootstrapMode::ProjectManager);
     EXPECT_FALSE(plan.workspaceCandidate.has_value());
     EXPECT_FALSE(plan.managerStartupError.has_value());
 }
@@ -216,34 +216,34 @@ TEST(EditorBootstrap, ValidProjectLaunchesWorkspace) {
     auto temp = duct::tests::TempDir::Create("editor_bootstrap_valid_project").Unwrap();
     const auto projectPath = CreateValidProject(temp);
 
-    duct::editor::EditorBootstrapDesc desc;
+    duct::editor::BootstrapDesc desc;
     desc.projectPath = projectPath;
 
-    auto result = duct::editor::ResolveEditorBootstrap(desc);
+    auto result = duct::editor::ResolveBootstrap(desc);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& plan = result.Unwrap();
-    EXPECT_EQ(plan.mode, duct::editor::EditorBootstrapMode::Workspace);
+    EXPECT_EQ(plan.mode, duct::editor::BootstrapMode::Workspace);
     ASSERT_TRUE(plan.workspaceCandidate.has_value());
     EXPECT_EQ(plan.workspaceCandidate->projectPath, projectPath);
     EXPECT_FALSE(plan.workspaceCandidate->expectedProjectId.has_value());
     EXPECT_FALSE(plan.workspaceCandidate->projectManagerOrigin.has_value());
     EXPECT_EQ(plan.workspaceCandidate->startupLaunchSource,
-              duct::editor::EditorStartupLaunchSource::CommandLine);
+              duct::editor::StartupLaunchSource::CommandLine);
 }
 
 TEST(EditorBootstrap, MissingProjectRemainsUnvalidatedUntilWorkspaceCoordinator) {
     auto temp = duct::tests::TempDir::Create("editor_bootstrap_invalid_project").Unwrap();
     const auto missingPath = temp.Subpath("missing.ductproj");
 
-    duct::editor::EditorBootstrapDesc desc;
+    duct::editor::BootstrapDesc desc;
     desc.projectPath = missingPath;
 
-    auto result = duct::editor::ResolveEditorBootstrap(desc);
+    auto result = duct::editor::ResolveBootstrap(desc);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& plan = result.Unwrap();
-    EXPECT_EQ(plan.mode, duct::editor::EditorBootstrapMode::Workspace);
+    EXPECT_EQ(plan.mode, duct::editor::BootstrapMode::Workspace);
     ASSERT_TRUE(plan.workspaceCandidate.has_value());
     EXPECT_EQ(plan.workspaceCandidate->projectPath, missingPath);
     EXPECT_FALSE(plan.managerStartupError.has_value());
@@ -252,13 +252,13 @@ TEST(EditorBootstrap, MissingProjectRemainsUnvalidatedUntilWorkspaceCoordinator)
 TEST(EditorBootstrapCoordinator, CliPublishesValidatedManifestNameThroughStartupSession) {
     auto temp = duct::tests::TempDir::Create("editor_bootstrap_cli_startup_session").Unwrap();
     const auto projectPath = CreateValidProject(temp);
-    duct::editor::EditorBootstrapDesc desc;
+    duct::editor::BootstrapDesc desc;
     desc.projectPath = projectPath;
     auto presentationState = std::make_shared<BootstrapPresentationState>();
-    std::optional<duct::editor::EditorStartupLaunchSource> launchSource;
+    std::optional<duct::editor::StartupLaunchSource> launchSource;
     int managerCalls = 0;
     int workspaceCalls = 0;
-    duct::editor::detail::EditorBootstrapOperations operations{
+    duct::editor::detail::BootstrapOperations operations{
         .runProjectManager =
             [&](const auto&) {
                 ++managerCalls;
@@ -266,12 +266,12 @@ TEST(EditorBootstrapCoordinator, CliPublishesValidatedManifestNameThroughStartup
                     duct::editor::ProjectManagerUserExit{});
             },
         .runEditor =
-            [&](const duct::editor::EditorLaunchDesc& editorDesc) {
+            [&](const duct::editor::WorkspaceLaunchDesc& editorDesc) {
                 ++workspaceCalls;
                 EXPECT_NE(editorDesc.startupTransaction, nullptr);
                 EXPECT_TRUE(presentationState->initialSnapshot.has_value());
                 if (!presentationState->initialSnapshot.has_value()) {
-                    return duct::Result<duct::editor::EditorWorkspaceRunOutcome>::Err(
+                    return duct::Result<duct::editor::WorkspaceRunOutcome>::Err(
                         duct::ErrorCode::InvalidState,
                         "startup session did not produce its bootstrap snapshot",
                         duct::ErrorSubsystem::Editor);
@@ -279,7 +279,7 @@ TEST(EditorBootstrapCoordinator, CliPublishesValidatedManifestNameThroughStartup
                 EXPECT_EQ(presentationState->initialSnapshot->action, "STARTING EDITOR");
                 EXPECT_EQ(presentationState->updates.size(), 3U);
                 if (presentationState->updates.size() != 3U) {
-                    return duct::Result<duct::editor::EditorWorkspaceRunOutcome>::Err(
+                    return duct::Result<duct::editor::WorkspaceRunOutcome>::Err(
                         duct::ErrorCode::InvalidState,
                         "startup session did not publish validation completion",
                         duct::ErrorSubsystem::Editor);
@@ -294,20 +294,20 @@ TEST(EditorBootstrapCoordinator, CliPublishesValidatedManifestNameThroughStartup
             },
         .createStartupSession =
             [&](std::vector<duct::app::StartupGateSpec> productPlan,
-                duct::editor::EditorStartupLaunchSource source) {
+                duct::editor::StartupLaunchSource source) {
                 launchSource = source;
                 return CreateRecordingStartupSession(std::move(productPlan), source,
                                                      presentationState);
             },
     };
 
-    auto result = duct::editor::detail::RunEditorBootstrapCoordinator(desc, operations);
+    auto result = duct::editor::detail::RunBootstrapCoordinator(desc, operations);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_EQ(managerCalls, 0);
     EXPECT_EQ(workspaceCalls, 1);
     ASSERT_TRUE(launchSource.has_value());
-    EXPECT_EQ(*launchSource, duct::editor::EditorStartupLaunchSource::CommandLine);
+    EXPECT_EQ(*launchSource, duct::editor::StartupLaunchSource::CommandLine);
 }
 
 TEST(EditorBootstrapCoordinator, StartupCancellationAbortsAndExitsWithoutOpeningWorkspace) {
@@ -318,9 +318,9 @@ TEST(EditorBootstrapCoordinator, StartupCancellationAbortsAndExitsWithoutOpening
     int managerCalls = 0;
     int workspaceCalls = 0;
 
-    duct::editor::EditorBootstrapDesc desc;
+    duct::editor::BootstrapDesc desc;
     desc.projectPath = projectPath;
-    duct::editor::detail::EditorBootstrapOperations operations{
+    duct::editor::detail::BootstrapOperations operations{
         .runProjectManager =
             [&](const auto&) {
                 ++managerCalls;
@@ -333,22 +333,22 @@ TEST(EditorBootstrapCoordinator, StartupCancellationAbortsAndExitsWithoutOpening
                 return WorkspaceUserExitResult();
             },
         .createStartupSession = [&](std::vector<duct::app::StartupGateSpec> productPlan,
-                                    duct::editor::EditorStartupLaunchSource source)
-            -> duct::Result<duct::editor::EditorStartupSession> {
+                                    duct::editor::StartupLaunchSource source)
+            -> duct::Result<duct::editor::StartupSession> {
             auto created =
                 CreateRecordingStartupSession(std::move(productPlan), source, presentationState);
             if (created.IsErr()) {
-                return duct::Result<duct::editor::EditorStartupSession>::Err(
+                return duct::Result<duct::editor::StartupSession>::Err(
                     std::move(created).TakeError());
             }
             auto session = std::move(created).Unwrap();
             transaction = session.ShareTransaction();
             transaction->RequestUserQuit();
-            return duct::Result<duct::editor::EditorStartupSession>::Ok(std::move(session));
+            return duct::Result<duct::editor::StartupSession>::Ok(std::move(session));
         },
     };
 
-    auto result = duct::editor::detail::RunEditorBootstrapCoordinator(desc, operations);
+    auto result = duct::editor::detail::RunBootstrapCoordinator(desc, operations);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     ASSERT_NE(transaction, nullptr);
@@ -367,15 +367,15 @@ TEST(EditorBootstrapCoordinator, CorruptedCliProjectReturnsToManagerWithoutFakeR
         file << "[project\n";
     }
 
-    duct::editor::EditorBootstrapDesc desc;
+    duct::editor::BootstrapDesc desc;
     const auto projectPathText = projectPath.string();
     desc.projectPath = projectPath;
 
     int managerCalls = 0;
     int workspaceCalls = 0;
     auto presentationState = std::make_shared<BootstrapPresentationState>();
-    duct::editor::detail::EditorBootstrapOperations operations{
-        .runProjectManager = [&](const duct::editor::EditorProjectManagerLaunchDesc& managerDesc)
+    duct::editor::detail::BootstrapOperations operations{
+        .runProjectManager = [&](const duct::editor::ProjectManagerLaunchDesc& managerDesc)
             -> duct::Result<duct::editor::ProjectManagerRunResult> {
             ++managerCalls;
             EXPECT_TRUE(managerDesc.startupError.has_value());
@@ -397,13 +397,13 @@ TEST(EditorBootstrapCoordinator, CorruptedCliProjectReturnsToManagerWithoutFakeR
             },
         .createStartupSession =
             [presentationState](std::vector<duct::app::StartupGateSpec> productPlan,
-                                duct::editor::EditorStartupLaunchSource launchSource) {
+                                duct::editor::StartupLaunchSource launchSource) {
                 return CreateRecordingStartupSession(std::move(productPlan), launchSource,
                                                      presentationState);
             },
     };
 
-    auto result = duct::editor::detail::RunEditorBootstrapCoordinator(desc, operations);
+    auto result = duct::editor::detail::RunBootstrapCoordinator(desc, operations);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_EQ(managerCalls, 1);
@@ -420,15 +420,15 @@ TEST(EditorBootstrapCoordinator, CorruptedCliProjectReturnsToManagerWithoutFakeR
 }
 
 TEST(EditorBootstrap, ReleaseVisualPreviewUsesTypedStartupError) {
-    duct::editor::EditorBootstrapDesc desc;
+    duct::editor::BootstrapDesc desc;
     desc.pmVisualPreview = true;
-    desc.buildKind = duct::editor::EditorBuildKind::Release;
+    desc.buildKind = duct::editor::BuildKind::Release;
 
-    auto result = duct::editor::ResolveEditorBootstrap(desc);
+    auto result = duct::editor::ResolveBootstrap(desc);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& plan = result.Unwrap();
-    EXPECT_EQ(plan.mode, duct::editor::EditorBootstrapMode::ProjectManager);
+    EXPECT_EQ(plan.mode, duct::editor::BootstrapMode::ProjectManager);
     ASSERT_TRUE(plan.managerStartupError.has_value());
     EXPECT_EQ(plan.managerStartupError->summary,
               "Visual preview is unavailable in release editor builds.");
@@ -436,99 +436,99 @@ TEST(EditorBootstrap, ReleaseVisualPreviewUsesTypedStartupError) {
 }
 
 TEST(EditorBootstrap, ConsoleVisualReviewRequiresDirectDevelopmentWorkspace) {
-    duct::editor::EditorBootstrapDesc desc;
+    duct::editor::BootstrapDesc desc;
     desc.consoleVisualReview = true;
 
-    auto missingProject = duct::editor::ResolveEditorBootstrap(desc);
+    auto missingProject = duct::editor::ResolveBootstrap(desc);
     ASSERT_TRUE(missingProject.IsErr());
     EXPECT_EQ(missingProject.GetError().Code(), duct::ErrorCode::InvalidData);
 
     desc.projectPath = "ConsoleReview.ductproj";
     desc.pmVisualPreview = true;
-    auto mixedPreviews = duct::editor::ResolveEditorBootstrap(desc);
+    auto mixedPreviews = duct::editor::ResolveBootstrap(desc);
     ASSERT_TRUE(mixedPreviews.IsErr());
     EXPECT_EQ(mixedPreviews.GetError().Code(), duct::ErrorCode::InvalidData);
 
     desc.pmVisualPreview = false;
-    desc.buildKind = duct::editor::EditorBuildKind::Release;
-    auto release = duct::editor::ResolveEditorBootstrap(desc);
+    desc.buildKind = duct::editor::BuildKind::Release;
+    auto release = duct::editor::ResolveBootstrap(desc);
     ASSERT_TRUE(release.IsErr());
     EXPECT_EQ(release.GetError().Code(), duct::ErrorCode::InvalidData);
 
-    desc.buildKind = duct::editor::EditorBuildKind::Development;
-    auto development = duct::editor::ResolveEditorBootstrap(desc);
+    desc.buildKind = duct::editor::BuildKind::Development;
+    auto development = duct::editor::ResolveBootstrap(desc);
     ASSERT_TRUE(development.IsOk()) << development.GetError().Message();
-    EXPECT_EQ(development.Unwrap().mode, duct::editor::EditorBootstrapMode::Workspace);
+    EXPECT_EQ(development.Unwrap().mode, duct::editor::BootstrapMode::Workspace);
 }
 
 TEST(EditorBootstrap, SceneVisualReviewRequiresDirectDevelopmentWorkspace) {
-    duct::editor::EditorBootstrapDesc desc;
+    duct::editor::BootstrapDesc desc;
     desc.sceneVisualReview = true;
 
-    auto missingProject = duct::editor::ResolveEditorBootstrap(desc);
+    auto missingProject = duct::editor::ResolveBootstrap(desc);
     ASSERT_TRUE(missingProject.IsErr());
     EXPECT_EQ(missingProject.GetError().Code(), duct::ErrorCode::InvalidData);
 
     desc.projectPath = "SceneReview.ductproj";
     desc.pmVisualPreview = true;
-    auto mixedPreviews = duct::editor::ResolveEditorBootstrap(desc);
+    auto mixedPreviews = duct::editor::ResolveBootstrap(desc);
     ASSERT_TRUE(mixedPreviews.IsErr());
     EXPECT_EQ(mixedPreviews.GetError().Code(), duct::ErrorCode::InvalidData);
 
     desc.pmVisualPreview = false;
-    desc.buildKind = duct::editor::EditorBuildKind::Release;
-    auto release = duct::editor::ResolveEditorBootstrap(desc);
+    desc.buildKind = duct::editor::BuildKind::Release;
+    auto release = duct::editor::ResolveBootstrap(desc);
     ASSERT_TRUE(release.IsErr());
     EXPECT_EQ(release.GetError().Code(), duct::ErrorCode::InvalidData);
 
-    desc.buildKind = duct::editor::EditorBuildKind::Development;
-    auto development = duct::editor::ResolveEditorBootstrap(desc);
+    desc.buildKind = duct::editor::BuildKind::Development;
+    auto development = duct::editor::ResolveBootstrap(desc);
     ASSERT_TRUE(development.IsOk()) << development.GetError().Message();
-    EXPECT_EQ(development.Unwrap().mode, duct::editor::EditorBootstrapMode::Workspace);
+    EXPECT_EQ(development.Unwrap().mode, duct::editor::BootstrapMode::Workspace);
 }
 
 TEST(EditorBootstrap, AssetBrowserVisualReviewRequiresDirectDevelopmentWorkspace) {
-    duct::editor::EditorBootstrapDesc desc;
+    duct::editor::BootstrapDesc desc;
     desc.assetBrowserVisualReview = true;
 
-    auto missingProject = duct::editor::ResolveEditorBootstrap(desc);
+    auto missingProject = duct::editor::ResolveBootstrap(desc);
     ASSERT_TRUE(missingProject.IsErr());
     EXPECT_EQ(missingProject.GetError().Code(), duct::ErrorCode::InvalidData);
 
     desc.projectPath = "AssetBrowserReview.ductproj";
     desc.pmVisualPreview = true;
-    auto mixedPreviews = duct::editor::ResolveEditorBootstrap(desc);
+    auto mixedPreviews = duct::editor::ResolveBootstrap(desc);
     ASSERT_TRUE(mixedPreviews.IsErr());
     EXPECT_EQ(mixedPreviews.GetError().Code(), duct::ErrorCode::InvalidData);
 
     desc.pmVisualPreview = false;
-    desc.buildKind = duct::editor::EditorBuildKind::Release;
-    auto release = duct::editor::ResolveEditorBootstrap(desc);
+    desc.buildKind = duct::editor::BuildKind::Release;
+    auto release = duct::editor::ResolveBootstrap(desc);
     ASSERT_TRUE(release.IsErr());
     EXPECT_EQ(release.GetError().Code(), duct::ErrorCode::InvalidData);
 
-    desc.buildKind = duct::editor::EditorBuildKind::Development;
-    auto development = duct::editor::ResolveEditorBootstrap(desc);
+    desc.buildKind = duct::editor::BuildKind::Development;
+    auto development = duct::editor::ResolveBootstrap(desc);
     ASSERT_TRUE(development.IsOk()) << development.GetError().Message();
-    EXPECT_EQ(development.Unwrap().mode, duct::editor::EditorBootstrapMode::Workspace);
+    EXPECT_EQ(development.Unwrap().mode, duct::editor::BootstrapMode::Workspace);
 }
 
 TEST(EditorBootstrap, CaptureSyncRequiresProtectedVisualPreview) {
-    duct::editor::EditorBootstrapDesc desc;
+    duct::editor::BootstrapDesc desc;
     desc.pmVisualPreviewCaptureSync = true;
 
-    auto result = duct::editor::ResolveEditorBootstrap(desc);
+    auto result = duct::editor::ResolveBootstrap(desc);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(EditorBootstrap, VisualTargetRequiresCaptureSync) {
-    duct::editor::EditorBootstrapDesc desc;
+    duct::editor::BootstrapDesc desc;
     desc.pmVisualPreview = true;
     desc.pmVisualPreviewTarget = duct::editor::ProjectManagerVisualTarget::ChromeMaximize;
 
-    auto result = duct::editor::ResolveEditorBootstrap(desc);
+    auto result = duct::editor::ResolveBootstrap(desc);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
@@ -618,10 +618,10 @@ TEST(EditorBootstrapCoordinator, RevalidatesManagerSelectionBeforeStartingWorksp
     bool managerReturned = false;
     std::filesystem::path startedWorkspacePath;
     duct::core::ProjectId startedWorkspaceId = duct::core::ProjectId::Null();
-    std::optional<duct::editor::EditorStartupLaunchSource> startupLaunchSource;
+    std::optional<duct::editor::StartupLaunchSource> startupLaunchSource;
     int managerCalls = 0;
     int workspaceCalls = 0;
-    duct::editor::detail::EditorBootstrapOperations operations{
+    duct::editor::detail::BootstrapOperations operations{
         .runProjectManager =
             [&](const auto&) {
                 ++managerCalls;
@@ -635,7 +635,7 @@ TEST(EditorBootstrapCoordinator, RevalidatesManagerSelectionBeforeStartingWorksp
                     });
             },
         .runEditor =
-            [&](const duct::editor::EditorLaunchDesc& desc) {
+            [&](const duct::editor::WorkspaceLaunchDesc& desc) {
                 ++workspaceCalls;
                 EXPECT_TRUE(managerReturned);
                 EXPECT_TRUE(desc.projectPath.has_value());
@@ -647,13 +647,13 @@ TEST(EditorBootstrapCoordinator, RevalidatesManagerSelectionBeforeStartingWorksp
             },
         .createStartupSession =
             [&](std::vector<duct::app::StartupGateSpec> productPlan,
-                duct::editor::EditorStartupLaunchSource source) {
+                duct::editor::StartupLaunchSource source) {
                 startupLaunchSource = source;
                 return CreateHeadlessStartupSession(std::move(productPlan), source);
             },
     };
 
-    auto result = duct::editor::detail::RunEditorBootstrapCoordinator({}, operations);
+    auto result = duct::editor::detail::RunBootstrapCoordinator({}, operations);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_EQ(managerCalls, 1);
@@ -661,7 +661,7 @@ TEST(EditorBootstrapCoordinator, RevalidatesManagerSelectionBeforeStartingWorksp
     EXPECT_EQ(startedWorkspacePath, std::filesystem::weakly_canonical(projectPath));
     EXPECT_EQ(startedWorkspaceId, project.id);
     ASSERT_TRUE(startupLaunchSource.has_value());
-    EXPECT_EQ(*startupLaunchSource, duct::editor::EditorStartupLaunchSource::ProjectManager);
+    EXPECT_EQ(*startupLaunchSource, duct::editor::StartupLaunchSource::ProjectManager);
 }
 
 TEST(EditorBootstrapCoordinator, InvalidatedHandoffReturnsToManagerWithStartupError) {
@@ -670,9 +670,9 @@ TEST(EditorBootstrapCoordinator, InvalidatedHandoffReturnsToManagerWithStartupEr
     const auto project = duct::config::LoadProject(projectPath).Unwrap();
     int managerCalls = 0;
     int workspaceCalls = 0;
-    duct::editor::detail::EditorBootstrapOperations operations{
+    duct::editor::detail::BootstrapOperations operations{
         .runProjectManager =
-            [&](const duct::editor::EditorProjectManagerLaunchDesc& desc) {
+            [&](const duct::editor::ProjectManagerLaunchDesc& desc) {
                 ++managerCalls;
                 if (managerCalls == 1) {
                     EXPECT_FALSE(desc.startupError.has_value());
@@ -708,7 +708,7 @@ TEST(EditorBootstrapCoordinator, InvalidatedHandoffReturnsToManagerWithStartupEr
         .createStartupSession = CreateHeadlessStartupSession,
     };
 
-    auto result = duct::editor::detail::RunEditorBootstrapCoordinator({}, operations);
+    auto result = duct::editor::detail::RunBootstrapCoordinator({}, operations);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_EQ(managerCalls, 2);
@@ -722,9 +722,9 @@ TEST(EditorBootstrapCoordinator, ReplacedManifestIdentityReturnsToOriginalProjec
     const auto second = duct::config::LoadProject(CreateValidProject(secondTemp)).Unwrap();
     int managerCalls = 0;
     int workspaceCalls = 0;
-    duct::editor::detail::EditorBootstrapOperations operations{
+    duct::editor::detail::BootstrapOperations operations{
         .runProjectManager =
-            [&](const duct::editor::EditorProjectManagerLaunchDesc& desc) {
+            [&](const duct::editor::ProjectManagerLaunchDesc& desc) {
                 ++managerCalls;
                 if (managerCalls == 1) {
                     return duct::Result<duct::editor::ProjectManagerRunResult>::Ok(
@@ -752,7 +752,7 @@ TEST(EditorBootstrapCoordinator, ReplacedManifestIdentityReturnsToOriginalProjec
         .createStartupSession = CreateHeadlessStartupSession,
     };
 
-    auto result = duct::editor::detail::RunEditorBootstrapCoordinator({}, operations);
+    auto result = duct::editor::detail::RunBootstrapCoordinator({}, operations);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_EQ(managerCalls, 2);
@@ -763,7 +763,7 @@ TEST(EditorBootstrapCoordinator, WorkspaceFatalErrorPropagatesWithoutManagerFall
     auto temp = duct::tests::TempDir::Create("editor_bootstrap_handoff_workspace_fatal").Unwrap();
     const auto projectPath = CreateValidProject(temp);
     int managerCalls = 0;
-    duct::editor::detail::EditorBootstrapOperations operations{
+    duct::editor::detail::BootstrapOperations operations{
         .runProjectManager =
             [&](const auto&) {
                 ++managerCalls;
@@ -772,14 +772,14 @@ TEST(EditorBootstrapCoordinator, WorkspaceFatalErrorPropagatesWithoutManagerFall
             },
         .runEditor =
             [&](const auto&) {
-                return duct::Result<duct::editor::EditorWorkspaceRunOutcome>::Err(
+                return duct::Result<duct::editor::WorkspaceRunOutcome>::Err(
                     duct::ErrorCode::BackendFailure, "workspace runtime failed",
                     duct::ErrorSubsystem::Editor);
             },
         .createStartupSession = CreateHeadlessStartupSession,
     };
 
-    auto result = duct::editor::detail::RunEditorBootstrapCoordinator({}, operations);
+    auto result = duct::editor::detail::RunBootstrapCoordinator({}, operations);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::BackendFailure);
@@ -797,9 +797,9 @@ TEST(EditorBootstrapCoordinator, WorkspaceStartupFailureReturnsToManagerOnceWith
             .WithContext("workspace startup handoff");
     int managerCalls = 0;
     int workspaceCalls = 0;
-    duct::editor::detail::EditorBootstrapOperations operations{
+    duct::editor::detail::BootstrapOperations operations{
         .runProjectManager =
-            [&](const duct::editor::EditorProjectManagerLaunchDesc& desc) {
+            [&](const duct::editor::ProjectManagerLaunchDesc& desc) {
                 ++managerCalls;
                 if (managerCalls == 1) {
                     EXPECT_FALSE(desc.startupError.has_value());
@@ -835,14 +835,14 @@ TEST(EditorBootstrapCoordinator, WorkspaceStartupFailureReturnsToManagerOnceWith
                     duct::editor::ProjectManagerUserExit{});
             },
         .runEditor =
-            [&](const duct::editor::EditorLaunchDesc& desc) {
+            [&](const duct::editor::WorkspaceLaunchDesc& desc) {
                 ++workspaceCalls;
                 return WorkspaceStartupFailureResult(desc, 0, expectedFailure);
             },
         .createStartupSession = CreateHeadlessStartupSession,
     };
 
-    auto result = duct::editor::detail::RunEditorBootstrapCoordinator({}, operations);
+    auto result = duct::editor::detail::RunBootstrapCoordinator({}, operations);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_EQ(managerCalls, 2);
@@ -853,13 +853,13 @@ TEST(EditorBootstrapCoordinator, CliWorkspaceStartupFailureReturnsWithoutFakeRec
     auto temp = duct::tests::TempDir::Create("editor_bootstrap_cli_startup_failure").Unwrap();
     const auto projectPath = CreateValidProject(temp);
     const auto gateId = duct::app::ApplicationLoadProjectSnapshotGate().id;
-    duct::editor::EditorBootstrapDesc desc;
+    duct::editor::BootstrapDesc desc;
     desc.projectPath = projectPath;
     int managerCalls = 0;
     int workspaceCalls = 0;
-    duct::editor::detail::EditorBootstrapOperations operations{
+    duct::editor::detail::BootstrapOperations operations{
         .runProjectManager =
-            [&](const duct::editor::EditorProjectManagerLaunchDesc& managerDesc) {
+            [&](const duct::editor::ProjectManagerLaunchDesc& managerDesc) {
                 ++managerCalls;
                 EXPECT_TRUE(managerDesc.startupError.has_value());
                 if (managerDesc.startupError.has_value()) {
@@ -871,7 +871,7 @@ TEST(EditorBootstrapCoordinator, CliWorkspaceStartupFailureReturnsWithoutFakeRec
                     duct::editor::ProjectManagerUserExit{});
             },
         .runEditor =
-            [&](const duct::editor::EditorLaunchDesc& editorDesc) {
+            [&](const duct::editor::WorkspaceLaunchDesc& editorDesc) {
                 ++workspaceCalls;
                 return WorkspaceStartupFailureResult(editorDesc, 0,
                                                      duct::Error(duct::ErrorCode::BackendFailure,
@@ -881,7 +881,7 @@ TEST(EditorBootstrapCoordinator, CliWorkspaceStartupFailureReturnsWithoutFakeRec
         .createStartupSession = CreateHeadlessStartupSession,
     };
 
-    auto result = duct::editor::detail::RunEditorBootstrapCoordinator(desc, operations);
+    auto result = duct::editor::detail::RunBootstrapCoordinator(desc, operations);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_EQ(managerCalls, 1);
@@ -897,9 +897,9 @@ TEST(EditorBootstrapCoordinator, RepeatedStartupFailuresReplaceRecoveryWithoutSt
     const auto secondGate = duct::app::ApplicationLoadEngineConfigGate().id;
     int managerCalls = 0;
     int workspaceCalls = 0;
-    duct::editor::detail::EditorBootstrapOperations operations{
+    duct::editor::detail::BootstrapOperations operations{
         .runProjectManager =
-            [&](const duct::editor::EditorProjectManagerLaunchDesc& desc) {
+            [&](const duct::editor::ProjectManagerLaunchDesc& desc) {
                 ++managerCalls;
                 if (managerCalls == 1) {
                     return duct::Result<duct::editor::ProjectManagerRunResult>::Ok(
@@ -942,7 +942,7 @@ TEST(EditorBootstrapCoordinator, RepeatedStartupFailuresReplaceRecoveryWithoutSt
                     duct::editor::ProjectManagerUserExit{});
             },
         .runEditor =
-            [&](const duct::editor::EditorLaunchDesc& desc) {
+            [&](const duct::editor::WorkspaceLaunchDesc& desc) {
                 ++workspaceCalls;
                 const char* message =
                     workspaceCalls == 1 ? "first startup failed" : "second startup failed";
@@ -954,7 +954,7 @@ TEST(EditorBootstrapCoordinator, RepeatedStartupFailuresReplaceRecoveryWithoutSt
         .createStartupSession = CreateHeadlessStartupSession,
     };
 
-    auto result = duct::editor::detail::RunEditorBootstrapCoordinator({}, operations);
+    auto result = duct::editor::detail::RunBootstrapCoordinator({}, operations);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_EQ(managerCalls, 3);
@@ -975,14 +975,14 @@ TEST(EditorBootstrapCoordinator, UnicodeNativePathSurvivesManagerToApplicationHa
     std::filesystem::path applicationPath;
     duct::core::ProjectId applicationProjectId = duct::core::ProjectId::Null();
 
-    duct::editor::detail::EditorBootstrapOperations operations{
+    duct::editor::detail::BootstrapOperations operations{
         .runProjectManager =
             [&](const auto&) {
                 return duct::Result<duct::editor::ProjectManagerRunResult>::Ok(
                     duct::editor::ProjectManagerOpenWorkspace{.projectPath = projectPath});
             },
         .runEditor =
-            [&](const duct::editor::EditorLaunchDesc& desc) {
+            [&](const duct::editor::WorkspaceLaunchDesc& desc) {
                 EXPECT_TRUE(desc.projectPath.has_value());
                 if (desc.projectPath.has_value()) {
                     applicationPath = *desc.projectPath;
@@ -993,7 +993,7 @@ TEST(EditorBootstrapCoordinator, UnicodeNativePathSurvivesManagerToApplicationHa
         .createStartupSession = CreateHeadlessStartupSession,
     };
 
-    auto result = duct::editor::detail::RunEditorBootstrapCoordinator({}, operations);
+    auto result = duct::editor::detail::RunBootstrapCoordinator({}, operations);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_EQ(applicationPath, std::filesystem::weakly_canonical(projectPath));

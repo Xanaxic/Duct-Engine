@@ -5,9 +5,9 @@
 // Continuous and Axis actions resolve from the per-frame platform::Input snapshot.
 //
 // Frame API:
-//   1. Host fills EditorInputFrameDesc with platform::Input, active contexts,
+//   1. Host fills InputFrameDesc with platform::Input, active contexts,
 //      and ImGui capture flags.
-//   2. Call ResolveFrame() → Result<vector<EditorActionState>>.
+//   2. Call ResolveFrame() → Result<vector<ActionState>>.
 //   3. Consumers check Continuous state.pressed/held/released or Axis state.axisValue.
 
 #include "engine/core/error/result.h"
@@ -22,11 +22,11 @@
 
 namespace duct::editor_framework {
 
-/// Per-frame description passed to EditorInputSystem::ResolveFrame().
-struct EditorInputFrameDesc {
+/// Per-frame description passed to InputSystem::ResolveFrame().
+struct InputFrameDesc {
     const platform::Input& input;
     /// Active contexts ordered high-priority → low-priority.
-    std::span<const EditorInputContext> activeContexts;
+    std::span<const InputContext> activeContexts;
     /// True when the mouse pointer is inside the active viewport pane rect.
     bool viewportHovered = false;
     /// True when the native UI backend reports an active text editor.
@@ -34,24 +34,24 @@ struct EditorInputFrameDesc {
     bool imguiWantsTextInput = false;
 };
 
-struct EditorTriggerEventDesc {
+struct TriggerEventDesc {
     const platform::Event& event;
     /// Active contexts ordered high-priority → low-priority.
-    std::span<const EditorInputContext> activeContexts;
+    std::span<const InputContext> activeContexts;
 };
 
-struct EditorTriggerEventResolution {
+struct TriggerEventResolution {
     /// A Trigger binding owns this chord. Repeated KeyDown remains claimed but emits no action.
     bool claimed = false;
-    std::optional<EditorActionId> pressedAction{};
-    EditorInputContext context = EditorInputContext::Global;
+    std::optional<ActionId> pressedAction{};
+    InputContext context = InputContext::Global;
 };
 
 /// Resolved state for a single action in this frame.
-/// Frame-resolved Continuous or Axis state. Trigger actions use EditorTriggerEventResolution.
-struct EditorActionState {
-    EditorActionId action{};
-    EditorActionKind kind = EditorActionKind::Trigger;
+/// Frame-resolved Continuous or Axis state. Trigger actions use TriggerEventResolution.
+struct ActionState {
+    ActionId action{};
+    ActionKind kind = ActionKind::Trigger;
     /// This frame a Continuous action became held.
     bool pressed = false;
     /// Action is continuously active (Continuous: all chord gates satisfied).
@@ -66,19 +66,19 @@ struct EditorActionState {
 ///
 /// Owns previous-frame held state to compute released correctly for Continuous
 /// actions. One instance lives for the editor session lifetime.
-class EditorInputSystem {
+class InputSystem {
   public:
-    EditorInputSystem(EditorActionRegistry& actions, EditorBindingRegistry& bindings);
+    InputSystem(ActionRegistry& actions, BindingRegistry& bindings);
 
     // Non-copyable, movable.
-    EditorInputSystem(const EditorInputSystem&) = delete;
-    auto operator=(const EditorInputSystem&) -> EditorInputSystem& = delete;
-    EditorInputSystem(EditorInputSystem&&) = default;
-    auto operator=(EditorInputSystem&&) -> EditorInputSystem& = default;
+    InputSystem(const InputSystem&) = delete;
+    auto operator=(const InputSystem&) -> InputSystem& = delete;
+    InputSystem(InputSystem&&) = default;
+    auto operator=(InputSystem&&) -> InputSystem& = default;
 
     /// Resolve one event against Trigger bindings using exact modifier equality.
-    [[nodiscard]] auto ResolveTriggerEvent(const EditorTriggerEventDesc& desc) const
-        -> Result<EditorTriggerEventResolution>;
+    [[nodiscard]] auto ResolveTriggerEvent(const TriggerEventDesc& desc) const
+        -> Result<TriggerEventResolution>;
 
     /// Resolve Continuous and Axis bindings for this frame. Trigger bindings are exclusively
     /// owned by ResolveTriggerEvent and never appear in this result.
@@ -92,15 +92,15 @@ class EditorInputSystem {
     ///  - imguiWantsTextInput suppresses all non-TextEditing context actions.
     ///  - Chords with a held-mouse-button gate and viewportHovered=false do not
     ///    fire when the binding context is Viewport.
-    [[nodiscard]] auto ResolveFrame(const EditorInputFrameDesc& desc)
-        -> Result<std::vector<EditorActionState>>;
+    [[nodiscard]] auto ResolveFrame(const InputFrameDesc& desc)
+        -> Result<std::vector<ActionState>>;
 
   private:
-    EditorActionRegistry* actions_;   // borrowed; outlives this system
-    EditorBindingRegistry* bindings_; // borrowed; outlives this system
+    ActionRegistry* actions_;   // borrowed; outlives this system
+    BindingRegistry* bindings_; // borrowed; outlives this system
 
     // Previous-frame held state for computing released on Continuous actions.
-    // Key: EditorActionId::value
+    // Key: ActionId::value
     std::unordered_map<std::uint64_t, bool> prevHeld_;
 
     [[nodiscard]] auto IsChordTriggerHeld(const InputChord& chord,

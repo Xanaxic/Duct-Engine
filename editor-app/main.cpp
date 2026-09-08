@@ -125,7 +125,7 @@ constexpr WORD kManifestResourceType = 24;
 #endif
 }
 
-auto ParseLaunchArgs(int argc, NativeArgChar** argv, duct::editor::EditorBootstrapDesc& outArgs)
+auto ParseLaunchArgs(int argc, NativeArgChar** argv, duct::editor::BootstrapDesc& outArgs)
     -> bool {
     for (int i = 1; i < argc; ++i) {
         const std::basic_string_view<NativeArgChar> arg{argv[i]};
@@ -239,12 +239,12 @@ int main(int argc, char** argv) {
 #endif
     std::cout << "Duct Editor " << duct::core::VersionString() << '\n';
 
-    duct::editor::EditorBootstrapDesc launchArgs;
+    duct::editor::BootstrapDesc launchArgs;
     if (!ParseLaunchArgs(argc, argv, launchArgs)) {
         return 1;
     }
 
-    duct::Result<void> result = duct::editor::RunEditorBootstrap(launchArgs);
+    duct::Result<void> result = duct::editor::RunBootstrap(launchArgs);
     if (result.IsErr()) {
         std::cerr << "Editor exited with error: " << result.GetError().Message() << '\n';
         return 1;

@@ -9,12 +9,12 @@
 
 namespace duct::editor {
 
-auto DispatchEditorHierarchyIntents(EditorHierarchyUiState& state,
-                                    const EditorHierarchyProjection& projection,
-                                    std::span<const EditorSceneHierarchyIntent> intents,
-                                    EditorSceneEditCoordinator& sceneEdit,
-                                    EditorHierarchyCapabilities capabilities) -> Result<void> {
-    EditorHierarchyUiState next = state;
+auto DispatchHierarchyIntents(HierarchyUiState& state,
+                                    const HierarchyProjection& projection,
+                                    std::span<const SceneHierarchyIntent> intents,
+                                    SceneEditCoordinator& sceneEdit,
+                                    HierarchyCapabilities capabilities) -> Result<void> {
+    HierarchyUiState next = state;
     if (capabilities.layers || capabilities.selectionSets || capabilities.visibility ||
         capabilities.locking) {
         return Result<void>::Err(
@@ -23,9 +23,9 @@ auto DispatchEditorHierarchyIntents(EditorHierarchyUiState& state,
             ErrorSubsystem::Editor);
     }
 
-    for (const EditorSceneHierarchyIntent& intent : intents) {
-        if (const auto* tab = std::get_if<EditorSelectSceneHierarchyTabIntent>(&intent)) {
-            const bool supported = tab->tab == EditorSceneHierarchyTab::Scene;
+    for (const SceneHierarchyIntent& intent : intents) {
+        if (const auto* tab = std::get_if<SelectSceneHierarchyTabIntent>(&intent)) {
+            const bool supported = tab->tab == SceneHierarchyTab::Scene;
             if (!supported) {
                 return Result<void>::Err(ErrorCode::InvalidData,
                                          "Hierarchy intent selected an unsupported tab",
@@ -34,11 +34,11 @@ auto DispatchEditorHierarchyIntents(EditorHierarchyUiState& state,
             next.activeTab = tab->tab;
             continue;
         }
-        if (const auto* filter = std::get_if<EditorSetSceneHierarchyFilterIntent>(&intent)) {
+        if (const auto* filter = std::get_if<SetSceneHierarchyFilterIntent>(&intent)) {
             next.filter = filter->filter;
             continue;
         }
-        if (const auto* scroll = std::get_if<EditorSetSceneHierarchyScrollIntent>(&intent)) {
+        if (const auto* scroll = std::get_if<SetSceneHierarchyScrollIntent>(&intent)) {
             if (!std::isfinite(scroll->offset) || scroll->offset < 0.0F) {
                 return Result<void>::Err(ErrorCode::InvalidData,
                                          "Hierarchy scroll intent is invalid",
@@ -48,14 +48,14 @@ auto DispatchEditorHierarchyIntents(EditorHierarchyUiState& state,
             continue;
         }
 
-        EditorUiKey key{};
-        if (const auto* selected = std::get_if<EditorSelectSceneHierarchyRowIntent>(&intent)) {
+        UiKey key{};
+        if (const auto* selected = std::get_if<SelectSceneHierarchyRowIntent>(&intent)) {
             key = selected->key;
         } else if (const auto* expanded =
-                       std::get_if<EditorSetSceneHierarchyRowExpandedIntent>(&intent)) {
+                       std::get_if<SetSceneHierarchyRowExpandedIntent>(&intent)) {
             key = expanded->key;
         } else if (const auto* visible =
-                       std::get_if<EditorSetSceneHierarchyRowVisibleIntent>(&intent)) {
+                       std::get_if<SetSceneHierarchyRowVisibleIntent>(&intent)) {
             if (!capabilities.visibility) {
                 return Result<void>::Err(ErrorCode::InvalidData,
                                          "Hierarchy visibility has no product backend",
@@ -63,7 +63,7 @@ auto DispatchEditorHierarchyIntents(EditorHierarchyUiState& state,
             }
             key = visible->key;
         } else if (const auto* locked =
-                       std::get_if<EditorSetSceneHierarchyRowLockedIntent>(&intent)) {
+                       std::get_if<SetSceneHierarchyRowLockedIntent>(&intent)) {
             if (!capabilities.locking) {
                 return Result<void>::Err(ErrorCode::InvalidData,
                                          "Hierarchy locking has no product backend",
@@ -72,20 +72,20 @@ auto DispatchEditorHierarchyIntents(EditorHierarchyUiState& state,
             key = locked->key;
         }
 
-        DUCT_TRY_ASSIGN(const EditorHierarchyAddress address, projection.Resolve(key));
-        if (const auto* selected = std::get_if<EditorSelectSceneHierarchyRowIntent>(&intent)) {
+        DUCT_TRY_ASSIGN(const HierarchyAddress address, projection.Resolve(key));
+        if (const auto* selected = std::get_if<SelectSceneHierarchyRowIntent>(&intent)) {
             (void)selected;
-            if (address.kind != EditorHierarchyAddressKind::Entity) {
+            if (address.kind != HierarchyAddressKind::Entity) {
                 return Result<void>::Err(ErrorCode::InvalidData,
                                          "Hierarchy scene root is not selectable",
                                          ErrorSubsystem::Editor);
             }
-            DUCT_TRY(sceneEdit.RequestSelection(EditorSelectionRequest{
-                .source = EditorSelectionSource::Hierarchy, .target = address.entity}));
+            DUCT_TRY(sceneEdit.RequestSelection(SelectionRequest{
+                .source = SelectionSource::Hierarchy, .target = address.entity}));
             continue;
         }
-        if (const auto* expanded = std::get_if<EditorSetSceneHierarchyRowExpandedIntent>(&intent)) {
-            if (address.kind == EditorHierarchyAddressKind::SceneRoot) {
+        if (const auto* expanded = std::get_if<SetSceneHierarchyRowExpandedIntent>(&intent)) {
+            if (address.kind == HierarchyAddressKind::SceneRoot) {
                 next.sceneRootExpanded = expanded->expanded;
             } else if (expanded->expanded) {
                 next.collapsedEntities.erase(address.entity);
@@ -100,7 +100,7 @@ auto DispatchEditorHierarchyIntents(EditorHierarchyUiState& state,
             ErrorSubsystem::Editor);
     }
 
-    DUCT_TRY(ValidateEditorHierarchyUiState(next));
+    DUCT_TRY(ValidateHierarchyUiState(next));
     state = std::move(next);
     return Result<void>::Ok();
 }

@@ -21,9 +21,9 @@ namespace duct::editor_documents {
 /// property value, capturing the old value at creation time so undo can restore
 /// it.
 ///
-/// Apply/Revert receive an IEditorCommandContext and require a SceneCommandContext
+/// Apply/Revert receive an ICommandContext and require a SceneCommandContext
 /// to access the live SceneWorld.
-class SetTrivialReflectedPropertyCommand final : public editor_framework::IEditorCommand {
+class SetTrivialReflectedPropertyCommand final : public editor_framework::ICommand {
   private:
     struct ConstructionToken {};
 
@@ -48,9 +48,9 @@ class SetTrivialReflectedPropertyCommand final : public editor_framework::IEdito
                                      core::PropertyInfo property, const void* newValue)
         -> Result<std::unique_ptr<SetTrivialReflectedPropertyCommand>>;
 
-    auto Apply(editor_framework::IEditorCommandContext& ctx) -> Result<void> override;
-    auto Revert(editor_framework::IEditorCommandContext& ctx) -> Result<void> override;
-    auto MergeWith(const editor_framework::IEditorCommand& other) -> bool override;
+    auto Apply(editor_framework::ICommandContext& ctx) -> Result<void> override;
+    auto Revert(editor_framework::ICommandContext& ctx) -> Result<void> override;
+    auto MergeWith(const editor_framework::ICommand& other) -> bool override;
     [[nodiscard]] auto Label() const -> std::string_view override;
     [[nodiscard]] auto WritesDistinctValue() const noexcept -> bool;
 

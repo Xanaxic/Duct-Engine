@@ -15,63 +15,63 @@ namespace duct::editor {
 namespace {
 
 constexpr std::array kCells{
-    EditorSceneViewportCellModel{.stableId = "perspective", .viewLabel = "Perspective"},
-    EditorSceneViewportCellModel{.stableId = "top", .viewLabel = "Top"},
-    EditorSceneViewportCellModel{.stableId = "front", .viewLabel = "Front"},
-    EditorSceneViewportCellModel{.stableId = "side", .viewLabel = "Side"},
+    SceneViewportCellModel{.stableId = "perspective", .viewLabel = "Perspective"},
+    SceneViewportCellModel{.stableId = "top", .viewLabel = "Top"},
+    SceneViewportCellModel{.stableId = "front", .viewLabel = "Front"},
+    SceneViewportCellModel{.stableId = "side", .viewLabel = "Side"},
 };
 
-[[nodiscard]] auto ActiveCellId(EditorSceneViewportView view) noexcept -> std::string_view {
+[[nodiscard]] auto ActiveCellId(SceneViewportView view) noexcept -> std::string_view {
     switch (view) {
-    case EditorSceneViewportView::Perspective:
+    case SceneViewportView::Perspective:
         return kCells[0].stableId;
-    case EditorSceneViewportView::Top:
+    case SceneViewportView::Top:
         return kCells[1].stableId;
-    case EditorSceneViewportView::Front:
+    case SceneViewportView::Front:
         return kCells[2].stableId;
-    case EditorSceneViewportView::Side:
+    case SceneViewportView::Side:
         return kCells[3].stableId;
     }
     return {};
 }
 
-[[nodiscard]] auto CameraPositionText(const EditorViewportCameraState& camera) -> std::string {
+[[nodiscard]] auto CameraPositionText(const ViewportCameraState& camera) -> std::string {
     std::ostringstream stream;
     stream << std::fixed << std::setprecision(1) << "Camera " << camera.position.x << ", "
            << camera.position.y << ", " << camera.position.z;
     return stream.str();
 }
 
-[[nodiscard]] auto CameraFovText(const EditorViewportCameraState& camera) -> std::string {
+[[nodiscard]] auto CameraFovText(const ViewportCameraState& camera) -> std::string {
     std::ostringstream stream;
     stream << std::fixed << std::setprecision(1) << "FOV "
            << math::RadiansToDegrees(camera.horizontalFovRadians) << "°";
     return stream.str();
 }
 
-[[nodiscard]] auto IsFiniteCamera(const EditorViewportCameraState& camera) noexcept -> bool {
+[[nodiscard]] auto IsFiniteCamera(const ViewportCameraState& camera) noexcept -> bool {
     return math::IsFinite(camera.position) && std::isfinite(camera.horizontalFovRadians) &&
            camera.horizontalFovRadians > 0.0F;
 }
 
 } // namespace
 
-auto IsValidEditorSceneViewportView(EditorSceneViewportView view) noexcept -> bool {
+auto IsValidSceneViewportView(SceneViewportView view) noexcept -> bool {
     switch (view) {
-    case EditorSceneViewportView::Perspective:
-    case EditorSceneViewportView::Top:
-    case EditorSceneViewportView::Front:
-    case EditorSceneViewportView::Side:
+    case SceneViewportView::Perspective:
+    case SceneViewportView::Top:
+    case SceneViewportView::Front:
+    case SceneViewportView::Side:
         return true;
     }
     return false;
 }
 
-auto ValidateEditorSceneViewportUiState(const EditorSceneViewportUiState& state) -> Result<void> {
-    if (!IsValidEditorSceneViewportLayoutMode(state.layoutMode) ||
-        !IsValidEditorSceneViewportView(state.activeView) ||
-        (state.layoutMode == EditorSceneViewportLayoutMode::Single &&
-         state.activeView != EditorSceneViewportView::Perspective)) {
+auto ValidateSceneViewportUiState(const SceneViewportUiState& state) -> Result<void> {
+    if (!IsValidSceneViewportLayoutMode(state.layoutMode) ||
+        !IsValidSceneViewportView(state.activeView) ||
+        (state.layoutMode == SceneViewportLayoutMode::Single &&
+         state.activeView != SceneViewportView::Perspective)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "Editor scene viewport UI state requires a valid layout and active view",
@@ -80,22 +80,22 @@ auto ValidateEditorSceneViewportUiState(const EditorSceneViewportUiState& state)
     return Result<void>::Ok();
 }
 
-auto EditorSceneProjection::Project(const EditorSceneProjectorInput& input)
-    -> Result<EditorSceneProjection> {
-    DUCT_TRY(ValidateEditorSceneViewportUiState(input.uiState));
+auto SceneProjection::Project(const SceneProjectorInput& input)
+    -> Result<SceneProjection> {
+    DUCT_TRY(ValidateSceneViewportUiState(input.uiState));
     if (input.frame.frameSerial == 0 || input.frame.activeToolName.empty() ||
         !IsFiniteCamera(input.frame.viewportCamera)) {
-        return Result<EditorSceneProjection>::Err(
+        return Result<SceneProjection>::Err(
             ErrorCode::InvalidData,
             "Editor scene projection requires a live frame, active tool, and valid camera",
             ErrorSubsystem::Editor);
     }
 
-    const bool validTexture = input.texture.state == EditorSceneViewportTextureState::Valid;
+    const bool validTexture = input.texture.state == SceneViewportTextureState::Valid;
     const bool unavailableTexture =
-        input.texture.state == EditorSceneViewportTextureState::Unavailable;
+        input.texture.state == SceneViewportTextureState::Unavailable;
     const bool deviceLost =
-        input.frame.viewportDiagnostic == EditorViewportPreviewDiagnosticState::DeviceLost;
+        input.frame.viewportDiagnostic == ViewportPreviewDiagnosticState::DeviceLost;
     const std::string_view unavailableReason = !input.texture.unavailableReason.empty()
                                                    ? input.texture.unavailableReason
                                                    : input.frame.viewportDiagnosticMessage;
@@ -103,13 +103,13 @@ auto EditorSceneProjection::Project(const EditorSceneProjectorInput& input)
         (validTexture && (!input.texture.texture.IsValid() || deviceLost ||
                           !input.texture.unavailableReason.empty())) ||
         (unavailableTexture && (input.texture.texture.IsValid() || unavailableReason.empty()))) {
-        return Result<EditorSceneProjection>::Err(
+        return Result<SceneProjection>::Err(
             ErrorCode::InvalidData,
             "Editor scene projection requires a texture consistent with renderer diagnostics",
             ErrorSubsystem::Editor);
     }
 
-    EditorSceneProjection projection;
+    SceneProjection projection;
     projection.uiState_ = input.uiState;
     projection.capabilities_ = input.capabilities;
     projection.texture_ = input.texture;
@@ -127,14 +127,14 @@ auto EditorSceneProjection::Project(const EditorSceneProjectorInput& input)
     projection.RebuildViews();
 
     auto model = projection.View().viewport;
-    auto validModel = ValidateEditorSceneViewportModel(model);
+    auto validModel = ValidateSceneViewportModel(model);
     if (validModel.IsErr()) {
-        return Result<EditorSceneProjection>::Err(std::move(validModel).TakeError());
+        return Result<SceneProjection>::Err(std::move(validModel).TakeError());
     }
-    return Result<EditorSceneProjection>::Ok(std::move(projection));
+    return Result<SceneProjection>::Ok(std::move(projection));
 }
 
-EditorSceneProjection::EditorSceneProjection(EditorSceneProjection&& other) noexcept
+SceneProjection::SceneProjection(SceneProjection&& other) noexcept
     : uiState_(other.uiState_), capabilities_(other.capabilities_), transport_(other.transport_),
       texture_(other.texture_),
       textureUnavailableReason_(std::move(other.textureUnavailableReason_)),
@@ -143,8 +143,8 @@ EditorSceneProjection::EditorSceneProjection(EditorSceneProjection&& other) noex
     RebuildViews();
 }
 
-auto EditorSceneProjection::operator=(EditorSceneProjection&& other) noexcept
-    -> EditorSceneProjection& {
+auto SceneProjection::operator=(SceneProjection&& other) noexcept
+    -> SceneProjection& {
     if (this == &other) {
         return *this;
     }
@@ -160,14 +160,14 @@ auto EditorSceneProjection::operator=(EditorSceneProjection&& other) noexcept
     return *this;
 }
 
-void EditorSceneProjection::RebuildViews() noexcept {
+void SceneProjection::RebuildViews() noexcept {
     for (std::size_t index = 0; index < stats_.size(); ++index) {
         statViews_[index] = stats_[index];
     }
     texture_.unavailableReason = textureUnavailableReason_;
 }
 
-auto EditorSceneProjection::View() const noexcept -> EditorSceneProjectionView {
+auto SceneProjection::View() const noexcept -> SceneProjectionView {
     return {
         .viewport = {.cells = kCells,
                      .activeCellId = ActiveCellId(uiState_.activeView),

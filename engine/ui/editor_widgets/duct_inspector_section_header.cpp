@@ -17,14 +17,14 @@ namespace duct::editor_widgets {
 namespace {
 
 struct GradientRect {
-    dgui::DguiRect rect{};
-    dgui::DguiColor upperLeft = 0;
-    dgui::DguiColor upperRight = 0;
-    dgui::DguiColor lowerRight = 0;
-    dgui::DguiColor lowerLeft = 0;
+    dgui::Rect rect{};
+    dgui::Color upperLeft = 0;
+    dgui::Color upperRight = 0;
+    dgui::Color lowerRight = 0;
+    dgui::Color lowerLeft = 0;
 };
 
-[[nodiscard]] auto ValidateDesc(const DuctInspectorSectionHeaderDesc& desc) -> Result<void> {
+[[nodiscard]] auto ValidateDesc(const InspectorSectionHeaderDesc& desc) -> Result<void> {
     if (!desc.id.IsValid() || desc.label.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DuctInspectorSectionHeader requires a stable id and label",
@@ -48,7 +48,7 @@ struct GradientRect {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto DrawGradients(dgui::DguiCanvas& canvas,
+[[nodiscard]] auto DrawGradients(dgui::Canvas& canvas,
                                  const std::array<GradientRect, 8>& gradients) -> Result<void> {
     for (const GradientRect& gradient : gradients) {
         auto drawn = canvas.AddRectFilledMultiColor(gradient.rect.min, gradient.rect.max,
@@ -63,22 +63,22 @@ struct GradientRect {
 
 } // namespace
 
-auto DrawDuctInspectorSectionHeader(dgui::DguiCanvas& canvas,
-                                    const DuctInspectorSectionHeaderDesc& desc)
-    -> Result<DuctInspectorSectionHeaderResult> {
+auto DrawInspectorSectionHeader(dgui::Canvas& canvas,
+                                    const InspectorSectionHeaderDesc& desc)
+    -> Result<InspectorSectionHeaderResult> {
     auto valid = ValidateDesc(desc);
     if (valid.IsErr()) {
-        return Result<DuctInspectorSectionHeaderResult>::Err(std::move(valid).TakeError());
+        return Result<InspectorSectionHeaderResult>::Err(std::move(valid).TakeError());
     }
     if (desc.rect.Width() <= 6.0F * desc.uiScale.Value() ||
         desc.rect.Height() < 24.0F * desc.uiScale.Value()) {
-        return Result<DuctInspectorSectionHeaderResult>::Ok({});
+        return Result<InspectorSectionHeaderResult>::Ok({});
     }
 
     const float scale = desc.uiScale.Value();
     const auto scaled = [scale](float value) { return value * scale; };
-    dgui::DguiInteractionResult interaction{};
-    const dgui::DguiRect hitRect{
+    dgui::InteractionResult interaction{};
+    const dgui::Rect hitRect{
         .min = {.x = std::max(desc.rect.min.x, desc.interactionClip.min.x),
                 .y = std::max(desc.rect.min.y, desc.interactionClip.min.y)},
         .max = {.x = std::min(desc.rect.max.x, desc.interactionClip.max.x),
@@ -87,7 +87,7 @@ auto DrawDuctInspectorSectionHeader(dgui::DguiCanvas& canvas,
     if (desc.interactionEnabled && dgui::IsFiniteNonEmptyRect(hitRect)) {
         auto hit = canvas.HitTarget({.id = desc.id, .rect = hitRect});
         if (hit.IsErr()) {
-            return Result<DuctInspectorSectionHeaderResult>::Err(std::move(hit).TakeError());
+            return Result<InspectorSectionHeaderResult>::Err(std::move(hit).TakeError());
         }
         interaction = hit.Unwrap();
     }
@@ -99,8 +99,8 @@ auto DrawDuctInspectorSectionHeader(dgui::DguiCanvas& canvas,
     const float surfaceY = headerY + scaled(1.5F);
     const float surfaceRight = headerRight - scaled(3.0F);
     const float surfaceBottom = surfaceY + scaled(24.0F);
-    const dgui::DguiColor transparent = dgui::WithAlpha(desc.style.shadow, 0);
-    const dgui::DguiColor shadow = desc.style.shadow;
+    const dgui::Color transparent = dgui::WithAlpha(desc.style.shadow, 0);
+    const dgui::Color shadow = desc.style.shadow;
 
     const std::array outerShadow{
         GradientRect{{.min = {surfaceX, surfaceY - scaled(3.0F)}, .max = {surfaceRight, surfaceY}},
@@ -150,20 +150,20 @@ auto DrawDuctInspectorSectionHeader(dgui::DguiCanvas& canvas,
     };
     auto outer = DrawGradients(canvas, outerShadow);
     if (outer.IsErr()) {
-        return Result<DuctInspectorSectionHeaderResult>::Err(std::move(outer).TakeError());
+        return Result<InspectorSectionHeaderResult>::Err(std::move(outer).TakeError());
     }
 
-    const dgui::DguiColor surfaceTone =
+    const dgui::Color surfaceTone =
         interaction.active ? desc.style.surfacePressed
                            : (interaction.hovered ? desc.style.surfaceHovered : desc.style.surface);
     auto surface =
         canvas.AddRectFilled({surfaceX, surfaceY}, {surfaceRight, surfaceBottom}, surfaceTone);
     if (surface.IsErr()) {
-        return Result<DuctInspectorSectionHeaderResult>::Err(std::move(surface).TakeError());
+        return Result<InspectorSectionHeaderResult>::Err(std::move(surface).TakeError());
     }
 
-    const dgui::DguiColor transparentBorder = dgui::WithAlpha(desc.style.border, 0);
-    const dgui::DguiColor innerGlow = dgui::WithAlpha(desc.style.border, 96);
+    const dgui::Color transparentBorder = dgui::WithAlpha(desc.style.border, 0);
+    const dgui::Color innerGlow = dgui::WithAlpha(desc.style.border, 96);
     const float one = scaled(1.0F);
     const std::array innerEdges{
         GradientRect{
@@ -215,7 +215,7 @@ auto DrawDuctInspectorSectionHeader(dgui::DguiCanvas& canvas,
     };
     auto inner = DrawGradients(canvas, innerEdges);
     if (inner.IsErr()) {
-        return Result<DuctInspectorSectionHeaderResult>::Err(std::move(inner).TakeError());
+        return Result<InspectorSectionHeaderResult>::Err(std::move(inner).TakeError());
     }
 
     if (desc.expanded) {
@@ -226,12 +226,12 @@ auto DrawDuctInspectorSectionHeader(dgui::DguiCanvas& canvas,
                                   .y = headerY + (desc.rect.Height() + scaled(10.0F)) * 0.5F},
                                  dgui::WithAlpha(desc.style.accent, 210));
         if (accent.IsErr()) {
-            return Result<DuctInspectorSectionHeaderResult>::Err(std::move(accent).TakeError());
+            return Result<InspectorSectionHeaderResult>::Err(std::move(accent).TakeError());
         }
     }
 
     const float chevronSize = scaled(11.0F);
-    const dgui::DguiVec2 chevronMin{
+    const dgui::Vec2 chevronMin{
         .x = headerX + scaled(12.0F),
         .y = headerY + (desc.rect.Height() - chevronSize) * 0.5F,
     };
@@ -241,25 +241,25 @@ auto DrawDuctInspectorSectionHeader(dgui::DguiCanvas& canvas,
                                   {.x = chevronMin.x + chevronSize, .y = chevronMin.y + chevronSize},
                                   desc.style.textMuted);
     if (chevron.IsErr()) {
-        return Result<DuctInspectorSectionHeaderResult>::Err(std::move(chevron).TakeError());
+        return Result<InspectorSectionHeaderResult>::Err(std::move(chevron).TakeError());
     }
 
     constexpr float kLabelSize = 12.0F;
     auto measured = canvas.MeasureText(desc.font, scaled(kLabelSize), desc.label);
     if (measured.IsErr()) {
-        return Result<DuctInspectorSectionHeaderResult>::Err(std::move(measured).TakeError());
+        return Result<InspectorSectionHeaderResult>::Err(std::move(measured).TakeError());
     }
-    const dgui::DguiVec2 textPosition{
+    const dgui::Vec2 textPosition{
         .x = headerX + scaled(29.0F),
         .y = headerY + (desc.rect.Height() - measured.Unwrap().y) * 0.5F,
     };
     auto text =
         canvas.AddText(desc.font, scaled(kLabelSize), textPosition, desc.style.text, desc.label);
     if (text.IsErr()) {
-        return Result<DuctInspectorSectionHeaderResult>::Err(std::move(text).TakeError());
+        return Result<InspectorSectionHeaderResult>::Err(std::move(text).TakeError());
     }
 
-    return Result<DuctInspectorSectionHeaderResult>::Ok({
+    return Result<InspectorSectionHeaderResult>::Ok({
         .toggleRequested = interaction.pressed,
         .hovered = interaction.hovered,
         .active = interaction.active,

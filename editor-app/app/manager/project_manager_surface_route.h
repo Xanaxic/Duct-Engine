@@ -26,18 +26,18 @@ struct EngineContext;
 }
 
 namespace duct::dgui {
-class DguiFrame;
+class Frame;
 }
 
 namespace duct::editor_widgets {
-struct DuctWindowChromeButtonStripResult;
+struct WindowChromeButtonStripResult;
 }
 
 namespace duct::editor {
 
-class EditorChromeController;
-class EditorProductUiHost;
-class EditorSettingsSession;
+class ChromeController;
+class ProductUiHost;
+class SettingsSession;
 class ProjectManagerLaunchRequestSink;
 
 enum class ProjectManagerVisualTargetGeometryKind : std::uint8_t {
@@ -51,7 +51,7 @@ struct ProjectManagerVisualTargetSnapshot {
     ProjectManagerVisualTargetGeometryKind kind =
         ProjectManagerVisualTargetGeometryKind::WindowHitTest;
     // Coordinates are in the current window client space used by submitted mouse input.
-    dgui::DguiRect clientRect{};
+    dgui::Rect clientRect{};
 };
 
 namespace detail {
@@ -78,7 +78,7 @@ void ConfigureProjectManagerMaximizeButtonPresentation(
     const platform::WindowChromeCapabilities& capabilities) noexcept -> bool;
 [[nodiscard]] auto CaptureProjectManagerChromeVisualTarget(
     ProjectManagerVisualTarget target,
-    const editor_widgets::DuctWindowChromeButtonStripResult& strip,
+    const editor_widgets::WindowChromeButtonStripResult& strip,
     const platform::WindowHitTestProvider& provider) -> Result<ProjectManagerVisualTargetSnapshot>;
 void RemapProjectManagerSelection(ProjectManagerSurfaceState& state,
                                   std::span<const ProjectManagerProjectView> projects,
@@ -114,8 +114,8 @@ class ProjectManagerSurfaceRoute final {
         std::optional<ProjectManagerWorkspaceLaunchRecovery> workspaceRecovery = std::nullopt)
         -> Result<ProjectManagerSurfaceRoute>;
 
-    [[nodiscard]] auto Draw(app::EngineContext& engine, dgui::DguiFrame& frame,
-                            EditorChromeController& chromeController, float chromeHeight,
+    [[nodiscard]] auto Draw(app::EngineContext& engine, dgui::Frame& frame,
+                            ChromeController& chromeController, float chromeHeight,
                             bool executeWindowChromeCommands) -> Result<void>;
     [[nodiscard]] auto AdvancePendingOperations(app::EngineContext& engine) -> Result<void>;
     [[nodiscard]] auto HasPendingNativeDialog() const noexcept -> bool;
@@ -124,7 +124,7 @@ class ProjectManagerSurfaceRoute final {
     [[nodiscard]] auto AbortActionFrame() -> Result<void>;
     [[nodiscard]] auto FinalizeActionFrame() -> Result<void>;
     [[nodiscard]] auto CommitFinalizedFrameActions(app::EngineContext& engine,
-                                                   EditorSettingsSession& settings) -> Result<void>;
+                                                   SettingsSession& settings) -> Result<void>;
     void SetUiScaleProjection(ui_runtime::UiUserScale scale) noexcept {
         state_.settingsDisplayScale = scale;
     }

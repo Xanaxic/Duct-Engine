@@ -21,13 +21,13 @@ auto NextNewFolderLabel(std::span<const std::string_view> siblingLabels) -> std:
             return asset_database::ContentNamesCollide(sibling, name);
         });
     };
-    if (!taken(kEditorAssetBrowserNewFolderLabel) &&
-        asset_database::ValidateContentName(kEditorAssetBrowserNewFolderLabel).IsOk()) {
-        return std::string(kEditorAssetBrowserNewFolderLabel);
+    if (!taken(kAssetBrowserNewFolderLabel) &&
+        asset_database::ValidateContentName(kAssetBrowserNewFolderLabel).IsOk()) {
+        return std::string(kAssetBrowserNewFolderLabel);
     }
     for (int ordinal = 2;; ++ordinal) {
         std::string candidate =
-            std::string(kEditorAssetBrowserNewFolderLabel) + " (" + std::to_string(ordinal) + ")";
+            std::string(kAssetBrowserNewFolderLabel) + " (" + std::to_string(ordinal) + ")";
         if (!taken(candidate) && asset_database::ValidateContentName(candidate).IsOk()) {
             return candidate;
         }
@@ -35,24 +35,24 @@ auto NextNewFolderLabel(std::span<const std::string_view> siblingLabels) -> std:
 }
 
 auto MakeContentFolderStableId(std::string_view parentFolderId, std::string_view name) -> std::string {
-    if (parentFolderId == kEditorProjectContentRootId) {
+    if (parentFolderId == kProjectContentRootId) {
         return std::string(parentFolderId) + std::string(name);
     }
     return std::string(parentFolderId) + "/" + std::string(name);
 }
 
 auto ContentRelativeFolderPath(std::string_view folderId) -> Result<std::filesystem::path> {
-    if (!folderId.starts_with(kEditorProjectContentRootId)) {
+    if (!folderId.starts_with(kProjectContentRootId)) {
         return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath,
                                                   "Folder is outside Content",
                                                   ErrorSubsystem::Editor);
     }
-    return io::PathFromUtf8(folderId.substr(kEditorProjectContentRootId.size()));
+    return io::PathFromUtf8(folderId.substr(kProjectContentRootId.size()));
 }
 
-auto SiblingFolderLabels(const EditorAssetBrowserCatalog& catalog, std::string_view parentFolderId)
+auto SiblingFolderLabels(const AssetBrowserCatalog& catalog, std::string_view parentFolderId)
     -> std::vector<std::string_view> {
-    std::size_t parentIndex = kEditorAssetBrowserNoFolder;
+    std::size_t parentIndex = kAssetBrowserNoFolder;
     const auto& folders = catalog.Folders();
     for (std::size_t index = 0; index < folders.size(); ++index) {
         if (folders[index].stableId == parentFolderId) {
@@ -61,7 +61,7 @@ auto SiblingFolderLabels(const EditorAssetBrowserCatalog& catalog, std::string_v
         }
     }
     std::vector<std::string_view> labels;
-    if (parentIndex == kEditorAssetBrowserNoFolder) {
+    if (parentIndex == kAssetBrowserNoFolder) {
         return labels;
     }
     for (const auto& folder : folders) {
@@ -72,16 +72,16 @@ auto SiblingFolderLabels(const EditorAssetBrowserCatalog& catalog, std::string_v
     return labels;
 }
 
-auto CatalogHasFolder(const EditorAssetBrowserCatalog& catalog, std::string_view folderId) noexcept
+auto CatalogHasFolder(const AssetBrowserCatalog& catalog, std::string_view folderId) noexcept
     -> bool {
     return std::ranges::any_of(catalog.Folders(),
                                [&](const auto& folder) { return folder.stableId == folderId; });
 }
 
-auto FolderLabel(const EditorAssetBrowserCatalog& catalog, std::string_view folderId)
+auto FolderLabel(const AssetBrowserCatalog& catalog, std::string_view folderId)
     -> Result<std::string_view> {
     const auto found = std::ranges::find(catalog.Folders(), folderId,
-                                         &EditorProjectContentFolder::stableId);
+                                         &ProjectContentFolder::stableId);
     if (found == catalog.Folders().end()) {
         return Result<std::string_view>::Err(ErrorCode::FileNotFound,
                                              "Folder is not in the catalog",
@@ -90,7 +90,7 @@ auto FolderLabel(const EditorAssetBrowserCatalog& catalog, std::string_view fold
     return Result<std::string_view>::Ok(found->label);
 }
 
-auto FormatFolderTrashConfirmation(const EditorFolderTrashPreview& preview) -> std::string {
+auto FormatFolderTrashConfirmation(const FolderTrashPreview& preview) -> std::string {
     std::string text = "Delete folder \"" + preview.folderName + "\"?\n";
     text += std::to_string(preview.entries.size());
     text += preview.entries.size() == 1 ? " entry" : " entries";
@@ -109,8 +109,8 @@ auto FormatFolderTrashConfirmation(const EditorFolderTrashPreview& preview) -> s
     return text;
 }
 
-auto FormatCatalogRefreshFailed(const EditorAssetOperationReceipt& receipt) -> std::string {
-    std::string text(kEditorAssetBrowserCatalogRefreshFailed);
+auto FormatCatalogRefreshFailed(const AssetOperationReceipt& receipt) -> std::string {
+    std::string text(kAssetBrowserCatalogRefreshFailed);
     if (!receipt.catalogDiagnostic.empty()) {
         text += ": ";
         text += receipt.catalogDiagnostic;
@@ -118,12 +118,12 @@ auto FormatCatalogRefreshFailed(const EditorAssetOperationReceipt& receipt) -> s
     return text;
 }
 
-auto PrepareFolderTrashConfirmation(EditorProjectAssets& assets, std::string_view folderId,
+auto PrepareFolderTrashConfirmation(ProjectAssets& assets, std::string_view folderId,
                                     const scene::SceneWorld& scene, core::TypeRegistry& types,
                                     const std::filesystem::path& activeSceneSource)
-    -> Result<EditorFolderTrashConfirmation> {
+    -> Result<FolderTrashConfirmation> {
     DUCT_TRY_ASSIGN(auto relative, ContentRelativeFolderPath(folderId));
-    EditorFolderTrashConfirmation confirmation;
+    FolderTrashConfirmation confirmation;
     confirmation.folderId = std::string(folderId);
     confirmation.dialog.canCommit = false;
     confirmation.dialog.refreshOnly = false;
@@ -132,16 +132,16 @@ auto PrepareFolderTrashConfirmation(EditorProjectAssets& assets, std::string_vie
     auto preview = assets.PreviewTrashFolder(relative, scene, types, activeSceneSource);
     if (preview.IsErr()) {
         ApplyAssetOperationFailure(confirmation.dialog, preview.GetError());
-        return Result<EditorFolderTrashConfirmation>::Ok(std::move(confirmation));
+        return Result<FolderTrashConfirmation>::Ok(std::move(confirmation));
     }
-    confirmation.dialog.phase = EditorAssetPathDialogPhase::Preparing;
-    confirmation.dialog.status = std::string(kEditorAssetBrowserPreparingFolderDeletion);
+    confirmation.dialog.phase = AssetPathDialogPhase::Preparing;
+    confirmation.dialog.status = std::string(kAssetBrowserPreparingFolderDeletion);
     confirmation.dialog.previewRequestId = preview.Unwrap();
-    return Result<EditorFolderTrashConfirmation>::Ok(std::move(confirmation));
+    return Result<FolderTrashConfirmation>::Ok(std::move(confirmation));
 }
 
-auto PublishFolderTrashPreview(EditorAssetPathDialogStatus& dialog,
-                               const std::optional<EditorFolderTrashPreviewResult>& preview)
+auto PublishFolderTrashPreview(AssetPathDialogStatus& dialog,
+                               const std::optional<FolderTrashPreviewResult>& preview)
     -> bool {
     if (!preview)
         return false;
@@ -152,11 +152,11 @@ auto PublishFolderTrashPreview(EditorAssetPathDialogStatus& dialog,
     dialog.refreshOnly = false;
     dialog.error = preview->error;
     if (preview->preview) {
-        dialog.phase = EditorAssetPathDialogPhase::Ready;
+        dialog.phase = AssetPathDialogPhase::Ready;
         dialog.listing = FormatFolderTrashConfirmation(*preview->preview);
         dialog.canCommit = true;
     } else {
-        dialog.phase = EditorAssetPathDialogPhase::Failed;
+        dialog.phase = AssetPathDialogPhase::Failed;
         dialog.canCommit = false;
         if (dialog.listing.empty())
             dialog.listing = "Folder deletion is unavailable.";
@@ -164,28 +164,28 @@ auto PublishFolderTrashPreview(EditorAssetPathDialogStatus& dialog,
     return true;
 }
 
-void ApplyAssetOperationReceipt(EditorAssetPathDialogStatus& dialog,
-                                const EditorAssetOperationReceipt& receipt,
+void ApplyAssetOperationReceipt(AssetPathDialogStatus& dialog,
+                                const AssetOperationReceipt& receipt,
                                 std::string_view diagnostic) {
     if (!receipt.terminal || receipt.sessionEpoch != dialog.sessionEpoch ||
         receipt.operationId != dialog.operationId)
         return;
     dialog.status.clear();
-    if (receipt.commitState == EditorAssetCommitState::Committed) {
-        if (receipt.catalogState == EditorAssetCatalogState::Failed) {
-            dialog.phase = EditorAssetPathDialogPhase::CatalogRefreshFailed;
+    if (receipt.commitState == AssetCommitState::Committed) {
+        if (receipt.catalogState == AssetCatalogState::Failed) {
+            dialog.phase = AssetPathDialogPhase::CatalogRefreshFailed;
             dialog.error = FormatCatalogRefreshFailed(receipt);
             dialog.canCommit = true;
             dialog.refreshOnly = true;
             return;
         }
-        dialog.phase = EditorAssetPathDialogPhase::Completed;
+        dialog.phase = AssetPathDialogPhase::Completed;
         dialog.error.clear();
         dialog.canCommit = false;
         dialog.refreshOnly = false;
         return;
     }
-    dialog.phase = EditorAssetPathDialogPhase::Failed;
+    dialog.phase = AssetPathDialogPhase::Failed;
     dialog.refreshOnly = false;
     dialog.canCommit = false;
     if (!receipt.writeDiagnostic.empty())
@@ -196,26 +196,26 @@ void ApplyAssetOperationReceipt(EditorAssetPathDialogStatus& dialog,
         dialog.error = "Asset operation did not commit.";
 }
 
-void ApplyAssetOperationFailure(EditorAssetPathDialogStatus& dialog, const Error& error) {
-    dialog.phase = EditorAssetPathDialogPhase::Failed;
+void ApplyAssetOperationFailure(AssetPathDialogStatus& dialog, const Error& error) {
+    dialog.phase = AssetPathDialogPhase::Failed;
     dialog.status.clear();
     dialog.error = FormatError(error);
     dialog.canCommit = false;
     dialog.refreshOnly = false;
 }
 
-auto AssetPathDialogBusy(const EditorAssetPathDialogStatus& dialog) noexcept -> bool {
-    return dialog.phase == EditorAssetPathDialogPhase::Preparing ||
-           dialog.phase == EditorAssetPathDialogPhase::Executing;
+auto AssetPathDialogBusy(const AssetPathDialogStatus& dialog) noexcept -> bool {
+    return dialog.phase == AssetPathDialogPhase::Preparing ||
+           dialog.phase == AssetPathDialogPhase::Executing;
 }
 
-auto AssetPathDialogPrimaryLabel(EditorAssetBrowserAction action,
-                                 const EditorAssetPathDialogStatus& dialog) -> std::string_view {
+auto AssetPathDialogPrimaryLabel(AssetBrowserAction action,
+                                 const AssetPathDialogStatus& dialog) -> std::string_view {
     if (dialog.refreshOnly)
         return "Refresh";
-    if (action == EditorAssetBrowserAction::Trash)
+    if (action == AssetBrowserAction::Trash)
         return "Delete";
-    if (action == EditorAssetBrowserAction::Restore)
+    if (action == AssetBrowserAction::Restore)
         return "Restore";
     return "Apply";
 }

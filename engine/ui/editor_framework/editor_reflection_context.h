@@ -21,15 +21,15 @@ namespace duct::editor_framework {
 /// Create() performs all registration and returns an error if any component's
 /// reflection or accessor registration fails, so a partially-initialised context
 /// never escapes.
-class EditorReflectionContext {
+class ReflectionContext {
   public:
-    [[nodiscard]] static auto Create() -> Result<EditorReflectionContext>;
+    [[nodiscard]] static auto Create() -> Result<ReflectionContext>;
 
-    EditorReflectionContext(const EditorReflectionContext&) = delete;
-    auto operator=(const EditorReflectionContext&) -> EditorReflectionContext& = delete;
-    EditorReflectionContext(EditorReflectionContext&&) noexcept = default;
-    auto operator=(EditorReflectionContext&&) noexcept -> EditorReflectionContext& = default;
-    ~EditorReflectionContext() = default;
+    ReflectionContext(const ReflectionContext&) = delete;
+    auto operator=(const ReflectionContext&) -> ReflectionContext& = delete;
+    ReflectionContext(ReflectionContext&&) noexcept = default;
+    auto operator=(ReflectionContext&&) noexcept -> ReflectionContext& = default;
+    ~ReflectionContext() = default;
 
     [[nodiscard]] auto Types() noexcept -> core::TypeRegistry& { return typeRegistry_; }
     [[nodiscard]] auto Types() const noexcept -> const core::TypeRegistry& { return typeRegistry_; }
@@ -49,7 +49,7 @@ class EditorReflectionContext {
     }
 
   private:
-    EditorReflectionContext() = default;
+    ReflectionContext() = default;
 
     /// Register every component the editor displays. Called once by Create().
     [[nodiscard]] auto RegisterBuiltinComponents() -> Result<void>;

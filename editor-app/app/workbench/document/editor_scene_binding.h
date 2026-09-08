@@ -16,7 +16,7 @@ struct SceneLoadReport;
 
 namespace duct::editor {
 
-struct EditorSceneBinding {
+struct SceneBinding {
     std::filesystem::path scenePath{};
     bool loadedFromDisk = false;
     bool requiresInitialSave = false;
@@ -24,15 +24,15 @@ struct EditorSceneBinding {
 
 [[nodiscard]] auto OpenProjectDefaultScene(app::EngineContext& engine,
                                            const scene::SceneSerializer& serializer,
-                                           EditorSceneBinding& binding)
+                                           SceneBinding& binding)
     -> Result<scene::SceneLoadReport>;
 
-[[nodiscard]] auto OpenEditorStartupScene(app::EngineContext& engine,
+[[nodiscard]] auto OpenStartupScene(app::EngineContext& engine,
                                           const scene::SceneSerializer& serializer,
-                                          EditorSceneBinding& binding)
+                                          SceneBinding& binding)
     -> Result<scene::SceneLoadReport>;
 
-[[nodiscard]] auto CanSaveEditorScene(const app::EngineContext& engine,
-                                      const EditorSceneBinding& binding) noexcept -> bool;
+[[nodiscard]] auto CanSaveScene(const app::EngineContext& engine,
+                                      const SceneBinding& binding) noexcept -> bool;
 
 } // namespace duct::editor

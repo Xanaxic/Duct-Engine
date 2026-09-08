@@ -9,31 +9,31 @@
 
 namespace duct::editor {
 
-struct EditorWorkspaceCodecContext {
-    const FrozenEditorPaneRegistry& paneRegistry;
-    EditorWorkspaceLogicalRect workspaceRect;
-    EditorWorkspaceSizeContract viewportSizeContract;
+struct WorkspaceCodecContext {
+    const FrozenPaneRegistry& paneRegistry;
+    WorkspaceLogicalRect workspaceRect;
+    WorkspaceSizeContract viewportSizeContract;
     float splitterThickness = 0.0F;
     float paneTabHeight = 0.0F;
     ui_runtime::UiLayoutScale uiScale;
-    EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum;
+    WorkspaceSizeTier sizeTier = WorkspaceSizeTier::UsableMinimum;
 };
 
-[[nodiscard]] auto EncodeEditorWorkspace(const EditorWorkspaceAcceptedState& state,
-                                         const FrozenEditorPaneRegistry& paneRegistry)
+[[nodiscard]] auto EncodeWorkspace(const WorkspaceAcceptedState& state,
+                                         const FrozenPaneRegistry& paneRegistry)
     -> Result<std::string>;
 
-[[nodiscard]] auto DecodeEditorWorkspace(std::string_view json,
-                                         const EditorWorkspaceCodecContext& context)
-    -> Result<EditorWorkspaceAcceptedState>;
+[[nodiscard]] auto DecodeWorkspace(std::string_view json,
+                                         const WorkspaceCodecContext& context)
+    -> Result<WorkspaceAcceptedState>;
 
-[[nodiscard]] auto SaveEditorWorkspaceAtomic(const EditorWorkspaceAcceptedState& state,
+[[nodiscard]] auto SaveWorkspaceAtomic(const WorkspaceAcceptedState& state,
                                              const std::filesystem::path& path,
-                                             const FrozenEditorPaneRegistry& paneRegistry)
+                                             const FrozenPaneRegistry& paneRegistry)
     -> Result<void>;
 
-[[nodiscard]] auto LoadEditorWorkspace(const std::filesystem::path& path,
-                                       const EditorWorkspaceCodecContext& context)
-    -> Result<EditorWorkspaceAcceptedState>;
+[[nodiscard]] auto LoadWorkspace(const std::filesystem::path& path,
+                                       const WorkspaceCodecContext& context)
+    -> Result<WorkspaceAcceptedState>;
 
 } // namespace duct::editor

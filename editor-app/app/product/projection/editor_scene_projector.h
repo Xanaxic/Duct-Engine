@@ -11,55 +11,55 @@
 
 namespace duct::editor {
 
-enum class EditorSceneViewportView : std::uint8_t {
+enum class SceneViewportView : std::uint8_t {
     Perspective,
     Top,
     Front,
     Side,
 };
 
-struct EditorSceneViewportUiState {
-    EditorSceneViewportLayoutMode layoutMode = EditorSceneViewportLayoutMode::Single;
-    EditorSceneViewportView activeView = EditorSceneViewportView::Perspective;
+struct SceneViewportUiState {
+    SceneViewportLayoutMode layoutMode = SceneViewportLayoutMode::Single;
+    SceneViewportView activeView = SceneViewportView::Perspective;
 };
 
-struct EditorSceneViewportCapabilities {
+struct SceneViewportCapabilities {
     bool layoutControl = false;
     bool transportControls = false;
 };
 
-struct EditorSceneProjectorInput {
-    EditorProductFrameView frame{};
-    EditorSceneViewportUiState uiState{};
-    EditorSceneViewportCapabilities capabilities{};
-    EditorSceneViewportTextureSlot texture{};
+struct SceneProjectorInput {
+    ProductFrameView frame{};
+    SceneViewportUiState uiState{};
+    SceneViewportCapabilities capabilities{};
+    SceneViewportTextureSlot texture{};
 };
 
-struct EditorSceneProjectionView {
-    EditorSceneViewportModel viewport{};
-    EditorSceneViewportTextureSlot texture{};
+struct SceneProjectionView {
+    SceneViewportModel viewport{};
+    SceneViewportTextureSlot texture{};
 };
 
-class EditorSceneProjection final {
+class SceneProjection final {
   public:
-    [[nodiscard]] static auto Project(const EditorSceneProjectorInput& input)
-        -> Result<EditorSceneProjection>;
+    [[nodiscard]] static auto Project(const SceneProjectorInput& input)
+        -> Result<SceneProjection>;
 
-    EditorSceneProjection(const EditorSceneProjection&) = delete;
-    auto operator=(const EditorSceneProjection&) -> EditorSceneProjection& = delete;
-    EditorSceneProjection(EditorSceneProjection&& other) noexcept;
-    auto operator=(EditorSceneProjection&& other) noexcept -> EditorSceneProjection&;
+    SceneProjection(const SceneProjection&) = delete;
+    auto operator=(const SceneProjection&) -> SceneProjection& = delete;
+    SceneProjection(SceneProjection&& other) noexcept;
+    auto operator=(SceneProjection&& other) noexcept -> SceneProjection&;
 
-    [[nodiscard]] auto View() const noexcept -> EditorSceneProjectionView;
+    [[nodiscard]] auto View() const noexcept -> SceneProjectionView;
 
   private:
-    EditorSceneProjection() = default;
+    SceneProjection() = default;
     void RebuildViews() noexcept;
 
-    EditorSceneViewportUiState uiState_{};
-    EditorSceneViewportCapabilities capabilities_{};
-    EditorSceneViewportTransportState transport_ = EditorSceneViewportTransportState::Stopped;
-    EditorSceneViewportTextureSlot texture_{};
+    SceneViewportUiState uiState_{};
+    SceneViewportCapabilities capabilities_{};
+    SceneViewportTransportState transport_ = SceneViewportTransportState::Stopped;
+    SceneViewportTextureSlot texture_{};
     std::string textureUnavailableReason_;
     std::string toolLabel_;
     std::string coordinateSummary_;
@@ -67,8 +67,8 @@ class EditorSceneProjection final {
     std::array<std::string_view, 3> statViews_{};
 };
 
-[[nodiscard]] auto IsValidEditorSceneViewportView(EditorSceneViewportView view) noexcept -> bool;
-[[nodiscard]] auto ValidateEditorSceneViewportUiState(const EditorSceneViewportUiState& state)
+[[nodiscard]] auto IsValidSceneViewportView(SceneViewportView view) noexcept -> bool;
+[[nodiscard]] auto ValidateSceneViewportUiState(const SceneViewportUiState& state)
     -> Result<void>;
 
 } // namespace duct::editor

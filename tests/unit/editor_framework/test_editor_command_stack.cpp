@@ -13,19 +13,19 @@ namespace {
 
 /// Test-local mock context so framework tests do not need to pull in the
 /// documents target.  The test commands below ignore the context entirely.
-class MockCommandContext final : public duct::editor_framework::IEditorCommandContext {
+class MockCommandContext final : public duct::editor_framework::ICommandContext {
   public:
-    auto DocumentType() const noexcept -> duct::editor_framework::EditorDocumentType override {
-        return duct::editor_framework::EditorDocumentType::Scene;
+    auto DocumentType() const noexcept -> duct::editor_framework::DocumentType override {
+        return duct::editor_framework::DocumentType::Scene;
     }
 };
 
-class AddValueCommand final : public duct::editor_framework::IEditorCommand {
+class AddValueCommand final : public duct::editor_framework::ICommand {
   public:
     AddValueCommand(int& value, int delta, bool shouldFail = false)
         : value_(value), delta_(delta), shouldFail_(shouldFail) {}
 
-    auto Apply(duct::editor_framework::IEditorCommandContext&) -> duct::Result<void> override {
+    auto Apply(duct::editor_framework::ICommandContext&) -> duct::Result<void> override {
         if (shouldFail_) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "apply failed",
                                            duct::ErrorSubsystem::Editor);
@@ -35,7 +35,7 @@ class AddValueCommand final : public duct::editor_framework::IEditorCommand {
         return duct::Result<void>::Ok();
     }
 
-    auto Revert(duct::editor_framework::IEditorCommandContext&) -> duct::Result<void> override {
+    auto Revert(duct::editor_framework::ICommandContext&) -> duct::Result<void> override {
         if (!applied_) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "not applied",
                                            duct::ErrorSubsystem::Editor);
@@ -54,22 +54,22 @@ class AddValueCommand final : public duct::editor_framework::IEditorCommand {
     bool applied_ = false;
 };
 
-class MergeSetValueCommand final : public duct::editor_framework::IEditorCommand {
+class MergeSetValueCommand final : public duct::editor_framework::ICommand {
   public:
     MergeSetValueCommand(int& value, int key, int newValue)
         : value_(value), key_(key), oldValue_(value), newValue_(newValue) {}
 
-    auto Apply(duct::editor_framework::IEditorCommandContext&) -> duct::Result<void> override {
+    auto Apply(duct::editor_framework::ICommandContext&) -> duct::Result<void> override {
         value_ = newValue_;
         return duct::Result<void>::Ok();
     }
 
-    auto Revert(duct::editor_framework::IEditorCommandContext&) -> duct::Result<void> override {
+    auto Revert(duct::editor_framework::ICommandContext&) -> duct::Result<void> override {
         value_ = oldValue_;
         return duct::Result<void>::Ok();
     }
 
-    auto MergeWith(const IEditorCommand& other) -> bool override {
+    auto MergeWith(const ICommand& other) -> bool override {
         const auto* rhs = dynamic_cast<const MergeSetValueCommand*>(&other);
         if (rhs == nullptr || rhs->key_ != key_) {
             return false;
@@ -87,16 +87,16 @@ class MergeSetValueCommand final : public duct::editor_framework::IEditorCommand
     int newValue_ = 0;
 };
 
-class FailRevertCommand final : public duct::editor_framework::IEditorCommand {
+class FailRevertCommand final : public duct::editor_framework::ICommand {
   public:
     explicit FailRevertCommand(int& value, int newValue) : value_(value), newValue_(newValue) {}
 
-    auto Apply(duct::editor_framework::IEditorCommandContext&) -> duct::Result<void> override {
+    auto Apply(duct::editor_framework::ICommandContext&) -> duct::Result<void> override {
         value_ = newValue_;
         return duct::Result<void>::Ok();
     }
 
-    auto Revert(duct::editor_framework::IEditorCommandContext&) -> duct::Result<void> override {
+    auto Revert(duct::editor_framework::ICommandContext&) -> duct::Result<void> override {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "revert failed",
                                        duct::ErrorSubsystem::Editor);
     }
@@ -110,7 +110,7 @@ class FailRevertCommand final : public duct::editor_framework::IEditorCommand {
 
 TEST(EditorCommandStack, ExecuteUndoRedoAndSavePointDirtyState) {
     MockCommandContext ctx;
-    duct::editor_framework::EditorCommandStack stack;
+    duct::editor_framework::CommandStack stack;
     int value = 0;
 
     EXPECT_FALSE(stack.IsDirty());
@@ -139,7 +139,7 @@ TEST(EditorCommandStack, ExecuteUndoRedoAndSavePointDirtyState) {
 
 TEST(EditorCommandStack, ExecuteFailureDoesNotMutateStack) {
     MockCommandContext ctx;
-    duct::editor_framework::EditorCommandStack stack;
+    duct::editor_framework::CommandStack stack;
     int value = 0;
 
     auto result = stack.Execute(std::make_unique<AddValueCommand>(value, 1, true), ctx);
@@ -152,7 +152,7 @@ TEST(EditorCommandStack, ExecuteFailureDoesNotMutateStack) {
 
 TEST(EditorCommandStack, ExecuteAfterUndoClearsRedo) {
     MockCommandContext ctx;
-    duct::editor_framework::EditorCommandStack stack;
+    duct::editor_framework::CommandStack stack;
     int value = 0;
 
     ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 1), ctx).IsOk());
@@ -168,8 +168,8 @@ TEST(EditorCommandStack, ExecuteAfterUndoClearsRedo) {
 
 TEST(EditorCommandStack, MergedCommandKeepsSingleUndoStep) {
     MockCommandContext ctx;
-    duct::editor_framework::EditorCommandStack stack;
-    const duct::editor_framework::EditorCommandMergeKey dragGesture{.gestureId = 42};
+    duct::editor_framework::CommandStack stack;
+    const duct::editor_framework::CommandMergeKey dragGesture{.gestureId = 42};
     int value = 0;
 
     ASSERT_TRUE(stack.Execute(std::make_unique<MergeSetValueCommand>(value, 7, 1), ctx, dragGesture)
@@ -185,16 +185,16 @@ TEST(EditorCommandStack, MergedCommandKeepsSingleUndoStep) {
 
 TEST(EditorCommandStack, SamePropertyDifferentGesturesDoNotMerge) {
     MockCommandContext ctx;
-    duct::editor_framework::EditorCommandStack stack;
+    duct::editor_framework::CommandStack stack;
     int value = 0;
 
     ASSERT_TRUE(stack
                     .Execute(std::make_unique<MergeSetValueCommand>(value, 7, 1), ctx,
-                             duct::editor_framework::EditorCommandMergeKey{.gestureId = 101})
+                             duct::editor_framework::CommandMergeKey{.gestureId = 101})
                     .IsOk());
     ASSERT_TRUE(stack
                     .Execute(std::make_unique<MergeSetValueCommand>(value, 7, 2), ctx,
-                             duct::editor_framework::EditorCommandMergeKey{.gestureId = 102})
+                             duct::editor_framework::CommandMergeKey{.gestureId = 102})
                     .IsOk());
     EXPECT_EQ(value, 2);
 
@@ -206,7 +206,7 @@ TEST(EditorCommandStack, SamePropertyDifferentGesturesDoNotMerge) {
 
 TEST(EditorCommandStack, DiscreteCheckboxStyleEditsDoNotMergeWithoutGestureKey) {
     MockCommandContext ctx;
-    duct::editor_framework::EditorCommandStack stack;
+    duct::editor_framework::CommandStack stack;
     int checked = 0;
 
     ASSERT_TRUE(stack.Execute(std::make_unique<MergeSetValueCommand>(checked, 1, 1), ctx).IsOk());
@@ -221,8 +221,8 @@ TEST(EditorCommandStack, DiscreteCheckboxStyleEditsDoNotMergeWithoutGestureKey) 
 
 TEST(EditorCommandStack, UndoBackToSavePointAfterGestureMergeClearsDirty) {
     MockCommandContext ctx;
-    duct::editor_framework::EditorCommandStack stack;
-    const duct::editor_framework::EditorCommandMergeKey dragGesture{.gestureId = 9001};
+    duct::editor_framework::CommandStack stack;
+    const duct::editor_framework::CommandMergeKey dragGesture{.gestureId = 9001};
     int value = 0;
 
     ASSERT_TRUE(stack.Execute(std::make_unique<MergeSetValueCommand>(value, 1, 1), ctx).IsOk());
@@ -242,8 +242,8 @@ TEST(EditorCommandStack, UndoBackToSavePointAfterGestureMergeClearsDirty) {
 
 TEST(EditorCommandStack, ExplicitMergeGestureCommitsAsOneUndoStep) {
     MockCommandContext ctx;
-    duct::editor_framework::EditorCommandStack stack;
-    const duct::editor_framework::EditorCommandMergeKey gesture{.gestureId = 501};
+    duct::editor_framework::CommandStack stack;
+    const duct::editor_framework::CommandMergeKey gesture{.gestureId = 501};
     int value = 0;
 
     ASSERT_TRUE(stack.BeginMergeGesture(gesture).IsOk());
@@ -262,8 +262,8 @@ TEST(EditorCommandStack, ExplicitMergeGestureCommitsAsOneUndoStep) {
 
 TEST(EditorCommandStack, CancelMergeGestureRevertsValueAndRestoresRedoBranch) {
     MockCommandContext ctx;
-    duct::editor_framework::EditorCommandStack stack;
-    const duct::editor_framework::EditorCommandMergeKey gesture{.gestureId = 502};
+    duct::editor_framework::CommandStack stack;
+    const duct::editor_framework::CommandMergeKey gesture{.gestureId = 502};
     int value = 0;
 
     ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 2), ctx).IsOk());
@@ -285,8 +285,8 @@ TEST(EditorCommandStack, CancelMergeGestureRevertsValueAndRestoresRedoBranch) {
 
 TEST(EditorCommandStack, EmptyMergeGesturePreservesRedoAndSavePoint) {
     MockCommandContext ctx;
-    duct::editor_framework::EditorCommandStack stack;
-    const duct::editor_framework::EditorCommandMergeKey gesture{.gestureId = 503};
+    duct::editor_framework::CommandStack stack;
+    const duct::editor_framework::CommandMergeKey gesture{.gestureId = 503};
     int value = 0;
 
     ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 2), ctx).IsOk());
@@ -304,8 +304,8 @@ TEST(EditorCommandStack, EmptyMergeGesturePreservesRedoAndSavePoint) {
 
 TEST(EditorCommandStack, CancelMergeGestureReleasesActiveStateWhenRevertFails) {
     MockCommandContext ctx;
-    duct::editor_framework::EditorCommandStack stack;
-    const duct::editor_framework::EditorCommandMergeKey gesture{.gestureId = 504};
+    duct::editor_framework::CommandStack stack;
+    const duct::editor_framework::CommandMergeKey gesture{.gestureId = 504};
     int value = 0;
 
     ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 2), ctx).IsOk());
@@ -326,8 +326,8 @@ TEST(EditorCommandStack, CancelMergeGestureReleasesActiveStateWhenRevertFails) {
 
 TEST(EditorCommandStack, CancelMergeGestureKeepsDisplacedRedoWhenRevertFails) {
     MockCommandContext ctx;
-    duct::editor_framework::EditorCommandStack stack;
-    const duct::editor_framework::EditorCommandMergeKey gesture{.gestureId = 505};
+    duct::editor_framework::CommandStack stack;
+    const duct::editor_framework::CommandMergeKey gesture{.gestureId = 505};
     int value = 0;
 
     ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 2), ctx).IsOk());

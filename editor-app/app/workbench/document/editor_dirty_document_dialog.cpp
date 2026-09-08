@@ -34,7 +34,7 @@ constexpr float kButtonHeight = 32.0F;
 constexpr float kButtonGap = 8.0F;
 
 [[nodiscard]] auto ToDguiRect(float x, float y, float width, float height) noexcept
-    -> dgui::DguiRect {
+    -> dgui::Rect {
     return {
         .min = {.x = x, .y = y},
         .max = {.x = x + width, .y = y + height},
@@ -43,15 +43,15 @@ constexpr float kButtonGap = 8.0F;
 
 } // namespace
 
-auto DrawEditorDirtyDocumentDialog(const EditorDirtyDocumentDialogDesc& desc)
-    -> Result<EditorDirtyDocumentDialogResult> {
+auto DrawDirtyDocumentDialog(const DirtyDocumentDialogDesc& desc)
+    -> Result<DirtyDocumentDialogResult> {
     if (desc.frame == nullptr) {
-        return Result<EditorDirtyDocumentDialogResult>::Err(
+        return Result<DirtyDocumentDialogResult>::Err(
             ErrorCode::InvalidData, "Dirty document dialog requires the active DGUI frame",
             ErrorSubsystem::Editor);
     }
     if (desc.title.empty() || desc.prompt.empty()) {
-        return Result<EditorDirtyDocumentDialogResult>::Err(
+        return Result<DirtyDocumentDialogResult>::Err(
             ErrorCode::InvalidData, "Dirty document dialog requires a title and prompt",
             ErrorSubsystem::Editor);
     }
@@ -67,7 +67,7 @@ auto DrawEditorDirtyDocumentDialog(const EditorDirtyDocumentDialogDesc& desc)
     const float height = headerHeight + bodyHeight + footerHeight;
 
     DUCT_TRY(dgui::OpenPopup(frame.Context(), kDirtyDocumentModalId));
-    DUCT_TRY_ASSIGN(auto popup, dgui::DguiPopupScope::BeginModal(
+    DUCT_TRY_ASSIGN(auto popup, dgui::PopupScope::BeginModal(
                                     frame.Context(), {.stableId = kDirtyDocumentModalId,
                                                       .title = desc.title,
                                                       .initialSize = {.x = width, .y = height},
@@ -78,17 +78,17 @@ auto DrawEditorDirtyDocumentDialog(const EditorDirtyDocumentDialogDesc& desc)
                                                       .autoResize = false,
                                                       .closeOnEscape = true,
                                                       .activateDefaultActionOnEnter = true}));
-    EditorDirtyDocumentDialogResult result;
+    DirtyDocumentDialogResult result;
     if (!popup.IsVisible()) {
-        return Result<EditorDirtyDocumentDialogResult>::Ok(result);
+        return Result<DirtyDocumentDialogResult>::Ok(result);
     }
 
-    DUCT_TRY_ASSIGN(auto canvas, dgui::DguiCanvas::Create(frame));
+    DUCT_TRY_ASSIGN(auto canvas, dgui::Canvas::Create(frame));
     const auto origin = canvas.WindowPosition();
-    const dgui::DguiRect modalRect = ToDguiRect(origin.x, origin.y, width, height);
-    DUCT_TRY_ASSIGN(const auto regions, editor_widgets::ResolveDuctStructuredModalRegions(
+    const dgui::Rect modalRect = ToDguiRect(origin.x, origin.y, width, height);
+    DUCT_TRY_ASSIGN(const auto regions, editor_widgets::ResolveStructuredModalRegions(
                                             modalRect, headerHeight, footerHeight));
-    DUCT_TRY_ASSIGN(auto shell, editor_widgets::DuctStructuredModal(
+    DUCT_TRY_ASSIGN(auto shell, editor_widgets::StructuredModal(
                                     frame.Context(), canvas,
                                     {.id = {.value = "editor.pending_close.modal.shell"},
                                      .title = desc.title,
@@ -119,7 +119,7 @@ auto DrawEditorDirtyDocumentDialog(const EditorDirtyDocumentDialogDesc& desc)
     if (!desc.documentName.empty()) {
         textHeight = nameSize.y + kDocumentToPromptGap * uiScale + promptSize.y;
     }
-    dgui::DguiVec2 errorSize{};
+    dgui::Vec2 errorSize{};
     if (!desc.errorMessage.empty()) {
         DUCT_TRY_ASSIGN(errorSize, canvas.MeasureText(annotationFont, desc.errorMessage));
         textHeight += kPromptToErrorGap * uiScale + errorSize.y;
@@ -127,15 +127,15 @@ auto DrawEditorDirtyDocumentDialog(const EditorDirtyDocumentDialogDesc& desc)
     const float clusterHeight = iconSize > textHeight ? iconSize : textHeight;
     const float contentTop =
         regions.bodyRect.min.y + (regions.bodyRect.Height() - clusterHeight) * 0.5F;
-    const dgui::DguiVec2 iconMin{.x = regions.bodyRect.min.x + padding,
+    const dgui::Vec2 iconMin{.x = regions.bodyRect.min.x + padding,
                                  .y = contentTop + (clusterHeight - iconSize) * 0.5F};
-    const dgui::DguiVec2 iconMax{.x = iconMin.x + iconSize, .y = iconMin.y + iconSize};
+    const dgui::Vec2 iconMax{.x = iconMin.x + iconSize, .y = iconMin.y + iconSize};
     DUCT_TRY(canvas.AddIcon(ui_theme::EditorIconRole::EditorWarning, iconMin, iconMax, warning));
 
     const float textLeft = iconMax.x + iconTextGap;
     const float textRight = regions.bodyRect.max.x - padding;
-    const dgui::DguiVec2 clipMin{.x = textLeft, .y = regions.bodyRect.min.y};
-    const dgui::DguiVec2 clipMax{.x = textRight, .y = regions.bodyRect.max.y};
+    const dgui::Vec2 clipMin{.x = textLeft, .y = regions.bodyRect.min.y};
+    const dgui::Vec2 clipMax{.x = textRight, .y = regions.bodyRect.max.y};
     float textTop = contentTop;
     if (!desc.documentName.empty()) {
         DUCT_TRY(canvas.AddTextClipped(bodyFont, {.x = textLeft, .y = textTop}, textSecondary,
@@ -156,60 +156,60 @@ auto DrawEditorDirtyDocumentDialog(const EditorDirtyDocumentDialogDesc& desc)
     const float buttonGap = kButtonGap * uiScale;
     const float buttonY =
         regions.footerRect.min.y + (regions.footerRect.Height() - buttonHeight) * 0.5F;
-    const dgui::DguiRect saveRect{
+    const dgui::Rect saveRect{
         .min = {.x = regions.footerRect.max.x - padding - buttonWidth, .y = buttonY},
         .max = {.x = regions.footerRect.max.x - padding, .y = buttonY + buttonHeight}};
-    const dgui::DguiRect discardRect{
+    const dgui::Rect discardRect{
         .min = {.x = saveRect.min.x - buttonGap - discardWidth, .y = buttonY},
         .max = {.x = saveRect.min.x - buttonGap, .y = buttonY + buttonHeight}};
-    const dgui::DguiRect cancelRect{
+    const dgui::Rect cancelRect{
         .min = {.x = discardRect.min.x - buttonGap - buttonWidth, .y = buttonY},
         .max = {.x = discardRect.min.x - buttonGap, .y = buttonY + buttonHeight}};
 
     DUCT_TRY_ASSIGN(auto cancel,
-                    editor_widgets::DuctButton(
+                    editor_widgets::Button(
                         frame.Context(), canvas,
                         {.id = {.value = "editor.pending_close.cancel"},
                          .rect = cancelRect,
-                         .kind = editor_widgets::DuctButtonKind::Dialog,
-                         .semantics = {.role = editor_widgets::DuctActionRole::Secondary},
+                         .kind = editor_widgets::ButtonKind::Dialog,
+                         .semantics = {.role = editor_widgets::ActionRole::Secondary},
                          .label = "Cancel",
                          .fontRole = ui_theme::UiFontRole::Body,
                          .scale = layoutScale}));
     DUCT_TRY_ASSIGN(
         auto discard,
-        editor_widgets::DuctButton(
+        editor_widgets::Button(
             frame.Context(), canvas,
             {.id = {.value = "editor.pending_close.discard"},
              .rect = discardRect,
-             .kind = editor_widgets::DuctButtonKind::Dialog,
-             .semantics = {.role = editor_widgets::DuctActionRole::Secondary,
-                           .effect = editor_widgets::DuctActionEffect::DestructiveCommit},
+             .kind = editor_widgets::ButtonKind::Dialog,
+             .semantics = {.role = editor_widgets::ActionRole::Secondary,
+                           .effect = editor_widgets::ActionEffect::DestructiveCommit},
              .label = "Discard",
              .fontRole = ui_theme::UiFontRole::Body,
              .scale = layoutScale}));
-    DUCT_TRY_ASSIGN(auto save, editor_widgets::DuctButton(
+    DUCT_TRY_ASSIGN(auto save, editor_widgets::Button(
                                    frame.Context(), canvas,
                                    {.id = {.value = "editor.pending_close.save"},
                                     .rect = saveRect,
-                                    .kind = editor_widgets::DuctButtonKind::Dialog,
-                                    .semantics = {.role = editor_widgets::DuctActionRole::Primary},
+                                    .kind = editor_widgets::ButtonKind::Dialog,
+                                    .semantics = {.role = editor_widgets::ActionRole::Primary},
                                     .label = "Save",
                                     .fontRole = ui_theme::UiFontRole::Body,
                                     .scale = layoutScale}));
 
     if (save.clicked) {
-        result.action = EditorDirtyDecisionAction::SaveAndContinue;
+        result.action = DirtyDecisionAction::SaveAndContinue;
     } else if (discard.clicked) {
-        result.action = EditorDirtyDecisionAction::DiscardChanges;
+        result.action = DirtyDecisionAction::DiscardChanges;
     } else if (cancel.clicked || shell.closeClicked || popup.Interaction().escapePressed) {
-        result.action = EditorDirtyDecisionAction::Cancel;
+        result.action = DirtyDecisionAction::Cancel;
     } else if (popup.Interaction().enterPressed) {
-        result.action = EditorDirtyDecisionAction::SaveAndContinue;
+        result.action = DirtyDecisionAction::SaveAndContinue;
     }
 
     DUCT_TRY(popup.End());
-    return Result<EditorDirtyDocumentDialogResult>::Ok(result);
+    return Result<DirtyDocumentDialogResult>::Ok(result);
 }
 
 } // namespace duct::editor

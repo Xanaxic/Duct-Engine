@@ -184,8 +184,8 @@ struct DrawListQuadSnapshot {
     };
 }
 
-[[nodiscard]] inline auto BeginFrame(DguiRuntime& runtime, const ui_runtime::UiDrawContext& ui)
-    -> Result<DguiFrame> {
+[[nodiscard]] inline auto BeginFrame(Runtime& runtime, const ui_runtime::UiDrawContext& ui)
+    -> Result<Frame> {
     static std::atomic<std::uint64_t> nextSerial{1};
     return runtime.BeginFrame(ui_runtime::detail::UiFrameContractTestAccess::MakeHost(
                                   nextSerial.fetch_add(1, std::memory_order_relaxed)),
@@ -209,15 +209,15 @@ inline void EndNativeFrame() {
 }
 
 [[nodiscard]] inline auto FirstContentLineRect(std::string_view nativeWindowTitle)
-    -> std::optional<DguiRect> {
+    -> std::optional<Rect> {
     const std::string title{nativeWindowTitle};
     const ImGuiWindow* window = ImGui::FindWindowByName(title.c_str());
     if (window == nullptr) {
         return std::nullopt;
     }
-    return DguiRect{
-        .min = DguiVec2{.x = window->DC.CursorStartPos.x, .y = window->DC.CursorStartPos.y},
-        .max = DguiVec2{.x = window->WorkRect.Max.x,
+    return Rect{
+        .min = Vec2{.x = window->DC.CursorStartPos.x, .y = window->DC.CursorStartPos.y},
+        .max = Vec2{.x = window->WorkRect.Max.x,
                         .y = window->DC.CursorStartPos.y + GImGui->FontSize},
     };
 }

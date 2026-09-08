@@ -27,12 +27,12 @@ auto CreateStartupFixture() -> StartupFixture {
     };
 }
 
-void ExpectUserExit(duct::Result<duct::editor::EditorWorkspaceRunOutcome>& result) {
+void ExpectUserExit(duct::Result<duct::editor::WorkspaceRunOutcome>& result) {
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
-    EXPECT_TRUE(std::holds_alternative<duct::editor::EditorWorkspaceUserExit>(result.Unwrap()));
+    EXPECT_TRUE(std::holds_alternative<duct::editor::WorkspaceUserExit>(result.Unwrap()));
 }
 
-void ExpectInvariantFailure(duct::Result<duct::editor::EditorWorkspaceRunOutcome>& result,
+void ExpectInvariantFailure(duct::Result<duct::editor::WorkspaceRunOutcome>& result,
                             std::string_view stateName) {
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidState);

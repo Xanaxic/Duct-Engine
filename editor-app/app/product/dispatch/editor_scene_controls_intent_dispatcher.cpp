@@ -12,51 +12,51 @@ namespace duct::editor {
 
 namespace {
 
-[[nodiscard]] auto ProductToolId(EditorSceneTool tool) -> Result<EditorToolId> {
+[[nodiscard]] auto ProductToolId(SceneTool tool) -> Result<ToolId> {
     switch (tool) {
-    case EditorSceneTool::Select:
-        return Result<EditorToolId>::Ok(EditorToolId::Select);
-    case EditorSceneTool::Move:
-        return Result<EditorToolId>::Ok(EditorToolId::Move);
-    case EditorSceneTool::Rotate:
-        return Result<EditorToolId>::Ok(EditorToolId::Rotate);
-    case EditorSceneTool::Scale:
-        return Result<EditorToolId>::Ok(EditorToolId::Scale);
-    case EditorSceneTool::Create:
-        return Result<EditorToolId>::Ok(EditorToolId::Create);
-    case EditorSceneTool::Transform:
-    case EditorSceneTool::Pivot:
+    case SceneTool::Select:
+        return Result<ToolId>::Ok(ToolId::Select);
+    case SceneTool::Move:
+        return Result<ToolId>::Ok(ToolId::Move);
+    case SceneTool::Rotate:
+        return Result<ToolId>::Ok(ToolId::Rotate);
+    case SceneTool::Scale:
+        return Result<ToolId>::Ok(ToolId::Scale);
+    case SceneTool::Create:
+        return Result<ToolId>::Ok(ToolId::Create);
+    case SceneTool::Transform:
+    case SceneTool::Pivot:
         break;
     }
-    return Result<EditorToolId>::Err(ErrorCode::InvalidData,
+    return Result<ToolId>::Err(ErrorCode::InvalidData,
                                      "Scene Toolbox tool has no product backend",
                                      ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto DeckOwnerIndex(std::optional<EditorSceneTool> deckTool)
+[[nodiscard]] auto DeckOwnerIndex(std::optional<SceneTool> deckTool)
     -> Result<std::size_t> {
-    if (!deckTool.has_value() || !IsValidEditorSceneTool(*deckTool)) {
+    if (!deckTool.has_value() || !IsValidSceneTool(*deckTool)) {
         return Result<std::size_t>::Err(
             ErrorCode::InvalidState,
             "Scene Context Deck intent arrived without the deck drawn this frame",
             ErrorSubsystem::Editor);
     }
-    return Result<std::size_t>::Ok(EditorSceneToolIndex(*deckTool));
+    return Result<std::size_t>::Ok(SceneToolIndex(*deckTool));
 }
 
-[[nodiscard]] auto ApplyDeckIntentToNext(const EditorSceneContextDeckIntent& deck,
-                                           std::optional<EditorSceneTool> deckTool,
-                                           EditorSceneControlsUiState& next) -> Result<void> {
-    if (std::holds_alternative<EditorCollapseSceneContextDeckIntent>(deck)) {
+[[nodiscard]] auto ApplyDeckIntentToNext(const SceneContextDeckIntent& deck,
+                                           std::optional<SceneTool> deckTool,
+                                           SceneControlsUiState& next) -> Result<void> {
+    if (std::holds_alternative<CollapseSceneContextDeckIntent>(deck)) {
         return Result<void>::Err(
             ErrorCode::InvalidState,
             "Scene Context Deck collapse is owned by the workspace session, not the dispatcher",
             ErrorSubsystem::Editor);
     }
-    if (const auto* toggle = std::get_if<EditorToggleSceneContextDeckSectionIntent>(&deck)) {
+    if (const auto* toggle = std::get_if<ToggleSceneContextDeckSectionIntent>(&deck)) {
         DUCT_TRY_ASSIGN(const std::size_t deckIndex, DeckOwnerIndex(deckTool));
         const std::size_t sectionIndex = static_cast<std::size_t>(toggle->section);
-        if (sectionIndex >= kEditorSceneContextDeckSectionCount) {
+        if (sectionIndex >= kSceneContextDeckSectionCount) {
             return Result<void>::Err(ErrorCode::InvalidState,
                                      "Scene Context Deck section is outside its domain",
                                      ErrorSubsystem::Editor);
@@ -65,7 +65,7 @@ namespace {
             !next.contextDecks[deckIndex].sections[sectionIndex];
         return Result<void>::Ok();
     }
-    if (const auto* scroll = std::get_if<EditorSetSceneContextDeckScrollIntent>(&deck)) {
+    if (const auto* scroll = std::get_if<SetSceneContextDeckScrollIntent>(&deck)) {
         DUCT_TRY_ASSIGN(const std::size_t deckIndex, DeckOwnerIndex(deckTool));
         if (!std::isfinite(scroll->offset) || scroll->offset < 0.0F) {
             return Result<void>::Err(ErrorCode::InvalidData,
@@ -75,7 +75,7 @@ namespace {
         next.contextDecks[deckIndex].scrollOffset = scroll->offset;
         return Result<void>::Ok();
     }
-    if (const auto* type = std::get_if<EditorSelectSceneCreateTypeIntent>(&deck)) {
+    if (const auto* type = std::get_if<SelectSceneCreateTypeIntent>(&deck)) {
         // Create kind/config persistence is out of scope for this batch: only the default
         // Box type is accepted, and it intentionally writes no session state.
         if (type->type == 0) {
@@ -85,8 +85,8 @@ namespace {
                                  "Scene Create type is not available",
                                  ErrorSubsystem::Editor);
     }
-    if (const auto* category = std::get_if<EditorSelectSceneCreateCategoryIntent>(&deck)) {
-        if (category->category == EditorSceneCreateCategory::Primitive) {
+    if (const auto* category = std::get_if<SelectSceneCreateCategoryIntent>(&deck)) {
+        if (category->category == SceneCreateCategory::Primitive) {
             return Result<void>::Ok();
         }
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -101,26 +101,26 @@ namespace {
 
 } // namespace
 
-auto DispatchEditorToolboxIntents(EditorSceneControlsUiState& state,
-                                  std::span<const EditorToolboxIntent> intents,
-                                  EditorSceneEditCoordinator& sceneEdit,
-                                  std::optional<EditorSceneTool> deckTool) -> Result<void> {
-    EditorSceneControlsUiState next = state;
-    std::optional<EditorToolId> pendingTool{std::nullopt};
-    for (const EditorToolboxIntent& intent : intents) {
-        if (const auto* selected = std::get_if<EditorSelectToolboxToolIntent>(&intent)) {
+auto DispatchToolboxIntents(SceneControlsUiState& state,
+                                  std::span<const ToolboxIntent> intents,
+                                  SceneEditCoordinator& sceneEdit,
+                                  std::optional<SceneTool> deckTool) -> Result<void> {
+    SceneControlsUiState next = state;
+    std::optional<ToolId> pendingTool{std::nullopt};
+    for (const ToolboxIntent& intent : intents) {
+        if (const auto* selected = std::get_if<SelectToolboxToolIntent>(&intent)) {
             DUCT_TRY_ASSIGN(const auto toolId, ProductToolId(selected->tool));
             pendingTool = toolId;
             continue;
         }
-        if (std::holds_alternative<EditorSetToolboxContextDeckOpenIntent>(intent)) {
+        if (std::holds_alternative<SetToolboxContextDeckOpenIntent>(intent)) {
             return Result<void>::Err(
                 ErrorCode::InvalidState,
                 "Tool Station deck expansion is owned by the workspace session, not the "
                 "dispatcher",
                 ErrorSubsystem::Editor);
         }
-        const auto* deck = std::get_if<EditorSceneContextDeckIntent>(&intent);
+        const auto* deck = std::get_if<SceneContextDeckIntent>(&intent);
         if (deck == nullptr) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
@@ -130,7 +130,7 @@ auto DispatchEditorToolboxIntents(EditorSceneControlsUiState& state,
         DUCT_TRY(ApplyDeckIntentToNext(*deck, deckTool, next));
     }
 
-    DUCT_TRY(ValidateEditorSceneControlsUiState(next));
+    DUCT_TRY(ValidateSceneControlsUiState(next));
     if (pendingTool.has_value()) {
         DUCT_TRY(sceneEdit.RequestTool(*pendingTool));
     }
@@ -138,7 +138,7 @@ auto DispatchEditorToolboxIntents(EditorSceneControlsUiState& state,
     return Result<void>::Ok();
 }
 
-auto DispatchEditorSceneContextToolbarIntents(std::span<const EditorContextToolbarIntent> intents)
+auto DispatchSceneContextToolbarIntents(std::span<const ContextToolbarIntent> intents)
     -> Result<void> {
     if (!intents.empty()) {
         return Result<void>::Err(

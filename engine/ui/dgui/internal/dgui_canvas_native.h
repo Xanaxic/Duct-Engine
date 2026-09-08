@@ -8,12 +8,12 @@
 namespace duct::dgui::detail {
 
 struct DguiCanvasAccess final {
-    [[nodiscard]] static auto ValidateBoundTarget(const DguiCanvas& canvas,
+    [[nodiscard]] static auto ValidateBoundTarget(const Canvas& canvas,
                                                   std::string_view operation) -> Result<void> {
         return canvas.ValidateActiveCanvas(operation);
     }
 
-    [[nodiscard]] static auto BoundDrawList(const DguiCanvas& canvas) noexcept -> ImDrawList* {
+    [[nodiscard]] static auto BoundDrawList(const Canvas& canvas) noexcept -> ImDrawList* {
         return static_cast<ImDrawList*>(canvas.nativeDrawList_);
     }
 };

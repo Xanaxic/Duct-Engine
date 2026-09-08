@@ -19,12 +19,12 @@ namespace duct::dgui {
 
 namespace {
 
-[[nodiscard]] auto IsFinite(DguiVec2 value) noexcept -> bool {
+[[nodiscard]] auto IsFinite(Vec2 value) noexcept -> bool {
     return std::isfinite(value.x) && std::isfinite(value.y);
 }
 
-[[nodiscard]] auto NativeRect(const ImRect& rect) noexcept -> DguiRect {
-    return DguiRect{
+[[nodiscard]] auto NativeRect(const ImRect& rect) noexcept -> Rect {
+    return Rect{
         .min = {.x = rect.Min.x, .y = rect.Min.y},
         .max = {.x = rect.Max.x, .y = rect.Max.y},
     };
@@ -32,7 +32,7 @@ namespace {
 
 } // namespace
 
-auto ValidateDguiAuxiliaryHostWindowDesc(const DguiAuxiliaryHostWindowDesc& desc) -> Result<void> {
+auto ValidateAuxiliaryHostWindowDesc(const AuxiliaryHostWindowDesc& desc) -> Result<void> {
     if (desc.stableId.empty() || desc.title.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DGUI auxiliary host requires stable identity and title",
@@ -54,7 +54,7 @@ auto ValidateDguiAuxiliaryHostWindowDesc(const DguiAuxiliaryHostWindowDesc& desc
     return Result<void>::Ok();
 }
 
-DguiAuxiliaryHostWindowScope::~DguiAuxiliaryHostWindowScope() {
+AuxiliaryHostWindowScope::~AuxiliaryHostWindowScope() {
     if (!active_) {
         return;
     }
@@ -64,8 +64,8 @@ DguiAuxiliaryHostWindowScope::~DguiAuxiliaryHostWindowScope() {
     }
 }
 
-DguiAuxiliaryHostWindowScope::DguiAuxiliaryHostWindowScope(
-    DguiAuxiliaryHostWindowScope&& other) noexcept
+AuxiliaryHostWindowScope::AuxiliaryHostWindowScope(
+    AuxiliaryHostWindowScope&& other) noexcept
     : context_(other.context_), semanticScopeId_(other.semanticScopeId_), result_(other.result_),
       active_(other.active_) {
     other.context_ = nullptr;
@@ -74,8 +74,8 @@ DguiAuxiliaryHostWindowScope::DguiAuxiliaryHostWindowScope(
     other.active_ = false;
 }
 
-auto DguiAuxiliaryHostWindowScope::operator=(DguiAuxiliaryHostWindowScope&& other) noexcept
-    -> DguiAuxiliaryHostWindowScope& {
+auto AuxiliaryHostWindowScope::operator=(AuxiliaryHostWindowScope&& other) noexcept
+    -> AuxiliaryHostWindowScope& {
     if (this == &other) {
         return *this;
     }
@@ -96,17 +96,17 @@ auto DguiAuxiliaryHostWindowScope::operator=(DguiAuxiliaryHostWindowScope&& othe
     return *this;
 }
 
-auto DguiAuxiliaryHostWindowScope::Begin(const DguiContext& context,
-                                         const DguiAuxiliaryHostWindowDesc& desc)
-    -> Result<DguiAuxiliaryHostWindowScope> {
+auto AuxiliaryHostWindowScope::Begin(const Context& context,
+                                         const AuxiliaryHostWindowDesc& desc)
+    -> Result<AuxiliaryHostWindowScope> {
     if (!context.IsActive() || ImGui::GetCurrentContext() == nullptr) {
-        return Result<DguiAuxiliaryHostWindowScope>::Err(
+        return Result<AuxiliaryHostWindowScope>::Err(
             ErrorCode::InvalidState, "DGUI auxiliary host requires an active frame",
             ErrorSubsystem::Editor);
     }
-    auto validation = ValidateDguiAuxiliaryHostWindowDesc(desc);
+    auto validation = ValidateAuxiliaryHostWindowDesc(desc);
     if (validation.IsErr()) {
-        return Result<DguiAuxiliaryHostWindowScope>::Err(std::move(validation).TakeError());
+        return Result<AuxiliaryHostWindowScope>::Err(std::move(validation).TakeError());
     }
 
     ImGuiWindowClass windowClass{};
@@ -141,10 +141,10 @@ auto DguiAuxiliaryHostWindowScope::Begin(const DguiContext& context,
     detail::PopNativeStyle(nativeStyleToken);
 
     auto registered =
-        context.RegisterSemanticScope(DguiSemanticScopeKind::AuxiliaryHostWindow, true);
+        context.RegisterSemanticScope(SemanticScopeKind::AuxiliaryHostWindow, true);
     if (registered.IsErr()) {
         ImGui::End();
-        return Result<DguiAuxiliaryHostWindowScope>::Err(std::move(registered).TakeError());
+        return Result<AuxiliaryHostWindowScope>::Err(std::move(registered).TakeError());
     }
 
     ImGuiWindow* window = ImGui::GetCurrentWindow();
@@ -153,27 +153,27 @@ auto DguiAuxiliaryHostWindowScope::Begin(const DguiContext& context,
         !std::isfinite(viewport->DpiScale) || viewport->DpiScale <= 0.0F ||
         window->Size.x <= 0.0F || window->Size.y <= desc.chromeInset) {
         auto closed = context.CloseSemanticScope(registered.Unwrap(),
-                                                 DguiSemanticScopeKind::AuxiliaryHostWindow, true);
+                                                 SemanticScopeKind::AuxiliaryHostWindow, true);
         ImGui::End();
         if (closed.IsErr()) {
-            return Result<DguiAuxiliaryHostWindowScope>::Err(std::move(closed).TakeError());
+            return Result<AuxiliaryHostWindowScope>::Err(std::move(closed).TakeError());
         }
-        return Result<DguiAuxiliaryHostWindowScope>::Err(
+        return Result<AuxiliaryHostWindowScope>::Err(
             ErrorCode::InvalidState,
             "DGUI auxiliary host did not resolve a valid platform viewport",
             ErrorSubsystem::Editor);
     }
 
-    const DguiRect windowRect = NativeRect(window->Rect());
-    DguiAuxiliaryHostWindowScope scope;
+    const Rect windowRect = NativeRect(window->Rect());
+    AuxiliaryHostWindowScope scope;
     scope.context_ = &context;
     scope.semanticScopeId_ = registered.Unwrap();
-    scope.result_ = DguiAuxiliaryHostWindowResult{
+    scope.result_ = AuxiliaryHostWindowResult{
         .visible = visible && !window->Hidden && !window->Collapsed,
         .focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows),
         .closeRequested = !nativeOpen || viewport->PlatformRequestClose,
         .platformWindowReady = viewport->PlatformHandle != nullptr,
-        .platformViewport = DguiPlatformViewportId{viewport->ID},
+        .platformViewport = PlatformViewportId{viewport->ID},
         .dpiScale = viewport->DpiScale,
         .windowRect = windowRect,
         .chromeRect = {.min = windowRect.min,
@@ -182,29 +182,29 @@ auto DguiAuxiliaryHostWindowScope::Begin(const DguiContext& context,
                         .max = windowRect.max},
     };
     scope.active_ = true;
-    return Result<DguiAuxiliaryHostWindowScope>::Ok(std::move(scope));
+    return Result<AuxiliaryHostWindowScope>::Ok(std::move(scope));
 }
 
-auto DguiAuxiliaryHostWindowScope::End() -> Result<DguiAuxiliaryHostWindowResult> {
+auto AuxiliaryHostWindowScope::End() -> Result<AuxiliaryHostWindowResult> {
     if (!active_ || context_ == nullptr || !context_->IsActive() ||
         ImGui::GetCurrentContext() == nullptr) {
-        return Result<DguiAuxiliaryHostWindowResult>::Err(
+        return Result<AuxiliaryHostWindowResult>::Err(
             ErrorCode::InvalidState,
-            "DguiAuxiliaryHostWindowScope::End called without an active scope",
+            "AuxiliaryHostWindowScope::End called without an active scope",
             ErrorSubsystem::Editor);
     }
     ImGui::End();
     auto closed = context_->CloseSemanticScope(semanticScopeId_,
-                                               DguiSemanticScopeKind::AuxiliaryHostWindow, true);
+                                               SemanticScopeKind::AuxiliaryHostWindow, true);
     const auto result = result_;
     context_ = nullptr;
     semanticScopeId_ = 0;
     result_ = {};
     active_ = false;
     if (closed.IsErr()) {
-        return Result<DguiAuxiliaryHostWindowResult>::Err(std::move(closed).TakeError());
+        return Result<AuxiliaryHostWindowResult>::Err(std::move(closed).TakeError());
     }
-    return Result<DguiAuxiliaryHostWindowResult>::Ok(result);
+    return Result<AuxiliaryHostWindowResult>::Ok(result);
 }
 
 } // namespace duct::dgui

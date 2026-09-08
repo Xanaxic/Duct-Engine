@@ -73,39 +73,39 @@ struct HeaderFixture {
     }
 };
 
-[[nodiscard]] auto MakeInspectorDesc() -> duct::editor_widgets::DuctPanelHeaderDesc {
+[[nodiscard]] auto MakeInspectorDesc() -> duct::editor_widgets::PanelHeaderDesc {
     return {
         .id = {.value = "editor.inspector.panel.header"},
         .rect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 280.0F, .y = 67.0F}},
-        .kind = duct::editor_widgets::DuctPanelHeaderKind::Inspector,
+        .kind = duct::editor_widgets::PanelHeaderKind::Inspector,
         .title = "CONTEXT INSPECTOR",
         .scale = duct::test::MakeUiLayoutScale(),
     };
 }
 
-[[nodiscard]] auto DrawHeader(duct::dgui::DguiRuntime& runtime, HeaderFixture& fixture,
-                              const duct::editor_widgets::DuctPanelHeaderDesc& desc)
-    -> duct::Result<duct::editor_widgets::DuctPanelHeaderResult> {
+[[nodiscard]] auto DrawHeader(duct::dgui::Runtime& runtime, HeaderFixture& fixture,
+                              const duct::editor_widgets::PanelHeaderDesc& desc)
+    -> duct::Result<duct::editor_widgets::PanelHeaderResult> {
     duct::dgui::test::ImGuiWindowScope window{"ordinary panel header", 320.0F, 180.0F};
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     if (frameResult.IsErr()) {
-        return duct::Result<duct::editor_widgets::DuctPanelHeaderResult>::Err(
+        return duct::Result<duct::editor_widgets::PanelHeaderResult>::Err(
             std::move(frameResult).TakeError());
     }
     auto frame = std::move(frameResult).Unwrap();
-    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    auto canvasResult = duct::dgui::Canvas::Create(frame);
     if (canvasResult.IsErr()) {
-        return duct::Result<duct::editor_widgets::DuctPanelHeaderResult>::Err(
+        return duct::Result<duct::editor_widgets::PanelHeaderResult>::Err(
             std::move(canvasResult).TakeError());
     }
     auto canvas = std::move(canvasResult).Unwrap();
-    auto result = duct::editor_widgets::DuctPanelHeader(frame.Context(), canvas, desc);
+    auto result = duct::editor_widgets::PanelHeader(frame.Context(), canvas, desc);
     auto ended = frame.End();
     if (result.IsErr()) {
         return result;
     }
     if (ended.IsErr()) {
-        return duct::Result<duct::editor_widgets::DuctPanelHeaderResult>::Err(
+        return duct::Result<duct::editor_widgets::PanelHeaderResult>::Err(
             std::move(ended).TakeError());
     }
     return result;
@@ -114,28 +114,28 @@ struct HeaderFixture {
 } // namespace
 
 TEST(DuctPanelHeader, RejectsInvalidStaticContractsBeforeDrawing) {
-    duct::dgui::DguiCanvas inactiveCanvas;
-    const duct::dgui::DguiFrame inactiveFrame;
+    duct::dgui::Canvas inactiveCanvas;
+    const duct::dgui::Frame inactiveFrame;
     const auto& inactiveContext = inactiveFrame.Context();
 
     auto missingId = MakeInspectorDesc();
     missingId.id = {};
     auto missingIdResult =
-        duct::editor_widgets::DuctPanelHeader(inactiveContext, inactiveCanvas, missingId);
+        duct::editor_widgets::PanelHeader(inactiveContext, inactiveCanvas, missingId);
     ASSERT_TRUE(missingIdResult.IsErr());
     EXPECT_EQ(missingIdResult.GetError().Code(), duct::ErrorCode::InvalidData);
 
     auto emptyRect = MakeInspectorDesc();
     emptyRect.rect = {};
     auto emptyRectResult =
-        duct::editor_widgets::DuctPanelHeader(inactiveContext, inactiveCanvas, emptyRect);
+        duct::editor_widgets::PanelHeader(inactiveContext, inactiveCanvas, emptyRect);
     ASSERT_TRUE(emptyRectResult.IsErr());
     EXPECT_EQ(emptyRectResult.GetError().Code(), duct::ErrorCode::InvalidData);
 
     auto missingTitle = MakeInspectorDesc();
     missingTitle.title = {};
     auto missingTitleResult =
-        duct::editor_widgets::DuctPanelHeader(inactiveContext, inactiveCanvas, missingTitle);
+        duct::editor_widgets::PanelHeader(inactiveContext, inactiveCanvas, missingTitle);
     ASSERT_TRUE(missingTitleResult.IsErr());
     EXPECT_EQ(missingTitleResult.GetError().Code(), duct::ErrorCode::InvalidData);
 }
@@ -143,7 +143,7 @@ TEST(DuctPanelHeader, RejectsInvalidStaticContractsBeforeDrawing) {
 TEST(DuctPanelHeader, InspectorKindDrawsWithoutOwningProductState) {
     duct::dgui::test::ImGuiContextGuard guard(320.0F, 180.0F);
     HeaderFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     auto result = DrawHeader(runtime, fixture, MakeInspectorDesc());
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
 }
@@ -151,11 +151,11 @@ TEST(DuctPanelHeader, InspectorKindDrawsWithoutOwningProductState) {
 TEST(DuctPanelHeader, WorkspaceKindAllowsChromeOnly) {
     duct::dgui::test::ImGuiContextGuard guard(320.0F, 180.0F);
     HeaderFixture fixture;
-    duct::dgui::DguiRuntime runtime;
-    const duct::editor_widgets::DuctPanelHeaderDesc chromeOnly{
+    duct::dgui::Runtime runtime;
+    const duct::editor_widgets::PanelHeaderDesc chromeOnly{
         .id = {.value = "editor.material.viewport.toolbar"},
         .rect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 480.0F, .y = 67.0F}},
-        .kind = duct::editor_widgets::DuctPanelHeaderKind::Workspace,
+        .kind = duct::editor_widgets::PanelHeaderKind::Workspace,
         .scale = duct::test::MakeUiLayoutScale(),
     };
     auto chromeResult = DrawHeader(runtime, fixture, chromeOnly);
@@ -165,11 +165,11 @@ TEST(DuctPanelHeader, WorkspaceKindAllowsChromeOnly) {
 TEST(DuctPanelHeader, WorkspaceKindDrawsOptionalTitle) {
     duct::dgui::test::ImGuiContextGuard guard(320.0F, 180.0F);
     HeaderFixture fixture;
-    duct::dgui::DguiRuntime runtime;
-    const duct::editor_widgets::DuctPanelHeaderDesc titled{
+    duct::dgui::Runtime runtime;
+    const duct::editor_widgets::PanelHeaderDesc titled{
         .id = {.value = "editor.material.parameters.header"},
         .rect = {.min = {.x = 20.0F, .y = 80.0F}, .max = {.x = 280.0F, .y = 107.0F}},
-        .kind = duct::editor_widgets::DuctPanelHeaderKind::Workspace,
+        .kind = duct::editor_widgets::PanelHeaderKind::Workspace,
         .title = "MATERIAL PARAMETERS",
         .scale = duct::test::MakeUiLayoutScale(),
     };
@@ -180,18 +180,18 @@ TEST(DuctPanelHeader, WorkspaceKindDrawsOptionalTitle) {
 TEST(DuctHeaderDropShadow, DrawsOneDownwardFadeWithoutAnOpaqueSeparatorLine) {
     duct::dgui::test::ImGuiContextGuard guard(320.0F, 180.0F);
     HeaderFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     duct::dgui::test::ImGuiWindowScope window{"header shadow", 320.0F, 180.0F};
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
-    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    auto canvasResult = duct::dgui::Canvas::Create(frame);
     ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
     auto canvas = std::move(canvasResult).Unwrap();
     const auto vertexCountBefore = duct::dgui::test::WindowDrawListVertexCount("header shadow");
     ASSERT_TRUE(vertexCountBefore.has_value());
 
-    auto shadow = duct::editor_widgets::DrawDuctHeaderDropShadow(
+    auto shadow = duct::editor_widgets::DrawHeaderDropShadow(
         frame.Context(), canvas,
         {.headerRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 280.0F, .y = 67.0F}},
          .scale = duct::test::MakeUiLayoutScale()});

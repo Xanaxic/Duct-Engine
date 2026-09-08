@@ -1,6 +1,6 @@
 #pragma once
 
-// IEditorTool — abstract interface for all viewport tools.
+// ITool — abstract interface for all viewport tools.
 //
 // Tools receive per-frame viewport/gizmo state and produce observations.
 // Scene mutation is owned by the product coordinator, not by the tool.
@@ -18,27 +18,27 @@ struct EditContext;
 } // namespace duct::editor_framework
 
 namespace duct::dgui {
-class DguiCanvas;
-class DguiContext;
+class Canvas;
+class Context;
 } // namespace duct::dgui
 
 namespace duct::editor_widgets {
-struct EditorViewportRect;
+struct ViewportRect;
 } // namespace duct::editor_widgets
 
 namespace duct::editor {
 
 /// This-tick gizmo pointer claim used by viewport LMB arbitration.
-struct EditorViewportGizmoClaim {
+struct ViewportGizmoClaim {
     bool hovered = false;
     bool active = false;
 };
 
 /// This-tick gizmo observation. Tools fill this; they do not mutate Scene.
-struct EditorGizmoObservation {
+struct GizmoObservation {
     core::SceneEntityId entityId{};
-    editor_widgets::EditorGizmoOperation operation =
-        editor_widgets::EditorGizmoOperation::Translate;
+    editor_widgets::GizmoOperation operation =
+        editor_widgets::GizmoOperation::Translate;
     scene::Transform source{};
     scene::Transform candidate{};
     bool available = false;
@@ -49,36 +49,36 @@ struct EditorGizmoObservation {
     bool ended = false;
 };
 
-/// Per-frame descriptor passed to IEditorTool::Tick.
-struct EditorToolFrameDesc {
+/// Per-frame descriptor passed to ITool::Tick.
+struct ToolFrameDesc {
     /// Editor mutable context (selection + scene world + command stack).
     editor_framework::EditContext* editContext = nullptr;
     /// Viewport rectangle in screen space (for gizmo placement).
-    const editor_widgets::EditorViewportRect* viewportRect = nullptr;
+    const editor_widgets::ViewportRect* viewportRect = nullptr;
     /// Camera view matrix (column-major float4x4 raw pointer — 16 floats).
     const float* viewMatrix = nullptr;
     /// Camera projection matrix (column-major float4x4 raw pointer — 16 floats).
     const float* projMatrix = nullptr;
     /// Borrowed Viewport pane canvas for gizmo drawing.
-    dgui::DguiCanvas* canvas = nullptr;
+    dgui::Canvas* canvas = nullptr;
     /// Borrowed DGUI context for viewport gizmo drawing.
-    const dgui::DguiContext* dguiContext = nullptr;
+    const dgui::Context* dguiContext = nullptr;
     /// Delta time in seconds for this frame.
     float deltaTimeSeconds = 0.0F;
     /// Duct activation ownership for this frame, decided by the editor viewport input arbiter.
     bool activationAllowed = false;
     /// Borrowed this-tick gizmo claim. ToolManager clears it before Tick.
-    EditorViewportGizmoClaim* gizmoClaim = nullptr;
+    ViewportGizmoClaim* gizmoClaim = nullptr;
     /// Borrowed this-tick gizmo observation. ToolManager clears it before Tick.
-    EditorGizmoObservation* gizmoObservation = nullptr;
+    GizmoObservation* gizmoObservation = nullptr;
 };
 
-class IEditorTool {
+class ITool {
   public:
-    virtual ~IEditorTool() = default;
+    virtual ~ITool() = default;
 
     /// Called each frame while this tool is active.
-    [[nodiscard]] virtual auto Tick(const EditorToolFrameDesc& desc) -> Result<void> = 0;
+    [[nodiscard]] virtual auto Tick(const ToolFrameDesc& desc) -> Result<void> = 0;
 
     /// Called when this tool is deactivated (another tool is selected).
     virtual void OnDeactivate() noexcept {}

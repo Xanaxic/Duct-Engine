@@ -6,20 +6,20 @@
 
 namespace duct::editor {
 
-struct EditorSceneWorkspaceLayoutMetrics {
-    EditorWorkspaceLogicalExtent workspaceExtent;
-    EditorWorkspaceLogicalExtent viewportUsableMinimum;
-    EditorWorkspaceLogicalExtent toolStationUsableMinimum;
+struct SceneWorkspaceLayoutMetrics {
+    WorkspaceLogicalExtent workspaceExtent;
+    WorkspaceLogicalExtent viewportUsableMinimum;
+    WorkspaceLogicalExtent toolStationUsableMinimum;
     float splitterThickness = 0.0F;
 };
 
-struct EditorSceneWorkspaceDefaultLayout {
-    EditorWorkspaceLayout layout;
+struct SceneWorkspaceDefaultLayout {
+    WorkspaceLayout layout;
     SceneWorkspaceAnchors anchors;
 };
 
 [[nodiscard]] auto BuildDefaultSceneWorkspaceLayout(
-    const FrozenEditorPaneRegistry& paneRegistry, const SceneWorkspacePaneKeys& paneKeys,
-    const EditorSceneWorkspaceLayoutMetrics& metrics) -> Result<EditorSceneWorkspaceDefaultLayout>;
+    const FrozenPaneRegistry& paneRegistry, const SceneWorkspacePaneKeys& paneKeys,
+    const SceneWorkspaceLayoutMetrics& metrics) -> Result<SceneWorkspaceDefaultLayout>;
 
 } // namespace duct::editor

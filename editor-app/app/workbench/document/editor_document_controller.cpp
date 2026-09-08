@@ -46,7 +46,7 @@ void LogSceneLoadReport(const scene::SceneLoadReport& report) {
     };
 }
 
-[[nodiscard]] auto ProjectSceneDirectory(const EditorProjectSession& projectSession)
+[[nodiscard]] auto ProjectSceneDirectory(const ProjectSession& projectSession)
     -> std::filesystem::path {
     if (!projectSession.HasProject()) {
         return {};
@@ -60,8 +60,8 @@ void LogSceneLoadReport(const scene::SceneLoadReport& report) {
     return project.contentRoot / sceneParent;
 }
 
-[[nodiscard]] auto SceneDialogInitialDirectory(const EditorSceneDocument& document,
-                                               const EditorProjectSession& projectSession)
+[[nodiscard]] auto SceneDialogInitialDirectory(const SceneDocument& document,
+                                               const ProjectSession& projectSession)
     -> std::filesystem::path {
     const auto sourcePath = document.SourcePath();
     if (sourcePath.has_value() && !sourcePath->empty()) {
@@ -70,7 +70,7 @@ void LogSceneLoadReport(const scene::SceneLoadReport& report) {
     return ProjectSceneDirectory(projectSession);
 }
 
-[[nodiscard]] auto SceneDialogDefaultFileName(const EditorSceneDocument& document) -> std::string {
+[[nodiscard]] auto SceneDialogDefaultFileName(const SceneDocument& document) -> std::string {
     const auto sourcePath = document.SourcePath();
     if (sourcePath.has_value() && !sourcePath->filename().empty()) {
         return sourcePath->filename().string();
@@ -128,16 +128,16 @@ enum class PendingSaveFollowUp : std::uint8_t {
 
 } // namespace
 
-auto EditorDocumentController::Initialize(EditorDocumentControllerDesc desc) -> Result<void> {
+auto DocumentController::Initialize(DocumentControllerDesc desc) -> Result<void> {
     desc_ = desc;
     return Validate();
 }
 
-void EditorDocumentController::SetFrameSerial(std::uint64_t frameSerial) noexcept {
+void DocumentController::SetFrameSerial(std::uint64_t frameSerial) noexcept {
     frameSerial_ = frameSerial;
 }
 
-auto EditorDocumentController::Validate() const -> Result<void> {
+auto DocumentController::Validate() const -> Result<void> {
     if (desc_.documents == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorDocumentController: documents are required",
@@ -171,7 +171,7 @@ auto EditorDocumentController::Validate() const -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto EditorDocumentController::ResolveSceneWorld(scene::SceneWorld* sceneWorldOverride) const
+auto DocumentController::ResolveSceneWorld(scene::SceneWorld* sceneWorldOverride) const
     -> scene::SceneWorld* {
     if (sceneWorldOverride != nullptr) {
         return sceneWorldOverride;
@@ -182,22 +182,22 @@ auto EditorDocumentController::ResolveSceneWorld(scene::SceneWorld* sceneWorldOv
     return desc_.editContext->sceneWorld;
 }
 
-auto EditorDocumentController::SyncBindingFromActiveDocument(scene::SceneWorld* sceneWorldOverride)
+auto DocumentController::SyncBindingFromActiveDocument(scene::SceneWorld* sceneWorldOverride)
     -> Result<void> {
     if (auto valid = Validate(); valid.IsErr()) {
         return valid;
     }
     auto* active = desc_.documents->GetActiveDocument();
-    if (active == nullptr || dynamic_cast<EditorSceneDocument*>(active) == nullptr) {
+    if (active == nullptr || dynamic_cast<SceneDocument*>(active) == nullptr) {
         return Result<void>::Ok();
     }
     return MakeSceneDocumentController(sceneWorldOverride).SyncBindingFromActiveDocument();
 }
 
-auto EditorDocumentController::MakeSceneDocumentController(scene::SceneWorld* sceneWorldOverride)
-    -> EditorSceneDocumentController {
+auto DocumentController::MakeSceneDocumentController(scene::SceneWorld* sceneWorldOverride)
+    -> SceneDocumentController {
     auto* editContext = desc_.editContext;
-    return EditorSceneDocumentController(EditorSceneDocumentControllerDesc{
+    return SceneDocumentController(SceneDocumentControllerDesc{
         .documents = desc_.documents,
         .sceneWorld = ResolveSceneWorld(sceneWorldOverride),
         .serializer = desc_.serializer,
@@ -209,27 +209,27 @@ auto EditorDocumentController::MakeSceneDocumentController(scene::SceneWorld* sc
     });
 }
 
-auto EditorDocumentController::ActiveSceneDocumentForDialog() const
-    -> Result<EditorSceneDocument*> {
+auto DocumentController::ActiveSceneDocumentForDialog() const
+    -> Result<SceneDocument*> {
     if (auto valid = Validate(); valid.IsErr()) {
-        return Result<EditorSceneDocument*>::Err(std::move(valid).TakeError());
+        return Result<SceneDocument*>::Err(std::move(valid).TakeError());
     }
     auto* activeDoc = desc_.documents->GetActiveDocument();
     if (activeDoc == nullptr) {
-        return Result<EditorSceneDocument*>::Err(ErrorCode::InvalidState,
+        return Result<SceneDocument*>::Err(ErrorCode::InvalidState,
                                                  "EditorDocumentController: no active document",
                                                  duct::ErrorSubsystem::Editor);
     }
-    auto* sceneDoc = dynamic_cast<EditorSceneDocument*>(activeDoc);
+    auto* sceneDoc = dynamic_cast<SceneDocument*>(activeDoc);
     if (sceneDoc == nullptr) {
-        return Result<EditorSceneDocument*>::Err(
+        return Result<SceneDocument*>::Err(
             ErrorCode::InvalidData, "EditorDocumentController: active document is not a scene",
             duct::ErrorSubsystem::Editor);
     }
-    return Result<EditorSceneDocument*>::Ok(sceneDoc);
+    return Result<SceneDocument*>::Ok(sceneDoc);
 }
 
-auto EditorDocumentController::BuildSaveSceneDialogDesc(platform::Window& ownerWindow)
+auto DocumentController::BuildSaveSceneDialogDesc(platform::Window& ownerWindow)
     -> Result<platform::NativeFileDialogDesc> {
     auto sceneDoc = ActiveSceneDocumentForDialog();
     if (sceneDoc.IsErr()) {
@@ -246,7 +246,7 @@ auto EditorDocumentController::BuildSaveSceneDialogDesc(platform::Window& ownerW
     return Result<platform::NativeFileDialogDesc>::Ok(std::move(dialogDesc));
 }
 
-auto EditorDocumentController::BuildOpenSceneDialogDesc(platform::Window& ownerWindow)
+auto DocumentController::BuildOpenSceneDialogDesc(platform::Window& ownerWindow)
     -> Result<platform::NativeFileDialogDesc> {
     auto sceneDoc = ActiveSceneDocumentForDialog();
     if (sceneDoc.IsErr()) {
@@ -262,7 +262,7 @@ auto EditorDocumentController::BuildOpenSceneDialogDesc(platform::Window& ownerW
     return Result<platform::NativeFileDialogDesc>::Ok(std::move(dialogDesc));
 }
 
-auto EditorDocumentController::SaveSceneAsWithDialog(platform::Window* ownerWindow,
+auto DocumentController::SaveSceneAsWithDialog(platform::Window* ownerWindow,
                                                      scene::SceneWorld* sceneWorldOverride)
     -> Result<SaveSceneDocumentStatus> {
     (void)sceneWorldOverride;
@@ -273,7 +273,7 @@ auto EditorDocumentController::SaveSceneAsWithDialog(platform::Window* ownerWind
     return Result<SaveSceneDocumentStatus>::Ok(SaveSceneDocumentStatus::PendingNativeDialog);
 }
 
-auto EditorDocumentController::SaveSceneNow(platform::Window* ownerWindow,
+auto DocumentController::SaveSceneNow(platform::Window* ownerWindow,
                                             scene::SceneWorld* sceneWorldOverride)
     -> Result<SaveSceneDocumentStatus> {
     auto saved = MakeSceneDocumentController(sceneWorldOverride).SaveActiveScene();
@@ -290,7 +290,7 @@ auto EditorDocumentController::SaveSceneNow(platform::Window* ownerWindow,
     return saved;
 }
 
-auto EditorDocumentController::OpenSceneWithDialog(platform::Window* ownerWindow,
+auto DocumentController::OpenSceneWithDialog(platform::Window* ownerWindow,
                                                    OpenSceneDirtyPolicy dirtyPolicy,
                                                    scene::SceneWorld* sceneWorldOverride)
     -> Result<OpenSceneDocumentStatus> {
@@ -307,11 +307,11 @@ auto EditorDocumentController::OpenSceneWithDialog(platform::Window* ownerWindow
     return Result<OpenSceneDocumentStatus>::Ok(OpenSceneDocumentStatus::PendingNativeDialog);
 }
 
-auto EditorDocumentController::RequestOpenScene(platform::Window* ownerWindow) -> Result<void> {
+auto DocumentController::RequestOpenScene(platform::Window* ownerWindow) -> Result<void> {
     if (HasUnsavedDocument()) {
         if (!pendingClose_.has_value() && !pendingDocumentAction_.has_value()) {
-            pendingDocumentAction_ = EditorPendingDocumentActionState{
-                .kind = EditorPendingDocumentActionKind::OpenScene,
+            pendingDocumentAction_ = PendingDocumentActionState{
+                .kind = PendingDocumentActionKind::OpenScene,
                 .requestedAtFrame = frameSerial_,
             };
         }
@@ -325,7 +325,7 @@ auto EditorDocumentController::RequestOpenScene(platform::Window* ownerWindow) -
     return Result<void>::Ok();
 }
 
-auto EditorDocumentController::BeginSaveSceneAsDialog(platform::Window* ownerWindow,
+auto DocumentController::BeginSaveSceneAsDialog(platform::Window* ownerWindow,
                                                       PendingNativeDialogContinuation continuation)
     -> Result<void> {
     if (pendingNativeDialog_.has_value()) {
@@ -354,7 +354,7 @@ auto EditorDocumentController::BeginSaveSceneAsDialog(platform::Window* ownerWin
     return Result<void>::Ok();
 }
 
-auto EditorDocumentController::BeginOpenSceneDialog(platform::Window* ownerWindow,
+auto DocumentController::BeginOpenSceneDialog(platform::Window* ownerWindow,
                                                     OpenSceneDirtyPolicy dirtyPolicy)
     -> Result<void> {
     if (pendingNativeDialog_.has_value()) {
@@ -383,7 +383,7 @@ auto EditorDocumentController::BeginOpenSceneDialog(platform::Window* ownerWindo
     return Result<void>::Ok();
 }
 
-auto EditorDocumentController::HasUnsavedDocument() const noexcept -> bool {
+auto DocumentController::HasUnsavedDocument() const noexcept -> bool {
     if (desc_.documents == nullptr) {
         return false;
     }
@@ -396,11 +396,11 @@ auto EditorDocumentController::HasUnsavedDocument() const noexcept -> bool {
     return false;
 }
 
-bool EditorDocumentController::HasPendingNativeDialog() const noexcept {
+bool DocumentController::HasPendingNativeDialog() const noexcept {
     return pendingNativeDialog_.has_value();
 }
 
-auto EditorDocumentController::CanSaveSceneNow() const noexcept -> bool {
+auto DocumentController::CanSaveSceneNow() const noexcept -> bool {
     if (desc_.documents == nullptr) {
         return false;
     }
@@ -408,19 +408,19 @@ auto EditorDocumentController::CanSaveSceneNow() const noexcept -> bool {
     return activeDoc != nullptr && activeDoc->IsDirty();
 }
 
-void EditorDocumentController::RecordPendingCloseError(std::string message) {
+void DocumentController::RecordPendingCloseError(std::string message) {
     if (pendingClose_.has_value()) {
         pendingClose_->errorMessage = std::move(message);
     }
 }
 
-void EditorDocumentController::RecordPendingDocumentActionError(std::string message) {
+void DocumentController::RecordPendingDocumentActionError(std::string message) {
     if (pendingDocumentAction_.has_value()) {
         pendingDocumentAction_->errorMessage = std::move(message);
     }
 }
 
-auto EditorDocumentController::RequestApplicationQuit(app::EngineContext& engine,
+auto DocumentController::RequestApplicationQuit(app::EngineContext& engine,
                                                       const char* operation) -> Result<void> {
     if (engine.applicationControl == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -431,7 +431,7 @@ auto EditorDocumentController::RequestApplicationQuit(app::EngineContext& engine
     return Result<void>::Ok();
 }
 
-auto EditorDocumentController::RequestClose(EditorCloseRequestSource source)
+auto DocumentController::RequestClose(CloseRequestSource source)
     -> Result<app::CloseDecision> {
     if (pendingNativeDialog_.has_value()) {
         closeDeferredByNativeDialog_ = source;
@@ -444,7 +444,7 @@ auto EditorDocumentController::RequestClose(EditorCloseRequestSource source)
 
     if (!pendingClose_.has_value()) {
         pendingDocumentAction_.reset();
-        pendingClose_ = EditorPendingCloseState{
+        pendingClose_ = PendingCloseState{
             .source = source,
             .requestedAtFrame = frameSerial_,
         };
@@ -452,8 +452,8 @@ auto EditorDocumentController::RequestClose(EditorCloseRequestSource source)
     return Result<app::CloseDecision>::Ok(app::CloseDecision::Defer);
 }
 
-auto EditorDocumentController::CompletePendingClose(app::EngineContext& engine,
-                                                    EditorPendingCloseAction action)
+auto DocumentController::CompletePendingClose(app::EngineContext& engine,
+                                                    PendingCloseAction action)
     -> Result<void> {
     if (!pendingClose_.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState, "No pending editor close request",
@@ -461,11 +461,11 @@ auto EditorDocumentController::CompletePendingClose(app::EngineContext& engine,
     }
 
     switch (action) {
-    case EditorPendingCloseAction::Cancel:
+    case PendingCloseAction::Cancel:
         pendingClose_.reset();
         return Result<void>::Ok();
 
-    case EditorPendingCloseAction::DiscardChanges: {
+    case PendingCloseAction::DiscardChanges: {
         auto quit = RequestApplicationQuit(engine, "DiscardChanges close");
         if (quit.IsErr()) {
             RecordPendingCloseError(std::string(quit.GetError().Message()));
@@ -475,7 +475,7 @@ auto EditorDocumentController::CompletePendingClose(app::EngineContext& engine,
         return Result<void>::Ok();
     }
 
-    case EditorPendingCloseAction::SaveAndClose: {
+    case PendingCloseAction::SaveAndClose: {
         auto saved = MakeSceneDocumentController(engine.sceneWorld).SaveActiveScene();
         if (saved.IsErr()) {
             const std::string message =
@@ -525,8 +525,8 @@ auto EditorDocumentController::CompletePendingClose(app::EngineContext& engine,
                              duct::ErrorSubsystem::Editor);
 }
 
-auto EditorDocumentController::CompletePendingDocumentAction(platform::Window* ownerWindow,
-                                                             EditorDirtyDecisionAction action)
+auto DocumentController::CompletePendingDocumentAction(platform::Window* ownerWindow,
+                                                             DirtyDecisionAction action)
     -> Result<void> {
     if (!pendingDocumentAction_.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState, "No pending editor document action",
@@ -534,11 +534,11 @@ auto EditorDocumentController::CompletePendingDocumentAction(platform::Window* o
     }
 
     switch (action) {
-    case EditorDirtyDecisionAction::Cancel:
+    case DirtyDecisionAction::Cancel:
         pendingDocumentAction_.reset();
         return Result<void>::Ok();
 
-    case EditorDirtyDecisionAction::DiscardChanges: {
+    case DirtyDecisionAction::DiscardChanges: {
         auto begun = BeginOpenSceneDialog(ownerWindow, OpenSceneDirtyPolicy::ReplaceDirty);
         if (begun.IsErr()) {
             RecordPendingDocumentActionError(std::string(begun.GetError().Message()));
@@ -547,7 +547,7 @@ auto EditorDocumentController::CompletePendingDocumentAction(platform::Window* o
         return Result<void>::Ok();
     }
 
-    case EditorDirtyDecisionAction::SaveAndContinue: {
+    case DirtyDecisionAction::SaveAndContinue: {
         auto saved = MakeSceneDocumentController().SaveActiveScene();
         if (saved.IsErr()) {
             const std::string message =
@@ -597,17 +597,17 @@ auto EditorDocumentController::CompletePendingDocumentAction(platform::Window* o
                              duct::ErrorSubsystem::Editor);
 }
 
-auto EditorDocumentController::CompletePendingDirtyDecision(app::EngineContext& engine,
-                                                            EditorDirtyDecisionAction action)
+auto DocumentController::CompletePendingDirtyDecision(app::EngineContext& engine,
+                                                            DirtyDecisionAction action)
     -> Result<void> {
     if (pendingClose_.has_value()) {
         switch (action) {
-        case EditorDirtyDecisionAction::Cancel:
-            return CompletePendingClose(engine, EditorPendingCloseAction::Cancel);
-        case EditorDirtyDecisionAction::DiscardChanges:
-            return CompletePendingClose(engine, EditorPendingCloseAction::DiscardChanges);
-        case EditorDirtyDecisionAction::SaveAndContinue:
-            return CompletePendingClose(engine, EditorPendingCloseAction::SaveAndClose);
+        case DirtyDecisionAction::Cancel:
+            return CompletePendingClose(engine, PendingCloseAction::Cancel);
+        case DirtyDecisionAction::DiscardChanges:
+            return CompletePendingClose(engine, PendingCloseAction::DiscardChanges);
+        case DirtyDecisionAction::SaveAndContinue:
+            return CompletePendingClose(engine, PendingCloseAction::SaveAndClose);
         }
     }
     if (pendingDocumentAction_.has_value()) {
@@ -616,7 +616,7 @@ auto EditorDocumentController::CompletePendingDirtyDecision(app::EngineContext& 
     return Result<void>::Ok();
 }
 
-auto EditorDocumentController::AdvancePendingNativeDialog(app::EngineContext& engine)
+auto DocumentController::AdvancePendingNativeDialog(app::EngineContext& engine)
     -> Result<void> {
     if (!pendingNativeDialog_.has_value()) {
         return Result<void>::Ok();
@@ -630,7 +630,7 @@ auto EditorDocumentController::AdvancePendingNativeDialog(app::EngineContext& en
         const auto source = *closeDeferredByNativeDialog_;
         closeDeferredByNativeDialog_.reset();
         if (HasUnsavedDocument()) {
-            pendingClose_ = EditorPendingCloseState{
+            pendingClose_ = PendingCloseState{
                 .source = source,
                 .requestedAtFrame = frameSerial_,
             };
@@ -738,13 +738,13 @@ auto EditorDocumentController::AdvancePendingNativeDialog(app::EngineContext& en
     return processDeferredClose();
 }
 
-auto EditorDocumentController::PendingClose() const noexcept
-    -> const std::optional<EditorPendingCloseState>& {
+auto DocumentController::PendingClose() const noexcept
+    -> const std::optional<PendingCloseState>& {
     return pendingClose_;
 }
 
-auto EditorDocumentController::PendingDocumentAction() const noexcept
-    -> const std::optional<EditorPendingDocumentActionState>& {
+auto DocumentController::PendingDocumentAction() const noexcept
+    -> const std::optional<PendingDocumentActionState>& {
     return pendingDocumentAction_;
 }
 

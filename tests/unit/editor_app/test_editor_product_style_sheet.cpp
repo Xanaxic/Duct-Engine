@@ -47,8 +47,8 @@ TEST(EditorProductStyleSheet, ProjectsOnlyThemeOwnedBindingsAndCachesByGeneratio
     EXPECT_EQ(theme.Revision(), 1U);
     const auto fontRequestsAfterThemeResolve = resolver.requestCount;
 
-    EditorProductStyleSheet sheet;
-    const EditorProductStyleSheetDesc desc{
+    ProductStyleSheet sheet;
+    const ProductStyleSheetDesc desc{
         .theme = &theme,
         .scale = {.framebufferScale = 1.0F, .userScale = 1.0F, .fontRasterScale = 1.0F},
         .dpiGeneration = 11,
@@ -93,8 +93,8 @@ TEST(EditorProductStyleSheet, ProjectsOnlyThemeOwnedBindingsAndCachesByGeneratio
 
 TEST(EditorProductStyleSheet, RejectsMissingThemeAndInvalidScaleEnvironment) {
     CountingFontResolver resolver;
-    EditorProductStyleSheet sheet;
-    const auto missing = sheet.Resolve(EditorProductStyleSheetDesc{
+    ProductStyleSheet sheet;
+    const auto missing = sheet.Resolve(ProductStyleSheetDesc{
         .dpiGeneration = 1,
     });
     ASSERT_TRUE(missing.IsErr());
@@ -103,7 +103,7 @@ TEST(EditorProductStyleSheet, RejectsMissingThemeAndInvalidScaleEnvironment) {
     ui_theme::UiThemeRuntimeStore theme;
     auto runtime = BuildRuntimeTheme(theme, resolver);
     ASSERT_TRUE(runtime.IsOk()) << runtime.GetError().Message();
-    const auto invalid = sheet.Resolve(EditorProductStyleSheetDesc{
+    const auto invalid = sheet.Resolve(ProductStyleSheetDesc{
         .theme = &theme,
         .scale = {.framebufferScale = 1.0F, .userScale = 1.0F, .fontRasterScale = 2.0F},
         .dpiGeneration = 1,

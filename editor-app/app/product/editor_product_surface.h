@@ -15,78 +15,78 @@ struct EngineContext;
 }
 
 namespace duct::dgui {
-class DguiFrame;
+class Frame;
 }
 
 namespace duct::editor_framework {
-struct EditorServices;
+struct Services;
 }
 
 namespace duct::editor {
 
-class EditorChromeController;
-class EditorDomainSession;
-class EditorScenePaneFrameContext;
-class EditorSettingsSession;
-class EditorWorkspaceSession;
-class FrozenEditorPaneRegistry;
-class IEditorManagedWindowPlatform;
+class ChromeController;
+class DomainSession;
+class ScenePaneFrameContext;
+class SettingsSession;
+class WorkspaceSession;
+class FrozenPaneRegistry;
+class IManagedWindowPlatform;
 
-struct EditorProductSurfaceCreateDesc {
+struct ProductSurfaceCreateDesc {
     bool consoleVisualReview = false;
     bool sceneVisualReview = false;
     bool assetBrowserVisualReview = false;
     ui_runtime::UiUserScale initialUiScale = ui_runtime::UiUserScale::Percent100;
-    const FrozenEditorPaneRegistry* paneRegistry = nullptr;
-    EditorWorkspaceSession* workspaceSession = nullptr;
-    EditorScenePaneFrameContext* paneFrameContext = nullptr;
+    const FrozenPaneRegistry* paneRegistry = nullptr;
+    WorkspaceSession* workspaceSession = nullptr;
+    ScenePaneFrameContext* paneFrameContext = nullptr;
     SceneWorkspacePaneKeys paneKeys{};
 };
 
-struct EditorProductSurfaceDrawDesc {
+struct ProductSurfaceDrawDesc {
     app::EngineContext* engine = nullptr;
-    EditorDomainSession* domain = nullptr;
-    EditorChromeController* chrome = nullptr;
-    IEditorManagedWindowPlatform* managedWindows = nullptr;
-    dgui::DguiFrame* dguiFrame = nullptr;
-    const EditorProductResolvedStyle* style = nullptr;
-    EditorProductFrameView frame{};
+    DomainSession* domain = nullptr;
+    ChromeController* chrome = nullptr;
+    IManagedWindowPlatform* managedWindows = nullptr;
+    dgui::Frame* dguiFrame = nullptr;
+    const ProductResolvedStyle* style = nullptr;
+    ProductFrameView frame{};
     float frameDeltaSeconds = 0.0F;
     ui_runtime::UiTextureHandle viewportTexture{};
     bool viewportTextureAvailable = false;
     bool interactionEnabled = true;
 };
 
-struct EditorProductSurfaceCommitDesc {
+struct ProductSurfaceCommitDesc {
     app::EngineContext* engine = nullptr;
-    EditorDomainSession* domain = nullptr;
-    EditorChromeController* chrome = nullptr;
-    IEditorManagedWindowPlatform* managedWindows = nullptr;
-    editor_framework::EditorServices* services = nullptr;
-    EditorSettingsSession* settings = nullptr;
+    DomainSession* domain = nullptr;
+    ChromeController* chrome = nullptr;
+    IManagedWindowPlatform* managedWindows = nullptr;
+    editor_framework::Services* services = nullptr;
+    SettingsSession* settings = nullptr;
 };
 
-// Formal owner of the Editor product UI. Builds projections from EditorDomainSession and commits
+// Formal owner of the Editor product UI. Builds projections from DomainSession and commits
 // state after the UI backend has finalized the frame.
-class EditorProductSurface final {
+class ProductSurface final {
   public:
-    [[nodiscard]] static auto Create(const EditorProductSurfaceCreateDesc& desc)
-        -> Result<EditorProductSurface>;
+    [[nodiscard]] static auto Create(const ProductSurfaceCreateDesc& desc)
+        -> Result<ProductSurface>;
 
-    EditorProductSurface(const EditorProductSurface&) = delete;
-    auto operator=(const EditorProductSurface&) -> EditorProductSurface& = delete;
-    EditorProductSurface(EditorProductSurface&&) noexcept;
-    auto operator=(EditorProductSurface&&) noexcept -> EditorProductSurface&;
-    ~EditorProductSurface();
+    ProductSurface(const ProductSurface&) = delete;
+    auto operator=(const ProductSurface&) -> ProductSurface& = delete;
+    ProductSurface(ProductSurface&&) noexcept;
+    auto operator=(ProductSurface&&) noexcept -> ProductSurface&;
+    ~ProductSurface();
 
-    [[nodiscard]] auto Draw(const EditorProductSurfaceDrawDesc& desc) -> Result<void>;
-    [[nodiscard]] auto Commit(const EditorProductSurfaceCommitDesc& desc) -> Result<void>;
+    [[nodiscard]] auto Draw(const ProductSurfaceDrawDesc& desc) -> Result<void>;
+    [[nodiscard]] auto Commit(const ProductSurfaceCommitDesc& desc) -> Result<void>;
     void AbortFrame() noexcept;
     [[nodiscard]] auto HasPendingFrame() const noexcept -> bool;
 
   private:
     struct Impl;
-    explicit EditorProductSurface(std::unique_ptr<Impl> impl) noexcept;
+    explicit ProductSurface(std::unique_ptr<Impl> impl) noexcept;
 
     std::unique_ptr<Impl> impl_;
 };

@@ -100,7 +100,7 @@ Inspector 显示/写回使用：
   一次性把 component + enum metadata 注册进 TypeRegistry，并把只读 accessor 注册进
   ComponentInspectorRegistry、mutable accessor 注册进 ComponentEditorRegistry；幂等，可在编辑器启动时安全调用。
   `duct_camera` 为此依赖 `duct_serialization`。
-- editor framework 的 `EditorReflectionContext` 在启动时调用该 helper（见 `11-editor.md` / `04-ecs.md`）。
+- editor framework 的 `ReflectionContext` 在启动时调用该 helper（见 `11-editor.md` / `04-ecs.md`）。
 
 ---
 

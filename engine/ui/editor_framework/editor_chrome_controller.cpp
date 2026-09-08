@@ -35,7 +35,7 @@ void AddHitTestRect(platform::WindowHitTestProvider& provider, platform::WindowH
     });
 }
 
-[[nodiscard]] auto ToChromeRect(const editor_widgets::DuctWindowChromeRect& rect)
+[[nodiscard]] auto ToChromeRect(const editor_widgets::WindowChromeRect& rect)
     -> platform::WindowChromeRect {
     return platform::WindowChromeRect{
         .x = static_cast<std::int32_t>(rect.x),
@@ -45,7 +45,7 @@ void AddHitTestRect(platform::WindowHitTestProvider& provider, platform::WindowH
     };
 }
 
-[[nodiscard]] auto WithoutTopResizeBorder(const editor_widgets::DuctWindowChromeRect& rect,
+[[nodiscard]] auto WithoutTopResizeBorder(const editor_widgets::WindowChromeRect& rect,
                                           std::int32_t resizeBorder) -> platform::WindowChromeRect {
     auto chromeRect = ToChromeRect(rect);
     chromeRect.y += resizeBorder;
@@ -53,16 +53,16 @@ void AddHitTestRect(platform::WindowHitTestProvider& provider, platform::WindowH
     return chromeRect;
 }
 
-[[nodiscard]] auto ToDguiRect(const editor_widgets::DuctWindowChromeRect& rect) noexcept
-    -> dgui::DguiRect {
-    return dgui::DguiRect{
+[[nodiscard]] auto ToDguiRect(const editor_widgets::WindowChromeRect& rect) noexcept
+    -> dgui::Rect {
+    return dgui::Rect{
         .min = {.x = rect.x, .y = rect.y},
         .max = {.x = rect.x + rect.width, .y = rect.y + rect.height},
     };
 }
 
 [[nodiscard]] auto ValidateRectBounds(std::string_view name,
-                                      const editor_widgets::DuctWindowChromeRect& rect,
+                                      const editor_widgets::WindowChromeRect& rect,
                                       float maxWidth, float maxHeight) -> Result<void> {
     if (!dgui::IsFiniteRect(ToDguiRect(rect))) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -95,7 +95,7 @@ void AddHitTestRect(platform::WindowHitTestProvider& provider, platform::WindowH
 
 [[nodiscard]] auto
 ValidateButtonRectAfterTopResize(std::string_view name,
-                                 const editor_widgets::DuctWindowChromeRect& rect,
+                                 const editor_widgets::WindowChromeRect& rect,
                                  std::int32_t resizeBorder) -> Result<void> {
     const auto hitRect = WithoutTopResizeBorder(rect, resizeBorder);
     if (hitRect.width <= 0 || hitRect.height <= 0) {
@@ -109,8 +109,8 @@ ValidateButtonRectAfterTopResize(std::string_view name,
 }
 
 [[nodiscard]] auto
-ValidateHitTestStrip(std::uint32_t logicalWidth, const EditorChromeLayoutTokens& tokens,
-                     const editor_widgets::DuctWindowChromeButtonStripResult& strip)
+ValidateHitTestStrip(std::uint32_t logicalWidth, const ChromeLayoutTokens& tokens,
+                     const editor_widgets::WindowChromeButtonStripResult& strip)
     -> Result<void> {
     if (logicalWidth == 0 ||
         logicalWidth > static_cast<std::uint32_t>(std::numeric_limits<std::int32_t>::max())) {
@@ -119,7 +119,7 @@ ValidateHitTestStrip(std::uint32_t logicalWidth, const EditorChromeLayoutTokens&
             "EditorChromeController hit-test provider requires a valid logical width",
             duct::ErrorSubsystem::Editor);
     }
-    auto tokenValidation = EditorChromeController::ValidateLayoutTokens(tokens);
+    auto tokenValidation = ChromeController::ValidateLayoutTokens(tokens);
     if (tokenValidation.IsErr()) {
         return tokenValidation;
     }
@@ -142,7 +142,7 @@ ValidateHitTestStrip(std::uint32_t logicalWidth, const EditorChromeLayoutTokens&
     const float maxWidth = static_cast<float>(logicalWidth);
     const float maxHeight = static_cast<float>(tokens.titleBarHeight);
     const auto validate = [&](std::string_view name,
-                              const editor_widgets::DuctWindowChromeRect& rect) -> Result<void> {
+                              const editor_widgets::WindowChromeRect& rect) -> Result<void> {
         return ValidateRectBounds(name, rect, maxWidth, maxHeight);
     };
 
@@ -164,7 +164,7 @@ ValidateHitTestStrip(std::uint32_t logicalWidth, const EditorChromeLayoutTokens&
     const auto buttonStrip = ToChromeRect(strip.buttonStripRect);
     const auto validateInsideStrip =
         [&](std::string_view name,
-            const editor_widgets::DuctWindowChromeRect& rect) -> Result<void> {
+            const editor_widgets::WindowChromeRect& rect) -> Result<void> {
         const auto button = ToChromeRect(rect);
         if (button.x < buttonStrip.x || button.y < buttonStrip.y ||
             button.x + button.width > buttonStrip.x + buttonStrip.width ||
@@ -213,7 +213,7 @@ void AddHitTestRect(platform::WindowHitTestProvider& provider, platform::WindowH
 
 } // namespace
 
-auto EditorChromeController::ValidateLayoutTokens(const EditorChromeLayoutTokens& tokens)
+auto ChromeController::ValidateLayoutTokens(const ChromeLayoutTokens& tokens)
     -> Result<void> {
     if (tokens.titleBarHeight <= 0 || tokens.buttonWidth <= 0) {
         return Result<void>::Err(
@@ -235,7 +235,7 @@ auto EditorChromeController::ValidateLayoutTokens(const EditorChromeLayoutTokens
     return Result<void>::Ok();
 }
 
-auto EditorChromeController::SetLayoutTokens(const EditorChromeLayoutTokens& tokens)
+auto ChromeController::SetLayoutTokens(const ChromeLayoutTokens& tokens)
     -> Result<void> {
     auto validation = ValidateLayoutTokens(tokens);
     if (validation.IsErr()) {
@@ -245,11 +245,11 @@ auto EditorChromeController::SetLayoutTokens(const EditorChromeLayoutTokens& tok
     return Result<void>::Ok();
 }
 
-auto EditorChromeController::LayoutTokens() const noexcept -> const EditorChromeLayoutTokens& {
+auto ChromeController::LayoutTokens() const noexcept -> const ChromeLayoutTokens& {
     return layoutTokens_;
 }
 
-auto EditorChromeController::RegisterManagedWindow(const EditorManagedWindowChromeState& state)
+auto ChromeController::RegisterManagedWindow(const ManagedWindowChromeState& state)
     -> Result<void> {
     if (!state.windowId.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -270,7 +270,7 @@ auto EditorChromeController::RegisterManagedWindow(const EditorManagedWindowChro
     return Result<void>::Ok();
 }
 
-auto EditorChromeController::UnregisterManagedWindow(platform::WindowId window) -> Result<void> {
+auto ChromeController::UnregisterManagedWindow(platform::WindowId window) -> Result<void> {
     if (!window.IsValid() || !managedWindows_.contains(window)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorChromeController cannot unregister an unknown window",
@@ -283,19 +283,19 @@ auto EditorChromeController::UnregisterManagedWindow(platform::WindowId window) 
     return Result<void>::Ok();
 }
 
-auto EditorChromeController::ManagedWindowState(platform::WindowId window) const
-    -> Result<EditorManagedWindowChromeState> {
+auto ChromeController::ManagedWindowState(platform::WindowId window) const
+    -> Result<ManagedWindowChromeState> {
     const auto found = managedWindows_.find(window);
     if (!window.IsValid() || found == managedWindows_.end()) {
-        return Result<EditorManagedWindowChromeState>::Err(
+        return Result<ManagedWindowChromeState>::Err(
             ErrorCode::InvalidData, "EditorChromeController window is not registered",
             duct::ErrorSubsystem::Editor);
     }
-    return Result<EditorManagedWindowChromeState>::Ok(found->second);
+    return Result<ManagedWindowChromeState>::Ok(found->second);
 }
 
-auto EditorChromeController::Initialize(platform::Window& window,
-                                        const editor_framework::EditorWindowSettings& settings)
+auto ChromeController::Initialize(platform::Window& window,
+                                        const editor_framework::WindowSettings& settings)
     -> Result<void> {
     auto tokenValidation = ValidateLayoutTokens(layoutTokens_);
     if (tokenValidation.IsErr()) {
@@ -320,7 +320,7 @@ auto EditorChromeController::Initialize(platform::Window& window,
         return duct::PropagateError(std::move(capabilities).TakeError(),
                                     "EditorChromeController chrome capabilities");
     }
-    auto registered = RegisterManagedWindow(EditorManagedWindowChromeState{
+    auto registered = RegisterManagedWindow(ManagedWindowChromeState{
         .windowId = window.Id(),
         .mode = settings.chromeMode,
         .capabilities = capabilities.Unwrap(),
@@ -334,7 +334,7 @@ auto EditorChromeController::Initialize(platform::Window& window,
     return Result<void>::Ok();
 }
 
-auto EditorChromeController::SubmitCustomChromeFrame(dgui::DguiFrame& frame,
+auto ChromeController::SubmitCustomChromeFrame(dgui::Frame& frame,
                                                      platform::Window& window) -> Result<void> {
     auto state = ManagedWindowState(window.Id());
     if (state.IsErr()) {
@@ -365,7 +365,7 @@ auto EditorChromeController::SubmitCustomChromeFrame(dgui::DguiFrame& frame,
     }
 
     auto stripResult =
-        editor_widgets::DuctWindowChromeButtonStrip(editor_widgets::DuctWindowChromeButtonStripDesc{
+        editor_widgets::WindowChromeButtonStrip(editor_widgets::WindowChromeButtonStripDesc{
             .logicalWidth = width,
             .titleBarHeight = layoutTokens_.titleBarHeight,
             .buttonWidth = layoutTokens_.buttonWidth,
@@ -386,11 +386,11 @@ auto EditorChromeController::SubmitCustomChromeFrame(dgui::DguiFrame& frame,
         return submitted;
     }
 
-    auto chromeWindow = dgui::DguiWindowScope::Begin(
+    auto chromeWindow = dgui::WindowScope::Begin(
         frame,
-        dgui::DguiWindowDesc{.stableId = "duct.editor.chrome.overlay",
+        dgui::WindowDesc{.stableId = "duct.editor.chrome.overlay",
                              .title = "Window Controls",
-                             .placement = dgui::DguiWindowPlacement::MainViewportOverlay,
+                             .placement = dgui::WindowPlacement::MainViewportOverlay,
                              .overlayHeight = static_cast<float>(layoutTokens_.titleBarHeight),
                              .noSavedState = true,
                              .noBackground = true,
@@ -408,19 +408,19 @@ auto EditorChromeController::SubmitCustomChromeFrame(dgui::DguiFrame& frame,
     }
     auto overlay = std::move(chromeWindow).Unwrap();
     if (overlay.IsVisible()) {
-        DUCT_TRY_ASSIGN(auto canvas, dgui::DguiCanvas::Create(frame));
+        DUCT_TRY_ASSIGN(auto canvas, dgui::Canvas::Create(frame));
         const auto origin = canvas.WindowPosition();
-        auto chrome = editor_widgets::DuctWindowChrome(
+        auto chrome = editor_widgets::WindowChrome(
             frame.Context(), canvas,
-            editor_widgets::DuctWindowChromeDesc{
-                .id = dgui::DguiId{.value = "duct.editor.chrome"},
+            editor_widgets::WindowChromeDesc{
+                .id = dgui::Id{.value = "duct.editor.chrome"},
                 .rect =
-                    dgui::DguiRect{
+                    dgui::Rect{
                         .min = origin,
-                        .max = dgui::DguiVec2{.x = origin.x + static_cast<float>(width),
+                        .max = dgui::Vec2{.x = origin.x + static_cast<float>(width),
                                               .y = origin.y + static_cast<float>(
                                                                   layoutTokens_.titleBarHeight)}},
-                .strip = editor_widgets::DuctWindowChromeButtonStripDesc{
+                .strip = editor_widgets::WindowChromeButtonStripDesc{
                     .logicalWidth = width,
                     .titleBarHeight = layoutTokens_.titleBarHeight,
                     .buttonWidth = layoutTokens_.buttonWidth,
@@ -432,15 +432,15 @@ auto EditorChromeController::SubmitCustomChromeFrame(dgui::DguiFrame& frame,
         }
         Result<void> action = Result<void>::Ok();
         switch (chrome.Unwrap().action) {
-        case editor_widgets::DuctWindowChromeAction::None:
+        case editor_widgets::WindowChromeAction::None:
             break;
-        case editor_widgets::DuctWindowChromeAction::Minimize:
+        case editor_widgets::WindowChromeAction::Minimize:
             action = Minimize(window);
             break;
-        case editor_widgets::DuctWindowChromeAction::MaximizeOrRestore:
+        case editor_widgets::WindowChromeAction::MaximizeOrRestore:
             action = MaximizeOrRestore(window);
             break;
-        case editor_widgets::DuctWindowChromeAction::Close:
+        case editor_widgets::WindowChromeAction::Close:
             action = RequestClose(window);
             break;
         }
@@ -452,11 +452,11 @@ auto EditorChromeController::SubmitCustomChromeFrame(dgui::DguiFrame& frame,
     return overlay.End();
 }
 
-auto EditorChromeController::BuildHitTestProvider(
+auto ChromeController::BuildHitTestProvider(
     std::uint32_t logicalWidth,
-    const editor_widgets::DuctWindowChromeButtonStripResult& strip) const
+    const editor_widgets::WindowChromeButtonStripResult& strip) const
     -> Result<platform::WindowHitTestProvider> {
-    const EditorChromeLayoutTokens& tokens = layoutTokens_;
+    const ChromeLayoutTokens& tokens = layoutTokens_;
     auto validation = ValidateHitTestStrip(logicalWidth, tokens, strip);
     if (validation.IsErr()) {
         return Result<platform::WindowHitTestProvider>::Err(std::move(validation).TakeError());
@@ -497,10 +497,10 @@ auto EditorChromeController::BuildHitTestProvider(
     return Result<platform::WindowHitTestProvider>::Ok(std::move(provider));
 }
 
-auto EditorChromeController::BuildHitTestProvider(
+auto ChromeController::BuildHitTestProvider(
     std::uint32_t logicalWidth, std::uint32_t logicalHeight,
-    const editor_widgets::DuctToolWindowChromeLayout& layout,
-    std::span<const editor_widgets::DuctWindowChromeRect> interactiveChromeRects) const
+    const editor_widgets::ToolWindowChromeLayout& layout,
+    std::span<const editor_widgets::WindowChromeRect> interactiveChromeRects) const
     -> Result<platform::WindowHitTestProvider> {
     if (logicalHeight == 0 ||
         logicalHeight > static_cast<std::uint32_t>(std::numeric_limits<std::int32_t>::max())) {
@@ -527,7 +527,7 @@ auto EditorChromeController::BuildHitTestProvider(
     }
     const auto validateControl =
         [&](std::string_view name,
-            const editor_widgets::DuctWindowChromeRect& rect) -> Result<void> {
+            const editor_widgets::WindowChromeRect& rect) -> Result<void> {
         auto valid = ValidateRectBounds(name, rect, static_cast<float>(logicalWidth),
                                         static_cast<float>(titleBar.height));
         if (valid.IsErr()) {
@@ -581,7 +581,7 @@ auto EditorChromeController::BuildHitTestProvider(
     return Result<platform::WindowHitTestProvider>::Ok(std::move(provider));
 }
 
-auto EditorChromeController::SubmitHitTestProvider(platform::Window& window,
+auto ChromeController::SubmitHitTestProvider(platform::Window& window,
                                                    platform::WindowHitTestProvider provider)
     -> Result<void> {
     auto state = ManagedWindowState(window.Id());
@@ -601,24 +601,24 @@ auto EditorChromeController::SubmitHitTestProvider(platform::Window& window,
     return Result<void>::Ok();
 }
 
-auto EditorChromeController::Minimize(platform::Window& window) -> Result<void> {
+auto ChromeController::Minimize(platform::Window& window) -> Result<void> {
     return window.Minimize();
 }
 
-auto EditorChromeController::MaximizeOrRestore(platform::Window& window) -> Result<void> {
+auto ChromeController::MaximizeOrRestore(platform::Window& window) -> Result<void> {
     return window.MaximizeOrRestore();
 }
 
-auto EditorChromeController::RequestClose(platform::Window& window) -> Result<void> {
+auto ChromeController::RequestClose(platform::Window& window) -> Result<void> {
     return window.RequestClose();
 }
 
-auto EditorChromeController::CaptureSettings(platform::Window& window) const
-    -> Result<editor_framework::EditorWindowSettings> {
-    editor_framework::EditorWindowSettings settings{};
+auto ChromeController::CaptureSettings(platform::Window& window) const
+    -> Result<editor_framework::WindowSettings> {
+    editor_framework::WindowSettings settings{};
     auto state = ManagedWindowState(window.Id());
     if (state.IsErr()) {
-        return Result<editor_framework::EditorWindowSettings>::Err(std::move(state).TakeError());
+        return Result<editor_framework::WindowSettings>::Err(std::move(state).TakeError());
     }
     settings.chromeMode = state.Unwrap().mode;
 
@@ -628,10 +628,10 @@ auto EditorChromeController::CaptureSettings(platform::Window& window) const
                                     "EditorChromeController placement capture");
     }
     settings.placement = placement.Unwrap();
-    return Result<editor_framework::EditorWindowSettings>::Ok(std::move(settings));
+    return Result<editor_framework::WindowSettings>::Ok(std::move(settings));
 }
 
-auto EditorChromeController::ChromeMode() const noexcept -> platform::WindowChromeMode {
+auto ChromeController::ChromeMode() const noexcept -> platform::WindowChromeMode {
     if (!primaryWindow_.has_value()) {
         return platform::WindowChromeMode::NativeDecorated;
     }
@@ -640,7 +640,7 @@ auto EditorChromeController::ChromeMode() const noexcept -> platform::WindowChro
                                           : platform::WindowChromeMode::NativeDecorated;
 }
 
-bool EditorChromeController::IsInitialized() const noexcept {
+bool ChromeController::IsInitialized() const noexcept {
     return primaryWindow_.has_value() && managedWindows_.contains(*primaryWindow_);
 }
 

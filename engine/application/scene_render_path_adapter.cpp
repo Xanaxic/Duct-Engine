@@ -126,7 +126,7 @@ auto BuildSceneRenderSetupDesc(EngineContext& context) -> Result<render::RenderS
     return Result<render::RenderSetupDesc>::Ok(std::move(desc));
 }
 
-auto ValidateSceneProductRenderSetup(EngineContext& context)
+auto ValidateSceneRenderSetup(EngineContext& context)
     -> Result<render::RenderSetupValidationReport> {
     auto setupDescResult = BuildSceneRenderSetupDesc(context);
     if (setupDescResult.IsErr()) {
@@ -345,7 +345,7 @@ auto SceneRenderPathAdapter::BeginRenderFrame(EngineContext& engine) -> Result<v
 
 auto SceneRenderPathAdapter::BindFrameResourceContext(RenderFrameResourceContext context)
     -> Result<void> {
-    const auto validation = ValidateRenderFrameResourceBinding(FrameResourceBindingDesc{
+    const auto validation = ValidateFrameResourceBinding(FrameResourceBindingDesc{
         .ownerName = "Scene product",
         .activeToken = impl_->activeToken.has_value() ? &*impl_->activeToken : nullptr,
         .expectedFramesInFlight = impl_->setupDesc.framesInFlight.maxFramesInFlight,

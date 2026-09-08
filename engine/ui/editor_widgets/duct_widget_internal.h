@@ -10,19 +10,19 @@ namespace duct::editor_widgets::detail {
 
 [[nodiscard]] auto ValidateStableLabel(const char* label, const char* owner) -> Result<void>;
 [[nodiscard]] auto ValidateNonNegativeSize(float width, const char* owner) -> Result<void>;
-[[nodiscard]] auto ValidateContext(const dgui::DguiContext& context, const char* owner)
+[[nodiscard]] auto ValidateContext(const dgui::Context& context, const char* owner)
     -> Result<void>;
-[[nodiscard]] auto ValidateIconRole(const dgui::DguiContext& context, ui_theme::EditorIconRole role,
+[[nodiscard]] auto ValidateIconRole(const dgui::Context& context, ui_theme::EditorIconRole role,
                                     const char* owner) -> Result<void>;
-[[nodiscard]] auto ValidateAction(const dgui::DguiContext& context,
-                                  const DuctWidgetActionDesc& action, const char* owner)
+[[nodiscard]] auto ValidateAction(const dgui::Context& context,
+                                  const WidgetActionDesc& action, const char* owner)
     -> Result<void>;
-[[nodiscard]] auto MeasureActionButtonWidth(const dgui::DguiContext& context,
-                                            const DuctWidgetActionDesc& action) -> Result<float>;
-[[nodiscard]] auto DrawActionButton(const dgui::DguiContext& context,
-                                    const DuctWidgetActionDesc& action, const char* owner)
+[[nodiscard]] auto MeasureActionButtonWidth(const dgui::Context& context,
+                                            const WidgetActionDesc& action) -> Result<float>;
+[[nodiscard]] auto DrawActionButton(const dgui::Context& context,
+                                    const WidgetActionDesc& action, const char* owner)
     -> Result<bool>;
 [[nodiscard]] auto DrawProjectManagerSelectableChrome(
-    const dgui::DguiContext& context, dgui::DguiCanvas& canvas, const dgui::DguiRect& rect,
-    const dgui::DguiInteractionResult& interaction, bool selected, float scale) -> Result<void>;
+    const dgui::Context& context, dgui::Canvas& canvas, const dgui::Rect& rect,
+    const dgui::InteractionResult& interaction, bool selected, float scale) -> Result<void>;
 } // namespace duct::editor_widgets::detail

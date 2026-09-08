@@ -15,229 +15,229 @@
 
 namespace duct::editor {
 
-class FrozenEditorPaneRegistry;
+class FrozenPaneRegistry;
 
-struct EditorWorkspaceNodeGeometry {
-    EditorWorkspaceNodeId nodeId{};
-    EditorWorkspaceLogicalRect rect{};
+struct WorkspaceNodeGeometry {
+    WorkspaceNodeId nodeId{};
+    WorkspaceLogicalRect rect{};
 };
 
-struct EditorWorkspaceSplitterGeometry {
-    EditorWorkspaceNodeId splitNodeId{};
-    EditorWorkspaceLogicalRect rect{};
+struct WorkspaceSplitterGeometry {
+    WorkspaceNodeId splitNodeId{};
+    WorkspaceLogicalRect rect{};
 };
 
-struct EditorWorkspaceTreeGeometry {
-    std::vector<EditorWorkspaceNodeGeometry> nodes{};
-    std::vector<EditorWorkspaceSplitterGeometry> splitters{};
+struct WorkspaceTreeGeometry {
+    std::vector<WorkspaceNodeGeometry> nodes{};
+    std::vector<WorkspaceSplitterGeometry> splitters{};
 };
 
-enum class EditorWorkspaceShellSplitter : std::uint8_t {
+enum class WorkspaceShellSplitter : std::uint8_t {
     LeftSide,
     RightSide,
     BottomStrip,
 };
 
-struct EditorWorkspaceShellSplitterGeometry {
-    EditorWorkspaceShellSplitter splitter = EditorWorkspaceShellSplitter::RightSide;
-    EditorWorkspaceLogicalRect rect;
+struct WorkspaceShellSplitterGeometry {
+    WorkspaceShellSplitter splitter = WorkspaceShellSplitter::RightSide;
+    WorkspaceLogicalRect rect;
 };
 
-enum class EditorWorkspaceSizeTier : std::uint8_t {
+enum class WorkspaceSizeTier : std::uint8_t {
     UsableMinimum,
     EmergencyMinimum,
 };
 
-[[nodiscard]] constexpr auto IsSizeTier(EditorWorkspaceSizeTier tier) noexcept -> bool {
-    return tier == EditorWorkspaceSizeTier::UsableMinimum ||
-           tier == EditorWorkspaceSizeTier::EmergencyMinimum;
+[[nodiscard]] constexpr auto IsSizeTier(WorkspaceSizeTier tier) noexcept -> bool {
+    return tier == WorkspaceSizeTier::UsableMinimum ||
+           tier == WorkspaceSizeTier::EmergencyMinimum;
 }
 
-[[nodiscard]] constexpr auto IsShellSplitter(EditorWorkspaceShellSplitter splitter) noexcept
+[[nodiscard]] constexpr auto IsShellSplitter(WorkspaceShellSplitter splitter) noexcept
     -> bool {
-    return splitter == EditorWorkspaceShellSplitter::LeftSide ||
-           splitter == EditorWorkspaceShellSplitter::RightSide ||
-           splitter == EditorWorkspaceShellSplitter::BottomStrip;
+    return splitter == WorkspaceShellSplitter::LeftSide ||
+           splitter == WorkspaceShellSplitter::RightSide ||
+           splitter == WorkspaceShellSplitter::BottomStrip;
 }
 
-struct EditorWorkspaceNodeSizeContract {
-    EditorWorkspaceNodeId nodeId{};
-    EditorWorkspaceSizeContract contract{};
+struct WorkspaceNodeSizeContract {
+    WorkspaceNodeId nodeId{};
+    WorkspaceSizeContract contract{};
 };
 
-struct EditorWorkspaceScopeGeometry {
-    EditorWorkspaceLogicalRect workspace{};
-    EditorWorkspaceLogicalRect viewport{};
-    EditorWorkspaceLogicalRect viewportDockHost{};
-    EditorWorkspaceLogicalRect mainWorkArea{};
-    std::optional<EditorWorkspaceLogicalRect> leftSide{};
-    std::optional<EditorWorkspaceLogicalRect> rightSide{};
-    std::optional<EditorWorkspaceLogicalRect> toolStation{};
-    std::optional<EditorWorkspaceLogicalRect> bottomStrip{};
-    std::optional<EditorWorkspaceLogicalRect> bottomStripSpanGrip{};
-    std::optional<EditorWorkspaceLogicalRect> bottomStripCollapse{};
+struct WorkspaceScopeGeometry {
+    WorkspaceLogicalRect workspace{};
+    WorkspaceLogicalRect viewport{};
+    WorkspaceLogicalRect viewportDockHost{};
+    WorkspaceLogicalRect mainWorkArea{};
+    std::optional<WorkspaceLogicalRect> leftSide{};
+    std::optional<WorkspaceLogicalRect> rightSide{};
+    std::optional<WorkspaceLogicalRect> toolStation{};
+    std::optional<WorkspaceLogicalRect> bottomStrip{};
+    std::optional<WorkspaceLogicalRect> bottomStripSpanGrip{};
+    std::optional<WorkspaceLogicalRect> bottomStripCollapse{};
 };
 
-struct EditorWorkspaceShellExtentRange {
+struct WorkspaceShellExtentRange {
     float minimum = 0.0F;
     float maximum = 0.0F;
 };
 
-struct EditorWorkspaceShellExtentRanges {
-    std::optional<EditorWorkspaceShellExtentRange> leftSideWidth{};
-    std::optional<EditorWorkspaceShellExtentRange> rightSideWidth{};
-    std::optional<EditorWorkspaceShellExtentRange> bottomStripHeight{};
+struct WorkspaceShellExtentRanges {
+    std::optional<WorkspaceShellExtentRange> leftSideWidth{};
+    std::optional<WorkspaceShellExtentRange> rightSideWidth{};
+    std::optional<WorkspaceShellExtentRange> bottomStripHeight{};
 };
 
-struct EditorWorkspaceGeometryRequest {
-    const EditorWorkspaceLayout& layout;
-    const FrozenEditorPaneRegistry& paneRegistry;
+struct WorkspaceGeometryRequest {
+    const WorkspaceLayout& layout;
+    const FrozenPaneRegistry& paneRegistry;
     const SceneWorkspaceAnchors& anchors;
-    const EditorWorkspaceToolStationState& toolStation;
-    EditorWorkspaceLogicalRect workspaceRect;
-    EditorWorkspaceSizeContract viewportSizeContract;
+    const WorkspaceToolStationState& toolStation;
+    WorkspaceLogicalRect workspaceRect;
+    WorkspaceSizeContract viewportSizeContract;
     float splitterThickness = 0.0F;
     ui_runtime::UiLayoutScale uiScale;
-    EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum;
+    WorkspaceSizeTier sizeTier = WorkspaceSizeTier::UsableMinimum;
     float paneTabHeight = 0.0F;
 };
 
-struct EditorWorkspaceGeometry {
-    EditorWorkspaceTreeGeometry tree{};
-    std::vector<EditorWorkspaceShellSplitterGeometry> shellSplitters{};
-    std::vector<EditorWorkspaceNodeSizeContract> nodeSizeContracts{};
-    EditorWorkspaceScopeGeometry scopes{};
-    EditorWorkspaceShellExtentRanges shellExtentRanges{};
-    EditorWorkspaceSizeContract viewportSizeContract{};
+struct WorkspaceGeometry {
+    WorkspaceTreeGeometry tree{};
+    std::vector<WorkspaceShellSplitterGeometry> shellSplitters{};
+    std::vector<WorkspaceNodeSizeContract> nodeSizeContracts{};
+    WorkspaceScopeGeometry scopes{};
+    WorkspaceShellExtentRanges shellExtentRanges{};
+    WorkspaceSizeContract viewportSizeContract{};
     float splitterThickness = 0.0F;
     float paneTabHeight = 0.0F;
     ui_runtime::UiLayoutScale uiScale;
-    EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum;
+    WorkspaceSizeTier sizeTier = WorkspaceSizeTier::UsableMinimum;
 };
 
-struct EditorWorkspaceDockTargetGeometry {
+struct WorkspaceDockTargetGeometry {
     SceneDockTarget target;
-    EditorWorkspaceLogicalRect visibleRect;
-    EditorWorkspaceLogicalRect hitRect;
+    WorkspaceLogicalRect visibleRect;
+    WorkspaceLogicalRect hitRect;
     bool enabled = true;
 };
 
-struct EditorBottomStripCoverageTargetGeometry {
-    EditorBottomStripCoverage coverage;
-    EditorWorkspaceLogicalRect visibleRect;
-    EditorWorkspaceLogicalRect hitRect;
+struct BottomStripCoverageTargetGeometry {
+    BottomStripCoverage coverage;
+    WorkspaceLogicalRect visibleRect;
+    WorkspaceLogicalRect hitRect;
     bool enabled = true;
 };
 
-struct EditorWorkspaceSplitRatioRequest {
-    const EditorWorkspaceLayout& layout;
-    const EditorWorkspaceGeometry& geometry;
-    EditorWorkspaceNodeId splitNode;
-    EditorWorkspaceLogicalPoint pointer;
-    EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum;
+struct WorkspaceSplitRatioRequest {
+    const WorkspaceLayout& layout;
+    const WorkspaceGeometry& geometry;
+    WorkspaceNodeId splitNode;
+    WorkspaceLogicalPoint pointer;
+    WorkspaceSizeTier sizeTier = WorkspaceSizeTier::UsableMinimum;
 };
 
-struct EditorWorkspaceShellResizeRequest {
-    const EditorWorkspaceGeometry& geometry;
-    EditorWorkspaceShellSplitter splitter = EditorWorkspaceShellSplitter::RightSide;
-    EditorWorkspaceLogicalPoint pointer;
+struct WorkspaceShellResizeRequest {
+    const WorkspaceGeometry& geometry;
+    WorkspaceShellSplitter splitter = WorkspaceShellSplitter::RightSide;
+    WorkspaceLogicalPoint pointer;
 };
 
-struct EditorWorkspaceEdgeSplitRequest {
-    const FrozenEditorPaneRegistry& paneRegistry;
+struct WorkspaceEdgeSplitRequest {
+    const FrozenPaneRegistry& paneRegistry;
     const SceneWorkspaceAnchors& anchors;
-    const EditorWorkspaceGeometry& geometry;
-    EditorWorkspaceNodeId sourceGroup;
-    const EditorPaneStableKey& movingPane;
+    const WorkspaceGeometry& geometry;
+    WorkspaceNodeId sourceGroup;
+    const PaneStableKey& movingPane;
     SceneDockEdgeTarget target;
     bool moveEntireGroup = false;
 };
 
-struct EditorWorkspaceSplitPlan {
-    EditorWorkspaceNodeId targetNode;
-    EditorWorkspaceSplitAxis axis = EditorWorkspaceSplitAxis::LeftRight;
+struct WorkspaceSplitPlan {
+    WorkspaceNodeId targetNode;
+    WorkspaceSplitAxis axis = WorkspaceSplitAxis::LeftRight;
     float firstChildRatio = 0.5F;
 };
 
-struct EditorWorkspaceEqualPaneSplit {
-    EditorWorkspaceSplitAxis axis = EditorWorkspaceSplitAxis::LeftRight;
+struct WorkspaceEqualPaneSplit {
+    WorkspaceSplitAxis axis = WorkspaceSplitAxis::LeftRight;
     bool requiresAlignedAncestorReflow = false;
-    EditorWorkspaceSplitPlacement leafPlacement = EditorWorkspaceSplitPlacement::After;
-    EditorWorkspaceNodeId leafTarget;
+    WorkspaceSplitPlacement leafPlacement = WorkspaceSplitPlacement::After;
+    WorkspaceNodeId leafTarget;
     float firstChildRatio = 0.5F;
     float requiredAxisLength = 0.0F;
 };
 
-struct EditorWorkspaceDockPreviewGeometry {
-    EditorWorkspaceLogicalRect affectedRect{};
-    EditorWorkspaceLogicalRect incomingRect{};
-    std::optional<EditorWorkspaceLogicalRect> bottomStripRect{};
-    std::vector<EditorWorkspaceLogicalRect> neighborRects{};
-    std::vector<EditorWorkspaceLogicalRect> splitterRects{};
-    std::optional<EditorWorkspaceSplitAxis> splitterAxis{};
+struct WorkspaceDockPreviewGeometry {
+    WorkspaceLogicalRect affectedRect{};
+    WorkspaceLogicalRect incomingRect{};
+    std::optional<WorkspaceLogicalRect> bottomStripRect{};
+    std::vector<WorkspaceLogicalRect> neighborRects{};
+    std::vector<WorkspaceLogicalRect> splitterRects{};
+    std::optional<WorkspaceSplitAxis> splitterAxis{};
 };
 
-struct EditorWorkspaceCandidateUnavailable {};
+struct WorkspaceCandidateUnavailable {};
 
-using EditorWorkspaceGeometryCandidate =
-    std::variant<EditorWorkspaceGeometry, EditorWorkspaceCandidateUnavailable>;
-using EditorWorkspaceSplitCandidate =
-    std::variant<EditorWorkspaceSplitPlan, EditorWorkspaceCandidateUnavailable>;
-using EditorWorkspaceEqualPaneSplitCandidate =
-    std::variant<EditorWorkspaceEqualPaneSplit, EditorWorkspaceCandidateUnavailable>;
+using WorkspaceGeometryCandidate =
+    std::variant<WorkspaceGeometry, WorkspaceCandidateUnavailable>;
+using WorkspaceSplitCandidate =
+    std::variant<WorkspaceSplitPlan, WorkspaceCandidateUnavailable>;
+using WorkspaceEqualPaneSplitCandidate =
+    std::variant<WorkspaceEqualPaneSplit, WorkspaceCandidateUnavailable>;
 
 [[nodiscard]] auto
-SolveWorkspaceTreeGeometry(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId root,
-                           EditorWorkspaceLogicalRect rootRect, float splitterThickness)
-    -> Result<EditorWorkspaceTreeGeometry>;
+SolveWorkspaceTreeGeometry(const WorkspaceLayout& layout, WorkspaceNodeId root,
+                           WorkspaceLogicalRect rootRect, float splitterThickness)
+    -> Result<WorkspaceTreeGeometry>;
 
-[[nodiscard]] auto SolveWorkspaceGeometry(const EditorWorkspaceGeometryRequest& request)
-    -> Result<EditorWorkspaceGeometry>;
+[[nodiscard]] auto SolveWorkspaceGeometry(const WorkspaceGeometryRequest& request)
+    -> Result<WorkspaceGeometry>;
 
-[[nodiscard]] auto SolveWorkspaceCandidateGeometry(const EditorWorkspaceGeometryRequest& request)
-    -> Result<EditorWorkspaceGeometryCandidate>;
+[[nodiscard]] auto SolveWorkspaceCandidateGeometry(const WorkspaceGeometryRequest& request)
+    -> Result<WorkspaceGeometryCandidate>;
 
-[[nodiscard]] auto ResolveWorkspaceDockTargets(const EditorWorkspaceGeometry& geometry,
+[[nodiscard]] auto ResolveWorkspaceDockTargets(const WorkspaceGeometry& geometry,
                                                std::span<const SceneDockTarget> publishedTargets)
-    -> Result<std::vector<EditorWorkspaceDockTargetGeometry>>;
+    -> Result<std::vector<WorkspaceDockTargetGeometry>>;
 
 [[nodiscard]] auto
-ResolveBottomStripCoverageTargets(const EditorWorkspaceGeometry& geometry,
-                                  std::span<const EditorBottomStripCoverage> publishedCoverages)
-    -> Result<std::vector<EditorBottomStripCoverageTargetGeometry>>;
+ResolveBottomStripCoverageTargets(const WorkspaceGeometry& geometry,
+                                  std::span<const BottomStripCoverage> publishedCoverages)
+    -> Result<std::vector<BottomStripCoverageTargetGeometry>>;
 
-[[nodiscard]] auto ResolveWorkspaceSplitRatio(const EditorWorkspaceSplitRatioRequest& request)
+[[nodiscard]] auto ResolveWorkspaceSplitRatio(const WorkspaceSplitRatioRequest& request)
     -> Result<float>;
 
-[[nodiscard]] auto ResolveWorkspaceShellExtent(const EditorWorkspaceShellResizeRequest& request)
+[[nodiscard]] auto ResolveWorkspaceShellExtent(const WorkspaceShellResizeRequest& request)
     -> Result<float>;
 
 [[nodiscard]] auto ResolveWorkspaceSideWidth(const SceneWorkspaceAnchors& anchors,
-                                             const EditorWorkspaceGeometry& geometry,
+                                             const WorkspaceGeometry& geometry,
                                              SceneDockEdge edge) -> Result<float>;
 
 [[nodiscard]] auto ResolveWorkspaceSidePreferredWidth(
-    const SceneWorkspaceAnchors& anchors, const EditorWorkspaceGeometry& geometry,
-    SceneDockEdge edge, const EditorWorkspaceSizeContract& columnContract) -> Result<float>;
+    const SceneWorkspaceAnchors& anchors, const WorkspaceGeometry& geometry,
+    SceneDockEdge edge, const WorkspaceSizeContract& columnContract) -> Result<float>;
 
-[[nodiscard]] auto ResolveWorkspaceEdgeSplit(const EditorWorkspaceEdgeSplitRequest& request)
-    -> Result<EditorWorkspaceSplitCandidate>;
+[[nodiscard]] auto ResolveWorkspaceEdgeSplit(const WorkspaceEdgeSplitRequest& request)
+    -> Result<WorkspaceSplitCandidate>;
 
-[[nodiscard]] auto ResolveWorkspaceDetachedSplit(const EditorWorkspaceGeometry& geometry,
-                                                 const FrozenEditorPaneRegistry& paneRegistry,
-                                                 const EditorPaneStableKey& movingPane,
-                                                 EditorWorkspaceNodeId targetGroup,
+[[nodiscard]] auto ResolveWorkspaceDetachedSplit(const WorkspaceGeometry& geometry,
+                                                 const FrozenPaneRegistry& paneRegistry,
+                                                 const PaneStableKey& movingPane,
+                                                 WorkspaceNodeId targetGroup,
                                                  SceneDockPlacement placement)
-    -> Result<EditorWorkspaceSplitPlan>;
+    -> Result<WorkspaceSplitPlan>;
 
 [[nodiscard]] auto ResolveWorkspaceEqualPaneSplit(
-    const EditorWorkspaceLayout& layout, const EditorWorkspaceGeometry& geometry,
-    const FrozenEditorPaneRegistry& paneRegistry, const EditorPaneStableKey& movingPane,
-    EditorWorkspaceNodeId targetGroup, SceneDockPlacement placement,
-    bool moveEntireSourceGroup = false) -> Result<EditorWorkspaceEqualPaneSplitCandidate>;
+    const WorkspaceLayout& layout, const WorkspaceGeometry& geometry,
+    const FrozenPaneRegistry& paneRegistry, const PaneStableKey& movingPane,
+    WorkspaceNodeId targetGroup, SceneDockPlacement placement,
+    bool moveEntireSourceGroup = false) -> Result<WorkspaceEqualPaneSplitCandidate>;
 
 [[nodiscard]] auto ResolveWorkspaceDockPreviewGeometry(
-    const EditorWorkspaceLayout& candidate, const EditorWorkspaceGeometry& candidateGeometry,
-    EditorWorkspaceNodeId incomingGroup) -> Result<EditorWorkspaceDockPreviewGeometry>;
+    const WorkspaceLayout& candidate, const WorkspaceGeometry& candidateGeometry,
+    WorkspaceNodeId incomingGroup) -> Result<WorkspaceDockPreviewGeometry>;
 
 } // namespace duct::editor

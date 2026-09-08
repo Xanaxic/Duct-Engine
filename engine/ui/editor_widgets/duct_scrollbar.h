@@ -11,17 +11,17 @@
 
 namespace duct::editor_widgets {
 
-enum class DuctScrollbarKind : std::uint8_t {
+enum class ScrollbarKind : std::uint8_t {
     WorkTray,
     Inspector,
     Hierarchy,
     AssetBrowser,
 };
 
-struct DuctScrollbarDesc {
-    dgui::DguiId id{};
-    dgui::DguiRect rect{};
-    DuctScrollbarKind kind = DuctScrollbarKind::WorkTray;
+struct ScrollbarDesc {
+    dgui::Id id{};
+    dgui::Rect rect{};
+    ScrollbarKind kind = ScrollbarKind::WorkTray;
     float contentHeight = 0.0F;
     float offset = 0.0F;
     float dragDeltaY = 0.0F;
@@ -29,8 +29,8 @@ struct DuctScrollbarDesc {
     bool interactionEnabled = true;
 };
 
-struct DuctScrollbarResult {
-    dgui::DguiInteractionResult interaction{};
+struct ScrollbarResult {
+    dgui::InteractionResult interaction{};
     float offset = 0.0F;
     bool visible = false;
     bool offsetChanged = false;
@@ -40,7 +40,7 @@ struct DuctScrollbarResult {
 /// offsets use physical canvas pixels; rect height is the visible content height. The caller
 /// retains visibility, gutter reservation, wheel behavior, logical-unit conversion, auto-scroll
 /// policy, and typed product intents.
-[[nodiscard]] auto DuctScrollbar(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                                 const DuctScrollbarDesc& desc) -> Result<DuctScrollbarResult>;
+[[nodiscard]] auto Scrollbar(const dgui::Context& context, dgui::Canvas& canvas,
+                                 const ScrollbarDesc& desc) -> Result<ScrollbarResult>;
 
 } // namespace duct::editor_widgets

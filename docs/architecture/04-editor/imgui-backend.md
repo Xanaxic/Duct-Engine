@@ -41,7 +41,7 @@ Window/RHI 操作、fault policy 和 retirement state 均不进入 callback 文�
 1. `Initialize()` 创建 context、platform input、font registry、atlas/texture registry 和 RHI
    renderer；任何一步失败都清理并返回 `Err`。
 2. `BeginFrame()` 返回唯一 active token；`ProcessEvent()` 只能在初始化后调用。
-3. app 通过 `DguiFrame::Begin()` 进入 semantic UI frame；DGUI 负责窗口、控件、canvas 和
+3. app 通过 `Frame::Begin()` 进入 semantic UI frame；DGUI 负责窗口、控件、canvas 和
    native draw-list 转换。
 4. `EndFrame()` 消费 active backend token，返回 finalized token。Disabled 路径由 `Render()` 消费；
    Required 路径由 `BuildMultiViewportFrameGraph()` 把主辅 viewport draw data 聚合进同一个
@@ -65,7 +65,7 @@ Window/RHI 操作、fault policy 和 retirement state 均不进入 callback 文�
 ## Multi-viewport policy
 
 `MultiViewportPolicy::Disabled` 是默认值，也是 Project Manager 与 runtime 产品的显式策略：不安装
-viewport callbacks/flags，不创建第二个 OS window。正式 Editor 的 `EditorProductUiHost` 显式选择
+viewport callbacks/flags，不创建第二个 OS window。正式 Editor 的 `ProductUiHost` 显式选择
 `Required`；`Required` 还由 `labs/multi_window_lab` 验证。它只允许在创建 Platform 时已
 选择 `PointerRoutingPolicy::CrossWindowDrag`、且 Platform/RHI capabilities、primary Window/target identity、
 backend 对应 surface intent 全部成立时初始化；任何缺项返回 `Err`，不存在 BestEffort 或 silent fallback。
@@ -99,7 +99,7 @@ close request，不立即进入 retirement；产品必须先提交 workspace ret
 指针预览 viewport 使用 Borderless、NoInputs 和 NoFocusOnAppearing，按实际预览矩形创建，最小
 逻辑尺寸为 1×1；不受工具窗口的最小尺寸约束。它复用同一 first-present/show、supplemental
 rendering 与 retirement 路径，输入穿透保证 Workspace pointer host 仍由下面的窗口决定。
-预览的 native framebuffer 开启逐像素透明，supplemental pass 每帧清为透明黑；DuctTab 的
+预览的 native framebuffer 开启逐像素透明，supplemental pass 每帧清为透明黑；Tab 的
 Alpha blend 输出由桌面合成。透明间隙与圆角不填充工具窗口背景。
 
 `MultiViewportBudgetDesc` 同时约束 live + retiring auxiliary Window lease 和 typed fault queue；达到

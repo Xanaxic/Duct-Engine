@@ -55,81 +55,81 @@ template <typename Value> [[nodiscard]] auto InvalidGeometry(std::string message
     return Result<float>::Ok(rememberedWidth * scale);
 }
 
-[[nodiscard]] auto RectIsValid(const EditorWorkspaceLogicalRect& rect) noexcept -> bool {
+[[nodiscard]] auto RectIsValid(const WorkspaceLogicalRect& rect) noexcept -> bool {
     return std::isfinite(rect.x) && std::isfinite(rect.y) && std::isfinite(rect.width) &&
            std::isfinite(rect.height) && rect.width > 0.0F && rect.height > 0.0F;
 }
 
-[[nodiscard]] constexpr auto RectRight(const EditorWorkspaceLogicalRect& rect) noexcept -> float {
+[[nodiscard]] constexpr auto RectRight(const WorkspaceLogicalRect& rect) noexcept -> float {
     return rect.x + rect.width;
 }
 
-[[nodiscard]] constexpr auto RectBottom(const EditorWorkspaceLogicalRect& rect) noexcept -> float {
+[[nodiscard]] constexpr auto RectBottom(const WorkspaceLogicalRect& rect) noexcept -> float {
     return rect.y + rect.height;
 }
 
-[[nodiscard]] constexpr auto Contains(const EditorWorkspaceLogicalRect& outer,
-                                      const EditorWorkspaceLogicalRect& inner) noexcept -> bool {
+[[nodiscard]] constexpr auto Contains(const WorkspaceLogicalRect& outer,
+                                      const WorkspaceLogicalRect& inner) noexcept -> bool {
     return inner.x >= outer.x && inner.y >= outer.y && RectRight(inner) <= RectRight(outer) &&
            RectBottom(inner) <= RectBottom(outer);
 }
 
-[[nodiscard]] constexpr auto Overlaps(const EditorWorkspaceLogicalRect& first,
-                                      const EditorWorkspaceLogicalRect& second) noexcept -> bool {
+[[nodiscard]] constexpr auto Overlaps(const WorkspaceLogicalRect& first,
+                                      const WorkspaceLogicalRect& second) noexcept -> bool {
     return first.x < RectRight(second) && RectRight(first) > second.x &&
            first.y < RectBottom(second) && RectBottom(first) > second.y;
 }
 
-[[nodiscard]] auto FindNode(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId id)
-    -> const EditorWorkspaceNode* {
-    const auto found = std::ranges::find(layout.nodes.Nodes(), id, &EditorWorkspaceNode::id);
+[[nodiscard]] auto FindNode(const WorkspaceLayout& layout, WorkspaceNodeId id)
+    -> const WorkspaceNode* {
+    const auto found = std::ranges::find(layout.nodes.Nodes(), id, &WorkspaceNode::id);
     return found == layout.nodes.Nodes().end() ? nullptr : &*found;
 }
 
-[[nodiscard]] auto FindNodeGeometry(const EditorWorkspaceTreeGeometry& geometry,
-                                    EditorWorkspaceNodeId id)
-    -> const EditorWorkspaceNodeGeometry* {
-    const auto found = std::ranges::find(geometry.nodes, id, &EditorWorkspaceNodeGeometry::nodeId);
+[[nodiscard]] auto FindNodeGeometry(const WorkspaceTreeGeometry& geometry,
+                                    WorkspaceNodeId id)
+    -> const WorkspaceNodeGeometry* {
+    const auto found = std::ranges::find(geometry.nodes, id, &WorkspaceNodeGeometry::nodeId);
     return found == geometry.nodes.end() ? nullptr : &*found;
 }
 
-[[nodiscard]] auto MinimumExtent(const EditorWorkspaceSizeContract& contract,
-                                 EditorWorkspaceSizeTier tier) noexcept
-    -> const EditorWorkspaceLogicalExtent& {
-    return tier == EditorWorkspaceSizeTier::UsableMinimum ? contract.usableMinimum
+[[nodiscard]] auto MinimumExtent(const WorkspaceSizeContract& contract,
+                                 WorkspaceSizeTier tier) noexcept
+    -> const WorkspaceLogicalExtent& {
+    return tier == WorkspaceSizeTier::UsableMinimum ? contract.usableMinimum
                                                           : contract.emergencyMinimum;
 }
 
-[[nodiscard]] auto ScaleExtent(EditorWorkspaceLogicalExtent extent, float scale) noexcept
-    -> EditorWorkspaceLogicalExtent {
+[[nodiscard]] auto ScaleExtent(WorkspaceLogicalExtent extent, float scale) noexcept
+    -> WorkspaceLogicalExtent {
     return {.width = extent.width * scale, .height = extent.height * scale};
 }
 
-[[nodiscard]] auto ScaleContract(const EditorWorkspaceSizeContract& contract, float scale) noexcept
-    -> EditorWorkspaceSizeContract {
+[[nodiscard]] auto ScaleContract(const WorkspaceSizeContract& contract, float scale) noexcept
+    -> WorkspaceSizeContract {
     return {.ideal = ScaleExtent(contract.ideal, scale),
             .usableMinimum = ScaleExtent(contract.usableMinimum, scale),
             .emergencyMinimum = ScaleExtent(contract.emergencyMinimum, scale)};
 }
 
-[[nodiscard]] auto MaximumExtent(EditorWorkspaceLogicalExtent first,
-                                 EditorWorkspaceLogicalExtent second) noexcept
-    -> EditorWorkspaceLogicalExtent {
+[[nodiscard]] auto MaximumExtent(WorkspaceLogicalExtent first,
+                                 WorkspaceLogicalExtent second) noexcept
+    -> WorkspaceLogicalExtent {
     return {.width = std::max(first.width, second.width),
             .height = std::max(first.height, second.height)};
 }
 
-[[nodiscard]] auto CombineSplit(EditorWorkspaceSplitAxis axis,
-                                const EditorWorkspaceSizeContract& first,
-                                const EditorWorkspaceSizeContract& second, float splitterThickness)
-    -> EditorWorkspaceSizeContract {
-    const auto combine = [axis, splitterThickness](EditorWorkspaceLogicalExtent a,
-                                                   EditorWorkspaceLogicalExtent b) {
-        if (axis == EditorWorkspaceSplitAxis::LeftRight) {
-            return EditorWorkspaceLogicalExtent{.width = a.width + splitterThickness + b.width,
+[[nodiscard]] auto CombineSplit(WorkspaceSplitAxis axis,
+                                const WorkspaceSizeContract& first,
+                                const WorkspaceSizeContract& second, float splitterThickness)
+    -> WorkspaceSizeContract {
+    const auto combine = [axis, splitterThickness](WorkspaceLogicalExtent a,
+                                                   WorkspaceLogicalExtent b) {
+        if (axis == WorkspaceSplitAxis::LeftRight) {
+            return WorkspaceLogicalExtent{.width = a.width + splitterThickness + b.width,
                                                 .height = std::max(a.height, b.height)};
         }
-        return EditorWorkspaceLogicalExtent{.width = std::max(a.width, b.width),
+        return WorkspaceLogicalExtent{.width = std::max(a.width, b.width),
                                             .height = a.height + splitterThickness + b.height};
     };
     return {.ideal = combine(first.ideal, second.ideal),
@@ -138,37 +138,37 @@ template <typename Value> [[nodiscard]] auto InvalidGeometry(std::string message
 }
 
 [[nodiscard]] auto
-ResolveNodeContract(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId id,
-                    const FrozenEditorPaneRegistry& registry,
-                    const EditorWorkspaceSizeContract& viewportContract, float splitterThickness,
+ResolveNodeContract(const WorkspaceLayout& layout, WorkspaceNodeId id,
+                    const FrozenPaneRegistry& registry,
+                    const WorkspaceSizeContract& viewportContract, float splitterThickness,
                     float uiScale, std::vector<bool>& resolving,
-                    std::vector<std::optional<EditorWorkspaceSizeContract>>& contracts)
-    -> Result<EditorWorkspaceSizeContract> {
+                    std::vector<std::optional<WorkspaceSizeContract>>& contracts)
+    -> Result<WorkspaceSizeContract> {
     if (!id.IsValid() || static_cast<std::size_t>(id.Value()) > contracts.size()) {
-        return InvalidGeometry<EditorWorkspaceSizeContract>(
+        return InvalidGeometry<WorkspaceSizeContract>(
             "Workspace geometry references an unknown node");
     }
     const auto index = static_cast<std::size_t>(id.Value() - 1U);
     if (contracts[index].has_value()) {
-        return Result<EditorWorkspaceSizeContract>::Ok(*contracts[index]);
+        return Result<WorkspaceSizeContract>::Ok(*contracts[index]);
     }
     if (resolving[index]) {
-        return InvalidGeometry<EditorWorkspaceSizeContract>(
+        return InvalidGeometry<WorkspaceSizeContract>(
             "Workspace geometry found a cyclic node tree");
     }
     resolving[index] = true;
     const auto* node = FindNode(layout, id);
     if (node == nullptr) {
-        return InvalidGeometry<EditorWorkspaceSizeContract>(
+        return InvalidGeometry<WorkspaceSizeContract>(
             "Workspace geometry references an unknown node");
     }
 
-    EditorWorkspaceSizeContract resolved;
-    if (std::holds_alternative<EditorWorkspaceViewportLeaf>(node->content)) {
+    WorkspaceSizeContract resolved;
+    if (std::holds_alternative<WorkspaceViewportLeaf>(node->content)) {
         resolved = ScaleContract(viewportContract, uiScale);
-    } else if (const auto* group = std::get_if<EditorWorkspacePaneGroup>(&node->content)) {
+    } else if (const auto* group = std::get_if<WorkspacePaneGroup>(&node->content)) {
         if (group->tabs.empty()) {
-            return InvalidGeometry<EditorWorkspaceSizeContract>(
+            return InvalidGeometry<WorkspaceSizeContract>(
                 "Workspace geometry cannot solve an empty Pane group");
         }
         bool firstPane = true;
@@ -187,9 +187,9 @@ ResolveNodeContract(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId i
             }
         }
     } else {
-        const auto& split = std::get<EditorWorkspaceBinarySplit>(node->content);
+        const auto& split = std::get<WorkspaceBinarySplit>(node->content);
         if (!IsSplitAxis(split.axis)) {
-            return InvalidGeometry<EditorWorkspaceSizeContract>(
+            return InvalidGeometry<WorkspaceSizeContract>(
                 "Workspace geometry found an invalid split axis");
         }
         DUCT_TRY_ASSIGN(auto first,
@@ -200,38 +200,38 @@ ResolveNodeContract(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId i
                                             splitterThickness, uiScale, resolving, contracts));
         resolved = CombineSplit(split.axis, first, second, splitterThickness);
     }
-    if (!IsValidEditorWorkspaceSizeContract(resolved)) {
-        return InvalidGeometry<EditorWorkspaceSizeContract>(
+    if (!IsValidWorkspaceSizeContract(resolved)) {
+        return InvalidGeometry<WorkspaceSizeContract>(
             "Workspace geometry produced an invalid node size contract");
     }
     resolving[index] = false;
     contracts[index] = resolved;
-    return Result<EditorWorkspaceSizeContract>::Ok(resolved);
+    return Result<WorkspaceSizeContract>::Ok(resolved);
 }
 
 [[nodiscard]] auto
-ResolveRatioMinimum(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId id,
-                    EditorWorkspaceSizeTier tier,
-                    std::span<const std::optional<EditorWorkspaceSizeContract>> contracts,
-                    float splitterThickness) -> Result<EditorWorkspaceLogicalExtent> {
+ResolveRatioMinimum(const WorkspaceLayout& layout, WorkspaceNodeId id,
+                    WorkspaceSizeTier tier,
+                    std::span<const std::optional<WorkspaceSizeContract>> contracts,
+                    float splitterThickness) -> Result<WorkspaceLogicalExtent> {
     const auto* node = FindNode(layout, id);
     if (node == nullptr) {
-        return InvalidGeometry<EditorWorkspaceLogicalExtent>(
+        return InvalidGeometry<WorkspaceLogicalExtent>(
             "Workspace ratio minimum references an unknown node");
     }
-    const auto* split = std::get_if<EditorWorkspaceBinarySplit>(&node->content);
+    const auto* split = std::get_if<WorkspaceBinarySplit>(&node->content);
     if (split == nullptr) {
         if (!id.IsValid() || static_cast<std::size_t>(id.Value()) > contracts.size() ||
             !contracts[static_cast<std::size_t>(id.Value() - 1U)].has_value()) {
-            return InvalidGeometry<EditorWorkspaceLogicalExtent>(
+            return InvalidGeometry<WorkspaceLogicalExtent>(
                 "Workspace ratio minimum is missing a node size contract");
         }
-        return Result<EditorWorkspaceLogicalExtent>::Ok(
+        return Result<WorkspaceLogicalExtent>::Ok(
             MinimumExtent(*contracts[static_cast<std::size_t>(id.Value() - 1U)], tier));
     }
     if (!IsSplitAxis(split->axis) || !std::isfinite(split->ratio) || split->ratio <= 0.0F ||
         split->ratio >= 1.0F) {
-        return InvalidGeometry<EditorWorkspaceLogicalExtent>(
+        return InvalidGeometry<WorkspaceLogicalExtent>(
             "Workspace ratio minimum requires a valid split");
     }
 
@@ -239,8 +239,8 @@ ResolveRatioMinimum(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId i
                     ResolveRatioMinimum(layout, split->first, tier, contracts, splitterThickness));
     DUCT_TRY_ASSIGN(auto second,
                     ResolveRatioMinimum(layout, split->second, tier, contracts, splitterThickness));
-    EditorWorkspaceLogicalExtent minimum;
-    if (split->axis == EditorWorkspaceSplitAxis::LeftRight) {
+    WorkspaceLogicalExtent minimum;
+    if (split->axis == WorkspaceSplitAxis::LeftRight) {
         minimum = {
             .width = std::max(first.width / split->ratio, second.width / (1.0F - split->ratio)) +
                      splitterThickness,
@@ -255,30 +255,30 @@ ResolveRatioMinimum(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId i
     }
     if (!std::isfinite(minimum.width) || !std::isfinite(minimum.height) || minimum.width <= 0.0F ||
         minimum.height <= 0.0F) {
-        return InvalidGeometry<EditorWorkspaceLogicalExtent>(
+        return InvalidGeometry<WorkspaceLogicalExtent>(
             "Workspace ratio minimum produced an invalid extent");
     }
-    return Result<EditorWorkspaceLogicalExtent>::Ok(minimum);
+    return Result<WorkspaceLogicalExtent>::Ok(minimum);
 }
 
-[[nodiscard]] auto ContractAt(std::span<const std::optional<EditorWorkspaceSizeContract>> contracts,
-                              EditorWorkspaceNodeId id)
-    -> Result<std::reference_wrapper<const EditorWorkspaceSizeContract>> {
+[[nodiscard]] auto ContractAt(std::span<const std::optional<WorkspaceSizeContract>> contracts,
+                              WorkspaceNodeId id)
+    -> Result<std::reference_wrapper<const WorkspaceSizeContract>> {
     if (!id.IsValid() || static_cast<std::size_t>(id.Value()) > contracts.size() ||
         !contracts[static_cast<std::size_t>(id.Value() - 1U)].has_value()) {
-        return InvalidGeometry<std::reference_wrapper<const EditorWorkspaceSizeContract>>(
+        return InvalidGeometry<std::reference_wrapper<const WorkspaceSizeContract>>(
             "Workspace geometry is missing a node size contract");
     }
-    return Result<std::reference_wrapper<const EditorWorkspaceSizeContract>>::Ok(
+    return Result<std::reference_wrapper<const WorkspaceSizeContract>>::Ok(
         std::cref(*contracts[static_cast<std::size_t>(id.Value() - 1U)]));
 }
 
 [[nodiscard]] auto
-AppendTreeGeometry(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId id,
-                   EditorWorkspaceLogicalRect rect, float splitterThickness,
-                   EditorWorkspaceSizeTier tier,
-                   std::span<const std::optional<EditorWorkspaceSizeContract>> contracts,
-                   std::vector<bool>& visited, EditorWorkspaceTreeGeometry& geometry,
+AppendTreeGeometry(const WorkspaceLayout& layout, WorkspaceNodeId id,
+                   WorkspaceLogicalRect rect, float splitterThickness,
+                   WorkspaceSizeTier tier,
+                   std::span<const std::optional<WorkspaceSizeContract>> contracts,
+                   std::vector<bool>& visited, WorkspaceTreeGeometry& geometry,
                    bool collapsedContainer = false) -> Result<bool> {
     if (!RectIsValid(rect) || !id.IsValid() ||
         static_cast<std::size_t>(id.Value()) > visited.size()) {
@@ -292,7 +292,7 @@ AppendTreeGeometry(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId id
     geometry.nodes.push_back({.nodeId = id, .rect = rect});
     const auto* node = FindNode(layout, id);
     const auto* split =
-        node == nullptr ? nullptr : std::get_if<EditorWorkspaceBinarySplit>(&node->content);
+        node == nullptr ? nullptr : std::get_if<WorkspaceBinarySplit>(&node->content);
     if (split == nullptr) {
         return node == nullptr ? InvalidGeometry<bool>("Workspace tree references an unknown node")
                                : Result<bool>::Ok(true);
@@ -304,9 +304,9 @@ AppendTreeGeometry(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId id
         return InvalidGeometry<bool>("Workspace tree split axis is invalid");
     }
 
-    const auto axis = collapsedContainer ? EditorWorkspaceSplitAxis::LeftRight : split->axis;
+    const auto axis = collapsedContainer ? WorkspaceSplitAxis::LeftRight : split->axis;
     const float laidSplitter = collapsedContainer ? 0.0F : splitterThickness;
-    const float axisLength = axis == EditorWorkspaceSplitAxis::LeftRight ? rect.width : rect.height;
+    const float axisLength = axis == WorkspaceSplitAxis::LeftRight ? rect.width : rect.height;
     const float available = axisLength - laidSplitter;
     if (available <= 0.0F) {
         return Result<bool>::Ok(false);
@@ -318,11 +318,11 @@ AppendTreeGeometry(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId id
         const auto& firstMinimum = MinimumExtent(firstContract.get(), tier);
         const auto& secondMinimum = MinimumExtent(secondContract.get(), tier);
         const float firstAxis =
-            axis == EditorWorkspaceSplitAxis::LeftRight ? firstMinimum.width : firstMinimum.height;
-        const float secondAxis = axis == EditorWorkspaceSplitAxis::LeftRight ? secondMinimum.width
+            axis == WorkspaceSplitAxis::LeftRight ? firstMinimum.width : firstMinimum.height;
+        const float secondAxis = axis == WorkspaceSplitAxis::LeftRight ? secondMinimum.width
                                                                              : secondMinimum.height;
-        const float cross = axis == EditorWorkspaceSplitAxis::LeftRight ? rect.height : rect.width;
-        const float crossMinimum = axis == EditorWorkspaceSplitAxis::LeftRight
+        const float cross = axis == WorkspaceSplitAxis::LeftRight ? rect.height : rect.width;
+        const float crossMinimum = axis == WorkspaceSplitAxis::LeftRight
                                        ? std::max(firstMinimum.height, secondMinimum.height)
                                        : std::max(firstMinimum.width, secondMinimum.width);
         if (available < firstAxis + secondAxis || cross < crossMinimum) {
@@ -331,10 +331,10 @@ AppendTreeGeometry(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId id
         firstLength = std::clamp(firstLength, firstAxis, available - secondAxis);
     }
     const float secondLength = available - firstLength;
-    EditorWorkspaceLogicalRect firstRect = rect;
-    EditorWorkspaceLogicalRect secondRect = rect;
-    EditorWorkspaceLogicalRect splitterRect = rect;
-    if (axis == EditorWorkspaceSplitAxis::LeftRight) {
+    WorkspaceLogicalRect firstRect = rect;
+    WorkspaceLogicalRect secondRect = rect;
+    WorkspaceLogicalRect splitterRect = rect;
+    if (axis == WorkspaceSplitAxis::LeftRight) {
         firstRect.width = firstLength;
         splitterRect.x = rect.x + firstLength;
         splitterRect.width = laidSplitter;
@@ -361,25 +361,25 @@ AppendTreeGeometry(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId id
 }
 
 using TreeGeometryCandidate =
-    std::variant<EditorWorkspaceTreeGeometry, EditorWorkspaceCandidateUnavailable>;
+    std::variant<WorkspaceTreeGeometry, WorkspaceCandidateUnavailable>;
 
-[[nodiscard]] auto SolveTree(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId root,
-                             EditorWorkspaceLogicalRect rect, float splitterThickness,
-                             EditorWorkspaceSizeTier tier,
-                             std::span<const std::optional<EditorWorkspaceSizeContract>> contracts,
+[[nodiscard]] auto SolveTree(const WorkspaceLayout& layout, WorkspaceNodeId root,
+                             WorkspaceLogicalRect rect, float splitterThickness,
+                             WorkspaceSizeTier tier,
+                             std::span<const std::optional<WorkspaceSizeContract>> contracts,
                              bool collapsedContainer = false) -> Result<TreeGeometryCandidate> {
-    EditorWorkspaceTreeGeometry geometry;
+    WorkspaceTreeGeometry geometry;
     std::vector<bool> visited(layout.nodes.Nodes().size(), false);
     DUCT_TRY_ASSIGN(const bool available,
                     AppendTreeGeometry(layout, root, rect, splitterThickness, tier, contracts,
                                        visited, geometry, collapsedContainer));
     if (!available) {
-        return Result<TreeGeometryCandidate>::Ok(EditorWorkspaceCandidateUnavailable{});
+        return Result<TreeGeometryCandidate>::Ok(WorkspaceCandidateUnavailable{});
     }
     return Result<TreeGeometryCandidate>::Ok(std::move(geometry));
 }
 
-void AppendGeometry(EditorWorkspaceTreeGeometry& destination, EditorWorkspaceTreeGeometry source) {
+void AppendGeometry(WorkspaceTreeGeometry& destination, WorkspaceTreeGeometry source) {
     destination.nodes.insert(destination.nodes.end(), std::make_move_iterator(source.nodes.begin()),
                              std::make_move_iterator(source.nodes.end()));
     destination.splitters.insert(destination.splitters.end(),
@@ -387,9 +387,9 @@ void AppendGeometry(EditorWorkspaceTreeGeometry& destination, EditorWorkspaceTre
                                  std::make_move_iterator(source.splitters.end()));
 }
 
-[[nodiscard]] auto ToolStationContract(const EditorWorkspaceToolStationState& station,
-                                       EditorWorkspaceLogicalRect workspace, float scale)
-    -> EditorWorkspaceSizeContract {
+[[nodiscard]] auto ToolStationContract(const WorkspaceToolStationState& station,
+                                       WorkspaceLogicalRect workspace, float scale)
+    -> WorkspaceSizeContract {
     const float rail = kToolRailWidth * scale;
     return {
         .ideal = {.width =
@@ -406,37 +406,37 @@ void AppendGeometry(EditorWorkspaceTreeGeometry& destination, EditorWorkspaceTre
     };
 }
 
-[[nodiscard]] constexpr auto CoverageIncludesLeft(EditorBottomStripCoverage coverage) noexcept
+[[nodiscard]] constexpr auto CoverageIncludesLeft(BottomStripCoverage coverage) noexcept
     -> bool {
-    return coverage == EditorBottomStripCoverage::LeftAndMain ||
-           coverage == EditorBottomStripCoverage::Full;
+    return coverage == BottomStripCoverage::LeftAndMain ||
+           coverage == BottomStripCoverage::Full;
 }
 
-[[nodiscard]] constexpr auto CoverageIncludesRight(EditorBottomStripCoverage coverage) noexcept
+[[nodiscard]] constexpr auto CoverageIncludesRight(BottomStripCoverage coverage) noexcept
     -> bool {
-    return coverage == EditorBottomStripCoverage::MainAndRight ||
-           coverage == EditorBottomStripCoverage::Full;
+    return coverage == BottomStripCoverage::MainAndRight ||
+           coverage == BottomStripCoverage::Full;
 }
 
 struct SolvedShell {
-    EditorWorkspaceLogicalRect mainWorkArea;
-    std::optional<EditorWorkspaceLogicalRect> toolStation;
-    std::optional<EditorWorkspaceLogicalRect> leftSide;
-    std::optional<EditorWorkspaceLogicalRect> rightSide;
-    std::optional<EditorWorkspaceLogicalRect> bottomStrip;
-    std::vector<EditorWorkspaceShellSplitterGeometry> splitters;
-    EditorWorkspaceShellExtentRanges ranges;
+    WorkspaceLogicalRect mainWorkArea;
+    std::optional<WorkspaceLogicalRect> toolStation;
+    std::optional<WorkspaceLogicalRect> leftSide;
+    std::optional<WorkspaceLogicalRect> rightSide;
+    std::optional<WorkspaceLogicalRect> bottomStrip;
+    std::vector<WorkspaceShellSplitterGeometry> splitters;
+    WorkspaceShellExtentRanges ranges;
 };
 
-using ShellCandidate = std::variant<SolvedShell, EditorWorkspaceCandidateUnavailable>;
+using ShellCandidate = std::variant<SolvedShell, WorkspaceCandidateUnavailable>;
 
-[[nodiscard]] auto SolveShell(const EditorWorkspaceGeometryRequest& request,
-                              std::span<const std::optional<EditorWorkspaceSizeContract>> contracts)
+[[nodiscard]] auto SolveShell(const WorkspaceGeometryRequest& request,
+                              std::span<const std::optional<WorkspaceSizeContract>> contracts)
     -> Result<ShellCandidate> {
     const float scale = request.uiScale.Value();
     DUCT_TRY_ASSIGN(auto mainContract, ContractAt(contracts, request.anchors.mainWorkAreaRoot));
     const auto& mainMinimum = MinimumExtent(mainContract.get(), request.sizeTier);
-    EditorWorkspaceLogicalRect center = request.workspaceRect;
+    WorkspaceLogicalRect center = request.workspaceRect;
     SolvedShell solved;
 
     const bool toolVisible = request.toolStation.visible;
@@ -463,7 +463,7 @@ using ShellCandidate = std::variant<SolvedShell, EditorWorkspaceCandidateUnavail
     const float hardSideBudget =
         request.workspaceRect.width - shellSplitterWidth - toolMinimum - mainMinimum.width;
     if (hardSideBudget < leftMinimum + rightMinimum) {
-        return Result<ShellCandidate>::Ok(EditorWorkspaceCandidateUnavailable{});
+        return Result<ShellCandidate>::Ok(WorkspaceCandidateUnavailable{});
     }
 
     DUCT_TRY_ASSIGN(auto mainRatioMinimum,
@@ -499,7 +499,7 @@ using ShellCandidate = std::variant<SolvedShell, EditorWorkspaceCandidateUnavail
         request.workspaceRect.width - shellSplitterWidth - toolMinimum - mainReservedWidth;
     float remainingSideBudget = sideBudget - leftWidth - rightWidth;
     if (remainingSideBudget < -0.01F) {
-        return Result<ShellCandidate>::Ok(EditorWorkspaceCandidateUnavailable{});
+        return Result<ShellCandidate>::Ok(WorkspaceCandidateUnavailable{});
     }
     remainingSideBudget = std::max(0.0F, remainingSideBudget);
 
@@ -531,11 +531,11 @@ using ShellCandidate = std::variant<SolvedShell, EditorWorkspaceCandidateUnavail
             center.width - shellSplitterWidth - leftWidth - rightWidth - mainReservedWidth;
         const auto& toolMin = MinimumExtent(toolContract, request.sizeTier);
         if (maximumToolWidth < toolMin.width) {
-            return Result<ShellCandidate>::Ok(EditorWorkspaceCandidateUnavailable{});
+            return Result<ShellCandidate>::Ok(WorkspaceCandidateUnavailable{});
         }
         const float toolWidth =
             std::clamp(toolContract.ideal.width, toolMin.width, maximumToolWidth);
-        solved.toolStation = EditorWorkspaceLogicalRect{
+        solved.toolStation = WorkspaceLogicalRect{
             .x = center.x,
             .y = center.y,
             .width = toolWidth,
@@ -546,7 +546,7 @@ using ShellCandidate = std::variant<SolvedShell, EditorWorkspaceCandidateUnavail
     }
 
     if (hasLeft) {
-        solved.leftSide = EditorWorkspaceLogicalRect{.x = center.x,
+        solved.leftSide = WorkspaceLogicalRect{.x = center.x,
                                                      .y = request.workspaceRect.y,
                                                      .width = leftWidth,
                                                      .height = request.workspaceRect.height};
@@ -555,7 +555,7 @@ using ShellCandidate = std::variant<SolvedShell, EditorWorkspaceCandidateUnavail
             .maximum = hardSideBudget - rightWidth,
         };
         solved.splitters.push_back({
-            .splitter = EditorWorkspaceShellSplitter::LeftSide,
+            .splitter = WorkspaceShellSplitter::LeftSide,
             .rect = {.x = RectRight(*solved.leftSide),
                      .y = request.workspaceRect.y,
                      .width = request.splitterThickness,
@@ -565,7 +565,7 @@ using ShellCandidate = std::variant<SolvedShell, EditorWorkspaceCandidateUnavail
         center.width -= leftWidth + request.splitterThickness;
     }
     if (hasRight) {
-        solved.rightSide = EditorWorkspaceLogicalRect{
+        solved.rightSide = WorkspaceLogicalRect{
             .x = RectRight(request.workspaceRect) - rightWidth,
             .y = request.workspaceRect.y,
             .width = rightWidth,
@@ -576,7 +576,7 @@ using ShellCandidate = std::variant<SolvedShell, EditorWorkspaceCandidateUnavail
             .maximum = hardSideBudget - leftWidth,
         };
         solved.splitters.push_back({
-            .splitter = EditorWorkspaceShellSplitter::RightSide,
+            .splitter = WorkspaceShellSplitter::RightSide,
             .rect = {.x = solved.rightSide->x - request.splitterThickness,
                      .y = request.workspaceRect.y,
                      .width = request.splitterThickness,
@@ -622,21 +622,21 @@ using ShellCandidate = std::variant<SolvedShell, EditorWorkspaceCandidateUnavail
                                       MinimumExtent(rightContract.get(), request.sizeTier).height);
         }
         if (maximum < stripMinimum || stripWidth < stripMinimumContract.width) {
-            return Result<ShellCandidate>::Ok(EditorWorkspaceCandidateUnavailable{});
+            return Result<ShellCandidate>::Ok(WorkspaceCandidateUnavailable{});
         }
         const float desired =
             strip.collapsed ? request.paneTabHeight : strip.rememberedHeight * scale;
         const float stripHeight = std::clamp(desired, stripMinimum, maximum);
         solved.ranges.bottomStripHeight =
-            EditorWorkspaceShellExtentRange{.minimum = stripMinimum, .maximum = maximum};
-        solved.bottomStrip = EditorWorkspaceLogicalRect{
+            WorkspaceShellExtentRange{.minimum = stripMinimum, .maximum = maximum};
+        solved.bottomStrip = WorkspaceLogicalRect{
             .x = left,
             .y = RectBottom(request.workspaceRect) - stripHeight,
             .width = stripWidth,
             .height = stripHeight,
         };
         solved.splitters.push_back({
-            .splitter = EditorWorkspaceShellSplitter::BottomStrip,
+            .splitter = WorkspaceShellSplitter::BottomStrip,
             .rect = {.x = left,
                      .y = solved.bottomStrip->y - request.splitterThickness,
                      .width = stripWidth,
@@ -653,8 +653,8 @@ using ShellCandidate = std::variant<SolvedShell, EditorWorkspaceCandidateUnavail
             solved.rightSide->height -= stripHeight + request.splitterThickness;
         }
         for (auto& splitter : solved.splitters) {
-            if ((splitter.splitter == EditorWorkspaceShellSplitter::LeftSide && includeLeft) ||
-                (splitter.splitter == EditorWorkspaceShellSplitter::RightSide && includeRight)) {
+            if ((splitter.splitter == WorkspaceShellSplitter::LeftSide && includeLeft) ||
+                (splitter.splitter == WorkspaceShellSplitter::RightSide && includeRight)) {
                 splitter.rect.height -= stripHeight + request.splitterThickness;
             }
         }
@@ -663,44 +663,44 @@ using ShellCandidate = std::variant<SolvedShell, EditorWorkspaceCandidateUnavail
 }
 
 [[nodiscard]] auto CenteredRect(float x, float y, float extent) noexcept
-    -> EditorWorkspaceLogicalRect {
+    -> WorkspaceLogicalRect {
     return {.x = x - extent * 0.5F, .y = y - extent * 0.5F, .width = extent, .height = extent};
 }
 
-[[nodiscard]] auto TargetScope(const EditorWorkspaceGeometry& geometry,
+[[nodiscard]] auto TargetScope(const WorkspaceGeometry& geometry,
                                const SceneDockTarget& target)
-    -> Result<EditorWorkspaceLogicalRect> {
+    -> Result<WorkspaceLogicalRect> {
     if (const auto* pane = std::get_if<SceneDockPaneTarget>(&target)) {
         const auto* node = FindNodeGeometry(geometry.tree, pane->paneGroup);
-        return node == nullptr ? InvalidGeometry<EditorWorkspaceLogicalRect>(
+        return node == nullptr ? InvalidGeometry<WorkspaceLogicalRect>(
                                      "Dock target Pane is absent from geometry")
-                               : Result<EditorWorkspaceLogicalRect>::Ok(node->rect);
+                               : Result<WorkspaceLogicalRect>::Ok(node->rect);
     }
     if (std::holds_alternative<SceneDockEdgeTarget>(target)) {
-        return Result<EditorWorkspaceLogicalRect>::Ok(geometry.scopes.viewportDockHost);
+        return Result<WorkspaceLogicalRect>::Ok(geometry.scopes.viewportDockHost);
     }
-    return InvalidGeometry<EditorWorkspaceLogicalRect>("Dock target type is unknown");
+    return InvalidGeometry<WorkspaceLogicalRect>("Dock target type is unknown");
 }
 
 [[nodiscard]] auto AxisForPlacement(SceneDockPlacement placement)
-    -> Result<EditorWorkspaceSplitAxis> {
+    -> Result<WorkspaceSplitAxis> {
     if (placement == SceneDockPlacement::Left || placement == SceneDockPlacement::Right) {
-        return Result<EditorWorkspaceSplitAxis>::Ok(EditorWorkspaceSplitAxis::LeftRight);
+        return Result<WorkspaceSplitAxis>::Ok(WorkspaceSplitAxis::LeftRight);
     }
     if (placement == SceneDockPlacement::Top || placement == SceneDockPlacement::Bottom) {
-        return Result<EditorWorkspaceSplitAxis>::Ok(EditorWorkspaceSplitAxis::TopBottom);
+        return Result<WorkspaceSplitAxis>::Ok(WorkspaceSplitAxis::TopBottom);
     }
-    return InvalidGeometry<EditorWorkspaceSplitAxis>("Tab placement does not create a split");
+    return InvalidGeometry<WorkspaceSplitAxis>("Tab placement does not create a split");
 }
 
 [[nodiscard]] constexpr auto IsBefore(SceneDockPlacement placement) noexcept -> bool {
     return placement == SceneDockPlacement::Left || placement == SceneDockPlacement::Top;
 }
 
-[[nodiscard]] auto ParentSplit(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId child)
-    -> std::optional<EditorWorkspaceNodeId> {
+[[nodiscard]] auto ParentSplit(const WorkspaceLayout& layout, WorkspaceNodeId child)
+    -> std::optional<WorkspaceNodeId> {
     for (const auto& node : layout.nodes.Nodes()) {
-        const auto* split = std::get_if<EditorWorkspaceBinarySplit>(&node.content);
+        const auto* split = std::get_if<WorkspaceBinarySplit>(&node.content);
         if (split != nullptr && (split->first == child || split->second == child)) {
             return node.id;
         }
@@ -708,11 +708,11 @@ using ShellCandidate = std::variant<SolvedShell, EditorWorkspaceCandidateUnavail
     return std::nullopt;
 }
 
-[[nodiscard]] auto FindGroupContainingPane(const EditorWorkspaceLayout& layout,
-                                           const EditorPaneStableKey& pane)
-    -> const EditorWorkspacePaneGroup* {
+[[nodiscard]] auto FindGroupContainingPane(const WorkspaceLayout& layout,
+                                           const PaneStableKey& pane)
+    -> const WorkspacePaneGroup* {
     for (const auto& node : layout.nodes.Nodes()) {
-        const auto* group = std::get_if<EditorWorkspacePaneGroup>(&node.content);
+        const auto* group = std::get_if<WorkspacePaneGroup>(&node.content);
         if (group != nullptr && std::ranges::find(group->tabs, pane) != group->tabs.end()) {
             return group;
         }
@@ -720,38 +720,38 @@ using ShellCandidate = std::variant<SolvedShell, EditorWorkspaceCandidateUnavail
     return nullptr;
 }
 
-[[nodiscard]] auto AxisMinimum(const EditorWorkspaceSizeContract& contract,
-                               EditorWorkspaceSplitAxis axis, EditorWorkspaceSizeTier tier) noexcept
+[[nodiscard]] auto AxisMinimum(const WorkspaceSizeContract& contract,
+                               WorkspaceSplitAxis axis, WorkspaceSizeTier tier) noexcept
     -> float {
     const auto& minimum = MinimumExtent(contract, tier);
-    return axis == EditorWorkspaceSplitAxis::LeftRight ? minimum.width : minimum.height;
+    return axis == WorkspaceSplitAxis::LeftRight ? minimum.width : minimum.height;
 }
 
-[[nodiscard]] auto AxisCrossMinimum(const EditorWorkspaceSizeContract& contract,
-                                    EditorWorkspaceSplitAxis axis,
-                                    EditorWorkspaceSizeTier tier) noexcept -> float {
+[[nodiscard]] auto AxisCrossMinimum(const WorkspaceSizeContract& contract,
+                                    WorkspaceSplitAxis axis,
+                                    WorkspaceSizeTier tier) noexcept -> float {
     const auto& minimum = MinimumExtent(contract, tier);
-    return axis == EditorWorkspaceSplitAxis::LeftRight ? minimum.height : minimum.width;
+    return axis == WorkspaceSplitAxis::LeftRight ? minimum.height : minimum.width;
 }
 
-[[nodiscard]] auto AxisLength(const EditorWorkspaceLogicalRect& rect,
-                              EditorWorkspaceSplitAxis axis) noexcept -> float {
-    return axis == EditorWorkspaceSplitAxis::LeftRight ? rect.width : rect.height;
+[[nodiscard]] auto AxisLength(const WorkspaceLogicalRect& rect,
+                              WorkspaceSplitAxis axis) noexcept -> float {
+    return axis == WorkspaceSplitAxis::LeftRight ? rect.width : rect.height;
 }
 
-[[nodiscard]] auto AxisCrossLength(const EditorWorkspaceLogicalRect& rect,
-                                   EditorWorkspaceSplitAxis axis) noexcept -> float {
-    return axis == EditorWorkspaceSplitAxis::LeftRight ? rect.height : rect.width;
+[[nodiscard]] auto AxisCrossLength(const WorkspaceLogicalRect& rect,
+                                   WorkspaceSplitAxis axis) noexcept -> float {
+    return axis == WorkspaceSplitAxis::LeftRight ? rect.height : rect.width;
 }
 
-[[nodiscard]] auto CollectSameAxisTiles(const EditorWorkspaceLayout& layout,
-                                        EditorWorkspaceNodeId nodeId, EditorWorkspaceSplitAxis axis,
-                                        std::vector<EditorWorkspaceNodeId>& tiles) -> Result<void> {
+[[nodiscard]] auto CollectSameAxisTiles(const WorkspaceLayout& layout,
+                                        WorkspaceNodeId nodeId, WorkspaceSplitAxis axis,
+                                        std::vector<WorkspaceNodeId>& tiles) -> Result<void> {
     const auto* node = FindNode(layout, nodeId);
     if (node == nullptr) {
         return InvalidGeometry<void>("Dock preview aligned run references an unknown node");
     }
-    const auto* split = std::get_if<EditorWorkspaceBinarySplit>(&node->content);
+    const auto* split = std::get_if<WorkspaceBinarySplit>(&node->content);
     if (split == nullptr || split->axis != axis) {
         tiles.push_back(nodeId);
         return Result<void>::Ok();
@@ -761,14 +761,14 @@ using ShellCandidate = std::variant<SolvedShell, EditorWorkspaceCandidateUnavail
 }
 
 [[nodiscard]] auto
-CollectSameAxisSplits(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId nodeId,
-                      EditorWorkspaceSplitAxis axis, std::vector<EditorWorkspaceNodeId>& splits)
+CollectSameAxisSplits(const WorkspaceLayout& layout, WorkspaceNodeId nodeId,
+                      WorkspaceSplitAxis axis, std::vector<WorkspaceNodeId>& splits)
     -> Result<void> {
     const auto* node = FindNode(layout, nodeId);
     if (node == nullptr) {
         return InvalidGeometry<void>("Dock preview aligned run references an unknown node");
     }
-    const auto* split = std::get_if<EditorWorkspaceBinarySplit>(&node->content);
+    const auto* split = std::get_if<WorkspaceBinarySplit>(&node->content);
     if (split == nullptr || split->axis != axis) {
         return Result<void>::Ok();
     }
@@ -779,43 +779,43 @@ CollectSameAxisSplits(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId
 
 } // namespace
 
-auto SolveWorkspaceTreeGeometry(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId root,
-                                EditorWorkspaceLogicalRect rootRect, float splitterThickness)
-    -> Result<EditorWorkspaceTreeGeometry> {
+auto SolveWorkspaceTreeGeometry(const WorkspaceLayout& layout, WorkspaceNodeId root,
+                                WorkspaceLogicalRect rootRect, float splitterThickness)
+    -> Result<WorkspaceTreeGeometry> {
     if (!RectIsValid(rootRect) || !std::isfinite(splitterThickness) || splitterThickness < 0.0F) {
-        return InvalidGeometry<EditorWorkspaceTreeGeometry>(
+        return InvalidGeometry<WorkspaceTreeGeometry>(
             "Workspace tree geometry requires a positive rectangle and splitter thickness");
     }
-    std::vector<std::optional<EditorWorkspaceSizeContract>> unconstrained(
+    std::vector<std::optional<WorkspaceSizeContract>> unconstrained(
         layout.nodes.Nodes().size(),
-        EditorWorkspaceSizeContract{.ideal = {.width = 1.0F, .height = 1.0F},
+        WorkspaceSizeContract{.ideal = {.width = 1.0F, .height = 1.0F},
                                     .usableMinimum = {.width = 1.0F, .height = 1.0F},
                                     .emergencyMinimum = {.width = 1.0F, .height = 1.0F}});
     DUCT_TRY_ASSIGN(auto candidate,
                     SolveTree(layout, root, rootRect, splitterThickness,
-                              EditorWorkspaceSizeTier::EmergencyMinimum, unconstrained));
-    if (std::holds_alternative<EditorWorkspaceCandidateUnavailable>(candidate)) {
-        return InvalidGeometry<EditorWorkspaceTreeGeometry>(
+                              WorkspaceSizeTier::EmergencyMinimum, unconstrained));
+    if (std::holds_alternative<WorkspaceCandidateUnavailable>(candidate)) {
+        return InvalidGeometry<WorkspaceTreeGeometry>(
             "Workspace tree geometry cannot satisfy its active size constraints");
     }
-    return Result<EditorWorkspaceTreeGeometry>::Ok(
-        std::move(std::get<EditorWorkspaceTreeGeometry>(candidate)));
+    return Result<WorkspaceTreeGeometry>::Ok(
+        std::move(std::get<WorkspaceTreeGeometry>(candidate)));
 }
 
-auto SolveWorkspaceCandidateGeometry(const EditorWorkspaceGeometryRequest& request)
-    -> Result<EditorWorkspaceGeometryCandidate> {
+auto SolveWorkspaceCandidateGeometry(const WorkspaceGeometryRequest& request)
+    -> Result<WorkspaceGeometryCandidate> {
     if (!RectIsValid(request.workspaceRect) || !std::isfinite(request.splitterThickness) ||
         request.splitterThickness < 0.0F || !std::isfinite(request.paneTabHeight) ||
         request.paneTabHeight <= 0.0F ||
-        !IsValidEditorWorkspaceSizeContract(request.viewportSizeContract) ||
+        !IsValidWorkspaceSizeContract(request.viewportSizeContract) ||
         !IsSizeTier(request.sizeTier)) {
-        return InvalidGeometry<EditorWorkspaceGeometryCandidate>(
+        return InvalidGeometry<WorkspaceGeometryCandidate>(
             "Workspace geometry request is invalid");
     }
     DUCT_TRY(ValidateSceneWorkspacePolicy(request.layout, request.anchors, request.paneRegistry));
     const auto roots = SceneWorkspaceProductRoots(request.anchors);
     std::vector<bool> resolving(request.layout.nodes.Nodes().size(), false);
-    std::vector<std::optional<EditorWorkspaceSizeContract>> contracts(
+    std::vector<std::optional<WorkspaceSizeContract>> contracts(
         request.layout.nodes.Nodes().size());
     for (const auto root : roots) {
         DUCT_TRY_ASSIGN(auto ignored,
@@ -832,84 +832,84 @@ auto SolveWorkspaceCandidateGeometry(const EditorWorkspaceGeometryRequest& reque
         (void)ignored;
     }
     DUCT_TRY_ASSIGN(auto shellCandidate, SolveShell(request, contracts));
-    if (std::holds_alternative<EditorWorkspaceCandidateUnavailable>(shellCandidate)) {
-        return Result<EditorWorkspaceGeometryCandidate>::Ok(EditorWorkspaceCandidateUnavailable{});
+    if (std::holds_alternative<WorkspaceCandidateUnavailable>(shellCandidate)) {
+        return Result<WorkspaceGeometryCandidate>::Ok(WorkspaceCandidateUnavailable{});
     }
     auto shell = std::move(std::get<SolvedShell>(shellCandidate));
 
-    EditorWorkspaceTreeGeometry tree;
+    WorkspaceTreeGeometry tree;
     DUCT_TRY_ASSIGN(auto mainCandidate,
                     SolveTree(request.layout, request.anchors.mainWorkAreaRoot, shell.mainWorkArea,
                               request.splitterThickness, request.sizeTier, contracts));
-    if (std::holds_alternative<EditorWorkspaceCandidateUnavailable>(mainCandidate)) {
-        return Result<EditorWorkspaceGeometryCandidate>::Ok(EditorWorkspaceCandidateUnavailable{});
+    if (std::holds_alternative<WorkspaceCandidateUnavailable>(mainCandidate)) {
+        return Result<WorkspaceGeometryCandidate>::Ok(WorkspaceCandidateUnavailable{});
     }
-    AppendGeometry(tree, std::move(std::get<EditorWorkspaceTreeGeometry>(mainCandidate)));
+    AppendGeometry(tree, std::move(std::get<WorkspaceTreeGeometry>(mainCandidate)));
     if (request.anchors.leftSideRoot.has_value()) {
         DUCT_TRY_ASSIGN(auto leftCandidate,
                         SolveTree(request.layout, *request.anchors.leftSideRoot, *shell.leftSide,
                                   request.splitterThickness, request.sizeTier, contracts));
-        if (std::holds_alternative<EditorWorkspaceCandidateUnavailable>(leftCandidate)) {
-            return Result<EditorWorkspaceGeometryCandidate>::Ok(
-                EditorWorkspaceCandidateUnavailable{});
+        if (std::holds_alternative<WorkspaceCandidateUnavailable>(leftCandidate)) {
+            return Result<WorkspaceGeometryCandidate>::Ok(
+                WorkspaceCandidateUnavailable{});
         }
-        AppendGeometry(tree, std::move(std::get<EditorWorkspaceTreeGeometry>(leftCandidate)));
+        AppendGeometry(tree, std::move(std::get<WorkspaceTreeGeometry>(leftCandidate)));
     }
     if (request.anchors.rightSideRoot.has_value()) {
         DUCT_TRY_ASSIGN(auto rightCandidate,
                         SolveTree(request.layout, *request.anchors.rightSideRoot, *shell.rightSide,
                                   request.splitterThickness, request.sizeTier, contracts));
-        if (std::holds_alternative<EditorWorkspaceCandidateUnavailable>(rightCandidate)) {
-            return Result<EditorWorkspaceGeometryCandidate>::Ok(
-                EditorWorkspaceCandidateUnavailable{});
+        if (std::holds_alternative<WorkspaceCandidateUnavailable>(rightCandidate)) {
+            return Result<WorkspaceGeometryCandidate>::Ok(
+                WorkspaceCandidateUnavailable{});
         }
-        AppendGeometry(tree, std::move(std::get<EditorWorkspaceTreeGeometry>(rightCandidate)));
+        AppendGeometry(tree, std::move(std::get<WorkspaceTreeGeometry>(rightCandidate)));
     }
     if (request.anchors.bottomStrip.root.has_value()) {
         DUCT_TRY_ASSIGN(auto stripCandidate,
                         SolveTree(request.layout, *request.anchors.bottomStrip.root,
                                   *shell.bottomStrip, request.splitterThickness, request.sizeTier,
                                   contracts, request.anchors.bottomStrip.collapsed));
-        if (std::holds_alternative<EditorWorkspaceCandidateUnavailable>(stripCandidate)) {
-            return Result<EditorWorkspaceGeometryCandidate>::Ok(
-                EditorWorkspaceCandidateUnavailable{});
+        if (std::holds_alternative<WorkspaceCandidateUnavailable>(stripCandidate)) {
+            return Result<WorkspaceGeometryCandidate>::Ok(
+                WorkspaceCandidateUnavailable{});
         }
-        AppendGeometry(tree, std::move(std::get<EditorWorkspaceTreeGeometry>(stripCandidate)));
+        AppendGeometry(tree, std::move(std::get<WorkspaceTreeGeometry>(stripCandidate)));
     }
     for (const auto& floating : request.layout.floatingRoots) {
         DUCT_TRY_ASSIGN(auto floatingCandidate,
                         SolveTree(request.layout, floating.root, floating.logicalRect,
                                   request.splitterThickness, request.sizeTier, contracts));
-        if (std::holds_alternative<EditorWorkspaceCandidateUnavailable>(floatingCandidate)) {
-            return Result<EditorWorkspaceGeometryCandidate>::Ok(
-                EditorWorkspaceCandidateUnavailable{});
+        if (std::holds_alternative<WorkspaceCandidateUnavailable>(floatingCandidate)) {
+            return Result<WorkspaceGeometryCandidate>::Ok(
+                WorkspaceCandidateUnavailable{});
         }
-        AppendGeometry(tree, std::move(std::get<EditorWorkspaceTreeGeometry>(floatingCandidate)));
+        AppendGeometry(tree, std::move(std::get<WorkspaceTreeGeometry>(floatingCandidate)));
     }
 
     const auto* viewport = FindNodeGeometry(tree, request.anchors.viewportLeaf);
     if (viewport == nullptr) {
-        return InvalidGeometry<EditorWorkspaceGeometryCandidate>(
+        return InvalidGeometry<WorkspaceGeometryCandidate>(
             "Workspace geometry did not solve the viewport leaf");
     }
-    std::optional<EditorWorkspaceLogicalRect> grip;
-    std::optional<EditorWorkspaceLogicalRect> collapse;
+    std::optional<WorkspaceLogicalRect> grip;
+    std::optional<WorkspaceLogicalRect> collapse;
     if (shell.bottomStrip.has_value()) {
         const float width = kBottomStripSpanGripWidth * request.uiScale.Value();
         if (shell.bottomStrip->width >= width * 2.0F &&
             shell.bottomStrip->height >= request.paneTabHeight) {
-            collapse = EditorWorkspaceLogicalRect{.x = RectRight(*shell.bottomStrip) - width,
+            collapse = WorkspaceLogicalRect{.x = RectRight(*shell.bottomStrip) - width,
                                                   .y = shell.bottomStrip->y,
                                                   .width = width,
                                                   .height = request.paneTabHeight};
-            grip = EditorWorkspaceLogicalRect{.x = collapse->x - width,
+            grip = WorkspaceLogicalRect{.x = collapse->x - width,
                                               .y = collapse->y,
                                               .width = width,
                                               .height = request.paneTabHeight};
         }
     }
 
-    EditorWorkspaceGeometry geometry{
+    WorkspaceGeometry geometry{
         .tree = std::move(tree),
         .shellSplitters = std::move(shell.splitters),
         .scopes = {.workspace = request.workspaceRect,
@@ -932,32 +932,32 @@ auto SolveWorkspaceCandidateGeometry(const EditorWorkspaceGeometryRequest& reque
     for (std::size_t index = 0; index < contracts.size(); ++index) {
         if (contracts[index].has_value()) {
             geometry.nodeSizeContracts.push_back(
-                {.nodeId = EditorWorkspaceNodeId{static_cast<std::uint32_t>(index + 1U)},
+                {.nodeId = WorkspaceNodeId{static_cast<std::uint32_t>(index + 1U)},
                  .contract = *contracts[index]});
         }
     }
-    return Result<EditorWorkspaceGeometryCandidate>::Ok(std::move(geometry));
+    return Result<WorkspaceGeometryCandidate>::Ok(std::move(geometry));
 }
 
-auto SolveWorkspaceGeometry(const EditorWorkspaceGeometryRequest& request)
-    -> Result<EditorWorkspaceGeometry> {
+auto SolveWorkspaceGeometry(const WorkspaceGeometryRequest& request)
+    -> Result<WorkspaceGeometry> {
     DUCT_TRY_ASSIGN(auto candidate, SolveWorkspaceCandidateGeometry(request));
-    if (std::holds_alternative<EditorWorkspaceCandidateUnavailable>(candidate)) {
-        return InvalidGeometry<EditorWorkspaceGeometry>(
+    if (std::holds_alternative<WorkspaceCandidateUnavailable>(candidate)) {
+        return InvalidGeometry<WorkspaceGeometry>(
             "Workspace geometry cannot satisfy its active size constraints");
     }
-    return Result<EditorWorkspaceGeometry>::Ok(
-        std::move(std::get<EditorWorkspaceGeometry>(candidate)));
+    return Result<WorkspaceGeometry>::Ok(
+        std::move(std::get<WorkspaceGeometry>(candidate)));
 }
 
-auto ResolveWorkspaceDockTargets(const EditorWorkspaceGeometry& geometry,
+auto ResolveWorkspaceDockTargets(const WorkspaceGeometry& geometry,
                                  std::span<const SceneDockTarget> publishedTargets)
-    -> Result<std::vector<EditorWorkspaceDockTargetGeometry>> {
-    std::vector<EditorWorkspaceDockTargetGeometry> targets;
+    -> Result<std::vector<WorkspaceDockTargetGeometry>> {
+    std::vector<WorkspaceDockTargetGeometry> targets;
     if (publishedTargets.empty()) {
-        return Result<std::vector<EditorWorkspaceDockTargetGeometry>>::Ok(std::move(targets));
+        return Result<std::vector<WorkspaceDockTargetGeometry>>::Ok(std::move(targets));
     }
-    std::optional<EditorWorkspaceLogicalRect> commonScope;
+    std::optional<WorkspaceLogicalRect> commonScope;
     const float scale = geometry.uiScale.Value();
     const float hitSize = kTargetHitSize * scale;
     for (const auto& target : publishedTargets) {
@@ -965,19 +965,19 @@ auto ResolveWorkspaceDockTargets(const EditorWorkspaceGeometry& geometry,
         if (!commonScope.has_value()) {
             commonScope = scope;
         } else if (*commonScope != scope) {
-            return InvalidGeometry<std::vector<EditorWorkspaceDockTargetGeometry>>(
+            return InvalidGeometry<std::vector<WorkspaceDockTargetGeometry>>(
                 "Dock targets must share one literal leaf scope");
         }
         const auto placement = DockPlacement(target);
         if (!placement.has_value()) {
-            return InvalidGeometry<std::vector<EditorWorkspaceDockTargetGeometry>>(
+            return InvalidGeometry<std::vector<WorkspaceDockTargetGeometry>>(
                 "Dock target placement is invalid");
         }
         float centerX = scope.x + scope.width * 0.5F;
         float centerY = scope.y + scope.height * 0.5F;
         if (const auto* edge = std::get_if<SceneDockEdgeTarget>(&target)) {
             if (!IsDockScope(edge->scope)) {
-                return InvalidGeometry<std::vector<EditorWorkspaceDockTargetGeometry>>(
+                return InvalidGeometry<std::vector<WorkspaceDockTargetGeometry>>(
                     "Dock target scope is invalid");
             }
             const float distance =
@@ -1015,26 +1015,26 @@ auto ResolveWorkspaceDockTargets(const EditorWorkspaceGeometry& geometry,
         const auto visibleRect = CenteredRect(centerX, centerY, visibleSize);
         const auto hitRect = CenteredRect(centerX, centerY, hitSize);
         if (!Contains(scope, hitRect)) {
-            return Result<std::vector<EditorWorkspaceDockTargetGeometry>>::Ok({});
+            return Result<std::vector<WorkspaceDockTargetGeometry>>::Ok({});
         }
         if (std::ranges::any_of(targets, [&](const auto& existing) {
                 return Overlaps(existing.hitRect, hitRect);
             })) {
-            return Result<std::vector<EditorWorkspaceDockTargetGeometry>>::Ok({});
+            return Result<std::vector<WorkspaceDockTargetGeometry>>::Ok({});
         }
         targets.push_back(
             {.target = target, .visibleRect = visibleRect, .hitRect = hitRect, .enabled = true});
     }
-    return Result<std::vector<EditorWorkspaceDockTargetGeometry>>::Ok(std::move(targets));
+    return Result<std::vector<WorkspaceDockTargetGeometry>>::Ok(std::move(targets));
 }
 
 auto ResolveBottomStripCoverageTargets(
-    const EditorWorkspaceGeometry& geometry,
-    std::span<const EditorBottomStripCoverage> publishedCoverages)
-    -> Result<std::vector<EditorBottomStripCoverageTargetGeometry>> {
-    std::vector<EditorBottomStripCoverageTargetGeometry> targets;
+    const WorkspaceGeometry& geometry,
+    std::span<const BottomStripCoverage> publishedCoverages)
+    -> Result<std::vector<BottomStripCoverageTargetGeometry>> {
+    std::vector<BottomStripCoverageTargetGeometry> targets;
     if (publishedCoverages.empty() || !geometry.scopes.bottomStripSpanGrip.has_value()) {
-        return Result<std::vector<EditorBottomStripCoverageTargetGeometry>>::Ok(std::move(targets));
+        return Result<std::vector<BottomStripCoverageTargetGeometry>>::Ok(std::move(targets));
     }
     const auto& grip = *geometry.scopes.bottomStripSpanGrip;
     const float scale = geometry.uiScale.Value();
@@ -1047,7 +1047,7 @@ auto ResolveBottomStripCoverageTargets(
         hitHalfExtent;
     const auto& workspace = geometry.scopes.workspace;
     if (workspace.width < groupHalfWidth * 2.0F || workspace.height < hitHalfExtent * 2.0F) {
-        return Result<std::vector<EditorBottomStripCoverageTargetGeometry>>::Ok(std::move(targets));
+        return Result<std::vector<BottomStripCoverageTargetGeometry>>::Ok(std::move(targets));
     }
     const float workspaceRight = workspace.x + workspace.width;
     const float workspaceBottom = workspace.y + workspace.height;
@@ -1058,7 +1058,7 @@ auto ResolveBottomStripCoverageTargets(
     for (std::size_t index = 0; index < publishedCoverages.size(); ++index) {
         const auto coverage = publishedCoverages[index];
         if (!IsBottomStripCoverage(coverage)) {
-            return InvalidGeometry<std::vector<EditorBottomStripCoverageTargetGeometry>>(
+            return InvalidGeometry<std::vector<BottomStripCoverageTargetGeometry>>(
                 "Bottom Strip coverage target is invalid");
         }
         const float centerX =
@@ -1070,29 +1070,29 @@ auto ResolveBottomStripCoverageTargets(
                            .hitRect = CenteredRect(centerX, centerY, hitSize),
                            .enabled = true});
     }
-    return Result<std::vector<EditorBottomStripCoverageTargetGeometry>>::Ok(std::move(targets));
+    return Result<std::vector<BottomStripCoverageTargetGeometry>>::Ok(std::move(targets));
 }
 
-auto ResolveWorkspaceSplitRatio(const EditorWorkspaceSplitRatioRequest& request) -> Result<float> {
+auto ResolveWorkspaceSplitRatio(const WorkspaceSplitRatioRequest& request) -> Result<float> {
     if (!IsSizeTier(request.sizeTier)) {
         return InvalidGeometry<float>("Workspace split resize size tier is invalid");
     }
     const auto* node = FindNode(request.layout, request.splitNode);
     const auto* split =
-        node == nullptr ? nullptr : std::get_if<EditorWorkspaceBinarySplit>(&node->content);
+        node == nullptr ? nullptr : std::get_if<WorkspaceBinarySplit>(&node->content);
     const auto* rootGeometry = FindNodeGeometry(request.geometry.tree, request.splitNode);
     if (split == nullptr || rootGeometry == nullptr) {
         return InvalidGeometry<float>("Workspace split resize target is invalid");
     }
     const auto firstContract = std::ranges::find(request.geometry.nodeSizeContracts, split->first,
-                                                 &EditorWorkspaceNodeSizeContract::nodeId);
+                                                 &WorkspaceNodeSizeContract::nodeId);
     const auto secondContract = std::ranges::find(request.geometry.nodeSizeContracts, split->second,
-                                                  &EditorWorkspaceNodeSizeContract::nodeId);
+                                                  &WorkspaceNodeSizeContract::nodeId);
     if (firstContract == request.geometry.nodeSizeContracts.end() ||
         secondContract == request.geometry.nodeSizeContracts.end()) {
         return InvalidGeometry<float>("Workspace split resize lacks child size contracts");
     }
-    const bool horizontal = split->axis == EditorWorkspaceSplitAxis::LeftRight;
+    const bool horizontal = split->axis == WorkspaceSplitAxis::LeftRight;
     const float available = (horizontal ? rootGeometry->rect.width : rootGeometry->rect.height) -
                             request.geometry.splitterThickness;
     const float pointer = horizontal ? request.pointer.x - rootGeometry->rect.x
@@ -1107,21 +1107,21 @@ auto ResolveWorkspaceSplitRatio(const EditorWorkspaceSplitRatioRequest& request)
     return Result<float>::Ok(std::clamp(pointer, minimum, maximum) / available);
 }
 
-auto ResolveWorkspaceShellExtent(const EditorWorkspaceShellResizeRequest& request)
+auto ResolveWorkspaceShellExtent(const WorkspaceShellResizeRequest& request)
     -> Result<float> {
-    const EditorWorkspaceShellExtentRange* range = nullptr;
+    const WorkspaceShellExtentRange* range = nullptr;
     float raw = 0.0F;
-    if (request.splitter == EditorWorkspaceShellSplitter::LeftSide) {
+    if (request.splitter == WorkspaceShellSplitter::LeftSide) {
         if (request.geometry.shellExtentRanges.leftSideWidth.has_value()) {
             range = &*request.geometry.shellExtentRanges.leftSideWidth;
         }
         raw = request.pointer.x - request.geometry.scopes.workspace.x;
-    } else if (request.splitter == EditorWorkspaceShellSplitter::RightSide) {
+    } else if (request.splitter == WorkspaceShellSplitter::RightSide) {
         if (request.geometry.shellExtentRanges.rightSideWidth.has_value()) {
             range = &*request.geometry.shellExtentRanges.rightSideWidth;
         }
         raw = RectRight(request.geometry.scopes.workspace) - request.pointer.x;
-    } else if (request.splitter == EditorWorkspaceShellSplitter::BottomStrip) {
+    } else if (request.splitter == WorkspaceShellSplitter::BottomStrip) {
         if (request.geometry.shellExtentRanges.bottomStripHeight.has_value()) {
             range = &*request.geometry.shellExtentRanges.bottomStripHeight;
         }
@@ -1136,14 +1136,14 @@ auto ResolveWorkspaceShellExtent(const EditorWorkspaceShellResizeRequest& reques
 }
 
 auto ResolveWorkspaceSideWidth(const SceneWorkspaceAnchors& anchors,
-                               const EditorWorkspaceGeometry& geometry, SceneDockEdge edge)
+                               const WorkspaceGeometry& geometry, SceneDockEdge edge)
     -> Result<float> {
     return ResolveSideWidth(anchors, edge, geometry.uiScale.Value());
 }
 
 auto ResolveWorkspaceSidePreferredWidth(const SceneWorkspaceAnchors& anchors,
-                                        const EditorWorkspaceGeometry& geometry, SceneDockEdge edge,
-                                        const EditorWorkspaceSizeContract& columnContract)
+                                        const WorkspaceGeometry& geometry, SceneDockEdge edge,
+                                        const WorkspaceSizeContract& columnContract)
     -> Result<float> {
     DUCT_TRY_ASSIGN(const float rememberedWidth,
                     ResolveWorkspaceSideWidth(anchors, geometry, edge));
@@ -1157,17 +1157,17 @@ auto ResolveWorkspaceSidePreferredWidth(const SceneWorkspaceAnchors& anchors,
 namespace {
 
 [[nodiscard]] auto
-PlanSplit(const EditorWorkspaceGeometry& geometry, EditorWorkspaceNodeId targetNode,
-          const EditorWorkspaceSizeContract& movingContract, SceneDockPlacement placement)
-    -> Result<EditorWorkspaceSplitCandidate> {
+PlanSplit(const WorkspaceGeometry& geometry, WorkspaceNodeId targetNode,
+          const WorkspaceSizeContract& movingContract, SceneDockPlacement placement)
+    -> Result<WorkspaceSplitCandidate> {
     DUCT_TRY_ASSIGN(auto axis, AxisForPlacement(placement));
     const auto* targetGeometry = FindNodeGeometry(geometry.tree, targetNode);
     const auto targetContract = std::ranges::find(geometry.nodeSizeContracts, targetNode,
-                                                  &EditorWorkspaceNodeSizeContract::nodeId);
+                                                  &WorkspaceNodeSizeContract::nodeId);
     if (targetGeometry == nullptr || targetContract == geometry.nodeSizeContracts.end()) {
-        return InvalidGeometry<EditorWorkspaceSplitCandidate>("Workspace split target is unsolved");
+        return InvalidGeometry<WorkspaceSplitCandidate>("Workspace split target is unsolved");
     }
-    const bool horizontal = axis == EditorWorkspaceSplitAxis::LeftRight;
+    const bool horizontal = axis == WorkspaceSplitAxis::LeftRight;
     const float available =
         (horizontal ? targetGeometry->rect.width : targetGeometry->rect.height) -
         geometry.splitterThickness;
@@ -1176,13 +1176,13 @@ PlanSplit(const EditorWorkspaceGeometry& geometry, EditorWorkspaceNodeId targetN
     const float targetAxis = horizontal ? targetMinimum.width : targetMinimum.height;
     const float movingAxis = horizontal ? movingMinimum.width : movingMinimum.height;
     if (!std::isfinite(available) || available < targetAxis + movingAxis) {
-        return Result<EditorWorkspaceSplitCandidate>::Ok(EditorWorkspaceCandidateUnavailable{});
+        return Result<WorkspaceSplitCandidate>::Ok(WorkspaceCandidateUnavailable{});
     }
     const bool incomingFirst = IsBefore(placement);
     const float firstMinimum = incomingFirst ? movingAxis : targetAxis;
     const float secondMinimum = incomingFirst ? targetAxis : movingAxis;
     const float firstLength = std::clamp(available * 0.5F, firstMinimum, available - secondMinimum);
-    return Result<EditorWorkspaceSplitCandidate>::Ok(EditorWorkspaceSplitPlan{
+    return Result<WorkspaceSplitCandidate>::Ok(WorkspaceSplitPlan{
         .targetNode = targetNode,
         .axis = axis,
         .firstChildRatio = firstLength / available,
@@ -1191,16 +1191,16 @@ PlanSplit(const EditorWorkspaceGeometry& geometry, EditorWorkspaceNodeId targetN
 
 } // namespace
 
-auto ResolveWorkspaceEdgeSplit(const EditorWorkspaceEdgeSplitRequest& request)
-    -> Result<EditorWorkspaceSplitCandidate> {
+auto ResolveWorkspaceEdgeSplit(const WorkspaceEdgeSplitRequest& request)
+    -> Result<WorkspaceSplitCandidate> {
     const SceneDockTarget target{request.target};
     const auto placement = DockPlacement(target);
     if (!placement.has_value()) {
-        return InvalidGeometry<EditorWorkspaceSplitCandidate>("Edge split placement is invalid");
+        return InvalidGeometry<WorkspaceSplitCandidate>("Edge split placement is invalid");
     }
-    EditorWorkspaceNodeId targetNode;
+    WorkspaceNodeId targetNode;
     if (!IsDockScope(request.target.scope)) {
-        return InvalidGeometry<EditorWorkspaceSplitCandidate>("Edge split scope is invalid");
+        return InvalidGeometry<WorkspaceSplitCandidate>("Edge split scope is invalid");
     }
     if (request.target.scope == SceneDockScope::Local) {
         targetNode = request.anchors.viewportLeaf;
@@ -1208,24 +1208,24 @@ auto ResolveWorkspaceEdgeSplit(const EditorWorkspaceEdgeSplitRequest& request)
                outerRoot != nullptr && outerRoot->has_value()) {
         targetNode = **outerRoot;
     } else {
-        return InvalidGeometry<EditorWorkspaceSplitCandidate>(
+        return InvalidGeometry<WorkspaceSplitCandidate>(
             "Outer edge split requires an existing container");
     }
     // Side capacity belongs to the complete Candidate because its shell and Main tree may reflow.
     if (request.target.edge == SceneDockEdge::Left || request.target.edge == SceneDockEdge::Right) {
-        return Result<EditorWorkspaceSplitCandidate>::Ok(EditorWorkspaceSplitPlan{
+        return Result<WorkspaceSplitCandidate>::Ok(WorkspaceSplitPlan{
             .targetNode = targetNode,
-            .axis = EditorWorkspaceSplitAxis::LeftRight,
+            .axis = WorkspaceSplitAxis::LeftRight,
             .firstChildRatio = kInitialSideSplitRatio,
         });
     }
-    EditorWorkspaceSizeContract movingContract;
+    WorkspaceSizeContract movingContract;
     if (request.moveEntireGroup) {
         const auto found =
             std::ranges::find(request.geometry.nodeSizeContracts, request.sourceGroup,
-                              &EditorWorkspaceNodeSizeContract::nodeId);
+                              &WorkspaceNodeSizeContract::nodeId);
         if (found == request.geometry.nodeSizeContracts.end()) {
-            return InvalidGeometry<EditorWorkspaceSplitCandidate>(
+            return InvalidGeometry<WorkspaceSplitCandidate>(
                 "Edge split source group is unsolved");
         }
         movingContract = found->contract;
@@ -1237,43 +1237,43 @@ auto ResolveWorkspaceEdgeSplit(const EditorWorkspaceEdgeSplitRequest& request)
     return PlanSplit(request.geometry, targetNode, movingContract, *placement);
 }
 
-auto ResolveWorkspaceDetachedSplit(const EditorWorkspaceGeometry& geometry,
-                                   const FrozenEditorPaneRegistry& paneRegistry,
-                                   const EditorPaneStableKey& movingPane,
-                                   EditorWorkspaceNodeId targetGroup, SceneDockPlacement placement)
-    -> Result<EditorWorkspaceSplitPlan> {
+auto ResolveWorkspaceDetachedSplit(const WorkspaceGeometry& geometry,
+                                   const FrozenPaneRegistry& paneRegistry,
+                                   const PaneStableKey& movingPane,
+                                   WorkspaceNodeId targetGroup, SceneDockPlacement placement)
+    -> Result<WorkspaceSplitPlan> {
     DUCT_TRY_ASSIGN(auto movingDescriptor, paneRegistry.Find(movingPane));
     const auto movingContract =
         ScaleContract(movingDescriptor.get().sizeContract, geometry.uiScale.Value());
     DUCT_TRY_ASSIGN(auto candidate, PlanSplit(geometry, targetGroup, movingContract, placement));
-    if (std::holds_alternative<EditorWorkspaceCandidateUnavailable>(candidate)) {
-        return InvalidGeometry<EditorWorkspaceSplitPlan>(
+    if (std::holds_alternative<WorkspaceCandidateUnavailable>(candidate)) {
+        return InvalidGeometry<WorkspaceSplitPlan>(
             "Workspace split cannot satisfy Pane minimums");
     }
-    return Result<EditorWorkspaceSplitPlan>::Ok(
-        std::move(std::get<EditorWorkspaceSplitPlan>(candidate)));
+    return Result<WorkspaceSplitPlan>::Ok(
+        std::move(std::get<WorkspaceSplitPlan>(candidate)));
 }
 
-auto ResolveWorkspaceEqualPaneSplit(const EditorWorkspaceLayout& layout,
-                                    const EditorWorkspaceGeometry& geometry,
-                                    const FrozenEditorPaneRegistry& paneRegistry,
-                                    const EditorPaneStableKey& movingPane,
-                                    EditorWorkspaceNodeId targetGroup, SceneDockPlacement placement,
+auto ResolveWorkspaceEqualPaneSplit(const WorkspaceLayout& layout,
+                                    const WorkspaceGeometry& geometry,
+                                    const FrozenPaneRegistry& paneRegistry,
+                                    const PaneStableKey& movingPane,
+                                    WorkspaceNodeId targetGroup, SceneDockPlacement placement,
                                     bool moveEntireSourceGroup)
-    -> Result<EditorWorkspaceEqualPaneSplitCandidate> {
+    -> Result<WorkspaceEqualPaneSplitCandidate> {
     DUCT_TRY_ASSIGN(auto axis, AxisForPlacement(placement));
     const auto* target = FindNodeGeometry(geometry.tree, targetGroup);
     const auto targetContract = std::ranges::find(geometry.nodeSizeContracts, targetGroup,
-                                                  &EditorWorkspaceNodeSizeContract::nodeId);
+                                                  &WorkspaceNodeSizeContract::nodeId);
     if (target == nullptr || targetContract == geometry.nodeSizeContracts.end()) {
-        return InvalidGeometry<EditorWorkspaceEqualPaneSplitCandidate>(
+        return InvalidGeometry<WorkspaceEqualPaneSplitCandidate>(
             "Equal Pane split target is absent from solved geometry");
     }
 
     DUCT_TRY_ASSIGN(auto movingDescriptor, paneRegistry.Find(movingPane));
     const auto* sourceGroup = FindGroupContainingPane(layout, movingPane);
     if (sourceGroup == nullptr) {
-        return InvalidGeometry<EditorWorkspaceEqualPaneSplitCandidate>(
+        return InvalidGeometry<WorkspaceEqualPaneSplitCandidate>(
             "Equal Pane split requires the moving Pane to belong to a group");
     }
 
@@ -1299,21 +1299,21 @@ auto ResolveWorkspaceEqualPaneSplit(const EditorWorkspaceLayout& layout,
         AxisCrossMinimum(targetContract->contract, axis, geometry.sizeTier);
     if (!std::isfinite(available) || available <= 0.0F ||
         AxisCrossLength(target->rect, axis) < std::max(movingCrossMinimum, targetCrossMinimum)) {
-        return Result<EditorWorkspaceEqualPaneSplitCandidate>::Ok(
-            EditorWorkspaceCandidateUnavailable{});
+        return Result<WorkspaceEqualPaneSplitCandidate>::Ok(
+            WorkspaceCandidateUnavailable{});
     }
 
     const float equalAvailable = 2.0F * std::max(movingMinimum, targetMinimum);
-    EditorWorkspaceEqualPaneSplit plan{
+    WorkspaceEqualPaneSplit plan{
         .axis = axis,
-        .leafPlacement = IsBefore(placement) ? EditorWorkspaceSplitPlacement::Before
-                                             : EditorWorkspaceSplitPlacement::After,
+        .leafPlacement = IsBefore(placement) ? WorkspaceSplitPlacement::Before
+                                             : WorkspaceSplitPlacement::After,
         .leafTarget = targetGroup,
         .firstChildRatio = 0.5F,
         .requiredAxisLength = equalAvailable + geometry.splitterThickness,
     };
     if (available >= equalAvailable) {
-        return Result<EditorWorkspaceEqualPaneSplitCandidate>::Ok(plan);
+        return Result<WorkspaceEqualPaneSplitCandidate>::Ok(plan);
     }
 
     auto current = targetGroup;
@@ -1321,45 +1321,45 @@ auto ResolveWorkspaceEqualPaneSplit(const EditorWorkspaceLayout& layout,
         const auto* parentNode = FindNode(layout, *parentId);
         const auto* parent = parentNode == nullptr
                                  ? nullptr
-                                 : std::get_if<EditorWorkspaceBinarySplit>(&parentNode->content);
+                                 : std::get_if<WorkspaceBinarySplit>(&parentNode->content);
         if (parent == nullptr) {
-            return InvalidGeometry<EditorWorkspaceEqualPaneSplitCandidate>(
+            return InvalidGeometry<WorkspaceEqualPaneSplitCandidate>(
                 "Equal Pane split found an invalid ancestor");
         }
         if (parent->axis == axis) {
             plan.requiresAlignedAncestorReflow = true;
-            return Result<EditorWorkspaceEqualPaneSplitCandidate>::Ok(plan);
+            return Result<WorkspaceEqualPaneSplitCandidate>::Ok(plan);
         }
         current = *parentId;
     }
-    if (axis == EditorWorkspaceSplitAxis::LeftRight) {
+    if (axis == WorkspaceSplitAxis::LeftRight) {
         plan.requiresAlignedAncestorReflow = true;
-        return Result<EditorWorkspaceEqualPaneSplitCandidate>::Ok(plan);
+        return Result<WorkspaceEqualPaneSplitCandidate>::Ok(plan);
     }
-    return Result<EditorWorkspaceEqualPaneSplitCandidate>::Ok(
-        EditorWorkspaceCandidateUnavailable{});
+    return Result<WorkspaceEqualPaneSplitCandidate>::Ok(
+        WorkspaceCandidateUnavailable{});
 }
 
-auto ResolveWorkspaceDockPreviewGeometry(const EditorWorkspaceLayout& candidate,
-                                         const EditorWorkspaceGeometry& candidateGeometry,
-                                         EditorWorkspaceNodeId incomingGroup)
-    -> Result<EditorWorkspaceDockPreviewGeometry> {
+auto ResolveWorkspaceDockPreviewGeometry(const WorkspaceLayout& candidate,
+                                         const WorkspaceGeometry& candidateGeometry,
+                                         WorkspaceNodeId incomingGroup)
+    -> Result<WorkspaceDockPreviewGeometry> {
     const auto* incoming = FindNodeGeometry(candidateGeometry.tree, incomingGroup);
     if (incoming == nullptr || !RectIsValid(incoming->rect)) {
-        return InvalidGeometry<EditorWorkspaceDockPreviewGeometry>(
+        return InvalidGeometry<WorkspaceDockPreviewGeometry>(
             "Dock preview incoming group is absent from geometry");
     }
-    EditorWorkspaceDockPreviewGeometry preview{.affectedRect = incoming->rect,
+    WorkspaceDockPreviewGeometry preview{.affectedRect = incoming->rect,
                                                .incomingRect = incoming->rect};
     auto runRoot = incomingGroup;
-    std::optional<EditorWorkspaceSplitAxis> runAxis;
+    std::optional<WorkspaceSplitAxis> runAxis;
     while (const auto parentId = ParentSplit(candidate, runRoot)) {
         const auto* parentNode = FindNode(candidate, *parentId);
         const auto* parent = parentNode == nullptr
                                  ? nullptr
-                                 : std::get_if<EditorWorkspaceBinarySplit>(&parentNode->content);
+                                 : std::get_if<WorkspaceBinarySplit>(&parentNode->content);
         if (parent == nullptr) {
-            return InvalidGeometry<EditorWorkspaceDockPreviewGeometry>(
+            return InvalidGeometry<WorkspaceDockPreviewGeometry>(
                 "Dock preview found an invalid parent split");
         }
         if (!runAxis.has_value()) {
@@ -1370,18 +1370,18 @@ auto ResolveWorkspaceDockPreviewGeometry(const EditorWorkspaceLayout& candidate,
         runRoot = *parentId;
     }
     if (!runAxis.has_value() || runRoot == incomingGroup) {
-        return Result<EditorWorkspaceDockPreviewGeometry>::Ok(std::move(preview));
+        return Result<WorkspaceDockPreviewGeometry>::Ok(std::move(preview));
     }
 
     const auto* affectedGeometry = FindNodeGeometry(candidateGeometry.tree, runRoot);
     if (affectedGeometry == nullptr || !RectIsValid(affectedGeometry->rect)) {
-        return InvalidGeometry<EditorWorkspaceDockPreviewGeometry>(
+        return InvalidGeometry<WorkspaceDockPreviewGeometry>(
             "Dock preview aligned run is absent from solved geometry");
     }
     preview.affectedRect = affectedGeometry->rect;
     preview.splitterAxis = runAxis;
 
-    std::vector<EditorWorkspaceNodeId> tiles;
+    std::vector<WorkspaceNodeId> tiles;
     DUCT_TRY(CollectSameAxisTiles(candidate, runRoot, *runAxis, tiles));
     for (const auto tile : tiles) {
         if (tile == incomingGroup) {
@@ -1389,24 +1389,24 @@ auto ResolveWorkspaceDockPreviewGeometry(const EditorWorkspaceLayout& candidate,
         }
         const auto* tileGeometry = FindNodeGeometry(candidateGeometry.tree, tile);
         if (tileGeometry == nullptr || !RectIsValid(tileGeometry->rect)) {
-            return InvalidGeometry<EditorWorkspaceDockPreviewGeometry>(
+            return InvalidGeometry<WorkspaceDockPreviewGeometry>(
                 "Dock preview aligned run has an unsolved neighbor");
         }
         preview.neighborRects.push_back(tileGeometry->rect);
     }
 
-    std::vector<EditorWorkspaceNodeId> splits;
+    std::vector<WorkspaceNodeId> splits;
     DUCT_TRY(CollectSameAxisSplits(candidate, runRoot, *runAxis, splits));
     for (const auto splitId : splits) {
         const auto splitter = std::ranges::find(candidateGeometry.tree.splitters, splitId,
-                                                &EditorWorkspaceSplitterGeometry::splitNodeId);
+                                                &WorkspaceSplitterGeometry::splitNodeId);
         if (splitter == candidateGeometry.tree.splitters.end() || !RectIsValid(splitter->rect)) {
-            return InvalidGeometry<EditorWorkspaceDockPreviewGeometry>(
+            return InvalidGeometry<WorkspaceDockPreviewGeometry>(
                 "Dock preview aligned run has an unsolved splitter");
         }
         preview.splitterRects.push_back(splitter->rect);
     }
-    return Result<EditorWorkspaceDockPreviewGeometry>::Ok(std::move(preview));
+    return Result<WorkspaceDockPreviewGeometry>::Ok(std::move(preview));
 }
 
 } // namespace duct::editor

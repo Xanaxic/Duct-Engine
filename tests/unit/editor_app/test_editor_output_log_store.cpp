@@ -32,8 +32,8 @@ TEST(EditorOutputLogStore, IdleSyncReusesProjectionWithoutCopyOrFilterRebuild) {
         .capacity = 8,
         .nextSequence = 3,
     };
-    EditorOutputLogUiState state;
-    EditorOutputLogStore store;
+    OutputLogUiState state;
+    OutputLogStore store;
     ASSERT_TRUE(store.ApplySnapshot(source, state, true).IsOk());
     EXPECT_TRUE(store.LastSyncStats().copiedDelta);
     EXPECT_TRUE(store.LastSyncStats().formattedEntries);
@@ -44,7 +44,7 @@ TEST(EditorOutputLogStore, IdleSyncReusesProjectionWithoutCopyOrFilterRebuild) {
         log::Init({.enableConsoleSink = false, .enableFileSink = false, .recentEntryCapacity = 8})
             .IsOk());
     log::SetLevel(log::Level::Verbose);
-    EditorOutputLogStore live;
+    OutputLogStore live;
     ASSERT_TRUE(live.Sync(state, true).IsOk());
     ASSERT_TRUE(live.Sync(state, true).IsOk());
     const auto idle = live.LastSyncStats();
@@ -69,8 +69,8 @@ TEST(EditorOutputLogStore, DeltaAppendRebuildsFilterAndClosedPaneSkipsFilter) {
             .IsOk());
     log::SetLevel(log::Level::Verbose);
     const log::Category category{"Editor"};
-    EditorOutputLogUiState state;
-    EditorOutputLogStore store;
+    OutputLogUiState state;
+    OutputLogStore store;
     ASSERT_TRUE(store.Sync(state, false).IsOk());
     EXPECT_TRUE(store.LastSyncStats().copiedDelta);
     EXPECT_FALSE(store.LastSyncStats().rebuiltFilter);
@@ -107,8 +107,8 @@ TEST(EditorOutputLogStore, EvictionTrimsPrefixWithoutDroppingLiveEntries) {
         .evictedEntryCount = 0,
         .nextSequence = 3,
     };
-    EditorOutputLogUiState state;
-    EditorOutputLogStore store;
+    OutputLogUiState state;
+    OutputLogStore store;
     ASSERT_TRUE(store.ApplySnapshot(source, state, true).IsOk());
     ASSERT_EQ(store.Projection().Model().entries.size(), 2U);
 
@@ -130,8 +130,8 @@ TEST(EditorOutputLogStore, RepeatedLiveSyncKeepsEntriesWithinRecentLogCapacity) 
             .IsOk());
     log::SetLevel(log::Level::Verbose);
     const log::Category category{"Editor"};
-    EditorOutputLogUiState state;
-    EditorOutputLogStore store;
+    OutputLogUiState state;
+    OutputLogStore store;
     for (int message = 0; message < 10000; ++message) {
         log::Write(log::Level::Info, category, "bounded history");
         if (message % 100 == 0) {

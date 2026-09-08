@@ -9,7 +9,7 @@ namespace {
 using namespace duct::editor_widgets;
 
 TEST(DuctToolWindowChrome, ExposesTitleMaximizeAndCloseGeometry) {
-    const auto result = BuildDuctToolWindowChromeLayout(DuctToolWindowChromeLayoutDesc{
+    const auto result = BuildToolWindowChromeLayout(ToolWindowChromeLayoutDesc{
         .logicalWidth = 960,
     });
 
@@ -24,10 +24,10 @@ TEST(DuctToolWindowChrome, ExposesTitleMaximizeAndCloseGeometry) {
 }
 
 TEST(DuctToolWindowChrome, UsesCompactMetricsAndKeepsAFullTitleLane) {
-    const auto tool = BuildDuctToolWindowChromeLayout(DuctToolWindowChromeLayoutDesc{
+    const auto tool = BuildToolWindowChromeLayout(ToolWindowChromeLayoutDesc{
         .logicalWidth = 320,
-        .titleBarHeight = kDuctToolWindowChromeHeight,
-        .buttonWidth = kDuctToolWindowControlWidth,
+        .titleBarHeight = kToolWindowChromeHeight,
+        .buttonWidth = kToolWindowControlWidth,
     });
 
     ASSERT_TRUE(tool.IsOk()) << tool.GetError().Message();
@@ -39,8 +39,8 @@ TEST(DuctToolWindowChrome, UsesCompactMetricsAndKeepsAFullTitleLane) {
 }
 
 TEST(DuctToolWindowChrome, ActiveStateUsesExistingThemeRolesWithoutNewColors) {
-    const auto active = ResolveDuctToolWindowChromeVisualRoles(true);
-    const auto inactive = ResolveDuctToolWindowChromeVisualRoles(false);
+    const auto active = ResolveToolWindowChromeVisualRoles(true);
+    const auto inactive = ResolveToolWindowChromeVisualRoles(false);
 
     EXPECT_EQ(active.background, duct::ui_theme::UiColorRole::SurfaceChrome);
     EXPECT_EQ(inactive.background, duct::ui_theme::UiColorRole::SurfaceChrome);
@@ -51,7 +51,7 @@ TEST(DuctToolWindowChrome, ActiveStateUsesExistingThemeRolesWithoutNewColors) {
 }
 
 TEST(DuctToolWindowChrome, CriticalWidthKeepsValidGeometryAndDropsOptionalControls) {
-    const auto result = BuildDuctToolWindowChromeLayout(DuctToolWindowChromeLayoutDesc{
+    const auto result = BuildToolWindowChromeLayout(ToolWindowChromeLayoutDesc{
         .logicalWidth = 72,
     });
 
@@ -65,7 +65,7 @@ TEST(DuctToolWindowChrome, CriticalWidthKeepsValidGeometryAndDropsOptionalContro
 }
 
 TEST(DuctToolWindowChrome, ExtremelyNarrowWidthRemainsAValidTitleBar) {
-    const auto result = BuildDuctToolWindowChromeLayout(DuctToolWindowChromeLayoutDesc{
+    const auto result = BuildToolWindowChromeLayout(ToolWindowChromeLayoutDesc{
         .logicalWidth = 1,
     });
 
@@ -78,14 +78,14 @@ TEST(DuctToolWindowChrome, ExtremelyNarrowWidthRemainsAValidTitleBar) {
 }
 
 TEST(DuctToolWindowChrome, CanvasContractCarriesExplicitChromeRect) {
-    duct::dgui::DguiCanvas inactiveCanvas;
-    const duct::dgui::DguiFrame inactiveFrame;
-    const auto result = DuctToolWindowChrome(
+    duct::dgui::Canvas inactiveCanvas;
+    const duct::dgui::Frame inactiveFrame;
+    const auto result = ToolWindowChrome(
         inactiveFrame.Context(), inactiveCanvas,
-        DuctToolWindowChromeDesc{
+        ToolWindowChromeDesc{
             .id = {.value = "test.tool_window.chrome"},
             .rect = {.min = {.x = 0.0F, .y = 0.0F}, .max = {.x = 960.0F, .y = 28.0F}},
-            .layout = DuctToolWindowChromeLayoutDesc{.logicalWidth = 960},
+            .layout = ToolWindowChromeLayoutDesc{.logicalWidth = 960},
             .title = "Tool Window",
         });
 

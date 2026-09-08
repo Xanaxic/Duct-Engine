@@ -29,8 +29,8 @@
 namespace duct::editor {
 namespace {
 
-[[nodiscard]] auto Contains(std::span<const editor_framework::EditorInputContext> contexts,
-                            editor_framework::EditorInputContext value) -> bool {
+[[nodiscard]] auto Contains(std::span<const editor_framework::InputContext> contexts,
+                            editor_framework::InputContext value) -> bool {
     for (const auto context : contexts) {
         if (context == value) {
             return true;
@@ -48,7 +48,7 @@ namespace {
 
 class WorkbenchKeyboardRenderPath final : public app::IRenderPath {
   public:
-    explicit WorkbenchKeyboardRenderPath(EditorWorkbench& workbench) : workbench_(&workbench) {}
+    explicit WorkbenchKeyboardRenderPath(Workbench& workbench) : workbench_(&workbench) {}
 
     auto Name() const noexcept -> std::string_view override { return "workbench-keyboard"; }
     auto Tick(app::EngineContext&) -> Result<void> override { return Result<void>::Ok(); }
@@ -64,7 +64,7 @@ class WorkbenchKeyboardRenderPath final : public app::IRenderPath {
     }
 
   private:
-    EditorWorkbench* workbench_ = nullptr;
+    Workbench* workbench_ = nullptr;
 };
 
 class SupplementalWindowOwner final : public app::ISupplementalPresentationPath {
@@ -100,8 +100,8 @@ TEST(EditorSceneEditingClosure, ViewportToolShortcutsDoNotShareNavigationCapture
     test_support::EditorBoxResourceHarness editorBox;
     ASSERT_TRUE(editorBox.Initialize().IsOk());
     editorBox.Bind(engine);
-    EditorWorkbench workbench;
-    EditorSettingsSession settings;
+    Workbench workbench;
+    SettingsSession settings;
     ASSERT_TRUE(workbench.Initialize(engine, {.settings = &settings}).IsOk())
         << "Workbench Initialize failed";
     workbench.SetInputCaptureState({
@@ -124,21 +124,21 @@ TEST(EditorSceneEditingClosure, ViewportToolShortcutsDoNotShareNavigationCapture
     EXPECT_FALSE(input.IsKeyDown(platform::KeyCode::W));
     EXPECT_FALSE(input.WasKeyPressed(platform::KeyCode::W));
 
-    const auto captured = ActiveEditorInputContexts({.navigationCaptured = true});
-    EXPECT_TRUE(Contains(captured, editor_framework::EditorInputContext::Viewport));
-    EXPECT_FALSE(Contains(captured, editor_framework::EditorInputContext::Workspace));
-    EXPECT_FALSE(Contains(captured, editor_framework::EditorInputContext::Gizmo));
+    const auto captured = ActiveInputContexts({.navigationCaptured = true});
+    EXPECT_TRUE(Contains(captured, editor_framework::InputContext::Viewport));
+    EXPECT_FALSE(Contains(captured, editor_framework::InputContext::Workspace));
+    EXPECT_FALSE(Contains(captured, editor_framework::InputContext::Gizmo));
 
-    editor_framework::EditorActionRegistry actions;
-    editor_framework::EditorBindingRegistry bindings{actions};
-    editor_framework::EditorInputSystem inputSystem{actions, bindings};
+    editor_framework::ActionRegistry actions;
+    editor_framework::BindingRegistry bindings{actions};
+    editor_framework::InputSystem inputSystem{actions, bindings};
     ASSERT_TRUE(editor_framework::RegisterBuiltinActionsAndBindings(actions, bindings).IsOk());
     auto capturedTrigger =
         inputSystem.ResolveTriggerEvent({.event = down, .activeContexts = captured});
     ASSERT_TRUE(capturedTrigger.IsOk()) << capturedTrigger.GetError().Message();
     EXPECT_FALSE(capturedTrigger.Unwrap().claimed);
 
-    workbench.Shutdown(engine, EditorWorkbenchShutdownPolicy::DiscardTransientState);
+    workbench.Shutdown(engine, WorkbenchShutdownPolicy::DiscardTransientState);
 }
 
 TEST(EditorSceneEditingClosure, TextInputBlocksToolKeysBeforePlatformInput) {
@@ -148,8 +148,8 @@ TEST(EditorSceneEditingClosure, TextInputBlocksToolKeysBeforePlatformInput) {
     test_support::EditorBoxResourceHarness editorBox;
     ASSERT_TRUE(editorBox.Initialize().IsOk());
     editorBox.Bind(engine);
-    EditorWorkbench workbench;
-    EditorSettingsSession settings;
+    Workbench workbench;
+    SettingsSession settings;
     ASSERT_TRUE(workbench.Initialize(engine, {.settings = &settings}).IsOk())
         << "Workbench Initialize failed";
     workbench.SetInputCaptureState({
@@ -172,7 +172,7 @@ TEST(EditorSceneEditingClosure, TextInputBlocksToolKeysBeforePlatformInput) {
     EXPECT_FALSE(input.IsKeyDown(platform::KeyCode::W));
     EXPECT_FALSE(input.WasKeyPressed(platform::KeyCode::W));
 
-    workbench.Shutdown(engine, EditorWorkbenchShutdownPolicy::DiscardTransientState);
+    workbench.Shutdown(engine, WorkbenchShutdownPolicy::DiscardTransientState);
 }
 
 TEST(EditorSceneEditingClosure, IdleEscapeIsConsumedInPrimaryAndSupplementalWindows) {
@@ -183,8 +183,8 @@ TEST(EditorSceneEditingClosure, IdleEscapeIsConsumedInPrimaryAndSupplementalWind
     test_support::EditorBoxResourceHarness editorBox;
     ASSERT_TRUE(editorBox.Initialize().IsOk());
     editorBox.Bind(engine);
-    EditorWorkbench workbench;
-    EditorSettingsSession settings;
+    Workbench workbench;
+    SettingsSession settings;
     ASSERT_TRUE(workbench.Initialize(engine, {.settings = &settings}).IsOk());
     workbench.SetInputCaptureState({.imguiInitialized = true});
     WorkbenchKeyboardRenderPath path{workbench};
@@ -204,15 +204,15 @@ TEST(EditorSceneEditingClosure, IdleEscapeIsConsumedInPrimaryAndSupplementalWind
     EXPECT_TRUE(secondary.Unwrap().routedToSupplementalOwner);
     EXPECT_FALSE(secondary.Unwrap().requestQuit);
 
-    workbench.Shutdown(engine, EditorWorkbenchShutdownPolicy::DiscardTransientState);
+    workbench.Shutdown(engine, WorkbenchShutdownPolicy::DiscardTransientState);
 }
 
 TEST(EditorSceneEditingClosure, UnchangedOutputLogDoesNotRebuildProjection) {
     (void)log::Shutdown();
     ASSERT_TRUE(log::Init({.enableConsoleSink = false, .enableFileSink = false}).IsOk());
     log::SetLevel(log::Level::Verbose);
-    EditorOutputLogUiState state;
-    EditorOutputLogStore store;
+    OutputLogUiState state;
+    OutputLogStore store;
     ASSERT_TRUE(store.Sync(state, true).IsOk());
     ASSERT_TRUE(store.Sync(state, true).IsOk());
     const auto idle = store.LastSyncStats();

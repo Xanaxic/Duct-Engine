@@ -11,116 +11,116 @@
 
 namespace duct::editor {
 
-class FrozenEditorPaneRegistry;
+class FrozenPaneRegistry;
 
-class EditorWorkspaceRecoveryGroupId final {
+class WorkspaceRecoveryGroupId final {
   public:
-    constexpr EditorWorkspaceRecoveryGroupId() noexcept = default;
-    explicit constexpr EditorWorkspaceRecoveryGroupId(std::uint32_t value) noexcept
+    constexpr WorkspaceRecoveryGroupId() noexcept = default;
+    explicit constexpr WorkspaceRecoveryGroupId(std::uint32_t value) noexcept
         : value_(value) {}
 
     [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return value_ != 0; }
     [[nodiscard]] constexpr auto Value() const noexcept -> std::uint32_t { return value_; }
-    friend constexpr auto operator==(EditorWorkspaceRecoveryGroupId,
-                                     EditorWorkspaceRecoveryGroupId) noexcept -> bool = default;
+    friend constexpr auto operator==(WorkspaceRecoveryGroupId,
+                                     WorkspaceRecoveryGroupId) noexcept -> bool = default;
 
   private:
     std::uint32_t value_ = 0;
 };
 
-struct EditorWorkspaceToolStationState {
+struct WorkspaceToolStationState {
     bool visible = true;
     bool contextDeckExpanded = false;
 };
 
-struct EditorWorkspaceTabRecoveryCandidate {
-    EditorWorkspaceNodeId paneGroup;
+struct WorkspaceTabRecoveryCandidate {
+    WorkspaceNodeId paneGroup;
     std::size_t tabIndex = 0;
 };
 
-struct EditorWorkspaceSplitRecoveryCandidate {
-    EditorWorkspaceNodeId targetNode;
-    EditorWorkspaceSplitAxis axis = EditorWorkspaceSplitAxis::LeftRight;
-    EditorWorkspaceSplitPlacement placement = EditorWorkspaceSplitPlacement::After;
+struct WorkspaceSplitRecoveryCandidate {
+    WorkspaceNodeId targetNode;
+    WorkspaceSplitAxis axis = WorkspaceSplitAxis::LeftRight;
+    WorkspaceSplitPlacement placement = WorkspaceSplitPlacement::After;
     float firstChildRatio = 0.5F;
 };
 
-enum class EditorWorkspaceContainer : std::uint8_t {
+enum class WorkspaceContainer : std::uint8_t {
     MainWorkArea,
     LeftSide,
     RightSide,
     BottomStrip,
 };
 
-[[nodiscard]] constexpr auto IsWorkspaceContainer(EditorWorkspaceContainer container) noexcept
+[[nodiscard]] constexpr auto IsWorkspaceContainer(WorkspaceContainer container) noexcept
     -> bool {
-    return container == EditorWorkspaceContainer::MainWorkArea ||
-           container == EditorWorkspaceContainer::LeftSide ||
-           container == EditorWorkspaceContainer::RightSide ||
-           container == EditorWorkspaceContainer::BottomStrip;
+    return container == WorkspaceContainer::MainWorkArea ||
+           container == WorkspaceContainer::LeftSide ||
+           container == WorkspaceContainer::RightSide ||
+           container == WorkspaceContainer::BottomStrip;
 }
 
-struct EditorWorkspaceContainerRecoveryCandidate {
-    EditorWorkspaceContainer container = EditorWorkspaceContainer::MainWorkArea;
+struct WorkspaceContainerRecoveryCandidate {
+    WorkspaceContainer container = WorkspaceContainer::MainWorkArea;
 };
 
-using EditorWorkspaceRecoveryCandidate =
-    std::variant<EditorWorkspaceTabRecoveryCandidate, EditorWorkspaceSplitRecoveryCandidate,
-                 EditorWorkspaceContainerRecoveryCandidate>;
+using WorkspaceRecoveryCandidate =
+    std::variant<WorkspaceTabRecoveryCandidate, WorkspaceSplitRecoveryCandidate,
+                 WorkspaceContainerRecoveryCandidate>;
 
-struct EditorWorkspaceDockedPaneRecovery {
-    std::vector<EditorWorkspaceRecoveryCandidate> candidates;
+struct WorkspaceDockedPaneRecovery {
+    std::vector<WorkspaceRecoveryCandidate> candidates;
 };
 
-struct EditorWorkspaceFloatingPaneRecovery {
-    EditorWorkspaceRecoveryGroupId group;
+struct WorkspaceFloatingPaneRecovery {
+    WorkspaceRecoveryGroupId group;
 };
 
-using EditorWorkspacePaneRecovery =
-    std::variant<EditorWorkspaceDockedPaneRecovery, EditorWorkspaceFloatingPaneRecovery>;
+using WorkspacePaneRecovery =
+    std::variant<WorkspaceDockedPaneRecovery, WorkspaceFloatingPaneRecovery>;
 
-struct EditorWorkspaceHiddenPaneState {
-    EditorPaneStableKey pane;
-    EditorWorkspacePaneRecovery recovery;
+struct WorkspaceHiddenPaneState {
+    PaneStableKey pane;
+    WorkspacePaneRecovery recovery;
 };
 
-struct EditorWorkspaceRecoveryTreeBlueprint {
-    EditorWorkspaceNodeId root;
-    EditorWorkspaceNodeArena nodes;
+struct WorkspaceRecoveryTreeBlueprint {
+    WorkspaceNodeId root;
+    WorkspaceNodeArena nodes;
 };
 
-struct EditorWorkspaceStoredFloatingRecoveryPlacement {
-    EditorWorkspaceLogicalRect logicalRect;
+struct WorkspaceStoredFloatingRecoveryPlacement {
+    WorkspaceLogicalRect logicalRect;
 };
 
-struct EditorWorkspaceVisibleFloatingRecoveryPlacement {
-    EditorWorkspaceNodeId root;
+struct WorkspaceVisibleFloatingRecoveryPlacement {
+    WorkspaceNodeId root;
 };
 
-using EditorWorkspaceFloatingRecoveryPlacement =
-    std::variant<EditorWorkspaceStoredFloatingRecoveryPlacement,
-                 EditorWorkspaceVisibleFloatingRecoveryPlacement>;
+using WorkspaceFloatingRecoveryPlacement =
+    std::variant<WorkspaceStoredFloatingRecoveryPlacement,
+                 WorkspaceVisibleFloatingRecoveryPlacement>;
 
-struct EditorWorkspaceFloatingRecoveryGroup {
-    EditorWorkspaceRecoveryGroupId id;
-    EditorWorkspaceRecoveryTreeBlueprint blueprint;
-    EditorWorkspaceFloatingRecoveryPlacement placement;
+struct WorkspaceFloatingRecoveryGroup {
+    WorkspaceRecoveryGroupId id;
+    WorkspaceRecoveryTreeBlueprint blueprint;
+    WorkspaceFloatingRecoveryPlacement placement;
 };
 
-struct EditorWorkspaceHiddenState {
-    std::vector<EditorWorkspaceHiddenPaneState> panes{};
-    std::vector<EditorWorkspaceFloatingRecoveryGroup> floatingGroups{};
+struct WorkspaceHiddenState {
+    std::vector<WorkspaceHiddenPaneState> panes{};
+    std::vector<WorkspaceFloatingRecoveryGroup> floatingGroups{};
 };
 
-struct EditorWorkspaceAcceptedState {
-    EditorWorkspaceLayout layout{};
+struct WorkspaceAcceptedState {
+    WorkspaceLayout layout{};
     SceneWorkspaceAnchors anchors{};
-    EditorWorkspaceToolStationState toolStation{};
-    EditorWorkspaceHiddenState hidden{};
+    WorkspaceToolStationState toolStation{};
+    WorkspaceHiddenState hidden{};
 };
 
 [[nodiscard]] auto
-ValidateEditorWorkspaceAcceptedState(const EditorWorkspaceAcceptedState& state,
-                                     const FrozenEditorPaneRegistry& paneRegistry) -> Result<void>;
+ValidateWorkspaceAcceptedState(const WorkspaceAcceptedState& state,
+                                     const FrozenPaneRegistry& paneRegistry) -> Result<void>;
 
 } // namespace duct::editor

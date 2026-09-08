@@ -11,15 +11,15 @@ namespace duct::editor_documents {
 /// Creates one scene entity through SceneWorld using an identity allocated when
 /// the command is constructed. Apply and redo consume the same persistent id;
 /// runtime EntityHandle values never enter command history.
-class CreateEntityCommand final : public editor_framework::IEditorCommand {
+class CreateEntityCommand final : public editor_framework::ICommand {
   public:
     explicit CreateEntityCommand(std::optional<core::SceneEntityId> parentId = std::nullopt,
                                  std::string initialName = {});
 
     [[nodiscard]] auto EntityId() const noexcept -> core::SceneEntityId { return entityId_; }
 
-    auto Apply(editor_framework::IEditorCommandContext& ctx) -> Result<void> override;
-    auto Revert(editor_framework::IEditorCommandContext& ctx) -> Result<void> override;
+    auto Apply(editor_framework::ICommandContext& ctx) -> Result<void> override;
+    auto Revert(editor_framework::ICommandContext& ctx) -> Result<void> override;
     [[nodiscard]] auto Label() const -> std::string_view override;
 
   private:

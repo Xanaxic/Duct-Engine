@@ -15,89 +15,89 @@
 
 namespace duct::dgui {
 
-struct DguiDockHostId {
-    constexpr DguiDockHostId() noexcept = default;
-    explicit constexpr DguiDockHostId(std::uint64_t value) noexcept : value_(value) {}
+struct DockHostId {
+    constexpr DockHostId() noexcept = default;
+    explicit constexpr DockHostId(std::uint64_t value) noexcept : value_(value) {}
 
     [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return value_ != 0; }
     [[nodiscard]] constexpr auto Value() const noexcept -> std::uint64_t { return value_; }
-    friend constexpr auto operator<=>(DguiDockHostId, DguiDockHostId) noexcept = default;
+    friend constexpr auto operator<=>(DockHostId, DockHostId) noexcept = default;
 
   private:
     std::uint64_t value_ = 0;
 };
 
-struct DguiDockPaneId {
-    constexpr DguiDockPaneId() noexcept = default;
-    explicit constexpr DguiDockPaneId(std::uint64_t value) noexcept : value_(value) {}
+struct DockPaneId {
+    constexpr DockPaneId() noexcept = default;
+    explicit constexpr DockPaneId(std::uint64_t value) noexcept : value_(value) {}
 
     [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return value_ != 0; }
     [[nodiscard]] constexpr auto Value() const noexcept -> std::uint64_t { return value_; }
-    friend constexpr auto operator<=>(DguiDockPaneId, DguiDockPaneId) noexcept = default;
+    friend constexpr auto operator<=>(DockPaneId, DockPaneId) noexcept = default;
 
   private:
     std::uint64_t value_ = 0;
 };
 
-struct DguiDockSemanticNodeId {
-    constexpr DguiDockSemanticNodeId() noexcept = default;
-    explicit constexpr DguiDockSemanticNodeId(std::uint64_t value) noexcept : value_(value) {}
+struct DockSemanticNodeId {
+    constexpr DockSemanticNodeId() noexcept = default;
+    explicit constexpr DockSemanticNodeId(std::uint64_t value) noexcept : value_(value) {}
 
     [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return value_ != 0; }
     [[nodiscard]] constexpr auto Value() const noexcept -> std::uint64_t { return value_; }
-    friend constexpr auto operator<=>(DguiDockSemanticNodeId,
-                                      DguiDockSemanticNodeId) noexcept = default;
+    friend constexpr auto operator<=>(DockSemanticNodeId,
+                                      DockSemanticNodeId) noexcept = default;
 
   private:
     std::uint64_t value_ = 0;
 };
 
-enum class DguiDockSplitAxis : std::uint8_t {
+enum class DockSplitAxis : std::uint8_t {
     Horizontal,
     Vertical,
 };
 
-struct DguiDockLeafNode {
-    std::vector<DguiDockPaneId> tabs{};
-    std::optional<DguiDockPaneId> activeTab{};
+struct DockLeafNode {
+    std::vector<DockPaneId> tabs{};
+    std::optional<DockPaneId> activeTab{};
     bool persistent = false;
 };
 
-struct DguiDockSplitNode {
-    DguiDockSplitAxis axis = DguiDockSplitAxis::Horizontal;
-    DguiDockSemanticNodeId firstChild;
-    DguiDockSemanticNodeId secondChild;
+struct DockSplitNode {
+    DockSplitAxis axis = DockSplitAxis::Horizontal;
+    DockSemanticNodeId firstChild;
+    DockSemanticNodeId secondChild;
     float splitRatio = 0.5F;
 };
 
-using DguiDockSemanticNodeContent = std::variant<DguiDockLeafNode, DguiDockSplitNode>;
+using DockSemanticNodeContent = std::variant<DockLeafNode, DockSplitNode>;
 
-struct DguiDockSemanticNode {
-    DguiDockSemanticNodeId id;
-    DguiDockSemanticNodeContent content;
-    DguiRect rect{};
+struct DockSemanticNode {
+    DockSemanticNodeId id;
+    DockSemanticNodeContent content;
+    Rect rect{};
 };
 
-struct DguiDockPaneTopology {
-    DguiDockPaneId id;
-    std::optional<DguiDockSemanticNodeId> semanticNode;
+struct DockPaneTopology {
+    DockPaneId id;
+    std::optional<DockSemanticNodeId> semanticNode;
     bool docked = false;
     bool rawFloating = false;
 };
 
-struct DguiDockTopologySnapshot {
-    DguiDockHostId host;
-    std::optional<DguiDockSemanticNodeId> root{};
-    std::vector<DguiDockSemanticNode> nodes{};
-    std::vector<DguiDockPaneTopology> panes{};
+struct DockTopologySnapshot {
+    DockHostId host;
+    std::optional<DockSemanticNodeId> root{};
+    std::vector<DockSemanticNode> nodes{};
+    std::vector<DockPaneTopology> panes{};
 };
 
-enum class DguiDockHostClassification : std::uint8_t {
+enum class DockHostClassification : std::uint8_t {
     Populated,
     Empty,
 };
 
-enum class DguiDockTopologyEventKind : std::uint8_t {
+enum class DockTopologyEventKind : std::uint8_t {
     PaneTabReordered,
     PaneDocked,
     PaneUndocked,
@@ -107,79 +107,79 @@ enum class DguiDockTopologyEventKind : std::uint8_t {
     HostBecameEmpty,
 };
 
-inline constexpr std::size_t kInvalidDguiDockTabIndex = std::numeric_limits<std::size_t>::max();
+inline constexpr std::size_t kInvalidDockTabIndex = std::numeric_limits<std::size_t>::max();
 
-struct DguiDockTopologyEvent {
-    DguiDockTopologyEventKind kind = DguiDockTopologyEventKind::PaneTabReordered;
-    DguiDockHostId host;
-    std::optional<DguiDockPaneId> pane;
-    std::optional<DguiDockSemanticNodeId> previousNode;
-    std::optional<DguiDockSemanticNodeId> currentNode;
-    std::size_t previousTabIndex = kInvalidDguiDockTabIndex;
-    std::size_t currentTabIndex = kInvalidDguiDockTabIndex;
+struct DockTopologyEvent {
+    DockTopologyEventKind kind = DockTopologyEventKind::PaneTabReordered;
+    DockHostId host;
+    std::optional<DockPaneId> pane;
+    std::optional<DockSemanticNodeId> previousNode;
+    std::optional<DockSemanticNodeId> currentNode;
+    std::size_t previousTabIndex = kInvalidDockTabIndex;
+    std::size_t currentTabIndex = kInvalidDockTabIndex;
 };
 
-struct DguiDockTopologyMutation {
-    DguiDockTopologySnapshot next;
-    std::vector<DguiDockTopologyEvent> events;
+struct DockTopologyMutation {
+    DockTopologySnapshot next;
+    std::vector<DockTopologyEvent> events;
 };
 
-struct DguiDockTabInsertion {
+struct DockTabInsertion {
     std::size_t tabIndex = 0;
 };
 
-enum class DguiDockSplitPlacement : std::uint8_t {
+enum class DockSplitPlacement : std::uint8_t {
     Before,
     After,
 };
 
-struct DguiDockSplitInsertion {
-    DguiDockSemanticNodeId paneNode;
-    DguiDockSemanticNodeId splitNode;
-    DguiDockSplitAxis axis = DguiDockSplitAxis::Horizontal;
-    DguiDockSplitPlacement placement = DguiDockSplitPlacement::Before;
+struct DockSplitInsertion {
+    DockSemanticNodeId paneNode;
+    DockSemanticNodeId splitNode;
+    DockSplitAxis axis = DockSplitAxis::Horizontal;
+    DockSplitPlacement placement = DockSplitPlacement::Before;
     float paneRatio = 0.5F;
 };
 
-using DguiDockPaneInsertionPlacement = std::variant<DguiDockTabInsertion, DguiDockSplitInsertion>;
+using DockPaneInsertionPlacement = std::variant<DockTabInsertion, DockSplitInsertion>;
 
-struct DguiDockPaneInsertion {
-    DguiDockPaneId pane;
-    DguiDockPaneId sibling;
-    DguiDockPaneInsertionPlacement placement;
+struct DockPaneInsertion {
+    DockPaneId pane;
+    DockPaneId sibling;
+    DockPaneInsertionPlacement placement;
 };
 
-[[nodiscard]] auto ValidateDguiDockTopology(const DguiDockTopologySnapshot& snapshot)
+[[nodiscard]] auto ValidateDockTopology(const DockTopologySnapshot& snapshot)
     -> Result<void>;
-[[nodiscard]] auto ClassifyDguiDockHost(const DguiDockTopologySnapshot& snapshot) noexcept
-    -> DguiDockHostClassification;
-[[nodiscard]] auto CanonicalizeDguiDockTopology(const DguiDockTopologySnapshot& snapshot)
-    -> Result<DguiDockTopologySnapshot>;
-[[nodiscard]] auto InsertDguiDockPaneRelative(const DguiDockTopologySnapshot& snapshot,
-                                              const DguiDockPaneInsertion& insertion)
-    -> Result<DguiDockTopologyMutation>;
-[[nodiscard]] auto RemoveDguiDockPane(const DguiDockTopologySnapshot& snapshot, DguiDockPaneId pane)
-    -> Result<DguiDockTopologyMutation>;
-[[nodiscard]] auto DiffDguiDockTopology(const DguiDockTopologySnapshot& previous,
-                                        const DguiDockTopologySnapshot& current)
-    -> Result<std::vector<DguiDockTopologyEvent>>;
+[[nodiscard]] auto ClassifyDguiDockHost(const DockTopologySnapshot& snapshot) noexcept
+    -> DockHostClassification;
+[[nodiscard]] auto CanonicalizeDguiDockTopology(const DockTopologySnapshot& snapshot)
+    -> Result<DockTopologySnapshot>;
+[[nodiscard]] auto InsertDguiDockPaneRelative(const DockTopologySnapshot& snapshot,
+                                              const DockPaneInsertion& insertion)
+    -> Result<DockTopologyMutation>;
+[[nodiscard]] auto RemoveDguiDockPane(const DockTopologySnapshot& snapshot, DockPaneId pane)
+    -> Result<DockTopologyMutation>;
+[[nodiscard]] auto DiffDguiDockTopology(const DockTopologySnapshot& previous,
+                                        const DockTopologySnapshot& current)
+    -> Result<std::vector<DockTopologyEvent>>;
 
 } // namespace duct::dgui
 
-template <> struct std::hash<duct::dgui::DguiDockHostId> {
-    [[nodiscard]] auto operator()(duct::dgui::DguiDockHostId id) const noexcept -> std::size_t {
+template <> struct std::hash<duct::dgui::DockHostId> {
+    [[nodiscard]] auto operator()(duct::dgui::DockHostId id) const noexcept -> std::size_t {
         return std::hash<std::uint64_t>{}(id.Value());
     }
 };
 
-template <> struct std::hash<duct::dgui::DguiDockPaneId> {
-    [[nodiscard]] auto operator()(duct::dgui::DguiDockPaneId id) const noexcept -> std::size_t {
+template <> struct std::hash<duct::dgui::DockPaneId> {
+    [[nodiscard]] auto operator()(duct::dgui::DockPaneId id) const noexcept -> std::size_t {
         return std::hash<std::uint64_t>{}(id.Value());
     }
 };
 
-template <> struct std::hash<duct::dgui::DguiDockSemanticNodeId> {
-    [[nodiscard]] auto operator()(duct::dgui::DguiDockSemanticNodeId id) const noexcept
+template <> struct std::hash<duct::dgui::DockSemanticNodeId> {
+    [[nodiscard]] auto operator()(duct::dgui::DockSemanticNodeId id) const noexcept
         -> std::size_t {
         return std::hash<std::uint64_t>{}(id.Value());
     }

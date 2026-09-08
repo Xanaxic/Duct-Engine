@@ -10,48 +10,48 @@
 
 namespace duct::dgui {
 
-enum class DguiGizmoOperation : std::uint8_t {
+enum class GizmoOperation : std::uint8_t {
     Translate,
     Rotate,
     Scale,
 };
 
-enum class DguiGizmoMode : std::uint8_t {
+enum class GizmoMode : std::uint8_t {
     Local,
     World,
 };
 
-struct DguiGizmoDesc {
+struct GizmoDesc {
     math::float4x4 view{};
     math::float4x4 projection{};
     math::float4x4 objectMatrix{};
-    DguiGizmoOperation operation = DguiGizmoOperation::Translate;
-    DguiGizmoMode mode = DguiGizmoMode::World;
-    DguiRect viewportRect{};
+    GizmoOperation operation = GizmoOperation::Translate;
+    GizmoMode mode = GizmoMode::World;
+    Rect viewportRect{};
     bool snapEnabled = false;
     math::float3 snapValue{};
     // Duct activation ownership for this frame, decided by the editor viewport input arbiter.
     bool activationAllowed = false;
 };
 
-struct DguiGizmoResult {
+struct GizmoResult {
     math::float4x4 objectMatrix{};
     bool hovered = false;
     bool active = false;
     bool changed = false;
 };
 
-[[nodiscard]] auto DrawGizmo(DguiCanvas& targetCanvas, const DguiContext& ctx,
-                             const DguiGizmoDesc& desc) -> Result<DguiGizmoResult>;
+[[nodiscard]] auto DrawGizmo(Canvas& targetCanvas, const Context& ctx,
+                             const GizmoDesc& desc) -> Result<GizmoResult>;
 
-struct DguiViewGizmoDesc {
+struct ViewGizmoDesc {
     math::float4x4 view{};
-    DguiRect viewportRect{};
+    Rect viewportRect{};
     float widgetSize = 90.0F;
     std::uint32_t backgroundColor = 0x00000000U;
 };
 
-[[nodiscard]] auto DrawViewGizmo(DguiCanvas& targetCanvas, const DguiContext& ctx,
-                                 const DguiViewGizmoDesc& desc) -> Result<void>;
+[[nodiscard]] auto DrawViewGizmo(Canvas& targetCanvas, const Context& ctx,
+                                 const ViewGizmoDesc& desc) -> Result<void>;
 
 } // namespace duct::dgui

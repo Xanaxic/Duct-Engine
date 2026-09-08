@@ -72,50 +72,50 @@ struct PaneTabStripFixture {
     }
 };
 
-[[nodiscard]] auto DrawPaneTabStrip(duct::dgui::DguiRuntime& runtime, PaneTabStripFixture& fixture,
-                                    const duct::editor_widgets::DuctPaneTabStripDesc& desc)
-    -> duct::Result<duct::editor_widgets::DuctPaneTabStripResult> {
+[[nodiscard]] auto DrawPaneTabStrip(duct::dgui::Runtime& runtime, PaneTabStripFixture& fixture,
+                                    const duct::editor_widgets::PaneTabStripDesc& desc)
+    -> duct::Result<duct::editor_widgets::PaneTabStripResult> {
     duct::dgui::test::ImGuiWindowScope window{"pane tab strip", 420.0F, 220.0F};
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     if (frameResult.IsErr()) {
-        return duct::Result<duct::editor_widgets::DuctPaneTabStripResult>::Err(
+        return duct::Result<duct::editor_widgets::PaneTabStripResult>::Err(
             std::move(frameResult).TakeError());
     }
     auto frame = std::move(frameResult).Unwrap();
-    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    auto canvasResult = duct::dgui::Canvas::Create(frame);
     if (canvasResult.IsErr()) {
-        return duct::Result<duct::editor_widgets::DuctPaneTabStripResult>::Err(
+        return duct::Result<duct::editor_widgets::PaneTabStripResult>::Err(
             std::move(canvasResult).TakeError());
     }
     auto canvas = std::move(canvasResult).Unwrap();
-    auto result = duct::editor_widgets::DuctPaneTabStrip(frame, canvas, desc);
+    auto result = duct::editor_widgets::PaneTabStrip(frame, canvas, desc);
     auto ended = frame.End();
     if (result.IsErr()) {
         return result;
     }
     if (ended.IsErr()) {
-        return duct::Result<duct::editor_widgets::DuctPaneTabStripResult>::Err(
+        return duct::Result<duct::editor_widgets::PaneTabStripResult>::Err(
             std::move(ended).TakeError());
     }
     return result;
 }
 
-constexpr duct::dgui::DguiId kGroupDragHandleId{.value = "pane-tab-group-drag"};
+constexpr duct::dgui::Id kGroupDragHandleId{.value = "pane-tab-group-drag"};
 
 constexpr auto MakeItems() {
     return std::array{
-        duct::editor_widgets::DuctPaneTabDesc{
+        duct::editor_widgets::PaneTabDesc{
             .id = {.value = "pane-tab-hierarchy"},
             .label = "Hierarchy",
             .icon = duct::ui_theme::EditorIconRole::EditorCollection,
             .selected = true,
         },
-        duct::editor_widgets::DuctPaneTabDesc{
+        duct::editor_widgets::PaneTabDesc{
             .id = {.value = "pane-tab-inspector"},
             .label = "Inspector",
             .icon = duct::ui_theme::EditorIconRole::EditorPanel,
         },
-        duct::editor_widgets::DuctPaneTabDesc{
+        duct::editor_widgets::PaneTabDesc{
             .id = {.value = "pane-tab-output"},
             .label = "Output Log",
             .icon = duct::ui_theme::EditorIconRole::EditorOutput,
@@ -128,7 +128,7 @@ constexpr auto MakeItems() {
 TEST(DuctPaneTabStrip, OwnsCompactGeometryAndVisibleSpacing) {
     duct::dgui::test::ImGuiContextGuard guard(420.0F, 220.0F);
     PaneTabStripFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     const auto items = MakeItems();
 
     auto result = DrawPaneTabStrip(
@@ -159,9 +159,9 @@ TEST(DuctPaneTabStrip, OwnsCompactGeometryAndVisibleSpacing) {
 TEST(DuctPaneTabStrip, ReportsTheHeldItemBySourceIndex) {
     duct::dgui::test::ImGuiContextGuard guard(420.0F, 220.0F);
     PaneTabStripFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     const auto items = MakeItems();
-    duct::editor_widgets::DuctPaneTabStripDesc desc{
+    duct::editor_widgets::PaneTabStripDesc desc{
         .availableRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 400.0F, .y = 200.0F}},
         .tabs = items,
         .groupDragHandleId = kGroupDragHandleId, .scale = duct::test::MakeUiLayoutScale(),
@@ -198,9 +198,9 @@ TEST(DuctPaneTabStrip, ReportsTheHeldItemBySourceIndex) {
 TEST(DuctPaneTabStrip, ReportsPointerGestureAndExactSameStripInsertion) {
     duct::dgui::test::ImGuiContextGuard guard(420.0F, 220.0F);
     PaneTabStripFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     const auto items = MakeItems();
-    const duct::editor_widgets::DuctPaneTabStripDesc baseDesc{
+    const duct::editor_widgets::PaneTabStripDesc baseDesc{
         .availableRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 400.0F, .y = 200.0F}},
         .tabs = items,
         .groupDragHandleId = kGroupDragHandleId, .scale = duct::test::MakeUiLayoutScale(),
@@ -208,7 +208,7 @@ TEST(DuctPaneTabStrip, ReportsPointerGestureAndExactSameStripInsertion) {
     auto initial = DrawPaneTabStrip(runtime, fixture, baseDesc);
     ASSERT_TRUE(initial.IsOk()) << initial.GetError().Message();
     const auto secondTab = initial.Unwrap().layout.tabs[1].rect;
-    const duct::dgui::DguiVec2 pointer{
+    const duct::dgui::Vec2 pointer{
         .x = secondTab.max.x + 12.0F,
         .y = (secondTab.min.y + secondTab.max.y) * 0.5F,
     };
@@ -217,7 +217,7 @@ TEST(DuctPaneTabStrip, ReportsPointerGestureAndExactSameStripInsertion) {
                                      {.availableRect = baseDesc.availableRect,
                                       .tabs = items,
                                       .drag =
-                                          duct::editor_widgets::DuctPaneTabDragVisual{
+                                          duct::editor_widgets::PaneTabDragVisual{
                                               .sourceIndex = 0U,
                                               .pointer = pointer,
                                           },
@@ -234,7 +234,7 @@ TEST(DuctPaneTabStrip, ReportsPointerGestureAndExactSameStripInsertion) {
     EXPECT_EQ(*layout.insertionIndex, 1U);
     EXPECT_TRUE(layout.insertionLineRect.has_value());
 
-    const duct::dgui::DguiVec2 afterLast{
+    const duct::dgui::Vec2 afterLast{
         .x = initial.Unwrap().layout.tabs.back().rect.max.x + 2.0F,
         .y = pointer.y,
     };
@@ -242,7 +242,7 @@ TEST(DuctPaneTabStrip, ReportsPointerGestureAndExactSameStripInsertion) {
                                         {.availableRect = baseDesc.availableRect,
                                          .tabs = items,
                                          .drag =
-                                             duct::editor_widgets::DuctPaneTabDragVisual{
+                                             duct::editor_widgets::PaneTabDragVisual{
                                                  .sourceIndex = 0U,
                                                  .pointer = afterLast,
                                              },
@@ -256,9 +256,9 @@ TEST(DuctPaneTabStrip, ReportsPointerGestureAndExactSameStripInsertion) {
 TEST(DuctPaneTabStrip, HidesInsertionLineWhenTheSourceSlotDoesNotChange) {
     duct::dgui::test::ImGuiContextGuard guard(420.0F, 220.0F);
     PaneTabStripFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     const auto items = MakeItems();
-    const duct::editor_widgets::DuctPaneTabStripDesc baseDesc{
+    const duct::editor_widgets::PaneTabStripDesc baseDesc{
         .availableRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 400.0F, .y = 200.0F}},
         .tabs = items,
         .groupDragHandleId = kGroupDragHandleId, .scale = duct::test::MakeUiLayoutScale(),
@@ -273,7 +273,7 @@ TEST(DuctPaneTabStrip, HidesInsertionLineWhenTheSourceSlotDoesNotChange) {
                          {.availableRect = baseDesc.availableRect,
                           .tabs = items,
                           .drag =
-                              duct::editor_widgets::DuctPaneTabDragVisual{
+                              duct::editor_widgets::PaneTabDragVisual{
                                   .sourceIndex = 0U,
                                   .pointer = {.x = firstTab.min.x + 2.0F,
                                               .y = (firstTab.min.y + firstTab.max.y) * 0.5F},
@@ -289,7 +289,7 @@ TEST(DuctPaneTabStrip, HidesInsertionLineWhenTheSourceSlotDoesNotChange) {
                          {.availableRect = baseDesc.availableRect,
                           .tabs = items,
                           .drag =
-                              duct::editor_widgets::DuctPaneTabDragVisual{
+                              duct::editor_widgets::PaneTabDragVisual{
                                   .sourceIndex = 2U,
                                   .pointer = {.x = lastTab.max.x - 2.0F,
                                               .y = (lastTab.min.y + lastTab.max.y) * 0.5F},
@@ -304,9 +304,9 @@ TEST(DuctPaneTabStrip, HidesInsertionLineWhenTheSourceSlotDoesNotChange) {
 TEST(DuctPaneTabStrip, ResolvesForeignInsertionAlongTheDestinationStrip) {
     duct::dgui::test::ImGuiContextGuard guard(420.0F, 220.0F);
     PaneTabStripFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     const auto items = MakeItems();
-    const duct::editor_widgets::DuctPaneTabStripDesc baseDesc{
+    const duct::editor_widgets::PaneTabStripDesc baseDesc{
         .availableRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 400.0F, .y = 200.0F}},
         .tabs = items,
         .groupDragHandleId = kGroupDragHandleId, .scale = duct::test::MakeUiLayoutScale(),
@@ -321,7 +321,7 @@ TEST(DuctPaneTabStrip, ResolvesForeignInsertionAlongTheDestinationStrip) {
                          {.availableRect = baseDesc.availableRect,
                           .tabs = items,
                           .drop =
-                              duct::editor_widgets::DuctPaneTabDropVisual{
+                              duct::editor_widgets::PaneTabDropVisual{
                                   .pointer = {.x = firstTab.min.x + 2.0F,
                                               .y = (firstTab.min.y + firstTab.max.y) * 0.5F},
                               },
@@ -337,7 +337,7 @@ TEST(DuctPaneTabStrip, ResolvesForeignInsertionAlongTheDestinationStrip) {
                          {.availableRect = baseDesc.availableRect,
                           .tabs = items,
                           .drop =
-                              duct::editor_widgets::DuctPaneTabDropVisual{
+                              duct::editor_widgets::PaneTabDropVisual{
                                   .pointer = {.x = lastTab.max.x + 2.0F,
                                               .y = (lastTab.min.y + lastTab.max.y) * 0.5F},
                               },
@@ -351,22 +351,22 @@ TEST(DuctPaneTabStrip, ResolvesForeignInsertionAlongTheDestinationStrip) {
 TEST(DuctPaneTabStrip, OccupiesIncomingSlotAndShiftsDestinationTabs) {
     duct::dgui::test::ImGuiContextGuard guard(420.0F, 220.0F);
     PaneTabStripFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     const std::array destTabs{
-        duct::editor_widgets::DuctPaneTabDesc{
+        duct::editor_widgets::PaneTabDesc{
             .id = {.value = "pane-tab-output"},
             .label = "Output Log",
             .icon = duct::ui_theme::EditorIconRole::EditorOutput,
             .selected = true,
         },
     };
-    const duct::editor_widgets::DuctPaneTabDesc incoming{
+    const duct::editor_widgets::PaneTabDesc incoming{
         .id = {.value = "editor.workspace.incoming_tab.console"},
         .label = "Console",
         .icon = duct::ui_theme::EditorIconRole::EditorPanel,
         .selected = true,
     };
-    const duct::dgui::DguiRect available{
+    const duct::dgui::Rect available{
         .min = {.x = 20.0F, .y = 40.0F},
         .max = {.x = 400.0F, .y = 200.0F},
     };
@@ -375,7 +375,7 @@ TEST(DuctPaneTabStrip, OccupiesIncomingSlotAndShiftsDestinationTabs) {
         {.availableRect = available, .tabs = destTabs, .groupDragHandleId = kGroupDragHandleId, .scale = duct::test::MakeUiLayoutScale()});
     ASSERT_TRUE(idle.IsOk()) << idle.GetError().Message();
     const auto idleDest = idle.Unwrap().layout.tabs.front().rect;
-    const duct::dgui::DguiVec2 paneTargetPointer{
+    const duct::dgui::Vec2 paneTargetPointer{
         .x = 210.0F,
         .y = 120.0F,
     };
@@ -384,7 +384,7 @@ TEST(DuctPaneTabStrip, OccupiesIncomingSlotAndShiftsDestinationTabs) {
                                     {.availableRect = available,
                                      .tabs = destTabs,
                                      .drop =
-                                         duct::editor_widgets::DuctPaneTabDropVisual{
+                                         duct::editor_widgets::PaneTabDropVisual{
                                              .pointer = paneTargetPointer,
                                              .insertionIndex = 0U,
                                              .incomingTabs = {incoming},
@@ -405,7 +405,7 @@ TEST(DuctPaneTabStrip, OccupiesIncomingSlotAndShiftsDestinationTabs) {
                                   {.availableRect = available,
                                    .tabs = destTabs,
                                    .drop =
-                                       duct::editor_widgets::DuctPaneTabDropVisual{
+                                       duct::editor_widgets::PaneTabDropVisual{
                                            .pointer = paneTargetPointer,
                                            .insertionIndex = 1U,
                                            .incomingTabs = {incoming},
@@ -423,9 +423,9 @@ TEST(DuctPaneTabStrip, OccupiesIncomingSlotAndShiftsDestinationTabs) {
 TEST(DuctPaneTabStrip, LeavesDestinationTabsUnmovedWhenPointerIsOnTheStrip) {
     duct::dgui::test::ImGuiContextGuard guard(420.0F, 220.0F);
     PaneTabStripFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     const auto items = MakeItems();
-    const duct::dgui::DguiRect available{
+    const duct::dgui::Rect available{
         .min = {.x = 20.0F, .y = 40.0F},
         .max = {.x = 400.0F, .y = 200.0F},
     };
@@ -434,7 +434,7 @@ TEST(DuctPaneTabStrip, LeavesDestinationTabsUnmovedWhenPointerIsOnTheStrip) {
         {.availableRect = available, .tabs = items, .groupDragHandleId = kGroupDragHandleId, .scale = duct::test::MakeUiLayoutScale()});
     ASSERT_TRUE(idle.IsOk()) << idle.GetError().Message();
     const auto idleFirst = idle.Unwrap().layout.tabs.front().rect;
-    const duct::editor_widgets::DuctPaneTabDesc incoming{
+    const duct::editor_widgets::PaneTabDesc incoming{
         .id = {.value = "editor.workspace.incoming_tab.console"},
         .label = "Console",
         .icon = duct::ui_theme::EditorIconRole::EditorPanel,
@@ -446,7 +446,7 @@ TEST(DuctPaneTabStrip, LeavesDestinationTabsUnmovedWhenPointerIsOnTheStrip) {
                          {.availableRect = available,
                           .tabs = items,
                           .drop =
-                              duct::editor_widgets::DuctPaneTabDropVisual{
+                              duct::editor_widgets::PaneTabDropVisual{
                                   .pointer = {.x = idleFirst.min.x + 2.0F,
                                               .y = (idleFirst.min.y + idleFirst.max.y) * 0.5F},
                                   .insertionIndex = 0U,
@@ -465,7 +465,7 @@ TEST(DuctPaneTabStrip, LeavesDestinationTabsUnmovedWhenPointerIsOnTheStrip) {
 TEST(DuctPaneTabStrip, RejectsAmbiguousSelectionAndControlIdentity) {
     duct::dgui::test::ImGuiContextGuard guard(420.0F, 220.0F);
     PaneTabStripFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     auto items = MakeItems();
     items[0].selected = false;
     auto missingSelection = DrawPaneTabStrip(
@@ -490,9 +490,9 @@ TEST(DuctPaneTabStrip, RejectsAmbiguousSelectionAndControlIdentity) {
 TEST(DuctPaneTabStrip, OmitsGroupDragHandleForASingleTab) {
     duct::dgui::test::ImGuiContextGuard guard(420.0F, 220.0F);
     PaneTabStripFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     const std::array items{
-        duct::editor_widgets::DuctPaneTabDesc{
+        duct::editor_widgets::PaneTabDesc{
             .id = {.value = "pane-tab-console"},
             .label = "Console",
             .icon = duct::ui_theme::EditorIconRole::EditorConsole,
@@ -512,9 +512,9 @@ TEST(DuctPaneTabStrip, OmitsGroupDragHandleForASingleTab) {
 TEST(DuctPaneTabStrip, ReportsGroupDragHandlePress) {
     duct::dgui::test::ImGuiContextGuard guard(420.0F, 220.0F);
     PaneTabStripFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     const auto items = MakeItems();
-    duct::editor_widgets::DuctPaneTabStripDesc desc{
+    duct::editor_widgets::PaneTabStripDesc desc{
         .availableRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 400.0F, .y = 200.0F}},
         .tabs = items,
         .groupDragHandleId = kGroupDragHandleId, .scale = duct::test::MakeUiLayoutScale(),
@@ -537,13 +537,13 @@ TEST(DuctPaneTabStrip, ReportsGroupDragHandlePress) {
 TEST(DuctPaneTabStrip, GroupDragGhostLaysOutIconOnlyTabsInARow) {
     duct::dgui::test::ImGuiContextGuard guard(420.0F, 220.0F);
     PaneTabStripFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     const auto items = MakeItems();
     auto result = DrawPaneTabStrip(
         runtime, fixture,
         {.availableRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 400.0F, .y = 200.0F}},
          .tabs = items,
-         .groupDrag = duct::editor_widgets::DuctPaneGroupDragVisual{.pointer = {.x = 80.0F, .y = 70.0F}},
+         .groupDrag = duct::editor_widgets::PaneGroupDragVisual{.pointer = {.x = 80.0F, .y = 70.0F}},
          .groupDragHandleId = kGroupDragHandleId,
          .scale = duct::test::MakeUiLayoutScale()});
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
@@ -561,12 +561,12 @@ TEST(DuctPaneTabStrip, GroupDragGhostLaysOutIconOnlyTabsInARow) {
 TEST(DuctPaneTabStrip, TabGhostDrawsInItsOwnWindowOutsideTheSourceBounds) {
     duct::dgui::test::ImGuiContextGuard guard(1280.0F, 720.0F);
     PaneTabStripFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     const auto items = MakeItems();
-    const duct::editor_widgets::DuctPaneTabStripDesc desc{
+    const duct::editor_widgets::PaneTabStripDesc desc{
         .availableRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 400.0F, .y = 200.0F}},
         .tabs = items,
-        .drag = duct::editor_widgets::DuctPaneTabDragVisual{.sourceIndex = 0,
+        .drag = duct::editor_widgets::PaneTabDragVisual{.sourceIndex = 0,
                                                             .pointer = {.x = 600.0F, .y = 80.0F}},
         .groupDragHandleId = kGroupDragHandleId,
         .scale = duct::test::MakeUiLayoutScale(),

@@ -13,22 +13,22 @@
 #include <string>
 
 TEST(EditorViewportCamera, RejectsZeroViewportSize) {
-    duct::editor::EditorViewportCameraState camera;
+    duct::editor::ViewportCameraState camera;
 
-    auto widthResult = duct::editor::BuildEditorSceneCameraView(camera, 0, 720);
+    auto widthResult = duct::editor::BuildSceneCameraView(camera, 0, 720);
     ASSERT_TRUE(widthResult.IsErr());
     EXPECT_EQ(widthResult.GetError().Code(), duct::ErrorCode::InvalidData);
 
-    auto heightResult = duct::editor::BuildEditorSceneCameraView(camera, 1280, 0);
+    auto heightResult = duct::editor::BuildSceneCameraView(camera, 1280, 0);
     ASSERT_TRUE(heightResult.IsErr());
     EXPECT_EQ(heightResult.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(EditorViewportCamera, BuildsActiveViewFromObservedViewportSize) {
-    duct::editor::EditorViewportCameraState camera;
+    duct::editor::ViewportCameraState camera;
     camera.position = duct::math::float3{1.0F, 2.0F, -6.0F};
 
-    auto result = duct::editor::BuildEditorSceneCameraView(camera, 640, 360);
+    auto result = duct::editor::BuildSceneCameraView(camera, 640, 360);
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
 
     const auto view = result.Unwrap();
@@ -39,10 +39,10 @@ TEST(EditorViewportCamera, BuildsActiveViewFromObservedViewportSize) {
 }
 
 TEST(EditorViewportCamera, Horizontal90FovMatchesPerspectiveOn16By9) {
-    duct::editor::EditorViewportCameraState camera;
+    duct::editor::ViewportCameraState camera;
     camera.horizontalFovRadians = duct::math::DegreesToRadians(90.0F);
 
-    auto result = duct::editor::BuildEditorSceneCameraView(camera, 1920, 1080);
+    auto result = duct::editor::BuildSceneCameraView(camera, 1920, 1080);
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
 
     const float aspect = 1920.0F / 1080.0F;
@@ -59,11 +59,11 @@ TEST(EditorViewportCamera, Horizontal90FovMatchesPerspectiveOn16By9) {
 }
 
 TEST(EditorViewportCamera, UltrawideKeepsHorizontalFovAndShrinksVertical) {
-    duct::editor::EditorViewportCameraState camera;
+    duct::editor::ViewportCameraState camera;
     camera.horizontalFovRadians = duct::math::DegreesToRadians(90.0F);
 
-    auto wide = duct::editor::BuildEditorSceneCameraView(camera, 2400, 1000);
-    auto standard = duct::editor::BuildEditorSceneCameraView(camera, 1600, 900);
+    auto wide = duct::editor::BuildSceneCameraView(camera, 2400, 1000);
+    auto standard = duct::editor::BuildSceneCameraView(camera, 1600, 900);
     ASSERT_TRUE(wide.IsOk()) << wide.GetError().Message();
     ASSERT_TRUE(standard.IsOk()) << standard.GetError().Message();
 
@@ -79,26 +79,26 @@ TEST(EditorViewportCamera, UltrawideKeepsHorizontalFovAndShrinksVertical) {
 }
 
 TEST(EditorViewportCamera, PropagatesInvalidProjectionAsErr) {
-    duct::editor::EditorViewportCameraState camera;
+    duct::editor::ViewportCameraState camera;
     camera.farPlane = camera.nearPlane;
 
-    auto result = duct::editor::BuildEditorSceneCameraView(camera, 640, 360);
+    auto result = duct::editor::BuildSceneCameraView(camera, 640, 360);
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
     EXPECT_NE(std::string(result.GetError().Message()).find("Perspective"), std::string::npos);
 }
 
 TEST(EditorViewportCamera, RejectsNonFiniteCameraState) {
-    duct::editor::EditorViewportCameraState camera;
+    duct::editor::ViewportCameraState camera;
     camera.yawRadians = std::numeric_limits<float>::quiet_NaN();
 
-    auto result = duct::editor::BuildEditorSceneCameraView(camera, 640, 360);
+    auto result = duct::editor::BuildSceneCameraView(camera, 640, 360);
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(EditorViewportController, OwnsScenePreviewRuntimePolicy) {
-    const auto options = duct::editor::EditorViewportController::BuildScenePreviewCreateOptions();
+    const auto options = duct::editor::ViewportController::BuildScenePreviewCreateOptions();
 
     EXPECT_EQ(options.output, duct::render_runtime::RuntimeViewportOutput::ViewportTexture);
     EXPECT_EQ(options.cameraSource,
@@ -108,11 +108,11 @@ TEST(EditorViewportController, OwnsScenePreviewRuntimePolicy) {
     EXPECT_TRUE(options.preserveSceneDepth);
 
     const auto environment =
-        duct::editor::EditorViewportController::BuildPreviewEnvironmentOverride();
+        duct::editor::ViewportController::BuildPreviewEnvironmentOverride();
     EXPECT_FALSE(environment.drawSkybox);
     EXPECT_FALSE(environment.environmentAssetId.IsNull());
 
-    const auto clear = duct::editor::EditorViewportController::BuildPreviewClearColor();
+    const auto clear = duct::editor::ViewportController::BuildPreviewClearColor();
     EXPECT_NEAR(clear.r, 0.045F, 1.0e-6F);
     EXPECT_NEAR(clear.g, 0.048F, 1.0e-6F);
     EXPECT_NEAR(clear.b, 0.052F, 1.0F);
@@ -120,7 +120,7 @@ TEST(EditorViewportController, OwnsScenePreviewRuntimePolicy) {
 }
 
 TEST(EditorViewportController, ApplyViewportRenderSizeSubmitsSameExtentEveryCall) {
-    duct::editor::EditorViewportController controller;
+    duct::editor::ViewportController controller;
 
     auto first = controller.ApplyViewportRenderSize(1280, 720);
     ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
@@ -133,25 +133,25 @@ TEST(EditorViewportController, ApplyViewportRenderSizeSubmitsSameExtentEveryCall
 }
 
 TEST(EditorViewportController, RecordsPreviewDeviceLostDiagnostic) {
-    duct::editor::EditorViewportController controller;
+    duct::editor::ViewportController controller;
 
     controller.RecordPreviewDeviceLost("device removed");
 
     const auto& diagnostic = controller.PreviewDiagnostic();
-    EXPECT_EQ(diagnostic.state, duct::editor::EditorViewportPreviewDiagnosticState::DeviceLost);
+    EXPECT_EQ(diagnostic.state, duct::editor::ViewportPreviewDiagnosticState::DeviceLost);
     EXPECT_TRUE(diagnostic.previewEnvironmentInvalidated);
     EXPECT_TRUE(diagnostic.rebuildDeferred);
     EXPECT_NE(diagnostic.message.find("device removed"), std::string::npos);
 }
 
 TEST(EditorViewportController, ClearPreviewDiagnosticRestoresReady) {
-    duct::editor::EditorViewportController controller;
+    duct::editor::ViewportController controller;
     controller.RecordPreviewDeviceLost("device removed");
 
     controller.ClearPreviewDiagnostic();
 
     const auto& diagnostic = controller.PreviewDiagnostic();
-    EXPECT_EQ(diagnostic.state, duct::editor::EditorViewportPreviewDiagnosticState::Ready);
+    EXPECT_EQ(diagnostic.state, duct::editor::ViewportPreviewDiagnosticState::Ready);
     EXPECT_FALSE(diagnostic.previewEnvironmentInvalidated);
     EXPECT_FALSE(diagnostic.rebuildDeferred);
     EXPECT_TRUE(diagnostic.message.empty());

@@ -2,21 +2,21 @@
 
 namespace duct::editor {
 
-struct EditorWorkspaceLogicalExtent {
+struct WorkspaceLogicalExtent {
     float width = 0.0F;
     float height = 0.0F;
 };
 
-struct EditorWorkspaceSizeContract {
-    EditorWorkspaceLogicalExtent ideal;
-    EditorWorkspaceLogicalExtent usableMinimum;
-    EditorWorkspaceLogicalExtent emergencyMinimum;
+struct WorkspaceSizeContract {
+    WorkspaceLogicalExtent ideal;
+    WorkspaceLogicalExtent usableMinimum;
+    WorkspaceLogicalExtent emergencyMinimum;
 };
 
 [[nodiscard]] auto
-IsValidEditorWorkspaceLogicalExtent(const EditorWorkspaceLogicalExtent& extent) noexcept -> bool;
+IsValidWorkspaceLogicalExtent(const WorkspaceLogicalExtent& extent) noexcept -> bool;
 
 [[nodiscard]] auto
-IsValidEditorWorkspaceSizeContract(const EditorWorkspaceSizeContract& contract) noexcept -> bool;
+IsValidWorkspaceSizeContract(const WorkspaceSizeContract& contract) noexcept -> bool;
 
 } // namespace duct::editor

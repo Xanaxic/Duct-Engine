@@ -12,32 +12,32 @@
 
 namespace duct::editor {
 
-enum class EditorStartupLaunchSource : std::uint8_t {
+enum class StartupLaunchSource : std::uint8_t {
     ProjectManager,
     CommandLine,
 };
 
-class EditorStartupSession;
+class StartupSession;
 
 namespace detail {
 
-struct EditorStartupProductModelControl;
-class EditorStartupSessionFactory;
+struct StartupProductModelControl;
+class StartupSessionFactory;
 
 } // namespace detail
 
-class EditorStartupSession final {
+class StartupSession final {
   public:
     [[nodiscard]] static auto Create(std::vector<app::StartupGateSpec> productPlan,
                                      startup_presentation::StartupSplashSpec visualSpec,
-                                     EditorStartupLaunchSource launchSource)
-        -> Result<EditorStartupSession>;
+                                     StartupLaunchSource launchSource)
+        -> Result<StartupSession>;
 
-    EditorStartupSession(EditorStartupSession&&) noexcept = default;
-    auto operator=(EditorStartupSession&&) noexcept -> EditorStartupSession& = default;
+    StartupSession(StartupSession&&) noexcept = default;
+    auto operator=(StartupSession&&) noexcept -> StartupSession& = default;
 
-    EditorStartupSession(const EditorStartupSession&) = delete;
-    auto operator=(const EditorStartupSession&) -> EditorStartupSession& = delete;
+    StartupSession(const StartupSession&) = delete;
+    auto operator=(const StartupSession&) -> StartupSession& = delete;
 
     [[nodiscard]] auto ShareTransaction() const -> std::shared_ptr<app::StartupTransaction>;
 
@@ -50,17 +50,17 @@ class EditorStartupSession final {
     [[nodiscard]] auto TakePresentationDiagnostic() -> std::optional<Error>;
 
   private:
-    EditorStartupSession(std::shared_ptr<app::StartupTransaction> transaction,
-                         std::weak_ptr<detail::EditorStartupProductModelControl> productModel,
+    StartupSession(std::shared_ptr<app::StartupTransaction> transaction,
+                         std::weak_ptr<detail::StartupProductModelControl> productModel,
                          std::optional<Error> presentationDiagnostic,
                          std::thread::id ownerThread) noexcept;
 
     std::shared_ptr<app::StartupTransaction> transaction_;
-    std::weak_ptr<detail::EditorStartupProductModelControl> productModel_;
+    std::weak_ptr<detail::StartupProductModelControl> productModel_;
     std::optional<Error> presentationDiagnostic_;
     std::thread::id ownerThread_;
 
-    friend class detail::EditorStartupSessionFactory;
+    friend class detail::StartupSessionFactory;
 };
 
 } // namespace duct::editor

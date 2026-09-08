@@ -41,9 +41,9 @@ inline constexpr float kProjectManagerChromeBrandInset = 6.0F;
 inline constexpr float kProjectManagerChromeButtonWidth = 46.0F;
 
 struct DrawContext {
-    const dgui::DguiContext* dgui = nullptr;
-    dgui::DguiFrame* frame = nullptr;
-    mutable dgui::DguiCanvas canvas{};
+    const dgui::Context* dgui = nullptr;
+    dgui::Frame* frame = nullptr;
+    mutable dgui::Canvas canvas{};
     ProjectManagerSurfaceColors colors{};
     ProjectManagerSurfaceFonts fonts{};
     ui_runtime::UiLayoutScale uiScale;
@@ -164,29 +164,29 @@ struct DrawContext {
 }
 
 [[nodiscard]] auto Controls(const DrawContext& context) noexcept -> ProjectManagerCanvasContext;
-[[nodiscard]] auto MakeDrawContext(dgui::DguiFrame& frame, const ProjectManagerSurfaceFonts& fonts)
+[[nodiscard]] auto MakeDrawContext(dgui::Frame& frame, const ProjectManagerSurfaceFonts& fonts)
     -> Result<DrawContext>;
 [[nodiscard]] auto BindDrawContextToCurrentWindow(const DrawContext& parent) -> Result<DrawContext>;
-[[nodiscard]] auto Min(const dgui::DguiVec2& origin, const ProjectManagerRect& rect) noexcept
-    -> dgui::DguiVec2;
-[[nodiscard]] auto Max(const dgui::DguiVec2& origin, const ProjectManagerRect& rect) noexcept
-    -> dgui::DguiVec2;
+[[nodiscard]] auto Min(const dgui::Vec2& origin, const ProjectManagerRect& rect) noexcept
+    -> dgui::Vec2;
+[[nodiscard]] auto Max(const dgui::Vec2& origin, const ProjectManagerRect& rect) noexcept
+    -> dgui::Vec2;
 [[nodiscard]] auto TextSize(const ui_theme::UiFontBinding& font, std::string_view text) noexcept
-    -> dgui::DguiVec2;
-void Text(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font, const dgui::DguiVec2& pos,
-          dgui::DguiColor color, std::string_view text) noexcept;
-void ClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
-                 const dgui::DguiVec2& pos, dgui::DguiColor color, std::string_view text,
-                 const dgui::DguiVec2& clipMin, const dgui::DguiVec2& clipMax) noexcept;
+    -> dgui::Vec2;
+void Text(dgui::Canvas& canvas, const ui_theme::UiFontBinding& font, const dgui::Vec2& pos,
+          dgui::Color color, std::string_view text) noexcept;
+void ClippedText(dgui::Canvas& canvas, const ui_theme::UiFontBinding& font,
+                 const dgui::Vec2& pos, dgui::Color color, std::string_view text,
+                 const dgui::Vec2& clipMin, const dgui::Vec2& clipMax) noexcept;
 
 [[nodiscard]] auto OpenPopup(const DrawContext& context, std::string_view id) -> Result<void>;
 [[nodiscard]] auto CloseCurrentPopup(const DrawContext& context) -> Result<void>;
 [[nodiscard]] auto IsPopupOpen(const DrawContext& context, std::string_view id) -> Result<bool>;
-[[nodiscard]] auto SetCanvasCursor(const DrawContext& context, dgui::DguiVec2 position)
+[[nodiscard]] auto SetCanvasCursor(const DrawContext& context, dgui::Vec2 position)
     -> Result<void>;
-[[nodiscard]] auto SetCanvasWindowPlacement(const DrawContext& context, dgui::DguiVec2 position,
-                                            dgui::DguiVec2 size) -> Result<void>;
-[[nodiscard]] auto AddCanvasDummy(const DrawContext& context, dgui::DguiVec2 size) -> Result<void>;
+[[nodiscard]] auto SetCanvasWindowPlacement(const DrawContext& context, dgui::Vec2 position,
+                                            dgui::Vec2 size) -> Result<void>;
+[[nodiscard]] auto AddCanvasDummy(const DrawContext& context, dgui::Vec2 size) -> Result<void>;
 
 template <typename Scope> void CloseDguiScope(Scope& scope, Result<void>& result) {
     auto ended = scope.End();
@@ -196,33 +196,33 @@ template <typename Scope> void CloseDguiScope(Scope& scope, Result<void>& result
 }
 
 [[nodiscard]] auto ValidateChromeDesc(const ProjectManagerChromeDesc& desc,
-                                      dgui::DguiVec2 windowSize) -> Result<void>;
-void CloseDguiScope(dgui::DguiPopupScope& scope, Result<void>& result);
-[[nodiscard]] auto EscapePressed(const DrawContext& context) -> Result<dgui::DguiKeyPressResult>;
+                                      dgui::Vec2 windowSize) -> Result<void>;
+void CloseDguiScope(dgui::PopupScope& scope, Result<void>& result);
+[[nodiscard]] auto EscapePressed(const DrawContext& context) -> Result<dgui::KeyPressResult>;
 [[nodiscard]] auto Icon(const DrawContext& context, ui_theme::EditorIconRole role,
-                        const dgui::DguiVec2& min, const dgui::DguiVec2& max, dgui::DguiColor tint)
+                        const dgui::Vec2& min, const dgui::Vec2& max, dgui::Color tint)
     -> Result<void>;
 [[nodiscard]] auto
 DrawStructuredModalShell(const DrawContext& context, const char* closeStableId,
-                         std::string_view title, const dgui::DguiVec2& min,
-                         const dgui::DguiVec2& max, const dgui::DguiVec2& headerMax,
-                         const dgui::DguiVec2& footerMin, float headerDividerOffsetY = 0.0F)
-    -> Result<editor_widgets::DuctStructuredModalResult>;
+                         std::string_view title, const dgui::Vec2& min,
+                         const dgui::Vec2& max, const dgui::Vec2& headerMax,
+                         const dgui::Vec2& footerMin, float headerDividerOffsetY = 0.0F)
+    -> Result<editor_widgets::StructuredModalResult>;
 [[nodiscard]] auto ActionButton(const DrawContext& context, const char* id, std::string_view label,
-                                ui_theme::EditorIconRole role, const dgui::DguiVec2& min,
-                                const dgui::DguiVec2& max,
-                                editor_widgets::DuctActionSemantics semantics,
+                                ui_theme::EditorIconRole role, const dgui::Vec2& min,
+                                const dgui::Vec2& max,
+                                editor_widgets::ActionSemantics semantics,
                                 ButtonContentLayout contentLayout = ButtonContentLayout::Centered,
                                 bool drawIcon = true) -> Result<bool>;
 [[nodiscard]] auto TextAction(const DrawContext& context, const char* id, std::string_view label,
-                              const dgui::DguiVec2& min, const dgui::DguiVec2& max,
-                              editor_widgets::DuctActionSemantics semantics, bool enabled = true)
+                              const dgui::Vec2& min, const dgui::Vec2& max,
+                              editor_widgets::ActionSemantics semantics, bool enabled = true)
     -> Result<bool>;
 
 void CopyPreviewBuffer(char* destination, std::size_t capacity, std::string_view source);
 void DrawEmptyState(const DrawContext& context, std::string_view title,
                     std::string_view detailLine1, std::string_view detailLine2,
-                    const dgui::DguiVec2& min, const dgui::DguiVec2& max) noexcept;
+                    const dgui::Vec2& min, const dgui::Vec2& max) noexcept;
 void OpenNewProjectModal(const ProjectManagerContentView& content,
                          ProjectManagerSurfaceState& state, int templateIndex);
 void OpenSaveTemplateModal(const ProjectManagerContentView& content,
@@ -248,83 +248,83 @@ template <typename View>
 }
 
 void DrawSettingsSectionHeader(const DrawContext& context, std::string_view label,
-                               const dgui::DguiVec2& min, float width);
+                               const dgui::Vec2& min, float width);
 void DrawSettingsRowLabel(const DrawContext& context, std::string_view label,
-                          const dgui::DguiVec2& min, const dgui::DguiVec2& max, float controlLeft);
+                          const dgui::Vec2& min, const dgui::Vec2& max, float controlLeft);
 [[nodiscard]] auto DrawSettingsSelect(const DrawContext& context, const char* id,
                                       std::span<const char* const> items, int& selectedIndex,
-                                      const dgui::DguiVec2& min, const dgui::DguiVec2& max)
+                                      const dgui::Vec2& min, const dgui::Vec2& max)
     -> Result<void>;
 [[nodiscard]] auto DrawProjectLocationControl(const DrawContext& context, const char* id,
-                                              std::string& value, const dgui::DguiVec2& min,
-                                              const dgui::DguiVec2& max)
+                                              std::string& value, const dgui::Vec2& min,
+                                              const dgui::Vec2& max)
     -> Result<ProjectManagerPathFieldResult>;
 [[nodiscard]] auto DrawNewProjectInput(const DrawContext& context, const char* id, char* buffer,
-                                       std::size_t bufferSize, const dgui::DguiVec2& min,
-                                       const dgui::DguiVec2& max) -> Result<void>;
+                                       std::size_t bufferSize, const dgui::Vec2& min,
+                                       const dgui::Vec2& max) -> Result<void>;
 [[nodiscard]] auto DrawPreviewMultilineInput(const DrawContext& context, const char* id,
                                              char* buffer, std::size_t bufferSize,
-                                             const dgui::DguiVec2& min, const dgui::DguiVec2& max)
+                                             const dgui::Vec2& min, const dgui::Vec2& max)
     -> Result<void>;
 [[nodiscard]] auto DrawTemplateContentToggle(const DrawContext& context, const char* id,
                                              std::string_view label, bool& value, bool required,
-                                             const dgui::DguiVec2& min, const dgui::DguiVec2& max)
+                                             const dgui::Vec2& min, const dgui::Vec2& max)
     -> Result<void>;
 [[nodiscard]] auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
-                                      const dgui::DguiVec2& min, const dgui::DguiVec2& max)
+                                      const dgui::Vec2& min, const dgui::Vec2& max)
     -> Result<void>;
 
-[[nodiscard]] auto DrawSettingsModal(const DrawContext& context, const dgui::DguiVec2& origin,
-                                     const dgui::DguiVec2& canvasSize,
+[[nodiscard]] auto DrawSettingsModal(const DrawContext& context, const dgui::Vec2& origin,
+                                     const dgui::Vec2& canvasSize,
                                      ProjectManagerSurfaceState& state,
                                      ProjectManagerSurfaceResult& surfaceResult) -> Result<void>;
-[[nodiscard]] auto DrawNewProjectModal(const DrawContext& context, const dgui::DguiVec2& origin,
-                                       const dgui::DguiVec2& canvasSize,
+[[nodiscard]] auto DrawNewProjectModal(const DrawContext& context, const dgui::Vec2& origin,
+                                       const dgui::Vec2& canvasSize,
                                        const ProjectManagerContentView& content,
                                        ProjectManagerSurfaceState& state,
                                        ProjectManagerSurfaceResult& surfaceResult) -> Result<void>;
 [[nodiscard]] auto
-DrawSaveTemplateModal(const DrawContext& context, const dgui::DguiVec2& origin,
-                      const dgui::DguiVec2& canvasSize, const ProjectManagerContentView& content,
+DrawSaveTemplateModal(const DrawContext& context, const dgui::Vec2& origin,
+                      const dgui::Vec2& canvasSize, const ProjectManagerContentView& content,
                       ProjectManagerSurfaceState& state, ProjectManagerSurfaceResult& surfaceResult)
     -> Result<void>;
 [[nodiscard]] auto
-DrawConfirmationModal(const DrawContext& context, const dgui::DguiVec2& origin,
-                      const dgui::DguiVec2& canvasSize, const ProjectManagerContentView& content,
+DrawConfirmationModal(const DrawContext& context, const dgui::Vec2& origin,
+                      const dgui::Vec2& canvasSize, const ProjectManagerContentView& content,
                       ProjectManagerSurfaceState& state, ProjectManagerSurfaceResult& surfaceResult)
     -> Result<void>;
-[[nodiscard]] auto DrawFeedbackModal(const DrawContext& context, const dgui::DguiVec2& origin,
-                                     const dgui::DguiVec2& canvasSize,
+[[nodiscard]] auto DrawFeedbackModal(const DrawContext& context, const dgui::Vec2& origin,
+                                     const dgui::Vec2& canvasSize,
                                      ProjectManagerOperationFeedbackView feedback, bool startup,
                                      ProjectManagerSurfaceState& state,
                                      ProjectManagerSurfaceResult& surfaceResult) -> Result<void>;
-[[nodiscard]] auto DrawNavigation(const DrawContext& context, const dgui::DguiVec2& origin,
+[[nodiscard]] auto DrawNavigation(const DrawContext& context, const dgui::Vec2& origin,
                                   const ProjectManagerSurfaceLayout& layout,
                                   ProjectManagerSurfaceState& state) -> Result<void>;
-[[nodiscard]] auto DrawProjectToolbar(const DrawContext& context, const dgui::DguiVec2& origin,
+[[nodiscard]] auto DrawProjectToolbar(const DrawContext& context, const dgui::Vec2& origin,
                                       const ProjectManagerSurfaceLayout& layout,
                                       const ProjectManagerContentView& content,
                                       ProjectManagerSurfaceState& state,
                                       ProjectManagerSurfaceResult& surfaceResult) -> Result<void>;
-[[nodiscard]] auto DrawTemplateToolbar(const DrawContext& context, const dgui::DguiVec2& origin,
+[[nodiscard]] auto DrawTemplateToolbar(const DrawContext& context, const dgui::Vec2& origin,
                                        const ProjectManagerSurfaceLayout& layout,
                                        ProjectManagerSurfaceState& state) -> Result<void>;
-[[nodiscard]] auto DrawProjectList(const DrawContext& context, const dgui::DguiVec2& origin,
+[[nodiscard]] auto DrawProjectList(const DrawContext& context, const dgui::Vec2& origin,
                                    const ProjectManagerSurfaceLayout& layout,
                                    const ProjectManagerContentView& content,
                                    std::span<const std::size_t> visible,
                                    ProjectManagerSurfaceState& state) -> Result<void>;
-[[nodiscard]] auto DrawDetailPanel(const DrawContext& context, const dgui::DguiVec2& origin,
+[[nodiscard]] auto DrawDetailPanel(const DrawContext& context, const dgui::Vec2& origin,
                                    const ProjectManagerSurfaceLayout& layout,
                                    const ProjectManagerContentView& content,
                                    ProjectManagerSurfaceState& state,
                                    ProjectManagerSurfaceResult& surfaceResult) -> Result<void>;
-[[nodiscard]] auto DrawTemplates(const DrawContext& context, const dgui::DguiVec2& origin,
+[[nodiscard]] auto DrawTemplates(const DrawContext& context, const dgui::Vec2& origin,
                                  const ProjectManagerSurfaceLayout& layout,
                                  const ProjectManagerContentView& content,
                                  ProjectManagerSurfaceState& state,
                                  ProjectManagerSurfaceResult& surfaceResult) -> Result<void>;
-[[nodiscard]] auto DrawStatusBar(const DrawContext& context, const dgui::DguiVec2& origin,
+[[nodiscard]] auto DrawStatusBar(const DrawContext& context, const dgui::Vec2& origin,
                                  const ProjectManagerSurfaceLayout& layout,
                                  const ProjectManagerSummaryView& summary,
                                  const ProjectManagerCapabilityView& capabilities,

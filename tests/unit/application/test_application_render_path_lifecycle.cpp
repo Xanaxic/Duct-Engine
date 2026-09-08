@@ -210,7 +210,7 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
 
     auto BindFrameResourceContext(RenderFrameResourceContext context) -> Result<void> override {
         auto valid =
-            duct::app::ValidateRenderFrameResourceBinding(duct::app::FrameResourceBindingDesc{
+            duct::app::ValidateFrameResourceBinding(duct::app::FrameResourceBindingDesc{
                 .ownerName = "TestManagedLifecyclePath",
                 .activeToken = activeToken_.has_value() ? &*activeToken_ : nullptr,
                 .expectedFramesInFlight = 2,
@@ -561,7 +561,7 @@ struct TestSupplementalRuntime {
 
 TEST(ApplicationRenderPathLifecycle, SceneProductSetupFailsWithoutRhiInsteadOfFallbackClear) {
     EngineContext context{};
-    auto result = duct::app::ValidateSceneProductRenderSetup(context);
+    auto result = duct::app::ValidateSceneRenderSetup(context);
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
 }
@@ -1205,7 +1205,7 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsMismatched
     auto token = std::move(tokenResult).Unwrap();
 
     EXPECT_TRUE(
-        duct::app::ValidateRenderFrameResourceBinding(duct::app::FrameResourceBindingDesc{
+        duct::app::ValidateFrameResourceBinding(duct::app::FrameResourceBindingDesc{
                                                           .ownerName = "test lifecycle",
                                                           .activeToken = &token,
                                                           .expectedFramesInFlight = 2,
@@ -1238,7 +1238,7 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingAcceptsExactToken
     auto token = std::move(tokenResult).Unwrap();
 
     EXPECT_TRUE(
-        duct::app::ValidateRenderFrameResourceBinding(duct::app::FrameResourceBindingDesc{
+        duct::app::ValidateFrameResourceBinding(duct::app::FrameResourceBindingDesc{
                                                           .ownerName = "test lifecycle",
                                                           .activeToken = &token,
                                                           .expectedFramesInFlight = 2,
@@ -1271,7 +1271,7 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingAcceptsDistinctRh
     auto token = std::move(tokenResult).Unwrap();
 
     EXPECT_TRUE(
-        duct::app::ValidateRenderFrameResourceBinding(duct::app::FrameResourceBindingDesc{
+        duct::app::ValidateFrameResourceBinding(duct::app::FrameResourceBindingDesc{
                                                           .ownerName = "test lifecycle",
                                                           .activeToken = &token,
                                                           .expectedFramesInFlight = 2,
@@ -1304,7 +1304,7 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsInvalidRhi
     auto token = std::move(tokenResult).Unwrap();
 
     EXPECT_TRUE(
-        duct::app::ValidateRenderFrameResourceBinding(duct::app::FrameResourceBindingDesc{
+        duct::app::ValidateFrameResourceBinding(duct::app::FrameResourceBindingDesc{
                                                           .ownerName = "test lifecycle",
                                                           .activeToken = &token,
                                                           .expectedFramesInFlight = 2,
@@ -1337,7 +1337,7 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsMismatched
     auto token = std::move(tokenResult).Unwrap();
 
     EXPECT_TRUE(
-        duct::app::ValidateRenderFrameResourceBinding(duct::app::FrameResourceBindingDesc{
+        duct::app::ValidateFrameResourceBinding(duct::app::FrameResourceBindingDesc{
                                                           .ownerName = "test lifecycle",
                                                           .activeToken = &token,
                                                           .expectedFramesInFlight = 2,

@@ -92,52 +92,52 @@ inline void EndNativeDockWindow() {
     ImGui::Render();
 }
 
-constexpr auto HostId(std::uint64_t value) -> DguiDockHostId {
-    return DguiDockHostId{value};
+constexpr auto HostId(std::uint64_t value) -> DockHostId {
+    return DockHostId{value};
 }
-constexpr auto PaneId(std::uint64_t value) -> DguiDockPaneId {
-    return DguiDockPaneId{value};
+constexpr auto PaneId(std::uint64_t value) -> DockPaneId {
+    return DockPaneId{value};
 }
-constexpr auto NodeId(std::uint64_t value) -> DguiDockSemanticNodeId {
-    return DguiDockSemanticNodeId{value};
+constexpr auto NodeId(std::uint64_t value) -> DockSemanticNodeId {
+    return DockSemanticNodeId{value};
 }
 
-inline auto Leaf(std::uint64_t id, std::vector<DguiDockPaneId> tabs,
-                 std::optional<DguiDockPaneId> active, bool persistent = false)
-    -> DguiDockSemanticNode {
+inline auto Leaf(std::uint64_t id, std::vector<DockPaneId> tabs,
+                 std::optional<DockPaneId> active, bool persistent = false)
+    -> DockSemanticNode {
     return {.id = NodeId(id),
-            .content = DguiDockLeafNode{
+            .content = DockLeafNode{
                 .tabs = std::move(tabs), .activeTab = active, .persistent = persistent}};
 }
 
-inline auto Split(std::uint64_t id, DguiDockSemanticNodeId first, DguiDockSemanticNodeId second,
-                  float ratio, DguiDockSplitAxis axis = DguiDockSplitAxis::Vertical)
-    -> DguiDockSemanticNode {
+inline auto Split(std::uint64_t id, DockSemanticNodeId first, DockSemanticNodeId second,
+                  float ratio, DockSplitAxis axis = DockSplitAxis::Vertical)
+    -> DockSemanticNode {
     return {.id = NodeId(id),
-            .content = DguiDockSplitNode{
+            .content = DockSplitNode{
                 .axis = axis, .firstChild = first, .secondChild = second, .splitRatio = ratio}};
 }
 
 inline auto Pane(std::uint64_t id, std::optional<std::uint64_t> node, bool docked,
-                 bool rawFloating = false) -> DguiDockPaneTopology {
+                 bool rawFloating = false) -> DockPaneTopology {
     return {.id = PaneId(id),
-            .semanticNode = node.has_value() ? std::optional<DguiDockSemanticNodeId>{NodeId(*node)}
+            .semanticNode = node.has_value() ? std::optional<DockSemanticNodeId>{NodeId(*node)}
                                              : std::nullopt,
             .docked = docked,
             .rawFloating = rawFloating};
 }
 
-inline auto SinglePaneTopology(DguiDockHostId host, DguiDockPaneId pane,
-                               DguiDockSemanticNodeId node) -> DguiDockTopologySnapshot {
+inline auto SinglePaneTopology(DockHostId host, DockPaneId pane,
+                               DockSemanticNodeId node) -> DockTopologySnapshot {
     return {.host = host,
             .root = node,
             .nodes = {Leaf(node.Value(), {pane}, pane, true)},
             .panes = {Pane(pane.Value(), node.Value(), true)}};
 }
 
-inline auto SubmitPane(DguiDockRuntime& runtime, const DguiContext& context, DguiDockHostId host,
-                       DguiDockPaneId pane, DguiDockSemanticNodeId node, std::string_view title,
-                       std::string_view stableId) -> Result<DguiDockPaneResult> {
+inline auto SubmitPane(DockRuntime& runtime, const Context& context, DockHostId host,
+                       DockPaneId pane, DockSemanticNodeId node, std::string_view title,
+                       std::string_view stableId) -> Result<DockPaneResult> {
     DUCT_TRY_ASSIGN(auto scope, runtime.BeginPane(context, {.host = host,
                                                             .id = pane,
                                                             .semanticNode = node,
@@ -146,9 +146,9 @@ inline auto SubmitPane(DguiDockRuntime& runtime, const DguiContext& context, Dgu
     return scope.End();
 }
 
-inline auto HasEvent(const std::vector<DguiDockTopologyEvent>& events,
-                     DguiDockTopologyEventKind kind) -> bool {
-    return std::ranges::find(events, kind, &DguiDockTopologyEvent::kind) != events.end();
+inline auto HasEvent(const std::vector<DockTopologyEvent>& events,
+                     DockTopologyEventKind kind) -> bool {
+    return std::ranges::find(events, kind, &DockTopologyEvent::kind) != events.end();
 }
 
 } // namespace duct::dgui::test_support

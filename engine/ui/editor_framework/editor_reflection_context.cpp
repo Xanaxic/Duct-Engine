@@ -29,15 +29,15 @@ auto RegisterInspectorAccessors(ecs::ComponentInspectorRegistry& inspector,
 
 } // namespace
 
-auto EditorReflectionContext::Create() -> Result<EditorReflectionContext> {
-    EditorReflectionContext context;
+auto ReflectionContext::Create() -> Result<ReflectionContext> {
+    ReflectionContext context;
     if (auto result = context.RegisterBuiltinComponents(); result.IsErr()) {
-        return Result<EditorReflectionContext>::Err(std::move(result).TakeError());
+        return Result<ReflectionContext>::Err(std::move(result).TakeError());
     }
-    return Result<EditorReflectionContext>::Ok(std::move(context));
+    return Result<ReflectionContext>::Ok(std::move(context));
 }
 
-auto EditorReflectionContext::RegisterBuiltinComponents() -> Result<void> {
+auto ReflectionContext::RegisterBuiltinComponents() -> Result<void> {
     // Persistable scene types must be in TypeRegistry *and* have Inspector
     // accessors before the first Load/Save. Otherwise the product frame
     // fail-closes when a selected entity carries MeshRenderer / Light /

@@ -7,11 +7,11 @@
 
 namespace duct::editor {
 
-class EditorSceneEditCoordinator;
+class SceneEditCoordinator;
 
-[[nodiscard]] auto DispatchEditorHierarchyIntents(
-    EditorHierarchyUiState& state, const EditorHierarchyProjection& projection,
-    std::span<const EditorSceneHierarchyIntent> intents, EditorSceneEditCoordinator& sceneEdit,
-    EditorHierarchyCapabilities capabilities = {}) -> Result<void>;
+[[nodiscard]] auto DispatchHierarchyIntents(
+    HierarchyUiState& state, const HierarchyProjection& projection,
+    std::span<const SceneHierarchyIntent> intents, SceneEditCoordinator& sceneEdit,
+    HierarchyCapabilities capabilities = {}) -> Result<void>;
 
 } // namespace duct::editor

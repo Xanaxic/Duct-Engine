@@ -8,54 +8,54 @@
 
 namespace duct::dgui {
 
-struct DguiAuxiliaryHostWindowDesc {
+struct AuxiliaryHostWindowDesc {
     std::string_view stableId;
     std::string_view title;
-    DguiVec2 initialPosition{};
-    DguiVec2 initialSize{};
-    DguiVec2 minimumSize{};
+    Vec2 initialPosition{};
+    Vec2 initialSize{};
+    Vec2 minimumSize{};
     float chromeInset = 0.0F;
 };
 
-struct DguiAuxiliaryHostWindowResult {
+struct AuxiliaryHostWindowResult {
     bool visible = false;
     bool focused = false;
     bool closeRequested = false;
     bool platformWindowReady = false;
-    DguiPlatformViewportId platformViewport;
+    PlatformViewportId platformViewport;
     float dpiScale = 1.0F;
-    DguiRect windowRect{};
-    DguiRect chromeRect{};
-    DguiRect contentRect{};
+    Rect windowRect{};
+    Rect chromeRect{};
+    Rect contentRect{};
 };
 
-[[nodiscard]] auto ValidateDguiAuxiliaryHostWindowDesc(const DguiAuxiliaryHostWindowDesc& desc)
+[[nodiscard]] auto ValidateAuxiliaryHostWindowDesc(const AuxiliaryHostWindowDesc& desc)
     -> Result<void>;
 
-class DguiAuxiliaryHostWindowScope final {
+class AuxiliaryHostWindowScope final {
   public:
-    DguiAuxiliaryHostWindowScope() = default;
-    ~DguiAuxiliaryHostWindowScope();
+    AuxiliaryHostWindowScope() = default;
+    ~AuxiliaryHostWindowScope();
 
-    DguiAuxiliaryHostWindowScope(const DguiAuxiliaryHostWindowScope&) = delete;
-    auto operator=(const DguiAuxiliaryHostWindowScope&) -> DguiAuxiliaryHostWindowScope& = delete;
-    DguiAuxiliaryHostWindowScope(DguiAuxiliaryHostWindowScope&& other) noexcept;
-    auto operator=(DguiAuxiliaryHostWindowScope&& other) noexcept -> DguiAuxiliaryHostWindowScope&;
+    AuxiliaryHostWindowScope(const AuxiliaryHostWindowScope&) = delete;
+    auto operator=(const AuxiliaryHostWindowScope&) -> AuxiliaryHostWindowScope& = delete;
+    AuxiliaryHostWindowScope(AuxiliaryHostWindowScope&& other) noexcept;
+    auto operator=(AuxiliaryHostWindowScope&& other) noexcept -> AuxiliaryHostWindowScope&;
 
-    [[nodiscard]] static auto Begin(const DguiContext& context,
-                                    const DguiAuxiliaryHostWindowDesc& desc)
-        -> Result<DguiAuxiliaryHostWindowScope>;
+    [[nodiscard]] static auto Begin(const Context& context,
+                                    const AuxiliaryHostWindowDesc& desc)
+        -> Result<AuxiliaryHostWindowScope>;
 
     [[nodiscard]] auto IsActive() const noexcept -> bool { return active_; }
-    [[nodiscard]] auto FrameResult() const noexcept -> const DguiAuxiliaryHostWindowResult& {
+    [[nodiscard]] auto FrameResult() const noexcept -> const AuxiliaryHostWindowResult& {
         return result_;
     }
-    [[nodiscard]] auto End() -> Result<DguiAuxiliaryHostWindowResult>;
+    [[nodiscard]] auto End() -> Result<AuxiliaryHostWindowResult>;
 
   private:
-    const DguiContext* context_ = nullptr;
+    const Context* context_ = nullptr;
     std::uint64_t semanticScopeId_ = 0;
-    DguiAuxiliaryHostWindowResult result_{};
+    AuxiliaryHostWindowResult result_{};
     bool active_ = false;
 };
 

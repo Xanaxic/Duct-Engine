@@ -33,33 +33,33 @@ struct Rect {
 };
 
 struct DrawContext {
-    dgui::DguiCanvas& canvas;
-    const dgui::DguiContext& dguiContext;
-    const EditorConsoleDesc& desc;
+    dgui::Canvas& canvas;
+    const dgui::Context& dguiContext;
+    const ConsoleDesc& desc;
     ui_runtime::UiLayoutScale scale;
-    EditorConsoleResult result;
+    ConsoleResult result;
 };
 
 constexpr float kToolbarHeight = 36.0F;
 constexpr float kInputBarHeight = 42.0F;
 constexpr float kEntryHeight = 46.0F;
 
-[[nodiscard]] auto ToRect(const dgui::DguiRect& rect) noexcept -> Rect {
+[[nodiscard]] auto ToRect(const dgui::Rect& rect) noexcept -> Rect {
     return {.x = rect.min.x, .y = rect.min.y, .width = rect.Width(), .height = rect.Height()};
 }
-[[nodiscard]] auto Min(const Rect& rect) noexcept -> dgui::DguiVec2 {
+[[nodiscard]] auto Min(const Rect& rect) noexcept -> dgui::Vec2 {
     return {.x = rect.x, .y = rect.y};
 }
-[[nodiscard]] auto Max(const Rect& rect) noexcept -> dgui::DguiVec2 {
+[[nodiscard]] auto Max(const Rect& rect) noexcept -> dgui::Vec2 {
     return {.x = rect.x + rect.width, .y = rect.y + rect.height};
 }
-[[nodiscard]] auto ToDguiRect(const Rect& rect) noexcept -> dgui::DguiRect {
+[[nodiscard]] auto ToDguiRect(const Rect& rect) noexcept -> dgui::Rect {
     return {.min = Min(rect), .max = Max(rect)};
 }
 [[nodiscard]] auto Scaled(const DrawContext& context, float value) noexcept -> float {
     return value * context.scale.Value();
 }
-[[nodiscard]] auto Contains(const Rect& rect, dgui::DguiVec2 point) noexcept -> bool {
+[[nodiscard]] auto Contains(const Rect& rect, dgui::Vec2 point) noexcept -> bool {
     return point.x >= rect.x && point.x < rect.x + rect.width && point.y >= rect.y &&
            point.y < rect.y + rect.height;
 }
@@ -73,31 +73,31 @@ constexpr float kEntryHeight = 46.0F;
                                   std::tolower(static_cast<unsigned char>(right));
                        }) != value.end();
 }
-[[nodiscard]] auto Fill(DrawContext& context, const Rect& rect, dgui::DguiColor color,
+[[nodiscard]] auto Fill(DrawContext& context, const Rect& rect, dgui::Color color,
                         float rounding = 0.0F) -> Result<void> {
     return context.canvas.AddRectFilled(Min(rect), Max(rect), color, rounding);
 }
-[[nodiscard]] auto Stroke(DrawContext& context, const Rect& rect, dgui::DguiColor color,
+[[nodiscard]] auto Stroke(DrawContext& context, const Rect& rect, dgui::Color color,
                           float rounding = 0.0F) -> Result<void> {
     return context.canvas.AddRect(Min(rect), Max(rect), color, rounding, context.scale.Value());
 }
 [[nodiscard]] auto HorizontalLine(DrawContext& context, float x0, float x1, float y,
-                                  dgui::DguiColor color, float thickness = 1.0F) -> Result<void> {
+                                  dgui::Color color, float thickness = 1.0F) -> Result<void> {
     const float aligned = std::floor(y / context.scale.Value()) * context.scale.Value();
     return context.canvas.AddLine({.x = x0, .y = aligned}, {.x = x1, .y = aligned}, color,
                                   Scaled(context, thickness));
 }
 [[nodiscard]] auto Text(DrawContext& context, const ui_theme::UiFontBinding& font,
-                        dgui::DguiVec2 position, std::string_view value, dgui::DguiColor color,
+                        dgui::Vec2 position, std::string_view value, dgui::Color color,
                         float size) -> Result<void> {
     return context.canvas.AddText(font, Scaled(context, size), position, color, value);
 }
 [[nodiscard]] auto Measure(DrawContext& context, const ui_theme::UiFontBinding& font,
-                           std::string_view value, float size) -> Result<dgui::DguiVec2> {
+                           std::string_view value, float size) -> Result<dgui::Vec2> {
     return context.canvas.MeasureText(font, Scaled(context, size), value);
 }
 [[nodiscard]] auto TextVerticalCenter(DrawContext& context, const Rect& rect,
-                                      std::string_view value, dgui::DguiColor color,
+                                      std::string_view value, dgui::Color color,
                                       float leftInset, float size = 11.0F) -> Result<void> {
     DUCT_TRY_ASSIGN(auto measured, Measure(context, context.desc.fonts.body, value, size));
     return Text(
@@ -110,10 +110,10 @@ constexpr float kEntryHeight = 46.0F;
     return Stroke(context, rect, dgui::WithAlpha(context.desc.style.border, 96),
                   Scaled(context, 2.0F));
 }
-[[nodiscard]] auto ValidateConsoleAction(editor_widgets::DuctActionSemantics semantics,
-                                         editor_widgets::DuctActionRole role, const char* owner)
+[[nodiscard]] auto ValidateConsoleAction(editor_widgets::ActionSemantics semantics,
+                                         editor_widgets::ActionRole role, const char* owner)
     -> Result<void> {
-    if (semantics.role != role || semantics.effect != editor_widgets::DuctActionEffect::Normal) {
+    if (semantics.role != role || semantics.effect != editor_widgets::ActionEffect::Normal) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string(owner) + " has invalid action semantics",
                                  ErrorSubsystem::Editor);
@@ -122,15 +122,15 @@ constexpr float kEntryHeight = 46.0F;
 }
 [[nodiscard]] auto DrawAction(DrawContext& context, std::string_view id, const Rect& rect,
                               std::string_view label, bool active,
-                              editor_widgets::DuctActionSemantics semantics) -> Result<bool> {
-    DUCT_TRY(ValidateConsoleAction(semantics, editor_widgets::DuctActionRole::Utility,
+                              editor_widgets::ActionSemantics semantics) -> Result<bool> {
+    DUCT_TRY(ValidateConsoleAction(semantics, editor_widgets::ActionRole::Utility,
                                    "Console toolbar"));
-    DUCT_TRY_ASSIGN(auto drawn, editor_widgets::DuctButton(
+    DUCT_TRY_ASSIGN(auto drawn, editor_widgets::Button(
                                     context.dguiContext, context.canvas,
                                     {
                                         .id = {.value = id},
                                         .rect = ToDguiRect(rect),
-                                        .kind = editor_widgets::DuctButtonKind::ConsoleToolbar,
+                                        .kind = editor_widgets::ButtonKind::ConsoleToolbar,
                                         .semantics = semantics,
                                         .label = label,
                                         .fontRole = ui_theme::UiFontRole::Body,
@@ -144,13 +144,13 @@ constexpr float kEntryHeight = 46.0F;
 [[nodiscard]] auto DrawTextInput(DrawContext& context, std::string_view id, const Rect& rect,
                                  std::string_view placeholder, std::string_view value,
                                  float leftPadding)
-    -> Result<std::pair<std::string, dgui::DguiTextInputResult>> {
+    -> Result<std::pair<std::string, dgui::TextInputResult>> {
     DUCT_TRY(dgui::SetCursorScreenPosition(context.dguiContext, Min(rect)));
     DUCT_TRY_ASSIGN(
         auto style,
-        dgui::DguiStyleScope::Begin(
+        dgui::StyleScope::Begin(
             context.dguiContext,
-            {.preset = dgui::DguiStylePreset::TransparentInput,
+            {.preset = dgui::StylePreset::TransparentInput,
              .padding = {.x = Scaled(context, leftPadding),
                          .y = std::max(0.0F,
                                        std::floor((rect.height - Scaled(context, 11.0F)) * 0.5F))},
@@ -164,11 +164,11 @@ constexpr float kEntryHeight = 46.0F;
                                                        .font = context.desc.fonts.body,
                                                        .width = rect.width});
     if (input.IsErr()) {
-        return Result<std::pair<std::string, dgui::DguiTextInputResult>>::Err(
+        return Result<std::pair<std::string, dgui::TextInputResult>>::Err(
             std::move(input).TakeError());
     }
     DUCT_TRY(style.End());
-    return Result<std::pair<std::string, dgui::DguiTextInputResult>>::Ok(
+    return Result<std::pair<std::string, dgui::TextInputResult>>::Ok(
         {std::move(edited), input.Unwrap()});
 }
 
@@ -178,7 +178,7 @@ constexpr float kEntryHeight = 46.0F;
 
 } // namespace
 
-auto ValidateEditorConsoleModel(const EditorConsoleModel& model) -> Result<void> {
+auto ValidateConsoleModel(const ConsoleModel& model) -> Result<void> {
     if (model.contexts.empty() || !std::isfinite(model.scroll) || model.scroll < 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData, "Console model is incomplete",
                                  ErrorSubsystem::Editor);
@@ -223,13 +223,13 @@ auto ValidateEditorConsoleModel(const EditorConsoleModel& model) -> Result<void>
     return Result<void>::Ok();
 }
 
-auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiContext,
-                       const EditorConsoleDesc& desc) -> Result<EditorConsoleResult> {
+auto DrawConsole(dgui::Canvas& canvas, const dgui::Context& dguiContext,
+                       const ConsoleDesc& desc) -> Result<ConsoleResult> {
     DUCT_TRY_ASSIGN(auto layoutScale, dguiContext.LayoutScale());
     const float scale = layoutScale.Value();
-    DUCT_TRY(ValidateEditorSurfaceAvailability(desc.availability));
-    if (desc.availability.state == EditorSurfaceAvailabilityState::Unavailable) {
-        DUCT_TRY(DrawEditorUnavailableSurface(canvas, {.rect = desc.rect,
+    DUCT_TRY(ValidateSurfaceAvailability(desc.availability));
+    if (desc.availability.state == SurfaceAvailabilityState::Unavailable) {
+        DUCT_TRY(DrawUnavailableSurface(canvas, {.rect = desc.rect,
                                                        .availability = desc.availability,
                                                        .titleFont = desc.fonts.body,
                                                        .bodyFont = desc.fonts.annotation,
@@ -237,17 +237,17 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
                                                        .titleColor = desc.style.text,
                                                        .reasonColor = desc.style.textMuted,
                                                        .uiScale = layoutScale}));
-        return Result<EditorConsoleResult>::Ok(EditorConsoleResult{});
+        return Result<ConsoleResult>::Ok(ConsoleResult{});
     }
-    DUCT_TRY(ValidateEditorConsoleModel(desc.model));
+    DUCT_TRY(ValidateConsoleModel(desc.model));
     if (!IsValidFont(desc.fonts.body) || !IsValidFont(desc.fonts.annotation)) {
-        return Result<EditorConsoleResult>::Err(
+        return Result<ConsoleResult>::Err(
             ErrorCode::InvalidData, "Console surface requires valid geometry, fonts, and scale",
             ErrorSubsystem::Editor);
     }
     if (desc.rect.Width() <= 0.0F ||
         desc.rect.Height() <= (kToolbarHeight + kInputBarHeight) * scale) {
-        return Result<EditorConsoleResult>::Ok(EditorConsoleResult{});
+        return Result<ConsoleResult>::Ok(ConsoleResult{});
     }
 
     DrawContext context{
@@ -257,10 +257,10 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
         .scale = layoutScale,
         .result = {},
     };
-    constexpr editor_widgets::DuctActionSemantics kUtilityAction{
-        .role = editor_widgets::DuctActionRole::Utility};
-    constexpr editor_widgets::DuctActionSemantics kExecuteAction{
-        .role = editor_widgets::DuctActionRole::Primary};
+    constexpr editor_widgets::ActionSemantics kUtilityAction{
+        .role = editor_widgets::ActionRole::Utility};
+    constexpr editor_widgets::ActionSemantics kExecuteAction{
+        .role = editor_widgets::ActionRole::Primary};
     const Rect surface = ToRect(desc.rect);
     const Rect toolbar{surface.x, surface.y, surface.width, Scaled(context, kToolbarHeight)};
     const Rect inputBar{surface.x, surface.y + surface.height - Scaled(context, kInputBarHeight),
@@ -268,26 +268,26 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
     const Rect transcript{surface.x, toolbar.y + toolbar.height, surface.width,
                           inputBar.y - (toolbar.y + toolbar.height)};
     auto toolbarChrome =
-        editor_widgets::DuctToolbar(dguiContext, canvas,
+        editor_widgets::Toolbar(dguiContext, canvas,
                                     {.id = {.value = "editor.console.toolbar"},
                                      .rect = ToDguiRect(toolbar),
-                                     .kind = editor_widgets::DuctToolbarKind::Console,
+                                     .kind = editor_widgets::ToolbarKind::Console,
                                      .scale = layoutScale});
     if (toolbarChrome.IsErr()) {
-        return Result<EditorConsoleResult>::Err(std::move(toolbarChrome).TakeError());
+        return Result<ConsoleResult>::Err(std::move(toolbarChrome).TakeError());
     }
 
     float x = toolbar.x + Scaled(context, 7.0F);
     const Rect contextButton{x, toolbar.y + Scaled(context, 5.0F), Scaled(context, 126.0F),
                              Scaled(context, 26.0F)};
-    std::vector<editor_widgets::DuctSelectOptionDesc> contextOptions;
+    std::vector<editor_widgets::SelectOptionDesc> contextOptions;
     contextOptions.reserve(desc.model.contexts.size());
     for (const auto& option : desc.model.contexts) {
         contextOptions.push_back({.id = {.value = option.stableId}, .label = option.label});
     }
     DUCT_TRY_ASSIGN(
         auto contextSelection,
-        editor_widgets::DuctSelect(dguiContext, canvas,
+        editor_widgets::Select(dguiContext, canvas,
                                    {.id = {.value = "editor.console.context"},
                                     .rect = ToDguiRect(contextButton),
                                     .options = contextOptions,
@@ -295,7 +295,7 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
                                     .fontRole = ui_theme::UiFontRole::Body,
                                     .disabled = !desc.interactionEnabled}));
     if (contextSelection.committedOption.has_value()) {
-        context.result.intents.emplace_back(EditorSetConsoleContextIntent{
+        context.result.intents.emplace_back(SetConsoleContextIntent{
             .stableId = std::string(contextSelection.committedOption->value)});
     }
     x += contextButton.width + Scaled(context, 7.0F);
@@ -305,7 +305,7 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
                                             Scaled(context, 48.0F), Scaled(context, 26.0F)},
                                            "Clear", false, kUtilityAction));
     if (clear) {
-        context.result.intents.emplace_back(EditorClearConsoleIntent{});
+        context.result.intents.emplace_back(ClearConsoleIntent{});
     }
     x += Scaled(context, 51.0F);
     DUCT_TRY_ASSIGN(bool pause, DrawAction(context, "editor.console.pause",
@@ -314,7 +314,7 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
                                            "Pause", desc.model.paused, kUtilityAction));
     if (pause) {
         context.result.intents.emplace_back(
-            EditorSetConsolePausedIntent{.paused = !desc.model.paused});
+            SetConsolePausedIntent{.paused = !desc.model.paused});
     }
     x += Scaled(context, 55.0F);
     DUCT_TRY_ASSIGN(bool wrap, DrawAction(context, "editor.console.wrap",
@@ -322,7 +322,7 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
                                            Scaled(context, 48.0F), Scaled(context, 26.0F)},
                                           "Wrap", desc.model.wrap, kUtilityAction));
     if (wrap) {
-        context.result.intents.emplace_back(EditorSetConsoleWrapIntent{.wrap = !desc.model.wrap});
+        context.result.intents.emplace_back(SetConsoleWrapIntent{.wrap = !desc.model.wrap});
     }
     x += Scaled(context, 51.0F);
     DUCT_TRY_ASSIGN(bool history, DrawAction(context, "editor.console.history",
@@ -330,25 +330,25 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
                                               Scaled(context, 62.0F), Scaled(context, 26.0F)},
                                              "History", false, kUtilityAction));
     if (history) {
-        context.result.intents.emplace_back(EditorRequestConsoleHistoryIntent{.direction = -1});
+        context.result.intents.emplace_back(RequestConsoleHistoryIntent{.direction = -1});
     }
 
     const Rect search{toolbar.x + toolbar.width - Scaled(context, 218.0F),
                       toolbar.y + Scaled(context, 6.0F), Scaled(context, 208.0F),
                       Scaled(context, 24.0F)};
     std::string searchValue{desc.model.search};
-    DUCT_TRY_ASSIGN(auto searchField, editor_widgets::DuctSearchField(
+    DUCT_TRY_ASSIGN(auto searchField, editor_widgets::SearchField(
                                           context.dguiContext, canvas,
                                           {.id = {.value = "editor.console.search"},
                                            .rect = ToDguiRect(search),
-                                           .kind = editor_widgets::DuctSearchFieldKind::WorkTray,
+                                           .kind = editor_widgets::SearchFieldKind::WorkTray,
                                            .placeholder = "Search console...",
                                            .value = &searchValue,
                                            .font = ui_theme::UiFontRole::Body,
                                            .scale = layoutScale}));
     if (desc.interactionEnabled && searchField.input.edited && searchValue != desc.model.search) {
         context.result.intents.emplace_back(
-            EditorSetConsoleSearchIntent{.search = std::move(searchValue)});
+            SetConsoleSearchIntent{.search = std::move(searchValue)});
     }
 
     DUCT_TRY(Fill(context, transcript, desc.style.canvas));
@@ -356,7 +356,7 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
     DUCT_TRY(HorizontalLine(context, inputBar.x, inputBar.x + inputBar.width, inputBar.y,
                             dgui::WithAlpha(desc.style.divider, 150)));
 
-    std::vector<const EditorConsoleTranscriptEntryModel*> visible;
+    std::vector<const ConsoleTranscriptEntryModel*> visible;
     for (const auto& entry : desc.model.transcript) {
         if (ContainsCaseInsensitive(entry.command, desc.model.search) ||
             ContainsCaseInsensitive(entry.response, desc.model.search) ||
@@ -366,7 +366,7 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
     }
     const float contentHeight =
         visible.empty() ? 0.0F : Scaled(context, 5.0F + kEntryHeight * visible.size());
-    DUCT_TRY_ASSIGN(auto scrollMetrics, ComputeEditorWorkTrayScrollMetrics(
+    DUCT_TRY_ASSIGN(auto scrollMetrics, ComputeWorkTrayScrollMetrics(
                                             transcript.height, contentHeight, layoutScale));
     const bool overflow = scrollMetrics.visible;
     const float gutterWidth = scrollMetrics.gutterWidth;
@@ -376,7 +376,7 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
         desc.input.scrollDelta.y != 0.0F) {
         const float next =
             std::clamp(scroll - desc.input.scrollDelta.y * Scaled(context, 36.0F), 0.0F, maxScroll);
-        context.result.intents.emplace_back(EditorSetConsoleScrollIntent{.offset = next / scale});
+        context.result.intents.emplace_back(SetConsoleScrollIntent{.offset = next / scale});
     }
     DUCT_TRY_ASSIGN(auto clip,
                     canvas.BeginClipScope({.min = Min(transcript), .max = Max(transcript)}));
@@ -389,11 +389,11 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
         if (row.y + row.height >= transcript.y && row.y <= transcript.y + transcript.height) {
             const std::string rowId = "editor.console.transcript." + std::string(entry.stableId);
             DUCT_TRY_ASSIGN(auto rowChrome,
-                            editor_widgets::DuctRow(dguiContext, canvas,
+                            editor_widgets::Row(dguiContext, canvas,
                                                     {.id = {.value = rowId},
                                                      .rect = ToDguiRect(row),
                                                      .primaryActionRect = ToDguiRect(row),
-                                                     .kind = editor_widgets::DuctRowKind::Log,
+                                                     .kind = editor_widgets::RowKind::Log,
                                                      .disabled = true,
                                                      .alternate = index % 2 == 1,
                                                      .alternateFillAlpha = 90,
@@ -430,12 +430,12 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
     DUCT_TRY(clip.End());
     if (overflow) {
         DUCT_TRY_ASSIGN(auto scrollbar,
-                        editor_widgets::DuctScrollbar(
+                        editor_widgets::Scrollbar(
                             dguiContext, canvas,
                             {.id = {.value = "editor.console.scrollbar"},
                              .rect = ToDguiRect({transcript.x + transcript.width - gutterWidth,
                                                  transcript.y, gutterWidth, transcript.height}),
-                             .kind = editor_widgets::DuctScrollbarKind::WorkTray,
+                             .kind = editor_widgets::ScrollbarKind::WorkTray,
                              .contentHeight = contentHeight,
                              .offset = scroll,
                              .dragDeltaY = desc.input.pointerDelta.y,
@@ -443,7 +443,7 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
                              .interactionEnabled = desc.interactionEnabled}));
         if (scrollbar.offsetChanged) {
             context.result.intents.emplace_back(
-                EditorSetConsoleScrollIntent{.offset = scrollbar.offset / scale});
+                SetConsoleScrollIntent{.offset = scrollbar.offset / scale});
         }
     }
 
@@ -460,39 +460,39 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
     if (desc.interactionEnabled && commandInput.second.edited &&
         commandInput.first != desc.model.draft) {
         context.result.intents.emplace_back(
-            EditorSetConsoleDraftIntent{.draft = std::move(commandInput.first)});
+            SetConsoleDraftIntent{.draft = std::move(commandInput.first)});
     }
     const bool commandFocused = commandInput.second.focused || commandInput.second.active;
     if (desc.interactionEnabled && commandFocused) {
-        DUCT_TRY_ASSIGN(auto enter, dgui::KeyPressed(dguiContext, dgui::DguiKey::Enter, false));
-        DUCT_TRY_ASSIGN(auto tab, dgui::KeyPressed(dguiContext, dgui::DguiKey::Tab, false));
-        DUCT_TRY_ASSIGN(auto up, dgui::KeyPressed(dguiContext, dgui::DguiKey::UpArrow));
-        DUCT_TRY_ASSIGN(auto down, dgui::KeyPressed(dguiContext, dgui::DguiKey::DownArrow));
+        DUCT_TRY_ASSIGN(auto enter, dgui::KeyPressed(dguiContext, dgui::Key::Enter, false));
+        DUCT_TRY_ASSIGN(auto tab, dgui::KeyPressed(dguiContext, dgui::Key::Tab, false));
+        DUCT_TRY_ASSIGN(auto up, dgui::KeyPressed(dguiContext, dgui::Key::UpArrow));
+        DUCT_TRY_ASSIGN(auto down, dgui::KeyPressed(dguiContext, dgui::Key::DownArrow));
         if (tab.pressed) {
-            context.result.intents.emplace_back(EditorRequestConsoleCompletionIntent{});
+            context.result.intents.emplace_back(RequestConsoleCompletionIntent{});
         }
         if (up.pressed) {
-            context.result.intents.emplace_back(EditorRequestConsoleHistoryIntent{.direction = -1});
+            context.result.intents.emplace_back(RequestConsoleHistoryIntent{.direction = -1});
         }
         if (down.pressed) {
-            context.result.intents.emplace_back(EditorRequestConsoleHistoryIntent{.direction = 1});
+            context.result.intents.emplace_back(RequestConsoleHistoryIntent{.direction = 1});
         }
         if (enter.pressed) {
-            context.result.intents.emplace_back(EditorExecuteConsoleCommandIntent{});
+            context.result.intents.emplace_back(ExecuteConsoleCommandIntent{});
         }
     }
     const Rect execute{inputBar.x + inputBar.width - Scaled(context, 92.0F),
                        inputBar.y + Scaled(context, 8.0F), Scaled(context, 84.0F),
                        Scaled(context, 27.0F)};
-    DUCT_TRY(ValidateConsoleAction(kExecuteAction, editor_widgets::DuctActionRole::Primary,
+    DUCT_TRY(ValidateConsoleAction(kExecuteAction, editor_widgets::ActionRole::Primary,
                                    "Console Execute"));
     DUCT_TRY_ASSIGN(
         auto executeButton,
-        editor_widgets::DuctButton(dguiContext, canvas,
+        editor_widgets::Button(dguiContext, canvas,
                                    {
                                        .id = {.value = "editor.console.execute"},
                                        .rect = ToDguiRect(execute),
-                                       .kind = editor_widgets::DuctButtonKind::ConsoleToolbar,
+                                       .kind = editor_widgets::ButtonKind::ConsoleToolbar,
                                        .semantics = kExecuteAction,
                                        .label = "Execute",
                                        .fontRole = ui_theme::UiFontRole::Body,
@@ -501,9 +501,9 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
                                        .scale = layoutScale,
                                    }));
     if (executeButton.clicked) {
-        context.result.intents.emplace_back(EditorExecuteConsoleCommandIntent{});
+        context.result.intents.emplace_back(ExecuteConsoleCommandIntent{});
     }
-    return Result<EditorConsoleResult>::Ok(std::move(context.result));
+    return Result<ConsoleResult>::Ok(std::move(context.result));
 }
 
 } // namespace duct::editor

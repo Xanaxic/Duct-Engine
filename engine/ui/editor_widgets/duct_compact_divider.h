@@ -8,30 +8,30 @@
 
 namespace duct::editor_widgets {
 
-enum class DuctCompactDividerOrientation : std::uint8_t {
+enum class CompactDividerOrientation : std::uint8_t {
     Horizontal,
     Vertical,
 };
 
-struct DuctCompactDividerDesc {
-    DuctCompactDividerOrientation orientation = DuctCompactDividerOrientation::Horizontal;
+struct CompactDividerDesc {
+    CompactDividerOrientation orientation = CompactDividerOrientation::Horizontal;
     float position = 0.0F;
     float start = 0.0F;
     float end = 0.0F;
-    dgui::DguiColor baseColor = 0;
+    dgui::Color baseColor = 0;
 };
 
-struct DuctCompactDividerBand {
-    dgui::DguiRect rect{};
-    dgui::DguiColor color = 0;
+struct CompactDividerBand {
+    dgui::Rect rect{};
+    dgui::Color color = 0;
 };
 
-using DuctCompactDividerBands = std::array<DuctCompactDividerBand, 4>;
+using CompactDividerBands = std::array<CompactDividerBand, 4>;
 
-[[nodiscard]] auto BuildDuctCompactDividerBands(const DuctCompactDividerDesc& desc)
-    -> Result<DuctCompactDividerBands>;
+[[nodiscard]] auto BuildCompactDividerBands(const CompactDividerDesc& desc)
+    -> Result<CompactDividerBands>;
 
-[[nodiscard]] auto DrawDuctCompactDivider(dgui::DguiCanvas& canvas,
-                                          const DuctCompactDividerDesc& desc) -> Result<void>;
+[[nodiscard]] auto DrawCompactDivider(dgui::Canvas& canvas,
+                                          const CompactDividerDesc& desc) -> Result<void>;
 
 } // namespace duct::editor_widgets

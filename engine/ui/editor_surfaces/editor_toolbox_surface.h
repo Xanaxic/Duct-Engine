@@ -16,86 +16,86 @@
 
 namespace duct::editor {
 
-struct EditorToolboxMetrics {
+struct ToolboxMetrics {
     float toolRailWidth = 40.0F;
     float paneGap = 0.0F;
     float minimumContextDeckWidth = 100.0F;
     float contextDeckHeaderHeight = 28.0F;
 };
 
-struct EditorToolboxModel {
-    EditorSceneTool selectedTool = EditorSceneTool::Select;
+struct ToolboxModel {
+    SceneTool selectedTool = SceneTool::Select;
     bool contextDeckOpen = true;
-    std::array<bool, kEditorSceneToolCount> toolEnabled{true, true, true, true, true, true, true};
+    std::array<bool, kSceneToolCount> toolEnabled{true, true, true, true, true, true, true};
     bool contextDeckControlsEnabled = true;
-    std::array<EditorSceneContextDeckModel, kEditorSceneToolCount> contextDecks{};
+    std::array<SceneContextDeckModel, kSceneToolCount> contextDecks{};
 };
 
-struct EditorToolboxFonts {
+struct ToolboxFonts {
     ui_theme::UiFontBinding panelTitle{};
     ui_theme::UiFontBinding deckSectionTitle{};
     ui_theme::UiFontBinding body{};
     ui_theme::UiFontBinding annotation{};
 };
 
-struct EditorToolboxToolRailStyle {
-    dgui::DguiColor surface = 0;
-    dgui::DguiColor selectedSurface = 0;
-    dgui::DguiColor accent = 0;
-    dgui::DguiColor primaryText = 0;
-    dgui::DguiColor secondaryText = 0;
-    dgui::DguiColor mutedText = 0;
-    dgui::DguiColor tooltipSurface = 0;
-    dgui::DguiColor tooltipBorder = 0;
-    dgui::DguiColor tooltipShortcut = 0;
+struct ToolboxToolRailStyle {
+    dgui::Color surface = 0;
+    dgui::Color selectedSurface = 0;
+    dgui::Color accent = 0;
+    dgui::Color primaryText = 0;
+    dgui::Color secondaryText = 0;
+    dgui::Color mutedText = 0;
+    dgui::Color tooltipSurface = 0;
+    dgui::Color tooltipBorder = 0;
+    dgui::Color tooltipShortcut = 0;
 };
 
-struct EditorToolboxStyle {
-    EditorToolboxToolRailStyle toolRail{};
-    EditorSceneContextDeckStyle contextDeck{};
+struct ToolboxStyle {
+    ToolboxToolRailStyle toolRail{};
+    SceneContextDeckStyle contextDeck{};
 };
 
-struct EditorToolboxSurfaceDesc {
-    dgui::DguiRect contentRect{};
-    EditorToolboxMetrics metrics{};
-    EditorToolboxModel model{};
-    EditorToolboxFonts fonts{};
-    EditorToolboxStyle style{};
-    dgui::DguiInputState input{};
+struct ToolboxSurfaceDesc {
+    dgui::Rect contentRect{};
+    ToolboxMetrics metrics{};
+    ToolboxModel model{};
+    ToolboxFonts fonts{};
+    ToolboxStyle style{};
+    dgui::InputState input{};
     ui_runtime::UiLayoutScale uiScale;
     float toolRailScrollOffset = 0.0F;
     bool interactionEnabled = true;
 };
 
-struct EditorSelectToolboxToolIntent {
-    EditorSceneTool tool = EditorSceneTool::Select;
+struct SelectToolboxToolIntent {
+    SceneTool tool = SceneTool::Select;
 };
 
-struct EditorSetToolboxContextDeckOpenIntent {
+struct SetToolboxContextDeckOpenIntent {
     bool open = true;
 };
 
-using EditorToolboxIntent =
-    std::variant<EditorSelectToolboxToolIntent, EditorSetToolboxContextDeckOpenIntent,
-                 EditorSceneContextDeckIntent>;
+using ToolboxIntent =
+    std::variant<SelectToolboxToolIntent, SetToolboxContextDeckOpenIntent,
+                 SceneContextDeckIntent>;
 
-struct EditorToolboxSurfaceResult {
-    std::vector<EditorToolboxIntent> intents;
+struct ToolboxSurfaceResult {
+    std::vector<ToolboxIntent> intents;
     float nextToolRailScrollOffset = 0.0F;
     // Tool that owns the Deck intents emitted this frame (the actually drawn deck). Nullopt
     // when the deck was closed or not materialized, so any Deck intent alongside it is invalid.
-    std::optional<EditorSceneTool> contextDeckTool{std::nullopt};
+    std::optional<SceneTool> contextDeckTool{std::nullopt};
 };
 
-[[nodiscard]] auto EditorToolboxToolLabel(EditorSceneTool tool) -> Result<std::string_view>;
-[[nodiscard]] auto EditorToolboxToolRailRect(const EditorToolboxSurfaceDesc& desc) noexcept
-    -> dgui::DguiRect;
-[[nodiscard]] auto EditorToolboxContextDeckRect(const EditorToolboxSurfaceDesc& desc) noexcept
-    -> dgui::DguiRect;
-[[nodiscard]] auto ValidateEditorToolbox(const EditorToolboxSurfaceDesc& desc) -> Result<void>;
-[[nodiscard]] auto DrawEditorToolbox(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroundCanvas,
-                                     const dgui::DguiContext& dguiContext,
-                                     const EditorToolboxSurfaceDesc& desc)
-    -> Result<EditorToolboxSurfaceResult>;
+[[nodiscard]] auto ToolboxToolLabel(SceneTool tool) -> Result<std::string_view>;
+[[nodiscard]] auto ToolboxToolRailRect(const ToolboxSurfaceDesc& desc) noexcept
+    -> dgui::Rect;
+[[nodiscard]] auto ToolboxContextDeckRect(const ToolboxSurfaceDesc& desc) noexcept
+    -> dgui::Rect;
+[[nodiscard]] auto ValidateToolbox(const ToolboxSurfaceDesc& desc) -> Result<void>;
+[[nodiscard]] auto DrawToolbox(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
+                                     const dgui::Context& dguiContext,
+                                     const ToolboxSurfaceDesc& desc)
+    -> Result<ToolboxSurfaceResult>;
 
 } // namespace duct::editor

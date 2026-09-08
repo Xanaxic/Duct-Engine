@@ -7,16 +7,16 @@ namespace {
 using namespace duct;
 using namespace duct::editor_framework;
 
-class RecordingCommandHandler final : public IEditorCommandHandler {
+class RecordingCommandHandler final : public ICommandHandler {
   public:
     explicit RecordingCommandHandler(bool executable) : executable_(executable) {}
 
-    [[nodiscard]] auto CanExecute(const EditorCommandInvokeContext&) const
+    [[nodiscard]] auto CanExecute(const CommandInvokeContext&) const
         -> Result<bool> override {
         return Result<bool>::Ok(executable_);
     }
 
-    [[nodiscard]] auto Execute(EditorCommandInvokeContext&) -> Result<void> override {
+    [[nodiscard]] auto Execute(CommandInvokeContext&) -> Result<void> override {
         ++executeCount;
         return Result<void>::Ok();
     }
@@ -28,7 +28,7 @@ class RecordingCommandHandler final : public IEditorCommandHandler {
 };
 
 TEST(EditorCommandRegistry, FindsCommandByDefaultActionName) {
-    EditorCommandRegistry registry;
+    CommandRegistry registry;
     auto handler = std::make_unique<RecordingCommandHandler>(true);
     auto registered = registry.Register({.stableName = "duct.command.test.save",
                                          .displayName = "Save",
@@ -43,7 +43,7 @@ TEST(EditorCommandRegistry, FindsCommandByDefaultActionName) {
 }
 
 TEST(EditorCommandRegistry, RejectsDuplicateNonEmptyDefaultActionName) {
-    EditorCommandRegistry registry;
+    CommandRegistry registry;
     ASSERT_TRUE(registry
                     .Register({.stableName = "duct.command.test.first",
                                .displayName = "First",
@@ -59,7 +59,7 @@ TEST(EditorCommandRegistry, RejectsDuplicateNonEmptyDefaultActionName) {
 }
 
 TEST(EditorCommandRegistry, DelegatesCommandAvailabilityToHandler) {
-    EditorCommandRegistry registry;
+    CommandRegistry registry;
     auto handler = std::make_unique<RecordingCommandHandler>(false);
     auto registered = registry.Register({.stableName = "duct.command.test.disabled",
                                          .displayName = "Disabled",
@@ -67,7 +67,7 @@ TEST(EditorCommandRegistry, DelegatesCommandAvailabilityToHandler) {
                                         std::move(handler));
     ASSERT_TRUE(registered.IsOk());
 
-    const EditorCommandInvokeContext context{};
+    const CommandInvokeContext context{};
     auto canExecute = registry.CanExecute(registered.Unwrap(), context);
     ASSERT_TRUE(canExecute.IsOk());
     EXPECT_FALSE(canExecute.Unwrap());

@@ -16,17 +16,17 @@
 
 namespace duct::editor {
 
-enum class EditorCoordinateSpace : std::uint8_t {
+enum class CoordinateSpace : std::uint8_t {
     World,
     Local,
 };
 
-enum class EditorPivotMode : std::uint8_t {
+enum class PivotMode : std::uint8_t {
     Pivot,
     Center,
 };
 
-enum class EditorSceneContextOption : std::uint8_t {
+enum class SceneContextOption : std::uint8_t {
     GridSnap,
     AngleSnap,
     VertexSnap,
@@ -34,29 +34,29 @@ enum class EditorSceneContextOption : std::uint8_t {
     LockSelection,
 };
 
-struct EditorContextToolbarFonts {
+struct ContextToolbarFonts {
     ui_theme::UiFontBinding body{};
     ui_theme::UiFontBinding annotation{};
 };
 
-struct EditorContextToolbarStyle {
-    dgui::DguiColor background = 0;
-    dgui::DguiColor dividerBase = 0;
-    dgui::DguiColor raised = 0;
-    dgui::DguiColor raisedHover = 0;
-    dgui::DguiColor inset = 0;
-    dgui::DguiColor border = 0;
-    dgui::DguiColor text = 0;
-    dgui::DguiColor textSecondary = 0;
-    dgui::DguiColor textMuted = 0;
-    dgui::DguiColor accent = 0;
-    dgui::DguiColor surfaceSelected = 0;
+struct ContextToolbarStyle {
+    dgui::Color background = 0;
+    dgui::Color dividerBase = 0;
+    dgui::Color raised = 0;
+    dgui::Color raisedHover = 0;
+    dgui::Color inset = 0;
+    dgui::Color border = 0;
+    dgui::Color text = 0;
+    dgui::Color textSecondary = 0;
+    dgui::Color textMuted = 0;
+    dgui::Color accent = 0;
+    dgui::Color surfaceSelected = 0;
 };
 
-struct EditorSceneContextToolbarModel {
-    EditorSceneTool selectedTool = EditorSceneTool::Select;
-    EditorCoordinateSpace coordinateSpace = EditorCoordinateSpace::World;
-    EditorPivotMode pivotMode = EditorPivotMode::Pivot;
+struct SceneContextToolbarModel {
+    SceneTool selectedTool = SceneTool::Select;
+    CoordinateSpace coordinateSpace = CoordinateSpace::World;
+    PivotMode pivotMode = PivotMode::Pivot;
     std::size_t gridSizeIndex = 1;
     std::size_t angleStepIndex = 3;
     bool objectModeActive = true;
@@ -73,70 +73,70 @@ struct EditorSceneContextToolbarModel {
     std::array<bool, 5> optionEnabled{true, true, true, true, true};
 };
 
-struct EditorSceneContextToolbarDesc {
-    dgui::DguiRect rect{};
-    EditorSceneContextToolbarModel model{};
-    EditorContextToolbarFonts fonts{};
-    EditorContextToolbarStyle style{};
+struct SceneContextToolbarDesc {
+    dgui::Rect rect{};
+    SceneContextToolbarModel model{};
+    ContextToolbarFonts fonts{};
+    ContextToolbarStyle style{};
     ui_runtime::UiLayoutScale uiScale;
     bool interactionEnabled = true;
 };
 
-struct EditorPageContextToolbarDesc {
-    dgui::DguiRect rect{};
-    EditorWorkspacePage page = EditorWorkspacePage::Materials;
+struct PageContextToolbarDesc {
+    dgui::Rect rect{};
+    WorkspacePage page = WorkspacePage::Materials;
     std::size_t activeMode = 0;
     std::string_view status{};
-    EditorContextToolbarFonts fonts{};
-    EditorContextToolbarStyle style{};
+    ContextToolbarFonts fonts{};
+    ContextToolbarStyle style{};
     ui_runtime::UiLayoutScale uiScale;
     bool interactionEnabled = true;
 };
 
-struct EditorActivateObjectModeIntent {};
+struct ActivateObjectModeIntent {};
 
-struct EditorSelectCoordinateSpaceIntent {
-    EditorCoordinateSpace space = EditorCoordinateSpace::World;
+struct SelectCoordinateSpaceIntent {
+    CoordinateSpace space = CoordinateSpace::World;
 };
 
-struct EditorSelectPivotModeIntent {
-    EditorPivotMode mode = EditorPivotMode::Pivot;
+struct SelectPivotModeIntent {
+    PivotMode mode = PivotMode::Pivot;
 };
 
-struct EditorSetGridSizeIntent {
+struct SetGridSizeIntent {
     std::size_t index = 0;
 };
 
-struct EditorSetAngleStepIntent {
+struct SetAngleStepIntent {
     std::size_t index = 0;
 };
 
-struct EditorToggleSceneContextOptionIntent {
-    EditorSceneContextOption option = EditorSceneContextOption::GridSnap;
+struct ToggleSceneContextOptionIntent {
+    SceneContextOption option = SceneContextOption::GridSnap;
 };
 
-struct EditorSelectPageModeIntent {
-    EditorWorkspacePage page = EditorWorkspacePage::Materials;
+struct SelectPageModeIntent {
+    WorkspacePage page = WorkspacePage::Materials;
     std::size_t index = 0;
 };
 
-using EditorContextToolbarIntent =
-    std::variant<EditorActivateObjectModeIntent, EditorSelectCoordinateSpaceIntent,
-                 EditorSelectPivotModeIntent, EditorSetGridSizeIntent, EditorSetAngleStepIntent,
-                 EditorToggleSceneContextOptionIntent, EditorSelectPageModeIntent>;
+using ContextToolbarIntent =
+    std::variant<ActivateObjectModeIntent, SelectCoordinateSpaceIntent,
+                 SelectPivotModeIntent, SetGridSizeIntent, SetAngleStepIntent,
+                 ToggleSceneContextOptionIntent, SelectPageModeIntent>;
 
-struct EditorContextToolbarResult {
-    std::vector<EditorContextToolbarIntent> intents;
+struct ContextToolbarResult {
+    std::vector<ContextToolbarIntent> intents;
 };
 
-[[nodiscard]] auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas,
-                                                 const dgui::DguiContext& dguiContext,
-                                                 const EditorSceneContextToolbarDesc& desc)
-    -> Result<EditorContextToolbarResult>;
+[[nodiscard]] auto DrawSceneContextToolbar(dgui::Canvas& canvas,
+                                                 const dgui::Context& dguiContext,
+                                                 const SceneContextToolbarDesc& desc)
+    -> Result<ContextToolbarResult>;
 
-[[nodiscard]] auto DrawEditorPageContextToolbar(dgui::DguiCanvas& canvas,
-                                                const dgui::DguiContext& dguiContext,
-                                                const EditorPageContextToolbarDesc& desc)
-    -> Result<EditorContextToolbarResult>;
+[[nodiscard]] auto DrawPageContextToolbar(dgui::Canvas& canvas,
+                                                const dgui::Context& dguiContext,
+                                                const PageContextToolbarDesc& desc)
+    -> Result<ContextToolbarResult>;
 
 } // namespace duct::editor

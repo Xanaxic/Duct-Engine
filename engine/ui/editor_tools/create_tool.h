@@ -1,19 +1,19 @@
 #pragma once
 
 // CreateTool is the no-gizmo viewport placement tool. Viewport LMB placement is
-// owned by EditorSceneEditCoordinator::PlaceBox after overlay tick; this tool
+// owned by SceneEditCoordinator::PlaceBox after overlay tick; this tool
 // only participates in activation.
 
 #include "engine/ui/editor_tools/editor_tool.h"
 
 namespace duct::editor {
 
-class CreateTool final : public IEditorTool {
+class CreateTool final : public ITool {
   public:
     CreateTool() = default;
     ~CreateTool() override = default;
 
-    [[nodiscard]] auto Tick(const EditorToolFrameDesc& /*desc*/) -> Result<void> override {
+    [[nodiscard]] auto Tick(const ToolFrameDesc& /*desc*/) -> Result<void> override {
         return Result<void>::Ok();
     }
 

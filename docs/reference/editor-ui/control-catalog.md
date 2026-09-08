@@ -105,7 +105,7 @@ Checkbox 投影产品 owner 持有的布尔状态；需要表达聚合状态时�
 
 命令菜单用于从 Chrome、toolbar 或上下文入口组织命令与带状态动作。它不是下拉选择框：菜单项可以执行命令、打开子菜单，或显式改变一个布尔产品状态；菜单本身不拥有该状态。
 
-Owner 是 `editor_widgets::DuctCommandMenu`。当前正式消费者是 Editor 主 Chrome 的 `Window` 菜单、Asset Browser Add、资产右键、文件夹右键（树 / 网格或列表文件夹 / 内容区空白）以及 Workspace Tab 右键。Asset Browser Add 菜单为 **New Folder** 与 **Import…** 两项，均为可用命令。`Panels` 与 `Utilities` 是分组子菜单，Pane 行的勾选只反馈当前可见性；点击行提交一次 Show/Hide intent。`Reset Workspace Layout` 是普通命令行，不使用强调按钮样式。Asset Browser Filter 不是本族。
+Owner 是 `editor_widgets::CommandMenu`。当前正式消费者是 Editor 主 Chrome 的 `Window` 菜单、Asset Browser Add、资产右键、文件夹右键（树 / 网格或列表文件夹 / 内容区空白）以及 Workspace Tab 右键。Asset Browser Add 菜单为 **New Folder** 与 **Import…** 两项，均为可用命令。`Panels` 与 `Utilities` 是分组子菜单，Pane 行的勾选只反馈当前可见性；点击行提交一次 Show/Hide intent。`Reset Workspace Layout` 是普通命令行，不使用强调按钮样式。Asset Browser Filter 不是本族。
 
 ### 视觉合同
 
@@ -155,7 +155,7 @@ ratio。所有类型共享同一套视觉和指针反馈，也都不依赖 DGUI 
 - hover 只改变临时 presentation 和 cursor，不提交产品状态；
 - pointer press 捕获对应 splitter，drag 期间即使 pointer 离开命中区域也保持 active 橙色反馈和
   resize cursor；
-- pointer release 结束 capture；Side splitter 由 `EditorWorkspaceSession` 根据 finalized Accepted
+- pointer release 结束 capture；Side splitter 由 `WorkspaceSession` 根据 finalized Accepted
   topology 提交 remembered width，Local Side 同时提交 ratio；Bottom shell 提交 remembered height，
   其余二叉产品树 splitter 只提交 ratio；
 - Panels 外层 splitter 的用户拖动宽度实时停在 `120` logical px，按住时即停止，不在 release 后回弹；
@@ -166,7 +166,7 @@ ratio。所有类型共享同一套视觉和指针反馈，也都不依赖 DGUI 
 ## Pane Tab
 
 Pane Tab 是主窗口普通 Pane 叶子的唯一标题与激活入口。单 Pane 和多 Pane 使用同一视觉语言；单 Pane
-不会变成第二套 Panel Header。`DuctPaneTabStrip` 统一拥有度量、排列、省略、间距、Tab chrome 和命中；
+不会变成第二套 Panel Header。`PaneTabStrip` 统一拥有度量、排列、省略、间距、Tab chrome 和命中；
 Workspace Composer 只解析 Pane 产品数据，并把控件返回的稳定 Tab 索引翻译成 typed intent。
 
 ### 视觉合同
@@ -397,7 +397,7 @@ Dock Target 和 Dock Preview 使用 Editor Graphite 的克制工业风格。Targ
   完整 Workspace 的活动 minimum 仍放不下时 Target disabled；
 - target highlight 与 Preview 必须表达同一个 PreparedProposal；离开目标立即清除两者；release 时
   没有 PreparedProposal 就取消，不能从邻近宿主猜测或补投；
-- 宿主判定、目标集合与 PreparedProposal 属于 `EditorWorkspaceSession` 的 Interaction 状态；Geometry
+- 宿主判定、目标集合与 PreparedProposal 属于 `WorkspaceSession` 的 Interaction 状态；Geometry
   只输出无状态矩形，Immediate Dock View 只绘制并回传 typed intent，不得各自保存第二份交互真值。
 
 Bottom Strip Span Grip 保留 Main、LeftAndMain、MainAndRight、Full 四个固定语义槽位，每个 Target
@@ -461,12 +461,12 @@ Settings 齿轮图标作为临时入口：
 ## Asset Browser 文件夹命名
 
 Asset Browser 文件夹创建与重命名使用现有 `dgui_controls` 文本输入（`dgui::TextInput` /
-`DguiDynamicTextInputDesc`），登记为就地命名 recipe，不是第二套模态，也不走 `assetPathForm`。
+`DynamicTextInputDesc`），登记为就地命名 recipe，不是第二套模态，也不走 `assetPathForm`。
 
 - 入口：Add 菜单、树 / 文件夹 / 空白右键、**Ctrl+Shift+N** 创建；**F2** 重命名已选中的非根文件夹。
 - New Folder 立即在当前目录创建 `New Folder`（冲突则为 `New Folder (2)` …）；catalog 接纳后按
   stableId 选中该文件夹并进入同一输入框。pending 编辑跨 catalog revision 存活。
-- Enter 或失焦提交到 `EditorProjectAssets::RenameFolder`（含非空目录，一次事务更新 locator）。
+- Enter 或失焦提交到 `ProjectAssets::RenameFolder`（含非空目录，一次事务更新 locator）。
   Esc 取消编辑：首次创建编辑保留磁盘上的 `New Folder`；已有文件夹还原为提交前名称。
 - 空名 / `.` / `..` / 分隔符 / 冲突：留在编辑、底部诊断说明原因、磁盘保持提交前名称。
 - 扫描中不提交；提交进行中禁用文件夹命令。资产 Rename / Move 仍走现有对话框。
@@ -527,7 +527,7 @@ scrollbar，也不改变原有内容宽度、滚轮方向或滚动范围。
 
 ### 所有权与交互合同
 
-- 唯一 canvas owner 是 `editor_widgets::DuctScrollbar(context, canvas, desc)`；它绘制已登记区域的
+- 唯一 canvas owner 是 `editor_widgets::Scrollbar(context, canvas, desc)`；它绘制已登记区域的
   gutter / track / thumb，完成 thumb hit 与拖动换算，并返回本帧 interaction 和物理 offset。
 - surface 继续拥有溢出判定、gutter 预留、wheel 解释、逻辑单位换算、typed intent、Console/Output
   日志策略和 Output 自动滚到底；widget 不保存跨帧 offset，也不直接修改产品状态。
@@ -632,7 +632,7 @@ Project Manager operation feedback 模态保留现有视觉，本条目只裁定
 ## Editor UI 帧恢复诊断 Banner
 
 当正式 Editor 的一帧 UI 语义绘制失败、render transaction 已恢复并准备显示诊断时，使用唯一的
-`DuctFeedbackBanner` canvas recipe：
+`FeedbackBanner` canvas recipe：
 
 - 产品层决定 Banner 何时显示、占据哪个显式矩形、诊断正文是什么，以及成功 present 后何时清除；
 - Banner 使用 `SurfacePopup` 底、`Error` 1px 边框、左侧 4px error rail 和 6px 圆角；
@@ -653,11 +653,11 @@ Project Manager 的主内容工作区使用一整面连续的 `SurfaceToolbar` �
 
 Project Manager 的两个 selectable item 必须进入标准家族，同时保持当前已经验收的区域像素：
 
-- Projects 页的项目条目属于 **Row** 家族，使用 `DuctRow` 的
+- Projects 页的项目条目属于 **Row** 家族，使用 `Row` 的
   `ProjectManagerProject` 区域 recipe；
-- Templates 页的模板条目属于 **Card** 家族，使用 `DuctCard` 的
+- Templates 页的模板条目属于 **Card** 家族，使用 `Card` 的
   `ProjectManagerTemplate` 区域 recipe；
-- 家族 owner 只拥有稳定 `DguiId`、整块 hit、hover、selected 背景与边框；Project Manager
+- 家族 owner 只拥有稳定 `Id`、整块 hit、hover、selected 背景与边框；Project Manager
   surface 继续拥有缩略图、收藏标记、名称、路径、描述、metadata、tag/status 与选择状态；
 - 迁移必须保留原有 `SurfaceRaised` / `SurfaceRaisedHover`、普通 Border、selected Accent、
   5px 圆角以及 1px / selected 1.5px 边框，不授权统一成 Tree/Property/Log 的皮；

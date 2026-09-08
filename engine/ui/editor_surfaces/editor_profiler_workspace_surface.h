@@ -18,13 +18,13 @@
 
 namespace duct::editor {
 
-enum class EditorProfilerDomain : std::uint8_t {
+enum class ProfilerDomain : std::uint8_t {
     Cpu,
     Gpu,
     Memory,
 };
 
-enum class EditorProfilerWorkspaceTool : std::uint8_t {
+enum class ProfilerWorkspaceTool : std::uint8_t {
     Frame,
     Cpu,
     Gpu,
@@ -33,44 +33,44 @@ enum class EditorProfilerWorkspaceTool : std::uint8_t {
     Events,
 };
 
-inline constexpr std::size_t kEditorProfilerWorkspaceToolCount = 6;
+inline constexpr std::size_t kProfilerWorkspaceToolCount = 6;
 
-enum class EditorProfilerCaptureState : std::uint8_t {
+enum class ProfilerCaptureState : std::uint8_t {
     Captured,
     Capturing,
 };
 
-enum class EditorProfilerCaptureAction : std::uint8_t {
+enum class ProfilerCaptureAction : std::uint8_t {
     Start,
     Stop,
 };
 
-struct EditorProfilerFrameSampleModel {
+struct ProfilerFrameSampleModel {
     std::uint64_t frameId = 0;
     float normalizedValue = 0.0F;
 };
 
-struct EditorProfilerLaneBlockModel {
+struct ProfilerLaneBlockModel {
     float normalizedStart = 0.0F;
     float normalizedWidth = 0.0F;
 };
 
-struct EditorProfilerLaneModel {
+struct ProfilerLaneModel {
     std::string_view stableId{};
     std::string_view label{};
-    std::span<const EditorProfilerLaneBlockModel> blocks{};
+    std::span<const ProfilerLaneBlockModel> blocks{};
 };
 
-struct EditorProfilerMetricRowModel {
+struct ProfilerMetricRowModel {
     std::string_view stableId{};
     std::string_view label{};
     std::string_view value{};
 };
 
-struct EditorProfilerWorkspaceModel {
-    EditorProfilerDomain domain = EditorProfilerDomain::Cpu;
-    EditorProfilerWorkspaceTool tool = EditorProfilerWorkspaceTool::Frame;
-    EditorProfilerCaptureState captureState = EditorProfilerCaptureState::Captured;
+struct ProfilerWorkspaceModel {
+    ProfilerDomain domain = ProfilerDomain::Cpu;
+    ProfilerWorkspaceTool tool = ProfilerWorkspaceTool::Frame;
+    ProfilerCaptureState captureState = ProfilerCaptureState::Captured;
     std::uint64_t selectedFrameId = 0;
     std::string_view target{};
     std::string_view captureWindow{};
@@ -81,143 +81,143 @@ struct EditorProfilerWorkspaceModel {
     std::string_view graphTitle{};
     std::string_view graphBudget{};
     std::span<const std::string_view> sessionBudgets{};
-    std::span<const EditorProfilerFrameSampleModel> frames{};
-    std::span<const EditorProfilerLaneModel> lanes{};
-    std::span<const EditorProfilerMetricRowModel> hotspots{};
-    std::span<const EditorProfilerMetricRowModel> frameTotals{};
+    std::span<const ProfilerFrameSampleModel> frames{};
+    std::span<const ProfilerLaneModel> lanes{};
+    std::span<const ProfilerMetricRowModel> hotspots{};
+    std::span<const ProfilerMetricRowModel> frameTotals{};
 };
 
-struct EditorProfilerWorkspaceLayout {
-    dgui::DguiRect contextToolbar{};
-    dgui::DguiRect toolRail{};
-    dgui::DguiRect contextDeck{};
-    dgui::DguiRect viewport{};
-    dgui::DguiRect viewportToolbar{};
-    dgui::DguiRect hotspots{};
-    dgui::DguiRect inspector{};
+struct ProfilerWorkspaceLayout {
+    dgui::Rect contextToolbar{};
+    dgui::Rect toolRail{};
+    dgui::Rect contextDeck{};
+    dgui::Rect viewport{};
+    dgui::Rect viewportToolbar{};
+    dgui::Rect hotspots{};
+    dgui::Rect inspector{};
 };
 
-struct EditorProfilerWorkspaceFonts {
+struct ProfilerWorkspaceFonts {
     ui_theme::UiFontBinding panelTitle{};
     ui_theme::UiFontBinding body{};
     ui_theme::UiFontBinding annotation{};
 };
 
-struct EditorProfilerWorkspaceStyle {
-    dgui::DguiColor canvas = 0;
-    dgui::DguiColor panel = 0;
-    dgui::DguiColor toolbar = 0;
-    dgui::DguiColor contextToolbar = 0;
-    dgui::DguiColor raised = 0;
-    dgui::DguiColor raisedHover = 0;
-    dgui::DguiColor inset = 0;
-    dgui::DguiColor popup = 0;
-    dgui::DguiColor border = 0;
-    dgui::DguiColor borderStrong = 0;
-    dgui::DguiColor divider = 0;
-    dgui::DguiColor text = 0;
-    dgui::DguiColor textSecondary = 0;
-    dgui::DguiColor textMuted = 0;
-    dgui::DguiColor accent = 0;
-    dgui::DguiColor accentHigh = 0;
-    dgui::DguiColor surfaceSelected = 0;
-    dgui::DguiColor shadow = 0;
-    dgui::DguiColor success = 0;
-    dgui::DguiColor warning = 0;
-    dgui::DguiColor graphCanvas = 0;
-    dgui::DguiColor cpuBar = 0;
-    dgui::DguiColor gpuBar = 0;
-    dgui::DguiColor memoryBar = 0;
-    std::array<dgui::DguiColor, 5> laneColors{};
+struct ProfilerWorkspaceStyle {
+    dgui::Color canvas = 0;
+    dgui::Color panel = 0;
+    dgui::Color toolbar = 0;
+    dgui::Color contextToolbar = 0;
+    dgui::Color raised = 0;
+    dgui::Color raisedHover = 0;
+    dgui::Color inset = 0;
+    dgui::Color popup = 0;
+    dgui::Color border = 0;
+    dgui::Color borderStrong = 0;
+    dgui::Color divider = 0;
+    dgui::Color text = 0;
+    dgui::Color textSecondary = 0;
+    dgui::Color textMuted = 0;
+    dgui::Color accent = 0;
+    dgui::Color accentHigh = 0;
+    dgui::Color surfaceSelected = 0;
+    dgui::Color shadow = 0;
+    dgui::Color success = 0;
+    dgui::Color warning = 0;
+    dgui::Color graphCanvas = 0;
+    dgui::Color cpuBar = 0;
+    dgui::Color gpuBar = 0;
+    dgui::Color memoryBar = 0;
+    std::array<dgui::Color, 5> laneColors{};
 };
 
-struct EditorProfilerWorkspaceDesc {
-    EditorProfilerWorkspaceLayout layout{};
-    EditorProfilerWorkspaceModel model{};
-    EditorProfilerWorkspaceFonts fonts{};
-    EditorProfilerWorkspaceStyle style{};
-    EditorSurfaceAvailability availability{};
+struct ProfilerWorkspaceDesc {
+    ProfilerWorkspaceLayout layout{};
+    ProfilerWorkspaceModel model{};
+    ProfilerWorkspaceFonts fonts{};
+    ProfilerWorkspaceStyle style{};
+    SurfaceAvailability availability{};
     ui_runtime::UiLayoutScale uiScale;
     bool interactionEnabled = true;
 };
 
-struct EditorProfilerPaneSurfaceMetrics {
+struct ProfilerPaneSurfaceMetrics {
     float toolRailWidth = 33.0F;
     float paneGap = 4.0F;
     float documentToolbarHeight = 28.0F;
 };
 
-struct EditorProfilerPaneSurfaceDesc {
-    dgui::DguiRect contentRect{};
-    EditorProfilerWorkspaceModel model{};
-    EditorProfilerWorkspaceFonts fonts{};
-    EditorProfilerWorkspaceStyle style{};
-    EditorSurfaceAvailability availability{};
-    EditorProfilerPaneSurfaceMetrics metrics{};
+struct ProfilerPaneSurfaceDesc {
+    dgui::Rect contentRect{};
+    ProfilerWorkspaceModel model{};
+    ProfilerWorkspaceFonts fonts{};
+    ProfilerWorkspaceStyle style{};
+    SurfaceAvailability availability{};
+    ProfilerPaneSurfaceMetrics metrics{};
     ui_runtime::UiLayoutScale uiScale;
     bool interactionEnabled = true;
 };
 
-struct EditorSetProfilerDomainIntent {
-    EditorProfilerDomain domain = EditorProfilerDomain::Cpu;
+struct SetProfilerDomainIntent {
+    ProfilerDomain domain = ProfilerDomain::Cpu;
 };
 
-struct EditorSetProfilerWorkspaceToolIntent {
-    EditorProfilerWorkspaceTool tool = EditorProfilerWorkspaceTool::Frame;
+struct SetProfilerWorkspaceToolIntent {
+    ProfilerWorkspaceTool tool = ProfilerWorkspaceTool::Frame;
 };
 
-struct EditorRequestProfilerCaptureIntent {
-    EditorProfilerCaptureAction action = EditorProfilerCaptureAction::Start;
+struct RequestProfilerCaptureIntent {
+    ProfilerCaptureAction action = ProfilerCaptureAction::Start;
 };
 
-struct EditorSelectProfilerFrameIntent {
+struct SelectProfilerFrameIntent {
     std::uint64_t frameId = 0;
 };
 
-using EditorProfilerWorkspaceIntent =
-    std::variant<EditorSetProfilerDomainIntent, EditorSetProfilerWorkspaceToolIntent,
-                 EditorRequestProfilerCaptureIntent, EditorSelectProfilerFrameIntent>;
+using ProfilerWorkspaceIntent =
+    std::variant<SetProfilerDomainIntent, SetProfilerWorkspaceToolIntent,
+                 RequestProfilerCaptureIntent, SelectProfilerFrameIntent>;
 
-struct EditorProfilerWorkspaceResult {
-    std::vector<EditorProfilerWorkspaceIntent> intents;
+struct ProfilerWorkspaceResult {
+    std::vector<ProfilerWorkspaceIntent> intents;
 };
 
-[[nodiscard]] auto IsValidEditorProfilerDomain(EditorProfilerDomain domain) noexcept -> bool;
-[[nodiscard]] auto IsValidEditorProfilerWorkspaceTool(EditorProfilerWorkspaceTool tool) noexcept
+[[nodiscard]] auto IsValidProfilerDomain(ProfilerDomain domain) noexcept -> bool;
+[[nodiscard]] auto IsValidProfilerWorkspaceTool(ProfilerWorkspaceTool tool) noexcept
     -> bool;
-[[nodiscard]] auto IsValidEditorProfilerCaptureState(EditorProfilerCaptureState state) noexcept
+[[nodiscard]] auto IsValidProfilerCaptureState(ProfilerCaptureState state) noexcept
     -> bool;
-[[nodiscard]] auto ValidateEditorProfilerWorkspaceModel(const EditorProfilerWorkspaceModel& model)
+[[nodiscard]] auto ValidateProfilerWorkspaceModel(const ProfilerWorkspaceModel& model)
     -> Result<void>;
-[[nodiscard]] auto DrawEditorProfilerContextBar(dgui::DguiCanvas& canvas,
-                                                const dgui::DguiContext& dguiContext,
-                                                const EditorProfilerPaneSurfaceDesc& desc)
-    -> Result<EditorProfilerWorkspaceResult>;
-[[nodiscard]] auto DrawEditorProfilerToolboxPane(dgui::DguiCanvas& canvas,
-                                                 dgui::DguiCanvas& foregroundCanvas,
-                                                 const dgui::DguiContext& dguiContext,
-                                                 const EditorProfilerPaneSurfaceDesc& desc)
-    -> Result<EditorProfilerWorkspaceResult>;
-[[nodiscard]] auto DrawEditorProfilerFrameGraphPane(dgui::DguiCanvas& canvas,
-                                                    const dgui::DguiContext& dguiContext,
-                                                    const EditorProfilerPaneSurfaceDesc& desc)
-    -> Result<EditorProfilerWorkspaceResult>;
-[[nodiscard]] auto DrawEditorProfilerThreadTimelinePane(dgui::DguiCanvas& canvas,
-                                                        const dgui::DguiContext& dguiContext,
-                                                        const EditorProfilerPaneSurfaceDesc& desc)
-    -> Result<EditorProfilerWorkspaceResult>;
-[[nodiscard]] auto DrawEditorProfilerHotspotsPane(dgui::DguiCanvas& canvas,
-                                                  const dgui::DguiContext& dguiContext,
-                                                  const EditorProfilerPaneSurfaceDesc& desc)
-    -> Result<EditorProfilerWorkspaceResult>;
-[[nodiscard]] auto DrawEditorProfilerFrameInspectorPane(dgui::DguiCanvas& canvas,
-                                                        const dgui::DguiContext& dguiContext,
-                                                        const EditorProfilerPaneSurfaceDesc& desc)
-    -> Result<EditorProfilerWorkspaceResult>;
-[[nodiscard]] auto DrawEditorProfilerWorkspace(dgui::DguiCanvas& canvas,
-                                               dgui::DguiCanvas& foregroundCanvas,
-                                               const dgui::DguiContext& dguiContext,
-                                               const EditorProfilerWorkspaceDesc& desc)
-    -> Result<EditorProfilerWorkspaceResult>;
+[[nodiscard]] auto DrawProfilerContextBar(dgui::Canvas& canvas,
+                                                const dgui::Context& dguiContext,
+                                                const ProfilerPaneSurfaceDesc& desc)
+    -> Result<ProfilerWorkspaceResult>;
+[[nodiscard]] auto DrawProfilerToolboxPane(dgui::Canvas& canvas,
+                                                 dgui::Canvas& foregroundCanvas,
+                                                 const dgui::Context& dguiContext,
+                                                 const ProfilerPaneSurfaceDesc& desc)
+    -> Result<ProfilerWorkspaceResult>;
+[[nodiscard]] auto DrawProfilerFrameGraphPane(dgui::Canvas& canvas,
+                                                    const dgui::Context& dguiContext,
+                                                    const ProfilerPaneSurfaceDesc& desc)
+    -> Result<ProfilerWorkspaceResult>;
+[[nodiscard]] auto DrawProfilerThreadTimelinePane(dgui::Canvas& canvas,
+                                                        const dgui::Context& dguiContext,
+                                                        const ProfilerPaneSurfaceDesc& desc)
+    -> Result<ProfilerWorkspaceResult>;
+[[nodiscard]] auto DrawProfilerHotspotsPane(dgui::Canvas& canvas,
+                                                  const dgui::Context& dguiContext,
+                                                  const ProfilerPaneSurfaceDesc& desc)
+    -> Result<ProfilerWorkspaceResult>;
+[[nodiscard]] auto DrawProfilerFrameInspectorPane(dgui::Canvas& canvas,
+                                                        const dgui::Context& dguiContext,
+                                                        const ProfilerPaneSurfaceDesc& desc)
+    -> Result<ProfilerWorkspaceResult>;
+[[nodiscard]] auto DrawProfilerWorkspace(dgui::Canvas& canvas,
+                                               dgui::Canvas& foregroundCanvas,
+                                               const dgui::Context& dguiContext,
+                                               const ProfilerWorkspaceDesc& desc)
+    -> Result<ProfilerWorkspaceResult>;
 
 } // namespace duct::editor

@@ -14,48 +14,48 @@ class Window;
 }
 
 namespace duct::dgui {
-class DguiRuntime;
+class Runtime;
 } // namespace duct::dgui
 
 namespace duct::editor {
 
-class EditorProductUiHost;
+class ProductUiHost;
 
-class EditorUiFrameSession final {
+class UiFrameSession final {
   public:
-    EditorUiFrameSession() = default;
-    ~EditorUiFrameSession();
+    UiFrameSession() = default;
+    ~UiFrameSession();
 
-    EditorUiFrameSession(const EditorUiFrameSession&) = delete;
-    auto operator=(const EditorUiFrameSession&) -> EditorUiFrameSession& = delete;
-    EditorUiFrameSession(EditorUiFrameSession&& other) noexcept;
-    auto operator=(EditorUiFrameSession&& other) noexcept -> EditorUiFrameSession&;
+    UiFrameSession(const UiFrameSession&) = delete;
+    auto operator=(const UiFrameSession&) -> UiFrameSession& = delete;
+    UiFrameSession(UiFrameSession&& other) noexcept;
+    auto operator=(UiFrameSession&& other) noexcept -> UiFrameSession&;
 
     [[nodiscard]] auto HostToken() const noexcept -> ui_runtime::UiHostFrameToken {
         return hostToken_;
     }
     [[nodiscard]] auto IsActive() const noexcept -> bool { return active_; }
 
-    [[nodiscard]] auto ActiveDguiFrame() -> Result<std::reference_wrapper<dgui::DguiFrame>>;
+    [[nodiscard]] auto ActiveDguiFrame() -> Result<std::reference_wrapper<dgui::Frame>>;
 
   private:
-    [[nodiscard]] static auto Begin(EditorProductUiHost& owner, imgui_backend::ImGuiBackend& backend,
-                                    platform::Window& window, dgui::DguiRuntime& dguiRuntime,
-                                    ui_runtime::EditorUiRuntime& uiRuntime, float deltaSeconds)
-        -> Result<EditorUiFrameSession>;
+    [[nodiscard]] static auto Begin(ProductUiHost& owner, imgui_backend::ImGuiBackend& backend,
+                                    platform::Window& window, dgui::Runtime& dguiRuntime,
+                                    ui_runtime::Runtime& uiRuntime, float deltaSeconds)
+        -> Result<UiFrameSession>;
     [[nodiscard]] auto End() -> Result<imgui_backend::UiBackendFinalizedFrameToken>;
     [[nodiscard]] auto Abort() -> Result<void>;
-    [[nodiscard]] auto BelongsTo(const EditorProductUiHost& owner) const noexcept -> bool;
+    [[nodiscard]] auto BelongsTo(const ProductUiHost& owner) const noexcept -> bool;
 
-    EditorProductUiHost* owner_ = nullptr;
+    ProductUiHost* owner_ = nullptr;
     imgui_backend::ImGuiBackend* backend_ = nullptr;
     platform::Window* window_ = nullptr;
-    dgui::DguiRuntime* dguiRuntime_ = nullptr;
+    dgui::Runtime* dguiRuntime_ = nullptr;
     ui_runtime::UiHostFrameToken hostToken_{};
-    std::optional<dgui::DguiFrame> dguiFrame_;
+    std::optional<dgui::Frame> dguiFrame_;
     bool active_ = false;
 
-    friend class EditorProductUiHost;
+    friend class ProductUiHost;
 };
 
 } // namespace duct::editor

@@ -14,20 +14,20 @@ class StartupGateWriter;
 } // namespace duct::app
 
 namespace duct::dgui {
-class DguiCanvas;
-class DguiContext;
+class Canvas;
+class Context;
 } // namespace duct::dgui
 
 namespace duct::editor_framework {
-class EditorActionRegistry;
-class EditorDocumentRegistry;
-class EditorInputSystem;
-class EditorReflectionContext;
+class ActionRegistry;
+class DocumentRegistry;
+class InputSystem;
+class ReflectionContext;
 struct EditContext;
 } // namespace duct::editor_framework
 
 namespace duct::editor_widgets {
-struct EditorViewportRect;
+struct ViewportRect;
 } // namespace duct::editor_widgets
 
 namespace duct::platform {
@@ -40,28 +40,28 @@ class SceneWorld;
 
 namespace duct::editor {
 
-struct EditorInputOwnershipFacts;
-class EditorProjectAssets;
-class EditorCommandRouter;
-class EditorDocumentController;
-struct EditorProjectSession;
-struct EditorSceneBinding;
-class EditorToolManager;
-struct EditorViewportCameraTuning;
-class EditorViewportController;
+struct InputOwnershipFacts;
+class ProjectAssets;
+class CommandRouter;
+class DocumentController;
+struct ProjectSession;
+struct SceneBinding;
+class ToolManager;
+struct ViewportCameraTuning;
+class ViewportController;
 
 // Product-domain owner for the live Editor session. The application still owns
 // the SceneWorld lifetime; this session owns the active scene binding and every
 // editor service that projects or mutates that world. It never draws UI.
-class EditorDomainSession final {
+class DomainSession final {
   public:
-    EditorDomainSession() noexcept;
-    ~EditorDomainSession();
+    DomainSession() noexcept;
+    ~DomainSession();
 
-    EditorDomainSession(const EditorDomainSession&) = delete;
-    auto operator=(const EditorDomainSession&) -> EditorDomainSession& = delete;
-    EditorDomainSession(EditorDomainSession&&) noexcept;
-    auto operator=(EditorDomainSession&&) noexcept -> EditorDomainSession&;
+    DomainSession(const DomainSession&) = delete;
+    auto operator=(const DomainSession&) -> DomainSession& = delete;
+    DomainSession(DomainSession&&) noexcept;
+    auto operator=(DomainSession&&) noexcept -> DomainSession&;
 
     [[nodiscard]] auto Initialize(app::EngineContext& engine,
                                   app::StartupGateWriter* startupGates = nullptr) -> Result<void>;
@@ -74,53 +74,53 @@ class EditorDomainSession final {
     [[nodiscard]] auto FrameSerial() const noexcept -> std::uint64_t;
     [[nodiscard]] auto IsFrameActive() const noexcept -> bool;
 
-    [[nodiscard]] auto ResolveEditorInput(const platform::Input& input,
-                                          const EditorInputOwnershipFacts& ownership,
+    [[nodiscard]] auto ResolveInput(const platform::Input& input,
+                                          const InputOwnershipFacts& ownership,
                                           bool viewportHovered, bool imguiWantsTextInput)
         -> Result<void>;
     [[nodiscard]] auto TickViewportNavigation(const platform::Input& input, float deltaSeconds)
         -> Result<void>;
-    [[nodiscard]] auto DrawViewportOverlay(dgui::DguiCanvas& canvas,
-                                           const dgui::DguiContext& dguiContext,
-                                           const editor_widgets::EditorViewportRect& viewportRect,
+    [[nodiscard]] auto DrawViewportOverlay(dgui::Canvas& canvas,
+                                           const dgui::Context& dguiContext,
+                                           const editor_widgets::ViewportRect& viewportRect,
                                            float dpiScale, float deltaSeconds,
-                                           EditorGizmoOwnerFacts ownerFacts) -> Result<void>;
+                                           GizmoOwnerFacts ownerFacts) -> Result<void>;
     [[nodiscard]] auto
-    ApplyViewportPointerSelection(const EditorViewportPointerSelectionRequest& request)
+    ApplyViewportPointerSelection(const ViewportPointerSelectionRequest& request)
         -> Result<void>;
 
-    [[nodiscard]] auto PlaceAsset(const EditorAssetDragPayload& payload, math::float3 worldPosition)
+    [[nodiscard]] auto PlaceAsset(const AssetDragPayload& payload, math::float3 worldPosition)
         -> Result<void>;
-    [[nodiscard]] auto PlaceAssetAtViewport(const EditorDropAssetIntoSceneIntent& drop)
+    [[nodiscard]] auto PlaceAssetAtViewport(const DropAssetIntoSceneIntent& drop)
         -> Result<void>;
 
-    [[nodiscard]] auto Reflection() noexcept -> editor_framework::EditorReflectionContext*;
+    [[nodiscard]] auto Reflection() noexcept -> editor_framework::ReflectionContext*;
     [[nodiscard]] auto Reflection() const noexcept
-        -> const editor_framework::EditorReflectionContext*;
+        -> const editor_framework::ReflectionContext*;
     [[nodiscard]] auto EditContext() noexcept -> editor_framework::EditContext&;
     [[nodiscard]] auto EditContext() const noexcept -> const editor_framework::EditContext&;
-    [[nodiscard]] auto Documents() noexcept -> editor_framework::EditorDocumentRegistry&;
+    [[nodiscard]] auto Documents() noexcept -> editor_framework::DocumentRegistry&;
     [[nodiscard]] auto Documents() const noexcept
-        -> const editor_framework::EditorDocumentRegistry&;
-    [[nodiscard]] auto DocumentController() noexcept -> EditorDocumentController&;
-    [[nodiscard]] auto DocumentController() const noexcept -> const EditorDocumentController&;
-    [[nodiscard]] auto ProjectAssets() noexcept -> EditorProjectAssets&;
-    [[nodiscard]] auto ProjectAssets() const noexcept -> const EditorProjectAssets&;
-    [[nodiscard]] auto ProjectSession() noexcept -> EditorProjectSession&;
-    [[nodiscard]] auto ProjectSession() const noexcept -> const EditorProjectSession&;
-    [[nodiscard]] auto SceneBinding() noexcept -> EditorSceneBinding&;
-    [[nodiscard]] auto SceneBinding() const noexcept -> const EditorSceneBinding&;
-    [[nodiscard]] auto CommandRouter() noexcept -> EditorCommandRouter&;
-    [[nodiscard]] auto Actions() const noexcept -> const editor_framework::EditorActionRegistry&;
-    [[nodiscard]] auto InputSystem() noexcept -> editor_framework::EditorInputSystem*;
-    [[nodiscard]] auto Tools() noexcept -> EditorToolManager&;
-    [[nodiscard]] auto Tools() const noexcept -> const EditorToolManager&;
-    [[nodiscard]] auto SceneEdit() noexcept -> EditorSceneEditCoordinator&;
-    [[nodiscard]] auto SceneEdit() const noexcept -> const EditorSceneEditCoordinator&;
-    [[nodiscard]] auto Viewport() noexcept -> EditorViewportController&;
-    [[nodiscard]] auto Viewport() const noexcept -> const EditorViewportController&;
-    [[nodiscard]] auto CameraTuning() noexcept -> EditorViewportCameraTuning&;
-    [[nodiscard]] auto CameraTuning() const noexcept -> const EditorViewportCameraTuning&;
+        -> const editor_framework::DocumentRegistry&;
+    [[nodiscard]] auto DocumentController() noexcept -> ::duct::editor::DocumentController&;
+    [[nodiscard]] auto DocumentController() const noexcept -> const ::duct::editor::DocumentController&;
+    [[nodiscard]] auto ProjectAssets() noexcept -> ::duct::editor::ProjectAssets&;
+    [[nodiscard]] auto ProjectAssets() const noexcept -> const ::duct::editor::ProjectAssets&;
+    [[nodiscard]] auto ProjectSession() noexcept -> ::duct::editor::ProjectSession&;
+    [[nodiscard]] auto ProjectSession() const noexcept -> const ::duct::editor::ProjectSession&;
+    [[nodiscard]] auto SceneBinding() noexcept -> ::duct::editor::SceneBinding&;
+    [[nodiscard]] auto SceneBinding() const noexcept -> const ::duct::editor::SceneBinding&;
+    [[nodiscard]] auto CommandRouter() noexcept -> ::duct::editor::CommandRouter&;
+    [[nodiscard]] auto Actions() const noexcept -> const editor_framework::ActionRegistry&;
+    [[nodiscard]] auto InputSystem() noexcept -> editor_framework::InputSystem*;
+    [[nodiscard]] auto Tools() noexcept -> ToolManager&;
+    [[nodiscard]] auto Tools() const noexcept -> const ToolManager&;
+    [[nodiscard]] auto SceneEdit() noexcept -> SceneEditCoordinator&;
+    [[nodiscard]] auto SceneEdit() const noexcept -> const SceneEditCoordinator&;
+    [[nodiscard]] auto Viewport() noexcept -> ViewportController&;
+    [[nodiscard]] auto Viewport() const noexcept -> const ViewportController&;
+    [[nodiscard]] auto CameraTuning() noexcept -> ViewportCameraTuning&;
+    [[nodiscard]] auto CameraTuning() const noexcept -> const ViewportCameraTuning&;
     [[nodiscard]] auto SceneWorld() noexcept -> scene::SceneWorld*;
     [[nodiscard]] auto SceneWorld() const noexcept -> const scene::SceneWorld*;
 

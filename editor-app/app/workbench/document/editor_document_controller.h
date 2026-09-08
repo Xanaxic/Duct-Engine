@@ -17,7 +17,7 @@ struct EngineContext;
 } // namespace duct::app
 
 namespace duct::editor_framework {
-class EditorDocumentRegistry;
+class DocumentRegistry;
 struct EditContext;
 } // namespace duct::editor_framework
 
@@ -33,25 +33,25 @@ class SceneWorld;
 
 namespace duct::editor {
 
-struct EditorProjectSession;
-struct EditorSceneBinding;
-class EditorProjectAssets;
-class EditorSceneDocument;
-class EditorSceneEditCoordinator;
+struct ProjectSession;
+struct SceneBinding;
+class ProjectAssets;
+class SceneDocument;
+class SceneEditCoordinator;
 
-struct EditorDocumentControllerDesc {
-    editor_framework::EditorDocumentRegistry* documents = nullptr;
+struct DocumentControllerDesc {
+    editor_framework::DocumentRegistry* documents = nullptr;
     editor_framework::EditContext* editContext = nullptr;
     const scene::SceneSerializer* serializer = nullptr;
-    EditorSceneBinding* binding = nullptr;
-    const EditorProjectSession* projectSession = nullptr;
-    EditorSceneEditCoordinator* sceneEdit = nullptr;
-    EditorProjectAssets* projectAssets = nullptr;
+    SceneBinding* binding = nullptr;
+    const ProjectSession* projectSession = nullptr;
+    SceneEditCoordinator* sceneEdit = nullptr;
+    ProjectAssets* projectAssets = nullptr;
 };
 
-class EditorDocumentController {
+class DocumentController {
   public:
-    [[nodiscard]] auto Initialize(EditorDocumentControllerDesc desc) -> Result<void>;
+    [[nodiscard]] auto Initialize(DocumentControllerDesc desc) -> Result<void>;
 
     void SetFrameSerial(std::uint64_t frameSerial) noexcept;
 
@@ -70,21 +70,21 @@ class EditorDocumentController {
 
     [[nodiscard]] auto RequestOpenScene(platform::Window* ownerWindow) -> Result<void>;
 
-    [[nodiscard]] auto RequestClose(EditorCloseRequestSource source) -> Result<app::CloseDecision>;
+    [[nodiscard]] auto RequestClose(CloseRequestSource source) -> Result<app::CloseDecision>;
 
     [[nodiscard]] auto CompletePendingClose(app::EngineContext& engine,
-                                            EditorPendingCloseAction action) -> Result<void>;
+                                            PendingCloseAction action) -> Result<void>;
 
     [[nodiscard]] auto CompletePendingDirtyDecision(app::EngineContext& engine,
-                                                    EditorDirtyDecisionAction action)
+                                                    DirtyDecisionAction action)
         -> Result<void>;
     [[nodiscard]] auto AdvancePendingNativeDialog(app::EngineContext& engine) -> Result<void>;
 
     [[nodiscard]] auto PendingClose() const noexcept
-        -> const std::optional<EditorPendingCloseState>&;
+        -> const std::optional<PendingCloseState>&;
 
     [[nodiscard]] auto PendingDocumentAction() const noexcept
-        -> const std::optional<EditorPendingDocumentActionState>&;
+        -> const std::optional<PendingDocumentActionState>&;
 
     [[nodiscard]] auto HasPendingNativeDialog() const noexcept -> bool;
     [[nodiscard]] auto HasUnsavedDocument() const noexcept -> bool;
@@ -116,8 +116,8 @@ class EditorDocumentController {
     [[nodiscard]] auto ResolveSceneWorld(scene::SceneWorld* sceneWorldOverride) const
         -> scene::SceneWorld*;
     [[nodiscard]] auto MakeSceneDocumentController(scene::SceneWorld* sceneWorldOverride = nullptr)
-        -> EditorSceneDocumentController;
-    [[nodiscard]] auto ActiveSceneDocumentForDialog() const -> Result<EditorSceneDocument*>;
+        -> SceneDocumentController;
+    [[nodiscard]] auto ActiveSceneDocumentForDialog() const -> Result<SceneDocument*>;
     [[nodiscard]] auto BuildSaveSceneDialogDesc(platform::Window& ownerWindow)
         -> Result<platform::NativeFileDialogDesc>;
     [[nodiscard]] auto BuildOpenSceneDialogDesc(platform::Window& ownerWindow)
@@ -128,7 +128,7 @@ class EditorDocumentController {
     [[nodiscard]] auto BeginOpenSceneDialog(platform::Window* ownerWindow,
                                             OpenSceneDirtyPolicy dirtyPolicy) -> Result<void>;
     [[nodiscard]] auto CompletePendingDocumentAction(platform::Window* ownerWindow,
-                                                     EditorDirtyDecisionAction action)
+                                                     DirtyDecisionAction action)
         -> Result<void>;
     [[nodiscard]] auto RequestApplicationQuit(app::EngineContext& engine, const char* operation)
         -> Result<void>;
@@ -136,12 +136,12 @@ class EditorDocumentController {
     void RecordPendingCloseError(std::string message);
     void RecordPendingDocumentActionError(std::string message);
 
-    EditorDocumentControllerDesc desc_{};
+    DocumentControllerDesc desc_{};
     std::uint64_t frameSerial_ = 0;
-    std::optional<EditorPendingCloseState> pendingClose_;
-    std::optional<EditorPendingDocumentActionState> pendingDocumentAction_;
+    std::optional<PendingCloseState> pendingClose_;
+    std::optional<PendingDocumentActionState> pendingDocumentAction_;
     std::optional<PendingNativeDialogState> pendingNativeDialog_;
-    std::optional<EditorCloseRequestSource> closeDeferredByNativeDialog_;
+    std::optional<CloseRequestSource> closeDeferredByNativeDialog_;
 };
 
 } // namespace duct::editor

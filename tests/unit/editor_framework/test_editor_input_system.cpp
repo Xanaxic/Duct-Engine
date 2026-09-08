@@ -1,5 +1,5 @@
-// Tests for EditorSelection multi-select, EditorActionRegistry,
-// EditorBindingRegistry, and EditorInputSystem frame API.
+// Tests for Selection multi-select, ActionRegistry,
+// BindingRegistry, and InputSystem frame API.
 
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_action_registry.h"
@@ -30,18 +30,18 @@ constexpr std::uint16_t kRawSdlLShiftMask = 0x0001;
 constexpr auto kInsertKey = static_cast<platform::KeyCode>(0x40000049);
 
 // ─────────────────────────────────────────────────────────────────────────────
-// EditorSelection multi-select tests
+// Selection multi-select tests
 // ─────────────────────────────────────────────────────────────────────────────
 
 TEST(EditorSelection, StartsEmpty) {
-    EditorSelection sel;
+    Selection sel;
     EXPECT_FALSE(sel.HasSelection());
     EXPECT_FALSE(sel.primary.has_value());
     EXPECT_TRUE(sel.selected.empty());
 }
 
 TEST(EditorSelection, SelectSingleSetsPrimaryAndSet) {
-    EditorSelection sel;
+    Selection sel;
     ecs::EntityHandle e{42, 1};
     sel.SelectSingle(e);
     EXPECT_TRUE(sel.HasSelection());
@@ -51,7 +51,7 @@ TEST(EditorSelection, SelectSingleSetsPrimaryAndSet) {
 }
 
 TEST(EditorSelection, AddMultipleEntities) {
-    EditorSelection sel;
+    Selection sel;
     ecs::EntityHandle e1{1, 1}, e2{2, 1}, e3{3, 1};
     sel.Add(e1);
     sel.Add(e2);
@@ -65,7 +65,7 @@ TEST(EditorSelection, AddMultipleEntities) {
 }
 
 TEST(EditorSelection, AddDoesNotDuplicate) {
-    EditorSelection sel;
+    Selection sel;
     ecs::EntityHandle e{10, 1};
     sel.Add(e);
     sel.Add(e);
@@ -73,7 +73,7 @@ TEST(EditorSelection, AddDoesNotDuplicate) {
 }
 
 TEST(EditorSelection, RemoveEntityFromSet) {
-    EditorSelection sel;
+    Selection sel;
     ecs::EntityHandle e1{1, 1}, e2{2, 1};
     sel.Add(e1);
     sel.Add(e2);
@@ -84,7 +84,7 @@ TEST(EditorSelection, RemoveEntityFromSet) {
 }
 
 TEST(EditorSelection, RemovePrimaryDemotesToFirst) {
-    EditorSelection sel;
+    Selection sel;
     ecs::EntityHandle e1{1, 1}, e2{2, 1};
     sel.Add(e1);
     sel.Add(e2);
@@ -94,7 +94,7 @@ TEST(EditorSelection, RemovePrimaryDemotesToFirst) {
 }
 
 TEST(EditorSelection, RemoveLastEntityClearsSelection) {
-    EditorSelection sel;
+    Selection sel;
     ecs::EntityHandle e{1, 1};
     sel.Add(e);
     sel.Remove(e);
@@ -103,7 +103,7 @@ TEST(EditorSelection, RemoveLastEntityClearsSelection) {
 }
 
 TEST(EditorSelection, Clear) {
-    EditorSelection sel;
+    Selection sel;
     sel.Add(ecs::EntityHandle{1, 1});
     sel.Add(ecs::EntityHandle{2, 1});
     sel.Clear();
@@ -112,7 +112,7 @@ TEST(EditorSelection, Clear) {
 }
 
 TEST(EditorSelection, SetPrimary) {
-    EditorSelection sel;
+    Selection sel;
     ecs::EntityHandle e1{1, 1}, e2{2, 1};
     sel.Add(e1);
     sel.Add(e2);
@@ -142,44 +142,44 @@ TEST(EditorSelection, SceneEntityIdRoundtrip) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// EditorActionRegistry tests
+// ActionRegistry tests
 // ─────────────────────────────────────────────────────────────────────────────
 
 TEST(EditorActionRegistry, RegisterReturnsValidId) {
-    EditorActionRegistry reg;
-    auto result = reg.Register({"duct.action.save", "Save", EditorActionKind::Trigger});
+    ActionRegistry reg;
+    auto result = reg.Register({"duct.action.save", "Save", ActionKind::Trigger});
     ASSERT_TRUE(result.IsOk());
     EXPECT_TRUE(result.Unwrap().IsValid());
 }
 
 TEST(EditorActionRegistry, FindRegisteredAction) {
-    EditorActionRegistry reg;
-    auto id = reg.Register({"duct.action.undo", "Undo", EditorActionKind::Trigger}).Unwrap();
+    ActionRegistry reg;
+    auto id = reg.Register({"duct.action.undo", "Undo", ActionKind::Trigger}).Unwrap();
     auto found = reg.Find("duct.action.undo");
     ASSERT_TRUE(found.IsOk());
     EXPECT_EQ(found.Unwrap(), id);
 }
 
 TEST(EditorActionRegistry, FindUnknownReturnsErr) {
-    EditorActionRegistry reg;
+    ActionRegistry reg;
     auto result = reg.Find("duct.action.does_not_exist");
     EXPECT_TRUE(result.IsErr());
 }
 
 TEST(EditorActionRegistry, DuplicateStableNameReturnsErr) {
-    EditorActionRegistry reg;
-    ASSERT_TRUE(reg.Register({"duct.action.save", "Save", EditorActionKind::Trigger}).IsOk());
-    auto dup = reg.Register({"duct.action.save", "Save Again", EditorActionKind::Trigger});
+    ActionRegistry reg;
+    ASSERT_TRUE(reg.Register({"duct.action.save", "Save", ActionKind::Trigger}).IsOk());
+    auto dup = reg.Register({"duct.action.save", "Save Again", ActionKind::Trigger});
     EXPECT_TRUE(dup.IsErr());
 }
 
 TEST(EditorActionRegistry, StringCopyOutlivesCallerBuffer) {
-    EditorActionRegistry reg;
-    EditorActionId id;
+    ActionRegistry reg;
+    ActionId id;
     {
         std::string name = "duct.action.temp";
         std::string display = "Temp";
-        auto result = reg.Register({name, display, EditorActionKind::Trigger});
+        auto result = reg.Register({name, display, ActionKind::Trigger});
         ASSERT_TRUE(result.IsOk());
         id = result.Unwrap();
         // name and display go out of scope here
@@ -191,94 +191,94 @@ TEST(EditorActionRegistry, StringCopyOutlivesCallerBuffer) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// EditorBindingRegistry tests
+// BindingRegistry tests
 // ─────────────────────────────────────────────────────────────────────────────
 
 TEST(EditorBindingRegistry, BindRegisteredActionSucceeds) {
-    EditorActionRegistry actions;
-    ASSERT_TRUE(actions.Register({"duct.action.save", "Save", EditorActionKind::Trigger}).IsOk());
-    EditorBindingRegistry bindings(actions);
+    ActionRegistry actions;
+    ASSERT_TRUE(actions.Register({"duct.action.save", "Save", ActionKind::Trigger}).IsOk());
+    BindingRegistry bindings(actions);
 
     InputChord chord{.kind = InputTriggerKind::Key,
                      .key = platform::KeyCode::S,
-                     .modifiers = EditorModifierFlag::Ctrl};
-    auto result = bindings.Bind({"duct.action.save", EditorInputContext::Global, chord});
+                     .modifiers = ModifierFlag::Ctrl};
+    auto result = bindings.Bind({"duct.action.save", InputContext::Global, chord});
     EXPECT_TRUE(result.IsOk());
 }
 
 TEST(EditorBindingRegistry, BindUnknownActionReturnsErr) {
-    EditorActionRegistry actions;
-    EditorBindingRegistry bindings(actions);
+    ActionRegistry actions;
+    BindingRegistry bindings(actions);
     InputChord chord{.kind = InputTriggerKind::Key, .key = platform::KeyCode::Z};
-    auto result = bindings.Bind({"duct.action.does_not_exist", EditorInputContext::Global, chord});
+    auto result = bindings.Bind({"duct.action.does_not_exist", InputContext::Global, chord});
     EXPECT_TRUE(result.IsErr());
 }
 
 TEST(EditorBindingRegistry, ResolveHitReturnsOkWithId) {
-    EditorActionRegistry actions;
-    auto idResult = actions.Register({"duct.action.undo", "Undo", EditorActionKind::Trigger});
+    ActionRegistry actions;
+    auto idResult = actions.Register({"duct.action.undo", "Undo", ActionKind::Trigger});
     ASSERT_TRUE(idResult.IsOk());
-    EditorActionId expectedId = idResult.Unwrap();
+    ActionId expectedId = idResult.Unwrap();
 
-    EditorBindingRegistry bindings(actions);
+    BindingRegistry bindings(actions);
     InputChord chord{.kind = InputTriggerKind::Key,
                      .key = platform::KeyCode::Z,
-                     .modifiers = EditorModifierFlag::Ctrl};
-    ASSERT_TRUE(bindings.Bind({"duct.action.undo", EditorInputContext::Global, chord}).IsOk());
+                     .modifiers = ModifierFlag::Ctrl};
+    ASSERT_TRUE(bindings.Bind({"duct.action.undo", InputContext::Global, chord}).IsOk());
 
-    auto resolved = bindings.Resolve(EditorInputContext::Global, chord);
+    auto resolved = bindings.Resolve(InputContext::Global, chord);
     ASSERT_TRUE(resolved.IsOk());
     ASSERT_TRUE(resolved.Unwrap().has_value());
     EXPECT_EQ(resolved.Unwrap().value(), expectedId);
 }
 
 TEST(EditorBindingRegistry, ResolveMissReturnsOkNullopt) {
-    EditorActionRegistry actions;
-    EditorBindingRegistry bindings(actions);
+    ActionRegistry actions;
+    BindingRegistry bindings(actions);
     InputChord chord{.kind = InputTriggerKind::Key, .key = platform::KeyCode::Z};
-    auto result = bindings.Resolve(EditorInputContext::Global, chord);
+    auto result = bindings.Resolve(InputContext::Global, chord);
     ASSERT_TRUE(result.IsOk()); // miss = Ok, not Err
     EXPECT_FALSE(result.Unwrap().has_value());
 }
 
 TEST(EditorBindingRegistry, RejectsTwoOwnersForTheSameContextChord) {
-    EditorActionRegistry actions;
-    ASSERT_TRUE(actions.Register({"duct.action.first", "First", EditorActionKind::Trigger}).IsOk());
+    ActionRegistry actions;
+    ASSERT_TRUE(actions.Register({"duct.action.first", "First", ActionKind::Trigger}).IsOk());
     ASSERT_TRUE(
-        actions.Register({"duct.action.second", "Second", EditorActionKind::Trigger}).IsOk());
-    EditorBindingRegistry bindings(actions);
+        actions.Register({"duct.action.second", "Second", ActionKind::Trigger}).IsOk());
+    BindingRegistry bindings(actions);
     const InputChord chord{.kind = InputTriggerKind::Key, .key = platform::KeyCode::Q};
-    ASSERT_TRUE(bindings.Bind({"duct.action.first", EditorInputContext::Gizmo, chord}).IsOk());
-    EXPECT_TRUE(bindings.Bind({"duct.action.second", EditorInputContext::Gizmo, chord}).IsErr());
+    ASSERT_TRUE(bindings.Bind({"duct.action.first", InputContext::Gizmo, chord}).IsOk());
+    EXPECT_TRUE(bindings.Bind({"duct.action.second", InputContext::Gizmo, chord}).IsErr());
 }
 
 TEST(EditorBindingRegistry, HigherPriorityContextWins) {
     // Same chord bound in two contexts; Viewport > Panel.
-    EditorActionRegistry actions;
+    ActionRegistry actions;
     auto idViewport =
-        actions.Register({"duct.action.test.nav", "Nav", EditorActionKind::Continuous}).Unwrap();
+        actions.Register({"duct.action.test.nav", "Nav", ActionKind::Continuous}).Unwrap();
     auto idPanel =
-        actions.Register({"duct.action.test.panel", "Panel", EditorActionKind::Trigger}).Unwrap();
+        actions.Register({"duct.action.test.panel", "Panel", ActionKind::Trigger}).Unwrap();
 
-    EditorBindingRegistry bindings(actions);
+    BindingRegistry bindings(actions);
     InputChord chord{.kind = InputTriggerKind::Key, .key = platform::KeyCode::Q};
     ASSERT_TRUE(
-        bindings.Bind({"duct.action.test.nav", EditorInputContext::Viewport, chord}).IsOk());
-    ASSERT_TRUE(bindings.Bind({"duct.action.test.panel", EditorInputContext::Panel, chord}).IsOk());
+        bindings.Bind({"duct.action.test.nav", InputContext::Viewport, chord}).IsOk());
+    ASSERT_TRUE(bindings.Bind({"duct.action.test.panel", InputContext::Panel, chord}).IsOk());
 
     // Viewport resolution returns the viewport action.
-    auto vp = bindings.Resolve(EditorInputContext::Viewport, chord);
+    auto vp = bindings.Resolve(InputContext::Viewport, chord);
     ASSERT_TRUE(vp.IsOk() && vp.Unwrap().has_value());
     EXPECT_EQ(vp.Unwrap().value(), idViewport);
 
     // Panel resolution returns the panel action.
-    auto panel = bindings.Resolve(EditorInputContext::Panel, chord);
+    auto panel = bindings.Resolve(InputContext::Panel, chord);
     ASSERT_TRUE(panel.IsOk() && panel.Unwrap().has_value());
     EXPECT_EQ(panel.Unwrap().value(), idPanel);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// EditorInputSystem frame tests
+// InputSystem frame tests
 // ─────────────────────────────────────────────────────────────────────────────
 
 // Helper to build a platform::Input in a known state via simulated events.
@@ -344,32 +344,32 @@ struct FakeInput {
     void BeginNextFrame() { input.BeginFrame(); }
 };
 
-static EditorActionRegistry MakeBasicRegistry() {
-    EditorActionRegistry reg;
-    (void)reg.Register({"duct.action.undo", "Undo", EditorActionKind::Trigger});
+static ActionRegistry MakeBasicRegistry() {
+    ActionRegistry reg;
+    (void)reg.Register({"duct.action.undo", "Undo", ActionKind::Trigger});
     (void)reg.Register(
-        {"duct.action.viewport.move_forward", "Move Fwd", EditorActionKind::Continuous});
+        {"duct.action.viewport.move_forward", "Move Fwd", ActionKind::Continuous});
     (void)reg.Register(
-        {"duct.action.viewport.adjust_speed", "Adjust Speed", EditorActionKind::Axis});
+        {"duct.action.viewport.adjust_speed", "Adjust Speed", ActionKind::Axis});
     return reg;
 }
 
 TEST(EditorInputSystem, TriggerActionResolvesFromExactKeyDownEvent) {
-    EditorActionRegistry actions = MakeBasicRegistry();
-    EditorBindingRegistry bindings(actions);
+    ActionRegistry actions = MakeBasicRegistry();
+    BindingRegistry bindings(actions);
 
     InputChord chord{.kind = InputTriggerKind::Key,
                      .key = platform::KeyCode::Z,
-                     .modifiers = EditorModifierFlag::Ctrl};
-    ASSERT_TRUE(bindings.Bind({"duct.action.undo", EditorInputContext::Global, chord}).IsOk());
+                     .modifiers = ModifierFlag::Ctrl};
+    ASSERT_TRUE(bindings.Bind({"duct.action.undo", InputContext::Global, chord}).IsOk());
 
-    EditorInputSystem sys(actions, bindings);
+    InputSystem sys(actions, bindings);
 
     platform::Event event;
     event.type = platform::EventType::KeyDown;
     event.data.key.key = static_cast<std::int32_t>(platform::KeyCode::Z);
     event.data.key.modifiers = kCtrlModifiers;
-    const EditorInputContext context = EditorInputContext::Global;
+    const InputContext context = InputContext::Global;
     auto resolution = sys.ResolveTriggerEvent({.event = event, .activeContexts = {&context, 1}});
     ASSERT_TRUE(resolution.IsOk());
     EXPECT_TRUE(resolution.Unwrap().claimed);
@@ -383,21 +383,21 @@ TEST(EditorInputSystem, TriggerActionResolvesFromExactKeyDownEvent) {
 }
 
 TEST(EditorInputSystem, UnknownBoundActionReturnsErr) {
-    EditorActionRegistry actionsWithBinding;
+    ActionRegistry actionsWithBinding;
     ASSERT_TRUE(
-        actionsWithBinding.Register({"duct.action.corrupt", "Corrupt", EditorActionKind::Trigger})
+        actionsWithBinding.Register({"duct.action.corrupt", "Corrupt", ActionKind::Trigger})
             .IsOk());
-    EditorBindingRegistry bindings(actionsWithBinding);
+    BindingRegistry bindings(actionsWithBinding);
     InputChord chord{.kind = InputTriggerKind::Key, .key = platform::KeyCode::Z};
-    ASSERT_TRUE(bindings.Bind({"duct.action.corrupt", EditorInputContext::Global, chord}).IsOk());
+    ASSERT_TRUE(bindings.Bind({"duct.action.corrupt", InputContext::Global, chord}).IsOk());
 
-    EditorActionRegistry emptyActions;
-    EditorInputSystem sys(emptyActions, bindings);
+    ActionRegistry emptyActions;
+    InputSystem sys(emptyActions, bindings);
 
     FakeInput fake;
     fake.PressKey(platform::KeyCode::Z);
-    EditorInputContext ctx = EditorInputContext::Global;
-    EditorInputFrameDesc desc{.input = fake.input,
+    InputContext ctx = InputContext::Global;
+    InputFrameDesc desc{.input = fake.input,
                               .activeContexts = {&ctx, 1},
                               .viewportHovered = false,
                               .imguiWantsTextInput = false};
@@ -407,21 +407,21 @@ TEST(EditorInputSystem, UnknownBoundActionReturnsErr) {
 }
 
 TEST(EditorInputSystem, RepeatedTriggerIsClaimedWithoutAnotherAction) {
-    EditorActionRegistry actions = MakeBasicRegistry();
-    EditorBindingRegistry bindings(actions);
+    ActionRegistry actions = MakeBasicRegistry();
+    BindingRegistry bindings(actions);
 
     InputChord chord{.kind = InputTriggerKind::Key,
                      .key = platform::KeyCode::Z,
-                     .modifiers = EditorModifierFlag::Ctrl};
-    ASSERT_TRUE(bindings.Bind({"duct.action.undo", EditorInputContext::Global, chord}).IsOk());
+                     .modifiers = ModifierFlag::Ctrl};
+    ASSERT_TRUE(bindings.Bind({"duct.action.undo", InputContext::Global, chord}).IsOk());
 
-    EditorInputSystem sys(actions, bindings);
+    InputSystem sys(actions, bindings);
     platform::Event event;
     event.type = platform::EventType::KeyDown;
     event.data.key.key = static_cast<std::int32_t>(platform::KeyCode::Z);
     event.data.key.modifiers = kCtrlModifiers;
     event.data.key.repeat = true;
-    const EditorInputContext context = EditorInputContext::Global;
+    const InputContext context = InputContext::Global;
 
     auto resolution = sys.ResolveTriggerEvent({.event = event, .activeContexts = {&context, 1}});
     ASSERT_TRUE(resolution.IsOk());
@@ -435,19 +435,19 @@ TEST(EditorInputSystem, RepeatedTriggerIsClaimedWithoutAnotherAction) {
 }
 
 TEST(EditorInputSystem, ResolveFrameNeverEmitsTriggerActions) {
-    EditorActionRegistry actions = MakeBasicRegistry();
-    EditorBindingRegistry bindings(actions);
+    ActionRegistry actions = MakeBasicRegistry();
+    BindingRegistry bindings(actions);
     ASSERT_TRUE(bindings
                     .Bind({"duct.action.undo",
-                           EditorInputContext::Global,
+                           InputContext::Global,
                            {.kind = InputTriggerKind::Key,
                             .key = platform::KeyCode::Z,
-                            .modifiers = EditorModifierFlag::Ctrl}})
+                            .modifiers = ModifierFlag::Ctrl}})
                     .IsOk());
-    EditorInputSystem sys(actions, bindings);
+    InputSystem sys(actions, bindings);
     FakeInput fake;
     fake.PressKeyWithModifiers(platform::KeyCode::Z, kCtrlModifiers, kRawSdlCtrlMask);
-    const EditorInputContext context = EditorInputContext::Global;
+    const InputContext context = InputContext::Global;
     auto states = sys.ResolveFrame({.input = fake.input, .activeContexts = {&context, 1}});
     ASSERT_TRUE(states.IsOk());
     EXPECT_TRUE(states.Unwrap().empty());
@@ -455,8 +455,8 @@ TEST(EditorInputSystem, ResolveFrameNeverEmitsTriggerActions) {
 
 // Continuous action: held=true while all gates are down.
 TEST(EditorInputSystem, ContinuousActionHeld) {
-    EditorActionRegistry actions = MakeBasicRegistry();
-    EditorBindingRegistry bindings(actions);
+    ActionRegistry actions = MakeBasicRegistry();
+    BindingRegistry bindings(actions);
 
     // RMB+W = move_forward (Continuous, gate=RMB, trigger=W).
     InputChord chord{.kind = InputTriggerKind::Key,
@@ -464,10 +464,10 @@ TEST(EditorInputSystem, ContinuousActionHeld) {
                      .hasHeldMouseButton = true,
                      .heldMouseButton = platform::MouseButton::Right};
     ASSERT_TRUE(
-        bindings.Bind({"duct.action.viewport.move_forward", EditorInputContext::Viewport, chord})
+        bindings.Bind({"duct.action.viewport.move_forward", InputContext::Viewport, chord})
             .IsOk());
 
-    EditorInputSystem sys(actions, bindings);
+    InputSystem sys(actions, bindings);
     FakeInput fake;
 
     // Press RMB first (it stays down across frames).
@@ -481,31 +481,31 @@ TEST(EditorInputSystem, ContinuousActionHeld) {
         fake.input.ApplyEvent(ev);
     }
 
-    EditorInputContext ctx = EditorInputContext::Viewport;
-    EditorInputFrameDesc desc{
+    InputContext ctx = InputContext::Viewport;
+    InputFrameDesc desc{
         .input = fake.input, .activeContexts = {&ctx, 1}, .viewportHovered = true};
     auto states = sys.ResolveFrame(desc);
     ASSERT_TRUE(states.IsOk());
     ASSERT_FALSE(states.Unwrap().empty());
     const auto& s = states.Unwrap()[0];
     EXPECT_TRUE(s.held);
-    EXPECT_EQ(s.kind, EditorActionKind::Continuous);
+    EXPECT_EQ(s.kind, ActionKind::Continuous);
 }
 
 // Axis action: axisValue set when wheel delta is non-zero.
 TEST(EditorInputSystem, AxisActionWheelDelta) {
-    EditorActionRegistry actions = MakeBasicRegistry();
-    EditorBindingRegistry bindings(actions);
+    ActionRegistry actions = MakeBasicRegistry();
+    BindingRegistry bindings(actions);
 
     InputChord chord{.kind = InputTriggerKind::Axis,
                      .axisSource = InputAxisSource::MouseWheelY,
                      .hasHeldMouseButton = true,
                      .heldMouseButton = platform::MouseButton::Right};
     ASSERT_TRUE(
-        bindings.Bind({"duct.action.viewport.adjust_speed", EditorInputContext::Viewport, chord})
+        bindings.Bind({"duct.action.viewport.adjust_speed", InputContext::Viewport, chord})
             .IsOk());
 
-    EditorInputSystem sys(actions, bindings);
+    InputSystem sys(actions, bindings);
     FakeInput fake;
 
     // Hold RMB then spin wheel.
@@ -518,33 +518,33 @@ TEST(EditorInputSystem, AxisActionWheelDelta) {
         fake.input.ApplyEvent(ev);
     }
 
-    EditorInputContext ctx = EditorInputContext::Viewport;
-    EditorInputFrameDesc desc{
+    InputContext ctx = InputContext::Viewport;
+    InputFrameDesc desc{
         .input = fake.input, .activeContexts = {&ctx, 1}, .viewportHovered = true};
     auto states = sys.ResolveFrame(desc);
     ASSERT_TRUE(states.IsOk());
     ASSERT_FALSE(states.Unwrap().empty());
     const auto& s = states.Unwrap()[0];
-    EXPECT_EQ(s.kind, EditorActionKind::Axis);
+    EXPECT_EQ(s.kind, ActionKind::Axis);
     EXPECT_FLOAT_EQ(s.axisValue, 3.0f);
 }
 
 // Text capture suppresses non-TextEditing actions.
 TEST(EditorInputSystem, TextCaptureSuppressesGlobalActions) {
-    EditorActionRegistry actions = MakeBasicRegistry();
-    EditorBindingRegistry bindings(actions);
+    ActionRegistry actions = MakeBasicRegistry();
+    BindingRegistry bindings(actions);
 
     InputChord chord{.kind = InputTriggerKind::Key,
                      .key = platform::KeyCode::Z,
-                     .modifiers = EditorModifierFlag::Ctrl};
-    ASSERT_TRUE(bindings.Bind({"duct.action.undo", EditorInputContext::Global, chord}).IsOk());
+                     .modifiers = ModifierFlag::Ctrl};
+    ASSERT_TRUE(bindings.Bind({"duct.action.undo", InputContext::Global, chord}).IsOk());
 
-    EditorInputSystem sys(actions, bindings);
+    InputSystem sys(actions, bindings);
     FakeInput fake;
     fake.PressKeyWithModifiers(platform::KeyCode::Z, kCtrlModifiers, kRawSdlCtrlMask);
 
-    EditorInputContext ctx = EditorInputContext::Global;
-    EditorInputFrameDesc desc{
+    InputContext ctx = InputContext::Global;
+    InputFrameDesc desc{
         .input = fake.input, .activeContexts = {&ctx, 1}, .imguiWantsTextInput = true}; // capture!
     auto states = sys.ResolveFrame(desc);
     ASSERT_TRUE(states.IsOk());
@@ -554,18 +554,18 @@ TEST(EditorInputSystem, TextCaptureSuppressesGlobalActions) {
 // Viewport gate: Continuous chord with heldMouseButton does not fire when
 // viewport is not hovered.
 TEST(EditorInputSystem, ViewportGateBlockedWhenNotHovered) {
-    EditorActionRegistry actions = MakeBasicRegistry();
-    EditorBindingRegistry bindings(actions);
+    ActionRegistry actions = MakeBasicRegistry();
+    BindingRegistry bindings(actions);
 
     InputChord chord{.kind = InputTriggerKind::Key,
                      .key = platform::KeyCode::W,
                      .hasHeldMouseButton = true,
                      .heldMouseButton = platform::MouseButton::Right};
     ASSERT_TRUE(
-        bindings.Bind({"duct.action.viewport.move_forward", EditorInputContext::Viewport, chord})
+        bindings.Bind({"duct.action.viewport.move_forward", InputContext::Viewport, chord})
             .IsOk());
 
-    EditorInputSystem sys(actions, bindings);
+    InputSystem sys(actions, bindings);
     FakeInput fake;
     fake.PressMouseButton(platform::MouseButton::Right);
     {
@@ -576,8 +576,8 @@ TEST(EditorInputSystem, ViewportGateBlockedWhenNotHovered) {
         fake.input.ApplyEvent(ev);
     }
 
-    EditorInputContext ctx = EditorInputContext::Viewport;
-    EditorInputFrameDesc desc{
+    InputContext ctx = InputContext::Viewport;
+    InputFrameDesc desc{
         .input = fake.input, .activeContexts = {&ctx, 1}, .viewportHovered = false}; // not hovered!
     auto states = sys.ResolveFrame(desc);
     ASSERT_TRUE(states.IsOk());
@@ -586,24 +586,24 @@ TEST(EditorInputSystem, ViewportGateBlockedWhenNotHovered) {
 
 // speed_boost: Continuous, trigger=LShift, gate=RMB; held when both are down.
 TEST(EditorInputSystem, SpeedBoostHeldWhenShiftAndRmbDown) {
-    EditorActionRegistry actions;
+    ActionRegistry actions;
     ASSERT_TRUE(actions
                     .Register({"duct.action.viewport.speed_boost", "Speed Boost",
-                               EditorActionKind::Continuous})
+                               ActionKind::Continuous})
                     .IsOk());
-    EditorBindingRegistry bindings(actions);
+    BindingRegistry bindings(actions);
 
     // spec §5.2: trigger=LShift, gate=RMB, no modifiers.
     InputChord chord{.kind = InputTriggerKind::Key,
                      .key = platform::KeyCode::LShift,
-                     .modifiers = EditorModifierFlag::None,
+                     .modifiers = ModifierFlag::None,
                      .hasHeldMouseButton = true,
                      .heldMouseButton = platform::MouseButton::Right};
     ASSERT_TRUE(
-        bindings.Bind({"duct.action.viewport.speed_boost", EditorInputContext::Viewport, chord})
+        bindings.Bind({"duct.action.viewport.speed_boost", InputContext::Viewport, chord})
             .IsOk());
 
-    EditorInputSystem sys(actions, bindings);
+    InputSystem sys(actions, bindings);
     FakeInput fake;
 
     // Hold RMB, then press Shift.
@@ -617,8 +617,8 @@ TEST(EditorInputSystem, SpeedBoostHeldWhenShiftAndRmbDown) {
         fake.input.ApplyEvent(ev);
     }
 
-    EditorInputContext ctx = EditorInputContext::Viewport;
-    EditorInputFrameDesc desc{
+    InputContext ctx = InputContext::Viewport;
+    InputFrameDesc desc{
         .input = fake.input, .activeContexts = {&ctx, 1}, .viewportHovered = true};
     auto states = sys.ResolveFrame(desc);
     ASSERT_TRUE(states.IsOk());
@@ -628,8 +628,8 @@ TEST(EditorInputSystem, SpeedBoostHeldWhenShiftAndRmbDown) {
 
 // Built-in registrations smoke test: all built-in actions can be found.
 TEST(EditorBuiltinActions, AllActionsRegistered) {
-    EditorActionRegistry actions;
-    EditorBindingRegistry bindings(actions);
+    ActionRegistry actions;
+    BindingRegistry bindings(actions);
     ASSERT_TRUE(RegisterBuiltinActionsAndBindings(actions, bindings).IsOk());
 
     // Spot-check a few stable names.
@@ -647,83 +647,83 @@ TEST(EditorBuiltinActions, AllActionsRegistered) {
 }
 
 TEST(EditorBuiltinActions, CreateShortcutBindsShiftCOnlyToWorkspace) {
-    EditorActionRegistry actions;
-    EditorBindingRegistry bindings(actions);
+    ActionRegistry actions;
+    BindingRegistry bindings(actions);
     ASSERT_TRUE(RegisterBuiltinActionsAndBindings(actions, bindings).IsOk());
 
     InputChord shiftC;
     shiftC.kind = InputTriggerKind::Key;
     shiftC.key = platform::KeyCode::C;
-    shiftC.modifiers = EditorModifierFlag::Shift;
+    shiftC.modifiers = ModifierFlag::Shift;
 
-    auto workspace = bindings.Resolve(EditorInputContext::Workspace, shiftC);
+    auto workspace = bindings.Resolve(InputContext::Workspace, shiftC);
     ASSERT_TRUE(workspace.IsOk()) << workspace.GetError().Message();
     ASSERT_TRUE(workspace.Unwrap().has_value());
     auto create = actions.Find("duct.action.tool.create");
     ASSERT_TRUE(create.IsOk());
     EXPECT_EQ(workspace.Unwrap()->value, create.Unwrap().value);
 
-    auto gizmo = bindings.Resolve(EditorInputContext::Gizmo, shiftC);
+    auto gizmo = bindings.Resolve(InputContext::Gizmo, shiftC);
     ASSERT_TRUE(gizmo.IsOk()) << gizmo.GetError().Message();
     EXPECT_FALSE(gizmo.Unwrap().has_value());
 
-    auto panel = bindings.Resolve(EditorInputContext::Panel, shiftC);
+    auto panel = bindings.Resolve(InputContext::Panel, shiftC);
     ASSERT_TRUE(panel.IsOk()) << panel.GetError().Message();
     EXPECT_FALSE(panel.Unwrap().has_value());
 
-    shiftC.modifiers = EditorModifierFlag::None;
-    auto bareC = bindings.Resolve(EditorInputContext::Workspace, shiftC);
+    shiftC.modifiers = ModifierFlag::None;
+    auto bareC = bindings.Resolve(InputContext::Workspace, shiftC);
     ASSERT_TRUE(bareC.IsOk()) << bareC.GetError().Message();
     EXPECT_FALSE(bareC.Unwrap().has_value());
 }
 
 TEST(EditorBuiltinActions, ShiftADoesNotBindCreate) {
-    EditorActionRegistry actions;
-    EditorBindingRegistry bindings(actions);
+    ActionRegistry actions;
+    BindingRegistry bindings(actions);
     ASSERT_TRUE(RegisterBuiltinActionsAndBindings(actions, bindings).IsOk());
 
     InputChord shiftA;
     shiftA.kind = InputTriggerKind::Key;
     shiftA.key = platform::KeyCode::A;
-    shiftA.modifiers = EditorModifierFlag::Shift;
+    shiftA.modifiers = ModifierFlag::Shift;
 
-    auto workspace = bindings.Resolve(EditorInputContext::Workspace, shiftA);
+    auto workspace = bindings.Resolve(InputContext::Workspace, shiftA);
     ASSERT_TRUE(workspace.IsOk()) << workspace.GetError().Message();
     EXPECT_FALSE(workspace.Unwrap().has_value());
 
-    auto gizmo = bindings.Resolve(EditorInputContext::Gizmo, shiftA);
+    auto gizmo = bindings.Resolve(InputContext::Gizmo, shiftA);
     ASSERT_TRUE(gizmo.IsOk()) << gizmo.GetError().Message();
     EXPECT_FALSE(gizmo.Unwrap().has_value());
 }
 
 TEST(EditorBuiltinActions, ToolShortcutsBindToWorkspace) {
-    EditorActionRegistry actions;
-    EditorBindingRegistry bindings(actions);
+    ActionRegistry actions;
+    BindingRegistry bindings(actions);
     ASSERT_TRUE(RegisterBuiltinActionsAndBindings(actions, bindings).IsOk());
 
     InputChord chord;
     chord.kind = InputTriggerKind::Key;
     chord.key = platform::KeyCode::W;
 
-    auto workspace = bindings.Resolve(EditorInputContext::Workspace, chord);
+    auto workspace = bindings.Resolve(InputContext::Workspace, chord);
     ASSERT_TRUE(workspace.IsOk()) << workspace.GetError().Message();
     ASSERT_TRUE(workspace.Unwrap().has_value());
     auto translate = actions.Find("duct.action.tool.translate");
     ASSERT_TRUE(translate.IsOk());
     EXPECT_EQ(workspace.Unwrap()->value, translate.Unwrap().value);
 
-    auto gizmo = bindings.Resolve(EditorInputContext::Gizmo, chord);
+    auto gizmo = bindings.Resolve(InputContext::Gizmo, chord);
     ASSERT_TRUE(gizmo.IsOk()) << gizmo.GetError().Message();
     EXPECT_FALSE(gizmo.Unwrap().has_value());
 
-    auto panel = bindings.Resolve(EditorInputContext::Panel, chord);
+    auto panel = bindings.Resolve(InputContext::Panel, chord);
     ASSERT_TRUE(panel.IsOk()) << panel.GetError().Message();
     EXPECT_FALSE(panel.Unwrap().has_value());
 
     InputChord q;
     q.kind = InputTriggerKind::Key;
     q.key = platform::KeyCode::Q;
-    auto workspaceQ = bindings.Resolve(EditorInputContext::Workspace, q);
+    auto workspaceQ = bindings.Resolve(InputContext::Workspace, q);
     ASSERT_TRUE(workspaceQ.IsOk());
     ASSERT_TRUE(workspaceQ.Unwrap().has_value());
     auto select = actions.Find("duct.action.tool.select");
@@ -732,12 +732,12 @@ TEST(EditorBuiltinActions, ToolShortcutsBindToWorkspace) {
 }
 
 TEST(EditorBuiltinActions, TriggerEventsRequireExactModifiersAndKnownProductChords) {
-    EditorActionRegistry actions;
-    EditorBindingRegistry bindings(actions);
+    ActionRegistry actions;
+    BindingRegistry bindings(actions);
     ASSERT_TRUE(RegisterBuiltinActionsAndBindings(actions, bindings).IsOk());
-    EditorInputSystem inputSystem(actions, bindings);
-    constexpr std::array contexts{EditorInputContext::Panel, EditorInputContext::Workspace,
-                                  EditorInputContext::Global};
+    InputSystem inputSystem(actions, bindings);
+    constexpr std::array contexts{InputContext::Panel, InputContext::Workspace,
+                                  InputContext::Global};
 
     const auto resolve = [&](platform::KeyCode key, platform::KeyModifierFlags modifiers = {}) {
         platform::Event event;
@@ -765,7 +765,7 @@ TEST(EditorBuiltinActions, TriggerEventsRequireExactModifiersAndKnownProductChor
     auto cancel = resolve(platform::KeyCode::Escape);
     ASSERT_TRUE(cancel.IsOk());
     EXPECT_TRUE(cancel.Unwrap().claimed);
-    EXPECT_EQ(cancel.Unwrap().context, EditorInputContext::Global);
+    EXPECT_EQ(cancel.Unwrap().context, InputContext::Global);
     auto shiftCancel = resolve(platform::KeyCode::Escape, kShiftModifiers);
     ASSERT_TRUE(shiftCancel.IsOk());
     EXPECT_FALSE(shiftCancel.Unwrap().claimed);
@@ -784,11 +784,11 @@ TEST(EditorBuiltinActions, TriggerEventsRequireExactModifiersAndKnownProductChor
 }
 
 TEST(EditorBuiltinActions, TextEditingOnlyExposesSaveProductCommand) {
-    EditorActionRegistry actions;
-    EditorBindingRegistry bindings(actions);
+    ActionRegistry actions;
+    BindingRegistry bindings(actions);
     ASSERT_TRUE(RegisterBuiltinActionsAndBindings(actions, bindings).IsOk());
-    EditorInputSystem inputSystem(actions, bindings);
-    const EditorInputContext context = EditorInputContext::TextEditing;
+    InputSystem inputSystem(actions, bindings);
+    const InputContext context = InputContext::TextEditing;
 
     const auto resolve = [&](platform::KeyCode key, platform::KeyModifierFlags modifiers = {}) {
         platform::Event event;
@@ -809,8 +809,8 @@ TEST(EditorBuiltinActions, TextEditingOnlyExposesSaveProductCommand) {
 }
 
 TEST(EditorBuiltinActions, RegisterTwiceFails) {
-    EditorActionRegistry actions;
-    EditorBindingRegistry bindings(actions);
+    ActionRegistry actions;
+    BindingRegistry bindings(actions);
     ASSERT_TRUE(RegisterBuiltinActionsAndBindings(actions, bindings).IsOk());
     // Second call should fail because names are already registered.
     EXPECT_TRUE(RegisterBuiltinActionsAndBindings(actions, bindings).IsErr());

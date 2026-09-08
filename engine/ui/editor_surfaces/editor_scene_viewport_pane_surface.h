@@ -12,32 +12,32 @@
 
 namespace duct::editor {
 
-enum class EditorSceneViewportPaneMode : std::uint8_t {
+enum class SceneViewportPaneMode : std::uint8_t {
     VisualHarness,
     Product,
 };
 
-enum class EditorSceneViewportTextureState : std::uint8_t {
+enum class SceneViewportTextureState : std::uint8_t {
     Unavailable,
     Valid,
 };
 
-struct EditorSceneViewportTextureSlot {
-    EditorSceneViewportTextureState state = EditorSceneViewportTextureState::Unavailable;
+struct SceneViewportTextureSlot {
+    SceneViewportTextureState state = SceneViewportTextureState::Unavailable;
     ui_runtime::UiTextureHandle texture{};
-    dgui::DguiUvRect uv{};
-    dgui::DguiColor tint = 0xFFFFFFFFU;
+    dgui::UvRect uv{};
+    dgui::Color tint = 0xFFFFFFFFU;
     std::string_view unavailableReason{};
 };
 
-struct EditorSceneViewportPaneMetrics {
+struct SceneViewportPaneMetrics {
     float quadCellGap = 2.0F;
 };
 
-struct EditorSceneViewportOverlayFrame {
-    dgui::DguiRect imageRect{};
+struct SceneViewportOverlayFrame {
+    dgui::Rect imageRect{};
     float dpiScale = 1.0F;
-    dgui::DguiInputState input{};
+    dgui::InputState input{};
     bool imageHovered = false;
     bool imageFocused = false;
     bool interactionEnabled = true;
@@ -47,43 +47,43 @@ struct EditorSceneViewportOverlayFrame {
     bool activationAllowed = false;
 };
 
-struct EditorSceneViewportOverlayResult {
+struct SceneViewportOverlayResult {
     bool pointerHovered = false;
     bool pointerActive = false;
 };
 
-class IEditorSceneViewportOverlay {
+class ISceneViewportOverlay {
   public:
-    virtual ~IEditorSceneViewportOverlay() = default;
-    [[nodiscard]] virtual auto Draw(dgui::DguiCanvas& viewportCanvas,
-                                    const dgui::DguiContext& context,
-                                    const EditorSceneViewportOverlayFrame& frame)
-        -> Result<EditorSceneViewportOverlayResult> = 0;
+    virtual ~ISceneViewportOverlay() = default;
+    [[nodiscard]] virtual auto Draw(dgui::Canvas& viewportCanvas,
+                                    const dgui::Context& context,
+                                    const SceneViewportOverlayFrame& frame)
+        -> Result<SceneViewportOverlayResult> = 0;
 };
 
-struct EditorSceneViewportPaneDesc {
-    dgui::DguiRect contentRect{};
-    EditorSceneViewportPaneMode mode = EditorSceneViewportPaneMode::VisualHarness;
-    EditorSceneViewportPaneMetrics metrics{};
-    EditorSceneViewportModel model{};
-    EditorSceneViewportFonts fonts{};
-    EditorSceneViewportStyle style{};
-    EditorSceneViewportTextureSlot texture{};
+struct SceneViewportPaneDesc {
+    dgui::Rect contentRect{};
+    SceneViewportPaneMode mode = SceneViewportPaneMode::VisualHarness;
+    SceneViewportPaneMetrics metrics{};
+    SceneViewportModel model{};
+    SceneViewportFonts fonts{};
+    SceneViewportStyle style{};
+    SceneViewportTextureSlot texture{};
     ui_runtime::UiLayoutScale uiScale;
     // Screen-space pointer facts used to report pane hover. The pane reads this geometrically and
     // never registers a hit target for it, so reporting hover cannot steal input from the image.
-    dgui::DguiInputState input{};
+    dgui::InputState input{};
     bool interactionEnabled = true;
-    // Keyboard ownership of the viewport, decided by the product event path (EditorViewportController).
+    // Keyboard ownership of the viewport, decided by the product event path (ViewportController).
     // This is the single focus fact; no draw-time ImGui focus is used.
     bool viewportKeyboardOwned = false;
-    const dgui::DguiContext* context = nullptr;
-    IEditorSceneViewportOverlay* overlay = nullptr;
+    const dgui::Context* context = nullptr;
+    ISceneViewportOverlay* overlay = nullptr;
 };
 
-struct EditorSceneViewportPaneGeometry {
-    dgui::DguiRect paneRect{};
-    dgui::DguiRect imageRect{};
+struct SceneViewportPaneGeometry {
+    dgui::Rect paneRect{};
+    dgui::Rect imageRect{};
     float dpiScale = 1.0F;
     bool visible = true;
     bool paneFocused = false;
@@ -92,22 +92,22 @@ struct EditorSceneViewportPaneGeometry {
     bool imageHovered = false;
 };
 
-struct EditorSceneViewportPaneResult {
-    EditorSceneViewportPaneGeometry geometry{};
-    std::vector<EditorSceneViewportIntent> intents;
+struct SceneViewportPaneResult {
+    SceneViewportPaneGeometry geometry{};
+    std::vector<SceneViewportIntent> intents;
     bool chromePointerClaimed = false;
     bool scenePreviewAvailable = false;
     // Surface-local overlay claim from this frame's overlay pass.
-    EditorSceneViewportOverlayResult overlayClaim{};
+    SceneViewportOverlayResult overlayClaim{};
 };
 
-[[nodiscard]] auto ValidateEditorSceneViewportPane(const EditorSceneViewportPaneDesc& desc)
+[[nodiscard]] auto ValidateSceneViewportPane(const SceneViewportPaneDesc& desc)
     -> Result<void>;
 [[nodiscard]] auto
-BuildEditorSceneViewportPaneGeometry(const EditorSceneViewportPaneDesc& desc)
-    -> Result<EditorSceneViewportPaneGeometry>;
-[[nodiscard]] auto DrawEditorSceneViewportPane(dgui::DguiCanvas& canvas,
-                                               const EditorSceneViewportPaneDesc& desc)
-    -> Result<EditorSceneViewportPaneResult>;
+BuildSceneViewportPaneGeometry(const SceneViewportPaneDesc& desc)
+    -> Result<SceneViewportPaneGeometry>;
+[[nodiscard]] auto DrawSceneViewportPane(dgui::Canvas& canvas,
+                                               const SceneViewportPaneDesc& desc)
+    -> Result<SceneViewportPaneResult>;
 
 } // namespace duct::editor

@@ -12,7 +12,7 @@
 
 namespace duct::editor {
 
-struct EditorProductTypography {
+struct ProductTypography {
     ui_theme::UiFontBinding chromeTitle{};
     ui_theme::UiFontBinding panelTitle{};
     ui_theme::UiFontBinding deckSectionTitle{};
@@ -20,18 +20,18 @@ struct EditorProductTypography {
     ui_theme::UiFontBinding annotation{};
 };
 
-struct EditorProductResolvedStyle {
-    std::array<dgui::DguiColor, ui_theme::kUiColorRoleCount> colors{};
+struct ProductResolvedStyle {
+    std::array<dgui::Color, ui_theme::kUiColorRoleCount> colors{};
     std::array<float, ui_theme::kUiMetricRoleCount> metrics{};
-    EditorProductTypography typography{};
+    ProductTypography typography{};
     ui_runtime::UiScaleEnvironment scale{};
     std::uint64_t styleGeneration = 0;
 
-    [[nodiscard]] auto Color(ui_theme::UiColorRole role) const -> Result<dgui::DguiColor>;
+    [[nodiscard]] auto Color(ui_theme::UiColorRole role) const -> Result<dgui::Color>;
     [[nodiscard]] auto Metric(ui_theme::UiMetricRole role) const -> Result<float>;
 };
 
-struct EditorProductStyleSheetDesc {
+struct ProductStyleSheetDesc {
     const ui_theme::UiThemeRuntimeStore* theme = nullptr;
     ui_runtime::UiScaleEnvironment scale{};
     // DGUI runtime generation. A DPI rebuild creates a new generation even if
@@ -42,10 +42,10 @@ struct EditorProductStyleSheetDesc {
 // Cached projection of runtime theme tokens into the exact colors, metrics and
 // font bindings consumed by the approved Editor surfaces. The cache is rebuilt
 // only when the theme revision or DGUI/DPI generation changes.
-class EditorProductStyleSheet final {
+class ProductStyleSheet final {
   public:
-    [[nodiscard]] auto Resolve(const EditorProductStyleSheetDesc& desc)
-        -> Result<std::reference_wrapper<const EditorProductResolvedStyle>>;
+    [[nodiscard]] auto Resolve(const ProductStyleSheetDesc& desc)
+        -> Result<std::reference_wrapper<const ProductResolvedStyle>>;
     void Reset() noexcept;
     [[nodiscard]] auto Generation() const noexcept -> std::uint64_t;
 
@@ -61,7 +61,7 @@ class EditorProductStyleSheet final {
 
     bool hasValue_ = false;
     CacheKey key_{};
-    EditorProductResolvedStyle style_{};
+    ProductResolvedStyle style_{};
 };
 
 } // namespace duct::editor

@@ -38,15 +38,15 @@ std::atomic<std::uint64_t> gNextRuntimeGeneration{1};
     return Result<std::uint64_t>::Ok(candidate);
 }
 
-[[nodiscard]] auto ValidateWindowDesc(const DguiWindowDesc& desc) -> Result<void> {
+[[nodiscard]] auto ValidateWindowDesc(const WindowDesc& desc) -> Result<void> {
     if (desc.stableId == nullptr || desc.stableId[0] == '\0') {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DguiWindowScope requires a non-empty stableId",
+                                 "WindowScope requires a non-empty stableId",
                                  duct::ErrorSubsystem::Editor);
     }
     if (desc.title == nullptr || desc.title[0] == '\0') {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DguiWindowScope requires a non-empty title",
+                                 "WindowScope requires a non-empty title",
                                  duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
@@ -58,14 +58,14 @@ std::atomic<std::uint64_t> gNextRuntimeGeneration{1};
 
 void NativeEndWindow(std::uint8_t kind, bool nativeEndRequired, std::uint8_t nativeStyleToken) {
     if (nativeEndRequired) {
-        switch (static_cast<DguiWindowKind>(kind)) {
-        case DguiWindowKind::Normal:
+        switch (static_cast<WindowKind>(kind)) {
+        case WindowKind::Normal:
             ImGui::End();
             break;
-        case DguiWindowKind::Modal:
+        case WindowKind::Modal:
             ImGui::EndPopup();
             break;
-        case DguiWindowKind::Child:
+        case WindowKind::Child:
             ImGui::EndChild();
             break;
         }
@@ -73,53 +73,53 @@ void NativeEndWindow(std::uint8_t kind, bool nativeEndRequired, std::uint8_t nat
     detail::PopNativeStyle(nativeStyleToken);
 }
 
-void NativeEndSemanticScope(DguiSemanticScopeKind kind, bool nativeEndRequired,
+void NativeEndSemanticScope(SemanticScopeKind kind, bool nativeEndRequired,
                             std::uint8_t variant, void* nativeTarget) {
     if (!nativeEndRequired) {
         return;
     }
     switch (kind) {
-    case DguiSemanticScopeKind::Group:
+    case SemanticScopeKind::Group:
         ImGui::EndGroup();
         break;
-    case DguiSemanticScopeKind::Style:
+    case SemanticScopeKind::Style:
         detail::PopNativeStyle(variant);
         break;
-    case DguiSemanticScopeKind::Popup:
+    case SemanticScopeKind::Popup:
         ImGui::EndPopup();
         break;
-    case DguiSemanticScopeKind::ModalPopup:
+    case SemanticScopeKind::ModalPopup:
         ImGui::EndPopup();
         detail::PopNativeStyle(variant);
         break;
-    case DguiSemanticScopeKind::Child:
+    case SemanticScopeKind::Child:
         ImGui::EndChild();
         break;
-    case DguiSemanticScopeKind::MenuBar:
+    case SemanticScopeKind::MenuBar:
         ImGui::EndMenuBar();
         break;
-    case DguiSemanticScopeKind::Menu:
+    case SemanticScopeKind::Menu:
         ImGui::EndMenu();
         break;
-    case DguiSemanticScopeKind::TreeNode:
+    case SemanticScopeKind::TreeNode:
         ImGui::TreePop();
         break;
-    case DguiSemanticScopeKind::Clip: {
+    case SemanticScopeKind::Clip: {
         auto* drawList = static_cast<ImDrawList*>(nativeTarget);
         if (drawList != nullptr) {
             drawList->PopClipRect();
         }
         break;
     }
-    case DguiSemanticScopeKind::Disabled:
+    case SemanticScopeKind::Disabled:
         ImGui::EndDisabled();
         break;
-    case DguiSemanticScopeKind::Id:
+    case SemanticScopeKind::Id:
         ImGui::PopID();
         break;
-    case DguiSemanticScopeKind::DockHost:
-    case DguiSemanticScopeKind::DockPane:
-    case DguiSemanticScopeKind::AuxiliaryHostWindow:
+    case SemanticScopeKind::DockHost:
+    case SemanticScopeKind::DockPane:
+    case SemanticScopeKind::AuxiliaryHostWindow:
         // Their owning runtimes close the corresponding native scopes.
         break;
     }
@@ -127,27 +127,27 @@ void NativeEndSemanticScope(DguiSemanticScopeKind kind, bool nativeEndRequired,
 
 } // namespace
 
-auto DguiRuntime::BeginFrame(ui_runtime::UiHostFrameToken hostToken,
-                             const ui_runtime::UiDrawContext& ui) -> Result<DguiFrame> {
+auto Runtime::BeginFrame(ui_runtime::UiHostFrameToken hostToken,
+                             const ui_runtime::UiDrawContext& ui) -> Result<Frame> {
     if (!hostToken.IsValid()) {
-        return Result<DguiFrame>::Err(ErrorCode::InvalidData,
-                                      "DguiRuntime::BeginFrame requires a valid host token",
+        return Result<Frame>::Err(ErrorCode::InvalidData,
+                                      "Runtime::BeginFrame requires a valid host token",
                                       duct::ErrorSubsystem::Editor);
     }
     if (activeSerial_ != 0) {
-        return Result<DguiFrame>::Err(ErrorCode::InvalidState,
-                                      "DguiRuntime::BeginFrame called while a frame is active",
+        return Result<Frame>::Err(ErrorCode::InvalidState,
+                                      "Runtime::BeginFrame called while a frame is active",
                                       duct::ErrorSubsystem::Editor);
     }
     if (ImGui::GetCurrentContext() == nullptr) {
-        return Result<DguiFrame>::Err(ErrorCode::InvalidData,
-                                      "DguiRuntime::BeginFrame requires a native context",
+        return Result<Frame>::Err(ErrorCode::InvalidData,
+                                      "Runtime::BeginFrame requires a native context",
                                       duct::ErrorSubsystem::Editor);
     }
     if (generation_ == 0) {
         auto generation = AllocateRuntimeGeneration();
         if (generation.IsErr()) {
-            return Result<DguiFrame>::Err(std::move(generation).TakeError());
+            return Result<Frame>::Err(std::move(generation).TakeError());
         }
         generation_ = generation.Unwrap();
     }
@@ -168,23 +168,23 @@ auto DguiRuntime::BeginFrame(ui_runtime::UiHostFrameToken hostToken,
     visibleModalStableId_.clear();
     auto context = detail::BuildDguiContext(*this, hostToken, ui);
     if (context.IsErr()) {
-        return Result<DguiFrame>::Err(std::move(context).TakeError());
+        return Result<Frame>::Err(std::move(context).TakeError());
     }
 
-    DguiFrame frame;
+    Frame frame;
     frame.runtime_ = this;
     frame.context_ = context.Unwrap();
     frame.hostToken_ = hostToken;
     frame.active_ = true;
     activeSerial_ = hostToken.Serial();
-    return Result<DguiFrame>::Ok(std::move(frame));
+    return Result<Frame>::Ok(std::move(frame));
 }
 
-auto DguiRuntime::IsFrameActive(std::uint64_t serial) const noexcept -> bool {
+auto Runtime::IsFrameActive(std::uint64_t serial) const noexcept -> bool {
     return serial != 0 && serial == activeSerial_;
 }
 
-void DguiRuntime::Reset() noexcept {
+void Runtime::Reset() noexcept {
     if (activeSerial_ != 0 || !semanticScopes_.empty()) {
         TerminateDguiContractViolation();
     }
@@ -198,15 +198,15 @@ void DguiRuntime::Reset() noexcept {
     observedSemanticTarget_.reset();
 }
 
-auto DguiRuntime::CompleteFrame(std::uint64_t serial) -> Result<void> {
+auto Runtime::CompleteFrame(std::uint64_t serial) -> Result<void> {
     if (!IsFrameActive(serial)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DguiRuntime token does not match the active frame",
+                                 "Runtime token does not match the active frame",
                                  duct::ErrorSubsystem::Editor);
     }
     if (!semanticScopes_.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DguiRuntime frame completed with open semantic scopes",
+                                 "Runtime frame completed with open semantic scopes",
                                  duct::ErrorSubsystem::Editor);
     }
     activeSerial_ = 0;
@@ -216,7 +216,7 @@ auto DguiRuntime::CompleteFrame(std::uint64_t serial) -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto DguiRuntime::ObserveSemanticTarget(std::uint64_t serial, std::string_view id) -> Result<void> {
+auto Runtime::ObserveSemanticTarget(std::uint64_t serial, std::string_view id) -> Result<void> {
     if (!IsFrameActive(serial)) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "DGUI semantic target observation requires the active frame",
@@ -237,8 +237,8 @@ auto DguiRuntime::ObserveSemanticTarget(std::uint64_t serial, std::string_view i
     return Result<void>::Ok();
 }
 
-auto DguiRuntime::RecordSemanticTarget(std::uint64_t serial, std::string_view id,
-                                       DguiSemanticTargetKind kind, DguiRect logicalRect)
+auto Runtime::RecordSemanticTarget(std::uint64_t serial, std::string_view id,
+                                       SemanticTargetKind kind, Rect logicalRect)
     -> Result<void> {
     if (!IsFrameActive(serial)) {
         return Result<void>::Err(ErrorCode::InvalidState,
@@ -258,7 +258,7 @@ auto DguiRuntime::RecordSemanticTarget(std::uint64_t serial, std::string_view id
                                  "DGUI observed semantic target was recorded more than once",
                                  duct::ErrorSubsystem::Editor);
     }
-    observedSemanticTarget_ = DguiSemanticTarget{
+    observedSemanticTarget_ = SemanticTarget{
         .id = std::string(id),
         .kind = kind,
         .logicalRect = logicalRect,
@@ -266,30 +266,30 @@ auto DguiRuntime::RecordSemanticTarget(std::uint64_t serial, std::string_view id
     return Result<void>::Ok();
 }
 
-auto DguiRuntime::ObservedSemanticTarget(std::uint64_t serial) const -> Result<DguiSemanticTarget> {
+auto Runtime::ObservedSemanticTarget(std::uint64_t serial) const -> Result<SemanticTarget> {
     if (!IsFrameActive(serial)) {
-        return Result<DguiSemanticTarget>::Err(
+        return Result<SemanticTarget>::Err(
             ErrorCode::InvalidState, "DGUI semantic target query requires the active frame",
             duct::ErrorSubsystem::Editor);
     }
     if (observedSemanticTargetId_.empty()) {
-        return Result<DguiSemanticTarget>::Err(ErrorCode::InvalidState,
+        return Result<SemanticTarget>::Err(ErrorCode::InvalidState,
                                                "DGUI frame has no semantic target observation",
                                                duct::ErrorSubsystem::Editor);
     }
     if (!observedSemanticTarget_.has_value()) {
-        return Result<DguiSemanticTarget>::Err(
+        return Result<SemanticTarget>::Err(
             ErrorCode::InvalidState, "DGUI observed semantic target was not drawn in this frame",
             duct::ErrorSubsystem::Editor);
     }
-    return Result<DguiSemanticTarget>::Ok(*observedSemanticTarget_);
+    return Result<SemanticTarget>::Ok(*observedSemanticTarget_);
 }
 
-auto DguiRuntime::AbortFrame(std::uint64_t serial) -> Result<void> {
+auto Runtime::AbortFrame(std::uint64_t serial) -> Result<void> {
     return CompleteFrame(serial);
 }
 
-auto DguiRuntime::RegisterSemanticScope(std::uint64_t serial, DguiSemanticScopeKind kind,
+auto Runtime::RegisterSemanticScope(std::uint64_t serial, SemanticScopeKind kind,
                                         bool nativeEndRequired, std::uint8_t variant,
                                         void* nativeTarget) -> Result<std::uint64_t> {
     if (!IsFrameActive(serial)) {
@@ -297,7 +297,7 @@ auto DguiRuntime::RegisterSemanticScope(std::uint64_t serial, DguiSemanticScopeK
                                           "DGUI semantic scope requires the active frame",
                                           duct::ErrorSubsystem::Editor);
     }
-    if (kind == DguiSemanticScopeKind::Clip && nativeEndRequired && nativeTarget == nullptr) {
+    if (kind == SemanticScopeKind::Clip && nativeEndRequired && nativeTarget == nullptr) {
         return Result<std::uint64_t>::Err(ErrorCode::InvalidData,
                                           "DGUI clip scope requires the bound native draw target",
                                           duct::ErrorSubsystem::Editor);
@@ -313,8 +313,8 @@ auto DguiRuntime::RegisterSemanticScope(std::uint64_t serial, DguiSemanticScopeK
     return Result<std::uint64_t>::Ok(id);
 }
 
-auto DguiRuntime::CloseSemanticScope(std::uint64_t serial, std::uint64_t id,
-                                     DguiSemanticScopeKind kind, bool nativeEndRequired,
+auto Runtime::CloseSemanticScope(std::uint64_t serial, std::uint64_t id,
+                                     SemanticScopeKind kind, bool nativeEndRequired,
                                      std::uint8_t variant) -> Result<void> {
     if (!IsFrameActive(serial) || semanticScopes_.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData, "DGUI semantic scope stack is empty",
@@ -333,11 +333,11 @@ auto DguiRuntime::CloseSemanticScope(std::uint64_t serial, std::uint64_t id,
     return Result<void>::Ok();
 }
 
-auto DguiRuntime::HasSemanticScopes(std::uint64_t serial) const noexcept -> bool {
+auto Runtime::HasSemanticScopes(std::uint64_t serial) const noexcept -> bool {
     return IsFrameActive(serial) && !semanticScopes_.empty();
 }
 
-auto DguiRuntime::AbortSemanticScopes(std::uint64_t serial) -> Result<void> {
+auto Runtime::AbortSemanticScopes(std::uint64_t serial) -> Result<void> {
     if (!IsFrameActive(serial)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DGUI semantic scope abort requires the active frame",
@@ -352,7 +352,7 @@ auto DguiRuntime::AbortSemanticScopes(std::uint64_t serial) -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto DguiRuntime::ValidatePopupOpenRequest(std::uint64_t serial, std::string_view stableId)
+auto Runtime::ValidatePopupOpenRequest(std::uint64_t serial, std::string_view stableId)
     -> Result<void> {
     if (!IsFrameActive(serial)) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -369,7 +369,7 @@ auto DguiRuntime::ValidatePopupOpenRequest(std::uint64_t serial, std::string_vie
     return Result<void>::Ok();
 }
 
-auto DguiRuntime::RegisterVisibleModal(std::uint64_t serial, std::string_view stableId,
+auto Runtime::RegisterVisibleModal(std::uint64_t serial, std::string_view stableId,
                                        std::uint32_t nativeId) -> Result<void> {
     auto allowed = ValidatePopupOpenRequest(serial, stableId);
     if (allowed.IsErr()) {
@@ -392,7 +392,7 @@ auto DguiRuntime::RegisterVisibleModal(std::uint64_t serial, std::string_view st
     return Result<void>::Ok();
 }
 
-auto DguiRuntime::CloseActiveModal(std::uint64_t serial) -> Result<void> {
+auto Runtime::CloseActiveModal(std::uint64_t serial) -> Result<void> {
     if (!IsFrameActive(serial)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DGUI modal close requires the active frame",
@@ -419,56 +419,56 @@ auto DguiRuntime::CloseActiveModal(std::uint64_t serial) -> Result<void> {
     return Result<void>::Ok();
 }
 
-DguiFrame::~DguiFrame() {
+Frame::~Frame() {
     if (active_) {
         TerminateDguiContractViolation();
     }
 }
 
-auto DguiFrame::ObserveSemanticTarget(std::string_view id) -> Result<void> {
+auto Frame::ObserveSemanticTarget(std::string_view id) -> Result<void> {
     if (!active_ || runtime_ == nullptr || !hostToken_.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidState,
-                                 "DguiFrame semantic target observation requires an active frame",
+                                 "Frame semantic target observation requires an active frame",
                                  duct::ErrorSubsystem::Editor);
     }
     return runtime_->ObserveSemanticTarget(hostToken_.Serial(), id);
 }
 
-auto DguiFrame::ObservedSemanticTarget() const -> Result<DguiSemanticTarget> {
+auto Frame::ObservedSemanticTarget() const -> Result<SemanticTarget> {
     if (!active_ || runtime_ == nullptr || !hostToken_.IsValid()) {
-        return Result<DguiSemanticTarget>::Err(
-            ErrorCode::InvalidState, "DguiFrame semantic target query requires an active frame",
+        return Result<SemanticTarget>::Err(
+            ErrorCode::InvalidState, "Frame semantic target query requires an active frame",
             duct::ErrorSubsystem::Editor);
     }
     return runtime_->ObservedSemanticTarget(hostToken_.Serial());
 }
 
-auto DguiFrame::DrawMainViewportResizePresentation(
-    const DguiMainViewportResizePresentationDesc& desc) -> Result<void> {
+auto Frame::DrawMainViewportResizePresentation(
+    const MainViewportResizePresentationDesc& desc) -> Result<void> {
     if (!active_ || runtime_ == nullptr || !hostToken_.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidState,
-                                 "DguiFrame resize presentation requires an active frame",
+                                 "Frame resize presentation requires an active frame",
                                  duct::ErrorSubsystem::Editor);
     }
     if (!windowScopes_.empty()) {
         return Result<void>::Err(ErrorCode::InvalidState,
-                                 "DguiFrame resize presentation requires closed window scopes",
+                                 "Frame resize presentation requires closed window scopes",
                                  duct::ErrorSubsystem::Editor);
     }
     if (desc.label.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DguiFrame resize presentation requires a label",
+                                 "Frame resize presentation requires a label",
                                  duct::ErrorSubsystem::Editor);
     }
     if ((desc.backgroundColor & 0xFF000000U) != 0xFF000000U) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "DguiFrame resize presentation requires an opaque background color",
+            "Frame resize presentation requires an opaque background color",
             duct::ErrorSubsystem::Editor);
     }
     if (ImGui::GetCurrentContext() == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidState,
-                                 "DguiFrame resize presentation requires a native context",
+                                 "Frame resize presentation requires a native context",
                                  duct::ErrorSubsystem::Editor);
     }
     ImGuiViewport* viewport = ImGui::GetMainViewport();
@@ -477,14 +477,14 @@ auto DguiFrame::DrawMainViewportResizePresentation(
         viewport->Size.x <= 0.0F || viewport->Size.y <= 0.0F) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "DguiFrame resize presentation requires a finite non-empty viewport",
+            "Frame resize presentation requires a finite non-empty viewport",
             duct::ErrorSubsystem::Editor);
     }
 
     const auto* ui = detail::DguiContextAccess::DrawContext(context_);
     if (ui == nullptr || ui->theme == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DguiFrame resize presentation requires a theme store",
+                                 "Frame resize presentation requires a theme store",
                                  duct::ErrorSubsystem::Editor);
     }
     auto fontBinding = ui_theme::TryFont(*ui->theme, ui_theme::UiFontRole::ResizePresentation);
@@ -492,7 +492,7 @@ auto DguiFrame::DrawMainViewportResizePresentation(
         return Result<void>::Err(std::move(fontBinding).TakeError());
     }
     auto nativeFont =
-        detail::ResolveNativeFont(fontBinding.Unwrap().handle, "DguiFrame resize presentation");
+        detail::ResolveNativeFont(fontBinding.Unwrap().handle, "Frame resize presentation");
     if (nativeFont.IsErr()) {
         return Result<void>::Err(std::move(nativeFont).TakeError());
     }
@@ -517,28 +517,28 @@ auto DguiFrame::DrawMainViewportResizePresentation(
     return Result<void>::Ok();
 }
 
-auto DguiFrame::RecordSemanticTarget(std::string_view id, DguiSemanticTargetKind kind,
-                                     DguiRect logicalRect) -> Result<void> {
+auto Frame::RecordSemanticTarget(std::string_view id, SemanticTargetKind kind,
+                                     Rect logicalRect) -> Result<void> {
     if (!active_ || runtime_ == nullptr || !hostToken_.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidState,
-                                 "DguiFrame semantic target recording requires an active frame",
+                                 "Frame semantic target recording requires an active frame",
                                  duct::ErrorSubsystem::Editor);
     }
     return runtime_->RecordSemanticTarget(hostToken_.Serial(), id, kind, logicalRect);
 }
 
-DguiFrame::DguiFrame(DguiFrame&& other) noexcept
+Frame::Frame(Frame&& other) noexcept
     : runtime_(other.runtime_), context_(other.context_), hostToken_(other.hostToken_),
       windowScopes_(std::move(other.windowScopes_)), nextScopeId_(other.nextScopeId_),
       active_(other.active_) {
     other.runtime_ = nullptr;
-    other.context_ = DguiContext{};
+    other.context_ = dgui::Context{};
     other.hostToken_ = ui_runtime::UiHostFrameToken{};
     other.nextScopeId_ = 1;
     other.active_ = false;
 }
 
-auto DguiFrame::operator=(DguiFrame&& other) noexcept -> DguiFrame& {
+auto Frame::operator=(Frame&& other) noexcept -> Frame& {
     if (this == &other) {
         return *this;
     }
@@ -552,27 +552,27 @@ auto DguiFrame::operator=(DguiFrame&& other) noexcept -> DguiFrame& {
     nextScopeId_ = other.nextScopeId_;
     active_ = other.active_;
     other.runtime_ = nullptr;
-    other.context_ = DguiContext{};
+    other.context_ = dgui::Context{};
     other.hostToken_ = ui_runtime::UiHostFrameToken{};
     other.nextScopeId_ = 1;
     other.active_ = false;
     return *this;
 }
 
-auto DguiFrame::End() -> Result<ui_runtime::UiSemanticFrameToken> {
+auto Frame::End() -> Result<ui_runtime::UiSemanticFrameToken> {
     if (!active_ || runtime_ == nullptr || !hostToken_.IsValid()) {
         return Result<ui_runtime::UiSemanticFrameToken>::Err(
-            ErrorCode::InvalidState, "DguiFrame::End called without an active frame",
+            ErrorCode::InvalidState, "Frame::End called without an active frame",
             duct::ErrorSubsystem::Editor);
     }
     if (!windowScopes_.empty()) {
         return Result<ui_runtime::UiSemanticFrameToken>::Err(
-            ErrorCode::InvalidData, "DguiFrame::End called with open window scopes",
+            ErrorCode::InvalidData, "Frame::End called with open window scopes",
             duct::ErrorSubsystem::Editor);
     }
     if (runtime_->HasSemanticScopes(hostToken_.Serial())) {
         return Result<ui_runtime::UiSemanticFrameToken>::Err(
-            ErrorCode::InvalidData, "DguiFrame::End called with open semantic scopes",
+            ErrorCode::InvalidData, "Frame::End called with open semantic scopes",
             duct::ErrorSubsystem::Editor);
     }
     auto completed = runtime_->CompleteFrame(hostToken_.Serial());
@@ -587,15 +587,15 @@ auto DguiFrame::End() -> Result<ui_runtime::UiSemanticFrameToken> {
     return Result<ui_runtime::UiSemanticFrameToken>::Ok(ui_runtime::UiSemanticFrameToken{serial});
 }
 
-auto DguiFrame::Abort() -> Result<void> {
+auto Frame::Abort() -> Result<void> {
     if (!active_ || runtime_ == nullptr || !hostToken_.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidState,
-                                 "DguiFrame::Abort called without an active frame",
+                                 "Frame::Abort called without an active frame",
                                  duct::ErrorSubsystem::Editor);
     }
     if (ImGui::GetCurrentContext() == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DguiFrame::Abort requires a live native context",
+                                 "Frame::Abort requires a live native context",
                                  duct::ErrorSubsystem::Editor);
     }
     auto semanticAborted = runtime_->AbortSemanticScopes(hostToken_.Serial());
@@ -617,7 +617,7 @@ auto DguiFrame::Abort() -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto DguiFrame::RegisterWindowScope(std::uint8_t kind, bool nativeEndRequired,
+auto Frame::RegisterWindowScope(std::uint8_t kind, bool nativeEndRequired,
                                     std::uint8_t nativeStyleToken) -> std::uint64_t {
     const std::uint64_t id = nextScopeId_++;
     windowScopes_.push_back(WindowScopeRecord{.id = id,
@@ -627,7 +627,7 @@ auto DguiFrame::RegisterWindowScope(std::uint8_t kind, bool nativeEndRequired,
     return id;
 }
 
-auto DguiFrame::CloseWindowScope(std::uint64_t id, std::uint8_t kind, bool nativeEndRequired,
+auto Frame::CloseWindowScope(std::uint64_t id, std::uint8_t kind, bool nativeEndRequired,
                                  std::uint8_t nativeStyleToken) -> Result<void> {
     if (!active_ || windowScopes_.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData, "DGUI window scope stack is empty",
@@ -645,7 +645,7 @@ auto DguiFrame::CloseWindowScope(std::uint64_t id, std::uint8_t kind, bool nativ
     return Result<void>::Ok();
 }
 
-DguiWindowScope::~DguiWindowScope() {
+WindowScope::~WindowScope() {
     if (!active_) {
         return;
     }
@@ -655,12 +655,12 @@ DguiWindowScope::~DguiWindowScope() {
     }
 }
 
-DguiWindowScope::DguiWindowScope(DguiWindowScope&& other) noexcept
+WindowScope::WindowScope(WindowScope&& other) noexcept
     : frame_(other.frame_), kind_(other.kind_), active_(other.active_), visible_(other.visible_),
       nativeEndRequired_(other.nativeEndRequired_), nativeStyleToken_(other.nativeStyleToken_),
       scopeId_(other.scopeId_) {
     other.frame_ = nullptr;
-    other.kind_ = DguiWindowKind::Normal;
+    other.kind_ = WindowKind::Normal;
     other.active_ = false;
     other.visible_ = false;
     other.nativeEndRequired_ = false;
@@ -668,7 +668,7 @@ DguiWindowScope::DguiWindowScope(DguiWindowScope&& other) noexcept
     other.scopeId_ = 0;
 }
 
-auto DguiWindowScope::operator=(DguiWindowScope&& other) noexcept -> DguiWindowScope& {
+auto WindowScope::operator=(WindowScope&& other) noexcept -> WindowScope& {
     if (this == &other) {
         return *this;
     }
@@ -686,7 +686,7 @@ auto DguiWindowScope::operator=(DguiWindowScope&& other) noexcept -> DguiWindowS
     nativeStyleToken_ = other.nativeStyleToken_;
     scopeId_ = other.scopeId_;
     other.frame_ = nullptr;
-    other.kind_ = DguiWindowKind::Normal;
+    other.kind_ = WindowKind::Normal;
     other.active_ = false;
     other.visible_ = false;
     other.nativeEndRequired_ = false;
@@ -695,10 +695,10 @@ auto DguiWindowScope::operator=(DguiWindowScope&& other) noexcept -> DguiWindowS
     return *this;
 }
 
-auto DguiWindowScope::BeginPointerPreview(DguiFrame& frame, std::string_view stableId,
-                                          DguiRect rect) -> Result<DguiWindowScope> {
+auto WindowScope::BeginPointerPreview(Frame& frame, std::string_view stableId,
+                                          Rect rect) -> Result<WindowScope> {
     if (!frame.IsActive() || stableId.empty() || !IsFiniteNonEmptyRect(rect)) {
-        return Result<DguiWindowScope>::Err(
+        return Result<WindowScope>::Err(
             ErrorCode::InvalidData,
             "Pointer preview requires an active frame, stable identity, and finite positive bounds",
             ErrorSubsystem::Editor);
@@ -722,26 +722,26 @@ auto DguiWindowScope::BeginPointerPreview(DguiFrame& frame, std::string_view sta
         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
     const auto style = detail::PushNativePointerPreviewStyle();
     const std::string label = "Pointer Preview###" + std::string(stableId);
-    DguiWindowScope scope;
+    WindowScope scope;
     scope.frame_ = &frame;
     scope.active_ = true;
     scope.visible_ = ImGui::Begin(label.c_str(), nullptr, kFlags);
     scope.nativeEndRequired_ = true;
     scope.nativeStyleToken_ = style;
     scope.scopeId_ = frame.RegisterWindowScope(static_cast<std::uint8_t>(scope.kind_), true, style);
-    return Result<DguiWindowScope>::Ok(std::move(scope));
+    return Result<WindowScope>::Ok(std::move(scope));
 }
 
-auto DguiWindowScope::Begin(DguiFrame& frame, const DguiWindowDesc& desc)
-    -> Result<DguiWindowScope> {
+auto WindowScope::Begin(Frame& frame, const WindowDesc& desc)
+    -> Result<WindowScope> {
     if (!frame.IsActive()) {
-        return Result<DguiWindowScope>::Err(ErrorCode::InvalidData,
-                                            "DguiWindowScope requires an active DguiFrame",
+        return Result<WindowScope>::Err(ErrorCode::InvalidData,
+                                            "WindowScope requires an active Frame",
                                             duct::ErrorSubsystem::Editor);
     }
     auto valid = ValidateWindowDesc(desc);
     if (valid.IsErr()) {
-        return Result<DguiWindowScope>::Err(std::move(valid).TakeError());
+        return Result<WindowScope>::Err(std::move(valid).TakeError());
     }
 
     std::string label = std::string(desc.title) + "###" + desc.stableId;
@@ -771,20 +771,20 @@ auto DguiWindowScope::Begin(DguiFrame& frame, const DguiWindowDesc& desc)
     if (desc.menuBar)
         flags |= ImGuiWindowFlags_MenuBar;
 
-    if (desc.placement == DguiWindowPlacement::MainWorkArea ||
-        desc.placement == DguiWindowPlacement::MainViewportOverlay) {
+    if (desc.placement == WindowPlacement::MainWorkArea ||
+        desc.placement == WindowPlacement::MainViewportOverlay) {
         const ImGuiViewport* viewport = ImGui::GetMainViewport();
         if (viewport == nullptr) {
-            return Result<DguiWindowScope>::Err(
-                ErrorCode::InvalidData, "DguiWindowScope placement requires the main viewport",
+            return Result<WindowScope>::Err(
+                ErrorCode::InvalidData, "WindowScope placement requires the main viewport",
                 duct::ErrorSubsystem::Editor);
         }
-        if (desc.placement == DguiWindowPlacement::MainWorkArea) {
+        if (desc.placement == WindowPlacement::MainWorkArea) {
             if (!std::isfinite(desc.topInset) || desc.topInset < 0.0F ||
                 desc.topInset > viewport->WorkSize.y) {
-                return Result<DguiWindowScope>::Err(
+                return Result<WindowScope>::Err(
                     ErrorCode::InvalidData,
-                    "DguiWindowScope topInset must be finite and fit the main work area",
+                    "WindowScope topInset must be finite and fit the main work area",
                     duct::ErrorSubsystem::Editor);
             }
             ImGui::SetNextWindowPos(
@@ -794,9 +794,9 @@ auto DguiWindowScope::Begin(DguiFrame& frame, const DguiWindowDesc& desc)
         } else {
             if (!std::isfinite(desc.overlayHeight) || desc.overlayHeight <= 0.0F ||
                 desc.overlayHeight > viewport->Size.y) {
-                return Result<DguiWindowScope>::Err(
+                return Result<WindowScope>::Err(
                     ErrorCode::InvalidData,
-                    "DguiWindowScope overlay height must be finite and fit the main viewport",
+                    "WindowScope overlay height must be finite and fit the main viewport",
                     duct::ErrorSubsystem::Editor);
             }
             ImGui::SetNextWindowPos(viewport->Pos);
@@ -807,14 +807,14 @@ auto DguiWindowScope::Begin(DguiFrame& frame, const DguiWindowDesc& desc)
     const std::uint8_t nativeStyleToken =
         detail::PushNativeWindowStyle(desc.noWindowPadding, desc.noWindowBorder);
 
-    DguiWindowScope scope;
+    WindowScope scope;
     scope.frame_ = &frame;
     scope.kind_ = desc.kind;
     scope.active_ = true;
-    if (desc.kind == DguiWindowKind::Modal) {
+    if (desc.kind == WindowKind::Modal) {
         scope.visible_ = ImGui::BeginPopupModal(label.c_str(), desc.open, flags);
         scope.nativeEndRequired_ = scope.visible_;
-    } else if (desc.kind == DguiWindowKind::Child) {
+    } else if (desc.kind == WindowKind::Child) {
         scope.visible_ = ImGui::BeginChild(label.c_str());
         scope.nativeEndRequired_ = true;
     } else {
@@ -824,18 +824,18 @@ auto DguiWindowScope::Begin(DguiFrame& frame, const DguiWindowDesc& desc)
     scope.nativeStyleToken_ = nativeStyleToken;
     scope.scopeId_ = frame.RegisterWindowScope(static_cast<std::uint8_t>(scope.kind_),
                                                scope.nativeEndRequired_, scope.nativeStyleToken_);
-    return Result<DguiWindowScope>::Ok(std::move(scope));
+    return Result<WindowScope>::Ok(std::move(scope));
 }
 
-auto DguiWindowScope::End() -> Result<void> {
+auto WindowScope::End() -> Result<void> {
     if (!active_ || frame_ == nullptr || !frame_->IsActive()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DguiWindowScope::End called without an active scope",
+                                 "WindowScope::End called without an active scope",
                                  duct::ErrorSubsystem::Editor);
     }
     if (ImGui::GetCurrentContext() == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DguiWindowScope::End requires a live native context",
+                                 "WindowScope::End requires a live native context",
                                  duct::ErrorSubsystem::Editor);
     }
     auto closed = frame_->CloseWindowScope(scopeId_, static_cast<std::uint8_t>(kind_),
@@ -845,7 +845,7 @@ auto DguiWindowScope::End() -> Result<void> {
     }
     active_ = false;
     visible_ = false;
-    kind_ = DguiWindowKind::Normal;
+    kind_ = WindowKind::Normal;
     nativeEndRequired_ = false;
     nativeStyleToken_ = 0;
     frame_ = nullptr;

@@ -7,7 +7,7 @@
 #include <cstdint>
 
 namespace duct::dgui {
-class DguiFrame;
+class Frame;
 }
 namespace duct::platform {
 class Window;
@@ -15,13 +15,13 @@ class Window;
 
 namespace duct::editor {
 
-enum class EditorInteractiveResizeState : std::uint8_t {
+enum class InteractiveResizeState : std::uint8_t {
     Idle,
     InteractiveResize,
     AwaitingFinalPresent,
 };
 
-class EditorInteractiveResizeController final {
+class InteractiveResizeController final {
   public:
     [[nodiscard]] auto Initialize(platform::Window& window) -> Result<void>;
     void Shutdown() noexcept;
@@ -29,13 +29,13 @@ class EditorInteractiveResizeController final {
     void HandleEvent(const platform::Event& event) noexcept;
     [[nodiscard]] auto OnFramebufferResized(std::uint32_t width, std::uint32_t height)
         -> Result<void>;
-    [[nodiscard]] auto DrawPresentation(dgui::DguiFrame& frame) const -> Result<void>;
+    [[nodiscard]] auto DrawPresentation(dgui::Frame& frame) const -> Result<void>;
     void NotifyPresentSucceeded(std::uint32_t width, std::uint32_t height) noexcept;
     void Cancel() noexcept;
 
-    [[nodiscard]] auto State() const noexcept -> EditorInteractiveResizeState { return state_; }
+    [[nodiscard]] auto State() const noexcept -> InteractiveResizeState { return state_; }
     [[nodiscard]] bool FreezesInteraction() const noexcept {
-        return state_ != EditorInteractiveResizeState::Idle;
+        return state_ != InteractiveResizeState::Idle;
     }
 
   private:
@@ -48,7 +48,7 @@ class EditorInteractiveResizeController final {
             -> bool = default;
     };
 
-    EditorInteractiveResizeState state_ = EditorInteractiveResizeState::Idle;
+    InteractiveResizeState state_ = InteractiveResizeState::Idle;
     FramebufferExtent latestExtent_{};
     FramebufferExtent finalExtent_{};
     platform::WindowInteractiveResizePresentationOwner presentationOwner_ =

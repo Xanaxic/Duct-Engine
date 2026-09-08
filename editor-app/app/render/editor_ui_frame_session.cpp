@@ -16,13 +16,13 @@ namespace {
 }
 } // namespace
 
-EditorUiFrameSession::~EditorUiFrameSession() {
+UiFrameSession::~UiFrameSession() {
     if (active_) {
         TerminateActiveUiSession();
     }
 }
 
-EditorUiFrameSession::EditorUiFrameSession(EditorUiFrameSession&& other) noexcept
+UiFrameSession::UiFrameSession(UiFrameSession&& other) noexcept
     : owner_(other.owner_), backend_(other.backend_), window_(other.window_),
       dguiRuntime_(other.dguiRuntime_), hostToken_(other.hostToken_),
       dguiFrame_(std::move(other.dguiFrame_)), active_(other.active_) {
@@ -35,8 +35,8 @@ EditorUiFrameSession::EditorUiFrameSession(EditorUiFrameSession&& other) noexcep
     other.active_ = false;
 }
 
-auto EditorUiFrameSession::operator=(EditorUiFrameSession&& other) noexcept
-    -> EditorUiFrameSession& {
+auto UiFrameSession::operator=(UiFrameSession&& other) noexcept
+    -> UiFrameSession& {
     if (this == &other) {
         return *this;
     }
@@ -60,13 +60,13 @@ auto EditorUiFrameSession::operator=(EditorUiFrameSession&& other) noexcept
     return *this;
 }
 
-auto EditorUiFrameSession::Begin(EditorProductUiHost& owner, imgui_backend::ImGuiBackend& backend,
-                                 platform::Window& window, dgui::DguiRuntime& dguiRuntime,
-                                 ui_runtime::EditorUiRuntime& uiRuntime, float deltaSeconds)
-    -> Result<EditorUiFrameSession> {
+auto UiFrameSession::Begin(ProductUiHost& owner, imgui_backend::ImGuiBackend& backend,
+                                 platform::Window& window, dgui::Runtime& dguiRuntime,
+                                 ui_runtime::Runtime& uiRuntime, float deltaSeconds)
+    -> Result<UiFrameSession> {
     auto begun = backend.BeginFrame(window, deltaSeconds);
     if (begun.IsErr()) {
-        return Result<EditorUiFrameSession>::Err(std::move(begun).TakeError());
+        return Result<UiFrameSession>::Err(std::move(begun).TakeError());
     }
 
     const auto hostToken = begun.Unwrap();
@@ -78,7 +78,7 @@ auto EditorUiFrameSession::Begin(EditorProductUiHost& owner, imgui_backend::ImGu
                                         "EditorUiFrameSession backend abort after draw context "
                                         "failure");
         }
-        return Result<EditorUiFrameSession>::Err(std::move(drawContext).TakeError());
+        return Result<UiFrameSession>::Err(std::move(drawContext).TakeError());
     }
 
     auto dguiFrame = dguiRuntime.BeginFrame(hostToken, drawContext.Unwrap());
@@ -89,10 +89,10 @@ auto EditorUiFrameSession::Begin(EditorProductUiHost& owner, imgui_backend::ImGu
                                         "EditorUiFrameSession backend abort after DGUI begin "
                                         "failure");
         }
-        return Result<EditorUiFrameSession>::Err(std::move(dguiFrame).TakeError());
+        return Result<UiFrameSession>::Err(std::move(dguiFrame).TakeError());
     }
 
-    EditorUiFrameSession session;
+    UiFrameSession session;
     session.owner_ = &owner;
     session.backend_ = &backend;
     session.window_ = &window;
@@ -100,23 +100,23 @@ auto EditorUiFrameSession::Begin(EditorProductUiHost& owner, imgui_backend::ImGu
     session.hostToken_ = hostToken;
     session.dguiFrame_ = std::move(dguiFrame).Unwrap();
     session.active_ = true;
-    return Result<EditorUiFrameSession>::Ok(std::move(session));
+    return Result<UiFrameSession>::Ok(std::move(session));
 }
 
-auto EditorUiFrameSession::BelongsTo(const EditorProductUiHost& owner) const noexcept -> bool {
+auto UiFrameSession::BelongsTo(const ProductUiHost& owner) const noexcept -> bool {
     return owner_ == &owner;
 }
 
-auto EditorUiFrameSession::ActiveDguiFrame() -> Result<std::reference_wrapper<dgui::DguiFrame>> {
+auto UiFrameSession::ActiveDguiFrame() -> Result<std::reference_wrapper<dgui::Frame>> {
     if (!active_ || !dguiFrame_.has_value()) {
-        return Result<std::reference_wrapper<dgui::DguiFrame>>::Err(
+        return Result<std::reference_wrapper<dgui::Frame>>::Err(
             ErrorCode::InvalidData, "EditorUiFrameSession requires an active DGUI frame",
             duct::ErrorSubsystem::Editor);
     }
-    return Result<std::reference_wrapper<dgui::DguiFrame>>::Ok(*dguiFrame_);
+    return Result<std::reference_wrapper<dgui::Frame>>::Ok(*dguiFrame_);
 }
 
-auto EditorUiFrameSession::End() -> Result<imgui_backend::UiBackendFinalizedFrameToken> {
+auto UiFrameSession::End() -> Result<imgui_backend::UiBackendFinalizedFrameToken> {
     if (!active_ || backend_ == nullptr || window_ == nullptr || !hostToken_.IsValid() ||
         !dguiFrame_.has_value()) {
         return Result<imgui_backend::UiBackendFinalizedFrameToken>::Err(
@@ -167,7 +167,7 @@ auto EditorUiFrameSession::End() -> Result<imgui_backend::UiBackendFinalizedFram
     return ended;
 }
 
-auto EditorUiFrameSession::Abort() -> Result<void> {
+auto UiFrameSession::Abort() -> Result<void> {
     if (!active_ || backend_ == nullptr || !hostToken_.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorUiFrameSession::Abort requires an active session",

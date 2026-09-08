@@ -14,9 +14,9 @@ using namespace duct::editor;
 using namespace duct::editor::test;
 
 [[nodiscard]] auto
-SolveDefaultGeometry(const EditorWorkspaceAcceptedState& state,
-                     const FrozenEditorPaneRegistry& registry,
-                     EditorWorkspaceLogicalRect workspaceRect =
+SolveDefaultGeometry(const WorkspaceAcceptedState& state,
+                     const FrozenPaneRegistry& registry,
+                     WorkspaceLogicalRect workspaceRect =
                          {
                              .x = 0.0F,
                              .y = 0.0F,
@@ -24,8 +24,8 @@ SolveDefaultGeometry(const EditorWorkspaceAcceptedState& state,
                              .height = 900.0F,
                          },
                      duct::ui_runtime::UiLayoutScale uiScale = duct::test::MakeUiLayoutScale(),
-                     EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum)
-    -> Result<EditorWorkspaceGeometry> {
+                     WorkspaceSizeTier sizeTier = WorkspaceSizeTier::UsableMinimum)
+    -> Result<WorkspaceGeometry> {
     return SolveWorkspaceGeometry({
         .layout = state.layout,
         .paneRegistry = registry,
@@ -45,23 +45,23 @@ SolveDefaultGeometry(const EditorWorkspaceAcceptedState& state,
     });
 }
 
-[[nodiscard]] auto Center(const EditorWorkspaceLogicalRect& rect) -> EditorWorkspaceLogicalPoint {
+[[nodiscard]] auto Center(const WorkspaceLogicalRect& rect) -> WorkspaceLogicalPoint {
     return {.x = rect.x + rect.width * 0.5F, .y = rect.y + rect.height * 0.5F};
 }
 
-[[nodiscard]] auto BuildWorkspaceWithBothSides() -> EditorWorkspaceAcceptedState {
-    EditorWorkspaceAcceptedState state;
-    state.anchors.viewportLeaf = AddNode(state.layout.nodes, EditorWorkspaceViewportLeaf{});
+[[nodiscard]] auto BuildWorkspaceWithBothSides() -> WorkspaceAcceptedState {
+    WorkspaceAcceptedState state;
+    state.anchors.viewportLeaf = AddNode(state.layout.nodes, WorkspaceViewportLeaf{});
     state.anchors.mainWorkAreaRoot = state.anchors.viewportLeaf;
     state.anchors.leftSideRoot = AddNode(
-        state.layout.nodes, EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().hierarchy},
+        state.layout.nodes, WorkspacePaneGroup{.tabs = {ScenePaneKeys().hierarchy},
                                                      .activePane = ScenePaneKeys().hierarchy});
     state.anchors.rightSideRoot = AddNode(
-        state.layout.nodes, EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().inspector},
+        state.layout.nodes, WorkspacePaneGroup{.tabs = {ScenePaneKeys().inspector},
                                                      .activePane = ScenePaneKeys().inspector});
     state.anchors.bottomStrip.root =
         AddNode(state.layout.nodes,
-                EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().assetBrowser,
+                WorkspacePaneGroup{.tabs = {ScenePaneKeys().assetBrowser,
                                                   ScenePaneKeys().console, ScenePaneKeys().output},
                                          .activePane = ScenePaneKeys().assetBrowser});
     state.anchors.leftSideRememberedWidth = 240.0F;
@@ -82,8 +82,8 @@ TEST(EditorWorkspaceGeometry, SolvesShellThenEachContainerTreeIndependently) {
     ASSERT_TRUE(geometry.scopes.bottomStrip.has_value());
     EXPECT_EQ(geometry.shellSplitters.size(), 2U);
     EXPECT_EQ(geometry.tree.splitters.size(), 1U);
-    EXPECT_EQ(geometry.shellSplitters[0].splitter, EditorWorkspaceShellSplitter::RightSide);
-    EXPECT_EQ(geometry.shellSplitters[1].splitter, EditorWorkspaceShellSplitter::BottomStrip);
+    EXPECT_EQ(geometry.shellSplitters[0].splitter, WorkspaceShellSplitter::RightSide);
+    EXPECT_EQ(geometry.shellSplitters[1].splitter, WorkspaceShellSplitter::BottomStrip);
     EXPECT_FLOAT_EQ(geometry.scopes.rightSide->width, state.anchors.rightSideRememberedWidth);
     EXPECT_FLOAT_EQ(geometry.scopes.bottomStrip->height,
                     state.anchors.bottomStrip.rememberedHeight);
@@ -95,7 +95,7 @@ TEST(EditorWorkspaceGeometry, CollapsedBottomStripUsesTabRowsWithoutInternalSpli
     auto registry = MakeScenePaneRegistry();
     auto state = BuildDefaultWorkspace(registry);
     const auto bottom = SplitBottomStripUtilityPane(state, ScenePaneKeys().output,
-                                                    EditorWorkspaceSplitAxis::TopBottom);
+                                                    WorkspaceSplitAxis::TopBottom);
     state.anchors.bottomStrip.collapsed = true;
 
     const auto solved = SolveDefaultGeometry(state, registry);
@@ -108,7 +108,7 @@ TEST(EditorWorkspaceGeometry, CollapsedBottomStripUsesTabRowsWithoutInternalSpli
     }));
     for (const auto child : {bottom.retainedGroup, bottom.movedGroup}) {
         const auto node = std::ranges::find(solved.Unwrap().tree.nodes, child,
-                                            &EditorWorkspaceNodeGeometry::nodeId);
+                                            &WorkspaceNodeGeometry::nodeId);
         ASSERT_NE(node, solved.Unwrap().tree.nodes.end());
         EXPECT_FLOAT_EQ(node->rect.y, solved.Unwrap().scopes.bottomStrip->y);
         EXPECT_FLOAT_EQ(node->rect.height, 28.0F);
@@ -145,17 +145,17 @@ TEST(EditorWorkspaceGeometry, LiteralPaneLeafTooNarrowOmitsTargetSet) {
 TEST(EditorWorkspaceGeometry, EmergencyMinimumSolvesWhenUsableMinimumCannot) {
     auto registry = MakeScenePaneRegistry();
     const auto state = BuildDefaultWorkspace(registry);
-    const EditorWorkspaceLogicalRect constrained{
+    const WorkspaceLogicalRect constrained{
         .x = 0.0F, .y = 0.0F, .width = 800.0F, .height = 600.0F};
 
     const auto usable = SolveDefaultGeometry(state, registry, constrained);
     const auto emergency =
         SolveDefaultGeometry(state, registry, constrained, duct::test::MakeUiLayoutScale(),
-                             EditorWorkspaceSizeTier::EmergencyMinimum);
+                             WorkspaceSizeTier::EmergencyMinimum);
 
     EXPECT_TRUE(usable.IsErr());
     ASSERT_TRUE(emergency.IsOk()) << emergency.GetError().Message();
-    EXPECT_EQ(emergency.Unwrap().sizeTier, EditorWorkspaceSizeTier::EmergencyMinimum);
+    EXPECT_EQ(emergency.Unwrap().sizeTier, WorkspaceSizeTier::EmergencyMinimum);
     EXPECT_GE(emergency.Unwrap().scopes.viewport.width, 480.0F);
     EXPECT_GE(emergency.Unwrap().scopes.viewport.height, 270.0F);
 }
@@ -163,7 +163,7 @@ TEST(EditorWorkspaceGeometry, EmergencyMinimumSolvesWhenUsableMinimumCannot) {
 TEST(EditorWorkspaceGeometry, CandidateReportsCapacityWithoutMaskingSolverFaults) {
     auto registry = MakeScenePaneRegistry();
     const auto state = BuildDefaultWorkspace(registry);
-    const EditorWorkspaceLogicalRect constrained{
+    const WorkspaceLogicalRect constrained{
         .x = 0.0F, .y = 0.0F, .width = 800.0F, .height = 600.0F};
 
     const auto candidate = SolveWorkspaceCandidateGeometry({
@@ -180,7 +180,7 @@ TEST(EditorWorkspaceGeometry, CandidateReportsCapacityWithoutMaskingSolverFaults
             },
         .splitterThickness = 4.0F,
         .uiScale = duct::test::MakeUiLayoutScale(),
-        .sizeTier = EditorWorkspaceSizeTier::UsableMinimum,
+        .sizeTier = WorkspaceSizeTier::UsableMinimum,
         .paneTabHeight = 28.0F,
     });
     const auto invalid = SolveWorkspaceCandidateGeometry({
@@ -197,12 +197,12 @@ TEST(EditorWorkspaceGeometry, CandidateReportsCapacityWithoutMaskingSolverFaults
             },
         .splitterThickness = 4.0F,
         .uiScale = duct::test::MakeUiLayoutScale(),
-        .sizeTier = EditorWorkspaceSizeTier::UsableMinimum,
+        .sizeTier = WorkspaceSizeTier::UsableMinimum,
         .paneTabHeight = 28.0F,
     });
 
     ASSERT_TRUE(candidate.IsOk()) << candidate.GetError().Message();
-    EXPECT_TRUE(std::holds_alternative<EditorWorkspaceCandidateUnavailable>(candidate.Unwrap()));
+    EXPECT_TRUE(std::holds_alternative<WorkspaceCandidateUnavailable>(candidate.Unwrap()));
     EXPECT_TRUE(invalid.IsErr());
 }
 
@@ -282,10 +282,10 @@ TEST(EditorWorkspaceGeometry, BottomCoverageUsesFourStableOuterRanges) {
     auto registry = MakeScenePaneRegistry();
     auto state = BuildWorkspaceWithBothSides();
     const std::array coverages{
-        EditorBottomStripCoverage::Main,
-        EditorBottomStripCoverage::LeftAndMain,
-        EditorBottomStripCoverage::MainAndRight,
-        EditorBottomStripCoverage::Full,
+        BottomStripCoverage::Main,
+        BottomStripCoverage::LeftAndMain,
+        BottomStripCoverage::MainAndRight,
+        BottomStripCoverage::Full,
     };
 
     for (const auto coverage : coverages) {
@@ -298,11 +298,11 @@ TEST(EditorWorkspaceGeometry, BottomCoverageUsesFourStableOuterRanges) {
         ASSERT_TRUE(scopes.leftSide.has_value());
         ASSERT_TRUE(scopes.rightSide.has_value());
         ASSERT_TRUE(scopes.bottomStrip.has_value());
-        const bool includesLeft = coverage == EditorBottomStripCoverage::LeftAndMain ||
-                                  coverage == EditorBottomStripCoverage::Full;
+        const bool includesLeft = coverage == BottomStripCoverage::LeftAndMain ||
+                                  coverage == BottomStripCoverage::Full;
         const float expectedLeft = includesLeft ? scopes.workspace.x : scopes.mainWorkArea.x;
-        const float expectedRight = coverage == EditorBottomStripCoverage::Main ||
-                                            coverage == EditorBottomStripCoverage::LeftAndMain
+        const float expectedRight = coverage == BottomStripCoverage::Main ||
+                                            coverage == BottomStripCoverage::LeftAndMain
                                         ? scopes.mainWorkArea.x + scopes.mainWorkArea.width
                                         : scopes.rightSide->x + scopes.rightSide->width;
         EXPECT_FLOAT_EQ(scopes.bottomStrip->x, expectedLeft);
@@ -324,11 +324,11 @@ TEST(EditorWorkspaceGeometry, ShellResizeProducesPersistentExtentNotInternalSpli
 
     const auto rightWidth =
         ResolveWorkspaceShellExtent({.geometry = geometry,
-                                     .splitter = EditorWorkspaceShellSplitter::RightSide,
+                                     .splitter = WorkspaceShellSplitter::RightSide,
                                      .pointer = {.x = 1200.0F, .y = 100.0F}});
     const auto bottomHeight =
         ResolveWorkspaceShellExtent({.geometry = geometry,
-                                     .splitter = EditorWorkspaceShellSplitter::BottomStrip,
+                                     .splitter = WorkspaceShellSplitter::BottomStrip,
                                      .pointer = {.x = 600.0F, .y = 650.0F}});
 
     ASSERT_TRUE(rightWidth.IsOk());
@@ -345,7 +345,7 @@ TEST(EditorWorkspaceGeometry, SideEdgePlansStartNeutralAndKeepBottomMinimumAware
     ASSERT_TRUE(state.anchors.bottomStrip.root.has_value());
     const auto source = *state.anchors.bottomStrip.root;
     const auto viewport = std::ranges::find(solved.Unwrap().tree.nodes, state.anchors.viewportLeaf,
-                                            &EditorWorkspaceNodeGeometry::nodeId);
+                                            &WorkspaceNodeGeometry::nodeId);
     ASSERT_NE(viewport, solved.Unwrap().tree.nodes.end());
     const float verticalAvailable = viewport->rect.height - solved.Unwrap().splitterThickness;
 
@@ -377,12 +377,12 @@ TEST(EditorWorkspaceGeometry, SideEdgePlansStartNeutralAndKeepBottomMinimumAware
     ASSERT_TRUE(left.IsOk()) << left.GetError().Message();
     ASSERT_TRUE(right.IsOk()) << right.GetError().Message();
     ASSERT_TRUE(bottom.IsOk()) << bottom.GetError().Message();
-    ASSERT_TRUE(std::holds_alternative<EditorWorkspaceSplitPlan>(left.Unwrap()));
-    ASSERT_TRUE(std::holds_alternative<EditorWorkspaceSplitPlan>(right.Unwrap()));
-    ASSERT_TRUE(std::holds_alternative<EditorWorkspaceSplitPlan>(bottom.Unwrap()));
-    EXPECT_FLOAT_EQ(std::get<EditorWorkspaceSplitPlan>(left.Unwrap()).firstChildRatio, 0.5F);
-    EXPECT_FLOAT_EQ(std::get<EditorWorkspaceSplitPlan>(right.Unwrap()).firstChildRatio, 0.5F);
-    EXPECT_FLOAT_EQ(std::get<EditorWorkspaceSplitPlan>(bottom.Unwrap()).firstChildRatio *
+    ASSERT_TRUE(std::holds_alternative<WorkspaceSplitPlan>(left.Unwrap()));
+    ASSERT_TRUE(std::holds_alternative<WorkspaceSplitPlan>(right.Unwrap()));
+    ASSERT_TRUE(std::holds_alternative<WorkspaceSplitPlan>(bottom.Unwrap()));
+    EXPECT_FLOAT_EQ(std::get<WorkspaceSplitPlan>(left.Unwrap()).firstChildRatio, 0.5F);
+    EXPECT_FLOAT_EQ(std::get<WorkspaceSplitPlan>(right.Unwrap()).firstChildRatio, 0.5F);
+    EXPECT_FLOAT_EQ(std::get<WorkspaceSplitPlan>(bottom.Unwrap()).firstChildRatio *
                         verticalAvailable,
                     360.0F);
 }
@@ -405,8 +405,8 @@ TEST(EditorWorkspaceGeometry, NarrowLocalSidePlanDefersFeasibilityToCandidateGeo
     });
 
     ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();
-    ASSERT_TRUE(std::holds_alternative<EditorWorkspaceSplitPlan>(plan.Unwrap()));
-    EXPECT_FLOAT_EQ(std::get<EditorWorkspaceSplitPlan>(plan.Unwrap()).firstChildRatio, 0.5F);
+    ASSERT_TRUE(std::holds_alternative<WorkspaceSplitPlan>(plan.Unwrap()));
+    EXPECT_FLOAT_EQ(std::get<WorkspaceSplitPlan>(plan.Unwrap()).firstChildRatio, 0.5F);
 }
 
 TEST(EditorWorkspaceGeometry, ExistingOuterSideSplitRemainsEqualInsideTheSideColumn) {
@@ -428,8 +428,8 @@ TEST(EditorWorkspaceGeometry, ExistingOuterSideSplitRemainsEqualInsideTheSideCol
     });
 
     ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();
-    ASSERT_TRUE(std::holds_alternative<EditorWorkspaceSplitPlan>(plan.Unwrap()));
-    EXPECT_FLOAT_EQ(std::get<EditorWorkspaceSplitPlan>(plan.Unwrap()).firstChildRatio, 0.5F);
+    ASSERT_TRUE(std::holds_alternative<WorkspaceSplitPlan>(plan.Unwrap()));
+    EXPECT_FLOAT_EQ(std::get<WorkspaceSplitPlan>(plan.Unwrap()).firstChildRatio, 0.5F);
     ASSERT_TRUE(solved.Unwrap().scopes.rightSide.has_value());
     EXPECT_FLOAT_EQ(solved.Unwrap().scopes.rightSide->width,
                     state.anchors.rightSideRememberedWidth);
@@ -479,12 +479,12 @@ TEST(EditorWorkspaceGeometry, ViewportHostUsesStableLocalAndOuterTargets) {
     ASSERT_EQ(targets.Unwrap().size(), approved.size());
     const auto scopeCenter = Center(solved.Unwrap().scopes.viewportDockHost);
     const std::array expectedCenters{
-        EditorWorkspaceLogicalPoint{.x = scopeCenter.x - 44.0F, .y = scopeCenter.y},
-        EditorWorkspaceLogicalPoint{.x = scopeCenter.x - 88.0F, .y = scopeCenter.y},
-        EditorWorkspaceLogicalPoint{.x = scopeCenter.x + 44.0F, .y = scopeCenter.y},
-        EditorWorkspaceLogicalPoint{.x = scopeCenter.x + 88.0F, .y = scopeCenter.y},
-        EditorWorkspaceLogicalPoint{.x = scopeCenter.x, .y = scopeCenter.y + 44.0F},
-        EditorWorkspaceLogicalPoint{.x = scopeCenter.x, .y = scopeCenter.y + 88.0F},
+        WorkspaceLogicalPoint{.x = scopeCenter.x - 44.0F, .y = scopeCenter.y},
+        WorkspaceLogicalPoint{.x = scopeCenter.x - 88.0F, .y = scopeCenter.y},
+        WorkspaceLogicalPoint{.x = scopeCenter.x + 44.0F, .y = scopeCenter.y},
+        WorkspaceLogicalPoint{.x = scopeCenter.x + 88.0F, .y = scopeCenter.y},
+        WorkspaceLogicalPoint{.x = scopeCenter.x, .y = scopeCenter.y + 44.0F},
+        WorkspaceLogicalPoint{.x = scopeCenter.x, .y = scopeCenter.y + 88.0F},
     };
     for (std::size_t index = 0; index < targets.Unwrap().size(); ++index) {
         const auto center = Center(targets.Unwrap()[index].visibleRect);
@@ -576,9 +576,9 @@ TEST(EditorWorkspaceGeometry, DockTargetDimensionsScaleAt125And150Percent) {
         EXPECT_FLOAT_EQ(targets.Unwrap()[1].hitRect.height, expectation.hitExtent);
 
         const auto coverageTargets =
-            ResolveBottomStripCoverageTargets(solved.Unwrap(), kEditorBottomStripCoverages);
+            ResolveBottomStripCoverageTargets(solved.Unwrap(), kBottomStripCoverages);
         ASSERT_TRUE(coverageTargets.IsOk()) << coverageTargets.GetError().Message();
-        ASSERT_EQ(coverageTargets.Unwrap().size(), kEditorBottomStripCoverages.size());
+        ASSERT_EQ(coverageTargets.Unwrap().size(), kBottomStripCoverages.size());
         for (const auto& target : coverageTargets.Unwrap()) {
             EXPECT_FLOAT_EQ(target.visibleRect.width, expectation.outerVisibleSize);
             EXPECT_FLOAT_EQ(target.visibleRect.height, expectation.outerVisibleSize);
@@ -667,16 +667,16 @@ TEST(EditorWorkspaceGeometry, RejectsUnknownPublicGeometryIdentities) {
 
     EXPECT_TRUE(
         ResolveWorkspaceShellExtent({.geometry = geometry,
-                                     .splitter = static_cast<EditorWorkspaceShellSplitter>(255),
+                                     .splitter = static_cast<WorkspaceShellSplitter>(255),
                                      .pointer = {.x = 600.0F, .y = 450.0F}})
             .IsErr());
     EXPECT_TRUE(ResolveWorkspaceSplitRatio({.layout = state.layout,
                                             .geometry = geometry,
                                             .splitNode = *state.anchors.rightSideRoot,
                                             .pointer = {.x = 1400.0F, .y = 450.0F},
-                                            .sizeTier = static_cast<EditorWorkspaceSizeTier>(255)})
+                                            .sizeTier = static_cast<WorkspaceSizeTier>(255)})
                     .IsErr());
-    const std::array invalidCoverages{static_cast<EditorBottomStripCoverage>(255)};
+    const std::array invalidCoverages{static_cast<BottomStripCoverage>(255)};
     EXPECT_TRUE(ResolveBottomStripCoverageTargets(geometry, invalidCoverages).IsErr());
 }
 
@@ -686,10 +686,10 @@ TEST(EditorWorkspaceGeometry, CoverageTargetsPreserveRequestedSlotsWithoutReorde
     const auto solved = SolveDefaultGeometry(state, registry);
     ASSERT_TRUE(solved.IsOk());
     const std::array coverages{
-        EditorBottomStripCoverage::Full,
-        EditorBottomStripCoverage::Main,
-        EditorBottomStripCoverage::Full,
-        EditorBottomStripCoverage::MainAndRight,
+        BottomStripCoverage::Full,
+        BottomStripCoverage::Main,
+        BottomStripCoverage::Full,
+        BottomStripCoverage::MainAndRight,
     };
 
     const auto targets = ResolveBottomStripCoverageTargets(solved.Unwrap(), coverages);
@@ -736,10 +736,10 @@ TEST(EditorWorkspaceGeometry, CoverageSlotsRemainSelectableWithoutSideRoots) {
     solved.Unwrap().scopes.rightSide.reset();
 
     const auto targets =
-        ResolveBottomStripCoverageTargets(solved.Unwrap(), kEditorBottomStripCoverages);
+        ResolveBottomStripCoverageTargets(solved.Unwrap(), kBottomStripCoverages);
 
     ASSERT_TRUE(targets.IsOk());
-    ASSERT_EQ(targets.Unwrap().size(), kEditorBottomStripCoverages.size());
+    ASSERT_EQ(targets.Unwrap().size(), kBottomStripCoverages.size());
     for (const auto& target : targets.Unwrap()) {
         EXPECT_TRUE(target.enabled);
     }

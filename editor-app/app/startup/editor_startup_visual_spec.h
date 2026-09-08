@@ -8,7 +8,7 @@ namespace duct::editor {
 
 // Product-owned startup colors. They intentionally do not depend on the Editor UI theme because
 // the startup presentation exists before the Editor UI runtime and survives future UI rewrites.
-struct EditorStartupPalette final {
+struct StartupPalette final {
     static constexpr startup_presentation::RgbaColor kTextPrimary{
         .red = 0.9F,
         .green = 0.9F,
@@ -39,7 +39,7 @@ struct EditorStartupPalette final {
 // startup session is created before VFS mounting, so every returned asset path is an absolute loose
 // bundle path and never a virtual /engine path.
 [[nodiscard]] auto
-BuildEditorStartupVisualSpec(const std::filesystem::path& physicalEngineResourceRoot)
+BuildStartupVisualSpec(const std::filesystem::path& physicalEngineResourceRoot)
     -> Result<startup_presentation::StartupSplashSpec>;
 
 } // namespace duct::editor

@@ -8,11 +8,11 @@
 namespace duct::editor::test {
 
 TEST(EditorContextToolbarContract, DefaultsToTheSceneSelectModel) {
-    const EditorSceneContextToolbarModel model{};
+    const SceneContextToolbarModel model{};
 
-    EXPECT_EQ(model.selectedTool, EditorSceneTool::Select);
-    EXPECT_EQ(model.coordinateSpace, EditorCoordinateSpace::World);
-    EXPECT_EQ(model.pivotMode, EditorPivotMode::Pivot);
+    EXPECT_EQ(model.selectedTool, SceneTool::Select);
+    EXPECT_EQ(model.coordinateSpace, CoordinateSpace::World);
+    EXPECT_EQ(model.pivotMode, PivotMode::Pivot);
     EXPECT_EQ(model.gridSizeIndex, 1U);
     EXPECT_EQ(model.angleStepIndex, 3U);
     EXPECT_TRUE(model.objectModeActive);
@@ -24,37 +24,37 @@ TEST(EditorContextToolbarContract, DefaultsToTheSceneSelectModel) {
 }
 
 TEST(EditorContextToolbarContract, DefaultsPageToolbarToMaterialsGraph) {
-    const EditorPageContextToolbarDesc desc{
+    const PageContextToolbarDesc desc{
         .uiScale = duct::test::MakeUiLayoutScale(),
     };
 
-    EXPECT_EQ(desc.page, EditorWorkspacePage::Materials);
+    EXPECT_EQ(desc.page, WorkspacePage::Materials);
     EXPECT_EQ(desc.activeMode, 0U);
     EXPECT_TRUE(desc.interactionEnabled);
 }
 
 TEST(EditorContextToolbarContract, StoresEveryTypedIntentWithoutPreviewTypes) {
-    const EditorContextToolbarResult result{
+    const ContextToolbarResult result{
         .intents =
             {
-                EditorActivateObjectModeIntent{},
-                EditorSelectCoordinateSpaceIntent{EditorCoordinateSpace::Local},
-                EditorSelectPivotModeIntent{EditorPivotMode::Center},
-                EditorSetGridSizeIntent{2U},
-                EditorSetAngleStepIntent{4U},
-                EditorToggleSceneContextOptionIntent{EditorSceneContextOption::SurfaceSnap},
-                EditorSelectPageModeIntent{EditorWorkspacePage::Profiler, 2U},
+                ActivateObjectModeIntent{},
+                SelectCoordinateSpaceIntent{CoordinateSpace::Local},
+                SelectPivotModeIntent{PivotMode::Center},
+                SetGridSizeIntent{2U},
+                SetAngleStepIntent{4U},
+                ToggleSceneContextOptionIntent{SceneContextOption::SurfaceSnap},
+                SelectPageModeIntent{WorkspacePage::Profiler, 2U},
             },
     };
 
     ASSERT_EQ(result.intents.size(), 7U);
-    EXPECT_TRUE(std::holds_alternative<EditorActivateObjectModeIntent>(result.intents[0]));
-    EXPECT_TRUE(std::holds_alternative<EditorSelectCoordinateSpaceIntent>(result.intents[1]));
-    EXPECT_TRUE(std::holds_alternative<EditorSelectPivotModeIntent>(result.intents[2]));
-    EXPECT_TRUE(std::holds_alternative<EditorSetGridSizeIntent>(result.intents[3]));
-    EXPECT_TRUE(std::holds_alternative<EditorSetAngleStepIntent>(result.intents[4]));
-    EXPECT_TRUE(std::holds_alternative<EditorToggleSceneContextOptionIntent>(result.intents[5]));
-    EXPECT_TRUE(std::holds_alternative<EditorSelectPageModeIntent>(result.intents[6]));
+    EXPECT_TRUE(std::holds_alternative<ActivateObjectModeIntent>(result.intents[0]));
+    EXPECT_TRUE(std::holds_alternative<SelectCoordinateSpaceIntent>(result.intents[1]));
+    EXPECT_TRUE(std::holds_alternative<SelectPivotModeIntent>(result.intents[2]));
+    EXPECT_TRUE(std::holds_alternative<SetGridSizeIntent>(result.intents[3]));
+    EXPECT_TRUE(std::holds_alternative<SetAngleStepIntent>(result.intents[4]));
+    EXPECT_TRUE(std::holds_alternative<ToggleSceneContextOptionIntent>(result.intents[5]));
+    EXPECT_TRUE(std::holds_alternative<SelectPageModeIntent>(result.intents[6]));
 }
 
 } // namespace duct::editor::test

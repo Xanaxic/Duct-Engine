@@ -39,7 +39,7 @@ DGUI 始终使用 binding 携带的逻辑字号绘制；surface 传入的 expect
 
 ## 当前合同
 
-- `EditorUiRuntime::Initialize()` 要求 resolver、scale environment、icon atlas 和 generated manifest 有效，
+- `Runtime::Initialize()` 要求 resolver、scale environment、icon atlas 和 generated manifest 有效，
   解析正式 `EditorGraphite` tokens，并初始化 texture policy。缺 required role、非法 manifest、
   重复 role、零纹理句柄或不一致的预算返回 `Err`。
 - `CreateDrawContext()` 在 runtime 未初始化时返回 `Err`；成功值只借用 theme/icon/policy/
@@ -57,7 +57,7 @@ DGUI 始终使用 binding 携带的逻辑字号绘制；surface 传入的 expect
   构造，也不能从裸 `float` 构造；只能通过经过验证的 `UiScaleEnvironment` 或 `UiUserScale` 解析。
   读取数值必须显式调用 `Value()`；该类型不提供到 `float` 的隐式转换或算术便利运算符。
   Workspace、Project Manager、future page 和共享 widget 的描述对象不得把 `1.0F` 作为局部默认值。
-  已进入活动 DGUI frame 的页面必须从 `DguiContext::LayoutScale()` 取得同一份只读值；产品 projection
+  已进入活动 DGUI frame 的页面必须从 `Context::LayoutScale()` 取得同一份只读值；产品 projection
   不保存 DPI 副本。这样漏传 scale 会成为编译错误，非法环境会返回 `Err`，不会静默退回 100%。
 - `BuildDguiContext()` 在建立活动 DGUI frame/context 前统一调用 `ValidateUiScaleEnvironment()`；
   不一致、非有限或越界 scale 在此边界显式失败，失败路径不留下 active frame。
@@ -70,22 +70,22 @@ DGUI 始终使用 binding 携带的逻辑字号绘制；surface 传入的 expect
 ## 生命周期
 
 ```text
-EditorProductUiHost 解析 UiScaleEnvironment
+ProductUiHost 解析 UiScaleEnvironment
         ↓
 backend 创建 context/atlas/纹理
         ↓
-EditorUiRuntime.Initialize(resolver + atlas + policy)
+Runtime.Initialize(resolver + atlas + policy)
         ↓
 每帧 CreateDrawContext()
         ↓
-DguiFrame::Begin(UiDrawContext)
+Frame::Begin(UiDrawContext)
         ↓
 app/widget/surface 使用 DGUI
 ```
 
 backend teardown 或 scale generation rebuild 前必须结束所有借用的 draw context；字体 binding
 与 scale environment 只在当前 runtime generation 内有效，DGUI 和 product surface 不得反向拥有
-runtime 或 backend。正式 Editor 与 Project Manager 共用 `EditorProductUiHost` 这一个 scale/font
+runtime 或 backend。正式 Editor 与 Project Manager 共用 `ProductUiHost` 这一个 scale/font
 generation owner；render path 只在 primary window 的 `WindowDisplayScaleChanged` 携带了与当前
 generation 不同的 scale，或用户/accessibility scale 改变时请求 rebuild。最小化、恢复、resize 期间的
 裸 pixel-density 轮询值不得触发 generation 变化；workbench、pane 和 surface 禁止再次查询 display scale。
@@ -99,10 +99,10 @@ theme/icon/font/texture service owner，不升级为 Window Host 或 dock owner�
 跨 monitor scale rebuild 会使旧 generation 的 font/icon/texture binding 对所有 host 一并失效；产品必须在
 下一份 owning frame snapshot 中重新解析，不能让 auxiliary host 继续使用主窗口 scale 或 stale binding。
 host 创建/关闭、supplemental presentation、dock persistence 与 fault recovery 分别属于
-Application/backend、DGUI dock runtime 和 Editor product runtime，均不得塞进 `EditorUiRuntime`。
+Application/backend、DGUI dock runtime 和 Editor product runtime，均不得塞进 `Runtime`。
 
 ## 设计决策
 
 主题写入和 native style 应用不属于 runtime；DGUI 自己从 `ui_theme` runtime tokens 解析
-`DguiStyle`。这样 UI runtime 是 service owner，DGUI 是绘制/输入 facade，backend 是唯一
+`Style`。这样 UI runtime 是 service owner，DGUI 是绘制/输入 facade，backend 是唯一
 native/GPU owner，三者可独立替换。

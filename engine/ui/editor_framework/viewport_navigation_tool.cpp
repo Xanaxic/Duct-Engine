@@ -12,8 +12,8 @@ namespace duct::editor_framework {
 namespace {
 
 // Find an axis delta in the resolved state list (0 if absent).
-[[nodiscard]] float FindAxisValue(std::span<const EditorActionState> states,
-                                  EditorActionId id) noexcept {
+[[nodiscard]] float FindAxisValue(std::span<const ActionState> states,
+                                  ActionId id) noexcept {
     if (!id.IsValid()) {
         return 0.0F;
     }
@@ -26,7 +26,7 @@ namespace {
 }
 
 // True if the action is currently held (Continuous) or just pressed (Trigger).
-[[nodiscard]] bool IsHeld(std::span<const EditorActionState> states, EditorActionId id) noexcept {
+[[nodiscard]] bool IsHeld(std::span<const ActionState> states, ActionId id) noexcept {
     if (!id.IsValid()) {
         return false;
     }
@@ -39,8 +39,8 @@ namespace {
 }
 
 // True if a Continuous action was just released this frame.
-[[nodiscard]] bool IsReleased(std::span<const EditorActionState> states,
-                              EditorActionId id) noexcept {
+[[nodiscard]] bool IsReleased(std::span<const ActionState> states,
+                              ActionId id) noexcept {
     if (!id.IsValid()) {
         return false;
     }
@@ -60,8 +60,8 @@ void ViewportNavigationTool::Reset() noexcept {
 }
 
 void ViewportNavigationTool::Tick(const ViewportNavFrameDesc& desc,
-                                  duct::editor::EditorViewportCameraState& camera,
-                                  duct::editor::EditorViewportCameraTuning& tuning) noexcept {
+                                  duct::editor::ViewportCameraState& camera,
+                                  duct::editor::ViewportCameraTuning& tuning) noexcept {
     speedDirty_ = false;
 
     if (desc.ids == nullptr) {
@@ -147,18 +147,18 @@ void ViewportNavigationTool::Tick(const ViewportNavFrameDesc& desc,
 // ---------------------------------------------------------------------------
 // ResolveViewportNavIds
 // ---------------------------------------------------------------------------
-auto ResolveViewportNavIds(const EditorActionRegistry& registry) -> Result<ViewportNavIds> {
+auto ResolveViewportNavIds(const ActionRegistry& registry) -> Result<ViewportNavIds> {
     ViewportNavIds ids{};
 
-    const auto tryFind = [&](const char* name) -> Result<EditorActionId> {
+    const auto tryFind = [&](const char* name) -> Result<ActionId> {
         auto res = registry.Find(name);
         if (res.IsErr()) {
             return duct::PropagateError(std::move(res).TakeError(), "ResolveViewportNavIds");
         }
-        return Result<EditorActionId>::Ok(res.Unwrap());
+        return Result<ActionId>::Ok(res.Unwrap());
     };
 
-    auto assign = [&](EditorActionId& slot, const char* name) -> Result<void> {
+    auto assign = [&](ActionId& slot, const char* name) -> Result<void> {
         auto found = tryFind(name);
         if (found.IsErr()) {
             return Result<void>::Err(std::move(found).TakeError());

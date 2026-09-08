@@ -7,7 +7,7 @@ namespace duct::editor {
 
 class RotateTool final : public GizmoToolBase {
 public:
-    RotateTool() : GizmoToolBase(editor_widgets::EditorGizmoOperation::Rotate) {}
+    RotateTool() : GizmoToolBase(editor_widgets::GizmoOperation::Rotate) {}
     [[nodiscard]] auto Name() const noexcept -> std::string_view override { return "rotate"; }
 };
 

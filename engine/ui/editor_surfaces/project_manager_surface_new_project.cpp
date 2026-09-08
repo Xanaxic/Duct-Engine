@@ -16,8 +16,8 @@
 
 namespace duct::editor::detail {
 
-[[nodiscard]] auto DrawNewProjectModal(const DrawContext& context, const dgui::DguiVec2& origin,
-                                       const dgui::DguiVec2& canvasSize,
+[[nodiscard]] auto DrawNewProjectModal(const DrawContext& context, const dgui::Vec2& origin,
+                                       const dgui::Vec2& canvasSize,
                                        const ProjectManagerContentView& content,
                                        ProjectManagerSurfaceState& state,
                                        ProjectManagerSurfaceResult& surfaceResult) -> Result<void> {
@@ -44,16 +44,16 @@ namespace duct::editor::detail {
         return Result<void>::Err(std::move(layoutResult).TakeError());
     }
     const auto layout = ScaleLayout(layoutResult.Unwrap(), context.uiScale);
-    const dgui::DguiVec2 modalPos{origin.x + layout.modal.x, origin.y + layout.modal.y};
+    const dgui::Vec2 modalPos{origin.x + layout.modal.x, origin.y + layout.modal.y};
     auto modalPlacement = SetCanvasWindowPlacement(
-        context, modalPos, dgui::DguiVec2{layout.modal.width, layout.modal.height});
+        context, modalPos, dgui::Vec2{layout.modal.width, layout.modal.height});
     if (modalPlacement.IsErr()) {
         return modalPlacement;
     }
     auto modalStyleResult =
-        dgui::DguiStyleScope::Begin(*context.dgui, dgui::DguiStyleScopeDesc{
-                                                       .preset = dgui::DguiStylePreset::ModalPopup,
-                                                       .padding = dgui::DguiVec2{0.0F, 0.0F},
+        dgui::StyleScope::Begin(*context.dgui, dgui::StyleScopeDesc{
+                                                       .preset = dgui::StylePreset::ModalPopup,
+                                                       .padding = dgui::Vec2{0.0F, 0.0F},
                                                        .firstColor = context.colors.modal,
                                                        .secondColor = context.colors.popupBorder,
                                                        .thirdColor = context.colors.dimOverlay,
@@ -70,7 +70,7 @@ namespace duct::editor::detail {
     }
     auto result = Result<void>::Ok();
     auto modalScopeResult =
-        dgui::DguiPopupScope::BeginModal(*context.dgui, dgui::DguiPopupDesc{
+        dgui::PopupScope::BeginModal(*context.dgui, dgui::PopupDesc{
                                                             .stableId = kNewProjectModalId,
                                                             .noCollapse = true,
                                                             .autoResize = false,
@@ -91,10 +91,10 @@ namespace duct::editor::detail {
         }
         const DrawContext modalContext = std::move(modalBound).Unwrap();
 
-        const dgui::DguiVec2 min = modalContext.canvas.WindowPosition();
-        const dgui::DguiVec2 max{min.x + layout.modal.width, min.y + layout.modal.height};
-        const dgui::DguiVec2 headerMax{max.x, min.y + layout.header.height};
-        const dgui::DguiVec2 footerMin{min.x, max.y - layout.footer.height};
+        const dgui::Vec2 min = modalContext.canvas.WindowPosition();
+        const dgui::Vec2 max{min.x + layout.modal.width, min.y + layout.modal.height};
+        const dgui::Vec2 headerMax{max.x, min.y + layout.header.height};
+        const dgui::Vec2 footerMin{min.x, max.y - layout.footer.height};
 
         auto modalShell = DrawStructuredModalShell(modalContext, "pm.new_project.close_header",
                                                    "New Project", min, max, headerMax, footerMin);
@@ -113,15 +113,15 @@ namespace duct::editor::detail {
             }
         }
 
-        const dgui::DguiVec2 contentMin{min.x, headerMax.y};
+        const dgui::Vec2 contentMin{min.x, headerMax.y};
         auto cursor = SetCanvasCursor(context, contentMin);
         if (cursor.IsErr()) {
             return cursor;
         }
-        auto childStyleResult = dgui::DguiStyleScope::Begin(
-            *context.dgui, dgui::DguiStyleScopeDesc{
-                               .preset = dgui::DguiStylePreset::ChildList,
-                               .padding = dgui::DguiVec2{0.0F, 0.0F},
+        auto childStyleResult = dgui::StyleScope::Begin(
+            *context.dgui, dgui::StyleScopeDesc{
+                               .preset = dgui::StylePreset::ChildList,
+                               .padding = dgui::Vec2{0.0F, 0.0F},
                                .firstColor = context.colors.modal,
                                .secondColor = context.colors.modalSidebar,
                                .thirdColor = context.colors.modalAccent,
@@ -131,10 +131,10 @@ namespace duct::editor::detail {
             return Result<void>::Err(std::move(childStyleResult).TakeError());
         }
         auto childStyle = std::move(childStyleResult).Unwrap();
-        auto childScopeResult = dgui::DguiChildScope::Begin(
-            *context.dgui, dgui::DguiChildDesc{
+        auto childScopeResult = dgui::ChildScope::Begin(
+            *context.dgui, dgui::ChildDesc{
                                .stableId = "pm.new_project.content",
-                               .size = dgui::DguiVec2{layout.content.width, layout.content.height},
+                               .size = dgui::Vec2{layout.content.width, layout.content.height},
                                .border = false,
                            });
         if (childScopeResult.IsErr()) {
@@ -148,24 +148,24 @@ namespace duct::editor::detail {
             } else {
                 const DrawContext childContext = std::move(childBound).Unwrap();
 
-                const dgui::DguiVec2 childOrigin = childContext.canvas.WindowPosition();
-                const dgui::DguiVec2 leftMin{childOrigin.x + layout.contentPadding,
+                const dgui::Vec2 childOrigin = childContext.canvas.WindowPosition();
+                const dgui::Vec2 leftMin{childOrigin.x + layout.contentPadding,
                                              childOrigin.y + layout.contentPadding};
-                const dgui::DguiVec2 rightMin{
+                const dgui::Vec2 rightMin{
                     leftMin.x + layout.leftColumn.width + Scaled(context, 28.0F), leftMin.y};
                 const float leftRight = leftMin.x + layout.leftColumn.width;
                 const float rightRight = rightMin.x + layout.rightColumn.width;
                 const float dividerX = leftRight + Scaled(context, 14.0F);
                 childContext.canvas
-                    .AddLine(dgui::DguiVec2{dividerX, leftMin.y},
-                             dgui::DguiVec2{dividerX, footerMin.y - Scaled(context, 20.0F)},
+                    .AddLine(dgui::Vec2{dividerX, leftMin.y},
+                             dgui::Vec2{dividerX, footerMin.y - Scaled(context, 20.0F)},
                              context.colors.border)
                     .Unwrap();
 
                 Text(childContext.canvas, context.fonts.small, leftMin, context.colors.secondary,
                      "Project Name");
-                const dgui::DguiVec2 nameInputMin{leftMin.x, leftMin.y + Scaled(context, 25.0F)};
-                const dgui::DguiVec2 nameInputMax{leftRight,
+                const dgui::Vec2 nameInputMin{leftMin.x, leftMin.y + Scaled(context, 25.0F)};
+                const dgui::Vec2 nameInputMax{leftRight,
                                                   nameInputMin.y + Scaled(context, 44.0F)};
                 auto nameInput =
                     DrawNewProjectInput(childContext, "new_project_name", state.newProjectName,
@@ -183,18 +183,18 @@ namespace duct::editor::detail {
                                                   ProjectManagerDraftFieldState::Invalid;
                 if (nameMissing || nameInvalid) {
                     Text(childContext.canvas, context.fonts.small,
-                         dgui::DguiVec2{leftMin.x, nameInputMax.y + Scaled(context, 7.0F)},
+                         dgui::Vec2{leftMin.x, nameInputMax.y + Scaled(context, 7.0F)},
                          context.colors.error,
                          nameMissing ? "Enter a project name" : "Choose a valid project name");
                 }
 
                 const float locationLabelY = leftMin.y + Scaled(context, 106.0F);
                 Text(childContext.canvas, context.fonts.small,
-                     dgui::DguiVec2{leftMin.x, locationLabelY}, context.colors.secondary,
+                     dgui::Vec2{leftMin.x, locationLabelY}, context.colors.secondary,
                      "Location");
-                const dgui::DguiVec2 locationMin{leftMin.x,
+                const dgui::Vec2 locationMin{leftMin.x,
                                                  locationLabelY + Scaled(context, 25.0F)};
-                const dgui::DguiVec2 locationMax{leftRight, locationMin.y + Scaled(context, 44.0F)};
+                const dgui::Vec2 locationMax{leftRight, locationMin.y + Scaled(context, 44.0F)};
                 auto location =
                     DrawProjectLocationControl(childContext, "new_project_location",
                                                state.newProjectLocation, locationMin, locationMax);
@@ -216,7 +216,7 @@ namespace duct::editor::detail {
                                                 ProjectManagerDraftFieldState::Invalid;
                 if (locationMissing || locationInvalid) {
                     Text(childContext.canvas, context.fonts.small,
-                         dgui::DguiVec2{leftMin.x, locationMax.y + Scaled(context, 7.0F)},
+                         dgui::Vec2{leftMin.x, locationMax.y + Scaled(context, 7.0F)},
                          context.colors.error,
                          locationMissing ? "Choose a project location"
                                          : "Choose a valid project location");
@@ -224,10 +224,10 @@ namespace duct::editor::detail {
 
                 const float pathLabelY = leftMin.y + Scaled(context, 212.0F);
                 Text(childContext.canvas, context.fonts.small,
-                     dgui::DguiVec2{leftMin.x, pathLabelY}, context.colors.secondary,
+                     dgui::Vec2{leftMin.x, pathLabelY}, context.colors.secondary,
                      "Project Path");
-                const dgui::DguiVec2 pathMin{leftMin.x, pathLabelY + Scaled(context, 25.0F)};
-                const dgui::DguiVec2 pathMax{leftRight, pathMin.y + Scaled(context, 46.0F)};
+                const dgui::Vec2 pathMin{leftMin.x, pathLabelY + Scaled(context, 25.0F)};
+                const dgui::Vec2 pathMax{leftRight, pathMin.y + Scaled(context, 46.0F)};
                 childContext.canvas
                     .AddRectFilled(pathMin, pathMax, context.colors.pathField,
                                    Scaled(context, 4.0F))
@@ -241,21 +241,21 @@ namespace duct::editor::detail {
                 const std::string_view projectPath =
                     pathDraftCurrent ? content.createDraft.displayPath : std::string_view{};
                 ClippedText(childContext.canvas, context.fonts.ui,
-                            dgui::DguiVec2{pathMin.x + Scaled(context, 12.0F),
+                            dgui::Vec2{pathMin.x + Scaled(context, 12.0F),
                                            pathMin.y + Scaled(context, 14.0F)},
                             context.colors.secondary, projectPath,
-                            dgui::DguiVec2{pathMin.x + Scaled(context, 12.0F), pathMin.y},
-                            dgui::DguiVec2{pathMax.x - Scaled(context, 12.0F), pathMax.y});
+                            dgui::Vec2{pathMin.x + Scaled(context, 12.0F), pathMin.y},
+                            dgui::Vec2{pathMax.x - Scaled(context, 12.0F), pathMax.y});
                 Text(childContext.canvas, context.fonts.small,
-                     dgui::DguiVec2{leftMin.x, pathMax.y + Scaled(context, 12.0F)},
+                     dgui::Vec2{leftMin.x, pathMax.y + Scaled(context, 12.0F)},
                      context.colors.muted, "Project files will be created in this folder.");
 
                 const auto templateNames = SelectNames(content.templates);
                 Text(childContext.canvas, context.fonts.small, rightMin, context.colors.secondary,
                      "Template");
-                const dgui::DguiVec2 templateSelectMin{rightMin.x,
+                const dgui::Vec2 templateSelectMin{rightMin.x,
                                                        rightMin.y + Scaled(context, 25.0F)};
-                const dgui::DguiVec2 templateSelectMax{rightRight, templateSelectMin.y +
+                const dgui::Vec2 templateSelectMax{rightRight, templateSelectMin.y +
                                                                        Scaled(context, 44.0F)};
                 auto selected = DrawSettingsSelect(childContext, "pm_new_project_template",
                                                    templateNames, state.newProjectTemplateIndex,
@@ -267,60 +267,60 @@ namespace duct::editor::detail {
                 const ProjectManagerTemplateView& currentTemplate =
                     content.templates[static_cast<std::size_t>(state.newProjectTemplateIndex)];
                 Text(childContext.canvas, context.fonts.ui,
-                     dgui::DguiVec2{rightMin.x, rightMin.y + Scaled(context, 92.0F)},
+                     dgui::Vec2{rightMin.x, rightMin.y + Scaled(context, 92.0F)},
                      context.colors.text, currentTemplate.name);
                 Text(childContext.canvas, context.fonts.small,
-                     dgui::DguiVec2{rightMin.x, rightMin.y + Scaled(context, 119.0F)},
+                     dgui::Vec2{rightMin.x, rightMin.y + Scaled(context, 119.0F)},
                      context.colors.accent, currentTemplate.category);
                 ClippedText(childContext.canvas, context.fonts.small,
-                            dgui::DguiVec2{rightMin.x, rightMin.y + Scaled(context, 151.0F)},
+                            dgui::Vec2{rightMin.x, rightMin.y + Scaled(context, 151.0F)},
                             context.colors.secondary, currentTemplate.descriptionLine1,
-                            dgui::DguiVec2{rightMin.x, rightMin.y + Scaled(context, 151.0F)},
-                            dgui::DguiVec2{rightRight, rightMin.y + Scaled(context, 170.0F)});
+                            dgui::Vec2{rightMin.x, rightMin.y + Scaled(context, 151.0F)},
+                            dgui::Vec2{rightRight, rightMin.y + Scaled(context, 170.0F)});
                 ClippedText(childContext.canvas, context.fonts.small,
-                            dgui::DguiVec2{rightMin.x, rightMin.y + Scaled(context, 171.0F)},
+                            dgui::Vec2{rightMin.x, rightMin.y + Scaled(context, 171.0F)},
                             context.colors.secondary, currentTemplate.descriptionLine2,
-                            dgui::DguiVec2{rightMin.x, rightMin.y + Scaled(context, 171.0F)},
-                            dgui::DguiVec2{rightRight, rightMin.y + Scaled(context, 190.0F)});
+                            dgui::Vec2{rightMin.x, rightMin.y + Scaled(context, 171.0F)},
+                            dgui::Vec2{rightRight, rightMin.y + Scaled(context, 190.0F)});
                 Text(childContext.canvas, context.fonts.small,
-                     dgui::DguiVec2{rightMin.x, rightMin.y + Scaled(context, 207.0F)},
+                     dgui::Vec2{rightMin.x, rightMin.y + Scaled(context, 207.0F)},
                      context.colors.secondary, "Compatible Engine");
-                const dgui::DguiVec2 engineSize =
+                const dgui::Vec2 engineSize =
                     TextSize(context.fonts.small, currentTemplate.engineVersion);
                 Text(
                     childContext.canvas, context.fonts.small,
-                    dgui::DguiVec2{rightRight - engineSize.x, rightMin.y + Scaled(context, 207.0F)},
+                    dgui::Vec2{rightRight - engineSize.x, rightMin.y + Scaled(context, 207.0F)},
                     context.colors.text, currentTemplate.engineVersion);
                 childContext.canvas
-                    .AddLine(dgui::DguiVec2{rightMin.x, rightMin.y + Scaled(context, 236.0F)},
-                             dgui::DguiVec2{rightRight, rightMin.y + Scaled(context, 236.0F)},
+                    .AddLine(dgui::Vec2{rightMin.x, rightMin.y + Scaled(context, 236.0F)},
+                             dgui::Vec2{rightRight, rightMin.y + Scaled(context, 236.0F)},
                              context.colors.border)
                     .Unwrap();
                 Text(childContext.canvas, context.fonts.ui,
-                     dgui::DguiVec2{rightMin.x, rightMin.y + Scaled(context, 253.0F)},
+                     dgui::Vec2{rightMin.x, rightMin.y + Scaled(context, 253.0F)},
                      context.colors.text, "Includes");
                 float includeY = rightMin.y + Scaled(context, 282.0F);
                 for (std::size_t index = 0; index < currentTemplate.includes.size(); ++index) {
                     childContext.canvas
-                        .AddRectFilled(dgui::DguiVec2{rightMin.x, includeY + Scaled(context, 6.0F)},
-                                       dgui::DguiVec2{rightMin.x + Scaled(context, 4.0F),
+                        .AddRectFilled(dgui::Vec2{rightMin.x, includeY + Scaled(context, 6.0F)},
+                                       dgui::Vec2{rightMin.x + Scaled(context, 4.0F),
                                                       includeY + Scaled(context, 10.0F)},
                                        context.colors.accent, Scaled(context, 1.0F))
                         .Unwrap();
                     ClippedText(childContext.canvas, context.fonts.small,
-                                dgui::DguiVec2{rightMin.x + Scaled(context, 13.0F), includeY},
+                                dgui::Vec2{rightMin.x + Scaled(context, 13.0F), includeY},
                                 context.colors.secondary, currentTemplate.includes[index],
-                                dgui::DguiVec2{rightMin.x + Scaled(context, 13.0F), includeY},
-                                dgui::DguiVec2{rightRight, includeY + Scaled(context, 18.0F)});
+                                dgui::Vec2{rightMin.x + Scaled(context, 13.0F), includeY},
+                                dgui::Vec2{rightRight, includeY + Scaled(context, 18.0F)});
                     includeY += Scaled(context, 24.0F);
                 }
                 auto scrollCursor = SetCanvasCursor(
                     childContext,
-                    dgui::DguiVec2{childOrigin.x, childOrigin.y + Scaled(context, 405.0F)});
+                    dgui::Vec2{childOrigin.x, childOrigin.y + Scaled(context, 405.0F)});
                 if (scrollCursor.IsErr()) {
                     result = scrollCursor;
                 } else {
-                    auto dummy = AddCanvasDummy(childContext, dgui::DguiVec2{1.0F, 1.0F});
+                    auto dummy = AddCanvasDummy(childContext, dgui::Vec2{1.0F, 1.0F});
                     if (dummy.IsErr()) {
                         result = dummy;
                     }
@@ -336,24 +336,24 @@ namespace duct::editor::detail {
                                           "  ·  " + std::string(footerTemplate.name);
         ClippedText(
             modalContext.canvas, context.fonts.small,
-            dgui::DguiVec2{min.x + Scaled(context, 20.0F), footerMin.y + Scaled(context, 24.0F)},
+            dgui::Vec2{min.x + Scaled(context, 20.0F), footerMin.y + Scaled(context, 24.0F)},
             context.colors.secondary, footerSummary,
-            dgui::DguiVec2{min.x + Scaled(context, 20.0F), footerMin.y},
-            dgui::DguiVec2{max.x - Scaled(context, 226.0F), max.y});
+            dgui::Vec2{min.x + Scaled(context, 20.0F), footerMin.y},
+            dgui::Vec2{max.x - Scaled(context, 226.0F), max.y});
 
-        const dgui::DguiVec2 createMax{max.x - Scaled(context, 20.0F),
+        const dgui::Vec2 createMax{max.x - Scaled(context, 20.0F),
                                        max.y - Scaled(context, 11.0F)};
-        const dgui::DguiVec2 createMin{createMax.x - Scaled(context, 104.0F),
+        const dgui::Vec2 createMin{createMax.x - Scaled(context, 104.0F),
                                        createMax.y - Scaled(context, 42.0F)};
-        const dgui::DguiVec2 cancelMax{createMin.x - Scaled(context, 8.0F), createMax.y};
-        const dgui::DguiVec2 cancelMin{cancelMax.x - Scaled(context, 88.0F), createMin.y};
+        const dgui::Vec2 cancelMax{createMin.x - Scaled(context, 8.0F), createMax.y};
+        const dgui::Vec2 cancelMin{cancelMax.x - Scaled(context, 88.0F), createMin.y};
         const bool createEnabled = IsProjectManagerCreateDraftReady(
             content.createDraft, state.newProjectName, state.newProjectLocation);
         auto cancel =
             TextAction(modalContext, "pm_new_project_cancel", "Cancel", cancelMin, cancelMax, {});
         auto create =
             TextAction(modalContext, "pm_new_project_create", "Create", createMin, createMax,
-                       {.role = editor_widgets::DuctActionRole::Primary}, createEnabled);
+                       {.role = editor_widgets::ActionRole::Primary}, createEnabled);
         if (cancel.IsErr() || create.IsErr()) {
             auto& error = cancel.IsErr() ? cancel : create;
             return Result<void>::Err(std::move(error).TakeError());

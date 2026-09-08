@@ -22,19 +22,19 @@ standards:
 Viewport 工具层：管理可切换的 viewport 交互工具（选择、平移、旋转、缩放 gizmo），
 并在 Viewport pane 的 bound canvas 上绘制 gizmo、报告本帧 observation。
 
-`EditorToolManager` 持有激活工具，由 Viewport pane overlay 在 bound canvas 上调用当前工具的
-`Tick`，并用本帧 pane image 尺寸、以及 `BeginEditorFrame` 里导航更新之后的相机快照构建投影。
+`ToolManager` 持有激活工具，由 Viewport pane overlay 在 bound canvas 上调用当前工具的
+`Tick`，并用本帧 pane image 尺寸、以及 `BeginFrame` 里导航更新之后的相机快照构建投影。
 Gizmo 当帧绘制跟 `Manipulate` 输出矩阵一致。Q/W/E/R 与 Shift+C 工具快捷键由 editor-app
-在 native event 阶段通过 `EditorBindingRegistry` 解析，按 action 的 command 映射进入
-`EditorSceneEditCoordinator::RequestTool`，不由 Toolbox surface 或 `Tick` 轮询。工具通过 `EditorToolFrameDesc`
+在 native event 阶段通过 `BindingRegistry` 解析，按 action 的 command 映射进入
+`SceneEditCoordinator::RequestTool`，不由 Toolbox surface 或 `Tick` 轮询。工具通过 `ToolFrameDesc`
 接收 framework 服务借用引用，不缓存跨帧指针。Scene 预览与 Undo 事务由
-`EditorSceneEditCoordinator` / `EditorSceneInteractionSession` 拥有。
+`SceneEditCoordinator` / `SceneInteractionSession` 拥有。
 
 ## 依赖
 
-- `duct_editor_framework`：`EditorInputSystem`、`EditorActionRegistry`、`EditContext`、
-  `EditorServices`。
-- `duct_editor_widgets`：`EditorGizmo`、`EditorViewGizmo`、`EditorViewportRect`；native gizmo 绘制由 DGUI
+- `duct_editor_framework`：`InputSystem`、`ActionRegistry`、`EditContext`、
+  `Services`。
+- `duct_editor_widgets`：`Gizmo`、`ViewGizmo`、`ViewportRect`；native gizmo 绘制由 DGUI
   私有服务承接，tool 层只消费 Duct-owned transform/result contract。
 - `duct_scene`：`SceneWorld`（读取当前 selection 的 Transform 与 parent world 以绘制 gizmo）。
 - `duct_ecs`：`EntityHandle`。
@@ -44,21 +44,21 @@ Gizmo 当帧绘制跟 `Manipulate` 输出矩阵一致。Q/W/E/R 与 Shift+C 工�
 
 ## 当前 v0
 
-- `IEditorTool`：工具接口，`Tick(EditorToolFrameDesc&) -> Result<void>`，`Name() -> std::string_view`。
-- `EditorToolManager`：持有已注册工具列表和激活索引；`Activate` 未注册工具返回 `Err`。产品 Viewport
+- `ITool`：工具接口，`Tick(ToolFrameDesc&) -> Result<void>`，`Name() -> std::string_view`。
+- `ToolManager`：持有已注册工具列表和激活索引；`Activate` 未注册工具返回 `Err`。产品 Viewport
   pane overlay 在 pane canvas 仍活动时调用 `Tick` 当前工具，并读取 `LastGizmoObservation()`。禁止在
   pane 结束后补画。
 - `SelectTool`：当前只负责非 gizmo 激活状态。Viewport 点选由 editor-app
-  `EditorViewportPicker` 在产品 overlay 之后、pane chrome 事实齐备时写入 Selection。框选仍未实现。
+  `ViewportPicker` 在产品 overlay 之后、pane chrome 事实齐备时写入 Selection。框选仍未实现。
 - `CreateTool`：当前只负责 `"create"` 激活状态。Viewport LMB 由 editor-app
-  `EditorSceneEditCoordinator::PlaceBox` 经 `CreateMeshEntityCommand` 写入 Scene history。
+  `SceneEditCoordinator::PlaceBox` 经 `CreateMeshEntityCommand` 写入 Scene history。
 - `GizmoToolBase`：带父矩阵（`parentWorld`）的 world↔local TRS 转换基类，供 translate/rotate/
-  scale 共用。它只绘制 `EditorGizmo` 并填写 `EditorGizmoObservation`（`entityId` / `operation` /
-  source / candidate / using / changed / `started` / `ended`），不持有 `EditorTransaction`，不写 Scene。
-- `TranslateTool` / `RotateTool` / `ScaleTool`：各自以对应操作模式调用 `EditorGizmo`。产品
+  scale 共用。它只绘制 `Gizmo` 并填写 `GizmoObservation`（`entityId` / `operation` /
+  source / candidate / using / changed / `started` / `ended`），不持有 `Transaction`，不写 Scene。
+- `TranslateTool` / `RotateTool` / `ScaleTool`：各自以对应操作模式调用 `Gizmo`。产品
   `ObserveGizmo` 只在 `started` 边沿且指针已释放后的新 press 上 Begin，冻结 `SceneEntityId` 与
   `operation`，用 pane `imageFocused` / 导航 capture 决定 Cancel 而非 Commit，preview / 单条
-  `SetTransformCommand` commit 由 `EditorSceneInteractionSession` 拥有。
+  `SetTransformCommand` commit 由 `SceneInteractionSession` 拥有。
 
 ## 已知简化 / 差距
 

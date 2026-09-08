@@ -83,7 +83,7 @@ constexpr log::Category kLogCategory{"EditorDomainSession"};
     return writer == nullptr ? Result<void>::Ok() : writer->CompleteGate();
 }
 
-[[nodiscard]] auto RegisterDefaultTools(EditorToolManager& manager) -> Result<void> {
+[[nodiscard]] auto RegisterDefaultTools(ToolManager& manager) -> Result<void> {
     DUCT_TRY(manager.Register(std::make_unique<SelectTool>()));
     DUCT_TRY(manager.Register(std::make_unique<CreateTool>()));
     DUCT_TRY(manager.Register(std::make_unique<TranslateTool>()));
@@ -93,17 +93,17 @@ constexpr log::Category kLogCategory{"EditorDomainSession"};
 }
 
 [[nodiscard]] auto
-ValidateTriggerDispatchClosure(const editor_framework::EditorActionRegistry& actions,
-                               const editor_framework::EditorBindingRegistry& bindings,
-                               const EditorCommandRouter& commands) -> Result<void> {
-    std::vector<editor_framework::EditorActionId> boundActions;
+ValidateTriggerDispatchClosure(const editor_framework::ActionRegistry& actions,
+                               const editor_framework::BindingRegistry& bindings,
+                               const CommandRouter& commands) -> Result<void> {
+    std::vector<editor_framework::ActionId> boundActions;
     bindings.ForEachBinding(
-        [&](editor_framework::EditorActionId action, editor_framework::EditorInputContext,
+        [&](editor_framework::ActionId action, editor_framework::InputContext,
             const editor_framework::InputChord&) { boundActions.push_back(action); });
 
     for (const auto action : boundActions) {
         DUCT_TRY_ASSIGN(const auto descriptor, actions.Get(action));
-        if (descriptor.kind != editor_framework::EditorActionKind::Trigger) {
+        if (descriptor.kind != editor_framework::ActionKind::Trigger) {
             continue;
         }
         if (descriptor.stableName == "duct.action.interaction.cancel") {
@@ -138,7 +138,7 @@ void LogSceneLoadReport(const scene::SceneLoadReport& report) {
 
 } // namespace
 
-struct EditorDomainSession::Impl {
+struct DomainSession::Impl {
     ~Impl() {
         if (resources == nullptr) {
             return;
@@ -156,32 +156,32 @@ struct EditorDomainSession::Impl {
     std::uint64_t frameSerial = 0;
     scene::SceneWorld* sceneWorld = nullptr;
 
-    std::optional<editor_framework::EditorReflectionContext> reflection;
+    std::optional<editor_framework::ReflectionContext> reflection;
     std::optional<scene::SceneSerializer> sceneSerializer;
     editor_framework::EditContext editContext{};
-    EditorSceneBinding binding{};
+    ::duct::editor::SceneBinding binding{};
 
-    EditorProjectSession projectSession{};
-    EditorProjectAssets projectAssets{};
-    editor_framework::EditorDocumentRegistry documentRegistry{};
-    EditorDocumentController documentController{};
+    ::duct::editor::ProjectSession projectSession{};
+    ::duct::editor::ProjectAssets projectAssets{};
+    editor_framework::DocumentRegistry documentRegistry{};
+    ::duct::editor::DocumentController documentController{};
     std::uint64_t nextTransientDocumentHandle = 1;
 
-    editor_framework::EditorActionRegistry actionRegistry{};
-    std::optional<editor_framework::EditorBindingRegistry> bindingRegistry;
-    std::optional<editor_framework::EditorInputSystem> inputSystem;
-    std::vector<editor_framework::EditorActionState> frameActionStates;
-    editor_framework::EditorCommandRegistry commandRegistry{};
-    EditorCommandRouter commandRouter{};
+    editor_framework::ActionRegistry actionRegistry{};
+    std::optional<editor_framework::BindingRegistry> bindingRegistry;
+    std::optional<editor_framework::InputSystem> inputSystem;
+    std::vector<editor_framework::ActionState> frameActionStates;
+    editor_framework::CommandRegistry commandRegistry{};
+    ::duct::editor::CommandRouter commandRouter{};
     editor_framework::ViewportNavIds navIds{};
     editor_framework::ViewportNavigationTool navTool{};
-    EditorToolManager toolManager{};
-    EditorSceneInteractionSession sceneInteraction{};
-    EditorSelectionController sceneSelection{};
-    std::optional<EditorSceneEditCoordinator> sceneEdit;
-    EditorViewportCameraTuning cameraTuning{};
-    EditorViewportController viewportController{};
-    EditorViewportPicker viewportPicker{};
+    ToolManager toolManager{};
+    SceneInteractionSession sceneInteraction{};
+    SelectionController sceneSelection{};
+    std::optional<SceneEditCoordinator> sceneEdit;
+    ViewportCameraTuning cameraTuning{};
+    ViewportController viewportController{};
+    ViewportPicker viewportPicker{};
     resource::AssetRegistry* assets = nullptr;
     resource::ResourceRegistry* resources = nullptr;
     resource::ResourceHandle<resource::MeshResource> editorBoxMesh{};
@@ -189,12 +189,12 @@ struct EditorDomainSession::Impl {
     bool navigationCaptured = false;
 };
 
-EditorDomainSession::EditorDomainSession() noexcept = default;
-EditorDomainSession::~EditorDomainSession() {
+DomainSession::DomainSession() noexcept = default;
+DomainSession::~DomainSession() {
     Shutdown();
 }
-EditorDomainSession::EditorDomainSession(EditorDomainSession&&) noexcept = default;
-auto EditorDomainSession::operator=(EditorDomainSession&& other) noexcept -> EditorDomainSession& {
+DomainSession::DomainSession(DomainSession&&) noexcept = default;
+auto DomainSession::operator=(DomainSession&& other) noexcept -> DomainSession& {
     if (this != &other) {
         Shutdown();
         impl_ = std::move(other.impl_);
@@ -202,7 +202,7 @@ auto EditorDomainSession::operator=(EditorDomainSession&& other) noexcept -> Edi
     return *this;
 }
 
-auto EditorDomainSession::Initialize(app::EngineContext& engine,
+auto DomainSession::Initialize(app::EngineContext& engine,
                                      app::StartupGateWriter* startupGates) -> Result<void> {
     if (impl_ && impl_->initialized) {
         return Result<void>::Err(ErrorCode::InvalidState,
@@ -222,7 +222,7 @@ auto EditorDomainSession::Initialize(app::EngineContext& engine,
     next->assets = engine.assetRegistry;
     next->resources = engine.resourceRegistry;
 
-    DUCT_TRY(BeginStartupGate(startupGates, EditorInitializeDocumentServicesGate()));
+    DUCT_TRY(BeginStartupGate(startupGates, InitializeDocumentServicesGate()));
     DUCT_TRY_ASSIGN(next->editorBoxMesh,
                     resource::LoadResourceNow<resource::MeshResource>(
                         *next->resources, *next->assets,
@@ -233,7 +233,7 @@ auto EditorDomainSession::Initialize(app::EngineContext& engine,
                         *next->resources, *next->assets,
                         resource::ResourceLoadRequest::For<resource::MaterialResource>(
                             scene_renderer::kEditorBoxMaterialAssetId)));
-    DUCT_TRY_ASSIGN(auto reflection, editor_framework::EditorReflectionContext::Create());
+    DUCT_TRY_ASSIGN(auto reflection, editor_framework::ReflectionContext::Create());
     next->reflection.emplace(std::move(reflection));
     next->sceneSerializer.emplace(next->reflection->Types());
     DUCT_TRY(CompleteStartupGate(startupGates));
@@ -241,9 +241,9 @@ auto EditorDomainSession::Initialize(app::EngineContext& engine,
     DUCT_TRY(next->sceneWorld->InitializeSnapshotCodecs());
     DUCT_TRY(camera::RegisterCameraSceneSnapshot(*next->sceneWorld));
 
-    DUCT_TRY(BeginStartupGate(startupGates, EditorOpenStartupSceneGate()));
+    DUCT_TRY(BeginStartupGate(startupGates, OpenStartupSceneGate()));
     DUCT_TRY_ASSIGN(auto startupReport,
-                    OpenEditorStartupScene(engine, *next->sceneSerializer, next->binding));
+                    OpenStartupScene(engine, *next->sceneSerializer, next->binding));
     LogSceneLoadReport(startupReport);
     if (startupGates != nullptr && engine.project != nullptr && next->binding.requiresInitialSave) {
         const Error diagnostic(ErrorCode::FileNotFound,
@@ -254,7 +254,7 @@ auto EditorDomainSession::Initialize(app::EngineContext& engine,
         DUCT_TRY(CompleteStartupGate(startupGates));
     }
 
-    DUCT_TRY(BeginStartupGate(startupGates, EditorInitializeWorkspaceModelGate()));
+    DUCT_TRY(BeginStartupGate(startupGates, InitializeWorkspaceModelGate()));
     if (engine.project != nullptr) {
         next->projectSession.project = *engine.project;
         if (engine.jobSystem == nullptr) {
@@ -271,11 +271,11 @@ auto EditorDomainSession::Initialize(app::EngineContext& engine,
         if (opened.IsErr()) {
             DUCT_LOG_ERROR_OBJECT(kLogCategory, opened.GetError());
         }
-        auto userProjectConfig = ResolveEditorUserProjectConfigDir(engine.project->id);
+        auto userProjectConfig = ResolveUserProjectConfigDir(engine.project->id);
         if (userProjectConfig.IsOk()) {
             next->projectSession.userProjectConfigDir = std::move(userProjectConfig).Unwrap();
             DUCT_TRY_ASSIGN(next->projectSession.userWorkspacePath,
-                            ResolveEditorUserProjectWorkspacePath(engine.project->id));
+                            ResolveUserProjectWorkspacePath(engine.project->id));
             next->projectSession.userKeymapPath =
                 next->projectSession.userProjectConfigDir / "keymap.json";
         } else {
@@ -284,8 +284,8 @@ auto EditorDomainSession::Initialize(app::EngineContext& engine,
         }
     }
 
-    EditorSceneDocumentSource sceneSource =
-        EditorSceneDocumentSource::Unsaved("Untitled.ductscene");
+    SceneDocumentSource sceneSource =
+        SceneDocumentSource::Unsaved("Untitled.ductscene");
     std::optional<std::filesystem::path> projectContentRoot;
     bool requiresInitialSave = true;
     if (engine.project != nullptr) {
@@ -294,17 +294,17 @@ auto EditorDomainSession::Initialize(app::EngineContext& engine,
                                      "EditorDomainSession project scene path is empty",
                                      ErrorSubsystem::Editor);
         }
-        sceneSource = EditorSceneDocumentSource::ProjectSceneFile(next->binding.scenePath,
+        sceneSource = SceneDocumentSource::ProjectSceneFile(next->binding.scenePath,
                                                                   engine.project->defaultScene);
         projectContentRoot = engine.project->contentRoot;
         requiresInitialSave = next->binding.requiresInitialSave;
     }
 
-    const std::uint64_t transientHandle = sceneSource.kind == EditorSceneDocumentSourceKind::Unsaved
+    const std::uint64_t transientHandle = sceneSource.kind == SceneDocumentSourceKind::Unsaved
                                               ? next->nextTransientDocumentHandle++
                                               : 0;
     DUCT_TRY_ASSIGN(auto document,
-                    EditorSceneDocument::Create(
+                    SceneDocument::Create(
                         std::move(sceneSource), *engine.sceneWorld, *next->sceneSerializer,
                         next->editContext.commandStack, std::move(projectContentRoot),
                         transientHandle, requiresInitialSave,
@@ -314,7 +314,7 @@ auto EditorDomainSession::Initialize(app::EngineContext& engine,
     next->documentRegistry.SetActiveDocument(documentId);
 
     next->sceneEdit.emplace(next->editContext, next->sceneInteraction, next->sceneSelection);
-    DUCT_TRY(next->documentController.Initialize(EditorDocumentControllerDesc{
+    DUCT_TRY(next->documentController.Initialize(DocumentControllerDesc{
         .documents = &next->documentRegistry,
         .editContext = &next->editContext,
         .serializer = &*next->sceneSerializer,
@@ -333,7 +333,7 @@ auto EditorDomainSession::Initialize(app::EngineContext& engine,
 
     next->sceneEdit->SetToolManager(&next->toolManager);
 
-    DUCT_TRY(next->commandRouter.Initialize(EditorCommandRouterDesc{
+    DUCT_TRY(next->commandRouter.Initialize(CommandRouterDesc{
         .commands = &next->commandRegistry,
         .editContext = &next->editContext,
         .documents = &next->documentController,
@@ -350,7 +350,7 @@ auto EditorDomainSession::Initialize(app::EngineContext& engine,
     return Validate();
 }
 
-auto EditorDomainSession::Validate() const -> Result<void> {
+auto DomainSession::Validate() const -> Result<void> {
     if (!impl_ || !impl_->initialized) {
         return Result<void>::Err(ErrorCode::NotInitialized,
                                  "EditorDomainSession is not initialized", ErrorSubsystem::Editor);
@@ -399,13 +399,13 @@ auto EditorDomainSession::Validate() const -> Result<void> {
     return Result<void>::Ok();
 }
 
-void EditorDomainSession::Shutdown() noexcept {
+void DomainSession::Shutdown() noexcept {
     if (!impl_) {
         return;
     }
     if (impl_->sceneEdit.has_value()) {
         auto cancelled =
-            impl_->sceneEdit->CancelActive(EditorInteractionCancelReason::FrameAborted);
+            impl_->sceneEdit->CancelActive(InteractionCancelReason::FrameAborted);
         if (cancelled.IsErr()) {
             DUCT_LOG_ERROR(kLogCategory, "Failed to cancel scene edit session: %s",
                            std::string(cancelled.GetError().Message()).c_str());
@@ -422,7 +422,7 @@ void EditorDomainSession::Shutdown() noexcept {
     impl_.reset();
 }
 
-auto EditorDomainSession::BeginFrame(scene::SceneWorld& sceneWorld) -> Result<std::uint64_t> {
+auto DomainSession::BeginFrame(scene::SceneWorld& sceneWorld) -> Result<std::uint64_t> {
     DUCT_TRY(Validate());
     if (impl_->frameActive || &sceneWorld != impl_->sceneWorld ||
         impl_->frameSerial == std::numeric_limits<std::uint64_t>::max()) {
@@ -449,7 +449,7 @@ auto EditorDomainSession::BeginFrame(scene::SceneWorld& sceneWorld) -> Result<st
     return Result<std::uint64_t>::Ok(impl_->frameSerial);
 }
 
-auto EditorDomainSession::EndFrame() -> Result<void> {
+auto DomainSession::EndFrame() -> Result<void> {
     if (!impl_ || !impl_->frameActive) {
         return Result<void>::Err(ErrorCode::InvalidState, "EditorDomainSession has no active frame",
                                  ErrorSubsystem::Editor);
@@ -460,14 +460,14 @@ auto EditorDomainSession::EndFrame() -> Result<void> {
     return ended;
 }
 
-auto EditorDomainSession::AbortFrame() -> Result<void> {
+auto DomainSession::AbortFrame() -> Result<void> {
     if (!impl_ || !impl_->initialized) {
         return Result<void>::Err(ErrorCode::NotInitialized,
                                  "EditorDomainSession is not initialized", ErrorSubsystem::Editor);
     }
     Result<void> aborted = Result<void>::Ok();
     if (impl_->sceneEdit.has_value()) {
-        aborted = impl_->sceneEdit->AbortFrame(EditorInteractionCancelReason::FrameAborted);
+        aborted = impl_->sceneEdit->AbortFrame(InteractionCancelReason::FrameAborted);
     }
     impl_->frameActionStates.clear();
     impl_->editContext.sceneWorld = nullptr;
@@ -475,16 +475,16 @@ auto EditorDomainSession::AbortFrame() -> Result<void> {
     return aborted;
 }
 
-auto EditorDomainSession::FrameSerial() const noexcept -> std::uint64_t {
+auto DomainSession::FrameSerial() const noexcept -> std::uint64_t {
     return impl_ ? impl_->frameSerial : 0;
 }
 
-auto EditorDomainSession::IsFrameActive() const noexcept -> bool {
+auto DomainSession::IsFrameActive() const noexcept -> bool {
     return impl_ && impl_->frameActive;
 }
 
-auto EditorDomainSession::ResolveEditorInput(const platform::Input& input,
-                                             const EditorInputOwnershipFacts& ownership,
+auto DomainSession::ResolveInput(const platform::Input& input,
+                                             const InputOwnershipFacts& ownership,
                                              bool viewportHovered, bool imguiWantsTextInput)
     -> Result<void> {
     if (!impl_ || !impl_->frameActive || !impl_->inputSystem.has_value()) {
@@ -493,9 +493,9 @@ auto EditorDomainSession::ResolveEditorInput(const platform::Input& input,
                                  ErrorSubsystem::Editor);
     }
     impl_->navigationCaptured = ownership.navigationCaptured;
-    const auto contexts = ActiveEditorInputContexts(ownership);
+    const auto contexts = ActiveInputContexts(ownership);
     DUCT_TRY_ASSIGN(impl_->frameActionStates,
-                    impl_->inputSystem->ResolveFrame(editor_framework::EditorInputFrameDesc{
+                    impl_->inputSystem->ResolveFrame(editor_framework::InputFrameDesc{
                         .input = input,
                         .activeContexts = contexts,
                         .viewportHovered = viewportHovered,
@@ -505,7 +505,7 @@ auto EditorDomainSession::ResolveEditorInput(const platform::Input& input,
     return Result<void>::Ok();
 }
 
-auto EditorDomainSession::TickViewportNavigation(const platform::Input& input, float deltaSeconds)
+auto DomainSession::TickViewportNavigation(const platform::Input& input, float deltaSeconds)
     -> Result<void> {
     if (!impl_ || !impl_->frameActive || !impl_->inputSystem.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState,
@@ -525,10 +525,10 @@ auto EditorDomainSession::TickViewportNavigation(const platform::Input& input, f
     return Result<void>::Ok();
 }
 
-auto EditorDomainSession::DrawViewportOverlay(
-    dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiContext,
-    const editor_widgets::EditorViewportRect& viewportRect, float dpiScale, float deltaSeconds,
-    EditorGizmoOwnerFacts ownerFacts) -> Result<void> {
+auto DomainSession::DrawViewportOverlay(
+    dgui::Canvas& canvas, const dgui::Context& dguiContext,
+    const editor_widgets::ViewportRect& viewportRect, float dpiScale, float deltaSeconds,
+    GizmoOwnerFacts ownerFacts) -> Result<void> {
     if (!impl_ || !impl_->frameActive) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "Viewport overlay requires an active domain frame",
@@ -537,10 +537,10 @@ auto EditorDomainSession::DrawViewportOverlay(
     if (viewportRect.width <= 0.0F || viewportRect.height <= 0.0F) {
         return Result<void>::Ok();
     }
-    DUCT_TRY_ASSIGN(auto renderSize, EditorViewportController::MakeRenderSize(
+    DUCT_TRY_ASSIGN(auto renderSize, ViewportController::MakeRenderSize(
                                          viewportRect.width, viewportRect.height, dpiScale));
     DUCT_TRY_ASSIGN(auto view, impl_->viewportController.BuildCameraView(renderSize));
-    EditorToolFrameDesc desc{};
+    ToolFrameDesc desc{};
     desc.editContext = &impl_->editContext;
     desc.viewportRect = &viewportRect;
     desc.viewMatrix = &view.viewMatrix.m[0][0];
@@ -550,15 +550,15 @@ auto EditorDomainSession::DrawViewportOverlay(
     desc.deltaTimeSeconds = deltaSeconds;
     ownerFacts.navigationCaptured = impl_->navigationCaptured;
     desc.activationAllowed =
-        ResolveEditorGizmoActivationAllowed({.paneAllowsActivation = ownerFacts.activationAllowed,
+        ResolveGizmoActivationAllowed({.paneAllowsActivation = ownerFacts.activationAllowed,
                                              .navigationCaptured = ownerFacts.navigationCaptured});
     DUCT_TRY(impl_->toolManager.Tick(desc));
     impl_->sceneEdit->SetActiveDocument(impl_->documentRegistry.GetActiveDocument());
     return impl_->sceneEdit->ObserveGizmo(impl_->toolManager.LastGizmoObservation(), ownerFacts);
 }
 
-auto EditorDomainSession::ApplyViewportPointerSelection(
-    const EditorViewportPointerSelectionRequest& request) -> Result<void> {
+auto DomainSession::ApplyViewportPointerSelection(
+    const ViewportPointerSelectionRequest& request) -> Result<void> {
     if (!impl_ || !impl_->frameActive) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "Viewport picking requires an active domain frame",
@@ -575,20 +575,20 @@ auto EditorDomainSession::ApplyViewportPointerSelection(
         request.input.pointerPosition.x < request.imageRect.max.x &&
         request.input.pointerPosition.y >= request.imageRect.min.y &&
         request.input.pointerPosition.y < request.imageRect.max.y;
-    const EditorViewportLmbFacts facts{
+    const ViewportLmbFacts facts{
         .interactionEnabled = request.interactionEnabled,
         .gizmoUsing = request.gizmoClaim.pointerActive || impl_->sceneEdit->HasActiveInteraction(),
         .gizmoHovered = request.gizmoClaim.pointerHovered,
         .chromeClaimed = request.chromeClaimed,
         .navigationCaptured = impl_->navigationCaptured,
-        .createToolActive = EditorViewportToolPlacesOnClick(toolName),
-        .pickToolActive = EditorViewportToolPicksOnClick(toolName),
+        .createToolActive = ViewportToolPlacesOnClick(toolName),
+        .pickToolActive = ViewportToolPicksOnClick(toolName),
         .scenePreviewAvailable = request.scenePreviewAvailable,
         .primaryPointerPressed = request.input.primaryPointerPressed,
         .pointerInImage = pointerInImage,
     };
-    const auto owner = ResolveEditorViewportLmbOwner(facts);
-    if (owner != EditorViewportLmbOwner::Picker && owner != EditorViewportLmbOwner::Create) {
+    const auto owner = ResolveViewportLmbOwner(facts);
+    if (owner != ViewportLmbOwner::Picker && owner != ViewportLmbOwner::Create) {
         return Result<void>::Ok();
     }
     if (impl_->sceneWorld == nullptr || impl_->assets == nullptr || impl_->resources == nullptr) {
@@ -599,7 +599,7 @@ auto EditorDomainSession::ApplyViewportPointerSelection(
 
     const float logicalWidth = request.imageRect.Width();
     const float logicalHeight = request.imageRect.Height();
-    DUCT_TRY_ASSIGN(auto renderSize, EditorViewportController::MakeRenderSize(
+    DUCT_TRY_ASSIGN(auto renderSize, ViewportController::MakeRenderSize(
                                          logicalWidth, logicalHeight, request.dpiScale));
     DUCT_TRY_ASSIGN(auto view, impl_->viewportController.BuildCameraView(renderSize));
     auto inverseViewProjection = view.viewProjectionMatrix.TryInverse();
@@ -611,7 +611,7 @@ auto EditorDomainSession::ApplyViewportPointerSelection(
 
     const float scaleX = static_cast<float>(renderSize.width) / logicalWidth;
     const float scaleY = static_cast<float>(renderSize.height) / logicalHeight;
-    const EditorViewportPickRequest pickRequest{
+    const ViewportPickRequest pickRequest{
         .pointerScreen =
             {
                 .x = (request.input.pointerPosition.x - request.imageRect.min.x) * scaleX,
@@ -625,7 +625,7 @@ auto EditorDomainSession::ApplyViewportPointerSelection(
             },
         .inverseViewProjection = std::move(inverseViewProjection).Unwrap(),
     };
-    if (owner == EditorViewportLmbOwner::Create) {
+    if (owner == ViewportLmbOwner::Create) {
         if (!impl_->resources->IsValid(impl_->editorBoxMesh) ||
             !impl_->resources->IsValid(impl_->editorBoxMaterial)) {
             return Result<void>::Err(ErrorCode::ResourceNotLoaded,
@@ -647,7 +647,7 @@ auto EditorDomainSession::ApplyViewportPointerSelection(
             return Result<void>::Ok();
         }
         return impl_->sceneEdit->PlaceBox(
-            EditorBoxPlacementRequest{.worldPosition = worldPosition});
+            BoxPlacementRequest{.worldPosition = worldPosition});
     }
 
     DUCT_TRY_ASSIGN(auto picked, impl_->viewportPicker.Pick(pickRequest, *impl_->sceneWorld,
@@ -660,13 +660,13 @@ auto EditorDomainSession::ApplyViewportPointerSelection(
     if (picked.hit.has_value()) {
         target = picked.hit->entityId;
     }
-    return impl_->sceneEdit->RequestSelection(EditorSelectionRequest{
-        .source = EditorSelectionSource::Viewport,
+    return impl_->sceneEdit->RequestSelection(SelectionRequest{
+        .source = SelectionSource::Viewport,
         .target = target,
     });
 }
 
-auto EditorDomainSession::PlaceAsset(const EditorAssetDragPayload& payload,
+auto DomainSession::PlaceAsset(const AssetDragPayload& payload,
                                      math::float3 worldPosition) -> Result<void> {
     if (!impl_ || !impl_->frameActive || !impl_->resources || impl_->navigationCaptured ||
         impl_->sceneEdit->HasActiveInteraction() || !math::IsFinite(worldPosition))
@@ -680,7 +680,7 @@ auto EditorDomainSession::PlaceAsset(const EditorAssetDragPayload& payload,
         {worldPosition, assets.meshId, assets.materialId, std::move(assets.name)});
 }
 
-auto EditorDomainSession::PlaceAssetAtViewport(const EditorDropAssetIntoSceneIntent& drop)
+auto DomainSession::PlaceAssetAtViewport(const DropAssetIntoSceneIntent& drop)
     -> Result<void> {
     if (!impl_ || !impl_->frameActive || !dgui::IsFiniteNonEmptyRect(drop.imageRect) ||
         !std::isfinite(drop.pointerPosition.x) || !std::isfinite(drop.pointerPosition.y) ||
@@ -691,7 +691,7 @@ auto EditorDomainSession::PlaceAssetAtViewport(const EditorDropAssetIntoSceneInt
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Asset drop is outside the active viewport",
                                  ErrorSubsystem::Editor);
-    DUCT_TRY_ASSIGN(auto size, EditorViewportController::MakeRenderSize(
+    DUCT_TRY_ASSIGN(auto size, ViewportController::MakeRenderSize(
                                    drop.imageRect.Width(), drop.imageRect.Height(), drop.dpiScale));
     DUCT_TRY_ASSIGN(auto view, impl_->viewportController.BuildCameraView(size));
     DUCT_TRY_ASSIGN(auto inverse, view.viewProjectionMatrix.TryInverse());
@@ -711,89 +711,89 @@ auto EditorDomainSession::PlaceAssetAtViewport(const EditorDropAssetIntoSceneInt
     return PlaceAsset(drop.payload, ray.origin + ray.direction * distance);
 }
 
-auto EditorDomainSession::Reflection() noexcept -> editor_framework::EditorReflectionContext* {
+auto DomainSession::Reflection() noexcept -> editor_framework::ReflectionContext* {
     return impl_ && impl_->reflection ? &*impl_->reflection : nullptr;
 }
-auto EditorDomainSession::Reflection() const noexcept
-    -> const editor_framework::EditorReflectionContext* {
+auto DomainSession::Reflection() const noexcept
+    -> const editor_framework::ReflectionContext* {
     return impl_ && impl_->reflection ? &*impl_->reflection : nullptr;
 }
-auto EditorDomainSession::EditContext() noexcept -> editor_framework::EditContext& {
+auto DomainSession::EditContext() noexcept -> editor_framework::EditContext& {
     return impl_->editContext;
 }
-auto EditorDomainSession::EditContext() const noexcept -> const editor_framework::EditContext& {
+auto DomainSession::EditContext() const noexcept -> const editor_framework::EditContext& {
     return impl_->editContext;
 }
-auto EditorDomainSession::Documents() noexcept -> editor_framework::EditorDocumentRegistry& {
+auto DomainSession::Documents() noexcept -> editor_framework::DocumentRegistry& {
     return impl_->documentRegistry;
 }
-auto EditorDomainSession::Documents() const noexcept
-    -> const editor_framework::EditorDocumentRegistry& {
+auto DomainSession::Documents() const noexcept
+    -> const editor_framework::DocumentRegistry& {
     return impl_->documentRegistry;
 }
-auto EditorDomainSession::DocumentController() noexcept -> EditorDocumentController& {
+auto DomainSession::DocumentController() noexcept -> ::duct::editor::DocumentController& {
     return impl_->documentController;
 }
-auto EditorDomainSession::DocumentController() const noexcept -> const EditorDocumentController& {
+auto DomainSession::DocumentController() const noexcept -> const ::duct::editor::DocumentController& {
     return impl_->documentController;
 }
-auto EditorDomainSession::ProjectAssets() noexcept -> EditorProjectAssets& {
+auto DomainSession::ProjectAssets() noexcept -> ::duct::editor::ProjectAssets& {
     return impl_->projectAssets;
 }
-auto EditorDomainSession::ProjectAssets() const noexcept -> const EditorProjectAssets& {
+auto DomainSession::ProjectAssets() const noexcept -> const ::duct::editor::ProjectAssets& {
     return impl_->projectAssets;
 }
 
-auto EditorDomainSession::ProjectSession() noexcept -> EditorProjectSession& {
+auto DomainSession::ProjectSession() noexcept -> ::duct::editor::ProjectSession& {
     return impl_->projectSession;
 }
-auto EditorDomainSession::ProjectSession() const noexcept -> const EditorProjectSession& {
+auto DomainSession::ProjectSession() const noexcept -> const ::duct::editor::ProjectSession& {
     return impl_->projectSession;
 }
-auto EditorDomainSession::SceneBinding() noexcept -> EditorSceneBinding& {
+auto DomainSession::SceneBinding() noexcept -> ::duct::editor::SceneBinding& {
     return impl_->binding;
 }
-auto EditorDomainSession::SceneBinding() const noexcept -> const EditorSceneBinding& {
+auto DomainSession::SceneBinding() const noexcept -> const ::duct::editor::SceneBinding& {
     return impl_->binding;
 }
-auto EditorDomainSession::CommandRouter() noexcept -> EditorCommandRouter& {
+auto DomainSession::CommandRouter() noexcept -> ::duct::editor::CommandRouter& {
     return impl_->commandRouter;
 }
-auto EditorDomainSession::Actions() const noexcept
-    -> const editor_framework::EditorActionRegistry& {
+auto DomainSession::Actions() const noexcept
+    -> const editor_framework::ActionRegistry& {
     return impl_->actionRegistry;
 }
-auto EditorDomainSession::InputSystem() noexcept -> editor_framework::EditorInputSystem* {
+auto DomainSession::InputSystem() noexcept -> editor_framework::InputSystem* {
     return impl_ && impl_->inputSystem ? &*impl_->inputSystem : nullptr;
 }
-auto EditorDomainSession::Tools() noexcept -> EditorToolManager& {
+auto DomainSession::Tools() noexcept -> ToolManager& {
     return impl_->toolManager;
 }
-auto EditorDomainSession::Tools() const noexcept -> const EditorToolManager& {
+auto DomainSession::Tools() const noexcept -> const ToolManager& {
     return impl_->toolManager;
 }
-auto EditorDomainSession::SceneEdit() noexcept -> EditorSceneEditCoordinator& {
+auto DomainSession::SceneEdit() noexcept -> SceneEditCoordinator& {
     return *impl_->sceneEdit;
 }
-auto EditorDomainSession::SceneEdit() const noexcept -> const EditorSceneEditCoordinator& {
+auto DomainSession::SceneEdit() const noexcept -> const SceneEditCoordinator& {
     return *impl_->sceneEdit;
 }
-auto EditorDomainSession::Viewport() noexcept -> EditorViewportController& {
+auto DomainSession::Viewport() noexcept -> ViewportController& {
     return impl_->viewportController;
 }
-auto EditorDomainSession::Viewport() const noexcept -> const EditorViewportController& {
+auto DomainSession::Viewport() const noexcept -> const ViewportController& {
     return impl_->viewportController;
 }
-auto EditorDomainSession::CameraTuning() noexcept -> EditorViewportCameraTuning& {
+auto DomainSession::CameraTuning() noexcept -> ViewportCameraTuning& {
     return impl_->cameraTuning;
 }
-auto EditorDomainSession::CameraTuning() const noexcept -> const EditorViewportCameraTuning& {
+auto DomainSession::CameraTuning() const noexcept -> const ViewportCameraTuning& {
     return impl_->cameraTuning;
 }
-auto EditorDomainSession::SceneWorld() noexcept -> scene::SceneWorld* {
+auto DomainSession::SceneWorld() noexcept -> scene::SceneWorld* {
     return impl_ ? impl_->sceneWorld : nullptr;
 }
-auto EditorDomainSession::SceneWorld() const noexcept -> const scene::SceneWorld* {
+auto DomainSession::SceneWorld() const noexcept -> const scene::SceneWorld* {
     return impl_ ? impl_->sceneWorld : nullptr;
 }
 

@@ -13,7 +13,7 @@ namespace duct::editor_documents {
 
 namespace {
 
-[[nodiscard]] auto ResolveSceneWorld(editor_framework::IEditorCommandContext& ctx)
+[[nodiscard]] auto ResolveSceneWorld(editor_framework::ICommandContext& ctx)
     -> Result<scene::SceneWorld*> {
     auto* sceneContext = dynamic_cast<SceneCommandContext*>(&ctx);
     if (sceneContext == nullptr) {
@@ -102,7 +102,7 @@ auto ReparentEntityCommand::Create(scene::SceneWorld& world, core::SceneEntityId
     return Result<std::unique_ptr<ReparentEntityCommand>>::Ok(std::move(command));
 }
 
-auto ReparentEntityCommand::WriteParent(editor_framework::IEditorCommandContext& ctx,
+auto ReparentEntityCommand::WriteParent(editor_framework::ICommandContext& ctx,
                                         const std::optional<core::SceneEntityId>& parentId,
                                         const std::optional<std::size_t>& siblingIndex)
     -> Result<void> {
@@ -147,11 +147,11 @@ auto ReparentEntityCommand::WriteParent(editor_framework::IEditorCommandContext&
     return world.SetParentAt(*child, *parent, *siblingIndex);
 }
 
-auto ReparentEntityCommand::Apply(editor_framework::IEditorCommandContext& ctx) -> Result<void> {
+auto ReparentEntityCommand::Apply(editor_framework::ICommandContext& ctx) -> Result<void> {
     return WriteParent(ctx, afterParentId_, afterSiblingIndex_);
 }
 
-auto ReparentEntityCommand::Revert(editor_framework::IEditorCommandContext& ctx) -> Result<void> {
+auto ReparentEntityCommand::Revert(editor_framework::ICommandContext& ctx) -> Result<void> {
     return WriteParent(ctx, beforeParentId_, beforeSiblingIndex_);
 }
 

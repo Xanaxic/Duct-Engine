@@ -4,14 +4,14 @@
 
 namespace duct::editor_framework {
 
-auto EditorActionRegistry::Register(EditorActionDesc desc) -> Result<EditorActionId> {
+auto ActionRegistry::Register(ActionDesc desc) -> Result<ActionId> {
     if (desc.stableName.empty()) {
-        return Result<EditorActionId>::Err(ErrorCode::InvalidData,
+        return Result<ActionId>::Err(ErrorCode::InvalidData,
                                            "EditorActionRegistry::Register: stableName is empty",
                                            duct::ErrorSubsystem::Editor);
     }
     if (nameToIndex_.count(std::string(desc.stableName)) != 0) {
-        return Result<EditorActionId>::Err(
+        return Result<ActionId>::Err(
             ErrorCode::InvalidData,
             "EditorActionRegistry::Register: duplicate stableName '" +
                 std::string(desc.stableName) + "'",
@@ -19,7 +19,7 @@ auto EditorActionRegistry::Register(EditorActionDesc desc) -> Result<EditorActio
     }
 
     const std::size_t index = entries_.size();
-    EditorActionId id{nextHandle_++};
+    ActionId id{nextHandle_++};
 
     Entry entry{
         .stableName = std::string(desc.stableName),
@@ -29,42 +29,42 @@ auto EditorActionRegistry::Register(EditorActionDesc desc) -> Result<EditorActio
     };
     nameToIndex_.emplace(entry.stableName, index);
     entries_.push_back(std::move(entry));
-    return Result<EditorActionId>::Ok(id);
+    return Result<ActionId>::Ok(id);
 }
 
-auto EditorActionRegistry::Find(std::string_view stableName) const -> Result<EditorActionId> {
+auto ActionRegistry::Find(std::string_view stableName) const -> Result<ActionId> {
     auto it = nameToIndex_.find(std::string(stableName));
     if (it == nameToIndex_.end()) {
-        return Result<EditorActionId>::Err(ErrorCode::EntityNotFound,
+        return Result<ActionId>::Err(ErrorCode::EntityNotFound,
                                            "EditorActionRegistry::Find: unknown action '" +
                                                std::string(stableName) + "'",
                                            duct::ErrorSubsystem::Editor);
     }
-    return Result<EditorActionId>::Ok(entries_[it->second].id);
+    return Result<ActionId>::Ok(entries_[it->second].id);
 }
 
-auto EditorActionRegistry::GetKind(EditorActionId id) const -> Result<EditorActionKind> {
+auto ActionRegistry::GetKind(ActionId id) const -> Result<ActionKind> {
     for (const auto& entry : entries_) {
         if (entry.id == id) {
-            return Result<EditorActionKind>::Ok(entry.kind);
+            return Result<ActionKind>::Ok(entry.kind);
         }
     }
-    return Result<EditorActionKind>::Err(ErrorCode::EntityNotFound,
+    return Result<ActionKind>::Err(ErrorCode::EntityNotFound,
                                          "EditorActionRegistry::GetKind: unknown action id",
                                          duct::ErrorSubsystem::Editor);
 }
 
-auto EditorActionRegistry::Get(EditorActionId id) const -> Result<EditorActionDesc> {
+auto ActionRegistry::Get(ActionId id) const -> Result<ActionDesc> {
     for (const auto& entry : entries_) {
         if (entry.id == id) {
-            return Result<EditorActionDesc>::Ok(EditorActionDesc{
+            return Result<ActionDesc>::Ok(ActionDesc{
                 .stableName = entry.stableName,
                 .displayName = entry.displayName,
                 .kind = entry.kind,
             });
         }
     }
-    return Result<EditorActionDesc>::Err(ErrorCode::EntityNotFound,
+    return Result<ActionDesc>::Err(ErrorCode::EntityNotFound,
                                          "EditorActionRegistry::Get: unknown action id",
                                          duct::ErrorSubsystem::Editor);
 }

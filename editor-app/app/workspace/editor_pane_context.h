@@ -6,27 +6,27 @@
 #include <cstdint>
 
 namespace duct::dgui {
-class DguiCanvas;
-class DguiContext;
+class Canvas;
+class Context;
 } // namespace duct::dgui
 
 namespace duct::editor {
 
-struct EditorPaneAvailabilityContext {
+struct PaneAvailabilityContext {
     std::uint64_t frameSerial = 0;
 };
 
-struct EditorPanePresentationState {
+struct PanePresentationState {
     bool focused = false;
     bool hovered = false;
 };
 
-struct EditorPaneDrawContext {
-    dgui::DguiCanvas& canvas;
-    dgui::DguiCanvas& foregroundCanvas;
-    const dgui::DguiContext& dguiContext;
-    EditorWorkspaceLogicalRect contentRect;
-    EditorPanePresentationState presentation;
+struct PaneDrawContext {
+    dgui::Canvas& canvas;
+    dgui::Canvas& foregroundCanvas;
+    const dgui::Context& dguiContext;
+    WorkspaceLogicalRect contentRect;
+    PanePresentationState presentation;
     ui_runtime::UiLayoutScale uiScale;
     bool interactionEnabled = true;
 };

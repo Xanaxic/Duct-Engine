@@ -20,19 +20,19 @@ inline constexpr float kProjectManagerToolbarActionHorizontalPadding = 12.0F;
 }
 
 [[nodiscard]] auto TextSize(const ui_theme::UiFontBinding& font, std::string_view text) noexcept
-    -> dgui::DguiVec2;
-void DrawText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
-              const dgui::DguiVec2& pos, dgui::DguiColor color, std::string_view text) noexcept;
-void DrawClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
-                     const dgui::DguiVec2& pos, dgui::DguiColor color, std::string_view text,
-                     const dgui::DguiVec2& clipMin, const dgui::DguiVec2& clipMax) noexcept;
+    -> dgui::Vec2;
+void DrawText(dgui::Canvas& canvas, const ui_theme::UiFontBinding& font,
+              const dgui::Vec2& pos, dgui::Color color, std::string_view text) noexcept;
+void DrawClippedText(dgui::Canvas& canvas, const ui_theme::UiFontBinding& font,
+                     const dgui::Vec2& pos, dgui::Color color, std::string_view text,
+                     const dgui::Vec2& clipMin, const dgui::Vec2& clipMax) noexcept;
 [[nodiscard]] auto BadgeColors(const ProjectManagerCanvasContext& context,
                                ProjectManagerTagTone tone) noexcept
-    -> std::array<dgui::DguiColor, 3>;
+    -> std::array<dgui::Color, 3>;
 [[nodiscard]] auto DrawIcon(const ProjectManagerCanvasContext& context,
-                            ui_theme::EditorIconRole role, const dgui::DguiVec2& min,
-                            const dgui::DguiVec2& max, dgui::DguiColor tint) -> Result<void>;
-void DrawControlFrame(const ProjectManagerCanvasContext& context, const dgui::DguiVec2& min,
-                      const dgui::DguiVec2& max, bool hovered, bool active);
+                            ui_theme::EditorIconRole role, const dgui::Vec2& min,
+                            const dgui::Vec2& max, dgui::Color tint) -> Result<void>;
+void DrawControlFrame(const ProjectManagerCanvasContext& context, const dgui::Vec2& min,
+                      const dgui::Vec2& max, bool hovered, bool active);
 
 } // namespace duct::editor::detail::controls

@@ -18,9 +18,9 @@ namespace {
 
 constexpr float kChromeHorizontalPadding = 10.0F;
 
-[[nodiscard]] auto OffsetRect(const DuctWindowChromeRect& rect, dgui::DguiVec2 origin)
-    -> dgui::DguiRect {
-    return dgui::DguiRect{
+[[nodiscard]] auto OffsetRect(const WindowChromeRect& rect, dgui::Vec2 origin)
+    -> dgui::Rect {
+    return dgui::Rect{
         .min = {.x = origin.x + rect.x, .y = origin.y + rect.y},
         .max = {.x = origin.x + rect.x + rect.width, .y = origin.y + rect.y + rect.height},
     };
@@ -28,10 +28,10 @@ constexpr float kChromeHorizontalPadding = 10.0F;
 
 } // namespace
 
-auto BuildDuctToolWindowChromeLayout(const DuctToolWindowChromeLayoutDesc& desc)
-    -> Result<DuctToolWindowChromeLayout> {
+auto BuildToolWindowChromeLayout(const ToolWindowChromeLayoutDesc& desc)
+    -> Result<ToolWindowChromeLayout> {
     if (desc.logicalWidth == 0 || desc.titleBarHeight <= 0 || desc.buttonWidth <= 0) {
-        return Result<DuctToolWindowChromeLayout>::Err(
+        return Result<ToolWindowChromeLayout>::Err(
             ErrorCode::InvalidData, "Duct Tool Window chrome requires positive width and metrics",
             ErrorSubsystem::Editor);
     }
@@ -39,18 +39,18 @@ auto BuildDuctToolWindowChromeLayout(const DuctToolWindowChromeLayoutDesc& desc)
     const float height = static_cast<float>(desc.titleBarHeight);
     const float buttonWidth = static_cast<float>(desc.buttonWidth);
     float contentRight = width;
-    const auto takeTrailingControl = [&]() -> std::optional<DuctWindowChromeRect> {
+    const auto takeTrailingControl = [&]() -> std::optional<WindowChromeRect> {
         if (contentRight < buttonWidth) {
             return std::nullopt;
         }
         contentRight -= buttonWidth;
-        return DuctWindowChromeRect{
+        return WindowChromeRect{
             .x = contentRight, .y = 0.0F, .width = buttonWidth, .height = height};
     };
     const auto close = takeTrailingControl();
     const auto maximize = takeTrailingControl();
 
-    DuctToolWindowChromeLayout layout{
+    ToolWindowChromeLayout layout{
         .titleBarRect = {.x = 0.0F, .y = 0.0F, .width = width, .height = height},
         .titleRect = std::nullopt,
         .maximizeButtonRect = maximize,
@@ -59,65 +59,65 @@ auto BuildDuctToolWindowChromeLayout(const DuctToolWindowChromeLayoutDesc& desc)
 
     const float titleWidth = (std::max)(0.0F, contentRight - kChromeHorizontalPadding * 2.0F);
     if (titleWidth > 0.0F) {
-        layout.titleRect = DuctWindowChromeRect{
+        layout.titleRect = WindowChromeRect{
             .x = kChromeHorizontalPadding, .y = 0.0F, .width = titleWidth, .height = height};
     }
-    return Result<DuctToolWindowChromeLayout>::Ok(std::move(layout));
+    return Result<ToolWindowChromeLayout>::Ok(std::move(layout));
 }
 
-auto ResolveDuctToolWindowChromeVisualRoles(bool active) noexcept
-    -> DuctToolWindowChromeVisualRoles {
-    return DuctToolWindowChromeVisualRoles{
+auto ResolveToolWindowChromeVisualRoles(bool active) noexcept
+    -> ToolWindowChromeVisualRoles {
+    return ToolWindowChromeVisualRoles{
         .background = ui_theme::UiColorRole::SurfaceChrome,
         .title = active ? ui_theme::UiColorRole::TextPrimary : ui_theme::UiColorRole::TextSecondary,
         .divider = ui_theme::UiColorRole::Divider,
     };
 }
 
-auto DuctToolWindowChrome(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                          const DuctToolWindowChromeDesc& desc)
-    -> Result<DuctToolWindowChromeResult> {
-    DUCT_TRY(detail::ValidateContext(context, "DuctToolWindowChrome"));
+auto ToolWindowChrome(const dgui::Context& context, dgui::Canvas& canvas,
+                          const ToolWindowChromeDesc& desc)
+    -> Result<ToolWindowChromeResult> {
+    DUCT_TRY(detail::ValidateContext(context, "ToolWindowChrome"));
     if (canvas.HostFrameSerial() == 0 || canvas.HostFrameSerial() != context.HostFrameSerial()) {
-        return Result<DuctToolWindowChromeResult>::Err(
-            ErrorCode::InvalidState, "DuctToolWindowChrome canvas belongs to another frame",
+        return Result<ToolWindowChromeResult>::Err(
+            ErrorCode::InvalidState, "ToolWindowChrome canvas belongs to another frame",
             ErrorSubsystem::Editor);
     }
     if (!desc.id.IsValid() || desc.title.empty() || !dgui::IsFiniteNonEmptyRect(desc.rect)) {
-        return Result<DuctToolWindowChromeResult>::Err(
+        return Result<ToolWindowChromeResult>::Err(
             ErrorCode::InvalidState,
             "Duct Tool Window chrome requires ID, title and finite geometry",
             ErrorSubsystem::Editor);
     }
-    DUCT_TRY_ASSIGN(auto layout, BuildDuctToolWindowChromeLayout(desc.layout));
+    DUCT_TRY_ASSIGN(auto layout, BuildToolWindowChromeLayout(desc.layout));
     if (std::fabs(desc.rect.Width() - layout.titleBarRect.width) > 0.01F ||
         std::fabs(desc.rect.Height() - layout.titleBarRect.height) > 0.01F) {
-        return Result<DuctToolWindowChromeResult>::Err(
+        return Result<ToolWindowChromeResult>::Err(
             ErrorCode::InvalidData,
             "Duct Tool Window chrome geometry does not match its layout metrics",
             ErrorSubsystem::Editor);
     }
     const auto origin = desc.rect.min;
-    const auto roles = ResolveDuctToolWindowChromeVisualRoles(desc.active);
+    const auto roles = ResolveToolWindowChromeVisualRoles(desc.active);
     const auto& geometry = layout;
     DUCT_TRY(dgui::DrawThemeSurface(context, desc.rect, roles.background, roles.divider, 0.0F));
     if (geometry.titleRect.has_value()) {
         const std::string title(desc.title);
         DUCT_TRY(dgui::DrawThemeTextClipped(context, OffsetRect(*geometry.titleRect, origin),
-                                            roles.title, title.c_str(), dgui::DguiTextAlign::Left));
+                                            roles.title, title.c_str(), dgui::TextAlign::Left));
     }
-    DUCT_TRY_ASSIGN(auto scope, dgui::DguiIdScope::Begin(context, desc.id));
+    DUCT_TRY_ASSIGN(auto scope, dgui::IdScope::Begin(context, desc.id));
     DUCT_TRY_ASSIGN(auto layoutScale, context.LayoutScale());
-    DuctToolWindowChromeAction action = DuctToolWindowChromeAction::None;
-    const auto handle = [&](dgui::DguiId id, const DuctWindowChromeRect& rect,
-                            DuctWindowChromeButtonRole role,
-                            DuctToolWindowChromeAction pressedAction) -> Result<void> {
+    ToolWindowChromeAction action = ToolWindowChromeAction::None;
+    const auto handle = [&](dgui::Id id, const WindowChromeRect& rect,
+                            WindowChromeButtonRole role,
+                            ToolWindowChromeAction pressedAction) -> Result<void> {
         DUCT_TRY_ASSIGN(auto button,
-                        DuctWindowChromeButton(context, canvas,
-                                               DuctWindowChromeButtonDesc{
+                        WindowChromeButton(context, canvas,
+                                               WindowChromeButtonDesc{
                                                    .id = id,
                                                    .rect = OffsetRect(rect, origin),
-                                                   .kind = DuctWindowChromeButtonKind::ToolWindow,
+                                                   .kind = WindowChromeButtonKind::ToolWindow,
                                                    .role = role,
                                                    .maximized = desc.maximized,
                                                    .scale = layoutScale,
@@ -130,21 +130,21 @@ auto DuctToolWindowChrome(const dgui::DguiContext& context, dgui::DguiCanvas& ca
 
     if (geometry.maximizeButtonRect.has_value()) {
         auto maximize = handle({.value = "maximize"}, *geometry.maximizeButtonRect,
-                               DuctWindowChromeButtonRole::MaximizeOrRestore,
-                               DuctToolWindowChromeAction::MaximizeOrRestore);
+                               WindowChromeButtonRole::MaximizeOrRestore,
+                               ToolWindowChromeAction::MaximizeOrRestore);
         if (maximize.IsErr()) {
-            return Result<DuctToolWindowChromeResult>::Err(std::move(maximize).TakeError());
+            return Result<ToolWindowChromeResult>::Err(std::move(maximize).TakeError());
         }
     }
     if (geometry.closeButtonRect.has_value()) {
         auto close = handle({.value = "close"}, *geometry.closeButtonRect,
-                            DuctWindowChromeButtonRole::Close, DuctToolWindowChromeAction::Close);
+                            WindowChromeButtonRole::Close, ToolWindowChromeAction::Close);
         if (close.IsErr()) {
-            return Result<DuctToolWindowChromeResult>::Err(std::move(close).TakeError());
+            return Result<ToolWindowChromeResult>::Err(std::move(close).TakeError());
         }
     }
     DUCT_TRY(scope.End());
-    return Result<DuctToolWindowChromeResult>::Ok({
+    return Result<ToolWindowChromeResult>::Ok({
         .action = action,
         .layout = geometry,
     });

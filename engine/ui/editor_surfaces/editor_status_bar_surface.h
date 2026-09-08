@@ -11,7 +11,7 @@
 
 namespace duct::editor {
 
-enum class EditorStatusBarTextTone : std::uint8_t {
+enum class StatusBarTextTone : std::uint8_t {
     Secondary,
     Muted,
     Subdued,
@@ -19,58 +19,58 @@ enum class EditorStatusBarTextTone : std::uint8_t {
     Strong,
 };
 
-enum class EditorStatusBarReadinessTone : std::uint8_t {
+enum class StatusBarReadinessTone : std::uint8_t {
     Ready,
     Warning,
     Error,
 };
 
-struct EditorStatusBarSegmentModel {
+struct StatusBarSegmentModel {
     std::string_view stableId{};
     std::string_view label{};
-    EditorStatusBarTextTone tone = EditorStatusBarTextTone::Muted;
+    StatusBarTextTone tone = StatusBarTextTone::Muted;
 };
 
-struct EditorStatusBarModel {
-    std::span<const EditorStatusBarSegmentModel> leftSegments{};
-    std::span<const EditorStatusBarSegmentModel> rightSegments{};
+struct StatusBarModel {
+    std::span<const StatusBarSegmentModel> leftSegments{};
+    std::span<const StatusBarSegmentModel> rightSegments{};
     std::string_view readinessLabel{};
-    EditorStatusBarReadinessTone readinessTone = EditorStatusBarReadinessTone::Ready;
+    StatusBarReadinessTone readinessTone = StatusBarReadinessTone::Ready;
 };
 
-struct EditorStatusBarLayout {
-    dgui::DguiRect rect{};
+struct StatusBarLayout {
+    dgui::Rect rect{};
     float topBorderY = 0.0F;
 };
 
-struct EditorStatusBarFonts {
+struct StatusBarFonts {
     ui_theme::UiFontBinding body{};
     ui_theme::UiFontBinding annotation{};
 };
 
-struct EditorStatusBarStyle {
-    dgui::DguiColor chrome = 0;
-    dgui::DguiColor borderStrong = 0;
-    dgui::DguiColor textSecondary = 0;
-    dgui::DguiColor textMuted = 0;
-    dgui::DguiColor textSubdued = 0;
-    dgui::DguiColor textStandard = 0;
-    dgui::DguiColor textStrong = 0;
-    dgui::DguiColor success = 0;
-    dgui::DguiColor warning = 0;
-    dgui::DguiColor error = 0;
+struct StatusBarStyle {
+    dgui::Color chrome = 0;
+    dgui::Color borderStrong = 0;
+    dgui::Color textSecondary = 0;
+    dgui::Color textMuted = 0;
+    dgui::Color textSubdued = 0;
+    dgui::Color textStandard = 0;
+    dgui::Color textStrong = 0;
+    dgui::Color success = 0;
+    dgui::Color warning = 0;
+    dgui::Color error = 0;
 };
 
-struct EditorStatusBarDesc {
-    EditorStatusBarLayout layout{};
-    EditorStatusBarModel model{};
-    EditorStatusBarFonts fonts{};
-    EditorStatusBarStyle style{};
+struct StatusBarDesc {
+    StatusBarLayout layout{};
+    StatusBarModel model{};
+    StatusBarFonts fonts{};
+    StatusBarStyle style{};
     ui_runtime::UiLayoutScale uiScale;
 };
 
-[[nodiscard]] auto ValidateEditorStatusBarModel(const EditorStatusBarModel& model) -> Result<void>;
-[[nodiscard]] auto DrawEditorStatusBar(dgui::DguiCanvas& canvas, const EditorStatusBarDesc& desc)
+[[nodiscard]] auto ValidateStatusBarModel(const StatusBarModel& model) -> Result<void>;
+[[nodiscard]] auto DrawStatusBar(dgui::Canvas& canvas, const StatusBarDesc& desc)
     -> Result<void>;
 
 } // namespace duct::editor

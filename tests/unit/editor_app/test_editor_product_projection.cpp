@@ -32,7 +32,7 @@ constexpr float kTestPaneTabHeight = 28.0F;
 TEST(EditorProductFrameSnapshot, OwnsProjectedStringsAndSelections) {
     std::string documentName = "Foundry Blockout";
     const std::array selected{core::SceneEntityId{0x10, 0x20}, core::SceneEntityId{0x30, 0x40}};
-    auto captured = EditorProductFrameSnapshot::Capture({
+    auto captured = ProductFrameSnapshot::Capture({
         .frameSerial = 7,
         .activeDocumentName = documentName,
         .activeDocumentDirty = true,
@@ -40,7 +40,7 @@ TEST(EditorProductFrameSnapshot, OwnsProjectedStringsAndSelections) {
         .primarySelection = selected.front(),
         .activeToolName = "translate",
         .viewportCamera = {},
-        .viewportSize = EditorViewportSize{.width = 1920, .height = 1080},
+        .viewportSize = ViewportSize{.width = 1920, .height = 1080},
     });
     ASSERT_TRUE(captured.IsOk()) << captured.GetError().Message();
     auto snapshot = std::move(captured).Unwrap();
@@ -53,12 +53,12 @@ TEST(EditorProductFrameSnapshot, OwnsProjectedStringsAndSelections) {
 }
 
 TEST(EditorProductFrameSnapshot, RejectsIncompleteViewportDiagnostics) {
-    const auto captured = EditorProductFrameSnapshot::Capture({
+    const auto captured = ProductFrameSnapshot::Capture({
         .frameSerial = 7,
         .activeDocumentName = "Foundry Blockout",
         .activeToolName = "translate",
         .viewportCamera = {},
-        .viewportDiagnostic = EditorViewportPreviewDiagnosticState::DeviceLost,
+        .viewportDiagnostic = ViewportPreviewDiagnosticState::DeviceLost,
     });
     ASSERT_TRUE(captured.IsErr());
     EXPECT_EQ(captured.GetError().Code(), ErrorCode::InvalidData);
@@ -66,7 +66,7 @@ TEST(EditorProductFrameSnapshot, RejectsIncompleteViewportDiagnostics) {
 
 TEST(EditorProductProjection, DomainSessionRejectsMissingRequiredEngineServices) {
     app::EngineContext engine{};
-    EditorDomainSession domain;
+    DomainSession domain;
     const auto initialized = domain.Initialize(engine);
     ASSERT_TRUE(initialized.IsErr());
     EXPECT_EQ(initialized.GetError().Code(), ErrorCode::InvalidData);
@@ -78,7 +78,7 @@ TEST(EditorProductProjection, DomainSessionRejectsMissingBoxResourcesBeforeScene
     app::EngineContext engine{.world = &world, .sceneWorld = &sceneWorld};
     test_support::EditorBoxResourceHarness editorBox;
     editorBox.Bind(engine);
-    EditorDomainSession domain;
+    DomainSession domain;
 
     const auto initialized = domain.Initialize(engine);
 
@@ -120,7 +120,7 @@ class EditorWorkbenchProductPathTest : public ::testing::Test {
 
     void TearDown() override {
         if (workbenchInitialized) {
-            workbench.Shutdown(engine, EditorWorkbenchShutdownPolicy::DiscardTransientState);
+            workbench.Shutdown(engine, WorkbenchShutdownPolicy::DiscardTransientState);
         }
     }
 
@@ -128,31 +128,31 @@ class EditorWorkbenchProductPathTest : public ::testing::Test {
         dgui::test::BeginNativeFrame();
         auto dguiFrame = dgui::test::BeginFrame(dguiRuntime, fixture.draw);
         ASSERT_TRUE(dguiFrame.IsOk()) << dguiFrame.GetError().Message();
-        auto begun = workbench.BeginEditorFrame(engine, {.dguiFrame = &dguiFrame.Unwrap(),
+        auto begun = workbench.BeginFrame(engine, {.dguiFrame = &dguiFrame.Unwrap(),
                                                          .theme = &fixture.theme,
                                                          .scenePreview = TestScenePreview()});
         ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
-        EditorDrawContext draw{.scenePreview = TestScenePreview()};
+        WorkbenchDrawContext draw{.scenePreview = TestScenePreview()};
         auto drawn = workbench.Draw(engine, draw);
         ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
         ASSERT_TRUE(dguiFrame.Unwrap().End().IsOk());
         dgui::test::EndNativeFrame();
         const auto completed =
-            commit ? workbench.EndEditorFrame(engine) : workbench.AbortEditorFrame(engine);
+            commit ? workbench.EndFrame(engine) : workbench.AbortFrame(engine);
         ASSERT_TRUE(completed.IsOk()) << completed.GetError().Message();
     }
 
     dgui::test::ImGuiContextGuard contextGuard{1280.0F, 720.0F};
     dgui::test_support::NativeDockFixture fixture;
-    dgui::DguiRuntime dguiRuntime;
+    dgui::Runtime dguiRuntime;
     std::optional<platform::Platform> platform;
     std::optional<platform::Window> window;
     ecs::World world;
     scene::SceneWorld sceneWorld{world};
     test_support::EditorBoxResourceHarness editorBox;
     app::EngineContext engine{};
-    EditorSettingsSession settings;
-    EditorWorkbench workbench;
+    SettingsSession settings;
+    Workbench workbench;
     bool workbenchInitialized = false;
 };
 
@@ -166,14 +166,14 @@ TEST_F(EditorWorkbenchProductPathTest, KeepsOneWorkspaceAcrossUiRuntimeResetAndF
 
 TEST_F(EditorWorkbenchProductPathTest, AbortAfterEndAllowsTheNextFrameToBegin) {
     RunFrame(true);
-    ASSERT_TRUE(workbench.AbortEditorFrame(engine).IsOk());
+    ASSERT_TRUE(workbench.AbortFrame(engine).IsOk());
     RunFrame(true);
     EXPECT_TRUE(workbench.UiScale().IsOk());
 }
 
 TEST_F(EditorWorkbenchProductPathTest, RepeatedAbortDoesNotStickTheWorkbenchFrame) {
     RunFrame(false);
-    ASSERT_TRUE(workbench.AbortEditorFrame(engine).IsOk());
+    ASSERT_TRUE(workbench.AbortFrame(engine).IsOk());
     RunFrame(true);
     EXPECT_TRUE(workbench.UiScale().IsOk());
 }

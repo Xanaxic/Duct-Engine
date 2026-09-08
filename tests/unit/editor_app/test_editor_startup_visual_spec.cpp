@@ -16,19 +16,19 @@ namespace startup = duct::startup_presentation;
 }
 
 TEST(EditorStartupVisualSpecTest, RejectsNonAbsolutePhysicalResourceRoot) {
-    auto empty = duct::editor::BuildEditorStartupVisualSpec({});
+    auto empty = duct::editor::BuildStartupVisualSpec({});
     ASSERT_TRUE(empty.IsErr());
     EXPECT_EQ(empty.GetError().Code(), duct::ErrorCode::InvalidPath);
     EXPECT_EQ(empty.GetError().Subsystem(), duct::ErrorSubsystem::Editor);
 
-    auto relative = duct::editor::BuildEditorStartupVisualSpec("resources/engine");
+    auto relative = duct::editor::BuildStartupVisualSpec("resources/engine");
     ASSERT_TRUE(relative.IsErr());
     EXPECT_EQ(relative.GetError().Code(), duct::ErrorCode::InvalidPath);
 }
 
 TEST(EditorStartupVisualSpecTest, BuildsFrozenLooseBundleAssetCatalog) {
     const std::filesystem::path resourceRoot = AbsoluteFixtureRoot();
-    auto result = duct::editor::BuildEditorStartupVisualSpec(resourceRoot);
+    auto result = duct::editor::BuildStartupVisualSpec(resourceRoot);
     ASSERT_TRUE(result.IsOk()) << duct::FormatError(result.GetError());
     const startup::StartupSplashSpec& spec = result.Unwrap();
     const std::filesystem::path bundleRoot = resourceRoot / "startup" / "editor";
@@ -57,7 +57,7 @@ TEST(EditorStartupVisualSpecTest, BuildsFrozenLooseBundleAssetCatalog) {
 }
 
 TEST(EditorStartupVisualSpecTest, BuildsFrozenProductLayoutPaletteAndTypography) {
-    auto result = duct::editor::BuildEditorStartupVisualSpec(AbsoluteFixtureRoot());
+    auto result = duct::editor::BuildStartupVisualSpec(AbsoluteFixtureRoot());
     ASSERT_TRUE(result.IsOk()) << duct::FormatError(result.GetError());
     const startup::StartupSplashSpec& spec = result.Unwrap();
 
@@ -76,10 +76,10 @@ TEST(EditorStartupVisualSpecTest, BuildsFrozenProductLayoutPaletteAndTypography)
     EXPECT_EQ(spec.layout.progress,
               (startup::DipRect{.x = 18.0F, .y = 414.0F, .width = 680.0F, .height = 6.0F}));
 
-    EXPECT_EQ(spec.style.textPrimary, duct::editor::EditorStartupPalette::kTextPrimary);
-    EXPECT_EQ(spec.style.textSecondary, duct::editor::EditorStartupPalette::kTextSecondary);
-    EXPECT_EQ(spec.style.progressTrack, duct::editor::EditorStartupPalette::kProgressTrack);
-    EXPECT_EQ(spec.style.progressFill, duct::editor::EditorStartupPalette::kProgressFill);
+    EXPECT_EQ(spec.style.textPrimary, duct::editor::StartupPalette::kTextPrimary);
+    EXPECT_EQ(spec.style.textSecondary, duct::editor::StartupPalette::kTextSecondary);
+    EXPECT_EQ(spec.style.progressTrack, duct::editor::StartupPalette::kProgressTrack);
+    EXPECT_EQ(spec.style.progressFill, duct::editor::StartupPalette::kProgressFill);
     EXPECT_EQ(spec.style.brandTypography, (startup::DipTypography{
                                               .fontSize = 9.0F,
                                               .minimumFontSize = 9.0F,

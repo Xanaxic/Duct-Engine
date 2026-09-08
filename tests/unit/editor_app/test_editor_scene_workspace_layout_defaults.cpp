@@ -23,7 +23,7 @@ TEST(EditorSceneWorkspaceLayoutDefaults, BuildsThreeIndependentProductRoots) {
     EXPECT_NE(*state.anchors.rightSideRoot, *state.anchors.bottomStrip.root);
     EXPECT_GT(state.anchors.rightSideRememberedWidth, 0.0F);
     EXPECT_GT(state.anchors.bottomStrip.rememberedHeight, 0.0F);
-    EXPECT_EQ(state.anchors.bottomStrip.coverage, EditorBottomStripCoverage::LeftAndMain);
+    EXPECT_EQ(state.anchors.bottomStrip.coverage, BottomStripCoverage::LeftAndMain);
     EXPECT_TRUE(state.toolStation.visible);
     EXPECT_FALSE(state.toolStation.contextDeckExpanded);
 }
@@ -41,10 +41,10 @@ TEST(EditorSceneWorkspaceLayoutDefaults, KeepsPanelAndUtilityMembershipSeparate)
     ASSERT_NE(hierarchy, nullptr);
     ASSERT_NE(inspector, nullptr);
     ASSERT_NE(bottom, nullptr);
-    EXPECT_EQ(hierarchy->tabs, std::vector<EditorPaneStableKey>{keys.hierarchy});
-    EXPECT_EQ(inspector->tabs, std::vector<EditorPaneStableKey>{keys.inspector});
+    EXPECT_EQ(hierarchy->tabs, std::vector<PaneStableKey>{keys.hierarchy});
+    EXPECT_EQ(inspector->tabs, std::vector<PaneStableKey>{keys.inspector});
     EXPECT_EQ(bottom->tabs,
-              (std::vector<EditorPaneStableKey>{keys.assetBrowser, keys.console, keys.output}));
+              (std::vector<PaneStableKey>{keys.assetBrowser, keys.console, keys.output}));
 }
 
 TEST(EditorSceneWorkspaceLayoutDefaults, PersistsIdealShellExtentsWithoutEmbeddingShellSplits) {
@@ -55,7 +55,7 @@ TEST(EditorSceneWorkspaceLayoutDefaults, PersistsIdealShellExtentsWithoutEmbeddi
     EXPECT_NEAR(state.anchors.bottomStrip.rememberedHeight, 280.0F, 0.001F);
     const auto* main = FindNode(state.layout, state.anchors.mainWorkAreaRoot);
     ASSERT_NE(main, nullptr);
-    EXPECT_TRUE(std::holds_alternative<EditorWorkspaceViewportLeaf>(main->content));
+    EXPECT_TRUE(std::holds_alternative<WorkspaceViewportLeaf>(main->content));
 }
 
 } // namespace

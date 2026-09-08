@@ -74,47 +74,47 @@ struct DirtyDialogFixture {
     }
 };
 
-[[nodiscard]] auto DrawDialog(duct::dgui::DguiRuntime& runtime, DirtyDialogFixture& fixture,
-                              duct::editor::EditorDirtyDocumentDialogDesc desc)
-    -> duct::Result<duct::editor::EditorDirtyDocumentDialogResult> {
+[[nodiscard]] auto DrawDialog(duct::dgui::Runtime& runtime, DirtyDialogFixture& fixture,
+                              duct::editor::DirtyDocumentDialogDesc desc)
+    -> duct::Result<duct::editor::DirtyDocumentDialogResult> {
     duct::dgui::test::ImGuiWindowScope window{"dirty document host", 640.0F, 400.0F};
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     if (frameResult.IsErr()) {
-        return duct::Result<duct::editor::EditorDirtyDocumentDialogResult>::Err(
+        return duct::Result<duct::editor::DirtyDocumentDialogResult>::Err(
             std::move(frameResult).TakeError());
     }
     auto frame = std::move(frameResult).Unwrap();
     desc.frame = &frame;
-    auto result = duct::editor::DrawEditorDirtyDocumentDialog(desc);
+    auto result = duct::editor::DrawDirtyDocumentDialog(desc);
     auto ended = frame.End();
     if (result.IsErr()) {
         return result;
     }
     if (ended.IsErr()) {
-        return duct::Result<duct::editor::EditorDirtyDocumentDialogResult>::Err(
+        return duct::Result<duct::editor::DirtyDocumentDialogResult>::Err(
             std::move(ended).TakeError());
     }
     return result;
 }
 
-[[nodiscard]] auto DrawPending(duct::dgui::DguiRuntime& runtime, DirtyDialogFixture& fixture,
-                               duct::editor::EditorPendingCloseSurfaceDesc desc)
-    -> duct::Result<duct::editor::EditorPendingCloseSurfaceResult> {
+[[nodiscard]] auto DrawPending(duct::dgui::Runtime& runtime, DirtyDialogFixture& fixture,
+                               duct::editor::PendingCloseSurfaceDesc desc)
+    -> duct::Result<duct::editor::PendingCloseSurfaceResult> {
     duct::dgui::test::ImGuiWindowScope window{"dirty document host", 640.0F, 400.0F};
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     if (frameResult.IsErr()) {
-        return duct::Result<duct::editor::EditorPendingCloseSurfaceResult>::Err(
+        return duct::Result<duct::editor::PendingCloseSurfaceResult>::Err(
             std::move(frameResult).TakeError());
     }
     auto frame = std::move(frameResult).Unwrap();
     desc.frame = &frame;
-    auto result = duct::editor::DrawEditorPendingCloseSurface(desc);
+    auto result = duct::editor::DrawPendingCloseSurface(desc);
     auto ended = frame.End();
     if (result.IsErr()) {
         return result;
     }
     if (ended.IsErr()) {
-        return duct::Result<duct::editor::EditorPendingCloseSurfaceResult>::Err(
+        return duct::Result<duct::editor::PendingCloseSurfaceResult>::Err(
             std::move(ended).TakeError());
     }
     return result;
@@ -123,15 +123,15 @@ struct DirtyDialogFixture {
 } // namespace
 
 TEST(EditorPendingCloseSurface, StaysIdleWhenNoPendingDecision) {
-    const auto result = duct::editor::DrawEditorPendingCloseSurface({});
+    const auto result = duct::editor::DrawPendingCloseSurface({});
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_FALSE(result.Unwrap().visible);
     EXPECT_FALSE(result.Unwrap().action.has_value());
 }
 
 TEST(EditorPendingCloseSurface, RequiresFrameWhenPending) {
-    duct::editor::EditorPendingCloseState pending{};
-    const auto result = duct::editor::DrawEditorPendingCloseSurface({.pendingClose = &pending});
+    duct::editor::PendingCloseState pending{};
+    const auto result = duct::editor::DrawPendingCloseSurface({.pendingClose = &pending});
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
@@ -139,16 +139,16 @@ TEST(EditorPendingCloseSurface, RequiresFrameWhenPending) {
 TEST(EditorPendingCloseSurface, DrawsCloseAndOpenScenePromptsWithoutAction) {
     duct::dgui::test::ImGuiContextGuard guard(640.0F, 400.0F);
     DirtyDialogFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
 
-    duct::editor::EditorPendingCloseState pendingClose{};
+    duct::editor::PendingCloseState pendingClose{};
     auto closeResult = DrawPending(
         runtime, fixture, {.pendingClose = &pendingClose, .documentName = "Scene.ductscene"});
     ASSERT_TRUE(closeResult.IsOk()) << closeResult.GetError().Message();
     EXPECT_TRUE(closeResult.Unwrap().visible);
     EXPECT_FALSE(closeResult.Unwrap().action.has_value());
 
-    duct::editor::EditorPendingDocumentActionState pendingOpen{};
+    duct::editor::PendingDocumentActionState pendingOpen{};
     auto openResult =
         DrawPending(runtime, fixture,
                     {.pendingDocumentAction = &pendingOpen, .documentName = "Scene.ductscene"});
@@ -160,8 +160,8 @@ TEST(EditorPendingCloseSurface, DrawsCloseAndOpenScenePromptsWithoutAction) {
 TEST(EditorDirtyDocumentDialog, MapsEnterToSaveAndEscapeToCancel) {
     duct::dgui::test::ImGuiContextGuard guard(640.0F, 400.0F);
     DirtyDialogFixture fixture;
-    duct::dgui::DguiRuntime runtime;
-    const duct::editor::EditorDirtyDocumentDialogDesc desc{
+    duct::dgui::Runtime runtime;
+    const duct::editor::DirtyDocumentDialogDesc desc{
         .documentName = "Scene.ductscene",
         .prompt = "This scene has unsaved changes.",
     };
@@ -174,21 +174,21 @@ TEST(EditorDirtyDocumentDialog, MapsEnterToSaveAndEscapeToCancel) {
     auto enter = DrawDialog(runtime, fixture, desc);
     ASSERT_TRUE(enter.IsOk()) << enter.GetError().Message();
     ASSERT_TRUE(enter.Unwrap().action.has_value());
-    EXPECT_EQ(*enter.Unwrap().action, duct::editor::EditorDirtyDecisionAction::SaveAndContinue);
+    EXPECT_EQ(*enter.Unwrap().action, duct::editor::DirtyDecisionAction::SaveAndContinue);
 
     ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, false);
     ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, true);
     auto escape = DrawDialog(runtime, fixture, desc);
     ASSERT_TRUE(escape.IsOk()) << escape.GetError().Message();
     ASSERT_TRUE(escape.Unwrap().action.has_value());
-    EXPECT_EQ(*escape.Unwrap().action, duct::editor::EditorDirtyDecisionAction::Cancel);
+    EXPECT_EQ(*escape.Unwrap().action, duct::editor::DirtyDecisionAction::Cancel);
 }
 
 TEST(EditorDirtyDocumentDialog, EnterDoesNotSelectDiscardAndErrorStaysVisible) {
     duct::dgui::test::ImGuiContextGuard guard(640.0F, 400.0F);
     DirtyDialogFixture fixture;
-    duct::dgui::DguiRuntime runtime;
-    const duct::editor::EditorDirtyDocumentDialogDesc desc{
+    duct::dgui::Runtime runtime;
+    const duct::editor::DirtyDocumentDialogDesc desc{
         .documentName = "Scene.ductscene",
         .prompt = "Save changes before opening another scene?",
         .errorMessage = "Save before close failed: disk is full",
@@ -202,19 +202,19 @@ TEST(EditorDirtyDocumentDialog, EnterDoesNotSelectDiscardAndErrorStaysVisible) {
     auto enter = DrawDialog(runtime, fixture, desc);
     ASSERT_TRUE(enter.IsOk()) << enter.GetError().Message();
     ASSERT_TRUE(enter.Unwrap().action.has_value());
-    EXPECT_EQ(*enter.Unwrap().action, duct::editor::EditorDirtyDecisionAction::SaveAndContinue);
-    EXPECT_NE(*enter.Unwrap().action, duct::editor::EditorDirtyDecisionAction::DiscardChanges);
+    EXPECT_EQ(*enter.Unwrap().action, duct::editor::DirtyDecisionAction::SaveAndContinue);
+    EXPECT_NE(*enter.Unwrap().action, duct::editor::DirtyDecisionAction::DiscardChanges);
 }
 
 TEST(EditorDirtyDocumentDialog, RejectsMissingPrompt) {
     duct::dgui::test::ImGuiContextGuard guard(640.0F, 400.0F);
     DirtyDialogFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     duct::dgui::test::ImGuiWindowScope window{"dirty document host", 640.0F, 400.0F};
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
-    const auto result = duct::editor::DrawEditorDirtyDocumentDialog(
+    const auto result = duct::editor::DrawDirtyDocumentDialog(
         {.frame = &frame, .documentName = "Scene.ductscene"});
     EXPECT_TRUE(frame.End().IsOk());
     ASSERT_TRUE(result.IsErr());

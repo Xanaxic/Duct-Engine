@@ -6,33 +6,33 @@
 
 namespace duct::dgui {
 
-struct DguiVirtualListDesc {
+struct VirtualListDesc {
     int itemCount = 0;
     float itemHeight = 0.0F;
 };
 
-struct DguiVirtualListRange {
+struct VirtualListRange {
     int start = 0;
     int end = 0;
 };
 
-struct DguiVirtualListStep {
+struct VirtualListStep {
     bool visible = false;
-    DguiVirtualListRange range{};
+    VirtualListRange range{};
 };
 
-class DguiVirtualList {
+class VirtualList {
   public:
-    DguiVirtualList();
-    ~DguiVirtualList();
+    VirtualList();
+    ~VirtualList();
 
-    DguiVirtualList(const DguiVirtualList&) = delete;
-    auto operator=(const DguiVirtualList&) -> DguiVirtualList& = delete;
-    DguiVirtualList(DguiVirtualList&&) noexcept;
-    auto operator=(DguiVirtualList&&) noexcept -> DguiVirtualList&;
+    VirtualList(const VirtualList&) = delete;
+    auto operator=(const VirtualList&) -> VirtualList& = delete;
+    VirtualList(VirtualList&&) noexcept;
+    auto operator=(VirtualList&&) noexcept -> VirtualList&;
 
-    [[nodiscard]] auto Begin(const DguiVirtualListDesc& desc) -> Result<void>;
-    [[nodiscard]] auto Step() -> Result<DguiVirtualListStep>;
+    [[nodiscard]] auto Begin(const VirtualListDesc& desc) -> Result<void>;
+    [[nodiscard]] auto Step() -> Result<VirtualListStep>;
     [[nodiscard]] auto End() -> Result<void>;
     [[nodiscard]] auto IsActive() const noexcept -> bool;
 

@@ -28,7 +28,7 @@ auto RequireEmptyWorld(scene::SceneWorld& sceneWorld, const char* operation) -> 
 } // namespace
 
 auto OpenProjectDefaultScene(app::EngineContext& engine, const scene::SceneSerializer& serializer,
-                             EditorSceneBinding& binding) -> Result<scene::SceneLoadReport> {
+                             SceneBinding& binding) -> Result<scene::SceneLoadReport> {
     if (engine.project == nullptr) {
         return Result<scene::SceneLoadReport>::Err(ErrorCode::InvalidData,
                                                    "Project is required to open default scene",
@@ -49,12 +49,12 @@ auto OpenProjectDefaultScene(app::EngineContext& engine, const scene::SceneSeria
         return Result<scene::SceneLoadReport>::Err(std::move(empty).TakeError());
     }
 
-    auto loadPath = ResolveEditorDefaultSceneLoadPath(engine);
+    auto loadPath = ResolveDefaultSceneLoadPath(engine);
     if (loadPath.IsErr()) {
         return Result<scene::SceneLoadReport>::Err(std::move(loadPath).TakeError());
     }
 
-    binding = EditorSceneBinding{};
+    binding = SceneBinding{};
     binding.scenePath = loadPath.Unwrap().path;
 
     if (loadPath.Unwrap().exists) {
@@ -79,8 +79,8 @@ auto OpenProjectDefaultScene(app::EngineContext& engine, const scene::SceneSeria
     return Result<scene::SceneLoadReport>::Ok(scene::SceneLoadReport{});
 }
 
-auto OpenEditorStartupScene(app::EngineContext& engine, const scene::SceneSerializer& serializer,
-                            EditorSceneBinding& binding) -> Result<scene::SceneLoadReport> {
+auto OpenStartupScene(app::EngineContext& engine, const scene::SceneSerializer& serializer,
+                            SceneBinding& binding) -> Result<scene::SceneLoadReport> {
     if (engine.sceneWorld == nullptr) {
         return Result<scene::SceneLoadReport>::Err(
             ErrorCode::InvalidData, "SceneWorld is required to open editor startup scene",
@@ -98,12 +98,12 @@ auto OpenEditorStartupScene(app::EngineContext& engine, const scene::SceneSerial
 
     // No-project startup is an intended editor mode, not a failed project-open
     // fallback. Keep the world truly empty and leave Save without a target.
-    binding = EditorSceneBinding{};
+    binding = SceneBinding{};
     return Result<scene::SceneLoadReport>::Ok(scene::SceneLoadReport{});
 }
 
-auto CanSaveEditorScene(const app::EngineContext& engine,
-                        const EditorSceneBinding& binding) noexcept -> bool {
+auto CanSaveScene(const app::EngineContext& engine,
+                        const SceneBinding& binding) noexcept -> bool {
     return engine.project != nullptr && engine.vfs != nullptr && !binding.scenePath.empty();
 }
 

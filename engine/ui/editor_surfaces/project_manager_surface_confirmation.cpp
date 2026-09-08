@@ -17,8 +17,8 @@
 namespace duct::editor::detail {
 
 [[nodiscard]] auto
-DrawConfirmationModal(const DrawContext& context, const dgui::DguiVec2& origin,
-                      const dgui::DguiVec2& canvasSize, const ProjectManagerContentView& content,
+DrawConfirmationModal(const DrawContext& context, const dgui::Vec2& origin,
+                      const dgui::Vec2& canvasSize, const ProjectManagerContentView& content,
                       ProjectManagerSurfaceState& state, ProjectManagerSurfaceResult& surfaceResult)
     -> Result<void> {
     const bool removeProject =
@@ -110,16 +110,16 @@ DrawConfirmationModal(const DrawContext& context, const dgui::DguiVec2& origin,
     }
     const auto layout = ScaleLayout(layoutResult.Unwrap(), context.uiScale);
 
-    const dgui::DguiVec2 modalPos{origin.x + layout.modal.x, origin.y + layout.modal.y};
+    const dgui::Vec2 modalPos{origin.x + layout.modal.x, origin.y + layout.modal.y};
     auto modalPlacement = SetCanvasWindowPlacement(
-        context, modalPos, dgui::DguiVec2{layout.modal.width, layout.modal.height});
+        context, modalPos, dgui::Vec2{layout.modal.width, layout.modal.height});
     if (modalPlacement.IsErr()) {
         return modalPlacement;
     }
     auto modalStyleResult =
-        dgui::DguiStyleScope::Begin(*context.dgui, dgui::DguiStyleScopeDesc{
-                                                       .preset = dgui::DguiStylePreset::ModalPopup,
-                                                       .padding = dgui::DguiVec2{0.0F, 0.0F},
+        dgui::StyleScope::Begin(*context.dgui, dgui::StyleScopeDesc{
+                                                       .preset = dgui::StylePreset::ModalPopup,
+                                                       .padding = dgui::Vec2{0.0F, 0.0F},
                                                        .firstColor = context.colors.modal,
                                                        .secondColor = context.colors.popupBorder,
                                                        .thirdColor = context.colors.dimOverlay,
@@ -136,7 +136,7 @@ DrawConfirmationModal(const DrawContext& context, const dgui::DguiVec2& origin,
     }
     auto result = Result<void>::Ok();
     auto modalScopeResult =
-        dgui::DguiPopupScope::BeginModal(*context.dgui, dgui::DguiPopupDesc{
+        dgui::PopupScope::BeginModal(*context.dgui, dgui::PopupDesc{
                                                             .stableId = kConfirmationModalId,
                                                             .noCollapse = true,
                                                             .autoResize = false,
@@ -153,10 +153,10 @@ DrawConfirmationModal(const DrawContext& context, const dgui::DguiVec2& origin,
         }
         const DrawContext modalContext = std::move(modalBound).Unwrap();
 
-        const dgui::DguiVec2 min = modalContext.canvas.WindowPosition();
-        const dgui::DguiVec2 max{min.x + layout.modal.width, min.y + layout.modal.height};
-        const dgui::DguiVec2 headerMax{max.x, min.y + layout.header.height};
-        const dgui::DguiVec2 footerMin{min.x, max.y - layout.footer.height};
+        const dgui::Vec2 min = modalContext.canvas.WindowPosition();
+        const dgui::Vec2 max{min.x + layout.modal.width, min.y + layout.modal.height};
+        const dgui::Vec2 headerMax{max.x, min.y + layout.header.height};
+        const dgui::Vec2 footerMin{min.x, max.y - layout.footer.height};
 
         auto modalShell = DrawStructuredModalShell(modalContext, "pm.confirmation.close_header",
                                                    title, min, max, headerMax, footerMin);
@@ -165,32 +165,32 @@ DrawConfirmationModal(const DrawContext& context, const dgui::DguiVec2& origin,
         }
 
         ClippedText(modalContext.canvas, context.fonts.ui,
-                    dgui::DguiVec2{min.x + confirmationHorizontalPadding,
+                    dgui::Vec2{min.x + confirmationHorizontalPadding,
                                    headerMax.y + Scaled(context, 17.0F)},
                     context.colors.text, question,
-                    dgui::DguiVec2{min.x + confirmationHorizontalPadding, headerMax.y},
-                    dgui::DguiVec2{max.x - confirmationHorizontalPadding, footerMin.y});
+                    dgui::Vec2{min.x + confirmationHorizontalPadding, headerMax.y},
+                    dgui::Vec2{max.x - confirmationHorizontalPadding, footerMin.y});
         for (std::size_t index = 0; index < descriptionLineCount; ++index) {
             const float textY = headerMax.y + descriptionTopOffset +
                                 static_cast<float>(index) * Scaled(context, 20.0F);
             ClippedText(modalContext.canvas, context.fonts.small,
-                        dgui::DguiVec2{min.x + confirmationHorizontalPadding, textY},
+                        dgui::Vec2{min.x + confirmationHorizontalPadding, textY},
                         context.colors.secondary, descriptionLines[index],
-                        dgui::DguiVec2{min.x + confirmationHorizontalPadding, headerMax.y},
-                        dgui::DguiVec2{max.x - confirmationHorizontalPadding, footerMin.y});
+                        dgui::Vec2{min.x + confirmationHorizontalPadding, headerMax.y},
+                        dgui::Vec2{max.x - confirmationHorizontalPadding, footerMin.y});
         }
 
-        const dgui::DguiVec2 dangerMax{max.x - Scaled(context, 20.0F),
+        const dgui::Vec2 dangerMax{max.x - Scaled(context, 20.0F),
                                        max.y - Scaled(context, 11.0F)};
-        const dgui::DguiVec2 dangerMin{dangerMax.x - dangerWidthResult.Unwrap(),
+        const dgui::Vec2 dangerMin{dangerMax.x - dangerWidthResult.Unwrap(),
                                        dangerMax.y - Scaled(context, 42.0F)};
-        const dgui::DguiVec2 cancelMax{dangerMin.x - footerButtonGap, dangerMax.y};
-        const dgui::DguiVec2 cancelMin{cancelMax.x - cancelWidthResult.Unwrap(), dangerMin.y};
+        const dgui::Vec2 cancelMax{dangerMin.x - footerButtonGap, dangerMax.y};
+        const dgui::Vec2 cancelMin{cancelMax.x - cancelWidthResult.Unwrap(), dangerMin.y};
         auto cancel =
             TextAction(modalContext, "pm_confirmation_cancel", "Cancel", cancelMin, cancelMax, {});
         auto confirm =
             TextAction(modalContext, "pm_confirmation_confirm", dangerLabel, dangerMin, dangerMax,
-                       {.effect = editor_widgets::DuctActionEffect::DestructiveCommit});
+                       {.effect = editor_widgets::ActionEffect::DestructiveCommit});
         if (cancel.IsErr() || confirm.IsErr()) {
             auto& error = cancel.IsErr() ? cancel : confirm;
             return Result<void>::Err(std::move(error).TakeError());

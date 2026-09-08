@@ -12,55 +12,55 @@ namespace {
 }
 
 TEST(EditorInteractiveResizeController, LifecycleWaitsForMatchingFinalPresent) {
-    using duct::editor::EditorInteractiveResizeState;
+    using duct::editor::InteractiveResizeState;
     using duct::platform::EventType;
-    duct::editor::EditorInteractiveResizeController controller;
+    duct::editor::InteractiveResizeController controller;
     ASSERT_TRUE(controller.OnFramebufferResized(800, 600).IsOk());
 
     controller.HandleEvent(ResizeEvent(EventType::WindowInteractiveResizeBegin));
     controller.HandleEvent(ResizeEvent(EventType::WindowInteractiveResizeBegin));
-    EXPECT_EQ(controller.State(), EditorInteractiveResizeState::InteractiveResize);
+    EXPECT_EQ(controller.State(), InteractiveResizeState::InteractiveResize);
     EXPECT_TRUE(controller.FreezesInteraction());
 
     ASSERT_TRUE(controller.OnFramebufferResized(1200, 900).IsOk());
     controller.HandleEvent(ResizeEvent(EventType::WindowInteractiveResizeEnd));
     controller.HandleEvent(ResizeEvent(EventType::WindowInteractiveResizeEnd));
-    EXPECT_EQ(controller.State(), EditorInteractiveResizeState::AwaitingFinalPresent);
+    EXPECT_EQ(controller.State(), InteractiveResizeState::AwaitingFinalPresent);
 
     controller.NotifyPresentSucceeded(800, 600);
-    EXPECT_EQ(controller.State(), EditorInteractiveResizeState::AwaitingFinalPresent);
+    EXPECT_EQ(controller.State(), InteractiveResizeState::AwaitingFinalPresent);
     controller.NotifyPresentSucceeded(1200, 900);
-    EXPECT_EQ(controller.State(), EditorInteractiveResizeState::Idle);
+    EXPECT_EQ(controller.State(), InteractiveResizeState::Idle);
     EXPECT_FALSE(controller.FreezesInteraction());
 }
 
 TEST(EditorInteractiveResizeController, LateFramebufferResizeUpdatesFinalPresentExtent) {
-    using duct::editor::EditorInteractiveResizeState;
+    using duct::editor::InteractiveResizeState;
     using duct::platform::EventType;
-    duct::editor::EditorInteractiveResizeController controller;
+    duct::editor::InteractiveResizeController controller;
     ASSERT_TRUE(controller.OnFramebufferResized(800, 600).IsOk());
     controller.HandleEvent(ResizeEvent(EventType::WindowInteractiveResizeBegin));
     controller.HandleEvent(ResizeEvent(EventType::WindowInteractiveResizeEnd));
 
     ASSERT_TRUE(controller.OnFramebufferResized(1600, 1000).IsOk());
     controller.NotifyPresentSucceeded(800, 600);
-    EXPECT_EQ(controller.State(), EditorInteractiveResizeState::AwaitingFinalPresent);
+    EXPECT_EQ(controller.State(), InteractiveResizeState::AwaitingFinalPresent);
     controller.NotifyPresentSucceeded(1600, 1000);
-    EXPECT_EQ(controller.State(), EditorInteractiveResizeState::Idle);
+    EXPECT_EQ(controller.State(), InteractiveResizeState::Idle);
 }
 
 TEST(EditorInteractiveResizeController, CloseCancelsResizeState) {
-    using duct::editor::EditorInteractiveResizeState;
+    using duct::editor::InteractiveResizeState;
     using duct::platform::EventType;
-    duct::editor::EditorInteractiveResizeController controller;
+    duct::editor::InteractiveResizeController controller;
     controller.HandleEvent(ResizeEvent(EventType::WindowInteractiveResizeBegin));
     controller.HandleEvent(ResizeEvent(EventType::WindowClose));
-    EXPECT_EQ(controller.State(), EditorInteractiveResizeState::Idle);
+    EXPECT_EQ(controller.State(), InteractiveResizeState::Idle);
     EXPECT_FALSE(controller.FreezesInteraction());
 }
 
 TEST(EditorInteractiveResizeController, InvalidFramebufferExtentFailsExplicitly) {
-    duct::editor::EditorInteractiveResizeController controller;
+    duct::editor::InteractiveResizeController controller;
 
     auto result = controller.OnFramebufferResized(0, 600);
 
@@ -69,8 +69,8 @@ TEST(EditorInteractiveResizeController, InvalidFramebufferExtentFailsExplicitly)
 }
 
 TEST(EditorInteractiveResizeController, UninitializedPresentationIsAnExplicitNoOp) {
-    duct::editor::EditorInteractiveResizeController controller;
-    duct::dgui::DguiFrame frame;
+    duct::editor::InteractiveResizeController controller;
+    duct::dgui::Frame frame;
 
     auto result = controller.DrawPresentation(frame);
 

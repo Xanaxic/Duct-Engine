@@ -10,36 +10,36 @@
 
 namespace duct::editor {
 
-enum class EditorSurfaceAvailabilityState : std::uint8_t {
+enum class SurfaceAvailabilityState : std::uint8_t {
     Ready,
     Unavailable,
 };
 
-struct EditorSurfaceAvailability {
-    EditorSurfaceAvailabilityState state = EditorSurfaceAvailabilityState::Ready;
+struct SurfaceAvailability {
+    SurfaceAvailabilityState state = SurfaceAvailabilityState::Ready;
     std::string_view reason{};
 };
 
-[[nodiscard]] constexpr auto EditorSurfaceIsReady(EditorSurfaceAvailability availability) noexcept
+[[nodiscard]] constexpr auto SurfaceIsReady(SurfaceAvailability availability) noexcept
     -> bool {
-    return availability.state == EditorSurfaceAvailabilityState::Ready;
+    return availability.state == SurfaceAvailabilityState::Ready;
 }
 
-struct EditorUnavailableSurfaceDesc {
-    dgui::DguiRect rect{};
-    EditorSurfaceAvailability availability{};
+struct UnavailableSurfaceDesc {
+    dgui::Rect rect{};
+    SurfaceAvailability availability{};
     ui_theme::UiFontBinding titleFont{};
     ui_theme::UiFontBinding bodyFont{};
-    dgui::DguiColor background = 0;
-    dgui::DguiColor titleColor = 0;
-    dgui::DguiColor reasonColor = 0;
+    dgui::Color background = 0;
+    dgui::Color titleColor = 0;
+    dgui::Color reasonColor = 0;
     ui_runtime::UiLayoutScale uiScale;
 };
 
-[[nodiscard]] auto ValidateEditorSurfaceAvailability(EditorSurfaceAvailability availability)
+[[nodiscard]] auto ValidateSurfaceAvailability(SurfaceAvailability availability)
     -> Result<void>;
-[[nodiscard]] auto DrawEditorUnavailableSurface(dgui::DguiCanvas& canvas,
-                                                const EditorUnavailableSurfaceDesc& desc)
+[[nodiscard]] auto DrawUnavailableSurface(dgui::Canvas& canvas,
+                                                const UnavailableSurfaceDesc& desc)
     -> Result<void>;
 
 } // namespace duct::editor

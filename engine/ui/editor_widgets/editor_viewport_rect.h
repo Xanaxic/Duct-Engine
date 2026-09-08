@@ -1,8 +1,8 @@
 #pragma once
 
-// EditorViewportRect — axis-aligned viewport rectangle in screen coordinates.
+// ViewportRect — axis-aligned viewport rectangle in screen coordinates.
 //
-// Defined in duct_editor_widgets so that EditorGizmo, product surfaces, and
+// Defined in duct_editor_widgets so that Gizmo, product surfaces, and
 // controllers share viewport geometry without depending on a concrete pane.
 //
 // x, y are the top-left corner in DGUI window-space. width and height are in
@@ -10,7 +10,7 @@
 
 namespace duct::editor_widgets {
 
-struct EditorViewportRect {
+struct ViewportRect {
     float x = 0.0F;
     float y = 0.0F;
     float width = 1.0F;

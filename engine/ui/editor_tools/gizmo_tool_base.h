@@ -1,6 +1,6 @@
 #pragma once
 
-// GizmoToolBase draws EditorGizmo in the Viewport pane canvas and reports an
+// GizmoToolBase draws Gizmo in the Viewport pane canvas and reports an
 // observation. Scene mutation is owned by the product coordinator.
 
 #include "engine/core/error/result.h"
@@ -9,9 +9,9 @@
 
 namespace duct::editor {
 
-class GizmoToolBase : public IEditorTool {
+class GizmoToolBase : public ITool {
   public:
-    explicit GizmoToolBase(editor_widgets::EditorGizmoOperation operation);
+    explicit GizmoToolBase(editor_widgets::GizmoOperation operation);
     ~GizmoToolBase() override = default;
 
     GizmoToolBase(const GizmoToolBase&) = delete;
@@ -19,12 +19,12 @@ class GizmoToolBase : public IEditorTool {
     GizmoToolBase(GizmoToolBase&&) = default;
     auto operator=(GizmoToolBase&&) -> GizmoToolBase& = default;
 
-    [[nodiscard]] auto Tick(const EditorToolFrameDesc& desc) -> Result<void> override;
+    [[nodiscard]] auto Tick(const ToolFrameDesc& desc) -> Result<void> override;
     void OnDeactivate() noexcept override;
 
   private:
-    editor_widgets::EditorGizmoOperation operation_;
-    editor_widgets::EditorGizmo gizmo_;
+    editor_widgets::GizmoOperation operation_;
+    editor_widgets::Gizmo gizmo_;
 };
 
 } // namespace duct::editor

@@ -60,7 +60,7 @@
 | Runtime dependency allowed | yes |
 | Persistent data ownership | Duct owns identity / document / command / serialization / project ownership |
 | Replacement strategy | DGUI is the replacement seam: a future native UI backend can change without changing widgets, surfaces, or app workflow |
-| Known limitations | Project Manager 仍显式使用 `MultiViewportPolicy::Disabled`；正式 Editor 通过 `EditorProductUiHost` 强制选择 `Required`，并消费 managed Floating Tool Window 产品路径。docking-experimental 内部 API 非稳定，scripted lab 用 `IMGUI_VERSION_NUM == 19280` compile lock 强制升级时重新审查。Windows Vulkan/D3D12 的完整多显示器与 mixed-DPI 人工矩阵尚未认证；X11/Wayland 仍未验证，不能标 supported。 |
+| Known limitations | Project Manager 仍显式使用 `MultiViewportPolicy::Disabled`；正式 Editor 通过 `ProductUiHost` 强制选择 `Required`，并消费 managed Floating Tool Window 产品路径。docking-experimental 内部 API 非稳定，scripted lab 用 `IMGUI_VERSION_NUM == 19280` compile lock 强制升级时重新审查。Windows Vulkan/D3D12 的完整多显示器与 mixed-DPI 人工矩阵尚未认证；X11/Wayland 仍未验证，不能标 supported。 |
 | Verification test | `duct_test_imgui_viewport_backend` 覆盖 Disabled/Required callbacks、typed faults、budgets 与 retirement；`duct_test_editor_product_ui_host` 锁定正式 Editor 的 Required 策略；Workspace Session/Product Path 测试覆盖 detach/redock 与宿主生命周期；`multi_window_lab` 保留双 backend foundation gate；`tools/check_include_boundaries.py` 持续校验 |
 
 ### 2. FreeType
@@ -97,7 +97,7 @@
 | Owning Duct module | `duct_dgui` |
 | Runtime dependency allowed | yes, behind DGUI only |
 | Persistent data ownership | Duct owns identity / document / command / serialization。Gizmo 不决定 EntityId、Transform 序列化格式或 undo command 数据模型 |
-| Replacement strategy | `EditorGizmo` remains the semantic widget contract; replacing the native implementation only changes DGUI private code |
+| Replacement strategy | `Gizmo` remains the semantic widget contract; replacing the native implementation only changes DGUI private code |
 | Known limitations | standard TRS and snap operations are wired; custom constraints remain future work |
 | Verification test | UI architecture boundary checker; DGUI gizmo contract tests; editor tool semantic contract tests |
 
@@ -169,7 +169,7 @@
 | ImGui 版本 | v1.92.8（active dependency tree `imgui:x64-windows@1.92.8`，header `IMGUI_VERSION_NUM == 19280`） | plan 未 pin 版本 | 无冲突。本矩阵填入当前真实版本；旧 build tree 中的 1.92.7 不作为 active dependency truth |
 | ImGui vcpkg features | `freetype`, `docking-experimental`（`vcpkg.json:27-29`） | plan §5.4 列 "freetype / docking-experimental" | **一致** |
 | FreeType 接入方式 | imgui freetype feature 传递依赖；无独立 `find_package(freetype)`；版本 v2.14.3 | plan 将其列为独立 vendor | **drift**：本矩阵如实记录传递依赖关系，不照抄 plan 的"独立 vcpkg 项"描述 |
-| `editor_widgets` 现状 | `EditorGizmo` / `EditorViewGizmo` / `EditorViewportRect` are Duct-owned semantic contracts; no native ImGui/ImGuizmo dependency; PUBLIC depends on `duct_ui_runtime` + `duct_ui_theme`, PRIVATE on `duct_dgui` | plan §5.4 未提及 | **drift 已闭合**：本矩阵记录当前真实依赖与 DGUI boundary |
+| `editor_widgets` 现状 | `Gizmo` / `ViewGizmo` / `ViewportRect` are Duct-owned semantic contracts; no native ImGui/ImGuizmo dependency; PUBLIC depends on `duct_ui_runtime` + `duct_ui_theme`, PRIVATE on `duct_dgui` | plan §5.4 未提及 | **drift 已闭合**：本矩阵记录当前真实依赖与 DGUI boundary |
 | vcpkg manifest | 根 `vcpkg.json`：imgui 含 `freetype` + `docking-experimental` features | plan 从 vcpkg 获得 | **一致** |
 | ImGuizmo / ViewManipulate | 已 vendored upstream `ImGuizmo.h/.cpp`，pin 到 `be8aa4aeab86b402701c8c1df011bd8cd776760b` | plan 已列为 editor vendor | 无冲突 |
 

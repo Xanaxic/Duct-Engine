@@ -17,7 +17,7 @@ namespace duct::editor_documents {
 
 namespace {
 
-[[nodiscard]] auto ResolveSceneWorld(editor_framework::IEditorCommandContext& ctx,
+[[nodiscard]] auto ResolveSceneWorld(editor_framework::ICommandContext& ctx,
                                      std::string_view commandName) -> Result<scene::SceneWorld*> {
     auto* sceneContext = dynamic_cast<SceneCommandContext*>(&ctx);
     if (sceneContext == nullptr) {
@@ -63,7 +63,7 @@ auto CreateMeshEntityCommand::Create(CreateMeshEntityDesc desc)
         std::unique_ptr<CreateMeshEntityCommand>(new CreateMeshEntityCommand(std::move(desc))));
 }
 
-auto CreateMeshEntityCommand::Apply(editor_framework::IEditorCommandContext& ctx) -> Result<void> {
+auto CreateMeshEntityCommand::Apply(editor_framework::ICommandContext& ctx) -> Result<void> {
     auto worldResult = ResolveSceneWorld(ctx, "CreateMeshEntityCommand");
     if (worldResult.IsErr()) {
         return Result<void>::Err(std::move(worldResult).TakeError());
@@ -123,7 +123,7 @@ auto CreateMeshEntityCommand::Apply(editor_framework::IEditorCommandContext& ctx
     return Result<void>::Ok();
 }
 
-auto CreateMeshEntityCommand::Revert(editor_framework::IEditorCommandContext& ctx) -> Result<void> {
+auto CreateMeshEntityCommand::Revert(editor_framework::ICommandContext& ctx) -> Result<void> {
     auto worldResult = ResolveSceneWorld(ctx, "CreateMeshEntityCommand");
     if (worldResult.IsErr()) {
         return Result<void>::Err(std::move(worldResult).TakeError());

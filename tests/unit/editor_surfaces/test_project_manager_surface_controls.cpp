@@ -107,7 +107,7 @@ struct ControlsFixture {
 };
 
 template <typename ResultType, typename Draw>
-[[nodiscard]] auto DrawControlFrame(duct::dgui::DguiRuntime& runtime, ControlsFixture& fixture,
+[[nodiscard]] auto DrawControlFrame(duct::dgui::Runtime& runtime, ControlsFixture& fixture,
                                     Draw&& draw) -> duct::Result<ResultType> {
     duct::dgui::test::ImGuiWindowScope window{"project manager surface controls", 760.0F, 720.0F};
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
@@ -115,7 +115,7 @@ template <typename ResultType, typename Draw>
         return duct::Result<ResultType>::Err(std::move(frameResult).TakeError());
     }
     auto frame = std::move(frameResult).Unwrap();
-    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    auto canvasResult = duct::dgui::Canvas::Create(frame);
     if (canvasResult.IsErr()) {
         static_cast<void>(frame.Abort());
         return duct::Result<ResultType>::Err(std::move(canvasResult).TakeError());
@@ -145,7 +145,7 @@ template <typename ResultType, typename Draw>
 }
 
 template <typename ResultType, typename Draw>
-[[nodiscard]] auto ClickControl(duct::dgui::DguiRuntime& runtime, ControlsFixture& fixture, float x,
+[[nodiscard]] auto ClickControl(duct::dgui::Runtime& runtime, ControlsFixture& fixture, float x,
                                 float y, Draw&& draw) -> duct::Result<ResultType> {
     auto baseline = DrawControlFrame<ResultType>(runtime, fixture, draw);
     if (baseline.IsErr()) {
@@ -167,7 +167,7 @@ template <typename ResultType, typename Draw>
 TEST(ProjectManagerControls, ProjectToolbarReturnsImportAndScanClicks) {
     duct::dgui::test::ImGuiContextGuard guard{800.0F, 760.0F};
     ControlsFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     char search[128]{};
     constexpr std::array actions{
         duct::editor::ProjectManagerToolbarActionDesc{
@@ -180,8 +180,8 @@ TEST(ProjectManagerControls, ProjectToolbarReturnsImportAndScanClicks) {
     const auto draw = [&](const duct::editor::ProjectManagerCanvasContext& context) {
         return duct::editor::DrawProjectManagerProjectToolbar(
             context, duct::editor::ProjectManagerProjectToolbarDesc{
-                         .min = duct::dgui::DguiVec2{0.0F, 0.0F},
-                         .max = duct::dgui::DguiVec2{700.0F, 100.0F},
+                         .min = duct::dgui::Vec2{0.0F, 0.0F},
+                         .max = duct::dgui::Vec2{700.0F, 100.0F},
                          .actions = actions,
                          .outerMargin = 10.0F,
                          .searchBuffer = search,
@@ -203,7 +203,7 @@ TEST(ProjectManagerControls, ProjectToolbarReturnsImportAndScanClicks) {
 TEST(ProjectManagerControls, ProjectToolbarExpandsMinimumWidthForDpiScaledLabel) {
     duct::dgui::test::ImGuiContextGuard guard{1360.0F, 980.0F};
     ControlsFixture fixture{1.5F};
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     char search[128]{};
     constexpr std::array actions{
         duct::editor::ProjectManagerToolbarActionDesc{
@@ -212,8 +212,8 @@ TEST(ProjectManagerControls, ProjectToolbarExpandsMinimumWidthForDpiScaledLabel)
     const auto draw = [&](const duct::editor::ProjectManagerCanvasContext& context) {
         return duct::editor::DrawProjectManagerProjectToolbar(
             context, duct::editor::ProjectManagerProjectToolbarDesc{
-                         .min = duct::dgui::DguiVec2{0.0F, 0.0F},
-                         .max = duct::dgui::DguiVec2{1360.0F, 100.0F},
+                         .min = duct::dgui::Vec2{0.0F, 0.0F},
+                         .max = duct::dgui::Vec2{1360.0F, 100.0F},
                          .actions = actions,
                          .outerMargin = 32.0F,
                          .searchBuffer = search,
@@ -230,7 +230,7 @@ TEST(ProjectManagerControls, ProjectToolbarExpandsMinimumWidthForDpiScaledLabel)
 TEST(ProjectManagerControls, ProjectDetailReturnsEveryNonModalActionClick) {
     duct::dgui::test::ImGuiContextGuard guard{800.0F, 760.0F};
     ControlsFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     const auto draw = [](const duct::editor::ProjectManagerCanvasContext& context) {
         return duct::editor::DrawProjectManagerProjectDetail(
             context, duct::editor::ProjectManagerProjectDetailDesc{
@@ -240,8 +240,8 @@ TEST(ProjectManagerControls, ProjectDetailReturnsEveryNonModalActionClick) {
                          .created = "Today",
                          .lastEdited = "Today",
                          .projectType = "C++",
-                         .min = duct::dgui::DguiVec2{0.0F, 0.0F},
-                         .max = duct::dgui::DguiVec2{360.0F, 600.0F},
+                         .min = duct::dgui::Vec2{0.0F, 0.0F},
+                         .max = duct::dgui::Vec2{360.0F, 600.0F},
                      });
     };
 
@@ -266,7 +266,7 @@ TEST(ProjectManagerControls, ProjectDetailReturnsEveryNonModalActionClick) {
 TEST(ProjectManagerControls, DisabledProjectDetailActionDoesNotReturnClick) {
     duct::dgui::test::ImGuiContextGuard guard{800.0F, 760.0F};
     ControlsFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     const auto draw = [](const duct::editor::ProjectManagerCanvasContext& context) {
         return duct::editor::DrawProjectManagerProjectDetail(
             context, duct::editor::ProjectManagerProjectDetailDesc{
@@ -276,8 +276,8 @@ TEST(ProjectManagerControls, DisabledProjectDetailActionDoesNotReturnClick) {
                          .created = "—",
                          .lastEdited = "—",
                          .projectType = "—",
-                         .min = duct::dgui::DguiVec2{0.0F, 0.0F},
-                         .max = duct::dgui::DguiVec2{360.0F, 600.0F},
+                         .min = duct::dgui::Vec2{0.0F, 0.0F},
+                         .max = duct::dgui::Vec2{360.0F, 600.0F},
                          .duplicateProjectEnabled = false,
                      });
     };
@@ -292,7 +292,7 @@ TEST(ProjectManagerControls, DisabledProjectDetailActionDoesNotReturnClick) {
 TEST(ProjectManagerControls, TemplateDetailReturnsOpenFolderClick) {
     duct::dgui::test::ImGuiContextGuard guard{800.0F, 760.0F};
     ControlsFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     auto layout =
         duct::editor::ResolveProjectManagerTemplateDetailActionsLayout(360.0F, 600.0F, false);
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
@@ -304,8 +304,8 @@ TEST(ProjectManagerControls, TemplateDetailReturnsOpenFolderClick) {
                          .descriptionLine1 = "Description",
                          .descriptionLine2 = "Continued",
                          .engineVersion = "Duct",
-                         .min = duct::dgui::DguiVec2{0.0F, 0.0F},
-                         .max = duct::dgui::DguiVec2{360.0F, 600.0F},
+                         .min = duct::dgui::Vec2{0.0F, 0.0F},
+                         .max = duct::dgui::Vec2{360.0F, 600.0F},
                          .hasTemplate = true,
                      });
     };
@@ -321,14 +321,14 @@ TEST(ProjectManagerControls, TemplateDetailReturnsOpenFolderClick) {
 TEST(ProjectManagerControls, PathFieldReturnsBrowseClickWithoutChangingText) {
     duct::dgui::test::ImGuiContextGuard guard{800.0F, 760.0F};
     ControlsFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     const std::string expected =
         "D:/Projects/\xE9\xA1\xB9\xE7\x9B\xAE/\xF0\x9F\x98\x80/" + std::string(300, 'x');
     std::string path = expected;
     const auto draw = [&](const duct::editor::ProjectManagerCanvasContext& context) {
         return duct::editor::DrawProjectManagerPathField(context, "path", path,
-                                                         duct::dgui::DguiVec2{10.0F, 10.0F},
-                                                         duct::dgui::DguiVec2{310.0F, 54.0F});
+                                                         duct::dgui::Vec2{10.0F, 10.0F},
+                                                         duct::dgui::Vec2{310.0F, 54.0F});
     };
 
     auto result = ClickControl<duct::editor::ProjectManagerPathFieldResult>(runtime, fixture,
@@ -343,7 +343,7 @@ TEST(ProjectManagerSurface, DrawsEmptyProjectCollectionWithoutInvalidSelection) 
     duct::dgui::test::ImGuiContextGuard guard{1200.0F, 800.0F};
     duct::dgui::test::ImGuiWindowScope window{"project manager empty", 1200.0F, 800.0F};
     ControlsFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
@@ -400,7 +400,7 @@ TEST(ProjectManagerSurface, OperationFeedbackDismissButtonEmitsTypedDismissInten
     constexpr float kCanvasHeight = 800.0F;
     duct::dgui::test::ImGuiContextGuard guard{kCanvasWidth, kCanvasHeight};
     ControlsFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     const std::array<duct::editor::ProjectManagerTemplateView, 1> templates{{
         duct::editor::ProjectManagerTemplateView{
             .stableId = "empty-project",
@@ -434,7 +434,7 @@ TEST(ProjectManagerSurface, OperationFeedbackDismissButtonEmitsTypedDismissInten
     };
     struct FrameOutcome {
         duct::editor::ProjectManagerSurfaceResult surface;
-        std::optional<duct::dgui::DguiRect> observedTarget{};
+        std::optional<duct::dgui::Rect> observedTarget{};
     };
     const auto drawFrame = [&](bool observeTarget) -> duct::Result<FrameOutcome> {
         duct::dgui::test::ImGuiWindowScope window{"project manager feedback dismiss", kCanvasWidth,
@@ -505,7 +505,7 @@ TEST(ProjectManagerSurface, LongOperationFeedbackSummaryIsClippedToSummaryRegion
     duct::dgui::test::ImGuiWindowScope window{"project manager long feedback", kCanvasWidth,
                                               kCanvasHeight};
     ControlsFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
@@ -594,7 +594,7 @@ TEST(ProjectManagerSurface,
     duct::dgui::test::ImGuiWindowScope window{"project manager scaled save template", kCanvasWidth,
                                               kCanvasHeight};
     ControlsFixture fixture{21.0F / 19.0F};
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
@@ -658,7 +658,7 @@ TEST(ProjectManagerSurface, DpiScaledDeleteConfirmationMeasuresBodyAndActionCont
     duct::dgui::test::ImGuiWindowScope window{"project manager scaled delete confirmation",
                                               kCanvasWidth, kCanvasHeight};
     ControlsFixture fixture{21.0F / 19.0F};
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
@@ -710,7 +710,7 @@ TEST(ProjectManagerSurface, NoSearchMatchClearsSourceSelectionWithoutEmittingInt
     duct::dgui::test::ImGuiContextGuard guard{1200.0F, 800.0F};
     duct::dgui::test::ImGuiWindowScope window{"project manager no match", 1200.0F, 800.0F};
     ControlsFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();

@@ -6,11 +6,11 @@
 #include <utility>
 
 TEST(DguiLayout, Split3ComputesSnappedColumns) {
-    const duct::dgui::DguiSplit3Desc desc{
+    const duct::dgui::Split3Desc desc{
         .rect =
-            duct::dgui::DguiRect{
-                .min = duct::dgui::DguiVec2{.x = 0.2F, .y = 1.4F},
-                .max = duct::dgui::DguiVec2{.x = 300.2F, .y = 51.4F},
+            duct::dgui::Rect{
+                .min = duct::dgui::Vec2{.x = 0.2F, .y = 1.4F},
+                .max = duct::dgui::Vec2{.x = 300.2F, .y = 51.4F},
             },
         .leftWidth = 80.0F,
         .rightWidth = 60.0F,
@@ -29,19 +29,19 @@ TEST(DguiLayout, Split3ComputesSnappedColumns) {
 }
 
 TEST(DguiLayout, Split3RejectsInvalidDimensions) {
-    const duct::dgui::DguiRect rect{
-        .min = duct::dgui::DguiVec2{.x = 0.0F, .y = 0.0F},
-        .max = duct::dgui::DguiVec2{.x = 100.0F, .y = 20.0F},
+    const duct::dgui::Rect rect{
+        .min = duct::dgui::Vec2{.x = 0.0F, .y = 0.0F},
+        .max = duct::dgui::Vec2{.x = 100.0F, .y = 20.0F},
     };
 
-    EXPECT_TRUE(duct::dgui::Split3(duct::dgui::DguiSplit3Desc{
+    EXPECT_TRUE(duct::dgui::Split3(duct::dgui::Split3Desc{
                                        .rect = rect,
                                        .leftWidth = 20.0F,
                                        .rightWidth = 20.0F,
                                        .gap = -1.0F,
                                    })
                     .IsErr());
-    EXPECT_TRUE(duct::dgui::Split3(duct::dgui::DguiSplit3Desc{
+    EXPECT_TRUE(duct::dgui::Split3(duct::dgui::Split3Desc{
                                        .rect = rect,
                                        .leftWidth = 80.0F,
                                        .rightWidth = 20.0F,
@@ -51,11 +51,11 @@ TEST(DguiLayout, Split3RejectsInvalidDimensions) {
 }
 
 TEST(DguiLayout, RowColumnsComputesProductRowRects) {
-    const duct::dgui::DguiRowColumnsDesc desc{
+    const duct::dgui::RowColumnsDesc desc{
         .rect =
-            duct::dgui::DguiRect{
-                .min = duct::dgui::DguiVec2{.x = 3.3F, .y = 7.6F},
-                .max = duct::dgui::DguiVec2{.x = 503.3F, .y = 27.6F},
+            duct::dgui::Rect{
+                .min = duct::dgui::Vec2{.x = 3.3F, .y = 7.6F},
+                .max = duct::dgui::Vec2{.x = 503.3F, .y = 27.6F},
             },
         .iconWidth = 56.0F,
         .versionWidth = 110.0F,
@@ -80,12 +80,12 @@ TEST(DguiLayout, RowColumnsComputesProductRowRects) {
 }
 
 TEST(DguiLayout, RowColumnsRejectsInvalidDimensions) {
-    const duct::dgui::DguiRect rect{
-        .min = duct::dgui::DguiVec2{.x = 0.0F, .y = 0.0F},
-        .max = duct::dgui::DguiVec2{.x = 80.0F, .y = 20.0F},
+    const duct::dgui::Rect rect{
+        .min = duct::dgui::Vec2{.x = 0.0F, .y = 0.0F},
+        .max = duct::dgui::Vec2{.x = 80.0F, .y = 20.0F},
     };
 
-    EXPECT_TRUE(duct::dgui::RowColumns(duct::dgui::DguiRowColumnsDesc{
+    EXPECT_TRUE(duct::dgui::RowColumns(duct::dgui::RowColumnsDesc{
                                            .rect = rect,
                                            .iconWidth = -1.0F,
                                            .versionWidth = 10.0F,
@@ -94,7 +94,7 @@ TEST(DguiLayout, RowColumnsRejectsInvalidDimensions) {
                                            .gap = 4.0F,
                                        })
                     .IsErr());
-    EXPECT_TRUE(duct::dgui::RowColumns(duct::dgui::DguiRowColumnsDesc{
+    EXPECT_TRUE(duct::dgui::RowColumns(duct::dgui::RowColumnsDesc{
                                            .rect = rect,
                                            .iconWidth = 24.0F,
                                            .versionWidth = 24.0F,
@@ -109,9 +109,9 @@ TEST(DguiLayout, PixelSnappingRoundsToNearestPixel) {
     EXPECT_FLOAT_EQ(duct::dgui::SnapToPixel(1.2F), 1.0F);
     EXPECT_FLOAT_EQ(duct::dgui::SnapToPixel(1.6F), 2.0F);
 
-    const auto rect = duct::dgui::SnapRectToPixelGrid(duct::dgui::DguiRect{
-        .min = duct::dgui::DguiVec2{.x = 0.49F, .y = 1.51F},
-        .max = duct::dgui::DguiVec2{.x = 10.50F, .y = 20.49F},
+    const auto rect = duct::dgui::SnapRectToPixelGrid(duct::dgui::Rect{
+        .min = duct::dgui::Vec2{.x = 0.49F, .y = 1.51F},
+        .max = duct::dgui::Vec2{.x = 10.50F, .y = 20.49F},
     });
     EXPECT_FLOAT_EQ(rect.min.x, 0.0F);
     EXPECT_FLOAT_EQ(rect.min.y, 2.0F);
@@ -133,13 +133,13 @@ TEST(DguiLayout, FramebufferPixelSnappingPreservesFractionalLogicalCoordinates) 
 }
 
 TEST(DguiLayout, IsFiniteRectAcceptsEmptyAndInvertedCoordinates) {
-    const duct::dgui::DguiRect empty{
-        .min = duct::dgui::DguiVec2{.x = 4.0F, .y = 8.0F},
-        .max = duct::dgui::DguiVec2{.x = 4.0F, .y = 8.0F},
+    const duct::dgui::Rect empty{
+        .min = duct::dgui::Vec2{.x = 4.0F, .y = 8.0F},
+        .max = duct::dgui::Vec2{.x = 4.0F, .y = 8.0F},
     };
-    const duct::dgui::DguiRect inverted{
-        .min = duct::dgui::DguiVec2{.x = 10.0F, .y = 10.0F},
-        .max = duct::dgui::DguiVec2{.x = 2.0F, .y = 3.0F},
+    const duct::dgui::Rect inverted{
+        .min = duct::dgui::Vec2{.x = 10.0F, .y = 10.0F},
+        .max = duct::dgui::Vec2{.x = 2.0F, .y = 3.0F},
     };
     EXPECT_TRUE(duct::dgui::IsFiniteRect(empty));
     EXPECT_TRUE(duct::dgui::IsFiniteRect(inverted));
@@ -148,13 +148,13 @@ TEST(DguiLayout, IsFiniteRectAcceptsEmptyAndInvertedCoordinates) {
 }
 
 TEST(DguiLayout, IsFiniteRectRejectsNonFiniteCorners) {
-    const duct::dgui::DguiRect nanRect{
-        .min = duct::dgui::DguiVec2{.x = std::numeric_limits<float>::quiet_NaN(), .y = 0.0F},
-        .max = duct::dgui::DguiVec2{.x = 1.0F, .y = 1.0F},
+    const duct::dgui::Rect nanRect{
+        .min = duct::dgui::Vec2{.x = std::numeric_limits<float>::quiet_NaN(), .y = 0.0F},
+        .max = duct::dgui::Vec2{.x = 1.0F, .y = 1.0F},
     };
-    const duct::dgui::DguiRect infRect{
-        .min = duct::dgui::DguiVec2{.x = 0.0F, .y = 0.0F},
-        .max = duct::dgui::DguiVec2{.x = std::numeric_limits<float>::infinity(), .y = 1.0F},
+    const duct::dgui::Rect infRect{
+        .min = duct::dgui::Vec2{.x = 0.0F, .y = 0.0F},
+        .max = duct::dgui::Vec2{.x = std::numeric_limits<float>::infinity(), .y = 1.0F},
     };
     EXPECT_FALSE(duct::dgui::IsFiniteRect(nanRect));
     EXPECT_FALSE(duct::dgui::IsFiniteRect(infRect));
@@ -163,17 +163,17 @@ TEST(DguiLayout, IsFiniteRectRejectsNonFiniteCorners) {
 }
 
 TEST(DguiLayout, IsFiniteNonEmptyRectRequiresPositiveArea) {
-    const duct::dgui::DguiRect area{
-        .min = duct::dgui::DguiVec2{.x = 1.0F, .y = 2.0F},
-        .max = duct::dgui::DguiVec2{.x = 5.0F, .y = 6.0F},
+    const duct::dgui::Rect area{
+        .min = duct::dgui::Vec2{.x = 1.0F, .y = 2.0F},
+        .max = duct::dgui::Vec2{.x = 5.0F, .y = 6.0F},
     };
     EXPECT_TRUE(duct::dgui::IsFiniteNonEmptyRect(area));
 }
 
 TEST(DguiLayout, InsetRectOffsetsEachEdge) {
-    const duct::dgui::DguiRect rect{
-        .min = duct::dgui::DguiVec2{.x = 10.0F, .y = 20.0F},
-        .max = duct::dgui::DguiVec2{.x = 40.0F, .y = 50.0F},
+    const duct::dgui::Rect rect{
+        .min = duct::dgui::Vec2{.x = 10.0F, .y = 20.0F},
+        .max = duct::dgui::Vec2{.x = 40.0F, .y = 50.0F},
     };
     const auto inset = duct::dgui::InsetRect(rect, 2.0F, 3.0F, 4.0F, 5.0F);
     EXPECT_FLOAT_EQ(inset.min.x, 12.0F);
@@ -189,9 +189,9 @@ TEST(DguiLayout, InsetRectOffsetsEachEdge) {
 }
 
 TEST(DguiLayout, CenterInRectPlacesSizeInOuter) {
-    const duct::dgui::DguiRect outer{
-        .min = duct::dgui::DguiVec2{.x = 0.0F, .y = 10.0F},
-        .max = duct::dgui::DguiVec2{.x = 20.0F, .y = 30.0F},
+    const duct::dgui::Rect outer{
+        .min = duct::dgui::Vec2{.x = 0.0F, .y = 10.0F},
+        .max = duct::dgui::Vec2{.x = 20.0F, .y = 30.0F},
     };
     const auto centered = duct::dgui::CenterInRect(outer, {.x = 8.0F, .y = 4.0F});
     EXPECT_FLOAT_EQ(centered.min.x, 6.0F);
@@ -201,12 +201,12 @@ TEST(DguiLayout, CenterInRectPlacesSizeInOuter) {
 }
 
 TEST(DguiLayout, AlignInRectHonorsStartAndEnd) {
-    const duct::dgui::DguiRect outer{
-        .min = duct::dgui::DguiVec2{.x = 2.0F, .y = 4.0F},
-        .max = duct::dgui::DguiVec2{.x = 12.0F, .y = 14.0F},
+    const duct::dgui::Rect outer{
+        .min = duct::dgui::Vec2{.x = 2.0F, .y = 4.0F},
+        .max = duct::dgui::Vec2{.x = 12.0F, .y = 14.0F},
     };
     const auto aligned = duct::dgui::AlignInRect(
-        outer, {.x = 3.0F, .y = 5.0F}, duct::dgui::DguiAlign::End, duct::dgui::DguiAlign::Start);
+        outer, {.x = 3.0F, .y = 5.0F}, duct::dgui::Align::End, duct::dgui::Align::Start);
     EXPECT_FLOAT_EQ(aligned.min.x, 9.0F);
     EXPECT_FLOAT_EQ(aligned.min.y, 4.0F);
     EXPECT_FLOAT_EQ(aligned.max.x, 12.0F);
@@ -214,9 +214,9 @@ TEST(DguiLayout, AlignInRectHonorsStartAndEnd) {
 }
 
 TEST(DguiLayout, ColumnTakesSequentialTopSlicesAndLeavesRemainder) {
-    const duct::dgui::DguiRect rect{
-        .min = duct::dgui::DguiVec2{.x = 3.25F, .y = 7.5F},
-        .max = duct::dgui::DguiVec2{.x = 100.75F, .y = 80.0F},
+    const duct::dgui::Rect rect{
+        .min = duct::dgui::Vec2{.x = 3.25F, .y = 7.5F},
+        .max = duct::dgui::Vec2{.x = 100.75F, .y = 80.0F},
     };
     auto columnResult = duct::dgui::Column(rect);
     ASSERT_TRUE(columnResult.IsOk()) << columnResult.GetError().Message();
@@ -244,9 +244,9 @@ TEST(DguiLayout, ColumnTakesSequentialTopSlicesAndLeavesRemainder) {
 }
 
 TEST(DguiLayout, ColumnAllowsZeroHeightSlices) {
-    auto zeroHeightResult = duct::dgui::Column(duct::dgui::DguiRect{
-        .min = duct::dgui::DguiVec2{.x = 4.0F, .y = 8.0F},
-        .max = duct::dgui::DguiVec2{.x = 20.0F, .y = 18.0F},
+    auto zeroHeightResult = duct::dgui::Column(duct::dgui::Rect{
+        .min = duct::dgui::Vec2{.x = 4.0F, .y = 8.0F},
+        .max = duct::dgui::Vec2{.x = 20.0F, .y = 18.0F},
     });
     ASSERT_TRUE(zeroHeightResult.IsOk()) << zeroHeightResult.GetError().Message();
     auto zeroHeight = std::move(zeroHeightResult).Unwrap();
@@ -260,9 +260,9 @@ TEST(DguiLayout, ColumnAllowsZeroHeightSlices) {
 }
 
 TEST(DguiLayout, ColumnAcceptsEmptyRects) {
-    auto emptyResult = duct::dgui::Column(duct::dgui::DguiRect{
-        .min = duct::dgui::DguiVec2{.x = 4.0F, .y = 8.0F},
-        .max = duct::dgui::DguiVec2{.x = 4.0F, .y = 8.0F},
+    auto emptyResult = duct::dgui::Column(duct::dgui::Rect{
+        .min = duct::dgui::Vec2{.x = 4.0F, .y = 8.0F},
+        .max = duct::dgui::Vec2{.x = 4.0F, .y = 8.0F},
     });
     ASSERT_TRUE(emptyResult.IsOk()) << emptyResult.GetError().Message();
     auto empty = std::move(emptyResult).Unwrap();
@@ -273,23 +273,23 @@ TEST(DguiLayout, ColumnAcceptsEmptyRects) {
 }
 
 TEST(DguiLayout, ColumnRejectsNonFiniteOrInvertedInitialRects) {
-    const auto nonFinite = duct::dgui::Column(duct::dgui::DguiRect{
-        .min = duct::dgui::DguiVec2{.x = std::numeric_limits<float>::quiet_NaN(), .y = 0.0F},
-        .max = duct::dgui::DguiVec2{.x = 10.0F, .y = 10.0F},
+    const auto nonFinite = duct::dgui::Column(duct::dgui::Rect{
+        .min = duct::dgui::Vec2{.x = std::numeric_limits<float>::quiet_NaN(), .y = 0.0F},
+        .max = duct::dgui::Vec2{.x = 10.0F, .y = 10.0F},
     });
     EXPECT_TRUE(nonFinite.IsErr());
 
-    const auto inverted = duct::dgui::Column(duct::dgui::DguiRect{
-        .min = duct::dgui::DguiVec2{.x = 10.0F, .y = 10.0F},
-        .max = duct::dgui::DguiVec2{.x = 2.0F, .y = 3.0F},
+    const auto inverted = duct::dgui::Column(duct::dgui::Rect{
+        .min = duct::dgui::Vec2{.x = 10.0F, .y = 10.0F},
+        .max = duct::dgui::Vec2{.x = 2.0F, .y = 3.0F},
     });
     EXPECT_TRUE(inverted.IsErr());
 }
 
 TEST(DguiLayout, ColumnRejectsInvalidTakeWithoutAdvancing) {
-    auto columnResult = duct::dgui::Column(duct::dgui::DguiRect{
-        .min = duct::dgui::DguiVec2{.x = 2.0F, .y = 5.0F},
-        .max = duct::dgui::DguiVec2{.x = 30.0F, .y = 15.0F},
+    auto columnResult = duct::dgui::Column(duct::dgui::Rect{
+        .min = duct::dgui::Vec2{.x = 2.0F, .y = 5.0F},
+        .max = duct::dgui::Vec2{.x = 30.0F, .y = 15.0F},
     });
     ASSERT_TRUE(columnResult.IsOk()) << columnResult.GetError().Message();
     auto column = std::move(columnResult).Unwrap();

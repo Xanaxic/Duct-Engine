@@ -31,7 +31,7 @@ struct RecordingPresentationState final {
     bool failClose = false;
 };
 
-class RecordingPresentation final : public duct::editor::detail::IEditorStartupPresentation {
+class RecordingPresentation final : public duct::editor::detail::IStartupPresentation {
   public:
     explicit RecordingPresentation(std::shared_ptr<RecordingPresentationState> state)
         : state_(std::move(state)) {}
@@ -74,44 +74,44 @@ struct RecordingFactoryState final {
 };
 
 [[nodiscard]] auto MakeFactory(const std::shared_ptr<RecordingFactoryState>& state)
-    -> duct::editor::detail::EditorStartupPresentationFactory {
+    -> duct::editor::detail::StartupPresentationFactory {
     return [state](startup::StartupSplashSpec visualSpec,
                    startup::StartupSplashSnapshot initialSnapshot,
                    std::shared_ptr<startup::IStartupWindowEventSink> eventSink)
-               -> duct::Result<std::unique_ptr<duct::editor::detail::IEditorStartupPresentation>> {
+               -> duct::Result<std::unique_ptr<duct::editor::detail::IStartupPresentation>> {
         ++state->calls;
         state->visualSpec.emplace(std::move(visualSpec));
         state->initialSnapshot.emplace(std::move(initialSnapshot));
         state->eventSink = std::move(eventSink);
         if (state->failCreation) {
-            return duct::Result<std::unique_ptr<duct::editor::detail::IEditorStartupPresentation>>::
+            return duct::Result<std::unique_ptr<duct::editor::detail::IStartupPresentation>>::
                 Err(duct::ErrorCode::InvalidState, "injected presentation capability unavailable",
                     duct::ErrorSubsystem::Platform);
         }
-        std::unique_ptr<duct::editor::detail::IEditorStartupPresentation> presentation =
+        std::unique_ptr<duct::editor::detail::IStartupPresentation> presentation =
             std::make_unique<RecordingPresentation>(state->presentation);
-        return duct::Result<std::unique_ptr<duct::editor::detail::IEditorStartupPresentation>>::Ok(
+        return duct::Result<std::unique_ptr<duct::editor::detail::IStartupPresentation>>::Ok(
             std::move(presentation));
     };
 }
 
 [[nodiscard]] auto FullProductPlan() -> std::vector<duct::app::StartupGateSpec> {
-    auto result = duct::editor::BuildEditorProductStartupPlan();
+    auto result = duct::editor::BuildProductStartupPlan();
     EXPECT_TRUE(result.IsOk()) << result.GetError().Message();
     return std::move(result).Unwrap();
 }
 
 [[nodiscard]] auto BootstrapOnlyPlan() -> std::vector<duct::app::StartupGateSpec> {
-    return {duct::editor::EditorBootstrapValidationGate()};
+    return {duct::editor::BootstrapValidationGate()};
 }
 
 [[nodiscard]] auto
 CreateSession(std::vector<duct::app::StartupGateSpec> plan,
-              const duct::editor::detail::EditorStartupPresentationFactory& factory,
-              duct::editor::EditorStartupLaunchSource source =
-                  duct::editor::EditorStartupLaunchSource::ProjectManager)
-    -> duct::Result<duct::editor::EditorStartupSession> {
-    return duct::editor::detail::EditorStartupSessionFactory::CreateWithFactory(
+              const duct::editor::detail::StartupPresentationFactory& factory,
+              duct::editor::StartupLaunchSource source =
+                  duct::editor::StartupLaunchSource::ProjectManager)
+    -> duct::Result<duct::editor::StartupSession> {
+    return duct::editor::detail::StartupSessionFactory::CreateWithFactory(
         std::move(plan), startup::StartupSplashSpec{}, source, factory);
 }
 
@@ -147,7 +147,7 @@ TEST(EditorStartupSessionTest, CreatesBootstrapSequenceZeroBeforePlannedSequence
 TEST(EditorStartupSessionTest, CommandLineUsesItsProductAction) {
     auto factoryState = std::make_shared<RecordingFactoryState>();
     auto result = CreateSession(FullProductPlan(), MakeFactory(factoryState),
-                                duct::editor::EditorStartupLaunchSource::CommandLine);
+                                duct::editor::StartupLaunchSource::CommandLine);
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_EQ(factoryState->initialSnapshot->action, "STARTING EDITOR");
     ASSERT_EQ(factoryState->presentation->updates.size(), 1U);
@@ -159,9 +159,9 @@ TEST(EditorStartupSessionTest, ForwardsRevealPolicyToPresentationFactoryUnchange
     startup::StartupSplashSpec visualSpec;
     visualSpec.revealDelay = std::chrono::milliseconds{120};
 
-    auto result = duct::editor::detail::EditorStartupSessionFactory::CreateWithFactory(
+    auto result = duct::editor::detail::StartupSessionFactory::CreateWithFactory(
         BootstrapOnlyPlan(), std::move(visualSpec),
-        duct::editor::EditorStartupLaunchSource::ProjectManager, MakeFactory(factoryState));
+        duct::editor::StartupLaunchSource::ProjectManager, MakeFactory(factoryState));
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     ASSERT_TRUE(factoryState->visualSpec.has_value());
@@ -174,13 +174,13 @@ TEST(EditorStartupSessionTest, ProjectSubjectPublishesOnlyOnNextTransactionEmiss
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     auto session = std::move(result).Unwrap();
     auto transaction = session.ShareTransaction();
-    const std::array segment{duct::editor::EditorBootstrapValidationGate()};
+    const std::array segment{duct::editor::BootstrapValidationGate()};
     auto writerResult = transaction->CreateGateWriter(segment);
     ASSERT_TRUE(writerResult.IsOk()) << writerResult.GetError().Message();
     auto writer = std::move(writerResult).Unwrap();
 
     ASSERT_TRUE(
-        writer.BeginGate(duct::editor::EditorBootstrapValidationGate().id, "project manifest")
+        writer.BeginGate(duct::editor::BootstrapValidationGate().id, "project manifest")
             .IsOk());
     ASSERT_EQ(factoryState->presentation->updates.size(), 2U);
     EXPECT_EQ(factoryState->presentation->updates.back().subject, "Resolving project");
@@ -207,11 +207,11 @@ TEST(EditorStartupSessionTest, MapsExactLocalProgressInsideCurrentGate) {
     auto result = CreateSession(FullProductPlan(), MakeFactory(factoryState));
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     auto session = std::move(result).Unwrap();
-    const std::array segment{duct::editor::EditorBootstrapValidationGate()};
+    const std::array segment{duct::editor::BootstrapValidationGate()};
     auto writerResult = session.ShareTransaction()->CreateGateWriter(segment);
     ASSERT_TRUE(writerResult.IsOk()) << writerResult.GetError().Message();
     auto writer = std::move(writerResult).Unwrap();
-    ASSERT_TRUE(writer.BeginGate(duct::editor::EditorBootstrapValidationGate().id).IsOk());
+    ASSERT_TRUE(writer.BeginGate(duct::editor::BootstrapValidationGate().id).IsOk());
     ASSERT_TRUE(writer.UpdateGate({.completed = 1, .total = 4}, "manifest fields").IsOk());
 
     const auto& snapshot = factoryState->presentation->updates.back();
@@ -226,11 +226,11 @@ TEST(EditorStartupSessionTest, ReducesMaximumLocalFractionBeforeComposingGatePro
     auto result = CreateSession(FullProductPlan(), MakeFactory(factoryState));
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     auto session = std::move(result).Unwrap();
-    const std::array segment{duct::editor::EditorBootstrapValidationGate()};
+    const std::array segment{duct::editor::BootstrapValidationGate()};
     auto writerResult = session.ShareTransaction()->CreateGateWriter(segment);
     ASSERT_TRUE(writerResult.IsOk()) << writerResult.GetError().Message();
     auto writer = std::move(writerResult).Unwrap();
-    ASSERT_TRUE(writer.BeginGate(duct::editor::EditorBootstrapValidationGate().id).IsOk());
+    ASSERT_TRUE(writer.BeginGate(duct::editor::BootstrapValidationGate().id).IsOk());
     constexpr std::uint64_t kMaximum = std::numeric_limits<std::uint64_t>::max();
     ASSERT_TRUE(writer.UpdateGate({.completed = kMaximum, .total = kMaximum}).IsOk());
 
@@ -243,7 +243,7 @@ TEST(EditorStartupSessionTest, ReducesMaximumLocalFractionBeforeComposingGatePro
 TEST(EditorStartupSessionTest, ComposesWideFractionExactlyAfterCrossGateCancellation) {
     auto factoryState = std::make_shared<RecordingFactoryState>();
     const std::array segment{
-        duct::editor::EditorBootstrapValidationGate(),
+        duct::editor::BootstrapValidationGate(),
         duct::app::ApplicationLoadProjectSnapshotGate(),
     };
     std::vector<duct::app::StartupGateSpec> plan(segment.begin(), segment.end());
@@ -253,7 +253,7 @@ TEST(EditorStartupSessionTest, ComposesWideFractionExactlyAfterCrossGateCancella
     auto writerResult = session.ShareTransaction()->CreateGateWriter(segment);
     ASSERT_TRUE(writerResult.IsOk()) << writerResult.GetError().Message();
     auto writer = std::move(writerResult).Unwrap();
-    ASSERT_TRUE(writer.BeginGate(duct::editor::EditorBootstrapValidationGate().id).IsOk());
+    ASSERT_TRUE(writer.BeginGate(duct::editor::BootstrapValidationGate().id).IsOk());
     ASSERT_TRUE(writer.CompleteGate().IsOk());
     ASSERT_TRUE(writer.BeginGate(duct::app::ApplicationLoadProjectSnapshotGate().id).IsOk());
     constexpr std::uint64_t kMaximum = std::numeric_limits<std::uint64_t>::max();
@@ -270,11 +270,11 @@ TEST(EditorStartupSessionTest, UnrepresentableExactFractionDetachesOnlyPresentat
     auto result = CreateSession(FullProductPlan(), MakeFactory(factoryState));
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     auto session = std::move(result).Unwrap();
-    const std::array segment{duct::editor::EditorBootstrapValidationGate()};
+    const std::array segment{duct::editor::BootstrapValidationGate()};
     auto writerResult = session.ShareTransaction()->CreateGateWriter(segment);
     ASSERT_TRUE(writerResult.IsOk()) << writerResult.GetError().Message();
     auto writer = std::move(writerResult).Unwrap();
-    ASSERT_TRUE(writer.BeginGate(duct::editor::EditorBootstrapValidationGate().id).IsOk());
+    ASSERT_TRUE(writer.BeginGate(duct::editor::BootstrapValidationGate().id).IsOk());
     ASSERT_TRUE(
         writer.UpdateGate({.completed = 1, .total = std::numeric_limits<std::uint64_t>::max()})
             .IsOk());
@@ -292,11 +292,11 @@ TEST(EditorStartupSessionTest, TerminalReportClosesPresentationExactlyOnce) {
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     auto session = std::move(result).Unwrap();
     auto transaction = session.ShareTransaction();
-    const std::array segment{duct::editor::EditorBootstrapValidationGate()};
+    const std::array segment{duct::editor::BootstrapValidationGate()};
     auto writerResult = transaction->CreateGateWriter(segment);
     ASSERT_TRUE(writerResult.IsOk()) << writerResult.GetError().Message();
     auto writer = std::move(writerResult).Unwrap();
-    ASSERT_TRUE(writer.BeginGate(duct::editor::EditorBootstrapValidationGate().id).IsOk());
+    ASSERT_TRUE(writer.BeginGate(duct::editor::BootstrapValidationGate().id).IsOk());
     ASSERT_TRUE(writer.CompleteGate().IsOk());
     ASSERT_TRUE(transaction->MarkReady().IsOk());
 
@@ -317,12 +317,12 @@ TEST(EditorStartupSessionTest, FailedTerminalPreservesActiveGateAndClosesPresent
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     auto session = std::move(result).Unwrap();
     auto transaction = session.ShareTransaction();
-    const std::array segment{duct::editor::EditorBootstrapValidationGate()};
+    const std::array segment{duct::editor::BootstrapValidationGate()};
     auto writerResult = transaction->CreateGateWriter(segment);
     ASSERT_TRUE(writerResult.IsOk()) << writerResult.GetError().Message();
     auto writer = std::move(writerResult).Unwrap();
     ASSERT_TRUE(
-        writer.BeginGate(duct::editor::EditorBootstrapValidationGate().id, "manifest identity")
+        writer.BeginGate(duct::editor::BootstrapValidationGate().id, "manifest identity")
             .IsOk());
     const duct::Error failure(duct::ErrorCode::FileCorrupted, "project manifest failed",
                               duct::ErrorSubsystem::Editor);
@@ -371,7 +371,7 @@ TEST(EditorStartupSessionTest, UserCloseRequestsCancellationAndCoordinatorCanAbo
 
     EXPECT_EQ(transaction->PendingAbortReason(), duct::app::StartupAbortReason::UserQuit);
     EXPECT_EQ(transaction->State(), duct::app::StartupTransactionState::Planned);
-    const std::array segment{duct::editor::EditorBootstrapValidationGate()};
+    const std::array segment{duct::editor::BootstrapValidationGate()};
     auto writerResult = transaction->CreateGateWriter(segment);
     ASSERT_TRUE(writerResult.IsErr());
     EXPECT_EQ(writerResult.GetError().Code(), duct::ErrorCode::OperationCancelled);
@@ -392,11 +392,11 @@ TEST(EditorStartupSessionTest, ObserverFailureIsDiagnosedOnceAndTransactionConti
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     auto session = std::move(result).Unwrap();
     auto transaction = session.ShareTransaction();
-    const std::array segment{duct::editor::EditorBootstrapValidationGate()};
+    const std::array segment{duct::editor::BootstrapValidationGate()};
     auto writerResult = transaction->CreateGateWriter(segment);
     ASSERT_TRUE(writerResult.IsOk()) << writerResult.GetError().Message();
     auto writer = std::move(writerResult).Unwrap();
-    ASSERT_TRUE(writer.BeginGate(duct::editor::EditorBootstrapValidationGate().id).IsOk());
+    ASSERT_TRUE(writer.BeginGate(duct::editor::BootstrapValidationGate().id).IsOk());
 
     auto diagnostic = session.TakePresentationDiagnostic();
     ASSERT_TRUE(diagnostic.has_value());
@@ -447,11 +447,11 @@ TEST(EditorStartupSessionTest, TerminalCloseFailureIsObserverDiagnosticNotStartu
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     auto session = std::move(result).Unwrap();
     auto transaction = session.ShareTransaction();
-    const std::array segment{duct::editor::EditorBootstrapValidationGate()};
+    const std::array segment{duct::editor::BootstrapValidationGate()};
     auto writerResult = transaction->CreateGateWriter(segment);
     ASSERT_TRUE(writerResult.IsOk()) << writerResult.GetError().Message();
     auto writer = std::move(writerResult).Unwrap();
-    ASSERT_TRUE(writer.BeginGate(duct::editor::EditorBootstrapValidationGate().id).IsOk());
+    ASSERT_TRUE(writer.BeginGate(duct::editor::BootstrapValidationGate().id).IsOk());
     ASSERT_TRUE(writer.CompleteGate().IsOk());
     ASSERT_TRUE(transaction->MarkReady().IsOk());
 

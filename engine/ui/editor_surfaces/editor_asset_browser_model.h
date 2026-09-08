@@ -16,14 +16,14 @@
 
 namespace duct::editor {
 
-inline constexpr std::size_t kEditorAssetBrowserNoFolder = std::numeric_limits<std::size_t>::max();
+inline constexpr std::size_t kAssetBrowserNoFolder = std::numeric_limits<std::size_t>::max();
 
-enum class EditorAssetBrowserViewMode : std::uint8_t {
+enum class AssetBrowserViewMode : std::uint8_t {
     Grid,
     List,
 };
 
-enum class EditorAssetBrowserFilter : std::uint8_t {
+enum class AssetBrowserFilter : std::uint8_t {
     All,
     StaticMesh,
     Scene,
@@ -31,18 +31,18 @@ enum class EditorAssetBrowserFilter : std::uint8_t {
     Texture,
 };
 
-enum class EditorAssetBrowserSort : std::uint8_t {
+enum class AssetBrowserSort : std::uint8_t {
     Name,
     Type,
 };
 
-enum class EditorAssetBrowserThumbnailSize : std::uint8_t {
+enum class AssetBrowserThumbnailSize : std::uint8_t {
     Small,
     Medium,
     Large,
 };
 
-enum class EditorAssetBrowserPreviewKind : std::uint8_t {
+enum class AssetBrowserPreviewKind : std::uint8_t {
     Mesh,
     Prefab,
     Material,
@@ -51,17 +51,17 @@ enum class EditorAssetBrowserPreviewKind : std::uint8_t {
     Generic,
 };
 
-struct EditorAssetBrowserFolderModel {
+struct AssetBrowserFolderModel {
     std::string_view stableId{};
     std::string_view label{};
-    std::size_t parentIndex = kEditorAssetBrowserNoFolder;
+    std::size_t parentIndex = kAssetBrowserNoFolder;
     std::size_t depth = 0;
     bool expandable = false;
     bool expanded = false;
     bool contentFolder = true;
 };
 
-struct EditorAssetBrowserAssetModel {
+struct AssetBrowserAssetModel {
     std::string_view stableId{};
     std::string_view parentStableId{};
     std::string_view folderRelativePath{};
@@ -77,16 +77,16 @@ struct EditorAssetBrowserAssetModel {
     bool expanded = false;
     bool sourceAvailable = false;
     bool trashed = false;
-    std::optional<EditorAssetDragPayload> dragPayload{};
+    std::optional<AssetDragPayload> dragPayload{};
     ui_theme::EditorIconRole icon = ui_theme::EditorIconRole::EditorMesh;
-    EditorAssetBrowserPreviewKind preview = EditorAssetBrowserPreviewKind::Mesh;
+    AssetBrowserPreviewKind preview = AssetBrowserPreviewKind::Mesh;
 };
 
 // The caller owns all business state and borrowed strings. Assets are the candidates supplied by
 // the active folder owner; this model only projects editor presentation state over that span.
-struct EditorAssetBrowserModel {
-    std::span<const EditorAssetBrowserFolderModel> folders{};
-    std::span<const EditorAssetBrowserAssetModel> assets{};
+struct AssetBrowserModel {
+    std::span<const AssetBrowserFolderModel> folders{};
+    std::span<const AssetBrowserAssetModel> assets{};
     std::string_view currentFolderId{};
     std::string_view selectedAssetId{};
     std::string_view selectedFolderId{};
@@ -94,15 +94,15 @@ struct EditorAssetBrowserModel {
     std::string_view editingFolderName{};
     bool editingFolderFocus = false;
     std::string_view search{};
-    EditorAssetBrowserViewMode viewMode = EditorAssetBrowserViewMode::Grid;
-    EditorAssetBrowserFilter filter = EditorAssetBrowserFilter::All;
-    EditorAssetBrowserSort sort = EditorAssetBrowserSort::Name;
-    EditorAssetBrowserThumbnailSize thumbnailSize = EditorAssetBrowserThumbnailSize::Medium;
+    AssetBrowserViewMode viewMode = AssetBrowserViewMode::Grid;
+    AssetBrowserFilter filter = AssetBrowserFilter::All;
+    AssetBrowserSort sort = AssetBrowserSort::Name;
+    AssetBrowserThumbnailSize thumbnailSize = AssetBrowserThumbnailSize::Medium;
     bool canNavigateBack = false;
     bool canNavigateForward = false;
 };
 
-struct EditorAssetBrowserContentLayout {
+struct AssetBrowserContentLayout {
     bool scrollbarVisible = false;
     float contentWidth = 0.0F;
     float itemWidth = 0.0F;
@@ -112,54 +112,54 @@ struct EditorAssetBrowserContentLayout {
     std::size_t columns = 1;
 };
 
-struct EditorAssetBrowserSourceLayout {
+struct AssetBrowserSourceLayout {
     bool scrollbarVisible = false;
     float rowWidth = 0.0F;
     float contentHeight = 0.0F;
     float maxScroll = 0.0F;
 };
 
-struct EditorAssetBrowserToolbarLayout {
+struct AssetBrowserToolbarLayout {
     bool compact = false;
-    dgui::DguiRect search{};
-    dgui::DguiRect filter{};
-    dgui::DguiRect sort{};
-    dgui::DguiRect grid{};
-    dgui::DguiRect list{};
-    dgui::DguiRect size{};
+    dgui::Rect search{};
+    dgui::Rect filter{};
+    dgui::Rect sort{};
+    dgui::Rect grid{};
+    dgui::Rect list{};
+    dgui::Rect size{};
 };
 
-struct EditorAssetBrowserSplitLayout {
+struct AssetBrowserSplitLayout {
     float maximumSourcesWidth = 0.0F;
     float effectiveSourcesWidth = 0.0F;
     float sourcesWidth = 0.0F;
     float contentWidth = 0.0F;
 };
 
-[[nodiscard]] auto ValidateEditorAssetBrowserModel(const EditorAssetBrowserModel& model)
+[[nodiscard]] auto ValidateAssetBrowserModel(const AssetBrowserModel& model)
     -> Result<void>;
-[[nodiscard]] auto ProjectEditorAssetBrowserFolders(const EditorAssetBrowserModel& model)
+[[nodiscard]] auto ProjectAssetBrowserFolders(const AssetBrowserModel& model)
     -> Result<std::vector<std::size_t>>;
-[[nodiscard]] auto ProjectEditorAssetBrowserAssets(const EditorAssetBrowserModel& model)
+[[nodiscard]] auto ProjectAssetBrowserAssets(const AssetBrowserModel& model)
     -> Result<std::vector<std::size_t>>;
-[[nodiscard]] auto ProjectEditorAssetBrowserChildFolders(const EditorAssetBrowserModel& model)
+[[nodiscard]] auto ProjectAssetBrowserChildFolders(const AssetBrowserModel& model)
     -> Result<std::vector<std::size_t>>;
 
-[[nodiscard]] auto ComputeEditorAssetBrowserContentLayout(
+[[nodiscard]] auto ComputeAssetBrowserContentLayout(
     float availableWidth, float availableHeight, std::size_t itemCount,
-    EditorAssetBrowserViewMode viewMode, EditorAssetBrowserThumbnailSize thumbnailSize,
-    ui_runtime::UiLayoutScale uiScale) -> Result<EditorAssetBrowserContentLayout>;
-[[nodiscard]] auto ComputeEditorAssetBrowserSourceLayout(float availableWidth,
+    AssetBrowserViewMode viewMode, AssetBrowserThumbnailSize thumbnailSize,
+    ui_runtime::UiLayoutScale uiScale) -> Result<AssetBrowserContentLayout>;
+[[nodiscard]] auto ComputeAssetBrowserSourceLayout(float availableWidth,
                                                          float availableHeight,
                                                          std::size_t visibleFolderCount,
                                                          ui_runtime::UiLayoutScale uiScale)
-    -> Result<EditorAssetBrowserSourceLayout>;
-[[nodiscard]] auto ComputeEditorAssetBrowserToolbarLayout(const dgui::DguiRect& toolbar,
+    -> Result<AssetBrowserSourceLayout>;
+[[nodiscard]] auto ComputeAssetBrowserToolbarLayout(const dgui::Rect& toolbar,
                                                           ui_runtime::UiLayoutScale uiScale)
-    -> Result<EditorAssetBrowserToolbarLayout>;
+    -> Result<AssetBrowserToolbarLayout>;
 [[nodiscard]] auto
-ComputeEditorAssetBrowserSplitLayout(float bodyWidth, float preferredSourcesWidth, bool sourcesOpen,
+ComputeAssetBrowserSplitLayout(float bodyWidth, float preferredSourcesWidth, bool sourcesOpen,
                                      ui_runtime::UiLayoutScale uiScale)
-    -> Result<EditorAssetBrowserSplitLayout>;
+    -> Result<AssetBrowserSplitLayout>;
 
 } // namespace duct::editor

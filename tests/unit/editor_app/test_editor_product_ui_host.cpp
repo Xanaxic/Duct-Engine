@@ -26,25 +26,25 @@ namespace {
 template <typename T>
 concept HasPublicFontResolver = requires(T& host) { host.FontResolver(); };
 
-static_assert(!HasPublicFontResolver<duct::editor::EditorProductUiHost>);
+static_assert(!HasPublicFontResolver<duct::editor::ProductUiHost>);
 
 TEST(EditorProductUiScaleRebuildPolicy, IgnoresUnsignaledPlatformDensityChanges) {
     auto rebuild =
-        duct::editor::detail::ShouldRequestEditorUiScaleRebuild(1.5F, 1.0F, 1.0F, std::nullopt);
+        duct::editor::detail::ShouldRequestUiScaleRebuild(1.5F, 1.0F, 1.0F, std::nullopt);
 
     ASSERT_TRUE(rebuild.IsOk()) << rebuild.GetError().Message();
     EXPECT_FALSE(rebuild.Unwrap());
 }
 
 TEST(EditorProductUiScaleRebuildPolicy, IgnoresSameDisplayScaleNotification) {
-    auto rebuild = duct::editor::detail::ShouldRequestEditorUiScaleRebuild(1.5F, 1.0F, 1.0F, 1.5F);
+    auto rebuild = duct::editor::detail::ShouldRequestUiScaleRebuild(1.5F, 1.0F, 1.0F, 1.5F);
 
     ASSERT_TRUE(rebuild.IsOk()) << rebuild.GetError().Message();
     EXPECT_FALSE(rebuild.Unwrap());
 }
 
 TEST(EditorProductUiScaleRebuildPolicy, RebuildsForChangedDisplayScaleNotification) {
-    auto rebuild = duct::editor::detail::ShouldRequestEditorUiScaleRebuild(1.5F, 1.0F, 1.0F, 1.0F);
+    auto rebuild = duct::editor::detail::ShouldRequestUiScaleRebuild(1.5F, 1.0F, 1.0F, 1.0F);
 
     ASSERT_TRUE(rebuild.IsOk()) << rebuild.GetError().Message();
     EXPECT_TRUE(rebuild.Unwrap());
@@ -52,31 +52,31 @@ TEST(EditorProductUiScaleRebuildPolicy, RebuildsForChangedDisplayScaleNotificati
 
 TEST(EditorProductUiScaleRebuildPolicy, RebuildsForUserScaleChangeWithoutDisplayNotification) {
     auto rebuild =
-        duct::editor::detail::ShouldRequestEditorUiScaleRebuild(1.5F, 1.0F, 1.25F, std::nullopt);
+        duct::editor::detail::ShouldRequestUiScaleRebuild(1.5F, 1.0F, 1.25F, std::nullopt);
 
     ASSERT_TRUE(rebuild.IsOk()) << rebuild.GetError().Message();
     EXPECT_TRUE(rebuild.Unwrap());
 }
 
 TEST(EditorRenderPathShutdownPolicy, StartupFailureDiscardsTransientUserState) {
-    auto policy = duct::editor::ResolveEditorWorkbenchShutdownPolicy(
+    auto policy = duct::editor::ResolveWorkbenchShutdownPolicy(
         duct::app::RenderPathShutdownDisposition::StartupFailed);
 
     ASSERT_TRUE(policy.IsOk()) << policy.GetError().Message();
-    EXPECT_EQ(policy.Unwrap(), duct::editor::EditorWorkbenchShutdownPolicy::DiscardTransientState);
+    EXPECT_EQ(policy.Unwrap(), duct::editor::WorkbenchShutdownPolicy::DiscardTransientState);
 }
 
 TEST(EditorRenderPathShutdownPolicy, ExistingNormalAndRuntimeFailurePersistenceIsPreserved) {
     for (const auto disposition : {duct::app::RenderPathShutdownDisposition::NormalExit,
                                    duct::app::RenderPathShutdownDisposition::RuntimeFailure}) {
-        auto policy = duct::editor::ResolveEditorWorkbenchShutdownPolicy(disposition);
+        auto policy = duct::editor::ResolveWorkbenchShutdownPolicy(disposition);
         ASSERT_TRUE(policy.IsOk()) << policy.GetError().Message();
-        EXPECT_EQ(policy.Unwrap(), duct::editor::EditorWorkbenchShutdownPolicy::PersistUserState);
+        EXPECT_EQ(policy.Unwrap(), duct::editor::WorkbenchShutdownPolicy::PersistUserState);
     }
 }
 
 TEST(EditorRenderPathShutdownPolicy, UnknownDispositionFailsClosed) {
-    auto policy = duct::editor::ResolveEditorWorkbenchShutdownPolicy(
+    auto policy = duct::editor::ResolveWorkbenchShutdownPolicy(
         static_cast<duct::app::RenderPathShutdownDisposition>(0xFF));
 
     ASSERT_TRUE(policy.IsErr());
@@ -84,10 +84,10 @@ TEST(EditorRenderPathShutdownPolicy, UnknownDispositionFailsClosed) {
 }
 
 TEST(EditorProductUiHost, BeginFrameBeforeInitializeIsRejected) {
-    duct::editor::EditorProductUiHost host;
+    duct::editor::ProductUiHost host;
     duct::platform::Window window;
 
-    EXPECT_EQ(host.State(), duct::editor::EditorUiHostState::Cold);
+    EXPECT_EQ(host.State(), duct::editor::UiHostState::Cold);
     EXPECT_FALSE(host.HasFinalizedFrame());
 
     auto frame = host.BeginFrame(window, 1.0F / 60.0F);
@@ -98,22 +98,22 @@ TEST(EditorProductUiHost, BeginFrameBeforeInitializeIsRejected) {
 }
 
 TEST(EditorProductUiHost, InvalidDescriptorRemainsInvalidData) {
-    duct::editor::EditorProductUiHost host;
+    duct::editor::ProductUiHost host;
     duct::app::EngineContext missingServices;
 
     auto initialized = host.Initialize(missingServices, {});
 
     ASSERT_TRUE(initialized.IsErr());
     EXPECT_EQ(initialized.GetError().Code(), duct::ErrorCode::InvalidData);
-    EXPECT_EQ(host.State(), duct::editor::EditorUiHostState::Cold);
+    EXPECT_EQ(host.State(), duct::editor::UiHostState::Cold);
 }
 
 TEST(EditorProductUiHost, FormalEditorDescriptorRequiresManagedToolWindows) {
-    const auto defaultDesc = duct::editor::EditorProductUiHostDesc{};
+    const auto defaultDesc = duct::editor::ProductUiHostDesc{};
     EXPECT_EQ(defaultDesc.backendOptions.multiViewportPolicy,
               duct::imgui_backend::MultiViewportPolicy::Disabled);
 
-    const auto editorDesc = duct::editor::BuildFormalEditorProductUiHostDesc("shaders", 2);
+    const auto editorDesc = duct::editor::BuildProductUiHostDesc("shaders", 2);
     EXPECT_EQ(editorDesc.backendOptions.multiViewportPolicy,
               duct::imgui_backend::MultiViewportPolicy::Required);
     EXPECT_EQ(editorDesc.backendOptions.supplementalPresentMode, duct::rhi::PresentMode::Fifo);
@@ -134,7 +134,7 @@ TEST(EditorProductUiBackend, RequiredModeSuppliesCompleteSupplementalPresentatio
         .primaryPresentationTarget = device.PrimaryPresentationTarget(),
     };
     duct::imgui_backend::ImGuiBackendDesc backendDesc;
-    const duct::editor::EditorProductUiBackendOptions options{
+    const duct::editor::ProductUiBackendOptions options{
         .multiViewportPolicy = duct::imgui_backend::MultiViewportPolicy::Required,
         .supplementalPresentMode = duct::rhi::PresentMode::Fifo,
         .multiViewportBudget =
@@ -145,7 +145,7 @@ TEST(EditorProductUiBackend, RequiredModeSuppliesCompleteSupplementalPresentatio
     };
 
     auto configured =
-        duct::editor::ConfigureEditorProductMultiViewportBackend(backendDesc, engine, options);
+        duct::editor::ConfigureProductMultiViewportBackend(backendDesc, engine, options);
 
     ASSERT_TRUE(configured.IsOk()) << configured.GetError().Message();
     EXPECT_EQ(backendDesc.multiViewportPolicy, duct::imgui_backend::MultiViewportPolicy::Required);
@@ -160,9 +160,9 @@ TEST(EditorProductUiBackend, RequiredModeSuppliesCompleteSupplementalPresentatio
 }
 
 TEST(EditorProductUiHost, InitializationFailureRollsBackToRetryableColdState) {
-    duct::editor::EditorProductUiHost host;
+    duct::editor::ProductUiHost host;
     duct::app::EngineContext missingServices;
-    const duct::editor::EditorProductUiHostDesc desc{
+    const duct::editor::ProductUiHostDesc desc{
         .shaderDir = "shaders",
         .framesInFlight = 2,
         .ownerName = "HostCpuTest",
@@ -171,18 +171,18 @@ TEST(EditorProductUiHost, InitializationFailureRollsBackToRetryableColdState) {
     auto first = host.Initialize(missingServices, desc);
     ASSERT_TRUE(first.IsErr());
     EXPECT_EQ(first.GetError().Code(), duct::ErrorCode::NotInitialized);
-    EXPECT_EQ(host.State(), duct::editor::EditorUiHostState::Cold);
+    EXPECT_EQ(host.State(), duct::editor::UiHostState::Cold);
     EXPECT_FALSE(host.HasLiveGeneration());
 
     auto retry = host.Initialize(missingServices, desc);
     ASSERT_TRUE(retry.IsErr());
     EXPECT_EQ(retry.GetError().Code(), duct::ErrorCode::NotInitialized);
-    EXPECT_EQ(host.State(), duct::editor::EditorUiHostState::Cold);
+    EXPECT_EQ(host.State(), duct::editor::UiHostState::Cold);
     EXPECT_FALSE(host.HasLiveGeneration());
 }
 
 TEST(EditorProductUiHost, BackendQueryBeforeInitializeIsNotInitialized) {
-    duct::editor::EditorProductUiHost host;
+    duct::editor::ProductUiHost host;
 
     auto capture = host.InputCaptureState();
 
@@ -191,7 +191,7 @@ TEST(EditorProductUiHost, BackendQueryBeforeInitializeIsNotInitialized) {
 }
 
 TEST(EditorProductUiHost, InactiveResizeStatesRemainNoOp) {
-    duct::editor::EditorProductUiHost host;
+    duct::editor::ProductUiHost host;
 
     auto cold = host.HandleFramebufferResized(0, 0);
     ASSERT_TRUE(cold.IsOk()) << cold.GetError().Message();
@@ -203,13 +203,13 @@ TEST(EditorProductUiHost, InactiveResizeStatesRemainNoOp) {
 }
 
 TEST(EditorProductUiHost, CleanColdHostCanShutdownAndDestructWithoutGpuServices) {
-    duct::editor::EditorProductUiHost host;
+    duct::editor::ProductUiHost host;
     duct::app::EngineContext missingServices;
 
     auto shutdown = host.ShutdownAfterDrain(missingServices);
 
     ASSERT_TRUE(shutdown.IsOk()) << shutdown.GetError().Message();
-    EXPECT_EQ(host.State(), duct::editor::EditorUiHostState::Destroyed);
+    EXPECT_EQ(host.State(), duct::editor::UiHostState::Destroyed);
     EXPECT_FALSE(host.HasLiveGeneration());
 
     duct::platform::Window window;
@@ -232,24 +232,24 @@ TEST(EditorWorkbenchInitialization, DoesNotRequireFrameScopedTheme) {
     duct::editor::test_support::EditorBoxResourceHarness editorBox;
     ASSERT_TRUE(editorBox.Initialize().IsOk());
     editorBox.Bind(engine);
-    duct::editor::EditorWorkbench workbench;
-    duct::editor::EditorSettingsSession settings;
+    duct::editor::Workbench workbench;
+    duct::editor::SettingsSession settings;
 
     auto initialized = workbench.Initialize(engine, {.settings = &settings});
 
     ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
-    workbench.Shutdown(engine, duct::editor::EditorWorkbenchShutdownPolicy::PersistUserState);
+    workbench.Shutdown(engine, duct::editor::WorkbenchShutdownPolicy::PersistUserState);
 }
 
 TEST(EditorWorkbenchInitialization, ConsumesDocumentSceneAndWorkspaceStartupGatesInOrder) {
-    auto planResult = duct::editor::BuildEditorProductStartupPlan();
+    auto planResult = duct::editor::BuildProductStartupPlan();
     ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
     auto plan = std::move(planResult).Unwrap();
     auto transactionResult = duct::app::StartupTransaction::Create(plan, nullptr);
     ASSERT_TRUE(transactionResult.IsOk()) << transactionResult.GetError().Message();
     auto transaction = std::move(transactionResult).Unwrap();
 
-    const std::array bootstrapSegment{duct::editor::EditorBootstrapValidationGate()};
+    const std::array bootstrapSegment{duct::editor::BootstrapValidationGate()};
     auto bootstrapWriterResult = transaction->CreateGateWriter(bootstrapSegment);
     ASSERT_TRUE(bootstrapWriterResult.IsOk()) << bootstrapWriterResult.GetError().Message();
     auto bootstrapWriter = std::move(bootstrapWriterResult).Unwrap();
@@ -283,8 +283,8 @@ TEST(EditorWorkbenchInitialization, ConsumesDocumentSceneAndWorkspaceStartupGate
     duct::editor::test_support::EditorBoxResourceHarness editorBox;
     ASSERT_TRUE(editorBox.Initialize().IsOk());
     editorBox.Bind(engine);
-    duct::editor::EditorWorkbench workbench;
-    duct::editor::EditorSettingsSession settings;
+    duct::editor::Workbench workbench;
+    duct::editor::SettingsSession settings;
 
     auto initialized = workbench.Initialize(engine, {.settings = &settings}, &editorWriter);
 
@@ -292,7 +292,7 @@ TEST(EditorWorkbenchInitialization, ConsumesDocumentSceneAndWorkspaceStartupGate
     EXPECT_TRUE(
         transaction->ValidateGateSegmentCompleted(duct::editor::EditorRenderPathStartupGates())
             .IsOk());
-    workbench.Shutdown(engine, duct::editor::EditorWorkbenchShutdownPolicy::DiscardTransientState);
+    workbench.Shutdown(engine, duct::editor::WorkbenchShutdownPolicy::DiscardTransientState);
 }
 
 } // namespace

@@ -19,26 +19,26 @@ template <typename Value> [[nodiscard]] auto InvalidState(std::string message) -
     return Result<Value>::Err(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] constexpr auto CapabilitiesAreKnown(EditorPaneCapabilities capabilities) noexcept
+[[nodiscard]] constexpr auto CapabilitiesAreKnown(PaneCapabilities capabilities) noexcept
     -> bool {
-    constexpr auto knownCapabilities = EditorPaneCapabilities::Close | EditorPaneCapabilities::Tab |
-                                       EditorPaneCapabilities::Split |
-                                       EditorPaneCapabilities::Float;
+    constexpr auto knownCapabilities = PaneCapabilities::Close | PaneCapabilities::Tab |
+                                       PaneCapabilities::Split |
+                                       PaneCapabilities::Float;
     const auto unknownBits =
         static_cast<std::uint8_t>(capabilities) &
         static_cast<std::uint8_t>(~static_cast<std::uint8_t>(knownCapabilities));
     return unknownBits == 0;
 }
 
-[[nodiscard]] auto ValidateDescriptor(const EditorPaneDescriptor& descriptor) -> Result<void> {
+[[nodiscard]] auto ValidateDescriptor(const PaneDescriptor& descriptor) -> Result<void> {
     if (descriptor.stableKey.value.empty()) {
         return InvalidData<void>("Editor pane stable key must be non-empty");
     }
     if (descriptor.title.empty()) {
         return InvalidData<void>("Editor pane title must be non-empty");
     }
-    if (descriptor.category != EditorPaneCategory::Utility &&
-        descriptor.category != EditorPaneCategory::Panel) {
+    if (descriptor.category != PaneCategory::Utility &&
+        descriptor.category != PaneCategory::Panel) {
         return InvalidData<void>("Editor pane category must be Utility or Panel");
     }
     if (static_cast<std::size_t>(descriptor.icon) >= ui_theme::kEditorIconRoleCount) {
@@ -47,7 +47,7 @@ template <typename Value> [[nodiscard]] auto InvalidState(std::string message) -
     if (!CapabilitiesAreKnown(descriptor.capabilities)) {
         return InvalidData<void>("Editor pane capabilities contain an unknown value");
     }
-    if (!IsValidEditorWorkspaceSizeContract(descriptor.sizeContract)) {
+    if (!IsValidWorkspaceSizeContract(descriptor.sizeContract)) {
         return InvalidData<void>(
             "Editor pane size contract requires finite positive emergency, usable, and ideal "
             "extents in ascending order");
@@ -60,7 +60,7 @@ template <typename Value> [[nodiscard]] auto InvalidState(std::string message) -
 
 } // namespace
 
-FrozenEditorPaneRegistry::FrozenEditorPaneRegistry(std::vector<EditorPaneDescriptor> descriptors)
+FrozenPaneRegistry::FrozenPaneRegistry(std::vector<PaneDescriptor> descriptors)
     : descriptors_(std::move(descriptors)) {
     descriptorIndexByKey_.reserve(descriptors_.size());
     for (std::size_t index = 0; index < descriptors_.size(); ++index) {
@@ -68,18 +68,18 @@ FrozenEditorPaneRegistry::FrozenEditorPaneRegistry(std::vector<EditorPaneDescrip
     }
 }
 
-auto FrozenEditorPaneRegistry::Find(const EditorPaneStableKey& stableKey) const
-    -> Result<std::reference_wrapper<const EditorPaneDescriptor>> {
+auto FrozenPaneRegistry::Find(const PaneStableKey& stableKey) const
+    -> Result<std::reference_wrapper<const PaneDescriptor>> {
     const auto found = descriptorIndexByKey_.find(stableKey.value);
     if (found == descriptorIndexByKey_.end()) {
-        return InvalidData<std::reference_wrapper<const EditorPaneDescriptor>>(
+        return InvalidData<std::reference_wrapper<const PaneDescriptor>>(
             "Frozen editor pane registry does not contain the requested stable key");
     }
-    return Result<std::reference_wrapper<const EditorPaneDescriptor>>::Ok(
+    return Result<std::reference_wrapper<const PaneDescriptor>>::Ok(
         std::cref(descriptors_[found->second]));
 }
 
-auto EditorPaneRegistry::RegisterPane(EditorPaneDescriptor descriptor) -> Result<void> {
+auto PaneRegistry::RegisterPane(PaneDescriptor descriptor) -> Result<void> {
     if (frozen_) {
         return InvalidState<void>("Editor pane registry is frozen");
     }
@@ -99,12 +99,12 @@ auto EditorPaneRegistry::RegisterPane(EditorPaneDescriptor descriptor) -> Result
     return Result<void>::Ok();
 }
 
-auto EditorPaneRegistry::Freeze() -> Result<FrozenEditorPaneRegistry> {
+auto PaneRegistry::Freeze() -> Result<FrozenPaneRegistry> {
     if (frozen_) {
-        return InvalidState<FrozenEditorPaneRegistry>("Editor pane registry is already frozen");
+        return InvalidState<FrozenPaneRegistry>("Editor pane registry is already frozen");
     }
     frozen_ = true;
-    return Result<FrozenEditorPaneRegistry>::Ok(FrozenEditorPaneRegistry(std::move(descriptors_)));
+    return Result<FrozenPaneRegistry>::Ok(FrozenPaneRegistry(std::move(descriptors_)));
 }
 
 } // namespace duct::editor

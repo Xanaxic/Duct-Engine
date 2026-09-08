@@ -192,7 +192,7 @@ auto detail::CanEnterProjectManagerSurfaceFrame(
 
 struct ProjectManagerRenderPath::Impl {
     std::string shaderDir;
-    std::unique_ptr<EditorProductUiHost> uiHost;
+    std::unique_ptr<ProductUiHost> uiHost;
     bool uiHostRetirementSubscriberRegistered = false;
     render::RenderSetupDesc setupDesc;
     app::RhiFrameRetirementWaiter retirementWaiter;
@@ -208,9 +208,9 @@ struct ProjectManagerRenderPath::Impl {
     ProjectManagerPreviewScenario surfaceScenario = ProjectManagerPreviewScenario::Projects;
     std::optional<ProjectManagerVisualTargetSnapshot> pendingVisualTargetSnapshot;
     std::uint64_t visualPreviewPresentedFrame = 0;
-    EditorChromeController chromeController;
+    ChromeController chromeController;
     detail::ProjectManagerNativeDialogCloseGuard nativeDialogCloseGuard;
-    EditorSettingsSession* settings = nullptr;
+    SettingsSession* settings = nullptr;
     std::optional<ui_runtime::UiUserScale> appliedUiScale;
     std::optional<float> pendingPrimaryDisplayScale;
 
@@ -279,7 +279,7 @@ struct ProjectManagerRenderPath::Impl {
         DUCT_TRY_ASSIGN(const float userScale,
                         ui_runtime::ResolveUiUserScaleMultiplier(settings->Settings().uiScale));
         auto initialized = uiHost->Initialize(
-            engine, EditorProductUiHostDesc{
+            engine, ProductUiHostDesc{
                         .shaderDir = shaderDir,
                         .framesInFlight = setupDesc.framesInFlight.maxFramesInFlight,
                         .ownerName = "ProjectManager",
@@ -357,7 +357,7 @@ struct ProjectManagerRenderPath::Impl {
         if (!canDrawSurface) {
             return Result<void>::Ok();
         }
-        const bool rebuildPending = uiHost->State() == EditorUiHostState::RebuildPending;
+        const bool rebuildPending = uiHost->State() == UiHostState::RebuildPending;
         bool scaleChanged = rebuildPending;
         std::optional<float> notifiedDisplayScale;
         if (!rebuildPending) {
@@ -404,7 +404,7 @@ struct ProjectManagerRenderPath::Impl {
         return Result<void>::Ok();
     }
 
-    [[nodiscard]] auto DrawManager(app::EngineContext& engine, EditorUiFrameSession& uiSession)
+    [[nodiscard]] auto DrawManager(app::EngineContext& engine, UiFrameSession& uiSession)
         -> Result<void> {
         auto dguiFrameResult = uiSession.ActiveDguiFrame();
         if (dguiFrameResult.IsErr()) {
@@ -416,11 +416,11 @@ struct ProjectManagerRenderPath::Impl {
         const float chromeInset =
             customChrome ? static_cast<float>(chromeController.LayoutTokens().titleBarHeight)
                          : 0.0F;
-        auto windowResult = dgui::DguiWindowScope::Begin(
-            dguiFrame, dgui::DguiWindowDesc{
+        auto windowResult = dgui::WindowScope::Begin(
+            dguiFrame, dgui::WindowDesc{
                            .stableId = "duct.project_manager",
                            .title = "Duct Project Manager",
-                           .placement = dgui::DguiWindowPlacement::MainWorkArea,
+                           .placement = dgui::WindowPlacement::MainWorkArea,
                            .topInset = 0.0F,
                            .noSavedState = true,
                            .noTitleBar = true,
@@ -506,7 +506,7 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
     auto path = std::make_unique<ProjectManagerRenderPath>();
     path->impl_ = std::make_unique<Impl>();
 
-    editor_framework::EditorWindowSettings windowSettings;
+    editor_framework::WindowSettings windowSettings;
     windowSettings.chromeMode = desc.windowChromeMode;
     auto chrome = path->impl_->chromeController.Initialize(*context.window, windowSettings);
     if (chrome.IsErr()) {
@@ -528,7 +528,7 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
     path->impl_->shaderDir = shaderDir;
     path->impl_->settings = desc.settings;
     DUCT_TRY(path->impl_->ApplyUserScalePolicy(*context.window));
-    path->impl_->uiHost = std::make_unique<EditorProductUiHost>();
+    path->impl_->uiHost = std::make_unique<ProductUiHost>();
     path->impl_->visualPreviewCaptureSync = desc.visualPreviewCaptureSync;
     const auto surfaceScenario =
         desc.visualPreview ? desc.visualPreviewScenario : ProjectManagerPreviewScenario::Projects;
@@ -540,7 +540,7 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
             return ProjectManagerSurfaceRoute::CreatePreview(
                 surfaceScenario, std::move(desc.startupError), desc.visualPreviewTarget);
         }
-        auto indexPath = ResolveEditorRecentProjectsPath();
+        auto indexPath = ResolveRecentProjectsPath();
         if (indexPath.IsErr()) {
             return Result<ProjectManagerSurfaceRoute>::Err(std::move(indexPath).TakeError());
         }
@@ -895,7 +895,7 @@ auto ProjectManagerRenderPath::BeginRenderFrame(app::EngineContext& engine) -> R
 auto ProjectManagerRenderPath::BindFrameResourceContext(app::RenderFrameResourceContext context)
     -> Result<void> {
     const auto validation =
-        app::ValidateRenderFrameResourceBinding(app::FrameResourceBindingDesc{
+        app::ValidateFrameResourceBinding(app::FrameResourceBindingDesc{
             .ownerName = "ProjectManager",
             .activeToken = impl_->activeToken.has_value() ? &*impl_->activeToken : nullptr,
             .expectedFramesInFlight = impl_->setupDesc.framesInFlight.maxFramesInFlight,

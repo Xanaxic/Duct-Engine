@@ -10,13 +10,13 @@
 
 namespace duct::dgui {
 
-auto DguiContext::IsActive() const noexcept -> bool {
+auto Context::IsActive() const noexcept -> bool {
     return runtime_ != nullptr && runtime_->IsFrameActive(hostFrameSerial_);
 }
 
-auto DguiContext::ResolveColor(ui_theme::UiColorRole role) const -> Result<DguiColor> {
+auto Context::ResolveColor(ui_theme::UiColorRole role) const -> Result<Color> {
     if (!IsActive() || ui_.theme == nullptr) {
-        return Result<DguiColor>::Err(ErrorCode::InvalidState,
+        return Result<Color>::Err(ErrorCode::InvalidState,
                                       "DGUI color resolution requires an active theme",
                                       duct::ErrorSubsystem::Editor);
     }
@@ -24,10 +24,10 @@ auto DguiContext::ResolveColor(ui_theme::UiColorRole role) const -> Result<DguiC
     if (color.IsErr()) {
         return duct::PropagateError(std::move(color).TakeError(), "DGUI color resolution");
     }
-    return Result<DguiColor>::Ok(PackColor(color.Unwrap()));
+    return Result<Color>::Ok(PackColor(color.Unwrap()));
 }
 
-auto DguiContext::ResolveFont(ui_theme::UiFontRole role) const -> Result<ui_theme::UiFontBinding> {
+auto Context::ResolveFont(ui_theme::UiFontRole role) const -> Result<ui_theme::UiFontBinding> {
     if (!IsActive() || ui_.theme == nullptr) {
         return Result<ui_theme::UiFontBinding>::Err(ErrorCode::InvalidState,
                                                     "DGUI font resolution requires an active theme",
@@ -40,7 +40,7 @@ auto DguiContext::ResolveFont(ui_theme::UiFontRole role) const -> Result<ui_them
     return font;
 }
 
-auto DguiContext::ResolveMetric(ui_theme::UiMetricRole role) const -> Result<float> {
+auto Context::ResolveMetric(ui_theme::UiMetricRole role) const -> Result<float> {
     if (!IsActive() || ui_.theme == nullptr) {
         return Result<float>::Err(ErrorCode::InvalidState,
                                   "DGUI metric resolution requires an active theme",
@@ -53,7 +53,7 @@ auto DguiContext::ResolveMetric(ui_theme::UiMetricRole role) const -> Result<flo
     return metric;
 }
 
-auto DguiContext::ValidateIconRole(ui_theme::EditorIconRole role) const -> Result<void> {
+auto Context::ValidateIconRole(ui_theme::EditorIconRole role) const -> Result<void> {
     if (!IsActive() || ui_.icons == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "DGUI icon validation requires an active icon registry",
@@ -66,7 +66,7 @@ auto DguiContext::ValidateIconRole(ui_theme::EditorIconRole role) const -> Resul
     return Result<void>::Ok();
 }
 
-auto DguiContext::LayoutScale() const -> Result<ui_runtime::UiLayoutScale> {
+auto Context::LayoutScale() const -> Result<ui_runtime::UiLayoutScale> {
     if (!IsActive()) {
         return Result<ui_runtime::UiLayoutScale>::Err(
             ErrorCode::InvalidState, "DGUI layout scale requires an active context",
@@ -75,7 +75,7 @@ auto DguiContext::LayoutScale() const -> Result<ui_runtime::UiLayoutScale> {
     return ui_runtime::ResolveUiLayoutScale(ui_.scale);
 }
 
-auto DguiContext::RegisterSemanticScope(DguiSemanticScopeKind kind, bool nativeEndRequired,
+auto Context::RegisterSemanticScope(SemanticScopeKind kind, bool nativeEndRequired,
                                         std::uint8_t variant, void* nativeTarget) const
     -> Result<std::uint64_t> {
     if (runtime_ == nullptr || hostFrameSerial_ == 0) {
@@ -87,7 +87,7 @@ auto DguiContext::RegisterSemanticScope(DguiSemanticScopeKind kind, bool nativeE
                                            nativeTarget);
 }
 
-auto DguiContext::CloseSemanticScope(std::uint64_t scopeId, DguiSemanticScopeKind kind,
+auto Context::CloseSemanticScope(std::uint64_t scopeId, SemanticScopeKind kind,
                                      bool nativeEndRequired, std::uint8_t variant) const
     -> Result<void> {
     if (runtime_ == nullptr || hostFrameSerial_ == 0) {
@@ -99,7 +99,7 @@ auto DguiContext::CloseSemanticScope(std::uint64_t scopeId, DguiSemanticScopeKin
                                         variant);
 }
 
-auto DguiContext::ValidatePopupOpenRequest(std::string_view stableId) const -> Result<void> {
+auto Context::ValidatePopupOpenRequest(std::string_view stableId) const -> Result<void> {
     if (runtime_ == nullptr || hostFrameSerial_ == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DGUI popup request requires an active context",
@@ -108,7 +108,7 @@ auto DguiContext::ValidatePopupOpenRequest(std::string_view stableId) const -> R
     return runtime_->ValidatePopupOpenRequest(hostFrameSerial_, stableId);
 }
 
-auto DguiContext::RegisterVisibleModal(std::string_view stableId, std::uint32_t nativeId) const
+auto Context::RegisterVisibleModal(std::string_view stableId, std::uint32_t nativeId) const
     -> Result<void> {
     if (runtime_ == nullptr || hostFrameSerial_ == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -118,7 +118,7 @@ auto DguiContext::RegisterVisibleModal(std::string_view stableId, std::uint32_t 
     return runtime_->RegisterVisibleModal(hostFrameSerial_, stableId, nativeId);
 }
 
-auto DguiContext::CloseActiveModal() const -> Result<void> {
+auto Context::CloseActiveModal() const -> Result<void> {
     if (runtime_ == nullptr || hostFrameSerial_ == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DGUI modal close requires an active context",
@@ -127,8 +127,8 @@ auto DguiContext::CloseActiveModal() const -> Result<void> {
     return runtime_->CloseActiveModal(hostFrameSerial_);
 }
 
-auto DguiContext::RecordSemanticTarget(std::string_view id, DguiSemanticTargetKind kind,
-                                       DguiRect logicalRect) const -> Result<void> {
+auto Context::RecordSemanticTarget(std::string_view id, SemanticTargetKind kind,
+                                       Rect logicalRect) const -> Result<void> {
     if (runtime_ == nullptr || hostFrameSerial_ == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DGUI semantic target requires an active context",
@@ -139,15 +139,15 @@ auto DguiContext::RecordSemanticTarget(std::string_view id, DguiSemanticTargetKi
 
 namespace detail {
 
-auto DguiContextAccess::DrawContext(const DguiContext& context) noexcept
+auto DguiContextAccess::DrawContext(const Context& context) noexcept
     -> const ui_runtime::UiDrawContext* {
     return context.IsActive() ? &context.ui_ : nullptr;
 }
 
-auto BuildDguiContext(DguiRuntime& runtime, ui_runtime::UiHostFrameToken hostToken,
-                      const ui_runtime::UiDrawContext& ui) -> Result<DguiContext> {
+auto BuildDguiContext(Runtime& runtime, ui_runtime::UiHostFrameToken hostToken,
+                      const ui_runtime::UiDrawContext& ui) -> Result<Context> {
     if (!hostToken.IsValid()) {
-        return Result<DguiContext>::Err(ErrorCode::InvalidData,
+        return Result<Context>::Err(ErrorCode::InvalidData,
                                         "DGUI context requires a valid host frame token",
                                         duct::ErrorSubsystem::Editor);
     }
@@ -158,21 +158,21 @@ auto BuildDguiContext(DguiRuntime& runtime, ui_runtime::UiHostFrameToken hostTok
                                            std::string{"DGUI context/frame scale environment: "} +
                                                std::string{scaleError.Message()},
                                            scaleError.Subsystem());
-        return Result<DguiContext>::Err(
+        return Result<Context>::Err(
             std::move(contextualError).WithRelated(std::move(scaleError)));
     }
     if (ui.theme == nullptr || ui.theme->Current() == nullptr) {
-        return Result<DguiContext>::Err(ErrorCode::InvalidData,
+        return Result<Context>::Err(ErrorCode::InvalidData,
                                         "DGUI context requires resolved theme tokens",
                                         duct::ErrorSubsystem::Editor);
     }
     if (ui.icons == nullptr) {
-        return Result<DguiContext>::Err(ErrorCode::InvalidData,
+        return Result<Context>::Err(ErrorCode::InvalidData,
                                         "DGUI context requires an icon registry",
                                         duct::ErrorSubsystem::Editor);
     }
     if (!ui.icons->IsInitialized()) {
-        return Result<DguiContext>::Err(ErrorCode::NotInitialized,
+        return Result<Context>::Err(ErrorCode::NotInitialized,
                                         "DGUI context requires an initialized icon registry",
                                         duct::ErrorSubsystem::Editor);
     }
@@ -181,7 +181,7 @@ auto BuildDguiContext(DguiRuntime& runtime, ui_runtime::UiHostFrameToken hostTok
         return duct::PropagateError(std::move(iconAtlas).TakeError(), "DGUI icon atlas");
     }
     if (ui.texturePolicy == nullptr) {
-        return Result<DguiContext>::Err(ErrorCode::InvalidData,
+        return Result<Context>::Err(ErrorCode::InvalidData,
                                         "DGUI context requires a texture policy",
                                         duct::ErrorSubsystem::Editor);
     }
@@ -191,22 +191,22 @@ auto BuildDguiContext(DguiRuntime& runtime, ui_runtime::UiHostFrameToken hostTok
     }
     if (iconPolicy.Unwrap().required &&
         iconPolicy.Unwrap().availableSlots < iconPolicy.Unwrap().reservedSlots) {
-        return Result<DguiContext>::Err(ErrorCode::InvalidData,
+        return Result<Context>::Err(ErrorCode::InvalidData,
                                         "DGUI required icon atlas is unavailable",
                                         duct::ErrorSubsystem::Editor);
     }
-    auto style = ResolveDguiStyle(*ui.theme);
+    auto style = ResolveStyle(*ui.theme);
     if (style.IsErr()) {
-        return Result<DguiContext>::Err(std::move(style).TakeError());
+        return Result<Context>::Err(std::move(style).TakeError());
     }
 
-    DguiContext context;
+    Context context;
     context.runtime_ = &runtime;
     context.ui_ = ui;
     context.style_ = style.Unwrap();
     context.hostFrameSerial_ = hostToken.Serial();
     context.runtimeGeneration_ = runtime.generation_;
-    return Result<DguiContext>::Ok(context);
+    return Result<Context>::Ok(context);
 }
 
 } // namespace detail

@@ -1,6 +1,6 @@
 #pragma once
 
-// Maps (context, InputChord) to EditorActionId. Context lives on the binding,
+// Maps (context, InputChord) to ActionId. Context lives on the binding,
 // not the action, so the same action can be reached from multiple chords and
 // multiple contexts.
 //
@@ -8,8 +8,8 @@
 // returns Ok(nullopt), not Err. Only genuine errors (unknown action name, corrupt
 // table) return Err.
 //
-// Context priority (see EditorInputContext below) is enforced by
-// EditorInputSystem::ResolveFrame, not by this registry itself — the registry
+// Context priority (see InputContext below) is enforced by
+// InputSystem::ResolveFrame, not by this registry itself — the registry
 // only provides lookup.
 //
 // Keymap persistence, user override layers, conflict detection, and rebinding
@@ -29,8 +29,8 @@ namespace duct::editor_framework {
 
 /// Editor input context. Closed enum for the current editor surface. When
 /// panel-local contexts need user registration, upgrade this to a registered
-/// EditorInputContextId following the EditorActionId pattern.
-enum class EditorInputContext : std::uint8_t {
+/// EditorInputContextId following the ActionId pattern.
+enum class InputContext : std::uint8_t {
     Global,
     Workspace,
     Panel,
@@ -43,69 +43,69 @@ enum class EditorInputContext : std::uint8_t {
 /// Priority order (high → low):
 ///   Modal > TextEditing > Gizmo > Viewport > Panel > Workspace > Global
 /// Higher numeric value = higher priority.
-[[nodiscard]] constexpr auto ContextPriority(EditorInputContext ctx) noexcept -> int {
+[[nodiscard]] constexpr auto ContextPriority(InputContext ctx) noexcept -> int {
     switch (ctx) {
-    case EditorInputContext::Modal:
+    case InputContext::Modal:
         return 6;
-    case EditorInputContext::TextEditing:
+    case InputContext::TextEditing:
         return 5;
-    case EditorInputContext::Gizmo:
+    case InputContext::Gizmo:
         return 4;
-    case EditorInputContext::Viewport:
+    case InputContext::Viewport:
         return 3;
-    case EditorInputContext::Panel:
+    case InputContext::Panel:
         return 2;
-    case EditorInputContext::Workspace:
+    case InputContext::Workspace:
         return 1;
-    case EditorInputContext::Global:
+    case InputContext::Global:
         return 0;
     }
     return 0;
 }
 
 /// Describes a binding: maps a chord in a context to an action stable-name.
-struct EditorActionBindingDesc {
-    std::string_view actionName; // resolved to EditorActionId on Bind
-    EditorInputContext context = EditorInputContext::Global;
+struct ActionBindingDesc {
+    std::string_view actionName; // resolved to ActionId on Bind
+    InputContext context = InputContext::Global;
     InputChord chord{};
 };
 
 /// Binding registry: Bind + Resolve. The registry owns copies of all strings.
 /// Not thread-safe; used from the editor main thread only.
-class EditorBindingRegistry {
+class BindingRegistry {
   public:
-    explicit EditorBindingRegistry(const EditorActionRegistry& actions);
+    explicit BindingRegistry(const ActionRegistry& actions);
 
     // Non-copyable, movable.
-    EditorBindingRegistry(const EditorBindingRegistry&) = delete;
-    auto operator=(const EditorBindingRegistry&) -> EditorBindingRegistry& = delete;
-    EditorBindingRegistry(EditorBindingRegistry&&) = default;
-    auto operator=(EditorBindingRegistry&&) -> EditorBindingRegistry& = default;
+    BindingRegistry(const BindingRegistry&) = delete;
+    auto operator=(const BindingRegistry&) -> BindingRegistry& = delete;
+    BindingRegistry(BindingRegistry&&) = default;
+    auto operator=(BindingRegistry&&) -> BindingRegistry& = default;
 
     /// Bind a chord in a context to an action. Unknown actions and an already-owned
     /// context/chord pair return Err.
     /// Returns Err if actionName is not registered in the action registry.
-    [[nodiscard]] auto Bind(EditorActionBindingDesc desc) -> Result<void>;
+    [[nodiscard]] auto Bind(ActionBindingDesc desc) -> Result<void>;
 
     /// Resolve a chord in a context to an action.
     /// Returns Ok(actionId) on hit, Ok(nullopt) on miss (normal control flow),
     /// Err only on genuine registry corruption.
-    [[nodiscard]] auto Resolve(EditorInputContext context, const InputChord& chord) const
-        -> Result<std::optional<EditorActionId>>;
+    [[nodiscard]] auto Resolve(InputContext context, const InputChord& chord) const
+        -> Result<std::optional<ActionId>>;
 
-    /// Iterate all registered bindings. Used by EditorInputSystem::ResolveFrame.
-    /// Callback signature: (EditorActionId, EditorInputContext, const InputChord&) -> void.
-    void ForEachBinding(const std::function<void(EditorActionId, EditorInputContext,
+    /// Iterate all registered bindings. Used by InputSystem::ResolveFrame.
+    /// Callback signature: (ActionId, InputContext, const InputChord&) -> void.
+    void ForEachBinding(const std::function<void(ActionId, InputContext,
                                                  const InputChord&)>& callback) const;
 
   private:
     struct Binding {
-        EditorActionId actionId{};
-        EditorInputContext context = EditorInputContext::Global;
+        ActionId actionId{};
+        InputContext context = InputContext::Global;
         InputChord chord{};
     };
 
-    const EditorActionRegistry* actions_; // borrowed; outlives this registry
+    const ActionRegistry* actions_; // borrowed; outlives this registry
     std::vector<Binding> bindings_;
 };
 

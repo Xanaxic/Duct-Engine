@@ -12,7 +12,7 @@
 #include "engine/ui/editor_framework/editor_document_registry.h"
 #include "engine/ui/editor_framework/editor_document_types.h"
 
-// SceneSerializer requires a TypeRegistry; we borrow from EditorReflectionContext.
+// SceneSerializer requires a TypeRegistry; we borrow from ReflectionContext.
 #include "engine/ui/editor_framework/editor_reflection_context.h"
 
 #include <gtest/gtest.h>
@@ -28,15 +28,15 @@ namespace {
 using namespace duct::editor_documents;
 using namespace duct::editor_framework;
 
-// Fixture that owns World + SceneWorld + SceneSerializer + EditorCommandStack.
+// Fixture that owns World + SceneWorld + SceneSerializer + CommandStack.
 class SceneDocumentTest : public ::testing::Test {
 protected:
     void SetUp() override {
         world_ = std::make_unique<duct::ecs::World>();
         sceneWorld_ = std::make_unique<duct::scene::SceneWorld>(*world_);
-        auto reflResult = EditorReflectionContext::Create();
+        auto reflResult = ReflectionContext::Create();
         ASSERT_TRUE(reflResult.IsOk()) << reflResult.GetError().Message();
-        reflection_ = std::make_unique<EditorReflectionContext>(std::move(reflResult).Unwrap());
+        reflection_ = std::make_unique<ReflectionContext>(std::move(reflResult).Unwrap());
         serializer_ =
             std::make_unique<duct::scene::SceneSerializer>(reflection_->Types());
     }
@@ -44,14 +44,14 @@ protected:
     duct::ecs::World& World() { return *world_; }
     duct::scene::SceneWorld& SceneWorld() { return *sceneWorld_; }
     const duct::scene::SceneSerializer& Serializer() { return *serializer_; }
-    EditorCommandStack& CommandStack() { return commandStack_; }
+    ::duct::editor_framework::CommandStack& CommandStack() { return commandStack_; }
 
 private:
     std::unique_ptr<duct::ecs::World> world_;
     std::unique_ptr<duct::scene::SceneWorld> sceneWorld_;
-    std::unique_ptr<EditorReflectionContext> reflection_;
+    std::unique_ptr<ReflectionContext> reflection_;
     std::unique_ptr<duct::scene::SceneSerializer> serializer_;
-    EditorCommandStack commandStack_{};
+    ::duct::editor_framework::CommandStack commandStack_{};
 };
 
 // ---------------------------------------------------------------------------
@@ -88,7 +88,7 @@ TEST_F(SceneDocumentTest, IdIsPathFormB) {
                                      CommandStack())
                    .Unwrap();
     const auto& id = doc->Id();
-    EXPECT_EQ(id.type, EditorDocumentType::Scene);
+    EXPECT_EQ(id.type, DocumentType::Scene);
     EXPECT_TRUE(id.asset.IsNull());
     EXPECT_EQ(id.projectRelativeSourcePath, "Scenes/Main.ductscene");
     EXPECT_EQ(id.transientHandle, 0ULL);
@@ -215,7 +215,7 @@ TEST_F(SceneDocumentTest, CanRegisterInRegistry) {
                    .Unwrap();
     const auto expectedId = doc->Id();
 
-    EditorDocumentRegistry reg;
+    DocumentRegistry reg;
     auto handle = reg.Register(std::move(doc));
     ASSERT_TRUE(handle.IsOk()) << handle.GetError().Message();
 
@@ -231,7 +231,7 @@ TEST_F(SceneDocumentTest, DuplicateRegistrationFails) {
     auto doc2 = SceneDocument::Create(path, {}, SceneWorld(), Serializer(), CommandStack())
                     .Unwrap();
 
-    EditorDocumentRegistry reg;
+    DocumentRegistry reg;
     ASSERT_TRUE(reg.Register(std::move(doc1)).IsOk());
     auto second = reg.Register(std::move(doc2));
     EXPECT_TRUE(second.IsErr());

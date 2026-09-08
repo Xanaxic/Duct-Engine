@@ -23,7 +23,7 @@ namespace {
 using duct::editor_documents::CreateMeshEntityCommand;
 using duct::editor_documents::CreateMeshEntityDesc;
 using duct::editor_documents::SceneCommandContext;
-using duct::editor_framework::EditorCommandStack;
+using duct::editor_framework::CommandStack;
 
 [[nodiscard]] auto
 MakeBoxDesc(duct::core::SceneEntityId entityId = duct::core::GenerateSceneEntityIdV4(),
@@ -77,7 +77,7 @@ TEST(CreateMeshEntityCommand, RepeatedCreateUsesUniqueIdsAndOfficialBoxAssets) {
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
     SceneCommandContext context{sceneWorld};
-    EditorCommandStack stack;
+    CommandStack stack;
 
     std::unordered_set<duct::core::SceneEntityId, duct::core::SceneEntityIdHash> ids;
     constexpr int kCount = 100;
@@ -102,7 +102,7 @@ TEST(CreateMeshEntityCommand, MissingParentRollsBackHalfBuiltEntity) {
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
     SceneCommandContext context{sceneWorld};
-    EditorCommandStack stack;
+    CommandStack stack;
 
     auto desc = MakeBoxDesc();
     desc.parentId = duct::core::GenerateSceneEntityIdV4();
@@ -121,7 +121,7 @@ TEST(CreateMeshEntityCommand, UndoRedoRoundTripPreservesIdentity) {
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
     SceneCommandContext context{sceneWorld};
-    EditorCommandStack stack;
+    CommandStack stack;
 
     constexpr int kCount = 100;
     std::vector<duct::core::SceneEntityId> ids;
@@ -151,7 +151,7 @@ TEST(CreateMeshEntityCommand, NewCreateAfterUndoTruncatesRedoBranch) {
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
     SceneCommandContext context{sceneWorld};
-    EditorCommandStack stack;
+    CommandStack stack;
 
     auto first = CreateMeshEntityCommand::Create(MakeBoxDesc());
     ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
@@ -178,14 +178,14 @@ TEST(CreateMeshEntityCommand, NewCreateAfterUndoTruncatesRedoBranch) {
 }
 
 TEST(CreateMeshEntityCommand, SerializerRoundTripPreservesBoxAssetIds) {
-    auto reflection = duct::editor_framework::EditorReflectionContext::Create();
+    auto reflection = duct::editor_framework::ReflectionContext::Create();
     ASSERT_TRUE(reflection.IsOk()) << reflection.GetError().Message();
     duct::scene::SceneSerializer serializer(reflection.Unwrap().Types());
 
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
     SceneCommandContext context{sceneWorld};
-    EditorCommandStack stack;
+    CommandStack stack;
 
     auto created = CreateMeshEntityCommand::Create(MakeBoxDesc());
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();

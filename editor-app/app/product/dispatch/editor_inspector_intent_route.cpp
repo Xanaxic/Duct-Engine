@@ -12,7 +12,7 @@
 
 namespace duct::editor {
 
-auto RouteEditorInspectorIntents(const EditorInspectorIntentRouteDesc& desc) -> Result<void> {
+auto RouteInspectorIntents(const InspectorIntentRouteDesc& desc) -> Result<void> {
     if (desc.visualReview != nullptr) {
         return desc.visualReview->ApplyInspector(desc.intents);
     }
@@ -22,12 +22,12 @@ auto RouteEditorInspectorIntents(const EditorInspectorIntentRouteDesc& desc) -> 
                                  ErrorSubsystem::Editor);
     }
 
-    std::vector<EditorInspectorIntent> uiIntents;
-    std::vector<EditorInspectorIntent> propertyIntents;
+    std::vector<InspectorIntent> uiIntents;
+    std::vector<InspectorIntent> propertyIntents;
     uiIntents.reserve(desc.intents.size());
     propertyIntents.reserve(desc.intents.size());
-    for (const EditorInspectorIntent& intent : desc.intents) {
-        if (std::holds_alternative<EditorEditInspectorPropertyIntent>(intent)) {
+    for (const InspectorIntent& intent : desc.intents) {
+        if (std::holds_alternative<EditInspectorPropertyIntent>(intent)) {
             propertyIntents.push_back(intent);
         } else {
             uiIntents.push_back(intent);
@@ -45,8 +45,8 @@ auto RouteEditorInspectorIntents(const EditorInspectorIntentRouteDesc& desc) -> 
         return Result<void>::Ok();
     }
 
-    EditorInspectorOwnerObservation owner =
-        desc.owner != nullptr ? *desc.owner : EditorInspectorOwnerObservation{};
+    InspectorOwnerObservation owner =
+        desc.owner != nullptr ? *desc.owner : InspectorOwnerObservation{};
     return desc.sceneEdit->DispatchInspector(propertyIntents, owner, *desc.projection,
                                              *desc.reflection);
 }

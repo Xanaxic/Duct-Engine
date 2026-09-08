@@ -26,14 +26,14 @@ constexpr float kMinOuterWidthLogical = 160.0F;
 
 struct CommandMenuStyle {
     ui_theme::UiFontBinding font{};
-    dgui::DguiColor shell = 0;
-    dgui::DguiColor popupBorder = 0;
-    dgui::DguiColor text = 0;
-    dgui::DguiColor textDisabled = 0;
-    dgui::DguiColor hover = 0;
-    dgui::DguiColor active = 0;
-    dgui::DguiColor accent = 0;
-    dgui::DguiColor divider = 0;
+    dgui::Color shell = 0;
+    dgui::Color popupBorder = 0;
+    dgui::Color text = 0;
+    dgui::Color textDisabled = 0;
+    dgui::Color hover = 0;
+    dgui::Color active = 0;
+    dgui::Color accent = 0;
+    dgui::Color divider = 0;
 };
 
 struct CommandMenuMetrics {
@@ -68,7 +68,7 @@ struct LevelDrawResult {
     return Result<void>::Err(ErrorCode::InvalidData, std::string(message), ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto ValidateItems(std::span<const DuctCommandMenuItem> items, std::string_view owner)
+[[nodiscard]] auto ValidateItems(std::span<const CommandMenuItem> items, std::string_view owner)
     -> Result<void> {
     if (items.empty()) {
         return Invalid(std::string(owner) + " requires at least one item");
@@ -77,13 +77,13 @@ struct LevelDrawResult {
     seen.reserve(items.size());
     for (const auto& item : items) {
         switch (item.kind) {
-        case DuctCommandMenuItemKind::Separator:
+        case CommandMenuItemKind::Separator:
             if (!item.id.empty() || !item.label.empty() || item.checked.has_value() ||
                 !item.children.empty()) {
                 return Invalid(std::string(owner) + " separators cannot carry command fields");
             }
             break;
-        case DuctCommandMenuItemKind::Command:
+        case CommandMenuItemKind::Command:
             if (item.id.empty() || item.label.empty()) {
                 return Invalid(std::string(owner) +
                                " commands require stable identities and labels");
@@ -92,7 +92,7 @@ struct LevelDrawResult {
                 return Invalid(std::string(owner) + " commands cannot carry children");
             }
             break;
-        case DuctCommandMenuItemKind::Group:
+        case CommandMenuItemKind::Group:
             if (item.id.empty() || item.label.empty()) {
                 return Invalid(std::string(owner) + " groups require stable identities and labels");
             }
@@ -104,7 +104,7 @@ struct LevelDrawResult {
         default:
             return Invalid(std::string(owner) + " item kind is out of range");
         }
-        if (item.kind != DuctCommandMenuItemKind::Separator) {
+        if (item.kind != CommandMenuItemKind::Separator) {
             if (std::ranges::find(seen, item.id) != seen.end()) {
                 return Invalid(std::string(owner) + " item identities must be unique");
             }
@@ -114,22 +114,22 @@ struct LevelDrawResult {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ValidateDesc(const DuctCommandMenuDesc& desc) -> Result<void> {
+[[nodiscard]] auto ValidateDesc(const CommandMenuDesc& desc) -> Result<void> {
     if (desc.popupId.empty()) {
-        return Invalid("DuctCommandMenu requires a stable popup id");
+        return Invalid("CommandMenu requires a stable popup id");
     }
     if (!std::isfinite(desc.origin.x) || !std::isfinite(desc.origin.y)) {
-        return Invalid("DuctCommandMenu requires a finite origin");
+        return Invalid("CommandMenu requires a finite origin");
     }
-    return ValidateItems(desc.items, "DuctCommandMenu");
+    return ValidateItems(desc.items, "CommandMenu");
 }
 
-[[nodiscard]] auto ResolveStyle(const dgui::DguiContext& context) -> Result<CommandMenuStyle> {
-    DUCT_TRY(detail::ValidateContext(context, "DuctCommandMenu"));
+[[nodiscard]] auto ResolveStyle(const dgui::Context& context) -> Result<CommandMenuStyle> {
+    DUCT_TRY(detail::ValidateContext(context, "CommandMenu"));
     DUCT_TRY(detail::ValidateIconRole(context, ui_theme::EditorIconRole::EditorCheck,
-                                      "DuctCommandMenu"));
+                                      "CommandMenu"));
     DUCT_TRY(detail::ValidateIconRole(context, ui_theme::EditorIconRole::EditorChevronRight,
-                                      "DuctCommandMenu"));
+                                      "CommandMenu"));
     DUCT_TRY_ASSIGN(auto font, context.ResolveFont(ui_theme::UiFontRole::PanelTitle));
     DUCT_TRY_ASSIGN(auto shell, context.ResolveColor(ui_theme::UiColorRole::SurfaceChrome));
     DUCT_TRY_ASSIGN(auto popupBorder,
@@ -153,7 +153,7 @@ struct LevelDrawResult {
     });
 }
 
-[[nodiscard]] auto ResolveMetrics(const dgui::DguiContext& context) -> Result<CommandMenuMetrics> {
+[[nodiscard]] auto ResolveMetrics(const dgui::Context& context) -> Result<CommandMenuMetrics> {
     DUCT_TRY_ASSIGN(auto scale, context.LayoutScale());
     const auto& metrics = context.Style().metrics;
     const float value = scale.Value();
@@ -173,19 +173,19 @@ struct LevelDrawResult {
     });
 }
 
-[[nodiscard]] auto MeasureLevel(std::span<const DuctCommandMenuItem> items,
+[[nodiscard]] auto MeasureLevel(std::span<const CommandMenuItem> items,
                                 const ui_theme::UiFontBinding& font,
                                 const CommandMenuMetrics& metrics) -> Result<LevelLayout> {
     LevelLayout layout;
     for (const auto& item : items) {
-        if (item.kind == DuctCommandMenuItemKind::Separator) {
+        if (item.kind == CommandMenuItemKind::Separator) {
             layout.contentHeight += metrics.separatorHeight;
             continue;
         }
         if (item.checked.has_value()) {
             layout.hasCheckSlot = true;
         }
-        if (item.kind == DuctCommandMenuItemKind::Group) {
+        if (item.kind == CommandMenuItemKind::Group) {
             layout.hasChevronSlot = true;
         }
         DUCT_TRY_ASSIGN(auto size, dgui::MeasureText(font, item.label));
@@ -202,21 +202,21 @@ struct LevelDrawResult {
     return Result<LevelLayout>::Ok(layout);
 }
 
-[[nodiscard]] auto IconRect(const dgui::DguiRect& slot, float iconSize) noexcept -> dgui::DguiRect {
+[[nodiscard]] auto IconRect(const dgui::Rect& slot, float iconSize) noexcept -> dgui::Rect {
     const float x = slot.min.x + (slot.Width() - iconSize) * 0.5F;
     const float y = slot.min.y + (slot.Height() - iconSize) * 0.5F;
     return {.min = {.x = x, .y = y}, .max = {.x = x + iconSize, .y = y + iconSize}};
 }
 
-[[nodiscard]] auto Contains(dgui::DguiRect rect, dgui::DguiVec2 point) noexcept -> bool {
+[[nodiscard]] auto Contains(dgui::Rect rect, dgui::Vec2 point) noexcept -> bool {
     return point.x >= rect.min.x && point.y >= rect.min.y && point.x < rect.max.x &&
            point.y < rect.max.y;
 }
 
-auto DrawMenuLevel(const dgui::DguiContext& context, dgui::DguiCanvas& hostCanvas,
+auto DrawMenuLevel(const dgui::Context& context, dgui::Canvas& hostCanvas,
                    const CommandMenuStyle& style, const CommandMenuMetrics& metrics,
-                   std::string_view popupId, dgui::DguiVec2 origin,
-                   std::span<const DuctCommandMenuItem> items, bool interactionEnabled,
+                   std::string_view popupId, dgui::Vec2 origin,
+                   std::span<const CommandMenuItem> items, bool interactionEnabled,
                    float parentOuterWidth, bool placeOrigin) -> Result<LevelDrawResult> {
     DUCT_TRY_ASSIGN(auto layout, MeasureLevel(items, style.font, metrics));
     const float chrome = metrics.shellPad * 2.0F + metrics.border * 2.0F;
@@ -230,13 +230,13 @@ auto DrawMenuLevel(const dgui::DguiContext& context, dgui::DguiCanvas& hostCanva
     }
     DUCT_TRY(dgui::SetNextWindowSize(context, {.x = outerWidth, .y = outerHeight}));
     DUCT_TRY_ASSIGN(auto popupStyle,
-                    dgui::DguiStyleScope::Begin(
-                        context, {.preset = dgui::DguiStylePreset::Popup,
+                    dgui::StyleScope::Begin(
+                        context, {.preset = dgui::StylePreset::Popup,
                                   .padding = {.x = metrics.shellPad, .y = metrics.shellPad},
                                   .firstColor = style.shell,
                                   .secondColor = style.popupBorder,
                                   .popupRounding = metrics.rounding}));
-    DUCT_TRY_ASSIGN(auto popup, dgui::DguiPopupScope::Begin(context, {.stableId = popupId,
+    DUCT_TRY_ASSIGN(auto popup, dgui::PopupScope::Begin(context, {.stableId = popupId,
                                                                       .noResize = true,
                                                                       .noMove = true,
                                                                       .noScrollbar = true,
@@ -253,15 +253,15 @@ auto DrawMenuLevel(const dgui::DguiContext& context, dgui::DguiCanvas& hostCanva
     const auto contentOrigin = canvas.CursorScreenPosition();
 
     struct LaidOutEntry {
-        const DuctCommandMenuItem* item = nullptr;
-        dgui::DguiRect row{};
+        const CommandMenuItem* item = nullptr;
+        dgui::Rect row{};
         bool separator = false;
     };
     std::vector<LaidOutEntry> entries;
     entries.reserve(items.size());
     float layoutY = contentOrigin.y;
     for (const auto& item : items) {
-        if (item.kind == DuctCommandMenuItemKind::Separator) {
+        if (item.kind == CommandMenuItemKind::Separator) {
             entries.push_back({
                 .row = {.min = {.x = contentOrigin.x, .y = layoutY},
                         .max = {.x = contentOrigin.x + layout.contentWidth,
@@ -295,8 +295,8 @@ auto DrawMenuLevel(const dgui::DguiContext& context, dgui::DguiCanvas& hostCanva
 
     struct OpenGroup {
         std::string popupId;
-        dgui::DguiVec2 origin{};
-        std::span<const DuctCommandMenuItem> children{};
+        dgui::Vec2 origin{};
+        std::span<const CommandMenuItem> children{};
         bool placeOrigin = false;
     };
     std::optional<OpenGroup> openGroup;
@@ -315,8 +315,8 @@ auto DrawMenuLevel(const dgui::DguiContext& context, dgui::DguiCanvas& hostCanva
             continue;
         }
 
-        const DuctCommandMenuItem& item = *entry.item;
-        const dgui::DguiRect& row = entry.row;
+        const CommandMenuItem& item = *entry.item;
+        const dgui::Rect& row = entry.row;
         const std::string itemId = std::string(popupId) + ".item." + std::string(item.id);
         const bool rowDisabled = item.disabled || !interactionEnabled;
         const bool rowHot = hotRow.has_value() && *hotRow == rowIndex;
@@ -326,13 +326,13 @@ auto DrawMenuLevel(const dgui::DguiContext& context, dgui::DguiCanvas& hostCanva
             auto interaction,
             canvas.HitTarget({.id = {.value = itemId}, .rect = row, .disabled = false}));
         const std::string childPopupId = std::string(popupId) + ".group." + std::string(item.id);
-        DUCT_TRY_ASSIGN(const bool childOpen, item.kind == DuctCommandMenuItemKind::Group
+        DUCT_TRY_ASSIGN(const bool childOpen, item.kind == CommandMenuItemKind::Group
                                                   ? dgui::IsPopupOpen(context, childPopupId)
                                                   : Result<bool>::Ok(false));
         const bool keepOpenChrome = childOpen && !siblingHot;
         const bool highlighted = !rowDisabled && (rowHot || keepOpenChrome || rowPressed);
         if (highlighted) {
-            const dgui::DguiRect highlight{
+            const dgui::Rect highlight{
                 .min = {.x = row.min.x, .y = row.min.y + metrics.highlightInset},
                 .max = {.x = row.max.x, .y = row.max.y - metrics.highlightInset},
             };
@@ -343,7 +343,7 @@ auto DrawMenuLevel(const dgui::DguiContext& context, dgui::DguiCanvas& hostCanva
         float textX = row.min.x + metrics.rowPad;
         if (layout.hasCheckSlot) {
             if (item.checked.value_or(false)) {
-                const dgui::DguiRect slot{
+                const dgui::Rect slot{
                     .min = {.x = row.min.x, .y = row.min.y},
                     .max = {.x = row.min.x + metrics.checkSlot, .y = row.max.y},
                 };
@@ -354,13 +354,13 @@ auto DrawMenuLevel(const dgui::DguiContext& context, dgui::DguiCanvas& hostCanva
             textX += metrics.checkSlot;
         }
         const auto textColor = rowDisabled ? style.textDisabled : style.text;
-        const dgui::DguiVec2 textPos{
+        const dgui::Vec2 textPos{
             .x = textX,
             .y = row.min.y + (metrics.rowHeight - style.font.sizePx) * 0.5F,
         };
         DUCT_TRY(canvas.AddText(style.font, textPos, textColor, item.label));
-        if (layout.hasChevronSlot && item.kind == DuctCommandMenuItemKind::Group) {
-            const dgui::DguiRect slot{
+        if (layout.hasChevronSlot && item.kind == CommandMenuItemKind::Group) {
+            const dgui::Rect slot{
                 .min = {.x = row.max.x - metrics.chevronSlot, .y = row.min.y},
                 .max = {.x = row.max.x, .y = row.max.y},
             };
@@ -369,12 +369,12 @@ auto DrawMenuLevel(const dgui::DguiContext& context, dgui::DguiCanvas& hostCanva
                                     icon.max, textColor));
         }
 
-        if (item.kind == DuctCommandMenuItemKind::Command && interaction.pressed && !rowDisabled) {
+        if (item.kind == CommandMenuItemKind::Command && interaction.pressed && !rowDisabled) {
             result.activatedId = item.id;
             result.closeStack = true;
             DUCT_TRY(dgui::CloseCurrentPopup(context));
         }
-        if (item.kind == DuctCommandMenuItemKind::Group) {
+        if (item.kind == CommandMenuItemKind::Group) {
             const bool openThisGroup =
                 !rowDisabled && (rowHot || interaction.pressed || keepOpenChrome);
             if (childOpen && !openThisGroup) {
@@ -415,12 +415,12 @@ auto DrawMenuLevel(const dgui::DguiContext& context, dgui::DguiCanvas& hostCanva
 
 } // namespace
 
-auto DuctCommandMenu(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                     const DuctCommandMenuDesc& desc) -> Result<DuctCommandMenuResult> {
+auto CommandMenu(const dgui::Context& context, dgui::Canvas& canvas,
+                     const CommandMenuDesc& desc) -> Result<CommandMenuResult> {
     DUCT_TRY(ValidateDesc(desc));
     if (canvas.HostFrameSerial() == 0 || canvas.HostFrameSerial() != context.HostFrameSerial()) {
-        return Result<DuctCommandMenuResult>::Err(
-            ErrorCode::InvalidData, "DuctCommandMenu requires a canvas from the active DGUI frame",
+        return Result<CommandMenuResult>::Err(
+            ErrorCode::InvalidData, "CommandMenu requires a canvas from the active DGUI frame",
             ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(auto style, ResolveStyle(context));
@@ -432,7 +432,7 @@ auto DuctCommandMenu(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
     DUCT_TRY_ASSIGN(auto drawn,
                     DrawMenuLevel(context, canvas, style, metrics, desc.popupId, desc.origin,
                                   desc.items, desc.interactionEnabled, 0.0F, !wasOpen));
-    return Result<DuctCommandMenuResult>::Ok({
+    return Result<CommandMenuResult>::Ok({
         .visible = drawn.visible,
         .activatedId = drawn.activatedId,
     });

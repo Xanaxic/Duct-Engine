@@ -5,34 +5,34 @@
 
 namespace duct::editor {
 
-enum class EditorCloseRequestSource : std::uint8_t {
+enum class CloseRequestSource : std::uint8_t {
     PlatformClose,
     CustomChrome,
 };
 
-enum class EditorPendingCloseAction : std::uint8_t {
+enum class PendingCloseAction : std::uint8_t {
     Cancel,
     DiscardChanges,
     SaveAndClose,
 };
 
-struct EditorPendingCloseState {
-    EditorCloseRequestSource source = EditorCloseRequestSource::PlatformClose;
+struct PendingCloseState {
+    CloseRequestSource source = CloseRequestSource::PlatformClose;
     std::uint64_t requestedAtFrame = 0;
     std::string errorMessage{};
 };
 
-enum class EditorPendingDocumentActionKind : std::uint8_t {
+enum class PendingDocumentActionKind : std::uint8_t {
     OpenScene,
 };
 
-struct EditorPendingDocumentActionState {
-    EditorPendingDocumentActionKind kind = EditorPendingDocumentActionKind::OpenScene;
+struct PendingDocumentActionState {
+    PendingDocumentActionKind kind = PendingDocumentActionKind::OpenScene;
     std::uint64_t requestedAtFrame = 0;
     std::string errorMessage{};
 };
 
-enum class EditorDirtyDecisionAction : std::uint8_t {
+enum class DirtyDecisionAction : std::uint8_t {
     Cancel,
     DiscardChanges,
     SaveAndContinue,

@@ -15,40 +15,40 @@
 
 namespace duct::editor {
 
-class FrozenEditorPaneRegistry;
+class FrozenPaneRegistry;
 struct SceneWorkspacePaneKeys;
-struct EditorSceneWorkspaceLayoutMetrics;
+struct SceneWorkspaceLayoutMetrics;
 
-struct EditorWorkspacePersistenceSnapshot {
-    EditorWorkspaceAcceptedState acceptedState;
+struct WorkspacePersistenceSnapshot {
+    WorkspaceAcceptedState acceptedState;
     std::uint64_t revision = 0;
 };
 
-struct EditorFloatingWindowPlacement {
-    EditorFloatingWindowId window;
-    EditorWorkspaceLogicalRect logicalRect;
+struct FloatingWindowPlacement {
+    FloatingWindowId window;
+    WorkspaceLogicalRect logicalRect;
 };
 
-class EditorWorkspaceSession final {
+class WorkspaceSession final {
   public:
-    EditorWorkspaceSession(const EditorWorkspaceSession&) = delete;
-    auto operator=(const EditorWorkspaceSession&) -> EditorWorkspaceSession& = delete;
-    EditorWorkspaceSession(EditorWorkspaceSession&&) noexcept = default;
-    auto operator=(EditorWorkspaceSession&&) noexcept -> EditorWorkspaceSession& = default;
+    WorkspaceSession(const WorkspaceSession&) = delete;
+    auto operator=(const WorkspaceSession&) -> WorkspaceSession& = delete;
+    WorkspaceSession(WorkspaceSession&&) noexcept = default;
+    auto operator=(WorkspaceSession&&) noexcept -> WorkspaceSession& = default;
 
-    [[nodiscard]] static auto Create(EditorWorkspaceAcceptedState accepted,
-                                     const FrozenEditorPaneRegistry& paneRegistry)
-        -> Result<EditorWorkspaceSession>;
+    [[nodiscard]] static auto Create(WorkspaceAcceptedState accepted,
+                                     const FrozenPaneRegistry& paneRegistry)
+        -> Result<WorkspaceSession>;
 
-    [[nodiscard]] auto AcceptedState() const noexcept -> const EditorWorkspaceAcceptedState& {
+    [[nodiscard]] auto AcceptedState() const noexcept -> const WorkspaceAcceptedState& {
         return accepted_;
     }
-    [[nodiscard]] auto Feedback() const noexcept -> EditorWorkspaceFeedbackView {
+    [[nodiscard]] auto Feedback() const noexcept -> WorkspaceFeedbackView {
         const auto* paneTab = std::get_if<PaneTabGesture>(&gesture_);
         const auto* bottomStrip = std::get_if<BottomStripSpanGesture>(&gesture_);
         const auto* groupDrag = std::get_if<PaneGroupDragGesture>(&gesture_);
         const auto* resize = std::get_if<ResizeGesture>(&gesture_);
-        return EditorWorkspaceFeedbackView(paneTab == nullptr ? nullptr : &paneTab->feedback,
+        return WorkspaceFeedbackView(paneTab == nullptr ? nullptr : &paneTab->feedback,
                                            bottomStrip == nullptr ? nullptr
                                                                   : &bottomStrip->feedback,
                                            groupDrag == nullptr ? nullptr : &groupDrag->feedback,
@@ -57,75 +57,75 @@ class EditorWorkspaceSession final {
     [[nodiscard]] auto Revision() const noexcept -> std::uint64_t { return revision_; }
     [[nodiscard]] auto PersistenceDirty() const noexcept -> bool { return persistenceDirty_; }
 
-    [[nodiscard]] auto ActivatePaneTab(const EditorActivatePaneTabIntent& intent) -> Result<void>;
-    [[nodiscard]] auto ClosePane(const EditorClosePaneIntent& intent,
-                                 const EditorWorkspaceGeometry& geometry) -> Result<void>;
-    [[nodiscard]] auto ShowPane(const EditorShowPaneIntent& intent,
-                                const EditorWorkspaceGeometry& geometry,
+    [[nodiscard]] auto ActivatePaneTab(const ActivatePaneTabIntent& intent) -> Result<void>;
+    [[nodiscard]] auto ClosePane(const ClosePaneIntent& intent,
+                                 const WorkspaceGeometry& geometry) -> Result<void>;
+    [[nodiscard]] auto ShowPane(const ShowPaneIntent& intent,
+                                const WorkspaceGeometry& geometry,
                                 const SceneWorkspacePaneKeys& paneKeys) -> Result<void>;
-    [[nodiscard]] auto ResetWorkspace(const EditorResetWorkspaceIntent& intent,
-                                      const EditorWorkspaceGeometry& geometry,
+    [[nodiscard]] auto ResetWorkspace(const ResetWorkspaceLayoutIntent& intent,
+                                      const WorkspaceGeometry& geometry,
                                       const SceneWorkspacePaneKeys& paneKeys,
-                                      const EditorSceneWorkspaceLayoutMetrics& metrics)
+                                      const SceneWorkspaceLayoutMetrics& metrics)
         -> Result<void>;
-    [[nodiscard]] auto PressResize(const EditorPressWorkspaceResizeIntent& intent,
-                                   const EditorWorkspaceGeometry& geometry) -> Result<void>;
-    [[nodiscard]] auto MoveResize(const EditorMoveWorkspaceResizeIntent& intent) -> Result<void>;
-    [[nodiscard]] auto ReleaseResize(const EditorReleaseWorkspaceResizeIntent& intent)
+    [[nodiscard]] auto PressResize(const PressWorkspaceResizeIntent& intent,
+                                   const WorkspaceGeometry& geometry) -> Result<void>;
+    [[nodiscard]] auto MoveResize(const MoveWorkspaceResizeIntent& intent) -> Result<void>;
+    [[nodiscard]] auto ReleaseResize(const ReleaseWorkspaceResizeIntent& intent)
         -> Result<void>;
-    [[nodiscard]] auto PressPaneTab(const EditorPressPaneTabIntent& intent) -> Result<void>;
-    [[nodiscard]] auto MovePaneTab(const EditorMovePaneTabIntent& intent,
-                                   const EditorWorkspaceGeometry* geometry = nullptr)
+    [[nodiscard]] auto PressPaneTab(const PressPaneTabIntent& intent) -> Result<void>;
+    [[nodiscard]] auto MovePaneTab(const MovePaneTabIntent& intent,
+                                   const WorkspaceGeometry* geometry = nullptr)
         -> Result<void>;
-    [[nodiscard]] auto ReleasePaneTab(const EditorReleasePaneTabIntent& intent,
-                                      const EditorWorkspaceGeometry* geometry = nullptr)
+    [[nodiscard]] auto ReleasePaneTab(const ReleasePaneTabIntent& intent,
+                                      const WorkspaceGeometry* geometry = nullptr)
         -> Result<void>;
-    [[nodiscard]] auto PressBottomStripSpanGrip(const EditorPressBottomStripSpanGripIntent& intent)
+    [[nodiscard]] auto PressBottomStripSpanGrip(const PressBottomStripSpanGripIntent& intent)
         -> Result<void>;
-    [[nodiscard]] auto MoveBottomStripSpanGrip(const EditorMoveBottomStripSpanGripIntent& intent,
-                                               const EditorWorkspaceGeometry& geometry)
-        -> Result<void>;
-    [[nodiscard]] auto
-    ReleaseBottomStripSpanGrip(const EditorReleaseBottomStripSpanGripIntent& intent)
-        -> Result<void>;
-    [[nodiscard]] auto PressPaneGroupDrag(const EditorPressPaneGroupDragIntent& intent)
-        -> Result<void>;
-    [[nodiscard]] auto MovePaneGroupDrag(const EditorMovePaneGroupDragIntent& intent,
-                                         const EditorWorkspaceGeometry* geometry = nullptr)
-        -> Result<void>;
-    [[nodiscard]] auto ReleasePaneGroupDrag(const EditorReleasePaneGroupDragIntent& intent,
-                                            const EditorWorkspaceGeometry* geometry = nullptr)
-        -> Result<void>;
-    [[nodiscard]] auto CloseFloatingWindow(const EditorCloseFloatingWindowIntent& intent)
+    [[nodiscard]] auto MoveBottomStripSpanGrip(const MoveBottomStripSpanGripIntent& intent,
+                                               const WorkspaceGeometry& geometry)
         -> Result<void>;
     [[nodiscard]] auto
-    UpdateFloatingWindowPlacements(std::span<const EditorFloatingWindowPlacement> placements)
+    ReleaseBottomStripSpanGrip(const ReleaseBottomStripSpanGripIntent& intent)
+        -> Result<void>;
+    [[nodiscard]] auto PressPaneGroupDrag(const PressPaneGroupDragIntent& intent)
+        -> Result<void>;
+    [[nodiscard]] auto MovePaneGroupDrag(const MovePaneGroupDragIntent& intent,
+                                         const WorkspaceGeometry* geometry = nullptr)
+        -> Result<void>;
+    [[nodiscard]] auto ReleasePaneGroupDrag(const ReleasePaneGroupDragIntent& intent,
+                                            const WorkspaceGeometry* geometry = nullptr)
+        -> Result<void>;
+    [[nodiscard]] auto CloseFloatingWindow(const CloseFloatingWindowIntent& intent)
+        -> Result<void>;
+    [[nodiscard]] auto
+    UpdateFloatingWindowPlacements(std::span<const FloatingWindowPlacement> placements)
         -> Result<void>;
     void CancelWorkspaceGesture() noexcept;
-    [[nodiscard]] auto SetContextDeckExpanded(const EditorSetContextDeckExpandedIntent& intent,
-                                              const EditorWorkspaceGeometry& geometry)
+    [[nodiscard]] auto SetContextDeckExpanded(const SetContextDeckExpandedIntent& intent,
+                                              const WorkspaceGeometry& geometry)
         -> Result<void>;
-    [[nodiscard]] auto SetBottomStripCollapsed(const EditorSetBottomStripCollapsedIntent& intent,
-                                               const EditorWorkspaceGeometry& geometry)
+    [[nodiscard]] auto SetBottomStripCollapsed(const SetBottomStripCollapsedIntent& intent,
+                                               const WorkspaceGeometry& geometry)
         -> Result<void>;
 
-    [[nodiscard]] auto CreatePersistenceSnapshot() const -> EditorWorkspacePersistenceSnapshot;
+    [[nodiscard]] auto CreatePersistenceSnapshot() const -> WorkspacePersistenceSnapshot;
     [[nodiscard]] auto AcknowledgePersistenceWrite(std::uint64_t persistedRevision) -> Result<void>;
 
   private:
     struct PreparedPaneTabReorder {
-        EditorWorkspaceAcceptedState candidate;
+        WorkspaceAcceptedState candidate;
         std::size_t destinationIndex = 0;
     };
 
     struct PreparedPaneSplit {
-        EditorWorkspaceAcceptedState candidate;
+        WorkspaceAcceptedState candidate;
         SceneDockTarget target;
     };
 
     struct PreparedPaneInsert {
-        EditorWorkspaceAcceptedState candidate;
-        EditorWorkspaceNodeId destinationPaneGroup;
+        WorkspaceAcceptedState candidate;
+        WorkspaceNodeId destinationPaneGroup;
         std::size_t destinationIndex = 0;
     };
 
@@ -133,7 +133,7 @@ class EditorWorkspaceSession final {
         std::variant<PreparedPaneTabReorder, PreparedPaneInsert, PreparedPaneSplit>;
 
     struct PaneLeafDockGestureHit {
-        EditorWorkspaceNodeId paneGroup;
+        WorkspaceNodeId paneGroup;
     };
 
     struct ViewportDockGestureHit {};
@@ -141,22 +141,22 @@ class EditorWorkspaceSession final {
     using DockGestureHit = std::variant<PaneLeafDockGestureHit, ViewportDockGestureHit>;
 
     struct PaneTabGesture {
-        EditorPaneTabGestureFeedback feedback{};
-        EditorWorkspaceLogicalPoint pressPointer{};
+        PaneTabGestureFeedback feedback{};
+        WorkspaceLogicalPoint pressPointer{};
         float dragThreshold = 0.0F;
         std::uint64_t baseRevision = 0;
         std::optional<PreparedPaneAction> preparedAction{};
     };
 
     struct PreparedBottomStripCoverage {
-        EditorBottomStripCoverage coverage;
-        EditorWorkspaceAcceptedState candidate;
-        EditorWorkspaceDockPreviewGeometry preview;
+        BottomStripCoverage coverage;
+        WorkspaceAcceptedState candidate;
+        WorkspaceDockPreviewGeometry preview;
     };
 
     struct BottomStripSpanGesture {
-        EditorBottomStripSpanGestureFeedback feedback{};
-        EditorWorkspaceLogicalPoint pressPointer{};
+        BottomStripSpanGestureFeedback feedback{};
+        WorkspaceLogicalPoint pressPointer{};
         float dragThreshold = 0.0F;
         float holdDurationSeconds = 0.0F;
         std::uint64_t baseRevision = 0;
@@ -164,79 +164,79 @@ class EditorWorkspaceSession final {
     };
 
     struct PaneGroupDragGesture {
-        EditorPaneGroupDragGestureFeedback feedback{};
-        EditorWorkspaceLogicalPoint pressPointer{};
+        PaneGroupDragGestureFeedback feedback{};
+        WorkspaceLogicalPoint pressPointer{};
         float dragThreshold = 0.0F;
         std::uint64_t baseRevision = 0;
         std::optional<PreparedPaneAction> preparedAction{};
     };
 
     struct ResizeGesture {
-        EditorWorkspaceResizeFeedback feedback;
-        EditorWorkspaceAcceptedState baseAccepted;
-        EditorWorkspaceGeometry baseGeometry;
-        EditorWorkspaceLogicalPoint pressPointer;
-        EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum;
+        WorkspaceResizeFeedback feedback;
+        WorkspaceAcceptedState baseAccepted;
+        WorkspaceGeometry baseGeometry;
+        WorkspaceLogicalPoint pressPointer;
+        WorkspaceSizeTier sizeTier = WorkspaceSizeTier::UsableMinimum;
     };
 
     struct PaneDragProposal {
         std::optional<std::size_t> destinationIndex{};
-        std::optional<EditorWorkspaceNodeId> destinationPaneGroup{};
-        std::vector<EditorWorkspaceDockTargetGeometry> dockTargets{};
+        std::optional<WorkspaceNodeId> destinationPaneGroup{};
+        std::vector<WorkspaceDockTargetGeometry> dockTargets{};
         std::optional<SceneDockTarget> highlightedTarget{};
-        std::optional<EditorWorkspaceDockPreviewGeometry> preview{};
+        std::optional<WorkspaceDockPreviewGeometry> preview{};
         std::optional<PreparedPaneAction> preparedAction{};
     };
 
-    [[nodiscard]] auto ResolvePaneTabProposal(const EditorMovePaneTabIntent& intent,
-                                              const EditorWorkspaceGeometry* geometry,
+    [[nodiscard]] auto ResolvePaneTabProposal(const MovePaneTabIntent& intent,
+                                              const WorkspaceGeometry* geometry,
                                               const PaneTabGesture& gesture) const
         -> Result<PaneDragProposal>;
 
-    [[nodiscard]] auto ResolveHostDock(const EditorWorkspaceGeometry& geometry,
-                                       EditorWorkspaceNodeId sourceGroup,
-                                       std::span<const EditorPaneStableKey> movingPanes,
-                                       bool moveGroup, EditorWorkspaceLogicalPoint pointer) const
+    [[nodiscard]] auto ResolveHostDock(const WorkspaceGeometry& geometry,
+                                       WorkspaceNodeId sourceGroup,
+                                       std::span<const PaneStableKey> movingPanes,
+                                       bool moveGroup, WorkspaceLogicalPoint pointer) const
         -> Result<PaneDragProposal>;
 
     [[nodiscard]] auto
-    ResolvePaneDock(const EditorWorkspaceGeometry& geometry, EditorWorkspaceNodeId sourceGroup,
-                    std::span<const EditorPaneStableKey> movingPanes, bool moveGroup,
-                    EditorWorkspaceNodeId hoveredGroup, EditorWorkspaceLogicalPoint pointer) const
+    ResolvePaneDock(const WorkspaceGeometry& geometry, WorkspaceNodeId sourceGroup,
+                    std::span<const PaneStableKey> movingPanes, bool moveGroup,
+                    WorkspaceNodeId hoveredGroup, WorkspaceLogicalPoint pointer) const
         -> Result<PaneDragProposal>;
 
-    [[nodiscard]] auto PrepareBottomStripCoverage(EditorBottomStripCoverage coverage,
-                                                  const EditorWorkspaceGeometry& geometry) const
+    [[nodiscard]] auto PrepareBottomStripCoverage(BottomStripCoverage coverage,
+                                                  const WorkspaceGeometry& geometry) const
         -> Result<PreparedBottomStripCoverage>;
 
-    EditorWorkspaceSession(EditorWorkspaceAcceptedState accepted,
-                           const FrozenEditorPaneRegistry& paneRegistry);
+    WorkspaceSession(WorkspaceAcceptedState accepted,
+                           const FrozenPaneRegistry& paneRegistry);
 
-    [[nodiscard]] auto AcceptCandidate(EditorWorkspaceAcceptedState candidate) -> Result<void>;
-    [[nodiscard]] auto ApplyResizeCandidate(EditorWorkspaceAcceptedState candidate) -> Result<void>;
-    [[nodiscard]] auto ResolvePaneGroupProposal(const EditorMovePaneGroupDragIntent& intent,
-                                                const EditorWorkspaceGeometry* geometry,
+    [[nodiscard]] auto AcceptCandidate(WorkspaceAcceptedState candidate) -> Result<void>;
+    [[nodiscard]] auto ApplyResizeCandidate(WorkspaceAcceptedState candidate) -> Result<void>;
+    [[nodiscard]] auto ResolvePaneGroupProposal(const MovePaneGroupDragIntent& intent,
+                                                const WorkspaceGeometry* geometry,
                                                 const PaneGroupDragGesture& gesture) const
         -> Result<PaneDragProposal>;
 
     [[nodiscard]] auto DetachPaneTab(const PaneTabGesture& gesture,
-                                     EditorWorkspaceLogicalPoint pointer,
-                                     const EditorWorkspaceGeometry& geometry) -> Result<void>;
+                                     WorkspaceLogicalPoint pointer,
+                                     const WorkspaceGeometry& geometry) -> Result<void>;
     [[nodiscard]] auto DetachPaneGroup(const PaneGroupDragGesture& gesture,
-                                       EditorWorkspaceLogicalPoint pointer,
-                                       const EditorWorkspaceGeometry& geometry) -> Result<void>;
-    [[nodiscard]] auto AllocateFloatingWindowId() -> Result<EditorFloatingWindowId>;
+                                       WorkspaceLogicalPoint pointer,
+                                       const WorkspaceGeometry& geometry) -> Result<void>;
+    [[nodiscard]] auto AllocateFloatingWindowId() -> Result<FloatingWindowId>;
 
-    [[nodiscard]] static auto ResolveDockGestureHit(const EditorWorkspaceLayout& layout,
-                                                    const EditorWorkspaceGeometry& geometry,
-                                                    EditorWorkspaceLogicalPoint pointer,
-                                                    EditorWorkspaceHostId pointerHost,
-                                                    const FrozenEditorPaneRegistry& paneRegistry,
-                                                    EditorPaneCategory movingCategory)
+    [[nodiscard]] static auto ResolveDockGestureHit(const WorkspaceLayout& layout,
+                                                    const WorkspaceGeometry& geometry,
+                                                    WorkspaceLogicalPoint pointer,
+                                                    WorkspaceHostId pointerHost,
+                                                    const FrozenPaneRegistry& paneRegistry,
+                                                    PaneCategory movingCategory)
         -> Result<std::optional<DockGestureHit>>;
 
-    const FrozenEditorPaneRegistry* paneRegistry_ = nullptr;
-    EditorWorkspaceAcceptedState accepted_;
+    const FrozenPaneRegistry* paneRegistry_ = nullptr;
+    WorkspaceAcceptedState accepted_;
     std::variant<std::monostate, PaneTabGesture, BottomStripSpanGesture, PaneGroupDragGesture,
                  ResizeGesture>
         gesture_;

@@ -9,17 +9,17 @@ namespace duct::dgui {
 
 /// Host-local opaque docking state. The product may persist this value, but
 /// only DGUI may inspect or synthesize nativePayload.
-struct DguiScopedDockLayoutBlob {
+struct ScopedDockLayoutBlob {
     static constexpr std::uint32_t kSchemaVersion = 1;
 
     std::uint32_t schemaVersion = kSchemaVersion;
     std::string hostStableId;
     std::string nativePayload;
 
-    auto operator==(const DguiScopedDockLayoutBlob&) const noexcept -> bool = default;
+    auto operator==(const ScopedDockLayoutBlob&) const noexcept -> bool = default;
 };
 
-[[nodiscard]] auto ValidateDguiScopedDockLayoutBlob(const DguiScopedDockLayoutBlob& blob)
+[[nodiscard]] auto ValidateScopedDockLayoutBlob(const ScopedDockLayoutBlob& blob)
     -> Result<void>;
 
 } // namespace duct::dgui

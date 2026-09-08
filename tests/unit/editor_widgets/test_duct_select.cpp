@@ -30,7 +30,7 @@ constexpr auto MakeGeneratedTestAtlases() {
 }
 
 inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
-inline constexpr std::array<duct::editor_widgets::DuctSelectOptionDesc, 2> kOptions{{
+inline constexpr std::array<duct::editor_widgets::SelectOptionDesc, 2> kOptions{{
     {.id = {.value = "debug"}, .label = "Debug"},
     {.id = {.value = "release"}, .label = "Release"},
 }};
@@ -75,7 +75,7 @@ struct SelectFixture {
     }
 };
 
-[[nodiscard]] auto MakeDesc() -> duct::editor_widgets::DuctSelectDesc {
+[[nodiscard]] auto MakeDesc() -> duct::editor_widgets::SelectDesc {
     return {
         .id = {.value = "test.ordinary_select"},
         .rect = {.min = {.x = 20.0F, .y = 30.0F}, .max = {.x = 180.0F, .y = 62.0F}},
@@ -84,29 +84,29 @@ struct SelectFixture {
     };
 }
 
-[[nodiscard]] auto DrawSelect(duct::dgui::DguiRuntime& runtime, SelectFixture& fixture,
-                              const duct::editor_widgets::DuctSelectDesc& desc)
-    -> duct::Result<duct::editor_widgets::DuctSelectResult> {
+[[nodiscard]] auto DrawSelect(duct::dgui::Runtime& runtime, SelectFixture& fixture,
+                              const duct::editor_widgets::SelectDesc& desc)
+    -> duct::Result<duct::editor_widgets::SelectResult> {
     duct::dgui::test::ImGuiWindowScope window{"ordinary select", 320.0F, 220.0F};
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     if (frameResult.IsErr()) {
-        return duct::Result<duct::editor_widgets::DuctSelectResult>::Err(
+        return duct::Result<duct::editor_widgets::SelectResult>::Err(
             std::move(frameResult).TakeError());
     }
     auto frame = std::move(frameResult).Unwrap();
-    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    auto canvasResult = duct::dgui::Canvas::Create(frame);
     if (canvasResult.IsErr()) {
-        return duct::Result<duct::editor_widgets::DuctSelectResult>::Err(
+        return duct::Result<duct::editor_widgets::SelectResult>::Err(
             std::move(canvasResult).TakeError());
     }
     auto canvas = std::move(canvasResult).Unwrap();
-    auto result = duct::editor_widgets::DuctSelect(frame.Context(), canvas, desc);
+    auto result = duct::editor_widgets::Select(frame.Context(), canvas, desc);
     auto ended = frame.End();
     if (result.IsErr()) {
         return result;
     }
     if (ended.IsErr()) {
-        return duct::Result<duct::editor_widgets::DuctSelectResult>::Err(
+        return duct::Result<duct::editor_widgets::SelectResult>::Err(
             std::move(ended).TakeError());
     }
     return result;
@@ -127,23 +127,23 @@ struct SelectFixture {
 } // namespace
 
 TEST(DuctSelect, RejectsInvalidStaticContractsBeforeDrawing) {
-    duct::dgui::DguiCanvas inactiveCanvas;
-    const duct::dgui::DguiFrame inactiveFrame;
+    duct::dgui::Canvas inactiveCanvas;
+    const duct::dgui::Frame inactiveFrame;
     const auto& inactiveContext = inactiveFrame.Context();
 
     auto empty = MakeDesc();
     empty.options = {};
-    auto emptyResult = duct::editor_widgets::DuctSelect(inactiveContext, inactiveCanvas, empty);
+    auto emptyResult = duct::editor_widgets::Select(inactiveContext, inactiveCanvas, empty);
     ASSERT_TRUE(emptyResult.IsErr());
     EXPECT_EQ(emptyResult.GetError().Code(), duct::ErrorCode::InvalidData);
 
     auto missing = MakeDesc();
     missing.selectedOption = {.value = "missing"};
-    auto missingResult = duct::editor_widgets::DuctSelect(inactiveContext, inactiveCanvas, missing);
+    auto missingResult = duct::editor_widgets::Select(inactiveContext, inactiveCanvas, missing);
     ASSERT_TRUE(missingResult.IsErr());
     EXPECT_EQ(missingResult.GetError().Code(), duct::ErrorCode::InvalidData);
 
-    constexpr std::array<duct::editor_widgets::DuctSelectOptionDesc, 2> duplicates{{
+    constexpr std::array<duct::editor_widgets::SelectOptionDesc, 2> duplicates{{
         {.id = {.value = "same"}, .label = "First"},
         {.id = {.value = "same"}, .label = "Second"},
     }};
@@ -151,7 +151,7 @@ TEST(DuctSelect, RejectsInvalidStaticContractsBeforeDrawing) {
     duplicate.options = duplicates;
     duplicate.selectedOption = {.value = "same"};
     auto duplicateResult =
-        duct::editor_widgets::DuctSelect(inactiveContext, inactiveCanvas, duplicate);
+        duct::editor_widgets::Select(inactiveContext, inactiveCanvas, duplicate);
     ASSERT_TRUE(duplicateResult.IsErr());
     EXPECT_EQ(duplicateResult.GetError().Code(), duct::ErrorCode::InvalidData);
 }
@@ -159,7 +159,7 @@ TEST(DuctSelect, RejectsInvalidStaticContractsBeforeDrawing) {
 TEST(DuctSelect, TriggerOpensPopupWithoutCyclingSelection) {
     duct::dgui::test::ImGuiContextGuard guard(320.0F, 220.0F);
     SelectFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     const auto desc = MakeDesc();
 
     ASSERT_TRUE(DrawSelect(runtime, fixture, desc).IsOk());
@@ -178,7 +178,7 @@ TEST(DuctSelect, TriggerOpensPopupWithoutCyclingSelection) {
 TEST(DuctSelect, OptionCommitsBorrowedIdentityExactlyOnce) {
     duct::dgui::test::ImGuiContextGuard guard(320.0F, 220.0F);
     SelectFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     const auto desc = MakeDesc();
 
     ASSERT_TRUE(DrawSelect(runtime, fixture, desc).IsOk());
@@ -230,7 +230,7 @@ TEST(DuctSelect, OptionCommitsBorrowedIdentityExactlyOnce) {
 TEST(DuctSelect, OpenTriggerClosesPopupWithoutCommitting) {
     duct::dgui::test::ImGuiContextGuard guard(320.0F, 220.0F);
     SelectFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     const auto desc = MakeDesc();
 
     ASSERT_TRUE(DrawSelect(runtime, fixture, desc).IsOk());
@@ -259,7 +259,7 @@ TEST(DuctSelect, OpenTriggerClosesPopupWithoutCommitting) {
 TEST(DuctSelect, DisabledTriggerNeverOpensOrCommits) {
     duct::dgui::test::ImGuiContextGuard guard(320.0F, 220.0F);
     SelectFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     auto desc = MakeDesc();
     desc.disabled = true;
 

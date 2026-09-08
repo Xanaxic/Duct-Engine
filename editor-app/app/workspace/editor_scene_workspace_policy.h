@@ -18,7 +18,7 @@ enum class SceneDockPlacement : std::uint8_t {
 };
 
 struct SceneDockPaneTarget {
-    EditorWorkspaceNodeId paneGroup;
+    WorkspaceNodeId paneGroup;
     SceneDockPlacement placement = SceneDockPlacement::Tab;
 
     friend auto operator==(const SceneDockPaneTarget&, const SceneDockPaneTarget&)
@@ -61,7 +61,7 @@ using SceneDockTarget = std::variant<SceneDockPaneTarget, SceneDockEdgeTarget>;
 }
 
 [[nodiscard]] inline auto DockOuterRoot(SceneWorkspaceAnchors& anchors, SceneDockEdge edge) noexcept
-    -> std::optional<EditorWorkspaceNodeId>* {
+    -> std::optional<WorkspaceNodeId>* {
     switch (edge) {
     case SceneDockEdge::Left:
         return &anchors.leftSideRoot;
@@ -75,7 +75,7 @@ using SceneDockTarget = std::variant<SceneDockPaneTarget, SceneDockEdgeTarget>;
 
 [[nodiscard]] inline auto DockOuterRoot(const SceneWorkspaceAnchors& anchors,
                                         SceneDockEdge edge) noexcept
-    -> const std::optional<EditorWorkspaceNodeId>* {
+    -> const std::optional<WorkspaceNodeId>* {
     switch (edge) {
     case SceneDockEdge::Left:
         return &anchors.leftSideRoot;
@@ -121,18 +121,18 @@ using SceneDockTarget = std::variant<SceneDockPaneTarget, SceneDockEdgeTarget>;
 }
 
 struct SceneDockPolicyProposal {
-    std::span<const EditorPaneStableKey> movingPanes;
+    std::span<const PaneStableKey> movingPanes;
     SceneDockTarget target;
 };
 
-[[nodiscard]] auto ValidateSceneWorkspacePolicy(const EditorWorkspaceLayout& candidate,
+[[nodiscard]] auto ValidateSceneWorkspacePolicy(const WorkspaceLayout& candidate,
                                                 const SceneWorkspaceAnchors& anchors,
-                                                const FrozenEditorPaneRegistry& paneRegistry)
+                                                const FrozenPaneRegistry& paneRegistry)
     -> Result<void>;
 
-[[nodiscard]] auto EvaluateSceneDockPolicy(const EditorWorkspaceLayout& candidate,
+[[nodiscard]] auto EvaluateSceneDockPolicy(const WorkspaceLayout& candidate,
                                            const SceneWorkspaceAnchors& anchors,
-                                           const FrozenEditorPaneRegistry& paneRegistry,
+                                           const FrozenPaneRegistry& paneRegistry,
                                            const SceneDockPolicyProposal& proposal)
     -> Result<SceneDockAvailability>;
 

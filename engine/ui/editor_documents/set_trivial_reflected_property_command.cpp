@@ -349,7 +349,7 @@ auto SetTrivialReflectedPropertyCommand::Create(scene::SceneWorld& sceneWorld,
             std::move(oldValue).Unwrap(), std::move(capturedNewValue).Unwrap()));
 }
 
-auto SetTrivialReflectedPropertyCommand::Apply(editor_framework::IEditorCommandContext& ctx)
+auto SetTrivialReflectedPropertyCommand::Apply(editor_framework::ICommandContext& ctx)
     -> Result<void> {
     auto* sceneCtx = dynamic_cast<SceneCommandContext*>(&ctx);
     if (sceneCtx == nullptr) {
@@ -368,7 +368,7 @@ auto SetTrivialReflectedPropertyCommand::Apply(editor_framework::IEditorCommandC
                             mutableInstance.entity, componentTypeHash_);
 }
 
-auto SetTrivialReflectedPropertyCommand::Revert(editor_framework::IEditorCommandContext& ctx)
+auto SetTrivialReflectedPropertyCommand::Revert(editor_framework::ICommandContext& ctx)
     -> Result<void> {
     auto* sceneCtx = dynamic_cast<SceneCommandContext*>(&ctx);
     if (sceneCtx == nullptr) {
@@ -387,7 +387,7 @@ auto SetTrivialReflectedPropertyCommand::Revert(editor_framework::IEditorCommand
                             mutableInstance.entity, componentTypeHash_);
 }
 
-auto SetTrivialReflectedPropertyCommand::MergeWith(const editor_framework::IEditorCommand& other)
+auto SetTrivialReflectedPropertyCommand::MergeWith(const editor_framework::ICommand& other)
     -> bool {
     const auto* rhs = dynamic_cast<const SetTrivialReflectedPropertyCommand*>(&other);
     if (rhs == nullptr) {

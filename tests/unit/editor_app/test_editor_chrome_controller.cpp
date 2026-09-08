@@ -42,22 +42,22 @@ namespace {
 }
 
 TEST(EditorChromeController, BuildsCustomChromeHitTestSnapshot) {
-    duct::editor::EditorChromeController controller;
-    duct::editor_widgets::DuctWindowChromeButtonStripResult strip{
+    duct::editor::ChromeController controller;
+    duct::editor_widgets::WindowChromeButtonStripResult strip{
         .titleBarRect =
-            duct::editor_widgets::DuctWindowChromeRect{
+            duct::editor_widgets::WindowChromeRect{
                 .x = 0.0F, .y = 0.0F, .width = 1280.0F, .height = 32.0F},
         .buttonStripRect =
-            duct::editor_widgets::DuctWindowChromeRect{
+            duct::editor_widgets::WindowChromeRect{
                 .x = 1142.0F, .y = 0.0F, .width = 138.0F, .height = 32.0F},
         .minimizeButtonRect =
-            duct::editor_widgets::DuctWindowChromeRect{
+            duct::editor_widgets::WindowChromeRect{
                 .x = 1142.0F, .y = 0.0F, .width = 46.0F, .height = 32.0F},
         .maximizeButtonRect =
-            duct::editor_widgets::DuctWindowChromeRect{
+            duct::editor_widgets::WindowChromeRect{
                 .x = 1188.0F, .y = 0.0F, .width = 46.0F, .height = 32.0F},
         .closeButtonRect =
-            duct::editor_widgets::DuctWindowChromeRect{
+            duct::editor_widgets::WindowChromeRect{
                 .x = 1234.0F, .y = 0.0F, .width = 46.0F, .height = 32.0F},
     };
 
@@ -115,30 +115,30 @@ TEST(ProjectManagerChrome, ExecutesMaximizeOnlyWhenClientOwnsTheAction) {
 }
 
 TEST(EditorChromeController, BuildsCustomChromeHitTestSnapshotFromLayoutTokens) {
-    duct::editor::EditorChromeController controller;
+    duct::editor::ChromeController controller;
     ASSERT_TRUE(controller
-                    .SetLayoutTokens(duct::editor::EditorChromeLayoutTokens{
+                    .SetLayoutTokens(duct::editor::ChromeLayoutTokens{
                         .titleBarHeight = 40,
                         .resizeBorder = 8,
                         .buttonWidth = 50,
                         .dragWidth = 180,
                     })
                     .IsOk());
-    duct::editor_widgets::DuctWindowChromeButtonStripResult strip{
+    duct::editor_widgets::WindowChromeButtonStripResult strip{
         .titleBarRect =
-            duct::editor_widgets::DuctWindowChromeRect{
+            duct::editor_widgets::WindowChromeRect{
                 .x = 0.0F, .y = 0.0F, .width = 1024.0F, .height = 40.0F},
         .buttonStripRect =
-            duct::editor_widgets::DuctWindowChromeRect{
+            duct::editor_widgets::WindowChromeRect{
                 .x = 874.0F, .y = 0.0F, .width = 150.0F, .height = 40.0F},
         .minimizeButtonRect =
-            duct::editor_widgets::DuctWindowChromeRect{
+            duct::editor_widgets::WindowChromeRect{
                 .x = 874.0F, .y = 0.0F, .width = 50.0F, .height = 40.0F},
         .maximizeButtonRect =
-            duct::editor_widgets::DuctWindowChromeRect{
+            duct::editor_widgets::WindowChromeRect{
                 .x = 924.0F, .y = 0.0F, .width = 50.0F, .height = 40.0F},
         .closeButtonRect =
-            duct::editor_widgets::DuctWindowChromeRect{
+            duct::editor_widgets::WindowChromeRect{
                 .x = 974.0F, .y = 0.0F, .width = 50.0F, .height = 40.0F},
     };
 
@@ -164,30 +164,30 @@ TEST(EditorChromeController, BuildsCustomChromeHitTestSnapshotFromLayoutTokens) 
 }
 
 TEST(EditorChromeController, ClampsCaptionHitTestToButtonStrip) {
-    duct::editor::EditorChromeController controller;
+    duct::editor::ChromeController controller;
     ASSERT_TRUE(controller
-                    .SetLayoutTokens(duct::editor::EditorChromeLayoutTokens{
+                    .SetLayoutTokens(duct::editor::ChromeLayoutTokens{
                         .titleBarHeight = 32,
                         .resizeBorder = 6,
                         .buttonWidth = 46,
                         .dragWidth = 2000,
                     })
                     .IsOk());
-    duct::editor_widgets::DuctWindowChromeButtonStripResult strip{
+    duct::editor_widgets::WindowChromeButtonStripResult strip{
         .titleBarRect =
-            duct::editor_widgets::DuctWindowChromeRect{
+            duct::editor_widgets::WindowChromeRect{
                 .x = 0.0F, .y = 0.0F, .width = 1280.0F, .height = 32.0F},
         .buttonStripRect =
-            duct::editor_widgets::DuctWindowChromeRect{
+            duct::editor_widgets::WindowChromeRect{
                 .x = 1142.0F, .y = 0.0F, .width = 138.0F, .height = 32.0F},
         .minimizeButtonRect =
-            duct::editor_widgets::DuctWindowChromeRect{
+            duct::editor_widgets::WindowChromeRect{
                 .x = 1142.0F, .y = 0.0F, .width = 46.0F, .height = 32.0F},
         .maximizeButtonRect =
-            duct::editor_widgets::DuctWindowChromeRect{
+            duct::editor_widgets::WindowChromeRect{
                 .x = 1188.0F, .y = 0.0F, .width = 46.0F, .height = 32.0F},
         .closeButtonRect =
-            duct::editor_widgets::DuctWindowChromeRect{
+            duct::editor_widgets::WindowChromeRect{
                 .x = 1234.0F, .y = 0.0F, .width = 46.0F, .height = 32.0F},
     };
 
@@ -207,9 +207,9 @@ TEST(EditorChromeController, ClampsCaptionHitTestToButtonStrip) {
 }
 
 TEST(EditorChromeController, RejectsInvalidLayoutTokens) {
-    duct::editor::EditorChromeController controller;
+    duct::editor::ChromeController controller;
 
-    auto result = controller.SetLayoutTokens(duct::editor::EditorChromeLayoutTokens{
+    auto result = controller.SetLayoutTokens(duct::editor::ChromeLayoutTokens{
         .titleBarHeight = 0,
         .resizeBorder = 8,
         .buttonWidth = 50,
@@ -221,7 +221,7 @@ TEST(EditorChromeController, RejectsInvalidLayoutTokens) {
 }
 
 TEST(EditorChromeController, KeepsIndependentChromeStateForEveryManagedWindow) {
-    duct::editor::EditorChromeController controller;
+    duct::editor::ChromeController controller;
     const duct::platform::WindowId primary{.index = 1, .generation = 4};
     const duct::platform::WindowId auxiliary{.index = 2, .generation = 4};
 
@@ -261,22 +261,22 @@ TEST(EditorChromeController, KeepsIndependentChromeStateForEveryManagedWindow) {
 }
 
 TEST(EditorChromeController, RejectsInvalidHitTestStripSnapshot) {
-    duct::editor::EditorChromeController controller;
-    duct::editor_widgets::DuctWindowChromeButtonStripResult strip{
+    duct::editor::ChromeController controller;
+    duct::editor_widgets::WindowChromeButtonStripResult strip{
         .titleBarRect =
-            duct::editor_widgets::DuctWindowChromeRect{
+            duct::editor_widgets::WindowChromeRect{
                 .x = 0.0F, .y = 0.0F, .width = 1280.0F, .height = 32.0F},
         .buttonStripRect =
-            duct::editor_widgets::DuctWindowChromeRect{
+            duct::editor_widgets::WindowChromeRect{
                 .x = 1240.0F, .y = 0.0F, .width = -40.0F, .height = 32.0F},
         .minimizeButtonRect =
-            duct::editor_widgets::DuctWindowChromeRect{
+            duct::editor_widgets::WindowChromeRect{
                 .x = 1240.0F, .y = 0.0F, .width = 0.0F, .height = 32.0F},
         .maximizeButtonRect =
-            duct::editor_widgets::DuctWindowChromeRect{
+            duct::editor_widgets::WindowChromeRect{
                 .x = 1240.0F, .y = 0.0F, .width = 20.0F, .height = 32.0F},
         .closeButtonRect =
-            duct::editor_widgets::DuctWindowChromeRect{
+            duct::editor_widgets::WindowChromeRect{
                 .x = 1260.0F, .y = 0.0F, .width = 20.0F, .height = 32.0F},
     };
 
@@ -287,22 +287,22 @@ TEST(EditorChromeController, RejectsInvalidHitTestStripSnapshot) {
 }
 
 TEST(EditorChromeController, RejectsTooNarrowHitTestWindow) {
-    duct::editor::EditorChromeController controller;
-    duct::editor_widgets::DuctWindowChromeButtonStripResult strip{
+    duct::editor::ChromeController controller;
+    duct::editor_widgets::WindowChromeButtonStripResult strip{
         .titleBarRect =
-            duct::editor_widgets::DuctWindowChromeRect{
+            duct::editor_widgets::WindowChromeRect{
                 .x = 0.0F, .y = 0.0F, .width = 2.0F, .height = 32.0F},
         .buttonStripRect =
-            duct::editor_widgets::DuctWindowChromeRect{
+            duct::editor_widgets::WindowChromeRect{
                 .x = 0.0F, .y = 0.0F, .width = 2.0F, .height = 32.0F},
         .minimizeButtonRect =
-            duct::editor_widgets::DuctWindowChromeRect{
+            duct::editor_widgets::WindowChromeRect{
                 .x = 0.0F, .y = 0.0F, .width = 0.66F, .height = 32.0F},
         .maximizeButtonRect =
-            duct::editor_widgets::DuctWindowChromeRect{
+            duct::editor_widgets::WindowChromeRect{
                 .x = 0.66F, .y = 0.0F, .width = 0.67F, .height = 32.0F},
         .closeButtonRect =
-            duct::editor_widgets::DuctWindowChromeRect{
+            duct::editor_widgets::WindowChromeRect{
                 .x = 1.33F, .y = 0.0F, .width = 0.67F, .height = 32.0F},
     };
 
@@ -313,8 +313,8 @@ TEST(EditorChromeController, RejectsTooNarrowHitTestWindow) {
 }
 
 TEST(EditorChromeController, WindowChromeButtonStripRejectsInvalidWidth) {
-    auto result = duct::editor_widgets::DuctWindowChromeButtonStrip(
-        duct::editor_widgets::DuctWindowChromeButtonStripDesc{
+    auto result = duct::editor_widgets::WindowChromeButtonStrip(
+        duct::editor_widgets::WindowChromeButtonStripDesc{
             .logicalWidth = 0,
         });
 
@@ -323,11 +323,11 @@ TEST(EditorChromeController, WindowChromeButtonStripRejectsInvalidWidth) {
 }
 
 TEST(EditorChromeController, BuildsManagedHitTestForCriticalChromeWidth) {
-    duct::editor::EditorChromeController controller;
-    auto layout = duct::editor_widgets::BuildDuctToolWindowChromeLayout({
+    duct::editor::ChromeController controller;
+    auto layout = duct::editor_widgets::BuildToolWindowChromeLayout({
         .logicalWidth = 100,
-        .titleBarHeight = duct::editor_widgets::kDuctToolWindowChromeHeight,
-        .buttonWidth = duct::editor_widgets::kDuctToolWindowControlWidth,
+        .titleBarHeight = duct::editor_widgets::kToolWindowChromeHeight,
+        .buttonWidth = duct::editor_widgets::kToolWindowControlWidth,
     });
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
 

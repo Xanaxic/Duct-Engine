@@ -179,13 +179,13 @@ TEST(ProjectManagerSurfaceRoute, ProjectsOwnListScrollbarVisualTarget) {
 }
 
 TEST(ProjectManagerSurfaceRoute, ChromeVisualTargetsFollowSubmittedHitTestSemantics) {
-    EditorChromeController controller;
+    ChromeController controller;
     auto tokens = controller.LayoutTokens();
     tokens.titleBarHeight = 64;
     tokens.buttonWidth = 46;
     ASSERT_TRUE(controller.SetLayoutTokens(tokens).IsOk());
-    auto strip = duct::editor_widgets::DuctWindowChromeButtonStrip(
-        duct::editor_widgets::DuctWindowChromeButtonStripDesc{
+    auto strip = duct::editor_widgets::WindowChromeButtonStrip(
+        duct::editor_widgets::WindowChromeButtonStripDesc{
             .logicalWidth = 1360,
             .titleBarHeight = tokens.titleBarHeight,
             .buttonWidth = tokens.buttonWidth,
@@ -379,7 +379,7 @@ TEST(ProjectManagerSurfaceRoute, FinalizedEmptyActionFrameCommitsExactlyOnce) {
                                                           launchSink, std::nullopt)
                      .Unwrap();
     duct::app::EngineContext engine;
-    EditorSettingsSession settings;
+    SettingsSession settings;
 
     ASSERT_TRUE(route.BeginActionFrame().IsOk());
     ASSERT_TRUE(route.FinalizeActionFrame().IsOk());
@@ -394,7 +394,7 @@ TEST(ProjectManagerSurfaceRoute, AbortedActionFrameCannotCommit) {
                                                           launchSink, std::nullopt)
                      .Unwrap();
     duct::app::EngineContext engine;
-    EditorSettingsSession settings;
+    SettingsSession settings;
 
     ASSERT_TRUE(route.BeginActionFrame().IsOk());
     ASSERT_TRUE(route.AbortActionFrame().IsOk());

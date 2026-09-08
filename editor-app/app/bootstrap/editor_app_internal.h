@@ -8,6 +8,6 @@ namespace duct::editor::detail {
 // when a two-phase abort request is pending; otherwise a managed startup must already be terminal.
 [[nodiscard]] auto ResolveSuccessfulEditorRunOutcome(
     const std::shared_ptr<app::StartupTransaction>& startupTransaction)
-    -> Result<EditorWorkspaceRunOutcome>;
+    -> Result<WorkspaceRunOutcome>;
 
 } // namespace duct::editor::detail

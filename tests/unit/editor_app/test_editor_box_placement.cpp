@@ -26,16 +26,16 @@
 namespace duct::editor {
 namespace {
 
-class SceneEditDocument final : public editor_framework::IEditorDocument {
+class SceneEditDocument final : public editor_framework::IDocument {
   public:
     explicit SceneEditDocument(scene::SceneWorld& world) : context_(world) {}
 
-    [[nodiscard]] auto Id() const noexcept -> editor_framework::EditorDocumentId override {
-        return editor_framework::EditorDocumentId::FromTransient(
-            editor_framework::EditorDocumentType::Scene, 1);
+    [[nodiscard]] auto Id() const noexcept -> editor_framework::DocumentId override {
+        return editor_framework::DocumentId::FromTransient(
+            editor_framework::DocumentType::Scene, 1);
     }
-    [[nodiscard]] auto Type() const noexcept -> editor_framework::EditorDocumentType override {
-        return editor_framework::EditorDocumentType::Scene;
+    [[nodiscard]] auto Type() const noexcept -> editor_framework::DocumentType override {
+        return editor_framework::DocumentType::Scene;
     }
     [[nodiscard]] auto DisplayName() const noexcept -> std::string_view override { return "Scene"; }
     [[nodiscard]] auto SourcePath() const noexcept
@@ -44,28 +44,28 @@ class SceneEditDocument final : public editor_framework::IEditorDocument {
     }
     [[nodiscard]] auto Save() -> Result<void> override { return Result<void>::Ok(); }
     [[nodiscard]] auto IsDirty() const noexcept -> bool override { return commandStack_.IsDirty(); }
-    [[nodiscard]] auto CommandStack() noexcept -> editor_framework::EditorCommandStack& override {
+    [[nodiscard]] auto CommandStack() noexcept -> editor_framework::CommandStack& override {
         return commandStack_;
     }
     [[nodiscard]] auto CommandContext() noexcept
-        -> editor_framework::IEditorCommandContext& override {
+        -> editor_framework::ICommandContext& override {
         return context_;
     }
 
   private:
     editor_documents::SceneCommandContext context_;
-    editor_framework::EditorCommandStack commandStack_{};
+    editor_framework::CommandStack commandStack_{};
 };
 
 struct BoxPlacementHarness {
     ecs::World world{};
     scene::SceneWorld sceneWorld{world};
     editor_framework::EditContext editContext{};
-    EditorSceneInteractionSession interaction{};
-    EditorSelectionController selection{};
-    EditorSceneEditCoordinator coordinator{editContext, interaction, selection};
+    SceneInteractionSession interaction{};
+    SelectionController selection{};
+    SceneEditCoordinator coordinator{editContext, interaction, selection};
     SceneEditDocument document{sceneWorld};
-    EditorToolManager tools{};
+    ToolManager tools{};
 
     BoxPlacementHarness() {
         editContext.sceneWorld = &sceneWorld;
@@ -81,13 +81,13 @@ struct BoxPlacementHarness {
 
 TEST(EditorSceneEditingClosure, RepeatedBoxPlacementUsesAFreshEntityId) {
     BoxPlacementHarness harness;
-    ASSERT_TRUE(harness.coordinator.RequestTool(EditorToolId::Create).IsOk());
+    ASSERT_TRUE(harness.coordinator.RequestTool(ToolId::Create).IsOk());
     EXPECT_EQ(harness.tools.ActiveToolName(), "create");
 
     std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> ids;
     for (int index = 0; index < 10; ++index) {
         ASSERT_TRUE(harness.coordinator
-                        .PlaceBox(EditorBoxPlacementRequest{
+                        .PlaceBox(BoxPlacementRequest{
                             .worldPosition = {static_cast<float>(index), 0.0F, 0.0F}})
                         .IsOk());
         ASSERT_TRUE(harness.editContext.selection.primary.has_value());
@@ -106,12 +106,12 @@ TEST(EditorSceneEditingClosure, RepeatedBoxPlacementUsesAFreshEntityId) {
 
 TEST(EditorBoxPlacement, UndoReconcilesSelectionAndRedoDoesNotStealIt) {
     BoxPlacementHarness harness;
-    ASSERT_TRUE(harness.coordinator.RequestTool(EditorToolId::Create).IsOk());
-    ASSERT_TRUE(harness.coordinator.PlaceBox(EditorBoxPlacementRequest{.worldPosition = {1.0F, 0.0F, 0.0F}})
+    ASSERT_TRUE(harness.coordinator.RequestTool(ToolId::Create).IsOk());
+    ASSERT_TRUE(harness.coordinator.PlaceBox(BoxPlacementRequest{.worldPosition = {1.0F, 0.0F, 0.0F}})
                     .IsOk());
     const auto firstId =
         *harness.sceneWorld.GetSceneId(*harness.editContext.selection.primary);
-    ASSERT_TRUE(harness.coordinator.PlaceBox(EditorBoxPlacementRequest{.worldPosition = {2.0F, 0.0F, 0.0F}})
+    ASSERT_TRUE(harness.coordinator.PlaceBox(BoxPlacementRequest{.worldPosition = {2.0F, 0.0F, 0.0F}})
                     .IsOk());
     const auto secondId =
         *harness.sceneWorld.GetSceneId(*harness.editContext.selection.primary);
@@ -122,8 +122,8 @@ TEST(EditorBoxPlacement, UndoReconcilesSelectionAndRedoDoesNotStealIt) {
     EXPECT_FALSE(harness.editContext.selection.HasSelection());
 
     ASSERT_TRUE(harness.coordinator
-                    .RequestSelection(EditorSelectionRequest{
-                        .source = EditorSelectionSource::Hierarchy,
+                    .RequestSelection(SelectionRequest{
+                        .source = SelectionSource::Hierarchy,
                         .target = firstId,
                     })
                     .IsOk());
@@ -137,8 +137,8 @@ TEST(EditorBoxPlacement, UndoReconcilesSelectionAndRedoDoesNotStealIt) {
 
 TEST(EditorBoxPlacement, PlaceBoxDoesNotReadContextDeckExpanded) {
     BoxPlacementHarness harness;
-    ASSERT_TRUE(harness.coordinator.RequestTool(EditorToolId::Create).IsOk());
-    ASSERT_TRUE(harness.coordinator.PlaceBox(EditorBoxPlacementRequest{.worldPosition = {0.0F, 0.0F, 0.0F}})
+    ASSERT_TRUE(harness.coordinator.RequestTool(ToolId::Create).IsOk());
+    ASSERT_TRUE(harness.coordinator.PlaceBox(BoxPlacementRequest{.worldPosition = {0.0F, 0.0F, 0.0F}})
                     .IsOk());
     EXPECT_EQ(harness.sceneWorld.GetSceneEntityCount(), 1U);
     EXPECT_EQ(harness.tools.ActiveToolName(), "create");

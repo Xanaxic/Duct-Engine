@@ -12,18 +12,18 @@
 #include <vector>
 
 namespace duct::dgui {
-class DguiFrame;
+class Frame;
 }
 
 namespace duct::editor {
 
-enum class EditorBuildConfiguration : std::uint8_t {
+enum class BuildConfiguration : std::uint8_t {
     Debug,
     Development,
     Release,
 };
 
-enum class EditorGlobalCommand : std::uint8_t {
+enum class GlobalCommand : std::uint8_t {
     NewDocument,
     OpenDocument,
     SaveDocument,
@@ -31,9 +31,9 @@ enum class EditorGlobalCommand : std::uint8_t {
     Redo,
 };
 
-struct EditorGlobalToolbarModel {
-    EditorWorkspacePage activePage = EditorWorkspacePage::Scene;
-    EditorBuildConfiguration buildConfiguration = EditorBuildConfiguration::Debug;
+struct GlobalToolbarModel {
+    WorkspacePage activePage = WorkspacePage::Scene;
+    BuildConfiguration buildConfiguration = BuildConfiguration::Debug;
     ui_runtime::UiUserScale uiScale = ui_runtime::UiUserScale::Percent100;
     bool debugSessionActive = false;
     // Defaults preserve existing consumers. Product hosts must project live command availability.
@@ -42,69 +42,69 @@ struct EditorGlobalToolbarModel {
     bool redoAvailable = true;
 };
 
-struct EditorGlobalToolbarFonts {
+struct GlobalToolbarFonts {
     ui_theme::UiFontBinding label{};
     ui_theme::UiFontBinding body{};
 };
 
-struct EditorGlobalToolbarStyle {
-    dgui::DguiColor background = 0;
-    dgui::DguiColor raised = 0;
-    dgui::DguiColor raisedHover = 0;
-    dgui::DguiColor inset = 0;
-    dgui::DguiColor border = 0;
-    dgui::DguiColor text = 0;
-    dgui::DguiColor secondary = 0;
-    dgui::DguiColor accent = 0;
-    dgui::DguiColor surfaceSelected = 0;
-    dgui::DguiColor success = 0;
-    dgui::DguiColor error = 0;
+struct GlobalToolbarStyle {
+    dgui::Color background = 0;
+    dgui::Color raised = 0;
+    dgui::Color raisedHover = 0;
+    dgui::Color inset = 0;
+    dgui::Color border = 0;
+    dgui::Color text = 0;
+    dgui::Color secondary = 0;
+    dgui::Color accent = 0;
+    dgui::Color surfaceSelected = 0;
+    dgui::Color success = 0;
+    dgui::Color error = 0;
 };
 
-struct EditorGlobalToolbarShellAnchors {
+struct GlobalToolbarShellAnchors {
     float primaryDividerX = 0.0F;
     float primaryContentX = 0.0F;
 };
 
-struct EditorGlobalToolbarDesc {
-    dgui::DguiRect rect{};
-    EditorGlobalToolbarShellAnchors shellAnchors{};
-    EditorGlobalToolbarModel model{};
-    EditorGlobalToolbarFonts fonts{};
-    EditorGlobalToolbarStyle style{};
+struct GlobalToolbarDesc {
+    dgui::Rect rect{};
+    GlobalToolbarShellAnchors shellAnchors{};
+    GlobalToolbarModel model{};
+    GlobalToolbarFonts fonts{};
+    GlobalToolbarStyle style{};
     ui_runtime::UiLayoutScale uiScale;
     bool interactionEnabled = true;
 };
 
-struct EditorGlobalCommandIntent {
-    EditorGlobalCommand command = EditorGlobalCommand::NewDocument;
+struct GlobalCommandIntent {
+    GlobalCommand command = GlobalCommand::NewDocument;
 };
 
-struct EditorSelectWorkspacePageIntent {
-    EditorWorkspacePage page = EditorWorkspacePage::Scene;
+struct SelectWorkspacePageIntent {
+    WorkspacePage page = WorkspacePage::Scene;
 };
 
-struct EditorToggleDebugSessionIntent {};
+struct ToggleDebugSessionIntent {};
 
-struct EditorSelectBuildConfigurationIntent {
-    EditorBuildConfiguration configuration = EditorBuildConfiguration::Debug;
+struct SelectBuildConfigurationIntent {
+    BuildConfiguration configuration = BuildConfiguration::Debug;
 };
 
-struct EditorSelectUiScaleIntent {
+struct SelectUiScaleIntent {
     ui_runtime::UiUserScale scale = ui_runtime::UiUserScale::Percent100;
 };
 
-using EditorGlobalToolbarIntent =
-    std::variant<EditorGlobalCommandIntent, EditorSelectWorkspacePageIntent,
-                 EditorToggleDebugSessionIntent, EditorSelectBuildConfigurationIntent,
-                 EditorSelectUiScaleIntent>;
+using GlobalToolbarIntent =
+    std::variant<GlobalCommandIntent, SelectWorkspacePageIntent,
+                 ToggleDebugSessionIntent, SelectBuildConfigurationIntent,
+                 SelectUiScaleIntent>;
 
-struct EditorGlobalToolbarResult {
-    std::vector<EditorGlobalToolbarIntent> intents;
+struct GlobalToolbarResult {
+    std::vector<GlobalToolbarIntent> intents;
 };
 
-[[nodiscard]] auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
-                                           const EditorGlobalToolbarDesc& desc)
-    -> Result<EditorGlobalToolbarResult>;
+[[nodiscard]] auto DrawGlobalToolbar(dgui::Frame& frame, dgui::Canvas& canvas,
+                                           const GlobalToolbarDesc& desc)
+    -> Result<GlobalToolbarResult>;
 
 } // namespace duct::editor

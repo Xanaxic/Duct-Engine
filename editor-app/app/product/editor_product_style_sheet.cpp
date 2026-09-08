@@ -29,11 +29,11 @@ namespace {
     return Result<ui_theme::UiFontBinding>::Ok(value);
 }
 
-[[nodiscard]] auto BuildStyle(const EditorProductStyleSheetDesc& desc,
-                              std::uint64_t styleGeneration) -> Result<EditorProductResolvedStyle> {
+[[nodiscard]] auto BuildStyle(const ProductStyleSheetDesc& desc,
+                              std::uint64_t styleGeneration) -> Result<ProductResolvedStyle> {
     if (desc.theme == nullptr || desc.theme->Current() == nullptr || desc.theme->Revision() == 0 ||
         desc.dpiGeneration == 0 || styleGeneration == 0) {
-        return Result<EditorProductResolvedStyle>::Err(
+        return Result<ProductResolvedStyle>::Err(
             ErrorCode::InvalidData,
             "Editor product style sheet requires live theme and UI generations",
             ErrorSubsystem::Editor);
@@ -41,7 +41,7 @@ namespace {
     DUCT_TRY(ui_runtime::ValidateUiScaleEnvironment(desc.scale));
 
     const auto& tokens = *desc.theme->Current();
-    EditorProductResolvedStyle style{
+    ProductResolvedStyle style{
         .scale = desc.scale,
         .styleGeneration = styleGeneration,
     };
@@ -49,7 +49,7 @@ namespace {
         const auto& color = tokens.colors[index];
         if (!std::isfinite(color.x) || !std::isfinite(color.y) || !std::isfinite(color.z) ||
             !std::isfinite(color.w)) {
-            return Result<EditorProductResolvedStyle>::Err(
+            return Result<ProductResolvedStyle>::Err(
                 ErrorCode::InvalidData, "Editor product style sheet found a non-finite theme color",
                 ErrorSubsystem::Editor);
         }
@@ -57,7 +57,7 @@ namespace {
     }
     for (std::size_t index = 0; index < tokens.metrics.size(); ++index) {
         if (!std::isfinite(tokens.metrics[index]) || tokens.metrics[index] < 0.0F) {
-            return Result<EditorProductResolvedStyle>::Err(
+            return Result<ProductResolvedStyle>::Err(
                 ErrorCode::InvalidData, "Editor product style sheet found an invalid theme metric",
                 ErrorSubsystem::Editor);
         }
@@ -73,22 +73,22 @@ namespace {
     DUCT_TRY_ASSIGN(style.typography.body, FontForRole(tokens, ui_theme::UiFontRole::Body));
     DUCT_TRY_ASSIGN(style.typography.annotation,
                     FontForRole(tokens, ui_theme::UiFontRole::Annotation));
-    return Result<EditorProductResolvedStyle>::Ok(std::move(style));
+    return Result<ProductResolvedStyle>::Ok(std::move(style));
 }
 
 } // namespace
 
-auto EditorProductResolvedStyle::Color(ui_theme::UiColorRole role) const
-    -> Result<dgui::DguiColor> {
+auto ProductResolvedStyle::Color(ui_theme::UiColorRole role) const
+    -> Result<dgui::Color> {
     const auto index = static_cast<std::size_t>(role);
     if (index >= colors.size()) {
-        return Result<dgui::DguiColor>::Err(
+        return Result<dgui::Color>::Err(
             ErrorCode::InvalidData, "Editor product color role is invalid", ErrorSubsystem::Editor);
     }
-    return Result<dgui::DguiColor>::Ok(colors[index]);
+    return Result<dgui::Color>::Ok(colors[index]);
 }
 
-auto EditorProductResolvedStyle::Metric(ui_theme::UiMetricRole role) const -> Result<float> {
+auto ProductResolvedStyle::Metric(ui_theme::UiMetricRole role) const -> Result<float> {
     const auto index = static_cast<std::size_t>(role);
     if (index >= metrics.size()) {
         return Result<float>::Err(ErrorCode::InvalidData, "Editor product metric role is invalid",
@@ -97,18 +97,18 @@ auto EditorProductResolvedStyle::Metric(ui_theme::UiMetricRole role) const -> Re
     return Result<float>::Ok(metrics[index]);
 }
 
-auto EditorProductStyleSheet::Resolve(const EditorProductStyleSheetDesc& desc)
-    -> Result<std::reference_wrapper<const EditorProductResolvedStyle>> {
+auto ProductStyleSheet::Resolve(const ProductStyleSheetDesc& desc)
+    -> Result<std::reference_wrapper<const ProductResolvedStyle>> {
     if (desc.theme == nullptr || desc.theme->Current() == nullptr || desc.theme->Revision() == 0 ||
         desc.dpiGeneration == 0) {
-        return Result<std::reference_wrapper<const EditorProductResolvedStyle>>::Err(
+        return Result<std::reference_wrapper<const ProductResolvedStyle>>::Err(
             ErrorCode::InvalidData,
             "Editor product style sheet requires live theme and UI generation services",
             ErrorSubsystem::Editor);
     }
     auto scaleValid = ui_runtime::ValidateUiScaleEnvironment(desc.scale);
     if (scaleValid.IsErr()) {
-        return Result<std::reference_wrapper<const EditorProductResolvedStyle>>::Err(
+        return Result<std::reference_wrapper<const ProductResolvedStyle>>::Err(
             std::move(scaleValid).TakeError());
     }
     const CacheKey requested{
@@ -118,11 +118,11 @@ auto EditorProductStyleSheet::Resolve(const EditorProductStyleSheetDesc& desc)
         .dpiGeneration = desc.dpiGeneration,
     };
     if (hasValue_ && requested == key_) {
-        return Result<std::reference_wrapper<const EditorProductResolvedStyle>>::Ok(
+        return Result<std::reference_wrapper<const ProductResolvedStyle>>::Ok(
             std::cref(style_));
     }
     if (style_.styleGeneration == std::numeric_limits<std::uint64_t>::max()) {
-        return Result<std::reference_wrapper<const EditorProductResolvedStyle>>::Err(
+        return Result<std::reference_wrapper<const ProductResolvedStyle>>::Err(
             ErrorCode::InvalidState, "Editor product style generation space is exhausted",
             ErrorSubsystem::Editor);
     }
@@ -131,16 +131,16 @@ auto EditorProductStyleSheet::Resolve(const EditorProductStyleSheetDesc& desc)
     style_ = std::move(next);
     key_ = requested;
     hasValue_ = true;
-    return Result<std::reference_wrapper<const EditorProductResolvedStyle>>::Ok(std::cref(style_));
+    return Result<std::reference_wrapper<const ProductResolvedStyle>>::Ok(std::cref(style_));
 }
 
-void EditorProductStyleSheet::Reset() noexcept {
+void ProductStyleSheet::Reset() noexcept {
     hasValue_ = false;
     key_ = {};
     style_ = {};
 }
 
-auto EditorProductStyleSheet::Generation() const noexcept -> std::uint64_t {
+auto ProductStyleSheet::Generation() const noexcept -> std::uint64_t {
     return hasValue_ ? style_.styleGeneration : 0;
 }
 

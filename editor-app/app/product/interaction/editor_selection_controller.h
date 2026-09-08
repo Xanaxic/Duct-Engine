@@ -16,9 +16,9 @@ class SceneWorld;
 
 namespace duct::editor {
 
-class EditorSceneInteractionSession;
+class SceneInteractionSession;
 
-enum class EditorSelectionSource : std::uint8_t {
+enum class SelectionSource : std::uint8_t {
     Hierarchy,
     Viewport,
     Create,
@@ -26,20 +26,20 @@ enum class EditorSelectionSource : std::uint8_t {
     DocumentLifecycle,
 };
 
-struct EditorSelectionRequest {
-    EditorSelectionSource source{};
+struct SelectionRequest {
+    SelectionSource source{};
     std::optional<core::SceneEntityId> target{};
 };
 
-class EditorSelectionController final {
+class SelectionController final {
   public:
-    [[nodiscard]] auto Apply(const EditorSelectionRequest& request, scene::SceneWorld* world,
+    [[nodiscard]] auto Apply(const SelectionRequest& request, scene::SceneWorld* world,
                              editor_framework::EditContext& editContext,
-                             EditorSceneInteractionSession& interaction) -> Result<void>;
+                             SceneInteractionSession& interaction) -> Result<void>;
 
     [[nodiscard]] auto Reconcile(scene::SceneWorld& world,
                                  editor_framework::EditContext& editContext,
-                                 EditorSceneInteractionSession& interaction) -> Result<void>;
+                                 SceneInteractionSession& interaction) -> Result<void>;
 
     [[nodiscard]] auto Generation() const noexcept -> std::uint64_t;
 

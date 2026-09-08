@@ -11,13 +11,13 @@ namespace duct::editor::test {
 namespace {
 
 constexpr std::array kFolders{
-    EditorAssetBrowserFolderModel{
+    AssetBrowserFolderModel{
         .stableId = "content",
         .label = "Content",
         .expandable = true,
         .expanded = true,
     },
-    EditorAssetBrowserFolderModel{
+    AssetBrowserFolderModel{
         .stableId = "environment",
         .label = "Environment",
         .parentIndex = 0,
@@ -25,13 +25,13 @@ constexpr std::array kFolders{
         .expandable = true,
         .expanded = false,
     },
-    EditorAssetBrowserFolderModel{
+    AssetBrowserFolderModel{
         .stableId = "test-chamber",
         .label = "TestChamber",
         .parentIndex = 1,
         .depth = 2,
     },
-    EditorAssetBrowserFolderModel{
+    AssetBrowserFolderModel{
         .stableId = "materials",
         .label = "Materials",
         .parentIndex = 0,
@@ -40,36 +40,36 @@ constexpr std::array kFolders{
 };
 
 constexpr std::array kAssets{
-    EditorAssetBrowserAssetModel{
+    AssetBrowserAssetModel{
         .stableId = "mesh.pipe",
         .label = "SM_Pipe",
         .type = "Static Mesh",
         .extension = ".mesh",
         .size = "1 MB",
         .modified = "Today",
-        .preview = EditorAssetBrowserPreviewKind::Mesh,
+        .preview = AssetBrowserPreviewKind::Mesh,
     },
-    EditorAssetBrowserAssetModel{
+    AssetBrowserAssetModel{
         .stableId = "material.pipe",
         .label = "M_Pipe",
         .type = "Material",
         .extension = ".material",
         .size = "32 KB",
         .modified = "Yesterday",
-        .preview = EditorAssetBrowserPreviewKind::Material,
+        .preview = AssetBrowserPreviewKind::Material,
     },
-    EditorAssetBrowserAssetModel{
+    AssetBrowserAssetModel{
         .stableId = "mesh.column",
         .label = "SM_Column",
         .type = "Static Mesh",
         .extension = ".mesh",
         .size = "2 MB",
         .modified = "Yesterday",
-        .preview = EditorAssetBrowserPreviewKind::Mesh,
+        .preview = AssetBrowserPreviewKind::Mesh,
     },
 };
 
-[[nodiscard]] auto MakeModel() -> EditorAssetBrowserModel {
+[[nodiscard]] auto MakeModel() -> AssetBrowserModel {
     return {
         .folders = kFolders,
         .assets = kAssets,
@@ -82,20 +82,20 @@ constexpr std::array kAssets{
 TEST(EditorAssetBrowserModel,
      ChildFoldersFollowCurrentDirectoryAndSearchIndependentlyOfTreeExpansion) {
     auto model = MakeModel();
-    model.filter = EditorAssetBrowserFilter::StaticMesh;
-    auto root = ProjectEditorAssetBrowserChildFolders(model);
+    model.filter = AssetBrowserFilter::StaticMesh;
+    auto root = ProjectAssetBrowserChildFolders(model);
     ASSERT_TRUE(root.IsOk());
     EXPECT_EQ(root.Unwrap(), (std::vector<std::size_t>{1, 3}));
     model.currentFolderId = "environment";
-    auto nested = ProjectEditorAssetBrowserChildFolders(model);
+    auto nested = ProjectAssetBrowserChildFolders(model);
     ASSERT_TRUE(nested.IsOk());
     EXPECT_EQ(nested.Unwrap(), (std::vector<std::size_t>{2}));
     model.search = "CHAMBER";
-    auto match = ProjectEditorAssetBrowserChildFolders(model);
+    auto match = ProjectAssetBrowserChildFolders(model);
     ASSERT_TRUE(match.IsOk());
     EXPECT_EQ(match.Unwrap(), (std::vector<std::size_t>{2}));
     model.search = "missing";
-    auto absent = ProjectEditorAssetBrowserChildFolders(model);
+    auto absent = ProjectAssetBrowserChildFolders(model);
     ASSERT_TRUE(absent.IsOk());
     EXPECT_TRUE(absent.Unwrap().empty());
 }
@@ -106,11 +106,11 @@ TEST(EditorAssetBrowserModelContract, RejectsDuplicateStableAssetIds) {
     auto model = MakeModel();
     model.assets = assets;
 
-    EXPECT_TRUE(ValidateEditorAssetBrowserModel(model).IsErr());
+    EXPECT_TRUE(ValidateAssetBrowserModel(model).IsErr());
 }
 
 TEST(EditorAssetBrowserModelContract, CollapsedFolderHidesItsDescendants) {
-    const auto projected = ProjectEditorAssetBrowserFolders(MakeModel());
+    const auto projected = ProjectAssetBrowserFolders(MakeModel());
 
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     const std::vector<std::size_t> expected{0, 1, 3};
@@ -119,69 +119,69 @@ TEST(EditorAssetBrowserModelContract, CollapsedFolderHidesItsDescendants) {
 
 TEST(EditorAssetBrowserModelContract, IdleAllHidesChildRowsAndMaterialFilterFlattensThem) {
     constexpr std::array folders{
-        EditorAssetBrowserFolderModel{
+        AssetBrowserFolderModel{
             .stableId = "content", .label = "Content", .expandable = true, .expanded = true},
-        EditorAssetBrowserFolderModel{
+        AssetBrowserFolderModel{
             .stableId = "scenes", .label = "Scenes", .parentIndex = 0, .depth = 1},
     };
     constexpr std::array assets{
-        EditorAssetBrowserAssetModel{
+        AssetBrowserAssetModel{
             .stableId = "mesh.helmet",
             .label = "DamagedHelmet",
             .type = "Static Mesh",
             .extension = ".glb",
             .childCount = 1,
-            .preview = EditorAssetBrowserPreviewKind::Mesh,
+            .preview = AssetBrowserPreviewKind::Mesh,
         },
-        EditorAssetBrowserAssetModel{
+        AssetBrowserAssetModel{
             .stableId = "material.helmet",
             .parentStableId = "mesh.helmet",
             .label = "DefaultMaterial",
             .type = "Material",
             .extension = ".ductmat",
-            .preview = EditorAssetBrowserPreviewKind::Material,
+            .preview = AssetBrowserPreviewKind::Material,
         },
-        EditorAssetBrowserAssetModel{
+        AssetBrowserAssetModel{
             .stableId = "mesh.nested",
             .folderRelativePath = "Scenes",
             .label = "Column",
             .type = "Static Mesh",
             .extension = ".glb",
-            .preview = EditorAssetBrowserPreviewKind::Mesh,
+            .preview = AssetBrowserPreviewKind::Mesh,
         },
     };
-    EditorAssetBrowserModel model{
+    AssetBrowserModel model{
         .folders = folders,
         .assets = assets,
         .currentFolderId = "content",
     };
-    auto idle = ProjectEditorAssetBrowserAssets(model);
+    auto idle = ProjectAssetBrowserAssets(model);
     ASSERT_TRUE(idle.IsOk()) << idle.GetError().Message();
     EXPECT_EQ(idle.Unwrap(), (std::vector<std::size_t>{0}));
 
-    model.filter = EditorAssetBrowserFilter::Material;
-    auto materials = ProjectEditorAssetBrowserAssets(model);
+    model.filter = AssetBrowserFilter::Material;
+    auto materials = ProjectAssetBrowserAssets(model);
     ASSERT_TRUE(materials.IsOk()) << materials.GetError().Message();
     EXPECT_EQ(materials.Unwrap(), (std::vector<std::size_t>{1}));
 
-    model.filter = EditorAssetBrowserFilter::All;
+    model.filter = AssetBrowserFilter::All;
     model.search = "Column";
-    auto nested = ProjectEditorAssetBrowserAssets(model);
+    auto nested = ProjectAssetBrowserAssets(model);
     ASSERT_TRUE(nested.IsOk()) << nested.GetError().Message();
     EXPECT_EQ(nested.Unwrap(), (std::vector<std::size_t>{2}));
 }
 
 TEST(EditorAssetBrowserModelContract, FilterDomainIsAllStaticMeshSceneMaterialTexture) {
-    EXPECT_EQ(static_cast<std::uint8_t>(EditorAssetBrowserFilter::Scene), 2);
-    EXPECT_EQ(static_cast<std::uint8_t>(EditorAssetBrowserFilter::Texture), 4);
+    EXPECT_EQ(static_cast<std::uint8_t>(AssetBrowserFilter::Scene), 2);
+    EXPECT_EQ(static_cast<std::uint8_t>(AssetBrowserFilter::Texture), 4);
 }
 
 TEST(EditorAssetBrowserModelContract, SearchAndFilterProjectCurrentFolderCandidates) {
     auto model = MakeModel();
     model.search = "PIPE";
-    model.filter = EditorAssetBrowserFilter::StaticMesh;
+    model.filter = AssetBrowserFilter::StaticMesh;
 
-    const auto projected = ProjectEditorAssetBrowserAssets(model);
+    const auto projected = ProjectAssetBrowserAssets(model);
 
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     const std::vector<std::size_t> expected{0};
@@ -190,9 +190,9 @@ TEST(EditorAssetBrowserModelContract, SearchAndFilterProjectCurrentFolderCandida
 
 TEST(EditorAssetBrowserModelContract, TypeSortUsesNameAsStableTieBreaker) {
     auto model = MakeModel();
-    model.sort = EditorAssetBrowserSort::Type;
+    model.sort = AssetBrowserSort::Type;
 
-    const auto projected = ProjectEditorAssetBrowserAssets(model);
+    const auto projected = ProjectAssetBrowserAssets(model);
 
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     const std::vector<std::size_t> expected{1, 2, 0};
@@ -208,7 +208,7 @@ TEST(EditorAssetBrowserModelContract, EqualNamesUseStableIdAsDeterministicTieBre
     auto model = MakeModel();
     model.assets = assets;
 
-    const auto projected = ProjectEditorAssetBrowserAssets(model);
+    const auto projected = ProjectAssetBrowserAssets(model);
 
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     const std::vector<std::size_t> expected{1, 2, 0};
@@ -217,12 +217,12 @@ TEST(EditorAssetBrowserModelContract, EqualNamesUseStableIdAsDeterministicTieBre
 
 TEST(EditorAssetBrowserLayoutContract, GridScrollbarReservesWidthOnlyWhenNeeded) {
     const auto layoutScale = duct::test::MakeUiLayoutScale();
-    const auto fitting = ComputeEditorAssetBrowserContentLayout(
-        1400.0F, 260.0F, 12, EditorAssetBrowserViewMode::Grid,
-        EditorAssetBrowserThumbnailSize::Medium, layoutScale);
+    const auto fitting = ComputeAssetBrowserContentLayout(
+        1400.0F, 260.0F, 12, AssetBrowserViewMode::Grid,
+        AssetBrowserThumbnailSize::Medium, layoutScale);
     const auto overflowing =
-        ComputeEditorAssetBrowserContentLayout(520.0F, 120.0F, 12, EditorAssetBrowserViewMode::Grid,
-                                               EditorAssetBrowserThumbnailSize::Large, layoutScale);
+        ComputeAssetBrowserContentLayout(520.0F, 120.0F, 12, AssetBrowserViewMode::Grid,
+                                               AssetBrowserThumbnailSize::Large, layoutScale);
 
     ASSERT_TRUE(fitting.IsOk()) << fitting.GetError().Message();
     ASSERT_TRUE(overflowing.IsOk()) << overflowing.GetError().Message();
@@ -235,9 +235,9 @@ TEST(EditorAssetBrowserLayoutContract, GridScrollbarReservesWidthOnlyWhenNeeded)
 
 TEST(EditorAssetBrowserLayoutContract, ListScrollbarReservesARealGutter) {
     const auto layoutScale = duct::test::MakeUiLayoutScale();
-    const auto layout = ComputeEditorAssetBrowserContentLayout(
-        600.0F, 120.0F, 12, EditorAssetBrowserViewMode::List,
-        EditorAssetBrowserThumbnailSize::Medium, layoutScale);
+    const auto layout = ComputeAssetBrowserContentLayout(
+        600.0F, 120.0F, 12, AssetBrowserViewMode::List,
+        AssetBrowserThumbnailSize::Medium, layoutScale);
 
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
     EXPECT_TRUE(layout.Unwrap().scrollbarVisible);
@@ -248,7 +248,7 @@ TEST(EditorAssetBrowserLayoutContract, ListScrollbarReservesARealGutter) {
 
 TEST(EditorAssetBrowserLayoutContract, SourceScrollbarReservesARealGutter) {
     const auto layout =
-        ComputeEditorAssetBrowserSourceLayout(232.0F, 100.0F, 11, duct::test::MakeUiLayoutScale());
+        ComputeAssetBrowserSourceLayout(232.0F, 100.0F, 11, duct::test::MakeUiLayoutScale());
 
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
     EXPECT_TRUE(layout.Unwrap().scrollbarVisible);
@@ -258,7 +258,7 @@ TEST(EditorAssetBrowserLayoutContract, SourceScrollbarReservesARealGutter) {
 }
 
 TEST(EditorAssetBrowserLayoutContract, ToolbarPreservesApprovedRegularGeometry) {
-    const auto layout = ComputeEditorAssetBrowserToolbarLayout(
+    const auto layout = ComputeAssetBrowserToolbarLayout(
         {.min = {.x = 100.0F, .y = 40.0F}, .max = {.x = 1100.0F, .y = 69.0F}},
         duct::test::MakeUiLayoutScale());
 
@@ -273,7 +273,7 @@ TEST(EditorAssetBrowserLayoutContract, ToolbarPreservesApprovedRegularGeometry) 
 TEST(EditorAssetBrowserLayoutContract, TransientNarrowWidthDoesNotChangePreferredSourcesWidth) {
     constexpr float kPreferredWidth = 232.0F;
 
-    const auto layout = ComputeEditorAssetBrowserSplitLayout(420.0F, kPreferredWidth, true,
+    const auto layout = ComputeAssetBrowserSplitLayout(420.0F, kPreferredWidth, true,
                                                              duct::test::MakeUiLayoutScale());
 
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
@@ -286,9 +286,9 @@ TEST(EditorAssetBrowserLayoutContract, TransientNarrowWidthDoesNotChangePreferre
 TEST(EditorAssetBrowserLayoutContract, ScalesApprovedGeometryAtHighDpi) {
     const auto layoutScale =
         duct::test::MakeUiLayoutScale(duct::ui_runtime::UiUserScale::Percent125);
-    const auto toolbar = ComputeEditorAssetBrowserToolbarLayout(
+    const auto toolbar = ComputeAssetBrowserToolbarLayout(
         {.min = {.x = 100.0F, .y = 40.0F}, .max = {.x = 1350.0F, .y = 76.25F}}, layoutScale);
-    const auto sources = ComputeEditorAssetBrowserSplitLayout(1200.0F, 290.0F, true, layoutScale);
+    const auto sources = ComputeAssetBrowserSplitLayout(1200.0F, 290.0F, true, layoutScale);
 
     ASSERT_TRUE(toolbar.IsOk()) << toolbar.GetError().Message();
     ASSERT_TRUE(sources.IsOk()) << sources.GetError().Message();

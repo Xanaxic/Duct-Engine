@@ -13,7 +13,7 @@
 namespace duct::editor {
 
 /// Which owner an event belongs to once the router has judged it.
-enum class EditorViewportInputRoute : std::uint8_t {
+enum class ViewportInputRoute : std::uint8_t {
     /// The editor owns the event. Mouse events are consumed; keyboard events continue through the
     /// editor shortcut and UI arbitration path.
     Editor,
@@ -22,22 +22,22 @@ enum class EditorViewportInputRoute : std::uint8_t {
 };
 
 /// Pointer mode the router wants the platform to be in right now.
-enum class EditorViewportPointerMode : std::uint8_t {
+enum class ViewportPointerMode : std::uint8_t {
     Absolute,
     Relative,
 };
 
 /// Everything the router is allowed to know about one event. Collected by the caller so the router
 /// itself stays a pure state machine with no access to UI or platform state.
-struct EditorViewportInputFacts {
-    /// Result of ResolveEditorSceneViewportEventTarget for this event, or None when no viewport
+struct ViewportInputFacts {
+    /// Result of ResolveSceneViewportEventTarget for this event, or None when no viewport
     /// pane is currently presented.
-    EditorSceneViewportEventTarget target = EditorSceneViewportEventTarget::None;
+    SceneViewportEventTarget target = SceneViewportEventTarget::None;
 };
 
-struct EditorViewportInputDecision {
-    EditorViewportInputRoute route = EditorViewportInputRoute::Editor;
-    EditorViewportPointerMode desiredPointerMode = EditorViewportPointerMode::Absolute;
+struct ViewportInputDecision {
+    ViewportInputRoute route = ViewportInputRoute::Editor;
+    ViewportPointerMode desiredPointerMode = ViewportPointerMode::Absolute;
     /// True while a navigation gesture owns the pointer, including the event that started it.
     bool captured = false;
 };
@@ -45,8 +45,8 @@ struct EditorViewportInputDecision {
 /// Resolves whether a primary-button press transfers keyboard ownership to the viewport.
 /// Pointer routing is authoritative: presses owned by UI or outside the image clear ownership.
 [[nodiscard]] auto ResolveViewportKeyboardOwnership(
-    const platform::Event& event, const EditorViewportInputFacts& facts,
-    const EditorViewportInputDecision& decision) noexcept -> std::optional<bool>;
+    const platform::Event& event, const ViewportInputFacts& facts,
+    const ViewportInputDecision& decision) noexcept -> std::optional<bool>;
 
 /// Decides who owns viewport-adjacent input, and whether the pointer should be in relative mode.
 ///
@@ -58,7 +58,7 @@ struct EditorViewportInputDecision {
 ///
 /// The router only reports the pointer mode it wants; applying it is the caller's single,
 /// idempotent side effect.
-class EditorViewportInputRouter final {
+class ViewportInputRouter final {
   public:
     /// The only button that starts a navigation gesture, matching the built-in
     /// duct.action.viewport.navigate binding.
@@ -70,8 +70,8 @@ class EditorViewportInputRouter final {
 
     /// Judges one mouse or keyboard event. Other event types are rejected as a programming error
     /// rather than silently routed, since they carry no ownership meaning.
-    [[nodiscard]] auto Observe(const platform::Event& event, const EditorViewportInputFacts& facts)
-        -> Result<EditorViewportInputDecision>;
+    [[nodiscard]] auto Observe(const platform::Event& event, const ViewportInputFacts& facts)
+        -> Result<ViewportInputDecision>;
 
     /// Ends the active gesture while preserving outstanding engine-owned control releases. Used
     /// when a pane disappears or a frame abort makes navigation invalid mid-gesture.
@@ -85,9 +85,9 @@ class EditorViewportInputRouter final {
     [[nodiscard]] auto CaptureWindow() const noexcept -> platform::WindowId {
         return captureWindow_;
     }
-    [[nodiscard]] auto DesiredPointerMode() const noexcept -> EditorViewportPointerMode {
-        return IsCaptured() ? EditorViewportPointerMode::Relative
-                            : EditorViewportPointerMode::Absolute;
+    [[nodiscard]] auto DesiredPointerMode() const noexcept -> ViewportPointerMode {
+        return IsCaptured() ? ViewportPointerMode::Relative
+                            : ViewportPointerMode::Absolute;
     }
 
     /// Resolves the UI keyboard claim against the active navigation gesture. The gesture is the

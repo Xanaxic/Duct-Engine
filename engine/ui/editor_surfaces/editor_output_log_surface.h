@@ -18,133 +18,133 @@
 
 namespace duct::editor {
 
-enum class EditorOutputLogSeverity : std::uint8_t {
+enum class OutputLogSeverity : std::uint8_t {
     Error,
     Warning,
     Info,
     Debug,
 };
 
-enum class EditorOutputLogEntryAction : std::uint8_t {
+enum class OutputLogEntryAction : std::uint8_t {
     None,
     OpenSource,
     LocateAsset,
 };
 
-struct EditorOutputLogChannelModel {
+struct OutputLogChannelModel {
     std::string_view stableId;
     std::string_view label;
     bool allChannels = false;
 };
 
-struct EditorOutputLogEntryModel {
+struct OutputLogEntryModel {
     std::string_view stableId;
     std::string_view time;
-    EditorOutputLogSeverity severity = EditorOutputLogSeverity::Info;
+    OutputLogSeverity severity = OutputLogSeverity::Info;
     std::string_view channelId;
     std::string_view channelLabel;
     std::string_view message;
     std::string_view detail;
-    EditorOutputLogEntryAction action = EditorOutputLogEntryAction::None;
+    OutputLogEntryAction action = OutputLogEntryAction::None;
 };
 
-struct EditorOutputLogCounts {
+struct OutputLogCounts {
     std::size_t errors = 0;
     std::size_t warnings = 0;
     std::size_t messages = 0;
 };
 
-struct EditorOutputLogModel {
-    std::span<const EditorOutputLogChannelModel> channels{};
-    std::span<const EditorOutputLogEntryModel> entries{};
+struct OutputLogModel {
+    std::span<const OutputLogChannelModel> channels{};
+    std::span<const OutputLogEntryModel> entries{};
     std::string_view activeChannelId{};
-    std::optional<EditorOutputLogSeverity> severity{};
+    std::optional<OutputLogSeverity> severity{};
     std::string_view search{};
     std::string_view expandedEntryId{};
     std::string_view openedEntryId{};
-    EditorOutputLogCounts counts{};
+    OutputLogCounts counts{};
     float scroll = 0.0F;
     bool paused = false;
     bool autoScroll = true;
     bool cleared = false;
 };
 
-struct EditorSetOutputLogChannelIntent {
+struct SetOutputLogChannelIntent {
     std::string stableId;
 };
-struct EditorSetOutputLogSeverityIntent {
-    std::optional<EditorOutputLogSeverity> severity;
+struct SetOutputLogSeverityIntent {
+    std::optional<OutputLogSeverity> severity;
 };
-struct EditorSetOutputLogSearchIntent {
+struct SetOutputLogSearchIntent {
     std::string search;
 };
-struct EditorSetOutputLogPausedIntent {
+struct SetOutputLogPausedIntent {
     bool paused = false;
 };
-struct EditorSetOutputLogAutoScrollIntent {
+struct SetOutputLogAutoScrollIntent {
     bool autoScroll = true;
 };
-struct EditorClearOutputLogIntent {};
-struct EditorToggleOutputLogEntryIntent {
+struct ClearOutputLogIntent {};
+struct ToggleOutputLogEntryIntent {
     std::string stableId;
 };
-struct EditorRequestOutputLogEntryActionIntent {
+struct RequestOutputLogEntryActionIntent {
     std::string stableId;
-    EditorOutputLogEntryAction action = EditorOutputLogEntryAction::None;
+    OutputLogEntryAction action = OutputLogEntryAction::None;
 };
-struct EditorSetOutputLogScrollIntent {
+struct SetOutputLogScrollIntent {
     float offset = 0.0F;
 };
 
-using EditorOutputLogIntent =
-    std::variant<EditorSetOutputLogChannelIntent, EditorSetOutputLogSeverityIntent,
-                 EditorSetOutputLogSearchIntent, EditorSetOutputLogPausedIntent,
-                 EditorSetOutputLogAutoScrollIntent, EditorClearOutputLogIntent,
-                 EditorToggleOutputLogEntryIntent, EditorRequestOutputLogEntryActionIntent,
-                 EditorSetOutputLogScrollIntent>;
+using OutputLogIntent =
+    std::variant<SetOutputLogChannelIntent, SetOutputLogSeverityIntent,
+                 SetOutputLogSearchIntent, SetOutputLogPausedIntent,
+                 SetOutputLogAutoScrollIntent, ClearOutputLogIntent,
+                 ToggleOutputLogEntryIntent, RequestOutputLogEntryActionIntent,
+                 SetOutputLogScrollIntent>;
 
-struct EditorOutputLogDesc {
-    dgui::DguiRect rect{};
-    EditorOutputLogModel model{};
-    EditorWorkTrayFonts fonts{};
-    EditorWorkTrayStyle style{};
-    EditorSurfaceAvailability availability{};
-    dgui::DguiInputState input{};
+struct OutputLogDesc {
+    dgui::Rect rect{};
+    OutputLogModel model{};
+    WorkTrayFonts fonts{};
+    WorkTrayStyle style{};
+    SurfaceAvailability availability{};
+    dgui::InputState input{};
     bool interactionEnabled = true;
 };
 
-struct EditorOutputLogResult {
-    std::vector<EditorOutputLogIntent> intents;
+struct OutputLogResult {
+    std::vector<OutputLogIntent> intents;
 };
 
-[[nodiscard]] auto IsValidEditorOutputLogSeverity(EditorOutputLogSeverity severity) noexcept
+[[nodiscard]] auto IsValidOutputLogSeverity(OutputLogSeverity severity) noexcept
     -> bool;
-[[nodiscard]] auto ValidateEditorOutputLogModel(const EditorOutputLogModel& model) -> Result<void>;
+[[nodiscard]] auto ValidateOutputLogModel(const OutputLogModel& model) -> Result<void>;
 
 namespace detail {
 
 inline constexpr float kOutputLogCollapsedRowHeight = 27.0F;
 inline constexpr float kOutputLogExpandedRowHeight = 51.0F;
 
-struct EditorOutputLogVisibleRowWindow {
+struct OutputLogVisibleRowWindow {
     std::size_t first = 0;
     std::size_t last = 0;
 };
 
-[[nodiscard]] auto OutputLogSeverityControlLabel(EditorOutputLogSeverity severity,
-                                                 const EditorOutputLogCounts& counts)
+[[nodiscard]] auto OutputLogSeverityControlLabel(OutputLogSeverity severity,
+                                                 const OutputLogCounts& counts)
     -> std::string;
 [[nodiscard]] auto OutputLogCollapsedMessage(std::string_view message) noexcept -> std::string_view;
-[[nodiscard]] auto ResolveEditorOutputLogVisibleRowWindow(
+[[nodiscard]] auto ResolveOutputLogVisibleRowWindow(
     std::size_t filteredCount, std::optional<std::size_t> expandedIndex, float collapsedHeight,
     float expandedHeight, float scroll, float bodyHeight, std::size_t overscan = 1)
-    -> EditorOutputLogVisibleRowWindow;
+    -> OutputLogVisibleRowWindow;
 
 } // namespace detail
 
-[[nodiscard]] auto DrawEditorOutputLog(dgui::DguiCanvas& canvas,
-                                       const dgui::DguiContext& dguiContext,
-                                       const EditorOutputLogDesc& desc)
-    -> Result<EditorOutputLogResult>;
+[[nodiscard]] auto DrawOutputLog(dgui::Canvas& canvas,
+                                       const dgui::Context& dguiContext,
+                                       const OutputLogDesc& desc)
+    -> Result<OutputLogResult>;
 
 } // namespace duct::editor

@@ -11,12 +11,12 @@
 
 namespace duct::editor {
 
-enum class EditorWorkspaceEmptyAction : std::uint8_t {
+enum class WorkspaceEmptyAction : std::uint8_t {
     RestoreScene,
     RestoreAll,
 };
 
-struct EditorWorkspaceEmptySurfaceMetrics {
+struct WorkspaceEmptySurfaceMetrics {
     float outerInset = 24.0F;
     float messageWidth = 360.0F;
     float messageHeight = 32.0F;
@@ -26,11 +26,11 @@ struct EditorWorkspaceEmptySurfaceMetrics {
     float contentGap = 12.0F;
 };
 
-struct EditorWorkspaceEmptySurfaceDesc {
-    dgui::DguiId id{};
-    dgui::DguiRect rect{};
-    dgui::DguiInputState input{};
-    EditorWorkspaceEmptySurfaceMetrics metrics{};
+struct WorkspaceEmptySurfaceDesc {
+    dgui::Id id{};
+    dgui::Rect rect{};
+    dgui::InputState input{};
+    WorkspaceEmptySurfaceMetrics metrics{};
     bool restoreSceneAvailable = true;
     bool restoreAllAvailable = true;
     bool workspaceDragActive = false;
@@ -38,26 +38,26 @@ struct EditorWorkspaceEmptySurfaceDesc {
     ui_runtime::UiLayoutScale scale;
 };
 
-struct EditorWorkspaceEmptySurfaceLayout {
-    dgui::DguiRect dropTargetRect{};
-    dgui::DguiRect messageRect{};
-    dgui::DguiRect restoreSceneRect{};
-    dgui::DguiRect restoreAllRect{};
+struct WorkspaceEmptySurfaceLayout {
+    dgui::Rect dropTargetRect{};
+    dgui::Rect messageRect{};
+    dgui::Rect restoreSceneRect{};
+    dgui::Rect restoreAllRect{};
 };
 
-struct EditorWorkspaceEmptySurfaceResult {
-    EditorWorkspaceEmptySurfaceLayout layout{};
-    std::optional<EditorWorkspaceEmptyAction> action{};
+struct WorkspaceEmptySurfaceResult {
+    WorkspaceEmptySurfaceLayout layout{};
+    std::optional<WorkspaceEmptyAction> action{};
     bool workspaceDropAccepted = false;
 };
 
 [[nodiscard]] auto
-BuildEditorWorkspaceEmptySurfaceLayout(const EditorWorkspaceEmptySurfaceDesc& desc)
-    -> Result<EditorWorkspaceEmptySurfaceLayout>;
+BuildWorkspaceEmptySurfaceLayout(const WorkspaceEmptySurfaceDesc& desc)
+    -> Result<WorkspaceEmptySurfaceLayout>;
 
-[[nodiscard]] auto DrawEditorWorkspaceEmptySurface(const dgui::DguiContext& context,
-                                                   dgui::DguiCanvas& canvas,
-                                                   const EditorWorkspaceEmptySurfaceDesc& desc)
-    -> Result<EditorWorkspaceEmptySurfaceResult>;
+[[nodiscard]] auto DrawWorkspaceEmptySurface(const dgui::Context& context,
+                                                   dgui::Canvas& canvas,
+                                                   const WorkspaceEmptySurfaceDesc& desc)
+    -> Result<WorkspaceEmptySurfaceResult>;
 
 } // namespace duct::editor

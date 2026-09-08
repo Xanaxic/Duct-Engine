@@ -16,7 +16,7 @@ namespace duct::editor_documents {
 /// Changes one entity's parent using persistent identities. The command stores
 /// sibling positions for parented states so undo/redo restores the exact
 /// hierarchy ordering within the current editor session.
-class ReparentEntityCommand final : public editor_framework::IEditorCommand {
+class ReparentEntityCommand final : public editor_framework::ICommand {
   private:
     struct ConstructionToken {};
 
@@ -31,12 +31,12 @@ class ReparentEntityCommand final : public editor_framework::IEditorCommand {
                                      std::optional<core::SceneEntityId> afterParentId)
         -> Result<std::unique_ptr<ReparentEntityCommand>>;
 
-    auto Apply(editor_framework::IEditorCommandContext& ctx) -> Result<void> override;
-    auto Revert(editor_framework::IEditorCommandContext& ctx) -> Result<void> override;
+    auto Apply(editor_framework::ICommandContext& ctx) -> Result<void> override;
+    auto Revert(editor_framework::ICommandContext& ctx) -> Result<void> override;
     [[nodiscard]] auto Label() const -> std::string_view override;
 
   private:
-    [[nodiscard]] auto WriteParent(editor_framework::IEditorCommandContext& ctx,
+    [[nodiscard]] auto WriteParent(editor_framework::ICommandContext& ctx,
                                    const std::optional<core::SceneEntityId>& parentId,
                                    const std::optional<std::size_t>& siblingIndex) -> Result<void>;
 

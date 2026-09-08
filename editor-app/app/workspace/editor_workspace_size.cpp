@@ -6,25 +6,25 @@ namespace duct::editor {
 
 namespace {
 
-[[nodiscard]] constexpr auto ExtentFitsWithin(const EditorWorkspaceLogicalExtent& inner,
-                                              const EditorWorkspaceLogicalExtent& outer) noexcept
+[[nodiscard]] constexpr auto ExtentFitsWithin(const WorkspaceLogicalExtent& inner,
+                                              const WorkspaceLogicalExtent& outer) noexcept
     -> bool {
     return inner.width <= outer.width && inner.height <= outer.height;
 }
 
 } // namespace
 
-auto IsValidEditorWorkspaceLogicalExtent(const EditorWorkspaceLogicalExtent& extent) noexcept
+auto IsValidWorkspaceLogicalExtent(const WorkspaceLogicalExtent& extent) noexcept
     -> bool {
     return std::isfinite(extent.width) && std::isfinite(extent.height) && extent.width > 0.0F &&
            extent.height > 0.0F;
 }
 
-auto IsValidEditorWorkspaceSizeContract(const EditorWorkspaceSizeContract& contract) noexcept
+auto IsValidWorkspaceSizeContract(const WorkspaceSizeContract& contract) noexcept
     -> bool {
-    return IsValidEditorWorkspaceLogicalExtent(contract.ideal) &&
-           IsValidEditorWorkspaceLogicalExtent(contract.usableMinimum) &&
-           IsValidEditorWorkspaceLogicalExtent(contract.emergencyMinimum) &&
+    return IsValidWorkspaceLogicalExtent(contract.ideal) &&
+           IsValidWorkspaceLogicalExtent(contract.usableMinimum) &&
+           IsValidWorkspaceLogicalExtent(contract.emergencyMinimum) &&
            ExtentFitsWithin(contract.emergencyMinimum, contract.usableMinimum) &&
            ExtentFitsWithin(contract.usableMinimum, contract.ideal);
 }

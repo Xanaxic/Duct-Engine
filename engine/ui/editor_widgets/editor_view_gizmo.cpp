@@ -6,7 +6,7 @@
 
 namespace duct::editor_widgets {
 
-auto EditorViewGizmo::Draw(const EditorViewGizmoDrawDesc& desc) -> Result<void> {
+auto ViewGizmo::Draw(const ViewGizmoDrawDesc& desc) -> Result<void> {
     if (desc.canvas == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorViewGizmo::Draw: DGUI canvas is required",
@@ -19,12 +19,12 @@ auto EditorViewGizmo::Draw(const EditorViewGizmoDrawDesc& desc) -> Result<void> 
     }
     return dgui::DrawViewGizmo(
         *desc.canvas, *desc.dguiContext,
-        dgui::DguiViewGizmoDesc{
+        dgui::ViewGizmoDesc{
             .view = desc.view,
             .viewportRect =
-                dgui::DguiRect{
-                    .min = dgui::DguiVec2{.x = desc.viewportRect.x, .y = desc.viewportRect.y},
-                    .max = dgui::DguiVec2{.x = desc.viewportRect.x + desc.viewportRect.width,
+                dgui::Rect{
+                    .min = dgui::Vec2{.x = desc.viewportRect.x, .y = desc.viewportRect.y},
+                    .max = dgui::Vec2{.x = desc.viewportRect.x + desc.viewportRect.width,
                                           .y = desc.viewportRect.y + desc.viewportRect.height},
                 },
             .widgetSize = desc.widgetSize,

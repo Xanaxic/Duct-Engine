@@ -51,29 +51,29 @@ TEST(EditorStartupGates, OwnerAccessorsReferenceTheirOrderedSegments) {
 
     const auto editorGates = duct::editor::EditorRenderPathStartupGates();
     ASSERT_EQ(editorGates.size(), 5U);
-    EXPECT_EQ(&duct::editor::EditorLoadShaderPackagesGate(), &editorGates[0]);
-    EXPECT_EQ(&duct::editor::EditorCreateRenderRuntimeGate(), &editorGates[1]);
-    EXPECT_EQ(&duct::editor::EditorInitializeDocumentServicesGate(), &editorGates[2]);
-    EXPECT_EQ(&duct::editor::EditorOpenStartupSceneGate(), &editorGates[3]);
-    EXPECT_EQ(&duct::editor::EditorInitializeWorkspaceModelGate(), &editorGates[4]);
+    EXPECT_EQ(&duct::editor::LoadShaderPackagesGate(), &editorGates[0]);
+    EXPECT_EQ(&duct::editor::CreateRenderRuntimeGate(), &editorGates[1]);
+    EXPECT_EQ(&duct::editor::InitializeDocumentServicesGate(), &editorGates[2]);
+    EXPECT_EQ(&duct::editor::OpenStartupSceneGate(), &editorGates[3]);
+    EXPECT_EQ(&duct::editor::InitializeWorkspaceModelGate(), &editorGates[4]);
 }
 
 TEST(EditorStartupGates, ProductPlanAndTextCatalogMatchTheStableEighteenGateContract) {
-    auto planResult = duct::editor::BuildEditorProductStartupPlan();
+    auto planResult = duct::editor::BuildProductStartupPlan();
     ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
     const std::vector<StartupGateSpec>& plan = planResult.Unwrap();
     ASSERT_EQ(plan.size(), kExpectedGates.size());
 
-    const auto catalog = duct::editor::EditorStartupTextCatalog();
+    const auto catalog = duct::editor::StartupTextCatalog();
     ASSERT_EQ(catalog.size(), kExpectedGates.size());
-    ASSERT_TRUE(duct::editor::ValidateEditorStartupTextCatalog(plan).IsOk());
+    ASSERT_TRUE(duct::editor::ValidateStartupTextCatalog(plan).IsOk());
 
     for (std::size_t index = 0; index < kExpectedGates.size(); ++index) {
         EXPECT_EQ(plan[index].id.Value(), kExpectedGates[index].first) << "gate index " << index;
         EXPECT_EQ(catalog[index].gate.get().id, plan[index].id) << "catalog index " << index;
         EXPECT_EQ(catalog[index].text, kExpectedGates[index].second) << "catalog index " << index;
 
-        auto text = duct::editor::FindEditorStartupText(plan[index].id);
+        auto text = duct::editor::FindStartupText(plan[index].id);
         ASSERT_TRUE(text.IsOk()) << text.GetError().Message();
         EXPECT_EQ(text.Unwrap(), kExpectedGates[index].second);
     }
@@ -93,11 +93,11 @@ TEST(EditorStartupGates, TextCatalogRejectsAnUnmappedFrozenPlanGate) {
         .id = std::move(unknownId).Unwrap(),
     }}};
 
-    auto validation = duct::editor::ValidateEditorStartupTextCatalog(plan);
+    auto validation = duct::editor::ValidateStartupTextCatalog(plan);
     ASSERT_TRUE(validation.IsErr());
     EXPECT_EQ(validation.GetError().Code(), duct::ErrorCode::InvalidData);
 
-    auto text = duct::editor::FindEditorStartupText(plan[0].id);
+    auto text = duct::editor::FindStartupText(plan[0].id);
     ASSERT_TRUE(text.IsErr());
     EXPECT_EQ(text.GetError().Code(), duct::ErrorCode::InvalidData);
 }

@@ -9,38 +9,38 @@
 
 namespace duct::editor_widgets {
 
-enum class DuctPanelHeaderKind : std::uint8_t {
+enum class PanelHeaderKind : std::uint8_t {
     Inspector,
     Workspace,
 };
 
-struct DuctPanelHeaderDesc {
-    dgui::DguiId id{};
-    dgui::DguiRect rect{};
-    DuctPanelHeaderKind kind = DuctPanelHeaderKind::Inspector;
+struct PanelHeaderDesc {
+    dgui::Id id{};
+    dgui::Rect rect{};
+    PanelHeaderKind kind = PanelHeaderKind::Inspector;
     std::string_view title{};
     ui_runtime::UiLayoutScale scale;
 };
 
-struct DuctPanelHeaderResult {};
+struct PanelHeaderResult {};
 
-struct DuctHeaderDropShadowDesc {
-    dgui::DguiRect headerRect{};
+struct HeaderDropShadowDesc {
+    dgui::Rect headerRect{};
     ui_runtime::UiLayoutScale scale;
 };
 
 /// Draws the shared downward-fading edge shadow used below top chrome. This is a visual recipe
 /// shared by separate Header, Tab, and Toolbar families; it does not make those controls one
 /// family.
-[[nodiscard]] auto DrawDuctHeaderDropShadow(const dgui::DguiContext& context,
-                                            dgui::DguiCanvas& canvas,
-                                            const DuctHeaderDropShadowDesc& desc) -> Result<void>;
+[[nodiscard]] auto DrawHeaderDropShadow(const dgui::Context& context,
+                                            dgui::Canvas& canvas,
+                                            const HeaderDropShadowDesc& desc) -> Result<void>;
 
 /// Draws one ordinary panel header. Catalog PanelHeader is pending, so regional pixels stay as
 /// they are: Inspector keeps title + more glyph; Workspace keeps chrome and optional title.
 /// Hierarchy tabs, Console/Asset toolbars, and Work Tray strips are not this family.
-[[nodiscard]] auto DuctPanelHeader(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                                   const DuctPanelHeaderDesc& desc)
-    -> Result<DuctPanelHeaderResult>;
+[[nodiscard]] auto PanelHeader(const dgui::Context& context, dgui::Canvas& canvas,
+                                   const PanelHeaderDesc& desc)
+    -> Result<PanelHeaderResult>;
 
 } // namespace duct::editor_widgets

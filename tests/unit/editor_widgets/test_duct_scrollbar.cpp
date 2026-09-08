@@ -75,40 +75,40 @@ struct ScrollbarFixture {
     }
 };
 
-[[nodiscard]] auto MakeDesc() -> duct::editor_widgets::DuctScrollbarDesc {
+[[nodiscard]] auto MakeDesc() -> duct::editor_widgets::ScrollbarDesc {
     return {
         .id = {.value = "test.scrollbar"},
         .rect = {.min = {.x = 20.0F, .y = 20.0F}, .max = {.x = 31.0F, .y = 70.0F}},
-        .kind = duct::editor_widgets::DuctScrollbarKind::WorkTray,
+        .kind = duct::editor_widgets::ScrollbarKind::WorkTray,
         .contentHeight = 100.0F,
         .offset = 0.0F,
         .scale = duct::test::MakeUiLayoutScale(),
     };
 }
 
-[[nodiscard]] auto DrawScrollbar(duct::dgui::DguiRuntime& runtime, ScrollbarFixture& fixture,
-                                 const duct::editor_widgets::DuctScrollbarDesc& desc)
-    -> duct::Result<duct::editor_widgets::DuctScrollbarResult> {
+[[nodiscard]] auto DrawScrollbar(duct::dgui::Runtime& runtime, ScrollbarFixture& fixture,
+                                 const duct::editor_widgets::ScrollbarDesc& desc)
+    -> duct::Result<duct::editor_widgets::ScrollbarResult> {
     duct::dgui::test::ImGuiWindowScope window{"duct scrollbar", 220.0F, 160.0F};
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     if (frameResult.IsErr()) {
-        return duct::Result<duct::editor_widgets::DuctScrollbarResult>::Err(
+        return duct::Result<duct::editor_widgets::ScrollbarResult>::Err(
             std::move(frameResult).TakeError());
     }
     auto frame = std::move(frameResult).Unwrap();
-    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    auto canvasResult = duct::dgui::Canvas::Create(frame);
     if (canvasResult.IsErr()) {
-        return duct::Result<duct::editor_widgets::DuctScrollbarResult>::Err(
+        return duct::Result<duct::editor_widgets::ScrollbarResult>::Err(
             std::move(canvasResult).TakeError());
     }
     auto canvas = std::move(canvasResult).Unwrap();
-    auto result = duct::editor_widgets::DuctScrollbar(frame.Context(), canvas, desc);
+    auto result = duct::editor_widgets::Scrollbar(frame.Context(), canvas, desc);
     auto ended = frame.End();
     if (result.IsErr()) {
         return result;
     }
     if (ended.IsErr()) {
-        return duct::Result<duct::editor_widgets::DuctScrollbarResult>::Err(
+        return duct::Result<duct::editor_widgets::ScrollbarResult>::Err(
             std::move(ended).TakeError());
     }
     return result;
@@ -117,21 +117,21 @@ struct ScrollbarFixture {
 } // namespace
 
 TEST(DuctScrollbar, RejectsInvalidStaticContractsBeforeDrawing) {
-    duct::dgui::DguiCanvas inactiveCanvas;
-    const duct::dgui::DguiFrame inactiveFrame;
+    duct::dgui::Canvas inactiveCanvas;
+    const duct::dgui::Frame inactiveFrame;
     const auto& inactiveContext = inactiveFrame.Context();
 
     auto missingId = MakeDesc();
     missingId.id = {};
     auto missingIdResult =
-        duct::editor_widgets::DuctScrollbar(inactiveContext, inactiveCanvas, missingId);
+        duct::editor_widgets::Scrollbar(inactiveContext, inactiveCanvas, missingId);
     ASSERT_TRUE(missingIdResult.IsErr());
     EXPECT_EQ(missingIdResult.GetError().Code(), duct::ErrorCode::InvalidData);
 
     auto invalidDomain = MakeDesc();
     invalidDomain.rect.max.y = invalidDomain.rect.min.y;
     auto invalidDomainResult =
-        duct::editor_widgets::DuctScrollbar(inactiveContext, inactiveCanvas, invalidDomain);
+        duct::editor_widgets::Scrollbar(inactiveContext, inactiveCanvas, invalidDomain);
     ASSERT_TRUE(invalidDomainResult.IsErr());
     EXPECT_EQ(invalidDomainResult.GetError().Code(), duct::ErrorCode::InvalidData);
 }
@@ -139,7 +139,7 @@ TEST(DuctScrollbar, RejectsInvalidStaticContractsBeforeDrawing) {
 TEST(DuctScrollbar, FittingContentProducesNoVisibleScrollbar) {
     duct::dgui::test::ImGuiContextGuard guard(220.0F, 160.0F);
     ScrollbarFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     auto desc = MakeDesc();
     desc.contentHeight = desc.rect.Height();
 
@@ -154,7 +154,7 @@ TEST(DuctScrollbar, FittingContentProducesNoVisibleScrollbar) {
 TEST(DuctScrollbar, DrawsApprovedWorkTrayAndInspectorKinds) {
     duct::dgui::test::ImGuiContextGuard guard(220.0F, 160.0F);
     ScrollbarFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     auto workTray = MakeDesc();
 
     auto workTrayResult = DrawScrollbar(runtime, fixture, workTray);
@@ -163,7 +163,7 @@ TEST(DuctScrollbar, DrawsApprovedWorkTrayAndInspectorKinds) {
 
     auto inspector = MakeDesc();
     inspector.id = {.value = "test.inspector.scrollbar"};
-    inspector.kind = duct::editor_widgets::DuctScrollbarKind::Inspector;
+    inspector.kind = duct::editor_widgets::ScrollbarKind::Inspector;
     inspector.scale = duct::test::MakeUiLayoutScale(duct::ui_runtime::UiUserScale::Percent125);
     inspector.rect.max.x = inspector.rect.min.x + 11.0F * inspector.scale.Value();
     auto inspectorResult = DrawScrollbar(runtime, fixture, inspector);
@@ -174,10 +174,10 @@ TEST(DuctScrollbar, DrawsApprovedWorkTrayAndInspectorKinds) {
 TEST(DuctScrollbar, DrawsApprovedHierarchyKind) {
     duct::dgui::test::ImGuiContextGuard guard(220.0F, 160.0F);
     ScrollbarFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     auto hierarchy = MakeDesc();
     hierarchy.id = {.value = "test.hierarchy.scrollbar"};
-    hierarchy.kind = duct::editor_widgets::DuctScrollbarKind::Hierarchy;
+    hierarchy.kind = duct::editor_widgets::ScrollbarKind::Hierarchy;
 
     auto result = DrawScrollbar(runtime, fixture, hierarchy);
 
@@ -188,10 +188,10 @@ TEST(DuctScrollbar, DrawsApprovedHierarchyKind) {
 TEST(DuctScrollbar, DrawsApprovedAssetBrowserKind) {
     duct::dgui::test::ImGuiContextGuard guard(220.0F, 160.0F);
     ScrollbarFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     auto assetBrowser = MakeDesc();
     assetBrowser.id = {.value = "test.asset_browser.scrollbar.thumb"};
-    assetBrowser.kind = duct::editor_widgets::DuctScrollbarKind::AssetBrowser;
+    assetBrowser.kind = duct::editor_widgets::ScrollbarKind::AssetBrowser;
 
     auto result = DrawScrollbar(runtime, fixture, assetBrowser);
 
@@ -202,7 +202,7 @@ TEST(DuctScrollbar, DrawsApprovedAssetBrowserKind) {
 TEST(DuctScrollbar, ActiveThumbDragReturnsClampedPhysicalOffset) {
     duct::dgui::test::ImGuiContextGuard guard(220.0F, 160.0F);
     ScrollbarFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     auto desc = MakeDesc();
 
     ASSERT_TRUE(DrawScrollbar(runtime, fixture, desc).IsOk());

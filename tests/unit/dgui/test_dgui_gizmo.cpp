@@ -116,13 +116,13 @@ struct DguiFrameFixture {
     }
 };
 
-[[nodiscard]] auto ValidGizmoDesc() -> duct::dgui::DguiGizmoDesc {
-    return duct::dgui::DguiGizmoDesc{
+[[nodiscard]] auto ValidGizmoDesc() -> duct::dgui::GizmoDesc {
+    return duct::dgui::GizmoDesc{
         .view = duct::math::float4x4::Identity(),
         .projection = duct::math::float4x4::Identity(),
         .objectMatrix = duct::math::float4x4::Identity(),
         .viewportRect =
-            duct::dgui::DguiRect{
+            duct::dgui::Rect{
                 .min = {.x = 0.0F, .y = 0.0F},
                 .max = {.x = 320.0F, .y = 240.0F},
             },
@@ -139,7 +139,7 @@ void ToNativeMatrix(const duct::math::float4x4& matrix, float out[16]) {
 
 // Matches ImGuizmo worldToPos(view * projection) so click targets and draw-list
 // checks use the same screen anchor Manipulate draws.
-[[nodiscard]] auto ProjectObjectOrigin(const duct::dgui::DguiGizmoDesc& desc) -> ImVec2 {
+[[nodiscard]] auto ProjectObjectOrigin(const duct::dgui::GizmoDesc& desc) -> ImVec2 {
     float view[16]{};
     float projection[16]{};
     float viewProjection[16]{};
@@ -192,32 +192,32 @@ void ToNativeMatrix(const duct::math::float4x4& matrix, float out[16]) {
 
 TEST(DguiGizmo, InvalidOperationIsRejectedBeforeNativeContext) {
     auto desc = ValidGizmoDesc();
-    desc.operation = static_cast<duct::dgui::DguiGizmoOperation>(255);
-    duct::dgui::DguiCanvas canvas;
+    desc.operation = static_cast<duct::dgui::GizmoOperation>(255);
+    duct::dgui::Canvas canvas;
 
-    auto result = duct::dgui::DrawGizmo(canvas, duct::dgui::DguiFrame{}.Context(), desc);
+    auto result = duct::dgui::DrawGizmo(canvas, duct::dgui::Frame{}.Context(), desc);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_NE(result.GetError().Message().find("operation"), std::string_view::npos);
 }
 
 TEST(DguiGizmo, MissingContextIsExplicitError) {
-    duct::dgui::DguiCanvas canvas;
+    duct::dgui::Canvas canvas;
     auto result =
-        duct::dgui::DrawGizmo(canvas, duct::dgui::DguiFrame{}.Context(), ValidGizmoDesc());
+        duct::dgui::DrawGizmo(canvas, duct::dgui::Frame{}.Context(), ValidGizmoDesc());
 
     ASSERT_TRUE(result.IsErr());
-    EXPECT_NE(result.GetError().Message().find("DguiContext"), std::string_view::npos);
+    EXPECT_NE(result.GetError().Message().find("Context"), std::string_view::npos);
 }
 
 TEST(DguiGizmo, InvalidViewWidgetSizeIsRejected) {
-    duct::dgui::DguiViewGizmoDesc desc{};
+    duct::dgui::ViewGizmoDesc desc{};
     desc.view = duct::math::float4x4::Identity();
     desc.viewportRect = ValidGizmoDesc().viewportRect;
     desc.widgetSize = 0.0F;
-    duct::dgui::DguiCanvas canvas;
+    duct::dgui::Canvas canvas;
 
-    auto result = duct::dgui::DrawViewGizmo(canvas, duct::dgui::DguiFrame{}.Context(), desc);
+    auto result = duct::dgui::DrawViewGizmo(canvas, duct::dgui::Frame{}.Context(), desc);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_NE(result.GetError().Message().find("widget size"), std::string_view::npos);
@@ -226,7 +226,7 @@ TEST(DguiGizmo, InvalidViewWidgetSizeIsRejected) {
 TEST(DguiGizmo, ValidGizmoUsesTheBoundCanvasDrawList) {
     ImGuiContextGuard guard;
     DguiFrameFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
@@ -235,7 +235,7 @@ TEST(DguiGizmo, ValidGizmoUsesTheBoundCanvasDrawList) {
     ImGui::SetNextWindowPos(ImVec2{0.0F, 0.0F});
     ImGui::SetNextWindowSize(ImVec2{320.0F, 240.0F});
     ImGui::Begin("DGUI gizmo");
-    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    auto canvasResult = duct::dgui::Canvas::Create(frame);
     ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
     auto canvas = std::move(canvasResult).Unwrap();
     auto result = duct::dgui::DrawGizmo(canvas, frame.Context(), ValidGizmoDesc());
@@ -251,7 +251,7 @@ TEST(DguiGizmo, ValidGizmoUsesTheBoundCanvasDrawList) {
 TEST(DguiGizmo, VulkanProjectionPlacesTheGizmoAtTheRenderedScreenAnchor) {
     ImGuiContextGuard guard;
     DguiFrameFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
@@ -260,7 +260,7 @@ TEST(DguiGizmo, VulkanProjectionPlacesTheGizmoAtTheRenderedScreenAnchor) {
     ImGui::SetNextWindowPos(ImVec2{0.0F, 0.0F});
     ImGui::SetNextWindowSize(ImVec2{320.0F, 240.0F});
     ImGui::Begin("DGUI gizmo projection");
-    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    auto canvasResult = duct::dgui::Canvas::Create(frame);
     ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
     auto canvas = std::move(canvasResult).Unwrap();
 
@@ -299,7 +299,7 @@ TEST(DguiGizmo, VulkanProjectionPlacesTheGizmoAtTheRenderedScreenAnchor) {
 TEST(DguiGizmo, TranslateDragDrawsAtTheOutputMatrix) {
     ImGuiContextGuard guard;
     DguiFrameFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
@@ -321,7 +321,7 @@ TEST(DguiGizmo, TranslateDragDrawsAtTheOutputMatrix) {
     ImGui::SetNextWindowPos(ImVec2{0.0F, 0.0F});
     ImGui::SetNextWindowSize(ImVec2{320.0F, 240.0F});
     ImGui::Begin("DGUI gizmo translate drag");
-    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    auto canvasResult = duct::dgui::Canvas::Create(frame);
     ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
     auto canvas = std::move(canvasResult).Unwrap();
 
@@ -377,9 +377,9 @@ TEST(DguiGizmo, TranslateDragDrawsAtTheOutputMatrix) {
 
 TEST(DguiGizmo, TransformOperationsRemainInteractiveWithoutRequestingGlobalMouseCapture) {
     constexpr std::array operations{
-        duct::dgui::DguiGizmoOperation::Translate,
-        duct::dgui::DguiGizmoOperation::Rotate,
-        duct::dgui::DguiGizmoOperation::Scale,
+        duct::dgui::GizmoOperation::Translate,
+        duct::dgui::GizmoOperation::Rotate,
+        duct::dgui::GizmoOperation::Scale,
     };
     constexpr std::array dragOffsets{
         ImVec2{32.0F, 0.0F},
@@ -396,7 +396,7 @@ TEST(DguiGizmo, TransformOperationsRemainInteractiveWithoutRequestingGlobalMouse
         SCOPED_TRACE(static_cast<int>(operation));
         ImGuiContextGuard guard;
         DguiFrameFixture fixture;
-        duct::dgui::DguiRuntime runtime;
+        duct::dgui::Runtime runtime;
         ImGuiIO& io = ImGui::GetIO();
         auto desc = ValidGizmoDesc();
         desc.view = duct::math::float4x4::LookAt(duct::math::float3{0.0F, 0.0F, 4.0F},
@@ -418,13 +418,13 @@ TEST(DguiGizmo, TransformOperationsRemainInteractiveWithoutRequestingGlobalMouse
         ImGui::Begin("DGUI gizmo ownership hover", nullptr,
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
                          ImGuiWindowFlags_NoSavedSettings);
-        auto hoverCanvasResult = duct::dgui::DguiCanvas::Create(hoverFrame);
+        auto hoverCanvasResult = duct::dgui::Canvas::Create(hoverFrame);
         ASSERT_TRUE(hoverCanvasResult.IsOk()) << hoverCanvasResult.GetError().Message();
         auto hoverCanvas = std::move(hoverCanvasResult).Unwrap();
         const int captureRequestBeforeHover = GImGui->WantCaptureMouseNextFrame;
         std::optional<ImVec2> hotspot;
         const float firstRadius =
-            operation == duct::dgui::DguiGizmoOperation::Rotate ? 16.0F : 0.0F;
+            operation == duct::dgui::GizmoOperation::Rotate ? 16.0F : 0.0F;
         for (float radius = firstRadius; radius <= 96.0F && !hotspot.has_value(); radius += 8.0F) {
             for (const auto direction : hotspotDirections) {
                 io.MousePos =
@@ -459,7 +459,7 @@ TEST(DguiGizmo, TransformOperationsRemainInteractiveWithoutRequestingGlobalMouse
         ImGui::Begin("DGUI gizmo ownership active", nullptr,
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
                          ImGuiWindowFlags_NoSavedSettings);
-        auto activeCanvasResult = duct::dgui::DguiCanvas::Create(activeFrame);
+        auto activeCanvasResult = duct::dgui::Canvas::Create(activeFrame);
         ASSERT_TRUE(activeCanvasResult.IsOk()) << activeCanvasResult.GetError().Message();
         auto activeCanvas = std::move(activeCanvasResult).Unwrap();
         const int captureRequestBeforeActivation = GImGui->WantCaptureMouseNextFrame;
@@ -483,7 +483,7 @@ TEST(DguiGizmo, TransformOperationsRemainInteractiveWithoutRequestingGlobalMouse
             ImGui::Begin("DGUI gizmo ownership active", nullptr,
                          ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
                              ImGuiWindowFlags_NoSavedSettings);
-            auto dragCanvasResult = duct::dgui::DguiCanvas::Create(dragFrame);
+            auto dragCanvasResult = duct::dgui::Canvas::Create(dragFrame);
             ASSERT_TRUE(dragCanvasResult.IsOk()) << dragCanvasResult.GetError().Message();
             auto dragCanvas = std::move(dragCanvasResult).Unwrap();
             const int captureRequestBeforeDrag = GImGui->WantCaptureMouseNextFrame;
@@ -511,7 +511,7 @@ TEST(DguiGizmo, TransformOperationsRemainInteractiveWithoutRequestingGlobalMouse
         ImGui::Begin("DGUI gizmo ownership active", nullptr,
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
                          ImGuiWindowFlags_NoSavedSettings);
-        auto releaseCanvasResult = duct::dgui::DguiCanvas::Create(releaseFrame);
+        auto releaseCanvasResult = duct::dgui::Canvas::Create(releaseFrame);
         ASSERT_TRUE(releaseCanvasResult.IsOk()) << releaseCanvasResult.GetError().Message();
         auto releaseCanvas = std::move(releaseCanvasResult).Unwrap();
         auto released = duct::dgui::DrawGizmo(releaseCanvas, releaseFrame.Context(), desc);
@@ -526,7 +526,7 @@ TEST(DguiGizmo, TransformOperationsRemainInteractiveWithoutRequestingGlobalMouse
 TEST(DguiGizmo, ActivationRequiresExplicitPermission) {
     ImGuiContextGuard guard;
     DguiFrameFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
@@ -547,7 +547,7 @@ TEST(DguiGizmo, ActivationRequiresExplicitPermission) {
     ImGui::SetNextWindowPos(ImVec2{0.0F, 0.0F});
     ImGui::SetNextWindowSize(ImVec2{320.0F, 240.0F});
     ImGui::Begin("DGUI gizmo activation denied");
-    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    auto canvasResult = duct::dgui::Canvas::Create(frame);
     ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
     auto canvas = std::move(canvasResult).Unwrap();
 
@@ -565,7 +565,7 @@ TEST(DguiGizmo, ActivationRequiresExplicitPermission) {
 TEST(DguiGizmo, ExplicitActivationIgnoresPriorItemHover) {
     ImGuiContextGuard guard;
     DguiFrameFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     ImGuiIO& io = ImGui::GetIO();
     auto desc = ValidGizmoDesc();
     desc.view = duct::math::float4x4::LookAt(duct::math::float3{0.0F, 0.0F, 4.0F},
@@ -605,7 +605,7 @@ TEST(DguiGizmo, ExplicitActivationIgnoresPriorItemHover) {
     ImGui::SetNextWindowPos(ImVec2{0.0F, 0.0F});
     ImGui::SetNextWindowSize(ImVec2{320.0F, 240.0F});
     ImGui::Begin("DGUI gizmo viewport");
-    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    auto canvasResult = duct::dgui::Canvas::Create(frame);
     ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
     auto canvas = std::move(canvasResult).Unwrap();
 
@@ -625,7 +625,7 @@ TEST(DguiGizmo, HoverAcrossFramesKeepsActivationAlive) {
     // this needs two frames inside one case to observe the latch at all.
     ImGuiContextGuard guard;
     DguiFrameFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     ImGuiIO& io = ImGui::GetIO();
     auto desc = ValidGizmoDesc();
     desc.view = duct::math::float4x4::LookAt(duct::math::float3{0.0F, 0.0F, 4.0F},
@@ -647,7 +647,7 @@ TEST(DguiGizmo, HoverAcrossFramesKeepsActivationAlive) {
     ImGui::SetNextWindowPos(ImVec2{0.0F, 0.0F});
     ImGui::SetNextWindowSize(ImVec2{320.0F, 240.0F});
     ImGui::Begin("DGUI gizmo latch");
-    auto hoverCanvasResult = duct::dgui::DguiCanvas::Create(hoverFrame);
+    auto hoverCanvasResult = duct::dgui::Canvas::Create(hoverFrame);
     ASSERT_TRUE(hoverCanvasResult.IsOk()) << hoverCanvasResult.GetError().Message();
     auto hoverCanvas = std::move(hoverCanvasResult).Unwrap();
     auto hovered = duct::dgui::DrawGizmo(hoverCanvas, hoverFrame.Context(), desc);
@@ -667,7 +667,7 @@ TEST(DguiGizmo, HoverAcrossFramesKeepsActivationAlive) {
     ImGui::SetNextWindowPos(ImVec2{0.0F, 0.0F});
     ImGui::SetNextWindowSize(ImVec2{320.0F, 240.0F});
     ImGui::Begin("DGUI gizmo latch");
-    auto clickCanvasResult = duct::dgui::DguiCanvas::Create(clickFrame);
+    auto clickCanvasResult = duct::dgui::Canvas::Create(clickFrame);
     ASSERT_TRUE(clickCanvasResult.IsOk()) << clickCanvasResult.GetError().Message();
     auto clickCanvas = std::move(clickCanvasResult).Unwrap();
     auto clicked = duct::dgui::DrawGizmo(clickCanvas, clickFrame.Context(), desc);
@@ -682,7 +682,7 @@ TEST(DguiGizmo, HoverAcrossFramesKeepsActivationAlive) {
 TEST(DguiGizmo, DrawRejectsACanvasBoundToAnotherWindow) {
     ImGuiContextGuard guard;
     DguiFrameFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
@@ -691,7 +691,7 @@ TEST(DguiGizmo, DrawRejectsACanvasBoundToAnotherWindow) {
     ImGui::SetNextWindowPos(ImVec2{0.0F, 0.0F});
     ImGui::SetNextWindowSize(ImVec2{160.0F, 120.0F});
     ImGui::Begin("DGUI gizmo host");
-    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    auto canvasResult = duct::dgui::Canvas::Create(frame);
     ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
     auto canvas = std::move(canvasResult).Unwrap();
     ImGui::End();

@@ -9,7 +9,7 @@
 
 namespace duct::dgui {
 
-enum class DguiButtonVariant : std::uint8_t {
+enum class ButtonVariant : std::uint8_t {
     Primary,
     Secondary,
     Danger,
@@ -17,7 +17,7 @@ enum class DguiButtonVariant : std::uint8_t {
     Ghost,
 };
 
-enum class DguiButtonInteractionState : std::uint8_t {
+enum class ButtonInteractionState : std::uint8_t {
     Idle,
     Hovered,
     Pressed,
@@ -27,16 +27,16 @@ enum class DguiButtonInteractionState : std::uint8_t {
 
 // Unique visual interpretation of per-frame button facts.
 // Priority: Disabled > forcedState > Pressed > Hovered > Selected > Idle.
-[[nodiscard]] auto ResolveDguiButtonInteractionState(
-    const DguiInteractionResult& interaction, bool disabled = false, bool selected = false,
-    DguiButtonInteractionState forcedState = DguiButtonInteractionState::Idle) noexcept
-    -> DguiButtonInteractionState;
+[[nodiscard]] auto ResolveButtonInteractionState(
+    const InteractionResult& interaction, bool disabled = false, bool selected = false,
+    ButtonInteractionState forcedState = ButtonInteractionState::Idle) noexcept
+    -> ButtonInteractionState;
 
-struct DguiButtonDesc {
-    DguiId id{};
+struct ButtonDesc {
+    Id id{};
     const char* label = nullptr;
-    DguiButtonVariant variant = DguiButtonVariant::Secondary;
-    DguiButtonInteractionState forcedState = DguiButtonInteractionState::Idle;
+    ButtonVariant variant = ButtonVariant::Secondary;
+    ButtonInteractionState forcedState = ButtonInteractionState::Idle;
     bool selected = false;
     bool disabled = false;
     bool hasIcon = false;
@@ -49,13 +49,13 @@ struct DguiButtonDesc {
     float labelOffsetX = -1.0F;
 };
 
-struct DguiButtonResult {
-    DguiInteractionResult interaction{};
-    DguiButtonInteractionState interactionState = DguiButtonInteractionState::Idle;
+struct ButtonResult {
+    InteractionResult interaction{};
+    ButtonInteractionState interactionState = ButtonInteractionState::Idle;
 };
 
-[[nodiscard]] auto Button(const DguiContext& ctx, const DguiButtonDesc& desc)
-    -> Result<DguiButtonResult>;
-[[nodiscard]] auto IconButton(const DguiContext& ctx, const DguiButtonDesc& desc)
-    -> Result<DguiButtonResult>;
+[[nodiscard]] auto Button(const Context& ctx, const ButtonDesc& desc)
+    -> Result<ButtonResult>;
+[[nodiscard]] auto IconButton(const Context& ctx, const ButtonDesc& desc)
+    -> Result<ButtonResult>;
 } // namespace duct::dgui

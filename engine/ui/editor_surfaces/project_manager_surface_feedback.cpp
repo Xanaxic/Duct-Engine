@@ -16,8 +16,8 @@
 
 namespace duct::editor::detail {
 
-[[nodiscard]] auto DrawFeedbackModal(const DrawContext& context, const dgui::DguiVec2& origin,
-                                     const dgui::DguiVec2& canvasSize,
+[[nodiscard]] auto DrawFeedbackModal(const DrawContext& context, const dgui::Vec2& origin,
+                                     const dgui::Vec2& canvasSize,
                                      ProjectManagerOperationFeedbackView feedback, bool startup,
                                      ProjectManagerSurfaceState& state,
                                      ProjectManagerSurfaceResult& surfaceResult) -> Result<void> {
@@ -34,16 +34,16 @@ namespace duct::editor::detail {
         return Result<void>::Err(std::move(layoutResult).TakeError());
     }
     const auto layout = ScaleLayout(layoutResult.Unwrap(), context.uiScale);
-    const dgui::DguiVec2 modalPos{origin.x + layout.modal.x, origin.y + layout.modal.y};
+    const dgui::Vec2 modalPos{origin.x + layout.modal.x, origin.y + layout.modal.y};
     auto modalPlacement = SetCanvasWindowPlacement(
-        context, modalPos, dgui::DguiVec2{layout.modal.width, layout.modal.height});
+        context, modalPos, dgui::Vec2{layout.modal.width, layout.modal.height});
     if (modalPlacement.IsErr()) {
         return modalPlacement;
     }
     auto modalStyleResult =
-        dgui::DguiStyleScope::Begin(*context.dgui, dgui::DguiStyleScopeDesc{
-                                                       .preset = dgui::DguiStylePreset::ModalPopup,
-                                                       .padding = dgui::DguiVec2{0.0F, 0.0F},
+        dgui::StyleScope::Begin(*context.dgui, dgui::StyleScopeDesc{
+                                                       .preset = dgui::StylePreset::ModalPopup,
+                                                       .padding = dgui::Vec2{0.0F, 0.0F},
                                                        .firstColor = context.colors.modal,
                                                        .secondColor = context.colors.popupBorder,
                                                        .thirdColor = context.colors.dimOverlay,
@@ -61,7 +61,7 @@ namespace duct::editor::detail {
 
     auto result = Result<void>::Ok();
     auto modalScopeResult =
-        dgui::DguiPopupScope::BeginModal(*context.dgui, dgui::DguiPopupDesc{
+        dgui::PopupScope::BeginModal(*context.dgui, dgui::PopupDesc{
                                                             .stableId = popupId,
                                                             .noCollapse = true,
                                                             .autoResize = false,
@@ -77,10 +77,10 @@ namespace duct::editor::detail {
             return Result<void>::Err(std::move(modalBound).TakeError());
         }
         const DrawContext modalContext = std::move(modalBound).Unwrap();
-        const dgui::DguiVec2 min = modalContext.canvas.WindowPosition();
-        const dgui::DguiVec2 max{min.x + layout.modal.width, min.y + layout.modal.height};
-        const dgui::DguiVec2 headerMax{max.x, min.y + layout.header.height};
-        const dgui::DguiVec2 footerMin{min.x, max.y - layout.footer.height};
+        const dgui::Vec2 min = modalContext.canvas.WindowPosition();
+        const dgui::Vec2 max{min.x + layout.modal.width, min.y + layout.modal.height};
+        const dgui::Vec2 headerMax{max.x, min.y + layout.header.height};
+        const dgui::Vec2 footerMin{min.x, max.y - layout.footer.height};
         auto modalShell = DrawStructuredModalShell(modalContext,
                                                    startup ? "pm.startup_error.close_header"
                                                            : "pm.operation_feedback.close_header",
@@ -88,19 +88,19 @@ namespace duct::editor::detail {
         if (modalShell.IsErr()) {
             return Result<void>::Err(std::move(modalShell).TakeError());
         }
-        const dgui::DguiVec2 summaryPos{
+        const dgui::Vec2 summaryPos{
             min.x + layout.summary.x - layout.modal.x,
             feedback.detail.empty() ? headerMax.y + Scaled(context, 27.0F)
                                     : min.y + layout.summary.y - layout.modal.y,
         };
-        const dgui::DguiVec2 summaryMax{summaryPos.x + layout.summary.width,
+        const dgui::Vec2 summaryMax{summaryPos.x + layout.summary.width,
                                         summaryPos.y + layout.summary.height};
         ClippedText(modalContext.canvas, context.fonts.ui, summaryPos, context.colors.text,
                     feedback.summary, summaryPos, summaryMax);
         if (!feedback.detail.empty()) {
-            const dgui::DguiVec2 detailMin{min.x + layout.detail.x - layout.modal.x,
+            const dgui::Vec2 detailMin{min.x + layout.detail.x - layout.modal.x,
                                            min.y + layout.detail.y - layout.modal.y};
-            const dgui::DguiVec2 detailMax{detailMin.x + layout.detail.width,
+            const dgui::Vec2 detailMax{detailMin.x + layout.detail.width,
                                            detailMin.y + layout.detail.height};
             const float detailRounding = Scaled(context, 4.0F);
             const float detailPadding = Scaled(context, 10.0F);
@@ -113,14 +113,14 @@ namespace duct::editor::detail {
                 .Unwrap();
 
             auto cursor = SetCanvasCursor(
-                context, dgui::DguiVec2{detailMin.x + detailPadding, detailMin.y + detailPadding});
+                context, dgui::Vec2{detailMin.x + detailPadding, detailMin.y + detailPadding});
             if (cursor.IsErr()) {
                 return cursor;
             }
-            auto detailStyleResult = dgui::DguiStyleScope::Begin(
-                *context.dgui, dgui::DguiStyleScopeDesc{
-                                   .preset = dgui::DguiStylePreset::ChildList,
-                                   .padding = dgui::DguiVec2{0.0F, 0.0F},
+            auto detailStyleResult = dgui::StyleScope::Begin(
+                *context.dgui, dgui::StyleScopeDesc{
+                                   .preset = dgui::StylePreset::ChildList,
+                                   .padding = dgui::Vec2{0.0F, 0.0F},
                                    .firstColor = context.colors.modalSidebarInset,
                                    .secondColor = context.colors.scrollbarTrack,
                                    .thirdColor = context.colors.scrollbarGrab,
@@ -131,12 +131,12 @@ namespace duct::editor::detail {
             }
             auto detailStyle = std::move(detailStyleResult).Unwrap();
             auto detailResult = Result<void>::Ok();
-            auto detailScopeResult = dgui::DguiChildScope::Begin(
+            auto detailScopeResult = dgui::ChildScope::Begin(
                 *context.dgui,
-                dgui::DguiChildDesc{
+                dgui::ChildDesc{
                     .stableId =
                         startup ? "pm.startup_error.detail" : "pm.operation_feedback.detail",
-                    .size = dgui::DguiVec2{layout.detail.width - detailPadding * 2.0F,
+                    .size = dgui::Vec2{layout.detail.width - detailPadding * 2.0F,
                                            layout.detail.height - detailPadding * 2.0F},
                     .border = false,
                     .resetScrollToTop = !startup && state.operationFeedbackDetailScrollResetPending,
@@ -159,7 +159,7 @@ namespace duct::editor::detail {
             }
         }
 
-        const dgui::DguiVec2 continueMax{max.x - Scaled(context, 20.0F),
+        const dgui::Vec2 continueMax{max.x - Scaled(context, 20.0F),
                                          max.y - Scaled(context, 11.0F)};
         const bool canReset =
             feedback.recovery == ProjectManagerRecoveryAction::ResetRecentProjects;
@@ -173,15 +173,15 @@ namespace duct::editor::detail {
             return Result<void>::Err(std::move(continueWidthResult).TakeError());
         }
         const float continueWidth = continueWidthResult.Unwrap();
-        const dgui::DguiVec2 continueMin{continueMax.x - continueWidth,
+        const dgui::Vec2 continueMin{continueMax.x - continueWidth,
                                          continueMax.y - Scaled(context, 42.0F)};
-        const editor_widgets::DuctActionSemantics continueSemantics =
+        const editor_widgets::ActionSemantics continueSemantics =
             startup
-                ? editor_widgets::DuctActionSemantics{.role =
-                                                          editor_widgets::DuctActionRole::Primary}
-            : canReset ? editor_widgets::DuctActionSemantics{.effect = editor_widgets::
-                                                                 DuctActionEffect::DestructiveEntry}
-                       : editor_widgets::DuctActionSemantics{};
+                ? editor_widgets::ActionSemantics{.role =
+                                                          editor_widgets::ActionRole::Primary}
+            : canReset ? editor_widgets::ActionSemantics{.effect = editor_widgets::
+                                                                 ActionEffect::DestructiveEntry}
+                       : editor_widgets::ActionSemantics{};
         auto continueButton = TextAction(
             modalContext, startup ? "pm_startup_error_continue" : "pm_operation_feedback_primary",
             continueLabel, continueMin, continueMax, continueSemantics);
@@ -190,14 +190,14 @@ namespace duct::editor::detail {
         }
         bool dismissClicked = false;
         if (!startup && canReset) {
-            const dgui::DguiVec2 dismissMax{continueMin.x - Scaled(context, 8.0F), continueMax.y};
+            const dgui::Vec2 dismissMax{continueMin.x - Scaled(context, 8.0F), continueMax.y};
             auto dismissWidthResult = ResolveProjectManagerTextButtonWidth(
                 Scaled(context, 88.0F), TextSize(context.fonts.ui, "Dismiss").x,
                 textButtonHorizontalPadding);
             if (dismissWidthResult.IsErr()) {
                 return Result<void>::Err(std::move(dismissWidthResult).TakeError());
             }
-            const dgui::DguiVec2 dismissMin{dismissMax.x - dismissWidthResult.Unwrap(),
+            const dgui::Vec2 dismissMin{dismissMax.x - dismissWidthResult.Unwrap(),
                                             continueMin.y};
             auto dismiss = TextAction(modalContext, "pm_operation_feedback_dismiss", "Dismiss",
                                       dismissMin, dismissMax, {});

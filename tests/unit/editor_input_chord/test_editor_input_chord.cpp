@@ -8,7 +8,7 @@
 namespace {
 
 using duct::ErrorCode;
-using duct::editor_framework::EditorModifierFlag;
+using duct::editor_framework::ModifierFlag;
 using duct::editor_framework::FormatChord;
 using duct::editor_framework::InputAxisSource;
 using duct::editor_framework::InputChord;
@@ -30,7 +30,7 @@ TEST(FormatChord, SingleKey) {
 
 TEST(FormatChord, CtrlS) {
     InputChord c{.kind = InputTriggerKind::Key, .key = KeyCode::S,
-                 .modifiers = EditorModifierFlag::Ctrl};
+                 .modifiers = ModifierFlag::Ctrl};
     auto r = FormatChord(c);
     ASSERT_TRUE(r.IsOk());
     EXPECT_EQ(r.Unwrap(), "Ctrl+S");
@@ -38,7 +38,7 @@ TEST(FormatChord, CtrlS) {
 
 TEST(FormatChord, CtrlShiftZ) {
     InputChord c{.kind = InputTriggerKind::Key, .key = KeyCode::Z,
-                 .modifiers = EditorModifierFlag::Ctrl | EditorModifierFlag::Shift};
+                 .modifiers = ModifierFlag::Ctrl | ModifierFlag::Shift};
     auto r = FormatChord(c);
     ASSERT_TRUE(r.IsOk());
     EXPECT_EQ(r.Unwrap(), "Ctrl+Shift+Z");
@@ -60,7 +60,7 @@ TEST(FormatChord, AxisWheelY) {
 
 TEST(FormatChord, HeldMouseButtonGate) {
     InputChord c{.kind = InputTriggerKind::Key, .key = KeyCode::LShift,
-                 .modifiers = EditorModifierFlag::None,
+                 .modifiers = ModifierFlag::None,
                  .hasHeldMouseButton = true, .heldMouseButton = MouseButton::Right};
     auto r = FormatChord(c);
     ASSERT_TRUE(r.IsOk());
@@ -88,15 +88,15 @@ TEST(ParseChord, CtrlS) {
     EXPECT_EQ(r.Unwrap().kind, InputTriggerKind::Key);
     EXPECT_EQ(r.Unwrap().key, KeyCode::S);
     EXPECT_EQ(static_cast<std::uint8_t>(r.Unwrap().modifiers),
-              static_cast<std::uint8_t>(EditorModifierFlag::Ctrl));
+              static_cast<std::uint8_t>(ModifierFlag::Ctrl));
 }
 
 TEST(ParseChord, CtrlShiftZ) {
     auto r = ParseChord("Ctrl+Shift+Z");
     ASSERT_TRUE(r.IsOk()) << r.GetError().Message();
     EXPECT_EQ(r.Unwrap().key, KeyCode::Z);
-    EXPECT_TRUE(static_cast<bool>(r.Unwrap().modifiers & EditorModifierFlag::Ctrl));
-    EXPECT_TRUE(static_cast<bool>(r.Unwrap().modifiers & EditorModifierFlag::Shift));
+    EXPECT_TRUE(static_cast<bool>(r.Unwrap().modifiers & ModifierFlag::Ctrl));
+    EXPECT_TRUE(static_cast<bool>(r.Unwrap().modifiers & ModifierFlag::Shift));
 }
 
 TEST(ParseChord, MouseRight) {
@@ -155,7 +155,7 @@ TEST(ParseChord, UnknownModifierReturnsErr) {
 
 TEST(ChordRoundTrip, CtrlS) {
     InputChord original{.kind = InputTriggerKind::Key, .key = KeyCode::S,
-                        .modifiers = EditorModifierFlag::Ctrl};
+                        .modifiers = ModifierFlag::Ctrl};
     auto formatted = FormatChord(original);
     ASSERT_TRUE(formatted.IsOk());
     auto parsed = ParseChord(formatted.Unwrap());
@@ -165,7 +165,7 @@ TEST(ChordRoundTrip, CtrlS) {
 
 TEST(ChordRoundTrip, CtrlShiftY) {
     InputChord original{.kind = InputTriggerKind::Key, .key = KeyCode::Y,
-                        .modifiers = EditorModifierFlag::Ctrl | EditorModifierFlag::Shift};
+                        .modifiers = ModifierFlag::Ctrl | ModifierFlag::Shift};
     auto formatted = FormatChord(original);
     ASSERT_TRUE(formatted.IsOk());
     auto parsed = ParseChord(formatted.Unwrap());

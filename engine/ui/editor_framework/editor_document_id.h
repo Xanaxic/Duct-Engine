@@ -43,8 +43,8 @@ namespace duct::editor_framework {
 ///   - Transient  (D): key = (type, transientHandle)
 ///   operator== compares all four identity fields, which is valid because the
 ///   invariant guarantees at most one field is populated.
-struct EditorDocumentId {
-    EditorDocumentType type = EditorDocumentType::Scene;
+struct DocumentId {
+    DocumentType type = DocumentType::Scene;
 
     core::AssetId asset = core::AssetId::Null();
     std::string projectRelativeSourcePath; // "Scenes/Main.ductscene" — no absolute, no ".."
@@ -70,9 +70,9 @@ struct EditorDocumentId {
     // -------------------------------------------------------------------------
 
     /// Create a persistent document identity from an AssetId (form A).
-    [[nodiscard]] static auto FromAsset(EditorDocumentType docType, core::AssetId assetId)
-        -> EditorDocumentId {
-        return EditorDocumentId{
+    [[nodiscard]] static auto FromAsset(DocumentType docType, core::AssetId assetId)
+        -> DocumentId {
+        return DocumentId{
             .type = docType,
             .asset = assetId,
             .projectRelativeSourcePath = {},
@@ -84,9 +84,9 @@ struct EditorDocumentId {
     /// Create a persistent document identity from a project-relative path (form B).
     /// The caller must ensure the path is already normalized (no absolute prefix,
     /// no ".." segments). Use ValidateRelativePath() to check before calling.
-    [[nodiscard]] static auto FromRelativePath(EditorDocumentType docType, std::string path)
-        -> EditorDocumentId {
-        return EditorDocumentId{
+    [[nodiscard]] static auto FromRelativePath(DocumentType docType, std::string path)
+        -> DocumentId {
+        return DocumentId{
             .type = docType,
             .asset = core::AssetId::Null(),
             .projectRelativeSourcePath = std::move(path),
@@ -97,9 +97,9 @@ struct EditorDocumentId {
 
     /// Create a persistent document identity from an absolute external source path
     /// (form C). The caller should pass a canonical absolute path string.
-    [[nodiscard]] static auto FromExternalPath(EditorDocumentType docType, std::string path)
-        -> EditorDocumentId {
-        return EditorDocumentId{
+    [[nodiscard]] static auto FromExternalPath(DocumentType docType, std::string path)
+        -> DocumentId {
+        return DocumentId{
             .type = docType,
             .asset = core::AssetId::Null(),
             .projectRelativeSourcePath = {},
@@ -109,9 +109,9 @@ struct EditorDocumentId {
     }
 
     /// Create a transient document identity (form D).
-    [[nodiscard]] static auto FromTransient(EditorDocumentType docType, std::uint64_t handle)
-        -> EditorDocumentId {
-        return EditorDocumentId{
+    [[nodiscard]] static auto FromTransient(DocumentType docType, std::uint64_t handle)
+        -> DocumentId {
+        return DocumentId{
             .type = docType,
             .asset = core::AssetId::Null(),
             .projectRelativeSourcePath = {},
@@ -232,7 +232,7 @@ struct EditorDocumentId {
         return Result<void>::Ok();
     }
 
-    bool operator==(const EditorDocumentId&) const = default;
+    bool operator==(const DocumentId&) const = default;
 };
 
 } // namespace duct::editor_framework

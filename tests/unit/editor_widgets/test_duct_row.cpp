@@ -73,45 +73,45 @@ struct RowFixture {
     }
 };
 
-[[nodiscard]] auto DrawRow(duct::dgui::DguiRuntime& runtime, RowFixture& fixture,
-                           const duct::editor_widgets::DuctRowDesc& desc)
-    -> duct::Result<duct::editor_widgets::DuctRowResult> {
+[[nodiscard]] auto DrawRow(duct::dgui::Runtime& runtime, RowFixture& fixture,
+                           const duct::editor_widgets::RowDesc& desc)
+    -> duct::Result<duct::editor_widgets::RowResult> {
     duct::dgui::test::ImGuiWindowScope window{"ordinary row", 320.0F, 180.0F};
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     if (frameResult.IsErr()) {
-        return duct::Result<duct::editor_widgets::DuctRowResult>::Err(
+        return duct::Result<duct::editor_widgets::RowResult>::Err(
             std::move(frameResult).TakeError());
     }
     auto frame = std::move(frameResult).Unwrap();
-    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    auto canvasResult = duct::dgui::Canvas::Create(frame);
     if (canvasResult.IsErr()) {
-        return duct::Result<duct::editor_widgets::DuctRowResult>::Err(
+        return duct::Result<duct::editor_widgets::RowResult>::Err(
             std::move(canvasResult).TakeError());
     }
     auto canvas = std::move(canvasResult).Unwrap();
-    auto result = duct::editor_widgets::DuctRow(frame.Context(), canvas, desc);
+    auto result = duct::editor_widgets::Row(frame.Context(), canvas, desc);
     auto ended = frame.End();
     if (result.IsErr()) {
         return result;
     }
     if (ended.IsErr()) {
-        return duct::Result<duct::editor_widgets::DuctRowResult>::Err(std::move(ended).TakeError());
+        return duct::Result<duct::editor_widgets::RowResult>::Err(std::move(ended).TakeError());
     }
     return result;
 }
 
 TEST(DuctRow, RejectsInvalidStaticContractsBeforeDrawing) {
-    duct::dgui::DguiCanvas inactiveCanvas;
-    const duct::dgui::DguiFrame inactiveFrame;
+    duct::dgui::Canvas inactiveCanvas;
+    const duct::dgui::Frame inactiveFrame;
     const auto& inactiveContext = inactiveFrame.Context();
 
-    duct::editor_widgets::DuctRowDesc missingId{
+    duct::editor_widgets::RowDesc missingId{
         .rect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 240.0F, .y = 63.0F}},
-        .kind = duct::editor_widgets::DuctRowKind::Tree,
+        .kind = duct::editor_widgets::RowKind::Tree,
         .scale = duct::test::MakeUiLayoutScale(),
     };
     auto missingIdResult =
-        duct::editor_widgets::DuctRow(inactiveContext, inactiveCanvas, missingId);
+        duct::editor_widgets::Row(inactiveContext, inactiveCanvas, missingId);
     ASSERT_TRUE(missingIdResult.IsErr());
     EXPECT_EQ(missingIdResult.GetError().Code(), duct::ErrorCode::InvalidData);
 
@@ -119,43 +119,43 @@ TEST(DuctRow, RejectsInvalidStaticContractsBeforeDrawing) {
     emptyRect.id = {.value = "test.tree.row"};
     emptyRect.rect.max = emptyRect.rect.min;
     auto emptyRectResult =
-        duct::editor_widgets::DuctRow(inactiveContext, inactiveCanvas, emptyRect);
+        duct::editor_widgets::Row(inactiveContext, inactiveCanvas, emptyRect);
     ASSERT_TRUE(emptyRectResult.IsErr());
     EXPECT_EQ(emptyRectResult.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(DuctRow, AcceptsLogSemanticKindBeforeDrawing) {
-    duct::dgui::DguiCanvas inactiveCanvas;
-    const duct::dgui::DguiFrame inactiveFrame;
+    duct::dgui::Canvas inactiveCanvas;
+    const duct::dgui::Frame inactiveFrame;
     const auto& inactiveContext = inactiveFrame.Context();
 
-    const duct::editor_widgets::DuctRowDesc logRow{
+    const duct::editor_widgets::RowDesc logRow{
         .id = {.value = "test.log.row"},
         .rect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 240.0F, .y = 67.0F}},
         .primaryActionRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 240.0F, .y = 67.0F}},
-        .kind = duct::editor_widgets::DuctRowKind::Log,
+        .kind = duct::editor_widgets::RowKind::Log,
         .scale = duct::test::MakeUiLayoutScale(),
     };
 
-    const auto result = duct::editor_widgets::DuctRow(inactiveContext, inactiveCanvas, logRow);
+    const auto result = duct::editor_widgets::Row(inactiveContext, inactiveCanvas, logRow);
     ASSERT_TRUE(result.IsErr());
     EXPECT_NE(result.GetError().Message().find("active DGUI context"), std::string::npos);
 }
 
 TEST(DuctRow, AcceptsProjectManagerProjectKindBeforeDrawing) {
-    duct::dgui::DguiCanvas inactiveCanvas;
-    const duct::dgui::DguiFrame inactiveFrame;
+    duct::dgui::Canvas inactiveCanvas;
+    const duct::dgui::Frame inactiveFrame;
     const auto& inactiveContext = inactiveFrame.Context();
 
-    const duct::editor_widgets::DuctRowDesc projectRow{
+    const duct::editor_widgets::RowDesc projectRow{
         .id = {.value = "test.project-manager.project-row"},
         .rect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 280.0F, .y = 160.0F}},
         .primaryActionRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 280.0F, .y = 160.0F}},
-        .kind = duct::editor_widgets::DuctRowKind::ProjectManagerProject,
+        .kind = duct::editor_widgets::RowKind::ProjectManagerProject,
         .scale = duct::test::MakeUiLayoutScale(),
     };
 
-    const auto result = duct::editor_widgets::DuctRow(inactiveContext, inactiveCanvas, projectRow);
+    const auto result = duct::editor_widgets::Row(inactiveContext, inactiveCanvas, projectRow);
     ASSERT_TRUE(result.IsErr());
     EXPECT_NE(result.GetError().Message().find("active DGUI context"), std::string::npos);
 }
@@ -163,12 +163,12 @@ TEST(DuctRow, AcceptsProjectManagerProjectKindBeforeDrawing) {
 TEST(DuctRow, PropertyHitReportsPressedWithoutOwningPropertyState) {
     duct::dgui::test::ImGuiContextGuard guard(320.0F, 180.0F);
     RowFixture fixture;
-    duct::dgui::DguiRuntime runtime;
-    const duct::editor_widgets::DuctRowDesc propertyRow{
+    duct::dgui::Runtime runtime;
+    const duct::editor_widgets::RowDesc propertyRow{
         .id = {.value = "test.property.row"},
         .rect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 240.0F, .y = 67.0F}},
         .primaryActionRect = {.min = {.x = 120.0F, .y = 40.0F}, .max = {.x = 240.0F, .y = 67.0F}},
-        .kind = duct::editor_widgets::DuctRowKind::Property,
+        .kind = duct::editor_widgets::RowKind::Property,
         .scale = duct::test::MakeUiLayoutScale(),
     };
 

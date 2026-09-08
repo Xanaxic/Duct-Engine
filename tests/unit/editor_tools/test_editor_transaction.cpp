@@ -1,4 +1,4 @@
-// Tests for EditorTransaction.
+// Tests for Transaction.
 //
 // Coverage:
 //   - Begin -> Preview (multiple) -> Commit(SetTransformCommand) -> undo restores before
@@ -21,7 +21,7 @@
 
 #include <gtest/gtest.h>
 
-// SceneSerializer requires a TypeRegistry via EditorReflectionContext.
+// SceneSerializer requires a TypeRegistry via ReflectionContext.
 #include "engine/scene/scene_serializer.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
 
@@ -41,9 +41,9 @@ class TransactionFixture : public ::testing::Test {
         world_ = std::make_unique<ecs::World>();
         sceneWorld_ = std::make_unique<scene::SceneWorld>(*world_);
 
-        auto reflResult = EditorReflectionContext::Create();
+        auto reflResult = ReflectionContext::Create();
         ASSERT_TRUE(reflResult.IsOk()) << reflResult.GetError().Message();
-        reflection_ = std::make_unique<EditorReflectionContext>(std::move(reflResult).Unwrap());
+        reflection_ = std::make_unique<ReflectionContext>(std::move(reflResult).Unwrap());
         serializer_ = std::make_unique<scene::SceneSerializer>(reflection_->Types());
 
         // Create a SceneDocument (owns the command stack via a borrowed ref).
@@ -61,8 +61,8 @@ class TransactionFixture : public ::testing::Test {
         sceneId_ = *sceneIdOpt;
     }
 
-    IEditorDocument& Document() { return *document_; }
-    EditorCommandStack& CommandStack() { return commandStack_; }
+    IDocument& Document() { return *document_; }
+    ::duct::editor_framework::CommandStack& CommandStack() { return commandStack_; }
     scene::SceneWorld& SceneWorld() { return *sceneWorld_; }
     ecs::World& World() { return *world_; }
     ecs::EntityHandle Entity() { return entity_; }
@@ -80,17 +80,17 @@ class TransactionFixture : public ::testing::Test {
   private:
     std::unique_ptr<ecs::World> world_;
     std::unique_ptr<scene::SceneWorld> sceneWorld_;
-    std::unique_ptr<EditorReflectionContext> reflection_;
+    std::unique_ptr<ReflectionContext> reflection_;
     std::unique_ptr<scene::SceneSerializer> serializer_;
-    EditorCommandStack commandStack_{};
-    std::unique_ptr<IEditorDocument> document_;
+    ::duct::editor_framework::CommandStack commandStack_{};
+    std::unique_ptr<IDocument> document_;
     ecs::EntityHandle entity_{};
     core::SceneEntityId sceneId_{};
 };
 
 // ---- A trivial preview mutation that writes a transform directly -----------
 
-class DirectTransformMutation final : public IEditorPreviewMutation {
+class DirectTransformMutation final : public IPreviewMutation {
   public:
     DirectTransformMutation(scene::SceneWorld& world, ecs::EntityHandle entity,
                             scene::Transform before, scene::Transform preview)
@@ -116,7 +116,7 @@ class DirectTransformMutation final : public IEditorPreviewMutation {
 TEST_F(TransactionFixture, CommitPushesCommandAndUndoRestoresBefore) {
     scene::Transform before = CurrentTransform(); // {0,0,0}
 
-    EditorTransaction tx;
+    Transaction tx;
     auto beginResult = tx.Begin(Document(), {"Transform Entity"});
     ASSERT_TRUE(beginResult.IsOk()) << beginResult.GetError().Message();
     EXPECT_TRUE(tx.IsActive());
@@ -156,7 +156,7 @@ TEST_F(TransactionFixture, CommitPushesCommandAndUndoRestoresBefore) {
 TEST_F(TransactionFixture, CancelRestoresBeforeAndNoPush) {
     scene::Transform before = CurrentTransform();
 
-    EditorTransaction tx;
+    Transaction tx;
     (void)tx.Begin(Document(), {"Transform Entity"});
 
     scene::Transform preview;
@@ -179,7 +179,7 @@ TEST_F(TransactionFixture, CancelRestoresBeforeAndNoPush) {
 
 // Begin when already active → Err.
 TEST_F(TransactionFixture, BeginWhileActiveReturnsErr) {
-    EditorTransaction tx;
+    Transaction tx;
     (void)tx.Begin(Document(), {"T1"});
     ASSERT_TRUE(tx.IsActive());
 
@@ -196,7 +196,7 @@ TEST_F(TransactionFixture, BeginWhileActiveReturnsErr) {
 TEST_F(TransactionFixture, DocumentCloseRequiresCancel) {
     scene::Transform before = CurrentTransform();
 
-    EditorTransaction tx;
+    Transaction tx;
     (void)tx.Begin(Document(), {"Pending"});
 
     scene::Transform preview;
@@ -216,7 +216,7 @@ TEST_F(TransactionFixture, DocumentCloseRequiresCancel) {
 
 // Preview without Begin → Err.
 TEST_F(TransactionFixture, PreviewWithoutBeginReturnsErr) {
-    EditorTransaction tx;
+    Transaction tx;
     ASSERT_FALSE(tx.IsActive());
 
     scene::Transform dummy;
@@ -228,7 +228,7 @@ TEST_F(TransactionFixture, PreviewWithoutBeginReturnsErr) {
 
 // Cancel without Begin → Err.
 TEST_F(TransactionFixture, CancelWithoutBeginReturnsErr) {
-    EditorTransaction tx;
+    Transaction tx;
     auto result = tx.Cancel();
     EXPECT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);

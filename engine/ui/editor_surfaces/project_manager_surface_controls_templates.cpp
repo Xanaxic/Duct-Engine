@@ -21,11 +21,11 @@ auto DrawProjectManagerTemplateCard(const ProjectManagerCanvasContext& context,
                                     const ProjectManagerTemplateCardDesc& desc)
     -> Result<ProjectManagerTemplateCardResult> {
     auto card =
-        editor_widgets::DuctCard(*context.dgui, context.canvas,
-                                 editor_widgets::DuctCardDesc{
-                                     .id = dgui::DguiId{.value = desc.stableId},
-                                     .rect = dgui::DguiRect{.min = desc.min, .max = desc.max},
-                                     .kind = editor_widgets::DuctCardKind::ProjectManagerTemplate,
+        editor_widgets::Card(*context.dgui, context.canvas,
+                                 editor_widgets::CardDesc{
+                                     .id = dgui::Id{.value = desc.stableId},
+                                     .rect = dgui::Rect{.min = desc.min, .max = desc.max},
+                                     .kind = editor_widgets::CardKind::ProjectManagerTemplate,
                                      .selected = desc.selected,
                                      .scale = context.uiScale,
                                  });
@@ -34,9 +34,9 @@ auto DrawProjectManagerTemplateCard(const ProjectManagerCanvasContext& context,
     }
     const bool clicked = card.Unwrap().interaction.pressed;
 
-    const dgui::DguiVec2 previewMin{desc.min.x + Scaled(context, 10.0F),
+    const dgui::Vec2 previewMin{desc.min.x + Scaled(context, 10.0F),
                                     desc.min.y + Scaled(context, 10.0F)};
-    const dgui::DguiVec2 previewMax{desc.max.x - Scaled(context, 10.0F),
+    const dgui::Vec2 previewMax{desc.max.x - Scaled(context, 10.0F),
                                     previewMin.y + desc.previewHeight};
     context.canvas
         .AddRectFilled(previewMin, previewMax, context.colors.metadata, Scaled(context, 4.0F))
@@ -47,22 +47,22 @@ auto DrawProjectManagerTemplateCard(const ProjectManagerCanvasContext& context,
     const float textLeft = desc.min.x + Scaled(context, 14.0F);
     const float textRight = desc.max.x - Scaled(context, 14.0F);
     const float titleY = previewMax.y + Scaled(context, 14.0F);
-    DrawClippedText(context.canvas, context.fonts.ui, dgui::DguiVec2{textLeft, titleY},
-                    context.colors.text, desc.name, dgui::DguiVec2{textLeft, desc.min.y},
-                    dgui::DguiVec2{textRight, desc.max.y});
+    DrawClippedText(context.canvas, context.fonts.ui, dgui::Vec2{textLeft, titleY},
+                    context.colors.text, desc.name, dgui::Vec2{textLeft, desc.min.y},
+                    dgui::Vec2{textRight, desc.max.y});
     DrawClippedText(context.canvas, context.fonts.small,
-                    dgui::DguiVec2{textLeft, titleY + Scaled(context, 31.0F)},
+                    dgui::Vec2{textLeft, titleY + Scaled(context, 31.0F)},
                     context.colors.secondary, desc.descriptionLine1,
-                    dgui::DguiVec2{textLeft, desc.min.y}, dgui::DguiVec2{textRight, desc.max.y});
+                    dgui::Vec2{textLeft, desc.min.y}, dgui::Vec2{textRight, desc.max.y});
     DrawClippedText(context.canvas, context.fonts.small,
-                    dgui::DguiVec2{textLeft, titleY + Scaled(context, 51.0F)},
+                    dgui::Vec2{textLeft, titleY + Scaled(context, 51.0F)},
                     context.colors.secondary, desc.descriptionLine2,
-                    dgui::DguiVec2{textLeft, desc.min.y}, dgui::DguiVec2{textRight, desc.max.y});
+                    dgui::Vec2{textLeft, desc.min.y}, dgui::Vec2{textRight, desc.max.y});
 
     float tagX = textLeft;
     for (const ProjectManagerTagDesc& tag : desc.tags) {
         DrawProjectManagerBadge(context, tag.label, tag.tone,
-                                dgui::DguiVec2{tagX, desc.max.y - Scaled(context, 38.0F)});
+                                dgui::Vec2{tagX, desc.max.y - Scaled(context, 38.0F)});
         tagX += ProjectManagerBadgeWidth(context, tag.label) + Scaled(context, 8.0F);
     }
 
@@ -87,10 +87,10 @@ auto DrawProjectManagerTemplateToolbar(const ProjectManagerCanvasContext& contex
     controls.customFilter = ScaleProjectManagerRect(controls.customFilter, context.uiScale);
     controls.search = ScaleProjectManagerRect(controls.search, context.uiScale);
     const auto controlMin = [desc](const ProjectManagerRect& rect) {
-        return dgui::DguiVec2{desc.min.x + rect.x, desc.min.y + rect.y};
+        return dgui::Vec2{desc.min.x + rect.x, desc.min.y + rect.y};
     };
     const auto controlMax = [desc](const ProjectManagerRect& rect) {
-        return dgui::DguiVec2{desc.min.x + rect.x + rect.width, desc.min.y + rect.y + rect.height};
+        return dgui::Vec2{desc.min.x + rect.x + rect.width, desc.min.y + rect.y + rect.height};
     };
 
     struct Filter {
@@ -112,7 +112,7 @@ auto DrawProjectManagerTemplateToolbar(const ProjectManagerCanvasContext& contex
                          .selected = result.filter == filter.value,
                          .min = controlMin(filter.rect),
                          .max = controlMax(filter.rect),
-                         .semantics = {.role = editor_widgets::DuctActionRole::Utility},
+                         .semantics = {.role = editor_widgets::ActionRole::Utility},
                      });
         if (clicked.IsErr()) {
             return Result<ProjectManagerTemplateToolbarResult>::Err(std::move(clicked).TakeError());
@@ -139,9 +139,9 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
         context.canvas
             .AddRectFilled(desc.drawerMaskMin, desc.drawerMaskMax, context.colors.dimOverlay)
             .Unwrap();
-        auto maskHit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-            .id = dgui::DguiId{.value = "pm.template_detail.drawer_mask"},
-            .rect = dgui::DguiRect{.min = desc.drawerMaskMin, .max = desc.drawerMaskMax},
+        auto maskHit = context.canvas.HitTarget(dgui::HitTargetDesc{
+            .id = dgui::Id{.value = "pm.template_detail.drawer_mask"},
+            .rect = dgui::Rect{.min = desc.drawerMaskMin, .max = desc.drawerMaskMax},
         });
         if (maskHit.IsErr()) {
             return Result<ProjectManagerTemplateDetailResult>::Err(std::move(maskHit).TakeError());
@@ -156,13 +156,13 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
     context.canvas.AddRect(desc.min, desc.max, context.colors.border, Scaled(context, 5.0F))
         .Unwrap();
     if (desc.drawer) {
-        const dgui::DguiVec2 closeMin{desc.max.x - Scaled(context, 44.0F),
+        const dgui::Vec2 closeMin{desc.max.x - Scaled(context, 44.0F),
                                       desc.min.y + Scaled(context, 12.0F)};
-        const dgui::DguiVec2 closeMax{closeMin.x + Scaled(context, 28.0F),
+        const dgui::Vec2 closeMax{closeMin.x + Scaled(context, 28.0F),
                                       closeMin.y + Scaled(context, 28.0F)};
-        auto closeHit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-            .id = dgui::DguiId{.value = "pm.template_detail.close_drawer"},
-            .rect = dgui::DguiRect{.min = closeMin, .max = closeMax},
+        auto closeHit = context.canvas.HitTarget(dgui::HitTargetDesc{
+            .id = dgui::Id{.value = "pm.template_detail.close_drawer"},
+            .rect = dgui::Rect{.min = closeMin, .max = closeMax},
         });
         if (closeHit.IsErr()) {
             return Result<ProjectManagerTemplateDetailResult>::Err(std::move(closeHit).TakeError());
@@ -175,8 +175,8 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
         }
         auto closeIcon = DrawIcon(
             context, ui_theme::EditorIconRole::ChromeClose,
-            dgui::DguiVec2{closeMin.x + Scaled(context, 4.0F), closeMin.y + Scaled(context, 4.0F)},
-            dgui::DguiVec2{closeMax.x - Scaled(context, 4.0F), closeMax.y - Scaled(context, 4.0F)},
+            dgui::Vec2{closeMin.x + Scaled(context, 4.0F), closeMin.y + Scaled(context, 4.0F)},
+            dgui::Vec2{closeMax.x - Scaled(context, 4.0F), closeMax.y - Scaled(context, 4.0F)},
             closeHit.Unwrap().hovered ? context.colors.text : context.colors.secondary);
         if (closeIcon.IsErr()) {
             return Result<ProjectManagerTemplateDetailResult>::Err(
@@ -189,7 +189,7 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
     }
     if (!desc.hasTemplate) {
         DrawText(context.canvas, context.fonts.ui,
-                 dgui::DguiVec2{desc.min.x + Scaled(context, 20.0F),
+                 dgui::Vec2{desc.min.x + Scaled(context, 20.0F),
                                 desc.min.y + Scaled(context, 24.0F)},
                  context.colors.secondary, "No template selected");
         return Result<ProjectManagerTemplateDetailResult>::Ok(result);
@@ -208,50 +208,50 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
     actions.deleteTemplate = ScaleProjectManagerRect(actions.deleteTemplate, context.uiScale);
     actions.compatibleEngineY *= context.uiScale.Value();
     const auto actionMin = [desc](const ProjectManagerRect& rect) {
-        return dgui::DguiVec2{desc.min.x + rect.x, desc.min.y + rect.y};
+        return dgui::Vec2{desc.min.x + rect.x, desc.min.y + rect.y};
     };
     const auto actionMax = [desc](const ProjectManagerRect& rect) {
-        return dgui::DguiVec2{desc.min.x + rect.x + rect.width, desc.min.y + rect.y + rect.height};
+        return dgui::Vec2{desc.min.x + rect.x + rect.width, desc.min.y + rect.y + rect.height};
     };
 
     if (desc.max.y - desc.min.y < Scaled(context, 520.0F)) {
         const float compactTextLeft = desc.min.x + Scaled(context, 20.0F);
         DrawClippedText(context.canvas, context.fonts.ui,
-                        dgui::DguiVec2{compactTextLeft, desc.min.y + Scaled(context, 17.0F)},
-                        context.colors.text, desc.name, dgui::DguiVec2{compactTextLeft, desc.min.y},
-                        dgui::DguiVec2{desc.max.x - Scaled(context, 48.0F), desc.max.y});
+                        dgui::Vec2{compactTextLeft, desc.min.y + Scaled(context, 17.0F)},
+                        context.colors.text, desc.name, dgui::Vec2{compactTextLeft, desc.min.y},
+                        dgui::Vec2{desc.max.x - Scaled(context, 48.0F), desc.max.y});
         DrawClippedText(context.canvas, context.fonts.small,
-                        dgui::DguiVec2{compactTextLeft, desc.min.y + Scaled(context, 48.0F)},
+                        dgui::Vec2{compactTextLeft, desc.min.y + Scaled(context, 48.0F)},
                         context.colors.secondary, desc.category,
-                        dgui::DguiVec2{compactTextLeft, desc.min.y},
-                        dgui::DguiVec2{desc.max.x - Scaled(context, 20.0F), desc.max.y});
+                        dgui::Vec2{compactTextLeft, desc.min.y},
+                        dgui::Vec2{desc.max.x - Scaled(context, 20.0F), desc.max.y});
         DrawClippedText(context.canvas, context.fonts.small,
-                        dgui::DguiVec2{desc.min.x + Scaled(context, 20.0F),
+                        dgui::Vec2{desc.min.x + Scaled(context, 20.0F),
                                        desc.min.y + Scaled(context, 82.0F)},
                         context.colors.secondary, desc.descriptionLine1,
-                        dgui::DguiVec2{desc.min.x + Scaled(context, 20.0F),
+                        dgui::Vec2{desc.min.x + Scaled(context, 20.0F),
                                        desc.min.y + Scaled(context, 82.0F)},
-                        dgui::DguiVec2{desc.max.x - Scaled(context, 20.0F),
+                        dgui::Vec2{desc.max.x - Scaled(context, 20.0F),
                                        desc.min.y + Scaled(context, 102.0F)});
         DrawClippedText(context.canvas, context.fonts.small,
-                        dgui::DguiVec2{desc.min.x + Scaled(context, 20.0F),
+                        dgui::Vec2{desc.min.x + Scaled(context, 20.0F),
                                        desc.min.y + Scaled(context, 102.0F)},
                         context.colors.secondary, desc.descriptionLine2,
-                        dgui::DguiVec2{desc.min.x + Scaled(context, 20.0F),
+                        dgui::Vec2{desc.min.x + Scaled(context, 20.0F),
                                        desc.min.y + Scaled(context, 102.0F)},
-                        dgui::DguiVec2{desc.max.x - Scaled(context, 20.0F),
+                        dgui::Vec2{desc.max.x - Scaled(context, 20.0F),
                                        desc.min.y + Scaled(context, 122.0F)});
         DrawText(context.canvas, context.fonts.small,
-                 dgui::DguiVec2{desc.min.x + Scaled(context, 20.0F),
+                 dgui::Vec2{desc.min.x + Scaled(context, 20.0F),
                                 desc.min.y + Scaled(context, 132.0F)},
                  context.colors.secondary, "Includes 4 configured items");
         const float compatibleY = desc.min.y + actions.compatibleEngineY;
         DrawText(context.canvas, context.fonts.small,
-                 dgui::DguiVec2{desc.min.x + Scaled(context, 20.0F), compatibleY},
+                 dgui::Vec2{desc.min.x + Scaled(context, 20.0F), compatibleY},
                  context.colors.secondary, "Compatible Engine");
-        const dgui::DguiVec2 versionSize = TextSize(context.fonts.small, desc.engineVersion);
+        const dgui::Vec2 versionSize = TextSize(context.fonts.small, desc.engineVersion);
         DrawText(context.canvas, context.fonts.small,
-                 dgui::DguiVec2{desc.max.x - Scaled(context, 20.0F) - versionSize.x, compatibleY},
+                 dgui::Vec2{desc.max.x - Scaled(context, 20.0F) - versionSize.x, compatibleY},
                  context.colors.secondary, desc.engineVersion);
         auto create = DrawProjectManagerActionButton(
             context, ProjectManagerActionButtonDesc{
@@ -260,7 +260,7 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
                          .iconRole = ui_theme::EditorIconRole::ProjectManagerNewProject,
                          .min = actionMin(actions.create),
                          .max = actionMax(actions.create),
-                         .semantics = {.role = editor_widgets::DuctActionRole::Primary},
+                         .semantics = {.role = editor_widgets::ActionRole::Primary},
                          .enabled = desc.createProjectEnabled,
                      });
         if (create.IsErr()) {
@@ -291,7 +291,7 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
                     .iconRole = ui_theme::EditorIconRole::ProjectManagerRemove,
                     .min = actionMin(actions.deleteTemplate),
                     .max = actionMax(actions.deleteTemplate),
-                    .semantics = {.effect = editor_widgets::DuctActionEffect::DestructiveEntry},
+                    .semantics = {.effect = editor_widgets::ActionEffect::DestructiveEntry},
                     .enabled = desc.deleteTemplateEnabled,
                 });
             if (deleteTemplate.IsErr()) {
@@ -305,18 +305,18 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
 
     DrawClippedText(
         context.canvas, context.fonts.heading,
-        dgui::DguiVec2{desc.min.x + Scaled(context, 20.0F), desc.min.y + Scaled(context, 20.0F)},
+        dgui::Vec2{desc.min.x + Scaled(context, 20.0F), desc.min.y + Scaled(context, 20.0F)},
         context.colors.text, desc.name,
-        dgui::DguiVec2{desc.min.x + Scaled(context, 20.0F), desc.min.y},
-        dgui::DguiVec2{desc.max.x - Scaled(context, 20.0F), desc.max.y});
+        dgui::Vec2{desc.min.x + Scaled(context, 20.0F), desc.min.y},
+        dgui::Vec2{desc.max.x - Scaled(context, 20.0F), desc.max.y});
     DrawClippedText(
         context.canvas, context.fonts.small,
-        dgui::DguiVec2{desc.min.x + Scaled(context, 20.0F), desc.min.y + Scaled(context, 54.0F)},
+        dgui::Vec2{desc.min.x + Scaled(context, 20.0F), desc.min.y + Scaled(context, 54.0F)},
         context.colors.secondary, desc.category,
-        dgui::DguiVec2{desc.min.x + Scaled(context, 20.0F), desc.min.y},
-        dgui::DguiVec2{desc.max.x - Scaled(context, 20.0F), desc.max.y});
+        dgui::Vec2{desc.min.x + Scaled(context, 20.0F), desc.min.y},
+        dgui::Vec2{desc.max.x - Scaled(context, 20.0F), desc.max.y});
 
-    const dgui::DguiVec2 previewMin{desc.min.x + Scaled(context, 20.0F),
+    const dgui::Vec2 previewMin{desc.min.x + Scaled(context, 20.0F),
                                     desc.min.y + Scaled(context, 88.0F)};
     const float previewWidth = desc.max.x - desc.min.x - Scaled(context, 40.0F);
     auto previewHeight = ResolveProjectManagerTemplatePreviewHeight(previewWidth);
@@ -324,7 +324,7 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
         return Result<ProjectManagerTemplateDetailResult>::Err(
             std::move(previewHeight).TakeError());
     }
-    const dgui::DguiVec2 previewMax{desc.max.x - Scaled(context, 20.0F),
+    const dgui::Vec2 previewMax{desc.max.x - Scaled(context, 20.0F),
                                     previewMin.y + previewHeight.Unwrap()};
     context.canvas
         .AddRectFilled(previewMin, previewMax, context.colors.metadata, Scaled(context, 4.0F))
@@ -335,18 +335,18 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
     const float descriptionY = previewMax.y + Scaled(context, 18.0F);
     DrawClippedText(
         context.canvas, context.fonts.small,
-        dgui::DguiVec2{desc.min.x + Scaled(context, 20.0F), descriptionY}, context.colors.secondary,
-        desc.descriptionLine1, dgui::DguiVec2{desc.min.x + Scaled(context, 20.0F), descriptionY},
-        dgui::DguiVec2{desc.max.x - Scaled(context, 20.0F), descriptionY + Scaled(context, 20.0F)});
+        dgui::Vec2{desc.min.x + Scaled(context, 20.0F), descriptionY}, context.colors.secondary,
+        desc.descriptionLine1, dgui::Vec2{desc.min.x + Scaled(context, 20.0F), descriptionY},
+        dgui::Vec2{desc.max.x - Scaled(context, 20.0F), descriptionY + Scaled(context, 20.0F)});
     DrawClippedText(
         context.canvas, context.fonts.small,
-        dgui::DguiVec2{desc.min.x + Scaled(context, 20.0F), descriptionY + Scaled(context, 20.0F)},
+        dgui::Vec2{desc.min.x + Scaled(context, 20.0F), descriptionY + Scaled(context, 20.0F)},
         context.colors.secondary, desc.descriptionLine2,
-        dgui::DguiVec2{desc.min.x + Scaled(context, 20.0F), descriptionY + Scaled(context, 20.0F)},
-        dgui::DguiVec2{desc.max.x - Scaled(context, 20.0F), descriptionY + Scaled(context, 40.0F)});
+        dgui::Vec2{desc.min.x + Scaled(context, 20.0F), descriptionY + Scaled(context, 20.0F)},
+        dgui::Vec2{desc.max.x - Scaled(context, 20.0F), descriptionY + Scaled(context, 40.0F)});
     const float includesTitleY = descriptionY + Scaled(context, 56.0F);
     DrawText(context.canvas, context.fonts.ui,
-             dgui::DguiVec2{desc.min.x + Scaled(context, 20.0F), includesTitleY},
+             dgui::Vec2{desc.min.x + Scaled(context, 20.0F), includesTitleY},
              context.colors.text, "Includes");
 
     constexpr std::array<ui_theme::EditorIconRole, 4> kIncludeIcons{
@@ -357,8 +357,8 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
     };
     float includeY = includesTitleY + Scaled(context, 34.0F);
     for (std::size_t includeIndex = 0; includeIndex < desc.includes.size(); ++includeIndex) {
-        const dgui::DguiVec2 rowMin{desc.min.x + Scaled(context, 20.0F), includeY};
-        const dgui::DguiVec2 rowMax{desc.max.x - Scaled(context, 20.0F),
+        const dgui::Vec2 rowMin{desc.min.x + Scaled(context, 20.0F), includeY};
+        const dgui::Vec2 rowMax{desc.max.x - Scaled(context, 20.0F),
                                     includeY + Scaled(context, 36.0F)};
         context.canvas.AddRectFilled(rowMin, rowMax, context.colors.metadata, Scaled(context, 2.0F))
             .Unwrap();
@@ -367,8 +367,8 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
         const std::size_t iconIndex = std::min(includeIndex, kIncludeIcons.size() - 1U);
         auto includeIcon = DrawIcon(
             context, kIncludeIcons[iconIndex],
-            dgui::DguiVec2{rowMin.x + Scaled(context, 10.0F), rowMin.y + Scaled(context, 9.0F)},
-            dgui::DguiVec2{rowMin.x + Scaled(context, 28.0F), rowMin.y + Scaled(context, 27.0F)},
+            dgui::Vec2{rowMin.x + Scaled(context, 10.0F), rowMin.y + Scaled(context, 9.0F)},
+            dgui::Vec2{rowMin.x + Scaled(context, 28.0F), rowMin.y + Scaled(context, 27.0F)},
             context.colors.secondary);
         if (includeIcon.IsErr()) {
             return Result<ProjectManagerTemplateDetailResult>::Err(
@@ -376,19 +376,19 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
         }
         DrawClippedText(
             context.canvas, context.fonts.small,
-            dgui::DguiVec2{rowMin.x + Scaled(context, 38.0F), rowMin.y + Scaled(context, 9.0F)},
+            dgui::Vec2{rowMin.x + Scaled(context, 38.0F), rowMin.y + Scaled(context, 9.0F)},
             context.colors.secondary, desc.includes[includeIndex],
-            dgui::DguiVec2{rowMin.x + Scaled(context, 38.0F), rowMin.y}, rowMax);
+            dgui::Vec2{rowMin.x + Scaled(context, 38.0F), rowMin.y}, rowMax);
         includeY += Scaled(context, 36.0F);
     }
 
     const float compatibleY = desc.min.y + actions.compatibleEngineY;
     DrawText(context.canvas, context.fonts.small,
-             dgui::DguiVec2{desc.min.x + Scaled(context, 20.0F), compatibleY},
+             dgui::Vec2{desc.min.x + Scaled(context, 20.0F), compatibleY},
              context.colors.secondary, "Compatible Engine");
-    const dgui::DguiVec2 versionSize = TextSize(context.fonts.small, desc.engineVersion);
+    const dgui::Vec2 versionSize = TextSize(context.fonts.small, desc.engineVersion);
     DrawText(context.canvas, context.fonts.small,
-             dgui::DguiVec2{desc.max.x - Scaled(context, 20.0F) - versionSize.x, compatibleY},
+             dgui::Vec2{desc.max.x - Scaled(context, 20.0F) - versionSize.x, compatibleY},
              context.colors.secondary, desc.engineVersion);
     auto create = DrawProjectManagerActionButton(
         context, ProjectManagerActionButtonDesc{
@@ -397,7 +397,7 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
                      .iconRole = ui_theme::EditorIconRole::ProjectManagerNewProject,
                      .min = actionMin(actions.create),
                      .max = actionMax(actions.create),
-                     .semantics = {.role = editor_widgets::DuctActionRole::Primary},
+                     .semantics = {.role = editor_widgets::ActionRole::Primary},
                      .enabled = desc.createProjectEnabled,
                  });
     if (create.IsErr()) {
@@ -427,7 +427,7 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
                 .iconRole = ui_theme::EditorIconRole::ProjectManagerRemove,
                 .min = actionMin(actions.deleteTemplate),
                 .max = actionMax(actions.deleteTemplate),
-                .semantics = {.effect = editor_widgets::DuctActionEffect::DestructiveEntry},
+                .semantics = {.effect = editor_widgets::ActionEffect::DestructiveEntry},
                 .enabled = desc.deleteTemplateEnabled,
             });
         if (deleteTemplate.IsErr()) {

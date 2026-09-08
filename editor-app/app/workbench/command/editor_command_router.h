@@ -8,37 +8,37 @@
 
 namespace duct::editor_framework {
 struct EditContext;
-struct EditorServices;
+struct Services;
 } // namespace duct::editor_framework
 
 namespace duct::editor {
 
-class EditorDocumentController;
-class EditorSceneEditCoordinator;
-class EditorToolManager;
+class DocumentController;
+class SceneEditCoordinator;
+class ToolManager;
 
-struct EditorCommandRouterDesc {
-    editor_framework::EditorCommandRegistry* commands = nullptr;
+struct CommandRouterDesc {
+    editor_framework::CommandRegistry* commands = nullptr;
     editor_framework::EditContext* editContext = nullptr;
-    EditorDocumentController* documents = nullptr;
-    EditorToolManager* tools = nullptr;
-    EditorSceneEditCoordinator* sceneEdit = nullptr;
+    DocumentController* documents = nullptr;
+    ToolManager* tools = nullptr;
+    SceneEditCoordinator* sceneEdit = nullptr;
 };
 
-class EditorCommandRouter {
+class CommandRouter {
   public:
-    [[nodiscard]] auto Initialize(EditorCommandRouterDesc desc) -> Result<void>;
+    [[nodiscard]] auto Initialize(CommandRouterDesc desc) -> Result<void>;
 
     [[nodiscard]] auto RegisterBuiltinCommands() -> Result<void>;
 
     [[nodiscard]] auto ResolveDefaultCommand(std::string_view actionName) const
-        -> Result<std::optional<editor_framework::EditorCommandId>>;
+        -> Result<std::optional<editor_framework::CommandId>>;
 
-    [[nodiscard]] auto Execute(editor_framework::EditorCommandId command,
-                               editor_framework::EditorServices& services) -> Result<void>;
+    [[nodiscard]] auto Execute(editor_framework::CommandId command,
+                               editor_framework::Services& services) -> Result<void>;
 
     [[nodiscard]] auto ExecuteByName(std::string_view stableName,
-                                     editor_framework::EditorServices& services) -> Result<void>;
+                                     editor_framework::Services& services) -> Result<void>;
 
   private:
     [[nodiscard]] auto Validate() const -> Result<void>;
@@ -47,7 +47,7 @@ class EditorCommandRouter {
     [[nodiscard]] auto UndoSceneEdit() -> Result<void>;
     [[nodiscard]] auto RedoSceneEdit() -> Result<void>;
 
-    EditorCommandRouterDesc desc_{};
+    CommandRouterDesc desc_{};
 };
 
 } // namespace duct::editor

@@ -5,6 +5,8 @@
 > 特例、临时 Settings 入口、Asset Browser Filter 入口、动作角色/操作后果与按区域登记的视觉族，
 > 以及 Project Manager operation feedback 关闭行为，其余视觉仍未裁定。
 
+> 本表保留 2026-08-10 审计基线的符号和行号；当前 C++ 名称以源码及[控件目录](control-catalog.md)为准。UI/Editor 命名已于 2026-09-08 同步，本文不作为当前符号索引。
+
 ## 1. 审计基线与口径
 
 | 项 | 值 |

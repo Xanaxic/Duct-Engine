@@ -14,14 +14,14 @@ namespace {
     return ++counter;
 }
 
-/// Canonical equality key for EditorDocumentId used as an unordered_map key.
+/// Canonical equality key for DocumentId used as an unordered_map key.
 /// Must respect the exactly-one-persistent invariant:
 ///   persistent-A: (type, asset)
 ///   persistent-B: (type, projectRelativeSourcePath)
 ///   persistent-C: (type, externalSourcePath)
 ///   transient-D:  (type, transientHandle)
 struct DocumentIdKey {
-    EditorDocumentType type{};
+    DocumentType type{};
     core::AssetId asset = core::AssetId::Null(); // used for form A
     std::string path;                            // used for form B
     std::string externalPath;                    // used for form C
@@ -66,7 +66,7 @@ struct DocumentIdKeyHash {
     }
 };
 
-[[nodiscard]] auto MakeKey(const EditorDocumentId& id) -> DocumentIdKey {
+[[nodiscard]] auto MakeKey(const DocumentId& id) -> DocumentIdKey {
     DocumentIdKey key;
     key.type = id.type;
     if (!id.asset.IsNull()) {
@@ -83,28 +83,28 @@ struct DocumentIdKeyHash {
 
 } // namespace
 
-struct EditorDocumentRegistry::Impl {
+struct DocumentRegistry::Impl {
     struct Entry {
-        std::unique_ptr<IEditorDocument> document;
-        EditorDocumentInstanceId handle;
+        std::unique_ptr<IDocument> document;
+        DocumentInstanceId handle;
     };
 
     std::vector<Entry> entries;
     std::unordered_map<DocumentIdKey, std::size_t, DocumentIdKeyHash> indexByKey;
     std::unordered_map<std::uint64_t, std::size_t> indexByHandle;
-    EditorDocumentInstanceId activeDocument{};
+    DocumentInstanceId activeDocument{};
 };
 
-EditorDocumentRegistry::EditorDocumentRegistry() : impl_(std::make_unique<Impl>()) {}
-EditorDocumentRegistry::~EditorDocumentRegistry() = default;
-EditorDocumentRegistry::EditorDocumentRegistry(EditorDocumentRegistry&&) noexcept = default;
-auto EditorDocumentRegistry::operator=(EditorDocumentRegistry&&) noexcept
-    -> EditorDocumentRegistry& = default;
+DocumentRegistry::DocumentRegistry() : impl_(std::make_unique<Impl>()) {}
+DocumentRegistry::~DocumentRegistry() = default;
+DocumentRegistry::DocumentRegistry(DocumentRegistry&&) noexcept = default;
+auto DocumentRegistry::operator=(DocumentRegistry&&) noexcept
+    -> DocumentRegistry& = default;
 
-auto EditorDocumentRegistry::Register(std::unique_ptr<IEditorDocument> doc)
-    -> Result<EditorDocumentInstanceId> {
+auto DocumentRegistry::Register(std::unique_ptr<IDocument> doc)
+    -> Result<DocumentInstanceId> {
     if (!doc) {
-        return Result<EditorDocumentInstanceId>::Err(
+        return Result<DocumentInstanceId>::Err(
             ErrorCode::InvalidData, "EditorDocumentRegistry::Register: null document",
             duct::ErrorSubsystem::Editor);
     }
@@ -117,23 +117,23 @@ auto EditorDocumentRegistry::Register(std::unique_ptr<IEditorDocument> doc)
 
     auto key = MakeKey(id);
     if (impl_->indexByKey.count(key) != 0) {
-        return Result<EditorDocumentInstanceId>::Err(
+        return Result<DocumentInstanceId>::Err(
             ErrorCode::InvalidData,
             "EditorDocumentRegistry::Register: duplicate EditorDocumentId (same identity "
             "already registered)",
             duct::ErrorSubsystem::Editor);
     }
 
-    EditorDocumentInstanceId handle{NextInstanceHandle()};
+    DocumentInstanceId handle{NextInstanceHandle()};
     const std::size_t idx = impl_->entries.size();
     impl_->entries.push_back(Impl::Entry{std::move(doc), handle});
     impl_->indexByKey.emplace(std::move(key), idx);
     impl_->indexByHandle.emplace(handle.value, idx);
-    return Result<EditorDocumentInstanceId>::Ok(handle);
+    return Result<DocumentInstanceId>::Ok(handle);
 }
 
-auto EditorDocumentRegistry::RefreshDocumentIdentity(EditorDocumentInstanceId id,
-                                                     const EditorDocumentId& previousId)
+auto DocumentRegistry::RefreshDocumentIdentity(DocumentInstanceId id,
+                                                     const DocumentId& previousId)
     -> Result<void> {
     if (!id.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -185,8 +185,8 @@ auto EditorDocumentRegistry::RefreshDocumentIdentity(EditorDocumentInstanceId id
     return Result<void>::Ok();
 }
 
-auto EditorDocumentRegistry::CanReplaceDocument(EditorDocumentInstanceId id,
-                                                const IEditorDocument& doc) const -> Result<void> {
+auto DocumentRegistry::CanReplaceDocument(DocumentInstanceId id,
+                                                const IDocument& doc) const -> Result<void> {
     if (!id.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorDocumentRegistry::CanReplaceDocument: invalid handle",
@@ -218,8 +218,8 @@ auto EditorDocumentRegistry::CanReplaceDocument(EditorDocumentInstanceId id,
     return Result<void>::Ok();
 }
 
-auto EditorDocumentRegistry::ReplaceDocument(EditorDocumentInstanceId id,
-                                             std::unique_ptr<IEditorDocument> doc) -> Result<void> {
+auto DocumentRegistry::ReplaceDocument(DocumentInstanceId id,
+                                             std::unique_ptr<IDocument> doc) -> Result<void> {
     if (!doc) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorDocumentRegistry::ReplaceDocument: null document",
@@ -242,7 +242,7 @@ auto EditorDocumentRegistry::ReplaceDocument(EditorDocumentInstanceId id,
     return Result<void>::Ok();
 }
 
-auto EditorDocumentRegistry::Unregister(EditorDocumentInstanceId id) -> Result<void> {
+auto DocumentRegistry::Unregister(DocumentInstanceId id) -> Result<void> {
     if (!id.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorDocumentRegistry::Unregister: invalid handle",
@@ -268,40 +268,40 @@ auto EditorDocumentRegistry::Unregister(EditorDocumentInstanceId id) -> Result<v
     impl_->entries.pop_back();
 
     if (impl_->activeDocument == id) {
-        impl_->activeDocument = EditorDocumentInstanceId{};
+        impl_->activeDocument = DocumentInstanceId{};
     }
     return Result<void>::Ok();
 }
 
-auto EditorDocumentRegistry::Find(const EditorDocumentId& id) const
-    -> Result<EditorDocumentInstanceId> {
+auto DocumentRegistry::Find(const DocumentId& id) const
+    -> Result<DocumentInstanceId> {
     auto key = MakeKey(id);
     auto it = impl_->indexByKey.find(key);
     if (it == impl_->indexByKey.end()) {
-        return Result<EditorDocumentInstanceId>::Err(
+        return Result<DocumentInstanceId>::Err(
             ErrorCode::InvalidData, "EditorDocumentRegistry::Find: document not found",
             duct::ErrorSubsystem::Editor);
     }
-    return Result<EditorDocumentInstanceId>::Ok(impl_->entries[it->second].handle);
+    return Result<DocumentInstanceId>::Ok(impl_->entries[it->second].handle);
 }
 
-auto EditorDocumentRegistry::Get(EditorDocumentInstanceId id) const -> Result<IEditorDocument*> {
+auto DocumentRegistry::Get(DocumentInstanceId id) const -> Result<IDocument*> {
     if (!id.IsValid()) {
-        return Result<IEditorDocument*>::Err(ErrorCode::InvalidData,
+        return Result<IDocument*>::Err(ErrorCode::InvalidData,
                                              "EditorDocumentRegistry::Get: invalid handle",
                                              duct::ErrorSubsystem::Editor);
     }
     auto it = impl_->indexByHandle.find(id.value);
     if (it == impl_->indexByHandle.end()) {
-        return Result<IEditorDocument*>::Err(ErrorCode::InvalidData,
+        return Result<IDocument*>::Err(ErrorCode::InvalidData,
                                              "EditorDocumentRegistry::Get: handle not found",
                                              duct::ErrorSubsystem::Editor);
     }
-    return Result<IEditorDocument*>::Ok(impl_->entries[it->second].document.get());
+    return Result<IDocument*>::Ok(impl_->entries[it->second].document.get());
 }
 
-auto EditorDocumentRegistry::DocumentHandles() const -> std::vector<EditorDocumentInstanceId> {
-    std::vector<EditorDocumentInstanceId> handles;
+auto DocumentRegistry::DocumentHandles() const -> std::vector<DocumentInstanceId> {
+    std::vector<DocumentInstanceId> handles;
     handles.reserve(impl_->entries.size());
     for (const auto& entry : impl_->entries) {
         handles.push_back(entry.handle);
@@ -309,19 +309,19 @@ auto EditorDocumentRegistry::DocumentHandles() const -> std::vector<EditorDocume
     return handles;
 }
 
-auto EditorDocumentRegistry::DocumentCount() const noexcept -> std::size_t {
+auto DocumentRegistry::DocumentCount() const noexcept -> std::size_t {
     return impl_->entries.size();
 }
 
-auto EditorDocumentRegistry::ActiveDocument() const noexcept -> EditorDocumentInstanceId {
+auto DocumentRegistry::ActiveDocument() const noexcept -> DocumentInstanceId {
     return impl_->activeDocument;
 }
 
-void EditorDocumentRegistry::SetActiveDocument(EditorDocumentInstanceId id) noexcept {
+void DocumentRegistry::SetActiveDocument(DocumentInstanceId id) noexcept {
     impl_->activeDocument = id;
 }
 
-auto EditorDocumentRegistry::GetActiveDocument() const noexcept -> IEditorDocument* {
+auto DocumentRegistry::GetActiveDocument() const noexcept -> IDocument* {
     if (!impl_->activeDocument.IsValid()) {
         return nullptr;
     }

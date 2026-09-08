@@ -29,23 +29,23 @@
 namespace duct::editor {
 namespace {
 
-class FakeCommandContext final : public editor_framework::IEditorCommandContext {
+class FakeCommandContext final : public editor_framework::ICommandContext {
   public:
     [[nodiscard]] auto DocumentType() const noexcept
-        -> editor_framework::EditorDocumentType override {
-        return editor_framework::EditorDocumentType::Scene;
+        -> editor_framework::DocumentType override {
+        return editor_framework::DocumentType::Scene;
     }
 };
 
-class FakeDocument final : public editor_framework::IEditorDocument {
+class FakeDocument final : public editor_framework::IDocument {
   public:
-    [[nodiscard]] auto Id() const noexcept -> editor_framework::EditorDocumentId override {
-        return editor_framework::EditorDocumentId::FromTransient(
-            editor_framework::EditorDocumentType::Scene, 1);
+    [[nodiscard]] auto Id() const noexcept -> editor_framework::DocumentId override {
+        return editor_framework::DocumentId::FromTransient(
+            editor_framework::DocumentType::Scene, 1);
     }
 
-    [[nodiscard]] auto Type() const noexcept -> editor_framework::EditorDocumentType override {
-        return editor_framework::EditorDocumentType::Scene;
+    [[nodiscard]] auto Type() const noexcept -> editor_framework::DocumentType override {
+        return editor_framework::DocumentType::Scene;
     }
 
     [[nodiscard]] auto DisplayName() const noexcept -> std::string_view override { return "Fake"; }
@@ -59,17 +59,17 @@ class FakeDocument final : public editor_framework::IEditorDocument {
 
     [[nodiscard]] auto IsDirty() const noexcept -> bool override { return false; }
 
-    [[nodiscard]] auto CommandStack() noexcept -> editor_framework::EditorCommandStack& override {
+    [[nodiscard]] auto CommandStack() noexcept -> editor_framework::CommandStack& override {
         return commandStack_;
     }
 
     [[nodiscard]] auto CommandContext() noexcept
-        -> editor_framework::IEditorCommandContext& override {
+        -> editor_framework::ICommandContext& override {
         return context_;
     }
 
   private:
-    editor_framework::EditorCommandStack commandStack_{};
+    editor_framework::CommandStack commandStack_{};
     FakeCommandContext context_{};
 };
 
@@ -82,8 +82,8 @@ class FakeDocument final : public editor_framework::IEditorDocument {
 
 [[nodiscard]] auto MakeObservation(core::SceneEntityId entityId, const scene::Transform& source,
                                    const scene::Transform& candidate, bool usingGizmo, bool changed)
-    -> EditorGizmoObservation {
-    EditorGizmoObservation observation;
+    -> GizmoObservation {
+    GizmoObservation observation;
     observation.entityId = entityId;
     observation.source = source;
     observation.candidate = candidate;
@@ -100,9 +100,9 @@ class GizmoInteractionFixture : public ::testing::Test {
     void SetUp() override {
         world_ = std::make_unique<ecs::World>();
         sceneWorld_ = std::make_unique<scene::SceneWorld>(*world_);
-        auto reflResult = editor_framework::EditorReflectionContext::Create();
+        auto reflResult = editor_framework::ReflectionContext::Create();
         ASSERT_TRUE(reflResult.IsOk()) << reflResult.GetError().Message();
-        reflection_ = std::make_unique<editor_framework::EditorReflectionContext>(
+        reflection_ = std::make_unique<editor_framework::ReflectionContext>(
             std::move(reflResult).Unwrap());
         serializer_ = std::make_unique<scene::SceneSerializer>(reflection_->Types());
 
@@ -130,25 +130,25 @@ class GizmoInteractionFixture : public ::testing::Test {
         beforeB_ = ReadTransform(*sceneWorld_, entityB_);
     }
 
-    auto Observe(const EditorGizmoObservation& observation) -> Result<void> {
+    auto Observe(const GizmoObservation& observation) -> Result<void> {
         return coordinator_.ObserveGizmo(observation);
     }
 
     ecs::World& World() { return *world_; }
     scene::SceneWorld& SceneWorld() { return *sceneWorld_; }
-    editor_framework::IEditorDocument& Document() { return *document_; }
+    editor_framework::IDocument& Document() { return *document_; }
 
     editor_framework::EditContext editContext_{};
-    EditorSceneInteractionSession interaction_{};
-    EditorSelectionController selection_{};
-    EditorSceneEditCoordinator coordinator_{editContext_, interaction_, selection_};
-    EditorToolManager tools_{};
+    SceneInteractionSession interaction_{};
+    SelectionController selection_{};
+    SceneEditCoordinator coordinator_{editContext_, interaction_, selection_};
+    ToolManager tools_{};
 
     std::unique_ptr<ecs::World> world_;
     std::unique_ptr<scene::SceneWorld> sceneWorld_;
-    std::unique_ptr<editor_framework::EditorReflectionContext> reflection_;
+    std::unique_ptr<editor_framework::ReflectionContext> reflection_;
     std::unique_ptr<scene::SceneSerializer> serializer_;
-    std::unique_ptr<editor_framework::IEditorDocument> document_;
+    std::unique_ptr<editor_framework::IDocument> document_;
     ecs::EntityHandle entityA_{};
     ecs::EntityHandle entityB_{};
     core::SceneEntityId idA_{};
@@ -194,8 +194,8 @@ TEST_F(GizmoInteractionFixture, SelectingBWhileDraggingARestoresAAndLeavesB) {
     preview.position.x = 9.0F;
     ASSERT_TRUE(Observe(MakeObservation(idA_, beforeA_, preview, true, true)).IsOk());
     ASSERT_TRUE(coordinator_
-                    .RequestSelection(EditorSelectionRequest{
-                        .source = EditorSelectionSource::Hierarchy, .target = idB_})
+                    .RequestSelection(SelectionRequest{
+                        .source = SelectionSource::Hierarchy, .target = idB_})
                     .IsOk());
     EXPECT_FALSE(coordinator_.HasActiveInteraction());
     EXPECT_FLOAT_EQ(ReadTransform(SceneWorld(), entityA_).position.x, beforeA_.position.x);
@@ -205,7 +205,7 @@ TEST_F(GizmoInteractionFixture, SelectingBWhileDraggingARestoresAAndLeavesB) {
 
     scene::Transform bPreview = beforeB_;
     bPreview.position.x = 5.0F;
-    EditorGizmoObservation held = MakeObservation(idB_, beforeB_, bPreview, true, true);
+    GizmoObservation held = MakeObservation(idB_, beforeB_, bPreview, true, true);
     held.started = false;
     held.ended = false;
     ASSERT_TRUE(Observe(held).IsOk());
@@ -213,7 +213,7 @@ TEST_F(GizmoInteractionFixture, SelectingBWhileDraggingARestoresAAndLeavesB) {
     EXPECT_FLOAT_EQ(ReadTransform(SceneWorld(), entityA_).position.x, beforeA_.position.x);
     EXPECT_FLOAT_EQ(ReadTransform(SceneWorld(), entityB_).position.x, beforeB_.position.x);
 
-    EditorGizmoObservation falseStart = MakeObservation(idB_, beforeB_, bPreview, true, true);
+    GizmoObservation falseStart = MakeObservation(idB_, beforeB_, bPreview, true, true);
     ASSERT_TRUE(Observe(falseStart).IsOk());
     EXPECT_FALSE(coordinator_.HasActiveInteraction());
     EXPECT_FLOAT_EQ(ReadTransform(SceneWorld(), entityB_).position.x, beforeB_.position.x);
@@ -224,8 +224,8 @@ TEST_F(GizmoInteractionFixture, NewPressAfterCancelCanBeginOnB) {
     preview.position.x = 9.0F;
     ASSERT_TRUE(Observe(MakeObservation(idA_, beforeA_, preview, true, true)).IsOk());
     ASSERT_TRUE(coordinator_
-                    .RequestSelection(EditorSelectionRequest{
-                        .source = EditorSelectionSource::Hierarchy, .target = idB_})
+                    .RequestSelection(SelectionRequest{
+                        .source = SelectionSource::Hierarchy, .target = idB_})
                     .IsOk());
     ASSERT_TRUE(Observe(MakeObservation(idB_, beforeB_, beforeB_, false, false)).IsOk());
     EXPECT_FALSE(interaction_.AwaitingPointerRelease());
@@ -235,14 +235,14 @@ TEST_F(GizmoInteractionFixture, NewPressAfterCancelCanBeginOnB) {
     ASSERT_TRUE(Observe(MakeObservation(idB_, beforeB_, bPreview, true, true)).IsOk());
     EXPECT_TRUE(coordinator_.HasActiveInteraction());
     EXPECT_FLOAT_EQ(ReadTransform(SceneWorld(), entityB_).position.x, 5.0F);
-    ASSERT_TRUE(coordinator_.CancelActive(EditorInteractionCancelReason::Escape).IsOk());
+    ASSERT_TRUE(coordinator_.CancelActive(InteractionCancelReason::Escape).IsOk());
     EXPECT_FLOAT_EQ(ReadTransform(SceneWorld(), entityB_).position.x, beforeB_.position.x);
 }
 
 TEST_F(GizmoInteractionFixture, UsingWithoutStartDoesNotBegin) {
     scene::Transform preview = beforeA_;
     preview.position.x = 3.0F;
-    EditorGizmoObservation held = MakeObservation(idA_, beforeA_, preview, true, true);
+    GizmoObservation held = MakeObservation(idA_, beforeA_, preview, true, true);
     held.started = false;
     held.ended = false;
     ASSERT_TRUE(Observe(held).IsOk());
@@ -266,7 +266,7 @@ TEST_F(GizmoInteractionFixture, EscapeRestoresBefore) {
     scene::Transform preview = beforeA_;
     preview.position.x = 2.0F;
     ASSERT_TRUE(Observe(MakeObservation(idA_, beforeA_, preview, true, true)).IsOk());
-    ASSERT_TRUE(coordinator_.CancelActive(EditorInteractionCancelReason::Escape).IsOk());
+    ASSERT_TRUE(coordinator_.CancelActive(InteractionCancelReason::Escape).IsOk());
     EXPECT_FALSE(coordinator_.HasActiveInteraction());
     EXPECT_FLOAT_EQ(ReadTransform(SceneWorld(), entityA_).position.x, beforeA_.position.x);
 }
@@ -275,7 +275,7 @@ TEST_F(GizmoInteractionFixture, WindowFocusLostRestoresBefore) {
     scene::Transform preview = beforeA_;
     preview.position.x = 2.0F;
     ASSERT_TRUE(Observe(MakeObservation(idA_, beforeA_, preview, true, true)).IsOk());
-    ASSERT_TRUE(coordinator_.CancelActive(EditorInteractionCancelReason::WindowFocusLost).IsOk());
+    ASSERT_TRUE(coordinator_.CancelActive(InteractionCancelReason::WindowFocusLost).IsOk());
     EXPECT_FLOAT_EQ(ReadTransform(SceneWorld(), entityA_).position.x, beforeA_.position.x);
 }
 
@@ -284,7 +284,7 @@ TEST_F(GizmoInteractionFixture, PointerCaptureLostRestoresBefore) {
     preview.position.x = 2.0F;
     ASSERT_TRUE(Observe(MakeObservation(idA_, beforeA_, preview, true, true)).IsOk());
     ASSERT_TRUE(
-        coordinator_.CancelActive(EditorInteractionCancelReason::PointerCaptureLost).IsOk());
+        coordinator_.CancelActive(InteractionCancelReason::PointerCaptureLost).IsOk());
     EXPECT_FLOAT_EQ(ReadTransform(SceneWorld(), entityA_).position.x, beforeA_.position.x);
 }
 
@@ -292,7 +292,7 @@ TEST_F(GizmoInteractionFixture, FrameAbortRestoresBefore) {
     scene::Transform preview = beforeA_;
     preview.position.x = 2.0F;
     ASSERT_TRUE(Observe(MakeObservation(idA_, beforeA_, preview, true, true)).IsOk());
-    ASSERT_TRUE(coordinator_.AbortFrame(EditorInteractionCancelReason::FrameAborted).IsOk());
+    ASSERT_TRUE(coordinator_.AbortFrame(InteractionCancelReason::FrameAborted).IsOk());
     EXPECT_FLOAT_EQ(ReadTransform(SceneWorld(), entityA_).position.x, beforeA_.position.x);
 }
 
@@ -300,7 +300,7 @@ TEST_F(GizmoInteractionFixture, ToolChangeRestoresBefore) {
     scene::Transform preview = beforeA_;
     preview.position.x = 2.0F;
     ASSERT_TRUE(Observe(MakeObservation(idA_, beforeA_, preview, true, true)).IsOk());
-    ASSERT_TRUE(coordinator_.RequestTool(EditorToolId::Select).IsOk());
+    ASSERT_TRUE(coordinator_.RequestTool(ToolId::Select).IsOk());
     EXPECT_FALSE(coordinator_.HasActiveInteraction());
     EXPECT_EQ(tools_.ActiveToolName(), "select");
     EXPECT_FLOAT_EQ(ReadTransform(SceneWorld(), entityA_).position.x, beforeA_.position.x);
@@ -333,7 +333,7 @@ TEST_F(GizmoInteractionFixture, UnavailableObservationCancelsActiveGizmo) {
     scene::Transform preview = beforeA_;
     preview.position.x = 2.0F;
     ASSERT_TRUE(Observe(MakeObservation(idA_, beforeA_, preview, true, true)).IsOk());
-    EditorGizmoObservation lost;
+    GizmoObservation lost;
     lost.usingGizmo = true;
     ASSERT_TRUE(Observe(lost).IsOk());
     EXPECT_FALSE(coordinator_.HasActiveInteraction());
@@ -357,7 +357,7 @@ TEST_F(GizmoInteractionFixture, ViewportFocusLostCancelsInsteadOfCommit) {
     ASSERT_TRUE(Observe(MakeObservation(idA_, beforeA_, preview, true, true)).IsOk());
     const auto cancelled =
         coordinator_.ObserveGizmo(MakeObservation(idA_, beforeA_, preview, false, true),
-                                  EditorGizmoOwnerFacts{.imageFocused = false});
+                                  GizmoOwnerFacts{.imageFocused = false});
     ASSERT_TRUE(cancelled.IsOk()) << cancelled.GetError().Message();
     EXPECT_FALSE(coordinator_.HasActiveInteraction());
     EXPECT_FLOAT_EQ(ReadTransform(SceneWorld(), entityA_).position.x, beforeA_.position.x);
@@ -368,11 +368,11 @@ TEST_F(GizmoInteractionFixture, ViewportFocusLostWhileHeldCancels) {
     scene::Transform preview = beforeA_;
     preview.position.x = 4.0F;
     ASSERT_TRUE(Observe(MakeObservation(idA_, beforeA_, preview, true, true)).IsOk());
-    EditorGizmoObservation held = MakeObservation(idA_, beforeA_, preview, true, true);
+    GizmoObservation held = MakeObservation(idA_, beforeA_, preview, true, true);
     held.started = false;
     held.ended = false;
     ASSERT_TRUE(
-        coordinator_.ObserveGizmo(held, EditorGizmoOwnerFacts{.imageFocused = false}).IsOk());
+        coordinator_.ObserveGizmo(held, GizmoOwnerFacts{.imageFocused = false}).IsOk());
     EXPECT_FALSE(coordinator_.HasActiveInteraction());
     EXPECT_FLOAT_EQ(ReadTransform(SceneWorld(), entityA_).position.x, beforeA_.position.x);
     EXPECT_FALSE(editContext_.commandStack.CanUndo());
@@ -382,11 +382,11 @@ TEST_F(GizmoInteractionFixture, NavigationCaptureCancelsActiveGizmo) {
     scene::Transform preview = beforeA_;
     preview.position.x = 4.0F;
     ASSERT_TRUE(Observe(MakeObservation(idA_, beforeA_, preview, true, true)).IsOk());
-    EditorGizmoObservation held = MakeObservation(idA_, beforeA_, preview, true, true);
+    GizmoObservation held = MakeObservation(idA_, beforeA_, preview, true, true);
     held.started = false;
     held.ended = false;
     ASSERT_TRUE(
-        coordinator_.ObserveGizmo(held, EditorGizmoOwnerFacts{.navigationCaptured = true}).IsOk());
+        coordinator_.ObserveGizmo(held, GizmoOwnerFacts{.navigationCaptured = true}).IsOk());
     EXPECT_FALSE(coordinator_.HasActiveInteraction());
     EXPECT_FLOAT_EQ(ReadTransform(SceneWorld(), entityA_).position.x, beforeA_.position.x);
     EXPECT_FALSE(editContext_.commandStack.CanUndo());
@@ -396,10 +396,10 @@ TEST_F(GizmoInteractionFixture, OperationMismatchCancelsActiveGizmo) {
     scene::Transform preview = beforeA_;
     preview.position.x = 4.0F;
     ASSERT_TRUE(Observe(MakeObservation(idA_, beforeA_, preview, true, true)).IsOk());
-    EditorGizmoObservation rotated = MakeObservation(idA_, beforeA_, preview, true, true);
+    GizmoObservation rotated = MakeObservation(idA_, beforeA_, preview, true, true);
     rotated.started = false;
     rotated.ended = false;
-    rotated.operation = editor_widgets::EditorGizmoOperation::Rotate;
+    rotated.operation = editor_widgets::GizmoOperation::Rotate;
     ASSERT_TRUE(Observe(rotated).IsOk());
     EXPECT_FALSE(coordinator_.HasActiveInteraction());
     EXPECT_FLOAT_EQ(ReadTransform(SceneWorld(), entityA_).position.x, beforeA_.position.x);
@@ -410,7 +410,7 @@ TEST_F(GizmoInteractionFixture, ReleaseWithoutEndEdgeCancels) {
     scene::Transform preview = beforeA_;
     preview.position.x = 4.0F;
     ASSERT_TRUE(Observe(MakeObservation(idA_, beforeA_, preview, true, true)).IsOk());
-    EditorGizmoObservation dropped = MakeObservation(idA_, beforeA_, preview, false, true);
+    GizmoObservation dropped = MakeObservation(idA_, beforeA_, preview, false, true);
     dropped.ended = false;
     ASSERT_TRUE(Observe(dropped).IsOk());
     EXPECT_FALSE(coordinator_.HasActiveInteraction());
@@ -430,9 +430,9 @@ TEST(EditorGizmoInteraction, CommitExecuteFailureLeavesSessionIdle) {
     after.position.x = 11.0F;
 
     editor_framework::EditContext editContext{.sceneWorld = &sceneWorld};
-    EditorSceneInteractionSession interaction;
-    EditorSelectionController selection;
-    EditorSceneEditCoordinator coordinator{editContext, interaction, selection};
+    SceneInteractionSession interaction;
+    SelectionController selection;
+    SceneEditCoordinator coordinator{editContext, interaction, selection};
     FakeDocument document;
     coordinator.SetActiveDocument(&document);
 

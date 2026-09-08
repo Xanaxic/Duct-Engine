@@ -77,16 +77,16 @@ struct InsetFixture {
 } // namespace
 
 TEST(DuctInsetSurface, RejectsInvalidGeometryBeforeDrawing) {
-    duct::dgui::DguiCanvas inactiveCanvas;
-    const duct::editor_widgets::DuctInsetSurfaceDesc desc{
+    duct::dgui::Canvas inactiveCanvas;
+    const duct::editor_widgets::InsetSurfaceDesc desc{
         .rect = {.min = {.x = 12.0F, .y = 18.0F}, .max = {.x = 12.0F, .y = 42.0F}},
         .rounding = 2.0F,
         .scale = duct::test::MakeUiLayoutScale(),
     };
-    const duct::dgui::DguiFrame inactiveFrame;
+    const duct::dgui::Frame inactiveFrame;
 
     const auto result =
-        duct::editor_widgets::DrawDuctInsetSurface(inactiveFrame.Context(), inactiveCanvas, desc);
+        duct::editor_widgets::DrawInsetSurface(inactiveFrame.Context(), inactiveCanvas, desc);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
@@ -96,27 +96,27 @@ TEST(DuctInsetSurface, DrawsWithActiveThemeAtSupportedScales) {
     duct::dgui::test::ImGuiContextGuard guard(200.0F, 140.0F);
     duct::dgui::test::ImGuiWindowScope window{"inset surface", 200.0F, 140.0F};
     InsetFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
-    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    auto canvasResult = duct::dgui::Canvas::Create(frame);
     ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
     auto canvas = std::move(canvasResult).Unwrap();
-    const duct::editor_widgets::DuctInsetSurfaceDesc scaleOneDesc{
+    const duct::editor_widgets::InsetSurfaceDesc scaleOneDesc{
         .rect = {.min = {.x = 20.0F, .y = 30.0F}, .max = {.x = 120.0F, .y = 70.0F}},
         .rounding = 0.0F,
         .scale = duct::test::MakeUiLayoutScale(),
     };
 
     const auto scaleOneDrawn =
-        duct::editor_widgets::DrawDuctInsetSurface(frame.Context(), canvas, scaleOneDesc);
+        duct::editor_widgets::DrawInsetSurface(frame.Context(), canvas, scaleOneDesc);
     ASSERT_TRUE(scaleOneDrawn.IsOk()) << scaleOneDrawn.GetError().Message();
     auto largerScaleDesc = scaleOneDesc;
     largerScaleDesc.scale =
         duct::test::MakeUiLayoutScale(duct::ui_runtime::UiUserScale::Percent150);
     const auto largerScaleDrawn =
-        duct::editor_widgets::DrawDuctInsetSurface(frame.Context(), canvas, largerScaleDesc);
+        duct::editor_widgets::DrawInsetSurface(frame.Context(), canvas, largerScaleDesc);
     ASSERT_TRUE(largerScaleDrawn.IsOk()) << largerScaleDrawn.GetError().Message();
     EXPECT_TRUE(frame.End().IsOk());
 }

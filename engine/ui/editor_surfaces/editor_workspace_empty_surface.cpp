@@ -19,26 +19,26 @@ namespace duct::editor {
 
 namespace {
 
-[[nodiscard]] auto IsFinite(dgui::DguiVec2 value) noexcept -> bool {
+[[nodiscard]] auto IsFinite(dgui::Vec2 value) noexcept -> bool {
     return std::isfinite(value.x) && std::isfinite(value.y);
 }
 
-[[nodiscard]] auto Contains(dgui::DguiRect rect, dgui::DguiVec2 point) noexcept -> bool {
+[[nodiscard]] auto Contains(dgui::Rect rect, dgui::Vec2 point) noexcept -> bool {
     return point.x >= rect.min.x && point.y >= rect.min.y && point.x < rect.max.x &&
            point.y < rect.max.y;
 }
 
-[[nodiscard]] auto Color(const dgui::DguiContext& context, ui_theme::UiColorRole role)
-    -> Result<dgui::DguiColor> {
+[[nodiscard]] auto Color(const dgui::Context& context, ui_theme::UiColorRole role)
+    -> Result<dgui::Color> {
     return context.ResolveColor(role);
 }
 
-[[nodiscard]] auto Scale(float value, const EditorWorkspaceEmptySurfaceDesc& desc) noexcept
+[[nodiscard]] auto Scale(float value, const WorkspaceEmptySurfaceDesc& desc) noexcept
     -> float {
     return value * desc.scale.Value();
 }
 
-[[nodiscard]] auto Validate(const EditorWorkspaceEmptySurfaceDesc& desc) -> Result<void> {
+[[nodiscard]] auto Validate(const WorkspaceEmptySurfaceDesc& desc) -> Result<void> {
     if (!desc.id.IsValid() || !dgui::IsFiniteRect(desc.rect) || desc.rect.max.x < desc.rect.min.x ||
         desc.rect.max.y < desc.rect.min.y || !IsFinite(desc.input.pointerPosition) ||
         !std::isfinite(desc.scale.Value()) || desc.scale.Value() <= 0.0F ||
@@ -62,16 +62,16 @@ namespace {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto DrawButton(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                              dgui::DguiId id, dgui::DguiRect rect, std::string_view label,
-                              editor_widgets::DuctActionSemantics semantics, bool enabled,
+[[nodiscard]] auto DrawButton(const dgui::Context& context, dgui::Canvas& canvas,
+                              dgui::Id id, dgui::Rect rect, std::string_view label,
+                              editor_widgets::ActionSemantics semantics, bool enabled,
                               ui_runtime::UiLayoutScale scale) -> Result<bool> {
     auto drawn =
-        editor_widgets::DuctButton(context, canvas,
+        editor_widgets::Button(context, canvas,
                                    {
                                        .id = id,
                                        .rect = rect,
-                                       .kind = editor_widgets::DuctButtonKind::WorkspaceEmpty,
+                                       .kind = editor_widgets::ButtonKind::WorkspaceEmpty,
                                        .semantics = semantics,
                                        .label = label,
                                        .disabled = !enabled,
@@ -85,15 +85,15 @@ namespace {
 
 } // namespace
 
-auto BuildEditorWorkspaceEmptySurfaceLayout(const EditorWorkspaceEmptySurfaceDesc& desc)
-    -> Result<EditorWorkspaceEmptySurfaceLayout> {
+auto BuildWorkspaceEmptySurfaceLayout(const WorkspaceEmptySurfaceDesc& desc)
+    -> Result<WorkspaceEmptySurfaceLayout> {
     auto valid = Validate(desc);
     if (valid.IsErr()) {
-        return Result<EditorWorkspaceEmptySurfaceLayout>::Err(std::move(valid).TakeError());
+        return Result<WorkspaceEmptySurfaceLayout>::Err(std::move(valid).TakeError());
     }
     const float inset = std::min(Scale(desc.metrics.outerInset, desc),
                                  std::min(desc.rect.Width(), desc.rect.Height()) * 0.5F);
-    const dgui::DguiRect drop{
+    const dgui::Rect drop{
         .min = {.x = desc.rect.min.x + inset, .y = desc.rect.min.y + inset},
         .max = {.x = desc.rect.max.x - inset, .y = desc.rect.max.y - inset},
     };
@@ -110,7 +110,7 @@ auto BuildEditorWorkspaceEmptySurfaceLayout(const EditorWorkspaceEmptySurfaceDes
     const float totalHeight = messageHeight + contentGap + buttonHeight;
     const float top = drop.min.y + (drop.Height() - totalHeight) * 0.5F;
     const float centerX = (drop.min.x + drop.max.x) * 0.5F;
-    return Result<EditorWorkspaceEmptySurfaceLayout>::Ok({
+    return Result<WorkspaceEmptySurfaceLayout>::Ok({
         .dropTargetRect = drop,
         .messageRect = {.min = {.x = centerX - messageWidth * 0.5F, .y = top},
                         .max = {.x = centerX + messageWidth * 0.5F, .y = top + messageHeight}},
@@ -125,29 +125,29 @@ auto BuildEditorWorkspaceEmptySurfaceLayout(const EditorWorkspaceEmptySurfaceDes
     });
 }
 
-auto DrawEditorWorkspaceEmptySurface(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                                     const EditorWorkspaceEmptySurfaceDesc& desc)
-    -> Result<EditorWorkspaceEmptySurfaceResult> {
-    if (!context.IsActive() || canvas.Layer() != dgui::DguiCanvasLayer::Window ||
+auto DrawWorkspaceEmptySurface(const dgui::Context& context, dgui::Canvas& canvas,
+                                     const WorkspaceEmptySurfaceDesc& desc)
+    -> Result<WorkspaceEmptySurfaceResult> {
+    if (!context.IsActive() || canvas.Layer() != dgui::CanvasLayer::Window ||
         canvas.HostFrameSerial() != context.HostFrameSerial()) {
-        return Result<EditorWorkspaceEmptySurfaceResult>::Err(
+        return Result<WorkspaceEmptySurfaceResult>::Err(
             ErrorCode::InvalidState,
             "Empty workspace surface requires a same-frame canvas and theme",
             ErrorSubsystem::Editor);
     }
-    auto layoutResult = BuildEditorWorkspaceEmptySurfaceLayout(desc);
+    auto layoutResult = BuildWorkspaceEmptySurfaceLayout(desc);
     if (layoutResult.IsErr()) {
-        return Result<EditorWorkspaceEmptySurfaceResult>::Err(std::move(layoutResult).TakeError());
+        return Result<WorkspaceEmptySurfaceResult>::Err(std::move(layoutResult).TakeError());
     }
-    EditorWorkspaceEmptySurfaceResult result{.layout = layoutResult.Unwrap()};
-    auto idScope = dgui::DguiIdScope::Begin(context, desc.id);
+    WorkspaceEmptySurfaceResult result{.layout = layoutResult.Unwrap()};
+    auto idScope = dgui::IdScope::Begin(context, desc.id);
     if (idScope.IsErr()) {
-        return Result<EditorWorkspaceEmptySurfaceResult>::Err(std::move(idScope).TakeError());
+        return Result<WorkspaceEmptySurfaceResult>::Err(std::move(idScope).TakeError());
     }
     auto scope = std::move(idScope).Unwrap();
     if (desc.rect.Width() <= 0.0F || desc.rect.Height() <= 0.0F) {
         DUCT_TRY(scope.End());
-        return Result<EditorWorkspaceEmptySurfaceResult>::Ok(std::move(result));
+        return Result<WorkspaceEmptySurfaceResult>::Ok(std::move(result));
     }
     DUCT_TRY_ASSIGN(
         auto clip,
@@ -163,10 +163,10 @@ auto DrawEditorWorkspaceEmptySurface(const dgui::DguiContext& context, dgui::Dgu
         auto border = canvas.AddRect(result.layout.dropTargetRect.min,
                                      result.layout.dropTargetRect.max, borderColor, 3.0F, 2.0F);
         if (highlight.IsErr()) {
-            return Result<EditorWorkspaceEmptySurfaceResult>::Err(std::move(highlight).TakeError());
+            return Result<WorkspaceEmptySurfaceResult>::Err(std::move(highlight).TakeError());
         }
         if (border.IsErr()) {
-            return Result<EditorWorkspaceEmptySurfaceResult>::Err(std::move(border).TakeError());
+            return Result<WorkspaceEmptySurfaceResult>::Err(std::move(border).TakeError());
         }
         result.workspaceDropAccepted =
             desc.input.primaryPointerReleased &&
@@ -178,7 +178,7 @@ auto DrawEditorWorkspaceEmptySurface(const dgui::DguiContext& context, dgui::Dgu
     if (result.layout.messageRect.Width() > 0.0F && result.layout.messageRect.Height() > 0.0F) {
         DUCT_TRY_ASSIGN(auto message,
                         canvas.ElideText(font, kMessage, result.layout.messageRect.Width(),
-                                         dgui::DguiTextElideMode::End));
+                                         dgui::TextElideMode::End));
         DUCT_TRY_ASSIGN(auto measured, canvas.MeasureText(font, message.text));
         DUCT_TRY_ASSIGN(const auto messageColor,
                         Color(context, ui_theme::UiColorRole::TextSecondary));
@@ -192,28 +192,28 @@ auto DrawEditorWorkspaceEmptySurface(const dgui::DguiContext& context, dgui::Dgu
     }
     auto scene =
         DrawButton(context, canvas, {.value = "restore-scene"}, result.layout.restoreSceneRect,
-                   "Restore Scene", {.role = editor_widgets::DuctActionRole::Primary},
+                   "Restore Scene", {.role = editor_widgets::ActionRole::Primary},
                    desc.interactionEnabled && desc.restoreSceneAvailable, desc.scale);
     auto all = DrawButton(context, canvas, {.value = "restore-all"}, result.layout.restoreAllRect,
                           "Restore All", {}, desc.interactionEnabled && desc.restoreAllAvailable,
                           desc.scale);
     if (scene.IsErr()) {
-        return Result<EditorWorkspaceEmptySurfaceResult>::Err(std::move(scene).TakeError());
+        return Result<WorkspaceEmptySurfaceResult>::Err(std::move(scene).TakeError());
     }
     if (all.IsErr()) {
-        return Result<EditorWorkspaceEmptySurfaceResult>::Err(std::move(all).TakeError());
+        return Result<WorkspaceEmptySurfaceResult>::Err(std::move(all).TakeError());
     }
     if (scene.Unwrap()) {
-        result.action = EditorWorkspaceEmptyAction::RestoreScene;
+        result.action = WorkspaceEmptyAction::RestoreScene;
     } else if (all.Unwrap()) {
-        result.action = EditorWorkspaceEmptyAction::RestoreAll;
+        result.action = WorkspaceEmptyAction::RestoreAll;
     }
     DUCT_TRY(clip.End());
     auto ended = scope.End();
     if (ended.IsErr()) {
-        return Result<EditorWorkspaceEmptySurfaceResult>::Err(std::move(ended).TakeError());
+        return Result<WorkspaceEmptySurfaceResult>::Err(std::move(ended).TakeError());
     }
-    return Result<EditorWorkspaceEmptySurfaceResult>::Ok(std::move(result));
+    return Result<WorkspaceEmptySurfaceResult>::Ok(std::move(result));
 }
 
 } // namespace duct::editor

@@ -10,97 +10,97 @@ namespace duct::editor {
 
 namespace {
 
-constexpr auto kPaneCapabilities = EditorPaneCapabilities::Close | EditorPaneCapabilities::Tab |
-                                   EditorPaneCapabilities::Split | EditorPaneCapabilities::Float;
+constexpr auto kPaneCapabilities = PaneCapabilities::Close | PaneCapabilities::Tab |
+                                   PaneCapabilities::Split | PaneCapabilities::Float;
 
-class HierarchyPaneProvider final : public IEditorPaneProvider {
+class HierarchyPaneProvider final : public IPaneProvider {
   public:
-    explicit HierarchyPaneProvider(EditorScenePaneFrameContext& context) : context_(&context) {}
+    explicit HierarchyPaneProvider(ScenePaneFrameContext& context) : context_(&context) {}
 
-    [[nodiscard]] auto EvaluateAvailability(const EditorPaneAvailabilityContext& context) const
-        -> Result<EditorSurfaceAvailability> override {
+    [[nodiscard]] auto EvaluateAvailability(const PaneAvailabilityContext& context) const
+        -> Result<SurfaceAvailability> override {
         return context_->HierarchyAvailability(context.frameSerial);
     }
-    [[nodiscard]] auto Draw(const EditorPaneDrawContext& context) const -> Result<void> override {
+    [[nodiscard]] auto Draw(const PaneDrawContext& context) const -> Result<void> override {
         return context_->DrawHierarchy(context);
     }
 
   private:
-    EditorScenePaneFrameContext* context_ = nullptr;
+    ScenePaneFrameContext* context_ = nullptr;
 };
 
-class InspectorPaneProvider final : public IEditorPaneProvider {
+class InspectorPaneProvider final : public IPaneProvider {
   public:
-    explicit InspectorPaneProvider(EditorScenePaneFrameContext& context) : context_(&context) {}
+    explicit InspectorPaneProvider(ScenePaneFrameContext& context) : context_(&context) {}
 
-    [[nodiscard]] auto EvaluateAvailability(const EditorPaneAvailabilityContext& context) const
-        -> Result<EditorSurfaceAvailability> override {
+    [[nodiscard]] auto EvaluateAvailability(const PaneAvailabilityContext& context) const
+        -> Result<SurfaceAvailability> override {
         return context_->InspectorAvailability(context.frameSerial);
     }
-    [[nodiscard]] auto Draw(const EditorPaneDrawContext& context) const -> Result<void> override {
+    [[nodiscard]] auto Draw(const PaneDrawContext& context) const -> Result<void> override {
         return context_->DrawInspector(context);
     }
 
   private:
-    EditorScenePaneFrameContext* context_ = nullptr;
+    ScenePaneFrameContext* context_ = nullptr;
 };
 
-class AssetBrowserPaneProvider final : public IEditorPaneProvider {
+class AssetBrowserPaneProvider final : public IPaneProvider {
   public:
-    explicit AssetBrowserPaneProvider(EditorScenePaneFrameContext& context) : context_(&context) {}
+    explicit AssetBrowserPaneProvider(ScenePaneFrameContext& context) : context_(&context) {}
 
-    [[nodiscard]] auto EvaluateAvailability(const EditorPaneAvailabilityContext& context) const
-        -> Result<EditorSurfaceAvailability> override {
+    [[nodiscard]] auto EvaluateAvailability(const PaneAvailabilityContext& context) const
+        -> Result<SurfaceAvailability> override {
         return context_->AssetBrowserAvailability(context.frameSerial);
     }
-    [[nodiscard]] auto Draw(const EditorPaneDrawContext& context) const -> Result<void> override {
+    [[nodiscard]] auto Draw(const PaneDrawContext& context) const -> Result<void> override {
         return context_->DrawAssetBrowser(context);
     }
 
   private:
-    EditorScenePaneFrameContext* context_ = nullptr;
+    ScenePaneFrameContext* context_ = nullptr;
 };
 
-class ConsolePaneProvider final : public IEditorPaneProvider {
+class ConsolePaneProvider final : public IPaneProvider {
   public:
-    explicit ConsolePaneProvider(EditorScenePaneFrameContext& context) : context_(&context) {}
+    explicit ConsolePaneProvider(ScenePaneFrameContext& context) : context_(&context) {}
 
-    [[nodiscard]] auto EvaluateAvailability(const EditorPaneAvailabilityContext& context) const
-        -> Result<EditorSurfaceAvailability> override {
+    [[nodiscard]] auto EvaluateAvailability(const PaneAvailabilityContext& context) const
+        -> Result<SurfaceAvailability> override {
         return context_->ConsoleAvailability(context.frameSerial);
     }
-    [[nodiscard]] auto Draw(const EditorPaneDrawContext& context) const -> Result<void> override {
+    [[nodiscard]] auto Draw(const PaneDrawContext& context) const -> Result<void> override {
         return context_->DrawConsole(context);
     }
 
   private:
-    EditorScenePaneFrameContext* context_ = nullptr;
+    ScenePaneFrameContext* context_ = nullptr;
 };
 
-class OutputLogPaneProvider final : public IEditorPaneProvider {
+class OutputLogPaneProvider final : public IPaneProvider {
   public:
-    explicit OutputLogPaneProvider(EditorScenePaneFrameContext& context) : context_(&context) {}
+    explicit OutputLogPaneProvider(ScenePaneFrameContext& context) : context_(&context) {}
 
-    [[nodiscard]] auto EvaluateAvailability(const EditorPaneAvailabilityContext& context) const
-        -> Result<EditorSurfaceAvailability> override {
+    [[nodiscard]] auto EvaluateAvailability(const PaneAvailabilityContext& context) const
+        -> Result<SurfaceAvailability> override {
         return context_->OutputLogAvailability(context.frameSerial);
     }
-    [[nodiscard]] auto Draw(const EditorPaneDrawContext& context) const -> Result<void> override {
+    [[nodiscard]] auto Draw(const PaneDrawContext& context) const -> Result<void> override {
         return context_->DrawOutputLog(context);
     }
 
   private:
-    EditorScenePaneFrameContext* context_ = nullptr;
+    ScenePaneFrameContext* context_ = nullptr;
 };
 
-[[nodiscard]] auto PaneKey(std::string value) -> EditorPaneStableKey {
+[[nodiscard]] auto PaneKey(std::string value) -> PaneStableKey {
     return {.value = std::move(value)};
 }
 
 } // namespace
 
-auto RegisterEditorScenePanes(EditorPaneRegistry& registry,
-                              EditorScenePaneFrameContext& frameContext)
+auto RegisterScenePanes(PaneRegistry& registry,
+                              ScenePaneFrameContext& frameContext)
     -> Result<SceneWorkspacePaneKeys> {
     SceneWorkspacePaneKeys keys{
         .hierarchy = PaneKey("scene.hierarchy"),
@@ -113,7 +113,7 @@ auto RegisterEditorScenePanes(EditorPaneRegistry& registry,
         .stableKey = keys.hierarchy,
         .title = "Hierarchy",
         .icon = ui_theme::EditorIconRole::EditorCollection,
-        .category = EditorPaneCategory::Panel,
+        .category = PaneCategory::Panel,
         .capabilities = kPaneCapabilities,
         .sizeContract = {.ideal = {.width = 320.0F, .height = 320.0F},
                          .usableMinimum = {.width = 240.0F, .height = 180.0F},
@@ -124,7 +124,7 @@ auto RegisterEditorScenePanes(EditorPaneRegistry& registry,
         .stableKey = keys.inspector,
         .title = "Inspector",
         .icon = ui_theme::EditorIconRole::EditorPanel,
-        .category = EditorPaneCategory::Panel,
+        .category = PaneCategory::Panel,
         .capabilities = kPaneCapabilities,
         .sizeContract = {.ideal = {.width = 340.0F, .height = 480.0F},
                          .usableMinimum = {.width = 280.0F, .height = 260.0F},
@@ -135,7 +135,7 @@ auto RegisterEditorScenePanes(EditorPaneRegistry& registry,
         .stableKey = keys.assetBrowser,
         .title = "Asset Browser",
         .icon = ui_theme::EditorIconRole::EditorAssetBrowser,
-        .category = EditorPaneCategory::Utility,
+        .category = PaneCategory::Utility,
         .capabilities = kPaneCapabilities,
         .sizeContract = {.ideal = {.width = 720.0F, .height = 320.0F},
                          .usableMinimum = {.width = 360.0F, .height = 220.0F},
@@ -146,7 +146,7 @@ auto RegisterEditorScenePanes(EditorPaneRegistry& registry,
         .stableKey = keys.console,
         .title = "Console",
         .icon = ui_theme::EditorIconRole::EditorConsole,
-        .category = EditorPaneCategory::Utility,
+        .category = PaneCategory::Utility,
         .capabilities = kPaneCapabilities,
         .sizeContract = {.ideal = {.width = 640.0F, .height = 260.0F},
                          .usableMinimum = {.width = 280.0F, .height = 160.0F},
@@ -157,7 +157,7 @@ auto RegisterEditorScenePanes(EditorPaneRegistry& registry,
         .stableKey = keys.output,
         .title = "Output Log",
         .icon = ui_theme::EditorIconRole::EditorOutput,
-        .category = EditorPaneCategory::Utility,
+        .category = PaneCategory::Utility,
         .capabilities = kPaneCapabilities,
         .sizeContract = {.ideal = {.width = 640.0F, .height = 260.0F},
                          .usableMinimum = {.width = 280.0F, .height = 160.0F},

@@ -8,24 +8,24 @@
 #include <string_view>
 
 namespace duct::dgui {
-class DguiFrame;
+class Frame;
 } // namespace duct::dgui
 
 namespace duct::editor {
 
-struct EditorPendingCloseSurfaceDesc {
-    dgui::DguiFrame* frame = nullptr;
-    const EditorPendingCloseState* pendingClose = nullptr;
-    const EditorPendingDocumentActionState* pendingDocumentAction = nullptr;
+struct PendingCloseSurfaceDesc {
+    dgui::Frame* frame = nullptr;
+    const PendingCloseState* pendingClose = nullptr;
+    const PendingDocumentActionState* pendingDocumentAction = nullptr;
     std::string_view documentName{};
 };
 
-struct EditorPendingCloseSurfaceResult {
+struct PendingCloseSurfaceResult {
     bool visible = false;
-    std::optional<EditorDirtyDecisionAction> action;
+    std::optional<DirtyDecisionAction> action;
 };
 
-[[nodiscard]] auto DrawEditorPendingCloseSurface(const EditorPendingCloseSurfaceDesc& desc)
-    -> Result<EditorPendingCloseSurfaceResult>;
+[[nodiscard]] auto DrawPendingCloseSurface(const PendingCloseSurfaceDesc& desc)
+    -> Result<PendingCloseSurfaceResult>;
 
 } // namespace duct::editor

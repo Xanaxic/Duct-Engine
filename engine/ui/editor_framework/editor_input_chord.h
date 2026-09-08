@@ -4,7 +4,7 @@
 // describes a trigger (key, mouse button, or axis), optional modifiers, and an
 // optional held-mouse-button gate.
 //
-// EditorBindingRegistry binds chords to actions. FormatChord/ParseChord define
+// BindingRegistry binds chords to actions. FormatChord/ParseChord define
 // the round-trip text contract used by future keymap persistence.
 
 #include "engine/core/error/result.h"
@@ -33,7 +33,7 @@ enum class InputAxisSource : std::uint8_t {
 /// Modifier flags required for a chord to fire. These are platform-independent
 /// (not raw SDL KMOD values); the editor layer maps platform modifiers to
 /// these flags.
-enum class EditorModifierFlag : std::uint8_t {
+enum class ModifierFlag : std::uint8_t {
     None = 0,
     Ctrl = 1 << 0,
     Shift = 1 << 1,
@@ -41,15 +41,15 @@ enum class EditorModifierFlag : std::uint8_t {
     Gui = 1 << 3, // Cmd on macOS, Win on Windows
 };
 
-[[nodiscard]] constexpr auto operator|(EditorModifierFlag a, EditorModifierFlag b) noexcept
-    -> EditorModifierFlag {
-    return static_cast<EditorModifierFlag>(static_cast<std::uint8_t>(a) |
+[[nodiscard]] constexpr auto operator|(ModifierFlag a, ModifierFlag b) noexcept
+    -> ModifierFlag {
+    return static_cast<ModifierFlag>(static_cast<std::uint8_t>(a) |
                                            static_cast<std::uint8_t>(b));
 }
 
-[[nodiscard]] constexpr auto operator&(EditorModifierFlag a, EditorModifierFlag b) noexcept
-    -> EditorModifierFlag {
-    return static_cast<EditorModifierFlag>(static_cast<std::uint8_t>(a) &
+[[nodiscard]] constexpr auto operator&(ModifierFlag a, ModifierFlag b) noexcept
+    -> ModifierFlag {
+    return static_cast<ModifierFlag>(static_cast<std::uint8_t>(a) &
                                            static_cast<std::uint8_t>(b));
 }
 
@@ -62,7 +62,7 @@ struct InputChord {
     platform::KeyCode key = platform::KeyCode::Unknown;
     platform::MouseButton mouseButton = platform::MouseButton::Left;
     InputAxisSource axisSource = InputAxisSource::MouseWheelY;
-    EditorModifierFlag modifiers = EditorModifierFlag::None;
+    ModifierFlag modifiers = ModifierFlag::None;
     // Optional: require this mouse button to be held when the trigger fires
     // (e.g. RMB+Shift for speed boost: trigger=Shift, heldMouseButton=Right).
     // MouseButton::Left (=0 sentinel? no, Left=1) — use 0 to mean "no gate".

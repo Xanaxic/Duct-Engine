@@ -6,20 +6,20 @@
 
 namespace duct::dgui {
 
-auto CollectDguiFrameStats() -> Result<DguiFrameStats> {
+auto CollectFrameStats() -> Result<FrameStats> {
     if (ImGui::GetCurrentContext() == nullptr) {
-        return Result<DguiFrameStats>::Err(ErrorCode::InvalidData,
-                                           "CollectDguiFrameStats: no current ImGui context",
+        return Result<FrameStats>::Err(ErrorCode::InvalidData,
+                                           "CollectFrameStats: no current ImGui context",
                                            duct::ErrorSubsystem::Editor);
     }
     const ImDrawData* drawData = ImGui::GetDrawData();
     if (drawData == nullptr) {
-        return Result<DguiFrameStats>::Err(ErrorCode::InvalidData,
-                                           "CollectDguiFrameStats: no ImGui draw data",
+        return Result<FrameStats>::Err(ErrorCode::InvalidData,
+                                           "CollectFrameStats: no ImGui draw data",
                                            duct::ErrorSubsystem::Editor);
     }
 
-    DguiFrameStats stats{
+    FrameStats stats{
         .cmdLists = drawData->CmdListsCount,
         .drawCommands = 0,
         .totalVertices = drawData->TotalVtxCount,
@@ -50,7 +50,7 @@ auto CollectDguiFrameStats() -> Result<DguiFrameStats> {
         }
     }
 
-    return Result<DguiFrameStats>::Ok(stats);
+    return Result<FrameStats>::Ok(stats);
 }
 
 } // namespace duct::dgui

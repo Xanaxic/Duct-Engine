@@ -21,7 +21,7 @@ namespace {
            math::IsFinite(transform.scale);
 }
 
-void WriteObservation(const EditorToolFrameDesc& desc, EditorGizmoObservation observation) {
+void WriteObservation(const ToolFrameDesc& desc, GizmoObservation observation) {
     if (desc.gizmoObservation != nullptr) {
         *desc.gizmoObservation = observation;
     }
@@ -29,12 +29,12 @@ void WriteObservation(const EditorToolFrameDesc& desc, EditorGizmoObservation ob
 
 } // namespace
 
-GizmoToolBase::GizmoToolBase(editor_widgets::EditorGizmoOperation operation)
+GizmoToolBase::GizmoToolBase(editor_widgets::GizmoOperation operation)
     : operation_(operation) {}
 
 void GizmoToolBase::OnDeactivate() noexcept {}
 
-auto GizmoToolBase::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
+auto GizmoToolBase::Tick(const ToolFrameDesc& desc) -> Result<void> {
     if (desc.editContext == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "GizmoToolBase::Tick: editContext is null",
                                  duct::ErrorSubsystem::Editor);
@@ -114,12 +114,12 @@ auto GizmoToolBase::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
         }
     }
 
-    editor_widgets::EditorGizmoDrawDesc drawDesc;
+    editor_widgets::GizmoDrawDesc drawDesc;
     drawDesc.view = viewMat;
     drawDesc.projection = projMat;
     drawDesc.objectMatrix = worldMatrix;
     drawDesc.operation = operation_;
-    drawDesc.mode = editor_widgets::EditorGizmoMode::World;
+    drawDesc.mode = editor_widgets::GizmoMode::World;
     drawDesc.viewportRect = *desc.viewportRect;
     drawDesc.canvas = desc.canvas;
     drawDesc.dguiContext = desc.dguiContext;
@@ -137,7 +137,7 @@ auto GizmoToolBase::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
         desc.gizmoClaim->active = gr.active;
     }
 
-    EditorGizmoObservation observation;
+    GizmoObservation observation;
     observation.operation = operation_;
     observation.source = *localTransform;
     observation.hovered = gr.hovered;

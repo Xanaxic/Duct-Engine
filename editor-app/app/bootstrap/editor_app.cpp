@@ -114,7 +114,7 @@ auto ProjectManagerLaunchRequestSink::TakeRunResult() -> ProjectManagerRunResult
         std::move(request));
 }
 
-auto ResolveEditorProductResourceRoot(std::optional<std::filesystem::path> explicitRoot,
+auto ResolveProductResourceRoot(std::optional<std::filesystem::path> explicitRoot,
                                       std::filesystem::path productConfigPath)
     -> Result<std::filesystem::path> {
     config::EngineConfig productConfig;
@@ -163,45 +163,45 @@ constexpr log::Category kLogCategory{"EditorApp"};
 
 auto detail::ResolveSuccessfulEditorRunOutcome(
     const std::shared_ptr<app::StartupTransaction>& startupTransaction)
-    -> Result<EditorWorkspaceRunOutcome> {
+    -> Result<WorkspaceRunOutcome> {
     if (startupTransaction == nullptr) {
-        return Result<EditorWorkspaceRunOutcome>::Ok(EditorWorkspaceUserExit{});
+        return Result<WorkspaceRunOutcome>::Ok(WorkspaceUserExit{});
     }
 
     switch (startupTransaction->State()) {
     case app::StartupTransactionState::Ready:
     case app::StartupTransactionState::Aborted:
-        return Result<EditorWorkspaceRunOutcome>::Ok(EditorWorkspaceUserExit{});
+        return Result<WorkspaceRunOutcome>::Ok(WorkspaceUserExit{});
     case app::StartupTransactionState::Planned:
         if (startupTransaction->PendingAbortReason().has_value()) {
-            return Result<EditorWorkspaceRunOutcome>::Ok(EditorWorkspaceUserExit{});
+            return Result<WorkspaceRunOutcome>::Ok(WorkspaceUserExit{});
         }
-        return Result<EditorWorkspaceRunOutcome>::Err(
+        return Result<WorkspaceRunOutcome>::Err(
             ErrorCode::InvalidState,
             "Editor application returned success while startup was still Planned",
             ErrorSubsystem::Editor);
     case app::StartupTransactionState::Running:
         if (startupTransaction->PendingAbortReason().has_value()) {
-            return Result<EditorWorkspaceRunOutcome>::Ok(EditorWorkspaceUserExit{});
+            return Result<WorkspaceRunOutcome>::Ok(WorkspaceUserExit{});
         }
-        return Result<EditorWorkspaceRunOutcome>::Err(
+        return Result<WorkspaceRunOutcome>::Err(
             ErrorCode::InvalidState,
             "Editor application returned success while startup was still Running",
             ErrorSubsystem::Editor);
     case app::StartupTransactionState::Failed:
-        return Result<EditorWorkspaceRunOutcome>::Err(
+        return Result<WorkspaceRunOutcome>::Err(
             ErrorCode::InvalidState, "Editor application returned success after startup had Failed",
             ErrorSubsystem::Editor);
     }
 
-    return Result<EditorWorkspaceRunOutcome>::Err(
+    return Result<WorkspaceRunOutcome>::Err(
         ErrorCode::InvalidData, "Editor application returned an unknown startup transaction state",
         ErrorSubsystem::Editor);
 }
 
-auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<EditorWorkspaceRunOutcome> {
+auto RunEditor(const WorkspaceLaunchDesc& launchDesc) -> duct::Result<WorkspaceRunOutcome> {
     if (launchDesc.settings == nullptr) {
-        return Result<EditorWorkspaceRunOutcome>::Err(
+        return Result<WorkspaceRunOutcome>::Err(
             ErrorCode::InvalidData, "Editor launch requires the bootstrap settings session",
             ErrorSubsystem::Editor);
     }
@@ -250,18 +250,18 @@ auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<EditorWorkspa
         if (launchDesc.startupTransaction != nullptr &&
             appResult.GetError().Code() == ErrorCode::OperationCancelled &&
             launchDesc.startupTransaction->PendingAbortReason().has_value()) {
-            return Result<EditorWorkspaceRunOutcome>::Ok(EditorWorkspaceUserExit{});
+            return Result<WorkspaceRunOutcome>::Ok(WorkspaceUserExit{});
         }
         if (launchDesc.startupTransaction != nullptr) {
             auto activeGate = launchDesc.startupTransaction->ActiveGateId();
             if (activeGate.has_value()) {
-                return Result<EditorWorkspaceRunOutcome>::Ok(EditorWorkspaceStartupFailed{
+                return Result<WorkspaceRunOutcome>::Ok(WorkspaceStartupFailed{
                     .gateId = std::move(*activeGate),
                     .failure = std::move(appResult).TakeError(),
                 });
             }
         }
-        return Result<EditorWorkspaceRunOutcome>::Err(std::move(appResult).TakeError());
+        return Result<WorkspaceRunOutcome>::Err(std::move(appResult).TakeError());
     }
     auto application = std::move(appResult).Unwrap();
     auto runResult = application.Run();
@@ -269,23 +269,23 @@ auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<EditorWorkspa
         if (launchDesc.startupTransaction != nullptr &&
             runResult.GetError().Code() == ErrorCode::OperationCancelled &&
             launchDesc.startupTransaction->PendingAbortReason().has_value()) {
-            return Result<EditorWorkspaceRunOutcome>::Ok(EditorWorkspaceUserExit{});
+            return Result<WorkspaceRunOutcome>::Ok(WorkspaceUserExit{});
         }
         if (launchDesc.startupTransaction != nullptr) {
             auto activeGate = launchDesc.startupTransaction->ActiveGateId();
             if (activeGate.has_value()) {
-                return Result<EditorWorkspaceRunOutcome>::Ok(EditorWorkspaceStartupFailed{
+                return Result<WorkspaceRunOutcome>::Ok(WorkspaceStartupFailed{
                     .gateId = std::move(*activeGate),
                     .failure = std::move(runResult).TakeError(),
                 });
             }
         }
-        return Result<EditorWorkspaceRunOutcome>::Err(std::move(runResult).TakeError());
+        return Result<WorkspaceRunOutcome>::Err(std::move(runResult).TakeError());
     }
     return detail::ResolveSuccessfulEditorRunOutcome(launchDesc.startupTransaction);
 }
 
-auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
+auto RunProjectManager(const ProjectManagerLaunchDesc& launchDesc)
     -> duct::Result<ProjectManagerRunResult> {
     if (launchDesc.settings == nullptr) {
         return Result<ProjectManagerRunResult>::Err(

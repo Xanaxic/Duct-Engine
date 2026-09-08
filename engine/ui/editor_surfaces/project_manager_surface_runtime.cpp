@@ -34,7 +34,7 @@ auto ResolveProjectManagerSurfaceFonts(const ui_theme::UiThemeRuntimeStore& them
     });
 }
 
-auto ResolveProjectManagerSurfaceFonts(const dgui::DguiContext& context)
+auto ResolveProjectManagerSurfaceFonts(const dgui::Context& context)
     -> Result<ProjectManagerSurfaceFonts> {
     DUCT_TRY_ASSIGN(auto heading, context.ResolveFont(ui_theme::UiFontRole::Heading));
     DUCT_TRY_ASSIGN(auto ui, context.ResolveFont(ui_theme::UiFontRole::Ui));

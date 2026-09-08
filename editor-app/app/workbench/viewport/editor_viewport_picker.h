@@ -27,27 +27,27 @@ namespace duct::editor {
 #pragma warning(push)
 #pragma warning(disable : 4324) // float4x4 alignment padding is required
 #endif
-struct EditorViewportPickRequest {
-    dgui::DguiVec2 pointerScreen{};
-    dgui::DguiRect imageRect{};
+struct ViewportPickRequest {
+    dgui::Vec2 pointerScreen{};
+    dgui::Rect imageRect{};
     math::float4x4 inverseViewProjection{};
 };
 #if defined(_MSC_VER)
 #pragma warning(pop)
 #endif
 
-struct EditorViewportPickHit {
+struct ViewportPickHit {
     core::SceneEntityId entityId{};
     math::float3 worldPosition{};
     float worldDistance = 0.0F;
 };
 
-struct EditorViewportPickResult {
-    std::optional<EditorViewportPickHit> hit{};
+struct ViewportPickResult {
+    std::optional<ViewportPickHit> hit{};
     std::optional<Error> unresolvedMesh{};
 };
 
-enum class EditorViewportLmbOwner : std::uint8_t {
+enum class ViewportLmbOwner : std::uint8_t {
     None = 0,
     Gizmo,
     Chrome,
@@ -56,7 +56,7 @@ enum class EditorViewportLmbOwner : std::uint8_t {
     Picker,
 };
 
-struct EditorViewportLmbFacts {
+struct ViewportLmbFacts {
     bool interactionEnabled = true;
     bool gizmoUsing = false;
     bool gizmoHovered = false;
@@ -69,29 +69,29 @@ struct EditorViewportLmbFacts {
     bool pointerInImage = false;
 };
 
-struct EditorViewportPointerSelectionRequest {
-    dgui::DguiRect imageRect{};
+struct ViewportPointerSelectionRequest {
+    dgui::Rect imageRect{};
     float dpiScale = 1.0F;
-    dgui::DguiInputState input{};
+    dgui::InputState input{};
     bool interactionEnabled = true;
     bool chromeClaimed = false;
     bool scenePreviewAvailable = true;
     // Surface-local overlay claim for this frame: real Gizmo hit-test results from the overlay
     // pass. The product arbitration consumes this instead of re-reading the tool manager.
-    EditorSceneViewportOverlayResult gizmoClaim{};
+    SceneViewportOverlayResult gizmoClaim{};
 };
 
-[[nodiscard]] auto ResolveEditorViewportLmbOwner(const EditorViewportLmbFacts& facts) noexcept
-    -> EditorViewportLmbOwner;
+[[nodiscard]] auto ResolveViewportLmbOwner(const ViewportLmbFacts& facts) noexcept
+    -> ViewportLmbOwner;
 
-[[nodiscard]] auto EditorViewportToolPicksOnClick(std::string_view toolName) noexcept -> bool;
-[[nodiscard]] auto EditorViewportToolPlacesOnClick(std::string_view toolName) noexcept -> bool;
+[[nodiscard]] auto ViewportToolPicksOnClick(std::string_view toolName) noexcept -> bool;
+[[nodiscard]] auto ViewportToolPlacesOnClick(std::string_view toolName) noexcept -> bool;
 
-class EditorViewportPicker final {
+class ViewportPicker final {
   public:
-    [[nodiscard]] auto Pick(const EditorViewportPickRequest& request, scene::SceneWorld& world,
+    [[nodiscard]] auto Pick(const ViewportPickRequest& request, scene::SceneWorld& world,
                             resource::AssetRegistry& assets, resource::ResourceRegistry& resources)
-        -> Result<EditorViewportPickResult>;
+        -> Result<ViewportPickResult>;
 };
 
 } // namespace duct::editor

@@ -60,13 +60,13 @@ void ExpectLayout(const startup_detail::StartupPhysicalLayout& layout, std::uint
 
 TEST(EditorStartupNativeProduct, LoadsProductAssetsRendersUnicodeAndSwitchesDpiTiers) {
     const std::filesystem::path repoRoot = std::filesystem::weakly_canonical(DUCT_REPO_ROOT);
-    auto resourceRoot = duct::editor::ResolveEditorProductResourceRoot(
+    auto resourceRoot = duct::editor::ResolveProductResourceRoot(
         std::nullopt, repoRoot / "config" / "engine.toml");
     ASSERT_TRUE(resourceRoot.IsOk()) << resourceRoot.GetError().Message();
     EXPECT_EQ(resourceRoot.Unwrap(),
               std::filesystem::weakly_canonical(repoRoot / "resources" / "engine"));
 
-    auto visualSpec = duct::editor::BuildEditorStartupVisualSpec(resourceRoot.Unwrap());
+    auto visualSpec = duct::editor::BuildStartupVisualSpec(resourceRoot.Unwrap());
     ASSERT_TRUE(visualSpec.IsOk()) << visualSpec.GetError().Message();
 
     auto created = startup_detail::StartupWindowTestAccess::CreateWithInitialDpi(

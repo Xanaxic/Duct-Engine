@@ -16,7 +16,7 @@
 #include <optional>
 
 namespace duct::editor_framework {
-class IEditorDocument;
+class IDocument;
 } // namespace duct::editor_framework
 
 namespace duct::scene {
@@ -25,7 +25,7 @@ class SceneWorld;
 
 namespace duct::editor {
 
-enum class EditorToolId : std::uint8_t {
+enum class ToolId : std::uint8_t {
     Select,
     Move,
     Rotate,
@@ -33,13 +33,13 @@ enum class EditorToolId : std::uint8_t {
     Create,
 };
 
-enum class EditorInteractionKind : std::uint8_t {
+enum class InteractionKind : std::uint8_t {
     None,
     GizmoTransform,
     InspectorProperty,
 };
 
-enum class EditorInteractionCancelReason : std::uint8_t {
+enum class InteractionCancelReason : std::uint8_t {
     Escape,
     PointerLeftControl,
     PointerCaptureLost,
@@ -55,74 +55,74 @@ enum class EditorInteractionCancelReason : std::uint8_t {
     PreviewFailed,
 };
 
-struct EditorInteractionIdentity {
+struct InteractionIdentity {
     std::uint64_t leaseId = 0;
     std::uint64_t documentGeneration = 0;
     std::uint64_t selectionGeneration = 0;
     core::SceneEntityId entityId{};
 };
 
-struct EditorGizmoInteractionState {
-    EditorInteractionIdentity identity{};
-    editor_widgets::EditorGizmoOperation operation =
-        editor_widgets::EditorGizmoOperation::Translate;
+struct GizmoInteractionState {
+    InteractionIdentity identity{};
+    editor_widgets::GizmoOperation operation =
+        editor_widgets::GizmoOperation::Translate;
     scene::Transform before{};
     scene::Transform preview{};
-    editor_framework::EditorTransaction transaction{};
+    editor_framework::Transaction transaction{};
     bool changed = false;
 };
 
-struct EditorInspectorInteractionState {
-    EditorInteractionIdentity identity{};
-    EditorUiKey key{};
-    EditorInspectorPropertyAddress address{};
-    editor_framework::EditorCommandMergeKey mergeKey{};
-    editor_framework::IEditorDocument* document = nullptr;
+struct InspectorInteractionState {
+    InteractionIdentity identity{};
+    UiKey key{};
+    InspectorPropertyAddress address{};
+    editor_framework::CommandMergeKey mergeKey{};
+    editor_framework::IDocument* document = nullptr;
     bool changed = false;
 };
 
-class EditorSceneInteractionSession final {
+class SceneInteractionSession final {
   public:
-    [[nodiscard]] auto Kind() const noexcept -> EditorInteractionKind;
+    [[nodiscard]] auto Kind() const noexcept -> InteractionKind;
     [[nodiscard]] auto IsActive() const noexcept -> bool;
-    [[nodiscard]] auto Identity() const noexcept -> const EditorInteractionIdentity*;
+    [[nodiscard]] auto Identity() const noexcept -> const InteractionIdentity*;
     [[nodiscard]] auto OwnerObservedThisFrame() const noexcept -> bool;
     [[nodiscard]] auto GizmoBefore() const noexcept -> const scene::Transform*;
     [[nodiscard]] auto GizmoOperation() const noexcept
-        -> const editor_widgets::EditorGizmoOperation*;
-    [[nodiscard]] auto InspectorKey() const noexcept -> const EditorUiKey*;
-    [[nodiscard]] auto InspectorAddress() const noexcept -> const EditorInspectorPropertyAddress*;
+        -> const editor_widgets::GizmoOperation*;
+    [[nodiscard]] auto InspectorKey() const noexcept -> const UiKey*;
+    [[nodiscard]] auto InspectorAddress() const noexcept -> const InspectorPropertyAddress*;
     [[nodiscard]] auto AwaitingPointerRelease() const noexcept -> bool;
 
     void ResetHeartbeat() noexcept;
     void ObserveOwner() noexcept;
     void NotePointerReleased() noexcept;
 
-    [[nodiscard]] auto BeginGizmo(EditorInteractionIdentity identity,
-                                  editor_widgets::EditorGizmoOperation operation,
+    [[nodiscard]] auto BeginGizmo(InteractionIdentity identity,
+                                  editor_widgets::GizmoOperation operation,
                                   scene::Transform before,
-                                  editor_framework::IEditorDocument& document) -> Result<void>;
+                                  editor_framework::IDocument& document) -> Result<void>;
     [[nodiscard]] auto PreviewGizmo(scene::SceneWorld& world, const scene::Transform& candidate)
         -> Result<void>;
     [[nodiscard]] auto CommitGizmo(const scene::Transform& after) -> Result<void>;
     [[nodiscard]] auto FinishWithoutCommand() -> Result<void>;
 
-    [[nodiscard]] auto BeginInspector(EditorInteractionIdentity identity, EditorUiKey key,
-                                      EditorInspectorPropertyAddress address,
-                                      editor_framework::IEditorDocument& document) -> Result<void>;
-    [[nodiscard]] auto UpdateInspector(std::unique_ptr<editor_framework::IEditorCommand> command)
+    [[nodiscard]] auto BeginInspector(InteractionIdentity identity, UiKey key,
+                                      InspectorPropertyAddress address,
+                                      editor_framework::IDocument& document) -> Result<void>;
+    [[nodiscard]] auto UpdateInspector(std::unique_ptr<editor_framework::ICommand> command)
         -> Result<void>;
     [[nodiscard]] auto CommitInspector() -> Result<void>;
 
-    [[nodiscard]] auto Cancel(EditorInteractionCancelReason reason) -> Result<void>;
+    [[nodiscard]] auto Cancel(InteractionCancelReason reason) -> Result<void>;
 
   private:
     [[nodiscard]] auto HasActiveGesture() const noexcept -> bool;
     [[nodiscard]] auto ReleaseGizmo() -> Result<void>;
     [[nodiscard]] auto ReleaseInspector() -> Result<void>;
 
-    std::optional<EditorGizmoInteractionState> gizmo_{};
-    std::optional<EditorInspectorInteractionState> inspector_{};
+    std::optional<GizmoInteractionState> gizmo_{};
+    std::optional<InspectorInteractionState> inspector_{};
     std::uint64_t nextLeaseId_ = 1;
     std::uint64_t nextMergeGestureId_ = 1;
     bool observedThisFrame_ = false;

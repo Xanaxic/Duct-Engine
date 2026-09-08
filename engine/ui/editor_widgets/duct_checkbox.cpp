@@ -20,17 +20,17 @@ constexpr float kIndeterminateMarkWidth = 8.0F;
 constexpr float kIndeterminateMarkHeight = 2.0F;
 constexpr float kGeometryTolerance = 0.01F;
 
-[[nodiscard]] auto IsKnownState(DuctCheckboxState state) noexcept -> bool {
+[[nodiscard]] auto IsKnownState(CheckboxState state) noexcept -> bool {
     switch (state) {
-    case DuctCheckboxState::Unchecked:
-    case DuctCheckboxState::Checked:
-    case DuctCheckboxState::Indeterminate:
+    case CheckboxState::Unchecked:
+    case CheckboxState::Checked:
+    case CheckboxState::Indeterminate:
         return true;
     }
     return false;
 }
 
-[[nodiscard]] auto ValidateDesc(const DuctCheckboxDesc& desc) -> Result<void> {
+[[nodiscard]] auto ValidateDesc(const CheckboxDesc& desc) -> Result<void> {
     if (!dgui::IsFiniteNonEmptyRect(desc.rect) || !std::isfinite(desc.scale.Value()) ||
         desc.scale.Value() <= 0.0F || !IsKnownState(desc.state)) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -47,9 +47,9 @@ constexpr float kGeometryTolerance = 0.01F;
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto CenteredPixelRect(const dgui::DguiRect& bounds, float logicalWidth,
+[[nodiscard]] auto CenteredPixelRect(const dgui::Rect& bounds, float logicalWidth,
                                      float logicalHeight, ui_runtime::UiLayoutScale scale) noexcept
-    -> dgui::DguiRect {
+    -> dgui::Rect {
     const float width = std::round(logicalWidth * scale.Value());
     const float height = std::round(logicalHeight * scale.Value());
     const float centerX = (bounds.min.x + bounds.max.x) * 0.5F;
@@ -64,19 +64,19 @@ constexpr float kGeometryTolerance = 0.01F;
 
 } // namespace
 
-auto DrawDuctCheckbox(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                      const DuctCheckboxDesc& desc) -> Result<void> {
+auto DrawCheckbox(const dgui::Context& context, dgui::Canvas& canvas,
+                      const CheckboxDesc& desc) -> Result<void> {
     DUCT_TRY(ValidateDesc(desc));
-    DUCT_TRY(DrawDuctInsetSurface(context, canvas,
+    DUCT_TRY(DrawInsetSurface(context, canvas,
                                   {.rect = desc.rect,
                                    .rounding = kCheckboxRounding * desc.scale.Value(),
                                    .scale = desc.scale}));
-    if (desc.state == DuctCheckboxState::Unchecked) {
+    if (desc.state == CheckboxState::Unchecked) {
         return Result<void>::Ok();
     }
 
     DUCT_TRY_ASSIGN(const auto accent, context.ResolveColor(ui_theme::UiColorRole::Accent));
-    if (desc.state == DuctCheckboxState::Checked) {
+    if (desc.state == CheckboxState::Checked) {
         const auto mark =
             CenteredPixelRect(desc.rect, kCheckedMarkSize, kCheckedMarkSize, desc.scale);
         return canvas.AddIcon(ui_theme::EditorIconRole::EditorCheck, mark.min, mark.max, accent);

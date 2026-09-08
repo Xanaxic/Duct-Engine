@@ -16,9 +16,9 @@ namespace duct::editor {
 namespace {
 
 constexpr std::array kContexts{
-    EditorConsoleContextModel{.stableId = "editor", .label = "Editor"},
-    EditorConsoleContextModel{.stableId = "game", .label = "Game"},
-    EditorConsoleContextModel{.stableId = "render", .label = "Render"},
+    ConsoleContextModel{.stableId = "editor", .label = "Editor"},
+    ConsoleContextModel{.stableId = "game", .label = "Game"},
+    ConsoleContextModel{.stableId = "render", .label = "Render"},
 };
 
 constexpr std::size_t kMaximumTextLength = 1024;
@@ -31,7 +31,7 @@ constexpr std::size_t kMaximumTranscriptEntries = 64;
 
 [[nodiscard]] auto ContextLabel(std::string_view stableId) noexcept -> std::string_view {
     const auto context =
-        std::ranges::find(kContexts, stableId, &EditorConsoleContextModel::stableId);
+        std::ranges::find(kContexts, stableId, &ConsoleContextModel::stableId);
     return context == kContexts.end() ? std::string_view{} : context->label;
 }
 
@@ -53,8 +53,8 @@ constexpr std::size_t kMaximumTranscriptEntries = 64;
 
 } // namespace
 
-auto EditorConsoleVisualReview::Create() -> Result<EditorConsoleVisualReview> {
-    EditorConsoleVisualReview review;
+auto ConsoleVisualReview::Create() -> Result<ConsoleVisualReview> {
+    ConsoleVisualReview review;
     review.transcript_ = {
         {.stableId = "console-review-1",
          .context = "Editor",
@@ -74,13 +74,13 @@ auto EditorConsoleVisualReview::Create() -> Result<EditorConsoleVisualReview> {
          .response = "Frame 12482 | 60 FPS | 4.7 ms GPU | 2.1 GB"},
     };
     review.nextSequence_ = 5;
-    DUCT_TRY(ValidateEditorConsoleModel(review.Model(review.BuildTranscriptModel())));
-    return Result<EditorConsoleVisualReview>::Ok(std::move(review));
+    DUCT_TRY(ValidateConsoleModel(review.Model(review.BuildTranscriptModel())));
+    return Result<ConsoleVisualReview>::Ok(std::move(review));
 }
 
-auto EditorConsoleVisualReview::BuildTranscriptModel() const
-    -> std::vector<EditorConsoleTranscriptEntryModel> {
-    std::vector<EditorConsoleTranscriptEntryModel> model;
+auto ConsoleVisualReview::BuildTranscriptModel() const
+    -> std::vector<ConsoleTranscriptEntryModel> {
+    std::vector<ConsoleTranscriptEntryModel> model;
     model.reserve(transcript_.size());
     for (const auto& entry : transcript_) {
         model.push_back({.stableId = entry.stableId,
@@ -91,8 +91,8 @@ auto EditorConsoleVisualReview::BuildTranscriptModel() const
     return model;
 }
 
-auto EditorConsoleVisualReview::Model(std::span<const EditorConsoleTranscriptEntryModel> transcript)
-    const noexcept -> EditorConsoleModel {
+auto ConsoleVisualReview::Model(std::span<const ConsoleTranscriptEntryModel> transcript)
+    const noexcept -> ConsoleModel {
     return {.contexts = kContexts,
             .transcript = transcript,
             .activeContextId = activeContextId_,
@@ -103,36 +103,36 @@ auto EditorConsoleVisualReview::Model(std::span<const EditorConsoleTranscriptEnt
             .wrap = wrap_};
 }
 
-auto EditorConsoleVisualReview::Apply(std::span<const EditorConsoleIntent> intents)
+auto ConsoleVisualReview::Apply(std::span<const ConsoleIntent> intents)
     -> Result<void> {
     auto next = *this;
     for (const auto& intent : intents) {
         DUCT_TRY(next.ApplyOne(intent));
     }
-    DUCT_TRY(ValidateEditorConsoleModel(next.Model(next.BuildTranscriptModel())));
+    DUCT_TRY(ValidateConsoleModel(next.Model(next.BuildTranscriptModel())));
     *this = std::move(next);
     return Result<void>::Ok();
 }
 
-auto EditorConsoleVisualReview::ApplyOne(const EditorConsoleIntent& intent) -> Result<void> {
+auto ConsoleVisualReview::ApplyOne(const ConsoleIntent& intent) -> Result<void> {
     return std::visit(
         [this](const auto& value) -> Result<void> {
             using Intent = std::decay_t<decltype(value)>;
-            if constexpr (std::is_same_v<Intent, EditorSetConsoleContextIntent>) {
+            if constexpr (std::is_same_v<Intent, SetConsoleContextIntent>) {
                 if (!IsKnownContext(value.stableId)) {
                     return Result<void>::Err(ErrorCode::InvalidData,
                                              "Console visual review received an unknown context",
                                              ErrorSubsystem::Editor);
                 }
                 activeContextId_ = value.stableId;
-            } else if constexpr (std::is_same_v<Intent, EditorClearConsoleIntent>) {
+            } else if constexpr (std::is_same_v<Intent, ClearConsoleIntent>) {
                 transcript_.clear();
                 scroll_ = 0.0F;
-            } else if constexpr (std::is_same_v<Intent, EditorSetConsolePausedIntent>) {
+            } else if constexpr (std::is_same_v<Intent, SetConsolePausedIntent>) {
                 paused_ = value.paused;
-            } else if constexpr (std::is_same_v<Intent, EditorSetConsoleWrapIntent>) {
+            } else if constexpr (std::is_same_v<Intent, SetConsoleWrapIntent>) {
                 wrap_ = value.wrap;
-            } else if constexpr (std::is_same_v<Intent, EditorSetConsoleSearchIntent>) {
+            } else if constexpr (std::is_same_v<Intent, SetConsoleSearchIntent>) {
                 if (value.search.size() > kMaximumTextLength) {
                     return Result<void>::Err(ErrorCode::InvalidData,
                                              "Console visual-review search is too long",
@@ -140,14 +140,14 @@ auto EditorConsoleVisualReview::ApplyOne(const EditorConsoleIntent& intent) -> R
                 }
                 search_ = value.search;
                 scroll_ = 0.0F;
-            } else if constexpr (std::is_same_v<Intent, EditorSetConsoleDraftIntent>) {
+            } else if constexpr (std::is_same_v<Intent, SetConsoleDraftIntent>) {
                 if (value.draft.size() > kMaximumTextLength) {
                     return Result<void>::Err(ErrorCode::InvalidData,
                                              "Console visual-review draft is too long",
                                              ErrorSubsystem::Editor);
                 }
                 draft_ = value.draft;
-            } else if constexpr (std::is_same_v<Intent, EditorRequestConsoleHistoryIntent>) {
+            } else if constexpr (std::is_same_v<Intent, RequestConsoleHistoryIntent>) {
                 if (value.direction != -1 && value.direction != 1) {
                     return Result<void>::Err(ErrorCode::InvalidData,
                                              "Console history direction must be -1 or 1",
@@ -156,7 +156,7 @@ auto EditorConsoleVisualReview::ApplyOne(const EditorConsoleIntent& intent) -> R
                 if (!transcript_.empty()) {
                     draft_ = value.direction < 0 ? transcript_.back().command : std::string{};
                 }
-            } else if constexpr (std::is_same_v<Intent, EditorRequestConsoleCompletionIntent>) {
+            } else if constexpr (std::is_same_v<Intent, RequestConsoleCompletionIntent>) {
                 if (draft_.empty() || std::string_view{"help"}.starts_with(draft_)) {
                     draft_ = "help";
                 } else if (std::string_view{"reload.shaders"}.starts_with(draft_)) {
@@ -166,9 +166,9 @@ auto EditorConsoleVisualReview::ApplyOne(const EditorConsoleIntent& intent) -> R
                 } else if (std::string_view{"stats"}.starts_with(draft_)) {
                     draft_ = "stats";
                 }
-            } else if constexpr (std::is_same_v<Intent, EditorExecuteConsoleCommandIntent>) {
+            } else if constexpr (std::is_same_v<Intent, ExecuteConsoleCommandIntent>) {
                 DUCT_TRY(ExecuteDraft());
-            } else if constexpr (std::is_same_v<Intent, EditorSetConsoleScrollIntent>) {
+            } else if constexpr (std::is_same_v<Intent, SetConsoleScrollIntent>) {
                 if (!std::isfinite(value.offset) || value.offset < 0.0F) {
                     return Result<void>::Err(ErrorCode::InvalidData,
                                              "Console visual-review scroll is invalid",
@@ -181,7 +181,7 @@ auto EditorConsoleVisualReview::ApplyOne(const EditorConsoleIntent& intent) -> R
         intent);
 }
 
-auto EditorConsoleVisualReview::ExecuteDraft() -> Result<void> {
+auto ConsoleVisualReview::ExecuteDraft() -> Result<void> {
     if (draft_.empty()) {
         return Result<void>::Ok();
     }

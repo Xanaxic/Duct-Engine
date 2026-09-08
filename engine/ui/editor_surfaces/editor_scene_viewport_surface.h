@@ -16,115 +16,115 @@
 
 namespace duct::editor {
 
-enum class EditorSceneViewportLayoutMode : std::uint8_t {
+enum class SceneViewportLayoutMode : std::uint8_t {
     Single,
     Quad,
 };
 
-enum class EditorSceneViewportTransportState : std::uint8_t {
+enum class SceneViewportTransportState : std::uint8_t {
     Stopped,
     Playing,
     Paused,
 };
 
-enum class EditorSceneViewportTransportAction : std::uint8_t {
+enum class SceneViewportTransportAction : std::uint8_t {
     Play,
     Pause,
     Stop,
 };
 
-struct EditorSceneViewportCellModel {
+struct SceneViewportCellModel {
     std::string_view stableId;
     std::string_view viewLabel;
 };
 
-struct EditorSceneViewportModel {
-    std::span<const EditorSceneViewportCellModel> cells;
+struct SceneViewportModel {
+    std::span<const SceneViewportCellModel> cells;
     std::string_view activeCellId;
     std::span<const std::string_view> stats;
     std::string_view toolLabel;
     std::string_view coordinateSummary;
-    EditorSceneViewportLayoutMode layoutMode = EditorSceneViewportLayoutMode::Single;
-    EditorSceneViewportTransportState transport = EditorSceneViewportTransportState::Stopped;
+    SceneViewportLayoutMode layoutMode = SceneViewportLayoutMode::Single;
+    SceneViewportTransportState transport = SceneViewportTransportState::Stopped;
     bool layoutControlEnabled = true;
     bool transportControlsEnabled = true;
 };
 
-struct EditorSceneViewportLayout {
-    dgui::DguiRect viewport{};
-    std::array<dgui::DguiRect, 4> cells{};
+struct SceneViewportLayout {
+    dgui::Rect viewport{};
+    std::array<dgui::Rect, 4> cells{};
     float occludedBottom = 0.0F;
 };
 
-struct EditorSceneViewportFonts {
+struct SceneViewportFonts {
     ui_theme::UiFontBinding body{};
 };
 
-struct EditorSceneViewportStyle {
-    dgui::DguiColor canvas = 0;
-    dgui::DguiColor borderStrong = 0;
-    dgui::DguiColor text = 0;
-    dgui::DguiColor textSecondary = 0;
-    dgui::DguiColor textMuted = 0;
-    dgui::DguiColor accent = 0;
-    dgui::DguiColor accentHigh = 0;
-    dgui::DguiColor shadow = 0;
-    dgui::DguiColor success = 0;
-    dgui::DguiColor warning = 0;
-    dgui::DguiColor error = 0;
+struct SceneViewportStyle {
+    dgui::Color canvas = 0;
+    dgui::Color borderStrong = 0;
+    dgui::Color text = 0;
+    dgui::Color textSecondary = 0;
+    dgui::Color textMuted = 0;
+    dgui::Color accent = 0;
+    dgui::Color accentHigh = 0;
+    dgui::Color shadow = 0;
+    dgui::Color success = 0;
+    dgui::Color warning = 0;
+    dgui::Color error = 0;
 };
 
-struct EditorSetSceneViewportLayoutIntent {
-    EditorSceneViewportLayoutMode mode = EditorSceneViewportLayoutMode::Single;
+struct SetSceneViewportLayoutIntent {
+    SceneViewportLayoutMode mode = SceneViewportLayoutMode::Single;
 };
 
-struct EditorSelectSceneViewportCellIntent {
+struct SelectSceneViewportCellIntent {
     std::string stableId;
 };
 
-struct EditorRequestSceneViewportTransportIntent {
-    EditorSceneViewportTransportAction action = EditorSceneViewportTransportAction::Play;
+struct RequestSceneViewportTransportIntent {
+    SceneViewportTransportAction action = SceneViewportTransportAction::Play;
 };
 
-struct EditorDropAssetIntoSceneIntent {
-    EditorAssetDragPayload payload;
-    dgui::DguiVec2 pointerPosition;
-    dgui::DguiRect imageRect;
+struct DropAssetIntoSceneIntent {
+    AssetDragPayload payload;
+    dgui::Vec2 pointerPosition;
+    dgui::Rect imageRect;
     float dpiScale = 1.0F;
 };
 
-using EditorSceneViewportIntent =
-    std::variant<EditorSetSceneViewportLayoutIntent, EditorSelectSceneViewportCellIntent,
-                 EditorRequestSceneViewportTransportIntent, EditorDropAssetIntoSceneIntent>;
+using SceneViewportIntent =
+    std::variant<SetSceneViewportLayoutIntent, SelectSceneViewportCellIntent,
+                 RequestSceneViewportTransportIntent, DropAssetIntoSceneIntent>;
 
-struct EditorSceneViewportDesc {
-    EditorSceneViewportLayout layout{};
-    EditorSceneViewportModel model{};
-    EditorSceneViewportFonts fonts{};
-    EditorSceneViewportStyle style{};
+struct SceneViewportDesc {
+    SceneViewportLayout layout{};
+    SceneViewportModel model{};
+    SceneViewportFonts fonts{};
+    SceneViewportStyle style{};
     ui_runtime::UiLayoutScale uiScale;
     bool interactionEnabled = true;
 };
 
-struct EditorSceneViewportResult {
-    std::vector<EditorSceneViewportIntent> intents;
+struct SceneViewportResult {
+    std::vector<SceneViewportIntent> intents;
 };
 
-[[nodiscard]] auto IsValidEditorSceneViewportLayoutMode(EditorSceneViewportLayoutMode mode) noexcept
+[[nodiscard]] auto IsValidSceneViewportLayoutMode(SceneViewportLayoutMode mode) noexcept
     -> bool;
 [[nodiscard]] auto
-IsValidEditorSceneViewportTransportState(EditorSceneViewportTransportState state) noexcept -> bool;
-[[nodiscard]] auto ValidateEditorSceneViewportModel(const EditorSceneViewportModel& model)
+IsValidSceneViewportTransportState(SceneViewportTransportState state) noexcept -> bool;
+[[nodiscard]] auto ValidateSceneViewportModel(const SceneViewportModel& model)
     -> Result<void>;
-[[nodiscard]] auto ValidateEditorSceneViewportLayout(const EditorSceneViewportLayout& layout)
+[[nodiscard]] auto ValidateSceneViewportLayout(const SceneViewportLayout& layout)
     -> Result<void>;
-[[nodiscard]] auto DrawEditorSceneViewport(dgui::DguiCanvas& canvas,
-                                           const EditorSceneViewportDesc& desc)
-    -> Result<EditorSceneViewportResult>;
-[[nodiscard]] auto EditorSceneViewportChromeContainsPointer(const EditorSceneViewportLayout& layout,
-                                                            const EditorSceneViewportModel& model,
+[[nodiscard]] auto DrawSceneViewport(dgui::Canvas& canvas,
+                                           const SceneViewportDesc& desc)
+    -> Result<SceneViewportResult>;
+[[nodiscard]] auto SceneViewportChromeContainsPointer(const SceneViewportLayout& layout,
+                                                            const SceneViewportModel& model,
                                                             ui_runtime::UiLayoutScale uiScale,
-                                                            dgui::DguiVec2 pointer) noexcept
+                                                            dgui::Vec2 pointer) noexcept
     -> bool;
 
 } // namespace duct::editor

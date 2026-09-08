@@ -12,24 +12,24 @@
 
 namespace duct::editor {
 
-struct EditorOutputLogSyncStats {
+struct OutputLogSyncStats {
     bool copiedDelta = false;
     bool formattedEntries = false;
     bool rebuiltFilter = false;
     bool reusedIdle = false;
 };
 
-class EditorOutputLogStore final {
+class OutputLogStore final {
   public:
-    EditorOutputLogStore();
+    OutputLogStore();
 
-    [[nodiscard]] auto Sync(const EditorOutputLogUiState& state, bool paneOpen) -> Result<void>;
+    [[nodiscard]] auto Sync(const OutputLogUiState& state, bool paneOpen) -> Result<void>;
     [[nodiscard]] auto ApplySnapshot(const log::RecentSnapshot& source,
-                                     const EditorOutputLogUiState& state, bool paneOpen)
+                                     const OutputLogUiState& state, bool paneOpen)
         -> Result<void>;
 
-    [[nodiscard]] auto Projection() const noexcept -> const EditorOutputLogProjection&;
-    [[nodiscard]] auto LastSyncStats() const noexcept -> EditorOutputLogSyncStats;
+    [[nodiscard]] auto Projection() const noexcept -> const OutputLogProjection&;
+    [[nodiscard]] auto LastSyncStats() const noexcept -> OutputLogSyncStats;
 
   private:
     struct ChannelStorage {
@@ -41,17 +41,17 @@ class EditorOutputLogStore final {
         std::uint64_t sequence = 0;
         std::string stableId{};
         std::string time{};
-        EditorOutputLogSeverity severity = EditorOutputLogSeverity::Info;
+        OutputLogSeverity severity = OutputLogSeverity::Info;
         std::string channelId{};
         std::string channelLabel{};
         std::string message{};
         std::string detail{};
-        EditorOutputLogEntryAction action = EditorOutputLogEntryAction::None;
+        OutputLogEntryAction action = OutputLogEntryAction::None;
     };
     struct FilterKey {
         std::uint64_t sourceRevision = 0;
         std::string activeChannelId{};
-        std::optional<EditorOutputLogSeverity> severity{};
+        std::optional<OutputLogSeverity> severity{};
         std::string search{};
         bool paused = false;
         std::uint64_t clearedThroughSequence = 0;
@@ -61,26 +61,26 @@ class EditorOutputLogStore final {
     };
 
     [[nodiscard]] auto ConsumeDelta(const log::RecentDelta& delta,
-                                    const EditorOutputLogUiState& state, bool paneOpen)
+                                    const OutputLogUiState& state, bool paneOpen)
         -> Result<void>;
     [[nodiscard]] auto AppendFormatted(const log::RecentEntry& source) -> Result<void>;
     void ResetChannels();
     void InternChannel(std::string_view category);
-    void EnsureActiveChannel(const EditorOutputLogUiState& state);
+    void EnsureActiveChannel(const OutputLogUiState& state);
     void TrimLivePrefix(std::uint64_t firstSequence);
-    void RecomputeCounts(const EditorOutputLogUiState& state);
-    [[nodiscard]] auto RebuildFilter(const EditorOutputLogUiState& state) -> Result<void>;
-    void BindProjection(const EditorOutputLogUiState& state);
-    void BindLayoutFields(const EditorOutputLogUiState& state);
-    [[nodiscard]] auto MakeFilterKey(const EditorOutputLogUiState& state) const -> FilterKey;
+    void RecomputeCounts(const OutputLogUiState& state);
+    [[nodiscard]] auto RebuildFilter(const OutputLogUiState& state) -> Result<void>;
+    void BindProjection(const OutputLogUiState& state);
+    void BindLayoutFields(const OutputLogUiState& state);
+    [[nodiscard]] auto MakeFilterKey(const OutputLogUiState& state) const -> FilterKey;
     [[nodiscard]] auto VisibleInPauseClearWindow(const EntryStorage& entry,
-                                                 const EditorOutputLogUiState& state) const -> bool;
+                                                 const OutputLogUiState& state) const -> bool;
 
-    EditorOutputLogProjection projection_{};
+    OutputLogProjection projection_{};
     std::vector<ChannelStorage> channelStorage_{};
     std::vector<EntryStorage> entryStorage_{};
     FilterKey filterKey_{};
-    EditorOutputLogSyncStats stats_{};
+    OutputLogSyncStats stats_{};
     log::RecentRevision sourceRevision_{};
     std::uint64_t lastSequence_ = 0;
     std::optional<std::uint64_t> boundExpandedSequence_{};

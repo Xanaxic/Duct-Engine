@@ -13,16 +13,16 @@
 
 namespace duct::editor {
 
-auto EditorSelectionController::Apply(const EditorSelectionRequest& request,
+auto SelectionController::Apply(const SelectionRequest& request,
                                       scene::SceneWorld* world,
                                       editor_framework::EditContext& editContext,
-                                      EditorSceneInteractionSession& interaction) -> Result<void> {
+                                      SceneInteractionSession& interaction) -> Result<void> {
     if (!request.target.has_value()) {
         const bool alreadyEmpty = !editContext.selection.HasSelection();
-        if (alreadyEmpty && request.source != EditorSelectionSource::DocumentLifecycle) {
+        if (alreadyEmpty && request.source != SelectionSource::DocumentLifecycle) {
             return Result<void>::Ok();
         }
-        DUCT_TRY(interaction.Cancel(EditorInteractionCancelReason::SelectionChanging));
+        DUCT_TRY(interaction.Cancel(InteractionCancelReason::SelectionChanging));
         if (!alreadyEmpty) {
             editContext.selection.Clear();
         }
@@ -32,14 +32,14 @@ auto EditorSelectionController::Apply(const EditorSelectionRequest& request,
 
     if (world == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidState,
-                                 "EditorSelectionController target lookup requires a SceneWorld",
+                                 "SelectionController target lookup requires a SceneWorld",
                                  ErrorSubsystem::Editor);
     }
 
     const auto handle = world->FindBySceneId(*request.target);
     if (!handle.has_value()) {
         return Result<void>::Err(ErrorCode::EntityNotFound,
-                                 "EditorSelectionController target is not in the SceneWorld",
+                                 "SelectionController target is not in the SceneWorld",
                                  ErrorSubsystem::Editor);
     }
 
@@ -50,15 +50,15 @@ auto EditorSelectionController::Apply(const EditorSelectionRequest& request,
         return Result<void>::Ok();
     }
 
-    DUCT_TRY(interaction.Cancel(EditorInteractionCancelReason::SelectionChanging));
+    DUCT_TRY(interaction.Cancel(InteractionCancelReason::SelectionChanging));
     editContext.selection.SelectSingle(*handle);
     ++generation_;
     return Result<void>::Ok();
 }
 
-auto EditorSelectionController::Reconcile(scene::SceneWorld& world,
+auto SelectionController::Reconcile(scene::SceneWorld& world,
                                           editor_framework::EditContext& editContext,
-                                          EditorSceneInteractionSession& interaction)
+                                          SceneInteractionSession& interaction)
     -> Result<void> {
     std::vector<ecs::EntityHandle> kept;
     kept.reserve(editContext.selection.selected.size());
@@ -90,14 +90,14 @@ auto EditorSelectionController::Reconcile(scene::SceneWorld& world,
         return Result<void>::Ok();
     }
 
-    DUCT_TRY(interaction.Cancel(EditorInteractionCancelReason::SelectionChanging));
+    DUCT_TRY(interaction.Cancel(InteractionCancelReason::SelectionChanging));
     editContext.selection.selected = std::move(kept);
     editContext.selection.primary = primary;
     ++generation_;
     return Result<void>::Ok();
 }
 
-auto EditorSelectionController::Generation() const noexcept -> std::uint64_t {
+auto SelectionController::Generation() const noexcept -> std::uint64_t {
     return generation_;
 }
 

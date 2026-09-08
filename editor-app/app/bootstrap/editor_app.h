@@ -7,7 +7,7 @@
 //
 // Application-layer boundary for the editor. This library wraps
 // duct_application by injecting EditorRenderPath as the RenderPathFactory and
-// wiring the formal EditorWorkbench product path into the application lifecycle.
+// wiring the formal Workbench product path into the application lifecycle.
 //
 // It is the ONLY place in the editor that is allowed to include
 // engine/application headers.  Panels and widgets MUST NOT depend on
@@ -31,7 +31,7 @@
 
 namespace duct::editor {
 
-class EditorSettingsSession;
+class SettingsSession;
 
 struct ProjectManagerUserExit {
     constexpr auto operator==(const ProjectManagerUserExit&) const noexcept -> bool = default;
@@ -90,11 +90,11 @@ class ProjectManagerLaunchRequestSink final {
 /// Resolve the editor product's engine-owned resource root before launching either product
 /// surface. An explicit root takes precedence; otherwise the product config is authoritative.
 [[nodiscard]] auto
-ResolveEditorProductResourceRoot(std::optional<std::filesystem::path> explicitRoot = std::nullopt,
+ResolveProductResourceRoot(std::optional<std::filesystem::path> explicitRoot = std::nullopt,
                                  std::filesystem::path productConfigPath = std::filesystem::path{
                                      "config/engine.toml"}) -> Result<std::filesystem::path>;
 
-struct EditorLaunchDesc {
+struct WorkspaceLaunchDesc {
     std::optional<std::filesystem::path> projectPath;
     core::ProjectId expectedProjectId = core::ProjectId::Null();
     std::optional<std::filesystem::path> engineResourceRoot;
@@ -104,22 +104,22 @@ struct EditorLaunchDesc {
     bool consoleVisualReview = false;
     bool sceneVisualReview = false;
     bool assetBrowserVisualReview = false;
-    EditorSettingsSession* settings = nullptr;
+    SettingsSession* settings = nullptr;
 };
 
-struct EditorWorkspaceUserExit {
-    constexpr auto operator==(const EditorWorkspaceUserExit&) const noexcept -> bool = default;
+struct WorkspaceUserExit {
+    constexpr auto operator==(const WorkspaceUserExit&) const noexcept -> bool = default;
 };
 
-struct EditorWorkspaceStartupFailed {
+struct WorkspaceStartupFailed {
     app::StartupGateId gateId;
     Error failure;
 };
 
-using EditorWorkspaceRunOutcome =
-    std::variant<EditorWorkspaceUserExit, EditorWorkspaceStartupFailed>;
+using WorkspaceRunOutcome =
+    std::variant<WorkspaceUserExit, WorkspaceStartupFailed>;
 
-struct EditorProjectManagerLaunchDesc {
+struct ProjectManagerLaunchDesc {
     std::optional<ProjectManagerStartupError> startupError;
     std::optional<ProjectManagerWorkspaceLaunchRecovery> workspaceRecovery;
     std::optional<std::filesystem::path> engineResourceRoot;
@@ -128,17 +128,17 @@ struct EditorProjectManagerLaunchDesc {
     bool visualPreviewCaptureSync = false;
     ProjectManagerPreviewScenario visualPreviewScenario = ProjectManagerPreviewScenario::Projects;
     std::optional<ProjectManagerVisualTarget> visualPreviewTarget;
-    EditorSettingsSession* settings = nullptr;
+    SettingsSession* settings = nullptr;
 };
 
 /// Build and run the editor application: injects EditorRenderPath via
 /// ApplicationDesc::renderPathFactory and runs the app loop.
 /// Startup-aware wiring may return a recoverable pre-ready failure as a typed outcome; errors
 /// outside that interval remain Result::Err.
-[[nodiscard]] auto RunEditor(const EditorLaunchDesc& launchDesc)
-    -> duct::Result<EditorWorkspaceRunOutcome>;
+[[nodiscard]] auto RunEditor(const WorkspaceLaunchDesc& launchDesc)
+    -> duct::Result<WorkspaceRunOutcome>;
 
-[[nodiscard]] auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
+[[nodiscard]] auto RunProjectManager(const ProjectManagerLaunchDesc& launchDesc)
     -> duct::Result<ProjectManagerRunResult>;
 
 } // namespace duct::editor

@@ -8,99 +8,99 @@
 namespace duct::editor::test {
 
 TEST(EditorSceneContextDeckContract, DefaultsToAValidSelectDeck) {
-    const EditorSceneContextDeckModel model{};
+    const SceneContextDeckModel model{};
 
-    auto tool = EditorSceneContextDeckTool(model);
+    auto tool = SceneContextDeckTool(model);
 
     ASSERT_TRUE(tool.IsOk()) << tool.GetError().Message();
-    EXPECT_EQ(tool.Unwrap(), EditorSceneTool::Select);
-    EXPECT_TRUE(ValidateEditorSceneContextDeckModel(model).IsOk());
+    EXPECT_EQ(tool.Unwrap(), SceneTool::Select);
+    EXPECT_TRUE(ValidateSceneContextDeckModel(model).IsOk());
 }
 
 TEST(EditorSceneContextDeckContract, AcceptsEveryTransformTool) {
-    constexpr std::array kTools{EditorSceneTool::Move, EditorSceneTool::Rotate,
-                                EditorSceneTool::Scale, EditorSceneTool::Transform,
-                                EditorSceneTool::Pivot};
+    constexpr std::array kTools{SceneTool::Move, SceneTool::Rotate,
+                                SceneTool::Scale, SceneTool::Transform,
+                                SceneTool::Pivot};
 
-    for (const EditorSceneTool expected : kTools) {
-        const EditorSceneContextDeckModel model{
-            .content = EditorSceneTransformDeckModel{.tool = expected}};
-        auto tool = EditorSceneContextDeckTool(model);
+    for (const SceneTool expected : kTools) {
+        const SceneContextDeckModel model{
+            .content = SceneTransformDeckModel{.tool = expected}};
+        auto tool = SceneContextDeckTool(model);
 
         ASSERT_TRUE(tool.IsOk()) << tool.GetError().Message();
         EXPECT_EQ(tool.Unwrap(), expected);
-        EXPECT_TRUE(ValidateEditorSceneContextDeckModel(model).IsOk());
+        EXPECT_TRUE(ValidateSceneContextDeckModel(model).IsOk());
     }
 }
 
 TEST(EditorSceneContextDeckContract, AcceptsCreateAndRejectsInvalidDomains) {
-    EditorSceneContextDeckModel create{.content = EditorSceneCreateDeckModel{}};
-    auto tool = EditorSceneContextDeckTool(create);
+    SceneContextDeckModel create{.content = SceneCreateDeckModel{}};
+    auto tool = SceneContextDeckTool(create);
     ASSERT_TRUE(tool.IsOk()) << tool.GetError().Message();
-    EXPECT_EQ(tool.Unwrap(), EditorSceneTool::Create);
+    EXPECT_EQ(tool.Unwrap(), SceneTool::Create);
 
     create.content =
-        EditorSceneCreateDeckModel{.category = EditorSceneCreateCategory::Scene, .type = 2};
-    EXPECT_TRUE(ValidateEditorSceneContextDeckModel(create).IsErr());
+        SceneCreateDeckModel{.category = SceneCreateCategory::Scene, .type = 2};
+    EXPECT_TRUE(ValidateSceneContextDeckModel(create).IsErr());
 
-    const EditorSceneContextDeckModel invalidTransform{
-        .content = EditorSceneTransformDeckModel{.tool = EditorSceneTool::Create}};
-    EXPECT_TRUE(ValidateEditorSceneContextDeckModel(invalidTransform).IsErr());
+    const SceneContextDeckModel invalidTransform{
+        .content = SceneTransformDeckModel{.tool = SceneTool::Create}};
+    EXPECT_TRUE(ValidateSceneContextDeckModel(invalidTransform).IsErr());
 
-    const EditorSceneContextDeckModel invalidChoice{
-        .content = EditorSceneTransformDeckModel{.tool = EditorSceneTool::Move, .constraint = 4}};
-    EXPECT_TRUE(ValidateEditorSceneContextDeckModel(invalidChoice).IsErr());
+    const SceneContextDeckModel invalidChoice{
+        .content = SceneTransformDeckModel{.tool = SceneTool::Move, .constraint = 4}};
+    EXPECT_TRUE(ValidateSceneContextDeckModel(invalidChoice).IsErr());
 }
 
 TEST(EditorSceneContextDeckContract, SceneToolIndexRoundTripsExactly) {
-    for (std::size_t index = 0; index < kEditorSceneToolCount; ++index) {
-        const auto tool = EditorSceneToolFromIndex(index);
+    for (std::size_t index = 0; index < kSceneToolCount; ++index) {
+        const auto tool = SceneToolFromIndex(index);
         ASSERT_TRUE(tool.has_value());
-        EXPECT_EQ(EditorSceneToolIndex(*tool), index);
-        EXPECT_TRUE(IsValidEditorSceneTool(*tool));
+        EXPECT_EQ(SceneToolIndex(*tool), index);
+        EXPECT_TRUE(IsValidSceneTool(*tool));
     }
-    EXPECT_FALSE(EditorSceneToolFromIndex(kEditorSceneToolCount).has_value());
+    EXPECT_FALSE(SceneToolFromIndex(kSceneToolCount).has_value());
 }
 
 TEST(EditorSceneContextDeckContract, ProductCapabilitiesKeepOnlyPrimitiveBoxReady) {
-    const auto capabilities = MakeProductEditorSceneCreateCapabilities();
-    EXPECT_TRUE(EditorSurfaceIsReady(capabilities.categories[0]));
-    EXPECT_FALSE(EditorSurfaceIsReady(capabilities.categories[1]));
-    EXPECT_TRUE(EditorSurfaceIsReady(capabilities.types[0]));
-    EXPECT_FALSE(EditorSurfaceIsReady(capabilities.types[1]));
-    EXPECT_FALSE(EditorSurfaceIsReady(capabilities.types[2]));
-    EXPECT_FALSE(EditorSurfaceIsReady(capabilities.types[3]));
-    EXPECT_FALSE(EditorSurfaceIsReady(capabilities.placement));
-    EXPECT_FALSE(EditorSurfaceIsReady(capabilities.gridSnap));
+    const auto capabilities = MakeProductSceneCreateCapabilities();
+    EXPECT_TRUE(SurfaceIsReady(capabilities.categories[0]));
+    EXPECT_FALSE(SurfaceIsReady(capabilities.categories[1]));
+    EXPECT_TRUE(SurfaceIsReady(capabilities.types[0]));
+    EXPECT_FALSE(SurfaceIsReady(capabilities.types[1]));
+    EXPECT_FALSE(SurfaceIsReady(capabilities.types[2]));
+    EXPECT_FALSE(SurfaceIsReady(capabilities.types[3]));
+    EXPECT_FALSE(SurfaceIsReady(capabilities.placement));
+    EXPECT_FALSE(SurfaceIsReady(capabilities.gridSnap));
 }
 
 TEST(EditorSceneContextDeckContract, StoresEveryTypedIntentWithoutPreviewTypes) {
-    const EditorSceneContextDeckResult result{
+    const SceneContextDeckResult result{
         .intents = {
-            EditorCollapseSceneContextDeckIntent{},
-            EditorToggleSceneContextDeckSectionIntent{EditorSceneContextDeckSection::PreciseInput},
-            EditorSetSceneContextDeckScrollIntent{18.0F},
-            EditorSelectSceneContextDeckChoiceIntent{EditorSceneContextDeckChoice::Constraint,
+            CollapseSceneContextDeckIntent{},
+            ToggleSceneContextDeckSectionIntent{SceneContextDeckSection::PreciseInput},
+            SetSceneContextDeckScrollIntent{18.0F},
+            SelectSceneContextDeckChoiceIntent{SceneContextDeckChoice::Constraint,
                                                      "free"},
-            EditorSetSceneContextDeckOptionIntent{EditorSceneContextDeckOption::GridSnap, false},
-            EditorSetSceneSelectionFilterIntent{EditorSceneSelectionFilter::Prefab, false},
-            EditorSelectSceneCreateCategoryIntent{EditorSceneCreateCategory::Light},
-            EditorSelectSceneCreateTypeIntent{2},
-            EditorExecuteScenePivotActionIntent{EditorScenePivotAction::ResetPivot},
+            SetSceneContextDeckOptionIntent{SceneContextDeckOption::GridSnap, false},
+            SetSceneSelectionFilterIntent{SceneSelectionFilter::Prefab, false},
+            SelectSceneCreateCategoryIntent{SceneCreateCategory::Light},
+            SelectSceneCreateTypeIntent{2},
+            ExecuteScenePivotActionIntent{ScenePivotAction::ResetPivot},
         }};
 
     ASSERT_EQ(result.intents.size(), 9U);
-    EXPECT_TRUE(std::holds_alternative<EditorCollapseSceneContextDeckIntent>(result.intents[0]));
+    EXPECT_TRUE(std::holds_alternative<CollapseSceneContextDeckIntent>(result.intents[0]));
     EXPECT_TRUE(
-        std::holds_alternative<EditorToggleSceneContextDeckSectionIntent>(result.intents[1]));
-    EXPECT_TRUE(std::holds_alternative<EditorSetSceneContextDeckScrollIntent>(result.intents[2]));
+        std::holds_alternative<ToggleSceneContextDeckSectionIntent>(result.intents[1]));
+    EXPECT_TRUE(std::holds_alternative<SetSceneContextDeckScrollIntent>(result.intents[2]));
     EXPECT_TRUE(
-        std::holds_alternative<EditorSelectSceneContextDeckChoiceIntent>(result.intents[3]));
-    EXPECT_TRUE(std::holds_alternative<EditorSetSceneContextDeckOptionIntent>(result.intents[4]));
-    EXPECT_TRUE(std::holds_alternative<EditorSetSceneSelectionFilterIntent>(result.intents[5]));
-    EXPECT_TRUE(std::holds_alternative<EditorSelectSceneCreateCategoryIntent>(result.intents[6]));
-    EXPECT_TRUE(std::holds_alternative<EditorSelectSceneCreateTypeIntent>(result.intents[7]));
-    EXPECT_TRUE(std::holds_alternative<EditorExecuteScenePivotActionIntent>(result.intents[8]));
+        std::holds_alternative<SelectSceneContextDeckChoiceIntent>(result.intents[3]));
+    EXPECT_TRUE(std::holds_alternative<SetSceneContextDeckOptionIntent>(result.intents[4]));
+    EXPECT_TRUE(std::holds_alternative<SetSceneSelectionFilterIntent>(result.intents[5]));
+    EXPECT_TRUE(std::holds_alternative<SelectSceneCreateCategoryIntent>(result.intents[6]));
+    EXPECT_TRUE(std::holds_alternative<SelectSceneCreateTypeIntent>(result.intents[7]));
+    EXPECT_TRUE(std::holds_alternative<ExecuteScenePivotActionIntent>(result.intents[8]));
 }
 
 } // namespace duct::editor::test

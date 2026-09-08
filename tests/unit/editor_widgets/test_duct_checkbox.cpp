@@ -75,12 +75,12 @@ struct CheckboxFixture {
 };
 
 [[nodiscard]] auto CheckboxRect(float x, float y, duct::ui_runtime::UiLayoutScale scale)
-    -> duct::dgui::DguiRect {
+    -> duct::dgui::Rect {
     const float extent = 18.0F * scale.Value();
     return {.min = {.x = x, .y = y}, .max = {.x = x + extent, .y = y + extent}};
 }
 
-[[nodiscard]] auto QuadBounds(const ImDrawList& drawList, int firstVertex) -> duct::dgui::DguiRect {
+[[nodiscard]] auto QuadBounds(const ImDrawList& drawList, int firstVertex) -> duct::dgui::Rect {
     const auto* vertices = drawList.VtxBuffer.Data + firstVertex;
     float minX = vertices[0].pos.x;
     float minY = vertices[0].pos.y;
@@ -98,17 +98,17 @@ struct CheckboxFixture {
 } // namespace
 
 TEST(DuctCheckbox, RejectsGeometryOutsideTheCatalogContract) {
-    const duct::dgui::DguiFrame inactiveFrame;
-    duct::dgui::DguiCanvas inactiveCanvas;
+    const duct::dgui::Frame inactiveFrame;
+    duct::dgui::Canvas inactiveCanvas;
     const auto scale = duct::test::MakeUiLayoutScale();
-    const duct::editor_widgets::DuctCheckboxDesc desc{
+    const duct::editor_widgets::CheckboxDesc desc{
         .rect = {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 27.0F, .y = 28.0F}},
-        .state = duct::editor_widgets::DuctCheckboxState::Unchecked,
+        .state = duct::editor_widgets::CheckboxState::Unchecked,
         .scale = scale,
     };
 
     const auto result =
-        duct::editor_widgets::DrawDuctCheckbox(inactiveFrame.Context(), inactiveCanvas, desc);
+        duct::editor_widgets::DrawCheckbox(inactiveFrame.Context(), inactiveCanvas, desc);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
@@ -118,11 +118,11 @@ TEST(DuctCheckbox, CheckedMarkUsesPixelAlignedIconGeometryAtSupportedScales) {
     duct::dgui::test::ImGuiContextGuard guard(360.0F, 220.0F);
     duct::dgui::test::ImGuiWindowScope window{"checkbox checked", 360.0F, 220.0F};
     CheckboxFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
-    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    auto canvasResult = duct::dgui::Canvas::Create(frame);
     ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
     auto canvas = std::move(canvasResult).Unwrap();
     ImDrawList* drawList = ImGui::GetWindowDrawList();
@@ -137,10 +137,10 @@ TEST(DuctCheckbox, CheckedMarkUsesPixelAlignedIconGeometryAtSupportedScales) {
 
     float y = 20.25F;
     for (const auto scale : scales) {
-        const auto result = duct::editor_widgets::DrawDuctCheckbox(
+        const auto result = duct::editor_widgets::DrawCheckbox(
             frame.Context(), canvas,
             {.rect = CheckboxRect(20.25F, y, scale),
-             .state = duct::editor_widgets::DuctCheckboxState::Checked,
+             .state = duct::editor_widgets::CheckboxState::Checked,
              .scale = scale});
         ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
         ASSERT_GE(drawList->VtxBuffer.Size, 4);
@@ -168,11 +168,11 @@ TEST(DuctCheckbox, IndeterminateStateDrawsCenteredPixelAlignedAccentBar) {
     duct::dgui::test::ImGuiContextGuard guard(200.0F, 120.0F);
     duct::dgui::test::ImGuiWindowScope window{"checkbox indeterminate", 200.0F, 120.0F};
     CheckboxFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
-    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    auto canvasResult = duct::dgui::Canvas::Create(frame);
     ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
     auto canvas = std::move(canvasResult).Unwrap();
     ImDrawList* drawList = ImGui::GetWindowDrawList();
@@ -181,10 +181,10 @@ TEST(DuctCheckbox, IndeterminateStateDrawsCenteredPixelAlignedAccentBar) {
     ASSERT_TRUE(accent.IsOk()) << accent.GetError().Message();
     const auto scale = duct::test::MakeUiLayoutScale(duct::ui_runtime::UiUserScale::Percent125);
 
-    const auto result = duct::editor_widgets::DrawDuctCheckbox(
+    const auto result = duct::editor_widgets::DrawCheckbox(
         frame.Context(), canvas,
         {.rect = CheckboxRect(20.25F, 20.25F, scale),
-         .state = duct::editor_widgets::DuctCheckboxState::Indeterminate,
+         .state = duct::editor_widgets::CheckboxState::Indeterminate,
          .scale = scale});
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();

@@ -158,7 +158,7 @@ contract is deliberately distinct:
 - valid entity without the component → `Ok(empty view)` (normal: skip it)
 - invalid/stale entity → `Err(EntityNotFound)` (propagated from World)
 
-Ownership of the registry lives at the editor boundary (`EditorReflectionContext`
+Ownership of the registry lives at the editor boundary (`ReflectionContext`
 in `duct_editor_framework`), not as a global; see `11-editor.md`. Editor panel
 view models consume the reflection seam and render through DGUI; no standalone
 `duct_editor_ui` renderer remains.

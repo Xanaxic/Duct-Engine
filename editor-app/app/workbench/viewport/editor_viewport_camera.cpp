@@ -11,7 +11,7 @@ namespace duct::editor {
 
 namespace {
 
-[[nodiscard]] auto ValidateCameraState(const EditorViewportCameraState& camera) -> Result<void> {
+[[nodiscard]] auto ValidateCameraState(const ViewportCameraState& camera) -> Result<void> {
     if (!duct::math::IsFinite(camera.position) || !duct::math::IsFinite(camera.yawRadians) ||
         !duct::math::IsFinite(camera.pitchRadians) ||
         !duct::math::IsFinite(camera.horizontalFovRadians) ||
@@ -25,7 +25,7 @@ namespace {
 
 } // namespace
 
-auto BuildEditorSceneCameraView(const EditorViewportCameraState& camera,
+auto BuildSceneCameraView(const ViewportCameraState& camera,
                                 std::uint32_t viewportWidth, std::uint32_t viewportHeight)
     -> Result<scene::SceneCameraView> {
     if (viewportWidth == 0 || viewportHeight == 0) {

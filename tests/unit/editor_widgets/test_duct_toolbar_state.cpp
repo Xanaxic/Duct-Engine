@@ -8,20 +8,20 @@
 
 namespace {
 
-duct::editor_widgets::DuctToolbarDesc MakeAssetToolbarDesc() {
+duct::editor_widgets::ToolbarDesc MakeAssetToolbarDesc() {
     return {
         .id = {.value = "test.toolbar.asset"},
         .rect = {.min = {.x = 8.0F, .y = 12.0F}, .max = {.x = 320.0F, .y = 41.0F}},
-        .kind = duct::editor_widgets::DuctToolbarKind::AssetBrowser,
+        .kind = duct::editor_widgets::ToolbarKind::AssetBrowser,
         .scale = duct::test::MakeUiLayoutScale(),
     };
 }
 
-duct::editor_widgets::DuctToolbarItemDesc MakeGlobalFileItemDesc() {
+duct::editor_widgets::ToolbarItemDesc MakeGlobalFileItemDesc() {
     return {
         .id = {.value = "test.toolbar.global.new"},
         .rect = {.min = {.x = 8.0F, .y = 12.0F}, .max = {.x = 36.0F, .y = 40.0F}},
-        .kind = duct::editor_widgets::DuctToolbarItemKind::GlobalFileCommand,
+        .kind = duct::editor_widgets::ToolbarItemKind::GlobalFileCommand,
         .iconRole = duct::ui_theme::EditorIconRole::EditorNew,
         .scale = duct::test::MakeUiLayoutScale(),
     };
@@ -30,66 +30,66 @@ duct::editor_widgets::DuctToolbarItemDesc MakeGlobalFileItemDesc() {
 } // namespace
 
 TEST(DuctToolbar, RejectsInvalidCanvasContractsBeforeDrawing) {
-    duct::dgui::DguiCanvas inactiveCanvas;
-    const duct::dgui::DguiFrame inactiveFrame;
+    duct::dgui::Canvas inactiveCanvas;
+    const duct::dgui::Frame inactiveFrame;
     const auto& inactiveContext = inactiveFrame.Context();
 
     auto missingId = MakeAssetToolbarDesc();
     missingId.id = {};
     const auto missingIdResult =
-        duct::editor_widgets::DuctToolbar(inactiveContext, inactiveCanvas, missingId);
+        duct::editor_widgets::Toolbar(inactiveContext, inactiveCanvas, missingId);
     ASSERT_TRUE(missingIdResult.IsErr());
     EXPECT_EQ(missingIdResult.GetError().Code(), duct::ErrorCode::InvalidData);
 
     auto emptyRect = MakeAssetToolbarDesc();
     emptyRect.rect = {};
     const auto emptyRectResult =
-        duct::editor_widgets::DuctToolbar(inactiveContext, inactiveCanvas, emptyRect);
+        duct::editor_widgets::Toolbar(inactiveContext, inactiveCanvas, emptyRect);
     ASSERT_TRUE(emptyRectResult.IsErr());
     EXPECT_EQ(emptyRectResult.GetError().Code(), duct::ErrorCode::InvalidData);
 
     auto invalidKind = MakeAssetToolbarDesc();
-    invalidKind.kind = static_cast<duct::editor_widgets::DuctToolbarKind>(255);
+    invalidKind.kind = static_cast<duct::editor_widgets::ToolbarKind>(255);
     const auto invalidKindResult =
-        duct::editor_widgets::DuctToolbar(inactiveContext, inactiveCanvas, invalidKind);
+        duct::editor_widgets::Toolbar(inactiveContext, inactiveCanvas, invalidKind);
     ASSERT_TRUE(invalidKindResult.IsErr());
     EXPECT_EQ(invalidKindResult.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(DuctToolbarItem, RejectsInvalidCanvasContractsBeforeDrawing) {
-    duct::dgui::DguiCanvas inactiveCanvas;
-    const duct::dgui::DguiFrame inactiveFrame;
+    duct::dgui::Canvas inactiveCanvas;
+    const duct::dgui::Frame inactiveFrame;
     const auto& inactiveContext = inactiveFrame.Context();
 
     auto missingId = MakeGlobalFileItemDesc();
     missingId.id = {};
     const auto missingIdResult =
-        duct::editor_widgets::DuctToolbarItem(inactiveContext, inactiveCanvas, missingId);
+        duct::editor_widgets::ToolbarItem(inactiveContext, inactiveCanvas, missingId);
     ASSERT_TRUE(missingIdResult.IsErr());
     EXPECT_EQ(missingIdResult.GetError().Code(), duct::ErrorCode::InvalidData);
 
     auto emptyRect = MakeGlobalFileItemDesc();
     emptyRect.rect = {};
     const auto emptyRectResult =
-        duct::editor_widgets::DuctToolbarItem(inactiveContext, inactiveCanvas, emptyRect);
+        duct::editor_widgets::ToolbarItem(inactiveContext, inactiveCanvas, emptyRect);
     ASSERT_TRUE(emptyRectResult.IsErr());
     EXPECT_EQ(emptyRectResult.GetError().Code(), duct::ErrorCode::InvalidData);
 
     auto invalidKind = MakeGlobalFileItemDesc();
-    invalidKind.kind = static_cast<duct::editor_widgets::DuctToolbarItemKind>(255);
+    invalidKind.kind = static_cast<duct::editor_widgets::ToolbarItemKind>(255);
     const auto invalidKindResult =
-        duct::editor_widgets::DuctToolbarItem(inactiveContext, inactiveCanvas, invalidKind);
+        duct::editor_widgets::ToolbarItem(inactiveContext, inactiveCanvas, invalidKind);
     ASSERT_TRUE(invalidKindResult.IsErr());
     EXPECT_EQ(invalidKindResult.GetError().Code(), duct::ErrorCode::InvalidData);
 
-    duct::editor_widgets::DuctToolbarItemDesc missingText{
+    duct::editor_widgets::ToolbarItemDesc missingText{
         .id = {.value = "test.toolbar.context.text"},
         .rect = {.min = {.x = 8.0F, .y = 12.0F}, .max = {.x = 51.0F, .y = 32.0F}},
-        .kind = duct::editor_widgets::DuctToolbarItemKind::ContextText,
+        .kind = duct::editor_widgets::ToolbarItemKind::ContextText,
         .scale = duct::test::MakeUiLayoutScale(),
     };
     const auto missingTextResult =
-        duct::editor_widgets::DuctToolbarItem(inactiveContext, inactiveCanvas, missingText);
+        duct::editor_widgets::ToolbarItem(inactiveContext, inactiveCanvas, missingText);
     ASSERT_TRUE(missingTextResult.IsErr());
     EXPECT_EQ(missingTextResult.GetError().Code(), duct::ErrorCode::InvalidData);
 }

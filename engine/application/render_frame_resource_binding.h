@@ -14,7 +14,7 @@ struct FrameResourceBindingDesc {
     RenderFrameResourceContext context{};
 };
 
-[[nodiscard]] auto ValidateRenderFrameResourceBinding(const FrameResourceBindingDesc& desc)
+[[nodiscard]] auto ValidateFrameResourceBinding(const FrameResourceBindingDesc& desc)
     -> Result<void>;
 
 } // namespace duct::app

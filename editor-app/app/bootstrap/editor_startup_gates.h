@@ -9,29 +9,29 @@
 
 namespace duct::editor {
 
-[[nodiscard]] auto EditorBootstrapValidationGate() -> const app::StartupGateSpec&;
+[[nodiscard]] auto BootstrapValidationGate() -> const app::StartupGateSpec&;
 
 // EditorRenderPath creation receives exactly this contiguous owner segment.
 [[nodiscard]] auto EditorRenderPathStartupGates() -> std::span<const app::StartupGateSpec>;
-[[nodiscard]] auto EditorLoadShaderPackagesGate() -> const app::StartupGateSpec&;
-[[nodiscard]] auto EditorCreateRenderRuntimeGate() -> const app::StartupGateSpec&;
-[[nodiscard]] auto EditorInitializeDocumentServicesGate() -> const app::StartupGateSpec&;
-[[nodiscard]] auto EditorOpenStartupSceneGate() -> const app::StartupGateSpec&;
-[[nodiscard]] auto EditorInitializeWorkspaceModelGate() -> const app::StartupGateSpec&;
+[[nodiscard]] auto LoadShaderPackagesGate() -> const app::StartupGateSpec&;
+[[nodiscard]] auto CreateRenderRuntimeGate() -> const app::StartupGateSpec&;
+[[nodiscard]] auto InitializeDocumentServicesGate() -> const app::StartupGateSpec&;
+[[nodiscard]] auto OpenStartupSceneGate() -> const app::StartupGateSpec&;
+[[nodiscard]] auto InitializeWorkspaceModelGate() -> const app::StartupGateSpec&;
 
-struct EditorStartupTextCatalogEntry {
+struct StartupTextCatalogEntry {
     std::reference_wrapper<const app::StartupGateSpec> gate;
     std::string_view text;
 };
 
-[[nodiscard]] auto EditorStartupTextCatalog() -> std::span<const EditorStartupTextCatalogEntry>;
-[[nodiscard]] auto FindEditorStartupText(const app::StartupGateId& gateId)
+[[nodiscard]] auto StartupTextCatalog() -> std::span<const StartupTextCatalogEntry>;
+[[nodiscard]] auto FindStartupText(const app::StartupGateId& gateId)
     -> Result<std::string_view>;
-[[nodiscard]] auto ValidateEditorStartupTextCatalog(std::span<const app::StartupGateSpec> plan)
+[[nodiscard]] auto ValidateStartupTextCatalog(std::span<const app::StartupGateSpec> plan)
     -> Result<void>;
 
 // The only Editor Workspace product plan builder. StartupTransaction::Create remains the frozen
 // plan boundary; this function verifies product text coverage before returning the data-only plan.
-[[nodiscard]] auto BuildEditorProductStartupPlan() -> Result<std::vector<app::StartupGateSpec>>;
+[[nodiscard]] auto BuildProductStartupPlan() -> Result<std::vector<app::StartupGateSpec>>;
 
 } // namespace duct::editor

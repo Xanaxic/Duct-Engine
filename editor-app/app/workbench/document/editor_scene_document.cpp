@@ -16,7 +16,7 @@ namespace duct::editor {
 
 namespace {
 
-[[nodiscard]] auto DisplayNameForSource(const EditorSceneDocumentSource& source) -> std::string {
+[[nodiscard]] auto DisplayNameForSource(const SceneDocumentSource& source) -> std::string {
     if (!source.suggestedName.empty()) {
         return source.suggestedName;
     }
@@ -31,61 +31,61 @@ namespace {
 
 } // namespace
 
-auto EditorSceneDocument::BuildDocumentIdForSource(const EditorSceneDocumentSource& source,
+auto SceneDocument::BuildDocumentIdForSource(const SceneDocumentSource& source,
                                                    std::uint64_t transientHandle)
-    -> Result<editor_framework::EditorDocumentId> {
-    using editor_framework::EditorDocumentId;
-    using editor_framework::EditorDocumentType;
+    -> Result<editor_framework::DocumentId> {
+    using editor_framework::DocumentId;
+    using editor_framework::DocumentType;
 
     switch (source.kind) {
-    case EditorSceneDocumentSourceKind::Unsaved: {
-        auto id = EditorDocumentId::FromTransient(EditorDocumentType::Scene, transientHandle);
+    case SceneDocumentSourceKind::Unsaved: {
+        auto id = DocumentId::FromTransient(DocumentType::Scene, transientHandle);
         if (auto valid = id.Validate(); valid.IsErr()) {
             return duct::PropagateError(std::move(valid).TakeError(),
                                         "EditorSceneDocument unsaved id");
         }
-        return Result<EditorDocumentId>::Ok(std::move(id));
+        return Result<DocumentId>::Ok(std::move(id));
     }
 
-    case EditorSceneDocumentSourceKind::ProjectSceneFile: {
+    case SceneDocumentSourceKind::ProjectSceneFile: {
         const auto relative = source.projectRelativePath.generic_string();
-        auto id = EditorDocumentId::FromRelativePath(EditorDocumentType::Scene, relative);
+        auto id = DocumentId::FromRelativePath(DocumentType::Scene, relative);
         if (auto valid = id.Validate(); valid.IsErr()) {
             return duct::PropagateError(std::move(valid).TakeError(),
                                         "EditorSceneDocument project id");
         }
-        return Result<EditorDocumentId>::Ok(std::move(id));
+        return Result<DocumentId>::Ok(std::move(id));
     }
 
-    case EditorSceneDocumentSourceKind::ExternalSceneFile: {
-        auto id = EditorDocumentId::FromExternalPath(EditorDocumentType::Scene,
+    case SceneDocumentSourceKind::ExternalSceneFile: {
+        auto id = DocumentId::FromExternalPath(DocumentType::Scene,
                                                      source.absolutePath.string());
         if (auto valid = id.Validate(); valid.IsErr()) {
             return duct::PropagateError(std::move(valid).TakeError(),
                                         "EditorSceneDocument external id");
         }
-        return Result<EditorDocumentId>::Ok(std::move(id));
+        return Result<DocumentId>::Ok(std::move(id));
     }
     }
 
-    return Result<EditorDocumentId>::Err(ErrorCode::InvalidData,
+    return Result<DocumentId>::Err(ErrorCode::InvalidData,
                                          "EditorSceneDocument: unknown source kind",
                                          duct::ErrorSubsystem::Editor);
 }
 
-auto EditorSceneDocument::Create(EditorSceneDocumentSource source, scene::SceneWorld& world,
+auto SceneDocument::Create(SceneDocumentSource source, scene::SceneWorld& world,
                                  const scene::SceneSerializer& serializer,
-                                 editor_framework::EditorCommandStack& commandStack,
+                                 editor_framework::CommandStack& commandStack,
                                  std::optional<std::filesystem::path> projectContentRoot,
                                  std::uint64_t transientHandle, bool requiresInitialSave,
                                  std::optional<std::filesystem::path> projectRoot,
-                                 EditorProjectAssets* projectAssets)
-    -> Result<std::unique_ptr<EditorSceneDocument>> {
-    if (source.kind == EditorSceneDocumentSourceKind::ProjectSceneFile) {
+                                 ProjectAssets* projectAssets)
+    -> Result<std::unique_ptr<SceneDocument>> {
+    if (source.kind == SceneDocumentSourceKind::ProjectSceneFile) {
         std::error_code ec;
         const bool exists = std::filesystem::exists(asset_database::SourceMetaPathFor(source.absolutePath), ec);
         if (ec)
-            return Result<std::unique_ptr<EditorSceneDocument>>::Err(ErrorCode::InvalidPath,
+            return Result<std::unique_ptr<SceneDocument>>::Err(ErrorCode::InvalidPath,
                 ec.message(), ErrorSubsystem::Editor);
         if (exists) {
             DUCT_TRY_ASSIGN(auto metadata, asset_database::LoadSourceMeta(source.absolutePath));
@@ -94,23 +94,23 @@ auto EditorSceneDocument::Create(EditorSceneDocumentSource source, scene::SceneW
     }
     auto id = BuildDocumentIdForSource(source, transientHandle);
     if (id.IsErr()) {
-        return Result<std::unique_ptr<EditorSceneDocument>>::Err(std::move(id).TakeError());
+        return Result<std::unique_ptr<SceneDocument>>::Err(std::move(id).TakeError());
     }
 
     auto displayName = DisplayNameForSource(source);
-    auto document = std::unique_ptr<EditorSceneDocument>(new EditorSceneDocument(
+    auto document = std::unique_ptr<SceneDocument>(new SceneDocument(
         std::move(id).Unwrap(), std::move(source), std::move(displayName), world, serializer,
         commandStack, std::move(projectContentRoot), requiresInitialSave));
     document->projectRoot_ = std::move(projectRoot);
     document->projectAssets_ = projectAssets;
-    return Result<std::unique_ptr<EditorSceneDocument>>::Ok(std::move(document));
+    return Result<std::unique_ptr<SceneDocument>>::Ok(std::move(document));
 }
 
-EditorSceneDocument::EditorSceneDocument(editor_framework::EditorDocumentId id,
-                                         EditorSceneDocumentSource source, std::string displayName,
+SceneDocument::SceneDocument(editor_framework::DocumentId id,
+                                         SceneDocumentSource source, std::string displayName,
                                          scene::SceneWorld& world,
                                          const scene::SceneSerializer& serializer,
-                                         editor_framework::EditorCommandStack& commandStack,
+                                         editor_framework::CommandStack& commandStack,
                                          std::optional<std::filesystem::path> projectContentRoot,
                                          bool requiresInitialSave)
     : id_(std::move(id)), source_(std::move(source)), displayName_(std::move(displayName)),
@@ -118,15 +118,15 @@ EditorSceneDocument::EditorSceneDocument(editor_framework::EditorDocumentId id,
       projectContentRoot_(std::move(projectContentRoot)), commandContext_(world),
       requiresInitialSave_(requiresInitialSave) {}
 
-auto EditorSceneDocument::SourcePath() const noexcept -> std::optional<std::filesystem::path> {
-    if (source_.kind == EditorSceneDocumentSourceKind::Unsaved) {
+auto SceneDocument::SourcePath() const noexcept -> std::optional<std::filesystem::path> {
+    if (source_.kind == SceneDocumentSourceKind::Unsaved) {
         return std::nullopt;
     }
     return source_.absolutePath;
 }
 
-auto EditorSceneDocument::BuildSaveContext() const -> EditorSceneDocumentSaveContext {
-    return EditorSceneDocumentSaveContext{
+auto SceneDocument::BuildSaveContext() const -> SceneDocumentSaveContext {
+    return SceneDocumentSaveContext{
         .sceneWorld = world_,
         .serializer = serializer_,
         .projectContentRoot = projectContentRoot_,
@@ -134,14 +134,14 @@ auto EditorSceneDocument::BuildSaveContext() const -> EditorSceneDocumentSaveCon
     };
 }
 
-auto EditorSceneDocument::AdmitWrite() const -> Result<void> {
+auto SceneDocument::AdmitWrite() const -> Result<void> {
     if (projectAssets_ && projectAssets_->IsOpen()) {
         DUCT_TRY(projectAssets_->ValidateWriteAdmission());
     }
     return Result<void>::Ok();
 }
 
-auto EditorSceneDocument::CurrentSaveRevision() const -> Result<std::string> {
+auto SceneDocument::CurrentSaveRevision() const -> Result<std::string> {
     if (world_ == nullptr || serializer_ == nullptr) {
         return Result<std::string>::Err(ErrorCode::InvalidData,
                                         "Scene document save requires sceneWorld and serializer",
@@ -151,31 +151,31 @@ auto EditorSceneDocument::CurrentSaveRevision() const -> Result<std::string> {
     return Result<std::string>::Ok(core::FormatSha256Hex(core::Sha256(bytes)));
 }
 
-void EditorSceneDocument::MarkSaved() {
+void SceneDocument::MarkSaved() {
     requiresInitialSave_ = false;
     if (commandStack_ != nullptr) {
         commandStack_->MarkSavePoint();
     }
 }
 
-void EditorSceneDocument::ApplyCommittedSource(const EditorSceneDocumentSource& source) {
+void SceneDocument::ApplyCommittedSource(const SceneDocumentSource& source) {
     source_ = source;
     displayName_ = DisplayNameForSource(source_);
 }
 
-auto EditorSceneDocument::SourceRevision() const -> Result<std::string> {
+auto SceneDocument::SourceRevision() const -> Result<std::string> {
     return CurrentSaveRevision();
 }
 
-auto EditorSceneDocument::RelocateProjectSource(std::filesystem::path absolutePath,
+auto SceneDocument::RelocateProjectSource(std::filesystem::path absolutePath,
                                                 std::filesystem::path projectRelativePath)
     -> Result<void> {
-    if (source_.kind != EditorSceneDocumentSourceKind::ProjectSceneFile) {
+    if (source_.kind != SceneDocumentSourceKind::ProjectSceneFile) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "Only project scene documents can relocate with a folder",
                                  duct::ErrorSubsystem::Editor);
     }
-    auto source = EditorSceneDocumentSource::ProjectSceneFile(std::move(absolutePath),
+    auto source = SceneDocumentSource::ProjectSceneFile(std::move(absolutePath),
                                                               std::move(projectRelativePath));
     source.sourceAssetId = source_.sourceAssetId;
     DUCT_TRY_ASSIGN(auto id, BuildDocumentIdForSource(source, id_.transientHandle));
@@ -184,11 +184,11 @@ auto EditorSceneDocument::RelocateProjectSource(std::filesystem::path absolutePa
     return Result<void>::Ok();
 }
 
-auto EditorSceneDocument::CaptureSaveRequest() -> Result<SceneDocumentSaveRequest> {
+auto SceneDocument::CaptureSaveRequest() -> Result<SceneDocumentSaveRequest> {
     return CaptureSceneDocumentSaveRequest(source_, BuildSaveContext());
 }
 
-auto EditorSceneDocument::CompleteSaveRequest(SceneDocumentSaveRequest request)
+auto SceneDocument::CompleteSaveRequest(SceneDocumentSaveRequest request)
     -> Result<SaveSceneDocumentResult> {
     auto committed = CommitSceneDocumentSaveRequest(request, BuildSaveContext());
     if (committed.IsErr()) {
@@ -211,14 +211,14 @@ auto EditorSceneDocument::CompleteSaveRequest(SceneDocumentSaveRequest request)
     if (currentRevision == result.capturedRevision) {
         MarkSaved();
     }
-    if (projectAssets_ && source_.kind == EditorSceneDocumentSourceKind::ProjectSceneFile) {
+    if (projectAssets_ && source_.kind == SceneDocumentSourceKind::ProjectSceneFile) {
         projectAssets_->NotifyAuthoredSourceCommitted(result.cleanupDiagnostic);
     }
     return Result<SaveSceneDocumentResult>::Ok(std::move(result));
 }
 
-auto EditorSceneDocument::SaveScene() -> Result<SaveSceneDocumentResult> {
-    if (source_.kind == EditorSceneDocumentSourceKind::Unsaved) {
+auto SceneDocument::SaveScene() -> Result<SaveSceneDocumentResult> {
+    if (source_.kind == SceneDocumentSourceKind::Unsaved) {
         return Result<SaveSceneDocumentResult>::Ok(SaveSceneDocumentResult{
             .status = SaveSceneDocumentStatus::SaveAsRequired,
             .source = source_,
@@ -229,7 +229,7 @@ auto EditorSceneDocument::SaveScene() -> Result<SaveSceneDocumentResult> {
     return CompleteSaveRequest(std::move(request));
 }
 
-auto EditorSceneDocument::Save() -> Result<void> {
+auto SceneDocument::Save() -> Result<void> {
     auto saved = SaveScene();
     if (saved.IsErr()) {
         return Result<void>::Err(std::move(saved).TakeError());
@@ -253,7 +253,7 @@ auto EditorSceneDocument::Save() -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto EditorSceneDocument::SaveAs(const std::optional<std::filesystem::path>& selectedPath)
+auto SceneDocument::SaveAs(const std::optional<std::filesystem::path>& selectedPath)
     -> Result<SaveSceneDocumentResult> {
     if (selectedPath && projectAssets_ && projectAssets_->IsOpen()) {
         DUCT_TRY(AdmitWrite());
@@ -273,7 +273,7 @@ auto EditorSceneDocument::SaveAs(const std::optional<std::filesystem::path>& sel
     return CompleteSaveRequest(std::move(request));
 }
 
-auto EditorSceneDocument::IsDirty() const noexcept -> bool {
+auto SceneDocument::IsDirty() const noexcept -> bool {
     return requiresInitialSave_ || (commandStack_ != nullptr && commandStack_->IsDirty());
 }
 

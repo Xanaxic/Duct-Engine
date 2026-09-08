@@ -74,13 +74,13 @@ struct ProjectManagerStartupErrorView {
     std::string_view detail;
 };
 
-[[nodiscard]] auto DrawProjectManagerChrome(dgui::DguiFrame& frame,
+[[nodiscard]] auto DrawProjectManagerChrome(dgui::Frame& frame,
                                             const ProjectManagerSurfaceFonts& fonts,
                                             const ProjectManagerChromeDesc& desc)
     -> Result<ProjectManagerChromeResult>;
 
 [[nodiscard]] auto DrawProjectManagerSurface(
-    dgui::DguiFrame& frame, const ProjectManagerSurfaceFonts& fonts,
+    dgui::Frame& frame, const ProjectManagerSurfaceFonts& fonts,
     const ProjectManagerContentView& content, ProjectManagerSurfaceState& state,
     std::optional<ProjectManagerStartupErrorView> startupError, float contentTopInset = 0.0F,
     std::optional<ProjectManagerOperationFeedbackView> operationFeedback = std::nullopt)

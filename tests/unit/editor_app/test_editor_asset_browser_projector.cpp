@@ -74,7 +74,7 @@ namespace {
     return source;
 }
 
-[[nodiscard]] auto Labels(const EditorAssetBrowserModel& model,
+[[nodiscard]] auto Labels(const AssetBrowserModel& model,
                           const std::vector<std::size_t>& indices) -> std::vector<std::string> {
     std::vector<std::string> labels;
     labels.reserve(indices.size());
@@ -85,21 +85,21 @@ namespace {
 }
 
 TEST(EditorAssetBrowserProjector, GroupsOneParentCardAndHidesSuccessfulImportStatus) {
-    auto catalog = EditorAssetBrowserCatalog::FromCatalog(MakeHelmetCatalog());
+    auto catalog = AssetBrowserCatalog::FromCatalog(MakeHelmetCatalog());
     ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
-    EditorAssetBrowserProductState state;
+    AssetBrowserProductState state;
     state.currentFolderId = "content:/Scenes";
-    state.history = {std::string(kEditorProjectContentRootId), "content:/Scenes"};
+    state.history = {std::string(kProjectContentRootId), "content:/Scenes"};
     state.historyIndex = 1;
-    auto projected = EditorAssetBrowserProjection::Project(catalog.Unwrap(), state);
+    auto projected = AssetBrowserProjection::Project(catalog.Unwrap(), state);
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     const auto& model = projected.Unwrap().Model();
-    auto visible = ProjectEditorAssetBrowserAssets(model);
+    auto visible = ProjectAssetBrowserAssets(model);
     ASSERT_TRUE(visible.IsOk()) << visible.GetError().Message();
     EXPECT_EQ(Labels(model, visible.Unwrap()), (std::vector<std::string>{"DamagedHelmet", "Main"}));
     std::size_t parentCount = 0;
     std::size_t childCount = 0;
-    const EditorAssetBrowserAssetModel* helmet = nullptr;
+    const AssetBrowserAssetModel* helmet = nullptr;
     for (const auto& asset : model.assets) {
         EXPECT_EQ(asset.label.find(" / "), std::string_view::npos);
         EXPECT_EQ(asset.label.find("material:"), std::string_view::npos);
@@ -133,20 +133,20 @@ TEST(EditorAssetBrowserProjector, GroupsOneParentCardAndHidesSuccessfulImportSta
 }
 
 TEST(EditorAssetBrowserProjector, SceneStatusStaysBlankAndLooseGlbIsUntracked) {
-    auto catalog = EditorAssetBrowserCatalog::FromCatalog(MakeHelmetCatalog());
+    auto catalog = AssetBrowserCatalog::FromCatalog(MakeHelmetCatalog());
     ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
-    auto projected = EditorAssetBrowserProjection::Project(catalog.Unwrap(), {});
+    auto projected = AssetBrowserProjection::Project(catalog.Unwrap(), {});
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     const auto& model = projected.Unwrap().Model();
     const auto scene =
-        std::ranges::find(model.assets, "Main", &EditorAssetBrowserAssetModel::label);
+        std::ranges::find(model.assets, "Main", &AssetBrowserAssetModel::label);
     ASSERT_NE(scene, model.assets.end());
     EXPECT_EQ(scene->type, "Scene");
     EXPECT_TRUE(scene->status.empty());
     EXPECT_EQ(scene->status.find("Untracked"), std::string_view::npos);
     EXPECT_EQ(scene->status.find("Not imported"), std::string_view::npos);
     const auto loose =
-        std::ranges::find(model.assets, "loose", &EditorAssetBrowserAssetModel::label);
+        std::ranges::find(model.assets, "loose", &AssetBrowserAssetModel::label);
     ASSERT_NE(loose, model.assets.end());
     EXPECT_EQ(loose->status, "Untracked");
 }
@@ -161,12 +161,12 @@ TEST(EditorAssetBrowserProjector, RegisteredNativeSceneStatusIsBlank) {
     scene->identity = asset_database::AssetIdentityState::Valid;
     scene->nativeAuthoredSource = true;
     scene->artifactState = asset_database::AssetArtifactState::NotApplicable;
-    auto catalog = EditorAssetBrowserCatalog::FromCatalog(source);
+    auto catalog = AssetBrowserCatalog::FromCatalog(source);
     ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
-    auto projected = EditorAssetBrowserProjection::Project(catalog.Unwrap(), {});
+    auto projected = AssetBrowserProjection::Project(catalog.Unwrap(), {});
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     const auto& model = projected.Unwrap().Model();
-    const auto row = std::ranges::find(model.assets, "Main", &EditorAssetBrowserAssetModel::label);
+    const auto row = std::ranges::find(model.assets, "Main", &AssetBrowserAssetModel::label);
     ASSERT_NE(row, model.assets.end());
     EXPECT_EQ(row->type, "Scene");
     EXPECT_TRUE(row->status.empty());
@@ -176,19 +176,19 @@ TEST(EditorAssetBrowserProjector, RegisteredNativeSceneStatusIsBlank) {
 }
 
 TEST(EditorAssetBrowserProjector, IdleAllHidesDescendantsAndMaterialFilterFlattensChildren) {
-    auto catalog = EditorAssetBrowserCatalog::FromCatalog(MakeHelmetCatalog());
+    auto catalog = AssetBrowserCatalog::FromCatalog(MakeHelmetCatalog());
     ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
-    EditorAssetBrowserProductState state;
-    auto root = EditorAssetBrowserProjection::Project(catalog.Unwrap(), state);
+    AssetBrowserProductState state;
+    auto root = AssetBrowserProjection::Project(catalog.Unwrap(), state);
     ASSERT_TRUE(root.IsOk()) << root.GetError().Message();
-    auto idle = ProjectEditorAssetBrowserAssets(root.Unwrap().Model());
+    auto idle = ProjectAssetBrowserAssets(root.Unwrap().Model());
     ASSERT_TRUE(idle.IsOk());
     EXPECT_EQ(Labels(root.Unwrap().Model(), idle.Unwrap()), (std::vector<std::string>{"loose"}));
 
-    state.filter = EditorAssetBrowserFilter::Material;
-    auto filtered = EditorAssetBrowserProjection::Project(catalog.Unwrap(), state);
+    state.filter = AssetBrowserFilter::Material;
+    auto filtered = AssetBrowserProjection::Project(catalog.Unwrap(), state);
     ASSERT_TRUE(filtered.IsOk()) << filtered.GetError().Message();
-    auto materials = ProjectEditorAssetBrowserAssets(filtered.Unwrap().Model());
+    auto materials = ProjectAssetBrowserAssets(filtered.Unwrap().Model());
     ASSERT_TRUE(materials.IsOk());
     ASSERT_EQ(materials.Unwrap().size(), 1U);
     const auto& material = filtered.Unwrap().Model().assets[materials.Unwrap().front()];
@@ -196,11 +196,11 @@ TEST(EditorAssetBrowserProjector, IdleAllHidesDescendantsAndMaterialFilterFlatte
     EXPECT_EQ(material.folderRelativePath, "Scenes");
     EXPECT_FALSE(material.parentStableId.empty());
 
-    state.filter = EditorAssetBrowserFilter::All;
+    state.filter = AssetBrowserFilter::All;
     state.search = "Helmet";
-    auto searched = EditorAssetBrowserProjection::Project(catalog.Unwrap(), state);
+    auto searched = AssetBrowserProjection::Project(catalog.Unwrap(), state);
     ASSERT_TRUE(searched.IsOk()) << searched.GetError().Message();
-    auto hits = ProjectEditorAssetBrowserAssets(searched.Unwrap().Model());
+    auto hits = ProjectAssetBrowserAssets(searched.Unwrap().Model());
     ASSERT_TRUE(hits.IsOk());
     ASSERT_EQ(hits.Unwrap().size(), 1U);
     const auto& helmet = searched.Unwrap().Model().assets[hits.Unwrap().front()];
@@ -209,29 +209,29 @@ TEST(EditorAssetBrowserProjector, IdleAllHidesDescendantsAndMaterialFilterFlatte
 }
 
 TEST(EditorAssetBrowserProjector, SearchHitKeepsCurrentFolder) {
-    auto catalog = EditorAssetBrowserCatalog::FromCatalog(MakeHelmetCatalog());
+    auto catalog = AssetBrowserCatalog::FromCatalog(MakeHelmetCatalog());
     ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
-    EditorAssetBrowserProductState state;
+    AssetBrowserProductState state;
     state.search = "Helmet";
-    auto projected = EditorAssetBrowserProjection::Project(catalog.Unwrap(), state);
+    auto projected = AssetBrowserProjection::Project(catalog.Unwrap(), state);
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
-    auto hits = ProjectEditorAssetBrowserAssets(projected.Unwrap().Model());
+    auto hits = ProjectAssetBrowserAssets(projected.Unwrap().Model());
     ASSERT_TRUE(hits.IsOk());
     ASSERT_EQ(hits.Unwrap().size(), 1U);
     state.selectedAssetId =
         std::string(projected.Unwrap().Model().assets[hits.Unwrap().front()].stableId);
-    ReconcileEditorAssetBrowserState(catalog.Unwrap(), state);
-    EXPECT_EQ(state.currentFolderId, kEditorProjectContentRootId);
+    ReconcileAssetBrowserState(catalog.Unwrap(), state);
+    EXPECT_EQ(state.currentFolderId, kProjectContentRootId);
     EXPECT_EQ(state.selectedAssetId,
               projected.Unwrap().Model().assets[hits.Unwrap().front()].stableId);
 }
 
 TEST(EditorAssetBrowserProjector, FilterEnumHasSceneAndNoPrefab) {
-    EXPECT_EQ(static_cast<std::uint8_t>(EditorAssetBrowserFilter::All), 0);
-    EXPECT_EQ(static_cast<std::uint8_t>(EditorAssetBrowserFilter::StaticMesh), 1);
-    EXPECT_EQ(static_cast<std::uint8_t>(EditorAssetBrowserFilter::Scene), 2);
-    EXPECT_EQ(static_cast<std::uint8_t>(EditorAssetBrowserFilter::Material), 3);
-    EXPECT_EQ(static_cast<std::uint8_t>(EditorAssetBrowserFilter::Texture), 4);
+    EXPECT_EQ(static_cast<std::uint8_t>(AssetBrowserFilter::All), 0);
+    EXPECT_EQ(static_cast<std::uint8_t>(AssetBrowserFilter::StaticMesh), 1);
+    EXPECT_EQ(static_cast<std::uint8_t>(AssetBrowserFilter::Scene), 2);
+    EXPECT_EQ(static_cast<std::uint8_t>(AssetBrowserFilter::Material), 3);
+    EXPECT_EQ(static_cast<std::uint8_t>(AssetBrowserFilter::Texture), 4);
 }
 
 TEST(EditorAssetBrowserProjector, TrashedRowsLeaveLiveFoldersAndFillTrashView) {
@@ -248,18 +248,18 @@ TEST(EditorAssetBrowserProjector, TrashedRowsLeaveLiveFoldersAndFillTrashView) {
                                                .sourcePath = "Content/Scenes/OldHelmet.glb",
                                                .kind = resource::ManifestAssetKind::Mesh},
     });
-    auto catalog = EditorAssetBrowserCatalog::FromCatalog(source);
+    auto catalog = AssetBrowserCatalog::FromCatalog(source);
     ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
     EXPECT_TRUE(std::ranges::any_of(catalog.Unwrap().Folders(), [](const auto& folder) {
-        return folder.stableId == kEditorProjectTrashRootId && folder.label == "Trash" &&
-               !folder.contentFolder && folder.parentIndex == kEditorAssetBrowserNoFolder;
+        return folder.stableId == kProjectTrashRootId && folder.label == "Trash" &&
+               !folder.contentFolder && folder.parentIndex == kAssetBrowserNoFolder;
     }));
 
-    EditorAssetBrowserProductState scenes;
+    AssetBrowserProductState scenes;
     scenes.currentFolderId = "content:/Scenes";
-    scenes.history = {std::string(kEditorProjectContentRootId), "content:/Scenes"};
+    scenes.history = {std::string(kProjectContentRootId), "content:/Scenes"};
     scenes.historyIndex = 1;
-    auto live = EditorAssetBrowserProjection::Project(catalog.Unwrap(), scenes);
+    auto live = AssetBrowserProjection::Project(catalog.Unwrap(), scenes);
     ASSERT_TRUE(live.IsOk()) << live.GetError().Message();
     EXPECT_FALSE(std::ranges::any_of(live.Unwrap().Model().assets, [](const auto& asset) {
         return asset.label == "OldHelmet" || asset.trashed;
@@ -268,14 +268,14 @@ TEST(EditorAssetBrowserProjector, TrashedRowsLeaveLiveFoldersAndFillTrashView) {
         return asset.label == "DamagedHelmet" && !asset.trashed;
     }));
 
-    EditorAssetBrowserProductState trash;
-    trash.currentFolderId = std::string(kEditorProjectTrashRootId);
-    trash.history = {std::string(kEditorProjectContentRootId), std::string(kEditorProjectTrashRootId)};
+    AssetBrowserProductState trash;
+    trash.currentFolderId = std::string(kProjectTrashRootId);
+    trash.history = {std::string(kProjectContentRootId), std::string(kProjectTrashRootId)};
     trash.historyIndex = 1;
-    auto trashed = EditorAssetBrowserProjection::Project(catalog.Unwrap(), trash);
+    auto trashed = AssetBrowserProjection::Project(catalog.Unwrap(), trash);
     ASSERT_TRUE(trashed.IsOk()) << trashed.GetError().Message();
     const auto oldHelmet = std::ranges::find(trashed.Unwrap().Model().assets, "OldHelmet",
-                                             &EditorAssetBrowserAssetModel::label);
+                                             &AssetBrowserAssetModel::label);
     ASSERT_NE(oldHelmet, trashed.Unwrap().Model().assets.end());
     EXPECT_TRUE(oldHelmet->trashed);
     EXPECT_EQ(oldHelmet->type, "Static Mesh");
@@ -283,7 +283,7 @@ TEST(EditorAssetBrowserProjector, TrashedRowsLeaveLiveFoldersAndFillTrashView) {
     EXPECT_FALSE(oldHelmet->sourceAvailable);
 
     scenes.selectedAssetId = std::string(oldHelmet->stableId);
-    ReconcileEditorAssetBrowserState(catalog.Unwrap(), scenes);
+    ReconcileAssetBrowserState(catalog.Unwrap(), scenes);
     EXPECT_EQ(scenes.currentFolderId, "content:/Scenes");
     EXPECT_TRUE(scenes.selectedAssetId.empty());
 }
@@ -349,14 +349,14 @@ TEST(EditorAssetBrowserProjector, SameLocatorDifferentIdentitiesKeepIndependentC
                                                .subassetKey = "material:0"},
         .diagnostic = "Asset is in Trash; its original path has a restore conflict.",
     });
-    auto catalog = EditorAssetBrowserCatalog::FromCatalog(source);
+    auto catalog = AssetBrowserCatalog::FromCatalog(source);
     ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
     const auto liveKey = "asset:" + core::FormatGuid(liveId);
     const auto trashedKey = "asset:" + core::FormatGuid(trashedId);
-    const EditorProjectContentAsset* liveParent = nullptr;
-    const EditorProjectContentAsset* liveChild = nullptr;
-    const EditorProjectContentAsset* trashedParent = nullptr;
-    const EditorProjectContentAsset* trashedChild = nullptr;
+    const ProjectContentAsset* liveParent = nullptr;
+    const ProjectContentAsset* liveChild = nullptr;
+    const ProjectContentAsset* trashedParent = nullptr;
+    const ProjectContentAsset* trashedChild = nullptr;
     for (const auto& asset : catalog.Unwrap().Assets()) {
         if (asset.stableId == liveKey) {
             liveParent = &asset;
@@ -373,20 +373,20 @@ TEST(EditorAssetBrowserProjector, SameLocatorDifferentIdentitiesKeepIndependentC
     ASSERT_NE(trashedParent, nullptr);
     ASSERT_NE(trashedChild, nullptr);
     EXPECT_FALSE(liveParent->trashed);
-    EXPECT_EQ(liveParent->parentFolderId, kEditorProjectContentRootId);
+    EXPECT_EQ(liveParent->parentFolderId, kProjectContentRootId);
     EXPECT_EQ(liveParent->childCount, 1U);
     EXPECT_EQ(liveChild->parentStableId, liveKey);
     EXPECT_FALSE(liveChild->trashed);
     EXPECT_TRUE(trashedParent->trashed);
-    EXPECT_EQ(trashedParent->parentFolderId, kEditorProjectTrashRootId);
+    EXPECT_EQ(trashedParent->parentFolderId, kProjectTrashRootId);
     EXPECT_EQ(trashedParent->childCount, 1U);
     EXPECT_EQ(trashedChild->parentStableId, trashedKey);
     EXPECT_TRUE(trashedChild->trashed);
     EXPECT_NE(liveChild->parentStableId, trashedKey);
     EXPECT_NE(trashedChild->parentStableId, liveKey);
 
-    EditorAssetBrowserProductState content;
-    auto live = EditorAssetBrowserProjection::Project(catalog.Unwrap(), content);
+    AssetBrowserProductState content;
+    auto live = AssetBrowserProjection::Project(catalog.Unwrap(), content);
     ASSERT_TRUE(live.IsOk()) << live.GetError().Message();
     EXPECT_TRUE(std::ranges::any_of(live.Unwrap().Model().assets, [](const auto& asset) {
         return asset.label == "box" && !asset.trashed;
@@ -395,23 +395,23 @@ TEST(EditorAssetBrowserProjector, SameLocatorDifferentIdentitiesKeepIndependentC
                                      [](const auto& asset) { return asset.trashed; }));
 }
 
-[[nodiscard]] auto OverlayIdle(const EditorAssetBrowserProjection& projection, bool canImport = true)
-    -> EditorAssetBrowserCapabilities {
-    return OverlayEditorAssetBrowserSessionCapabilities(projection.Capabilities(), true, canImport,
+[[nodiscard]] auto OverlayIdle(const AssetBrowserProjection& projection, bool canImport = true)
+    -> AssetBrowserCapabilities {
+    return OverlayAssetBrowserSessionCapabilities(projection.Capabilities(), true, canImport,
                                                         false);
 }
 
 TEST(EditorAssetBrowserProjector, IdleUntrackedCannotReimportOrTrash) {
-    auto catalog = EditorAssetBrowserCatalog::FromCatalog(MakeHelmetCatalog());
+    auto catalog = AssetBrowserCatalog::FromCatalog(MakeHelmetCatalog());
     ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
-    EditorAssetBrowserProductState state;
-    auto root = EditorAssetBrowserProjection::Project(catalog.Unwrap(), state);
+    AssetBrowserProductState state;
+    auto root = AssetBrowserProjection::Project(catalog.Unwrap(), state);
     ASSERT_TRUE(root.IsOk()) << root.GetError().Message();
     const auto loose =
-        std::ranges::find(root.Unwrap().Model().assets, "loose", &EditorAssetBrowserAssetModel::label);
+        std::ranges::find(root.Unwrap().Model().assets, "loose", &AssetBrowserAssetModel::label);
     ASSERT_NE(loose, root.Unwrap().Model().assets.end());
     state.selectedAssetId = std::string(loose->stableId);
-    auto selected = EditorAssetBrowserProjection::Project(catalog.Unwrap(), state);
+    auto selected = AssetBrowserProjection::Project(catalog.Unwrap(), state);
     ASSERT_TRUE(selected.IsOk()) << selected.GetError().Message();
     const auto capabilities = OverlayIdle(selected.Unwrap());
     EXPECT_TRUE(capabilities.refresh);
@@ -442,19 +442,19 @@ TEST(EditorAssetBrowserProjector, TrashedRowCanOnlyRestore) {
                                                .sourcePath = "Content/Scenes/OldHelmet.glb",
                                                .kind = resource::ManifestAssetKind::Mesh},
     });
-    auto catalog = EditorAssetBrowserCatalog::FromCatalog(source);
+    auto catalog = AssetBrowserCatalog::FromCatalog(source);
     ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
-    EditorAssetBrowserProductState trash;
-    trash.currentFolderId = std::string(kEditorProjectTrashRootId);
-    trash.history = {std::string(kEditorProjectContentRootId), std::string(kEditorProjectTrashRootId)};
+    AssetBrowserProductState trash;
+    trash.currentFolderId = std::string(kProjectTrashRootId);
+    trash.history = {std::string(kProjectContentRootId), std::string(kProjectTrashRootId)};
     trash.historyIndex = 1;
-    auto projected = EditorAssetBrowserProjection::Project(catalog.Unwrap(), trash);
+    auto projected = AssetBrowserProjection::Project(catalog.Unwrap(), trash);
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     const auto oldHelmet = std::ranges::find(projected.Unwrap().Model().assets, "OldHelmet",
-                                             &EditorAssetBrowserAssetModel::label);
+                                             &AssetBrowserAssetModel::label);
     ASSERT_NE(oldHelmet, projected.Unwrap().Model().assets.end());
     trash.selectedAssetId = std::string(oldHelmet->stableId);
-    auto selected = EditorAssetBrowserProjection::Project(catalog.Unwrap(), trash);
+    auto selected = AssetBrowserProjection::Project(catalog.Unwrap(), trash);
     ASSERT_TRUE(selected.IsOk()) << selected.GetError().Message();
     const auto capabilities = OverlayIdle(selected.Unwrap());
     EXPECT_TRUE(capabilities.refresh);
@@ -472,19 +472,19 @@ TEST(EditorAssetBrowserProjector, TrashedRowCanOnlyRestore) {
 }
 
 TEST(EditorAssetBrowserProjector, ScanningTurnsOffWriterActions) {
-    auto catalog = EditorAssetBrowserCatalog::FromCatalog(MakeHelmetCatalog());
+    auto catalog = AssetBrowserCatalog::FromCatalog(MakeHelmetCatalog());
     ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
-    EditorAssetBrowserProductState scenes;
+    AssetBrowserProductState scenes;
     scenes.currentFolderId = "content:/Scenes";
-    scenes.history = {std::string(kEditorProjectContentRootId), "content:/Scenes"};
+    scenes.history = {std::string(kProjectContentRootId), "content:/Scenes"};
     scenes.historyIndex = 1;
-    auto projected = EditorAssetBrowserProjection::Project(catalog.Unwrap(), scenes);
+    auto projected = AssetBrowserProjection::Project(catalog.Unwrap(), scenes);
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     const auto helmet = std::ranges::find(projected.Unwrap().Model().assets, "DamagedHelmet",
-                                          &EditorAssetBrowserAssetModel::label);
+                                          &AssetBrowserAssetModel::label);
     ASSERT_NE(helmet, projected.Unwrap().Model().assets.end());
     scenes.selectedAssetId = std::string(helmet->stableId);
-    auto selected = EditorAssetBrowserProjection::Project(catalog.Unwrap(), scenes);
+    auto selected = AssetBrowserProjection::Project(catalog.Unwrap(), scenes);
     ASSERT_TRUE(selected.IsOk()) << selected.GetError().Message();
     const auto idle = OverlayIdle(selected.Unwrap());
     EXPECT_TRUE(idle.reimport);
@@ -496,7 +496,7 @@ TEST(EditorAssetBrowserProjector, ScanningTurnsOffWriterActions) {
     EXPECT_TRUE(idle.beginFolderRename);
     EXPECT_FALSE(idle.completeFolderRename);
     EXPECT_FALSE(idle.restoreAssets);
-    const auto scanning = OverlayEditorAssetBrowserSessionCapabilities(
+    const auto scanning = OverlayAssetBrowserSessionCapabilities(
         selected.Unwrap().Capabilities(), false, false, false);
     EXPECT_FALSE(scanning.refresh);
     EXPECT_FALSE(scanning.importAssets);
@@ -523,19 +523,19 @@ TEST(EditorAssetBrowserProjector, RegisteredNativeSceneCannotReimportWhileGltfCa
         .nativeAuthoredSource = true,
         .artifactState = asset_database::AssetArtifactState::NotApplicable,
     });
-    auto catalog = EditorAssetBrowserCatalog::FromCatalog(source);
+    auto catalog = AssetBrowserCatalog::FromCatalog(source);
     ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
-    EditorAssetBrowserProductState scenes;
+    AssetBrowserProductState scenes;
     scenes.currentFolderId = "content:/Scenes";
-    scenes.history = {std::string(kEditorProjectContentRootId), "content:/Scenes"};
+    scenes.history = {std::string(kProjectContentRootId), "content:/Scenes"};
     scenes.historyIndex = 1;
-    auto projected = EditorAssetBrowserProjection::Project(catalog.Unwrap(), scenes);
+    auto projected = AssetBrowserProjection::Project(catalog.Unwrap(), scenes);
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     const auto level = std::ranges::find(projected.Unwrap().Model().assets, "Level",
-                                         &EditorAssetBrowserAssetModel::label);
+                                         &AssetBrowserAssetModel::label);
     ASSERT_NE(level, projected.Unwrap().Model().assets.end());
     scenes.selectedAssetId = std::string(level->stableId);
-    auto selectedScene = EditorAssetBrowserProjection::Project(catalog.Unwrap(), scenes);
+    auto selectedScene = AssetBrowserProjection::Project(catalog.Unwrap(), scenes);
     ASSERT_TRUE(selectedScene.IsOk()) << selectedScene.GetError().Message();
     const auto sceneCaps = OverlayIdle(selectedScene.Unwrap());
     EXPECT_TRUE(sceneCaps.renameAssets);
@@ -544,26 +544,26 @@ TEST(EditorAssetBrowserProjector, RegisteredNativeSceneCannotReimportWhileGltfCa
     EXPECT_FALSE(sceneCaps.reimport);
 
     const auto helmet = std::ranges::find(projected.Unwrap().Model().assets, "DamagedHelmet",
-                                          &EditorAssetBrowserAssetModel::label);
+                                          &AssetBrowserAssetModel::label);
     ASSERT_NE(helmet, projected.Unwrap().Model().assets.end());
     scenes.selectedAssetId = std::string(helmet->stableId);
-    auto selectedGltf = EditorAssetBrowserProjection::Project(catalog.Unwrap(), scenes);
+    auto selectedGltf = AssetBrowserProjection::Project(catalog.Unwrap(), scenes);
     ASSERT_TRUE(selectedGltf.IsOk()) << selectedGltf.GetError().Message();
     EXPECT_TRUE(OverlayIdle(selectedGltf.Unwrap()).reimport);
 }
 
 TEST(EditorAssetBrowserProjector, ActiveFolderRenameOpensCommitAndClosesNewFolder) {
-    auto catalog = EditorAssetBrowserCatalog::FromCatalog(MakeHelmetCatalog());
+    auto catalog = AssetBrowserCatalog::FromCatalog(MakeHelmetCatalog());
     ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
-    EditorAssetBrowserProductState state;
-    auto root = EditorAssetBrowserProjection::Project(catalog.Unwrap(), state);
+    AssetBrowserProductState state;
+    auto root = AssetBrowserProjection::Project(catalog.Unwrap(), state);
     ASSERT_TRUE(root.IsOk()) << root.GetError().Message();
-    const auto editing = OverlayEditorAssetBrowserSessionCapabilities(
+    const auto editing = OverlayAssetBrowserSessionCapabilities(
         root.Unwrap().Capabilities(), true, true, true);
     EXPECT_FALSE(editing.createFolder);
     EXPECT_FALSE(editing.beginFolderRename);
     EXPECT_TRUE(editing.completeFolderRename);
-    const auto busy = OverlayEditorAssetBrowserSessionCapabilities(root.Unwrap().Capabilities(),
+    const auto busy = OverlayAssetBrowserSessionCapabilities(root.Unwrap().Capabilities(),
                                                                    false, true, true);
     EXPECT_FALSE(busy.createFolder);
     EXPECT_FALSE(busy.beginFolderRename);

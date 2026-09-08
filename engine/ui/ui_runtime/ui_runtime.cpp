@@ -25,7 +25,7 @@ void UpsertAvailability(std::vector<UiTextureRoleAvailabilityDesc>& availability
 
 } // namespace
 
-auto EditorUiRuntime::Initialize(const EditorUiRuntimeDesc& desc) -> Result<void> {
+auto Runtime::Initialize(const RuntimeDesc& desc) -> Result<void> {
     if (initialized_) {
         return Result<void>::Err(ErrorCode::InvalidState, "EditorUiRuntime already initialized",
                                  duct::ErrorSubsystem::Editor);
@@ -96,7 +96,7 @@ auto EditorUiRuntime::Initialize(const EditorUiRuntimeDesc& desc) -> Result<void
     return Result<void>::Ok();
 }
 
-void EditorUiRuntime::Reset() noexcept {
+void Runtime::Reset() noexcept {
     initialized_ = false;
     themeStore_.Reset();
     iconRegistry_ = UiIconRegistry{};
@@ -105,27 +105,27 @@ void EditorUiRuntime::Reset() noexcept {
     scale_ = {};
 }
 
-auto EditorUiRuntime::IsInitialized() const noexcept -> bool {
+auto Runtime::IsInitialized() const noexcept -> bool {
     return initialized_;
 }
 
-auto EditorUiRuntime::ThemeStore() noexcept -> ui_theme::UiThemeRuntimeStore& {
+auto Runtime::ThemeStore() noexcept -> ui_theme::UiThemeRuntimeStore& {
     return themeStore_;
 }
 
-auto EditorUiRuntime::ThemeStore() const noexcept -> const ui_theme::UiThemeRuntimeStore& {
+auto Runtime::ThemeStore() const noexcept -> const ui_theme::UiThemeRuntimeStore& {
     return themeStore_;
 }
 
-auto EditorUiRuntime::IconRegistry() const noexcept -> const UiIconRegistry& {
+auto Runtime::IconRegistry() const noexcept -> const UiIconRegistry& {
     return iconRegistry_;
 }
 
-auto EditorUiRuntime::TexturePolicy() const noexcept -> const UiTexturePolicy& {
+auto Runtime::TexturePolicy() const noexcept -> const UiTexturePolicy& {
     return texturePolicy_;
 }
 
-auto EditorUiRuntime::CreateDrawContext() const -> Result<UiDrawContext> {
+auto Runtime::CreateDrawContext() const -> Result<UiDrawContext> {
     if (!initialized_) {
         return Result<UiDrawContext>::Err(
             ErrorCode::NotInitialized,
@@ -140,7 +140,7 @@ auto EditorUiRuntime::CreateDrawContext() const -> Result<UiDrawContext> {
     });
 }
 
-auto EditorUiRuntime::ReapplyTheme(const ui_theme::UiThemeSourceTokens& src) -> Result<void> {
+auto Runtime::ReapplyTheme(const ui_theme::UiThemeSourceTokens& src) -> Result<void> {
     if (!initialized_) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorUiRuntime::ReapplyTheme requires prior Initialize",

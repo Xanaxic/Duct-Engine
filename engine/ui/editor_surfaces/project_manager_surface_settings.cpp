@@ -16,8 +16,8 @@
 
 namespace duct::editor::detail {
 
-[[nodiscard]] auto DrawSettingsModal(const DrawContext& context, const dgui::DguiVec2& origin,
-                                     const dgui::DguiVec2& canvasSize,
+[[nodiscard]] auto DrawSettingsModal(const DrawContext& context, const dgui::Vec2& origin,
+                                     const dgui::Vec2& canvasSize,
                                      ProjectManagerSurfaceState& state,
                                      ProjectManagerSurfaceResult& surfaceResult) -> Result<void> {
     auto layoutResult = ResolveProjectManagerSettingsModalLayout(
@@ -26,16 +26,16 @@ namespace duct::editor::detail {
         return Result<void>::Err(std::move(layoutResult).TakeError());
     }
     const auto layout = ScaleLayout(layoutResult.Unwrap(), context.uiScale);
-    const dgui::DguiVec2 modalPos{origin.x + layout.modal.x, origin.y + layout.modal.y};
+    const dgui::Vec2 modalPos{origin.x + layout.modal.x, origin.y + layout.modal.y};
     auto modalPlacement = SetCanvasWindowPlacement(
-        context, modalPos, dgui::DguiVec2{layout.modal.width, layout.modal.height});
+        context, modalPos, dgui::Vec2{layout.modal.width, layout.modal.height});
     if (modalPlacement.IsErr()) {
         return modalPlacement;
     }
     auto modalStyleResult =
-        dgui::DguiStyleScope::Begin(*context.dgui, dgui::DguiStyleScopeDesc{
-                                                       .preset = dgui::DguiStylePreset::ModalPopup,
-                                                       .padding = dgui::DguiVec2{0.0F, 0.0F},
+        dgui::StyleScope::Begin(*context.dgui, dgui::StyleScopeDesc{
+                                                       .preset = dgui::StylePreset::ModalPopup,
+                                                       .padding = dgui::Vec2{0.0F, 0.0F},
                                                        .firstColor = context.colors.modal,
                                                        .secondColor = context.colors.popupBorder,
                                                        .thirdColor = context.colors.dimOverlay,
@@ -52,7 +52,7 @@ namespace duct::editor::detail {
     }
     auto result = Result<void>::Ok();
     auto modalScopeResult =
-        dgui::DguiPopupScope::BeginModal(*context.dgui, dgui::DguiPopupDesc{
+        dgui::PopupScope::BeginModal(*context.dgui, dgui::PopupDesc{
                                                             .stableId = kSettingsModalId,
                                                             .noCollapse = true,
                                                             .autoResize = false,
@@ -69,10 +69,10 @@ namespace duct::editor::detail {
         }
         const DrawContext modalContext = std::move(modalBound).Unwrap();
 
-        const dgui::DguiVec2 min = modalContext.canvas.WindowPosition();
-        const dgui::DguiVec2 max{min.x + layout.modal.width, min.y + layout.modal.height};
-        const dgui::DguiVec2 headerMax{max.x, min.y + layout.header.height};
-        const dgui::DguiVec2 footerMin{min.x, max.y - layout.footer.height};
+        const dgui::Vec2 min = modalContext.canvas.WindowPosition();
+        const dgui::Vec2 max{min.x + layout.modal.width, min.y + layout.modal.height};
+        const dgui::Vec2 headerMax{max.x, min.y + layout.header.height};
+        const dgui::Vec2 footerMin{min.x, max.y - layout.footer.height};
 
         auto modalShell =
             DrawStructuredModalShell(modalContext, "pm.settings.close_header", "Settings", min, max,
@@ -92,15 +92,15 @@ namespace duct::editor::detail {
             }
         }
 
-        const dgui::DguiVec2 contentMin{min.x, headerMax.y};
+        const dgui::Vec2 contentMin{min.x, headerMax.y};
         auto cursor = SetCanvasCursor(context, contentMin);
         if (cursor.IsErr()) {
             return cursor;
         }
-        auto childStyleResult = dgui::DguiStyleScope::Begin(
-            *context.dgui, dgui::DguiStyleScopeDesc{
-                               .preset = dgui::DguiStylePreset::ChildList,
-                               .padding = dgui::DguiVec2{0.0F, 0.0F},
+        auto childStyleResult = dgui::StyleScope::Begin(
+            *context.dgui, dgui::StyleScopeDesc{
+                               .preset = dgui::StylePreset::ChildList,
+                               .padding = dgui::Vec2{0.0F, 0.0F},
                                .firstColor = context.colors.modal,
                                .secondColor = context.colors.modalSidebar,
                                .thirdColor = context.colors.modalAccent,
@@ -110,10 +110,10 @@ namespace duct::editor::detail {
             return Result<void>::Err(std::move(childStyleResult).TakeError());
         }
         auto childStyle = std::move(childStyleResult).Unwrap();
-        auto childScopeResult = dgui::DguiChildScope::Begin(
-            *context.dgui, dgui::DguiChildDesc{
+        auto childScopeResult = dgui::ChildScope::Begin(
+            *context.dgui, dgui::ChildDesc{
                                .stableId = "pm.settings.content",
-                               .size = dgui::DguiVec2{layout.content.width, layout.content.height},
+                               .size = dgui::Vec2{layout.content.width, layout.content.height},
                                .border = false,
                            });
         if (childScopeResult.IsErr()) {
@@ -127,7 +127,7 @@ namespace duct::editor::detail {
             } else {
                 const DrawContext childContext = std::move(childBound).Unwrap();
 
-                const dgui::DguiVec2 childOrigin = childContext.canvas.WindowPosition();
+                const dgui::Vec2 childOrigin = childContext.canvas.WindowPosition();
                 const float rowLeft = childOrigin.x + layout.contentPadding;
                 const float rowRight = childOrigin.x + layout.content.width -
                                        layout.contentPadding - Scaled(context, 10.0F);
@@ -138,12 +138,12 @@ namespace duct::editor::detail {
                 const float sectionGap = Scaled(context, 14.0F);
                 const float controlInsetY = Scaled(context, 3.0F);
                 const auto drawRowChrome = [&](std::string_view label) {
-                    const dgui::DguiVec2 rowMin{rowLeft, y};
-                    const dgui::DguiVec2 rowMax{rowRight, y + layout.rowHeight};
+                    const dgui::Vec2 rowMin{rowLeft, y};
+                    const dgui::Vec2 rowMax{rowRight, y + layout.rowHeight};
                     DrawSettingsRowLabel(childContext, label, rowMin, rowMax, controlLeft);
                     return std::pair{
-                        dgui::DguiVec2{controlLeft, y + controlInsetY},
-                        dgui::DguiVec2{rowRight, y + layout.rowHeight - controlInsetY}};
+                        dgui::Vec2{controlLeft, y + controlInsetY},
+                        dgui::Vec2{rowRight, y + layout.rowHeight - controlInsetY}};
                 };
 
                 constexpr std::array<const char*, 3> kLanguages{"System Default", "English",
@@ -153,7 +153,7 @@ namespace duct::editor::detail {
                                                                        "Open Last Project"};
                 constexpr std::array<const char*, 2> kUpdateChannels{"Stable", "Preview"};
 
-                DrawSettingsSectionHeader(childContext, "General", dgui::DguiVec2{rowLeft, y},
+                DrawSettingsSectionHeader(childContext, "General", dgui::Vec2{rowLeft, y},
                                           rowRight - rowLeft);
                 y += sectionHeight;
                 auto languageRect = drawRowChrome("Language");
@@ -178,7 +178,7 @@ namespace duct::editor::detail {
                 }
                 y += layout.rowHeight + sectionGap;
 
-                DrawSettingsSectionHeader(childContext, "Projects", dgui::DguiVec2{rowLeft, y},
+                DrawSettingsSectionHeader(childContext, "Projects", dgui::Vec2{rowLeft, y},
                                           rowRight - rowLeft);
                 y += sectionHeight;
                 auto locationRect = drawRowChrome("Default Project Location");
@@ -202,7 +202,7 @@ namespace duct::editor::detail {
                 }
                 y += layout.rowHeight + sectionGap;
 
-                DrawSettingsSectionHeader(childContext, "Updates", dgui::DguiVec2{rowLeft, y},
+                DrawSettingsSectionHeader(childContext, "Updates", dgui::Vec2{rowLeft, y},
                                           rowRight - rowLeft);
                 y += sectionHeight;
                 auto automaticRect = drawRowChrome("Check Automatically");
@@ -221,11 +221,11 @@ namespace duct::editor::detail {
                     result = Result<void>::Err(std::move(channel).TakeError());
                 }
                 y += layout.rowHeight + Scaled(context, 18.0F);
-                auto scrollCursor = SetCanvasCursor(childContext, dgui::DguiVec2{childOrigin.x, y});
+                auto scrollCursor = SetCanvasCursor(childContext, dgui::Vec2{childOrigin.x, y});
                 if (scrollCursor.IsErr()) {
                     result = scrollCursor;
                 } else {
-                    auto dummy = AddCanvasDummy(childContext, dgui::DguiVec2{1.0F, 1.0F});
+                    auto dummy = AddCanvasDummy(childContext, dgui::Vec2{1.0F, 1.0F});
                     if (dummy.IsErr()) {
                         result = dummy;
                     }
@@ -235,9 +235,9 @@ namespace duct::editor::detail {
         CloseDguiScope(childScope, result);
         CloseDguiScope(childStyle, result);
 
-        const dgui::DguiVec2 closeButtonMax{max.x - Scaled(context, 20.0F),
+        const dgui::Vec2 closeButtonMax{max.x - Scaled(context, 20.0F),
                                             max.y - Scaled(context, 11.0F)};
-        const dgui::DguiVec2 closeButtonMin{closeButtonMax.x - Scaled(context, 116.0F),
+        const dgui::Vec2 closeButtonMin{closeButtonMax.x - Scaled(context, 116.0F),
                                             closeButtonMax.y - Scaled(context, 42.0F)};
         auto closeButton = ActionButton(modalContext, "pm_settings_close_footer", "Close",
                                         ui_theme::EditorIconRole::ChromeClose, closeButtonMin,

@@ -189,29 +189,29 @@ auto MakeHostEngineContext(duct::tests::rendering::GpuWindowTestContext& gpu, du
     };
 }
 
-void DrawEmptyHostWindow(duct::editor::EditorUiFrameSession& session) {
+void DrawEmptyHostWindow(duct::editor::UiFrameSession& session) {
     auto frame = session.ActiveDguiFrame();
     ASSERT_TRUE(frame.IsOk()) << frame.GetError().Message();
-    auto window = duct::dgui::DguiWindowScope::Begin(
+    auto window = duct::dgui::WindowScope::Begin(
         frame.Unwrap().get(),
-        duct::dgui::DguiWindowDesc{.stableId = "host.gpu.test", .title = "Host GPU Test"});
+        duct::dgui::WindowDesc{.stableId = "host.gpu.test", .title = "Host GPU Test"});
     ASSERT_TRUE(window.IsOk()) << window.GetError().Message();
     ASSERT_TRUE(std::move(window).Unwrap().End().IsOk());
 }
 
-void DrawHostWindowWithTexture(duct::editor::EditorUiFrameSession& session,
+void DrawHostWindowWithTexture(duct::editor::UiFrameSession& session,
                                duct::ui_runtime::UiTextureHandle texture) {
     auto frame = session.ActiveDguiFrame();
     ASSERT_TRUE(frame.IsOk()) << frame.GetError().Message();
-    auto window = duct::dgui::DguiWindowScope::Begin(
-        frame.Unwrap().get(), duct::dgui::DguiWindowDesc{.stableId = "host.gpu.texture.test",
+    auto window = duct::dgui::WindowScope::Begin(
+        frame.Unwrap().get(), duct::dgui::WindowDesc{.stableId = "host.gpu.texture.test",
                                                          .title = "Host GPU Texture Test"});
     ASSERT_TRUE(window.IsOk()) << window.GetError().Message();
-    auto canvas = duct::dgui::DguiCanvas::Create(frame.Unwrap().get());
+    auto canvas = duct::dgui::Canvas::Create(frame.Unwrap().get());
     ASSERT_TRUE(canvas.IsOk()) << canvas.GetError().Message();
     ASSERT_TRUE(canvas.Unwrap()
-                    .AddImage(texture, duct::dgui::DguiVec2{8.0F, 8.0F},
-                              duct::dgui::DguiVec2{40.0F, 40.0F}, duct::dgui::DguiUvRect{},
+                    .AddImage(texture, duct::dgui::Vec2{8.0F, 8.0F},
+                              duct::dgui::Vec2{40.0F, 40.0F}, duct::dgui::UvRect{},
                               0xFFFFFFFFU)
                     .IsOk());
     ASSERT_TRUE(std::move(window).Unwrap().End().IsOk());
@@ -450,8 +450,8 @@ TEST(EditorProductUiHostGpuIntegration, ExercisesFrameDpiRebuildAndShutdownLifec
     auto& window = *setup.context.window;
     UploadedTextureOwner hostTexture{device};
 
-    duct::editor::EditorProductUiHost host;
-    auto initialized = host.Initialize(engine, duct::editor::EditorProductUiHostDesc{
+    duct::editor::ProductUiHost host;
+    auto initialized = host.Initialize(engine, duct::editor::ProductUiHostDesc{
                                                    .shaderDir = DUCT_SHADER_DIR,
                                                    .framesInFlight = contextDesc.maxFramesInFlight,
                                                    .ownerName = "ProductUiHostGpuTest",
@@ -498,12 +498,12 @@ TEST(EditorProductUiHostGpuIntegration, ExercisesFrameDpiRebuildAndShutdownLifec
     ASSERT_TRUE(host.RequestScaleRebuild(window, 1.25F, std::nullopt).IsOk());
     auto frozenResize = host.HandleFramebufferResized(0, 0);
     ASSERT_TRUE(frozenResize.IsOk()) << frozenResize.GetError().Message();
-    EXPECT_EQ(host.State(), duct::editor::EditorUiHostState::RebuildPending);
+    EXPECT_EQ(host.State(), duct::editor::UiHostState::RebuildPending);
     auto missingDevice = engine;
     missingDevice.rhiDevice = nullptr;
     auto rejectedDestroy = host.RebuildAfterDrain(missingDevice);
     ASSERT_TRUE(rejectedDestroy.IsErr());
-    EXPECT_EQ(host.State(), duct::editor::EditorUiHostState::RebuildPending);
+    EXPECT_EQ(host.State(), duct::editor::UiHostState::RebuildPending);
     EXPECT_TRUE(host.HasLiveGeneration());
     ASSERT_TRUE(host.RebuildAfterDrain(engine).IsOk());
     auto staleUpdate = host.UpdateTextureForCurrentFrame(
@@ -555,7 +555,7 @@ TEST(EditorProductUiHostGpuIntegration, ExercisesFrameDpiRebuildAndShutdownLifec
                             duct::render::RenderFrameSerial{1});
 
     ASSERT_TRUE(host.ShutdownAfterDrain(engine).IsOk());
-    EXPECT_EQ(host.State(), duct::editor::EditorUiHostState::Destroyed);
+    EXPECT_EQ(host.State(), duct::editor::UiHostState::Destroyed);
     EXPECT_FALSE(host.HasLiveGeneration());
     auto destroyedResize = host.HandleFramebufferResized(0, 0);
     ASSERT_TRUE(destroyedResize.IsOk()) << destroyedResize.GetError().Message();
@@ -580,9 +580,9 @@ TEST(EditorProductUiHostGpuIntegration, RenderFailureKeepsGenerationUntilExplici
     auto engine = MakeHostEngineContext(setup.context, vfs);
     auto& device = *setup.context.device;
     auto& window = *setup.context.window;
-    duct::editor::EditorProductUiHost host;
+    duct::editor::ProductUiHost host;
     ASSERT_TRUE(host.Initialize(engine,
-                                duct::editor::EditorProductUiHostDesc{
+                                duct::editor::ProductUiHostDesc{
                                     .shaderDir = DUCT_SHADER_DIR,
                                     .framesInFlight = contextDesc.maxFramesInFlight,
                                     .ownerName = "ProductUiHostFailureTest",
@@ -605,7 +605,7 @@ TEST(EditorProductUiHostGpuIntegration, RenderFailureKeepsGenerationUntilExplici
     auto failed =
         host.RenderFinalizedFrame(*commandList.Unwrap(), 999, duct::render::RenderFrameSerial{1});
     ASSERT_TRUE(failed.IsErr());
-    EXPECT_EQ(host.State(), duct::editor::EditorUiHostState::Failed);
+    EXPECT_EQ(host.State(), duct::editor::UiHostState::Failed);
     EXPECT_TRUE(host.HasLiveGeneration());
     EXPECT_FALSE(host.HasFinalizedFrame());
 

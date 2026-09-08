@@ -22,40 +22,40 @@
 
 namespace duct::editor {
 
-struct EditorSceneProductUnitsStyle {
-    EditorToolboxStyle toolbox{};
-    EditorSceneViewportStyle viewport{};
-    EditorSceneHierarchyStyle hierarchy{};
-    EditorInspectorStyle inspector{};
-    EditorAssetBrowserStyle assetBrowser{};
-    EditorWorkTrayStyle workTray{};
+struct SceneProductUnitsStyle {
+    ToolboxStyle toolbox{};
+    SceneViewportStyle viewport{};
+    SceneHierarchyStyle hierarchy{};
+    InspectorStyle inspector{};
+    AssetBrowserStyle assetBrowser{};
+    WorkTrayStyle workTray{};
 };
 
-struct EditorSceneProductUnitsDesc {
+struct SceneProductUnitsDesc {
     app::EngineContext* engine = nullptr;
-    EditorDomainSession* domain = nullptr;
-    dgui::DguiFrame* frame = nullptr;
-    const EditorProductTypography* typography = nullptr;
-    const EditorWorkspaceGeometry* geometry = nullptr;
-    EditorSceneProjection* scene = nullptr;
-    EditorSceneControlsProjection controls{};
-    EditorSceneProductUnitsStyle style{};
-    dgui::DguiInputState input{};
+    DomainSession* domain = nullptr;
+    dgui::Frame* frame = nullptr;
+    const ProductTypography* typography = nullptr;
+    const WorkspaceGeometry* geometry = nullptr;
+    SceneProjection* scene = nullptr;
+    SceneControlsProjection controls{};
+    SceneProductUnitsStyle style{};
+    dgui::InputState input{};
     float toolRailScrollOffset = 0.0F;
     float frameDeltaSeconds = 0.0F;
     ui_runtime::UiLayoutScale uiScale;
     bool interactionEnabled = true;
 };
 
-struct EditorSceneProductUnitsResult {
-    std::vector<EditorToolboxIntent> toolboxIntents{};
-    std::vector<EditorSceneViewportIntent> viewportIntents{};
+struct SceneProductUnitsResult {
+    std::vector<ToolboxIntent> toolboxIntents{};
+    std::vector<SceneViewportIntent> viewportIntents{};
     float nextToolRailScrollOffset = 0.0F;
     // Deck owner drawn this frame; nullopt when the deck was closed or not materialized.
-    std::optional<EditorSceneTool> contextDeckTool{std::nullopt};
+    std::optional<SceneTool> contextDeckTool{std::nullopt};
 };
 
-[[nodiscard]] auto ComposeEditorSceneProductUnits(const EditorSceneProductUnitsDesc& desc)
-    -> Result<EditorSceneProductUnitsResult>;
+[[nodiscard]] auto ComposeSceneProductUnits(const SceneProductUnitsDesc& desc)
+    -> Result<SceneProductUnitsResult>;
 
 } // namespace duct::editor

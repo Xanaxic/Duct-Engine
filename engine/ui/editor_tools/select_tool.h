@@ -1,18 +1,18 @@
 #pragma once
 
 // SelectTool is the default non-gizmo viewport tool. Viewport picking is owned by
-// EditorViewportPicker after overlay tick; this tool only participates in activation.
+// ViewportPicker after overlay tick; this tool only participates in activation.
 
 #include "engine/ui/editor_tools/editor_tool.h"
 
 namespace duct::editor {
 
-class SelectTool final : public IEditorTool {
+class SelectTool final : public ITool {
   public:
     SelectTool() = default;
     ~SelectTool() override = default;
 
-    [[nodiscard]] auto Tick(const EditorToolFrameDesc& /*desc*/) -> Result<void> override {
+    [[nodiscard]] auto Tick(const ToolFrameDesc& /*desc*/) -> Result<void> override {
         return Result<void>::Ok();
     }
 

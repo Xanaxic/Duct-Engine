@@ -11,34 +11,34 @@
 #include <vector>
 
 namespace duct::dgui {
-class DguiFrame;
+class Frame;
 } // namespace duct::dgui
 
 namespace duct::editor {
 
-struct EditorWorkspaceFrameDesc {
-    const FrozenEditorPaneRegistry& paneRegistry;
-    const EditorWorkspaceAcceptedState& acceptedState;
-    const EditorWorkspaceGeometry& geometry;
-    std::span<const EditorWorkspaceNodeId> roots;
-    dgui::DguiFrame& frame;
-    EditorWorkspaceFeedbackView feedback;
-    EditorWorkspaceHostId host = EditorWorkspaceHostId::Primary();
-    EditorWorkspaceHostId pointerHost = EditorWorkspaceHostId::Primary();
+struct WorkspaceFrameDesc {
+    const FrozenPaneRegistry& paneRegistry;
+    const WorkspaceAcceptedState& acceptedState;
+    const WorkspaceGeometry& geometry;
+    std::span<const WorkspaceNodeId> roots;
+    dgui::Frame& frame;
+    WorkspaceFeedbackView feedback;
+    WorkspaceHostId host = WorkspaceHostId::Primary();
+    WorkspaceHostId pointerHost = WorkspaceHostId::Primary();
     std::uint64_t revision = 0;
     std::uint64_t geometryGeneration = 0;
     float frameDeltaSeconds = 0.0F;
-    EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum;
+    WorkspaceSizeTier sizeTier = WorkspaceSizeTier::UsableMinimum;
     ui_runtime::UiLayoutScale uiScale;
     bool interactionEnabled = true;
     bool productShell = false;
 };
 
-struct EditorWorkspaceFrameResult {
-    std::vector<EditorWorkspaceIntent> intents;
+struct WorkspaceFrameResult {
+    std::vector<WorkspaceIntent> intents;
 };
 
-[[nodiscard]] auto ComposeEditorWorkspaceFrame(const EditorWorkspaceFrameDesc& desc)
-    -> Result<EditorWorkspaceFrameResult>;
+[[nodiscard]] auto ComposeWorkspaceFrame(const WorkspaceFrameDesc& desc)
+    -> Result<WorkspaceFrameResult>;
 
 } // namespace duct::editor

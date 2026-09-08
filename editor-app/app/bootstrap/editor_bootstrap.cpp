@@ -24,7 +24,7 @@ namespace {
 
 constexpr log::Category kLogCategory{"EditorBootstrap"};
 
-[[nodiscard]] auto HasProjectPath(const EditorBootstrapDesc& desc) -> bool {
+[[nodiscard]] auto HasProjectPath(const BootstrapDesc& desc) -> bool {
     return desc.projectPath.has_value();
 }
 
@@ -68,15 +68,15 @@ constexpr log::Category kLogCategory{"EditorBootstrap"};
     return Result<ProjectManagerStartupError>::Ok(std::move(startupError));
 }
 
-[[nodiscard]] auto BuildWorkspaceFailurePlan(const EditorWorkspaceLaunchCandidate& candidate,
+[[nodiscard]] auto BuildWorkspaceFailurePlan(const WorkspaceLaunchCandidate& candidate,
                                              Error failure, const app::StartupGateId* startupGateId)
-    -> Result<EditorBootstrapPlan> {
+    -> Result<BootstrapPlan> {
     const auto diagnostic = FormatError(failure);
     DUCT_LOG_WARN(kLogCategory, "Project launch returned to Project Manager: %s",
                   diagnostic.c_str());
     auto startupError = BuildProjectManagerStartupError(failure, candidate.projectPath);
     if (startupError.IsErr()) {
-        return Result<EditorBootstrapPlan>::Err(std::move(startupError).TakeError());
+        return Result<BootstrapPlan>::Err(std::move(startupError).TakeError());
     }
 
     auto startupErrorValue = std::move(startupError).Unwrap();
@@ -93,8 +93,8 @@ constexpr log::Category kLogCategory{"EditorBootstrap"};
         startupErrorValue.detail = std::move(detail);
     }
 
-    EditorBootstrapPlan plan;
-    plan.mode = EditorBootstrapMode::ProjectManager;
+    BootstrapPlan plan;
+    plan.mode = BootstrapMode::ProjectManager;
     plan.managerStartupError = std::move(startupErrorValue);
     if (candidate.expectedProjectId.has_value() && candidate.projectManagerOrigin.has_value()) {
         plan.managerWorkspaceRecovery = ProjectManagerWorkspaceLaunchRecovery{
@@ -103,25 +103,25 @@ constexpr log::Category kLogCategory{"EditorBootstrap"};
             .failure = std::move(failure),
         };
     }
-    return Result<EditorBootstrapPlan>::Ok(std::move(plan));
+    return Result<BootstrapPlan>::Ok(std::move(plan));
 }
 
 [[nodiscard]] auto ResolveWorkspaceHandoff(const ProjectManagerWorkspaceLaunchRequest& request)
-    -> Result<EditorBootstrapPlan> {
+    -> Result<BootstrapPlan> {
     auto valid = ValidateProjectManagerWorkspaceLaunchRequest(request);
     if (valid.IsErr()) {
-        return Result<EditorBootstrapPlan>::Err(std::move(valid).TakeError());
+        return Result<BootstrapPlan>::Err(std::move(valid).TakeError());
     }
 
-    EditorBootstrapPlan plan;
-    plan.mode = EditorBootstrapMode::Workspace;
-    plan.workspaceCandidate = EditorWorkspaceLaunchCandidate{
+    BootstrapPlan plan;
+    plan.mode = BootstrapMode::Workspace;
+    plan.workspaceCandidate = WorkspaceLaunchCandidate{
         .projectPath = request.canonicalProjectPath,
         .expectedProjectId = request.projectId,
         .projectManagerOrigin = request.origin,
-        .startupLaunchSource = EditorStartupLaunchSource::ProjectManager,
+        .startupLaunchSource = StartupLaunchSource::ProjectManager,
     };
-    return Result<EditorBootstrapPlan>::Ok(std::move(plan));
+    return Result<BootstrapPlan>::Ok(std::move(plan));
 }
 
 struct ValidatedWorkspaceLaunch final {
@@ -130,7 +130,7 @@ struct ValidatedWorkspaceLaunch final {
     std::string projectName;
 };
 
-[[nodiscard]] auto ValidateWorkspaceCandidate(const EditorWorkspaceLaunchCandidate& candidate)
+[[nodiscard]] auto ValidateWorkspaceCandidate(const WorkspaceLaunchCandidate& candidate)
     -> Result<ValidatedWorkspaceLaunch> {
     if (candidate.projectPath.empty()) {
         return Result<ValidatedWorkspaceLaunch>::Err(
@@ -169,7 +169,7 @@ struct ValidatedWorkspaceLaunch final {
     });
 }
 
-void LogStartupPresentationDiagnostics(EditorStartupSession& session) {
+void LogStartupPresentationDiagnostics(StartupSession& session) {
     while (true) {
         auto diagnostic = session.TakePresentationDiagnostic();
         if (!diagnostic.has_value()) {
@@ -183,100 +183,100 @@ void LogStartupPresentationDiagnostics(EditorStartupSession& session) {
 
 } // namespace
 
-auto ResolveEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<EditorBootstrapPlan> {
+auto ResolveBootstrap(const BootstrapDesc& desc) -> Result<BootstrapPlan> {
     if (desc.consoleVisualReview && desc.pmVisualPreview) {
-        return Result<EditorBootstrapPlan>::Err(
+        return Result<BootstrapPlan>::Err(
             ErrorCode::InvalidData,
             "--editor-console-visual-review cannot be combined with --pm-visual-preview",
             duct::ErrorSubsystem::Editor);
     }
     if (desc.consoleVisualReview && !HasProjectPath(desc)) {
-        return Result<EditorBootstrapPlan>::Err(ErrorCode::InvalidData,
+        return Result<BootstrapPlan>::Err(ErrorCode::InvalidData,
                                                 "--editor-console-visual-review requires --project",
                                                 duct::ErrorSubsystem::Editor);
     }
-    if (desc.consoleVisualReview && desc.buildKind == EditorBuildKind::Release) {
-        return Result<EditorBootstrapPlan>::Err(
+    if (desc.consoleVisualReview && desc.buildKind == BuildKind::Release) {
+        return Result<BootstrapPlan>::Err(
             ErrorCode::InvalidData, "Console visual review is unavailable in release editor builds",
             duct::ErrorSubsystem::Editor);
     }
     if (desc.sceneVisualReview && desc.pmVisualPreview) {
-        return Result<EditorBootstrapPlan>::Err(
+        return Result<BootstrapPlan>::Err(
             ErrorCode::InvalidData,
             "--editor-scene-visual-review cannot be combined with --pm-visual-preview",
             duct::ErrorSubsystem::Editor);
     }
     if (desc.sceneVisualReview && !HasProjectPath(desc)) {
-        return Result<EditorBootstrapPlan>::Err(ErrorCode::InvalidData,
+        return Result<BootstrapPlan>::Err(ErrorCode::InvalidData,
                                                 "--editor-scene-visual-review requires --project",
                                                 duct::ErrorSubsystem::Editor);
     }
-    if (desc.sceneVisualReview && desc.buildKind == EditorBuildKind::Release) {
-        return Result<EditorBootstrapPlan>::Err(
+    if (desc.sceneVisualReview && desc.buildKind == BuildKind::Release) {
+        return Result<BootstrapPlan>::Err(
             ErrorCode::InvalidData, "Scene visual review is unavailable in release editor builds",
             duct::ErrorSubsystem::Editor);
     }
     if (desc.assetBrowserVisualReview && desc.pmVisualPreview) {
-        return Result<EditorBootstrapPlan>::Err(
+        return Result<BootstrapPlan>::Err(
             ErrorCode::InvalidData,
             "--editor-asset-browser-visual-review cannot be combined with --pm-visual-preview",
             duct::ErrorSubsystem::Editor);
     }
     if (desc.assetBrowserVisualReview && !HasProjectPath(desc)) {
-        return Result<EditorBootstrapPlan>::Err(
+        return Result<BootstrapPlan>::Err(
             ErrorCode::InvalidData, "--editor-asset-browser-visual-review requires --project",
             duct::ErrorSubsystem::Editor);
     }
-    if (desc.assetBrowserVisualReview && desc.buildKind == EditorBuildKind::Release) {
-        return Result<EditorBootstrapPlan>::Err(
+    if (desc.assetBrowserVisualReview && desc.buildKind == BuildKind::Release) {
+        return Result<BootstrapPlan>::Err(
             ErrorCode::InvalidData,
             "Asset Browser visual review is unavailable in release editor builds",
             duct::ErrorSubsystem::Editor);
     }
     if (desc.pmVisualPreviewCaptureSync && !desc.pmVisualPreview) {
-        return Result<EditorBootstrapPlan>::Err(
+        return Result<BootstrapPlan>::Err(
             ErrorCode::InvalidData, "--pm-visual-preview-capture-sync requires --pm-visual-preview",
             duct::ErrorSubsystem::Editor);
     }
     if (desc.pmVisualPreviewTarget.has_value() && !desc.pmVisualPreviewCaptureSync) {
-        return Result<EditorBootstrapPlan>::Err(
+        return Result<BootstrapPlan>::Err(
             ErrorCode::InvalidData,
             "--pm-visual-preview-target requires --pm-visual-preview-capture-sync",
             duct::ErrorSubsystem::Editor);
     }
     if (desc.pmVisualPreview && HasProjectPath(desc)) {
-        return Result<EditorBootstrapPlan>::Err(
+        return Result<BootstrapPlan>::Err(
             ErrorCode::InvalidData, "--project and --pm-visual-preview cannot be used together",
             duct::ErrorSubsystem::Editor);
     }
 
     if (desc.pmVisualPreview) {
-        EditorBootstrapPlan plan;
-        plan.mode = EditorBootstrapMode::ProjectManager;
-        if (desc.buildKind == EditorBuildKind::Release) {
+        BootstrapPlan plan;
+        plan.mode = BootstrapMode::ProjectManager;
+        if (desc.buildKind == BuildKind::Release) {
             plan.managerStartupError = ProjectManagerStartupError{
                 .summary = "Visual preview is unavailable in release editor builds.",
                 .detail = {},
             };
         }
-        return Result<EditorBootstrapPlan>::Ok(std::move(plan));
+        return Result<BootstrapPlan>::Ok(std::move(plan));
     }
 
     if (!HasProjectPath(desc)) {
-        EditorBootstrapPlan plan;
-        plan.mode = EditorBootstrapMode::ProjectManager;
-        return Result<EditorBootstrapPlan>::Ok(std::move(plan));
+        BootstrapPlan plan;
+        plan.mode = BootstrapMode::ProjectManager;
+        return Result<BootstrapPlan>::Ok(std::move(plan));
     }
 
-    EditorBootstrapPlan plan;
-    plan.mode = EditorBootstrapMode::Workspace;
-    plan.workspaceCandidate = EditorWorkspaceLaunchCandidate{
+    BootstrapPlan plan;
+    plan.mode = BootstrapMode::Workspace;
+    plan.workspaceCandidate = WorkspaceLaunchCandidate{
         .projectPath = *desc.projectPath,
         .expectedProjectId = std::nullopt,
         .projectManagerOrigin = std::nullopt,
-        .startupLaunchSource = EditorStartupLaunchSource::CommandLine,
+        .startupLaunchSource = StartupLaunchSource::CommandLine,
     };
-    return Result<EditorBootstrapPlan>::Ok(std::move(plan));
+    return Result<BootstrapPlan>::Ok(std::move(plan));
 }
 
 namespace detail {
@@ -304,8 +304,8 @@ FinalizePendingStartupAbort(const std::shared_ptr<app::StartupTransaction>& tran
     return Result<bool>::Ok(true);
 }
 
-auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
-                                   const EditorBootstrapOperations& operations) -> Result<void> {
+auto RunBootstrapCoordinator(const BootstrapDesc& desc,
+                                   const BootstrapOperations& operations) -> Result<void> {
     if (!operations.runProjectManager || !operations.runEditor ||
         !operations.createStartupSession) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -313,7 +313,7 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
                                  duct::ErrorSubsystem::Editor);
     }
 
-    auto planResult = ResolveEditorBootstrap(desc);
+    auto planResult = ResolveBootstrap(desc);
     if (planResult.IsErr()) {
         return Result<void>::Err(std::move(planResult).TakeError());
     }
@@ -322,11 +322,11 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
     bool initialManagerLaunch = true;
     while (true) {
         switch (plan.mode) {
-        case EditorBootstrapMode::ProjectManager: {
+        case BootstrapMode::ProjectManager: {
             const bool visualPreview = initialManagerLaunch && desc.pmVisualPreview &&
-                                       desc.buildKind != EditorBuildKind::Release;
+                                       desc.buildKind != BuildKind::Release;
             initialManagerLaunch = false;
-            auto managerResult = operations.runProjectManager(EditorProjectManagerLaunchDesc{
+            auto managerResult = operations.runProjectManager(ProjectManagerLaunchDesc{
                 .startupError = std::move(plan.managerStartupError),
                 .workspaceRecovery = std::move(plan.managerWorkspaceRecovery),
                 .engineResourceRoot = desc.engineResourceRoot,
@@ -344,22 +344,22 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
                 return Result<void>::Ok();
             }
 
-            Result<EditorBootstrapPlan> handoffPlan = [&]() {
+            Result<BootstrapPlan> handoffPlan = [&]() {
                 if (const auto* request =
                         std::get_if<ProjectManagerWorkspaceLaunchRequest>(&outcome)) {
                     return ResolveWorkspaceHandoff(*request);
                 }
                 auto selectedProject =
                     std::move(std::get<ProjectManagerOpenWorkspace>(outcome).projectPath);
-                EditorBootstrapPlan workspacePlan;
-                workspacePlan.mode = EditorBootstrapMode::Workspace;
-                workspacePlan.workspaceCandidate = EditorWorkspaceLaunchCandidate{
+                BootstrapPlan workspacePlan;
+                workspacePlan.mode = BootstrapMode::Workspace;
+                workspacePlan.workspaceCandidate = WorkspaceLaunchCandidate{
                     .projectPath = std::move(selectedProject),
                     .expectedProjectId = std::nullopt,
                     .projectManagerOrigin = std::nullopt,
-                    .startupLaunchSource = EditorStartupLaunchSource::ProjectManager,
+                    .startupLaunchSource = StartupLaunchSource::ProjectManager,
                 };
-                return Result<EditorBootstrapPlan>::Ok(std::move(workspacePlan));
+                return Result<BootstrapPlan>::Ok(std::move(workspacePlan));
             }();
             if (handoffPlan.IsErr()) {
                 return Result<void>::Err(std::move(handoffPlan).TakeError());
@@ -367,13 +367,13 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
             plan = std::move(handoffPlan).Unwrap();
             break;
         }
-        case EditorBootstrapMode::Workspace: {
+        case BootstrapMode::Workspace: {
             if (!plan.workspaceCandidate.has_value()) {
                 return Result<void>::Err(ErrorCode::InvalidData,
                                          "Workspace bootstrap requires a launch candidate",
                                          duct::ErrorSubsystem::Editor);
             }
-            auto startupPlan = BuildEditorProductStartupPlan();
+            auto startupPlan = BuildProductStartupPlan();
             if (startupPlan.IsErr()) {
                 return Result<void>::Err(std::move(startupPlan).TakeError());
             }
@@ -395,7 +395,7 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
                 return Result<void>::Ok();
             }
 
-            const std::array bootstrapSegment{EditorBootstrapValidationGate()};
+            const std::array bootstrapSegment{BootstrapValidationGate()};
             auto bootstrapWriterResult = startupTransaction->CreateGateWriter(bootstrapSegment);
             if (bootstrapWriterResult.IsErr()) {
                 cancelled = FinalizePendingStartupAbort(
@@ -410,7 +410,7 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
                 return Result<void>::Err(std::move(bootstrapWriterResult).TakeError());
             }
             auto bootstrapWriter = std::move(bootstrapWriterResult).Unwrap();
-            auto beginValidation = bootstrapWriter.BeginGate(EditorBootstrapValidationGate().id);
+            auto beginValidation = bootstrapWriter.BeginGate(BootstrapValidationGate().id);
             if (beginValidation.IsErr()) {
                 cancelled = FinalizePendingStartupAbort(
                     startupTransaction, "user requested exit during workspace validation");
@@ -447,7 +447,7 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
                 LogStartupPresentationDiagnostics(startupSession);
                 auto failurePlan =
                     BuildWorkspaceFailurePlan(*plan.workspaceCandidate, std::move(failure),
-                                              &EditorBootstrapValidationGate().id);
+                                              &BootstrapValidationGate().id);
                 if (failurePlan.IsErr()) {
                     return Result<void>::Err(std::move(failurePlan).TakeError());
                 }
@@ -468,7 +468,7 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
                 LogStartupPresentationDiagnostics(startupSession);
                 auto failurePlan =
                     BuildWorkspaceFailurePlan(*plan.workspaceCandidate, std::move(failure),
-                                              &EditorBootstrapValidationGate().id);
+                                              &BootstrapValidationGate().id);
                 if (failurePlan.IsErr()) {
                     return Result<void>::Err(std::move(failurePlan).TakeError());
                 }
@@ -489,7 +489,7 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
                 return Result<void>::Err(std::move(validationComplete).TakeError());
             }
             LogStartupPresentationDiagnostics(startupSession);
-            auto runResult = operations.runEditor(EditorLaunchDesc{
+            auto runResult = operations.runEditor(WorkspaceLaunchDesc{
                 .projectPath = std::move(workspace.projectPath),
                 .expectedProjectId = workspace.projectId,
                 .engineResourceRoot = desc.engineResourceRoot,
@@ -503,7 +503,7 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
                 return Result<void>::Err(std::move(runResult).TakeError());
             }
             auto outcome = std::move(runResult).Unwrap();
-            if (std::holds_alternative<EditorWorkspaceUserExit>(outcome)) {
+            if (std::holds_alternative<WorkspaceUserExit>(outcome)) {
                 cancelled = FinalizePendingStartupAbort(
                     startupTransaction, "user requested exit before workspace startup completed");
                 if (cancelled.IsErr()) {
@@ -513,7 +513,7 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
                 return Result<void>::Ok();
             }
 
-            auto startupFailure = std::move(std::get<EditorWorkspaceStartupFailed>(outcome));
+            auto startupFailure = std::move(std::get<WorkspaceStartupFailed>(outcome));
             cancelled = FinalizePendingStartupAbort(
                 startupTransaction, "user requested exit before workspace startup completed");
             if (cancelled.IsErr()) {
@@ -556,8 +556,8 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
 
 } // namespace detail
 
-auto RunEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<void> {
-    auto resourceRoot = ResolveEditorProductResourceRoot(desc.engineResourceRoot);
+auto RunBootstrap(const BootstrapDesc& desc) -> Result<void> {
+    auto resourceRoot = ResolveProductResourceRoot(desc.engineResourceRoot);
     if (resourceRoot.IsErr()) {
         return Result<void>::Err(std::move(resourceRoot).TakeError());
     }
@@ -565,43 +565,43 @@ auto RunEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<void> {
     resolvedDesc.engineResourceRoot = std::move(resourceRoot).Unwrap();
     const std::filesystem::path startupResourceRoot = *resolvedDesc.engineResourceRoot;
 
-    EditorSettingsSession settingsSession;
+    SettingsSession settingsSession;
     DUCT_TRY_ASSIGN(auto settingsReport, settingsSession.Load());
     switch (settingsReport.status) {
-    case EditorSettingsLoadStatus::Loaded:
+    case SettingsLoadStatus::Loaded:
         break;
-    case EditorSettingsLoadStatus::DefaultsNoPath:
+    case SettingsLoadStatus::DefaultsNoPath:
         DUCT_LOG_INFO(kLogCategory, "No editor settings path: %s", settingsReport.message.c_str());
         break;
-    case EditorSettingsLoadStatus::DefaultsLoadFailed:
+    case SettingsLoadStatus::DefaultsLoadFailed:
         DUCT_LOG_WARN(kLogCategory, "Editor settings load failed; using defaults: %s",
                       settingsReport.message.c_str());
         break;
     }
 
-    auto run = detail::RunEditorBootstrapCoordinator(
+    auto run = detail::RunBootstrapCoordinator(
         resolvedDesc,
-        detail::EditorBootstrapOperations{
+        detail::BootstrapOperations{
             .runProjectManager =
-                [&settingsSession](const EditorProjectManagerLaunchDesc& launchDesc) {
+                [&settingsSession](const ProjectManagerLaunchDesc& launchDesc) {
                     auto resolved = launchDesc;
                     resolved.settings = &settingsSession;
                     return RunProjectManager(resolved);
                 },
             .runEditor =
-                [&settingsSession](const EditorLaunchDesc& launchDesc) {
+                [&settingsSession](const WorkspaceLaunchDesc& launchDesc) {
                     auto resolved = launchDesc;
                     resolved.settings = &settingsSession;
                     return RunEditor(resolved);
                 },
             .createStartupSession =
                 [startupResourceRoot](std::vector<app::StartupGateSpec> productPlan,
-                                      EditorStartupLaunchSource launchSource) {
-                    auto visualSpec = BuildEditorStartupVisualSpec(startupResourceRoot);
+                                      StartupLaunchSource launchSource) {
+                    auto visualSpec = BuildStartupVisualSpec(startupResourceRoot);
                     if (visualSpec.IsErr()) {
-                        return Result<EditorStartupSession>::Err(std::move(visualSpec).TakeError());
+                        return Result<StartupSession>::Err(std::move(visualSpec).TakeError());
                     }
-                    return EditorStartupSession::Create(
+                    return StartupSession::Create(
                         std::move(productPlan), std::move(visualSpec).Unwrap(), launchSource);
                 },
         });

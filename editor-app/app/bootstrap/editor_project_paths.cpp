@@ -111,7 +111,7 @@ auto ResolveEditorDefaultScenePath(const app::EngineContext& engine, std::string
 
 } // namespace
 
-auto ResolveEditorDefaultSceneSavePath(const app::EngineContext& engine)
+auto ResolveDefaultSceneSavePath(const app::EngineContext& engine)
     -> Result<std::filesystem::path> {
     auto resolved = ResolveEditorDefaultScenePath(engine, "save");
     if (resolved.IsErr()) {
@@ -120,18 +120,18 @@ auto ResolveEditorDefaultSceneSavePath(const app::EngineContext& engine)
     return Result<std::filesystem::path>::Ok(std::move(resolved).Unwrap().physicalPath);
 }
 
-auto ResolveEditorDefaultSceneLoadPath(const app::EngineContext& engine)
-    -> Result<EditorDefaultSceneLoadPath> {
+auto ResolveDefaultSceneLoadPath(const app::EngineContext& engine)
+    -> Result<DefaultSceneLoadPath> {
     auto resolved = ResolveEditorDefaultScenePath(engine, "load");
     if (resolved.IsErr()) {
-        return Result<EditorDefaultSceneLoadPath>::Err(std::move(resolved).TakeError());
+        return Result<DefaultSceneLoadPath>::Err(std::move(resolved).TakeError());
     }
     auto value = std::move(resolved).Unwrap();
-    return Result<EditorDefaultSceneLoadPath>::Ok(EditorDefaultSceneLoadPath{
+    return Result<DefaultSceneLoadPath>::Ok(DefaultSceneLoadPath{
         .path = std::move(value.physicalPath), .exists = engine.vfs->Exists(value.virtualPath)});
 }
 
-auto ResolveEditorSettingsPath() -> Result<std::filesystem::path> {
+auto ResolveSettingsPath() -> Result<std::filesystem::path> {
     auto base = ResolveUserConfigBase();
     if (base.IsErr()) {
         return Result<std::filesystem::path>::Err(std::move(base).TakeError());
@@ -141,7 +141,7 @@ auto ResolveEditorSettingsPath() -> Result<std::filesystem::path> {
                                              "editor_settings.toml");
 }
 
-auto ResolveEditorGlobalWorkspacePath() -> Result<std::filesystem::path> {
+auto ResolveGlobalWorkspacePath() -> Result<std::filesystem::path> {
     auto base = ResolveUserConfigBase();
     if (base.IsErr()) {
         return Result<std::filesystem::path>::Err(std::move(base).TakeError());
@@ -150,7 +150,7 @@ auto ResolveEditorGlobalWorkspacePath() -> Result<std::filesystem::path> {
                                              "editor_workspace.json");
 }
 
-auto ResolveEditorRecentProjectsPath() -> Result<std::filesystem::path> {
+auto ResolveRecentProjectsPath() -> Result<std::filesystem::path> {
     auto base = ResolveUserConfigBase();
     if (base.IsErr()) {
         return Result<std::filesystem::path>::Err(std::move(base).TakeError());
@@ -159,7 +159,7 @@ auto ResolveEditorRecentProjectsPath() -> Result<std::filesystem::path> {
                                              "recent_projects.toml");
 }
 
-auto ResolveEditorUserProjectConfigDir(core::ProjectId projectId) -> Result<std::filesystem::path> {
+auto ResolveUserProjectConfigDir(core::ProjectId projectId) -> Result<std::filesystem::path> {
     if (projectId.IsNull()) {
         return Result<std::filesystem::path>::Err(
             ErrorCode::InvalidData, "Cannot resolve project editor config dir for null ProjectId",
@@ -173,9 +173,9 @@ auto ResolveEditorUserProjectConfigDir(core::ProjectId projectId) -> Result<std:
                                              "projects" / core::FormatGuid(projectId));
 }
 
-auto ResolveEditorUserProjectWorkspacePath(core::ProjectId projectId)
+auto ResolveUserProjectWorkspacePath(core::ProjectId projectId)
     -> Result<std::filesystem::path> {
-    auto projectDir = ResolveEditorUserProjectConfigDir(projectId);
+    auto projectDir = ResolveUserProjectConfigDir(projectId);
     if (projectDir.IsErr()) {
         return Result<std::filesystem::path>::Err(std::move(projectDir).TakeError());
     }

@@ -11,13 +11,13 @@
 
 namespace duct::editor {
 
-class EditorOutputLogStore;
+class OutputLogStore;
 
-inline constexpr std::string_view kEditorOutputAllChannelsId = "output:/all";
+inline constexpr std::string_view kOutputAllChannelsId = "output:/all";
 
-struct EditorOutputLogUiState {
-    std::string activeChannelId{std::string(kEditorOutputAllChannelsId)};
-    std::optional<EditorOutputLogSeverity> severity{};
+struct OutputLogUiState {
+    std::string activeChannelId{std::string(kOutputAllChannelsId)};
+    std::optional<OutputLogSeverity> severity{};
     std::string search{};
     std::optional<std::uint64_t> expandedEntrySequence{};
     std::optional<std::uint64_t> openedEntrySequence{};
@@ -28,41 +28,41 @@ struct EditorOutputLogUiState {
     bool autoScroll = true;
 };
 
-class EditorOutputLogProjection final {
+class OutputLogProjection final {
   public:
-    EditorOutputLogProjection() = default;
-    EditorOutputLogProjection(const EditorOutputLogProjection&) = delete;
-    auto operator=(const EditorOutputLogProjection&) -> EditorOutputLogProjection& = delete;
-    EditorOutputLogProjection(EditorOutputLogProjection&&) = delete;
-    auto operator=(EditorOutputLogProjection&&) -> EditorOutputLogProjection& = delete;
+    OutputLogProjection() = default;
+    OutputLogProjection(const OutputLogProjection&) = delete;
+    auto operator=(const OutputLogProjection&) -> OutputLogProjection& = delete;
+    OutputLogProjection(OutputLogProjection&&) = delete;
+    auto operator=(OutputLogProjection&&) -> OutputLogProjection& = delete;
 
-    [[nodiscard]] auto Model() const noexcept -> const EditorOutputLogModel&;
+    [[nodiscard]] auto Model() const noexcept -> const OutputLogModel&;
     [[nodiscard]] auto LatestSequence() const noexcept -> std::uint64_t;
     [[nodiscard]] auto HasChannel(std::string_view stableId) const noexcept -> bool;
     [[nodiscard]] auto ResolveEntry(std::string_view stableId) const -> Result<std::uint64_t>;
     [[nodiscard]] auto EntryAction(std::uint64_t sequence) const
-        -> Result<EditorOutputLogEntryAction>;
+        -> Result<OutputLogEntryAction>;
 
   private:
-    friend class EditorOutputLogStore;
+    friend class OutputLogStore;
 
-    std::vector<EditorOutputLogChannelModel> channels_{};
-    std::vector<EditorOutputLogEntryModel> entries_{};
+    std::vector<OutputLogChannelModel> channels_{};
+    std::vector<OutputLogEntryModel> entries_{};
     std::string activeChannelId_{};
-    std::optional<EditorOutputLogSeverity> severity_{};
+    std::optional<OutputLogSeverity> severity_{};
     std::string search_{};
     std::string expandedEntryId_{};
     std::string openedEntryId_{};
-    EditorOutputLogCounts counts_{};
+    OutputLogCounts counts_{};
     std::uint64_t latestSequence_ = 0;
     float scroll_ = 0.0F;
     bool paused_ = false;
     bool autoScroll_ = true;
     bool cleared_ = false;
-    EditorOutputLogModel model_{};
+    OutputLogModel model_{};
 };
 
-[[nodiscard]] auto ValidateEditorOutputLogUiState(const EditorOutputLogUiState& state)
+[[nodiscard]] auto ValidateOutputLogUiState(const OutputLogUiState& state)
     -> Result<void>;
 
 } // namespace duct::editor

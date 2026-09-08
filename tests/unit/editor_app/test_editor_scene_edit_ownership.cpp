@@ -25,23 +25,23 @@
 namespace duct::editor {
 namespace {
 
-class FakeCommandContext final : public editor_framework::IEditorCommandContext {
+class FakeCommandContext final : public editor_framework::ICommandContext {
   public:
     [[nodiscard]] auto DocumentType() const noexcept
-        -> editor_framework::EditorDocumentType override {
-        return editor_framework::EditorDocumentType::Scene;
+        -> editor_framework::DocumentType override {
+        return editor_framework::DocumentType::Scene;
     }
 };
 
-class FakeDocument final : public editor_framework::IEditorDocument {
+class FakeDocument final : public editor_framework::IDocument {
   public:
-    [[nodiscard]] auto Id() const noexcept -> editor_framework::EditorDocumentId override {
-        return editor_framework::EditorDocumentId::FromTransient(
-            editor_framework::EditorDocumentType::Scene, 1);
+    [[nodiscard]] auto Id() const noexcept -> editor_framework::DocumentId override {
+        return editor_framework::DocumentId::FromTransient(
+            editor_framework::DocumentType::Scene, 1);
     }
 
-    [[nodiscard]] auto Type() const noexcept -> editor_framework::EditorDocumentType override {
-        return editor_framework::EditorDocumentType::Scene;
+    [[nodiscard]] auto Type() const noexcept -> editor_framework::DocumentType override {
+        return editor_framework::DocumentType::Scene;
     }
 
     [[nodiscard]] auto DisplayName() const noexcept -> std::string_view override { return "Fake"; }
@@ -55,27 +55,27 @@ class FakeDocument final : public editor_framework::IEditorDocument {
 
     [[nodiscard]] auto IsDirty() const noexcept -> bool override { return false; }
 
-    [[nodiscard]] auto CommandStack() noexcept -> editor_framework::EditorCommandStack& override {
+    [[nodiscard]] auto CommandStack() noexcept -> editor_framework::CommandStack& override {
         return commandStack_;
     }
 
     [[nodiscard]] auto CommandContext() noexcept
-        -> editor_framework::IEditorCommandContext& override {
+        -> editor_framework::ICommandContext& override {
         return context_;
     }
 
   private:
-    editor_framework::EditorCommandStack commandStack_{};
+    editor_framework::CommandStack commandStack_{};
     FakeCommandContext context_{};
 };
 
 struct OwnershipHarness {
     editor_framework::EditContext editContext{};
-    EditorSceneInteractionSession interaction{};
-    EditorSelectionController selection{};
-    EditorSceneEditCoordinator coordinator{editContext, interaction, selection};
+    SceneInteractionSession interaction{};
+    SelectionController selection{};
+    SceneEditCoordinator coordinator{editContext, interaction, selection};
     FakeDocument document{};
-    EditorToolManager tools{};
+    ToolManager tools{};
 
     OwnershipHarness() {
         coordinator.SetToolManager(&tools);
@@ -96,8 +96,8 @@ struct OwnershipHarness {
 [[nodiscard]] auto MakeGizmoObservation(core::SceneEntityId entityId,
                                         const scene::Transform& source,
                                         const scene::Transform& candidate, bool usingGizmo,
-                                        bool changed) -> EditorGizmoObservation {
-    EditorGizmoObservation observation;
+                                        bool changed) -> GizmoObservation {
+    GizmoObservation observation;
     observation.entityId = entityId;
     observation.source = source;
     observation.candidate = candidate;
@@ -121,22 +121,22 @@ TEST(EditorSceneEditOwnership, HierarchySelectionWritesOnlyThroughTheController)
     harness.editContext.sceneWorld = &sceneWorld;
     ASSERT_TRUE(harness.coordinator.BeginFrame().IsOk());
     ASSERT_TRUE(harness.coordinator
-                    .RequestSelection(EditorSelectionRequest{
-                        .source = EditorSelectionSource::Hierarchy, .target = id})
+                    .RequestSelection(SelectionRequest{
+                        .source = SelectionSource::Hierarchy, .target = id})
                     .IsOk());
     ASSERT_TRUE(harness.editContext.selection.primary.has_value());
     EXPECT_EQ(*harness.editContext.selection.primary, entity);
     EXPECT_EQ(harness.coordinator.SelectionGeneration(), 2U);
 
     ASSERT_TRUE(harness.coordinator
-                    .RequestSelection(EditorSelectionRequest{
-                        .source = EditorSelectionSource::Hierarchy, .target = id})
+                    .RequestSelection(SelectionRequest{
+                        .source = SelectionSource::Hierarchy, .target = id})
                     .IsOk());
     EXPECT_EQ(harness.coordinator.SelectionGeneration(), 2U);
 
     ASSERT_TRUE(
         harness.coordinator
-            .RequestSelection(EditorSelectionRequest{.source = EditorSelectionSource::Hierarchy})
+            .RequestSelection(SelectionRequest{.source = SelectionSource::Hierarchy})
             .IsOk());
     EXPECT_FALSE(harness.editContext.selection.HasSelection());
     EXPECT_EQ(harness.coordinator.SelectionGeneration(), 3U);
@@ -149,7 +149,7 @@ TEST(EditorSceneEditOwnership, MissingTargetDoesNotLeaveAPartialSelection) {
     harness.editContext.sceneWorld = &sceneWorld;
     const auto missing = core::GenerateSceneEntityIdV4();
     const auto result = harness.coordinator.RequestSelection(
-        EditorSelectionRequest{.source = EditorSelectionSource::Viewport, .target = missing});
+        SelectionRequest{.source = SelectionSource::Viewport, .target = missing});
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), ErrorCode::EntityNotFound);
     EXPECT_FALSE(harness.editContext.selection.HasSelection());
@@ -175,7 +175,7 @@ TEST(EditorSceneEditOwnership, AbortFrameRestoresGizmoPreview) {
     EXPECT_TRUE(harness.coordinator.HasActiveInteraction());
     EXPECT_FLOAT_EQ(ReadTransform(sceneWorld, entity).position.x, 7.0F);
 
-    ASSERT_TRUE(harness.coordinator.AbortFrame(EditorInteractionCancelReason::FrameAborted).IsOk());
+    ASSERT_TRUE(harness.coordinator.AbortFrame(InteractionCancelReason::FrameAborted).IsOk());
     EXPECT_FALSE(harness.coordinator.HasActiveInteraction());
     EXPECT_FLOAT_EQ(ReadTransform(sceneWorld, entity).position.x, before.position.x);
 }
@@ -198,7 +198,7 @@ TEST(EditorSceneEditOwnership, CancelErrorStillReleasesGizmoSession) {
             .IsOk());
     ASSERT_TRUE(sceneWorld.DestroyEntity(entity).IsOk());
 
-    const auto cancelled = harness.coordinator.CancelActive(EditorInteractionCancelReason::Escape);
+    const auto cancelled = harness.coordinator.CancelActive(InteractionCancelReason::Escape);
     ASSERT_TRUE(cancelled.IsErr());
     EXPECT_FALSE(harness.coordinator.HasActiveInteraction());
 }
@@ -219,7 +219,7 @@ TEST(EditorSceneEditOwnership, RequestToolCancelsThenActivates) {
     ASSERT_TRUE(
         harness.coordinator.ObserveGizmo(MakeGizmoObservation(id, before, preview, true, true))
             .IsOk());
-    ASSERT_TRUE(harness.coordinator.RequestTool(EditorToolId::Move).IsOk());
+    ASSERT_TRUE(harness.coordinator.RequestTool(ToolId::Move).IsOk());
     EXPECT_FALSE(harness.coordinator.HasActiveInteraction());
     EXPECT_EQ(harness.tools.ActiveToolName(), "translate");
     EXPECT_FLOAT_EQ(ReadTransform(sceneWorld, entity).position.x, before.position.x);
@@ -227,7 +227,7 @@ TEST(EditorSceneEditOwnership, RequestToolCancelsThenActivates) {
 
 TEST(EditorSceneEditOwnership, RequestToolSameToolDoesNotCancelActiveGizmo) {
     OwnershipHarness harness;
-    ASSERT_TRUE(harness.coordinator.RequestTool(EditorToolId::Move).IsOk());
+    ASSERT_TRUE(harness.coordinator.RequestTool(ToolId::Move).IsOk());
 
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
@@ -240,7 +240,7 @@ TEST(EditorSceneEditOwnership, RequestToolSameToolDoesNotCancelActiveGizmo) {
     ASSERT_TRUE(
         harness.coordinator.ObserveGizmo(MakeGizmoObservation(id, before, before, true, false))
             .IsOk());
-    ASSERT_TRUE(harness.coordinator.RequestTool(EditorToolId::Move).IsOk());
+    ASSERT_TRUE(harness.coordinator.RequestTool(ToolId::Move).IsOk());
     EXPECT_TRUE(harness.coordinator.HasActiveInteraction());
     EXPECT_EQ(harness.tools.ActiveToolName(), "translate");
 }
@@ -250,7 +250,7 @@ TEST(EditorSceneEditOwnership, DocumentLifecycleClearBumpsSelectionGeneration) {
     const auto generation = harness.coordinator.SelectionGeneration();
     ASSERT_TRUE(harness.coordinator
                     .RequestSelection(
-                        EditorSelectionRequest{.source = EditorSelectionSource::DocumentLifecycle})
+                        SelectionRequest{.source = SelectionSource::DocumentLifecycle})
                     .IsOk());
     EXPECT_FALSE(harness.editContext.selection.HasSelection());
     EXPECT_EQ(harness.coordinator.SelectionGeneration(), generation + 1U);

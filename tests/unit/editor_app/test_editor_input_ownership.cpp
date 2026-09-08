@@ -19,7 +19,7 @@ using namespace duct;
 using namespace duct::editor;
 using namespace duct::editor_framework;
 
-[[nodiscard]] auto Contains(std::span<const EditorInputContext> contexts, EditorInputContext value)
+[[nodiscard]] auto Contains(std::span<const InputContext> contexts, InputContext value)
     -> bool {
     for (const auto context : contexts) {
         if (context == value) {
@@ -30,43 +30,43 @@ using namespace duct::editor_framework;
 }
 
 TEST(EditorInputOwnership, CaptureExcludesToolShortcutContext) {
-    const auto contexts = ActiveEditorInputContexts({.navigationCaptured = true});
-    EXPECT_TRUE(Contains(contexts, EditorInputContext::Viewport));
-    EXPECT_FALSE(Contains(contexts, EditorInputContext::Global));
-    EXPECT_FALSE(Contains(contexts, EditorInputContext::Gizmo));
-    EXPECT_FALSE(Contains(contexts, EditorInputContext::Panel));
+    const auto contexts = ActiveInputContexts({.navigationCaptured = true});
+    EXPECT_TRUE(Contains(contexts, InputContext::Viewport));
+    EXPECT_FALSE(Contains(contexts, InputContext::Global));
+    EXPECT_FALSE(Contains(contexts, InputContext::Gizmo));
+    EXPECT_FALSE(Contains(contexts, InputContext::Panel));
 }
 
 TEST(EditorInputOwnership, IdleIncludesWorkspaceNotGizmo) {
-    const auto contexts = ActiveEditorInputContexts({});
-    EXPECT_TRUE(Contains(contexts, EditorInputContext::Panel));
-    EXPECT_TRUE(Contains(contexts, EditorInputContext::Workspace));
-    EXPECT_TRUE(Contains(contexts, EditorInputContext::Global));
-    EXPECT_FALSE(Contains(contexts, EditorInputContext::Gizmo));
-    EXPECT_FALSE(Contains(contexts, EditorInputContext::Viewport));
+    const auto contexts = ActiveInputContexts({});
+    EXPECT_TRUE(Contains(contexts, InputContext::Panel));
+    EXPECT_TRUE(Contains(contexts, InputContext::Workspace));
+    EXPECT_TRUE(Contains(contexts, InputContext::Global));
+    EXPECT_FALSE(Contains(contexts, InputContext::Gizmo));
+    EXPECT_FALSE(Contains(contexts, InputContext::Viewport));
 }
 
 TEST(EditorInputOwnership, TextAndModalExcludeWorkspaceTools) {
-    EXPECT_FALSE(Contains(ActiveEditorInputContexts({.textInputActive = true}),
-                          EditorInputContext::Workspace));
-    EXPECT_FALSE(Contains(ActiveEditorInputContexts({}), EditorInputContext::Gizmo));
+    EXPECT_FALSE(Contains(ActiveInputContexts({.textInputActive = true}),
+                          InputContext::Workspace));
+    EXPECT_FALSE(Contains(ActiveInputContexts({}), InputContext::Gizmo));
     EXPECT_FALSE(
-        Contains(ActiveEditorInputContexts({.navigationCaptured = true, .modalOpen = true}),
-                 EditorInputContext::Viewport));
+        Contains(ActiveInputContexts({.navigationCaptured = true, .modalOpen = true}),
+                 InputContext::Viewport));
     EXPECT_FALSE(
-        Contains(ActiveEditorInputContexts({.navigationCaptured = true, .modalOpen = true}),
-                 EditorInputContext::Workspace));
+        Contains(ActiveInputContexts({.navigationCaptured = true, .modalOpen = true}),
+                 InputContext::Workspace));
 }
 
 TEST(EditorInputOwnership, PanePermissionActivatesGizmoOutsideNavigation) {
-    EXPECT_TRUE(ResolveEditorGizmoActivationAllowed({.paneAllowsActivation = true}));
-    EXPECT_FALSE(ResolveEditorGizmoActivationAllowed({.paneAllowsActivation = false}));
+    EXPECT_TRUE(ResolveGizmoActivationAllowed({.paneAllowsActivation = true}));
+    EXPECT_FALSE(ResolveGizmoActivationAllowed({.paneAllowsActivation = false}));
 }
 
 TEST(EditorInputOwnership, NavigationCaptureDeniesGizmoActivation) {
-    EXPECT_FALSE(ResolveEditorGizmoActivationAllowed(
+    EXPECT_FALSE(ResolveGizmoActivationAllowed(
         {.paneAllowsActivation = true, .navigationCaptured = true}));
-    EXPECT_FALSE(ResolveEditorGizmoActivationAllowed(
+    EXPECT_FALSE(ResolveGizmoActivationAllowed(
         {.paneAllowsActivation = false, .navigationCaptured = true}));
 }
 
@@ -85,16 +85,16 @@ void Feed(platform::Input& input, bool rmbDown, platform::KeyCode key) {
 }
 
 struct ActionProbe {
-    EditorActionRegistry actions;
-    EditorBindingRegistry bindings;
-    EditorInputSystem inputSystem;
-    EditorActionId select{};
-    EditorActionId translate{};
-    EditorActionId rotate{};
-    EditorActionId scale{};
-    EditorActionId forward{};
-    EditorActionId up{};
-    EditorActionId down{};
+    ActionRegistry actions;
+    BindingRegistry bindings;
+    InputSystem inputSystem;
+    ActionId select{};
+    ActionId translate{};
+    ActionId rotate{};
+    ActionId scale{};
+    ActionId forward{};
+    ActionId up{};
+    ActionId down{};
 
     ActionProbe() : bindings(actions), inputSystem(actions, bindings) {
         EXPECT_TRUE(RegisterBuiltinActionsAndBindings(actions, bindings).IsOk());
@@ -107,9 +107,9 @@ struct ActionProbe {
         down = actions.Find("duct.action.viewport.move_down").Unwrap();
     }
 
-    [[nodiscard]] auto Resolve(const platform::Input& input, const EditorInputOwnershipFacts& facts,
-                               bool hovered = true) -> std::vector<EditorActionState> {
-        const auto contexts = ActiveEditorInputContexts(facts);
+    [[nodiscard]] auto Resolve(const platform::Input& input, const InputOwnershipFacts& facts,
+                               bool hovered = true) -> std::vector<ActionState> {
+        const auto contexts = ActiveInputContexts(facts);
         auto resolved = inputSystem.ResolveFrame({
             .input = input,
             .activeContexts = contexts,
@@ -117,23 +117,23 @@ struct ActionProbe {
             .imguiWantsTextInput = facts.textInputActive,
         });
         EXPECT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
-        return resolved.IsOk() ? std::move(resolved).Unwrap() : std::vector<EditorActionState>{};
+        return resolved.IsOk() ? std::move(resolved).Unwrap() : std::vector<ActionState>{};
     }
 
-    [[nodiscard]] auto ResolveTrigger(platform::KeyCode key, const EditorInputOwnershipFacts& facts)
-        -> EditorTriggerEventResolution {
+    [[nodiscard]] auto ResolveTrigger(platform::KeyCode key, const InputOwnershipFacts& facts)
+        -> TriggerEventResolution {
         platform::Event event;
         event.type = platform::EventType::KeyDown;
         event.data.key.key = static_cast<std::int32_t>(key);
-        const auto contexts = ActiveEditorInputContexts(facts);
+        const auto contexts = ActiveInputContexts(facts);
         auto resolved =
             inputSystem.ResolveTriggerEvent({.event = event, .activeContexts = contexts});
         EXPECT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
-        return resolved.IsOk() ? resolved.Unwrap() : EditorTriggerEventResolution{};
+        return resolved.IsOk() ? resolved.Unwrap() : TriggerEventResolution{};
     }
 };
 
-[[nodiscard]] auto Held(const std::vector<EditorActionState>& states, EditorActionId id) -> bool {
+[[nodiscard]] auto Held(const std::vector<ActionState>& states, ActionId id) -> bool {
     for (const auto& state : states) {
         if (state.action == id && state.held) {
             return true;
@@ -144,7 +144,7 @@ struct ActionProbe {
 
 TEST(EditorInputOwnership, IdleSwitchesToolsWithoutNavigating) {
     ActionProbe probe;
-    const EditorInputOwnershipFacts idle{};
+    const InputOwnershipFacts idle{};
 
     EXPECT_EQ(probe.ResolveTrigger(platform::KeyCode::W, idle).pressedAction, probe.translate);
     EXPECT_EQ(probe.ResolveTrigger(platform::KeyCode::E, idle).pressedAction, probe.rotate);
@@ -154,7 +154,7 @@ TEST(EditorInputOwnership, IdleSwitchesToolsWithoutNavigating) {
 
 TEST(EditorInputOwnership, RmbCaptureNavigatesWithoutSwitchingTools) {
     ActionProbe probe;
-    const EditorInputOwnershipFacts captured{.navigationCaptured = true};
+    const InputOwnershipFacts captured{.navigationCaptured = true};
 
     platform::Input w;
     Feed(w, true, platform::KeyCode::W);

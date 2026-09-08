@@ -7,51 +7,51 @@
 
 namespace duct::dgui {
 
-enum class DguiAlign : std::uint8_t {
+enum class Align : std::uint8_t {
     Start,
     Center,
     End,
 };
 
-[[nodiscard]] auto IsFiniteRect(DguiRect rect) noexcept -> bool;
-[[nodiscard]] auto IsFiniteNonEmptyRect(DguiRect rect) noexcept -> bool;
-[[nodiscard]] auto InsetRect(DguiRect rect, float left, float top, float right,
-                             float bottom) noexcept -> DguiRect;
-[[nodiscard]] auto InsetRect(DguiRect rect, float horizontal, float vertical) noexcept -> DguiRect;
-[[nodiscard]] auto CenterInRect(DguiRect outer, DguiVec2 size) noexcept -> DguiRect;
-[[nodiscard]] auto AlignInRect(DguiRect outer, DguiVec2 size, DguiAlign horizontal,
-                               DguiAlign vertical) noexcept -> DguiRect;
+[[nodiscard]] auto IsFiniteRect(Rect rect) noexcept -> bool;
+[[nodiscard]] auto IsFiniteNonEmptyRect(Rect rect) noexcept -> bool;
+[[nodiscard]] auto InsetRect(Rect rect, float left, float top, float right,
+                             float bottom) noexcept -> Rect;
+[[nodiscard]] auto InsetRect(Rect rect, float horizontal, float vertical) noexcept -> Rect;
+[[nodiscard]] auto CenterInRect(Rect outer, Vec2 size) noexcept -> Rect;
+[[nodiscard]] auto AlignInRect(Rect outer, Vec2 size, Align horizontal,
+                               Align vertical) noexcept -> Rect;
 
-class DguiColumn final {
+class ColumnLayout final {
   public:
-    [[nodiscard]] auto Take(float height) -> Result<DguiRect>;
-    [[nodiscard]] auto Remaining() const noexcept -> DguiRect { return remaining_; }
+    [[nodiscard]] auto Take(float height) -> Result<Rect>;
+    [[nodiscard]] auto Remaining() const noexcept -> Rect { return remaining_; }
 
   private:
-    explicit DguiColumn(DguiRect remaining) noexcept : remaining_(remaining) {}
+    explicit ColumnLayout(Rect remaining) noexcept : remaining_(remaining) {}
 
-    DguiRect remaining_{};
+    Rect remaining_{};
 
-    friend auto Column(DguiRect rect) -> Result<DguiColumn>;
+    friend auto Column(Rect rect) -> Result<ColumnLayout>;
 };
 
-[[nodiscard]] auto Column(DguiRect rect) -> Result<DguiColumn>;
+[[nodiscard]] auto Column(Rect rect) -> Result<ColumnLayout>;
 
-struct DguiSplit3Desc {
-    DguiRect rect{};
+struct Split3Desc {
+    Rect rect{};
     float leftWidth = 0.0F;
     float rightWidth = 0.0F;
     float gap = 0.0F;
 };
 
-struct DguiSplit3 {
-    DguiRect left{};
-    DguiRect center{};
-    DguiRect right{};
+struct Split3Layout {
+    Rect left{};
+    Rect center{};
+    Rect right{};
 };
 
-struct DguiRowColumnsDesc {
-    DguiRect rect{};
+struct RowColumnsDesc {
+    Rect rect{};
     float iconWidth = 56.0F;
     float versionWidth = 110.0F;
     float statusWidth = 150.0F;
@@ -59,22 +59,22 @@ struct DguiRowColumnsDesc {
     float gap = 12.0F;
 };
 
-struct DguiRowColumns {
-    DguiRect icon{};
-    DguiRect main{};
-    DguiRect version{};
-    DguiRect status{};
-    DguiRect chevron{};
+struct RowColumnsLayout {
+    Rect icon{};
+    Rect main{};
+    Rect version{};
+    Rect status{};
+    Rect chevron{};
 };
 
 [[nodiscard]] auto SnapToPixel(float value) noexcept -> float;
-[[nodiscard]] auto SnapRectToPixelGrid(DguiRect rect) noexcept -> DguiRect;
+[[nodiscard]] auto SnapRectToPixelGrid(Rect rect) noexcept -> Rect;
 [[nodiscard]] auto SnapToFramebufferPixel(float value, float framebufferScale) noexcept -> float;
-[[nodiscard]] auto SnapToFramebufferPixelGrid(DguiVec2 value, float framebufferScale) noexcept
-    -> DguiVec2;
-[[nodiscard]] auto SnapRectToFramebufferPixelGrid(DguiRect rect, float framebufferScale) noexcept
-    -> DguiRect;
-[[nodiscard]] auto Split3(const DguiSplit3Desc& desc) -> Result<DguiSplit3>;
-[[nodiscard]] auto RowColumns(const DguiRowColumnsDesc& desc) -> Result<DguiRowColumns>;
+[[nodiscard]] auto SnapToFramebufferPixelGrid(Vec2 value, float framebufferScale) noexcept
+    -> Vec2;
+[[nodiscard]] auto SnapRectToFramebufferPixelGrid(Rect rect, float framebufferScale) noexcept
+    -> Rect;
+[[nodiscard]] auto Split3(const Split3Desc& desc) -> Result<Split3Layout>;
+[[nodiscard]] auto RowColumns(const RowColumnsDesc& desc) -> Result<RowColumnsLayout>;
 
 } // namespace duct::dgui

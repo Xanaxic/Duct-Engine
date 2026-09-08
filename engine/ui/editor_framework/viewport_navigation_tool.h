@@ -9,15 +9,15 @@
 //   RMB + Mouse wheel            → geometric speed adjust (writes back to tuning)
 //   RMB up                       → exit navigation mode
 //
-// ImGui text-capture active → EditorInputSystem already suppresses non-TextEditing
+// ImGui text-capture active → InputSystem already suppresses non-TextEditing
 // actions, so navigation naturally stops.
 //
 // The tool does NOT own the camera state or tuning; it mutates them in-place.
-// Callers own the EditorViewportCameraTuning and must persist it after each
-// frame via SaveEditorSettingsAtomic when IsSpeedDirty() returns true.
+// Callers own the ViewportCameraTuning and must persist it after each
+// frame via SaveSettingsAtomic when IsSpeedDirty() returns true.
 //
 // Pre-resolved action IDs are passed in ViewportNavIds at startup (resolved via
-// EditorActionRegistry::Find). This avoids a registry dependency in Tick().
+// ActionRegistry::Find). This avoids a registry dependency in Tick().
 
 #include "engine/core/error/result.h"
 #include "engine/ui/editor_framework/editor_action_registry.h"
@@ -27,28 +27,28 @@
 
 namespace duct::editor_framework {
 
-struct EditorActionState;
+struct ActionState;
 
 /// Pre-resolved action IDs for viewport navigation.
-/// Fill these once at startup via EditorActionRegistry::Find.
+/// Fill these once at startup via ActionRegistry::Find.
 struct ViewportNavIds {
-    EditorActionId navigate{};
-    EditorActionId moveForward{};
-    EditorActionId moveBackward{};
-    EditorActionId moveLeft{};
-    EditorActionId moveRight{};
-    EditorActionId moveUp{};
-    EditorActionId moveDown{};
-    EditorActionId speedBoost{};
-    EditorActionId adjustSpeed{};
+    ActionId navigate{};
+    ActionId moveForward{};
+    ActionId moveBackward{};
+    ActionId moveLeft{};
+    ActionId moveRight{};
+    ActionId moveUp{};
+    ActionId moveDown{};
+    ActionId speedBoost{};
+    ActionId adjustSpeed{};
 };
 
 /// Per-frame navigation descriptor.
 struct ViewportNavFrameDesc {
     /// Pre-resolved action IDs (from ResolveViewportNavIds).
     const ViewportNavIds* ids = nullptr;
-    /// Resolved action states from EditorInputSystem::ResolveFrame().
-    std::span<const EditorActionState> actionStates;
+    /// Resolved action states from InputSystem::ResolveFrame().
+    std::span<const ActionState> actionStates;
     /// Raw mouse delta in screen pixels (from platform::Input::GetMouseDelta).
     float mouseDeltaX = 0.0F;
     float mouseDeltaY = 0.0F;
@@ -72,11 +72,11 @@ class ViewportNavigationTool {
 
     /// Apply one frame of navigation input.
     /// Mutates camera and tuning in-place. Safe to call every frame.
-    void Tick(const ViewportNavFrameDesc& desc, duct::editor::EditorViewportCameraState& camera,
-              duct::editor::EditorViewportCameraTuning& tuning) noexcept;
+    void Tick(const ViewportNavFrameDesc& desc, duct::editor::ViewportCameraState& camera,
+              duct::editor::ViewportCameraTuning& tuning) noexcept;
 
     /// True when moveSpeed was adjusted this frame (wheel input).
-    /// Caller should persist tuning via SaveEditorSettingsAtomic.
+    /// Caller should persist tuning via SaveSettingsAtomic.
     [[nodiscard]] bool IsSpeedDirty() const noexcept { return speedDirty_; }
 
     /// True while RMB is held and navigation mode is active.
@@ -92,7 +92,7 @@ class ViewportNavigationTool {
 
 /// Resolve ViewportNavIds from a registry.
 /// Missing action names return Err so startup cannot silently disable navigation.
-[[nodiscard]] auto ResolveViewportNavIds(const EditorActionRegistry& registry)
+[[nodiscard]] auto ResolveViewportNavIds(const ActionRegistry& registry)
     -> Result<ViewportNavIds>;
 
 } // namespace duct::editor_framework

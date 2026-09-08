@@ -8,19 +8,19 @@
 
 namespace duct::editor {
 
-struct EditorWorkspaceDockCandidate {
-    EditorWorkspaceAcceptedState accepted;
-    EditorWorkspaceGeometry geometry;
-    EditorWorkspaceNodeId incomingGroup;
+struct WorkspaceDockCandidate {
+    WorkspaceAcceptedState accepted;
+    WorkspaceGeometry geometry;
+    WorkspaceNodeId incomingGroup;
 };
 
-using EditorWorkspaceDockCandidateOutcome =
-    std::variant<EditorWorkspaceDockCandidate, EditorWorkspaceCandidateUnavailable>;
+using WorkspaceDockCandidateOutcome =
+    std::variant<WorkspaceDockCandidate, WorkspaceCandidateUnavailable>;
 
 [[nodiscard]] auto SolveWorkspaceDockCandidate(
-    EditorWorkspaceAcceptedState candidate, const FrozenEditorPaneRegistry& paneRegistry,
-    const EditorWorkspaceGeometry& currentGeometry, const EditorPaneStableKey& anchorPane,
-    bool alignSideColumn = false, const EditorWorkspaceEqualPaneSplit* equalSplit = nullptr)
-    -> Result<EditorWorkspaceDockCandidateOutcome>;
+    WorkspaceAcceptedState candidate, const FrozenPaneRegistry& paneRegistry,
+    const WorkspaceGeometry& currentGeometry, const PaneStableKey& anchorPane,
+    bool alignSideColumn = false, const WorkspaceEqualPaneSplit* equalSplit = nullptr)
+    -> Result<WorkspaceDockCandidateOutcome>;
 
 } // namespace duct::editor

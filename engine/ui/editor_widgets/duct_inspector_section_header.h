@@ -8,30 +8,30 @@
 
 namespace duct::editor_widgets {
 
-struct DuctInspectorSectionHeaderStyle {
-    dgui::DguiColor surface = 0;
-    dgui::DguiColor surfaceHovered = 0;
-    dgui::DguiColor surfacePressed = 0;
-    dgui::DguiColor shadow = 0;
-    dgui::DguiColor border = 0;
-    dgui::DguiColor accent = 0;
-    dgui::DguiColor text = 0;
-    dgui::DguiColor textMuted = 0;
+struct InspectorSectionHeaderStyle {
+    dgui::Color surface = 0;
+    dgui::Color surfaceHovered = 0;
+    dgui::Color surfacePressed = 0;
+    dgui::Color shadow = 0;
+    dgui::Color border = 0;
+    dgui::Color accent = 0;
+    dgui::Color text = 0;
+    dgui::Color textMuted = 0;
 };
 
-struct DuctInspectorSectionHeaderDesc {
-    dgui::DguiId id{};
-    dgui::DguiRect rect{};
-    dgui::DguiRect interactionClip{};
+struct InspectorSectionHeaderDesc {
+    dgui::Id id{};
+    dgui::Rect rect{};
+    dgui::Rect interactionClip{};
     std::string_view label{};
     ui_theme::UiFontBinding font{};
-    DuctInspectorSectionHeaderStyle style{};
+    InspectorSectionHeaderStyle style{};
     ui_runtime::UiLayoutScale uiScale;
     bool expanded = true;
     bool interactionEnabled = true;
 };
 
-struct DuctInspectorSectionHeaderResult {
+struct InspectorSectionHeaderResult {
     bool toggleRequested = false;
     bool hovered = false;
     bool active = false;
@@ -39,8 +39,8 @@ struct DuctInspectorSectionHeaderResult {
 
 /// Draws the approved Inspector section relief. This relief is intentionally scoped to
 /// Inspector sections and must not be reused as a general panel/header treatment.
-[[nodiscard]] auto DrawDuctInspectorSectionHeader(dgui::DguiCanvas& canvas,
-                                                  const DuctInspectorSectionHeaderDesc& desc)
-    -> Result<DuctInspectorSectionHeaderResult>;
+[[nodiscard]] auto DrawInspectorSectionHeader(dgui::Canvas& canvas,
+                                                  const InspectorSectionHeaderDesc& desc)
+    -> Result<InspectorSectionHeaderResult>;
 
 } // namespace duct::editor_widgets

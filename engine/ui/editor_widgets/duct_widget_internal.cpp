@@ -20,8 +20,8 @@ constexpr float kProjectManagerSelectableRounding = 5.0F;
 constexpr float kProjectManagerSelectableStrokeWidth = 1.0F;
 constexpr float kProjectManagerSelectableSelectedStrokeWidth = 1.5F;
 
-[[nodiscard]] auto ResolveColor(const dgui::DguiContext& context, ui_theme::UiColorRole role)
-    -> Result<dgui::DguiColor> {
+[[nodiscard]] auto ResolveColor(const dgui::Context& context, ui_theme::UiColorRole role)
+    -> Result<dgui::Color> {
     return context.ResolveColor(role);
 }
 
@@ -45,7 +45,7 @@ auto ValidateNonNegativeSize(float width, const char* owner) -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto ValidateContext(const dgui::DguiContext& context, const char* owner) -> Result<void> {
+auto ValidateContext(const dgui::Context& context, const char* owner) -> Result<void> {
     if (!context.IsActive()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string(owner) + " requires an active DGUI context",
@@ -54,7 +54,7 @@ auto ValidateContext(const dgui::DguiContext& context, const char* owner) -> Res
     return Result<void>::Ok();
 }
 
-auto ValidateIconRole(const dgui::DguiContext& context, ui_theme::EditorIconRole role,
+auto ValidateIconRole(const dgui::Context& context, ui_theme::EditorIconRole role,
                       const char* owner) -> Result<void> {
     auto valid = ValidateContext(context, owner);
     if (valid.IsErr())
@@ -67,7 +67,7 @@ auto ValidateIconRole(const dgui::DguiContext& context, ui_theme::EditorIconRole
     return Result<void>::Ok();
 }
 
-auto ValidateAction(const dgui::DguiContext& context, const DuctWidgetActionDesc& action,
+auto ValidateAction(const dgui::Context& context, const WidgetActionDesc& action,
                     const char* owner) -> Result<void> {
     if (!IsValid(action.actionId)) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -89,7 +89,7 @@ auto ValidateAction(const dgui::DguiContext& context, const DuctWidgetActionDesc
     return Result<void>::Ok();
 }
 
-auto MeasureActionButtonWidth(const dgui::DguiContext& context, const DuctWidgetActionDesc& action)
+auto MeasureActionButtonWidth(const dgui::Context& context, const WidgetActionDesc& action)
     -> Result<float> {
     if (action.width > 0.0F) {
         return Result<float>::Ok(action.width);
@@ -113,28 +113,28 @@ auto MeasureActionButtonWidth(const dgui::DguiContext& context, const DuctWidget
     return Result<float>::Ok(textWidth + iconWidth + contentGap + pad * 2.0F);
 }
 
-[[nodiscard]] auto ToDguiVariant(DuctActionSemantics semantics) noexcept
-    -> dgui::DguiButtonVariant {
+[[nodiscard]] auto ToDguiVariant(ActionSemantics semantics) noexcept
+    -> dgui::ButtonVariant {
     switch (semantics.effect) {
-    case DuctActionEffect::DestructiveEntry:
-        return dgui::DguiButtonVariant::Danger;
-    case DuctActionEffect::DestructiveCommit:
-        return dgui::DguiButtonVariant::DangerSolid;
-    case DuctActionEffect::Normal:
+    case ActionEffect::DestructiveEntry:
+        return dgui::ButtonVariant::Danger;
+    case ActionEffect::DestructiveCommit:
+        return dgui::ButtonVariant::DangerSolid;
+    case ActionEffect::Normal:
         break;
     }
     switch (semantics.role) {
-    case DuctActionRole::Primary:
-        return dgui::DguiButtonVariant::Primary;
-    case DuctActionRole::Utility:
-        return dgui::DguiButtonVariant::Ghost;
-    case DuctActionRole::Secondary:
+    case ActionRole::Primary:
+        return dgui::ButtonVariant::Primary;
+    case ActionRole::Utility:
+        return dgui::ButtonVariant::Ghost;
+    case ActionRole::Secondary:
         break;
     }
-    return dgui::DguiButtonVariant::Secondary;
+    return dgui::ButtonVariant::Secondary;
 }
 
-auto DrawActionButton(const dgui::DguiContext& context, const DuctWidgetActionDesc& action,
+auto DrawActionButton(const dgui::Context& context, const WidgetActionDesc& action,
                       const char* owner) -> Result<bool> {
     auto valid = ValidateAction(context, action, owner);
     if (valid.IsErr()) {
@@ -142,8 +142,8 @@ auto DrawActionButton(const dgui::DguiContext& context, const DuctWidgetActionDe
     }
 
     const std::string buttonId = "duct.action." + std::to_string(action.actionId.value);
-    const dgui::DguiButtonDesc button{
-        .id = dgui::DguiId{.value = buttonId},
+    const dgui::ButtonDesc button{
+        .id = dgui::Id{.value = buttonId},
         .label = action.label,
         .variant = ToDguiVariant(action.semantics),
         .selected = false,
@@ -162,9 +162,9 @@ auto DrawActionButton(const dgui::DguiContext& context, const DuctWidgetActionDe
     return Result<bool>::Ok(!action.disabled && result.Unwrap().interaction.pressed);
 }
 
-auto DrawProjectManagerSelectableChrome(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                                        const dgui::DguiRect& rect,
-                                        const dgui::DguiInteractionResult& interaction,
+auto DrawProjectManagerSelectableChrome(const dgui::Context& context, dgui::Canvas& canvas,
+                                        const dgui::Rect& rect,
+                                        const dgui::InteractionResult& interaction,
                                         bool selected, float scale) -> Result<void> {
     DUCT_TRY_ASSIGN(const auto raised, ResolveColor(context, ui_theme::UiColorRole::SurfaceRaised));
     DUCT_TRY_ASSIGN(const auto raisedHover,

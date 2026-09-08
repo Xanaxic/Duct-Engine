@@ -1,6 +1,6 @@
 #pragma once
 
-// EditorGizmo is the Duct-owned 3-D transform gizmo contract.
+// Gizmo is the Duct-owned 3-D transform gizmo contract.
 
 #include "engine/core/error/result.h"
 #include "engine/core/math/mat4.h"
@@ -11,42 +11,42 @@
 #include <cstdint>
 
 namespace duct::dgui {
-class DguiCanvas;
-class DguiContext;
+class Canvas;
+class Context;
 } // namespace duct::dgui
 
 namespace duct::editor_widgets {
 
-enum class EditorGizmoOperation {
+enum class GizmoOperation {
     Translate,
     Rotate,
     Scale,
 };
 
-enum class EditorGizmoMode {
+enum class GizmoMode {
     Local,
     World,
 };
 
-struct EditorGizmoDrawDesc {
+struct GizmoDrawDesc {
     duct::math::float4x4 view{};
     duct::math::float4x4 projection{};
     duct::math::float4x4 objectMatrix{};
-    EditorGizmoOperation operation = EditorGizmoOperation::Translate;
-    EditorGizmoMode mode = EditorGizmoMode::World;
-    EditorViewportRect viewportRect{};
+    GizmoOperation operation = GizmoOperation::Translate;
+    GizmoMode mode = GizmoMode::World;
+    ViewportRect viewportRect{};
     bool snapEnabled = false;
     duct::math::float3 snapValue{};
     // Duct activation ownership for this frame, decided by the editor viewport input arbiter.
     bool activationAllowed = false;
 
     // Borrowed pane canvas. Native gizmo drawing stays inside DGUI.
-    dgui::DguiCanvas* canvas = nullptr;
+    dgui::Canvas* canvas = nullptr;
     // Borrowed DGUI frame context. Native gizmo drawing stays inside DGUI.
-    const dgui::DguiContext* dguiContext = nullptr;
+    const dgui::Context* dguiContext = nullptr;
 };
 
-struct EditorGizmoResult {
+struct GizmoResult {
     duct::math::float4x4 objectMatrix{};
     bool hovered = false;
     bool active = false;
@@ -56,21 +56,21 @@ struct EditorGizmoResult {
     std::uint8_t reservedPadding[11]{};
 };
 
-class EditorGizmo {
+class Gizmo {
   public:
-    EditorGizmo() = default;
-    ~EditorGizmo() = default;
+    Gizmo() = default;
+    ~Gizmo() = default;
 
-    EditorGizmo(const EditorGizmo&) = delete;
-    auto operator=(const EditorGizmo&) -> EditorGizmo& = delete;
-    EditorGizmo(EditorGizmo&&) = default;
-    auto operator=(EditorGizmo&&) -> EditorGizmo& = default;
+    Gizmo(const Gizmo&) = delete;
+    auto operator=(const Gizmo&) -> Gizmo& = delete;
+    Gizmo(Gizmo&&) = default;
+    auto operator=(Gizmo&&) -> Gizmo& = default;
 
     /// Draw the gizmo for this frame.
     ///
     /// Must be called while the owning DGUI viewport canvas is active. The
     /// renderer uses desc.viewportRect as the clip/placement region.
-    [[nodiscard]] auto Draw(const EditorGizmoDrawDesc& desc) -> Result<EditorGizmoResult>;
+    [[nodiscard]] auto Draw(const GizmoDrawDesc& desc) -> Result<GizmoResult>;
 
   private:
     bool wasActive_ = false; // IsUsing() from the previous frame

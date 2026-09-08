@@ -20,35 +20,35 @@ class SceneWorld;
 
 namespace duct::editor {
 
-class EditorProjectAssets;
+class ProjectAssets;
 
-class EditorSceneDocument final : public editor_framework::IEditorDocument {
+class SceneDocument final : public editor_framework::IDocument {
   public:
-    [[nodiscard]] static auto Create(EditorSceneDocumentSource source, scene::SceneWorld& world,
+    [[nodiscard]] static auto Create(SceneDocumentSource source, scene::SceneWorld& world,
                                      const scene::SceneSerializer& serializer,
-                                     editor_framework::EditorCommandStack& commandStack,
+                                     editor_framework::CommandStack& commandStack,
                                      std::optional<std::filesystem::path> projectContentRoot,
                                      std::uint64_t transientHandle, bool requiresInitialSave,
                                      std::optional<std::filesystem::path> projectRoot = {},
-                                     EditorProjectAssets* projectAssets = nullptr)
-        -> Result<std::unique_ptr<EditorSceneDocument>>;
+                                     ProjectAssets* projectAssets = nullptr)
+        -> Result<std::unique_ptr<SceneDocument>>;
 
-    [[nodiscard]] static auto BuildDocumentIdForSource(const EditorSceneDocumentSource& source,
+    [[nodiscard]] static auto BuildDocumentIdForSource(const SceneDocumentSource& source,
                                                        std::uint64_t transientHandle)
-        -> Result<editor_framework::EditorDocumentId>;
+        -> Result<editor_framework::DocumentId>;
 
-    ~EditorSceneDocument() override = default;
-    EditorSceneDocument(const EditorSceneDocument&) = delete;
-    auto operator=(const EditorSceneDocument&) -> EditorSceneDocument& = delete;
-    EditorSceneDocument(EditorSceneDocument&&) noexcept = default;
-    auto operator=(EditorSceneDocument&&) noexcept -> EditorSceneDocument& = default;
+    ~SceneDocument() override = default;
+    SceneDocument(const SceneDocument&) = delete;
+    auto operator=(const SceneDocument&) -> SceneDocument& = delete;
+    SceneDocument(SceneDocument&&) noexcept = default;
+    auto operator=(SceneDocument&&) noexcept -> SceneDocument& = default;
 
-    [[nodiscard]] auto Id() const noexcept -> editor_framework::EditorDocumentId override {
+    [[nodiscard]] auto Id() const noexcept -> editor_framework::DocumentId override {
         return id_;
     }
 
-    [[nodiscard]] auto Type() const noexcept -> editor_framework::EditorDocumentType override {
-        return editor_framework::EditorDocumentType::Scene;
+    [[nodiscard]] auto Type() const noexcept -> editor_framework::DocumentType override {
+        return editor_framework::DocumentType::Scene;
     }
 
     [[nodiscard]] auto DisplayName() const noexcept -> std::string_view override {
@@ -77,42 +77,42 @@ class EditorSceneDocument final : public editor_framework::IEditorDocument {
 
     [[nodiscard]] auto IsDirty() const noexcept -> bool override;
 
-    [[nodiscard]] auto CommandStack() noexcept -> editor_framework::EditorCommandStack& override {
+    [[nodiscard]] auto CommandStack() noexcept -> editor_framework::CommandStack& override {
         return *commandStack_;
     }
 
     [[nodiscard]] auto CommandContext() noexcept
-        -> editor_framework::IEditorCommandContext& override {
+        -> editor_framework::ICommandContext& override {
         return commandContext_;
     }
 
-    [[nodiscard]] auto Source() const noexcept -> const EditorSceneDocumentSource& {
+    [[nodiscard]] auto Source() const noexcept -> const SceneDocumentSource& {
         return source_;
     }
 
   private:
-    EditorSceneDocument(editor_framework::EditorDocumentId id, EditorSceneDocumentSource source,
+    SceneDocument(editor_framework::DocumentId id, SceneDocumentSource source,
                         std::string displayName, scene::SceneWorld& world,
                         const scene::SceneSerializer& serializer,
-                        editor_framework::EditorCommandStack& commandStack,
+                        editor_framework::CommandStack& commandStack,
                         std::optional<std::filesystem::path> projectContentRoot,
                         bool requiresInitialSave);
 
-    [[nodiscard]] auto BuildSaveContext() const -> EditorSceneDocumentSaveContext;
+    [[nodiscard]] auto BuildSaveContext() const -> SceneDocumentSaveContext;
     [[nodiscard]] auto AdmitWrite() const -> Result<void>;
     [[nodiscard]] auto CurrentSaveRevision() const -> Result<std::string>;
     void MarkSaved();
-    void ApplyCommittedSource(const EditorSceneDocumentSource& source);
+    void ApplyCommittedSource(const SceneDocumentSource& source);
 
-    editor_framework::EditorDocumentId id_;
-    EditorSceneDocumentSource source_;
+    editor_framework::DocumentId id_;
+    SceneDocumentSource source_;
     std::string displayName_;
     scene::SceneWorld* world_ = nullptr;
     const scene::SceneSerializer* serializer_ = nullptr;
-    editor_framework::EditorCommandStack* commandStack_ = nullptr;
+    editor_framework::CommandStack* commandStack_ = nullptr;
     std::optional<std::filesystem::path> projectContentRoot_;
     std::optional<std::filesystem::path> projectRoot_;
-    EditorProjectAssets* projectAssets_ = nullptr;
+    ProjectAssets* projectAssets_ = nullptr;
     editor_documents::SceneCommandContext commandContext_;
     bool requiresInitialSave_ = false;
 };

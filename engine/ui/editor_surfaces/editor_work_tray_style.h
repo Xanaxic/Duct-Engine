@@ -5,32 +5,32 @@
 
 namespace duct::editor {
 
-struct EditorWorkTrayFonts {
+struct WorkTrayFonts {
     ui_theme::UiFontBinding body{};
     ui_theme::UiFontBinding annotation{};
 };
 
-struct EditorWorkTrayStyle {
-    dgui::DguiColor canvas = 0;
-    dgui::DguiColor browser = 0;
-    dgui::DguiColor panel = 0;
-    dgui::DguiColor toolbar = 0;
-    dgui::DguiColor raised = 0;
-    dgui::DguiColor raisedHover = 0;
-    dgui::DguiColor inset = 0;
-    dgui::DguiColor border = 0;
-    dgui::DguiColor borderStrong = 0;
-    dgui::DguiColor divider = 0;
-    dgui::DguiColor shadow = 0;
-    dgui::DguiColor text = 0;
-    dgui::DguiColor textSecondary = 0;
-    dgui::DguiColor textMuted = 0;
-    dgui::DguiColor accent = 0;
-    dgui::DguiColor accentHigh = 0;
-    dgui::DguiColor surfaceSelected = 0;
-    dgui::DguiColor warning = 0;
-    dgui::DguiColor error = 0;
-    dgui::DguiColor success = 0;
+struct WorkTrayStyle {
+    dgui::Color canvas = 0;
+    dgui::Color browser = 0;
+    dgui::Color panel = 0;
+    dgui::Color toolbar = 0;
+    dgui::Color raised = 0;
+    dgui::Color raisedHover = 0;
+    dgui::Color inset = 0;
+    dgui::Color border = 0;
+    dgui::Color borderStrong = 0;
+    dgui::Color divider = 0;
+    dgui::Color shadow = 0;
+    dgui::Color text = 0;
+    dgui::Color textSecondary = 0;
+    dgui::Color textMuted = 0;
+    dgui::Color accent = 0;
+    dgui::Color accentHigh = 0;
+    dgui::Color surfaceSelected = 0;
+    dgui::Color warning = 0;
+    dgui::Color error = 0;
+    dgui::Color success = 0;
 };
 
 } // namespace duct::editor

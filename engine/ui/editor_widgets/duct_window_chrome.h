@@ -9,83 +9,83 @@
 
 namespace duct::editor_widgets {
 
-struct DuctWindowChromeButtonStripDesc {
+struct WindowChromeButtonStripDesc {
     std::uint32_t logicalWidth = 0;
     std::int32_t titleBarHeight = 32;
     std::int32_t buttonWidth = 46;
     bool isMaximized = false;
 };
 
-struct DuctWindowChromeRect {
+struct WindowChromeRect {
     float x = 0.0F;
     float y = 0.0F;
     float width = 0.0F;
     float height = 0.0F;
 };
 
-struct DuctWindowChromeButtonStripResult {
-    DuctWindowChromeRect titleBarRect{};
-    DuctWindowChromeRect buttonStripRect{};
-    DuctWindowChromeRect minimizeButtonRect{};
-    DuctWindowChromeRect maximizeButtonRect{};
-    DuctWindowChromeRect closeButtonRect{};
+struct WindowChromeButtonStripResult {
+    WindowChromeRect titleBarRect{};
+    WindowChromeRect buttonStripRect{};
+    WindowChromeRect minimizeButtonRect{};
+    WindowChromeRect maximizeButtonRect{};
+    WindowChromeRect closeButtonRect{};
 };
 
-enum class DuctWindowChromeButtonKind : std::uint8_t {
+enum class WindowChromeButtonKind : std::uint8_t {
     ProjectManager,
     MainWindow,
     ToolWindow,
 };
 
-enum class DuctWindowChromeButtonRole : std::uint8_t {
+enum class WindowChromeButtonRole : std::uint8_t {
     Minimize,
     MaximizeOrRestore,
     Close,
 };
 
-struct DuctWindowChromeButtonDesc {
-    dgui::DguiId id{};
-    dgui::DguiRect rect{};
-    DuctWindowChromeButtonKind kind = DuctWindowChromeButtonKind::ProjectManager;
-    DuctWindowChromeButtonRole role = DuctWindowChromeButtonRole::Minimize;
+struct WindowChromeButtonDesc {
+    dgui::Id id{};
+    dgui::Rect rect{};
+    WindowChromeButtonKind kind = WindowChromeButtonKind::ProjectManager;
+    WindowChromeButtonRole role = WindowChromeButtonRole::Minimize;
     bool maximized = false;
     bool interactionEnabled = true;
     ui_runtime::UiLayoutScale scale;
 };
 
-struct DuctWindowChromeButtonResult {
-    dgui::DguiInteractionResult interaction{};
+struct WindowChromeButtonResult {
+    dgui::InteractionResult interaction{};
     bool pressed = false;
 };
 
-enum class DuctWindowChromeAction : std::uint8_t {
+enum class WindowChromeAction : std::uint8_t {
     None,
     Minimize,
     MaximizeOrRestore,
     Close,
 };
 
-struct DuctWindowChromeDesc {
-    dgui::DguiId id{};
-    dgui::DguiRect rect{};
-    DuctWindowChromeButtonStripDesc strip{};
+struct WindowChromeDesc {
+    dgui::Id id{};
+    dgui::Rect rect{};
+    WindowChromeButtonStripDesc strip{};
 };
 
-struct DuctWindowChromeResult {
-    DuctWindowChromeAction action = DuctWindowChromeAction::None;
-    DuctWindowChromeButtonStripResult geometry{};
+struct WindowChromeResult {
+    WindowChromeAction action = WindowChromeAction::None;
+    WindowChromeButtonStripResult geometry{};
 };
 
-[[nodiscard]] auto DuctWindowChromeButtonStrip(const DuctWindowChromeButtonStripDesc& desc)
-    -> Result<DuctWindowChromeButtonStripResult>;
+[[nodiscard]] auto WindowChromeButtonStrip(const WindowChromeButtonStripDesc& desc)
+    -> Result<WindowChromeButtonStripResult>;
 
-[[nodiscard]] auto DuctWindowChromeButton(const dgui::DguiContext& context,
-                                          dgui::DguiCanvas& canvas,
-                                          const DuctWindowChromeButtonDesc& desc)
-    -> Result<DuctWindowChromeButtonResult>;
+[[nodiscard]] auto WindowChromeButton(const dgui::Context& context,
+                                          dgui::Canvas& canvas,
+                                          const WindowChromeButtonDesc& desc)
+    -> Result<WindowChromeButtonResult>;
 
-[[nodiscard]] auto DuctWindowChrome(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                                    const DuctWindowChromeDesc& desc)
-    -> Result<DuctWindowChromeResult>;
+[[nodiscard]] auto WindowChrome(const dgui::Context& context, dgui::Canvas& canvas,
+                                    const WindowChromeDesc& desc)
+    -> Result<WindowChromeResult>;
 
 } // namespace duct::editor_widgets

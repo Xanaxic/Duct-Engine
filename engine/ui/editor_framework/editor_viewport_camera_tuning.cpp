@@ -6,7 +6,7 @@
 
 namespace duct::editor {
 
-void ClampCameraState(EditorViewportCameraState& camera) noexcept {
+void ClampCameraState(ViewportCameraState& camera) noexcept {
     constexpr float kPitchMax = duct::math::DegreesToRadians(89.0F);
     constexpr float kPitchMin = -kPitchMax;
     constexpr float kFovMin = duct::math::DegreesToRadians(20.0F);
@@ -45,7 +45,7 @@ void ClampCameraState(EditorViewportCameraState& camera) noexcept {
     }
 }
 
-void ClampCameraTuning(EditorViewportCameraTuning& tuning) noexcept {
+void ClampCameraTuning(ViewportCameraTuning& tuning) noexcept {
     if (!duct::math::IsFinite(tuning.boostMultiplier) || tuning.boostMultiplier < 1.0F) {
         tuning.boostMultiplier = 1.0F;
     }

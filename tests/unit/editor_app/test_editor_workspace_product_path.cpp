@@ -18,39 +18,39 @@ namespace {
 using namespace duct::editor;
 
 struct WorkspaceFixture {
-    EditorScenePaneFrameContext frameContext;
-    std::optional<FrozenEditorPaneRegistry> paneRegistry;
+    ScenePaneFrameContext frameContext;
+    std::optional<FrozenPaneRegistry> paneRegistry;
     std::optional<SceneWorkspacePaneKeys> paneKeys;
-    std::optional<EditorProductLayout> productLayout;
-    std::optional<EditorWorkspaceSession> session;
+    std::optional<ProductLayout> productLayout;
+    std::optional<WorkspaceSession> session;
 };
 
 [[nodiscard]] auto MakeWorkspaceFixture() -> WorkspaceFixture {
     WorkspaceFixture result;
-    EditorPaneRegistry registry;
+    PaneRegistry registry;
     result.paneKeys.emplace(
-        std::move(RegisterEditorScenePanes(registry, result.frameContext)).Unwrap());
+        std::move(RegisterScenePanes(registry, result.frameContext)).Unwrap());
     result.paneRegistry.emplace(std::move(registry.Freeze()).Unwrap());
     result.productLayout.emplace(
-        std::move(ResolveEditorProductLayout(1280.0F, 720.0F, duct::test::MakeUiLayoutScale()))
+        std::move(ResolveProductLayout(1280.0F, 720.0F, duct::test::MakeUiLayoutScale()))
             .Unwrap());
     auto defaults =
         std::move(BuildDefaultSceneWorkspaceLayout(*result.paneRegistry, *result.paneKeys,
                                                    result.productLayout->workspaceMetrics))
             .Unwrap();
-    EditorWorkspaceAcceptedState accepted{
+    WorkspaceAcceptedState accepted{
         .layout = std::move(defaults.layout),
         .anchors = defaults.anchors,
-        .toolStation = EditorWorkspaceToolStationState{},
+        .toolStation = WorkspaceToolStationState{},
     };
     result.session.emplace(
-        std::move(EditorWorkspaceSession::Create(std::move(accepted), *result.paneRegistry))
+        std::move(WorkspaceSession::Create(std::move(accepted), *result.paneRegistry))
             .Unwrap());
     return result;
 }
 
 TEST(EditorProductLayout, ResolvesWorkspaceAndSizeContractsFromProductChrome) {
-    auto layout = ResolveEditorProductLayout(1280.0F, 720.0F, duct::test::MakeUiLayoutScale());
+    auto layout = ResolveProductLayout(1280.0F, 720.0F, duct::test::MakeUiLayoutScale());
 
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
     EXPECT_FLOAT_EQ(layout.Unwrap().workspace.x, 0.0F);
@@ -66,7 +66,7 @@ TEST(EditorProductLayout, ResolvesWorkspaceAndSizeContractsFromProductChrome) {
 }
 
 TEST(EditorProductLayout, ScalesToolStationMetricsWithUiScale) {
-    auto layout = ResolveEditorProductLayout(
+    auto layout = ResolveProductLayout(
         1280.0F, 720.0F, duct::test::MakeUiLayoutScale(duct::ui_runtime::UiUserScale::Percent150));
 
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
@@ -76,11 +76,11 @@ TEST(EditorProductLayout, ScalesToolStationMetricsWithUiScale) {
 }
 
 TEST(EditorProductLayout, PlacesEveryProductRegionAtDesktopOriginWithoutChangingExtents) {
-    auto resolved = ResolveEditorProductLayout(1280.0F, 720.0F, duct::test::MakeUiLayoutScale());
+    auto resolved = ResolveProductLayout(1280.0F, 720.0F, duct::test::MakeUiLayoutScale());
     ASSERT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
 
     auto placed =
-        PlaceEditorProductLayout(std::move(resolved).Unwrap(), {.x = 240.0F, .y = 135.0F});
+        PlaceProductLayout(std::move(resolved).Unwrap(), {.x = 240.0F, .y = 135.0F});
 
     ASSERT_TRUE(placed.IsOk()) << placed.GetError().Message();
     const auto& layout = placed.Unwrap();
@@ -104,7 +104,7 @@ TEST(EditorProductLayout, PlacesEveryProductRegionAtDesktopOriginWithoutChanging
 
 TEST(EditorProductLayout, ResolvesResetConfirmationRegionsFromAuthoredGeometry) {
     auto layout =
-        ResolveEditorResetConfirmationLayout(100.0F, 80.0F, duct::test::MakeUiLayoutScale());
+        ResolveResetConfirmationLayout(100.0F, 80.0F, duct::test::MakeUiLayoutScale());
 
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
     EXPECT_FLOAT_EQ(layout.Unwrap().modal.x, 100.0F);
@@ -143,7 +143,7 @@ TEST(EditorProductMainMenu, ProjectsStablePaneKeysFromRegistryAndAcceptedState) 
             .IsOk());
 
     auto model =
-        ProjectEditorProductMainMenu(*fixture.paneRegistry, fixture.session->AcceptedState());
+        BuildMainMenuModel(*fixture.paneRegistry, fixture.session->AcceptedState());
 
     ASSERT_TRUE(model.IsOk()) << model.GetError().Message();
     ASSERT_TRUE(model.Unwrap().workspace.has_value());
@@ -160,9 +160,9 @@ TEST(EditorProductMainMenu, ProjectsStablePaneKeysFromRegistryAndAcceptedState) 
 }
 
 TEST(EditorViewportController, ObservesProductViewportWindowAndGeometry) {
-    EditorViewportController viewport;
+    ViewportController viewport;
     viewport.BeginViewportLayoutFrame();
-    const EditorSceneViewportPaneGeometry geometry{
+    const SceneViewportPaneGeometry geometry{
         .paneRect = {.min = {0.0F, 0.0F}, .max = {800.0F, 600.0F}},
         .imageRect = {.min = {8.0F, 32.0F}, .max = {792.0F, 592.0F}},
         .dpiScale = 1.25F,

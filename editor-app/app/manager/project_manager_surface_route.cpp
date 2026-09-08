@@ -96,9 +96,9 @@ auto detail::ShouldExecuteProjectManagerMaximizeAction(
 
 auto detail::CaptureProjectManagerChromeVisualTarget(
     ProjectManagerVisualTarget target,
-    const editor_widgets::DuctWindowChromeButtonStripResult& strip,
+    const editor_widgets::WindowChromeButtonStripResult& strip,
     const platform::WindowHitTestProvider& provider) -> Result<ProjectManagerVisualTargetSnapshot> {
-    const editor_widgets::DuctWindowChromeRect* visualRect = nullptr;
+    const editor_widgets::WindowChromeRect* visualRect = nullptr;
     platform::WindowHitTestRegion expectedRegion = platform::WindowHitTestRegion::Client;
     switch (target) {
     case ProjectManagerVisualTarget::ChromeMinimize:
@@ -138,10 +138,10 @@ auto detail::CaptureProjectManagerChromeVisualTarget(
         .target = target,
         .kind = ProjectManagerVisualTargetGeometryKind::WindowHitTest,
         .clientRect =
-            dgui::DguiRect{
-                .min = dgui::DguiVec2{static_cast<float>(region->rect.x),
+            dgui::Rect{
+                .min = dgui::Vec2{static_cast<float>(region->rect.x),
                                       static_cast<float>(region->rect.y)},
-                .max = dgui::DguiVec2{static_cast<float>(region->rect.x + region->rect.width),
+                .max = dgui::Vec2{static_cast<float>(region->rect.x + region->rect.width),
                                       static_cast<float>(region->rect.y + region->rect.height)},
             },
     });
@@ -417,8 +417,8 @@ auto ProjectManagerSurfaceRoute::CreateFormal(
     return Result<ProjectManagerSurfaceRoute>::Ok(std::move(route));
 }
 
-auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::DguiFrame& frame,
-                                      EditorChromeController& chromeController, float chromeHeight,
+auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::Frame& frame,
+                                      ChromeController& chromeController, float chromeHeight,
                                       bool executeWindowChromeCommands) -> Result<void> {
     const auto& dguiContext = frame.Context();
     if (!dguiContext.IsActive()) {
@@ -464,8 +464,8 @@ auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::DguiFram
         }
 
         const auto& tokens = chromeController.LayoutTokens();
-        auto strip = editor_widgets::DuctWindowChromeButtonStrip(
-            editor_widgets::DuctWindowChromeButtonStripDesc{
+        auto strip = editor_widgets::WindowChromeButtonStrip(
+            editor_widgets::WindowChromeButtonStripDesc{
                 .logicalWidth = width,
                 .titleBarHeight = tokens.titleBarHeight,
                 .buttonWidth = tokens.buttonWidth,
@@ -580,8 +580,8 @@ auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::DguiFram
             const auto& semanticTarget = observed.Unwrap();
             const auto expectedKind =
                 *preview->visualTarget == ProjectManagerVisualTarget::SettingsLanguage
-                    ? dgui::DguiSemanticTargetKind::HitTarget
-                    : dgui::DguiSemanticTargetKind::VerticalScrollbarThumb;
+                    ? dgui::SemanticTargetKind::HitTarget
+                    : dgui::SemanticTargetKind::VerticalScrollbarThumb;
             if (semanticTarget.kind != expectedKind) {
                 return Result<void>::Err(
                     ErrorCode::InvalidState,
@@ -590,7 +590,7 @@ auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::DguiFram
             }
             currentVisualTargetSnapshot_ = ProjectManagerVisualTargetSnapshot{
                 .target = *preview->visualTarget,
-                .kind = expectedKind == dgui::DguiSemanticTargetKind::HitTarget
+                .kind = expectedKind == dgui::SemanticTargetKind::HitTarget
                             ? ProjectManagerVisualTargetGeometryKind::DguiHitTarget
                             : ProjectManagerVisualTargetGeometryKind::DguiVerticalScrollbarThumb,
                 .clientRect = semanticTarget.logicalRect,
@@ -681,7 +681,7 @@ auto ProjectManagerSurfaceRoute::FinalizeActionFrame() -> Result<void> {
 }
 
 auto ProjectManagerSurfaceRoute::CommitFinalizedFrameActions(app::EngineContext& engine,
-                                                             EditorSettingsSession& settings)
+                                                             SettingsSession& settings)
     -> Result<void> {
     auto actions = actionQueue_.ConsumeFinalized();
     if (actions.IsErr()) {

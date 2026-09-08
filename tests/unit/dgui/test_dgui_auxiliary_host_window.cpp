@@ -108,14 +108,14 @@ class DummyViewportBackendGuard {
     ~DummyViewportBackendGuard() { ImGui::DestroyPlatformWindows(); }
 };
 
-static_assert(std::is_move_constructible_v<duct::dgui::DguiAuxiliaryHostWindowScope>);
-static_assert(!std::is_copy_constructible_v<duct::dgui::DguiAuxiliaryHostWindowScope>);
+static_assert(std::is_move_constructible_v<duct::dgui::AuxiliaryHostWindowScope>);
+static_assert(!std::is_copy_constructible_v<duct::dgui::AuxiliaryHostWindowScope>);
 
 TEST(DguiPointerPreview, KeepsItsViewportAndDrawDataAcrossSourceHosts) {
     duct::dgui::test::ImGuiContextGuard guard(1280.0F, 720.0F);
     DummyViewportBackendGuard platformGuard;
     DrawFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     ImGuiID previewViewportId = 0;
     const std::array pointerPositions{100.0F, 1300.0F, 200.0F};
 
@@ -137,8 +137,8 @@ TEST(DguiPointerPreview, KeepsItsViewportAndDrawDataAcrossSourceHosts) {
             auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.draw);
             ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
             auto frame = std::move(frameResult).Unwrap();
-            const duct::dgui::DguiRect rect{{pointerX, 80.0F}, {pointerX + 60.0F, 100.0F}};
-            auto previewResult = duct::dgui::DguiWindowScope::BeginPointerPreview(
+            const duct::dgui::Rect rect{{pointerX, 80.0F}, {pointerX + 60.0F, 100.0F}};
+            auto previewResult = duct::dgui::WindowScope::BeginPointerPreview(
                 frame, "test.pointer-preview", rect);
             ASSERT_TRUE(previewResult.IsOk()) << previewResult.GetError().Message();
             auto preview = std::move(previewResult).Unwrap();
@@ -157,7 +157,7 @@ TEST(DguiPointerPreview, KeepsItsViewportAndDrawDataAcrossSourceHosts) {
             EXPECT_FLOAT_EQ(viewport->Size.y, rect.Height());
             EXPECT_EQ(GImGui->NavWindow, focusedWindow);
             EXPECT_EQ(GImGui->ActiveId, activeId);
-            auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+            auto canvasResult = duct::dgui::Canvas::Create(frame);
             ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
             auto canvas = std::move(canvasResult).Unwrap();
             ASSERT_TRUE(canvas.AddRectFilled(rect.min, rect.max, 0xFFFFFFFFU).IsOk());
@@ -176,13 +176,13 @@ TEST(DguiPointerPreview, KeepsItsViewportAndDrawDataAcrossSourceHosts) {
 TEST(DguiPointerPreview, RejectsInvalidBoundsBeforeOpeningWindow) {
     duct::dgui::test::ImGuiContextGuard guard;
     DrawFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     ImGui::NewFrame();
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.draw);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     const auto* source = ImGui::GetCurrentWindow();
-    auto preview = duct::dgui::DguiWindowScope::BeginPointerPreview(
+    auto preview = duct::dgui::WindowScope::BeginPointerPreview(
         frame, "test.pointer-preview", {{10.0F, 20.0F}, {10.0F, 40.0F}});
     ASSERT_TRUE(preview.IsErr());
     EXPECT_EQ(preview.GetError().Code(), duct::ErrorCode::InvalidData);
@@ -195,14 +195,14 @@ TEST(DguiAuxiliaryHostWindow, ToolHostOwnsASeparateViewportAndEnforcesMinimumSiz
     duct::dgui::test::ImGuiContextGuard guard(1280.0F, 720.0F);
     DummyViewportBackendGuard platformGuard;
     DrawFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
 
     ImGui::NewFrame();
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.draw);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
-    auto scopeResult = duct::dgui::DguiAuxiliaryHostWindowScope::Begin(
-        frame.Context(), duct::dgui::DguiAuxiliaryHostWindowDesc{
+    auto scopeResult = duct::dgui::AuxiliaryHostWindowScope::Begin(
+        frame.Context(), duct::dgui::AuxiliaryHostWindowDesc{
                              .stableId = "duct.test.tool-host",
                              .title = "Inspector",
                              .initialPosition = {.x = 1320.0F, .y = 80.0F},
@@ -237,7 +237,7 @@ TEST(DguiAuxiliaryHostWindow, ToolHostOwnsASeparateViewportAndEnforcesMinimumSiz
 
 TEST(DguiAuxiliaryHostWindow, RejectsInvalidGeometryBeforeOpeningNativeScope) {
     const auto result =
-        duct::dgui::ValidateDguiAuxiliaryHostWindowDesc(duct::dgui::DguiAuxiliaryHostWindowDesc{
+        duct::dgui::ValidateAuxiliaryHostWindowDesc(duct::dgui::AuxiliaryHostWindowDesc{
             .stableId = "duct.test.invalid",
             .title = "Invalid",
             .initialSize = {.x = 320.0F, .y = 200.0F},

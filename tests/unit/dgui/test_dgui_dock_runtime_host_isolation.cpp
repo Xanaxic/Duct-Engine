@@ -21,7 +21,7 @@ struct MaterializedHosts {
     return node;
 }
 
-[[nodiscard]] auto DrawHosts(DguiRuntime& frameRuntime, DguiDockRuntime& dockRuntime,
+[[nodiscard]] auto DrawHosts(Runtime& frameRuntime, DockRuntime& dockRuntime,
                              NativeDockFixture& fixture) -> duct::Result<MaterializedHosts> {
     const auto documentsHost = HostId(20);
     const auto utilitiesHost = HostId(21);
@@ -32,10 +32,10 @@ struct MaterializedHosts {
     const auto firstLeaf = NodeId(2010);
     const auto secondLeaf = NodeId(2020);
     const auto utilityLeaf = NodeId(210);
-    const DguiDockTopologySnapshot documents{
+    const DockTopologySnapshot documents{
         .host = documentsHost,
         .root = documentRoot,
-        .nodes = {Split(200, firstLeaf, secondLeaf, 0.5F, DguiDockSplitAxis::Horizontal),
+        .nodes = {Split(200, firstLeaf, secondLeaf, 0.5F, DockSplitAxis::Horizontal),
                   Leaf(2010, {firstDocument}, firstDocument, true),
                   Leaf(2020, {secondDocument}, secondDocument)},
         .panes = {Pane(201, 2010, true), Pane(202, 2020, true)},
@@ -51,8 +51,8 @@ struct MaterializedHosts {
                                .stableId = "duct.test.documents-host",
                                .size = {720.0F, 250.0F},
                                .topology = documents,
-                               .capabilities = DguiDockHostCapability::UserSplit |
-                                               DguiDockHostCapability::NativeTabExtraction}));
+                               .capabilities = DockHostCapability::UserSplit |
+                                               DockHostCapability::NativeTabExtraction}));
     DUCT_TRY_ASSIGN(const auto documentOne,
                     SubmitPane(dockRuntime, frame.Context(), documentsHost, firstDocument,
                                firstLeaf, "Document One", "duct.test.document-one"));
@@ -69,7 +69,7 @@ struct MaterializedHosts {
                                                 .stableId = "duct.test.utilities-host",
                                                 .size = {720.0F, 180.0F},
                                                 .topology = utilities,
-                                                .capabilities = DguiDockHostCapability::None}));
+                                                .capabilities = DockHostCapability::None}));
     DUCT_TRY_ASSIGN(const auto utility,
                     SubmitPane(dockRuntime, frame.Context(), utilitiesHost, utilityPane,
                                utilityLeaf, "Utility", "duct.test.utility"));
@@ -100,8 +100,8 @@ struct MaterializedHosts {
 TEST(DguiDockRuntimeHostIsolation, TypedHostsUseDistinctStrictCompatibilityClasses) {
     duct::dgui::test::ImGuiContextGuard guard(800.0F, 600.0F);
     NativeDockFixture fixture;
-    DguiRuntime frameRuntime;
-    DguiDockRuntime dockRuntime;
+    Runtime frameRuntime;
+    DockRuntime dockRuntime;
     MaterializedHosts materialized;
     for (int index = 0; index < 2; ++index) {
         auto drawn = DrawHosts(frameRuntime, dockRuntime, fixture);
@@ -130,8 +130,8 @@ TEST(DguiDockRuntimeHostIsolation, TypedHostsUseDistinctStrictCompatibilityClass
 TEST(DguiDockRuntimeHostIsolation, NativeDragRejectsTypedCrossHostPayload) {
     duct::dgui::test::ImGuiContextGuard guard(800.0F, 600.0F);
     NativeDockFixture fixture;
-    DguiRuntime frameRuntime;
-    DguiDockRuntime dockRuntime;
+    Runtime frameRuntime;
+    DockRuntime dockRuntime;
     MaterializedHosts materialized;
     for (int index = 0; index < 2; ++index) {
         auto drawn = DrawHosts(frameRuntime, dockRuntime, fixture);
@@ -174,8 +174,8 @@ TEST(DguiDockRuntimeHostIsolation, NativeDragRejectsTypedCrossHostPayload) {
 TEST(DguiDockRuntimeHostIsolation, CapabilitiesSeparateSplitExtractionAndUtilityReorderPolicy) {
     duct::dgui::test::ImGuiContextGuard guard(800.0F, 600.0F);
     NativeDockFixture fixture;
-    DguiRuntime frameRuntime;
-    DguiDockRuntime dockRuntime;
+    Runtime frameRuntime;
+    DockRuntime dockRuntime;
     MaterializedHosts materialized;
     for (int index = 0; index < 2; ++index) {
         auto drawn = DrawHosts(frameRuntime, dockRuntime, fixture);

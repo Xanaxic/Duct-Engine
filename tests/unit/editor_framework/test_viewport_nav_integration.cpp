@@ -1,10 +1,10 @@
 // Viewport fly-camera integration tests.
 //
-// Exercises the FULL pipeline EditorWorkbench composes each frame:
+// Exercises the FULL pipeline Workbench composes each frame:
 //   RegisterBuiltinActionsAndBindings  (real builtin actions + default chords)
 //     -> ResolveViewportNavIds         (pre-resolved action ids)
-//     -> EditorInputSystem::ResolveFrame (Viewport/Panel/Global context stack)
-//     -> ViewportNavigationTool::Tick  (drives EditorViewportCameraState + tuning)
+//     -> InputSystem::ResolveFrame (Viewport/Panel/Global context stack)
+//     -> ViewportNavigationTool::Tick  (drives ViewportCameraState + tuning)
 //
 // This is the consumer path the primitives feed; before this wiring the tool /
 // input system / builtins were referenced only by their own unit tests.
@@ -29,17 +29,17 @@ using namespace duct;
 using namespace duct::editor_framework;
 
 // Mirrors the captured-navigation activation set used by product input resolve.
-constexpr std::array<EditorInputContext, 2> kContexts{
-    EditorInputContext::Viewport,
-    EditorInputContext::Global,
+constexpr std::array<InputContext, 2> kContexts{
+    InputContext::Viewport,
+    InputContext::Global,
 };
 
-// A small harness that owns the same objects EditorWorkbench owns and runs one frame
+// A small harness that owns the same objects Workbench owns and runs one frame
 // of the navigation pipeline against a supplied platform::Input snapshot.
 struct NavHarness {
-    EditorActionRegistry actions;
-    EditorBindingRegistry bindings;
-    EditorInputSystem inputSystem;
+    ActionRegistry actions;
+    BindingRegistry bindings;
+    InputSystem inputSystem;
     duct::editor_framework::ViewportNavIds navIds;
     duct::editor_framework::ViewportNavigationTool tool;
 
@@ -53,9 +53,9 @@ struct NavHarness {
 
     // Run one navigation frame; returns whether moveSpeed changed this frame.
     void Frame(const platform::Input& input, bool viewportHovered, bool wantsText, float mouseDx,
-               float mouseDy, float dt, duct::editor::EditorViewportCameraState& camera,
-               duct::editor::EditorViewportCameraTuning& tuning) {
-        EditorInputFrameDesc inputDesc{
+               float mouseDy, float dt, duct::editor::ViewportCameraState& camera,
+               duct::editor::ViewportCameraTuning& tuning) {
+        InputFrameDesc inputDesc{
             .input = input,
             .activeContexts = kContexts,
             .viewportHovered = viewportHovered,
@@ -75,7 +75,7 @@ struct NavHarness {
     }
 
   private:
-    std::vector<EditorActionState> statesStorage_;
+    std::vector<ActionState> statesStorage_;
 };
 
 // Build a platform::Input with RMB held and an optional key + wheel this frame.
@@ -108,8 +108,8 @@ void FeedFrame(platform::Input& input, bool rmbDown, platform::KeyCode key, bool
 TEST(ViewportNavIntegration, RmbForwardMovesCameraAlongForward) {
     NavHarness h;
     platform::Input input;
-    duct::editor::EditorViewportCameraState camera{};
-    duct::editor::EditorViewportCameraTuning tuning{};
+    duct::editor::ViewportCameraState camera{};
+    duct::editor::ViewportCameraTuning tuning{};
     const float startZ = camera.position.z;
 
     // RMB held + W down.
@@ -127,8 +127,8 @@ TEST(ViewportNavIntegration, RmbForwardMovesCameraAlongForward) {
 TEST(ViewportNavIntegration, NotHoveredBlocksMovement) {
     NavHarness h;
     platform::Input input;
-    duct::editor::EditorViewportCameraState camera{};
-    duct::editor::EditorViewportCameraTuning tuning{};
+    duct::editor::ViewportCameraState camera{};
+    duct::editor::ViewportCameraTuning tuning{};
     const auto start = camera.position;
 
     FeedFrame(input, /*rmbDown=*/true, platform::KeyCode::W, /*keyDown=*/true, 0.0F);
@@ -145,8 +145,8 @@ TEST(ViewportNavIntegration, NotHoveredBlocksMovement) {
 TEST(ViewportNavIntegration, TextCaptureSuppressesMovement) {
     NavHarness h;
     platform::Input input;
-    duct::editor::EditorViewportCameraState camera{};
-    duct::editor::EditorViewportCameraTuning tuning{};
+    duct::editor::ViewportCameraState camera{};
+    duct::editor::ViewportCameraTuning tuning{};
     const auto start = camera.position;
 
     FeedFrame(input, /*rmbDown=*/true, platform::KeyCode::W, /*keyDown=*/true, 0.0F);
@@ -161,8 +161,8 @@ TEST(ViewportNavIntegration, TextCaptureSuppressesMovement) {
 TEST(ViewportNavIntegration, RmbWheelUpGeometricSpeedAdjustDirties) {
     NavHarness h;
     platform::Input input;
-    duct::editor::EditorViewportCameraState camera{};
-    duct::editor::EditorViewportCameraTuning tuning{};
+    duct::editor::ViewportCameraState camera{};
+    duct::editor::ViewportCameraTuning tuning{};
     const float startSpeed = tuning.moveSpeed;
 
     FeedFrame(input, /*rmbDown=*/true, platform::KeyCode::W, /*keyDown=*/false, /*wheelDy=*/1.0F);
@@ -180,8 +180,8 @@ TEST(ViewportNavIntegration, RmbWheelUpGeometricSpeedAdjustDirties) {
 TEST(ViewportNavIntegration, RmbMouseDragRotatesCamera) {
     NavHarness h;
     platform::Input input;
-    duct::editor::EditorViewportCameraState camera{};
-    duct::editor::EditorViewportCameraTuning tuning{};
+    duct::editor::ViewportCameraState camera{};
+    duct::editor::ViewportCameraTuning tuning{};
 
     FeedFrame(input, /*rmbDown=*/true, platform::KeyCode::W, /*keyDown=*/false, 0.0F);
     h.Frame(input, /*viewportHovered=*/true, /*wantsText=*/false, /*mouseDx=*/50.0F,
@@ -194,8 +194,8 @@ TEST(ViewportNavIntegration, RmbMouseDragRotatesCamera) {
 TEST(ViewportNavIntegration, SameMouseDeltaAppliesAgainOnASecondTick) {
     NavHarness h;
     platform::Input input;
-    duct::editor::EditorViewportCameraState camera{};
-    duct::editor::EditorViewportCameraTuning tuning{};
+    duct::editor::ViewportCameraState camera{};
+    duct::editor::ViewportCameraTuning tuning{};
 
     FeedFrame(input, /*rmbDown=*/true, platform::KeyCode::W, /*keyDown=*/false, 0.0F);
     h.Frame(input, /*viewportHovered=*/true, /*wantsText=*/false, /*mouseDx=*/50.0F,

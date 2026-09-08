@@ -13,47 +13,47 @@
 
 namespace duct::dgui {
 
-class DguiRuntime;
-class DguiWindowScope;
-class DguiCanvas;
+class Runtime;
+class WindowScope;
+class Canvas;
 
-enum class DguiSemanticTargetKind : std::uint8_t {
+enum class SemanticTargetKind : std::uint8_t {
     HitTarget = 0,
     VerticalScrollbarThumb,
 };
 
-struct DguiSemanticTarget {
+struct SemanticTarget {
     std::string id;
-    DguiSemanticTargetKind kind = DguiSemanticTargetKind::HitTarget;
-    DguiRect logicalRect{};
+    SemanticTargetKind kind = SemanticTargetKind::HitTarget;
+    Rect logicalRect{};
 };
 
-struct DguiMainViewportResizePresentationDesc {
+struct MainViewportResizePresentationDesc {
     std::string_view label{};
     std::uint32_t backgroundColor = 0;
     std::uint32_t labelColor = 0xFFFFFFFFU;
 };
 
-class DguiFrame final {
+class Frame final {
   public:
-    DguiFrame() = default;
-    ~DguiFrame();
+    Frame() = default;
+    ~Frame();
 
-    DguiFrame(const DguiFrame&) = delete;
-    auto operator=(const DguiFrame&) -> DguiFrame& = delete;
-    DguiFrame(DguiFrame&& other) noexcept;
-    auto operator=(DguiFrame&& other) noexcept -> DguiFrame&;
+    Frame(const Frame&) = delete;
+    auto operator=(const Frame&) -> Frame& = delete;
+    Frame(Frame&& other) noexcept;
+    auto operator=(Frame&& other) noexcept -> Frame&;
 
     [[nodiscard]] auto HostToken() const noexcept -> ui_runtime::UiHostFrameToken {
         return hostToken_;
     }
-    [[nodiscard]] auto Context() noexcept -> DguiContext& { return context_; }
-    [[nodiscard]] auto Context() const noexcept -> const DguiContext& { return context_; }
+    [[nodiscard]] auto Context() noexcept -> dgui::Context& { return context_; }
+    [[nodiscard]] auto Context() const noexcept -> const dgui::Context& { return context_; }
     [[nodiscard]] auto IsActive() const noexcept -> bool { return active_; }
     [[nodiscard]] auto ObserveSemanticTarget(std::string_view id) -> Result<void>;
-    [[nodiscard]] auto ObservedSemanticTarget() const -> Result<DguiSemanticTarget>;
+    [[nodiscard]] auto ObservedSemanticTarget() const -> Result<SemanticTarget>;
     [[nodiscard]] auto
-    DrawMainViewportResizePresentation(const DguiMainViewportResizePresentationDesc& desc)
+    DrawMainViewportResizePresentation(const MainViewportResizePresentationDesc& desc)
         -> Result<void>;
 
     // End only finalizes the DGUI semantic recording session.  The backend
@@ -73,32 +73,32 @@ class DguiFrame final {
                                            std::uint8_t nativeStyleToken) -> std::uint64_t;
     [[nodiscard]] auto CloseWindowScope(std::uint64_t id, std::uint8_t kind, bool nativeEndRequired,
                                         std::uint8_t nativeStyleToken) -> Result<void>;
-    [[nodiscard]] auto RecordSemanticTarget(std::string_view id, DguiSemanticTargetKind kind,
-                                            DguiRect logicalRect) -> Result<void>;
+    [[nodiscard]] auto RecordSemanticTarget(std::string_view id, SemanticTargetKind kind,
+                                            Rect logicalRect) -> Result<void>;
 
-    DguiRuntime* runtime_ = nullptr;
-    DguiContext context_{};
+    Runtime* runtime_ = nullptr;
+    dgui::Context context_{};
     ui_runtime::UiHostFrameToken hostToken_{};
     std::vector<WindowScopeRecord> windowScopes_{};
     std::uint64_t nextScopeId_ = 1;
     bool active_ = false;
 
-    friend class DguiRuntime;
-    friend class DguiWindowScope;
-    friend class DguiCanvas;
+    friend class Runtime;
+    friend class WindowScope;
+    friend class Canvas;
 };
 
-class DguiRuntime final {
+class Runtime final {
   public:
-    DguiRuntime() = default;
+    Runtime() = default;
 
-    DguiRuntime(const DguiRuntime&) = delete;
-    auto operator=(const DguiRuntime&) -> DguiRuntime& = delete;
-    DguiRuntime(DguiRuntime&&) = delete;
-    auto operator=(DguiRuntime&&) -> DguiRuntime& = delete;
+    Runtime(const Runtime&) = delete;
+    auto operator=(const Runtime&) -> Runtime& = delete;
+    Runtime(Runtime&&) = delete;
+    auto operator=(Runtime&&) -> Runtime& = delete;
 
     [[nodiscard]] auto BeginFrame(ui_runtime::UiHostFrameToken hostToken,
-                                  const ui_runtime::UiDrawContext& ui) -> Result<DguiFrame>;
+                                  const ui_runtime::UiDrawContext& ui) -> Result<Frame>;
     [[nodiscard]] auto IsFrameActive(std::uint64_t serial) const noexcept -> bool;
     // Clear generation-owned semantic state after the native backend has been
     // quiesced. Reset during an active frame is a contract violation.
@@ -107,7 +107,7 @@ class DguiRuntime final {
   private:
     struct SemanticScopeRecord {
         std::uint64_t id = 0;
-        DguiSemanticScopeKind kind = DguiSemanticScopeKind::Style;
+        SemanticScopeKind kind = SemanticScopeKind::Style;
         bool nativeEndRequired = false;
         std::uint8_t variant = 0;
         void* nativeTarget = nullptr;
@@ -115,11 +115,11 @@ class DguiRuntime final {
 
     [[nodiscard]] auto CompleteFrame(std::uint64_t serial) -> Result<void>;
     [[nodiscard]] auto AbortFrame(std::uint64_t serial) -> Result<void>;
-    [[nodiscard]] auto RegisterSemanticScope(std::uint64_t serial, DguiSemanticScopeKind kind,
+    [[nodiscard]] auto RegisterSemanticScope(std::uint64_t serial, SemanticScopeKind kind,
                                              bool nativeEndRequired, std::uint8_t variant,
                                              void* nativeTarget = nullptr) -> Result<std::uint64_t>;
     [[nodiscard]] auto CloseSemanticScope(std::uint64_t serial, std::uint64_t id,
-                                          DguiSemanticScopeKind kind, bool nativeEndRequired,
+                                          SemanticScopeKind kind, bool nativeEndRequired,
                                           std::uint8_t variant) -> Result<void>;
     [[nodiscard]] auto HasSemanticScopes(std::uint64_t serial) const noexcept -> bool;
     [[nodiscard]] auto AbortSemanticScopes(std::uint64_t serial) -> Result<void>;
@@ -131,10 +131,10 @@ class DguiRuntime final {
     [[nodiscard]] auto ObserveSemanticTarget(std::uint64_t serial, std::string_view id)
         -> Result<void>;
     [[nodiscard]] auto RecordSemanticTarget(std::uint64_t serial, std::string_view id,
-                                            DguiSemanticTargetKind kind, DguiRect logicalRect)
+                                            SemanticTargetKind kind, Rect logicalRect)
         -> Result<void>;
     [[nodiscard]] auto ObservedSemanticTarget(std::uint64_t serial) const
-        -> Result<DguiSemanticTarget>;
+        -> Result<SemanticTarget>;
 
     std::uint64_t activeSerial_ = 0;
     // Process-unique lifecycle identity allocated lazily by BeginFrame and
@@ -146,31 +146,31 @@ class DguiRuntime final {
     std::string visibleModalStableId_{};
     std::uint32_t activeModalNativeId_ = 0;
     std::string observedSemanticTargetId_{};
-    std::optional<DguiSemanticTarget> observedSemanticTarget_{};
+    std::optional<SemanticTarget> observedSemanticTarget_{};
 
-    friend class DguiFrame;
-    friend class DguiContext;
-    friend auto detail::BuildDguiContext(DguiRuntime&, ui_runtime::UiHostFrameToken,
-                                         const ui_runtime::UiDrawContext&) -> Result<DguiContext>;
+    friend class Frame;
+    friend class Context;
+    friend auto detail::BuildDguiContext(Runtime&, ui_runtime::UiHostFrameToken,
+                                         const ui_runtime::UiDrawContext&) -> Result<Context>;
 };
 
-enum class DguiWindowKind : std::uint8_t {
+enum class WindowKind : std::uint8_t {
     Normal,
     Modal,
     Child,
 };
 
-enum class DguiWindowPlacement : std::uint8_t {
+enum class WindowPlacement : std::uint8_t {
     Default,
     MainWorkArea,
     MainViewportOverlay,
 };
 
-struct DguiWindowDesc {
+struct WindowDesc {
     const char* stableId = nullptr;
     const char* title = nullptr;
-    DguiWindowKind kind = DguiWindowKind::Normal;
-    DguiWindowPlacement placement = DguiWindowPlacement::Default;
+    WindowKind kind = WindowKind::Normal;
+    WindowPlacement placement = WindowPlacement::Default;
     float topInset = 0.0F;
     float overlayHeight = 0.0F;
     bool noSavedState = false;
@@ -192,31 +192,31 @@ struct DguiWindowDesc {
     bool* open = nullptr;
 };
 
-class DguiWindowScope final {
+class WindowScope final {
   public:
-    DguiWindowScope() = default;
-    ~DguiWindowScope();
+    WindowScope() = default;
+    ~WindowScope();
 
-    DguiWindowScope(const DguiWindowScope&) = delete;
-    auto operator=(const DguiWindowScope&) -> DguiWindowScope& = delete;
-    DguiWindowScope(DguiWindowScope&& other) noexcept;
-    auto operator=(DguiWindowScope&& other) noexcept -> DguiWindowScope&;
+    WindowScope(const WindowScope&) = delete;
+    auto operator=(const WindowScope&) -> WindowScope& = delete;
+    WindowScope(WindowScope&& other) noexcept;
+    auto operator=(WindowScope&& other) noexcept -> WindowScope&;
 
-    [[nodiscard]] static auto Begin(DguiFrame& frame, const DguiWindowDesc& desc)
-        -> Result<DguiWindowScope>;
+    [[nodiscard]] static auto Begin(Frame& frame, const WindowDesc& desc)
+        -> Result<WindowScope>;
 
     /// Fixed screen-space preview with a separate, input-transparent viewport when enabled.
     /// The scope borrows the active frame; stopping submission retires its native window.
-    [[nodiscard]] static auto BeginPointerPreview(DguiFrame& frame, std::string_view stableId,
-                                                  DguiRect rect) -> Result<DguiWindowScope>;
+    [[nodiscard]] static auto BeginPointerPreview(Frame& frame, std::string_view stableId,
+                                                  Rect rect) -> Result<WindowScope>;
 
     [[nodiscard]] auto IsVisible() const noexcept -> bool { return visible_; }
     [[nodiscard]] auto IsActive() const noexcept -> bool { return active_; }
     [[nodiscard]] auto End() -> Result<void>;
 
   private:
-    DguiFrame* frame_ = nullptr;
-    DguiWindowKind kind_ = DguiWindowKind::Normal;
+    Frame* frame_ = nullptr;
+    WindowKind kind_ = WindowKind::Normal;
     bool active_ = false;
     bool visible_ = false;
     bool nativeEndRequired_ = false;

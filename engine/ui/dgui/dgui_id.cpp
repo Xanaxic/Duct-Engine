@@ -13,11 +13,11 @@ namespace duct::dgui {
 
 namespace {
 
-[[nodiscard]] auto ValidateContext(const DguiContext& context) -> Result<void> {
+[[nodiscard]] auto ValidateContext(const Context& context) -> Result<void> {
     if (!context.IsActive() || ImGui::GetCurrentContext() == nullptr ||
         !detail::HasActiveNativeWindow()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DguiIdScope requires an active DGUI window",
+                                 "IdScope requires an active DGUI window",
                                  duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
@@ -29,7 +29,7 @@ namespace {
 
 } // namespace
 
-DguiIdScope::~DguiIdScope() {
+IdScope::~IdScope() {
     if (!active_) {
         return;
     }
@@ -45,14 +45,14 @@ DguiIdScope::~DguiIdScope() {
     }
 }
 
-DguiIdScope::DguiIdScope(DguiIdScope&& other) noexcept
+IdScope::IdScope(IdScope&& other) noexcept
     : context_(other.context_), scopeId_(other.scopeId_), active_(other.active_) {
     other.context_ = nullptr;
     other.scopeId_ = 0;
     other.active_ = false;
 }
 
-auto DguiIdScope::operator=(DguiIdScope&& other) noexcept -> DguiIdScope& {
+auto IdScope::operator=(IdScope&& other) noexcept -> IdScope& {
     if (this == &other) {
         return *this;
     }
@@ -71,40 +71,40 @@ auto DguiIdScope::operator=(DguiIdScope&& other) noexcept -> DguiIdScope& {
     return *this;
 }
 
-auto DguiIdScope::Begin(const DguiContext& context, DguiId id) -> Result<DguiIdScope> {
+auto IdScope::Begin(const Context& context, Id id) -> Result<IdScope> {
     if (!id.IsValid()) {
-        return Result<DguiIdScope>::Err(ErrorCode::InvalidData,
-                                        "DguiIdScope requires a non-empty DguiId",
+        return Result<IdScope>::Err(ErrorCode::InvalidData,
+                                        "IdScope requires a non-empty Id",
                                         duct::ErrorSubsystem::Editor);
     }
     auto valid = ValidateContext(context);
     if (valid.IsErr()) {
-        return Result<DguiIdScope>::Err(std::move(valid).TakeError());
+        return Result<IdScope>::Err(std::move(valid).TakeError());
     }
-    auto scopeId = context.RegisterSemanticScope(DguiSemanticScopeKind::Id, true);
+    auto scopeId = context.RegisterSemanticScope(SemanticScopeKind::Id, true);
     if (scopeId.IsErr()) {
-        return Result<DguiIdScope>::Err(std::move(scopeId).TakeError());
+        return Result<IdScope>::Err(std::move(scopeId).TakeError());
     }
 
     ImGui::PushID(id.value.data(), id.value.data() + id.value.size());
-    DguiIdScope scope;
+    IdScope scope;
     scope.context_ = &context;
     scope.scopeId_ = scopeId.Unwrap();
     scope.active_ = true;
-    return Result<DguiIdScope>::Ok(std::move(scope));
+    return Result<IdScope>::Ok(std::move(scope));
 }
 
-auto DguiIdScope::End() -> Result<void> {
+auto IdScope::End() -> Result<void> {
     if (!active_ || context_ == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DguiIdScope::End called without an active scope",
+                                 "IdScope::End called without an active scope",
                                  duct::ErrorSubsystem::Editor);
     }
     auto valid = ValidateContext(*context_);
     if (valid.IsErr()) {
         return valid;
     }
-    auto closed = context_->CloseSemanticScope(scopeId_, DguiSemanticScopeKind::Id, true);
+    auto closed = context_->CloseSemanticScope(scopeId_, SemanticScopeKind::Id, true);
     if (closed.IsErr()) {
         return closed;
     }

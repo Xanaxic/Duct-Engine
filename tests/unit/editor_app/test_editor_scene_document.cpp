@@ -25,15 +25,15 @@ struct SceneDocumentHarness {
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
     duct::scene::SceneSerializer serializer{typeRegistry};
-    duct::editor_framework::EditorCommandStack commandStack;
+    duct::editor_framework::CommandStack commandStack;
 };
 
 } // namespace
 
 TEST(EditorSceneDocument, SaveAsCancelKeepsUnsavedDirtySource) {
     SceneDocumentHarness harness;
-    auto doc = duct::editor::EditorSceneDocument::Create(
-        duct::editor::EditorSceneDocumentSource::Unsaved("Untitled.ductscene"), harness.sceneWorld,
+    auto doc = duct::editor::SceneDocument::Create(
+        duct::editor::SceneDocumentSource::Unsaved("Untitled.ductscene"), harness.sceneWorld,
         harness.serializer, harness.commandStack, std::nullopt, 7, true);
     ASSERT_TRUE(doc.IsOk()) << doc.GetError().Message();
     const auto originalId = doc.Unwrap()->Id();
@@ -43,7 +43,7 @@ TEST(EditorSceneDocument, SaveAsCancelKeepsUnsavedDirtySource) {
     ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
     EXPECT_EQ(saved.Unwrap().status, duct::editor::SaveSceneDocumentStatus::Cancelled);
     EXPECT_EQ(doc.Unwrap()->Id(), originalId);
-    EXPECT_EQ(doc.Unwrap()->Source().kind, duct::editor::EditorSceneDocumentSourceKind::Unsaved);
+    EXPECT_EQ(doc.Unwrap()->Source().kind, duct::editor::SceneDocumentSourceKind::Unsaved);
     EXPECT_TRUE(doc.Unwrap()->IsDirty());
 }
 
@@ -52,8 +52,8 @@ TEST(EditorSceneDocument, SaveAsInsideProjectContentUpdatesSourceIdAndSavePoint)
     const auto contentRoot = temp.Subpath("Content");
     const auto target = contentRoot / "Scenes" / "Saved.ductscene";
     SceneDocumentHarness harness;
-    auto doc = duct::editor::EditorSceneDocument::Create(
-        duct::editor::EditorSceneDocumentSource::Unsaved("Untitled.ductscene"), harness.sceneWorld,
+    auto doc = duct::editor::SceneDocument::Create(
+        duct::editor::SceneDocumentSource::Unsaved("Untitled.ductscene"), harness.sceneWorld,
         harness.serializer, harness.commandStack, contentRoot, 9, true, temp.Path());
     ASSERT_TRUE(doc.IsOk()) << doc.GetError().Message();
     ASSERT_TRUE(doc.Unwrap()->IsDirty());
@@ -63,7 +63,7 @@ TEST(EditorSceneDocument, SaveAsInsideProjectContentUpdatesSourceIdAndSavePoint)
     ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
     EXPECT_EQ(saved.Unwrap().status, duct::editor::SaveSceneDocumentStatus::Saved);
     EXPECT_EQ(doc.Unwrap()->Source().kind,
-              duct::editor::EditorSceneDocumentSourceKind::ProjectSceneFile);
+              duct::editor::SceneDocumentSourceKind::ProjectSceneFile);
     EXPECT_EQ(doc.Unwrap()->Source().projectRelativePath.generic_string(),
               "Scenes/Saved.ductscene");
     EXPECT_EQ(doc.Unwrap()->DisplayName(), "Saved.ductscene");
@@ -79,8 +79,8 @@ TEST(EditorSceneDocument, SaveAsOutsideProjectContentUpdatesExternalSourceId) {
     const auto contentRoot = temp.Subpath("Content");
     const auto target = temp.Subpath("External/Saved.ductscene");
     SceneDocumentHarness harness;
-    auto doc = duct::editor::EditorSceneDocument::Create(
-        duct::editor::EditorSceneDocumentSource::Unsaved("Untitled.ductscene"), harness.sceneWorld,
+    auto doc = duct::editor::SceneDocument::Create(
+        duct::editor::SceneDocumentSource::Unsaved("Untitled.ductscene"), harness.sceneWorld,
         harness.serializer, harness.commandStack, contentRoot, 11, true, temp.Path());
     ASSERT_TRUE(doc.IsOk()) << doc.GetError().Message();
 
@@ -89,7 +89,7 @@ TEST(EditorSceneDocument, SaveAsOutsideProjectContentUpdatesExternalSourceId) {
     ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
     EXPECT_EQ(saved.Unwrap().status, duct::editor::SaveSceneDocumentStatus::Saved);
     EXPECT_EQ(doc.Unwrap()->Source().kind,
-              duct::editor::EditorSceneDocumentSourceKind::ExternalSceneFile);
+              duct::editor::SceneDocumentSourceKind::ExternalSceneFile);
     EXPECT_TRUE(doc.Unwrap()->Id().IsPersistent());
     EXPECT_FALSE(doc.Unwrap()->Id().externalSourcePath.empty());
     EXPECT_TRUE(doc.Unwrap()->Source().projectRelativePath.empty());
@@ -115,8 +115,8 @@ TEST(EditorSceneDocument, SaveWritesUnknownComponentsBack) {
         .payload = payload,
     });
 
-    auto doc = duct::editor::EditorSceneDocument::Create(
-        duct::editor::EditorSceneDocumentSource::Unsaved("Untitled.ductscene"), harness.sceneWorld,
+    auto doc = duct::editor::SceneDocument::Create(
+        duct::editor::SceneDocumentSource::Unsaved("Untitled.ductscene"), harness.sceneWorld,
         harness.serializer, harness.commandStack, contentRoot, 13, true, temp.Path());
     ASSERT_TRUE(doc.IsOk()) << doc.GetError().Message();
     auto saved = doc.Unwrap()->SaveAs(target);
@@ -148,8 +148,8 @@ TEST(EditorSceneDocument, BusyWriterPreservesDirtyDocumentAndMissingSaveAsTarget
     auto temp = duct::tests::TempDir::Create("scene_save_writer_busy").Unwrap();
     const auto content = temp.Subpath("Content");
     SceneDocumentHarness harness;
-    auto doc = duct::editor::EditorSceneDocument::Create(
-        duct::editor::EditorSceneDocumentSource::Unsaved("Untitled.ductscene"), harness.sceneWorld,
+    auto doc = duct::editor::SceneDocument::Create(
+        duct::editor::SceneDocumentSource::Unsaved("Untitled.ductscene"), harness.sceneWorld,
         harness.serializer, harness.commandStack, content, 17, true, temp.Path());
     ASSERT_TRUE(doc.IsOk());
     const auto previousId = doc.Unwrap()->Id();
@@ -169,8 +169,8 @@ TEST(EditorSceneDocument, DiskWriteFailureKeepsDirtyDocument) {
     const auto path = content / "Main.ductscene";
     ASSERT_TRUE(std::filesystem::create_directories(path));
     SceneDocumentHarness harness;
-    auto doc = duct::editor::EditorSceneDocument::Create(
-        duct::editor::EditorSceneDocumentSource::ProjectSceneFile(path, "Main.ductscene"),
+    auto doc = duct::editor::SceneDocument::Create(
+        duct::editor::SceneDocumentSource::ProjectSceneFile(path, "Main.ductscene"),
         harness.sceneWorld, harness.serializer, harness.commandStack, content, 0, true, temp.Path());
     ASSERT_TRUE(doc.IsOk());
     const auto previousId = doc.Unwrap()->Id();
@@ -188,8 +188,8 @@ TEST(EditorSceneDocument, SidecarIdentityConflictDoesNotSwapAssetId) {
     const auto content = temp.Subpath("Content");
     const auto path = content / "Main.ductscene";
     SceneDocumentHarness harness;
-    auto doc = duct::editor::EditorSceneDocument::Create(
-        duct::editor::EditorSceneDocumentSource::ProjectSceneFile(path, "Main.ductscene"),
+    auto doc = duct::editor::SceneDocument::Create(
+        duct::editor::SceneDocumentSource::ProjectSceneFile(path, "Main.ductscene"),
         harness.sceneWorld, harness.serializer, harness.commandStack, content, 0, true, temp.Path());
     ASSERT_TRUE(doc.IsOk());
     ASSERT_TRUE(doc.Unwrap()->Save().IsOk());
@@ -214,8 +214,8 @@ TEST(EditorSceneDocument, EditAfterCapturedRevisionDoesNotMarkSaved) {
     const auto content = temp.Subpath("Content");
     const auto path = content / "Main.ductscene";
     SceneDocumentHarness harness;
-    auto doc = duct::editor::EditorSceneDocument::Create(
-        duct::editor::EditorSceneDocumentSource::ProjectSceneFile(path, "Main.ductscene"),
+    auto doc = duct::editor::SceneDocument::Create(
+        duct::editor::SceneDocumentSource::ProjectSceneFile(path, "Main.ductscene"),
         harness.sceneWorld, harness.serializer, harness.commandStack, content, 0, true, temp.Path());
     ASSERT_TRUE(doc.IsOk());
     auto request = doc.Unwrap()->CaptureSaveRequest();
@@ -236,8 +236,8 @@ TEST(EditorSceneDocument, DirectSavePublishesSceneAndIdentityTogether) {
     const auto content = temp.Subpath("Content");
     const auto path = content / "Main.ductscene";
     SceneDocumentHarness harness;
-    auto doc = duct::editor::EditorSceneDocument::Create(
-        duct::editor::EditorSceneDocumentSource::ProjectSceneFile(path, "Main.ductscene"),
+    auto doc = duct::editor::SceneDocument::Create(
+        duct::editor::SceneDocumentSource::ProjectSceneFile(path, "Main.ductscene"),
         harness.sceneWorld, harness.serializer, harness.commandStack, content, 0, true, temp.Path());
     ASSERT_TRUE(doc.IsOk());
     auto saved = doc.Unwrap()->Save();

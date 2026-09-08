@@ -6,17 +6,17 @@
 
 namespace duct::editor {
 
-auto ComputeEditorWorkTrayScrollMetrics(float viewportHeight, float contentHeight,
+auto ComputeWorkTrayScrollMetrics(float viewportHeight, float contentHeight,
                                         ui_runtime::UiLayoutScale uiScale)
-    -> Result<EditorWorkTrayScrollMetrics> {
+    -> Result<WorkTrayScrollMetrics> {
     if (!std::isfinite(viewportHeight) || viewportHeight <= 0.0F || !std::isfinite(contentHeight) ||
         contentHeight < 0.0F || !std::isfinite(uiScale.Value()) || uiScale.Value() <= 0.0F) {
-        return Result<EditorWorkTrayScrollMetrics>::Err(
+        return Result<WorkTrayScrollMetrics>::Err(
             ErrorCode::InvalidData, "Work Tray scroll metrics require a finite positive domain",
             ErrorSubsystem::Editor);
     }
     const float maximumOffset = std::max(0.0F, contentHeight - viewportHeight);
-    return Result<EditorWorkTrayScrollMetrics>::Ok({
+    return Result<WorkTrayScrollMetrics>::Ok({
         .gutterWidth = maximumOffset > 0.0F ? 11.0F * uiScale.Value() : 0.0F,
         .maximumOffset = maximumOffset,
         .visible = maximumOffset > 0.0F,

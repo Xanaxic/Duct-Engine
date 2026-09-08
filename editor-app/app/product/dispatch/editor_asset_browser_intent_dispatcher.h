@@ -15,9 +15,9 @@ class Window;
 
 namespace duct::editor {
 
-class EditorProjectAssets;
+class ProjectAssets;
 
-enum class EditorAssetBrowserCompositionKind : std::uint8_t {
+enum class AssetBrowserCompositionKind : std::uint8_t {
     CreateFolder,
     BeginFolderRename,
     SetFolderRenameDraft,
@@ -27,21 +27,21 @@ enum class EditorAssetBrowserCompositionKind : std::uint8_t {
     OpenAssetPathForm,
 };
 
-struct EditorAssetBrowserCompositionAction {
-    EditorAssetBrowserCompositionKind kind = EditorAssetBrowserCompositionKind::CreateFolder;
-    EditorAssetBrowserAction action = EditorAssetBrowserAction::Rename;
+struct AssetBrowserCompositionAction {
+    AssetBrowserCompositionKind kind = AssetBrowserCompositionKind::CreateFolder;
+    AssetBrowserAction action = AssetBrowserAction::Rename;
     std::string folderId{};
     std::string name{};
 };
 
-struct EditorAssetBrowserDispatchResult {
-    std::vector<EditorAssetBrowserCompositionAction> composition;
+struct AssetBrowserDispatchResult {
+    std::vector<AssetBrowserCompositionAction> composition;
 };
 
-[[nodiscard]] auto DispatchEditorAssetBrowserIntents(
-    EditorAssetBrowserProductState& state, const EditorAssetBrowserProjection& projection,
-    std::span<const EditorAssetBrowserIntent> intents, EditorAssetBrowserCapabilities capabilities,
-    EditorProjectAssets* projectAssets = nullptr, platform::Window* dialogOwner = nullptr,
-    EditorAssetBrowserDispatchResult* dispatched = nullptr) -> Result<void>;
+[[nodiscard]] auto DispatchAssetBrowserIntents(
+    AssetBrowserProductState& state, const AssetBrowserProjection& projection,
+    std::span<const AssetBrowserIntent> intents, AssetBrowserCapabilities capabilities,
+    ProjectAssets* projectAssets = nullptr, platform::Window* dialogOwner = nullptr,
+    AssetBrowserDispatchResult* dispatched = nullptr) -> Result<void>;
 
 } // namespace duct::editor

@@ -122,7 +122,7 @@ template <typename T>
 
 } // namespace
 
-auto ValidateEditorInspectorUiState(const EditorInspectorUiState& state) -> Result<void> {
+auto ValidateInspectorUiState(const InspectorUiState& state) -> Result<void> {
     if (!std::isfinite(state.scrollOffset) || state.scrollOffset < 0.0F ||
         state.collapsedComponents.contains(0)) {
         return Result<void>::Err(ErrorCode::InvalidData, "Product Inspector UI state is invalid",
@@ -131,35 +131,35 @@ auto ValidateEditorInspectorUiState(const EditorInspectorUiState& state) -> Resu
     return Result<void>::Ok();
 }
 
-auto EditorInspectorProjection::Project(const EditorInspectorProjectorInput& input)
-    -> Result<EditorInspectorProjection> {
+auto InspectorProjection::Project(const InspectorProjectorInput& input)
+    -> Result<InspectorProjection> {
     if (input.sceneWorld == nullptr || input.reflection == nullptr || input.uiState == nullptr ||
         input.frame.frameSerial == 0) {
-        return Result<EditorInspectorProjection>::Err(
+        return Result<InspectorProjection>::Err(
             ErrorCode::InvalidData,
             "Inspector projection requires a live scene, reflection context, frame, and UI state",
             ErrorSubsystem::Editor);
     }
-    DUCT_TRY(ValidateEditorInspectorUiState(*input.uiState));
+    DUCT_TRY(ValidateInspectorUiState(*input.uiState));
     if (input.editingProperty.has_value() && !input.editingProperty->IsValid()) {
-        return Result<EditorInspectorProjection>::Err(
+        return Result<InspectorProjection>::Err(
             ErrorCode::InvalidData, "Inspector editing property key is invalid",
             ErrorSubsystem::Editor);
     }
 
-    EditorInspectorProjection projection;
+    InspectorProjection projection;
     projection.scrollOffset_ = input.uiState->scrollOffset;
     if (!input.frame.primarySelection.has_value()) {
         projection.emptyMessage_ = "Select an object to inspect";
         projection.RebuildViews();
-        DUCT_TRY(ValidateEditorInspectorModel(projection.model_));
-        return Result<EditorInspectorProjection>::Ok(std::move(projection));
+        DUCT_TRY(ValidateInspectorModel(projection.model_));
+        return Result<InspectorProjection>::Ok(std::move(projection));
     }
 
     const core::SceneEntityId selectedId = *input.frame.primarySelection;
     const auto selected = input.sceneWorld->FindBySceneId(selectedId);
     if (!selected.has_value()) {
-        return Result<EditorInspectorProjection>::Err(
+        return Result<InspectorProjection>::Err(
             ErrorCode::EntityNotFound,
             "Inspector primary selection no longer resolves in the active scene",
             ErrorSubsystem::Editor);
@@ -190,14 +190,14 @@ auto EditorInspectorProjection::Project(const EditorInspectorProjectorInput& inp
         auto instance = input.reflection->Inspector().GetInstance(
             input.sceneWorld->GetWorld(), *selected, componentType->typeHash);
         if (instance.IsErr()) {
-            return Result<EditorInspectorProjection>::Err(std::move(instance).TakeError());
+            return Result<InspectorProjection>::Err(std::move(instance).TakeError());
         }
         if (!instance.Unwrap().IsPresent()) {
             continue;
         }
 
         SectionStorage section{
-            .key = EditorUiKey{nextKey++},
+            .key = UiKey{nextKey++},
             .address = {.componentTypeHash = componentType->typeHash},
             .title = HumanizeIdentifier(componentType->typeName),
             .expanded = !input.uiState->collapsedComponents.contains(componentType->typeHash),
@@ -207,7 +207,7 @@ auto EditorInspectorProjection::Project(const EditorInspectorProjectorInput& inp
                 continue;
             }
             PropertyStorage stored{
-                .key = EditorUiKey{nextKey++},
+                .key = UiKey{nextKey++},
                 .address = {.entity = selectedId,
                             .componentTypeHash = componentType->typeHash,
                             .propertyName = property.name,
@@ -215,7 +215,7 @@ auto EditorInspectorProjection::Project(const EditorInspectorProjectorInput& inp
                             .propertySize = property.size},
                 .label = HumanizeIdentifier(property.name),
                 .typeLabel = std::string(PropertyTypeLabel(property.type)),
-                .editing = input.editingProperty == EditorUiKey{nextKey - 1},
+                .editing = input.editingProperty == UiKey{nextKey - 1},
             };
             const bool writable = property.CanWrite();
             switch (property.type) {
@@ -224,8 +224,8 @@ auto EditorInspectorProjection::Project(const EditorInspectorProjectorInput& inp
                                 ReadProperty<bool>(property, instance.Unwrap().instance));
                 stored.kind = StoredRowKind::Bool;
                 stored.value = value;
-                stored.access = writable ? EditorInspectorPropertyAccess::Editable
-                                         : EditorInspectorPropertyAccess::ReadOnly;
+                stored.access = writable ? InspectorPropertyAccess::Editable
+                                         : InspectorPropertyAccess::ReadOnly;
                 break;
             }
             case core::PropertyType::Int32: {
@@ -233,8 +233,8 @@ auto EditorInspectorProjection::Project(const EditorInspectorProjectorInput& inp
                                 ReadProperty<std::int32_t>(property, instance.Unwrap().instance));
                 stored.kind = StoredRowKind::Integer;
                 stored.value = value;
-                stored.access = writable ? EditorInspectorPropertyAccess::Editable
-                                         : EditorInspectorPropertyAccess::ReadOnly;
+                stored.access = writable ? InspectorPropertyAccess::Editable
+                                         : InspectorPropertyAccess::ReadOnly;
                 break;
             }
             case core::PropertyType::Float32: {
@@ -242,8 +242,8 @@ auto EditorInspectorProjection::Project(const EditorInspectorProjectorInput& inp
                                 ReadProperty<float>(property, instance.Unwrap().instance));
                 stored.kind = StoredRowKind::Float;
                 stored.value = value;
-                stored.access = writable ? EditorInspectorPropertyAccess::Editable
-                                         : EditorInspectorPropertyAccess::ReadOnly;
+                stored.access = writable ? InspectorPropertyAccess::Editable
+                                         : InspectorPropertyAccess::ReadOnly;
                 break;
             }
             case core::PropertyType::Float3: {
@@ -251,8 +251,8 @@ auto EditorInspectorProjection::Project(const EditorInspectorProjectorInput& inp
                                 ReadProperty<math::float3>(property, instance.Unwrap().instance));
                 stored.kind = StoredRowKind::Float3;
                 stored.value = value;
-                stored.access = writable ? EditorInspectorPropertyAccess::Editable
-                                         : EditorInspectorPropertyAccess::ReadOnly;
+                stored.access = writable ? InspectorPropertyAccess::Editable
+                                         : InspectorPropertyAccess::ReadOnly;
                 break;
             }
             case core::PropertyType::Enum: {
@@ -260,12 +260,12 @@ auto EditorInspectorProjection::Project(const EditorInspectorProjectorInput& inp
                                 ReadEnumRawValue(property, instance.Unwrap().instance));
                 auto enumType = input.reflection->Types().GetEnumType(property.enumHash);
                 if (enumType.IsErr()) {
-                    return Result<EditorInspectorProjection>::Err(std::move(enumType).TakeError());
+                    return Result<InspectorProjection>::Err(std::move(enumType).TakeError());
                 }
                 stored.kind = StoredRowKind::Enum;
                 stored.value = value;
-                stored.access = writable ? EditorInspectorPropertyAccess::Editable
-                                         : EditorInspectorPropertyAccess::ReadOnly;
+                stored.access = writable ? InspectorPropertyAccess::Editable
+                                         : InspectorPropertyAccess::ReadOnly;
                 for (const core::EnumValueInfo& option : enumType.Unwrap().get().values) {
                     stored.enumOptions.push_back(
                         {.label = HumanizeIdentifier(option.name), .rawValue = option.rawValue});
@@ -277,12 +277,12 @@ auto EditorInspectorProjection::Project(const EditorInspectorProjectorInput& inp
                                 ReadProperty<std::string>(property, instance.Unwrap().instance));
                 stored.kind = StoredRowKind::Text;
                 stored.textValue = value.empty() ? "—" : std::move(value);
-                stored.access = EditorInspectorPropertyAccess::ReadOnly;
+                stored.access = InspectorPropertyAccess::ReadOnly;
                 break;
             }
             default:
                 stored.kind = StoredRowKind::Unsupported;
-                stored.access = EditorInspectorPropertyAccess::ReadOnly;
+                stored.access = InspectorPropertyAccess::ReadOnly;
                 break;
             }
             section.properties.push_back(std::move(stored));
@@ -293,11 +293,11 @@ auto EditorInspectorProjection::Project(const EditorInspectorProjectorInput& inp
     }
 
     projection.RebuildViews();
-    DUCT_TRY(ValidateEditorInspectorModel(projection.model_));
-    return Result<EditorInspectorProjection>::Ok(std::move(projection));
+    DUCT_TRY(ValidateInspectorModel(projection.model_));
+    return Result<InspectorProjection>::Ok(std::move(projection));
 }
 
-EditorInspectorProjection::EditorInspectorProjection(EditorInspectorProjection&& other) noexcept
+InspectorProjection::InspectorProjection(InspectorProjection&& other) noexcept
     : identityName_(std::move(other.identityName_)), identityType_(std::move(other.identityType_)),
       identityStatus_(std::move(other.identityStatus_)),
       emptyMessage_(std::move(other.emptyMessage_)), scrollOffset_(other.scrollOffset_),
@@ -305,8 +305,8 @@ EditorInspectorProjection::EditorInspectorProjection(EditorInspectorProjection&&
     RebuildViews();
 }
 
-auto EditorInspectorProjection::operator=(EditorInspectorProjection&& other) noexcept
-    -> EditorInspectorProjection& {
+auto InspectorProjection::operator=(InspectorProjection&& other) noexcept
+    -> InspectorProjection& {
     if (this == &other) {
         return *this;
     }
@@ -320,7 +320,7 @@ auto EditorInspectorProjection::operator=(EditorInspectorProjection&& other) noe
     return *this;
 }
 
-void EditorInspectorProjection::RebuildViews() {
+void InspectorProjection::RebuildViews() {
     sectionViews_.clear();
     sectionViews_.reserve(sections_.size());
     for (SectionStorage& section : sections_) {
@@ -335,7 +335,7 @@ void EditorInspectorProjection::RebuildViews() {
             }
             switch (property.kind) {
             case StoredRowKind::Bool:
-                section.rowViews.emplace_back(EditorInspectorBoolRowModel{
+                section.rowViews.emplace_back(InspectorBoolRowModel{
                     .key = property.key,
                     .label = property.label,
                     .checked = std::get<bool>(property.value),
@@ -343,7 +343,7 @@ void EditorInspectorProjection::RebuildViews() {
                 });
                 break;
             case StoredRowKind::Integer:
-                section.rowViews.emplace_back(EditorInspectorIntegerRowModel{
+                section.rowViews.emplace_back(InspectorIntegerRowModel{
                     .key = property.key,
                     .label = property.label,
                     .value = std::get<std::int32_t>(property.value),
@@ -352,7 +352,7 @@ void EditorInspectorProjection::RebuildViews() {
                 });
                 break;
             case StoredRowKind::Float:
-                section.rowViews.emplace_back(EditorInspectorFloatRowModel{
+                section.rowViews.emplace_back(InspectorFloatRowModel{
                     .key = property.key,
                     .label = property.label,
                     .value = std::get<float>(property.value),
@@ -361,7 +361,7 @@ void EditorInspectorProjection::RebuildViews() {
                 });
                 break;
             case StoredRowKind::Float3:
-                section.rowViews.emplace_back(EditorInspectorFloat3RowModel{
+                section.rowViews.emplace_back(InspectorFloat3RowModel{
                     .key = property.key,
                     .label = property.label,
                     .value = std::get<math::float3>(property.value),
@@ -370,7 +370,7 @@ void EditorInspectorProjection::RebuildViews() {
                 });
                 break;
             case StoredRowKind::Enum:
-                section.rowViews.emplace_back(EditorInspectorEnumRowModel{
+                section.rowViews.emplace_back(InspectorEnumRowModel{
                     .key = property.key,
                     .label = property.label,
                     .options = property.enumOptionViews,
@@ -379,7 +379,7 @@ void EditorInspectorProjection::RebuildViews() {
                 });
                 break;
             case StoredRowKind::Text:
-                section.rowViews.emplace_back(EditorInspectorTextRowModel{
+                section.rowViews.emplace_back(InspectorTextRowModel{
                     .key = property.key,
                     .label = property.label,
                     .value = property.textValue,
@@ -387,7 +387,7 @@ void EditorInspectorProjection::RebuildViews() {
                 });
                 break;
             case StoredRowKind::Unsupported:
-                section.rowViews.emplace_back(EditorInspectorUnsupportedRowModel{
+                section.rowViews.emplace_back(InspectorUnsupportedRowModel{
                     .key = property.key,
                     .label = property.label,
                     .typeLabel = property.typeLabel,
@@ -418,36 +418,36 @@ void EditorInspectorProjection::RebuildViews() {
     };
 }
 
-auto EditorInspectorProjection::Model() const noexcept -> const EditorInspectorModel& {
+auto InspectorProjection::Model() const noexcept -> const InspectorModel& {
     return model_;
 }
 
-auto EditorInspectorProjection::ResolveProperty(EditorUiKey key) const
-    -> Result<EditorInspectorPropertyAddress> {
+auto InspectorProjection::ResolveProperty(UiKey key) const
+    -> Result<InspectorPropertyAddress> {
     for (const SectionStorage& section : sections_) {
         const auto found =
             std::find_if(section.properties.begin(), section.properties.end(),
                          [key](const PropertyStorage& property) { return property.key == key; });
         if (found != section.properties.end()) {
-            return Result<EditorInspectorPropertyAddress>::Ok(found->address);
+            return Result<InspectorPropertyAddress>::Ok(found->address);
         }
     }
-    return Result<EditorInspectorPropertyAddress>::Err(
+    return Result<InspectorPropertyAddress>::Err(
         ErrorCode::InvalidData, "Inspector property intent references an unknown UI key",
         ErrorSubsystem::Editor);
 }
 
-auto EditorInspectorProjection::ResolveSection(EditorUiKey key) const
-    -> Result<EditorInspectorSectionAddress> {
+auto InspectorProjection::ResolveSection(UiKey key) const
+    -> Result<InspectorSectionAddress> {
     const auto found =
         std::find_if(sections_.begin(), sections_.end(),
                      [key](const SectionStorage& section) { return section.key == key; });
     if (found == sections_.end()) {
-        return Result<EditorInspectorSectionAddress>::Err(
+        return Result<InspectorSectionAddress>::Err(
             ErrorCode::InvalidData, "Inspector section intent references an unknown UI key",
             ErrorSubsystem::Editor);
     }
-    return Result<EditorInspectorSectionAddress>::Ok(found->address);
+    return Result<InspectorSectionAddress>::Ok(found->address);
 }
 
 } // namespace duct::editor

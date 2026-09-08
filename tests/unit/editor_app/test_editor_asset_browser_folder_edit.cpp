@@ -33,10 +33,10 @@ namespace duct::editor {
 namespace {
 
 TEST(EditorAssetBrowserFolderEdit, NextLabelUsesDefaultThenOrdinals) {
-    EXPECT_EQ(NextNewFolderLabel({}), kEditorAssetBrowserNewFolderLabel);
-    const std::array<std::string_view, 1> taken{kEditorAssetBrowserNewFolderLabel};
+    EXPECT_EQ(NextNewFolderLabel({}), kAssetBrowserNewFolderLabel);
+    const std::array<std::string_view, 1> taken{kAssetBrowserNewFolderLabel};
     EXPECT_EQ(NextNewFolderLabel(taken), "New Folder (2)");
-    const std::array<std::string_view, 2> takenTwo{kEditorAssetBrowserNewFolderLabel, "New Folder (2)"};
+    const std::array<std::string_view, 2> takenTwo{kAssetBrowserNewFolderLabel, "New Folder (2)"};
     EXPECT_EQ(NextNewFolderLabel(takenTwo), "New Folder (3)");
 }
 
@@ -47,7 +47,7 @@ TEST(EditorAssetBrowserFolderEdit, NextLabelSkipsCaseInsensitiveCollision) {
     EXPECT_EQ(NextNewFolderLabel(taken), "New Folder (2)");
 #else
     EXPECT_FALSE(asset_database::ContentNamesCollide("New Folder", "new folder"));
-    EXPECT_EQ(NextNewFolderLabel(taken), kEditorAssetBrowserNewFolderLabel);
+    EXPECT_EQ(NextNewFolderLabel(taken), kAssetBrowserNewFolderLabel);
 #endif
 }
 
@@ -79,7 +79,7 @@ TEST(EditorAssetBrowserFolderEdit, PendingRenameSurvivesRevisionAndKeepsFolderOn
     ASSERT_TRUE(std::filesystem::create_directory(project.contentRoot));
     jobs::JobSystem jobs;
     ASSERT_TRUE(jobs.Initialize({.singleThread = true}).IsOk());
-    EditorProjectAssets assets;
+    ProjectAssets assets;
     ASSERT_TRUE(assets.Open(project, jobs).IsOk());
     auto pump = [&] {
         ASSERT_TRUE(jobs.PumpMainThreadJobs().IsOk());
@@ -88,21 +88,21 @@ TEST(EditorAssetBrowserFolderEdit, PendingRenameSurvivesRevisionAndKeepsFolderOn
         ASSERT_FALSE(assets.IsScanning());
     };
     pump();
-    auto scanned = EditorAssetBrowserCatalog::FromCatalog(assets.Snapshot()->catalog);
+    auto scanned = AssetBrowserCatalog::FromCatalog(assets.Snapshot()->catalog);
     ASSERT_TRUE(scanned.IsOk()) << scanned.GetError().Message();
     auto catalog = std::move(scanned).Unwrap();
-    const auto siblings = SiblingFolderLabels(catalog, std::string(kEditorProjectContentRootId));
+    const auto siblings = SiblingFolderLabels(catalog, std::string(kProjectContentRootId));
     const auto label = NextNewFolderLabel(siblings);
-    const auto folderId = MakeContentFolderStableId(kEditorProjectContentRootId, label);
+    const auto folderId = MakeContentFolderStableId(kProjectContentRootId, label);
     auto relativeResult = ContentRelativeFolderPath(folderId);
     ASSERT_TRUE(relativeResult.IsOk()) << relativeResult.GetError().Message();
     const auto relative = relativeResult.Unwrap();
-    EditorAssetBrowserFolderEdit edit{
+    AssetBrowserFolderEdit edit{
         .folderId = folderId,
-        .parentFolderId = std::string(kEditorProjectContentRootId),
+        .parentFolderId = std::string(kProjectContentRootId),
         .previousName = label,
         .draft = label,
-        .kind = EditorAssetBrowserFolderEditKind::Created,
+        .kind = AssetBrowserFolderEditKind::Created,
         .awaitingCatalog = true,
         .sessionEpoch = assets.Snapshot()->sessionEpoch,
         .operationId = assets.Snapshot()->revision,
@@ -111,7 +111,7 @@ TEST(EditorAssetBrowserFolderEdit, PendingRenameSurvivesRevisionAndKeepsFolderOn
     EXPECT_TRUE(edit.awaitingCatalog);
     EXPECT_EQ(edit.folderId, folderId);
     pump();
-    auto afterCreate = EditorAssetBrowserCatalog::FromCatalog(assets.Snapshot()->catalog);
+    auto afterCreate = AssetBrowserCatalog::FromCatalog(assets.Snapshot()->catalog);
     ASSERT_TRUE(afterCreate.IsOk()) << afterCreate.GetError().Message();
     catalog = std::move(afterCreate).Unwrap();
     EXPECT_TRUE(CatalogHasFolder(catalog, edit.folderId));
@@ -152,7 +152,7 @@ TEST(EditorAssetBrowserFolderEdit, FolderTrashConfirmationListsEntriesAndBlocksW
     ASSERT_TRUE(std::filesystem::create_directory(project.contentRoot));
     jobs::JobSystem jobs;
     ASSERT_TRUE(jobs.Initialize({.singleThread = true}).IsOk());
-    EditorProjectAssets assets;
+    ProjectAssets assets;
     ASSERT_TRUE(assets.Open(project, jobs).IsOk());
     auto pump = [&] {
         ASSERT_TRUE(jobs.PumpMainThreadJobs().IsOk());
@@ -162,7 +162,7 @@ TEST(EditorAssetBrowserFolderEdit, FolderTrashConfirmationListsEntriesAndBlocksW
     };
     pump();
 
-    EditorFolderTrashPreview listingPreview;
+    FolderTrashPreview listingPreview;
     listingPreview.folderName = "Meshes";
     listingPreview.entries.push_back(
         {.sourcePath = "Content/Meshes/mesh.gltf", .typeName = "Static Mesh"});
@@ -204,7 +204,7 @@ TEST(EditorAssetBrowserFolderEdit, SuccessfulFolderDeleteHidesLiveCardsAndFillsT
     ASSERT_TRUE(std::filesystem::create_directory(project.contentRoot));
     jobs::JobSystem jobs;
     ASSERT_TRUE(jobs.Initialize({.singleThread = true}).IsOk());
-    EditorProjectAssets assets;
+    ProjectAssets assets;
     ASSERT_TRUE(assets.Open(project, jobs).IsOk());
     auto pump = [&] {
         ASSERT_TRUE(jobs.PumpMainThreadJobs().IsOk());
@@ -237,21 +237,21 @@ TEST(EditorAssetBrowserFolderEdit, SuccessfulFolderDeleteHidesLiveCardsAndFillsT
     ASSERT_TRUE(assets.TrashFolder("Scenes", sceneWorld, types).IsOk());
     pump();
     EXPECT_FALSE(std::filesystem::exists(project.contentRoot / "Scenes"));
-    auto catalog = EditorAssetBrowserCatalog::FromCatalog(assets.Snapshot()->catalog);
+    auto catalog = AssetBrowserCatalog::FromCatalog(assets.Snapshot()->catalog);
     ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
-    EditorAssetBrowserProductState live;
-    live.currentFolderId = std::string(kEditorProjectContentRootId);
-    auto liveProjected = EditorAssetBrowserProjection::Project(catalog.Unwrap(), live);
+    AssetBrowserProductState live;
+    live.currentFolderId = std::string(kProjectContentRootId);
+    auto liveProjected = AssetBrowserProjection::Project(catalog.Unwrap(), live);
     ASSERT_TRUE(liveProjected.IsOk()) << liveProjected.GetError().Message();
     EXPECT_FALSE(std::ranges::any_of(liveProjected.Unwrap().Model().assets, [](const auto& asset) {
         return asset.label == "Main" || asset.trashed;
     }));
-    EditorAssetBrowserProductState trash;
-    trash.currentFolderId = std::string(kEditorProjectTrashRootId);
-    trash.history = {std::string(kEditorProjectContentRootId),
-                     std::string(kEditorProjectTrashRootId)};
+    AssetBrowserProductState trash;
+    trash.currentFolderId = std::string(kProjectTrashRootId);
+    trash.history = {std::string(kProjectContentRootId),
+                     std::string(kProjectTrashRootId)};
     trash.historyIndex = 1;
-    auto trashProjected = EditorAssetBrowserProjection::Project(catalog.Unwrap(), trash);
+    auto trashProjected = AssetBrowserProjection::Project(catalog.Unwrap(), trash);
     ASSERT_TRUE(trashProjected.IsOk()) << trashProjected.GetError().Message();
     const auto trashRow = std::ranges::find_if(
         trashProjected.Unwrap().Model().assets, [](const auto& asset) {
@@ -261,9 +261,9 @@ TEST(EditorAssetBrowserFolderEdit, SuccessfulFolderDeleteHidesLiveCardsAndFillsT
     ASSERT_TRUE(assets.Restore(std::string(trashRow->stableId)).IsOk());
     pump();
     EXPECT_TRUE(std::filesystem::exists(scenePath));
-    auto restoredCatalog = EditorAssetBrowserCatalog::FromCatalog(assets.Snapshot()->catalog);
+    auto restoredCatalog = AssetBrowserCatalog::FromCatalog(assets.Snapshot()->catalog);
     ASSERT_TRUE(restoredCatalog.IsOk()) << restoredCatalog.GetError().Message();
-    auto restoredLive = EditorAssetBrowserProjection::Project(restoredCatalog.Unwrap(), live);
+    auto restoredLive = AssetBrowserProjection::Project(restoredCatalog.Unwrap(), live);
     ASSERT_TRUE(restoredLive.IsOk()) << restoredLive.GetError().Message();
     EXPECT_TRUE(std::ranges::any_of(restoredLive.Unwrap().Model().assets, [](const auto& asset) {
         return asset.label == "Main" && !asset.trashed && asset.type == "Scene";
@@ -307,7 +307,7 @@ TEST(EditorAssetBrowserFolderEdit, ExternalReferencePreviewDoesNotTrashFolder) {
     ASSERT_TRUE(jobs.Initialize({.singleThread = true}).IsOk());
     io::VFS vfs;
     resource::AssetRegistry registry;
-    EditorProjectAssets assets;
+    ProjectAssets assets;
     ASSERT_TRUE(assets.Open(project, jobs, &registry, &vfs).IsOk());
     auto pump = [&] {
         ASSERT_TRUE(jobs.PumpMainThreadJobs().IsOk());
@@ -362,7 +362,7 @@ TEST(EditorAssetBrowserFolderEdit, PreviewReturnsImmediatelyAndCancelDoesNotDele
     ASSERT_TRUE(std::filesystem::create_directory(project.contentRoot / "Props"));
     jobs::JobSystem jobs;
     ASSERT_TRUE(jobs.Initialize({.workerCount = 1}).IsOk());
-    EditorProjectAssets assets;
+    ProjectAssets assets;
     ASSERT_TRUE(assets.Open(project, jobs).IsOk());
     ASSERT_TRUE(assets.CompleteInitialQuery().IsOk());
     ecs::World world;
@@ -372,8 +372,8 @@ TEST(EditorAssetBrowserFolderEdit, PreviewReturnsImmediatelyAndCancelDoesNotDele
         PrepareFolderTrashConfirmation(assets, "content:/Props", sceneWorld, types, {});
     ASSERT_TRUE(prepared.IsOk()) << prepared.GetError().Message();
     auto confirmation = std::move(prepared).Unwrap();
-    EXPECT_EQ(confirmation.dialog.phase, EditorAssetPathDialogPhase::Preparing);
-    EXPECT_EQ(confirmation.dialog.status, kEditorAssetBrowserPreparingFolderDeletion);
+    EXPECT_EQ(confirmation.dialog.phase, AssetPathDialogPhase::Preparing);
+    EXPECT_EQ(confirmation.dialog.status, kAssetBrowserPreparingFolderDeletion);
     EXPECT_TRUE(confirmation.dialog.listing.empty());
     EXPECT_FALSE(confirmation.dialog.canCommit);
     EXPECT_NE(confirmation.dialog.previewRequestId, 0U);
@@ -408,7 +408,7 @@ TEST(EditorAssetBrowserFolderEdit, ClosedSessionDoesNotPublishLatePreview) {
     ASSERT_TRUE(std::filesystem::create_directory(project.contentRoot / "Props"));
     jobs::JobSystem jobs;
     ASSERT_TRUE(jobs.Initialize({.workerCount = 1}).IsOk());
-    EditorProjectAssets assets;
+    ProjectAssets assets;
     ASSERT_TRUE(assets.Open(project, jobs).IsOk());
     ASSERT_TRUE(assets.CompleteInitialQuery().IsOk());
     ecs::World world;
@@ -460,7 +460,7 @@ TEST(EditorAssetBrowserFolderEdit, NewReferenceAfterPreviewBlocksDeleteAndKeepsE
     ASSERT_TRUE(jobs.Initialize({.singleThread = true}).IsOk());
     io::VFS vfs;
     resource::AssetRegistry registry;
-    EditorProjectAssets assets;
+    ProjectAssets assets;
     ASSERT_TRUE(assets.Open(project, jobs, &registry, &vfs).IsOk());
     auto pump = [&] {
         ASSERT_TRUE(jobs.PumpMainThreadJobs().IsOk());
@@ -479,10 +479,10 @@ TEST(EditorAssetBrowserFolderEdit, NewReferenceAfterPreviewBlocksDeleteAndKeepsE
         PrepareFolderTrashConfirmation(assets, "content:/Meshes", emptyScene, types, {});
     ASSERT_TRUE(prepared.IsOk()) << prepared.GetError().Message();
     auto dialog = std::move(prepared).Unwrap().dialog;
-    EXPECT_EQ(dialog.phase, EditorAssetPathDialogPhase::Preparing);
+    EXPECT_EQ(dialog.phase, AssetPathDialogPhase::Preparing);
     pump();
     ASSERT_TRUE(PublishFolderTrashPreview(dialog, assets.TrashPreview()));
-    EXPECT_EQ(dialog.phase, EditorAssetPathDialogPhase::Ready);
+    EXPECT_EQ(dialog.phase, AssetPathDialogPhase::Ready);
     EXPECT_TRUE(dialog.canCommit);
     EXPECT_TRUE(dialog.error.empty());
     EXPECT_NE(dialog.listing.find("mesh.gltf"), std::string::npos);
@@ -502,13 +502,13 @@ TEST(EditorAssetBrowserFolderEdit, NewReferenceAfterPreviewBlocksDeleteAndKeepsE
                     .IsOk());
     ASSERT_TRUE(assets.TrashFolder("Meshes", referencedScene, types).IsOk());
     dialog.operationId = assets.OperationReceipt().operationId;
-    dialog.phase = EditorAssetPathDialogPhase::Executing;
+    dialog.phase = AssetPathDialogPhase::Executing;
     ASSERT_TRUE(jobs.PumpMainThreadJobs().IsOk());
     auto finished = assets.Poll();
     ASSERT_TRUE(finished.IsErr());
     ASSERT_FALSE(assets.IsScanning());
     ApplyAssetOperationReceipt(dialog, assets.OperationReceipt(), assets.Diagnostic());
-    EXPECT_EQ(dialog.phase, EditorAssetPathDialogPhase::Failed);
+    EXPECT_EQ(dialog.phase, AssetPathDialogPhase::Failed);
     EXPECT_FALSE(dialog.canCommit);
     EXPECT_FALSE(dialog.refreshOnly);
     EXPECT_FALSE(dialog.error.empty());
@@ -531,7 +531,7 @@ TEST(EditorAssetBrowserFolderEdit, CommittedCatalogRefreshFailureIsRefreshOnly) 
     ASSERT_TRUE(std::filesystem::create_directory(project.contentRoot));
     jobs::JobSystem jobs;
     ASSERT_TRUE(jobs.Initialize({.singleThread = true}).IsOk());
-    EditorProjectAssets assets;
+    ProjectAssets assets;
     ASSERT_TRUE(assets.Open(project, jobs).IsOk());
     auto pump = [&](bool expectFailure = false) {
         ASSERT_TRUE(jobs.PumpMainThreadJobs().IsOk());
@@ -548,26 +548,26 @@ TEST(EditorAssetBrowserFolderEdit, CommittedCatalogRefreshFailureIsRefreshOnly) 
                              core::FormatGuid(core::GenerateAssetIdV4()) / "record.json";
     ASSERT_TRUE(io::WriteTextFileAtomic(trashRecord, "invalid trash record").IsOk());
     ASSERT_TRUE(assets.CreateFolder("Published").IsOk());
-    EditorAssetPathDialogStatus dialog;
+    AssetPathDialogStatus dialog;
     dialog.sessionEpoch = assets.Snapshot()->sessionEpoch;
     dialog.operationId = assets.OperationReceipt().operationId;
-    dialog.phase = EditorAssetPathDialogPhase::Executing;
+    dialog.phase = AssetPathDialogPhase::Executing;
     dialog.listing = "Rename Published";
     pump(true);
     const auto& receipt = assets.OperationReceipt();
-    EXPECT_EQ(receipt.commitState, EditorAssetCommitState::Committed);
-    EXPECT_EQ(receipt.catalogState, EditorAssetCatalogState::Failed);
+    EXPECT_EQ(receipt.commitState, AssetCommitState::Committed);
+    EXPECT_EQ(receipt.catalogState, AssetCatalogState::Failed);
     ASSERT_TRUE(receipt.catalogError.has_value());
     EXPECT_EQ(receipt.catalogError->Code(), ErrorCode::InvalidData);
     EXPECT_EQ(receipt.catalogError->Subsystem(), ErrorSubsystem::Tooling);
     EXPECT_FALSE(receipt.catalogDiagnostic.empty());
     ApplyAssetOperationReceipt(dialog, receipt, assets.Diagnostic());
-    EXPECT_EQ(dialog.phase, EditorAssetPathDialogPhase::CatalogRefreshFailed);
+    EXPECT_EQ(dialog.phase, AssetPathDialogPhase::CatalogRefreshFailed);
     EXPECT_TRUE(dialog.refreshOnly);
     EXPECT_TRUE(dialog.canCommit);
-    EXPECT_NE(dialog.error.find(kEditorAssetBrowserCatalogRefreshFailed), std::string::npos);
+    EXPECT_NE(dialog.error.find(kAssetBrowserCatalogRefreshFailed), std::string::npos);
     EXPECT_EQ(dialog.listing, "Rename Published");
-    EXPECT_EQ(AssetPathDialogPrimaryLabel(EditorAssetBrowserAction::Trash, dialog), "Refresh");
+    EXPECT_EQ(AssetPathDialogPrimaryLabel(AssetBrowserAction::Trash, dialog), "Refresh");
     EXPECT_TRUE(std::filesystem::is_directory(project.contentRoot / "Published"));
     EXPECT_EQ(assets.Snapshot()->revision, catalogRevision);
 
@@ -582,28 +582,28 @@ TEST(EditorAssetBrowserFolderEdit, CommittedCatalogRefreshFailureIsRefreshOnly) 
     pump();
     EXPECT_NE(std::ranges::find(assets.Snapshot()->catalog.folders, "Published"),
               assets.Snapshot()->catalog.folders.end());
-    EXPECT_EQ(assets.OperationReceipt().commitState, EditorAssetCommitState::NotCommitted);
+    EXPECT_EQ(assets.OperationReceipt().commitState, AssetCommitState::NotCommitted);
     assets.Close();
     ASSERT_TRUE(jobs.Shutdown().IsOk());
 }
 
 TEST(EditorAssetBrowserFolderEdit, ReceiptIgnoresLateResultFromClosedSession) {
-    EditorAssetPathDialogStatus dialog;
+    AssetPathDialogStatus dialog;
     dialog.sessionEpoch = 3;
     dialog.operationId = 9;
-    dialog.phase = EditorAssetPathDialogPhase::Executing;
-    EditorAssetOperationReceipt late;
+    dialog.phase = AssetPathDialogPhase::Executing;
+    AssetOperationReceipt late;
     late.terminal = true;
     late.sessionEpoch = 4;
     late.operationId = 9;
-    late.commitState = EditorAssetCommitState::Committed;
-    late.catalogState = EditorAssetCatalogState::Published;
+    late.commitState = AssetCommitState::Committed;
+    late.catalogState = AssetCatalogState::Published;
     ApplyAssetOperationReceipt(dialog, late, "stale");
-    EXPECT_EQ(dialog.phase, EditorAssetPathDialogPhase::Executing);
+    EXPECT_EQ(dialog.phase, AssetPathDialogPhase::Executing);
     late.sessionEpoch = 3;
     late.operationId = 8;
     ApplyAssetOperationReceipt(dialog, late, "stale");
-    EXPECT_EQ(dialog.phase, EditorAssetPathDialogPhase::Executing);
+    EXPECT_EQ(dialog.phase, AssetPathDialogPhase::Executing);
 }
 
 } // namespace

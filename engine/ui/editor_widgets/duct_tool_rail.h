@@ -15,27 +15,27 @@
 
 namespace duct::editor_widgets {
 
-struct DuctToolRailTooltipDesc {
+struct ToolRailTooltipDesc {
     std::string_view shortcut{};
     std::string_view hint{};
 };
 
-struct DuctToolRailItemDesc {
-    dgui::DguiId id{};
+struct ToolRailItemDesc {
+    dgui::Id id{};
     ui_theme::EditorIconRole iconRole = ui_theme::EditorIconRole::DuctLogo;
     std::string_view label{};
-    std::optional<DuctToolRailTooltipDesc> tooltip{};
+    std::optional<ToolRailTooltipDesc> tooltip{};
     bool separatorBefore = false;
 };
 
-struct DuctToolRailAuxiliaryDesc {
-    dgui::DguiId id{};
+struct ToolRailAuxiliaryDesc {
+    dgui::Id id{};
     ui_theme::EditorIconRole inactiveIconRole = ui_theme::EditorIconRole::DuctLogo;
     ui_theme::EditorIconRole activeIconRole = ui_theme::EditorIconRole::DuctLogo;
     bool active = false;
 };
 
-struct DuctToolRailMetrics {
+struct ToolRailMetrics {
     float topInset = 4.0F;
     float sideInset = 2.0F;
     float buttonSize = 29.0F;
@@ -66,63 +66,63 @@ struct DuctToolRailMetrics {
     float annotationFontSize = 10.0F;
 };
 
-struct DuctToolRailStyle {
+struct ToolRailStyle {
     ui_theme::UiFontBinding bodyFont{};
     ui_theme::UiFontBinding annotationFont{};
-    dgui::DguiColor surface = 0;
-    dgui::DguiColor selectedSurface = 0;
-    dgui::DguiColor accent = 0;
-    dgui::DguiColor primaryText = 0;
-    dgui::DguiColor secondaryText = 0;
-    dgui::DguiColor mutedText = 0;
-    dgui::DguiColor tooltipSurface = 0;
-    dgui::DguiColor tooltipBorder = 0;
-    dgui::DguiColor tooltipShortcut = 0;
+    dgui::Color surface = 0;
+    dgui::Color selectedSurface = 0;
+    dgui::Color accent = 0;
+    dgui::Color primaryText = 0;
+    dgui::Color secondaryText = 0;
+    dgui::Color mutedText = 0;
+    dgui::Color tooltipSurface = 0;
+    dgui::Color tooltipBorder = 0;
+    dgui::Color tooltipShortcut = 0;
 };
 
-struct DuctToolRailDesc {
-    dgui::DguiId id{};
-    dgui::DguiRect rect{};
-    std::span<const DuctToolRailItemDesc> items{};
+struct ToolRailDesc {
+    dgui::Id id{};
+    dgui::Rect rect{};
+    std::span<const ToolRailItemDesc> items{};
     // Empty means every item is enabled. A non-empty mask must match items.
     std::span<const bool> itemEnabled{};
     std::size_t selectedIndex = 0;
-    std::optional<DuctToolRailAuxiliaryDesc> auxiliary{};
+    std::optional<ToolRailAuxiliaryDesc> auxiliary{};
     bool interactionEnabled = true;
     float scrollOffset = 0.0F;
     ui_runtime::UiLayoutScale scale;
-    DuctToolRailMetrics metrics{};
-    DuctToolRailStyle style{};
+    ToolRailMetrics metrics{};
+    ToolRailStyle style{};
 };
 
-enum class DuctToolRailLayoutMode : std::uint8_t {
+enum class ToolRailLayoutMode : std::uint8_t {
     Full,
     Scrollable,
     Empty,
 };
 
-struct DuctToolRailLayout {
-    DuctToolRailLayoutMode mode = DuctToolRailLayoutMode::Empty;
-    dgui::DguiRect mainContentRect{};
-    std::vector<dgui::DguiRect> itemRects{};
+struct ToolRailLayout {
+    ToolRailLayoutMode mode = ToolRailLayoutMode::Empty;
+    dgui::Rect mainContentRect{};
+    std::vector<dgui::Rect> itemRects{};
     std::vector<float> separatorPositions{};
-    std::optional<dgui::DguiRect> auxiliaryRect{};
+    std::optional<dgui::Rect> auxiliaryRect{};
     float scrollOffset = 0.0F;
     float maximumScrollOffset = 0.0F;
 };
 
-struct DuctToolRailResult {
+struct ToolRailResult {
     std::optional<std::size_t> activatedIndex{};
     std::optional<std::size_t> hoveredIndex{};
     bool auxiliaryPressed = false;
     float nextScrollOffset = 0.0F;
 };
 
-[[nodiscard]] auto BuildDuctToolRailLayout(const DuctToolRailDesc& desc)
-    -> Result<DuctToolRailLayout>;
+[[nodiscard]] auto BuildToolRailLayout(const ToolRailDesc& desc)
+    -> Result<ToolRailLayout>;
 
-[[nodiscard]] auto DuctToolRail(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                                dgui::DguiCanvas& foregroundCanvas, const DuctToolRailDesc& desc)
-    -> Result<DuctToolRailResult>;
+[[nodiscard]] auto ToolRail(const dgui::Context& context, dgui::Canvas& canvas,
+                                dgui::Canvas& foregroundCanvas, const ToolRailDesc& desc)
+    -> Result<ToolRailResult>;
 
 } // namespace duct::editor_widgets

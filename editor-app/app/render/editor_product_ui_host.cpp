@@ -17,23 +17,23 @@ namespace duct::editor {
 
 namespace {
 
-[[nodiscard]] auto IsUsableState(EditorUiHostState state) noexcept -> bool {
-    return state == EditorUiHostState::Ready || state == EditorUiHostState::FrameActive;
+[[nodiscard]] auto IsUsableState(UiHostState state) noexcept -> bool {
+    return state == UiHostState::Ready || state == UiHostState::FrameActive;
 }
 
-[[nodiscard]] auto StateName(EditorUiHostState state) noexcept -> const char* {
+[[nodiscard]] auto StateName(UiHostState state) noexcept -> const char* {
     switch (state) {
-    case EditorUiHostState::Cold:
+    case UiHostState::Cold:
         return "Cold";
-    case EditorUiHostState::Ready:
+    case UiHostState::Ready:
         return "Ready";
-    case EditorUiHostState::FrameActive:
+    case UiHostState::FrameActive:
         return "FrameActive";
-    case EditorUiHostState::RebuildPending:
+    case UiHostState::RebuildPending:
         return "RebuildPending";
-    case EditorUiHostState::Failed:
+    case UiHostState::Failed:
         return "Failed";
-    case EditorUiHostState::Destroyed:
+    case UiHostState::Destroyed:
         return "Destroyed";
     }
     return "Unknown";
@@ -41,7 +41,7 @@ namespace {
 
 } // namespace
 
-auto detail::ShouldRequestEditorUiScaleRebuild(float currentDisplayScale, float currentUserScale,
+auto detail::ShouldRequestUiScaleRebuild(float currentDisplayScale, float currentUserScale,
                                                float requestedUserScale,
                                                std::optional<float> notifiedDisplayScale)
     -> Result<bool> {
@@ -64,9 +64,9 @@ auto detail::ShouldRequestEditorUiScaleRebuild(float currentDisplayScale, float 
                             std::abs(requestedUserScale - currentUserScale) > 0.01F);
 }
 
-auto BuildFormalEditorProductUiHostDesc(std::string shaderDir, std::uint32_t framesInFlight)
-    -> EditorProductUiHostDesc {
-    EditorProductUiHostDesc desc{
+auto BuildProductUiHostDesc(std::string shaderDir, std::uint32_t framesInFlight)
+    -> ProductUiHostDesc {
+    ProductUiHostDesc desc{
         .shaderDir = std::move(shaderDir),
         .framesInFlight = framesInFlight,
         .ownerName = "EditorRenderPath",
@@ -76,16 +76,16 @@ auto BuildFormalEditorProductUiHostDesc(std::string shaderDir, std::uint32_t fra
     return desc;
 }
 
-EditorProductUiHost::~EditorProductUiHost() {
-    if (generationLive_ || state_ == EditorUiHostState::FrameActive ||
+ProductUiHost::~ProductUiHost() {
+    if (generationLive_ || state_ == UiHostState::FrameActive ||
         finalizedFrame_.has_value()) {
         std::terminate();
     }
 }
 
-auto EditorProductUiHost::Initialize(app::EngineContext& engine,
-                                     const EditorProductUiHostDesc& desc) -> Result<void> {
-    if (state_ != EditorUiHostState::Cold) {
+auto ProductUiHost::Initialize(app::EngineContext& engine,
+                                     const ProductUiHostDesc& desc) -> Result<void> {
+    if (state_ != UiHostState::Cold) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "EditorProductUiHost::Initialize requires Cold state, got " +
                                      std::string(StateName(state_)),
@@ -105,38 +105,38 @@ auto EditorProductUiHost::Initialize(app::EngineContext& engine,
     auto initialized = InitializeGeneration(engine);
     if (initialized.IsErr()) {
         RollbackPartialGeneration();
-        desc_ = EditorProductUiHostDesc{};
+        desc_ = ProductUiHostDesc{};
         requestedScaleEnvironment_.reset();
         requestedDisplayScale_.reset();
         primaryWindow_.reset();
-        state_ = EditorUiHostState::Cold;
+        state_ = UiHostState::Cold;
         return initialized;
     }
     primaryWindow_ = engine.window->Id();
-    state_ = EditorUiHostState::Ready;
+    state_ = UiHostState::Ready;
     return Result<void>::Ok();
 }
 
-auto EditorProductUiHost::ProcessEvent(const platform::Event& event)
-    -> Result<EditorProductUiEventResult> {
-    if (state_ == EditorUiHostState::Cold || state_ == EditorUiHostState::Destroyed) {
-        return Result<EditorProductUiEventResult>::Ok(EditorProductUiEventResult{});
+auto ProductUiHost::ProcessEvent(const platform::Event& event)
+    -> Result<ProductUiEventResult> {
+    if (state_ == UiHostState::Cold || state_ == UiHostState::Destroyed) {
+        return Result<ProductUiEventResult>::Ok(ProductUiEventResult{});
     }
-    if (state_ == EditorUiHostState::RebuildPending) {
-        return Result<EditorProductUiEventResult>::Ok(EditorProductUiEventResult{
+    if (state_ == UiHostState::RebuildPending) {
+        return Result<ProductUiEventResult>::Ok(ProductUiEventResult{
             .initialized = true,
             .interactionFrozen = true,
         });
     }
-    if (state_ == EditorUiHostState::Failed) {
-        return Result<EditorProductUiEventResult>::Err(
+    if (state_ == UiHostState::Failed) {
+        return Result<ProductUiEventResult>::Err(
             ErrorCode::InvalidState, "EditorProductUiHost::ProcessEvent rejected in Failed state",
             duct::ErrorSubsystem::Editor);
     }
 
     auto backend = RequireBackend("ProcessEvent");
     if (backend.IsErr()) {
-        return Result<EditorProductUiEventResult>::Err(std::move(backend).TakeError());
+        return Result<ProductUiEventResult>::Err(std::move(backend).TakeError());
     }
     if (event.type == platform::EventType::Quit ||
         (primaryWindow_.has_value() && event.windowId == *primaryWindow_)) {
@@ -144,50 +144,50 @@ auto EditorProductUiHost::ProcessEvent(const platform::Event& event)
     }
     auto processed = backend.Unwrap()->ProcessEvent(event);
     if (processed.IsErr()) {
-        return Result<EditorProductUiEventResult>::Err(std::move(processed).TakeError());
+        return Result<ProductUiEventResult>::Err(std::move(processed).TakeError());
     }
     auto capture = backend.Unwrap()->InputCaptureState();
     if (capture.IsErr()) {
-        return Result<EditorProductUiEventResult>::Err(std::move(capture).TakeError());
+        return Result<ProductUiEventResult>::Err(std::move(capture).TakeError());
     }
-    return Result<EditorProductUiEventResult>::Ok(EditorProductUiEventResult{
+    return Result<ProductUiEventResult>::Ok(ProductUiEventResult{
         .initialized = true,
         .interactionFrozen = resizeController_.FreezesInteraction(),
         .capture = capture.Unwrap(),
     });
 }
 
-auto EditorProductUiHost::BeginFrame(platform::Window& window, float deltaSeconds)
-    -> Result<EditorUiFrameSession> {
-    if (state_ != EditorUiHostState::Ready) {
-        return Result<EditorUiFrameSession>::Err(
+auto ProductUiHost::BeginFrame(platform::Window& window, float deltaSeconds)
+    -> Result<UiFrameSession> {
+    if (state_ != UiHostState::Ready) {
+        return Result<UiFrameSession>::Err(
             ErrorCode::InvalidState,
             "EditorProductUiHost::BeginFrame requires Ready state, got " +
                 std::string(StateName(state_)),
             duct::ErrorSubsystem::Editor);
     }
     if (finalizedFrame_.has_value()) {
-        return Result<EditorUiFrameSession>::Err(
+        return Result<UiFrameSession>::Err(
             ErrorCode::InvalidState,
             "EditorProductUiHost::BeginFrame requires the finalized frame to be consumed",
             duct::ErrorSubsystem::Editor);
     }
     auto backend = RequireBackend("BeginFrame");
     if (backend.IsErr()) {
-        return Result<EditorUiFrameSession>::Err(std::move(backend).TakeError());
+        return Result<UiFrameSession>::Err(std::move(backend).TakeError());
     }
-    auto session = EditorUiFrameSession::Begin(*this, *backend.Unwrap(), window, dguiRuntime_,
+    auto session = UiFrameSession::Begin(*this, *backend.Unwrap(), window, dguiRuntime_,
                                                uiRuntime_, deltaSeconds);
     if (session.IsErr()) {
         TransitionToFailed();
-        return Result<EditorUiFrameSession>::Err(std::move(session).TakeError());
+        return Result<UiFrameSession>::Err(std::move(session).TakeError());
     }
-    state_ = EditorUiHostState::FrameActive;
+    state_ = UiHostState::FrameActive;
     return session;
 }
 
-auto EditorProductUiHost::FinalizeFrame(EditorUiFrameSession&& session) -> Result<void> {
-    if (state_ != EditorUiHostState::FrameActive) {
+auto ProductUiHost::FinalizeFrame(UiFrameSession&& session) -> Result<void> {
+    if (state_ != UiHostState::FrameActive) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "EditorProductUiHost::FinalizeFrame requires FrameActive state",
                                  duct::ErrorSubsystem::Editor);
@@ -210,7 +210,7 @@ auto EditorProductUiHost::FinalizeFrame(EditorUiFrameSession&& session) -> Resul
             failure = std::move(failure).WithRelated(std::move(aborted).TakeError());
             TransitionToFailed();
         } else {
-            state_ = EditorUiHostState::Ready;
+            state_ = UiHostState::Ready;
         }
         return Result<void>::Err(std::move(failure));
     }
@@ -222,25 +222,25 @@ auto EditorProductUiHost::FinalizeFrame(EditorUiFrameSession&& session) -> Resul
             failure = std::move(failure).WithRelated(std::move(aborted).TakeError());
             TransitionToFailed();
         } else {
-            state_ = EditorUiHostState::Ready;
+            state_ = UiHostState::Ready;
         }
         return Result<void>::Err(std::move(failure));
     }
     auto finalized = session.End();
     if (finalized.IsErr()) {
-        // EditorUiFrameSession::End either aborts the semantic/backend frame or clears the
+        // UiFrameSession::End either aborts the semantic/backend frame or clears the
         // backend's active token before returning an error. The generation remains reusable; the
         // caller decides whether its own product transaction was also restored successfully.
-        state_ = EditorUiHostState::Ready;
+        state_ = UiHostState::Ready;
         return Result<void>::Err(std::move(finalized).TakeError());
     }
-    state_ = EditorUiHostState::Ready;
+    state_ = UiHostState::Ready;
     finalizedFrame_ = finalized.Unwrap();
     return Result<void>::Ok();
 }
 
-auto EditorProductUiHost::AbortFrame(EditorUiFrameSession&& session) -> Result<void> {
-    if (state_ != EditorUiHostState::FrameActive) {
+auto ProductUiHost::AbortFrame(UiFrameSession&& session) -> Result<void> {
+    if (state_ != UiHostState::FrameActive) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "EditorProductUiHost::AbortFrame requires FrameActive state",
                                  duct::ErrorSubsystem::Editor);
@@ -260,16 +260,16 @@ auto EditorProductUiHost::AbortFrame(EditorUiFrameSession&& session) -> Result<v
         TransitionToFailed();
         return aborted;
     }
-    state_ = EditorUiHostState::Ready;
+    state_ = UiHostState::Ready;
     return Result<void>::Ok();
 }
 
-auto EditorProductUiHost::HasFinalizedFrame() const noexcept -> bool {
+auto ProductUiHost::HasFinalizedFrame() const noexcept -> bool {
     return finalizedFrame_.has_value();
 }
 
-auto EditorProductUiHost::DiscardFinalizedFrame() -> Result<void> {
-    if (state_ != EditorUiHostState::Ready) {
+auto ProductUiHost::DiscardFinalizedFrame() -> Result<void> {
+    if (state_ != UiHostState::Ready) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "EditorProductUiHost::DiscardFinalizedFrame requires Ready state",
                                  duct::ErrorSubsystem::Editor);
@@ -294,11 +294,11 @@ auto EditorProductUiHost::DiscardFinalizedFrame() -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto EditorProductUiHost::RenderFinalizedFrame(rhi::RHICommandList& commandList,
+auto ProductUiHost::RenderFinalizedFrame(rhi::RHICommandList& commandList,
                                                std::uint32_t frameSlot,
                                                render::RenderFrameSerial renderSerial)
     -> Result<void> {
-    if (state_ != EditorUiHostState::Ready) {
+    if (state_ != UiHostState::Ready) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "EditorProductUiHost::RenderFinalizedFrame requires Ready state",
                                  duct::ErrorSubsystem::Editor);
@@ -328,13 +328,13 @@ auto EditorProductUiHost::RenderFinalizedFrame(rhi::RHICommandList& commandList,
     return Result<void>::Ok();
 }
 
-auto EditorProductUiHost::BuildMultiViewportFrameGraph(
+auto ProductUiHost::BuildMultiViewportFrameGraph(
     frame_graph::FrameGraph& frameGraph,
     std::span<const rhi::AcquiredPresentationTarget> acquiredTargets,
     rhi::FrameResourceContext frameResource, render::RenderFrameSerial renderSerial,
     rhi::ClearColor clearColor, std::span<const frame_graph::ResourceHandle> sampledResources)
     -> Result<void> {
-    if (state_ != EditorUiHostState::Ready || !finalizedFrame_.has_value()) {
+    if (state_ != UiHostState::Ready || !finalizedFrame_.has_value()) {
         return Result<void>::Err(
             ErrorCode::InvalidState,
             "EditorProductUiHost::BuildMultiViewportFrameGraph requires Ready state and a "
@@ -363,15 +363,15 @@ auto EditorProductUiHost::BuildMultiViewportFrameGraph(
     return Result<void>::Ok();
 }
 
-auto EditorProductUiHost::IsMultiViewportRequired() const noexcept -> bool {
+auto ProductUiHost::IsMultiViewportRequired() const noexcept -> bool {
     return generationLive_ && backend_ != nullptr && backend_->IsMultiViewportRequired();
 }
 
-auto EditorProductUiHost::OwnsSupplementalWindow(platform::WindowId window) const noexcept -> bool {
+auto ProductUiHost::OwnsSupplementalWindow(platform::WindowId window) const noexcept -> bool {
     return generationLive_ && backend_ != nullptr && backend_->OwnsSupplementalWindow(window);
 }
 
-auto EditorProductUiHost::CollectSupplementalPresentationTargets() const
+auto ProductUiHost::CollectSupplementalPresentationTargets() const
     -> Result<std::vector<rhi::PresentationTargetHandle>> {
     auto backend = RequireBackend("CollectSupplementalPresentationTargets");
     if (backend.IsErr()) {
@@ -381,7 +381,7 @@ auto EditorProductUiHost::CollectSupplementalPresentationTargets() const
     return backend.Unwrap()->CollectSupplementalPresentationTargets();
 }
 
-auto EditorProductUiHost::ProcessSupplementalPresentationFrameReport(
+auto ProductUiHost::ProcessSupplementalPresentationFrameReport(
     const imgui_backend::SupplementalPresentationFrameReportView& report) -> Result<void> {
     auto backend = RequireBackend("ProcessSupplementalPresentationFrameReport");
     if (backend.IsErr()) {
@@ -390,7 +390,7 @@ auto EditorProductUiHost::ProcessSupplementalPresentationFrameReport(
     return backend.Unwrap()->ProcessSupplementalPresentationFrameReport(report);
 }
 
-auto EditorProductUiHost::TakeSupplementalPresentationFaults()
+auto ProductUiHost::TakeSupplementalPresentationFaults()
     -> Result<std::vector<imgui_backend::SupplementalPresentationFault>> {
     auto backend = RequireBackend("TakeSupplementalPresentationFaults");
     if (backend.IsErr()) {
@@ -400,7 +400,7 @@ auto EditorProductUiHost::TakeSupplementalPresentationFaults()
     return backend.Unwrap()->TakeSupplementalPresentationFaults();
 }
 
-auto EditorProductUiHost::GetSupplementalPresentationDiagnostics() const
+auto ProductUiHost::GetSupplementalPresentationDiagnostics() const
     -> Result<imgui_backend::SupplementalPresentationDiagnostics> {
     auto backend = RequireBackend("GetSupplementalPresentationDiagnostics");
     if (backend.IsErr()) {
@@ -410,7 +410,7 @@ auto EditorProductUiHost::GetSupplementalPresentationDiagnostics() const
     return backend.Unwrap()->GetSupplementalPresentationDiagnostics();
 }
 
-auto EditorProductUiHost::ServiceSupplementalPresentationRetirements(
+auto ProductUiHost::ServiceSupplementalPresentationRetirements(
     rhi::PresentationRetirementServiceMode mode) -> Result<void> {
     auto backend = RequireBackend("ServiceSupplementalPresentationRetirements");
     if (backend.IsErr()) {
@@ -419,30 +419,30 @@ auto EditorProductUiHost::ServiceSupplementalPresentationRetirements(
     return backend.Unwrap()->ServiceSupplementalPresentationRetirements(mode);
 }
 
-auto EditorProductUiHost::QueryPlatformViewport(dgui::DguiPlatformViewportId viewport) const
-    -> Result<dgui::DguiPlatformViewportInfo> {
+auto ProductUiHost::QueryPlatformViewport(dgui::PlatformViewportId viewport) const
+    -> Result<dgui::PlatformViewportInfo> {
     if (!viewport.IsValid()) {
-        return Result<dgui::DguiPlatformViewportInfo>::Err(
+        return Result<dgui::PlatformViewportInfo>::Err(
             ErrorCode::InvalidData,
             "EditorProductUiHost::QueryPlatformViewport requires a valid DGUI viewport",
             ErrorSubsystem::Editor);
     }
     auto backend = RequireBackend("QueryPlatformViewport");
     if (backend.IsErr()) {
-        return Result<dgui::DguiPlatformViewportInfo>::Err(std::move(backend).TakeError());
+        return Result<dgui::PlatformViewportInfo>::Err(std::move(backend).TakeError());
     }
     auto info = backend.Unwrap()->QueryPlatformViewport(
         imgui_backend::ImGuiPlatformViewportId{viewport.Value()});
     if (info.IsErr()) {
-        return Result<dgui::DguiPlatformViewportInfo>::Err(std::move(info).TakeError());
+        return Result<dgui::PlatformViewportInfo>::Err(std::move(info).TakeError());
     }
     const auto& backendInfo = info.Unwrap();
-    dgui::DguiPlatformViewportInfo mapped{
+    dgui::PlatformViewportInfo mapped{
         .id = viewport,
         .windowId = backendInfo.windowId,
         .kind = backendInfo.kind == imgui_backend::ImGuiPlatformViewportKind::Primary
-                    ? dgui::DguiPlatformViewportKind::Primary
-                    : dgui::DguiPlatformViewportKind::Auxiliary,
+                    ? dgui::PlatformViewportKind::Primary
+                    : dgui::PlatformViewportKind::Auxiliary,
         .logicalWidth = backendInfo.logicalWidth,
         .logicalHeight = backendInfo.logicalHeight,
         .dpiScale = backendInfo.dpiScale,
@@ -450,15 +450,15 @@ auto EditorProductUiHost::QueryPlatformViewport(dgui::DguiPlatformViewportId vie
         .focused = backendInfo.focused,
         .maximized = backendInfo.maximized,
     };
-    auto valid = dgui::ValidateDguiPlatformViewportInfo(mapped);
+    auto valid = dgui::ValidatePlatformViewportInfo(mapped);
     if (valid.IsErr()) {
-        return Result<dgui::DguiPlatformViewportInfo>::Err(std::move(valid).TakeError());
+        return Result<dgui::PlatformViewportInfo>::Err(std::move(valid).TakeError());
     }
-    return Result<dgui::DguiPlatformViewportInfo>::Ok(mapped);
+    return Result<dgui::PlatformViewportInfo>::Ok(mapped);
 }
 
-auto EditorProductUiHost::ConfigureToolWindow(
-    dgui::DguiPlatformViewportId viewport, const platform::WindowSizeConstraints& sizeConstraints)
+auto ProductUiHost::ConfigureToolWindow(
+    dgui::PlatformViewportId viewport, const platform::WindowSizeConstraints& sizeConstraints)
     -> Result<platform::WindowChromeCapabilities> {
     if (!viewport.IsValid()) {
         return Result<platform::WindowChromeCapabilities>::Err(
@@ -474,7 +474,7 @@ auto EditorProductUiHost::ConfigureToolWindow(
         imgui_backend::ImGuiPlatformViewportId{viewport.Value()}, sizeConstraints);
 }
 
-auto EditorProductUiHost::SubmitHitTestProvider(dgui::DguiPlatformViewportId viewport,
+auto ProductUiHost::SubmitHitTestProvider(dgui::PlatformViewportId viewport,
                                                 platform::WindowHitTestProvider provider)
     -> Result<void> {
     if (!viewport.IsValid()) {
@@ -491,7 +491,7 @@ auto EditorProductUiHost::SubmitHitTestProvider(dgui::DguiPlatformViewportId vie
         imgui_backend::ImGuiPlatformViewportId{viewport.Value()}, std::move(provider));
 }
 
-auto EditorProductUiHost::Minimize(dgui::DguiPlatformViewportId viewport) -> Result<void> {
+auto ProductUiHost::Minimize(dgui::PlatformViewportId viewport) -> Result<void> {
     if (!viewport.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorProductUiHost::Minimize requires a valid DGUI viewport",
@@ -505,7 +505,7 @@ auto EditorProductUiHost::Minimize(dgui::DguiPlatformViewportId viewport) -> Res
         imgui_backend::ImGuiPlatformViewportId{viewport.Value()});
 }
 
-auto EditorProductUiHost::MaximizeOrRestore(dgui::DguiPlatformViewportId viewport) -> Result<void> {
+auto ProductUiHost::MaximizeOrRestore(dgui::PlatformViewportId viewport) -> Result<void> {
     if (!viewport.IsValid()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
@@ -520,13 +520,13 @@ auto EditorProductUiHost::MaximizeOrRestore(dgui::DguiPlatformViewportId viewpor
         imgui_backend::ImGuiPlatformViewportId{viewport.Value()});
 }
 
-auto EditorProductUiHost::HandleFramebufferResized(std::uint32_t width, std::uint32_t height)
+auto ProductUiHost::HandleFramebufferResized(std::uint32_t width, std::uint32_t height)
     -> Result<void> {
-    if (state_ == EditorUiHostState::Cold || state_ == EditorUiHostState::RebuildPending ||
-        state_ == EditorUiHostState::Destroyed) {
+    if (state_ == UiHostState::Cold || state_ == UiHostState::RebuildPending ||
+        state_ == UiHostState::Destroyed) {
         return Result<void>::Ok();
     }
-    if (state_ == EditorUiHostState::Failed) {
+    if (state_ == UiHostState::Failed) {
         return Result<void>::Err(
             ErrorCode::InvalidState,
             "EditorProductUiHost::HandleFramebufferResized rejected in Failed state",
@@ -541,12 +541,12 @@ auto EditorProductUiHost::HandleFramebufferResized(std::uint32_t width, std::uin
     return resizeController_.OnFramebufferResized(width, height);
 }
 
-void EditorProductUiHost::NotifyPresentSucceeded(std::uint32_t width,
+void ProductUiHost::NotifyPresentSucceeded(std::uint32_t width,
                                                  std::uint32_t height) noexcept {
     resizeController_.NotifyPresentSucceeded(width, height);
 }
 
-auto EditorProductUiHost::RegisterTexture(rhi::TextureHandle texture, rhi::SamplerHandle sampler)
+auto ProductUiHost::RegisterTexture(rhi::TextureHandle texture, rhi::SamplerHandle sampler)
     -> Result<ui_runtime::UiTextureHandle> {
     auto backend = RequireBackend("RegisterTexture");
     if (backend.IsErr()) {
@@ -555,7 +555,7 @@ auto EditorProductUiHost::RegisterTexture(rhi::TextureHandle texture, rhi::Sampl
     return backend.Unwrap()->RegisterTexture(texture, sampler);
 }
 
-auto EditorProductUiHost::UpdateTextureForCurrentFrame(ui_runtime::UiTextureHandle handle,
+auto ProductUiHost::UpdateTextureForCurrentFrame(ui_runtime::UiTextureHandle handle,
                                                        rhi::TextureHandle texture,
                                                        rhi::SamplerHandle sampler,
                                                        std::uint32_t frameSlot) -> Result<void> {
@@ -566,9 +566,9 @@ auto EditorProductUiHost::UpdateTextureForCurrentFrame(ui_runtime::UiTextureHand
     return backend.Unwrap()->UpdateTexture(handle, texture, sampler, frameSlot);
 }
 
-auto EditorProductUiHost::RequestUnregisterTexture(ui_runtime::UiTextureHandle handle)
+auto ProductUiHost::RequestUnregisterTexture(ui_runtime::UiTextureHandle handle)
     -> Result<void> {
-    if (state_ != EditorUiHostState::Ready || finalizedFrame_.has_value()) {
+    if (state_ != UiHostState::Ready || finalizedFrame_.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "EditorProductUiHost::RequestUnregisterTexture requires Ready "
                                  "state without finalized frame",
@@ -581,7 +581,7 @@ auto EditorProductUiHost::RequestUnregisterTexture(ui_runtime::UiTextureHandle h
     return backend.Unwrap()->RequestUnregisterTexture(handle);
 }
 
-auto EditorProductUiHost::InputCaptureState() const -> Result<imgui_backend::UiInputCaptureState> {
+auto ProductUiHost::InputCaptureState() const -> Result<imgui_backend::UiInputCaptureState> {
     auto backend = RequireBackend("InputCaptureState");
     if (backend.IsErr()) {
         return Result<imgui_backend::UiInputCaptureState>::Err(std::move(backend).TakeError());
@@ -589,7 +589,7 @@ auto EditorProductUiHost::InputCaptureState() const -> Result<imgui_backend::UiI
     return backend.Unwrap()->InputCaptureState();
 }
 
-auto EditorProductUiHost::ResolveScaleEnvironment(platform::Window& window, float userScale) const
+auto ProductUiHost::ResolveScaleEnvironment(platform::Window& window, float userScale) const
     -> Result<ui_runtime::UiScaleEnvironment> {
     auto pixelDensity = window.GetPixelDensity();
     if (pixelDensity.IsErr()) {
@@ -599,7 +599,7 @@ auto EditorProductUiHost::ResolveScaleEnvironment(platform::Window& window, floa
     return ui_runtime::MakeUiScaleEnvironment(pixelDensity.Unwrap(), userScale);
 }
 
-auto EditorProductUiHost::WouldScaleChange(float userScale,
+auto ProductUiHost::WouldScaleChange(float userScale,
                                            std::optional<float> notifiedDisplayScale) const
     -> Result<bool> {
     if (!generationLive_) {
@@ -607,14 +607,14 @@ auto EditorProductUiHost::WouldScaleChange(float userScale,
                                  "EditorProductUiHost has no live scale generation",
                                  duct::ErrorSubsystem::Editor);
     }
-    return detail::ShouldRequestEditorUiScaleRebuild(displayScale_, scaleEnvironment_.userScale,
+    return detail::ShouldRequestUiScaleRebuild(displayScale_, scaleEnvironment_.userScale,
                                                      userScale, notifiedDisplayScale);
 }
 
-auto EditorProductUiHost::RequestScaleRebuild(platform::Window& window, float userScale,
+auto ProductUiHost::RequestScaleRebuild(platform::Window& window, float userScale,
                                               std::optional<float> notifiedDisplayScale)
     -> Result<void> {
-    if (state_ != EditorUiHostState::Ready || finalizedFrame_.has_value()) {
+    if (state_ != UiHostState::Ready || finalizedFrame_.has_value()) {
         return Result<void>::Err(
             ErrorCode::InvalidState,
             "EditorProductUiHost::RequestScaleRebuild requires Ready state without finalized frame",
@@ -624,7 +624,7 @@ auto EditorProductUiHost::RequestScaleRebuild(platform::Window& window, float us
     if (requested.IsErr()) {
         return Result<void>::Err(std::move(requested).TakeError());
     }
-    auto policy = detail::ShouldRequestEditorUiScaleRebuild(
+    auto policy = detail::ShouldRequestUiScaleRebuild(
         displayScale_, scaleEnvironment_.userScale, userScale, notifiedDisplayScale);
     if (policy.IsErr()) {
         return Result<void>::Err(std::move(policy).TakeError());
@@ -637,12 +637,12 @@ auto EditorProductUiHost::RequestScaleRebuild(platform::Window& window, float us
     }
     requestedScaleEnvironment_ = requested.Unwrap();
     requestedDisplayScale_ = notifiedDisplayScale.value_or(displayScale_);
-    state_ = EditorUiHostState::RebuildPending;
+    state_ = UiHostState::RebuildPending;
     return Result<void>::Ok();
 }
 
-auto EditorProductUiHost::RebuildAfterDrain(app::EngineContext& engine) -> Result<void> {
-    if (state_ != EditorUiHostState::RebuildPending || finalizedFrame_.has_value()) {
+auto ProductUiHost::RebuildAfterDrain(app::EngineContext& engine) -> Result<void> {
+    if (state_ != UiHostState::RebuildPending || finalizedFrame_.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "EditorProductUiHost::RebuildAfterDrain requires RebuildPending "
                                  "without finalized frame",
@@ -672,16 +672,16 @@ auto EditorProductUiHost::RebuildAfterDrain(app::EngineContext& engine) -> Resul
     }
     requestedScaleEnvironment_.reset();
     requestedDisplayScale_.reset();
-    state_ = EditorUiHostState::Ready;
+    state_ = UiHostState::Ready;
     return Result<void>::Ok();
 }
 
-auto EditorProductUiHost::ShutdownAfterDrain(app::EngineContext& engine) -> Result<void> {
+auto ProductUiHost::ShutdownAfterDrain(app::EngineContext& engine) -> Result<void> {
     (void)engine;
-    if (state_ == EditorUiHostState::Destroyed) {
+    if (state_ == UiHostState::Destroyed) {
         return Result<void>::Ok();
     }
-    if (state_ == EditorUiHostState::FrameActive || finalizedFrame_.has_value()) {
+    if (state_ == UiHostState::FrameActive || finalizedFrame_.has_value()) {
         return Result<void>::Err(
             ErrorCode::InvalidState,
             "EditorProductUiHost::ShutdownAfterDrain requires no active or finalized UI frame",
@@ -696,36 +696,36 @@ auto EditorProductUiHost::ShutdownAfterDrain(app::EngineContext& engine) -> Resu
     displayScale_ = 0.0F;
     requestedDisplayScale_.reset();
     primaryWindow_.reset();
-    state_ = EditorUiHostState::Destroyed;
+    state_ = UiHostState::Destroyed;
     return Result<void>::Ok();
 }
 
-auto EditorProductUiHost::IsInitialized() const noexcept -> bool {
+auto ProductUiHost::IsInitialized() const noexcept -> bool {
     return IsUsableState(state_);
 }
 
-auto EditorProductUiHost::State() const noexcept -> EditorUiHostState {
+auto ProductUiHost::State() const noexcept -> UiHostState {
     return state_;
 }
 
-auto EditorProductUiHost::ScaleEnvironment() const noexcept
+auto ProductUiHost::ScaleEnvironment() const noexcept
     -> const ui_runtime::UiScaleEnvironment& {
     return scaleEnvironment_;
 }
 
-auto EditorProductUiHost::HasLiveGeneration() const noexcept -> bool {
+auto ProductUiHost::HasLiveGeneration() const noexcept -> bool {
     return generationLive_;
 }
 
-auto EditorProductUiHost::UiRuntime() noexcept -> ui_runtime::EditorUiRuntime& {
+auto ProductUiHost::UiRuntime() noexcept -> ui_runtime::Runtime& {
     return uiRuntime_;
 }
 
-auto EditorProductUiHost::DguiRuntime() noexcept -> dgui::DguiRuntime& {
+auto ProductUiHost::Runtime() noexcept -> dgui::Runtime& {
     return dguiRuntime_;
 }
 
-auto EditorProductUiHost::InitializeGeneration(app::EngineContext& engine) -> Result<void> {
+auto ProductUiHost::InitializeGeneration(app::EngineContext& engine) -> Result<void> {
     if (engine.rhiDevice == nullptr || engine.window == nullptr) {
         return Result<void>::Err(ErrorCode::NotInitialized,
                                  "EditorProductUiHost requires RHI device and window",
@@ -765,13 +765,13 @@ auto EditorProductUiHost::InitializeGeneration(app::EngineContext& engine) -> Re
     }
 
     auto backendInfo =
-        InitializeEditorProductUiBackend(*backend_, engine, desc_.framesInFlight, desc_.shaderDir,
+        InitializeProductUiBackend(*backend_, engine, desc_.framesInFlight, desc_.shaderDir,
                                          desc_.ownerName, desc_.backendOptions, requestedScale);
     if (backendInfo.IsErr()) {
         return Result<void>::Err(std::move(backendInfo).TakeError());
     }
     const auto& info = backendInfo.Unwrap();
-    ui_runtime::EditorUiRuntimeDesc runtimeDesc{
+    ui_runtime::RuntimeDesc runtimeDesc{
         .themeId = desc_.themeId,
         .fontResolver = &backend_->GetFontResolver(),
         .iconAtlases = info.iconAtlases,
@@ -798,7 +798,7 @@ auto EditorProductUiHost::InitializeGeneration(app::EngineContext& engine) -> Re
     return Result<void>::Ok();
 }
 
-auto EditorProductUiHost::DestroyGenerationAfterDrain() -> Result<void> {
+auto ProductUiHost::DestroyGenerationAfterDrain() -> Result<void> {
     if (!generationLive_) {
         return Result<void>::Ok();
     }
@@ -814,7 +814,7 @@ auto EditorProductUiHost::DestroyGenerationAfterDrain() -> Result<void> {
     return Result<void>::Ok();
 }
 
-void EditorProductUiHost::RollbackPartialGeneration() noexcept {
+void ProductUiHost::RollbackPartialGeneration() noexcept {
     resizeController_.Shutdown();
     if (backend_) {
         backend_->Shutdown();
@@ -828,7 +828,7 @@ void EditorProductUiHost::RollbackPartialGeneration() noexcept {
     generationLive_ = false;
 }
 
-void EditorProductUiHost::OnFrameSlotRetired(render::RenderFrameSlot,
+void ProductUiHost::OnFrameSlotRetired(render::RenderFrameSlot,
                                              render::RenderFrameSerial serial) {
     if (backend_ == nullptr || serial.value == 0) {
         std::terminate();
@@ -836,7 +836,7 @@ void EditorProductUiHost::OnFrameSlotRetired(render::RenderFrameSlot,
     backend_->NotifyRenderFrameRetired(serial.value);
 }
 
-void EditorProductUiHost::OnFrameSlotCanceled(render::RenderFrameSlot,
+void ProductUiHost::OnFrameSlotCanceled(render::RenderFrameSlot,
                                               render::RenderFrameSerial serial) {
     if (backend_ == nullptr || serial.value == 0) {
         std::terminate();
@@ -844,9 +844,9 @@ void EditorProductUiHost::OnFrameSlotCanceled(render::RenderFrameSlot,
     backend_->NotifyRenderFrameCanceled(serial.value);
 }
 
-auto EditorProductUiHost::RequireBackend(std::string_view operation) const
+auto ProductUiHost::RequireBackend(std::string_view operation) const
     -> Result<imgui_backend::ImGuiBackend*> {
-    if (state_ == EditorUiHostState::Cold) {
+    if (state_ == UiHostState::Cold) {
         return Result<imgui_backend::ImGuiBackend*>::Err(
             ErrorCode::NotInitialized,
             "EditorProductUiHost::" + std::string(operation) + " requires an initialized host",
@@ -868,8 +868,8 @@ auto EditorProductUiHost::RequireBackend(std::string_view operation) const
     return Result<imgui_backend::ImGuiBackend*>::Ok(backend_.get());
 }
 
-void EditorProductUiHost::TransitionToFailed() noexcept {
-    state_ = EditorUiHostState::Failed;
+void ProductUiHost::TransitionToFailed() noexcept {
+    state_ = UiHostState::Failed;
 }
 
 } // namespace duct::editor

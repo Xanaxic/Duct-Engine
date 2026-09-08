@@ -36,32 +36,32 @@ class Window;
 } // namespace duct::platform
 
 namespace duct::editor_framework {
-class EditorReflectionContext;
+class ReflectionContext;
 } // namespace duct::editor_framework
 
 namespace duct::dgui {
-class DguiFrame;
+class Frame;
 } // namespace duct::dgui
 
 namespace duct::editor {
 
-class EditorSettingsSession;
-class IEditorManagedWindowPlatform;
+class SettingsSession;
+class IManagedWindowPlatform;
 
-enum class EditorWorkbenchShutdownPolicy : std::uint8_t {
+enum class WorkbenchShutdownPolicy : std::uint8_t {
     PersistUserState,
     DiscardTransientState,
 };
 
-struct EditorWorkbenchDesc {
+struct WorkbenchDesc {
     bool consoleVisualReview = false;
     bool sceneVisualReview = false;
     bool assetBrowserVisualReview = false;
-    EditorSettingsSession* settings = nullptr;
+    SettingsSession* settings = nullptr;
 };
 
-struct EditorFrameDesc {
-    dgui::DguiFrame* dguiFrame = nullptr;
+struct WorkbenchFrameDesc {
+    dgui::Frame* dguiFrame = nullptr;
     ui_theme::UiThemeRuntimeStore* theme = nullptr;
     render_runtime::RenderRuntimeInstance* scenePreview = nullptr;
     /// Per-frame platform input snapshot (game-loop owned). When non-null and the
@@ -71,30 +71,30 @@ struct EditorFrameDesc {
     float deltaSeconds = 1.0F / 60.0F;
 };
 
-struct EditorDrawContext {
+struct WorkbenchDrawContext {
     render_runtime::RenderRuntimeInstance* scenePreview = nullptr;
-    IEditorManagedWindowPlatform* managedWindows = nullptr;
+    IManagedWindowPlatform* managedWindows = nullptr;
     ui_runtime::UiTextureHandle viewportTexture{};
     bool viewportTextureAvailable = false;
 };
 
-struct EditorInputCaptureState {
+struct InputCaptureState {
     bool imguiInitialized = false;
     bool wantCaptureKeyboard = false;
     bool wantTextInput = false;
 };
 
-class EditorWorkbench {
+class Workbench {
   public:
-    EditorWorkbench() noexcept;
-    ~EditorWorkbench();
+    Workbench() noexcept;
+    ~Workbench();
 
-    EditorWorkbench(const EditorWorkbench&) = delete;
-    auto operator=(const EditorWorkbench&) -> EditorWorkbench& = delete;
-    EditorWorkbench(EditorWorkbench&&) noexcept;
-    auto operator=(EditorWorkbench&&) noexcept -> EditorWorkbench&;
+    Workbench(const Workbench&) = delete;
+    auto operator=(const Workbench&) -> Workbench& = delete;
+    Workbench(Workbench&&) noexcept;
+    auto operator=(Workbench&&) noexcept -> Workbench&;
 
-    [[nodiscard]] auto Initialize(app::EngineContext& engine, const EditorWorkbenchDesc& desc,
+    [[nodiscard]] auto Initialize(app::EngineContext& engine, const WorkbenchDesc& desc,
                                   app::StartupGateWriter* startupGates = nullptr) -> Result<void>;
 
     /// Construct the product Workspace once from persisted Accepted state or the deterministic
@@ -104,17 +104,17 @@ class EditorWorkbench {
 
     [[nodiscard]] auto PrepareScenePreviewFrame(std::uint32_t fallbackViewportWidth,
                                                 std::uint32_t fallbackViewportHeight)
-        -> Result<EditorViewportSize>;
+        -> Result<ViewportSize>;
     [[nodiscard]] auto SubmitScenePreviewCamera() -> Result<scene::SceneCameraView>;
 
-    [[nodiscard]] auto BeginEditorFrame(app::EngineContext& engine, const EditorFrameDesc& frame)
+    [[nodiscard]] auto BeginFrame(app::EngineContext& engine, const WorkbenchFrameDesc& frame)
         -> Result<void>;
 
-    [[nodiscard]] auto Draw(app::EngineContext& engine, EditorDrawContext& drawContext)
+    [[nodiscard]] auto Draw(app::EngineContext& engine, WorkbenchDrawContext& drawContext)
         -> Result<void>;
 
-    [[nodiscard]] auto EndEditorFrame(app::EngineContext& engine) -> Result<void>;
-    [[nodiscard]] auto AbortEditorFrame(app::EngineContext& engine) -> Result<void>;
+    [[nodiscard]] auto EndFrame(app::EngineContext& engine) -> Result<void>;
+    [[nodiscard]] auto AbortFrame(app::EngineContext& engine) -> Result<void>;
 
     [[nodiscard]] auto HandleEvent(app::EngineContext& engine, const platform::Event& event)
         -> Result<app::EventDisposition>;
@@ -122,21 +122,21 @@ class EditorWorkbench {
     [[nodiscard]] auto OnCloseRequested(app::EngineContext& engine) -> Result<app::CloseDecision>;
 
     [[nodiscard]] auto CompletePendingClose(app::EngineContext& engine,
-                                            EditorPendingCloseAction action) -> Result<void>;
+                                            PendingCloseAction action) -> Result<void>;
 
     [[nodiscard]] auto PendingClose() const noexcept
-        -> const std::optional<EditorPendingCloseState>&;
+        -> const std::optional<PendingCloseState>&;
 
     [[nodiscard]] auto PendingDocumentAction() const noexcept
-        -> const std::optional<EditorPendingDocumentActionState>&;
+        -> const std::optional<PendingDocumentActionState>&;
 
     [[nodiscard]] auto UiScale() const -> Result<ui_runtime::UiUserScale>;
 
-    void Shutdown(app::EngineContext& engine, EditorWorkbenchShutdownPolicy policy) noexcept;
+    void Shutdown(app::EngineContext& engine, WorkbenchShutdownPolicy policy) noexcept;
 
-    void SetInputCaptureState(EditorInputCaptureState state) noexcept;
+    void SetInputCaptureState(InputCaptureState state) noexcept;
 
-    [[nodiscard]] auto Services() -> Result<editor_framework::EditorServices>;
+    [[nodiscard]] auto Services() -> Result<editor_framework::Services>;
 
     /// Resolve the editor grid floor overlay config from current workbench state
     /// and theme roles. Returns Err if the theme roles are unavailable; the grid

@@ -9,31 +9,31 @@
 namespace {
 
 TEST(DguiPlatformViewport, ValidatesNativeFreePrimaryAndAuxiliaryFacts) {
-    const duct::dgui::DguiPlatformViewportInfo primary{
-        .id = duct::dgui::DguiPlatformViewportId{1},
+    const duct::dgui::PlatformViewportInfo primary{
+        .id = duct::dgui::PlatformViewportId{1},
         .windowId = duct::platform::WindowId{0, 1},
-        .kind = duct::dgui::DguiPlatformViewportKind::Primary,
+        .kind = duct::dgui::PlatformViewportKind::Primary,
         .logicalWidth = 2560,
         .logicalHeight = 1440,
         .dpiScale = 1.5F,
         .active = true,
         .focused = true,
     };
-    EXPECT_TRUE(duct::dgui::ValidateDguiPlatformViewportInfo(primary).IsOk());
+    EXPECT_TRUE(duct::dgui::ValidatePlatformViewportInfo(primary).IsOk());
 
     auto auxiliary = primary;
-    auxiliary.id = duct::dgui::DguiPlatformViewportId{2};
+    auxiliary.id = duct::dgui::PlatformViewportId{2};
     auxiliary.windowId = duct::platform::WindowId{1, 1};
-    auxiliary.kind = duct::dgui::DguiPlatformViewportKind::Auxiliary;
+    auxiliary.kind = duct::dgui::PlatformViewportKind::Auxiliary;
     auxiliary.focused = false;
-    EXPECT_TRUE(duct::dgui::ValidateDguiPlatformViewportInfo(auxiliary).IsOk());
+    EXPECT_TRUE(duct::dgui::ValidatePlatformViewportInfo(auxiliary).IsOk());
 }
 
 TEST(DguiPlatformViewport, RejectsInvalidIdentityExtentAndDpi) {
-    duct::dgui::DguiPlatformViewportInfo info{
-        .id = duct::dgui::DguiPlatformViewportId{1},
+    duct::dgui::PlatformViewportInfo info{
+        .id = duct::dgui::PlatformViewportId{1},
         .windowId = duct::platform::WindowId{0, 1},
-        .kind = duct::dgui::DguiPlatformViewportKind::Primary,
+        .kind = duct::dgui::PlatformViewportKind::Primary,
         .logicalWidth = 1920,
         .logicalHeight = 1080,
         .dpiScale = 1.0F,
@@ -42,17 +42,17 @@ TEST(DguiPlatformViewport, RejectsInvalidIdentityExtentAndDpi) {
     };
 
     info.id = {};
-    auto invalidId = duct::dgui::ValidateDguiPlatformViewportInfo(info);
+    auto invalidId = duct::dgui::ValidatePlatformViewportInfo(info);
     ASSERT_TRUE(invalidId.IsErr());
     EXPECT_EQ(invalidId.GetError().Code(), duct::ErrorCode::InvalidData);
 
-    info.id = duct::dgui::DguiPlatformViewportId{1};
+    info.id = duct::dgui::PlatformViewportId{1};
     info.logicalWidth = 0;
-    EXPECT_TRUE(duct::dgui::ValidateDguiPlatformViewportInfo(info).IsErr());
+    EXPECT_TRUE(duct::dgui::ValidatePlatformViewportInfo(info).IsErr());
 
     info.logicalWidth = 1920;
     info.dpiScale = std::numeric_limits<float>::infinity();
-    EXPECT_TRUE(duct::dgui::ValidateDguiPlatformViewportInfo(info).IsErr());
+    EXPECT_TRUE(duct::dgui::ValidatePlatformViewportInfo(info).IsErr());
 }
 
 } // namespace

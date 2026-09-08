@@ -23,21 +23,21 @@ namespace duct::editor_widgets {
 
 namespace {
 
-[[nodiscard]] auto IsFinite(dgui::DguiVec2 value) noexcept -> bool {
+[[nodiscard]] auto IsFinite(dgui::Vec2 value) noexcept -> bool {
     return std::isfinite(value.x) && std::isfinite(value.y);
 }
 
-[[nodiscard]] auto Contains(dgui::DguiRect rect, dgui::DguiVec2 point) noexcept -> bool {
+[[nodiscard]] auto Contains(dgui::Rect rect, dgui::Vec2 point) noexcept -> bool {
     return point.x >= rect.min.x && point.y >= rect.min.y && point.x < rect.max.x &&
            point.y < rect.max.y;
 }
 
-[[nodiscard]] auto Scale(float value, const DuctWorkspaceTabStripDesc& desc) noexcept -> float {
+[[nodiscard]] auto Scale(float value, const WorkspaceTabStripDesc& desc) noexcept -> float {
     return value * desc.scale.Value();
 }
 
-[[nodiscard]] auto FindTabIndex(std::span<const DuctWorkspaceTabItemDesc> tabs,
-                                DuctWorkspaceTabId id) -> std::optional<std::size_t> {
+[[nodiscard]] auto FindTabIndex(std::span<const WorkspaceTabItemDesc> tabs,
+                                WorkspaceTabId id) -> std::optional<std::size_t> {
     const auto found =
         std::find_if(tabs.begin(), tabs.end(), [id](const auto& tab) { return tab.id == id; });
     if (found == tabs.end()) {
@@ -46,7 +46,7 @@ namespace {
     return static_cast<std::size_t>(std::distance(tabs.begin(), found));
 }
 
-[[nodiscard]] auto ValidateMetrics(const DuctWorkspaceTabStripMetrics& metrics) -> Result<void> {
+[[nodiscard]] auto ValidateMetrics(const WorkspaceTabStripMetrics& metrics) -> Result<void> {
     const std::array positive{
         metrics.height,
         metrics.minimumTabWidth,
@@ -69,7 +69,7 @@ namespace {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ValidateDesc(const DuctWorkspaceTabStripDesc& desc) -> Result<void> {
+[[nodiscard]] auto ValidateDesc(const WorkspaceTabStripDesc& desc) -> Result<void> {
     if (!desc.id.IsValid() || !dgui::IsFiniteRect(desc.rect) || desc.rect.Width() < 0.0F ||
         desc.rect.Height() < 0.0F || !std::isfinite(desc.scale.Value()) ||
         desc.scale.Value() <= 0.0F || desc.scale.Value() > 8.0F ||
@@ -117,27 +117,27 @@ namespace {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto Color(const dgui::DguiContext& context, ui_theme::UiColorRole role)
-    -> Result<dgui::DguiColor> {
+[[nodiscard]] auto Color(const dgui::Context& context, ui_theme::UiColorRole role)
+    -> Result<dgui::Color> {
     return context.ResolveColor(role);
 }
 
-[[nodiscard]] auto ContextPopupId(const DuctWorkspaceTabStripDesc& desc) -> std::string {
+[[nodiscard]] auto ContextPopupId(const WorkspaceTabStripDesc& desc) -> std::string {
     return std::string(desc.id.value) + ".context";
 }
 
-[[nodiscard]] auto ContextActionId(DuctWorkspaceTabContextAction action) noexcept
+[[nodiscard]] auto ContextActionId(WorkspaceTabContextAction action) noexcept
     -> std::string_view {
     switch (action) {
-    case DuctWorkspaceTabContextAction::ReturnToMainWindow:
+    case WorkspaceTabContextAction::ReturnToMainWindow:
         return "return_to_main_window";
-    case DuctWorkspaceTabContextAction::MoveToWindow:
+    case WorkspaceTabContextAction::MoveToWindow:
         return "move_to_window";
-    case DuctWorkspaceTabContextAction::MoveToNewWindow:
+    case WorkspaceTabContextAction::MoveToNewWindow:
         return "move_to_new_window";
-    case DuctWorkspaceTabContextAction::ResetWorkspaceLayout:
+    case WorkspaceTabContextAction::ResetWorkspaceLayout:
         return "reset_workspace_layout";
-    case DuctWorkspaceTabContextAction::CloseWorkspace:
+    case WorkspaceTabContextAction::CloseWorkspace:
         return "close_workspace";
     }
     return {};
@@ -145,16 +145,16 @@ namespace {
 
 } // namespace
 
-auto BuildDuctWorkspaceTabStripLayout(const DuctWorkspaceTabStripDesc& desc)
-    -> Result<DuctWorkspaceTabStripLayout> {
+auto BuildWorkspaceTabStripLayout(const WorkspaceTabStripDesc& desc)
+    -> Result<WorkspaceTabStripLayout> {
     auto valid = ValidateDesc(desc);
     if (valid.IsErr()) {
-        return Result<DuctWorkspaceTabStripLayout>::Err(std::move(valid).TakeError());
+        return Result<WorkspaceTabStripLayout>::Err(std::move(valid).TakeError());
     }
 
-    DuctWorkspaceTabStripLayout layout{.stripRect = desc.rect};
+    WorkspaceTabStripLayout layout{.stripRect = desc.rect};
     if (desc.tabs.empty() || desc.rect.Width() <= 0.0F || desc.rect.Height() <= 0.0F) {
-        return Result<DuctWorkspaceTabStripLayout>::Ok(std::move(layout));
+        return Result<WorkspaceTabStripLayout>::Ok(std::move(layout));
     }
 
     const float minimumWidth = Scale(desc.metrics.minimumTabWidth, desc);
@@ -170,7 +170,7 @@ auto BuildDuctWorkspaceTabStripLayout(const DuctWorkspaceTabStripDesc& desc)
             layout.overflowedIndices.resize(tabCount);
             std::iota(layout.overflowedIndices.begin(), layout.overflowedIndices.end(), 0U);
             layout.overflowButtonRect = desc.rect;
-            return Result<DuctWorkspaceTabStripLayout>::Ok(std::move(layout));
+            return Result<WorkspaceTabStripLayout>::Ok(std::move(layout));
         }
         tabsWidth = desc.rect.Width() - overflowWidth;
         visibleCount = std::max<std::size_t>(
@@ -192,7 +192,7 @@ auto BuildDuctWorkspaceTabStripLayout(const DuctWorkspaceTabStripDesc& desc)
     layout.visibleTabs.reserve(visibleCount);
     for (std::size_t offset = 0; offset < visibleCount; ++offset) {
         const std::size_t index = firstVisible + offset;
-        layout.visibleTabs.push_back(DuctWorkspaceTabLayoutItem{
+        layout.visibleTabs.push_back(WorkspaceTabLayoutItem{
             .sourceIndex = index,
             .rect = {.min = {.x = x, .y = desc.rect.min.y},
                      .max = {.x = x + tabWidth,
@@ -206,14 +206,14 @@ auto BuildDuctWorkspaceTabStripLayout(const DuctWorkspaceTabStripDesc& desc)
         }
     }
     if (overflow) {
-        layout.overflowButtonRect = dgui::DguiRect{
+        layout.overflowButtonRect = dgui::Rect{
             .min = {.x = desc.rect.max.x - overflowWidth, .y = desc.rect.min.y},
             .max = {.x = desc.rect.max.x, .y = desc.rect.min.y + Scale(desc.metrics.height, desc)},
         };
     }
 
     if (!desc.drag.has_value()) {
-        return Result<DuctWorkspaceTabStripLayout>::Ok(std::move(layout));
+        return Result<WorkspaceTabStripLayout>::Ok(std::move(layout));
     }
     const auto& drag = *desc.drag;
     if (drag.sourceIsThisHost) {
@@ -225,14 +225,14 @@ auto BuildDuctWorkspaceTabStripLayout(const DuctWorkspaceTabStripDesc& desc)
             layout.ghostPlaceholderRect = visible->rect;
         }
     }
-    const dgui::DguiRect dropRect{
+    const dgui::Rect dropRect{
         .min = desc.rect.min,
         .max = {.x = layout.overflowButtonRect.has_value() ? layout.overflowButtonRect->min.x
                                                            : desc.rect.max.x,
                 .y = desc.rect.min.y + Scale(desc.metrics.height, desc)},
     };
     if (!drag.acceptsDrop || !Contains(dropRect, drag.pointer)) {
-        return Result<DuctWorkspaceTabStripLayout>::Ok(std::move(layout));
+        return Result<WorkspaceTabStripLayout>::Ok(std::move(layout));
     }
 
     std::size_t insertion = firstVisible;
@@ -258,79 +258,79 @@ auto BuildDuctWorkspaceTabStripLayout(const DuctWorkspaceTabStripDesc& desc)
     }
     const float thickness = Scale(desc.metrics.insertionLineThickness, desc);
     layout.insertionIndex = insertion;
-    layout.insertionLineRect = dgui::DguiRect{
+    layout.insertionLineRect = dgui::Rect{
         .min = {.x = lineX - thickness * 0.5F, .y = dropRect.min.y + 2.0F * desc.scale.Value()},
         .max = {.x = lineX + thickness * 0.5F, .y = dropRect.max.y - 2.0F * desc.scale.Value()},
     };
-    return Result<DuctWorkspaceTabStripLayout>::Ok(std::move(layout));
+    return Result<WorkspaceTabStripLayout>::Ok(std::move(layout));
 }
 
-auto BuildDuctWorkspaceTabContextActions(bool primaryHost, std::size_t otherHostCount)
-    -> std::vector<DuctWorkspaceTabContextActionDesc> {
+auto BuildWorkspaceTabContextActions(bool primaryHost, std::size_t otherHostCount)
+    -> std::vector<WorkspaceTabContextActionDesc> {
     return {
-        {.action = DuctWorkspaceTabContextAction::ReturnToMainWindow,
+        {.action = WorkspaceTabContextAction::ReturnToMainWindow,
          .label = "Return to Main Window",
          .enabled = !primaryHost},
-        {.action = DuctWorkspaceTabContextAction::MoveToWindow,
+        {.action = WorkspaceTabContextAction::MoveToWindow,
          .label = "Move to Window",
          .enabled = otherHostCount > 0},
-        {.action = DuctWorkspaceTabContextAction::MoveToNewWindow, .label = "Move to New Window"},
-        {.action = DuctWorkspaceTabContextAction::ResetWorkspaceLayout,
+        {.action = WorkspaceTabContextAction::MoveToNewWindow, .label = "Move to New Window"},
+        {.action = WorkspaceTabContextAction::ResetWorkspaceLayout,
          .label = "Reset Workspace Layout"},
-        {.action = DuctWorkspaceTabContextAction::CloseWorkspace, .label = "Close Workspace"},
+        {.action = WorkspaceTabContextAction::CloseWorkspace, .label = "Close Workspace"},
     };
 }
 
-auto DuctWorkspaceTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                           const DuctWorkspaceTabStripDesc& desc)
-    -> Result<DuctWorkspaceTabStripResult> {
-    auto validContext = detail::ValidateContext(context, "DuctWorkspaceTabStrip");
-    if (validContext.IsErr() || canvas.Layer() != dgui::DguiCanvasLayer::Window ||
+auto WorkspaceTabStrip(const dgui::Context& context, dgui::Canvas& canvas,
+                           const WorkspaceTabStripDesc& desc)
+    -> Result<WorkspaceTabStripResult> {
+    auto validContext = detail::ValidateContext(context, "WorkspaceTabStrip");
+    if (validContext.IsErr() || canvas.Layer() != dgui::CanvasLayer::Window ||
         canvas.HostFrameSerial() != context.HostFrameSerial()) {
-        return Result<DuctWorkspaceTabStripResult>::Err(
+        return Result<WorkspaceTabStripResult>::Err(
             ErrorCode::InvalidState,
             "Duct workspace tab strip requires same-frame canvas and theme",
             ErrorSubsystem::Editor);
     }
-    auto layoutResult = BuildDuctWorkspaceTabStripLayout(desc);
+    auto layoutResult = BuildWorkspaceTabStripLayout(desc);
     if (layoutResult.IsErr()) {
-        return Result<DuctWorkspaceTabStripResult>::Err(std::move(layoutResult).TakeError());
+        return Result<WorkspaceTabStripResult>::Err(std::move(layoutResult).TakeError());
     }
-    DuctWorkspaceTabStripResult result{.layout = std::move(layoutResult).Unwrap()};
+    WorkspaceTabStripResult result{.layout = std::move(layoutResult).Unwrap()};
     DUCT_TRY_ASSIGN(const auto font, context.ResolveFont(ui_theme::UiFontRole::Ui));
     if (!font.handle.IsValid() || !std::isfinite(font.sizePx) || font.sizePx <= 0.0F) {
-        return Result<DuctWorkspaceTabStripResult>::Err(
+        return Result<WorkspaceTabStripResult>::Err(
             ErrorCode::InvalidData, "Duct workspace tab strip requires the UI font",
             ErrorSubsystem::Editor);
     }
     if (result.layout.stripRect.Width() <= 0.0F || result.layout.stripRect.Height() <= 0.0F) {
-        return Result<DuctWorkspaceTabStripResult>::Ok(std::move(result));
+        return Result<WorkspaceTabStripResult>::Ok(std::move(result));
     }
 
     DUCT_TRY_ASSIGN(const auto stripColor, Color(context, ui_theme::UiColorRole::SurfaceChrome));
     auto stripFill =
         canvas.AddRectFilled(result.layout.stripRect.min, result.layout.stripRect.max, stripColor);
     if (stripFill.IsErr()) {
-        return Result<DuctWorkspaceTabStripResult>::Err(std::move(stripFill).TakeError());
+        return Result<WorkspaceTabStripResult>::Err(std::move(stripFill).TakeError());
     }
-    auto idScope = dgui::DguiIdScope::Begin(context, desc.id);
+    auto idScope = dgui::IdScope::Begin(context, desc.id);
     if (idScope.IsErr()) {
-        return Result<DuctWorkspaceTabStripResult>::Err(std::move(idScope).TakeError());
+        return Result<WorkspaceTabStripResult>::Err(std::move(idScope).TakeError());
     }
     auto scope = std::move(idScope).Unwrap();
-    std::optional<DuctWorkspaceTabId> contextRequest;
+    std::optional<WorkspaceTabId> contextRequest;
     for (const auto& itemLayout : result.layout.visibleTabs) {
         const auto& tab = desc.tabs[itemLayout.sourceIndex];
         const std::string nativeId = "workspace-tab-" + std::to_string(tab.id.value);
         const bool selected = desc.activeTab == tab.id;
         const bool ghost = result.layout.ghostPlaceholderRect.has_value() &&
                            result.layout.ghostPlaceholderRect->min.x == itemLayout.rect.min.x;
-        auto drawn = DuctTab(context, canvas,
-                             DuctTabDesc{
+        auto drawn = Tab(context, canvas,
+                             TabDesc{
                                  .id = {.value = nativeId},
                                  .rect = itemLayout.rect,
                                  .label = tab.label,
-                                 .kind = DuctTabKind::Workspace,
+                                 .kind = TabKind::Workspace,
                                  .fontRole = ui_theme::UiFontRole::Ui,
                                  .selected = selected,
                                  .disabled = tab.disabled,
@@ -339,17 +339,17 @@ auto DuctWorkspaceTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& c
                                  .scale = desc.scale,
                              });
         if (drawn.IsErr()) {
-            return Result<DuctWorkspaceTabStripResult>::Err(std::move(drawn).TakeError());
+            return Result<WorkspaceTabStripResult>::Err(std::move(drawn).TakeError());
         }
         if (ghost) {
             DUCT_TRY_ASSIGN(const auto outlineColor,
                             Color(context, ui_theme::UiColorRole::Divider));
             auto outline = canvas.AddRect(itemLayout.rect.min, itemLayout.rect.max, outlineColor);
             if (outline.IsErr()) {
-                return Result<DuctWorkspaceTabStripResult>::Err(std::move(outline).TakeError());
+                return Result<WorkspaceTabStripResult>::Err(std::move(outline).TakeError());
             }
         }
-        const DuctTabResult tabResult = std::move(drawn).Unwrap();
+        const TabResult tabResult = std::move(drawn).Unwrap();
         if (tabResult.interaction.pressed) {
             result.activatedTab = tab.id;
         }
@@ -362,13 +362,13 @@ auto DuctWorkspaceTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& c
     }
 
     if (result.layout.overflowButtonRect.has_value()) {
-        auto overflowInteraction = canvas.HitTarget(dgui::DguiHitTargetDesc{
+        auto overflowInteraction = canvas.HitTarget(dgui::HitTargetDesc{
             .id = {.value = "workspace-tabs-overflow"},
             .rect = *result.layout.overflowButtonRect,
             .disabled = !desc.interactionEnabled,
         });
         if (overflowInteraction.IsErr()) {
-            return Result<DuctWorkspaceTabStripResult>::Err(
+            return Result<WorkspaceTabStripResult>::Err(
                 std::move(overflowInteraction).TakeError());
         }
         const auto& rect = *result.layout.overflowButtonRect;
@@ -379,10 +379,10 @@ auto DuctWorkspaceTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& c
         auto fill = canvas.AddRectFilled(rect.min, rect.max, overflowColor);
         auto textSize = canvas.MeasureText(font, "...");
         if (fill.IsErr()) {
-            return Result<DuctWorkspaceTabStripResult>::Err(std::move(fill).TakeError());
+            return Result<WorkspaceTabStripResult>::Err(std::move(fill).TakeError());
         }
         if (textSize.IsErr()) {
-            return Result<DuctWorkspaceTabStripResult>::Err(std::move(textSize).TakeError());
+            return Result<WorkspaceTabStripResult>::Err(std::move(textSize).TakeError());
         }
         DUCT_TRY_ASSIGN(const auto textColor, Color(context, ui_theme::UiColorRole::TextSecondary));
         auto text = canvas.AddText(font,
@@ -390,7 +390,7 @@ auto DuctWorkspaceTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& c
                                     .y = rect.min.y + (rect.Height() - font.sizePx) * 0.5F},
                                    textColor, "...");
         if (text.IsErr()) {
-            return Result<DuctWorkspaceTabStripResult>::Err(std::move(text).TakeError());
+            return Result<WorkspaceTabStripResult>::Err(std::move(text).TakeError());
         }
         result.overflowPressed = overflowInteraction.Unwrap().pressed;
     }
@@ -400,7 +400,7 @@ auto DuctWorkspaceTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& c
         auto line = canvas.AddRectFilled(result.layout.insertionLineRect->min,
                                          result.layout.insertionLineRect->max, lineColor);
         if (line.IsErr()) {
-            return Result<DuctWorkspaceTabStripResult>::Err(std::move(line).TakeError());
+            return Result<WorkspaceTabStripResult>::Err(std::move(line).TakeError());
         }
         if (desc.input.primaryPointerReleased) {
             result.dropIndex = result.layout.insertionIndex;
@@ -414,25 +414,25 @@ auto DuctWorkspaceTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& c
     const auto menuTarget = contextRequest.has_value() ? contextRequest : desc.contextMenuTab;
     if (menuTarget.has_value()) {
         const auto actions =
-            BuildDuctWorkspaceTabContextActions(desc.primaryHost, desc.otherHostCount);
-        std::vector<DuctCommandMenuItem> items;
+            BuildWorkspaceTabContextActions(desc.primaryHost, desc.otherHostCount);
+        std::vector<CommandMenuItem> items;
         items.reserve(actions.size());
         for (const auto& action : actions) {
             items.push_back({
-                .kind = DuctCommandMenuItemKind::Command,
+                .kind = CommandMenuItemKind::Command,
                 .id = ContextActionId(action.action),
                 .label = action.label,
                 .disabled = !action.enabled || !desc.interactionEnabled,
             });
         }
-        auto menu = DuctCommandMenu(context, canvas,
+        auto menu = CommandMenu(context, canvas,
                                     {.popupId = popupId,
                                      .origin = desc.input.pointerPosition,
                                      .items = items,
                                      .openRequested = contextRequest.has_value(),
                                      .interactionEnabled = desc.interactionEnabled});
         if (menu.IsErr()) {
-            return Result<DuctWorkspaceTabStripResult>::Err(std::move(menu).TakeError());
+            return Result<WorkspaceTabStripResult>::Err(std::move(menu).TakeError());
         }
         auto drawn = std::move(menu).Unwrap();
         if (drawn.visible) {
@@ -450,9 +450,9 @@ auto DuctWorkspaceTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& c
     }
     auto ended = scope.End();
     if (ended.IsErr()) {
-        return Result<DuctWorkspaceTabStripResult>::Err(std::move(ended).TakeError());
+        return Result<WorkspaceTabStripResult>::Err(std::move(ended).TakeError());
     }
-    return Result<DuctWorkspaceTabStripResult>::Ok(std::move(result));
+    return Result<WorkspaceTabStripResult>::Ok(std::move(result));
 }
 
 } // namespace duct::editor_widgets

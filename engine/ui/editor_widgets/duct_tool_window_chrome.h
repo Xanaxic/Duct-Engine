@@ -12,56 +12,56 @@
 
 namespace duct::editor_widgets {
 
-enum class DuctToolWindowChromeAction : std::uint8_t {
+enum class ToolWindowChromeAction : std::uint8_t {
     None,
     MaximizeOrRestore,
     Close,
 };
 
-inline constexpr std::int32_t kDuctToolWindowChromeHeight = 28;
-inline constexpr std::int32_t kDuctToolWindowControlWidth = 36;
+inline constexpr std::int32_t kToolWindowChromeHeight = 28;
+inline constexpr std::int32_t kToolWindowControlWidth = 36;
 
-struct DuctToolWindowChromeLayoutDesc {
+struct ToolWindowChromeLayoutDesc {
     std::uint32_t logicalWidth = 0;
-    std::int32_t titleBarHeight = kDuctToolWindowChromeHeight;
-    std::int32_t buttonWidth = kDuctToolWindowControlWidth;
+    std::int32_t titleBarHeight = kToolWindowChromeHeight;
+    std::int32_t buttonWidth = kToolWindowControlWidth;
 };
 
-struct DuctToolWindowChromeLayout {
-    DuctWindowChromeRect titleBarRect{};
-    std::optional<DuctWindowChromeRect> titleRect;
-    std::optional<DuctWindowChromeRect> maximizeButtonRect;
-    std::optional<DuctWindowChromeRect> closeButtonRect;
+struct ToolWindowChromeLayout {
+    WindowChromeRect titleBarRect{};
+    std::optional<WindowChromeRect> titleRect;
+    std::optional<WindowChromeRect> maximizeButtonRect;
+    std::optional<WindowChromeRect> closeButtonRect;
 };
 
-struct DuctToolWindowChromeVisualRoles {
+struct ToolWindowChromeVisualRoles {
     ui_theme::UiColorRole background = ui_theme::UiColorRole::SurfaceChrome;
     ui_theme::UiColorRole title = ui_theme::UiColorRole::TextPrimary;
     ui_theme::UiColorRole divider = ui_theme::UiColorRole::Divider;
 };
 
-struct DuctToolWindowChromeDesc {
-    dgui::DguiId id;
-    dgui::DguiRect rect{};
-    DuctToolWindowChromeLayoutDesc layout;
+struct ToolWindowChromeDesc {
+    dgui::Id id;
+    dgui::Rect rect{};
+    ToolWindowChromeLayoutDesc layout;
     std::string_view title;
     bool active = false;
     bool maximized = false;
 };
 
-struct DuctToolWindowChromeResult {
-    DuctToolWindowChromeAction action = DuctToolWindowChromeAction::None;
-    DuctToolWindowChromeLayout layout{};
+struct ToolWindowChromeResult {
+    ToolWindowChromeAction action = ToolWindowChromeAction::None;
+    ToolWindowChromeLayout layout{};
 };
 
-[[nodiscard]] auto BuildDuctToolWindowChromeLayout(const DuctToolWindowChromeLayoutDesc& desc)
-    -> Result<DuctToolWindowChromeLayout>;
+[[nodiscard]] auto BuildToolWindowChromeLayout(const ToolWindowChromeLayoutDesc& desc)
+    -> Result<ToolWindowChromeLayout>;
 
-[[nodiscard]] auto ResolveDuctToolWindowChromeVisualRoles(bool active) noexcept
-    -> DuctToolWindowChromeVisualRoles;
+[[nodiscard]] auto ResolveToolWindowChromeVisualRoles(bool active) noexcept
+    -> ToolWindowChromeVisualRoles;
 
-[[nodiscard]] auto DuctToolWindowChrome(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                                        const DuctToolWindowChromeDesc& desc)
-    -> Result<DuctToolWindowChromeResult>;
+[[nodiscard]] auto ToolWindowChrome(const dgui::Context& context, dgui::Canvas& canvas,
+                                        const ToolWindowChromeDesc& desc)
+    -> Result<ToolWindowChromeResult>;
 
 } // namespace duct::editor_widgets

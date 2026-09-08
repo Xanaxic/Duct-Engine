@@ -11,26 +11,26 @@
 
 namespace duct::editor_widgets {
 
-auto DuctFeedbackBanner(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                        const DuctFeedbackBannerDesc& desc) -> Result<void> {
+auto FeedbackBanner(const dgui::Context& context, dgui::Canvas& canvas,
+                        const FeedbackBannerDesc& desc) -> Result<void> {
     if (!desc.id.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctFeedbackBanner requires a stable DGUI id",
+                                 "FeedbackBanner requires a stable DGUI id",
                                  duct::ErrorSubsystem::Editor);
     }
     if (!dgui::IsFiniteNonEmptyRect(desc.rect)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctFeedbackBanner requires finite non-empty geometry",
+                                 "FeedbackBanner requires finite non-empty geometry",
                                  duct::ErrorSubsystem::Editor);
     }
     if (desc.diagnostic.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DuctFeedbackBanner requires a diagnostic",
+        return Result<void>::Err(ErrorCode::InvalidData, "FeedbackBanner requires a diagnostic",
                                  duct::ErrorSubsystem::Editor);
     }
-    DUCT_TRY(detail::ValidateContext(context, "DuctFeedbackBanner"));
+    DUCT_TRY(detail::ValidateContext(context, "FeedbackBanner"));
     if (canvas.HostFrameSerial() == 0 || canvas.HostFrameSerial() != context.HostFrameSerial()) {
         return Result<void>::Err(ErrorCode::InvalidState,
-                                 "DuctFeedbackBanner canvas belongs to another frame",
+                                 "FeedbackBanner canvas belongs to another frame",
                                  duct::ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(auto background, context.ResolveColor(ui_theme::UiColorRole::SurfacePopup));
@@ -39,7 +39,7 @@ auto DuctFeedbackBanner(const dgui::DguiContext& context, dgui::DguiCanvas& canv
     DUCT_TRY_ASSIGN(auto secondary, context.ResolveColor(ui_theme::UiColorRole::TextSecondary));
     DUCT_TRY_ASSIGN(auto heading, context.ResolveFont(ui_theme::UiFontRole::Heading));
     DUCT_TRY_ASSIGN(auto body, context.ResolveFont(ui_theme::UiFontRole::Ui));
-    DUCT_TRY_ASSIGN(auto scope, dgui::DguiIdScope::Begin(context, desc.id));
+    DUCT_TRY_ASSIGN(auto scope, dgui::IdScope::Begin(context, desc.id));
 
     constexpr float kRadius = 6.0F;
     DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, background, kRadius));

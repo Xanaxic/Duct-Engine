@@ -15,80 +15,80 @@
 
 namespace duct::dgui {
 
-struct DguiDockTabWellAccessoryDesc {
-    DguiDockHostId host;
-    DguiDockSemanticNodeId semanticNode;
-    DguiId id;
+struct DockTabWellAccessoryDesc {
+    DockHostId host;
+    DockSemanticNodeId semanticNode;
+    Id id;
     float width = 0.0F;
     float rightInset = 0.0F;
     bool disabled = false;
 };
 
-struct DguiDockTabWellAccessoryResult {
-    DguiRect tabWellRect{};
-    DguiRect accessoryRect{};
-    DguiInteractionResult interaction{};
+struct DockTabWellAccessoryResult {
+    Rect tabWellRect{};
+    Rect accessoryRect{};
+    InteractionResult interaction{};
     bool visible = false;
 };
 
-struct DguiDockTabWellLeadingAccessoryDesc {
-    DguiDockHostId host;
-    DguiDockSemanticNodeId semanticNode;
-    DguiId id;
+struct DockTabWellLeadingAccessoryDesc {
+    DockHostId host;
+    DockSemanticNodeId semanticNode;
+    Id id;
     ui_theme::EditorIconRole icon = ui_theme::EditorIconRole::EditorDockGroupDrag;
     float width = 0.0F;
     float iconSize = 0.0F;
     bool disabled = false;
 };
 
-struct DguiDockTabWellLeadingAccessoryResult {
-    DguiRect tabWellRect{};
-    DguiRect accessoryRect{};
-    DguiInteractionResult interaction{};
+struct DockTabWellLeadingAccessoryResult {
+    Rect tabWellRect{};
+    Rect accessoryRect{};
+    InteractionResult interaction{};
     bool visible = false;
 };
 
-class DguiDockRuntime final {
+class DockRuntime final {
   public:
-    DguiDockRuntime();
-    ~DguiDockRuntime();
+    DockRuntime();
+    ~DockRuntime();
 
-    DguiDockRuntime(const DguiDockRuntime&) = delete;
-    auto operator=(const DguiDockRuntime&) -> DguiDockRuntime& = delete;
-    DguiDockRuntime(DguiDockRuntime&&) noexcept;
-    auto operator=(DguiDockRuntime&&) noexcept -> DguiDockRuntime&;
+    DockRuntime(const DockRuntime&) = delete;
+    auto operator=(const DockRuntime&) -> DockRuntime& = delete;
+    DockRuntime(DockRuntime&&) noexcept;
+    auto operator=(DockRuntime&&) noexcept -> DockRuntime&;
 
-    [[nodiscard]] auto BeginHost(const DguiContext& context, const DguiDockHostDesc& desc)
-        -> Result<DguiDockHostScope>;
-    [[nodiscard]] auto BeginPane(const DguiContext& context, const DguiDockPaneDesc& desc)
-        -> Result<DguiDockPaneScope>;
-    [[nodiscard]] auto SubmitTabWellAccessory(const DguiContext& context,
-                                              const DguiDockTabWellAccessoryDesc& desc)
-        -> Result<DguiDockTabWellAccessoryResult>;
+    [[nodiscard]] auto BeginHost(const Context& context, const DockHostDesc& desc)
+        -> Result<DockHostScope>;
+    [[nodiscard]] auto BeginPane(const Context& context, const DockPaneDesc& desc)
+        -> Result<DockPaneScope>;
+    [[nodiscard]] auto SubmitTabWellAccessory(const Context& context,
+                                              const DockTabWellAccessoryDesc& desc)
+        -> Result<DockTabWellAccessoryResult>;
     [[nodiscard]] auto
-    SubmitTabWellLeadingAccessory(const DguiContext& context,
-                                  const DguiDockTabWellLeadingAccessoryDesc& desc)
-        -> Result<DguiDockTabWellLeadingAccessoryResult>;
-    [[nodiscard]] auto Topology(DguiDockHostId host) const -> Result<DguiDockTopologySnapshot>;
-    [[nodiscard]] auto ConsumeTopologyEvents(DguiDockHostId host)
-        -> Result<std::vector<DguiDockTopologyEvent>>;
-    [[nodiscard]] auto CaptureLayout(DguiDockHostId host) const -> Result<DguiScopedDockLayoutBlob>;
-    [[nodiscard]] auto RestoreLayout(DguiDockHostId host, const DguiScopedDockLayoutBlob& blob)
+    SubmitTabWellLeadingAccessory(const Context& context,
+                                  const DockTabWellLeadingAccessoryDesc& desc)
+        -> Result<DockTabWellLeadingAccessoryResult>;
+    [[nodiscard]] auto Topology(DockHostId host) const -> Result<DockTopologySnapshot>;
+    [[nodiscard]] auto ConsumeTopologyEvents(DockHostId host)
+        -> Result<std::vector<DockTopologyEvent>>;
+    [[nodiscard]] auto CaptureLayout(DockHostId host) const -> Result<ScopedDockLayoutBlob>;
+    [[nodiscard]] auto RestoreLayout(DockHostId host, const ScopedDockLayoutBlob& blob)
         -> Result<void>;
     [[nodiscard]] auto Reset() -> Result<void>;
 
   private:
-    [[nodiscard]] auto EndHost(DguiDockHostId host, std::uint64_t hostFrameSerial) -> Result<void>;
-    [[nodiscard]] auto EndPane(DguiDockPaneId pane, std::uint64_t hostFrameSerial)
-        -> Result<DguiDockPaneResult>;
-    void AbortHost(DguiDockHostId host, std::uint64_t hostFrameSerial) noexcept;
-    void AbortPane(DguiDockPaneId pane, std::uint64_t hostFrameSerial) noexcept;
+    [[nodiscard]] auto EndHost(DockHostId host, std::uint64_t hostFrameSerial) -> Result<void>;
+    [[nodiscard]] auto EndPane(DockPaneId pane, std::uint64_t hostFrameSerial)
+        -> Result<DockPaneResult>;
+    void AbortHost(DockHostId host, std::uint64_t hostFrameSerial) noexcept;
+    void AbortPane(DockPaneId pane, std::uint64_t hostFrameSerial) noexcept;
 
     struct Impl;
     std::unique_ptr<Impl> impl_;
 
-    friend class DguiDockHostScope;
-    friend class DguiDockPaneScope;
+    friend class DockHostScope;
+    friend class DockPaneScope;
 };
 
 } // namespace duct::dgui

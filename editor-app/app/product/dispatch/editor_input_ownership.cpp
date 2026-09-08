@@ -2,9 +2,9 @@
 
 namespace duct::editor {
 
-auto ActiveEditorInputContexts(const EditorInputOwnershipFacts& facts)
-    -> std::vector<editor_framework::EditorInputContext> {
-    using Ctx = editor_framework::EditorInputContext;
+auto ActiveInputContexts(const InputOwnershipFacts& facts)
+    -> std::vector<editor_framework::InputContext> {
+    using Ctx = editor_framework::InputContext;
 
     if (facts.modalOpen) {
         return {Ctx::Modal};
@@ -18,7 +18,7 @@ auto ActiveEditorInputContexts(const EditorInputOwnershipFacts& facts)
     return {Ctx::Panel, Ctx::Workspace, Ctx::Global};
 }
 
-auto ResolveEditorGizmoActivationAllowed(const EditorGizmoActivationFacts& facts) noexcept -> bool {
+auto ResolveGizmoActivationAllowed(const GizmoActivationFacts& facts) noexcept -> bool {
     return facts.paneAllowsActivation && !facts.navigationCaptured;
 }
 

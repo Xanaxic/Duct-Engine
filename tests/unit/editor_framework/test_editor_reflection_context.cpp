@@ -1,4 +1,4 @@
-// Unit tests for editor_framework::EditorReflectionContext (spec §E4-D).
+// Unit tests for editor_framework::ReflectionContext (spec §E4-D).
 //
 // Verifies the single long-lived reflection owner:
 //   - Create() registers the built-in components (Transform, CameraComponent)
@@ -19,12 +19,12 @@
 #include <utility>
 
 using namespace duct;
-using duct::editor_framework::EditorReflectionContext;
+using duct::editor_framework::ReflectionContext;
 
 namespace {
 
 TEST(EditorReflectionContext, CreateRegistersBuiltinComponents) {
-    auto contextResult = EditorReflectionContext::Create();
+    auto contextResult = ReflectionContext::Create();
     ASSERT_TRUE(contextResult.IsOk());
     auto context = std::move(contextResult).Unwrap();
 
@@ -45,7 +45,7 @@ TEST(EditorReflectionContext, CreateRegistersBuiltinComponents) {
 }
 
 TEST(EditorReflectionContext, ResolvesCameraInstanceEndToEnd) {
-    auto context = EditorReflectionContext::Create().Unwrap();
+    auto context = ReflectionContext::Create().Unwrap();
 
     ecs::World world;
     auto entity = world.CreateEntity();
@@ -75,15 +75,15 @@ TEST(EditorReflectionContext, ResolvesCameraInstanceEndToEnd) {
 }
 
 TEST(EditorReflectionContext, MovePreservesRegistrations) {
-    auto context = EditorReflectionContext::Create().Unwrap();
-    EditorReflectionContext moved = std::move(context);
+    auto context = ReflectionContext::Create().Unwrap();
+    ReflectionContext moved = std::move(context);
 
     EXPECT_TRUE(moved.Inspector().Contains(camera::CameraComponent::StaticTypeHash()));
     EXPECT_TRUE(moved.Types().GetComponentType(scene::Transform::StaticTypeHash()).IsOk());
 }
 
 TEST(EditorReflectionContext, EditorsReturnsMutableAccessorForTransform) {
-    auto ctxResult = EditorReflectionContext::Create();
+    auto ctxResult = ReflectionContext::Create();
     ASSERT_TRUE(ctxResult.IsOk());
     auto context = std::move(ctxResult).Unwrap();
 

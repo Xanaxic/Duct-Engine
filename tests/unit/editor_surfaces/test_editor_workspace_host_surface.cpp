@@ -9,11 +9,11 @@
 namespace {
 
 using namespace duct::editor;
-using duct::editor_widgets::DuctWorkspaceTabItemDesc;
+using duct::editor_widgets::WorkspaceTabItemDesc;
 
 TEST(EditorWorkspaceHostSurface, SeparatesTabStripFromActiveWorkspaceContent) {
-    const std::array tabs{DuctWorkspaceTabItemDesc{.id = {.value = 1}, .label = "Scene"}};
-    EditorWorkspaceHostSurfaceDesc desc{
+    const std::array tabs{WorkspaceTabItemDesc{.id = {.value = 1}, .label = "Scene"}};
+    WorkspaceHostSurfaceDesc desc{
         .id = {.value = "primary-workspace-host"},
         .rect = {.min = {.x = 0.0F, .y = 0.0F}, .max = {.x = 1280.0F, .y = 720.0F}},
         .tabStrip = {.tabs = tabs,
@@ -21,7 +21,7 @@ TEST(EditorWorkspaceHostSurface, SeparatesTabStripFromActiveWorkspaceContent) {
                      .scale = duct::test::MakeUiLayoutScale()},
         .primaryHost = true,
     };
-    auto layout = BuildEditorWorkspaceHostSurfaceLayout(desc);
+    auto layout = BuildWorkspaceHostSurfaceLayout(desc);
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
     EXPECT_FLOAT_EQ(layout.Unwrap().tabStripRect.Height(), 34.0F);
     EXPECT_FLOAT_EQ(layout.Unwrap().contentRect.min.y, 34.0F);
@@ -29,25 +29,25 @@ TEST(EditorWorkspaceHostSurface, SeparatesTabStripFromActiveWorkspaceContent) {
 }
 
 TEST(EditorWorkspaceHostSurface, EmptyPrimaryHostKeepsFullBackdropBelowVisibleStrip) {
-    EditorWorkspaceHostSurfaceDesc desc{
+    WorkspaceHostSurfaceDesc desc{
         .id = {.value = "primary-workspace-host"},
         .rect = {.min = {.x = 5.0F, .y = 7.0F}, .max = {.x = 1005.0F, .y = 707.0F}},
         .tabStrip = {.scale = duct::test::MakeUiLayoutScale()},
         .primaryHost = true,
     };
-    auto layout = BuildEditorWorkspaceHostSurfaceLayout(desc);
+    auto layout = BuildWorkspaceHostSurfaceLayout(desc);
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
     EXPECT_TRUE(layout.Unwrap().empty);
     EXPECT_FLOAT_EQ(layout.Unwrap().contentRect.max.y, desc.rect.max.y);
 }
 
 TEST(EditorWorkspaceEmptySurface, ProvidesLargeDropTargetAndSeparateRestoreActions) {
-    EditorWorkspaceEmptySurfaceDesc desc{
+    WorkspaceEmptySurfaceDesc desc{
         .id = {.value = "empty"},
         .rect = {.min = {.x = 0.0F, .y = 34.0F}, .max = {.x = 1280.0F, .y = 720.0F}},
         .scale = duct::test::MakeUiLayoutScale(),
     };
-    auto layout = BuildEditorWorkspaceEmptySurfaceLayout(desc);
+    auto layout = BuildWorkspaceEmptySurfaceLayout(desc);
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
     EXPECT_GT(layout.Unwrap().dropTargetRect.Width(), 1000.0F);
     EXPECT_LT(layout.Unwrap().restoreSceneRect.max.x, layout.Unwrap().restoreAllRect.min.x);

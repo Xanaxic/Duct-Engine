@@ -41,7 +41,7 @@ class RHIDevice;
 
 namespace duct::editor {
 
-enum class EditorUiHostState : std::uint8_t {
+enum class UiHostState : std::uint8_t {
     Cold,
     Ready,
     FrameActive,
@@ -50,56 +50,56 @@ enum class EditorUiHostState : std::uint8_t {
     Destroyed,
 };
 
-struct EditorProductUiHostDesc {
+struct ProductUiHostDesc {
     std::string shaderDir;
     std::uint32_t framesInFlight = 0;
     ui_theme::UiThemeId themeId = ui_theme::UiThemeId::EditorGraphite;
     std::string ownerName;
-    EditorProductUiBackendOptions backendOptions{};
+    ProductUiBackendOptions backendOptions{};
     // Product/accessibility multiplier only. Platform framebuffer scale is
-    // resolved and owned by EditorProductUiHost.
+    // resolved and owned by ProductUiHost.
     float initialUserScale = 1.0F;
 };
 
-[[nodiscard]] auto BuildFormalEditorProductUiHostDesc(std::string shaderDir,
+[[nodiscard]] auto BuildProductUiHostDesc(std::string shaderDir,
                                                       std::uint32_t framesInFlight)
-    -> EditorProductUiHostDesc;
+    -> ProductUiHostDesc;
 
-struct EditorProductUiEventResult {
+struct ProductUiEventResult {
     bool initialized = false;
     bool interactionFrozen = false;
     imgui_backend::UiInputCaptureState capture{};
 };
 
 namespace detail {
-[[nodiscard]] auto ShouldRequestEditorUiScaleRebuild(float currentDisplayScale,
+[[nodiscard]] auto ShouldRequestUiScaleRebuild(float currentDisplayScale,
                                                      float currentUserScale,
                                                      float requestedUserScale,
                                                      std::optional<float> notifiedDisplayScale)
     -> Result<bool>;
 }
 
-class EditorProductUiHost final : public render::IFrameRetirementSubscriber,
-                                  public IEditorManagedWindowPlatform {
+class ProductUiHost final : public render::IFrameRetirementSubscriber,
+                                  public IManagedWindowPlatform {
   public:
-    EditorProductUiHost() = default;
-    ~EditorProductUiHost();
+    ProductUiHost() = default;
+    ~ProductUiHost();
 
-    EditorProductUiHost(const EditorProductUiHost&) = delete;
-    auto operator=(const EditorProductUiHost&) -> EditorProductUiHost& = delete;
-    EditorProductUiHost(EditorProductUiHost&&) = delete;
-    auto operator=(EditorProductUiHost&&) -> EditorProductUiHost& = delete;
+    ProductUiHost(const ProductUiHost&) = delete;
+    auto operator=(const ProductUiHost&) -> ProductUiHost& = delete;
+    ProductUiHost(ProductUiHost&&) = delete;
+    auto operator=(ProductUiHost&&) -> ProductUiHost& = delete;
 
-    [[nodiscard]] auto Initialize(app::EngineContext& engine, const EditorProductUiHostDesc& desc)
+    [[nodiscard]] auto Initialize(app::EngineContext& engine, const ProductUiHostDesc& desc)
         -> Result<void>;
 
     [[nodiscard]] auto ProcessEvent(const platform::Event& event)
-        -> Result<EditorProductUiEventResult>;
+        -> Result<ProductUiEventResult>;
 
     [[nodiscard]] auto BeginFrame(platform::Window& window, float deltaSeconds)
-        -> Result<EditorUiFrameSession>;
-    [[nodiscard]] auto FinalizeFrame(EditorUiFrameSession&& session) -> Result<void>;
-    [[nodiscard]] auto AbortFrame(EditorUiFrameSession&& session) -> Result<void>;
+        -> Result<UiFrameSession>;
+    [[nodiscard]] auto FinalizeFrame(UiFrameSession&& session) -> Result<void>;
+    [[nodiscard]] auto AbortFrame(UiFrameSession&& session) -> Result<void>;
 
     [[nodiscard]] auto HasFinalizedFrame() const noexcept -> bool;
     [[nodiscard]] auto DiscardFinalizedFrame() -> Result<void>;
@@ -128,16 +128,16 @@ class EditorProductUiHost final : public render::IFrameRetirementSubscriber,
     [[nodiscard]] auto
     ServiceSupplementalPresentationRetirements(rhi::PresentationRetirementServiceMode mode)
         -> Result<void>;
-    [[nodiscard]] auto QueryPlatformViewport(dgui::DguiPlatformViewportId viewport) const
-        -> Result<dgui::DguiPlatformViewportInfo> override;
-    [[nodiscard]] auto ConfigureToolWindow(dgui::DguiPlatformViewportId viewport,
+    [[nodiscard]] auto QueryPlatformViewport(dgui::PlatformViewportId viewport) const
+        -> Result<dgui::PlatformViewportInfo> override;
+    [[nodiscard]] auto ConfigureToolWindow(dgui::PlatformViewportId viewport,
                                            const platform::WindowSizeConstraints& sizeConstraints)
         -> Result<platform::WindowChromeCapabilities> override;
-    [[nodiscard]] auto SubmitHitTestProvider(dgui::DguiPlatformViewportId viewport,
+    [[nodiscard]] auto SubmitHitTestProvider(dgui::PlatformViewportId viewport,
                                              platform::WindowHitTestProvider provider)
         -> Result<void> override;
-    [[nodiscard]] auto Minimize(dgui::DguiPlatformViewportId viewport) -> Result<void> override;
-    [[nodiscard]] auto MaximizeOrRestore(dgui::DguiPlatformViewportId viewport)
+    [[nodiscard]] auto Minimize(dgui::PlatformViewportId viewport) -> Result<void> override;
+    [[nodiscard]] auto MaximizeOrRestore(dgui::PlatformViewportId viewport)
         -> Result<void> override;
     [[nodiscard]] auto HandleFramebufferResized(std::uint32_t width, std::uint32_t height)
         -> Result<void>;
@@ -168,11 +168,11 @@ class EditorProductUiHost final : public render::IFrameRetirementSubscriber,
                              render::RenderFrameSerial serial) override;
 
     [[nodiscard]] auto IsInitialized() const noexcept -> bool;
-    [[nodiscard]] auto State() const noexcept -> EditorUiHostState;
+    [[nodiscard]] auto State() const noexcept -> UiHostState;
     [[nodiscard]] auto ScaleEnvironment() const noexcept -> const ui_runtime::UiScaleEnvironment&;
     [[nodiscard]] auto HasLiveGeneration() const noexcept -> bool;
-    [[nodiscard]] auto UiRuntime() noexcept -> ui_runtime::EditorUiRuntime&;
-    [[nodiscard]] auto DguiRuntime() noexcept -> dgui::DguiRuntime&;
+    [[nodiscard]] auto UiRuntime() noexcept -> ui_runtime::Runtime&;
+    [[nodiscard]] auto Runtime() noexcept -> dgui::Runtime&;
 
   private:
     [[nodiscard]] auto InitializeGeneration(app::EngineContext& engine) -> Result<void>;
@@ -184,13 +184,13 @@ class EditorProductUiHost final : public render::IFrameRetirementSubscriber,
         -> Result<imgui_backend::ImGuiBackend*>;
     void TransitionToFailed() noexcept;
 
-    EditorProductUiHostDesc desc_{};
+    ProductUiHostDesc desc_{};
     std::unique_ptr<imgui_backend::ImGuiBackend> backend_;
-    ui_runtime::EditorUiRuntime uiRuntime_{};
-    dgui::DguiRuntime dguiRuntime_{};
-    EditorInteractiveResizeController resizeController_{};
+    ui_runtime::Runtime uiRuntime_{};
+    dgui::Runtime dguiRuntime_{};
+    InteractiveResizeController resizeController_{};
     std::optional<imgui_backend::UiBackendFinalizedFrameToken> finalizedFrame_;
-    EditorUiHostState state_ = EditorUiHostState::Cold;
+    UiHostState state_ = UiHostState::Cold;
     ui_runtime::UiScaleEnvironment scaleEnvironment_{};
     std::optional<ui_runtime::UiScaleEnvironment> requestedScaleEnvironment_;
     float displayScale_ = 0.0F;

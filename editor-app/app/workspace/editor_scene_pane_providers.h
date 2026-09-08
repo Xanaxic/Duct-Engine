@@ -5,10 +5,10 @@
 
 namespace duct::editor {
 
-class EditorScenePaneFrameContext;
+class ScenePaneFrameContext;
 
-[[nodiscard]] auto RegisterEditorScenePanes(EditorPaneRegistry& registry,
-                                            EditorScenePaneFrameContext& frameContext)
+[[nodiscard]] auto RegisterScenePanes(PaneRegistry& registry,
+                                            ScenePaneFrameContext& frameContext)
     -> Result<SceneWorkspacePaneKeys>;
 
 } // namespace duct::editor

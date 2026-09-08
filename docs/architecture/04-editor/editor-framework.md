@@ -20,27 +20,27 @@ standards:
 ## 职责
 
 跨领域 editor foundation：reflection/edit context、selection、command/document/input state、
-native chrome coordination，以及 command registry。它持有每帧 borrowed `EditorServices`，
+native chrome coordination，以及 command registry。它持有每帧 borrowed `Services`，
 但不拥有 Application、backend、native context 或产品 workflow state。
 
 ## UI 边界
 
-- `EditorServices::dguiFrame` 是 command/product-surface projection 的 active frame borrow；需要绘制的调用者
+- `Services::dguiFrame` 是 command/product-surface projection 的 active frame borrow；需要绘制的调用者
   在缺少 active DGUI frame 时返回 `Err`。
 - framework 不定义菜单树或菜单绘制 owner。正式主菜单是 editor-app 内部的
   `EditorProductMainMenu` composition，只返回 typed intent；稳定命令由 app-private
-  `EditorCommandRouter` 通过 framework `EditorCommandRegistry` 执行。
+  `CommandRouter` 通过 framework `CommandRegistry` 执行。
 - framework 不定义 Pane、Dock topology 或 Workspace persistence。正式 Pane composition、布局事务与
   `editor_workspace.json` 持久化由 app-private product Workspace owner 管理；DGUI 只提供底层 runtime。
-- `EditorChromeController` 只协调 Duct-owned chrome geometry 与平台命令，不拥有 workspace layout。
+- `ChromeController` 只协调 Duct-owned chrome geometry 与平台命令，不拥有 workspace layout。
 
 ## 服务与状态
 
-`EditorServices` 借用 theme/runtime、reflection、edit context、input、tools、
+`Services` 借用 theme/runtime、reflection、edit context、input、tools、
 documents、project session 和 owner window。panel/widget 只返回本帧 `Result`/interaction，
 命令执行、dirty state、native dialog 和持久化仍由 editor-app/document owners 管理。
 
-`EditorSettings` 是 version 3 的进程级偏好数据合同；`[ui].scale` 只接受
+`Settings` 是 version 3 的进程级偏好数据合同；`[ui].scale` 只接受
 `100_percent`、`125_percent`、`150_percent`，旧版本缺少该字段时迁移为 100%。framework 只负责
 解析与原子写入，不拥有加载时机、产品切换或 commit point；这些属于 editor-app 的 bootstrap session。
 

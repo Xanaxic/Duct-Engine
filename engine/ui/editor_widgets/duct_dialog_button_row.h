@@ -9,25 +9,25 @@
 
 namespace duct::editor_widgets {
 
-struct DuctDialogButtonDesc {
-    DuctWidgetActionDesc action{};
+struct DialogButtonDesc {
+    WidgetActionDesc action{};
     bool defaultFocused = false;
 };
 
-struct DuctDialogButtonRowDesc {
-    dgui::DguiId id{};
-    std::span<const DuctDialogButtonDesc> buttons{};
+struct DialogButtonRowDesc {
+    dgui::Id id{};
+    std::span<const DialogButtonDesc> buttons{};
 };
 
-struct DuctDialogButtonRowResult {
-    DuctWidgetActionId clickedActionId{};
-    DuctWidgetActionId defaultFocusedActionId{};
+struct DialogButtonRowResult {
+    WidgetActionId clickedActionId{};
+    WidgetActionId defaultFocusedActionId{};
 };
 
 /// Draws dialog actions in caller-provided order. Dialog rows accept Primary and Secondary roles
 /// with Normal or destructive effects; Utility is reserved for modal chrome and tool actions.
-[[nodiscard]] auto DuctDialogButtonRow(const dgui::DguiContext& context,
-                                       const DuctDialogButtonRowDesc& desc)
-    -> Result<DuctDialogButtonRowResult>;
+[[nodiscard]] auto DialogButtonRow(const dgui::Context& context,
+                                       const DialogButtonRowDesc& desc)
+    -> Result<DialogButtonRowResult>;
 
 } // namespace duct::editor_widgets

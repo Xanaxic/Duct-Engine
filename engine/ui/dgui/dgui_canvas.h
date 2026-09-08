@@ -16,79 +16,79 @@
 
 namespace duct::dgui {
 
-class DguiFrame;
+class Frame;
 
 namespace detail {
 struct DguiCanvasAccess;
 }
 
-enum class DguiCanvasLayer : std::uint8_t {
+enum class CanvasLayer : std::uint8_t {
     Window = 0,
     Foreground,
 };
 
-enum class DguiRectRoundedCorners : std::uint8_t {
+enum class RectRoundedCorners : std::uint8_t {
     All = 0,
     Top,
 };
 
-struct DguiUvRect {
+struct UvRect {
     float u0 = 0.0F;
     float v0 = 0.0F;
     float u1 = 1.0F;
     float v1 = 1.0F;
 };
 
-struct DguiHitTargetDesc {
-    DguiId id{};
-    DguiRect rect{};
+struct HitTargetDesc {
+    Id id{};
+    Rect rect{};
     bool disabled = false;
     bool allowOverlap = false;
 };
 
-using DguiHitTargetResult = DguiInteractionResult;
+using HitTargetResult = InteractionResult;
 
-struct DguiDragDropPayload {
+struct DragDropPayload {
     std::vector<std::byte> bytes;
-    DguiVec2 pointerPosition;
+    Vec2 pointerPosition;
 };
 
-struct DguiCanvasClipScopeDesc {
-    DguiVec2 min{};
-    DguiVec2 max{};
+struct CanvasClipScopeDesc {
+    Vec2 min{};
+    Vec2 max{};
     bool intersect = true;
 };
 
-enum class DguiTextElideMode : std::uint8_t {
+enum class TextElideMode : std::uint8_t {
     End,
     Middle,
 };
 
-struct DguiTextElideResult {
+struct TextElideResult {
     std::string text;
     bool elided = false;
 };
 
-class DguiCanvasClipScope final {
+class CanvasClipScope final {
   public:
-    DguiCanvasClipScope() = default;
-    ~DguiCanvasClipScope();
+    CanvasClipScope() = default;
+    ~CanvasClipScope();
 
-    DguiCanvasClipScope(const DguiCanvasClipScope&) = delete;
-    auto operator=(const DguiCanvasClipScope&) -> DguiCanvasClipScope& = delete;
-    DguiCanvasClipScope(DguiCanvasClipScope&& other) noexcept;
-    auto operator=(DguiCanvasClipScope&& other) noexcept -> DguiCanvasClipScope&;
+    CanvasClipScope(const CanvasClipScope&) = delete;
+    auto operator=(const CanvasClipScope&) -> CanvasClipScope& = delete;
+    CanvasClipScope(CanvasClipScope&& other) noexcept;
+    auto operator=(CanvasClipScope&& other) noexcept -> CanvasClipScope&;
 
     [[nodiscard]] auto IsActive() const noexcept -> bool { return canvas_ != nullptr; }
     [[nodiscard]] auto End() -> Result<void>;
     void Reset() noexcept;
 
   private:
-    friend class DguiCanvas;
+    friend class Canvas;
 
-    DguiCanvasClipScope(class DguiCanvas& canvas, std::uint64_t scopeId) noexcept;
+    CanvasClipScope(class Canvas& canvas, std::uint64_t scopeId) noexcept;
 
-    class DguiCanvas* canvas_ = nullptr;
+    class Canvas* canvas_ = nullptr;
     std::uint64_t scopeId_ = 0;
 };
 
@@ -99,41 +99,41 @@ class DguiCanvasClipScope final {
 /// popup, child-window and style calls are implemented in dgui_canvas.cpp.
 /// Product/app code must never include the native UI header to draw a custom
 /// surface.
-class DguiCanvas final {
+class Canvas final {
   public:
-    DguiCanvas() = default;
-    ~DguiCanvas() = default;
+    Canvas() = default;
+    ~Canvas() = default;
 
-    DguiCanvas(const DguiCanvas&) = delete;
-    auto operator=(const DguiCanvas&) -> DguiCanvas& = delete;
-    DguiCanvas(DguiCanvas&&) noexcept = default;
-    auto operator=(DguiCanvas&&) noexcept -> DguiCanvas& = default;
+    Canvas(const Canvas&) = delete;
+    auto operator=(const Canvas&) -> Canvas& = delete;
+    Canvas(Canvas&&) noexcept = default;
+    auto operator=(Canvas&&) noexcept -> Canvas& = default;
 
-    [[nodiscard]] static auto Create(DguiFrame& frame,
-                                     DguiCanvasLayer layer = DguiCanvasLayer::Window)
-        -> Result<DguiCanvas>;
+    [[nodiscard]] static auto Create(Frame& frame,
+                                     CanvasLayer layer = CanvasLayer::Window)
+        -> Result<Canvas>;
     /// Binds drawing to the current native window while keeping this canvas frame and layer.
-    [[nodiscard]] auto CreateForActiveWindow() const -> Result<DguiCanvas>;
+    [[nodiscard]] auto CreateForActiveWindow() const -> Result<Canvas>;
 
     [[nodiscard]] auto HostFrameSerial() const noexcept -> std::uint64_t {
         return hostFrameSerial_;
     }
-    [[nodiscard]] auto Layer() const noexcept -> DguiCanvasLayer { return layer_; }
+    [[nodiscard]] auto Layer() const noexcept -> CanvasLayer { return layer_; }
 
     [[nodiscard]] auto MeasureText(const ui_theme::UiFontBinding& font, std::string_view text) const
-        -> Result<DguiVec2>;
+        -> Result<Vec2>;
     // Compatibility assertion for bespoke surfaces that still carry an authored expected size.
     // The expected size must match font.sizePx; DGUI never rescales a baked font binding.
     [[nodiscard]] auto MeasureText(const ui_theme::UiFontBinding& font, float expectedDrawSizePx,
-                                   std::string_view text) const -> Result<DguiVec2>;
+                                   std::string_view text) const -> Result<Vec2>;
     [[nodiscard]] auto ElideText(const ui_theme::UiFontBinding& font, std::string_view text,
-                                 float maximumWidth, DguiTextElideMode mode) const
-        -> Result<DguiTextElideResult>;
+                                 float maximumWidth, TextElideMode mode) const
+        -> Result<TextElideResult>;
     [[nodiscard]] auto FramebufferScale() const noexcept -> float;
-    [[nodiscard]] auto CursorScreenPosition() const noexcept -> DguiVec2;
-    [[nodiscard]] auto ContentRegionAvailable() const noexcept -> DguiVec2;
-    [[nodiscard]] auto WindowPosition() const noexcept -> DguiVec2;
-    [[nodiscard]] auto WindowSize() const noexcept -> DguiVec2;
+    [[nodiscard]] auto CursorScreenPosition() const noexcept -> Vec2;
+    [[nodiscard]] auto ContentRegionAvailable() const noexcept -> Vec2;
+    [[nodiscard]] auto WindowPosition() const noexcept -> Vec2;
+    [[nodiscard]] auto WindowSize() const noexcept -> Vec2;
     [[nodiscard]] auto ItemSpacingX() const noexcept -> float;
 
     /// Publishes owned payload bytes for the last native item while it is being dragged.
@@ -141,66 +141,66 @@ class DguiCanvas final {
                                              std::span<const std::byte> bytes,
                                              std::string_view preview) -> Result<bool>;
     /// Uses native window and rectangle arbitration without creating a pointer hit item.
-    [[nodiscard]] auto AcceptDragDrop(DguiId id, DguiRect rect, std::string_view type)
-        -> Result<std::optional<DguiDragDropPayload>>;
-    [[nodiscard]] auto HitTarget(const DguiHitTargetDesc& desc) -> Result<DguiHitTargetResult>;
-    [[nodiscard]] auto BeginClipScope(const DguiCanvasClipScopeDesc& desc)
-        -> Result<DguiCanvasClipScope>;
+    [[nodiscard]] auto AcceptDragDrop(Id id, Rect rect, std::string_view type)
+        -> Result<std::optional<DragDropPayload>>;
+    [[nodiscard]] auto HitTarget(const HitTargetDesc& desc) -> Result<HitTargetResult>;
+    [[nodiscard]] auto BeginClipScope(const CanvasClipScopeDesc& desc)
+        -> Result<CanvasClipScope>;
 
     [[nodiscard]] auto
-    AddRectFilled(DguiVec2 min, DguiVec2 max, DguiColor color, float rounding = 0.0F,
-                  DguiRectRoundedCorners roundedCorners = DguiRectRoundedCorners::All)
+    AddRectFilled(Vec2 min, Vec2 max, Color color, float rounding = 0.0F,
+                  RectRoundedCorners roundedCorners = RectRoundedCorners::All)
         -> Result<void>;
-    [[nodiscard]] auto AddRectFilledMultiColor(DguiVec2 min, DguiVec2 max, DguiColor upperLeft,
-                                               DguiColor upperRight, DguiColor lowerRight,
-                                               DguiColor lowerLeft) -> Result<void>;
-    [[nodiscard]] auto AddRect(DguiVec2 min, DguiVec2 max, DguiColor color, float rounding = 0.0F,
+    [[nodiscard]] auto AddRectFilledMultiColor(Vec2 min, Vec2 max, Color upperLeft,
+                                               Color upperRight, Color lowerRight,
+                                               Color lowerLeft) -> Result<void>;
+    [[nodiscard]] auto AddRect(Vec2 min, Vec2 max, Color color, float rounding = 0.0F,
                                float thickness = 1.0F) -> Result<void>;
-    [[nodiscard]] auto AddLine(DguiVec2 start, DguiVec2 end, DguiColor color,
+    [[nodiscard]] auto AddLine(Vec2 start, Vec2 end, Color color,
                                float thickness = 1.0F) -> Result<void>;
-    [[nodiscard]] auto AddCircleFilled(DguiVec2 center, float radius, DguiColor color,
+    [[nodiscard]] auto AddCircleFilled(Vec2 center, float radius, Color color,
                                        int segments = 0) -> Result<void>;
-    [[nodiscard]] auto AddCircle(DguiVec2 center, float radius, DguiColor color, int segments = 0,
+    [[nodiscard]] auto AddCircle(Vec2 center, float radius, Color color, int segments = 0,
                                  float thickness = 1.0F) -> Result<void>;
-    [[nodiscard]] auto AddEllipseFilled(DguiVec2 center, DguiVec2 radius, DguiColor color,
+    [[nodiscard]] auto AddEllipseFilled(Vec2 center, Vec2 radius, Color color,
                                         float rotation = 0.0F, int segments = 0) -> Result<void>;
-    [[nodiscard]] auto AddBezierCubic(DguiVec2 start, DguiVec2 control1, DguiVec2 control2,
-                                      DguiVec2 end, DguiColor color, float thickness,
+    [[nodiscard]] auto AddBezierCubic(Vec2 start, Vec2 control1, Vec2 control2,
+                                      Vec2 end, Color color, float thickness,
                                       int segments = 0) -> Result<void>;
-    [[nodiscard]] auto AddConvexPolygonFilled(std::span<const DguiVec2> points, DguiColor color)
+    [[nodiscard]] auto AddConvexPolygonFilled(std::span<const Vec2> points, Color color)
         -> Result<void>;
-    [[nodiscard]] auto AddText(const ui_theme::UiFontBinding& font, DguiVec2 position,
-                               DguiColor color, std::string_view text) -> Result<void>;
+    [[nodiscard]] auto AddText(const ui_theme::UiFontBinding& font, Vec2 position,
+                               Color color, std::string_view text) -> Result<void>;
     [[nodiscard]] auto AddText(const ui_theme::UiFontBinding& font, float expectedDrawSizePx,
-                               DguiVec2 position, DguiColor color, std::string_view text)
+                               Vec2 position, Color color, std::string_view text)
         -> Result<void>;
-    [[nodiscard]] auto AddTextClipped(const ui_theme::UiFontBinding& font, DguiVec2 position,
-                                      DguiColor color, std::string_view text, DguiVec2 clipMin,
-                                      DguiVec2 clipMax) -> Result<void>;
-    [[nodiscard]] auto AddImage(ui_runtime::UiTextureHandle texture, DguiVec2 min, DguiVec2 max,
-                                DguiUvRect uv, DguiColor tint) -> Result<void>;
-    [[nodiscard]] auto AddIcon(ui_theme::EditorIconRole role, DguiVec2 min, DguiVec2 max,
-                               DguiColor tint) -> Result<void>;
-    [[nodiscard]] auto AddImageQuad(ui_runtime::UiTextureHandle texture, DguiVec2 p0, DguiVec2 p1,
-                                    DguiVec2 p2, DguiVec2 p3, DguiUvRect uv, DguiColor tint)
+    [[nodiscard]] auto AddTextClipped(const ui_theme::UiFontBinding& font, Vec2 position,
+                                      Color color, std::string_view text, Vec2 clipMin,
+                                      Vec2 clipMax) -> Result<void>;
+    [[nodiscard]] auto AddImage(ui_runtime::UiTextureHandle texture, Vec2 min, Vec2 max,
+                                UvRect uv, Color tint) -> Result<void>;
+    [[nodiscard]] auto AddIcon(ui_theme::EditorIconRole role, Vec2 min, Vec2 max,
+                               Color tint) -> Result<void>;
+    [[nodiscard]] auto AddImageQuad(ui_runtime::UiTextureHandle texture, Vec2 p0, Vec2 p1,
+                                    Vec2 p2, Vec2 p3, UvRect uv, Color tint)
         -> Result<void>;
 
   private:
-    friend class DguiCanvasClipScope;
+    friend class CanvasClipScope;
     friend struct detail::DguiCanvasAccess;
 
     [[nodiscard]] auto ValidateActiveCanvas(std::string_view operation) const -> Result<void>;
-    void PushClipRectNative(DguiVec2 min, DguiVec2 max, bool intersect);
+    void PushClipRectNative(Vec2 min, Vec2 max, bool intersect);
 
-    DguiFrame* frame_ = nullptr;
+    Frame* frame_ = nullptr;
     std::uint64_t hostFrameSerial_ = 0;
-    DguiCanvasLayer layer_ = DguiCanvasLayer::Window;
+    CanvasLayer layer_ = CanvasLayer::Window;
     // Opaque native window / draw-list tokens. Typed only in dgui_canvas.cpp.
     void* nativeWindow_ = nullptr;
     void* nativeDrawList_ = nullptr;
 };
 
 [[nodiscard]] auto MeasureText(const ui_theme::UiFontBinding& font, std::string_view text)
-    -> Result<DguiVec2>;
+    -> Result<Vec2>;
 
 } // namespace duct::dgui

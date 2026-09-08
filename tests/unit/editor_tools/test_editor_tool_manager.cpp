@@ -11,11 +11,11 @@
 
 namespace {
 
-class FakeTool final : public duct::editor::IEditorTool {
+class FakeTool final : public duct::editor::ITool {
   public:
     explicit FakeTool(std::string_view name) : name_(name) {}
 
-    [[nodiscard]] auto Tick(const duct::editor::EditorToolFrameDesc& /*desc*/)
+    [[nodiscard]] auto Tick(const duct::editor::ToolFrameDesc& /*desc*/)
         -> duct::Result<void> override {
         ++tickCount;
         return duct::Result<void>::Ok();
@@ -29,11 +29,11 @@ class FakeTool final : public duct::editor::IEditorTool {
     std::string name_;
 };
 
-class ClaimTool final : public duct::editor::IEditorTool {
+class ClaimTool final : public duct::editor::ITool {
   public:
     explicit ClaimTool(std::string_view name) : name_(name) {}
 
-    [[nodiscard]] auto Tick(const duct::editor::EditorToolFrameDesc& desc)
+    [[nodiscard]] auto Tick(const duct::editor::ToolFrameDesc& desc)
         -> duct::Result<void> override {
         if (desc.gizmoClaim != nullptr) {
             desc.gizmoClaim->hovered = writeHovered;
@@ -62,7 +62,7 @@ class ClaimTool final : public duct::editor::IEditorTool {
 } // namespace
 
 TEST(EditorToolManager, ActivateSwitchesTheActiveTool) {
-    duct::editor::EditorToolManager manager;
+    duct::editor::ToolManager manager;
     ASSERT_TRUE(manager.Register(std::make_unique<FakeTool>("one")).IsOk());
     ASSERT_TRUE(manager.Register(std::make_unique<FakeTool>("two")).IsOk());
     ASSERT_TRUE(manager.Activate("one").IsOk());
@@ -72,14 +72,14 @@ TEST(EditorToolManager, ActivateSwitchesTheActiveTool) {
 }
 
 TEST(EditorToolManager, TickLeavesTheActiveToolUnchanged) {
-    duct::editor::EditorToolManager manager;
+    duct::editor::ToolManager manager;
     auto select = std::make_unique<FakeTool>("select");
     auto* selectPtr = select.get();
     ASSERT_TRUE(manager.Register(std::move(select)).IsOk());
     ASSERT_TRUE(manager.Register(std::make_unique<FakeTool>("translate")).IsOk());
     ASSERT_TRUE(manager.Activate("select").IsOk());
 
-    duct::editor::EditorToolFrameDesc desc{};
+    duct::editor::ToolFrameDesc desc{};
     auto tick = manager.Tick(desc);
     ASSERT_TRUE(tick.IsOk()) << tick.GetError().Message();
     EXPECT_EQ(manager.ActiveToolName(), "select");
@@ -87,7 +87,7 @@ TEST(EditorToolManager, TickLeavesTheActiveToolUnchanged) {
 }
 
 TEST(EditorToolManager, TickRecordsThisFrameGizmoClaimAndObservation) {
-    duct::editor::EditorToolManager manager;
+    duct::editor::ToolManager manager;
     auto tool = std::make_unique<ClaimTool>("select");
     auto* claimTool = tool.get();
     ASSERT_TRUE(manager.Register(std::move(tool)).IsOk());
@@ -98,7 +98,7 @@ TEST(EditorToolManager, TickRecordsThisFrameGizmoClaimAndObservation) {
     claimTool->writeUsing = true;
     claimTool->writeChanged = true;
 
-    duct::editor::EditorToolFrameDesc desc{};
+    duct::editor::ToolFrameDesc desc{};
     auto tick = manager.Tick(desc);
     ASSERT_TRUE(tick.IsOk()) << tick.GetError().Message();
     EXPECT_TRUE(manager.ViewportGizmoClaim().hovered);
@@ -121,12 +121,12 @@ TEST(EditorToolManager, TickRecordsThisFrameGizmoClaimAndObservation) {
 }
 
 TEST(EditorToolManager, TickWithNoSelectionDoesNotRequireACanvas) {
-    duct::editor::EditorToolManager manager;
+    duct::editor::ToolManager manager;
     ASSERT_TRUE(manager.Register(std::make_unique<duct::editor::TranslateTool>()).IsOk());
     ASSERT_TRUE(manager.Activate("translate").IsOk());
 
     duct::editor_framework::EditContext editContext{};
-    duct::editor::EditorToolFrameDesc desc{};
+    duct::editor::ToolFrameDesc desc{};
     desc.editContext = &editContext;
     auto tick = manager.Tick(desc);
     ASSERT_TRUE(tick.IsOk()) << tick.GetError().Message();

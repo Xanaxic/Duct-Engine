@@ -156,7 +156,7 @@ TEST(EditorSceneBinding, OpensExistingDefaultSceneWithoutEditorCameraEntity) {
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld(world);
     duct::scene::SceneSerializer serializer(typeRegistry);
-    duct::editor::EditorSceneBinding binding;
+    duct::editor::SceneBinding binding;
     duct::app::EngineContext engine;
     engine.project = &project;
     engine.vfs = &vfs;
@@ -185,7 +185,7 @@ TEST(EditorSceneBinding, OpensDefaultSceneWithUnknownComponentsAndReportsThem) {
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld(world);
     duct::scene::SceneSerializer serializer(typeRegistry);
-    duct::editor::EditorSceneBinding binding;
+    duct::editor::SceneBinding binding;
     duct::app::EngineContext engine;
     engine.project = &project;
     engine.vfs = &vfs;
@@ -217,7 +217,7 @@ TEST(EditorSceneBinding, MissingDefaultSceneCreatesEmptyInitialSaveDocument) {
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld(world);
     duct::scene::SceneSerializer serializer(typeRegistry);
-    duct::editor::EditorSceneBinding binding;
+    duct::editor::SceneBinding binding;
     duct::app::EngineContext engine;
     engine.project = &project;
     engine.vfs = &vfs;
@@ -233,9 +233,9 @@ TEST(EditorSceneBinding, MissingDefaultSceneCreatesEmptyInitialSaveDocument) {
     EXPECT_EQ(CountDirectionalLights(world), 0u);
     EXPECT_FALSE(binding.loadedFromDisk);
     EXPECT_TRUE(binding.requiresInitialSave);
-    EXPECT_TRUE(duct::editor::CanSaveEditorScene(engine, binding));
+    EXPECT_TRUE(duct::editor::CanSaveScene(engine, binding));
 
-    auto savePath = duct::editor::ResolveEditorDefaultSceneSavePath(engine);
+    auto savePath = duct::editor::ResolveDefaultSceneSavePath(engine);
     ASSERT_TRUE(savePath.IsOk()) << savePath.GetError().Message();
     auto bytes = serializer.Save(sceneWorld);
     ASSERT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
@@ -260,7 +260,7 @@ TEST(EditorSceneBinding, ExistingDefaultSceneLoadFailureDoesNotCreateReplacement
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld(world);
     duct::scene::SceneSerializer serializer(typeRegistry);
-    duct::editor::EditorSceneBinding binding;
+    duct::editor::SceneBinding binding;
     duct::app::EngineContext engine;
     engine.project = &project;
     engine.vfs = &vfs;
@@ -278,12 +278,12 @@ TEST(EditorSceneBinding, NoProjectStartupKeepsTrueEmptySceneAndDisablesSave) {
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld(world);
     duct::scene::SceneSerializer serializer(typeRegistry);
-    duct::editor::EditorSceneBinding binding;
+    duct::editor::SceneBinding binding;
     duct::app::EngineContext engine;
     engine.world = &world;
     engine.sceneWorld = &sceneWorld;
 
-    auto startupResult = duct::editor::OpenEditorStartupScene(engine, serializer, binding);
+    auto startupResult = duct::editor::OpenStartupScene(engine, serializer, binding);
     ASSERT_TRUE(startupResult.IsOk()) << startupResult.GetError().Message();
 
     EXPECT_EQ(world.GetEntityCount(), 0u);
@@ -291,7 +291,7 @@ TEST(EditorSceneBinding, NoProjectStartupKeepsTrueEmptySceneAndDisablesSave) {
     EXPECT_FALSE(binding.loadedFromDisk);
     EXPECT_FALSE(binding.requiresInitialSave);
     EXPECT_TRUE(binding.scenePath.empty());
-    EXPECT_FALSE(duct::editor::CanSaveEditorScene(engine, binding));
+    EXPECT_FALSE(duct::editor::CanSaveScene(engine, binding));
 
     auto projectOnlyResult = duct::editor::OpenProjectDefaultScene(engine, serializer, binding);
     ASSERT_TRUE(projectOnlyResult.IsErr());

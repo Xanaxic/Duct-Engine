@@ -11,23 +11,23 @@
 
 namespace duct::editor_widgets {
 
-struct DuctSelectOptionDesc {
-    dgui::DguiId id{};
+struct SelectOptionDesc {
+    dgui::Id id{};
     std::string_view label{};
 };
 
-struct DuctSelectDesc {
-    dgui::DguiId id{};
-    dgui::DguiRect rect{};
-    std::span<const DuctSelectOptionDesc> options{};
-    dgui::DguiId selectedOption{};
+struct SelectDesc {
+    dgui::Id id{};
+    dgui::Rect rect{};
+    std::span<const SelectOptionDesc> options{};
+    dgui::Id selectedOption{};
     ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Ui;
     bool disabled = false;
 };
 
-struct DuctSelectResult {
-    dgui::DguiInteractionResult trigger{};
-    std::optional<dgui::DguiId> committedOption{};
+struct SelectResult {
+    dgui::InteractionResult trigger{};
+    std::optional<dgui::Id> committedOption{};
     bool popupVisible = false;
 };
 
@@ -36,7 +36,7 @@ struct DuctSelectResult {
 /// The widget borrows option identities and labels for the current frame. It owns only popup
 /// interaction; the caller retains the selected value and copies a committed identity into its
 /// typed intent before the borrowed option storage expires.
-[[nodiscard]] auto DuctSelect(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                              const DuctSelectDesc& desc) -> Result<DuctSelectResult>;
+[[nodiscard]] auto Select(const dgui::Context& context, dgui::Canvas& canvas,
+                              const SelectDesc& desc) -> Result<SelectResult>;
 
 } // namespace duct::editor_widgets

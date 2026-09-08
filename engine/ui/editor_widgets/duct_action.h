@@ -4,44 +4,44 @@
 
 namespace duct::editor_widgets {
 
-enum class DuctActionRole : std::uint8_t {
+enum class ActionRole : std::uint8_t {
     Primary,
     Secondary,
     Utility,
 };
 
-enum class DuctActionEffect : std::uint8_t {
+enum class ActionEffect : std::uint8_t {
     Normal,
     DestructiveEntry,
     DestructiveCommit,
 };
 
-struct DuctActionSemantics {
-    DuctActionRole role = DuctActionRole::Secondary;
-    DuctActionEffect effect = DuctActionEffect::Normal;
+struct ActionSemantics {
+    ActionRole role = ActionRole::Secondary;
+    ActionEffect effect = ActionEffect::Normal;
 };
 
-[[nodiscard]] constexpr auto IsValid(DuctActionRole role) noexcept -> bool {
+[[nodiscard]] constexpr auto IsValid(ActionRole role) noexcept -> bool {
     switch (role) {
-    case DuctActionRole::Primary:
-    case DuctActionRole::Secondary:
-    case DuctActionRole::Utility:
+    case ActionRole::Primary:
+    case ActionRole::Secondary:
+    case ActionRole::Utility:
         return true;
     }
     return false;
 }
 
-[[nodiscard]] constexpr auto IsValid(DuctActionEffect effect) noexcept -> bool {
+[[nodiscard]] constexpr auto IsValid(ActionEffect effect) noexcept -> bool {
     switch (effect) {
-    case DuctActionEffect::Normal:
-    case DuctActionEffect::DestructiveEntry:
-    case DuctActionEffect::DestructiveCommit:
+    case ActionEffect::Normal:
+    case ActionEffect::DestructiveEntry:
+    case ActionEffect::DestructiveCommit:
         return true;
     }
     return false;
 }
 
-[[nodiscard]] constexpr auto IsValid(DuctActionSemantics semantics) noexcept -> bool {
+[[nodiscard]] constexpr auto IsValid(ActionSemantics semantics) noexcept -> bool {
     return IsValid(semantics.role) && IsValid(semantics.effect);
 }
 

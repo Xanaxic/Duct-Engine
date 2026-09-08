@@ -107,7 +107,7 @@ struct NativeChromeLabRenderPath::Impl {
     std::string shaderDir;
     imgui_backend::ImGuiBackend imgui;
     bool imguiInitialized = false;
-    editor::EditorChromeController chromeController{};
+    editor::ChromeController chromeController{};
     std::chrono::steady_clock::time_point lastTime{};
     bool haveLastTime = false;
     bool dirty = false;
@@ -159,7 +159,7 @@ struct NativeChromeLabRenderPath::Impl {
             return initResult;
         }
 
-        editor_framework::EditorWindowSettings settings{};
+        editor_framework::WindowSettings settings{};
         settings.chromeMode = ToWindowChromeMode(options.mode);
         auto chromeInit = chromeController.Initialize(*engine.window, settings);
         if (chromeInit.IsErr()) {
@@ -206,8 +206,8 @@ struct NativeChromeLabRenderPath::Impl {
                                      duct::ErrorSubsystem::Editor);
         }
         const auto& tokens = chromeController.LayoutTokens();
-        auto strip = editor_widgets::DuctWindowChromeButtonStrip(
-            editor_widgets::DuctWindowChromeButtonStripDesc{.logicalWidth = width,
+        auto strip = editor_widgets::WindowChromeButtonStrip(
+            editor_widgets::WindowChromeButtonStripDesc{.logicalWidth = width,
                                                             .titleBarHeight = tokens.titleBarHeight,
                                                             .buttonWidth = tokens.buttonWidth});
         if (strip.IsErr()) {

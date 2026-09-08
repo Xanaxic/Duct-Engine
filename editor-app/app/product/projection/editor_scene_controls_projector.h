@@ -8,28 +8,28 @@
 
 namespace duct::editor {
 
-struct EditorSceneContextDeckViewState {
-    std::array<bool, kEditorSceneContextDeckSectionCount> sections{true, true, true, true};
+struct SceneContextDeckViewState {
+    std::array<bool, kSceneContextDeckSectionCount> sections{true, true, true, true};
     float scrollOffset = 0.0F;
 };
 
-struct EditorSceneControlsUiState {
+struct SceneControlsUiState {
     float toolRailScrollOffset = 0.0F;
-    std::array<EditorSceneContextDeckViewState, kEditorSceneToolCount> contextDecks{};
+    std::array<SceneContextDeckViewState, kSceneToolCount> contextDecks{};
 };
 
-struct EditorSceneControlsProjection {
-    EditorToolboxModel toolbox{};
-    EditorSceneContextToolbarModel contextToolbar{};
+struct SceneControlsProjection {
+    ToolboxModel toolbox{};
+    SceneContextToolbarModel contextToolbar{};
 };
 
-[[nodiscard]] auto ProjectEditorSceneControls(EditorProductFrameView frame,
-                                               const EditorWorkspaceToolStationState& toolStation,
-                                               const EditorSceneControlsUiState& uiState)
-    -> Result<EditorSceneControlsProjection>;
-[[nodiscard]] auto ValidateEditorSceneControlsUiState(const EditorSceneControlsUiState& state)
+[[nodiscard]] auto ProjectSceneControls(ProductFrameView frame,
+                                               const WorkspaceToolStationState& toolStation,
+                                               const SceneControlsUiState& uiState)
+    -> Result<SceneControlsProjection>;
+[[nodiscard]] auto ValidateSceneControlsUiState(const SceneControlsUiState& state)
     -> Result<void>;
-[[nodiscard]] auto EditorSceneToolFromProductName(std::string_view name) -> Result<EditorSceneTool>;
-[[nodiscard]] auto EditorProductToolName(EditorSceneTool tool) -> Result<std::string_view>;
+[[nodiscard]] auto SceneToolFromProductName(std::string_view name) -> Result<SceneTool>;
+[[nodiscard]] auto ProductToolName(SceneTool tool) -> Result<std::string_view>;
 
 } // namespace duct::editor

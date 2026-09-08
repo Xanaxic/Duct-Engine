@@ -59,7 +59,7 @@ standards:
 ## 设计决策
 
 主题是数据与解析层，不把 ImGui style 写入作为主题职责。DGUI 根据 runtime tokens 解析
-自己的 `DguiStyle`，因此未来替换 native substrate 不会把产品 widget 或 theme contract
+自己的 `Style`，因此未来替换 native substrate 不会把产品 widget 或 theme contract
 绑到第三方类型上。旧 preview-only theme id、preview theme override、旧 `imgui_theme` target、旧
 `EditorTheme*` API 和旧 gallery 主题均已删除，不得重新引入兼容别名。历史 preview/Project Manager
 PNG 不是产品视觉合同，也不得作为 code review 或实现输入；视觉修改以本文件的语义和

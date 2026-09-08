@@ -10,30 +10,30 @@
 
 namespace duct::editor_widgets {
 
-enum class DuctCommandMenuItemKind : std::uint8_t {
+enum class CommandMenuItemKind : std::uint8_t {
     Command = 0,
     Group,
     Separator,
 };
 
-struct DuctCommandMenuItem {
-    DuctCommandMenuItemKind kind = DuctCommandMenuItemKind::Command;
+struct CommandMenuItem {
+    CommandMenuItemKind kind = CommandMenuItemKind::Command;
     std::string_view id{};
     std::string_view label{};
     bool disabled = false;
     std::optional<bool> checked{};
-    std::span<const DuctCommandMenuItem> children{};
+    std::span<const CommandMenuItem> children{};
 };
 
-struct DuctCommandMenuDesc {
+struct CommandMenuDesc {
     std::string_view popupId{};
-    dgui::DguiVec2 origin{};
-    std::span<const DuctCommandMenuItem> items{};
+    dgui::Vec2 origin{};
+    std::span<const CommandMenuItem> items{};
     bool openRequested = false;
     bool interactionEnabled = true;
 };
 
-struct DuctCommandMenuResult {
+struct CommandMenuResult {
     bool visible = false;
     std::optional<std::string_view> activatedId{};
 };
@@ -43,8 +43,8 @@ struct DuctCommandMenuResult {
 /// The widget borrows item identities and labels for the current frame. It owns only popup
 /// interaction; the caller copies `activatedId` into a typed intent before borrowed storage
 /// expires.
-[[nodiscard]] auto DuctCommandMenu(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                                   const DuctCommandMenuDesc& desc)
-    -> Result<DuctCommandMenuResult>;
+[[nodiscard]] auto CommandMenu(const dgui::Context& context, dgui::Canvas& canvas,
+                                   const CommandMenuDesc& desc)
+    -> Result<CommandMenuResult>;
 
 } // namespace duct::editor_widgets

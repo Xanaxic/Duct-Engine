@@ -25,19 +25,19 @@ struct RenderPathCreateContext;
 
 namespace duct::editor {
 
-enum class EditorWorkbenchShutdownPolicy : std::uint8_t;
-class EditorSettingsSession;
+enum class WorkbenchShutdownPolicy : std::uint8_t;
+class SettingsSession;
 
 struct EditorRenderPathDesc {
     bool consoleVisualReview = false;
     bool sceneVisualReview = false;
     bool assetBrowserVisualReview = false;
-    EditorSettingsSession* settings = nullptr;
+    SettingsSession* settings = nullptr;
 };
 
 [[nodiscard]] auto
-ResolveEditorWorkbenchShutdownPolicy(duct::app::RenderPathShutdownDisposition disposition)
-    -> duct::Result<EditorWorkbenchShutdownPolicy>;
+ResolveWorkbenchShutdownPolicy(duct::app::RenderPathShutdownDisposition disposition)
+    -> duct::Result<WorkbenchShutdownPolicy>;
 
 class EditorRenderPath final : public duct::app::IRenderPath,
                                public duct::app::IFrameLifecyclePath,

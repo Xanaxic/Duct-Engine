@@ -5,11 +5,11 @@
 namespace duct::editor {
 
 struct SceneWorkspacePaneKeys {
-    EditorPaneStableKey hierarchy;
-    EditorPaneStableKey inspector;
-    EditorPaneStableKey assetBrowser;
-    EditorPaneStableKey console;
-    EditorPaneStableKey output;
+    PaneStableKey hierarchy;
+    PaneStableKey inspector;
+    PaneStableKey assetBrowser;
+    PaneStableKey console;
+    PaneStableKey output;
 };
 
 } // namespace duct::editor

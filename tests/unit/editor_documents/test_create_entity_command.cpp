@@ -22,13 +22,13 @@ using duct::editor_documents::CreateEntityCommand;
 using duct::editor_documents::SceneCommandContext;
 using duct::editor_documents::SceneDocument;
 using duct::editor_documents::SetTransformCommand;
-using duct::editor_framework::EditorCommandStack;
+using duct::editor_framework::CommandStack;
 
 TEST(CreateEntityCommand, ExecuteUndoRedoPreservesPersistentIdentity) {
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
     SceneCommandContext context{sceneWorld};
-    EditorCommandStack stack;
+    CommandStack stack;
 
     auto command = std::make_unique<CreateEntityCommand>(std::nullopt, "Created");
     const auto entityId = command->EntityId();
@@ -52,7 +52,7 @@ TEST(CreateEntityCommand, UndoRedoComposesWithSetTransformCommand) {
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
     SceneCommandContext context{sceneWorld};
-    EditorCommandStack stack;
+    CommandStack stack;
 
     auto create = std::make_unique<CreateEntityCommand>();
     const auto entityId = create->EntityId();
@@ -92,7 +92,7 @@ TEST(CreateEntityCommand, ParentAndNameSurviveUndoRedo) {
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
     SceneCommandContext context{sceneWorld};
-    EditorCommandStack stack;
+    CommandStack stack;
     const auto parent = sceneWorld.CreateEntity().Unwrap();
     const auto parentId = sceneWorld.GetSceneId(parent).value();
 
@@ -119,7 +119,7 @@ TEST(CreateEntityCommand, MissingParentFailsWithoutLeakingEntityOrHistory) {
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
     SceneCommandContext context{sceneWorld};
-    EditorCommandStack stack;
+    CommandStack stack;
 
     const auto missingParent = duct::core::GenerateSceneEntityIdV4();
     auto command = std::make_unique<CreateEntityCommand>(missingParent, "Orphan");
@@ -138,7 +138,7 @@ TEST(CreateEntityCommand, MissingCreatedEntityMakesUndoFailWithoutAdvancingHisto
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
     SceneCommandContext context{sceneWorld};
-    EditorCommandStack stack;
+    CommandStack stack;
 
     auto command = std::make_unique<CreateEntityCommand>();
     const auto entityId = command->EntityId();
@@ -159,7 +159,7 @@ TEST(CreateEntityCommand, IdentityCollisionFailsWithoutMutatingCommandHistory) {
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
     SceneCommandContext context{sceneWorld};
-    EditorCommandStack stack;
+    CommandStack stack;
 
     auto command = std::make_unique<CreateEntityCommand>();
     const auto entityId = command->EntityId();
@@ -177,9 +177,9 @@ TEST(CreateEntityCommand, IdentityCollisionFailsWithoutMutatingCommandHistory) {
 TEST(CreateEntityCommand, SceneDocumentDirtyAndPersistenceFollowCommandHistory) {
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
-    auto reflection = duct::editor_framework::EditorReflectionContext::Create().Unwrap();
+    auto reflection = duct::editor_framework::ReflectionContext::Create().Unwrap();
     duct::scene::SceneSerializer serializer{reflection.Types()};
-    EditorCommandStack stack;
+    CommandStack stack;
     const auto savePath =
         std::filesystem::temp_directory_path() / "duct_test_create_entity_command.ductscene";
     auto document =

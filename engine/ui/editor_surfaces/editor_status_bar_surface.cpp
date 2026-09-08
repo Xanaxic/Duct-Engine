@@ -28,71 +28,71 @@ struct Rect {
     return font.handle.IsValid() && std::isfinite(font.sizePx) && font.sizePx > 0.0F;
 }
 
-[[nodiscard]] auto IsValidTone(EditorStatusBarTextTone tone) noexcept -> bool {
+[[nodiscard]] auto IsValidTone(StatusBarTextTone tone) noexcept -> bool {
     switch (tone) {
-    case EditorStatusBarTextTone::Secondary:
-    case EditorStatusBarTextTone::Muted:
-    case EditorStatusBarTextTone::Subdued:
-    case EditorStatusBarTextTone::Standard:
-    case EditorStatusBarTextTone::Strong:
+    case StatusBarTextTone::Secondary:
+    case StatusBarTextTone::Muted:
+    case StatusBarTextTone::Subdued:
+    case StatusBarTextTone::Standard:
+    case StatusBarTextTone::Strong:
         return true;
     }
     return false;
 }
 
-[[nodiscard]] auto IsValidTone(EditorStatusBarReadinessTone tone) noexcept -> bool {
+[[nodiscard]] auto IsValidTone(StatusBarReadinessTone tone) noexcept -> bool {
     switch (tone) {
-    case EditorStatusBarReadinessTone::Ready:
-    case EditorStatusBarReadinessTone::Warning:
-    case EditorStatusBarReadinessTone::Error:
+    case StatusBarReadinessTone::Ready:
+    case StatusBarReadinessTone::Warning:
+    case StatusBarReadinessTone::Error:
         return true;
     }
     return false;
 }
 
-[[nodiscard]] auto TextColor(const EditorStatusBarStyle& style,
-                             EditorStatusBarTextTone tone) noexcept -> dgui::DguiColor {
+[[nodiscard]] auto TextColor(const StatusBarStyle& style,
+                             StatusBarTextTone tone) noexcept -> dgui::Color {
     switch (tone) {
-    case EditorStatusBarTextTone::Secondary:
+    case StatusBarTextTone::Secondary:
         return style.textSecondary;
-    case EditorStatusBarTextTone::Muted:
+    case StatusBarTextTone::Muted:
         return style.textMuted;
-    case EditorStatusBarTextTone::Subdued:
+    case StatusBarTextTone::Subdued:
         return style.textSubdued;
-    case EditorStatusBarTextTone::Standard:
+    case StatusBarTextTone::Standard:
         return style.textStandard;
-    case EditorStatusBarTextTone::Strong:
+    case StatusBarTextTone::Strong:
         return style.textStrong;
     }
     return 0;
 }
 
-[[nodiscard]] auto ReadinessColor(const EditorStatusBarStyle& style,
-                                  EditorStatusBarReadinessTone tone) noexcept -> dgui::DguiColor {
+[[nodiscard]] auto ReadinessColor(const StatusBarStyle& style,
+                                  StatusBarReadinessTone tone) noexcept -> dgui::Color {
     switch (tone) {
-    case EditorStatusBarReadinessTone::Ready:
+    case StatusBarReadinessTone::Ready:
         return style.success;
-    case EditorStatusBarReadinessTone::Warning:
+    case StatusBarReadinessTone::Warning:
         return style.warning;
-    case EditorStatusBarReadinessTone::Error:
+    case StatusBarReadinessTone::Error:
         return style.error;
     }
     return 0;
 }
 
-[[nodiscard]] auto DrawDivider(dgui::DguiCanvas& canvas, float logicalX, const Rect& logicalRect,
-                               const EditorStatusBarDesc& desc) -> Result<void> {
-    return editor_widgets::DrawDuctCompactDivider(
-        canvas, {.orientation = editor_widgets::DuctCompactDividerOrientation::Vertical,
+[[nodiscard]] auto DrawDivider(dgui::Canvas& canvas, float logicalX, const Rect& logicalRect,
+                               const StatusBarDesc& desc) -> Result<void> {
+    return editor_widgets::DrawCompactDivider(
+        canvas, {.orientation = editor_widgets::CompactDividerOrientation::Vertical,
                  .position = logicalX * desc.uiScale.Value(),
                  .start = (logicalRect.y + 4.0F) * desc.uiScale.Value(),
                  .end = (logicalRect.y + logicalRect.height - 4.0F) * desc.uiScale.Value(),
                  .baseColor = desc.style.chrome});
 }
 
-[[nodiscard]] auto DrawLeftSegment(dgui::DguiCanvas& canvas, float& logicalX,
-                                   const EditorStatusBarSegmentModel& segment,
-                                   const Rect& logicalRect, const EditorStatusBarDesc& desc)
+[[nodiscard]] auto DrawLeftSegment(dgui::Canvas& canvas, float& logicalX,
+                                   const StatusBarSegmentModel& segment,
+                                   const Rect& logicalRect, const StatusBarDesc& desc)
     -> Result<void> {
     const float drawSize = kAnnotationFontSize * desc.uiScale.Value();
     DUCT_TRY_ASSIGN(auto size, canvas.MeasureText(desc.fonts.annotation, drawSize, segment.label));
@@ -108,14 +108,14 @@ struct Rect {
 
 } // namespace
 
-auto ValidateEditorStatusBarModel(const EditorStatusBarModel& model) -> Result<void> {
+auto ValidateStatusBarModel(const StatusBarModel& model) -> Result<void> {
     if (model.readinessLabel.empty() || !IsValidTone(model.readinessTone)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Editor Status Bar readiness state is incomplete or invalid",
                                  ErrorSubsystem::Editor);
     }
 
-    const auto validateSegment = [](const EditorStatusBarSegmentModel& segment) -> Result<void> {
+    const auto validateSegment = [](const StatusBarSegmentModel& segment) -> Result<void> {
         if (segment.stableId.empty() || segment.label.empty() || !IsValidTone(segment.tone)) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Editor Status Bar segment is incomplete or invalid",
@@ -123,31 +123,31 @@ auto ValidateEditorStatusBarModel(const EditorStatusBarModel& model) -> Result<v
         }
         return Result<void>::Ok();
     };
-    for (const EditorStatusBarSegmentModel& segment : model.leftSegments) {
+    for (const StatusBarSegmentModel& segment : model.leftSegments) {
         DUCT_TRY(validateSegment(segment));
     }
-    for (const EditorStatusBarSegmentModel& segment : model.rightSegments) {
+    for (const StatusBarSegmentModel& segment : model.rightSegments) {
         DUCT_TRY(validateSegment(segment));
     }
 
     const auto duplicate = [&](std::string_view stableId) {
         std::size_t count = 0;
-        for (const EditorStatusBarSegmentModel& segment : model.leftSegments) {
+        for (const StatusBarSegmentModel& segment : model.leftSegments) {
             count += segment.stableId == stableId ? 1U : 0U;
         }
-        for (const EditorStatusBarSegmentModel& segment : model.rightSegments) {
+        for (const StatusBarSegmentModel& segment : model.rightSegments) {
             count += segment.stableId == stableId ? 1U : 0U;
         }
         return count > 1U;
     };
-    for (const EditorStatusBarSegmentModel& segment : model.leftSegments) {
+    for (const StatusBarSegmentModel& segment : model.leftSegments) {
         if (duplicate(segment.stableId)) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Editor Status Bar segment IDs must be unique",
                                      ErrorSubsystem::Editor);
         }
     }
-    for (const EditorStatusBarSegmentModel& segment : model.rightSegments) {
+    for (const StatusBarSegmentModel& segment : model.rightSegments) {
         if (duplicate(segment.stableId)) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Editor Status Bar segment IDs must be unique",
@@ -157,9 +157,9 @@ auto ValidateEditorStatusBarModel(const EditorStatusBarModel& model) -> Result<v
     return Result<void>::Ok();
 }
 
-auto DrawEditorStatusBar(dgui::DguiCanvas& canvas, const EditorStatusBarDesc& desc)
+auto DrawStatusBar(dgui::Canvas& canvas, const StatusBarDesc& desc)
     -> Result<void> {
-    DUCT_TRY(ValidateEditorStatusBarModel(desc.model));
+    DUCT_TRY(ValidateStatusBarModel(desc.model));
     if (!dgui::IsFiniteNonEmptyRect(desc.layout.rect) || !std::isfinite(desc.layout.topBorderY) ||
         desc.layout.topBorderY < desc.layout.rect.min.y - desc.uiScale.Value() ||
         desc.layout.topBorderY > desc.layout.rect.max.y || !std::isfinite(desc.uiScale.Value()) ||
@@ -182,7 +182,7 @@ auto DrawEditorStatusBar(dgui::DguiCanvas& canvas, const EditorStatusBarDesc& de
         .height = desc.layout.rect.Height() / desc.uiScale.Value(),
     };
     float leftX = logicalRect.x;
-    for (const EditorStatusBarSegmentModel& segment : desc.model.leftSegments) {
+    for (const StatusBarSegmentModel& segment : desc.model.leftSegments) {
         DUCT_TRY(DrawLeftSegment(canvas, leftX, segment, logicalRect, desc));
     }
 
@@ -190,7 +190,7 @@ auto DrawEditorStatusBar(dgui::DguiCanvas& canvas, const EditorStatusBarDesc& de
     float rightX = logicalRect.x + logicalRect.width;
     for (std::size_t reverseIndex = desc.model.rightSegments.size(); reverseIndex > 0;
          --reverseIndex) {
-        const EditorStatusBarSegmentModel& segment = desc.model.rightSegments[reverseIndex - 1U];
+        const StatusBarSegmentModel& segment = desc.model.rightSegments[reverseIndex - 1U];
         DUCT_TRY_ASSIGN(auto size,
                         canvas.MeasureText(desc.fonts.body, bodyDrawSize, segment.label));
         rightX -= size.x / desc.uiScale.Value() + 16.0F;

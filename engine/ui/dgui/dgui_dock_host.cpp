@@ -5,13 +5,13 @@
 
 namespace duct::dgui {
 
-DguiDockHostScope::~DguiDockHostScope() {
+DockHostScope::~DockHostScope() {
     if (active_ && runtime_ != nullptr) {
         runtime_->AbortHost(host_, hostFrameSerial_);
     }
 }
 
-DguiDockHostScope::DguiDockHostScope(DguiDockHostScope&& other) noexcept
+DockHostScope::DockHostScope(DockHostScope&& other) noexcept
     : runtime_(other.runtime_), host_(other.host_), hostFrameSerial_(other.hostFrameSerial_),
       active_(other.active_) {
     other.runtime_ = nullptr;
@@ -20,7 +20,7 @@ DguiDockHostScope::DguiDockHostScope(DguiDockHostScope&& other) noexcept
     other.active_ = false;
 }
 
-auto DguiDockHostScope::operator=(DguiDockHostScope&& other) noexcept -> DguiDockHostScope& {
+auto DockHostScope::operator=(DockHostScope&& other) noexcept -> DockHostScope& {
     if (this == &other) {
         return *this;
     }
@@ -38,10 +38,10 @@ auto DguiDockHostScope::operator=(DguiDockHostScope&& other) noexcept -> DguiDoc
     return *this;
 }
 
-auto DguiDockHostScope::End() -> Result<void> {
+auto DockHostScope::End() -> Result<void> {
     if (!active_ || runtime_ == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidState,
-                                 "DguiDockHostScope::End called without an active scope",
+                                 "DockHostScope::End called without an active scope",
                                  ErrorSubsystem::Editor);
     }
     auto ended = runtime_->EndHost(host_, hostFrameSerial_);

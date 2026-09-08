@@ -32,7 +32,7 @@ namespace {
     return true;
 }
 
-[[nodiscard]] auto ValidateRect(const DguiRect& rect, const char* owner) -> Result<void> {
+[[nodiscard]] auto ValidateRect(const Rect& rect, const char* owner) -> Result<void> {
     if (!IsFinite(rect.min.x) || !IsFinite(rect.min.y) || !IsFinite(rect.max.x) ||
         !IsFinite(rect.max.y) || rect.Width() <= 0.0F || rect.Height() <= 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -42,10 +42,10 @@ namespace {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ValidateContext(const DguiContext& ctx, const char* owner) -> Result<void> {
+[[nodiscard]] auto ValidateContext(const Context& ctx, const char* owner) -> Result<void> {
     if (!ctx.IsActive()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(owner) + " requires a DguiContext",
+                                 std::string(owner) + " requires a Context",
                                  duct::ErrorSubsystem::Editor);
     }
     if (ImGui::GetCurrentContext() == nullptr) {
@@ -61,24 +61,24 @@ namespace {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ToOperation(DguiGizmoOperation operation) -> Result<ImGuizmo::OPERATION> {
+[[nodiscard]] auto ToOperation(GizmoOperation operation) -> Result<ImGuizmo::OPERATION> {
     switch (operation) {
-    case DguiGizmoOperation::Translate:
+    case GizmoOperation::Translate:
         return Result<ImGuizmo::OPERATION>::Ok(ImGuizmo::TRANSLATE);
-    case DguiGizmoOperation::Rotate:
+    case GizmoOperation::Rotate:
         return Result<ImGuizmo::OPERATION>::Ok(ImGuizmo::ROTATE);
-    case DguiGizmoOperation::Scale:
+    case GizmoOperation::Scale:
         return Result<ImGuizmo::OPERATION>::Ok(ImGuizmo::SCALE);
     }
     return Result<ImGuizmo::OPERATION>::Err(
         ErrorCode::InvalidData, "DGUI gizmo operation is invalid", duct::ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto ToMode(DguiGizmoMode mode) -> Result<ImGuizmo::MODE> {
+[[nodiscard]] auto ToMode(GizmoMode mode) -> Result<ImGuizmo::MODE> {
     switch (mode) {
-    case DguiGizmoMode::Local:
+    case GizmoMode::Local:
         return Result<ImGuizmo::MODE>::Ok(ImGuizmo::LOCAL);
-    case DguiGizmoMode::World:
+    case GizmoMode::World:
         return Result<ImGuizmo::MODE>::Ok(ImGuizmo::WORLD);
     }
     return Result<ImGuizmo::MODE>::Err(ErrorCode::InvalidData, "DGUI gizmo mode is invalid",
@@ -114,7 +114,7 @@ void ToNativeProjectionMatrix(const math::float4x4& matrix, float out[16]) noexc
     return matrix;
 }
 
-void ApplyThemeGizmoColors(const DguiStyle& style) noexcept {
+void ApplyThemeGizmoColors(const Style& style) noexcept {
     auto setColor = [](ImVec4& destination, const math::float4& source) {
         destination.x = source.x;
         destination.y = source.y;
@@ -136,45 +136,45 @@ void ApplyThemeGizmoColors(const DguiStyle& style) noexcept {
 
 } // namespace
 
-auto DrawGizmo(DguiCanvas& targetCanvas, const DguiContext& ctx, const DguiGizmoDesc& desc)
-    -> Result<DguiGizmoResult> {
+auto DrawGizmo(Canvas& targetCanvas, const Context& ctx, const GizmoDesc& desc)
+    -> Result<GizmoResult> {
     if (!IsFiniteMatrix(desc.view) || !IsFiniteMatrix(desc.projection) ||
         !IsFiniteMatrix(desc.objectMatrix)) {
-        return Result<DguiGizmoResult>::Err(ErrorCode::InvalidData,
+        return Result<GizmoResult>::Err(ErrorCode::InvalidData,
                                             "DGUI gizmo matrices must be finite",
                                             duct::ErrorSubsystem::Editor);
     }
     auto validRect = ValidateRect(desc.viewportRect, "DGUI gizmo");
     if (validRect.IsErr()) {
-        return Result<DguiGizmoResult>::Err(std::move(validRect).TakeError());
+        return Result<GizmoResult>::Err(std::move(validRect).TakeError());
     }
     if (!IsFinite(desc.snapValue.x) || !IsFinite(desc.snapValue.y) || !IsFinite(desc.snapValue.z)) {
-        return Result<DguiGizmoResult>::Err(ErrorCode::InvalidData,
+        return Result<GizmoResult>::Err(ErrorCode::InvalidData,
                                             "DGUI gizmo snap values must be finite",
                                             duct::ErrorSubsystem::Editor);
     }
 
     auto operation = ToOperation(desc.operation);
     if (operation.IsErr()) {
-        return Result<DguiGizmoResult>::Err(std::move(operation).TakeError());
+        return Result<GizmoResult>::Err(std::move(operation).TakeError());
     }
     auto mode = ToMode(desc.mode);
     if (mode.IsErr()) {
-        return Result<DguiGizmoResult>::Err(std::move(mode).TakeError());
+        return Result<GizmoResult>::Err(std::move(mode).TakeError());
     }
     auto validContext = ValidateContext(ctx, "DGUI gizmo");
     if (validContext.IsErr()) {
-        return Result<DguiGizmoResult>::Err(std::move(validContext).TakeError());
+        return Result<GizmoResult>::Err(std::move(validContext).TakeError());
     }
     DUCT_TRY(detail::DguiCanvasAccess::ValidateBoundTarget(targetCanvas, "DGUI gizmo"));
     if (targetCanvas.HostFrameSerial() != ctx.HostFrameSerial()) {
-        return Result<DguiGizmoResult>::Err(ErrorCode::InvalidData,
+        return Result<GizmoResult>::Err(ErrorCode::InvalidData,
                                             "DGUI gizmo requires the bound canvas frame",
                                             duct::ErrorSubsystem::Editor);
     }
     ImDrawList* drawList = detail::DguiCanvasAccess::BoundDrawList(targetCanvas);
     if (drawList == nullptr) {
-        return Result<DguiGizmoResult>::Err(ErrorCode::InvalidData,
+        return Result<GizmoResult>::Err(ErrorCode::InvalidData,
                                             "DGUI gizmo requires a bound native draw target",
                                             duct::ErrorSubsystem::Editor);
     }
@@ -206,7 +206,7 @@ auto DrawGizmo(DguiCanvas& targetCanvas, const DguiContext& ctx, const DguiGizmo
     ImGui::PopFont();
     ImGuizmo::GetStyle() = savedStyle;
 
-    return Result<DguiGizmoResult>::Ok(DguiGizmoResult{
+    return Result<GizmoResult>::Ok(GizmoResult{
         .objectMatrix = changed ? FromNativeMatrix(object) : desc.objectMatrix,
         .hovered = ImGuizmo::IsOver(operation.Unwrap()),
         .active = ImGuizmo::IsUsing(),
@@ -214,7 +214,7 @@ auto DrawGizmo(DguiCanvas& targetCanvas, const DguiContext& ctx, const DguiGizmo
     });
 }
 
-auto DrawViewGizmo(DguiCanvas& targetCanvas, const DguiContext& ctx, const DguiViewGizmoDesc& desc)
+auto DrawViewGizmo(Canvas& targetCanvas, const Context& ctx, const ViewGizmoDesc& desc)
     -> Result<void> {
     if (!IsFiniteMatrix(desc.view)) {
         return Result<void>::Err(ErrorCode::InvalidData,

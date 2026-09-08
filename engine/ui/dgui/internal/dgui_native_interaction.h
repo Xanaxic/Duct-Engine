@@ -8,15 +8,15 @@ namespace duct::dgui::detail {
 
 [[nodiscard]] auto CaptureNativeInteraction(bool pressed, bool edited = false,
                                             bool disabled = false) noexcept
-    -> DguiInteractionResult;
+    -> InteractionResult;
 [[nodiscard]] auto CaptureActivatedNativeInteraction(bool edited = false,
                                                      bool disabled = false) noexcept
-    -> DguiInteractionResult;
+    -> InteractionResult;
 [[nodiscard]] auto SubmitNativeInvisibleButton(const char* nativeId, float width, float height,
                                                bool disabled = false) noexcept
-    -> DguiInteractionResult;
+    -> InteractionResult;
 [[nodiscard]] auto CaptureNativePointerInteraction(bool hovered, bool disabled = false) noexcept
-    -> DguiInteractionResult;
+    -> InteractionResult;
 
 [[nodiscard]] auto NativeItemHovered() noexcept -> bool;
 [[nodiscard]] auto NativeItemActive() noexcept -> bool;

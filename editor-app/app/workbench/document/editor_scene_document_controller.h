@@ -11,9 +11,9 @@
 #include <optional>
 
 namespace duct::editor_framework {
-class EditorCommandStack;
-class EditorDocumentRegistry;
-struct EditorDocumentId;
+class CommandStack;
+class DocumentRegistry;
+struct DocumentId;
 } // namespace duct::editor_framework
 
 namespace duct::scene {
@@ -23,10 +23,10 @@ class SceneWorld;
 
 namespace duct::editor {
 
-struct EditorProjectSession;
+struct ProjectSession;
 
-class EditorProjectAssets;
-class EditorSceneEditCoordinator;
+class ProjectAssets;
+class SceneEditCoordinator;
 
 enum class OpenSceneDocumentStatus : std::uint8_t {
     Opened,
@@ -41,25 +41,25 @@ enum class OpenSceneDirtyPolicy : std::uint8_t {
 
 struct OpenSceneDocumentResult {
     OpenSceneDocumentStatus status = OpenSceneDocumentStatus::Cancelled;
-    EditorSceneDocumentSource source{};
+    SceneDocumentSource source{};
     // Typed load report of the opened scene; default-empty otherwise.
     scene::SceneLoadReport report{};
 };
 
-struct EditorSceneDocumentControllerDesc {
-    editor_framework::EditorDocumentRegistry* documents = nullptr;
+struct SceneDocumentControllerDesc {
+    editor_framework::DocumentRegistry* documents = nullptr;
     scene::SceneWorld* sceneWorld = nullptr;
     const scene::SceneSerializer* serializer = nullptr;
-    editor_framework::EditorCommandStack* commandStack = nullptr;
-    EditorSceneEditCoordinator* sceneEdit = nullptr;
-    EditorSceneBinding* binding = nullptr;
-    const EditorProjectSession* projectSession = nullptr;
-    EditorProjectAssets* projectAssets = nullptr;
+    editor_framework::CommandStack* commandStack = nullptr;
+    SceneEditCoordinator* sceneEdit = nullptr;
+    SceneBinding* binding = nullptr;
+    const ProjectSession* projectSession = nullptr;
+    ProjectAssets* projectAssets = nullptr;
 };
 
-class EditorSceneDocumentController {
+class SceneDocumentController {
   public:
-    explicit EditorSceneDocumentController(EditorSceneDocumentControllerDesc desc);
+    explicit SceneDocumentController(SceneDocumentControllerDesc desc);
 
     [[nodiscard]] auto SaveActiveScene() -> Result<SaveSceneDocumentStatus>;
 
@@ -79,13 +79,13 @@ class EditorSceneDocumentController {
     [[nodiscard]] auto ProjectContentRoot() const -> std::optional<std::filesystem::path>;
     [[nodiscard]] auto GetActiveSceneDocument() const -> Result<ActiveSceneDocument>;
     [[nodiscard]] auto
-    EnsureDocumentIdAvailableForActive(const editor_framework::EditorDocumentId& id) const
+    EnsureDocumentIdAvailableForActive(const editor_framework::DocumentId& id) const
         -> Result<void>;
 
-    void UpdateBindingFromSource(const EditorSceneDocumentSource& source, bool loadedFromDisk,
+    void UpdateBindingFromSource(const SceneDocumentSource& source, bool loadedFromDisk,
                                  bool requiresInitialSave) const;
 
-    EditorSceneDocumentControllerDesc desc_{};
+    SceneDocumentControllerDesc desc_{};
 };
 
 } // namespace duct::editor

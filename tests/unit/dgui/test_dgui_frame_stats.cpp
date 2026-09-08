@@ -38,7 +38,7 @@ class ImGuiContextGuard {
 TEST(DguiFrameStats, WithoutCurrentContextReturnsErr) {
     ImGui::SetCurrentContext(nullptr);
 
-    auto stats = duct::dgui::CollectDguiFrameStats();
+    auto stats = duct::dgui::CollectFrameStats();
 
     ASSERT_TRUE(stats.IsErr());
     EXPECT_EQ(stats.GetError().Code(), duct::ErrorCode::InvalidData);
@@ -47,7 +47,7 @@ TEST(DguiFrameStats, WithoutCurrentContextReturnsErr) {
 TEST(DguiFrameStats, WithoutRenderedDrawDataReturnsErr) {
     ImGuiContextGuard guard;
 
-    auto stats = duct::dgui::CollectDguiFrameStats();
+    auto stats = duct::dgui::CollectFrameStats();
 
     ASSERT_TRUE(stats.IsErr());
     EXPECT_EQ(stats.GetError().Code(), duct::ErrorCode::InvalidData);
@@ -63,7 +63,7 @@ TEST(DguiFrameStats, RenderedFrameReturnsCounts) {
     ImGui::End();
     ImGui::Render();
 
-    auto stats = duct::dgui::CollectDguiFrameStats();
+    auto stats = duct::dgui::CollectFrameStats();
 
     ASSERT_TRUE(stats.IsOk()) << stats.GetError().Message();
     EXPECT_GE(stats.Unwrap().cmdLists, 0);

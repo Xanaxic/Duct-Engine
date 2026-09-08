@@ -28,7 +28,7 @@ TEST(DuctPaneTabStyle, UsesTheNeutralWorkspaceBackdrop) {
     auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);
     ASSERT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
 
-    const auto style = duct::editor_widgets::ResolveDuctPaneTabStyle(tokens.Unwrap());
+    const auto style = duct::editor_widgets::ResolvePaneTabStyle(tokens.Unwrap());
 
     ASSERT_TRUE(style.IsOk()) << style.GetError().Message();
     EXPECT_EQ(style.Unwrap().backdropRole, duct::ui_theme::UiColorRole::SurfaceCanvas);
@@ -41,7 +41,7 @@ TEST(DuctPaneTabStyle, UsesBodyTypography) {
     auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);
     ASSERT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
 
-    const auto style = duct::editor_widgets::ResolveDuctPaneTabStyle(tokens.Unwrap());
+    const auto style = duct::editor_widgets::ResolvePaneTabStyle(tokens.Unwrap());
 
     ASSERT_TRUE(style.IsOk()) << style.GetError().Message();
     EXPECT_FLOAT_EQ(style.Unwrap().font.sizePx, 11.0F);
@@ -54,7 +54,7 @@ TEST(DuctPaneTabStyle, UsesCompactHeight) {
     auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);
     ASSERT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
 
-    const auto style = duct::editor_widgets::ResolveDuctPaneTabStyle(tokens.Unwrap());
+    const auto style = duct::editor_widgets::ResolvePaneTabStyle(tokens.Unwrap());
 
     ASSERT_TRUE(style.IsOk()) << style.GetError().Message();
     EXPECT_FLOAT_EQ(style.Unwrap().tabHeight, 19.0F);
@@ -67,7 +67,7 @@ TEST(DuctPaneTabStyle, UsesCompactIconSpacing) {
     auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);
     ASSERT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
 
-    const auto style = duct::editor_widgets::ResolveDuctPaneTabStyle(tokens.Unwrap());
+    const auto style = duct::editor_widgets::ResolvePaneTabStyle(tokens.Unwrap());
 
     ASSERT_TRUE(style.IsOk()) << style.GetError().Message();
     EXPECT_FLOAT_EQ(style.Unwrap().iconSize, 11.0F);
@@ -81,7 +81,7 @@ TEST(DuctPaneTabStyle, PreservesHorizontalContentPadding) {
     auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);
     ASSERT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
 
-    const auto style = duct::editor_widgets::ResolveDuctPaneTabStyle(tokens.Unwrap());
+    const auto style = duct::editor_widgets::ResolvePaneTabStyle(tokens.Unwrap());
 
     ASSERT_TRUE(style.IsOk()) << style.GetError().Message();
     EXPECT_FLOAT_EQ(style.Unwrap().horizontalPadding, 8.0F);
@@ -94,7 +94,7 @@ TEST(DuctPaneTabStyle, SeparatesAdjacentTabs) {
     auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);
     ASSERT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
 
-    const auto style = duct::editor_widgets::ResolveDuctPaneTabStyle(tokens.Unwrap());
+    const auto style = duct::editor_widgets::ResolvePaneTabStyle(tokens.Unwrap());
 
     ASSERT_TRUE(style.IsOk()) << style.GetError().Message();
     EXPECT_FLOAT_EQ(style.Unwrap().interTabGap, 4.0F);
@@ -107,7 +107,7 @@ TEST(DuctPaneTabStyle, UsesFourPixelRadius) {
     auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);
     ASSERT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
 
-    const auto style = duct::editor_widgets::ResolveDuctPaneTabStyle(tokens.Unwrap());
+    const auto style = duct::editor_widgets::ResolvePaneTabStyle(tokens.Unwrap());
 
     ASSERT_TRUE(style.IsOk()) << style.GetError().Message();
     EXPECT_FLOAT_EQ(style.Unwrap().rounding, 4.0F);

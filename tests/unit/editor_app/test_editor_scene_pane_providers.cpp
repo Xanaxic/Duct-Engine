@@ -11,10 +11,10 @@ namespace {
 using namespace duct::editor;
 
 TEST(EditorScenePaneProviders, RegistersBuiltInPanesInStableProductOrder) {
-    EditorScenePaneFrameContext frameContext;
-    EditorPaneRegistry registry;
+    ScenePaneFrameContext frameContext;
+    PaneRegistry registry;
 
-    auto paneKeys = RegisterEditorScenePanes(registry, frameContext);
+    auto paneKeys = RegisterScenePanes(registry, frameContext);
     ASSERT_TRUE(paneKeys.IsOk()) << paneKeys.GetError().Message();
     auto frozen = registry.Freeze();
     ASSERT_TRUE(frozen.IsOk()) << frozen.GetError().Message();
@@ -26,11 +26,11 @@ TEST(EditorScenePaneProviders, RegistersBuiltInPanesInStableProductOrder) {
         EXPECT_EQ(descriptors[index].stableKey.value, expectedKeys[index]);
         EXPECT_NE(descriptors[index].provider, nullptr);
     }
-    EXPECT_EQ(descriptors[0].category, EditorPaneCategory::Panel);
-    EXPECT_EQ(descriptors[1].category, EditorPaneCategory::Panel);
-    EXPECT_EQ(descriptors[2].category, EditorPaneCategory::Utility);
-    EXPECT_EQ(descriptors[3].category, EditorPaneCategory::Utility);
-    EXPECT_EQ(descriptors[4].category, EditorPaneCategory::Utility);
+    EXPECT_EQ(descriptors[0].category, PaneCategory::Panel);
+    EXPECT_EQ(descriptors[1].category, PaneCategory::Panel);
+    EXPECT_EQ(descriptors[2].category, PaneCategory::Utility);
+    EXPECT_EQ(descriptors[3].category, PaneCategory::Utility);
+    EXPECT_EQ(descriptors[4].category, PaneCategory::Utility);
     EXPECT_FLOAT_EQ(descriptors[0].sizeContract.ideal.width, 320.0F);
     EXPECT_FLOAT_EQ(descriptors[0].sizeContract.ideal.height, 320.0F);
     EXPECT_FLOAT_EQ(descriptors[1].sizeContract.usableMinimum.width, 280.0F);
@@ -46,10 +46,10 @@ TEST(EditorScenePaneProviders, RegistersBuiltInPanesInStableProductOrder) {
 }
 
 TEST(EditorScenePaneProviders, UtilityPaneContractsAllowTwoColumnsInCompactDockRegion) {
-    EditorScenePaneFrameContext frameContext;
-    EditorPaneRegistry registry;
+    ScenePaneFrameContext frameContext;
+    PaneRegistry registry;
 
-    auto paneKeys = RegisterEditorScenePanes(registry, frameContext);
+    auto paneKeys = RegisterScenePanes(registry, frameContext);
     ASSERT_TRUE(paneKeys.IsOk()) << paneKeys.GetError().Message();
     auto frozen = registry.Freeze();
     ASSERT_TRUE(frozen.IsOk()) << frozen.GetError().Message();
@@ -77,12 +77,12 @@ TEST(EditorScenePaneProviders, UtilityPaneContractsAllowTwoColumnsInCompactDockR
 }
 
 TEST(EditorScenePaneProviders, ReportsUnavailableWhenFrameHasNoTypedPaneSlot) {
-    EditorScenePaneFrameContext frameContext;
-    EditorPaneRegistry registry;
-    auto paneKeys = std::move(RegisterEditorScenePanes(registry, frameContext)).Unwrap();
+    ScenePaneFrameContext frameContext;
+    PaneRegistry registry;
+    auto paneKeys = std::move(RegisterScenePanes(registry, frameContext)).Unwrap();
     auto frozen = std::move(registry.Freeze()).Unwrap();
-    EditorScenePaneIntentCollector intents;
-    const EditorScenePaneFrame frame{.frameSerial = 7U, .intents = intents};
+    ScenePaneIntentCollector intents;
+    const ScenePaneFrame frame{.frameSerial = 7U, .intents = intents};
     ASSERT_TRUE(frameContext.BeginFrame(frame).IsOk());
     auto descriptor = frozen.Find(paneKeys.hierarchy);
     ASSERT_TRUE(descriptor.IsOk()) << descriptor.GetError().Message();
@@ -91,18 +91,18 @@ TEST(EditorScenePaneProviders, ReportsUnavailableWhenFrameHasNoTypedPaneSlot) {
         descriptor.Unwrap().get().provider->EvaluateAvailability({.frameSerial = 7U});
 
     ASSERT_TRUE(availability.IsOk()) << availability.GetError().Message();
-    EXPECT_EQ(availability.Unwrap().state, EditorSurfaceAvailabilityState::Unavailable);
+    EXPECT_EQ(availability.Unwrap().state, SurfaceAvailabilityState::Unavailable);
     EXPECT_FALSE(availability.Unwrap().reason.empty());
     EXPECT_TRUE(frameContext.FinishFrame(7U).IsOk());
 }
 
 TEST(EditorScenePaneProviders, AbortsFrameAndDiscardsCollectedPaneIntents) {
-    EditorScenePaneFrameContext frameContext;
-    EditorScenePaneIntentCollector intents;
-    const EditorScenePaneFrame frame{.frameSerial = 11U, .intents = intents};
+    ScenePaneFrameContext frameContext;
+    ScenePaneIntentCollector intents;
+    const ScenePaneFrame frame{.frameSerial = 11U, .intents = intents};
     ASSERT_TRUE(frameContext.BeginFrame(frame).IsOk());
-    intents.hierarchy.emplace_back(EditorSetSceneHierarchyFilterIntent{.filter = "camera"});
-    intents.console.emplace_back(EditorClearConsoleIntent{});
+    intents.hierarchy.emplace_back(SetSceneHierarchyFilterIntent{.filter = "camera"});
+    intents.console.emplace_back(ClearConsoleIntent{});
 
     auto aborted = frameContext.AbortFrame(11U);
 
@@ -112,11 +112,11 @@ TEST(EditorScenePaneProviders, AbortsFrameAndDiscardsCollectedPaneIntents) {
 }
 
 TEST(EditorScenePaneProviders, RejectsOverlappingProductFrames) {
-    EditorScenePaneFrameContext frameContext;
-    EditorScenePaneIntentCollector firstIntents;
-    EditorScenePaneIntentCollector secondIntents;
-    const EditorScenePaneFrame first{.frameSerial = 1U, .intents = firstIntents};
-    const EditorScenePaneFrame second{.frameSerial = 2U, .intents = secondIntents};
+    ScenePaneFrameContext frameContext;
+    ScenePaneIntentCollector firstIntents;
+    ScenePaneIntentCollector secondIntents;
+    const ScenePaneFrame first{.frameSerial = 1U, .intents = firstIntents};
+    const ScenePaneFrame second{.frameSerial = 2U, .intents = secondIntents};
     ASSERT_TRUE(frameContext.BeginFrame(first).IsOk());
 
     auto overlapping = frameContext.BeginFrame(second);

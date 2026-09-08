@@ -6,41 +6,41 @@
 
 namespace duct::editor {
 
-auto EditorSceneToolFromProductName(std::string_view name) -> Result<EditorSceneTool> {
+auto SceneToolFromProductName(std::string_view name) -> Result<SceneTool> {
     if (name == "select") {
-        return Result<EditorSceneTool>::Ok(EditorSceneTool::Select);
+        return Result<SceneTool>::Ok(SceneTool::Select);
     }
     if (name == "translate") {
-        return Result<EditorSceneTool>::Ok(EditorSceneTool::Move);
+        return Result<SceneTool>::Ok(SceneTool::Move);
     }
     if (name == "rotate") {
-        return Result<EditorSceneTool>::Ok(EditorSceneTool::Rotate);
+        return Result<SceneTool>::Ok(SceneTool::Rotate);
     }
     if (name == "scale") {
-        return Result<EditorSceneTool>::Ok(EditorSceneTool::Scale);
+        return Result<SceneTool>::Ok(SceneTool::Scale);
     }
     if (name == "create") {
-        return Result<EditorSceneTool>::Ok(EditorSceneTool::Create);
+        return Result<SceneTool>::Ok(SceneTool::Create);
     }
-    return Result<EditorSceneTool>::Err(ErrorCode::InvalidData,
+    return Result<SceneTool>::Err(ErrorCode::InvalidData,
                                         "Product tool has no Scene Toolbox representation",
                                         ErrorSubsystem::Editor);
 }
 
-auto EditorProductToolName(EditorSceneTool tool) -> Result<std::string_view> {
+auto ProductToolName(SceneTool tool) -> Result<std::string_view> {
     switch (tool) {
-    case EditorSceneTool::Select:
+    case SceneTool::Select:
         return Result<std::string_view>::Ok("select");
-    case EditorSceneTool::Move:
+    case SceneTool::Move:
         return Result<std::string_view>::Ok("translate");
-    case EditorSceneTool::Rotate:
+    case SceneTool::Rotate:
         return Result<std::string_view>::Ok("rotate");
-    case EditorSceneTool::Scale:
+    case SceneTool::Scale:
         return Result<std::string_view>::Ok("scale");
-    case EditorSceneTool::Create:
+    case SceneTool::Create:
         return Result<std::string_view>::Ok("create");
-    case EditorSceneTool::Transform:
-    case EditorSceneTool::Pivot:
+    case SceneTool::Transform:
+    case SceneTool::Pivot:
         break;
     }
     return Result<std::string_view>::Err(ErrorCode::InvalidData,
@@ -48,7 +48,7 @@ auto EditorProductToolName(EditorSceneTool tool) -> Result<std::string_view> {
                                          ErrorSubsystem::Editor);
 }
 
-auto ValidateEditorSceneControlsUiState(const EditorSceneControlsUiState& state)
+auto ValidateSceneControlsUiState(const SceneControlsUiState& state)
     -> Result<void> {
     if (!std::isfinite(state.toolRailScrollOffset) || state.toolRailScrollOffset < 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -66,24 +66,24 @@ auto ValidateEditorSceneControlsUiState(const EditorSceneControlsUiState& state)
     return Result<void>::Ok();
 }
 
-auto ProjectEditorSceneControls(EditorProductFrameView frame,
-                                const EditorWorkspaceToolStationState& toolStation,
-                                const EditorSceneControlsUiState& uiState)
-    -> Result<EditorSceneControlsProjection> {
+auto ProjectSceneControls(ProductFrameView frame,
+                                const WorkspaceToolStationState& toolStation,
+                                const SceneControlsUiState& uiState)
+    -> Result<SceneControlsProjection> {
     if (frame.frameSerial == 0 || frame.activeToolName.empty()) {
-        return Result<EditorSceneControlsProjection>::Err(
+        return Result<SceneControlsProjection>::Err(
             ErrorCode::InvalidData, "Scene controls require a live product frame and tool",
             ErrorSubsystem::Editor);
     }
-    auto selectedTool = EditorSceneToolFromProductName(frame.activeToolName);
+    auto selectedTool = SceneToolFromProductName(frame.activeToolName);
     if (selectedTool.IsErr()) {
-        return Result<EditorSceneControlsProjection>::Err(std::move(selectedTool).TakeError());
+        return Result<SceneControlsProjection>::Err(std::move(selectedTool).TakeError());
     }
 
-    EditorSceneControlsProjection projection;
+    SceneControlsProjection projection;
     const auto tool = selectedTool.Unwrap();
     auto contextDecks =
-        MakeDefaultEditorSceneContextDeckModels(MakeProductEditorSceneCreateCapabilities());
+        MakeDefaultSceneContextDeckModels(MakeProductSceneCreateCapabilities());
     for (std::size_t index = 0; index < contextDecks.size(); ++index) {
         contextDecks[index].sections = uiState.contextDecks[index].sections;
         contextDecks[index].scrollOffset = uiState.contextDecks[index].scrollOffset;
@@ -92,7 +92,7 @@ auto ProjectEditorSceneControls(EditorProductFrameView frame,
         .selectedTool = tool,
         .contextDeckOpen = toolStation.contextDeckExpanded,
         .toolEnabled = {true, true, true, true, false, false, true},
-        .contextDeckControlsEnabled = tool == EditorSceneTool::Create,
+        .contextDeckControlsEnabled = tool == SceneTool::Create,
         .contextDecks = std::move(contextDecks),
     };
     projection.contextToolbar = {
@@ -105,7 +105,7 @@ auto ProjectEditorSceneControls(EditorProductFrameView frame,
         .angleStepEnabled = false,
         .optionEnabled = {false, false, false, false, false},
     };
-    return Result<EditorSceneControlsProjection>::Ok(std::move(projection));
+    return Result<SceneControlsProjection>::Ok(std::move(projection));
 }
 
 } // namespace duct::editor

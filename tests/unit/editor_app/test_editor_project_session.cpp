@@ -1,4 +1,4 @@
-// Tests for EditorProjectSession: holds optional<config::Project>, HasProject(),
+// Tests for ProjectSession: holds optional<config::Project>, HasProject(),
 // no field copy, ProjectId() accessors.
 
 #include "engine/ui/editor_framework/editor_project_session.h"
@@ -10,17 +10,17 @@
 
 namespace {
 
-using duct::editor::EditorProjectSession;
+using duct::editor::ProjectSession;
 
 TEST(EditorProjectSession, DefaultHasNoProject) {
-    EditorProjectSession session;
+    ProjectSession session;
     EXPECT_FALSE(session.HasProject());
     EXPECT_TRUE(session.ProjectId().IsNull());
     EXPECT_FALSE(session.project.has_value());
 }
 
 TEST(EditorProjectSession, HasProjectTrueWhenProjectSet) {
-    EditorProjectSession session;
+    ProjectSession session;
     duct::config::Project proj;
     proj.id = duct::core::GenerateProjectIdV4();
     proj.name = "TestProject";
@@ -34,7 +34,7 @@ TEST(EditorProjectSession, SessionHoldsFullProjectNoFieldCopy) {
     // Verify session holds the full config::Project value (not a copy of
     // individual fields). Mutate the stored project and confirm the change
     // is visible through the session — no hidden independent copy.
-    EditorProjectSession session;
+    ProjectSession session;
     duct::config::Project proj;
     proj.id = duct::core::GenerateProjectIdV4();
     proj.name = "Original";
@@ -47,7 +47,7 @@ TEST(EditorProjectSession, SessionHoldsFullProjectNoFieldCopy) {
 }
 
 TEST(EditorProjectSession, ClearingProjectMakesHasProjectFalse) {
-    EditorProjectSession session;
+    ProjectSession session;
     duct::config::Project proj;
     proj.id = duct::core::GenerateProjectIdV4();
     session.project = proj;
@@ -59,7 +59,7 @@ TEST(EditorProjectSession, ClearingProjectMakesHasProjectFalse) {
 }
 
 TEST(EditorProjectSession, EditorOnlyPathsAreIndependentOfProject) {
-    EditorProjectSession session;
+    ProjectSession session;
     session.userWorkspacePath = "user/editor_workspace.json";
     session.userKeymapPath = "user/keymap.json";
 
@@ -70,7 +70,7 @@ TEST(EditorProjectSession, EditorOnlyPathsAreIndependentOfProject) {
 }
 
 TEST(EditorProjectSession, HasProjectReflectsOptionalPresenceOnly) {
-    EditorProjectSession session;
+    ProjectSession session;
     // Explicitly set to nullopt.
     session.project = std::nullopt;
     EXPECT_FALSE(session.HasProject());

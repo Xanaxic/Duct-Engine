@@ -134,24 +134,24 @@ constexpr std::string_view kUiScale150 = "150_percent";
 
 } // namespace
 
-auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSettings> {
-    EditorSettings defaults{};
+auto LoadSettings(const std::filesystem::path& path) -> Result<Settings> {
+    Settings defaults{};
 
     if (!std::filesystem::exists(path)) {
         // Missing file is Ok — use defaults.
         DUCT_LOG_INFO(kLogCategory, "editor_settings.toml not found — using defaults (%s)",
                       path.generic_string().c_str());
-        return Result<EditorSettings>::Ok(defaults);
+        return Result<Settings>::Ok(defaults);
     }
 
     std::ifstream file(path);
     if (!file.is_open()) {
-        return Result<EditorSettings>::Err(
+        return Result<Settings>::Err(
             ErrorCode::FileNotFound, "editor_settings.toml: cannot open " + path.generic_string(),
             duct::ErrorSubsystem::Editor);
     }
 
-    EditorSettings s{};
+    Settings s{};
     // Start from defaults so missing fields stay at their struct defaults.
     s.viewportCamera = defaults.viewportCamera;
     s.window = defaults.window;
@@ -182,7 +182,7 @@ auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSetti
                 DUCT_LOG_ERROR(kLogCategory,
                                "editor_settings.toml: invalid section header at line %zu",
                                lineNumber);
-                return Result<EditorSettings>::Err(
+                return Result<Settings>::Err(
                     ErrorCode::InvalidData,
                     "editor_settings.toml: invalid section header at line " +
                         std::to_string(lineNumber),
@@ -198,7 +198,7 @@ auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSetti
         if (eqPos == std::string_view::npos) {
             DUCT_LOG_ERROR(kLogCategory, "editor_settings.toml: expected key=value at line %zu",
                            lineNumber);
-            return Result<EditorSettings>::Err(ErrorCode::InvalidData,
+            return Result<Settings>::Err(ErrorCode::InvalidData,
                                                "editor_settings.toml: expected key=value at line " +
                                                    std::to_string(lineNumber),
                                                duct::ErrorSubsystem::Editor);
@@ -206,7 +206,7 @@ auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSetti
         const auto key = config::parse::Trim(trimmed.substr(0, eqPos));
         const auto value = config::parse::Trim(trimmed.substr(eqPos + 1));
         if (key.empty() || value.empty()) {
-            return Result<EditorSettings>::Err(ErrorCode::InvalidData,
+            return Result<Settings>::Err(ErrorCode::InvalidData,
                                                "editor_settings.toml: empty key or value at line " +
                                                    std::to_string(lineNumber),
                                                duct::ErrorSubsystem::Editor);
@@ -217,7 +217,7 @@ auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSetti
             if (key == kKeyVersion) {
                 auto parsed = config::parse::ParsePositiveInt(value);
                 if (parsed.IsErr()) {
-                    return Result<EditorSettings>::Err(std::move(parsed).TakeError());
+                    return Result<Settings>::Err(std::move(parsed).TakeError());
                 }
                 s.version = parsed.Unwrap();
                 sawVersion = true;
@@ -246,7 +246,7 @@ auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSetti
             if (target != nullptr) {
                 auto parsed = config::parse::ParseFloat(value);
                 if (parsed.IsErr()) {
-                    return Result<EditorSettings>::Err(std::move(parsed).TakeError());
+                    return Result<Settings>::Err(std::move(parsed).TakeError());
                 }
                 *target = parsed.Unwrap();
             }
@@ -258,7 +258,7 @@ auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSetti
             if (key == kKeyUiScale) {
                 auto parsed = ParseUiScale(value);
                 if (parsed.IsErr()) {
-                    return Result<EditorSettings>::Err(std::move(parsed).TakeError());
+                    return Result<Settings>::Err(std::move(parsed).TakeError());
                 }
                 s.uiScale = parsed.Unwrap();
             }
@@ -270,13 +270,13 @@ auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSetti
             if (key == kKeyChromeMode) {
                 auto parsed = ParseChromeMode(value);
                 if (parsed.IsErr()) {
-                    return Result<EditorSettings>::Err(std::move(parsed).TakeError());
+                    return Result<Settings>::Err(std::move(parsed).TakeError());
                 }
                 s.window.chromeMode = parsed.Unwrap();
             } else if (key == kKeyWindowX) {
                 auto parsed = ParseSignedInt(value, key);
                 if (parsed.IsErr()) {
-                    return Result<EditorSettings>::Err(std::move(parsed).TakeError());
+                    return Result<Settings>::Err(std::move(parsed).TakeError());
                 }
                 loadedPlacement.x = parsed.Unwrap();
                 sawWindowX = true;
@@ -284,7 +284,7 @@ auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSetti
             } else if (key == kKeyWindowY) {
                 auto parsed = ParseSignedInt(value, key);
                 if (parsed.IsErr()) {
-                    return Result<EditorSettings>::Err(std::move(parsed).TakeError());
+                    return Result<Settings>::Err(std::move(parsed).TakeError());
                 }
                 loadedPlacement.y = parsed.Unwrap();
                 sawWindowY = true;
@@ -292,7 +292,7 @@ auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSetti
             } else if (key == kKeyWindowWidth) {
                 auto parsed = config::parse::ParsePositiveInt(value);
                 if (parsed.IsErr()) {
-                    return Result<EditorSettings>::Err(std::move(parsed).TakeError());
+                    return Result<Settings>::Err(std::move(parsed).TakeError());
                 }
                 loadedPlacement.width = static_cast<std::uint32_t>(parsed.Unwrap());
                 sawWindowWidth = true;
@@ -300,7 +300,7 @@ auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSetti
             } else if (key == kKeyWindowHeight) {
                 auto parsed = config::parse::ParsePositiveInt(value);
                 if (parsed.IsErr()) {
-                    return Result<EditorSettings>::Err(std::move(parsed).TakeError());
+                    return Result<Settings>::Err(std::move(parsed).TakeError());
                 }
                 loadedPlacement.height = static_cast<std::uint32_t>(parsed.Unwrap());
                 sawWindowHeight = true;
@@ -308,7 +308,7 @@ auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSetti
             } else if (key == kKeyWindowMaximized) {
                 auto parsed = config::parse::ParseBool(value);
                 if (parsed.IsErr()) {
-                    return Result<EditorSettings>::Err(std::move(parsed).TakeError());
+                    return Result<Settings>::Err(std::move(parsed).TakeError());
                 }
                 loadedPlacement.maximized = parsed.Unwrap();
                 sawWindowMaximized = true;
@@ -324,11 +324,11 @@ auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSetti
     // Version handling: default absent versions to current and upgrade older
     // files after missing fields have already been filled from struct defaults.
     if (!sawVersion) {
-        s.version = EditorSettings::kCurrentVersion;
-    } else if (s.version < EditorSettings::kCurrentVersion) {
+        s.version = Settings::kCurrentVersion;
+    } else if (s.version < Settings::kCurrentVersion) {
         DUCT_LOG_INFO(kLogCategory, "editor_settings.toml: version %d < current %d, migrating",
-                      s.version, EditorSettings::kCurrentVersion);
-        s.version = EditorSettings::kCurrentVersion;
+                      s.version, Settings::kCurrentVersion);
+        s.version = Settings::kCurrentVersion;
     }
 
     // Clamp to legal domains after reading.
@@ -336,7 +336,7 @@ auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSetti
     if (sawWindowPlacementField) {
         if (!sawWindowX || !sawWindowY || !sawWindowWidth || !sawWindowHeight ||
             !sawWindowMaximized) {
-            return Result<EditorSettings>::Err(
+            return Result<Settings>::Err(
                 ErrorCode::InvalidData,
                 "editor_settings.toml: incomplete [window] placement; x, y, width, height, "
                 "and maximized are required together",
@@ -344,17 +344,17 @@ auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSetti
         }
         s.window.placement = loadedPlacement;
     }
-    return Result<EditorSettings>::Ok(std::move(s));
+    return Result<Settings>::Ok(std::move(s));
 }
 
-auto SaveEditorSettingsAtomic(const EditorSettings& settings, const std::filesystem::path& path)
+auto SaveSettingsAtomic(const Settings& settings, const std::filesystem::path& path)
     -> Result<void> {
     auto formattedUiScale = FormatUiScale(settings.uiScale);
     if (formattedUiScale.IsErr()) {
         return Result<void>::Err(std::move(formattedUiScale).TakeError());
     }
     std::ostringstream out;
-    out << kKeyVersion << " = " << EditorSettings::kCurrentVersion << "\n";
+    out << kKeyVersion << " = " << Settings::kCurrentVersion << "\n";
     out << "\n";
     out << "[" << kSectionUi << "]\n";
     out << kKeyUiScale << " = \"" << formattedUiScale.Unwrap() << "\"\n";

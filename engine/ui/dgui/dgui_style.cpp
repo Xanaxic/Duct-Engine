@@ -20,7 +20,7 @@ template <typename Enum> [[nodiscard]] auto RoleIndex(Enum role) noexcept -> std
     auto color = ui_theme::TryColor(theme, role);
     if (color.IsErr()) {
         return duct::PropagateError(std::move(color).TakeError(),
-                                    "ResolveDguiStyle: color role unavailable");
+                                    "ResolveStyle: color role unavailable");
     }
     return color;
 }
@@ -30,39 +30,39 @@ template <typename Enum> [[nodiscard]] auto RoleIndex(Enum role) noexcept -> std
     auto spacing = ui_theme::TryMetric(theme, role);
     if (spacing.IsErr()) {
         return duct::PropagateError(std::move(spacing).TakeError(),
-                                    "ResolveDguiStyle: spacing role unavailable");
+                                    "ResolveStyle: spacing role unavailable");
     }
     return spacing;
 }
 
 } // namespace
 
-auto ResolveDguiStyle(const ui_theme::UiThemeRuntimeStore& theme) -> Result<DguiStyle> {
+auto ResolveStyle(const ui_theme::UiThemeRuntimeStore& theme) -> Result<Style> {
     const auto* current = theme.Current();
     if (current == nullptr) {
-        return Result<DguiStyle>::Err(ErrorCode::InvalidData,
-                                      "ResolveDguiStyle: theme runtime store is empty",
+        return Result<Style>::Err(ErrorCode::InvalidData,
+                                      "ResolveStyle: theme runtime store is empty",
                                       duct::ErrorSubsystem::Editor);
     }
 
     auto panelPadding = FetchMetric(theme, UiMetricRole::PanelPadding);
     if (panelPadding.IsErr()) {
-        return Result<DguiStyle>::Err(std::move(panelPadding).TakeError());
+        return Result<Style>::Err(std::move(panelPadding).TakeError());
     }
     auto itemSpacing = FetchMetric(theme, UiMetricRole::ItemSpacing);
     if (itemSpacing.IsErr()) {
-        return Result<DguiStyle>::Err(std::move(itemSpacing).TakeError());
+        return Result<Style>::Err(std::move(itemSpacing).TakeError());
     }
     auto toolbarPadding = FetchMetric(theme, UiMetricRole::ToolbarPadding);
     if (toolbarPadding.IsErr()) {
-        return Result<DguiStyle>::Err(std::move(toolbarPadding).TakeError());
+        return Result<Style>::Err(std::move(toolbarPadding).TakeError());
     }
     auto rowHeight = FetchMetric(theme, UiMetricRole::RowHeight);
     if (rowHeight.IsErr()) {
-        return Result<DguiStyle>::Err(std::move(rowHeight).TakeError());
+        return Result<Style>::Err(std::move(rowHeight).TakeError());
     }
-    DguiStyle style{};
-    const auto setSurface = [&](DguiSurfaceRole target, UiColorRole source) -> Result<void> {
+    Style style{};
+    const auto setSurface = [&](SurfaceRole target, UiColorRole source) -> Result<void> {
         auto color = FetchColor(theme, source);
         if (color.IsErr()) {
             return Result<void>::Err(std::move(color).TakeError());
@@ -70,7 +70,7 @@ auto ResolveDguiStyle(const ui_theme::UiThemeRuntimeStore& theme) -> Result<Dgui
         style.surfaces[RoleIndex(target)] = color.Unwrap();
         return Result<void>::Ok();
     };
-    const auto setStroke = [&](DguiStrokeRole target, UiColorRole source) -> Result<void> {
+    const auto setStroke = [&](StrokeRole target, UiColorRole source) -> Result<void> {
         auto color = FetchColor(theme, source);
         if (color.IsErr()) {
             return Result<void>::Err(std::move(color).TakeError());
@@ -78,7 +78,7 @@ auto ResolveDguiStyle(const ui_theme::UiThemeRuntimeStore& theme) -> Result<Dgui
         style.strokes[RoleIndex(target)] = color.Unwrap();
         return Result<void>::Ok();
     };
-    const auto setText = [&](DguiTextRole target, UiColorRole source) -> Result<void> {
+    const auto setText = [&](TextRole target, UiColorRole source) -> Result<void> {
         auto color = FetchColor(theme, source);
         if (color.IsErr()) {
             return Result<void>::Err(std::move(color).TakeError());
@@ -88,49 +88,49 @@ auto ResolveDguiStyle(const ui_theme::UiThemeRuntimeStore& theme) -> Result<Dgui
     };
 
     Result<void> mappings[] = {
-        setSurface(DguiSurfaceRole::AppBg, UiColorRole::SurfaceCanvas),
-        setSurface(DguiSurfaceRole::Panel, UiColorRole::SurfacePanel),
-        setSurface(DguiSurfaceRole::PanelAlt, UiColorRole::SurfaceToolbar),
-        setSurface(DguiSurfaceRole::PanelRaised, UiColorRole::SurfaceRaised),
-        setSurface(DguiSurfaceRole::Card, UiColorRole::SurfaceRaised),
-        setSurface(DguiSurfaceRole::CardHover, UiColorRole::SurfaceRaisedHover),
-        setSurface(DguiSurfaceRole::CardSelected, UiColorRole::SurfaceControlHover),
-        setSurface(DguiSurfaceRole::Inset, UiColorRole::SurfaceInset),
-        setSurface(DguiSurfaceRole::Overlay, UiColorRole::SurfaceChrome),
-        setSurface(DguiSurfaceRole::Control, UiColorRole::SurfaceControl),
-        setSurface(DguiSurfaceRole::ControlHover, UiColorRole::SurfaceControlHover),
-        setSurface(DguiSurfaceRole::ControlActive, UiColorRole::SurfaceActive),
-        setSurface(DguiSurfaceRole::Accent, UiColorRole::Accent),
-        setSurface(DguiSurfaceRole::AccentHover, UiColorRole::AccentHovered),
-        setSurface(DguiSurfaceRole::AccentActive, UiColorRole::AccentActive),
-        setSurface(DguiSurfaceRole::Danger, UiColorRole::Danger),
-        setSurface(DguiSurfaceRole::DangerHover, UiColorRole::DangerHovered),
-        setSurface(DguiSurfaceRole::DangerActive, UiColorRole::DangerActive),
-        setSurface(DguiSurfaceRole::Transparent, UiColorRole::OverlayTransparent),
-        setStroke(DguiStrokeRole::Subtle, UiColorRole::Border),
-        setStroke(DguiStrokeRole::Strong, UiColorRole::BorderStrong),
-        setStroke(DguiStrokeRole::Accent, UiColorRole::Accent),
-        setStroke(DguiStrokeRole::Success, UiColorRole::Success),
-        setStroke(DguiStrokeRole::Warning, UiColorRole::Warning),
-        setStroke(DguiStrokeRole::Error, UiColorRole::Error),
-        setStroke(DguiStrokeRole::Info, UiColorRole::Info),
-        setStroke(DguiStrokeRole::Danger, UiColorRole::Danger),
-        setStroke(DguiStrokeRole::Transparent, UiColorRole::OverlayTransparent),
-        setText(DguiTextRole::Primary, UiColorRole::TextPrimary),
-        setText(DguiTextRole::Secondary, UiColorRole::TextSecondary),
-        setText(DguiTextRole::Muted, UiColorRole::TextSecondary),
-        setText(DguiTextRole::Disabled, UiColorRole::TextDisabled),
-        setText(DguiTextRole::Accent, UiColorRole::Accent),
-        setText(DguiTextRole::Success, UiColorRole::Success),
-        setText(DguiTextRole::Warning, UiColorRole::Warning),
-        setText(DguiTextRole::Error, UiColorRole::Error),
-        setText(DguiTextRole::Info, UiColorRole::Info),
-        setText(DguiTextRole::Danger, UiColorRole::Danger),
-        setText(DguiTextRole::OnAccent, UiColorRole::TextOnAccent),
+        setSurface(SurfaceRole::AppBg, UiColorRole::SurfaceCanvas),
+        setSurface(SurfaceRole::Panel, UiColorRole::SurfacePanel),
+        setSurface(SurfaceRole::PanelAlt, UiColorRole::SurfaceToolbar),
+        setSurface(SurfaceRole::PanelRaised, UiColorRole::SurfaceRaised),
+        setSurface(SurfaceRole::Card, UiColorRole::SurfaceRaised),
+        setSurface(SurfaceRole::CardHover, UiColorRole::SurfaceRaisedHover),
+        setSurface(SurfaceRole::CardSelected, UiColorRole::SurfaceControlHover),
+        setSurface(SurfaceRole::Inset, UiColorRole::SurfaceInset),
+        setSurface(SurfaceRole::Overlay, UiColorRole::SurfaceChrome),
+        setSurface(SurfaceRole::Control, UiColorRole::SurfaceControl),
+        setSurface(SurfaceRole::ControlHover, UiColorRole::SurfaceControlHover),
+        setSurface(SurfaceRole::ControlActive, UiColorRole::SurfaceActive),
+        setSurface(SurfaceRole::Accent, UiColorRole::Accent),
+        setSurface(SurfaceRole::AccentHover, UiColorRole::AccentHovered),
+        setSurface(SurfaceRole::AccentActive, UiColorRole::AccentActive),
+        setSurface(SurfaceRole::Danger, UiColorRole::Danger),
+        setSurface(SurfaceRole::DangerHover, UiColorRole::DangerHovered),
+        setSurface(SurfaceRole::DangerActive, UiColorRole::DangerActive),
+        setSurface(SurfaceRole::Transparent, UiColorRole::OverlayTransparent),
+        setStroke(StrokeRole::Subtle, UiColorRole::Border),
+        setStroke(StrokeRole::Strong, UiColorRole::BorderStrong),
+        setStroke(StrokeRole::Accent, UiColorRole::Accent),
+        setStroke(StrokeRole::Success, UiColorRole::Success),
+        setStroke(StrokeRole::Warning, UiColorRole::Warning),
+        setStroke(StrokeRole::Error, UiColorRole::Error),
+        setStroke(StrokeRole::Info, UiColorRole::Info),
+        setStroke(StrokeRole::Danger, UiColorRole::Danger),
+        setStroke(StrokeRole::Transparent, UiColorRole::OverlayTransparent),
+        setText(TextRole::Primary, UiColorRole::TextPrimary),
+        setText(TextRole::Secondary, UiColorRole::TextSecondary),
+        setText(TextRole::Muted, UiColorRole::TextSecondary),
+        setText(TextRole::Disabled, UiColorRole::TextDisabled),
+        setText(TextRole::Accent, UiColorRole::Accent),
+        setText(TextRole::Success, UiColorRole::Success),
+        setText(TextRole::Warning, UiColorRole::Warning),
+        setText(TextRole::Error, UiColorRole::Error),
+        setText(TextRole::Info, UiColorRole::Info),
+        setText(TextRole::Danger, UiColorRole::Danger),
+        setText(TextRole::OnAccent, UiColorRole::TextOnAccent),
     };
     for (auto& mapping : mappings) {
         if (mapping.IsErr()) {
-            return Result<DguiStyle>::Err(std::move(mapping).TakeError());
+            return Result<Style>::Err(std::move(mapping).TakeError());
         }
     }
 
@@ -139,7 +139,7 @@ auto ResolveDguiStyle(const ui_theme::UiThemeRuntimeStore& theme) -> Result<Dgui
     auto gizmoZ = FetchColor(theme, UiColorRole::GizmoZ);
     if (gizmoX.IsErr() || gizmoY.IsErr() || gizmoZ.IsErr()) {
         auto& failure = gizmoX.IsErr() ? gizmoX : (gizmoY.IsErr() ? gizmoY : gizmoZ);
-        return Result<DguiStyle>::Err(std::move(failure).TakeError());
+        return Result<Style>::Err(std::move(failure).TakeError());
     }
     style.gizmoX = gizmoX.Unwrap();
     style.gizmoY = gizmoY.Unwrap();
@@ -151,24 +151,24 @@ auto ResolveDguiStyle(const ui_theme::UiThemeRuntimeStore& theme) -> Result<Dgui
     const float toolbar = toolbarPadding.Unwrap();
     auto borderRadius = FetchMetric(theme, UiMetricRole::BorderRadius);
     if (borderRadius.IsErr()) {
-        return Result<DguiStyle>::Err(std::move(borderRadius).TakeError());
+        return Result<Style>::Err(std::move(borderRadius).TakeError());
     }
     auto borderWidth = FetchMetric(theme, UiMetricRole::BorderWidth);
     if (borderWidth.IsErr()) {
-        return Result<DguiStyle>::Err(std::move(borderWidth).TakeError());
+        return Result<Style>::Err(std::move(borderWidth).TakeError());
     }
     auto controlHeight = FetchMetric(theme, UiMetricRole::ControlHeight);
     if (controlHeight.IsErr()) {
-        return Result<DguiStyle>::Err(std::move(controlHeight).TakeError());
+        return Result<Style>::Err(std::move(controlHeight).TakeError());
     }
     auto sectionSpacing = FetchMetric(theme, UiMetricRole::SectionSpacing);
     if (sectionSpacing.IsErr()) {
-        return Result<DguiStyle>::Err(std::move(sectionSpacing).TakeError());
+        return Result<Style>::Err(std::move(sectionSpacing).TakeError());
     }
     const float rounding = borderRadius.Unwrap();
-    // Unique chain: authored UiMetricRole → DguiMetrics (visual approval 2026-08-13).
+    // Unique chain: authored UiMetricRole → Metrics (visual approval 2026-08-13).
     // DockTabPadding stays on the Dock theme path until Dock unfreeze.
-    style.metrics = DguiMetrics{
+    style.metrics = Metrics{
         .grid = grid,
         .radiusXs = rounding * 0.5F,
         .radiusSm = rounding,
@@ -188,7 +188,7 @@ auto ResolveDguiStyle(const ui_theme::UiThemeRuntimeStore& theme) -> Result<Dgui
         .rowHeight = row,
     };
 
-    return Result<DguiStyle>::Ok(style);
+    return Result<Style>::Ok(style);
 }
 
 } // namespace duct::dgui

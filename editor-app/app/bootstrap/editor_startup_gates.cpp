@@ -50,7 +50,7 @@ enum class EditorRenderPathGateIndex : std::size_t {
 
 } // namespace
 
-auto EditorBootstrapValidationGate() -> const app::StartupGateSpec& {
+auto BootstrapValidationGate() -> const app::StartupGateSpec& {
     static const app::StartupGateSpec gate = MakeGate("bootstrap.validate_workspace_request");
     return gate;
 }
@@ -59,29 +59,29 @@ auto EditorRenderPathStartupGates() -> std::span<const app::StartupGateSpec> {
     return OrderedEditorRenderPathGates();
 }
 
-auto EditorLoadShaderPackagesGate() -> const app::StartupGateSpec& {
+auto LoadShaderPackagesGate() -> const app::StartupGateSpec& {
     return EditorRenderPathGate(EditorRenderPathGateIndex::LoadShaderPackages);
 }
 
-auto EditorCreateRenderRuntimeGate() -> const app::StartupGateSpec& {
+auto CreateRenderRuntimeGate() -> const app::StartupGateSpec& {
     return EditorRenderPathGate(EditorRenderPathGateIndex::CreateRenderRuntime);
 }
 
-auto EditorInitializeDocumentServicesGate() -> const app::StartupGateSpec& {
+auto InitializeDocumentServicesGate() -> const app::StartupGateSpec& {
     return EditorRenderPathGate(EditorRenderPathGateIndex::InitializeDocumentServices);
 }
 
-auto EditorOpenStartupSceneGate() -> const app::StartupGateSpec& {
+auto OpenStartupSceneGate() -> const app::StartupGateSpec& {
     return EditorRenderPathGate(EditorRenderPathGateIndex::OpenStartupScene);
 }
 
-auto EditorInitializeWorkspaceModelGate() -> const app::StartupGateSpec& {
+auto InitializeWorkspaceModelGate() -> const app::StartupGateSpec& {
     return EditorRenderPathGate(EditorRenderPathGateIndex::InitializeWorkspaceModel);
 }
 
-auto EditorStartupTextCatalog() -> std::span<const EditorStartupTextCatalogEntry> {
-    static const std::array<EditorStartupTextCatalogEntry, 18> catalog{{
-        {std::cref(EditorBootstrapValidationGate()), "Validating project request"},
+auto StartupTextCatalog() -> std::span<const StartupTextCatalogEntry> {
+    static const std::array<StartupTextCatalogEntry, 18> catalog{{
+        {std::cref(BootstrapValidationGate()), "Validating project request"},
         {std::cref(app::ApplicationLoadProjectSnapshotGate()), "Loading project manifest"},
         {std::cref(app::ApplicationLoadEngineConfigGate()), "Loading engine configuration"},
         {std::cref(app::ApplicationResolveEngineResourcesGate()), "Resolving engine resources"},
@@ -93,18 +93,18 @@ auto EditorStartupTextCatalog() -> std::span<const EditorStartupTextCatalogEntry
         {std::cref(app::ApplicationMountProjectContentGate()), "Mounting project content"},
         {std::cref(app::ApplicationInitializeRuntimeServicesGate()), "Starting runtime services"},
         {std::cref(app::ApplicationCreateGpuRuntimeGate()), "Creating GPU runtime"},
-        {std::cref(EditorLoadShaderPackagesGate()), "Loading shader packages"},
-        {std::cref(EditorCreateRenderRuntimeGate()), "Creating render pipelines"},
-        {std::cref(EditorInitializeDocumentServicesGate()), "Initializing document services"},
-        {std::cref(EditorOpenStartupSceneGate()), "Opening startup scene"},
-        {std::cref(EditorInitializeWorkspaceModelGate()), "Initializing editor workspace"},
+        {std::cref(LoadShaderPackagesGate()), "Loading shader packages"},
+        {std::cref(CreateRenderRuntimeGate()), "Creating render pipelines"},
+        {std::cref(InitializeDocumentServicesGate()), "Initializing document services"},
+        {std::cref(OpenStartupSceneGate()), "Opening startup scene"},
+        {std::cref(InitializeWorkspaceModelGate()), "Initializing editor workspace"},
         {std::cref(app::ApplicationStartupHandoffGate()), "Preparing workspace"},
     }};
     return catalog;
 }
 
-auto FindEditorStartupText(const app::StartupGateId& gateId) -> Result<std::string_view> {
-    for (const EditorStartupTextCatalogEntry& entry : EditorStartupTextCatalog()) {
+auto FindStartupText(const app::StartupGateId& gateId) -> Result<std::string_view> {
+    for (const StartupTextCatalogEntry& entry : StartupTextCatalog()) {
         if (entry.gate.get().id == gateId) {
             return Result<std::string_view>::Ok(entry.text);
         }
@@ -113,12 +113,12 @@ auto FindEditorStartupText(const app::StartupGateId& gateId) -> Result<std::stri
         "Editor startup text catalog has no entry for gate '" + std::string(gateId.Value()) + "'"));
 }
 
-auto ValidateEditorStartupTextCatalog(std::span<const app::StartupGateSpec> plan) -> Result<void> {
+auto ValidateStartupTextCatalog(std::span<const app::StartupGateSpec> plan) -> Result<void> {
     if (plan.empty()) {
         return Result<void>::Err(CatalogError("Editor startup plan must not be empty"));
     }
 
-    const auto catalog = EditorStartupTextCatalog();
+    const auto catalog = StartupTextCatalog();
     for (std::size_t left = 0; left < catalog.size(); ++left) {
         if (catalog[left].text.empty()) {
             return Result<void>::Err(
@@ -144,7 +144,7 @@ auto ValidateEditorStartupTextCatalog(std::span<const app::StartupGateSpec> plan
         }
 
         bool found = false;
-        for (const EditorStartupTextCatalogEntry& entry : catalog) {
+        for (const StartupTextCatalogEntry& entry : catalog) {
             if (entry.gate.get().id == plan[left].id) {
                 found = true;
                 break;
@@ -159,18 +159,18 @@ auto ValidateEditorStartupTextCatalog(std::span<const app::StartupGateSpec> plan
     return Result<void>::Ok();
 }
 
-auto BuildEditorProductStartupPlan() -> Result<std::vector<app::StartupGateSpec>> {
+auto BuildProductStartupPlan() -> Result<std::vector<app::StartupGateSpec>> {
     const auto applicationGates = app::ApplicationCreateStartupGates();
     const auto editorGates = EditorRenderPathStartupGates();
 
     std::vector<app::StartupGateSpec> plan;
     plan.reserve(2 + applicationGates.size() + editorGates.size());
-    plan.push_back(EditorBootstrapValidationGate());
+    plan.push_back(BootstrapValidationGate());
     plan.insert(plan.end(), applicationGates.begin(), applicationGates.end());
     plan.insert(plan.end(), editorGates.begin(), editorGates.end());
     plan.push_back(app::ApplicationStartupHandoffGate());
 
-    auto validation = ValidateEditorStartupTextCatalog(plan);
+    auto validation = ValidateStartupTextCatalog(plan);
     if (validation.IsErr()) {
         return Result<std::vector<app::StartupGateSpec>>::Err(std::move(validation).TakeError());
     }

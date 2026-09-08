@@ -2,9 +2,9 @@
 
 namespace duct::editor {
 
-auto BuildEditorUiTexturePolicyDesc() noexcept -> ui_runtime::UiTexturePolicyDesc {
+auto BuildUiTexturePolicyDesc() noexcept -> ui_runtime::UiTexturePolicyDesc {
     ui_runtime::UiTexturePolicyDesc desc{};
-    desc.maxTextures = kEditorUiMaxTextures;
+    desc.maxTextures = kUiMaxTextures;
     return desc;
 }
 

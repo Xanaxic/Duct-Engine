@@ -4,7 +4,7 @@
 
 namespace duct::editor {
 
-enum class EditorWorkspacePage : std::uint8_t {
+enum class WorkspacePage : std::uint8_t {
     Scene,
     Materials,
     Animation,

@@ -9,7 +9,7 @@
 
 namespace duct::dgui {
 
-auto MakeSrgbDeltaOverlay(DguiColor packedLinearBase, int srgbDelta) noexcept -> DguiColor {
+auto MakeSrgbDeltaOverlay(Color packedLinearBase, int srgbDelta) noexcept -> Color {
     constexpr std::uint32_t kRedShift = 0U;
     constexpr std::uint32_t kGreenShift = 8U;
     constexpr std::uint32_t kBlueShift = 16U;

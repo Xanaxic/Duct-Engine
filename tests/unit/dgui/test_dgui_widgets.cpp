@@ -150,24 +150,24 @@ void EndWindow() {
     ImGui::Render();
 }
 
-[[nodiscard]] auto BeginFrame(duct::dgui::DguiRuntime& runtime, WidgetFixture& fixture)
-    -> duct::Result<duct::dgui::DguiFrame> {
+[[nodiscard]] auto BeginFrame(duct::dgui::Runtime& runtime, WidgetFixture& fixture)
+    -> duct::Result<duct::dgui::Frame> {
     return duct::dgui::test::BeginFrame(runtime, fixture.ui);
 }
 
 struct DuplicateButtonResults {
-    duct::dgui::DguiButtonResult first{};
-    duct::dgui::DguiButtonResult second{};
-    duct::dgui::DguiRect firstRect{};
-    duct::dgui::DguiRect secondRect{};
+    duct::dgui::ButtonResult first{};
+    duct::dgui::ButtonResult second{};
+    duct::dgui::Rect firstRect{};
+    duct::dgui::Rect secondRect{};
 };
 
-[[nodiscard]] auto DrawDuplicateLabelButtons(const duct::dgui::DguiContext& context)
+[[nodiscard]] auto DrawDuplicateLabelButtons(const duct::dgui::Context& context)
     -> duct::Result<DuplicateButtonResults> {
     ImGui::SetCursorScreenPos(ImVec2{24.0F, 40.0F});
     auto first = duct::dgui::Button(
-        context, duct::dgui::DguiButtonDesc{
-                     .id = duct::dgui::DguiId{.value = "test.duplicate_label.first"},
+        context, duct::dgui::ButtonDesc{
+                     .id = duct::dgui::Id{.value = "test.duplicate_label.first"},
                      .label = "Open",
                      .width = 100.0F,
                      .height = 30.0F,
@@ -182,8 +182,8 @@ struct DuplicateButtonResults {
 
     ImGui::SetCursorScreenPos(ImVec2{24.0F, 80.0F});
     auto second = duct::dgui::Button(
-        context, duct::dgui::DguiButtonDesc{
-                     .id = duct::dgui::DguiId{.value = "test.duplicate_label.second"},
+        context, duct::dgui::ButtonDesc{
+                     .id = duct::dgui::Id{.value = "test.duplicate_label.second"},
                      .label = "Open",
                      .width = 100.0F,
                      .height = 30.0F,
@@ -204,11 +204,11 @@ struct DuplicateButtonResults {
     });
 }
 
-[[nodiscard]] auto DrawDoubleClickButton(const duct::dgui::DguiContext& context)
-    -> duct::Result<duct::dgui::DguiButtonResult> {
+[[nodiscard]] auto DrawDoubleClickButton(const duct::dgui::Context& context)
+    -> duct::Result<duct::dgui::ButtonResult> {
     ImGui::SetCursorScreenPos(ImVec2{24.0F, 40.0F});
-    return duct::dgui::Button(context, duct::dgui::DguiButtonDesc{
-                                           .id = duct::dgui::DguiId{.value = "test.double_click"},
+    return duct::dgui::Button(context, duct::dgui::ButtonDesc{
+                                           .id = duct::dgui::Id{.value = "test.double_click"},
                                            .label = "Open",
                                            .width = 100.0F,
                                            .height = 30.0F,
@@ -220,9 +220,9 @@ struct DuplicateButtonResults {
 TEST(DguiWidgets, DuplicateVisibleLabelsReactThroughTheirOwnIds) {
     ImGuiContextGuard guard;
     WidgetFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
 
-    duct::dgui::DguiRect secondRect{};
+    duct::dgui::Rect secondRect{};
     {
         BeginWindow();
         auto frameResult = BeginFrame(runtime, fixture);
@@ -279,16 +279,16 @@ TEST(DguiWidgets, DuplicateVisibleLabelsReactThroughTheirOwnIds) {
 TEST(DguiWidgets, DoubleClickComesFromTheRealItemPath) {
     ImGuiContextGuard guard;
     WidgetFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
 
-    const auto drawFrame = [&](bool down) -> duct::Result<duct::dgui::DguiButtonResult> {
+    const auto drawFrame = [&](bool down) -> duct::Result<duct::dgui::ButtonResult> {
         ImGui::GetIO().AddMousePosEvent(60.0F, 55.0F);
         ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, down);
         BeginWindow();
         auto frameResult = BeginFrame(runtime, fixture);
         if (frameResult.IsErr()) {
             EndWindow();
-            return duct::Result<duct::dgui::DguiButtonResult>::Err(
+            return duct::Result<duct::dgui::ButtonResult>::Err(
                 std::move(frameResult).TakeError());
         }
         auto frame = std::move(frameResult).Unwrap();
@@ -299,7 +299,7 @@ TEST(DguiWidgets, DoubleClickComesFromTheRealItemPath) {
             return drawn;
         }
         if (ended.IsErr()) {
-            return duct::Result<duct::dgui::DguiButtonResult>::Err(std::move(ended).TakeError());
+            return duct::Result<duct::dgui::ButtonResult>::Err(std::move(ended).TakeError());
         }
         return drawn;
     };
@@ -315,16 +315,16 @@ TEST(DguiWidgets, DoubleClickComesFromTheRealItemPath) {
 TEST(DguiWidgets, InvalidButtonVariantReturnsErrBeforeDrawing) {
     ImGuiContextGuard guard;
     WidgetFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     auto frameResult = BeginFrame(runtime, fixture);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
 
     auto result = duct::dgui::Button(frame.Context(),
-                                     duct::dgui::DguiButtonDesc{
-                                         .id = duct::dgui::DguiId{.value = "test.invalid_button"},
+                                     duct::dgui::ButtonDesc{
+                                         .id = duct::dgui::Id{.value = "test.invalid_button"},
                                          .label = "Invalid",
-                                         .variant = static_cast<duct::dgui::DguiButtonVariant>(255),
+                                         .variant = static_cast<duct::dgui::ButtonVariant>(255),
                                      });
     auto aborted = frame.Abort();
 
@@ -336,29 +336,29 @@ TEST(DguiWidgets, InvalidButtonVariantReturnsErrBeforeDrawing) {
 
 TEST(DguiWidgets, IconButtonRequiresActiveDguiContext) {
     auto result =
-        duct::dgui::IconButton(duct::dgui::DguiFrame{}.Context(),
-                               duct::dgui::DguiButtonDesc{
-                                   .id = duct::dgui::DguiId{.value = "test.inactive_icon_button"},
+        duct::dgui::IconButton(duct::dgui::Frame{}.Context(),
+                               duct::dgui::ButtonDesc{
+                                   .id = duct::dgui::Id{.value = "test.inactive_icon_button"},
                                    .label = "New",
                                    .iconRole = duct::ui_theme::EditorIconRole::DuctLogo,
                                });
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(result.GetError().Message().find("DguiContext"), std::string_view::npos);
+    EXPECT_NE(result.GetError().Message().find("Context"), std::string_view::npos);
 }
 
 TEST(DguiWidgets, InvalidIconRoleIsValidatedBeforeImGuiContext) {
     ImGuiContextGuard guard;
     WidgetFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     auto frameResult = BeginFrame(runtime, fixture);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
 
     auto result = duct::dgui::IconButton(
-        frame.Context(), duct::dgui::DguiButtonDesc{
-                             .id = duct::dgui::DguiId{.value = "test.invalid_icon_button"},
+        frame.Context(), duct::dgui::ButtonDesc{
+                             .id = duct::dgui::Id{.value = "test.invalid_icon_button"},
                              .label = "Invalid Icon",
                              .iconRole = static_cast<duct::ui_theme::EditorIconRole>(255),
                          });
@@ -374,14 +374,14 @@ TEST(DguiWidgets, InvalidIconRoleIsValidatedBeforeImGuiContext) {
 TEST(DguiWidgets, MissingImGuiWindowReturnsErrAfterValidation) {
     ImGuiContextGuard guard;
     WidgetFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     auto frameResult = BeginFrame(runtime, fixture);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
 
     auto result = duct::dgui::Button(
-        frame.Context(), duct::dgui::DguiButtonDesc{
-                             .id = duct::dgui::DguiId{.value = "test.no_window"}, .label = "Run"});
+        frame.Context(), duct::dgui::ButtonDesc{
+                             .id = duct::dgui::Id{.value = "test.no_window"}, .label = "Run"});
     auto aborted = frame.Abort();
 
     EXPECT_TRUE(aborted.IsOk()) << aborted.GetError().Message();
@@ -393,15 +393,15 @@ TEST(DguiWidgets, MissingImGuiWindowReturnsErrAfterValidation) {
 TEST(DguiWidgets, DisabledButtonCannotClick) {
     ImGuiContextGuard guard;
     WidgetFixture fixture;
-    duct::dgui::DguiRuntime runtime;
+    duct::dgui::Runtime runtime;
     BeginWindow();
     auto frameResult = BeginFrame(runtime, fixture);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
 
     auto result =
-        duct::dgui::Button(frame.Context(), duct::dgui::DguiButtonDesc{
-                                                .id = duct::dgui::DguiId{.value = "test.disabled"},
+        duct::dgui::Button(frame.Context(), duct::dgui::ButtonDesc{
+                                                .id = duct::dgui::Id{.value = "test.disabled"},
                                                 .label = "Disabled",
                                                 .disabled = true,
                                             });
@@ -411,45 +411,45 @@ TEST(DguiWidgets, DisabledButtonCannotClick) {
     EndWindow();
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_FALSE(result.Unwrap().interaction.pressed);
-    EXPECT_EQ(result.Unwrap().interactionState, duct::dgui::DguiButtonInteractionState::Disabled);
+    EXPECT_EQ(result.Unwrap().interactionState, duct::dgui::ButtonInteractionState::Disabled);
 }
 
 TEST(DguiWidgets, ButtonInteractionStateDisablesBeforeForcedOrHover) {
-    const duct::dgui::DguiInteractionResult hit{.hovered = true, .active = true};
-    EXPECT_EQ(duct::dgui::ResolveDguiButtonInteractionState(
-                  hit, true, true, duct::dgui::DguiButtonInteractionState::Pressed),
-              duct::dgui::DguiButtonInteractionState::Disabled);
+    const duct::dgui::InteractionResult hit{.hovered = true, .active = true};
+    EXPECT_EQ(duct::dgui::ResolveButtonInteractionState(
+                  hit, true, true, duct::dgui::ButtonInteractionState::Pressed),
+              duct::dgui::ButtonInteractionState::Disabled);
 }
 
 TEST(DguiWidgets, ButtonInteractionStateForcedStateOverridesHover) {
-    const duct::dgui::DguiInteractionResult hit{.hovered = true};
-    EXPECT_EQ(duct::dgui::ResolveDguiButtonInteractionState(
-                  hit, false, false, duct::dgui::DguiButtonInteractionState::Selected),
-              duct::dgui::DguiButtonInteractionState::Selected);
+    const duct::dgui::InteractionResult hit{.hovered = true};
+    EXPECT_EQ(duct::dgui::ResolveButtonInteractionState(
+                  hit, false, false, duct::dgui::ButtonInteractionState::Selected),
+              duct::dgui::ButtonInteractionState::Selected);
 }
 
 TEST(DguiWidgets, ButtonInteractionStatePressedBeatsHoveredAndSelected) {
-    const duct::dgui::DguiInteractionResult hit{.hovered = true, .active = true};
-    EXPECT_EQ(duct::dgui::ResolveDguiButtonInteractionState(hit, false, true),
-              duct::dgui::DguiButtonInteractionState::Pressed);
+    const duct::dgui::InteractionResult hit{.hovered = true, .active = true};
+    EXPECT_EQ(duct::dgui::ResolveButtonInteractionState(hit, false, true),
+              duct::dgui::ButtonInteractionState::Pressed);
 }
 
 TEST(DguiWidgets, ButtonInteractionStateHoveredBeatsSelected) {
-    const duct::dgui::DguiInteractionResult hit{.hovered = true};
-    EXPECT_EQ(duct::dgui::ResolveDguiButtonInteractionState(hit, false, true),
-              duct::dgui::DguiButtonInteractionState::Hovered);
+    const duct::dgui::InteractionResult hit{.hovered = true};
+    EXPECT_EQ(duct::dgui::ResolveButtonInteractionState(hit, false, true),
+              duct::dgui::ButtonInteractionState::Hovered);
 }
 
 TEST(DguiWidgets, ButtonInteractionStateSelectedBeatsIdle) {
-    const duct::dgui::DguiInteractionResult hit{};
-    EXPECT_EQ(duct::dgui::ResolveDguiButtonInteractionState(hit, false, true),
-              duct::dgui::DguiButtonInteractionState::Selected);
+    const duct::dgui::InteractionResult hit{};
+    EXPECT_EQ(duct::dgui::ResolveButtonInteractionState(hit, false, true),
+              duct::dgui::ButtonInteractionState::Selected);
 }
 
 TEST(DguiVirtualList, RejectsInvalidBeginDesc) {
-    duct::dgui::DguiVirtualList list;
+    duct::dgui::VirtualList list;
 
-    auto result = list.Begin(duct::dgui::DguiVirtualListDesc{
+    auto result = list.Begin(duct::dgui::VirtualListDesc{
         .itemCount = -1,
         .itemHeight = 18.0F,
     });
@@ -461,9 +461,9 @@ TEST(DguiVirtualList, RejectsInvalidBeginDesc) {
 TEST(DguiVirtualList, BasicStepContract) {
     ImGuiContextGuard guard;
     BeginWindow();
-    duct::dgui::DguiVirtualList list;
+    duct::dgui::VirtualList list;
 
-    auto begin = list.Begin(duct::dgui::DguiVirtualListDesc{
+    auto begin = list.Begin(duct::dgui::VirtualListDesc{
         .itemCount = 12,
         .itemHeight = 18.0F,
     });
@@ -483,9 +483,9 @@ TEST(DguiVirtualList, BasicStepContract) {
 TEST(DguiVirtualList, LargeListReportsOnlyTheVisibleRanges) {
     ImGuiContextGuard guard;
     BeginWindow();
-    duct::dgui::DguiVirtualList list;
+    duct::dgui::VirtualList list;
 
-    auto begin = list.Begin(duct::dgui::DguiVirtualListDesc{
+    auto begin = list.Begin(duct::dgui::VirtualListDesc{
         .itemCount = 500,
         .itemHeight = 24.0F,
     });
@@ -509,10 +509,10 @@ TEST(DguiVirtualList, LargeListReportsOnlyTheVisibleRanges) {
 }
 
 TEST(DguiVirtualList, MovedFromListReturnsErr) {
-    duct::dgui::DguiVirtualList source;
-    duct::dgui::DguiVirtualList moved{std::move(source)};
+    duct::dgui::VirtualList source;
+    duct::dgui::VirtualList moved{std::move(source)};
 
-    auto result = source.Begin(duct::dgui::DguiVirtualListDesc{
+    auto result = source.Begin(duct::dgui::VirtualListDesc{
         .itemCount = 1,
         .itemHeight = 18.0F,
     });

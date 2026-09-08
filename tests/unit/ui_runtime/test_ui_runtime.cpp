@@ -52,19 +52,19 @@ class StubFontResolver final : public duct::ui_theme::IUiFontResolver {
 } // namespace
 
 TEST(EditorUiRuntime, NullFontResolverReturnsErr) {
-    duct::ui_runtime::EditorUiRuntime runtime;
-    ASSERT_TRUE(runtime.Initialize(duct::ui_runtime::EditorUiRuntimeDesc{}).IsErr());
+    duct::ui_runtime::Runtime runtime;
+    ASSERT_TRUE(runtime.Initialize(duct::ui_runtime::RuntimeDesc{}).IsErr());
     EXPECT_FALSE(runtime.IsInitialized());
 }
 
 TEST(EditorUiRuntime, InvalidScaleEnvironmentReturnsErr) {
     StubFontResolver fonts;
-    duct::ui_runtime::EditorUiRuntimeDesc desc{
+    duct::ui_runtime::RuntimeDesc desc{
         .fontResolver = &fonts,
         .iconAtlases = kGeneratedTestAtlases,
         .iconManifest = duct::ui_runtime::GeneratedEditorIconManifest(),
         .scale = {.framebufferScale = 0.0F, .userScale = 1.0F, .fontRasterScale = 0.0F}};
-    duct::ui_runtime::EditorUiRuntime runtime;
+    duct::ui_runtime::Runtime runtime;
     auto result = runtime.Initialize(desc);
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
@@ -134,11 +134,11 @@ TEST(UiUserScale, ResolvesLayoutScaleFromSupportedPreference) {
 
 TEST(EditorUiRuntime, GraphiteThemeAndDrawContextResolve) {
     StubFontResolver fonts;
-    duct::ui_runtime::EditorUiRuntimeDesc desc{.fontResolver = &fonts,
+    duct::ui_runtime::RuntimeDesc desc{.fontResolver = &fonts,
                                                .iconAtlases = kGeneratedTestAtlases,
                                                .iconManifest =
                                                    duct::ui_runtime::GeneratedEditorIconManifest()};
-    duct::ui_runtime::EditorUiRuntime runtime;
+    duct::ui_runtime::Runtime runtime;
     ASSERT_TRUE(runtime.Initialize(desc).IsOk());
     ASSERT_NE(runtime.ThemeStore().Current(), nullptr);
     for (const auto& font : runtime.ThemeStore().Current()->fonts) {
@@ -156,11 +156,11 @@ TEST(EditorUiRuntime, GraphiteThemeAndDrawContextResolve) {
 
 TEST(EditorUiRuntime, ResetAllowsReinitialization) {
     StubFontResolver fonts;
-    duct::ui_runtime::EditorUiRuntimeDesc desc{.fontResolver = &fonts,
+    duct::ui_runtime::RuntimeDesc desc{.fontResolver = &fonts,
                                                .iconAtlases = kGeneratedTestAtlases,
                                                .iconManifest =
                                                    duct::ui_runtime::GeneratedEditorIconManifest()};
-    duct::ui_runtime::EditorUiRuntime runtime;
+    duct::ui_runtime::Runtime runtime;
     ASSERT_TRUE(runtime.Initialize(desc).IsOk());
     runtime.Reset();
     EXPECT_FALSE(runtime.IsInitialized());

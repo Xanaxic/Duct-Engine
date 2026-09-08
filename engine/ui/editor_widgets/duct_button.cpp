@@ -43,205 +43,205 @@ constexpr std::uint8_t kConsoleExecuteBorderAlpha = 84;
 
 struct ResolvedButtonStyle {
     ui_theme::UiFontBinding font{};
-    dgui::DguiColor raised = 0;
-    dgui::DguiColor raisedHover = 0;
-    dgui::DguiColor control = 0;
-    dgui::DguiColor controlHover = 0;
-    dgui::DguiColor controlActive = 0;
-    dgui::DguiColor selected = 0;
-    dgui::DguiColor popup = 0;
-    dgui::DguiColor border = 0;
-    dgui::DguiColor borderStrong = 0;
-    dgui::DguiColor text = 0;
-    dgui::DguiColor textSecondary = 0;
-    dgui::DguiColor muted = 0;
-    dgui::DguiColor textOnAccent = 0;
-    dgui::DguiColor accent = 0;
-    dgui::DguiColor accentHover = 0;
-    dgui::DguiColor accentHigh = 0;
-    dgui::DguiColor error = 0;
-    dgui::DguiColor danger = 0;
-    dgui::DguiColor dangerHover = 0;
+    dgui::Color raised = 0;
+    dgui::Color raisedHover = 0;
+    dgui::Color control = 0;
+    dgui::Color controlHover = 0;
+    dgui::Color controlActive = 0;
+    dgui::Color selected = 0;
+    dgui::Color popup = 0;
+    dgui::Color border = 0;
+    dgui::Color borderStrong = 0;
+    dgui::Color text = 0;
+    dgui::Color textSecondary = 0;
+    dgui::Color muted = 0;
+    dgui::Color textOnAccent = 0;
+    dgui::Color accent = 0;
+    dgui::Color accentHover = 0;
+    dgui::Color accentHigh = 0;
+    dgui::Color error = 0;
+    dgui::Color danger = 0;
+    dgui::Color dangerHover = 0;
 };
 
 struct ChromeColors {
-    dgui::DguiColor fill = 0;
-    dgui::DguiColor border = 0;
-    dgui::DguiColor foreground = 0;
-    dgui::DguiColor icon = 0;
+    dgui::Color fill = 0;
+    dgui::Color border = 0;
+    dgui::Color foreground = 0;
+    dgui::Color icon = 0;
     bool drawFill = true;
     bool drawBorder = false;
     bool drawMarker = false;
-    dgui::DguiColor marker = 0;
+    dgui::Color marker = 0;
     float rounding = 0.0F;
     float markerInset = 0.0F;
     float markerThickness = 2.0F;
 };
 
-[[nodiscard]] auto Scale(const DuctButtonDesc& desc, float value) noexcept -> float {
+[[nodiscard]] auto Scale(const ButtonDesc& desc, float value) noexcept -> float {
     return value * desc.scale.Value();
 }
 
-[[nodiscard]] auto KindInRange(DuctButtonKind kind) noexcept -> bool {
+[[nodiscard]] auto KindInRange(ButtonKind kind) noexcept -> bool {
     switch (kind) {
-    case DuctButtonKind::ProjectManagerMain:
-    case DuctButtonKind::ProjectManagerModalFooter:
-    case DuctButtonKind::Dialog:
-    case DuctButtonKind::AssetToolbar:
-    case DuctButtonKind::ConsoleToolbar:
-    case DuctButtonKind::WorkspaceEmpty:
-    case DuctButtonKind::ModalClose:
+    case ButtonKind::ProjectManagerMain:
+    case ButtonKind::ProjectManagerModalFooter:
+    case ButtonKind::Dialog:
+    case ButtonKind::AssetToolbar:
+    case ButtonKind::ConsoleToolbar:
+    case ButtonKind::WorkspaceEmpty:
+    case ButtonKind::ModalClose:
         return true;
     }
     return false;
 }
 
-[[nodiscard]] auto PresentationInRange(DuctButtonPresentation presentation) noexcept -> bool {
+[[nodiscard]] auto PresentationInRange(ButtonPresentation presentation) noexcept -> bool {
     switch (presentation) {
-    case DuctButtonPresentation::Text:
-    case DuctButtonPresentation::Icon:
-    case DuctButtonPresentation::IconAndText:
+    case ButtonPresentation::Text:
+    case ButtonPresentation::Icon:
+    case ButtonPresentation::IconAndText:
         return true;
     }
     return false;
 }
 
-[[nodiscard]] auto AssetTreatmentInRange(DuctButtonAssetTreatment treatment) noexcept -> bool {
+[[nodiscard]] auto AssetTreatmentInRange(ButtonAssetTreatment treatment) noexcept -> bool {
     switch (treatment) {
-    case DuctButtonAssetTreatment::Command:
-    case DuctButtonAssetTreatment::Navigation:
-    case DuctButtonAssetTreatment::Toggle:
+    case ButtonAssetTreatment::Command:
+    case ButtonAssetTreatment::Navigation:
+    case ButtonAssetTreatment::Toggle:
         return true;
     }
     return false;
 }
 
-[[nodiscard]] auto HasIcon(const DuctButtonDesc& desc) noexcept -> bool {
-    return desc.presentation == DuctButtonPresentation::Icon ||
-           desc.presentation == DuctButtonPresentation::IconAndText;
+[[nodiscard]] auto HasIcon(const ButtonDesc& desc) noexcept -> bool {
+    return desc.presentation == ButtonPresentation::Icon ||
+           desc.presentation == ButtonPresentation::IconAndText;
 }
 
-[[nodiscard]] auto HasLabel(const DuctButtonDesc& desc) noexcept -> bool {
-    return desc.presentation != DuctButtonPresentation::Icon && !desc.label.empty();
+[[nodiscard]] auto HasLabel(const ButtonDesc& desc) noexcept -> bool {
+    return desc.presentation != ButtonPresentation::Icon && !desc.label.empty();
 }
 
-[[nodiscard]] auto ValidateKindContract(const DuctButtonDesc& desc) -> Result<void> {
+[[nodiscard]] auto ValidateKindContract(const ButtonDesc& desc) -> Result<void> {
     switch (desc.kind) {
-    case DuctButtonKind::ModalClose:
-        if (desc.semantics.role != DuctActionRole::Utility ||
-            desc.semantics.effect != DuctActionEffect::Normal ||
-            desc.presentation != DuctButtonPresentation::Icon) {
+    case ButtonKind::ModalClose:
+        if (desc.semantics.role != ActionRole::Utility ||
+            desc.semantics.effect != ActionEffect::Normal ||
+            desc.presentation != ButtonPresentation::Icon) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "DuctButton ModalClose requires Utility + Normal icon",
+                                     "Button ModalClose requires Utility + Normal icon",
                                      ErrorSubsystem::Editor);
         }
         return Result<void>::Ok();
-    case DuctButtonKind::WorkspaceEmpty:
-        if (desc.semantics.effect != DuctActionEffect::Normal ||
-            desc.semantics.role == DuctActionRole::Utility ||
-            desc.presentation != DuctButtonPresentation::Text) {
+    case ButtonKind::WorkspaceEmpty:
+        if (desc.semantics.effect != ActionEffect::Normal ||
+            desc.semantics.role == ActionRole::Utility ||
+            desc.presentation != ButtonPresentation::Text) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "DuctButton WorkspaceEmpty requires Primary/Secondary text",
+                                     "Button WorkspaceEmpty requires Primary/Secondary text",
                                      ErrorSubsystem::Editor);
         }
         return Result<void>::Ok();
-    case DuctButtonKind::AssetToolbar:
-        if (desc.semantics.role != DuctActionRole::Utility ||
-            desc.semantics.effect != DuctActionEffect::Normal) {
+    case ButtonKind::AssetToolbar:
+        if (desc.semantics.role != ActionRole::Utility ||
+            desc.semantics.effect != ActionEffect::Normal) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "DuctButton AssetToolbar requires Utility + Normal",
+                                     "Button AssetToolbar requires Utility + Normal",
                                      ErrorSubsystem::Editor);
         }
         return Result<void>::Ok();
-    case DuctButtonKind::ConsoleToolbar:
-        if (desc.semantics.effect != DuctActionEffect::Normal ||
-            (desc.semantics.role != DuctActionRole::Utility &&
-             desc.semantics.role != DuctActionRole::Primary)) {
+    case ButtonKind::ConsoleToolbar:
+        if (desc.semantics.effect != ActionEffect::Normal ||
+            (desc.semantics.role != ActionRole::Utility &&
+             desc.semantics.role != ActionRole::Primary)) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "DuctButton ConsoleToolbar requires Utility or Primary",
+                                     "Button ConsoleToolbar requires Utility or Primary",
                                      ErrorSubsystem::Editor);
         }
         return Result<void>::Ok();
-    case DuctButtonKind::Dialog:
-        if (desc.semantics.role == DuctActionRole::Utility) {
+    case ButtonKind::Dialog:
+        if (desc.semantics.role == ActionRole::Utility) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "DuctButton Dialog does not accept Utility actions",
+                                     "Button Dialog does not accept Utility actions",
                                      ErrorSubsystem::Editor);
         }
         return Result<void>::Ok();
-    case DuctButtonKind::ProjectManagerMain:
-    case DuctButtonKind::ProjectManagerModalFooter:
+    case ButtonKind::ProjectManagerMain:
+    case ButtonKind::ProjectManagerModalFooter:
         return Result<void>::Ok();
     }
-    return Result<void>::Err(ErrorCode::InvalidData, "DuctButton kind is out of range",
+    return Result<void>::Err(ErrorCode::InvalidData, "Button kind is out of range",
                              ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto ValidateDesc(const DuctButtonDesc& desc) -> Result<void> {
+[[nodiscard]] auto ValidateDesc(const ButtonDesc& desc) -> Result<void> {
     if (!desc.id.IsValid()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DuctButton requires a stable control id",
+        return Result<void>::Err(ErrorCode::InvalidData, "Button requires a stable control id",
                                  ErrorSubsystem::Editor);
     }
-    if (desc.kind != DuctButtonKind::WorkspaceEmpty && !dgui::IsFiniteNonEmptyRect(desc.rect)) {
+    if (desc.kind != ButtonKind::WorkspaceEmpty && !dgui::IsFiniteNonEmptyRect(desc.rect)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctButton requires finite ordered geometry",
+                                 "Button requires finite ordered geometry",
                                  ErrorSubsystem::Editor);
     }
-    if (desc.kind == DuctButtonKind::WorkspaceEmpty && !dgui::IsFiniteRect(desc.rect)) {
+    if (desc.kind == ButtonKind::WorkspaceEmpty && !dgui::IsFiniteRect(desc.rect)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctButton WorkspaceEmpty requires finite geometry",
+                                 "Button WorkspaceEmpty requires finite geometry",
                                  ErrorSubsystem::Editor);
     }
     if (!KindInRange(desc.kind) || !PresentationInRange(desc.presentation)) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DuctButton kind is out of range",
+        return Result<void>::Err(ErrorCode::InvalidData, "Button kind is out of range",
                                  ErrorSubsystem::Editor);
     }
     if (!AssetTreatmentInRange(desc.assetTreatment)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctButton asset treatment is out of range",
+                                 "Button asset treatment is out of range",
                                  ErrorSubsystem::Editor);
     }
-    if (desc.kind != DuctButtonKind::AssetToolbar &&
-        desc.assetTreatment != DuctButtonAssetTreatment::Command) {
+    if (desc.kind != ButtonKind::AssetToolbar &&
+        desc.assetTreatment != ButtonAssetTreatment::Command) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctButton asset treatment requires AssetToolbar kind",
+                                 "Button asset treatment requires AssetToolbar kind",
                                  ErrorSubsystem::Editor);
     }
-    if (desc.kind == DuctButtonKind::AssetToolbar &&
-        desc.assetTreatment != DuctButtonAssetTreatment::Command &&
-        desc.presentation != DuctButtonPresentation::Icon) {
+    if (desc.kind == ButtonKind::AssetToolbar &&
+        desc.assetTreatment != ButtonAssetTreatment::Command &&
+        desc.presentation != ButtonPresentation::Icon) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctButton AssetToolbar navigation and toggle require an icon",
+                                 "Button AssetToolbar navigation and toggle require an icon",
                                  ErrorSubsystem::Editor);
     }
     if (!IsValid(desc.semantics)) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DuctButton semantics are invalid",
+        return Result<void>::Err(ErrorCode::InvalidData, "Button semantics are invalid",
                                  ErrorSubsystem::Editor);
     }
     if (!std::isfinite(desc.scale.Value()) || desc.scale.Value() <= 0.0F ||
         desc.scale.Value() > 8.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctButton requires a positive finite scale",
+                                 "Button requires a positive finite scale",
                                  ErrorSubsystem::Editor);
     }
-    if (desc.presentation != DuctButtonPresentation::Icon && desc.label.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DuctButton requires a stable label",
+    if (desc.presentation != ButtonPresentation::Icon && desc.label.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Button requires a stable label",
                                  ErrorSubsystem::Editor);
     }
     DUCT_TRY(ValidateKindContract(desc));
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ResolveColor(const dgui::DguiContext& context, ui_theme::UiColorRole role)
-    -> Result<dgui::DguiColor> {
+[[nodiscard]] auto ResolveColor(const dgui::Context& context, ui_theme::UiColorRole role)
+    -> Result<dgui::Color> {
     return context.ResolveColor(role);
 }
 
-[[nodiscard]] auto ResolveStyle(const dgui::DguiContext& context, const DuctButtonDesc& desc)
+[[nodiscard]] auto ResolveStyle(const dgui::Context& context, const ButtonDesc& desc)
     -> Result<ResolvedButtonStyle> {
-    DUCT_TRY(detail::ValidateContext(context, "DuctButton"));
+    DUCT_TRY(detail::ValidateContext(context, "Button"));
     if (HasIcon(desc)) {
-        DUCT_TRY(detail::ValidateIconRole(context, desc.iconRole, "DuctButton"));
+        DUCT_TRY(detail::ValidateIconRole(context, desc.iconRole, "Button"));
     }
     DUCT_TRY_ASSIGN(auto font, context.ResolveFont(desc.fontRole));
     DUCT_TRY_ASSIGN(auto raised, ResolveColor(context, ui_theme::UiColorRole::SurfaceRaised));
@@ -290,9 +290,9 @@ struct ChromeColors {
     });
 }
 
-[[nodiscard]] auto ManagerChrome(const DuctButtonDesc& desc, const dgui::DguiInteractionResult& hit,
+[[nodiscard]] auto ManagerChrome(const ButtonDesc& desc, const dgui::InteractionResult& hit,
                                  const ResolvedButtonStyle& style) noexcept -> ChromeColors {
-    const bool utility = desc.semantics.role == DuctActionRole::Utility;
+    const bool utility = desc.semantics.role == ActionRole::Utility;
     ChromeColors chrome{
         .fill = hit.hovered ? style.controlHover : style.raised,
         .border = utility ? style.border : (hit.hovered ? style.borderStrong : style.border),
@@ -301,14 +301,14 @@ struct ChromeColors {
         .drawBorder = true,
         .rounding = kProjectManagerRounding,
     };
-    if (!desc.disabled && desc.semantics.effect == DuctActionEffect::DestructiveCommit) {
+    if (!desc.disabled && desc.semantics.effect == ActionEffect::DestructiveCommit) {
         chrome.fill = hit.hovered ? style.dangerHover : style.danger;
         chrome.border = chrome.fill;
         chrome.foreground = style.textOnAccent;
-    } else if (!desc.disabled && desc.semantics.effect == DuctActionEffect::DestructiveEntry) {
+    } else if (!desc.disabled && desc.semantics.effect == ActionEffect::DestructiveEntry) {
         chrome.foreground = style.error;
         chrome.border = hit.hovered ? style.error : style.border;
-    } else if (!desc.disabled && desc.semantics.role == DuctActionRole::Primary) {
+    } else if (!desc.disabled && desc.semantics.role == ActionRole::Primary) {
         chrome.fill = hit.hovered ? style.accentHover : style.accent;
         chrome.border = chrome.fill;
         chrome.foreground = style.textOnAccent;
@@ -318,20 +318,20 @@ struct ChromeColors {
         chrome.foreground = style.accent;
     }
     const bool pressFillsPopup =
-        hit.active && ((desc.kind == DuctButtonKind::ProjectManagerMain &&
-                        desc.semantics.role != DuctActionRole::Primary &&
-                        desc.semantics.effect != DuctActionEffect::DestructiveCommit) ||
-                       (desc.kind == DuctButtonKind::ProjectManagerModalFooter &&
-                        desc.semantics.role == DuctActionRole::Secondary &&
-                        desc.semantics.effect == DuctActionEffect::Normal));
+        hit.active && ((desc.kind == ButtonKind::ProjectManagerMain &&
+                        desc.semantics.role != ActionRole::Primary &&
+                        desc.semantics.effect != ActionEffect::DestructiveCommit) ||
+                       (desc.kind == ButtonKind::ProjectManagerModalFooter &&
+                        desc.semantics.role == ActionRole::Secondary &&
+                        desc.semantics.effect == ActionEffect::Normal));
     if (pressFillsPopup) {
         chrome.fill = style.popup;
     }
-    chrome.icon = desc.iconTone == DuctButtonIconTone::Accent ? style.accent : chrome.foreground;
+    chrome.icon = desc.iconTone == ButtonIconTone::Accent ? style.accent : chrome.foreground;
     return chrome;
 }
 
-[[nodiscard]] auto DialogChrome(const DuctButtonDesc& desc, const dgui::DguiInteractionResult& hit,
+[[nodiscard]] auto DialogChrome(const ButtonDesc& desc, const dgui::InteractionResult& hit,
                                 const ResolvedButtonStyle& style) noexcept -> ChromeColors {
     ChromeColors chrome{
         .fill =
@@ -350,18 +350,18 @@ struct ChromeColors {
         chrome.border = style.accent;
         return chrome;
     }
-    if (desc.semantics.effect == DuctActionEffect::DestructiveCommit) {
+    if (desc.semantics.effect == ActionEffect::DestructiveCommit) {
         chrome.fill = hit.hovered ? style.dangerHover : style.danger;
         chrome.border = chrome.fill;
         chrome.foreground = style.textOnAccent;
         return chrome;
     }
-    if (desc.semantics.effect == DuctActionEffect::DestructiveEntry) {
+    if (desc.semantics.effect == ActionEffect::DestructiveEntry) {
         chrome.foreground = style.danger;
         chrome.border = style.danger;
         return chrome;
     }
-    if (desc.semantics.role == DuctActionRole::Primary) {
+    if (desc.semantics.role == ActionRole::Primary) {
         chrome.fill = hit.active ? style.accent : (hit.hovered ? style.accentHover : style.accent);
         chrome.border = chrome.fill;
         chrome.foreground = style.textOnAccent;
@@ -370,12 +370,12 @@ struct ChromeColors {
     return chrome;
 }
 
-[[nodiscard]] auto AssetChrome(const DuctButtonDesc& desc, const dgui::DguiInteractionResult& hit,
+[[nodiscard]] auto AssetChrome(const ButtonDesc& desc, const dgui::InteractionResult& hit,
                                const ResolvedButtonStyle& style) noexcept -> ChromeColors {
     const bool lit = desc.selected || hit.hovered || hit.active;
-    const bool toggle = desc.assetTreatment == DuctButtonAssetTreatment::Toggle;
-    const bool navigation = desc.assetTreatment == DuctButtonAssetTreatment::Navigation;
-    dgui::DguiColor fill = 0;
+    const bool toggle = desc.assetTreatment == ButtonAssetTreatment::Toggle;
+    const bool navigation = desc.assetTreatment == ButtonAssetTreatment::Navigation;
+    dgui::Color fill = 0;
     if (toggle) {
         fill = desc.selected ? style.selected : (hit.hovered ? style.raisedHover : style.control);
     } else if (desc.persistentSurface) {
@@ -383,7 +383,7 @@ struct ChromeColors {
     } else if (hit.hovered || hit.active) {
         fill = hit.active ? style.selected : style.raisedHover;
     }
-    const dgui::DguiColor foreground =
+    const dgui::Color foreground =
         desc.disabled ? (navigation ? style.muted : dgui::WithAlpha(style.muted, kMutedIconAlpha))
                       : ((desc.selected || hit.hovered) ? style.text : style.textSecondary);
     ChromeColors chrome{
@@ -397,12 +397,12 @@ struct ChromeColors {
         .markerInset = 3.0F,
     };
     chrome.icon = desc.disabled ? chrome.foreground
-                                : (desc.iconTone == DuctButtonIconTone::Accent ? style.accentHigh
+                                : (desc.iconTone == ButtonIconTone::Accent ? style.accentHigh
                                                                                : chrome.foreground);
     return chrome;
 }
 
-[[nodiscard]] auto ConsoleChrome(const DuctButtonDesc& desc, const dgui::DguiInteractionResult& hit,
+[[nodiscard]] auto ConsoleChrome(const ButtonDesc& desc, const dgui::InteractionResult& hit,
                                  const ResolvedButtonStyle& style) noexcept -> ChromeColors {
     ChromeColors chrome{
         .fill = desc.selected ? style.raised
@@ -424,10 +424,10 @@ struct ChromeColors {
     return chrome;
 }
 
-[[nodiscard]] auto WorkspaceEmptyChrome(const DuctButtonDesc& desc,
-                                        const dgui::DguiInteractionResult& hit,
+[[nodiscard]] auto WorkspaceEmptyChrome(const ButtonDesc& desc,
+                                        const dgui::InteractionResult& hit,
                                         const ResolvedButtonStyle& style) noexcept -> ChromeColors {
-    const dgui::DguiColor foreground = desc.disabled ? style.muted : style.text;
+    const dgui::Color foreground = desc.disabled ? style.muted : style.text;
     return {
         .fill = hit.hovered ? style.controlHover : style.control,
         .foreground = foreground,
@@ -437,10 +437,10 @@ struct ChromeColors {
     };
 }
 
-[[nodiscard]] auto ModalCloseChrome(const DuctButtonDesc& desc,
-                                    const dgui::DguiInteractionResult& hit,
+[[nodiscard]] auto ModalCloseChrome(const ButtonDesc& desc,
+                                    const dgui::InteractionResult& hit,
                                     const ResolvedButtonStyle& style) noexcept -> ChromeColors {
-    const dgui::DguiColor foreground = hit.hovered ? style.text : style.textSecondary;
+    const dgui::Color foreground = hit.hovered ? style.text : style.textSecondary;
     return {
         .fill = style.controlHover,
         .foreground = foreground,
@@ -450,65 +450,65 @@ struct ChromeColors {
     };
 }
 
-[[nodiscard]] auto ResolveChrome(const DuctButtonDesc& desc, const dgui::DguiInteractionResult& hit,
+[[nodiscard]] auto ResolveChrome(const ButtonDesc& desc, const dgui::InteractionResult& hit,
                                  const ResolvedButtonStyle& style) noexcept -> ChromeColors {
     switch (desc.kind) {
-    case DuctButtonKind::ProjectManagerMain:
-    case DuctButtonKind::ProjectManagerModalFooter:
+    case ButtonKind::ProjectManagerMain:
+    case ButtonKind::ProjectManagerModalFooter:
         return ManagerChrome(desc, hit, style);
-    case DuctButtonKind::Dialog:
+    case ButtonKind::Dialog:
         return DialogChrome(desc, hit, style);
-    case DuctButtonKind::AssetToolbar:
+    case ButtonKind::AssetToolbar:
         return AssetChrome(desc, hit, style);
-    case DuctButtonKind::ConsoleToolbar:
+    case ButtonKind::ConsoleToolbar:
         return ConsoleChrome(desc, hit, style);
-    case DuctButtonKind::WorkspaceEmpty:
+    case ButtonKind::WorkspaceEmpty:
         return WorkspaceEmptyChrome(desc, hit, style);
-    case DuctButtonKind::ModalClose:
+    case ButtonKind::ModalClose:
         return ModalCloseChrome(desc, hit, style);
     }
     return {};
 }
 
-[[nodiscard]] auto MeasureLabel(dgui::DguiCanvas& canvas, const DuctButtonDesc& desc,
-                                const ResolvedButtonStyle& style) -> Result<dgui::DguiVec2> {
+[[nodiscard]] auto MeasureLabel(dgui::Canvas& canvas, const ButtonDesc& desc,
+                                const ResolvedButtonStyle& style) -> Result<dgui::Vec2> {
     if (!HasLabel(desc)) {
-        return Result<dgui::DguiVec2>::Ok({});
+        return Result<dgui::Vec2>::Ok({});
     }
-    if (desc.kind == DuctButtonKind::AssetToolbar) {
+    if (desc.kind == ButtonKind::AssetToolbar) {
         return canvas.MeasureText(style.font, Scale(desc, kAssetBodySize), desc.label);
     }
-    if (desc.kind == DuctButtonKind::ConsoleToolbar) {
+    if (desc.kind == ButtonKind::ConsoleToolbar) {
         return canvas.MeasureText(style.font, Scale(desc, kConsoleBodySize), desc.label);
     }
     return canvas.MeasureText(style.font, desc.label);
 }
 
-[[nodiscard]] auto DrawLabel(dgui::DguiCanvas& canvas, const DuctButtonDesc& desc,
-                             const ResolvedButtonStyle& style, const dgui::DguiVec2& position,
-                             dgui::DguiColor color, const dgui::DguiVec2& clipMin,
-                             const dgui::DguiVec2& clipMax) -> Result<void> {
-    if (desc.kind == DuctButtonKind::AssetToolbar) {
+[[nodiscard]] auto DrawLabel(dgui::Canvas& canvas, const ButtonDesc& desc,
+                             const ResolvedButtonStyle& style, const dgui::Vec2& position,
+                             dgui::Color color, const dgui::Vec2& clipMin,
+                             const dgui::Vec2& clipMax) -> Result<void> {
+    if (desc.kind == ButtonKind::AssetToolbar) {
         return canvas.AddText(style.font, Scale(desc, kAssetBodySize), position, color, desc.label);
     }
-    if (desc.kind == DuctButtonKind::ConsoleToolbar) {
+    if (desc.kind == ButtonKind::ConsoleToolbar) {
         return canvas.AddText(style.font, Scale(desc, kConsoleBodySize), position, color,
                               desc.label);
     }
-    if (desc.kind == DuctButtonKind::ProjectManagerMain ||
-        desc.kind == DuctButtonKind::ProjectManagerModalFooter) {
+    if (desc.kind == ButtonKind::ProjectManagerMain ||
+        desc.kind == ButtonKind::ProjectManagerModalFooter) {
         return canvas.AddTextClipped(style.font, position, color, desc.label, clipMin, clipMax);
     }
     return canvas.AddText(style.font, position, color, desc.label);
 }
 
 struct ContentPlacement {
-    dgui::DguiRect icon{};
-    dgui::DguiVec2 text{};
+    dgui::Rect icon{};
+    dgui::Vec2 text{};
 };
 
-[[nodiscard]] auto PlaceProjectManagerContent(const DuctButtonDesc& desc,
-                                              const dgui::DguiVec2& labelSize)
+[[nodiscard]] auto PlaceProjectManagerContent(const ButtonDesc& desc,
+                                              const dgui::Vec2& labelSize)
     -> Result<ContentPlacement> {
     ContentPlacement placed{};
     const float width = desc.rect.Width();
@@ -520,7 +520,7 @@ struct ContentPlacement {
     float textX = desc.rect.min.x + (width - labelSize.x) * 0.5F;
     if (HasIcon(desc)) {
         const float contentWidth = iconSize + gap + labelSize.x;
-        const bool useColumns = desc.contentLayout == DuctButtonContentLayout::ActionColumns &&
+        const bool useColumns = desc.contentLayout == ButtonContentLayout::ActionColumns &&
                                 width >= Scale(desc, kProjectManagerMinActionWidth);
         if (useColumns) {
             const float columnIconX = width * kProjectManagerIconColumnRatio;
@@ -541,36 +541,36 @@ struct ContentPlacement {
                        .max = {.x = iconX + iconSize, .y = iconY + iconSize}};
     }
     const bool shiftText =
-        !HasIcon(desc) && (desc.kind == DuctButtonKind::ProjectManagerModalFooter ||
-                           desc.semantics.role == DuctActionRole::Utility);
+        !HasIcon(desc) && (desc.kind == ButtonKind::ProjectManagerModalFooter ||
+                           desc.semantics.role == ActionRole::Utility);
     placed.text = {.x = textX,
                    .y = desc.rect.min.y + (height - labelSize.y) * 0.5F -
                         (shiftText ? Scale(desc, 1.0F) : 0.0F)};
     return Result<ContentPlacement>::Ok(placed);
 }
 
-[[nodiscard]] auto PlaceContent(const DuctButtonDesc& desc, const dgui::DguiVec2& labelSize,
+[[nodiscard]] auto PlaceContent(const ButtonDesc& desc, const dgui::Vec2& labelSize,
                                 float fontSizePx) -> Result<ContentPlacement> {
-    if (desc.kind == DuctButtonKind::ProjectManagerMain ||
-        desc.kind == DuctButtonKind::ProjectManagerModalFooter) {
+    if (desc.kind == ButtonKind::ProjectManagerMain ||
+        desc.kind == ButtonKind::ProjectManagerModalFooter) {
         return PlaceProjectManagerContent(desc, labelSize);
     }
     ContentPlacement placed{};
-    if (desc.kind == DuctButtonKind::ModalClose) {
+    if (desc.kind == ButtonKind::ModalClose) {
         placed.icon = {.min = {.x = desc.rect.min.x + Scale(desc, kModalCloseIconInset),
                                .y = desc.rect.min.y + Scale(desc, kModalCloseIconInset)},
                        .max = {.x = desc.rect.max.x - Scale(desc, kModalCloseIconInset),
                                .y = desc.rect.max.y - Scale(desc, kModalCloseIconInset)}};
         return Result<ContentPlacement>::Ok(placed);
     }
-    if (desc.kind == DuctButtonKind::AssetToolbar) {
-        if (desc.presentation == DuctButtonPresentation::Text) {
+    if (desc.kind == ButtonKind::AssetToolbar) {
+        if (desc.presentation == ButtonPresentation::Text) {
             placed.text = {.x = desc.rect.min.x + (desc.rect.Width() - labelSize.x) * 0.5F,
                            .y = desc.rect.min.y + (desc.rect.Height() - labelSize.y) * 0.5F};
             return Result<ContentPlacement>::Ok(placed);
         }
-        if (desc.presentation == DuctButtonPresentation::Icon) {
-            const bool toggleIcon = desc.assetTreatment == DuctButtonAssetTreatment::Toggle;
+        if (desc.presentation == ButtonPresentation::Icon) {
+            const bool toggleIcon = desc.assetTreatment == ButtonAssetTreatment::Toggle;
             const float iconSize = toggleIcon
                                        ? desc.rect.Width() - Scale(desc, kAssetToggleInset * 2.0F)
                                        : Scale(desc, kAssetNavIcon);
@@ -598,13 +598,13 @@ struct ContentPlacement {
         }
         return Result<ContentPlacement>::Ok(placed);
     }
-    const float textHeight = desc.kind == DuctButtonKind::WorkspaceEmpty ? fontSizePx : labelSize.y;
+    const float textHeight = desc.kind == ButtonKind::WorkspaceEmpty ? fontSizePx : labelSize.y;
     placed.text = {.x = desc.rect.min.x + (desc.rect.Width() - labelSize.x) * 0.5F,
                    .y = desc.rect.min.y + (desc.rect.Height() - textHeight) * 0.5F};
     return Result<ContentPlacement>::Ok(placed);
 }
 
-[[nodiscard]] auto DrawChrome(dgui::DguiCanvas& canvas, const DuctButtonDesc& desc,
+[[nodiscard]] auto DrawChrome(dgui::Canvas& canvas, const ButtonDesc& desc,
                               const ChromeColors& chrome) -> Result<void> {
     if (chrome.drawFill) {
         DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, chrome.fill,
@@ -616,10 +616,10 @@ struct ContentPlacement {
     }
     if (chrome.drawMarker) {
         const float y =
-            desc.rect.max.y - Scale(desc, desc.kind == DuctButtonKind::AssetToolbar ? 2.0F : 1.0F);
+            desc.rect.max.y - Scale(desc, desc.kind == ButtonKind::AssetToolbar ? 2.0F : 1.0F);
         const float snappedY = std::floor(y / desc.scale.Value()) * desc.scale.Value();
         const float inset = Scale(desc, chrome.markerInset);
-        const dgui::DguiColor marker = desc.marker != 0 ? desc.marker : chrome.foreground;
+        const dgui::Color marker = desc.marker != 0 ? desc.marker : chrome.foreground;
         DUCT_TRY(canvas.AddLine({.x = desc.rect.min.x + inset, .y = snappedY},
                                 {.x = desc.rect.max.x - inset, .y = snappedY}, marker,
                                 Scale(desc, chrome.markerThickness)));
@@ -629,18 +629,18 @@ struct ContentPlacement {
 
 } // namespace
 
-auto DuctButton(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                const DuctButtonDesc& desc) -> Result<DuctButtonResult> {
+auto Button(const dgui::Context& context, dgui::Canvas& canvas,
+                const ButtonDesc& desc) -> Result<ButtonResult> {
     DUCT_TRY(ValidateDesc(desc));
-    if (desc.kind == DuctButtonKind::WorkspaceEmpty &&
+    if (desc.kind == ButtonKind::WorkspaceEmpty &&
         (desc.rect.Width() <= 0.0F || desc.rect.Height() <= 0.0F)) {
-        return Result<DuctButtonResult>::Ok({});
+        return Result<ButtonResult>::Ok({});
     }
     DUCT_TRY_ASSIGN(const auto style, ResolveStyle(context, desc));
     DUCT_TRY_ASSIGN(
         auto hit, canvas.HitTarget({.id = desc.id, .rect = desc.rect, .disabled = desc.disabled}));
     const auto interactionState =
-        dgui::ResolveDguiButtonInteractionState(hit, desc.disabled, desc.selected);
+        dgui::ResolveButtonInteractionState(hit, desc.disabled, desc.selected);
     const ChromeColors chrome = ResolveChrome(desc, hit, style);
     DUCT_TRY(DrawChrome(canvas, desc, chrome));
     DUCT_TRY_ASSIGN(const auto labelSize, MeasureLabel(canvas, desc, style));
@@ -654,7 +654,7 @@ auto DuctButton(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
                            {.x = desc.rect.min.x + inset, .y = desc.rect.min.y},
                            {.x = desc.rect.max.x - inset, .y = desc.rect.max.y}));
     }
-    return Result<DuctButtonResult>::Ok({
+    return Result<ButtonResult>::Ok({
         .interaction = hit,
         .interactionState = interactionState,
         .clicked = !desc.disabled && hit.pressed,

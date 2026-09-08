@@ -26,7 +26,7 @@ Manager IO、document dirty state 或 native context。
 
 ## Public boundary
 
-- public headers 只消费活动 `DguiFrame` / 借用 `DguiContext`、`ui_theme` roles、Duct-owned
+- public headers 只消费活动 `Frame` / 借用 `Context`、`ui_theme` roles、Duct-owned
   desc/result 和 opaque `UiTextureHandle`；不得暴露 `UiDrawContext`、DGUI internals 或 native
   types。
 - implementation 可以依赖 `duct_dgui`，但禁止 `<imgui.h>`、native flags/id、draw list、font
@@ -40,20 +40,20 @@ Manager IO、document dirty state 或 native context。
 
 | 语义 | 责任 |
 | --- | --- |
-| `DuctButton` | canvas-rect action button；按目录区域 kind 分皮 |
+| `Button` | canvas-rect action button；按目录区域 kind 分皮 |
 | `DuctCheckbox` | canvas-rect Checkbox 视觉核心；投影 checked / unchecked / indeterminate，不拥有产品值或行命中 |
-| `DuctRow` / `DuctCard` | canvas-rect selectable chrome；PM Project/Template 使用目录登记的区域 recipe，surface 保留领域内容与选择状态 |
-| `DuctFeedbackBanner` | §2.1 canvas-rect 的 Editor UI 帧恢复诊断 recipe；只拥有纯显示 Banner 内部视觉 |
-| `DuctPanelHeader` / `DuctStructuredModal` | canvas PanelHeader 与 structured modal shell |
-| `DuctToolbar` | editor toolbar composition |
-| `DuctWindowChromeButtonStrip` / `DuctWindowChromeButton` | window chrome geometry 与本帧交互；按 ProjectManager / MainWindow / ToolWindow 分区复用 canvas recipe，并显式接收产品级 interaction enabled 状态 |
-| `DuctWindowChrome` / `DuctToolWindowChrome` | 以显式 canvas rect 组合标题条和窗口控制；Tool Window 使用 `28` 高紧凑 Chrome，只返回 Maximize/Restore/Close；不拥有 topology、产品标题来源或平台窗口行为 |
-| `DuctSelect` / `DuctTab` / `DuctSearchField` / `DuctPanelHeader` / `DuctButton` / `DuctCheckbox` / `DuctCommandMenu` | 标准 Select / 普通 Tab / 普通 SearchField / 普通 PanelHeader / 动作按钮 / Checkbox / 命令菜单 的 canvas-rect recipe |
-| `DuctToolRail` | 无状态工具轨；显式 item id/style/scale，返回 activated/hovered/auxiliary intent |
-| `DuctWorkspaceTabStrip` | Workspace tab 特化：layout、drag、overflow；tab chrome 走 `DuctTab`；context menu 走 `DuctCommandMenu` |
-| `DuctScrollbar` | canvas-rect 非 overlay scrollbar；只拥有已登记区域的 chrome、thumb hit 与本帧 drag offset |
+| `Row` / `Card` | canvas-rect selectable chrome；PM Project/Template 使用目录登记的区域 recipe，surface 保留领域内容与选择状态 |
+| `FeedbackBanner` | §2.1 canvas-rect 的 Editor UI 帧恢复诊断 recipe；只拥有纯显示 Banner 内部视觉 |
+| `PanelHeader` / `StructuredModal` | canvas PanelHeader 与 structured modal shell |
+| `Toolbar` | editor toolbar composition |
+| `WindowChromeButtonStrip` / `WindowChromeButton` | window chrome geometry 与本帧交互；按 ProjectManager / MainWindow / ToolWindow 分区复用 canvas recipe，并显式接收产品级 interaction enabled 状态 |
+| `WindowChrome` / `ToolWindowChrome` | 以显式 canvas rect 组合标题条和窗口控制；Tool Window 使用 `28` 高紧凑 Chrome，只返回 Maximize/Restore/Close；不拥有 topology、产品标题来源或平台窗口行为 |
+| `Select` / `Tab` / `SearchField` / `PanelHeader` / `Button` / `DuctCheckbox` / `CommandMenu` | 标准 Select / 普通 Tab / 普通 SearchField / 普通 PanelHeader / 动作按钮 / Checkbox / 命令菜单 的 canvas-rect recipe |
+| `ToolRail` | 无状态工具轨；显式 item id/style/scale，返回 activated/hovered/auxiliary intent |
+| `WorkspaceTabStrip` | Workspace tab 特化：layout、drag、overflow；tab chrome 走 `Tab`；context menu 走 `CommandMenu` |
+| `Scrollbar` | canvas-rect 非 overlay scrollbar；只拥有已登记区域的 chrome、thumb hit 与本帧 drag offset |
 | `DuctCompactDivider` | 仅用于短小工具组的 recessed 色带分隔，不承担 panel 边界 |
-| `EditorGizmo` / `EditorViewGizmo` | Duct-owned transform/result adapter；绘制必须传入 Viewport pane 的 `DguiCanvas`；native gizmo 实现由 DGUI private seam 承担 |
+| `Gizmo` / `ViewGizmo` | Duct-owned transform/result adapter；绘制必须传入 Viewport pane 的 `Canvas`；native gizmo 实现由 DGUI private seam 承担 |
 
 旧 `editor_ui`、旧 gallery、旧 direct native control path 已移除，
 不得通过兼容 wrapper 重新暴露。
@@ -65,12 +65,12 @@ surface/app 负责 state transition 与 IO；DGUI 负责 native boundary；theme
 这三个边界使开发 fixture 可以直接复用 widget/DGUI contract，而不让 editor-app 绕过 semantic
 layer；fixture 不拥有 palette，也不定义产品视觉。
 
-`DuctToolRail` 的 selected state、快捷键优先级和 Context Deck 开关都由产品 surface 拥有；
+`ToolRail` 的 selected state、快捷键优先级和 Context Deck 开关都由产品 surface 拥有；
 widget 只校验稳定 item id、计算确定几何、绘制当前帧并返回 intent。Inspector 的深层四向
-relief 不属于通用 widget 风格，继续限制在 Inspector section。`DuctScrollbar` 同样不拥有
+relief 不属于通用 widget 风格，继续限制在 Inspector section。`Scrollbar` 同样不拥有
 overflow、gutter reservation、wheel、逻辑单位换算或 typed intent；这些继续属于调用 surface。
 
-UL-10 已将 `DuctScrollbar` 接入 Hierarchy 与 Asset Browser 的真实 surface 路径，并保留 Console
+UL-10 已将 `Scrollbar` 接入 Hierarchy 与 Asset Browser 的真实 surface 路径，并保留 Console
 此前已成立的 Work Tray kind 消费。`Hierarchy` 与 `AssetBrowser` 是独立的 public region kind，
 即使 Asset Browser 与 Work Tray 共享同一 gutter recipe，也不借 Work Tray 名义消费。Output Log
 不属于 UL-10，仍保留在 Work Tray / UL-11 边界内。三个 surface 的 model、projection、scroll state、

@@ -7,7 +7,7 @@ class ImGuiBackend;
 }
 
 namespace duct::dgui {
-class DguiFrame;
+class Frame;
 }
 
 namespace duct::ui_runtime {
@@ -48,7 +48,7 @@ class UiSemanticFrameToken final {
 
     std::uint64_t serial_ = 0;
 
-    friend class dgui::DguiFrame;
+    friend class dgui::Frame;
 };
 
 } // namespace duct::ui_runtime

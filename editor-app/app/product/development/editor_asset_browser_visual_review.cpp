@@ -21,29 +21,29 @@ constexpr std::size_t kReviewNestedAssetCount = 4;
 constexpr std::size_t kMaximumSearchLength = 1024;
 constexpr std::string_view kReviewRootFolderId = "content:/";
 
-[[nodiscard]] auto IsValidFilter(EditorAssetBrowserFilter value) noexcept -> bool {
+[[nodiscard]] auto IsValidFilter(AssetBrowserFilter value) noexcept -> bool {
     return static_cast<std::uint8_t>(value) <=
-           static_cast<std::uint8_t>(EditorAssetBrowserFilter::Texture);
+           static_cast<std::uint8_t>(AssetBrowserFilter::Texture);
 }
 
-[[nodiscard]] auto IsValidSort(EditorAssetBrowserSort value) noexcept -> bool {
+[[nodiscard]] auto IsValidSort(AssetBrowserSort value) noexcept -> bool {
     return static_cast<std::uint8_t>(value) <=
-           static_cast<std::uint8_t>(EditorAssetBrowserSort::Type);
+           static_cast<std::uint8_t>(AssetBrowserSort::Type);
 }
 
-[[nodiscard]] auto IsValidView(EditorAssetBrowserViewMode value) noexcept -> bool {
+[[nodiscard]] auto IsValidView(AssetBrowserViewMode value) noexcept -> bool {
     return static_cast<std::uint8_t>(value) <=
-           static_cast<std::uint8_t>(EditorAssetBrowserViewMode::List);
+           static_cast<std::uint8_t>(AssetBrowserViewMode::List);
 }
 
-[[nodiscard]] auto IsValidThumbnail(EditorAssetBrowserThumbnailSize value) noexcept -> bool {
+[[nodiscard]] auto IsValidThumbnail(AssetBrowserThumbnailSize value) noexcept -> bool {
     return static_cast<std::uint8_t>(value) <=
-           static_cast<std::uint8_t>(EditorAssetBrowserThumbnailSize::Large);
+           static_cast<std::uint8_t>(AssetBrowserThumbnailSize::Large);
 }
 
-[[nodiscard]] auto IsValidMenu(EditorAssetBrowserMenu value) noexcept -> bool {
+[[nodiscard]] auto IsValidMenu(AssetBrowserMenu value) noexcept -> bool {
     return static_cast<std::uint8_t>(value) <=
-           static_cast<std::uint8_t>(EditorAssetBrowserMenu::Filter);
+           static_cast<std::uint8_t>(AssetBrowserMenu::Filter);
 }
 
 [[nodiscard]] auto InvalidIntent(std::string message) -> Result<void> {
@@ -52,12 +52,12 @@ constexpr std::string_view kReviewRootFolderId = "content:/";
 
 } // namespace
 
-auto EditorAssetBrowserVisualReview::Create() -> Result<EditorAssetBrowserVisualReview> {
-    EditorAssetBrowserVisualReview review;
+auto AssetBrowserVisualReview::Create() -> Result<AssetBrowserVisualReview> {
+    AssetBrowserVisualReview review;
     review.folderStorage_.reserve(kReviewFolderCount + 1);
     review.folderStorage_.push_back({.stableId = std::string(kReviewRootFolderId),
                                      .label = "Review Content",
-                                     .parentIndex = kEditorAssetBrowserNoFolder,
+                                     .parentIndex = kAssetBrowserNoFolder,
                                      .depth = 0,
                                      .expandable = true});
     for (std::size_t index = 0; index < kReviewFolderCount; ++index) {
@@ -81,7 +81,7 @@ auto EditorAssetBrowserVisualReview::Create() -> Result<EditorAssetBrowserVisual
                                         .size = "1 MB",
                                         .modified = "Visual Review",
                                         .icon = ui_theme::EditorIconRole::EditorMesh,
-                                        .preview = EditorAssetBrowserPreviewKind::Mesh});
+                                        .preview = AssetBrowserPreviewKind::Mesh});
     }
     for (std::size_t folder = 0; folder < kReviewFolderCount; ++folder) {
         const auto folderNumber = std::to_string(folder + 1);
@@ -97,34 +97,34 @@ auto EditorAssetBrowserVisualReview::Create() -> Result<EditorAssetBrowserVisual
                  .size = "256 KB",
                  .modified = "Visual Review",
                  .icon = ui_theme::EditorIconRole::EditorMaterialTool,
-                 .preview = EditorAssetBrowserPreviewKind::Material});
+                 .preview = AssetBrowserPreviewKind::Material});
         }
     }
 
     review.state_.currentFolderId = std::string(kReviewRootFolderId);
     review.state_.history = {review.state_.currentFolderId};
     review.state_.historyIndex = 0;
-    review.state_.viewMode = EditorAssetBrowserViewMode::List;
-    review.state_.thumbnailSize = EditorAssetBrowserThumbnailSize::Medium;
+    review.state_.viewMode = AssetBrowserViewMode::List;
+    review.state_.thumbnailSize = AssetBrowserThumbnailSize::Medium;
     review.state_.surface = {.preferredSourcesWidth = 232.0F,
                              .sourceScroll = 0.0F,
                              .contentScroll = 0.0F,
                              .sourcesOpen = true,
-                             .openMenu = EditorAssetBrowserMenu::None};
+                             .openMenu = AssetBrowserMenu::None};
     review.RebuildModel();
-    DUCT_TRY(ValidateEditorAssetBrowserModel(review.model_));
-    return Result<EditorAssetBrowserVisualReview>::Ok(std::move(review));
+    DUCT_TRY(ValidateAssetBrowserModel(review.model_));
+    return Result<AssetBrowserVisualReview>::Ok(std::move(review));
 }
 
-EditorAssetBrowserVisualReview::EditorAssetBrowserVisualReview(
-    const EditorAssetBrowserVisualReview& other)
+AssetBrowserVisualReview::AssetBrowserVisualReview(
+    const AssetBrowserVisualReview& other)
     : state_(other.state_), folderStorage_(other.folderStorage_),
       assetStorage_(other.assetStorage_) {
     RebuildModel();
 }
 
-auto EditorAssetBrowserVisualReview::operator=(const EditorAssetBrowserVisualReview& other)
-    -> EditorAssetBrowserVisualReview& {
+auto AssetBrowserVisualReview::operator=(const AssetBrowserVisualReview& other)
+    -> AssetBrowserVisualReview& {
     if (this != &other) {
         state_ = other.state_;
         folderStorage_ = other.folderStorage_;
@@ -134,15 +134,15 @@ auto EditorAssetBrowserVisualReview::operator=(const EditorAssetBrowserVisualRev
     return *this;
 }
 
-EditorAssetBrowserVisualReview::EditorAssetBrowserVisualReview(
-    EditorAssetBrowserVisualReview&& other) noexcept
+AssetBrowserVisualReview::AssetBrowserVisualReview(
+    AssetBrowserVisualReview&& other) noexcept
     : state_(std::move(other.state_)), folderStorage_(std::move(other.folderStorage_)),
       assetStorage_(std::move(other.assetStorage_)) {
     RebuildModel();
 }
 
-auto EditorAssetBrowserVisualReview::operator=(EditorAssetBrowserVisualReview&& other) noexcept
-    -> EditorAssetBrowserVisualReview& {
+auto AssetBrowserVisualReview::operator=(AssetBrowserVisualReview&& other) noexcept
+    -> AssetBrowserVisualReview& {
     if (this != &other) {
         state_ = std::move(other.state_);
         folderStorage_ = std::move(other.folderStorage_);
@@ -152,16 +152,16 @@ auto EditorAssetBrowserVisualReview::operator=(EditorAssetBrowserVisualReview&& 
     return *this;
 }
 
-auto EditorAssetBrowserVisualReview::Model() const noexcept -> const EditorAssetBrowserModel& {
+auto AssetBrowserVisualReview::Model() const noexcept -> const AssetBrowserModel& {
     return model_;
 }
 
-auto EditorAssetBrowserVisualReview::UiState() const noexcept -> const EditorAssetBrowserUiState& {
+auto AssetBrowserVisualReview::UiState() const noexcept -> const AssetBrowserUiState& {
     return state_.surface;
 }
 
-auto EditorAssetBrowserVisualReview::Capabilities() const noexcept
-    -> EditorAssetBrowserCapabilities {
+auto AssetBrowserVisualReview::Capabilities() const noexcept
+    -> AssetBrowserCapabilities {
     return {.importAssets = false,
             .createFolder = false,
             .createMaterial = false,
@@ -170,48 +170,48 @@ auto EditorAssetBrowserVisualReview::Capabilities() const noexcept
             .completeFolderRename = false};
 }
 
-auto EditorAssetBrowserVisualReview::HasFolder(std::string_view stableId) const noexcept -> bool {
+auto AssetBrowserVisualReview::HasFolder(std::string_view stableId) const noexcept -> bool {
     return std::ranges::any_of(
         folderStorage_, [stableId](const auto& folder) { return folder.stableId == stableId; });
 }
 
-auto EditorAssetBrowserVisualReview::FolderExpandable(std::string_view stableId) const noexcept
+auto AssetBrowserVisualReview::FolderExpandable(std::string_view stableId) const noexcept
     -> bool {
     const auto found = std::ranges::find(folderStorage_, stableId, &FolderRecord::stableId);
     return found != folderStorage_.end() && found->expandable;
 }
 
-auto EditorAssetBrowserVisualReview::HasCurrentFolderAsset(std::string_view stableId) const noexcept
+auto AssetBrowserVisualReview::HasCurrentFolderAsset(std::string_view stableId) const noexcept
     -> bool {
     return std::ranges::any_of(assetStorage_, [&](const auto& asset) {
         return asset.stableId == stableId &&
                (asset.parentFolderId == state_.currentFolderId ||
                 asset.parentFolderId.starts_with(state_.currentFolderId ==
-                                                         kEditorProjectContentRootId
-                                                     ? std::string(kEditorProjectContentRootId)
+                                                         kProjectContentRootId
+                                                     ? std::string(kProjectContentRootId)
                                                      : state_.currentFolderId + "/"));
     });
 }
 
-auto EditorAssetBrowserVisualReview::Apply(std::span<const EditorAssetBrowserIntent> intents)
+auto AssetBrowserVisualReview::Apply(std::span<const AssetBrowserIntent> intents)
     -> Result<void> {
     auto next = *this;
     for (const auto& intent : intents) {
         DUCT_TRY(next.ApplyOne(intent));
     }
     next.RebuildModel();
-    DUCT_TRY(ValidateEditorAssetBrowserModel(next.model_));
+    DUCT_TRY(ValidateAssetBrowserModel(next.model_));
     *this = std::move(next);
     return Result<void>::Ok();
 }
 
-auto EditorAssetBrowserVisualReview::ApplyOne(const EditorAssetBrowserIntent& intent)
+auto AssetBrowserVisualReview::ApplyOne(const AssetBrowserIntent& intent)
     -> Result<void> {
     return std::visit(
         [this](const auto& value) -> Result<void> {
             using Intent = std::decay_t<decltype(value)>;
             auto outcome = Result<void>::Ok();
-            if constexpr (std::is_same_v<Intent, EditorNavigateAssetBrowserBackIntent>) {
+            if constexpr (std::is_same_v<Intent, NavigateAssetBrowserBackIntent>) {
                 if (state_.historyIndex == 0) {
                     return Result<void>::Err(ErrorCode::InvalidState,
                                              "Asset Browser visual review cannot navigate back",
@@ -222,7 +222,7 @@ auto EditorAssetBrowserVisualReview::ApplyOne(const EditorAssetBrowserIntent& in
                 state_.selectedAssetId.clear();
                 state_.selectedFolderId = state_.currentFolderId;
                 state_.surface.contentScroll = 0.0F;
-            } else if constexpr (std::is_same_v<Intent, EditorNavigateAssetBrowserForwardIntent>) {
+            } else if constexpr (std::is_same_v<Intent, NavigateAssetBrowserForwardIntent>) {
                 if (state_.historyIndex + 1 >= state_.history.size()) {
                     return Result<void>::Err(ErrorCode::InvalidState,
                                              "Asset Browser visual review cannot navigate forward",
@@ -233,7 +233,7 @@ auto EditorAssetBrowserVisualReview::ApplyOne(const EditorAssetBrowserIntent& in
                 state_.selectedAssetId.clear();
                 state_.selectedFolderId = state_.currentFolderId;
                 state_.surface.contentScroll = 0.0F;
-            } else if constexpr (std::is_same_v<Intent, EditorNavigateAssetBrowserFolderIntent>) {
+            } else if constexpr (std::is_same_v<Intent, NavigateAssetBrowserFolderIntent>) {
                 if (!HasFolder(value.stableId)) {
                     return Result<void>::Err(ErrorCode::FileNotFound,
                                              "Asset Browser visual review folder is unknown",
@@ -245,42 +245,42 @@ auto EditorAssetBrowserVisualReview::ApplyOne(const EditorAssetBrowserIntent& in
                     ++state_.historyIndex;
                     state_.currentFolderId = value.stableId;
                     state_.surface.contentScroll = 0.0F;
-                    state_.surface.openMenu = EditorAssetBrowserMenu::None;
+                    state_.surface.openMenu = AssetBrowserMenu::None;
                 }
                 state_.selectedAssetId.clear();
                 state_.selectedFolderId = state_.currentFolderId;
-            } else if constexpr (std::is_same_v<Intent, EditorSetAssetBrowserSearchIntent>) {
+            } else if constexpr (std::is_same_v<Intent, SetAssetBrowserSearchIntent>) {
                 if (value.search.size() > kMaximumSearchLength) {
                     return InvalidIntent("Asset Browser visual review search is too long");
                 }
                 state_.search = value.search;
                 state_.surface.contentScroll = 0.0F;
-            } else if constexpr (std::is_same_v<Intent, EditorSetAssetBrowserFilterIntent>) {
+            } else if constexpr (std::is_same_v<Intent, SetAssetBrowserFilterIntent>) {
                 if (!IsValidFilter(value.filter)) {
                     return InvalidIntent("Asset Browser visual review filter is invalid");
                 }
                 state_.filter = value.filter;
                 state_.surface.contentScroll = 0.0F;
-            } else if constexpr (std::is_same_v<Intent, EditorSetAssetBrowserSortIntent>) {
+            } else if constexpr (std::is_same_v<Intent, SetAssetBrowserSortIntent>) {
                 if (!IsValidSort(value.sort)) {
                     return InvalidIntent("Asset Browser visual review sort is invalid");
                 }
                 state_.sort = value.sort;
-            } else if constexpr (std::is_same_v<Intent, EditorSetAssetBrowserViewModeIntent>) {
+            } else if constexpr (std::is_same_v<Intent, SetAssetBrowserViewModeIntent>) {
                 if (!IsValidView(value.viewMode)) {
                     return InvalidIntent("Asset Browser visual review view is invalid");
                 }
                 state_.viewMode = value.viewMode;
                 state_.surface.contentScroll = 0.0F;
-            } else if constexpr (std::is_same_v<Intent, EditorSetAssetBrowserThumbnailSizeIntent>) {
+            } else if constexpr (std::is_same_v<Intent, SetAssetBrowserThumbnailSizeIntent>) {
                 if (!IsValidThumbnail(value.thumbnailSize)) {
                     return InvalidIntent("Asset Browser visual review thumbnail size is invalid");
                 }
                 state_.thumbnailSize = value.thumbnailSize;
-            } else if constexpr (std::is_same_v<Intent, EditorSetAssetBrowserSourcesOpenIntent>) {
+            } else if constexpr (std::is_same_v<Intent, SetAssetBrowserSourcesOpenIntent>) {
                 state_.surface.sourcesOpen = value.open;
             } else if constexpr (std::is_same_v<Intent,
-                                                EditorSetAssetBrowserFolderExpandedIntent>) {
+                                                SetAssetBrowserFolderExpandedIntent>) {
                 if (!FolderExpandable(value.stableId)) {
                     return Result<void>::Err(
                         ErrorCode::InvalidState,
@@ -292,7 +292,7 @@ auto EditorAssetBrowserVisualReview::ApplyOne(const EditorAssetBrowserIntent& in
                 } else {
                     state_.collapsedFolderIds.insert(value.stableId);
                 }
-            } else if constexpr (std::is_same_v<Intent, EditorSetAssetBrowserAssetExpandedIntent>) {
+            } else if constexpr (std::is_same_v<Intent, SetAssetBrowserAssetExpandedIntent>) {
                 if (!value.stableId.empty() && !HasCurrentFolderAsset(value.stableId)) {
                     return Result<void>::Err(
                         ErrorCode::AssetNotFound,
@@ -304,7 +304,7 @@ auto EditorAssetBrowserVisualReview::ApplyOne(const EditorAssetBrowserIntent& in
                 } else {
                     state_.expandedAssetIds.erase(value.stableId);
                 }
-            } else if constexpr (std::is_same_v<Intent, EditorSelectAssetBrowserAssetIntent>) {
+            } else if constexpr (std::is_same_v<Intent, SelectAssetBrowserAssetIntent>) {
                 if (!value.stableId.empty() && !HasCurrentFolderAsset(value.stableId)) {
                     return Result<void>::Err(
                         ErrorCode::AssetNotFound,
@@ -313,7 +313,7 @@ auto EditorAssetBrowserVisualReview::ApplyOne(const EditorAssetBrowserIntent& in
                 }
                 state_.selectedAssetId = value.stableId;
                 state_.selectedFolderId.clear();
-            } else if constexpr (std::is_same_v<Intent, EditorSelectAssetBrowserFolderIntent>) {
+            } else if constexpr (std::is_same_v<Intent, SelectAssetBrowserFolderIntent>) {
                 if (!HasFolder(value.stableId)) {
                     return Result<void>::Err(
                         ErrorCode::FileNotFound,
@@ -322,35 +322,35 @@ auto EditorAssetBrowserVisualReview::ApplyOne(const EditorAssetBrowserIntent& in
                 }
                 state_.selectedFolderId = value.stableId;
                 state_.selectedAssetId.clear();
-            } else if constexpr (std::is_same_v<Intent, EditorNewAssetBrowserFolderIntent> ||
-                                 std::is_same_v<Intent, EditorBeginAssetBrowserFolderRenameIntent> ||
+            } else if constexpr (std::is_same_v<Intent, NewAssetBrowserFolderIntent> ||
+                                 std::is_same_v<Intent, BeginAssetBrowserFolderRenameIntent> ||
                                  std::is_same_v<Intent,
-                                                EditorSetAssetBrowserFolderRenameDraftIntent> ||
-                                 std::is_same_v<Intent, EditorCommitAssetBrowserFolderRenameIntent> ||
-                                 std::is_same_v<Intent, EditorCancelAssetBrowserFolderRenameIntent> ||
-                                 std::is_same_v<Intent, EditorTrashAssetBrowserFolderIntent>) {
+                                                SetAssetBrowserFolderRenameDraftIntent> ||
+                                 std::is_same_v<Intent, CommitAssetBrowserFolderRenameIntent> ||
+                                 std::is_same_v<Intent, CancelAssetBrowserFolderRenameIntent> ||
+                                 std::is_same_v<Intent, TrashAssetBrowserFolderIntent>) {
                 outcome = InvalidIntent("Asset Browser visual review rejects folder edit actions");
-            } else if constexpr (std::is_same_v<Intent, EditorSetAssetBrowserSourceScrollIntent>) {
+            } else if constexpr (std::is_same_v<Intent, SetAssetBrowserSourceScrollIntent>) {
                 if (!std::isfinite(value.offset) || value.offset < 0.0F) {
                     return InvalidIntent("Asset Browser visual review source scroll is invalid");
                 }
                 state_.surface.sourceScroll = value.offset;
-            } else if constexpr (std::is_same_v<Intent, EditorSetAssetBrowserContentScrollIntent>) {
+            } else if constexpr (std::is_same_v<Intent, SetAssetBrowserContentScrollIntent>) {
                 if (!std::isfinite(value.offset) || value.offset < 0.0F) {
                     return InvalidIntent("Asset Browser visual review content scroll is invalid");
                 }
                 state_.surface.contentScroll = value.offset;
-            } else if constexpr (std::is_same_v<Intent, EditorSetAssetBrowserSourcesWidthIntent>) {
+            } else if constexpr (std::is_same_v<Intent, SetAssetBrowserSourcesWidthIntent>) {
                 if (!std::isfinite(value.width) || value.width < 0.0F) {
                     return InvalidIntent("Asset Browser visual review sources width is invalid");
                 }
                 state_.surface.preferredSourcesWidth = value.width;
-            } else if constexpr (std::is_same_v<Intent, EditorSetAssetBrowserOpenMenuIntent>) {
+            } else if constexpr (std::is_same_v<Intent, SetAssetBrowserOpenMenuIntent>) {
                 if (!IsValidMenu(value.menu)) {
                     return InvalidIntent("Asset Browser visual review menu is invalid");
                 }
                 state_.surface.openMenu = value.menu;
-            } else if constexpr (std::is_same_v<Intent, EditorRequestAssetBrowserActionIntent>) {
+            } else if constexpr (std::is_same_v<Intent, RequestAssetBrowserActionIntent>) {
                 outcome = InvalidIntent("Asset Browser visual review rejects IO actions");
             }
             return outcome;
@@ -358,7 +358,7 @@ auto EditorAssetBrowserVisualReview::ApplyOne(const EditorAssetBrowserIntent& in
         intent);
 }
 
-void EditorAssetBrowserVisualReview::RebuildModel() {
+void AssetBrowserVisualReview::RebuildModel() {
     folders_.clear();
     folders_.reserve(folderStorage_.size());
     for (const auto& folder : folderStorage_) {
@@ -373,11 +373,11 @@ void EditorAssetBrowserVisualReview::RebuildModel() {
 
     assets_.clear();
     const auto currentRelative =
-        state_.currentFolderId == kEditorProjectContentRootId
+        state_.currentFolderId == kProjectContentRootId
             ? std::string{}
-            : std::string(state_.currentFolderId.substr(kEditorProjectContentRootId.size()));
-    const std::string descendantPrefix = state_.currentFolderId == kEditorProjectContentRootId
-                                             ? std::string(kEditorProjectContentRootId)
+            : std::string(state_.currentFolderId.substr(kProjectContentRootId.size()));
+    const std::string descendantPrefix = state_.currentFolderId == kProjectContentRootId
+                                             ? std::string(kProjectContentRootId)
                                              : state_.currentFolderId + "/";
     for (auto& asset : assetStorage_) {
         const bool underCurrent = asset.parentFolderId == state_.currentFolderId ||
@@ -388,7 +388,7 @@ void EditorAssetBrowserVisualReview::RebuildModel() {
         if (asset.parentFolderId == state_.currentFolderId) {
             asset.folderRelativePath.clear();
         } else {
-            auto relative = asset.parentFolderId.substr(kEditorProjectContentRootId.size());
+            auto relative = asset.parentFolderId.substr(kProjectContentRootId.size());
             if (!currentRelative.empty() && relative.starts_with(currentRelative + "/")) {
                 relative = relative.substr(currentRelative.size() + 1);
             }

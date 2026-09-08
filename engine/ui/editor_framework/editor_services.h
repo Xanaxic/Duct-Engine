@@ -1,10 +1,10 @@
 #pragma once
 
-// EditorServices — borrowed-services bag passed to commands and product surfaces each
+// Services — borrowed-services bag passed to commands and product surfaces each
 // frame. Avoids a global singleton: the workbench owns the service instances and
 // hands out borrowed pointers via this struct.
 //
-// Required services are validated during EditorWorkbench initialization. Optional
+// Required services are validated during Workbench initialization. Optional
 // services stay nullable until their owning subsystem is present; callers that
 // require one must return Result Err rather than silently skipping work.
 
@@ -18,7 +18,7 @@ class UiThemeRuntimeStore;
 } // namespace duct::ui_theme
 
 namespace duct::dgui {
-class DguiFrame;
+class Frame;
 } // namespace duct::dgui
 
 namespace duct::platform {
@@ -27,35 +27,35 @@ class Window;
 
 namespace duct::editor_framework {
 
-class EditorReflectionContext;
+class ReflectionContext;
 struct EditContext;
-class EditorDocumentRegistry;
+class DocumentRegistry;
 
 } // namespace duct::editor_framework
 
 namespace duct::editor {
-class EditorToolManager;
+class ToolManager;
 } // namespace duct::editor
 
-// EditorInputSystem lives in editor_framework (not duct::editor) per spec §5.1.
+// InputSystem lives in editor_framework (not duct::editor) per spec §5.1.
 // Forward-declared here; the full definition is in editor_input_system.h.
 
 namespace duct::editor_framework {
 
-class EditorInputSystem;
+class InputSystem;
 
-struct EditorServices {
+struct Services {
     // Required at runtime.
-    dgui::DguiFrame* dguiFrame = nullptr;
+    dgui::Frame* dguiFrame = nullptr;
     ui_theme::UiThemeRuntimeStore* theme = nullptr;
-    EditorReflectionContext* reflection = nullptr;
+    ReflectionContext* reflection = nullptr;
     EditContext* editContext = nullptr;
 
-    EditorInputSystem* input = nullptr;
-    duct::editor::EditorToolManager* tools = nullptr;
+    InputSystem* input = nullptr;
+    duct::editor::ToolManager* tools = nullptr;
     std::string_view activeToolName{};
-    EditorDocumentRegistry* documents = nullptr;
-    duct::editor::EditorProjectSession* projectSession = nullptr;
+    DocumentRegistry* documents = nullptr;
+    duct::editor::ProjectSession* projectSession = nullptr;
     duct::platform::Window* ownerWindow = nullptr;
     float chromeTopInset = 0.0F;
 };

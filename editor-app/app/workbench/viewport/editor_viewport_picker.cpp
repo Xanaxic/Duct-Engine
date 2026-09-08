@@ -26,7 +26,7 @@ namespace duct::editor {
 
 namespace {
 
-[[nodiscard]] auto ContainsImagePoint(const dgui::DguiRect& rect, dgui::DguiVec2 point) noexcept
+[[nodiscard]] auto ContainsImagePoint(const dgui::Rect& rect, dgui::Vec2 point) noexcept
     -> bool {
     return std::isfinite(point.x) && std::isfinite(point.y) && std::isfinite(rect.min.x) &&
            std::isfinite(rect.min.y) && std::isfinite(rect.max.x) && std::isfinite(rect.max.y) &&
@@ -116,59 +116,59 @@ ResolveLoadedMesh(const scene::MeshRenderer& meshRenderer, resource::AssetRegist
 
 } // namespace
 
-auto ResolveEditorViewportLmbOwner(const EditorViewportLmbFacts& facts) noexcept
-    -> EditorViewportLmbOwner {
+auto ResolveViewportLmbOwner(const ViewportLmbFacts& facts) noexcept
+    -> ViewportLmbOwner {
     if (!facts.interactionEnabled) {
-        return EditorViewportLmbOwner::None;
+        return ViewportLmbOwner::None;
     }
     if (facts.gizmoUsing) {
-        return EditorViewportLmbOwner::Gizmo;
+        return ViewportLmbOwner::Gizmo;
     }
     if (facts.chromeClaimed && facts.primaryPointerPressed) {
-        return EditorViewportLmbOwner::Chrome;
+        return ViewportLmbOwner::Chrome;
     }
     if (facts.gizmoHovered) {
-        return EditorViewportLmbOwner::Gizmo;
+        return ViewportLmbOwner::Gizmo;
     }
     if (facts.navigationCaptured) {
-        return EditorViewportLmbOwner::Navigation;
+        return ViewportLmbOwner::Navigation;
     }
     if (!facts.primaryPointerPressed || !facts.pointerInImage) {
-        return EditorViewportLmbOwner::None;
+        return ViewportLmbOwner::None;
     }
     if (facts.createToolActive) {
-        return EditorViewportLmbOwner::Create;
+        return ViewportLmbOwner::Create;
     }
     if (facts.pickToolActive && facts.scenePreviewAvailable) {
-        return EditorViewportLmbOwner::Picker;
+        return ViewportLmbOwner::Picker;
     }
-    return EditorViewportLmbOwner::None;
+    return ViewportLmbOwner::None;
 }
 
-auto EditorViewportToolPicksOnClick(std::string_view toolName) noexcept -> bool {
+auto ViewportToolPicksOnClick(std::string_view toolName) noexcept -> bool {
     return toolName == "select" || toolName == "translate" || toolName == "rotate" ||
            toolName == "scale";
 }
 
-auto EditorViewportToolPlacesOnClick(std::string_view toolName) noexcept -> bool {
+auto ViewportToolPlacesOnClick(std::string_view toolName) noexcept -> bool {
     return toolName == "create";
 }
 
-auto EditorViewportPicker::Pick(const EditorViewportPickRequest& request, scene::SceneWorld& world,
+auto ViewportPicker::Pick(const ViewportPickRequest& request, scene::SceneWorld& world,
                                 resource::AssetRegistry& assets,
                                 resource::ResourceRegistry& resources)
-    -> Result<EditorViewportPickResult> {
+    -> Result<ViewportPickResult> {
     const float width = request.imageRect.Width();
     const float height = request.imageRect.Height();
     if (!std::isfinite(width) || !std::isfinite(height) || width <= 0.0F || height <= 0.0F ||
         !math::IsFinite(request.inverseViewProjection)) {
-        return Result<EditorViewportPickResult>::Err(
+        return Result<ViewportPickResult>::Err(
             ErrorCode::InvalidData,
             "Viewport pick requires a finite image rect and inverse view-projection",
             ErrorSubsystem::Editor);
     }
     if (!ContainsImagePoint(request.imageRect, request.pointerScreen)) {
-        return Result<EditorViewportPickResult>::Ok({});
+        return Result<ViewportPickResult>::Ok({});
     }
 
     const float localX = request.pointerScreen.x - request.imageRect.min.x;
@@ -177,9 +177,9 @@ auto EditorViewportPicker::Pick(const EditorViewportPickRequest& request, scene:
         const auto ray,
         math::TryBuildPickingRay(localX, localY, request.inverseViewProjection, width, height));
 
-    EditorViewportPickResult result{};
+    ViewportPickResult result{};
     float bestDistance = std::numeric_limits<float>::infinity();
-    std::optional<EditorViewportPickHit> best{};
+    std::optional<ViewportPickHit> best{};
 
     world.GetWorld().ForEachEntityWith<scene::MeshRenderer, scene::LocalToWorld>(
         [&](ecs::EntityHandle entity, const scene::MeshRenderer& meshRenderer,
@@ -260,7 +260,7 @@ auto EditorViewportPicker::Pick(const EditorViewportPickRequest& request, scene:
                 if (!best.has_value() ||
                     IsCloserWinner(worldDistance, *sceneId, bestDistance, best->entityId)) {
                     bestDistance = worldDistance;
-                    best = EditorViewportPickHit{
+                    best = ViewportPickHit{
                         .entityId = *sceneId,
                         .worldPosition = worldHit,
                         .worldDistance = worldDistance,
@@ -270,7 +270,7 @@ auto EditorViewportPicker::Pick(const EditorViewportPickRequest& request, scene:
         });
 
     result.hit = std::move(best);
-    return Result<EditorViewportPickResult>::Ok(std::move(result));
+    return Result<ViewportPickResult>::Ok(std::move(result));
 }
 
 } // namespace duct::editor

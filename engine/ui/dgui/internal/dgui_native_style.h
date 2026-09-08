@@ -9,8 +9,8 @@
 
 namespace duct::dgui {
 
-class DguiContext;
-struct DguiStyleScopeDesc;
+class Context;
+struct StyleScopeDesc;
 
 namespace detail {
 
@@ -28,24 +28,24 @@ enum class DguiNativeDockPaneChromeMode : std::uint8_t {
     Floating,
 };
 
-[[nodiscard]] auto PushNativeStylePreset(const DguiContext& context, const DguiStyleScopeDesc& desc)
+[[nodiscard]] auto PushNativeStylePreset(const Context& context, const StyleScopeDesc& desc)
     -> Result<DguiNativeStyleToken>;
-[[nodiscard]] auto PushNativeModalPopupStyle(const DguiContext& context)
+[[nodiscard]] auto PushNativeModalPopupStyle(const Context& context)
     -> Result<DguiNativeStyleToken>;
 [[nodiscard]] auto
-PushNativeDockHostStyle(const DguiContext& context,
+PushNativeDockHostStyle(const Context& context,
                         std::optional<ui_theme::UiFontBinding> fontOverride = std::nullopt,
-                        const std::optional<DguiDockSplitResizePolicy>& splitResize = std::nullopt)
+                        const std::optional<DockSplitResizePolicy>& splitResize = std::nullopt)
     -> Result<DguiNativeDockStyleToken>;
 [[nodiscard]] auto PushNativeDockPaneStyle(
-    const DguiContext& context, std::optional<ui_theme::UiFontBinding> fontOverride = std::nullopt,
+    const Context& context, std::optional<ui_theme::UiFontBinding> fontOverride = std::nullopt,
     DguiNativeDockPaneChromeMode chromeMode = DguiNativeDockPaneChromeMode::Docked)
     -> Result<DguiNativeDockStyleToken>;
 [[nodiscard]] auto PushNativeAuxiliaryHostStyle() noexcept -> DguiNativeStyleToken;
 [[nodiscard]] auto PushNativePointerPreviewStyle() noexcept -> DguiNativeStyleToken;
 [[nodiscard]] auto PushNativeWindowStyle(bool noWindowPadding, bool noWindowBorder) noexcept
     -> DguiNativeStyleToken;
-[[nodiscard]] auto PushNativeDockLeadingAccessoryStyle(const DguiContext& context,
+[[nodiscard]] auto PushNativeDockLeadingAccessoryStyle(const Context& context,
                                                        float verticalPadding)
     -> Result<DguiNativeStyleToken>;
 

@@ -30,7 +30,7 @@ Floating Tool Window
     or recursive Binary Split
 ```
 
-浮窗不是第二套 Workspace，也不是独立 Dock 系统。`EditorWorkspaceSession` 继续拥有唯一
+浮窗不是第二套 Workspace，也不是独立 Dock 系统。`WorkspaceSession` 继续拥有唯一
 Accepted State；`floatingRoots` 只是同一 `NodeArena` 中若干 Pane tree 的宿主归属。Primary 与浮窗之间、
 浮窗与浮窗之间的移动都走同一个 Pane Tab / Pane Group 手势、Candidate、Normalize、Validate 和原子提交
 路径。
@@ -40,21 +40,21 @@ Accepted State；`floatingRoots` 只是同一 `NodeArena` 中若干 Pane tree �
 ## 2. 真实产品路径
 
 ```text
-EditorWorkbench
-  owns EditorWorkspaceSession
+Workbench
+  owns WorkspaceSession
         |
         v
-EditorProductSurface
+ProductSurface
   materializes Primary + each floating root
   draws Pane trees and compact Tool Window chrome
   collects typed Dock / close / maximize intents
         |
         v
-DguiAuxiliaryHostWindowScope
+AuxiliaryHostWindowScope
   creates one managed auxiliary ImGui viewport per floating root
         |
         v
-EditorProductUiHost / ImGui backend
+ProductUiHost / ImGui backend
   owns platform viewport mapping, supplemental target and first-present reveal
         |
         v
@@ -78,14 +78,14 @@ Application / platform / RHI
 
 | 身份 | owner | 生命周期 | 是否持久化 |
 |------|-------|----------|------------|
-| Pane / Node identity | `EditorWorkspaceSession` | Workspace topology | 是 |
-| Floating root + logical rect | `EditorWorkspaceSession` | Workspace topology | 是 |
-| `EditorFloatingWindowId` | `EditorWorkspaceSession` | 当前进程的 materialization | 否，加载时重新分配 |
+| Pane / Node identity | `WorkspaceSession` | Workspace topology | 是 |
+| Floating root + logical rect | `WorkspaceSession` | Workspace topology | 是 |
+| `FloatingWindowId` | `WorkspaceSession` | 当前进程的 materialization | 否，加载时重新分配 |
 | DGUI platform viewport id | DGUI / ImGui backend | native host | 否 |
 | `platform::WindowId` | Platform / backend | native Window | 否 |
 | presentation target | RHI / Application / backend | GPU presentation | 否 |
 
-`EditorProductSurface` 只保留当前帧所需的 `FloatingToolWindowRuntime` 映射：product floating id、DGUI viewport、
+`ProductSurface` 只保留当前帧所需的 `FloatingToolWindowRuntime` 映射：product floating id、DGUI viewport、
 platform Window 和内容矩形。它不是第二份布局状态；根从 Accepted State 消失后映射随即注销并交给 backend
 退休。
 
@@ -153,7 +153,7 @@ WindowId、monitor handle 或 ImGui blob。
 
 ## 7. Native Window 与 presentation 生命周期
 
-正式 Editor 在创建 `EditorProductUiHost` 时要求 `MultiViewportPolicy::Required`。Primary Window 与 primary
+正式 Editor 在创建 `ProductUiHost` 时要求 `MultiViewportPolicy::Required`。Primary Window 与 primary
 target 由 backend 借用；每个 Floating Tool Window 的 Window、surface 和 target 由 backend 拥有。
 
 ```text
@@ -182,7 +182,7 @@ Windows owned Tool Window 使用真实 Primary Window 作为 native owner：它�
 
 点击浮窗 X 或收到该 Window 的 native close：
 
-1. 产生带 `baseRevision` 的 `EditorCloseFloatingWindowIntent`；
+1. 产生带 `baseRevision` 的 `CloseFloatingWindowIntent`；
 2. Session 原子移除完整 floating root，并把其中 Pane 写入既有 hidden/recovery 状态；
 3. runtime mapping 注销，backend 安全退休原生资源；
 4. Pane 通过 Window 菜单的既有 Show 路径逐个恢复。

@@ -33,27 +33,27 @@ template <typename T>
     return Result<T>::Err(code, std::move(message), ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto FindSemanticNode(const DguiDockTopologySnapshot& snapshot,
-                                    DguiDockSemanticNodeId id) -> const DguiDockSemanticNode* {
+[[nodiscard]] auto FindSemanticNode(const DockTopologySnapshot& snapshot,
+                                    DockSemanticNodeId id) -> const DockSemanticNode* {
     const auto found = std::find_if(snapshot.nodes.begin(), snapshot.nodes.end(),
                                     [id](const auto& node) { return node.id == id; });
     return found != snapshot.nodes.end() ? &*found : nullptr;
 }
 
-[[nodiscard]] auto FindPaneTopology(const DguiDockTopologySnapshot& snapshot, DguiDockPaneId id)
-    -> const DguiDockPaneTopology* {
+[[nodiscard]] auto FindPaneTopology(const DockTopologySnapshot& snapshot, DockPaneId id)
+    -> const DockPaneTopology* {
     const auto found = std::find_if(snapshot.panes.begin(), snapshot.panes.end(),
                                     [id](const auto& pane) { return pane.id == id; });
     return found != snapshot.panes.end() ? &*found : nullptr;
 }
 
-[[nodiscard]] auto IsSemanticLeaf(const DguiDockTopologySnapshot& snapshot,
-                                  DguiDockSemanticNodeId id) -> bool {
+[[nodiscard]] auto IsSemanticLeaf(const DockTopologySnapshot& snapshot,
+                                  DockSemanticNodeId id) -> bool {
     const auto* node = FindSemanticNode(snapshot, id);
-    return node != nullptr && std::holds_alternative<DguiDockLeafNode>(node->content);
+    return node != nullptr && std::holds_alternative<DockLeafNode>(node->content);
 }
 
-[[nodiscard]] auto ValidateNativeDockContext(const DguiContext& context) -> Result<void> {
+[[nodiscard]] auto ValidateNativeDockContext(const Context& context) -> Result<void> {
     if (!context.IsActive() || ImGui::GetCurrentContext() == nullptr) {
         return DockError<void>(ErrorCode::InvalidState,
                                "DGUI dock runtime requires an active frame context");
@@ -69,7 +69,7 @@ template <typename T>
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ValidateHostDesc(const DguiDockHostDesc& desc) -> Result<void> {
+[[nodiscard]] auto ValidateHostDesc(const DockHostDesc& desc) -> Result<void> {
     if (!desc.id.IsValid() || desc.stableId.empty() || desc.topologyRevision == 0) {
         return DockError<void>(
             ErrorCode::InvalidData,
@@ -91,15 +91,15 @@ template <typename T>
                                "DGUI dock host tab font must be a valid resolved binding");
     }
     if (desc.splitResize.has_value() &&
-        ((desc.splitResize->axis != DguiDockSplitAxis::Horizontal &&
-          desc.splitResize->axis != DguiDockSplitAxis::Vertical) ||
+        ((desc.splitResize->axis != DockSplitAxis::Horizontal &&
+          desc.splitResize->axis != DockSplitAxis::Vertical) ||
          !std::isfinite(desc.splitResize->minimumPaneExtentLogical) ||
          desc.splitResize->minimumPaneExtentLogical <= 0.0F)) {
         return DockError<void>(
             ErrorCode::InvalidData,
             "DGUI dock split resize policy requires a valid axis and positive logical floor");
     }
-    auto topology = ValidateDguiDockTopology(desc.topology);
+    auto topology = ValidateDockTopology(desc.topology);
     if (topology.IsErr()) {
         return topology;
     }
@@ -107,25 +107,25 @@ template <typename T>
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto NativeRect(const ImRect& rect) noexcept -> DguiRect {
-    return DguiRect{
+[[nodiscard]] auto NativeRect(const ImRect& rect) noexcept -> Rect {
+    return Rect{
         .min = {.x = rect.Min.x, .y = rect.Min.y},
         .max = {.x = rect.Max.x, .y = rect.Max.y},
     };
 }
 
-[[nodiscard]] constexpr auto IsValidScrollOwner(DguiDockPaneScrollOwner owner) noexcept -> bool {
-    return owner == DguiDockPaneScrollOwner::NativeWindow ||
-           owner == DguiDockPaneScrollOwner::PaneContent;
+[[nodiscard]] constexpr auto IsValidScrollOwner(DockPaneScrollOwner owner) noexcept -> bool {
+    return owner == DockPaneScrollOwner::NativeWindow ||
+           owner == DockPaneScrollOwner::PaneContent;
 }
 
-[[nodiscard]] auto NativeHostFlags(DguiDockHostCapability capabilities) noexcept
+[[nodiscard]] auto NativeHostFlags(DockHostCapability capabilities) noexcept
     -> ImGuiDockNodeFlags {
     ImGuiDockNodeFlags flags = ImGuiDockNodeFlags_None;
-    if (!HasFlag(capabilities, DguiDockHostCapability::UserSplit)) {
+    if (!HasFlag(capabilities, DockHostCapability::UserSplit)) {
         flags |= ImGuiDockNodeFlags_NoDockingSplit;
     }
-    if (!HasFlag(capabilities, DguiDockHostCapability::NativeTabExtraction)) {
+    if (!HasFlag(capabilities, DockHostCapability::NativeTabExtraction)) {
         flags |= ImGuiDockNodeFlags_NoUndocking;
     }
     return flags;
@@ -169,13 +169,13 @@ template <typename T>
 }
 
 [[nodiscard]] auto CaptureNativeRectInteraction(const ImRect& rect, const ImGuiDockNode* node,
-                                                bool disabled) noexcept -> DguiInteractionResult {
+                                                bool disabled) noexcept -> InteractionResult {
     const bool hovered =
         !disabled && PointerBelongsToNode(node) && rect.Contains(ImGui::GetIO().MousePos);
     return detail::CaptureNativePointerInteraction(hovered, disabled);
 }
 
-[[nodiscard]] auto BuildNativePaneName(const DguiDockPaneDesc& desc,
+[[nodiscard]] auto BuildNativePaneName(const DockPaneDesc& desc,
                                        float dockedHorizontalPadding = 0.0F,
                                        bool includeTitle = true) -> std::string {
     std::string name;
@@ -201,7 +201,7 @@ template <typename T>
     return name;
 }
 
-[[nodiscard]] auto DrawNativeDockTabIcon(const DguiContext& context, ImGuiWindow* window,
+[[nodiscard]] auto DrawNativeDockTabIcon(const Context& context, ImGuiWindow* window,
                                          ui_theme::EditorIconRole role, bool centered)
     -> Result<void> {
     const ui_runtime::UiDrawContext* ui = detail::DguiContextAccess::DrawContext(context);
@@ -252,10 +252,10 @@ template <typename T>
 }
 
 struct NativePaneObservation {
-    DguiDockPaneId pane;
+    DockPaneId pane;
     std::string stableWindowId;
-    std::optional<DguiDockSemanticNodeId> preferredNode;
-    std::optional<DguiDockSemanticNodeId> resolvedNode;
+    std::optional<DockSemanticNodeId> preferredNode;
+    std::optional<DockSemanticNodeId> resolvedNode;
     ImGuiWindow* window = nullptr;
     ImGuiID nativeNode = 0;
     short dockOrder = 0;
@@ -263,41 +263,41 @@ struct NativePaneObservation {
     detail::DguiNativeDockStyleToken nativeStyle{};
     bool nativeStylePushed = false;
     bool beginVisible = false;
-    DguiDockPaneScrollOwner scrollOwner = DguiDockPaneScrollOwner::NativeWindow;
-    DguiDockPaneResult result;
+    DockPaneScrollOwner scrollOwner = DockPaneScrollOwner::NativeWindow;
+    DockPaneResult result;
 };
 
 struct NativeDockDragIdentity {
-    DguiDockPaneId sourcePane{};
-    DguiDockSemanticNodeId sourceNode{};
-    std::optional<DguiDockPaneId> targetPane{};
-    std::optional<DguiDockSemanticNodeId> targetNode{};
+    DockPaneId sourcePane{};
+    DockSemanticNodeId sourceNode{};
+    std::optional<DockPaneId> targetPane{};
+    std::optional<DockSemanticNodeId> targetNode{};
 };
 
 struct NativeHostRecord {
     std::string stableId;
     ImGuiID nativeDockspace = 0;
     ImGuiWindowClass windowClass{};
-    std::optional<DguiDockHostCapability> boundCapabilities;
+    std::optional<DockHostCapability> boundCapabilities;
     std::uint64_t appliedTopologyRevision = 0;
-    DguiDockTopologySnapshot frameInput;
+    DockTopologySnapshot frameInput;
     std::optional<ui_theme::UiFontBinding> tabFont;
-    std::optional<DguiDockTopologySnapshot> lastSnapshot;
-    std::vector<DguiDockTopologyEvent> pendingEvents;
+    std::optional<DockTopologySnapshot> lastSnapshot;
+    std::vector<DockTopologyEvent> pendingEvents;
     std::vector<NativePaneObservation> framePanes;
     bool captureTopology = true;
     bool nativeTopologyAppliedThisFrame = false;
     bool nativeRematerializationPending = false;
     std::optional<NativeDockDragIdentity> nativeDragIdentity;
-    std::unordered_map<ImGuiID, DguiDockSemanticNodeId> nativeToSemantic;
-    std::unordered_map<DguiDockSemanticNodeId, ImGuiID> semanticToNative;
-    std::unordered_map<DguiDockPaneId, std::string> restoredPaneStableIds;
+    std::unordered_map<ImGuiID, DockSemanticNodeId> nativeToSemantic;
+    std::unordered_map<DockSemanticNodeId, ImGuiID> semanticToNative;
+    std::unordered_map<DockPaneId, std::string> restoredPaneStableIds;
     std::optional<detail::DguiScopedDockLayoutRestoreState> restoredLayout;
     bool restoredLayoutPending = false;
     bool restoredTopologyAwaitingFirstBegin = false;
 };
 
-[[nodiscard]] auto FindObservation(NativeHostRecord& host, DguiDockPaneId pane)
+[[nodiscard]] auto FindObservation(NativeHostRecord& host, DockPaneId pane)
     -> NativePaneObservation* {
     const auto found = std::find_if(host.framePanes.begin(), host.framePanes.end(),
                                     [pane](const auto& item) { return item.pane == pane; });
@@ -375,8 +375,8 @@ struct NativeHostRecord {
 }
 
 void PruneNativeBindings(NativeHostRecord& host,
-                         const DguiDockTopologySnapshot& topology) noexcept {
-    std::unordered_set<DguiDockSemanticNodeId> retained;
+                         const DockTopologySnapshot& topology) noexcept {
+    std::unordered_set<DockSemanticNodeId> retained;
     retained.reserve(topology.nodes.size());
     for (const auto& node : topology.nodes) {
         retained.insert(node.id);
@@ -450,7 +450,7 @@ void UpdateNativeDragIdentity(NativeHostRecord& host) noexcept {
 void ApplyRequestedActiveTabs(NativeHostRecord& host) noexcept {
     ImGuiWindow* focusWindow = nullptr;
     for (const auto& node : host.frameInput.nodes) {
-        const auto* leaf = std::get_if<DguiDockLeafNode>(&node.content);
+        const auto* leaf = std::get_if<DockLeafNode>(&node.content);
         if (leaf == nullptr || !leaf->activeTab.has_value()) {
             continue;
         }
@@ -478,7 +478,7 @@ void ApplyRequestedActiveTabs(NativeHostRecord& host) noexcept {
 }
 
 [[nodiscard]] auto BindNativeNode(NativeHostRecord& host, ImGuiID native,
-                                  DguiDockSemanticNodeId semantic) -> Result<void> {
+                                  DockSemanticNodeId semantic) -> Result<void> {
     const auto nativeFound = host.nativeToSemantic.find(native);
     if (nativeFound != host.nativeToSemantic.end() && nativeFound->second != semantic) {
         return DockError<void>(ErrorCode::AlreadyExists,
@@ -495,8 +495,8 @@ void ApplyRequestedActiveTabs(NativeHostRecord& host) noexcept {
 }
 
 [[nodiscard]] auto FindKnownSemanticNode(const NativeHostRecord& host,
-                                         DguiDockSemanticNodeId id) noexcept
-    -> const DguiDockSemanticNode* {
+                                         DockSemanticNodeId id) noexcept
+    -> const DockSemanticNode* {
     if (const auto* input = FindSemanticNode(host.frameInput, id); input != nullptr) {
         return input;
     }
@@ -504,17 +504,17 @@ void ApplyRequestedActiveTabs(NativeHostRecord& host) noexcept {
 }
 
 [[nodiscard]] auto SemanticShapeMatchesNativeNode(const NativeHostRecord& host,
-                                                  DguiDockSemanticNodeId semantic,
+                                                  DockSemanticNodeId semantic,
                                                   const ImGuiDockNode& native) noexcept -> bool {
     const auto* known = FindKnownSemanticNode(host, semantic);
     if (known == nullptr) {
         return false;
     }
-    return native.IsSplitNode() == std::holds_alternative<DguiDockSplitNode>(known->content);
+    return native.IsSplitNode() == std::holds_alternative<DockSplitNode>(known->content);
 }
 
-[[nodiscard]] auto BuildNativeNode(NativeHostRecord& host, const DguiDockTopologySnapshot& topology,
-                                   DguiDockSemanticNodeId semantic, ImGuiID native)
+[[nodiscard]] auto BuildNativeNode(NativeHostRecord& host, const DockTopologySnapshot& topology,
+                                   DockSemanticNodeId semantic, ImGuiID native)
     -> Result<void> {
     const auto* node = FindSemanticNode(topology, semantic);
     if (node == nullptr) {
@@ -526,11 +526,11 @@ void ApplyRequestedActiveTabs(NativeHostRecord& host) noexcept {
         return bound;
     }
 
-    if (const auto* split = std::get_if<DguiDockSplitNode>(&node->content)) {
+    if (const auto* split = std::get_if<DockSplitNode>(&node->content)) {
         ImGuiID firstNative = 0;
         ImGuiID secondNative = 0;
         const ImGuiDir direction =
-            split->axis == DguiDockSplitAxis::Horizontal ? ImGuiDir_Left : ImGuiDir_Up;
+            split->axis == DockSplitAxis::Horizontal ? ImGuiDir_Left : ImGuiDir_Up;
         ImGui::DockBuilderSplitNode(native, direction, split->splitRatio, &firstNative,
                                     &secondNative);
         if (firstNative == 0 || secondNative == 0) {
@@ -562,11 +562,11 @@ void ClearNativeCentralFlags(ImGuiDockNode* node) noexcept {
 }
 
 [[nodiscard]] auto ApplyPersistentCentralNode(NativeHostRecord& host,
-                                              const DguiDockTopologySnapshot& topology)
+                                              const DockTopologySnapshot& topology)
     -> Result<void> {
-    const DguiDockSemanticNode* persistent = nullptr;
+    const DockSemanticNode* persistent = nullptr;
     for (const auto& node : topology.nodes) {
-        const auto* leaf = std::get_if<DguiDockLeafNode>(&node.content);
+        const auto* leaf = std::get_if<DockLeafNode>(&node.content);
         if (leaf == nullptr || !leaf->persistent) {
             continue;
         }
@@ -594,7 +594,7 @@ void ClearNativeCentralFlags(ImGuiDockNode* node) noexcept {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ApplyNativeTopology(NativeHostRecord& host, const DguiDockHostDesc& desc)
+[[nodiscard]] auto ApplyNativeTopology(NativeHostRecord& host, const DockHostDesc& desc)
     -> Result<void> {
     ImGui::DockBuilderRemoveNode(host.nativeDockspace);
     ImGui::DockBuilderAddNode(host.nativeDockspace,
@@ -650,8 +650,8 @@ void NormalizeNativeLeafTabBars(ImGuiDockNode* node) noexcept {
     return node != nullptr && node->ID == nativeDockspace;
 }
 
-[[nodiscard]] auto CapturePaneResult(ImGuiWindow* window, DguiDockPaneScrollOwner scrollOwner,
-                                     ImGuiID nativeDockspace) noexcept -> DguiDockPaneResult {
+[[nodiscard]] auto CapturePaneResult(ImGuiWindow* window, DockPaneScrollOwner scrollOwner,
+                                     ImGuiID nativeDockspace) noexcept -> DockPaneResult {
     if (window == nullptr) {
         return {};
     }
@@ -661,8 +661,8 @@ void NormalizeNativeLeafTabBars(ImGuiDockNode* node) noexcept {
         nativeDockNode && NativeNodeBelongsToHost(window->DockNode, nativeDockspace);
     const bool selected = !nativeDockNode || window->DockNode->VisibleWindow == window;
     const bool visible = !window->Hidden && !window->Collapsed && selected;
-    DguiRect contentRect = NativeRect(
-        scrollOwner == DguiDockPaneScrollOwner::PaneContent ? window->InnerRect : window->WorkRect);
+    Rect contentRect = NativeRect(
+        scrollOwner == DockPaneScrollOwner::PaneContent ? window->InnerRect : window->WorkRect);
     const bool finiteRect = IsFiniteRect(contentRect);
     if (!finiteRect) {
         contentRect = {};
@@ -675,11 +675,11 @@ void NormalizeNativeLeafTabBars(ImGuiDockNode* node) noexcept {
     const float dpiScale = validViewport ? window->Viewport->DpiScale : 0.0F;
     const bool validDpi = std::isfinite(dpiScale) && dpiScale > 0.0F;
     const bool finitePaneExtent = std::isfinite(window->Size.x) && std::isfinite(window->Size.y);
-    const auto presentation = !visible ? DguiDockPanePresentationState::Hidden
+    const auto presentation = !visible ? DockPanePresentationState::Hidden
                               : validViewport && validDpi && finitePaneExtent
-                                  ? DguiDockPanePresentationState::Ready
-                                  : DguiDockPanePresentationState::Transitioning;
-    return DguiDockPaneResult{
+                                  ? DockPanePresentationState::Ready
+                                  : DockPanePresentationState::Transitioning;
+    return DockPaneResult{
         .presentation = presentation,
         .visible = visible,
         .focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows),
@@ -691,19 +691,19 @@ void NormalizeNativeLeafTabBars(ImGuiDockNode* node) noexcept {
         .closeRequested = false,
         .contentRect = contentRect,
         .platformViewport =
-            validViewport ? DguiPlatformViewportId{window->Viewport->ID} : DguiPlatformViewportId{},
+            validViewport ? PlatformViewportId{window->Viewport->ID} : PlatformViewportId{},
         .dpiScale = validDpi ? dpiScale : 0.0F,
     };
 }
 
 } // namespace
 
-struct DguiDockRuntime::Impl {
+struct DockRuntime::Impl {
     ImGuiContext* nativeContext = nullptr;
-    std::unordered_map<DguiDockHostId, NativeHostRecord> hosts;
-    std::optional<DguiDockHostId> activeHost;
-    std::optional<DguiDockPaneId> activePane;
-    const DguiContext* activeContext = nullptr;
+    std::unordered_map<DockHostId, NativeHostRecord> hosts;
+    std::optional<DockHostId> activeHost;
+    std::optional<DockPaneId> activePane;
+    const Context* activeContext = nullptr;
     std::uint64_t activeHostFrameSerial = 0;
     std::uint64_t activeHostScopeId = 0;
     std::uint64_t activePaneScopeId = 0;
@@ -718,29 +718,29 @@ struct DguiDockRuntime::Impl {
     }
 
     [[nodiscard]] auto AllocateSemanticNode(NativeHostRecord& host)
-        -> Result<DguiDockSemanticNodeId> {
+        -> Result<DockSemanticNodeId> {
         for (;;) {
             const std::uint64_t value = nextDynamicSemanticNode++;
             if (value == 0) {
-                return DockError<DguiDockSemanticNodeId>(
+                return DockError<DockSemanticNodeId>(
                     ErrorCode::PoolExhausted,
                     "DGUI dock semantic node identity space has been exhausted");
             }
-            const DguiDockSemanticNodeId id{value};
+            const DockSemanticNodeId id{value};
             if (host.semanticToNative.contains(id) ||
                 FindSemanticNode(host.frameInput, id) != nullptr) {
                 continue;
             }
-            return Result<DguiDockSemanticNodeId>::Ok(id);
+            return Result<DockSemanticNodeId>::Ok(id);
         }
     }
 
     [[nodiscard]] auto
     ResolveNativeSemantic(NativeHostRecord& host,
-                          const std::unordered_map<ImGuiID, DguiDockSemanticNodeId>& bindingHints,
-                          ImGuiDockNode* node, bool root) -> Result<DguiDockSemanticNodeId> {
-        std::optional<DguiDockSemanticNodeId> candidate;
-        const auto available = [&](DguiDockSemanticNodeId semantic) {
+                          const std::unordered_map<ImGuiID, DockSemanticNodeId>& bindingHints,
+                          ImGuiDockNode* node, bool root) -> Result<DockSemanticNodeId> {
+        std::optional<DockSemanticNodeId> candidate;
+        const auto available = [&](DockSemanticNodeId semantic) {
             return !host.semanticToNative.contains(semantic) &&
                    SemanticShapeMatchesNativeNode(host, semantic, *node);
         };
@@ -763,7 +763,7 @@ struct DguiDockRuntime::Impl {
         }
         if (!candidate.has_value() && node->IsCentralNode()) {
             for (const auto& semanticNode : host.frameInput.nodes) {
-                const auto* leaf = std::get_if<DguiDockLeafNode>(&semanticNode.content);
+                const auto* leaf = std::get_if<DockLeafNode>(&semanticNode.content);
                 if (leaf != nullptr && leaf->persistent && available(semanticNode.id)) {
                     candidate = semanticNode.id;
                     break;
@@ -790,13 +790,13 @@ struct DguiDockRuntime::Impl {
 
         auto bound = BindNativeNode(host, node->ID, *candidate);
         if (bound.IsErr()) {
-            return Result<DguiDockSemanticNodeId>::Err(std::move(bound).TakeError());
+            return Result<DockSemanticNodeId>::Err(std::move(bound).TakeError());
         }
-        return Result<DguiDockSemanticNodeId>::Ok(*candidate);
+        return Result<DockSemanticNodeId>::Ok(*candidate);
     }
 
     [[nodiscard]] auto ResolveSplitRatio(const NativeHostRecord& host, ImGuiDockNode* node,
-                                         DguiDockSemanticNodeId semantic) const noexcept -> float {
+                                         DockSemanticNodeId semantic) const noexcept -> float {
         const float parentExtent = node->SplitAxis == ImGuiAxis_X ? node->Size.x : node->Size.y;
         const float childExtent = node->SplitAxis == ImGuiAxis_X ? node->ChildNodes[0]->Size.x
                                                                  : node->ChildNodes[0]->Size.y;
@@ -806,7 +806,7 @@ struct DguiDockRuntime::Impl {
         }
         const auto* inputNode = FindSemanticNode(host.frameInput, semantic);
         const auto* inputSplit =
-            inputNode != nullptr ? std::get_if<DguiDockSplitNode>(&inputNode->content) : nullptr;
+            inputNode != nullptr ? std::get_if<DockSplitNode>(&inputNode->content) : nullptr;
         if (inputSplit != nullptr) {
             return inputSplit->splitRatio;
         }
@@ -821,17 +821,17 @@ struct DguiDockRuntime::Impl {
 
     [[nodiscard]] auto
     ExtractNode(NativeHostRecord& host,
-                const std::unordered_map<ImGuiID, DguiDockSemanticNodeId>& bindingHints,
-                ImGuiDockNode* nativeNode, bool root, DguiDockTopologySnapshot& snapshot)
-        -> Result<DguiDockSemanticNodeId> {
+                const std::unordered_map<ImGuiID, DockSemanticNodeId>& bindingHints,
+                ImGuiDockNode* nativeNode, bool root, DockTopologySnapshot& snapshot)
+        -> Result<DockSemanticNodeId> {
         auto semantic = ResolveNativeSemantic(host, bindingHints, nativeNode, root);
         if (semantic.IsErr()) {
             return semantic;
         }
         const auto semanticId = semantic.Unwrap();
-        DguiDockSemanticNode output;
+        DockSemanticNode output;
         output.id = semanticId;
-        output.rect = DguiRect{.min = {.x = nativeNode->Pos.x, .y = nativeNode->Pos.y},
+        output.rect = Rect{.min = {.x = nativeNode->Pos.x, .y = nativeNode->Pos.y},
                                .max = {.x = nativeNode->Pos.x + nativeNode->Size.x,
                                        .y = nativeNode->Pos.y + nativeNode->Size.y}};
         if (nativeNode->IsSplitNode()) {
@@ -845,23 +845,23 @@ struct DguiDockRuntime::Impl {
             if (second.IsErr()) {
                 return second;
             }
-            output.content = DguiDockSplitNode{
-                .axis = nativeNode->SplitAxis == ImGuiAxis_X ? DguiDockSplitAxis::Horizontal
-                                                             : DguiDockSplitAxis::Vertical,
+            output.content = DockSplitNode{
+                .axis = nativeNode->SplitAxis == ImGuiAxis_X ? DockSplitAxis::Horizontal
+                                                             : DockSplitAxis::Vertical,
                 .firstChild = first.Unwrap(),
                 .secondChild = second.Unwrap(),
                 .splitRatio = ResolveSplitRatio(host, nativeNode, semanticId),
             };
         } else {
-            DguiDockLeafNode leaf;
+            DockLeafNode leaf;
             const auto* inputNode = FindSemanticNode(host.frameInput, semanticId);
             const auto* inputLeaf =
-                inputNode != nullptr ? std::get_if<DguiDockLeafNode>(&inputNode->content) : nullptr;
+                inputNode != nullptr ? std::get_if<DockLeafNode>(&inputNode->content) : nullptr;
             // ImGui always owns a native central node, but semantic persistence is a product
             // contract. Only a product-declared central/drop-target leaf survives while empty.
             leaf.persistent = inputLeaf != nullptr && inputLeaf->persistent;
 
-            std::unordered_set<DguiDockPaneId> includedPanes;
+            std::unordered_set<DockPaneId> includedPanes;
             const auto appendObservation = [&](const NativePaneObservation* observation) {
                 if (observation != nullptr && observation->result.docked &&
                     observation->nativeNode == nativeNode->ID &&
@@ -910,7 +910,7 @@ struct DguiDockRuntime::Impl {
         }
 
         snapshot.nodes.push_back(std::move(output));
-        return Result<DguiDockSemanticNodeId>::Ok(semanticId);
+        return Result<DockSemanticNodeId>::Ok(semanticId);
     }
 
     [[nodiscard]] static auto NativeTreeMaterialized(const ImGuiDockNode* node) noexcept -> bool {
@@ -925,16 +925,16 @@ struct DguiDockRuntime::Impl {
                NativeTreeMaterialized(node->ChildNodes[1]);
     }
 
-    [[nodiscard]] auto ExtractTopology(NativeHostRecord& host, DguiDockHostId hostId)
-        -> Result<std::optional<DguiDockTopologySnapshot>> {
-        DguiDockTopologySnapshot snapshot;
+    [[nodiscard]] auto ExtractTopology(NativeHostRecord& host, DockHostId hostId)
+        -> Result<std::optional<DockTopologySnapshot>> {
+        DockTopologySnapshot snapshot;
         snapshot.host = hostId;
         ImGuiDockNode* nativeRoot = ImGui::DockBuilderGetNode(host.nativeDockspace);
         const bool hasDockedPane = std::ranges::any_of(
             host.framePanes, [](const auto& pane) { return pane.result.docked; });
         if ((nativeRoot == nullptr && hasDockedPane) ||
             (nativeRoot != nullptr && !NativeTreeMaterialized(nativeRoot))) {
-            return Result<std::optional<DguiDockTopologySnapshot>>::Ok(std::nullopt);
+            return Result<std::optional<DockTopologySnapshot>>::Ok(std::nullopt);
         }
 
         const auto previousNativeToSemantic = host.nativeToSemantic;
@@ -949,7 +949,7 @@ struct DguiDockRuntime::Impl {
             auto root = ExtractNode(host, previousNativeToSemantic, nativeRoot, true, snapshot);
             if (root.IsErr()) {
                 restoreBindings();
-                return Result<std::optional<DguiDockTopologySnapshot>>::Err(
+                return Result<std::optional<DockTopologySnapshot>>::Err(
                     std::move(root).TakeError());
             }
             snapshot.root = root.Unwrap();
@@ -960,17 +960,17 @@ struct DguiDockRuntime::Impl {
                 const auto semantic = host.nativeToSemantic.find(observation.nativeNode);
                 if (semantic == host.nativeToSemantic.end()) {
                     restoreBindings();
-                    return Result<std::optional<DguiDockTopologySnapshot>>::Ok(std::nullopt);
+                    return Result<std::optional<DockTopologySnapshot>>::Ok(std::nullopt);
                 }
                 observation.resolvedNode = semantic->second;
             }
-            std::optional<DguiDockSemanticNodeId> semanticNode = observation.resolvedNode;
+            std::optional<DockSemanticNodeId> semanticNode = observation.resolvedNode;
             if (observation.result.docked && !semanticNode.has_value() &&
                 observation.preferredNode.has_value() &&
                 FindSemanticNode(snapshot, *observation.preferredNode) != nullptr) {
                 semanticNode = observation.preferredNode;
             }
-            snapshot.panes.push_back(DguiDockPaneTopology{
+            snapshot.panes.push_back(DockPaneTopology{
                 .id = observation.pane,
                 .semanticNode = semanticNode,
                 .docked = observation.result.docked,
@@ -978,10 +978,10 @@ struct DguiDockRuntime::Impl {
             });
         }
 
-        auto validation = ValidateDguiDockTopology(snapshot);
+        auto validation = ValidateDockTopology(snapshot);
         if (validation.IsErr()) {
             restoreBindings();
-            return Result<std::optional<DguiDockTopologySnapshot>>::Err(
+            return Result<std::optional<DockTopologySnapshot>>::Err(
                 std::move(validation)
                     .TakeError()
                     .WithContext("Captured DGUI native dock topology violated its contract"));
@@ -993,7 +993,7 @@ struct DguiDockRuntime::Impl {
             auto canonical = CanonicalizeDguiDockTopology(snapshot);
             if (canonical.IsErr()) {
                 restoreBindings();
-                return Result<std::optional<DguiDockTopologySnapshot>>::Err(
+                return Result<std::optional<DockTopologySnapshot>>::Err(
                     std::move(canonical).TakeError().WithContext(
                         "Captured DGUI native dock topology could not be canonicalized"));
             }
@@ -1006,32 +1006,32 @@ struct DguiDockRuntime::Impl {
                 host.nativeRematerializationPending = true;
             }
         }
-        return Result<std::optional<DguiDockTopologySnapshot>>::Ok(std::move(snapshot));
+        return Result<std::optional<DockTopologySnapshot>>::Ok(std::move(snapshot));
     }
 };
 
-DguiDockRuntime::DguiDockRuntime() : impl_(std::make_unique<Impl>()) {}
-DguiDockRuntime::~DguiDockRuntime() = default;
-DguiDockRuntime::DguiDockRuntime(DguiDockRuntime&&) noexcept = default;
-auto DguiDockRuntime::operator=(DguiDockRuntime&&) noexcept -> DguiDockRuntime& = default;
+DockRuntime::DockRuntime() : impl_(std::make_unique<Impl>()) {}
+DockRuntime::~DockRuntime() = default;
+DockRuntime::DockRuntime(DockRuntime&&) noexcept = default;
+auto DockRuntime::operator=(DockRuntime&&) noexcept -> DockRuntime& = default;
 
-auto DguiDockRuntime::BeginHost(const DguiContext& context, const DguiDockHostDesc& desc)
-    -> Result<DguiDockHostScope> {
+auto DockRuntime::BeginHost(const Context& context, const DockHostDesc& desc)
+    -> Result<DockHostScope> {
     auto validDesc = ValidateHostDesc(desc);
     if (validDesc.IsErr()) {
-        return Result<DguiDockHostScope>::Err(std::move(validDesc).TakeError());
+        return Result<DockHostScope>::Err(std::move(validDesc).TakeError());
     }
     constexpr std::uint8_t kKnownCapabilities =
-        static_cast<std::uint8_t>(DguiDockHostCapability::UserSplit) |
-        static_cast<std::uint8_t>(DguiDockHostCapability::NativeTabExtraction);
+        static_cast<std::uint8_t>(DockHostCapability::UserSplit) |
+        static_cast<std::uint8_t>(DockHostCapability::NativeTabExtraction);
     if ((static_cast<std::uint8_t>(desc.capabilities) &
          static_cast<std::uint8_t>(~kKnownCapabilities)) != 0U) {
-        return DockError<DguiDockHostScope>(ErrorCode::InvalidData,
+        return DockError<DockHostScope>(ErrorCode::InvalidData,
                                             "DGUI dock host capabilities contain unknown flags");
     }
     auto validContext = ValidateNativeDockContext(context);
     if (validContext.IsErr()) {
-        return Result<DguiDockHostScope>::Err(std::move(validContext).TakeError());
+        return Result<DockHostScope>::Err(std::move(validContext).TakeError());
     }
     if (!impl_) {
         impl_ = std::make_unique<Impl>();
@@ -1039,10 +1039,10 @@ auto DguiDockRuntime::BeginHost(const DguiContext& context, const DguiDockHostDe
     if (impl_->deferredCleanupError.has_value()) {
         Error failure = std::move(*impl_->deferredCleanupError);
         impl_->deferredCleanupError.reset();
-        return Result<DguiDockHostScope>::Err(std::move(failure));
+        return Result<DockHostScope>::Err(std::move(failure));
     }
     if (impl_->activeHost.has_value()) {
-        return DockError<DguiDockHostScope>(ErrorCode::InvalidState,
+        return DockError<DockHostScope>(ErrorCode::InvalidState,
                                             "DGUI dock hosts cannot overlap");
     }
     if (impl_->nativeContext != ImGui::GetCurrentContext()) {
@@ -1053,24 +1053,24 @@ auto DguiDockRuntime::BeginHost(const DguiContext& context, const DguiDockHostDe
     const ImGuiID nativeDockspace =
         ImGui::GetID(desc.stableId.data(), desc.stableId.data() + desc.stableId.size());
     if (nativeDockspace == 0) {
-        return DockError<DguiDockHostScope>(ErrorCode::InvalidData,
+        return DockError<DockHostScope>(ErrorCode::InvalidData,
                                             "DGUI dock host native identity resolved to zero");
     }
 
     auto& record = impl_->hosts[desc.id];
     if (!record.stableId.empty() && record.stableId != desc.stableId) {
-        return DockError<DguiDockHostScope>(
+        return DockError<DockHostScope>(
             ErrorCode::InvalidData,
             "DGUI dock host stable identity changed for an existing typed host");
     }
     if (record.boundCapabilities.has_value() && *record.boundCapabilities != desc.capabilities) {
-        return DockError<DguiDockHostScope>(
+        return DockError<DockHostScope>(
             ErrorCode::InvalidData,
             "DGUI dock host capabilities changed for an existing typed host");
     }
     if (record.restoredLayoutPending &&
         (record.nativeDockspace != nativeDockspace || record.stableId != desc.stableId)) {
-        return DockError<DguiDockHostScope>(
+        return DockError<DockHostScope>(
             ErrorCode::InvalidData,
             "DGUI restored dock layout does not match the requested host identity");
     }
@@ -1099,7 +1099,7 @@ auto DguiDockRuntime::BeginHost(const DguiContext& context, const DguiDockHostDe
             continue;
         }
         if (!hostRecord.restoredLayout.has_value()) {
-            return DockError<DguiDockHostScope>(ErrorCode::InvalidState,
+            return DockError<DockHostScope>(ErrorCode::InvalidState,
                                                 "DGUI restored dock layout state is unavailable");
         }
         pendingRestores.emplace_back(hostId.Value(), &*hostRecord.restoredLayout);
@@ -1115,7 +1115,7 @@ auto DguiDockRuntime::BeginHost(const DguiContext& context, const DguiDockHostDe
         }
         auto applied = detail::ApplyDguiScopedDockLayouts(restoreStates);
         if (applied.IsErr()) {
-            return Result<DguiDockHostScope>::Err(std::move(applied).TakeError());
+            return Result<DockHostScope>::Err(std::move(applied).TakeError());
         }
         for (auto& [hostId, hostRecord] : impl_->hosts) {
             static_cast<void>(hostId);
@@ -1138,7 +1138,7 @@ auto DguiDockRuntime::BeginHost(const DguiContext& context, const DguiDockHostDe
 
     auto nativeStyle = detail::PushNativeDockHostStyle(context, record.tabFont, desc.splitResize);
     if (nativeStyle.IsErr()) {
-        return Result<DguiDockHostScope>::Err(std::move(nativeStyle).TakeError());
+        return Result<DockHostScope>::Err(std::move(nativeStyle).TakeError());
     }
     const bool deferredRematerialization =
         record.nativeRematerializationPending && NativeWindowDragPayload() == nullptr;
@@ -1147,7 +1147,7 @@ auto DguiDockRuntime::BeginHost(const DguiContext& context, const DguiDockHostDe
         auto applied = ApplyNativeTopology(record, desc);
         if (applied.IsErr()) {
             detail::PopNativeDockStyle(nativeStyle.Unwrap());
-            return Result<DguiDockHostScope>::Err(std::move(applied).TakeError());
+            return Result<DockHostScope>::Err(std::move(applied).TakeError());
         }
         record.nativeTopologyAppliedThisFrame = true;
         record.nativeRematerializationPending = false;
@@ -1158,62 +1158,62 @@ auto DguiDockRuntime::BeginHost(const DguiContext& context, const DguiDockHostDe
     detail::PopNativeDockStyle(nativeStyle.Unwrap());
     NormalizeNativeLeafTabBars(ImGui::DockBuilderGetNode(nativeDockspace));
 
-    auto semanticScope = context.RegisterSemanticScope(DguiSemanticScopeKind::DockHost, false);
+    auto semanticScope = context.RegisterSemanticScope(SemanticScopeKind::DockHost, false);
     if (semanticScope.IsErr()) {
-        return Result<DguiDockHostScope>::Err(std::move(semanticScope).TakeError());
+        return Result<DockHostScope>::Err(std::move(semanticScope).TakeError());
     }
 
     impl_->activeHost = desc.id;
     impl_->activeContext = &context;
     impl_->activeHostFrameSerial = context.HostFrameSerial();
     impl_->activeHostScopeId = semanticScope.Unwrap();
-    DguiDockHostScope scope;
+    DockHostScope scope;
     scope.runtime_ = this;
     scope.host_ = desc.id;
     scope.hostFrameSerial_ = context.HostFrameSerial();
     scope.active_ = true;
-    return Result<DguiDockHostScope>::Ok(std::move(scope));
+    return Result<DockHostScope>::Ok(std::move(scope));
 }
 
-auto DguiDockRuntime::BeginPane(const DguiContext& context, const DguiDockPaneDesc& desc)
-    -> Result<DguiDockPaneScope> {
+auto DockRuntime::BeginPane(const Context& context, const DockPaneDesc& desc)
+    -> Result<DockPaneScope> {
     auto validContext = ValidateNativeDockContext(context);
     if (validContext.IsErr()) {
-        return Result<DguiDockPaneScope>::Err(std::move(validContext).TakeError());
+        return Result<DockPaneScope>::Err(std::move(validContext).TakeError());
     }
     if (!impl_ || !impl_->activeHost.has_value() || *impl_->activeHost != desc.host ||
         impl_->activeHostFrameSerial != context.HostFrameSerial()) {
-        return DockError<DguiDockPaneScope>(
+        return DockError<DockPaneScope>(
             ErrorCode::InvalidState, "DGUI dock pane requires its active host in the same frame");
     }
     if (impl_->activePane.has_value()) {
-        return DockError<DguiDockPaneScope>(ErrorCode::InvalidState,
+        return DockError<DockPaneScope>(ErrorCode::InvalidState,
                                             "DGUI dock panes cannot overlap");
     }
     if (!desc.id.IsValid() || desc.title.empty() || desc.stableWindowId.empty() ||
         desc.stableWindowId.find("###") != std::string_view::npos ||
         !IsValidScrollOwner(desc.scrollOwner)) {
-        return DockError<DguiDockPaneScope>(
+        return DockError<DockPaneScope>(
             ErrorCode::InvalidData,
             "DGUI dock pane requires identity, title, scroll ownership, valid compact-tab "
             "content, and a native-free stable window id");
     }
     auto& host = impl_->hosts.at(desc.host);
     if (FindObservation(host, desc.id) != nullptr) {
-        return DockError<DguiDockPaneScope>(ErrorCode::AlreadyExists,
+        return DockError<DockPaneScope>(ErrorCode::AlreadyExists,
                                             "DGUI dock pane was submitted twice in one frame");
     }
     const auto restoredPane = host.restoredPaneStableIds.find(desc.id);
     if (restoredPane != host.restoredPaneStableIds.end() &&
         restoredPane->second != desc.stableWindowId) {
-        return DockError<DguiDockPaneScope>(
+        return DockError<DockPaneScope>(
             ErrorCode::InvalidData,
             "DGUI restored dock pane identity does not match the submitted pane");
     }
     const auto* inputPane = FindPaneTopology(host.frameInput, desc.id);
     if (inputPane != nullptr && desc.semanticNode.has_value() &&
         inputPane->semanticNode.has_value() && desc.semanticNode != inputPane->semanticNode) {
-        return DockError<DguiDockPaneScope>(
+        return DockError<DockPaneScope>(
             ErrorCode::InvalidData,
             "DGUI dock pane preferred node disagrees with the host topology");
     }
@@ -1221,7 +1221,7 @@ auto DguiDockRuntime::BeginPane(const DguiContext& context, const DguiDockPaneDe
                                : inputPane != nullptr        ? inputPane->semanticNode
                                                              : std::nullopt;
     if (preferredNode.has_value() && !IsSemanticLeaf(host.frameInput, *preferredNode)) {
-        return DockError<DguiDockPaneScope>(
+        return DockError<DockPaneScope>(
             ErrorCode::InvalidData,
             "DGUI dock pane preferred semantic node must be an existing leaf");
     }
@@ -1231,9 +1231,9 @@ auto DguiDockRuntime::BeginPane(const DguiContext& context, const DguiDockPaneDe
     observation.stableWindowId = std::string(desc.stableWindowId);
     observation.preferredNode = preferredNode;
     observation.scrollOwner = desc.scrollOwner;
-    auto semanticScope = context.RegisterSemanticScope(DguiSemanticScopeKind::DockPane, true);
+    auto semanticScope = context.RegisterSemanticScope(SemanticScopeKind::DockPane, true);
     if (semanticScope.IsErr()) {
-        return Result<DguiDockPaneScope>::Err(std::move(semanticScope).TakeError());
+        return Result<DockPaneScope>::Err(std::move(semanticScope).TakeError());
     }
     if (desc.open == nullptr || *desc.open) {
         const std::string lookupName = BuildNativePaneName(desc);
@@ -1258,16 +1258,16 @@ auto DguiDockRuntime::BeginPane(const DguiContext& context, const DguiDockPaneDe
                            : detail::DguiNativeDockPaneChromeMode::Docked);
         if (nativeStyle.IsErr()) {
             auto closed = context.CloseSemanticScope(semanticScope.Unwrap(),
-                                                     DguiSemanticScopeKind::DockPane, true);
+                                                     SemanticScopeKind::DockPane, true);
             if (closed.IsErr()) {
-                return Result<DguiDockPaneScope>::Err(std::move(closed).TakeError());
+                return Result<DockPaneScope>::Err(std::move(closed).TakeError());
             }
-            return Result<DguiDockPaneScope>::Err(std::move(nativeStyle).TakeError());
+            return Result<DockPaneScope>::Err(std::move(nativeStyle).TakeError());
         }
         const std::string nativeName = BuildNativePaneName(
             desc, floatingChrome ? 0.0F : ImGui::GetStyle().FramePadding.x, true);
         ImGuiWindowFlags nativeFlags = ImGuiWindowFlags_NoCollapse;
-        if (desc.scrollOwner == DguiDockPaneScrollOwner::PaneContent) {
+        if (desc.scrollOwner == DockPaneScrollOwner::PaneContent) {
             nativeFlags |= ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
         }
         bool floatingOpen = true;
@@ -1280,7 +1280,7 @@ auto DguiDockRuntime::BeginPane(const DguiContext& context, const DguiDockPaneDe
             ImGui::SetNextWindowFocus();
         }
         const bool beginVisible = ImGui::Begin(nativeName.c_str(), nativeOpen, nativeFlags);
-        if (desc.scrollOwner == DguiDockPaneScrollOwner::PaneContent) {
+        if (desc.scrollOwner == DockPaneScrollOwner::PaneContent) {
             ImGui::SetScrollX(0.0F);
             ImGui::SetScrollY(0.0F);
         }
@@ -1293,7 +1293,7 @@ auto DguiDockRuntime::BeginPane(const DguiContext& context, const DguiDockPaneDe
             CapturePaneResult(observation.window, desc.scrollOwner, host.nativeDockspace);
         observation.result.visible = beginVisible && observation.result.visible;
         if (!observation.result.visible) {
-            observation.result.presentation = DguiDockPanePresentationState::Hidden;
+            observation.result.presentation = DockPanePresentationState::Hidden;
         }
         observation.result.closeRequested = nativeOpen != nullptr && !*nativeOpen;
         if (desc.iconRole.has_value()) {
@@ -1305,11 +1305,11 @@ auto DguiDockRuntime::BeginPane(const DguiContext& context, const DguiDockPaneDe
                 detail::PopNativeDockStyle(observation.nativeStyle);
                 observation.nativeStylePushed = false;
                 auto closed = context.CloseSemanticScope(semanticScope.Unwrap(),
-                                                         DguiSemanticScopeKind::DockPane, true);
+                                                         SemanticScopeKind::DockPane, true);
                 if (closed.IsErr()) {
-                    return Result<DguiDockPaneScope>::Err(std::move(closed).TakeError());
+                    return Result<DockPaneScope>::Err(std::move(closed).TakeError());
                 }
-                return Result<DguiDockPaneScope>::Err(std::move(iconDraw).TakeError());
+                return Result<DockPaneScope>::Err(std::move(iconDraw).TakeError());
             }
         }
         observation.nativeNode =
@@ -1320,32 +1320,32 @@ auto DguiDockRuntime::BeginPane(const DguiContext& context, const DguiDockPaneDe
     host.framePanes.push_back(std::move(observation));
     impl_->activePane = desc.id;
     impl_->activePaneScopeId = semanticScope.Unwrap();
-    DguiDockPaneScope scope;
+    DockPaneScope scope;
     scope.runtime_ = this;
     scope.pane_ = desc.id;
     scope.hostFrameSerial_ = context.HostFrameSerial();
     scope.result_ = host.framePanes.back().result;
     scope.active_ = true;
-    return Result<DguiDockPaneScope>::Ok(std::move(scope));
+    return Result<DockPaneScope>::Ok(std::move(scope));
 }
 
-auto DguiDockRuntime::SubmitTabWellAccessory(const DguiContext& context,
-                                             const DguiDockTabWellAccessoryDesc& desc)
-    -> Result<DguiDockTabWellAccessoryResult> {
+auto DockRuntime::SubmitTabWellAccessory(const Context& context,
+                                             const DockTabWellAccessoryDesc& desc)
+    -> Result<DockTabWellAccessoryResult> {
     auto validContext = ValidateNativeDockContext(context);
     if (validContext.IsErr()) {
-        return Result<DguiDockTabWellAccessoryResult>::Err(std::move(validContext).TakeError());
+        return Result<DockTabWellAccessoryResult>::Err(std::move(validContext).TakeError());
     }
     if (!impl_ || !impl_->activeHost.has_value() || *impl_->activeHost != desc.host ||
         impl_->activeHostFrameSerial != context.HostFrameSerial() ||
         impl_->activePane.has_value()) {
-        return DockError<DguiDockTabWellAccessoryResult>(
+        return DockError<DockTabWellAccessoryResult>(
             ErrorCode::InvalidState,
             "DGUI dock tab-well accessory requires its active host after pane submission");
     }
     if (!desc.semanticNode.IsValid() || !desc.id.IsValid() || !std::isfinite(desc.width) ||
         !std::isfinite(desc.rightInset) || desc.width <= 0.0F || desc.rightInset < 0.0F) {
-        return DockError<DguiDockTabWellAccessoryResult>(
+        return DockError<DockTabWellAccessoryResult>(
             ErrorCode::InvalidData,
             "DGUI dock tab-well accessory requires valid identity and finite geometry");
     }
@@ -1358,7 +1358,7 @@ auto DguiDockRuntime::SubmitTabWellAccessory(const DguiContext& context,
     if (nativeNode == nullptr || nativeNode->TabBar == nullptr ||
         nativeNode->TabBar->BarRect.GetWidth() <= 0.0F ||
         nativeNode->TabBar->BarRect.GetHeight() <= 0.0F) {
-        return Result<DguiDockTabWellAccessoryResult>::Ok({});
+        return Result<DockTabWellAccessoryResult>::Ok({});
     }
 
     const ImGuiTabBar* tabBar = nativeNode->TabBar;
@@ -1369,19 +1369,19 @@ auto DguiDockRuntime::SubmitTabWellAccessory(const DguiContext& context,
     const float right = tabBar->BarRect.Max.x - desc.rightInset;
     const float left = right - desc.width;
     if (left <= tabsEnd + 2.0F || right <= left) {
-        return Result<DguiDockTabWellAccessoryResult>::Ok({
+        return Result<DockTabWellAccessoryResult>::Ok({
             .tabWellRect = NativeRect(tabBar->BarRect),
         });
     }
 
     const ImRect nativeRect{{left, tabBar->BarRect.Min.y}, {right, tabBar->BarRect.Max.y}};
-    const DguiRect accessoryRect = NativeRect(nativeRect);
-    auto recorded = context.RecordSemanticTarget(desc.id.value, DguiSemanticTargetKind::HitTarget,
+    const Rect accessoryRect = NativeRect(nativeRect);
+    auto recorded = context.RecordSemanticTarget(desc.id.value, SemanticTargetKind::HitTarget,
                                                  accessoryRect);
     if (recorded.IsErr()) {
-        return Result<DguiDockTabWellAccessoryResult>::Err(std::move(recorded).TakeError());
+        return Result<DockTabWellAccessoryResult>::Err(std::move(recorded).TakeError());
     }
-    return Result<DguiDockTabWellAccessoryResult>::Ok({
+    return Result<DockTabWellAccessoryResult>::Ok({
         .tabWellRect = NativeRect(tabBar->BarRect),
         .accessoryRect = accessoryRect,
         .interaction = CaptureNativeRectInteraction(nativeRect, nativeNode, desc.disabled),
@@ -1389,32 +1389,32 @@ auto DguiDockRuntime::SubmitTabWellAccessory(const DguiContext& context,
     });
 }
 
-auto DguiDockRuntime::SubmitTabWellLeadingAccessory(const DguiContext& context,
-                                                    const DguiDockTabWellLeadingAccessoryDesc& desc)
-    -> Result<DguiDockTabWellLeadingAccessoryResult> {
+auto DockRuntime::SubmitTabWellLeadingAccessory(const Context& context,
+                                                    const DockTabWellLeadingAccessoryDesc& desc)
+    -> Result<DockTabWellLeadingAccessoryResult> {
     auto validContext = ValidateNativeDockContext(context);
     if (validContext.IsErr()) {
-        return Result<DguiDockTabWellLeadingAccessoryResult>::Err(
+        return Result<DockTabWellLeadingAccessoryResult>::Err(
             std::move(validContext).TakeError());
     }
     if (!impl_ || !impl_->activeHost.has_value() || *impl_->activeHost != desc.host ||
         impl_->activeHostFrameSerial != context.HostFrameSerial() ||
         impl_->activePane.has_value()) {
-        return DockError<DguiDockTabWellLeadingAccessoryResult>(
+        return DockError<DockTabWellLeadingAccessoryResult>(
             ErrorCode::InvalidState,
             "DGUI dock leading accessory requires its active host after pane submission");
     }
     if (!desc.semanticNode.IsValid() || !desc.id.IsValid() || !std::isfinite(desc.width) ||
         !std::isfinite(desc.iconSize) || desc.width <= 0.0F || desc.iconSize <= 0.0F ||
         desc.iconSize > desc.width) {
-        return DockError<DguiDockTabWellLeadingAccessoryResult>(
+        return DockError<DockTabWellLeadingAccessoryResult>(
             ErrorCode::InvalidData,
             "DGUI dock leading accessory requires valid identity and finite geometry");
     }
     const ui_runtime::UiDrawContext* ui = detail::DguiContextAccess::DrawContext(context);
     if (ui == nullptr || ui->icons == nullptr || ui->theme == nullptr ||
         ui->theme->Current() == nullptr) {
-        return DockError<DguiDockTabWellLeadingAccessoryResult>(
+        return DockError<DockTabWellLeadingAccessoryResult>(
             ErrorCode::InvalidData, "DGUI dock leading accessory requires resolved UI resources");
     }
 
@@ -1427,7 +1427,7 @@ auto DguiDockRuntime::SubmitTabWellLeadingAccessory(const DguiContext& context,
         nativeNode->TabBar->Tabs.Size < 2 || nativeNode->TabBar->BarRect.GetWidth() <= 0.0F ||
         nativeNode->TabBar->BarRect.GetHeight() <= 0.0F ||
         !ImGui::DockNodeBeginAmendTabBar(nativeNode)) {
-        return Result<DguiDockTabWellLeadingAccessoryResult>::Ok({});
+        return Result<DockTabWellLeadingAccessoryResult>::Ok({});
     }
 
     const float accessoryVerticalPadding =
@@ -1436,7 +1436,7 @@ auto DguiDockRuntime::SubmitTabWellLeadingAccessory(const DguiContext& context,
         detail::PushNativeDockLeadingAccessoryStyle(context, accessoryVerticalPadding);
     if (accessoryStyle.IsErr()) {
         ImGui::DockNodeEndAmendTabBar();
-        return Result<DguiDockTabWellLeadingAccessoryResult>::Err(
+        return Result<DockTabWellLeadingAccessoryResult>::Err(
             std::move(accessoryStyle).TakeError());
     }
     const std::string nativeId = "##" + std::string(desc.id.value);
@@ -1446,7 +1446,7 @@ auto DguiDockRuntime::SubmitTabWellLeadingAccessory(const DguiContext& context,
     }
     static_cast<void>(ImGui::TabItemButton(nativeId.c_str(), ImGuiTabItemFlags_Leading |
                                                                  ImGuiTabItemFlags_NoTooltip));
-    const DguiInteractionResult interaction =
+    const InteractionResult interaction =
         detail::CaptureActivatedNativeInteraction(false, desc.disabled);
     const ImRect nativeItemRect{ImGui::GetItemRectMin(), ImGui::GetItemRectMax()};
     if (desc.disabled) {
@@ -1491,13 +1491,13 @@ auto DguiDockRuntime::SubmitTabWellLeadingAccessory(const DguiContext& context,
                        {iconDesc.uv.u0, iconDesc.uv.v0}, {iconDesc.uv.u1, iconDesc.uv.v1},
                        IM_COL32_WHITE);
 
-    const DguiRect accessoryRect = NativeRect(nativeAccessoryRect);
-    auto recorded = context.RecordSemanticTarget(desc.id.value, DguiSemanticTargetKind::HitTarget,
+    const Rect accessoryRect = NativeRect(nativeAccessoryRect);
+    auto recorded = context.RecordSemanticTarget(desc.id.value, SemanticTargetKind::HitTarget,
                                                  accessoryRect);
     if (recorded.IsErr()) {
-        return Result<DguiDockTabWellLeadingAccessoryResult>::Err(std::move(recorded).TakeError());
+        return Result<DockTabWellLeadingAccessoryResult>::Err(std::move(recorded).TakeError());
     }
-    return Result<DguiDockTabWellLeadingAccessoryResult>::Ok({
+    return Result<DockTabWellLeadingAccessoryResult>::Ok({
         .tabWellRect = NativeRect(nativeNode->TabBar->BarRect),
         .accessoryRect = accessoryRect,
         .interaction = interaction,
@@ -1505,11 +1505,11 @@ auto DguiDockRuntime::SubmitTabWellLeadingAccessory(const DguiContext& context,
     });
 }
 
-auto DguiDockRuntime::EndPane(DguiDockPaneId pane, std::uint64_t hostFrameSerial)
-    -> Result<DguiDockPaneResult> {
+auto DockRuntime::EndPane(DockPaneId pane, std::uint64_t hostFrameSerial)
+    -> Result<DockPaneResult> {
     if (!impl_ || !impl_->activeHost.has_value() || !impl_->activePane.has_value() ||
         *impl_->activePane != pane || impl_->activeHostFrameSerial != hostFrameSerial) {
-        return DockError<DguiDockPaneResult>(
+        return DockError<DockPaneResult>(
             ErrorCode::InvalidState,
             "DGUI dock pane scope does not match the active runtime scope");
     }
@@ -1517,11 +1517,11 @@ auto DguiDockRuntime::EndPane(DguiDockPaneId pane, std::uint64_t hostFrameSerial
     auto& host = impl_->hosts.at(*impl_->activeHost);
     auto* observation = FindObservation(host, pane);
     if (observation == nullptr) {
-        return DockError<DguiDockPaneResult>(ErrorCode::InvalidState,
+        return DockError<DockPaneResult>(ErrorCode::InvalidState,
                                              "Active DGUI dock pane record is missing");
     }
 
-    Result<DguiDockPaneResult> result = Result<DguiDockPaneResult>::Ok(observation->result);
+    Result<DockPaneResult> result = Result<DockPaneResult>::Ok(observation->result);
     if (observation->nativeEndRequired) {
         const bool closeRequested = observation->result.closeRequested;
         auto captured = CapturePaneResult(ImGui::GetCurrentWindowRead(), observation->scrollOwner,
@@ -1535,25 +1535,25 @@ auto DguiDockRuntime::EndPane(DguiDockPaneId pane, std::uint64_t hostFrameSerial
         observation->result = captured;
         observation->result.visible = observation->beginVisible && observation->result.visible;
         if (!observation->result.visible) {
-            observation->result.presentation = DguiDockPanePresentationState::Hidden;
+            observation->result.presentation = DockPanePresentationState::Hidden;
         }
         observation->result.closeRequested = closeRequested;
         observation->nativeNode =
             observation->window->DockNode != nullptr ? observation->window->DockNode->ID : 0;
         observation->dockOrder = observation->window->DockOrder;
-        result = Result<DguiDockPaneResult>::Ok(observation->result);
+        result = Result<DockPaneResult>::Ok(observation->result);
     }
     auto closed = impl_->activeContext->CloseSemanticScope(impl_->activePaneScopeId,
-                                                           DguiSemanticScopeKind::DockPane, true);
+                                                           SemanticScopeKind::DockPane, true);
     impl_->activePane.reset();
     impl_->activePaneScopeId = 0;
     if (closed.IsErr()) {
-        return Result<DguiDockPaneResult>::Err(std::move(closed).TakeError());
+        return Result<DockPaneResult>::Err(std::move(closed).TakeError());
     }
     return result;
 }
 
-void DguiDockRuntime::AbortPane(DguiDockPaneId pane, std::uint64_t hostFrameSerial) noexcept {
+void DockRuntime::AbortPane(DockPaneId pane, std::uint64_t hostFrameSerial) noexcept {
     if (!impl_ || !impl_->activeHost.has_value() || !impl_->activePane.has_value() ||
         *impl_->activePane != pane || impl_->activeHostFrameSerial != hostFrameSerial) {
         if (impl_) {
@@ -1579,13 +1579,13 @@ void DguiDockRuntime::AbortPane(DguiDockPaneId pane, std::uint64_t hostFrameSeri
     }
     if (impl_->activeContext != nullptr) {
         impl_->RecordCleanupFailure(impl_->activeContext->CloseSemanticScope(
-            impl_->activePaneScopeId, DguiSemanticScopeKind::DockPane, true));
+            impl_->activePaneScopeId, SemanticScopeKind::DockPane, true));
     }
     impl_->activePane.reset();
     impl_->activePaneScopeId = 0;
 }
 
-auto DguiDockRuntime::EndHost(DguiDockHostId host, std::uint64_t hostFrameSerial) -> Result<void> {
+auto DockRuntime::EndHost(DockHostId host, std::uint64_t hostFrameSerial) -> Result<void> {
     if (!impl_ || !impl_->activeHost.has_value() || *impl_->activeHost != host ||
         impl_->activeHostFrameSerial != hostFrameSerial || impl_->activePane.has_value()) {
         return DockError<void>(ErrorCode::InvalidState,
@@ -1595,7 +1595,7 @@ auto DguiDockRuntime::EndHost(DguiDockHostId host, std::uint64_t hostFrameSerial
     auto& record = impl_->hosts.at(host);
     const auto closeSemanticHost = [this]() {
         return impl_->activeContext->CloseSemanticScope(impl_->activeHostScopeId,
-                                                        DguiSemanticScopeKind::DockHost, false);
+                                                        SemanticScopeKind::DockHost, false);
     };
     if (!record.captureTopology) {
         auto closed = closeSemanticHost();
@@ -1642,7 +1642,7 @@ auto DguiDockRuntime::EndHost(DguiDockHostId host, std::uint64_t hostFrameSerial
     return Result<void>::Ok();
 }
 
-void DguiDockRuntime::AbortHost(DguiDockHostId host, std::uint64_t hostFrameSerial) noexcept {
+void DockRuntime::AbortHost(DockHostId host, std::uint64_t hostFrameSerial) noexcept {
     if (!impl_ || !impl_->activeHost.has_value() || *impl_->activeHost != host ||
         impl_->activeHostFrameSerial != hostFrameSerial) {
         if (impl_) {
@@ -1657,7 +1657,7 @@ void DguiDockRuntime::AbortHost(DguiDockHostId host, std::uint64_t hostFrameSeri
     }
     if (impl_->activeContext != nullptr) {
         impl_->RecordCleanupFailure(impl_->activeContext->CloseSemanticScope(
-            impl_->activeHostScopeId, DguiSemanticScopeKind::DockHost, false));
+            impl_->activeHostScopeId, SemanticScopeKind::DockHost, false));
     }
     impl_->activeHost.reset();
     impl_->activeContext = nullptr;
@@ -1665,46 +1665,46 @@ void DguiDockRuntime::AbortHost(DguiDockHostId host, std::uint64_t hostFrameSeri
     impl_->activeHostScopeId = 0;
 }
 
-auto DguiDockRuntime::Topology(DguiDockHostId host) const -> Result<DguiDockTopologySnapshot> {
+auto DockRuntime::Topology(DockHostId host) const -> Result<DockTopologySnapshot> {
     if (!impl_ || !host.IsValid()) {
-        return DockError<DguiDockTopologySnapshot>(
+        return DockError<DockTopologySnapshot>(
             ErrorCode::InvalidData, "DGUI dock topology query requires a valid host");
     }
     const auto found = impl_->hosts.find(host);
     if (found == impl_->hosts.end() || !found->second.lastSnapshot.has_value()) {
-        return DockError<DguiDockTopologySnapshot>(
+        return DockError<DockTopologySnapshot>(
             ErrorCode::InvalidState, "DGUI dock host has no completed topology snapshot");
     }
-    return Result<DguiDockTopologySnapshot>::Ok(*found->second.lastSnapshot);
+    return Result<DockTopologySnapshot>::Ok(*found->second.lastSnapshot);
 }
 
-auto DguiDockRuntime::ConsumeTopologyEvents(DguiDockHostId host)
-    -> Result<std::vector<DguiDockTopologyEvent>> {
+auto DockRuntime::ConsumeTopologyEvents(DockHostId host)
+    -> Result<std::vector<DockTopologyEvent>> {
     if (!impl_ || !host.IsValid()) {
-        return DockError<std::vector<DguiDockTopologyEvent>>(
+        return DockError<std::vector<DockTopologyEvent>>(
             ErrorCode::InvalidData, "DGUI dock event query requires a valid host");
     }
     const auto found = impl_->hosts.find(host);
     if (found == impl_->hosts.end()) {
-        return DockError<std::vector<DguiDockTopologyEvent>>(ErrorCode::InvalidState,
+        return DockError<std::vector<DockTopologyEvent>>(ErrorCode::InvalidState,
                                                              "DGUI dock event host does not exist");
     }
     auto events = std::move(found->second.pendingEvents);
     found->second.pendingEvents.clear();
-    return Result<std::vector<DguiDockTopologyEvent>>::Ok(std::move(events));
+    return Result<std::vector<DockTopologyEvent>>::Ok(std::move(events));
 }
 
-auto DguiDockRuntime::CaptureLayout(DguiDockHostId host) const -> Result<DguiScopedDockLayoutBlob> {
+auto DockRuntime::CaptureLayout(DockHostId host) const -> Result<ScopedDockLayoutBlob> {
     if (!impl_ || !host.IsValid() || impl_->activeHost.has_value() ||
         impl_->activePane.has_value()) {
-        return DockError<DguiScopedDockLayoutBlob>(
+        return DockError<ScopedDockLayoutBlob>(
             ErrorCode::InvalidState,
             "DGUI scoped dock capture requires an idle runtime and valid host");
     }
     const auto found = impl_->hosts.find(host);
     if (found == impl_->hosts.end() || found->second.stableId.empty() ||
         found->second.nativeDockspace == 0 || !found->second.lastSnapshot.has_value()) {
-        return DockError<DguiScopedDockLayoutBlob>(
+        return DockError<ScopedDockLayoutBlob>(
             ErrorCode::InvalidState, "DGUI scoped dock capture requires a completed host frame");
     }
     const auto& record = found->second;
@@ -1729,7 +1729,7 @@ auto DguiDockRuntime::CaptureLayout(DguiDockHostId host) const -> Result<DguiSco
                                                 .panes = panes});
 }
 
-auto DguiDockRuntime::RestoreLayout(DguiDockHostId host, const DguiScopedDockLayoutBlob& blob)
+auto DockRuntime::RestoreLayout(DockHostId host, const ScopedDockLayoutBlob& blob)
     -> Result<void> {
     if (!host.IsValid()) {
         return DockError<void>(ErrorCode::InvalidData,
@@ -1788,7 +1788,7 @@ auto DguiDockRuntime::RestoreLayout(DguiDockHostId host, const DguiScopedDockLay
     return Result<void>::Ok();
 }
 
-auto DguiDockRuntime::Reset() -> Result<void> {
+auto DockRuntime::Reset() -> Result<void> {
     if (!impl_) {
         impl_ = std::make_unique<Impl>();
         return Result<void>::Ok();

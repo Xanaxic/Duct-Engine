@@ -14,12 +14,12 @@ namespace duct::editor_documents {
 /// commands (SetTrivialReflectedPropertyCommand, SetTransformCommand, …) can
 /// resolve EntityHandle values at apply / revert time without storing stale
 /// runtime handles in the command itself.
-class SceneCommandContext final : public editor_framework::IEditorCommandContext {
+class SceneCommandContext final : public editor_framework::ICommandContext {
 public:
     explicit SceneCommandContext(scene::SceneWorld& world) noexcept : world_(&world) {}
 
-    auto DocumentType() const noexcept -> editor_framework::EditorDocumentType override {
-        return editor_framework::EditorDocumentType::Scene;
+    auto DocumentType() const noexcept -> editor_framework::DocumentType override {
+        return editor_framework::DocumentType::Scene;
     }
 
     [[nodiscard]] auto World() noexcept -> scene::SceneWorld& { return *world_; }

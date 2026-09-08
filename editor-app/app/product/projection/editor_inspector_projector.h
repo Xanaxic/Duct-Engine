@@ -13,7 +13,7 @@
 #include <vector>
 
 namespace duct::editor_framework {
-class EditorReflectionContext;
+class ReflectionContext;
 } // namespace duct::editor_framework
 
 namespace duct::scene {
@@ -22,50 +22,50 @@ class SceneWorld;
 
 namespace duct::editor {
 
-struct EditorInspectorPropertyAddress {
+struct InspectorPropertyAddress {
     core::SceneEntityId entity{};
     std::uint64_t componentTypeHash = 0;
     std::string propertyName{};
     core::PropertyType propertyType = core::PropertyType::Unknown;
     std::size_t propertySize = 0;
 
-    bool operator==(const EditorInspectorPropertyAddress&) const = default;
+    bool operator==(const InspectorPropertyAddress&) const = default;
 };
 
-struct EditorInspectorSectionAddress {
+struct InspectorSectionAddress {
     std::uint64_t componentTypeHash = 0;
 
-    bool operator==(const EditorInspectorSectionAddress&) const = default;
+    bool operator==(const InspectorSectionAddress&) const = default;
 };
 
-struct EditorInspectorUiState {
+struct InspectorUiState {
     float scrollOffset = 0.0F;
     std::unordered_set<std::uint64_t> collapsedComponents{};
 };
 
-struct EditorInspectorProjectorInput {
+struct InspectorProjectorInput {
     const scene::SceneWorld* sceneWorld = nullptr;
-    const editor_framework::EditorReflectionContext* reflection = nullptr;
-    EditorProductFrameView frame{};
-    const EditorInspectorUiState* uiState = nullptr;
-    std::optional<EditorUiKey> editingProperty{};
+    const editor_framework::ReflectionContext* reflection = nullptr;
+    ProductFrameView frame{};
+    const InspectorUiState* uiState = nullptr;
+    std::optional<UiKey> editingProperty{};
 };
 
-class EditorInspectorProjection final {
+class InspectorProjection final {
   public:
-    [[nodiscard]] static auto Project(const EditorInspectorProjectorInput& input)
-        -> Result<EditorInspectorProjection>;
+    [[nodiscard]] static auto Project(const InspectorProjectorInput& input)
+        -> Result<InspectorProjection>;
 
-    EditorInspectorProjection(const EditorInspectorProjection&) = delete;
-    auto operator=(const EditorInspectorProjection&) -> EditorInspectorProjection& = delete;
-    EditorInspectorProjection(EditorInspectorProjection&& other) noexcept;
-    auto operator=(EditorInspectorProjection&& other) noexcept -> EditorInspectorProjection&;
+    InspectorProjection(const InspectorProjection&) = delete;
+    auto operator=(const InspectorProjection&) -> InspectorProjection& = delete;
+    InspectorProjection(InspectorProjection&& other) noexcept;
+    auto operator=(InspectorProjection&& other) noexcept -> InspectorProjection&;
 
-    [[nodiscard]] auto Model() const noexcept -> const EditorInspectorModel&;
-    [[nodiscard]] auto ResolveProperty(EditorUiKey key) const
-        -> Result<EditorInspectorPropertyAddress>;
-    [[nodiscard]] auto ResolveSection(EditorUiKey key) const
-        -> Result<EditorInspectorSectionAddress>;
+    [[nodiscard]] auto Model() const noexcept -> const InspectorModel&;
+    [[nodiscard]] auto ResolveProperty(UiKey key) const
+        -> Result<InspectorPropertyAddress>;
+    [[nodiscard]] auto ResolveSection(UiKey key) const
+        -> Result<InspectorSectionAddress>;
 
   private:
     enum class StoredRowKind : std::uint8_t {
@@ -84,29 +84,29 @@ class EditorInspectorProjection final {
     };
 
     struct PropertyStorage {
-        EditorUiKey key{};
-        EditorInspectorPropertyAddress address{};
+        UiKey key{};
+        InspectorPropertyAddress address{};
         std::string label{};
         std::string typeLabel{};
         StoredRowKind kind = StoredRowKind::Unsupported;
-        EditorInspectorPropertyAccess access = EditorInspectorPropertyAccess::ReadOnly;
-        EditorInspectorPropertyValue value{};
+        InspectorPropertyAccess access = InspectorPropertyAccess::ReadOnly;
+        InspectorPropertyValue value{};
         bool editing = false;
         std::string textValue{};
         std::vector<EnumOptionStorage> enumOptions{};
-        std::vector<EditorInspectorEnumOptionModel> enumOptionViews{};
+        std::vector<InspectorEnumOptionModel> enumOptionViews{};
     };
 
     struct SectionStorage {
-        EditorUiKey key{};
-        EditorInspectorSectionAddress address{};
+        UiKey key{};
+        InspectorSectionAddress address{};
         std::string title{};
         bool expanded = true;
         std::vector<PropertyStorage> properties{};
-        std::vector<EditorInspectorRowModel> rowViews{};
+        std::vector<InspectorRowModel> rowViews{};
     };
 
-    EditorInspectorProjection() = default;
+    InspectorProjection() = default;
     void RebuildViews();
 
     std::string identityName_{};
@@ -115,11 +115,11 @@ class EditorInspectorProjection final {
     std::string emptyMessage_{};
     float scrollOffset_ = 0.0F;
     std::vector<SectionStorage> sections_{};
-    std::vector<EditorInspectorSectionModel> sectionViews_{};
-    EditorInspectorModel model_{};
+    std::vector<InspectorSectionModel> sectionViews_{};
+    InspectorModel model_{};
 };
 
-[[nodiscard]] auto ValidateEditorInspectorUiState(const EditorInspectorUiState& state)
+[[nodiscard]] auto ValidateInspectorUiState(const InspectorUiState& state)
     -> Result<void>;
 
 } // namespace duct::editor

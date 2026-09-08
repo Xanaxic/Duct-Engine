@@ -16,28 +16,28 @@
 
 namespace duct::editor {
 
-enum class EditorBootstrapMode : std::uint8_t {
+enum class BootstrapMode : std::uint8_t {
     ProjectManager,
     Workspace,
 };
 
-enum class EditorBuildKind : std::uint8_t {
+enum class BuildKind : std::uint8_t {
     Debug,
     Development,
     Release,
 };
 
-[[nodiscard]] constexpr auto DefaultEditorBuildKind() noexcept -> EditorBuildKind {
+[[nodiscard]] constexpr auto DefaultBuildKind() noexcept -> BuildKind {
 #if defined(DUCT_RELEASE)
-    return EditorBuildKind::Release;
+    return BuildKind::Release;
 #elif defined(DUCT_DEVELOPMENT)
-    return EditorBuildKind::Development;
+    return BuildKind::Development;
 #else
-    return EditorBuildKind::Debug;
+    return BuildKind::Debug;
 #endif
 }
 
-struct EditorBootstrapDesc {
+struct BootstrapDesc {
     std::optional<std::filesystem::path> projectPath;
     std::optional<std::filesystem::path> engineResourceRoot;
     // Dev-only deterministic Project Manager scenario. The formal entry uses the same renderer.
@@ -55,44 +55,44 @@ struct EditorBootstrapDesc {
     // Dev-only Asset Browser fixture for manual visual review. It is app-private and never enters
     // the normal project-content scan or dispatcher path.
     bool assetBrowserVisualReview = false;
-    EditorBuildKind buildKind = DefaultEditorBuildKind();
+    BuildKind buildKind = DefaultBuildKind();
 };
 
 // Internal owned handoff. Project IO happens only when the coordinator enters Workspace.
-struct EditorWorkspaceLaunchCandidate {
+struct WorkspaceLaunchCandidate {
     std::filesystem::path projectPath;
     std::optional<core::ProjectId> expectedProjectId;
     std::optional<ProjectManagerWorkspaceLaunchOrigin> projectManagerOrigin;
-    EditorStartupLaunchSource startupLaunchSource = EditorStartupLaunchSource::CommandLine;
+    StartupLaunchSource startupLaunchSource = StartupLaunchSource::CommandLine;
 };
 
-struct EditorBootstrapPlan {
-    EditorBootstrapMode mode = EditorBootstrapMode::ProjectManager;
-    std::optional<EditorWorkspaceLaunchCandidate> workspaceCandidate;
+struct BootstrapPlan {
+    BootstrapMode mode = BootstrapMode::ProjectManager;
+    std::optional<WorkspaceLaunchCandidate> workspaceCandidate;
     std::optional<ProjectManagerStartupError> managerStartupError;
     std::optional<ProjectManagerWorkspaceLaunchRecovery> managerWorkspaceRecovery;
 };
 
-[[nodiscard]] auto ResolveEditorBootstrap(const EditorBootstrapDesc& desc)
-    -> Result<EditorBootstrapPlan>;
+[[nodiscard]] auto ResolveBootstrap(const BootstrapDesc& desc)
+    -> Result<BootstrapPlan>;
 
 namespace detail {
 
-struct EditorBootstrapOperations {
-    std::function<Result<ProjectManagerRunResult>(const EditorProjectManagerLaunchDesc&)>
+struct BootstrapOperations {
+    std::function<Result<ProjectManagerRunResult>(const ProjectManagerLaunchDesc&)>
         runProjectManager;
-    std::function<Result<EditorWorkspaceRunOutcome>(const EditorLaunchDesc&)> runEditor;
-    std::function<Result<EditorStartupSession>(std::vector<app::StartupGateSpec>,
-                                               EditorStartupLaunchSource)>
+    std::function<Result<WorkspaceRunOutcome>(const WorkspaceLaunchDesc&)> runEditor;
+    std::function<Result<StartupSession>(std::vector<app::StartupGateSpec>,
+                                               StartupLaunchSource)>
         createStartupSession;
 };
 
-[[nodiscard]] auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
-                                                 const EditorBootstrapOperations& operations)
+[[nodiscard]] auto RunBootstrapCoordinator(const BootstrapDesc& desc,
+                                                 const BootstrapOperations& operations)
     -> Result<void>;
 
 } // namespace detail
 
-[[nodiscard]] auto RunEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<void>;
+[[nodiscard]] auto RunBootstrap(const BootstrapDesc& desc) -> Result<void>;
 
 } // namespace duct::editor

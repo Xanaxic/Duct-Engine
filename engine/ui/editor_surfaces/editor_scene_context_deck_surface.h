@@ -17,14 +17,14 @@
 
 namespace duct::editor {
 
-enum class EditorSceneContextDeckSection : std::uint8_t {
+enum class SceneContextDeckSection : std::uint8_t {
     ToolOptions,
     PreciseInput,
     Snapping,
     Help,
 };
 
-enum class EditorSceneContextDeckChoice : std::uint8_t {
+enum class SceneContextDeckChoice : std::uint8_t {
     SelectionScope,
     Constraint,
     InputMode,
@@ -35,7 +35,7 @@ enum class EditorSceneContextDeckChoice : std::uint8_t {
     VolumeShape,
 };
 
-enum class EditorSceneContextDeckOption : std::uint8_t {
+enum class SceneContextDeckOption : std::uint8_t {
     MarqueeContain,
     SelectThrough,
     IgnoreLocked,
@@ -53,7 +53,7 @@ enum class EditorSceneContextDeckOption : std::uint8_t {
     AutoSelectCreated,
 };
 
-enum class EditorSceneSelectionFilter : std::uint8_t {
+enum class SceneSelectionFilter : std::uint8_t {
     Geometry,
     Prefab,
     Light,
@@ -62,7 +62,7 @@ enum class EditorSceneSelectionFilter : std::uint8_t {
     Empty,
 };
 
-enum class EditorSceneCreateCategory : std::uint8_t {
+enum class SceneCreateCategory : std::uint8_t {
     Primitive,
     Scene,
     Light,
@@ -70,16 +70,16 @@ enum class EditorSceneCreateCategory : std::uint8_t {
     Asset,
 };
 
-enum class EditorScenePivotAction : std::uint8_t {
+enum class ScenePivotAction : std::uint8_t {
     CenterToBounds,
     CenterToSelection,
     AlignToObject,
     ResetPivot,
 };
 
-inline constexpr std::size_t kEditorSceneContextDeckSectionCount = 4;
+inline constexpr std::size_t kSceneContextDeckSectionCount = 4;
 
-struct EditorSceneSelectDeckModel {
+struct SceneSelectDeckModel {
     std::size_t selectionScope = 0;
     bool marqueeContain = false;
     bool selectThrough = false;
@@ -87,8 +87,8 @@ struct EditorSceneSelectDeckModel {
     std::array<bool, 6> selectionFilters{true, true, true, true, true, true};
 };
 
-struct EditorSceneTransformDeckModel {
-    EditorSceneTool tool = EditorSceneTool::Move;
+struct SceneTransformDeckModel {
+    SceneTool tool = SceneTool::Move;
     std::size_t constraint = 3;
     std::size_t inputMode = 0;
     std::size_t angleStep = 3;
@@ -105,57 +105,57 @@ struct EditorSceneTransformDeckModel {
     bool preserveOffset = true;
 };
 
-struct EditorSceneCreateCapabilities {
-    std::array<EditorSurfaceAvailability, 5> categories{};
-    std::array<EditorSurfaceAvailability, 4> types{};
-    EditorSurfaceAvailability placement{};
-    EditorSurfaceAvailability origin{};
-    EditorSurfaceAvailability parent{};
-    EditorSurfaceAvailability surfaceAlign{};
-    EditorSurfaceAvailability autoSelectCreated{};
-    EditorSurfaceAvailability gridSnap{};
-    EditorSurfaceAvailability vertexSnap{};
-    EditorSurfaceAvailability surfaceSnap{};
+struct SceneCreateCapabilities {
+    std::array<SurfaceAvailability, 5> categories{};
+    std::array<SurfaceAvailability, 4> types{};
+    SurfaceAvailability placement{};
+    SurfaceAvailability origin{};
+    SurfaceAvailability parent{};
+    SurfaceAvailability surfaceAlign{};
+    SurfaceAvailability autoSelectCreated{};
+    SurfaceAvailability gridSnap{};
+    SurfaceAvailability vertexSnap{};
+    SurfaceAvailability surfaceSnap{};
 };
 
-[[nodiscard]] inline auto MakeProductEditorSceneCreateCapabilities()
-    -> EditorSceneCreateCapabilities {
-    constexpr EditorSurfaceAvailability kUnavailableCategory{
-        .state = EditorSurfaceAvailabilityState::Unavailable,
+[[nodiscard]] inline auto MakeProductSceneCreateCapabilities()
+    -> SceneCreateCapabilities {
+    constexpr SurfaceAvailability kUnavailableCategory{
+        .state = SurfaceAvailabilityState::Unavailable,
         .reason = "Create category is not available",
     };
-    constexpr EditorSurfaceAvailability kUnavailableType{
-        .state = EditorSurfaceAvailabilityState::Unavailable,
+    constexpr SurfaceAvailability kUnavailableType{
+        .state = SurfaceAvailabilityState::Unavailable,
         .reason = "Create type is not available",
     };
-    constexpr EditorSurfaceAvailability kUnavailablePlacement{
-        .state = EditorSurfaceAvailabilityState::Unavailable,
+    constexpr SurfaceAvailability kUnavailablePlacement{
+        .state = SurfaceAvailabilityState::Unavailable,
         .reason = "Create placement mode is locked to click",
     };
-    constexpr EditorSurfaceAvailability kUnavailableOrigin{
-        .state = EditorSurfaceAvailabilityState::Unavailable,
+    constexpr SurfaceAvailability kUnavailableOrigin{
+        .state = SurfaceAvailabilityState::Unavailable,
         .reason = "Create origin is locked to center",
     };
-    constexpr EditorSurfaceAvailability kUnavailableParent{
-        .state = EditorSurfaceAvailabilityState::Unavailable,
+    constexpr SurfaceAvailability kUnavailableParent{
+        .state = SurfaceAvailabilityState::Unavailable,
         .reason = "Create parent is locked to the scene root",
     };
-    constexpr EditorSurfaceAvailability kUnavailableSnap{
-        .state = EditorSurfaceAvailabilityState::Unavailable,
+    constexpr SurfaceAvailability kUnavailableSnap{
+        .state = SurfaceAvailabilityState::Unavailable,
         .reason = "Create snap is not available",
     };
-    constexpr EditorSurfaceAvailability kUnavailableAlign{
-        .state = EditorSurfaceAvailabilityState::Unavailable,
+    constexpr SurfaceAvailability kUnavailableAlign{
+        .state = SurfaceAvailabilityState::Unavailable,
         .reason = "Create surface align is not available",
     };
-    constexpr EditorSurfaceAvailability kLockedAutoSelect{
-        .state = EditorSurfaceAvailabilityState::Unavailable,
+    constexpr SurfaceAvailability kLockedAutoSelect{
+        .state = SurfaceAvailabilityState::Unavailable,
         .reason = "Created entities are always selected",
     };
-    EditorSceneCreateCapabilities capabilities{};
-    capabilities.categories = {EditorSurfaceAvailability{}, kUnavailableCategory,
+    SceneCreateCapabilities capabilities{};
+    capabilities.categories = {SurfaceAvailability{}, kUnavailableCategory,
                                kUnavailableCategory, kUnavailableCategory, kUnavailableCategory};
-    capabilities.types = {EditorSurfaceAvailability{}, kUnavailableType, kUnavailableType,
+    capabilities.types = {SurfaceAvailability{}, kUnavailableType, kUnavailableType,
                           kUnavailableType};
     capabilities.placement = kUnavailablePlacement;
     capabilities.origin = kUnavailableOrigin;
@@ -168,8 +168,8 @@ struct EditorSceneCreateCapabilities {
     return capabilities;
 }
 
-struct EditorSceneCreateDeckModel {
-    EditorSceneCreateCategory category = EditorSceneCreateCategory::Primitive;
+struct SceneCreateDeckModel {
+    SceneCreateCategory category = SceneCreateCategory::Primitive;
     std::size_t type = 0;
     std::size_t placement = 0;
     std::size_t origin = 0;
@@ -180,57 +180,57 @@ struct EditorSceneCreateDeckModel {
     bool gridSnap = true;
     bool vertexSnap = false;
     bool surfaceSnap = false;
-    EditorSceneCreateCapabilities capabilities{};
+    SceneCreateCapabilities capabilities{};
 };
 
-using EditorSceneContextDeckContent =
-    std::variant<EditorSceneSelectDeckModel, EditorSceneTransformDeckModel,
-                 EditorSceneCreateDeckModel>;
+using SceneContextDeckContent =
+    std::variant<SceneSelectDeckModel, SceneTransformDeckModel,
+                 SceneCreateDeckModel>;
 
-struct EditorSceneContextDeckModel {
-    EditorSceneContextDeckContent content = EditorSceneSelectDeckModel{};
-    std::array<bool, kEditorSceneContextDeckSectionCount> sections{true, true, true, true};
+struct SceneContextDeckModel {
+    SceneContextDeckContent content = SceneSelectDeckModel{};
+    std::array<bool, kSceneContextDeckSectionCount> sections{true, true, true, true};
     float scrollOffset = 0.0F;
 };
 
-struct EditorSceneContextDeckFonts {
+struct SceneContextDeckFonts {
     ui_theme::UiFontBinding panelTitle{};
     ui_theme::UiFontBinding sectionTitle{};
     ui_theme::UiFontBinding body{};
     ui_theme::UiFontBinding annotation{};
 };
 
-struct EditorSceneContextDeckStyle {
-    dgui::DguiColor panel = 0;
-    dgui::DguiColor header = 0;
-    dgui::DguiColor headerShadow = 0;
-    dgui::DguiColor raised = 0;
-    dgui::DguiColor raisedHover = 0;
-    dgui::DguiColor surfaceSelected = 0;
-    dgui::DguiColor control = 0;
-    dgui::DguiColor controlHover = 0;
-    dgui::DguiColor inset = 0;
-    dgui::DguiColor border = 0;
-    dgui::DguiColor borderStrong = 0;
-    dgui::DguiColor accent = 0;
-    dgui::DguiColor accentHigh = 0;
-    dgui::DguiColor accentBorder = 0;
-    std::array<dgui::DguiColor, 3> axisText{};
-    dgui::DguiColor text = 0;
-    dgui::DguiColor textSecondary = 0;
-    dgui::DguiColor textMuted = 0;
-    dgui::DguiColor textOnAccent = 0;
+struct SceneContextDeckStyle {
+    dgui::Color panel = 0;
+    dgui::Color header = 0;
+    dgui::Color headerShadow = 0;
+    dgui::Color raised = 0;
+    dgui::Color raisedHover = 0;
+    dgui::Color surfaceSelected = 0;
+    dgui::Color control = 0;
+    dgui::Color controlHover = 0;
+    dgui::Color inset = 0;
+    dgui::Color border = 0;
+    dgui::Color borderStrong = 0;
+    dgui::Color accent = 0;
+    dgui::Color accentHigh = 0;
+    dgui::Color accentBorder = 0;
+    std::array<dgui::Color, 3> axisText{};
+    dgui::Color text = 0;
+    dgui::Color textSecondary = 0;
+    dgui::Color textMuted = 0;
+    dgui::Color textOnAccent = 0;
 };
 
-struct EditorSceneContextDeckDesc {
-    dgui::DguiRect rect{};
+struct SceneContextDeckDesc {
+    dgui::Rect rect{};
     float headerHeight = 0.0F;
     std::string_view title{};
     std::string_view shortcut{};
-    EditorSceneContextDeckModel model{};
-    EditorSceneContextDeckFonts fonts{};
-    EditorSceneContextDeckStyle style{};
-    dgui::DguiInputState input{};
+    SceneContextDeckModel model{};
+    SceneContextDeckFonts fonts{};
+    SceneContextDeckStyle style{};
+    dgui::InputState input{};
     ui_runtime::UiLayoutScale uiScale;
     // Deck chrome covers the collapse control, section expansion, and deck scrolling. These are
     // view state owned by the product session and stay operable even when the projected tool
@@ -241,65 +241,65 @@ struct EditorSceneContextDeckDesc {
     bool interactionEnabled = true;
 };
 
-struct EditorCollapseSceneContextDeckIntent {};
+struct CollapseSceneContextDeckIntent {};
 
-struct EditorToggleSceneContextDeckSectionIntent {
-    EditorSceneContextDeckSection section = EditorSceneContextDeckSection::ToolOptions;
+struct ToggleSceneContextDeckSectionIntent {
+    SceneContextDeckSection section = SceneContextDeckSection::ToolOptions;
 };
 
-struct EditorSetSceneContextDeckScrollIntent {
+struct SetSceneContextDeckScrollIntent {
     float offset = 0.0F;
 };
 
-struct EditorSelectSceneContextDeckChoiceIntent {
-    EditorSceneContextDeckChoice choice = EditorSceneContextDeckChoice::SelectionScope;
+struct SelectSceneContextDeckChoiceIntent {
+    SceneContextDeckChoice choice = SceneContextDeckChoice::SelectionScope;
     std::string stableOptionId;
 };
 
-struct EditorSetSceneContextDeckOptionIntent {
-    EditorSceneContextDeckOption option = EditorSceneContextDeckOption::GridSnap;
+struct SetSceneContextDeckOptionIntent {
+    SceneContextDeckOption option = SceneContextDeckOption::GridSnap;
     bool enabled = false;
 };
 
-struct EditorSetSceneSelectionFilterIntent {
-    EditorSceneSelectionFilter filter = EditorSceneSelectionFilter::Geometry;
+struct SetSceneSelectionFilterIntent {
+    SceneSelectionFilter filter = SceneSelectionFilter::Geometry;
     bool enabled = false;
 };
 
-struct EditorSelectSceneCreateCategoryIntent {
-    EditorSceneCreateCategory category = EditorSceneCreateCategory::Primitive;
+struct SelectSceneCreateCategoryIntent {
+    SceneCreateCategory category = SceneCreateCategory::Primitive;
 };
 
-struct EditorSelectSceneCreateTypeIntent {
+struct SelectSceneCreateTypeIntent {
     std::size_t type = 0;
 };
 
-struct EditorExecuteScenePivotActionIntent {
-    EditorScenePivotAction action = EditorScenePivotAction::CenterToBounds;
+struct ExecuteScenePivotActionIntent {
+    ScenePivotAction action = ScenePivotAction::CenterToBounds;
 };
 
-using EditorSceneContextDeckIntent =
-    std::variant<EditorCollapseSceneContextDeckIntent, EditorToggleSceneContextDeckSectionIntent,
-                 EditorSetSceneContextDeckScrollIntent, EditorSelectSceneContextDeckChoiceIntent,
-                 EditorSetSceneContextDeckOptionIntent, EditorSetSceneSelectionFilterIntent,
-                 EditorSelectSceneCreateCategoryIntent, EditorSelectSceneCreateTypeIntent,
-                 EditorExecuteScenePivotActionIntent>;
+using SceneContextDeckIntent =
+    std::variant<CollapseSceneContextDeckIntent, ToggleSceneContextDeckSectionIntent,
+                 SetSceneContextDeckScrollIntent, SelectSceneContextDeckChoiceIntent,
+                 SetSceneContextDeckOptionIntent, SetSceneSelectionFilterIntent,
+                 SelectSceneCreateCategoryIntent, SelectSceneCreateTypeIntent,
+                 ExecuteScenePivotActionIntent>;
 
-struct EditorSceneContextDeckResult {
-    std::vector<EditorSceneContextDeckIntent> intents;
+struct SceneContextDeckResult {
+    std::vector<SceneContextDeckIntent> intents;
 };
 
-[[nodiscard]] auto MakeDefaultEditorSceneContextDeckModels(
-    EditorSceneCreateCapabilities createCapabilities = {})
-    -> std::array<EditorSceneContextDeckModel, kEditorSceneToolCount>;
+[[nodiscard]] auto MakeDefaultSceneContextDeckModels(
+    SceneCreateCapabilities createCapabilities = {})
+    -> std::array<SceneContextDeckModel, kSceneToolCount>;
 
-[[nodiscard]] auto EditorSceneContextDeckTool(const EditorSceneContextDeckModel& model)
-    -> Result<EditorSceneTool>;
-[[nodiscard]] auto ValidateEditorSceneContextDeckModel(const EditorSceneContextDeckModel& model)
+[[nodiscard]] auto SceneContextDeckTool(const SceneContextDeckModel& model)
+    -> Result<SceneTool>;
+[[nodiscard]] auto ValidateSceneContextDeckModel(const SceneContextDeckModel& model)
     -> Result<void>;
-[[nodiscard]] auto DrawEditorSceneContextDeck(dgui::DguiCanvas& canvas,
-                                              const dgui::DguiContext& dguiContext,
-                                              const EditorSceneContextDeckDesc& desc)
-    -> Result<EditorSceneContextDeckResult>;
+[[nodiscard]] auto DrawSceneContextDeck(dgui::Canvas& canvas,
+                                              const dgui::Context& dguiContext,
+                                              const SceneContextDeckDesc& desc)
+    -> Result<SceneContextDeckResult>;
 
 } // namespace duct::editor

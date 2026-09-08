@@ -28,11 +28,11 @@ struct UnregisteredComponent {
     std::uint32_t value = 0;
 };
 
-class WrongContext final : public duct::editor_framework::IEditorCommandContext {
+class WrongContext final : public duct::editor_framework::ICommandContext {
   public:
     [[nodiscard]] auto DocumentType() const noexcept
-        -> duct::editor_framework::EditorDocumentType override {
-        return duct::editor_framework::EditorDocumentType::Material;
+        -> duct::editor_framework::DocumentType override {
+        return duct::editor_framework::DocumentType::Material;
     }
 };
 
@@ -42,7 +42,7 @@ class DeleteEntityCommandTest : public ::testing::Test {
 
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
-    duct::editor_framework::EditorCommandStack commandStack;
+    duct::editor_framework::CommandStack commandStack;
 };
 
 TEST_F(DeleteEntityCommandTest, ExecuteUndoRedoRestoresPersistentIdentityAndName) {

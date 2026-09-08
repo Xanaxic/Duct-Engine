@@ -14,27 +14,27 @@ namespace duct::editor {
 
 // App-private deterministic Asset Browser state used only by the explicit visual-review launch
 // mode. It owns its presentation model and never enters the normal project-content dispatcher.
-class EditorAssetBrowserVisualReview final {
+class AssetBrowserVisualReview final {
   public:
-    [[nodiscard]] static auto Create() -> Result<EditorAssetBrowserVisualReview>;
+    [[nodiscard]] static auto Create() -> Result<AssetBrowserVisualReview>;
 
-    EditorAssetBrowserVisualReview() = default;
-    EditorAssetBrowserVisualReview(const EditorAssetBrowserVisualReview& other);
-    auto operator=(const EditorAssetBrowserVisualReview& other) -> EditorAssetBrowserVisualReview&;
-    EditorAssetBrowserVisualReview(EditorAssetBrowserVisualReview&& other) noexcept;
-    auto operator=(EditorAssetBrowserVisualReview&& other) noexcept
-        -> EditorAssetBrowserVisualReview&;
+    AssetBrowserVisualReview() = default;
+    AssetBrowserVisualReview(const AssetBrowserVisualReview& other);
+    auto operator=(const AssetBrowserVisualReview& other) -> AssetBrowserVisualReview&;
+    AssetBrowserVisualReview(AssetBrowserVisualReview&& other) noexcept;
+    auto operator=(AssetBrowserVisualReview&& other) noexcept
+        -> AssetBrowserVisualReview&;
 
-    [[nodiscard]] auto Model() const noexcept -> const EditorAssetBrowserModel&;
-    [[nodiscard]] auto UiState() const noexcept -> const EditorAssetBrowserUiState&;
-    [[nodiscard]] auto Capabilities() const noexcept -> EditorAssetBrowserCapabilities;
-    [[nodiscard]] auto Apply(std::span<const EditorAssetBrowserIntent> intents) -> Result<void>;
+    [[nodiscard]] auto Model() const noexcept -> const AssetBrowserModel&;
+    [[nodiscard]] auto UiState() const noexcept -> const AssetBrowserUiState&;
+    [[nodiscard]] auto Capabilities() const noexcept -> AssetBrowserCapabilities;
+    [[nodiscard]] auto Apply(std::span<const AssetBrowserIntent> intents) -> Result<void>;
 
   private:
     struct FolderRecord {
         std::string stableId{};
         std::string label{};
-        std::size_t parentIndex = kEditorAssetBrowserNoFolder;
+        std::size_t parentIndex = kAssetBrowserNoFolder;
         std::size_t depth = 0;
         bool expandable = false;
     };
@@ -52,21 +52,21 @@ class EditorAssetBrowserVisualReview final {
         std::size_t childCount = 0;
         bool expanded = false;
         ui_theme::EditorIconRole icon = ui_theme::EditorIconRole::EditorMesh;
-        EditorAssetBrowserPreviewKind preview = EditorAssetBrowserPreviewKind::Mesh;
+        AssetBrowserPreviewKind preview = AssetBrowserPreviewKind::Mesh;
     };
 
-    [[nodiscard]] auto ApplyOne(const EditorAssetBrowserIntent& intent) -> Result<void>;
+    [[nodiscard]] auto ApplyOne(const AssetBrowserIntent& intent) -> Result<void>;
     [[nodiscard]] auto HasFolder(std::string_view stableId) const noexcept -> bool;
     [[nodiscard]] auto FolderExpandable(std::string_view stableId) const noexcept -> bool;
     [[nodiscard]] auto HasCurrentFolderAsset(std::string_view stableId) const noexcept -> bool;
     void RebuildModel();
 
-    EditorAssetBrowserProductState state_{};
+    AssetBrowserProductState state_{};
     std::vector<FolderRecord> folderStorage_{};
     std::vector<AssetRecord> assetStorage_{};
-    std::vector<EditorAssetBrowserFolderModel> folders_{};
-    std::vector<EditorAssetBrowserAssetModel> assets_{};
-    EditorAssetBrowserModel model_{};
+    std::vector<AssetBrowserFolderModel> folders_{};
+    std::vector<AssetBrowserAssetModel> assets_{};
+    AssetBrowserModel model_{};
 };
 
 } // namespace duct::editor

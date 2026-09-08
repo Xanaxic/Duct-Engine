@@ -17,54 +17,54 @@ namespace duct::editor {
 
 namespace {
 
-using editor_widgets::DuctToolRailItemDesc;
-using editor_widgets::DuctToolRailTooltipDesc;
+using editor_widgets::ToolRailItemDesc;
+using editor_widgets::ToolRailTooltipDesc;
 
 constexpr std::array kSceneTools{
-    DuctToolRailItemDesc{
+    ToolRailItemDesc{
         .id = {.value = "scene-tool-select"},
         .iconRole = ui_theme::EditorIconRole::EditorSelect,
         .label = "Select",
-        .tooltip = DuctToolRailTooltipDesc{.shortcut = "Q", .hint = "Click or drag to select"}},
-    DuctToolRailItemDesc{
+        .tooltip = ToolRailTooltipDesc{.shortcut = "Q", .hint = "Click or drag to select"}},
+    ToolRailItemDesc{
         .id = {.value = "scene-tool-move"},
         .iconRole = ui_theme::EditorIconRole::EditorMove,
         .label = "Move",
-        .tooltip = DuctToolRailTooltipDesc{.shortcut = "W", .hint = "Drag an axis or plane"}},
-    DuctToolRailItemDesc{
+        .tooltip = ToolRailTooltipDesc{.shortcut = "W", .hint = "Drag an axis or plane"}},
+    ToolRailItemDesc{
         .id = {.value = "scene-tool-rotate"},
         .iconRole = ui_theme::EditorIconRole::EditorRotate,
         .label = "Rotate",
-        .tooltip = DuctToolRailTooltipDesc{.shortcut = "E", .hint = "Drag a rotation ring"}},
-    DuctToolRailItemDesc{
+        .tooltip = ToolRailTooltipDesc{.shortcut = "E", .hint = "Drag a rotation ring"}},
+    ToolRailItemDesc{
         .id = {.value = "scene-tool-scale"},
         .iconRole = ui_theme::EditorIconRole::EditorScale,
         .label = "Scale",
         .tooltip =
-            DuctToolRailTooltipDesc{.shortcut = "R", .hint = "Drag an axis or center handle"}},
-    DuctToolRailItemDesc{
+            ToolRailTooltipDesc{.shortcut = "R", .hint = "Drag an axis or center handle"}},
+    ToolRailItemDesc{
         .id = {.value = "scene-tool-transform"},
         .iconRole = ui_theme::EditorIconRole::EditorTransform,
         .label = "Transform",
-        .tooltip = DuctToolRailTooltipDesc{.shortcut = "T",
+        .tooltip = ToolRailTooltipDesc{.shortcut = "T",
                                            .hint = "Move, rotate and scale on one gizmo"}},
-    DuctToolRailItemDesc{
+    ToolRailItemDesc{
         .id = {.value = "scene-tool-pivot"},
         .iconRole = ui_theme::EditorIconRole::EditorPivot,
         .label = "Pivot",
-        .tooltip = DuctToolRailTooltipDesc{.shortcut = "Insert", .hint = "Edit the object pivot"}},
-    DuctToolRailItemDesc{
+        .tooltip = ToolRailTooltipDesc{.shortcut = "Insert", .hint = "Edit the object pivot"}},
+    ToolRailItemDesc{
         .id = {.value = "scene-tool-create"},
         .iconRole = ui_theme::EditorIconRole::EditorCreateGeometry,
         .label = "Create",
         .tooltip =
-            DuctToolRailTooltipDesc{.shortcut = "Shift+C", .hint = "Choose an object and place it"},
+            ToolRailTooltipDesc{.shortcut = "Shift+C", .hint = "Choose an object and place it"},
         .separatorBefore = true},
 };
-static_assert(kSceneTools.size() == kEditorSceneToolCount);
+static_assert(kSceneTools.size() == kSceneToolCount);
 
-[[nodiscard]] auto BuildToolRailStyle(const EditorToolboxSurfaceDesc& desc)
-    -> editor_widgets::DuctToolRailStyle {
+[[nodiscard]] auto BuildToolRailStyle(const ToolboxSurfaceDesc& desc)
+    -> editor_widgets::ToolRailStyle {
     return {
         .bodyFont = desc.fonts.body,
         .annotationFont = desc.fonts.annotation,
@@ -80,13 +80,13 @@ static_assert(kSceneTools.size() == kEditorSceneToolCount);
     };
 }
 
-[[nodiscard]] auto ToolRailColumnWidth(const EditorToolboxSurfaceDesc& desc) noexcept -> float {
+[[nodiscard]] auto ToolRailColumnWidth(const ToolboxSurfaceDesc& desc) noexcept -> float {
     return desc.metrics.toolRailWidth * desc.uiScale.Value();
 }
 
-[[nodiscard]] auto CenteredToolRailMetrics(const EditorToolboxSurfaceDesc& desc) noexcept
-    -> editor_widgets::DuctToolRailMetrics {
-    editor_widgets::DuctToolRailMetrics metrics{};
+[[nodiscard]] auto CenteredToolRailMetrics(const ToolboxSurfaceDesc& desc) noexcept
+    -> editor_widgets::ToolRailMetrics {
+    editor_widgets::ToolRailMetrics metrics{};
     const float innerPack = metrics.sideInset * 2.0F + metrics.buttonSize;
     const float centeredOffset = std::max(0.0F, (desc.metrics.toolRailWidth - innerPack) * 0.5F);
     metrics.sideInset += centeredOffset;
@@ -97,8 +97,8 @@ static_assert(kSceneTools.size() == kEditorSceneToolCount);
 
 } // namespace
 
-auto EditorToolboxToolLabel(EditorSceneTool tool) -> Result<std::string_view> {
-    const std::size_t index = EditorSceneToolIndex(tool);
+auto ToolboxToolLabel(SceneTool tool) -> Result<std::string_view> {
+    const std::size_t index = SceneToolIndex(tool);
     if (index >= kSceneTools.size()) {
         return Result<std::string_view>::Err(
             ErrorCode::InvalidData, "Toolbox tool is outside its domain", ErrorSubsystem::Editor);
@@ -106,7 +106,7 @@ auto EditorToolboxToolLabel(EditorSceneTool tool) -> Result<std::string_view> {
     return Result<std::string_view>::Ok(kSceneTools[index].label);
 }
 
-auto EditorToolboxToolRailRect(const EditorToolboxSurfaceDesc& desc) noexcept -> dgui::DguiRect {
+auto ToolboxToolRailRect(const ToolboxSurfaceDesc& desc) noexcept -> dgui::Rect {
     const float width = std::min(desc.contentRect.Width(), ToolRailColumnWidth(desc));
     return {
         .min = desc.contentRect.min,
@@ -114,17 +114,17 @@ auto EditorToolboxToolRailRect(const EditorToolboxSurfaceDesc& desc) noexcept ->
     };
 }
 
-auto EditorToolboxContextDeckRect(const EditorToolboxSurfaceDesc& desc) noexcept -> dgui::DguiRect {
+auto ToolboxContextDeckRect(const ToolboxSurfaceDesc& desc) noexcept -> dgui::Rect {
     return {.min = {.x = desc.contentRect.min.x +
                          (desc.metrics.toolRailWidth + desc.metrics.paneGap) * desc.uiScale.Value(),
                     .y = desc.contentRect.min.y},
             .max = desc.contentRect.max};
 }
 
-auto ValidateEditorToolbox(const EditorToolboxSurfaceDesc& desc) -> Result<void> {
+auto ValidateToolbox(const ToolboxSurfaceDesc& desc) -> Result<void> {
     if (!dgui::IsFiniteRect(desc.contentRect) || desc.contentRect.Width() < 0.0F ||
-        desc.contentRect.Height() < 0.0F || !IsValidEditorSceneTool(desc.model.selectedTool) ||
-        !desc.model.toolEnabled[EditorSceneToolIndex(desc.model.selectedTool)] ||
+        desc.contentRect.Height() < 0.0F || !IsValidSceneTool(desc.model.selectedTool) ||
+        !desc.model.toolEnabled[SceneToolIndex(desc.model.selectedTool)] ||
         !std::isfinite(desc.uiScale.Value()) || desc.uiScale.Value() <= 0.0F ||
         !std::isfinite(desc.metrics.toolRailWidth) || desc.metrics.toolRailWidth <= 0.0F ||
         !std::isfinite(desc.metrics.paneGap) || desc.metrics.paneGap < 0.0F ||
@@ -137,9 +137,9 @@ auto ValidateEditorToolbox(const EditorToolboxSurfaceDesc& desc) -> Result<void>
                                  ErrorSubsystem::Editor);
     }
     for (std::size_t index = 0; index < desc.model.contextDecks.size(); ++index) {
-        DUCT_TRY(ValidateEditorSceneContextDeckModel(desc.model.contextDecks[index]));
-        DUCT_TRY_ASSIGN(auto tool, EditorSceneContextDeckTool(desc.model.contextDecks[index]));
-        if (EditorSceneToolIndex(tool) != index) {
+        DUCT_TRY(ValidateSceneContextDeckModel(desc.model.contextDecks[index]));
+        DUCT_TRY_ASSIGN(auto tool, SceneContextDeckTool(desc.model.contextDecks[index]));
+        if (SceneToolIndex(tool) != index) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Toolbox requires one Context Deck model per Scene tool",
                                      ErrorSubsystem::Editor);
@@ -148,30 +148,30 @@ auto ValidateEditorToolbox(const EditorToolboxSurfaceDesc& desc) -> Result<void>
     return Result<void>::Ok();
 }
 
-auto DrawEditorToolbox(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroundCanvas,
-                       const dgui::DguiContext& dguiContext, const EditorToolboxSurfaceDesc& desc)
-    -> Result<EditorToolboxSurfaceResult> {
-    DUCT_TRY(ValidateEditorToolbox(desc));
-    EditorToolboxSurfaceResult result{
+auto DrawToolbox(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
+                       const dgui::Context& dguiContext, const ToolboxSurfaceDesc& desc)
+    -> Result<ToolboxSurfaceResult> {
+    DUCT_TRY(ValidateToolbox(desc));
+    ToolboxSurfaceResult result{
         .intents = {},
         .nextToolRailScrollOffset = desc.toolRailScrollOffset,
         .contextDeckTool = std::nullopt,
     };
     if (desc.contentRect.Width() <= 0.0F || desc.contentRect.Height() <= 0.0F) {
-        return Result<EditorToolboxSurfaceResult>::Ok(std::move(result));
+        return Result<ToolboxSurfaceResult>::Ok(std::move(result));
     }
 
-    EditorSceneTool effectiveTool = desc.model.selectedTool;
+    SceneTool effectiveTool = desc.model.selectedTool;
 
-    const dgui::DguiRect railRect = EditorToolboxToolRailRect(desc);
-    const editor_widgets::DuctToolRailDesc railDesc{
+    const dgui::Rect railRect = ToolboxToolRailRect(desc);
+    const editor_widgets::ToolRailDesc railDesc{
         .id = {.value = "scene-tool-rail"},
         .rect = railRect,
         .items = kSceneTools,
         .itemEnabled = desc.model.toolEnabled,
-        .selectedIndex = EditorSceneToolIndex(effectiveTool),
+        .selectedIndex = SceneToolIndex(effectiveTool),
         .auxiliary =
-            editor_widgets::DuctToolRailAuxiliaryDesc{
+            editor_widgets::ToolRailAuxiliaryDesc{
                 .id = {.value = "toggle-context-deck"},
                 .inactiveIconRole = ui_theme::EditorIconRole::EditorContextDeckCollapsed,
                 .activeIconRole = ui_theme::EditorIconRole::EditorContextDeck,
@@ -183,30 +183,30 @@ auto DrawEditorToolbox(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroundCan
         .style = BuildToolRailStyle(desc),
     };
     DUCT_TRY_ASSIGN(auto rail,
-                    editor_widgets::DuctToolRail(dguiContext, canvas, foregroundCanvas, railDesc));
+                    editor_widgets::ToolRail(dguiContext, canvas, foregroundCanvas, railDesc));
     result.nextToolRailScrollOffset = rail.nextScrollOffset;
     if (rail.activatedIndex.has_value()) {
-        const auto activated = EditorSceneToolFromIndex(*rail.activatedIndex);
+        const auto activated = SceneToolFromIndex(*rail.activatedIndex);
         if (!activated.has_value()) {
-            return Result<EditorToolboxSurfaceResult>::Err(
+            return Result<ToolboxSurfaceResult>::Err(
                 ErrorCode::InvalidState, "Toolbox tool rail returned an invalid index",
                 ErrorSubsystem::Editor);
         }
         if (desc.model.toolEnabled[*rail.activatedIndex] && *activated != effectiveTool) {
             effectiveTool = *activated;
-            result.intents.emplace_back(EditorSelectToolboxToolIntent{effectiveTool});
+            result.intents.emplace_back(SelectToolboxToolIntent{effectiveTool});
         }
     }
     if (rail.auxiliaryPressed) {
         result.intents.emplace_back(
-            EditorSetToolboxContextDeckOpenIntent{!desc.model.contextDeckOpen});
+            SetToolboxContextDeckOpenIntent{!desc.model.contextDeckOpen});
     }
 
-    const dgui::DguiRect contextDeckRect = EditorToolboxContextDeckRect(desc);
+    const dgui::Rect contextDeckRect = ToolboxContextDeckRect(desc);
     const bool contextDeckMaterialized =
         contextDeckRect.Width() >= desc.metrics.minimumContextDeckWidth * desc.uiScale.Value();
     if (desc.model.contextDeckOpen && contextDeckMaterialized) {
-        const std::size_t toolIndex = EditorSceneToolIndex(effectiveTool);
+        const std::size_t toolIndex = SceneToolIndex(effectiveTool);
         result.contextDeckTool = effectiveTool;
         const auto& tool = kSceneTools[toolIndex];
         const bool deckChromeInteraction = desc.interactionEnabled;
@@ -214,7 +214,7 @@ auto DrawEditorToolbox(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroundCan
             desc.interactionEnabled && desc.model.contextDeckControlsEnabled;
         DUCT_TRY_ASSIGN(
             auto deck,
-            DrawEditorSceneContextDeck(
+            DrawSceneContextDeck(
                 canvas, dguiContext,
                 {.rect = contextDeckRect,
                  .headerHeight = desc.metrics.contextDeckHeaderHeight * desc.uiScale.Value(),
@@ -234,7 +234,7 @@ auto DrawEditorToolbox(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroundCan
             result.intents.emplace_back(std::move(intent));
         }
     }
-    return Result<EditorToolboxSurfaceResult>::Ok(std::move(result));
+    return Result<ToolboxSurfaceResult>::Ok(std::move(result));
 }
 
 } // namespace duct::editor

@@ -27,12 +27,12 @@ struct Rect {
 };
 
 struct DrawContext {
-    dgui::DguiCanvas& canvas;
-    const EditorSceneViewportDesc& desc;
-    EditorSceneViewportResult result;
+    dgui::Canvas& canvas;
+    const SceneViewportDesc& desc;
+    SceneViewportResult result;
 };
 
-[[nodiscard]] auto IsFiniteNonInverted(const dgui::DguiRect& rect) noexcept -> bool {
+[[nodiscard]] auto IsFiniteNonInverted(const dgui::Rect& rect) noexcept -> bool {
     return dgui::IsFiniteRect(rect) && rect.Width() >= 0.0F && rect.Height() >= 0.0F;
 }
 
@@ -40,15 +40,15 @@ struct DrawContext {
     return font.handle.IsValid() && std::isfinite(font.sizePx) && font.sizePx > 0.0F;
 }
 
-[[nodiscard]] auto ToRect(const dgui::DguiRect& rect) noexcept -> Rect {
+[[nodiscard]] auto ToRect(const dgui::Rect& rect) noexcept -> Rect {
     return {.x = rect.min.x, .y = rect.min.y, .width = rect.Width(), .height = rect.Height()};
 }
 
-[[nodiscard]] auto Min(const Rect& rect) noexcept -> dgui::DguiVec2 {
+[[nodiscard]] auto Min(const Rect& rect) noexcept -> dgui::Vec2 {
     return {.x = rect.x, .y = rect.y};
 }
 
-[[nodiscard]] auto Max(const Rect& rect) noexcept -> dgui::DguiVec2 {
+[[nodiscard]] auto Max(const Rect& rect) noexcept -> dgui::Vec2 {
     return {.x = rect.x + rect.width, .y = rect.y + rect.height};
 }
 
@@ -61,24 +61,24 @@ struct DrawContext {
            b.y < a.y + a.height;
 }
 
-[[nodiscard]] auto Contains(const dgui::DguiRect& outer, const dgui::DguiRect& inner) noexcept
+[[nodiscard]] auto Contains(const dgui::Rect& outer, const dgui::Rect& inner) noexcept
     -> bool {
     return inner.min.x >= outer.min.x && inner.min.y >= outer.min.y && inner.max.x <= outer.max.x &&
            inner.max.y <= outer.max.y;
 }
 
-[[nodiscard]] auto Measure(DrawContext& context, std::string_view text) -> Result<dgui::DguiVec2> {
+[[nodiscard]] auto Measure(DrawContext& context, std::string_view text) -> Result<dgui::Vec2> {
     return context.canvas.MeasureText(context.desc.fonts.body, Scaled(context, kBodySize), text);
 }
 
-[[nodiscard]] auto Text(DrawContext& context, dgui::DguiVec2 position, std::string_view text,
-                        dgui::DguiColor color) -> Result<void> {
+[[nodiscard]] auto Text(DrawContext& context, dgui::Vec2 position, std::string_view text,
+                        dgui::Color color) -> Result<void> {
     return context.canvas.AddText(context.desc.fonts.body, Scaled(context, kBodySize), position,
                                   color, text);
 }
 
-[[nodiscard]] auto OverlayText(DrawContext& context, dgui::DguiVec2 position, std::string_view text,
-                               dgui::DguiColor color) -> Result<void> {
+[[nodiscard]] auto OverlayText(DrawContext& context, dgui::Vec2 position, std::string_view text,
+                               dgui::Color color) -> Result<void> {
     DUCT_TRY(Text(
         context, {.x = position.x + Scaled(context, 1.0F), .y = position.y + Scaled(context, 1.0F)},
         text, dgui::WithAlpha(context.desc.style.shadow, 190)));
@@ -86,7 +86,7 @@ struct DrawContext {
 }
 
 [[nodiscard]] auto OverlayIcon(DrawContext& context, ui_theme::EditorIconRole role,
-                               const Rect& rect, dgui::DguiColor tint) -> Result<void> {
+                               const Rect& rect, dgui::Color tint) -> Result<void> {
     DUCT_TRY(context.canvas.AddIcon(
         role, {.x = rect.x + Scaled(context, 1.0F), .y = rect.y + Scaled(context, 1.0F)},
         {.x = rect.x + rect.width + Scaled(context, 1.0F),
@@ -96,9 +96,9 @@ struct DrawContext {
 }
 
 [[nodiscard]] auto Hit(DrawContext& context, std::string_view id, const Rect& rect,
-                       bool disabled = false) -> Result<dgui::DguiHitTargetResult> {
+                       bool disabled = false) -> Result<dgui::HitTargetResult> {
     if (!context.desc.interactionEnabled) {
-        return Result<dgui::DguiHitTargetResult>::Ok({});
+        return Result<dgui::HitTargetResult>::Ok({});
     }
     return context.canvas.HitTarget(
         {.id = {.value = id}, .rect = {.min = Min(rect), .max = Max(rect)}, .disabled = disabled});
@@ -131,7 +131,7 @@ struct DrawContext {
             .height = 21.0F * scale};
 }
 
-[[nodiscard]] auto ContainsPointer(const Rect& rect, dgui::DguiVec2 point) noexcept -> bool {
+[[nodiscard]] auto ContainsPointer(const Rect& rect, dgui::Vec2 point) noexcept -> bool {
     return std::isfinite(point.x) && std::isfinite(point.y) && std::isfinite(rect.x) &&
            std::isfinite(rect.y) && std::isfinite(rect.width) && std::isfinite(rect.height) &&
            rect.width > 0.0F && rect.height > 0.0F && point.x >= rect.x &&
@@ -204,15 +204,15 @@ struct DrawContext {
 }
 
 [[nodiscard]] auto DrawLayoutControls(DrawContext& context, const Rect& viewport) -> Result<void> {
-    const bool quad = context.desc.model.layoutMode == EditorSceneViewportLayoutMode::Quad;
+    const bool quad = context.desc.model.layoutMode == SceneViewportLayoutMode::Quad;
     const Rect layoutButton = LayoutButtonRect(viewport, context.desc.uiScale.Value());
     DUCT_TRY_ASSIGN(auto layoutInteraction,
                     Hit(context, "editor.scene_viewport.layout", layoutButton,
                         !context.desc.model.layoutControlEnabled));
     if (layoutInteraction.pressed) {
         context.result.intents.emplace_back(
-            EditorSetSceneViewportLayoutIntent{.mode = quad ? EditorSceneViewportLayoutMode::Single
-                                                            : EditorSceneViewportLayoutMode::Quad});
+            SetSceneViewportLayoutIntent{.mode = quad ? SceneViewportLayoutMode::Single
+                                                            : SceneViewportLayoutMode::Quad});
     }
     DUCT_TRY(OverlayIcon(context, ui_theme::EditorIconRole::EditorViewportLayout,
                          {.x = layoutButton.x,
@@ -253,9 +253,9 @@ struct DrawContext {
                                ui_theme::EditorIconRole::EditorStop};
     const std::array tints{context.desc.style.success, context.desc.style.warning,
                            context.desc.style.error};
-    constexpr std::array actions{EditorSceneViewportTransportAction::Play,
-                                 EditorSceneViewportTransportAction::Pause,
-                                 EditorSceneViewportTransportAction::Stop};
+    constexpr std::array actions{SceneViewportTransportAction::Play,
+                                 SceneViewportTransportAction::Pause,
+                                 SceneViewportTransportAction::Stop};
     constexpr std::array<std::string_view, 3> ids{
         "editor.scene_viewport.transport.play",
         "editor.scene_viewport.transport.pause",
@@ -264,18 +264,18 @@ struct DrawContext {
     for (std::size_t index = 0; index < roles.size(); ++index) {
         const Rect button = TransportButtonRect(group, context.desc.uiScale.Value(), index);
         const bool disabledPause = index == 1 && context.desc.model.transport ==
-                                                     EditorSceneViewportTransportState::Stopped;
+                                                     SceneViewportTransportState::Stopped;
         const bool disabled = disabledPause || !context.desc.model.transportControlsEnabled;
         DUCT_TRY_ASSIGN(auto interaction, Hit(context, ids[index], button, disabled));
         if (interaction.pressed) {
             context.result.intents.emplace_back(
-                EditorRequestSceneViewportTransportIntent{.action = actions[index]});
+                RequestSceneViewportTransportIntent{.action = actions[index]});
         }
         const bool active = (index == 0 && context.desc.model.transport ==
-                                               EditorSceneViewportTransportState::Playing) ||
+                                               SceneViewportTransportState::Playing) ||
                             (index == 1 && context.desc.model.transport ==
-                                               EditorSceneViewportTransportState::Paused);
-        dgui::DguiColor tint = tints[index];
+                                               SceneViewportTransportState::Paused);
+        dgui::Color tint = tints[index];
         if (disabled) {
             tint = context.desc.style.textMuted;
         } else if (!active && !interaction.hovered) {
@@ -293,23 +293,23 @@ struct DrawContext {
 
 } // namespace
 
-auto IsValidEditorSceneViewportLayoutMode(EditorSceneViewportLayoutMode mode) noexcept -> bool {
-    return mode == EditorSceneViewportLayoutMode::Single ||
-           mode == EditorSceneViewportLayoutMode::Quad;
+auto IsValidSceneViewportLayoutMode(SceneViewportLayoutMode mode) noexcept -> bool {
+    return mode == SceneViewportLayoutMode::Single ||
+           mode == SceneViewportLayoutMode::Quad;
 }
 
-auto IsValidEditorSceneViewportTransportState(EditorSceneViewportTransportState state) noexcept
+auto IsValidSceneViewportTransportState(SceneViewportTransportState state) noexcept
     -> bool {
-    return state == EditorSceneViewportTransportState::Stopped ||
-           state == EditorSceneViewportTransportState::Playing ||
-           state == EditorSceneViewportTransportState::Paused;
+    return state == SceneViewportTransportState::Stopped ||
+           state == SceneViewportTransportState::Playing ||
+           state == SceneViewportTransportState::Paused;
 }
 
-auto ValidateEditorSceneViewportModel(const EditorSceneViewportModel& model) -> Result<void> {
+auto ValidateSceneViewportModel(const SceneViewportModel& model) -> Result<void> {
     if (model.cells.size() != 4 || model.stats.size() != 3 || model.activeCellId.empty() ||
         model.toolLabel.empty() || model.coordinateSummary.empty() ||
-        !IsValidEditorSceneViewportLayoutMode(model.layoutMode) ||
-        !IsValidEditorSceneViewportTransportState(model.transport)) {
+        !IsValidSceneViewportLayoutMode(model.layoutMode) ||
+        !IsValidSceneViewportTransportState(model.transport)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Scene Viewport model is incomplete or invalid",
                                  ErrorSubsystem::Editor);
@@ -339,7 +339,7 @@ auto ValidateEditorSceneViewportModel(const EditorSceneViewportModel& model) -> 
     return Result<void>::Ok();
 }
 
-auto ValidateEditorSceneViewportLayout(const EditorSceneViewportLayout& layout) -> Result<void> {
+auto ValidateSceneViewportLayout(const SceneViewportLayout& layout) -> Result<void> {
     if (!IsFiniteNonInverted(layout.viewport) || !std::isfinite(layout.occludedBottom) ||
         layout.occludedBottom < layout.viewport.min.y ||
         layout.occludedBottom > layout.viewport.max.y) {
@@ -367,13 +367,13 @@ auto ValidateEditorSceneViewportLayout(const EditorSceneViewportLayout& layout) 
     return Result<void>::Ok();
 }
 
-auto DrawEditorSceneViewport(dgui::DguiCanvas& canvas, const EditorSceneViewportDesc& desc)
-    -> Result<EditorSceneViewportResult> {
-    DUCT_TRY(ValidateEditorSceneViewportModel(desc.model));
-    DUCT_TRY(ValidateEditorSceneViewportLayout(desc.layout));
+auto DrawSceneViewport(dgui::Canvas& canvas, const SceneViewportDesc& desc)
+    -> Result<SceneViewportResult> {
+    DUCT_TRY(ValidateSceneViewportModel(desc.model));
+    DUCT_TRY(ValidateSceneViewportLayout(desc.layout));
     if (!std::isfinite(desc.uiScale.Value()) || desc.uiScale.Value() <= 0.0F ||
         !IsValidFont(desc.fonts.body)) {
-        return Result<EditorSceneViewportResult>::Err(
+        return Result<SceneViewportResult>::Err(
             ErrorCode::InvalidData, "Scene Viewport requires a valid scale and body font",
             ErrorSubsystem::Editor);
     }
@@ -381,21 +381,21 @@ auto DrawEditorSceneViewport(dgui::DguiCanvas& canvas, const EditorSceneViewport
     DrawContext context{.canvas = canvas, .desc = desc, .result = {}};
     const Rect viewport = ToRect(desc.layout.viewport);
     if (viewport.width <= 0.0F || viewport.height <= 0.0F) {
-        return Result<EditorSceneViewportResult>::Ok({});
+        return Result<SceneViewportResult>::Ok({});
     }
     DUCT_TRY_ASSIGN(auto clip, canvas.BeginClipScope({.min = desc.layout.viewport.min,
                                                       .max = desc.layout.viewport.max}));
     DUCT_TRY(canvas.AddRectFilled(Min(viewport), Max(viewport), desc.style.canvas,
                                   Scaled(context, kPanelRounding)));
 
-    const bool quad = desc.model.layoutMode == EditorSceneViewportLayoutMode::Quad;
+    const bool quad = desc.model.layoutMode == SceneViewportLayoutMode::Quad;
     const std::size_t cellCount = quad ? desc.model.cells.size() : 1U;
     const auto active =
         std::find_if(desc.model.cells.begin(), desc.model.cells.end(),
                      [&](const auto& cell) { return cell.stableId == desc.model.activeCellId; });
     const std::size_t activeIndex =
         quad ? static_cast<std::size_t>(std::distance(desc.model.cells.begin(), active)) : 0U;
-    const dgui::DguiColor cellBorder = dgui::WithAlpha(desc.style.borderStrong, 110);
+    const dgui::Color cellBorder = dgui::WithAlpha(desc.style.borderStrong, 110);
     const Rect transport = TransportRect(context, viewport);
 
     for (std::size_t index = 0; index < cellCount; ++index) {
@@ -413,7 +413,7 @@ auto DrawEditorSceneViewport(dgui::DguiCanvas& canvas, const EditorSceneViewport
                                                        .height = hitBottom - cell.y},
                                                       !desc.model.layoutControlEnabled));
                 if (interaction.pressed) {
-                    context.result.intents.emplace_back(EditorSelectSceneViewportCellIntent{
+                    context.result.intents.emplace_back(SelectSceneViewportCellIntent{
                         .stableId = std::string(desc.model.cells[index].stableId)});
                 }
             }
@@ -431,13 +431,13 @@ auto DrawEditorSceneViewport(dgui::DguiCanvas& canvas, const EditorSceneViewport
     DUCT_TRY(DrawTransport(context, viewport));
     DUCT_TRY(DrawLayoutControls(context, viewport));
     DUCT_TRY(clip.End());
-    return Result<EditorSceneViewportResult>::Ok(std::move(context.result));
+    return Result<SceneViewportResult>::Ok(std::move(context.result));
 }
 
-auto EditorSceneViewportChromeContainsPointer(const EditorSceneViewportLayout& layout,
-                                              const EditorSceneViewportModel& model,
+auto SceneViewportChromeContainsPointer(const SceneViewportLayout& layout,
+                                              const SceneViewportModel& model,
                                               ui_runtime::UiLayoutScale uiScale,
-                                              dgui::DguiVec2 pointer) noexcept -> bool {
+                                              dgui::Vec2 pointer) noexcept -> bool {
     const float scale = uiScale.Value();
     if (!std::isfinite(scale) || scale <= 0.0F) {
         return false;
@@ -457,7 +457,7 @@ auto EditorSceneViewportChromeContainsPointer(const EditorSceneViewportLayout& l
         return true;
     }
 
-    if (model.layoutMode != EditorSceneViewportLayoutMode::Quad || !model.layoutControlEnabled) {
+    if (model.layoutMode != SceneViewportLayoutMode::Quad || !model.layoutControlEnabled) {
         return false;
     }
     const std::size_t cellCount = std::min(model.cells.size(), layout.cells.size());

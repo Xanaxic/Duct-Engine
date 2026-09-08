@@ -4,7 +4,7 @@
 
 它统一表达：
 
-- `EditorWorkspaceSession` 的唯一状态所有权；
+- `WorkspaceSession` 的唯一状态所有权；
 - Tool Station 永久最左的固定拓扑，以及 Main、Left Side、Right Side、Bottom Strip 的容器身份；
 - Viewport 内 Local L/R/B 与 Outer L/R/B 六个固定目标；
 - Local `24 x 24`、Outer `32 x 32`、统一 `40 x 40` hit rect 的尺寸合同；

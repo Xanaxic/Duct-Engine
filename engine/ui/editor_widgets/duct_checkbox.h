@@ -9,20 +9,20 @@
 
 namespace duct::editor_widgets {
 
-enum class DuctCheckboxState : std::uint8_t {
+enum class CheckboxState : std::uint8_t {
     Unchecked,
     Checked,
     Indeterminate,
 };
 
-struct DuctCheckboxDesc {
-    dgui::DguiRect rect{};
-    DuctCheckboxState state = DuctCheckboxState::Unchecked;
+struct CheckboxDesc {
+    dgui::Rect rect{};
+    CheckboxState state = CheckboxState::Unchecked;
     ui_runtime::UiLayoutScale scale;
 };
 
 /// Draws the catalog Checkbox state without owning product value or row interaction.
-[[nodiscard]] auto DrawDuctCheckbox(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                                    const DuctCheckboxDesc& desc) -> Result<void>;
+[[nodiscard]] auto DrawCheckbox(const dgui::Context& context, dgui::Canvas& canvas,
+                                    const CheckboxDesc& desc) -> Result<void>;
 
 } // namespace duct::editor_widgets

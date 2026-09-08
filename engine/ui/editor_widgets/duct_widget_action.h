@@ -7,18 +7,18 @@
 
 namespace duct::editor_widgets {
 
-struct DuctWidgetActionId {
+struct WidgetActionId {
     std::uint32_t value = 0;
 };
 
-[[nodiscard]] constexpr auto IsValid(DuctWidgetActionId id) noexcept -> bool {
+[[nodiscard]] constexpr auto IsValid(WidgetActionId id) noexcept -> bool {
     return id.value != 0U;
 }
 
-struct DuctWidgetActionDesc {
-    DuctWidgetActionId actionId{};
+struct WidgetActionDesc {
+    WidgetActionId actionId{};
     const char* label = nullptr;
-    DuctActionSemantics semantics{};
+    ActionSemantics semantics{};
     bool disabled = false;
     bool iconOnly = false;
     bool hasIcon = false;

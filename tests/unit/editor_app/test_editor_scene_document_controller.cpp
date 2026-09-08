@@ -43,20 +43,20 @@ struct ControllerHarness {
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
     duct::scene::SceneSerializer serializer{typeRegistry};
-    duct::editor_framework::EditorCommandStack commandStack;
+    duct::editor_framework::CommandStack commandStack;
     duct::editor_framework::EditContext editContext{.sceneWorld = &sceneWorld};
-    duct::editor::EditorSceneInteractionSession interaction;
-    duct::editor::EditorSelectionController selectionController;
-    std::optional<duct::editor::EditorSceneEditCoordinator> sceneEdit;
-    duct::editor_framework::EditorDocumentRegistry documents;
-    duct::editor::EditorSceneBinding binding;
-    duct::editor::EditorProjectSession projectSession;
+    duct::editor::SceneInteractionSession interaction;
+    duct::editor::SelectionController selectionController;
+    std::optional<duct::editor::SceneEditCoordinator> sceneEdit;
+    duct::editor_framework::DocumentRegistry documents;
+    duct::editor::SceneBinding binding;
+    duct::editor::ProjectSession projectSession;
 
     ControllerHarness() { sceneEdit.emplace(editContext, interaction, selectionController); }
 
-    [[nodiscard]] auto Controller() -> duct::editor::EditorSceneDocumentController {
-        return duct::editor::EditorSceneDocumentController(
-            duct::editor::EditorSceneDocumentControllerDesc{
+    [[nodiscard]] auto Controller() -> duct::editor::SceneDocumentController {
+        return duct::editor::SceneDocumentController(
+            duct::editor::SceneDocumentControllerDesc{
                 .documents = &documents,
                 .sceneWorld = &sceneWorld,
                 .serializer = &serializer,
@@ -80,16 +80,16 @@ struct ControllerHarness {
     }
 
     [[nodiscard]] auto RegisterUnsaved(bool requiresInitialSave = true)
-        -> duct::editor_framework::EditorDocumentInstanceId {
-        auto doc = duct::editor::EditorSceneDocument::Create(
-            duct::editor::EditorSceneDocumentSource::Unsaved("Untitled.ductscene"), sceneWorld,
+        -> duct::editor_framework::DocumentInstanceId {
+        auto doc = duct::editor::SceneDocument::Create(
+            duct::editor::SceneDocumentSource::Unsaved("Untitled.ductscene"), sceneWorld,
             serializer, commandStack, ProjectContentRoot(), 41, requiresInitialSave,
             projectSession.HasProject() ? std::optional{projectSession.project->projectRoot} : std::nullopt);
         EXPECT_TRUE(doc.IsOk()) << doc.GetError().Message();
         auto handle = documents.Register(std::move(doc).Unwrap());
         EXPECT_TRUE(handle.IsOk()) << handle.GetError().Message();
         documents.SetActiveDocument(handle.Unwrap());
-        binding = duct::editor::EditorSceneBinding{
+        binding = duct::editor::SceneBinding{
             .requiresInitialSave = requiresInitialSave,
         };
         return handle.Unwrap();
@@ -97,16 +97,16 @@ struct ControllerHarness {
 
     [[nodiscard]] auto RegisterProjectScene(const std::filesystem::path& absolutePath,
                                             const std::filesystem::path& relativePath)
-        -> duct::editor_framework::EditorDocumentInstanceId {
-        auto doc = duct::editor::EditorSceneDocument::Create(
-            duct::editor::EditorSceneDocumentSource::ProjectSceneFile(absolutePath, relativePath),
+        -> duct::editor_framework::DocumentInstanceId {
+        auto doc = duct::editor::SceneDocument::Create(
+            duct::editor::SceneDocumentSource::ProjectSceneFile(absolutePath, relativePath),
             sceneWorld, serializer, commandStack, ProjectContentRoot(), 0, false,
             projectSession.project->projectRoot);
         EXPECT_TRUE(doc.IsOk()) << doc.GetError().Message();
         auto handle = documents.Register(std::move(doc).Unwrap());
         EXPECT_TRUE(handle.IsOk()) << handle.GetError().Message();
         documents.SetActiveDocument(handle.Unwrap());
-        binding = duct::editor::EditorSceneBinding{
+        binding = duct::editor::SceneBinding{
             .scenePath = absolutePath,
             .loadedFromDisk = true,
             .requiresInitialSave = false,
@@ -398,16 +398,16 @@ TEST(EditorDocumentController, UnsavedDocumentScanIncludesInactiveDocuments) {
     const auto active = harness.RegisterProjectScene(currentPath, "Scenes/Current.ductscene");
     ASSERT_TRUE(active.IsValid());
 
-    auto inactiveDirtyDoc = duct::editor::EditorSceneDocument::Create(
-        duct::editor::EditorSceneDocumentSource::Unsaved("Scratch.ductscene"), harness.sceneWorld,
+    auto inactiveDirtyDoc = duct::editor::SceneDocument::Create(
+        duct::editor::SceneDocumentSource::Unsaved("Scratch.ductscene"), harness.sceneWorld,
         harness.serializer, harness.commandStack, harness.ProjectContentRoot(), 9001, true);
     ASSERT_TRUE(inactiveDirtyDoc.IsOk()) << inactiveDirtyDoc.GetError().Message();
     auto inactiveHandle = harness.documents.Register(std::move(inactiveDirtyDoc).Unwrap());
     ASSERT_TRUE(inactiveHandle.IsOk()) << inactiveHandle.GetError().Message();
     harness.documents.SetActiveDocument(active);
 
-    duct::editor::EditorDocumentController controller;
-    auto initialized = controller.Initialize(duct::editor::EditorDocumentControllerDesc{
+    duct::editor::DocumentController controller;
+    auto initialized = controller.Initialize(duct::editor::DocumentControllerDesc{
         .documents = &harness.documents,
         .editContext = &harness.editContext,
         .serializer = &harness.serializer,
@@ -427,10 +427,10 @@ TEST(EditorDocumentController, SyncBindingFromActiveDocumentNoopsWithoutScene) {
     ControllerHarness harness;
     harness.SetProject(temp.Subpath("Project"), contentRoot);
     const auto stale = contentRoot / "Scenes" / "Stale.ductscene";
-    harness.binding = duct::editor::EditorSceneBinding{.scenePath = stale};
+    harness.binding = duct::editor::SceneBinding{.scenePath = stale};
 
-    duct::editor::EditorDocumentController controller;
-    auto initialized = controller.Initialize(duct::editor::EditorDocumentControllerDesc{
+    duct::editor::DocumentController controller;
+    auto initialized = controller.Initialize(duct::editor::DocumentControllerDesc{
         .documents = &harness.documents,
         .editContext = &harness.editContext,
         .serializer = &harness.serializer,
@@ -576,8 +576,8 @@ TEST(EditorSceneDocumentController, BusyWriterDoesNotReturnSaved) {
     const auto path = contentRoot / "Scenes" / "Main.ductscene";
     ControllerHarness harness;
     harness.SetProject(temp.Subpath("Project"), contentRoot);
-    auto doc = duct::editor::EditorSceneDocument::Create(
-        duct::editor::EditorSceneDocumentSource::ProjectSceneFile(path, "Scenes/Main.ductscene"),
+    auto doc = duct::editor::SceneDocument::Create(
+        duct::editor::SceneDocumentSource::ProjectSceneFile(path, "Scenes/Main.ductscene"),
         harness.sceneWorld, harness.serializer, harness.commandStack, contentRoot, 0, true,
         temp.Subpath("Project"));
     ASSERT_TRUE(doc.IsOk());
@@ -602,8 +602,8 @@ TEST(EditorSceneDocumentController, DirectSaveAndSaveActiveSceneCommitIdentityTo
     const auto path = contentRoot / "Scenes" / "Main.ductscene";
     ControllerHarness harness;
     harness.SetProject(temp.Subpath("Project"), contentRoot);
-    auto doc = duct::editor::EditorSceneDocument::Create(
-        duct::editor::EditorSceneDocumentSource::ProjectSceneFile(path, "Scenes/Main.ductscene"),
+    auto doc = duct::editor::SceneDocument::Create(
+        duct::editor::SceneDocumentSource::ProjectSceneFile(path, "Scenes/Main.ductscene"),
         harness.sceneWorld, harness.serializer, harness.commandStack, contentRoot, 0, true,
         temp.Subpath("Project"));
     ASSERT_TRUE(doc.IsOk());
@@ -611,7 +611,7 @@ TEST(EditorSceneDocumentController, DirectSaveAndSaveActiveSceneCommitIdentityTo
     ASSERT_TRUE(handle.IsOk());
     harness.documents.SetActiveDocument(handle.Unwrap());
     auto* sceneDocument =
-        dynamic_cast<duct::editor::EditorSceneDocument*>(harness.documents.GetActiveDocument());
+        dynamic_cast<duct::editor::SceneDocument*>(harness.documents.GetActiveDocument());
     ASSERT_NE(sceneDocument, nullptr);
     auto controller = harness.Controller();
 
@@ -638,8 +638,8 @@ TEST(EditorDocumentController, SaveAndCloseQuitsOnlyAfterCommittedSave) {
     const auto path = contentRoot / "Scenes" / "Main.ductscene";
     ControllerHarness harness;
     harness.SetProject(temp.Subpath("Project"), contentRoot);
-    auto doc = duct::editor::EditorSceneDocument::Create(
-        duct::editor::EditorSceneDocumentSource::ProjectSceneFile(path, "Scenes/Main.ductscene"),
+    auto doc = duct::editor::SceneDocument::Create(
+        duct::editor::SceneDocumentSource::ProjectSceneFile(path, "Scenes/Main.ductscene"),
         harness.sceneWorld, harness.serializer, harness.commandStack, contentRoot, 0, true,
         temp.Subpath("Project"));
     ASSERT_TRUE(doc.IsOk());
@@ -648,9 +648,9 @@ TEST(EditorDocumentController, SaveAndCloseQuitsOnlyAfterCommittedSave) {
     harness.documents.SetActiveDocument(handle.Unwrap());
     harness.binding.requiresInitialSave = true;
 
-    duct::editor::EditorDocumentController controller;
+    duct::editor::DocumentController controller;
     ASSERT_TRUE(controller
-                    .Initialize(duct::editor::EditorDocumentControllerDesc{
+                    .Initialize(duct::editor::DocumentControllerDesc{
                         .documents = &harness.documents,
                         .editContext = &harness.editContext,
                         .serializer = &harness.serializer,
@@ -659,14 +659,14 @@ TEST(EditorDocumentController, SaveAndCloseQuitsOnlyAfterCommittedSave) {
                         .sceneEdit = &*harness.sceneEdit,
                     })
                     .IsOk());
-    auto requested = controller.RequestClose(duct::editor::EditorCloseRequestSource::PlatformClose);
+    auto requested = controller.RequestClose(duct::editor::CloseRequestSource::PlatformClose);
     ASSERT_TRUE(requested.IsOk());
     EXPECT_EQ(requested.Unwrap(), duct::app::CloseDecision::Defer);
 
     QuitControl quit;
     duct::app::EngineContext engine{.applicationControl = &quit, .sceneWorld = &harness.sceneWorld};
     auto closed =
-        controller.CompletePendingClose(engine, duct::editor::EditorPendingCloseAction::SaveAndClose);
+        controller.CompletePendingClose(engine, duct::editor::PendingCloseAction::SaveAndClose);
     ASSERT_TRUE(closed.IsOk()) << closed.GetError().Message();
     EXPECT_TRUE(quit.quit);
     EXPECT_FALSE(controller.PendingClose().has_value());
@@ -682,8 +682,8 @@ TEST(EditorDocumentController, SaveAndCloseBusyWriterKeepsPendingClose) {
     const auto path = contentRoot / "Scenes" / "Main.ductscene";
     ControllerHarness harness;
     harness.SetProject(temp.Subpath("Project"), contentRoot);
-    auto doc = duct::editor::EditorSceneDocument::Create(
-        duct::editor::EditorSceneDocumentSource::ProjectSceneFile(path, "Scenes/Main.ductscene"),
+    auto doc = duct::editor::SceneDocument::Create(
+        duct::editor::SceneDocumentSource::ProjectSceneFile(path, "Scenes/Main.ductscene"),
         harness.sceneWorld, harness.serializer, harness.commandStack, contentRoot, 0, true,
         temp.Subpath("Project"));
     ASSERT_TRUE(doc.IsOk());
@@ -694,9 +694,9 @@ TEST(EditorDocumentController, SaveAndCloseBusyWriterKeepsPendingClose) {
     auto writer = duct::asset_database::ProjectAssetWriteSession::Begin(temp.Subpath("Project"));
     ASSERT_TRUE(writer.IsOk());
 
-    duct::editor::EditorDocumentController controller;
+    duct::editor::DocumentController controller;
     ASSERT_TRUE(controller
-                    .Initialize(duct::editor::EditorDocumentControllerDesc{
+                    .Initialize(duct::editor::DocumentControllerDesc{
                         .documents = &harness.documents,
                         .editContext = &harness.editContext,
                         .serializer = &harness.serializer,
@@ -706,12 +706,12 @@ TEST(EditorDocumentController, SaveAndCloseBusyWriterKeepsPendingClose) {
                     })
                     .IsOk());
     ASSERT_TRUE(
-        controller.RequestClose(duct::editor::EditorCloseRequestSource::PlatformClose).IsOk());
+        controller.RequestClose(duct::editor::CloseRequestSource::PlatformClose).IsOk());
 
     QuitControl quit;
     duct::app::EngineContext engine{.applicationControl = &quit, .sceneWorld = &harness.sceneWorld};
     auto closed =
-        controller.CompletePendingClose(engine, duct::editor::EditorPendingCloseAction::SaveAndClose);
+        controller.CompletePendingClose(engine, duct::editor::PendingCloseAction::SaveAndClose);
     EXPECT_TRUE(closed.IsErr());
     EXPECT_FALSE(quit.quit);
     ASSERT_TRUE(controller.PendingClose().has_value());

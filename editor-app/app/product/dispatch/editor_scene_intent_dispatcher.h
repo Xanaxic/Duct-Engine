@@ -9,28 +9,28 @@
 
 namespace duct::editor {
 
-struct EditorSceneViewportInputBinding {
+struct SceneViewportInputBinding {
     platform::WindowId window;
-    EditorSceneViewportPaneGeometry geometry{};
+    SceneViewportPaneGeometry geometry{};
 };
 
-enum class EditorSceneViewportEventTarget : std::uint8_t {
+enum class SceneViewportEventTarget : std::uint8_t {
     None,
     Pointer,
     Keyboard,
 };
 
-struct EditorSceneViewportIntentDispatchDesc {
-    EditorSceneViewportCapabilities capabilities{};
+struct SceneViewportIntentDispatchDesc {
+    SceneViewportCapabilities capabilities{};
 };
 
-[[nodiscard]] auto DispatchEditorSceneViewportIntents(
-    EditorSceneViewportUiState& state, std::span<const EditorSceneViewportIntent> intents,
-    const EditorSceneViewportIntentDispatchDesc& desc) -> Result<void>;
+[[nodiscard]] auto DispatchSceneViewportIntents(
+    SceneViewportUiState& state, std::span<const SceneViewportIntent> intents,
+    const SceneViewportIntentDispatchDesc& desc) -> Result<void>;
 
 [[nodiscard]] auto
-ResolveEditorSceneViewportEventTarget(const EditorSceneViewportInputBinding& binding,
+ResolveSceneViewportEventTarget(const SceneViewportInputBinding& binding,
                                       const platform::Event& event)
-    -> Result<EditorSceneViewportEventTarget>;
+    -> Result<SceneViewportEventTarget>;
 
 } // namespace duct::editor

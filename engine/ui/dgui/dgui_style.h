@@ -9,7 +9,7 @@
 
 namespace duct::dgui {
 
-enum class DguiSurfaceRole : std::uint8_t {
+enum class SurfaceRole : std::uint8_t {
     AppBg,
     Panel,
     PanelAlt,
@@ -31,10 +31,10 @@ enum class DguiSurfaceRole : std::uint8_t {
     Transparent,
 };
 
-inline constexpr std::size_t kDguiSurfaceRoleCount =
-    static_cast<std::size_t>(DguiSurfaceRole::Transparent) + 1;
+inline constexpr std::size_t kSurfaceRoleCount =
+    static_cast<std::size_t>(SurfaceRole::Transparent) + 1;
 
-enum class DguiStrokeRole : std::uint8_t {
+enum class StrokeRole : std::uint8_t {
     Subtle,
     Strong,
     Accent,
@@ -46,10 +46,10 @@ enum class DguiStrokeRole : std::uint8_t {
     Transparent,
 };
 
-inline constexpr std::size_t kDguiStrokeRoleCount =
-    static_cast<std::size_t>(DguiStrokeRole::Transparent) + 1;
+inline constexpr std::size_t kStrokeRoleCount =
+    static_cast<std::size_t>(StrokeRole::Transparent) + 1;
 
-enum class DguiTextRole : std::uint8_t {
+enum class TextRole : std::uint8_t {
     Primary,
     Secondary,
     Muted,
@@ -63,10 +63,10 @@ enum class DguiTextRole : std::uint8_t {
     OnAccent,
 };
 
-inline constexpr std::size_t kDguiTextRoleCount =
-    static_cast<std::size_t>(DguiTextRole::OnAccent) + 1;
+inline constexpr std::size_t kTextRoleCount =
+    static_cast<std::size_t>(TextRole::OnAccent) + 1;
 
-struct DguiMetrics {
+struct Metrics {
     float grid = 0.0F;
     float radiusXs = 0.0F;
     float radiusSm = 0.0F;
@@ -86,17 +86,17 @@ struct DguiMetrics {
     float rowHeight = 0.0F;
 };
 
-struct DguiStyle {
-    std::array<math::float4, kDguiSurfaceRoleCount> surfaces{};
-    std::array<math::float4, kDguiStrokeRoleCount> strokes{};
-    std::array<math::float4, kDguiTextRoleCount> texts{};
+struct Style {
+    std::array<math::float4, kSurfaceRoleCount> surfaces{};
+    std::array<math::float4, kStrokeRoleCount> strokes{};
+    std::array<math::float4, kTextRoleCount> texts{};
     math::float4 gizmoX{};
     math::float4 gizmoY{};
     math::float4 gizmoZ{};
-    DguiMetrics metrics{};
+    Metrics metrics{};
 };
 
-[[nodiscard]] auto ResolveDguiStyle(const ui_theme::UiThemeRuntimeStore& theme)
-    -> Result<DguiStyle>;
+[[nodiscard]] auto ResolveStyle(const ui_theme::UiThemeRuntimeStore& theme)
+    -> Result<Style>;
 
 } // namespace duct::dgui

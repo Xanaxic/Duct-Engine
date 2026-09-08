@@ -13,17 +13,17 @@
 
 namespace duct::editor_widgets {
 
-enum class DuctSearchFieldKind : std::uint8_t {
+enum class SearchFieldKind : std::uint8_t {
     Hierarchy,
     AssetBrowser,
     WorkTray,
     ProjectManager,
 };
 
-struct DuctSearchFieldDesc {
-    dgui::DguiId id{};
-    dgui::DguiRect rect{};
-    DuctSearchFieldKind kind = DuctSearchFieldKind::Hierarchy;
+struct SearchFieldDesc {
+    dgui::Id id{};
+    dgui::Rect rect{};
+    SearchFieldKind kind = SearchFieldKind::Hierarchy;
     std::string_view placeholder{};
     std::string* value = nullptr;
     char* buffer = nullptr;
@@ -32,16 +32,16 @@ struct DuctSearchFieldDesc {
     ui_runtime::UiLayoutScale scale;
 };
 
-struct DuctSearchFieldResult {
-    dgui::DguiTextInputResult input{};
+struct SearchFieldResult {
+    dgui::TextInputResult input{};
 };
 
 /// Draws one ordinary search field. Catalog Search is pending, so regional pixels stay as they
 /// are: Hierarchy and Asset Browser keep inset + canvas hint; Work Tray keeps inset + TextInput
 /// placeholder; Project Manager keeps filled rounded chrome. Console command input is not this
 /// family.
-[[nodiscard]] auto DuctSearchField(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                                   const DuctSearchFieldDesc& desc)
-    -> Result<DuctSearchFieldResult>;
+[[nodiscard]] auto SearchField(const dgui::Context& context, dgui::Canvas& canvas,
+                                   const SearchFieldDesc& desc)
+    -> Result<SearchFieldResult>;
 
 } // namespace duct::editor_widgets

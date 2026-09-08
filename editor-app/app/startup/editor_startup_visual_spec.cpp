@@ -22,7 +22,7 @@ namespace {
 
 } // namespace
 
-auto BuildEditorStartupVisualSpec(const std::filesystem::path& physicalEngineResourceRoot)
+auto BuildStartupVisualSpec(const std::filesystem::path& physicalEngineResourceRoot)
     -> Result<startup_presentation::StartupSplashSpec> {
     if (physicalEngineResourceRoot.empty() || !physicalEngineResourceRoot.is_absolute()) {
         return Result<startup_presentation::StartupSplashSpec>::Err(
@@ -70,10 +70,10 @@ auto BuildEditorStartupVisualSpec(const std::filesystem::path& physicalEngineRes
             StartupSplashStyle{
                 .monoFont = bundleRoot / "fonts" / "JetBrainsMono-Regular.ttf",
                 .subjectFont = bundleRoot / "fonts" / "Inter-Regular.ttf",
-                .textPrimary = EditorStartupPalette::kTextPrimary,
-                .textSecondary = EditorStartupPalette::kTextSecondary,
-                .progressTrack = EditorStartupPalette::kProgressTrack,
-                .progressFill = EditorStartupPalette::kProgressFill,
+                .textPrimary = StartupPalette::kTextPrimary,
+                .textSecondary = StartupPalette::kTextSecondary,
+                .progressTrack = StartupPalette::kProgressTrack,
+                .progressFill = StartupPalette::kProgressFill,
                 .brandTypography = Typography(9.0F, 9.0F),
                 .actionTypography = Typography(9.0F, 9.0F),
                 .subjectTypography = Typography(22.0F, 14.0F),

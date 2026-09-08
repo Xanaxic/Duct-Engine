@@ -15,62 +15,62 @@
 
 namespace duct::editor_widgets {
 
-struct DuctPaneTabDesc {
-    dgui::DguiId id{};
+struct PaneTabDesc {
+    dgui::Id id{};
     std::string_view label{};
     std::optional<ui_theme::EditorIconRole> icon{};
     bool selected = false;
 };
 
-struct DuctPaneTabDragVisual {
+struct PaneTabDragVisual {
     std::size_t sourceIndex = 0;
-    dgui::DguiVec2 pointer{};
+    dgui::Vec2 pointer{};
 };
 
-struct DuctPaneTabDropVisual {
-    dgui::DguiVec2 pointer{};
+struct PaneTabDropVisual {
+    dgui::Vec2 pointer{};
     std::optional<std::size_t> insertionIndex{};
-    std::vector<DuctPaneTabDesc> incomingTabs{};
+    std::vector<PaneTabDesc> incomingTabs{};
 };
 
-struct DuctPaneGroupDragVisual {
-    dgui::DguiVec2 pointer{};
+struct PaneGroupDragVisual {
+    dgui::Vec2 pointer{};
 };
 
-struct DuctPaneTabStripDesc {
-    dgui::DguiRect availableRect{};
-    std::span<const DuctPaneTabDesc> tabs{};
-    std::optional<DuctPaneTabDragVisual> drag{};
-    std::optional<DuctPaneTabDropVisual> drop{};
-    std::optional<DuctPaneGroupDragVisual> groupDrag{};
-    dgui::DguiInputState input{};
+struct PaneTabStripDesc {
+    dgui::Rect availableRect{};
+    std::span<const PaneTabDesc> tabs{};
+    std::optional<PaneTabDragVisual> drag{};
+    std::optional<PaneTabDropVisual> drop{};
+    std::optional<PaneGroupDragVisual> groupDrag{};
+    dgui::InputState input{};
     bool interactionEnabled = true;
     bool groupDragHandlePressed = false;
     bool hideGroupDragHandle = false;
-    dgui::DguiId groupDragHandleId{};
+    dgui::Id groupDragHandleId{};
     ui_runtime::UiLayoutScale scale;
 };
 
-struct DuctPaneTabLayout {
+struct PaneTabLayout {
     std::size_t sourceIndex = 0;
-    dgui::DguiRect rect{};
+    dgui::Rect rect{};
 };
 
-struct DuctPaneTabStripLayout {
-    dgui::DguiRect stripRect{};
-    std::vector<DuctPaneTabLayout> tabs{};
-    std::optional<dgui::DguiRect> unusedBackdropRect{};
-    std::optional<dgui::DguiRect> sourcePlaceholderRect{};
-    std::optional<dgui::DguiRect> ghostRect{};
-    std::vector<dgui::DguiRect> ghostRects{};
-    std::optional<dgui::DguiRect> incomingRect{};
+struct PaneTabStripLayout {
+    dgui::Rect stripRect{};
+    std::vector<PaneTabLayout> tabs{};
+    std::optional<dgui::Rect> unusedBackdropRect{};
+    std::optional<dgui::Rect> sourcePlaceholderRect{};
+    std::optional<dgui::Rect> ghostRect{};
+    std::vector<dgui::Rect> ghostRects{};
+    std::optional<dgui::Rect> incomingRect{};
     std::optional<std::size_t> insertionIndex{};
-    std::optional<dgui::DguiRect> insertionLineRect{};
-    std::optional<dgui::DguiRect> groupDragHandleRect{};
+    std::optional<dgui::Rect> insertionLineRect{};
+    std::optional<dgui::Rect> groupDragHandleRect{};
 };
 
-struct DuctPaneTabStripResult {
-    DuctPaneTabStripLayout layout{};
+struct PaneTabStripResult {
+    PaneTabStripLayout layout{};
     std::optional<std::size_t> pressedTabIndex{};
     std::optional<std::size_t> heldTabIndex{};
     std::optional<std::size_t> releasedTabIndex{};
@@ -84,8 +84,8 @@ struct DuctPaneTabStripResult {
 /// keeps the Ghost visible across native windows. Product composition retains Pane identity and
 /// translates control facts into typed intents; the Workspace Session owns gesture and layout
 /// state.
-[[nodiscard]] auto DuctPaneTabStrip(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
-                                    const DuctPaneTabStripDesc& desc)
-    -> Result<DuctPaneTabStripResult>;
+[[nodiscard]] auto PaneTabStrip(dgui::Frame& frame, dgui::Canvas& canvas,
+                                    const PaneTabStripDesc& desc)
+    -> Result<PaneTabStripResult>;
 
 } // namespace duct::editor_widgets

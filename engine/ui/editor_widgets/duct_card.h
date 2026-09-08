@@ -10,27 +10,27 @@
 
 namespace duct::editor_widgets {
 
-enum class DuctCardKind : std::uint8_t {
+enum class CardKind : std::uint8_t {
     ProjectManagerTemplate,
 };
 
-struct DuctCardDesc {
-    dgui::DguiId id{};
-    dgui::DguiRect rect{};
-    DuctCardKind kind = DuctCardKind::ProjectManagerTemplate;
+struct CardDesc {
+    dgui::Id id{};
+    dgui::Rect rect{};
+    CardKind kind = CardKind::ProjectManagerTemplate;
     bool selected = false;
     bool disabled = false;
     ui_runtime::UiLayoutScale scale;
 };
 
-struct DuctCardResult {
-    dgui::DguiInteractionResult interaction{};
-    dgui::DguiButtonInteractionState interactionState = dgui::DguiButtonInteractionState::Idle;
+struct CardResult {
+    dgui::InteractionResult interaction{};
+    dgui::ButtonInteractionState interactionState = dgui::ButtonInteractionState::Idle;
 };
 
 /// Draws catalog card chrome while the caller retains domain content and selection state.
 /// ProjectManagerTemplate preserves the approved Project Manager template pixels.
-[[nodiscard]] auto DuctCard(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                            const DuctCardDesc& desc) -> Result<DuctCardResult>;
+[[nodiscard]] auto Card(const dgui::Context& context, dgui::Canvas& canvas,
+                            const CardDesc& desc) -> Result<CardResult>;
 
 } // namespace duct::editor_widgets

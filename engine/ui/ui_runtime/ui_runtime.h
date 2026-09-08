@@ -12,7 +12,7 @@
 
 namespace duct::ui_runtime {
 
-struct EditorUiRuntimeDesc {
+struct RuntimeDesc {
     ui_theme::UiThemeId themeId = ui_theme::UiThemeId::EditorGraphite;
     ui_theme::IUiFontResolver* fontResolver = nullptr;
     std::span<const UiIconAtlasDesc> iconAtlases{};
@@ -21,16 +21,16 @@ struct EditorUiRuntimeDesc {
     UiScaleEnvironment scale{};
 };
 
-class EditorUiRuntime {
+class Runtime {
   public:
-    EditorUiRuntime() = default;
+    Runtime() = default;
 
-    EditorUiRuntime(const EditorUiRuntime&) = delete;
-    auto operator=(const EditorUiRuntime&) -> EditorUiRuntime& = delete;
-    EditorUiRuntime(EditorUiRuntime&&) = delete;
-    auto operator=(EditorUiRuntime&&) -> EditorUiRuntime& = delete;
+    Runtime(const Runtime&) = delete;
+    auto operator=(const Runtime&) -> Runtime& = delete;
+    Runtime(Runtime&&) = delete;
+    auto operator=(Runtime&&) -> Runtime& = delete;
 
-    [[nodiscard]] auto Initialize(const EditorUiRuntimeDesc& desc) -> Result<void>;
+    [[nodiscard]] auto Initialize(const RuntimeDesc& desc) -> Result<void>;
     void Reset() noexcept;
     [[nodiscard]] auto IsInitialized() const noexcept -> bool;
     [[nodiscard]] auto ThemeStore() noexcept -> ui_theme::UiThemeRuntimeStore&;

@@ -10,18 +10,18 @@
 
 namespace duct::editor_widgets {
 
-enum class DuctRowKind : std::uint8_t {
+enum class RowKind : std::uint8_t {
     Tree,
     Property,
     Log,
     ProjectManagerProject,
 };
 
-struct DuctRowDesc {
-    dgui::DguiId id{};
-    dgui::DguiRect rect{};
-    dgui::DguiRect primaryActionRect{};
-    DuctRowKind kind = DuctRowKind::Tree;
+struct RowDesc {
+    dgui::Id id{};
+    dgui::Rect rect{};
+    dgui::Rect primaryActionRect{};
+    RowKind kind = RowKind::Tree;
     bool selected = false;
     bool dimmed = false;
     bool disabled = false;
@@ -32,9 +32,9 @@ struct DuctRowDesc {
     ui_runtime::UiLayoutScale scale;
 };
 
-struct DuctRowResult {
-    dgui::DguiInteractionResult interaction{};
-    dgui::DguiButtonInteractionState interactionState = dgui::DguiButtonInteractionState::Idle;
+struct RowResult {
+    dgui::InteractionResult interaction{};
+    dgui::ButtonInteractionState interactionState = dgui::ButtonInteractionState::Idle;
 };
 
 /// Draws ordinary TreeRow, PropertyRow, LogRow, or Project Manager project-row chrome. The caller
@@ -44,7 +44,7 @@ struct DuctRowResult {
 /// field hit area. Log rows preserve their existing alternating and hover fill alpha while their
 /// surfaces retain severity rails, text, and expanded details. Catalog Row is pending, so this
 /// recipe preserves the existing product pixels.
-[[nodiscard]] auto DuctRow(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                           const DuctRowDesc& desc) -> Result<DuctRowResult>;
+[[nodiscard]] auto Row(const dgui::Context& context, dgui::Canvas& canvas,
+                           const RowDesc& desc) -> Result<RowResult>;
 
 } // namespace duct::editor_widgets

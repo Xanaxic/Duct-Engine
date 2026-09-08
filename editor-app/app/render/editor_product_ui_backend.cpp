@@ -23,9 +23,9 @@ namespace {
 
 } // namespace
 
-auto ConfigureEditorProductMultiViewportBackend(imgui_backend::ImGuiBackendDesc& backendDesc,
+auto ConfigureProductMultiViewportBackend(imgui_backend::ImGuiBackendDesc& backendDesc,
                                                 const app::EngineContext& engine,
-                                                const EditorProductUiBackendOptions& options)
+                                                const ProductUiBackendOptions& options)
     -> Result<void> {
     backendDesc.multiViewportPolicy = options.multiViewportPolicy;
     if (options.multiViewportPolicy == imgui_backend::MultiViewportPolicy::Disabled) {
@@ -66,21 +66,21 @@ auto ConfigureEditorProductMultiViewportBackend(imgui_backend::ImGuiBackendDesc&
     return Result<void>::Ok();
 }
 
-auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
+auto InitializeProductUiBackend(imgui_backend::ImGuiBackend& imgui,
                                       app::EngineContext& engine, std::uint32_t framesInFlight,
                                       std::string_view shaderDir, std::string_view ownerName,
-                                      const EditorProductUiBackendOptions& options,
+                                      const ProductUiBackendOptions& options,
                                       const ui_runtime::UiScaleEnvironment& scale)
-    -> Result<EditorProductUiBackendInitResult> {
+    -> Result<ProductUiBackendInitResult> {
     if (engine.window == nullptr || engine.rhiDevice == nullptr || engine.vfs == nullptr) {
-        return Result<EditorProductUiBackendInitResult>::Err(
+        return Result<ProductUiBackendInitResult>::Err(
             ErrorCode::InvalidData,
             Prefix(ownerName, "requires window, RHI device, and VFS services"),
             duct::ErrorSubsystem::Editor);
     }
 
     if (framesInFlight == 0) {
-        return Result<EditorProductUiBackendInitResult>::Err(
+        return Result<ProductUiBackendInitResult>::Err(
             ErrorCode::InvalidData, Prefix(ownerName, "has zero framesInFlight"),
             duct::ErrorSubsystem::Editor);
     }
@@ -102,7 +102,7 @@ auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
     auto fontAssets = imgui_backend::BuildDuctGraphiteFontAssets(*engine.vfs, scale.userScale,
                                                                  scale.framebufferScale);
     if (fontAssets.IsErr()) {
-        return Result<EditorProductUiBackendInitResult>::Err(std::move(fontAssets).TakeError());
+        return Result<ProductUiBackendInitResult>::Err(std::move(fontAssets).TakeError());
     }
 
     imgui_backend::ImGuiBackendDesc desc;
@@ -122,8 +122,8 @@ auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
     desc.fontAssets = std::move(fontAssets).Unwrap();
     desc.colorFormat = targetInfo.colorFormat;
     desc.framesInFlight = framesInFlight;
-    desc.textureBudget.maxTextures = kEditorUiMaxTextures;
-    auto multiViewport = ConfigureEditorProductMultiViewportBackend(desc, engine, options);
+    desc.textureBudget.maxTextures = kUiMaxTextures;
+    auto multiViewport = ConfigureProductMultiViewportBackend(desc, engine, options);
     if (multiViewport.IsErr()) {
         return duct::PropagateError(std::move(multiViewport).TakeError(),
                                     Prefix(ownerName, "multi-viewport configuration"));
@@ -131,7 +131,7 @@ auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
 
     auto initResult = imgui.Initialize(desc);
     if (initResult.IsErr()) {
-        return Result<EditorProductUiBackendInitResult>::Err(std::move(initResult).TakeError());
+        return Result<ProductUiBackendInitResult>::Err(std::move(initResult).TakeError());
     }
 
     auto iconInfoResult = imgui.GetIconAtlasInfos();
@@ -151,9 +151,9 @@ auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
             .height = info.height,
         });
     }
-    return Result<EditorProductUiBackendInitResult>::Ok(EditorProductUiBackendInitResult{
+    return Result<ProductUiBackendInitResult>::Ok(ProductUiBackendInitResult{
         .iconAtlases = std::move(iconAtlases),
-        .texturePolicy = BuildEditorUiTexturePolicyDesc(),
+        .texturePolicy = BuildUiTexturePolicyDesc(),
         .scale = scale,
         .framesInFlight = framesInFlight,
     });
