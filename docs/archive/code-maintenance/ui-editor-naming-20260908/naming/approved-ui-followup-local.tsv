@@ -1,0 +1,2 @@
+# Scope ONLY engine/ui/editor_surfaces/editor_animation_workspace_surface.cpp; apply before main map
+DrawAnimationTimelinePane	DrawTimelinePaneContent

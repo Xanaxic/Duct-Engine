@@ -1,0 +1,208 @@
+path	module_owner	entry_consumer	checked	total	coverage_limits	status
+engine/application	duct_application	runtime-app/main.cpp; editor-app/app/bootstrap/editor_app.cpp; labs/rendering_lab; labs/native_chrome_lab; labs/multi_window_lab; tests/unit/application; tests/integration/application	40	40	CodeGraph unavailable this session; callers via scoped rg in engine/editor-app/runtime-app/labs/tests. editor-app/labs/tests read only as consumers, not audited. CMakeLists.txt inventoried, not a readability finding source.	已检查
+runtime-app	duct_runtime	OS wmain/main -> Application::Create/Run	1	1	Windows runtime.rc not C++; only main.cpp is product code.	已检查
+engine/application/application.h	duct_application	runtime-app; editor-app; labs; tests	1	1		已检查-保留
+engine/application/application.cpp	duct_application	Application::Create/Run/dtor; InitializeEngineResources callers	1	1		已检查-见 findings A-02 A-03 A-KEEP-01
+engine/application/internal/application_internal.h	duct_application	application.cpp; game_loop.cpp; product_render_frame_driver.cpp	1	1		已检查-保留
+engine/application/engine_context.h	duct_application	render paths; game_loop; product frame	1	1		已检查-保留
+engine/application/engine_context.cpp	duct_application	ValidateRenderDeviceContext/ValidateRenderingContext	1	1		已检查-保留
+engine/application/engine_resources.h	duct_application	application.cpp; tests/unit/application; tests/integration/rendering; editor tests	1	1		已检查-见 findings A-KEEP-01
+engine/application/create_render_path.h	duct_application	application.cpp; test_render_path_factory	1	1		已检查-见 findings A-05
+engine/application/game_loop.h	duct_application	Application::Run	1	1		已检查-见 findings A-05
+engine/application/game_loop.cpp	duct_application	Application::Run only	1	1		已检查-保留
+engine/application/startup_transaction.h	duct_application	application.cpp; game_loop.cpp; editor bootstrap/session	1	1		已检查-保留
+engine/application/startup_transaction.cpp	duct_application	CreateGateWriter/ValidateGateSegmentCompleted	1	1		已检查-见 findings A-04
+engine/application/startup_gates.h	duct_application	application.cpp; editor_startup_gates.cpp	1	1		已检查-保留
+engine/application/startup_gates.cpp	duct_application	named gate accessors	1	1		已检查-保留
+engine/application/startup_handoff.h	duct_application	application.cpp; game_loop.cpp; editor_app.cpp	1	1		已检查-保留
+engine/application/startup_handoff.cpp	duct_application	ObserveFrame/ConfirmShowAccepted	1	1		已检查-保留
+engine/application/event_routing.h	duct_application	game_loop.cpp; test_event_routing.cpp	1	1		已检查-见 findings A-05
+engine/application/event_routing.cpp	duct_application	RouteEventDecision; RouteApplicationEventDecision	1	1		已检查-保留
+engine/application/window_resize_coalescer.h	duct_application	game_loop.cpp; render_frame_completion.h	1	1		已检查-保留
+engine/application/window_resize_coalescer.cpp	duct_application	game_loop event pump	1	1		已检查-保留
+engine/application/rendering_backend_selection.h	duct_application	application.cpp; unit/gpu backend tests	1	1		已检查-保留
+engine/application/rendering_backend_selection.cpp	duct_application	ResolveRenderingBackendSelection	1	1		已检查-保留
+engine/application/render_path.h	duct_application	all render-path implementers and frame transaction	1	1		已检查-见 findings A-01
+engine/application/render_path.cpp	duct_application	IRenderPath default HandleEvent/OnCloseRequested	1	1		已检查-保留
+engine/application/render_path_runtime_contract.h	duct_application	application.cpp; editor_app.cpp; labs; tests	1	1		已检查-见 findings A-KEEP-02
+engine/application/render_path_runtime_contract.cpp	duct_application	Path/Services/Supplemental accessors	1	1		已检查-保留
+engine/application/scene_render_path_adapter.h	duct_application	CreateRenderPath("scene")	1	1		已检查-见 findings A-01
+engine/application/scene_render_path_adapter.cpp	duct_application	product scene path	1	1		已检查-见 findings A-01
+engine/application/supplemental_presentation_path.h	duct_application	contract; transaction; editor; multi_window_lab	1	1		已检查-保留
+engine/application/render_frame_completion.h	duct_application	driver; game_loop; startup_handoff	1	1	Not listed in DUCT_APPLICATION_HEADERS; included transitively; no build break.	已检查-保留
+engine/application/product_render_frame_driver.h	duct_application	game_loop.cpp	1	1		已检查-保留
+engine/application/product_render_frame_driver.cpp	duct_application	RenderOneFrame -> RunProductRenderFrame	1	1		已检查-保留
+engine/application/product_render_frame_driver_detail.h	duct_application	lifecycle tests that cannot own Application	1	1		已检查-保留
+engine/application/internal/render_frame_transaction.h	duct_application	product_render_frame_driver.cpp	1	1		已检查-保留
+engine/application/render_frame_transaction.cpp	duct_application	AbortPhysicalized; profile visit	1	1		已检查-见 findings A-01 A-KEEP-02
+engine/application/prepared_render_frame_cleanup.h	duct_application	Scene/Editor/lab abort paths	1	1		已检查-保留
+engine/application/prepared_render_frame_cleanup.cpp	duct_application	CompletePreparedRenderFrameAbort	1	1		已检查-保留
+engine/application/render_frame_resource_binding.h	duct_application	Scene/Editor BindFrameResourceContext	1	1		已检查-保留
+engine/application/render_frame_resource_binding.cpp	duct_application	ValidateRenderFrameResourceBinding	1	1		已检查-保留
+engine/application/rhi_frame_retirement_waiter.h	duct_application	Scene/Editor lifecycle waiter	1	1		已检查-保留
+engine/application/rhi_frame_retirement_waiter.cpp	duct_application	WaitForFrameCompletion bridge	1	1		已检查-保留
+runtime-app/main.cpp	duct_runtime	OS entry	1	1		已检查-保留
+runtime-app/CMakeLists.txt	duct_runtime	duct_runtime executable	1	1		已检查-保留
+engine/application/CMakeLists.txt	duct_application	duct_application static lib	1	1		已检查-保留
+engine/core	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	120	120	CodeGraph unavailable; callers via scoped rg. Tests/editor/labs read as consumers only. crc32.h used but omitted from duct_core CMake source list.	已检查
+engine/core/CMakeLists.txt	duct_core	duct_core static lib	1	1		已检查-保留
+engine/core/config/config_parse.cpp	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/config/config_parse.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/config/cvar.cpp	duct_core	LoadConfigFromTOML tests only	1	1		已检查-见 findings B-01
+engine/core/config/cvar.h	duct_core	tests/unit/core/test_cvar_simple.cpp; test_cvar_snapshot.cpp only (no product CVar<>)	1	1		已检查-见 findings B-01
+engine/core/config/cvar_flags.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-见 findings B-01
+engine/core/config/cvar_snapshot.cpp	duct_core	PublishFromRegistry tests only	1	1		已检查-见 findings B-01
+engine/core/config/cvar_snapshot.h	duct_core	CVarSnapshotStore tests/benches only	1	1		已检查-见 findings B-01
+engine/core/config/engine_config.cpp	duct_core	LoadEngineConfig path+char* adapters	1	1		已检查-见 findings B-04
+engine/core/config/engine_config.h	duct_core	application.cpp LoadEngineConfig; editor_app.cpp	1	1		已检查-见 findings B-04
+engine/core/config/project_config.cpp	duct_core	LoadProject path+char* adapters; twin manifest writers	1	1		已检查-见 findings B-04 B-13
+engine/core/config/project_config.h	duct_core	application.cpp; editor bootstrap; LoadProject	1	1		已检查-见 findings B-04 B-13
+engine/core/core.cpp	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/core.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/error/assert.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/error/error.cpp	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/error/error.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/error/error_code.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/error/result.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/error/result_macros.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/hash/crc32.h	duct_core	binary_writer/reader; scene_serializer; NOT listed in duct_core CMake sources	1	1		已检查-保留
+engine/core/hash/fnv1a.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/hash/sha256.cpp	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/hash/sha256.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/hash/stable_type_hash.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/hash/string_id.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/hash/string_interner.cpp	duct_core	tests only	1	1		已检查-保留
+engine/core/hash/string_interner.h	duct_core	tests/unit/core/test_string_id; benches only	1	1		已检查-保留
+engine/core/identity/artifact_id.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/identity/asset_id.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/identity/entity_handle.h	duct_core	World; scene; serialization; tests/unit/core/test_entity_handle	1	1		已检查-见 findings B-KEEP-01
+engine/core/identity/generational_pool.h	duct_core	tests/unit/core/test_generational_pool; benches only	1	1		已检查-保留
+engine/core/identity/guid.cpp	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/identity/guid.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/identity/project_id.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/identity/scene_entity_id.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/identity/typed_guid.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/io/atomic_directory.cpp	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/io/atomic_directory.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/io/atomic_file.cpp	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/io/atomic_file.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/io/path_codec.cpp	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/io/path_codec.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/io/vfs.cpp	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-见 findings B-06 B-07
+engine/core/io/vfs.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-见 findings B-07
+engine/core/log/async_log_sink.cpp	duct_core	tests/benches only	1	1		已检查-见 findings B-05
+engine/core/log/async_log_sink.h	duct_core	tests/benches only	1	1		已检查-见 findings B-05
+engine/core/log/log.cpp	duct_core	global logger + sequenced recent window	1	1		已检查-见 findings B-KEEP-08
+engine/core/log/log.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/log/log_ring_buffer.cpp	duct_core	tests/benches only	1	1		已检查-见 findings B-05
+engine/core/log/log_ring_buffer.h	duct_core	tests/unit/core/test_log_failure_model.cpp; bench_log only	1	1		已检查-见 findings B-05
+engine/core/log/log_sinks.cpp	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/log/log_sinks.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/log/recent_log.h	duct_core	editor_output_log_store.cpp product consumer	1	1		已检查-见 findings B-KEEP-08
+engine/core/math/angle.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/bvh.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/color.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/constants.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/culling.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-见 findings B-14
+engine/core/math/curves.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/double2.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/double3.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/double4.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/dual_quat.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/elementary.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-见 findings B-KEEP-05
+engine/core/math/epsilon.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/fast_math.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-见 findings B-KEEP-05
+engine/core/math/geometry.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/geometry_primitives.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/int2.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/int3.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/int4.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/intersections.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/large_world.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/mat3.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/mat4.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/math.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/math_utils.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/noise.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/packing.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/picking.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/projection.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/quat.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/random.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/rect.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/sampling.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/simd.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/simd_math.cpp	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/simd_math.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/spatial_code.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/swizzle.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/transform.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/vec2.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/vec3.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/math/vec4.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/memory/allocation_desc.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/memory/allocation_report.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/memory/allocator.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/memory/allocator_adapter.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/memory/checked_math.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/memory/default_allocator.cpp	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/memory/default_allocator.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/memory/linear_allocator.cpp	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/memory/linear_allocator.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/memory/memory.cpp	duct_core	GetDefaultAllocator; GetFrameAllocator 4MiB static	1	1		已检查-见 findings B-02
+engine/core/memory/memory.h	duct_core	DUCT_NEW unused; GetFrameAllocator unused; GetDefaultAllocator jobs tests	1	1		已检查-见 findings B-02
+engine/core/memory/pool_allocator.cpp	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/memory/pool_allocator.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/memory/scratch_allocator.cpp	duct_core	jobs ScratchScope / job scratch	1	1		已检查-见 findings B-09
+engine/core/memory/scratch_allocator.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/profiler/profiler.cpp	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/profiler/profiler.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/reflection/type_registry.cpp	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/reflection/type_registry.h	duct_core	serialization macros; replication PropertyHints::Replicated	1	1		已检查-见 findings B-KEEP-06
+engine/core/time/fixed_step_accumulator.cpp	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/time/fixed_step_accumulator.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/time/game_clock.cpp	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/time/game_clock.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/time/simulation_step.h	duct_core	game_loop writes interpolationAlpha; systems read dt/tick	1	1		已检查-见 findings B-11
+engine/core/time/time.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/time/time_types.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/jobs	duct_jobs	application.cpp JobSystem; CullingSystem; EngineContext; tests/unit/jobs	4	4	CodeGraph unavailable; callers via scoped rg. Tests/editor/labs read as consumers only. crc32.h used but omitted from duct_core CMake source list.	已检查
+engine/jobs/CMakeLists.txt	duct_jobs	duct_jobs static lib	1	1		已检查-保留
+engine/jobs/job_system.cpp	duct_jobs	enkiTS pimpl	1	1		已检查-保留
+engine/jobs/job_system.h	duct_jobs	application.cpp; CullingSystem; EngineContext	1	1		已检查-保留
+engine/jobs/job_types.h	duct_jobs	application.cpp JobSystem; CullingSystem; EngineContext; tests/unit/jobs	1	1		已检查-见 findings B-10
+engine/jobs/jobs.h	duct_jobs	umbrella include job_system.h + job_types.h	1	1		已检查-保留
+engine/ecs	duct_ecs	application SimulationDomain; scene World; editor inspector; tests/unit/ecs	19	19	CodeGraph unavailable; callers via scoped rg. Tests/editor/labs read as consumers only. crc32.h used but omitted from duct_core CMake source list.	已检查
+engine/ecs/CMakeLists.txt	duct_ecs	duct_ecs static lib	1	1		已检查-保留
+engine/ecs/component_editor_registry.cpp	duct_ecs	application SimulationDomain; scene World; editor inspector; tests/unit/ecs	1	1		已检查-见 findings B-KEEP-02
+engine/ecs/component_editor_registry.h	duct_ecs	editor inspector writeback	1	1		已检查-见 findings B-KEEP-02
+engine/ecs/component_inspector_registry.cpp	duct_ecs	application SimulationDomain; scene World; editor inspector; tests/unit/ecs	1	1		已检查-见 findings B-KEEP-02
+engine/ecs/component_inspector_registry.h	duct_ecs	editor inspector readonly	1	1		已检查-见 findings B-KEEP-02
+engine/ecs/component_snapshot.cpp	duct_ecs	application SimulationDomain; scene World; editor inspector; tests/unit/ecs	1	1		已检查-保留
+engine/ecs/component_snapshot.h	duct_ecs	scene_world snapshotCodecs_; scene_subtree_snapshot	1	1		已检查-保留
+engine/ecs/component_traits.h	duct_ecs	tests/unit/ecs/test_component_traits only	1	1		已检查-见 findings B-12
+engine/ecs/ecb.cpp	duct_ecs	application SimulationDomain; scene World; editor inspector; tests/unit/ecs	1	1		已检查-见 findings B-KEEP-04
+engine/ecs/ecb.h	duct_ecs	Scheduler owned; product systems currently unused; tests/unit/ecs/test_ecb	1	1		已检查-见 findings B-KEEP-04
+engine/ecs/ecs.cpp	duct_ecs	static-lib placeholder	1	1		已检查-保留
+engine/ecs/scheduler.cpp	duct_ecs	application SimulationDomain; scene World; editor inspector; tests/unit/ecs	1	1		已检查-见 findings B-03
+engine/ecs/scheduler.h	duct_ecs	SimulationDomain; tests/unit/ecs/test_scheduler	1	1		已检查-见 findings B-03 B-KEEP-04
+engine/ecs/scheduler_type_id.h	duct_ecs	application SimulationDomain; scene World; editor inspector; tests/unit/ecs	1	1		已检查-保留
+engine/ecs/simulation_domain.cpp	duct_ecs	Scheduler + SimulationStep + LastError walk	1	1		已检查-见 findings B-03
+engine/ecs/simulation_domain.h	duct_ecs	application.cpp; game_loop Step	1	1		已检查-见 findings B-03 B-KEEP-07
+engine/ecs/system.cpp	duct_ecs	application SimulationDomain; scene World; editor inspector; tests/unit/ecs	1	1		已检查-保留
+engine/ecs/system.h	duct_ecs	application SimulationDomain; scene World; editor inspector; tests/unit/ecs	1	1		已检查-见 findings B-08
+engine/ecs/world.cpp	duct_ecs	application SimulationDomain; scene World; editor inspector; tests/unit/ecs	1	1		已检查-见 findings B-12
+engine/ecs/world.h	duct_ecs	scene; application; public entt include	1	1		已检查-见 findings B-KEEP-03
+engine/serialization	duct_serialization	scene_serializer; tests/unit/serialization; tests/unit/ecs/test_ecs_serialization	11	11	CodeGraph unavailable; callers via scoped rg. Tests/editor/labs read as consumers only. crc32.h used but omitted from duct_core CMake source list.	已检查
+engine/serialization/CMakeLists.txt	duct_serialization	duct_serialization static lib	1	1		已检查-保留
+engine/serialization/binary_reader.cpp	duct_serialization	scene_serializer; tests/unit/serialization; tests/unit/ecs/test_ecs_serialization	1	1		已检查-保留
+engine/serialization/binary_reader.h	duct_serialization	scene_serializer; tests/unit/serialization	1	1		已检查-保留
+engine/serialization/binary_writer.cpp	duct_serialization	scene_serializer; tests/unit/serialization; tests/unit/ecs/test_ecs_serialization	1	1		已检查-保留
+engine/serialization/binary_writer.h	duct_serialization	scene_serializer; tests/unit/serialization	1	1		已检查-保留
+engine/serialization/reflection_macros.h	duct_serialization	scene_serializer; tests/unit/serialization; tests/unit/ecs/test_ecs_serialization	1	1		已检查-见 findings B-KEEP-06
+engine/serialization/reflection_registry.cpp	duct_serialization	scene_serializer; tests/unit/serialization; tests/unit/ecs/test_ecs_serialization	1	1		已检查-保留
+engine/serialization/reflection_registry.h	duct_serialization	scene_serializer; tests/unit/serialization; tests/unit/ecs/test_ecs_serialization	1	1		已检查-见 findings B-KEEP-06
+engine/serialization/serialization.cpp	duct_serialization	static-lib placeholder	1	1		已检查-保留
+engine/serialization/serialization_enum_utils.h	duct_serialization	scene_serializer; tests/unit/serialization; tests/unit/ecs/test_ecs_serialization	1	1		已检查-保留
+engine/serialization/serialization_schema.cpp	duct_serialization	scene_serializer; tests/unit/serialization; tests/unit/ecs/test_ecs_serialization	1	1		已检查-保留
+engine/serialization/serialization_schema.h	duct_serialization	scene_serializer; tests/unit/serialization; tests/unit/ecs/test_ecs_serialization	1	1		已检查-保留

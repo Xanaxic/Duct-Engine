@@ -1,0 +1,20 @@
+module	total_source_files	declaration_scan	call_sites_verified	unfinished	status	codex_coverage_note
+engine/application	40	40	40 (prior application naming + current tree)	无待提案标识符	已检查	旧批次已复查保留；ValidateSceneRenderSetup/ValidateFrameResourceBinding 已随 380 项映射执行并由 Codex 验收。
+engine/camera	4	4	0 beyond scanner	CameraComponent/CameraSystem 列入争议/保留	声明扫描	保留执行者扫描记录；声明扫描不等于命名审阅完成，未核实部分仍需补全。
+engine/core	120	120	log 全组; config char* 适配器不进改名表	math/identity/hash/profiler 仅声明扫描	已检查-log已收	log 组批准；其余声明扫描不等于已保留。
+engine/ecs	19	19	0	无明确改名; SimulationDomain 不进本表	声明扫描	保留执行者扫描记录；声明扫描不等于命名审阅完成，未核实部分仍需补全。
+engine/jobs	4	4	0	debugName 字段保留	声明扫描	保留执行者扫描记录；声明扫描不等于命名审阅完成，未核实部分仍需补全。
+engine/networking	8	8	0	协议名 N5 保留	声明扫描	保留执行者扫描记录；声明扫描不等于命名审阅完成，未核实部分仍需补全。
+engine/platform	67	67	MaximizeOrRestore 调用链	其余 Win32CustomChrome 家族未逐函数改	部分核实	保留执行者扫描记录；声明扫描不等于命名审阅完成，未核实部分仍需补全。
+engine/rendering	254	254	retirement 子句; frame_graph 31; presentation retirement header	Render*/RHI*/Vulkan Manager/Target registry 在争议	部分核实	已定向裁定 retirement 与 FrameGraph 组；其余 Render/RHI/target/manager 家族未闭合。
+engine/replication	22	22	0	Replication* 前缀像协议名, 未提案	声明扫描	保留执行者扫描记录；声明扫描不等于命名审阅完成，未核实部分仍需补全。
+engine/resource	34	34	0	Resource* 身份类型保留	声明扫描	保留执行者扫描记录；声明扫描不等于命名审阅完成，未核实部分仍需补全。
+engine/scene	33	33	0	Scene* 14 echo 未盲删	声明扫描	保留执行者扫描记录；声明扫描不等于命名审阅完成，未核实部分仍需补全。
+engine/serialization	11	11	0	稳定类型名/哈希保留	声明扫描	保留执行者扫描记录；声明扫描不等于命名审阅完成，未核实部分仍需补全。
+engine/tools	5	5	0	editor_project 三枚 EditorProject* 未提案	声明扫描	保留执行者扫描记录；声明扫描不等于命名审阅完成，未核实部分仍需补全。
+engine/ui	304	304	dgui/editor_widgets 上批已裁定；本批 header 声明身份已复核；cpp 匿名 helper 已枚举；Project/Load/Save/Apply/Handle/Encode/Decode 公开动词已审	cpp内部helper枚举 1061 条/174 个 cpp；其中动词族已审 29。不把“无未审文件”写成语义审完。imgui_backend 的 ImGui* seam 仍建议保留。	后续命名已验收已提交	2026-09-08 Codex：主表779项+局部1项验收通过；347个C++精确映射、953项测试日志核实；两份历史文档替换已撤回。未审内部helper继续保留，不代表模块全部语义审完。 最终源码提交 68f8ba78；不是全模块内部helper已审完。
+editor-app	184	184	上批 pane/viewport/menu/launch；本批 header 声明身份已复核；workspace codec Load/Save/Encode/Decode 与 SceneControls 投影已补进候选表	cpp 匿名 helper 已枚举（含 ApplyEditorWindowSizePolicy）；ProjectAssets/HandleEvent 等短名已审未提案。不能再写无未审文件。	后续命名已验收已提交	2026-09-08 Codex：主表779项+局部1项验收通过；347个C++精确映射、953项测试日志核实；两份历史文档替换已撤回。未审内部helper继续保留，不代表模块全部语义审完。 最终源码提交 68f8ba78；不是全模块内部helper已审完。
+runtime-app	1	1	1	无独立长名	已检查	保留执行者扫描记录；声明扫描不等于命名审阅完成，未核实部分仍需补全。
+labs	42	42 (extra scanner)	0	实验 executable 标识符未逐条起名	声明扫描	保留执行者扫描记录；声明扫描不等于命名审阅完成，未核实部分仍需补全。
+tests	464	声明扫描命中 142 extra	随生产符号迁移; 不改 TEST 名	fixture *Data/*Provider 多为测试夹具保留	部分核实	保留执行者扫描记录；声明扫描不等于命名审阅完成，未核实部分仍需补全。
+tools	95	95	LoadOrCreateProjectAssetDatabase 未写入待裁定 (tools 入口/持久)	asset importer *Info/*Result 需 Codex 对照持久 JSON	未完成-持久边界	保留执行者扫描记录；声明扫描不等于命名审阅完成，未核实部分仍需补全。
