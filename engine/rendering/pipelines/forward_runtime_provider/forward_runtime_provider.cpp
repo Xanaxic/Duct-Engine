@@ -23,7 +23,8 @@ namespace {
     };
 }
 
-[[nodiscard]] auto ToForwardOptions(const render_runtime::RenderRuntimePipelineCreateOptions& options)
+[[nodiscard]] auto
+ToForwardOptions(const render_runtime::RenderRuntimePipelineCreateOptions& options)
     -> render_pipeline_forward::ForwardPipelineCreateOptions {
     return render_pipeline_forward::ForwardPipelineCreateOptions{
         .output = options.output == render_runtime::RuntimeViewportOutput::ViewportTexture
@@ -106,7 +107,7 @@ class ForwardRuntimeControlAdapter final : public render_runtime::RenderRuntimeP
         return controls_->ConfigureOverlayPasses(std::move(overlaySet));
     }
 
-    void ClearOverlayPasses() noexcept override { controls_->ClearOverlayPasses(); }
+    auto ClearOverlayPasses() -> Result<void> override { return controls_->ClearOverlayPasses(); }
 
     [[nodiscard]] auto BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle)
         -> Result<void> override {

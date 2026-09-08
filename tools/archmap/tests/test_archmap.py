@@ -160,3 +160,27 @@ def test_legacy_cmake_target_field_is_rejected(tmp_path: Path) -> None:
 
     assert "core" not in graph.modules
     assert any("unknown field 'cmake_target'" in violation.message for violation in graph.schema_violations)
+
+
+def test_cmake_introspection_prunes_excluded_directories_before_descent(tmp_path, monkeypatch):
+    import os
+    from archmap.cmake_introspect import _iter_cmake_files
+
+    root = tmp_path / "repo"
+    excluded = root / "build" / "nested"
+    included = root / "engine"
+    excluded.mkdir(parents=True)
+    included.mkdir()
+    (excluded / "CMakeLists.txt").write_text("", encoding="utf-8")
+    (included / "CMakeLists.txt").write_text("", encoding="utf-8")
+    scanned = []
+    scandir = os.scandir
+
+    def observe(path):
+        scanned.append(Path(path))
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", observe)
+    assert list(_iter_cmake_files(root)) == [included / "CMakeLists.txt"]
+    assert root / "build" not in scanned
+    assert excluded not in scanned

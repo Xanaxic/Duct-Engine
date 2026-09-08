@@ -1,0 +1,8 @@
+{
+  "parent_commit": "edde63b881f0c3d7c258182dfe3682fe06ccf895",
+  "archive": "build/verification/render-stack-parent-profile/source.zip",
+  "archive_sha256": "1513b9cb383e4f8c5fd26c9a7d2ce6daf3f665d87cdba34d7e2c44d07d79ded5",
+  "engine_files": 945,
+  "engine_mismatches": [],
+  "benchmark_harness_changes": "Only tests/benchmark, copied tests/shared preview fixture; no engine instrumentation or repair applied"
+}

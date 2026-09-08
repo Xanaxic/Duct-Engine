@@ -40,8 +40,7 @@ namespace {
 [[nodiscard]] auto ValidateTextureShape(const RenderGraphTextureBinding& texture,
                                         std::string_view semanticName) -> Result<void> {
     if (texture.resource == frame_graph::kInvalidResourceHandle) {
-        return MakeSemanticError(std::string(semanticName) +
-                                 " is missing a graph-local resource");
+        return MakeSemanticError(std::string(semanticName) + " is missing a graph-local resource");
     }
     if (texture.extent.width == 0 || texture.extent.height == 0) {
         return MakeSemanticError(std::string(semanticName) + " extent is zero");
@@ -82,9 +81,9 @@ auto RequireColorBinding(const std::optional<RenderColorGraphBinding>& binding,
                          RenderColorDomain expectedDomain, std::string_view semanticName)
     -> Result<RenderColorGraphBinding> {
     if (!binding.has_value()) {
-        return Result<RenderColorGraphBinding>::Err(
-            ErrorCode::InvalidData, std::string(semanticName) + " is required",
-            duct::ErrorSubsystem::Rendering);
+        return Result<RenderColorGraphBinding>::Err(ErrorCode::InvalidData,
+                                                    std::string(semanticName) + " is required",
+                                                    duct::ErrorSubsystem::Rendering);
     }
     auto identity = ValidateIdentity(binding->texture.identity, expectedIdentity, semanticName);
     if (identity.IsErr()) {
@@ -110,9 +109,9 @@ auto RequireDepthBinding(const std::optional<RenderDepthGraphBinding>& binding,
                          RenderDepthConvention expectedConvention, std::string_view semanticName)
     -> Result<RenderDepthGraphBinding> {
     if (!binding.has_value()) {
-        return Result<RenderDepthGraphBinding>::Err(
-            ErrorCode::InvalidData, std::string(semanticName) + " is required",
-            duct::ErrorSubsystem::Rendering);
+        return Result<RenderDepthGraphBinding>::Err(ErrorCode::InvalidData,
+                                                    std::string(semanticName) + " is required",
+                                                    duct::ErrorSubsystem::Rendering);
     }
     auto identity = ValidateIdentity(binding->texture.identity, expectedIdentity, semanticName);
     if (identity.IsErr()) {
@@ -183,6 +182,10 @@ auto RequireDepthBinding(const std::optional<RenderDepthGraphBinding>& binding,
 auto ValidateGraphTextureMatchesBinding(const frame_graph::FrameGraphBuilder& builder,
                                         const RenderGraphTextureBinding& binding,
                                         std::string_view semanticName) -> Result<void> {
+    if (!binding.scope.IsValid() || binding.scope != builder.GetScope()) {
+        return MakeSemanticError(std::string(semanticName) +
+                                 " graph scope does not match this graph/reset epoch");
+    }
     auto shape = ValidateTextureShape(binding, semanticName);
     if (shape.IsErr()) {
         return shape;
@@ -227,8 +230,7 @@ auto RequireObjectMaskBindings(const std::optional<ObjectMaskBindings>& bindings
             std::string(semanticName) + " selection depth has depth convention '" +
                 std::string(DepthConventionName(mask.selectionDepth.depthConvention)) +
                 "', expected '" +
-                std::string(DepthConventionName(RenderDepthConvention::ZeroToOneLessCompare)) +
-                "'",
+                std::string(DepthConventionName(RenderDepthConvention::ZeroToOneLessCompare)) + "'",
             duct::ErrorSubsystem::Rendering);
     }
     auto depthShape = ValidateTextureShape(mask.selectionDepth.texture, "selection depth");
@@ -250,14 +252,16 @@ auto RequireObjectMaskBindings(const std::optional<ObjectMaskBindings>& bindings
         return Result<ObjectMaskBindings>::Err(std::move(classIdentity).TakeError());
     }
     if (mask.selectionDepth.texture.format != rhi::Format::D32_SFloat) {
-        return Result<ObjectMaskBindings>::Err(
-            ErrorCode::InvalidData, std::string(semanticName) + " selection depth format does not match",
-            duct::ErrorSubsystem::Rendering);
+        return Result<ObjectMaskBindings>::Err(ErrorCode::InvalidData,
+                                               std::string(semanticName) +
+                                                   " selection depth format does not match",
+                                               duct::ErrorSubsystem::Rendering);
     }
     if (mask.selectionClass.format != rhi::Format::R8G8B8A8_UNorm) {
-        return Result<ObjectMaskBindings>::Err(
-            ErrorCode::InvalidData, std::string(semanticName) + " selection class format does not match",
-            duct::ErrorSubsystem::Rendering);
+        return Result<ObjectMaskBindings>::Err(ErrorCode::InvalidData,
+                                               std::string(semanticName) +
+                                                   " selection class format does not match",
+                                               duct::ErrorSubsystem::Rendering);
     }
     if (mask.extent.width == 0 || mask.extent.height == 0) {
         return Result<ObjectMaskBindings>::Err(ErrorCode::InvalidData,
@@ -268,9 +272,10 @@ auto RequireObjectMaskBindings(const std::optional<ObjectMaskBindings>& bindings
         mask.extent.height != mask.selectionDepth.texture.extent.height ||
         mask.extent.width != mask.selectionClass.extent.width ||
         mask.extent.height != mask.selectionClass.extent.height) {
-        return Result<ObjectMaskBindings>::Err(
-            ErrorCode::InvalidData, std::string(semanticName) + " extent does not match the mask resources",
-            duct::ErrorSubsystem::Rendering);
+        return Result<ObjectMaskBindings>::Err(ErrorCode::InvalidData,
+                                               std::string(semanticName) +
+                                                   " extent does not match the mask resources",
+                                               duct::ErrorSubsystem::Rendering);
     }
     return Result<ObjectMaskBindings>::Ok(mask);
 }

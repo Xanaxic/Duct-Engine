@@ -282,6 +282,11 @@ auto SceneRenderer::TakeRenderItemBatch() -> RenderItemBatch {
     return std::exchange(renderItemBatch_, RenderItemBatch{});
 }
 
+void SceneRenderer::RecycleRenderItemBatch(RenderItemBatch batch) noexcept {
+    batch.Clear();
+    renderItemBatch_ = std::move(batch);
+}
+
 auto SceneRenderer::GetVisibilitySet() const -> const VisibilitySet& {
     return renderItemBatch_.GetVisibilitySet();
 }

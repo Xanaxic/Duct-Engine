@@ -28,6 +28,9 @@ class SceneRenderer {
 
     [[nodiscard]] auto GetRenderItemBatch() const -> const RenderItemBatch&;
     [[nodiscard]] auto TakeRenderItemBatch() -> RenderItemBatch;
+    // Transfer storage back after every borrow of this batch has expired. Copies remain
+    // independent.
+    void RecycleRenderItemBatch(RenderItemBatch batch) noexcept;
     [[nodiscard]] auto GetVisibilitySet() const -> const VisibilitySet&;
 
     [[nodiscard]] auto GetFrameMetrics() const -> const RenderMetrics&;

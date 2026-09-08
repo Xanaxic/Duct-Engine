@@ -5,6 +5,7 @@
 #include "engine/rendering/postprocess/tonemap_pass.h"
 #include "engine/rendering/render_core/render_graph_semantics.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
+#include <type_traits>
 
 #include <array>
 #include <cstddef>
@@ -870,13 +871,15 @@ TEST(Postprocess, TonemapPassClosesRenderingScopeWhenDrawFails) {
     };
 }
 
-[[nodiscard]] auto MakeSceneLinearBinding(duct::frame_graph::ResourceHandle resource,
+[[nodiscard]] auto MakeSceneLinearBinding(const duct::frame_graph::FrameGraphBuilder& builder,
+                                          duct::frame_graph::ResourceHandle resource,
                                           std::uint32_t width, std::uint32_t height)
     -> duct::render::RenderColorGraphBinding {
     return duct::render::RenderColorGraphBinding{
         .texture =
             {
                 .identity = MakePostIdentity(),
+                .scope = builder.GetScope(),
                 .resource = resource,
                 .extent = {.width = width, .height = height},
                 .format = Format::R16G16B16A16_SFloat,
@@ -886,7 +889,8 @@ TEST(Postprocess, TonemapPassClosesRenderingScopeWhenDrawFails) {
     };
 }
 
-[[nodiscard]] auto MakeDisplayBinding(duct::frame_graph::ResourceHandle resource,
+[[nodiscard]] auto MakeDisplayBinding(const duct::frame_graph::FrameGraphBuilder& builder,
+                                      duct::frame_graph::ResourceHandle resource,
                                       std::uint32_t width, std::uint32_t height, Format format,
                                       duct::render::RenderColorDomain domain)
     -> duct::render::RenderColorGraphBinding {
@@ -894,6 +898,7 @@ TEST(Postprocess, TonemapPassClosesRenderingScopeWhenDrawFails) {
         .texture =
             {
                 .identity = MakePostIdentity(),
+                .scope = builder.GetScope(),
                 .resource = resource,
                 .extent = {.width = width, .height = height},
                 .format = format,
@@ -945,15 +950,16 @@ TEST(Postprocess, PostChainCannotBuildWithoutPreparedTonemap) {
         "scene_color", duct::frame_graph::PassType::Graphics,
         [](duct::frame_graph::ExecuteContext&) { return duct::Result<void>::Ok(); });
     ASSERT_TRUE(producer.IsOk()) << producer.GetError().Message();
-    ASSERT_TRUE(builder
-                    .SetColorAttachment(scene.Unwrap(), duct::rhi::LoadOp::Clear,
-                                        duct::rhi::StoreOp::Store)
-                    .IsOk());
+    ASSERT_TRUE(
+        builder
+            .SetColorAttachment(scene.Unwrap(), duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
 
     duct::postprocess::PostChain chain;
-    auto built = chain.Build(graph, MakeSceneLinearBinding(scene.Unwrap(), 64, 64),
-                             MakeDisplayBinding(display, 64, 64, Format::R8G8B8A8_UNorm,
-                                                duct::render::RenderColorDomain::DisplayAcesUnorm));
+    auto built =
+        chain.Build(graph, MakeSceneLinearBinding(graph.GetBuilder(), scene.Unwrap(), 64, 64),
+                    MakeDisplayBinding(graph.GetBuilder(), display, 64, 64, Format::R8G8B8A8_UNorm,
+                                       duct::render::RenderColorDomain::DisplayAcesUnorm));
     ASSERT_TRUE(built.IsErr());
     EXPECT_NE(std::string(built.GetError().Message()).find("prepared tonemap"), std::string::npos);
 }
@@ -1015,11 +1021,12 @@ TEST(Postprocess, PostChainAddsTonemapOnceAndRejectsSceneLinearDisplay) {
                     .SetColorAttachment(wrongScene.Unwrap(), duct::rhi::LoadOp::Clear,
                                         duct::rhi::StoreOp::Store)
                     .IsOk());
-    auto displayAsScene = MakeDisplayBinding(wrongDisplay, 64, 64, Format::R8G8B8A8_UNorm,
-                                             duct::render::RenderColorDomain::SceneLinearHdr);
-    auto rejected =
-        chain.Build(wrongDomainGraph, MakeSceneLinearBinding(wrongScene.Unwrap(), 64, 64),
-                    displayAsScene);
+    auto displayAsScene =
+        MakeDisplayBinding(wrongBuilder, wrongDisplay, 64, 64, Format::R8G8B8A8_UNorm,
+                           duct::render::RenderColorDomain::SceneLinearHdr);
+    auto rejected = chain.Build(wrongDomainGraph,
+                                MakeSceneLinearBinding(wrongBuilder, wrongScene.Unwrap(), 64, 64),
+                                displayAsScene);
     ASSERT_TRUE(rejected.IsErr());
     EXPECT_NE(std::string(rejected.GetError().Message()).find("display color domain"),
               std::string::npos);
@@ -1051,14 +1058,15 @@ TEST(Postprocess, PostChainAddsTonemapOnceAndRejectsSceneLinearDisplay) {
         "scene_color", duct::frame_graph::PassType::Graphics,
         [](duct::frame_graph::ExecuteContext&) { return duct::Result<void>::Ok(); });
     ASSERT_TRUE(producer.IsOk()) << producer.GetError().Message();
-    ASSERT_TRUE(builder
-                    .SetColorAttachment(scene.Unwrap(), duct::rhi::LoadOp::Clear,
-                                        duct::rhi::StoreOp::Store)
-                    .IsOk());
+    ASSERT_TRUE(
+        builder
+            .SetColorAttachment(scene.Unwrap(), duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
 
-    auto built = chain.Build(graph, MakeSceneLinearBinding(scene.Unwrap(), 64, 64),
-                             MakeDisplayBinding(display, 64, 64, Format::R8G8B8A8_UNorm,
-                                                duct::render::RenderColorDomain::DisplayAcesUnorm));
+    auto built =
+        chain.Build(graph, MakeSceneLinearBinding(graph.GetBuilder(), scene.Unwrap(), 64, 64),
+                    MakeDisplayBinding(graph.GetBuilder(), display, 64, 64, Format::R8G8B8A8_UNorm,
+                                       duct::render::RenderColorDomain::DisplayAcesUnorm));
     ASSERT_TRUE(built.IsOk()) << built.GetError().Message();
     ASSERT_TRUE(graph.Compile().IsOk());
     auto plan = graph.GetCompilePlan();
@@ -1074,3 +1082,8 @@ TEST(Postprocess, PostChainAddsTonemapOnceAndRejectsSceneLinearDisplay) {
 }
 
 } // namespace
+
+static_assert(!std::is_copy_constructible_v<duct::postprocess::PostChain>);
+static_assert(!std::is_copy_assignable_v<duct::postprocess::PostChain>);
+static_assert(!std::is_move_constructible_v<duct::postprocess::PostChain>);
+static_assert(!std::is_move_assignable_v<duct::postprocess::PostChain>);

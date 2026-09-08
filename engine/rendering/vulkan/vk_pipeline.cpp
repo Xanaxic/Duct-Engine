@@ -98,9 +98,10 @@ void VulkanPipelineLayout::Destroy() noexcept {
 
 VulkanGraphicsPipeline::VulkanGraphicsPipeline(VkDevice device, VkPipeline pipeline,
                                                VkFormat colorAttachmentFormat,
-                                               VkFormat depthAttachmentFormat)
+                                               VkFormat depthAttachmentFormat,
+                                               bool depthWriteEnable)
     : device_(device), pipeline_(pipeline), colorAttachmentFormat_(colorAttachmentFormat),
-      depthAttachmentFormat_(depthAttachmentFormat) {}
+      depthAttachmentFormat_(depthAttachmentFormat), depthWriteEnable_(depthWriteEnable) {}
 
 VulkanGraphicsPipeline::~VulkanGraphicsPipeline() {
     Destroy();
@@ -109,7 +110,8 @@ VulkanGraphicsPipeline::~VulkanGraphicsPipeline() {
 VulkanGraphicsPipeline::VulkanGraphicsPipeline(VulkanGraphicsPipeline&& other) noexcept
     : device_(other.device_), pipeline_(other.pipeline_),
       colorAttachmentFormat_(other.colorAttachmentFormat_),
-      depthAttachmentFormat_(other.depthAttachmentFormat_) {
+      depthAttachmentFormat_(other.depthAttachmentFormat_),
+      depthWriteEnable_(other.depthWriteEnable_) {
     other.device_ = VK_NULL_HANDLE;
     other.pipeline_ = VK_NULL_HANDLE;
     other.colorAttachmentFormat_ = VK_FORMAT_UNDEFINED;
@@ -124,6 +126,7 @@ auto VulkanGraphicsPipeline::operator=(VulkanGraphicsPipeline&& other) noexcept
         pipeline_ = other.pipeline_;
         colorAttachmentFormat_ = other.colorAttachmentFormat_;
         depthAttachmentFormat_ = other.depthAttachmentFormat_;
+        depthWriteEnable_ = other.depthWriteEnable_;
         other.device_ = VK_NULL_HANDLE;
         other.pipeline_ = VK_NULL_HANDLE;
         other.colorAttachmentFormat_ = VK_FORMAT_UNDEFINED;
@@ -310,8 +313,9 @@ auto VulkanGraphicsPipeline::Create(const CreateInfo& info) -> Result<VulkanGrap
     DUCT_LOG_DEBUG(log::Category{"Vulkan"}, "Graphics pipeline created: name=%s",
                    info.debugName ? info.debugName : "(unnamed)");
 
-    return Result<VulkanGraphicsPipeline>::Ok(VulkanGraphicsPipeline(
-        info.device, pipeline, info.colorAttachmentFormat, info.depthAttachmentFormat));
+    return Result<VulkanGraphicsPipeline>::Ok(
+        VulkanGraphicsPipeline(info.device, pipeline, info.colorAttachmentFormat,
+                               info.depthAttachmentFormat, info.depthWriteEnable));
 }
 
 // ── Destroy ───────────────────────────────────────────────────────

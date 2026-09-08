@@ -61,8 +61,7 @@ TEST(RenderGraphSemantics, WrongFrameOrOutputIdentityFails) {
     auto wrongFrame =
         RequireColorBinding(binding, identity, RenderColorDomain::SceneLinearHdr, "SceneColor");
     ASSERT_TRUE(wrongFrame.IsErr());
-    EXPECT_NE(std::string(wrongFrame.GetError().Message()).find("frame serial"),
-              std::string::npos);
+    EXPECT_NE(std::string(wrongFrame.GetError().Message()).find("frame serial"), std::string::npos);
 
     binding.texture.identity = identity;
     binding.texture.identity.outputId = duct::render::RenderOutputId{"editor.swapchain"};
@@ -89,9 +88,8 @@ TEST(RenderGraphSemantics, WrongColorDomainFails) {
 TEST(RenderGraphSemantics, FormatAndSampleMismatchFail) {
     const auto identity = MakeIdentity();
     auto binding = MakeSceneColor(identity, 1);
-    auto wrongFormat =
-        RequireColorBinding(binding, identity, RenderColorDomain::SceneLinearHdr,
-                            duct::rhi::Format::R8G8B8A8_UNorm, 1, "SceneColor");
+    auto wrongFormat = RequireColorBinding(binding, identity, RenderColorDomain::SceneLinearHdr,
+                                           duct::rhi::Format::R8G8B8A8_UNorm, 1, "SceneColor");
     ASSERT_TRUE(wrongFormat.IsErr());
     EXPECT_NE(std::string(wrongFormat.GetError().Message()).find("format does not match"),
               std::string::npos);
@@ -141,6 +139,7 @@ TEST(RenderGraphSemantics, GraphDeclarationMismatchFails) {
     });
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
     auto binding = MakeSceneColor(identity, created.Unwrap());
+    binding.texture.scope = graph.GetBuilder().GetScope();
     binding.texture.sampleCount = 4;
     auto mismatch =
         ValidateGraphTextureMatchesBinding(graph.GetBuilder(), binding.texture, "SceneColor");
@@ -192,8 +191,8 @@ TEST(RenderOutputTexture, ValidRequiresCompleteRecord) {
 
 TEST(RenderGraphSemantics, MissingOrInvalidObjectMaskFails) {
     const auto identity = MakeIdentity();
-    auto missing = RequireObjectMaskBindings(std::optional<ObjectMaskBindings>{}, identity,
-                                             "ObjectMask");
+    auto missing =
+        RequireObjectMaskBindings(std::optional<ObjectMaskBindings>{}, identity, "ObjectMask");
     ASSERT_TRUE(missing.IsErr());
     EXPECT_NE(std::string(missing.GetError().Message()).find("ObjectMask is required"),
               std::string::npos);
@@ -210,8 +209,7 @@ TEST(RenderGraphSemantics, WrongFrameOrOutputObjectMaskFails) {
     mask.identity.frameSerial.value = 8;
     auto wrongFrame = RequireObjectMaskBindings(mask, identity, "ObjectMask");
     ASSERT_TRUE(wrongFrame.IsErr());
-    EXPECT_NE(std::string(wrongFrame.GetError().Message()).find("frame serial"),
-              std::string::npos);
+    EXPECT_NE(std::string(wrongFrame.GetError().Message()).find("frame serial"), std::string::npos);
 
     mask.identity = identity;
     mask.identity.outputId = duct::render::RenderOutputId{"editor.swapchain"};
@@ -222,3 +220,50 @@ TEST(RenderGraphSemantics, WrongFrameOrOutputObjectMaskFails) {
 }
 
 } // namespace
+
+TEST(RenderGraphSemantics, ForeignGraphWithIdenticalShapeAndHandleIsRejected) {
+    duct::frame_graph::FrameGraph first;
+    duct::frame_graph::FrameGraph second;
+    duct::frame_graph::FrameGraphTextureDesc desc{.width = 1280,
+                                                  .height = 720,
+                                                  .usage = duct::rhi::TextureUsage::ColorAttachment,
+                                                  .samples = 1,
+                                                  .format = duct::rhi::Format::R16G16B16A16_SFloat,
+                                                  .debugName = "SceneColor"};
+    auto resource = first.GetBuilder().CreateTexture(desc);
+    ASSERT_TRUE(resource.IsOk());
+    auto foreign = second.GetBuilder().CreateTexture(desc);
+    ASSERT_TRUE(foreign.IsOk());
+    ASSERT_EQ(resource.Unwrap(), foreign.Unwrap());
+    auto binding = MakeSceneColor(MakeIdentity(), resource.Unwrap());
+    binding.texture.scope = first.GetBuilder().GetScope();
+    ASSERT_TRUE(
+        ValidateGraphTextureMatchesBinding(first.GetBuilder(), binding.texture, "SceneColor")
+            .IsOk());
+    EXPECT_TRUE(
+        ValidateGraphTextureMatchesBinding(second.GetBuilder(), binding.texture, "SceneColor")
+            .IsErr());
+    ASSERT_TRUE(first.GetBuilder().CreateTexture(desc).IsOk());
+    ASSERT_TRUE(
+        ValidateGraphTextureMatchesBinding(first.GetBuilder(), binding.texture, "SceneColor")
+            .IsOk());
+    ASSERT_TRUE(
+        first.GetBuilder()
+            .BeginPass("appended", duct::frame_graph::PassType::Graphics,
+                       [](duct::frame_graph::ExecuteContext&) { return duct::Result<void>::Ok(); })
+            .IsOk());
+    EXPECT_TRUE(
+        ValidateGraphTextureMatchesBinding(first.GetBuilder(), binding.texture, "SceneColor")
+            .IsOk());
+    auto moved = std::move(first);
+    EXPECT_FALSE(first.GetBuilder().GetScope().IsValid());
+    EXPECT_TRUE(
+        ValidateGraphTextureMatchesBinding(moved.GetBuilder(), binding.texture, "SceneColor")
+            .IsOk());
+    first = std::move(moved);
+    first.Reset();
+    ASSERT_EQ(first.GetBuilder().CreateTexture(desc).Unwrap(), resource.Unwrap());
+    EXPECT_TRUE(
+        ValidateGraphTextureMatchesBinding(first.GetBuilder(), binding.texture, "SceneColor")
+            .IsErr());
+}

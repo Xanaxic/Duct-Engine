@@ -114,6 +114,9 @@ class RenderFrameLifecycle {
         -> Result<void>;
 
     [[nodiscard]] auto State() const noexcept -> RenderFrameLifecycleState { return state_; }
+    [[nodiscard]] auto CpuSubmitLead() const noexcept -> std::uint32_t {
+        return desc_.framesInFlight.cpuSubmitLead;
+    }
     [[nodiscard]] auto InFlightCount() const noexcept -> std::uint32_t { return inFlightCount_; }
     [[nodiscard]] auto LastRetiredSerial() const noexcept -> RenderFrameSerial {
         return lastRetiredSerial_;

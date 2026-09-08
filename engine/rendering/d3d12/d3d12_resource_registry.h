@@ -209,6 +209,7 @@ struct D3D12GraphicsPipelineRecord {
     PipelineHandle pipelineLayout{};
     Format colorAttachmentFormat = Format::Undefined;
     Format depthAttachmentFormat = Format::Undefined;
+    bool depthWriteEnable = false;
     PrimitiveTopology topology = PrimitiveTopology::TriangleList;
     std::uint32_t vertexStride = 0;
     D3D12GraphicsPipeline pipeline{};

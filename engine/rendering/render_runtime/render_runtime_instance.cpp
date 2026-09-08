@@ -195,7 +195,7 @@ void RenderRuntimeInstance::InvalidateFrameInputs() noexcept {
 
 auto RenderRuntimeInstance::BeginFrame(const render::RenderFrameSnapshot& snapshot,
                                        const render::FrameToken& frameToken) -> Result<void> {
-    if (inputState_ != RenderFrameInputState::NoActiveInputs) {
+    if (transactionSerial_.has_value() || inputState_ != RenderFrameInputState::NoActiveInputs) {
         return Result<void>::Err(
             ErrorCode::InvalidState,
             "RenderRuntimeInstance BeginFrame rejected while a frame still has active inputs",
@@ -233,6 +233,7 @@ auto RenderRuntimeInstance::BeginFrame(const render::RenderFrameSnapshot& snapsh
     if (begin.IsErr()) {
         return begin;
     }
+    transactionSerial_ = snapshot.serial;
     activeToken_ = frameToken;
     activeSerial_ = snapshot.serial;
     activeFrameKind_ = snapshot.kind;
@@ -364,25 +365,47 @@ auto RenderRuntimeInstance::BuildFrameGraph(const render::RenderFrameSnapshot& s
         InvalidateFrameInputs();
         return build;
     }
+    inputState_ = RenderFrameInputState::GraphBuilt;
     return build;
 }
 
 auto RenderRuntimeInstance::EndFrame(render::RenderFrameSerial serial, bool submitted)
     -> Result<void> {
+    if (!instance_) {
+        return Result<void>::Err(ErrorCode::NotInitialized, "EndFrame: runtime is shut down",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (!transactionSerial_.has_value() || *transactionSerial_ != serial) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "EndFrame: serial " + std::to_string(serial.value) +
+                " does not identify the active frame " +
+                std::to_string(transactionSerial_.value_or(render::RenderFrameSerial{}).value),
+            duct::ErrorSubsystem::Rendering);
+    }
+    if (submitted && inputState_ != RenderFrameInputState::GraphBuilt) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "EndFrame: submitted frame requires a successful graph build",
+                                 duct::ErrorSubsystem::Rendering);
+    }
     auto end = instance_->EndFrame(render::RenderFrameEndContext{
         .serial = serial,
         .submitted = submitted,
     });
     InvalidateFrameInputs();
+    transactionSerial_.reset();
     return end;
 }
 
 void RenderRuntimeInstance::OnFramebufferResized(std::uint32_t width, std::uint32_t height) {
-    controls_->OnFramebufferResized(width, height);
+    if (controls_) {
+        controls_->OnFramebufferResized(width, height);
+    }
 }
 
 void RenderRuntimeInstance::Shutdown() {
     InvalidateFrameInputs();
+    transactionSerial_.reset();
     if (controls_) {
         controls_->Shutdown();
     }
@@ -432,19 +455,22 @@ auto RenderRuntimeInstance::InputState() const noexcept -> RenderFrameInputState
 
 auto RenderRuntimeInstance::ConfigureOverlayPasses(render::RenderOverlaySetDesc overlaySet)
     -> Result<void> {
+    if (!controls_) {
+        return Result<void>::Err(ErrorCode::NotInitialized,
+                                 "ConfigureOverlayPasses: runtime is shut down",
+                                 duct::ErrorSubsystem::Rendering);
+    }
     return controls_->ConfigureOverlayPasses(std::move(overlaySet));
 }
 
-void RenderRuntimeInstance::ClearOverlayPasses() noexcept {
-    if (controls_) {
-        controls_->ClearOverlayPasses();
-    }
+auto RenderRuntimeInstance::ClearOverlayPasses() -> Result<void> {
+    return ConfigureOverlayPasses({});
 }
 
 auto RenderRuntimeInstance::BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle)
     -> Result<void> {
     if (!controls_) {
-        return Result<void>::Err(ErrorCode::InvalidData,
+        return Result<void>::Err(ErrorCode::NotInitialized,
                                  "RenderRuntimeInstance has no pipeline controls",
                                  duct::ErrorSubsystem::Rendering);
     }
@@ -462,7 +488,7 @@ auto RenderRuntimeInstance::PhysicalizeFrameGraph(frame_graph::FrameGraph& graph
     -> Result<frame_graph::FrameGraphPhysicalization> {
     if (!controls_) {
         return Result<frame_graph::FrameGraphPhysicalization>::Err(
-            ErrorCode::InvalidData, "RenderRuntimeInstance has no pipeline controls",
+            ErrorCode::NotInitialized, "RenderRuntimeInstance has no pipeline controls",
             duct::ErrorSubsystem::Rendering);
     }
     return controls_->PhysicalizeFrameGraph(graph, frameResource, rollbackToken);
@@ -471,7 +497,7 @@ auto RenderRuntimeInstance::PhysicalizeFrameGraph(frame_graph::FrameGraph& graph
 auto RenderRuntimeInstance::SubmitPhysicalizedFrame(rhi::FrameResourceContext frameResource,
                                                     rhi::GpuRetirementToken token) -> Result<void> {
     if (!controls_) {
-        return Result<void>::Err(ErrorCode::InvalidData,
+        return Result<void>::Err(ErrorCode::NotInitialized,
                                  "RenderRuntimeInstance has no pipeline controls",
                                  duct::ErrorSubsystem::Rendering);
     }
@@ -481,7 +507,7 @@ auto RenderRuntimeInstance::SubmitPhysicalizedFrame(rhi::FrameResourceContext fr
 auto RenderRuntimeInstance::AbortPhysicalizedFrame(rhi::FrameResourceContext frameResource,
                                                    rhi::GpuRetirementToken token) -> Result<void> {
     if (!controls_) {
-        return Result<void>::Err(ErrorCode::InvalidData,
+        return Result<void>::Err(ErrorCode::NotInitialized,
                                  "RenderRuntimeInstance has no pipeline controls",
                                  duct::ErrorSubsystem::Rendering);
     }

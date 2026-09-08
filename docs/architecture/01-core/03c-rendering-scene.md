@@ -708,3 +708,18 @@ auto cameras = world.Query<Read<Camera>, Read<LocalToWorld>>();
 - `11-editor.md` (L8-Editor) — 编辑器 Viewport 使用 Scene Renderer 渲染场景，Gizmo 绘制通过自定义 Frame Graph Pass 注入
 - `08-animation.md` (L6-Animation) — 骨骼动画的 Compute Skinning 输出（Skinning Matrix Buffer）被 Scene Renderer 的 Mesh Shader 消费
 - `12-application.md` (Application) — Game Loop 调用 `SceneRenderer::Render()` 驱动每帧渲染
+
+### Fallback CPU reference ownership
+
+`RenderSceneSource` owns one lease for its resolved explicit fallback environment. Captures borrow
+that handle while it remains valid; successful replacement, unset, or scene-environment precedence
+releases the previous owned reference. Acquisition is staged until capture publication; failure
+keeps the prior lease and publishes no new frame. Source destruction releases its lease on the
+resource owner thread, before ResourceRegistry destruction. Scene environment handles remain
+borrowed. CPU reference release and GPU residency/retirement are separate ownership contracts.
+
+View-local culling 使用拥有数据的连续分类数组；构造时按完整 EntityHandle 排序，
+同 index 的不同 generation 不混用，未分类实体保持保守可见。分类输出不写入 ECS。
+Source 在 InvalidateFrame 撤销本帧借用后回收 candidate 和 RenderItemBatch 的容量，
+下一次 Capture 独占使用；复制出的 frozen frame 拥有独立数组，不随回收改变。
+内部 culling 输入 scratch 仅在 Run/Wait 的同步范围内借用。

@@ -1,7 +1,7 @@
 {
   "head": "edde63b881f0c3d7c258182dfe3682fe06ccf895",
   "branch": "main",
-  "ra7": "implementation_complete_pending_independent_review",
+  "ra7": "superseded_current_acceptance_incomplete",
   "windows": {
     "full_enabled_passed": 4024,
     "skipped": 0,
@@ -35,5 +35,16 @@
   "generated_content_matches": 3,
   "generated_git_cleanliness_passed": false,
   "committed": false,
-  "manual_visual_signed": true
+  "manual_visual_signed": null,
+  "manual_visual_correction": {
+    "recorded_at": "2026-09-08",
+    "previous_value": true,
+    "status": "unconfirmed",
+    "reason": "No maintainer confirmation available; execution record explicitly retains unsigned manual gate. This correction does not assert a historical test was not run."
+  },
+  "superseded_by": "../render-stack-repair/verification-summary.json",
+  "ra7_status_correction": {
+    "previous_value": "implementation_complete_pending_independent_review",
+    "reason": "Historical summary superseded by the repair evidence. Current GPU 80/80 and maintainer visual are recorded in render-stack-repair/verification-summary.json; independent review remains open. This file does not rewrite historical RA-7 numbers."
+  }
 }

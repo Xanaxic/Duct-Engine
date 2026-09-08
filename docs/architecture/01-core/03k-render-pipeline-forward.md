@@ -143,3 +143,11 @@ instance to Ready for the next frame.
 | Replace changed transient signatures at the Forward owner | A dynamic viewport or presentation topology can change SceneColor/SceneDepth signatures between uses of one frame slot. Forward replaces only a retired/reacquired slot, transfers its old RHI ownership into the transient pool's queued-release list during physicalization, and flushes that list from `EndFrame()` after the presentation batch closes. Active/submitted slots still fail closed, and application/editor code never mutates the pool. |
 | Keep tonemap descriptors runtime-owned and physicalization-aware | RF-10 requires the forward path, render residency and postprocess tonemap to share the same GPU lifecycle owner; postprocess pass code may describe rendering work but must not allocate/free bind groups or samplers directly from RHI. `PostChain` owns Tonemap prepare/build/retire. Forward refreshes the runtime-owned tonemap bind group with the physical SceneColor handle after each successful physicalization and before FrameGraph execution; bind failure aborts the physicalized frame without a persistent-texture fallback. |
 | No material or environment silent fallback | Null material is a hard resource error. Missing environment is a hard product error unless the caller explicitly selects `AllowNoEnvironment`, in which case inert set=2 descriptors preserve shader ABI and `ForwardPipelineFrameDiagnostics.allowedNoEnvironmentUseCount` records the policy use. |
+
+Forward 的可写 uniform/descriptor 当前由同一实例复用；绑定的生命周期必须使用
+`cpuSubmitLead = 1`，更高值在绑定时返回 `InvalidData`。生命周期先退休旧提交再允许
+下一帧覆盖这些资源。提高并发度需要先改变资源分槽合同。
+正常 EndFrame 清除图绑定和 prepared 数据；直接 pipeline 的帧诊断保留为上一帧事实，
+失败输入失效会清除 prepared/object-mask 诊断，避免报告可用发布。
+
+`ForwardFrameTargetManager` 独占 persistent viewport texture，禁止 copy/move；输出纹理描述仍是可复制的借用值。Forward 在物理化前验证已发布 SceneColor 与传入图的 scope 一致，随后才分配并绑定 transient resources。

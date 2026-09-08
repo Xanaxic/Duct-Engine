@@ -147,3 +147,17 @@ and declares the physicalized profile; a profile/compiled-graph mismatch fails b
 | Product runtime does not bootstrap sample scene by default | A missing real scene/camera/environment is a product content or policy error, not a reason to create preview mesh/light/camera behind the caller's back. |
 | Environment policy is explicit | Product default is `RequireActiveEnvironment`; editor/test paths may opt into `AllowNoEnvironment`. Concrete pipelines may bind inert resources only under that declared policy and must adapt public diagnostics through `RenderRuntimeFrameDiagnostics`. |
 | D3D12 Forward consumption is an explicit product path | RF-11 wires Forward through the same RenderRuntime/Forward/FrameGraph/RHI contract for D3D12; runtime must still reject missing capabilities visibly and must never route a D3D12 frame through Vulkan or a clear-only path. |
+
+### Frame completion and structural mutation
+
+Runtime keeps transaction identity until one accepted EndFrame/Shutdown, independently of input
+publication. A failed graph invalidates inputs but remains abortable with its transaction serial.
+Wrong/duplicate serial and submission before a successful graph build return errors without
+consuming healthy input. Once admitted, completion errors are terminal for that transaction and
+retain the root error; they are not invitations to repeat cleanup. Post-Shutdown Result controls
+reject access; resize notifications are safe no-ops.
+
+ClearOverlayPasses returns Result and shares ConfigureOverlayPasses admission. Active frames reject
+both; prior submitted frames drain through RenderFrameLifecycle before replacement. FrameGraph
+retains callback owners through Reset/destruction for CPU recording lifetime. That retention is
+separate from GPU retirement. Terminal renderer Shutdown remains distinct from normal reconfiguration.

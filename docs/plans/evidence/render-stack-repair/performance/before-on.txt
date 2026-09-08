@@ -1,0 +1,89 @@
+[msvc-env] locating Visual Studio vcvarsall.bat
+[msvc-env] initializing MSVC environment arch=x64
+[msvc-env] using local vcpkg tools: D:\project\Duct Engine\extern\vcpkg\downloads\tools\ninja-1.13.2-windows; D:\project\Duct Engine\extern\vcpkg\downloads\tools\7zip-26.01-windows; D:\project\Duct Engine\extern\vcpkg\downloads\tools\cmake-4.3.2-windows\cmake-4.3.2-windows-x86_64\bin
+[msvc-env] using local VCPKG_ROOT: D:\project\Duct Engine\extern\vcpkg
+[msvc-env] running: ctest --test-dir build/debug-msvc-ninja/tests/benchmark/rendering -V --no-tests=error -R duct_bench_scene_capture::
+UpdateCTestConfiguration  from :D:/project/Duct Engine/build/debug-msvc-ninja/tests/benchmark/rendering/DartConfiguration.tcl
+Test project D:/project/Duct Engine/build/debug-msvc-ninja/tests/benchmark/rendering
+Constructing a list of tests
+Done constructing a list of tests
+Updating test list for fixtures
+Added 0 tests to meet fixture requirements
+Checking test dependency graph...
+Checking test dependency graph end
+test 1
+    Start 1: duct_bench_scene_capture::SceneCaptureProfile.MeasuresCaptureCullingAndMockGpuPrepare
+
+1: Test command: "D:\project\Duct Engine\extern\vcpkg\downloads\tools\cmake-4.3.2-windows\cmake-4.3.2-windows-x86_64\bin\cmake.exe" "-DDUCT_TEST_RUNTIME_PATH_0=D:/project/Duct Engine/build/debug-msvc-ninja/tests/benchmark/rendering" "-DDUCT_TEST_RUNTIME_PATH_1=D:/project/Duct Engine/build/debug/vcpkg_installed/x64-windows/debug/bin" "-P" "D:/project/Duct Engine/cmake/run_with_test_runtime_path.cmake" "--" "D:/project/Duct Engine/build/debug-msvc-ninja/tests/benchmark/rendering/duct_bench_scene_capture.exe" "--gtest_filter=SceneCaptureProfile.MeasuresCaptureCullingAndMockGpuPrepare" "--gtest_also_run_disabled_tests"
+1: Working Directory: D:/project/Duct Engine/build/debug-msvc-ninja/tests/benchmark/rendering
+1: Test timeout computed to be: 10000000
+1: Running main() from D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest_main.cc
+1: Note: Google Test filter = SceneCaptureProfile.MeasuresCaptureCullingAndMockGpuPrepare
+1: [==========] Running 1 test from 1 test suite.
+1: [----------] Global test environment set-up.
+1: [----------] 1 test from SceneCaptureProfile
+1: [ RUN      ] SceneCaptureProfile.MeasuresCaptureCullingAndMockGpuPrepare
+1: ALLOCATION_SCOPE,Debug CRT normal/client blocks including malloc; peak includes preexisting live blocks
+1: PROFILE,candidates,scenario,phase,mean_us,mean_cpp_allocations,mean_cpp_bytes,max_new_live_bytes
+1: [05:28:36.918] [Info] [VFS] Mounted '/engine' -> 'D:/project/Duct Engine/resources/engine' (priority=200) (vfs.cpp:335)
+1: [05:28:36.930] [Info] [ForwardRenderPipeline] Forward render pipeline created (1280x720)
+1: PROFILE,0,static,capture,62.960,62.00,1816.00,3376289
+1: PROFILE,0,static,culling,7.500,12.00,576.00,3376129
+1: PROFILE,0,static,mock_gpu_prepare,33.540,16.00,464.00,3376313
+1: PROFILE,0,moving,capture,62.920,62.00,1816.00,3376289
+1: PROFILE,0,moving,culling,7.245,12.00,576.00,3376129
+1: PROFILE,0,moving,mock_gpu_prepare,33.230,16.00,464.00,3376313
+1: PROFILE,0,invisible,capture,63.860,62.00,1816.00,3376289
+1: PROFILE,0,invisible,culling,7.815,12.00,576.00,3376129
+1: PROFILE,0,invisible,mock_gpu_prepare,33.770,16.00,464.00,3376313
+1: PROFILE,0,remove_add,capture,63.265,62.00,1816.00,3376289
+1: PROFILE,0,remove_add,culling,7.245,12.00,576.00,3376129
+1: PROFILE,0,remove_add,mock_gpu_prepare,33.520,16.00,464.00,3376313
+1: [05:28:36.946] [Info] [ForwardRenderPipeline] Forward render pipeline destroyed
+1: [05:28:36.948] [Info] [VFS] Mounted '/engine' -> 'D:/project/Duct Engine/resources/engine' (priority=200) (vfs.cpp:335)
+1: [05:28:36.962] [Info] [ForwardRenderPipeline] Forward render pipeline created (1280x720)
+1: PROFILE,100,static,capture,2321.135,222.00,330138.00,3874034
+1: PROFILE,100,static,culling,358.785,119.00,8652.00,3861405
+1: PROFILE,100,static,mock_gpu_prepare,1062.545,46.00,26671.00,3879552
+1: PROFILE,100,moving,capture,1622.970,222.00,330138.00,3874034
+1: PROFILE,100,moving,culling,164.755,119.00,8652.00,3861405
+1: PROFILE,100,moving,mock_gpu_prepare,1039.830,46.00,26671.00,3879552
+1: PROFILE,100,invisible,capture,806.935,196.00,111974.00,3783324
+1: PROFILE,100,invisible,culling,685.165,119.00,8652.00,3789119
+1: PROFILE,100,invisible,mock_gpu_prepare,42.605,16.00,464.00,3781651
+1: PROFILE,100,remove_add,capture,1920.975,239.00,330426.00,3874034
+1: PROFILE,100,remove_add,culling,1587.480,119.00,8652.00,3861405
+1: PROFILE,100,remove_add,mock_gpu_prepare,1172.690,46.00,26671.00,3879552
+1: [05:28:37.307] [Info] [ForwardRenderPipeline] Forward render pipeline destroyed
+1: [05:28:37.309] [Info] [VFS] Mounted '/engine' -> 'D:/project/Duct Engine/resources/engine' (priority=200) (vfs.cpp:335)
+1: [05:28:37.784] [Info] [ForwardRenderPipeline] Forward render pipeline created (1280x720)
+1: PROFILE,10000,static,capture,138321.230,10166.00,28255358.00,23232151
+1: PROFILE,10000,static,culling,9682.895,10019.00,833189.00,22223541
+1: PROFILE,10000,static,mock_gpu_prepare,97424.245,46.00,2561071.00,23951551
+1: PROFILE,10000,moving,capture,141725.920,10166.00,28255358.00,23232151
+1: PROFILE,10000,moving,culling,8491.200,10019.00,833189.00,22223541
+1: PROFILE,10000,moving,mock_gpu_prepare,97461.930,46.00,2561071.00,23951551
+1: PROFILE,10000,invisible,capture,69289.085,10118.00,9605696.00,15431369
+1: PROFILE,10000,invisible,culling,8100.675,10019.00,833189.00,16008791
+1: PROFILE,10000,invisible,mock_gpu_prepare,95.845,16.00,464.00,15176786
+1: PROFILE,10000,remove_add,capture,138088.510,10183.00,28255646.00,23232151
+1: PROFILE,10000,remove_add,culling,9838.745,10019.00,833189.00,22223541
+1: PROFILE,10000,remove_add,mock_gpu_prepare,99123.140,46.00,2561071.00,23951551
+1: [05:28:59.765] [Info] [ForwardRenderPipeline] Forward render pipeline destroyed
+1: [       OK ] SceneCaptureProfile.MeasuresCaptureCullingAndMockGpuPrepare (22861 ms)
+1: [----------] 1 test from SceneCaptureProfile (22861 ms total)
+1: 
+1: [----------] Global test environment tear-down
+1: [==========] 1 test from 1 test suite ran. (22861 ms total)
+1: [  PASSED  ] 1 test.
+1/1 Test #1: duct_bench_scene_capture::SceneCaptureProfile.MeasuresCaptureCullingAndMockGpuPrepare ...   Passed   22.89 sec
+
+The following tests passed:
+	duct_bench_scene_capture::SceneCaptureProfile.MeasuresCaptureCullingAndMockGpuPrepare
+
+100% tests passed, 0 tests failed out of 1
+
+Label Time Summary:
+benchmark    =  22.89 sec*proc (1 test)
+
+Total Test time (real) =  22.94 sec

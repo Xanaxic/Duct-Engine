@@ -67,26 +67,25 @@ constexpr duct::render::RenderFrameSerial kForwardTestSerial{1};
     };
 }
 
-[[nodiscard]] auto MakeForwardSceneSource(duct::ecs::World& world,
-                                          duct::scene::SceneWorld& sceneWorld,
-                                          duct::scene::ComputeWorldTransforms& transforms,
-                                          duct::camera::CameraSystem& cameraSystem,
-                                          duct::jobs::JobSystem& jobs,
-                                          duct::io::VFS& vfs,
-                                          duct::resource::AssetRegistry& assets,
-                                          duct::resource::ResourceRegistry& resources)
+[[nodiscard]] auto
+MakeForwardSceneSource(duct::ecs::World& world, duct::scene::SceneWorld& sceneWorld,
+                       duct::scene::ComputeWorldTransforms& transforms,
+                       duct::camera::CameraSystem& cameraSystem, duct::jobs::JobSystem& jobs,
+                       duct::io::VFS& vfs, duct::resource::AssetRegistry& assets,
+                       duct::resource::ResourceRegistry& resources)
     -> duct::Result<std::unique_ptr<duct::scene_renderer::RenderSceneSource>> {
-    return duct::scene_renderer::RenderSceneSource::Create(duct::scene_renderer::RenderSceneSourceDesc{
-        .world = &world,
-        .sceneWorld = &sceneWorld,
-        .computeWorldTransforms = &transforms,
-        .cameraSystem = &cameraSystem,
-        .jobSystem = &jobs,
-        .vfs = &vfs,
-        .assetRegistry = &assets,
-        .resourceRegistry = &resources,
-        .cameraMode = duct::scene_renderer::RenderSceneCameraMode::EcsWorldCamera,
-    });
+    return duct::scene_renderer::RenderSceneSource::Create(
+        duct::scene_renderer::RenderSceneSourceDesc{
+            .world = &world,
+            .sceneWorld = &sceneWorld,
+            .computeWorldTransforms = &transforms,
+            .cameraSystem = &cameraSystem,
+            .jobSystem = &jobs,
+            .vfs = &vfs,
+            .assetRegistry = &assets,
+            .resourceRegistry = &resources,
+            .cameraMode = duct::scene_renderer::RenderSceneCameraMode::EcsWorldCamera,
+        });
 }
 
 [[nodiscard]] auto CaptureForwardTestFrame(duct::scene_renderer::RenderSceneSource& source)
@@ -100,10 +99,9 @@ constexpr duct::render::RenderFrameSerial kForwardTestSerial{1};
     });
 }
 
-[[nodiscard]] auto ExtractPublishedFrame(
-    duct::render_pipeline_forward::ForwardRenderPipelineInstance& instance,
-    duct::render::ObjectMaskRequest objectMask = {})
-    -> duct::Result<void> {
+[[nodiscard]] auto
+ExtractPublishedFrame(duct::render_pipeline_forward::ForwardRenderPipelineInstance& instance,
+                      duct::render::ObjectMaskRequest objectMask = {}) -> duct::Result<void> {
     duct::render::FrameToken token;
     duct::render::RenderFrameSnapshot snapshot{.serial = kForwardTestSerial};
     auto begin = instance.BeginFrame(duct::render::RenderFrameBeginContext{
@@ -152,8 +150,8 @@ constexpr duct::render::RenderFrameSerial kForwardTestSerial{1};
             .shaderLibrary = library,
             .options =
                 duct::render_pipeline_forward::ForwardPipelineCreateOptions{
-                    .environmentPolicy = duct::render_pipeline_forward::
-                        ForwardEnvironmentPolicy::AllowNoEnvironment,
+                    .environmentPolicy =
+                        duct::render_pipeline_forward::ForwardEnvironmentPolicy::AllowNoEnvironment,
                 },
             .sceneSource = &sceneSource,
         });
@@ -334,8 +332,8 @@ TEST(ForwardRenderPipeline, PreparedGeometryPublishedOnlyAfterSuccessfulExtract)
     ASSERT_TRUE(shaderLibrary.IsOk()) << std::string(shaderLibrary.GetError().Message());
     auto library = std::move(shaderLibrary).Unwrap();
 
-    auto bootstrap = duct::tests::rendering::BootstrapPreviewSampleScene(world, sceneWorld, assets,
-                                                                        resources);
+    auto bootstrap =
+        duct::tests::rendering::BootstrapPreviewSampleScene(world, sceneWorld, assets, resources);
     ASSERT_TRUE(bootstrap.IsOk()) << bootstrap.GetError().Message();
     auto sourceResult = MakeForwardSceneSource(world, sceneWorld, transforms, cameraSystem, jobs,
                                                vfs, assets, resources);
@@ -411,8 +409,8 @@ TEST(ForwardRenderPipeline, SuccessfulPrepareRecordsCombinedGpuDiagnostics) {
     ASSERT_TRUE(shaderLibrary.IsOk()) << std::string(shaderLibrary.GetError().Message());
     auto library = std::move(shaderLibrary).Unwrap();
 
-    auto bootstrap = duct::tests::rendering::BootstrapPreviewSampleScene(world, sceneWorld, assets,
-                                                                        resources);
+    auto bootstrap =
+        duct::tests::rendering::BootstrapPreviewSampleScene(world, sceneWorld, assets, resources);
     ASSERT_TRUE(bootstrap.IsOk()) << bootstrap.GetError().Message();
     auto sourceResult = MakeForwardSceneSource(world, sceneWorld, transforms, cameraSystem, jobs,
                                                vfs, assets, resources);
@@ -460,8 +458,8 @@ TEST(ForwardRenderPipeline, UploadFailureDoesNotPublishPreparedGeometry) {
     ASSERT_TRUE(shaderLibrary.IsOk()) << std::string(shaderLibrary.GetError().Message());
     auto library = std::move(shaderLibrary).Unwrap();
 
-    auto bootstrap = duct::tests::rendering::BootstrapPreviewSampleScene(world, sceneWorld, assets,
-                                                                        resources);
+    auto bootstrap =
+        duct::tests::rendering::BootstrapPreviewSampleScene(world, sceneWorld, assets, resources);
     ASSERT_TRUE(bootstrap.IsOk()) << bootstrap.GetError().Message();
     auto sourceResult = MakeForwardSceneSource(world, sceneWorld, transforms, cameraSystem, jobs,
                                                vfs, assets, resources);
@@ -486,11 +484,12 @@ TEST(ForwardRenderPipeline, UploadFailureDoesNotPublishPreparedGeometry) {
                     .RegisterLoaded<duct::resource::TextureResource>("/textures/upload_fail_albedo",
                                                                      std::move(texture))
                     .IsOk());
-    ASSERT_TRUE(assets
-                    .RegisterAsset(textureAssetId, "/textures/upload_fail_albedo",
-                                   duct::resource::ResourceTraits<
-                                       duct::resource::TextureResource>::GetTypeHash())
-                    .IsOk());
+    ASSERT_TRUE(
+        assets
+            .RegisterAsset(
+                textureAssetId, "/textures/upload_fail_albedo",
+                duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeHash())
+            .IsOk());
     duct::resource::MaterialTextureSlots slots;
     slots.albedoMap.assetId = textureAssetId;
     duct::resource::MaterialResource material(duct::math::float4{1.0f, 1.0f, 1.0f, 1.0f}, 0.0f,
@@ -500,11 +499,12 @@ TEST(ForwardRenderPipeline, UploadFailureDoesNotPublishPreparedGeometry) {
                     .RegisterLoaded<duct::resource::MaterialResource>("/materials/upload_fail",
                                                                       std::move(material))
                     .IsOk());
-    ASSERT_TRUE(assets
-                    .RegisterAsset(materialAssetId, "/materials/upload_fail",
-                                   duct::resource::ResourceTraits<
-                                       duct::resource::MaterialResource>::GetTypeHash())
-                    .IsOk());
+    ASSERT_TRUE(
+        assets
+            .RegisterAsset(
+                materialAssetId, "/materials/upload_fail",
+                duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeHash())
+            .IsOk());
 
     auto entity = sceneWorld.CreateEntity();
     ASSERT_TRUE(entity.IsOk()) << entity.GetError().Message();
@@ -547,8 +547,8 @@ TEST(ForwardRenderPipeline, RejectsDoubleSidedAfterResidentMaterialsExist) {
     ASSERT_TRUE(shaderLibrary.IsOk()) << std::string(shaderLibrary.GetError().Message());
     auto library = std::move(shaderLibrary).Unwrap();
 
-    auto bootstrap = duct::tests::rendering::BootstrapPreviewSampleScene(world, sceneWorld, assets,
-                                                                        resources);
+    auto bootstrap =
+        duct::tests::rendering::BootstrapPreviewSampleScene(world, sceneWorld, assets, resources);
     ASSERT_TRUE(bootstrap.IsOk()) << bootstrap.GetError().Message();
     auto sourceResult = MakeForwardSceneSource(world, sceneWorld, transforms, cameraSystem, jobs,
                                                vfs, assets, resources);
@@ -565,22 +565,23 @@ TEST(ForwardRenderPipeline, RejectsDoubleSidedAfterResidentMaterialsExist) {
     EXPECT_GE(instance.Unwrap()->GetFrameDiagnostics().materialEntryCount, 1U);
 
     const auto materialAssetId = duct::core::AssetId{0x5555555555555555ULL, 0x6666666666666666ULL};
-    duct::resource::MaterialResource doubleSided(
-        duct::math::float4{1.0f, 1.0f, 1.0f, 1.0f}, 0.0f, 0.5f, 1.0f,
-        duct::math::float3{0.0f, 0.0f, 0.0f}, {}, duct::resource::MaterialAlphaMode::Opaque, 0.5f,
-        true);
+    duct::resource::MaterialResource doubleSided(duct::math::float4{1.0f, 1.0f, 1.0f, 1.0f}, 0.0f,
+                                                 0.5f, 1.0f, duct::math::float3{0.0f, 0.0f, 0.0f},
+                                                 {}, duct::resource::MaterialAlphaMode::Opaque,
+                                                 0.5f, true);
     ASSERT_TRUE(duct::resource::ValidateMaterial(doubleSided).IsOk());
-    ASSERT_TRUE(duct::render_pipeline_forward::ValidateForwardStandardPBRMaterial(doubleSided)
-                    .IsErr());
+    ASSERT_TRUE(
+        duct::render_pipeline_forward::ValidateForwardStandardPBRMaterial(doubleSided).IsErr());
     ASSERT_TRUE(resources
                     .RegisterLoaded<duct::resource::MaterialResource>("/materials/double_sided",
                                                                       std::move(doubleSided))
                     .IsOk());
-    ASSERT_TRUE(assets
-                    .RegisterAsset(materialAssetId, "/materials/double_sided",
-                                   duct::resource::ResourceTraits<
-                                       duct::resource::MaterialResource>::GetTypeHash())
-                    .IsOk());
+    ASSERT_TRUE(
+        assets
+            .RegisterAsset(
+                materialAssetId, "/materials/double_sided",
+                duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeHash())
+            .IsOk());
 
     auto entity = sceneWorld.CreateEntity();
     ASSERT_TRUE(entity.IsOk()) << entity.GetError().Message();
@@ -625,8 +626,7 @@ TEST(ForwardRenderPipeline, DomainOwnerCreateFailureAllowsSubsequentCreate) {
                                                vfs, assets, resources);
     ASSERT_TRUE(sourceResult.IsOk()) << std::string(sourceResult.GetError().Message());
     auto sceneSource = std::move(sourceResult).Unwrap();
-    const auto deviceServices =
-        MakeForwardDeviceServices(device, gpuRuntime, assets, resources);
+    const auto deviceServices = MakeForwardDeviceServices(device, gpuRuntime, assets, resources);
 
     device.SetFailNextCreateBuffer(true);
     auto failed = CreateAllowNoEnvironmentPipeline(deviceServices, library, *sceneSource);
@@ -660,8 +660,8 @@ TEST(ForwardRenderPipeline, ObjectMaskRequestIsCopiedBeforeExtract) {
     ASSERT_TRUE(shaderLibrary.IsOk()) << std::string(shaderLibrary.GetError().Message());
     auto library = std::move(shaderLibrary).Unwrap();
 
-    auto bootstrap = duct::tests::rendering::BootstrapPreviewSampleScene(world, sceneWorld, assets,
-                                                                        resources);
+    auto bootstrap =
+        duct::tests::rendering::BootstrapPreviewSampleScene(world, sceneWorld, assets, resources);
     ASSERT_TRUE(bootstrap.IsOk()) << bootstrap.GetError().Message();
     auto sourceResult = MakeForwardSceneSource(world, sceneWorld, transforms, cameraSystem, jobs,
                                                vfs, assets, resources);
@@ -705,8 +705,8 @@ TEST(ForwardRenderPipeline, FailedExtractClearsObjectMaskRequest) {
     ASSERT_TRUE(shaderLibrary.IsOk()) << std::string(shaderLibrary.GetError().Message());
     auto library = std::move(shaderLibrary).Unwrap();
 
-    auto bootstrap = duct::tests::rendering::BootstrapPreviewSampleScene(world, sceneWorld, assets,
-                                                                        resources);
+    auto bootstrap =
+        duct::tests::rendering::BootstrapPreviewSampleScene(world, sceneWorld, assets, resources);
     ASSERT_TRUE(bootstrap.IsOk()) << bootstrap.GetError().Message();
     auto sourceResult = MakeForwardSceneSource(world, sceneWorld, transforms, cameraSystem, jobs,
                                                vfs, assets, resources);
@@ -740,3 +740,51 @@ TEST(ForwardRenderPipeline, FailedExtractClearsObjectMaskRequest) {
 }
 
 } // namespace
+
+TEST(ForwardRenderPipeline, RejectsSubmitLeadBeyondSharedResourceLifetime) {
+    duct::tests::rendering::MockDevice device;
+    device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
+    duct::io::VFS vfs;
+    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::AssetRegistry assets;
+    MountForwardPreviewResources(vfs, assets);
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::ComputeWorldTransforms transforms(world);
+    duct::camera::CameraSystem cameraSystem(world);
+    duct::jobs::JobSystem jobs;
+    ASSERT_TRUE(jobs.Initialize(duct::jobs::JobSystemDesc{}).IsOk());
+    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
+        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
+    auto gpuRuntime = std::move(runtimeResult).Unwrap();
+    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    ASSERT_TRUE(shaderLibrary.IsOk()) << std::string(shaderLibrary.GetError().Message());
+    auto library = std::move(shaderLibrary).Unwrap();
+
+    auto bootstrap =
+        duct::tests::rendering::BootstrapPreviewSampleScene(world, sceneWorld, assets, resources);
+    ASSERT_TRUE(bootstrap.IsOk()) << bootstrap.GetError().Message();
+    auto sourceResult = MakeForwardSceneSource(world, sceneWorld, transforms, cameraSystem, jobs,
+                                               vfs, assets, resources);
+    ASSERT_TRUE(sourceResult.IsOk()) << std::string(sourceResult.GetError().Message());
+    auto sceneSource = std::move(sourceResult).Unwrap();
+    auto instance = CreateAllowNoEnvironmentPipeline(
+        MakeForwardDeviceServices(device, gpuRuntime, assets, resources), library, *sceneSource);
+    ASSERT_TRUE(instance.IsOk()) << instance.GetError().Message();
+
+    auto unsafe = duct::render::RenderFrameLifecycle::Create(duct::render::RenderFrameLifecycleDesc{
+        .framesInFlight = {.maxFramesInFlight = 2, .cpuSubmitLead = 2},
+    });
+    ASSERT_TRUE(unsafe.IsOk());
+    auto rejected = instance.Unwrap()->BindFrameLifecycle(unsafe.Unwrap());
+    ASSERT_TRUE(rejected.IsErr());
+    EXPECT_EQ(rejected.GetError().Code(), duct::ErrorCode::InvalidData);
+    auto safe = duct::render::RenderFrameLifecycle::Create(duct::render::RenderFrameLifecycleDesc{
+        .framesInFlight = {.maxFramesInFlight = 2, .cpuSubmitLead = 1},
+    });
+    ASSERT_TRUE(safe.IsOk());
+    EXPECT_TRUE(instance.Unwrap()->BindFrameLifecycle(safe.Unwrap()).IsOk());
+    instance.Unwrap()->Shutdown();
+    EXPECT_TRUE(jobs.Shutdown().IsOk());
+}

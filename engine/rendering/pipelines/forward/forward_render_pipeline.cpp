@@ -400,9 +400,13 @@ void ForwardRenderPipelineInstance::DestroyOwners() noexcept {
     frameTargets_.DestroyResourcesOrFatal();
 }
 
-auto ForwardRenderPipelineInstance::BeginFrame(const render::RenderFrameBeginContext&)
+auto ForwardRenderPipelineInstance::BeginFrame(const render::RenderFrameBeginContext& context)
     -> Result<void> {
-    return frameState_.BeginFrame();
+    auto begin = frameState_.BeginFrame();
+    if (begin.IsOk()) {
+        activeFrameSerial_ = context.snapshot.serial;
+    }
+    return begin;
 }
 
 auto ForwardRenderPipelineInstance::PrepareGpuFrame(render::RenderFrameSerial serial)
@@ -793,7 +797,7 @@ auto ForwardRenderPipelineInstance::AssembleFrameGraph(ForwardFrameGraphContext&
                 renderingInfo.depthAttachment.target.texture = sceneDepth.Unwrap();
                 renderingInfo.depthAttachment.format = sceneDepthFormat;
                 renderingInfo.depthAttachment.loadOp = rhi::LoadOp::Load;
-                renderingInfo.depthAttachment.storeOp = rhi::StoreOp::DontCare;
+                renderingInfo.depthAttachment.storeOp = rhi::StoreOp::None;
                 renderingInfo.depthAttachment.finalState = rhi::ResourceState::DepthRead;
                 renderingInfo.transitionPolicy = rhi::RenderingTransitionPolicy::External;
 
@@ -847,7 +851,7 @@ auto ForwardRenderPipelineInstance::AssembleFrameGraph(ForwardFrameGraphContext&
             return transparentColorAttachment;
         }
         auto transparentDepthAttachment = builder.SetDepthReadAttachment(
-            sceneDepthResource, rhi::LoadOp::Load, rhi::StoreOp::DontCare);
+            sceneDepthResource, rhi::LoadOp::Load, rhi::StoreOp::None);
         if (transparentDepthAttachment.IsErr()) {
             return transparentDepthAttachment;
         }
@@ -909,6 +913,10 @@ auto ForwardRenderPipelineInstance::AssembleFrameGraph(ForwardFrameGraphContext&
             .cameraPosition = currentViewData_.cameraPosition,
         });
         for (const auto& overlayDesc : overlayPasses_) {
+            auto retained = context.frameGraph.RetainExecutionOwner(overlayDesc.pass);
+            if (retained.IsErr()) {
+                return retained;
+            }
             if (std::find(overlayDesc.phases.begin(), overlayDesc.phases.end(),
                           render::RenderOverlayPhase::SceneColorBeforeTonemap) ==
                 overlayDesc.phases.end()) {
@@ -939,6 +947,10 @@ auto ForwardRenderPipelineInstance::AssembleFrameGraph(ForwardFrameGraphContext&
     if (overlayContext.has_value()) {
         overlayContext->displayColor = frameTargets_.PublishedDisplayColor();
         for (const auto& overlayDesc : overlayPasses_) {
+            auto retained = context.frameGraph.RetainExecutionOwner(overlayDesc.pass);
+            if (retained.IsErr()) {
+                return retained;
+            }
             if (std::find(overlayDesc.phases.begin(), overlayDesc.phases.end(),
                           render::RenderOverlayPhase::ViewportColorAfterTonemap) ==
                 overlayDesc.phases.end()) {
@@ -1000,10 +1012,17 @@ auto ForwardRenderPipelineInstance::BuildGraph(const render::RenderGraphBuildCon
 
 auto ForwardRenderPipelineInstance::EndFrame(const render::RenderFrameEndContext& context)
     -> Result<void> {
+    if (!activeFrameSerial_ || *activeFrameSerial_ != context.serial) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Forward EndFrame: serial does not identify the active frame",
+                                 duct::ErrorSubsystem::Rendering);
+    }
     auto endFrame = frameState_.EndFrame(context.submitted);
     if (endFrame.IsErr()) {
         return endFrame;
     }
+    activeFrameSerial_.reset();
+    ClearFramePublication();
     frameTargets_.EndFrame(context.submitted);
     return ReleaseQueuedTransientResources();
 }
@@ -1029,6 +1048,9 @@ void ForwardRenderPipelineInstance::Shutdown() {
     if (frameState_.State() == ForwardPipelineFrameState::ShutDown) {
         return;
     }
+    if (device_.rhiDevice != nullptr) {
+        device_.rhiDevice->WaitIdle();
+    }
     if (transientPool_.has_value()) {
         if (ledgerSink_.has_value() && device_.rhiDevice != nullptr) {
             auto token =
@@ -1051,9 +1073,8 @@ void ForwardRenderPipelineInstance::Shutdown() {
         ledgerSink_.reset();
         frameLifecycle_ = nullptr;
     }
-    if (device_.rhiDevice != nullptr) {
-        device_.rhiDevice->WaitIdle();
-    }
+    overlayPasses_.clear();
+    activeFrameSerial_.reset();
     DestroyOwners();
     frameState_.Shutdown();
     log::Write(log::Level::Info, kLogCategory, "Forward render pipeline destroyed");
@@ -1085,12 +1106,16 @@ auto ForwardRenderPipelineInstance::GetFrameDiagnostics() const noexcept
 }
 
 void ForwardRenderPipelineInstance::InvalidateFrameInputs() noexcept {
+    ClearFramePublication();
+    frameDiagnostics_.preparedGeometryCount = 0;
+    frameDiagnostics_.objectMask = {};
+}
+
+void ForwardRenderPipelineInstance::ClearFramePublication() noexcept {
     frameTargets_.ClearPublishedGraphBindings();
     frameSettings_.reset();
     preparedExtent_.reset();
     currentOutputId_ = {};
-    frameDiagnostics_.preparedGeometryCount = 0;
-    frameDiagnostics_.objectMask = {};
     if (objectMaskPass_) {
         objectMaskPass_->ClearPublishedBindings();
     }
@@ -1131,14 +1156,27 @@ auto ForwardRenderPipelineInstance::ConfigureOverlayPasses(render::RenderOverlay
     if (valid.IsErr()) {
         return valid;
     }
+    if (frameLifecycle_ != nullptr) {
+        auto drain = frameLifecycle_->DrainInFlightFrames();
+        if (drain.IsErr()) {
+            return duct::PropagateError(std::move(drain).TakeError(),
+                                        "ConfigureOverlayPasses: prior submissions must retire");
+        }
+    }
+    if (frameLifecycle_ == nullptr && !overlayPasses_.empty() && device_.rhiDevice != nullptr &&
+        device_.rhiDevice->GetCompletedGpuProgress() <
+            device_.rhiDevice->GetLastSubmittedGpuProgress()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "ConfigureOverlayPasses: pending GPU work requires a bound lifecycle",
+            duct::ErrorSubsystem::Rendering);
+    }
     overlayPasses_ = std::move(overlaySet.passes);
     return Result<void>::Ok();
 }
 
-void ForwardRenderPipelineInstance::ClearOverlayPasses() noexcept {
-    if (frameState_.State() != ForwardPipelineFrameState::ShutDown) {
-        overlayPasses_.clear();
-    }
+auto ForwardRenderPipelineInstance::ClearOverlayPasses() -> Result<void> {
+    return ConfigureOverlayPasses({});
 }
 
 auto ForwardRenderPipelineInstance::PreparePhysicalizedFrame(
@@ -1163,6 +1201,16 @@ auto ForwardRenderPipelineInstance::PreparePhysicalizedFrame(
 
 auto ForwardRenderPipelineInstance::BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle)
     -> Result<void> {
+    if (frameState_.State() != ForwardPipelineFrameState::Ready) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Forward lifecycle binding requires an idle pipeline",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (lifecycle.CpuSubmitLead() != 1) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Forward shared frame resources require cpuSubmitLead=1",
+                                 duct::ErrorSubsystem::Rendering);
+    }
     if (frameLifecycle_ == &lifecycle) {
         return Result<void>::Ok();
     }
@@ -1240,6 +1288,20 @@ auto ForwardRenderPipelineInstance::PhysicalizeFrameGraph(frame_graph::FrameGrap
                                                           rhi::FrameResourceContext frameResource,
                                                           rhi::GpuRetirementToken rollbackToken)
     -> Result<frame_graph::FrameGraphPhysicalization> {
+    if (frameState_.State() == ForwardPipelineFrameState::ShutDown) {
+        return Result<frame_graph::FrameGraphPhysicalization>::Err(
+            ErrorCode::NotInitialized, "Forward physicalization: pipeline is shut down",
+            duct::ErrorSubsystem::Rendering);
+    }
+    if (const auto color = frameTargets_.PublishedSceneColor(); color.has_value()) {
+        auto origin = render::ValidateGraphTextureMatchesBinding(graph.GetBuilder(), color->texture,
+                                                                 "SceneColor");
+        if (origin.IsErr()) {
+            return duct::PropagateError(
+                std::move(origin).TakeError(),
+                "Forward physicalization requires the published SceneColor graph");
+        }
+    }
     auto planResult = graph.GetCompilePlan();
     if (planResult.IsErr()) {
         return duct::PropagateError(
@@ -1315,6 +1377,11 @@ auto ForwardRenderPipelineInstance::PhysicalizeFrameGraph(frame_graph::FrameGrap
 auto ForwardRenderPipelineInstance::SubmitPhysicalizedFrame(rhi::FrameResourceContext frameResource,
                                                             rhi::GpuRetirementToken token)
     -> Result<void> {
+    if (frameState_.State() == ForwardPipelineFrameState::ShutDown) {
+        return Result<void>::Err(ErrorCode::NotInitialized,
+                                 "Forward SubmitPhysicalizedFrame: pipeline is shut down",
+                                 duct::ErrorSubsystem::Rendering);
+    }
     if (!token.IsValid()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
@@ -1337,6 +1404,11 @@ auto ForwardRenderPipelineInstance::SubmitPhysicalizedFrame(rhi::FrameResourceCo
 auto ForwardRenderPipelineInstance::AbortPhysicalizedFrame(rhi::FrameResourceContext frameResource,
                                                            rhi::GpuRetirementToken token)
     -> Result<void> {
+    if (frameState_.State() == ForwardPipelineFrameState::ShutDown) {
+        return Result<void>::Err(ErrorCode::NotInitialized,
+                                 "Forward AbortPhysicalizedFrame: pipeline is shut down",
+                                 duct::ErrorSubsystem::Rendering);
+    }
     if (!token.IsValid()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,

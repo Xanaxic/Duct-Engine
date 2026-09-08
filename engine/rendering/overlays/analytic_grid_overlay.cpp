@@ -479,8 +479,8 @@ auto AnalyticGridOverlayPass::Build(render::RenderOverlayFrameContext& context,
     if (contextValidation.IsErr()) {
         return contextValidation;
     }
-    auto pipeline = EnsurePipeline(context.sceneColor->texture.format,
-                                   context.sceneDepth->texture.format);
+    auto pipeline =
+        EnsurePipeline(context.sceneColor->texture.format, context.sceneDepth->texture.format);
     if (pipeline.IsErr()) {
         return pipeline;
     }
@@ -527,7 +527,7 @@ auto AnalyticGridOverlayPass::Build(render::RenderOverlayFrameContext& context,
             renderingInfo.depthAttachment.target.texture = sceneDepthTexture.Unwrap();
             renderingInfo.depthAttachment.format = sceneDepthFormat;
             renderingInfo.depthAttachment.loadOp = rhi::LoadOp::Load;
-            renderingInfo.depthAttachment.storeOp = rhi::StoreOp::DontCare;
+            renderingInfo.depthAttachment.storeOp = rhi::StoreOp::None;
             renderingInfo.depthAttachment.finalState = rhi::ResourceState::DepthRead;
             renderingInfo.renderWidth = width;
             renderingInfo.renderHeight = height;
@@ -574,13 +574,13 @@ auto AnalyticGridOverlayPass::Build(render::RenderOverlayFrameContext& context,
         return passResult;
     }
 
-    auto color = builder.SetColorAttachment(sceneColorResource, rhi::LoadOp::Load,
-                                            rhi::StoreOp::Store);
+    auto color =
+        builder.SetColorAttachment(sceneColorResource, rhi::LoadOp::Load, rhi::StoreOp::Store);
     if (color.IsErr()) {
         return color;
     }
     return builder.SetDepthReadAttachment(sceneDepthResource, rhi::LoadOp::Load,
-                                          rhi::StoreOp::DontCare);
+                                          rhi::StoreOp::None);
 }
 
 } // namespace duct::render_overlays

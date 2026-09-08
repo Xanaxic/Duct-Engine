@@ -121,7 +121,8 @@ void IndexedObjectMaskPass::Shutdown() noexcept {
     device_ = nullptr;
 }
 
-auto IndexedObjectMaskPass::Initialize(const IndexedObjectMaskPassCreateDesc& desc) -> Result<void> {
+auto IndexedObjectMaskPass::Initialize(const IndexedObjectMaskPassCreateDesc& desc)
+    -> Result<void> {
     if (desc.device == nullptr || desc.shaderLibrary == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "IndexedObjectMaskPass requires device and shader library",
@@ -171,11 +172,13 @@ auto IndexedObjectMaskPass::Initialize(const IndexedObjectMaskPassCreateDesc& de
         DestroyResources();
         return Result<void>::Err(std::move(error));
     };
-    auto created = createShader(shader::ShaderStage::Vertex, "indexed_object_mask_vs", vertexShader_);
+    auto created =
+        createShader(shader::ShaderStage::Vertex, "indexed_object_mask_vs", vertexShader_);
     if (created.IsErr()) {
         return fail(std::move(created).TakeError());
     }
-    created = createShader(shader::ShaderStage::Fragment, "indexed_object_mask_fs", fragmentShader_);
+    created =
+        createShader(shader::ShaderStage::Fragment, "indexed_object_mask_fs", fragmentShader_);
     if (created.IsErr()) {
         return fail(std::move(created).TakeError());
     }
@@ -243,9 +246,9 @@ auto IndexedObjectMaskPass::Build(const IndexedObjectMaskBuildDesc& desc)
         .preparedGeometryCount = desc.preparedGeometry.size(),
     };
     if (device_ == nullptr) {
-        return Result<render::ObjectMaskBindings>::Err(
-            ErrorCode::NotInitialized, "IndexedObjectMaskPass is not initialized",
-            duct::ErrorSubsystem::Rendering);
+        return Result<render::ObjectMaskBindings>::Err(ErrorCode::NotInitialized,
+                                                       "IndexedObjectMaskPass is not initialized",
+                                                       duct::ErrorSubsystem::Rendering);
     }
     if (desc.frameGraph == nullptr) {
         return Result<render::ObjectMaskBindings>::Err(
@@ -284,9 +287,9 @@ auto IndexedObjectMaskPass::Build(const IndexedObjectMaskBuildDesc& desc)
     if (desc.extent.width == 0 || desc.extent.height == 0) {
         ClearPublishedBindings();
         diagnostics_ = {};
-        return Result<render::ObjectMaskBindings>::Err(
-            ErrorCode::InvalidData, "IndexedObjectMaskPass extent is zero",
-            duct::ErrorSubsystem::Rendering);
+        return Result<render::ObjectMaskBindings>::Err(ErrorCode::InvalidData,
+                                                       "IndexedObjectMaskPass extent is zero",
+                                                       duct::ErrorSubsystem::Rendering);
     }
     if (!math::IsFinite(desc.viewProjection)) {
         ClearPublishedBindings();
@@ -421,8 +424,9 @@ auto IndexedObjectMaskPass::Build(const IndexedObjectMaskBuildDesc& desc)
                     .viewProjection = viewProjection,
                     .worldFromLocal = draw.worldFromLocal,
                 };
-                result = ctx.commandList.PushConstants(pipelineLayout_, rhi::ShaderStageMask::Vertex,
-                                                       0, std::as_bytes(std::span{&constants, 1}));
+                result =
+                    ctx.commandList.PushConstants(pipelineLayout_, rhi::ShaderStageMask::Vertex, 0,
+                                                  std::as_bytes(std::span{&constants, 1}));
                 if (result.IsErr()) {
                     return failInPass(result);
                 }
@@ -464,6 +468,7 @@ auto IndexedObjectMaskPass::Build(const IndexedObjectMaskBuildDesc& desc)
                 .texture =
                     {
                         .identity = desc.identity,
+                        .scope = builder.GetScope(),
                         .resource = depthResource,
                         .extent = desc.extent,
                         .format = kSelectionDepthFormat,
@@ -474,6 +479,7 @@ auto IndexedObjectMaskPass::Build(const IndexedObjectMaskBuildDesc& desc)
         .selectionClass =
             {
                 .identity = desc.identity,
+                .scope = builder.GetScope(),
                 .resource = classResource,
                 .extent = desc.extent,
                 .format = kSelectionClassFormat,

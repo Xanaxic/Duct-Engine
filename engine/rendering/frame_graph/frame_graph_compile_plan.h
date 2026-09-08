@@ -7,13 +7,29 @@
 #include "engine/rendering/rhi/rhi_types.h"
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace duct::frame_graph {
 
 class FrameGraphBuilder;
+
+// Opaque declaration-scope identity. Copies keep the epoch identity alive, not graph resources.
+class FrameGraphScope {
+  public:
+    FrameGraphScope() = default;
+    [[nodiscard]] auto IsValid() const noexcept -> bool { return epoch_ != nullptr; }
+    auto operator==(const FrameGraphScope&) const noexcept -> bool = default;
+
+  private:
+    struct Epoch {};
+    explicit FrameGraphScope(std::shared_ptr<const Epoch> epoch) : epoch_(std::move(epoch)) {}
+    std::shared_ptr<const Epoch> epoch_;
+    friend class FrameGraphBuilder;
+};
 
 enum class PassType : std::uint8_t {
     Graphics,

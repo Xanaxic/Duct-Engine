@@ -1,6 +1,6 @@
+#include "engine/core/error/error_code.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/frame_graph/frame_graph_physicalization_planner.h"
-#include "engine/core/error/error_code.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/pipelines/forward/forward_frame_target_manager.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
@@ -19,6 +19,14 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
+
+#include <type_traits>
+static_assert(
+    !std::is_copy_constructible_v<duct::render_pipeline_forward::ForwardFrameTargetManager>);
+static_assert(!std::is_copy_assignable_v<duct::render_pipeline_forward::ForwardFrameTargetManager>);
+static_assert(
+    !std::is_move_constructible_v<duct::render_pipeline_forward::ForwardFrameTargetManager>);
+static_assert(!std::is_move_assignable_v<duct::render_pipeline_forward::ForwardFrameTargetManager>);
 
 namespace {
 
@@ -242,9 +250,10 @@ TEST(ForwardFrameTargets, EndFrameFalseDoesNotCommitPendingContent) {
 
     FrameGraph graph;
     ASSERT_TRUE(targets.DeclareSceneTargets(graph.GetBuilder(), MakeIdentity()).IsOk());
-    ASSERT_TRUE(targets.ImportDisplayOutput(graph.GetBuilder(), MakeIdentity(), MakeFrameResource(),
-                                            nullptr)
-                    .IsOk());
+    ASSERT_TRUE(
+        targets
+            .ImportDisplayOutput(graph.GetBuilder(), MakeIdentity(), MakeFrameResource(), nullptr)
+            .IsOk());
     targets.NotePendingDisplayContent();
     EXPECT_TRUE(targets.HasPendingContent());
     EXPECT_FALSE(targets.HasCommittedContent());
@@ -277,9 +286,10 @@ TEST(ForwardFrameTargets, EndFrameTrueCommitsPendingContent) {
 
     FrameGraph graph;
     ASSERT_TRUE(targets.DeclareSceneTargets(graph.GetBuilder(), MakeIdentity()).IsOk());
-    ASSERT_TRUE(targets.ImportDisplayOutput(graph.GetBuilder(), MakeIdentity(), MakeFrameResource(),
-                                            nullptr)
-                    .IsOk());
+    ASSERT_TRUE(
+        targets
+            .ImportDisplayOutput(graph.GetBuilder(), MakeIdentity(), MakeFrameResource(), nullptr)
+            .IsOk());
     targets.NotePendingDisplayContent();
     targets.EndFrame(true);
     EXPECT_FALSE(targets.HasPendingContent());
@@ -311,8 +321,8 @@ TEST(ForwardFrameTargets, ResizePublishesNewGenerationWithoutInheritedContent) {
     ASSERT_TRUE(targets.HasCommittedContent());
     const auto firstOutput = *targets.PersistentOutput();
 
-    auto resized = targets.UpdateRenderTargets(1280, 720, 1920, 1080,
-                                               duct::rhi::Format::B8G8R8A8_UNorm);
+    auto resized =
+        targets.UpdateRenderTargets(1280, 720, 1920, 1080, duct::rhi::Format::B8G8R8A8_UNorm);
     ASSERT_TRUE(resized.IsOk()) << resized.GetError().Message();
     auto recreated = targets.EnsurePersistentTargets();
     ASSERT_TRUE(recreated.IsOk()) << recreated.GetError().Message();
@@ -340,8 +350,8 @@ TEST(ForwardFrameTargets, CreateFailureKeepsPreviousPersistentRecord) {
     ASSERT_TRUE(persistent.IsOk()) << persistent.GetError().Message();
     const auto firstOutput = *targets.PersistentOutput();
 
-    auto resized = targets.UpdateRenderTargets(1280, 720, 1920, 1080,
-                                               duct::rhi::Format::B8G8R8A8_UNorm);
+    auto resized =
+        targets.UpdateRenderTargets(1280, 720, 1920, 1080, duct::rhi::Format::B8G8R8A8_UNorm);
     ASSERT_TRUE(resized.IsOk()) << resized.GetError().Message();
     device.SetFailNextCreateTexture(true);
     auto failed = targets.EnsurePersistentTargets();

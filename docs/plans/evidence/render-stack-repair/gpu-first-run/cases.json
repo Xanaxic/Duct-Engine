@@ -1,0 +1,562 @@
+[
+  {
+    "name": "ApplicationStartupHandoffGpu.D3D12WaitsForRecreatedExtentAfterRevealDrift",
+    "passed": true,
+    "time": "2.546",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_application_startup_ha--07b6e977c5/cases/ApplicationStartupHandoffGpu.D3D--0ab198f6dd/runner/gtest.xml",
+    "sha256": "3526e5d49a062cab91bfc3ed45c5d793184d363d96796be2eb1dbe18022414e8"
+  },
+  {
+    "name": "ApplicationStartupHandoffGpu.D3D12ReachesReadyOnlyAfterVisiblePresent",
+    "passed": true,
+    "time": "2.486",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_application_startup_ha--07b6e977c5/cases/ApplicationStartupHandoffGpu.D3D--e59053c048/runner/gtest.xml",
+    "sha256": "8d1dd8254ddd9adc244cab4be9964d05ac6a8435b2de3f413bc0c750a85e7817"
+  },
+  {
+    "name": "ApplicationStartupHandoffGpu.D3D12HandlesNativeRevealBeforeFirstPresentedFrame",
+    "passed": true,
+    "time": "2.552",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_application_startup_ha--07b6e977c5/cases/ApplicationStartupHandoffGpu.D3D--fac46d967b/runner/gtest.xml",
+    "sha256": "3f56d7c94a69164c2994e020a720a8d9f35007b0b1e51175d7bc1429cb0eb538"
+  },
+  {
+    "name": "ApplicationStartupHandoffGpu.VulkanHandlesNativeRevealBeforeFirstPresentedFrame",
+    "passed": true,
+    "time": "0.686",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_application_startup_ha--07b6e977c5/cases/ApplicationStartupHandoffGpu.Vul--0cb40f44c3/runner/gtest.xml",
+    "sha256": "746e5b8c379ff6ee357b51f18e7b9d62fbaf460b98fadd163d21a2ce9342964b"
+  },
+  {
+    "name": "ApplicationStartupHandoffGpu.VulkanReachesReadyOnlyAfterVisiblePresent",
+    "passed": true,
+    "time": "0.662",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_application_startup_ha--07b6e977c5/cases/ApplicationStartupHandoffGpu.Vul--0f6feb51e4/runner/gtest.xml",
+    "sha256": "67e654d52a01ba41c38d86ddbaa9d3ada4c1a046440addea55f5f48a4ac8508c"
+  },
+  {
+    "name": "ApplicationStartupHandoffGpu.VulkanWaitsForRecreatedExtentAfterRevealDrift",
+    "passed": true,
+    "time": "0.691",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_application_startup_ha--07b6e977c5/cases/ApplicationStartupHandoffGpu.Vul--f9b568dbbb/runner/gtest.xml",
+    "sha256": "992256e304b680ee1abc8cffc23666b290eb969c872e16f0f0c1ac594370ef7a"
+  },
+  {
+    "name": "D3D12ClearIntegration.ClearsMultipleFramesAndHandlesResize",
+    "passed": true,
+    "time": "2.47",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_clear--60d6ecad3f/cases/D3D12ClearIntegration.ClearsMult--e31402f2f8/runner/gtest.xml",
+    "sha256": "e91b2edf19cafc12855429773af1d62f05af39b9220c67b9b1facf1fee4ea2c9"
+  },
+  {
+    "name": "D3D12DescriptorDeviceConfig.CustomDescriptorHeapBudgetIsReportedByRhiDiagnostics",
+    "passed": true,
+    "time": "1.135",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_descriptor_devic--1c7af5f845/cases/D3D12DescriptorDeviceConfig.Cust--dec3d6ce58/runner/gtest.xml",
+    "sha256": "9d63572a44e191ac1cf988965456e13aeb432e8a66539e292018b53f889cda27"
+  },
+  {
+    "name": "D3D12DescriptorDeviceConfig.ZeroDescriptorHeapBudgetFailsDeviceCreation",
+    "passed": true,
+    "time": "1.702",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_descriptor_devic--1c7af5f845/cases/D3D12DescriptorDeviceConfig.Zero--6255e7f87b/runner/gtest.xml",
+    "sha256": "8726fab1540679cae641773bf232606d62fdd450f99b6558ee2bc46608553401"
+  },
+  {
+    "name": "D3D12ForwardPipeline.ReadOnlyDepthPreservesSampledValuesAndRejectsWritingPipeline",
+    "passed": true,
+    "time": "3.086",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_forward_pipeline--b885cb754f/cases/D3D12ForwardPipeline.ReadOnlyDep--4524120b08/runner/gtest.xml",
+    "sha256": "728076375eda0f8ff0893a6a485f51775be808cd44fd051772acdb6c4f803589"
+  },
+  {
+    "name": "D3D12ForwardPipeline.SortedBlendAndDepthReadReachViewportReadback",
+    "passed": true,
+    "time": "4.004",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_forward_pipeline--b885cb754f/cases/D3D12ForwardPipeline.SortedBlend--1b9f6ca170/runner/gtest.xml",
+    "sha256": "66ffae3570eb7fa7afdab3c3ac0b492e6bda8e5b577312177082d2be2898e0a9"
+  },
+  {
+    "name": "D3D12ForwardPipeline.TransparentGridOutlinePreservesDepthClassification",
+    "passed": true,
+    "time": "4.196",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_forward_pipeline--b885cb754f/cases/D3D12ForwardPipeline.Transparent--4bd48a5c0f/runner/gtest.xml",
+    "sha256": "ffbf8fde6597696c2e134d8c7e6515b48489b2cc152dcb6f30357115b4f8c088"
+  },
+  {
+    "name": "D3D12FrameGraphBarriers.AccelerationStructureBarrierFailsBeforeCommonFallback",
+    "passed": true,
+    "time": "3.085",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_frame_graph_barr--e8c25b6f35/cases/D3D12FrameGraphBarriers.Accelera--fef303b638/runner/gtest.xml",
+    "sha256": "dff7dbbe805c3820b18185f6d7036b30ef8067b7c74790484015d6bbe44bb2b8"
+  },
+  {
+    "name": "D3D12FrameGraphBarriers.ExecutesTextureAndBufferBarriersThroughFrameGraph",
+    "passed": true,
+    "time": "2.84",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_frame_graph_barr--e8c25b6f35/cases/D3D12FrameGraphBarriers.Executes--e3a9665b38/runner/gtest.xml",
+    "sha256": "ee4782ea759ec895a7a00dca7ca8097e89b7f0453599faafa6b12dcab1baa17b"
+  },
+  {
+    "name": "RhiHiddenMultiTargetPresentationTest.FourTargetsUseOneTrackedHiddenPresentationBatch",
+    "passed": true,
+    "time": "2.758",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_hidden_multi_tar--b2e1493f5f/cases/RhiHiddenMultiTargetPresentation--46fed6d755/runner/gtest.xml",
+    "sha256": "de60ad9d14b6e831fc0f4762e8008efee34ae5755c6bf1187f6b935a492048e2"
+  },
+  {
+    "name": "RhiHiddenMultiTargetPresentationTest.TransparentFollowerClearsAndMovesWithoutDesktopResidue",
+    "passed": true,
+    "time": "3.131",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_hidden_multi_tar--b2e1493f5f/cases/RhiHiddenMultiTargetPresentation--5ec56c7b9a/runner/gtest.xml",
+    "sha256": "0e75b5cab3daed9137a56a1a67f559a3c6f18b6ff827ebd022b709f6e0ff7143"
+  },
+  {
+    "name": "RhiHiddenMultiTargetPresentationTest.TransparentFollowerPresentsAndRetires",
+    "passed": true,
+    "time": "2.511",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_hidden_multi_tar--b2e1493f5f/cases/RhiHiddenMultiTargetPresentation--650a151225/runner/gtest.xml",
+    "sha256": "84ea8cfe158e64f614db5295548d4cdcf9bf805d6662a467ed2183352f48a204"
+  },
+  {
+    "name": "RhiHiddenMultiTargetPresentationTest.OneTargetUsesOneTrackedHiddenPresentationBatch",
+    "passed": true,
+    "time": "2.447",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_hidden_multi_tar--b2e1493f5f/cases/RhiHiddenMultiTargetPresentation--7fab715796/runner/gtest.xml",
+    "sha256": "971d4e248e587c51fa4c7c8fe0be2b1f234bb6c6cbec853f45ea6a30edac0746"
+  },
+  {
+    "name": "RhiHiddenMultiTargetPresentationTest.RepeatedVisibleFollowerCreatePresentRetireRemainsTrackable",
+    "passed": true,
+    "time": "4.775",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_hidden_multi_tar--b2e1493f5f/cases/RhiHiddenMultiTargetPresentation--958dea15c8/runner/gtest.xml",
+    "sha256": "eef864ebcadc64a610faa0e4a2da13e161168020ac7ad1ede6e8d8ae1d7757cf"
+  },
+  {
+    "name": "RhiHiddenMultiTargetPresentationTest.RepeatedFollowerResizeKeepsPrimaryActiveAndRetiresOldGenerations",
+    "passed": true,
+    "time": "2.934",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_hidden_multi_tar--b2e1493f5f/cases/RhiHiddenMultiTargetPresentation--d60658f5f0/runner/gtest.xml",
+    "sha256": "57ba8123d4159473a35e4a1dd5d8d005c8a17df47fde7d636152fa9391c5d7dd"
+  },
+  {
+    "name": "D3D12RayTracingUnsupportedOrSmoke.AccelerationStructureCreationReturnsActionableUnsupportedDiagnostic",
+    "passed": true,
+    "time": "2.659",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_ray_tracing_unsu--e262793421/cases/D3D12RayTracingUnsupportedOrSmok--191f96268d/runner/gtest.xml",
+    "sha256": "e310fb57f45f82f49a069b8a3eb3f036d12a8f0a653a96eb5c51f79152e7d2ce"
+  },
+  {
+    "name": "RealModelE2EIntegration.ImportsAndRendersRealGltfModel",
+    "passed": true,
+    "time": "5.072",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_real_model_e2e--da164a87ae/cases/RealModelE2EIntegration.ImportsA--99c697a819/runner/gtest.xml",
+    "sha256": "44f2fa3cbbd5aaa86ef8fb18021315d094fc55e2c224dbce42b7513dfcbc33e0"
+  },
+  {
+    "name": "D3D12ResourceDrawIntegration.BlockingHelpersRejectActiveFrameUsageExplicitly",
+    "passed": true,
+    "time": "2.739",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_resource_draw--a4d609ec7d/cases/D3D12ResourceDrawIntegration.Blo--286490a823/runner/gtest.xml",
+    "sha256": "7c1c9b9df76a2a0bbd92d46f38a0ebbb2fd2b7ed842a57e425af3f4e0a9a0c2a"
+  },
+  {
+    "name": "D3D12ResourceDrawIntegration.BufferToBufferCopyRoundTripsThroughReadback",
+    "passed": true,
+    "time": "2.782",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_resource_draw--a4d609ec7d/cases/D3D12ResourceDrawIntegration.Buf--2d09bc5a20/runner/gtest.xml",
+    "sha256": "44f050a12e1cc81fddc32f02ab2d28d2519e17c8f50691cc093cb0360ef4ecba"
+  },
+  {
+    "name": "D3D12ResourceDrawIntegration.BufferWriteReadRoundTripsOnCpuVisibleReadbackBuffer",
+    "passed": true,
+    "time": "2.899",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_resource_draw--a4d609ec7d/cases/D3D12ResourceDrawIntegration.Buf--40b50d93d1/runner/gtest.xml",
+    "sha256": "4d27a1ac2a587ea41c0f179521679bacf4a5a2eaeb61fdf4657a8162f20e8ffe"
+  },
+  {
+    "name": "D3D12ResourceDrawIntegration.CopyBufferToTextureRejectsMissingTransferUsageExplicitly",
+    "passed": true,
+    "time": "2.801",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_resource_draw--a4d609ec7d/cases/D3D12ResourceDrawIntegration.Cop--14f716fba3/runner/gtest.xml",
+    "sha256": "48cb68037d2ca257f3345b99a0a19aa6a09af68c07518a7ac1f526b5a33c2015"
+  },
+  {
+    "name": "D3D12ResourceDrawIntegration.CpuVisibleFrameSlotWriteIsAllowedDuringActiveFrame",
+    "passed": true,
+    "time": "2.819",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_resource_draw--a4d609ec7d/cases/D3D12ResourceDrawIntegration.Cpu--27e2f01e9c/runner/gtest.xml",
+    "sha256": "34ea1bee52fb9cdd187d55c93064b2a471944ef339a381a1539ada92d38f854b"
+  },
+  {
+    "name": "D3D12ResourceDrawIntegration.DeviceShutdownReleasesUndestroyedResourceRecords",
+    "passed": true,
+    "time": "2.82",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_resource_draw--a4d609ec7d/cases/D3D12ResourceDrawIntegration.Dev--2feeaa5688/runner/gtest.xml",
+    "sha256": "7e295c641d75918c52e3c5a9347b8dcf9c3407ce2fb006389c4fc74a43a2a906"
+  },
+  {
+    "name": "D3D12ResourceDrawIntegration.DeviceCreatesAndDestroysBufferTextureSamplerAndBackingResources",
+    "passed": true,
+    "time": "2.768",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_resource_draw--a4d609ec7d/cases/D3D12ResourceDrawIntegration.Dev--8745f5dd01/runner/gtest.xml",
+    "sha256": "dda7726452c6a7aa69a5deac46303702a2636c415e0e3b1a4ed2b9f71ae218e2"
+  },
+  {
+    "name": "D3D12ResourceDrawIntegration.InvalidResourceDescriptionsFailExplicitly",
+    "passed": true,
+    "time": "2.83",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_resource_draw--a4d609ec7d/cases/D3D12ResourceDrawIntegration.Inv--19c7dda04c/runner/gtest.xml",
+    "sha256": "920fb26b3506c762b50cfcfa151bb3b416dd64ea3345818fef4afaaf3aed3e19"
+  },
+  {
+    "name": "D3D12ResourceDrawIntegration.PlacedResourceValidationRejectsIncompatibleBackingBlock",
+    "passed": true,
+    "time": "3.017",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_resource_draw--a4d609ec7d/cases/D3D12ResourceDrawIntegration.Pla--3f883b2753/runner/gtest.xml",
+    "sha256": "f547b3c37bc16614fcad937ee29499a8a9fd4949839a14a1a04d2574775834bb"
+  },
+  {
+    "name": "D3D12ResourceDrawIntegration.PublicBindGroupAllocationUpdatesDescriptorsAndInvalidatesHandle",
+    "passed": true,
+    "time": "2.661",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_resource_draw--a4d609ec7d/cases/D3D12ResourceDrawIntegration.Pub--00e7df23d6/runner/gtest.xml",
+    "sha256": "4d269e390469f92f99fb0b8edbac87ebfc89e2b56079b867fc6f805aea880c91"
+  },
+  {
+    "name": "D3D12ResourceDrawIntegration.PublicBindGroupUpdateAcceptsTextureCubeSampledImage",
+    "passed": true,
+    "time": "2.87",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_resource_draw--a4d609ec7d/cases/D3D12ResourceDrawIntegration.Pub--05b0266c9a/runner/gtest.xml",
+    "sha256": "7f1ceb71417717d85453a388084ab127b09e0f32ad87ada4edf0159e8be0c2eb"
+  },
+  {
+    "name": "D3D12ResourceDrawIntegration.PublicPipelineLayoutSucceedsWithCreatedBindGroupLayout",
+    "passed": true,
+    "time": "2.68",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_resource_draw--a4d609ec7d/cases/D3D12ResourceDrawIntegration.Pub--10693869ce/runner/gtest.xml",
+    "sha256": "dee969b648af9fb92a58a29837137eef05c5fd93213b00bf73d5a6f3eefb0087"
+  },
+  {
+    "name": "D3D12ResourceDrawIntegration.PublicSetBindGroupRejectsUnwrittenDescriptor",
+    "passed": true,
+    "time": "2.66",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_resource_draw--a4d609ec7d/cases/D3D12ResourceDrawIntegration.Pub--1180c55fad/runner/gtest.xml",
+    "sha256": "7aeef116ac3d9c3dfd5abbae6e999e613a03279ac3f2cbf1f854fc4d8ae877d8"
+  },
+  {
+    "name": "D3D12ResourceDrawIntegration.PublicBindGroupLayoutCreationRejectsInvalidLayouts",
+    "passed": true,
+    "time": "2.594",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_resource_draw--a4d609ec7d/cases/D3D12ResourceDrawIntegration.Pub--1fe9b0629b/runner/gtest.xml",
+    "sha256": "cf92ccc19d92501df6390fd6803d22f0903bb6facab28a7b9a88fd6d197a76bf"
+  },
+  {
+    "name": "D3D12ResourceDrawIntegration.PublicCommandListDrawSubmitTracksResourceLifetime",
+    "passed": true,
+    "time": "2.783",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_resource_draw--a4d609ec7d/cases/D3D12ResourceDrawIntegration.Pub--34fdb21b74/runner/gtest.xml",
+    "sha256": "c0add5c046f57d5234cc87aa5421313c1079a5c36e3646bca18de1c32917509d"
+  },
+  {
+    "name": "D3D12ResourceDrawIntegration.PublicSubmitRejectsMissingStaleOrForeignFrameState",
+    "passed": true,
+    "time": "2.649",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_resource_draw--a4d609ec7d/cases/D3D12ResourceDrawIntegration.Pub--4cfe2a8957/runner/gtest.xml",
+    "sha256": "8ef56965dd68d7eddfc0315745537410955d26b50b8c71f29a75ab20d3c6b0bb"
+  },
+  {
+    "name": "D3D12ResourceDrawIntegration.PublicShaderModuleCreatesAndDestroysDxilFixture",
+    "passed": true,
+    "time": "2.653",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_resource_draw--a4d609ec7d/cases/D3D12ResourceDrawIntegration.Pub--557ec355a9/runner/gtest.xml",
+    "sha256": "47bd5e0ebcbbe57495b256cdcbd4e7a091a60212f1e4fdec53d76654c6a2b83b"
+  },
+  {
+    "name": "D3D12ResourceDrawIntegration.PublicCommandListRejectsIllegalOrdering",
+    "passed": true,
+    "time": "2.66",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_resource_draw--a4d609ec7d/cases/D3D12ResourceDrawIntegration.Pub--5d98d3253a/runner/gtest.xml",
+    "sha256": "ef730b97f0004956be6f5c70590f1c80fd446fb7009e9161a37e16e2fe9ebd58"
+  },
+  {
+    "name": "D3D12ResourceDrawIntegration.PublicGraphicsPipelineRejectsMismatchedPipelineLayout",
+    "passed": true,
+    "time": "3.176",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_resource_draw--a4d609ec7d/cases/D3D12ResourceDrawIntegration.Pub--6263528d7c/runner/gtest.xml",
+    "sha256": "4225740c8347108b8be65223410f8a5cc94137442a8b16e8bb206314c84f8194"
+  },
+  {
+    "name": "D3D12ResourceDrawIntegration.PublicGraphicsPipelineCreatesFromDxilFixtures",
+    "passed": true,
+    "time": "2.986",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_resource_draw--a4d609ec7d/cases/D3D12ResourceDrawIntegration.Pub--8bd31eb0ca/runner/gtest.xml",
+    "sha256": "b71913b6f3d40a6537b500928f470934cff9a1aa4c54c1f8e05e7373b52a35d7"
+  },
+  {
+    "name": "D3D12ResourceDrawIntegration.PublicPipelineLayoutDestroyedHandleRejectedByCreateGraphicsPipeline",
+    "passed": true,
+    "time": "2.802",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_resource_draw--a4d609ec7d/cases/D3D12ResourceDrawIntegration.Pub--9d8e34ec71/runner/gtest.xml",
+    "sha256": "8e47fafe9f619731064d19802fe9f52c8c1a5323209ef94881895ccbca0529e5"
+  },
+  {
+    "name": "D3D12ResourceDrawIntegration.PublicGraphicsPipelineRejectsDestroyedShaderModule",
+    "passed": true,
+    "time": "2.772",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_resource_draw--a4d609ec7d/cases/D3D12ResourceDrawIntegration.Pub--a449d1a458/runner/gtest.xml",
+    "sha256": "493c0febc7024eb11980fe68896a440481e06835f9b754603204fdb63789e52c"
+  },
+  {
+    "name": "D3D12ResourceDrawIntegration.PublicPipelineLayoutSucceedsWithPushConstants",
+    "passed": true,
+    "time": "2.637",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_resource_draw--a4d609ec7d/cases/D3D12ResourceDrawIntegration.Pub--b26fc0faeb/runner/gtest.xml",
+    "sha256": "88bf507c90f34001f38bc3cbd53eb1905e3b485e4645f23ce866471c35dfbe6f"
+  },
+  {
+    "name": "D3D12ResourceDrawIntegration.PublicCommandListClearSubmitSucceeds",
+    "passed": true,
+    "time": "2.606",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_resource_draw--a4d609ec7d/cases/D3D12ResourceDrawIntegration.Pub--bb326cfb0c/runner/gtest.xml",
+    "sha256": "770408a7f7d9794ca0f5ecb6a2d0640bbacb0dba03ea7cce16d1fc6aaf73feb7"
+  },
+  {
+    "name": "D3D12ResourceDrawIntegration.PublicBindGroupUpdateRejectsInvalidWritesExplicitly",
+    "passed": true,
+    "time": "2.658",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_resource_draw--a4d609ec7d/cases/D3D12ResourceDrawIntegration.Pub--d8156a1b2c/runner/gtest.xml",
+    "sha256": "7a423ad7bb687be0f71ca9d346f152ae9b5af7bda176e4bc814651672fbe566c"
+  },
+  {
+    "name": "D3D12ResourceDrawIntegration.PublicPipelineLayoutRejectsStaleBindGroupLayout",
+    "passed": true,
+    "time": "2.856",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_resource_draw--a4d609ec7d/cases/D3D12ResourceDrawIntegration.Pub--e35dd68a4c/runner/gtest.xml",
+    "sha256": "d6def8bca3db94413785b4cf45b359f62a185364ef006b0c1c3d37fec4a74546"
+  },
+  {
+    "name": "D3D12ResourceDrawIntegration.PublicSubmitRejectsNonExecutableCommandList",
+    "passed": true,
+    "time": "2.612",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_resource_draw--a4d609ec7d/cases/D3D12ResourceDrawIntegration.Pub--e410b527c5/runner/gtest.xml",
+    "sha256": "f759872fa9b36a27713b81fdbd26a9a69dc8f06095b8960431d0265af79b94d0"
+  },
+  {
+    "name": "D3D12ResourceDrawIntegration.PublicBindGroupFreeRejectsActiveFrameRelease",
+    "passed": true,
+    "time": "2.663",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_resource_draw--a4d609ec7d/cases/D3D12ResourceDrawIntegration.Pub--f1ba7ef437/runner/gtest.xml",
+    "sha256": "b7b740f7143de9cfa4faa039051408b8d3ff2411ca36dadca8de5ae16eab42fd"
+  },
+  {
+    "name": "D3D12ResourceDrawIntegration.TextureUploadRejectsUnalignedTightRowsExplicitly",
+    "passed": true,
+    "time": "2.798",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_resource_draw--a4d609ec7d/cases/D3D12ResourceDrawIntegration.Tex--69d4317438/runner/gtest.xml",
+    "sha256": "9096a0aa115f49e25d4162d945ab4698c2babc71d0babcdcbe6851d9e5ab91ae"
+  },
+  {
+    "name": "D3D12ResourceDrawIntegration.UploadTextureThenReadBackRoundTripsSupportedColorFormats",
+    "passed": true,
+    "time": "11.014",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_d3d12_resource_draw--a4d609ec7d/cases/D3D12ResourceDrawIntegration.Upl--988722a6af/runner/gtest.xml",
+    "sha256": "62183ba201bfcb0f4d6cd99c7c27f89e99342e4790caf6d9ca23ed26bb38e249"
+  },
+  {
+    "name": "RealModelE2EIntegration.ImportsAndRendersRealGltfModel",
+    "passed": true,
+    "time": "2.133",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_forward_real_model_gol--c62039d782/cases/RealModelE2EIntegration.ImportsA--99c697a819/runner/gtest.xml",
+    "sha256": "c748b7d118dd945c97f152784fd6530808cf6c026bf655013157c239175a6e91"
+  },
+  {
+    "name": "ForwardTransparency.ReadOnlyDepthPreservesSampledValuesAndRejectsWritingPipeline",
+    "passed": true,
+    "time": "0.773",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_forward_transparency--cec6a9aa13/cases/ForwardTransparency.ReadOnlyDept--690c717b6b/runner/gtest.xml",
+    "sha256": "d0f0f8bd5bd272f1aa81b0b0de752297bb8af2f142755f4ac214c6218693db35"
+  },
+  {
+    "name": "ForwardTransparency.SortedBlendAndDepthReadReachViewportReadback",
+    "passed": true,
+    "time": "0.775",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_forward_transparency--cec6a9aa13/cases/ForwardTransparency.SortedBlendA--ef89c911d9/runner/gtest.xml",
+    "sha256": "da873e7bff54b158298847f577d3001abc088b2041514c7628c6133661877855"
+  },
+  {
+    "name": "ForwardTransparency.TransparentGridOutlinePreservesDepthClassification",
+    "passed": true,
+    "time": "0.797",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_forward_transparency--cec6a9aa13/cases/ForwardTransparency.TransparentG--a333cb217a/runner/gtest.xml",
+    "sha256": "1e8621d524fb23e2cb4d40a6f766b3c6cfd2f5fed120146d383d798b197a5c19"
+  },
+  {
+    "name": "GpuMeshUploadIntegration.UploadsMeshWithRealDevice",
+    "passed": true,
+    "time": "0.65",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_gpu_mesh_upload_integr--caac5a38d4/cases/GpuMeshUploadIntegration.Uploads--4fc0fe2b3b/runner/gtest.xml",
+    "sha256": "4b4989f0f70ad3dafc9feedde5389b99cd5eb68a8dcc65aac6f21c5813e5baee"
+  },
+  {
+    "name": "RealModelE2EIntegration.ImportsAndRendersRealGltfModel",
+    "passed": true,
+    "time": "2.026",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_gpu_real_model_e2e--78eab246c3/cases/RealModelE2EIntegration.ImportsA--99c697a819/runner/gtest.xml",
+    "sha256": "ff4b7d48c1422bed57baace4d7e131075c903d19d4aec9c4027719d725e477e8"
+  },
+  {
+    "name": "EditorProductUiHostGpuIntegration.RenderFailureKeepsGenerationUntilExplicitShutdown",
+    "passed": true,
+    "time": "0.874",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_imgui_backend_gpu--876abfdb17/cases/EditorProductUiHostGpuIntegratio--9b6292fcb2/runner/gtest.xml",
+    "sha256": "23773b8ef7bd2b68f6e7b1e2eea5328c45167fce9aecd17284d6f20d5bd2e10a"
+  },
+  {
+    "name": "EditorProductUiHostGpuIntegration.ExercisesFrameDpiRebuildAndShutdownLifecycle",
+    "passed": true,
+    "time": "1.003",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_imgui_backend_gpu--876abfdb17/cases/EditorProductUiHostGpuIntegratio--aa4eff0370/runner/gtest.xml",
+    "sha256": "bd6c891e1522bc0cfcaef7231293fe5ea24e0ca85682ce5673bc55ad7b1ec354"
+  },
+  {
+    "name": "ImGuiBackendGpuIntegration.DrawsOneFrameWithRegisteredTexture",
+    "passed": true,
+    "time": "0.745",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_imgui_backend_gpu--876abfdb17/cases/ImGuiBackendGpuIntegration.Draws--4d3ed04427/runner/gtest.xml",
+    "sha256": "6db492d2fdc315739862f33518ff019f451781c0087fd23c913f99d360f9a84a"
+  },
+  {
+    "name": "SceneRendererE2EIntegration.BuildsSceneRendererResources",
+    "passed": true,
+    "time": "0.743",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_scene_renderer_e2e--83b2441e19/cases/SceneRendererE2EIntegration.Buil--5d1db090d3/runner/gtest.xml",
+    "sha256": "208c79e92ada7afde8c669977a8a1bed4028ad821c1ea99c343d77adbeb3f173"
+  },
+  {
+    "name": "SceneRendererIntegration.RendersScenePreviewFrames",
+    "passed": true,
+    "time": "0.874",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_scene_renderer_integra--03a98110ff/cases/SceneRendererIntegration.Renders--5db7a7325b/runner/gtest.xml",
+    "sha256": "738171756417824ceb1806401082048b91739c6d742d091a077898ab6733851b"
+  },
+  {
+    "name": "TexturedMaterialDrawIntegration.EmitsMaterialDescriptorDraws",
+    "passed": true,
+    "time": "0.724",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_textured_material_draw--0c3e78d5e3/cases/TexturedMaterialDrawIntegration.--0956e29922/runner/gtest.xml",
+    "sha256": "7da3421cf98a53f3fcbd513a435f846afa5413ed1393a236be666542a5a9079b"
+  },
+  {
+    "name": "TexturedQuadIntegration.RendersTexturedQuad",
+    "passed": true,
+    "time": "0.733",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_textured_quad--623985408a/cases/TexturedQuadIntegration.RendersT--076b32ca49/runner/gtest.xml",
+    "sha256": "cc78ec9ced1aff844727483f891e8c390f36e72723e838f45ba170a69cf97107"
+  },
+  {
+    "name": "TexturedQuadIntegration.RetiresGpuResourcesAfterFence",
+    "passed": true,
+    "time": "0.756",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_textured_quad--623985408a/cases/TexturedQuadIntegration.RetiresG--d49fefdc51/runner/gtest.xml",
+    "sha256": "bce54583374ceaa0afcf2a878a2312ff16705e44a1b96e4ee3289c04e856cab9"
+  },
+  {
+    "name": "TriangleFrameGraphIntegration.RendersTriangleFrames",
+    "passed": true,
+    "time": "0.871",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_triangle_frame_graph--ad252eda93/cases/TriangleFrameGraphIntegration.Re--8610219230/runner/gtest.xml",
+    "sha256": "880a6f5fe0f5e58c7dc524ffc94697be3ebd4aa2279cf395a38ffa54007338ec"
+  },
+  {
+    "name": "VulkanClearIntegration.ClearsMultipleFramesAndHandlesResize",
+    "passed": true,
+    "time": "1.752",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_vulkan_clear--0af2e34ad5/cases/VulkanClearIntegration.ClearsMul--41365f6646/runner/gtest.xml",
+    "sha256": "4860f8890bc856a90dd681b756ea9c7e23abded0aa8a8eb19b33eefced10f6ae"
+  },
+  {
+    "name": "VulkanCubeTextureIntegration.CreatesCubeTextureAndUploadsFacesAndMips",
+    "passed": true,
+    "time": "0.771",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_vulkan_cube_texture--476caeca75/cases/VulkanCubeTextureIntegration.Cre--73c3aa46d5/runner/gtest.xml",
+    "sha256": "9f600e9a734cc4158c2b67e97699a894573cd38c4ba3e6cbf921c2d75c4fd333"
+  },
+  {
+    "name": "RhiHiddenMultiTargetPresentationTest.FourTargetsUseOneTrackedHiddenPresentationBatch",
+    "passed": true,
+    "time": "0.945",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_vulkan_hidden_multi_ta--bdc92d7e71/cases/RhiHiddenMultiTargetPresentation--46fed6d755/runner/gtest.xml",
+    "sha256": "1d1a0daf0fb673686b65ed5da9321a50c2291252e73bca2811ad478f2984848e"
+  },
+  {
+    "name": "RhiHiddenMultiTargetPresentationTest.TransparentFollowerClearsAndMovesWithoutDesktopResidue",
+    "passed": false,
+    "time": "2.874",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_vulkan_hidden_multi_ta--bdc92d7e71/cases/RhiHiddenMultiTargetPresentation--5ec56c7b9a/runner/gtest.xml",
+    "sha256": "d091ec3749c8917381a63c9d81409fc422b2df3a31522cd22315897fc12317ae"
+  },
+  {
+    "name": "RhiHiddenMultiTargetPresentationTest.TransparentFollowerPresentsAndRetires",
+    "passed": true,
+    "time": "0.879",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_vulkan_hidden_multi_ta--bdc92d7e71/cases/RhiHiddenMultiTargetPresentation--650a151225/runner/gtest.xml",
+    "sha256": "ded841997cce4d0dc307c31254a24a35240041cc7d786a7ffd4e7c33c778403a"
+  },
+  {
+    "name": "RhiHiddenMultiTargetPresentationTest.OneTargetUsesOneTrackedHiddenPresentationBatch",
+    "passed": true,
+    "time": "0.628",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_vulkan_hidden_multi_ta--bdc92d7e71/cases/RhiHiddenMultiTargetPresentation--7fab715796/runner/gtest.xml",
+    "sha256": "095e65fc6d7b9a81ff041a8d472fa18d36f4d1425ec5a21753049215cc347453"
+  },
+  {
+    "name": "RhiHiddenMultiTargetPresentationTest.RepeatedVisibleFollowerCreatePresentRetireRemainsTrackable",
+    "passed": true,
+    "time": "2.331",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_vulkan_hidden_multi_ta--bdc92d7e71/cases/RhiHiddenMultiTargetPresentation--958dea15c8/runner/gtest.xml",
+    "sha256": "385cf09673cf6498e6d07a5623600ec5bb436e3f94e9cf0cc12daa87d817993b"
+  },
+  {
+    "name": "RhiHiddenMultiTargetPresentationTest.RepeatedFollowerResizeKeepsPrimaryActiveAndRetiresOldGenerations",
+    "passed": true,
+    "time": "1.125",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_vulkan_hidden_multi_ta--bdc92d7e71/cases/RhiHiddenMultiTargetPresentation--d60658f5f0/runner/gtest.xml",
+    "sha256": "47ac988eb8c00da88a45054be8587b1481bfc0e80a777a84010c55509a3d26be"
+  },
+  {
+    "name": "VulkanRenderingGoldenIntegration.ClearToColorReadbackMatchesExactBytes",
+    "passed": true,
+    "time": "0.641",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_vulkan_rendering_golde--c5631ebef2/cases/VulkanRenderingGoldenIntegration--a5450b7ed2/runner/gtest.xml",
+    "sha256": "92bb51e257b0d6a1e702506e8bfa4bea4978e686452e800fe36e3c33ac09c937"
+  },
+  {
+    "name": "VulkanTextureReadbackIntegration.ReadsBackDeterministicRgba8Bytes",
+    "passed": true,
+    "time": "0.632",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_vulkan_texture_readbac--4e5919e8d9/cases/VulkanTextureReadbackIntegration--724a3115c4/runner/gtest.xml",
+    "sha256": "dbcade3f18cc10a13843c980b9307199757e319f6e618d6333f35d6e80794ad2"
+  },
+  {
+    "name": "VulkanTextureReadbackIntegration.ReadsBackDeterministicBgra8Bytes",
+    "passed": true,
+    "time": "0.633",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_vulkan_texture_readbac--4e5919e8d9/cases/VulkanTextureReadbackIntegration--94e630b7f2/runner/gtest.xml",
+    "sha256": "54aa99726f401431138f15d5ad487f238c1d03ec0d2f3352dcf5df424c444014"
+  },
+  {
+    "name": "VulkanTextureReadbackIntegration.ReadsBackDeterministicRgba16fBytes",
+    "passed": true,
+    "time": "0.628",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_vulkan_texture_readbac--4e5919e8d9/cases/VulkanTextureReadbackIntegration--ad9c882c22/runner/gtest.xml",
+    "sha256": "7f5ef7405c9360f7dffec526cdae3f3dbfea284d7a69b011ffad63b81ba230f1"
+  },
+  {
+    "name": "VulkanTextureReadbackIntegration.ReadsBackDeterministicCubeFaceMipBytes",
+    "passed": true,
+    "time": "0.637",
+    "source": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260907T223218Z-a7cedb66/targets/duct_test_vulkan_texture_readbac--4e5919e8d9/cases/VulkanTextureReadbackIntegration--b0603e5744/runner/gtest.xml",
+    "sha256": "b5ab6ecfc742742ef9af5b26495fa1b70c08e8bb0e99926937da1e5116f88108"
+  }
+]

@@ -1,0 +1,54 @@
+[
+  {
+    "actual": "images/duct_test_d3d12_forward_pipeline--b885cb754f/D3D12ForwardPipeline.ReadOnlyDep--4524120b08/viewport.ppm",
+    "sha256": "f7177d7b8c4aca56fe89e4d7009c33509b0d0815b192c71c9d8ef704b642504c",
+    "ra0_byte_equal": []
+  },
+  {
+    "actual": "images/duct_test_d3d12_forward_pipeline--b885cb754f/D3D12ForwardPipeline.SortedBlend--1b9f6ca170/viewport.ppm",
+    "sha256": "535bd4edda6237f7f07401afd0de6729581b4fc3f2a2f8faa3b584f8a06cadee",
+    "ra0_byte_equal": [
+      "docs/plans/evidence/ra0-actuals/d3d12-forward-transparency/viewport.ppm",
+      "docs/plans/evidence/ra0-actuals/vulkan-forward-transparency/viewport.ppm"
+    ]
+  },
+  {
+    "actual": "images/duct_test_d3d12_forward_pipeline--b885cb754f/D3D12ForwardPipeline.Transparent--4bd48a5c0f/viewport.ppm",
+    "sha256": "a81ea6b851a57040f61320bfba42d2063d4283f61f743d032047301fea412187",
+    "ra0_byte_equal": []
+  },
+  {
+    "actual": "images/duct_test_d3d12_real_model_e2e--da164a87ae/RealModelE2EIntegration.ImportsA--99c697a819/viewport.ppm",
+    "sha256": "a6d99383481590fcb4afb5b97de232537b18ea0694cda6f88abed9f58e432109",
+    "ra0_byte_equal": [
+      "docs/plans/evidence/ra0-actuals/d3d12-forward-real-model/viewport.ppm",
+      "docs/plans/evidence/ra0-actuals/vulkan-forward-real-model/viewport.ppm"
+    ]
+  },
+  {
+    "actual": "images/duct_test_forward_real_model_gol--c62039d782/RealModelE2EIntegration.ImportsA--99c697a819/viewport.ppm",
+    "sha256": "a6d99383481590fcb4afb5b97de232537b18ea0694cda6f88abed9f58e432109",
+    "ra0_byte_equal": [
+      "docs/plans/evidence/ra0-actuals/d3d12-forward-real-model/viewport.ppm",
+      "docs/plans/evidence/ra0-actuals/vulkan-forward-real-model/viewport.ppm"
+    ]
+  },
+  {
+    "actual": "images/duct_test_forward_transparency--cec6a9aa13/ForwardTransparency.ReadOnlyDept--690c717b6b/viewport.ppm",
+    "sha256": "f7177d7b8c4aca56fe89e4d7009c33509b0d0815b192c71c9d8ef704b642504c",
+    "ra0_byte_equal": []
+  },
+  {
+    "actual": "images/duct_test_forward_transparency--cec6a9aa13/ForwardTransparency.SortedBlendA--ef89c911d9/viewport.ppm",
+    "sha256": "535bd4edda6237f7f07401afd0de6729581b4fc3f2a2f8faa3b584f8a06cadee",
+    "ra0_byte_equal": [
+      "docs/plans/evidence/ra0-actuals/d3d12-forward-transparency/viewport.ppm",
+      "docs/plans/evidence/ra0-actuals/vulkan-forward-transparency/viewport.ppm"
+    ]
+  },
+  {
+    "actual": "images/duct_test_forward_transparency--cec6a9aa13/ForwardTransparency.TransparentG--a333cb217a/viewport.ppm",
+    "sha256": "a81ea6b851a57040f61320bfba42d2063d4283f61f743d032047301fea412187",
+    "ra0_byte_equal": []
+  }
+]

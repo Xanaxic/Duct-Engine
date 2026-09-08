@@ -42,6 +42,12 @@ struct ForwardFrameTargetManagerConfig {
 
 class ForwardFrameTargetManager final {
   public:
+    ForwardFrameTargetManager() = default;
+    ForwardFrameTargetManager(const ForwardFrameTargetManager&) = delete;
+    auto operator=(const ForwardFrameTargetManager&) -> ForwardFrameTargetManager& = delete;
+    ForwardFrameTargetManager(ForwardFrameTargetManager&&) = delete;
+    auto operator=(ForwardFrameTargetManager&&) -> ForwardFrameTargetManager& = delete;
+
     [[nodiscard]] auto Configure(const ForwardFrameTargetManagerConfig& config) -> Result<void>;
 
     [[nodiscard]] auto UpdateRenderTargets(std::uint32_t offscreenWidth,
@@ -57,10 +63,11 @@ class ForwardFrameTargetManager final {
     [[nodiscard]] auto DeclareSceneTargets(frame_graph::FrameGraphBuilder& builder,
                                            render::RenderGraphBindingIdentity identity)
         -> Result<void>;
-    [[nodiscard]] auto ImportDisplayOutput(frame_graph::FrameGraphBuilder& builder,
-                                           render::RenderGraphBindingIdentity identity,
-                                           rhi::FrameResourceContext frameResource,
-                                           const rhi::AcquiredPresentationTarget* presentationTarget)
+    [[nodiscard]] auto
+    ImportDisplayOutput(frame_graph::FrameGraphBuilder& builder,
+                        render::RenderGraphBindingIdentity identity,
+                        rhi::FrameResourceContext frameResource,
+                        const rhi::AcquiredPresentationTarget* presentationTarget)
         -> Result<render::RenderColorGraphBinding>;
 
     void NotePendingDisplayContent() noexcept;
@@ -78,7 +85,8 @@ class ForwardFrameTargetManager final {
     [[nodiscard]] auto ViewportColorFormat() const noexcept -> rhi::Format;
     [[nodiscard]] auto DisplayOutputFormat() const noexcept -> rhi::Format;
 
-    [[nodiscard]] auto PersistentOutput() const noexcept -> std::optional<render::RenderOutputTexture>;
+    [[nodiscard]] auto PersistentOutput() const noexcept
+        -> std::optional<render::RenderOutputTexture>;
     [[nodiscard]] auto HasCommittedContent() const noexcept -> bool;
     [[nodiscard]] auto HasPendingContent() const noexcept -> bool;
 

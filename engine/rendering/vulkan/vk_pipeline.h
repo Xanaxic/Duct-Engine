@@ -31,7 +31,8 @@ class VulkanPipelineLayout {
 
     [[nodiscard]] VkPipelineLayout GetVkPipelineLayout() const noexcept { return layout_; }
     [[nodiscard]] bool IsValid() const noexcept { return layout_ != VK_NULL_HANDLE; }
-    [[nodiscard]] const std::vector<rhi::PushConstantRange>& GetPushConstantRanges() const noexcept {
+    [[nodiscard]] const std::vector<rhi::PushConstantRange>&
+    GetPushConstantRanges() const noexcept {
         return pushConstantRanges_;
     }
 
@@ -90,17 +91,19 @@ class VulkanGraphicsPipeline {
     [[nodiscard]] VkFormat GetDepthAttachmentFormat() const noexcept {
         return depthAttachmentFormat_;
     }
+    [[nodiscard]] bool WritesDepth() const noexcept { return depthWriteEnable_; }
     [[nodiscard]] bool IsValid() const noexcept { return pipeline_ != VK_NULL_HANDLE; }
 
   private:
     VulkanGraphicsPipeline(VkDevice device, VkPipeline pipeline, VkFormat colorAttachmentFormat,
-                           VkFormat depthAttachmentFormat);
+                           VkFormat depthAttachmentFormat, bool depthWriteEnable);
     void Destroy() noexcept;
 
     VkDevice device_ = VK_NULL_HANDLE;
     VkPipeline pipeline_ = VK_NULL_HANDLE;
     VkFormat colorAttachmentFormat_ = VK_FORMAT_UNDEFINED;
     VkFormat depthAttachmentFormat_ = VK_FORMAT_UNDEFINED;
+    bool depthWriteEnable_ = false;
 };
 
 } // namespace duct::rhi::vulkan

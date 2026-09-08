@@ -854,14 +854,14 @@ TEST(FrameGraph, DepthReadAttachmentAppearsAsReadUseAndTransitionsFromDepthWrite
         builder.BeginPass("opaque_depth", duct::frame_graph::PassType::Graphics, OkCallback())
             .IsOk());
     ASSERT_TRUE(
-        builder.SetDepthAttachment(depth, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::DontCare)
+        builder.SetDepthAttachment(depth, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
             .IsOk());
     ASSERT_TRUE(builder
                     .BeginPass("transparent_depth_read", duct::frame_graph::PassType::Graphics,
                                OkCallback(), {.hasSideEffects = true})
                     .IsOk());
     ASSERT_TRUE(
-        builder.SetDepthReadAttachment(depth, duct::rhi::LoadOp::Load, duct::rhi::StoreOp::DontCare)
+        builder.SetDepthReadAttachment(depth, duct::rhi::LoadOp::Load, duct::rhi::StoreOp::None)
             .IsOk());
 
     ASSERT_TRUE(graph.Compile().IsOk());
@@ -908,6 +908,13 @@ TEST(FrameGraph, DepthReadAttachmentRejectsWriteLikeLoadStoreOps) {
     auto storeResult =
         builder.SetDepthReadAttachment(depth, duct::rhi::LoadOp::Load, duct::rhi::StoreOp::Store);
     EXPECT_TRUE(storeResult.IsErr());
+
+    auto discardResult = builder.SetDepthReadAttachment(depth, duct::rhi::LoadOp::Load,
+                                                        duct::rhi::StoreOp::DontCare);
+    EXPECT_TRUE(discardResult.IsErr());
+    auto discardLoad = builder.SetDepthReadAttachment(depth, duct::rhi::LoadOp::DontCare,
+                                                      duct::rhi::StoreOp::None);
+    EXPECT_TRUE(discardLoad.IsErr());
 }
 
 TEST(FrameGraph, TextureReadAccessAppearsInCompilePlan) {
@@ -2159,3 +2166,29 @@ TEST(FrameGraphPhysicalization, DontCareLoadOpAllowsAliasing) {
 }
 
 } // namespace
+
+TEST(FrameGraph, ExecutionOwnerKeepsRecordedCallbackAliveUntilReset) {
+    duct::frame_graph::FrameGraph graph;
+    auto owner = std::make_shared<int>(42);
+    std::weak_ptr<int> weak = owner;
+    int observed = 0;
+    ASSERT_TRUE(graph.RetainExecutionOwner(owner).IsOk());
+    ASSERT_TRUE(
+        graph.GetBuilder()
+            .BeginPass("borrowed_callback", duct::frame_graph::PassType::Graphics,
+                       [borrow = owner.get(), &observed](duct::frame_graph::ExecuteContext&) {
+                           observed = *borrow;
+                           return duct::Result<void>::Ok();
+                       },
+                       {.hasSideEffects = true})
+            .IsOk());
+    owner.reset();
+    EXPECT_FALSE(weak.expired());
+    ASSERT_TRUE(graph.Compile().IsOk());
+    MockDevice device;
+    MockCommandList commands;
+    ASSERT_TRUE(graph.Execute(device, commands, {}).IsOk());
+    EXPECT_EQ(observed, 42);
+    graph.Reset();
+    EXPECT_TRUE(weak.expired());
+}

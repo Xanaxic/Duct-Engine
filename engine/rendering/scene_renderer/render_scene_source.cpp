@@ -1,6 +1,7 @@
 #include "engine/rendering/scene_renderer/render_scene_source.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/log/log.h"
 #include "engine/core/math/geometry.h"
 #include "engine/ecs/scheduler.h"
 #include "engine/ecs/system.h"
@@ -68,9 +69,35 @@ struct RenderSceneSource::Impl {
     std::unique_ptr<CullingSystem> cullingSystem;
     std::unique_ptr<SceneRenderer> sceneRenderer;
 
-    std::optional<RenderSceneFrame> publishedFrame;
+    struct EnvironmentLease {
+        resource::ResourceRegistry& registry;
+        core::AssetId assetId;
+        resource::ResourceHandle<resource::EnvironmentResource> handle;
 
-    [[nodiscard]] auto LoadEnvironmentAsset(core::AssetId assetId, std::string_view label)
+        EnvironmentLease(resource::ResourceRegistry& owner, core::AssetId id,
+                         resource::ResourceHandle<resource::EnvironmentResource> resource)
+            : registry(owner), assetId(id), handle(resource) {}
+        EnvironmentLease(const EnvironmentLease&) = delete;
+        auto operator=(const EnvironmentLease&) -> EnvironmentLease& = delete;
+        ~EnvironmentLease() {
+            if (registry.IsValid(handle)) {
+                auto released = registry.Unload(handle);
+                if (released.IsErr()) {
+                    DUCT_LOG_ERROR(log::Category{"RenderSceneSource"},
+                                   "Fallback environment release failed: %s",
+                                   std::string(released.GetError().Message()).c_str());
+                }
+            }
+        }
+    };
+
+    std::unique_ptr<EnvironmentLease> fallbackLease;
+    std::optional<RenderSceneFrame> publishedFrame;
+    std::vector<RenderSceneCandidate> candidateStorage;
+    std::vector<CullingCandidate> cullingScratch;
+
+    [[nodiscard]] auto LoadEnvironmentAsset(core::AssetId assetId, std::string_view label,
+                                            std::unique_ptr<EnvironmentLease>& pendingLease)
         -> Result<resource::ResourceHandle<resource::EnvironmentResource>> {
         auto typeResult = assetRegistry->GetRegisteredTypeHash(assetId);
         if (typeResult.IsErr()) {
@@ -89,14 +116,20 @@ struct RenderSceneSource::Impl {
             return duct::PropagateError(std::move(pathResult).TakeError(),
                                         std::string(label) + " asset path lookup failed");
         }
+        if (fallbackLease && fallbackLease->assetId == assetId &&
+            resourceRegistry->IsValid(fallbackLease->handle)) {
+            return Result<resource::ResourceHandle<resource::EnvironmentResource>>::Ok(
+                fallbackLease->handle);
+        }
         auto loadResult =
             resourceRegistry->Load<resource::EnvironmentResource>(pathResult.Unwrap());
         if (loadResult.IsErr()) {
             return duct::PropagateError(std::move(loadResult).TakeError(),
                                         std::string(label) + " resource load failed");
         }
-        return Result<resource::ResourceHandle<resource::EnvironmentResource>>::Ok(
-            std::move(loadResult).Unwrap());
+        const auto handle = std::move(loadResult).Unwrap();
+        pendingLease = std::make_unique<EnvironmentLease>(*resourceRegistry, assetId, handle);
+        return Result<resource::ResourceHandle<resource::EnvironmentResource>>::Ok(handle);
     }
 
     auto CollectCandidates(std::vector<RenderSceneCandidate>& candidates, bool resolveBounds)
@@ -148,7 +181,8 @@ struct RenderSceneSource::Impl {
         return gatherError;
     }
 
-    auto ResolveEnvironment(const std::optional<RenderSceneEnvironmentFallback>& fallback)
+    auto ResolveEnvironment(const std::optional<RenderSceneEnvironmentFallback>& fallback,
+                            std::unique_ptr<EnvironmentLease>& pendingLease)
         -> Result<RenderSceneEnvironmentState> {
         auto environmentDataResult = world->GetSingleton<RenderEnvironmentData>();
         if (environmentDataResult.IsErr()) {
@@ -200,9 +234,10 @@ struct RenderSceneSource::Impl {
                     "id",
                     duct::ErrorSubsystem::Rendering);
             }
-            auto handleResult =
-                LoadEnvironmentAsset(fallback->environmentAssetId, "RenderSceneSource fallback "
-                                                                   "environment");
+            auto handleResult = LoadEnvironmentAsset(fallback->environmentAssetId,
+                                                     "RenderSceneSource fallback "
+                                                     "environment",
+                                                     pendingLease);
             if (handleResult.IsErr()) {
                 return Result<RenderSceneEnvironmentState>::Err(
                     std::move(handleResult).TakeError());
@@ -345,13 +380,14 @@ auto RenderSceneSource::Capture(const RenderSceneCaptureRequest& request) -> Res
         }
     }
 
-    std::vector<RenderSceneCandidate> candidates;
+    auto candidates = std::move(impl_->candidateStorage);
     auto collect = impl_->CollectCandidates(candidates, viewData.hasActiveCamera);
     if (collect.IsErr()) {
         return collect;
     }
 
-    std::vector<CullingCandidate> cullingCandidates;
+    auto& cullingCandidates = impl_->cullingScratch;
+    cullingCandidates.clear();
     cullingCandidates.reserve(candidates.size());
     for (const auto& candidate : candidates) {
         if (candidate.hasWorldBounds) {
@@ -373,7 +409,8 @@ auto RenderSceneSource::Capture(const RenderSceneCaptureRequest& request) -> Res
         return extract;
     }
 
-    auto environment = impl_->ResolveEnvironment(request.environmentFallback);
+    std::unique_ptr<Impl::EnvironmentLease> pendingLease;
+    auto environment = impl_->ResolveEnvironment(request.environmentFallback, pendingLease);
     if (environment.IsErr()) {
         return Result<void>::Err(std::move(environment).TakeError());
     }
@@ -397,6 +434,11 @@ auto RenderSceneSource::Capture(const RenderSceneCaptureRequest& request) -> Res
     frame.view.frameKind = request.frameKind;
     frame.visibility.culling = std::move(visibility);
     frame.visibility.items = impl_->sceneRenderer->TakeRenderItemBatch();
+    if (pendingLease) {
+        impl_->fallbackLease = std::move(pendingLease);
+    } else if (!frame.scene.environment.usedFallback) {
+        impl_->fallbackLease.reset();
+    }
     impl_->publishedFrame = std::move(frame);
     return Result<void>::Ok();
 }
@@ -418,7 +460,13 @@ auto RenderSceneSource::ReadFrame(render::RenderFrameSerial serial) const
 }
 
 void RenderSceneSource::InvalidateFrame() noexcept {
-    impl_->publishedFrame.reset();
+    if (impl_->publishedFrame) {
+        impl_->candidateStorage = std::move(impl_->publishedFrame->scene.candidates);
+        impl_->candidateStorage.clear();
+        impl_->sceneRenderer->RecycleRenderItemBatch(
+            std::move(impl_->publishedFrame->visibility.items));
+        impl_->publishedFrame.reset();
+    }
 }
 
 } // namespace duct::scene_renderer

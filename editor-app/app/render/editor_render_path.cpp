@@ -1249,8 +1249,8 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
     if (impl_->viewportTextureRegistered) {
         const auto persistentOutput = impl_->scene->GetPersistentOutput();
         if (!persistentOutput.has_value() || !persistentOutput->texture.IsValid()) {
-            return discardFinalizedUiFrame(
-                ErrorCode::InvalidData, "EditorRenderPath: persistent viewport texture missing");
+            return discardFinalizedUiFrame(ErrorCode::InvalidData,
+                                           "EditorRenderPath: persistent viewport texture missing");
         }
         auto updateResult = impl_->uiHost->UpdateTextureForCurrentFrame(
             impl_->viewportTextureId, persistentOutput->texture, impl_->viewportSampler,
@@ -1436,7 +1436,7 @@ void EditorRenderPath::Shutdown(app::RenderPathShutdownContext context) {
         impl_->viewportSampler.Reset();
     }
     if (impl_->scene) {
-        impl_->scene->ClearOverlayPasses();
+        impl_->scene->Shutdown();
     }
     if (impl_->gridOverlay) {
         impl_->gridOverlay->Shutdown();
@@ -1447,7 +1447,6 @@ void EditorRenderPath::Shutdown(app::RenderPathShutdownContext context) {
         impl_->selectionOutline.reset();
     }
     if (impl_->scene) {
-        impl_->scene->Shutdown();
     }
     impl_->activeToken.reset();
     impl_->activeFrameResource.reset();

@@ -1,0 +1,6 @@
+{
+  "engine/rendering/scene_renderer/culling_types.h": "7879e44b9d5d5b77d5729931848d7b7922e4313ed875557d4104d89a93b7bc88",
+  "engine/rendering/scene_renderer/culling_system.cpp": "11803c389fb2d7c5e7e80bbf35955f5227f5aaf33741e5db276177007fff3be8",
+  "engine/rendering/scene_renderer/scene_renderer.cpp": "e1225d9b50b2099b5ab81f934aa9b7b113f56cc490c951e666940f0286348eb3",
+  "engine/rendering/scene_renderer/render_scene_source.cpp": "56c10c0626b473a3677d23152cef557d3038db5146fbff174a0f8f3307e6bfde"
+}

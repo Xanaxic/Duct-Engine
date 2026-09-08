@@ -129,15 +129,15 @@ namespace {
             duct::ErrorSubsystem::Rendering);
     }
     if (info.depthAttachment.finalState == ResourceState::DepthRead &&
-        info.depthAttachment.loadOp == LoadOp::Clear) {
+        info.depthAttachment.loadOp != LoadOp::Load) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BeginRendering: read-only depth attachment cannot clear depth",
+                                 "BeginRendering: read-only depth attachment requires Load",
                                  duct::ErrorSubsystem::Rendering);
     }
     if (info.depthAttachment.finalState == ResourceState::DepthRead &&
-        info.depthAttachment.storeOp == StoreOp::Store) {
+        info.depthAttachment.storeOp != StoreOp::None) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BeginRendering: read-only depth attachment cannot store depth",
+                                 "BeginRendering: read-only depth attachment requires None storeOp",
                                  duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
@@ -271,6 +271,12 @@ auto D3D12Device::Impl::D3D12CommandList::ValidateBoundPipelineForActiveRenderin
                                  std::string(operation) + " requires a graphics pipeline bound",
                                  duct::ErrorSubsystem::Rendering);
     }
+    if (activeHasDepth_ && activeDepthFinalState_ == ResourceState::DepthRead &&
+        boundPipelineWritesDepth_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Draw: read-only depth attachment rejects depth-writing pipeline",
+                                 duct::ErrorSubsystem::Rendering);
+    }
     return ValidateD3D12RenderingPipelineCompatibility(
         activeColorAttachmentFormat_, activeHasDepth_, activeDepthAttachmentFormat_,
         boundPipelineColorAttachmentFormat_, boundPipelineDepthAttachmentFormat_);
@@ -328,6 +334,7 @@ auto D3D12Device::Impl::D3D12CommandList::Begin() -> Result<void> {
     boundPipelineLayout_.Reset();
     boundPipelineColorAttachmentFormat_ = Format::Undefined;
     boundPipelineDepthAttachmentFormat_ = Format::Undefined;
+    boundPipelineWritesDepth_ = false;
     boundVertexStride_ = 0;
     hasBoundVertexBuffer_ = false;
     hasBoundIndexBuffer_ = false;
@@ -1047,6 +1054,12 @@ auto D3D12Device::Impl::D3D12CommandList::SetPipeline(PipelineHandle pipeline) -
                                  duct::ErrorSubsystem::Rendering);
     }
     if (state_ == State::InRendering) {
+        if (activeHasDepth_ && activeDepthFinalState_ == ResourceState::DepthRead &&
+            pipelineRecord.depthWriteEnable) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "SetPipeline: read-only depth rejects depth-writing pipeline",
+                                     duct::ErrorSubsystem::Rendering);
+        }
         auto compatibility = ValidateD3D12RenderingPipelineCompatibility(
             activeColorAttachmentFormat_, activeHasDepth_, activeDepthAttachmentFormat_,
             pipelineRecord.colorAttachmentFormat, pipelineRecord.depthAttachmentFormat);
@@ -1071,6 +1084,7 @@ auto D3D12Device::Impl::D3D12CommandList::SetPipeline(PipelineHandle pipeline) -
     boundPipelineLayout_ = pipelineRecord.pipelineLayout;
     boundPipelineColorAttachmentFormat_ = pipelineRecord.colorAttachmentFormat;
     boundPipelineDepthAttachmentFormat_ = pipelineRecord.depthAttachmentFormat;
+    boundPipelineWritesDepth_ = pipelineRecord.depthWriteEnable;
     boundVertexStride_ = pipelineRecord.vertexStride;
     hasBoundVertexBuffer_ = false;
     hasBoundIndexBuffer_ = false;

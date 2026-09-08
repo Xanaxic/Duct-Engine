@@ -126,15 +126,15 @@ FindLatestPendingTextureLayout(std::span<const std::pair<TextureHandle, VkImageL
             duct::ErrorSubsystem::Rendering);
     }
     if (info.depthAttachment.finalState == ResourceState::DepthRead &&
-        info.depthAttachment.loadOp == LoadOp::Clear) {
+        info.depthAttachment.loadOp != LoadOp::Load) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BeginRendering: read-only depth attachment cannot clear depth",
+                                 "BeginRendering: read-only depth attachment requires Load",
                                  duct::ErrorSubsystem::Rendering);
     }
     if (info.depthAttachment.finalState == ResourceState::DepthRead &&
-        info.depthAttachment.storeOp == StoreOp::Store) {
+        info.depthAttachment.storeOp != StoreOp::None) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BeginRendering: read-only depth attachment cannot store depth",
+                                 "BeginRendering: read-only depth attachment requires None storeOp",
                                  duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
@@ -256,6 +256,7 @@ class VulkanCommandList final : public RHICommandList {
     std::vector<std::pair<PresentationTargetHandle, VkImageLayout>> pendingPresentationLayouts_;
     VkFormat activeColorAttachmentFormat_ = VK_FORMAT_UNDEFINED;
     VkFormat activeDepthAttachmentFormat_ = VK_FORMAT_UNDEFINED;
+    bool boundPipelineWritesDepth_ = false;
     bool hasBoundGraphicsPipeline_ = false;
     VkFormat boundPipelineColorAttachmentFormat_ = VK_FORMAT_UNDEFINED;
     VkFormat boundPipelineDepthAttachmentFormat_ = VK_FORMAT_UNDEFINED;

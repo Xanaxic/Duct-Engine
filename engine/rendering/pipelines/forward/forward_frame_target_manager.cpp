@@ -31,12 +31,14 @@ void RetireTextureOrFatal(gpu_runtime::GpuRuntime* gpuRuntime, rhi::TextureHandl
     }
 }
 
-[[nodiscard]] auto MakeTextureBinding(render::RenderGraphBindingIdentity identity,
+[[nodiscard]] auto MakeTextureBinding(const frame_graph::FrameGraphBuilder& builder,
+                                      render::RenderGraphBindingIdentity identity,
                                       frame_graph::ResourceHandle resource, std::uint32_t width,
                                       std::uint32_t height, rhi::Format format)
     -> render::RenderGraphTextureBinding {
     return render::RenderGraphTextureBinding{
         .identity = identity,
+        .scope = builder.GetScope(),
         .resource = resource,
         .extent = {.width = width, .height = height},
         .format = format,
@@ -229,12 +231,12 @@ auto ForwardFrameTargetManager::DeclareSceneTargets(frame_graph::FrameGraphBuild
     }
 
     publishedSceneColor_ = render::RenderColorGraphBinding{
-        .texture = MakeTextureBinding(identity, sceneColor.Unwrap(), offscreenWidth_,
+        .texture = MakeTextureBinding(builder, identity, sceneColor.Unwrap(), offscreenWidth_,
                                       offscreenHeight_, sceneColorFormat_),
         .colorDomain = render::RenderColorDomain::SceneLinearHdr,
     };
     publishedSceneDepth_ = render::RenderDepthGraphBinding{
-        .texture = MakeTextureBinding(identity, sceneDepth.Unwrap(), offscreenWidth_,
+        .texture = MakeTextureBinding(builder, identity, sceneDepth.Unwrap(), offscreenWidth_,
                                       offscreenHeight_, sceneDepthFormat_),
         .depthConvention = render::RenderDepthConvention::ZeroToOneLessCompare,
     };
@@ -275,7 +277,7 @@ auto ForwardFrameTargetManager::ImportDisplayOutput(
                 .frameSlot = frameResource.frameSlot,
             });
         publishedDisplayColor_ = render::RenderColorGraphBinding{
-            .texture = MakeTextureBinding(identity, resource, viewportColorWidth_,
+            .texture = MakeTextureBinding(builder, identity, resource, viewportColorWidth_,
                                           viewportColorHeight_, viewportColorFormat_),
             .colorDomain = render::RenderColorDomain::DisplayAcesUnorm,
         };
@@ -309,7 +311,7 @@ auto ForwardFrameTargetManager::ImportDisplayOutput(
         return Result<render::RenderColorGraphBinding>::Err(std::move(importedTarget).TakeError());
     }
     publishedDisplayColor_ = render::RenderColorGraphBinding{
-        .texture = MakeTextureBinding(identity, importedTarget.Unwrap(), swapchainWidth_,
+        .texture = MakeTextureBinding(builder, identity, importedTarget.Unwrap(), swapchainWidth_,
                                       swapchainHeight_, swapchainFormat_),
         .colorDomain = render::RenderColorDomain::DisplaySwapchainSrgb,
     };

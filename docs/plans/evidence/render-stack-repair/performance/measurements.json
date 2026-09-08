@@ -1,0 +1,2451 @@
+{
+  "status": "measured",
+  "baseline": "Current Scene/View architecture immediately before FIX-5 optimization, not edde parent",
+  "build": "MSVC Debug, shared Debug CRT; same input and machine; 2 job workers; 5 warmup + 20 measured frames per scenario",
+  "measurement_scope": "Capture includes culling. Independent culling measures Run with preassembled candidates. GPU prepare uses MockDevice and measures CPU work. Do not sum Capture and independent culling. Off instrumentation allocation values are unmeasured, not zero.",
+  "peak_scope": "Windows CRT normal/client live bytes including preexisting blocks; historical CSV max_new_live_bytes header was inaccurate; ALLOCATION_SCOPE banner specified actual definition.",
+  "runs": [
+    {
+      "stage": "before",
+      "instrumentation": "on",
+      "log": "before-on.txt",
+      "log_sha256": "bc22898aa68ec383d8d879acfbedeedfd0c607bfbb34c19ca33e03d013928756",
+      "rows": [
+        {
+          "candidates": 0,
+          "scenario": "static",
+          "phase": "capture",
+          "mean_us": 62.96,
+          "mean_allocations": 62.0,
+          "mean_bytes": 1816.0,
+          "peak_live_bytes": 3376289
+        },
+        {
+          "candidates": 0,
+          "scenario": "static",
+          "phase": "culling",
+          "mean_us": 7.5,
+          "mean_allocations": 12.0,
+          "mean_bytes": 576.0,
+          "peak_live_bytes": 3376129
+        },
+        {
+          "candidates": 0,
+          "scenario": "static",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 33.54,
+          "mean_allocations": 16.0,
+          "mean_bytes": 464.0,
+          "peak_live_bytes": 3376313
+        },
+        {
+          "candidates": 0,
+          "scenario": "moving",
+          "phase": "capture",
+          "mean_us": 62.92,
+          "mean_allocations": 62.0,
+          "mean_bytes": 1816.0,
+          "peak_live_bytes": 3376289
+        },
+        {
+          "candidates": 0,
+          "scenario": "moving",
+          "phase": "culling",
+          "mean_us": 7.245,
+          "mean_allocations": 12.0,
+          "mean_bytes": 576.0,
+          "peak_live_bytes": 3376129
+        },
+        {
+          "candidates": 0,
+          "scenario": "moving",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 33.23,
+          "mean_allocations": 16.0,
+          "mean_bytes": 464.0,
+          "peak_live_bytes": 3376313
+        },
+        {
+          "candidates": 0,
+          "scenario": "invisible",
+          "phase": "capture",
+          "mean_us": 63.86,
+          "mean_allocations": 62.0,
+          "mean_bytes": 1816.0,
+          "peak_live_bytes": 3376289
+        },
+        {
+          "candidates": 0,
+          "scenario": "invisible",
+          "phase": "culling",
+          "mean_us": 7.815,
+          "mean_allocations": 12.0,
+          "mean_bytes": 576.0,
+          "peak_live_bytes": 3376129
+        },
+        {
+          "candidates": 0,
+          "scenario": "invisible",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 33.77,
+          "mean_allocations": 16.0,
+          "mean_bytes": 464.0,
+          "peak_live_bytes": 3376313
+        },
+        {
+          "candidates": 0,
+          "scenario": "remove_add",
+          "phase": "capture",
+          "mean_us": 63.265,
+          "mean_allocations": 62.0,
+          "mean_bytes": 1816.0,
+          "peak_live_bytes": 3376289
+        },
+        {
+          "candidates": 0,
+          "scenario": "remove_add",
+          "phase": "culling",
+          "mean_us": 7.245,
+          "mean_allocations": 12.0,
+          "mean_bytes": 576.0,
+          "peak_live_bytes": 3376129
+        },
+        {
+          "candidates": 0,
+          "scenario": "remove_add",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 33.52,
+          "mean_allocations": 16.0,
+          "mean_bytes": 464.0,
+          "peak_live_bytes": 3376313
+        },
+        {
+          "candidates": 100,
+          "scenario": "static",
+          "phase": "capture",
+          "mean_us": 2321.135,
+          "mean_allocations": 222.0,
+          "mean_bytes": 330138.0,
+          "peak_live_bytes": 3874034
+        },
+        {
+          "candidates": 100,
+          "scenario": "static",
+          "phase": "culling",
+          "mean_us": 358.785,
+          "mean_allocations": 119.0,
+          "mean_bytes": 8652.0,
+          "peak_live_bytes": 3861405
+        },
+        {
+          "candidates": 100,
+          "scenario": "static",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 1062.545,
+          "mean_allocations": 46.0,
+          "mean_bytes": 26671.0,
+          "peak_live_bytes": 3879552
+        },
+        {
+          "candidates": 100,
+          "scenario": "moving",
+          "phase": "capture",
+          "mean_us": 1622.97,
+          "mean_allocations": 222.0,
+          "mean_bytes": 330138.0,
+          "peak_live_bytes": 3874034
+        },
+        {
+          "candidates": 100,
+          "scenario": "moving",
+          "phase": "culling",
+          "mean_us": 164.755,
+          "mean_allocations": 119.0,
+          "mean_bytes": 8652.0,
+          "peak_live_bytes": 3861405
+        },
+        {
+          "candidates": 100,
+          "scenario": "moving",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 1039.83,
+          "mean_allocations": 46.0,
+          "mean_bytes": 26671.0,
+          "peak_live_bytes": 3879552
+        },
+        {
+          "candidates": 100,
+          "scenario": "invisible",
+          "phase": "capture",
+          "mean_us": 806.935,
+          "mean_allocations": 196.0,
+          "mean_bytes": 111974.0,
+          "peak_live_bytes": 3783324
+        },
+        {
+          "candidates": 100,
+          "scenario": "invisible",
+          "phase": "culling",
+          "mean_us": 685.165,
+          "mean_allocations": 119.0,
+          "mean_bytes": 8652.0,
+          "peak_live_bytes": 3789119
+        },
+        {
+          "candidates": 100,
+          "scenario": "invisible",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 42.605,
+          "mean_allocations": 16.0,
+          "mean_bytes": 464.0,
+          "peak_live_bytes": 3781651
+        },
+        {
+          "candidates": 100,
+          "scenario": "remove_add",
+          "phase": "capture",
+          "mean_us": 1920.975,
+          "mean_allocations": 239.0,
+          "mean_bytes": 330426.0,
+          "peak_live_bytes": 3874034
+        },
+        {
+          "candidates": 100,
+          "scenario": "remove_add",
+          "phase": "culling",
+          "mean_us": 1587.48,
+          "mean_allocations": 119.0,
+          "mean_bytes": 8652.0,
+          "peak_live_bytes": 3861405
+        },
+        {
+          "candidates": 100,
+          "scenario": "remove_add",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 1172.69,
+          "mean_allocations": 46.0,
+          "mean_bytes": 26671.0,
+          "peak_live_bytes": 3879552
+        },
+        {
+          "candidates": 10000,
+          "scenario": "static",
+          "phase": "capture",
+          "mean_us": 138321.23,
+          "mean_allocations": 10166.0,
+          "mean_bytes": 28255358.0,
+          "peak_live_bytes": 23232151
+        },
+        {
+          "candidates": 10000,
+          "scenario": "static",
+          "phase": "culling",
+          "mean_us": 9682.895,
+          "mean_allocations": 10019.0,
+          "mean_bytes": 833189.0,
+          "peak_live_bytes": 22223541
+        },
+        {
+          "candidates": 10000,
+          "scenario": "static",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 97424.245,
+          "mean_allocations": 46.0,
+          "mean_bytes": 2561071.0,
+          "peak_live_bytes": 23951551
+        },
+        {
+          "candidates": 10000,
+          "scenario": "moving",
+          "phase": "capture",
+          "mean_us": 141725.92,
+          "mean_allocations": 10166.0,
+          "mean_bytes": 28255358.0,
+          "peak_live_bytes": 23232151
+        },
+        {
+          "candidates": 10000,
+          "scenario": "moving",
+          "phase": "culling",
+          "mean_us": 8491.2,
+          "mean_allocations": 10019.0,
+          "mean_bytes": 833189.0,
+          "peak_live_bytes": 22223541
+        },
+        {
+          "candidates": 10000,
+          "scenario": "moving",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 97461.93,
+          "mean_allocations": 46.0,
+          "mean_bytes": 2561071.0,
+          "peak_live_bytes": 23951551
+        },
+        {
+          "candidates": 10000,
+          "scenario": "invisible",
+          "phase": "capture",
+          "mean_us": 69289.085,
+          "mean_allocations": 10118.0,
+          "mean_bytes": 9605696.0,
+          "peak_live_bytes": 15431369
+        },
+        {
+          "candidates": 10000,
+          "scenario": "invisible",
+          "phase": "culling",
+          "mean_us": 8100.675,
+          "mean_allocations": 10019.0,
+          "mean_bytes": 833189.0,
+          "peak_live_bytes": 16008791
+        },
+        {
+          "candidates": 10000,
+          "scenario": "invisible",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 95.845,
+          "mean_allocations": 16.0,
+          "mean_bytes": 464.0,
+          "peak_live_bytes": 15176786
+        },
+        {
+          "candidates": 10000,
+          "scenario": "remove_add",
+          "phase": "capture",
+          "mean_us": 138088.51,
+          "mean_allocations": 10183.0,
+          "mean_bytes": 28255646.0,
+          "peak_live_bytes": 23232151
+        },
+        {
+          "candidates": 10000,
+          "scenario": "remove_add",
+          "phase": "culling",
+          "mean_us": 9838.745,
+          "mean_allocations": 10019.0,
+          "mean_bytes": 833189.0,
+          "peak_live_bytes": 22223541
+        },
+        {
+          "candidates": 10000,
+          "scenario": "remove_add",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 99123.14,
+          "mean_allocations": 46.0,
+          "mean_bytes": 2561071.0,
+          "peak_live_bytes": 23951551
+        }
+      ]
+    },
+    {
+      "stage": "before",
+      "instrumentation": "off",
+      "log": "before-off.txt",
+      "log_sha256": "a70073cc4682e6e05f473fc2732dcbffc0a607593a4f7f7882eb6e1aa1db9975",
+      "rows": [
+        {
+          "candidates": 0,
+          "scenario": "static",
+          "phase": "capture",
+          "mean_us": 57.345,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "static",
+          "phase": "culling",
+          "mean_us": 5.15,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "static",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 32.42,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "moving",
+          "phase": "capture",
+          "mean_us": 62.335,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "moving",
+          "phase": "culling",
+          "mean_us": 5.575,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "moving",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 33.685,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "invisible",
+          "phase": "capture",
+          "mean_us": 58.185,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "invisible",
+          "phase": "culling",
+          "mean_us": 5.425,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "invisible",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 32.785,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "remove_add",
+          "phase": "capture",
+          "mean_us": 57.41,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "remove_add",
+          "phase": "culling",
+          "mean_us": 5.305,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "remove_add",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 32.325,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "static",
+          "phase": "capture",
+          "mean_us": 3811.38,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "static",
+          "phase": "culling",
+          "mean_us": 163.245,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "static",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 1088.53,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "moving",
+          "phase": "capture",
+          "mean_us": 3379.085,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "moving",
+          "phase": "culling",
+          "mean_us": 1415.72,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "moving",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 1078.1,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "invisible",
+          "phase": "capture",
+          "mean_us": 808.125,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "invisible",
+          "phase": "culling",
+          "mean_us": 119.15,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "invisible",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 36.765,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "remove_add",
+          "phase": "capture",
+          "mean_us": 3318.09,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "remove_add",
+          "phase": "culling",
+          "mean_us": 2387.53,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "remove_add",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 1092.46,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "static",
+          "phase": "capture",
+          "mean_us": 137846.235,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "static",
+          "phase": "culling",
+          "mean_us": 7488.765,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "static",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 95364.725,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "moving",
+          "phase": "capture",
+          "mean_us": 138222.25,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "moving",
+          "phase": "culling",
+          "mean_us": 7493.785,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "moving",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 97134.305,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "invisible",
+          "phase": "capture",
+          "mean_us": 70874.51,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "invisible",
+          "phase": "culling",
+          "mean_us": 6817.19,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "invisible",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 91.26,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "remove_add",
+          "phase": "capture",
+          "mean_us": 135929.07,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "remove_add",
+          "phase": "culling",
+          "mean_us": 7627.935,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "remove_add",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 97141.045,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        }
+      ]
+    },
+    {
+      "stage": "after",
+      "instrumentation": "on",
+      "log": "after-on.txt",
+      "log_sha256": "95a84e1b3eb8ddde0ad5b396068620b7367005f094c82c5da0104829b9a446ce",
+      "rows": [
+        {
+          "candidates": 0,
+          "scenario": "static",
+          "phase": "capture",
+          "mean_us": 52.8,
+          "mean_allocations": 43.0,
+          "mean_bytes": 744.0,
+          "peak_live_bytes": 3375681
+        },
+        {
+          "candidates": 0,
+          "scenario": "static",
+          "phase": "culling",
+          "mean_us": 2.625,
+          "mean_allocations": 3.0,
+          "mean_bytes": 48.0,
+          "peak_live_bytes": 3375473
+        },
+        {
+          "candidates": 0,
+          "scenario": "static",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 35.01,
+          "mean_allocations": 16.0,
+          "mean_bytes": 464.0,
+          "peak_live_bytes": 3376185
+        },
+        {
+          "candidates": 0,
+          "scenario": "moving",
+          "phase": "capture",
+          "mean_us": 52.495,
+          "mean_allocations": 43.0,
+          "mean_bytes": 744.0,
+          "peak_live_bytes": 3375681
+        },
+        {
+          "candidates": 0,
+          "scenario": "moving",
+          "phase": "culling",
+          "mean_us": 2.625,
+          "mean_allocations": 3.0,
+          "mean_bytes": 48.0,
+          "peak_live_bytes": 3375473
+        },
+        {
+          "candidates": 0,
+          "scenario": "moving",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 35.64,
+          "mean_allocations": 16.0,
+          "mean_bytes": 464.0,
+          "peak_live_bytes": 3376185
+        },
+        {
+          "candidates": 0,
+          "scenario": "invisible",
+          "phase": "capture",
+          "mean_us": 52.415,
+          "mean_allocations": 43.0,
+          "mean_bytes": 744.0,
+          "peak_live_bytes": 3375681
+        },
+        {
+          "candidates": 0,
+          "scenario": "invisible",
+          "phase": "culling",
+          "mean_us": 2.635,
+          "mean_allocations": 3.0,
+          "mean_bytes": 48.0,
+          "peak_live_bytes": 3375473
+        },
+        {
+          "candidates": 0,
+          "scenario": "invisible",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 35.05,
+          "mean_allocations": 16.0,
+          "mean_bytes": 464.0,
+          "peak_live_bytes": 3376185
+        },
+        {
+          "candidates": 0,
+          "scenario": "remove_add",
+          "phase": "capture",
+          "mean_us": 53.185,
+          "mean_allocations": 43.0,
+          "mean_bytes": 744.0,
+          "peak_live_bytes": 3375681
+        },
+        {
+          "candidates": 0,
+          "scenario": "remove_add",
+          "phase": "culling",
+          "mean_us": 2.66,
+          "mean_allocations": 3.0,
+          "mean_bytes": 48.0,
+          "peak_live_bytes": 3375473
+        },
+        {
+          "candidates": 0,
+          "scenario": "remove_add",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 35.405,
+          "mean_allocations": 16.0,
+          "mean_bytes": 464.0,
+          "peak_live_bytes": 3376185
+        },
+        {
+          "candidates": 100,
+          "scenario": "static",
+          "phase": "capture",
+          "mean_us": 1980.155,
+          "mean_allocations": 48.0,
+          "mean_bytes": 2280.0,
+          "peak_live_bytes": 3848026
+        },
+        {
+          "candidates": 100,
+          "scenario": "static",
+          "phase": "culling",
+          "mean_us": 69.515,
+          "mean_allocations": 8.0,
+          "mean_bytes": 1584.0,
+          "peak_live_bytes": 3853865
+        },
+        {
+          "candidates": 100,
+          "scenario": "static",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 1262.485,
+          "mean_allocations": 46.0,
+          "mean_bytes": 26671.0,
+          "peak_live_bytes": 3878704
+        },
+        {
+          "candidates": 100,
+          "scenario": "moving",
+          "phase": "capture",
+          "mean_us": 1547.065,
+          "mean_allocations": 48.0,
+          "mean_bytes": 2280.0,
+          "peak_live_bytes": 3848026
+        },
+        {
+          "candidates": 100,
+          "scenario": "moving",
+          "phase": "culling",
+          "mean_us": 1018.725,
+          "mean_allocations": 8.0,
+          "mean_bytes": 1584.0,
+          "peak_live_bytes": 3853865
+        },
+        {
+          "candidates": 100,
+          "scenario": "moving",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 1314.31,
+          "mean_allocations": 46.0,
+          "mean_bytes": 26671.0,
+          "peak_live_bytes": 3878704
+        },
+        {
+          "candidates": 100,
+          "scenario": "invisible",
+          "phase": "capture",
+          "mean_us": 711.18,
+          "mean_allocations": 48.0,
+          "mean_bytes": 2280.0,
+          "peak_live_bytes": 3848026
+        },
+        {
+          "candidates": 100,
+          "scenario": "invisible",
+          "phase": "culling",
+          "mean_us": 49.2,
+          "mean_allocations": 8.0,
+          "mean_bytes": 1584.0,
+          "peak_live_bytes": 3853865
+        },
+        {
+          "candidates": 100,
+          "scenario": "invisible",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 39.925,
+          "mean_allocations": 16.0,
+          "mean_bytes": 464.0,
+          "peak_live_bytes": 3853089
+        },
+        {
+          "candidates": 100,
+          "scenario": "remove_add",
+          "phase": "capture",
+          "mean_us": 1432.33,
+          "mean_allocations": 65.0,
+          "mean_bytes": 2568.0,
+          "peak_live_bytes": 3848026
+        },
+        {
+          "candidates": 100,
+          "scenario": "remove_add",
+          "phase": "culling",
+          "mean_us": 107.03,
+          "mean_allocations": 8.0,
+          "mean_bytes": 1584.0,
+          "peak_live_bytes": 3853865
+        },
+        {
+          "candidates": 100,
+          "scenario": "remove_add",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 1062.145,
+          "mean_allocations": 46.0,
+          "mean_bytes": 26671.0,
+          "peak_live_bytes": 3878704
+        },
+        {
+          "candidates": 10000,
+          "scenario": "static",
+          "phase": "capture",
+          "mean_us": 128084.845,
+          "mean_allocations": 49.0,
+          "mean_bytes": 181127.0,
+          "peak_live_bytes": 20920088
+        },
+        {
+          "candidates": 10000,
+          "scenario": "static",
+          "phase": "culling",
+          "mean_us": 2419.72,
+          "mean_allocations": 9.0,
+          "mean_bytes": 180431.0,
+          "peak_live_bytes": 21428790
+        },
+        {
+          "candidates": 10000,
+          "scenario": "static",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 98884.535,
+          "mean_allocations": 46.0,
+          "mean_bytes": 2561071.0,
+          "peak_live_bytes": 23809454
+        },
+        {
+          "candidates": 10000,
+          "scenario": "moving",
+          "phase": "capture",
+          "mean_us": 126579.46,
+          "mean_allocations": 49.0,
+          "mean_bytes": 181127.0,
+          "peak_live_bytes": 20920088
+        },
+        {
+          "candidates": 10000,
+          "scenario": "moving",
+          "phase": "culling",
+          "mean_us": 2396.64,
+          "mean_allocations": 9.0,
+          "mean_bytes": 180431.0,
+          "peak_live_bytes": 21428790
+        },
+        {
+          "candidates": 10000,
+          "scenario": "moving",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 98200.655,
+          "mean_allocations": 46.0,
+          "mean_bytes": 2561071.0,
+          "peak_live_bytes": 23809454
+        },
+        {
+          "candidates": 10000,
+          "scenario": "invisible",
+          "phase": "capture",
+          "mean_us": 63746.655,
+          "mean_allocations": 49.0,
+          "mean_bytes": 181127.0,
+          "peak_live_bytes": 20920088
+        },
+        {
+          "candidates": 10000,
+          "scenario": "invisible",
+          "phase": "culling",
+          "mean_us": 1650.435,
+          "mean_allocations": 9.0,
+          "mean_bytes": 180431.0,
+          "peak_live_bytes": 21428790
+        },
+        {
+          "candidates": 10000,
+          "scenario": "invisible",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 83.805,
+          "mean_allocations": 16.0,
+          "mean_bytes": 464.0,
+          "peak_live_bytes": 21249439
+        },
+        {
+          "candidates": 10000,
+          "scenario": "remove_add",
+          "phase": "capture",
+          "mean_us": 127457.49,
+          "mean_allocations": 66.0,
+          "mean_bytes": 181415.0,
+          "peak_live_bytes": 20920088
+        },
+        {
+          "candidates": 10000,
+          "scenario": "remove_add",
+          "phase": "culling",
+          "mean_us": 3057.27,
+          "mean_allocations": 9.0,
+          "mean_bytes": 180431.0,
+          "peak_live_bytes": 21428790
+        },
+        {
+          "candidates": 10000,
+          "scenario": "remove_add",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 100026.775,
+          "mean_allocations": 46.0,
+          "mean_bytes": 2561071.0,
+          "peak_live_bytes": 23809454
+        }
+      ]
+    },
+    {
+      "stage": "after",
+      "instrumentation": "off",
+      "log": "after-off.txt",
+      "log_sha256": "2c03d45e714ad05f4e5c44e37ec20f9a2092cb6b4b8b54d1610124e65d216cd0",
+      "rows": [
+        {
+          "candidates": 0,
+          "scenario": "static",
+          "phase": "capture",
+          "mean_us": 44.76,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "static",
+          "phase": "culling",
+          "mean_us": 1.82,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "static",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 30.225,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "moving",
+          "phase": "capture",
+          "mean_us": 44.875,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "moving",
+          "phase": "culling",
+          "mean_us": 1.775,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "moving",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 30.23,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "invisible",
+          "phase": "capture",
+          "mean_us": 44.84,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "invisible",
+          "phase": "culling",
+          "mean_us": 1.76,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "invisible",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 30.34,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "remove_add",
+          "phase": "capture",
+          "mean_us": 45.385,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "remove_add",
+          "phase": "culling",
+          "mean_us": 1.785,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "remove_add",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 30.285,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "static",
+          "phase": "capture",
+          "mean_us": 1643.475,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "static",
+          "phase": "culling",
+          "mean_us": 106.14,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "static",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 1052.765,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "moving",
+          "phase": "capture",
+          "mean_us": 2320.03,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "moving",
+          "phase": "culling",
+          "mean_us": 103.85,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "moving",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 1055.485,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "invisible",
+          "phase": "capture",
+          "mean_us": 744.635,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "invisible",
+          "phase": "culling",
+          "mean_us": 47.49,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "invisible",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 43.485,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "remove_add",
+          "phase": "capture",
+          "mean_us": 2256.02,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "remove_add",
+          "phase": "culling",
+          "mean_us": 696.6,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "remove_add",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 1084.47,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "static",
+          "phase": "capture",
+          "mean_us": 127565.76,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "static",
+          "phase": "culling",
+          "mean_us": 2391.27,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "static",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 97354.9,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "moving",
+          "phase": "capture",
+          "mean_us": 129313.1,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "moving",
+          "phase": "culling",
+          "mean_us": 2402.26,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "moving",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 96428.875,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "invisible",
+          "phase": "capture",
+          "mean_us": 63978.305,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "invisible",
+          "phase": "culling",
+          "mean_us": 1642.07,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "invisible",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 78.305,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "remove_add",
+          "phase": "capture",
+          "mean_us": 127126.86,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "remove_add",
+          "phase": "culling",
+          "mean_us": 3121.08,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "remove_add",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 100237.01,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        }
+      ]
+    },
+    {
+      "stage": "parent",
+      "instrumentation": "on",
+      "log": "parent-on.txt",
+      "log_sha256": "89493bf96cc5bb9a5b053561b887fcfde328235b654ae69f0810775dda2db129",
+      "rows": [
+        {
+          "candidates": 0,
+          "scenario": "static",
+          "phase": "combined_tick",
+          "mean_us": 106.925,
+          "mean_allocations": 57.0,
+          "mean_bytes": 1644.0,
+          "peak_live_bytes": 3380973
+        },
+        {
+          "candidates": 0,
+          "scenario": "static",
+          "phase": "culling",
+          "mean_us": 12.94,
+          "mean_allocations": 2.0,
+          "mean_bytes": 32.0,
+          "peak_live_bytes": 3380461
+        },
+        {
+          "candidates": 0,
+          "scenario": "moving",
+          "phase": "combined_tick",
+          "mean_us": 106.24,
+          "mean_allocations": 57.0,
+          "mean_bytes": 1644.0,
+          "peak_live_bytes": 3380973
+        },
+        {
+          "candidates": 0,
+          "scenario": "moving",
+          "phase": "culling",
+          "mean_us": 12.885,
+          "mean_allocations": 2.0,
+          "mean_bytes": 32.0,
+          "peak_live_bytes": 3380461
+        },
+        {
+          "candidates": 0,
+          "scenario": "invisible",
+          "phase": "combined_tick",
+          "mean_us": 106.32,
+          "mean_allocations": 57.0,
+          "mean_bytes": 1644.0,
+          "peak_live_bytes": 3380973
+        },
+        {
+          "candidates": 0,
+          "scenario": "invisible",
+          "phase": "culling",
+          "mean_us": 12.895,
+          "mean_allocations": 2.0,
+          "mean_bytes": 32.0,
+          "peak_live_bytes": 3380461
+        },
+        {
+          "candidates": 0,
+          "scenario": "remove_add",
+          "phase": "combined_tick",
+          "mean_us": 107.1,
+          "mean_allocations": 57.0,
+          "mean_bytes": 1644.0,
+          "peak_live_bytes": 3380973
+        },
+        {
+          "candidates": 0,
+          "scenario": "remove_add",
+          "phase": "culling",
+          "mean_us": 13.145,
+          "mean_allocations": 2.0,
+          "mean_bytes": 32.0,
+          "peak_live_bytes": 3380461
+        },
+        {
+          "candidates": 100,
+          "scenario": "static",
+          "phase": "combined_tick",
+          "mean_us": 3439.45,
+          "mean_allocations": 109.0,
+          "mean_bytes": 41711.0,
+          "peak_live_bytes": 3883972
+        },
+        {
+          "candidates": 100,
+          "scenario": "static",
+          "phase": "culling",
+          "mean_us": 606.11,
+          "mean_allocations": 33.0,
+          "mean_bytes": 14052.0,
+          "peak_live_bytes": 3864333
+        },
+        {
+          "candidates": 100,
+          "scenario": "moving",
+          "phase": "combined_tick",
+          "mean_us": 3472.275,
+          "mean_allocations": 109.0,
+          "mean_bytes": 41711.0,
+          "peak_live_bytes": 3883972
+        },
+        {
+          "candidates": 100,
+          "scenario": "moving",
+          "phase": "culling",
+          "mean_us": 1262.78,
+          "mean_allocations": 33.0,
+          "mean_bytes": 14052.0,
+          "peak_live_bytes": 3864333
+        },
+        {
+          "candidates": 100,
+          "scenario": "invisible",
+          "phase": "combined_tick",
+          "mean_us": 1056.365,
+          "mean_allocations": 79.0,
+          "mean_bytes": 15504.0,
+          "peak_live_bytes": 3864333
+        },
+        {
+          "candidates": 100,
+          "scenario": "invisible",
+          "phase": "culling",
+          "mean_us": 534.74,
+          "mean_allocations": 33.0,
+          "mean_bytes": 14052.0,
+          "peak_live_bytes": 3864333
+        },
+        {
+          "candidates": 100,
+          "scenario": "remove_add",
+          "phase": "combined_tick",
+          "mean_us": 3506.545,
+          "mean_allocations": 126.0,
+          "mean_bytes": 41999.0,
+          "peak_live_bytes": 3883972
+        },
+        {
+          "candidates": 100,
+          "scenario": "remove_add",
+          "phase": "culling",
+          "mean_us": 1294.39,
+          "mean_allocations": 33.0,
+          "mean_bytes": 14052.0,
+          "peak_live_bytes": 3864333
+        },
+        {
+          "candidates": 10000,
+          "scenario": "static",
+          "phase": "combined_tick",
+          "mean_us": 314819.895,
+          "mean_allocations": 131.0,
+          "mean_bytes": 3738855.0,
+          "peak_live_bytes": 20920764
+        },
+        {
+          "candidates": 10000,
+          "scenario": "static",
+          "phase": "culling",
+          "mean_us": 47368.675,
+          "mean_allocations": 55.0,
+          "mean_bytes": 1176796.0,
+          "peak_live_bytes": 18910730
+        },
+        {
+          "candidates": 10000,
+          "scenario": "moving",
+          "phase": "combined_tick",
+          "mean_us": 313723.88,
+          "mean_allocations": 131.0,
+          "mean_bytes": 3738855.0,
+          "peak_live_bytes": 20920764
+        },
+        {
+          "candidates": 10000,
+          "scenario": "moving",
+          "phase": "culling",
+          "mean_us": 47487.77,
+          "mean_allocations": 55.0,
+          "mean_bytes": 1176796.0,
+          "peak_live_bytes": 18910730
+        },
+        {
+          "candidates": 10000,
+          "scenario": "invisible",
+          "phase": "combined_tick",
+          "mean_us": 77267.89,
+          "mean_allocations": 101.0,
+          "mean_bytes": 1178248.0,
+          "peak_live_bytes": 18910730
+        },
+        {
+          "candidates": 10000,
+          "scenario": "invisible",
+          "phase": "culling",
+          "mean_us": 46122.39,
+          "mean_allocations": 55.0,
+          "mean_bytes": 1176796.0,
+          "peak_live_bytes": 18910730
+        },
+        {
+          "candidates": 10000,
+          "scenario": "remove_add",
+          "phase": "combined_tick",
+          "mean_us": 310687.12,
+          "mean_allocations": 148.0,
+          "mean_bytes": 3739143.0,
+          "peak_live_bytes": 20920764
+        },
+        {
+          "candidates": 10000,
+          "scenario": "remove_add",
+          "phase": "culling",
+          "mean_us": 47080.365,
+          "mean_allocations": 55.0,
+          "mean_bytes": 1176796.0,
+          "peak_live_bytes": 18910730
+        }
+      ]
+    },
+    {
+      "stage": "parent",
+      "instrumentation": "off",
+      "log": "parent-off.txt",
+      "log_sha256": "d50cd7df5670f28d2d2d492401feb299b776ccd91016ad14545ebbd6383f654e",
+      "rows": [
+        {
+          "candidates": 0,
+          "scenario": "static",
+          "phase": "combined_tick",
+          "mean_us": 97.295,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "static",
+          "phase": "culling",
+          "mean_us": 11.17,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "moving",
+          "phase": "combined_tick",
+          "mean_us": 97.155,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "moving",
+          "phase": "culling",
+          "mean_us": 11.1,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "invisible",
+          "phase": "combined_tick",
+          "mean_us": 97.47,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "invisible",
+          "phase": "culling",
+          "mean_us": 11.275,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "remove_add",
+          "phase": "combined_tick",
+          "mean_us": 97.245,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "remove_add",
+          "phase": "culling",
+          "mean_us": 11.16,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "static",
+          "phase": "combined_tick",
+          "mean_us": 3358.27,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "static",
+          "phase": "culling",
+          "mean_us": 2424.175,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "moving",
+          "phase": "combined_tick",
+          "mean_us": 3808.41,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "moving",
+          "phase": "culling",
+          "mean_us": 1339.11,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "invisible",
+          "phase": "combined_tick",
+          "mean_us": 975.735,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "invisible",
+          "phase": "culling",
+          "mean_us": 576.025,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "remove_add",
+          "phase": "combined_tick",
+          "mean_us": 3806.19,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "remove_add",
+          "phase": "culling",
+          "mean_us": 612.435,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "static",
+          "phase": "combined_tick",
+          "mean_us": 312009.77,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "static",
+          "phase": "culling",
+          "mean_us": 47583.22,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "moving",
+          "phase": "combined_tick",
+          "mean_us": 312169.885,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "moving",
+          "phase": "culling",
+          "mean_us": 47044.17,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "invisible",
+          "phase": "combined_tick",
+          "mean_us": 76058.07,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "invisible",
+          "phase": "culling",
+          "mean_us": 46145.21,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "remove_add",
+          "phase": "combined_tick",
+          "mean_us": 311304.67,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "remove_add",
+          "phase": "culling",
+          "mean_us": 46629.685,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        }
+      ]
+    },
+    {
+      "stage": "final",
+      "instrumentation": "on",
+      "log": "final-on.txt",
+      "log_sha256": "f5718e7d954abf42173e94811e128d87ee1c7e0b9ff55aab062ac51d1a41ca38",
+      "rows": [
+        {
+          "candidates": 0,
+          "scenario": "static",
+          "phase": "capture",
+          "mean_us": 50.825,
+          "mean_allocations": 43.0,
+          "mean_bytes": 744.0,
+          "peak_live_bytes": 3375681
+        },
+        {
+          "candidates": 0,
+          "scenario": "static",
+          "phase": "culling",
+          "mean_us": 2.675,
+          "mean_allocations": 3.0,
+          "mean_bytes": 48.0,
+          "peak_live_bytes": 3375473
+        },
+        {
+          "candidates": 0,
+          "scenario": "static",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 34.08,
+          "mean_allocations": 16.0,
+          "mean_bytes": 464.0,
+          "peak_live_bytes": 3376185
+        },
+        {
+          "candidates": 0,
+          "scenario": "moving",
+          "phase": "capture",
+          "mean_us": 51.035,
+          "mean_allocations": 43.0,
+          "mean_bytes": 744.0,
+          "peak_live_bytes": 3375681
+        },
+        {
+          "candidates": 0,
+          "scenario": "moving",
+          "phase": "culling",
+          "mean_us": 2.66,
+          "mean_allocations": 3.0,
+          "mean_bytes": 48.0,
+          "peak_live_bytes": 3375473
+        },
+        {
+          "candidates": 0,
+          "scenario": "moving",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 33.775,
+          "mean_allocations": 16.0,
+          "mean_bytes": 464.0,
+          "peak_live_bytes": 3376185
+        },
+        {
+          "candidates": 0,
+          "scenario": "invisible",
+          "phase": "capture",
+          "mean_us": 51.1,
+          "mean_allocations": 43.0,
+          "mean_bytes": 744.0,
+          "peak_live_bytes": 3375681
+        },
+        {
+          "candidates": 0,
+          "scenario": "invisible",
+          "phase": "culling",
+          "mean_us": 2.63,
+          "mean_allocations": 3.0,
+          "mean_bytes": 48.0,
+          "peak_live_bytes": 3375473
+        },
+        {
+          "candidates": 0,
+          "scenario": "invisible",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 33.8,
+          "mean_allocations": 16.0,
+          "mean_bytes": 464.0,
+          "peak_live_bytes": 3376185
+        },
+        {
+          "candidates": 0,
+          "scenario": "remove_add",
+          "phase": "capture",
+          "mean_us": 53.185,
+          "mean_allocations": 43.0,
+          "mean_bytes": 744.0,
+          "peak_live_bytes": 3375681
+        },
+        {
+          "candidates": 0,
+          "scenario": "remove_add",
+          "phase": "culling",
+          "mean_us": 2.64,
+          "mean_allocations": 3.0,
+          "mean_bytes": 48.0,
+          "peak_live_bytes": 3375473
+        },
+        {
+          "candidates": 0,
+          "scenario": "remove_add",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 34.255,
+          "mean_allocations": 16.0,
+          "mean_bytes": 464.0,
+          "peak_live_bytes": 3376185
+        },
+        {
+          "candidates": 100,
+          "scenario": "static",
+          "phase": "capture",
+          "mean_us": 1941.725,
+          "mean_allocations": 48.0,
+          "mean_bytes": 2280.0,
+          "peak_live_bytes": 3848026
+        },
+        {
+          "candidates": 100,
+          "scenario": "static",
+          "phase": "culling",
+          "mean_us": 863.805,
+          "mean_allocations": 8.0,
+          "mean_bytes": 1584.0,
+          "peak_live_bytes": 3853865
+        },
+        {
+          "candidates": 100,
+          "scenario": "static",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 1081.25,
+          "mean_allocations": 46.0,
+          "mean_bytes": 26671.0,
+          "peak_live_bytes": 3878704
+        },
+        {
+          "candidates": 100,
+          "scenario": "moving",
+          "phase": "capture",
+          "mean_us": 1935.395,
+          "mean_allocations": 48.0,
+          "mean_bytes": 2280.0,
+          "peak_live_bytes": 3848026
+        },
+        {
+          "candidates": 100,
+          "scenario": "moving",
+          "phase": "culling",
+          "mean_us": 578.85,
+          "mean_allocations": 8.0,
+          "mean_bytes": 1584.0,
+          "peak_live_bytes": 3853865
+        },
+        {
+          "candidates": 100,
+          "scenario": "moving",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 1058.955,
+          "mean_allocations": 46.0,
+          "mean_bytes": 26671.0,
+          "peak_live_bytes": 3878704
+        },
+        {
+          "candidates": 100,
+          "scenario": "invisible",
+          "phase": "capture",
+          "mean_us": 754.68,
+          "mean_allocations": 48.0,
+          "mean_bytes": 2280.0,
+          "peak_live_bytes": 3848026
+        },
+        {
+          "candidates": 100,
+          "scenario": "invisible",
+          "phase": "culling",
+          "mean_us": 63.31,
+          "mean_allocations": 8.0,
+          "mean_bytes": 1584.0,
+          "peak_live_bytes": 3853865
+        },
+        {
+          "candidates": 100,
+          "scenario": "invisible",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 40.525,
+          "mean_allocations": 16.0,
+          "mean_bytes": 464.0,
+          "peak_live_bytes": 3853089
+        },
+        {
+          "candidates": 100,
+          "scenario": "remove_add",
+          "phase": "capture",
+          "mean_us": 1969.845,
+          "mean_allocations": 65.0,
+          "mean_bytes": 2568.0,
+          "peak_live_bytes": 3848026
+        },
+        {
+          "candidates": 100,
+          "scenario": "remove_add",
+          "phase": "culling",
+          "mean_us": 795.555,
+          "mean_allocations": 8.0,
+          "mean_bytes": 1584.0,
+          "peak_live_bytes": 3853865
+        },
+        {
+          "candidates": 100,
+          "scenario": "remove_add",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 1126.71,
+          "mean_allocations": 46.0,
+          "mean_bytes": 26671.0,
+          "peak_live_bytes": 3878704
+        },
+        {
+          "candidates": 10000,
+          "scenario": "static",
+          "phase": "capture",
+          "mean_us": 133804.63,
+          "mean_allocations": 49.0,
+          "mean_bytes": 181127.0,
+          "peak_live_bytes": 20920088
+        },
+        {
+          "candidates": 10000,
+          "scenario": "static",
+          "phase": "culling",
+          "mean_us": 2860.325,
+          "mean_allocations": 9.0,
+          "mean_bytes": 180431.0,
+          "peak_live_bytes": 21428790
+        },
+        {
+          "candidates": 10000,
+          "scenario": "static",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 98048.425,
+          "mean_allocations": 46.0,
+          "mean_bytes": 2561071.0,
+          "peak_live_bytes": 23809454
+        },
+        {
+          "candidates": 10000,
+          "scenario": "moving",
+          "phase": "capture",
+          "mean_us": 131839.21,
+          "mean_allocations": 49.0,
+          "mean_bytes": 181127.0,
+          "peak_live_bytes": 20920088
+        },
+        {
+          "candidates": 10000,
+          "scenario": "moving",
+          "phase": "culling",
+          "mean_us": 3541.64,
+          "mean_allocations": 9.0,
+          "mean_bytes": 180431.0,
+          "peak_live_bytes": 21428790
+        },
+        {
+          "candidates": 10000,
+          "scenario": "moving",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 98006.845,
+          "mean_allocations": 46.0,
+          "mean_bytes": 2561071.0,
+          "peak_live_bytes": 23809454
+        },
+        {
+          "candidates": 10000,
+          "scenario": "invisible",
+          "phase": "capture",
+          "mean_us": 66557.085,
+          "mean_allocations": 49.0,
+          "mean_bytes": 181127.0,
+          "peak_live_bytes": 20920088
+        },
+        {
+          "candidates": 10000,
+          "scenario": "invisible",
+          "phase": "culling",
+          "mean_us": 1671.735,
+          "mean_allocations": 9.0,
+          "mean_bytes": 180431.0,
+          "peak_live_bytes": 21428790
+        },
+        {
+          "candidates": 10000,
+          "scenario": "invisible",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 82.98,
+          "mean_allocations": 16.0,
+          "mean_bytes": 464.0,
+          "peak_live_bytes": 21249439
+        },
+        {
+          "candidates": 10000,
+          "scenario": "remove_add",
+          "phase": "capture",
+          "mean_us": 132288.81,
+          "mean_allocations": 66.0,
+          "mean_bytes": 181415.0,
+          "peak_live_bytes": 20920088
+        },
+        {
+          "candidates": 10000,
+          "scenario": "remove_add",
+          "phase": "culling",
+          "mean_us": 2915.91,
+          "mean_allocations": 9.0,
+          "mean_bytes": 180431.0,
+          "peak_live_bytes": 21428790
+        },
+        {
+          "candidates": 10000,
+          "scenario": "remove_add",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 97395.43,
+          "mean_allocations": 46.0,
+          "mean_bytes": 2561071.0,
+          "peak_live_bytes": 23809454
+        }
+      ]
+    },
+    {
+      "stage": "final",
+      "instrumentation": "off",
+      "log": "final-off.txt",
+      "log_sha256": "3db1b2b2d1526aa55936cf5097bdd23f710c817ccf227dd201ed56a1cf82e2ac",
+      "rows": [
+        {
+          "candidates": 0,
+          "scenario": "static",
+          "phase": "capture",
+          "mean_us": 47.64,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "static",
+          "phase": "culling",
+          "mean_us": 1.975,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "static",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 37.865,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "moving",
+          "phase": "capture",
+          "mean_us": 46.845,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "moving",
+          "phase": "culling",
+          "mean_us": 1.925,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "moving",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 31.9,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "invisible",
+          "phase": "capture",
+          "mean_us": 46.665,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "invisible",
+          "phase": "culling",
+          "mean_us": 1.92,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "invisible",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 32.35,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "remove_add",
+          "phase": "capture",
+          "mean_us": 46.585,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "remove_add",
+          "phase": "culling",
+          "mean_us": 1.94,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 0,
+          "scenario": "remove_add",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 31.89,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "static",
+          "phase": "capture",
+          "mean_us": 1787.135,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "static",
+          "phase": "culling",
+          "mean_us": 540.39,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "static",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 1075.255,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "moving",
+          "phase": "capture",
+          "mean_us": 1860.215,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "moving",
+          "phase": "culling",
+          "mean_us": 849.84,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "moving",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 1136.06,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "invisible",
+          "phase": "capture",
+          "mean_us": 797.25,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "invisible",
+          "phase": "culling",
+          "mean_us": 2554.09,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "invisible",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 55.005,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "remove_add",
+          "phase": "capture",
+          "mean_us": 1735.805,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "remove_add",
+          "phase": "culling",
+          "mean_us": 1920.88,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 100,
+          "scenario": "remove_add",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 1142.28,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "static",
+          "phase": "capture",
+          "mean_us": 135061.03,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "static",
+          "phase": "culling",
+          "mean_us": 2474.82,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "static",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 99338.555,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "moving",
+          "phase": "capture",
+          "mean_us": 132481.655,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "moving",
+          "phase": "culling",
+          "mean_us": 3280.86,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "moving",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 98896.165,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "invisible",
+          "phase": "capture",
+          "mean_us": 65911.88,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "invisible",
+          "phase": "culling",
+          "mean_us": 1678.75,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "invisible",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 79.14,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "remove_add",
+          "phase": "capture",
+          "mean_us": 133585.85,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "remove_add",
+          "phase": "culling",
+          "mean_us": 3169.655,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        },
+        {
+          "candidates": 10000,
+          "scenario": "remove_add",
+          "phase": "mock_gpu_prepare",
+          "mean_us": 97896.75,
+          "mean_allocations": null,
+          "mean_bytes": null,
+          "peak_live_bytes": null
+        }
+      ]
+    }
+  ],
+  "parent_comparison": "edde63b8 isolated engine source unchanged. Parent combined_tick contains CPU extraction and mock GPU preparation. Final capture and mock_gpu_prepare are separate. Begin/End/Invalidate and auxiliary candidate assembly are outside measured intervals, so sums are not complete frame cost. Parent independent culling also reads/writes ECS bounds and visibility; final independent culling starts from preassembled candidates.",
+  "remaining_limits": "Debug CPU samples only; 20 frames per scenario; no Release/FPS budget claim. Small-scene job scheduling is noisy. Peak CRT live bytes include preexisting allocations and probe-owned containers, so they are not an engine-only memory budget."
+}

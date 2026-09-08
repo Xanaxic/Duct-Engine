@@ -1363,3 +1363,14 @@ Linux 的 27 skipped 保留在日志中，未改成通过；非 GPU 闸与 GPU s
 ### 最终工作树快照
 
 最终快照目录为 `build/verification/render-stack-final-review-20260908/`；`tracked.patch` 保存相对 HEAD 的全部 tracked 改动，`untracked.zip` 保存所有未忽略的新文件，`snapshot-manifest.json` 保存路径和 SHA256。必须合用，不能仅用 patch 还原这批实现。原 `render-stack-review-20260908/` 历史快照保留。
+
+
+### 2026-09-08 定向修复期间的验收状态更正
+
+后续 review 发现 F01～F08，新的修复事实以 `render-stack-repair-execution-record.md` 为准。上文历史测试与快照记录保留，不能作为新修复的测试结果。
+原 verification-summary.json 的 manual_visual_signed=true 没有可追溯维护者确认，且与本记录末尾“未签”矛盾。字段更正为 null/unconfirmed，附 previous_value=true 和更正原因；这不是代理重新签核，也不否认历史自动测试。维护者随后于 2026-09-08 对正式 Workspace 给出真实确认，记录在定向修复证据中，不是对本段历史误签的回写。RA-7 当前不得视为整体验收完成。
+
+
+### 2026-09-08 定向修复最终追加
+
+后续 FIX-1～FIX-5 已实现并测量，Windows 4039、ASan/UBSan 108 通过；Linux 两编译器结果与 27 条平台跳过分别保留。2026-09-08 亮屏严格 GPU 已 80/80，维护者已确认正式 Workspace 人工视觉；记录在定向修复证据中。这不是 RA-7/修复的整体验收完成；独立复核仍开放。当前状态以 [定向修复执行记录](render-stack-repair-execution-record.md) 和对应 verification-summary 为准，历史通过记录不等于当前验收通过。

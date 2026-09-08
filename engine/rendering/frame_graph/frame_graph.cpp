@@ -886,16 +886,16 @@ auto FrameGraphBuilder::SetDepthReadAttachment(ResourceHandle resource, rhi::Loa
                 std::to_string(resource),
             duct::ErrorSubsystem::Rendering);
     }
-    if (loadOp == rhi::LoadOp::Clear) {
+    if (loadOp != rhi::LoadOp::Load) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "FrameGraphBuilder::SetDepthReadAttachment: Clear loadOp would write depth",
+            "FrameGraphBuilder::SetDepthReadAttachment: read-only depth requires Load",
             duct::ErrorSubsystem::Rendering);
     }
-    if (storeOp == rhi::StoreOp::Store) {
+    if (storeOp != rhi::StoreOp::None) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "FrameGraphBuilder::SetDepthReadAttachment: Store storeOp would imply depth writes",
+            "FrameGraphBuilder::SetDepthReadAttachment: read-only depth requires None storeOp",
             duct::ErrorSubsystem::Rendering);
     }
 
@@ -958,6 +958,7 @@ auto FrameGraphBuilder::BeginPass(const std::string& name, PassType type, Execut
 }
 
 void FrameGraphBuilder::Reset() {
+    scope_ = FrameGraphScope{std::make_shared<const FrameGraphScope::Epoch>()};
     declarations_.clear();
     resources_.clear();
     Touch();
@@ -1243,12 +1244,22 @@ auto FrameGraph::Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandLis
     return Result<void>::Ok();
 }
 
+auto FrameGraph::RetainExecutionOwner(std::shared_ptr<const void> owner) -> Result<void> {
+    if (!owner) {
+        return Result<void>::Err(ErrorCode::InvalidData, "FrameGraph execution owner is null",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    executionOwners_.push_back(std::move(owner));
+    return Result<void>::Ok();
+}
+
 void FrameGraph::Reset() {
     builder_.Reset();
     compilePlan_ = {};
     lastDebugDump_ = {};
     compiled_ = false;
     compiledBuilderGeneration_ = 0;
+    executionOwners_.clear();
 }
 
 } // namespace duct::frame_graph

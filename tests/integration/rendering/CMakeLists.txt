@@ -96,6 +96,7 @@ if(DUCT_RHI_ENABLE_D3D12)
         SOURCES test_forward_transparency.cpp
         LIBS
         duct_core
+        duct_render_overlays
         duct_platform
         SDL3::SDL3
         duct_rhi
@@ -323,6 +324,7 @@ duct_add_gtest(duct_test_forward_transparency
     SOURCES test_forward_transparency.cpp
     LIBS
     duct_core
+        duct_render_overlays
     duct_platform
     SDL3::SDL3
     duct_rhi

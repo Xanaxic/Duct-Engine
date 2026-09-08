@@ -7,6 +7,7 @@
 #include "engine/rendering/rhi/rhi_rendering.h"
 
 #include <functional>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -97,6 +98,14 @@ struct FrameGraphPhysicalization {
 
 class FrameGraphBuilder {
   public:
+    FrameGraphBuilder() = default;
+    FrameGraphBuilder(const FrameGraphBuilder&) = delete;
+    auto operator=(const FrameGraphBuilder&) -> FrameGraphBuilder& = delete;
+    FrameGraphBuilder(FrameGraphBuilder&&) noexcept = default;
+    auto operator=(FrameGraphBuilder&&) noexcept -> FrameGraphBuilder& = default;
+    // Moving transfers scope; Reset is required before reusing the moved-from builder.
+    [[nodiscard]] auto GetScope() const noexcept -> FrameGraphScope { return scope_; }
+
     // Create a transient texture declaration. C2 validates the descriptor and lifetime metadata;
     // Physicalize later binds compiled transient declarations to RHI placed resources.
     auto CreateTexture(const FrameGraphTextureDesc& desc) -> Result<ResourceHandle>;
@@ -212,6 +221,7 @@ class FrameGraphBuilder {
                                               const char* accessKind) const -> Result<void>;
     void Touch() noexcept { ++mutationGeneration_; }
 
+    FrameGraphScope scope_{std::make_shared<const FrameGraphScope::Epoch>()};
     std::vector<PassDeclaration> declarations_;
     std::vector<ResourceDeclaration> resources_;
     std::uint64_t mutationGeneration_ = 0;
@@ -255,10 +265,15 @@ class FrameGraph {
     auto Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandList,
                  const FrameGraphPhysicalization& physicalization) -> Result<void>;
 
+    // Retain CPU objects borrowed by recorded callbacks until Reset/destruction.
+    // GPU resource owners must additionally obey their submission retirement contract.
+    [[nodiscard]] auto RetainExecutionOwner(std::shared_ptr<const void> owner) -> Result<void>;
+
     // Clear all passes (for reuse next frame).
     void Reset();
 
   private:
+    std::vector<std::shared_ptr<const void>> executionOwners_;
     FrameGraphBuilder builder_;
     FrameGraphCompilePlan compilePlan_;
     FrameGraphDebugDump lastDebugDump_;

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 from collections import defaultdict
 from pathlib import Path
@@ -37,14 +38,20 @@ def _iter_cmake_files(cmake_root: Path):
     resolved_root = cmake_root.resolve()
     root_parts = tuple(part.lower() for part in resolved_root.parts)
     root_is_archmap_fixture = _contains_sequence(root_parts, ARCHMAP_FIXTURE_MARKER)
-    for cmake_file in sorted(resolved_root.rglob("CMakeLists.txt")):
-        relative_parts = tuple(part.lower() for part in cmake_file.relative_to(resolved_root).parts)
-        parts = tuple(part.lower() for part in cmake_file.resolve().parts)
-        if any(part in EXCLUDED_DIR_NAMES for part in relative_parts):
+    cmake_files: list[Path] = []
+    for directory, child_dirs, files in os.walk(resolved_root):
+        # Prune before descent: filtering rglob results still visits every build/cache file.
+        child_dirs[:] = [name for name in child_dirs if name.lower() not in EXCLUDED_DIR_NAMES]
+        current = Path(directory)
+        if not root_is_archmap_fixture and _contains_sequence(
+            tuple(part.lower() for part in current.parts), ARCHMAP_FIXTURE_MARKER
+        ):
+            child_dirs.clear()
             continue
-        if not root_is_archmap_fixture and _contains_sequence(parts, ARCHMAP_FIXTURE_MARKER):
-            continue
-        yield cmake_file
+        if "CMakeLists.txt" in files:
+            cmake_files.append(current / "CMakeLists.txt")
+    yield from sorted(cmake_files)
+
 
 
 def parse_target_links(cmake_root: Path, known_targets: set[str] | None = None) -> dict[str, set[str]]:

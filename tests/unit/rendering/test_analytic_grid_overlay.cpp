@@ -53,12 +53,14 @@ using duct::tests::rendering::MockDevice;
     };
 }
 
-[[nodiscard]] auto MakeSceneColorBinding(duct::frame_graph::ResourceHandle resource)
+[[nodiscard]] auto MakeSceneColorBinding(const duct::frame_graph::FrameGraphBuilder& builder,
+                                         duct::frame_graph::ResourceHandle resource)
     -> duct::render::RenderColorGraphBinding {
     return duct::render::RenderColorGraphBinding{
         .texture =
             {
                 .identity = TestOverlayIdentity(),
+                .scope = builder.GetScope(),
                 .resource = resource,
                 .extent = {.width = 1280, .height = 720},
                 .format = duct::rhi::Format::R16G16B16A16_SFloat,
@@ -68,12 +70,14 @@ using duct::tests::rendering::MockDevice;
     };
 }
 
-[[nodiscard]] auto MakeSceneDepthBinding(duct::frame_graph::ResourceHandle resource)
+[[nodiscard]] auto MakeSceneDepthBinding(const duct::frame_graph::FrameGraphBuilder& builder,
+                                         duct::frame_graph::ResourceHandle resource)
     -> duct::render::RenderDepthGraphBinding {
     return duct::render::RenderDepthGraphBinding{
         .texture =
             {
                 .identity = TestOverlayIdentity(),
+                .scope = builder.GetScope(),
                 .resource = resource,
                 .extent = {.width = 1280, .height = 720},
                 .format = duct::rhi::Format::D32_SFloat,
@@ -164,8 +168,8 @@ TEST(AnalyticGridOverlay, DeclaresSceneColorAndDepthReadAttachments) {
     duct::render::RenderOverlayFrameContext context{
         .frameGraph = graph,
         .expectedIdentity = TestOverlayIdentity(),
-        .sceneColor = MakeSceneColorBinding(color.Unwrap()),
-        .sceneDepth = MakeSceneDepthBinding(depth.Unwrap()),
+        .sceneColor = MakeSceneColorBinding(graph.GetBuilder(), color.Unwrap()),
+        .sceneDepth = MakeSceneDepthBinding(graph.GetBuilder(), depth.Unwrap()),
         .viewProjectionMatrix = duct::math::float4x4::Identity(),
     };
 
@@ -194,7 +198,7 @@ TEST(AnalyticGridOverlay, DeclaresSceneColorAndDepthReadAttachments) {
     EXPECT_EQ(depthAttachments[0].kind, FrameGraphUseKind::DepthReadAttachment);
     EXPECT_EQ(depthAttachments[0].state, FrameResourceState::DepthRead);
     EXPECT_EQ(depthAttachments[0].loadOp, duct::rhi::LoadOp::Load);
-    EXPECT_EQ(depthAttachments[0].storeOp, duct::rhi::StoreOp::DontCare);
+    EXPECT_EQ(depthAttachments[0].storeOp, duct::rhi::StoreOp::None);
 
     pass.Unwrap()->Shutdown();
 }
@@ -220,13 +224,13 @@ TEST(AnalyticGridOverlay, RejectsDisplayColorBoundAsSceneColor) {
     ASSERT_TRUE(depth.IsOk()) << depth.GetError().Message();
     AddScenePass(graph, color.Unwrap(), depth.Unwrap());
 
-    auto sceneColor = MakeSceneColorBinding(color.Unwrap());
+    auto sceneColor = MakeSceneColorBinding(graph.GetBuilder(), color.Unwrap());
     sceneColor.colorDomain = duct::render::RenderColorDomain::DisplayAcesUnorm;
     duct::render::RenderOverlayFrameContext context{
         .frameGraph = graph,
         .expectedIdentity = TestOverlayIdentity(),
         .sceneColor = sceneColor,
-        .sceneDepth = MakeSceneDepthBinding(depth.Unwrap()),
+        .sceneDepth = MakeSceneDepthBinding(graph.GetBuilder(), depth.Unwrap()),
         .viewProjectionMatrix = duct::math::float4x4::Identity(),
     };
 
@@ -258,13 +262,13 @@ TEST(AnalyticGridOverlay, RequiresMatchingFrameGraphResourceFormats) {
     ASSERT_TRUE(depth.IsOk()) << depth.GetError().Message();
     AddScenePass(graph, color.Unwrap(), depth.Unwrap());
 
-    auto sceneColor = MakeSceneColorBinding(color.Unwrap());
+    auto sceneColor = MakeSceneColorBinding(graph.GetBuilder(), color.Unwrap());
     sceneColor.texture.format = duct::rhi::Format::R8G8B8A8_UNorm;
     duct::render::RenderOverlayFrameContext context{
         .frameGraph = graph,
         .expectedIdentity = TestOverlayIdentity(),
         .sceneColor = sceneColor,
-        .sceneDepth = MakeSceneDepthBinding(depth.Unwrap()),
+        .sceneDepth = MakeSceneDepthBinding(graph.GetBuilder(), depth.Unwrap()),
         .viewProjectionMatrix = duct::math::float4x4::Identity(),
     };
 

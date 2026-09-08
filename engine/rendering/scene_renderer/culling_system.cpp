@@ -3,7 +3,9 @@
 #include "engine/core/math/geometry.h"
 #include "engine/jobs/jobs.h"
 
+#include <algorithm>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -41,23 +43,16 @@ auto CullingSystem::Run(const RenderViewData& view, std::span<const CullingCandi
     }
 
     const auto frustum = duct::math::BuildFrustumFromViewProjection(view.viewProjectionMatrix);
-    std::vector<duct::math::AABB> bounds;
-    bounds.reserve(candidates.size());
-    for (const auto& candidate : candidates) {
-        bounds.push_back(candidate.worldBounds);
-    }
-
-    std::vector<std::uint8_t> mask(bounds.size(), 1);
+    std::vector<EntityVisibility> classifications(candidates.size());
     jobs::ParallelForDesc desc;
-    desc.count = static_cast<std::uint32_t>(bounds.size());
+    desc.count = static_cast<std::uint32_t>(candidates.size());
     desc.grainSize = 64;
     desc.debugName = "FrustumCull";
-    const auto* boundsData = bounds.data();
-    auto* maskData = mask.data();
-    desc.body = [boundsData, maskData, frustum](jobs::JobContext&, std::uint32_t begin,
-                                                std::uint32_t end) {
+    auto* classified = classifications.data();
+    desc.body = [candidates, classified, frustum](jobs::JobContext&, std::uint32_t begin,
+                                                  std::uint32_t end) {
         for (std::uint32_t i = begin; i < end; ++i) {
-            maskData[i] = AabbVisible(boundsData[i], frustum) ? 1 : 0;
+            classified[i] = {candidates[i].entity, AabbVisible(candidates[i].worldBounds, frustum)};
         }
     };
     auto submit = jobSystem_->ParallelFor(std::move(desc));
@@ -69,11 +64,48 @@ auto CullingSystem::Run(const RenderViewData& view, std::span<const CullingCandi
         return duct::Result<ViewCullingResult>::Err(std::move(waitResult).TakeError());
     }
 
-    result.visibleByEntity.reserve(candidates.size());
-    for (std::size_t i = 0; i < candidates.size(); ++i) {
-        result.visibleByEntity.emplace(candidates[i].entity, mask[i] != 0);
-    }
-    return duct::Result<ViewCullingResult>::Ok(std::move(result));
+    return duct::Result<ViewCullingResult>::Ok(
+        ViewCullingResult(generation_, view.hasActiveCamera, std::move(classifications)));
+}
+
+namespace {
+auto EntityKey(duct::ecs::EntityHandle entity) noexcept -> std::uint64_t {
+    return (static_cast<std::uint64_t>(entity.generation) << 32) | entity.index;
+}
+} // namespace
+
+ViewCullingResult::ViewCullingResult(std::uint64_t frameGeneration, bool activeCamera,
+                                     std::vector<EntityVisibility> classifications)
+    : generation(frameGeneration), hasActiveCamera(activeCamera),
+      classifications_(std::move(classifications)) {
+    std::stable_sort(classifications_.begin(), classifications_.end(),
+                     [](const EntityVisibility& left, const EntityVisibility& right) {
+                         return EntityKey(left.entity) < EntityKey(right.entity);
+                     });
+    classifications_.erase(
+        std::unique(classifications_.begin(), classifications_.end(),
+                    [](const EntityVisibility& left, const EntityVisibility& right) {
+                        return left.entity == right.entity;
+                    }),
+        classifications_.end());
+}
+
+auto ViewCullingResult::Find(duct::ecs::EntityHandle entity) const noexcept
+    -> const EntityVisibility* {
+    const auto entry =
+        std::lower_bound(classifications_.begin(), classifications_.end(), EntityKey(entity),
+                         [](const EntityVisibility& value, std::uint64_t key) {
+                             return EntityKey(value.entity) < key;
+                         });
+    return entry != classifications_.end() && entry->entity == entity ? &*entry : nullptr;
+}
+auto ViewCullingResult::IsCulled(duct::ecs::EntityHandle entity) const noexcept -> bool {
+    const auto* entry = Find(entity);
+    return entry != nullptr && !entry->visible;
+}
+auto ViewCullingResult::IsClassifiedVisible(duct::ecs::EntityHandle entity) const noexcept -> bool {
+    const auto* entry = Find(entity);
+    return entry != nullptr && entry->visible;
 }
 
 } // namespace duct::scene_renderer

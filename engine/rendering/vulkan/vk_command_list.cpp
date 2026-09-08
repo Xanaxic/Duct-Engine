@@ -114,6 +114,7 @@ auto VulkanCommandList::Begin() -> Result<void> {
     hasBoundGraphicsPipeline_ = false;
     boundPipelineColorAttachmentFormat_ = VK_FORMAT_UNDEFINED;
     boundPipelineDepthAttachmentFormat_ = VK_FORMAT_UNDEFINED;
+    boundPipelineWritesDepth_ = false;
     activeExternalTransitions_ = false;
 
     VkCommandBufferBeginInfo beginInfo{};
@@ -798,6 +799,13 @@ auto VulkanCommandList::ValidateBoundGraphicsPipelineForActiveRendering() const 
         return Result<void>::Err(ErrorCode::InvalidData, "Draw requires a graphics pipeline bound",
                                  duct::ErrorSubsystem::Rendering);
     }
+    if (activeHasDepth_ &&
+        activeDepthFinalLayout_ == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL &&
+        boundPipelineWritesDepth_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Draw: read-only depth attachment rejects depth-writing pipeline",
+                                 duct::ErrorSubsystem::Rendering);
+    }
     return detail::ValidateRenderingPipelineCompatibility(
         activeColorAttachmentFormat_, activeHasDepth_, activeDepthAttachmentFormat_,
         boundPipelineColorAttachmentFormat_, boundPipelineDepthAttachmentFormat_);
@@ -816,6 +824,13 @@ auto VulkanCommandList::SetPipeline(PipelineHandle pipeline) -> Result<void> {
     auto& pipelineRef = vulkanPipeline.Unwrap().get();
 
     if (isInRendering_) {
+        if (activeHasDepth_ &&
+            activeDepthFinalLayout_ == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL &&
+            pipelineRef.WritesDepth()) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "SetPipeline: read-only depth rejects depth-writing pipeline",
+                                     duct::ErrorSubsystem::Rendering);
+        }
         auto compatibility = detail::ValidateRenderingPipelineCompatibility(
             activeColorAttachmentFormat_, activeHasDepth_, activeDepthAttachmentFormat_,
             pipelineRef.GetColorAttachmentFormat(), pipelineRef.GetDepthAttachmentFormat());
@@ -828,6 +843,7 @@ auto VulkanCommandList::SetPipeline(PipelineHandle pipeline) -> Result<void> {
     hasBoundGraphicsPipeline_ = true;
     boundPipelineColorAttachmentFormat_ = pipelineRef.GetColorAttachmentFormat();
     boundPipelineDepthAttachmentFormat_ = pipelineRef.GetDepthAttachmentFormat();
+    boundPipelineWritesDepth_ = pipelineRef.WritesDepth();
     return Result<void>::Ok();
 }
 

@@ -31,6 +31,12 @@ struct PostChainConfig {
 
 class PostChain final {
   public:
+    PostChain() = default;
+    PostChain(const PostChain&) = delete;
+    auto operator=(const PostChain&) -> PostChain& = delete;
+    PostChain(PostChain&&) = delete;
+    auto operator=(PostChain&&) -> PostChain& = delete;
+
     [[nodiscard]] auto Configure(const PostChainConfig& config) -> Result<void>;
     [[nodiscard]] auto Prepare(rhi::Format outputFormat) -> Result<void>;
     [[nodiscard]] auto BindSceneColor(rhi::TextureHandle physicalizedSceneColor) -> Result<void>;

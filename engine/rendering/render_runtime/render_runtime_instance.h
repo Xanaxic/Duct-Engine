@@ -5,8 +5,8 @@
 #include "engine/rendering/render_core/frame_context.h"
 #include "engine/rendering/render_core/render_capabilities.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
-#include "engine/rendering/render_core/render_overlay.h"
 #include "engine/rendering/render_core/render_output_texture.h"
+#include "engine/rendering/render_core/render_overlay.h"
 #include "engine/rendering/render_runtime/render_runtime_pipeline_registry.h"
 #include "engine/rendering/render_runtime/render_view_request.h"
 #include "engine/rendering/rhi/rhi_device.h"
@@ -37,6 +37,7 @@ enum class RenderFrameInputState : std::uint8_t {
     AwaitingInputs,
     Consuming,
     Prepared,
+    GraphBuilt,
     Failed,
 };
 
@@ -97,7 +98,7 @@ class RenderRuntimeInstance final {
 
     [[nodiscard]] auto ConfigureOverlayPasses(render::RenderOverlaySetDesc overlaySet)
         -> Result<void>;
-    void ClearOverlayPasses() noexcept;
+    [[nodiscard]] auto ClearOverlayPasses() -> Result<void>;
 
     [[nodiscard]] auto BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle) -> Result<void>;
     [[nodiscard]] auto PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
@@ -125,6 +126,7 @@ class RenderRuntimeInstance final {
     RuntimeCameraSource cameraSource_ = RuntimeCameraSource::EcsWorldCamera;
     render::RenderFrameLifecycle* lifecycle_ = nullptr;
     RenderFrameInputState inputState_ = RenderFrameInputState::NoActiveInputs;
+    std::optional<render::RenderFrameSerial> transactionSerial_;
     std::optional<render::FrameToken> activeToken_;
     render::RenderFrameSerial activeSerial_{};
     render::RenderFrameKind activeFrameKind_ = render::RenderFrameKind::Scene;

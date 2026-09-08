@@ -83,9 +83,10 @@ struct SceneRendererVisFixture {
     }
 };
 
-void StampCulled(duct::scene_renderer::ViewCullingResult& culling,
-                 duct::ecs::EntityHandle entity, bool visibleThisFrame) {
-    culling.visibleByEntity[entity] = visibleThisFrame;
+void StampCulled(duct::scene_renderer::ViewCullingResult& culling, duct::ecs::EntityHandle entity,
+                 bool visibleThisFrame) {
+    culling = duct::scene_renderer::ViewCullingResult(culling.generation, culling.hasActiveCamera,
+                                                      {{entity, visibleThisFrame}});
 }
 
 TEST(SceneRendererVisibility, CulledEntitySkipsRenderItem) {
@@ -131,3 +132,31 @@ TEST(SceneRendererVisibility, MeshRendererVisibleFalseStillSkips) {
 }
 
 } // namespace
+
+TEST(SceneRendererVisibility, RecycledBatchStorageDoesNotMutateFrozenCopies) {
+    SceneRendererVisFixture fixture;
+    duct::scene_renderer::SceneRenderer renderer(fixture.world, fixture.resources, fixture.assets);
+    const auto view = duct::tests::rendering::ViewFromWorld(fixture.world);
+    ASSERT_TRUE(renderer.OnUpdate(view, {}).IsOk());
+    auto batch = renderer.TakeRenderItemBatch();
+    ASSERT_EQ(batch.GetItems().size(), 1U);
+    const auto frozen = batch;
+    const auto* storage = batch.GetItems().data();
+    renderer.RecycleRenderItemBatch(std::move(batch));
+    EXPECT_TRUE(renderer.GetRenderItemBatch().GetItems().empty());
+    auto& mesh =
+        fixture.world.GetComponent<duct::scene::MeshRenderer>(fixture.entity).Unwrap().get();
+    mesh.visible = false;
+    ASSERT_TRUE(renderer.OnUpdate(view, {}).IsOk());
+    EXPECT_TRUE(renderer.GetRenderItemBatch().GetItems().empty());
+    ASSERT_EQ(frozen.GetItems().size(), 1U);
+    EXPECT_EQ(frozen.GetFrameSerial(), 1U);
+    renderer.RecycleRenderItemBatch(renderer.TakeRenderItemBatch());
+    mesh.visible = true;
+    ASSERT_TRUE(renderer.OnUpdate(view, {}).IsOk());
+    ASSERT_EQ(renderer.GetRenderItemBatch().GetItems().size(), 1U);
+    EXPECT_EQ(renderer.GetRenderItemBatch().GetItems().data(), storage);
+    EXPECT_NE(frozen.GetItems().data(), storage);
+    EXPECT_EQ(renderer.GetRenderItemBatch().GetFrameSerial(), 3U);
+    EXPECT_EQ(frozen.GetFrameSerial(), 1U);
+}

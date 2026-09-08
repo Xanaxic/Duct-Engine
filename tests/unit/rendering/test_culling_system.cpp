@@ -45,7 +45,8 @@ using duct::scene_renderer::ViewCullingResult;
 TEST(CullingSystem, FrontObjectVisible) {
     duct::ecs::World world;
     auto entity = world.CreateEntity();
-    CullingCandidate candidate{.entity = entity, .worldBounds = MakeAabbAt(float3{0, 0, -10}, 1.0F)};
+    CullingCandidate candidate{.entity = entity,
+                               .worldBounds = MakeAabbAt(float3{0, 0, -10}, 1.0F)};
 
     duct::jobs::JobSystem jobs;
     ASSERT_TRUE(jobs.Initialize(duct::jobs::JobSystemDesc{.workerCount = 2}).IsOk());
@@ -203,3 +204,17 @@ TEST(CullingSystem, SingleThreadMatchesMultiThread) {
 }
 
 } // namespace
+
+TEST(CullingSystem, ClassificationOrderAndEntityGenerationDoNotAlias) {
+    const duct::ecs::EntityHandle first{11, 1}, replaced{11, 2}, unknown{12, 1};
+    ViewCullingResult result(7, true, {{replaced, true}, {first, false}, {first, true}});
+    EXPECT_TRUE(result.IsCulled(first));
+    EXPECT_FALSE(result.IsCulled(replaced));
+    EXPECT_TRUE(result.IsClassifiedVisible(replaced));
+    EXPECT_FALSE(result.IsCulled(unknown));
+    EXPECT_FALSE(result.IsClassifiedVisible(unknown));
+    const auto frozen = result;
+    result = ViewCullingResult(8, true, {{first, true}});
+    EXPECT_TRUE(frozen.IsCulled(first));
+    EXPECT_FALSE(result.IsCulled(first));
+}

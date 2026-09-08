@@ -60,6 +60,8 @@ enum class LoadOp : std::uint8_t {
 enum class StoreOp : std::uint8_t {
     Store,
     DontCare,
+    // No store access; preserves contents only when the attachment is not written.
+    None,
 };
 
 enum class ShaderStage : std::uint8_t {

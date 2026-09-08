@@ -25,13 +25,15 @@ constexpr float kReferenceDepthBias = 0.0005F;
     };
 }
 
-[[nodiscard]] auto MakeSceneColorBinding(duct::frame_graph::ResourceHandle resource,
+[[nodiscard]] auto MakeSceneColorBinding(const duct::frame_graph::FrameGraphBuilder& builder,
+                                         duct::frame_graph::ResourceHandle resource,
                                          std::uint32_t extent = 64)
     -> duct::render::RenderColorGraphBinding {
     return duct::render::RenderColorGraphBinding{
         .texture =
             {
                 .identity = TestOverlayIdentity(),
+                .scope = builder.GetScope(),
                 .resource = resource,
                 .extent = {.width = extent, .height = extent},
                 .format = duct::rhi::Format::R16G16B16A16_SFloat,
@@ -41,13 +43,15 @@ constexpr float kReferenceDepthBias = 0.0005F;
     };
 }
 
-[[nodiscard]] auto MakeSceneDepthBinding(duct::frame_graph::ResourceHandle resource,
+[[nodiscard]] auto MakeSceneDepthBinding(const duct::frame_graph::FrameGraphBuilder& builder,
+                                         duct::frame_graph::ResourceHandle resource,
                                          std::uint32_t extent = 64)
     -> duct::render::RenderDepthGraphBinding {
     return duct::render::RenderDepthGraphBinding{
         .texture =
             {
                 .identity = TestOverlayIdentity(),
+                .scope = builder.GetScope(),
                 .resource = resource,
                 .extent = {.width = extent, .height = extent},
                 .format = duct::rhi::Format::D32_SFloat,
@@ -57,13 +61,15 @@ constexpr float kReferenceDepthBias = 0.0005F;
     };
 }
 
-[[nodiscard]] auto MakeDisplayColorBinding(duct::frame_graph::ResourceHandle resource,
+[[nodiscard]] auto MakeDisplayColorBinding(const duct::frame_graph::FrameGraphBuilder& builder,
+                                           duct::frame_graph::ResourceHandle resource,
                                            std::uint32_t extent = 64)
     -> duct::render::RenderColorGraphBinding {
     return duct::render::RenderColorGraphBinding{
         .texture =
             {
                 .identity = TestOverlayIdentity(),
+                .scope = builder.GetScope(),
                 .resource = resource,
                 .extent = {.width = extent, .height = extent},
                 .format = duct::rhi::Format::R8G8B8A8_UNorm,
@@ -73,12 +79,12 @@ constexpr float kReferenceDepthBias = 0.0005F;
     };
 }
 
-[[nodiscard]] auto MakeObjectMaskBindings(duct::frame_graph::ResourceHandle depth,
-                                          duct::frame_graph::ResourceHandle selectionClass,
-                                          duct::render::RenderGraphBindingIdentity identity =
-                                              TestOverlayIdentity(),
-                                          std::uint32_t extent = 64)
-    -> duct::render::ObjectMaskBindings {
+[[nodiscard]] auto
+MakeObjectMaskBindings(const duct::frame_graph::FrameGraphBuilder& builder,
+                       duct::frame_graph::ResourceHandle depth,
+                       duct::frame_graph::ResourceHandle selectionClass,
+                       duct::render::RenderGraphBindingIdentity identity = TestOverlayIdentity(),
+                       std::uint32_t extent = 64) -> duct::render::ObjectMaskBindings {
     return duct::render::ObjectMaskBindings{
         .identity = identity,
         .selectionDepth =
@@ -86,6 +92,7 @@ constexpr float kReferenceDepthBias = 0.0005F;
                 .texture =
                     {
                         .identity = identity,
+                        .scope = builder.GetScope(),
                         .resource = depth,
                         .extent = {.width = extent, .height = extent},
                         .format = duct::rhi::Format::D32_SFloat,
@@ -96,6 +103,7 @@ constexpr float kReferenceDepthBias = 0.0005F;
         .selectionClass =
             {
                 .identity = identity,
+                .scope = builder.GetScope(),
                 .resource = selectionClass,
                 .extent = {.width = extent, .height = extent},
                 .format = duct::rhi::Format::R8G8B8A8_UNorm,
@@ -107,7 +115,8 @@ constexpr float kReferenceDepthBias = 0.0005F;
 }
 
 [[nodiscard]] auto CreateMaskTextures(duct::frame_graph::FrameGraphBuilder& builder)
-    -> duct::Result<std::pair<duct::frame_graph::ResourceHandle, duct::frame_graph::ResourceHandle>> {
+    -> duct::Result<
+        std::pair<duct::frame_graph::ResourceHandle, duct::frame_graph::ResourceHandle>> {
     auto depth = builder.CreateTexture({
         .width = 64,
         .height = 64,
@@ -116,9 +125,9 @@ constexpr float kReferenceDepthBias = 0.0005F;
         .debugName = "TestSelectionDepth",
     });
     if (depth.IsErr()) {
-        return duct::Result<
-            std::pair<duct::frame_graph::ResourceHandle, duct::frame_graph::ResourceHandle>>::Err(
-            std::move(depth).TakeError());
+        return duct::Result<std::pair<duct::frame_graph::ResourceHandle,
+                                      duct::frame_graph::ResourceHandle>>::Err(std::move(depth)
+                                                                                   .TakeError());
     }
     auto selectionClass = builder.CreateTexture({
         .width = 64,
@@ -129,12 +138,12 @@ constexpr float kReferenceDepthBias = 0.0005F;
     });
     if (selectionClass.IsErr()) {
         return duct::Result<
-            std::pair<duct::frame_graph::ResourceHandle, duct::frame_graph::ResourceHandle>>::Err(
-            std::move(selectionClass).TakeError());
+            std::pair<duct::frame_graph::ResourceHandle, duct::frame_graph::ResourceHandle>>::
+            Err(std::move(selectionClass).TakeError());
     }
-    return duct::Result<
-        std::pair<duct::frame_graph::ResourceHandle, duct::frame_graph::ResourceHandle>>::Ok(
-        {depth.Unwrap(), selectionClass.Unwrap()});
+    return duct::
+        Result<std::pair<duct::frame_graph::ResourceHandle, duct::frame_graph::ResourceHandle>>::Ok(
+            {depth.Unwrap(), selectionClass.Unwrap()});
 }
 
 [[nodiscard]] auto HasNamedPass(const duct::frame_graph::FrameGraphBuilder& builder,
@@ -342,10 +351,11 @@ TEST(EditorSelectionOutline, CompositeConsumesTypedObjectMaskBindings) {
     duct::render::RenderOverlayFrameContext context{
         .frameGraph = graph,
         .expectedIdentity = TestOverlayIdentity(),
-        .sceneColor = MakeSceneColorBinding(sceneColor.Unwrap()),
-        .sceneDepth = MakeSceneDepthBinding(sceneDepth.Unwrap()),
-        .displayColor = MakeDisplayColorBinding(viewportColor.Unwrap()),
-        .objectMask = MakeObjectMaskBindings(producedMask.first, producedMask.second),
+        .sceneColor = MakeSceneColorBinding(graph.GetBuilder(), sceneColor.Unwrap()),
+        .sceneDepth = MakeSceneDepthBinding(graph.GetBuilder(), sceneDepth.Unwrap()),
+        .displayColor = MakeDisplayColorBinding(graph.GetBuilder(), viewportColor.Unwrap()),
+        .objectMask =
+            MakeObjectMaskBindings(graph.GetBuilder(), producedMask.first, producedMask.second),
         .frameSlot = 0,
         .framesInFlight = 2,
     };
@@ -413,9 +423,9 @@ TEST(EditorSelectionOutline, WrongFrameSerialMaskBindingsFail) {
     duct::render::RenderOverlayFrameContext context{
         .frameGraph = graph,
         .expectedIdentity = TestOverlayIdentity(),
-        .sceneDepth = MakeSceneDepthBinding(sceneDepth.Unwrap()),
-        .displayColor = MakeDisplayColorBinding(viewportColor.Unwrap()),
-        .objectMask = MakeObjectMaskBindings(maskTextures.Unwrap().first,
+        .sceneDepth = MakeSceneDepthBinding(graph.GetBuilder(), sceneDepth.Unwrap()),
+        .displayColor = MakeDisplayColorBinding(graph.GetBuilder(), viewportColor.Unwrap()),
+        .objectMask = MakeObjectMaskBindings(graph.GetBuilder(), maskTextures.Unwrap().first,
                                              maskTextures.Unwrap().second, wrongIdentity),
         .frameSlot = 0,
         .framesInFlight = 2,
@@ -458,14 +468,14 @@ TEST(EditorSelectionOutline, CompositeRejectsSceneLinearDisplayColor) {
     auto maskTextures = CreateMaskTextures(builder);
     ASSERT_TRUE(maskTextures.IsOk()) << maskTextures.GetError().Message();
 
-    auto display = MakeDisplayColorBinding(viewportColor.Unwrap());
+    auto display = MakeDisplayColorBinding(graph.GetBuilder(), viewportColor.Unwrap());
     display.colorDomain = duct::render::RenderColorDomain::SceneLinearHdr;
     duct::render::RenderOverlayFrameContext context{
         .frameGraph = graph,
         .expectedIdentity = TestOverlayIdentity(),
-        .sceneDepth = MakeSceneDepthBinding(sceneDepth.Unwrap()),
+        .sceneDepth = MakeSceneDepthBinding(graph.GetBuilder(), sceneDepth.Unwrap()),
         .displayColor = display,
-        .objectMask = MakeObjectMaskBindings(maskTextures.Unwrap().first,
+        .objectMask = MakeObjectMaskBindings(graph.GetBuilder(), maskTextures.Unwrap().first,
                                              maskTextures.Unwrap().second),
         .frameSlot = 0,
         .framesInFlight = 2,
@@ -508,9 +518,9 @@ TEST(EditorSelectionOutline, FrameGraphAccessFailureDoesNotPublishComposite) {
     duct::render::RenderOverlayFrameContext context{
         .frameGraph = graph,
         .expectedIdentity = TestOverlayIdentity(),
-        .sceneDepth = MakeSceneDepthBinding(sceneDepth.Unwrap()),
-        .displayColor = MakeDisplayColorBinding(viewportColor.Unwrap()),
-        .objectMask = MakeObjectMaskBindings(9001, 9002),
+        .sceneDepth = MakeSceneDepthBinding(graph.GetBuilder(), sceneDepth.Unwrap()),
+        .displayColor = MakeDisplayColorBinding(graph.GetBuilder(), viewportColor.Unwrap()),
+        .objectMask = MakeObjectMaskBindings(graph.GetBuilder(), 9001, 9002),
         .frameSlot = 0,
         .framesInFlight = 2,
     };

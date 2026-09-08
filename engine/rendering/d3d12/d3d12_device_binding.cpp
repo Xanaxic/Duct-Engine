@@ -307,6 +307,7 @@ auto D3D12Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
     record.pipelineLayout = desc.pipelineLayout;
     record.colorAttachmentFormat = desc.colorAttachmentFormat;
     record.depthAttachmentFormat = desc.depthStencil.depthAttachmentFormat;
+    record.depthWriteEnable = desc.depthStencil.depthWriteEnable;
     record.topology = desc.topology;
     record.vertexStride = desc.vertexBuffers.empty() ? 0u : desc.vertexBuffers[0].stride;
     record.pipeline = std::move(pipelineResult).Unwrap();

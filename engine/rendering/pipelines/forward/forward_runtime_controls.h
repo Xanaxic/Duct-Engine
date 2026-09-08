@@ -4,8 +4,8 @@
 #include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
 #include "engine/rendering/pipelines/forward/forward_pipeline_diagnostics.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
-#include "engine/rendering/render_core/render_overlay.h"
 #include "engine/rendering/render_core/render_output_texture.h"
+#include "engine/rendering/render_core/render_overlay.h"
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/rendering/rhi/rhi_types.h"
 
@@ -50,7 +50,7 @@ class ForwardRuntimeControls {
         -> Result<void> = 0;
     [[nodiscard]] virtual auto ConfigureOverlayPasses(render::RenderOverlaySetDesc overlaySet)
         -> Result<void> = 0;
-    virtual void ClearOverlayPasses() noexcept = 0;
+    [[nodiscard]] virtual auto ClearOverlayPasses() -> Result<void> = 0;
 
     [[nodiscard]] virtual auto BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle)
         -> Result<void> = 0;

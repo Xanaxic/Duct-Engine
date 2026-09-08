@@ -95,6 +95,8 @@ inline void SetDebugObjectName(VkDevice device, VkObjectType objectType, std::ui
         return VK_ATTACHMENT_STORE_OP_STORE;
     case StoreOp::DontCare:
         return VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    case StoreOp::None:
+        return VK_ATTACHMENT_STORE_OP_NONE;
     }
     return VK_ATTACHMENT_STORE_OP_STORE;
 }

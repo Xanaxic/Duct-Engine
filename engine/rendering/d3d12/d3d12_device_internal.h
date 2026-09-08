@@ -120,6 +120,7 @@ struct D3D12Device::Impl {
         RenderingAttachmentTarget activeDepthTarget_{};
         ResourceState activeColorFinalState_ = ResourceState::Present;
         ResourceState activeDepthFinalState_ = ResourceState::DepthWrite;
+        bool boundPipelineWritesDepth_ = false;
         bool hasBoundGraphicsPipeline_ = false;
         PipelineHandle boundPipeline_{};
         PipelineHandle boundPipelineLayout_{};

@@ -39,6 +39,7 @@ struct RenderGraphBindingIdentity {
 
 struct RenderGraphTextureBinding {
     RenderGraphBindingIdentity identity{};
+    frame_graph::FrameGraphScope scope{};
     frame_graph::ResourceHandle resource = frame_graph::kInvalidResourceHandle;
     RenderExtent2D extent{};
     rhi::Format format = rhi::Format::Undefined;
@@ -76,7 +77,8 @@ struct RenderDepthGraphBinding {
 }
 
 [[nodiscard]] auto ColorDomainName(RenderColorDomain domain) noexcept -> std::string_view;
-[[nodiscard]] auto DepthConventionName(RenderDepthConvention convention) noexcept -> std::string_view;
+[[nodiscard]] auto DepthConventionName(RenderDepthConvention convention) noexcept
+    -> std::string_view;
 
 [[nodiscard]] auto RequireColorBinding(const std::optional<RenderColorGraphBinding>& binding,
                                        const RenderGraphBindingIdentity& expectedIdentity,
@@ -97,11 +99,11 @@ struct RenderDepthGraphBinding {
                                        std::string_view semanticName)
     -> Result<RenderColorGraphBinding>;
 
-[[nodiscard]] auto RequireDepthBinding(const std::optional<RenderDepthGraphBinding>& binding,
-                                       const RenderGraphBindingIdentity& expectedIdentity,
-                                       RenderDepthConvention expectedConvention,
-                                       rhi::Format expectedFormat, std::uint32_t expectedSampleCount,
-                                       std::string_view semanticName)
+[[nodiscard]] auto
+RequireDepthBinding(const std::optional<RenderDepthGraphBinding>& binding,
+                    const RenderGraphBindingIdentity& expectedIdentity,
+                    RenderDepthConvention expectedConvention, rhi::Format expectedFormat,
+                    std::uint32_t expectedSampleCount, std::string_view semanticName)
     -> Result<RenderDepthGraphBinding>;
 
 [[nodiscard]] auto ValidateGraphTextureMatchesBinding(const frame_graph::FrameGraphBuilder& builder,

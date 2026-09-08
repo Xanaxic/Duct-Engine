@@ -19,6 +19,12 @@ standards:
 
 ## 职责
 
+只读深度附件的声明和执行必须使用 `LoadOp::Load + StoreOp::None`，PSO depth write 关闭。
+FrameGraph 将该组合记录为 `Read / DepthRead`；Clear、DontCare load/store 和 Store 不属于
+只读保留合同。Vulkan 1.3 映射为 `VK_ATTACHMENT_STORE_OP_NONE`；D3D12 绑定只读 DSV，
+不 discard 内容。两个后端在绑定/绘制时拒绝只读附件上的深度写入 PSO，避免后续采样失去保证。
+
+
 透明 presentation target 从绑定的 `Window::HasTransparentFramebuffer()` 读取创建要求。
 Vulkan 选择受支持的预乘 Alpha（或继承 window-system 合成策略），并在 swapchain replacement
 时保留该要求；不支持时显式失败。D3D12 使用预乘 Alpha composition swapchain，target 同时拥有
@@ -987,3 +993,11 @@ public:
 - `03c-rendering-scene.md` (L5-Scene Renderer) — 场景渲染器使用 RHI 和 Frame Graph 构建上层渲染管线。
 - `03b-gpu-runtime.md` (L2b-GPU Runtime) — GPU Runtime 在 RHI 之上构建资源管理。
 - `11-editor.md` (L11-Editor) — 编辑器 Viewport 使用渲染输出，调试 Pass 绘制 Gizmo 与诊断信息。
+
+### Graph declaration scope
+
+Each FrameGraphBuilder owns an opaque scope token. Graph-local texture bindings copy that token;
+validation rejects another builder or a prior Reset even when handle and texture shape match.
+Appending declarations preserves scope. Move transfers scope and declarations together; a moved-from
+builder requires Reset before reuse. Tokens keep only identity alive, not graph/GPU resources, and
+persistent RenderOutputTexture lifetime remains independent. FrameGraph has no global token registry.

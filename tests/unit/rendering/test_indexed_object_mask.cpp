@@ -58,12 +58,14 @@ namespace {
     return false;
 }
 
-[[nodiscard]] auto MakeSceneColorBinding(duct::frame_graph::ResourceHandle resource)
+[[nodiscard]] auto MakeSceneColorBinding(const duct::frame_graph::FrameGraphBuilder& builder,
+                                         duct::frame_graph::ResourceHandle resource)
     -> duct::render::RenderColorGraphBinding {
     return duct::render::RenderColorGraphBinding{
         .texture =
             {
                 .identity = TestMaskIdentity(),
+                .scope = builder.GetScope(),
                 .resource = resource,
                 .extent = {.width = 64, .height = 64},
                 .format = duct::rhi::Format::R16G16B16A16_SFloat,
@@ -73,12 +75,14 @@ namespace {
     };
 }
 
-[[nodiscard]] auto MakeSceneDepthBinding(duct::frame_graph::ResourceHandle resource)
+[[nodiscard]] auto MakeSceneDepthBinding(const duct::frame_graph::FrameGraphBuilder& builder,
+                                         duct::frame_graph::ResourceHandle resource)
     -> duct::render::RenderDepthGraphBinding {
     return duct::render::RenderDepthGraphBinding{
         .texture =
             {
                 .identity = TestMaskIdentity(),
+                .scope = builder.GetScope(),
                 .resource = resource,
                 .extent = {.width = 64, .height = 64},
                 .format = duct::rhi::Format::D32_SFloat,
@@ -88,12 +92,14 @@ namespace {
     };
 }
 
-[[nodiscard]] auto MakeDisplayColorBinding(duct::frame_graph::ResourceHandle resource)
+[[nodiscard]] auto MakeDisplayColorBinding(const duct::frame_graph::FrameGraphBuilder& builder,
+                                           duct::frame_graph::ResourceHandle resource)
     -> duct::render::RenderColorGraphBinding {
     return duct::render::RenderColorGraphBinding{
         .texture =
             {
                 .identity = TestMaskIdentity(),
+                .scope = builder.GetScope(),
                 .resource = resource,
                 .extent = {.width = 64, .height = 64},
                 .format = duct::rhi::Format::R8G8B8A8_UNorm,
@@ -114,9 +120,9 @@ TEST(IndexedObjectMaskPass, EmptyRequestDeclaresNoGpuWork) {
     ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
 
     const duct::core::SceneEntityId entity{10, 20};
-    const std::array records{MakeRecord(
-        entity, duct::render_pipeline_forward::IndexedGeometryKind::StaticMesh,
-        duct::render_pipeline_forward::IndexedGeometryCoverage::Opaque)};
+    const std::array records{
+        MakeRecord(entity, duct::render_pipeline_forward::IndexedGeometryKind::StaticMesh,
+                   duct::render_pipeline_forward::IndexedGeometryCoverage::Opaque)};
     duct::frame_graph::FrameGraph graph;
     auto built = pass.Unwrap()->Build({
         .frameGraph = &graph,
@@ -145,9 +151,9 @@ TEST(IndexedObjectMaskPass, OpaqueStaticMeshProducesTypedBindings) {
     ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
 
     const duct::core::SceneEntityId selected{10, 20};
-    const std::array records{MakeRecord(
-        selected, duct::render_pipeline_forward::IndexedGeometryKind::StaticMesh,
-        duct::render_pipeline_forward::IndexedGeometryCoverage::Opaque)};
+    const std::array records{
+        MakeRecord(selected, duct::render_pipeline_forward::IndexedGeometryKind::StaticMesh,
+                   duct::render_pipeline_forward::IndexedGeometryCoverage::Opaque)};
     duct::render::ObjectMaskRequest request;
     request.selectedSceneEntityIds = {selected};
 
@@ -172,8 +178,8 @@ TEST(IndexedObjectMaskPass, OpaqueStaticMeshProducesTypedBindings) {
     EXPECT_EQ(pass.Unwrap()->FrameDiagnostics().selectedOpaqueStaticMeshCount, 1U);
     EXPECT_EQ(pass.Unwrap()->FrameDiagnostics().skippedUnsupportedCount, 0U);
 
-    auto required = duct::render::RequireObjectMaskBindings(bindings, TestMaskIdentity(),
-                                                            "ObjectMask");
+    auto required =
+        duct::render::RequireObjectMaskBindings(bindings, TestMaskIdentity(), "ObjectMask");
     ASSERT_TRUE(required.IsOk()) << required.GetError().Message();
     pass.Unwrap()->Shutdown();
 }
@@ -226,9 +232,9 @@ TEST(IndexedObjectMaskPass, RequestCopyIsIndependentOfCallerVector) {
     ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
 
     const duct::core::SceneEntityId selected{10, 20};
-    const std::array records{MakeRecord(
-        selected, duct::render_pipeline_forward::IndexedGeometryKind::StaticMesh,
-        duct::render_pipeline_forward::IndexedGeometryCoverage::Opaque)};
+    const std::array records{
+        MakeRecord(selected, duct::render_pipeline_forward::IndexedGeometryKind::StaticMesh,
+                   duct::render_pipeline_forward::IndexedGeometryCoverage::Opaque)};
     duct::render::ObjectMaskRequest request;
     request.selectedSceneEntityIds = {selected};
 
@@ -257,8 +263,9 @@ TEST(IndexedObjectMaskPass, InvalidRecordFailsWithoutPublishingBindings) {
     ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
 
     const duct::core::SceneEntityId selected{10, 20};
-    auto record = MakeRecord(selected, duct::render_pipeline_forward::IndexedGeometryKind::StaticMesh,
-                             duct::render_pipeline_forward::IndexedGeometryCoverage::Opaque);
+    auto record =
+        MakeRecord(selected, duct::render_pipeline_forward::IndexedGeometryKind::StaticMesh,
+                   duct::render_pipeline_forward::IndexedGeometryCoverage::Opaque);
     record.indexCount = 0;
     const std::array records{record};
     duct::render::ObjectMaskRequest request;
@@ -276,12 +283,13 @@ TEST(IndexedObjectMaskPass, InvalidRecordFailsWithoutPublishingBindings) {
     EXPECT_FALSE(HasNamedPass(graph.GetBuilder(),
                               duct::render_pipeline_forward::kIndexedObjectMaskPassName));
     EXPECT_EQ(pass.Unwrap()->FrameDiagnostics().requestedEntityCount, 0U);
-    EXPECT_FALSE(pass.Unwrap()->Build({
-                                          .frameGraph = &graph,
-                                          .identity = TestMaskIdentity(),
-                                          .extent = {.width = 64, .height = 64},
-                                          .request = {},
-                                      })
+    EXPECT_FALSE(pass.Unwrap()
+                     ->Build({
+                         .frameGraph = &graph,
+                         .identity = TestMaskIdentity(),
+                         .extent = {.width = 64, .height = 64},
+                         .request = {},
+                     })
                      .Unwrap()
                      .valid);
     EXPECT_FALSE(HasNamedResource(graph.GetBuilder(), "IndexedObjectMaskDepth"));
@@ -297,9 +305,9 @@ TEST(IndexedObjectMaskPass, FailedExtentDoesNotPublishHalfBuiltMask) {
     ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
 
     const duct::core::SceneEntityId selected{10, 20};
-    const std::array records{MakeRecord(
-        selected, duct::render_pipeline_forward::IndexedGeometryKind::StaticMesh,
-        duct::render_pipeline_forward::IndexedGeometryCoverage::Opaque)};
+    const std::array records{
+        MakeRecord(selected, duct::render_pipeline_forward::IndexedGeometryKind::StaticMesh,
+                   duct::render_pipeline_forward::IndexedGeometryCoverage::Opaque)};
     duct::render::ObjectMaskRequest request;
     request.selectedSceneEntityIds = {selected};
 
@@ -330,9 +338,9 @@ TEST(IndexedObjectMaskPass, OutlineCompositeConsumesProducedBindings) {
     ASSERT_TRUE(outline.IsOk()) << outline.GetError().Message();
 
     const duct::core::SceneEntityId selected{10, 20};
-    const std::array records{MakeRecord(
-        selected, duct::render_pipeline_forward::IndexedGeometryKind::StaticMesh,
-        duct::render_pipeline_forward::IndexedGeometryCoverage::Opaque)};
+    const std::array records{
+        MakeRecord(selected, duct::render_pipeline_forward::IndexedGeometryKind::StaticMesh,
+                   duct::render_pipeline_forward::IndexedGeometryCoverage::Opaque)};
     duct::render::ObjectMaskRequest request;
     request.selectedSceneEntityIds = {selected};
 
@@ -390,19 +398,18 @@ TEST(IndexedObjectMaskPass, OutlineCompositeConsumesProducedBindings) {
     duct::render::RenderOverlayFrameContext context{
         .frameGraph = graph,
         .expectedIdentity = TestMaskIdentity(),
-        .sceneColor = MakeSceneColorBinding(sceneColor.Unwrap()),
-        .sceneDepth = MakeSceneDepthBinding(sceneDepth.Unwrap()),
-        .displayColor = MakeDisplayColorBinding(viewportColor.Unwrap()),
+        .sceneColor = MakeSceneColorBinding(builder, sceneColor.Unwrap()),
+        .sceneDepth = MakeSceneDepthBinding(builder, sceneDepth.Unwrap()),
+        .displayColor = MakeDisplayColorBinding(builder, viewportColor.Unwrap()),
         .objectMask = mask.Unwrap(),
         .frameSlot = 0,
         .framesInFlight = 2,
     };
-    ASSERT_TRUE(builder
-                    .BeginPass("tonemap", duct::frame_graph::PassType::Graphics,
-                               [](duct::frame_graph::ExecuteContext&) {
-                                   return duct::Result<void>::Ok();
-                               })
-                    .IsOk());
+    ASSERT_TRUE(
+        builder
+            .BeginPass("tonemap", duct::frame_graph::PassType::Graphics,
+                       [](duct::frame_graph::ExecuteContext&) { return duct::Result<void>::Ok(); })
+            .IsOk());
     ASSERT_TRUE(builder
                     .SetColorAttachment(viewportColor.Unwrap(), duct::rhi::LoadOp::Clear,
                                         duct::rhi::StoreOp::Store)

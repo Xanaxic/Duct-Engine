@@ -5,8 +5,8 @@
 #include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
 #include "engine/rendering/render_core/frame_context.h"
 #include "engine/rendering/render_core/object_mask.h"
-#include "engine/rendering/render_core/render_overlay.h"
 #include "engine/rendering/render_core/render_output_texture.h"
+#include "engine/rendering/render_core/render_overlay.h"
 #include "engine/rendering/render_core/render_pipeline.h"
 #include "engine/rendering/render_core/render_registry.h"
 #include "engine/rendering/render_runtime/render_pipeline_device_services.h"
@@ -143,7 +143,7 @@ class RenderRuntimePipelineControls {
         -> Result<void> = 0;
     [[nodiscard]] virtual auto ConfigureOverlayPasses(render::RenderOverlaySetDesc overlaySet)
         -> Result<void> = 0;
-    virtual void ClearOverlayPasses() noexcept = 0;
+    [[nodiscard]] virtual auto ClearOverlayPasses() -> Result<void> = 0;
 
     [[nodiscard]] virtual auto BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle)
         -> Result<void> = 0;

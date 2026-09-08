@@ -102,7 +102,7 @@ class ForwardRenderPipelineInstance final : public render::RenderPipelineInstanc
         -> Result<void> override;
     [[nodiscard]] auto ConfigureOverlayPasses(render::RenderOverlaySetDesc overlaySet)
         -> Result<void> override;
-    void ClearOverlayPasses() noexcept override;
+    auto ClearOverlayPasses() -> Result<void> override;
     [[nodiscard]] auto BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle)
         -> Result<void> override;
     [[nodiscard]] auto PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
@@ -124,13 +124,16 @@ class ForwardRenderPipelineInstance final : public render::RenderPipelineInstanc
     [[nodiscard]] auto ReleaseQueuedTransientResources() -> Result<void>;
     [[nodiscard]] auto PrepareGpuFrame(render::RenderFrameSerial serial) -> Result<void>;
     [[nodiscard]] auto AssembleFrameGraph(ForwardFrameGraphContext& context) -> Result<void>;
-    [[nodiscard]] auto PreparePhysicalizedFrame(
-        const frame_graph::FrameGraphPhysicalization& physicalization) -> Result<void>;
+    [[nodiscard]] auto
+    PreparePhysicalizedFrame(const frame_graph::FrameGraphPhysicalization& physicalization)
+        -> Result<void>;
+    void ClearFramePublication() noexcept;
     void DestroyOwners() noexcept;
 
     ForwardPipelineDeviceServices device_{};
     const scene_renderer::RenderSceneSource* sceneSource_ = nullptr;
-    ForwardEnvironmentPolicy environmentPolicy_ = ForwardEnvironmentPolicy::RequireActiveEnvironment;
+    ForwardEnvironmentPolicy environmentPolicy_ =
+        ForwardEnvironmentPolicy::RequireActiveEnvironment;
     bool preserveSceneDepth_ = false;
     std::unique_ptr<ForwardMaterialBindings> materialBindings_;
     std::unique_ptr<ForwardEnvironment> environment_;
@@ -149,6 +152,7 @@ class ForwardRenderPipelineInstance final : public render::RenderPipelineInstanc
     ForwardPipelineFrameDiagnostics frameDiagnostics_{};
     std::optional<rhi::FrameResourceContext> frameResource_;
     ForwardPipelineFrameStateMachine frameState_;
+    std::optional<render::RenderFrameSerial> activeFrameSerial_;
     std::optional<render_transient_runtime::TransientResourcePool> transientPool_;
     std::optional<render_transient_runtime::GpuRuntimeLedgerSink> ledgerSink_;
     std::optional<rhi::GpuRetirementToken> queuedReleaseToken_;

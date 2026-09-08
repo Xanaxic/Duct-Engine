@@ -1,4 +1,5 @@
 #include "engine/rendering/vulkan/vk_command_list.h"
+#include "engine/rendering/vulkan/vk_common.h"
 #include "engine/rendering/vulkan/vk_descriptor_binder.h"
 #include "engine/rendering/vulkan/vk_device.h"
 
@@ -146,7 +147,7 @@ static RenderingInfo MakeValidDepthInfo() {
     info.depthAttachment.format = Format::D32_SFloat;
     info.depthAttachment.clearDepth = 1.0f;
     info.depthAttachment.loadOp = LoadOp::Clear;
-    info.depthAttachment.storeOp = StoreOp::DontCare;
+    info.depthAttachment.storeOp = StoreOp::None;
     info.depthAttachment.finalState = ResourceState::DepthWrite;
     return info;
 }
@@ -250,7 +251,7 @@ TEST(VulkanCommandList, ValidateDepthAttachment_ReadOnlyDepthPasses) {
     auto info = MakeValidDepthInfo();
     info.depthAttachment.finalState = ResourceState::DepthRead;
     info.depthAttachment.loadOp = LoadOp::Load;
-    info.depthAttachment.storeOp = StoreOp::DontCare;
+    info.depthAttachment.storeOp = StoreOp::None;
     auto ti = MakeValidDepthTextureInfo();
 
     EXPECT_TRUE(ValidateDepthAttachment(info, ti).IsOk());
@@ -260,7 +261,7 @@ TEST(VulkanCommandList, ValidateDepthAttachment_ReadOnlyDepthRejectsWrites) {
     auto info = MakeValidDepthInfo();
     info.depthAttachment.finalState = ResourceState::DepthRead;
     info.depthAttachment.loadOp = LoadOp::Clear;
-    info.depthAttachment.storeOp = StoreOp::DontCare;
+    info.depthAttachment.storeOp = StoreOp::None;
     auto ti = MakeValidDepthTextureInfo();
     EXPECT_TRUE(ValidateDepthAttachment(info, ti).IsErr());
 
@@ -320,3 +321,16 @@ TEST(VulkanCommandList, ValidatePipelineCompatibility_DepthFormatMismatchFails) 
 }
 
 } // namespace
+
+TEST(VulkanCommandList, ReadOnlyDepthRejectsDiscardAndMapsNoStore) {
+    auto info = MakeValidDepthInfo();
+    auto ti = MakeValidDepthTextureInfo();
+    info.depthAttachment.finalState = ResourceState::DepthRead;
+    info.depthAttachment.loadOp = LoadOp::Load;
+    info.depthAttachment.storeOp = StoreOp::DontCare;
+    EXPECT_TRUE(ValidateDepthAttachment(info, ti).IsErr());
+    info.depthAttachment.storeOp = StoreOp::None;
+    info.depthAttachment.loadOp = LoadOp::DontCare;
+    EXPECT_TRUE(ValidateDepthAttachment(info, ti).IsErr());
+    EXPECT_EQ(duct::rhi::vulkan::ToVkStoreOp(StoreOp::None), VK_ATTACHMENT_STORE_OP_NONE);
+}

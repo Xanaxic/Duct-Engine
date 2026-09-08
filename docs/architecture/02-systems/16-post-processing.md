@@ -50,6 +50,8 @@ standards:
 `duct_postprocess` 当前落地了 texture-backed tonemap pass，并由内部 `PostChain` 拥有
 prepare/build/retire：
 
+`PostChain` 是不可复制、不可移动的独占 GPU owner。显式 Destroy 前必须满足既有 GPU retirement 前置；析构不隐式 WaitIdle。Build 校验输入和输出 binding 的 graph scope/reset epoch，正常追加 pass 不使已有 binding 失效。
+
 - `PostChain` 接收显式 SceneColor（scene-linear HDR）与 display 输出（ViewportTexture ACES
   UNORM 或 swapchain sRGB），以及固定顺序；当前唯一成员是 Tonemap。资源访问仍通过
   FrameGraph。它不提供 Bloom API、后处理 registry 或任意 callback。

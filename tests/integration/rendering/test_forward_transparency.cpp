@@ -19,8 +19,11 @@
 #include "engine/jobs/job_system.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
+#include "engine/rendering/overlays/analytic_grid_overlay.h"
+#include "engine/rendering/overlays/editor_selection_outline.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
 #include "engine/rendering/pipelines/forward_runtime_provider/forward_runtime_provider.h"
+#include "engine/rendering/postprocess/tonemap_pass.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
 #include "engine/rendering/render_runtime/render_runtime_instance.h"
 #include "engine/rendering/render_runtime/render_view_request.h"
@@ -300,7 +303,8 @@ void RegisterMaterial(duct::resource::ResourceRegistry& resources,
 }
 
 void AddRenderable(duct::scene::SceneWorld& sceneWorld, duct::ecs::World& world,
-                   AssetId meshAssetId, AssetId materialAssetId, float z) {
+                   AssetId meshAssetId, AssetId materialAssetId, float z,
+                   duct::render::ObjectMaskRequest* selection = nullptr) {
     auto entityResult = sceneWorld.CreateEntity();
     ASSERT_TRUE(entityResult.IsOk()) << entityResult.GetError().Message();
     const auto entity = entityResult.Unwrap();
@@ -314,6 +318,10 @@ void AddRenderable(duct::scene::SceneWorld& sceneWorld, duct::ecs::World& world,
     meshRenderer.meshRef.assetId = meshAssetId;
     meshRenderer.materialRef.assetId = materialAssetId;
     meshRenderer.visible = true;
+    if (selection != nullptr) {
+        ASSERT_TRUE(sceneWorld.GetSceneId(entity).has_value());
+        selection->selectedSceneEntityIds.push_back(*sceneWorld.GetSceneId(entity));
+    }
 }
 
 void AddAmbientOnlyLight(duct::scene::SceneWorld& sceneWorld, duct::ecs::World& world) {
@@ -415,7 +423,9 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
     if (transparentDepth.empty() ||
         transparentDepth[0].kind != duct::frame_graph::FrameGraphUseKind::DepthReadAttachment ||
         transparentDepth[0].state != duct::frame_graph::FrameResourceState::DepthRead ||
-        transparentDepth[0].intent != duct::frame_graph::FrameAccessIntent::Read) {
+        transparentDepth[0].intent != duct::frame_graph::FrameAccessIntent::Read ||
+        transparentDepth[0].loadOp != duct::rhi::LoadOp::Load ||
+        transparentDepth[0].storeOp != duct::rhi::StoreOp::None) {
         return duct::Result<void>::Err(
             ErrorCode::InvalidData,
             "scene_transparent must bind scene depth as read-only DepthReadAttachment",
@@ -489,7 +499,8 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
                                          duct::rhi::PresentationTargetHandle primaryTarget,
                                          duct::render_runtime::RenderRuntimeInstance& runtime,
                                          duct::render::RenderFrameLifecycle& lifecycle,
-                                         const duct::scene::SceneCameraView& cameraView)
+                                         const duct::scene::SceneCameraView& cameraView,
+                                         const duct::render::ObjectMaskRequest& selection = {})
     -> duct::Result<ViewportReadback> {
     (void)platform.PollEvents();
 
@@ -531,7 +542,7 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
                 duct::render::RenderExtent2D{.width = kCaptureWidth, .height = kCaptureHeight},
             .clearColor = duct::rhi::ClearColor{},
             .environmentFallback = std::nullopt,
-            .objectMask = {},
+            .objectMask = selection,
         });
     if (extract.IsErr()) {
         return abortCpuFrame(extract.GetError().Code(),
@@ -883,11 +894,7 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
 
 } // namespace
 
-#if defined(DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12)
-TEST(D3D12ForwardPipeline, SortedBlendAndDepthReadReachViewportReadback) {
-#else
-TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
-#endif
+void RunForwardDepthCapture(bool composition) {
     auto evidenceResult =
         duct::tests::rendering::GpuFailureEvidence::Create("forward-transparency-capture-v1");
     ASSERT_TRUE(evidenceResult.IsOk()) << evidenceResult.GetError().Message();
@@ -913,11 +920,7 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
             .width = 320,
             .height = 240,
             .resizable = false,
-#if defined(DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12)
             .validationPolicy = duct::tests::rendering::kRequiredGpuValidationPolicy,
-#else
-            .validationPolicy = duct::rhi::RHIValidationPolicy::Optional,
-#endif
             .maxFramesInFlight = 2,
         });
     if (setup.status == duct::tests::rendering::GpuWindowSetupStatus::Skip) {
@@ -932,9 +935,7 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
     auto& platform = *setup.context.platform;
     auto& device = *setup.context.device;
     auto& gpuRuntime = *setup.context.gpuRuntime;
-#if defined(DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12)
-    validationDiagnostics.Arm(device, duct::rhi::Backend::D3D12);
-#endif
+    validationDiagnostics.Arm(device, device.GetBackend());
 
     duct::io::VFS vfs;
     duct::resource::AssetRegistry assetRegistry;
@@ -970,6 +971,10 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
     AddRenderable(sceneWorld, world, fullQuadMeshId, greenMaterialId, 0.0f);
     AddRenderable(sceneWorld, world, fullQuadMeshId, redMaterialId, -1.0f);
 
+    duct::render::ObjectMaskRequest selection;
+    if (composition) {
+        AddRenderable(sceneWorld, world, fullQuadMeshId, blueMaterialId, -2.0f, &selection);
+    }
     auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_DIR);
     ASSERT_TRUE(shaderLibrary.IsOk()) << shaderLibrary.GetError().Message();
     auto shaderService = std::move(shaderLibrary).Unwrap();
@@ -994,6 +999,7 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
     };
     duct::render_runtime::RenderRuntimeCreateOptions options;
     options.output = duct::render_runtime::RuntimeViewportOutput::ViewportTexture;
+    options.preserveSceneDepth = composition;
     options.cameraSource = duct::render_runtime::RuntimeCameraSource::ExternalSceneCameraView;
     options.environmentPolicy = duct::render_runtime::RuntimeEnvironmentPolicy::AllowNoEnvironment;
 
@@ -1014,12 +1020,47 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
     auto lifecycleBinding = runtime->BindFrameLifecycle(*frameLifecycle);
     ASSERT_TRUE(lifecycleBinding.IsOk()) << lifecycleBinding.GetError().Message();
 
+    std::shared_ptr<duct::render_overlays::AnalyticGridOverlayPass> configuredGrid;
+    if (composition) {
+        auto grid = duct::render_overlays::AnalyticGridOverlayPass::Create(
+            {.device = &device, .shaderLibrary = &shaderService});
+        ASSERT_TRUE(grid.IsOk()) << grid.GetError().Message();
+        configuredGrid = grid.Unwrap();
+        ASSERT_TRUE(configuredGrid->SetConfig({.minorSpacing = 0.1F, .planeY = -0.4F}).IsOk());
+        auto outline = duct::render_overlays::EditorSelectionOutlinePass::Create(
+            {.device = &device, .shaderLibrary = &shaderService});
+        ASSERT_TRUE(outline.IsOk()) << outline.GetError().Message();
+        ASSERT_TRUE(outline.Unwrap()
+                        ->SetConfig({.visibleColor = {1, 0, 0, 1}, .occludedColor = {0, 1, 0, 1}})
+                        .IsOk());
+        auto configured = runtime->ConfigureOverlayPasses(
+            {.passes = {{.id = "grid",
+                         .phases = {duct::render::RenderOverlayPhase::SceneColorBeforeTonemap},
+                         .readsSceneDepth = true,
+                         .writesSceneColor = true,
+                         .pass = grid.Unwrap()},
+                        {.id = "outline",
+                         .phases = {duct::render::RenderOverlayPhase::ViewportColorAfterTonemap},
+                         .readsSceneDepth = true,
+                         .writesSceneColor = false,
+                         .readsViewportColor = true,
+                         .writesViewportColor = true,
+                         .pass = outline.Unwrap()}}});
+        ASSERT_TRUE(configured.IsOk()) << configured.GetError().Message();
+    }
     auto cameraView = MakeExternalCameraView();
     ASSERT_TRUE(cameraView.IsOk()) << cameraView.GetError().Message();
+    if (composition) {
+        auto& camera = cameraView.Unwrap();
+        camera.cameraPosition = float3{0.0F, 0.5F, 5.0F};
+        camera.viewMatrix =
+            float4x4::TryLookAt(camera.cameraPosition, float3{0, 0, 0}, float3{0, 1, 0}).Unwrap();
+        camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
+    }
     auto captureStarted = evidence.MarkCaptureStarted();
     ASSERT_TRUE(captureStarted.IsOk()) << captureStarted.GetError().Message();
     auto image = RenderAndReadViewport(platform, device, setup.context.primaryPresentationTarget,
-                                       *runtime, *frameLifecycle, cameraView.Unwrap());
+                                       *runtime, *frameLifecycle, cameraView.Unwrap(), selection);
     ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
 
     const auto viewport = std::move(image).Unwrap();
@@ -1030,10 +1071,12 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
     const Rgba8 transparentOnly = ReadPixel(viewport, 32, 64);
     const Rgba8 depthBlocked = ReadPixel(viewport, 96, 64);
     const Rgba8 background = ReadPixel(viewport, 0, 0);
-    EXPECT_EQ(background.r, 11) << "uncovered scene clear after tonemapping";
-    EXPECT_EQ(background.g, 23) << "uncovered scene clear after tonemapping";
-    EXPECT_EQ(background.b, 41) << "uncovered scene clear after tonemapping";
-    EXPECT_EQ(background.a, 255);
+    if (!composition) {
+        EXPECT_EQ(background.r, 11) << "uncovered scene clear after tonemapping";
+        EXPECT_EQ(background.g, 23) << "uncovered scene clear after tonemapping";
+        EXPECT_EQ(background.b, 41) << "uncovered scene clear after tonemapping";
+        EXPECT_EQ(background.a, 255);
+    }
 
     auto actualEvidence = evidence.WriteRgba8Ppm("actual/viewport.ppm", viewport.width,
                                                  viewport.height, viewport.pixels);
@@ -1068,28 +1111,337 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
         "    \"depthBlocked.a == 255\"\n"
         "  ]\n"
         "}\n";
-    auto comparisonEvidence = evidence.WriteText("metadata/comparison.json", comparisonMetadata);
+    auto comparisonEvidence = evidence.WriteText(
+        "metadata/comparison.json",
+        composition ? "{\"comparison\":\"transparent-grid-outline-depth-classification\","
+                      "\"visible\":\"red-left\",\"occluded\":\"green-right\"}"
+                    : comparisonMetadata);
     ASSERT_TRUE(comparisonEvidence.IsOk()) << comparisonEvidence.GetError().Message();
     auto evidenceReady = evidence.MarkEvidenceReady();
     ASSERT_TRUE(evidenceReady.IsOk()) << evidenceReady.GetError().Message();
 
-    EXPECT_GT(transparentOnly.g, transparentOnly.r + 25)
-        << "near green transparent layer must blend over far red after depth sort";
-    EXPECT_GT(transparentOnly.r, 35)
-        << "far red transparent layer must still contribute to the blended pixel";
-    EXPECT_GT(transparentOnly.g, transparentOnly.b + 40)
-        << "transparent overlap sample should be dominated by sorted green, not clear/background";
-    EXPECT_EQ(transparentOnly.a, 255);
+    if (composition) {
+        std::size_t visibleEdges = 0;
+        std::size_t occludedEdges = 0;
+        // The blocker spans y=-0.45..0.45; sample only its interior rows.
+        for (std::uint32_t y = 48; y < 80; ++y) {
+            for (std::uint32_t x = 0; x < viewport.width; ++x) {
+                const auto pixel = ReadPixel(viewport, x, y);
+                if (pixel.r == 255 && pixel.g == 0 && pixel.b == 0) {
+                    ++visibleEdges;
+                    EXPECT_LT(x, kCaptureWidth / 2 + 3);
+                }
+                if (pixel.r == 0 && pixel.g == 255 && pixel.b == 0) {
+                    ++occludedEdges;
+                    EXPECT_GT(x, kCaptureWidth / 2 - 3);
+                }
+            }
+        }
+        EXPECT_GT(visibleEdges, 10U);
+        EXPECT_GT(occludedEdges, 10U);
+        auto hiddenGrid = configuredGrid->GetConfig();
+        hiddenGrid.visible = false;
+        ASSERT_TRUE(configuredGrid->SetConfig(hiddenGrid).IsOk());
+        auto noGrid =
+            RenderAndReadViewport(platform, device, setup.context.primaryPresentationTarget,
+                                  *runtime, *frameLifecycle, cameraView.Unwrap(), selection);
+        ASSERT_TRUE(noGrid.IsOk()) << noGrid.GetError().Message();
+        std::size_t gridChangedPixels = 0;
+        for (std::size_t pixel = 0; pixel < viewport.pixels.size(); pixel += 4) {
+            if (viewport.pixels[pixel] != noGrid.Unwrap().pixels[pixel] ||
+                viewport.pixels[pixel + 1] != noGrid.Unwrap().pixels[pixel + 1] ||
+                viewport.pixels[pixel + 2] != noGrid.Unwrap().pixels[pixel + 2]) {
+                ++gridChangedPixels;
+            }
+        }
+        EXPECT_GT(gridChangedPixels, 10U) << "composition must execute visible grid fragments";
 
-    EXPECT_GT(depthBlocked.b, depthBlocked.g + 40)
-        << "opaque depth prepass must prevent transparent layers from blending over the blocker";
-    EXPECT_GT(depthBlocked.b, depthBlocked.r + 40)
-        << "depth-blocked sample should remain the opaque blue material";
-    EXPECT_EQ(depthBlocked.a, 255);
+    } else {
+        EXPECT_GT(transparentOnly.g, transparentOnly.r + 25)
+            << "near green transparent layer must blend over far red after depth sort";
+        EXPECT_GT(transparentOnly.r, 35)
+            << "far red transparent layer must still contribute to the blended pixel";
+        EXPECT_GT(transparentOnly.g, transparentOnly.b + 40)
+            << "transparent overlap sample should be dominated by sorted green, not "
+               "clear/background";
+        EXPECT_EQ(transparentOnly.a, 255);
 
+        EXPECT_GT(depthBlocked.b, depthBlocked.g + 40)
+            << "opaque depth prepass must prevent transparent layers from blending over the "
+               "blocker";
+        EXPECT_GT(depthBlocked.b, depthBlocked.r + 40)
+            << "depth-blocked sample should remain the opaque blue material";
+        EXPECT_EQ(depthBlocked.a, 255);
+    }
     runtime->Shutdown();
     auto shutdown = jobSystem.Shutdown();
     EXPECT_TRUE(shutdown.IsOk()) << shutdown.GetError().Message();
     auto evidenceCompleted = evidence.MarkCompleted();
     EXPECT_TRUE(evidenceCompleted.IsOk()) << evidenceCompleted.GetError().Message();
 }
+
+void VerifyReadOnlyDepthPreservation() {
+    namespace rhi = duct::rhi;
+    namespace fg = duct::frame_graph;
+    namespace pp = duct::postprocess;
+    auto evidenceResult =
+        duct::tests::rendering::GpuFailureEvidence::Create("forward-transparency-capture-v1");
+    ASSERT_TRUE(evidenceResult.IsOk()) << evidenceResult.GetError().Message();
+    auto evidence = std::move(evidenceResult).Unwrap();
+    duct::tests::rendering::InstallGpuTestCrashHandler();
+    auto logResult = duct::log::Init();
+    ASSERT_TRUE(logResult.IsOk());
+    LogScope logScope{.active = true};
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard validation;
+    auto setup = CreateForwardPipelineGpuWindowTestContext({
+        .appName = "Depth Preservation",
+        .probeAppName = "Depth Preservation Probe",
+        .windowTitle = "Depth Preservation",
+        .width = 64,
+        .height = 64,
+        .resizable = false,
+        .validationPolicy = duct::tests::rendering::kRequiredGpuValidationPolicy,
+        .maxFramesInFlight = 1,
+    });
+    ASSERT_EQ(setup.status, duct::tests::rendering::GpuWindowSetupStatus::Ready) << setup.message;
+    ASSERT_TRUE(setup.context.adapter.has_value());
+    ASSERT_TRUE(evidence.WriteAdapterMetadata(*setup.context.adapter).IsOk());
+    auto& device = *setup.context.device;
+    auto& gpu = *setup.context.gpuRuntime;
+    validation.Arm(device, device.GetBackend());
+    auto library = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_DIR);
+    ASSERT_TRUE(library.IsOk());
+    duct::shader::ShaderVariantKey key{
+        .shader = duct::shader::ShaderId{"postprocess.tonemap"},
+        .variant = "default",
+        .entryPoint = duct::shader::ShaderEntryPointId{"main"},
+    };
+    auto vertex = library.Unwrap().FindVariantStage(key, duct::shader::ShaderStage::Vertex,
+                                                    device.GetBackend());
+    auto fragment = library.Unwrap().FindVariantStage(key, duct::shader::ShaderStage::Fragment,
+                                                      device.GetBackend());
+    ASSERT_TRUE(vertex.IsOk());
+    ASSERT_TRUE(fragment.IsOk());
+    auto resourcesResult = pp::CreateTonemapPassResources(
+        gpu, {
+                 .vertexShader = {.format = vertex.Unwrap().bytecode.format,
+                                  .bytecode = vertex.Unwrap().bytecode.bytes,
+                                  .entryPoint = vertex.Unwrap().entryPoint.value.c_str()},
+                 .fragmentShader = {.format = fragment.Unwrap().bytecode.format,
+                                    .bytecode = fragment.Unwrap().bytecode.bytes,
+                                    .entryPoint = fragment.Unwrap().entryPoint.value.c_str()},
+                 .outputFormat = rhi::Format::R8G8B8A8_UNorm,
+             });
+    ASSERT_TRUE(resourcesResult.IsOk()) << resourcesResult.GetError().Message();
+    auto resources = std::move(resourcesResult).Unwrap();
+    auto color =
+        device.CreateTexture({.width = 64,
+                              .height = 64,
+                              .format = rhi::Format::R8G8B8A8_UNorm,
+                              .usage = rhi::TextureUsage::ColorAttachment |
+                                       rhi::TextureUsage::TransferSrc | rhi::TextureUsage::Sampled,
+                              .optimizedClearValue = rhi::TextureOptimizedClearValue{}});
+    auto depth = device.CreateTexture(
+        {.width = 64,
+         .height = 64,
+         .format = rhi::Format::D32_SFloat,
+         .usage = rhi::TextureUsage::DepthStencilAttachment | rhi::TextureUsage::Sampled,
+         .optimizedClearValue = rhi::TextureOptimizedClearValue{.depth = 0.375F}});
+    ASSERT_TRUE(color.IsOk());
+    ASSERT_TRUE(depth.IsOk());
+    auto nearest = gpu.AcquireSampler(rhi::SamplerDesc{});
+    ASSERT_TRUE(nearest.IsOk());
+    auto initialRetired = device.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+        rhi::GpuQueueClass::Graphics, "depth_sampler_setup");
+    ASSERT_TRUE(initialRetired.IsOk());
+    ASSERT_TRUE(gpu.ReleaseSampler(resources.sceneColorSampler, initialRetired.Unwrap()).IsOk());
+    resources.sceneColorSampler = nearest.Unwrap();
+    ASSERT_TRUE(pp::BindTonemapPassInput(gpu, resources, depth.Unwrap()).IsOk());
+    auto writingPipeline = device.CreateGraphicsPipeline({
+        .vertexShader = resources.vertexShader,
+        .fragmentShader = resources.fragmentShader,
+        .pipelineLayout = resources.pipelineLayout,
+        .colorAttachmentFormat = rhi::Format::R8G8B8A8_UNorm,
+        .depthStencil = {.depthTestEnable = true,
+                         .depthWriteEnable = true,
+                         .depthAttachmentFormat = rhi::Format::D32_SFloat},
+    });
+    ASSERT_TRUE(writingPipeline.IsOk()) << writingPipeline.GetError().Message();
+    auto buffer = device.CreateBuffer({.size = 64 * 64 * 4,
+                                       .usage = rhi::BufferUsage::TransferDst,
+                                       .memoryUsage = rhi::MemoryUsage::GpuToCpu});
+    ASSERT_TRUE(buffer.IsOk());
+    std::array<std::byte, 64 * 64 * 4> reference{};
+    ASSERT_TRUE(evidence.MarkCaptureStarted().IsOk());
+    for (int iteration = 0; iteration < 2; ++iteration) {
+        auto begun = duct::tests::rendering::BeginPresentationFrame(
+            device, setup.context.primaryPresentationTarget);
+        ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
+        auto active = std::move(begun).Unwrap();
+        struct AbortUnsubmittedBatch {
+            rhi::RHIDevice& device;
+            rhi::PresentationBatch& batch;
+            ~AbortUnsubmittedBatch() {
+                if (batch.IsValid()) {
+                    (void)device.AbortPresentationBatch(std::move(batch));
+                }
+            }
+        } abortGuard{device, active.batch};
+        auto command = device.BeginCommandList();
+        ASSERT_TRUE(command.IsOk());
+        auto& cmd = *command.Unwrap();
+        ASSERT_TRUE(cmd.Begin().IsOk());
+        rhi::RenderingInfo info;
+        info.colorAttachment.target = {.kind = rhi::RenderingAttachmentTargetKind::Texture,
+                                       .texture = color.Unwrap()};
+        info.colorAttachment.format = rhi::Format::R8G8B8A8_UNorm;
+        info.colorAttachment.finalState = rhi::ResourceState::ColorAttachment;
+        info.hasDepth = true;
+        info.depthAttachment.target = {.kind = rhi::RenderingAttachmentTargetKind::Texture,
+                                       .texture = depth.Unwrap()};
+        info.depthAttachment.format = rhi::Format::D32_SFloat;
+        info.depthAttachment.clearDepth = 0.375F;
+        info.depthAttachment.storeOp = rhi::StoreOp::Store;
+        info.renderWidth = 64;
+        info.renderHeight = 64;
+        if (iteration != 0) {
+            info.depthAttachment.loadOp = rhi::LoadOp::Load;
+            info.depthAttachment.storeOp = rhi::StoreOp::None;
+            info.depthAttachment.finalState = rhi::ResourceState::DepthRead;
+            ASSERT_TRUE(cmd.SetPipeline(writingPipeline.Unwrap()).IsOk());
+        }
+        ASSERT_TRUE(cmd.BeginRendering(info).IsOk());
+        if (iteration != 0) {
+            EXPECT_TRUE(cmd.Draw(3).IsErr())
+                << "prebound depth-writing PSO must not bypass read-only validation";
+            EXPECT_TRUE(cmd.SetPipeline(writingPipeline.Unwrap()).IsErr());
+        }
+        ASSERT_TRUE(cmd.EndRendering().IsOk());
+        if (iteration != 0) {
+            ASSERT_TRUE(cmd.BeginRendering(info).IsOk());
+            ASSERT_TRUE(cmd.EndRendering().IsOk());
+        }
+        fg::FrameGraph graph;
+        auto& builder = graph.GetBuilder();
+        const auto input = builder.ImportTexture(
+            "SampledDepth", depth.Unwrap(),
+            {
+                .width = 64,
+                .height = 64,
+                .usage = rhi::TextureUsage::DepthStencilAttachment | rhi::TextureUsage::Sampled,
+                .format = rhi::Format::D32_SFloat,
+                .initialState = info.depthAttachment.finalState,
+                .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+                .lifetime = fg::FrameResourceLifetime::ImportedPersistent,
+                .outputKind = fg::FrameOutputKind::Offscreen,
+                .outputPolicy = fg::FrameOutputPolicy::SameFrame,
+            });
+        const auto output = builder.ImportTexture(
+            "DepthReadbackColor", color.Unwrap(),
+            {
+                .width = 64,
+                .height = 64,
+                .usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::TransferSrc |
+                         rhi::TextureUsage::Sampled,
+                .format = rhi::Format::R8G8B8A8_UNorm,
+                .initialState = rhi::ResourceState::ColorAttachment,
+                .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+                .lifetime = fg::FrameResourceLifetime::ImportedPersistent,
+                .outputKind = fg::FrameOutputKind::Offscreen,
+                .outputPolicy = fg::FrameOutputPolicy::SameFrame,
+            });
+        // The existing sample/tonemap shader supplies a deterministic color encoding of depth.
+        // This checks sampled values on both backends without adding a depth-copy RHI capability.
+        auto probe = pp::AddTonemapPass(graph, resources,
+                                        {
+                                            .hdrInput = {.texture = depth.Unwrap(),
+                                                         .resource = input,
+                                                         .width = 64,
+                                                         .height = 64,
+                                                         .format = rhi::Format::D32_SFloat},
+                                            .ldrOutput = {.texture = color.Unwrap(),
+                                                          .resource = output,
+                                                          .width = 64,
+                                                          .height = 64,
+                                                          .format = rhi::Format::R8G8B8A8_UNorm},
+                                        });
+        ASSERT_TRUE(probe.IsOk()) << probe.GetError().Message();
+        auto compiled = graph.Compile();
+        ASSERT_TRUE(compiled.IsOk()) << compiled.GetError().Message();
+        auto executed = graph.Execute(device, cmd, {});
+        ASSERT_TRUE(executed.IsOk()) << executed.GetError().Message();
+        ASSERT_EQ(active.acquired.size(), 1U);
+        const auto acquired = active.acquired.front();
+        rhi::RenderingInfo presentation;
+        presentation.colorAttachment.target.kind =
+            rhi::RenderingAttachmentTargetKind::PresentationTarget;
+        presentation.colorAttachment.target.presentationTarget = acquired.target;
+        presentation.colorAttachment.format = acquired.info.colorFormat;
+        presentation.colorAttachment.finalState = rhi::ResourceState::Present;
+        presentation.renderWidth = acquired.info.width;
+        presentation.renderHeight = acquired.info.height;
+        ASSERT_TRUE(cmd.BeginRendering(presentation).IsOk());
+        ASSERT_TRUE(cmd.EndRendering().IsOk());
+        ASSERT_TRUE(cmd.End().IsOk());
+        auto submit = duct::tests::rendering::ConsumeSubmitAndPresentOutcome(
+            device.SubmitAndPresent(std::move(active.batch), cmd));
+        ASSERT_TRUE(submit.IsOk()) << submit.GetError().Message();
+        device.WaitIdle();
+        auto copy = device.CopyTextureToBuffer(color.Unwrap(), buffer.Unwrap(),
+                                               {.width = 64, .height = 64, .depth = 1});
+        ASSERT_TRUE(copy.IsOk()) << copy.GetError().Message();
+        std::array<std::byte, 64 * 64 * 4> pixels{};
+        ASSERT_TRUE(device.ReadBuffer(buffer.Unwrap(), 0, pixels).IsOk());
+        if (iteration == 0) {
+            reference = pixels;
+            ASSERT_TRUE(evidence.WriteRgba8Ppm("expected/viewport.ppm", 64, 64, pixels).IsOk());
+            for (std::size_t pixel = 0; pixel < 64 * 64; ++pixel) {
+                EXPECT_NEAR(std::to_integer<int>(pixels[pixel * 4]), 132, 1);
+            }
+        } else {
+            ASSERT_TRUE(evidence.WriteRgba8Ppm("actual/viewport.ppm", 64, 64, pixels).IsOk());
+            ASSERT_TRUE(
+                evidence
+                    .WriteText("metadata/comparison.json",
+                               "{\"comparison\":\"sampled-depth-tonemap-encoding\","
+                               "\"sourceDepth\":0.375,\"width\":64,\"height\":64,"
+                               "\"expectedRed\":132,\"redTolerance\":1,"
+                               "\"readonlyScopes\":2,\"comparisonBeforeAfter\":\"byte-exact\"}")
+                    .IsOk());
+            ASSERT_TRUE(evidence.MarkEvidenceReady().IsOk());
+            EXPECT_EQ(pixels, reference)
+                << "read-only scopes must preserve sampled depth across the entire attachment";
+        }
+    }
+    device.DestroyGraphicsPipeline(writingPipeline.Unwrap());
+    auto retired = device.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+        rhi::GpuQueueClass::Graphics, "depth_probe_retirement");
+    ASSERT_TRUE(retired.IsOk());
+    EXPECT_TRUE(pp::DestroyTonemapPassResources(gpu, resources, retired.Unwrap()).IsOk());
+    device.DestroyBuffer(buffer.Unwrap());
+    device.DestroyTexture(depth.Unwrap());
+    device.DestroyTexture(color.Unwrap());
+    EXPECT_TRUE(evidence.MarkCompleted().IsOk());
+}
+
+#if defined(DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12)
+TEST(D3D12ForwardPipeline, ReadOnlyDepthPreservesSampledValuesAndRejectsWritingPipeline) {
+    VerifyReadOnlyDepthPreservation();
+}
+TEST(D3D12ForwardPipeline, SortedBlendAndDepthReadReachViewportReadback) {
+    RunForwardDepthCapture(false);
+}
+TEST(D3D12ForwardPipeline, TransparentGridOutlinePreservesDepthClassification) {
+    RunForwardDepthCapture(true);
+}
+#else
+TEST(ForwardTransparency, ReadOnlyDepthPreservesSampledValuesAndRejectsWritingPipeline) {
+    VerifyReadOnlyDepthPreservation();
+}
+TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
+    RunForwardDepthCapture(false);
+}
+TEST(ForwardTransparency, TransparentGridOutlinePreservesDepthClassification) {
+    RunForwardDepthCapture(true);
+}
+#endif
