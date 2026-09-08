@@ -6,13 +6,14 @@
 
 ## 1. 问题与目标
 
-仓库里大量名字把本应由 **namespace、注释、参数类型** 承担的上下文塞进了标识符：
+仓库里大量名字把本应由 **namespace、注释、参数类型** 承担的重复解释塞进了标识符：
 `presentation::BackendPresentationResourceRetirementTracker`、
 `IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork`。每个函数局部都能读懂，
 但同一模块内几十个类型只在第 4 个词才开始不同，人无法靠名字导航。
 
-目标只有一句：**名字说"它是什么"，不说"它什么时候、为什么、怎么样"。** 剩下的上下文由
-namespace 提供，条件由注释或 enum 参数提供，契约细节由架构文档提供。
+目标：**名字在真实调用点说清当前职责。** 删掉 namespace 已经表达、或调用点已经由参数类型表达的重复词。
+调用者必须区分的条件、所有权、单位、坐标空间和同步区别要留在名字里。不要为了缩短名字
+新增没有消费者的 `enum` 参数，也不要把真实条件一律赶到注释里。契约细节仍由架构文档提供。
 
 ## 2. 命名判断
 
@@ -31,8 +32,9 @@ N6：每项改名给出声明位置、职责、真实调用前后对照、收益
 
 | 想塞进名字的东西 | 正确位置 |
 |------------------|----------|
-| 适用条件（Already、ForIdleWork、AtSafePoint） | 函数上方一行注释，或 `enum class` 参数 |
-| 所属模块（Presentation、ProjectManager、Editor） | namespace |
+| 调用者不必区分的重复解释 | 删掉；不要为缩短发明无消费者的 `enum` 参数 |
+| 调用者必须区分的条件、所有权、同步（If、After、Until、Owned、Submitted） | 留在名字里；If/After/Until 不是自动删除信号 |
+| 所属模块已由当前 namespace 表达（Presentation、Editor） | 通常不在标识符里再重复；namespace 未表达、或去掉后混淆真实领域时保留。Project Manager 是产品名，不按 Manager 后缀处理 |
 | 契约细节（who owns、when valid） | 架构文档 / 类型注释 |
 | 与被替代方案的区别（WithoutX、NonLegacy） | Git 历史 / ADR（见 AGENTS.md Durable Product Vocabulary） |
 

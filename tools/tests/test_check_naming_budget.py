@@ -44,7 +44,7 @@ void WaitForLastSubmittedProgress();
     assert violations_for(source) == {}
 
 
-def test_rejects_types_and_functions_over_word_budget() -> None:
+def test_reports_types_and_functions_over_word_budget() -> None:
     source = """
 namespace duct::presentation {
 struct BackendResourceRetirementTicketRegistry {};
@@ -54,9 +54,11 @@ auto ServiceSupplementalRetirementsAtSafePoint() -> Result<void>;
     result = violations_for(source)
     assert ("type-words", "BackendResourceRetirementTicketRegistry") in result
     assert ("function-words", "ServiceSupplementalRetirementsAtSafePoint") in result
+    assert "words, budget" in result[("type-words", "BackendResourceRetirementTicketRegistry")]
+    assert "words, budget" in result[("function-words", "ServiceSupplementalRetirementsAtSafePoint")]
 
 
-def test_rejects_condition_clauses_in_names() -> None:
+def test_reports_condition_clauses_as_review_candidates() -> None:
     source = """
 namespace duct::gpu {
 auto IssueAlreadyCompletedToken() -> Token;
@@ -66,10 +68,22 @@ auto ApplyResizeForIdleOrSynchronousWork() -> void;
 }
 """
     result = violations_for(source)
-    assert "Already" in result[("clause", "IssueAlreadyCompletedToken")]
-    assert "'If'" in result[("clause", "RecordIfDeviceRemoved")]
-    assert "after 'Or'" in result[("clause", "MaximizeOrRestoreCustomWindowChrome")]
-    assert result[("clause", "ApplyResizeForIdleOrSynchronousWork")] == "more than one connector word"
+    already = result[("clause", "IssueAlreadyCompletedToken")]
+    if_detail = result[("clause", "RecordIfDeviceRemoved")]
+    or_detail = result[("clause", "MaximizeOrRestoreCustomWindowChrome")]
+    connectors = result[("clause", "ApplyResizeForIdleOrSynchronousWork")]
+    assert "Already" in already
+    assert "'If'" in if_detail
+    assert "after 'Or'" in or_detail
+    assert "more than one connector word" in connectors
+    for detail in (already, if_detail, or_detail, connectors):
+        lowered = detail.lower()
+        assert "banned" not in lowered
+        assert "rejected" not in lowered
+        assert "dictionary" not in lowered
+        assert "comment" not in lowered
+        assert "enum" not in lowered
+        assert "duty check" in lowered
 
 
 def test_rejects_type_names_that_start_with_their_namespace() -> None:
@@ -109,7 +123,7 @@ auto RunEditor() -> int;
     assert violations_for(source) == {}
 
 
-def test_rejects_suffixes_outside_the_dictionary() -> None:
+def test_reports_suffixes_for_duty_review() -> None:
     source = """
 namespace duct::scene {
 struct NodeInfo {};
@@ -123,6 +137,40 @@ struct Result {};
     assert ("suffix", "UploadResult") in result
     assert ("suffix", "ResidencyManager") in result
     assert ("suffix", "Result") not in result
+    for identifier in ("NodeInfo", "UploadResult", "ResidencyManager"):
+        detail = result[("suffix", identifier)].lower()
+        assert "duty check" in detail
+        assert "banned" not in detail
+        assert "rejected" not in detail
+        assert "dictionary" not in detail
+        assert "replace" not in detail
+
+
+def test_clause_and_suffix_details_do_not_adjudicate_as_errors() -> None:
+    source = """
+namespace duct::gpu {
+struct UploadResult {};
+class ResidencyManager {};
+auto IssueAlreadyCompletedToken() -> Token;
+auto RecordIfDeviceRemoved() -> void;
+}
+"""
+    result = violations_for(source)
+    details = [
+        result[("suffix", "UploadResult")],
+        result[("suffix", "ResidencyManager")],
+        result[("clause", "IssueAlreadyCompletedToken")],
+        result[("clause", "RecordIfDeviceRemoved")],
+    ]
+    for detail in details:
+        lowered = detail.lower()
+        assert "duty check" in lowered
+        assert "banned" not in lowered
+        assert "rejected" not in lowered
+        assert "dictionary" not in lowered
+        assert "belongs in a comment" not in lowered
+        assert "enum parameter" not in lowered
+        assert "always replace" not in lowered
 
 
 def test_external_identifiers_are_ignored() -> None:

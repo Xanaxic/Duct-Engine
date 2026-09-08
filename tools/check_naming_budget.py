@@ -33,11 +33,11 @@ NEUTRAL_NAMESPACE_SEGMENTS = {"duct", "detail", "internal", "impl"}
 # contract a type is (vulkan::VulkanDevice next to d3d12::D3D12Device), so it is not an echo.
 BACKEND_NAMESPACE_SEGMENTS = {"vulkan", "d3d12", "win32", "sdl3"}
 
-# Words that turn a name into a sentence or condition. One is enough to fail.
+# Words that often turn a name into a sentence or condition. One is enough to report a review candidate.
 CLAUSE_WORDS = {"When", "Unless", "Until", "While", "Already", "Whether", "Because"}
-# `If` is tolerated only as a one-word guard suffix such as ReleaseIfOwned.
+# `If` is tolerated as a one-word guard suffix such as ReleaseIfOwned; longer tails need a duty check.
 MAX_WORDS_AFTER_IF = 1
-# Words that may join two real alternatives or map input to output. Two or more fail.
+# Words that may join two real alternatives or map input to output. Two or more are reported.
 CONNECTOR_WORDS = {"For", "Or", "And", "With", "Without", "After", "Before", "At"}
 MAX_WORDS_AFTER_CONNECTOR = 3
 # Fixed phrases whose connector is part of an idiom, not a clause.
@@ -45,8 +45,8 @@ CONNECTOR_IDIOMS = (("Wait", "For"), ("For", "Each"))
 # A single trailing `Or<Word>` names a fallback (DebugNameOrEmpty) and is not a clause.
 FALLBACK_CONNECTOR = "Or"
 
-# Suffixes rejected by the dictionary in naming-contract.md.
-BANNED_TYPE_SUFFIXES = (
+# Suffixes that often hide duty. Scanner reports them for review; they are not banned words.
+DUTY_REVIEW_SUFFIXES = (
     "Info",
     "Data",
     "Item",
@@ -134,19 +134,22 @@ def strip_idioms(words: list[str]) -> list[str]:
 def clause_problem(words: list[str]) -> str | None:
     clause = [word for word in words if word in CLAUSE_WORDS]
     if clause:
-        return f"condition word {clause[0]!r} belongs in a comment or an enum parameter"
+        return f"condition word {clause[0]!r} needs a duty check; it may be a real distinction"
     if "If" in words:
         trailing = len(words) - words.index("If") - 1
         if trailing > MAX_WORDS_AFTER_IF:
-            return f"{trailing} words after 'If'; a condition belongs in a comment or an enum parameter"
+            return f"{trailing} words after 'If'; needs a duty check, not an automatic shorten"
     words = strip_idioms(words)
     connector_positions = [index for index, word in enumerate(words) if word in CONNECTOR_WORDS]
     if len(connector_positions) >= 2:
-        return "more than one connector word"
+        return "more than one connector word; needs a duty check"
     if connector_positions:
         trailing = len(words) - connector_positions[0] - 1
         if trailing > MAX_WORDS_AFTER_CONNECTOR:
-            return f"{trailing} words after {words[connector_positions[0]]!r}"
+            return (
+                f"{trailing} words after {words[connector_positions[0]]!r}; "
+                "needs a duty check, not an automatic shorten"
+            )
     return None
 
 
@@ -247,8 +250,13 @@ def file_violations(relative_path: str, source: str) -> list[Violation]:
                     )
                     break
 
-        if kind == "type" and len(words) > 1 and words[-1] in BANNED_TYPE_SUFFIXES:
-            report("suffix", identifier, offset, f"suffix {words[-1]!r} is not in the dictionary")
+        if kind == "type" and len(words) > 1 and words[-1] in DUTY_REVIEW_SUFFIXES:
+            report(
+                "suffix",
+                identifier,
+                offset,
+                f"suffix {words[-1]!r} needs a duty check; not an automatic rename",
+            )
 
     return violations
 
