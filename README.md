@@ -137,16 +137,16 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
 
 ```bash
 # 默认 clear mode
-./build/debug/runtime-app/duct_runtime.exe
+./build/debug-msvc-ninja/runtime-app/duct_runtime.exe
 
 # 从项目 manifest 启动
-./build/debug/runtime-app/duct_runtime.exe --project path/to/game.ductproj
-./build/debug/editor-app/duct_editor.exe --project path/to/game.ductproj
-./build/debug/editor-app/duct_editor.exe
+./build/debug-msvc-ninja/runtime-app/duct_runtime.exe --project path/to/game.ductproj
+./build/debug-msvc-ninja/editor-app/duct_editor.exe --project path/to/game.ductproj
+./build/debug-msvc-ninja/editor-app/duct_editor.exe
 
 # 从非 repo-root 工作目录启动 scene/editor 时，显式指定内置资源目录
-./build/debug/runtime-app/duct_runtime.exe --engine-resource-root path/to/resources/engine
-./build/debug/editor-app/duct_editor.exe --engine-resource-root path/to/resources/engine
+./build/debug-msvc-ninja/runtime-app/duct_runtime.exe --engine-resource-root path/to/resources/engine
+./build/debug-msvc-ninja/editor-app/duct_editor.exe --engine-resource-root path/to/resources/engine
 
 # 切换为 triangle mode：编辑 config/engine.toml
 #   [rendering]

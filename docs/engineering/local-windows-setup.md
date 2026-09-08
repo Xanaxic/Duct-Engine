@@ -63,6 +63,10 @@ repo-local vcpkg installed tree:
 NMake presets have been removed. If MSVC+Ninja fails, diagnose that failure or use the existing
 clang-cl+Ninja compiler fallback; do not create an ad-hoc serial generator path.
 
+Windows editors and shells must use this same daily tree. Do not configure `debug`, `debug-vcpkg`,
+or any other Debug binaryDir for local work. GPU, clang-cl, and WSL trees are opt-in gates, not
+second daily workspaces.
+
 ## Optional Build Profiling
 
 Use `tools/build_test/profile_build.ps1` when clean or incremental build time needs evidence before
@@ -244,10 +248,28 @@ Generated dependencies and copied DLLs are build artifacts and must not be commi
 
 ## Cleaning Generated State
 
-Safe cleanup targets are build outputs and installed dependencies:
+Keep the daily Windows tree and the shared vcpkg install:
+
+- Keep `build/debug-msvc-ninja/`
+- Keep `build/debug/vcpkg_installed/`
+- Keep `extern/vcpkg/` unless it is empty or you are intentionally re-bootstrapping
+
+Safe to delete after the corresponding gate, or when they are leftover duplicates:
 
 ```powershell
-Remove-Item -Recurse -Force .\build\debug\vcpkg_installed
+# Duplicate / leftover Windows trees (not the daily path)
+Remove-Item -Recurse -Force .\build\debug-clangcl
+Remove-Item -Recurse -Force .\vcpkg_installed
+
+# Opt-in gate trees
+Remove-Item -Recurse -Force .\build\debug-msvc-ninja-gpu
+Remove-Item -Recurse -Force .\build\linux-gcc
+Remove-Item -Recurse -Force .\build\linux-clang
+Remove-Item -Recurse -Force .\build\verification
+
+# Stale compile outputs under the shared vcpkg parent; keep vcpkg_installed
+Get-ChildItem .\build\debug -Force | Where-Object { $_.Name -ne 'vcpkg_installed' } | Remove-Item -Recurse -Force
 ```
 
 Do not delete a non-empty `extern/vcpkg` automatically. If it is invalid, inspect it first.
+Do not delete all of `build/debug/`; that folder still owns the shared `vcpkg_installed` tree.

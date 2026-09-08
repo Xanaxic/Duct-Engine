@@ -86,11 +86,26 @@ checks and `git diff --check`, not an engine build. Required GPU, platform, arch
 gates remain binding when applicable. Once relevant checks pass, repeat only for new changes or
 unresolved risk. These commands are a reference, not a checklist to run for every task.
 
-Preset priority for local Windows builds: use MSVC + Ninja first, then clang-cl + Ninja only when
-the MSVC path fails or the tool-call actually stalls with no output in this session.
+Windows has one daily path. Editors, agents, and shells must use it. Do not configure a second
+Debug tree because an IDE default, a missing preset name, or a one-off command looks convenient.
 
-1. **`debug-msvc-vcpkg-ninja`** (MSVC + Ninja, parallel) — default first choice.
-2. **`debug-clangcl-vcpkg`** (clang-cl + Ninja, parallel) — fallback if MSVC+Ninja fails to configure/build.
+1. **Daily Windows:** `debug-msvc-vcpkg-ninja` → `build/debug-msvc-ninja`. CTest:
+   `debug-msvc-ninja-no-benchmark`. Product exe:
+   `build/debug-msvc-ninja/editor-app/duct_editor.exe`.
+2. **GPU gate only:** `debug-msvc-vcpkg-ninja-gpu` → `build/debug-msvc-ninja-gpu`. Do not use as
+   the daily editor/test tree. Delete it when the gate is done unless the next task still needs it.
+3. **Compiler fallback only:** `debug-clangcl-vcpkg` if MSVC+Ninja fails or a tool-call stalls with
+   no output. Do not keep it as a second daily tree.
+4. **Linux/WSL:** `linux-gcc-vcpkg-env` / `linux-clang-vcpkg-env` for portability gates only. Delete
+   those trees after the gate unless actively iterating.
+5. **Shared vcpkg install:** `build/debug/vcpkg_installed`. That directory is the package root, not
+   a build tree. Do not recreate `build/debug` as a compile tree, and do not install a second copy
+   at repo-root `vcpkg_installed/`.
+6. **Do not use** `debug`, `debug-vcpkg`, NMake, or an ad-hoc `-B build/<new-name>` tree for local
+   Windows work. If a command needs a throwaway tree, delete it before the task closes.
+
+There is no `debug-vcpkg` preset. IDE defaults that name it will silently fall through to
+`build/debug` and duplicate the canonical tree.
 ```powershell
 # 1) Default — MSVC + Ninja (parallel, fastest)
 .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja
@@ -141,9 +156,9 @@ run, state exactly why.
 
 | CMake Preset | Config | Macro | Optimization |
 |-------------|--------|-------|-------------|
-| `debug-vcpkg` | Debug | `DUCT_DEBUG` | -O0, asserts enabled |
+| `debug-msvc-vcpkg-ninja` | Debug | `DUCT_DEBUG` | -O0, asserts enabled |
 | `development` | RelWithDebInfo | `DUCT_DEVELOPMENT` | -O2, asserts enabled |
-| `release` | Release | `DUCT_RELEASE` | -O3, asserts compiled out |
+| `release` / `release-msvc-vcpkg-ninja` | Release | `DUCT_RELEASE` | -O3, asserts compiled out |
 
 Platform macros: `DUCT_PLATFORM_WINDOWS` / `DUCT_PLATFORM_LINUX` (set automatically).
 

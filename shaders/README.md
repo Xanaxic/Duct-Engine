@@ -37,7 +37,7 @@ version and increment the package minor revision consistently for both stages an
 Preferred local entrypoint:
 
 ```powershell
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_validate_shaders
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja --target duct_validate_shaders
 ```
 
 Direct script entrypoint:

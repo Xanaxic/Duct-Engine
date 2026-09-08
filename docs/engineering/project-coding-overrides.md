@@ -1,6 +1,6 @@
 # 项目级代码准则覆盖
 
-更新时间：2026-09-05
+更新时间：2026-09-08
 适用范围：仅覆盖 `docs/engineering/agent-coding-guidelines.md` 中不适合本项目的差异项。
 
 ## 使用原则
@@ -128,3 +128,12 @@
 - Reason: `Result<T>`、`std::unique_ptr` owner、`std::string` 不能安全跨 DLL 边界。跨边界只能退化成错误码 + opaque handle，而当前最值钱的 GPU owner / transactional physicalization 会是第一批被拆掉的东西。收益只是省一次重启。
 - Risk: 第三方 runtime 渲染扩展必须静态链进树内或走 cook；这是有意取舍。
 - Verification: Review 出现 `LoadLibrary`、`dlopen`、plugin ABI、hot-reload host、C API sandbox 时，确认其不在 runtime 渲染路径。工具链 / cook 例外必须在 PR 中显式声明。事实依据见 `extension-boundary-convergence-plan.md` §2 / §7.5。
+
+### OVR-011: Windows 本地只走一条构建树
+
+- Base Rule: `AGENTS.md` Build & Test Commands；Base 第 7 章 变更策略
+- Override: Windows 日常开发、编辑器 configure/build/test、产品启动、默认 CTest 只允许 `debug-msvc-vcpkg-ninja` → `build/debug-msvc-ninja`，测试 preset 为 `debug-msvc-ninja-no-benchmark`。VS Code / CLion / Visual Studio / agent / 终端必须使用同一组 preset，不得因 IDE 默认值另开 `build/debug`。`debug-msvc-vcpkg-ninja-gpu` 只用于 GPU gate，用完删除除非下一任务仍需要。`debug-clangcl-vcpkg` 只在 MSVC+Ninja 失败时作为编译器回退。Linux/WSL 树只用于移植门禁。禁止使用不存在的 `debug-vcpkg`、裸 `debug` preset、NMake、或临时 `-B build/<new-name>` 作为本地 Windows 工作树。共享依赖只放 `build/debug/vcpkg_installed`；禁止在仓库根再装一份 `vcpkg_installed/`。一次性 verification / parent-profile / 旧 generator 树在任务结束后删除。
+- Scope: `.vscode/**`、`CMakePresets.json`、本地 `build/**`、agent 构建命令、`docs/engineering/local-windows-setup.md`、README 运行路径
+- Reason: 每个 preset 写独立 `binaryDir`。IDE 曾默认不存在的 `debug-vcpkg`，CMake Tools 落到 `build/debug`，与正规 Ninja 树并存，全量越跑越占空间。
+- Risk: GPU / clang-cl / WSL 验证需要重配对应树；这是有意取舍，避免三套 Debug 产物常驻。
+- Verification: 打开仓库后 CMake Tools 默认 preset 必须是 `debug-msvc-vcpkg-ninja`；日常 exe 来自 `build/debug-msvc-ninja/`；`git grep debug-vcpkg` 在活跃工程文件中不得再作为 Windows 默认。

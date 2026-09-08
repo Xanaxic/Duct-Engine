@@ -2,6 +2,24 @@
   "version": "0.2.0",
   "configurations": [
     {
+      "name": "Editor (MSVC Ninja)",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/build/debug-msvc-ninja/editor-app/duct_editor.exe",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "build msvc ninja debug"
+    },
+    {
+      "name": "Runtime (MSVC Ninja)",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/build/debug-msvc-ninja/runtime-app/duct_runtime.exe",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "build msvc ninja debug"
+    },
+    {
       "name": "LLDB Debug Runtime (clang-cl)",
       "type": "lldb",
       "request": "launch",

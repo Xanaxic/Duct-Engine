@@ -5,8 +5,8 @@ Default configure and test runs do not download external assets.
 To fetch the optional Khronos glTF sample assets:
 
 ```powershell
-.\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg -DDUCT_FETCH_TEST_ASSETS=ON
-.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg --target duct_fetch_gltf_samples
+.\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja-gpu-assets
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja-gpu --target duct_fetch_gltf_samples
 ```
 
 Assets are downloaded to `${CMAKE_BINARY_DIR}/test_data/gltf_samples/` and are not committed to the repository. Tests that use these assets must skip cleanly when the directory is absent.
@@ -23,17 +23,17 @@ either is missing.
 
 ```powershell
 # One-time: configure with GPU tests + asset fetch, then download the samples
-.\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg -DDUCT_ENABLE_GPU_TESTS=ON -DDUCT_FETCH_TEST_ASSETS=ON
-.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg --target duct_fetch_gltf_samples
-.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg --target duct_test_gpu_real_model_e2e
-.\tools\with_msvc_env.ps1 ctest --preset debug --output-on-failure -R duct_test_gpu_real_model_e2e
+.\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja-gpu-assets
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja-gpu --target duct_fetch_gltf_samples
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja-gpu --target duct_test_gpu_real_model_e2e
+.\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure -R duct_test_gpu_real_model_e2e
 ```
 
 For manual visual inspection, run the executable directly and keep the window open:
 
 ```powershell
 $env:DUCT_REAL_MODEL_HOLD_MS='15000'
-.\build\debug-nmake-gpu\tests\integration\rendering\duct_test_gpu_real_model_e2e.exe
+.\build\debug-msvc-ninja-gpu\tests\integration\rendering\duct_test_gpu_real_model_e2e.exe
 Remove-Item Env:DUCT_REAL_MODEL_HOLD_MS
 ```
 

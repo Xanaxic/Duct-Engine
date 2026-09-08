@@ -18,7 +18,7 @@ Requires Vulkan SDK 1.3+ with `glslangValidator`, `spirv-val`, and `spirv-dis` o
 Preferred project validation entrypoint:
 
 ```powershell
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_validate_shaders
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja --target duct_validate_shaders
 ```
 
 Manual regeneration from this directory:
