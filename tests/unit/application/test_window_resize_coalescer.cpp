@@ -1,11 +1,11 @@
-#include "engine/application/window_resize_coordinator.h"
+#include "engine/application/window_resize_coalescer.h"
 
 #include <chrono>
 #include <gtest/gtest.h>
 
 namespace {
 
-using duct::app::WindowResizeCoordinator;
+using duct::app::WindowResizeCoalescer;
 using duct::platform::Event;
 using duct::platform::EventType;
 
@@ -22,9 +22,9 @@ using duct::platform::EventType;
     return event;
 }
 
-TEST(WindowResizeCoordinator, CoalescesToLatestFramebufferExtent) {
-    WindowResizeCoordinator coordinator;
-    const auto now = WindowResizeCoordinator::Clock::time_point{};
+TEST(WindowResizeCoalescer, CoalescesToLatestFramebufferExtent) {
+    WindowResizeCoalescer coordinator;
+    const auto now = WindowResizeCoalescer::Clock::time_point{};
     coordinator.Observe(Resize(800, 600));
     coordinator.Observe(Resize(900, 700));
     EXPECT_TRUE(coordinator.HasPendingExtent());
@@ -36,8 +36,8 @@ TEST(WindowResizeCoordinator, CoalescesToLatestFramebufferExtent) {
     EXPECT_FALSE(coordinator.HasPendingExtent());
 }
 
-TEST(WindowResizeCoordinator, TracksCompletedEventPumpGeneration) {
-    WindowResizeCoordinator coordinator;
+TEST(WindowResizeCoalescer, TracksCompletedEventPumpGeneration) {
+    WindowResizeCoalescer coordinator;
     EXPECT_EQ(coordinator.EventPumpGeneration(), 0U);
 
     coordinator.CompleteEventPump();
@@ -46,14 +46,14 @@ TEST(WindowResizeCoordinator, TracksCompletedEventPumpGeneration) {
     EXPECT_EQ(coordinator.EventPumpGeneration(), 2U);
 }
 
-TEST(WindowResizeCoordinator, InteractiveResizeIsIdempotentAndThrottlesRebuild) {
-    WindowResizeCoordinator coordinator;
+TEST(WindowResizeCoalescer, InteractiveResizeIsIdempotentAndThrottlesRebuild) {
+    WindowResizeCoalescer coordinator;
     const auto begin = SystemEvent(EventType::WindowInteractiveResizeBegin);
     coordinator.Observe(begin);
     coordinator.Observe(begin);
     EXPECT_TRUE(coordinator.IsInteractiveResize());
 
-    const auto start = WindowResizeCoordinator::Clock::time_point{};
+    const auto start = WindowResizeCoalescer::Clock::time_point{};
     coordinator.Observe(Resize(800, 600));
     EXPECT_TRUE(coordinator.TakeReadyExtent(start).has_value());
     coordinator.Observe(Resize(810, 610));
@@ -63,9 +63,9 @@ TEST(WindowResizeCoordinator, InteractiveResizeIsIdempotentAndThrottlesRebuild) 
     EXPECT_EQ(throttled->width, 810u);
 }
 
-TEST(WindowResizeCoordinator, EndCommitsFinalExtentImmediately) {
-    WindowResizeCoordinator coordinator;
-    const auto start = WindowResizeCoordinator::Clock::time_point{};
+TEST(WindowResizeCoalescer, EndCommitsFinalExtentImmediately) {
+    WindowResizeCoalescer coordinator;
+    const auto start = WindowResizeCoalescer::Clock::time_point{};
     coordinator.Observe(SystemEvent(EventType::WindowInteractiveResizeBegin));
     coordinator.Observe(Resize(800, 600));
     ASSERT_TRUE(coordinator.TakeReadyExtent(start).has_value());
@@ -80,16 +80,16 @@ TEST(WindowResizeCoordinator, EndCommitsFinalExtentImmediately) {
     EXPECT_EQ(extent->height, 624u);
 }
 
-TEST(WindowResizeCoordinator, IgnoresZeroExtent) {
-    WindowResizeCoordinator coordinator;
+TEST(WindowResizeCoalescer, IgnoresZeroExtent) {
+    WindowResizeCoalescer coordinator;
     coordinator.Observe(Resize(0, 600));
     EXPECT_FALSE(
-        coordinator.TakeReadyExtent(WindowResizeCoordinator::Clock::time_point{}).has_value());
+        coordinator.TakeReadyExtent(WindowResizeCoalescer::Clock::time_point{}).has_value());
 }
 
-TEST(WindowResizeCoordinator, PrimaryRestoreRequestsLiveFramebufferReconciliation) {
+TEST(WindowResizeCoalescer, PrimaryRestoreRequestsLiveFramebufferReconciliation) {
     const duct::platform::WindowId primary{1, 4};
-    WindowResizeCoordinator coordinator(primary);
+    WindowResizeCoalescer coordinator(primary);
     auto restored = SystemEvent(EventType::WindowRestored);
     restored.windowId = primary;
 
@@ -101,10 +101,10 @@ TEST(WindowResizeCoordinator, PrimaryRestoreRequestsLiveFramebufferReconciliatio
     EXPECT_FALSE(coordinator.NeedsFramebufferExtentReconciliation());
 }
 
-TEST(WindowResizeCoordinator, SupplementalRestoreDoesNotRequestPrimaryReconciliation) {
+TEST(WindowResizeCoalescer, SupplementalRestoreDoesNotRequestPrimaryReconciliation) {
     const duct::platform::WindowId primary{1, 4};
     const duct::platform::WindowId supplemental{2, 7};
-    WindowResizeCoordinator coordinator(primary);
+    WindowResizeCoalescer coordinator(primary);
     auto restored = SystemEvent(EventType::WindowRestored);
     restored.windowId = supplemental;
 
@@ -113,9 +113,9 @@ TEST(WindowResizeCoordinator, SupplementalRestoreDoesNotRequestPrimaryReconcilia
     EXPECT_FALSE(coordinator.NeedsFramebufferExtentReconciliation());
 }
 
-TEST(WindowResizeCoordinator, NonZeroResizeSupersedesRestoreReconciliationRequest) {
+TEST(WindowResizeCoalescer, NonZeroResizeSupersedesRestoreReconciliationRequest) {
     const duct::platform::WindowId primary{1, 4};
-    WindowResizeCoordinator coordinator(primary);
+    WindowResizeCoalescer coordinator(primary);
     auto restored = SystemEvent(EventType::WindowRestored);
     restored.windowId = primary;
     auto resized = Resize(1280, 720);
@@ -125,28 +125,28 @@ TEST(WindowResizeCoordinator, NonZeroResizeSupersedesRestoreReconciliationReques
     coordinator.Observe(resized);
 
     EXPECT_FALSE(coordinator.NeedsFramebufferExtentReconciliation());
-    const auto extent = coordinator.TakeReadyExtent(WindowResizeCoordinator::Clock::time_point{});
+    const auto extent = coordinator.TakeReadyExtent(WindowResizeCoalescer::Clock::time_point{});
     ASSERT_TRUE(extent.has_value());
     EXPECT_EQ(extent->width, 1280U);
     EXPECT_EQ(extent->height, 720U);
 }
 
-TEST(WindowResizeCoordinator, IgnoresSupplementalWindowEvents) {
+TEST(WindowResizeCoalescer, IgnoresSupplementalWindowEvents) {
     const duct::platform::WindowId primary{1, 4};
     const duct::platform::WindowId supplemental{2, 7};
-    WindowResizeCoordinator coordinator(primary);
+    WindowResizeCoalescer coordinator(primary);
     auto auxiliaryResize = Resize(640, 480);
     auxiliaryResize.windowId = supplemental;
     coordinator.Observe(auxiliaryResize);
 
     EXPECT_FALSE(
-        coordinator.TakeReadyExtent(WindowResizeCoordinator::Clock::time_point{}).has_value());
+        coordinator.TakeReadyExtent(WindowResizeCoalescer::Clock::time_point{}).has_value());
     EXPECT_FALSE(coordinator.IsInteractiveResize());
 
     auto primaryResize = Resize(1920, 1080);
     primaryResize.windowId = primary;
     coordinator.Observe(primaryResize);
-    const auto extent = coordinator.TakeReadyExtent(WindowResizeCoordinator::Clock::time_point{});
+    const auto extent = coordinator.TakeReadyExtent(WindowResizeCoalescer::Clock::time_point{});
     ASSERT_TRUE(extent.has_value());
     EXPECT_EQ(extent->width, 1920U);
     EXPECT_EQ(extent->height, 1080U);

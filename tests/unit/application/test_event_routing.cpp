@@ -64,17 +64,17 @@ class ControlledRenderPath final : public IRenderPath {
     void OnFramebufferResized(EngineContext&, std::uint32_t, std::uint32_t) override {}
     void Shutdown(RenderPathShutdownContext) override {}
 
-    auto HandleEvent(EngineContext&, const Event& /*event*/) -> Result<EventRouteResult> override {
+    auto HandleEvent(EngineContext&, const Event& /*event*/) -> Result<EventDisposition> override {
         ++handleEventCallCount;
         switch (behaviour_) {
         case Behaviour::ReturnConsumed:
-            return Result<EventRouteResult>::Ok(EventRouteResult::Consumed);
+            return Result<EventDisposition>::Ok(EventDisposition::Consumed);
         case Behaviour::ReturnError:
-            return Result<EventRouteResult>::Err(ErrorCode::BackendFailure,
+            return Result<EventDisposition>::Err(ErrorCode::BackendFailure,
                                                  "simulated HandleEvent failure",
                                                  duct::ErrorSubsystem::Application);
         default:
-            return Result<EventRouteResult>::Ok(EventRouteResult::PassThrough);
+            return Result<EventDisposition>::Ok(EventDisposition::PassThrough);
         }
     }
 
@@ -112,14 +112,14 @@ class ControlledSupplementalRenderPath final : public IRenderPath,
     void OnFramebufferResized(EngineContext&, std::uint32_t, std::uint32_t) override {}
     void Shutdown(RenderPathShutdownContext) override {}
 
-    auto HandleEvent(EngineContext&, const Event&) -> Result<EventRouteResult> override {
+    auto HandleEvent(EngineContext&, const Event&) -> Result<EventDisposition> override {
         ++handleEventCallCount;
         if (failHandleEvent) {
-            return Result<EventRouteResult>::Err(ErrorCode::BackendFailure,
+            return Result<EventDisposition>::Err(ErrorCode::BackendFailure,
                                                  "supplemental event failure",
                                                  ErrorSubsystem::Application);
         }
-        return Result<EventRouteResult>::Ok(EventRouteResult::PassThrough);
+        return Result<EventDisposition>::Ok(EventDisposition::PassThrough);
     }
 
     bool OwnsSupplementalWindow(WindowId window) const noexcept override {
@@ -131,13 +131,13 @@ class ControlledSupplementalRenderPath final : public IRenderPath,
         return Result<std::vector<duct::rhi::PresentationTargetHandle>>::Ok({});
     }
 
-    auto OnSupplementalPresentationFrameResult(EngineContext&,
-                                               const SupplementalPresentationFrameResult&)
+    auto OnSupplementalFrameOutcome(EngineContext&,
+                                               const SupplementalFrameOutcome&)
         -> Result<void> override {
         return Result<void>::Ok();
     }
 
-    auto ServiceSupplementalPresentationRetirementsAtSafePoint(EngineContext&)
+    auto ServiceSupplementalRetirements(EngineContext&)
         -> Result<void> override {
         return Result<void>::Ok();
     }
@@ -214,7 +214,7 @@ TEST(EventRouting, DefaultHandleEventReturnsPassThrough) {
     Event e = MakeKeyDown(KeyCode::A);
     auto result = path.HandleEvent(ctx, e);
     ASSERT_TRUE(result.IsOk());
-    EXPECT_EQ(result.Unwrap(), EventRouteResult::PassThrough);
+    EXPECT_EQ(result.Unwrap(), EventDisposition::PassThrough);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -14,11 +14,11 @@ struct FramebufferExtent {
 };
 
 // Coalesces platform resize notifications without owning any renderer state.
-class WindowResizeCoordinator {
+class WindowResizeCoalescer {
   public:
     using Clock = std::chrono::steady_clock;
 
-    explicit WindowResizeCoordinator(platform::WindowId primaryWindowId = {}) noexcept
+    explicit WindowResizeCoalescer(platform::WindowId primaryWindowId = {}) noexcept
         : primaryWindowId_(primaryWindowId) {}
 
     void Observe(const platform::Event& event) noexcept;

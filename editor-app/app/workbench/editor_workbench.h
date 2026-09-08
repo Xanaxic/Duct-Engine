@@ -117,7 +117,7 @@ class EditorWorkbench {
     [[nodiscard]] auto AbortEditorFrame(app::EngineContext& engine) -> Result<void>;
 
     [[nodiscard]] auto HandleEvent(app::EngineContext& engine, const platform::Event& event)
-        -> Result<app::EventRouteResult>;
+        -> Result<app::EventDisposition>;
 
     [[nodiscard]] auto OnCloseRequested(app::EngineContext& engine) -> Result<app::CloseDecision>;
 

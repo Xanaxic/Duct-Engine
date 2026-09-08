@@ -1,5 +1,5 @@
 set(DUCT_APPLICATION_SOURCES
-    app_scene_render_path_adapter.cpp
+    scene_render_path_adapter.cpp
     application.cpp
     event_routing.cpp
     engine_context.cpp
@@ -15,12 +15,12 @@ set(DUCT_APPLICATION_SOURCES
     startup_gates.cpp
     startup_handoff.cpp
     startup_transaction.cpp
-    window_resize_coordinator.cpp
+    window_resize_coalescer.cpp
 )
 
 set(DUCT_APPLICATION_HEADERS
     application.h
-    app_scene_render_path_adapter.h
+    scene_render_path_adapter.h
     create_render_path.h
     engine_context.h
     engine_resources.h
@@ -40,7 +40,7 @@ set(DUCT_APPLICATION_HEADERS
     startup_handoff.h
     startup_transaction.h
     supplemental_presentation_path.h
-    window_resize_coordinator.h
+    window_resize_coalescer.h
 )
 
 add_library(duct_application STATIC

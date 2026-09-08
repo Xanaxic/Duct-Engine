@@ -86,7 +86,7 @@ Application
 | `engine/application/render_frame_completion.h` | `duct::app` | Closed primary-frame result: Presented with exact extent, typed NotPresented reason, or explicit no-render-device. |
 | `engine/application/engine_context.h` | `duct::app` | Borrowed service view passed to render paths. |
 | `engine/application/engine_resources.h` | `duct::app` | Application-owned `/engine` root resolution, VFS mount, and built-in asset registration helpers used by runtime startup and tests. |
-| `engine/application/render_path.h` | `duct::app` | App-level render path interface (`Tick`, `BuildFrameGraph`, resize, typed shutdown context) plus `IRenderFrameLifecyclePath` for RF-01 lifecycle-aware adapters. |
+| `engine/application/render_path.h` | `duct::app` | App-level render path interface (`Tick`, `BuildFrameGraph`, resize, typed shutdown context) plus `IFrameLifecyclePath` for RF-01 lifecycle-aware adapters. |
 | `engine/application/render_path_runtime_contract.*` | `duct::app` | Move-only render-path owner plus a closed lifecycle/physicalization service profile selected at creation time. |
 | `engine/application/supplemental_presentation_path.h` | `duct::app` | Optional UI-agnostic owner contract for supplemental Window identity, target collection, and complete Inactive/Submitted frame reports. |
 | `engine/application/event_routing.h/.cpp` | `duct::app` | Pure primary/supplemental/process event classification plus fail-closed routing decisions. |
@@ -242,12 +242,12 @@ When `renderPathFactory` is **not** set (null), the built-in config-driven mode 
 
 | Config mode | Result | `/engine` requirement |
 |---|---|---|
-| `"scene"` | `Ok(AppSceneRenderPathAdapter)` | Yes |
+| `"scene"` | `Ok(SceneRenderPathAdapter)` | Yes |
 | anything else | `Err(InvalidData, "Unknown render path mode '...'")` — **no silent clear-only fallback** | n/a |
 
 RF-00/RF-02 target boundary：`"clear"`、`"triangle"` 和 `"textured_quad"` are lab/test/sample or
 backend smoke paths only, not production `Application` built-ins. Product scene rendering now enters
-through `AppSceneRenderPathAdapter`, which constructs and validates a `RenderSetupDesc`, owns a
+through `SceneRenderPathAdapter`, which constructs and validates a `RenderSetupDesc`, owns a
 `RenderFrameLifecycle`, and uses `app::IRenderPath` only as the application adapter.
 `product_render_runtime::RenderOneFrame()` is the current product RHI frame facade. It creates one
 move-only `RenderFrameTransaction`, which begins the declared lifecycle profile, runs render-path
@@ -259,7 +259,7 @@ It handles Inactive as a normal no-submit resize/unavailable disposition, binds 
 `FrameResourceContext` and complete target facts, acquires render outputs, builds/compiles
 the FrameGraph, validates the graph against the closed service profile, physicalizes when declared,
 executes, submits/presents once, binds transient records to common GPU progress, exhaustively maps the
-primary target outcome to `RenderFrameCompletion`, dispatches one owner-local Inactive or Submitted
+primary target outcome to `RenderFrameOutcome`, dispatches one owner-local Inactive or Submitted
 supplemental report, and retires the lifecycle frame. Supplemental Presented never advances startup
 readiness; only the primary outcome can do so.
 
@@ -285,8 +285,8 @@ input retains the existing global Input path. Primary focus loss explicitly rele
 aux key-up is not used as a hidden repair mechanism.
 
 For every frame, Application returns complete owner-local facts even when no target is acquired.
-`SupplementalPresentationInactiveResult` contains unavailable and failed-acquire facts without a fake
-GPU progress value. `SupplementalPresentationSubmittedResult` contains the one common submission
+`SupplementalFrameInactive` contains unavailable and failed-acquire facts without a fake
+GPU progress value. `SupplementalFrameSubmitted` contains the one common submission
 progress plus unavailable/failed-acquire facts and exactly one outcome for each acquired owner target.
 Target-local failure is data for the supplemental owner, not an automatic primary failure. Callback
 failure itself is an invariant/cleanup failure and propagates only after the transaction has completed
@@ -329,9 +329,9 @@ abstraction or expose long-lived owner state to pass callbacks.
 
 The built-in factory is also accessible for testing via `engine/application/create_render_path.h` (`CreateRenderPath(mode, ctx, shaderDir)`).
 
-RF-11.2 transient physicalization uses `IRenderFramePhysicalizationPath` as a neutral adapter seam
+RF-11.2 transient physicalization uses `IFramePhysicalizationPath` as a neutral adapter seam
 declared by `RenderPathRuntimeContract`, never discovered by `dynamic_cast`.
-`AppSceneRenderPathAdapter` only delegates to `RenderRuntimeInstance`; it does not own
+`SceneRenderPathAdapter` only delegates to `RenderRuntimeInstance`; it does not own
 `TransientResourcePool` or GPU Runtime transient ledger state. Successful submit uses the real
 submitted GPU progress token. `Physicalize()` receives an already-completed rollback token obtained
 before `BeginPresentationBatch()`; later never-submitted aborts also require explicit completed tokens
@@ -345,7 +345,7 @@ retired through `RenderFrameLifecycle`, while submitted frames become reusable o
 lifecycle observes GPU completion.
 
 `render_runtime::RenderRuntimeInstance::Create` is the RF-05 product scene rendering entry. Runtime
-`"scene"` no longer creates or owns renderer technique details directly; `AppSceneRenderPathAdapter`
+`"scene"` no longer creates or owns renderer technique details directly; `SceneRenderPathAdapter`
 loads the configured shader package root into `ShaderLibrary`, creates a runtime pipeline registry,
 registers the built-in Forward provider, selects `kForwardRenderPipelineId`, and creates the
 render-runtime owner after RenderSetup validation. Forward PBR / sky / IBL / tonemap composition
@@ -365,10 +365,10 @@ and uses `ExternalSceneCameraView` plus
 submit `SceneCameraView` via `SetExternalCameraView` before extraction; if they do not, extraction returns
 `Err` instead of writing an inactive camera view or letting `RenderCameraSystem` synthesize an identity fallback.
 
-### IRenderPath and EventRouteResult
+### IRenderPath and EventDisposition
 
 ```cpp
-enum class EventRouteResult : std::uint8_t {
+enum class EventDisposition : std::uint8_t {
     PassThrough = 0,
     Consumed = 1,
 };
@@ -397,7 +397,7 @@ class IRenderPath {
     ///
     /// Default implementation returns PassThrough.
     virtual auto HandleEvent(EngineContext& engine,
-                             const platform::Event& event) -> Result<EventRouteResult>;
+                             const platform::Event& event) -> Result<EventDisposition>;
 };
 ```
 
@@ -427,7 +427,7 @@ private:
 
     friend auto game_loop::Run(Application& app) -> Result<void>;
     friend auto product_render_runtime::RenderOneFrame(Application& app)
-        -> Result<RenderFrameCompletion>;
+        -> Result<RenderFrameOutcome>;
 };
 ```
 
@@ -822,7 +822,7 @@ contract.
 | Application remains the current top-level runtime owner | The engine has no separate module runtime owner yet; keeping ownership explicit avoids service locator drift. |
 | Backend selection is resolved once in Application | Core owns persisted vocabulary, Platform owns surface intent, and RHI owns backend execution; one Application mapping object prevents Window/RHI drift without introducing reverse dependencies. |
 | Startup gate and terminal authority are separate capabilities | Lower owners receive only a weak, contiguous-segment writer; bootstrap/Application composition retains the transaction terminal surface, preventing a render-path or UI owner from failing/readying the whole startup session. |
-| Primary readiness consumes typed presentation facts | `RenderFrameCompletion` preserves the exact submitted primary extent and not-present reason. Ready additionally requires current framebuffer equality and no pending resize; outer `Result::Ok` alone is never readiness evidence. |
+| Primary readiness consumes typed presentation facts | `RenderFrameOutcome` preserves the exact submitted primary extent and not-present reason. Ready additionally requires current framebuffer equality and no pending resize; outer `Result::Ok` alone is never readiness evidence. |
 | Pre-ready is a distinct loop mode | Suppressing ordinary input/action/fixed simulation prevents hidden startup retries from becoming an unobservable runtime. Timing state is reset at Ready, so waiting time is never replayed as fixed steps. |
 | Render-path teardown separates cleanup from commit | Application owns a neutral `NormalExit` / `StartupFailed` / `RuntimeFailure` disposition and passes it in one shutdown context; product adapters translate it to local persistence policy without importing startup-transaction state. |
 | `EngineContext` is borrowed and callback-scoped | Render paths need service access without reversing dependencies or extending lifetimes. |

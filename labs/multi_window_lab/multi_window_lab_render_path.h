@@ -34,7 +34,7 @@ struct MultiWindowLabOptions {
 
 class MultiWindowLabRenderPath final : public app::IRenderPath,
                                        public app::ISupplementalPresentationPath,
-                                       public app::IRenderFrameLifecyclePath,
+                                       public app::IFrameLifecyclePath,
                                        public render::IFrameRetirementSubscriber {
   public:
     MultiWindowLabRenderPath() noexcept;
@@ -56,7 +56,7 @@ class MultiWindowLabRenderPath final : public app::IRenderPath,
                               std::uint32_t height) override;
     void Shutdown(app::RenderPathShutdownContext context) override;
     [[nodiscard]] auto HandleEvent(app::EngineContext& engine, const platform::Event& event)
-        -> Result<app::EventRouteResult> override;
+        -> Result<app::EventDisposition> override;
     [[nodiscard]] auto OnCloseRequested(app::EngineContext& engine)
         -> Result<app::CloseDecision> override;
 
@@ -65,14 +65,14 @@ class MultiWindowLabRenderPath final : public app::IRenderPath,
     [[nodiscard]] auto CollectPresentationTargets(app::EngineContext& engine)
         -> Result<std::vector<rhi::PresentationTargetHandle>> override;
     [[nodiscard]] auto
-    OnSupplementalPresentationFrameResult(app::EngineContext& engine,
-                                          const app::SupplementalPresentationFrameResult& result)
+    OnSupplementalFrameOutcome(app::EngineContext& engine,
+                                          const app::SupplementalFrameOutcome& result)
         -> Result<void> override;
     [[nodiscard]] auto
-    ServiceSupplementalPresentationRetirementsAtSafePoint(app::EngineContext& engine)
+    ServiceSupplementalRetirements(app::EngineContext& engine)
         -> Result<void> override;
 
-    // IRenderFrameLifecyclePath
+    // IFrameLifecyclePath
     [[nodiscard]] auto BeginRenderFrame(app::EngineContext& engine) -> Result<void> override;
     [[nodiscard]] auto BindFrameResourceContext(app::RenderFrameResourceContext context)
         -> Result<void> override;
@@ -80,9 +80,9 @@ class MultiWindowLabRenderPath final : public app::IRenderPath,
     [[nodiscard]] auto BeginFrameGraphBuild(app::EngineContext& engine) -> Result<void> override;
     [[nodiscard]] auto AbortRenderFrame(render::RenderFrameAbortReason reason)
         -> Result<void> override;
-    [[nodiscard]] auto AbortPreparedRenderFrameWithoutGpuWork(render::RenderFrameAbortReason reason)
+    [[nodiscard]] auto AbortPreparedFrame(render::RenderFrameAbortReason reason)
         -> Result<void> override;
-    [[nodiscard]] auto NotifySubmittedRenderFrameDeviceLost(std::string_view message)
+    [[nodiscard]] auto NotifySubmittedFrameDeviceLost(std::string_view message)
         -> Result<void> override;
     [[nodiscard]] auto PrepareRenderFrameSubmission() -> Result<void> override;
     [[nodiscard]] auto ConfirmRenderFrameGpuSubmission() -> Result<void> override;

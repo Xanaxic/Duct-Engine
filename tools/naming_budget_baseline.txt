@@ -2,12 +2,10 @@
 # category	identifier	first declaration
 clause	IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork	engine/rendering/d3d12/d3d12_device.cpp:522
 clause	IssueAlreadyCompletedRuntimeTokenForIdleOrSynchronousWork	engine/rendering/gpu_runtime/gpu_runtime_retirement.cpp:9
-clause	IssueAlreadyCompletedToken	engine/application/render_frame_transaction.cpp:34
 clause	MaximizeOrRestoreWin32CustomChrome	engine/platform/sdl3/window_sdl3_internal.h:117
 clause	RecordIfDeviceRemoved	engine/rendering/d3d12/d3d12_device_lost.cpp:410
 clause	RetireAfterAlreadyCompletedWork	engine/rendering/gpu_runtime/gpu_runtime.h:589
 clause	RetireAfterAlreadyCompletedWorkImpl	engine/rendering/gpu_runtime/gpu_runtime_retirement.cpp:57
-function-words	AbortPreparedRenderFrameWithoutGpuWork	editor-app/app/manager/project_manager_render_path.cpp:955
 function-words	AdvanceUploadSubmittedByRenderOwner	engine/rendering/gpu_runtime/gpu_runtime.h:546
 function-words	AppendProjectManagerCreateProjectIntent	engine/ui/editor_surfaces/project_manager_surface_actions_internal.cpp:83
 function-words	AppendProjectManagerProjectDetailIntents	engine/ui/editor_surfaces/project_manager_surface_actions_internal.cpp:39
@@ -29,8 +27,6 @@ function-words	BuildEditorWorkspaceHostSurfaceLayout	engine/ui/editor_surfaces/e
 function-words	BuildFormalEditorProductUiHostDesc	editor-app/app/render/editor_product_ui_host.cpp:67
 function-words	BuildProjectManagerCreateDraftProjection	editor-app/app/manager/project_manager_surface_route.h:70
 function-words	BuildScanProjectFolderDialogDesc	editor-app/app/manager/project_manager_dialogs.cpp:45
-function-words	BuildSceneProductRenderSetupDesc	engine/application/app_scene_render_path_adapter.cpp:101
-function-words	BuiltInRenderPathRequiresEngineResources	engine/application/application.cpp:284
 function-words	CanEnterProjectManagerSurfaceFrame	editor-app/app/manager/project_manager_render_path.h:31
 function-words	CaptureProjectManagerChromeVisualTarget	editor-app/app/manager/project_manager_surface_route.h:79
 function-words	CollectDeferredBuffersAtSafePoint	engine/ui/imgui_backend/imgui_rhi_renderer.cpp:841
@@ -111,8 +107,6 @@ function-words	MapClientPointToProviderCoordinates	engine/platform/win32/window_
 function-words	MarkDeviceIdleAfterExternalWait	engine/rendering/vulkan/vk_frame_executor.cpp:261
 function-words	MaximizeOrRestoreWin32CustomChrome	engine/platform/sdl3/window_sdl3_internal.h:117
 function-words	MigrateLegacyStaticPbrMeshBytesForCook	engine/resource/resource_types/mesh_resource.cpp:1069
-function-words	MountEngineResourcesAndRegisterBuiltinAssets	engine/application/application.cpp:132
-function-words	NotifySubmittedRenderFrameDeviceLost	editor-app/app/manager/project_manager_render_path.cpp:977
 function-words	ObserveSharedPresentQueueDrainReadiness	engine/rendering/d3d12/d3d12_presentation_owner.cpp:602
 function-words	OnPlatformGetWindowDpiScale	engine/ui/imgui_backend/imgui_viewport_callbacks_internal.h:25
 function-words	OverlayEditorAssetBrowserSessionCapabilities	editor-app/app/product/projection/editor_asset_browser_projector.cpp:678
@@ -153,7 +147,6 @@ function-words	ResolveRequiredMultiViewportSurfaceIntent	engine/ui/imgui_backend
 function-words	RetireAfterAlreadyCompletedWorkImpl	engine/rendering/gpu_runtime/gpu_runtime_retirement.cpp:57
 function-words	SdlVideoDriverSupportsAbsoluteWindowPosition	engine/platform/sdl3/video_driver_policy_sdl3_internal.cpp:19
 function-words	SelectStartupMonitorForSuggestedBounds	engine/platform/startup_presentation/win32/startup_window_monitor_win32.cpp:82
-function-words	ServiceSupplementalPresentationRetirementsAtSafePoint	editor-app/app/render/editor_render_path.cpp:1771
 function-words	SetIdentityAndClearDirtySubtree	engine/scene/systems/compute_world_transforms.cpp:48
 function-words	ShouldExecuteProjectManagerMaximizeAction	editor-app/app/manager/project_manager_surface_route.h:77
 function-words	ShouldRequestEditorUiScaleRebuild	editor-app/app/render/editor_product_ui_host.h:75
@@ -180,7 +173,6 @@ function-words	ValidateProjectManagerWorkspaceLaunchRequest	editor-app/app/boots
 function-words	ValidateStandardPBRMaterialGpuLayout	engine/rendering/render_residency/render_residency_manager.cpp:80
 function-words	VulkanMappingCoherencyForMemoryProperties	engine/rendering/vulkan/vk_gpu_allocator.cpp:160
 function-words	WaitForLastSubmittedGpuProgress	engine/rendering/d3d12/d3d12_frame_executor.cpp:508
-namespace-echo	AppSceneRenderPathAdapter	engine/application/app_scene_render_path_adapter.h:19
 namespace-echo	CameraComponent	engine/camera/camera_component.h:34
 namespace-echo	CameraSystem	engine/application/engine_context.h:8
 namespace-echo	DguiAlign	engine/ui/dgui/dgui_layout.h:10
@@ -1214,7 +1206,6 @@ suffix	EditorWorkspaceEmptySurfaceResult	engine/ui/editor_surfaces/editor_worksp
 suffix	EditorWorkspaceFrameResult	editor-app/app/workspace/editor_workspace_composition.h:37
 suffix	EditorWorkspaceHostSurfaceResult	engine/ui/editor_surfaces/editor_workspace_host_surface.h:27
 suffix	EnumValueInfo	engine/core/reflection/type_registry.h:187
-suffix	EventRouteResult	engine/application/render_path.h:65
 suffix	ForwardFrameTargetManager	engine/rendering/pipelines/forward/forward_frame_target_manager.h:43
 suffix	ForwardRenderRuntimeProvider	engine/rendering/pipelines/forward_runtime_provider/forward_runtime_provider.cpp:140
 suffix	GpuTextureUploadLayoutInfo	engine/rendering/gpu_runtime/gpu_runtime.h:338
@@ -1260,7 +1251,6 @@ suffix	PropertyInfo	engine/core/reflection/type_registry.h:100
 suffix	RHIDeviceCreateResult	engine/rendering/rhi/rhi_presentation.h:246
 suffix	RawData	engine/resource/resource_types/raw_data.h:12
 suffix	RenderEnvironmentData	engine/rendering/scene_renderer/render_environment.h:20
-suffix	RenderFrameCompletion	engine/application/render_frame_completion.h:30
 suffix	RenderItem	engine/rendering/scene_renderer/render_item.h:52
 suffix	RenderItemMotionData	engine/rendering/scene_renderer/render_item.h:44
 suffix	RenderLightingData	engine/rendering/scene_renderer/render_lighting.h:16
@@ -1271,14 +1261,9 @@ suffix	RenderViewData	engine/rendering/scene_renderer/render_camera.h:13
 suffix	RenderingInfo	engine/rendering/rhi/rhi_rendering.h:139
 suffix	ResetConfirmationResult	editor-app/app/product/editor_product_surface.cpp:1334
 suffix	SaveSceneDocumentResult	editor-app/app/workbench/document/editor_scene_document_source.h:67
-suffix	StartupAbortInfo	engine/application/startup_transaction.h:90
-suffix	SupplementalPresentationFrameResult	engine/application/supplemental_presentation_path.h:31
-suffix	SupplementalPresentationInactiveResult	engine/application/supplemental_presentation_path.h:16
-suffix	SupplementalPresentationSubmittedResult	engine/application/supplemental_presentation_path.h:24
 suffix	TextInputData	engine/platform/event.h:143
 suffix	TextureInfo	engine/rendering/rhi/rhi_resource_desc.h:456
 suffix	UiIconAtlasInfo	engine/ui/imgui_backend/imgui_backend.h:164
-suffix	UnsubmittedCleanupResult	engine/application/render_frame_transaction.cpp:102
 suffix	ViewCullingResult	engine/rendering/scene_renderer/culling_types.h:20
 suffix	ViewportDrawData	engine/ui/imgui_backend/imgui_rhi_renderer.h:74
 suffix	ViewportRenderData	engine/ui/imgui_backend/imgui_viewport_backend.h:69
@@ -1299,10 +1284,8 @@ suffix	WindowDisplayScaleData	engine/platform/event.h:155
 suffix	WindowFocusData	engine/platform/event.h:92
 suffix	WindowFramebufferResizeData	engine/platform/event.h:87
 suffix	WindowHitTestProvider	engine/platform/window_chrome.h:91
-suffix	WindowResizeCoordinator	engine/application/window_resize_coordinator.h:17
 suffix	WindowResizeData	engine/platform/event.h:82
 type-words	AnalyticGridOverlayPassCreateDesc	engine/rendering/overlays/analytic_grid_overlay.h:52
-type-words	AppSceneRenderPathAdapter	engine/application/app_scene_render_path_adapter.h:19
 type-words	BackendPollablePresentCompletionEvidence	engine/rendering/rhi/presentation_target_retirement_internal.h:42
 type-words	BackendPresentationResourceRetirementRequest	engine/rendering/rhi/presentation_target_retirement_internal.h:33
 type-words	BackendPresentationResourceRetirementTracker	engine/rendering/rhi/presentation_target_retirement_internal.h:67
@@ -1699,8 +1682,6 @@ type-words	GpuTextureUploadLayoutInfo	engine/rendering/gpu_runtime/gpu_runtime.h
 type-words	IEditorManagedWindowPlatform	editor-app/app/product/editor_product_surface.h:33
 type-words	IEditorSceneViewportOverlay	engine/ui/editor_surfaces/editor_scene_viewport_pane_surface.h:55
 type-words	IProjectManagerWorkspaceTransition	editor-app/app/manager/project_manager/product/project_manager_product_session.h:27
-type-words	IRenderFrameLifecyclePath	engine/application/render_path.h:139
-type-words	IRenderFramePhysicalizationPath	engine/application/render_path.h:169
 type-words	IStartupWindowEventSink	engine/platform/startup_presentation/startup_window.h:146
 type-words	IndexedObjectMaskBuildDesc	engine/rendering/pipelines/forward/indexed_object_mask_pass.h:71
 type-words	IndexedObjectMaskPassCreateDesc	engine/rendering/pipelines/forward/indexed_object_mask_pass.h:66
@@ -1708,7 +1689,6 @@ type-words	IndexedObjectMaskPushConstants	engine/rendering/pipelines/forward/ind
 type-words	InjectedStartupDpiChangeRequest	engine/platform/startup_presentation/win32/startup_window_win32_internal.h:47
 type-words	InjectedStartupHitTestRequest	engine/platform/startup_presentation/win32/startup_window_win32_internal.h:52
 type-words	InjectedStartupWindowInitializationFailure	engine/platform/startup_presentation/startup_window_internal.h:78
-type-words	LabOrTestFrameServices	engine/application/render_path_runtime_contract.h:18
 type-words	PaneLeafDockGestureHit	editor-app/app/workspace/editor_workspace_session.h:135
 type-words	ProjectManagerActionButtonDesc	engine/ui/editor_surfaces/project_manager_surface_controls.h:40
 type-words	ProjectManagerActionContentLayout	engine/ui/editor_surfaces/project_manager_surface_layout.h:107
@@ -1776,8 +1756,6 @@ type-words	ProjectManagerWorkspaceLaunchRecovery	editor-app/app/bootstrap/editor
 type-words	ProjectManagerWorkspaceLaunchRequest	editor-app/app/bootstrap/editor_app.h:51
 type-words	ProjectManagerWorkspaceLaunchRequested	editor-app/app/manager/project_manager/product/project_manager_product_session.h:60
 type-words	ProjectManagerWorkspaceTransitionCoordinator	editor-app/app/manager/project_manager_surface_route.cpp:247
-type-words	RenderFrameNoRenderDevice	engine/application/render_frame_completion.h:28
-type-words	RenderFrameResourceBindingDesc	engine/application/render_frame_resource_binding.h:10
 type-words	RenderResidencyUploadTransactionState	engine/rendering/render_residency/render_residency_manager.h:44
 type-words	RenderRuntimeFrameGraphContext	engine/rendering/render_runtime/render_runtime_instance.h:53
 type-words	RenderRuntimePipelineCreateOptions	engine/rendering/render_runtime/render_runtime_pipeline_registry.h:102

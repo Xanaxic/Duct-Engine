@@ -10,24 +10,24 @@
 
 namespace duct::app {
 
-[[nodiscard]] auto BuildSceneProductRenderSetupDesc(EngineContext& context)
+[[nodiscard]] auto BuildSceneRenderSetupDesc(EngineContext& context)
     -> Result<render::RenderSetupDesc>;
 
 [[nodiscard]] auto ValidateSceneProductRenderSetup(EngineContext& context)
     -> Result<render::RenderSetupValidationReport>;
 
-class AppSceneRenderPathAdapter final : public IRenderPath,
-                                        public IRenderFrameLifecyclePath,
-                                        public IRenderFramePhysicalizationPath {
+class SceneRenderPathAdapter final : public IRenderPath,
+                                        public IFrameLifecyclePath,
+                                        public IFramePhysicalizationPath {
   public:
     [[nodiscard]] static auto Create(EngineContext& context, const std::string& shaderDir)
-        -> Result<std::unique_ptr<AppSceneRenderPathAdapter>>;
+        -> Result<std::unique_ptr<SceneRenderPathAdapter>>;
 
-    AppSceneRenderPathAdapter() noexcept;
-    ~AppSceneRenderPathAdapter() override;
+    SceneRenderPathAdapter() noexcept;
+    ~SceneRenderPathAdapter() override;
 
-    AppSceneRenderPathAdapter(const AppSceneRenderPathAdapter&) = delete;
-    auto operator=(const AppSceneRenderPathAdapter&) -> AppSceneRenderPathAdapter& = delete;
+    SceneRenderPathAdapter(const SceneRenderPathAdapter&) = delete;
+    auto operator=(const SceneRenderPathAdapter&) -> SceneRenderPathAdapter& = delete;
 
     [[nodiscard]] auto Name() const noexcept -> std::string_view override;
     auto Tick(EngineContext& engine) -> Result<void> override;
@@ -43,9 +43,9 @@ class AppSceneRenderPathAdapter final : public IRenderPath,
     [[nodiscard]] auto BeginFrameGraphBuild(EngineContext& engine) -> Result<void> override;
     [[nodiscard]] auto AbortRenderFrame(render::RenderFrameAbortReason reason)
         -> Result<void> override;
-    [[nodiscard]] auto AbortPreparedRenderFrameWithoutGpuWork(render::RenderFrameAbortReason reason)
+    [[nodiscard]] auto AbortPreparedFrame(render::RenderFrameAbortReason reason)
         -> Result<void> override;
-    [[nodiscard]] auto NotifySubmittedRenderFrameDeviceLost(std::string_view message)
+    [[nodiscard]] auto NotifySubmittedFrameDeviceLost(std::string_view message)
         -> Result<void> override;
     [[nodiscard]] auto PrepareRenderFrameSubmission() -> Result<void> override;
     [[nodiscard]] auto ConfirmRenderFrameGpuSubmission() -> Result<void> override;
@@ -53,7 +53,7 @@ class AppSceneRenderPathAdapter final : public IRenderPath,
     [[nodiscard]] auto RetireRenderFrame() -> Result<void> override;
     [[nodiscard]] auto CurrentRenderFrameSlot() const -> Result<std::uint32_t> override;
 
-    // IRenderFramePhysicalizationPath
+    // IFramePhysicalizationPath
     [[nodiscard]] auto PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
                                              RenderFrameResourceContext frameResource,
                                              rhi::GpuRetirementToken rollbackToken)

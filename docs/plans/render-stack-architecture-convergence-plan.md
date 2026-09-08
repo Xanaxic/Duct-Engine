@@ -52,7 +52,7 @@ StaticMesh/Opaque selection 是迁移样本。图上未来能力只约束职责�
 | 当前入口/文件 | 核实事实 | 本轮处理 |
 |---|---|---|
 | `engine/application/render_frame_transaction.cpp`、`product_render_frame_driver.cpp` | 产品 RHI begin/submit/present 与失败清理在 Application | 保留 ADR-0002 owner，不搬循环 |
-| `engine/application/app_scene_render_path_adapter.cpp` | 注册 Forward provider，经 runtime 执行 scene 帧 | 换输入/输出接线，保留 lifecycle/service profile |
+| `engine/application/scene_render_path_adapter.cpp` | 注册 Forward provider，经 runtime 执行 scene 帧 | 换输入/输出接线，保留 lifecycle/service profile |
 | `editor-app/app/render/editor_render_path.cpp` | UI layout 后提供相机/尺寸，Extract 后取得 mesh draws 交给 outline | 改为 View 请求和选中 ID 请求，保留 UI 帧顺序 |
 | `render_runtime/render_runtime_instance.*`、`render_runtime_pipeline_registry.h` | runtime 当前主要转发；context 把 World、camera、window、GPU/resource services 混在一起 | runtime 拥有场景输入准备，provider 请求分域 |
 | `render_core/render_pipeline.h` | 已有 PipelineId、typed assembly、Begin/Extract/Build/End 合同 | 保留低层生命周期抽象，禁止引入 Scene/ECS 依赖 |
@@ -404,7 +404,7 @@ source: 未发布 → Capture 局部构造 → 发布完整 RenderSceneFrame(ser
 |---|---|---|
 | Extract/Build/Execute 失败且未提交，普通 Abort 或 prepared-frame Abort | 现有 EndFrame(false) 路径清 source/settings/prepared/graph bindings | 按原未提交 rollback/cancel，不伪造完成 fence |
 | ConfirmRenderFrameGpuSubmission 成功 | EndFrame(true) 后清输入；后续 Retire 不再次 EndFrame | 提交 pending target state，GPU 资源仍等待正式退休 |
-| NotifySubmittedRenderFrameDeviceLost / terminal teardown | 调用 runtime 新增的幂等 `InvalidateFrameInputs()`，包含 source、controls 的 CPU prepared/settings/graph 发布记录；不依赖 activeToken 分支 | 不调用 EndFrame(false) 冒充未提交，不提交 pending target state，不把 pipeline 恢复可用；走既有整代设备丢失清理 |
+| NotifySubmittedFrameDeviceLost / terminal teardown | 调用 runtime 新增的幂等 `InvalidateFrameInputs()`，包含 source、controls 的 CPU prepared/settings/graph 发布记录；不依赖 activeToken 分支 | 不调用 EndFrame(false) 冒充未提交，不提交 pending target state，不把 pipeline 恢复可用；走既有整代设备丢失清理 |
 | Shutdown / 创建中途失败 | 撤销借用和输入；先执行正式 shutdown，再按 controls → instance → source 释放 | 按已证实的正常 drain 或 terminal teardown 路径销毁 |
 
 `InvalidateFrameInputs()` 是 CPU 状态失效入口，不是新的 submit/retire/设备恢复入口。
@@ -475,7 +475,7 @@ ResolveForwardMaterial/Texture/BuildForwardDrawCommands、render-assets/residenc
 ### RA-2：Scene source 与 View 输入收口
 
 **修改源**：runtime instance/registry/provider、Forward create context/Tick、scene systems、
-EditorRenderPath、AppSceneRenderPathAdapter、viewport controller 的相关接口。
+EditorRenderPath、SceneRenderPathAdapter、viewport controller 的相关接口。
 
 1. 增加 §3.1 的 source/frame 与 §3.2 的输入分组；把 scene scheduler/camera/light/environment
    capture 从 backend 移到 source。runtime 先创建 source，再带只读引用创建 provider instance。
@@ -745,7 +745,7 @@ Asset Browser 仍沿自己的计划推进；共同资源身份和 publication �
 | 严重度 | 原计划缺口与影响 | 当前代码证据（符号定位） | 已固定的纠正与验证 |
 |---|---|---|---|
 | P1 | Capture 移到 Pipeline 前，却没将输入合法性验证同步前移；错误调用可先修改 World | `render_runtime_instance.cpp::Extract` 当前只是转发；`forward_render_pipeline.cpp::Extract` 在 backend Tick 前检查 BeginExtract | §5.1 runtime 输入消费门槛；RA-2 检查非法 token/重复 Extract 零世界更新、零上传 |
-| P1 | 只靠 EndFrame 失效输入，漏掉 terminal device-loss 分支 | `editor_render_path.cpp::NotifySubmittedRenderFrameDeviceLost` 直接清 activeToken，不调用 EndFrame；正常 Confirm 才 EndFrame(true) | §5.1 分支表与 CPU-only InvalidateFrameInputs；不伪造未提交/退休 |
+| P1 | 只靠 EndFrame 失效输入，漏掉 terminal device-loss 分支 | `editor_render_path.cpp::NotifySubmittedFrameDeviceLost` 直接清 activeToken，不调用 EndFrame；正常 Confirm 才 EndFrame(true) | §5.1 分支表与 CPU-only InvalidateFrameInputs；不伪造未提交/退休 |
 | P1 | “未提交输出不能有效”没有区分绑定与内容，会破坏同帧 UI 采样 | `editor_render_path.cpp::BuildFrameGraph` 在 UI snapshots 前 UpdateTextureForCurrentFrame；`forward_frame_target_manager.cpp::EndFrame` 才提交 pending state | §3.6 区分 persistent 绑定、graph binding、提交状态；RA-4 测 resize/abort/两个 UI 路径 |
 | P1 | 输入迁移漏了默认环境和一次性 clear 配置，容易造成灰底/IBL 丢失或错误环境被覆盖 | `EditorRenderPath::Create` 一次 SetClearColor/SetEnvironmentOverride；`ResolveEnvironmentForFrame` 的 scene/error/fallback 优先顺序 | §3.8 显式每帧值与优先级；RA-2 保留已有画面及错误分类 |
 | P2 | View 合同未处理原“相同尺寸不再设置”的缓存，也未明确 ECS aspect 输入 | `EditorViewportController::ApplyViewportRenderSize` 的 lastAppliedRenderSize_ early return；backend Tick 写 SceneViewport | §3.4/3.8 固定每帧请求和相机来源；连续同尺寸、不同 aspect 回归 |

@@ -272,8 +272,8 @@ struct EditorWorkbench::Impl {
 
     [[nodiscard]] auto HandlePendingInteractionEvent(app::EngineContext& engine,
                                                      const platform::Event& event)
-        -> Result<app::EventRouteResult> {
-        using ER = app::EventRouteResult;
+        -> Result<app::EventDisposition> {
+        using ER = app::EventDisposition;
         using ET = platform::EventType;
 
         if (HasPendingNativeDialog() || domainSession.ProjectAssets().IsSceneMutationBlocked()) {
@@ -906,9 +906,9 @@ auto EditorWorkbench::AbortEditorFrame(app::EngineContext& engine) -> Result<voi
 }
 
 auto EditorWorkbench::HandleEvent(app::EngineContext& engine, const platform::Event& event)
-    -> Result<app::EventRouteResult> {
+    -> Result<app::EventDisposition> {
     using ET = platform::EventType;
-    using ER = app::EventRouteResult;
+    using ER = app::EventDisposition;
 
     if (!impl_ || !impl_->initialized || !impl_->inputCapture.imguiInitialized) {
         return Result<ER>::Ok(ER::PassThrough);

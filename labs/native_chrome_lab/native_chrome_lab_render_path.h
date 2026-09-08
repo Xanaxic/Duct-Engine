@@ -44,7 +44,7 @@ class NativeChromeLabRenderPath final : public app::IRenderPath {
                               std::uint32_t height) override;
     void Shutdown(app::RenderPathShutdownContext context) override;
     [[nodiscard]] auto HandleEvent(app::EngineContext& engine, const platform::Event& event)
-        -> Result<app::EventRouteResult> override;
+        -> Result<app::EventDisposition> override;
     [[nodiscard]] auto OnCloseRequested(app::EngineContext& engine)
         -> Result<app::CloseDecision> override;
 

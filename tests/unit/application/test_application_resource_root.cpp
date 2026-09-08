@@ -74,14 +74,14 @@ mode = "scene"
 } // namespace
 
 TEST(ApplicationResourceRootPolicy, BuiltInModesDeclareEngineResourceRequirements) {
-    auto scene = duct::app::BuiltInRenderPathRequiresEngineResources("scene");
+    auto scene = duct::app::RenderPathRequiresEngineResources("scene");
     ASSERT_TRUE(scene.IsOk()) << scene.GetError().Message();
     EXPECT_TRUE(scene.Unwrap());
 }
 
 TEST(ApplicationResourceRootPolicy, NonSceneBuiltInModeCannotChooseAResourceRequirement) {
     for (const std::string mode : {"clear", "triangle", "textured_quad", "missing_mode"}) {
-        auto result = duct::app::BuiltInRenderPathRequiresEngineResources(mode);
+        auto result = duct::app::RenderPathRequiresEngineResources(mode);
         ASSERT_TRUE(result.IsErr()) << mode;
         EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
     }

@@ -7,14 +7,14 @@
 
 namespace duct::app {
 
-struct RenderFrameResourceBindingDesc {
+struct FrameResourceBindingDesc {
     const char* ownerName = "Render path";
     const render::FrameToken* activeToken = nullptr;
     std::uint32_t expectedFramesInFlight = 0;
     RenderFrameResourceContext context{};
 };
 
-[[nodiscard]] auto ValidateRenderFrameResourceBinding(const RenderFrameResourceBindingDesc& desc)
+[[nodiscard]] auto ValidateRenderFrameResourceBinding(const FrameResourceBindingDesc& desc)
     -> Result<void>;
 
 } // namespace duct::app

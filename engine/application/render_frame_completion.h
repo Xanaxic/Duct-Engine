@@ -1,6 +1,6 @@
 #pragma once
 
-#include "engine/application/window_resize_coordinator.h"
+#include "engine/application/window_resize_coalescer.h"
 
 #include <cstdint>
 #include <variant>
@@ -25,9 +25,9 @@ struct RenderFrameNotPresented {
         FrameNotPresentedReason::PresentationUnavailableBeforeSubmission;
 };
 
-struct RenderFrameNoRenderDevice {};
+struct RenderFrameNoDevice {};
 
-using RenderFrameCompletion =
-    std::variant<RenderFramePresented, RenderFrameNotPresented, RenderFrameNoRenderDevice>;
+using RenderFrameOutcome =
+    std::variant<RenderFramePresented, RenderFrameNotPresented, RenderFrameNoDevice>;
 
 } // namespace duct::app

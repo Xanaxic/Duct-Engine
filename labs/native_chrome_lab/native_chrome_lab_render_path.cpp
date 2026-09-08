@@ -531,9 +531,9 @@ void NativeChromeLabRenderPath::Shutdown(app::RenderPathShutdownContext) {
 }
 
 auto NativeChromeLabRenderPath::HandleEvent(app::EngineContext&, const platform::Event& event)
-    -> Result<app::EventRouteResult> {
+    -> Result<app::EventDisposition> {
     using ET = platform::EventType;
-    using ER = app::EventRouteResult;
+    using ER = app::EventDisposition;
 
     if (!impl_->imguiInitialized) {
         return Result<ER>::Ok(ER::PassThrough);

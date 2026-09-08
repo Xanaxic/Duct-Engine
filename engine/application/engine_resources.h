@@ -27,7 +27,7 @@ namespace duct::app {
                                              const std::filesystem::path& configPath)
     -> Result<std::filesystem::path>;
 
-[[nodiscard]] auto MountEngineResourcesAndRegisterBuiltinAssets(
+[[nodiscard]] auto InitializeEngineResources(
     resource::AssetRegistry& assetRegistry, io::VFS& vfs,
     const std::filesystem::path& engineResourceRoot) -> Result<void>;
 

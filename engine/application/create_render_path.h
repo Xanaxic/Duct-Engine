@@ -37,7 +37,7 @@ namespace duct::app {
 /// This mirrors CreateRenderPath's production mode table but answers only whether the mode needs
 /// Application to mount /engine and register engine-owned built-in assets before render-path
 /// creation.
-[[nodiscard]] auto BuiltInRenderPathRequiresEngineResources(std::string_view mode) -> Result<bool>;
+[[nodiscard]] auto RenderPathRequiresEngineResources(std::string_view mode) -> Result<bool>;
 
 /// Factory dispatch — the decision logic extracted from Application::Create.
 ///

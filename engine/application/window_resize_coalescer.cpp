@@ -1,10 +1,10 @@
-#include "window_resize_coordinator.h"
+#include "window_resize_coalescer.h"
 
 #include <limits>
 
 namespace duct::app {
 
-void WindowResizeCoordinator::Observe(const platform::Event& event) noexcept {
+void WindowResizeCoalescer::Observe(const platform::Event& event) noexcept {
     if (primaryWindowId_.IsValid() && event.windowId != primaryWindowId_) {
         return;
     }
@@ -39,13 +39,13 @@ void WindowResizeCoordinator::Observe(const platform::Event& event) noexcept {
     }
 }
 
-void WindowResizeCoordinator::CompleteEventPump() noexcept {
+void WindowResizeCoalescer::CompleteEventPump() noexcept {
     if (eventPumpGeneration_ != std::numeric_limits<std::uint64_t>::max()) {
         ++eventPumpGeneration_;
     }
 }
 
-auto WindowResizeCoordinator::TakeReadyExtent(Clock::time_point now) noexcept
+auto WindowResizeCoalescer::TakeReadyExtent(Clock::time_point now) noexcept
     -> std::optional<FramebufferExtent> {
     if (!pendingExtent_.has_value()) {
         forceCommit_ = false;
@@ -64,23 +64,23 @@ auto WindowResizeCoordinator::TakeReadyExtent(Clock::time_point now) noexcept
     return extent;
 }
 
-bool WindowResizeCoordinator::NeedsFramebufferExtentReconciliation() const noexcept {
+bool WindowResizeCoalescer::NeedsFramebufferExtentReconciliation() const noexcept {
     return framebufferExtentReconciliationPending_;
 }
 
-void WindowResizeCoordinator::ConfirmFramebufferExtentReconciled() noexcept {
+void WindowResizeCoalescer::ConfirmFramebufferExtentReconciled() noexcept {
     framebufferExtentReconciliationPending_ = false;
 }
 
-bool WindowResizeCoordinator::IsInteractiveResize() const noexcept {
+bool WindowResizeCoalescer::IsInteractiveResize() const noexcept {
     return interactiveResize_;
 }
 
-bool WindowResizeCoordinator::HasPendingExtent() const noexcept {
+bool WindowResizeCoalescer::HasPendingExtent() const noexcept {
     return pendingExtent_.has_value();
 }
 
-auto WindowResizeCoordinator::EventPumpGeneration() const noexcept -> std::uint64_t {
+auto WindowResizeCoalescer::EventPumpGeneration() const noexcept -> std::uint64_t {
     return eventPumpGeneration_;
 }
 

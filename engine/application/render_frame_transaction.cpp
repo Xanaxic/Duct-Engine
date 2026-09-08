@@ -31,7 +31,7 @@ constexpr log::Category kLogCategory{"RenderFrameTransaction"};
            !physicalization.aliasBarriers.empty() || !physicalization.aliasHazards.empty();
 }
 
-[[nodiscard]] auto IssueAlreadyCompletedToken(rhi::RHIDevice& device, const char* debugName)
+[[nodiscard]] auto IssueCompletedToken(rhi::RHIDevice& device, const char* debugName)
     -> Result<rhi::GpuRetirementToken> {
     return device.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
         rhi::GpuQueueClass::Graphics, debugName);
@@ -99,7 +99,7 @@ struct RenderFrameTransaction::Impl {
         LifecycleAbortKind lifecycle = LifecycleAbortKind::None;
     };
 
-    struct UnsubmittedCleanupResult {
+    struct UnsubmittedCleanupOutcome {
         Error diagnostic;
         bool cleanupFailed = false;
     };
@@ -304,7 +304,7 @@ struct RenderFrameTransaction::Impl {
         if (supplemental == nullptr) {
             return Result<void>::Ok();
         }
-        SupplementalPresentationInactiveResult report;
+        SupplementalFrameInactive report;
         for (const auto& fact : unavailable) {
             if (IsSupplementalTarget(fact.target)) {
                 report.unavailable.push_back(fact);
@@ -315,8 +315,8 @@ struct RenderFrameTransaction::Impl {
                 report.failedAcquires.push_back(fact);
             }
         }
-        const SupplementalPresentationFrameResult result{std::move(report)};
-        return supplemental->OnSupplementalPresentationFrameResult(context, result);
+        const SupplementalFrameOutcome result{std::move(report)};
+        return supplemental->OnSupplementalFrameOutcome(context, result);
     }
 
     [[nodiscard]] auto DispatchSubmittedSupplementalReport(
@@ -325,7 +325,7 @@ struct RenderFrameTransaction::Impl {
         if (supplemental == nullptr) {
             return Result<void>::Ok();
         }
-        SupplementalPresentationSubmittedResult report;
+        SupplementalFrameSubmitted report;
         report.progress = progress;
         for (const auto& fact : unavailableTargets) {
             if (IsSupplementalTarget(fact.target)) {
@@ -343,8 +343,8 @@ struct RenderFrameTransaction::Impl {
                 report.outcomes.push_back(outcome);
             }
         }
-        const SupplementalPresentationFrameResult result{std::move(report)};
-        return supplemental->OnSupplementalPresentationFrameResult(context, result);
+        const SupplementalFrameOutcome result{std::move(report)};
+        return supplemental->OnSupplementalFrameOutcome(context, result);
     }
 
     static void MergePostFrameFailure(std::optional<Error>& root, Error failure) {
@@ -394,9 +394,9 @@ struct RenderFrameTransaction::Impl {
         return Result<void>::Ok();
     }
 
-    [[nodiscard]] auto Run() -> Result<RenderFrameCompletion> {
+    [[nodiscard]] auto Run() -> Result<RenderFrameOutcome> {
         if (phase != Phase::PathActive) {
-            return Result<RenderFrameCompletion>::Err(
+            return Result<RenderFrameOutcome>::Err(
                 ErrorCode::InvalidState, "Render frame transaction Run requires PathActive phase",
                 ErrorSubsystem::Application);
         }
@@ -437,7 +437,7 @@ struct RenderFrameTransaction::Impl {
         }
 
         if (physicalizationService != nullptr) {
-            auto rollbackToken = IssueAlreadyCompletedToken(device, "physicalized_frame_rollback");
+            auto rollbackToken = IssueCompletedToken(device, "physicalized_frame_rollback");
             if (rollbackToken.IsErr()) {
                 auto error = std::move(rollbackToken)
                                  .TakeError()
@@ -666,7 +666,7 @@ struct RenderFrameTransaction::Impl {
                     error = std::move(error).WithRelated(std::move(confirm).TakeError().WithContext(
                         "Render lifecycle GPU submission confirmation failed"));
                 }
-                auto notify = lifecycle->NotifySubmittedRenderFrameDeviceLost(
+                auto notify = lifecycle->NotifySubmittedFrameDeviceLost(
                     "GPU submission cannot be tracked safely");
                 if (notify.IsErr()) {
                     error = std::move(error).WithRelated(std::move(notify).TakeError().WithContext(
@@ -674,7 +674,7 @@ struct RenderFrameTransaction::Impl {
                 }
             }
             phase = Phase::DeviceLost;
-            return Result<RenderFrameCompletion>::Err(std::move(error));
+            return Result<RenderFrameOutcome>::Err(std::move(error));
         }
 
         phase = Phase::SubmittedTrackable;
@@ -694,7 +694,7 @@ struct RenderFrameTransaction::Impl {
         }
 
         std::optional<Error> primaryFailure;
-        RenderFrameCompletion completion = RenderFrameNotPresented{
+        RenderFrameOutcome completion = RenderFrameNotPresented{
             .reason = FrameNotPresentedReason::PresentationUnavailableBeforeSubmission,
         };
         for (const auto& failedAcquire : failedAcquires) {
@@ -737,14 +737,14 @@ struct RenderFrameTransaction::Impl {
                 if (primaryFailure.has_value()) {
                     error = std::move(error).WithRelated(std::move(*primaryFailure));
                 }
-                auto notify = lifecycle->NotifySubmittedRenderFrameDeviceLost(
+                auto notify = lifecycle->NotifySubmittedFrameDeviceLost(
                     "RHI reported submission but lifecycle confirmation failed");
                 if (notify.IsErr()) {
                     error = std::move(error).WithRelated(std::move(notify).TakeError().WithContext(
                         "Lifecycle device-lost notification failed"));
                 }
                 phase = Phase::DeviceLost;
-                return Result<RenderFrameCompletion>::Err(std::move(error));
+                return Result<RenderFrameOutcome>::Err(std::move(error));
             }
         }
 
@@ -783,7 +783,7 @@ struct RenderFrameTransaction::Impl {
                 } else {
                     phase = Phase::Retired;
                 }
-                return Result<RenderFrameCompletion>::Err(std::move(error));
+                return Result<RenderFrameOutcome>::Err(std::move(error));
             }
         }
 
@@ -797,7 +797,7 @@ struct RenderFrameTransaction::Impl {
                     error = std::move(error).WithRelated(std::move(*primaryFailure));
                 }
                 phase = Phase::DeviceLost;
-                return Result<RenderFrameCompletion>::Err(std::move(error));
+                return Result<RenderFrameOutcome>::Err(std::move(error));
             }
         }
         phase = Phase::Retired;
@@ -827,21 +827,21 @@ struct RenderFrameTransaction::Impl {
             if (postFrameFailure.has_value()) {
                 error = std::move(error).WithRelated(std::move(*postFrameFailure));
             }
-            return Result<RenderFrameCompletion>::Err(std::move(error));
+            return Result<RenderFrameOutcome>::Err(std::move(error));
         }
         if (postFrameFailure.has_value()) {
-            return Result<RenderFrameCompletion>::Err(std::move(*postFrameFailure));
+            return Result<RenderFrameOutcome>::Err(std::move(*postFrameFailure));
         }
-        return Result<RenderFrameCompletion>::Ok(std::move(completion));
+        return Result<RenderFrameOutcome>::Ok(std::move(completion));
     }
 
     [[nodiscard]] auto CompleteInactiveBatch(rhi::PresentationBatchInactive inactive)
-        -> Result<RenderFrameCompletion> {
+        -> Result<RenderFrameOutcome> {
         auto factsValid = ValidateTargetFactSet(std::span<const rhi::AcquiredPresentationTarget>{},
                                                 inactive.unavailable, inactive.failed);
         if (factsValid.IsErr()) {
             phase = Phase::Aborted;
-            return Result<RenderFrameCompletion>::Err(
+            return Result<RenderFrameOutcome>::Err(
                 std::move(factsValid)
                     .TakeError()
                     .WithContext("Inactive presentation batch returned invalid target facts"));
@@ -860,7 +860,7 @@ struct RenderFrameTransaction::Impl {
         }
         if (!primaryUnavailable && !primaryFailure.has_value()) {
             phase = Phase::Aborted;
-            return Result<RenderFrameCompletion>::Err(
+            return Result<RenderFrameOutcome>::Err(
                 ErrorCode::InvalidState,
                 "Inactive presentation batch omitted the primary target fact",
                 ErrorSubsystem::Application);
@@ -902,7 +902,7 @@ struct RenderFrameTransaction::Impl {
             if (postFrameFailure.has_value()) {
                 error = std::move(error).WithRelated(std::move(*postFrameFailure));
             }
-            return Result<RenderFrameCompletion>::Err(std::move(error));
+            return Result<RenderFrameOutcome>::Err(std::move(error));
         }
         if (primaryFailure.has_value()) {
             auto error = std::move(*primaryFailure)
@@ -910,12 +910,12 @@ struct RenderFrameTransaction::Impl {
             if (postFrameFailure.has_value()) {
                 error = std::move(error).WithRelated(std::move(*postFrameFailure));
             }
-            return Result<RenderFrameCompletion>::Err(std::move(error));
+            return Result<RenderFrameOutcome>::Err(std::move(error));
         }
         if (postFrameFailure.has_value()) {
-            return Result<RenderFrameCompletion>::Err(std::move(*postFrameFailure));
+            return Result<RenderFrameOutcome>::Err(std::move(*postFrameFailure));
         }
-        return Result<RenderFrameCompletion>::Ok(RenderFrameNotPresented{
+        return Result<RenderFrameOutcome>::Ok(RenderFrameNotPresented{
             .reason = FrameNotPresentedReason::PresentationUnavailableBeforeSubmission,
         });
     }
@@ -924,23 +924,23 @@ struct RenderFrameTransaction::Impl {
     AbortUnsubmitted(Error root, render::RenderFrameAbortReason lifecycleReason,
                      std::optional<PhysicalizedFrameAbortReason> physicalizedReason = std::nullopt,
                      std::string_view physicalizedAbortContext = {})
-        -> Result<RenderFrameCompletion> {
+        -> Result<RenderFrameOutcome> {
         auto cleanup = CleanupUnsubmitted(std::move(root), lifecycleReason, physicalizedReason,
                                           physicalizedAbortContext);
-        return Result<RenderFrameCompletion>::Err(std::move(cleanup.diagnostic));
+        return Result<RenderFrameOutcome>::Err(std::move(cleanup.diagnostic));
     }
 
     [[nodiscard]] auto
     CompleteRecoverableUnsubmitted(Error diagnostic, render::RenderFrameAbortReason lifecycleReason)
-        -> Result<RenderFrameCompletion> {
+        -> Result<RenderFrameOutcome> {
         auto cleanup = CleanupUnsubmitted(std::move(diagnostic), lifecycleReason, std::nullopt, {});
         if (cleanup.cleanupFailed) {
-            return Result<RenderFrameCompletion>::Err(std::move(cleanup.diagnostic));
+            return Result<RenderFrameOutcome>::Err(std::move(cleanup.diagnostic));
         }
         const std::string formatted = FormatError(cleanup.diagnostic);
         DUCT_LOG_ERROR(kLogCategory, "Recoverable unsubmitted render frame aborted: %s",
                        formatted.c_str());
-        return Result<RenderFrameCompletion>::Ok(RenderFrameNotPresented{
+        return Result<RenderFrameOutcome>::Ok(RenderFrameNotPresented{
             .reason = FrameNotPresentedReason::RecoverableRenderPathFailure,
         });
     }
@@ -948,7 +948,7 @@ struct RenderFrameTransaction::Impl {
     [[nodiscard]] auto
     CleanupUnsubmitted(Error root, render::RenderFrameAbortReason lifecycleReason,
                        std::optional<PhysicalizedFrameAbortReason> physicalizedReason,
-                       std::string_view physicalizedAbortContext) -> UnsubmittedCleanupResult {
+                       std::string_view physicalizedAbortContext) -> UnsubmittedCleanupOutcome {
         bool cleanupFailed = false;
         const auto abortPlan = ResolveAbortPlan(phase);
         if (abortPlan.abortRhiBatch) {
@@ -990,7 +990,7 @@ struct RenderFrameTransaction::Impl {
                 lifecycleAbort = lifecycle->AbortRenderFrame(lifecycleReason);
                 break;
             case LifecycleAbortKind::Prepared:
-                lifecycleAbort = lifecycle->AbortPreparedRenderFrameWithoutGpuWork(lifecycleReason);
+                lifecycleAbort = lifecycle->AbortPreparedFrame(lifecycleReason);
                 break;
             }
         }
@@ -1013,7 +1013,7 @@ struct RenderFrameTransaction::Impl {
                     .WithContext("Aborted-frame presentation retirement service failed"));
         }
         phase = Phase::Aborted;
-        return UnsubmittedCleanupResult{
+        return UnsubmittedCleanupOutcome{
             .diagnostic = std::move(root),
             .cleanupFailed = cleanupFailed,
         };
@@ -1062,10 +1062,10 @@ struct RenderFrameTransaction::Impl {
                                                               *physicalizeRollbackToken, reason);
     }
 
-    [[nodiscard]] auto FailSubmittedTracking(Error root) -> Result<RenderFrameCompletion> {
+    [[nodiscard]] auto FailSubmittedTracking(Error root) -> Result<RenderFrameOutcome> {
         const auto trackingMessage = std::string(root.Message());
         if (lifecycle != nullptr) {
-            auto notify = lifecycle->NotifySubmittedRenderFrameDeviceLost(
+            auto notify = lifecycle->NotifySubmittedFrameDeviceLost(
                 "Submitted frame tracking failed after successful RHI submission: " +
                 trackingMessage);
             if (notify.IsErr()) {
@@ -1074,7 +1074,7 @@ struct RenderFrameTransaction::Impl {
             }
         }
         phase = Phase::DeviceLost;
-        return Result<RenderFrameCompletion>::Err(std::move(root));
+        return Result<RenderFrameOutcome>::Err(std::move(root));
     }
 
     [[nodiscard]] auto IsTerminal() const noexcept -> bool {
@@ -1086,8 +1086,8 @@ struct RenderFrameTransaction::Impl {
     IRenderPath& path;
     ISupplementalPresentationPath* supplemental = nullptr;
     EngineContext& context;
-    IRenderFrameLifecyclePath* lifecycle = nullptr;
-    IRenderFramePhysicalizationPath* physicalizationService = nullptr;
+    IFrameLifecyclePath* lifecycle = nullptr;
+    IFramePhysicalizationPath* physicalizationService = nullptr;
     Phase phase = Phase::Created;
     std::optional<rhi::PresentationBatch> activeBatch;
     std::vector<rhi::AcquiredPresentationTarget> acquiredTargets;
@@ -1119,9 +1119,9 @@ RenderFrameTransaction::RenderFrameTransaction(RenderFrameTransaction&&) noexcep
 auto RenderFrameTransaction::operator=(RenderFrameTransaction&&) noexcept
     -> RenderFrameTransaction& = default;
 
-auto RenderFrameTransaction::Run() -> Result<RenderFrameCompletion> {
+auto RenderFrameTransaction::Run() -> Result<RenderFrameOutcome> {
     if (impl_ == nullptr) {
-        return Result<RenderFrameCompletion>::Err(
+        return Result<RenderFrameOutcome>::Err(
             ErrorCode::InvalidState, "Cannot run a moved-from render frame transaction",
             ErrorSubsystem::Application);
     }

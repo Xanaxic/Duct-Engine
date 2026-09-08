@@ -19,7 +19,7 @@ StartupHandoffStateMachine::StartupHandoffStateMachine(
     ApplicationInitialFramePolicy policy) noexcept
     : policy_(policy) {}
 
-auto StartupHandoffStateMachine::ObserveFrame(const RenderFrameCompletion& completion,
+auto StartupHandoffStateMachine::ObserveFrame(const RenderFrameOutcome& completion,
                                               FramebufferExtent currentFramebuffer,
                                               bool hasPendingFramebufferExtent, bool windowVisible,
                                               std::uint64_t completedEventPumpGeneration)
@@ -29,7 +29,7 @@ auto StartupHandoffStateMachine::ObserveFrame(const RenderFrameCompletion& compl
                                                  "Startup handoff is already complete",
                                                  ErrorSubsystem::Application);
     }
-    if (std::holds_alternative<RenderFrameNoRenderDevice>(completion)) {
+    if (std::holds_alternative<RenderFrameNoDevice>(completion)) {
         return Result<StartupHandoffAction>::Err(
             ErrorCode::InvalidState,
             "Startup handoff requires a rendering device and typed presentation result",

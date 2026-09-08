@@ -309,7 +309,7 @@ Grid overlay writes SceneColor before tonemap (`AnalyticGridOverlay` rejects pos
 - `SceneRenderer::OnUpdate` still calls residency `GetOrUploadTexture` / `GetOrUploadMesh` / `GetOrUploadMaterial`
 - `ValidateForwardStandardPBRMaterial` lives in `render_assets/material/standard_pbr_material.cpp` and is consumed by residency/backend as today
 - Editor create one-shot `SetClearColor` / `SetEnvironmentOverride` in `editor_render_path.cpp`
-- `EditorRenderPath::NotifySubmittedRenderFrameDeviceLost` does **not** call `EndFrame`; success path `ConfirmRenderFrameGpuSubmission` does `EndFrame(serial, true)`
+- `EditorRenderPath::NotifySubmittedFrameDeviceLost` does **not** call `EndFrame`; success path `ConfirmRenderFrameGpuSubmission` does `EndFrame(serial, true)`
 
 ### 11. Editor official Workspace human-reference checklist
 
@@ -480,8 +480,8 @@ Editor (external camera, ViewportTexture):
 
 Runtime/game (ECS camera, swapchain):
 
-1. `AppSceneRenderPathAdapter::Create` — setup validation first; `capabilities = setupReport.capabilities`.
-2. `AppSceneRenderPathAdapter::Tick` — `RenderViewRequest` with `RenderViewEcsCamera`, snapshot output extent, clear `{0,0,0,1}`.
+1. `SceneRenderPathAdapter::Create` — setup validation first; `capabilities = setupReport.capabilities`.
+2. `SceneRenderPathAdapter::Tick` — `RenderViewRequest` with `RenderViewEcsCamera`, snapshot output extent, clear `{0,0,0,1}`.
 3. `Application` does not call `ComputeWorldTransforms::OnUpdate`; source Capture is the single product CWT run.
 
 File:symbol:
@@ -491,11 +491,11 @@ File:symbol:
 | Editor create/validate | `EditorRenderPath::Create` (`editor_render_path.cpp`) |
 | Editor per-frame request | `EditorRenderPath::Tick` → `RenderRuntimeInstance::Extract` |
 | Editor camera/size/clear/env | `EditorViewportController::SubmitSceneCameraView`, `ApplyViewportRenderSize`, `BuildPreviewClearColor`, `BuildPreviewEnvironmentOverride` |
-| Game Tick | `AppSceneRenderPathAdapter::Tick` |
+| Game Tick | `SceneRenderPathAdapter::Tick` |
 | Runtime Extract | `RenderRuntimeInstance::Extract` |
 | CPU capture | `RenderSceneSource::Capture` / `ReadFrame` |
 | GPU prepare | `TraditionalGeometryBackend::Tick` via `ForwardRenderPipelineInstance::Extract` |
-| Device-loss | `EditorRenderPath::NotifySubmittedRenderFrameDeviceLost` / `AppSceneRenderPathAdapter::NotifySubmittedRenderFrameDeviceLost` → `InvalidateFrameInputs` (no `EndFrame(false)`) |
+| Device-loss | `EditorRenderPath::NotifySubmittedFrameDeviceLost` / `SceneRenderPathAdapter::NotifySubmittedFrameDeviceLost` → `InvalidateFrameInputs` (no `EndFrame(false)`) |
 
 ### 2. Deleted / moved
 
@@ -1043,7 +1043,7 @@ Current tree: `python tools/check_include_boundaries.py` exit 0. No required-exc
 
 `engine/rendering/pipelines/forward/forward_runtime_controls.h`, included by `forward_render_pipeline_internal.h`.
 
-Product (`editor_render_path.cpp`, `app_scene_render_path_adapter.cpp`) uses `kForwardRenderPipelineId` and `RenderRuntimeInstance` / `RenderRuntimePipelineControls`. Editor does not include the internal controls header. Provider-internal `dynamic_cast` remains in `forward_runtime_provider.cpp`. Forward unit test `test_forward_pipeline.cpp` includes the internal header.
+Product (`editor_render_path.cpp`, `scene_render_path_adapter.cpp`) uses `kForwardRenderPipelineId` and `RenderRuntimeInstance` / `RenderRuntimePipelineControls`. Editor does not include the internal controls header. Provider-internal `dynamic_cast` remains in `forward_runtime_provider.cpp`. Forward unit test `test_forward_pipeline.cpp` includes the internal header.
 
 ### 4. Plan §9 table (this record)
 
@@ -1079,7 +1079,7 @@ No test is named as if Deferred exists.
 
 ### 6. Vocab / residue scan
 
-Scanned: `scene_renderer`, `render_runtime`, `pipelines/forward`, `postprocess`, `overlays`, `render_core`, `editor_render_path.cpp`, `app_scene_render_path_adapter.cpp`.
+Scanned: `scene_renderer`, `render_runtime`, `pipelines/forward`, `postprocess`, `overlays`, `render_core`, `editor_render_path.cpp`, `scene_render_path_adapter.cpp`.
 
 No `RA-*`, `Legacy`, `Compat`, `Temporary`, `TraditionalGeometry`, or “deleted/without” production comments in those files. `ForwardTraditionalGeometrySupport` in `render_assets/geometry` was left: it is mesh layout policy, outside this batch’s scan list. Git/this record carry TraditionalGeometryBackend history.
 
@@ -1170,7 +1170,7 @@ GPU timestamps / persistent-vs-transient peaks: **unmeasured**. Not substituted 
 
 Unchanged from RA-6 evidence; confirmed still the product path:
 
-1. Create: `EditorRenderPath::Create` / `AppSceneRenderPathAdapter::Create` → `ValidateRenderSetupDesc` → `RenderRuntimeInstance::Create` (splits `RenderSceneSourceDesc` + `RenderPipelineDeviceServices`; capability report forwarded) → one `BindFrameLifecycle`.
+1. Create: `EditorRenderPath::Create` / `SceneRenderPathAdapter::Create` → `ValidateRenderSetupDesc` → `RenderRuntimeInstance::Create` (splits `RenderSceneSourceDesc` + `RenderPipelineDeviceServices`; capability report forwarded) → one `BindFrameLifecycle`.
 2. Extract: validate token/state → `RenderSceneSource::Capture` (scheduler transform/camera/lighting/environment, view-local `CullingSystem`, `SceneRenderer::OnUpdate`) → publish `RenderSceneFrame` → pipeline GPU prepare via `ReadFrame(serial)`. `RenderViewRequest`: outputId, camera, extent, clear, `environmentFallback`, `objectMask`.
 3. `BuildGraph` (Forward composition): scene opaque+alpha-test → optional transparent → `IndexedObjectMaskPass` → overlay SceneColor → `PostChain` tonemap → overlay ViewportColor.
 4. Physicalize → Submit / Abort. Success: `EndFrame(true)`. Abort: `EndFrame(false)`. Device-loss: `InvalidateFrameInputs()` without `EndFrame`.
@@ -1231,7 +1231,7 @@ RA-0..RA-6 implementation stands in the dirty tree. RA-7 verification is **not c
   `currentFrameDrawSkybox=false`、`currentFrameHasEnvironmentLighting=false`。
 - 迁移后的 `test_forward_transparency.cpp` 新请求把 scene clear 显式改成黑色。
   测试中另一处黑色 clear 属于 presentation pass，不是被 readback 的 scene target。
-- `AppSceneRenderPathAdapter::Tick` 也引入相同的黑色 clear，实际 runtime 产品默认输入一起恢复。
+- `SceneRenderPathAdapter::Tick` 也引入相同的黑色 clear，实际 runtime 产品默认输入一起恢复。
 
 两个调用者恢复 `rhi::ClearColor{}`；没有修改天空、IBL、透明 shader 或 Tonemap 数学。
 透明 GPU 测试增加 quad 外 `(0,0)` tonemapped clear `(11,23,41,255)` 断言，避免仅凭重叠区

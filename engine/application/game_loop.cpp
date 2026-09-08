@@ -3,7 +3,7 @@
 #include "engine/application/internal/application_internal.h"
 #include "event_routing.h"
 #include "product_render_frame_driver.h"
-#include "window_resize_coordinator.h"
+#include "window_resize_coalescer.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/log/log.h"
@@ -36,7 +36,7 @@ auto Run(Application& app) -> Result<void> {
     time::FixedStepAccumulator simAccumulator{static_cast<float>(impl->config_.simulation.tickRate),
                                               kMaxStepsPerFrame};
     std::uint64_t simTick = 0;
-    WindowResizeCoordinator resizeCoordinator(impl->window_.Id());
+    WindowResizeCoalescer resizeCoordinator(impl->window_.Id());
     DUCT_LOG_INFO(kLogCategory, "Fixed simulation tick rate: %d Hz",
                   impl->config_.simulation.tickRate);
 
@@ -183,7 +183,7 @@ auto Run(Application& app) -> Result<void> {
             }
         }
 
-        if (auto extent = resizeCoordinator.TakeReadyExtent(WindowResizeCoordinator::Clock::now());
+        if (auto extent = resizeCoordinator.TakeReadyExtent(WindowResizeCoalescer::Clock::now());
             extent.has_value()) {
             auto applied = applyFramebufferExtent(*extent);
             if (applied.IsErr()) {

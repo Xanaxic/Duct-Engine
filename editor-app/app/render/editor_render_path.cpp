@@ -1504,7 +1504,7 @@ auto EditorRenderPath::BeginRenderFrame(app::EngineContext& engine) -> Result<vo
 auto EditorRenderPath::BindFrameResourceContext(app::RenderFrameResourceContext context)
     -> Result<void> {
     const auto validation =
-        app::ValidateRenderFrameResourceBinding(app::RenderFrameResourceBindingDesc{
+        app::ValidateRenderFrameResourceBinding(app::FrameResourceBindingDesc{
             .ownerName = "EditorRenderPath",
             .activeToken = impl_->activeToken.has_value() ? &*impl_->activeToken : nullptr,
             .expectedFramesInFlight = impl_->setupDesc.framesInFlight.maxFramesInFlight,
@@ -1570,7 +1570,7 @@ auto EditorRenderPath::AbortRenderFrame(render::RenderFrameAbortReason reason) -
     return cancellation;
 }
 
-auto EditorRenderPath::AbortPreparedRenderFrameWithoutGpuWork(render::RenderFrameAbortReason reason)
+auto EditorRenderPath::AbortPreparedFrame(render::RenderFrameAbortReason reason)
     -> Result<void> {
     (void)reason;
     impl_->uiFrameErrorBannerDrawnThisFrame = false;
@@ -1603,7 +1603,7 @@ auto EditorRenderPath::AbortPreparedRenderFrameWithoutGpuWork(render::RenderFram
     return cleanup;
 }
 
-auto EditorRenderPath::NotifySubmittedRenderFrameDeviceLost(std::string_view message)
+auto EditorRenderPath::NotifySubmittedFrameDeviceLost(std::string_view message)
     -> Result<void> {
     impl_->uiFrameErrorBannerDrawnThisFrame = false;
     if (impl_->workbench) {
@@ -1720,8 +1720,8 @@ auto EditorRenderPath::CollectPresentationTargets(app::EngineContext& engine)
     return impl_->uiHost->CollectSupplementalPresentationTargets();
 }
 
-auto EditorRenderPath::OnSupplementalPresentationFrameResult(
-    app::EngineContext& engine, const app::SupplementalPresentationFrameResult& result)
+auto EditorRenderPath::OnSupplementalFrameOutcome(
+    app::EngineContext& engine, const app::SupplementalFrameOutcome& result)
     -> Result<void> {
     (void)engine;
     if (impl_ == nullptr || impl_->uiHost == nullptr) {
@@ -1735,12 +1735,12 @@ auto EditorRenderPath::OnSupplementalPresentationFrameResult(
     }
 
     imgui_backend::SupplementalPresentationFrameReportView report;
-    if (const auto* inactive = std::get_if<app::SupplementalPresentationInactiveResult>(&result)) {
+    if (const auto* inactive = std::get_if<app::SupplementalFrameInactive>(&result)) {
         report.unavailable = inactive->unavailable;
         report.failedAcquires = inactive->failedAcquires;
         report.submitted = false;
     } else if (const auto* submitted =
-                   std::get_if<app::SupplementalPresentationSubmittedResult>(&result)) {
+                   std::get_if<app::SupplementalFrameSubmitted>(&result)) {
         report.progress = submitted->progress;
         report.unavailable = submitted->unavailable;
         report.failedAcquires = submitted->failedAcquires;
@@ -1768,7 +1768,7 @@ auto EditorRenderPath::OnSupplementalPresentationFrameResult(
     return Result<void>::Ok();
 }
 
-auto EditorRenderPath::ServiceSupplementalPresentationRetirementsAtSafePoint(
+auto EditorRenderPath::ServiceSupplementalRetirements(
     app::EngineContext& engine) -> Result<void> {
     (void)engine;
     if (impl_ == nullptr || impl_->uiHost == nullptr) {
@@ -1798,9 +1798,9 @@ auto EditorRenderPath::ServiceSupplementalPresentationRetirementsAtSafePoint(
 }
 
 auto EditorRenderPath::HandleEvent(app::EngineContext& engine, const platform::Event& event)
-    -> Result<app::EventRouteResult> {
+    -> Result<app::EventDisposition> {
     using ET = platform::EventType;
-    using ER = app::EventRouteResult;
+    using ER = app::EventDisposition;
 
     if (impl_->uiHost == nullptr) {
         return Result<ER>::Ok(ER::PassThrough);

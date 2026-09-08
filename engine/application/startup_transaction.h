@@ -87,7 +87,7 @@ struct StartupRecoveredDiagnostic {
     Error diagnostic;
 };
 
-struct StartupAbortInfo {
+struct StartupAbortReport {
     StartupAbortReason reason;
     std::string detail;
 };
@@ -96,7 +96,7 @@ struct StartupCompletionReport {
     StartupProgressSnapshot finalProgress;
     std::vector<StartupRecoveredDiagnostic> recoveredDiagnostics;
     std::optional<Error> terminalFailure;
-    std::optional<StartupAbortInfo> abort;
+    std::optional<StartupAbortReport> abort;
 };
 
 class IStartupProgressObserver {

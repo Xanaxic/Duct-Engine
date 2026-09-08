@@ -111,7 +111,7 @@ void PrintResultError(std::string_view step, const duct::Result<void>& result) {
 
 auto MountEngineResources(duct::io::VFS& vfs, duct::resource::AssetRegistry& assets)
     -> duct::Result<void> {
-    return duct::app::MountEngineResourcesAndRegisterBuiltinAssets(assets, vfs,
+    return duct::app::InitializeEngineResources(assets, vfs,
                                                                    DUCT_ENGINE_RESOURCE_DIR);
 }
 

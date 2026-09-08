@@ -23,7 +23,7 @@
 #include <vector>
 
 static_assert(
-    std::is_base_of_v<duct::app::IRenderFramePhysicalizationPath, duct::editor::EditorRenderPath>);
+    std::is_base_of_v<duct::app::IFramePhysicalizationPath, duct::editor::EditorRenderPath>);
 
 namespace {
 

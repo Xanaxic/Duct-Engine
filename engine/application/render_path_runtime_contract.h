@@ -15,18 +15,18 @@ namespace duct::app {
 
 // Deliberately restricted to isolated labs and tests. Product render paths must select one of the
 // managed profiles so lifecycle ownership is explicit at creation time.
-struct LabOrTestFrameServices {};
+struct LabTestFrameServices {};
 
 struct ManagedImportedFrameServices {
-    std::reference_wrapper<IRenderFrameLifecyclePath> lifecycle;
+    std::reference_wrapper<IFrameLifecyclePath> lifecycle;
 };
 
 struct ManagedPhysicalizedFrameServices {
-    std::reference_wrapper<IRenderFrameLifecyclePath> lifecycle;
-    std::reference_wrapper<IRenderFramePhysicalizationPath> physicalization;
+    std::reference_wrapper<IFrameLifecyclePath> lifecycle;
+    std::reference_wrapper<IFramePhysicalizationPath> physicalization;
 };
 
-using RenderFrameServices = std::variant<LabOrTestFrameServices, ManagedImportedFrameServices,
+using RenderFrameServices = std::variant<LabTestFrameServices, ManagedImportedFrameServices,
                                          ManagedPhysicalizedFrameServices>;
 
 // Move-only creation contract for one application render path and its closed frame-service
@@ -47,12 +47,12 @@ class RenderPathRuntimeContract final {
             supplemental = static_cast<ISupplementalPresentationPath*>(path.get());
         }
         return Result<RenderPathRuntimeContract>::Ok(RenderPathRuntimeContract(
-            std::unique_ptr<IRenderPath>(std::move(path)), LabOrTestFrameServices{}, supplemental));
+            std::unique_ptr<IRenderPath>(std::move(path)), LabTestFrameServices{}, supplemental));
     }
 
     template <typename T>
         requires std::derived_from<T, IRenderPath> &&
-                 std::derived_from<T, IRenderFrameLifecyclePath>
+                 std::derived_from<T, IFrameLifecyclePath>
     [[nodiscard]] static auto CreateManagedImported(std::unique_ptr<T> path)
         -> Result<RenderPathRuntimeContract> {
         if (path == nullptr) {
@@ -61,7 +61,7 @@ class RenderPathRuntimeContract final {
                 "Managed imported render path contract requires a valid path",
                 ErrorSubsystem::Application);
         }
-        auto& lifecycle = static_cast<IRenderFrameLifecyclePath&>(*path);
+        auto& lifecycle = static_cast<IFrameLifecyclePath&>(*path);
         ISupplementalPresentationPath* supplemental = nullptr;
         if constexpr (std::derived_from<T, ISupplementalPresentationPath>) {
             supplemental = static_cast<ISupplementalPresentationPath*>(path.get());
@@ -73,8 +73,8 @@ class RenderPathRuntimeContract final {
 
     template <typename T>
         requires std::derived_from<T, IRenderPath> &&
-                 std::derived_from<T, IRenderFrameLifecyclePath> &&
-                 std::derived_from<T, IRenderFramePhysicalizationPath>
+                 std::derived_from<T, IFrameLifecyclePath> &&
+                 std::derived_from<T, IFramePhysicalizationPath>
     [[nodiscard]] static auto CreateManagedPhysicalized(std::unique_ptr<T> path)
         -> Result<RenderPathRuntimeContract> {
         if (path == nullptr) {
@@ -83,8 +83,8 @@ class RenderPathRuntimeContract final {
                 "Managed physicalized render path contract requires a valid path",
                 ErrorSubsystem::Application);
         }
-        auto& lifecycle = static_cast<IRenderFrameLifecyclePath&>(*path);
-        auto& physicalization = static_cast<IRenderFramePhysicalizationPath&>(*path);
+        auto& lifecycle = static_cast<IFrameLifecyclePath&>(*path);
+        auto& physicalization = static_cast<IFramePhysicalizationPath&>(*path);
         ISupplementalPresentationPath* supplemental = nullptr;
         if constexpr (std::derived_from<T, ISupplementalPresentationPath>) {
             supplemental = static_cast<ISupplementalPresentationPath*>(path.get());

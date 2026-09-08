@@ -1,0 +1,48 @@
+# Rename map: engine/application (naming-contract §6 pilot)
+# Decider: reviewed 2026-09-08. Executor applies exactly these rows; see docs/engineering/naming-contract.md §6.4.
+#
+# Out of scope (forward declarations of other modules' types, handled in their own batches):
+#   camera::CameraSystem, resource::ResourceRegistry, scene::SceneWorld,
+#   render::RenderFrameLifecycle, frame_graph::FrameGraphPhysicalization
+#
+# String literal decisions:
+#   "AppSceneRenderPathAdapter" appears twice in app_scene_render_path_adapter.cpp as a log category /
+#   debug name. Both are diagnostics text, not persisted keys: APPROVED to change with the identifier.
+#
+# Docs: update prose in docs/architecture, docs/adr, docs/engineering, docs/plans (except
+# docs/plans/evidence). Do NOT edit docs/archive or docs/plans/evidence.
+
+# --- types ---
+AppSceneRenderPathAdapter	SceneRenderPathAdapter
+RenderFrameNoRenderDevice	RenderFrameNoDevice
+RenderFrameCompletion	RenderFrameOutcome
+RenderFrameResourceBindingDesc	FrameResourceBindingDesc
+UnsubmittedCleanupResult	UnsubmittedCleanupOutcome
+EventRouteResult	EventDisposition
+IRenderFrameLifecyclePath	IFrameLifecyclePath
+IRenderFramePhysicalizationPath	IFramePhysicalizationPath
+LabOrTestFrameServices	LabFrameServices
+StartupAbortInfo	StartupAbortReport
+SupplementalPresentationInactiveResult	SupplementalFrameInactive
+SupplementalPresentationSubmittedResult	SupplementalFrameSubmitted
+SupplementalPresentationFrameResult	SupplementalFrameOutcome
+WindowResizeCoordinator	WindowResizeCoalescer
+
+# --- functions ---
+BuildSceneProductRenderSetupDesc	BuildSceneRenderSetupDesc
+AbortPreparedRenderFrameWithoutGpuWork	AbortPreparedFrame
+NotifySubmittedRenderFrameDeviceLost	NotifySubmittedFrameDeviceLost
+MountEngineResourcesAndRegisterBuiltinAssets	MountBuiltinEngineResources
+BuiltInRenderPathRequiresEngineResources	RenderPathRequiresEngineResources
+IssueAlreadyCompletedToken	IssueCompletedToken
+ServiceSupplementalPresentationRetirementsAtSafePoint	ServiceSupplementalRetirements
+OnSupplementalPresentationFrameResult	OnSupplementalFrameOutcome
+duct_test_window_resize_coordinator	duct_test_window_resize_coalescer
+
+# --- files (type name drives file name; update engine/application/CMakeLists.txt and
+# tests/unit/application/CMakeLists.txt source lists and the duct_test_window_resize_coordinator target name) ---
+file	engine/application/app_scene_render_path_adapter.h	engine/application/scene_render_path_adapter.h
+file	engine/application/app_scene_render_path_adapter.cpp	engine/application/scene_render_path_adapter.cpp
+file	engine/application/window_resize_coordinator.h	engine/application/window_resize_coalescer.h
+file	engine/application/window_resize_coordinator.cpp	engine/application/window_resize_coalescer.cpp
+file	tests/unit/application/test_window_resize_coordinator.cpp	tests/unit/application/test_window_resize_coalescer.cpp

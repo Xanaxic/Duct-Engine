@@ -1,5 +1,5 @@
 #include "application.h"
-#include "app_scene_render_path_adapter.h"
+#include "scene_render_path_adapter.h"
 #include "create_render_path.h"
 #include "engine/application/internal/application_internal.h"
 #include "engine/application/rendering_backend_selection.h"
@@ -129,7 +129,7 @@ namespace {
 
 } // namespace
 
-auto MountEngineResourcesAndRegisterBuiltinAssets(resource::AssetRegistry& assetRegistry,
+auto InitializeEngineResources(resource::AssetRegistry& assetRegistry,
                                                   io::VFS& vfs,
                                                   const std::filesystem::path& engineResourceRoot)
     -> Result<void> {
@@ -281,7 +281,7 @@ auto ResolveEngineResourceRoot(const ApplicationDesc& desc, const config::Engine
     return ValidateEngineResourceRoot(std::move(resolvedPathResult).Unwrap());
 }
 
-auto BuiltInRenderPathRequiresEngineResources(std::string_view mode) -> Result<bool> {
+auto RenderPathRequiresEngineResources(std::string_view mode) -> Result<bool> {
     if (mode == "scene") {
         return Result<bool>::Ok(true);
     }
@@ -300,14 +300,14 @@ auto BuiltInRenderPathRequiresEngineResources(std::string_view mode) -> Result<b
     if (desc.renderPathFactory) {
         return Result<bool>::Ok(desc.renderPathRequiresEngineResources);
     }
-    return BuiltInRenderPathRequiresEngineResources(builtinMode);
+    return RenderPathRequiresEngineResources(builtinMode);
 }
 
 auto CreateRenderPath(std::string_view mode, RenderPathCreateContext context)
     -> Result<RenderPathRuntimeContract> {
     if (mode == "scene") {
         auto result =
-            AppSceneRenderPathAdapter::Create(context.engine, std::string(context.shaderDirectory));
+            SceneRenderPathAdapter::Create(context.engine, std::string(context.shaderDirectory));
         if (result.IsErr()) {
             return Result<RenderPathRuntimeContract>::Err(std::move(result).TakeError());
         }
@@ -669,7 +669,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         return Result<Application>::Err(std::move(engineMountGate).TakeError());
     }
     if (engineResourceRoot.has_value()) {
-        auto engineMountResult = MountEngineResourcesAndRegisterBuiltinAssets(
+        auto engineMountResult = InitializeEngineResources(
             runtimeState->assetRegistry, runtimeState->vfs, *engineResourceRoot);
         if (engineMountResult.IsErr()) {
             return Result<Application>::Err(std::move(engineMountResult).TakeError());

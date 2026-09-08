@@ -13,7 +13,7 @@ struct EngineContext;
 
 // Application-owned, call-scoped facts for a frame in which no presentation target was
 // acquired. Only targets collected by the supplemental owner for that frame are included.
-struct SupplementalPresentationInactiveResult {
+struct SupplementalFrameInactive {
     std::vector<rhi::UnavailablePresentationTarget> unavailable;
     std::vector<rhi::FailedPresentationTargetAcquire> failedAcquires;
 };
@@ -21,15 +21,15 @@ struct SupplementalPresentationInactiveResult {
 // Application-owned, call-scoped facts for a submitted multi-target frame. The progress value is
 // common to the one device submission; outcomes contain only acquired targets owned by the
 // supplemental path.
-struct SupplementalPresentationSubmittedResult {
+struct SupplementalFrameSubmitted {
     rhi::GpuProgressValue progress{};
     std::vector<rhi::UnavailablePresentationTarget> unavailable;
     std::vector<rhi::FailedPresentationTargetAcquire> failedAcquires;
     std::vector<rhi::PresentationTargetSubmitOutcome> outcomes;
 };
 
-using SupplementalPresentationFrameResult =
-    std::variant<SupplementalPresentationInactiveResult, SupplementalPresentationSubmittedResult>;
+using SupplementalFrameOutcome =
+    std::variant<SupplementalFrameInactive, SupplementalFrameSubmitted>;
 
 // Optional render-path capability captured by RenderPathRuntimeContract at creation time. The
 // Application remains UI-agnostic: it asks one owner which non-primary windows and presentation
@@ -44,8 +44,8 @@ class ISupplementalPresentationPath {
         -> Result<std::vector<rhi::PresentationTargetHandle>> = 0;
 
     [[nodiscard]] virtual auto
-    OnSupplementalPresentationFrameResult(EngineContext& engine,
-                                          const SupplementalPresentationFrameResult& result)
+    OnSupplementalFrameOutcome(EngineContext& engine,
+                                          const SupplementalFrameOutcome& result)
         -> Result<void> = 0;
 
     // Called by the Application only after the frame transaction has ended command recording,
@@ -53,7 +53,7 @@ class ISupplementalPresentationPath {
     // Supplemental owners may authorize a blocking WSI retirement drain here when polling alone
     // cannot complete a pending Window/presentation-target retirement.
     [[nodiscard]] virtual auto
-    ServiceSupplementalPresentationRetirementsAtSafePoint(EngineContext& engine)
+    ServiceSupplementalRetirements(EngineContext& engine)
         -> Result<void> = 0;
 };
 

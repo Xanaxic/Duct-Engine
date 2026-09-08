@@ -8,8 +8,11 @@ or
 Lines starting with '#' are ignored.
 
 Every changed file must be explained by the map: applying the identifier renames (whole-word) and
-path renames (literal) to the base version must reproduce the working-tree version modulo
-whitespace. Any other difference is reported and fails the check, so an executor cannot smuggle
+path renames (literal) to the base version must reproduce the working-tree version character for
+character. Identifier and path replacements are simultaneous (one pass); A→B together with B→C
+must not turn an original A into C. Line endings are unified to '\\n' only so Git blobs stored
+as LF can be compared with autocrlf CRLF checkouts. Spaces, tabs, and comment newlines are not
+ignored. Any other difference is reported and fails the check, so an executor cannot smuggle
 behaviour changes into a rename batch.
 """
 
@@ -23,7 +26,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 DEFAULT_ALLOWED_PATHS = ("tools/naming_budget_baseline.txt",)
-WHITESPACE = re.compile(r"\s+")
 IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
@@ -35,7 +37,8 @@ class RenameMap:
     @classmethod
     def load(cls, path: Path) -> "RenameMap":
         result = cls()
-        for number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        text = read_text(path)
+        for number, raw in enumerate(text.splitlines(), start=1):
             line = raw.strip()
             if not line or line.startswith("#"):
                 continue
@@ -52,11 +55,17 @@ class RenameMap:
         return result
 
     def apply(self, text: str) -> str:
-        for old_path, new_path in sorted(self.files.items(), key=lambda kv: -len(kv[0])):
-            text = text.replace(old_path, new_path)
+        path_replacements: dict[str, str] = {}
+        for old_path, new_path in self.files.items():
+            path_replacements[old_path] = new_path
             old_name, new_name = Path(old_path).name, Path(new_path).name
             if old_name != new_name:
-                text = text.replace(old_name, new_name)
+                path_replacements[old_name] = new_name
+        if path_replacements:
+            alternation = "|".join(
+                re.escape(old) for old in sorted(path_replacements, key=len, reverse=True)
+            )
+            text = re.sub(alternation, lambda match: path_replacements[match.group(0)], text)
         if self.identifiers:
             alternation = "|".join(
                 re.escape(old) for old in sorted(self.identifiers, key=len, reverse=True)
@@ -73,11 +82,18 @@ class RenameMap:
         return hits
 
 
+def read_text(path: Path) -> str:
+    with open(path, encoding="utf-8", newline="") as handle:
+        return handle.read()
+
+
 def git(root: Path, *args: str) -> str:
-    completed = subprocess.run(
-        ["git", *args], cwd=root, check=True, capture_output=True, text=True, encoding="utf-8"
-    )
-    return completed.stdout
+    completed = subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
+    return completed.stdout.decode("utf-8")
+
+
+def canonical_newlines(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def changed_files(root: Path, base: str) -> dict[str, tuple[str, str | None]]:
@@ -95,10 +111,6 @@ def changed_files(root: Path, base: str) -> dict[str, tuple[str, str | None]]:
     for line in git(root, "ls-files", "--others", "--exclude-standard").splitlines():
         result.setdefault(line, ("A", None))
     return result
-
-
-def normalize(text: str) -> str:
-    return WHITESPACE.sub("", text)
 
 
 def first_difference(expected: str, actual: str, width: int = 60) -> str:
@@ -138,16 +150,22 @@ def main() -> int:
     failures: list[str] = []
     warnings: list[str] = []
     explained = 0
+    changes = changed_files(root, args.base)
+    mapped_targets = {new: old for old, new in rename_map.files.items()}
 
-    for path, (status, old_path) in sorted(changed_files(root, args.base).items()):
+    for path, (status, old_path) in sorted(changes.items()):
         if path in allowed:
             continue
         if status == "D":
             if path not in rename_map.files:
                 failures.append(f"{path}: deleted but not listed as a file rename in the map")
+                continue
+            target = rename_map.files[path]
+            if not (root / target).is_file():
+                failures.append(f"{path}: deleted but has no mapped target file")
             continue
         if status == "A":
-            source_path = next((old for old, new in rename_map.files.items() if new == path), None)
+            source_path = mapped_targets.get(path)
             if source_path is None:
                 failures.append(f"{path}: new file is not the target of a file rename in the map")
                 continue
@@ -160,16 +178,19 @@ def main() -> int:
         if before is None:
             failures.append(f"{path}: cannot read base version of {old_path or path}")
             continue
-        after = (root / path).read_text(encoding="utf-8", errors="replace")
+        after = read_text(root / path)
 
         expected = rename_map.apply(before)
-        if normalize(expected) == normalize(before) and status != "R":
+        expected_cmp = canonical_newlines(expected)
+        before_cmp = canonical_newlines(before)
+        after_cmp = canonical_newlines(after)
+        if expected_cmp == before_cmp and status != "R":
             failures.append(f"{path}: changed, but no rename from the map applies to it")
             continue
-        if normalize(expected) != normalize(after):
+        if expected_cmp != after_cmp:
             failures.append(
                 f"{path}: differs from base by more than the rename map\n  "
-                + first_difference(normalize(expected), normalize(after))
+                + first_difference(expected_cmp, after_cmp)
             )
             continue
         explained += 1

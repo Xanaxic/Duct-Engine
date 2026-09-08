@@ -1,4 +1,4 @@
-#include "engine/application/app_scene_render_path_adapter.h"
+#include "engine/application/scene_render_path_adapter.h"
 #include "engine/application/prepared_render_frame_cleanup.h"
 #include "engine/application/product_render_frame_driver_detail.h"
 #include "engine/application/render_frame_resource_binding.h"
@@ -27,8 +27,8 @@ namespace {
 using duct::ErrorCode;
 using duct::Result;
 using duct::app::EngineContext;
-using duct::app::IRenderFrameLifecyclePath;
-using duct::app::IRenderFramePhysicalizationPath;
+using duct::app::IFrameLifecyclePath;
+using duct::app::IFramePhysicalizationPath;
 using duct::app::IRenderPath;
 using duct::app::PhysicalizedFrameAbortReason;
 using duct::app::RenderFrameResourceContext;
@@ -111,8 +111,8 @@ struct TestRenderPathFailureConfig {
 };
 
 class TestSceneRuntimeLifecyclePath final : public IRenderPath,
-                                            public IRenderFrameLifecyclePath,
-                                            public IRenderFramePhysicalizationPath {
+                                            public IFrameLifecyclePath,
+                                            public IFramePhysicalizationPath {
   public:
     explicit TestSceneRuntimeLifecyclePath(TestRenderPathFailureConfig cleanupFailures = {})
         : cleanupFailures_(cleanupFailures) {
@@ -200,7 +200,7 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
 
     auto BindFrameResourceContext(RenderFrameResourceContext context) -> Result<void> override {
         auto valid =
-            duct::app::ValidateRenderFrameResourceBinding(duct::app::RenderFrameResourceBindingDesc{
+            duct::app::ValidateRenderFrameResourceBinding(duct::app::FrameResourceBindingDesc{
                 .ownerName = "TestManagedLifecyclePath",
                 .activeToken = activeToken_.has_value() ? &*activeToken_ : nullptr,
                 .expectedFramesInFlight = 2,
@@ -243,7 +243,7 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
         return Result<void>::Ok();
     }
 
-    auto AbortPreparedRenderFrameWithoutGpuWork(RenderFrameAbortReason reason)
+    auto AbortPreparedFrame(RenderFrameAbortReason reason)
         -> Result<void> override {
         (void)reason;
         std::vector<duct::Error> cleanupFailures;
@@ -265,7 +265,7 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
         return cleanup;
     }
 
-    auto NotifySubmittedRenderFrameDeviceLost(std::string_view message) -> Result<void> override {
+    auto NotifySubmittedFrameDeviceLost(std::string_view message) -> Result<void> override {
         auto notify = lifecycle_->NotifyDeviceLost(std::string(message));
         activeToken_.reset();
         activeFrameResource_.reset();
@@ -457,8 +457,8 @@ class TestSupplementalRenderPath final : public IRenderPath,
         -> Result<std::vector<duct::rhi::PresentationTargetHandle>> override {
         return Result<std::vector<duct::rhi::PresentationTargetHandle>>::Ok(collectedTargets);
     }
-    auto OnSupplementalPresentationFrameResult(
-        EngineContext&, const duct::app::SupplementalPresentationFrameResult& result)
+    auto OnSupplementalFrameOutcome(
+        EngineContext&, const duct::app::SupplementalFrameOutcome& result)
         -> Result<void> override {
         ++reportCount;
         callOrder.push_back("report");
@@ -469,7 +469,7 @@ class TestSupplementalRenderPath final : public IRenderPath,
         }
         return Result<void>::Ok();
     }
-    auto ServiceSupplementalPresentationRetirementsAtSafePoint(EngineContext&)
+    auto ServiceSupplementalRetirements(EngineContext&)
         -> Result<void> override {
         ++retirementSafePointCount;
         callOrder.push_back("retirement-safe-point");
@@ -485,7 +485,7 @@ class TestSupplementalRenderPath final : public IRenderPath,
     std::vector<duct::rhi::PresentationTargetHandle> collectedTargets;
     std::vector<duct::rhi::PresentationTargetHandle> acquired;
     std::vector<duct::rhi::PresentationTargetHandle> unavailable;
-    std::vector<duct::app::SupplementalPresentationFrameResult> reports;
+    std::vector<duct::app::SupplementalFrameOutcome> reports;
     std::uint32_t buildCount = 0;
     std::uint32_t reportCount = 0;
     std::uint32_t retirementSafePointCount = 0;
@@ -960,7 +960,7 @@ TEST(ApplicationRenderPathLifecycle,
     ASSERT_TRUE(path.BeginFrameGraphBuild(context).IsOk());
     ASSERT_TRUE(path.PrepareRenderFrameSubmission().IsOk());
 
-    auto cleanup = path.AbortPreparedRenderFrameWithoutGpuWork(RenderFrameAbortReason::DeviceLost);
+    auto cleanup = path.AbortPreparedFrame(RenderFrameAbortReason::DeviceLost);
 
     ASSERT_TRUE(cleanup.IsErr());
     EXPECT_EQ(cleanup.GetError().Message(), "test UI discard failed");
@@ -1127,7 +1127,7 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsMismatched
     auto token = std::move(tokenResult).Unwrap();
 
     EXPECT_TRUE(
-        duct::app::ValidateRenderFrameResourceBinding(duct::app::RenderFrameResourceBindingDesc{
+        duct::app::ValidateRenderFrameResourceBinding(duct::app::FrameResourceBindingDesc{
                                                           .ownerName = "test lifecycle",
                                                           .activeToken = &token,
                                                           .expectedFramesInFlight = 2,
@@ -1160,7 +1160,7 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingAcceptsExactToken
     auto token = std::move(tokenResult).Unwrap();
 
     EXPECT_TRUE(
-        duct::app::ValidateRenderFrameResourceBinding(duct::app::RenderFrameResourceBindingDesc{
+        duct::app::ValidateRenderFrameResourceBinding(duct::app::FrameResourceBindingDesc{
                                                           .ownerName = "test lifecycle",
                                                           .activeToken = &token,
                                                           .expectedFramesInFlight = 2,
@@ -1193,7 +1193,7 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingAcceptsDistinctRh
     auto token = std::move(tokenResult).Unwrap();
 
     EXPECT_TRUE(
-        duct::app::ValidateRenderFrameResourceBinding(duct::app::RenderFrameResourceBindingDesc{
+        duct::app::ValidateRenderFrameResourceBinding(duct::app::FrameResourceBindingDesc{
                                                           .ownerName = "test lifecycle",
                                                           .activeToken = &token,
                                                           .expectedFramesInFlight = 2,
@@ -1226,7 +1226,7 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsInvalidRhi
     auto token = std::move(tokenResult).Unwrap();
 
     EXPECT_TRUE(
-        duct::app::ValidateRenderFrameResourceBinding(duct::app::RenderFrameResourceBindingDesc{
+        duct::app::ValidateRenderFrameResourceBinding(duct::app::FrameResourceBindingDesc{
                                                           .ownerName = "test lifecycle",
                                                           .activeToken = &token,
                                                           .expectedFramesInFlight = 2,
@@ -1259,7 +1259,7 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsMismatched
     auto token = std::move(tokenResult).Unwrap();
 
     EXPECT_TRUE(
-        duct::app::ValidateRenderFrameResourceBinding(duct::app::RenderFrameResourceBindingDesc{
+        duct::app::ValidateRenderFrameResourceBinding(duct::app::FrameResourceBindingDesc{
                                                           .ownerName = "test lifecycle",
                                                           .activeToken = &token,
                                                           .expectedFramesInFlight = 2,
@@ -1427,7 +1427,7 @@ TEST(ApplicationRenderPathLifecycle,
     EXPECT_EQ(runtime.path->acquired,
               (std::vector<duct::rhi::PresentationTargetHandle>{supplementalTarget}));
     ASSERT_EQ(runtime.path->reports.size(), 1U);
-    const auto* report = std::get_if<duct::app::SupplementalPresentationSubmittedResult>(
+    const auto* report = std::get_if<duct::app::SupplementalFrameSubmitted>(
         &runtime.path->reports.front());
     ASSERT_NE(report, nullptr);
     EXPECT_TRUE(report->progress.IsValid());
@@ -1457,7 +1457,7 @@ TEST(ApplicationRenderPathLifecycle,
     EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
     EXPECT_EQ(runtime.path->buildCount, 0U);
     ASSERT_EQ(runtime.path->reports.size(), 1U);
-    const auto* report = std::get_if<duct::app::SupplementalPresentationInactiveResult>(
+    const auto* report = std::get_if<duct::app::SupplementalFrameInactive>(
         &runtime.path->reports.front());
     ASSERT_NE(report, nullptr);
     ASSERT_EQ(report->unavailable.size(), 1U);
@@ -1512,7 +1512,7 @@ TEST(ApplicationRenderPathLifecycle, SupplementalPresentFailureDoesNotPollutePri
     ASSERT_TRUE(rendered.IsOk()) << rendered.GetError().Message();
     EXPECT_NE(std::get_if<duct::app::RenderFramePresented>(&rendered.Unwrap()), nullptr);
     ASSERT_EQ(runtime.path->reports.size(), 1U);
-    const auto* report = std::get_if<duct::app::SupplementalPresentationSubmittedResult>(
+    const auto* report = std::get_if<duct::app::SupplementalFrameSubmitted>(
         &runtime.path->reports.front());
     ASSERT_NE(report, nullptr);
     ASSERT_EQ(report->outcomes.size(), 1U);

@@ -18,7 +18,7 @@ namespace product_render_runtime::detail {
 // lifecycle/RHI outcome tests that cannot construct platform-owned Application state.
 [[nodiscard]] auto RunProductRenderFrame(rhi::RHIDevice& device,
                                          RenderPathRuntimeContract& renderPathRuntime,
-                                         EngineContext& context) -> Result<RenderFrameCompletion>;
+                                         EngineContext& context) -> Result<RenderFrameOutcome>;
 
 } // namespace product_render_runtime::detail
 } // namespace duct::app

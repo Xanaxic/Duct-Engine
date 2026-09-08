@@ -1,4 +1,4 @@
-#include "app_scene_render_path_adapter.h"
+#include "scene_render_path_adapter.h"
 
 #include "prepared_render_frame_cleanup.h"
 #include "render_frame_resource_binding.h"
@@ -21,7 +21,7 @@ namespace duct::app {
 
 namespace {
 
-constexpr log::Category kLogCategory{"AppSceneRenderPathAdapter"};
+constexpr log::Category kLogCategory{"SceneRenderPathAdapter"};
 constexpr render::OwnerThreadToken kApplicationRenderOwner{1};
 constexpr std::uint32_t kAppSceneFramesInFlight = 2;
 
@@ -85,7 +85,7 @@ constexpr std::uint32_t kAppSceneFramesInFlight = 2;
 
 } // namespace
 
-struct AppSceneRenderPathAdapter::Impl {
+struct SceneRenderPathAdapter::Impl {
     std::unique_ptr<render_runtime::RenderRuntimeInstance> renderRuntime;
     render::RenderSetupDesc setupDesc;
     render::RenderSetupValidationReport setupReport;
@@ -98,7 +98,7 @@ struct AppSceneRenderPathAdapter::Impl {
     render::RenderFrameSerial activeSerial{};
 };
 
-auto BuildSceneProductRenderSetupDesc(EngineContext& context) -> Result<render::RenderSetupDesc> {
+auto BuildSceneRenderSetupDesc(EngineContext& context) -> Result<render::RenderSetupDesc> {
     auto outputSetResult = BuildSceneProductOutputSet(context);
     if (outputSetResult.IsErr()) {
         return Result<render::RenderSetupDesc>::Err(std::move(outputSetResult).TakeError());
@@ -128,7 +128,7 @@ auto BuildSceneProductRenderSetupDesc(EngineContext& context) -> Result<render::
 
 auto ValidateSceneProductRenderSetup(EngineContext& context)
     -> Result<render::RenderSetupValidationReport> {
-    auto setupDescResult = BuildSceneProductRenderSetupDesc(context);
+    auto setupDescResult = BuildSceneRenderSetupDesc(context);
     if (setupDescResult.IsErr()) {
         return Result<render::RenderSetupValidationReport>::Err(
             std::move(setupDescResult).TakeError());
@@ -137,14 +137,14 @@ auto ValidateSceneProductRenderSetup(EngineContext& context)
                                            AvailableSceneProductCapabilities());
 }
 
-AppSceneRenderPathAdapter::AppSceneRenderPathAdapter() noexcept = default;
-AppSceneRenderPathAdapter::~AppSceneRenderPathAdapter() = default;
+SceneRenderPathAdapter::SceneRenderPathAdapter() noexcept = default;
+SceneRenderPathAdapter::~SceneRenderPathAdapter() = default;
 
-auto AppSceneRenderPathAdapter::Create(EngineContext& context, const std::string& shaderDir)
-    -> Result<std::unique_ptr<AppSceneRenderPathAdapter>> {
-    auto setupDescResult = BuildSceneProductRenderSetupDesc(context);
+auto SceneRenderPathAdapter::Create(EngineContext& context, const std::string& shaderDir)
+    -> Result<std::unique_ptr<SceneRenderPathAdapter>> {
+    auto setupDescResult = BuildSceneRenderSetupDesc(context);
     if (setupDescResult.IsErr()) {
-        return Result<std::unique_ptr<AppSceneRenderPathAdapter>>::Err(
+        return Result<std::unique_ptr<SceneRenderPathAdapter>>::Err(
             std::move(setupDescResult).TakeError());
     }
 
@@ -187,7 +187,7 @@ auto AppSceneRenderPathAdapter::Create(EngineContext& context, const std::string
                                     "Scene product forward runtime creation failed");
     }
 
-    auto adapter = std::make_unique<AppSceneRenderPathAdapter>();
+    auto adapter = std::make_unique<SceneRenderPathAdapter>();
     adapter->impl_ = std::make_unique<Impl>();
     auto lifecycleResult = render::RenderFrameLifecycle::Create(render::RenderFrameLifecycleDesc{
         .framesInFlight = setupDesc.framesInFlight,
@@ -213,14 +213,14 @@ auto AppSceneRenderPathAdapter::Create(EngineContext& context, const std::string
     }
 
     DUCT_LOG_INFO(kLogCategory, "Scene product adapter created through RenderSetup");
-    return Result<std::unique_ptr<AppSceneRenderPathAdapter>>::Ok(std::move(adapter));
+    return Result<std::unique_ptr<SceneRenderPathAdapter>>::Ok(std::move(adapter));
 }
 
-auto AppSceneRenderPathAdapter::Name() const noexcept -> std::string_view {
+auto SceneRenderPathAdapter::Name() const noexcept -> std::string_view {
     return "scene";
 }
 
-auto AppSceneRenderPathAdapter::Tick(EngineContext&) -> Result<void> {
+auto SceneRenderPathAdapter::Tick(EngineContext&) -> Result<void> {
     if (!impl_->activeSnapshot.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Scene product Tick requires an active render frame snapshot",
@@ -239,7 +239,7 @@ auto AppSceneRenderPathAdapter::Tick(EngineContext&) -> Result<void> {
         });
 }
 
-auto AppSceneRenderPathAdapter::BuildFrameGraph(RenderPathFrameContext& context) -> Result<void> {
+auto SceneRenderPathAdapter::BuildFrameGraph(RenderPathFrameContext& context) -> Result<void> {
     std::optional<rhi::FrameResourceContext> frameResource;
     if (context.renderFrameResource.has_value()) {
         frameResource = rhi::FrameResourceContext{
@@ -264,12 +264,12 @@ auto AppSceneRenderPathAdapter::BuildFrameGraph(RenderPathFrameContext& context)
                                                  sceneContext);
 }
 
-void AppSceneRenderPathAdapter::OnFramebufferResized(EngineContext&, std::uint32_t width,
+void SceneRenderPathAdapter::OnFramebufferResized(EngineContext&, std::uint32_t width,
                                                      std::uint32_t height) {
     impl_->renderRuntime->OnFramebufferResized(width, height);
 }
 
-void AppSceneRenderPathAdapter::Shutdown(RenderPathShutdownContext context) {
+void SceneRenderPathAdapter::Shutdown(RenderPathShutdownContext context) {
     if (impl_ && impl_->renderRuntime) {
         if (impl_->activeToken.has_value()) {
             auto abortResult = AbortRenderFrame(render::RenderFrameAbortReason::Shutdown);
@@ -284,7 +284,7 @@ void AppSceneRenderPathAdapter::Shutdown(RenderPathShutdownContext context) {
     }
 }
 
-auto AppSceneRenderPathAdapter::BeginRenderFrame(EngineContext& engine) -> Result<void> {
+auto SceneRenderPathAdapter::BeginRenderFrame(EngineContext& engine) -> Result<void> {
     if (!impl_ || !impl_->lifecycle.has_value()) {
         return Result<void>::Err(ErrorCode::NotInitialized,
                                  "Scene product lifecycle is not initialized",
@@ -343,9 +343,9 @@ auto AppSceneRenderPathAdapter::BeginRenderFrame(EngineContext& engine) -> Resul
     return Result<void>::Ok();
 }
 
-auto AppSceneRenderPathAdapter::BindFrameResourceContext(RenderFrameResourceContext context)
+auto SceneRenderPathAdapter::BindFrameResourceContext(RenderFrameResourceContext context)
     -> Result<void> {
-    const auto validation = ValidateRenderFrameResourceBinding(RenderFrameResourceBindingDesc{
+    const auto validation = ValidateRenderFrameResourceBinding(FrameResourceBindingDesc{
         .ownerName = "Scene product",
         .activeToken = impl_->activeToken.has_value() ? &*impl_->activeToken : nullptr,
         .expectedFramesInFlight = impl_->setupDesc.framesInFlight.maxFramesInFlight,
@@ -358,7 +358,7 @@ auto AppSceneRenderPathAdapter::BindFrameResourceContext(RenderFrameResourceCont
     return Result<void>::Ok();
 }
 
-auto AppSceneRenderPathAdapter::AcquireFrameOutputs(EngineContext&) -> Result<void> {
+auto SceneRenderPathAdapter::AcquireFrameOutputs(EngineContext&) -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "Scene product AcquireOutputs without active frame",
@@ -367,7 +367,7 @@ auto AppSceneRenderPathAdapter::AcquireFrameOutputs(EngineContext&) -> Result<vo
     return impl_->lifecycle->AcquireOutputs(*impl_->activeToken);
 }
 
-auto AppSceneRenderPathAdapter::BeginFrameGraphBuild(EngineContext&) -> Result<void> {
+auto SceneRenderPathAdapter::BeginFrameGraphBuild(EngineContext&) -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "Scene product BeginGraphBuild without active frame",
@@ -376,7 +376,7 @@ auto AppSceneRenderPathAdapter::BeginFrameGraphBuild(EngineContext&) -> Result<v
     return impl_->lifecycle->BeginGraphBuild(*impl_->activeToken);
 }
 
-auto AppSceneRenderPathAdapter::AbortRenderFrame(render::RenderFrameAbortReason reason)
+auto SceneRenderPathAdapter::AbortRenderFrame(render::RenderFrameAbortReason reason)
     -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Ok();
@@ -400,7 +400,7 @@ auto AppSceneRenderPathAdapter::AbortRenderFrame(render::RenderFrameAbortReason 
     return cancellationResult;
 }
 
-auto AppSceneRenderPathAdapter::AbortPreparedRenderFrameWithoutGpuWork(
+auto SceneRenderPathAdapter::AbortPreparedFrame(
     render::RenderFrameAbortReason reason) -> Result<void> {
     (void)reason;
     if (!impl_->activeToken.has_value()) {
@@ -414,14 +414,14 @@ auto AppSceneRenderPathAdapter::AbortPreparedRenderFrameWithoutGpuWork(
     }
     auto cleanup = detail::CompletePreparedRenderFrameAbort(*impl_->lifecycle, impl_->activeSerial,
                                                             std::move(cleanupFailures),
-                                                            "AppSceneRenderPathAdapter");
+                                                            "SceneRenderPathAdapter");
     impl_->activeToken.reset();
     impl_->activeSnapshot.reset();
     impl_->activeFrameResource.reset();
     return cleanup;
 }
 
-auto AppSceneRenderPathAdapter::NotifySubmittedRenderFrameDeviceLost(std::string_view message)
+auto SceneRenderPathAdapter::NotifySubmittedFrameDeviceLost(std::string_view message)
     -> Result<void> {
     if (impl_ && impl_->renderRuntime) {
         impl_->renderRuntime->InvalidateFrameInputs();
@@ -436,7 +436,7 @@ auto AppSceneRenderPathAdapter::NotifySubmittedRenderFrameDeviceLost(std::string
     return notify;
 }
 
-auto AppSceneRenderPathAdapter::PrepareRenderFrameSubmission() -> Result<void> {
+auto SceneRenderPathAdapter::PrepareRenderFrameSubmission() -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "Scene product PrepareSubmission without active frame",
@@ -445,7 +445,7 @@ auto AppSceneRenderPathAdapter::PrepareRenderFrameSubmission() -> Result<void> {
     return impl_->lifecycle->PrepareSubmission(*impl_->activeToken);
 }
 
-auto AppSceneRenderPathAdapter::ConfirmRenderFrameGpuSubmission() -> Result<void> {
+auto SceneRenderPathAdapter::ConfirmRenderFrameGpuSubmission() -> Result<void> {
     auto confirm = impl_->lifecycle->ConfirmGpuSubmission(impl_->activeSerial);
     if (confirm.IsErr()) {
         return confirm;
@@ -453,11 +453,11 @@ auto AppSceneRenderPathAdapter::ConfirmRenderFrameGpuSubmission() -> Result<void
     return impl_->renderRuntime->EndFrame(impl_->activeSerial, true);
 }
 
-auto AppSceneRenderPathAdapter::PresentRenderFrame() -> Result<void> {
+auto SceneRenderPathAdapter::PresentRenderFrame() -> Result<void> {
     return impl_->lifecycle->Present();
 }
 
-auto AppSceneRenderPathAdapter::RetireRenderFrame() -> Result<void> {
+auto SceneRenderPathAdapter::RetireRenderFrame() -> Result<void> {
     if (!impl_->activeFrameResource.has_value()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
@@ -477,7 +477,7 @@ auto AppSceneRenderPathAdapter::RetireRenderFrame() -> Result<void> {
     return trackResult;
 }
 
-auto AppSceneRenderPathAdapter::CurrentRenderFrameSlot() const -> Result<std::uint32_t> {
+auto SceneRenderPathAdapter::CurrentRenderFrameSlot() const -> Result<std::uint32_t> {
     if (!impl_ || !impl_->activeToken.has_value()) {
         return Result<std::uint32_t>::Err(ErrorCode::InvalidState,
                                           "Scene product frame slot requested without active frame",
@@ -492,9 +492,9 @@ auto AppSceneRenderPathAdapter::CurrentRenderFrameSlot() const -> Result<std::ui
     return Result<std::uint32_t>::Ok(impl_->activeFrameResource->frameSlot);
 }
 
-// ── IRenderFramePhysicalizationPath ────────────────────────────────────────
+// ── IFramePhysicalizationPath ────────────────────────────────────────
 
-auto AppSceneRenderPathAdapter::PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
+auto SceneRenderPathAdapter::PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
                                                       RenderFrameResourceContext frameResource,
                                                       rhi::GpuRetirementToken rollbackToken)
     -> Result<frame_graph::FrameGraphPhysicalization> {
@@ -508,7 +508,7 @@ auto AppSceneRenderPathAdapter::PhysicalizeFrameGraph(frame_graph::FrameGraph& g
         rollbackToken);
 }
 
-auto AppSceneRenderPathAdapter::SubmitPhysicalizedFrame(RenderFrameResourceContext frameResource,
+auto SceneRenderPathAdapter::SubmitPhysicalizedFrame(RenderFrameResourceContext frameResource,
                                                         rhi::GpuRetirementToken token)
     -> Result<void> {
     return impl_->renderRuntime->SubmitPhysicalizedFrame(
@@ -520,7 +520,7 @@ auto AppSceneRenderPathAdapter::SubmitPhysicalizedFrame(RenderFrameResourceConte
         token);
 }
 
-auto AppSceneRenderPathAdapter::AbortPhysicalizedFrame(RenderFrameResourceContext frameResource,
+auto SceneRenderPathAdapter::AbortPhysicalizedFrame(RenderFrameResourceContext frameResource,
                                                        rhi::GpuRetirementToken token,
                                                        PhysicalizedFrameAbortReason reason)
     -> Result<void> {

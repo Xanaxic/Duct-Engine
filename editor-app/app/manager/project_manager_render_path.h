@@ -48,7 +48,7 @@ struct ProjectManagerRenderPathDesc {
 };
 
 class ProjectManagerRenderPath final : public app::IRenderPath,
-                                       public app::IRenderFrameLifecyclePath {
+                                       public app::IFrameLifecyclePath {
   public:
     [[nodiscard]] static auto Create(app::EngineContext& context, const std::string& shaderDir,
                                      ProjectManagerRenderPathDesc desc)
@@ -67,7 +67,7 @@ class ProjectManagerRenderPath final : public app::IRenderPath,
                               std::uint32_t height) override;
     void Shutdown(app::RenderPathShutdownContext context) override;
     auto HandleEvent(app::EngineContext& engine, const platform::Event& event)
-        -> Result<app::EventRouteResult> override;
+        -> Result<app::EventDisposition> override;
     auto OnCloseRequested(app::EngineContext& engine) -> Result<app::CloseDecision> override;
     [[nodiscard]] auto BeginRenderFrame(app::EngineContext& engine) -> Result<void> override;
     [[nodiscard]] auto BindFrameResourceContext(app::RenderFrameResourceContext context)
@@ -76,9 +76,9 @@ class ProjectManagerRenderPath final : public app::IRenderPath,
     [[nodiscard]] auto BeginFrameGraphBuild(app::EngineContext& engine) -> Result<void> override;
     [[nodiscard]] auto AbortRenderFrame(render::RenderFrameAbortReason reason)
         -> Result<void> override;
-    [[nodiscard]] auto AbortPreparedRenderFrameWithoutGpuWork(render::RenderFrameAbortReason reason)
+    [[nodiscard]] auto AbortPreparedFrame(render::RenderFrameAbortReason reason)
         -> Result<void> override;
-    [[nodiscard]] auto NotifySubmittedRenderFrameDeviceLost(std::string_view message)
+    [[nodiscard]] auto NotifySubmittedFrameDeviceLost(std::string_view message)
         -> Result<void> override;
     [[nodiscard]] auto PrepareRenderFrameSubmission() -> Result<void> override;
     [[nodiscard]] auto ConfirmRenderFrameGpuSubmission() -> Result<void> override;

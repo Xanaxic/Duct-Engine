@@ -333,10 +333,10 @@ Fail。真实 release cleanup 同时失败时必须显示 sticky fatal 并保留
   minimize 时把 target 保留为 deferred `ZeroExtent`；恢复到原尺寸时 Windows 可以只发
   `WindowRestored`，旧 Application 只消费非零 `WindowFramebufferResize`，因此 target 保持 zero pending。
   maximize 产生的新 resize 恰好解除该状态。
-- 修复：`WindowResizeCoordinator` 仅为 primary `WindowRestored` 保留 framebuffer reconciliation 请求；
+- 修复：`WindowResizeCoalescer` 仅为 primary `WindowRestored` 保留 framebuffer reconciliation 请求；
   `game_loop` 在 event pump 后查询 live framebuffer，成功应用非零 extent 后才确认请求。若恢复查询仍为
   zero，请求跨帧保留；同一 pump 已收到非零 framebuffer resize 时不重复查询；aux restore 不影响 primary。
-- 自动回归：`duct_test_window_resize_coordinator` 新增 primary restore、supplemental isolation、non-zero
+- 自动回归：`duct_test_window_resize_coalescer` 新增 primary restore、supplemental isolation、non-zero
   resize supersession 三个用例；完整非 benchmark CTest 2947/2947 scheduled、0 failed（2946 passed +
   1 declared skipped）。修复后 Vulkan/D3D12 scripted 各 100/100 passed，最终均为
   `resources=5, auxWindows=0, auxTargets=0, retirementTickets=0`；日志：

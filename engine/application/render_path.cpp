@@ -7,8 +7,8 @@ auto IRenderPath::TakeRecoverableFrameFailure() -> std::optional<Error> {
 }
 
 auto IRenderPath::HandleEvent(EngineContext& /*engine*/, const platform::Event& /*event*/)
-    -> Result<EventRouteResult> {
-    return Result<EventRouteResult>::Ok(EventRouteResult::PassThrough);
+    -> Result<EventDisposition> {
+    return Result<EventDisposition>::Ok(EventDisposition::PassThrough);
 }
 
 auto IRenderPath::OnCloseRequested(EngineContext& /*engine*/) -> Result<CloseDecision> {

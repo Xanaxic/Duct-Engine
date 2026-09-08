@@ -2834,7 +2834,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     duct::resource::AssetRegistry assetRegistry;
     auto engineResourceRootResult = ResolveEngineResourceRootForRealModelTest();
     ASSERT_TRUE(engineResourceRootResult.IsOk()) << engineResourceRootResult.GetError().Message();
-    auto engineMountResult = duct::app::MountEngineResourcesAndRegisterBuiltinAssets(
+    auto engineMountResult = duct::app::InitializeEngineResources(
         assetRegistry, vfs, engineResourceRootResult.Unwrap());
     ASSERT_TRUE(engineMountResult.IsOk()) << engineMountResult.GetError().Message();
 

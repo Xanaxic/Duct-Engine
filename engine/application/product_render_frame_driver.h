@@ -9,7 +9,7 @@ class Application;
 
 namespace product_render_runtime {
 
-[[nodiscard]] auto RenderOneFrame(Application& app) -> Result<RenderFrameCompletion>;
+[[nodiscard]] auto RenderOneFrame(Application& app) -> Result<RenderFrameOutcome>;
 
 } // namespace product_render_runtime
 } // namespace duct::app

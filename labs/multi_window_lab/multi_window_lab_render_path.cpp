@@ -1103,31 +1103,31 @@ void MultiWindowLabRenderPath::Shutdown(app::RenderPathShutdownContext context) 
 }
 
 auto MultiWindowLabRenderPath::HandleEvent(app::EngineContext&, const platform::Event& event)
-    -> Result<app::EventRouteResult> {
+    -> Result<app::EventDisposition> {
     if (!impl_->imguiInitialized) {
-        return Result<app::EventRouteResult>::Ok(app::EventRouteResult::PassThrough);
+        return Result<app::EventDisposition>::Ok(app::EventDisposition::PassThrough);
     }
     auto processed = impl_->imgui.ProcessEvent(event);
     if (processed.IsErr()) {
-        return Result<app::EventRouteResult>::Err(std::move(processed).TakeError());
+        return Result<app::EventDisposition>::Err(std::move(processed).TakeError());
     }
     switch (event.type) {
     case platform::EventType::Quit:
     case platform::EventType::WindowClose:
     case platform::EventType::WindowFramebufferResize:
-        return Result<app::EventRouteResult>::Ok(app::EventRouteResult::PassThrough);
+        return Result<app::EventDisposition>::Ok(app::EventDisposition::PassThrough);
     default:
         break;
     }
     auto capture = impl_->imgui.InputCaptureState();
     if (capture.IsErr()) {
-        return Result<app::EventRouteResult>::Err(std::move(capture).TakeError());
+        return Result<app::EventDisposition>::Err(std::move(capture).TakeError());
     }
     const auto state = capture.Unwrap();
-    return Result<app::EventRouteResult>::Ok(state.wantCaptureMouse || state.wantCaptureKeyboard ||
+    return Result<app::EventDisposition>::Ok(state.wantCaptureMouse || state.wantCaptureKeyboard ||
                                                      state.wantTextInput
-                                                 ? app::EventRouteResult::Consumed
-                                                 : app::EventRouteResult::PassThrough);
+                                                 ? app::EventDisposition::Consumed
+                                                 : app::EventDisposition::PassThrough);
 }
 
 auto MultiWindowLabRenderPath::OnCloseRequested(app::EngineContext&) -> Result<app::CloseDecision> {
@@ -1153,8 +1153,8 @@ auto MultiWindowLabRenderPath::CollectPresentationTargets(app::EngineContext&)
     return targets;
 }
 
-auto MultiWindowLabRenderPath::OnSupplementalPresentationFrameResult(
-    app::EngineContext&, const app::SupplementalPresentationFrameResult& result) -> Result<void> {
+auto MultiWindowLabRenderPath::OnSupplementalFrameOutcome(
+    app::EngineContext&, const app::SupplementalFrameOutcome& result) -> Result<void> {
     auto processed = std::visit(
         [this](const auto& report) -> Result<void> {
             using Report = std::decay_t<decltype(report)>;
@@ -1166,7 +1166,7 @@ auto MultiWindowLabRenderPath::OnSupplementalPresentationFrameResult(
                 static_cast<std::uint32_t>(report.failedAcquires.size());
             impl_->lastPresentedCount = 0;
             impl_->lastPresentFailureCount = 0;
-            if constexpr (std::is_same_v<Report, app::SupplementalPresentationSubmittedResult>) {
+            if constexpr (std::is_same_v<Report, app::SupplementalFrameSubmitted>) {
                 view.progress = report.progress;
                 view.outcomes = report.outcomes;
                 view.submitted = true;
@@ -1198,7 +1198,7 @@ auto MultiWindowLabRenderPath::OnSupplementalPresentationFrameResult(
     return Result<void>::Ok();
 }
 
-auto MultiWindowLabRenderPath::ServiceSupplementalPresentationRetirementsAtSafePoint(
+auto MultiWindowLabRenderPath::ServiceSupplementalRetirements(
     app::EngineContext&) -> Result<void> {
     return impl_->ServiceLifecycleRetirementSafePoint();
 }
@@ -1235,7 +1235,7 @@ auto MultiWindowLabRenderPath::BeginRenderFrame(app::EngineContext& engine) -> R
 
 auto MultiWindowLabRenderPath::BindFrameResourceContext(app::RenderFrameResourceContext context)
     -> Result<void> {
-    auto valid = app::ValidateRenderFrameResourceBinding(app::RenderFrameResourceBindingDesc{
+    auto valid = app::ValidateRenderFrameResourceBinding(app::FrameResourceBindingDesc{
         .ownerName = "MultiWindowLab",
         .activeToken = impl_->activeToken.has_value() ? &*impl_->activeToken : nullptr,
         .expectedFramesInFlight = kFramesInFlight,
@@ -1308,7 +1308,7 @@ auto MultiWindowLabRenderPath::AbortRenderFrame(render::RenderFrameAbortReason r
     return Result<void>::Ok();
 }
 
-auto MultiWindowLabRenderPath::AbortPreparedRenderFrameWithoutGpuWork(
+auto MultiWindowLabRenderPath::AbortPreparedFrame(
     render::RenderFrameAbortReason) -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Ok();
@@ -1325,7 +1325,7 @@ auto MultiWindowLabRenderPath::AbortPreparedRenderFrameWithoutGpuWork(
     return cleanup;
 }
 
-auto MultiWindowLabRenderPath::NotifySubmittedRenderFrameDeviceLost(std::string_view message)
+auto MultiWindowLabRenderPath::NotifySubmittedFrameDeviceLost(std::string_view message)
     -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Ok();

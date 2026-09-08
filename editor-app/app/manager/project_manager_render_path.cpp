@@ -895,7 +895,7 @@ auto ProjectManagerRenderPath::BeginRenderFrame(app::EngineContext& engine) -> R
 auto ProjectManagerRenderPath::BindFrameResourceContext(app::RenderFrameResourceContext context)
     -> Result<void> {
     const auto validation =
-        app::ValidateRenderFrameResourceBinding(app::RenderFrameResourceBindingDesc{
+        app::ValidateRenderFrameResourceBinding(app::FrameResourceBindingDesc{
             .ownerName = "ProjectManager",
             .activeToken = impl_->activeToken.has_value() ? &*impl_->activeToken : nullptr,
             .expectedFramesInFlight = impl_->setupDesc.framesInFlight.maxFramesInFlight,
@@ -952,7 +952,7 @@ auto ProjectManagerRenderPath::AbortRenderFrame(render::RenderFrameAbortReason r
     return cancellation;
 }
 
-auto ProjectManagerRenderPath::AbortPreparedRenderFrameWithoutGpuWork(
+auto ProjectManagerRenderPath::AbortPreparedFrame(
     render::RenderFrameAbortReason reason) -> Result<void> {
     (void)reason;
     if (!impl_->activeToken.has_value()) {
@@ -974,7 +974,7 @@ auto ProjectManagerRenderPath::AbortPreparedRenderFrameWithoutGpuWork(
     return impl_->lifecycle->CancelUnsubmittedFrame(impl_->activeSerial);
 }
 
-auto ProjectManagerRenderPath::NotifySubmittedRenderFrameDeviceLost(std::string_view message)
+auto ProjectManagerRenderPath::NotifySubmittedFrameDeviceLost(std::string_view message)
     -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Ok();
@@ -1072,9 +1072,9 @@ auto ProjectManagerRenderPath::CurrentRenderFrameSlot() const -> Result<std::uin
 }
 
 auto ProjectManagerRenderPath::HandleEvent(app::EngineContext& engine, const platform::Event& event)
-    -> Result<app::EventRouteResult> {
+    -> Result<app::EventDisposition> {
     using ET = platform::EventType;
-    using ER = app::EventRouteResult;
+    using ER = app::EventDisposition;
 
     const bool hasPendingNativeDialog =
         impl_->surfaceRoute != nullptr && impl_->surfaceRoute->HasPendingNativeDialog();

@@ -8,13 +8,13 @@ namespace duct::app {
 
 namespace {
 
-[[nodiscard]] auto OwnerName(const RenderFrameResourceBindingDesc& desc) -> std::string {
+[[nodiscard]] auto OwnerName(const FrameResourceBindingDesc& desc) -> std::string {
     return desc.ownerName != nullptr ? std::string(desc.ownerName) : std::string("Render path");
 }
 
 } // namespace
 
-auto ValidateRenderFrameResourceBinding(const RenderFrameResourceBindingDesc& desc)
+auto ValidateRenderFrameResourceBinding(const FrameResourceBindingDesc& desc)
     -> Result<void> {
     const auto owner = OwnerName(desc);
     if (desc.activeToken == nullptr) {

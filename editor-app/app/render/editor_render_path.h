@@ -40,8 +40,8 @@ ResolveEditorWorkbenchShutdownPolicy(duct::app::RenderPathShutdownDisposition di
     -> duct::Result<EditorWorkbenchShutdownPolicy>;
 
 class EditorRenderPath final : public duct::app::IRenderPath,
-                               public duct::app::IRenderFrameLifecyclePath,
-                               public duct::app::IRenderFramePhysicalizationPath,
+                               public duct::app::IFrameLifecyclePath,
+                               public duct::app::IFramePhysicalizationPath,
                                public duct::app::ISupplementalPresentationPath {
   public:
     /// Factory. Validates the context, creates the inner RenderRuntimeInstance
@@ -68,7 +68,7 @@ class EditorRenderPath final : public duct::app::IRenderPath,
     auto OnCloseRequested(duct::app::EngineContext& engine)
         -> duct::Result<duct::app::CloseDecision> override;
     auto HandleEvent(duct::app::EngineContext& engine, const duct::platform::Event& event)
-        -> duct::Result<duct::app::EventRouteResult> override;
+        -> duct::Result<duct::app::EventDisposition> override;
     [[nodiscard]] auto BeginRenderFrame(duct::app::EngineContext& engine)
         -> duct::Result<void> override;
     [[nodiscard]] auto BindFrameResourceContext(duct::app::RenderFrameResourceContext context)
@@ -80,9 +80,9 @@ class EditorRenderPath final : public duct::app::IRenderPath,
     [[nodiscard]] auto AbortRenderFrame(duct::render::RenderFrameAbortReason reason)
         -> duct::Result<void> override;
     [[nodiscard]] auto
-    AbortPreparedRenderFrameWithoutGpuWork(duct::render::RenderFrameAbortReason reason)
+    AbortPreparedFrame(duct::render::RenderFrameAbortReason reason)
         -> duct::Result<void> override;
-    [[nodiscard]] auto NotifySubmittedRenderFrameDeviceLost(std::string_view message)
+    [[nodiscard]] auto NotifySubmittedFrameDeviceLost(std::string_view message)
         -> duct::Result<void> override;
     [[nodiscard]] auto PrepareRenderFrameSubmission() -> duct::Result<void> override;
     [[nodiscard]] auto ConfirmRenderFrameGpuSubmission() -> duct::Result<void> override;
@@ -94,12 +94,12 @@ class EditorRenderPath final : public duct::app::IRenderPath,
     OwnsSupplementalWindow(duct::platform::WindowId window) const noexcept override;
     [[nodiscard]] auto CollectPresentationTargets(duct::app::EngineContext& engine)
         -> duct::Result<std::vector<duct::rhi::PresentationTargetHandle>> override;
-    [[nodiscard]] auto OnSupplementalPresentationFrameResult(
+    [[nodiscard]] auto OnSupplementalFrameOutcome(
         duct::app::EngineContext& engine,
-        const duct::app::SupplementalPresentationFrameResult& result)
+        const duct::app::SupplementalFrameOutcome& result)
         -> duct::Result<void> override;
     [[nodiscard]] auto
-    ServiceSupplementalPresentationRetirementsAtSafePoint(duct::app::EngineContext& engine)
+    ServiceSupplementalRetirements(duct::app::EngineContext& engine)
         -> duct::Result<void> override;
 
     [[nodiscard]] auto PhysicalizeFrameGraph(duct::frame_graph::FrameGraph& graph,

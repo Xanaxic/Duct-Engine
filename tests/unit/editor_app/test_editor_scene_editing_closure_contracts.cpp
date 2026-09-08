@@ -59,7 +59,7 @@ class WorkbenchKeyboardRenderPath final : public app::IRenderPath {
     void Shutdown(app::RenderPathShutdownContext) override {}
 
     auto HandleEvent(app::EngineContext& engine, const platform::Event& event)
-        -> Result<app::EventRouteResult> override {
+        -> Result<app::EventDisposition> override {
         return workbench_->HandleEvent(engine, event);
     }
 
@@ -79,13 +79,13 @@ class SupplementalWindowOwner final : public app::ISupplementalPresentationPath 
     }
 
     [[nodiscard]] auto
-    OnSupplementalPresentationFrameResult(app::EngineContext&,
-                                          const app::SupplementalPresentationFrameResult&)
+    OnSupplementalFrameOutcome(app::EngineContext&,
+                                          const app::SupplementalFrameOutcome&)
         -> Result<void> override {
         return Result<void>::Ok();
     }
 
-    [[nodiscard]] auto ServiceSupplementalPresentationRetirementsAtSafePoint(app::EngineContext&)
+    [[nodiscard]] auto ServiceSupplementalRetirements(app::EngineContext&)
         -> Result<void> override {
         return Result<void>::Ok();
     }

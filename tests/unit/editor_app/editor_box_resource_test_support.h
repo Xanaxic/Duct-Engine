@@ -19,7 +19,7 @@ struct EditorBoxResourceHarness {
     resource::AssetRegistry assets{};
 
     [[nodiscard]] auto Initialize() -> Result<void> {
-        return app::MountEngineResourcesAndRegisterBuiltinAssets(assets, vfs,
+        return app::InitializeEngineResources(assets, vfs,
                                                                  DUCT_ENGINE_RESOURCE_DIR);
     }
 

@@ -31,7 +31,7 @@ class RenderFrameTransaction final {
     RenderFrameTransaction(const RenderFrameTransaction&) = delete;
     auto operator=(const RenderFrameTransaction&) -> RenderFrameTransaction& = delete;
 
-    [[nodiscard]] auto Run() -> Result<RenderFrameCompletion>;
+    [[nodiscard]] auto Run() -> Result<RenderFrameOutcome>;
 
   private:
     struct Impl;

@@ -78,12 +78,12 @@ class FakeSupplementalRenderPath final : public IRenderPath, public ISupplementa
         -> Result<std::vector<rhi::PresentationTargetHandle>> override {
         return Result<std::vector<rhi::PresentationTargetHandle>>::Ok({});
     }
-    auto OnSupplementalPresentationFrameResult(EngineContext&,
-                                               const SupplementalPresentationFrameResult&)
+    auto OnSupplementalFrameOutcome(EngineContext&,
+                                               const SupplementalFrameOutcome&)
         -> Result<void> override {
         return Result<void>::Ok();
     }
-    auto ServiceSupplementalPresentationRetirementsAtSafePoint(EngineContext&)
+    auto ServiceSupplementalRetirements(EngineContext&)
         -> Result<void> override {
         return Result<void>::Ok();
     }
@@ -112,7 +112,7 @@ TEST(RenderPathRuntimeContract, OwnsLabOrTestPathWithoutOptionalServices) {
     ASSERT_TRUE(contract.IsOk()) << contract.GetError().Message();
     auto runtime = std::move(contract).Unwrap();
     EXPECT_EQ(runtime.Path().Name(), "fake");
-    EXPECT_TRUE(std::holds_alternative<LabOrTestFrameServices>(runtime.Services()));
+    EXPECT_TRUE(std::holds_alternative<LabTestFrameServices>(runtime.Services()));
     EXPECT_EQ(runtime.SupplementalPresentation(), nullptr);
 }
 
@@ -225,7 +225,7 @@ TEST(RenderPathFactoryDispatch, FactoryValidContractIsUsed) {
     ASSERT_TRUE(result.IsOk()) << "factory returning a valid contract must succeed";
     auto contract = std::move(result).Unwrap();
     EXPECT_EQ(contract.Path().Name(), "fake");
-    EXPECT_TRUE(std::holds_alternative<LabOrTestFrameServices>(contract.Services()));
+    EXPECT_TRUE(std::holds_alternative<LabTestFrameServices>(contract.Services()));
 }
 
 TEST(RenderPathFactoryDispatch, MoveOnlyStartupWriterMustBeConsumedBeforeFactoryReturn) {

@@ -52,8 +52,8 @@ duct_add_gtest(duct_test_event_routing
     LABELS "unit;application"
 )
 
-duct_add_gtest(duct_test_window_resize_coordinator
-    SOURCES test_window_resize_coordinator.cpp
+duct_add_gtest(duct_test_window_resize_coalescer
+    SOURCES test_window_resize_coalescer.cpp
     LIBS
         duct_application
         duct_platform

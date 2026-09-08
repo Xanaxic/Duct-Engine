@@ -378,7 +378,7 @@ TEST(EditorViewportPicker, BehindCameraMeshIsNotAHit) {
 class EditorViewportPointerSelectionTest : public ::testing::Test {
   protected:
     void SetUp() override {
-        auto engineResources = app::MountEngineResourcesAndRegisterBuiltinAssets(
+        auto engineResources = app::InitializeEngineResources(
             assets_, vfs_, DUCT_ENGINE_RESOURCE_DIR);
         ASSERT_TRUE(engineResources.IsOk()) << engineResources.GetError().Message();
         engine_.assetRegistry = &assets_;

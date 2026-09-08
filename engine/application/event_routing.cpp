@@ -34,7 +34,7 @@ auto RouteEventDecision(const platform::Event& event, IRenderPath* renderPath, E
             // Error → treat as PassThrough; do not silently drop the event.
             d.handleEventErrored = true;
             d.handleEventError = FormatError(routeResult.GetError());
-        } else if (!isSystemEvent && routeResult.Unwrap() == EventRouteResult::Consumed) {
+        } else if (!isSystemEvent && routeResult.Unwrap() == EventDisposition::Consumed) {
             d.consumed = true;
         }
     }
@@ -120,7 +120,7 @@ auto RouteApplicationEventDecision(const platform::Event& event, IRenderPath* re
     }
 
     EventRouteDecision decision;
-    decision.consumed = handled.Unwrap() == EventRouteResult::Consumed;
+    decision.consumed = handled.Unwrap() == EventDisposition::Consumed;
     decision.routedToSupplementalOwner = true;
     // Supplemental events never enter primary/global Input and never request process quit. The
     // owner converts close/resize/focus facts into its own viewport/target state machine.

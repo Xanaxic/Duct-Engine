@@ -62,7 +62,7 @@ struct RenderPathFrameContext {
 /// Input::ApplyEvent or gameplay systems.
 /// PassThrough means the event was not consumed and should continue through
 /// the normal application event processing chain.
-enum class EventRouteResult : std::uint8_t {
+enum class EventDisposition : std::uint8_t {
     PassThrough = 0,
     Consumed = 1,
 };
@@ -122,7 +122,7 @@ class IRenderPath {
     /// Default implementation returns PassThrough, preserving existing runtime
     /// behaviour for all current render paths.
     virtual auto HandleEvent(EngineContext& engine, const platform::Event& event)
-        -> Result<EventRouteResult>;
+        -> Result<EventDisposition>;
 
     /// Decide whether a user/application close request may quit immediately.
     ///
@@ -136,9 +136,9 @@ class IRenderPath {
     virtual auto OnCloseRequested(EngineContext& engine) -> Result<CloseDecision>;
 };
 
-class IRenderFrameLifecyclePath {
+class IFrameLifecyclePath {
   public:
-    virtual ~IRenderFrameLifecyclePath() = default;
+    virtual ~IFrameLifecyclePath() = default;
 
     [[nodiscard]] virtual auto BeginRenderFrame(EngineContext& engine) -> Result<void> = 0;
     [[nodiscard]] virtual auto BindFrameResourceContext(RenderFrameResourceContext context)
@@ -148,9 +148,9 @@ class IRenderFrameLifecyclePath {
     [[nodiscard]] virtual auto AbortRenderFrame(render::RenderFrameAbortReason reason)
         -> Result<void> = 0;
     [[nodiscard]] virtual auto
-    AbortPreparedRenderFrameWithoutGpuWork(render::RenderFrameAbortReason reason)
+    AbortPreparedFrame(render::RenderFrameAbortReason reason)
         -> Result<void> = 0;
-    [[nodiscard]] virtual auto NotifySubmittedRenderFrameDeviceLost(std::string_view message)
+    [[nodiscard]] virtual auto NotifySubmittedFrameDeviceLost(std::string_view message)
         -> Result<void> = 0;
     [[nodiscard]] virtual auto PrepareRenderFrameSubmission() -> Result<void> = 0;
     [[nodiscard]] virtual auto ConfirmRenderFrameGpuSubmission() -> Result<void> = 0;
@@ -166,9 +166,9 @@ class IRenderFrameLifecyclePath {
 //
 // The concrete render runtime/pipeline owns the TransientResourcePool and the ledger sink. The
 // application driver only supplies frame-resource context and GPU retirement tokens.
-class IRenderFramePhysicalizationPath {
+class IFramePhysicalizationPath {
   public:
-    virtual ~IRenderFramePhysicalizationPath() = default;
+    virtual ~IFramePhysicalizationPath() = default;
 
     // Physicalize the compiled FrameGraph's transient resources for this frame. Called after
     // FrameGraph::Compile() and before FrameGraph::Execute(). The returned physicalization is

@@ -86,7 +86,7 @@ auto Run(Application& app) -> Result<void>;
 } // namespace game_loop
 
 namespace product_render_runtime {
-auto RenderOneFrame(Application& app) -> Result<RenderFrameCompletion>;
+auto RenderOneFrame(Application& app) -> Result<RenderFrameOutcome>;
 } // namespace product_render_runtime
 
 /// Top-level engine lifecycle manager.
@@ -118,7 +118,7 @@ class Application {
 
     friend auto game_loop::Run(Application& app) -> Result<void>;
     friend auto product_render_runtime::RenderOneFrame(Application& app)
-        -> Result<RenderFrameCompletion>;
+        -> Result<RenderFrameOutcome>;
 };
 
 } // namespace duct::app

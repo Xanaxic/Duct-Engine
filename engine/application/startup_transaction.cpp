@@ -205,9 +205,9 @@ void EmitProgress(detail::StartupTransactionControl& control, std::uint64_t sequ
 
 void EmitTerminal(detail::StartupTransactionControl& control, std::uint64_t sequence) {
     control.sequence = sequence;
-    std::optional<StartupAbortInfo> abort;
+    std::optional<StartupAbortReport> abort;
     if (control.abortReason.has_value()) {
-        abort.emplace(StartupAbortInfo{
+        abort.emplace(StartupAbortReport{
             .reason = *control.abortReason,
             .detail = control.abortDetail,
         });
