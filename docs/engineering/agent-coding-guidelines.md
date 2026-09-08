@@ -31,6 +31,7 @@
 7. 格式化基线：遵循仓库 `.clang-format`（4 空格缩进，列宽 100，左对齐指针）。
 8. Public 头文件必须自包含，不依赖隐式 include。
 9. Internal/private 头文件也应尽量能被 clangd 独立解析；定义嵌套类型（如 `Outer::Impl`）时，必须显式 include 声明 `Outer` 的头文件，而不是依赖 `.cpp` 的 include 顺序。
+10. 词数预算、namespace 回声、条件式名字、后缀词典以 `naming-contract.md` 为准，由 `tools/check_naming_budget.py` 强制；新名字落笔前先按其 §5 自检。
 
 ### 4.1 C++ 可维护性习惯（强约束）
 

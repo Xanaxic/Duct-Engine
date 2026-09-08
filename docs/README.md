@@ -46,7 +46,7 @@
 
 ## 不可改名的文件(高引用 + AGENTS.md 硬编码,移动 / 改名需同步重接所有引用)
 
-- `engineering/agent-coding-guidelines.md`、`engineering/project-coding-overrides.md`
+- `engineering/agent-coding-guidelines.md`、`engineering/project-coding-overrides.md`、`engineering/naming-contract.md`
 - `architecture/CODEBASE_REALITY.md`、`architecture/IMPLEMENTATION_STATUS.md`
 
 ## 与 archmap 的边界

@@ -97,6 +97,9 @@ jobs:
       - name: Check error policy
         run: python tools/check_error_policy.py --root .
 
+      - name: Check naming budget
+        run: python tools/check_naming_budget.py --root .
+
       - name: Test Python tooling and checked-in resources
         run: python -m pytest tools/tests tools/build_test/tests -q
 

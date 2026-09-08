@@ -145,6 +145,7 @@ python tools\ci\run_gpu_rendering_gate.py --preset debug-gpu --manifest tools\ci
 .\tools\build_test\profile_build.ps1 -Preset debug-msvc-vcpkg-ninja -PlanOnly
 python tools\build_test\audit_build_graph.py --root .
 python tools\build_test\report_test_topology.py --root . --min-bundle-targets 4
+python tools\check_naming_budget.py --root .
 python -m pytest tools\tests tools\build_test\tests -q
 ```
 
@@ -220,6 +221,13 @@ The repository is in the convergence period defined by `docs/engineering/project
 New facilities must have a current consumer on the default product path; modules, tests, or docs
 alone do not prove closure. Do not duplicate those freeze and admission rules here.
 
+## Mechanical Batch Delegation
+
+Rename batches and other pattern-driven migrations follow `docs/engineering/naming-contract.md` §6:
+a decider produces the mapping table, the executor applies it without making decisions, and
+acceptance is `tools/check_rename_only_diff.py` plus the build, test, and check commands listed
+there. An executor that hits a stop condition reports and waits; it does not improvise.
+
 Editor UI expression-layer work is gated by `docs/engineering/ui-language-contract.md`.
 It does not replace DGUI/ImGui and does not unfreeze Dock. Do not start UL-1+
 implementation until the contract status is `approved`. Production artifacts must follow the
@@ -246,6 +254,14 @@ Labs are not built by default; explicitly enable them with `cmake ... -DDUCT_BUI
 - **Naming**: types/functions `PascalCase` except math primitives such as `float3`/`float4x4`;
   private/protected class state `camelCase_`; public pure-data fields `camelCase`; constants
   `kPascalCase`; macros `ALL_CAPS`; files `snake_case.h/.cpp`
+- **Naming budget**: types ≤ 4 words, functions ≤ 5 words; a type name does not start with its
+  own namespace; no condition clauses (`When`, `Already`, `IfXY`, two connectors) in a name; type
+  suffixes come from the closed dictionary in `docs/engineering/naming-contract.md`. Enforced by
+  `python tools/check_naming_budget.py --root .` against a debt baseline. New code never adds to the
+  baseline or the allowlist; run `--write-baseline` only when a batch removes entries.
+- **Error propagation**: `DUCT_TRY` / `DUCT_TRY_ASSIGN` are the only propagation forms; a manual
+  `IsErr()` + `TakeError()` block is allowed only when it adds `WithContext(...)` or converts the
+  error.
 - **Formatting**: `.clang-format` (BasedOnStyle: LLVM, 4-space indent, 100-col limit, PointerAlignment: Left)
 - **Error handling**: All fallible operations return `duct::Result<T>` / `Result<void>`. Never use
   bool/nullptr to signal errors. No silent fallbacks.
@@ -271,6 +287,9 @@ Labs are not built by default; explicitly enable them with `cmake ... -DDUCT_BUI
   algorithm. The name must identify that contract rather than an implementation generation.
 - Tests must name durable behavior or an invariant from the same domain viewpoint as the code under
   test. Comments and diagnostics must state the active owner and contract directly.
+- Durable does not mean exhaustive. A name states what a thing is within its namespace; the
+  conditions, ownership rules, and contract detail belong in a one-line comment, an enum
+  parameter, or the architecture doc — not in the identifier (naming contract N1–N4).
 - Before handoff, search all touched production and test files for process vocabulary and either
   replace it with domain vocabulary or document the external-contract exception. Compatibility
   aliases are not allowed unless an approved compatibility or data-migration contract requires
