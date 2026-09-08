@@ -79,6 +79,11 @@ match the command syntax to the actual active shell shown by the tool/environmen
 
 ## Build & Test Commands
 
+The scope contract in `docs/engineering/code-maintenance.md` §2 is required before running
+verification: name the affected targets, tests, reusable evidence, and escalation conditions.
+A commit does not trigger a full build or full CTest run. Reference commands below are not a
+per-task checklist.
+
 Select verification by changed behavior and affected contracts. Code changes need the affected
 build targets and relevant tests; expand to broader suites when shared foundations, integration
 paths, a failure, or an explicit gate require it. Documentation-only changes need content/link
@@ -145,7 +150,7 @@ python tools\ci\run_gpu_rendering_gate.py --preset debug-gpu --manifest tools\ci
 .\tools\build_test\profile_build.ps1 -Preset debug-msvc-vcpkg-ninja -PlanOnly
 python tools\build_test\audit_build_graph.py --root .
 python tools\build_test\report_test_topology.py --root . --min-bundle-targets 4
-python tools\check_naming_budget.py --root .
+python tools\check_naming_budget.py --root . --advisory
 python -m pytest tools\tests tools\build_test\tests -q
 ```
 
@@ -254,14 +259,15 @@ Labs are not built by default; explicitly enable them with `cmake ... -DDUCT_BUI
 - **Naming**: types/functions `PascalCase` except math primitives such as `float3`/`float4x4`;
   private/protected class state `camelCase_`; public pure-data fields `camelCase`; constants
   `kPascalCase`; macros `ALL_CAPS`; files `snake_case.h/.cpp`
-- **Naming budget**: types ≤ 4 words, functions ≤ 5 words; a type name does not start with its
-  own namespace; no condition clauses (`When`, `Already`, `IfXY`, two connectors) in a name; type
-  suffixes come from the closed dictionary in `docs/engineering/naming-contract.md`. Enforced by
-  `python tools/check_naming_budget.py --root .` against a debt baseline. New code never adds to the
-  baseline or the allowlist; run `--write-baseline` only when a batch removes entries.
-- **Error propagation**: `DUCT_TRY` / `DUCT_TRY_ASSIGN` are the only propagation forms; a manual
-  `IsErr()` + `TakeError()` block is allowed only when it adds `WithContext(...)` or converts the
-  error.
+- **Naming review**: Names must be accurate and readable at their actual call sites. Word counts,
+  namespace repetition, and suffix scans are review hints, not automatic rename criteria.
+  Do not abbreviate or delete meaningful words to satisfy a scanner. Decisions must include
+  the actual responsibility, before/after usage, and reason; preserve an existing name when
+  no better name is established. See `docs/engineering/naming-contract.md`.
+- **Error propagation**: Prefer `DUCT_TRY` / `DUCT_TRY_ASSIGN` for direct propagation; a manual
+  `IsErr()` + `TakeError()` block is allowed when it adds context, converts or aggregates errors,
+  performs required cleanup, or updates state. Preserve these effects; use propagation macros
+  for otherwise direct early returns.
 - **Formatting**: `.clang-format` (BasedOnStyle: LLVM, 4-space indent, 100-col limit, PointerAlignment: Left)
 - **Error handling**: All fallible operations return `duct::Result<T>` / `Result<void>`. Never use
   bool/nullptr to signal errors. No silent fallbacks.

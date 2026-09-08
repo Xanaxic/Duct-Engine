@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Enforce the identifier budget defined in docs/engineering/naming-contract.md.
+"""Scan production identifiers against docs/engineering/naming-contract.md.
 
-Existing debt lives in tools/naming_budget_baseline.txt. The check fails when a
-violation appears that is not in the baseline, and when a baseline entry no longer
-exists (regenerate with --write-baseline so the file always matches reality).
+Default mode fails when a candidate is missing from the baseline or a baseline
+entry no longer exists. --advisory prints category counts and up to ten
+candidates, then exits 0; scan exceptions still fail. --report prints every
+candidate. --write-baseline rewrites the baseline file.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ SKIP_DIR_NAMES = {".git", "build", "extern", "__pycache__"}
 
 MAX_TYPE_WORDS = 4
 MAX_FUNCTION_WORDS = 5
+ADVISORY_SAMPLE_LIMIT = 10
 
 # Namespace segments that carry no domain meaning and are never treated as echoed.
 NEUTRAL_NAMESPACE_SEGMENTS = {"duct", "detail", "internal", "impl"}
@@ -316,13 +318,35 @@ def print_report(violations: dict[tuple[str, str], Violation]) -> None:
     print("totals:", ", ".join(f"{category}={count}" for category, count in sorted(counts.items())))
 
 
+def print_advisory(violations: dict[tuple[str, str], Violation]) -> None:
+    counts = Counter(v.category for v in violations.values())
+    parts = [f"total={len(violations)}"]
+    parts.extend(f"{category}={count}" for category, count in sorted(counts.items()))
+    print("naming candidates: " + ", ".join(parts))
+    samples = sorted(
+        violations.values(),
+        key=lambda v: (v.category, v.identifier, v.path, v.line),
+    )[:ADVISORY_SAMPLE_LIMIT]
+    for violation in samples:
+        print(
+            f"  {violation.path}:{violation.line}: [{violation.category}] "
+            f"{violation.identifier}: {violation.detail}"
+        )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path("."))
     parser.add_argument("--baseline", type=Path, default=Path("tools/naming_budget_baseline.txt"))
     parser.add_argument("--allowlist", type=Path, default=Path("tools/naming_budget_allowlist.txt"))
-    parser.add_argument("--write-baseline", action="store_true", help="overwrite the baseline with current debt")
-    parser.add_argument("--report", action="store_true", help="print every current violation grouped by file")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--advisory",
+        action="store_true",
+        help="print category counts and up to 10 candidates, then exit 0",
+    )
+    mode.add_argument("--write-baseline", action="store_true", help="overwrite the baseline with current debt")
+    mode.add_argument("--report", action="store_true", help="print every current violation grouped by file")
     parser.add_argument("paths", nargs="*", type=Path, help="restrict scanning to these paths (report/planning use)")
     args = parser.parse_args()
 
@@ -334,6 +358,10 @@ def main() -> int:
         for key, violation in dedupe(collect(root, scoped)).items()
         if violation.identifier not in allowed
     }
+
+    if args.advisory:
+        print_advisory(current)
+        return 0
 
     if args.report:
         try:

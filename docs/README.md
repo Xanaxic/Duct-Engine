@@ -51,9 +51,9 @@
 
 ## 与 archmap 的边界
 
-- `architecture/**` 和 `standards/**` 由 `tools/archmap/` 机器强制:改动须走
-  `archmap check` → `archmap generate` → `archmap check --generated` → `pytest tools/archmap/tests`,
-  并重生成 `architecture/MAP.md`、`architecture/architecture.json`、`architecture/05-infrastructure/module-registry.md`。
+- 架构 front-matter、依赖/状态/标准声明或架构可见 CMake target 的变更触发 archmap，
+  具体命令以根 AGENTS.md 的 Architecture Doc Changes 为准。仅正文措辞或符号改名不自动触发生成。
+  生成文件不手改。
 - 其余五个目录(`adr/` `engineering/` `plans/` `archive/` `reference/`)不触发 archmap,但移动文件会打断硬编码路径引用,
   迁移时须全仓 grep 重接。
 

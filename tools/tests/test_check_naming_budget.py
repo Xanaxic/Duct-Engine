@@ -167,3 +167,145 @@ def test_baseline_roundtrip_and_ratchet(tmp_path: Path) -> None:
     after = module.dedupe(module.collect(root, None))
     assert after == {}
     assert module.load_baseline(baseline) - set(after) == set(current)
+
+
+def write_engine_header(root: Path, source: str) -> Path:
+    header = root / "engine" / "sample" / "sample.h"
+    header.parent.mkdir(parents=True, exist_ok=True)
+    header.write_text(source, encoding="utf-8")
+    return header
+
+
+def invoke_main(module, monkeypatch, argv: list[str]) -> int:
+    monkeypatch.setattr(sys, "argv", ["check_naming_budget.py", *argv])
+    try:
+        return module.main()
+    except SystemExit as exc:
+        code = exc.code
+        if code is None:
+            return 0
+        return int(code)
+
+
+def long_type_names(count: int) -> list[str]:
+    names = []
+    for index in range(count):
+        suffix = chr(ord("A") + index) * 3
+        names.append(f"LongNameBudgetProbe{suffix}")
+    return names
+
+
+def mixed_candidate_source(long_count: int = 12) -> str:
+    lines = ["namespace duct::editor {"]
+    for name in long_type_names(long_count):
+        lines.append(f"struct {name} {{}};")
+    lines.append("struct NodeInfo {};")
+    lines.append("struct EditorLaunchDesc {};")
+    lines.append("auto IssueAlreadyCompletedToken() -> int;")
+    lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
+def test_advisory_returns_zero_when_candidates_exist(tmp_path: Path, monkeypatch, capsys) -> None:
+    module = load_module()
+    write_engine_header(tmp_path, mixed_candidate_source(1))
+
+    code = invoke_main(module, monkeypatch, ["--root", str(tmp_path), "--advisory"])
+    output = capsys.readouterr().out
+
+    assert code == 0
+    assert output.startswith("naming candidates:")
+    assert "total=" in output
+
+
+def test_advisory_summary_counts_and_caps_samples(tmp_path: Path, monkeypatch, capsys) -> None:
+    module = load_module()
+    write_engine_header(tmp_path, mixed_candidate_source(12))
+
+    code = invoke_main(module, monkeypatch, ["--root", str(tmp_path), "--advisory"])
+    output = capsys.readouterr().out
+    lines = output.splitlines()
+    samples = [line for line in lines[1:] if line.startswith("  ")]
+
+    assert code == 0
+    summary = lines[0]
+    assert "total=15" in summary
+    assert "type-words=12" in summary
+    assert "suffix=1" in summary
+    assert "namespace-echo=1" in summary
+    assert "clause=1" in summary
+    assert len(samples) == module.ADVISORY_SAMPLE_LIMIT
+    assert all(":" in line and "[" in line for line in samples)
+
+
+def test_advisory_succeeds_with_no_candidates(tmp_path: Path, monkeypatch, capsys) -> None:
+    module = load_module()
+    write_engine_header(
+        tmp_path,
+        "namespace duct::core {\nstruct TargetHandle {};\n}\n",
+    )
+
+    code = invoke_main(module, monkeypatch, ["--root", str(tmp_path), "--advisory"])
+    output = capsys.readouterr().out
+
+    assert code == 0
+    assert "total=0" in output.splitlines()[0]
+    assert not any(line.startswith("  ") for line in output.splitlines()[1:])
+
+
+def test_advisory_ignores_stale_and_new_baseline_without_writing(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    module = load_module()
+    write_engine_header(tmp_path, mixed_candidate_source(1))
+    tools_dir = tmp_path / "tools"
+    tools_dir.mkdir()
+    baseline = tools_dir / "naming_budget_baseline.txt"
+    allowlist = tools_dir / "naming_budget_allowlist.txt"
+    baseline_text = "# stale\nclause\tFakeName\tengine/missing.h:1\n"
+    allowlist_text = "# keep\nAllowedName\n"
+    baseline.write_text(baseline_text, encoding="utf-8")
+    allowlist.write_text(allowlist_text, encoding="utf-8")
+
+    code = invoke_main(module, monkeypatch, ["--root", str(tmp_path), "--advisory"])
+    capsys.readouterr()
+
+    assert code == 0
+    assert baseline.read_text(encoding="utf-8") == baseline_text
+    assert allowlist.read_text(encoding="utf-8") == allowlist_text
+
+
+def test_advisory_scan_exception_does_not_succeed(tmp_path: Path, monkeypatch) -> None:
+    module = load_module()
+
+    def boom(*_args, **_kwargs):
+        raise OSError("scan failed")
+
+    monkeypatch.setattr(module, "collect", boom)
+    monkeypatch.setattr(sys, "argv", ["check_naming_budget.py", "--root", str(tmp_path), "--advisory"])
+    try:
+        code = module.main()
+    except SystemExit as exc:
+        code = 0 if exc.code is None else int(exc.code)
+        assert code != 0
+        return
+    except OSError:
+        return
+    assert code != 0
+
+
+def test_advisory_rejects_conflicting_mode_flags(monkeypatch) -> None:
+    module = load_module()
+    for extra in ("--report", "--write-baseline"):
+        code = invoke_main(module, monkeypatch, ["--advisory", extra])
+        assert code != 0, extra
+
+
+def test_default_mode_still_fails_on_new_candidates(tmp_path: Path, monkeypatch, capsys) -> None:
+    module = load_module()
+    write_engine_header(tmp_path, mixed_candidate_source(1))
+
+    code = invoke_main(module, monkeypatch, ["--root", str(tmp_path)])
+    capsys.readouterr()
+
+    assert code == 1
