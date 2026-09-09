@@ -142,7 +142,7 @@ struct RenderPath::Impl {
         }
         dpiScale = scaleResult.Unwrap();
 
-        auto fontAssets = imgui_backend::BuildGraphiteFontAssets(*engine.vfs, dpiScale);
+        auto fontAssets = imgui_backend::BuildGraphiteFontAssets(*engine.vfs, 1.0F, dpiScale);
         if (fontAssets.IsErr()) {
             return Result<void>::Err(std::move(fontAssets).TakeError());
         }

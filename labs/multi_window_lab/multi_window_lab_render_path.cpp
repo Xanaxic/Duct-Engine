@@ -318,7 +318,7 @@ struct RenderPath::Impl {
         if (dpi.IsErr()) {
             return duct::PropagateError(std::move(dpi).TakeError(), "MultiWindowLab DPI query");
         }
-        auto fonts = imgui_backend::BuildGraphiteFontAssets(*engine.vfs, dpi.Unwrap());
+        auto fonts = imgui_backend::BuildGraphiteFontAssets(*engine.vfs, 1.0F, dpi.Unwrap());
         if (fonts.IsErr()) {
             return Result<void>::Err(std::move(fonts).TakeError());
         }
