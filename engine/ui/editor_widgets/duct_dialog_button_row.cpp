@@ -64,11 +64,7 @@ auto DialogButtonRow(const dgui::Context& context, const DialogButtonRowDesc& de
         }
     }
 
-    auto idScope = dgui::IdScope::Begin(context, desc.id);
-    if (idScope.IsErr()) {
-        return Result<DialogButtonRowResult>::Err(std::move(idScope).TakeError());
-    }
-    auto scope = std::move(idScope).Unwrap();
+    DUCT_TRY_ASSIGN(auto scope, dgui::IdScope::Begin(context, desc.id));
     DialogButtonRowResult result{};
     bool drewButton = false;
     for (const auto& button : desc.buttons) {

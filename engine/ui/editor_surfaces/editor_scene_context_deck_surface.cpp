@@ -1,6 +1,7 @@
 #include "engine/ui/editor_surfaces/editor_scene_context_deck_surface.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_panel_shell.h"
@@ -412,10 +413,7 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
         expanded = !expanded;
         context.result.intents.emplace_back(ToggleSceneContextDeckSectionIntent{section});
     }
-    auto drawn = DrawSectionHeader(context, header, label, expanded);
-    if (drawn.IsErr()) {
-        return Result<bool>::Err(std::move(drawn).TakeError());
-    }
+    DUCT_TRY(DrawSectionHeader(context, header, label, expanded));
     context.y += Scaled(context, 22.0F);
     return Result<bool>::Ok(expanded);
 }
@@ -590,20 +588,11 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
         return Result<bool>::Err(std::move(interaction).TakeError());
     }
     if (active && !interaction.Unwrap().pressed) {
-        auto fill = Fill(context, rect, context.desc.style.accent, Scaled(context, 1.0F));
-        if (fill.IsErr()) {
-            return Result<bool>::Err(std::move(fill).TakeError());
-        }
+        DUCT_TRY(Fill(context, rect, context.desc.style.accent, Scaled(context, 1.0F)));
     } else if (active && interaction.Unwrap().pressed) {
-        auto fill = Fill(context, rect, context.desc.style.accentBorder, Scaled(context, 1.0F));
-        if (fill.IsErr()) {
-            return Result<bool>::Err(std::move(fill).TakeError());
-        }
+        DUCT_TRY(Fill(context, rect, context.desc.style.accentBorder, Scaled(context, 1.0F)));
     } else if (interaction.Unwrap().hovered) {
-        auto fill = Fill(context, rect, context.desc.style.controlHover, Scaled(context, 1.0F));
-        if (fill.IsErr()) {
-            return Result<bool>::Err(std::move(fill).TakeError());
-        }
+        DUCT_TRY(Fill(context, rect, context.desc.style.controlHover, Scaled(context, 1.0F)));
     }
     auto text = TextCentered(
         context, context.desc.fonts.body, rect, label,
@@ -1339,10 +1328,7 @@ auto ValidateSceneContextDeckModel(const SceneContextDeckModel& model) -> Result
 auto DrawSceneContextDeck(dgui::Canvas& canvas, const dgui::Context& dguiContext,
                                 const SceneContextDeckDesc& desc)
     -> Result<SceneContextDeckResult> {
-    auto valid = ValidateDesc(desc);
-    if (valid.IsErr()) {
-        return Result<SceneContextDeckResult>::Err(std::move(valid).TakeError());
-    }
+    DUCT_TRY(ValidateDesc(desc));
     if (desc.rect.Width() <= 0.0F || desc.rect.Height() <= desc.headerHeight) {
         return Result<SceneContextDeckResult>::Ok({});
     }
@@ -1352,10 +1338,7 @@ auto DrawSceneContextDeck(dgui::Canvas& canvas, const dgui::Context& dguiContext
                         .result = {},
                         .deck = ToRect(desc.rect),
                         .scale = desc.uiScale};
-    auto header = DrawHeader(context);
-    if (header.IsErr()) {
-        return Result<SceneContextDeckResult>::Err(std::move(header).TakeError());
-    }
+    DUCT_TRY(DrawHeader(context));
 
     const float contentTop = context.deck.y + desc.headerHeight;
     const Rect viewport{context.deck.x, contentTop, context.deck.width,

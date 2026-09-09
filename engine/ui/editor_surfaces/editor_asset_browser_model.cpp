@@ -198,10 +198,7 @@ auto ValidateAssetBrowserModel(const AssetBrowserModel& model) -> Result<void> {
 
 auto ProjectAssetBrowserFolders(const AssetBrowserModel& model)
     -> Result<std::vector<std::size_t>> {
-    auto valid = ValidateAssetBrowserModel(model);
-    if (valid.IsErr()) {
-        return Result<std::vector<std::size_t>>::Err(std::move(valid).TakeError());
-    }
+    DUCT_TRY(ValidateAssetBrowserModel(model));
 
     std::vector<std::size_t> projected;
     projected.reserve(model.folders.size());
@@ -224,10 +221,7 @@ auto ProjectAssetBrowserFolders(const AssetBrowserModel& model)
 
 auto ProjectAssetBrowserAssets(const AssetBrowserModel& model)
     -> Result<std::vector<std::size_t>> {
-    auto valid = ValidateAssetBrowserModel(model);
-    if (valid.IsErr()) {
-        return Result<std::vector<std::size_t>>::Err(std::move(valid).TakeError());
-    }
+    DUCT_TRY(ValidateAssetBrowserModel(model));
 
     std::vector<std::size_t> projected;
     projected.reserve(model.assets.size());

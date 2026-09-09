@@ -1,6 +1,7 @@
 #include "engine/ui/editor_widgets/duct_compact_divider.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_color.h"
 
 #include <array>
@@ -32,10 +33,7 @@ namespace {
 
 auto BuildCompactDividerBands(const CompactDividerDesc& desc)
     -> Result<CompactDividerBands> {
-    auto valid = ValidateDesc(desc);
-    if (valid.IsErr()) {
-        return Result<CompactDividerBands>::Err(std::move(valid).TakeError());
-    }
+    DUCT_TRY(ValidateDesc(desc));
 
     constexpr std::array kSrgbProfile{-2, -8, 6, 2};
     const float alignedPosition = std::floor(desc.position);

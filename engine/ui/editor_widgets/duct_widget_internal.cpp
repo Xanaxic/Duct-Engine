@@ -136,10 +136,7 @@ auto MeasureActionButtonWidth(const dgui::Context& context, const WidgetActionDe
 
 auto DrawActionButton(const dgui::Context& context, const WidgetActionDesc& action,
                       const char* owner) -> Result<bool> {
-    auto valid = ValidateAction(context, action, owner);
-    if (valid.IsErr()) {
-        return Result<bool>::Err(std::move(valid).TakeError());
-    }
+    DUCT_TRY(ValidateAction(context, action, owner));
 
     const std::string buttonId = "duct.action." + std::to_string(action.actionId.value);
     const dgui::ButtonDesc button{

@@ -1,6 +1,7 @@
 #include "engine/ui/editor_widgets/duct_tool_rail.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_layout.h"
@@ -184,10 +185,7 @@ auto BuildToolRailLayout(const ToolRailDesc& desc) -> Result<ToolRailLayout> {
             "ToolRail item capability mask must match items and enable the selection",
             ErrorSubsystem::Editor);
     }
-    auto validMetrics = ValidateMetrics(desc.metrics);
-    if (validMetrics.IsErr()) {
-        return Result<ToolRailLayout>::Err(std::move(validMetrics).TakeError());
-    }
+    DUCT_TRY(ValidateMetrics(desc.metrics));
 
     ToolRailLayout layout{};
     layout.itemRects.reserve(desc.items.size());
@@ -262,10 +260,7 @@ auto BuildToolRailLayout(const ToolRailDesc& desc) -> Result<ToolRailLayout> {
 auto ToolRail(const dgui::Context& context, dgui::Canvas& canvas,
                   dgui::Canvas& foregroundCanvas, const ToolRailDesc& desc)
     -> Result<ToolRailResult> {
-    auto validContext = detail::ValidateContext(context, "ToolRail");
-    if (validContext.IsErr()) {
-        return Result<ToolRailResult>::Err(std::move(validContext).TakeError());
-    }
+    DUCT_TRY(detail::ValidateContext(context, "ToolRail"));
     if (canvas.Layer() != dgui::CanvasLayer::Window ||
         foregroundCanvas.Layer() != dgui::CanvasLayer::Foreground ||
         canvas.HostFrameSerial() != context.HostFrameSerial() ||
@@ -277,19 +272,10 @@ auto ToolRail(const dgui::Context& context, dgui::Canvas& canvas,
     const bool hasTooltip = std::ranges::any_of(
         desc.items, [](const ToolRailItemDesc& item) { return item.tooltip.has_value(); });
     if (hasTooltip) {
-        auto bodyFont = ValidateFont(desc.style.bodyFont, "body");
-        if (bodyFont.IsErr()) {
-            return Result<ToolRailResult>::Err(std::move(bodyFont).TakeError());
-        }
-        auto annotationFont = ValidateFont(desc.style.annotationFont, "annotation");
-        if (annotationFont.IsErr()) {
-            return Result<ToolRailResult>::Err(std::move(annotationFont).TakeError());
-        }
+        DUCT_TRY(ValidateFont(desc.style.bodyFont, "body"));
+        DUCT_TRY(ValidateFont(desc.style.annotationFont, "annotation"));
     }
-    auto validItems = ValidateItems(context, desc);
-    if (validItems.IsErr()) {
-        return Result<ToolRailResult>::Err(std::move(validItems).TakeError());
-    }
+    DUCT_TRY(ValidateItems(context, desc));
     auto layoutResult = BuildToolRailLayout(desc);
     if (layoutResult.IsErr()) {
         return Result<ToolRailResult>::Err(std::move(layoutResult).TakeError());
@@ -317,16 +303,9 @@ auto ToolRail(const dgui::Context& context, dgui::Canvas& canvas,
         }
     }
 
-    auto scopeResult = dgui::IdScope::Begin(context, desc.id);
-    if (scopeResult.IsErr()) {
-        return Result<ToolRailResult>::Err(std::move(scopeResult).TakeError());
-    }
-    auto scope = std::move(scopeResult).Unwrap();
+    DUCT_TRY_ASSIGN(auto scope, dgui::IdScope::Begin(context, desc.id));
     if (desc.rect.Width() <= 0.0F || desc.rect.Height() <= 0.0F) {
-        auto ended = scope.End();
-        if (ended.IsErr()) {
-            return Result<ToolRailResult>::Err(std::move(ended).TakeError());
-        }
+        DUCT_TRY(scope.End());
         return Result<ToolRailResult>::Ok(result);
     }
     auto railFill = canvas.AddRectFilled(desc.rect.min, desc.rect.max, desc.style.surface,
@@ -438,10 +417,7 @@ auto ToolRail(const dgui::Context& context, dgui::Canvas& canvas,
     }
 
     if (mainClip.has_value()) {
-        auto ended = mainClip->End();
-        if (ended.IsErr()) {
-            return Result<ToolRailResult>::Err(std::move(ended).TakeError());
-        }
+        DUCT_TRY(mainClip->End());
     }
 
     if (result.hoveredIndex.has_value() && desc.items[*result.hoveredIndex].tooltip.has_value()) {

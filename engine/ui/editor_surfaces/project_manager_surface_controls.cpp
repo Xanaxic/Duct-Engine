@@ -284,14 +284,8 @@ auto DrawProjectManagerPathField(const ProjectManagerCanvasContext& context, con
 
     context.canvas.AddRectFilled(min, fieldMax, context.colors.control, Scaled(context, 4.0F))
         .Unwrap();
-    auto cursor = dgui::SetCursorScreenPosition(*context.dgui, min);
-    if (cursor.IsErr()) {
-        return Result<ProjectManagerPathFieldResult>::Err(std::move(cursor).TakeError());
-    }
-    auto itemWidth = dgui::SetNextItemWidth(*context.dgui, fieldMax.x - min.x);
-    if (itemWidth.IsErr()) {
-        return Result<ProjectManagerPathFieldResult>::Err(std::move(itemWidth).TakeError());
-    }
+    DUCT_TRY(dgui::SetCursorScreenPosition(*context.dgui, min));
+    DUCT_TRY(dgui::SetNextItemWidth(*context.dgui, fieldMax.x - min.x));
     auto inputStyleResult = dgui::StyleScope::Begin(
         *context.dgui,
         dgui::StyleScopeDesc{
@@ -317,10 +311,7 @@ auto DrawProjectManagerPathField(const ProjectManagerCanvasContext& context, con
     }
     const bool fieldHovered = input.Unwrap().hovered;
     const bool fieldActive = input.Unwrap().active;
-    auto inputStyleEnd = inputStyle.End();
-    if (inputStyleEnd.IsErr()) {
-        return Result<ProjectManagerPathFieldResult>::Err(std::move(inputStyleEnd).TakeError());
-    }
+    DUCT_TRY(inputStyle.End());
     context.canvas
         .AddRect(min, fieldMax,
                  fieldActive ? context.colors.accent
@@ -389,10 +380,7 @@ auto DrawProjectManagerTextField(const ProjectManagerCanvasContext& context, con
     }
     const bool hovered = input.Unwrap().hovered;
     const bool active = input.Unwrap().active;
-    auto inputStyleEnd = inputStyle.End();
-    if (inputStyleEnd.IsErr()) {
-        return Result<void>::Err(std::move(inputStyleEnd).TakeError());
-    }
+    DUCT_TRY(inputStyle.End());
     context.canvas
         .AddRect(min, max,
                  active ? context.colors.accent
@@ -434,10 +422,7 @@ auto DrawProjectManagerMultilineField(const ProjectManagerCanvasContext& context
     }
     const bool hovered = input.Unwrap().hovered;
     const bool active = input.Unwrap().active;
-    auto inputStyleEnd = inputStyle.End();
-    if (inputStyleEnd.IsErr()) {
-        return Result<void>::Err(std::move(inputStyleEnd).TakeError());
-    }
+    DUCT_TRY(inputStyle.End());
     context.canvas
         .AddRect(min, max,
                  active ? context.colors.accent

@@ -16,7 +16,7 @@
 - 内存设计与实施进度继续更新本文件；尚未启动长期监控或修改 CI。Result 批次包含代表性产品调用修改；文末另记了其他会话此前提交讨论稿的事实。
 - 不再另建同内容的“规则草案”“翻新交接”“审查证据”文件。后续讨论和进度在本文更新；正式规则落到已有规则文件。
 - [现有可维护性整改计划](codebase-maintainability-plan.md)正在承载另一项命名工作。本文承载结构、错误处理和日常开发规则的翻新，不改写该会话的执行状态，也不成为其命名映射来源。
-- 接续位置：规则与 Result 能力升级已落地；三份 DGUI 纯传播 apply 已验收。B1 已按 §15.8 执行（§15.9），待 Codex 验收；未授权提交/推送/B2。内存基线与布局试点仍未开始。
+- 接续位置：规则与 Result 能力升级已落地；三份 DGUI 纯传播 apply 已验收。B1 已执行并验收（§15.10，`18dd68b5` 已提交）。B2 已按 §15.12 执行（§15.13），待 Codex 验收；未授权提交/推送/B3。内存基线与布局试点仍未开始。
 
 ## 2. 目标与成功标准
 
@@ -994,3 +994,59 @@ CTest `-N` 各过滤器非零：dgui 126+51、imgui 21+14+16+31+2+8、ui_runtime
 B1已验收待提交：87处批准转换完成，6处保留。独立从HEAD按b1-sites.tsv位置重建预期文本，不调用迁移工具；17份范围文件的代码token及注释/字面量一致（允许批准的宏include和格式空白），其中15份实际修改。mixed两文件diff另行核对，仅批准3处折叠。验收hash保存在build/verification/result-migration-inventory/b1-codex-review.json。
 
 核实47/47具名构建结束记录；四组CTest日志为177+92+15+8=292通过。未重复构建/测试，未运行GPU或人工UI；本批未改变GPU命令/资源绑定/视觉算法。此前工具测试与首批三文件保留各自证据，不混算本批。未提交、未推送、未执行B2。摩擦/缺口：mixed位置仍需精确编辑；保留带值Result的六处是正式裁定，不是漏改。下一批进入B2类型核实与精确范围裁定，不重做全仓盘点。
+
+### 15.11 B2开工前核实（2026-09-09）
+
+未重做全仓盘点、未 apply、未 configure/build/CTest、未改工具/宏。范围仅 `remaining-hits.tsv` 的 `B2-widgets-surfaces`（89 处 / 21 文件）。B1 已在 `18dd68b5` 提交，工作树干净；行号绑定当前 SHA-256。精确表：`build/verification/result-migration-inventory/B2.md`、`b2-sites.tsv`、`b2-callees.tsv`、`b2-file-hashes.tsv`。
+
+对全部将生成 `DUCT_TRY` 的 A 查了实际 callee 声明；59 个去重声明（匿名 namespace/TU 局部 helper 各为独立函数；`flushDivider` 是 lambda；引擎 API 共享声明无重载）。B 的 5 处核对了 Unwrap 目标、IdScope 移动析构（复用 §15.4/§15.7）以及宏实参合法性。宏经 `PropagateError` 的 `ErrorPropagation` 转换算子可返回任意 `Result<T>`，已核对本批多个在外层带值返回函数中的 A。
+
+| 集合 | 数量 |
+|---|---|
+| B2 总候选 | 89（A=84 B=5 C=0） |
+| 建议执行 | 88 |
+| 保留 | 1 |
+| 待判断 | 0 |
+
+保留一处（valued，不改宏、不发明丢弃变量）：`editor_scene_context_deck_surface.cpp:1311` `SceneContextDeckTool`→`Result<SceneTool>`。
+
+执行切分：20 个无 keep 文件可 `--paths` 整文件 apply（82 处）。唯一 mixed 文件 `editor_scene_context_deck_surface.cpp` 只能按位置手改 6 处（415/593/598/603/1342/1355）并补 include，禁止整文件 apply 带入 1311。6 个文件缺 `result_macros.h` include，按既有规则插入（deck 随手改一并插入）。
+
+验证（CMake 具名接线，本轮未跑）：构建 `duct_editor_surfaces` `duct_editor_widgets` `duct_test_editor_surfaces` `duct_test_project_manager_surface_layout` `duct_test_editor_widgets`。CTest 过滤器 `^target(::|$)`，分 `--test-dir` `tests/unit/editor_surfaces`、`editor_widgets`。另 `check_error_policy.py` 与 apply 文件 `git diff --check`。OVR-004/007/008 无新 API/视觉；testing-gates GPU 仅在主张渲染正确性时适用；决定 4 断言两测试目录均无。复用 B1 已验收证据，不重做那些 diff。
+
+待 Codex 一次裁定本表后再授权 apply。停止：hash 漂移、dry-run 非纯折叠、keep 被整文件带入、要改宏/发明丢弃变量、主张渲染正确性却未附 GPU。摩擦/缺口：同 B1——工具不能按行排除，mixed 1 文件 6 处需精确人工编辑并逐位置核对。
+
+### 15.12 Codex B2执行裁定（2026-09-09）
+
+批准b2-sites.tsv中88个approve位置，保留SceneContextDeckTool的1个keep。21份文件hash当前一致；核对去重callee声明与既有宏/IdScope合同。20份无keep文件允许一次工具apply共82处，context_deck仅精确编辑批准6处及宏include。不得把清单外同形分支带入，不改工具/宏/业务逻辑。
+
+采用B2.md所列两库和三个具名测试目标，整批改完统一增量构建；两个目录集中CTest，每个过滤器先确认发现非零。没有API/绘制/资源合同变化则不额外跑GPU或人工视觉；发生实际合同变化或无法归因的失败须暂停对应项重新裁定。保留其他任务脏树。完成后待Codex验收，不提交、不推送、不开始B3。
+
+当前总进度：试点及B1已验收；B2仅批准开工，不计完成；B3至B8待处理。本轮只核实与裁定，未构建/测试/改生产代码。摩擦/缺口：唯一mixed文件按位置编辑，不能整文件apply。
+
+### 15.13 B2执行交付（待Codex验收，2026-09-09）
+
+按 §15.12 执行完毕，未提交、未推送、未开始 B3。开工时 `b2-file-hashes.tsv` 21 份全部一致；未改工具、宏、错误策略、B1 或试点文件。
+
+- 20 个无 keep 文件一次 `python tools/migrate_result.py --apply --paths …`：82 处（A=77 B=5）。
+- mixed 手改 6 处 + include：`editor_scene_context_deck_surface.cpp` `DrawSectionHeader`(416)、`Fill`×3(591/593/595)、`ValidateDesc`(1331)、`DrawHeader`(1341)；仅加 `result_macros.h`。
+- 88 个 approve 的拟替换文本逐文件核对：git diff 新增 DUCT_TRY 行数 = 88/88（`_b2_proof.py`，逐文件 OK）。1 个 keep（`SceneContextDeckTool`）原表达式仍在且未包 `DUCT_TRY`（行号随折叠移位至 1300）。
+- 6 个文件补 `result_macros.h` include：context_toolbar、deck、compact_divider、dock_empty_state、inspector_section_header、tool_rail（位置与工具整文件 apply 输出一致）。
+- B2 21 文件 diff：`94 insertions / 357 deletions`。
+- 清单外同形点未纳入：tool_rail 第二处 `scope.End()`（326 折叠后由 r_used_elsewhere 遮蔽消失而浮现，现 530 行）保持原写法；dry-run 后仅剩该点 + deck keep 两个可识别残留。
+
+构建（一次 `--target` 后列全部目标，5/5，watchdog exit 0，03:36）：`build/watchdog-logs/20260909-213714-with_msvc_env.out.log`。
+
+CTest `-N` 各过滤器非零：editor_surfaces 205、editor_widgets 111。两目录运行 205+111=316 passed / 0 failed：`build/watchdog-logs/20260909-214028-with_msvc_env.out.log`（editor_surfaces）、`20260909-214049-…`（editor_widgets）。
+
+`python tools/check_error_policy.py --root .` 通过；21 个 B2 文件 `git diff --check` 通过（exit 0，仅 LF/CRLF autocrlf 提示）。未跑 GPU 或人工 UI；无新 API、无渲染/资源合同变化；两测试目录无决定 4 断言。清单摘要：`build/verification/result-migration-inventory/b2-apply-result.md`。
+
+摩擦/缺口：工具不能按行排除，mixed 1 文件 6 处精确手改并逐位置核对；工具折叠会使先前被同名变量遮蔽的同形点浮现（tool_rail 第二处 `scope.End()`），属清单外按指示保留。待 Codex 读实际 diff 验收。
+
+### 15.14 Codex B2验收与总进度（2026-09-09）
+
+B2验收通过，待提交。独立从HEAD按b2-sites.tsv位置重建88处转换，不导入工具/执行者proof；21文件代码token、注释、字面量均吻合，仅允许批准include与格式空白。SceneContextDeckTool的keep和tool_rail清单外End保持原文。源码hash存build/verification/result-migration-inventory/b2-codex-review.json。
+
+核实两目录CTest日志205+111=316通过。构建交付“5/5”指五个请求目标，实际日志为97/97 Ninja步骤，不能写成仅五步；记录据此更正。git diff --check通过。本次未重复构建/测试、未提交或推送。
+
+总进度：试点12处已验收；B1改87/保留6已验收且现已提交18dd68b5；B2改88/保留1已验收未提交。正式批次2/8完成，累计改187处、正式保留7处；原清单剩余B3至B8共249个候选待处理。新浮现的清单外点单独记录，不暗中计入既定总数，不为单点再开构建。下一批B3先做类型核实与精确范围裁定，不重做全仓盘点。摩擦/缺口：同名变量过滤会在折叠后暴露新候选，本次保留，不将其误报为工具幂等零命中。

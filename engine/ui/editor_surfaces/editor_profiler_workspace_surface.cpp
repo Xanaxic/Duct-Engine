@@ -1287,22 +1287,13 @@ auto DrawProfilerWorkspace(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
     if (toolbar.IsErr()) {
         return Result<ProfilerWorkspaceResult>::Err(std::move(toolbar).TakeError());
     }
-    auto rail = DrawToolRail(context);
-    if (rail.IsErr()) {
-        return Result<ProfilerWorkspaceResult>::Err(std::move(rail).TakeError());
-    }
-    auto deck = DrawDeck(context);
-    if (deck.IsErr()) {
-        return Result<ProfilerWorkspaceResult>::Err(std::move(deck).TakeError());
-    }
+    DUCT_TRY(DrawToolRail(context));
+    DUCT_TRY(DrawDeck(context));
     auto workspace = DrawWorkspaceCanvas(context);
     if (workspace.IsErr()) {
         return Result<ProfilerWorkspaceResult>::Err(std::move(workspace).TakeError());
     }
-    auto rightSide = DrawRightSide(context);
-    if (rightSide.IsErr()) {
-        return Result<ProfilerWorkspaceResult>::Err(std::move(rightSide).TakeError());
-    }
+    DUCT_TRY(DrawRightSide(context));
     return Result<ProfilerWorkspaceResult>::Ok(std::move(context.result));
 }
 

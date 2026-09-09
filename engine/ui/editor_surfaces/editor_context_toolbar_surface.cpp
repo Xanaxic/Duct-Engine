@@ -1,6 +1,7 @@
 #include "engine/ui/editor_surfaces/editor_context_toolbar_surface.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_compact_divider.h"
@@ -252,10 +253,7 @@ auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiCont
     separate();
 
     if (availability.space) {
-        auto divider = flushDivider();
-        if (divider.IsErr()) {
-            return Result<ContextToolbarResult>::Err(std::move(divider).TakeError());
-        }
+        DUCT_TRY(flushDivider());
         auto group = editor_widgets::Toolbar(
             dguiContext, canvas,
             {.id = {.value = "editor.context.scene.space.group"},
@@ -304,10 +302,7 @@ auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiCont
     }
 
     if (availability.pivot) {
-        auto divider = flushDivider();
-        if (divider.IsErr()) {
-            return Result<ContextToolbarResult>::Err(std::move(divider).TakeError());
-        }
+        DUCT_TRY(flushDivider());
         auto group = editor_widgets::Toolbar(
             dguiContext, canvas,
             {.id = {.value = "editor.context.scene.pivot.group"},
@@ -385,10 +380,7 @@ auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiCont
     };
 
     if (availability.grid) {
-        auto divider = flushDivider();
-        if (divider.IsErr()) {
-            return Result<ContextToolbarResult>::Err(std::move(divider).TakeError());
-        }
+        DUCT_TRY(flushDivider());
         auto grid = drawToggleIcon("editor.context.scene.grid.snap",
                                    ui_theme::EditorIconRole::EditorGridSnap, model.gridSnap,
                                    SceneContextOption::GridSnap);
@@ -425,10 +417,7 @@ auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiCont
     }
 
     if (availability.angle) {
-        auto divider = flushDivider();
-        if (divider.IsErr()) {
-            return Result<ContextToolbarResult>::Err(std::move(divider).TakeError());
-        }
+        DUCT_TRY(flushDivider());
         auto angle = drawToggleIcon("editor.context.scene.angle.snap",
                                     ui_theme::EditorIconRole::EditorAngleSnap, model.angleSnap,
                                     SceneContextOption::AngleSnap);
@@ -465,10 +454,7 @@ auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiCont
     }
 
     if (availability.vertex) {
-        auto divider = flushDivider();
-        if (divider.IsErr()) {
-            return Result<ContextToolbarResult>::Err(std::move(divider).TakeError());
-        }
+        DUCT_TRY(flushDivider());
         auto vertex = drawToggleIcon("editor.context.scene.vertex.snap",
                                      ui_theme::EditorIconRole::EditorVertex, model.vertexSnap,
                                      SceneContextOption::VertexSnap);
@@ -478,10 +464,7 @@ auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiCont
         x += scaled(30.0F);
     }
     if (availability.surface) {
-        auto divider = flushDivider();
-        if (divider.IsErr()) {
-            return Result<ContextToolbarResult>::Err(std::move(divider).TakeError());
-        }
+        DUCT_TRY(flushDivider());
         auto surfaceSnap = drawToggleIcon("editor.context.scene.surface.snap",
                                           ui_theme::EditorIconRole::EditorSurfaceSnap,
                                           model.surfaceSnap, SceneContextOption::SurfaceSnap);
@@ -494,10 +477,7 @@ auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiCont
         separate();
     }
     if (availability.lock) {
-        auto divider = flushDivider();
-        if (divider.IsErr()) {
-            return Result<ContextToolbarResult>::Err(std::move(divider).TakeError());
-        }
+        DUCT_TRY(flushDivider());
         auto lock = drawToggleIcon("editor.context.scene.lock",
                                    model.lockSelection ? ui_theme::EditorIconRole::EditorLock
                                                        : ui_theme::EditorIconRole::EditorUnlock,
@@ -528,10 +508,7 @@ auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiCont
 auto DrawPageContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiContext,
                                   const PageContextToolbarDesc& desc)
     -> Result<ContextToolbarResult> {
-    auto valid = ValidateCommon(desc.rect, desc.fonts, desc.uiScale.Value());
-    if (valid.IsErr()) {
-        return Result<ContextToolbarResult>::Err(std::move(valid).TakeError());
-    }
+    DUCT_TRY(ValidateCommon(desc.rect, desc.fonts, desc.uiScale.Value()));
     auto modes = PageModeCatalog(desc.page);
     if (modes.IsErr()) {
         return Result<ContextToolbarResult>::Err(std::move(modes).TakeError());

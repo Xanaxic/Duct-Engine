@@ -1,6 +1,7 @@
 #include "engine/ui/editor_widgets/duct_dock_empty_state.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/ui_theme/ui_theme.h"
@@ -99,10 +100,7 @@ auto BuildDockEmptyStateLayout(const DockEmptyStateDesc& desc)
             "Duct dock empty state requires identity and finite central geometry",
             ErrorSubsystem::Editor);
     }
-    auto validMetrics = ValidateMetrics(desc.metrics);
-    if (validMetrics.IsErr()) {
-        return Result<DockEmptyStateLayout>::Err(std::move(validMetrics).TakeError());
-    }
+    DUCT_TRY(ValidateMetrics(desc.metrics));
 
     const float contentHeight = desc.metrics.iconSize + desc.metrics.iconToTitleGap +
                                 desc.metrics.titleHeight + desc.metrics.titleToDetailGap +
@@ -215,10 +213,7 @@ auto DrawDockEmptyState(dgui::Canvas& canvas, const DockEmptyStateDesc& desc)
     if (action.IsErr()) {
         return Result<DockEmptyStateResult>::Err(std::move(action).TakeError());
     }
-    auto ended = clip.End();
-    if (ended.IsErr()) {
-        return Result<DockEmptyStateResult>::Err(std::move(ended).TakeError());
-    }
+    DUCT_TRY(clip.End());
     return Result<DockEmptyStateResult>::Ok(DockEmptyStateResult{
         .layout = layout,
         .openSceneViewportRequested = interaction.Unwrap().pressed,

@@ -147,10 +147,7 @@ namespace {
 
 auto BuildWorkspaceTabStripLayout(const WorkspaceTabStripDesc& desc)
     -> Result<WorkspaceTabStripLayout> {
-    auto valid = ValidateDesc(desc);
-    if (valid.IsErr()) {
-        return Result<WorkspaceTabStripLayout>::Err(std::move(valid).TakeError());
-    }
+    DUCT_TRY(ValidateDesc(desc));
 
     WorkspaceTabStripLayout layout{.stripRect = desc.rect};
     if (desc.tabs.empty() || desc.rect.Width() <= 0.0F || desc.rect.Height() <= 0.0F) {
@@ -313,11 +310,7 @@ auto WorkspaceTabStrip(const dgui::Context& context, dgui::Canvas& canvas,
     if (stripFill.IsErr()) {
         return Result<WorkspaceTabStripResult>::Err(std::move(stripFill).TakeError());
     }
-    auto idScope = dgui::IdScope::Begin(context, desc.id);
-    if (idScope.IsErr()) {
-        return Result<WorkspaceTabStripResult>::Err(std::move(idScope).TakeError());
-    }
-    auto scope = std::move(idScope).Unwrap();
+    DUCT_TRY_ASSIGN(auto scope, dgui::IdScope::Begin(context, desc.id));
     std::optional<WorkspaceTabId> contextRequest;
     for (const auto& itemLayout : result.layout.visibleTabs) {
         const auto& tab = desc.tabs[itemLayout.sourceIndex];
@@ -344,10 +337,7 @@ auto WorkspaceTabStrip(const dgui::Context& context, dgui::Canvas& canvas,
         if (ghost) {
             DUCT_TRY_ASSIGN(const auto outlineColor,
                             Color(context, ui_theme::ColorRole::Divider));
-            auto outline = canvas.AddRect(itemLayout.rect.min, itemLayout.rect.max, outlineColor);
-            if (outline.IsErr()) {
-                return Result<WorkspaceTabStripResult>::Err(std::move(outline).TakeError());
-            }
+            DUCT_TRY(canvas.AddRect(itemLayout.rect.min, itemLayout.rect.max, outlineColor));
         }
         const TabResult tabResult = std::move(drawn).Unwrap();
         if (tabResult.interaction.pressed) {
@@ -448,10 +438,7 @@ auto WorkspaceTabStrip(const dgui::Context& context, dgui::Canvas& canvas,
             }
         }
     }
-    auto ended = scope.End();
-    if (ended.IsErr()) {
-        return Result<WorkspaceTabStripResult>::Err(std::move(ended).TakeError());
-    }
+    DUCT_TRY(scope.End());
     return Result<WorkspaceTabStripResult>::Ok(std::move(result));
 }
 

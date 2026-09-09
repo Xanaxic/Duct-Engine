@@ -111,18 +111,12 @@ auto ClippedText(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
 }
 
 [[nodiscard]] auto OpenPopup(const DrawContext& context, std::string_view id) -> Result<void> {
-    auto opened = dgui::OpenPopup(*context.dgui, id);
-    if (opened.IsErr()) {
-        return Result<void>::Err(std::move(opened).TakeError());
-    }
+    DUCT_TRY(dgui::OpenPopup(*context.dgui, id));
     return Result<void>::Ok();
 }
 
 [[nodiscard]] auto CloseCurrentPopup(const DrawContext& context) -> Result<void> {
-    auto closed = dgui::CloseCurrentPopup(*context.dgui);
-    if (closed.IsErr()) {
-        return Result<void>::Err(std::move(closed).TakeError());
-    }
+    DUCT_TRY(dgui::CloseCurrentPopup(*context.dgui));
     return Result<void>::Ok();
 }
 

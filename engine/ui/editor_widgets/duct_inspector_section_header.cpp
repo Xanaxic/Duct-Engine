@@ -1,6 +1,7 @@
 #include "engine/ui/editor_widgets/duct_inspector_section_header.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
@@ -66,10 +67,7 @@ struct GradientRect {
 auto DrawInspectorSectionHeader(dgui::Canvas& canvas,
                                     const InspectorSectionHeaderDesc& desc)
     -> Result<InspectorSectionHeaderResult> {
-    auto valid = ValidateDesc(desc);
-    if (valid.IsErr()) {
-        return Result<InspectorSectionHeaderResult>::Err(std::move(valid).TakeError());
-    }
+    DUCT_TRY(ValidateDesc(desc));
     if (desc.rect.Width() <= 6.0F * desc.uiScale.Value() ||
         desc.rect.Height() < 24.0F * desc.uiScale.Value()) {
         return Result<InspectorSectionHeaderResult>::Ok({});
@@ -148,10 +146,7 @@ auto DrawInspectorSectionHeader(dgui::Canvas& canvas,
                      transparent,
                      transparent},
     };
-    auto outer = DrawGradients(canvas, outerShadow);
-    if (outer.IsErr()) {
-        return Result<InspectorSectionHeaderResult>::Err(std::move(outer).TakeError());
-    }
+    DUCT_TRY(DrawGradients(canvas, outerShadow));
 
     const dgui::Color surfaceTone =
         interaction.active ? desc.style.surfacePressed
@@ -213,10 +208,7 @@ auto DrawInspectorSectionHeader(dgui::Canvas& canvas,
                      innerGlow,
                      innerGlow},
     };
-    auto inner = DrawGradients(canvas, innerEdges);
-    if (inner.IsErr()) {
-        return Result<InspectorSectionHeaderResult>::Err(std::move(inner).TakeError());
-    }
+    DUCT_TRY(DrawGradients(canvas, innerEdges));
 
     if (desc.expanded) {
         auto accent =

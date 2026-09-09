@@ -87,10 +87,7 @@ namespace {
 
 auto BuildWorkspaceEmptySurfaceLayout(const WorkspaceEmptySurfaceDesc& desc)
     -> Result<WorkspaceEmptySurfaceLayout> {
-    auto valid = Validate(desc);
-    if (valid.IsErr()) {
-        return Result<WorkspaceEmptySurfaceLayout>::Err(std::move(valid).TakeError());
-    }
+    DUCT_TRY(Validate(desc));
     const float inset = std::min(Scale(desc.metrics.outerInset, desc),
                                  std::min(desc.rect.Width(), desc.rect.Height()) * 0.5F);
     const dgui::Rect drop{
@@ -140,11 +137,7 @@ auto DrawWorkspaceEmptySurface(const dgui::Context& context, dgui::Canvas& canva
         return Result<WorkspaceEmptySurfaceResult>::Err(std::move(layoutResult).TakeError());
     }
     WorkspaceEmptySurfaceResult result{.layout = layoutResult.Unwrap()};
-    auto idScope = dgui::IdScope::Begin(context, desc.id);
-    if (idScope.IsErr()) {
-        return Result<WorkspaceEmptySurfaceResult>::Err(std::move(idScope).TakeError());
-    }
-    auto scope = std::move(idScope).Unwrap();
+    DUCT_TRY_ASSIGN(auto scope, dgui::IdScope::Begin(context, desc.id));
     if (desc.rect.Width() <= 0.0F || desc.rect.Height() <= 0.0F) {
         DUCT_TRY(scope.End());
         return Result<WorkspaceEmptySurfaceResult>::Ok(std::move(result));
@@ -209,10 +202,7 @@ auto DrawWorkspaceEmptySurface(const dgui::Context& context, dgui::Canvas& canva
         result.action = WorkspaceEmptyAction::RestoreAll;
     }
     DUCT_TRY(clip.End());
-    auto ended = scope.End();
-    if (ended.IsErr()) {
-        return Result<WorkspaceEmptySurfaceResult>::Err(std::move(ended).TakeError());
-    }
+    DUCT_TRY(scope.End());
     return Result<WorkspaceEmptySurfaceResult>::Ok(std::move(result));
 }
 

@@ -554,10 +554,7 @@ auto ValidateSceneHierarchyModel(const SceneHierarchyModel& model) -> Result<voi
 
 auto ProjectSceneHierarchyRows(const SceneHierarchyModel& model)
     -> Result<std::vector<std::size_t>> {
-    auto valid = ValidateSceneHierarchyModel(model);
-    if (valid.IsErr()) {
-        return Result<std::vector<std::size_t>>::Err(std::move(valid).TakeError());
-    }
+    DUCT_TRY(ValidateSceneHierarchyModel(model));
 
     std::vector<std::size_t> projected;
     projected.reserve(model.rows.size());
@@ -609,10 +606,7 @@ auto DrawSceneHierarchy(dgui::Canvas& canvas, const dgui::Context& dguiContext,
                               const SceneHierarchyDesc& desc)
     -> Result<SceneHierarchyResult> {
     DUCT_TRY_ASSIGN(auto layoutScale, dguiContext.LayoutScale());
-    auto validModel = ValidateSceneHierarchyModel(desc.model);
-    if (validModel.IsErr()) {
-        return Result<SceneHierarchyResult>::Err(std::move(validModel).TakeError());
-    }
+    DUCT_TRY(ValidateSceneHierarchyModel(desc.model));
     const Rect panel = ToRect(desc.rect);
     if (!dgui::IsFiniteRect(desc.rect) || desc.rect.Width() < 0.0F || desc.rect.Height() < 0.0F ||
         !IsValidFont(desc.fonts.body) || !IsValidFont(desc.fonts.annotation) ||
@@ -637,22 +631,10 @@ auto DrawSceneHierarchy(dgui::Canvas& canvas, const dgui::Context& dguiContext,
         .result = {},
         .scale = layoutScale,
     };
-    auto panelFill = Fill(context, panel, desc.style.panel, Scaled(context, kPanelRounding));
-    if (panelFill.IsErr()) {
-        return Result<SceneHierarchyResult>::Err(std::move(panelFill).TakeError());
-    }
-    auto header = DrawHeader(context, panel);
-    if (header.IsErr()) {
-        return Result<SceneHierarchyResult>::Err(std::move(header).TakeError());
-    }
-    auto search = DrawSearch(context, panel);
-    if (search.IsErr()) {
-        return Result<SceneHierarchyResult>::Err(std::move(search).TakeError());
-    }
-    auto rows = DrawRows(context, panel, projected.Unwrap());
-    if (rows.IsErr()) {
-        return Result<SceneHierarchyResult>::Err(std::move(rows).TakeError());
-    }
+    DUCT_TRY(Fill(context, panel, desc.style.panel, Scaled(context, kPanelRounding)));
+    DUCT_TRY(DrawHeader(context, panel));
+    DUCT_TRY(DrawSearch(context, panel));
+    DUCT_TRY(DrawRows(context, panel, projected.Unwrap()));
     return Result<SceneHierarchyResult>::Ok(std::move(context.result));
 }
 

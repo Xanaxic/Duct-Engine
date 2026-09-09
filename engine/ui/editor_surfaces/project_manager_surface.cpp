@@ -25,10 +25,7 @@ auto DrawProjectManagerChrome(dgui::Frame& frame, const ProjectManagerSurfaceFon
     const DrawContext context = std::move(contextResult).Unwrap();
     const dgui::Vec2 windowOrigin = context.canvas.WindowPosition();
     const dgui::Vec2 windowSize = context.canvas.WindowSize();
-    auto valid = ValidateChromeDesc(desc, windowSize);
-    if (valid.IsErr()) {
-        return Result<ProjectManagerChromeResult>::Err(std::move(valid).TakeError());
-    }
+    DUCT_TRY(ValidateChromeDesc(desc, windowSize));
 
     const dgui::Vec2 chromeMax{windowOrigin.x + windowSize.x, windowOrigin.y + desc.height};
     context.canvas.AddRectFilled(windowOrigin, chromeMax, context.colors.chrome).Unwrap();
@@ -149,10 +146,7 @@ auto DrawProjectManagerSurface(dgui::Frame& frame, const ProjectManagerSurfaceFo
         .AddRectFilled(origin, dgui::Vec2{origin.x + size.x, origin.y + size.y},
                        context.colors.canvas)
         .Unwrap();
-    auto navigation = DrawNavigation(context, origin, layout, state);
-    if (navigation.IsErr()) {
-        return Result<ProjectManagerSurfaceResult>::Err(std::move(navigation).TakeError());
-    }
+    DUCT_TRY(DrawNavigation(context, origin, layout, state));
     auto toolbar = state.activeTab == 0
                        ? DrawProjectToolbar(context, origin, layout, content, state, surfaceResult)
                        : DrawTemplateToolbar(context, origin, layout, state);
@@ -171,15 +165,9 @@ auto DrawProjectManagerSurface(dgui::Frame& frame, const ProjectManagerSurfaceFo
         if (list.IsErr()) {
             return Result<ProjectManagerSurfaceResult>::Err(std::move(list).TakeError());
         }
-        auto detail = DrawDetailPanel(context, origin, layout, content, state, surfaceResult);
-        if (detail.IsErr()) {
-            return Result<ProjectManagerSurfaceResult>::Err(std::move(detail).TakeError());
-        }
+        DUCT_TRY(DrawDetailPanel(context, origin, layout, content, state, surfaceResult));
     } else {
-        auto templates = DrawTemplates(context, origin, layout, content, state, surfaceResult);
-        if (templates.IsErr()) {
-            return Result<ProjectManagerSurfaceResult>::Err(std::move(templates).TakeError());
-        }
+        DUCT_TRY(DrawTemplates(context, origin, layout, content, state, surfaceResult));
     }
     auto status = DrawStatusBar(context, origin, layout, content.summary, content.capabilities,
                                 state, surfaceResult);
@@ -221,16 +209,10 @@ auto DrawProjectManagerSurface(dgui::Frame& frame, const ProjectManagerSurfaceFo
             return Result<ProjectManagerSurfaceResult>::Err(std::move(feedback).TakeError());
         }
     } else if (state.settingsOpen) {
-        auto settings = DrawSettingsModal(context, origin, size, state, surfaceResult);
-        if (settings.IsErr()) {
-            return Result<ProjectManagerSurfaceResult>::Err(std::move(settings).TakeError());
-        }
+        DUCT_TRY(DrawSettingsModal(context, origin, size, state, surfaceResult));
     }
     if (!feedbackOpenAtDispatch && state.newProjectOpen) {
-        auto newProject = DrawNewProjectModal(context, origin, size, content, state, surfaceResult);
-        if (newProject.IsErr()) {
-            return Result<ProjectManagerSurfaceResult>::Err(std::move(newProject).TakeError());
-        }
+        DUCT_TRY(DrawNewProjectModal(context, origin, size, content, state, surfaceResult));
     }
     if (!feedbackOpenAtDispatch && state.saveTemplateOpen) {
         auto saveTemplate =

@@ -150,10 +150,7 @@ constexpr float kCommandButtonRounding = 1.5F;
 auto DrawGlobalToolbar(dgui::Frame& frame, dgui::Canvas& canvas,
                              const GlobalToolbarDesc& desc)
     -> Result<GlobalToolbarResult> {
-    auto valid = ValidateDesc(desc);
-    if (valid.IsErr()) {
-        return Result<GlobalToolbarResult>::Err(std::move(valid).TakeError());
-    }
+    DUCT_TRY(ValidateDesc(desc));
 
     GlobalToolbarResult result{};
     GlobalToolbarModel model = desc.model;
@@ -389,10 +386,7 @@ auto DrawGlobalToolbar(dgui::Frame& frame, dgui::Canvas& canvas,
         return Result<GlobalToolbarResult>::Err(std::move(debugTargetSurface).TakeError());
     }
     if (debugTargetInteraction.Unwrap().pressed) {
-        auto opened = dgui::OpenPopup(context, "editor-global-toolbar-debug-popup");
-        if (opened.IsErr()) {
-            return Result<GlobalToolbarResult>::Err(std::move(opened).TakeError());
-        }
+        DUCT_TRY(dgui::OpenPopup(context, "editor-global-toolbar-debug-popup"));
     }
     const auto configurationIndex = static_cast<std::size_t>(model.buildConfiguration);
     auto debugLabel = DrawLabel(canvas, desc.fonts.label,
@@ -476,10 +470,7 @@ auto DrawGlobalToolbar(dgui::Frame& frame, dgui::Canvas& canvas,
             if (interaction.Unwrap().pressed) {
                 model.buildConfiguration = candidate;
                 result.intents.emplace_back(SelectBuildConfigurationIntent{candidate});
-                auto closed = dgui::CloseCurrentPopup(context);
-                if (closed.IsErr()) {
-                    return Result<GlobalToolbarResult>::Err(std::move(closed).TakeError());
-                }
+                DUCT_TRY(dgui::CloseCurrentPopup(context));
             }
             auto label = DrawLabel(popupCanvas, desc.fonts.body, row, kDebugConfigurations[index],
                                    selected ? desc.style.accent
@@ -489,15 +480,9 @@ auto DrawGlobalToolbar(dgui::Frame& frame, dgui::Canvas& canvas,
                 return Result<GlobalToolbarResult>::Err(std::move(label).TakeError());
             }
         }
-        auto ended = activeDebugPopup.End();
-        if (ended.IsErr()) {
-            return Result<GlobalToolbarResult>::Err(std::move(ended).TakeError());
-        }
+        DUCT_TRY(activeDebugPopup.End());
     }
-    auto debugStyleEnded = activeDebugPopupStyle.End();
-    if (debugStyleEnded.IsErr()) {
-        return Result<GlobalToolbarResult>::Err(std::move(debugStyleEnded).TakeError());
-    }
+    DUCT_TRY(activeDebugPopupStyle.End());
 
     if (model.debugSessionActive) {
         const float statusX = debugTarget.x + debugTarget.width + 12.0F;
@@ -531,10 +516,7 @@ auto DrawGlobalToolbar(dgui::Frame& frame, dgui::Canvas& canvas,
         return Result<GlobalToolbarResult>::Err(std::move(settingsSurface).TakeError());
     }
     if (settingsInteraction.Unwrap().pressed) {
-        auto opened = dgui::OpenPopup(context, "editor-global-toolbar-scale-popup");
-        if (opened.IsErr()) {
-            return Result<GlobalToolbarResult>::Err(std::move(opened).TakeError());
-        }
+        DUCT_TRY(dgui::OpenPopup(context, "editor-global-toolbar-scale-popup"));
     }
     auto settingsIcon = DrawAtlasIcon(canvas, context, ui_theme::EditorIconRole::EditorSettings,
                                       {settingsButton.x + scaled(4.0F),
@@ -620,10 +602,7 @@ auto DrawGlobalToolbar(dgui::Frame& frame, dgui::Canvas& canvas,
             if (interaction.Unwrap().pressed) {
                 model.uiScale = candidate;
                 result.intents.emplace_back(SelectUiScaleIntent{candidate});
-                auto closed = dgui::CloseCurrentPopup(context);
-                if (closed.IsErr()) {
-                    return Result<GlobalToolbarResult>::Err(std::move(closed).TakeError());
-                }
+                DUCT_TRY(dgui::CloseCurrentPopup(context));
             }
             auto label = DrawLabel(popupCanvas, desc.fonts.body, row, kScaleLabels[index],
                                    selected ? desc.style.accent
@@ -633,15 +612,9 @@ auto DrawGlobalToolbar(dgui::Frame& frame, dgui::Canvas& canvas,
                 return Result<GlobalToolbarResult>::Err(std::move(label).TakeError());
             }
         }
-        auto ended = activeScalePopup.End();
-        if (ended.IsErr()) {
-            return Result<GlobalToolbarResult>::Err(std::move(ended).TakeError());
-        }
+        DUCT_TRY(activeScalePopup.End());
     }
-    auto scaleStyleEnded = activeScalePopupStyle.End();
-    if (scaleStyleEnded.IsErr()) {
-        return Result<GlobalToolbarResult>::Err(std::move(scaleStyleEnded).TakeError());
-    }
+    DUCT_TRY(activeScalePopupStyle.End());
     return Result<GlobalToolbarResult>::Ok(std::move(result));
 }
 

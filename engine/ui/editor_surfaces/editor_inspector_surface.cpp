@@ -1124,10 +1124,7 @@ auto DrawInspector(dgui::Canvas& canvas, const dgui::Context& dguiContext,
                          const InspectorDesc& desc) -> Result<InspectorResult> {
     DUCT_TRY_ASSIGN(auto layoutScale, dguiContext.LayoutScale());
     const float scale = layoutScale.Value();
-    auto modelValid = ValidateInspectorModel(desc.model);
-    if (modelValid.IsErr()) {
-        return Result<InspectorResult>::Err(std::move(modelValid).TakeError());
-    }
+    DUCT_TRY(ValidateInspectorModel(desc.model));
     if (!dgui::IsFiniteRect(desc.rect) || desc.rect.Width() < 0.0F || desc.rect.Height() < 0.0F ||
         !IsValidFont(desc.fonts.body) || !IsValidFont(desc.fonts.panelTitle)) {
         return Result<InspectorResult>::Err(
@@ -1145,10 +1142,7 @@ auto DrawInspector(dgui::Canvas& canvas, const dgui::Context& dguiContext,
                         .result = {.owner = {.paneDrawn = true}},
                         .scale = layoutScale};
     const Rect panel = ToRect(desc.rect);
-    auto chrome = DrawPanelChrome(context, panel);
-    if (chrome.IsErr()) {
-        return Result<InspectorResult>::Err(std::move(chrome).TakeError());
-    }
+    DUCT_TRY(DrawPanelChrome(context, panel));
     float y = panel.y + Scaled(context, kHeaderHeight);
     if (desc.model.sections.empty()) {
         auto empty = TextVerticalCenter(
@@ -1163,10 +1157,7 @@ auto DrawInspector(dgui::Canvas& canvas, const dgui::Context& dguiContext,
         }
         return Result<InspectorResult>::Ok(std::move(context.result));
     }
-    auto identity = DrawIdentity(context, panel, y);
-    if (identity.IsErr()) {
-        return Result<InspectorResult>::Err(std::move(identity).TakeError());
-    }
+    DUCT_TRY(DrawIdentity(context, panel, y));
     y += Scaled(context, kIdentityHeight);
 
     const Rect viewport{.x = panel.x,
@@ -1244,22 +1235,13 @@ auto DrawInspector(dgui::Canvas& canvas, const dgui::Context& dguiContext,
                         .y = y,
                         .width = sectionWidth,
                         .height = Scaled(context, section.bodySurfaceHeight)};
-        auto bodyDrawn = DrawSectionBody(context, body);
-        if (bodyDrawn.IsErr()) {
-            return Result<InspectorResult>::Err(std::move(bodyDrawn).TakeError());
-        }
+        DUCT_TRY(DrawSectionBody(context, body));
         for (const InspectorRowModel& row : section.rows) {
-            auto rowDrawn = DrawRow(context, body, y, row);
-            if (rowDrawn.IsErr()) {
-                return Result<InspectorResult>::Err(std::move(rowDrawn).TakeError());
-            }
+            DUCT_TRY(DrawRow(context, body, y, row));
             y += Scaled(context, RowAdvance(row));
         }
     }
-    auto clipEnded = activeClip.End();
-    if (clipEnded.IsErr()) {
-        return Result<InspectorResult>::Err(std::move(clipEnded).TakeError());
-    }
+    DUCT_TRY(activeClip.End());
 
     logicalContentHeight = 0.0F;
     for (std::size_t index = 0; index < desc.model.sections.size(); ++index) {

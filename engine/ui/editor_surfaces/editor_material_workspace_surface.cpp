@@ -1229,10 +1229,7 @@ auto DrawMaterialWorkspace(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
                                                        .uiScale = desc.uiScale}));
         return Result<MaterialWorkspaceResult>::Ok(MaterialWorkspaceResult{});
     }
-    auto model = ValidateMaterialWorkspaceModel(desc.model);
-    if (model.IsErr()) {
-        return Result<MaterialWorkspaceResult>::Err(std::move(model).TakeError());
-    }
+    DUCT_TRY(ValidateMaterialWorkspaceModel(desc.model));
     if (!std::isfinite(desc.uiScale.Value()) || desc.uiScale.Value() <= 0.0F ||
         !dgui::IsFiniteNonEmptyRect(desc.layout.contextToolbar) ||
         !dgui::IsFiniteNonEmptyRect(desc.layout.toolRail) ||
@@ -1251,26 +1248,11 @@ auto DrawMaterialWorkspace(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
                         .dguiContext = dguiContext,
                         .desc = desc,
                         .scale = desc.uiScale};
-    auto toolbar = DrawToolbar(context);
-    if (toolbar.IsErr()) {
-        return Result<MaterialWorkspaceResult>::Err(std::move(toolbar).TakeError());
-    }
-    auto rail = DrawToolRail(context);
-    if (rail.IsErr()) {
-        return Result<MaterialWorkspaceResult>::Err(std::move(rail).TakeError());
-    }
-    auto deck = DrawDeck(context);
-    if (deck.IsErr()) {
-        return Result<MaterialWorkspaceResult>::Err(std::move(deck).TakeError());
-    }
-    auto workspaceCanvas = DrawCanvas(context);
-    if (workspaceCanvas.IsErr()) {
-        return Result<MaterialWorkspaceResult>::Err(std::move(workspaceCanvas).TakeError());
-    }
-    auto rightSide = DrawRightSide(context);
-    if (rightSide.IsErr()) {
-        return Result<MaterialWorkspaceResult>::Err(std::move(rightSide).TakeError());
-    }
+    DUCT_TRY(DrawToolbar(context));
+    DUCT_TRY(DrawToolRail(context));
+    DUCT_TRY(DrawDeck(context));
+    DUCT_TRY(DrawCanvas(context));
+    DUCT_TRY(DrawRightSide(context));
     return Result<MaterialWorkspaceResult>::Ok(std::move(context.result));
 }
 

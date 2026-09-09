@@ -87,11 +87,7 @@ auto DrawWorkspaceHostSurface(const dgui::Context& context, dgui::Canvas& canvas
     tabDesc.id = {.value = "workspace-tabs"};
     tabDesc.rect = result.layout.tabStripRect;
     tabDesc.primaryHost = desc.primaryHost;
-    auto idScope = dgui::IdScope::Begin(context, desc.id);
-    if (idScope.IsErr()) {
-        return Result<WorkspaceHostSurfaceResult>::Err(std::move(idScope).TakeError());
-    }
-    auto scope = std::move(idScope).Unwrap();
+    DUCT_TRY_ASSIGN(auto scope, dgui::IdScope::Begin(context, desc.id));
     auto tabs = editor_widgets::WorkspaceTabStrip(context, canvas, tabDesc);
     if (tabs.IsErr()) {
         return Result<WorkspaceHostSurfaceResult>::Err(std::move(tabs).TakeError());
@@ -117,10 +113,7 @@ auto DrawWorkspaceHostSurface(const dgui::Context& context, dgui::Canvas& canvas
         }
         result.empty = std::move(empty).Unwrap();
     }
-    auto ended = scope.End();
-    if (ended.IsErr()) {
-        return Result<WorkspaceHostSurfaceResult>::Err(std::move(ended).TakeError());
-    }
+    DUCT_TRY(scope.End());
     return Result<WorkspaceHostSurfaceResult>::Ok(std::move(result));
 }
 
