@@ -222,3 +222,29 @@ def test_context_rule_only_checks_the_context_argument(tmp_path: Path) -> None:
     )
 
     assert check_error_policy.check_root(tmp_path) == []
+
+
+def test_try_context_checks_only_the_optional_context(tmp_path: Path) -> None:
+    check_error_policy = load_module()
+    write_source(
+        tmp_path,
+        "engine/application/startup.cpp",
+        'DUCT_TRY(Open("drive:"), "opening file");\n'
+        'DUCT_TRY_ASSIGN(auto value, Read("key:"), "reading value");\n'
+        'DUCT_TRY(Open("drive:"));\n'
+        'DUCT_TRY_ASSIGN(auto value, Read("key:"));\n',
+    )
+    assert check_error_policy.check_root(tmp_path) == []
+
+
+def test_rejects_colon_in_try_context(tmp_path: Path) -> None:
+    check_error_policy = load_module()
+    write_source(
+        tmp_path,
+        "engine/application/startup.cpp",
+        'DUCT_TRY(Open(), "opening file: ");\n'
+        'DUCT_TRY_ASSIGN(auto value, Read(), "reading value:");\n',
+    )
+    violations = check_error_policy.check_root(tmp_path)
+    assert len(violations) == 2
+    assert all("context" in violation.message for violation in violations)

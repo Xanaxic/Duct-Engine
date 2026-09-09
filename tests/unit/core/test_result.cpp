@@ -153,7 +153,7 @@ TEST(Result, TryPropagatesVoidErrorWithLocation) {
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidState);
     ASSERT_EQ(result.GetError().Contexts().size(), 1U);
-    EXPECT_FALSE(result.GetError().Contexts()[0].location.function_name()[0] == '\0');
+    EXPECT_NE(result.GetError().Contexts()[0].location.function_name()[0], '\0');
 }
 
 TEST(Result, TryAssignPropagatesAcrossResultTypes) {
@@ -395,4 +395,259 @@ TEST(NativeErrorDomain, NumericValuesRemainStable) {
     EXPECT_EQ(static_cast<std::uint8_t>(duct::NativeErrorDomain::Win32), 1U);
     EXPECT_EQ(static_cast<std::uint8_t>(duct::NativeErrorDomain::HResult), 2U);
     EXPECT_EQ(static_cast<std::uint8_t>(duct::NativeErrorDomain::Vulkan), 3U);
+}
+
+TEST(Result, MapTransfersMoveOnlyValuesAndCallables) {
+    auto result = MakeValue(false).Map([offset = std::make_unique<int>(1)](auto value) {
+        *value += *offset;
+        return value;
+    });
+    ASSERT_TRUE(result.IsOk());
+    EXPECT_EQ(*result.Unwrap(), 42);
+}
+
+TEST(Result, MapCanDiscardTheSuccessValue) {
+    int observed = 0;
+    auto result = MakeValue(false).Map([&](auto value) { observed = *value; });
+    static_assert(std::is_same_v<decltype(result), duct::Result<void>>);
+    EXPECT_TRUE(result.IsOk());
+    EXPECT_EQ(observed, 41);
+}
+
+TEST(ResultVoid, MapCanProduceAMoveOnlyValue) {
+    auto result = duct::Result<void>::Ok().Map([] { return std::make_unique<int>(42); });
+    ASSERT_TRUE(result.IsOk());
+    EXPECT_EQ(*result.Unwrap(), 42);
+}
+
+TEST(ResultVoid, MapCanReturnVoid) {
+    int calls = 0;
+    auto result = duct::Result<void>::Ok().Map([&] { ++calls; });
+    EXPECT_TRUE(result.IsOk());
+    EXPECT_EQ(calls, 1);
+}
+
+TEST(Result, MapSupportsMemberInvocation) {
+    auto result = duct::Result<std::string>::Ok("value").Map(&std::string::size);
+    ASSERT_TRUE(result.IsOk());
+    EXPECT_EQ(result.Unwrap(), 5U);
+}
+
+TEST(Result, CompositionPreservesTheEntireErrorAndSkipsCallbacks) {
+    duct::Error error(duct::ErrorCode::BackendFailure, "submission failed",
+                      duct::ErrorSubsystem::Rendering,
+                      duct::NativeErrorCode{duct::NativeErrorDomain::Vulkan, -4});
+    error = std::move(error)
+                .WithContext("submitting frame")
+                .WithRelated(duct::Error(duct::ErrorCode::InvalidState, "cleanup failed",
+                                         duct::ErrorSubsystem::Core));
+    const auto expected = duct::FormatError(error);
+    int calls = 0;
+    auto result = duct::Result<int>::Err(std::move(error))
+                      .Map([&](int) { ++calls; })
+                      .AndThen([&] {
+                          ++calls;
+                          return duct::Result<int>::Ok(1);
+                      })
+                      .AndThen([&](int) {
+                          ++calls;
+                          return duct::Result<void>::Ok();
+                      })
+                      .Map([&] {
+                          ++calls;
+                          return 42;
+                      });
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(calls, 0);
+    EXPECT_EQ(duct::FormatError(result.GetError()), expected);
+}
+
+TEST(Result, AndThenPassesMoveOnlyValueToFallibleOperation) {
+    auto result =
+        MakeValue(false).AndThen([](auto value) { return duct::Result<int>::Ok(*value + 1); });
+    ASSERT_TRUE(result.IsOk());
+    EXPECT_EQ(result.Unwrap(), 42);
+}
+
+TEST(Result, AndThenPreservesFailureFromTheNextOperation) {
+    const auto expectedOrigin = std::source_location::current();
+    auto result = MakeValue(false).AndThen([&](auto) {
+        return duct::Result<void>::Err(duct::ErrorCode::PermissionDenied, "read only",
+                                       duct::ErrorSubsystem::Core, expectedOrigin);
+    });
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::PermissionDenied);
+    EXPECT_EQ(result.GetError().Origin().line(), expectedOrigin.line());
+}
+
+TEST(ResultVoid, AndThenRunsAfterSuccess) {
+    auto result = duct::Result<void>::Ok().AndThen([] { return MakeValue(false); });
+    ASSERT_TRUE(result.IsOk());
+    EXPECT_EQ(*result.Unwrap(), 41);
+}
+
+TEST(ResultVoid, AndThenCanReturnVoid) {
+    auto result = duct::Result<void>::Ok().AndThen([] { return duct::Result<void>::Ok(); });
+    EXPECT_TRUE(result.IsOk());
+}
+
+TEST(Result, UnwrapOrMovesSuccessAndDisposesUnusedDefault) {
+    auto lifetime = std::make_shared<int>(1);
+    std::weak_ptr<int> observed = lifetime;
+    auto result = duct::Result<std::shared_ptr<int>>::Ok(std::make_shared<int>(42));
+    auto value = std::move(result).UnwrapOr(std::move(lifetime));
+    EXPECT_EQ(*value, 42);
+    EXPECT_TRUE(observed.expired());
+}
+
+TEST(Result, UnwrapOrMovesDefaultOnError) {
+    auto value = MakeValue(true).UnwrapOr(std::make_unique<int>(7));
+    ASSERT_NE(value, nullptr);
+    EXPECT_EQ(*value, 7);
+}
+
+TEST(Result, CompositionReleasesValuesAcrossRepeatedSuccessAndFailure) {
+    for (int iteration = 0; iteration < 128; ++iteration) {
+        auto value = std::make_shared<int>(iteration);
+        std::weak_ptr<int> observed = value;
+        auto result =
+            duct::Result<std::shared_ptr<int>>::Ok(std::move(value))
+                .AndThen([iteration](auto owned) -> duct::Result<int> {
+                    if (iteration % 2 == 0) {
+                        return duct::Result<int>::Err(duct::ErrorCode::InvalidData,
+                                                      "rejected input", duct::ErrorSubsystem::Core);
+                    }
+                    return duct::Result<int>::Ok(*owned);
+                });
+        EXPECT_TRUE(observed.expired()) << iteration;
+        EXPECT_EQ(result.IsErr(), iteration % 2 == 0);
+    }
+}
+
+TEST(Result, CompositionConsumesSuccessAndErrorSources) {
+    ::testing::FLAGS_gtest_death_test_style = "threadsafe";
+    EXPECT_DEATH(
+        {
+            auto source = MakeValue(false);
+            auto mapped = std::move(source).Map([](auto value) { return value; });
+            (void)source.IsOk();
+        },
+        "consumed");
+    EXPECT_DEATH(
+        {
+            auto source = MakeValue(true);
+            auto mapped = std::move(source).Map([](auto value) { return value; });
+            (void)source.IsErr();
+        },
+        "consumed");
+    EXPECT_DEATH(
+        {
+            auto source = MakeValue(false);
+            auto chained =
+                std::move(source).AndThen([](auto value) { return duct::Result<int>::Ok(*value); });
+            (void)source.IsOk();
+        },
+        "consumed");
+}
+
+TEST(ResultVoid, CompositionConsumesTheSource) {
+    ::testing::FLAGS_gtest_death_test_style = "threadsafe";
+    EXPECT_DEATH(
+        {
+            auto source = duct::Result<void>::Ok();
+            auto mapped = std::move(source).Map([] { return 42; });
+            (void)source.IsOk();
+        },
+        "consumed");
+    EXPECT_DEATH(
+        {
+            auto source = duct::Result<void>::Ok();
+            auto chained = std::move(source).AndThen([] { return duct::Result<void>::Ok(); });
+            (void)source.IsOk();
+        },
+        "consumed");
+}
+
+TEST(Result, UnwrapOrConsumesEitherState) {
+    ::testing::FLAGS_gtest_death_test_style = "threadsafe";
+    for (bool fail : {false, true}) {
+        EXPECT_DEATH(
+            {
+                auto source = MakeValue(fail);
+                auto value = std::move(source).UnwrapOr(std::make_unique<int>(1));
+                (void)source.IsOk();
+            },
+            "consumed");
+    }
+}
+
+TEST(Result, CompositionRejectsAlreadyConsumedInputs) {
+    ::testing::FLAGS_gtest_death_test_style = "threadsafe";
+    EXPECT_DEATH({ (void)MakeConsumedValueResult().Map([](int n) { return n; }); }, "consumed");
+    EXPECT_DEATH(
+        {
+            (void)MakeConsumedValueResult().AndThen([](int n) { return duct::Result<int>::Ok(n); });
+        },
+        "consumed");
+    EXPECT_DEATH({ (void)MakeConsumedValueResult().UnwrapOr(0); }, "consumed");
+    EXPECT_DEATH({ (void)MakeConsumedVoidResult().Map([] { return 1; }); }, "consumed");
+    EXPECT_DEATH(
+        { (void)MakeConsumedVoidResult().AndThen([] { return duct::Result<void>::Ok(); }); },
+        "consumed");
+}
+
+TEST(Result, TryContextIsLazyAndEvaluatesTheOperationOnce) {
+    for (bool fail : {false, true}) {
+        int operations = 0;
+        int contexts = 0;
+        std::uint_least32_t expectedLine = 0;
+        const auto run = [&]() -> duct::Result<int> {
+            auto operation = [&]() -> duct::Result<void> {
+                ++operations;
+                if (fail) {
+                    return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "invalid",
+                                                   duct::ErrorSubsystem::Core);
+                }
+                return duct::Result<void>::Ok();
+            };
+            expectedLine = __LINE__ + 1;
+            DUCT_TRY(operation(), (++contexts, std::string("loading config")));
+            return duct::Result<int>::Ok(42);
+        };
+        auto result = run();
+        EXPECT_EQ(operations, 1);
+        EXPECT_EQ(contexts, fail ? 1 : 0);
+        ASSERT_EQ(result.IsErr(), fail);
+        if (fail) {
+            ASSERT_EQ(result.GetError().Contexts().size(), 1U);
+            EXPECT_EQ(result.GetError().Contexts()[0].message, "loading config");
+            EXPECT_EQ(result.GetError().Contexts()[0].location.line(), expectedLine);
+        } else {
+            EXPECT_EQ(result.Unwrap(), 42);
+        }
+    }
+}
+
+TEST(Result, TryAssignContextPreservesErrorAndTransfersMoveOnlyValue) {
+    for (bool fail : {false, true}) {
+        int contexts = 0;
+        std::uint_least32_t expectedLine = 0;
+        const auto run = [&]() -> duct::Result<int> {
+            expectedLine = __LINE__ + 1;
+            DUCT_TRY_ASSIGN(auto value, MakeValue(fail), (++contexts, "loading asset"));
+            return duct::Result<int>::Ok(*value);
+        };
+        auto result = run();
+        EXPECT_EQ(contexts, fail ? 1 : 0);
+        ASSERT_EQ(result.IsErr(), fail);
+        if (fail) {
+            EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+            EXPECT_EQ(result.GetError().Message(), "value failed");
+            ASSERT_EQ(result.GetError().Contexts().size(), 1U);
+            EXPECT_EQ(result.GetError().Contexts()[0].message, "loading asset");
+            EXPECT_EQ(result.GetError().Contexts()[0].location.line(), expectedLine);
+        } else {
+            EXPECT_EQ(result.Unwrap(), 41);
+        }
+    }
 }

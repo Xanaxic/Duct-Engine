@@ -362,9 +362,10 @@ auto Serializer::Save(const SceneWorld& sceneWorld) const
     for (const auto& rec : records) {
         for (const auto* entry : forbiddenEntries) {
             if (entry->has(world, rec.entity)) {
-                auto typeResult = registry_->GetComponentType(entry->typeHash);
                 const std::string typeName =
-                    typeResult.IsOk() ? typeResult.Unwrap().get().typeName : std::string("unknown");
+                    registry_->GetComponentType(entry->typeHash)
+                        .Map([](auto type) { return type.get().typeName; })
+                        .UnwrapOr("unknown");
                 return duct::Result<std::vector<std::byte>>::Err(
                     duct::ErrorCode::InvalidData,
                     "Entity carries component forbidden from scene persistence (" + typeName +

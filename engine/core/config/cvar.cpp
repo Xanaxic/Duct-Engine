@@ -1,6 +1,7 @@
 #include "engine/core/config/cvar.h"
 
 #include "engine/core/error/assert.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 
 #include <algorithm>
@@ -393,100 +394,65 @@ template <> std::string CVar<duct::math::float4>::GetAsString() const {
 }
 
 template <> Result<void> CVar<int>::SetFromString(const std::string& value) {
-    auto parsed = ParseIntCVarValue(value, name_.c_str());
-    if (parsed.IsErr()) {
-        return Result<void>::Err(std::move(parsed).TakeError());
-    }
-
-    return Set(std::move(parsed).Unwrap());
+    return ParseIntCVarValue(value, name_.c_str()).AndThen([this](auto parsed) {
+        return Set(std::move(parsed));
+    });
 }
 
-template <>
-Result<void> CVar<int>::LoadFromConfigString(const std::string& value, CVarLoadToken) {
-    auto parsed = ParseIntCVarValue(value, name_.c_str());
-    if (parsed.IsErr()) {
-        return Result<void>::Err(std::move(parsed).TakeError());
-    }
-
-    return LoadConfigValue(std::move(parsed).Unwrap());
+template <> Result<void> CVar<int>::LoadFromConfigString(const std::string& value, CVarLoadToken) {
+    return ParseIntCVarValue(value, name_.c_str()).AndThen([this](auto parsed) {
+        return LoadConfigValue(std::move(parsed));
+    });
 }
 
 template <> Result<void> CVar<float>::SetFromString(const std::string& value) {
-    auto parsed = ParseFloatCVarValue(value, name_.c_str());
-    if (parsed.IsErr()) {
-        return Result<void>::Err(std::move(parsed).TakeError());
-    }
-
-    return Set(std::move(parsed).Unwrap());
+    return ParseFloatCVarValue(value, name_.c_str()).AndThen([this](auto parsed) {
+        return Set(std::move(parsed));
+    });
 }
 
 template <>
 Result<void> CVar<float>::LoadFromConfigString(const std::string& value, CVarLoadToken) {
-    auto parsed = ParseFloatCVarValue(value, name_.c_str());
-    if (parsed.IsErr()) {
-        return Result<void>::Err(std::move(parsed).TakeError());
-    }
-
-    return LoadConfigValue(std::move(parsed).Unwrap());
+    return ParseFloatCVarValue(value, name_.c_str()).AndThen([this](auto parsed) {
+        return LoadConfigValue(std::move(parsed));
+    });
 }
 
 template <> Result<void> CVar<bool>::SetFromString(const std::string& value) {
-    auto parsed = ParseBoolCVarValue(value, name_.c_str());
-    if (parsed.IsErr()) {
-        return Result<void>::Err(std::move(parsed).TakeError());
-    }
-
-    return Set(std::move(parsed).Unwrap());
+    return ParseBoolCVarValue(value, name_.c_str()).AndThen([this](auto parsed) {
+        return Set(std::move(parsed));
+    });
 }
 
-template <>
-Result<void> CVar<bool>::LoadFromConfigString(const std::string& value, CVarLoadToken) {
-    auto parsed = ParseBoolCVarValue(value, name_.c_str());
-    if (parsed.IsErr()) {
-        return Result<void>::Err(std::move(parsed).TakeError());
-    }
-
-    return LoadConfigValue(std::move(parsed).Unwrap());
+template <> Result<void> CVar<bool>::LoadFromConfigString(const std::string& value, CVarLoadToken) {
+    return ParseBoolCVarValue(value, name_.c_str()).AndThen([this](auto parsed) {
+        return LoadConfigValue(std::move(parsed));
+    });
 }
 
 template <> Result<void> CVar<std::string>::SetFromString(const std::string& value) {
-    auto parsed = ParseStringCVarValue(value);
-    if (parsed.IsErr()) {
-        return Result<void>::Err(std::move(parsed).TakeError());
-    }
-
-    return Set(std::move(parsed).Unwrap());
+    return ParseStringCVarValue(value).AndThen(
+        [this](auto parsed) { return Set(std::move(parsed)); });
 }
 
 template <>
-Result<void> CVar<std::string>::LoadFromConfigString(const std::string& value,
-                                                     CVarLoadToken) {
-    auto parsed = ParseStringCVarValue(value);
-    if (parsed.IsErr()) {
-        return Result<void>::Err(std::move(parsed).TakeError());
-    }
-
-    return LoadConfigValue(std::move(parsed).Unwrap());
+Result<void> CVar<std::string>::LoadFromConfigString(const std::string& value, CVarLoadToken) {
+    return ParseStringCVarValue(value).AndThen(
+        [this](auto parsed) { return LoadConfigValue(std::move(parsed)); });
 }
 
 template <> Result<void> CVar<duct::math::float4>::SetFromString(const std::string& value) {
-    auto parsed = ParseFloat4CVarValue(value, name_.c_str());
-    if (parsed.IsErr()) {
-        return Result<void>::Err(std::move(parsed).TakeError());
-    }
-
-    return Set(std::move(parsed).Unwrap());
+    return ParseFloat4CVarValue(value, name_.c_str()).AndThen([this](auto parsed) {
+        return Set(std::move(parsed));
+    });
 }
 
 template <>
 Result<void> CVar<duct::math::float4>::LoadFromConfigString(const std::string& value,
                                                             CVarLoadToken) {
-    auto parsed = ParseFloat4CVarValue(value, name_.c_str());
-    if (parsed.IsErr()) {
-        return Result<void>::Err(std::move(parsed).TakeError());
-    }
-
-    return LoadConfigValue(std::move(parsed).Unwrap());
+    return ParseFloat4CVarValue(value, name_.c_str()).AndThen([this](auto parsed) {
+        return LoadConfigValue(std::move(parsed));
+    });
 }
 
 Result<void> LoadConfigFromTOML(const char* filePath) {
@@ -549,12 +515,8 @@ Result<void> LoadConfigFromTOML(const char* filePath) {
 
         auto cvar = CVarRegistry::Instance().Get(fullKey);
         if (cvar.IsOk()) {
-            Result<void> setResult =
-                cvar.Unwrap().get().LoadFromConfigString(value, CVarLoadToken{});
-            if (setResult.IsErr()) {
-                return PropagateError(std::move(setResult).TakeError(),
-                                      BuildConfigError(filePath, lineNumber, "CVar load failed"));
-            }
+            DUCT_TRY(cvar.Unwrap().get().LoadFromConfigString(value, CVarLoadToken{}),
+                     BuildConfigError(filePath, lineNumber, "CVar load failed"));
         } else {
             DUCT_LOG_DEBUG(kLogCategory, "Unknown CVar in config: %s", fullKey.c_str());
         }

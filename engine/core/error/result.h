@@ -3,6 +3,8 @@
 #include "assert.h"
 #include "error.h"
 
+#include <concepts>
+#include <functional>
 #include <source_location>
 #include <string>
 #include <string_view>
@@ -15,6 +17,9 @@ namespace duct {
 template <typename Value> class Result;
 
 namespace detail {
+
+template <typename T> inline constexpr bool kIsResult = false;
+template <typename T> inline constexpr bool kIsResult<Result<T>> = true;
 
 class ErrorPropagation {
   public:
@@ -126,7 +131,52 @@ template <typename Value> class [[nodiscard]] Result {
         return error;
     }
 
+    // Composition transfers ownership; named results require an explicit std::move.
+    template <typename F>
+        requires std::invocable<F, Value&&>
+    [[nodiscard]] auto Map(F&& transform) && {
+        using Mapped = std::remove_cv_t<std::invoke_result_t<F, Value&&>>;
+        static_assert(!std::is_reference_v<Mapped>,
+                      "Map must return an owned value; use std::reference_wrapper for borrowing");
+        if (IsErr()) {
+            return Result<Mapped>::Err(std::move(*this).TakeError());
+        }
+        auto value = TakeValue();
+        if constexpr (std::is_void_v<Mapped>) {
+            std::invoke(std::forward<F>(transform), std::move(value));
+            return Result<Mapped>::Ok();
+        } else {
+            return Result<Mapped>::Ok(std::invoke(std::forward<F>(transform), std::move(value)));
+        }
+    }
+
+    template <typename F>
+        requires std::invocable<F, Value&&> && detail::kIsResult<std::invoke_result_t<F, Value&&>>
+    [[nodiscard]] auto AndThen(F&& next) && -> std::invoke_result_t<F, Value&&> {
+        using Next = std::invoke_result_t<F, Value&&>;
+        if (IsErr()) {
+            return Next::Err(std::move(*this).TakeError());
+        }
+        auto value = TakeValue();
+        return std::invoke(std::forward<F>(next), std::move(value));
+    }
+
+    // The caller must allow this default for every possible error from the operation.
+    [[nodiscard]] auto UnwrapOr(Value fallback) && -> Value {
+        if (IsErr()) {
+            storage_.template emplace<ConsumedResultState>();
+            return fallback;
+        }
+        return TakeValue();
+    }
+
   private:
+    auto TakeValue() -> Value {
+        Value value = std::move(*this).Unwrap();
+        storage_.template emplace<ConsumedResultState>();
+        return value;
+    }
+
     template <std::size_t Index, typename Alternative>
     explicit Result(std::in_place_index_t<Index> index, Alternative&& alternative)
         : storage_(index, std::forward<Alternative>(alternative)) {}
@@ -195,6 +245,35 @@ template <> class [[nodiscard]] Result<void> {
         Error error = std::move(std::get<Error>(storage_));
         storage_.emplace<ConsumedResultState>();
         return error;
+    }
+
+    template <typename F>
+        requires std::invocable<F>
+    [[nodiscard]] auto Map(F&& transform) && {
+        using Mapped = std::remove_cv_t<std::invoke_result_t<F>>;
+        static_assert(!std::is_reference_v<Mapped>,
+                      "Map must return an owned value; use std::reference_wrapper for borrowing");
+        if (IsErr()) {
+            return Result<Mapped>::Err(std::move(*this).TakeError());
+        }
+        storage_.emplace<ConsumedResultState>();
+        if constexpr (std::is_void_v<Mapped>) {
+            std::invoke(std::forward<F>(transform));
+            return Result<Mapped>::Ok();
+        } else {
+            return Result<Mapped>::Ok(std::invoke(std::forward<F>(transform)));
+        }
+    }
+
+    template <typename F>
+        requires std::invocable<F> && detail::kIsResult<std::invoke_result_t<F>>
+    [[nodiscard]] auto AndThen(F&& next) && -> std::invoke_result_t<F> {
+        using Next = std::invoke_result_t<F>;
+        if (IsErr()) {
+            return Next::Err(std::move(*this).TakeError());
+        }
+        storage_.emplace<ConsumedResultState>();
+        return std::invoke(std::forward<F>(next));
     }
 
   private:

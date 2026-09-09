@@ -122,6 +122,9 @@ auto IsErr() const noexcept -> bool;
 auto Unwrap() & / const& / && -> ...;
 auto GetError() const -> const Error&;
 auto TakeError() && -> Error;
+auto Map(F&& transform) && -> Result<U>;
+auto AndThen(F&& next) && -> Result<U>;
+auto UnwrapOr(T fallback) && -> T;
 ```
 
 `Err(Error)` 与 `PropagateError(Error)` 只接受 rvalue；普通传播必须消费失败
@@ -133,11 +136,37 @@ auto TakeError() && -> Error;
 `IsErr()`、bool conversion、`GetError()`、`Unwrap()` 或再次提取都会进入 `Fatal()`。重新赋值
 `Ok` 或 `Err` 后恢复为正常可访问状态。
 
+`Map` 将成功值转换为拥有型结果；`AndThen` 的回调返回另一个 `Result<U>`，不形成嵌套。
+两者在失败时不执行回调，原样移动完整错误，不添加传播帧。需要领域上下文时使用下面的传播宏。
+`Result<void>` 对应回调不接收参数；两者均支持返回 `Result<void>`。回调通过 `std::invoke`
+调用，支持 move-only callable。`Map` 不接受引用返回，借用外部对象用 `std::reference_wrapper`；
+回调不得返回指向被消费成功值的引用或视图。
+
+这些组合方法只接受非 const 右值。临时结果可直接链式调用，具名结果必须显式 `std::move`。
+成功与失败分支都会消费源结果，之后只允许销毁或重新赋值，与 `TakeError` 的误用检查一致。
+回调开始前源已消费；回调抛出的 C++ 异常照常传播，不自动转成 `Error`。
+既有 `Unwrap() &&` 仍只提供右值引用，其原有语义不变。
+
+`UnwrapOr` 只适用于所有可能错误均允许同一个默认值的操作，参数会在调用前求值；
+成功时返回原值，失败时销毁错误并返回默认值，支持 move-only 值。它不区分错误分类。
+查找正常缺失优先 `optional::value_or`；有读取/解析/GPU 故障时先显式分类和传播，
+不得直接套用 `UnwrapOr`。当前消费者是序列化拒绝落盘时的诊断类型名：缺失显示 `unknown`，
+序列化错误仍然返回。
+
+```cpp
+return ParseGuid(text).Map([](Guid guid) { return AssetId(guid); });
+return ParseIntCVarValue(text, name).AndThen([this](int value) { return Set(value); });
+```
+
+接口参考 [Rust Result](https://doc.rust-lang.org/std/result/enum.Result.html) 的消费与短路语义，
+以及 [tl::expected](https://github.com/TartanLlama/expected) 的 C++ 组合接口。
+当前保留 Duct 的固定 `Error`、Fatal 和消费态合同，自行实现上述小范围能力，未引入第三方依赖或复制其源码。
+
 当前实现未提供以下 API/存储形态：
 
 - code-only `GetError()`；调用方使用 `result.GetError().Code()`。
 - `GetMessage()`；消息属于 `Error`。
-- `UnwrapOr` / `UnwrapOrElse`；后续新增须遵守 §1 的默认值边界，并处理值/错误类型与生命周期，不因本文允许合理默认值就声称这些方法已实现。
+- `UnwrapOrElse`、`MapError`、`OrElse`；没有当前需求时不预置扩展。
 - 始终存在的 `ErrorInfo` 或独立 last-error 缓存。
 
 `Unwrap()` 只允许在成功已经由控制流或硬不变量证明时使用。误用会进入带调用点和完整错误链的 `Fatal()`。
@@ -146,6 +175,17 @@ auto TakeError() && -> Error;
 `ErrorSubsystem`。`Unspecified` 只保留为稳定数值兼容项，不得用于生产错误构造。
 
 ## 5. 标准传播
+
+两个宏均支持可选上下文，旧调用保持有效：
+
+```cpp
+DUCT_TRY(WriteHeader(), "writing scene header");
+DUCT_TRY_ASSIGN(auto asset, LoadAsset(id), "loading scene asset");
+```
+
+上下文表达式只在失败时求值一次；每次失败追加一帧，位置指向宏调用行。
+省略上下文时仍追加原有的空文本位置帧。需要清理、状态更新或聚合次级错误时保留显式分支，
+不要把这些动作藏进上下文表达式。
 
 ### 无值传播
 
@@ -157,7 +197,7 @@ auto Save() -> Result<void> {
 }
 ```
 
-`DUCT_TRY` 只接受 `Result<void>`，表达式只求值一次。
+`DUCT_TRY` 只接受 `Result<void>`，表达式只求值一次。可选第二个参数提供领域上下文。
 
 ### 取值传播
 

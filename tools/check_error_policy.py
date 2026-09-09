@@ -181,14 +181,15 @@ def policy_violations(relative_path: Path, source: str) -> list[Violation]:
     string_literal = re.compile(
         r'(?:u8|u|U|L)?"(?P<body>(?:\\.|[^"\\])*)"'
     )
-    call_pattern = re.compile(r"\b(?P<name>PropagateError|WithContext)\s*\(")
+    call_pattern = re.compile(r"\b(?P<name>PropagateError|WithContext|DUCT_TRY_ASSIGN|DUCT_TRY)\s*\(")
     for match in call_pattern.finditer(code):
         opening = code.find("(", match.start())
         closing = matching_close_parenthesis(code, opening)
         if closing is None:
             continue
         arguments = top_level_argument_spans(code, opening, closing)
-        context_index = 1 if match.group("name") == "PropagateError" else 0
+        context_index = {"WithContext": 0, "PropagateError": 1,
+                         "DUCT_TRY": 1, "DUCT_TRY_ASSIGN": 2}[match.group("name")]
         if context_index >= len(arguments):
             continue
         context_start, context_end = arguments[context_index]

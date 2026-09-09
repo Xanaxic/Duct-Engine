@@ -13,11 +13,7 @@ using AssetIdHash = TypedGuidHash<AssetIdTag>;
 }
 
 [[nodiscard]] inline auto ParseAssetId(std::string_view text) -> Result<AssetId> {
-    auto guidResult = ParseGuid(text);
-    if (guidResult.IsErr()) {
-        return Result<AssetId>::Err(std::move(guidResult).TakeError());
-    }
-    return Result<AssetId>::Ok(AssetId(std::move(guidResult).Unwrap()));
+    return ParseGuid(text).Map([](Guid guid) { return AssetId(guid); });
 }
 
 } // namespace duct::core
