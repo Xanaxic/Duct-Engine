@@ -1,0 +1,43 @@
+target	test_dir	reason
+duct_test_camera_reflection	build/debug-msvc-ninja/tests/unit/camera	Direct source: tests/unit/camera/test_camera_reflection.cpp
+duct_test_project_config	build/debug-msvc-ninja/tests/unit/core	Direct source: tests/unit/core/test_project_config.cpp
+duct_test_editor_bootstrap	build/debug-msvc-ninja/tests/unit/editor_app	Direct source: tests/unit/editor_app/test_editor_bootstrap.cpp
+duct_test_project_manager	build/debug-msvc-ninja/tests/unit/editor_app	Direct source: tests/unit/editor_app/test_project_manager.cpp
+duct_test_project_manager_product_content	build/debug-msvc-ninja/tests/unit/editor_app	Direct source: tests/unit/editor_app/test_project_manager_product_content.cpp
+duct_test_project_manager_product_session	build/debug-msvc-ninja/tests/unit/editor_app	Direct source: tests/unit/editor_app/test_project_manager_product_session.cpp
+duct_test_editor_scene_document	build/debug-msvc-ninja/tests/unit/editor_app	Direct source: tests/unit/editor_app/test_editor_scene_document.cpp
+duct_test_editor_scene_document_controller	build/debug-msvc-ninja/tests/unit/editor_app	Direct source: tests/unit/editor_app/test_editor_scene_document_controller.cpp
+duct_test_editor_scene_document_source	build/debug-msvc-ninja/tests/unit/editor_app	Direct source: tests/unit/editor_app/test_editor_scene_document_source.cpp
+duct_test_editor_product_projection	build/debug-msvc-ninja/tests/unit/editor_app	Direct source: tests/unit/editor_app/test_editor_product_projection.cpp
+duct_test_editor_scene_panel_integration	build/debug-msvc-ninja/tests/unit/editor_app	Direct source: tests/unit/editor_app/test_editor_scene_panel_integration.cpp
+duct_test_editor_delete_integration	build/debug-msvc-ninja/tests/unit/editor_app	Direct source: tests/unit/editor_app/test_editor_delete_integration.cpp
+duct_test_editor_inspector_interaction	build/debug-msvc-ninja/tests/unit/editor_app	Direct source: tests/unit/editor_app/test_editor_inspector_interaction.cpp
+duct_test_editor_gizmo_interaction	build/debug-msvc-ninja/tests/unit/editor_app	Direct source: tests/unit/editor_app/test_editor_gizmo_interaction.cpp
+duct_test_editor_box_placement	build/debug-msvc-ninja/tests/unit/editor_app	Direct source: tests/unit/editor_app/test_editor_box_placement.cpp
+duct_test_editor_utility_pane_integration	build/debug-msvc-ninja/tests/unit/editor_app	Direct source: tests/unit/editor_app/test_editor_project_assets.cpp,tests/unit/editor_app/test_editor_asset_browser_folder_edit.cpp
+duct_test_create_entity_command	build/debug-msvc-ninja/tests/unit/editor_documents	Direct source: tests/unit/editor_documents/test_create_entity_command.cpp
+duct_test_create_mesh_entity_command	build/debug-msvc-ninja/tests/unit/editor_documents	Direct source: tests/unit/editor_documents/test_create_mesh_entity_command.cpp
+duct_test_delete_entity_command	build/debug-msvc-ninja/tests/unit/editor_documents	Direct source: tests/unit/editor_documents/test_delete_entity_command.cpp
+duct_test_reparent_entity_command	build/debug-msvc-ninja/tests/unit/editor_documents	Direct source: tests/unit/editor_documents/test_reparent_entity_command.cpp
+duct_test_scene_document	build/debug-msvc-ninja/tests/unit/editor_documents	Direct source: tests/unit/editor_documents/test_scene_document.cpp
+duct_test_editor_project	build/debug-msvc-ninja/tests/unit/editor_project	Direct source: tests/unit/editor_project/test_editor_project.cpp,tests/unit/editor_project/test_project_index.cpp
+duct_test_editor_transaction	build/debug-msvc-ninja/tests/unit/editor_tools	Direct source: tests/unit/editor_tools/test_editor_transaction.cpp
+duct_test_replication_schema	build/debug-msvc-ninja/tests/unit/replication	Direct source: tests/unit/replication/test_replication_schema.cpp
+duct_test_replication_value_codec	build/debug-msvc-ninja/tests/unit/replication	Direct source: tests/unit/replication/test_replication_value_codec.cpp
+duct_test_replication_id_map	build/debug-msvc-ninja/tests/unit/replication	Direct source: tests/unit/replication/test_replication_id_map.cpp
+duct_test_replication_announce	build/debug-msvc-ninja/tests/unit/replication	Direct source: tests/unit/replication/test_announce.cpp
+duct_test_replication_capture_apply	build/debug-msvc-ninja/tests/unit/replication	Direct source: tests/unit/replication/test_capture_apply.cpp
+duct_test_replication_system	build/debug-msvc-ninja/tests/unit/replication	Direct source: tests/unit/replication/test_replication_system.cpp
+duct_test_scene_subtree_snapshot	build/debug-msvc-ninja/tests/unit/scene	Direct source: tests/unit/scene/test_scene_subtree_snapshot.cpp
+duct_test_scene_unknown_component_store	build/debug-msvc-ninja/tests/unit/scene	Direct source: tests/unit/scene/test_scene_unknown_component_store.cpp
+duct_test_scene_serializer	build/debug-msvc-ninja/tests/unit/scene	Direct source: tests/unit/scene/test_scene_serializer.cpp
+duct_test_mesh_renderer_serialization	build/debug-msvc-ninja/tests/unit/scene	Direct source: tests/unit/scene/test_mesh_renderer_serialization.cpp
+duct_test_persistent_schema_gate	build/debug-msvc-ninja/tests/unit/serialization	Direct source: tests/unit/serialization/test_persistent_schema_gate.cpp
+duct_test_asset_database	build/debug-msvc-ninja/tests/unit/tools	Direct source: tests/unit/tools/test_asset_database.cpp,tests/unit/tools/test_project_asset_catalog.cpp
+duct_test_import_manifest_build	build/debug-msvc-ninja/tests/unit/tools	Direct source: tests/unit/tools/test_project_asset_import.cpp
+duct_test_cvar	build/debug-msvc-ninja/tests/unit/core	CVar load token and private loading entry
+duct_test_ductmesh_load	build/debug-msvc-ninja/tests/unit/resource	Mesh persisted-format loading owner; no claim of direct unused cook migration coverage
+duct_editor		Product/tool consumer compilation
+duct_runtime		Product/tool consumer compilation
+duct_asset_importer		Product/tool consumer compilation
+duct_generate_editor_box		Product/tool consumer compilation

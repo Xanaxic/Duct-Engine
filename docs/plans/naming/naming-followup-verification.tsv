@@ -1,0 +1,17 @@
+target	test_dir	reason
+duct_test_startup_handoff	build/debug-msvc-ninja/tests/unit/application	Direct source: tests/unit/application/test_startup_handoff.cpp
+duct_test_application_render_path	build/debug-msvc-ninja/tests/unit/application	Direct source: tests/unit/application/test_application_render_path_lifecycle.cpp
+duct_test_editor_viewport_camera	build/debug-msvc-ninja/tests/unit/editor_app	Direct source: tests/unit/editor_app/test_editor_viewport_camera.cpp
+duct_test_imgui_texture_registry	build/debug-msvc-ninja/tests/unit/imgui_backend	Direct source: tests/unit/imgui_backend/test_imgui_texture_registry.cpp
+duct_test_imgui_font_atlas	build/debug-msvc-ninja/tests/unit/imgui_backend	Direct source: tests/unit/imgui_backend/test_imgui_font_atlas.cpp
+duct_test_imgui_viewport_backend	build/debug-msvc-ninja/tests/unit/imgui_backend	Direct source: tests/unit/imgui_backend/test_imgui_viewport_backend.cpp
+duct_test_platform_types	build/debug-msvc-ninja/tests/unit/platform	Direct source: tests/unit/platform/test_platform_types.cpp
+duct_test_forward_pipeline	build/debug-msvc-ninja/tests/unit/rendering	Direct source: tests/unit/rendering/test_forward_pipeline.cpp,tests/unit/rendering/test_forward_frame_targets.cpp
+duct_test_render_runtime	build/debug-msvc-ninja/tests/unit/rendering	Direct source: tests/unit/rendering/test_render_runtime.cpp
+duct_test_dgui	build/debug-msvc-ninja/tests/unit/dgui	UI token/viewport/font/texture consumer
+duct_test_ui_runtime	build/debug-msvc-ninja/tests/unit/ui_runtime	UI token/viewport/font/texture consumer
+duct_test_imgui_viewport_callbacks	build/debug-msvc-ninja/tests/unit/imgui_backend	UI token/viewport/font/texture consumer
+duct_test_imgui_rhi_renderer	build/debug-msvc-ninja/tests/unit/imgui_backend	UI token/viewport/font/texture consumer
+duct_test_startup_window_model	build/debug-msvc-ninja/tests/unit/startup_presentation	Compositor staging type consumer through auto/owner APIs
+duct_editor		Product compilation only
+duct_runtime		Product compilation only

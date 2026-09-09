@@ -1,76 +1,344 @@
 # 全仓可维护性整改计划
 
-状态：UI / Editor 两批命名已验收并提交。当前只启动 **Rendering / Platform 命名审计**；新名字由 Codex 集中裁定后执行，不允许边审边改。
+状态：Rendering / Platform 193 项映射已执行；收尾两项已完成，待 Codex 收口。前几批遗漏补审已写入 `repository.tsv` **48 条待裁定**，待 Codex 集中裁定。未提交、未推送。不授权执行补充表。
 
-## 已完成与当前责任
+## 已完成与未完成
 
-- `68f8ba78`：UI / Editor 两批最终源码合并提交，380 项与后续 780 项迁移已验收。最终代码复用对应源码的构建证据；后续批 43 个目标、953 项测试通过。两个批次测试有重叠，不累加成唯一覆盖数。
-- `1036532b`：命名规则与扫描提示修正；针对该脚本的 19 项 Python 测试通过。命名扫描始终是候选提示，不能据字数或后缀自动改名。
-- 原始日志保留于 build/verification/maintenance-ui-editor-rename/ 与 maintenance-ui-editor-followup/，不进 Git。历史文档误替换已纠正；未声称 GPU/WSL/人工 UI 通过。
-- Codex 负责语义裁定、正式映射、验证范围和独立验收；Grok 负责完成有证据的整批审计和按批准表执行。用户不承担逐项挑名字和来回整理日志。
-- 全仓治理尚未完成。UI / Editor 剩余 cpp 内部 helper 保留未审记录；正确性、内存、重复设施等 findings 不在命名批次中顺手修复。
+- UI / Editor 最终源码：`68f8ba78`；命名提示规则：`1036532b`。前批 380 项、后批 780 项已收口；后批 43 个测试目标、953 项通过。历史证据不代表本批新代码通过。
+- 全仓治理尚未完成。Rendering / Platform 枚举 321 个 `.h/.cpp`，审计记录为 168 个已核实现/调用、106 个已读声明、47 个内部 helper 仅枚举；2391 条声明、926 条 helper 是枚举数量，不是全部语义审完。
+- UI 内部 helper、core 非 log 部分、scene/resource/camera、ECS/jobs、networking/replication、serialization、tools 后续集中处理。正确性、内存、重复设施问题独立安排，不夹在命名批次中。
+- Codex 负责命名决定、验证边界和验收；Grok 按批准表完成整批。用户不逐项挑名字。
 
-## 下一批：Rendering / Platform 命名
+## 本批执行合同
 
-### 起点与范围
+### 起点、输入与范围
 
-从当前 main 的实际 HEAD 和工作树状态开始，先记录，不依赖本文短 SHA 推断工作树干净。遇到其他任务修改完整保留，不 reset/clean/stash。本次无 commit/push 权限。
+裁定基于 `main` / `79361bd030d33d2e6cd1a0f57c7377733a46bcbc`。审计开工时工作树干净；当前未提交的是本批审计和裁定文档，尚无源码改动。执行者重新记录实际 HEAD、dirty 清单、批准表 hash 和受影响源码快照；保留其他任务修改，不 reset/clean/stash，不提交、不推送。
 
-当前源码枚举合计 **321 个 .h/.cpp**，仅作为开工校验，文件增减以实际工作树记录。
+唯一执行映射：[approved-render-platform.tsv](naming/approved-render-platform.tsv)，**193 条**。逐项理由和真实使用前后对照保留在 [repository.tsv](naming/repository.tsv) 的本轮裁定行；`proposed_new` 是历史提案，不能执行。不要再从 `待裁定`、旧的 `已裁定` 或家族提示行拼映射。
 
-| 根目录 | 子范围 | 文件数 |
-|---|---|---:|
-| engine/rendering | rhi 23、rhi_dispatch 1、vulkan 52、d3d12 47 | 123 |
-| engine/rendering | gpu_runtime 10、gpu_upload 3、render_residency 4、render_transient_runtime 6 | 23 |
-| engine/rendering | render_core 22、frame_graph 6、render_runtime 6、pipelines 28 | 62 |
-| engine/rendering | scene_renderer 27、render_assets 4、postprocess 5、overlays 4、shader_system 6 | 46 |
-| engine/platform | 根目录 20、sdl3 25、win32 3、startup_presentation 19 | 67 |
+验证目标：[render-platform-verification.tsv](naming/render-platform-verification.tsv)。操作及预算：[render-platform-audit-verification.md](naming/render-platform-audit-verification.md)。这两份是当前正式验证范围，不再是审计建议。
 
-- 所有项目自有声明、函数、常量和 cpp 内部 helper 都纳入审阅，不只匹配 Render/RHI/Editor 前缀。编译器/平台宏分支内的源码也要读。
-- application、editor-app、runtime-app、tests、labs 只追踪实际消费者并在执行阶段同步引用，不独立整改这些目录。tools 的 ProjectIndex 留给基础/tools 批次；生成图标枚举留在其生成合同内。
-- 复查当前表的 Render*、RHIDevice/Rhi*、BackendPresentationTarget*、Vulkan Manager/CopyService、CreateInfo 等类型、两条 AdvanceUploadSubmitted* 待补证据家族。历史 FrameGraph/retirement 已验收名称以当前代码为准，不因换一条短名规则再次改回。
-- EditorSelectionOutlineConfig 属于本批真实 owner；不能再把 editor-app 的引用位置当其定义。
+- owner：`engine/rendering/` 与 `engine/platform/`。同步其在 engine/application、engine/ui、editor-app、runtime-app、tests、labs 中的真实引用，不能在调用方顺手扩展命名范围。
+- 本次词法预查有 291 个项目 C++ 文件命中批准标识符，包含注释/保护区命中，并非承诺最终改动数。私有证据：`build/verification/maintenance-render-platform-review/source-manifest.tsv`。执行时以受保护区排除后的实际引用为准，新增消费者记明来源。
+- 不改文件名、namespace、include 路径、CMake targets、函数参数、布局、逻辑、声明顺序或格式。不新增 wrapper、alias、设施，不删除声明。
+- 文档只同步当前模块架构正文里指向已改 API 的标识符，以及本批状态/交付事实。不改架构 front-matter、标准与依赖；ADR、archive、历史证据、旧批映射、规范中的历史反例不替换。先列实际文档白名单，再改；不能对 docs 全局替换。
+- 遵守 AGENTS、[命名合同](../engineering/naming-contract.md)、[验证边界](../engineering/code-maintenance.md) 与适用 overrides。本批是已定名称迁移，不再审计全部模块或自行起名。
 
-### 不变量与判断标准
+### 已定判断
 
-遵守 AGENTS.md、[命名合同](../engineering/naming-contract.md)、[验证边界](../engineering/code-maintenance.md)、适用 overrides 和模块架构事实。CodeGraph 优先；队列阻塞/索引不可用时使用 scoped rg 和定向阅读，说明限制，不为本任务重建索引。
-
-1. 目标是准确、自然的调用。参数类型、namespace 已表达的重复解释可以删除；没有更好名字就保留。不能为缩短发明 enum、helper、wrapper、alias 或迁移 namespace。
-2. 保留必须区分的 CPU/GPU、frame/view、submitted/completed/untracked、imported/transient、borrowed/owned、lease/token/generation、坐标空间与单位。例：已提交资源与未提交 abort 不能都改成 Release；If/After/Until 不是禁用词。
-3. RHIDevice 的大小写、Vulkan/D3D12 的前缀、Manager/Service/Provider/Info/Result 不是自动缺陷。后端名往往表达真实原生对象区别；以实现与当前消费者判断，不把全仓大小写统一当收益。Result 不统一改 Outcome。
-4. 禁止改变 RHI/FrameGraph 访问声明、同步、图资源身份、scene/view 提取、GPU residency/retirement、提交顺序、错误链和任何算法。Deferred、Bloom、TAA、设备丢失修复等均不在本批；不回归旧 backend。
-5. Vulkan/D3D12/SDL/Win32 的外部 API、宏、枚举，shader 入口/资源绑定、reflection/serialization 名称、文件路径、稳定 ID、用户文本和所有字符串 literal 不属于普通符号替换。发现 #token/stringification、反射名称、导出符号或生成器关系时单列来源证明，未明前不提自动替换。
-6. 前缀删除后仍要判断谁拥有它：同 namespace 真冲突、类型与 accessor/工厂遮蔽、同名不同 owner 分开记录。跨 namespace 同名不等于应该合并，不能为了全局字符串唯一拼出新长名。
-7. 类型、配套函数、返回结果、常量、friend/forward、测试 fake 一组处理。必须覆盖 Compute/Make/Run/Find/Capture/Place/Compose/Route/Normalize/Load/Save/Apply/Handle/Encode/Decode 等真实动词；不再用有限前缀生成器宣布整批已审。
-
-### Grok 本次交付：一轮完整审计
-
-本次执行到本节为止：不改 C++、shader、CMake 或规范合同，不构建、不跑 CTest/GPU、不提交、不推送。目标是交给 Codex 一张可集中裁定的完整表。
-
-- 复用 [全仓命名表](naming/repository.tsv)、[模块覆盖表](naming/repository-coverage.tsv)。按“真实 namespace + owner + old”区分身份，不按 old 字符串全局去重。历史 Result→Outcome 否决行与已应用的前缀迁移不是同一决定，不执行旧提案。proposed_new 保留原提案，new/status/review_note 承载当前裁定。
-- 新候选状态为待裁定；记录真实定义位置（不能是参数使用/forward）、职责、完整实际调用前后对照、可读性收益、真实消费者、新名冲突和稳定合同风险。普通合理短名不需要几千条 KEEP 报告；命中扫描而保留的争议项简述原因。
-- 在 build/verification/maintenance-render-platform-audit/ 保存逐文件覆盖与必要检索。区分仅枚举、已读声明、已核实现/调用、未审；脚本枚举不能自动写“语义已审”。不用整仓 zip，不贴完整源码/日志到聊天。
-- 自查遗漏：每个拟改类型核对同头配套和 cpp 内部使用；每个“假阳性”先证实不是实际声明/成员；选真实消费语句，不能拿错误字符串、240 字符截断片段或生成调用示例当证据。清理错误 namespace、注释命中、重复身份后再交付。
-- 结构/正确性问题只追加 [findings](maintainability/findings.tsv)，不改变行为，不把推测写成已证实缺陷。遇到单项争议继续审其余范围，一次交齐，不再每几项停下来。
-- 同批给验证建议：从实际 CMake 读取 owner/test targets、测试模块目录、预计消费者与必要平台边界。此时只读接线，不运行 discovery/dry-run/configure。不能复制 UI 的 43 项，更不能默认完整 GPU/WSL 闸。
-- 完成摘要只给实际覆盖、候选按 owner 分组、关键争议、未审范围和证据位置。允许没有改名收益，不以候选数/扫描分数验收。
-
-### 后续执行与验证（本次不启动）
-
-Codex 集中核实上述候选后，落明确 approved 映射、字符串处理、限定名例外和具名验证表，才交 Grok 连续修改。
-
-| 验证项 | 预定边界 |
+| 家族 | 决定 |
 |---|---|
-| 现在的审计 | 内容/身份/覆盖/diff 核对；构建、测试为零 |
-| 后续纯改名 | 开工快照+映射等价+字面量/TEST保护，当前符号引用同步 |
-| 构建 | 所有批准组完成后，在现有 canonical tree 对具名目标一次增量；先直接 Ninja -n |
-| 测试 | 对应 owner 的具名测试一次，模块目录隔离 discovery，每个过滤器非零；首跑保存完整原始输出 |
-| 预算 | 默认 10 分钟；真正确定映射后，Codex 依据重编范围预先定更大预算。超预算不自动追加命令 |
-| GPU/平台 | 不因目录叫 rendering 就自动全量 GPU/WSL。原生后端代码若发生语义、宏/模板/可移植性变化，已超纯改名边界，另定真实平台闸；不能静默豁免 |
-| 失败 | 分类后只补跑受影响目标；不清 cache、不换树、不用旧二进制验证新代码、不重复全量 |
+| RHI | `rhi::RHIDevice → rhi::Device`、`RHICommandList → CommandList`，配套类型/工厂一起迁移。不是改成另一种 Rhi 大小写；后端 `VulkanDevice` / `D3D12Device` 保留。 |
+| render / render_runtime | 批准 `render::PipelineId`、`render::Registry`、`render_runtime::Instance` 等完整组。跨层用所属 namespace 读清身份；两个 registry、两类 frame diagnostics 不合并。 |
+| presentation | detail registry 家族去 Backend；detail handle 使用 `PresentationTargetRegistryHandle`，与公开 `PresentationTargetHandle` 区分。pacing 两枚举、转换函数、退休凭证各自保留。 |
+| Forward / grid / postprocess | `ForwardPipeline`、`ForwardFrameTargets`、`AnalyticGridPass`、`postprocess::Image` 等按表执行，不改变 owner 和数据生命周期。 |
+| 故障与 fence | 最终名是 `RecordSubmittedFenceSignalFailure`、`RecreateSignaledFrameFence`。保留 Submitted / Signaled 条件，不按原提案写 UntrackableFence 或丢状态。 |
+| Vulkan manager / copy | PipelineManager 三项、CopyService 三项、DescriptorPoolManager 保留；不能因为 Manager/Service 后缀换词。 |
+| 其他 KEEP | D3D12 InternalCopy 三项、FinalizeRetirementService、NotifyPresentationTargetExtentChanged、IsUnsupportedTransientPhysicalizationKind、FindNextVisibleTopLevelWindowAtPoint、InjectEndDrawRecreateFailuresForTest 保留。 |
+| 两个 FrameGraph alias | `FrameTextureDesc` / `FrameBufferDesc` 本批不删，转单独清理。既有 G3 名字不重改。 |
 
-## 后续全仓范围
+`RenderSceneFrame`、`RenderItem`、`RenderViewData`、`EditorSelectionOutline*`、`AdvanceUploadSubmittedFromWorker/ByRenderOwner`、VulkanResourceManager 和未列出的 Result/Info 家族维持当前名字。上述 KEEP 不代表结构或生命周期问题已修好。
 
-Rendering / Platform 验收后再进入 core 非 log 部分、scene/resource/camera、ECS/jobs、networking/replication、serialization、tools 的集中命名。UI 内部 helper 残留按实际证据收口，tests/labs 随真实消费者迁移。全仓可维护性中的重复设施、生命周期与错误处理另分行为批次，不与命名混成一次大改。
+### 字面量、同名与限定名
 
-完成定义：每个项目自有范围已审、改名已核实或明确保留；真实未审和争议保持可见；源码与验证对应。文件枚举数、几千条测试、已有提交和 scanner 分数都不能代替这个定义。
+1. 按完整 C++ identifier token 同时替换，不能 substring 或级联替换。保留字符串、字符及 raw literal、include 字符串、TEST suite/case/实例化名称、shader/pass 名、稳定 ID、配置键、外部 API 与生成名字。注释只替换批准标识符，不重写措辞。
+2. `MaximizeOrRestore → ToggleMaximize` 包含 `Window`、`ProductUiHost`、`ChromeController` 方法和 `Win32CaptionButtonCommand`、`WindowChromeButtonRole`、`WindowChromeAction`、`ProductWindowAction` 对应枚举值的真实消费者。`MaximizeOrRestorePlatformViewport` 是另一标识符，保持不变。错误消息中的旧词保留。
+3. `RhiValidationDiagnosticsCollector` 的真实 namespace 是 `duct::rhi::detail`，已纠正原审计表的错误描述。`DUCT_RHI_HANDLE(RhiBackingBlockHandle)` 宏实参允许按表迁移；该宏未 stringify 或 token-paste 类型名，不改宏体逻辑。
+4. 已知遮蔽：`RenderPipelineId → PipelineId` 遇到 `PipelineId()`；`RenderResidencyMetrics → Metrics` 遇到 `Metrics()`。受影响类型位置用 `::duct::render::PipelineId` / `::duct::render_residency::Metrics`，不重命名 accessor。
+5. 同类命名查找歧义允许补**原类型真实 namespace**，例如 render 的 Extent2D 与 math 的 Extent2D、render_runtime 的 Context 与 dgui 的 Context，以及两域的 FrameDiagnostics。只对受影响类型/函数引用补限定，不引入 using namespace、别名、cast、参数变化或全文件限定名清洗。
+6. 每个补限定位置记录文件、映射后的原片段、最终片段、命中数、遮蔽对象。这属于已授权执行细节，不必每项请示；若需要改最终名字、改重载/签名、生成协议名或行为才能解决，暂停该依赖项并继续其余独立项，集中报告。
+
+### 执行顺序与证明
+
+1. 开工快照之后，按 RHI/presentation → render/runtime/Forward → residency/overlay/postprocess → platform/startup 同步声明、实现和消费者。分组便于定位，不是四轮构建，不按文件数拆小批。
+2. 整批改完，先做映射重放、保护区比对、旧引用与 diff 检查，再做验证表的一次增量构建和一次具名测试。
+3. `tools/check_rename_only_diff.py` 仍须运行。它按文本替换，会报告冻结 literal/TEST 和已记录限定名的差异；不能为使它绿而修改冻结字符串，也不能将整批 C++ 放进 `--allow`。
+4. 对这些已授权差异追加精确重放证明：开工文本 → 批准 token 映射（保护 literal/TEST）→ 逐位置限定名记录，必须逐字符得到当前文件，仅规范化换行。普通映射文件用现有 checker 证明；有例外的文件必须全部纳入精确重放，不得只抽样或忽略整行。可复用上批本地词法工具的方法，不沿用其旧映射、路径、快照或静态例外。
+5. 分别记录原 checker 退出码、例外原因及精确重放结果；原 checker 为 1 时不得写“原 checker 通过”。所有 literal 和 TEST 名逐文件保持一致；所有有效旧引用归零，排除项单列。判断源文件未改不能只比较 token 数量。
+6. 失败只修本批映射/已授权限定名问题，随后只补跑受影响目标。不能顺手改算法/错误链、增加兼容别名、改测试断言、改 golden、空 target、关闭测试或全仓格式化。
+
+### 交付与停止边界
+
+原始日志留 `build/verification/maintenance-render-platform-rename/`，不要提交编译大日志或整仓 zip。摘要包含实际源码版本/快照、批准表 hash、改动文件数、映射证明、保护区结果、限定名记录、具名构建及逐过滤器发现/通过/失败/skip 数量，附每个命令退出码和日志路径。
+
+完成后只将本批批准行更新为“已执行待复核”，记录剩余问题。**当前已停在待 Codex 验收；不提交、不推送、不开始下批。** 未审 helper 继续保留在 coverage，不能凭这次改名执行把模块标全审完。用户无需手动整理日志或逐项验收名字。
+
+## Codex 本批复核与遗漏补审（2026-09-09）
+
+本批实现复核已完成，保留迁移结果。**收尾两项已完成**（注释同步、词法注释识别、限定名记录 6 条/7 命中）。未重跑构建/CTest。未提交、未推送。仍待 Codex 收口本批映射验收。
+
+- 独立从 HEAD 读取 317 个变更文件，与开工快照核对；不调用执行者的 apply/replay 实现，自行按批准表、字面量/TEST 保护与限定名重放。316 个精确一致，余下一个仅有下述注释漏改。包含 290 个 C++ 文件、27 个架构正文文件；架构 front-matter 未变。未发现映射外的代码行为修改。
+- 45 个目标的最终构建命令与完成日志已核对；当前受审 C++ 文件没有晚于成功构建日志的写入。41 个过滤器的 discover/run 原始日志逐项核对：1002 passed，0 failed / skipped，与目标表相符。本轮未重新构建或运行测试；Linux、GPU integration、labs 仍未编译验证。
+- 受保护区外的有效源码旧 token 独立扫描为 0。这不包含注释；不能再据此声称所有注释都已同步。
+- 独立证据在 `build/verification/maintenance-render-platform-acceptance/`：`independent-review.json`、`logs-and-residuals.json`。原始执行证据保留。
+
+### 本批收尾单（已完成）
+
+1. `engine/application/render_path.h:172`：注释中的 `RenderFrameLifecycle` 已改为 `FrameLifecycle`。私有词法工具先识别 `//` 与 `/* */`，注释内标识符仍映射；`slot's` 不再被当成字符 literal。验证：真实漏改注释 + 冻结字符串 `"Scene product RenderFrameLifecycle creation failed"`（`test_rename_lex.py`）。未扩大改其他源码。
+2. `qualifications.tsv`：cpp Metrics 记录已含 `RenderResidencyManager::`。**6 条记录、7 个命中位置**（PipelineId trailing count=2）。
+
+更正证据：`build/verification/maintenance-render-platform-rename/correction-20260909.txt`。原始失败/构建日志未覆盖。静态重放（含注释）317/317；注释感知 leftover 0；`git diff --check` 0。不得把更正前的“317/317 但漏注释”写成已通过。
+
+### 前几批长命名遗漏的补救合同
+
+这是前几批裁定覆盖不足，不能归为执行者未按表改名。已完成的前缀迁移保留，不回滚、不重做同一张表。
+
+- 补审范围覆盖已治理的 application、core/log、engine/ui、editor-app、Rendering / Platform；既有 KEEP 也回到完整接口和调用方重新判断。“上批没列入映射”不构成 KEEP 理由。
+- 以类/namespace 的完整接口为单位阅读：相邻类型、成员函数、实现 helper 和真实产品调用一起看。扫描器只用于补漏；不得只检查前缀、字数命中或已改文件。没有逐项读过的内部 helper 继续标未审。
+- 首个家族已写入表：`ProductUiHost → ImGuiBackend → viewport owner` 的 Supplemental* 方法/类型，以及 `MaximizeOrRestorePlatformViewport` / `MinimizePlatformViewport` / `SubmitPlatformViewportHitTest`。建议外层保留 Supplemental（主窗口 vs 辅助窗口）；owner 已用短名。KEEP `BuildMultiViewportFrameGraph`、`ReplaceTextureAfterDrain`、`QueryPlatformViewport`、`OnPlatform*`、`ImGuiPlatformViewportId`。
+- 补充候选已追加到 [repository.tsv](naming/repository.tsv)，`status=待裁定`，48 条；FrameTextureDesc/FrameBufferDesc 仍为既有 `另批清理`（未重复提案）。覆盖见 [repository-coverage.tsv](naming/repository-coverage.tsv)。
+- **Codex 集中裁定整份补充表后才能执行。** 不授权自行改名或开新源码批。完成标准仍须分开：“映射执行通过”与“整组接口已审”。
+
+## 当前执行单：44 项命名补充（2026-09-09）
+
+优先级：本节取代上文“等待收尾/等待补审”的执行状态。193 项已独立复核收口：317 个文件精确重放通过，注释漏改已修，6 条限定名记录共 7 个命中。构建后仅该注释变化，复用已核实的 41 个过滤器 / 1002 passed 证据。本次未重跑引擎构建测试、未提交。
+
+**现在只做命名。** 不处理包装、重复设施、接口合并、内存、死代码或两个 FrameGraph alias；不再启动另一轮审计。
+
+### 输入与决定
+
+- 唯一映射：[approved-naming-followup.tsv](naming/approved-naming-followup.tsv)，44 项。本轮 48 个候选中，4 项 KEEP：CreateLabOrTest、ISupplementalPresentationPath、SupplementalPresentation、FailedPresentationTargetAcquire。
+- 最终名修正：`app::FrameResourceContext`（不叫 AppFrameResourceContext）；`imgui_backend::FinalizedFrameToken`；局部 `SceneViewportOverlay`；`startup_presentation::detail::win32::CompositorReconfiguration`（namespace 级类型，不是嵌套类）；`kEditorTextureBudget`（不宣称已接入 default 或强制 minimum）。
+- Supplemental 接口成组改成 CollectSupplementalTargets / ProcessSupplementalFrameReport / TakeSupplementalFaults / GetSupplementalDiagnostics / ServiceSupplementalRetirements，配套报告/故障类型一起改。保留 Supplemental 以区分主窗口，内部 owner 的现有短方法不扩改。
+- 窗口方法改成 Minimize / ToggleMaximize / SubmitHitTestProvider，完整调用方同步。上批对 MaximizeOrRestorePlatformViewport 的 KEEP 在本补充表中明确解除，其他未列名称维持当前实现。
+- CurrentFrameSlot、FrameOutcome、FrameServices 等配套按表一次执行。CreateLabOrTest 的 Or 表达两种允许范围，保留；不做全仓 Or/If/After 删除。
+- 额外允许一处关联注释：imgui_texture_registry.h 的 `// E7 descriptor budget:` → `// Editor texture budget:`。不改数值 3，不增加默认参数或实际消费者；这是命名去除批次编号，不是设施整改。
+
+### 工作树与证明
+
+当前工作树已经包含 193 项迁移及本轮文档，完整保留。以**此刻工作树**保存新开工快照和 hash，不能以旧 HEAD 当本补充的源码起点，也不能覆盖上批 before/日志。
+
+原始证据存 `build/verification/maintenance-naming-followup/`。预查命中 94 个源码文件（含受保护区），记录在 `maintenance-naming-followup-review/source-hashes.json`；实际变更以词法处理结果为准。
+
+只替换批准标识符；声明/实现/调用方、当前架构正文同步。字符串、TEST 名、文件名、namespace、参数、布局、算法与错误链冻结；历史文档/证据不动。使用已经修正注释单引号处理的词法逻辑。
+
+对新快照做完整重放：44 项 token 映射 + 上述一处注释 + 必要的类型限定名，逐字符得到实际文件，仅规范化换行。类型遮蔽可补原 owner namespace，逐位置记 before/after/次数，不改最终名或加 alias。尤其 app::FrameResourceContext 与 rhi::FrameResourceContext、runtime 与 Forward 的 ViewportOutput/EnvironmentPolicy 保持独立。
+
+现有 rename checker 的适用方式与上批相同：运行并如实记录其保护区/脏树差异，再以新快照精确重放覆盖所有源码；不能 `--allow` 整批 C++，不能拿 193 项旧证明充本补充。旧映射文件、未相关旧源码和日志不得变化。
+
+### 一次性验证
+
+正式清单：[naming-followup-verification.tsv](naming/naming-followup-verification.tsv)，**16 个构建目标，其中 14 个具名测试，Editor/Runtime 只构建**。按直接测试源码及 UI frame/viewport/compositor 的实际消费者选择，复用当前 canonical tree；不复制上批 41 个目标。
+
+所有改名完成且静态证明通过后，读取现有 CMAKE_MAKE_PROGRAM，直接 Ninja `-n` 预览这 16 个目标，再一次 `cmake --build --preset debug-msvc-vcpkg-ninja --target <TSV 全部目标>`。通过 watchdog；整批构建预算 25 分钟，测试合计预算 10 分钟，不每个子组花一次预算。
+
+CTest 只在 TSV 的 test_dir，逐个 `^<target>(::|$)` 发现并运行，每个过滤器非零；保留原始输出及退出码。失败只修本批命名/限定名并补跑受影响目标。不跑全量 CTest、GPU、WSL、benchmark，不清 cache、不另建树、不修改测试断言。工具验证、数据校验或未相关代码问题不能夹进本批。
+
+收尾做 diff 检查、literal/TEST 比对、有效旧引用检查，摘要列真实数量和未验证平台。停在待 Codex 验收，**不提交、不推送、不开始其他整改**。这 44 项完成不代表尚未审查的全仓命名已经完成。
+
+### 执行结果（待 Codex 验收，未提交）
+
+工作树快照含已落地的 193 项，未覆盖上批 before/日志。映射 `approved-naming-followup.tsv` 44 行，sha256 `9e088d14a62ff407fc1183b40ca7ae14f6c7eae51e038e2b5353d38c306c50e0`。证据：`build/verification/maintenance-naming-followup/`。
+
+- 快照 99 个命中文件，词法写入 98；`forward_render_pipeline.cpp` 仅冻结字符串含旧名故未改。精确重放 98/98。
+- 生产/测试/lab 有效旧标识符 0。5 个文件保留冻结字符串；TEST 头未改。授权注释 1 处（`kEditorTextureBudget` 旁 `E7 descriptor budget` → `Editor texture budget`）；未改数值 3，未改 header `default E7 = 3`。
+- 类型限定名：无。`app::FrameResourceContext` 与 `rhi::FrameResourceContext`、`render_runtime::ViewportOutput`/`EnvironmentPolicy` 与 `render_pipeline_forward::` 同名枚举保持 namespace 限定。
+- `check_rename_only_diff.py --map approved-naming-followup.tsv --base HEAD` exit 1：326 文件相对 HEAD 无法由 44 项解释（193 脏树 + 本批）。未 `--allow`。源码证明以新快照重放为准。`git diff --check` exit 0。
+- 构建 16 目标（preset `debug-msvc-vcpkg-ninja`）。Ninja `-n` 249 步。首次链接 `duct_test_imgui_viewport_backend` 遇 LNK1163（过期 `frame_graph.cpp.obj`，该文件不在本批映射）；删除该 obj/lib 后补跑 17 步 exit 0。未清 cache、未另建树。
+- 14 个具名过滤器均非零，合计 413 passed。Editor/Runtime 只构建。未跑全仓 CTest/GPU/WSL。
+- `repository.tsv` 中本批 44 行状态为 `已执行待复核`。KEEP 四项与历史 `DguiEditResult` Result→Outcome 保留行未动。模块未标已审完。
+
+
+## 44 项验收结论与剩余命名（2026-09-09）
+
+44项已验收，当前193+44两批均未提交。独立核对94个开工源码hash、98个补充改动文件，并核对两批合计364个源码/架构正文文件的变更范围；未发现映射外修改。14个过滤器的原始日志共413 passed，无失败；受审源码没有晚于最终构建日志的修改。此前LNK1163与受影响obj/lib的重编修复记录保留，不写成首次构建即成功。本轮不重跑构建/CTest。
+
+证据：build/verification/maintenance-naming-followup-acceptance/review.json。当前变更可保留；不把验收通过等同于全仓命名已完成。
+
+下一个命名范围：core非log、scene/resource/camera、ecs/jobs、networking/replication、serialization、engine/tools及tools中的项目自有代码。先完成一份集中候选表，复用现有repository.tsv和coverage表；以完整接口/配套类型/实际调用判断，不只删前缀。持久键、协议名、资源身份、单位和时序不盲改；稳定名称风险逐项列出。合理名称保留，普通短名不用堆KEEP报告。其他结构与功能问题不展开。
+
+该阶段只读源码、不构建、不跑测试、不执行未裁定改名，交付之后由Codex集中裁定最终映射与具名验证范围。已完成的UI/Editor/Rendering内部helper遗漏仍保持可见，另作最后命名查漏，不借本次其他模块审计标记已审。不能据此自行提交当前脏树或推送。
+
+## 当前执行单：剩余模块 53 项命名（2026-09-09）
+
+本节是当前执行入口，取代上文剩余模块“只审计待裁定”的状态。前两批 193+44 项已验收未提交，全部保留。本次将 Grok 的 51 个候选裁定为 50 项批准、1 项保留，并补齐 asset_database 同组 3 个函数，共 **53 项**。只做命名，不处理结构、死代码、资源生命周期或功能。
+
+### 最终决定
+
+唯一执行映射：[approved-remaining-modules.tsv](naming/approved-remaining-modules.tsv)。完整理由与调用例在 [repository.tsv](naming/repository.tsv) 的 remaining-* 行；new 为最终名，proposed_new 是历史提案，不能执行。
+
+- `CreateProjectTemplateDesc → ProjectCreateDesc`：描述项目名、创建位置和策略，不是模板定义。事务阶段和故障注入器配套改为 `CreationPhase`、`CreationFaultInjector`。
+- `AllowExistingEmptyLegacy → AllowExistingEmptyTarget`：原有允许空目录的行为、默认值与错误提示不变。
+- `MigrateLegacyStaticPbrMeshBytesForCook → MigrateDmshV1ForCook`：真实输入是 DMSH v1 StaticPBR 文件。这里 V1 是持久格式版本，不是开发代号。现有迁移函数没有调用方，本批只改声明与实现，不新接入 cook，不改 loader、版本常量或接受范围。
+- `CVarConfigLoadToken → CVarLoadToken`：保留 CVar 授权边界。`PumpMainThreadJobs` 保留，删 Jobs 会丢失执行对象。
+- asset_database 的创建、加载、解析、写入一起用 `CreateDatabase`、`LoadOrCreateDatabase`、`ParseDatabaseFromJson`、`WriteDatabaseToJson`。值类型 AssetDatabase、AssetDatabaseEntry 及 JSON 键不变。
+- 其余 ProjectIndex、scene persistence、camera registration、replication、serial validation 和项目路径解析按表执行。保持 SceneWorld、反射组件名、稳定 ID/协议/type hash，以及审计的其他 23 项 KEEP。
+
+### 起点与允许范围
+
+开工记录实际 HEAD，预计仍为 `79361bd030d33d2e6cd1a0f57c7377733a46bcbc`，核对而不假定。以当前含 193+44 项的工作树保存本批 before 和 SHA-256，不能用 HEAD 代替本批起点。预查命中 120 个源码文件，hash 在 `build/verification/maintenance-remaining-modules-review/source-hashes.json`；这是预查，不是执行完成证明。新增真实调用方允许按同一映射同步，并记入快照。
+
+仅改映射所属声明/实现/调用方及当前架构正文中的标识符；包括 engine、editor-app、runtime-app、tests、tools、labs 的实际消费者。冻结字符串、TEST 名、文件名、namespace、参数字段、布局、数值、算法、错误链、JSON key、反射名及 schema/wire 版本。历史计划、命名 baseline、旧映射与日志不变。宏字符串化、名称派生 hash 或同 token 不同语义的对象不能盲替换；遇到时暂停对应项，报告位置，不擅改数据合同。
+
+短名引起遮蔽，只允许补原 namespace/owner 限定；逐位置记录 before/after/次数。不得新加 alias、改最终名或合并类型。注释只同步映射标识符，不扩写治理说明；沿用已修正的注释/单引号词法保护。
+
+### 验证边界
+
+正式清单：[remaining-modules-verification.tsv](naming/remaining-modules-verification.tsv)，**42 个构建目标，38 个具名测试**。36 个测试由实际包含改名 token 的测试源文件与 CMake 接线确定；另加 CVar 加载及 DMSH 加载 owner 测试。Editor、Runtime、asset importer、editor box 工具只构建。目标均已在当前 build.ninja 核实存在；本次裁定未运行构建或 CTest。
+
+整批改完再一次验证，不按模块分别构建：
+
+1. 新 before → 53 项 token 映射 → 已记录限定名，必须逐字符重放得到全部实际变更，仅规范化换行。逐文件证明 literal/TEST 保持一致、有效旧引用归零。不得仅比较 token 数或抽样。
+2. 运行现有 rename-only checker，保留实际退出码。它基于 HEAD 且不理解全部保护区，会混入前两批；如 exit 1，逐项解释并以新快照完整重放补证，不能声称原 checker 通过，不能 --allow 整批源码。
+3. 从当前 CMakeCache 读取 Ninja 路径，直接 Ninja `-n` 预览 TSV 全部目标，不经会吞 `--` 的 wrapper 传递 dry-run。然后 watchdog 包裹一次 canonical preset `debug-msvc-vcpkg-ninja` 增量构建全部 42 目标。构建预算 30 分钟。
+4. 按 TSV 的 test_dir，逐个 `^<target>(::|$)` 发现并运行 38 个测试过滤器，每个发现数必须非零，测试合计预算 10 分钟。记录发现/通过/失败/skip 数与退出码。旧 1002/413 passed 只证明前两批，不代替本批。
+5. diff check 与 naming advisory；架构仅正文标识符同步不触发生成。若确实需要修改 front-matter/CMake，停止该项说明原因，不借纯改名扩大边界。
+
+不跑全量构建/CTest、GPU、WSL、benchmark，不清缓存、不新增构建树、不关闭测试。失败只修本批映射或限定名，并补跑受影响目标；非命名故障保留证据并报告，不改测试断言或实现行为。预算达到后记录进程状态与日志，不自行重复整轮。
+
+### 交付
+
+证据留 `build/verification/maintenance-remaining-modules-rename/`，提交范围只保留精简事实记录，不纳入原始大日志。摘要列快照、映射 hash、变更文件、保护区、重放、限定名、构建及 38 个过滤器结果和未验证项。完成将本批批准行改为“已执行待复核”，停给 Codex 验收，**不提交、不推送、不开始其他整改**。
+
+全仓命名尚未完成：这批之后仍有已明确列出的内部 helper 和 UI token 家族查漏，coverage 的 unfinished 必须保留。不得用“公开接口已审”替代全模块审完，也不再重复已经验收的改名。
+
+## 53 项独立验收结论（2026-09-09）
+
+**本批验收通过，已验收未提交。** 本节取代上文该批“待执行/待复核”状态。没有修改源码，没有重跑构建或测试，没有提交或推送。
+
+- 独立核对 120 个裁定时源码 hash 与执行者开工快照一致；使用 Codex 的独立词法重放，不导入执行者 apply/replay，134 个实际变更文件全部精确一致。限定名补丁为 0；保护的 literal/TEST 未改变，架构 front-matter 未改变，有效源码旧标识符 0。
+- 三批合计 492 个源码/架构正文文件的范围与工作树一致；本批之外的先前已验收文件仍可按原映射还原，没有新增映射外改动。53 项映射 hash 为 `cf5bffa451ab1440606926393d33955533071aa45175d24063c40c72c16ea005`。
+- 已核对实际构建参数包含批准的 42 个目标，日志完成 211/211 步；本批源码均未晚于成功构建日志写入。复用本次执行者构建证据，不重新构建。
+- 原始测试日志核实：36 个 CTest 过滤器发现非零并通过 626 个测试；camera reflection 与 editor bootstrap 的 PRE_TEST 发现分别发生 5 秒超时，随后同一 runtime-path 启动器直接运行相应二进制，分别列出并通过 7、28 个测试。合计 661 passed。这是 36 个 CTest 成功加 2 个直接二进制成功，不是 38 个 CTest 均成功；发现超时记录继续保留，CTest 发现问题未在本命名批修复。
+- `git diff --check` 通过。原 rename checker 的 exit 1 仍保留；批准表与本批工作树起点的独立完整重放是本次等价性补证，不改写原工具结果。
+
+独立证据：`build/verification/maintenance-remaining-modules-acceptance/review.json`、`review.py`。原始执行证据位于 `maintenance-remaining-modules-rename/`，未覆盖。GPU、WSL、benchmark、人工 UI 本次均未验证。
+
+全仓命名仍未宣布完成；下一步只针对 coverage 中尚未审完的内部 helper、UI token 家族及实验/工具剩余命名集中查漏，不再重做已验收的三批，不扩展结构与功能整改。
+
+## 最终命名查漏交付复核：需补齐（2026-09-09）
+
+当前 92 行（90 待裁定、2 KEEP）作为部分审计结果保留，**不作为最终查漏完成，不授权执行替换**。执行者明确保留 unfinished 是正确记录，但没有满足上一轮“补审内部 helper”的交付范围。本次独立静态复核仍可完整重放先前 492 个源码/架构正文文件，未发现本轮审计擅改源码；未重跑构建或测试。
+
+`UiInputCaptureState → WantCapture` 及两个访问器的 WantCapture 提案不批准：类型表达鼠标/键盘/文字输入的三个请求状态，不是一个布尔判断。所举 editor_render_path.cpp 调用使用 auto 接后端结果，再构造 editor::InputCaptureState；这不是“同翻译单元存在两个同名类型必然冲突”的证据。按实际限定名调用判断，不能为了躲避假冲突造含糊名字。三行保持待裁定，并记入 review_note，最终映射尚未生成。
+
+下一步补齐同一份审计，不另起批次或计划：
+
+- application 匿名 helper；UI 匿名 cpp helper；editor-app pane/workspace/project_manager 实现中的内部函数。
+- rendering 仍列出的约 47 个 helper 文件；resource 剩余 cook helper；scene transform helper；ECS 模板/ECB 与 jobs pimpl。
+- 项目自有 Python 工具也要核实命名，但 CLI 参数、配置键、文件名与对外函数合同分别识别；不得把“不是产品 API”当作自动免审。数学标准原语不强行改名，但说明已检查的范围，不能混写“未审”和“应保留”。
+
+复用已读的公开接口和 92 行，不重复扫描已验收映射。按文件/完整接口审实际职责和调用；合理名称无需逐符号堆 KEEP，文件覆盖必须明确已读、候选或有证据保留。scanner 只补漏，不用扫描次数替代阅读。新增建议仍追加 repository.tsv，修正建议保留 proposed_new 原提案，coverage 列出真实剩余范围。
+
+全部补齐后一次交 Codex 集中裁定；若未读完，就报告部分完成和具体剩余文件，不称“最后一轮已完成”。当前不改源码、不构建、不测试、不提交、不推送，不展开结构/算法/内存整改。候选执行合并在后续同一轮验证，避免再改一小组就重建。
+
+## 当前执行单：最终候选集中裁定（2026-09-09）
+
+本节取代上一节“补齐后待裁定”。补审交付作为本轮命名审计接受；不再要求无差别重读方法体。131 行集中裁定为 **124 项批准、7 项保留**，不等于全仓每行都已审完。coverage 已明确的 simd_math.cpp、部分超大成员实现、烘焙数学与工具测试夹具仍是未逐行审阅范围，不伪装为完成，也不以此反复重开相同接口审计。
+
+### 唯一执行输入与裁定
+
+[approved-final-naming.tsv](naming/approved-final-naming.tsv) 是带作用域的正式表；[final-naming-token-map.tsv](naming/final-naming-token-map.tsv) 只是普通 token 辅助表，**不能绕过正式表的 owner/文件范围全仓替换**。原 proposed_new 保留提案历史，执行 new。
+
+- WantCapture 已撤回。类型改为 imgui_backend::InputCaptureState；两个 InputCaptureState() 访问器保留。类型与成员同名的 lookup 遮蔽允许补完整 namespace，不改方法、不加 alias。
+- UsesDynamicValue：初提 UsesOwnedStringValue，经读取 std::string* value 确认由调用者持有，最终 UsesStringValue；不能凭名字制造所有权。IdleAll 最终 IsUnfiltered；WithoutTopResizeBorder 最终 ExcludeTopResizeBorder。
+- KEEP UiTextureHandle、UiDrawContext、两个访问器、ValidateImpl、ReadLegacyMaterialForMigration、SolvePresentationGeometry，共 7 项。迁移函数确实只服务旧格式，Legacy 是兼容范围；ReadDmatFormat1And2Bytes 与 SolveAcceptedWorkspaceGeometry 把版本/参数细节堆进名字，没有更清楚，均不执行。
+- DMAT 常量按真实文件版本号 1/2 命名；值不变。Texture/Environment 的 kVersionV0/kVersionV1 实为各 cpp 内 namespace 常量，并非类成员，已经更正正式表；各自仅在声明所在 cpp 改为 kFormatVersion1。
+- BaseColor 与既有 MaterialTextureSlot 对齐；ManifestDependencyUsage::Albedo 仅改该 enum 的引用，不能全局替换 Albedo。MaterialTextureSlots::albedoMap 仅改该字段及经类型确认的引用，不能碰其他同名变量、字符串或 shader。
+- UI token、Catalog/session/trash、application/editor helper 与三个 labs 的其余批准项按表成组迁移。
+
+### 范围与证明
+
+当前工作树包含已验收未提交的 193+44+53 项，完整保留。新建本批 before/hash，原始证据放 build/verification/maintenance-final-naming-rename/；预查 source-hashes.json 在 maintenance-final-naming-review/，含宽松 token 命中，实际文件以作用域核实为准。
+
+字符串、TEST 名、文件名、namespace、参数/数值/布局/错误链和行为冻结。唯一字段名改动是正式表列出的 MaterialTextureSlots::albedoMap。特别冻结 albedo_texture/albedo、TOML scale 与比例值、Settings::uiScale、duct.font:、FontRole::Ui、DMSH/DMAT/DTEX/DENV 字节版本、assets.json、trash/journal 路径与 JSON 键。不得同步改 shader 或重新生成 golden。
+
+文件内匿名 helper 和 static 常量仅在正式声明文件迁移；公开类型与成员追踪实际调用方。两项 Python 私有函数只改定义及实际引用，不改 CLI、规则诊断或字符串匹配表。C++ 使用注释感知 lexer；Python 使用 tokenize 保护字符串与缩进，不能套用 C++ lexer。
+
+静态证明必须从新 before 按 **作用域 token 映射 + 逐位置字段/enum 引用 + 必要限定名** 完整重放全部改动，逐字符一致，仅规范化换行。单列每条作用域规则及实际命中数。检查冻结区和有效旧引用；原 rename checker 按辅助表运行，如遇脏树/保护区/限定名/作用域差异记录真实 exit 1 并逐项补证，不能 --allow 整批。当前架构正文仅同步有效名称，历史证据与前三批映射不动。
+
+### 一次验证，固定边界
+
+[final-naming-verification.tsv](naming/final-naming-verification.tsv)：**46 个构建目标，39 个具名测试**。34 个来自实际改名 token 测试源与 CMake 接线，5 个补充 header/资源格式 owner。Editor/Runtime/两个工具和三个 labs 只构建。
+
+当前 canonical tree DUCT_BUILD_LABS=OFF。为本批三个已批准 lab 类型迁移，明确允许在同一 debug-msvc-vcpkg-ninja preset 将该选项改为 ON 一次；不创建新树，不清 cache，不构建所有 labs。配置后核实 rendering_lab、multi_window_lab、native_chrome_lab 三个真实目标，再直接 Ninja -n 预览 TSV 全部目标。整批改完后 watchdog 一次增量构建全部 46 目标，预算 35 分钟。完成将 DUCT_BUILD_LABS 恢复原 OFF，仅配置不再重建，记录前后选项和退出码；若原值已被他人改动则保留真实开工值。
+
+39 个测试按 TSV test_dir 逐目标 ^name(::|$) 发现和运行，每项非零，测试合计预算 10 分钟。若 PRE_TEST discovery 牵连或超时，按维护规则使用同一 runtime-path 启动器列出并运行同一二进制，分别报告 CTest 失败与直接测试结果，不写成全部 CTest 成功。
+
+两项 Python 改名另跑 python -m pytest tools/tests/test_check_ui_architecture_boundaries.py -q；运行该 checker 的现有默认入口并记录结果，不跑整个 tools 测试集。最后 diff check、naming advisory、完整重放与冻结区比对。架构仅正文同步不做 archmap 生成。
+
+不跑全量构建/CTest、GPU、WSL、benchmark、人工 UI。失败只处理本批映射/限定名，补跑受影响目标；其他行为或数据合同问题停止对应项报告，不擅改。不能每个家族改完就构建。前三批旧证据不能替代本批验证。
+
+完成更新本批行为事实及状态为已执行待复核，交 Codex 验收，**不提交、不推送、不展开结构整改**。报告改动数、作用域例外、日志路径、各命令退出码和发现/通过/失败/skip；原始大日志不入仓库。
+
+### 执行结果（待 Codex 验收，未提交）
+
+工作树快照含已验收未提交的 193+44+53 项，本批 before 不是 HEAD。HEAD `79361bd030d33d2e6cd1a0f57c7377733a46bcbc`。正式表 `approved-final-naming.tsv` 124 行，sha256 `0e1ba85aaaeea0d697c3c8affe174b8fa286aaa81d52003f6be0ebde14b92222`。辅助 token-map sha256 `0237f9ec222ccd52424f5af79a2d961077a229a20c9e8a866b73c02bf4df7a10`，未做无作用域全仓替换。证据：`build/verification/maintenance-final-naming-rename/`。7 项 KEEP 未改名。
+
+- 作用域写入 323 文件；重放 323/0。范围内有效旧标识符 0。冻结字符串/TEST 头 mismatch 0（19 个文件保留旧字面量）。
+- 作用域例外：87 个全局 C++ token；匿名/文件内常量仅声明文件；两项 Python 私有函数只改 NAME；`MaterialTextureSlots::albedoMap` 与 `ManifestDependencyUsage::Albedo` 限定引用；架构仅正文。必要限定名见 `qualifications.tsv`（含删除 `kMaxFileBytes` 匿名别名）。生成器 C++ 发射名见 `generator-emit-scope.json`（未重生 PNG/golden）。
+- `check_rename_only_diff.py --map docs/plans/naming/final-naming-token-map.tsv --base HEAD` exit 1，532 unexplained；未 `--allow`。补证 `rename-checker-supplement.json`。`git diff --check` exit 0。naming advisory exit 0（516 candidates，未改 baseline）。
+- Labs 开工 `DUCT_BUILD_LABS=OFF`；配置 ON 一次 exit 0（`20260909-043051`）；Ninja `-n` 46 目标 384 步 exit 0。增量构建：限定名修复后 44/46 目标链接成功（`20260909-044726` 编译，`20260909-045200` `-j1` 重链 watchdog exit 0）。`native_chrome_lab` / `multi_window_lab` 为开工前已有的 `BuildGraphiteFontAssets` 三参 arity，未改 lab 接线。恢复 OFF 仅配置 exit 0（`20260909-050101`）；当前 cache `DUCT_BUILD_LABS:BOOL=OFF`。
+- 39 个 CTest 过滤器均非零：发现 1240，通过 1240，失败 0，skip 0，整体 exit 0（`20260909-050223`，约 1:29）。产品/工具/labs 只构建。
+- Python：`pytest tools/tests/test_check_ui_architecture_boundaries.py -q` 56 passed exit 0。checker 默认入口 exit 1，记录 82 条（含 `.pytest-managed` 与既有产品规则命中）；不是本批两个私有函数 NAME 残留。未跑全套 tools pytest。
+- 附带：曾用过宽的 `duct_test_*.exe` 删除，本清单外测试二进制需自行重链；未全量重建。
+- `repository.tsv` 本批 124 行现为 `已执行待复核`；7 项 KEEP 仍为 `保留`。coverage 未标全审完。未提交、未推送。
+
+## 124 项 Codex 复核：改名核对通过，整批尚未收口（2026-09-09）
+
+本次独立重放 323 个变更文件全部一致；检查了裁定时 hash，5 个宽松 token 命中但未保存 before 的文件当前 hash 仍与裁定时一致。四批合计 739 个源码/架构正文变更文件与声明范围相符，无额外路径。39 个 CTest 原始 discover/run 日志核实 1240 passed；本批 C++ 文件没有晚于最终成功重链日志的写入。没有重跑引擎构建/CTest，没有提交。
+
+额外变更已逐项判断：
+
+- 生成器与其测试中的 IconManifestEntry/IconPixelRect/IconManifestDesc 是发射的 C++ 标识符，随正式类型迁移有必要；本次明确接受这 3 个名称的精确字符串例外，不扩大到其他字符串。Codex 补跑 tools/tests/test_ui_icon_atlas.py：28 passed，1.53 秒。该测试包含 fixture 的生成和 check，不冒充生产 atlas --check。
+- 删除 project_asset_write_session.cpp 内匿名 kMaxFileBytes 别名，使使用点直接绑定同值的 namespace 常量，代码等价，可以保留。但它是额外的别名消除，不能称为纯限定名替换。qualifications.tsv 把多行 before 裸写入 TSV，csv.DictReader 无法正确读取 count；且记录多删除一个空行，与实际 diff 不符。必须改为合法带引号 TSV 或单独结构化 JSON，保留真实一行删除。
+- Python checker 两个私有函数的定义/引用迁移之外，检查逻辑不变；默认入口实际 exit 1 的 82 条记录保留，不写成工具闸通过。
+
+独立证据：build/verification/maintenance-final-naming-acceptance/review.json、review.py。执行者原始证据不覆盖。
+
+### 必须明确的未闭合项
+
+1. native_chrome_lab / multi_window_lab 未编译通过，44/46 不能写为整批构建通过。before 中 BuildGraphiteFontAssets 声明已经是 VFS/userScale/framebufferScale 三参，而两 lab 仍传 VFS/displayScale 两参，确认为继承的调用脱节，非本次改名引入。当前保留失败，不通过修改 golden 或关闭 lab 消除记录。
+2. 过宽删除 duct_test_*.exe 超出本批目标范围。不能把“清单外需自行重链”作为交付责任转给用户。先从命令记录和当前文件列出删除范围、已恢复目标、仍缺失目标、无法确认开工存在与否的部分；没有开工 inventory 不得断言所有缺失都是本次删除。先做只读盘点，不为掩盖影响自动全量重建。
+3. 修正上述作用域例外记录，明确 generator 发射字符串例外；不能继续声称所有字符串完全未变。
+
+当前本批仍为已执行待复核，不标整批已验收。后续只处理上述收尾，不启动新命名审计，不重跑已核实的 39 个测试与 44 个目标，不清缓存或再按通配符删除输出。
+
+## Codex 接手收尾结果（2026-09-09）
+
+**124 项源码命名验收收口，未提交；误删构建产物恢复仍单独待处理。** 本节取代前文两个 lab 未编过及作用域记录待修正的当前状态，历史失败保留。
+
+- 两个 lab 的 BuildGraphiteFontAssets 调用补齐 userScale=1.0F，原有 displayScale 作为 framebufferScale。没有改库接口、字体尺寸合同或产品 UI。同一 canonical tree 启用 labs 后，仅 native_chrome_lab/multi_window_lab 构建 6 步通过；恢复 DUCT_BUILD_LABS=OFF。日志 20260909-104610，退出 0。DLL 拷贝脚本对 HvsiFileTrust.dll/PdmUtilities.dll 发出未解析依赖警告，未人工启动 lab，不宣称运行/视觉验收。
+- qualifications.tsv 修为可由 csv.DictReader 正确读取的 13 条记录；别名删除只删一行，不包含不存在的额外空行。原坏记录备份保存。生成器三个 C++ 发射标识符字符串例外正式接受；上轮补跑生成器测试 28 passed，本轮生产资源 --check 退出 0，没有改写 PNG。
+- 独立重放再次核对全部 323 文件，并精确允许上述两个字体调用修正，0 差异。39 个 CTest/1240 passed 复用原始日志，未重跑；两个 lab 的6步构建是唯一新增 C++ 构建。
+- UI architecture checker 的 before/after 代码在同一当前树执行，均 exit 1 且输出完全一致；当前 82 项规则失败不能写绿，也没有证据归因于这次两个函数改名。记录 ui-checker-comparison.json。
+
+### 构建产物恢复账
+
+读取执行者大范围删除命令及 Ninja 历史链接记录：370 个历史测试 exe 路径中 39 个当前存在、331 个缺失；排除 26 个已不在当前构建图的历史路径，并核对 alias 实际输出后，**305 个当前有效且曾链接的测试目标缺失**。没有删除前 inventory，不能逐文件证明都在删除当时存在，也不能把 26 个旧目标当作必须恢复。
+
+恢复清单为 build/verification/maintenance-final-closeout/missing-current-targets.txt；完整事实是 test-binary-inventory.json。仅 dry-run：485 步，179 次编译、305 次链接及一个生成检查，不是只需重链几份 exe。尚未执行恢复，未删除任何产物。
+
+已向用户提供“按需恢复 / 现在全部恢复”选择；未收到全量恢复决定前不启动这轮大构建。按需方式由后续执行 agent 在使用清单中的测试前先增量构建对应具名 target，恢复后更新清单；不能直接运行缺失程序或要求用户自己修复。不以源码验收收口宣称构建目录已完整恢复。
+
+证据统一位于 build/verification/maintenance-final-closeout/。未 commit/push，未跑全仓、GPU、WSL 或人工 UI。剩余全仓未逐行命名审阅范围仍以 coverage 为准，不能把本批验收变成全仓质量保证。
+
+## 提交与全仓剩余范围（2026-09-09，当前入口）
+
+用户已授权整理工作区并提交。最近四批 414 项命名及必要生成器同步已提交 `61089fd8`；两个 lab 的独立字体调用修复已提交 `86928c5b`。此前验收记录中的“未提交”是当时事实，不再代表当前状态。复用已核对的构建、测试与独立重放证据，本次提交没有触发构建或测试。
+
+三个散落临时文件（.cursor/tmp_all_old_names.txt、.cursor/tmp_editor_skip_names.txt、docs/plans/naming/_leakcheck_filter.txt）已移动到忽略的 build/verification/maintenance-final-closeout/loose-audit-files/，原始内容保留。大日志继续留 build/verification/，没有清理源码、运行 reset/clean 或删除证据。另一会话的 codebase-renovation-plan.md 为讨论记录，单独保存提交，不执行其中结构/Result/规则改造。
+
+### 剩余命名审查，不再用“少量”概括
+
+完整、逐文件清单：[remaining-review-files.tsv](naming/remaining-review-files.tsv)。每行含 path、group、证据类别、要看的范围与状态。它不是新一批批准改名表。
+
+| 类别 | 文件数 | 范围与证据 |
+|---|---:|---|
+| SIMD 实现 | 1 | engine/core/math/simd_math.cpp；公开头已读，实现未逐行 |
+| UI surface 实现 | 41 | engine/ui/editor_surfaces/ 的全部当前 cpp；原记录只说部分超大成员未读，没有指出文件，因此保守列全，允许凭已有证据排除，不谎称41份全部未读 |
+| Editor 成员实现 | 12 | product_surface、project_assets、render_path、product_ui_host、bootstrap、domain_session 六个 cpp，加 product/projection 六个 cpp；已审匿名 helper 不重做 |
+| Rendering 成员实现 | 9 | 两个 overlays、post_chain、tonemap_pass、shader_library、render_scene_source、forward_geometry_pass、indexed_object_mask_pass、hdri_sky_pass；审尚未深入的成员命名 |
+| 工具主体 | 3 | run_gpu_rendering_gate.py、build_editor_icon_atlas.py、generate_ductenv_from_hdr.py；看剩余实现命名，冻结算法与外部键 |
+| tools/tests 夹具 | 14 | 全部当前 Python fixture/helper，原报告明确未逐条审阅 |
+| C++ 测试独立命名审阅证据缺口 | 463 | tests/ 当前项目自有 h/cpp/hpp；此前主要是产品改名消费者/测试执行证据，没有逐文件独立命名审阅台账，不等于已确认463份有坏名字 |
+| 其他工具测试证据缺口 | 7 | tools/archmap/tests 与 tools/build_test/tests 当前 Python 文件；原覆盖说明未明确这些夹具的审阅情况 |
+
+合计 **80 个已知遗漏或保守展开文件 + 470 个独立审阅证据待核实文件 = 550 行**，路径均来自当前 git 跟踪文件。不能把前六类与后两类混写为“550 个命名缺陷”，也不能把已知改名414项完成写为全仓审完。确有已有文件级审阅证据时，先补证据、减少待审，不重复劳动。
+
+其余模块的公开接口/匿名 helper 依据执行者现有覆盖记录视为已检查；这不是完整逐行审计证明。下一轮仅补清单中的命名审阅，保持 TEST 名与外部合同冻结；只读审阅不构建。先交完整结果，再集中裁定映射和必要验证，不因发现几条候选就单独构建。
+
+### 与命名分开的环境欠账
+
+305 个当前测试 exe 缺失及恢复清单仍在 maintenance-final-closeout/；恢复预览 485 步（179 编译、305 链接、1 生成检查）。本轮没有授权额外大构建，暂未全量恢复。后续跑哪些测试，执行 agent 必须先构建其具名 target，不将缺失 exe 当通过，也不要求用户手工修复。该项与源码提交/命名审阅状态分别记录。

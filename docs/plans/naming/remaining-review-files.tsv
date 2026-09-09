@@ -1,0 +1,551 @@
+path	group	evidence	review_scope	status
+editor-app/app/bootstrap/editor_bootstrap.cpp	Editor 成员实现	明确未完成	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+editor-app/app/product/editor_domain_session.cpp	Editor 成员实现	明确未完成	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+editor-app/app/product/editor_product_surface.cpp	Editor 成员实现	明确未完成	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+editor-app/app/product/editor_project_assets.cpp	Editor 成员实现	明确未完成	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+editor-app/app/product/projection/editor_asset_browser_projector.cpp	Editor 成员实现	明确未完成	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+editor-app/app/product/projection/editor_hierarchy_projector.cpp	Editor 成员实现	明确未完成	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+editor-app/app/product/projection/editor_inspector_projector.cpp	Editor 成员实现	明确未完成	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+editor-app/app/product/projection/editor_output_log_projector.cpp	Editor 成员实现	明确未完成	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+editor-app/app/product/projection/editor_scene_controls_projector.cpp	Editor 成员实现	明确未完成	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+editor-app/app/product/projection/editor_scene_projector.cpp	Editor 成员实现	明确未完成	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+editor-app/app/render/editor_product_ui_host.cpp	Editor 成员实现	明确未完成	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+editor-app/app/render/editor_render_path.cpp	Editor 成员实现	明确未完成	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/core/math/simd_math.cpp	SIMD 实现	明确未完成	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/rendering/overlays/analytic_grid_overlay.cpp	Rendering 成员实现	明确未完成	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/rendering/overlays/editor_selection_outline.cpp	Rendering 成员实现	明确未完成	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/rendering/pipelines/forward/forward_geometry_pass.cpp	Rendering 成员实现	明确未完成	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/rendering/pipelines/forward/hdri_sky_pass.cpp	Rendering 成员实现	明确未完成	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/rendering/pipelines/forward/indexed_object_mask_pass.cpp	Rendering 成员实现	明确未完成	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/rendering/postprocess/post_chain.cpp	Rendering 成员实现	明确未完成	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/rendering/postprocess/tonemap_pass.cpp	Rendering 成员实现	明确未完成	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/rendering/scene_renderer/render_scene_source.cpp	Rendering 成员实现	明确未完成	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/rendering/shader_system/shader_library.cpp	Rendering 成员实现	明确未完成	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/editor_animation_workspace_surface.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/editor_asset_browser_model.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/editor_asset_browser_surface.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/editor_console_surface.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/editor_context_toolbar_surface.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/editor_global_toolbar_surface.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/editor_inspector_surface.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/editor_material_workspace_surface.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/editor_output_log_surface.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/editor_profiler_workspace_surface.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/editor_scene_context_deck_surface.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/editor_scene_hierarchy_surface.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/editor_scene_viewport_pane_surface.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/editor_scene_viewport_surface.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/editor_status_bar_surface.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/editor_surface_availability.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/editor_toolbox_surface.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/editor_work_tray_layout.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/editor_workspace_empty_surface.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/editor_workspace_host_surface.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/project_list_projection_internal.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/project_manager_responsive.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/project_manager_surface.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/project_manager_surface_actions_internal.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/project_manager_surface_confirmation.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/project_manager_surface_controls.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/project_manager_surface_controls_projects.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/project_manager_surface_controls_shell.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/project_manager_surface_controls_templates.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/project_manager_surface_feedback.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/project_manager_surface_layout.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/project_manager_surface_model.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/project_manager_surface_new_project.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/project_manager_surface_projects.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/project_manager_surface_runtime.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/project_manager_surface_save_template.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/project_manager_surface_settings.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/project_manager_surface_shared.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/project_manager_surface_shell.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/project_manager_surface_style.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+engine/ui/editor_surfaces/project_manager_surface_templates.cpp	UI surface 实现	保守展开：原记录未给出具体超大文件	成员函数中的命名及局部变量；复用已审公开接口和匿名 helper	待审或补证据
+tests/benchmark/core/config/bench_cvar_snapshot.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/benchmark/core/error/bench_result.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/benchmark/core/hash/bench_string_id.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/benchmark/core/identity/bench_generational_pool.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/benchmark/core/io/bench_vfs.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/benchmark/core/log/bench_log.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/benchmark/core/memory/bench_allocator.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/benchmark/core/memory/bench_allocator_adapter.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/benchmark/core/memory/bench_scratch_allocator.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/benchmark/core/reflection/bench_reflection_metadata.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/benchmark/core/time/bench_time.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/benchmark/math/bench_bvh.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/benchmark/math/bench_culling.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/benchmark/math/bench_mat4.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/benchmark/math/bench_noise.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/benchmark/math/bench_simd.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/benchmark/math/bench_utils.h	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/benchmark/math/bench_vec3.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/benchmark/rendering/allocation_probe.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/benchmark/rendering/allocation_probe.h	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/benchmark/rendering/bench_scene_capture.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/benchmark/serialization/bench_serialization_reflection_marshal.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/compile/result_macros/result_macros_compile.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/compile/ui_public_consumers/editor_framework_public_consumer.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/compile/ui_public_consumers/editor_surfaces_public_consumer.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/compile/ui_public_consumers/editor_widgets_public_consumer.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/integration/application/test_application_backend_selection_gpu.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/integration/application/test_application_startup_handoff_gpu.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/integration/asset_to_frame/test_asset_to_frame_e2e.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/integration/editor/test_editor_scene_binding.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/integration/editor/test_editor_startup_native_product.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/integration/editor/test_scene_save_load_roundtrip.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/integration/rendering/test_d3d12_clear.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/integration/rendering/test_d3d12_descriptor_device_config.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/integration/rendering/test_d3d12_frame_graph_barriers.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/integration/rendering/test_d3d12_ray_tracing_unsupported_or_smoke.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/integration/rendering/test_d3d12_resource_draw_integration.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/integration/rendering/test_forward_transparency.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/integration/rendering/test_gpu_mesh_upload.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/integration/rendering/test_gpu_real_model_e2e.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/integration/rendering/test_imgui_backend_gpu.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/integration/rendering/test_rhi_hidden_multi_target_presentation.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/integration/rendering/test_scene_renderer.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/integration/rendering/test_scene_renderer_e2e.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/integration/rendering/test_textured_material_draw.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/integration/rendering/test_textured_quad.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/integration/rendering/test_triangle_frame_graph.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/integration/rendering/test_vulkan_clear.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/integration/rendering/test_vulkan_cube_texture.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/integration/rendering/test_vulkan_rendering_golden.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/integration/rendering/test_vulkan_texture_readback.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/integration/replication/test_replication_e2e.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/integration/tools/test_asset_importer_cli.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/integration/tools/test_importer_manifest.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/integration/tools/test_importer_textured_material.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/integration/tools/test_manifest_e2e_load.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/integration/tools/test_mesh_import_assimp.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/shared/importer_project.h	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/shared/rendering/gpu_failure_evidence.h	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/shared/rendering/gpu_test_helpers.h	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/shared/rendering/mock_rhi_device.h	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/shared/rendering/presentation_clear_frame.h	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/shared/rendering/preview_sample_scene.h	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/shared/rendering/recording_command_list.h	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/shared/rendering/required_validation_diagnostics_guard.h	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/shared/rendering/scene_extract_test_support.h	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/shared/scene/transform_dirty_test_helpers.h	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/shared/temp_dir.h	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/support/ui_layout_scale_test_support.h	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/application/test_application_render_path_lifecycle.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/application/test_application_resource_root.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/application/test_engine_builtin_resources.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/application/test_event_routing.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/application/test_render_path_factory.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/application/test_rendering_backend_selection.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/application/test_startup_handoff.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/application/test_startup_transaction.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/application/test_window_resize_coalescer.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/camera/test_camera_reflection.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/camera/test_camera_system.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/core/test_allocator.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/core/test_allocator_overflow.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/core/test_allocator_report.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/core/test_assert.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/core/test_asset_id.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/core/test_atomic_directory.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/core/test_cvar_simple.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/core/test_cvar_snapshot.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/core/test_engine_config.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/core/test_entity_handle.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/core/test_generational_pool.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/core/test_log.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/core/test_log_failure_model.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/core/test_memory_allocator_adapter.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/core/test_path_codec.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/core/test_profiler.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/core/test_project_config.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/core/test_project_id.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/core/test_reflection_property_access.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/core/test_result.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/core/test_scratch_allocator.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/core/test_sha256.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/core/test_simulation_step.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/core/test_smoke.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/core/test_string_id.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/core/test_time.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/core/test_type_registry.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/core/test_vfs.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/core/test_vfs_read_errors.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/dgui/dgui_dock_test_support.h	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/dgui/dgui_test_frame.h	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/dgui/test_dgui_auxiliary_host_window.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/dgui/test_dgui_color.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/dgui/test_dgui_dock_runtime_host_isolation.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/dgui/test_dgui_dock_runtime_lifecycle.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/dgui/test_dgui_dock_runtime_native_interaction.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/dgui/test_dgui_dock_runtime_topology.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/dgui/test_dgui_dock_topology.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/dgui/test_dgui_draw_contracts.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/dgui/test_dgui_frame_stats.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/dgui/test_dgui_gizmo.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/dgui/test_dgui_layout.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/dgui/test_dgui_platform_viewport.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/dgui/test_dgui_scoped_dock_layout.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/dgui/test_dgui_style.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/dgui/test_dgui_widgets.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/ecs/test_component_editor_registry.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/ecs/test_component_inspector_registry.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/ecs/test_component_snapshot.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/ecs/test_component_traits.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/ecs/test_ecb.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/ecs/test_ecs_serialization.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/ecs/test_scheduler.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/ecs/test_scheduler_type_id.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/ecs/test_simulation_domain.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/ecs/test_system.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/ecs/test_world.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/editor_box_resource_test_support.h	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/editor_workspace_test_fixture.h	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_asset_browser_folder_edit.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_asset_browser_projector.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_bootstrap.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_box_placement.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_chrome_controller.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_delete_integration.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_dirty_document_dialog.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_gizmo_interaction.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_input_ownership.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_inspector_interaction.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_interactive_resize_controller.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_output_log_store.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_pane_registry.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_product_projection.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_product_style_sheet.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_product_ui_host.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_project_assets.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_project_paths.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_project_session.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_run_outcome.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_scene_document.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_scene_document_controller.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_scene_document_source.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_scene_edit_ownership.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_scene_editing_closure_contracts.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_scene_file_io.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_scene_pane_providers.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_scene_panel_integration.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_scene_viewport_integration.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_scene_workspace_layout_defaults.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_scene_workspace_policy.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_startup_gates.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_startup_session.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_startup_visual_spec.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_utility_pane_integration.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_viewport_camera.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_viewport_input_router.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_viewport_picker.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_workspace_accepted_state.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_workspace_codec.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_workspace_composition.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_workspace_geometry.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_workspace_layout_ops.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_workspace_product_path.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_workspace_session.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_editor_workspace_state.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_project_manager.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_project_manager_dialogs.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_project_manager_finalized_action_queue.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_project_manager_mock_catalog.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_project_manager_mock_intent_handler.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_project_manager_preview_scenarios.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_project_manager_product_content.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_project_manager_product_session.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_app/test_project_manager_surface_route.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_documents/test_create_entity_command.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_documents/test_create_mesh_entity_command.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_documents/test_delete_entity_command.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_documents/test_reparent_entity_command.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_documents/test_scene_document.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_documents/test_set_trivial_reflected_property_command.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_framework/test_edit_context.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_framework/test_editor_command_registry.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_framework/test_editor_command_stack.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_framework/test_editor_document_registry.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_framework/test_editor_input_system.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_framework/test_editor_reflection_context.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_framework/test_editor_viewport.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_framework/test_reflected_property_writeback.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_framework/test_viewport_nav_integration.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_input_chord/test_editor_input_chord.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_project/test_editor_project.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_project/test_project_index.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_surfaces/test_editor_animation_workspace_surface_contract.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_surfaces/test_editor_asset_browser_model_contract.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_surfaces/test_editor_asset_browser_surface_contract.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_surfaces/test_editor_context_toolbar_contract.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_surfaces/test_editor_global_toolbar_contract.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_surfaces/test_editor_inspector_surface_contract.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_surfaces/test_editor_material_workspace_surface_contract.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_surfaces/test_editor_pane_surface_contracts.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_surfaces/test_editor_profiler_workspace_surface_contract.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_surfaces/test_editor_scene_context_deck_contract.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_surfaces/test_editor_scene_hierarchy_contract.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_surfaces/test_editor_scene_viewport_pane_surface.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_surfaces/test_editor_scene_viewport_surface_contract.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_surfaces/test_editor_status_bar_surface_contract.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_surfaces/test_editor_work_tray_surface_contract.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_surfaces/test_editor_workspace_host_surface.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_surfaces/test_project_manager_surface_controls.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_surfaces/test_project_manager_surface_intent.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_surfaces/test_project_manager_surface_layout.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_surfaces/test_project_manager_surface_model.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_surfaces/test_project_manager_surface_projection.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_surfaces/test_project_manager_surface_style.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_tools/test_editor_tool_manager.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_tools/test_editor_transaction.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_tools/test_set_transform_command.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_tools/test_transform_utils.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_widgets/test_duct_button_compile.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_widgets/test_duct_card.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_widgets/test_duct_checkbox.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_widgets/test_duct_command_menu.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_widgets/test_duct_dialog_button_row.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_widgets/test_duct_dock_empty_state.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_widgets/test_duct_inspector_section_header.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_widgets/test_duct_pane_tab_strip.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_widgets/test_duct_pane_tab_style.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_widgets/test_duct_panel_header.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_widgets/test_duct_raised_surface.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_widgets/test_duct_row.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_widgets/test_duct_scrollbar.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_widgets/test_duct_search_field.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_widgets/test_duct_select.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_widgets/test_duct_structured_modal.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_widgets/test_duct_tab.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_widgets/test_duct_tool_rail.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_widgets/test_duct_tool_window_chrome.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_widgets/test_duct_toolbar_state.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/editor_widgets/test_duct_workspace_tab_strip.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/imgui_backend/test_imgui_font_atlas.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/imgui_backend/test_imgui_platform_input.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/imgui_backend/test_imgui_rhi_renderer.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/imgui_backend/test_imgui_texture_registry.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/imgui_backend/test_imgui_viewport_backend.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/imgui_backend/test_imgui_viewport_callbacks.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/jobs/job_system_test.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/jobs/parallel_for_test.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/jobs/shutdown_test.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_angle.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_bvh.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_color.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_culling.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_curves.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_double2.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_double3.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_double4.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_dual_quat.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_epsilon.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_fast_math.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_frustum.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_geometry.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_geometry_primitives.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_int2.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_int3.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_int4.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_large_world.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_mat3.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_mat4.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_math_elementary.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_math_layout.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_math_properties.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_math_utils.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_noise.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_packing.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_picking.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_projection.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_quat.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_random.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_rect.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_sampling.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_simd.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_spatial_code.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_swizzle.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_transform.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_vec2.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_vec3.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/math/test_vec4.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/networking/test_loopback_transport.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/networking/test_network_ids.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/networking/test_packet_codec.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/platform/test_event_queue.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/platform/test_input_snapshot.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/platform/test_native_dialog.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/platform/test_platform_types.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/platform/test_timer.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/platform/test_window_id.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/platform_sdl3/test_sdl3_display_snapshot.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/platform_sdl3/test_sdl3_event_converter.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/platform_sdl3/test_sdl3_event_wait.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/platform_sdl3/test_sdl3_platform_window_registry.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/platform_sdl3/test_sdl3_pointer_routing.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/platform_sdl3/test_sdl3_relative_pointer.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/platform_sdl3/test_sdl3_resize_event_policy.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/platform_sdl3/test_sdl3_video_driver_policy.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/platform_sdl3/test_sdl3_window_registry.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/platform_sdl3/test_sdl3_window_retirement.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/platform_sdl3/test_sdl3_window_surface_policy.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/render_core/test_render_core.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/render_core/test_render_graph_semantics.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_analytic_grid_overlay.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_culling_system.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_d3d12_adapter.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_d3d12_descriptor_pipeline.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_d3d12_device_lost_debug.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_d3d12_dxc_blob.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_d3d12_forward_shader_contract.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_d3d12_frame_fence.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_d3d12_gpu_allocator.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_d3d12_overlay_shader_contract.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_d3d12_present_status.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_d3d12_resource_draw.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_d3d12_resource_registry.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_d3d12_resource_state.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_d3d12_shader.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_depth_format_selection.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_editor_selection_outline.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_forward_frame_targets.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_forward_frame_uniforms.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_forward_pipeline.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_frame_graph.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_frame_graph_physicalize.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_geometry_asset.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_geometry_golden.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_gpu_failure_evidence.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_gpu_mesh_upload.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_gpu_progress.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_gpu_runtime_targets.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_indexed_object_mask.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_material_contract.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_mock_rhi_texture_copy.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_pipeline_cache.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_postprocess.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_presentation_target_registry.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_presentation_target_retirement.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_render_camera_system.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_render_environment_system.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_render_item_batch.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_render_lighting_system.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_render_residency.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_render_runtime.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_rhi_adapter.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_rhi_backing.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_rhi_bind_groups.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_rhi_device_lost.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_rhi_dispatch.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_rhi_frame_resource.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_rhi_indexed_draw.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_rhi_presentation.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_rhi_resource_desc.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_rhi_shader_pipeline.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_rhi_types.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_scene_renderer.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_scene_renderer_visibility.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_shader_material_capability.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering/test_shader_system.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering_vulkan/test_rhi_blend.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering_vulkan/test_vk_common_format.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering_vulkan/test_vulkan_command_list.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering_vulkan/test_vulkan_copy_service.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering_vulkan/test_vulkan_descriptor_pool_manager.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering_vulkan/test_vulkan_gpu_allocator.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering_vulkan/test_vulkan_physical_device.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering_vulkan/test_vulkan_swapchain_status.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/rendering_vulkan/test_vulkan_validation.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/replication/test_announce.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/replication/test_capture_apply.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/replication/test_replication_id_map.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/replication/test_replication_schema.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/replication/test_replication_system.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/replication/test_replication_value_codec.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/replication/test_replication_wire.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/replication/test_snapshot.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/resource/test_asset_manifest.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/resource/test_asset_manifest_mount.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/resource/test_asset_registry.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/resource/test_ductmesh_load.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/resource/test_environment_resource.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/resource/test_load_plan.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/resource/test_material_golden.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/resource/test_material_resource.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/resource/test_material_resource_format.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/resource/test_mesh_resource.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/resource/test_raw_data_resource.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/resource/test_resource_handle.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/resource/test_resource_load_queue.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/resource/test_resource_load_request.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/resource/test_resource_ref.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/resource/test_resource_ref_resolve.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/resource/test_resource_registry.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/resource/test_texture_resource.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/resource/test_texture_resource_format.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/scene/test_compute_world_transforms.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/scene/test_directional_light_component.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/scene/test_dual_domain_handoff.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/scene/test_environment_component.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/scene/test_mesh_renderer_component.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/scene/test_mesh_renderer_serialization.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/scene/test_scene_components.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/scene/test_scene_hierarchy_order.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/scene/test_scene_serializer.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/scene/test_scene_subtree_snapshot.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/scene/test_scene_unknown_component_store.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/scene/test_scene_world.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/scene/test_transform_dirty.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/scene/test_velocity_component.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/scene/test_velocity_integrator.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/serialization/test_binary_reader.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/serialization/test_binary_writer.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/serialization/test_checksum_and_version.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/serialization/test_enum_reflection.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/serialization/test_persistent_schema_gate.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/serialization/test_reflection_macros.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/serialization/test_schema_evolution.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/serialization/test_type_name_stability.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/startup_presentation/startup_window_fixture_win32.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/startup_presentation/startup_window_fixture_win32.h	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/startup_presentation/startup_window_test_support.h	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/startup_presentation/test_startup_window_animation.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/startup_presentation/test_startup_window_compositor_win32.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/startup_presentation/test_startup_window_layout.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/startup_presentation/test_startup_window_linux.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/startup_presentation/test_startup_window_model.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/startup_presentation/test_startup_window_win32.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/tools/test_asset_database.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/tools/test_asset_manifest_json.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/tools/test_import_manifest_build.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/tools/test_manifest_load_and_mount.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/tools/test_mesh_import_core.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/tools/test_project_asset_catalog.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/tools/test_project_asset_import.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/tools/test_project_asset_write_session.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/ui_runtime/test_ui_runtime.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tests/unit/ui_theme/test_ui_theme.cpp	C++ 测试独立审阅证据缺口	未承诺逐文件审完；已随产品符号迁移	核实 helper/fixture/local names 是否已审；TEST 名冻结，不以跑过测试代替命名审查	待审或补证据
+tools/archmap/tests/test_archmap.py	其他工具测试证据缺口	原覆盖表只笼统列 tools/tests	核实 helper/fixture/local names 的审阅证据；不改测试行为	待审或补证据
+tools/build_test/tests/test_audit_build_graph.py	其他工具测试证据缺口	原覆盖表只笼统列 tools/tests	核实 helper/fixture/local names 的审阅证据；不改测试行为	待审或补证据
+tools/build_test/tests/test_cmake_presets_policy.py	其他工具测试证据缺口	原覆盖表只笼统列 tools/tests	核实 helper/fixture/local names 的审阅证据；不改测试行为	待审或补证据
+tools/build_test/tests/test_cmake_runtime_policy.py	其他工具测试证据缺口	原覆盖表只笼统列 tools/tests	核实 helper/fixture/local names 的审阅证据；不改测试行为	待审或补证据
+tools/build_test/tests/test_profile_build.py	其他工具测试证据缺口	原覆盖表只笼统列 tools/tests	核实 helper/fixture/local names 的审阅证据；不改测试行为	待审或补证据
+tools/build_test/tests/test_report_test_topology.py	其他工具测试证据缺口	原覆盖表只笼统列 tools/tests	核实 helper/fixture/local names 的审阅证据；不改测试行为	待审或补证据
+tools/build_test/tests/test_run_with_watchdog.py	其他工具测试证据缺口	原覆盖表只笼统列 tools/tests	核实 helper/fixture/local names 的审阅证据；不改测试行为	待审或补证据
+tools/ci/run_gpu_rendering_gate.py	工具实现	明确未完成	尚未深入的函数/烘焙实现命名；冻结 CLI、字符串合同、算法	待审或补证据
+tools/generate_ductenv_from_hdr.py	工具实现	明确未完成	尚未深入的函数/烘焙实现命名；冻结 CLI、字符串合同、算法	待审或补证据
+tools/tests/test_check_error_policy.py	工具测试夹具	明确未完成	helper/fixture/local names；不改测试行为或字面量合同	待审或补证据
+tools/tests/test_check_include_boundaries.py	工具测试夹具	明确未完成	helper/fixture/local names；不改测试行为或字面量合同	待审或补证据
+tools/tests/test_check_naming_budget.py	工具测试夹具	明确未完成	helper/fixture/local names；不改测试行为或字面量合同	待审或补证据
+tools/tests/test_check_rename_only_diff.py	工具测试夹具	明确未完成	helper/fixture/local names；不改测试行为或字面量合同	待审或补证据
+tools/tests/test_check_ui_architecture_boundaries.py	工具测试夹具	明确未完成	helper/fixture/local names；不改测试行为或字面量合同	待审或补证据
+tools/tests/test_ci_cmake_configure_retry.py	工具测试夹具	明确未完成	helper/fixture/local names；不改测试行为或字面量合同	待审或补证据
+tools/tests/test_ci_gpu_rendering_gate.py	工具测试夹具	明确未完成	helper/fixture/local names；不改测试行为或字面量合同	待审或补证据
+tools/tests/test_ci_path_classification.py	工具测试夹具	明确未完成	helper/fixture/local names；不改测试行为或字面量合同	待审或补证据
+tools/tests/test_ci_workflow_contract.py	工具测试夹具	明确未完成	helper/fixture/local names；不改测试行为或字面量合同	待审或补证据
+tools/tests/test_editor_startup_assets.py	工具测试夹具	明确未完成	helper/fixture/local names；不改测试行为或字面量合同	待审或补证据
+tools/tests/test_engine_resource_metadata.py	工具测试夹具	明确未完成	helper/fixture/local names；不改测试行为或字面量合同	待审或补证据
+tools/tests/test_generate_brdf_lut.py	工具测试夹具	明确未完成	helper/fixture/local names；不改测试行为或字面量合同	待审或补证据
+tools/tests/test_generate_ductenv_from_hdr.py	工具测试夹具	明确未完成	helper/fixture/local names；不改测试行为或字面量合同	待审或补证据
+tools/tests/test_ui_icon_atlas.py	工具测试夹具	明确未完成	helper/fixture/local names；不改测试行为或字面量合同	待审或补证据
+tools/ui_icon_atlas/build_editor_icon_atlas.py	工具实现	明确未完成	尚未深入的函数/烘焙实现命名；冻结 CLI、字符串合同、算法	待审或补证据
