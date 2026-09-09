@@ -468,15 +468,15 @@ TEST(Physicalize, SecondFrameReusesSlotZeroNewAllocations) {
     auto second = Physicalize(built.compilePlan, built.physPlan, *pool, *device, sink,
                               FrameSlot{0}, CompletedToken(), policy);
     ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
-    auto phys2 = std::move(second).Unwrap();
-    EXPECT_EQ(phys2.newlyAllocatedBackingBlocks, 0u);
-    EXPECT_EQ(phys2.newlyCreatedPlacedResources, 0u);
-    EXPECT_TRUE(phys2.reusedAllFromPool);
+    auto secondPhysicalization = std::move(second).Unwrap();
+    EXPECT_EQ(secondPhysicalization.newlyAllocatedBackingBlocks, 0u);
+    EXPECT_EQ(secondPhysicalization.newlyCreatedPlacedResources, 0u);
+    EXPECT_TRUE(secondPhysicalization.reusedAllFromPool);
     EXPECT_EQ(device->GetAllocateBackingBlockCount(), 1u); // unchanged from frame 1
     EXPECT_EQ(device->GetCreatePlacedTextureCount(), 1u);  // unchanged from frame 1
-    EXPECT_TRUE(phys2.physicalization.textureHandles.contains(built.transient));
-    ASSERT_TRUE(phys2.physicalization.initialStates.contains(built.transient));
-    EXPECT_EQ(phys2.physicalization.initialStates.at(built.transient),
+    EXPECT_TRUE(secondPhysicalization.physicalization.textureHandles.contains(built.transient));
+    ASSERT_TRUE(secondPhysicalization.physicalization.initialStates.contains(built.transient));
+    EXPECT_EQ(secondPhysicalization.physicalization.initialStates.at(built.transient),
               duct::rhi::ResourceState::ColorAttachment);
 
     (void)pool->UnsubscribeFrom(lifecycle);
@@ -868,8 +868,8 @@ TEST(Physicalize, ResizeForcesReallocation) {
     auto third = Physicalize(built2.compilePlan, built2.physPlan, *pool, *device, sink,
                              FrameSlot{0}, CompletedToken(), policy);
     ASSERT_TRUE(third.IsOk()) << third.GetError().Message();
-    auto phys3 = std::move(third).Unwrap();
-    EXPECT_EQ(phys3.newlyAllocatedBackingBlocks, 1u);
+    auto thirdPhysicalization = std::move(third).Unwrap();
+    EXPECT_EQ(thirdPhysicalization.newlyAllocatedBackingBlocks, 1u);
     // Total AllocateBackingBlock calls: frame-1 fresh (1) + frame-2 retry after
     // ReleaseSlotResources (1) = 2. The mismatch path short-circuits before allocation thanks to
     // SlotHoldsIncompatibleKey, so no backing block was wasted on the rejected second attempt.

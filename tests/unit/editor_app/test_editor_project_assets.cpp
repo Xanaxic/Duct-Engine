@@ -342,7 +342,7 @@ TEST_F(EditorProjectAssetsTest, SelectionFollowsSidecarIdentityAfterSourceMove) 
 TEST_F(EditorProjectAssetsTest, DomainSnapshotSurvivesFrameCompletionAndAbort) {
     project.id = core::GenerateProjectIdV4();
     project.defaultScene = "Main.ductscene";
-    test_support::EditorBoxResourceHarness resources;
+    test_support::BoxResourceHarness resources;
     auto mounted = resources.Initialize();
     ASSERT_TRUE(mounted.IsOk()) << mounted.GetError().Message();
     ASSERT_TRUE(resources.vfs.Mount({"/project", project.contentRoot}).IsOk());
@@ -657,7 +657,7 @@ TEST_F(EditorProjectAssetsTest, PlacedMeshUndoRedoSaveAndStartupReopenKeepPersis
         asset_database::LoadSourceMeta(project.contentRoot / "mesh.gltf").Unwrap().assetId;
     assets.Close();
     project.defaultScene = "Main.ductscene";
-    test_support::EditorBoxResourceHarness resources;
+    test_support::BoxResourceHarness resources;
     ASSERT_TRUE(resources.Initialize().IsOk());
     ASSERT_TRUE(resources.vfs.Mount({"/project", project.contentRoot}).IsOk());
     ecs::World world;
@@ -1329,7 +1329,7 @@ TEST_F(EditorProjectAssetsTest, BeginFrameSyncsSceneBindingAfterFolderRename) {
     ASSERT_TRUE(bytes.IsOk());
     const auto scenePath = project.contentRoot / "Scenes/Main.ductscene";
     ASSERT_TRUE(io::WriteBinaryFileAtomic(scenePath, bytes.Unwrap()).IsOk());
-    test_support::EditorBoxResourceHarness resources;
+    test_support::BoxResourceHarness resources;
     auto mounted = resources.Initialize();
     ASSERT_TRUE(mounted.IsOk()) << mounted.GetError().Message();
     ASSERT_TRUE(resources.vfs.Mount({"/project", project.contentRoot}).IsOk());

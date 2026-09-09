@@ -69,7 +69,7 @@ DrawSaveTemplateModal(const DrawContext& context, const dgui::Vec2& origin,
     if (modalScope.IsVisible()) {
         bool nameMissing = false;
         bool nameInvalid = false;
-        auto modalBound = BindDrawContextToCurrentWindow(context);
+        auto modalBound = BindCurrentWindow(context);
         if (modalBound.IsErr()) {
             return Result<void>::Err(std::move(modalBound).TakeError());
         }
@@ -127,7 +127,7 @@ DrawSaveTemplateModal(const DrawContext& context, const dgui::Vec2& origin,
         }
         auto childScope = std::move(childScopeResult).Unwrap();
         if (childScope.IsVisible()) {
-            auto childBound = BindDrawContextToCurrentWindow(modalContext);
+            auto childBound = BindCurrentWindow(modalContext);
             if (childBound.IsErr()) {
                 result = Result<void>::Err(std::move(childBound).TakeError());
             } else {
@@ -138,9 +138,9 @@ DrawSaveTemplateModal(const DrawContext& context, const dgui::Vec2& origin,
                                              childOrigin.y + layout.contentPadding};
                 const dgui::Vec2 rightMin{
                     leftMin.x + layout.leftColumn.width + Scaled(context, 28.0F), leftMin.y};
-                const float leftRight = leftMin.x + layout.leftColumn.width;
-                const float rightRight = rightMin.x + layout.rightColumn.width;
-                const float dividerX = leftRight + Scaled(context, 14.0F);
+                const float leftColumnMaxX = leftMin.x + layout.leftColumn.width;
+                const float rightColumnMaxX = rightMin.x + layout.rightColumn.width;
+                const float dividerX = leftColumnMaxX + Scaled(context, 14.0F);
                 childContext.canvas
                     .AddLine(dgui::Vec2{dividerX, leftMin.y},
                              dgui::Vec2{dividerX, footerMin.y - Scaled(context, 20.0F)},
@@ -151,7 +151,7 @@ DrawSaveTemplateModal(const DrawContext& context, const dgui::Vec2& origin,
                 Text(childContext.canvas, context.fonts.small, leftMin, context.colors.secondary,
                      "Source Project");
                 const dgui::Vec2 sourceMin{leftMin.x, leftMin.y + Scaled(context, 25.0F)};
-                const dgui::Vec2 sourceMax{leftRight, sourceMin.y + Scaled(context, 44.0F)};
+                const dgui::Vec2 sourceMax{leftColumnMaxX, sourceMin.y + Scaled(context, 44.0F)};
                 auto source =
                     DrawSettingsSelect(childContext, "pm_save_template_source", projectNames,
                                        state.saveTemplateSourceProjectIndex, sourceMin, sourceMax);
@@ -165,14 +165,14 @@ DrawSaveTemplateModal(const DrawContext& context, const dgui::Vec2& origin,
                             dgui::Vec2{leftMin.x, sourceMax.y + Scaled(context, 9.0F)},
                             context.colors.muted, selectedProject.path,
                             dgui::Vec2{leftMin.x, sourceMax.y},
-                            dgui::Vec2{leftRight, sourceMax.y + Scaled(context, 28.0F)});
+                            dgui::Vec2{leftColumnMaxX, sourceMax.y + Scaled(context, 28.0F)});
 
                 const float nameLabelY = leftMin.y + Scaled(context, 108.0F);
                 Text(childContext.canvas, context.fonts.small,
                      dgui::Vec2{leftMin.x, nameLabelY}, context.colors.secondary,
                      "Template Name");
                 const dgui::Vec2 nameMin{leftMin.x, nameLabelY + Scaled(context, 25.0F)};
-                const dgui::Vec2 nameMax{leftRight, nameMin.y + Scaled(context, 44.0F)};
+                const dgui::Vec2 nameMax{leftColumnMaxX, nameMin.y + Scaled(context, 44.0F)};
                 auto nameInput =
                     DrawNewProjectInput(childContext, "save_template_name", state.saveTemplateName,
                                         sizeof(state.saveTemplateName), nameMin, nameMax);
@@ -196,7 +196,7 @@ DrawSaveTemplateModal(const DrawContext& context, const dgui::Vec2& origin,
                      "Description");
                 const dgui::Vec2 descriptionMin{leftMin.x,
                                                     descriptionLabelY + Scaled(context, 25.0F)};
-                const dgui::Vec2 descriptionMax{leftRight,
+                const dgui::Vec2 descriptionMax{leftColumnMaxX,
                                                     descriptionMin.y + Scaled(context, 96.0F)};
                 auto descriptionInput = DrawPreviewMultilineInput(
                     childContext, "save_template_description", state.saveTemplateDescription,
@@ -217,31 +217,31 @@ DrawSaveTemplateModal(const DrawContext& context, const dgui::Vec2& origin,
                 recordToggleError(DrawTemplateContentToggle(
                     childContext, "pm.save_template.include_content", "Content",
                     state.saveTemplateIncludeContent, false, dgui::Vec2{rightMin.x, toggleY},
-                    dgui::Vec2{rightRight, toggleY + toggleHeight}));
+                    dgui::Vec2{rightColumnMaxX, toggleY + toggleHeight}));
                 toggleY += toggleHeight;
                 recordToggleError(DrawTemplateContentToggle(
                     childContext, "pm.save_template.include_config", "Config",
                     state.saveTemplateIncludeConfig, false, dgui::Vec2{rightMin.x, toggleY},
-                    dgui::Vec2{rightRight, toggleY + toggleHeight}));
+                    dgui::Vec2{rightColumnMaxX, toggleY + toggleHeight}));
                 toggleY += toggleHeight;
                 recordToggleError(DrawTemplateContentToggle(
                     childContext, "pm.save_template.include_default_scene", "Default Scene",
                     state.saveTemplateIncludeDefaultScene, false,
                     dgui::Vec2{rightMin.x, toggleY},
-                    dgui::Vec2{rightRight, toggleY + toggleHeight}));
+                    dgui::Vec2{rightColumnMaxX, toggleY + toggleHeight}));
                 toggleY += toggleHeight;
                 bool manifestIncluded = true;
                 recordToggleError(DrawTemplateContentToggle(
                     childContext, "pm.save_template.include_project_manifest", "Project Manifest",
                     manifestIncluded, true, dgui::Vec2{rightMin.x, toggleY},
-                    dgui::Vec2{rightRight, toggleY + toggleHeight}));
+                    dgui::Vec2{rightColumnMaxX, toggleY + toggleHeight}));
 
                 const float detailsY = toggleY + toggleHeight + Scaled(context, 24.0F);
                 Text(childContext.canvas, context.fonts.small, dgui::Vec2{rightMin.x, detailsY},
                      context.colors.secondary, "Template Type");
                 const dgui::Vec2 typeSize = TextSize(context.fonts.small, "Custom");
                 Text(childContext.canvas, context.fonts.small,
-                     dgui::Vec2{rightRight - typeSize.x, detailsY}, context.colors.accent,
+                     dgui::Vec2{rightColumnMaxX - typeSize.x, detailsY}, context.colors.accent,
                      "Custom");
                 Text(childContext.canvas, context.fonts.small,
                      dgui::Vec2{rightMin.x, detailsY + Scaled(context, 32.0F)},
@@ -249,7 +249,7 @@ DrawSaveTemplateModal(const DrawContext& context, const dgui::Vec2& origin,
                 const dgui::Vec2 engineSize =
                     TextSize(context.fonts.small, content.summary.customTemplateEngineText);
                 Text(childContext.canvas, context.fonts.small,
-                     dgui::Vec2{rightRight - engineSize.x, detailsY + Scaled(context, 32.0F)},
+                     dgui::Vec2{rightColumnMaxX - engineSize.x, detailsY + Scaled(context, 32.0F)},
                      context.colors.text, content.summary.customTemplateEngineText);
                 auto scrollCursor = SetCanvasCursor(
                     childContext,

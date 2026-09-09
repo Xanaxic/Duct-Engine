@@ -66,13 +66,13 @@ TEST(CVar, MigratedCases) {
 
     {
         auto& registry = CVarRegistry::Instance();
-        size_t initial_count = registry.Count();
+        size_t initialCount = registry.Count();
         {
             CVar<int> cv1("registry.test1", 1, "Test 1");
-            EXPECT_TRUE(registry.Count() == initial_count + 1U);
+            EXPECT_TRUE(registry.Count() == initialCount + 1U);
             EXPECT_TRUE(registry.Get("registry.test1").IsOk());
         }
-        EXPECT_TRUE(registry.Count() == initial_count);
+        EXPECT_TRUE(registry.Count() == initialCount);
         EXPECT_TRUE(registry.Get("registry.test1").IsErr());
     }
 

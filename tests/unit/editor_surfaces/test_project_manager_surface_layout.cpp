@@ -278,7 +278,7 @@ TEST(ProjectManagerSurfaceLayout, RejectsConfirmationModalCanvasBelowProductMini
 }
 
 TEST(ProjectManagerSurfaceLayout, CentersStartupErrorModalAtCompactSize) {
-    auto result = duct::editor::ResolveProjectManagerStartupErrorModalLayout(1360.0F, 916.0F);
+    auto result = duct::editor::ResolveProjectManagerFeedbackModalLayout(1360.0F, 916.0F);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto layout = result.Unwrap();
@@ -300,7 +300,7 @@ TEST(ProjectManagerSurfaceLayout, CentersStartupErrorModalAtCompactSize) {
 }
 
 TEST(ProjectManagerSurfaceLayout, KeepsStartupErrorModalInsideMinimumCanvas) {
-    auto result = duct::editor::ResolveProjectManagerStartupErrorModalLayout(760.0F, 560.0F);
+    auto result = duct::editor::ResolveProjectManagerFeedbackModalLayout(760.0F, 560.0F);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto layout = result.Unwrap();
@@ -316,7 +316,7 @@ TEST(ProjectManagerSurfaceLayout, KeepsStartupErrorModalInsideMinimumCanvas) {
 }
 
 TEST(ProjectManagerSurfaceLayout, RejectsStartupErrorModalCanvasBelowProductMinimum) {
-    auto result = duct::editor::ResolveProjectManagerStartupErrorModalLayout(759.0F, 560.0F);
+    auto result = duct::editor::ResolveProjectManagerFeedbackModalLayout(759.0F, 560.0F);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);

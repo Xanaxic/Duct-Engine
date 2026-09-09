@@ -211,8 +211,8 @@ TEST(World, OutOfRangeHandleDoesNotAliasLiveEntity) {
 // Test 13: Singleton set and get
 TEST(World, Singleton) {
     World w;
-    auto& config = w.SetSingleton<Health>(200);
-    ASSERT_TRUE(config.hp == 200);
+    auto& health = w.SetSingleton<Health>(200);
+    ASSERT_TRUE(health.hp == 200);
 
     auto getRes = w.GetSingleton<Health>();
     ASSERT_TRUE(getRes.IsOk());
@@ -243,8 +243,8 @@ TEST(World, SetSingletonOverwrite) {
 
 TEST(World, GetOrCreateSingletonCreatesMissingSingleton) {
     World w;
-    auto& config = w.GetOrCreateSingleton<Health>(200);
-    EXPECT_EQ(config.hp, 200);
+    auto& health = w.GetOrCreateSingleton<Health>(200);
+    EXPECT_EQ(health.hp, 200);
 
     auto getRes = w.GetSingleton<Health>();
     ASSERT_TRUE(getRes.IsOk());

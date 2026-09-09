@@ -63,7 +63,7 @@ namespace duct::editor::detail {
     }
     auto modalScope = std::move(modalScopeResult).Unwrap();
     if (modalScope.IsVisible()) {
-        auto modalBound = BindDrawContextToCurrentWindow(context);
+        auto modalBound = BindCurrentWindow(context);
         if (modalBound.IsErr()) {
             return Result<void>::Err(std::move(modalBound).TakeError());
         }
@@ -121,7 +121,7 @@ namespace duct::editor::detail {
         }
         auto childScope = std::move(childScopeResult).Unwrap();
         if (childScope.IsVisible()) {
-            auto childBound = BindDrawContextToCurrentWindow(modalContext);
+            auto childBound = BindCurrentWindow(modalContext);
             if (childBound.IsErr()) {
                 result = Result<void>::Err(std::move(childBound).TakeError());
             } else {
@@ -137,7 +137,7 @@ namespace duct::editor::detail {
                 const float sectionHeight = Scaled(context, 34.0F);
                 const float sectionGap = Scaled(context, 14.0F);
                 const float controlInsetY = Scaled(context, 3.0F);
-                const auto drawRowChrome = [&](std::string_view label) {
+                const auto drawSettingsRow = [&](std::string_view label) {
                     const dgui::Vec2 rowMin{rowLeft, y};
                     const dgui::Vec2 rowMax{rowRight, y + layout.rowHeight};
                     DrawSettingsRowLabel(childContext, label, rowMin, rowMax, controlLeft);
@@ -156,7 +156,7 @@ namespace duct::editor::detail {
                 DrawSettingsSectionHeader(childContext, "General", dgui::Vec2{rowLeft, y},
                                           rowRight - rowLeft);
                 y += sectionHeight;
-                auto languageRect = drawRowChrome("Language");
+                auto languageRect = drawSettingsRow("Language");
                 auto language = DrawSettingsSelect(childContext, "pm_settings_language", kLanguages,
                                                    state.settingsLanguage, languageRect.first,
                                                    languageRect.second);
@@ -164,7 +164,7 @@ namespace duct::editor::detail {
                     result = Result<void>::Err(std::move(language).TakeError());
                 }
                 y += layout.rowHeight;
-                auto scaleRect = drawRowChrome("Display Scale");
+                auto scaleRect = drawSettingsRow("Display Scale");
                 int selectedScale = static_cast<int>(state.settingsDisplayScale);
                 auto scale = DrawSettingsSelect(childContext, "pm_settings_scale", kDisplayScales,
                                                 selectedScale, scaleRect.first, scaleRect.second);
@@ -181,7 +181,7 @@ namespace duct::editor::detail {
                 DrawSettingsSectionHeader(childContext, "Projects", dgui::Vec2{rowLeft, y},
                                           rowRight - rowLeft);
                 y += sectionHeight;
-                auto locationRect = drawRowChrome("Default Project Location");
+                auto locationRect = drawSettingsRow("Default Project Location");
                 auto location = DrawProjectLocationControl(
                     childContext, "settings_project_location", state.settingsProjectLocation,
                     locationRect.first, locationRect.second);
@@ -193,7 +193,7 @@ namespace duct::editor::detail {
                                                      surfaceResult);
                 }
                 y += layout.rowHeight;
-                auto startupRect = drawRowChrome("On Launch");
+                auto startupRect = drawSettingsRow("On Launch");
                 auto startup = DrawSettingsSelect(childContext, "pm_settings_startup",
                                                   kStartupBehaviors, state.settingsStartupBehavior,
                                                   startupRect.first, startupRect.second);
@@ -205,7 +205,7 @@ namespace duct::editor::detail {
                 DrawSettingsSectionHeader(childContext, "Updates", dgui::Vec2{rowLeft, y},
                                           rowRight - rowLeft);
                 y += sectionHeight;
-                auto automaticRect = drawRowChrome("Check Automatically");
+                auto automaticRect = drawSettingsRow("Check Automatically");
                 auto automatic = DrawSettingsToggle(childContext, "pm.settings.check_automatically",
                                                     state.settingsCheckUpdatesAutomatically,
                                                     automaticRect.first, automaticRect.second);
@@ -213,7 +213,7 @@ namespace duct::editor::detail {
                     result = Result<void>::Err(std::move(automatic).TakeError());
                 }
                 y += layout.rowHeight;
-                auto channelRect = drawRowChrome("Update Channel");
+                auto channelRect = drawSettingsRow("Update Channel");
                 auto channel = DrawSettingsSelect(childContext, "pm_settings_update_channel",
                                                   kUpdateChannels, state.settingsUpdateChannel,
                                                   channelRect.first, channelRect.second);

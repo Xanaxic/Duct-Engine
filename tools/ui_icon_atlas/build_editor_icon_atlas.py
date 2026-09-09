@@ -954,7 +954,7 @@ def write_text(path: Path, content: str) -> None:
     path.write_text(content, encoding="utf-8", newline="\n")
 
 
-def assert_current(path: Path, expected: bytes) -> bool:
+def matches_expected(path: Path, expected: bytes) -> bool:
     return path.exists() and path.read_bytes() == expected
 
 
@@ -1010,15 +1010,15 @@ def main(argv: list[str]) -> int:
 
     if args.check:
         stale: list[str] = []
-        if not assert_current(args.output_role_header, role_header.encode("utf-8")):
+        if not matches_expected(args.output_role_header, role_header.encode("utf-8")):
             stale.append(args.output_role_header.as_posix())
-        if not assert_current(args.output_manifest_header, manifest_header.encode("utf-8")):
+        if not matches_expected(args.output_manifest_header, manifest_header.encode("utf-8")):
             stale.append(args.output_manifest_header.as_posix())
-        if not assert_current(args.output_provenance, provenance.encode("utf-8")):
+        if not matches_expected(args.output_provenance, provenance.encode("utf-8")):
             stale.append(args.output_provenance.as_posix())
 
         for output_path, atlas in zip(output_paths, atlases, strict=True):
-            if not assert_current(output_path, _png_bytes(atlas)):
+            if not matches_expected(output_path, _png_bytes(atlas)):
                 stale.append(output_path.as_posix())
 
         if stale:

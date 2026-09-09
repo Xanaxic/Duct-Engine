@@ -62,7 +62,7 @@ namespace duct::editor::detail {
     });
 }
 
-[[nodiscard]] auto BindDrawContextToCurrentWindow(const DrawContext& parent)
+[[nodiscard]] auto BindCurrentWindow(const DrawContext& parent)
     -> Result<DrawContext> {
     if (parent.frame == nullptr || parent.dgui == nullptr) {
         return Result<DrawContext>::Err(ErrorCode::InvalidData,

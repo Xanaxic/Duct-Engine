@@ -209,7 +209,7 @@ TEST(SceneCaptureProfile, MeasuresCaptureCullingAndMockGpuPrepare) {
         duct::scene_renderer::CullingSystem culling(jobs);
         for (const char* scenario : {"static", "moving", "invisible", "remove_add"}) {
             Profile capture{.instrument = instrument};
-            Profile classify{.instrument = instrument};
+            Profile cull{.instrument = instrument};
             Profile prepare{.instrument = instrument};
             for (int frame = -kWarmup; frame < kFrames; ++frame) {
                 if (std::string_view(scenario) == "remove_add" && !entities.empty()) {
@@ -270,7 +270,7 @@ TEST(SceneCaptureProfile, MeasuresCaptureCullingAndMockGpuPrepare) {
                     EXPECT_TRUE(result.IsOk());
                 };
                 if (frame >= 0) {
-                    classify.Measure(cullWork);
+                    cull.Measure(cullWork);
                 } else {
                     cullWork();
                 }
@@ -295,7 +295,7 @@ TEST(SceneCaptureProfile, MeasuresCaptureCullingAndMockGpuPrepare) {
                 source->InvalidateFrame();
             }
             capture.Print(count, scenario, "capture", kFrames);
-            classify.Print(count, scenario, "culling", kFrames);
+            cull.Print(count, scenario, "culling", kFrames);
             prepare.Print(count, scenario, "mock_gpu_prepare", kFrames);
         }
         pipeline->Shutdown();

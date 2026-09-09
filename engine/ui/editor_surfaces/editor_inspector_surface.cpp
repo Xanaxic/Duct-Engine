@@ -252,7 +252,7 @@ void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& h
                 value, color, logicalSize);
 }
 
-[[nodiscard]] auto ToDuctInsetSurfaceDesc(const DrawContext& context, const Rect& rect,
+[[nodiscard]] auto ToInsetSurfaceDesc(const DrawContext& context, const Rect& rect,
                                           float logicalRounding)
     -> editor_widgets::InsetSurfaceDesc {
     return {.rect = {.min = Min(rect), .max = Max(rect)},
@@ -263,7 +263,7 @@ void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& h
 [[nodiscard]] auto DrawField(DrawContext& context, const Rect& rect, std::string_view value)
     -> Result<void> {
     auto surface = editor_widgets::DrawInsetSurface(
-        context.dguiContext, context.canvas, ToDuctInsetSurfaceDesc(context, rect, 2.0F));
+        context.dguiContext, context.canvas, ToInsetSurfaceDesc(context, rect, 2.0F));
     if (surface.IsErr()) {
         return surface;
     }
@@ -291,7 +291,7 @@ void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& h
 [[nodiscard]] auto DrawUtilityButton(DrawContext& context, const Rect& rect, std::string_view glyph)
     -> Result<void> {
     auto surface = editor_widgets::DrawInsetSurface(
-        context.dguiContext, context.canvas, ToDuctInsetSurfaceDesc(context, rect, 2.0F));
+        context.dguiContext, context.canvas, ToInsetSurfaceDesc(context, rect, 2.0F));
     if (surface.IsErr()) {
         return surface;
     }
@@ -305,7 +305,7 @@ void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& h
                       .width = Scaled(context, 19.0F),
                       .height = Scaled(context, 19.0F)};
     auto surface = editor_widgets::DrawInsetSurface(
-        context.dguiContext, context.canvas, ToDuctInsetSurfaceDesc(context, button, 2.0F));
+        context.dguiContext, context.canvas, ToInsetSurfaceDesc(context, button, 2.0F));
     if (surface.IsErr()) {
         return surface;
     }
@@ -318,7 +318,7 @@ void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& h
 
 [[nodiscard]] auto DrawMeshThumbnail(DrawContext& context, const Rect& rect) -> Result<void> {
     auto surface = editor_widgets::DrawInsetSurface(
-        context.dguiContext, context.canvas, ToDuctInsetSurfaceDesc(context, rect, 2.0F));
+        context.dguiContext, context.canvas, ToInsetSurfaceDesc(context, rect, 2.0F));
     if (surface.IsErr()) {
         return surface;
     }
@@ -350,7 +350,7 @@ void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& h
 
 [[nodiscard]] auto DrawMaterialThumbnail(DrawContext& context, const Rect& rect) -> Result<void> {
     auto surface = editor_widgets::DrawInsetSurface(
-        context.dguiContext, context.canvas, ToDuctInsetSurfaceDesc(context, rect, 2.0F));
+        context.dguiContext, context.canvas, ToInsetSurfaceDesc(context, rect, 2.0F));
     if (surface.IsErr()) {
         return surface;
     }
@@ -403,7 +403,7 @@ void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& h
                          .width = fieldWidth,
                          .height = Scaled(context, 23.0F)};
         auto inset = editor_widgets::DrawInsetSurface(
-            context.dguiContext, context.canvas, ToDuctInsetSurfaceDesc(context, field, 2.0F));
+            context.dguiContext, context.canvas, ToInsetSurfaceDesc(context, field, 2.0F));
         if (inset.IsErr()) {
             return inset;
         }
@@ -497,7 +497,7 @@ void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& h
                            .width = segmentWidth,
                            .height = Scaled(context, 21.0F)};
         auto surface = editor_widgets::DrawInsetSurface(
-            context.dguiContext, context.canvas, ToDuctInsetSurfaceDesc(context, segment, 2.0F));
+            context.dguiContext, context.canvas, ToInsetSurfaceDesc(context, segment, 2.0F));
         if (surface.IsErr()) {
             return surface;
         }
@@ -642,7 +642,7 @@ template <typename Row>
                          .width = fieldWidth,
                          .height = Scaled(context, 21.0F)};
         auto inset = editor_widgets::DrawInsetSurface(
-            context.dguiContext, context.canvas, ToDuctInsetSurfaceDesc(context, field, 2.0F));
+            context.dguiContext, context.canvas, ToInsetSurfaceDesc(context, field, 2.0F));
         if (inset.IsErr()) {
             return inset;
         }
@@ -770,7 +770,7 @@ template <typename Row>
                         .width = Scaled(context, tag.width),
                         .height = Scaled(context, 24.0F)};
         auto surface = editor_widgets::DrawInsetSurface(
-            context.dguiContext, context.canvas, ToDuctInsetSurfaceDesc(context, chip, 2.0F));
+            context.dguiContext, context.canvas, ToInsetSurfaceDesc(context, chip, 2.0F));
         if (surface.IsErr()) {
             return surface;
         }
@@ -784,7 +784,7 @@ template <typename Row>
     const Rect add{
         .x = x, .y = chipY, .width = Scaled(context, 24.0F), .height = Scaled(context, 24.0F)};
     auto surface = editor_widgets::DrawInsetSurface(context.dguiContext, context.canvas,
-                                                        ToDuctInsetSurfaceDesc(context, add, 2.0F));
+                                                        ToInsetSurfaceDesc(context, add, 2.0F));
     if (surface.IsErr()) {
         return surface;
     }

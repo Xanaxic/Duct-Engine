@@ -304,7 +304,7 @@ auto DrawProjectManagerProjectDetail(const ProjectManagerCanvasContext& context,
                  context.colors.border, Scaled(context, 1.0F))
         .Unwrap();
 
-    enum class ActionEffect : std::uint8_t {
+    enum class ActionKind : std::uint8_t {
         OpenProject,
         OpenProjectFolder,
         DuplicateProject,
@@ -317,53 +317,53 @@ auto DrawProjectManagerProjectDetail(const ProjectManagerCanvasContext& context,
         const char* label;
         ui_theme::EditorIconRole iconRole;
         editor_widgets::ActionSemantics semantics;
-        ActionEffect effect;
+        ActionKind kind;
     };
     constexpr Action kActions[] = {
         {"pm_visual_open",
          "Open Project",
          ui_theme::EditorIconRole::ProjectManagerPlay,
          {.role = editor_widgets::ActionRole::Primary},
-         ActionEffect::OpenProject},
+         ActionKind::OpenProject},
         {"pm_visual_folder",
          "Open Folder",
          ui_theme::EditorIconRole::ProjectManagerOpenFolder,
          {},
-         ActionEffect::OpenProjectFolder},
+         ActionKind::OpenProjectFolder},
         {"pm_visual_duplicate",
          "Duplicate",
          ui_theme::EditorIconRole::ProjectManagerDuplicate,
          {},
-         ActionEffect::DuplicateProject},
+         ActionKind::DuplicateProject},
         {"pm_visual_save_template",
          "Save as Template",
          ui_theme::EditorIconRole::ProjectManagerSaveAsTemplate,
          {},
-         ActionEffect::SaveTemplate},
+         ActionKind::SaveTemplate},
         {"pm_visual_rename",
          "Rename",
          ui_theme::EditorIconRole::ProjectManagerRename,
          {},
-         ActionEffect::RenameProject},
+         ActionKind::RenameProject},
         {"pm_visual_remove",
          "Remove from List",
          ui_theme::EditorIconRole::ProjectManagerRemove,
          {.effect = editor_widgets::ActionEffect::DestructiveEntry},
-         ActionEffect::RemoveProject},
+         ActionKind::RemoveProject},
     };
-    const auto actionEnabled = [&desc](ActionEffect effect) {
-        switch (effect) {
-        case ActionEffect::OpenProject:
+    const auto actionEnabled = [&desc](ActionKind kind) {
+        switch (kind) {
+        case ActionKind::OpenProject:
             return desc.openProjectEnabled;
-        case ActionEffect::OpenProjectFolder:
+        case ActionKind::OpenProjectFolder:
             return desc.openProjectFolderEnabled;
-        case ActionEffect::DuplicateProject:
+        case ActionKind::DuplicateProject:
             return desc.duplicateProjectEnabled;
-        case ActionEffect::SaveTemplate:
+        case ActionKind::SaveTemplate:
             return desc.saveTemplateEnabled;
-        case ActionEffect::RenameProject:
+        case ActionKind::RenameProject:
             return desc.renameProjectEnabled;
-        case ActionEffect::RemoveProject:
+        case ActionKind::RemoveProject:
             return desc.removeProjectEnabled;
         }
         return false;
@@ -396,29 +396,29 @@ auto DrawProjectManagerProjectDetail(const ProjectManagerCanvasContext& context,
                          .max = dgui::Vec2{desc.max.x - Scaled(context, 20.0F), y + height},
                          .semantics = action.semantics,
                          .contentLayout = ProjectManagerButtonContentLayout::ActionColumns,
-                         .enabled = actionEnabled(action.effect),
+                         .enabled = actionEnabled(action.kind),
                      });
         if (button.IsErr()) {
             return Result<ProjectManagerProjectDetailResult>::Err(std::move(button).TakeError());
         }
         if (button.Unwrap()) {
-            switch (action.effect) {
-            case ActionEffect::OpenProject:
+            switch (action.kind) {
+            case ActionKind::OpenProject:
                 result.openProjectClicked = true;
                 break;
-            case ActionEffect::OpenProjectFolder:
+            case ActionKind::OpenProjectFolder:
                 result.openProjectFolderClicked = true;
                 break;
-            case ActionEffect::DuplicateProject:
+            case ActionKind::DuplicateProject:
                 result.duplicateProjectClicked = true;
                 break;
-            case ActionEffect::SaveTemplate:
+            case ActionKind::SaveTemplate:
                 result.saveTemplateClicked = true;
                 break;
-            case ActionEffect::RenameProject:
+            case ActionKind::RenameProject:
                 result.renameProjectClicked = true;
                 break;
-            case ActionEffect::RemoveProject:
+            case ActionKind::RemoveProject:
                 result.removeProjectClicked = true;
                 break;
             }

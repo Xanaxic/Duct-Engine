@@ -512,11 +512,11 @@ auto ResolveProjectManagerConfirmationModalLayout(float canvasWidth, float canva
     });
 }
 
-auto ResolveProjectManagerStartupErrorModalLayout(float canvasWidth, float canvasHeight)
-    -> Result<ProjectManagerStartupErrorModalLayout> {
+auto ResolveProjectManagerFeedbackModalLayout(float canvasWidth, float canvasHeight)
+    -> Result<ProjectManagerFeedbackModalLayout> {
     if (!std::isfinite(canvasWidth) || !std::isfinite(canvasHeight) ||
         canvasWidth < kMinimumWidth || canvasHeight < kMinimumHeight) {
-        return Result<ProjectManagerStartupErrorModalLayout>::Err(
+        return Result<ProjectManagerFeedbackModalLayout>::Err(
             ErrorCode::InvalidData,
             "ProjectManager startup error modal requires a valid preview canvas",
             duct::ErrorSubsystem::Editor);
@@ -530,7 +530,7 @@ auto ResolveProjectManagerStartupErrorModalLayout(float canvasWidth, float canva
     const float y = (canvasHeight - height) * 0.5F;
     const float contentHeight = height - kConfirmationHeaderHeight - kConfirmationFooterHeight;
     if (width <= 0.0F || contentHeight <= 0.0F) {
-        return Result<ProjectManagerStartupErrorModalLayout>::Err(
+        return Result<ProjectManagerFeedbackModalLayout>::Err(
             ErrorCode::InvalidData,
             "ProjectManager startup error modal cannot preserve its content regions",
             duct::ErrorSubsystem::Editor);
@@ -538,7 +538,7 @@ auto ResolveProjectManagerStartupErrorModalLayout(float canvasWidth, float canva
 
     const float contentY = y + kConfirmationHeaderHeight;
     const float textWidth = width - kStartupErrorContentPadding * 2.0F;
-    return Result<ProjectManagerStartupErrorModalLayout>::Ok(ProjectManagerStartupErrorModalLayout{
+    return Result<ProjectManagerFeedbackModalLayout>::Ok(ProjectManagerFeedbackModalLayout{
         .modal = {x, y, width, height},
         .header = {x, y, width, kConfirmationHeaderHeight},
         .content = {x, contentY, width, contentHeight},

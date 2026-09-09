@@ -93,11 +93,11 @@ TEST(EditorProjectTemplate, CreateRoundTripsThroughLoadProject) {
     // Load the created project back.
     auto loaded = LoadProject(created.projectPath);
     ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
-    const auto& loaded2 = loaded.Unwrap();
+    const auto& loadedProject = loaded.Unwrap();
 
-    EXPECT_EQ(duct::core::FormatGuid(loaded2.id), duct::core::FormatGuid(created.id));
-    EXPECT_EQ(loaded2.name, "RoundTrip");
-    EXPECT_EQ(loaded2.defaultScene.generic_string(), "Scenes/Main.ductscene");
+    EXPECT_EQ(duct::core::FormatGuid(loadedProject.id), duct::core::FormatGuid(created.id));
+    EXPECT_EQ(loadedProject.name, "RoundTrip");
+    EXPECT_EQ(loadedProject.defaultScene.generic_string(), "Scenes/Main.ductscene");
 }
 
 TEST(EditorProjectTemplate, DefaultSceneRoundTripsAsZeroEntities) {

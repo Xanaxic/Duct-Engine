@@ -147,7 +147,7 @@ DrawConfirmationModal(const DrawContext& context, const dgui::Vec2& origin,
     }
     auto modalScope = std::move(modalScopeResult).Unwrap();
     if (modalScope.IsVisible()) {
-        auto modalBound = BindDrawContextToCurrentWindow(context);
+        auto modalBound = BindCurrentWindow(context);
         if (modalBound.IsErr()) {
             return Result<void>::Err(std::move(modalBound).TakeError());
         }

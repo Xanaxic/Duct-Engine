@@ -13,7 +13,7 @@
 
 namespace duct::editor::test_support {
 
-struct EditorBoxResourceHarness {
+struct BoxResourceHarness {
     io::VFS vfs{};
     resource::ResourceRegistry resources{vfs};
     resource::AssetRegistry assets{};

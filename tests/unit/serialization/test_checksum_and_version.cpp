@@ -19,28 +19,28 @@ using namespace duct;
 
 // ── Minimal test component ──
 
-struct CsumTestData {
+struct ChecksumTestData {
     std::int32_t value = 0;
     DUCT_REFLECT()
 };
 
-DUCT_REFLECT_BEGIN_STABLE(CsumTestData, "duct::test::CsumTestData")
+DUCT_REFLECT_BEGIN_STABLE(ChecksumTestData, "duct::test::CsumTestData")
 DUCT_PROPERTY(value, "Value")
 DUCT_REFLECT_END()
 
 namespace {
 
-// Build a valid v2 blob for one CsumTestData object.
+// Build a valid v2 blob for one ChecksumTestData object.
 auto MakeValidBlob(core::TypeRegistry& reg) -> std::vector<std::byte> {
     serial::ReflectionRegistry refReg(reg);
-    EXPECT_TRUE(CsumTestData::RegisterReflection(refReg).IsOk());
+    EXPECT_TRUE(ChecksumTestData::RegisterReflection(refReg).IsOk());
 
-    CsumTestData obj;
+    ChecksumTestData obj;
     obj.value = 0x12345678;
 
     serial::BinaryWriter writer(reg);
     writer.BeginDocument();
-    EXPECT_TRUE(writer.WriteObject(&obj, CsumTestData::StaticTypeHash()).IsOk());
+    EXPECT_TRUE(writer.WriteObject(&obj, ChecksumTestData::StaticTypeHash()).IsOk());
     auto blob = writer.EndDocument().Unwrap();
     EXPECT_TRUE(!blob.empty());
     return blob;

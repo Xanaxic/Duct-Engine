@@ -549,7 +549,7 @@ TEST(ProjectManagerSurface, LongOperationFeedbackSummaryIsClippedToSummaryRegion
 
     ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
     const auto layoutResult =
-        duct::editor::ResolveProjectManagerStartupErrorModalLayout(kCanvasWidth, kCanvasHeight);
+        duct::editor::ResolveProjectManagerFeedbackModalLayout(kCanvasWidth, kCanvasHeight);
     ASSERT_TRUE(layoutResult.IsOk()) << layoutResult.GetError().Message();
     const auto summary = layoutResult.Unwrap().summary;
     EXPECT_TRUE(duct::dgui::test::WindowDrawListContainsClipRect(

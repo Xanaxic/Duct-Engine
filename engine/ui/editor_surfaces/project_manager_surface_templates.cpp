@@ -93,7 +93,7 @@ namespace duct::editor::detail {
     }
     auto childScope = std::move(childScopeResult).Unwrap();
     if (childScope.IsVisible()) {
-        auto childBound = BindDrawContextToCurrentWindow(context);
+        auto childBound = BindCurrentWindow(context);
         if (childBound.IsErr()) {
             result = Result<void>::Err(std::move(childBound).TakeError());
         } else {

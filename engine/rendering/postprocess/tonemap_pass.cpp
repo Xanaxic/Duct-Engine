@@ -177,7 +177,7 @@ namespace {
         duct::ErrorSubsystem::Rendering);
 }
 
-[[nodiscard]] auto HasTonemapPassResources(const TonemapPassResources& resources) noexcept -> bool {
+[[nodiscard]] auto HasTonemapResources(const TonemapPassResources& resources) noexcept -> bool {
     return resources.vertexShader.IsValid() || resources.fragmentShader.IsValid() ||
            resources.bindGroupLayout.IsValid() || resources.bindGroup.IsValid() ||
            resources.sceneColorSampler.IsValid() || resources.pipelineLayout.IsValid() ||
@@ -346,7 +346,7 @@ auto BindTonemapPassInput(gpu_runtime::GpuRuntime& runtime, TonemapPassResources
 
 auto DestroyTonemapPassResources(gpu_runtime::GpuRuntime& runtime, TonemapPassResources& resources,
                                  rhi::GpuRetirementToken completedToken) -> Result<void> {
-    if (!HasTonemapPassResources(resources)) {
+    if (!HasTonemapResources(resources)) {
         resources.outputFormat = rhi::Format::Undefined;
         return Result<void>::Ok();
     }

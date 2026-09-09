@@ -229,7 +229,7 @@ TEST(EditorWorkbenchInitialization, DoesNotRequireFrameScopedTheme) {
         .world = &world,
         .sceneWorld = &sceneWorld,
     };
-    duct::editor::test_support::EditorBoxResourceHarness editorBox;
+    duct::editor::test_support::BoxResourceHarness editorBox;
     ASSERT_TRUE(editorBox.Initialize().IsOk());
     editorBox.Bind(engine);
     duct::editor::Workbench workbench;
@@ -280,7 +280,7 @@ TEST(EditorWorkbenchInitialization, ConsumesDocumentSceneAndWorkspaceStartupGate
         .world = &world,
         .sceneWorld = &sceneWorld,
     };
-    duct::editor::test_support::EditorBoxResourceHarness editorBox;
+    duct::editor::test_support::BoxResourceHarness editorBox;
     ASSERT_TRUE(editorBox.Initialize().IsOk());
     editorBox.Bind(engine);
     duct::editor::Workbench workbench;

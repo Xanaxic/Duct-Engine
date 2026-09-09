@@ -48,19 +48,19 @@ namespace {
     const float verticalGap = std::min(gap, height);
     const float cellWidth = std::max(0.0F, width - horizontalGap) * 0.5F;
     const float cellHeight = std::max(0.0F, height - verticalGap) * 0.5F;
-    const float right = desc.contentRect.min.x + cellWidth + horizontalGap;
-    const float bottom = desc.contentRect.min.y + cellHeight + verticalGap;
+    const float rightColumnX = desc.contentRect.min.x + cellWidth + horizontalGap;
+    const float bottomRowY = desc.contentRect.min.y + cellHeight + verticalGap;
     return Result<SceneViewportLayout>::Ok(
         {.viewport = desc.contentRect,
          .cells = {{{.min = desc.contentRect.min,
                      .max = {.x = desc.contentRect.min.x + cellWidth,
                              .y = desc.contentRect.min.y + cellHeight}},
-                    {.min = {.x = right, .y = desc.contentRect.min.y},
+                    {.min = {.x = rightColumnX, .y = desc.contentRect.min.y},
                      .max = {.x = desc.contentRect.max.x,
                              .y = desc.contentRect.min.y + cellHeight}},
-                    {.min = {.x = desc.contentRect.min.x, .y = bottom},
+                    {.min = {.x = desc.contentRect.min.x, .y = bottomRowY},
                      .max = {.x = desc.contentRect.min.x + cellWidth, .y = desc.contentRect.max.y}},
-                    {.min = {.x = right, .y = bottom}, .max = desc.contentRect.max}}},
+                    {.min = {.x = rightColumnX, .y = bottomRowY}, .max = desc.contentRect.max}}},
          .occludedBottom = desc.contentRect.max.y});
 }
 

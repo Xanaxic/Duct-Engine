@@ -519,7 +519,7 @@ void CorruptManifestDependencyToSecondTexture(const ImportedAssetSet& imported) 
     WriteBinaryFile(manifestPath, std::span<const std::byte>{bytes.data(), bytes.size()});
 }
 
-void TestE1_FullPipelineImporterManifestMountLoad() {
+void TestFullPipelineImporterManifestMountLoad() {
     auto imported = ImportTexturedGlb("model", "/assets");
 
     duct::io::VFS vfs;
@@ -538,7 +538,7 @@ void TestE1_FullPipelineImporterManifestMountLoad() {
     VerifyTexturedResourceData(resources, loaded, textureAsset->assetId);
 }
 
-void TestE2_MaterialTextureDependencyChain() {
+void TestMaterialTextureDependencyChain() {
     auto imported = ImportTexturedGlb("chain", "/assets");
 
     duct::io::VFS vfs;
@@ -563,7 +563,7 @@ void TestE2_MaterialTextureDependencyChain() {
     EXPECT_TRUE(material.GetBaseColorMap().assetId == dependency->toAssetId);
 }
 
-void TestE3_ResolveRefFromLoadedMaterial() {
+void TestResolveRefFromLoadedMaterial() {
     auto imported = ImportTexturedGlb("resolve", "/assets");
 
     duct::io::VFS vfs;
@@ -586,7 +586,7 @@ void TestE3_ResolveRefFromLoadedMaterial() {
     EXPECT_TRUE(albedoRef.GetCachedHandle() == loaded.texture);
 }
 
-void TestE4_NoTextureMaterial() {
+void TestNoTextureMaterial() {
     auto imported = ImportNoTextureGlb("notexture", "/assets");
 
     duct::io::VFS vfs;
@@ -609,7 +609,7 @@ void TestE4_NoTextureMaterial() {
     EXPECT_TRUE(material.GetBaseColorMap().assetId.IsNull());
 }
 
-void TestE5_MountIdempotencyUnderLoad() {
+void TestMountIdempotencyUnderLoad() {
     auto imported = ImportTexturedGlb("idempotent", "/assets");
 
     duct::io::VFS vfs;
@@ -635,7 +635,7 @@ void TestE5_MountIdempotencyUnderLoad() {
     EXPECT_TRUE(resources.IsValid<MaterialType>(loaded.material));
 }
 
-void TestE6_DependencyDisagreementDetection() {
+void TestDependencyDisagreementDetection() {
     auto imported = ImportTexturedGlb("disagree", "/assets");
     const auto manifestPath = duct::asset_importer::MakeManifestOutputPath(imported.meshPath);
     auto parseResult = duct::asset_manifest_io::ParseManifestFromJson(ReadBinaryFile(manifestPath));
@@ -669,7 +669,7 @@ void TestE6_DependencyDisagreementDetection() {
     EXPECT_TRUE(material.GetBaseColorMap().assetId != dependency->toAssetId);
 }
 
-void TestE7_FullLifecycle() {
+void TestFullLifecycle() {
     auto imported = ImportTexturedGlb("lifecycle", "/assets");
 
     duct::io::VFS vfs;
@@ -696,7 +696,7 @@ void TestE7_FullLifecycle() {
     VerifyTexturedResourceData(resources, secondLoaded, textureAsset->assetId);
 }
 
-void TestE8_TwoManifestsInOneRegistry() {
+void TestTwoManifestsInOneRegistry() {
     auto importedA = ImportTexturedGlb("model_a", "/assets_a");
     auto importedB = ImportTexturedGlb("model_b", "/assets_b");
 
@@ -737,14 +737,14 @@ TEST(ManifestE2ELoadIntegration, LoadsImportedManifestResources) {
         GTEST_SKIP() << "Importer binary not found: " << importerExe;
     }
 
-    TestE1_FullPipelineImporterManifestMountLoad();
-    TestE2_MaterialTextureDependencyChain();
-    TestE3_ResolveRefFromLoadedMaterial();
-    TestE4_NoTextureMaterial();
-    TestE5_MountIdempotencyUnderLoad();
-    TestE6_DependencyDisagreementDetection();
-    TestE7_FullLifecycle();
-    TestE8_TwoManifestsInOneRegistry();
+    TestFullPipelineImporterManifestMountLoad();
+    TestMaterialTextureDependencyChain();
+    TestResolveRefFromLoadedMaterial();
+    TestNoTextureMaterial();
+    TestMountIdempotencyUnderLoad();
+    TestDependencyDisagreementDetection();
+    TestFullLifecycle();
+    TestTwoManifestsInOneRegistry();
 
     std::printf("All manifest E2E load tests passed\n");
 }

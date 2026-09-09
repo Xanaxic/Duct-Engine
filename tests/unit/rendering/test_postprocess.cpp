@@ -608,7 +608,7 @@ TEST(Postprocess, CreateAndDestroyResources) {
     EXPECT_TRUE(resources.sceneColorSampler.IsValid());
     EXPECT_TRUE(!resources.boundSceneColor.IsValid());
     EXPECT_TRUE(resources.outputFormat == Format::B8G8R8A8_SRGB);
-    EXPECT_TRUE(device.GetAllocBindGroupCount() == 1);
+    EXPECT_TRUE(device.GetAllocateBindGroupCount() == 1);
     EXPECT_TRUE(device.GetSamplerCreateCount() == 1);
 
     const auto bindGroupIndex = resources.bindGroup.index;

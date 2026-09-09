@@ -141,9 +141,9 @@ struct DrawContext {
     return layout;
 }
 
-[[nodiscard]] inline auto ScaleLayout(ProjectManagerStartupErrorModalLayout layout,
+[[nodiscard]] inline auto ScaleLayout(ProjectManagerFeedbackModalLayout layout,
                                       ui_runtime::LayoutScale scale) noexcept
-    -> ProjectManagerStartupErrorModalLayout {
+    -> ProjectManagerFeedbackModalLayout {
     layout.modal = ScaleRect(layout.modal, scale);
     layout.header = ScaleRect(layout.header, scale);
     layout.content = ScaleRect(layout.content, scale);
@@ -166,7 +166,7 @@ struct DrawContext {
 [[nodiscard]] auto Controls(const DrawContext& context) noexcept -> ProjectManagerCanvasContext;
 [[nodiscard]] auto MakeDrawContext(dgui::Frame& frame, const ProjectManagerSurfaceFonts& fonts)
     -> Result<DrawContext>;
-[[nodiscard]] auto BindDrawContextToCurrentWindow(const DrawContext& parent) -> Result<DrawContext>;
+[[nodiscard]] auto BindCurrentWindow(const DrawContext& parent) -> Result<DrawContext>;
 [[nodiscard]] auto Min(const dgui::Vec2& origin, const ProjectManagerRect& rect) noexcept
     -> dgui::Vec2;
 [[nodiscard]] auto Max(const dgui::Vec2& origin, const ProjectManagerRect& rect) noexcept

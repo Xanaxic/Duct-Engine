@@ -378,7 +378,7 @@ auto LoadAssetDatabaseForMesh(const std::filesystem::path& meshPath)
 
 // I1: Importer produces .ductmanifest alongside other outputs
 
-static void TestI1_ImporterProducesManifest() {
+static void TestImporterProducesManifest() {
     auto tempDir = CreateTempDir();
     ASSERT_TRUE(tempDir.has_value());
     auto bmpPath = tempDir->Path() / "tex.bmp";
@@ -407,7 +407,7 @@ static void TestI1_ImporterProducesManifest() {
 
 // I2: Manifest parses successfully via ParseManifestFromJson
 
-static void TestI2_ManifestParsesSuccessfully() {
+static void TestManifestParsesSuccessfully() {
     auto tempDir = CreateTempDir();
     ASSERT_TRUE(tempDir.has_value());
     auto bmpPath = tempDir->Path() / "tex.bmp";
@@ -431,7 +431,7 @@ static void TestI2_ManifestParsesSuccessfully() {
 
 // I3: Manifest contains expected assets with correct kinds
 
-static void TestI3_ManifestContainsCorrectEntries() {
+static void TestManifestContainsCorrectEntries() {
     auto tempDir = CreateTempDir();
     ASSERT_TRUE(tempDir.has_value());
     auto bmpPath = tempDir->Path() / "tex.bmp";
@@ -487,7 +487,7 @@ static void TestI3_ManifestContainsCorrectEntries() {
 
 // I4: Mesh AssetId comes from the project asset database
 
-static void TestI4_MeshAssetIdMatchesDatabase() {
+static void TestMeshAssetIdMatchesDatabase() {
     auto tempDir = CreateTempDir();
     ASSERT_TRUE(tempDir.has_value());
     auto bmpPath = tempDir->Path() / "tex.bmp";
@@ -529,7 +529,7 @@ static void TestI4_MeshAssetIdMatchesDatabase() {
 
 // I5: Texture AssetId comes from the project asset database
 
-static void TestI5_TextureAssetIdMatchesDatabase() {
+static void TestTextureAssetIdMatchesDatabase() {
     auto tempDir = CreateTempDir();
     ASSERT_TRUE(tempDir.has_value());
     auto bmpPath = tempDir->Path() / "tex.bmp";
@@ -571,7 +571,7 @@ static void TestI5_TextureAssetIdMatchesDatabase() {
 
 // I6: Material AssetId comes from the project asset database
 
-static void TestI6_MaterialAssetIdMatchesDatabase() {
+static void TestMaterialAssetIdMatchesDatabase() {
     auto tempDir = CreateTempDir();
     ASSERT_TRUE(tempDir.has_value());
     auto bmpPath = tempDir->Path() / "tex.bmp";
@@ -613,7 +613,7 @@ static void TestI6_MaterialAssetIdMatchesDatabase() {
 
 // I7: All paths are manifest-relative
 
-static void TestI7_AllPathsAreManifestRelative() {
+static void TestAllPathsAreManifestRelative() {
     auto tempDir = CreateTempDir();
     ASSERT_TRUE(tempDir.has_value());
     auto bmpPath = tempDir->Path() / "tex.bmp";
@@ -649,7 +649,7 @@ static void TestI7_AllPathsAreManifestRelative() {
 
 // I8: Dependency links material to texture
 
-static void TestI8_DependencyLinksMaterialToTexture() {
+static void TestDependencyLinksMaterialToTexture() {
     auto tempDir = CreateTempDir();
     ASSERT_TRUE(tempDir.has_value());
     auto bmpPath = tempDir->Path() / "tex.bmp";
@@ -697,7 +697,7 @@ static void TestI8_DependencyLinksMaterialToTexture() {
 
 // I9: Manifest dependency matches .ductmat albedo AssetId
 
-static void TestI9_ManifestDepMatchesMaterialSidecar() {
+static void TestManifestDepMatchesMaterialSidecar() {
     auto tempDir = CreateTempDir();
     ASSERT_TRUE(tempDir.has_value());
     auto bmpPath = tempDir->Path() / "tex.bmp";
@@ -751,7 +751,7 @@ static void TestI9_ManifestDepMatchesMaterialSidecar() {
 
 // I10: Full chain: manifest -> RegisterManifestAssets -> Load<T> via VFS
 
-static void TestI10_FullChainManifestRegisterLoad() {
+static void TestFullChainManifestRegisterLoad() {
     auto tempDir = CreateTempDir();
     ASSERT_TRUE(tempDir.has_value());
     auto bmpPath = tempDir->Path() / "tex.bmp";
@@ -825,7 +825,7 @@ static void TestI10_FullChainManifestRegisterLoad() {
 
 // I11: No-texture material -> no dependency, null texture AssetId
 
-static void TestI11_NoTextureMaterialNoDependency() {
+static void TestNoTextureMaterialNoDependency() {
     auto tempDir = CreateTempDir();
     ASSERT_TRUE(tempDir.has_value());
     auto glbPath = tempDir->Path() / "test.glb";
@@ -965,7 +965,7 @@ static void TestForcePublishesAnotherManifest() {
 
 // I13: Existing manifest rejected without --force
 
-static void TestI13_ExistingManifestRejectedWithoutForce() {
+static void TestExistingManifestRejectedWithoutForce() {
     auto tempDir = CreateTempDir();
     ASSERT_TRUE(tempDir.has_value());
     auto bmpPath = tempDir->Path() / "tex.bmp";
@@ -1011,7 +1011,7 @@ static void TestI13_ExistingManifestRejectedWithoutForce() {
 
 // I14: Empty dependencies when no materials
 
-static void TestI14_EmptyDependenciesWhenNoMaterials() {
+static void TestEmptyDependenciesWhenNoMaterials() {
     auto tempDir = CreateTempDir();
     ASSERT_TRUE(tempDir.has_value());
     auto glbPath = tempDir->Path() / "test.glb";
@@ -1135,7 +1135,7 @@ static void TestPackageArtifactsChangeWhenTextureSourceChanges() {
     EXPECT_TRUE(secondMaterialArtifactId != firstMaterialArtifactId);
 }
 
-static void TestI16_FourTextureRolesAppearInManifest() {
+static void TestFourTextureRolesAppearInManifest() {
     auto tempDir = CreateTempDir();
     ASSERT_TRUE(tempDir.has_value());
     auto root = tempDir->Path();
@@ -1214,20 +1214,20 @@ TEST(ImporterManifestIntegration, RunsAllCases) {
     gImporterExe = importerExe;
     ASSERT_TRUE(std::filesystem::exists(gImporterExe)) << gImporterExe.string();
 
-    TestI1_ImporterProducesManifest();
-    TestI2_ManifestParsesSuccessfully();
-    TestI3_ManifestContainsCorrectEntries();
-    TestI4_MeshAssetIdMatchesDatabase();
-    TestI5_TextureAssetIdMatchesDatabase();
-    TestI6_MaterialAssetIdMatchesDatabase();
-    TestI7_AllPathsAreManifestRelative();
-    TestI8_DependencyLinksMaterialToTexture();
-    TestI9_ManifestDepMatchesMaterialSidecar();
-    TestI10_FullChainManifestRegisterLoad();
-    TestI11_NoTextureMaterialNoDependency();
+    TestImporterProducesManifest();
+    TestManifestParsesSuccessfully();
+    TestManifestContainsCorrectEntries();
+    TestMeshAssetIdMatchesDatabase();
+    TestTextureAssetIdMatchesDatabase();
+    TestMaterialAssetIdMatchesDatabase();
+    TestAllPathsAreManifestRelative();
+    TestDependencyLinksMaterialToTexture();
+    TestManifestDepMatchesMaterialSidecar();
+    TestFullChainManifestRegisterLoad();
+    TestNoTextureMaterialNoDependency();
     TestForcePublishesAnotherManifest();
-    TestI13_ExistingManifestRejectedWithoutForce();
-    TestI14_EmptyDependenciesWhenNoMaterials();
+    TestExistingManifestRejectedWithoutForce();
+    TestEmptyDependenciesWhenNoMaterials();
     TestPackageArtifactsChangeWhenTextureSourceChanges();
-    TestI16_FourTextureRolesAppearInManifest();
+    TestFourTextureRolesAppearInManifest();
 }

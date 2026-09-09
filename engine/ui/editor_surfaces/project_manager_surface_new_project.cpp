@@ -85,7 +85,7 @@ namespace duct::editor::detail {
         bool nameInvalid = false;
         bool locationMissing = false;
         bool locationInvalid = false;
-        auto modalBound = BindDrawContextToCurrentWindow(context);
+        auto modalBound = BindCurrentWindow(context);
         if (modalBound.IsErr()) {
             return Result<void>::Err(std::move(modalBound).TakeError());
         }
@@ -142,7 +142,7 @@ namespace duct::editor::detail {
         }
         auto childScope = std::move(childScopeResult).Unwrap();
         if (childScope.IsVisible()) {
-            auto childBound = BindDrawContextToCurrentWindow(modalContext);
+            auto childBound = BindCurrentWindow(modalContext);
             if (childBound.IsErr()) {
                 result = Result<void>::Err(std::move(childBound).TakeError());
             } else {
@@ -153,9 +153,9 @@ namespace duct::editor::detail {
                                              childOrigin.y + layout.contentPadding};
                 const dgui::Vec2 rightMin{
                     leftMin.x + layout.leftColumn.width + Scaled(context, 28.0F), leftMin.y};
-                const float leftRight = leftMin.x + layout.leftColumn.width;
-                const float rightRight = rightMin.x + layout.rightColumn.width;
-                const float dividerX = leftRight + Scaled(context, 14.0F);
+                const float leftColumnMaxX = leftMin.x + layout.leftColumn.width;
+                const float rightColumnMaxX = rightMin.x + layout.rightColumn.width;
+                const float dividerX = leftColumnMaxX + Scaled(context, 14.0F);
                 childContext.canvas
                     .AddLine(dgui::Vec2{dividerX, leftMin.y},
                              dgui::Vec2{dividerX, footerMin.y - Scaled(context, 20.0F)},
@@ -165,7 +165,7 @@ namespace duct::editor::detail {
                 Text(childContext.canvas, context.fonts.small, leftMin, context.colors.secondary,
                      "Project Name");
                 const dgui::Vec2 nameInputMin{leftMin.x, leftMin.y + Scaled(context, 25.0F)};
-                const dgui::Vec2 nameInputMax{leftRight,
+                const dgui::Vec2 nameInputMax{leftColumnMaxX,
                                                   nameInputMin.y + Scaled(context, 44.0F)};
                 auto nameInput =
                     DrawNewProjectInput(childContext, "new_project_name", state.newProjectName,
@@ -174,12 +174,12 @@ namespace duct::editor::detail {
                     result = Result<void>::Err(std::move(nameInput).TakeError());
                 }
 
-                const bool draftCurrent =
+                const bool draftMatchesFields =
                     content.createDraft.sourceProjectName == state.newProjectName &&
                     content.createDraft.sourceParentLocation == state.newProjectLocation;
-                nameMissing = draftCurrent && content.createDraft.projectNameState ==
+                nameMissing = draftMatchesFields && content.createDraft.projectNameState ==
                                                   ProjectManagerDraftFieldState::Missing;
-                nameInvalid = draftCurrent && content.createDraft.projectNameState ==
+                nameInvalid = draftMatchesFields && content.createDraft.projectNameState ==
                                                   ProjectManagerDraftFieldState::Invalid;
                 if (nameMissing || nameInvalid) {
                     Text(childContext.canvas, context.fonts.small,
@@ -194,7 +194,7 @@ namespace duct::editor::detail {
                      "Location");
                 const dgui::Vec2 locationMin{leftMin.x,
                                                  locationLabelY + Scaled(context, 25.0F)};
-                const dgui::Vec2 locationMax{leftRight, locationMin.y + Scaled(context, 44.0F)};
+                const dgui::Vec2 locationMax{leftColumnMaxX, locationMin.y + Scaled(context, 44.0F)};
                 auto location =
                     DrawProjectLocationControl(childContext, "new_project_location",
                                                state.newProjectLocation, locationMin, locationMax);
@@ -227,7 +227,7 @@ namespace duct::editor::detail {
                      dgui::Vec2{leftMin.x, pathLabelY}, context.colors.secondary,
                      "Project Path");
                 const dgui::Vec2 pathMin{leftMin.x, pathLabelY + Scaled(context, 25.0F)};
-                const dgui::Vec2 pathMax{leftRight, pathMin.y + Scaled(context, 46.0F)};
+                const dgui::Vec2 pathMax{leftColumnMaxX, pathMin.y + Scaled(context, 46.0F)};
                 childContext.canvas
                     .AddRectFilled(pathMin, pathMax, context.colors.pathField,
                                    Scaled(context, 4.0F))
@@ -255,7 +255,7 @@ namespace duct::editor::detail {
                      "Template");
                 const dgui::Vec2 templateSelectMin{rightMin.x,
                                                        rightMin.y + Scaled(context, 25.0F)};
-                const dgui::Vec2 templateSelectMax{rightRight, templateSelectMin.y +
+                const dgui::Vec2 templateSelectMax{rightColumnMaxX, templateSelectMin.y +
                                                                        Scaled(context, 44.0F)};
                 auto selected = DrawSettingsSelect(childContext, "pm_new_project_template",
                                                    templateNames, state.newProjectTemplateIndex,
@@ -276,12 +276,12 @@ namespace duct::editor::detail {
                             dgui::Vec2{rightMin.x, rightMin.y + Scaled(context, 151.0F)},
                             context.colors.secondary, currentTemplate.descriptionLine1,
                             dgui::Vec2{rightMin.x, rightMin.y + Scaled(context, 151.0F)},
-                            dgui::Vec2{rightRight, rightMin.y + Scaled(context, 170.0F)});
+                            dgui::Vec2{rightColumnMaxX, rightMin.y + Scaled(context, 170.0F)});
                 ClippedText(childContext.canvas, context.fonts.small,
                             dgui::Vec2{rightMin.x, rightMin.y + Scaled(context, 171.0F)},
                             context.colors.secondary, currentTemplate.descriptionLine2,
                             dgui::Vec2{rightMin.x, rightMin.y + Scaled(context, 171.0F)},
-                            dgui::Vec2{rightRight, rightMin.y + Scaled(context, 190.0F)});
+                            dgui::Vec2{rightColumnMaxX, rightMin.y + Scaled(context, 190.0F)});
                 Text(childContext.canvas, context.fonts.small,
                      dgui::Vec2{rightMin.x, rightMin.y + Scaled(context, 207.0F)},
                      context.colors.secondary, "Compatible Engine");
@@ -289,11 +289,11 @@ namespace duct::editor::detail {
                     TextSize(context.fonts.small, currentTemplate.engineVersion);
                 Text(
                     childContext.canvas, context.fonts.small,
-                    dgui::Vec2{rightRight - engineSize.x, rightMin.y + Scaled(context, 207.0F)},
+                    dgui::Vec2{rightColumnMaxX - engineSize.x, rightMin.y + Scaled(context, 207.0F)},
                     context.colors.text, currentTemplate.engineVersion);
                 childContext.canvas
                     .AddLine(dgui::Vec2{rightMin.x, rightMin.y + Scaled(context, 236.0F)},
-                             dgui::Vec2{rightRight, rightMin.y + Scaled(context, 236.0F)},
+                             dgui::Vec2{rightColumnMaxX, rightMin.y + Scaled(context, 236.0F)},
                              context.colors.border)
                     .Unwrap();
                 Text(childContext.canvas, context.fonts.ui,
@@ -311,7 +311,7 @@ namespace duct::editor::detail {
                                 dgui::Vec2{rightMin.x + Scaled(context, 13.0F), includeY},
                                 context.colors.secondary, currentTemplate.includes[index],
                                 dgui::Vec2{rightMin.x + Scaled(context, 13.0F), includeY},
-                                dgui::Vec2{rightRight, includeY + Scaled(context, 18.0F)});
+                                dgui::Vec2{rightColumnMaxX, includeY + Scaled(context, 18.0F)});
                     includeY += Scaled(context, 24.0F);
                 }
                 auto scrollCursor = SetCanvasCursor(

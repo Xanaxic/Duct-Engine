@@ -1917,7 +1917,7 @@ class MockDevice final : public duct::rhi::Device {
 
     [[nodiscard]] auto GetSamplerCreateCount() const -> std::size_t { return samplerCreateCount_; }
 
-    [[nodiscard]] auto GetCopyToTexCount() const -> std::size_t { return copyToTextureCount_; }
+    [[nodiscard]] auto GetCopyBufferToTextureCount() const -> std::size_t { return copyToTextureCount_; }
 
     [[nodiscard]] auto GetCopyBatchSubmissionCount() const noexcept -> std::size_t {
         return copyBatchSubmissionCount_;
@@ -1940,7 +1940,7 @@ class MockDevice final : public duct::rhi::Device {
         return updateBindGroupCount_;
     }
 
-    [[nodiscard]] auto GetAllocBindGroupCount() const -> std::size_t {
+    [[nodiscard]] auto GetAllocateBindGroupCount() const -> std::size_t {
         return allocateBindGroupCount_;
     }
 

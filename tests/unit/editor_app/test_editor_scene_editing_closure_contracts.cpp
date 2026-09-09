@@ -97,7 +97,7 @@ TEST(EditorSceneEditingClosure, ViewportToolShortcutsDoNotShareNavigationCapture
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
     app::EngineContext engine{.world = &world, .sceneWorld = &sceneWorld};
-    test_support::EditorBoxResourceHarness editorBox;
+    test_support::BoxResourceHarness editorBox;
     ASSERT_TRUE(editorBox.Initialize().IsOk());
     editorBox.Bind(engine);
     Workbench workbench;
@@ -145,7 +145,7 @@ TEST(EditorSceneEditingClosure, TextInputBlocksToolKeysBeforePlatformInput) {
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
     app::EngineContext engine{.world = &world, .sceneWorld = &sceneWorld};
-    test_support::EditorBoxResourceHarness editorBox;
+    test_support::BoxResourceHarness editorBox;
     ASSERT_TRUE(editorBox.Initialize().IsOk());
     editorBox.Bind(engine);
     Workbench workbench;
@@ -180,7 +180,7 @@ TEST(EditorSceneEditingClosure, IdleEscapeIsConsumedInPrimaryAndSupplementalWind
     scene::SceneWorld sceneWorld(world);
     app::EngineContext engine{
         .primaryWindowId = {1, 1}, .world = &world, .sceneWorld = &sceneWorld};
-    test_support::EditorBoxResourceHarness editorBox;
+    test_support::BoxResourceHarness editorBox;
     ASSERT_TRUE(editorBox.Initialize().IsOk());
     editorBox.Bind(engine);
     Workbench workbench;

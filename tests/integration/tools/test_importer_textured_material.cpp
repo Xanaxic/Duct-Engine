@@ -370,7 +370,7 @@ void WriteMinimalGlbNoTexture(const std::filesystem::path& path,
 
 // I1: Minimal glb with external texture, CLI exits 0, and all 3 files exist.
 
-static void TestI1_ImportWithTextureProducesSidecars() {
+static void TestImportWithTextureProducesSidecars() {
     auto tempDir = CreateTempDir();
     auto bmpPath = tempDir / "tex.bmp";
     auto glbPath = tempDir / "test.glb";
@@ -394,7 +394,7 @@ static void TestI1_ImportWithTextureProducesSidecars() {
 
 // I2: .ducttex is valid, LoadFromBytes succeeds, w/h > 0, format = SRGB.
 
-static void TestI2_DuctTextureValid() {
+static void TestDuctTextureValid() {
     auto tempDir = CreateTempDir();
     auto bmpPath = tempDir / "tex.bmp";
     auto glbPath = tempDir / "test.glb";
@@ -424,7 +424,7 @@ static void TestI2_DuctTextureValid() {
 
 // I3: .ductmat is valid and baseColorFactor matches source values.
 
-static void TestI3_DuctMaterialValid() {
+static void TestDuctMaterialValid() {
     auto tempDir = CreateTempDir();
     auto bmpPath = tempDir / "tex.bmp";
     auto glbPath = tempDir / "test.glb";
@@ -455,7 +455,7 @@ static void TestI3_DuctMaterialValid() {
     RemoveTempDir(tempDir);
 }
 
-static void TestI3b_FourTextureRolesAndPbrFactorsImported() {
+static void TestFourTextureRolesAndPbrFactorsImported() {
     auto tempDir = CreateTempDir();
     auto glbPath = tempDir / "test.glb";
     auto meshPath = tempDir / "test.ductmesh";
@@ -521,7 +521,7 @@ static void TestI3b_FourTextureRolesAndPbrFactorsImported() {
 
 // I4: No texture URI in material leaves albedo AssetId null.
 
-static void TestI4_NoTextureUriProducesNullAlbedo() {
+static void TestNoTextureUriProducesNullAlbedo() {
     auto tempDir = CreateTempDir();
     auto glbPath = tempDir / "test.glb";
     auto meshPath = tempDir / "test.ductmesh";
@@ -551,7 +551,7 @@ static void TestI4_NoTextureUriProducesNullAlbedo() {
 
 // I5: ResourceRegistry Load chain succeeds for Mesh, Texture, and Material resources.
 
-static void TestI5_ResourceRegistryLoadChain() {
+static void TestResourceRegistryLoadChain() {
     auto tempDir = CreateTempDir();
     auto bmpPath = tempDir / "tex.bmp";
     auto glbPath = tempDir / "test.glb";
@@ -630,7 +630,7 @@ static void TestI5_ResourceRegistryLoadChain() {
 
 // I6: AssetRegistry supports stable GUID AssetIds for path/type hash lookups.
 
-static void TestI6_AssetRegistryWithGuidIds() {
+static void TestAssetRegistryWithGuidIds() {
     duct::core::AssetId meshId{0x1000000000000001ULL, 0x2000000000000001ULL};
     duct::core::AssetId texId{0x1000000000000002ULL, 0x2000000000000002ULL};
     duct::core::AssetId matId{0x1000000000000003ULL, 0x2000000000000003ULL};
@@ -704,7 +704,7 @@ static void TestI6_AssetRegistryWithGuidIds() {
 
 // I7: Existing sidecar without --force exits non-zero with no partial output.
 
-static void TestI7_ExistingSidecarRejectedWithoutForce() {
+static void TestExistingSidecarRejectedWithoutForce() {
     auto tempDir = CreateTempDir();
     auto bmpPath = tempDir / "tex.bmp";
     auto glbPath = tempDir / "test.glb";
@@ -819,7 +819,7 @@ static void TestForcePublishesAnotherGeneration() {
 
 // I9: URI scheme / path traversal safety rejects malicious URIs.
 
-static void TestI9_UriResolutionSafety() {
+static void TestUriResolutionSafety() {
     auto tempDir = CreateTempDir();
     auto dummyFile = tempDir / "dummy.gltf";
     {
@@ -890,7 +890,7 @@ static auto MakeTriangleImportResult() -> duct::asset_importer::MeshImportResult
     return importResult;
 }
 
-static void TestI11_UnsupportedTextureUriFailsExplicitly() {
+static void TestUnsupportedTextureUriFailsExplicitly() {
     auto tempDir = CreateTempDir();
     auto inputPath = tempDir / "test.glb";
     auto meshPath = tempDir / "test.ductmesh";
@@ -917,7 +917,7 @@ static void TestI11_UnsupportedTextureUriFailsExplicitly() {
     RemoveTempDir(tempDir);
 }
 
-static void TestI12_EmbeddedTexturePayloadsProduceRoleSidecars() {
+static void TestEmbeddedTexturePayloadsProduceRoleSidecars() {
     auto tempDir = CreateTempDir();
     auto inputPath = tempDir / "test.glb";
     auto meshPath = tempDir / "test.ductmesh";
@@ -1028,7 +1028,7 @@ static void TestI12_EmbeddedTexturePayloadsProduceRoleSidecars() {
     RemoveTempDir(tempDir);
 }
 
-static void TestI13_EmbeddedTextureArtifactIdentityUsesSourceBytes() {
+static void TestEmbeddedTextureArtifactIdentityUsesSourceBytes() {
     auto tempDir = CreateTempDir();
     auto inputPath = tempDir / "test.glb";
     auto meshPath = tempDir / "test.ductmesh";
@@ -1096,7 +1096,7 @@ static void TestI13_EmbeddedTextureArtifactIdentityUsesSourceBytes() {
     RemoveTempDir(tempDir);
 }
 
-static void TestI14_EmbeddedRawTextureArtifactIdentityIncludesShapeMetadata() {
+static void TestEmbeddedRawTextureArtifactIdentityIncludesShapeMetadata() {
     auto tempDir = CreateTempDir();
     auto inputPath = tempDir / "test.glb";
     auto meshPath = tempDir / "test.ductmesh";
@@ -1158,7 +1158,7 @@ static void TestI14_EmbeddedRawTextureArtifactIdentityIncludesShapeMetadata() {
     RemoveTempDir(tempDir);
 }
 
-static void TestI15_UnknownSidecarKindIsExplicitError() {
+static void TestUnknownSidecarKindIsExplicitError() {
     const auto outputPathResult =
         duct::asset_importer::MakeSidecarOutputPath("model.ductmesh", 0, "unknown_texture");
     ASSERT_TRUE(outputPathResult.IsErr());
@@ -1167,7 +1167,7 @@ static void TestI15_UnknownSidecarKindIsExplicitError() {
 
 // I10: Missing external texture is a hard import failure, not a null-albedo fallback.
 
-static void TestI10_MissingExternalTextureFailsWithoutPartialOutputs() {
+static void TestMissingExternalTextureFailsWithoutPartialOutputs() {
     auto tempDir = CreateTempDir();
     auto glbPath = tempDir / "test.glb";
     auto meshPath = tempDir / "test.ductmesh";
@@ -1206,35 +1206,35 @@ TEST(ImporterTexturedMaterialIntegration, RunsAllCases) {
 
     {
         SCOPED_TRACE("I1 ImportWithTextureProducesSidecars");
-        TestI1_ImportWithTextureProducesSidecars();
+        TestImportWithTextureProducesSidecars();
     }
     {
         SCOPED_TRACE("I2 DuctTextureValid");
-        TestI2_DuctTextureValid();
+        TestDuctTextureValid();
     }
     {
         SCOPED_TRACE("I3 DuctMaterialValid");
-        TestI3_DuctMaterialValid();
+        TestDuctMaterialValid();
     }
     {
         SCOPED_TRACE("I3b FourTextureRolesAndPbrFactorsImported");
-        TestI3b_FourTextureRolesAndPbrFactorsImported();
+        TestFourTextureRolesAndPbrFactorsImported();
     }
     {
         SCOPED_TRACE("I4 NoTextureUriProducesNullAlbedo");
-        TestI4_NoTextureUriProducesNullAlbedo();
+        TestNoTextureUriProducesNullAlbedo();
     }
     {
         SCOPED_TRACE("I5 ResourceRegistryLoadChain");
-        TestI5_ResourceRegistryLoadChain();
+        TestResourceRegistryLoadChain();
     }
     {
         SCOPED_TRACE("I6 AssetRegistryWithGuidIds");
-        TestI6_AssetRegistryWithGuidIds();
+        TestAssetRegistryWithGuidIds();
     }
     {
         SCOPED_TRACE("I7 ExistingSidecarRejectedWithoutForce");
-        TestI7_ExistingSidecarRejectedWithoutForce();
+        TestExistingSidecarRejectedWithoutForce();
     }
     {
         SCOPED_TRACE("ForcePublishesAnotherGeneration");
@@ -1242,30 +1242,30 @@ TEST(ImporterTexturedMaterialIntegration, RunsAllCases) {
     }
     {
         SCOPED_TRACE("I9 UriResolutionSafety");
-        TestI9_UriResolutionSafety();
+        TestUriResolutionSafety();
     }
     {
         SCOPED_TRACE("I10 MissingExternalTextureFailsWithoutPartialOutputs");
-        TestI10_MissingExternalTextureFailsWithoutPartialOutputs();
+        TestMissingExternalTextureFailsWithoutPartialOutputs();
     }
     {
         SCOPED_TRACE("I11 UnsupportedTextureUriFailsExplicitly");
-        TestI11_UnsupportedTextureUriFailsExplicitly();
+        TestUnsupportedTextureUriFailsExplicitly();
     }
     {
         SCOPED_TRACE("I12 EmbeddedTexturePayloadsProduceRoleSidecars");
-        TestI12_EmbeddedTexturePayloadsProduceRoleSidecars();
+        TestEmbeddedTexturePayloadsProduceRoleSidecars();
     }
     {
         SCOPED_TRACE("I13 EmbeddedTextureArtifactIdentityUsesSourceBytes");
-        TestI13_EmbeddedTextureArtifactIdentityUsesSourceBytes();
+        TestEmbeddedTextureArtifactIdentityUsesSourceBytes();
     }
     {
         SCOPED_TRACE("I14 EmbeddedRawTextureArtifactIdentityIncludesShapeMetadata");
-        TestI14_EmbeddedRawTextureArtifactIdentityIncludesShapeMetadata();
+        TestEmbeddedRawTextureArtifactIdentityIncludesShapeMetadata();
     }
     {
         SCOPED_TRACE("I15 UnknownSidecarKindIsExplicitError");
-        TestI15_UnknownSidecarKindIsExplicitError();
+        TestUnknownSidecarKindIsExplicitError();
     }
 }

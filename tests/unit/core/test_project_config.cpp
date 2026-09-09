@@ -362,10 +362,10 @@ TEST(ProjectConfig, SaveRoundTripsThroughLoad) {
     // Load the saved manifest and verify round-trip.
     auto reloaded = duct::config::LoadProject(savedPath);
     ASSERT_TRUE(reloaded.IsOk()) << reloaded.GetError().Message();
-    const auto& rt = reloaded.Unwrap();
-    EXPECT_EQ(duct::core::FormatGuid(rt.id), kProjectId);
-    EXPECT_EQ(rt.name, "Sample");
-    EXPECT_EQ(rt.defaultScene.generic_string(), "scenes/editor_default.scene");
+    const auto& project = reloaded.Unwrap();
+    EXPECT_EQ(duct::core::FormatGuid(project.id), kProjectId);
+    EXPECT_EQ(project.name, "Sample");
+    EXPECT_EQ(project.defaultScene.generic_string(), "scenes/editor_default.scene");
 }
 
 TEST(ProjectConfig, SaveEscapedStringsRoundTripThroughLoad) {

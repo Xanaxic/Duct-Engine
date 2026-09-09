@@ -28,7 +28,7 @@ namespace duct::editor::detail {
     }
     bool& open = startup ? state.startupErrorOpen : state.operationFeedbackOpen;
     const char* popupId = startup ? kStartupErrorModalId : kOperationFeedbackModalId;
-    auto layoutResult = ResolveProjectManagerStartupErrorModalLayout(
+    auto layoutResult = ResolveProjectManagerFeedbackModalLayout(
         canvasSize.x / context.uiScale.Value(), canvasSize.y / context.uiScale.Value());
     if (layoutResult.IsErr()) {
         return Result<void>::Err(std::move(layoutResult).TakeError());
@@ -72,7 +72,7 @@ namespace duct::editor::detail {
     }
     auto modalScope = std::move(modalScopeResult).Unwrap();
     if (modalScope.IsVisible()) {
-        auto modalBound = BindDrawContextToCurrentWindow(context);
+        auto modalBound = BindCurrentWindow(context);
         if (modalBound.IsErr()) {
             return Result<void>::Err(std::move(modalBound).TakeError());
         }
@@ -159,38 +159,38 @@ namespace duct::editor::detail {
             }
         }
 
-        const dgui::Vec2 continueMax{max.x - Scaled(context, 20.0F),
+        const dgui::Vec2 actionMax{max.x - Scaled(context, 20.0F),
                                          max.y - Scaled(context, 11.0F)};
         const bool canReset =
             feedback.recovery == ProjectManagerRecoveryAction::ResetRecentProjects;
-        const std::string_view continueLabel =
+        const std::string_view actionLabel =
             startup ? "Back to Projects" : (canReset ? "Reset Recent List" : "Dismiss");
         const float textButtonHorizontalPadding = Scaled(context, 12.0F);
-        auto continueWidthResult = ResolveProjectManagerTextButtonWidth(
+        auto actionWidthResult = ResolveProjectManagerTextButtonWidth(
             Scaled(context, startup ? 168.0F : (canReset ? 184.0F : 96.0F)),
-            TextSize(context.fonts.ui, continueLabel).x, textButtonHorizontalPadding);
-        if (continueWidthResult.IsErr()) {
-            return Result<void>::Err(std::move(continueWidthResult).TakeError());
+            TextSize(context.fonts.ui, actionLabel).x, textButtonHorizontalPadding);
+        if (actionWidthResult.IsErr()) {
+            return Result<void>::Err(std::move(actionWidthResult).TakeError());
         }
-        const float continueWidth = continueWidthResult.Unwrap();
-        const dgui::Vec2 continueMin{continueMax.x - continueWidth,
-                                         continueMax.y - Scaled(context, 42.0F)};
-        const editor_widgets::ActionSemantics continueSemantics =
+        const float actionWidth = actionWidthResult.Unwrap();
+        const dgui::Vec2 actionMin{actionMax.x - actionWidth,
+                                         actionMax.y - Scaled(context, 42.0F)};
+        const editor_widgets::ActionSemantics actionSemantics =
             startup
                 ? editor_widgets::ActionSemantics{.role =
                                                           editor_widgets::ActionRole::Primary}
             : canReset ? editor_widgets::ActionSemantics{.effect = editor_widgets::
                                                                  ActionEffect::DestructiveEntry}
                        : editor_widgets::ActionSemantics{};
-        auto continueButton = TextAction(
+        auto actionButton = TextAction(
             modalContext, startup ? "pm_startup_error_continue" : "pm_operation_feedback_primary",
-            continueLabel, continueMin, continueMax, continueSemantics);
-        if (continueButton.IsErr()) {
-            return Result<void>::Err(std::move(continueButton).TakeError());
+            actionLabel, actionMin, actionMax, actionSemantics);
+        if (actionButton.IsErr()) {
+            return Result<void>::Err(std::move(actionButton).TakeError());
         }
         bool dismissClicked = false;
         if (!startup && canReset) {
-            const dgui::Vec2 dismissMax{continueMin.x - Scaled(context, 8.0F), continueMax.y};
+            const dgui::Vec2 dismissMax{actionMin.x - Scaled(context, 8.0F), actionMax.y};
             auto dismissWidthResult = ResolveProjectManagerTextButtonWidth(
                 Scaled(context, 88.0F), TextSize(context.fonts.ui, "Dismiss").x,
                 textButtonHorizontalPadding);
@@ -198,7 +198,7 @@ namespace duct::editor::detail {
                 return Result<void>::Err(std::move(dismissWidthResult).TakeError());
             }
             const dgui::Vec2 dismissMin{dismissMax.x - dismissWidthResult.Unwrap(),
-                                            continueMin.y};
+                                            actionMin.y};
             auto dismiss = TextAction(modalContext, "pm_operation_feedback_dismiss", "Dismiss",
                                       dismissMin, dismissMax, {});
             if (dismiss.IsErr()) {
@@ -210,11 +210,11 @@ namespace duct::editor::detail {
         if (escape.IsErr()) {
             return Result<void>::Err(std::move(escape).TakeError());
         }
-        if (!startup && canReset && continueButton.Unwrap()) {
+        if (!startup && canReset && actionButton.Unwrap()) {
             OpenConfirmationModal(state, ProjectManagerConfirmation::ResetRecentProjects, -1);
         }
         const bool closeRequested = modalShell.Unwrap().closeClicked || escape.Unwrap().pressed ||
-                                    continueButton.Unwrap() || dismissClicked;
+                                    actionButton.Unwrap() || dismissClicked;
         if (closeRequested) {
             if (!startup) {
                 surfaceResult.intents.emplace_back(ProjectManagerDismissOperationFeedback{});
