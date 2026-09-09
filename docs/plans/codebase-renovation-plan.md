@@ -558,3 +558,143 @@ CI 优先复用现有 sanitizer job 和相关目标，核对修改分类能触�
 ## 讨论记录归档到 Git（2026-09-09）
 
 用户在命名任务中授权整理工作区并提交现有成果。本文件作为另一会话已保存的讨论稿单独提交；这不批准执行上文尚未决定的规则、Result 或结构改造。原记录中的未提交状态保留为当时事实。
+
+
+## 14. Application 错误传播施工任务
+
+状态：已制定、未派发、未施工。用户自行交给普通 agent；完成后把实际 diff 和验证结果带回本任务验收。
+本批只处理下列 16 处已裁定位置和直接受影响测试。后续 game_loop、文档控制器和资源访问职责另行安排。
+
+以下内容可直接作为执行 prompt；其中路径相对于开头指定的仓库根目录。
+
+### 可直接转交的 prompt
+
+你负责按已定方案施工，不承担本批之外的架构决策。不使用 skill、不启动子 agent。
+仓库是 `D:\project\Duct Engine`，PowerShell。先核对实际分支、工作树与下列源码位置，再执行；
+本消息已授权本批实现及验证，不需要再请求开工许可。完成后停止，不提交、不推送、不开始下一批。
+
+**目标与边界**
+
+把 Application 的 15 处纯上下文传播改成现有宏，并修复 Platform 创建失败时丢失错误链的 1 处调用。
+只有两个文件允许修改：
+
+- `engine/application/application.cpp`
+- `tests/unit/application/test_application_resource_root.cpp`
+
+预计净 diff 小于 400 行；若增加与删除合计超过 600 行，停止扩展并报告原因。
+不修改其他代码、Result 基础库、宏、CMake、文档、脚本或测试跳过规则的适用范围。
+交接复核时，上一批 Result 升级已在 HEAD `89e7a43d`；当前只有本计划文件未提交。
+执行前重新核对状态，保留届时所有其他会话改动；不 reset/clean/stash、不覆盖或提交它们。
+若使用另一工作树，起点必须包含 `89e7a43d` 的 Result 能力；本计划仍需从当前仓库读取，
+不能因新工作树没有未提交计划就自行复制/重做基础库。
+
+读根 AGENTS、维护规则 §2/§3、编码准则、错误策略及 application 模块合同的相关部分；
+适用 OVR-000、OVR-006、OVR-011。沿现有 `Application::Create` 初始化顺序修改：
+project/config → platform/window → RHI → runtime services。管理职责、创建/销毁顺序、启动 gate、
+条件分支、资源身份、持久格式和 UI 都不调整。
+
+**已固定的替换清单**
+
+行号是 2026-09-09 的定位提示，实际以函数和变量定位。清单外的判断全部保留。
+所有已有上下文字符串原样保留，不润色错误消息。
+
+| 函数 / 原变量 | 固定动作 |
+|---|---|
+| `InitializeEngineResources`：`mountResult`、`registerBrdfResult`、`registerEnvironmentResult`、`registerPreviewMeshResult`、`registerPreviewTextureResult`、`registerPreviewMaterialResult`、`registerEditorBoxMeshResult`、`registerEditorBoxMaterialResult`（约 141–201 行） | 共 8 处，用 `DUCT_TRY(原调用表达式, 原上下文)` 替代结果变量及纯返回分支。注册参数与调用顺序逐项保持 |
+| `Application::Create`：`projectResult`（约 416 行） | `DUCT_TRY_ASSIGN(project, config::LoadProject(*desc.projectPath), 原上下文)`；删除原取值赋值 |
+| `Application::Create`：`windowResult`（约 545 行） | `DUCT_TRY_ASSIGN(auto window, (plat.CreateWindow(原 WindowDesc)), 原上下文)`；描述符字段全部保持 |
+| `Application::Create`：`primaryTargetInfo`（约 594 行） | `DUCT_TRY_ASSIGN(auto primaryTargetInfo, 原调用, 原上下文)`；后面的 `primaryTargetInfo.Unwrap().windowId` 改为 `primaryTargetInfo.windowId` |
+| `Application::Create`：project mount 的 `mountResult`（约 643 行） | `DUCT_TRY(runtimeState->vfs.Mount(mountDesc), 原上下文)` |
+| `Application::Create`：`jobInitResult`（约 653 行） | `DUCT_TRY(原 Initialize 调用, 原上下文)` |
+| `Application::Create`：if-init 的 `buildResult`（约 671 行） | `DUCT_TRY(runtimeState->simulationDomain->Build(), 原上下文)` |
+| `Application::Create`：`runtimeResult`（约 682 行） | `DUCT_TRY_ASSIGN(auto createdRuntime, (原 GpuRuntime::Create 调用), 原上下文)`；后续 make_unique 传 `std::move(createdRuntime)` |
+| `Application::Create`：`platformResult`（约 529 行） | 特别修复：`DUCT_TRY_ASSIGN(auto plat, (原 Platform::Create 调用), "Failed to create platform")`。保留整个原 Error，原来的 Message、Subsystem、Origin、NativeCode、已有 contexts/related 不得丢失；新增一个 Application 上下文帧 |
+
+含花括号初始化器或模板逗号的宏实参，用括号包住完整调用表达式，不能让预处理器把逗号识别成新参数。
+不要添加函数、描述符 helper 或另一套宏来解决逗号问题。
+
+前 15 处保留原本的一帧上下文，位置随源码移动正常变化，不额外叠加 `PropagateError`。
+Platform 是本批唯一有意修正的诊断行为：顶层 "Failed to create platform" 从 root message 移到 context；
+根错误仍由 Platform 提供。成功行为不变。
+
+明确保留：`configResult` / `deviceResult` / `pathResult` 的日志分支，Profiler 的恢复与 related error，
+所有不带上下文的 `Result::Err(TakeError())` 分支，所有验证/状态更新、gate、清理与资源释放。
+它们不是本批遗漏项；不得为了消灭 IsErr 扩展清单。
+
+**相关测试修改已定**
+
+在 `test_application_resource_root.cpp` 添加
+`TEST(ApplicationCreateError, PreservesPlatformFailureOrigin)`，通过真正的 `Application::Create` 测试：
+
+1. 使用 `static_cast<duct::platform::WindowSystemPreference>(255)` 构造非法偏好。
+   当前 `ResolveSdlVideoDriverHint` 会在 SDL video 初始化和创建窗口前返回 InvalidData/Platform；
+   不通过关闭桌面、修改环境变量、mock 或新增生产注入接口制造失败。
+2. 先直接调用 `Platform::Create(PlatformInitDesc{.windowSystemPreference = invalidPreference})`
+   获得对照 Error。确认失败；该失败释放局部 SDL ownership，不保留活 Platform。
+3. 复用现有 TempDir helper，令 `ApplicationDesc::configPath` 指向其中不存在的配置文件，
+   配置默认值是现有允许行为；字符串变量必须活过 Create 调用。
+   设置 `enableRendering = false`、`windowSystemPreference = invalidPreference`，调用 Application::Create。
+4. 断言失败，Code 为 InvalidData，Subsystem 为 Platform；根 Message 与对照相同（不硬编码措辞），
+   Origin 的文件名、行号、函数名与对照相同。上下文数量比对照多 1，最后一帧是
+   "Failed to create platform"，调用点来自 application.cpp。该测试不得 skip。
+   修复前应因 root subsystem/message/origin 丢失而失败；无需为观察失败另造测试设施。
+
+同文件现有 4 处无显示环境 skip 分支把 "Failed to create platform" 当 root Message 查找。
+把这 4 个 Platform 子条件改为在 `Error::Contexts()` 中查找相同上下文文本，
+可用文件内一个小的 `HasErrorContext(const duct::Error&, std::string_view)` helper 去掉重复。
+保留外层 IsErr 检查、原 window 子条件、其余 skip 条件和测试名；不得改成“任意 Err 就 skip”。
+这是适配 root/context 所属位置，不是扩大允许跳过的失败种类。
+使用明确的 GTest 比较断言；新测试一个可命名行为。格式化只限修改范围。
+
+**验证范围和操作**
+
+前置 Result 首批已验证：42 项 Result 测试、宏合同程序和 GCC/Clang 公共模板编译。
+若这些源码未变，复用这份证据，本批不重跑全仓、Result、GPU、benchmark 或 Linux 全构建。
+本批不修改资源持有/释放；运行既有 Application 顺序创建销毁测试作为生命周期回归，
+不把通过该测试宣称为全仓内存泄漏检查。
+
+已经核实存在的构建目标：
+`duct_test_application_resource_root`、`duct_test_engine_builtin_resources`、`duct_test_startup_transaction`。
+前两个覆盖实际 Application/资源入口，第三个验证启动 gate 合同；它们均链接 duct_application。
+当前具名 Ninja dry-run 约 182 步，主要是 Result 公共头变更引起的待重编，执行前重新核对。
+检查是否有其他任务占用同一 Ninja 构建树；不并发 Ninja，不终止其他任务/用户进程。
+
+```powershell
+# 先从现有 cache 读取 Ninja 的准确路径，再预览这些具名目标。
+$taskNinja = ((Select-String -Path build/debug-msvc-ninja/CMakeCache.txt -Pattern '^CMAKE_MAKE_PROGRAM:FILEPATH=').Line -split '=', 2)[1]
+& $taskNinja -C build/debug-msvc-ninja -n duct_test_application_resource_root duct_test_engine_builtin_resources duct_test_startup_transaction
+
+# 本批构建只用这棵树；不 configure 第二棵树。
+.\tools\run_with_watchdog.ps1 -TimeoutSeconds 900 -IdleTimeoutSeconds 180 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja --target duct_test_application_resource_root duct_test_engine_builtin_resources duct_test_startup_transaction
+```
+
+构建成功后，在 `build/debug-msvc-ninja/tests/unit/application` 做 CTest discovery，
+只匹配 `^(duct_test_application_resource_root|duct_test_engine_builtin_resources|duct_test_startup_transaction)::`。
+先用 `-N` 确认每个目标分别匹配非零，再用 watchdog 跑相同过滤范围；测试超时 300 秒。
+若局部 CTest discovery 被无关过期程序阻塞，不重编无关目标；用下面的等价入口运行三个完整测试程序：
+
+```powershell
+$env:PATH = (Join-Path $PWD 'build/debug/vcpkg_installed/x64-windows/debug/bin') + ';' + $env:PATH
+# 三个程序分别运行，每次核对退出码和非零测试数量。
+.\tools\run_with_watchdog.ps1 -TimeoutSeconds 300 -IdleTimeoutSeconds 120 -- build/debug-msvc-ninja/tests/unit/application/duct_test_application_resource_root.exe --gtest_brief=1
+.\tools\run_with_watchdog.ps1 -TimeoutSeconds 300 -IdleTimeoutSeconds 120 -- build/debug-msvc-ninja/tests/unit/application/duct_test_engine_builtin_resources.exe --gtest_brief=1
+.\tools\run_with_watchdog.ps1 -TimeoutSeconds 300 -IdleTimeoutSeconds 120 -- build/debug-msvc-ninja/tests/unit/application/duct_test_startup_transaction.exe --gtest_brief=1
+python tools/check_error_policy.py --root .
+git diff --check
+```
+
+计划总验证预算 20 分钟。环境/锁/旧产物导致超限时报告原因和剩余检查，不靠扩大回归处理。
+Windows 预期三个测试目标零 skip；出现 skip、过滤器零匹配或旧测试失败须说明原因，不能报“全部通过”。
+允许上述既有生命周期测试创建自己的短暂窗口；不另行启动编辑器或改变用户当前窗口。
+日志放现有忽略的 build 目录，不提交日志、堆快照或新验证文档。
+
+**停止条件和交付**
+
+若宏尚无可选上下文、白名单分支已增加清理/恢复、被另一会话修改，或回归显示需要改资源/平台合同，
+暂停受影响项，给出具体位置及缺少的决定。其余已明确项目可继续，不自行放宽合同。
+遇到清单外重复，记录在“摩擦/缺口”，不能套宏掩盖，也不能借此扩展任务。
+
+交付：本批两个文件的 diff、16 处替换各自是否完成（简短分组即可）、新增回归结果、
+三个目标的实际构建/测试数量和 skip、错误策略/diff check 结果、未解决项与一行“摩擦/缺口”。
+不另建计划/TSV/JSON，不汇报其他任务的 dirty 文件为本批成果。
+完成后保留工作树等待原任务的判断者验收；自测通过不称独立审查。

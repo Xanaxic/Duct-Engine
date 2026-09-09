@@ -138,67 +138,44 @@ auto InitializeEngineResources(resource::AssetRegistry& assetRegistry,
     mountDesc.virtualRoot = "/engine";
     mountDesc.physicalRoot = engineResourceRoot;
     mountDesc.priority = 200;
-    auto mountResult = vfs.Mount(mountDesc);
-    if (mountResult.IsErr()) {
-        return duct::PropagateError(std::move(mountResult).TakeError(),
-                                    "Failed to mount engine resource root");
-    }
+    DUCT_TRY(vfs.Mount(mountDesc), "Failed to mount engine resource root");
 
-    auto registerBrdfResult = assetRegistry.RegisterAsset(
-        scene_renderer::kBrdfLutAssetId, scene_renderer::kBrdfLutVfsPath,
-        resource::ResourceTraits<resource::TextureResource>::GetTypeHash());
-    if (registerBrdfResult.IsErr()) {
-        return duct::PropagateError(std::move(registerBrdfResult).TakeError(),
-                                    "Failed to register BRDF LUT builtin asset");
-    }
+    DUCT_TRY(assetRegistry.RegisterAsset(
+                scene_renderer::kBrdfLutAssetId, scene_renderer::kBrdfLutVfsPath,
+                resource::ResourceTraits<resource::TextureResource>::GetTypeHash()),
+            "Failed to register BRDF LUT builtin asset");
 
-    auto registerEnvironmentResult = assetRegistry.RegisterAsset(
-        scene_renderer::kDefaultEnvironmentAssetId, scene_renderer::kDefaultEnvironmentVfsPath,
-        resource::ResourceTraits<resource::EnvironmentResource>::GetTypeHash());
-    if (registerEnvironmentResult.IsErr()) {
-        return duct::PropagateError(std::move(registerEnvironmentResult).TakeError(),
-                                    "Failed to register default environment builtin asset");
-    }
+    DUCT_TRY(assetRegistry.RegisterAsset(
+                scene_renderer::kDefaultEnvironmentAssetId,
+                scene_renderer::kDefaultEnvironmentVfsPath,
+                resource::ResourceTraits<resource::EnvironmentResource>::GetTypeHash()),
+            "Failed to register default environment builtin asset");
 
-    auto registerPreviewMeshResult = assetRegistry.RegisterAsset(
-        scene_renderer::kPreviewMeshAssetId, scene_renderer::kPreviewMeshVfsPath,
-        resource::ResourceTraits<resource::MeshResource>::GetTypeHash());
-    if (registerPreviewMeshResult.IsErr()) {
-        return duct::PropagateError(std::move(registerPreviewMeshResult).TakeError(),
-                                    "Failed to register preview mesh builtin asset");
-    }
+    DUCT_TRY(assetRegistry.RegisterAsset(
+                scene_renderer::kPreviewMeshAssetId, scene_renderer::kPreviewMeshVfsPath,
+                resource::ResourceTraits<resource::MeshResource>::GetTypeHash()),
+            "Failed to register preview mesh builtin asset");
 
-    auto registerPreviewTextureResult = assetRegistry.RegisterAsset(
-        scene_renderer::kPreviewTextureAssetId, scene_renderer::kPreviewTextureVfsPath,
-        resource::ResourceTraits<resource::TextureResource>::GetTypeHash());
-    if (registerPreviewTextureResult.IsErr()) {
-        return duct::PropagateError(std::move(registerPreviewTextureResult).TakeError(),
-                                    "Failed to register preview texture builtin asset");
-    }
+    DUCT_TRY(assetRegistry.RegisterAsset(
+                scene_renderer::kPreviewTextureAssetId, scene_renderer::kPreviewTextureVfsPath,
+                resource::ResourceTraits<resource::TextureResource>::GetTypeHash()),
+            "Failed to register preview texture builtin asset");
 
-    auto registerPreviewMaterialResult = assetRegistry.RegisterAsset(
-        scene_renderer::kPreviewMaterialAssetId, scene_renderer::kPreviewMaterialVfsPath,
-        resource::ResourceTraits<resource::MaterialResource>::GetTypeHash());
-    if (registerPreviewMaterialResult.IsErr()) {
-        return duct::PropagateError(std::move(registerPreviewMaterialResult).TakeError(),
-                                    "Failed to register preview material builtin asset");
-    }
+    DUCT_TRY(assetRegistry.RegisterAsset(
+                scene_renderer::kPreviewMaterialAssetId, scene_renderer::kPreviewMaterialVfsPath,
+                resource::ResourceTraits<resource::MaterialResource>::GetTypeHash()),
+            "Failed to register preview material builtin asset");
 
-    auto registerEditorBoxMeshResult = assetRegistry.RegisterAsset(
-        scene_renderer::kEditorBoxMeshAssetId, scene_renderer::kEditorBoxMeshVfsPath,
-        resource::ResourceTraits<resource::MeshResource>::GetTypeHash());
-    if (registerEditorBoxMeshResult.IsErr()) {
-        return duct::PropagateError(std::move(registerEditorBoxMeshResult).TakeError(),
-                                    "Failed to register editor box mesh builtin asset");
-    }
+    DUCT_TRY(assetRegistry.RegisterAsset(
+                scene_renderer::kEditorBoxMeshAssetId, scene_renderer::kEditorBoxMeshVfsPath,
+                resource::ResourceTraits<resource::MeshResource>::GetTypeHash()),
+            "Failed to register editor box mesh builtin asset");
 
-    auto registerEditorBoxMaterialResult = assetRegistry.RegisterAsset(
-        scene_renderer::kEditorBoxMaterialAssetId, scene_renderer::kEditorBoxMaterialVfsPath,
-        resource::ResourceTraits<resource::MaterialResource>::GetTypeHash());
-    if (registerEditorBoxMaterialResult.IsErr()) {
-        return duct::PropagateError(std::move(registerEditorBoxMaterialResult).TakeError(),
-                                    "Failed to register editor box material builtin asset");
-    }
+    DUCT_TRY(assetRegistry.RegisterAsset(
+                scene_renderer::kEditorBoxMaterialAssetId,
+                scene_renderer::kEditorBoxMaterialVfsPath,
+                resource::ResourceTraits<resource::MaterialResource>::GetTypeHash()),
+            "Failed to register editor box material builtin asset");
 
     return Result<void>::Ok();
 }
@@ -413,12 +390,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
     std::optional<config::Project> project;
     std::filesystem::path configPath;
     if (desc.projectPath.has_value()) {
-        auto projectResult = config::LoadProject(*desc.projectPath);
-        if (projectResult.IsErr()) {
-            return duct::PropagateError(std::move(projectResult).TakeError(),
-                                        "Failed to load project");
-        }
-        project = std::move(projectResult).Unwrap();
+        DUCT_TRY_ASSIGN(project, config::LoadProject(*desc.projectPath), "Failed to load project");
         if (desc.expectedProjectId.has_value() && project->id != *desc.expectedProjectId) {
             std::string message = "Application project identity mismatch: expected ";
             message += core::FormatGuid(*desc.expectedProjectId);
@@ -526,23 +498,19 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
 
     // 3. Create Platform
     DUCT_TRY(beginApplicationGate(ApplicationInitializePlatformGate()));
-    auto platformResult = platform::Platform::Create(platform::PlatformInitDesc{
+    const platform::PlatformInitDesc platformDesc{
         .appName = config.window.title.c_str(),
         .windowSystemPreference = desc.windowSystemPreference,
         .pointerRouting = desc.pointerRoutingPolicy,
-    });
-    if (platformResult.IsErr()) {
-        return Result<Application>::Err(std::move(platformResult).TakeError().Code(),
-                                        "Failed to create platform",
-                                        duct::ErrorSubsystem::Application);
-    }
-    auto plat = std::move(platformResult).Unwrap();
+    };
+    DUCT_TRY_ASSIGN(auto plat, platform::Platform::Create(platformDesc),
+                    "Failed to create platform");
 
     DUCT_TRY(completeApplicationGate());
 
     // 4. Create Window
     DUCT_TRY(beginApplicationGate(ApplicationCreateWorkspaceWindowGate()));
-    auto windowResult = plat.CreateWindow(platform::WindowDesc{
+    const platform::WindowDesc windowDesc{
         .title = config.window.title.c_str(),
         .width = static_cast<std::uint32_t>(config.window.width),
         .height = static_cast<std::uint32_t>(config.window.height),
@@ -556,12 +524,9 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
             desc.initialFramePolicy == ApplicationInitialFramePolicy::ShowAfterFirstPresentedFrame
                 ? platform::WindowInitialVisibility::Deferred
                 : platform::WindowInitialVisibility::Visible,
-    });
-    if (windowResult.IsErr()) {
-        return duct::PropagateError(std::move(windowResult).TakeError(),
-                                    "Failed to create application window");
-    }
-    auto window = std::move(windowResult).Unwrap();
+    };
+    DUCT_TRY_ASSIGN(auto window, plat.CreateWindow(windowDesc),
+                    "Failed to create application window");
 
     DUCT_TRY(completeApplicationGate());
 
@@ -591,13 +556,10 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
                     "RHI factory returned an invalid device/primary presentation target pair",
                     duct::ErrorSubsystem::Application);
             }
-            auto primaryTargetInfo =
-                rhiDevice->GetPresentationTargetInfo(primaryPresentationTarget);
-            if (primaryTargetInfo.IsErr()) {
-                return duct::PropagateError(std::move(primaryTargetInfo).TakeError(),
-                                            "Failed to query primary presentation target");
-            }
-            if (primaryTargetInfo.Unwrap().windowId != window.Id()) {
+            DUCT_TRY_ASSIGN(auto primaryTargetInfo,
+                            rhiDevice->GetPresentationTargetInfo(primaryPresentationTarget),
+                            "Failed to query primary presentation target");
+            if (primaryTargetInfo.windowId != window.Id()) {
                 return Result<Application>::Err(
                     ErrorCode::InvalidState,
                     "Primary presentation target is bound to a different platform window",
@@ -640,21 +602,14 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         mountDesc.virtualRoot = "/project";
         mountDesc.physicalRoot = project->contentRoot;
         mountDesc.priority = 100;
-        auto mountResult = runtimeState->vfs.Mount(mountDesc);
-        if (mountResult.IsErr()) {
-            return duct::PropagateError(std::move(mountResult).TakeError(),
-                                        "Failed to mount project content root");
-        }
+        DUCT_TRY(runtimeState->vfs.Mount(mountDesc), "Failed to mount project content root");
     }
 
     DUCT_TRY(completeApplicationGate());
 
     DUCT_TRY(beginApplicationGate(ApplicationInitializeRuntimeServicesGate()));
-    auto jobInitResult = runtimeState->jobSystem.Initialize(jobs::JobSystemDesc{});
-    if (jobInitResult.IsErr()) {
-        return duct::PropagateError(std::move(jobInitResult).TakeError(),
-                                    "Failed to initialize JobSystem");
-    }
+    DUCT_TRY(runtimeState->jobSystem.Initialize(jobs::JobSystemDesc{}),
+             "Failed to initialize JobSystem");
     runtimeState->resourceRegistry =
         std::make_unique<resource::ResourceRegistry>(runtimeState->vfs);
     runtimeState->sceneWorld = std::make_unique<scene::SceneWorld>(runtimeState->world);
@@ -668,10 +623,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
     const ecs::SystemId velocityIntegratorId = runtimeState->simulationDomain->RegisterSystem(
         ecs::Stage::Update, *runtimeState->velocityIntegrator);
     (void)velocityIntegratorId;
-    if (auto buildResult = runtimeState->simulationDomain->Build(); buildResult.IsErr()) {
-        return duct::PropagateError(std::move(buildResult).TakeError(),
-                                    "Simulation domain build failed");
-    }
+    DUCT_TRY(runtimeState->simulationDomain->Build(), "Simulation domain build failed");
 
     DUCT_TRY(completeApplicationGate());
 
@@ -679,16 +631,15 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
 
     DUCT_TRY(beginApplicationGate(ApplicationCreateGpuRuntimeGate()));
     if (rhiDevice) {
-        auto runtimeResult = gpu_runtime::GpuRuntime::Create(gpu_runtime::GpuRuntimeCreateDesc{
+        const gpu_runtime::GpuRuntimeCreateDesc gpuRuntimeDesc{
             .device = rhiDevice.get(),
             .debugName = "application_gpu_runtime",
-        });
-        if (runtimeResult.IsErr()) {
-            return duct::PropagateError(std::move(runtimeResult).TakeError(),
-                                        "Failed to create GpuRuntime");
-        }
+        };
+        DUCT_TRY_ASSIGN(auto createdRuntime,
+                        gpu_runtime::GpuRuntime::Create(gpuRuntimeDesc),
+                        "Failed to create GpuRuntime");
         runtimeState->gpuRuntime =
-            std::make_unique<gpu_runtime::GpuRuntime>(std::move(runtimeResult).Unwrap());
+            std::make_unique<gpu_runtime::GpuRuntime>(std::move(createdRuntime));
 
         DUCT_TRY(completeApplicationGate());
 

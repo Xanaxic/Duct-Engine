@@ -3,8 +3,10 @@
 #include "engine/application/engine_resources.h"
 #include "engine/core/config/engine_config.h"
 #include "engine/core/config/project_config.h"
+#include "engine/core/error/error.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/identity/project_id.h"
+#include "engine/platform/platform.h"
 #include "tests/shared/temp_dir.h"
 
 #include <filesystem>
@@ -12,6 +14,7 @@
 #include <gtest/gtest.h>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace {
 
@@ -32,6 +35,15 @@ void WriteTextFile(const std::filesystem::path& path, std::string_view text) {
     auto canonical = std::filesystem::weakly_canonical(path, ec);
     EXPECT_FALSE(ec) << ec.message();
     return canonical;
+}
+
+[[nodiscard]] auto HasErrorContext(const duct::Error& error, std::string_view message) -> bool {
+    for (const auto& context : error.Contexts()) {
+        if (context.message == message) {
+            return true;
+        }
+    }
+    return false;
 }
 
 struct TestApplicationProject {
@@ -142,8 +154,7 @@ TEST(ApplicationCreateResourceRoot, RenderingDisabledDoesNotRequireEngineResourc
     desc.enableRendering = false;
 
     auto app = duct::app::Application::Create(desc);
-    if (app.IsErr() && std::string(app.GetError().Message()).find("Failed to create platform") !=
-                           std::string::npos) {
+    if (app.IsErr() && HasErrorContext(app.GetError(), "Failed to create platform")) {
         GTEST_SKIP() << "No display server; cannot create the Application window.";
     }
     if (app.IsErr() && std::string(app.GetError().Message()).find("Failed to create window") !=
@@ -162,9 +173,7 @@ TEST(ApplicationControl, RequestQuitBeforeRunExitsCleanly) {
     desc.enableRendering = false;
 
     auto appResult = duct::app::Application::Create(desc);
-    if (appResult.IsErr() &&
-        std::string(appResult.GetError().Message()).find("Failed to create platform") !=
-            std::string::npos) {
+    if (appResult.IsErr() && HasErrorContext(appResult.GetError(), "Failed to create platform")) {
         GTEST_SKIP() << "No display server; cannot create the Application window.";
     }
     if (appResult.IsErr() &&
@@ -192,8 +201,7 @@ TEST(ApplicationLifecycle, SequentialApplicationsCanCreateRunAndDestroyInOneProc
 
         auto appResult = duct::app::Application::Create(desc);
         if (appResult.IsErr() &&
-            (std::string(appResult.GetError().Message()).find("Failed to create platform") !=
-                 std::string::npos ||
+            (HasErrorContext(appResult.GetError(), "Failed to create platform") ||
              std::string(appResult.GetError().Message()).find("Failed to create window") !=
                  std::string::npos)) {
             GTEST_SKIP() << "No display server; cannot create the Application window.";
@@ -305,9 +313,45 @@ TEST(ApplicationProjectIdentity, MatchingExpectedIdentityContinuesApplicationCre
 
     auto app = duct::app::Application::Create(desc);
     if (app.IsErr() &&
-        (app.GetError().Message().find("Failed to create platform") != std::string_view::npos ||
+        (HasErrorContext(app.GetError(), "Failed to create platform") ||
          app.GetError().Message().find("Failed to create window") != std::string_view::npos)) {
         GTEST_SKIP() << "No display server; identity comparison already passed.";
     }
     ASSERT_TRUE(app.IsOk()) << app.GetError().Message();
+}
+
+TEST(ApplicationCreateError, PreservesPlatformFailureOrigin) {
+    constexpr auto invalidPreference =
+        static_cast<duct::platform::WindowSystemPreference>(255);
+
+    auto baseline = duct::platform::Platform::Create(duct::platform::PlatformInitDesc{
+        .windowSystemPreference = invalidPreference,
+    });
+    ASSERT_TRUE(baseline.IsErr());
+    const auto& baselineError = baseline.GetError();
+
+    auto temp = MakeTempDir("app_create_platform_error_origin");
+    const std::string missingConfig = temp.Subpath("missing.toml").string();
+
+    duct::app::ApplicationDesc desc;
+    desc.configPath = missingConfig.c_str();
+    desc.enableRendering = false;
+    desc.windowSystemPreference = invalidPreference;
+
+    auto app = duct::app::Application::Create(desc);
+    ASSERT_TRUE(app.IsErr());
+    const auto& error = app.GetError();
+
+    EXPECT_EQ(error.Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(error.Subsystem(), duct::ErrorSubsystem::Platform);
+    EXPECT_EQ(error.Message(), baselineError.Message());
+    EXPECT_EQ(std::string_view(error.Origin().file_name()),
+              std::string_view(baselineError.Origin().file_name()));
+    EXPECT_EQ(error.Origin().line(), baselineError.Origin().line());
+    EXPECT_EQ(std::string_view(error.Origin().function_name()),
+              std::string_view(baselineError.Origin().function_name()));
+    ASSERT_EQ(error.Contexts().size(), baselineError.Contexts().size() + 1U);
+    EXPECT_EQ(error.Contexts().back().message, "Failed to create platform");
+    EXPECT_NE(std::string_view(error.Contexts().back().location.file_name()).find("application.cpp"),
+              std::string_view::npos);
 }
