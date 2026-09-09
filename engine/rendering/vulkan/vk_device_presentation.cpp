@@ -1,5 +1,6 @@
 #include "vk_command_list.h"
 #include "vk_device_internal.h"
+#include "engine/core/error/result_macros.h"
 
 #include <string>
 #include <utility>
@@ -73,14 +74,8 @@ auto VulkanDevice::BeginPresentationBatch(std::span<const PresentationTargetRequ
             ErrorSubsystem::Rendering);
     }
 
-    auto preflight = impl_->presentationOwner_->PreflightBatch(requests);
-    if (preflight.IsErr()) {
-        return Result<BeginPresentationBatchOutcome>::Err(std::move(preflight).TakeError());
-    }
-    auto preparedFrame = impl_->frameExecutor_.PrepareFrameSlot();
-    if (preparedFrame.IsErr()) {
-        return Result<BeginPresentationBatchOutcome>::Err(std::move(preparedFrame).TakeError());
-    }
+    DUCT_TRY(impl_->presentationOwner_->PreflightBatch(requests));
+    DUCT_TRY(impl_->frameExecutor_.PrepareFrameSlot());
 
     auto acquired = impl_->presentationOwner_->AcquirePreparedBatch(
         requests, impl_->frameExecutor_.GetCurrentFrameSlot());
@@ -328,10 +323,7 @@ auto VulkanDevice::ServicePresentationRetirements(PresentationRetirementServiceM
     auto retirementPoll = std::move(poll).Unwrap();
     if (retirementPoll.PresentQueueDrainRequired() &&
         mode == PresentationRetirementServiceMode::AllowPresentQueueDrain) {
-        auto drained = impl_->presentationOwner_->DrainPresentQueue();
-        if (drained.IsErr()) {
-            return Result<PresentationRetirementServiceResult>::Err(std::move(drained).TakeError());
-        }
+        DUCT_TRY(impl_->presentationOwner_->DrainPresentQueue());
         auto refreshedGpuProgress = impl_->frameExecutor_.PollCompletedGpuProgress();
         if (refreshedGpuProgress.IsErr()) {
             return Result<PresentationRetirementServiceResult>::Err(

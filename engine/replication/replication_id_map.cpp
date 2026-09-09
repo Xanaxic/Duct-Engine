@@ -1,4 +1,5 @@
 #include "engine/replication/replication_id_map.h"
+#include "engine/core/error/result_macros.h"
 
 #include <limits>
 #include <string>
@@ -12,10 +13,7 @@ auto IdMap::Allocate(ecs::EntityHandle entity) -> Result<networking::NetworkEnti
                                                         duct::ErrorSubsystem::Networking);
     }
     const auto id = nextId_;
-    auto insertResult = Insert(id, entity);
-    if (insertResult.IsErr()) {
-        return Result<networking::NetworkEntityId>::Err(std::move(insertResult).TakeError());
-    }
+    DUCT_TRY(Insert(id, entity));
     nextId_ = networking::NetworkEntityId{nextId_.Value() + 1};
     return Result<networking::NetworkEntityId>::Ok(id);
 }

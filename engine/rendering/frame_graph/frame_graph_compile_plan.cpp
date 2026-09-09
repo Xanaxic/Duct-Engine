@@ -1,5 +1,6 @@
 #include "frame_graph_compile_plan.h"
 
+#include "engine/core/error/result_macros.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 
 #include <algorithm>
@@ -1079,10 +1080,7 @@ auto BuildCompilePlan(const Builder& builder) -> Result<CompilePlan> {
     const auto& resources = builder.GetResourceDeclarations();
     for (const auto& resource : resources) {
         if (IsTextureKind(resource.kind)) {
-            auto validation = ValidateTextureDesc(resource.desc, resource.handle);
-            if (validation.IsErr()) {
-                return Result<CompilePlan>::Err(std::move(validation).TakeError());
-            }
+            DUCT_TRY(ValidateTextureDesc(resource.desc, resource.handle));
             auto importedValidation =
                 ValidateImportedTextureDesc(resource.desc, resource.kind, resource.handle);
             if (importedValidation.IsErr()) {
@@ -1122,10 +1120,7 @@ auto BuildCompilePlan(const Builder& builder) -> Result<CompilePlan> {
             }
         }
         if (IsBufferKind(resource.kind) && resource.kind != ResourceKind::ScratchBuffer) {
-            auto validation = ValidateBufferDesc(resource.bufferDesc, resource.handle);
-            if (validation.IsErr()) {
-                return Result<CompilePlan>::Err(std::move(validation).TakeError());
-            }
+            DUCT_TRY(ValidateBufferDesc(resource.bufferDesc, resource.handle));
             if (resource.kind == ResourceKind::ImportedBuffer) {
                 auto importedValidation =
                     ValidateImportedBufferDesc(resource.bufferDesc, resource.handle);
@@ -1277,10 +1272,7 @@ auto BuildCompilePlan(const Builder& builder) -> Result<CompilePlan> {
             if (validation.IsErr()) {
                 return Result<CompilePlan>::Err(std::move(validation).TakeError());
             }
-            auto intentValidation = ValidateUseIntent(use, declaration.name);
-            if (intentValidation.IsErr()) {
-                return Result<CompilePlan>::Err(std::move(intentValidation).TakeError());
-            }
+            DUCT_TRY(ValidateUseIntent(use, declaration.name));
             pass.uses.push_back(use);
             NoteUse(plan, use, passIndex);
         }

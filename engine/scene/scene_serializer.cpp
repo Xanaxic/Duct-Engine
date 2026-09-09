@@ -388,10 +388,7 @@ auto Serializer::Save(const SceneWorld& sceneWorld) const
                 continue;
             }
             std::vector<std::byte> payload;
-            auto written = entry->writePayload(world, rec.entity, *registry_, payload);
-            if (written.IsErr()) {
-                return duct::Result<std::vector<std::byte>>::Err(std::move(written).TakeError());
-            }
+            DUCT_TRY(entry->writePayload(world, rec.entity, *registry_, payload));
             entityRecords.push_back(OutComponentRecord{
                 .entityIndex = index,
                 .typeHash = entry->typeHash,
@@ -524,10 +521,7 @@ auto Serializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> data) c
             duct::ErrorCode::InvalidData, "Scene load requires an empty unknown-component store",
             duct::ErrorSubsystem::Application);
     }
-    auto initialRebuildRes = sceneWorld.RebuildIndices();
-    if (initialRebuildRes.IsErr()) {
-        return duct::Result<LoadReport>::Err(std::move(initialRebuildRes).TakeError());
-    }
+    DUCT_TRY(sceneWorld.RebuildIndices());
 
     if (data.size() < 16) {
         return duct::Result<LoadReport>::Err(duct::ErrorCode::InvalidData,

@@ -1,5 +1,6 @@
 #include "vk_descriptor_pool_manager.h"
 
+#include "engine/core/error/result_macros.h"
 #include "vk_common.h"
 
 #include <vulkan/vulkan.h>
@@ -250,15 +251,9 @@ auto VulkanDescriptorPoolManager::Create(VkDevice device, VulkanDescriptorPoolBu
             duct::ErrorSubsystem::Rendering);
     }
 
-    auto budgetResult = ValidateDescriptorPoolBudget(budget);
-    if (budgetResult.IsErr()) {
-        return Result<VulkanDescriptorPoolManager>::Err(std::move(budgetResult).TakeError());
-    }
+    DUCT_TRY(ValidateDescriptorPoolBudget(budget));
 
-    auto callbackResult = ValidateDescriptorPoolCallbacks(callbacks);
-    if (callbackResult.IsErr()) {
-        return Result<VulkanDescriptorPoolManager>::Err(std::move(callbackResult).TakeError());
-    }
+    DUCT_TRY(ValidateDescriptorPoolCallbacks(callbacks));
 
     return Result<VulkanDescriptorPoolManager>::Ok(
         VulkanDescriptorPoolManager(device, budget, callbacks));
@@ -356,10 +351,7 @@ auto VulkanDescriptorPoolManager::Allocate(VkDescriptorSetLayout layout)
                 duct::ErrorSubsystem::Rendering);
         }
 
-        auto createResult = CreatePool();
-        if (createResult.IsErr()) {
-            return Result<VulkanDescriptorSetAllocation>::Err(std::move(createResult).TakeError());
-        }
+        DUCT_TRY(CreatePool());
 
         const std::uint32_t newPoolIndex = PoolCount() - 1;
         VkDescriptorSetAllocateInfo allocateInfo{};

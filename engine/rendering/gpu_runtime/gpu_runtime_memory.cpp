@@ -1,12 +1,10 @@
+#include "engine/core/error/result_macros.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime_internal.h"
 
 namespace duct::gpu_runtime {
 
 auto GpuRuntime::CreateBuffer(const rhi::BufferDesc& desc) -> Result<rhi::BufferHandle> {
-    auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::CreateBuffer");
-    if (stateValidation.IsErr()) {
-        return Result<rhi::BufferHandle>::Err(std::move(stateValidation).TakeError());
-    }
+    DUCT_TRY(ValidateRuntimeState(state_, "GpuRuntime::CreateBuffer"));
 
     auto createResult = state_->device->CreateBuffer(desc);
     if (createResult.IsErr()) {
@@ -50,10 +48,7 @@ auto GpuRuntime::RetireBuffer(rhi::BufferHandle handle, rhi::GpuRetirementToken 
 }
 
 auto GpuRuntime::CreateTexture(const rhi::TextureDesc& desc) -> Result<rhi::TextureHandle> {
-    auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::CreateTexture");
-    if (stateValidation.IsErr()) {
-        return Result<rhi::TextureHandle>::Err(std::move(stateValidation).TakeError());
-    }
+    DUCT_TRY(ValidateRuntimeState(state_, "GpuRuntime::CreateTexture"));
 
     auto createResult = state_->device->CreateTexture(desc);
     if (createResult.IsErr()) {

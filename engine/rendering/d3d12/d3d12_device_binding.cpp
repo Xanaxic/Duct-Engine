@@ -4,6 +4,7 @@
 #include "d3d12_pipeline.h"
 
 #include "engine/core/log/log.h"
+#include "engine/core/error/result_macros.h"
 
 #include <algorithm>
 #include <string>
@@ -119,10 +120,7 @@ auto D3D12Device::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Result
                                            impl_->DeviceLostMessage("CreatePipelineLayout"),
                                            duct::ErrorSubsystem::Rendering);
     }
-    auto validation = Validate(desc);
-    if (validation.IsErr()) {
-        return Result<PipelineHandle>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(Validate(desc));
 
     std::vector<BindGroupLayoutHandle> bindGroupLayoutHandles;
     bindGroupLayoutHandles.reserve(desc.bindGroupLayouts.size());
@@ -224,10 +222,7 @@ auto D3D12Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
                                            impl_->DeviceLostMessage("CreateGraphicsPipeline"),
                                            duct::ErrorSubsystem::Rendering);
     }
-    auto validation = Validate(desc);
-    if (validation.IsErr()) {
-        return Result<PipelineHandle>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(Validate(desc));
     if (desc.vertexBuffers.size() > 1) {
         return Result<PipelineHandle>::Err(
             ErrorCode::InvalidData,
@@ -349,10 +344,7 @@ auto D3D12Device::CreateSampler(const SamplerDesc& desc) -> Result<SamplerHandle
                                           "D3D12 CreateSampler requires an initialized device",
                                           duct::ErrorSubsystem::Rendering);
     }
-    auto validation = Validate(desc);
-    if (validation.IsErr()) {
-        return Result<SamplerHandle>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(Validate(desc));
     auto nativeDesc = BuildD3D12SamplerDesc(desc);
     if (nativeDesc.IsErr()) {
         return Result<SamplerHandle>::Err(std::move(nativeDesc).TakeError());
@@ -382,10 +374,7 @@ auto D3D12Device::CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
             ErrorCode::NotInitialized, "D3D12 CreateBindGroupLayout requires an initialized device",
             duct::ErrorSubsystem::Rendering);
     }
-    auto validation = Validate(desc);
-    if (validation.IsErr()) {
-        return Result<BindGroupLayoutHandle>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(Validate(desc));
 
     const BindGroupLayoutHandle handle =
         impl_->registries_.bindGroupLayouts.Allocate(desc.debugName);

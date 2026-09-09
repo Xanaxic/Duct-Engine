@@ -2,6 +2,7 @@
 
 #include "d3d12_device_lost.h"
 #include "d3d12_dxc_blob.h"
+#include "engine/core/error/result_macros.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -273,20 +274,14 @@ D3D12ShaderModule::D3D12ShaderModule(std::vector<std::byte> bytecode,
     : bytecode_(std::move(bytecode)), reflection_(std::move(reflection)) {}
 
 auto D3D12ShaderModule::Create(const ShaderModuleDesc& desc) -> Result<D3D12ShaderModule> {
-    auto validateResult = Validate(desc);
-    if (validateResult.IsErr()) {
-        return Result<D3D12ShaderModule>::Err(std::move(validateResult).TakeError());
-    }
+    DUCT_TRY(Validate(desc));
     if (desc.format != ShaderBytecodeFormat::Dxil) {
         return Result<D3D12ShaderModule>::Err(ErrorCode::InvalidData,
                                               "D3D12ShaderModule only accepts DXIL shader bytecode",
                                               duct::ErrorSubsystem::Rendering);
     }
 
-    auto dxilResult = ValidateDxilContainer(desc.bytecode);
-    if (dxilResult.IsErr()) {
-        return Result<D3D12ShaderModule>::Err(std::move(dxilResult).TakeError());
-    }
+    DUCT_TRY(ValidateDxilContainer(desc.bytecode));
 
     auto reflectionResult = ReflectDxil(desc);
     if (reflectionResult.IsErr()) {

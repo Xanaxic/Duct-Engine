@@ -2,6 +2,7 @@
 
 #include "vk_common.h"
 
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 
 #include <vulkan/vulkan.h>
@@ -35,10 +36,7 @@ namespace duct::rhi::vulkan {
 }
 
 auto MakeVulkanBufferCreateInfo(const BufferDesc& desc) -> Result<VkBufferCreateInfo> {
-    auto validateResult = Validate(desc);
-    if (validateResult.IsErr()) {
-        return Result<VkBufferCreateInfo>::Err(std::move(validateResult).TakeError());
-    }
+    DUCT_TRY(Validate(desc));
 
     VkBufferCreateInfo bufferInfo{};
     bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
@@ -153,10 +151,7 @@ auto VulkanBuffer::Create(VulkanGpuAllocator& allocator, VkDevice device, const 
 auto VulkanBuffer::CreatePlaced(VulkanGpuAllocator& allocator, VkDevice device,
                                 VulkanGpuAllocation& backingAllocation, VkDeviceSize offset,
                                 const BufferDesc& desc) -> Result<VulkanBuffer> {
-    auto validateResult = Validate(desc);
-    if (validateResult.IsErr()) {
-        return Result<VulkanBuffer>::Err(std::move(validateResult).TakeError());
-    }
+    DUCT_TRY(Validate(desc));
     if (HasAnyFlag(desc.usage, BufferUsage::DeviceAddressable) &&
         !allocator.SupportsBufferDeviceAddress()) {
         return Result<VulkanBuffer>::Err(

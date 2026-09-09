@@ -1,6 +1,7 @@
 #include "project_index.h"
 
 #include "engine/core/config/config_parse.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/io/atomic_file.h"
 #include "engine/core/io/path_codec.h"
 
@@ -238,12 +239,7 @@ struct ParsedEntry {
 
 [[nodiscard]] auto AppendParsedEntry(ProjectIndex& index, const ParsedEntry& parsed,
                                      std::size_t lineNumber) -> Result<void> {
-    auto finished = FinishParsedEntry(parsed, lineNumber);
-    if (finished.IsErr()) {
-        return Result<void>::Err(std::move(finished).TakeError());
-    }
-
-    auto entry = std::move(finished).Unwrap();
+    DUCT_TRY_ASSIGN(auto entry, FinishParsedEntry(parsed, lineNumber));
     const auto duplicate =
         std::any_of(index.entries.begin(), index.entries.end(),
                     [projectId = entry.projectId](const ProjectIndexEntry& existing) {
@@ -329,10 +325,7 @@ auto LoadProjectIndex(const std::filesystem::path& path) -> Result<ProjectIndex>
                 return ParseError(lineNumber, "project entry before index version");
             }
             if (currentEntry.has_value()) {
-                auto append = AppendParsedEntry(index, *currentEntry, lineNumber);
-                if (append.IsErr()) {
-                    return Result<ProjectIndex>::Err(std::move(append).TakeError());
-                }
+                DUCT_TRY(AppendParsedEntry(index, *currentEntry, lineNumber));
             }
             currentEntry = ParsedEntry{};
             inHeader = false;

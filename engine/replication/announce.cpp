@@ -1,5 +1,6 @@
 #include "engine/replication/announce.h"
 
+#include "engine/core/error/result_macros.h"
 #include "engine/replication/replication_wire.h"
 
 #include <limits>
@@ -90,10 +91,7 @@ auto DecodeAnnounce(std::span<const std::byte> bytes) -> Result<std::vector<Anno
     }
 
     auto count = countResult.Unwrap();
-    auto countValidation = ValidateEntryCount(reader, count);
-    if (countValidation.IsErr()) {
-        return Result<std::vector<AnnounceEntry>>::Err(std::move(countValidation).TakeError());
-    }
+    DUCT_TRY(ValidateEntryCount(reader, count));
 
     std::vector<AnnounceEntry> entries;
     entries.reserve(count);

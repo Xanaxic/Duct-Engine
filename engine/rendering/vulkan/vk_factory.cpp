@@ -4,6 +4,7 @@
 #include "vk_instance.h"
 #include "vk_physical_device.h"
 
+#include "engine/core/error/result_macros.h"
 #include "engine/platform/vulkan_surface.h"
 
 #include <vulkan/vulkan.h>
@@ -42,23 +43,13 @@ auto CreateVulkanDevice(const Config& config, const AdapterInfo& adapter,
 }
 
 auto EnumerateVulkanAdapters() -> Result<std::vector<AdapterInfo>> {
-    auto instanceResult = CreateAdapterEnumerationInstance();
-    if (instanceResult.IsErr()) {
-        return Result<std::vector<AdapterInfo>>::Err(std::move(instanceResult).TakeError());
-    }
-
-    auto instance = std::move(instanceResult).Unwrap();
+    DUCT_TRY_ASSIGN(auto instance, CreateAdapterEnumerationInstance());
     return vulkan::EnumeratePhysicalDeviceAdapters(instance.Get());
 }
 
 auto VulkanAdapterSupportsPresentation(const AdapterInfo& adapter, const platform::Window& window)
     -> Result<bool> {
-    auto instanceResult = CreatePresentationQueryInstance(window);
-    if (instanceResult.IsErr()) {
-        return Result<bool>::Err(std::move(instanceResult).TakeError());
-    }
-
-    auto instance = std::move(instanceResult).Unwrap();
+    DUCT_TRY_ASSIGN(auto instance, CreatePresentationQueryInstance(window));
     auto surfaceResult = platform::CreateVulkanSurface(instance.Get(), window);
     if (surfaceResult.IsErr()) {
         return Result<bool>::Err(std::move(surfaceResult).TakeError());

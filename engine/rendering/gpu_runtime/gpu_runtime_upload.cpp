@@ -1,3 +1,4 @@
+#include "engine/core/error/result_macros.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime_internal.h"
 
 #include <algorithm>
@@ -301,10 +302,7 @@ auto GpuRuntime::QueueUpload(GpuUploadBatch& batch, const GpuTextureUploadReques
 }
 
 auto GpuRuntime::StageBatchUpload(const GpuUploadDesc& desc) -> Result<GpuUploadTicket> {
-    auto targetValidation = ValidateUploadTarget(desc);
-    if (targetValidation.IsErr()) {
-        return Result<GpuUploadTicket>::Err(std::move(targetValidation).TakeError());
-    }
+    DUCT_TRY(ValidateUploadTarget(desc));
 
     std::lock_guard lock(state_->mutex);
     std::uint32_t index = 0;
@@ -602,10 +600,7 @@ auto GpuRuntime::StageUpload(const GpuUploadDesc& desc) -> Result<GpuUploadTicke
     if (stateValidation.IsErr()) {
         return RuntimeStateError<GpuUploadTicket>(std::move(stateValidation));
     }
-    auto targetValidation = ValidateUploadTarget(desc);
-    if (targetValidation.IsErr()) {
-        return Result<GpuUploadTicket>::Err(std::move(targetValidation).TakeError());
-    }
+    DUCT_TRY(ValidateUploadTarget(desc));
 
     std::lock_guard lock(state_->mutex);
     if (desc.path == UploadPath::DirectWriteDeviceLocalHostVisible && desc.target.resident) {

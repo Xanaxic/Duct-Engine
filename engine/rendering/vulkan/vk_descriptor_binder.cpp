@@ -5,6 +5,7 @@
 #include "vk_texture.h"
 
 #include "engine/core/log/log.h"
+#include "engine/core/error/result_macros.h"
 
 #include <cassert>
 #include <utility>
@@ -90,12 +91,7 @@ auto VulkanDescriptorBinder::CreateBindGroupLayout(const BindGroupLayoutDesc& de
                                                   duct::ErrorSubsystem::Rendering);
     }
 
-    auto layoutResult = VulkanDescriptorLayout::Create(device_, desc);
-    if (layoutResult.IsErr()) {
-        return Result<BindGroupLayoutHandle>::Err(std::move(layoutResult).TakeError());
-    }
-
-    auto layout = std::move(layoutResult).Unwrap();
+    DUCT_TRY_ASSIGN(auto layout, VulkanDescriptorLayout::Create(device_, desc));
     std::vector<BindGroupLayoutEntry> bindings(desc.bindings.begin(), desc.bindings.end());
 
     std::uint32_t index = 0;

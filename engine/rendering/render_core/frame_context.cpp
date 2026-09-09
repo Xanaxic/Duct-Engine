@@ -1,6 +1,7 @@
 #include "frame_context.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 
 namespace duct::render {
 
@@ -150,10 +151,7 @@ auto FrameContext::AccessResource(frame_graph::ResourceHandle handle,
 
 auto FrameContext::ResolveTexture(frame_graph::ResourceHandle handle,
                                   FrameResourceAccess access) const -> Result<FrameTextureView> {
-    auto accessResult = AccessResource(handle, access);
-    if (accessResult.IsErr()) {
-        return Result<FrameTextureView>::Err(std::move(accessResult).TakeError());
-    }
+    DUCT_TRY(AccessResource(handle, access));
     const auto it = declarations_.find(handle);
     const FrameResourceDeclaration& declaration = it->second;
     if (!declaration.texture.IsValid()) {
@@ -173,10 +171,7 @@ auto FrameContext::ResolveTexture(frame_graph::ResourceHandle handle,
 
 auto FrameContext::ResolveBuffer(frame_graph::ResourceHandle handle,
                                  FrameResourceAccess access) const -> Result<FrameBufferView> {
-    auto accessResult = AccessResource(handle, access);
-    if (accessResult.IsErr()) {
-        return Result<FrameBufferView>::Err(std::move(accessResult).TakeError());
-    }
+    DUCT_TRY(AccessResource(handle, access));
     const auto it = declarations_.find(handle);
     const FrameResourceDeclaration& declaration = it->second;
     if (!declaration.buffer.IsValid()) {

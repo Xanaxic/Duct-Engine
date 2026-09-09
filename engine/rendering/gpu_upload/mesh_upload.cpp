@@ -1,6 +1,7 @@
 #include "engine/rendering/gpu_upload/mesh_upload.h"
 
 #include "engine/core/error/assert.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/resource/resource_types/mesh_resource.h"
@@ -75,10 +76,7 @@ void DestroyMeshBuffers(duct::gpu_runtime::GpuRuntime& gpuRuntime,
 
 [[nodiscard]] auto ValidateMeshForUpload(const duct::resource::MeshResource& mesh)
     -> duct::Result<void> {
-    auto schemaValidation = duct::resource::ValidateMeshAsset(mesh);
-    if (schemaValidation.IsErr()) {
-        return duct::PropagateError(std::move(schemaValidation).TakeError(), "MeshUpload");
-    }
+    DUCT_TRY(duct::resource::ValidateMeshAsset(mesh), "MeshUpload");
 
     auto vertices = mesh.GetVertices();
     auto indices = mesh.GetIndices();
@@ -183,11 +181,7 @@ void DestroyMeshBuffers(duct::gpu_runtime::GpuRuntime& gpuRuntime,
     vbDesc.memoryUsage = rhi::MemoryUsage::GpuOnly;
     vbDesc.debugName = "mesh_vertex_buffer";
 
-    auto vbResult = gpuRuntime.CreateBuffer(vbDesc);
-    if (vbResult.IsErr()) {
-        return duct::Result<MeshBuffers>::Err(std::move(vbResult).TakeError());
-    }
-    auto vb = std::move(vbResult).Unwrap();
+    DUCT_TRY_ASSIGN(auto vb, gpuRuntime.CreateBuffer(vbDesc));
 
     // 5-6. Create GPU-only index buffer
     rhi::BufferDesc ibDesc{};

@@ -1,4 +1,5 @@
 #include "engine/rendering/render_assets/geometry/geometry_asset.h"
+#include "engine/core/error/result_macros.h"
 
 #include <string>
 
@@ -15,10 +16,7 @@ auto ForwardTraditionalGeometrySupport() noexcept -> GeometryBackendSupport {
 
 auto ValidateGeometryBackendCompatibility(const resource::MeshResource& mesh,
                                           const GeometryBackendSupport& support) -> Result<void> {
-    auto schema = resource::ValidateMeshAsset(mesh);
-    if (schema.IsErr()) {
-        return Result<void>::Err(std::move(schema).TakeError());
-    }
+    DUCT_TRY(resource::ValidateMeshAsset(mesh));
     if (!support.staticPbr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Geometry backend does not support StaticPBR streams",

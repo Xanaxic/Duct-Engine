@@ -1,5 +1,6 @@
 #include "vk_copy_service.h"
 
+#include "engine/core/error/result_macros.h"
 #include "vk_buffer.h"
 #include "vk_common.h"
 #include "vk_resource_state.h"
@@ -389,10 +390,7 @@ auto VulkanCopyService::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
 
 auto VulkanCopyService::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> commands)
     -> Result<BlockingCopyBatchCompletion> {
-    auto ready = ValidateReady("ExecuteBlockingCopyBatch");
-    if (ready.IsErr()) {
-        return Result<BlockingCopyBatchCompletion>::Err(std::move(ready).TakeError());
-    }
+    DUCT_TRY(ValidateReady("ExecuteBlockingCopyBatch"));
     if (commands.empty()) {
         return Result<BlockingCopyBatchCompletion>::Ok({});
     }
@@ -1048,10 +1046,7 @@ void VulkanCopyService::DestroyTransientResources() noexcept {
 
 auto VulkanCopyService::AllocateTransientCommandBuffer(const char* operation)
     -> Result<VkCommandBuffer> {
-    auto transientResult = EnsureTransientResources();
-    if (transientResult.IsErr()) {
-        return Result<VkCommandBuffer>::Err(std::move(transientResult).TakeError());
-    }
+    DUCT_TRY(EnsureTransientResources());
 
     VkCommandBufferAllocateInfo allocInfo{};
     allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;

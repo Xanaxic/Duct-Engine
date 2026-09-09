@@ -1,6 +1,7 @@
 #include "engine/rendering/postprocess/post_chain.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
@@ -187,10 +188,7 @@ auto PostChain::Build(frame_graph::FrameGraph& frameGraph,
     if (displayIdentity.IsErr()) {
         return Result<Image>::Err(std::move(displayIdentity).TakeError());
     }
-    auto displayDomain = DisplayDomainForOutput(displayColor);
-    if (displayDomain.IsErr()) {
-        return Result<Image>::Err(std::move(displayDomain).TakeError());
-    }
+    DUCT_TRY(DisplayDomainForOutput(displayColor));
     auto sceneGraph = render::ValidateGraphTextureMatchesBinding(
         frameGraph.GetBuilder(), sceneColor.texture, "PostChain SceneColor");
     if (sceneGraph.IsErr()) {

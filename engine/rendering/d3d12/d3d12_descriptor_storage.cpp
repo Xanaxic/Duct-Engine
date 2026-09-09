@@ -2,6 +2,7 @@
 #include "d3d12_device_lost.h"
 
 #include "engine/core/error/assert.h"
+#include "engine/core/error/result_macros.h"
 
 #include <algorithm>
 #include <string>
@@ -101,10 +102,7 @@ auto D3D12DescriptorStorage::CreateHeap(ID3D12Device& device, D3D12DescriptorHea
 
 auto D3D12DescriptorStorage::Create(ID3D12Device& device, D3D12DescriptorStorageBudget budget)
     -> Result<D3D12DescriptorStorage> {
-    auto budgetResult = ValidateBudget(budget);
-    if (budgetResult.IsErr()) {
-        return Result<D3D12DescriptorStorage>::Err(std::move(budgetResult).TakeError());
-    }
+    DUCT_TRY(ValidateBudget(budget));
 
     auto viewHeapResult = CreateHeap(device, D3D12DescriptorHeapKind::View, budget.viewDescriptors);
     if (viewHeapResult.IsErr()) {

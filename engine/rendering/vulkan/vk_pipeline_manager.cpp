@@ -1,5 +1,6 @@
 #include "vk_pipeline_manager.h"
 
+#include "engine/core/error/result_macros.h"
 #include "vk_common.h"
 
 #include <utility>
@@ -70,10 +71,7 @@ auto VulkanPipelineManager::CreateShaderModule(const ShaderModuleDesc& desc)
                                          duct::ErrorSubsystem::Rendering);
     }
 
-    auto validationResult = rhi::Validate(desc);
-    if (validationResult.IsErr()) {
-        return Result<ShaderHandle>::Err(std::move(validationResult).TakeError());
-    }
+    DUCT_TRY(rhi::Validate(desc));
     if (desc.format != ShaderBytecodeFormat::Spirv) {
         return Result<ShaderHandle>::Err(
             ErrorCode::InvalidData,
@@ -160,10 +158,7 @@ auto VulkanPipelineManager::CreatePipelineLayout(const PipelineLayoutDesc& desc)
                                            duct::ErrorSubsystem::Rendering);
     }
 
-    auto pcValidation = rhi::Validate(desc);
-    if (pcValidation.IsErr()) {
-        return Result<PipelineHandle>::Err(std::move(pcValidation).TakeError());
-    }
+    DUCT_TRY(rhi::Validate(desc));
     if (desc.bindGroupLayouts.size() > maxBindGroups_) {
         return Result<PipelineHandle>::Err(
             ErrorCode::InvalidData,
@@ -317,10 +312,7 @@ auto VulkanPipelineManager::CreateGraphicsPipeline(const GraphicsPipelineDesc& d
                                            duct::ErrorSubsystem::Rendering);
     }
 
-    auto validationResult = rhi::Validate(desc);
-    if (validationResult.IsErr()) {
-        return Result<PipelineHandle>::Err(std::move(validationResult).TakeError());
-    }
+    DUCT_TRY(rhi::Validate(desc));
 
     auto vertModule = GetShaderModule(desc.vertexShader);
     if (vertModule.IsErr()) {
@@ -384,12 +376,7 @@ auto VulkanPipelineManager::CreateGraphicsPipeline(const GraphicsPipelineDesc& d
     createInfo.width = 1;
     createInfo.height = 1;
 
-    auto pipelineResult = VulkanGraphicsPipeline::Create(createInfo);
-    if (pipelineResult.IsErr()) {
-        return Result<PipelineHandle>::Err(std::move(pipelineResult).TakeError());
-    }
-
-    auto pipeline = std::move(pipelineResult).Unwrap();
+    DUCT_TRY_ASSIGN(auto pipeline, VulkanGraphicsPipeline::Create(createInfo));
 
     std::uint32_t index = 0;
     std::uint32_t generation = 0;

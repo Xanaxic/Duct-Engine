@@ -1,6 +1,7 @@
 #include "engine/rendering/render_residency/render_residency_manager.h"
 
 #include "engine/core/error/assert.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/render_assets/geometry/geometry_asset.h"
 #include "engine/rendering/render_assets/material/standard_pbr_material.h"
@@ -298,11 +299,7 @@ void RetireOrFatal(gpu_runtime::GpuRuntime& gpuRuntime, rhi::BindGroupHandle han
     desc.memoryUsage = rhi::MemoryUsage::CpuToGpu;
     desc.debugName = "render_residency_environment_params";
 
-    auto bufferResult = gpuRuntime.CreateBuffer(desc);
-    if (bufferResult.IsErr()) {
-        return Result<rhi::BufferHandle>::Err(std::move(bufferResult).TakeError());
-    }
-    auto buffer = std::move(bufferResult).Unwrap();
+    DUCT_TRY_ASSIGN(auto buffer, gpuRuntime.CreateBuffer(desc));
 
     gpu_runtime::GpuBufferUploadRequest upload;
     upload.dst = buffer;

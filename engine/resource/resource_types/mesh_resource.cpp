@@ -2,6 +2,7 @@
 
 #include "engine/core/error/assert.h"
 #include "engine/core/error/result.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/resource/resource_types/resource_binary_io.h"
 
 #include <cmath>
@@ -305,10 +306,7 @@ auto MeshResource::CreateFromCookedAsset(std::vector<StaticMeshVertex> vertices,
         mesh.vertexStreamPayloads_.push_back(CopyStaticVertexBytes(mesh.vertices_));
     }
 
-    auto validation = ValidateMeshAsset(mesh);
-    if (validation.IsErr()) {
-        return Result<MeshResource>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(ValidateMeshAsset(mesh));
     return Result<MeshResource>::Ok(std::move(mesh));
 }
 
@@ -867,10 +865,7 @@ auto ValidateMeshAsset(const MeshResource& mesh) -> Result<void> {
 }
 
 auto WriteMeshToBytes(const MeshResource& mesh) -> Result<std::vector<std::byte>> {
-    auto validation = ValidateMeshAsset(mesh);
-    if (validation.IsErr()) {
-        return Result<std::vector<std::byte>>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(ValidateMeshAsset(mesh));
 
     const auto vertexCount = mesh.GetVertexCount();
     const auto indexCount = mesh.GetIndexCount();
@@ -1059,10 +1054,7 @@ static auto LoadDmshV1Bytes(std::span<const std::byte> data) -> Result<MeshResou
 
     const duct::math::AABB bounds{ReadFloat3LE(ptr), ReadFloat3LE(ptr + 12)};
     MeshResource mesh(std::move(vertices), std::move(indices), bounds, std::move(subMeshes));
-    auto validation = ValidateMeshAsset(mesh);
-    if (validation.IsErr()) {
-        return Result<MeshResource>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(ValidateMeshAsset(mesh));
     return Result<MeshResource>::Ok(std::move(mesh));
 }
 
@@ -1331,9 +1323,6 @@ auto duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes
     mesh.asset_.compatibility = compatibility;
     mesh.vertexStreamPayloads_ = std::move(vertexStreamPayloads);
 
-    auto validation = ValidateMeshAsset(mesh);
-    if (validation.IsErr()) {
-        return duct::Result<MeshResource>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(ValidateMeshAsset(mesh));
     return duct::Result<MeshResource>::Ok(std::move(mesh));
 }

@@ -1,5 +1,6 @@
 #include "tonemap_pass.h"
 
+#include "engine/core/error/result_macros.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
@@ -58,10 +59,7 @@ namespace {
             duct::ErrorSubsystem::Rendering);
     }
     auto desc = MakeTonemapShaderDesc(shader, expectedStage, label);
-    auto validation = rhi::Validate(desc);
-    if (validation.IsErr()) {
-        return Result<rhi::ShaderModuleDesc>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(rhi::Validate(desc));
     return Result<rhi::ShaderModuleDesc>::Ok(desc);
 }
 

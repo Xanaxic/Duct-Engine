@@ -4,6 +4,7 @@
 #include "d3d12_resource_state.h"
 
 #include "engine/core/error/assert.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 
 #include <algorithm>
@@ -188,10 +189,7 @@ auto D3D12Device::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> {
                                          impl_->DeviceLostMessage("CreateBuffer"),
                                          duct::ErrorSubsystem::Rendering);
     }
-    auto validation = Validate(desc);
-    if (validation.IsErr()) {
-        return Result<BufferHandle>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(Validate(desc));
 
     auto createInfo = MakeD3D12BufferAllocationCreateInfo(desc);
     if (createInfo.IsErr()) {
@@ -427,19 +425,13 @@ auto D3D12Device::MergePlacedRequirements(
         .budgetClass = budgetClass,
         .memberCount = requirements.size(),
     };
-    auto mergedValidation = Validate(merged);
-    if (mergedValidation.IsErr()) {
-        return Result<MergedBackingRequirement>::Err(std::move(mergedValidation).TakeError());
-    }
+    DUCT_TRY(Validate(merged));
     return Result<MergedBackingRequirement>::Ok(merged);
 }
 
 auto D3D12Device::AllocateBackingBlock(const BackingBlockDesc& desc)
     -> Result<BackingBlockHandle> {
-    auto validation = Validate(desc);
-    if (validation.IsErr()) {
-        return Result<BackingBlockHandle>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(Validate(desc));
     if (!impl_ || !impl_->gpuAllocator_.IsInitialized()) {
         return Result<BackingBlockHandle>::Err(
             ErrorCode::InvalidData,
@@ -512,10 +504,7 @@ auto D3D12Device::CreatePlacedBuffer(const PlacedBufferDesc& desc) -> Result<Buf
             "D3D12 CreatePlacedBuffer rejected a backing block pending release",
             duct::ErrorSubsystem::Rendering);
     }
-    auto validation = Validate(desc, backing.desc);
-    if (validation.IsErr()) {
-        return Result<BufferHandle>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(Validate(desc, backing.desc));
     auto requirements = GetPlacedBufferRequirements(desc.buffer, backing.desc.domain);
     if (requirements.IsErr()) {
         return Result<BufferHandle>::Err(std::move(requirements).TakeError());
@@ -583,10 +572,7 @@ auto D3D12Device::CreatePlacedTexture(const PlacedTextureDesc& desc) -> Result<T
             "D3D12 CreatePlacedTexture rejected a backing block pending release",
             duct::ErrorSubsystem::Rendering);
     }
-    auto validation = Validate(desc, backing.desc);
-    if (validation.IsErr()) {
-        return Result<TextureHandle>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(Validate(desc, backing.desc));
     auto requirements = GetPlacedTextureRequirements(desc.texture, backing.desc.domain);
     if (requirements.IsErr()) {
         return Result<TextureHandle>::Err(std::move(requirements).TakeError());
@@ -771,11 +757,7 @@ auto D3D12Device::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t s
                                  duct::ErrorSubsystem::Rendering);
     }
 
-    auto commandResult = impl_->BeginInternalCopyCommandList("CopyBuffer");
-    if (commandResult.IsErr()) {
-        return Result<void>::Err(std::move(commandResult).TakeError());
-    }
-    auto command = std::move(commandResult).Unwrap();
+    DUCT_TRY_ASSIGN(auto command, impl_->BeginInternalCopyCommandList("CopyBuffer"));
     std::vector<D3D12_RESOURCE_BARRIER> beforeBarriers;
     std::vector<D3D12_RESOURCE_BARRIER> afterBarriers;
     if (srcRecord.desc.memoryUsage == MemoryUsage::GpuOnly) {
@@ -864,11 +846,7 @@ auto D3D12Device::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
         return srcRange;
     }
 
-    auto commandResult = impl_->BeginInternalCopyCommandList("CopyBufferToTexture");
-    if (commandResult.IsErr()) {
-        return Result<void>::Err(std::move(commandResult).TakeError());
-    }
-    auto command = std::move(commandResult).Unwrap();
+    DUCT_TRY_ASSIGN(auto command, impl_->BeginInternalCopyCommandList("CopyBufferToTexture"));
     std::vector<D3D12_RESOURCE_BARRIER> beforeBarriers;
     std::vector<D3D12_RESOURCE_BARRIER> afterBarriers;
     if (srcRecord.desc.memoryUsage == MemoryUsage::GpuOnly) {
@@ -918,10 +896,7 @@ auto D3D12Device::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> 
             ErrorCode::DeviceLost, impl_->DeviceLostMessage("ExecuteBlockingCopyBatch"),
             duct::ErrorSubsystem::Rendering);
     }
-    auto frameGuard = RequireNoActiveFrame(impl_->IsFrameInProgress(), "ExecuteBlockingCopyBatch");
-    if (frameGuard.IsErr()) {
-        return Result<BlockingCopyBatchCompletion>::Err(std::move(frameGuard).TakeError());
-    }
+    DUCT_TRY(RequireNoActiveFrame(impl_->IsFrameInProgress(), "ExecuteBlockingCopyBatch"));
     if (commands.empty()) {
         return Result<BlockingCopyBatchCompletion>::Ok({});
     }
@@ -1118,11 +1093,7 @@ auto D3D12Device::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> 
         }
     }
 
-    auto commandResult = impl_->BeginInternalCopyCommandList("ExecuteBlockingCopyBatch");
-    if (commandResult.IsErr()) {
-        return Result<BlockingCopyBatchCompletion>::Err(std::move(commandResult).TakeError());
-    }
-    auto command = std::move(commandResult).Unwrap();
+    DUCT_TRY_ASSIGN(auto command, impl_->BeginInternalCopyCommandList("ExecuteBlockingCopyBatch"));
 
     std::vector<D3D12_RESOURCE_BARRIER> beforeBarriers;
     std::vector<D3D12_RESOURCE_BARRIER> afterBarriers;
@@ -1182,10 +1153,7 @@ auto D3D12Device::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> 
         command.commandList->ResourceBarrier(static_cast<UINT>(afterBarriers.size()),
                                              afterBarriers.data());
     }
-    auto submit = impl_->SubmitAndWaitInternalCopy(command, "ExecuteBlockingCopyBatch");
-    if (submit.IsErr()) {
-        return Result<BlockingCopyBatchCompletion>::Err(std::move(submit).TakeError());
-    }
+    DUCT_TRY(impl_->SubmitAndWaitInternalCopy(command, "ExecuteBlockingCopyBatch"));
     return Result<BlockingCopyBatchCompletion>::Ok(
         {.copyOperationCount = static_cast<std::uint64_t>(commands.size())});
 }
@@ -1313,11 +1281,7 @@ auto D3D12Device::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
         return dstRange;
     }
 
-    auto commandResult = impl_->BeginInternalCopyCommandList("CopyTextureToBuffer");
-    if (commandResult.IsErr()) {
-        return Result<void>::Err(std::move(commandResult).TakeError());
-    }
-    auto command = std::move(commandResult).Unwrap();
+    DUCT_TRY_ASSIGN(auto command, impl_->BeginInternalCopyCommandList("CopyTextureToBuffer"));
     std::vector<D3D12_RESOURCE_BARRIER> beforeBarriers;
     std::vector<D3D12_RESOURCE_BARRIER> afterBarriers;
     AddTransitionBarrier(beforeBarriers, srcRecord.resource.Get(), srcRecord.nativeState,
@@ -1372,10 +1336,7 @@ auto D3D12Device::CreateTexture(const TextureDesc& desc) -> Result<TextureHandle
                                           impl_->DeviceLostMessage("CreateTexture"),
                                           duct::ErrorSubsystem::Rendering);
     }
-    auto validation = Validate(desc);
-    if (validation.IsErr()) {
-        return Result<TextureHandle>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(Validate(desc));
     auto createInfo = MakeD3D12TextureAllocationCreateInfo(desc);
     if (createInfo.IsErr()) {
         return Result<TextureHandle>::Err(std::move(createInfo).TakeError());
@@ -1466,10 +1427,7 @@ auto D3D12Device::GetTextureInfo(TextureHandle handle) const -> Result<TextureIn
 
 auto D3D12Device::CreateAccelerationStructure(const AccelerationStructureDesc& desc)
     -> Result<AccelerationStructureHandle> {
-    auto validation = Validate(desc);
-    if (validation.IsErr()) {
-        return Result<AccelerationStructureHandle>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(Validate(desc));
     return Result<AccelerationStructureHandle>::Err(
         ErrorCode::InvalidData,
         "D3D12 CreateAccelerationStructure requires native acceleration-structure allocation and "

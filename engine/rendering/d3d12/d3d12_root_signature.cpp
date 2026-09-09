@@ -3,6 +3,7 @@
 #include "d3d12_debug.h"
 #include "d3d12_device_lost.h"
 #include "engine/core/error/assert.h"
+#include "engine/core/error/result_macros.h"
 
 #include <algorithm>
 #include <string>
@@ -265,20 +266,14 @@ void AppendRootConstant(D3D12RootSignaturePlan& plan, std::uint32_t registerSpac
 auto BuildD3D12RootSignaturePlan(const D3D12RootSignatureDesc& desc)
     -> Result<D3D12RootSignaturePlan> {
     for (const BindGroupLayoutDesc& layout : desc.bindGroupLayouts) {
-        auto validation = Validate(layout);
-        if (validation.IsErr()) {
-            return Result<D3D12RootSignaturePlan>::Err(std::move(validation).TakeError());
-        }
+        DUCT_TRY(Validate(layout));
     }
 
     const PipelineLayoutDesc layoutValidationDesc{
         .pushConstantRanges = desc.pushConstantRanges,
         .debugName = desc.debugName,
     };
-    auto pushConstantValidation = Validate(layoutValidationDesc);
-    if (pushConstantValidation.IsErr()) {
-        return Result<D3D12RootSignaturePlan>::Err(std::move(pushConstantValidation).TakeError());
-    }
+    DUCT_TRY(Validate(layoutValidationDesc));
 
     for (const D3D12ShaderReflection& reflection : desc.shaderReflections) {
         auto validation = ValidateReflectionAgainstLayouts(desc.bindGroupLayouts,
@@ -325,10 +320,7 @@ auto BuildD3D12RootSignaturePlan(const D3D12RootSignatureDesc& desc)
     }
 
     for (const D3D12ShaderReflection& reflection : desc.shaderReflections) {
-        auto compatibility = ValidateD3D12RootSignatureCompatibility(plan, reflection);
-        if (compatibility.IsErr()) {
-            return Result<D3D12RootSignaturePlan>::Err(std::move(compatibility).TakeError());
-        }
+        DUCT_TRY(ValidateD3D12RootSignatureCompatibility(plan, reflection));
     }
 
     return Result<D3D12RootSignaturePlan>::Ok(std::move(plan));

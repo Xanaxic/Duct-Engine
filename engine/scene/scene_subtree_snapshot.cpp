@@ -868,10 +868,7 @@ auto SceneSnapshotOperations::VisitSubtree(const SceneWorld& scene, Entity entit
 
 auto SceneSnapshotOperations::ValidateSubtree(const SceneWorld& scene, Entity root)
     -> duct::Result<std::vector<Entity>> {
-    auto worldValidation = ValidateWorldState(scene);
-    if (worldValidation.IsErr()) {
-        return duct::Result<std::vector<Entity>>::Err(std::move(worldValidation).TakeError());
-    }
+    DUCT_TRY(ValidateWorldState(scene));
     if (!scene.world_->IsEntityValid(root)) {
         return duct::Result<std::vector<Entity>>::Err(duct::ErrorCode::EntityNotFound,
                                                       "Root entity not found or invalid",
@@ -879,10 +876,7 @@ auto SceneSnapshotOperations::ValidateSubtree(const SceneWorld& scene, Entity ro
     }
 
     SubtreeVisitContext context;
-    auto visitResult = VisitSubtree(scene, root, context);
-    if (visitResult.IsErr()) {
-        return duct::Result<std::vector<Entity>>::Err(std::move(visitResult).TakeError());
-    }
+    DUCT_TRY(VisitSubtree(scene, root, context));
     return duct::Result<std::vector<Entity>>::Ok(std::move(context.entities));
 }
 
@@ -990,11 +984,7 @@ auto SceneSnapshotOperations::CaptureSubtree(SceneWorld& scene, Entity root)
                                                        duct::ErrorSubsystem::Application);
     }
 
-    auto subtreeResult = ValidateSubtree(scene, root);
-    if (subtreeResult.IsErr()) {
-        return duct::Result<SubtreeSnapshot>::Err(std::move(subtreeResult).TakeError());
-    }
-    const auto entities = std::move(subtreeResult).Unwrap();
+    DUCT_TRY_ASSIGN(const auto entities, ValidateSubtree(scene, root));
     const auto rootId = scene.GetSceneId(root);
     if (!rootId.has_value()) {
         return duct::Result<SubtreeSnapshot>::Err(
@@ -1121,11 +1111,7 @@ auto SceneSnapshotOperations::CreateRestoredEntities(const SubtreeSnapshot& snap
     context.created.reserve(snapshot.entities.size());
     context.createdById.reserve(snapshot.entities.size());
     for (const auto& entity : snapshot.entities) {
-        auto createdResult = context.scene.CreateEntityWithId(entity.id);
-        if (createdResult.IsErr()) {
-            return duct::Result<void>::Err(std::move(createdResult).TakeError());
-        }
-        const auto createdEntity = std::move(createdResult).Unwrap();
+        DUCT_TRY_ASSIGN(const auto createdEntity, context.scene.CreateEntityWithId(entity.id));
         context.created.push_back(createdEntity);
         context.createdById.emplace(entity.id, createdEntity);
     }
@@ -1152,16 +1138,10 @@ auto SceneSnapshotOperations::RestoreNamesAndTags(const SubtreeSnapshot& snapsho
     for (const auto& entity : snapshot.entities) {
         const auto target = context.createdById.at(entity.id);
         if (entity.name.has_value()) {
-            auto named = context.scene.SetName(target, *entity.name);
-            if (named.IsErr()) {
-                return duct::Result<void>::Err(std::move(named).TakeError());
-            }
+            DUCT_TRY(context.scene.SetName(target, *entity.name));
         }
         if (entity.tag.has_value() && !entity.tag->empty()) {
-            auto tagged = context.scene.SetTag(target, *entity.tag);
-            if (tagged.IsErr()) {
-                return duct::Result<void>::Err(std::move(tagged).TakeError());
-            }
+            DUCT_TRY(context.scene.SetTag(target, *entity.tag));
         }
     }
     return duct::Result<void>::Ok();

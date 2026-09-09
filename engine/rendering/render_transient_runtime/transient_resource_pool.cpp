@@ -1,5 +1,6 @@
 #include "engine/rendering/render_transient_runtime/transient_resource_pool.h"
 
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 
 #include <algorithm>
@@ -92,10 +93,7 @@ auto TransientResourcePool::SubscribeTo(render::FrameLifecycle& lifecycle) -> Re
                                  "TransientResourcePool: already subscribed to a lifecycle",
                                  duct::ErrorSubsystem::Rendering);
     }
-    auto result = lifecycle.RegisterRetirementSubscriber(this);
-    if (result.IsErr()) {
-        return Result<void>::Err(std::move(result).TakeError());
-    }
+    DUCT_TRY(lifecycle.RegisterRetirementSubscriber(this));
     subscribedLifecycle_ = &lifecycle;
     return Result<void>::Ok();
 }
@@ -107,10 +105,7 @@ auto TransientResourcePool::UnsubscribeFrom(render::FrameLifecycle& lifecycle)
                                  "TransientResourcePool: not subscribed to this lifecycle",
                                  duct::ErrorSubsystem::Rendering);
     }
-    auto result = lifecycle.UnregisterRetirementSubscriber(this);
-    if (result.IsErr()) {
-        return Result<void>::Err(std::move(result).TakeError());
-    }
+    DUCT_TRY(lifecycle.UnregisterRetirementSubscriber(this));
     subscribedLifecycle_ = nullptr;
     return Result<void>::Ok();
 }
@@ -325,10 +320,7 @@ auto TransientResourcePool::Submit(render::FrameSlot slot, ITransientLedgerSink&
     for (auto& entry : slots_[slot.value].entries) {
         if (entry.state == TransientSlotState::ActiveFresh ||
             entry.state == TransientSlotState::ActiveReused) {
-            auto release = ReleaseActiveLedgerRecords(entry, sink, token);
-            if (release.IsErr()) {
-                return Result<void>::Err(std::move(release).TakeError());
-            }
+            DUCT_TRY(ReleaseActiveLedgerRecords(entry, sink, token));
             for (auto& placed : entry.placedResources) {
                 placed.committedState = placed.pendingState;
             }
@@ -349,10 +341,7 @@ auto TransientResourcePool::Submit(render::FrameSlot slot, ITransientLedgerSink&
 auto TransientResourcePool::ReleaseEntryResources(TransientSlotEntry& entry, rhi::Device& device,
                                                   ITransientLedgerSink& sink,
                                                   rhi::GpuRetirementToken token) -> Result<void> {
-    auto releaseLedger = ReleaseActiveLedgerRecords(entry, sink, token);
-    if (releaseLedger.IsErr()) {
-        return Result<void>::Err(std::move(releaseLedger).TakeError());
-    }
+    DUCT_TRY(ReleaseActiveLedgerRecords(entry, sink, token));
     for (auto& placed : entry.placedResources) {
         if (placed.kind == frame_graph::ResourceKind::TransientTexture &&
             placed.texture.IsValid()) {
@@ -393,10 +382,7 @@ auto TransientResourcePool::ReleaseSlotResources(render::FrameSlot slot,
         }
     }
     for (auto& entry : slots_[slot.value].entries) {
-        auto release = ReleaseEntryResources(entry, device, sink, token);
-        if (release.IsErr()) {
-            return Result<void>::Err(std::move(release).TakeError());
-        }
+        DUCT_TRY(ReleaseEntryResources(entry, device, sink, token));
     }
     slots_[slot.value].entries.clear();
     return Result<void>::Ok();
@@ -451,10 +437,7 @@ auto TransientResourcePool::QueueAbortSlotResourcesForRelease(render::FrameSlot 
     bool abortedAny = false;
     for (auto& entry : entries) {
         if (entry.state == TransientSlotState::ActiveReused) {
-            auto release = ReleaseActiveLedgerRecords(entry, sink, token);
-            if (release.IsErr()) {
-                return Result<void>::Err(std::move(release).TakeError());
-            }
+            DUCT_TRY(ReleaseActiveLedgerRecords(entry, sink, token));
         }
         abortedAny = abortedAny || entry.state == TransientSlotState::ActiveFresh ||
                      entry.state == TransientSlotState::ActiveReused;
@@ -489,10 +472,7 @@ auto TransientResourcePool::ReleaseQueuedResources(rhi::Device& device,
                                                    ITransientLedgerSink& sink,
                                                    rhi::GpuRetirementToken token) -> Result<void> {
     while (!queuedReleases_.empty()) {
-        auto release = ReleaseEntryResources(queuedReleases_.front(), device, sink, token);
-        if (release.IsErr()) {
-            return Result<void>::Err(std::move(release).TakeError());
-        }
+        DUCT_TRY(ReleaseEntryResources(queuedReleases_.front(), device, sink, token));
         queuedReleases_.erase(queuedReleases_.begin());
     }
     return Result<void>::Ok();
@@ -511,20 +491,14 @@ auto TransientResourcePool::AbortSlotResources(render::FrameSlot slot, rhi::Devi
     auto& entries = slots_[slot.value].entries;
     for (auto& entry : entries) {
         if (entry.state == TransientSlotState::ActiveReused) {
-            auto release = ReleaseActiveLedgerRecords(entry, sink, token);
-            if (release.IsErr()) {
-                return Result<void>::Err(std::move(release).TakeError());
-            }
+            DUCT_TRY(ReleaseActiveLedgerRecords(entry, sink, token));
             for (auto& placed : entry.placedResources) {
                 placed.pendingState = placed.committedState;
             }
             entry.state = TransientSlotState::CachedRetired;
             abortedAny = true;
         } else if (entry.state == TransientSlotState::ActiveFresh) {
-            auto release = ReleaseEntryResources(entry, device, sink, token);
-            if (release.IsErr()) {
-                return Result<void>::Err(std::move(release).TakeError());
-            }
+            DUCT_TRY(ReleaseEntryResources(entry, device, sink, token));
             abortedAny = true;
         }
     }

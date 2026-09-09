@@ -16,6 +16,7 @@
 #include "vk_swapchain_status.h"
 #include "vk_texture.h"
 
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 #include "engine/platform/vulkan_surface.h"
 #include <vulkan/vulkan.h>
@@ -953,10 +954,7 @@ auto VulkanDevice::GetTextureInfo(TextureHandle handle) const -> Result<TextureI
 
 auto VulkanDevice::CreateAccelerationStructure(const AccelerationStructureDesc& desc)
     -> Result<AccelerationStructureHandle> {
-    auto validation = Validate(desc);
-    if (validation.IsErr()) {
-        return Result<AccelerationStructureHandle>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(Validate(desc));
     return Result<AccelerationStructureHandle>::Err(
         ErrorCode::InvalidData,
         "Vulkan CreateAccelerationStructure is unsupported; acceleration "

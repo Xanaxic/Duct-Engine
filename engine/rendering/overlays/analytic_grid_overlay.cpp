@@ -1,5 +1,6 @@
 #include "analytic_grid_overlay.h"
 
+#include "engine/core/error/result_macros.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
@@ -151,10 +152,7 @@ static_assert(sizeof(AnalyticGridPushConstants) == 128);
     desc.bytecode = package.bytecode.bytes;
     desc.entryPoint = package.entryPoint.value.c_str();
     desc.debugName = debugName;
-    auto validation = rhi::Validate(desc);
-    if (validation.IsErr()) {
-        return Result<rhi::ShaderModuleDesc>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(rhi::Validate(desc));
     return Result<rhi::ShaderModuleDesc>::Ok(desc);
 }
 
@@ -267,10 +265,7 @@ auto ValidateAnalyticGridConfig(const AnalyticGridConfig& config) -> Result<void
 auto AnalyticGridPass::Create(const AnalyticGridPassCreateDesc& desc)
     -> Result<std::shared_ptr<AnalyticGridPass>> {
     auto pass = std::shared_ptr<AnalyticGridPass>(new AnalyticGridPass());
-    auto init = pass->Initialize(desc);
-    if (init.IsErr()) {
-        return Result<std::shared_ptr<AnalyticGridPass>>::Err(std::move(init).TakeError());
-    }
+    DUCT_TRY(pass->Initialize(desc));
     return Result<std::shared_ptr<AnalyticGridPass>>::Ok(std::move(pass));
 }
 

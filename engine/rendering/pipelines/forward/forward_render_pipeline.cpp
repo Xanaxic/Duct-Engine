@@ -1,6 +1,7 @@
 #include "engine/rendering/pipelines/forward/forward_render_pipeline_internal.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/frame_graph/frame_graph_physicalization_planner.h"
@@ -526,10 +527,7 @@ auto ForwardPipelineInstance::PrepareGpuFrame(render::FrameSerial serial)
     if (frameUniformsResult.IsErr()) {
         return Result<void>::Err(std::move(frameUniformsResult).TakeError());
     }
-    auto uploadUniforms = materialBindings_->UploadFrameUniforms(frameUniformsResult.Unwrap());
-    if (uploadUniforms.IsErr()) {
-        return Result<void>::Err(std::move(uploadUniforms).TakeError());
-    }
+    DUCT_TRY(materialBindings_->UploadFrameUniforms(frameUniformsResult.Unwrap()));
     frameDiagnostics_.preparedGeometryCount =
         geometry_ != nullptr ? geometry_->PreparedGeometry().size() : 0;
     frameDiagnostics_.objectMask.requestedEntityCount =
@@ -1325,10 +1323,7 @@ auto ForwardPipelineInstance::PhysicalizeFrameGraph(frame_graph::FrameGraph& gra
         return Result<frame_graph::Physicalization>::Ok({});
     }
 
-    auto ensure = EnsureTransientRuntime(frameResource);
-    if (ensure.IsErr()) {
-        return Result<frame_graph::Physicalization>::Err(std::move(ensure).TakeError());
-    }
+    DUCT_TRY(EnsureTransientRuntime(frameResource));
 
     render_transient_runtime::PhysicalizePolicy policy{
         .enablePhysicalAliasing = true,

@@ -1,6 +1,7 @@
 #include "engine/core/config/project_config.h"
 
 #include "engine/core/config/config_parse.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/io/atomic_file.h"
 #include "engine/core/io/path_codec.h"
 
@@ -77,11 +78,7 @@ struct ProjectFields {
                                                   duct::ErrorSubsystem::Core);
     }
 
-    auto decodedPath = io::PathFromUtf8(text);
-    if (decodedPath.IsErr()) {
-        return Result<std::filesystem::path>::Err(std::move(decodedPath).TakeError());
-    }
-    auto path = std::move(decodedPath).Unwrap();
+    DUCT_TRY_ASSIGN(auto path, io::PathFromUtf8(text));
     if (path.has_root_name() || path.has_root_directory()) {
         return Result<std::filesystem::path>::Err(
             ErrorCode::InvalidPath, std::string(key) + " must be relative to the project",
@@ -420,10 +417,7 @@ struct ProjectFields {
                                               duct::ErrorSubsystem::Core);
         }
 
-        auto assign = AssignField(fields, key, value, lineNumber);
-        if (assign.IsErr()) {
-            return Result<ProjectFields>::Err(std::move(assign).TakeError());
-        }
+        DUCT_TRY(AssignField(fields, key, value, lineNumber));
     }
 
     if (!sawProjectSection) {
@@ -431,10 +425,7 @@ struct ProjectFields {
                                           "Project file must contain a [project] section",
                                           duct::ErrorSubsystem::Core);
     }
-    auto required = RequireProjectFields(fields);
-    if (required.IsErr()) {
-        return Result<ProjectFields>::Err(std::move(required).TakeError());
-    }
+    DUCT_TRY(RequireProjectFields(fields));
     return Result<ProjectFields>::Ok(std::move(fields));
 }
 
@@ -764,10 +755,7 @@ auto WriteProjectManifestAtomic(const Project& project, const std::filesystem::p
 }
 
 auto BuildProjectManifestBytes(const Project& project) -> Result<std::vector<std::byte>> {
-    auto valid = ValidateProjectForSave(project);
-    if (valid.IsErr()) {
-        return Result<std::vector<std::byte>>::Err(std::move(valid).TakeError());
-    }
+    DUCT_TRY(ValidateProjectForSave(project));
     auto content = SerializeProjectManifest(project);
     if (content.IsErr()) {
         return Result<std::vector<std::byte>>::Err(std::move(content).TakeError());

@@ -2,6 +2,7 @@
 
 #include "vk_common.h"
 
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 
 #include <vulkan/vulkan.h>
@@ -34,10 +35,7 @@ namespace duct::rhi::vulkan {
 }
 
 auto MakeVulkanImageCreateInfo(const TextureDesc& desc) -> Result<VkImageCreateInfo> {
-    auto validateResult = rhi::Validate(desc);
-    if (validateResult.IsErr()) {
-        return Result<VkImageCreateInfo>::Err(std::move(validateResult).TakeError());
-    }
+    DUCT_TRY(rhi::Validate(desc));
     if (desc.dimension != TextureDimension::Texture2D &&
         desc.dimension != TextureDimension::TextureCube) {
         return Result<VkImageCreateInfo>::Err(

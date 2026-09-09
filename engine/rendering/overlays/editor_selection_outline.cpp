@@ -1,6 +1,7 @@
 #include "editor_selection_outline.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/math/epsilon.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
@@ -79,10 +80,7 @@ static_assert(sizeof(SelectionOutlinePushConstants) == 48);
     desc.bytecode = package.bytecode.bytes;
     desc.entryPoint = package.entryPoint.value.c_str();
     desc.debugName = debugName;
-    auto validation = rhi::Validate(desc);
-    if (validation.IsErr()) {
-        return Result<rhi::ShaderModuleDesc>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(rhi::Validate(desc));
     return Result<rhi::ShaderModuleDesc>::Ok(desc);
 }
 

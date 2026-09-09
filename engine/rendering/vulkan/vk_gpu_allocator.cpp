@@ -3,6 +3,7 @@
 #include "engine/core/error/assert.h"
 #include "engine/core/log/log.h"
 
+#include "engine/core/error/result_macros.h"
 #include "vk_common.h"
 
 #ifdef _MSC_VER
@@ -574,10 +575,7 @@ auto VulkanGpuAllocator::AllocateForImage(VkImage image,
 
 auto VulkanGpuAllocator::AllocateBackingBlock(const BackingBlockDesc& desc)
     -> Result<VulkanGpuAllocation> {
-    auto validation = Validate(desc);
-    if (validation.IsErr()) {
-        return Result<VulkanGpuAllocation>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(Validate(desc));
 
     VkMemoryRequirements requirements{};
     requirements.size = desc.size;

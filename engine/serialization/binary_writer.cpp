@@ -1,6 +1,7 @@
 #include "binary_writer.h"
 
 #include "engine/core/error/assert.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/hash/crc32.h"
 #include "engine/core/identity/asset_id.h"
 #include "engine/core/identity/entity_handle.h"
@@ -64,10 +65,7 @@ auto ReadPropertyForWrite(const duct::core::PropertyInfo& prop, const void* obje
                                         duct::ErrorSubsystem::Serialization);
         }
         T value{};
-        auto getterResult = prop.access.getter(object, &value);
-        if (getterResult.IsErr()) {
-            return duct::Result<T>::Err(std::move(getterResult).TakeError());
-        }
+        DUCT_TRY(prop.access.getter(object, &value));
         return duct::Result<T>::Ok(std::move(value));
     }
     case duct::core::PropertyAccessKind::None:

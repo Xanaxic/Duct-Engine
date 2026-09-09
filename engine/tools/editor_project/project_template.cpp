@@ -2,6 +2,7 @@
 
 #include "engine/core/config/project_config.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/identity/project_id.h"
 #include "engine/core/io/atomic_directory.h"
 #include "engine/core/io/atomic_file.h"
@@ -505,11 +506,7 @@ namespace detail {
 auto CreateFromTemplateWithFaultInjection(
     const ProjectCreateDesc& desc, const CreationFaultInjector& faultInjector)
     -> Result<config::Project> {
-    auto preflight = PreflightProjectTemplate(desc);
-    if (preflight.IsErr()) {
-        return Result<config::Project>::Err(std::move(preflight).TakeError());
-    }
-    auto value = std::move(preflight).Unwrap();
+    DUCT_TRY_ASSIGN(auto value, PreflightProjectTemplate(desc));
     if (value.targetExists) {
         return CreateInExistingEmptyLegacyDirectory(std::move(value), faultInjector);
     }

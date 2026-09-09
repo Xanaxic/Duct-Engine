@@ -14,6 +14,7 @@
 #include "d3d12_validation_diagnostics.h"
 #include "d3d12_window.h"
 #include "engine/core/error/assert.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 #include "engine/rendering/rhi/presentation_target_registry_internal.h"
 #include "engine/rendering/rhi/presentation_target_retirement_internal.h"
@@ -255,11 +256,7 @@ auto D3D12Device::Create(const Config& config, const AdapterInfo& adapter,
         return Result<DeviceCreateResult>::Err(std::move(diagnostics).TakeError());
     }
 
-    auto validationSessionResult = D3D12ValidationDiagnosticsSession::Create(config);
-    if (validationSessionResult.IsErr()) {
-        return Result<DeviceCreateResult>::Err(std::move(validationSessionResult).TakeError());
-    }
-    auto validationSession = std::move(validationSessionResult).Unwrap();
+    DUCT_TRY_ASSIGN(auto validationSession, D3D12ValidationDiagnosticsSession::Create(config));
 
     auto adapterResult = FindAdapter(adapter);
     if (adapterResult.IsErr()) {
@@ -270,10 +267,7 @@ auto D3D12Device::Create(const Config& config, const AdapterInfo& adapter,
     if (factoryResult.IsErr()) {
         return Result<DeviceCreateResult>::Err(std::move(factoryResult).TakeError());
     }
-    auto dxgiDiagnostics = validationSession.ActivateDxgiMessageCollection();
-    if (dxgiDiagnostics.IsErr()) {
-        return Result<DeviceCreateResult>::Err(std::move(dxgiDiagnostics).TakeError());
-    }
+    DUCT_TRY(validationSession.ActivateDxgiMessageCollection());
 
     auto impl = std::make_unique<Impl>();
     impl->validationDiagnostics_.emplace(std::move(validationSession));
@@ -293,10 +287,7 @@ auto D3D12Device::Create(const Config& config, const AdapterInfo& adapter,
         return Result<DeviceCreateResult>::Err(MakeD3D12Error("D3D12CreateDevice", result));
     }
 
-    auto infoQueueResult = impl->validationDiagnostics_->AttachDevice(*impl->device_.Get());
-    if (infoQueueResult.IsErr()) {
-        return Result<DeviceCreateResult>::Err(std::move(infoQueueResult).TakeError());
-    }
+    DUCT_TRY(impl->validationDiagnostics_->AttachDevice(*impl->device_.Get()));
     SetD3D12ObjectName(*impl->device_.Get(), "Duct D3D12 device", config.enableDebugLabels);
 
     auto descriptorStorageResult = D3D12DescriptorStorage::Create(
@@ -316,10 +307,7 @@ auto D3D12Device::Create(const Config& config, const AdapterInfo& adapter,
         return Result<DeviceCreateResult>::Err(std::move(allocatorInitResult).TakeError());
     }
     impl->capabilities_ = QueryD3D12BackendCapabilities(*impl->device_.Get(), impl->gpuAllocator_);
-    auto createCapabilities = ValidateDeviceCreateRequiredCapabilities(impl->capabilities_);
-    if (createCapabilities.IsErr()) {
-        return Result<DeviceCreateResult>::Err(std::move(createCapabilities).TakeError());
-    }
+    DUCT_TRY(ValidateDeviceCreateRequiredCapabilities(impl->capabilities_));
     impl->featureProfile_ = MakeD3D12FeatureProfile(impl->capabilities_);
 
     D3D12_COMMAND_QUEUE_DESC queueDesc{};

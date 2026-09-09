@@ -1,6 +1,7 @@
 #include "d3d12_validation_diagnostics.h"
 
 #include "d3d12_device_lost.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 #include "engine/rendering/rhi/rhi_validation_diagnostics_internal.h"
 
@@ -563,10 +564,7 @@ struct D3D12ValidationDiagnosticsSession::Impl {
 
 auto D3D12ValidationDiagnosticsSession::Create(const Config& config)
     -> Result<D3D12ValidationDiagnosticsSession> {
-    auto configured = ConfigurePreDeviceDiagnostics(config);
-    if (configured.IsErr()) {
-        return Result<D3D12ValidationDiagnosticsSession>::Err(std::move(configured).TakeError());
-    }
+    DUCT_TRY(ConfigurePreDeviceDiagnostics(config));
 
     auto impl = std::make_unique<Impl>();
     impl->policy = config.validationPolicy;

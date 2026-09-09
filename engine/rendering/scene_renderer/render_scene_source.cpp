@@ -1,6 +1,7 @@
 #include "engine/rendering/scene_renderer/render_scene_source.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 #include "engine/core/math/geometry.h"
 #include "engine/ecs/scheduler.h"
@@ -397,11 +398,7 @@ auto RenderSceneSource::Capture(const RenderSceneCaptureRequest& request) -> Res
             });
         }
     }
-    auto cullingResult = impl_->cullingSystem->Run(viewData, cullingCandidates);
-    if (cullingResult.IsErr()) {
-        return Result<void>::Err(std::move(cullingResult).TakeError());
-    }
-    auto visibility = std::move(cullingResult).Unwrap();
+    DUCT_TRY_ASSIGN(auto visibility, impl_->cullingSystem->Run(viewData, cullingCandidates));
 
     auto extract = impl_->sceneRenderer->OnUpdate(viewData, visibility);
     const auto extractionMetrics = impl_->sceneRenderer->GetFrameMetrics();

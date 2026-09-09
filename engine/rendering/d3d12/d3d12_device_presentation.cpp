@@ -1,4 +1,5 @@
 #include "d3d12_device_internal.h"
+#include "engine/core/error/result_macros.h"
 
 #include <string>
 #include <utility>
@@ -96,10 +97,7 @@ auto D3D12Device::BeginPresentationBatch(std::span<const PresentationTargetReque
         });
     }
 
-    auto beginFrame = impl_->BeginFrameExecution();
-    if (beginFrame.IsErr()) {
-        return Result<BeginPresentationBatchOutcome>::Err(std::move(beginFrame).TakeError());
-    }
+    DUCT_TRY(impl_->BeginFrameExecution());
     auto frame = impl_->frameExecutor_.GetFrameResourceContext();
     if (frame.IsErr()) {
         impl_->AbortCurrentFrame();
@@ -375,10 +373,7 @@ auto D3D12Device::ServicePresentationRetirements(PresentationRetirementServiceMo
         return Result<PresentationRetirementServiceResult>::Ok(result);
     }
 
-    auto wait = impl_->WaitForGpu();
-    if (wait.IsErr()) {
-        return Result<PresentationRetirementServiceResult>::Err(std::move(wait).TakeError());
-    }
+    DUCT_TRY(impl_->WaitForGpu());
     auto drained = impl_->presentationOwner_->CompleteSharedPresentQueueDrain(
         impl_->RefreshCompletedGpuProgress());
     if (drained.IsErr()) {

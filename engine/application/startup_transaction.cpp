@@ -1,6 +1,7 @@
 #include "engine/application/startup_transaction.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 
 #include <algorithm>
@@ -342,11 +343,7 @@ auto StartupGateWriter::LockControl() const
 
 auto StartupGateWriter::BeginGate(const StartupGateId& id, std::string_view detail)
     -> Result<void> {
-    auto controlResult = LockControl();
-    if (controlResult.IsErr()) {
-        return Result<void>::Err(std::move(controlResult).TakeError());
-    }
-    auto control = std::move(controlResult).Unwrap();
+    DUCT_TRY_ASSIGN(auto control, LockControl());
     if (nextGateIndex_ >= segmentEnd_) {
         return StartupError<void>(ErrorCode::InvalidState,
                                   "Startup gate writer segment is exhausted");
@@ -382,11 +379,7 @@ auto StartupGateWriter::BeginGate(const StartupGateId& id, std::string_view deta
 }
 
 auto StartupGateWriter::UpdateGateDetail(std::string_view detail) -> Result<void> {
-    auto controlResult = LockControl();
-    if (controlResult.IsErr()) {
-        return Result<void>::Err(std::move(controlResult).TakeError());
-    }
-    auto control = std::move(controlResult).Unwrap();
+    DUCT_TRY_ASSIGN(auto control, LockControl());
     if (!control->activeGate.has_value() || control->activeGate->writerToken != token_ ||
         control->activeGate->planIndex != nextGateIndex_) {
         return StartupError<void>(ErrorCode::InvalidState,
@@ -404,11 +397,7 @@ auto StartupGateWriter::UpdateGateDetail(std::string_view detail) -> Result<void
 
 auto StartupGateWriter::UpdateGate(StartupGateProgress progress, std::string_view detail)
     -> Result<void> {
-    auto controlResult = LockControl();
-    if (controlResult.IsErr()) {
-        return Result<void>::Err(std::move(controlResult).TakeError());
-    }
-    auto control = std::move(controlResult).Unwrap();
+    DUCT_TRY_ASSIGN(auto control, LockControl());
     if (!control->activeGate.has_value() || control->activeGate->writerToken != token_ ||
         control->activeGate->planIndex != nextGateIndex_) {
         return StartupError<void>(ErrorCode::InvalidState,
@@ -434,11 +423,7 @@ auto StartupGateWriter::UpdateGate(StartupGateProgress progress, std::string_vie
 }
 
 auto StartupGateWriter::FinishActiveGate(const Error* recoveredDiagnostic) -> Result<void> {
-    auto controlResult = LockControl();
-    if (controlResult.IsErr()) {
-        return Result<void>::Err(std::move(controlResult).TakeError());
-    }
-    auto control = std::move(controlResult).Unwrap();
+    DUCT_TRY_ASSIGN(auto control, LockControl());
     if (!control->activeGate.has_value() || control->activeGate->writerToken != token_ ||
         control->activeGate->planIndex != nextGateIndex_) {
         return StartupError<void>(ErrorCode::InvalidState,
@@ -524,14 +509,8 @@ auto StartupTransaction::PendingAbortReason() const noexcept -> std::optional<St
 
 auto StartupTransaction::CreateGateWriter(std::span<const StartupGateSpec> orderedOwnerSegment)
     -> Result<StartupGateWriter> {
-    auto mutationContext = ValidateMutationContext(*control_);
-    if (mutationContext.IsErr()) {
-        return Result<StartupGateWriter>::Err(std::move(mutationContext).TakeError());
-    }
-    auto abortRequested = CheckAbortRequested(*control_);
-    if (abortRequested.IsErr()) {
-        return Result<StartupGateWriter>::Err(std::move(abortRequested).TakeError());
-    }
+    DUCT_TRY(ValidateMutationContext(*control_));
+    DUCT_TRY(CheckAbortRequested(*control_));
     if (orderedOwnerSegment.empty()) {
         return StartupError<StartupGateWriter>(ErrorCode::InvalidData,
                                                "Startup gate writer segment cannot be empty");

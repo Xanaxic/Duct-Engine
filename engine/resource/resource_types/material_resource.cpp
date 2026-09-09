@@ -1,6 +1,7 @@
 #include "engine/resource/resource_types/material_resource.h"
 
 #include "engine/core/error/result.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/identity/asset_id.h"
 #include "engine/resource/resource_types/resource_binary_io.h"
 
@@ -115,10 +116,7 @@ auto MaterialResource::GetEmissiveMap() const noexcept -> const ResourceRef<Text
 }
 
 auto WriteMaterialToBytes(const MaterialResource& material) -> Result<std::vector<std::byte>> {
-    auto validation = ValidateMaterial(material);
-    if (validation.IsErr()) {
-        return Result<std::vector<std::byte>>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(ValidateMaterial(material));
 
     const auto& factor = material.GetBaseColorFactor();
     const auto& albedoRef = material.GetBaseColorMap();
@@ -480,10 +478,7 @@ auto duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromB
     MaterialResource material(baseColorFactor, metallicFactor, roughnessFactor, normalScale,
                               emissiveFactor, std::move(slots), alphaMode, alphaCutoff,
                               doubleSided);
-    auto validation = ValidateMaterial(material);
-    if (validation.IsErr()) {
-        return duct::Result<MaterialResource>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(ValidateMaterial(material));
 
     return duct::Result<MaterialResource>::Ok(std::move(material));
 }

@@ -2,6 +2,7 @@
 
 #include "d3d12_device_lost.h"
 #include "d3d12_validation_diagnostics.h"
+#include "engine/core/error/result_macros.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -153,10 +154,7 @@ using Microsoft::WRL::ComPtr;
 } // namespace
 
 auto EnumerateAdapterInfos(const Config& config) -> Result<std::vector<AdapterInfo>> {
-    auto diagnostics = ConfigurePreDeviceDiagnostics(config);
-    if (diagnostics.IsErr()) {
-        return Result<std::vector<AdapterInfo>>::Err(std::move(diagnostics).TakeError());
-    }
+    DUCT_TRY(ConfigurePreDeviceDiagnostics(config));
     auto factoryResult = CreateD3D12DxgiFactory();
     if (factoryResult.IsErr()) {
         return Result<std::vector<AdapterInfo>>::Err(std::move(factoryResult).TakeError());

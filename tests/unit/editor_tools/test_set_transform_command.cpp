@@ -22,15 +22,15 @@ using namespace duct::editor_framework;
 // A non-Scene command context (for the type-mismatch test).
 class MaterialCommandContext final : public ICommandContext {
   public:
-    [[nodiscard]] auto DocumentType() const noexcept -> DocumentType override {
-        return DocumentType::Material;
+    [[nodiscard]] auto DocumentType() const noexcept -> editor_framework::DocumentType override {
+        return editor_framework::DocumentType::Material;
     }
 };
 
 class SceneTypedWrongCommandContext final : public ICommandContext {
   public:
-    [[nodiscard]] auto DocumentType() const noexcept -> DocumentType override {
-        return DocumentType::Scene;
+    [[nodiscard]] auto DocumentType() const noexcept -> editor_framework::DocumentType override {
+        return editor_framework::DocumentType::Scene;
     }
 };
 

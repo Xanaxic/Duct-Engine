@@ -2,6 +2,7 @@
 
 #include "d3d12_device_lost.h"
 #include "engine/core/error/assert.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 
 #ifdef _MSC_VER
@@ -198,10 +199,7 @@ constexpr std::uint32_t kD3D12PlacedResourceFamilyCount = 4;
 }
 
 [[nodiscard]] auto ValidateD3D12TextureDesc(const TextureDesc& desc) -> Result<void> {
-    auto validation = Validate(desc);
-    if (validation.IsErr()) {
-        return Result<void>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(Validate(desc));
     if (HasAnyFlag(desc.usage, TextureUsage::Storage)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "D3D12 texture Storage usage is unsupported",
@@ -329,10 +327,7 @@ auto BuildD3D12GpuAllocationPolicy(D3D12GpuAllocationDomain domain) noexcept
 
 auto MakeD3D12BackingAllocationCreateInfo(const BackingBlockDesc& desc)
     -> Result<D3D12GpuAllocationCreateInfo> {
-    auto validation = Validate(desc);
-    if (validation.IsErr()) {
-        return Result<D3D12GpuAllocationCreateInfo>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(Validate(desc));
 
     return Result<D3D12GpuAllocationCreateInfo>::Ok(D3D12GpuAllocationCreateInfo{
         .size = desc.size,
@@ -347,10 +342,7 @@ auto MakeD3D12BackingAllocationCreateInfo(const BackingBlockDesc& desc)
 
 auto MakeD3D12BufferAllocationCreateInfo(const BufferDesc& desc)
     -> Result<D3D12GpuAllocationCreateInfo> {
-    auto validation = Validate(desc);
-    if (validation.IsErr()) {
-        return Result<D3D12GpuAllocationCreateInfo>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(Validate(desc));
 
     return Result<D3D12GpuAllocationCreateInfo>::Ok(D3D12GpuAllocationCreateInfo{
         .size = desc.size,
@@ -366,10 +358,7 @@ auto MakeD3D12BufferAllocationCreateInfo(const BufferDesc& desc)
 
 auto MakeD3D12TextureAllocationCreateInfo(const TextureDesc& desc)
     -> Result<D3D12GpuAllocationCreateInfo> {
-    auto validation = ValidateD3D12TextureDesc(desc);
-    if (validation.IsErr()) {
-        return Result<D3D12GpuAllocationCreateInfo>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(ValidateD3D12TextureDesc(desc));
 
     return Result<D3D12GpuAllocationCreateInfo>::Ok(D3D12GpuAllocationCreateInfo{
         .size = ApproxTextureBytes(desc),
@@ -383,10 +372,7 @@ auto MakeD3D12TextureAllocationCreateInfo(const TextureDesc& desc)
 }
 
 auto MakeD3D12BufferResourceDesc(const BufferDesc& desc) -> Result<D3D12_RESOURCE_DESC> {
-    auto validation = Validate(desc);
-    if (validation.IsErr()) {
-        return Result<D3D12_RESOURCE_DESC>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(Validate(desc));
 
     D3D12_RESOURCE_DESC resourceDesc{};
     resourceDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
@@ -404,10 +390,7 @@ auto MakeD3D12BufferResourceDesc(const BufferDesc& desc) -> Result<D3D12_RESOURC
 }
 
 auto MakeD3D12TextureResourceDesc(const TextureDesc& desc) -> Result<D3D12_RESOURCE_DESC> {
-    auto validation = ValidateD3D12TextureDesc(desc);
-    if (validation.IsErr()) {
-        return Result<D3D12_RESOURCE_DESC>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(ValidateD3D12TextureDesc(desc));
 
     const DXGI_FORMAT format = ToD3D12TextureResourceFormat(desc.format, desc.usage);
 
@@ -428,10 +411,7 @@ auto MakeD3D12TextureResourceDesc(const TextureDesc& desc) -> Result<D3D12_RESOU
 
 auto MakeD3D12OptimizedClearValue(const TextureDesc& desc)
     -> Result<std::optional<D3D12_CLEAR_VALUE>> {
-    auto validation = ValidateD3D12TextureDesc(desc);
-    if (validation.IsErr()) {
-        return Result<std::optional<D3D12_CLEAR_VALUE>>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(ValidateD3D12TextureDesc(desc));
     if (!desc.optimizedClearValue.has_value()) {
         return Result<std::optional<D3D12_CLEAR_VALUE>>::Ok(std::nullopt);
     }

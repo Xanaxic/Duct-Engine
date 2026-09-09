@@ -1,5 +1,6 @@
 #include "culling_system.h"
 
+#include "engine/core/error/result_macros.h"
 #include "engine/core/math/geometry.h"
 #include "engine/jobs/jobs.h"
 
@@ -59,10 +60,7 @@ auto CullingSystem::Run(const RenderViewData& view, std::span<const CullingCandi
     if (submit.IsErr()) {
         return duct::Result<ViewCullingResult>::Err(std::move(submit).TakeError());
     }
-    auto waitResult = jobSystem_->Wait(submit.Unwrap());
-    if (waitResult.IsErr()) {
-        return duct::Result<ViewCullingResult>::Err(std::move(waitResult).TakeError());
-    }
+    DUCT_TRY(jobSystem_->Wait(submit.Unwrap()));
 
     return duct::Result<ViewCullingResult>::Ok(
         ViewCullingResult(generation_, view.hasActiveCamera, std::move(classifications)));

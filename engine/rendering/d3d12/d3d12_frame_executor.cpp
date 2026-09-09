@@ -3,6 +3,7 @@
 #include "d3d12_debug.h"
 #include "d3d12_device_lost.h"
 
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 
 #include <algorithm>
@@ -219,10 +220,7 @@ auto D3D12FrameExecutor::NativeCommandList() const noexcept -> ID3D12GraphicsCom
 
 auto D3D12FrameExecutor::ResetCurrentCommandListForRecording()
     -> Result<ID3D12GraphicsCommandList*> {
-    auto init = RequireInitialized("D3D12 ResetCurrentCommandListForRecording");
-    if (init.IsErr()) {
-        return Result<ID3D12GraphicsCommandList*>::Err(std::move(init).TakeError());
-    }
+    DUCT_TRY(RequireInitialized("D3D12 ResetCurrentCommandListForRecording"));
     if (!frameInProgress_) {
         return Result<ID3D12GraphicsCommandList*>::Err(
             ErrorCode::InvalidState,
@@ -565,10 +563,7 @@ auto D3D12FrameExecutor::IssueCompletedRetirementToken(
 
 auto D3D12FrameExecutor::BeginInternalCopyCommandList(const char* operation)
     -> Result<D3D12InternalCopyCommandList> {
-    auto init = RequireInitialized("D3D12 BeginInternalCopyCommandList");
-    if (init.IsErr()) {
-        return Result<D3D12InternalCopyCommandList>::Err(std::move(init).TakeError());
-    }
+    DUCT_TRY(RequireInitialized("D3D12 BeginInternalCopyCommandList"));
 
     D3D12InternalCopyCommandList command{};
     HRESULT result = device_->CreateCommandAllocator(

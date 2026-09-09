@@ -1,3 +1,4 @@
+#include "engine/core/error/result_macros.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime_internal.h"
 
 namespace duct::gpu_runtime {
@@ -134,10 +135,7 @@ auto GpuRuntime::RetireDescriptor(DescriptorAllocation allocation, rhi::GpuRetir
 
 auto GpuRuntime::AllocateBindGroup(const RuntimeBindGroupDesc& desc)
     -> Result<rhi::BindGroupHandle> {
-    auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::AllocateBindGroup");
-    if (stateValidation.IsErr()) {
-        return Result<rhi::BindGroupHandle>::Err(std::move(stateValidation).TakeError());
-    }
+    DUCT_TRY(ValidateRuntimeState(state_, "GpuRuntime::AllocateBindGroup"));
     if (!desc.layout.IsValid()) {
         return Result<rhi::BindGroupHandle>::Err(ErrorCode::InvalidData,
                                                  "RuntimeBindGroupDesc: layout must be valid",
@@ -248,10 +246,7 @@ auto GpuRuntime::UpdateBindGroup(std::span<const rhi::BindGroupWrite> writes) ->
 }
 
 auto GpuRuntime::BeginBindGroupWrite(rhi::BindGroupHandle handle) -> Result<BindGroupWriteToken> {
-    auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::BeginBindGroupWrite");
-    if (stateValidation.IsErr()) {
-        return Result<BindGroupWriteToken>::Err(std::move(stateValidation).TakeError());
-    }
+    DUCT_TRY(ValidateRuntimeState(state_, "GpuRuntime::BeginBindGroupWrite"));
     if (!handle.IsValid()) {
         return Result<BindGroupWriteToken>::Err(ErrorCode::InvalidData,
                                                 "BindGroupHandle: stale or invalid handle",

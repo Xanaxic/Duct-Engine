@@ -4,6 +4,7 @@
 #include "d3d12_device_lost.h"
 
 #include "engine/core/error/assert.h"
+#include "engine/core/error/result_macros.h"
 
 #include <algorithm>
 #include <limits>
@@ -417,10 +418,7 @@ D3D12GraphicsPipeline::D3D12GraphicsPipeline(
 
 auto D3D12GraphicsPipeline::Create(ID3D12Device& device, const D3D12GraphicsPipelineDesc& desc)
     -> Result<D3D12GraphicsPipeline> {
-    auto validation = ValidatePipelineDesc(desc);
-    if (validation.IsErr()) {
-        return Result<D3D12GraphicsPipeline>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(ValidatePipelineDesc(desc));
 
     auto inputLayoutResult = BuildInputLayout(desc.vertexBuffers, desc.vertexShader->Reflection());
     if (inputLayoutResult.IsErr()) {

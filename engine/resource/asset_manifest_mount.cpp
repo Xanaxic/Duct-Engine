@@ -1,6 +1,7 @@
 #include "engine/resource/asset_manifest.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/internal/asset_manifest_internal.h"
 
@@ -14,15 +15,9 @@ namespace duct::resource {
 
 auto RegisterManifestAssets(const AssetManifest& manifest, AssetRegistry& registry,
                             std::string_view virtualRoot) -> Result<std::size_t> {
-    auto rootResult = detail::ValidateVirtualRoot(virtualRoot);
-    if (rootResult.IsErr()) {
-        return Result<std::size_t>::Err(std::move(rootResult).TakeError());
-    }
+    DUCT_TRY(detail::ValidateVirtualRoot(virtualRoot));
 
-    auto validationResult = ValidateAssetManifest(manifest);
-    if (validationResult.IsErr()) {
-        return Result<std::size_t>::Err(std::move(validationResult).TakeError());
-    }
+    DUCT_TRY(ValidateAssetManifest(manifest));
 
     struct RegistrationPlan {
         duct::core::AssetId assetId{};
@@ -98,15 +93,9 @@ auto RegisterManifestAssets(const AssetManifest& manifest, AssetRegistry& regist
 
 auto MountAssetManifest(const AssetManifest& manifest, AssetRegistry& registry,
                         const ManifestMountDesc& desc) -> Result<ManifestMountResult> {
-    auto rootResult = detail::ValidateVirtualRoot(desc.virtualRoot);
-    if (rootResult.IsErr()) {
-        return Result<ManifestMountResult>::Err(std::move(rootResult).TakeError());
-    }
+    DUCT_TRY(detail::ValidateVirtualRoot(desc.virtualRoot));
 
-    auto validationResult = ValidateAssetManifest(manifest);
-    if (validationResult.IsErr()) {
-        return Result<ManifestMountResult>::Err(std::move(validationResult).TakeError());
-    }
+    DUCT_TRY(ValidateAssetManifest(manifest));
 
     ManifestMountResult result;
     result.rootMeshAssetId = manifest.rootMeshAssetId;

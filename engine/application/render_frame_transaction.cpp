@@ -6,6 +6,7 @@
 #include "engine/core/error/assert.h"
 #include "engine/core/error/error.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/rhi/rhi_device.h"
@@ -1097,10 +1098,7 @@ auto RenderFrameTransaction::Begin(rhi::Device& device,
                                    RenderPathRuntimeContract& renderPathRuntime,
                                    EngineContext& context) -> Result<RenderFrameTransaction> {
     auto impl = std::make_unique<Impl>(device, renderPathRuntime, context);
-    auto begin = impl->BeginPath();
-    if (begin.IsErr()) {
-        return Result<RenderFrameTransaction>::Err(std::move(begin).TakeError());
-    }
+    DUCT_TRY(impl->BeginPath());
     return Result<RenderFrameTransaction>::Ok(RenderFrameTransaction(std::move(impl)));
 }
 

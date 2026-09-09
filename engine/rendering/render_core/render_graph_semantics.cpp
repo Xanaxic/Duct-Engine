@@ -1,6 +1,7 @@
 #include "engine/rendering/render_core/render_graph_semantics.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/render_core/object_mask.h"
 
@@ -85,14 +86,8 @@ auto RequireColorBinding(const std::optional<ColorGraphBinding>& binding,
                                                     std::string(semanticName) + " is required",
                                                     duct::ErrorSubsystem::Rendering);
     }
-    auto identity = ValidateIdentity(binding->texture.identity, expectedIdentity, semanticName);
-    if (identity.IsErr()) {
-        return Result<ColorGraphBinding>::Err(std::move(identity).TakeError());
-    }
-    auto shape = ValidateTextureShape(binding->texture, semanticName);
-    if (shape.IsErr()) {
-        return Result<ColorGraphBinding>::Err(std::move(shape).TakeError());
-    }
+    DUCT_TRY(ValidateIdentity(binding->texture.identity, expectedIdentity, semanticName));
+    DUCT_TRY(ValidateTextureShape(binding->texture, semanticName));
     if (binding->colorDomain != expectedDomain) {
         return Result<ColorGraphBinding>::Err(
             ErrorCode::InvalidData,
@@ -113,14 +108,8 @@ auto RequireDepthBinding(const std::optional<DepthGraphBinding>& binding,
                                                     std::string(semanticName) + " is required",
                                                     duct::ErrorSubsystem::Rendering);
     }
-    auto identity = ValidateIdentity(binding->texture.identity, expectedIdentity, semanticName);
-    if (identity.IsErr()) {
-        return Result<DepthGraphBinding>::Err(std::move(identity).TakeError());
-    }
-    auto shape = ValidateTextureShape(binding->texture, semanticName);
-    if (shape.IsErr()) {
-        return Result<DepthGraphBinding>::Err(std::move(shape).TakeError());
-    }
+    DUCT_TRY(ValidateIdentity(binding->texture.identity, expectedIdentity, semanticName));
+    DUCT_TRY(ValidateTextureShape(binding->texture, semanticName));
     if (binding->depthConvention != expectedConvention) {
         return Result<DepthGraphBinding>::Err(
             ErrorCode::InvalidData,
@@ -233,14 +222,8 @@ auto RequireObjectMaskBindings(const std::optional<ObjectMaskBindings>& bindings
                 std::string(DepthConventionName(DepthConvention::ZeroToOneLessCompare)) + "'",
             duct::ErrorSubsystem::Rendering);
     }
-    auto depthShape = ValidateTextureShape(mask.selectionDepth.texture, "selection depth");
-    if (depthShape.IsErr()) {
-        return Result<ObjectMaskBindings>::Err(std::move(depthShape).TakeError());
-    }
-    auto classShape = ValidateTextureShape(mask.selectionClass, "selection class");
-    if (classShape.IsErr()) {
-        return Result<ObjectMaskBindings>::Err(std::move(classShape).TakeError());
-    }
+    DUCT_TRY(ValidateTextureShape(mask.selectionDepth.texture, "selection depth"));
+    DUCT_TRY(ValidateTextureShape(mask.selectionClass, "selection class"));
     auto depthIdentity =
         ValidateIdentity(mask.selectionDepth.texture.identity, expectedIdentity, "selection depth");
     if (depthIdentity.IsErr()) {

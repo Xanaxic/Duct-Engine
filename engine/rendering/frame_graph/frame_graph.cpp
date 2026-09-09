@@ -1,5 +1,6 @@
 #include "frame_graph.h"
 
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 #include "engine/rendering/rhi/rhi_device.h"
 
@@ -462,10 +463,7 @@ auto ExecuteContext::ResolveAttachmentFinalState(ResourceHandle resource) const
 // ── Builder ─────────────────────────────────────────────
 
 auto Builder::CreateTexture(const TextureDesc& desc) -> Result<ResourceHandle> {
-    auto validation = ValidateTransientTextureDesc(desc);
-    if (validation.IsErr()) {
-        return Result<ResourceHandle>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(ValidateTransientTextureDesc(desc));
     const auto handle = NextResourceHandle();
     resources_.push_back(ResourceDeclaration{
         .handle = handle,
@@ -478,10 +476,7 @@ auto Builder::CreateTexture(const TextureDesc& desc) -> Result<ResourceHandle> {
 }
 
 auto Builder::CreateBuffer(const BufferDesc& desc) -> Result<ResourceHandle> {
-    auto validation = ValidateTransientBufferDesc(desc);
-    if (validation.IsErr()) {
-        return Result<ResourceHandle>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(ValidateTransientBufferDesc(desc));
     const auto handle = NextResourceHandle();
     resources_.push_back(ResourceDeclaration{
         .handle = handle,

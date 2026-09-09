@@ -3,6 +3,7 @@
 #include "vk_common.h"
 
 #include "engine/core/error/assert.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 
 #include <algorithm>
@@ -342,11 +343,7 @@ auto VulkanResourceManager::CreateBuffer(const BufferDesc& desc) -> Result<Buffe
                                          duct::ErrorSubsystem::Rendering);
     }
 
-    auto bufferResult = VulkanBuffer::Create(gpuAllocator_, device_, desc);
-    if (bufferResult.IsErr()) {
-        return Result<BufferHandle>::Err(std::move(bufferResult).TakeError());
-    }
-    auto buffer = std::move(bufferResult).Unwrap();
+    DUCT_TRY_ASSIGN(auto buffer, VulkanBuffer::Create(gpuAllocator_, device_, desc));
     const std::string debugName = desc.debugName != nullptr ? desc.debugName : "";
 
     std::uint32_t index = 0;
@@ -448,10 +445,7 @@ auto VulkanResourceManager::GetPlacedBufferRequirements(const BufferDesc& desc,
         .mappingCoherency = coherency.Unwrap(),
         .budgetClass = GpuMemoryBudgetClassForMemoryDomain(domain),
     };
-    auto validation = Validate(requirements);
-    if (validation.IsErr()) {
-        return Result<PlacedResourceRequirements>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(Validate(requirements));
     CachePlacedBufferRequirements(desc, domain, requirements);
     return Result<PlacedResourceRequirements>::Ok(requirements);
 }
@@ -505,10 +499,7 @@ auto VulkanResourceManager::GetPlacedTextureRequirements(const TextureDesc& desc
         .mappingCoherency = coherency.Unwrap(),
         .budgetClass = GpuMemoryBudgetClassForMemoryDomain(domain),
     };
-    auto validation = Validate(requirements);
-    if (validation.IsErr()) {
-        return Result<PlacedResourceRequirements>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(Validate(requirements));
     CachePlacedTextureRequirements(desc, domain, requirements);
     return Result<PlacedResourceRequirements>::Ok(requirements);
 }
@@ -602,10 +593,7 @@ auto VulkanResourceManager::MergePlacedRequirements(
         .budgetClass = budgetClass,
         .memberCount = requirements.size(),
     };
-    auto mergedValidation = Validate(merged);
-    if (mergedValidation.IsErr()) {
-        return Result<MergedBackingRequirement>::Err(std::move(mergedValidation).TakeError());
-    }
+    DUCT_TRY(Validate(merged));
     return Result<MergedBackingRequirement>::Ok(merged);
 }
 
@@ -620,10 +608,7 @@ auto VulkanResourceManager::AllocateBackingBlock(const BackingBlockDesc& desc)
                                                   DeviceLostMessage("AllocateBackingBlock"),
                                                   duct::ErrorSubsystem::Rendering);
     }
-    auto validation = Validate(desc);
-    if (validation.IsErr()) {
-        return Result<BackingBlockHandle>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(Validate(desc));
     auto allocationResult = gpuAllocator_.AllocateBackingBlock(desc);
     if (allocationResult.IsErr()) {
         return Result<BackingBlockHandle>::Err(std::move(allocationResult).TakeError());
@@ -689,10 +674,7 @@ auto VulkanResourceManager::CreatePlacedBuffer(const PlacedBufferDesc& desc)
                                          "CreatePlacedBuffer: backing block is stale or retiring",
                                          duct::ErrorSubsystem::Rendering);
     }
-    auto validation = Validate(desc, backing.desc);
-    if (validation.IsErr()) {
-        return Result<BufferHandle>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(Validate(desc, backing.desc));
     auto requirements = GetPlacedBufferRequirements(desc.buffer, backing.desc.domain);
     if (requirements.IsErr()) {
         return Result<BufferHandle>::Err(std::move(requirements).TakeError());
@@ -756,10 +738,7 @@ auto VulkanResourceManager::CreatePlacedTexture(const PlacedTextureDesc& desc)
                                           "CreatePlacedTexture: backing block is stale or retiring",
                                           duct::ErrorSubsystem::Rendering);
     }
-    auto validation = Validate(desc, backing.desc);
-    if (validation.IsErr()) {
-        return Result<TextureHandle>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(Validate(desc, backing.desc));
     auto requirements = GetPlacedTextureRequirements(desc.texture, backing.desc.domain);
     if (requirements.IsErr()) {
         return Result<TextureHandle>::Err(std::move(requirements).TakeError());
@@ -934,11 +913,7 @@ auto VulkanResourceManager::CreateTexture(const TextureDesc& desc) -> Result<Tex
                                           duct::ErrorSubsystem::Rendering);
     }
 
-    auto textureResult = VulkanTexture::Create(gpuAllocator_, device_, desc);
-    if (textureResult.IsErr()) {
-        return Result<TextureHandle>::Err(std::move(textureResult).TakeError());
-    }
-    auto texture = std::move(textureResult).Unwrap();
+    DUCT_TRY_ASSIGN(auto texture, VulkanTexture::Create(gpuAllocator_, device_, desc));
 
     TextureDesc storedDesc = desc;
     storedDesc.debugName = nullptr;
@@ -1126,11 +1101,7 @@ auto VulkanResourceManager::CreateSampler(const SamplerDesc& desc) -> Result<Sam
                                           duct::ErrorSubsystem::Rendering);
     }
 
-    auto samplerResult = VulkanSampler::Create(physicalDevice_, device_, desc);
-    if (samplerResult.IsErr()) {
-        return Result<SamplerHandle>::Err(std::move(samplerResult).TakeError());
-    }
-    auto sampler = std::move(samplerResult).Unwrap();
+    DUCT_TRY_ASSIGN(auto sampler, VulkanSampler::Create(physicalDevice_, device_, desc));
 
     std::uint32_t index = 0;
     std::uint32_t generation = 0;

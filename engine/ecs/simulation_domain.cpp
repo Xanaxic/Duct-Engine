@@ -1,5 +1,6 @@
 #include "engine/ecs/simulation_domain.h"
 
+#include "engine/core/error/result_macros.h"
 #include "engine/core/time/simulation_step.h"
 #include "engine/ecs/system.h"
 #include "engine/ecs/world.h"
@@ -36,16 +37,10 @@ auto SimulationDomain::Step(float fixedDeltaSeconds, std::uint64_t tick) -> Resu
     step.fixedDeltaSeconds = fixedDeltaSeconds;
     step.tick = tick;
 
-    auto executeResult = impl_->scheduler.Execute();
-    if (executeResult.IsErr()) {
-        return Result<void>::Err(std::move(executeResult).TakeError());
-    }
+    DUCT_TRY(impl_->scheduler.Execute());
 
     for (const System* system : impl_->systems) {
-        auto systemResult = system->LastError();
-        if (systemResult.IsErr()) {
-            return Result<void>::Err(std::move(systemResult).TakeError());
-        }
+        DUCT_TRY(system->LastError());
     }
     return Result<void>::Ok();
 }

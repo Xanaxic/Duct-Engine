@@ -1,6 +1,7 @@
 #include "engine/resource/resource_types/environment_resource.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/resource/resource_types/resource_binary_io.h"
 
 #include <algorithm>
@@ -191,10 +192,7 @@ auto ValidateEnvironmentResourceDesc(const EnvironmentResourceDesc& desc) -> Res
 }
 
 auto CreateEnvironmentResource(EnvironmentResourceDesc desc) -> Result<EnvironmentResource> {
-    auto validation = ValidateEnvironmentResourceDesc(desc);
-    if (validation.IsErr()) {
-        return Result<EnvironmentResource>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(ValidateEnvironmentResourceDesc(desc));
     return Result<EnvironmentResource>::Ok(EnvironmentResource(std::move(desc)));
 }
 
@@ -214,10 +212,7 @@ auto WriteEnvironmentToBytes(const EnvironmentResource& environment)
     desc.prefilterPixels.assign(environment.GetPrefilterData().begin(),
                                 environment.GetPrefilterData().end());
 
-    auto validation = ValidateEnvironmentResourceDesc(desc);
-    if (validation.IsErr()) {
-        return Result<std::vector<std::byte>>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(ValidateEnvironmentResourceDesc(desc));
 
     auto envBytes = ToU32Size(environment.GetEnvCubemapData().size(), "envCubemap");
     if (envBytes.IsErr()) {
