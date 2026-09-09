@@ -18,7 +18,7 @@ using frame_graph::TransientAllocation;
 using frame_graph::ResourceHandle;
 
 struct LocalGroupTransaction {
-    rhi::RhiBackingBlockHandle backingBlock{};
+    rhi::BackingBlockHandle backingBlock{};
     std::vector<TransientPlacedResource> placedResources;
     std::vector<TransientLedgerRecord> ledgerRecords;
 };
@@ -134,8 +134,8 @@ FindRequirementForResource(const std::vector<PlacedResourceRequirement>& require
 }
 
 [[nodiscard]] auto MakeBackingBlockDesc(const AliasGroup& group)
-    -> rhi::RhiBackingBlockDesc {
-    return rhi::RhiBackingBlockDesc{
+    -> rhi::BackingBlockDesc {
+    return rhi::BackingBlockDesc{
         .size = group.mergedBackingSize,
         .alignment = group.mergedBackingAlignment,
         .requiredResourceSize = group.mergedBackingSize,
@@ -143,7 +143,7 @@ FindRequirementForResource(const std::vector<PlacedResourceRequirement>& require
         .memoryTypeBits = group.mergedCompatibilityKey,
         .domain = rhi::GpuMemoryDomain::TransientFrame,
         .allowedResourceKinds =
-            rhi::RhiPlacedResourceKind::Buffer | rhi::RhiPlacedResourceKind::Texture,
+            rhi::PlacedResourceKind::Buffer | rhi::PlacedResourceKind::Texture,
         .mappingCoherency =
             rhi::GpuMappingCoherencyForMemoryDomain(rhi::GpuMemoryDomain::TransientFrame),
         .budgetClass = group.budgetClass,
@@ -152,12 +152,12 @@ FindRequirementForResource(const std::vector<PlacedResourceRequirement>& require
 
 [[nodiscard]] auto MakePlacedTextureDesc(const PlacedResourceRequirement& requirement,
                                          const TransientAllocation& allocation,
-                                         rhi::RhiBackingBlockHandle backingBlock,
+                                         rhi::BackingBlockHandle backingBlock,
                                          bool physicalAliasingEnabled)
-    -> rhi::RhiPlacedTextureDesc {
+    -> rhi::PlacedTextureDesc {
     auto texture = requirement.textureDesc;
     texture.debugName = requirement.debugName.c_str();
-    return rhi::RhiPlacedTextureDesc{
+    return rhi::PlacedTextureDesc{
         .backingBlock = backingBlock,
         .offset = allocation.backingBlockOffset,
         .requiredAllocationSize = requirement.requirements.requiredAllocationSize,
@@ -165,18 +165,18 @@ FindRequirementForResource(const std::vector<PlacedResourceRequirement>& require
         .memoryTypeBits = requirement.requirements.memoryCompatibilityMask,
         .texture = texture,
         .initialState = rhi::ResourceState::Undefined,
-        .initialization = rhi::RhiPlacedResourceInitialization::Discard,
+        .initialization = rhi::PlacedResourceInitialization::Discard,
         .physicalAliasingEnabled = physicalAliasingEnabled,
     };
 }
 
 [[nodiscard]] auto MakePlacedBufferDesc(const PlacedResourceRequirement& requirement,
                                         const TransientAllocation& allocation,
-                                        rhi::RhiBackingBlockHandle backingBlock,
-                                        bool physicalAliasingEnabled) -> rhi::RhiPlacedBufferDesc {
+                                        rhi::BackingBlockHandle backingBlock,
+                                        bool physicalAliasingEnabled) -> rhi::PlacedBufferDesc {
     auto buffer = requirement.bufferDesc;
     buffer.debugName = requirement.debugName.c_str();
-    return rhi::RhiPlacedBufferDesc{
+    return rhi::PlacedBufferDesc{
         .backingBlock = backingBlock,
         .offset = allocation.backingBlockOffset,
         .requiredAllocationSize = requirement.requirements.requiredAllocationSize,
@@ -184,7 +184,7 @@ FindRequirementForResource(const std::vector<PlacedResourceRequirement>& require
         .memoryTypeBits = requirement.requirements.memoryCompatibilityMask,
         .buffer = buffer,
         .initialState = rhi::ResourceState::Undefined,
-        .initialization = rhi::RhiPlacedResourceInitialization::Discard,
+        .initialization = rhi::PlacedResourceInitialization::Discard,
         .physicalAliasingEnabled = physicalAliasingEnabled,
     };
 }
@@ -192,7 +192,7 @@ FindRequirementForResource(const std::vector<PlacedResourceRequirement>& require
 [[nodiscard]] auto MakeGpuAllocationDesc(const AliasGroup& group,
                                          const PlacedResourceRequirement& requirement,
                                          const TransientAllocation& allocation,
-                                         rhi::RhiBackingBlockHandle backingBlock,
+                                         rhi::BackingBlockHandle backingBlock,
                                          const char* debugName) -> gpu_runtime::GpuAllocationDesc {
     return gpu_runtime::GpuAllocationDesc{
         .size = requirement.requirements.requiredAllocationSize,
@@ -210,7 +210,7 @@ FindRequirementForResource(const std::vector<PlacedResourceRequirement>& require
     };
 }
 
-[[nodiscard]] auto ReleaseLocalGroup(LocalGroupTransaction& group, rhi::RHIDevice& device,
+[[nodiscard]] auto ReleaseLocalGroup(LocalGroupTransaction& group, rhi::Device& device,
                                      ITransientLedgerSink& sink, rhi::GpuRetirementToken token)
     -> Result<void> {
     std::optional<Error> releaseError;
@@ -306,17 +306,17 @@ void QueueLocalGroup(LocalGroupTransaction& group, TransientResourcePool& pool) 
 }
 
 [[nodiscard]] auto BuildAliasRef(const Physicalization& physicalization,
-                                 ResourceHandle resource) noexcept -> rhi::RhiAliasedResourceRef {
-    rhi::RhiAliasedResourceRef ref;
+                                 ResourceHandle resource) noexcept -> rhi::AliasedResourceRef {
+    rhi::AliasedResourceRef ref;
     auto texture = physicalization.textureHandles.find(resource);
     if (texture != physicalization.textureHandles.end()) {
-        ref.kind = rhi::RhiAliasedResourceKind::Texture;
+        ref.kind = rhi::AliasedResourceKind::Texture;
         ref.texture = texture->second;
         return ref;
     }
     auto buffer = physicalization.bufferHandles.find(resource);
     if (buffer != physicalization.bufferHandles.end()) {
-        ref.kind = rhi::RhiAliasedResourceKind::Buffer;
+        ref.kind = rhi::AliasedResourceKind::Buffer;
         ref.buffer = buffer->second;
     }
     return ref;
@@ -324,7 +324,7 @@ void QueueLocalGroup(LocalGroupTransaction& group, TransientResourcePool& pool) 
 
 [[nodiscard]] auto AppendAliasBarriers(const frame_graph::CompilePlan& compilePlan,
                                        const AliasGroup& group,
-                                       rhi::RhiBackingBlockHandle backingBlock,
+                                       rhi::BackingBlockHandle backingBlock,
                                        Physicalization& physicalization,
                                        bool physicalAliasingEnabled) -> Result<void> {
     if (!physicalAliasingEnabled || group.members.size() <= 1) {
@@ -378,7 +378,7 @@ void QueueLocalGroup(LocalGroupTransaction& group, TransientResourcePool& pool) 
 
 auto Physicalize(const frame_graph::CompilePlan& compilePlan,
                  const PhysicalizationPlan& plan, TransientResourcePool& pool,
-                 rhi::RHIDevice& device, ITransientLedgerSink& sink, render::RenderFrameSlot slot,
+                 rhi::Device& device, ITransientLedgerSink& sink, render::FrameSlot slot,
                  rhi::GpuRetirementToken rollbackToken, PhysicalizePolicy policy)
     -> Result<PhysicalizeResult> {
     if (plan.aliasGroups.empty() && plan.allocations.empty()) {

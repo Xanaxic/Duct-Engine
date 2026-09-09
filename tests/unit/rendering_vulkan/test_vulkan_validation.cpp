@@ -7,7 +7,7 @@ namespace {
 
 TEST(VulkanValidation, DisabledDoesNotRequireHostFacilities) {
     auto resolved = duct::rhi::vulkan::ResolveVulkanValidationActivation(
-        duct::rhi::RHIValidationPolicy::Disabled, duct::rhi::vulkan::VulkanValidationAvailability{
+        duct::rhi::ValidationPolicy::Disabled, duct::rhi::vulkan::VulkanValidationAvailability{
                                                       .validationLayer = true,
                                                       .debugUtils = true,
                                                   });
@@ -20,7 +20,7 @@ TEST(VulkanValidation, DisabledDoesNotRequireHostFacilities) {
 
 TEST(VulkanValidation, OptionalAllowsNoHostFacilities) {
     auto resolved = duct::rhi::vulkan::ResolveVulkanValidationActivation(
-        duct::rhi::RHIValidationPolicy::Optional, {});
+        duct::rhi::ValidationPolicy::Optional, {});
 
     ASSERT_TRUE(resolved.IsOk());
     EXPECT_FALSE(resolved.Unwrap().validationLayer);
@@ -30,7 +30,7 @@ TEST(VulkanValidation, OptionalAllowsNoHostFacilities) {
 
 TEST(VulkanValidation, OptionalActivatesOnlyAvailableFacilities) {
     auto resolved = duct::rhi::vulkan::ResolveVulkanValidationActivation(
-        duct::rhi::RHIValidationPolicy::Optional, duct::rhi::vulkan::VulkanValidationAvailability{
+        duct::rhi::ValidationPolicy::Optional, duct::rhi::vulkan::VulkanValidationAvailability{
                                                       .validationLayer = false,
                                                       .debugUtils = true,
                                                   });
@@ -43,7 +43,7 @@ TEST(VulkanValidation, OptionalActivatesOnlyAvailableFacilities) {
 
 TEST(VulkanValidation, RequiredFailsWithoutValidationLayer) {
     auto resolved = duct::rhi::vulkan::ResolveVulkanValidationActivation(
-        duct::rhi::RHIValidationPolicy::Required, duct::rhi::vulkan::VulkanValidationAvailability{
+        duct::rhi::ValidationPolicy::Required, duct::rhi::vulkan::VulkanValidationAvailability{
                                                       .validationLayer = false,
                                                       .debugUtils = true,
                                                   });
@@ -55,7 +55,7 @@ TEST(VulkanValidation, RequiredFailsWithoutValidationLayer) {
 
 TEST(VulkanValidation, RequiredFailsWithoutDebugUtils) {
     auto resolved = duct::rhi::vulkan::ResolveVulkanValidationActivation(
-        duct::rhi::RHIValidationPolicy::Required, duct::rhi::vulkan::VulkanValidationAvailability{
+        duct::rhi::ValidationPolicy::Required, duct::rhi::vulkan::VulkanValidationAvailability{
                                                       .validationLayer = true,
                                                       .debugUtils = false,
                                                   });
@@ -66,7 +66,7 @@ TEST(VulkanValidation, RequiredFailsWithoutDebugUtils) {
 
 TEST(VulkanValidation, RequiredActivatesCompleteBaseline) {
     auto resolved = duct::rhi::vulkan::ResolveVulkanValidationActivation(
-        duct::rhi::RHIValidationPolicy::Required, duct::rhi::vulkan::VulkanValidationAvailability{
+        duct::rhi::ValidationPolicy::Required, duct::rhi::vulkan::VulkanValidationAvailability{
                                                       .validationLayer = true,
                                                       .debugUtils = true,
                                                   });

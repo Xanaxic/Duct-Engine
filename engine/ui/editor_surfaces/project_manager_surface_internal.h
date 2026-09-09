@@ -46,7 +46,7 @@ struct DrawContext {
     mutable dgui::Canvas canvas{};
     ProjectManagerSurfaceColors colors{};
     ProjectManagerSurfaceFonts fonts{};
-    ui_runtime::UiLayoutScale uiScale;
+    ui_runtime::LayoutScale uiScale;
 };
 
 [[nodiscard]] inline auto Scaled(const DrawContext& context, float value) noexcept -> float {
@@ -59,13 +59,13 @@ struct DrawContext {
 }
 
 [[nodiscard]] inline auto ScaleRect(ProjectManagerRect rect,
-                                    ui_runtime::UiLayoutScale scale) noexcept
+                                    ui_runtime::LayoutScale scale) noexcept
     -> ProjectManagerRect {
     return ScaleProjectManagerRect(rect, scale);
 }
 
 [[nodiscard]] inline auto ScaleLayout(ProjectManagerSurfaceLayout layout,
-                                      ui_runtime::UiLayoutScale scale) noexcept
+                                      ui_runtime::LayoutScale scale) noexcept
     -> ProjectManagerSurfaceLayout {
     layout.navigation = ScaleRect(layout.navigation, scale);
     layout.toolbar = ScaleRect(layout.toolbar, scale);
@@ -81,7 +81,7 @@ struct DrawContext {
 }
 
 [[nodiscard]] inline auto ScaleLayout(ProjectManagerTemplateToolbarLayout layout,
-                                      ui_runtime::UiLayoutScale scale) noexcept
+                                      ui_runtime::LayoutScale scale) noexcept
     -> ProjectManagerTemplateToolbarLayout {
     layout.allFilter = ScaleRect(layout.allFilter, scale);
     layout.builtInFilter = ScaleRect(layout.builtInFilter, scale);
@@ -91,7 +91,7 @@ struct DrawContext {
 }
 
 [[nodiscard]] inline auto ScaleLayout(ProjectManagerSettingsModalLayout layout,
-                                      ui_runtime::UiLayoutScale scale) noexcept
+                                      ui_runtime::LayoutScale scale) noexcept
     -> ProjectManagerSettingsModalLayout {
     layout.modal = ScaleRect(layout.modal, scale);
     layout.header = ScaleRect(layout.header, scale);
@@ -104,7 +104,7 @@ struct DrawContext {
 }
 
 [[nodiscard]] inline auto ScaleLayout(ProjectManagerNewProjectModalLayout layout,
-                                      ui_runtime::UiLayoutScale scale) noexcept
+                                      ui_runtime::LayoutScale scale) noexcept
     -> ProjectManagerNewProjectModalLayout {
     layout.modal = ScaleRect(layout.modal, scale);
     layout.header = ScaleRect(layout.header, scale);
@@ -118,7 +118,7 @@ struct DrawContext {
 }
 
 [[nodiscard]] inline auto ScaleLayout(ProjectManagerSaveTemplateModalLayout layout,
-                                      ui_runtime::UiLayoutScale scale) noexcept
+                                      ui_runtime::LayoutScale scale) noexcept
     -> ProjectManagerSaveTemplateModalLayout {
     layout.modal = ScaleRect(layout.modal, scale);
     layout.header = ScaleRect(layout.header, scale);
@@ -132,7 +132,7 @@ struct DrawContext {
 }
 
 [[nodiscard]] inline auto ScaleLayout(ProjectManagerConfirmationModalLayout layout,
-                                      ui_runtime::UiLayoutScale scale) noexcept
+                                      ui_runtime::LayoutScale scale) noexcept
     -> ProjectManagerConfirmationModalLayout {
     layout.modal = ScaleRect(layout.modal, scale);
     layout.header = ScaleRect(layout.header, scale);
@@ -142,7 +142,7 @@ struct DrawContext {
 }
 
 [[nodiscard]] inline auto ScaleLayout(ProjectManagerStartupErrorModalLayout layout,
-                                      ui_runtime::UiLayoutScale scale) noexcept
+                                      ui_runtime::LayoutScale scale) noexcept
     -> ProjectManagerStartupErrorModalLayout {
     layout.modal = ScaleRect(layout.modal, scale);
     layout.header = ScaleRect(layout.header, scale);
@@ -154,7 +154,7 @@ struct DrawContext {
 }
 
 [[nodiscard]] inline auto ScaleLayout(ProjectManagerTemplateDetailActionsLayout layout,
-                                      ui_runtime::UiLayoutScale scale) noexcept
+                                      ui_runtime::LayoutScale scale) noexcept
     -> ProjectManagerTemplateDetailActionsLayout {
     layout.create = ScaleRect(layout.create, scale);
     layout.openFolder = ScaleRect(layout.openFolder, scale);
@@ -171,11 +171,11 @@ struct DrawContext {
     -> dgui::Vec2;
 [[nodiscard]] auto Max(const dgui::Vec2& origin, const ProjectManagerRect& rect) noexcept
     -> dgui::Vec2;
-[[nodiscard]] auto TextSize(const ui_theme::UiFontBinding& font, std::string_view text) noexcept
+[[nodiscard]] auto TextSize(const ui_theme::FontBinding& font, std::string_view text) noexcept
     -> dgui::Vec2;
-void Text(dgui::Canvas& canvas, const ui_theme::UiFontBinding& font, const dgui::Vec2& pos,
+void Text(dgui::Canvas& canvas, const ui_theme::FontBinding& font, const dgui::Vec2& pos,
           dgui::Color color, std::string_view text) noexcept;
-void ClippedText(dgui::Canvas& canvas, const ui_theme::UiFontBinding& font,
+void ClippedText(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
                  const dgui::Vec2& pos, dgui::Color color, std::string_view text,
                  const dgui::Vec2& clipMin, const dgui::Vec2& clipMax) noexcept;
 

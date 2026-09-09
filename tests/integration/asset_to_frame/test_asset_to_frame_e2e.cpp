@@ -86,7 +86,7 @@ void WriteBinaryFile(const std::filesystem::path& path, std::span<const std::byt
 
 [[nodiscard]] auto MakeMaterial(duct::core::AssetId textureId) -> MaterialResource {
     duct::resource::MaterialTextureSlots slots;
-    slots.albedoMap.assetId = textureId;
+    slots.baseColorMap.assetId = textureId;
     return MaterialResource(duct::math::float4{0.8f, 0.2f, 0.1f, 1.0f}, 0.4f, 0.6f, 1.5f,
                             duct::math::float3{0.2f, 0.1f, 0.0f}, std::move(slots),
                             duct::resource::MaterialAlphaMode::Opaque, 0.5f, false);
@@ -129,7 +129,7 @@ void WriteResourceFiles(const duct::tests::TempDir& tempDir, const MeshResource&
         .artifactId = duct::core::ArtifactId{0x4000000000000000ULL, 0x0000000000000002ULL},
         .typeName = std::string(ResourceTraits<TextureResource>::GetTypeName()),
         .path = "model_0.ducttex",
-        .kind = ManifestAssetKind::AlbedoTexture,
+        .kind = ManifestAssetKind::BaseColorTexture,
         .slot = 0,
     });
     manifest.assets.push_back(duct::resource::ManifestEntry{
@@ -143,7 +143,7 @@ void WriteResourceFiles(const duct::tests::TempDir& tempDir, const MeshResource&
     manifest.dependencies.push_back(duct::resource::ManifestDependency{
         .fromAssetId = materialId,
         .toAssetId = textureId,
-        .usage = ManifestDependencyUsage::Albedo,
+        .usage = ManifestDependencyUsage::BaseColor,
     });
     return manifest;
 }
@@ -194,7 +194,7 @@ struct LoadedSet {
                     return loaded;
                 }
                 loaded.mesh = std::move(result).Unwrap();
-            } else if (node.kind == ManifestAssetKind::AlbedoTexture) {
+            } else if (node.kind == ManifestAssetKind::BaseColorTexture) {
                 EXPECT_TRUE(node.request.expectedTypeHash ==
                             ResourceTraits<TextureResource>::GetTypeHash());
                 auto result = duct::resource::LoadResourceNow<TextureResource>(resources, assets,
@@ -245,7 +245,7 @@ void TestAssetToFrameCpuE2E() {
     auto mesh = MakeTriangleMesh();
     auto texture = MakeTexture();
     auto material = MakeMaterial(textureId);
-    const duct::math::float4 expectedBaseColor = material.GetAlbedoFactor();
+    const duct::math::float4 expectedBaseColor = material.GetBaseColorFactor();
     WriteResourceFiles(tempDir, mesh, texture, material);
 
     duct::io::VFS vfs;
@@ -280,7 +280,7 @@ void TestAssetToFrameCpuE2E() {
     auto loadedMaterial = resources.Get<MaterialResource>(loaded.material);
     ASSERT_TRUE(loadedMaterial.IsOk());
     const auto& loadedMaterialResource = loadedMaterial.Unwrap().get();
-    EXPECT_TRUE(loadedMaterialResource.GetAlbedoMap().assetId == textureId);
+    EXPECT_TRUE(loadedMaterialResource.GetBaseColorMap().assetId == textureId);
 
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld(world);
@@ -329,7 +329,7 @@ void TestAssetToFrameCpuE2E() {
     EXPECT_TRUE(renderItems[0].indexCount == loadedMesh.Unwrap().get().GetIndexCount());
     EXPECT_TRUE(renderItems[0].materialAssetId == materialId);
     EXPECT_TRUE(renderItems[0].resolvedMaterial == loaded.material);
-    EXPECT_TRUE((loadedMaterialResource.GetAlbedoFactor() == expectedBaseColor));
+    EXPECT_TRUE((loadedMaterialResource.GetBaseColorFactor() == expectedBaseColor));
 
     camera.active = false;
     computeTransforms.OnUpdate();

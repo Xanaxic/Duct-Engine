@@ -26,7 +26,7 @@ using duct::postprocess::AddTonemapPass;
 using duct::postprocess::BindTonemapPassInput;
 using duct::postprocess::CreateTonemapPassResources;
 using duct::postprocess::DestroyTonemapPassResources;
-using duct::postprocess::PostProcessImage;
+using duct::postprocess::Image;
 using duct::postprocess::TonemapPassCreateDesc;
 using duct::postprocess::TonemapPassDesc;
 using duct::postprocess::TonemapPassResources;
@@ -37,7 +37,7 @@ using duct::rhi::PipelineHandle;
 using duct::rhi::RenderingAttachmentTargetKind;
 using duct::rhi::RenderingInfo;
 using duct::rhi::ResourceState;
-using duct::rhi::RHICommandList;
+using duct::rhi::CommandList;
 using duct::rhi::SamplerHandle;
 using duct::rhi::ShaderBytecodeFormat;
 using duct::rhi::ShaderStageMask;
@@ -45,7 +45,7 @@ using duct::rhi::TextureHandle;
 using duct::tests::rendering::CreateMockSampledTexture;
 using duct::tests::rendering::MockDevice;
 
-class RecordingCommandList final : public RHICommandList {
+class RecordingCommandList final : public CommandList {
   public:
     auto Begin() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
     auto End() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
@@ -203,7 +203,7 @@ class RecordingCommandList final : public RHICommandList {
 [[nodiscard]] auto MakeDesc(TextureHandle texture = TextureHandle{1, 1},
                             Format outputFormat = Format::B8G8R8A8_SRGB) -> TonemapPassDesc {
     TonemapPassDesc desc;
-    desc.hdrInput = PostProcessImage{
+    desc.hdrInput = Image{
         .texture = texture,
         .resource = kInvalidResourceHandle,
         .width = 1920,
@@ -211,7 +211,7 @@ class RecordingCommandList final : public RHICommandList {
         .format = Format::R16G16B16A16_SFloat,
         .initialState = duct::rhi::ResourceState::ShaderRead,
     };
-    desc.ldrOutput = PostProcessImage{
+    desc.ldrOutput = Image{
         .resource = kInvalidResourceHandle,
         .width = 1920,
         .height = 1080,
@@ -222,7 +222,7 @@ class RecordingCommandList final : public RHICommandList {
     return desc;
 }
 
-[[nodiscard]] auto MakeImportedImageDesc(const PostProcessImage& image,
+[[nodiscard]] auto MakeImportedImageDesc(const Image& image,
                                          duct::frame_graph::FrameOutputKind outputKind)
     -> duct::frame_graph::TextureDesc {
     return duct::frame_graph::TextureDesc{
@@ -557,7 +557,7 @@ TEST(Postprocess, UndefinedLdrOutputFormatFails) {
 }
 
 TEST(Postprocess, PostProcessImageDefaults) {
-    PostProcessImage img;
+    Image img;
     EXPECT_TRUE(!img.texture.IsValid());
     EXPECT_TRUE(img.resource == kInvalidResourceHandle);
     EXPECT_TRUE(img.width == 0);
@@ -567,7 +567,7 @@ TEST(Postprocess, PostProcessImageDefaults) {
 }
 
 TEST(Postprocess, PostProcessImageExplicitInit) {
-    PostProcessImage img{
+    Image img{
         .texture = TextureHandle{42, 7},
         .resource = 99,
         .width = 1920,
@@ -864,18 +864,18 @@ TEST(Postprocess, TonemapPassClosesRenderingScopeWhenDrawFails) {
     DestroyResourcesForTest(runtime, resources);
 }
 
-[[nodiscard]] auto MakePostIdentity() -> duct::render::RenderGraphBindingIdentity {
-    return duct::render::RenderGraphBindingIdentity{
-        .frameSerial = duct::render::RenderFrameSerial{.value = 3},
-        .outputId = duct::render::RenderOutputId{"editor.viewport"},
+[[nodiscard]] auto MakePostIdentity() -> duct::render::GraphBindingIdentity {
+    return duct::render::GraphBindingIdentity{
+        .frameSerial = duct::render::FrameSerial{.value = 3},
+        .outputId = duct::render::OutputId{"editor.viewport"},
     };
 }
 
 [[nodiscard]] auto MakeSceneLinearBinding(const duct::frame_graph::Builder& builder,
                                           duct::frame_graph::ResourceHandle resource,
                                           std::uint32_t width, std::uint32_t height)
-    -> duct::render::RenderColorGraphBinding {
-    return duct::render::RenderColorGraphBinding{
+    -> duct::render::ColorGraphBinding {
+    return duct::render::ColorGraphBinding{
         .texture =
             {
                 .identity = MakePostIdentity(),
@@ -885,16 +885,16 @@ TEST(Postprocess, TonemapPassClosesRenderingScopeWhenDrawFails) {
                 .format = Format::R16G16B16A16_SFloat,
                 .sampleCount = 1,
             },
-        .colorDomain = duct::render::RenderColorDomain::SceneLinearHdr,
+        .colorDomain = duct::render::ColorDomain::SceneLinearHdr,
     };
 }
 
 [[nodiscard]] auto MakeDisplayBinding(const duct::frame_graph::Builder& builder,
                                       duct::frame_graph::ResourceHandle resource,
                                       std::uint32_t width, std::uint32_t height, Format format,
-                                      duct::render::RenderColorDomain domain)
-    -> duct::render::RenderColorGraphBinding {
-    return duct::render::RenderColorGraphBinding{
+                                      duct::render::ColorDomain domain)
+    -> duct::render::ColorGraphBinding {
+    return duct::render::ColorGraphBinding{
         .texture =
             {
                 .identity = MakePostIdentity(),
@@ -959,7 +959,7 @@ TEST(Postprocess, PostChainCannotBuildWithoutPreparedTonemap) {
     auto built =
         chain.Build(graph, MakeSceneLinearBinding(graph.GetBuilder(), scene.Unwrap(), 64, 64),
                     MakeDisplayBinding(graph.GetBuilder(), display, 64, 64, Format::R8G8B8A8_UNorm,
-                                       duct::render::RenderColorDomain::DisplayAcesUnorm));
+                                       duct::render::ColorDomain::DisplayAcesUnorm));
     ASSERT_TRUE(built.IsErr());
     EXPECT_NE(std::string(built.GetError().Message()).find("prepared tonemap"), std::string::npos);
 }
@@ -1023,7 +1023,7 @@ TEST(Postprocess, PostChainAddsTonemapOnceAndRejectsSceneLinearDisplay) {
                     .IsOk());
     auto displayAsScene =
         MakeDisplayBinding(wrongBuilder, wrongDisplay, 64, 64, Format::R8G8B8A8_UNorm,
-                           duct::render::RenderColorDomain::SceneLinearHdr);
+                           duct::render::ColorDomain::SceneLinearHdr);
     auto rejected = chain.Build(wrongDomainGraph,
                                 MakeSceneLinearBinding(wrongBuilder, wrongScene.Unwrap(), 64, 64),
                                 displayAsScene);
@@ -1066,7 +1066,7 @@ TEST(Postprocess, PostChainAddsTonemapOnceAndRejectsSceneLinearDisplay) {
     auto built =
         chain.Build(graph, MakeSceneLinearBinding(graph.GetBuilder(), scene.Unwrap(), 64, 64),
                     MakeDisplayBinding(graph.GetBuilder(), display, 64, 64, Format::R8G8B8A8_UNorm,
-                                       duct::render::RenderColorDomain::DisplayAcesUnorm));
+                                       duct::render::ColorDomain::DisplayAcesUnorm));
     ASSERT_TRUE(built.IsOk()) << built.GetError().Message();
     ASSERT_TRUE(graph.Compile().IsOk());
     auto plan = graph.GetCompilePlan();

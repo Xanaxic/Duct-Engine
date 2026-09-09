@@ -48,7 +48,7 @@ struct PaneTabStripDesc {
     bool groupDragHandlePressed = false;
     bool hideGroupDragHandle = false;
     dgui::Id groupDragHandleId{};
-    ui_runtime::UiLayoutScale scale;
+    ui_runtime::LayoutScale scale;
 };
 
 struct PaneTabLayout {

@@ -93,7 +93,7 @@ class Window {
     [[nodiscard]] auto SetHitTestProvider(WindowHitTestProvider provider) -> Result<void>;
     [[nodiscard]] auto ClearHitTestProvider() -> Result<void>;
     [[nodiscard]] auto Minimize() -> Result<void>;
-    [[nodiscard]] auto MaximizeOrRestore() -> Result<void>;
+    [[nodiscard]] auto ToggleMaximize() -> Result<void>;
     [[nodiscard]] auto RequestClose() -> Result<void>;
     [[nodiscard]] auto IsMaximized() const -> Result<bool>;
     [[nodiscard]] auto GetPlacement() const -> Result<WindowPlacement>;

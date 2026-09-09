@@ -4,7 +4,7 @@
 
 namespace duct::rhi::d3d12 {
 
-auto ResolveD3D12FrameSlotCount(std::uint32_t requested) -> Result<std::uint32_t> {
+auto ResolveFrameSlotCount(std::uint32_t requested) -> Result<std::uint32_t> {
     if (requested == 0) {
         return Result<std::uint32_t>::Ok(1);
     }

@@ -40,7 +40,7 @@ constexpr float kResetConfirmationFooterHeight = 56.0F;
 
 } // namespace
 
-auto ResolveProductLayout(float width, float height, ui_runtime::UiLayoutScale layoutScale)
+auto ResolveProductLayout(float width, float height, ui_runtime::LayoutScale layoutScale)
     -> Result<ProductLayout> {
     if (!std::isfinite(width) || !std::isfinite(height) || width <= 0.0F || height <= 0.0F) {
         return Result<ProductLayout>::Err(
@@ -119,7 +119,7 @@ auto PlaceProductLayout(ProductLayout layout, WorkspaceLogicalPoint origin)
 }
 
 auto ResolveResetConfirmationLayout(float originX, float originY,
-                                          ui_runtime::UiLayoutScale layoutScale)
+                                          ui_runtime::LayoutScale layoutScale)
     -> Result<ResetConfirmationLayout> {
     if (!std::isfinite(originX) || !std::isfinite(originY)) {
         return Result<ResetConfirmationLayout>::Err(

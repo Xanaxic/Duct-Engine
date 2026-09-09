@@ -22,12 +22,12 @@
 namespace {
 
 constexpr auto MakeGeneratedTestAtlases() {
-    std::array<duct::ui_runtime::UiIconAtlasDesc,
+    std::array<duct::ui_runtime::IconAtlasDesc,
                duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
         atlases{};
     for (std::size_t i = 0; i < atlases.size(); ++i) {
         const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[i];
-        atlases[i] = duct::ui_runtime::UiIconAtlasDesc{
+        atlases[i] = duct::ui_runtime::IconAtlasDesc{
             .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + i),
             .width = layout.width,
             .height = layout.height,
@@ -38,25 +38,25 @@ constexpr auto MakeGeneratedTestAtlases() {
 
 inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
 
-class TestFontResolver final : public duct::ui_theme::IUiFontResolver {
+class TestFontResolver final : public duct::ui_theme::IFontResolver {
   public:
-    auto ResolveFont(const duct::ui_theme::UiFontSpec& spec)
-        -> duct::Result<duct::ui_theme::UiFontBinding> override {
+    auto ResolveFont(const duct::ui_theme::FontSpec& spec)
+        -> duct::Result<duct::ui_theme::FontBinding> override {
         if (spec.family.empty() || spec.style.empty() || spec.sizePx <= 0.0F) {
-            return duct::Result<duct::ui_theme::UiFontBinding>::Err(
+            return duct::Result<duct::ui_theme::FontBinding>::Err(
                 duct::ErrorCode::InvalidData, "TestFontResolver: invalid font specification",
                 duct::ErrorSubsystem::Editor);
         }
-        return duct::Result<duct::ui_theme::UiFontBinding>::Ok(duct::ui_theme::UiFontBinding{
-            .handle = duct::ui_theme::UiFontHandle{.slot = 1, .generation = 1},
+        return duct::Result<duct::ui_theme::FontBinding>::Ok(duct::ui_theme::FontBinding{
+            .handle = duct::ui_theme::FontHandle{.slot = 1, .generation = 1},
             .sizePx = spec.sizePx,
         });
     }
 };
 
-void ApplyStore(duct::ui_theme::UiThemeRuntimeStore& store) {
+void ApplyStore(duct::ui_theme::RuntimeStore& store) {
     TestFontResolver fonts;
-    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
+    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
     ASSERT_TRUE(source.IsOk()) << source.GetError().Message();
     auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);
     ASSERT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
@@ -65,9 +65,9 @@ void ApplyStore(duct::ui_theme::UiThemeRuntimeStore& store) {
 }
 
 struct WidgetFixture {
-    duct::ui_theme::UiThemeRuntimeStore store{};
-    duct::ui_runtime::UiIconRegistry icons{};
-    duct::ui_runtime::UiTexturePolicy texturePolicy{};
+    duct::ui_theme::RuntimeStore store{};
+    duct::ui_runtime::IconRegistry icons{};
+    duct::ui_runtime::TexturePolicy texturePolicy{};
     duct::ui_runtime::UiDrawContext ui{};
 
     WidgetFixture() {
@@ -76,11 +76,11 @@ struct WidgetFixture {
                                                duct::ui_runtime::GeneratedEditorIconManifest());
         EXPECT_TRUE(appliedIcons.IsOk()) << appliedIcons.GetError().Message();
 
-        const duct::ui_runtime::UiTextureRoleAvailabilityDesc availability{
-            .role = duct::ui_runtime::UiTextureRole::IconAtlas,
+        const duct::ui_runtime::TextureRoleAvailabilityDesc availability{
+            .role = duct::ui_runtime::TextureRole::IconAtlas,
             .availableSlots = 1,
         };
-        duct::ui_runtime::UiTexturePolicyDesc policyDesc{};
+        duct::ui_runtime::TexturePolicyDesc policyDesc{};
         policyDesc.availability = &availability;
         policyDesc.availabilityCount = 1;
         auto initializedPolicy = texturePolicy.Initialize(policyDesc);
@@ -218,7 +218,7 @@ TEST(DuctWindowChrome, ProducesTypedActionsForEveryButton) {
     EXPECT_EQ(ClickWindowChromeButton(geometry.Unwrap().minimizeButtonRect),
               duct::editor_widgets::WindowChromeAction::Minimize);
     EXPECT_EQ(ClickWindowChromeButton(geometry.Unwrap().maximizeButtonRect),
-              duct::editor_widgets::WindowChromeAction::MaximizeOrRestore);
+              duct::editor_widgets::WindowChromeAction::ToggleMaximize);
     EXPECT_EQ(ClickWindowChromeButton(geometry.Unwrap().closeButtonRect),
               duct::editor_widgets::WindowChromeAction::Close);
 }
@@ -232,7 +232,7 @@ TEST(DuctWindowChromeButton, RejectsInvalidCanvasContractBeforeDrawing) {
         .rect = {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 56.0F, .y = 42.0F}},
         .kind = duct::editor_widgets::WindowChromeButtonKind::ProjectManager,
         .role = duct::editor_widgets::WindowChromeButtonRole::Minimize,
-        .scale = duct::test::MakeUiLayoutScale(),
+        .scale = duct::test::MakeLayoutScale(),
     };
 
     auto missingId = desc;
@@ -289,7 +289,7 @@ TEST(DuctFeedbackBanner, RejectsInvalidCanvasContractBeforeDrawing) {
         .kind = duct::editor_widgets::ButtonKind::Dialog,
         .semantics = {.role = duct::editor_widgets::ActionRole::Primary},
         .label = "Primary",
-        .scale = duct::test::MakeUiLayoutScale(),
+        .scale = duct::test::MakeLayoutScale(),
     };
 }
 
@@ -391,7 +391,7 @@ TEST(DuctButton, AssetToolbarIconRejectsInvalidIconRoleBeforeLiveContext) {
         .semantics = {.role = duct::editor_widgets::ActionRole::Utility},
         .presentation = duct::editor_widgets::ButtonPresentation::Icon,
         .iconRole = static_cast<duct::ui_theme::EditorIconRole>(255),
-        .scale = duct::test::MakeUiLayoutScale(),
+        .scale = duct::test::MakeLayoutScale(),
     };
     const auto result = duct::editor_widgets::Button(frame.Context(), canvas, desc);
     auto aborted = frame.Abort();
@@ -425,7 +425,7 @@ TEST(DuctButton, AssetTextActionCentersItsLabelWithinTheHitRectangle) {
          .semantics = {.role = duct::editor_widgets::ActionRole::Utility},
          .presentation = duct::editor_widgets::ButtonPresentation::Text,
          .label = "Refresh",
-         .fontRole = duct::ui_theme::UiFontRole::Body,
+         .fontRole = duct::ui_theme::FontRole::Body,
          .scale = frame.Context().LayoutScale().Unwrap()});
     ASSERT_TRUE(button.IsOk()) << button.GetError().Message();
     float minX = 400, maxX = 0, minY = 240, maxY = 0;

@@ -87,7 +87,7 @@ auto InteractiveResizeController::OnFramebufferResized(std::uint32_t width,
 auto InteractiveResizeController::DrawPresentation(dgui::Frame& frame) const
     -> Result<void> {
     if (!initialized_ || !FreezesInteraction() ||
-        presentationOwner_ != platform::WindowInteractiveResizePresentationOwner::ProductUi) {
+        presentationOwner_ != platform::InteractiveResizePresentationOwner::ProductUi) {
         return Result<void>::Ok();
     }
     return frame.DrawMainViewportResizePresentation(dgui::MainViewportResizePresentationDesc{

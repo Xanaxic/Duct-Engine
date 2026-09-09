@@ -12,9 +12,9 @@ namespace duct::render_pipeline_forward_runtime {
 
 namespace {
 
-[[nodiscard]] auto ToForwardDevice(const render_runtime::RenderPipelineDeviceServices& device)
-    -> render_pipeline_forward::ForwardPipelineDeviceServices {
-    return render_pipeline_forward::ForwardPipelineDeviceServices{
+[[nodiscard]] auto ToForwardDevice(const render_runtime::PipelineDeviceServices& device)
+    -> render_pipeline_forward::DeviceServices {
+    return render_pipeline_forward::DeviceServices{
         .rhiDevice = device.rhiDevice,
         .gpuRuntime = device.gpuRuntime,
         .assetRegistry = device.assetRegistry,
@@ -24,32 +24,32 @@ namespace {
 }
 
 [[nodiscard]] auto
-ToForwardOptions(const render_runtime::RenderRuntimePipelineCreateOptions& options)
+ToForwardOptions(const render_runtime::PipelineCreateOptions& options)
     -> render_pipeline_forward::ForwardPipelineCreateOptions {
     return render_pipeline_forward::ForwardPipelineCreateOptions{
-        .output = options.output == render_runtime::RuntimeViewportOutput::ViewportTexture
-                      ? render_pipeline_forward::ForwardViewportOutput::ViewportTexture
-                      : render_pipeline_forward::ForwardViewportOutput::Swapchain,
+        .output = options.output == render_runtime::ViewportOutput::ViewportTexture
+                      ? render_pipeline_forward::ViewportOutput::ViewportTexture
+                      : render_pipeline_forward::ViewportOutput::Swapchain,
         .preserveSceneDepth = options.preserveSceneDepth,
         .environmentPolicy =
             options.environmentPolicy ==
-                    render_runtime::RuntimeEnvironmentPolicy::AllowNoEnvironment
-                ? render_pipeline_forward::ForwardEnvironmentPolicy::AllowNoEnvironment
-                : render_pipeline_forward::ForwardEnvironmentPolicy::RequireActiveEnvironment,
+                    render_runtime::EnvironmentPolicy::AllowNoEnvironment
+                ? render_pipeline_forward::EnvironmentPolicy::AllowNoEnvironment
+                : render_pipeline_forward::EnvironmentPolicy::RequireActiveEnvironment,
     };
 }
 
 [[nodiscard]] auto ToRuntimeDiagnostics(
     const render_pipeline_forward::ForwardPipelineFrameDiagnostics& diagnostics) noexcept
-    -> render_runtime::RenderRuntimeFrameDiagnostics {
-    return render_runtime::RenderRuntimeFrameDiagnostics{
+    -> render_runtime::FrameDiagnostics {
+    return render_runtime::FrameDiagnostics{
         .allowedNoEnvironmentUseCount = diagnostics.allowedNoEnvironmentUseCount,
         .preparedGeometryCount = diagnostics.preparedGeometryCount,
         .objectMask = diagnostics.objectMask,
     };
 }
 
-class ForwardRuntimeControlAdapter final : public render_runtime::RenderRuntimePipelineControls {
+class ForwardRuntimeControlAdapter final : public render_runtime::PipelineControls {
   public:
     explicit ForwardRuntimeControlAdapter(
         render_pipeline_forward::ForwardRuntimeControls& controls) noexcept
@@ -69,31 +69,31 @@ class ForwardRuntimeControlAdapter final : public render_runtime::RenderRuntimeP
     void InvalidateFrameInputs() noexcept override { controls_->InvalidateFrameInputs(); }
 
     [[nodiscard]] auto GetPersistentOutput() const noexcept
-        -> std::optional<render::RenderOutputTexture> override {
+        -> std::optional<render::OutputTexture> override {
         return controls_->GetPersistentOutput();
     }
 
     [[nodiscard]] auto GetPublishedSceneColor() const noexcept
-        -> std::optional<render::RenderColorGraphBinding> override {
+        -> std::optional<render::ColorGraphBinding> override {
         return controls_->GetPublishedSceneColor();
     }
 
     [[nodiscard]] auto GetPublishedSceneDepth() const noexcept
-        -> std::optional<render::RenderDepthGraphBinding> override {
+        -> std::optional<render::DepthGraphBinding> override {
         return controls_->GetPublishedSceneDepth();
     }
 
     [[nodiscard]] auto GetPublishedDisplayColor() const noexcept
-        -> std::optional<render::RenderColorGraphBinding> override {
+        -> std::optional<render::ColorGraphBinding> override {
         return controls_->GetPublishedDisplayColor();
     }
 
     [[nodiscard]] auto GetFrameDiagnostics() const noexcept
-        -> render_runtime::RenderRuntimeFrameDiagnostics override {
+        -> render_runtime::FrameDiagnostics override {
         return ToRuntimeDiagnostics(controls_->GetFrameDiagnostics());
     }
 
-    [[nodiscard]] auto SetFrameSettings(render_runtime::RenderPipelineFrameSettings settings)
+    [[nodiscard]] auto SetFrameSettings(render_runtime::PipelineFrameSettings settings)
         -> Result<void> override {
         return controls_->SetFrameSettings(render_pipeline_forward::ForwardPipelineFrameSettings{
             .serial = settings.serial,
@@ -102,14 +102,14 @@ class ForwardRuntimeControlAdapter final : public render_runtime::RenderRuntimeP
         });
     }
 
-    [[nodiscard]] auto ConfigureOverlayPasses(render::RenderOverlaySetDesc overlaySet)
+    [[nodiscard]] auto ConfigureOverlayPasses(render::OverlaySetDesc overlaySet)
         -> Result<void> override {
         return controls_->ConfigureOverlayPasses(std::move(overlaySet));
     }
 
     auto ClearOverlayPasses() -> Result<void> override { return controls_->ClearOverlayPasses(); }
 
-    [[nodiscard]] auto BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle)
+    [[nodiscard]] auto BindFrameLifecycle(render::FrameLifecycle& lifecycle)
         -> Result<void> override {
         return controls_->BindFrameLifecycle(lifecycle);
     }
@@ -137,49 +137,49 @@ class ForwardRuntimeControlAdapter final : public render_runtime::RenderRuntimeP
     render_pipeline_forward::ForwardRuntimeControls* controls_ = nullptr;
 };
 
-class ForwardRenderRuntimeProvider final : public render_runtime::RenderRuntimePipelineProvider {
+class ForwardRuntimeProvider final : public render_runtime::PipelineProvider {
   public:
-    ForwardRenderRuntimeProvider()
-        : descriptor_(render::RenderRegistryDescriptor{
+    ForwardRuntimeProvider()
+        : descriptor_(render::RegistryDescriptor{
               .entryId =
-                  render::RenderRegistryEntryId{
+                  render::RegistryEntryId{
                       render_pipeline_forward::kForwardRenderPipelineId.value},
               .extensionDomain = "render.pipeline",
               .declaringModuleId = "duct_render_pipeline_forward",
               .declaringPluginId = "duct.builtin.forward",
-              .lifecycle = render::RenderRegistryLifecycleCompatibility::RuntimeAndEditor,
+              .lifecycle = render::RegistryLifecycleCompatibility::RuntimeAndEditor,
               .capabilityRequirements = {},
           }) {}
 
-    [[nodiscard]] auto PipelineId() const noexcept -> render::RenderPipelineId override {
+    [[nodiscard]] auto PipelineId() const noexcept -> render::PipelineId override {
         return render_pipeline_forward::kForwardRenderPipelineId;
     }
 
     [[nodiscard]] auto Descriptor() const noexcept
-        -> const render::RenderRegistryDescriptor& override {
+        -> const render::RegistryDescriptor& override {
         return descriptor_;
     }
 
     [[nodiscard]] auto
-    Create(const render_runtime::RenderRuntimePipelineCreateRequest& request) const
-        -> Result<render_runtime::RenderRuntimePipelineCreation> override {
+    Create(const render_runtime::PipelineCreateRequest& request) const
+        -> Result<render_runtime::PipelineCreation> override {
         if (request.pipelineId != render_pipeline_forward::kForwardRenderPipelineId) {
-            return Result<render_runtime::RenderRuntimePipelineCreation>::Err(
+            return Result<render_runtime::PipelineCreation>::Err(
                 ErrorCode::InvalidData,
                 "ForwardRenderRuntimeProvider requires pipeline id '" +
                     render_pipeline_forward::kForwardRenderPipelineId.value + "'",
                 duct::ErrorSubsystem::Rendering);
         }
 
-        render_pipeline_forward::ForwardRenderPipeline pipeline;
-        render_pipeline_forward::ForwardRenderPipelineAssemblyServices assemblyServices{
-            render_pipeline_forward::ForwardRenderPipelineCreateDesc{
+        render_pipeline_forward::ForwardPipeline pipeline;
+        render_pipeline_forward::ForwardPipelineAssemblyServices assemblyServices{
+            render_pipeline_forward::ForwardPipelineCreateDesc{
                 .device = ToForwardDevice(request.device),
                 .shaderLibrary = request.shaderLibrary,
                 .options = ToForwardOptions(request.options),
                 .sceneSource = &request.sceneSource,
             }};
-        auto instance = pipeline.CreateInstance(render::RenderPipelineCreateContext{
+        auto instance = pipeline.CreateInstance(render::PipelineCreateContext{
             .pipelineId = request.pipelineId,
             .capabilities = request.capabilities,
             .assemblyServices = &assemblyServices,
@@ -193,27 +193,27 @@ class ForwardRenderRuntimeProvider final : public render_runtime::RenderRuntimeP
         auto* controls =
             dynamic_cast<render_pipeline_forward::ForwardRuntimeControls*>(baseInstance.get());
         if (controls == nullptr) {
-            return Result<render_runtime::RenderRuntimePipelineCreation>::Err(
+            return Result<render_runtime::PipelineCreation>::Err(
                 ErrorCode::InvalidData,
                 "ForwardRenderRuntimeProvider pipeline did not expose ForwardRuntimeControls",
                 duct::ErrorSubsystem::Rendering);
         }
-        return Result<render_runtime::RenderRuntimePipelineCreation>::Ok(
-            render_runtime::RenderRuntimePipelineCreation{
+        return Result<render_runtime::PipelineCreation>::Ok(
+            render_runtime::PipelineCreation{
                 .instance = std::move(baseInstance),
                 .controls = std::make_unique<ForwardRuntimeControlAdapter>(*controls),
             });
     }
 
   private:
-    render::RenderRegistryDescriptor descriptor_;
+    render::RegistryDescriptor descriptor_;
 };
 
 } // namespace
 
-auto CreateForwardRenderRuntimeProvider()
-    -> std::unique_ptr<render_runtime::RenderRuntimePipelineProvider> {
-    return std::make_unique<ForwardRenderRuntimeProvider>();
+auto CreateForwardRuntimeProvider()
+    -> std::unique_ptr<render_runtime::PipelineProvider> {
+    return std::make_unique<ForwardRuntimeProvider>();
 }
 
 } // namespace duct::render_pipeline_forward_runtime

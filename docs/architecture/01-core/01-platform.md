@@ -1297,7 +1297,7 @@ Window:
   Hide() → Result<void>
   Activate() → Result<void>           // 请求置前并获得输入焦点
   Minimize() → Result<void>
-  MaximizeOrRestore() → Result<void>
+  ToggleMaximize() → Result<void>
   SetTitle(title: string_view) → Result<void>
   SetOpacity(float) → Result<void>
   SetAlwaysOnTop(bool) → Result<void>

@@ -26,13 +26,13 @@ struct ResetConfirmationLayout {
 };
 
 [[nodiscard]] auto ResolveProductLayout(float width, float height,
-                                              ui_runtime::UiLayoutScale uiScale)
+                                              ui_runtime::LayoutScale uiScale)
     -> Result<ProductLayout>;
 [[nodiscard]] auto PlaceProductLayout(ProductLayout layout,
                                             WorkspaceLogicalPoint origin)
     -> Result<ProductLayout>;
 [[nodiscard]] auto ResolveResetConfirmationLayout(float originX, float originY,
-                                                        ui_runtime::UiLayoutScale uiScale)
+                                                        ui_runtime::LayoutScale uiScale)
     -> Result<ResetConfirmationLayout>;
 
 } // namespace duct::editor

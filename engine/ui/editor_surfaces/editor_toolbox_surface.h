@@ -32,10 +32,10 @@ struct ToolboxModel {
 };
 
 struct ToolboxFonts {
-    ui_theme::UiFontBinding panelTitle{};
-    ui_theme::UiFontBinding deckSectionTitle{};
-    ui_theme::UiFontBinding body{};
-    ui_theme::UiFontBinding annotation{};
+    ui_theme::FontBinding panelTitle{};
+    ui_theme::FontBinding deckSectionTitle{};
+    ui_theme::FontBinding body{};
+    ui_theme::FontBinding annotation{};
 };
 
 struct ToolboxToolRailStyle {
@@ -62,7 +62,7 @@ struct ToolboxSurfaceDesc {
     ToolboxFonts fonts{};
     ToolboxStyle style{};
     dgui::InputState input{};
-    ui_runtime::UiLayoutScale uiScale;
+    ui_runtime::LayoutScale uiScale;
     float toolRailScrollOffset = 0.0F;
     bool interactionEnabled = true;
 };

@@ -47,7 +47,7 @@ TEST_F(EngineBuiltinResourcesTest, PreviewSceneResourcesLoadFromEngineMount) {
 
     auto materialResource = registry_->Get(material.Unwrap());
     ASSERT_TRUE(materialResource.IsOk()) << materialResource.GetError().Message();
-    EXPECT_TRUE(materialResource.Unwrap().get().GetAlbedoMap().assetId ==
+    EXPECT_TRUE(materialResource.Unwrap().get().GetBaseColorMap().assetId ==
                 duct::scene_renderer::kPreviewTextureAssetId);
 
     auto registeredTexturePath =
@@ -81,8 +81,8 @@ TEST_F(EngineBuiltinResourcesTest, EditorBoxResourcesLoadFromEngineMount) {
 
     auto materialResource = registry_->Get(material.Unwrap());
     ASSERT_TRUE(materialResource.IsOk()) << materialResource.GetError().Message();
-    EXPECT_TRUE(materialResource.Unwrap().get().GetAlbedoMap().assetId.IsNull());
-    EXPECT_NE(materialResource.Unwrap().get().GetAlbedoMap().assetId,
+    EXPECT_TRUE(materialResource.Unwrap().get().GetBaseColorMap().assetId.IsNull());
+    EXPECT_NE(materialResource.Unwrap().get().GetBaseColorMap().assetId,
               duct::scene_renderer::kPreviewTextureAssetId);
 
     auto registeredMeshPath = assetRegistry_.GetPath(duct::scene_renderer::kEditorBoxMeshAssetId);

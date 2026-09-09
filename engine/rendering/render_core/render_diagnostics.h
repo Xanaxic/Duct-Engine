@@ -8,28 +8,28 @@
 
 namespace duct::render {
 
-enum class RenderDiagnosticSeverity : std::uint8_t {
+enum class DiagnosticSeverity : std::uint8_t {
     Info,
     Warning,
     Error,
 };
 
-struct RenderDiagnostic {
-    RenderDiagnosticSeverity severity = RenderDiagnosticSeverity::Info;
+struct Diagnostic {
+    DiagnosticSeverity severity = DiagnosticSeverity::Info;
     std::string code;
     std::string message;
 };
 
-struct RenderDiagnostics {
-    std::vector<RenderDiagnostic> entries;
+struct Diagnostics {
+    std::vector<Diagnostic> entries;
 
-    void Add(RenderDiagnosticSeverity severity, std::string code, std::string message) {
-        entries.push_back(RenderDiagnostic{severity, std::move(code), std::move(message)});
+    void Add(DiagnosticSeverity severity, std::string code, std::string message) {
+        entries.push_back(Diagnostic{severity, std::move(code), std::move(message)});
     }
 
     [[nodiscard]] auto HasErrors() const noexcept -> bool {
-        for (const RenderDiagnostic& entry : entries) {
-            if (entry.severity == RenderDiagnosticSeverity::Error) {
+        for (const Diagnostic& entry : entries) {
+            if (entry.severity == DiagnosticSeverity::Error) {
                 return true;
             }
         }
@@ -37,10 +37,10 @@ struct RenderDiagnostics {
     }
 };
 
-struct RenderFrameDiagnostics {
-    RenderFrameSerial serial{};
-    RenderFrameSlot slot{};
-    RenderDiagnostics diagnostics;
+struct FrameDiagnostics {
+    FrameSerial serial{};
+    FrameSlot slot{};
+    Diagnostics diagnostics;
 };
 
 } // namespace duct::render

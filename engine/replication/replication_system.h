@@ -16,12 +16,12 @@ namespace duct::replication {
 /// The D/N2 pilot system shell is Transform-only because scheduler access
 /// metadata is compile-time typed; generic schema-driven capture remains in
 /// CaptureSnapshot().
-class ReplicationCaptureSystem final : public ecs::System {
+class CaptureSystem final : public ecs::System {
 public:
-    ReplicationCaptureSystem(ecs::World& world,
-                             const ReplicationSchema& schema,
-                             const ReplicationComponentSet& componentSet,
-                             const ReplicationIdMap& idMap,
+    CaptureSystem(ecs::World& world,
+                             const Schema& schema,
+                             const ComponentSet& componentSet,
+                             const IdMap& idMap,
                              networking::LoopbackTransport& transport);
 
     void OnUpdate() override;
@@ -29,9 +29,9 @@ public:
     [[nodiscard]] auto LastError() const -> Result<void> override;
 
 private:
-    const ReplicationSchema* schema_ = nullptr;
-    const ReplicationComponentSet* componentSet_ = nullptr;
-    const ReplicationIdMap* idMap_ = nullptr;
+    const Schema* schema_ = nullptr;
+    const ComponentSet* componentSet_ = nullptr;
+    const IdMap* idMap_ = nullptr;
     networking::LoopbackTransport* transport_ = nullptr;
     Result<void> lastError_ = Result<void>::Ok();
 };
@@ -40,13 +40,13 @@ private:
 ///
 /// The transport is not an ECS resource; DeclareAccess only describes ECS state.
 /// The D/N2 pilot system shell is Transform-only for the same access-metadata
-/// reason as ReplicationCaptureSystem.
-class ReplicationApplySystem final : public ecs::System {
+/// reason as CaptureSystem.
+class ApplySystem final : public ecs::System {
 public:
-    ReplicationApplySystem(ecs::World& world,
-                           const ReplicationSchema& schema,
-                           const ReplicationComponentSet& componentSet,
-                           const ReplicationIdMap& idMap,
+    ApplySystem(ecs::World& world,
+                           const Schema& schema,
+                           const ComponentSet& componentSet,
+                           const IdMap& idMap,
                            networking::LoopbackTransport& transport);
 
     void OnUpdate() override;
@@ -54,9 +54,9 @@ public:
     [[nodiscard]] auto LastError() const -> Result<void> override;
 
 private:
-    const ReplicationSchema* schema_ = nullptr;
-    const ReplicationComponentSet* componentSet_ = nullptr;
-    const ReplicationIdMap* idMap_ = nullptr;
+    const Schema* schema_ = nullptr;
+    const ComponentSet* componentSet_ = nullptr;
+    const IdMap* idMap_ = nullptr;
     networking::LoopbackTransport* transport_ = nullptr;
     Result<void> lastError_ = Result<void>::Ok();
 };

@@ -24,7 +24,7 @@ struct PreparedStartupText final {
 // Owns the isolated DirectWrite factory, process-private font collections, and text formats.
 class StartupTextRenderer final {
   public:
-    [[nodiscard]] static auto Create(const StartupSplashStyle& style)
+    [[nodiscard]] static auto Create(const SplashStyle& style)
         -> Result<std::unique_ptr<StartupTextRenderer>>;
 
     ~StartupTextRenderer();
@@ -34,11 +34,11 @@ class StartupTextRenderer final {
     StartupTextRenderer(StartupTextRenderer&&) = delete;
     auto operator=(StartupTextRenderer&&) -> StartupTextRenderer& = delete;
 
-    [[nodiscard]] auto Prepare(const StartupSplashSnapshot& snapshot,
+    [[nodiscard]] auto Prepare(const SplashSnapshot& snapshot,
                                std::uint8_t statusEllipsisCount) const
         -> Result<PreparedStartupText>;
     void Draw(ID2D1RenderTarget& renderTarget, const PreparedStartupText& text,
-              const StartupSplashLayout& layout, ID2D1Brush& primaryBrush,
+              const SplashLayout& layout, ID2D1Brush& primaryBrush,
               ID2D1Brush& secondaryBrush) const noexcept;
 
   private:

@@ -11,11 +11,11 @@
 
 namespace duct::startup_presentation::detail {
 
-[[nodiscard]] auto ValidateStartupSplashSpec(const StartupSplashSpec& spec) -> Result<void>;
-[[nodiscard]] auto ValidateStartupSplashSnapshot(const StartupSplashSnapshot& snapshot)
+[[nodiscard]] auto ValidateSplashSpec(const SplashSpec& spec) -> Result<void>;
+[[nodiscard]] auto ValidateSplashSnapshot(const SplashSnapshot& snapshot)
     -> Result<void>;
 // Exact rational comparison without overflow; callers must validate non-zero denominators.
-[[nodiscard]] auto CompareStartupProgress(std::uint64_t leftNumerator,
+[[nodiscard]] auto CompareProgress(std::uint64_t leftNumerator,
                                           std::uint64_t leftDenominator,
                                           std::uint64_t rightNumerator,
                                           std::uint64_t rightDenominator) noexcept -> int;
@@ -31,12 +31,12 @@ class LatestStartupSnapshotMailbox final {
     LatestStartupSnapshotMailbox(LatestStartupSnapshotMailbox&&) = delete;
     auto operator=(LatestStartupSnapshotMailbox&&) -> LatestStartupSnapshotMailbox& = delete;
 
-    [[nodiscard]] auto Publish(StartupSplashSnapshot snapshot) -> Result<void>;
-    [[nodiscard]] auto TakeLatest() -> std::optional<StartupSplashSnapshot>;
+    [[nodiscard]] auto Publish(SplashSnapshot snapshot) -> Result<void>;
+    [[nodiscard]] auto TakeLatest() -> std::optional<SplashSnapshot>;
 
   private:
     std::mutex mutex_;
-    std::optional<StartupSplashSnapshot> latest_;
+    std::optional<SplashSnapshot> latest_;
     std::optional<std::uint64_t> lastPublishedSequence_;
     std::uint64_t lastProgressNumerator_ = 0;
     std::uint64_t lastProgressDenominator_ = 1;
@@ -88,7 +88,7 @@ enum class StartupWindowRevealState : std::uint8_t {
 class StartupWindowFactory final {
   public:
     [[nodiscard]] static auto
-    Create(StartupSplashSpec spec, StartupSplashSnapshot snapshot,
+    Create(SplashSpec spec, SplashSnapshot snapshot,
            std::shared_ptr<IStartupWindowEventSink> eventSink = nullptr,
            std::optional<InjectedStartupWindowInitializationFailure> injectedFailure = std::nullopt,
            std::optional<std::uint32_t> initialDpiOverride = std::nullopt,
@@ -99,17 +99,17 @@ class StartupWindowFactory final {
 class StartupWindowTestAccess final {
   public:
     [[nodiscard]] static auto
-    CreateHidden(StartupSplashSpec spec, StartupSplashSnapshot snapshot,
+    CreateHidden(SplashSpec spec, SplashSnapshot snapshot,
                  std::shared_ptr<IStartupWindowEventSink> eventSink = nullptr)
         -> Result<StartupWindow>;
-    [[nodiscard]] static auto CreateWithInitializationFailure(StartupSplashSpec spec,
-                                                              StartupSplashSnapshot snapshot,
+    [[nodiscard]] static auto CreateWithInitializationFailure(SplashSpec spec,
+                                                              SplashSnapshot snapshot,
                                                               Error error) -> Result<StartupWindow>;
-    [[nodiscard]] static auto CreateWithInitialDpi(StartupSplashSpec spec,
-                                                   StartupSplashSnapshot snapshot,
+    [[nodiscard]] static auto CreateWithInitialDpi(SplashSpec spec,
+                                                   SplashSnapshot snapshot,
                                                    std::uint32_t dpi) -> Result<StartupWindow>;
     [[nodiscard]] static auto CurrentPhysicalLayout(StartupWindow& window)
-        -> Result<StartupPhysicalLayout>;
+        -> Result<PhysicalLayout>;
     [[nodiscard]] static auto CurrentRevealState(StartupWindow& window)
         -> Result<StartupWindowRevealState>;
     [[nodiscard]] static auto WaitForRevealState(StartupWindow& window,
@@ -127,7 +127,7 @@ class StartupWindowTestAccess final {
                                                           std::int32_t windowLeft,
                                                           std::int32_t windowTop) -> Result<void>;
     [[nodiscard]] static auto RequestDpiChangeForTest(StartupWindow& window, std::uint32_t dpi,
-                                                      StartupMonitorWorkArea workArea)
+                                                      MonitorWorkArea workArea)
         -> Result<void>;
     [[nodiscard]] static auto ProbeResponsive(StartupWindow& window,
                                               std::chrono::milliseconds timeout) -> Result<void>;

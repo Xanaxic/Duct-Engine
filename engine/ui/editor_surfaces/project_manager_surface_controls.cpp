@@ -22,18 +22,18 @@
 
 namespace duct::editor::detail::controls {
 
-[[nodiscard]] auto TextSize(const ui_theme::UiFontBinding& font, std::string_view text) noexcept
+[[nodiscard]] auto TextSize(const ui_theme::FontBinding& font, std::string_view text) noexcept
     -> dgui::Vec2 {
     auto measured = dgui::MeasureText(font, text);
     return measured.IsOk() ? measured.Unwrap() : dgui::Vec2{};
 }
 
-void DrawText(dgui::Canvas& canvas, const ui_theme::UiFontBinding& font,
+void DrawText(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
               const dgui::Vec2& pos, dgui::Color color, std::string_view text) noexcept {
     canvas.AddText(font, pos, color, text).Unwrap();
 }
 
-void DrawClippedText(dgui::Canvas& canvas, const ui_theme::UiFontBinding& font,
+void DrawClippedText(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
                      const dgui::Vec2& pos, dgui::Color color, std::string_view text,
                      const dgui::Vec2& clipMin, const dgui::Vec2& clipMax) noexcept {
     canvas.AddTextClipped(font, pos, color, text, clipMin, clipMax).Unwrap();
@@ -219,7 +219,7 @@ auto DrawProjectManagerSearchField(const ProjectManagerCanvasContext& context, c
          .placeholder = hint == nullptr ? std::string_view{} : std::string_view{hint},
          .buffer = buffer,
          .bufferSize = bufferSize,
-         .font = ui_theme::UiFontRole::Ui,
+         .font = ui_theme::FontRole::Ui,
          .scale = context.uiScale});
     if (field.IsErr()) {
         return Result<void>::Err(std::move(field).TakeError());
@@ -257,7 +257,7 @@ auto DrawProjectManagerSelect(const ProjectManagerCanvasContext& context, const 
          .rect = {.min = min, .max = max},
          .options = options,
          .selectedOption = options[static_cast<std::size_t>(selectedIndex)].id,
-         .fontRole = ui_theme::UiFontRole::Ui});
+         .fontRole = ui_theme::FontRole::Ui});
     if (selection.IsErr()) {
         return Result<void>::Err(std::move(selection).TakeError());
     }

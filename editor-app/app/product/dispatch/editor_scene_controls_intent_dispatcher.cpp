@@ -44,7 +44,7 @@ namespace {
     return Result<std::size_t>::Ok(SceneToolIndex(*deckTool));
 }
 
-[[nodiscard]] auto ApplyDeckIntentToNext(const SceneContextDeckIntent& deck,
+[[nodiscard]] auto ApplyDeckIntent(const SceneContextDeckIntent& deck,
                                            std::optional<SceneTool> deckTool,
                                            SceneControlsUiState& next) -> Result<void> {
     if (std::holds_alternative<CollapseSceneContextDeckIntent>(deck)) {
@@ -127,7 +127,7 @@ auto DispatchToolboxIntents(SceneControlsUiState& state,
                 "Tool Station layout controls are unavailable in the current product contract",
                 ErrorSubsystem::Editor);
         }
-        DUCT_TRY(ApplyDeckIntentToNext(*deck, deckTool, next));
+        DUCT_TRY(ApplyDeckIntent(*deck, deckTool, next));
     }
 
     DUCT_TRY(ValidateSceneControlsUiState(next));

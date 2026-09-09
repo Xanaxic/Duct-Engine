@@ -38,7 +38,7 @@ struct DrawContext {
     const SceneContextDeckDesc& desc;
     SceneContextDeckResult result;
     Rect deck;
-    ui_runtime::UiLayoutScale scale;
+    ui_runtime::LayoutScale scale;
     float y = 0.0F;
 };
 
@@ -185,18 +185,18 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
                 thickness);
 }
 
-[[nodiscard]] auto Measure(DrawContext& context, const ui_theme::UiFontBinding& font,
+[[nodiscard]] auto Measure(DrawContext& context, const ui_theme::FontBinding& font,
                            std::string_view text, float size) -> Result<dgui::Vec2> {
     return context.canvas.MeasureText(font, Scaled(context, size), text);
 }
 
-[[nodiscard]] auto Text(DrawContext& context, const ui_theme::UiFontBinding& font,
+[[nodiscard]] auto Text(DrawContext& context, const ui_theme::FontBinding& font,
                         dgui::Vec2 position, std::string_view text, dgui::Color color,
                         float size) -> Result<void> {
     return context.canvas.AddText(font, Scaled(context, size), position, color, text);
 }
 
-[[nodiscard]] auto TextVerticalCenter(DrawContext& context, const ui_theme::UiFontBinding& font,
+[[nodiscard]] auto TextVerticalCenter(DrawContext& context, const ui_theme::FontBinding& font,
                                       const Rect& rect, std::string_view text,
                                       dgui::Color color, float leftInset, float size)
     -> Result<void> {
@@ -210,7 +210,7 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
                 text, color, size);
 }
 
-[[nodiscard]] auto TextCentered(DrawContext& context, const ui_theme::UiFontBinding& font,
+[[nodiscard]] auto TextCentered(DrawContext& context, const ui_theme::FontBinding& font,
                                 const Rect& rect, std::string_view text, dgui::Color color,
                                 float size) -> Result<void> {
     auto measured = Measure(context, font, text, size);
@@ -518,7 +518,7 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
          .rect = ToDguiRect(field),
          .options = options,
          .selectedOption = options[std::min(selected, options.size() - 1)].id,
-         .fontRole = ui_theme::UiFontRole::Body,
+         .fontRole = ui_theme::FontRole::Body,
          .disabled = !interactive});
     if (selection.IsErr()) {
         return Result<void>::Err(std::move(selection).TakeError());
@@ -1242,7 +1242,7 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
                          : Result<void>::Ok();
 }
 
-[[nodiscard]] auto ValidFont(const ui_theme::UiFontBinding& font) noexcept -> bool {
+[[nodiscard]] auto ValidFont(const ui_theme::FontBinding& font) noexcept -> bool {
     return font.handle.IsValid() && std::isfinite(font.sizePx) && font.sizePx > 0.0F;
 }
 

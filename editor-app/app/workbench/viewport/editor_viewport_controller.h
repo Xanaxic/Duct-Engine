@@ -18,7 +18,7 @@
 #include <string_view>
 
 namespace duct::render_runtime {
-class RenderRuntimeInstance;
+class Instance;
 } // namespace duct::render_runtime
 
 namespace duct::editor {
@@ -44,10 +44,10 @@ struct ViewportPaneObservation {
 class ViewportController {
   public:
     [[nodiscard]] static auto BuildScenePreviewCreateOptions() noexcept
-        -> render_runtime::RenderRuntimeCreateOptions;
+        -> render_runtime::CreateOptions;
 
     [[nodiscard]] static auto BuildPreviewEnvironmentOverride() noexcept
-        -> render_runtime::RenderRuntimeEnvironmentOverride;
+        -> render_runtime::EnvironmentOverride;
 
     [[nodiscard]] static auto BuildPreviewClearColor() noexcept -> rhi::ClearColor;
 
@@ -84,9 +84,9 @@ class ViewportController {
     [[nodiscard]] auto BuildCurrentCameraView() const -> Result<scene::SceneCameraView>;
 
     [[nodiscard]] auto
-    BuildAnalyticGridOverlayConfig(const ui_theme::UiThemeRuntimeStore& theme) const
-        -> Result<render_overlays::AnalyticGridOverlayConfig>;
-    [[nodiscard]] auto BuildSelectionOutlineConfig(const ui_theme::UiThemeRuntimeStore& theme) const
+    BuildAnalyticGridOverlayConfig(const ui_theme::RuntimeStore& theme) const
+        -> Result<render_overlays::AnalyticGridConfig>;
+    [[nodiscard]] auto BuildSelectionOutlineConfig(const ui_theme::RuntimeStore& theme) const
         -> Result<render_overlays::EditorSelectionOutlineConfig>;
 
     void RecordPreviewDeviceLost(std::string_view message);
@@ -100,7 +100,7 @@ class ViewportController {
     std::optional<ViewportPaneObservation> currentPane_;
     bool lastImageFocused_ = false;
     bool lastPaneHovered_ = false;
-    render_overlays::AnalyticGridOverlayConfig gridConfig_{};
+    render_overlays::AnalyticGridConfig gridConfig_{};
     ViewportPreviewDiagnostic previewDiagnostic_{};
 };
 

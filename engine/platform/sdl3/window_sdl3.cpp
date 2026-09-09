@@ -32,11 +32,11 @@ constexpr log::Category kLogCategory{"Platform"};
     return driver != nullptr ? std::string(driver) : std::string{};
 }
 
-[[nodiscard]] auto ValidateAbsoluteWindowPositionSupport(std::string_view operation)
+[[nodiscard]] auto ValidateAbsolutePositionSupport(std::string_view operation)
     -> Result<void> {
     const char* driver = SDL_GetCurrentVideoDriver();
     if (driver != nullptr &&
-        detail::SdlVideoDriverSupportsAbsoluteWindowPosition(std::string_view{driver})) {
+        detail::SupportsAbsoluteWindowPosition(std::string_view{driver})) {
         return Result<void>::Ok();
     }
     return Result<void>::Err(ErrorCode::InvalidData,
@@ -382,7 +382,7 @@ auto Window::Impl::EnableSdlCustomChrome() -> Result<void> {
         .nativeHandleAvailable = true,
         .clientChromeHitTest = true,
         .maximizeButtonActionOwner = WindowMaximizeButtonActionOwner::Client,
-        .interactiveResizePresentationOwner = WindowInteractiveResizePresentationOwner::ProductUi,
+        .interactiveResizePresentationOwner = InteractiveResizePresentationOwner::ProductUi,
         .videoDriver = CurrentVideoDriverName(),
         .diagnostic = "SDL3 client-decorated custom chrome active",
     };
@@ -517,7 +517,7 @@ auto Window::GetPosition() const -> Result<WindowLogicalPosition> {
     if (validation.IsErr()) {
         return Result<WindowLogicalPosition>::Err(std::move(validation).TakeError());
     }
-    auto capability = ValidateAbsoluteWindowPositionSupport("GetPosition");
+    auto capability = ValidateAbsolutePositionSupport("GetPosition");
     if (capability.IsErr()) {
         return Result<WindowLogicalPosition>::Err(std::move(capability).TakeError());
     }
@@ -542,7 +542,7 @@ auto Window::SetPosition(WindowLogicalPosition position) -> Result<void> {
     if (validation.IsErr()) {
         return validation;
     }
-    auto capability = ValidateAbsoluteWindowPositionSupport("SetPosition");
+    auto capability = ValidateAbsolutePositionSupport("SetPosition");
     if (capability.IsErr()) {
         return capability;
     }
@@ -1041,7 +1041,7 @@ auto Window::Minimize() -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto Window::MaximizeOrRestore() -> Result<void> {
+auto Window::ToggleMaximize() -> Result<void> {
     if (!impl_) {
         return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
                                  duct::ErrorSubsystem::Platform);

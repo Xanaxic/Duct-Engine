@@ -28,12 +28,12 @@ class Window;
 
 namespace duct::rhi {
 
-inline constexpr std::uint32_t kRhiApiVersion = 5;
+inline constexpr std::uint32_t kApiVersion = 5;
 
 // Backend-neutral device limits used by upload, readback, descriptor, and placed-resource
 // contracts. Backends must fill these from the real device/API limits instead of hardcoding
 // upload/readback alignment policy in higher layers.
-struct RHIDeviceLimits {
+struct DeviceLimits {
     std::uint64_t nonCoherentAtomSize = 1;
     std::uint64_t dynamicUniformBufferOffsetAlignment = 1;
     std::uint64_t dynamicStorageBufferOffsetAlignment = 1;
@@ -45,9 +45,9 @@ struct RHIDeviceLimits {
 };
 
 // Backend-neutral capability contract for features exposed through the public RHI API.
-// Values describe what this RHIDevice implementation can actually execute, not every physical
+// Values describe what this Device implementation can actually execute, not every physical
 // API/GPU capability discovered during backend probing.
-struct RHIFeatureProfile {
+struct FeatureProfile {
     Backend backend = Backend::Vulkan;
     std::uint32_t maxPushConstantBytes = 0;
     std::uint32_t maxBindGroups = 0;
@@ -62,22 +62,22 @@ struct RHIFeatureProfile {
     bool supportsTextureCompression = false;
     bool supportsDefragRelocation = false;
     bool supportsMemoryBudget = false;
-    RHIDeviceLimits limits{};
+    DeviceLimits limits{};
 };
 
-// RHIDevice is owned by the render thread unless a backend explicitly documents stronger
+// Device is owned by the render thread unless a backend explicitly documents stronger
 // guarantees. Frame lifecycle, command-list creation, resource creation/destruction, and transition
 // ownership must all be driven from that owner thread. Higher layers may move ownership by
 // serializing calls through their own scheduler, but the public RHI contract remains single-owner
 // until an async queue backend defines its synchronization surface.
-class RHIDevice {
+class Device {
   public:
-    virtual ~RHIDevice() = default;
+    virtual ~Device() = default;
 
     [[nodiscard]] virtual Backend GetBackend() const noexcept = 0;
-    [[nodiscard]] virtual auto GetFeatureProfile() const noexcept -> const RHIFeatureProfile& = 0;
+    [[nodiscard]] virtual auto GetFeatureProfile() const noexcept -> const FeatureProfile& = 0;
     [[nodiscard]] virtual auto GetValidationDiagnostics() const noexcept
-        -> RhiValidationDiagnosticsHandle = 0;
+        -> ValidationDiagnosticsHandle = 0;
     [[nodiscard]] virtual bool IsDeviceLost() const noexcept = 0;
     [[nodiscard]] virtual auto RegisterDeviceLostObserver(DeviceLostObserverCallback callback)
         -> Result<DeviceLostObserverId> = 0;
@@ -138,11 +138,11 @@ class RHIDevice {
     // This is not a substitute for real last-use frame/submit progress.
     [[nodiscard]] virtual auto IssueCompletedRetirementToken(
         GpuQueueClass queue, const char* debugName) -> Result<GpuRetirementToken> = 0;
-    [[nodiscard]] virtual auto CaptureResourceLeakReport() const -> RhiResourceLeakReport {
+    [[nodiscard]] virtual auto CaptureResourceLeakReport() const -> ResourceLeakReport {
         return {};
     }
     [[nodiscard]] virtual auto CaptureDescriptorHeapDiagnostics() const
-        -> RhiDescriptorHeapDiagnostics = 0;
+        -> DescriptorHeapDiagnostics = 0;
 
     // Query the current frame-resource context.
     // Valid ONLY while an active presentation batch owns the device frame.
@@ -151,7 +151,7 @@ class RHIDevice {
     // Create a command list for the current frame.
     // The command list borrows the current frame's command buffer.
     // Only valid for the current frame — must not be stored across frames.
-    [[nodiscard]] virtual auto BeginCommandList() -> Result<RHICommandList*> = 0;
+    [[nodiscard]] virtual auto BeginCommandList() -> Result<CommandList*> = 0;
 
     // ── Resource creation / destruction (RHI public API) ─────────────
 
@@ -160,10 +160,10 @@ class RHIDevice {
 
     [[nodiscard]] virtual auto GetPlacedBufferRequirements(const BufferDesc& desc,
                                                            GpuMemoryDomain domain) const
-        -> Result<RhiPlacedResourceRequirements> = 0;
+        -> Result<PlacedResourceRequirements> = 0;
     [[nodiscard]] virtual auto GetPlacedTextureRequirements(const TextureDesc& desc,
                                                             GpuMemoryDomain domain) const
-        -> Result<RhiPlacedResourceRequirements> = 0;
+        -> Result<PlacedResourceRequirements> = 0;
     // Merge a group of placed-resource requirements and answer whether they can share one backing
     // block. Backend-specific memoryCompatibilityMask semantics stay inside the RHI: Vulkan
     // intersects hardware memoryTypeBits (AND; empty intersection rejects the group), D3D12
@@ -171,14 +171,14 @@ class RHIDevice {
     // merged result and never interpret mask bits. Per-resource `mask & mask != 0` is insufficient
     // (Vulkan intersection trap) and must not be used as the aliasing safety gate.
     [[nodiscard]] virtual auto
-    MergePlacedRequirements(std::span<const RhiPlacedResourceRequirements> requirements) const
-        -> Result<RhiMergedBackingRequirement> = 0;
-    [[nodiscard]] virtual auto AllocateBackingBlock(const RhiBackingBlockDesc& desc)
-        -> Result<RhiBackingBlockHandle> = 0;
-    virtual void ReleaseBackingBlock(RhiBackingBlockHandle handle) noexcept = 0;
-    [[nodiscard]] virtual auto CreatePlacedBuffer(const RhiPlacedBufferDesc& desc)
+    MergePlacedRequirements(std::span<const PlacedResourceRequirements> requirements) const
+        -> Result<MergedBackingRequirement> = 0;
+    [[nodiscard]] virtual auto AllocateBackingBlock(const BackingBlockDesc& desc)
+        -> Result<BackingBlockHandle> = 0;
+    virtual void ReleaseBackingBlock(BackingBlockHandle handle) noexcept = 0;
+    [[nodiscard]] virtual auto CreatePlacedBuffer(const PlacedBufferDesc& desc)
         -> Result<BufferHandle> = 0;
-    [[nodiscard]] virtual auto CreatePlacedTexture(const RhiPlacedTextureDesc& desc)
+    [[nodiscard]] virtual auto CreatePlacedTexture(const PlacedTextureDesc& desc)
         -> Result<TextureHandle> = 0;
 
     // Query buffer info (size, usage, memory type).
@@ -275,13 +275,13 @@ class RHIDevice {
     // Err means GPU submission definitely did not occur. Once native submission may have happened,
     // Ok carries either common progress plus a complete per-target fact set or a terminal
     // untrackable disposition.
-    [[nodiscard]] virtual auto SubmitAndPresent(PresentationBatch&& batch, RHICommandList& cmdList)
+    [[nodiscard]] virtual auto SubmitAndPresent(PresentationBatch&& batch, CommandList& cmdList)
         -> Result<SubmitPresentationBatchOutcome> = 0;
 
     [[nodiscard]] virtual auto ReleasePresentationTarget(PresentationTargetHandle target)
         -> Result<PresentationTargetRetirementTicket> = 0;
     [[nodiscard]] virtual auto
-    ServicePresentationTargetRetirements(PresentationRetirementServiceMode mode)
+    ServicePresentationRetirements(PresentationRetirementServiceMode mode)
         -> Result<PresentationRetirementServiceResult> = 0;
     [[nodiscard]] virtual auto
     IsPresentationTargetRetired(PresentationTargetRetirementTicket ticket) const
@@ -295,14 +295,14 @@ class RHIDevice {
 
 // Canonical present-capable factory. Adapter enumeration is window-independent;
 // presentation support is queried separately for the adapter/window pair.
-auto CreateRHIDevice(const RHIConfig& config, const AdapterInfo& adapter,
-                     const platform::Window& window) -> Result<RHIDeviceCreateResult>;
+auto CreateDevice(const Config& config, const AdapterInfo& adapter,
+                     const platform::Window& window) -> Result<DeviceCreateResult>;
 
 // Convenience overload: enumerate with config, select the default adapter for this window, then
 // delegate to the canonical adapter-explicit factory. Backends establish pre-device diagnostics
 // during config-aware enumeration before any capability probe creates a native device.
-auto CreateRHIDevice(const RHIConfig& config, const platform::Window& window)
-    -> Result<RHIDeviceCreateResult>;
+auto CreateDevice(const Config& config, const platform::Window& window)
+    -> Result<DeviceCreateResult>;
 
 [[nodiscard]] const char* BackendName(Backend backend) noexcept;
 

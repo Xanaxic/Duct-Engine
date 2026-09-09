@@ -22,11 +22,11 @@
 
 #include <type_traits>
 static_assert(
-    !std::is_copy_constructible_v<duct::render_pipeline_forward::ForwardFrameTargetManager>);
-static_assert(!std::is_copy_assignable_v<duct::render_pipeline_forward::ForwardFrameTargetManager>);
+    !std::is_copy_constructible_v<duct::render_pipeline_forward::ForwardFrameTargets>);
+static_assert(!std::is_copy_assignable_v<duct::render_pipeline_forward::ForwardFrameTargets>);
 static_assert(
-    !std::is_move_constructible_v<duct::render_pipeline_forward::ForwardFrameTargetManager>);
-static_assert(!std::is_move_assignable_v<duct::render_pipeline_forward::ForwardFrameTargetManager>);
+    !std::is_move_constructible_v<duct::render_pipeline_forward::ForwardFrameTargets>);
+static_assert(!std::is_move_assignable_v<duct::render_pipeline_forward::ForwardFrameTargets>);
 
 namespace {
 
@@ -35,11 +35,11 @@ using duct::frame_graph::CompilePlan;
 using duct::frame_graph::PhysicalizationPlan;
 using duct::postprocess::PostChain;
 using duct::postprocess::PostChainConfig;
-using duct::render::RenderColorDomain;
-using duct::render::RenderGraphBindingIdentity;
-using duct::render_pipeline_forward::ForwardFrameTargetManager;
-using duct::render_pipeline_forward::ForwardFrameTargetManagerConfig;
-using duct::render_pipeline_forward::ForwardViewportOutput;
+using duct::render::ColorDomain;
+using duct::render::GraphBindingIdentity;
+using duct::render_pipeline_forward::ForwardFrameTargets;
+using duct::render_pipeline_forward::ForwardFrameTargetsConfig;
+using duct::render_pipeline_forward::ViewportOutput;
 using duct::render_transient_runtime::GpuRuntimeLedgerSink;
 using duct::render_transient_runtime::PhysicalizePolicy;
 using duct::render_transient_runtime::TransientResourcePool;
@@ -52,10 +52,10 @@ using duct::tests::rendering::MockDevice;
     return bytes;
 }
 
-[[nodiscard]] auto MakeIdentity() -> RenderGraphBindingIdentity {
-    return RenderGraphBindingIdentity{
-        .frameSerial = duct::render::RenderFrameSerial{.value = 1},
-        .outputId = duct::render::RenderOutputId{"editor.viewport"},
+[[nodiscard]] auto MakeIdentity() -> GraphBindingIdentity {
+    return GraphBindingIdentity{
+        .frameSerial = duct::render::FrameSerial{.value = 1},
+        .outputId = duct::render::OutputId{"editor.viewport"},
     };
 }
 
@@ -67,13 +67,13 @@ using duct::tests::rendering::MockDevice;
     };
 }
 
-[[nodiscard]] auto ConfigureFrameTargets(ForwardFrameTargetManager& targets, MockDevice& device,
+[[nodiscard]] auto ConfigureFrameTargets(ForwardFrameTargets& targets, MockDevice& device,
                                          duct::gpu_runtime::GpuRuntime& runtime)
     -> duct::Result<void> {
-    auto configure = targets.Configure(ForwardFrameTargetManagerConfig{
+    auto configure = targets.Configure(ForwardFrameTargetsConfig{
         .device = &device,
         .gpuRuntime = &runtime,
-        .output = ForwardViewportOutput::ViewportTexture,
+        .output = ViewportOutput::ViewportTexture,
         .sceneColorFormat = duct::rhi::Format::R16G16B16A16_SFloat,
         .sceneDepthFormat = duct::rhi::Format::D32_SFloat,
         .viewportColorFormat = duct::rhi::Format::R8G8B8A8_UNorm,
@@ -85,7 +85,7 @@ using duct::tests::rendering::MockDevice;
     return targets.UpdateRenderTargets(640, 360, 1920, 1080, duct::rhi::Format::B8G8R8A8_UNorm);
 }
 
-[[nodiscard]] auto BuildSceneTargetGraph(ForwardFrameTargetManager& targets, FrameGraph& graph)
+[[nodiscard]] auto BuildSceneTargetGraph(ForwardFrameTargets& targets, FrameGraph& graph)
     -> duct::Result<void> {
     auto declared = targets.DeclareSceneTargets(graph.GetBuilder(), MakeIdentity());
     if (declared.IsErr()) {
@@ -133,7 +133,7 @@ TEST(ForwardFrameTargets, ConfiguresWithoutTonemapBytecode) {
         duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
-    ForwardFrameTargetManager targets;
+    ForwardFrameTargets targets;
     auto configured = ConfigureFrameTargets(targets, device, runtime);
     ASSERT_TRUE(configured.IsOk()) << configured.GetError().Message();
     auto persistent = targets.EnsurePersistentTargets();
@@ -149,7 +149,7 @@ TEST(ForwardFrameTargets, DeclaresSceneColorAndDepthAsPhysicalizedTransients) {
         duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
-    ForwardFrameTargetManager targets;
+    ForwardFrameTargets targets;
     auto configured = ConfigureFrameTargets(targets, device, runtime);
     ASSERT_TRUE(configured.IsOk()) << configured.GetError().Message();
 
@@ -165,7 +165,7 @@ TEST(ForwardFrameTargets, DeclaresSceneColorAndDepthAsPhysicalizedTransients) {
     const auto publishedDepth = targets.PublishedSceneDepth();
     ASSERT_TRUE(publishedColor.has_value());
     ASSERT_TRUE(publishedDepth.has_value());
-    EXPECT_EQ(publishedColor->colorDomain, RenderColorDomain::SceneLinearHdr);
+    EXPECT_EQ(publishedColor->colorDomain, ColorDomain::SceneLinearHdr);
     EXPECT_EQ(publishedColor->texture.extent.width, 640U);
     EXPECT_EQ(publishedColor->texture.extent.height, 360U);
 
@@ -208,7 +208,7 @@ TEST(ForwardFrameTargets, SceneExtentStaysOnViewWhenPresentationExtentDiffers) {
         duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
-    ForwardFrameTargetManager targets;
+    ForwardFrameTargets targets;
     auto configured = ConfigureFrameTargets(targets, device, runtime);
     ASSERT_TRUE(configured.IsOk()) << configured.GetError().Message();
     auto persistent = targets.EnsurePersistentTargets();
@@ -228,7 +228,7 @@ TEST(ForwardFrameTargets, SceneExtentStaysOnViewWhenPresentationExtentDiffers) {
     EXPECT_EQ(display.Unwrap().texture.extent.width, 640U);
     EXPECT_EQ(display.Unwrap().texture.extent.height, 360U);
     EXPECT_NE(display.Unwrap().texture.extent.width, 1920U);
-    EXPECT_EQ(display.Unwrap().colorDomain, RenderColorDomain::DisplayAcesUnorm);
+    EXPECT_EQ(display.Unwrap().colorDomain, ColorDomain::DisplayAcesUnorm);
     ASSERT_TRUE(targets.PersistentOutput().has_value());
     EXPECT_EQ(targets.PersistentOutput()->extent.width, 640U);
     EXPECT_EQ(targets.PersistentOutput()->extent.height, 360U);
@@ -241,7 +241,7 @@ TEST(ForwardFrameTargets, EndFrameFalseDoesNotCommitPendingContent) {
         duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
-    ForwardFrameTargetManager targets;
+    ForwardFrameTargets targets;
     auto configured = ConfigureFrameTargets(targets, device, runtime);
     ASSERT_TRUE(configured.IsOk()) << configured.GetError().Message();
     auto persistent = targets.EnsurePersistentTargets();
@@ -278,7 +278,7 @@ TEST(ForwardFrameTargets, EndFrameTrueCommitsPendingContent) {
         duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
-    ForwardFrameTargetManager targets;
+    ForwardFrameTargets targets;
     auto configured = ConfigureFrameTargets(targets, device, runtime);
     ASSERT_TRUE(configured.IsOk()) << configured.GetError().Message();
     auto persistent = targets.EnsurePersistentTargets();
@@ -304,7 +304,7 @@ TEST(ForwardFrameTargets, ResizePublishesNewGenerationWithoutInheritedContent) {
         duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
-    ForwardFrameTargetManager targets;
+    ForwardFrameTargets targets;
     auto configured = ConfigureFrameTargets(targets, device, runtime);
     ASSERT_TRUE(configured.IsOk()) << configured.GetError().Message();
     auto persistent = targets.EnsurePersistentTargets();
@@ -343,7 +343,7 @@ TEST(ForwardFrameTargets, CreateFailureKeepsPreviousPersistentRecord) {
         duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
-    ForwardFrameTargetManager targets;
+    ForwardFrameTargets targets;
     auto configured = ConfigureFrameTargets(targets, device, runtime);
     ASSERT_TRUE(configured.IsOk()) << configured.GetError().Message();
     auto persistent = targets.EnsurePersistentTargets();
@@ -370,7 +370,7 @@ TEST(ForwardFrameTargets, PostChainBindsPhysicalizedSceneColor) {
         duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
-    ForwardFrameTargetManager targets;
+    ForwardFrameTargets targets;
     auto configured = ConfigureFrameTargets(targets, device, runtime);
     ASSERT_TRUE(configured.IsOk()) << configured.GetError().Message();
     auto persistent = targets.EnsurePersistentTargets();
@@ -422,7 +422,7 @@ TEST(ForwardFrameTargets, PostChainBindsPhysicalizedSceneColor) {
 
         auto physicalized = duct::render_transient_runtime::Physicalize(
             compilePlan.Unwrap().get(), physicalizationPlan.Unwrap(), pool, device, ledger,
-            duct::render::RenderFrameSlot{frameSlot}, rollbackToken.Unwrap(),
+            duct::render::FrameSlot{frameSlot}, rollbackToken.Unwrap(),
             PhysicalizePolicy{
                 .enablePhysicalAliasing = true,
                 .debugNamePrefix = "forward_frame_target_test",
@@ -441,7 +441,7 @@ TEST(ForwardFrameTargets, PostChainBindsPhysicalizedSceneColor) {
         EXPECT_EQ(device.GetUpdateBindGroupCount(), static_cast<std::size_t>(frameSlot + 1))
             << "Tonemap bind group was not refreshed for physicalized frame slot " << frameSlot;
 
-        auto aborted = pool.AbortSlotResources(duct::render::RenderFrameSlot{frameSlot}, device,
+        auto aborted = pool.AbortSlotResources(duct::render::FrameSlot{frameSlot}, device,
                                                ledger, rollbackToken.Unwrap());
         ASSERT_TRUE(aborted.IsOk())
             << "frame slot " << frameSlot << ": " << aborted.GetError().Message();

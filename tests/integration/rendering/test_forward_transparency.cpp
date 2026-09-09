@@ -1,7 +1,7 @@
 // Integration test: Forward transparency product path.
 //
 // Builds a small deterministic ECS scene and renders it through:
-// RenderRuntimeInstance -> ForwardRenderPipeline -> FrameGraph -> RHI.
+// Instance -> ForwardPipeline -> FrameGraph -> RHI.
 // The test reads back the product ViewportTexture output and verifies sorted
 // alpha blending plus read-only depth behavior. It is not a command-list-only
 // smoke test and does not inspect screenshots manually.
@@ -126,7 +126,7 @@ struct LogScope {
     }
     result.context.window.emplace(std::move(windowResult).Unwrap());
 
-    duct::rhi::RHIConfig rhiConfig;
+    duct::rhi::Config rhiConfig;
     rhiConfig.preferredBackend = duct::rhi::Backend::D3D12;
     rhiConfig.validationPolicy = desc.validationPolicy;
     rhiConfig.maxFramesInFlight = desc.maxFramesInFlight;
@@ -143,7 +143,7 @@ struct LogScope {
     result.context.adapter = *adapterSelection.adapter;
 
     auto deviceResult =
-        duct::rhi::CreateRHIDevice(rhiConfig, *adapterSelection.adapter, *result.context.window);
+        duct::rhi::CreateDevice(rhiConfig, *adapterSelection.adapter, *result.context.window);
     if (deviceResult.IsErr()) {
         result.status = duct::tests::rendering::GpuWindowSetupStatus::Skip;
         result.error = deviceResult.GetError().Code();
@@ -196,29 +196,29 @@ struct ViewportReadback {
 };
 
 struct ForwardTransparencyRuntimeFrame {
-    duct::render::RenderFrameLifecycle* lifecycle = nullptr;
+    duct::render::FrameLifecycle* lifecycle = nullptr;
     duct::render::FrameToken token;
-    duct::render::RenderFrameSerial serial;
-    duct::render::RenderFrameSnapshot snapshot;
+    duct::render::FrameSerial serial;
+    duct::render::FrameSnapshot snapshot;
     duct::render::FrameContext frameContext;
 };
 
-[[nodiscard]] auto MakeViewportOutputSet() -> duct::render::RenderOutputSetDesc {
-    duct::render::RenderOutputSetDesc outputSet;
-    outputSet.outputs.push_back(duct::render::RenderOutputDesc{
-        .outputId = duct::render::RenderOutputId{"forward_transparency.viewport"},
-        .kind = duct::render::RenderOutputKind::ViewportTexture,
+[[nodiscard]] auto MakeViewportOutputSet() -> duct::render::OutputSetDesc {
+    duct::render::OutputSetDesc outputSet;
+    outputSet.outputs.push_back(duct::render::OutputDesc{
+        .outputId = duct::render::OutputId{"forward_transparency.viewport"},
+        .kind = duct::render::OutputKind::ViewportTexture,
         .format = duct::rhi::Format::R8G8B8A8_UNorm,
-        .extent = duct::render::RenderExtent2D{.width = kCaptureWidth, .height = kCaptureHeight},
-        .extentPolicy = duct::render::RenderViewportExtentPolicy::SameFrameLayoutResolved,
+        .extent = duct::render::Extent2D{.width = kCaptureWidth, .height = kCaptureHeight},
+        .extentPolicy = duct::render::ViewportExtentPolicy::SameFrameLayoutResolved,
     });
     return outputSet;
 }
 
 [[nodiscard]] auto CreateFrameLifecycle()
-    -> duct::Result<std::unique_ptr<duct::render::RenderFrameLifecycle>> {
+    -> duct::Result<std::unique_ptr<duct::render::FrameLifecycle>> {
     auto lifecycleResult =
-        duct::render::RenderFrameLifecycle::Create(duct::render::RenderFrameLifecycleDesc{
+        duct::render::FrameLifecycle::Create(duct::render::FrameLifecycleDesc{
             .framesInFlight =
                 duct::render::FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
             .backPressurePolicy = duct::render::FrameBackPressurePolicy::RejectWhenUnsafe,
@@ -230,15 +230,15 @@ struct ForwardTransparencyRuntimeFrame {
                                     "RenderFrameLifecycle::Create");
     }
 
-    return duct::Result<std::unique_ptr<duct::render::RenderFrameLifecycle>>::Ok(
-        std::make_unique<duct::render::RenderFrameLifecycle>(std::move(lifecycleResult).Unwrap()));
+    return duct::Result<std::unique_ptr<duct::render::FrameLifecycle>>::Ok(
+        std::make_unique<duct::render::FrameLifecycle>(std::move(lifecycleResult).Unwrap()));
 }
 
-[[nodiscard]] auto BeginRuntimeFrame(duct::render::RenderFrameLifecycle& lifecycle)
+[[nodiscard]] auto BeginRuntimeFrame(duct::render::FrameLifecycle& lifecycle)
     -> duct::Result<ForwardTransparencyRuntimeFrame> {
     auto outputSet = MakeViewportOutputSet();
-    auto tokenResult = lifecycle.BeginFrame(duct::render::RenderFrameBeginDesc{
-        .kind = duct::render::RenderFrameKind::Scene,
+    auto tokenResult = lifecycle.BeginFrame(duct::render::FrameBeginDesc{
+        .kind = duct::render::FrameKind::Scene,
         .ownerToken = kRenderOwner,
         .outputSet = outputSet,
     });
@@ -252,8 +252,8 @@ struct ForwardTransparencyRuntimeFrame {
         return duct::PropagateError(std::move(serialResult).TakeError(),
                                     "FrameToken::GetFrameSerial");
     }
-    auto snapshotResult = duct::render::CreateRenderFrameSnapshot(
-        duct::render::RenderFrameKind::Scene, serialResult.Unwrap(), outputSet, 0.0, 0.0);
+    auto snapshotResult = duct::render::CreateFrameSnapshot(
+        duct::render::FrameKind::Scene, serialResult.Unwrap(), outputSet, 0.0, 0.0);
     if (snapshotResult.IsErr()) {
         return duct::PropagateError(std::move(snapshotResult).TakeError(),
                                     "CreateRenderFrameSnapshot");
@@ -434,8 +434,8 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::CompilePlan& plan)
     return duct::Result<void>::Ok();
 }
 
-[[nodiscard]] auto ReadViewportColor(duct::rhi::RHIDevice& device,
-                                     duct::render_runtime::RenderRuntimeInstance& runtime)
+[[nodiscard]] auto ReadViewportColor(duct::rhi::Device& device,
+                                     duct::render_runtime::Instance& runtime)
     -> duct::Result<ViewportReadback> {
     const auto output = runtime.GetPersistentOutput();
     if (!output.has_value() || !output->texture.IsValid() || output->extent.width == 0 ||
@@ -495,10 +495,10 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::CompilePlan& plan)
 }
 
 [[nodiscard]] auto RenderAndReadViewport(duct::platform::Platform& platform,
-                                         duct::rhi::RHIDevice& device,
+                                         duct::rhi::Device& device,
                                          duct::rhi::PresentationTargetHandle primaryTarget,
-                                         duct::render_runtime::RenderRuntimeInstance& runtime,
-                                         duct::render::RenderFrameLifecycle& lifecycle,
+                                         duct::render_runtime::Instance& runtime,
+                                         duct::render::FrameLifecycle& lifecycle,
                                          const duct::scene::SceneCameraView& cameraView,
                                          const duct::render::ObjectMaskRequest& selection = {})
     -> duct::Result<ViewportReadback> {
@@ -518,7 +518,7 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::CompilePlan& plan)
             runtimeFrameBegun = false;
         }
         (void)frame.lifecycle->Abort(frame.token,
-                                     duct::render::RenderFrameAbortReason::ValidationFailed);
+                                     duct::render::FrameAbortReason::ValidationFailed);
         (void)frame.lifecycle->RetireFrame(frame.serial);
         (void)frame.lifecycle->MarkGpuFenceRetired(frame.serial);
         return duct::Result<ViewportReadback>::Err(code, std::move(message),
@@ -534,12 +534,12 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::CompilePlan& plan)
     runtimeFrameBegun = true;
     auto extract = runtime.Extract(
         frame.snapshot, frame.frameContext,
-        duct::render_runtime::RenderViewRequest{
-            .outputId = duct::render::RenderOutputId{"forward_transparency.viewport"},
-            .frameKind = duct::render::RenderFrameKind::Scene,
-            .camera = duct::render_runtime::RenderViewExternalCamera{.view = cameraView},
+        duct::render_runtime::ViewRequest{
+            .outputId = duct::render::OutputId{"forward_transparency.viewport"},
+            .frameKind = duct::render::FrameKind::Scene,
+            .camera = duct::render_runtime::ViewExternalCamera{.view = cameraView},
             .extent =
-                duct::render::RenderExtent2D{.width = kCaptureWidth, .height = kCaptureHeight},
+                duct::render::Extent2D{.width = kCaptureWidth, .height = kCaptureHeight},
             .clearColor = duct::rhi::ClearColor{},
             .environmentFallback = std::nullopt,
             .objectMask = selection,
@@ -609,7 +609,7 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::CompilePlan& plan)
     }
 
     duct::frame_graph::FrameGraph graph;
-    duct::render_runtime::RenderRuntimeFrameGraphContext graphContext{
+    duct::render_runtime::FrameGraphContext graphContext{
         .frameGraph = graph,
         .frameResource = active.frame,
         .acquiredPresentationTargets = active.acquired,
@@ -791,7 +791,7 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::CompilePlan& plan)
                                    "GPU submission occurred but lifecycle confirmation failed");
     }
 
-    if (auto* untrackable = std::get_if<duct::rhi::RhiUntrackableSubmission>(&submitOutcome)) {
+    if (auto* untrackable = std::get_if<duct::rhi::UntrackableSubmission>(&submitOutcome)) {
         auto error =
             std::move(*untrackable)
                 .TakeError()
@@ -979,12 +979,12 @@ void RunForwardDepthCapture(bool composition) {
     ASSERT_TRUE(shaderLibrary.IsOk()) << shaderLibrary.GetError().Message();
     auto shaderService = std::move(shaderLibrary).Unwrap();
 
-    duct::render_runtime::RenderRuntimePipelineRegistry pipelineRegistry;
-    auto provider = duct::render_pipeline_forward_runtime::CreateForwardRenderRuntimeProvider();
+    duct::render_runtime::PipelineRegistry pipelineRegistry;
+    auto provider = duct::render_pipeline_forward_runtime::CreateForwardRuntimeProvider();
     auto providerRegistration = pipelineRegistry.Register(std::move(provider));
     ASSERT_TRUE(providerRegistration.IsOk()) << providerRegistration.GetError().Message();
 
-    duct::render_runtime::RenderRuntimeContext runtimeContext{
+    duct::render_runtime::Context runtimeContext{
         .rhiDevice = &device,
         .primaryPresentationTarget = setup.context.primaryPresentationTarget,
         .gpuRuntime = &gpuRuntime,
@@ -997,18 +997,18 @@ void RunForwardDepthCapture(bool composition) {
         .cameraSystem = nullptr,
         .jobSystem = &jobSystem,
     };
-    duct::render_runtime::RenderRuntimeCreateOptions options;
-    options.output = duct::render_runtime::RuntimeViewportOutput::ViewportTexture;
+    duct::render_runtime::CreateOptions options;
+    options.output = duct::render_runtime::ViewportOutput::ViewportTexture;
     options.preserveSceneDepth = composition;
-    options.cameraSource = duct::render_runtime::RuntimeCameraSource::ExternalSceneCameraView;
-    options.environmentPolicy = duct::render_runtime::RuntimeEnvironmentPolicy::AllowNoEnvironment;
+    options.cameraSource = duct::render_runtime::CameraSource::ExternalSceneCameraView;
+    options.environmentPolicy = duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
 
     auto lifecycleResult = CreateFrameLifecycle();
     ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetError().Message();
     auto frameLifecycle = std::move(lifecycleResult).Unwrap();
 
-    auto runtimeResult = duct::render_runtime::RenderRuntimeInstance::Create(
-        duct::render_runtime::RenderRuntimeCreateDesc{
+    auto runtimeResult = duct::render_runtime::Instance::Create(
+        duct::render_runtime::CreateDesc{
             .context = runtimeContext,
             .shaderLibrary = shaderService,
             .options = options,
@@ -1020,9 +1020,9 @@ void RunForwardDepthCapture(bool composition) {
     auto lifecycleBinding = runtime->BindFrameLifecycle(*frameLifecycle);
     ASSERT_TRUE(lifecycleBinding.IsOk()) << lifecycleBinding.GetError().Message();
 
-    std::shared_ptr<duct::render_overlays::AnalyticGridOverlayPass> configuredGrid;
+    std::shared_ptr<duct::render_overlays::AnalyticGridPass> configuredGrid;
     if (composition) {
-        auto grid = duct::render_overlays::AnalyticGridOverlayPass::Create(
+        auto grid = duct::render_overlays::AnalyticGridPass::Create(
             {.device = &device, .shaderLibrary = &shaderService});
         ASSERT_TRUE(grid.IsOk()) << grid.GetError().Message();
         configuredGrid = grid.Unwrap();
@@ -1035,12 +1035,12 @@ void RunForwardDepthCapture(bool composition) {
                         .IsOk());
         auto configured = runtime->ConfigureOverlayPasses(
             {.passes = {{.id = "grid",
-                         .phases = {duct::render::RenderOverlayPhase::SceneColorBeforeTonemap},
+                         .phases = {duct::render::OverlayPhase::SceneColorBeforeTonemap},
                          .readsSceneDepth = true,
                          .writesSceneColor = true,
                          .pass = grid.Unwrap()},
                         {.id = "outline",
-                         .phases = {duct::render::RenderOverlayPhase::ViewportColorAfterTonemap},
+                         .phases = {duct::render::OverlayPhase::ViewportColorAfterTonemap},
                          .readsSceneDepth = true,
                          .writesSceneColor = false,
                          .readsViewportColor = true,
@@ -1279,7 +1279,7 @@ void VerifyReadOnlyDepthPreservation() {
         ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
         auto active = std::move(begun).Unwrap();
         struct AbortUnsubmittedBatch {
-            rhi::RHIDevice& device;
+            rhi::Device& device;
             rhi::PresentationBatch& batch;
             ~AbortUnsubmittedBatch() {
                 if (batch.IsValid()) {

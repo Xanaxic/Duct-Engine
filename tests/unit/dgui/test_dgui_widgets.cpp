@@ -18,24 +18,24 @@
 
 namespace {
 
-class StubFontResolver final : public duct::ui_theme::IUiFontResolver {
+class StubFontResolver final : public duct::ui_theme::IFontResolver {
   public:
-    auto ResolveFont(const duct::ui_theme::UiFontSpec& spec)
-        -> duct::Result<duct::ui_theme::UiFontBinding> override {
+    auto ResolveFont(const duct::ui_theme::FontSpec& spec)
+        -> duct::Result<duct::ui_theme::FontBinding> override {
         if (spec.family.empty() || spec.style.empty() || spec.sizePx <= 0.0F) {
-            return duct::Result<duct::ui_theme::UiFontBinding>::Err(
+            return duct::Result<duct::ui_theme::FontBinding>::Err(
                 duct::ErrorCode::InvalidData, "StubFontResolver: invalid font spec",
                 duct::ErrorSubsystem::Editor);
         }
         if (ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().Fonts != nullptr &&
             !ImGui::GetIO().Fonts->Fonts.empty() && ImGui::GetIO().Fonts->Fonts[0] != nullptr) {
-            return duct::Result<duct::ui_theme::UiFontBinding>::Ok(duct::ui_theme::UiFontBinding{
-                .handle = duct::ui_theme::UiFontHandle{.slot = 1, .generation = 1},
+            return duct::Result<duct::ui_theme::FontBinding>::Ok(duct::ui_theme::FontBinding{
+                .handle = duct::ui_theme::FontHandle{.slot = 1, .generation = 1},
                 .sizePx = spec.sizePx,
             });
         }
-        return duct::Result<duct::ui_theme::UiFontBinding>::Ok(duct::ui_theme::UiFontBinding{
-            .handle = duct::ui_theme::UiFontHandle{.slot = 1, .generation = 1},
+        return duct::Result<duct::ui_theme::FontBinding>::Ok(duct::ui_theme::FontBinding{
+            .handle = duct::ui_theme::FontHandle{.slot = 1, .generation = 1},
             .sizePx = spec.sizePx,
         });
     }
@@ -69,10 +69,10 @@ class ImGuiContextGuard {
     ImGuiContext* context_ = nullptr;
 };
 
-[[nodiscard]] auto ApplyThemeStore(duct::ui_theme::UiThemeRuntimeStore& store)
+[[nodiscard]] auto ApplyThemeStore(duct::ui_theme::RuntimeStore& store)
     -> duct::Result<void> {
     StubFontResolver fonts;
-    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
+    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
     if (source.IsErr()) {
         return duct::Result<void>::Err(std::move(source).TakeError().Code(),
                                        "ApplyThemeStore: source failed",
@@ -87,14 +87,14 @@ class ImGuiContextGuard {
     return store.Apply(tokens.Unwrap());
 }
 
-[[nodiscard]] auto MakeIconRegistry() -> duct::ui_runtime::UiIconRegistry {
-    duct::ui_runtime::UiIconRegistry icons;
-    std::array<duct::ui_runtime::UiIconAtlasDesc,
+[[nodiscard]] auto MakeIconRegistry() -> duct::ui_runtime::IconRegistry {
+    duct::ui_runtime::IconRegistry icons;
+    std::array<duct::ui_runtime::IconAtlasDesc,
                duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
         atlases{};
     for (std::size_t i = 0; i < atlases.size(); ++i) {
         const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[i];
-        atlases[i] = duct::ui_runtime::UiIconAtlasDesc{
+        atlases[i] = duct::ui_runtime::IconAtlasDesc{
             .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + i),
             .width = layout.width,
             .height = layout.height,
@@ -105,15 +105,15 @@ class ImGuiContextGuard {
     return icons;
 }
 
-[[nodiscard]] auto MakeTexturePolicy() -> duct::ui_runtime::UiTexturePolicy {
-    duct::ui_runtime::UiTexturePolicy policy;
-    const duct::ui_runtime::UiTextureRoleAvailabilityDesc availability[]{
-        duct::ui_runtime::UiTextureRoleAvailabilityDesc{
-            .role = duct::ui_runtime::UiTextureRole::IconAtlas,
+[[nodiscard]] auto MakeTexturePolicy() -> duct::ui_runtime::TexturePolicy {
+    duct::ui_runtime::TexturePolicy policy;
+    const duct::ui_runtime::TextureRoleAvailabilityDesc availability[]{
+        duct::ui_runtime::TextureRoleAvailabilityDesc{
+            .role = duct::ui_runtime::TextureRole::IconAtlas,
             .availableSlots = 1,
         },
     };
-    duct::ui_runtime::UiTexturePolicyDesc desc{};
+    duct::ui_runtime::TexturePolicyDesc desc{};
     desc.availability = availability;
     desc.availabilityCount = 1;
     auto initialized = policy.Initialize(desc);
@@ -122,9 +122,9 @@ class ImGuiContextGuard {
 }
 
 struct WidgetFixture {
-    duct::ui_theme::UiThemeRuntimeStore theme{};
-    duct::ui_runtime::UiIconRegistry icons{};
-    duct::ui_runtime::UiTexturePolicy texturePolicy{};
+    duct::ui_theme::RuntimeStore theme{};
+    duct::ui_runtime::IconRegistry icons{};
+    duct::ui_runtime::TexturePolicy texturePolicy{};
     duct::ui_runtime::UiDrawContext ui{};
 
     WidgetFixture() : icons(MakeIconRegistry()), texturePolicy(MakeTexturePolicy()) {

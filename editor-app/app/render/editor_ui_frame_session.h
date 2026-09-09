@@ -31,7 +31,7 @@ class UiFrameSession final {
     UiFrameSession(UiFrameSession&& other) noexcept;
     auto operator=(UiFrameSession&& other) noexcept -> UiFrameSession&;
 
-    [[nodiscard]] auto HostToken() const noexcept -> ui_runtime::UiHostFrameToken {
+    [[nodiscard]] auto HostToken() const noexcept -> ui_runtime::HostFrameToken {
         return hostToken_;
     }
     [[nodiscard]] auto IsActive() const noexcept -> bool { return active_; }
@@ -43,7 +43,7 @@ class UiFrameSession final {
                                     platform::Window& window, dgui::Runtime& dguiRuntime,
                                     ui_runtime::Runtime& uiRuntime, float deltaSeconds)
         -> Result<UiFrameSession>;
-    [[nodiscard]] auto End() -> Result<imgui_backend::UiBackendFinalizedFrameToken>;
+    [[nodiscard]] auto End() -> Result<imgui_backend::FinalizedFrameToken>;
     [[nodiscard]] auto Abort() -> Result<void>;
     [[nodiscard]] auto BelongsTo(const ProductUiHost& owner) const noexcept -> bool;
 
@@ -51,7 +51,7 @@ class UiFrameSession final {
     imgui_backend::ImGuiBackend* backend_ = nullptr;
     platform::Window* window_ = nullptr;
     dgui::Runtime* dguiRuntime_ = nullptr;
-    ui_runtime::UiHostFrameToken hostToken_{};
+    ui_runtime::HostFrameToken hostToken_{};
     std::optional<dgui::Frame> dguiFrame_;
     bool active_ = false;
 

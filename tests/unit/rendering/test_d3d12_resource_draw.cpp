@@ -33,8 +33,8 @@ using duct::rhi::GpuMappingCoherency;
 using duct::rhi::GpuMemoryBudgetClass;
 using duct::rhi::GpuMemoryDomain;
 using duct::rhi::MemoryUsage;
-using duct::rhi::RhiBackingBlockDesc;
-using duct::rhi::RhiPlacedResourceKind;
+using duct::rhi::BackingBlockDesc;
+using duct::rhi::PlacedResourceKind;
 using duct::rhi::TextureDesc;
 using duct::rhi::TextureDimension;
 using duct::rhi::TextureUsage;
@@ -126,8 +126,8 @@ using duct::rhi::d3d12::MakeD3D12TextureResourceDesc;
     };
 }
 
-[[nodiscard]] auto MakeBackingDesc(RhiPlacedResourceKind kinds) -> RhiBackingBlockDesc {
-    return RhiBackingBlockDesc{
+[[nodiscard]] auto MakeBackingDesc(PlacedResourceKind kinds) -> BackingBlockDesc {
+    return BackingBlockDesc{
         .size = 65536,
         .alignment = 65536,
         .requiredResourceSize = 4096,
@@ -186,7 +186,7 @@ TEST(D3D12ResourceDraw, AllocatorCreatesBackingAndPlacedResourceThroughD3D12MA) 
     }
     D3D12GpuAllocator allocator = std::move(allocatorResult).Unwrap();
 
-    auto backing = allocator.AllocateBackingBlock(MakeBackingDesc(RhiPlacedResourceKind::Buffer));
+    auto backing = allocator.AllocateBackingBlock(MakeBackingDesc(PlacedResourceKind::Buffer));
     ASSERT_TRUE(backing.IsOk()) << backing.GetError().Message();
     auto backingAllocation = std::move(backing).Unwrap();
 

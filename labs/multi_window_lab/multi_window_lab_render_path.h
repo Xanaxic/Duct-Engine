@@ -12,12 +12,12 @@
 
 namespace duct::multi_window_lab {
 
-enum class MultiWindowLabMode : std::uint8_t {
+enum class Mode : std::uint8_t {
     Manual,
     Scripted,
 };
 
-enum class MultiWindowLabFailureInjection : std::uint8_t {
+enum class FailureInjection : std::uint8_t {
     None,
     PresentationTargetCreate,
     Resize,
@@ -25,27 +25,27 @@ enum class MultiWindowLabFailureInjection : std::uint8_t {
     Release,
 };
 
-struct MultiWindowLabOptions {
-    MultiWindowLabMode mode = MultiWindowLabMode::Manual;
+struct Options {
+    Mode mode = Mode::Manual;
     std::uint32_t scriptedCycles = 3;
     bool quitWhenScriptCompletes = false;
-    MultiWindowLabFailureInjection initialFailureInjection = MultiWindowLabFailureInjection::None;
+    FailureInjection initialFailureInjection = FailureInjection::None;
 };
 
-class MultiWindowLabRenderPath final : public app::IRenderPath,
+class RenderPath final : public app::IRenderPath,
                                        public app::ISupplementalPresentationPath,
                                        public app::IFrameLifecyclePath,
                                        public render::IFrameRetirementSubscriber {
   public:
-    MultiWindowLabRenderPath() noexcept;
-    ~MultiWindowLabRenderPath() override;
+    RenderPath() noexcept;
+    ~RenderPath() override;
 
-    MultiWindowLabRenderPath(const MultiWindowLabRenderPath&) = delete;
-    auto operator=(const MultiWindowLabRenderPath&) -> MultiWindowLabRenderPath& = delete;
+    RenderPath(const RenderPath&) = delete;
+    auto operator=(const RenderPath&) -> RenderPath& = delete;
 
     [[nodiscard]] static auto Create(app::EngineContext& context, const std::string& shaderDir,
-                                     MultiWindowLabOptions options)
-        -> Result<std::unique_ptr<MultiWindowLabRenderPath>>;
+                                     Options options)
+        -> Result<std::unique_ptr<RenderPath>>;
 
     // IRenderPath
     [[nodiscard]] auto Name() const noexcept -> std::string_view override;
@@ -73,37 +73,37 @@ class MultiWindowLabRenderPath final : public app::IRenderPath,
         -> Result<void> override;
 
     // IFrameLifecyclePath
-    [[nodiscard]] auto BeginRenderFrame(app::EngineContext& engine) -> Result<void> override;
-    [[nodiscard]] auto BindFrameResourceContext(app::RenderFrameResourceContext context)
+    [[nodiscard]] auto BeginFrame(app::EngineContext& engine) -> Result<void> override;
+    [[nodiscard]] auto BindFrameResourceContext(app::FrameResourceContext context)
         -> Result<void> override;
     [[nodiscard]] auto AcquireFrameOutputs(app::EngineContext& engine) -> Result<void> override;
     [[nodiscard]] auto BeginFrameGraphBuild(app::EngineContext& engine) -> Result<void> override;
-    [[nodiscard]] auto AbortRenderFrame(render::RenderFrameAbortReason reason)
+    [[nodiscard]] auto AbortFrame(render::FrameAbortReason reason)
         -> Result<void> override;
-    [[nodiscard]] auto AbortPreparedFrame(render::RenderFrameAbortReason reason)
+    [[nodiscard]] auto AbortPreparedFrame(render::FrameAbortReason reason)
         -> Result<void> override;
     [[nodiscard]] auto NotifySubmittedFrameDeviceLost(std::string_view message)
         -> Result<void> override;
-    [[nodiscard]] auto PrepareRenderFrameSubmission() -> Result<void> override;
-    [[nodiscard]] auto ConfirmRenderFrameGpuSubmission() -> Result<void> override;
-    [[nodiscard]] auto PresentRenderFrame() -> Result<void> override;
-    [[nodiscard]] auto RetireRenderFrame() -> Result<void> override;
-    [[nodiscard]] auto CurrentRenderFrameSlot() const -> Result<std::uint32_t> override;
+    [[nodiscard]] auto PrepareFrameSubmission() -> Result<void> override;
+    [[nodiscard]] auto ConfirmFrameGpuSubmission() -> Result<void> override;
+    [[nodiscard]] auto PresentFrame() -> Result<void> override;
+    [[nodiscard]] auto RetireFrame() -> Result<void> override;
+    [[nodiscard]] auto CurrentFrameSlot() const -> Result<std::uint32_t> override;
 
     // IFrameRetirementSubscriber
-    void OnFrameSlotRetired(render::RenderFrameSlot slot,
-                            render::RenderFrameSerial serial) override;
-    void OnFrameSlotCanceled(render::RenderFrameSlot slot,
-                             render::RenderFrameSerial serial) override;
+    void OnFrameSlotRetired(render::FrameSlot slot,
+                            render::FrameSerial serial) override;
+    void OnFrameSlotCanceled(render::FrameSlot slot,
+                             render::FrameSerial serial) override;
 
   private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
 
-[[nodiscard]] auto MultiWindowLabModeName(MultiWindowLabMode mode) noexcept -> const char*;
+[[nodiscard]] auto MultiWindowLabModeName(Mode mode) noexcept -> const char*;
 [[nodiscard]] auto
-MultiWindowLabFailureInjectionName(MultiWindowLabFailureInjection injection) noexcept -> const
+MultiWindowLabFailureInjectionName(FailureInjection injection) noexcept -> const
     char*;
 
 } // namespace duct::multi_window_lab

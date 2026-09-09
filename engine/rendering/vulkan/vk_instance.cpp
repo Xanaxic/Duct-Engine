@@ -14,7 +14,7 @@ namespace duct::rhi::vulkan {
 // ── VulkanInstance::Impl ─────────────────────────────────────────
 
 struct VulkanInstance::Impl {
-    std::shared_ptr<detail::RhiValidationDiagnosticsCollector> validationDiagnostics_;
+    std::shared_ptr<detail::ValidationDiagnosticsCollector> validationDiagnostics_;
     std::unique_ptr<VulkanDebugMessenger> debugMessenger_;
 };
 
@@ -108,10 +108,10 @@ static auto CheckInstanceExtensionSupport(std::string_view extensionName) -> Res
 
 // ── VulkanInstance::Create ───────────────────────────────────────
 
-auto VulkanInstance::Create(const char* appName, RHIValidationPolicy validationPolicy,
+auto VulkanInstance::Create(const char* appName, ValidationPolicy validationPolicy,
                             bool enableDebugLabels, const std::vector<const char*>& extraExtensions)
     -> Result<VulkanInstance> {
-    auto diagnostics = std::make_shared<detail::RhiValidationDiagnosticsCollector>(
+    auto diagnostics = std::make_shared<detail::ValidationDiagnosticsCollector>(
         Backend::Vulkan, validationPolicy);
 
     // ── Application info ─────────────────────────────────────────
@@ -126,7 +126,7 @@ auto VulkanInstance::Create(const char* appName, RHIValidationPolicy validationP
     // ── Layers ───────────────────────────────────────────────────
     std::vector<const char*> layers;
     bool validationLayerAvailable = false;
-    if (validationPolicy != RHIValidationPolicy::Disabled) {
+    if (validationPolicy != ValidationPolicy::Disabled) {
         auto validationLayerSupport = CheckValidationLayerSupport();
         if (validationLayerSupport.IsErr()) {
             return Result<VulkanInstance>::Err(std::move(validationLayerSupport).TakeError());
@@ -135,7 +135,7 @@ auto VulkanInstance::Create(const char* appName, RHIValidationPolicy validationP
     }
 
     bool debugUtilsAvailable = false;
-    if (validationPolicy != RHIValidationPolicy::Disabled || enableDebugLabels) {
+    if (validationPolicy != ValidationPolicy::Disabled || enableDebugLabels) {
         auto debugUtilsSupport = CheckInstanceExtensionSupport(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
         if (debugUtilsSupport.IsErr()) {
             return Result<VulkanInstance>::Err(std::move(debugUtilsSupport).TakeError());
@@ -155,10 +155,10 @@ auto VulkanInstance::Create(const char* appName, RHIValidationPolicy validationP
     if (activation.validationLayer) {
         layers.push_back("VK_LAYER_KHRONOS_validation");
         DUCT_LOG_INFO(log::Category{"Vulkan"}, "Validation layers enabled");
-    } else if (validationPolicy == RHIValidationPolicy::Optional) {
+    } else if (validationPolicy == ValidationPolicy::Optional) {
         DUCT_LOG_WARN(log::Category{"Vulkan"}, "Validation layers requested but not available");
     }
-    if (validationPolicy == RHIValidationPolicy::Optional && !activation.debugUtils) {
+    if (validationPolicy == ValidationPolicy::Optional && !activation.debugUtils) {
         DUCT_LOG_WARN(log::Category{"Vulkan"},
                       "Vulkan validation debug utils and persistent messenger requested but not "
                       "available");
@@ -228,10 +228,10 @@ auto VulkanInstance::Create(const char* appName, RHIValidationPolicy validationP
     auto impl = std::make_unique<Impl>();
     impl->validationDiagnostics_ = diagnostics;
     if (activation.validationLayer) {
-        diagnostics->SetFacilityActive(RhiValidationFacility::VulkanValidationLayer);
+        diagnostics->SetFacilityActive(ValidationFacility::VulkanValidationLayer);
     }
     if (hasDebugExt) {
-        diagnostics->SetFacilityActive(RhiValidationFacility::VulkanDebugUtils);
+        diagnostics->SetFacilityActive(ValidationFacility::VulkanDebugUtils);
     }
     if (activation.persistentMessenger) {
         auto debugMessenger =
@@ -244,8 +244,8 @@ auto VulkanInstance::Create(const char* appName, RHIValidationPolicy validationP
                                          diagnostics);
         if (debugMessenger.IsOk()) {
             impl->debugMessenger_ = std::move(debugMessenger).Unwrap();
-            diagnostics->SetFacilityActive(RhiValidationFacility::VulkanDebugMessenger);
-        } else if (validationPolicy == RHIValidationPolicy::Required) {
+            diagnostics->SetFacilityActive(ValidationFacility::VulkanDebugMessenger);
+        } else if (validationPolicy == ValidationPolicy::Required) {
             Error error = std::move(debugMessenger).TakeError();
             vkDestroyInstance(instance, nullptr);
             diagnostics->Finalize();
@@ -261,8 +261,8 @@ auto VulkanInstance::Create(const char* appName, RHIValidationPolicy validationP
     return Result<VulkanInstance>::Ok(VulkanInstance(instance, std::move(impl)));
 }
 
-auto VulkanInstance::GetValidationDiagnostics() const noexcept -> RhiValidationDiagnosticsHandle {
-    return impl_ ? impl_->validationDiagnostics_ : RhiValidationDiagnosticsHandle{};
+auto VulkanInstance::GetValidationDiagnostics() const noexcept -> ValidationDiagnosticsHandle {
+    return impl_ ? impl_->validationDiagnostics_ : ValidationDiagnosticsHandle{};
 }
 
 } // namespace duct::rhi::vulkan

@@ -8,7 +8,7 @@
 
 namespace duct::dgui::detail {
 
-auto ResolveNativeFont(ui_theme::UiFontHandle handle, std::string_view owner) -> Result<ImFont*> {
+auto ResolveNativeFont(ui_theme::FontHandle handle, std::string_view owner) -> Result<ImFont*> {
     if (!handle.IsValid()) {
         return Result<ImFont*>::Err(ErrorCode::InvalidData,
                                     std::string(owner) + ": font handle is invalid",
@@ -20,7 +20,7 @@ auto ResolveNativeFont(ui_theme::UiFontHandle handle, std::string_view owner) ->
                                     duct::ErrorSubsystem::Editor);
     }
 
-    const std::string expectedKey = ui_theme::UiFontHandleKey(handle);
+    const std::string expectedKey = ui_theme::FontHandleKey(handle);
     const ImFontAtlas* atlas = ImGui::GetIO().Fonts;
     for (int index = 0; index < atlas->Fonts.Size; ++index) {
         ImFont* font = atlas->Fonts[index];

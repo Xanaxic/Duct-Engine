@@ -83,7 +83,7 @@ TEST(EditorSceneViewportContract, LayoutAndTransportChromeOccupyPointer) {
     auto model = ValidModel();
     model.layoutControlEnabled = false;
     model.transportControlsEnabled = false;
-    const auto scale = duct::test::MakeUiLayoutScale();
+    const auto scale = duct::test::MakeLayoutScale();
 
     EXPECT_TRUE(SceneViewportChromeContainsPointer(
         layout, model, scale,
@@ -103,7 +103,7 @@ TEST(EditorSceneViewportContract, QuadCellChromeFollowsLayoutControl) {
     auto model = ValidModel();
     model.layoutMode = SceneViewportLayoutMode::Quad;
     model.layoutControlEnabled = false;
-    const auto scale = duct::test::MakeUiLayoutScale();
+    const auto scale = duct::test::MakeLayoutScale();
     const duct::dgui::Vec2 cellCenter{
         .x = (layout.cells[0].min.x + layout.cells[0].max.x) * 0.5F,
         .y = (layout.cells[0].min.y + layout.cells[0].max.y) * 0.5F,

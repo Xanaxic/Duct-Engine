@@ -95,7 +95,7 @@ TEST(CreateMeshEntityCommand, RepeatedCreateUsesUniqueIdsAndOfficialBoxAssets) {
                            duct::scene_renderer::kEditorBoxMaterialAssetId);
     }
     EXPECT_EQ(ids.size(), static_cast<std::size_t>(kCount));
-    EXPECT_EQ(sceneWorld.GetSceneEntityCount(), static_cast<std::size_t>(kCount));
+    EXPECT_EQ(sceneWorld.EntityCount(), static_cast<std::size_t>(kCount));
 }
 
 TEST(CreateMeshEntityCommand, MissingParentRollsBackHalfBuiltEntity) {
@@ -112,7 +112,7 @@ TEST(CreateMeshEntityCommand, MissingParentRollsBackHalfBuiltEntity) {
     auto result = stack.Execute(std::move(created).Unwrap(), context);
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::EntityNotFound);
-    EXPECT_EQ(sceneWorld.GetSceneEntityCount(), 0U);
+    EXPECT_EQ(sceneWorld.EntityCount(), 0U);
     EXPECT_FALSE(sceneWorld.FindBySceneId(entityId).has_value());
     EXPECT_FALSE(stack.CanUndo());
 }
@@ -136,7 +136,7 @@ TEST(CreateMeshEntityCommand, UndoRedoRoundTripPreservesIdentity) {
     for (int index = 0; index < kCount; ++index) {
         ASSERT_TRUE(stack.Undo(context).IsOk());
     }
-    EXPECT_EQ(sceneWorld.GetSceneEntityCount(), 0U);
+    EXPECT_EQ(sceneWorld.EntityCount(), 0U);
 
     for (int index = 0; index < kCount; ++index) {
         ASSERT_TRUE(stack.Redo(context).IsOk());
@@ -144,7 +144,7 @@ TEST(CreateMeshEntityCommand, UndoRedoRoundTripPreservesIdentity) {
                            duct::scene_renderer::kEditorBoxMeshAssetId,
                            duct::scene_renderer::kEditorBoxMaterialAssetId);
     }
-    EXPECT_EQ(sceneWorld.GetSceneEntityCount(), static_cast<std::size_t>(kCount));
+    EXPECT_EQ(sceneWorld.EntityCount(), static_cast<std::size_t>(kCount));
 }
 
 TEST(CreateMeshEntityCommand, NewCreateAfterUndoTruncatesRedoBranch) {
@@ -180,7 +180,7 @@ TEST(CreateMeshEntityCommand, NewCreateAfterUndoTruncatesRedoBranch) {
 TEST(CreateMeshEntityCommand, SerializerRoundTripPreservesBoxAssetIds) {
     auto reflection = duct::editor_framework::ReflectionContext::Create();
     ASSERT_TRUE(reflection.IsOk()) << reflection.GetError().Message();
-    duct::scene::SceneSerializer serializer(reflection.Unwrap().Types());
+    duct::scene::Serializer serializer(reflection.Unwrap().Types());
 
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};

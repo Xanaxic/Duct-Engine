@@ -40,7 +40,7 @@ standards:
 
 - `SceneCommandContext`：`ICommandContext` 的 Scene 文档实现，持有 `SceneWorld&` 借用引用，
   `DocumentType()` 返回 `DocumentType::Scene`，`World()` 访问器供 scene 命令解析实体。
-- `SceneDocument`：借用 `SceneWorld`、`SceneSerializer` 与当前 edit context 的
+- `SceneDocument`：借用 `SceneWorld`、`Serializer` 与当前 edit context 的
   `CommandStack`；保存成功后标记 save point，`IsDirty()` 由命令游标与 initial-save
   状态共同决定。
 - `CreateEntityCommand`：构造时分配稳定 `SceneEntityId`，首次 Apply 与 Redo 都通过
@@ -62,11 +62,11 @@ standards:
 - `SetTransformCommand`：同样以 `SceneEntityId` 寻址，通过 `SceneWorld::SetTransform`
   写回并进入统一 transform dirty queue。
 - `DeleteEntityCommand`：只保存 root `SceneEntityId` 与 move-only
-  `SceneSubtreeSnapshot`。`Create` 在同一 SceneWorld 上完成捕获，`Apply` 销毁，`Revert` 恢复，
+  `SubtreeSnapshot`。`Create` 在同一 SceneWorld 上完成捕获，`Apply` 销毁，`Revert` 恢复，
   `Redo` 通过持久 ID 再次销毁；未登记组件或任一 SceneWorld 预检失败时不产生命令或不增加历史。
 
 递归删除的组件枚举、快照、恢复和层级事务由 ECS/SceneWorld 所有，documents 不维护固定组件
-白名单，也不复制 `SceneSerializer` 文件格式。`SceneSerializer` 仍只负责 scene 文件的
+白名单，也不复制 `Serializer` 文件格式。`Serializer` 仍只负责 scene 文件的
 load/save；`DeleteEntityCommand` 的 undo/redo 不经过 serializer。
 
 ## 设计决策

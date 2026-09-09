@@ -25,7 +25,7 @@ struct ScrollbarDesc {
     float contentHeight = 0.0F;
     float offset = 0.0F;
     float dragDeltaY = 0.0F;
-    ui_runtime::UiLayoutScale scale;
+    ui_runtime::LayoutScale scale;
     bool interactionEnabled = true;
 };
 

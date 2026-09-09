@@ -20,16 +20,16 @@ using duct::startup_presentation::DipRect;
 using duct::startup_presentation::DipTypography;
 using duct::startup_presentation::PixelSize;
 using duct::startup_presentation::RgbaColor;
-using duct::startup_presentation::StartupImageVariant;
-using duct::startup_presentation::StartupSplashSnapshot;
-using duct::startup_presentation::StartupSplashSpec;
-using duct::startup_presentation::StartupTextAlignment;
-using duct::startup_presentation::StartupWindowPlacement;
+using duct::startup_presentation::ImageVariant;
+using duct::startup_presentation::SplashSnapshot;
+using duct::startup_presentation::SplashSpec;
+using duct::startup_presentation::TextAlignment;
+using duct::startup_presentation::SplashPlacement;
 using duct::startup_presentation::detail::LatestStartupSnapshotMailbox;
 using duct::startup_presentation::detail::StartupWindowTerminalKind;
 using duct::startup_presentation::detail::StartupWindowTerminalMailbox;
-using duct::startup_presentation::detail::ValidateStartupSplashSnapshot;
-using duct::startup_presentation::detail::ValidateStartupSplashSpec;
+using duct::startup_presentation::detail::ValidateSplashSnapshot;
+using duct::startup_presentation::detail::ValidateSplashSpec;
 using duct::startup_presentation::test::FixturePath;
 using duct::startup_presentation::test::MakeSnapshot;
 using duct::startup_presentation::test::MakeValidSpec;
@@ -41,131 +41,131 @@ void ExpectInvalid(const Result<void>& result) {
 
 TEST(StartupWindowModel, ValidatesFrozenVisualSpecAndAllowsAdditionalOrderedDensityTier) {
     auto spec = MakeValidSpec();
-    EXPECT_TRUE(ValidateStartupSplashSpec(spec).IsOk());
+    EXPECT_TRUE(ValidateSplashSpec(spec).IsOk());
 
     spec.assets.backgrounds.insert(spec.assets.backgrounds.begin() + 2,
-                                   StartupImageVariant{
+                                   ImageVariant{
                                        .scalePercent = 300,
                                        .physicalPath = FixturePath("background_3x.png"),
                                        .expectedPixels = PixelSize{.width = 2400, .height = 1350},
                                    });
-    EXPECT_TRUE(ValidateStartupSplashSpec(spec).IsOk());
+    EXPECT_TRUE(ValidateSplashSpec(spec).IsOk());
 }
 
 TEST(StartupWindowModel, RejectsInvalidClientAndSlotGeometry) {
     auto spec = MakeValidSpec();
     spec.layout.preferredClientSize.width = 0.0F;
-    ExpectInvalid(ValidateStartupSplashSpec(spec));
+    ExpectInvalid(ValidateSplashSpec(spec));
 
     spec = MakeValidSpec();
     spec.layout.preferredClientSize.width = 801.0F;
-    ExpectInvalid(ValidateStartupSplashSpec(spec));
+    ExpectInvalid(ValidateSplashSpec(spec));
 
     spec = MakeValidSpec();
     spec.layout.preferredClientSize.height = std::numeric_limits<float>::infinity();
-    ExpectInvalid(ValidateStartupSplashSpec(spec));
+    ExpectInvalid(ValidateSplashSpec(spec));
 
     spec = MakeValidSpec();
     spec.layout.status.width = 0.0F;
-    ExpectInvalid(ValidateStartupSplashSpec(spec));
+    ExpectInvalid(ValidateSplashSpec(spec));
 
     spec = MakeValidSpec();
     spec.layout.version.x = 700.0F;
     spec.layout.version.width = 120.0F;
-    ExpectInvalid(ValidateStartupSplashSpec(spec));
+    ExpectInvalid(ValidateSplashSpec(spec));
 
     spec = MakeValidSpec();
     spec.layout.version = spec.layout.progress;
-    ExpectInvalid(ValidateStartupSplashSpec(spec));
+    ExpectInvalid(ValidateSplashSpec(spec));
 }
 
 TEST(StartupWindowModel, RejectsIncompleteOrIncoherentBackgroundCatalog) {
     auto spec = MakeValidSpec();
     spec.assets.backgrounds.clear();
-    ExpectInvalid(ValidateStartupSplashSpec(spec));
+    ExpectInvalid(ValidateSplashSpec(spec));
 
     spec = MakeValidSpec();
     spec.assets.backgrounds.erase(spec.assets.backgrounds.begin() + 1);
-    ExpectInvalid(ValidateStartupSplashSpec(spec));
+    ExpectInvalid(ValidateSplashSpec(spec));
 
     spec = MakeValidSpec();
     std::swap(spec.assets.backgrounds[0], spec.assets.backgrounds[1]);
-    ExpectInvalid(ValidateStartupSplashSpec(spec));
+    ExpectInvalid(ValidateSplashSpec(spec));
 
     spec = MakeValidSpec();
     spec.assets.backgrounds[1].scalePercent = 100;
-    ExpectInvalid(ValidateStartupSplashSpec(spec));
+    ExpectInvalid(ValidateSplashSpec(spec));
 
     spec = MakeValidSpec();
     spec.assets.backgrounds[0].physicalPath = "relative/background.png";
-    ExpectInvalid(ValidateStartupSplashSpec(spec));
+    ExpectInvalid(ValidateSplashSpec(spec));
 
     spec = MakeValidSpec();
     ++spec.assets.backgrounds[2].expectedPixels.width;
-    ExpectInvalid(ValidateStartupSplashSpec(spec));
+    ExpectInvalid(ValidateSplashSpec(spec));
 }
 
 TEST(StartupWindowModel, RejectsInvalidStylePlacementAndRevealDelay) {
     auto spec = MakeValidSpec();
     spec.style.monoFont = "relative/font.ttf";
-    ExpectInvalid(ValidateStartupSplashSpec(spec));
+    ExpectInvalid(ValidateSplashSpec(spec));
 
     spec = MakeValidSpec();
     spec.style.textPrimary.red = 1.01F;
-    ExpectInvalid(ValidateStartupSplashSpec(spec));
+    ExpectInvalid(ValidateSplashSpec(spec));
 
     spec = MakeValidSpec();
     spec.style.progressFill.alpha = std::numeric_limits<float>::quiet_NaN();
-    ExpectInvalid(ValidateStartupSplashSpec(spec));
+    ExpectInvalid(ValidateSplashSpec(spec));
 
     spec = MakeValidSpec();
     spec.style.subjectTypography.minimumFontSize = 23.0F;
-    ExpectInvalid(ValidateStartupSplashSpec(spec));
+    ExpectInvalid(ValidateSplashSpec(spec));
 
     spec = MakeValidSpec();
-    spec.style.versionTypography.alignment = static_cast<StartupTextAlignment>(255);
-    ExpectInvalid(ValidateStartupSplashSpec(spec));
+    spec.style.versionTypography.alignment = static_cast<TextAlignment>(255);
+    ExpectInvalid(ValidateSplashSpec(spec));
 
     spec = MakeValidSpec();
-    spec.placement = static_cast<StartupWindowPlacement>(255);
-    ExpectInvalid(ValidateStartupSplashSpec(spec));
+    spec.placement = static_cast<SplashPlacement>(255);
+    ExpectInvalid(ValidateSplashSpec(spec));
 
     spec = MakeValidSpec();
     spec.revealDelay = std::chrono::milliseconds{-1};
-    ExpectInvalid(ValidateStartupSplashSpec(spec));
+    ExpectInvalid(ValidateSplashSpec(spec));
 }
 
 TEST(StartupWindowModel, ValidatesOwnedSingleLineUtf8AndBoundedProgress) {
     auto snapshot = MakeSnapshot();
-    EXPECT_TRUE(ValidateStartupSplashSnapshot(snapshot).IsOk());
+    EXPECT_TRUE(ValidateSplashSnapshot(snapshot).IsOk());
 
     const std::string invalidUtf8{"\xF0\x28\x8C\x28", 4};
     const std::array textFields = {
-        &StartupSplashSnapshot::brand,   &StartupSplashSnapshot::action,
-        &StartupSplashSnapshot::subject, &StartupSplashSnapshot::status,
-        &StartupSplashSnapshot::version,
+        &SplashSnapshot::brand,   &SplashSnapshot::action,
+        &SplashSnapshot::subject, &SplashSnapshot::status,
+        &SplashSnapshot::version,
     };
     for (const auto field : textFields) {
         snapshot = MakeSnapshot();
         snapshot.*field = invalidUtf8;
-        ExpectInvalid(ValidateStartupSplashSnapshot(snapshot));
+        ExpectInvalid(ValidateSplashSnapshot(snapshot));
     }
 
     snapshot = MakeSnapshot();
     snapshot.status = "Loading\nnext line";
-    ExpectInvalid(ValidateStartupSplashSnapshot(snapshot));
+    ExpectInvalid(ValidateSplashSnapshot(snapshot));
 
     snapshot = MakeSnapshot();
     snapshot.progressDenominator = 0;
-    ExpectInvalid(ValidateStartupSplashSnapshot(snapshot));
+    ExpectInvalid(ValidateSplashSnapshot(snapshot));
 
     snapshot = MakeSnapshot();
     snapshot.progressNumerator = 11;
-    ExpectInvalid(ValidateStartupSplashSnapshot(snapshot));
+    ExpectInvalid(ValidateSplashSnapshot(snapshot));
 
     snapshot = MakeSnapshot();
     snapshot.progressNumerator = 1;
-    ExpectInvalid(ValidateStartupSplashSnapshot(snapshot));
+    ExpectInvalid(ValidateSplashSnapshot(snapshot));
 }
 
 TEST(StartupWindowMailbox, BootstrapSequenceZeroIsValidAndTakeConsumesTheSlot) {
@@ -255,7 +255,7 @@ TEST(StartupWindowMailbox, TransfersOwnedSnapshotAcrossProducerAndConsumerThread
     ASSERT_TRUE(publishResult.has_value());
     ASSERT_TRUE(publishResult->IsOk());
 
-    std::optional<StartupSplashSnapshot> consumed;
+    std::optional<SplashSnapshot> consumed;
     std::thread consumer([&mailbox, &consumed] { consumed = mailbox.TakeLatest(); });
     consumer.join();
     ASSERT_TRUE(consumed.has_value());

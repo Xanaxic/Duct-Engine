@@ -15,8 +15,8 @@
 namespace duct::editor {
 namespace {
 
-[[nodiscard]] auto MakeHelmetCatalog() -> asset_database::ProjectAssetCatalog {
-    asset_database::ProjectAssetCatalog source;
+[[nodiscard]] auto MakeHelmetCatalog() -> asset_database::Catalog {
+    asset_database::Catalog source;
     source.projectRoot = "C:/duct/project";
     source.contentRoot = "C:/duct/project/Content";
     source.folders = {"", "Scenes"};
@@ -58,7 +58,7 @@ namespace {
         .artifact =
             asset_database::AssetDatabaseEntry{.assetId = textureId,
                                                .sourcePath = "Content/Scenes/DamagedHelmet.glb",
-                                               .kind = resource::ManifestAssetKind::AlbedoTexture,
+                                               .kind = resource::ManifestAssetKind::BaseColorTexture,
                                                .subassetKey = "albedo:0"},
     });
     source.assets.push_back({
@@ -155,7 +155,7 @@ TEST(EditorAssetBrowserProjector, RegisteredNativeSceneStatusIsBlank) {
     auto source = MakeHelmetCatalog();
     const auto sceneId = core::GenerateAssetIdV4();
     auto scene = std::ranges::find(source.assets, "Content/Scenes/Main.ductscene",
-                                   &asset_database::ProjectAssetRecord::sourcePath);
+                                   &asset_database::CatalogRecord::sourcePath);
     ASSERT_NE(scene, source.assets.end());
     scene->assetId = sceneId;
     scene->identity = asset_database::AssetIdentityState::Valid;
@@ -289,7 +289,7 @@ TEST(EditorAssetBrowserProjector, TrashedRowsLeaveLiveFoldersAndFillTrashView) {
 }
 
 TEST(EditorAssetBrowserProjector, SameLocatorDifferentIdentitiesKeepIndependentChildren) {
-    asset_database::ProjectAssetCatalog source;
+    asset_database::Catalog source;
     source.projectRoot = "C:/duct/project";
     source.contentRoot = "C:/duct/project/Content";
     source.folders = {""};

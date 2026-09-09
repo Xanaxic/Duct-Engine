@@ -163,7 +163,7 @@ auto VulkanDevice::AbortPresentationBatch(PresentationBatch&& batch) -> Result<v
     return Result<void>::Ok();
 }
 
-auto VulkanDevice::SubmitAndPresent(PresentationBatch&& batch, RHICommandList& cmdList)
+auto VulkanDevice::SubmitAndPresent(PresentationBatch&& batch, CommandList& cmdList)
     -> Result<SubmitPresentationBatchOutcome> {
     if (!impl_ || impl_->device_ == VK_NULL_HANDLE || impl_->presentationOwner_ == nullptr) {
         return Result<SubmitPresentationBatchOutcome>::Err(
@@ -261,7 +261,7 @@ auto VulkanDevice::SubmitAndPresent(PresentationBatch&& batch, RHICommandList& c
                                     Error cause) -> Result<SubmitPresentationBatchOutcome> {
         impl_->RecordDeviceLost(message);
         impl_->presentationOwner_->ClearActiveBatch();
-        return Result<SubmitPresentationBatchOutcome>::Ok(RhiUntrackableSubmission(
+        return Result<SubmitPresentationBatchOutcome>::Ok(UntrackableSubmission(
             Error(ErrorCode::DeviceLost, std::move(message), ErrorSubsystem::Rendering)
                 .WithRelated(std::move(cause))));
     };
@@ -302,7 +302,7 @@ auto VulkanDevice::ReleasePresentationTarget(PresentationTargetHandle target)
     return impl_->presentationOwner_->ReleaseTarget(target);
 }
 
-auto VulkanDevice::ServicePresentationTargetRetirements(PresentationRetirementServiceMode mode)
+auto VulkanDevice::ServicePresentationRetirements(PresentationRetirementServiceMode mode)
     -> Result<PresentationRetirementServiceResult> {
     if (!impl_ || impl_->presentationOwner_ == nullptr) {
         return Result<PresentationRetirementServiceResult>::Err(ErrorCode::NotInitialized,

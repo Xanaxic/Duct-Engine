@@ -7,25 +7,25 @@
 
 namespace {
 
-class FontResolver final : public duct::ui_theme::IUiFontResolver {
+class FontResolver final : public duct::ui_theme::IFontResolver {
   public:
-    auto ResolveFont(const duct::ui_theme::UiFontSpec& spec)
-        -> duct::Result<duct::ui_theme::UiFontBinding> override {
+    auto ResolveFont(const duct::ui_theme::FontSpec& spec)
+        -> duct::Result<duct::ui_theme::FontBinding> override {
         if (spec.family.empty() || spec.style.empty() || spec.sizePx <= 0.0F) {
-            return duct::Result<duct::ui_theme::UiFontBinding>::Err(
+            return duct::Result<duct::ui_theme::FontBinding>::Err(
                 duct::ErrorCode::InvalidData, "FontResolver: invalid font spec",
                 duct::ErrorSubsystem::Editor);
         }
-        return duct::Result<duct::ui_theme::UiFontBinding>::Ok(duct::ui_theme::UiFontBinding{
-            .handle = duct::ui_theme::UiFontHandle{.slot = 1, .generation = 1},
+        return duct::Result<duct::ui_theme::FontBinding>::Ok(duct::ui_theme::FontBinding{
+            .handle = duct::ui_theme::FontHandle{.slot = 1, .generation = 1},
             .sizePx = spec.sizePx});
     }
 };
 
-[[nodiscard]] auto ApplyEditorGraphite(duct::ui_theme::UiThemeRuntimeStore& store)
+[[nodiscard]] auto ApplyEditorGraphite(duct::ui_theme::RuntimeStore& store)
     -> duct::Result<void> {
     FontResolver fonts;
-    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
+    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
     if (source.IsErr()) {
         return duct::Result<void>::Err(std::move(source).TakeError());
     }
@@ -39,7 +39,7 @@ class FontResolver final : public duct::ui_theme::IUiFontResolver {
 } // namespace
 
 TEST(ProjectManagerSurfaceStyle, EmptyThemeReturnsErr) {
-    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_theme::RuntimeStore theme;
 
     auto colors = duct::editor::ResolveProjectManagerSurfaceColors(theme);
 
@@ -48,7 +48,7 @@ TEST(ProjectManagerSurfaceStyle, EmptyThemeReturnsErr) {
 }
 
 TEST(ProjectManagerSurfaceStyle, ResolvesEditorGraphiteSemanticColors) {
-    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_theme::RuntimeStore theme;
     auto applied = ApplyEditorGraphite(theme);
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
 
@@ -69,7 +69,7 @@ TEST(ProjectManagerSurfaceStyle, ResolvesEditorGraphiteSemanticColors) {
 }
 
 TEST(ProjectManagerSurfaceRuntime, RejectsEmptyTheme) {
-    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_theme::RuntimeStore theme;
 
     auto resolved = duct::editor::ResolveProjectManagerSurfaceFonts(theme);
 
@@ -78,17 +78,17 @@ TEST(ProjectManagerSurfaceRuntime, RejectsEmptyTheme) {
 }
 
 TEST(ProjectManagerSurfaceRuntime, BorrowsExactThemeRoleBindings) {
-    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_theme::RuntimeStore theme;
     auto applied = ApplyEditorGraphite(theme);
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
 
     auto resolved = duct::editor::ResolveProjectManagerSurfaceFonts(theme);
 
     ASSERT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
-    auto heading = duct::ui_theme::TryFont(theme, duct::ui_theme::UiFontRole::Heading);
-    auto ui = duct::ui_theme::TryFont(theme, duct::ui_theme::UiFontRole::Ui);
-    auto small = duct::ui_theme::TryFont(theme, duct::ui_theme::UiFontRole::Small);
-    auto mono = duct::ui_theme::TryFont(theme, duct::ui_theme::UiFontRole::Mono);
+    auto heading = duct::ui_theme::TryFont(theme, duct::ui_theme::FontRole::Heading);
+    auto ui = duct::ui_theme::TryFont(theme, duct::ui_theme::FontRole::Ui);
+    auto small = duct::ui_theme::TryFont(theme, duct::ui_theme::FontRole::Small);
+    auto mono = duct::ui_theme::TryFont(theme, duct::ui_theme::FontRole::Mono);
     ASSERT_TRUE(heading.IsOk());
     ASSERT_TRUE(ui.IsOk());
     ASSERT_TRUE(small.IsOk());

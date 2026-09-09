@@ -572,7 +572,7 @@ auto VulkanGpuAllocator::AllocateForImage(VkImage image,
     return Allocate(requirements, createInfo);
 }
 
-auto VulkanGpuAllocator::AllocateBackingBlock(const RhiBackingBlockDesc& desc)
+auto VulkanGpuAllocator::AllocateBackingBlock(const BackingBlockDesc& desc)
     -> Result<VulkanGpuAllocation> {
     auto validation = Validate(desc);
     if (validation.IsErr()) {

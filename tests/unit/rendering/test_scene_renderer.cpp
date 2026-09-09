@@ -619,7 +619,7 @@ TEST(SceneRenderer, RegisteredMaterialAndAlbedoProduceDrawMaterialData) {
     EXPECT_TRUE(textureAssetResult.IsOk());
 
     duct::resource::MaterialTextureSlots slots;
-    slots.albedoMap.assetId = textureAssetId;
+    slots.baseColorMap.assetId = textureAssetId;
     duct::resource::MaterialResource material(duct::math::float4{0.25f, 0.5f, 0.75f, 1.0f}, 0.2f,
                                               0.8f, 1.25f, duct::math::float3{0.1f, 0.2f, 0.3f},
                                               slots);
@@ -789,7 +789,7 @@ TEST(SceneRenderer, MissingRequiredTextureFailsExtract) {
     EXPECT_TRUE(textureAssetResult.IsOk());
 
     duct::resource::MaterialTextureSlots slots;
-    slots.albedoMap.assetId = missingTextureAssetId;
+    slots.baseColorMap.assetId = missingTextureAssetId;
     duct::resource::MaterialResource material(duct::math::float4{1.0F, 1.0F, 1.0F, 1.0F}, 0.0F,
                                               0.5F, 1.0F, duct::math::float3{0.0F, 0.0F, 0.0F},
                                               slots);
@@ -911,7 +911,7 @@ TEST(SceneRenderer, SerializedAssetPipelineResourcesProduceDrawMaterialData) {
 
     {
         duct::resource::MaterialTextureSlots slots;
-        slots.albedoMap.assetId = textureAssetId;
+        slots.baseColorMap.assetId = textureAssetId;
         duct::resource::MaterialResource material(duct::math::float4{0.8f, 0.2f, 0.1f, 1.0f}, 0.4f,
                                                   0.6f, 1.5f, duct::math::float3{0.2f, 0.1f, 0.0f},
                                                   slots);

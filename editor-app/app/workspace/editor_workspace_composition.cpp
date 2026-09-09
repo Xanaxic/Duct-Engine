@@ -165,14 +165,14 @@ struct ResolvedPaneTab {
                                        const WorkspaceLogicalRect& contentRect,
                                        SurfaceAvailability availability) -> Result<void> {
     DUCT_TRY_ASSIGN(auto titleFont,
-                    context.dguiContext.ResolveFont(ui_theme::UiFontRole::PanelTitle));
-    DUCT_TRY_ASSIGN(auto bodyFont, context.dguiContext.ResolveFont(ui_theme::UiFontRole::Body));
+                    context.dguiContext.ResolveFont(ui_theme::FontRole::PanelTitle));
+    DUCT_TRY_ASSIGN(auto bodyFont, context.dguiContext.ResolveFont(ui_theme::FontRole::Body));
     DUCT_TRY_ASSIGN(auto background,
-                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::SurfaceInset));
+                    context.dguiContext.ResolveColor(ui_theme::ColorRole::SurfaceInset));
     DUCT_TRY_ASSIGN(auto titleColor,
-                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::TextPrimary));
+                    context.dguiContext.ResolveColor(ui_theme::ColorRole::TextPrimary));
     DUCT_TRY_ASSIGN(auto reasonColor,
-                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::TextSecondary));
+                    context.dguiContext.ResolveColor(ui_theme::ColorRole::TextSecondary));
     return DrawUnavailableSurface(context.canvas, {.rect = ToDguiRect(contentRect),
                                                          .availability = availability,
                                                          .titleFont = titleFont,
@@ -588,9 +588,9 @@ struct ResolvedPaneTab {
 
 [[nodiscard]] auto DrawSplitters(const CompositionContext& context) -> Result<void> {
     DUCT_TRY_ASSIGN(auto hoverColor,
-                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::BorderStrong));
+                    context.dguiContext.ResolveColor(ui_theme::ColorRole::BorderStrong));
     DUCT_TRY_ASSIGN(auto activeColor,
-                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::Accent));
+                    context.dguiContext.ResolveColor(ui_theme::ColorRole::Accent));
     for (const auto& splitter : context.desc.geometry.tree.splitters) {
         DUCT_TRY_ASSIGN(const auto belongs, NodeBelongsToHost(context, splitter.splitNodeId));
         if (!belongs) {
@@ -797,17 +797,17 @@ struct ResolvedPaneTab {
     const float inset = kDockTargetInnerInset * scale;
     const float border = 1.0F * scale;
     DUCT_TRY_ASSIGN(const auto raised,
-                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::SurfaceRaised));
+                    context.dguiContext.ResolveColor(ui_theme::ColorRole::SurfaceRaised));
     DUCT_TRY_ASSIGN(const auto idleBorder,
-                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::Border));
+                    context.dguiContext.ResolveColor(ui_theme::ColorRole::Border));
     DUCT_TRY_ASSIGN(const auto accent,
-                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::Accent));
+                    context.dguiContext.ResolveColor(ui_theme::ColorRole::Accent));
     DUCT_TRY_ASSIGN(const auto primary,
-                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::TextPrimary));
+                    context.dguiContext.ResolveColor(ui_theme::ColorRole::TextPrimary));
     DUCT_TRY_ASSIGN(const auto secondary,
-                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::TextSecondary));
+                    context.dguiContext.ResolveColor(ui_theme::ColorRole::TextSecondary));
     DUCT_TRY_ASSIGN(const auto disabled,
-                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::TextDisabled));
+                    context.dguiContext.ResolveColor(ui_theme::ColorRole::TextDisabled));
 
     for (const auto& target : *dockTargets) {
         if (!IsFiniteNonEmptyRect(target.visibleRect)) {
@@ -859,15 +859,15 @@ struct ResolvedPaneTab {
     const float border = 1.0F * scale;
     const float coverageHeight = 5.0F * scale;
     DUCT_TRY_ASSIGN(const auto raised,
-                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::SurfaceRaised));
+                    context.dguiContext.ResolveColor(ui_theme::ColorRole::SurfaceRaised));
     DUCT_TRY_ASSIGN(const auto idleBorder,
-                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::Border));
+                    context.dguiContext.ResolveColor(ui_theme::ColorRole::Border));
     DUCT_TRY_ASSIGN(const auto accent,
-                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::Accent));
+                    context.dguiContext.ResolveColor(ui_theme::ColorRole::Accent));
     DUCT_TRY_ASSIGN(const auto idleGlyph,
-                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::TextSecondary));
+                    context.dguiContext.ResolveColor(ui_theme::ColorRole::TextSecondary));
     DUCT_TRY_ASSIGN(const auto disabled,
-                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::TextDisabled));
+                    context.dguiContext.ResolveColor(ui_theme::ColorRole::TextDisabled));
 
     for (const auto& target : gesture->targets) {
         if (!IsFiniteNonEmptyRect(target.visibleRect)) {
@@ -904,7 +904,7 @@ struct ResolvedPaneTab {
 struct BottomStripControlVisual {
     dgui::Rect rect;
     ui_theme::EditorIconRole icon = ui_theme::EditorIconRole::EditorBottomStripSpan;
-    ui_theme::UiColorRole pressedSurfaceRole = ui_theme::UiColorRole::SurfaceActive;
+    ui_theme::ColorRole pressedSurfaceRole = ui_theme::ColorRole::SurfaceActive;
     bool pressed = false;
 };
 
@@ -916,13 +916,13 @@ struct BottomStripControlVisual {
     }
 
     DUCT_TRY_ASSIGN(const auto raisedHover,
-                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::SurfaceRaisedHover));
+                    context.dguiContext.ResolveColor(ui_theme::ColorRole::SurfaceRaisedHover));
     DUCT_TRY_ASSIGN(const auto pressedSurface,
                     context.dguiContext.ResolveColor(visual.pressedSurfaceRole));
     DUCT_TRY_ASSIGN(const auto idleGlyph,
-                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::TextSecondary));
+                    context.dguiContext.ResolveColor(ui_theme::ColorRole::TextSecondary));
     DUCT_TRY_ASSIGN(const auto pressedGlyph,
-                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::TextPrimary));
+                    context.dguiContext.ResolveColor(ui_theme::ColorRole::TextPrimary));
 
     const float scale = context.desc.uiScale.Value();
     const float rounding = kBottomStripControlRounding * scale;
@@ -963,7 +963,7 @@ struct BottomStripControlVisual {
     DUCT_TRY(DrawBottomStripControl(context, interaction,
                                     {.rect = grip,
                                      .icon = ui_theme::EditorIconRole::EditorBottomStripSpan,
-                                     .pressedSurfaceRole = ui_theme::UiColorRole::Accent,
+                                     .pressedSurfaceRole = ui_theme::ColorRole::Accent,
                                      .pressed = pressed}));
 
     if (interaction.active && context.input.primaryPointerPressed) {
@@ -1009,7 +1009,7 @@ struct BottomStripControlVisual {
     DUCT_TRY(DrawBottomStripControl(context, interaction,
                                     {.rect = control,
                                      .icon = icon,
-                                     .pressedSurfaceRole = ui_theme::UiColorRole::SurfaceActive,
+                                     .pressedSurfaceRole = ui_theme::ColorRole::SurfaceActive,
                                      .pressed = interaction.active}));
     if (interaction.active && context.input.primaryPointerPressed &&
         context.desc.interactionEnabled) {
@@ -1041,7 +1041,7 @@ struct BottomStripControlVisual {
     const float scale = context.desc.uiScale.Value();
     const float border = 1.0F * scale;
     DUCT_TRY_ASSIGN(const auto accent,
-                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::Accent));
+                    context.dguiContext.ResolveColor(ui_theme::ColorRole::Accent));
     const auto fill = dgui::WithAlpha(accent, kDockPreviewFillAlpha);
 
     if (!IsFiniteNonEmptyRect(preview->incomingRect)) {
@@ -1124,7 +1124,7 @@ auto ComposeWorkspaceFrame(const WorkspaceFrameDesc& desc)
     }
     DUCT_TRY_ASSIGN(auto input, dgui::QueryInputState(desc.frame.Context()));
     DUCT_TRY_ASSIGN(auto workspaceBackdrop,
-                    dguiContext.ResolveColor(ui_theme::UiColorRole::SurfaceCanvas));
+                    dguiContext.ResolveColor(ui_theme::ColorRole::SurfaceCanvas));
     DUCT_TRY_ASSIGN(auto canvas, dgui::Canvas::Create(desc.frame));
     DUCT_TRY_ASSIGN(auto foregroundCanvas,
                     dgui::Canvas::Create(desc.frame, dgui::CanvasLayer::Foreground));

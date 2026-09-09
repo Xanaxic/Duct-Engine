@@ -42,7 +42,7 @@ constexpr std::uint8_t kMutedIconAlpha = 96;
 constexpr std::uint8_t kConsoleExecuteBorderAlpha = 84;
 
 struct ResolvedButtonStyle {
-    ui_theme::UiFontBinding font{};
+    ui_theme::FontBinding font{};
     dgui::Color raised = 0;
     dgui::Color raisedHover = 0;
     dgui::Color control = 0;
@@ -232,7 +232,7 @@ struct ChromeColors {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ResolveColor(const dgui::Context& context, ui_theme::UiColorRole role)
+[[nodiscard]] auto ResolveColor(const dgui::Context& context, ui_theme::ColorRole role)
     -> Result<dgui::Color> {
     return context.ResolveColor(role);
 }
@@ -244,28 +244,28 @@ struct ChromeColors {
         DUCT_TRY(detail::ValidateIconRole(context, desc.iconRole, "Button"));
     }
     DUCT_TRY_ASSIGN(auto font, context.ResolveFont(desc.fontRole));
-    DUCT_TRY_ASSIGN(auto raised, ResolveColor(context, ui_theme::UiColorRole::SurfaceRaised));
+    DUCT_TRY_ASSIGN(auto raised, ResolveColor(context, ui_theme::ColorRole::SurfaceRaised));
     DUCT_TRY_ASSIGN(auto raisedHover,
-                    ResolveColor(context, ui_theme::UiColorRole::SurfaceRaisedHover));
-    DUCT_TRY_ASSIGN(auto control, ResolveColor(context, ui_theme::UiColorRole::SurfaceControl));
+                    ResolveColor(context, ui_theme::ColorRole::SurfaceRaisedHover));
+    DUCT_TRY_ASSIGN(auto control, ResolveColor(context, ui_theme::ColorRole::SurfaceControl));
     DUCT_TRY_ASSIGN(auto controlHover,
-                    ResolveColor(context, ui_theme::UiColorRole::SurfaceControlHover));
+                    ResolveColor(context, ui_theme::ColorRole::SurfaceControlHover));
     DUCT_TRY_ASSIGN(auto controlActive,
-                    ResolveColor(context, ui_theme::UiColorRole::SurfaceActive));
-    DUCT_TRY_ASSIGN(auto selected, ResolveColor(context, ui_theme::UiColorRole::SurfaceSelected));
-    DUCT_TRY_ASSIGN(auto popup, ResolveColor(context, ui_theme::UiColorRole::SurfacePopup));
-    DUCT_TRY_ASSIGN(auto border, ResolveColor(context, ui_theme::UiColorRole::Border));
-    DUCT_TRY_ASSIGN(auto borderStrong, ResolveColor(context, ui_theme::UiColorRole::BorderStrong));
-    DUCT_TRY_ASSIGN(auto text, ResolveColor(context, ui_theme::UiColorRole::TextPrimary));
+                    ResolveColor(context, ui_theme::ColorRole::SurfaceActive));
+    DUCT_TRY_ASSIGN(auto selected, ResolveColor(context, ui_theme::ColorRole::SurfaceSelected));
+    DUCT_TRY_ASSIGN(auto popup, ResolveColor(context, ui_theme::ColorRole::SurfacePopup));
+    DUCT_TRY_ASSIGN(auto border, ResolveColor(context, ui_theme::ColorRole::Border));
+    DUCT_TRY_ASSIGN(auto borderStrong, ResolveColor(context, ui_theme::ColorRole::BorderStrong));
+    DUCT_TRY_ASSIGN(auto text, ResolveColor(context, ui_theme::ColorRole::TextPrimary));
     DUCT_TRY_ASSIGN(auto textSecondary,
-                    ResolveColor(context, ui_theme::UiColorRole::TextSecondary));
-    DUCT_TRY_ASSIGN(auto muted, ResolveColor(context, ui_theme::UiColorRole::TextDisabled));
-    DUCT_TRY_ASSIGN(auto textOnAccent, ResolveColor(context, ui_theme::UiColorRole::TextOnAccent));
-    DUCT_TRY_ASSIGN(auto accent, ResolveColor(context, ui_theme::UiColorRole::Accent));
-    DUCT_TRY_ASSIGN(auto accentHover, ResolveColor(context, ui_theme::UiColorRole::AccentHovered));
-    DUCT_TRY_ASSIGN(auto error, ResolveColor(context, ui_theme::UiColorRole::Error));
-    DUCT_TRY_ASSIGN(auto danger, ResolveColor(context, ui_theme::UiColorRole::Danger));
-    DUCT_TRY_ASSIGN(auto dangerHover, ResolveColor(context, ui_theme::UiColorRole::DangerHovered));
+                    ResolveColor(context, ui_theme::ColorRole::TextSecondary));
+    DUCT_TRY_ASSIGN(auto muted, ResolveColor(context, ui_theme::ColorRole::TextDisabled));
+    DUCT_TRY_ASSIGN(auto textOnAccent, ResolveColor(context, ui_theme::ColorRole::TextOnAccent));
+    DUCT_TRY_ASSIGN(auto accent, ResolveColor(context, ui_theme::ColorRole::Accent));
+    DUCT_TRY_ASSIGN(auto accentHover, ResolveColor(context, ui_theme::ColorRole::AccentHovered));
+    DUCT_TRY_ASSIGN(auto error, ResolveColor(context, ui_theme::ColorRole::Error));
+    DUCT_TRY_ASSIGN(auto danger, ResolveColor(context, ui_theme::ColorRole::Danger));
+    DUCT_TRY_ASSIGN(auto dangerHover, ResolveColor(context, ui_theme::ColorRole::DangerHovered));
     return Result<ResolvedButtonStyle>::Ok({
         .font = font,
         .raised = raised,

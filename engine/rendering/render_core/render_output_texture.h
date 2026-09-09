@@ -10,14 +10,14 @@ namespace duct::render {
 
 // Persistent, UI-sampleable output owned by the frame target owner. Generation counts resource
 // replacement only; it is not a successful-draw counter.
-struct RenderOutputTexture {
+struct OutputTexture {
     rhi::TextureHandle texture{};
-    RenderExtent2D extent{};
+    Extent2D extent{};
     rhi::Format format = rhi::Format::Undefined;
     std::uint64_t generation = 0;
 };
 
-[[nodiscard]] inline auto IsValid(const RenderOutputTexture& output) noexcept -> bool {
+[[nodiscard]] inline auto IsValid(const OutputTexture& output) noexcept -> bool {
     return output.texture.IsValid() && output.extent.width > 0 && output.extent.height > 0 &&
            output.format != rhi::Format::Undefined;
 }

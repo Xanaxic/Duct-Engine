@@ -32,7 +32,7 @@
 #include <vector>
 
 namespace duct::rhi {
-class RHIDevice;
+class Device;
 } // namespace duct::rhi
 
 namespace duct::imgui_backend {
@@ -61,11 +61,11 @@ class ImGuiTextureRegistry {
     // single shared bind group layout (one combined image+sampler binding) is
     // created here; the global descriptor pool must accommodate
     // `framesInFlight * maxTextures` sets.
-    [[nodiscard]] auto Initialize(rhi::RHIDevice& device, std::uint32_t framesInFlight,
+    [[nodiscard]] auto Initialize(rhi::Device& device, std::uint32_t framesInFlight,
                                   std::uint32_t maxTextures) -> Result<void>;
 
-    // E7 descriptor budget: font atlas + viewport texture + editor icon atlas.
-    static constexpr std::uint32_t kMaxUiTexturesE7 = 3;
+    // Editor texture budget: font atlas + viewport texture + editor icon atlas.
+    static constexpr std::uint32_t kEditorTextureBudget = 3;
 
     // Register a new texture+sampler pair, returning a stable UiTextureId.
     // Allocates `framesInFlight` bind groups and points all of them at the
@@ -104,7 +104,7 @@ class ImGuiTextureRegistry {
     // last real draw is no longer in flight. Callers never provide a serial.
     [[nodiscard]] auto RequestUnregister(UiTextureHandle id) -> Result<void>;
 
-    // Consume the monotonic frontier published by RenderFrameLifecycle. A
+    // Consume the monotonic frontier published by FrameLifecycle. A
     // zero, duplicate, or regression serial is a lifecycle contract violation
     // and terminates rather than risking premature descriptor reuse.
     void NotifyRenderFrameRetired(std::uint64_t renderFrameSerial) noexcept;
@@ -154,7 +154,7 @@ class ImGuiTextureRegistry {
     void ReleaseEntry(std::uint32_t index) noexcept;
     void CollectRetiredEntries() noexcept;
 
-    rhi::RHIDevice* device_ = nullptr;
+    rhi::Device* device_ = nullptr;
     rhi::BindGroupLayoutHandle layout_{};
     std::uint32_t framesInFlight_ = 0;
     std::uint32_t maxTextures_ = 0; // fixed budget on live + retirement-pending ids.

@@ -11,33 +11,33 @@ namespace duct::ui_theme {
 [[nodiscard]] auto LinearChannelToSrgb8(float linear) noexcept -> std::uint8_t;
 [[nodiscard]] auto MakeLinearColorFromSrgb8(std::uint8_t r, std::uint8_t g, std::uint8_t b,
                                             float a = 1.0F) noexcept -> duct::math::float4;
-[[nodiscard]] auto LinearColorToSrgb8(const duct::math::float4& linear) noexcept -> UiSrgb8Color;
+[[nodiscard]] auto LinearColorToSrgb8(const duct::math::float4& linear) noexcept -> Srgb8Color;
 
-[[nodiscard]] auto MakeEditorGraphiteSource() -> UiThemeSourceTokens;
-[[nodiscard]] auto MakeThemeSource(UiThemeId id) -> Result<UiThemeSourceTokens>;
+[[nodiscard]] auto MakeEditorGraphiteSource() -> SourceTokens;
+[[nodiscard]] auto MakeThemeSource(ThemeId id) -> Result<SourceTokens>;
 
-class IUiFontResolver {
+class IFontResolver {
   public:
-    virtual ~IUiFontResolver() = default;
-    [[nodiscard]] virtual auto ResolveFont(const UiFontSpec& spec) -> Result<UiFontBinding> = 0;
+    virtual ~IFontResolver() = default;
+    [[nodiscard]] virtual auto ResolveFont(const FontSpec& spec) -> Result<FontBinding> = 0;
 };
 
-[[nodiscard]] auto ResolveThemeTokens(const UiThemeSourceTokens& source, IUiFontResolver& fonts,
+[[nodiscard]] auto ResolveThemeTokens(const SourceTokens& source, IFontResolver& fonts,
                                       float userScale, float framebufferScale)
-    -> Result<UiThemeRuntimeTokens>;
+    -> Result<RuntimeTokens>;
 
-class UiThemeRuntimeStore {
+class RuntimeStore {
   public:
-    UiThemeRuntimeStore() = default;
+    RuntimeStore() = default;
 
-    UiThemeRuntimeStore(const UiThemeRuntimeStore&) = delete;
-    auto operator=(const UiThemeRuntimeStore&) -> UiThemeRuntimeStore& = delete;
-    UiThemeRuntimeStore(UiThemeRuntimeStore&&) = delete;
-    auto operator=(UiThemeRuntimeStore&&) -> UiThemeRuntimeStore& = delete;
+    RuntimeStore(const RuntimeStore&) = delete;
+    auto operator=(const RuntimeStore&) -> RuntimeStore& = delete;
+    RuntimeStore(RuntimeStore&&) = delete;
+    auto operator=(RuntimeStore&&) -> RuntimeStore& = delete;
 
-    [[nodiscard]] auto Apply(const UiThemeRuntimeTokens& tokens) -> Result<void>;
+    [[nodiscard]] auto Apply(const RuntimeTokens& tokens) -> Result<void>;
     void Reset() noexcept;
-    [[nodiscard]] auto Current() const noexcept -> const UiThemeRuntimeTokens*;
+    [[nodiscard]] auto Current() const noexcept -> const RuntimeTokens*;
     // Monotonic process-local revision of successfully applied runtime tokens.
     // Consumers use it only to invalidate derived caches; it is not persisted.
     [[nodiscard]] auto Revision() const noexcept -> std::uint64_t;
@@ -45,13 +45,13 @@ class UiThemeRuntimeStore {
   private:
     bool hasValue_ = false;
     std::uint64_t revision_ = 0;
-    UiThemeRuntimeTokens tokens_{};
+    RuntimeTokens tokens_{};
 };
 
-[[nodiscard]] auto TryColor(const UiThemeRuntimeStore& store, UiColorRole role)
+[[nodiscard]] auto TryColor(const RuntimeStore& store, ColorRole role)
     -> Result<duct::math::float4>;
-[[nodiscard]] auto TryMetric(const UiThemeRuntimeStore& store, UiMetricRole role) -> Result<float>;
-[[nodiscard]] auto TryFont(const UiThemeRuntimeStore& store, UiFontRole role)
-    -> Result<UiFontBinding>;
+[[nodiscard]] auto TryMetric(const RuntimeStore& store, MetricRole role) -> Result<float>;
+[[nodiscard]] auto TryFont(const RuntimeStore& store, FontRole role)
+    -> Result<FontBinding>;
 
 } // namespace duct::ui_theme

@@ -446,7 +446,7 @@ static void TestI3_DuctMaterialValid() {
     ASSERT_TRUE(loadResult.IsOk());
 
     auto material = std::move(loadResult).Unwrap();
-    const auto& albedo = material.GetAlbedoFactor();
+    const auto& albedo = material.GetBaseColorFactor();
     EXPECT_TRUE(albedo.x == factor[0]);
     EXPECT_TRUE(albedo.y == factor[1]);
     EXPECT_TRUE(albedo.z == factor[2]);
@@ -505,7 +505,7 @@ static void TestI3b_FourTextureRolesAndPbrFactorsImported() {
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(matBytes);
     ASSERT_TRUE(materialLoad.IsOk());
     auto material = std::move(materialLoad).Unwrap();
-    EXPECT_TRUE(!material.GetAlbedoMap().assetId.IsNull());
+    EXPECT_TRUE(!material.GetBaseColorMap().assetId.IsNull());
     EXPECT_TRUE(!material.GetNormalMap().assetId.IsNull());
     EXPECT_TRUE(!material.GetMetallicRoughnessMap().assetId.IsNull());
     EXPECT_TRUE(!material.GetEmissiveMap().assetId.IsNull());
@@ -543,8 +543,8 @@ static void TestI4_NoTextureUriProducesNullAlbedo() {
 
     auto material = std::move(loadResult).Unwrap();
     // No albedo texture means AssetId should be null.
-    EXPECT_TRUE(material.GetAlbedoMap().IsNull());
-    EXPECT_TRUE(material.GetAlbedoMap().assetId.IsNull());
+    EXPECT_TRUE(material.GetBaseColorMap().IsNull());
+    EXPECT_TRUE(material.GetBaseColorMap().assetId.IsNull());
 
     RemoveTempDir(tempDir);
 }
@@ -785,7 +785,7 @@ static void TestForcePublishesAnotherGeneration() {
 
     const auto retained = ReadBinaryFile(meshPath);
     EXPECT_EQ(std::string(reinterpret_cast<const char*>(retained.data()), retained.size()), "junk_mesh");
-    auto database = duct::asset_database::LoadOrCreateProjectAssetDatabase(tempDir);
+    auto database = duct::asset_database::LoadOrCreateDatabase(tempDir);
     ASSERT_TRUE(database.IsOk());
     const auto previousPath = meshPath;
     for (const auto& entry : database.Unwrap().GetEntries())
@@ -903,7 +903,7 @@ static void TestI11_UnsupportedTextureUriFailsExplicitly() {
         slot.baseColorFactor = {0.25f, 0.5f, 0.75f, 1.0f};
         importResult.materialSlots.push_back(std::move(slot));
 
-        auto assetDatabaseResult = duct::asset_database::CreateAssetDatabase(tempDir);
+        auto assetDatabaseResult = duct::asset_database::CreateDatabase(tempDir);
         ASSERT_TRUE(assetDatabaseResult.IsOk());
         auto assetDatabase = std::move(assetDatabaseResult).Unwrap();
         const auto sourceHash = duct::core::Sha256(std::span<const std::byte>{});
@@ -958,7 +958,7 @@ static void TestI12_EmbeddedTexturePayloadsProduceRoleSidecars() {
     slot.emissiveFactor = {0.1f, 0.2f, 0.3f};
     importResult.materialSlots.push_back(std::move(slot));
 
-    auto assetDatabaseResult = duct::asset_database::CreateAssetDatabase(tempDir);
+    auto assetDatabaseResult = duct::asset_database::CreateDatabase(tempDir);
     ASSERT_TRUE(assetDatabaseResult.IsOk());
     auto assetDatabase = std::move(assetDatabaseResult).Unwrap();
     const auto sourceHash = duct::core::Sha256(std::span<const std::byte>{});
@@ -976,7 +976,7 @@ static void TestI12_EmbeddedTexturePayloadsProduceRoleSidecars() {
     const duct::asset_importer::SidecarWritePlan* normalPlan = nullptr;
     const duct::asset_importer::SidecarWritePlan* materialPlan = nullptr;
     for (const auto& info : sidecars.assetInfos) {
-        if (info.kind == duct::resource::ManifestAssetKind::AlbedoTexture) {
+        if (info.kind == duct::resource::ManifestAssetKind::BaseColorTexture) {
             albedoId = info.assetId;
         } else if (info.kind == duct::resource::ManifestAssetKind::NormalTexture) {
             normalId = info.assetId;
@@ -1018,7 +1018,7 @@ static void TestI12_EmbeddedTexturePayloadsProduceRoleSidecars() {
             materialPlan->bytes);
     ASSERT_TRUE(materialLoad.IsOk());
     auto material = std::move(materialLoad).Unwrap();
-    EXPECT_TRUE(material.GetAlbedoMap().assetId == albedoId);
+    EXPECT_TRUE(material.GetBaseColorMap().assetId == albedoId);
     EXPECT_TRUE(material.GetNormalMap().assetId == normalId);
     EXPECT_TRUE(material.GetMetallicFactor() == 0.3f);
     EXPECT_TRUE(material.GetRoughnessFactor() == 0.7f);
@@ -1038,7 +1038,7 @@ static void TestI13_EmbeddedTextureArtifactIdentityUsesSourceBytes() {
     WriteMinimalBmp(firstBmpPath, 2, 2, 100, 200, 50);
     WriteMinimalBmp(secondBmpPath, 2, 2, 20, 220, 80);
 
-    auto assetDatabaseResult = duct::asset_database::CreateAssetDatabase(tempDir);
+    auto assetDatabaseResult = duct::asset_database::CreateDatabase(tempDir);
     ASSERT_TRUE(assetDatabaseResult.IsOk());
     auto assetDatabase = std::move(assetDatabaseResult).Unwrap();
     const auto sourceHash = duct::core::Sha256(std::span<const std::byte>{});
@@ -1076,7 +1076,7 @@ static void TestI13_EmbeddedTextureArtifactIdentityUsesSourceBytes() {
 
     auto findAlbedoInfo = [](const duct::asset_importer::SidecarOutputResult& sidecars) {
         for (const auto& info : sidecars.assetInfos) {
-            if (info.kind == duct::resource::ManifestAssetKind::AlbedoTexture) {
+            if (info.kind == duct::resource::ManifestAssetKind::BaseColorTexture) {
                 return info;
             }
         }
@@ -1101,7 +1101,7 @@ static void TestI14_EmbeddedRawTextureArtifactIdentityIncludesShapeMetadata() {
     auto inputPath = tempDir / "test.glb";
     auto meshPath = tempDir / "test.ductmesh";
 
-    auto assetDatabaseResult = duct::asset_database::CreateAssetDatabase(tempDir);
+    auto assetDatabaseResult = duct::asset_database::CreateDatabase(tempDir);
     ASSERT_TRUE(assetDatabaseResult.IsOk());
     auto assetDatabase = std::move(assetDatabaseResult).Unwrap();
     const auto sourceHash = duct::core::Sha256(std::span<const std::byte>{});
@@ -1141,7 +1141,7 @@ static void TestI14_EmbeddedRawTextureArtifactIdentityIncludesShapeMetadata() {
 
     auto findAlbedoInfo = [](const duct::asset_importer::SidecarOutputResult& sidecars) {
         for (const auto& info : sidecars.assetInfos) {
-            if (info.kind == duct::resource::ManifestAssetKind::AlbedoTexture) {
+            if (info.kind == duct::resource::ManifestAssetKind::BaseColorTexture) {
                 return info;
             }
         }

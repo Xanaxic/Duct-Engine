@@ -230,23 +230,23 @@ TEST(GpuMeshUpload, UploadEmptySubmeshesSynthesizesFullRange) {
 }
 
 // ===========================================================================
-// GpuMeshBuffers
+// MeshBuffers
 // ===========================================================================
 
 TEST(GpuMeshUpload, GpuMeshBuffersNonCopyable) {
-    static_assert(!std::is_copy_constructible_v<duct::gpu_upload::GpuMeshBuffers>);
-    static_assert(!std::is_copy_assignable_v<duct::gpu_upload::GpuMeshBuffers>);
+    static_assert(!std::is_copy_constructible_v<duct::gpu_upload::MeshBuffers>);
+    static_assert(!std::is_copy_assignable_v<duct::gpu_upload::MeshBuffers>);
 }
 
 TEST(GpuMeshUpload, GpuMeshBuffersMoveConstructible) {
-    static_assert(std::is_move_constructible_v<duct::gpu_upload::GpuMeshBuffers>);
-    duct::gpu_upload::GpuMeshBuffers src{};
+    static_assert(std::is_move_constructible_v<duct::gpu_upload::MeshBuffers>);
+    duct::gpu_upload::MeshBuffers src{};
     src.vertexBuffer = BufferHandle(5, 1);
     src.indexBuffer = BufferHandle(7, 2);
     src.vertexCount = 100;
     src.indexCount = 300;
     src.subMeshes.push_back({0, 300, 2});
-    duct::gpu_upload::GpuMeshBuffers dst(std::move(src));
+    duct::gpu_upload::MeshBuffers dst(std::move(src));
     EXPECT_TRUE(!src.vertexBuffer.IsValid());
     EXPECT_TRUE(!src.indexBuffer.IsValid());
     EXPECT_TRUE(src.vertexCount == 0);
@@ -258,7 +258,7 @@ TEST(GpuMeshUpload, GpuMeshBuffersMoveConstructible) {
 }
 
 TEST(GpuMeshUpload, GpuMeshBuffersMoveAssignDeleted) {
-    static_assert(!std::is_move_assignable_v<duct::gpu_upload::GpuMeshBuffers>);
+    static_assert(!std::is_move_assignable_v<duct::gpu_upload::MeshBuffers>);
 }
 
 TEST(GpuMeshUpload, DestroyMeshBuffersResets) {
@@ -277,7 +277,7 @@ TEST(GpuMeshUpload, DestroyMeshBuffersResets) {
     ibDesc.memoryUsage = MemoryUsage::GpuOnly;
     auto ib = std::move(runtime.CreateBuffer(ibDesc).Unwrap());
 
-    duct::gpu_upload::GpuMeshBuffers buffers{};
+    duct::gpu_upload::MeshBuffers buffers{};
     buffers.vertexBuffer = vb;
     buffers.indexBuffer = ib;
     buffers.vertexCount = 3;

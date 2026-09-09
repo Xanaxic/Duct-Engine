@@ -29,7 +29,7 @@ struct RowDesc {
     bool alternate = false;
     std::uint8_t alternateFillAlpha = 0;
     std::uint8_t hoverFillAlpha = 255;
-    ui_runtime::UiLayoutScale scale;
+    ui_runtime::LayoutScale scale;
 };
 
 struct RowResult {

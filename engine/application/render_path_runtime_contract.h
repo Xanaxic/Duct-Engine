@@ -26,7 +26,7 @@ struct ManagedPhysicalizedFrameServices {
     std::reference_wrapper<IFramePhysicalizationPath> physicalization;
 };
 
-using RenderFrameServices = std::variant<LabTestFrameServices, ManagedImportedFrameServices,
+using FrameServices = std::variant<LabTestFrameServices, ManagedImportedFrameServices,
                                          ManagedPhysicalizedFrameServices>;
 
 // Move-only creation contract for one application render path and its closed frame-service
@@ -104,18 +104,18 @@ class RenderPathRuntimeContract final {
 
     [[nodiscard]] auto Path() noexcept -> IRenderPath&;
     [[nodiscard]] auto Path() const noexcept -> const IRenderPath&;
-    [[nodiscard]] auto Services() noexcept -> RenderFrameServices&;
-    [[nodiscard]] auto Services() const noexcept -> const RenderFrameServices&;
+    [[nodiscard]] auto Services() noexcept -> FrameServices&;
+    [[nodiscard]] auto Services() const noexcept -> const FrameServices&;
     [[nodiscard]] auto SupplementalPresentation() noexcept -> ISupplementalPresentationPath*;
     [[nodiscard]] auto SupplementalPresentation() const noexcept
         -> const ISupplementalPresentationPath*;
 
   private:
-    RenderPathRuntimeContract(std::unique_ptr<IRenderPath> path, RenderFrameServices services,
+    RenderPathRuntimeContract(std::unique_ptr<IRenderPath> path, FrameServices services,
                               ISupplementalPresentationPath* supplementalPresentation);
 
     std::unique_ptr<IRenderPath> path_;
-    RenderFrameServices services_;
+    FrameServices services_;
     ISupplementalPresentationPath* supplementalPresentation_ = nullptr;
 };
 

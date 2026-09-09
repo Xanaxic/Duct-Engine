@@ -19,7 +19,7 @@ namespace duct::scene {
 
 namespace {
 
-using EntryTable = std::unordered_map<std::uint64_t, SceneComponentPersistenceEntry>;
+using EntryTable = std::unordered_map<std::uint64_t, ComponentPersistenceEntry>;
 
 auto EntryTableInstance() -> EntryTable& {
     static EntryTable table;
@@ -94,11 +94,11 @@ auto ReadPayloadImpl(duct::ecs::World& world, duct::ecs::EntityHandle entity,
     return duct::Result<void>::Ok();
 }
 
-template <typename T> auto MakeEntry() -> SceneComponentPersistenceEntry {
-    return SceneComponentPersistenceEntry{
+template <typename T> auto MakeEntry() -> ComponentPersistenceEntry {
+    return ComponentPersistenceEntry{
         .typeHash = T::StaticTypeHash(),
         .schemaVersion = 0,
-        .persistence = SceneComponentPersistence::Persistable,
+        .persistence = ComponentPersistence::Persistable,
         .has = &HasComponentImpl<T>,
         .writePayload = &WritePayloadImpl<T>,
         .readPayload = &ReadPayloadImpl<T>,
@@ -107,7 +107,7 @@ template <typename T> auto MakeEntry() -> SceneComponentPersistenceEntry {
 
 } // namespace
 
-auto RegisterSceneComponentPersistence(SceneComponentPersistenceEntry entry,
+auto RegisterComponentPersistence(ComponentPersistenceEntry entry,
                                        duct::core::TypeRegistry& registry) -> duct::Result<void> {
     if (entry.typeHash == 0) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
@@ -119,7 +119,7 @@ auto RegisterSceneComponentPersistence(SceneComponentPersistenceEntry entry,
                                        "Scene persistence entry requires a presence predicate",
                                        duct::ErrorSubsystem::Serialization);
     }
-    if (entry.persistence == SceneComponentPersistence::Persistable &&
+    if (entry.persistence == ComponentPersistence::Persistable &&
         (entry.writePayload == nullptr || entry.readPayload == nullptr)) {
         return duct::Result<void>::Err(
             duct::ErrorCode::InvalidData,
@@ -163,22 +163,22 @@ auto RegisterSceneComponentPersistence(SceneComponentPersistenceEntry entry,
     return duct::Result<void>::Ok();
 }
 
-auto RegisterScenePersistenceDefaults(duct::core::TypeRegistry& registry) -> duct::Result<void> {
+auto RegisterPersistenceDefaults(duct::core::TypeRegistry& registry) -> duct::Result<void> {
     serial::ReflectionRegistry refReg(registry);
     DUCT_TRY(Transform::RegisterReflection(refReg));
     DUCT_TRY(MeshRenderer::RegisterReflection(refReg));
     DUCT_TRY(DirectionalLight::RegisterReflection(refReg));
     DUCT_TRY(EnvironmentComponent::RegisterReflection(refReg));
 
-    DUCT_TRY(RegisterSceneComponentPersistence(MakeEntry<Transform>(), registry));
-    DUCT_TRY(RegisterSceneComponentPersistence(MakeEntry<MeshRenderer>(), registry));
-    DUCT_TRY(RegisterSceneComponentPersistence(MakeEntry<DirectionalLight>(), registry));
-    DUCT_TRY(RegisterSceneComponentPersistence(MakeEntry<EnvironmentComponent>(), registry));
+    DUCT_TRY(RegisterComponentPersistence(MakeEntry<Transform>(), registry));
+    DUCT_TRY(RegisterComponentPersistence(MakeEntry<MeshRenderer>(), registry));
+    DUCT_TRY(RegisterComponentPersistence(MakeEntry<DirectionalLight>(), registry));
+    DUCT_TRY(RegisterComponentPersistence(MakeEntry<EnvironmentComponent>(), registry));
     return duct::Result<void>::Ok();
 }
 
-auto FindSceneComponentPersistence(std::uint64_t typeHash)
-    -> std::optional<const SceneComponentPersistenceEntry*> {
+auto FindComponentPersistence(std::uint64_t typeHash)
+    -> std::optional<const ComponentPersistenceEntry*> {
     auto& table = EntryTableInstance();
     auto found = table.find(typeHash);
     if (found == table.end()) {
@@ -187,8 +187,8 @@ auto FindSceneComponentPersistence(std::uint64_t typeHash)
     return &found->second;
 }
 
-void ForEachSceneComponentPersistence(
-    const std::function<void(const SceneComponentPersistenceEntry&)>& callback) {
+void ForEachComponentPersistence(
+    const std::function<void(const ComponentPersistenceEntry&)>& callback) {
     if (callback == nullptr) {
         DUCT_ASSERT(false, "ForEachSceneComponentPersistence callback must not be null");
         return;

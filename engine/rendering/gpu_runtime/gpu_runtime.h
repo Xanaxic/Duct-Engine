@@ -363,7 +363,7 @@ struct GpuAllocationDesc {
     GpuAllocationResourceKind resourceKind = GpuAllocationResourceKind::Unknown;
     GpuAllocationStrategy allocationStrategy = GpuAllocationStrategy::CommittedResource;
     rhi::GpuMemoryBudgetClass budgetClass = rhi::GpuMemoryBudgetClass::Default;
-    rhi::RhiBackingBlockHandle backingBlock{};
+    rhi::BackingBlockHandle backingBlock{};
     std::uint64_t backingOffset = 0;
     const char* debugName = nullptr;
 };
@@ -463,7 +463,7 @@ struct GpuRuntimePressureDiagnostics {
 };
 
 struct GpuRuntimeCreateDesc {
-    rhi::RHIDevice* device = nullptr;
+    rhi::Device* device = nullptr;
     const char* debugName = nullptr;
     DescriptorPoolCapacities descriptorPools{};
     BindlessTableCapacities bindlessTables{};
@@ -484,7 +484,7 @@ class GpuRuntime {
 
     [[nodiscard]] static auto Create(const GpuRuntimeCreateDesc& desc) -> Result<GpuRuntime>;
 
-    [[nodiscard]] auto GetDevice() const noexcept -> rhi::RHIDevice&;
+    [[nodiscard]] auto GetDevice() const noexcept -> rhi::Device&;
     [[nodiscard]] auto DebugName() const noexcept -> const char*;
 
     [[nodiscard]] auto CreateBuffer(const rhi::BufferDesc& desc) -> Result<rhi::BufferHandle>;

@@ -27,12 +27,12 @@ struct Physicalization;
 } // namespace duct::frame_graph
 
 namespace duct::render {
-class RenderFrameLifecycle;
+class FrameLifecycle;
 } // namespace duct::render
 
 namespace duct::render_runtime {
 
-enum class RenderFrameInputState : std::uint8_t {
+enum class FrameInputState : std::uint8_t {
     NoActiveInputs = 0,
     AwaitingInputs,
     Consuming,
@@ -41,16 +41,16 @@ enum class RenderFrameInputState : std::uint8_t {
     Failed,
 };
 
-struct RenderRuntimeCreateDesc {
-    RenderRuntimeContext context{};
+struct CreateDesc {
+    Context context{};
     const shader::ShaderLibrary& shaderLibrary;
-    RenderRuntimeCreateOptions options{};
-    render::RenderPipelineId pipelineId{};
-    const RenderRuntimePipelineRegistry* pipelineRegistry = nullptr;
-    render::RenderCapabilityReport capabilities{};
+    CreateOptions options{};
+    render::PipelineId pipelineId{};
+    const PipelineRegistry* pipelineRegistry = nullptr;
+    render::CapabilityReport capabilities{};
 };
 
-struct RenderRuntimeFrameGraphContext {
+struct FrameGraphContext {
     frame_graph::FrameGraph& frameGraph;
     std::optional<rhi::FrameResourceContext> frameResource{};
     std::span<const rhi::AcquiredPresentationTarget> acquiredPresentationTargets{};
@@ -58,49 +58,49 @@ struct RenderRuntimeFrameGraphContext {
     std::span<const rhi::FailedPresentationTargetAcquire> failedPresentationTargets{};
 };
 
-class RenderRuntimeInstance final {
+class Instance final {
   public:
-    static auto Create(RenderRuntimeCreateDesc desc)
-        -> Result<std::unique_ptr<RenderRuntimeInstance>>;
+    static auto Create(CreateDesc desc)
+        -> Result<std::unique_ptr<Instance>>;
 
-    ~RenderRuntimeInstance();
+    ~Instance();
 
-    RenderRuntimeInstance(const RenderRuntimeInstance&) = delete;
-    auto operator=(const RenderRuntimeInstance&) -> RenderRuntimeInstance& = delete;
+    Instance(const Instance&) = delete;
+    auto operator=(const Instance&) -> Instance& = delete;
 
-    [[nodiscard]] auto PipelineId() const noexcept -> render::RenderPipelineId;
-    [[nodiscard]] auto BeginFrame(const render::RenderFrameSnapshot& snapshot,
+    [[nodiscard]] auto PipelineId() const noexcept -> render::PipelineId;
+    [[nodiscard]] auto BeginFrame(const render::FrameSnapshot& snapshot,
                                   const render::FrameToken& frameToken) -> Result<void>;
-    [[nodiscard]] auto Extract(const render::RenderFrameSnapshot& snapshot,
-                               render::FrameContext& frameContext, RenderViewRequest request)
+    [[nodiscard]] auto Extract(const render::FrameSnapshot& snapshot,
+                               render::FrameContext& frameContext, ViewRequest request)
         -> Result<void>;
-    [[nodiscard]] auto BuildFrameGraph(const render::RenderFrameSnapshot& snapshot,
+    [[nodiscard]] auto BuildFrameGraph(const render::FrameSnapshot& snapshot,
                                        render::FrameContext& frameContext,
-                                       RenderRuntimeFrameGraphContext context) -> Result<void>;
-    [[nodiscard]] auto EndFrame(render::RenderFrameSerial serial, bool submitted) -> Result<void>;
+                                       FrameGraphContext context) -> Result<void>;
+    [[nodiscard]] auto EndFrame(render::FrameSerial serial, bool submitted) -> Result<void>;
     void InvalidateFrameInputs() noexcept;
 
     void OnFramebufferResized(std::uint32_t width, std::uint32_t height);
     void Shutdown();
 
     [[nodiscard]] auto GetPersistentOutput() const noexcept
-        -> std::optional<render::RenderOutputTexture>;
+        -> std::optional<render::OutputTexture>;
     [[nodiscard]] auto GetPublishedSceneColor() const noexcept
-        -> std::optional<render::RenderColorGraphBinding>;
+        -> std::optional<render::ColorGraphBinding>;
     [[nodiscard]] auto GetPublishedSceneDepth() const noexcept
-        -> std::optional<render::RenderDepthGraphBinding>;
+        -> std::optional<render::DepthGraphBinding>;
     [[nodiscard]] auto GetPublishedDisplayColor() const noexcept
-        -> std::optional<render::RenderColorGraphBinding>;
-    [[nodiscard]] auto GetFrameDiagnostics() const noexcept -> RenderRuntimeFrameDiagnostics;
-    [[nodiscard]] auto ReadPublishedFrame(render::RenderFrameSerial serial) const
+        -> std::optional<render::ColorGraphBinding>;
+    [[nodiscard]] auto GetFrameDiagnostics() const noexcept -> FrameDiagnostics;
+    [[nodiscard]] auto ReadPublishedFrame(render::FrameSerial serial) const
         -> Result<std::reference_wrapper<const scene_renderer::RenderSceneFrame>>;
-    [[nodiscard]] auto InputState() const noexcept -> RenderFrameInputState;
+    [[nodiscard]] auto InputState() const noexcept -> FrameInputState;
 
-    [[nodiscard]] auto ConfigureOverlayPasses(render::RenderOverlaySetDesc overlaySet)
+    [[nodiscard]] auto ConfigureOverlayPasses(render::OverlaySetDesc overlaySet)
         -> Result<void>;
     [[nodiscard]] auto ClearOverlayPasses() -> Result<void>;
 
-    [[nodiscard]] auto BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle) -> Result<void>;
+    [[nodiscard]] auto BindFrameLifecycle(render::FrameLifecycle& lifecycle) -> Result<void>;
     [[nodiscard]] auto PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
                                              rhi::FrameResourceContext frameResource,
                                              rhi::GpuRetirementToken rollbackToken)
@@ -111,26 +111,26 @@ class RenderRuntimeInstance final {
                                               rhi::GpuRetirementToken token) -> Result<void>;
 
   private:
-    RenderRuntimeInstance(std::unique_ptr<scene_renderer::RenderSceneSource> sceneSource,
-                          std::unique_ptr<render::RenderPipelineInstance> instance,
-                          std::unique_ptr<RenderRuntimePipelineControls> controls,
-                          render::RenderPipelineId pipelineId,
-                          RuntimeCameraSource cameraSource) noexcept;
+    Instance(std::unique_ptr<scene_renderer::RenderSceneSource> sceneSource,
+                          std::unique_ptr<render::PipelineInstance> instance,
+                          std::unique_ptr<PipelineControls> controls,
+                          render::PipelineId pipelineId,
+                          CameraSource cameraSource) noexcept;
 
     void ClearInputSlot() noexcept;
 
     std::unique_ptr<scene_renderer::RenderSceneSource> sceneSource_;
-    std::unique_ptr<render::RenderPipelineInstance> instance_;
-    std::unique_ptr<RenderRuntimePipelineControls> controls_;
-    render::RenderPipelineId pipelineId_;
-    RuntimeCameraSource cameraSource_ = RuntimeCameraSource::EcsWorldCamera;
-    render::RenderFrameLifecycle* lifecycle_ = nullptr;
-    RenderFrameInputState inputState_ = RenderFrameInputState::NoActiveInputs;
-    std::optional<render::RenderFrameSerial> transactionSerial_;
+    std::unique_ptr<render::PipelineInstance> instance_;
+    std::unique_ptr<PipelineControls> controls_;
+    render::PipelineId pipelineId_;
+    CameraSource cameraSource_ = CameraSource::EcsWorldCamera;
+    render::FrameLifecycle* lifecycle_ = nullptr;
+    FrameInputState inputState_ = FrameInputState::NoActiveInputs;
+    std::optional<render::FrameSerial> transactionSerial_;
     std::optional<render::FrameToken> activeToken_;
-    render::RenderFrameSerial activeSerial_{};
-    render::RenderFrameKind activeFrameKind_ = render::RenderFrameKind::Scene;
-    render::RenderOutputSetDesc activeOutputSet_{};
+    render::FrameSerial activeSerial_{};
+    render::FrameKind activeFrameKind_ = render::FrameKind::Scene;
+    render::OutputSetDesc activeOutputSet_{};
     bool consumedOutput_ = false;
 };
 

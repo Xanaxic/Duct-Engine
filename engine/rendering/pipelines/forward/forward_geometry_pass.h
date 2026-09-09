@@ -18,7 +18,7 @@
 
 namespace duct::render_residency {
 class RenderResidencyManager;
-class RenderResidencyUploadTransaction;
+class UploadTransaction;
 } // namespace duct::render_residency
 
 namespace duct::resource {
@@ -27,8 +27,8 @@ class ResourceRegistry;
 } // namespace duct::resource
 
 namespace duct::rhi {
-class RHICommandList;
-class RHIDevice;
+class CommandList;
+class Device;
 } // namespace duct::rhi
 
 namespace duct::render_pipeline_forward {
@@ -49,7 +49,7 @@ SortForwardTransparentRenderItems(std::span<const scene_renderer::RenderItem> it
 
 class ForwardGeometryPass final {
   public:
-    static auto Create(rhi::RHIDevice& device, const shader::ShaderPackage& vertexPackage,
+    static auto Create(rhi::Device& device, const shader::ShaderPackage& vertexPackage,
                        const shader::ShaderPackage& fragmentPackage,
                        rhi::BindGroupLayoutHandle frameLayout,
                        rhi::BindGroupLayoutHandle materialLayout,
@@ -81,13 +81,13 @@ class ForwardGeometryPass final {
         resource::AssetRegistry& assets, resource::ResourceRegistry& resources,
         render_residency::RenderResidencyManager& residency,
         ForwardPipelineFrameDiagnostics& diagnostics,
-        render_residency::RenderResidencyUploadTransaction* upload) -> Result<void>;
+        render_residency::UploadTransaction* upload) -> Result<void>;
 
-    [[nodiscard]] auto RecordOpaqueAndAlphaTest(rhi::RHICommandList& commandList,
+    [[nodiscard]] auto RecordOpaqueAndAlphaTest(rhi::CommandList& commandList,
                                                 rhi::BindGroupHandle frameBindGroup,
                                                 rhi::BindGroupHandle environmentBindGroup)
         -> Result<void>;
-    [[nodiscard]] auto RecordTransparent(rhi::RHICommandList& commandList,
+    [[nodiscard]] auto RecordTransparent(rhi::CommandList& commandList,
                                          rhi::BindGroupHandle frameBindGroup,
                                          rhi::BindGroupHandle environmentBindGroup) -> Result<void>;
 
@@ -114,11 +114,11 @@ class ForwardGeometryPass final {
 #pragma warning(pop)
 #endif
 
-    [[nodiscard]] static auto DrawCommands(rhi::RHICommandList& commandList,
+    [[nodiscard]] static auto DrawCommands(rhi::CommandList& commandList,
                                            rhi::PipelineHandle pipelineLayout,
                                            std::span<const DrawCommand> draws) -> Result<void>;
 
-    rhi::RHIDevice* device_ = nullptr;
+    rhi::Device* device_ = nullptr;
     rhi::ShaderHandle vertexShader_{};
     rhi::ShaderHandle fragmentShader_{};
     rhi::PipelineHandle pipelineLayout_{};

@@ -19,17 +19,17 @@ namespace {
 
 using duct::ErrorCode;
 
-class StubFontResolver final : public duct::ui_theme::IUiFontResolver {
+class StubFontResolver final : public duct::ui_theme::IFontResolver {
   public:
-    auto ResolveFont(const duct::ui_theme::UiFontSpec& spec)
-        -> duct::Result<duct::ui_theme::UiFontBinding> override {
+    auto ResolveFont(const duct::ui_theme::FontSpec& spec)
+        -> duct::Result<duct::ui_theme::FontBinding> override {
         if (spec.family.empty() || spec.style.empty() || spec.sizePx <= 0.0F) {
-            return duct::Result<duct::ui_theme::UiFontBinding>::Err(
+            return duct::Result<duct::ui_theme::FontBinding>::Err(
                 ErrorCode::InvalidData, "StubFontResolver: invalid font spec",
                 duct::ErrorSubsystem::Editor);
         }
-        return duct::Result<duct::ui_theme::UiFontBinding>::Ok(duct::ui_theme::UiFontBinding{
-            .handle = duct::ui_theme::UiFontHandle{.slot = 1, .generation = 1},
+        return duct::Result<duct::ui_theme::FontBinding>::Ok(duct::ui_theme::FontBinding{
+            .handle = duct::ui_theme::FontHandle{.slot = 1, .generation = 1},
             .sizePx = spec.sizePx,
         });
     }
@@ -63,10 +63,10 @@ class ImGuiContextGuard {
     ImGuiContext* context_ = nullptr;
 };
 
-[[nodiscard]] auto ApplyThemeStore(duct::ui_theme::UiThemeRuntimeStore& store, float dpiScale)
+[[nodiscard]] auto ApplyThemeStore(duct::ui_theme::RuntimeStore& store, float dpiScale)
     -> duct::Result<void> {
     StubFontResolver fonts;
-    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
+    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
     if (source.IsErr()) {
         return duct::Result<void>::Err(std::move(source).TakeError().Code(),
                                        "MakeThemeStore: source failed",
@@ -87,14 +87,14 @@ class ImGuiContextGuard {
     return duct::Result<void>::Ok();
 }
 
-[[nodiscard]] auto MakeIconRegistry() -> duct::ui_runtime::UiIconRegistry {
-    duct::ui_runtime::UiIconRegistry icons;
-    std::array<duct::ui_runtime::UiIconAtlasDesc,
+[[nodiscard]] auto MakeIconRegistry() -> duct::ui_runtime::IconRegistry {
+    duct::ui_runtime::IconRegistry icons;
+    std::array<duct::ui_runtime::IconAtlasDesc,
                duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
         atlases{};
     for (std::size_t i = 0; i < atlases.size(); ++i) {
         const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[i];
-        atlases[i] = duct::ui_runtime::UiIconAtlasDesc{
+        atlases[i] = duct::ui_runtime::IconAtlasDesc{
             .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + i),
             .width = layout.width,
             .height = layout.height,
@@ -105,15 +105,15 @@ class ImGuiContextGuard {
     return icons;
 }
 
-[[nodiscard]] auto MakeTexturePolicy() -> duct::ui_runtime::UiTexturePolicy {
-    duct::ui_runtime::UiTexturePolicy policy;
-    const duct::ui_runtime::UiTextureRoleAvailabilityDesc availability[]{
-        duct::ui_runtime::UiTextureRoleAvailabilityDesc{
-            .role = duct::ui_runtime::UiTextureRole::IconAtlas,
+[[nodiscard]] auto MakeTexturePolicy() -> duct::ui_runtime::TexturePolicy {
+    duct::ui_runtime::TexturePolicy policy;
+    const duct::ui_runtime::TextureRoleAvailabilityDesc availability[]{
+        duct::ui_runtime::TextureRoleAvailabilityDesc{
+            .role = duct::ui_runtime::TextureRole::IconAtlas,
             .availableSlots = 1,
         },
     };
-    duct::ui_runtime::UiTexturePolicyDesc desc{};
+    duct::ui_runtime::TexturePolicyDesc desc{};
     desc.availability = availability;
     desc.availabilityCount = 1;
     auto initialized = policy.Initialize(desc);
@@ -122,20 +122,20 @@ class ImGuiContextGuard {
 }
 
 [[nodiscard]] auto BeginFrameWithScale(duct::dgui::Runtime& runtime,
-                                       const duct::ui_theme::UiThemeRuntimeStore& theme,
-                                       const duct::ui_runtime::UiIconRegistry& icons,
-                                       const duct::ui_runtime::UiTexturePolicy& policy,
-                                       duct::ui_runtime::UiScaleEnvironment scale,
+                                       const duct::ui_theme::RuntimeStore& theme,
+                                       const duct::ui_runtime::IconRegistry& icons,
+                                       const duct::ui_runtime::TexturePolicy& policy,
+                                       duct::ui_runtime::ScaleEnvironment scale,
                                        std::uint64_t serial)
     -> duct::Result<duct::dgui::Frame> {
     return runtime.BeginFrame(
-        duct::ui_runtime::detail::UiFrameContractTestAccess::MakeHost(serial),
+        duct::ui_runtime::detail::FrameContractTestAccess::MakeHost(serial),
         duct::ui_runtime::UiDrawContext{
             .theme = &theme, .icons = &icons, .texturePolicy = &policy, .scale = scale});
 }
 
-[[nodiscard]] auto ThemeMetric(const duct::ui_theme::UiThemeRuntimeStore& store,
-                               duct::ui_theme::UiMetricRole role) -> float {
+[[nodiscard]] auto ThemeMetric(const duct::ui_theme::RuntimeStore& store,
+                               duct::ui_theme::MetricRole role) -> float {
     auto metric = duct::ui_theme::TryMetric(store, role);
     EXPECT_TRUE(metric.IsOk()) << metric.GetError().Message();
     return metric.IsOk() ? metric.Unwrap() : 0.0F;
@@ -144,7 +144,7 @@ class ImGuiContextGuard {
 } // namespace
 
 TEST(DguiStyle, EmptyThemeStoreReturnsErr) {
-    duct::ui_theme::UiThemeRuntimeStore store;
+    duct::ui_theme::RuntimeStore store;
     ASSERT_EQ(store.Current(), nullptr);
 
     auto result = duct::dgui::ResolveStyle(store);
@@ -155,7 +155,7 @@ TEST(DguiStyle, EmptyThemeStoreReturnsErr) {
 }
 
 TEST(DguiStyle, ResolvesSemanticRolesWithNonZeroAlpha) {
-    duct::ui_theme::UiThemeRuntimeStore store;
+    duct::ui_theme::RuntimeStore store;
     auto applied = ApplyThemeStore(store, 1.0F);
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
     ASSERT_NE(store.Current(), nullptr);
@@ -182,7 +182,7 @@ TEST(DguiStyle, ResolvesSemanticRolesWithNonZeroAlpha) {
 }
 
 TEST(DguiStyle, MetricsGridMatchesAuthoredItemSpacing) {
-    duct::ui_theme::UiThemeRuntimeStore store;
+    duct::ui_theme::RuntimeStore store;
     auto applied = ApplyThemeStore(store, 1.0F);
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
 
@@ -190,11 +190,11 @@ TEST(DguiStyle, MetricsGridMatchesAuthoredItemSpacing) {
 
     ASSERT_TRUE(style.IsOk()) << style.GetError().Message();
     EXPECT_FLOAT_EQ(style.Unwrap().metrics.grid,
-                    ThemeMetric(store, duct::ui_theme::UiMetricRole::ItemSpacing));
+                    ThemeMetric(store, duct::ui_theme::MetricRole::ItemSpacing));
 }
 
 TEST(DguiStyle, MetricsPadMdMatchesAuthoredPanelPadding) {
-    duct::ui_theme::UiThemeRuntimeStore store;
+    duct::ui_theme::RuntimeStore store;
     auto applied = ApplyThemeStore(store, 1.0F);
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
 
@@ -202,11 +202,11 @@ TEST(DguiStyle, MetricsPadMdMatchesAuthoredPanelPadding) {
 
     ASSERT_TRUE(style.IsOk()) << style.GetError().Message();
     EXPECT_FLOAT_EQ(style.Unwrap().metrics.padMd,
-                    ThemeMetric(store, duct::ui_theme::UiMetricRole::PanelPadding));
+                    ThemeMetric(store, duct::ui_theme::MetricRole::PanelPadding));
 }
 
 TEST(DguiStyle, MetricsRadiusSmMatchesAuthoredBorderRadius) {
-    duct::ui_theme::UiThemeRuntimeStore store;
+    duct::ui_theme::RuntimeStore store;
     auto applied = ApplyThemeStore(store, 1.0F);
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
 
@@ -214,11 +214,11 @@ TEST(DguiStyle, MetricsRadiusSmMatchesAuthoredBorderRadius) {
 
     ASSERT_TRUE(style.IsOk()) << style.GetError().Message();
     EXPECT_FLOAT_EQ(style.Unwrap().metrics.radiusSm,
-                    ThemeMetric(store, duct::ui_theme::UiMetricRole::BorderRadius));
+                    ThemeMetric(store, duct::ui_theme::MetricRole::BorderRadius));
 }
 
 TEST(DguiStyle, MetricsBorderMatchesAuthoredBorderWidth) {
-    duct::ui_theme::UiThemeRuntimeStore store;
+    duct::ui_theme::RuntimeStore store;
     auto applied = ApplyThemeStore(store, 1.0F);
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
 
@@ -226,11 +226,11 @@ TEST(DguiStyle, MetricsBorderMatchesAuthoredBorderWidth) {
 
     ASSERT_TRUE(style.IsOk()) << style.GetError().Message();
     EXPECT_FLOAT_EQ(style.Unwrap().metrics.border,
-                    ThemeMetric(store, duct::ui_theme::UiMetricRole::BorderWidth));
+                    ThemeMetric(store, duct::ui_theme::MetricRole::BorderWidth));
 }
 
 TEST(DguiStyle, MetricsRowHeightMatchesAuthoredRowHeight) {
-    duct::ui_theme::UiThemeRuntimeStore store;
+    duct::ui_theme::RuntimeStore store;
     auto applied = ApplyThemeStore(store, 1.0F);
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
 
@@ -238,11 +238,11 @@ TEST(DguiStyle, MetricsRowHeightMatchesAuthoredRowHeight) {
 
     ASSERT_TRUE(style.IsOk()) << style.GetError().Message();
     EXPECT_FLOAT_EQ(style.Unwrap().metrics.rowHeight,
-                    ThemeMetric(store, duct::ui_theme::UiMetricRole::RowHeight));
+                    ThemeMetric(store, duct::ui_theme::MetricRole::RowHeight));
 }
 
 TEST(DguiStyle, MetricsControlHeightMatchesAuthoredControlHeight) {
-    duct::ui_theme::UiThemeRuntimeStore store;
+    duct::ui_theme::RuntimeStore store;
     auto applied = ApplyThemeStore(store, 1.0F);
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
 
@@ -250,26 +250,26 @@ TEST(DguiStyle, MetricsControlHeightMatchesAuthoredControlHeight) {
 
     ASSERT_TRUE(style.IsOk()) << style.GetError().Message();
     EXPECT_FLOAT_EQ(style.Unwrap().metrics.controlHeight,
-                    ThemeMetric(store, duct::ui_theme::UiMetricRole::ControlHeight));
+                    ThemeMetric(store, duct::ui_theme::MetricRole::ControlHeight));
     EXPECT_FLOAT_EQ(style.Unwrap().metrics.rowHeight,
-                    ThemeMetric(store, duct::ui_theme::UiMetricRole::RowHeight));
+                    ThemeMetric(store, duct::ui_theme::MetricRole::RowHeight));
 }
 
 TEST(DguiStyle, MetricsToolbarHeightAddsTwiceAuthoredToolbarPadding) {
-    duct::ui_theme::UiThemeRuntimeStore store;
+    duct::ui_theme::RuntimeStore store;
     auto applied = ApplyThemeStore(store, 1.0F);
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
 
     auto style = duct::dgui::ResolveStyle(store);
 
     ASSERT_TRUE(style.IsOk()) << style.GetError().Message();
-    const float rowHeight = ThemeMetric(store, duct::ui_theme::UiMetricRole::RowHeight);
-    const float toolbarPadding = ThemeMetric(store, duct::ui_theme::UiMetricRole::ToolbarPadding);
+    const float rowHeight = ThemeMetric(store, duct::ui_theme::MetricRole::RowHeight);
+    const float toolbarPadding = ThemeMetric(store, duct::ui_theme::MetricRole::ToolbarPadding);
     EXPECT_FLOAT_EQ(style.Unwrap().metrics.toolbarHeight, rowHeight + toolbarPadding * 2.0F);
 }
 
 TEST(DguiStyle, DerivedPadsGapsAndRadiiFollowAuthoredGridAndRadius) {
-    duct::ui_theme::UiThemeRuntimeStore store;
+    duct::ui_theme::RuntimeStore store;
     auto applied = ApplyThemeStore(store, 1.0F);
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
 
@@ -277,9 +277,9 @@ TEST(DguiStyle, DerivedPadsGapsAndRadiiFollowAuthoredGridAndRadius) {
 
     ASSERT_TRUE(style.IsOk()) << style.GetError().Message();
     const auto& metrics = style.Unwrap().metrics;
-    const float grid = ThemeMetric(store, duct::ui_theme::UiMetricRole::ItemSpacing);
-    const float padding = ThemeMetric(store, duct::ui_theme::UiMetricRole::PanelPadding);
-    const float rounding = ThemeMetric(store, duct::ui_theme::UiMetricRole::BorderRadius);
+    const float grid = ThemeMetric(store, duct::ui_theme::MetricRole::ItemSpacing);
+    const float padding = ThemeMetric(store, duct::ui_theme::MetricRole::PanelPadding);
+    const float rounding = ThemeMetric(store, duct::ui_theme::MetricRole::BorderRadius);
     EXPECT_FLOAT_EQ(metrics.padXs, grid * 0.5F);
     EXPECT_FLOAT_EQ(metrics.padSm, grid);
     EXPECT_FLOAT_EQ(metrics.padLg, padding + grid);
@@ -292,7 +292,7 @@ TEST(DguiStyle, DerivedPadsGapsAndRadiiFollowAuthoredGridAndRadius) {
 }
 
 TEST(DguiStyle, MetricsGapMdMatchesAuthoredSectionSpacing) {
-    duct::ui_theme::UiThemeRuntimeStore store;
+    duct::ui_theme::RuntimeStore store;
     auto applied = ApplyThemeStore(store, 1.0F);
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
 
@@ -300,12 +300,12 @@ TEST(DguiStyle, MetricsGapMdMatchesAuthoredSectionSpacing) {
 
     ASSERT_TRUE(style.IsOk()) << style.GetError().Message();
     EXPECT_FLOAT_EQ(style.Unwrap().metrics.gapMd,
-                    ThemeMetric(store, duct::ui_theme::UiMetricRole::SectionSpacing));
+                    ThemeMetric(store, duct::ui_theme::MetricRole::SectionSpacing));
 }
 
 TEST(DguiStyle, MetricsScaleWithThemeDpi) {
-    duct::ui_theme::UiThemeRuntimeStore oneX;
-    duct::ui_theme::UiThemeRuntimeStore twoX;
+    duct::ui_theme::RuntimeStore oneX;
+    duct::ui_theme::RuntimeStore twoX;
     auto appliedOneX = ApplyThemeStore(oneX, 1.0F);
     auto appliedTwoX = ApplyThemeStore(twoX, 2.0F);
     ASSERT_TRUE(appliedOneX.IsOk()) << appliedOneX.GetError().Message();
@@ -328,10 +328,10 @@ TEST(DguiStyle, MetricsScaleWithThemeDpi) {
 TEST(DguiContext, NullDrawContextMembersReturnErr) {
     ImGuiContextGuard guard;
     duct::dgui::Runtime runtime;
-    duct::ui_runtime::UiIconRegistry icons = MakeIconRegistry();
-    duct::ui_runtime::UiIconRegistry emptyIcons;
-    duct::ui_runtime::UiTexturePolicy policy = MakeTexturePolicy();
-    duct::ui_theme::UiThemeRuntimeStore store;
+    duct::ui_runtime::IconRegistry icons = MakeIconRegistry();
+    duct::ui_runtime::IconRegistry emptyIcons;
+    duct::ui_runtime::TexturePolicy policy = MakeTexturePolicy();
+    duct::ui_theme::RuntimeStore store;
     auto applied = ApplyThemeStore(store, 1.0F);
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
     ASSERT_NE(store.Current(), nullptr);
@@ -369,7 +369,7 @@ TEST(DguiContext, NullDrawContextMembersReturnErr) {
 TEST(DguiContext, RejectsInconsistentScaleBeforeActivatingFrame) {
     ImGuiContextGuard guard;
     duct::dgui::Runtime runtime;
-    duct::ui_theme::UiThemeRuntimeStore store;
+    duct::ui_theme::RuntimeStore store;
     auto applied = ApplyThemeStore(store, 1.0F);
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
     auto icons = MakeIconRegistry();
@@ -377,7 +377,7 @@ TEST(DguiContext, RejectsInconsistentScaleBeforeActivatingFrame) {
 
     constexpr std::uint64_t serial = 1001;
     auto result = BeginFrameWithScale(runtime, store, icons, policy,
-                                      duct::ui_runtime::UiScaleEnvironment{
+                                      duct::ui_runtime::ScaleEnvironment{
                                           .framebufferScale = 1.0F,
                                           .userScale = 1.5F,
                                           .fontRasterScale = 1.0F,
@@ -392,7 +392,7 @@ TEST(DguiContext, RejectsInconsistentScaleBeforeActivatingFrame) {
 TEST(DguiContext, RejectsNonFiniteScaleBeforeActivatingFrame) {
     ImGuiContextGuard guard;
     duct::dgui::Runtime runtime;
-    duct::ui_theme::UiThemeRuntimeStore store;
+    duct::ui_theme::RuntimeStore store;
     auto applied = ApplyThemeStore(store, 1.0F);
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
     auto icons = MakeIconRegistry();
@@ -401,7 +401,7 @@ TEST(DguiContext, RejectsNonFiniteScaleBeforeActivatingFrame) {
     constexpr std::uint64_t serial = 1002;
     auto result =
         BeginFrameWithScale(runtime, store, icons, policy,
-                            duct::ui_runtime::UiScaleEnvironment{
+                            duct::ui_runtime::ScaleEnvironment{
                                 .framebufferScale = std::numeric_limits<float>::quiet_NaN(),
                                 .userScale = 1.0F,
                                 .fontRasterScale = 1.0F,
@@ -416,7 +416,7 @@ TEST(DguiContext, RejectsNonFiniteScaleBeforeActivatingFrame) {
 TEST(DguiContext, RejectsOutOfRangeScaleBeforeActivatingFrame) {
     ImGuiContextGuard guard;
     duct::dgui::Runtime runtime;
-    duct::ui_theme::UiThemeRuntimeStore store;
+    duct::ui_theme::RuntimeStore store;
     auto applied = ApplyThemeStore(store, 1.0F);
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
     auto icons = MakeIconRegistry();
@@ -424,7 +424,7 @@ TEST(DguiContext, RejectsOutOfRangeScaleBeforeActivatingFrame) {
 
     constexpr std::uint64_t serial = 1003;
     auto result = BeginFrameWithScale(runtime, store, icons, policy,
-                                      duct::ui_runtime::UiScaleEnvironment{
+                                      duct::ui_runtime::ScaleEnvironment{
                                           .framebufferScale = 9.0F,
                                           .userScale = 1.0F,
                                           .fontRasterScale = 9.0F,
@@ -439,12 +439,12 @@ TEST(DguiContext, RejectsOutOfRangeScaleBeforeActivatingFrame) {
 TEST(DguiContext, ValidDrawContextReturnsResolvedStyle) {
     ImGuiContextGuard guard;
     duct::dgui::Runtime runtime;
-    duct::ui_theme::UiThemeRuntimeStore store;
+    duct::ui_theme::RuntimeStore store;
     auto applied = ApplyThemeStore(store, 1.0F);
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
     ASSERT_NE(store.Current(), nullptr);
-    duct::ui_runtime::UiIconRegistry icons = MakeIconRegistry();
-    duct::ui_runtime::UiTexturePolicy policy = MakeTexturePolicy();
+    duct::ui_runtime::IconRegistry icons = MakeIconRegistry();
+    duct::ui_runtime::TexturePolicy policy = MakeTexturePolicy();
     const duct::ui_runtime::UiDrawContext ui{
         .theme = &store,
         .icons = &icons,
@@ -455,10 +455,10 @@ TEST(DguiContext, ValidDrawContextReturnsResolvedStyle) {
 
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
-    auto resolvedColor = frame.Context().ResolveColor(duct::ui_theme::UiColorRole::TextPrimary);
+    auto resolvedColor = frame.Context().ResolveColor(duct::ui_theme::ColorRole::TextPrimary);
     ASSERT_TRUE(resolvedColor.IsOk()) << resolvedColor.GetError().Message();
     EXPECT_NE(resolvedColor.Unwrap(), 0U);
-    auto resolvedFont = frame.Context().ResolveFont(duct::ui_theme::UiFontRole::Body);
+    auto resolvedFont = frame.Context().ResolveFont(duct::ui_theme::FontRole::Body);
     ASSERT_TRUE(resolvedFont.IsOk()) << resolvedFont.GetError().Message();
     EXPECT_GT(resolvedFont.Unwrap().sizePx, 0.0F);
     auto layoutScale = frame.Context().LayoutScale();

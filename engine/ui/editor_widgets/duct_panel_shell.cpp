@@ -26,7 +26,7 @@ constexpr float kHeaderShadowHeight = 4.0F;
 constexpr std::uint8_t kHeaderShadowAlpha = 64;
 
 struct ResolvedHeaderStyle {
-    ui_theme::UiFontBinding titleFont{};
+    ui_theme::FontBinding titleFont{};
     dgui::Color toolbar = 0;
     dgui::Color textSecondary = 0;
     dgui::Color muted = 0;
@@ -70,10 +70,10 @@ struct ResolvedHeaderStyle {
     DUCT_TRY(detail::ValidateContext(context, "PanelHeader"));
     DUCT_TRY(
         detail::ValidateIconRole(context, ui_theme::EditorIconRole::EditorMore, "PanelHeader"));
-    DUCT_TRY_ASSIGN(auto titleFont, context.ResolveFont(ui_theme::UiFontRole::PanelTitle));
-    DUCT_TRY_ASSIGN(auto toolbar, context.ResolveColor(ui_theme::UiColorRole::SurfaceToolbar));
-    DUCT_TRY_ASSIGN(auto textSecondary, context.ResolveColor(ui_theme::UiColorRole::TextSecondary));
-    DUCT_TRY_ASSIGN(auto muted, context.ResolveColor(ui_theme::UiColorRole::TextDisabled));
+    DUCT_TRY_ASSIGN(auto titleFont, context.ResolveFont(ui_theme::FontRole::PanelTitle));
+    DUCT_TRY_ASSIGN(auto toolbar, context.ResolveColor(ui_theme::ColorRole::SurfaceToolbar));
+    DUCT_TRY_ASSIGN(auto textSecondary, context.ResolveColor(ui_theme::ColorRole::TextSecondary));
+    DUCT_TRY_ASSIGN(auto muted, context.ResolveColor(ui_theme::ColorRole::TextDisabled));
     return Result<ResolvedHeaderStyle>::Ok({
         .titleFont = titleFont,
         .toolbar = toolbar,
@@ -121,7 +121,7 @@ auto DrawHeaderDropShadow(const dgui::Context& context, dgui::Canvas& canvas,
                                  "DuctHeaderDropShadow requires finite ordered geometry and scale",
                                  ErrorSubsystem::Editor);
     }
-    DUCT_TRY_ASSIGN(auto shadow, context.ResolveColor(ui_theme::UiColorRole::NavigationShadow));
+    DUCT_TRY_ASSIGN(auto shadow, context.ResolveColor(ui_theme::ColorRole::NavigationShadow));
     const auto rect = dgui::SnapRectToFramebufferPixelGrid(
         {.min = {.x = desc.headerRect.min.x, .y = desc.headerRect.max.y},
          .max = {.x = desc.headerRect.max.x,

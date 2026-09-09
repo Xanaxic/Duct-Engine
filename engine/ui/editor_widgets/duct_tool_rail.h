@@ -67,8 +67,8 @@ struct ToolRailMetrics {
 };
 
 struct ToolRailStyle {
-    ui_theme::UiFontBinding bodyFont{};
-    ui_theme::UiFontBinding annotationFont{};
+    ui_theme::FontBinding bodyFont{};
+    ui_theme::FontBinding annotationFont{};
     dgui::Color surface = 0;
     dgui::Color selectedSurface = 0;
     dgui::Color accent = 0;
@@ -90,7 +90,7 @@ struct ToolRailDesc {
     std::optional<ToolRailAuxiliaryDesc> auxiliary{};
     bool interactionEnabled = true;
     float scrollOffset = 0.0F;
-    ui_runtime::UiLayoutScale scale;
+    ui_runtime::LayoutScale scale;
     ToolRailMetrics metrics{};
     ToolRailStyle style{};
 };

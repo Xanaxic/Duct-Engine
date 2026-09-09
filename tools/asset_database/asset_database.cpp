@@ -85,7 +85,7 @@ struct TextureKindDescriptor {
 };
 
 constexpr std::array kTextureKindDescriptors{
-    TextureKindDescriptor{duct::resource::ManifestAssetKind::AlbedoTexture, "albedo_texture",
+    TextureKindDescriptor{duct::resource::ManifestAssetKind::BaseColorTexture, "albedo_texture",
                           "albedo"},
     TextureKindDescriptor{duct::resource::ManifestAssetKind::NormalTexture, "normal_texture",
                           "normal"},
@@ -231,7 +231,7 @@ constexpr std::array kTextureKindDescriptors{
         return "mesh";
     case duct::resource::ManifestAssetKind::Material:
         return "material";
-    case duct::resource::ManifestAssetKind::AlbedoTexture:
+    case duct::resource::ManifestAssetKind::BaseColorTexture:
     case duct::resource::ManifestAssetKind::NormalTexture:
     case duct::resource::ManifestAssetKind::MetallicRoughnessTexture:
     case duct::resource::ManifestAssetKind::EmissiveTexture:
@@ -252,7 +252,7 @@ constexpr std::array kTextureKindDescriptors{
         return {};
     case duct::resource::ManifestAssetKind::Material:
         return "material:" + std::to_string(slot);
-    case duct::resource::ManifestAssetKind::AlbedoTexture:
+    case duct::resource::ManifestAssetKind::BaseColorTexture:
     case duct::resource::ManifestAssetKind::NormalTexture:
     case duct::resource::ManifestAssetKind::MetallicRoughnessTexture:
     case duct::resource::ManifestAssetKind::EmissiveTexture:
@@ -528,13 +528,13 @@ constexpr std::array kTextureKindDescriptors{
 
 } // namespace
 
-auto ProjectAssetIdentityIndex::Build(const std::filesystem::path& projectRoot)
-    -> Result<ProjectAssetIdentityIndex> {
-    ProjectAssetIdentityIndex index;
+auto IdentityIndex::Build(const std::filesystem::path& projectRoot)
+    -> Result<IdentityIndex> {
+    IdentityIndex index;
     std::error_code ec;
     std::filesystem::recursive_directory_iterator it(projectRoot, ec), end;
     if (ec)
-        return Result<ProjectAssetIdentityIndex>::Err(ErrorCode::InvalidPath, ec.message(),
+        return Result<IdentityIndex>::Err(ErrorCode::InvalidPath, ec.message(),
                                                       ErrorSubsystem::Tooling);
     const auto record = [&](core::AssetId id, const std::filesystem::path& sidecar) {
         auto [owner, inserted] = index.owners_.emplace(id, Owner{sidecar, {}});
@@ -543,12 +543,12 @@ auto ProjectAssetIdentityIndex::Build(const std::filesystem::path& projectRoot)
     };
     while (it != end) {
         if (++index.visitedEntryCount_ > 100000)
-            return Result<ProjectAssetIdentityIndex>::Err(
+            return Result<IdentityIndex>::Err(
                 ErrorCode::PoolExhausted, "Identity scan exceeds entry limit",
                 ErrorSubsystem::Tooling);
         const auto status = it->symlink_status(ec);
         if (ec || std::filesystem::is_symlink(status))
-            return Result<ProjectAssetIdentityIndex>::Err(
+            return Result<IdentityIndex>::Err(
                 ErrorCode::InvalidPath, "Identity scan cannot inspect a path or symbolic link",
                 ErrorSubsystem::Tooling);
         if (std::filesystem::is_directory(status)) {
@@ -559,11 +559,11 @@ auto ProjectAssetIdentityIndex::Build(const std::filesystem::path& projectRoot)
                    it->path().extension() == ".ductmeta") {
             const auto currentMetaPath = std::filesystem::weakly_canonical(it->path(), ec);
             if (ec)
-                return Result<ProjectAssetIdentityIndex>::Err(
+                return Result<IdentityIndex>::Err(
                     ErrorCode::InvalidPath, ec.message(), ErrorSubsystem::Tooling);
             const auto size = it->file_size(ec);
             if (ec || size > 1024 * 1024)
-                return Result<ProjectAssetIdentityIndex>::Err(
+                return Result<IdentityIndex>::Err(
                     ErrorCode::InvalidData, "Identity sidecar exceeds scan byte limit",
                     ErrorSubsystem::Tooling);
             auto metaSource = it->path();
@@ -577,13 +577,13 @@ auto ProjectAssetIdentityIndex::Build(const std::filesystem::path& projectRoot)
         }
         it.increment(ec);
         if (ec)
-            return Result<ProjectAssetIdentityIndex>::Err(ErrorCode::InvalidPath, ec.message(),
+            return Result<IdentityIndex>::Err(ErrorCode::InvalidPath, ec.message(),
                                                           ErrorSubsystem::Tooling);
     }
-    return Result<ProjectAssetIdentityIndex>::Ok(std::move(index));
+    return Result<IdentityIndex>::Ok(std::move(index));
 }
 
-auto ProjectAssetIdentityIndex::Validate(const std::filesystem::path& sourcePath,
+auto IdentityIndex::Validate(const std::filesystem::path& sourcePath,
                                          core::AssetId assetId) const -> Result<void> {
     std::error_code ec;
     const auto sourceMetaPath =
@@ -602,21 +602,21 @@ auto ProjectAssetIdentityIndex::Validate(const std::filesystem::path& sourcePath
                              ErrorSubsystem::Tooling);
 }
 
-auto ValidateProjectAssetIdentities(const std::filesystem::path& projectRoot,
-                                    std::span<const ProjectAssetIdentityClaim> claims)
+auto ValidateIdentities(const std::filesystem::path& projectRoot,
+                                    std::span<const IdentityClaim> claims)
     -> Result<void> {
-    DUCT_TRY_ASSIGN(auto index, ProjectAssetIdentityIndex::Build(projectRoot));
+    DUCT_TRY_ASSIGN(auto index, IdentityIndex::Build(projectRoot));
     for (const auto& claim : claims)
         DUCT_TRY(index.Validate(claim.sourcePath, claim.assetId));
     return Result<void>::Ok();
 }
 
-auto ValidateProjectAssetIdentity(const std::filesystem::path& projectRoot,
+auto ValidateIdentity(const std::filesystem::path& projectRoot,
                                   const std::filesystem::path& sourcePath, core::AssetId assetId)
     -> Result<void> {
-    const ProjectAssetIdentityClaim claim{sourcePath, assetId};
-    return ValidateProjectAssetIdentities(projectRoot,
-                                          std::span<const ProjectAssetIdentityClaim>(&claim, 1));
+    const IdentityClaim claim{sourcePath, assetId};
+    return ValidateIdentities(projectRoot,
+                                          std::span<const IdentityClaim>(&claim, 1));
 }
 
 auto SourceMetaPathFor(const std::filesystem::path& sourcePath) -> std::filesystem::path {
@@ -692,7 +692,7 @@ auto AssetDatabase::SetProjectRoot(std::filesystem::path projectRoot) -> Result<
     return Result<void>::Ok();
 }
 
-auto CreateAssetDatabase(std::filesystem::path projectRoot) -> Result<AssetDatabase> {
+auto CreateDatabase(std::filesystem::path projectRoot) -> Result<AssetDatabase> {
     AssetDatabase database;
     auto rootResult = database.SetProjectRoot(std::move(projectRoot));
     if (rootResult.IsErr()) {
@@ -783,7 +783,7 @@ auto AssetDatabase::PrepareAsset(const std::filesystem::path& sourcePath,
     };
 
     if (!identityIndex_.has_value()) {
-        auto built = ProjectAssetIdentityIndex::Build(projectRoot_);
+        auto built = IdentityIndex::Build(projectRoot_);
         if (built.IsErr()) {
             return Result<duct::core::AssetId>::Err(std::move(built).TakeError());
         }
@@ -890,13 +890,13 @@ auto AssetDatabase::RecordArtifact(duct::core::AssetId assetId,
                                                duct::ErrorSubsystem::Tooling);
 }
 
-auto AssetDatabasePathForProject(const std::filesystem::path& projectRoot)
+auto PathForProject(const std::filesystem::path& projectRoot)
     -> std::filesystem::path {
     return projectRoot / std::filesystem::path(kAssetDatabaseDirectoryName) /
            std::filesystem::path(kAssetDatabaseFileName);
 }
 
-auto LoadOrCreateProjectAssetDatabase(const std::filesystem::path& projectRoot)
+auto LoadOrCreateDatabase(const std::filesystem::path& projectRoot)
     -> Result<AssetDatabase> {
     if (projectRoot.empty()) {
         return Result<AssetDatabase>::Err(ErrorCode::InvalidPath,
@@ -925,7 +925,7 @@ auto LoadOrCreateProjectAssetDatabase(const std::filesystem::path& projectRoot)
                                           duct::ErrorSubsystem::Tooling);
     }
 
-    const auto path = AssetDatabasePathForProject(normalizedRoot);
+    const auto path = PathForProject(normalizedRoot);
 
     std::filesystem::create_directories(path.parent_path(), ec);
     if (ec) {
@@ -942,14 +942,14 @@ auto LoadOrCreateProjectAssetDatabase(const std::filesystem::path& projectRoot)
                                           duct::ErrorSubsystem::Tooling);
     }
     if (!exists) {
-        return CreateAssetDatabase(std::move(normalizedRoot));
+        return CreateDatabase(std::move(normalizedRoot));
     }
 
     auto bytesResult = ReadFileBytes(path, "Asset database");
     if (bytesResult.IsErr()) {
         return Result<AssetDatabase>::Err(std::move(bytesResult).TakeError());
     }
-    auto parseResult = ParseAssetDatabaseFromJson(std::move(bytesResult).Unwrap());
+    auto parseResult = ParseDatabaseFromJson(std::move(bytesResult).Unwrap());
     if (parseResult.IsErr()) {
         return parseResult;
     }
@@ -961,7 +961,7 @@ auto LoadOrCreateProjectAssetDatabase(const std::filesystem::path& projectRoot)
     return Result<AssetDatabase>::Ok(std::move(database));
 }
 
-auto ParseAssetDatabaseFromJson(std::span<const std::byte> bytes) -> Result<AssetDatabase> {
+auto ParseDatabaseFromJson(std::span<const std::byte> bytes) -> Result<AssetDatabase> {
     if (bytes.empty()) {
         return Result<AssetDatabase>::Err(ErrorCode::InvalidData, "Asset database JSON is empty",
                                           duct::ErrorSubsystem::Tooling);
@@ -1064,7 +1064,7 @@ auto ParseAssetDatabaseFromJson(std::span<const std::byte> bytes) -> Result<Asse
     return Result<AssetDatabase>::Ok(std::move(database));
 }
 
-auto WriteAssetDatabaseToJson(const AssetDatabase& database) -> Result<std::vector<std::byte>> {
+auto WriteDatabaseToJson(const AssetDatabase& database) -> Result<std::vector<std::byte>> {
     auto validationResult = ValidateEntries(database.GetEntries());
     if (validationResult.IsErr()) {
         return Result<std::vector<std::byte>>::Err(std::move(validationResult).TakeError());

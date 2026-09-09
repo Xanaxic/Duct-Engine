@@ -17,7 +17,7 @@ class FrameGraph;
 } // namespace duct::frame_graph
 
 namespace duct::rhi {
-class RHIDevice;
+class Device;
 } // namespace duct::rhi
 
 namespace duct::shader {
@@ -64,14 +64,14 @@ struct IndexedGeometryRecord {
 #endif
 
 struct IndexedObjectMaskPassCreateDesc {
-    rhi::RHIDevice* device = nullptr;
+    rhi::Device* device = nullptr;
     const shader::ShaderLibrary* shaderLibrary = nullptr;
 };
 
 struct IndexedObjectMaskBuildDesc {
     frame_graph::FrameGraph* frameGraph = nullptr;
-    render::RenderGraphBindingIdentity identity{};
-    render::RenderExtent2D extent{};
+    render::GraphBindingIdentity identity{};
+    render::Extent2D extent{};
     math::float4x4 viewProjection = math::float4x4::Identity();
     std::span<const IndexedGeometryRecord> preparedGeometry{};
     render::ObjectMaskRequest request{};
@@ -102,7 +102,7 @@ class IndexedObjectMaskPass final {
     void DestroyPipelines() noexcept;
     void DestroyResources() noexcept;
 
-    rhi::RHIDevice* device_ = nullptr;
+    rhi::Device* device_ = nullptr;
     rhi::ShaderHandle vertexShader_{};
     rhi::ShaderHandle fragmentShader_{};
     rhi::PipelineHandle pipelineLayout_{};

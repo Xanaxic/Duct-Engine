@@ -166,23 +166,23 @@ auto DrawGizmo(Canvas& targetCanvas, const Context& ctx, const GizmoDesc& desc)
     if (validContext.IsErr()) {
         return Result<GizmoResult>::Err(std::move(validContext).TakeError());
     }
-    DUCT_TRY(detail::DguiCanvasAccess::ValidateBoundTarget(targetCanvas, "DGUI gizmo"));
+    DUCT_TRY(detail::CanvasAccess::ValidateBoundTarget(targetCanvas, "DGUI gizmo"));
     if (targetCanvas.HostFrameSerial() != ctx.HostFrameSerial()) {
         return Result<GizmoResult>::Err(ErrorCode::InvalidData,
                                             "DGUI gizmo requires the bound canvas frame",
                                             duct::ErrorSubsystem::Editor);
     }
-    ImDrawList* drawList = detail::DguiCanvasAccess::BoundDrawList(targetCanvas);
+    ImDrawList* drawList = detail::CanvasAccess::BoundDrawList(targetCanvas);
     if (drawList == nullptr) {
         return Result<GizmoResult>::Err(ErrorCode::InvalidData,
                                             "DGUI gizmo requires a bound native draw target",
                                             duct::ErrorSubsystem::Editor);
     }
 
-    DUCT_TRY_ASSIGN(auto fontBinding, ctx.ResolveFont(ui_theme::UiFontRole::Body));
+    DUCT_TRY_ASSIGN(auto fontBinding, ctx.ResolveFont(ui_theme::FontRole::Body));
     DUCT_TRY_ASSIGN(auto nativeFont,
                     detail::ResolveNativeFont(fontBinding.handle, "DGUI gizmo readout"));
-    DUCT_TRY_ASSIGN(auto textColor, ctx.ResolveColor(ui_theme::UiColorRole::TextSecondary));
+    DUCT_TRY_ASSIGN(auto textColor, ctx.ResolveColor(ui_theme::ColorRole::TextSecondary));
     const auto savedStyle = ImGuizmo::GetStyle();
     ApplyThemeGizmoColors(ctx.Style());
     ImGuizmo::GetStyle().Colors[ImGuizmo::TEXT] = ImGui::ColorConvertU32ToFloat4(textColor);
@@ -235,13 +235,13 @@ auto DrawViewGizmo(Canvas& targetCanvas, const Context& ctx, const ViewGizmoDesc
     if (validContext.IsErr()) {
         return validContext;
     }
-    DUCT_TRY(detail::DguiCanvasAccess::ValidateBoundTarget(targetCanvas, "DGUI view gizmo"));
+    DUCT_TRY(detail::CanvasAccess::ValidateBoundTarget(targetCanvas, "DGUI view gizmo"));
     if (targetCanvas.HostFrameSerial() != ctx.HostFrameSerial()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DGUI view gizmo requires the bound canvas frame",
                                  duct::ErrorSubsystem::Editor);
     }
-    ImDrawList* drawList = detail::DguiCanvasAccess::BoundDrawList(targetCanvas);
+    ImDrawList* drawList = detail::CanvasAccess::BoundDrawList(targetCanvas);
     if (drawList == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DGUI view gizmo requires a bound native draw target",

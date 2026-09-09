@@ -10,8 +10,8 @@ namespace duct::editor {
 namespace {
 
 [[nodiscard]] constexpr auto Typography(float fontSize, float minimumFontSize,
-                                        startup_presentation::StartupTextAlignment alignment =
-                                            startup_presentation::StartupTextAlignment::Leading)
+                                        startup_presentation::TextAlignment alignment =
+                                            startup_presentation::TextAlignment::Leading)
     -> startup_presentation::DipTypography {
     return startup_presentation::DipTypography{
         .fontSize = fontSize,
@@ -23,9 +23,9 @@ namespace {
 } // namespace
 
 auto BuildStartupVisualSpec(const std::filesystem::path& physicalEngineResourceRoot)
-    -> Result<startup_presentation::StartupSplashSpec> {
+    -> Result<startup_presentation::SplashSpec> {
     if (physicalEngineResourceRoot.empty() || !physicalEngineResourceRoot.is_absolute()) {
-        return Result<startup_presentation::StartupSplashSpec>::Err(
+        return Result<startup_presentation::SplashSpec>::Err(
             ErrorCode::InvalidPath,
             "Editor startup visual spec requires an absolute physical engine resource root",
             ErrorSubsystem::Editor);
@@ -34,22 +34,22 @@ auto BuildStartupVisualSpec(const std::filesystem::path& physicalEngineResourceR
     const std::filesystem::path bundleRoot =
         (physicalEngineResourceRoot / "startup" / "editor").lexically_normal();
     using namespace startup_presentation;
-    return Result<StartupSplashSpec>::Ok(StartupSplashSpec{
+    return Result<SplashSpec>::Ok(SplashSpec{
         .assets =
-            StartupSplashAssets{
+            SplashAssets{
                 .backgrounds =
                     {
-                        StartupImageVariant{
+                        ImageVariant{
                             .scalePercent = 100,
                             .physicalPath = bundleRoot / "editor_startup_background_1x.jpg",
                             .expectedPixels = PixelSize{.width = 800, .height = 450},
                         },
-                        StartupImageVariant{
+                        ImageVariant{
                             .scalePercent = 200,
                             .physicalPath = bundleRoot / "editor_startup_background_2x.jpg",
                             .expectedPixels = PixelSize{.width = 1600, .height = 900},
                         },
-                        StartupImageVariant{
+                        ImageVariant{
                             .scalePercent = 400,
                             .physicalPath = bundleRoot / "editor_startup_background_4x.jpg",
                             .expectedPixels = PixelSize{.width = 3200, .height = 1800},
@@ -57,7 +57,7 @@ auto BuildStartupVisualSpec(const std::filesystem::path& physicalEngineResourceR
                     },
             },
         .layout =
-            StartupSplashLayout{
+            SplashLayout{
                 .preferredClientSize = DipSize{.width = 800.0F, .height = 450.0F},
                 .brand = DipRect{.x = 18.0F, .y = 20.0F, .width = 200.0F, .height = 16.0F},
                 .action = DipRect{.x = 20.0F, .y = 342.0F, .width = 240.0F, .height = 12.0F},
@@ -67,7 +67,7 @@ auto BuildStartupVisualSpec(const std::filesystem::path& physicalEngineResourceR
                 .progress = DipRect{.x = 18.0F, .y = 414.0F, .width = 680.0F, .height = 6.0F},
             },
         .style =
-            StartupSplashStyle{
+            SplashStyle{
                 .monoFont = bundleRoot / "fonts" / "JetBrainsMono-Regular.ttf",
                 .subjectFont = bundleRoot / "fonts" / "Inter-Regular.ttf",
                 .textPrimary = StartupPalette::kTextPrimary,
@@ -78,9 +78,9 @@ auto BuildStartupVisualSpec(const std::filesystem::path& physicalEngineResourceR
                 .actionTypography = Typography(9.0F, 9.0F),
                 .subjectTypography = Typography(22.0F, 14.0F),
                 .statusTypography = Typography(10.0F, 10.0F),
-                .versionTypography = Typography(9.0F, 9.0F, StartupTextAlignment::Trailing),
+                .versionTypography = Typography(9.0F, 9.0F, TextAlignment::Trailing),
             },
-        .placement = StartupWindowPlacement::CursorMonitorWithPrimaryFallback,
+        .placement = SplashPlacement::CursorMonitorWithPrimaryFallback,
         .revealDelay = std::chrono::milliseconds{120},
     });
 }

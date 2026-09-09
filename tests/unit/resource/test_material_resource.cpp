@@ -9,7 +9,7 @@
 TEST(MaterialResource, MaterialResourceDefaults) {
     duct::resource::MaterialResource mat;
 
-    const auto& albedo = mat.GetAlbedoFactor();
+    const auto& albedo = mat.GetBaseColorFactor();
     EXPECT_TRUE(albedo.x == 1.0f);
     EXPECT_TRUE(albedo.y == 1.0f);
     EXPECT_TRUE(albedo.z == 1.0f);
@@ -34,7 +34,7 @@ TEST(MaterialResource, MaterialResourceParameterized) {
     duct::math::float3 emissive{1.0f, 0.0f, 0.0f};
     duct::resource::MaterialResource mat(albedo, 0.8f, 0.3f, 2.0f, emissive);
 
-    const auto& a = mat.GetAlbedoFactor();
+    const auto& a = mat.GetBaseColorFactor();
     EXPECT_TRUE(a.x == 0.5f);
     EXPECT_TRUE(a.y == 0.5f);
     EXPECT_TRUE(a.z == 0.5f);
@@ -54,7 +54,7 @@ TEST(MaterialResource, MaterialResourceMove) {
     duct::resource::MaterialResource original(albedo, 0.5f, 0.6f);
     duct::resource::MaterialResource moved(std::move(original));
 
-    const auto& a = moved.GetAlbedoFactor();
+    const auto& a = moved.GetBaseColorFactor();
     EXPECT_TRUE(a.x == 0.2f);
     EXPECT_TRUE(a.y == 0.3f);
     EXPECT_TRUE(a.z == 0.4f);
@@ -75,14 +75,14 @@ TEST(MaterialResource, MaterialResourceTraits) {
 TEST(MaterialResource, MaterialResourceTextureSlots) {
     // Default slots are null
     duct::resource::MaterialResource mat;
-    EXPECT_TRUE(mat.GetAlbedoMap().IsNull());
+    EXPECT_TRUE(mat.GetBaseColorMap().IsNull());
     EXPECT_TRUE(mat.GetNormalMap().IsNull());
     EXPECT_TRUE(mat.GetMetallicRoughnessMap().IsNull());
     EXPECT_TRUE(mat.GetEmissiveMap().IsNull());
 
     // Construct with non-null slots
     duct::resource::MaterialTextureSlots slots;
-    slots.albedoMap.assetId = duct::core::AssetId{1, 0};
+    slots.baseColorMap.assetId = duct::core::AssetId{1, 0};
     slots.normalMap.assetId = duct::core::AssetId{2, 0};
     slots.metallicRoughnessMap.assetId = duct::core::AssetId{3, 0};
     slots.emissiveMap.assetId = duct::core::AssetId{4, 0};
@@ -91,7 +91,7 @@ TEST(MaterialResource, MaterialResourceTextureSlots) {
                                           1.0f, duct::math::float3{0.0f, 0.0f, 0.0f},
                                           std::move(slots));
 
-    EXPECT_TRUE((mat2.GetAlbedoMap().assetId == duct::core::AssetId{1, 0}));
+    EXPECT_TRUE((mat2.GetBaseColorMap().assetId == duct::core::AssetId{1, 0}));
     EXPECT_TRUE((mat2.GetNormalMap().assetId == duct::core::AssetId{2, 0}));
     EXPECT_TRUE((mat2.GetMetallicRoughnessMap().assetId == duct::core::AssetId{3, 0}));
     EXPECT_TRUE((mat2.GetEmissiveMap().assetId == duct::core::AssetId{4, 0}));

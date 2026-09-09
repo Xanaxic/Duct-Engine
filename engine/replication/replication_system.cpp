@@ -15,7 +15,7 @@ namespace {
 constexpr networking::ConnectionId kLoopbackPeer{1};
 constexpr networking::ChannelId kReplicationChannel{0};
 
-[[nodiscard]] auto ValidateTransformOnlySystemSchema(const ReplicationSchema& schema)
+[[nodiscard]] auto ValidateTransformOnlySystemSchema(const Schema& schema)
     -> Result<void> {
     if (schema.Components().empty()) {
         return Result<void>::Err(
@@ -35,15 +35,15 @@ constexpr networking::ChannelId kReplicationChannel{0};
 }
 } // namespace
 
-ReplicationCaptureSystem::ReplicationCaptureSystem(ecs::World& world,
-                                                   const ReplicationSchema& schema,
-                                                   const ReplicationComponentSet& componentSet,
-                                                   const ReplicationIdMap& idMap,
+CaptureSystem::CaptureSystem(ecs::World& world,
+                                                   const Schema& schema,
+                                                   const ComponentSet& componentSet,
+                                                   const IdMap& idMap,
                                                    networking::LoopbackTransport& transport)
     : ecs::System(world), schema_(&schema), componentSet_(&componentSet), idMap_(&idMap),
       transport_(&transport) {}
 
-void ReplicationCaptureSystem::OnUpdate() {
+void CaptureSystem::OnUpdate() {
     lastError_ = Result<void>::Ok();
 
     auto schemaValidation = ValidateTransformOnlySystemSchema(*schema_);
@@ -76,7 +76,7 @@ void ReplicationCaptureSystem::OnUpdate() {
     }
 }
 
-auto ReplicationCaptureSystem::DeclareAccess() const -> ecs::SystemAccess {
+auto CaptureSystem::DeclareAccess() const -> ecs::SystemAccess {
     auto access =
         ecs::SystemAccess{}.Reads<scene::Transform>().ReadsResource<time::SimulationStep>();
     access.requiresSyncPoint = true;
@@ -84,18 +84,18 @@ auto ReplicationCaptureSystem::DeclareAccess() const -> ecs::SystemAccess {
     return access;
 }
 
-auto ReplicationCaptureSystem::LastError() const -> Result<void> {
+auto CaptureSystem::LastError() const -> Result<void> {
     return lastError_;
 }
 
-ReplicationApplySystem::ReplicationApplySystem(ecs::World& world, const ReplicationSchema& schema,
-                                               const ReplicationComponentSet& componentSet,
-                                               const ReplicationIdMap& idMap,
+ApplySystem::ApplySystem(ecs::World& world, const Schema& schema,
+                                               const ComponentSet& componentSet,
+                                               const IdMap& idMap,
                                                networking::LoopbackTransport& transport)
     : ecs::System(world), schema_(&schema), componentSet_(&componentSet), idMap_(&idMap),
       transport_(&transport) {}
 
-void ReplicationApplySystem::OnUpdate() {
+void ApplySystem::OnUpdate() {
     lastError_ = Result<void>::Ok();
 
     auto schemaValidation = ValidateTransformOnlySystemSchema(*schema_);
@@ -120,7 +120,7 @@ void ReplicationApplySystem::OnUpdate() {
     }
 }
 
-auto ReplicationApplySystem::DeclareAccess() const -> ecs::SystemAccess {
+auto ApplySystem::DeclareAccess() const -> ecs::SystemAccess {
     auto access = ecs::SystemAccess{}
                       .Writes<scene::Transform>()
                       .Writes<scene::TransformDirty>()
@@ -130,7 +130,7 @@ auto ReplicationApplySystem::DeclareAccess() const -> ecs::SystemAccess {
     return access;
 }
 
-auto ReplicationApplySystem::LastError() const -> Result<void> {
+auto ApplySystem::LastError() const -> Result<void> {
     return lastError_;
 }
 

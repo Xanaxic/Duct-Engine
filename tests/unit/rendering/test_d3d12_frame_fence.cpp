@@ -72,17 +72,17 @@ TEST(D3D12FrameFenceTracker, RejectsOutOfRangeFrameSlot) {
 }
 
 TEST(D3D12FrameSlotCount, NormalizesZeroAndAcceptsD3D12SwapchainLimit) {
-    auto zero = duct::rhi::d3d12::ResolveD3D12FrameSlotCount(0);
+    auto zero = duct::rhi::d3d12::ResolveFrameSlotCount(0);
     ASSERT_TRUE(zero.IsOk()) << zero.GetError().Message();
     EXPECT_EQ(zero.Unwrap(), 1u);
 
-    auto max = duct::rhi::d3d12::ResolveD3D12FrameSlotCount(8);
+    auto max = duct::rhi::d3d12::ResolveFrameSlotCount(8);
     ASSERT_TRUE(max.IsOk()) << max.GetError().Message();
     EXPECT_EQ(max.Unwrap(), 8u);
 }
 
 TEST(D3D12FrameSlotCount, RejectsFrameSlotCountAboveD3D12SwapchainLimit) {
-    auto result = duct::rhi::d3d12::ResolveD3D12FrameSlotCount(9);
+    auto result = duct::rhi::d3d12::ResolveFrameSlotCount(9);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);

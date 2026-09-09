@@ -14,7 +14,7 @@ auto Context::IsActive() const noexcept -> bool {
     return runtime_ != nullptr && runtime_->IsFrameActive(hostFrameSerial_);
 }
 
-auto Context::ResolveColor(ui_theme::UiColorRole role) const -> Result<Color> {
+auto Context::ResolveColor(ui_theme::ColorRole role) const -> Result<Color> {
     if (!IsActive() || ui_.theme == nullptr) {
         return Result<Color>::Err(ErrorCode::InvalidState,
                                       "DGUI color resolution requires an active theme",
@@ -27,9 +27,9 @@ auto Context::ResolveColor(ui_theme::UiColorRole role) const -> Result<Color> {
     return Result<Color>::Ok(PackColor(color.Unwrap()));
 }
 
-auto Context::ResolveFont(ui_theme::UiFontRole role) const -> Result<ui_theme::UiFontBinding> {
+auto Context::ResolveFont(ui_theme::FontRole role) const -> Result<ui_theme::FontBinding> {
     if (!IsActive() || ui_.theme == nullptr) {
-        return Result<ui_theme::UiFontBinding>::Err(ErrorCode::InvalidState,
+        return Result<ui_theme::FontBinding>::Err(ErrorCode::InvalidState,
                                                     "DGUI font resolution requires an active theme",
                                                     duct::ErrorSubsystem::Editor);
     }
@@ -40,7 +40,7 @@ auto Context::ResolveFont(ui_theme::UiFontRole role) const -> Result<ui_theme::U
     return font;
 }
 
-auto Context::ResolveMetric(ui_theme::UiMetricRole role) const -> Result<float> {
+auto Context::ResolveMetric(ui_theme::MetricRole role) const -> Result<float> {
     if (!IsActive() || ui_.theme == nullptr) {
         return Result<float>::Err(ErrorCode::InvalidState,
                                   "DGUI metric resolution requires an active theme",
@@ -66,13 +66,13 @@ auto Context::ValidateIconRole(ui_theme::EditorIconRole role) const -> Result<vo
     return Result<void>::Ok();
 }
 
-auto Context::LayoutScale() const -> Result<ui_runtime::UiLayoutScale> {
+auto Context::LayoutScale() const -> Result<ui_runtime::LayoutScale> {
     if (!IsActive()) {
-        return Result<ui_runtime::UiLayoutScale>::Err(
+        return Result<ui_runtime::LayoutScale>::Err(
             ErrorCode::InvalidState, "DGUI layout scale requires an active context",
             duct::ErrorSubsystem::Editor);
     }
-    return ui_runtime::ResolveUiLayoutScale(ui_.scale);
+    return ui_runtime::ResolveLayoutScale(ui_.scale);
 }
 
 auto Context::RegisterSemanticScope(SemanticScopeKind kind, bool nativeEndRequired,
@@ -139,19 +139,19 @@ auto Context::RecordSemanticTarget(std::string_view id, SemanticTargetKind kind,
 
 namespace detail {
 
-auto DguiContextAccess::DrawContext(const Context& context) noexcept
+auto ContextAccess::DrawContext(const Context& context) noexcept
     -> const ui_runtime::UiDrawContext* {
     return context.IsActive() ? &context.ui_ : nullptr;
 }
 
-auto BuildDguiContext(Runtime& runtime, ui_runtime::UiHostFrameToken hostToken,
+auto BuildDguiContext(Runtime& runtime, ui_runtime::HostFrameToken hostToken,
                       const ui_runtime::UiDrawContext& ui) -> Result<Context> {
     if (!hostToken.IsValid()) {
         return Result<Context>::Err(ErrorCode::InvalidData,
                                         "DGUI context requires a valid host frame token",
                                         duct::ErrorSubsystem::Editor);
     }
-    auto scaleValidation = ui_runtime::ValidateUiScaleEnvironment(ui.scale);
+    auto scaleValidation = ui_runtime::ValidateScaleEnvironment(ui.scale);
     if (scaleValidation.IsErr()) {
         auto scaleError = std::move(scaleValidation).TakeError();
         auto contextualError = duct::Error(scaleError.Code(),
@@ -185,7 +185,7 @@ auto BuildDguiContext(Runtime& runtime, ui_runtime::UiHostFrameToken hostToken,
                                         "DGUI context requires a texture policy",
                                         duct::ErrorSubsystem::Editor);
     }
-    auto iconPolicy = ui.texturePolicy->Role(ui_runtime::UiTextureRole::IconAtlas);
+    auto iconPolicy = ui.texturePolicy->Role(ui_runtime::TextureRole::IconAtlas);
     if (iconPolicy.IsErr()) {
         return duct::PropagateError(std::move(iconPolicy).TakeError(), "DGUI icon texture policy");
     }

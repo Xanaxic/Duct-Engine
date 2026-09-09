@@ -248,7 +248,7 @@ PassHasDepthAttachmentUse(const Builder::PassDeclaration& pass) noexcept {
 
 [[nodiscard]] auto ExecuteBarrierBatch(const CompilePlan& plan,
                                        const Physicalization& physicalization,
-                                       rhi::RHICommandList& commandList,
+                                       rhi::CommandList& commandList,
                                        std::span<const Barrier> barriers)
     -> Result<void> {
     if (barriers.empty()) {
@@ -275,7 +275,7 @@ PassHasDepthAttachmentUse(const Builder::PassDeclaration& pass) noexcept {
 
 [[nodiscard]] auto ExecuteBarriersBeforePass(const CompilePlan& plan,
                                              const Physicalization& physicalization,
-                                             rhi::RHICommandList& commandList,
+                                             rhi::CommandList& commandList,
                                              std::uint32_t passIndex) -> Result<void> {
     std::vector<Barrier> barriers;
     for (const auto& barrier : plan.barriers) {
@@ -289,7 +289,7 @@ PassHasDepthAttachmentUse(const Builder::PassDeclaration& pass) noexcept {
 
 [[nodiscard]] auto ExecuteFinalBarriers(const CompilePlan& plan,
                                         const Physicalization& physicalization,
-                                        rhi::RHICommandList& commandList) -> Result<void> {
+                                        rhi::CommandList& commandList) -> Result<void> {
     std::vector<Barrier> barriers;
     for (const auto& barrier : plan.barriers) {
         if (barrier.beforePassIndex != kInvalidPassIndex) {
@@ -1148,7 +1148,7 @@ auto FrameGraph::RequiresTransientPhysicalization() const -> Result<bool> {
     return Result<bool>::Ok(!compilePlan_.aliasPlan.allocations.empty());
 }
 
-auto FrameGraph::Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandList,
+auto FrameGraph::Execute(rhi::Device& device, rhi::CommandList& commandList,
                          const Physicalization& physicalization) -> Result<void> {
     auto planResult = GetCompilePlan();
     if (planResult.IsErr()) {

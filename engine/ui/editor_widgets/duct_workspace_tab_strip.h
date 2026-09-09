@@ -89,7 +89,7 @@ struct WorkspaceTabStripDesc {
     std::size_t otherHostCount = 0;
     bool primaryHost = false;
     bool interactionEnabled = true;
-    ui_runtime::UiLayoutScale scale;
+    ui_runtime::LayoutScale scale;
 };
 
 struct WorkspaceTabStripResult {

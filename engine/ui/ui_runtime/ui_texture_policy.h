@@ -9,64 +9,64 @@
 
 namespace duct::ui_runtime {
 
-enum class UiTextureRole : std::uint8_t {
+enum class TextureRole : std::uint8_t {
     IconAtlas,
     ThumbnailCache,
     BlurTransient,
 };
 
-inline constexpr std::size_t kUiTextureRoleCount = 3;
+inline constexpr std::size_t kTextureRoleCount = 3;
 
-enum class UiTextureClass : std::uint8_t {
+enum class TextureClass : std::uint8_t {
     Permanent,
     Session,
     Transient,
 };
 
-struct UiTextureRolePolicyDesc {
-    UiTextureRole role = UiTextureRole::IconAtlas;
-    UiTextureClass textureClass = UiTextureClass::Permanent;
+struct TextureRolePolicyDesc {
+    TextureRole role = TextureRole::IconAtlas;
+    TextureClass textureClass = TextureClass::Permanent;
     std::uint32_t reservedSlots = 0;
     bool required = false;
 };
 
-struct UiTextureRoleAvailabilityDesc {
-    UiTextureRole role = UiTextureRole::IconAtlas;
+struct TextureRoleAvailabilityDesc {
+    TextureRole role = TextureRole::IconAtlas;
     std::uint32_t availableSlots = 0;
 };
 
-struct UiTexturePolicyDesc {
+struct TexturePolicyDesc {
     std::uint32_t maxTextures = 3;
-    const UiTextureRolePolicyDesc* roles = nullptr;
+    const TextureRolePolicyDesc* roles = nullptr;
     std::size_t roleCount = 0;
-    const UiTextureRoleAvailabilityDesc* availability = nullptr;
+    const TextureRoleAvailabilityDesc* availability = nullptr;
     std::size_t availabilityCount = 0;
 };
 
-struct UiTextureRolePolicyView {
-    UiTextureRole role = UiTextureRole::IconAtlas;
-    UiTextureClass textureClass = UiTextureClass::Permanent;
+struct TextureRolePolicyView {
+    TextureRole role = TextureRole::IconAtlas;
+    TextureClass textureClass = TextureClass::Permanent;
     std::uint32_t reservedSlots = 0;
     std::uint32_t availableSlots = 0;
     bool required = false;
     bool configured = false;
 };
 
-class UiTexturePolicy {
+class TexturePolicy {
   public:
-    UiTexturePolicy() = default;
+    TexturePolicy() = default;
 
-    [[nodiscard]] auto Initialize(const UiTexturePolicyDesc& desc) -> Result<void>;
+    [[nodiscard]] auto Initialize(const TexturePolicyDesc& desc) -> Result<void>;
     [[nodiscard]] auto MaxTextures() const noexcept -> std::uint32_t;
     [[nodiscard]] auto ReservedSlots() const noexcept -> std::uint32_t;
     [[nodiscard]] auto RoleCount() const noexcept -> std::size_t;
-    [[nodiscard]] auto Role(UiTextureRole role) const -> Result<UiTextureRolePolicyView>;
+    [[nodiscard]] auto Role(TextureRole role) const -> Result<TextureRolePolicyView>;
 
   private:
     std::uint32_t maxTextures_ = 0;
     std::uint32_t reservedSlots_ = 0;
     std::size_t roleCount_ = 0;
-    std::array<UiTextureRolePolicyView, kUiTextureRoleCount> roles_{};
+    std::array<TextureRolePolicyView, kTextureRoleCount> roles_{};
 };
 
 } // namespace duct::ui_runtime

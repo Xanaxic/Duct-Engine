@@ -12,7 +12,7 @@ struct WorkTrayScrollMetrics {
 };
 
 [[nodiscard]] auto ComputeWorkTrayScrollMetrics(float viewportHeight, float contentHeight,
-                                                      ui_runtime::UiLayoutScale uiScale)
+                                                      ui_runtime::LayoutScale uiScale)
     -> Result<WorkTrayScrollMetrics>;
 
 } // namespace duct::editor

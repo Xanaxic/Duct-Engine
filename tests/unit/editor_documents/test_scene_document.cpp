@@ -12,7 +12,7 @@
 #include "engine/ui/editor_framework/editor_document_registry.h"
 #include "engine/ui/editor_framework/editor_document_types.h"
 
-// SceneSerializer requires a TypeRegistry; we borrow from ReflectionContext.
+// Serializer requires a TypeRegistry; we borrow from ReflectionContext.
 #include "engine/ui/editor_framework/editor_reflection_context.h"
 
 #include <gtest/gtest.h>
@@ -28,7 +28,7 @@ namespace {
 using namespace duct::editor_documents;
 using namespace duct::editor_framework;
 
-// Fixture that owns World + SceneWorld + SceneSerializer + CommandStack.
+// Fixture that owns World + SceneWorld + Serializer + CommandStack.
 class SceneDocumentTest : public ::testing::Test {
 protected:
     void SetUp() override {
@@ -38,19 +38,19 @@ protected:
         ASSERT_TRUE(reflResult.IsOk()) << reflResult.GetError().Message();
         reflection_ = std::make_unique<ReflectionContext>(std::move(reflResult).Unwrap());
         serializer_ =
-            std::make_unique<duct::scene::SceneSerializer>(reflection_->Types());
+            std::make_unique<duct::scene::Serializer>(reflection_->Types());
     }
 
     duct::ecs::World& World() { return *world_; }
     duct::scene::SceneWorld& SceneWorld() { return *sceneWorld_; }
-    const duct::scene::SceneSerializer& Serializer() { return *serializer_; }
+    const duct::scene::Serializer& Serializer() { return *serializer_; }
     ::duct::editor_framework::CommandStack& CommandStack() { return commandStack_; }
 
 private:
     std::unique_ptr<duct::ecs::World> world_;
     std::unique_ptr<duct::scene::SceneWorld> sceneWorld_;
     std::unique_ptr<ReflectionContext> reflection_;
-    std::unique_ptr<duct::scene::SceneSerializer> serializer_;
+    std::unique_ptr<duct::scene::Serializer> serializer_;
     ::duct::editor_framework::CommandStack commandStack_{};
 };
 
@@ -166,7 +166,7 @@ TEST_F(SceneDocumentTest, SaveWritesUnknownComponentsBack) {
     const auto id = SceneWorld().GetSceneId(entity);
     ASSERT_TRUE(id.has_value());
 
-    auto storeResult = World().GetSingleton<duct::scene::SceneUnknownComponentStore>();
+    auto storeResult = World().GetSingleton<duct::scene::UnknownComponentStore>();
     ASSERT_TRUE(storeResult.IsOk());
     const std::vector<std::byte> payload{std::byte{0x01}, std::byte{0x02}, std::byte{0xFF}};
     storeResult.Unwrap().get().byEntity[id.value()].push_back(duct::scene::UnknownComponentRecord{

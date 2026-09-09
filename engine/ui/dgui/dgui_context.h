@@ -18,8 +18,8 @@ class DockRuntime;
 enum class SemanticTargetKind : std::uint8_t;
 
 namespace detail {
-struct DguiContextAccess;
-[[nodiscard]] auto BuildDguiContext(Runtime& runtime, ui_runtime::UiHostFrameToken hostToken,
+struct ContextAccess;
+[[nodiscard]] auto BuildDguiContext(Runtime& runtime, ui_runtime::HostFrameToken hostToken,
                                     const ui_runtime::UiDrawContext& ui) -> Result<Context>;
 } // namespace detail
 
@@ -61,12 +61,12 @@ enum class SemanticScopeKind : std::uint8_t {
 class Context final {
   public:
     [[nodiscard]] auto IsActive() const noexcept -> bool;
-    [[nodiscard]] auto ResolveColor(ui_theme::UiColorRole role) const -> Result<Color>;
-    [[nodiscard]] auto ResolveFont(ui_theme::UiFontRole role) const
-        -> Result<ui_theme::UiFontBinding>;
-    [[nodiscard]] auto ResolveMetric(ui_theme::UiMetricRole role) const -> Result<float>;
+    [[nodiscard]] auto ResolveColor(ui_theme::ColorRole role) const -> Result<Color>;
+    [[nodiscard]] auto ResolveFont(ui_theme::FontRole role) const
+        -> Result<ui_theme::FontBinding>;
+    [[nodiscard]] auto ResolveMetric(ui_theme::MetricRole role) const -> Result<float>;
     [[nodiscard]] auto ValidateIconRole(ui_theme::EditorIconRole role) const -> Result<void>;
-    [[nodiscard]] auto LayoutScale() const -> Result<ui_runtime::UiLayoutScale>;
+    [[nodiscard]] auto LayoutScale() const -> Result<ui_runtime::LayoutScale>;
     [[nodiscard]] auto Style() const noexcept -> const dgui::Style& { return style_; }
     [[nodiscard]] auto HostFrameSerial() const noexcept -> std::uint64_t {
         return hostFrameSerial_;
@@ -102,9 +102,9 @@ class Context final {
     std::uint64_t hostFrameSerial_ = 0;
     std::uint64_t runtimeGeneration_ = 0;
 
-    friend auto detail::BuildDguiContext(Runtime&, ui_runtime::UiHostFrameToken,
+    friend auto detail::BuildDguiContext(Runtime&, ui_runtime::HostFrameToken,
                                          const ui_runtime::UiDrawContext&) -> Result<Context>;
-    friend struct detail::DguiContextAccess;
+    friend struct detail::ContextAccess;
     friend class Frame;
     friend class ChildScope;
     friend class DockRuntime;

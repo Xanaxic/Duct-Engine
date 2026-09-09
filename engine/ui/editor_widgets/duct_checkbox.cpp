@@ -48,7 +48,7 @@ constexpr float kGeometryTolerance = 0.01F;
 }
 
 [[nodiscard]] auto CenteredPixelRect(const dgui::Rect& bounds, float logicalWidth,
-                                     float logicalHeight, ui_runtime::UiLayoutScale scale) noexcept
+                                     float logicalHeight, ui_runtime::LayoutScale scale) noexcept
     -> dgui::Rect {
     const float width = std::round(logicalWidth * scale.Value());
     const float height = std::round(logicalHeight * scale.Value());
@@ -75,7 +75,7 @@ auto DrawCheckbox(const dgui::Context& context, dgui::Canvas& canvas,
         return Result<void>::Ok();
     }
 
-    DUCT_TRY_ASSIGN(const auto accent, context.ResolveColor(ui_theme::UiColorRole::Accent));
+    DUCT_TRY_ASSIGN(const auto accent, context.ResolveColor(ui_theme::ColorRole::Accent));
     if (desc.state == CheckboxState::Checked) {
         const auto mark =
             CenteredPixelRect(desc.rect, kCheckedMarkSize, kCheckedMarkSize, desc.scale);

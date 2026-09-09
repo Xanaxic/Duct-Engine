@@ -15,7 +15,7 @@ namespace duct::rhi::detail {
 
 // Backend-private identity policy backing the public PresentationTargetHandle contract without
 // exposing backend storage or lifecycle state.
-struct BackendPresentationTargetHandle {
+struct PresentationTargetRegistryHandle {
     static constexpr std::uint32_t kInvalidIndex = 0xFFFFFFFFU;
 
     std::uint32_t index = kInvalidIndex;
@@ -25,41 +25,41 @@ struct BackendPresentationTargetHandle {
         return index != kInvalidIndex && generation != 0;
     }
 
-    friend constexpr auto operator==(BackendPresentationTargetHandle,
-                                     BackendPresentationTargetHandle) noexcept -> bool = default;
+    friend constexpr auto operator==(PresentationTargetRegistryHandle,
+                                     PresentationTargetRegistryHandle) noexcept -> bool = default;
 };
 
-enum class BackendPresentationTargetPacingRole : std::uint8_t {
+enum class PresentationTargetPacingRole : std::uint8_t {
     PrimaryFramePacer,
     Follower,
 };
 
-enum class BackendPresentationTargetRegistryState : std::uint8_t {
+enum class PresentationTargetRegistryState : std::uint8_t {
     Creating,
     Live,
     Retiring,
 };
 
-struct BackendPresentationTargetRetirementKey {
+struct PresentationTargetRetirementKey {
     std::uint64_t serial = 0;
-    std::uint32_t index = BackendPresentationTargetHandle::kInvalidIndex;
+    std::uint32_t index = PresentationTargetRegistryHandle::kInvalidIndex;
     std::uint32_t generation = 0;
 
     [[nodiscard]] constexpr auto IsValid() const noexcept -> bool {
-        return serial != 0 && index != BackendPresentationTargetHandle::kInvalidIndex &&
+        return serial != 0 && index != PresentationTargetRegistryHandle::kInvalidIndex &&
                generation != 0;
     }
 
-    friend constexpr auto operator==(BackendPresentationTargetRetirementKey,
-                                     BackendPresentationTargetRetirementKey) noexcept
+    friend constexpr auto operator==(PresentationTargetRetirementKey,
+                                     PresentationTargetRetirementKey) noexcept
         -> bool = default;
 };
 
-struct BackendPresentationTargetRegistryRecord {
-    BackendPresentationTargetHandle handle{};
+struct PresentationTargetRegistryRecord {
+    PresentationTargetRegistryHandle handle{};
     platform::WindowId windowId{};
-    BackendPresentationTargetPacingRole pacingRole = BackendPresentationTargetPacingRole::Follower;
-    BackendPresentationTargetRegistryState state = BackendPresentationTargetRegistryState::Creating;
+    PresentationTargetPacingRole pacingRole = PresentationTargetPacingRole::Follower;
+    PresentationTargetRegistryState state = PresentationTargetRegistryState::Creating;
     std::uint64_t retirementSerial = 0;
     std::string debugName;
 };
@@ -68,36 +68,36 @@ struct BackendPresentationTargetRegistryRecord {
 // surfaces, swapchains, views, and synchronization remain in each backend's record storage. This
 // policy prevents those storages from diverging on handle generation, WindowId uniqueness, or
 // primary/follower lifetime ordering.
-class BackendPresentationTargetRegistry {
+class PresentationTargetRegistry {
   public:
-    BackendPresentationTargetRegistry() = default;
+    PresentationTargetRegistry() = default;
 
-    BackendPresentationTargetRegistry(const BackendPresentationTargetRegistry&) = delete;
-    auto operator=(const BackendPresentationTargetRegistry&)
-        -> BackendPresentationTargetRegistry& = delete;
-    BackendPresentationTargetRegistry(BackendPresentationTargetRegistry&&) = delete;
-    auto operator=(BackendPresentationTargetRegistry&&)
-        -> BackendPresentationTargetRegistry& = delete;
+    PresentationTargetRegistry(const PresentationTargetRegistry&) = delete;
+    auto operator=(const PresentationTargetRegistry&)
+        -> PresentationTargetRegistry& = delete;
+    PresentationTargetRegistry(PresentationTargetRegistry&&) = delete;
+    auto operator=(PresentationTargetRegistry&&)
+        -> PresentationTargetRegistry& = delete;
 
     [[nodiscard]] auto ReserveCreation(platform::WindowId windowId,
-                                       BackendPresentationTargetPacingRole pacingRole,
+                                       PresentationTargetPacingRole pacingRole,
                                        std::string debugName)
-        -> Result<BackendPresentationTargetHandle>;
-    [[nodiscard]] auto CommitCreation(BackendPresentationTargetHandle handle) -> Result<void>;
-    [[nodiscard]] auto RollbackCreation(BackendPresentationTargetHandle handle) -> Result<void>;
+        -> Result<PresentationTargetRegistryHandle>;
+    [[nodiscard]] auto CommitCreation(PresentationTargetRegistryHandle handle) -> Result<void>;
+    [[nodiscard]] auto RollbackCreation(PresentationTargetRegistryHandle handle) -> Result<void>;
 
-    [[nodiscard]] auto Resolve(BackendPresentationTargetHandle handle, const char* operation) const
-        -> Result<std::reference_wrapper<const BackendPresentationTargetRegistryRecord>>;
-    [[nodiscard]] auto ResolveLive(BackendPresentationTargetHandle handle,
+    [[nodiscard]] auto Resolve(PresentationTargetRegistryHandle handle, const char* operation) const
+        -> Result<std::reference_wrapper<const PresentationTargetRegistryRecord>>;
+    [[nodiscard]] auto ResolveLive(PresentationTargetRegistryHandle handle,
                                    const char* operation) const
-        -> Result<std::reference_wrapper<const BackendPresentationTargetRegistryRecord>>;
+        -> Result<std::reference_wrapper<const PresentationTargetRegistryRecord>>;
 
-    [[nodiscard]] auto BeginRetirement(BackendPresentationTargetHandle handle)
-        -> Result<BackendPresentationTargetRetirementKey>;
-    [[nodiscard]] auto ResolveRetiring(BackendPresentationTargetRetirementKey key,
+    [[nodiscard]] auto BeginRetirement(PresentationTargetRegistryHandle handle)
+        -> Result<PresentationTargetRetirementKey>;
+    [[nodiscard]] auto ResolveRetiring(PresentationTargetRetirementKey key,
                                        const char* operation) const
-        -> Result<std::reference_wrapper<const BackendPresentationTargetRegistryRecord>>;
-    [[nodiscard]] auto CompleteRetirement(BackendPresentationTargetRetirementKey key)
+        -> Result<std::reference_wrapper<const PresentationTargetRegistryRecord>>;
+    [[nodiscard]] auto CompleteRetirement(PresentationTargetRetirementKey key)
         -> Result<void>;
 
     [[nodiscard]] auto ValidateEmpty(const char* operation) const -> Result<void>;
@@ -107,7 +107,7 @@ class BackendPresentationTargetRegistry {
     [[nodiscard]] auto HasLivePrimary() const noexcept -> bool;
 
   private:
-    friend class BackendPresentationTargetRegistryTestAccess;
+    friend class PresentationTargetRegistryTestAccess;
 
     struct WindowIdHasher {
         [[nodiscard]] auto operator()(platform::WindowId id) const noexcept -> std::size_t {
@@ -118,19 +118,19 @@ class BackendPresentationTargetRegistry {
     struct Slot {
         std::uint32_t generation = 1;
         bool permanentlyRetired = false;
-        std::optional<BackendPresentationTargetRegistryRecord> record;
+        std::optional<PresentationTargetRegistryRecord> record;
     };
 
-    [[nodiscard]] auto ResolveSlot(BackendPresentationTargetHandle handle, const char* operation)
+    [[nodiscard]] auto ResolveSlot(PresentationTargetRegistryHandle handle, const char* operation)
         -> Result<std::reference_wrapper<Slot>>;
-    [[nodiscard]] auto ResolveSlot(BackendPresentationTargetHandle handle,
+    [[nodiscard]] auto ResolveSlot(PresentationTargetRegistryHandle handle,
                                    const char* operation) const
         -> Result<std::reference_wrapper<const Slot>>;
     [[nodiscard]] auto EraseRecordAndRecycle(std::uint32_t index, const char* operation)
         -> Result<void>;
-    [[nodiscard]] auto SetGenerationForTesting(BackendPresentationTargetHandle handle,
+    [[nodiscard]] auto SetGenerationForTesting(PresentationTargetRegistryHandle handle,
                                                std::uint32_t generation)
-        -> Result<BackendPresentationTargetHandle>;
+        -> Result<PresentationTargetRegistryHandle>;
 
     std::vector<Slot> slots_;
     std::vector<std::uint32_t> freeIndices_;
@@ -142,12 +142,12 @@ class BackendPresentationTargetRegistry {
     bool primaryEverCommitted_ = false;
 };
 
-class BackendPresentationTargetRegistryTestAccess {
+class PresentationTargetRegistryTestAccess {
   public:
-    [[nodiscard]] static auto SetGeneration(BackendPresentationTargetRegistry& registry,
-                                            BackendPresentationTargetHandle handle,
+    [[nodiscard]] static auto SetGeneration(PresentationTargetRegistry& registry,
+                                            PresentationTargetRegistryHandle handle,
                                             std::uint32_t generation)
-        -> Result<BackendPresentationTargetHandle> {
+        -> Result<PresentationTargetRegistryHandle> {
         return registry.SetGenerationForTesting(handle, generation);
     }
 };

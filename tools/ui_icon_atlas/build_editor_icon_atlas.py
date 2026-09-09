@@ -838,7 +838,7 @@ def render_manifest_header(
         [
         "    }};",
         "",
-        f"inline constexpr std::array<UiIconManifestEntry, {len(packed)}>",
+        f"inline constexpr std::array<IconManifestEntry, {len(packed)}>",
         "    kGeneratedEditorIconManifestEntries{{",
         ]
     )
@@ -848,7 +848,7 @@ def render_manifest_header(
             "        "
             f"{{::{role_namespace}::EditorIconRole::{icon.source.role}, "
             f"{icon.variant.atlas_index}, "
-            f"UiIconPixelRect{{{rect.x}, {rect.y}, {rect.width}, {rect.height}}}, "
+            f"IconPixelRect{{{rect.x}, {rect.y}, {rect.width}, {rect.height}}}, "
             f"{icon.variant.scale:.1f}F}},"
         )
     lines.extend(
@@ -856,8 +856,8 @@ def render_manifest_header(
             "    }};",
             "",
             "[[nodiscard]] constexpr auto GeneratedEditorIconManifest() noexcept "
-            "-> UiIconManifestDesc {",
-            "    return UiIconManifestDesc{",
+            "-> IconManifestDesc {",
+            "    return IconManifestDesc{",
             "        .entries = kGeneratedEditorIconManifestEntries.data(),",
             "        .entryCount = kGeneratedEditorIconManifestEntries.size(),",
             "        .atlasCount = kGeneratedEditorIconAtlasLayouts.size(),",

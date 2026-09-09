@@ -78,7 +78,7 @@ struct FrameResourceContext {
 - `frameSerial` 单调递增，从 1 开始，只标识成功建立的 RHI Active batch；`frameSlot` 是 slot 轮转的唯一
   authority，调用方不得用 serial 取模推导 slot。
 - backend 不得因 `GetFrameResourceContext()` 产生额外同步原语或 GPU wait。
-- product `RenderFrameLifecycle` serial 记录每次 product-frame attempt，包含最终进入
+- product `FrameLifecycle` serial 记录每次 product-frame attempt，包含最终进入
   `PresentationBatchInactive` 的 attempt；RHI serial 只记录 Active batch，因此两者可合法分叉。Application
   以 lifecycle serial 为上层 identity，并由 `RhiFrameRetirementWaiter` 显式映射到真实 RHI context；绑定时
   仍要求 frame slot 与 frames-in-flight 完全一致。
@@ -173,7 +173,7 @@ Frame-local 指针、bind group、mapped slice 和 command list 都不能跨 fra
 | Failed | upload 或 barrier 失败；上层收到 `Result` 错误。 |
 
 禁止在 upload 未 retired 时把资源标为 resident 或写入长期 bindless slot。
-Direct-write 到 `DeviceLocalHostVisible` 资源只有在初始 upload 或目标 subrange 的 last-use progress 已 retired 时才能发布 `Resident`；未 retired 的 resident subrange 必须走 `StagingCopy` 或 per-frame/ring-buffered update 语义。非 coherent mapped upload/readback 必须按 `RHIDeviceLimits::nonCoherentAtomSize` 计算 flush/invalidate range。
+Direct-write 到 `DeviceLocalHostVisible` 资源只有在初始 upload 或目标 subrange 的 last-use progress 已 retired 时才能发布 `Resident`；未 retired 的 resident subrange 必须走 `StagingCopy` 或 per-frame/ring-buffered update 语义。非 coherent mapped upload/readback 必须按 `DeviceLimits::nonCoherentAtomSize` 计算 flush/invalidate range。
 
 ### 5. Barrier 与 Queue Ownership
 

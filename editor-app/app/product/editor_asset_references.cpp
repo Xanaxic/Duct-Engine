@@ -121,7 +121,7 @@ auto InspectSceneAssetReferences(std::span<const std::byte> bytes)
         return Result<std::vector<core::AssetId>>::Err(
             ReferenceError("Scene exceeds reference scan byte limit"));
     core::TypeRegistry registry;
-    scene::SceneSerializer serializer(registry);
+    scene::Serializer serializer(registry);
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
     DUCT_TRY_ASSIGN(auto loaded, serializer.Load(sceneWorld, bytes));
@@ -168,7 +168,7 @@ auto ValidateProjectAssetRemoval(const std::filesystem::path& root,
         if (std::ranges::any_of(activeIds, referenced))
             referrers.insert("The open Scene");
     }
-    DUCT_TRY_ASSIGN(auto database, asset_database::LoadOrCreateProjectAssetDatabase(root));
+    DUCT_TRY_ASSIGN(auto database, asset_database::LoadOrCreateDatabase(root));
     std::set<std::filesystem::path> ownedArtifacts;
     for (const auto& entry : database.GetEntries()) {
         if (referenced(entry.assetId)) {
@@ -252,7 +252,7 @@ auto ValidateProjectAssetRemoval(const std::filesystem::path& root,
         } else if (material && !ownedArtifacts.contains(path)) {
             DUCT_TRY_ASSIGN(auto parsed, resource::MigrateMaterialBytesToCurrent(bytes));
             for (const auto id :
-                 {parsed.first.GetAlbedoMap().assetId, parsed.first.GetNormalMap().assetId,
+                 {parsed.first.GetBaseColorMap().assetId, parsed.first.GetNormalMap().assetId,
                   parsed.first.GetMetallicRoughnessMap().assetId,
                   parsed.first.GetEmissiveMap().assetId})
                 if (referenced(id))

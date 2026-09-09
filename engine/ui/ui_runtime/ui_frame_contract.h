@@ -13,38 +13,38 @@ class Frame;
 namespace duct::ui_runtime {
 
 namespace detail {
-class UiFrameContractTestAccess;
+class FrameContractTestAccess;
 }
 
-class UiHostFrameToken final {
+class HostFrameToken final {
   public:
-    UiHostFrameToken() = default;
+    HostFrameToken() = default;
 
     [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return serial_ != 0; }
     [[nodiscard]] constexpr auto Serial() const noexcept -> std::uint64_t { return serial_; }
-    friend constexpr auto operator==(UiHostFrameToken, UiHostFrameToken) noexcept
+    friend constexpr auto operator==(HostFrameToken, HostFrameToken) noexcept
         -> bool = default;
 
   private:
-    explicit constexpr UiHostFrameToken(std::uint64_t serial) noexcept : serial_(serial) {}
+    explicit constexpr HostFrameToken(std::uint64_t serial) noexcept : serial_(serial) {}
 
     std::uint64_t serial_ = 0;
 
     friend class imgui_backend::ImGuiBackend;
-    friend class detail::UiFrameContractTestAccess;
+    friend class detail::FrameContractTestAccess;
 };
 
-class UiSemanticFrameToken final {
+class SemanticFrameToken final {
   public:
-    UiSemanticFrameToken() = default;
+    SemanticFrameToken() = default;
 
     [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return serial_ != 0; }
     [[nodiscard]] constexpr auto Serial() const noexcept -> std::uint64_t { return serial_; }
-    friend constexpr auto operator==(UiSemanticFrameToken, UiSemanticFrameToken) noexcept
+    friend constexpr auto operator==(SemanticFrameToken, SemanticFrameToken) noexcept
         -> bool = default;
 
   private:
-    explicit constexpr UiSemanticFrameToken(std::uint64_t serial) noexcept : serial_(serial) {}
+    explicit constexpr SemanticFrameToken(std::uint64_t serial) noexcept : serial_(serial) {}
 
     std::uint64_t serial_ = 0;
 

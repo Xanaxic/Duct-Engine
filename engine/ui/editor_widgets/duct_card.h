@@ -20,7 +20,7 @@ struct CardDesc {
     CardKind kind = CardKind::ProjectManagerTemplate;
     bool selected = false;
     bool disabled = false;
-    ui_runtime::UiLayoutScale scale;
+    ui_runtime::LayoutScale scale;
 };
 
 struct CardResult {

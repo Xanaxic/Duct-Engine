@@ -19,32 +19,32 @@
 
 namespace duct::startup_presentation::detail::win32 {
 
-struct StartupMonitorSelection final {
+struct MonitorSelection final {
     HMONITOR monitor = nullptr;
-    StartupMonitorWorkArea workArea{};
+    MonitorWorkArea workArea{};
     POINT provisionalOrigin{};
     std::optional<Error> fallbackDiagnostic;
 };
 
-struct StartupAppliedWindowLayout final {
-    StartupPhysicalLayout layout{};
+struct AppliedWindowLayout final {
+    PhysicalLayout layout{};
     std::uint32_t dpi = 0;
 };
 
-[[nodiscard]] auto SelectInitialStartupMonitor(StartupWindowPlacement placement)
-    -> Result<StartupMonitorSelection>;
-[[nodiscard]] auto SelectStartupMonitorForSuggestedBounds(const RECT& suggestedBounds)
-    -> Result<StartupMonitorSelection>;
-[[nodiscard]] auto SelectStartupMonitorForWindow(HWND window) -> Result<StartupMonitorSelection>;
-[[nodiscard]] auto QueryStartupWindowDpi(HWND window) -> Result<std::uint32_t>;
-[[nodiscard]] auto ApplyStartupWindowLayout(HWND window, const StartupPhysicalLayout& layout,
+[[nodiscard]] auto SelectInitialMonitor(SplashPlacement placement)
+    -> Result<MonitorSelection>;
+[[nodiscard]] auto SelectMonitorForSuggestedBounds(const RECT& suggestedBounds)
+    -> Result<MonitorSelection>;
+[[nodiscard]] auto SelectMonitorForWindow(HWND window) -> Result<MonitorSelection>;
+[[nodiscard]] auto QueryWindowDpi(HWND window) -> Result<std::uint32_t>;
+[[nodiscard]] auto ApplyPhysicalLayout(HWND window, const PhysicalLayout& layout,
                                             HMONITOR expectedMonitor,
                                             std::optional<std::uint32_t> expectedDpi)
     -> Result<void>;
-[[nodiscard]] auto ApplyInitialStartupWindowLayout(HWND window, const StartupSplashSpec& spec,
-                                                   const StartupMonitorSelection& monitor,
+[[nodiscard]] auto ApplyInitialPhysicalLayout(HWND window, const SplashSpec& spec,
+                                                   const MonitorSelection& monitor,
                                                    std::optional<std::uint32_t> dpiOverride)
-    -> Result<StartupAppliedWindowLayout>;
+    -> Result<AppliedWindowLayout>;
 
 } // namespace duct::startup_presentation::detail::win32
 

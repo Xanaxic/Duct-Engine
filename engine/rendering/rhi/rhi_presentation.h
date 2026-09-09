@@ -16,7 +16,7 @@
 
 namespace duct::rhi {
 
-class RHIDevice;
+class Device;
 
 struct FrameResourceContext {
     std::uint32_t frameSlot = 0;
@@ -128,16 +128,16 @@ class PresentationBatch final {
     }
 
   private:
-    friend class RHIDevice;
+    friend class Device;
 
-    PresentationBatch(RHIDevice& owner, std::uint64_t serial) noexcept
+    PresentationBatch(Device& owner, std::uint64_t serial) noexcept
         : owner_(&owner), serial_(serial) {}
     void Invalidate() noexcept {
         owner_ = nullptr;
         serial_ = 0;
     }
 
-    RHIDevice* owner_ = nullptr;
+    Device* owner_ = nullptr;
     std::uint64_t serial_ = 0;
 };
 
@@ -210,9 +210,9 @@ class SubmittedPresentationBatch final {
     std::vector<PresentationTargetSubmitOutcome> targetOutcomes_;
 };
 
-class RhiUntrackableSubmission {
+class UntrackableSubmission {
   public:
-    explicit RhiUntrackableSubmission(Error&& terminalError);
+    explicit UntrackableSubmission(Error&& terminalError);
 
     [[nodiscard]] auto GetError() const noexcept -> const Error& { return terminalError_; }
     [[nodiscard]] auto TakeError() && -> Error { return std::move(terminalError_); }
@@ -222,7 +222,7 @@ class RhiUntrackableSubmission {
 };
 
 using SubmitPresentationBatchOutcome =
-    std::variant<SubmittedPresentationBatch, RhiUntrackableSubmission>;
+    std::variant<SubmittedPresentationBatch, UntrackableSubmission>;
 
 struct PresentationTargetRetirementTicket {
     std::uint64_t serial = 0;
@@ -243,18 +243,18 @@ struct PresentationRetirementServiceResult {
 };
 
 // Move-only factory result keeps the primary target explicitly named from the first public owner.
-struct RHIDeviceCreateResult {
-    RHIDeviceCreateResult(std::unique_ptr<RHIDevice> deviceValue,
+struct DeviceCreateResult {
+    DeviceCreateResult(std::unique_ptr<Device> deviceValue,
                           PresentationTargetHandle primaryTarget) noexcept;
-    ~RHIDeviceCreateResult();
+    ~DeviceCreateResult();
 
-    RHIDeviceCreateResult(RHIDeviceCreateResult&&) noexcept;
-    auto operator=(RHIDeviceCreateResult&&) noexcept -> RHIDeviceCreateResult&;
+    DeviceCreateResult(DeviceCreateResult&&) noexcept;
+    auto operator=(DeviceCreateResult&&) noexcept -> DeviceCreateResult&;
 
-    RHIDeviceCreateResult(const RHIDeviceCreateResult&) = delete;
-    auto operator=(const RHIDeviceCreateResult&) -> RHIDeviceCreateResult& = delete;
+    DeviceCreateResult(const DeviceCreateResult&) = delete;
+    auto operator=(const DeviceCreateResult&) -> DeviceCreateResult& = delete;
 
-    std::unique_ptr<RHIDevice> device;
+    std::unique_ptr<Device> device;
     PresentationTargetHandle primaryPresentationTarget{};
 };
 

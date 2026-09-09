@@ -39,7 +39,7 @@ enum class WindowChromeButtonKind : std::uint8_t {
 
 enum class WindowChromeButtonRole : std::uint8_t {
     Minimize,
-    MaximizeOrRestore,
+    ToggleMaximize,
     Close,
 };
 
@@ -50,7 +50,7 @@ struct WindowChromeButtonDesc {
     WindowChromeButtonRole role = WindowChromeButtonRole::Minimize;
     bool maximized = false;
     bool interactionEnabled = true;
-    ui_runtime::UiLayoutScale scale;
+    ui_runtime::LayoutScale scale;
 };
 
 struct WindowChromeButtonResult {
@@ -61,7 +61,7 @@ struct WindowChromeButtonResult {
 enum class WindowChromeAction : std::uint8_t {
     None,
     Minimize,
-    MaximizeOrRestore,
+    ToggleMaximize,
     Close,
 };
 

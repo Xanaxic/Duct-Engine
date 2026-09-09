@@ -32,7 +32,7 @@ class ResourceRegistry;
 } // namespace duct::resource
 
 namespace duct::rhi {
-class RHIDevice;
+class Device;
 } // namespace duct::rhi
 
 namespace duct::scene {
@@ -64,7 +64,7 @@ struct EngineContext {
     platform::Window* window = nullptr;
     platform::WindowId primaryWindowId{};
     const platform::Input* input = nullptr; // per-frame input snapshot (game loop owned)
-    rhi::RHIDevice* rhiDevice = nullptr;
+    rhi::Device* rhiDevice = nullptr;
     rhi::PresentationTargetHandle primaryPresentationTarget{};
 
     io::VFS* vfs = nullptr;

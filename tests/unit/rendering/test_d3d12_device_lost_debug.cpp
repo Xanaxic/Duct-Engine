@@ -31,11 +31,11 @@ using duct::rhi::d3d12::D3D12Device;
 using duct::rhi::d3d12::D3D12DeviceLostTracker;
 using duct::rhi::d3d12::FormatD3D12DredAutoBreadcrumbs;
 using duct::rhi::d3d12::FormatD3D12DredPageFault;
-using duct::rhi::d3d12::HandleD3D12CommandListCloseFailure;
+using duct::rhi::d3d12::HandleCommandListCloseFailure;
 using duct::rhi::d3d12::IsD3D12DeviceRemovedResult;
 using duct::rhi::d3d12::MakeD3D12Error;
 using duct::rhi::d3d12::MakeD3D12Win32Error;
-using duct::rhi::d3d12::RecordSubmittedFrameFenceSignalFailure;
+using duct::rhi::d3d12::RecordSubmittedFenceSignalFailure;
 using duct::rhi::d3d12::ToRhiValidationSeverity;
 
 TEST(D3D12Device, UninitializedDeviceFeatureProfileFailsLoudly) {
@@ -180,7 +180,7 @@ TEST(D3D12DeviceLost, CloseFailureAttemptsRecoveryAndReturnsBackendFailureWhenDe
     bool recreateCalled = false;
 
     auto result =
-        HandleD3D12CommandListCloseFailure(tracker, E_INVALIDARG, nullptr, [&recreateCalled]() {
+        HandleCommandListCloseFailure(tracker, E_INVALIDARG, nullptr, [&recreateCalled]() {
             recreateCalled = true;
             return duct::Result<void>::Ok();
         });
@@ -199,7 +199,7 @@ TEST(D3D12DeviceLost, CloseFailureAttemptsRecoveryAndReturnsBackendFailureWhenDe
 TEST(D3D12DeviceLost, CloseFailureKeepsNativeRootAndRelatesRecreateFailure) {
     D3D12DeviceLostTracker tracker;
 
-    auto result = HandleD3D12CommandListCloseFailure(tracker, E_INVALIDARG, nullptr, []() {
+    auto result = HandleCommandListCloseFailure(tracker, E_INVALIDARG, nullptr, []() {
         return duct::Result<void>::Err(ErrorCode::InvalidData, "recreate failed",
                                        duct::ErrorSubsystem::Rendering);
     });
@@ -255,7 +255,7 @@ TEST(D3D12DeviceLost, CloseDeviceRemovedSkipsRecoveryAndMarksDeviceLost) {
     D3D12DeviceLostTracker tracker;
     bool recreateCalled = false;
 
-    auto result = HandleD3D12CommandListCloseFailure(tracker, DXGI_ERROR_DEVICE_REMOVED, nullptr,
+    auto result = HandleCommandListCloseFailure(tracker, DXGI_ERROR_DEVICE_REMOVED, nullptr,
                                                      [&recreateCalled]() {
                                                          recreateCalled = true;
                                                          return duct::Result<void>::Ok();
@@ -274,7 +274,7 @@ TEST(D3D12DeviceLost, SubmittedFrameFenceSignalFailurePoisonsDevice) {
         [&notification](const DeviceLostInfo& info) { notification = info.message; });
     ASSERT_TRUE(observer.IsOk()) << observer.GetError().Message();
 
-    auto error = RecordSubmittedFrameFenceSignalFailure(
+    auto error = RecordSubmittedFenceSignalFailure(
         tracker, duct::Error(ErrorCode::BackendFailure,
                              "ID3D12CommandQueue::Signal(frame) failed (HRESULT=0x80004005)",
                              duct::ErrorSubsystem::Rendering,
@@ -295,20 +295,20 @@ TEST(D3D12DeviceLost, SubmittedFrameFenceSignalFailurePoisonsDevice) {
 
 TEST(D3D12Debug, MapsOnlyActionableD3D12AndDxgiSeverities) {
     EXPECT_EQ(ToRhiValidationSeverity(D3D12_MESSAGE_SEVERITY_WARNING),
-              duct::rhi::RhiValidationMessageSeverity::Warning);
+              duct::rhi::ValidationMessageSeverity::Warning);
     EXPECT_EQ(ToRhiValidationSeverity(D3D12_MESSAGE_SEVERITY_ERROR),
-              duct::rhi::RhiValidationMessageSeverity::Error);
+              duct::rhi::ValidationMessageSeverity::Error);
     EXPECT_EQ(ToRhiValidationSeverity(D3D12_MESSAGE_SEVERITY_CORRUPTION),
-              duct::rhi::RhiValidationMessageSeverity::Corruption);
+              duct::rhi::ValidationMessageSeverity::Corruption);
     EXPECT_FALSE(ToRhiValidationSeverity(D3D12_MESSAGE_SEVERITY_INFO).has_value());
     EXPECT_FALSE(ToRhiValidationSeverity(D3D12_MESSAGE_SEVERITY_MESSAGE).has_value());
 
     EXPECT_EQ(ToRhiValidationSeverity(DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING),
-              duct::rhi::RhiValidationMessageSeverity::Warning);
+              duct::rhi::ValidationMessageSeverity::Warning);
     EXPECT_EQ(ToRhiValidationSeverity(DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR),
-              duct::rhi::RhiValidationMessageSeverity::Error);
+              duct::rhi::ValidationMessageSeverity::Error);
     EXPECT_EQ(ToRhiValidationSeverity(DXGI_INFO_QUEUE_MESSAGE_SEVERITY_CORRUPTION),
-              duct::rhi::RhiValidationMessageSeverity::Corruption);
+              duct::rhi::ValidationMessageSeverity::Corruption);
     EXPECT_FALSE(ToRhiValidationSeverity(DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO).has_value());
     EXPECT_FALSE(ToRhiValidationSeverity(DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE).has_value());
 }

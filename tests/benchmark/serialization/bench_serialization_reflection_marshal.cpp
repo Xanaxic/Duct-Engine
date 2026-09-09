@@ -219,8 +219,8 @@ TEST(SerializationReflectionMarshalBenchmark, RecordsTiming) {
             duct::bench::Measure<kBatches>(kValidationIterations, [&](int iterations) {
                 double checksum = 0.0;
                 for (int i = 0; i < iterations; ++i) {
-                    auto result = duct::serial::ValidateSerializationSchema(
-                        typeDesc, duct::serial::SerializationSchemaKind::Persistent);
+                    auto result = duct::serial::ValidateSchema(
+                        typeDesc, duct::serial::SchemaKind::Persistent);
                     if (result.IsErr()) {
                         benchmarkFailed = true;
                         failureMessage = "schema validation failed";
@@ -263,8 +263,8 @@ TEST(SerializationReflectionMarshalBenchmark, RecordsTiming) {
             duct::bench::Measure<kBatches>(kValidationIterations, [&](int iterations) {
                 double checksum = 0.0;
                 for (int i = 0; i < iterations; ++i) {
-                    auto result = duct::serial::ValidateSerializationSchema(
-                        wideDesc, duct::serial::SerializationSchemaKind::Persistent);
+                    auto result = duct::serial::ValidateSchema(
+                        wideDesc, duct::serial::SchemaKind::Persistent);
                     if (result.IsErr()) {
                         benchmarkFailed = true;
                         failureMessage = "wide whitelist validation failed";

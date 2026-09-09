@@ -12,7 +12,7 @@ namespace duct::editor_widgets {
 struct StructuredModalDesc {
     dgui::Id id{};
     std::string_view title{};
-    ui_theme::UiFontRole titleFontRole = ui_theme::UiFontRole::Heading;
+    ui_theme::FontRole titleFontRole = ui_theme::FontRole::Heading;
     dgui::Rect modalRect{};
     dgui::Rect headerRect{};
     dgui::Rect bodyRect{};

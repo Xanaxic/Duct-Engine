@@ -60,7 +60,7 @@ auto D3D12FrameExecutor::Init(const D3D12FrameExecutorInitInfo& info) -> Result<
     deviceLostTracker_ = &info.deviceLostTracker;
     enableDebugLabels_ = info.enableDebugLabels;
 
-    auto frameSlotCount = ResolveD3D12FrameSlotCount(info.framesInFlight);
+    auto frameSlotCount = ResolveFrameSlotCount(info.framesInFlight);
     if (frameSlotCount.IsErr()) {
         Shutdown();
         return Result<void>::Err(std::move(frameSlotCount).TakeError());
@@ -269,7 +269,7 @@ auto D3D12FrameExecutor::CloseCurrentCommandList() -> Result<void> {
     ID3D12CommandAllocator* commandAllocator = commandAllocators_[currentFrameSlot_].Get();
     const HRESULT result = commandList_->Close();
     if (FAILED(result)) {
-        return HandleD3D12CommandListCloseFailure(
+        return HandleCommandListCloseFailure(
             *deviceLostTracker_, result, device_,
             [this, commandAllocator]() { return RecreateClosedCommandList(*commandAllocator); });
     }
@@ -611,7 +611,7 @@ auto D3D12FrameExecutor::SubmitAndWaitInternalCopy(D3D12InternalCopyCommandList&
 
     auto signalResult = SignalFence("ID3D12CommandQueue::Signal(copy)");
     if (signalResult.IsErr()) {
-        return Result<void>::Err(RecordSubmittedFrameFenceSignalFailure(
+        return Result<void>::Err(RecordSubmittedFenceSignalFailure(
             *deviceLostTracker_, std::move(signalResult).TakeError()));
     }
     const std::uint64_t submittedFence = signalResult.Unwrap();

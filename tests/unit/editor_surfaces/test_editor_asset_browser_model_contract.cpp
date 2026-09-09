@@ -216,7 +216,7 @@ TEST(EditorAssetBrowserModelContract, EqualNamesUseStableIdAsDeterministicTieBre
 }
 
 TEST(EditorAssetBrowserLayoutContract, GridScrollbarReservesWidthOnlyWhenNeeded) {
-    const auto layoutScale = duct::test::MakeUiLayoutScale();
+    const auto layoutScale = duct::test::MakeLayoutScale();
     const auto fitting = ComputeAssetBrowserContentLayout(
         1400.0F, 260.0F, 12, AssetBrowserViewMode::Grid,
         AssetBrowserThumbnailSize::Medium, layoutScale);
@@ -234,7 +234,7 @@ TEST(EditorAssetBrowserLayoutContract, GridScrollbarReservesWidthOnlyWhenNeeded)
 }
 
 TEST(EditorAssetBrowserLayoutContract, ListScrollbarReservesARealGutter) {
-    const auto layoutScale = duct::test::MakeUiLayoutScale();
+    const auto layoutScale = duct::test::MakeLayoutScale();
     const auto layout = ComputeAssetBrowserContentLayout(
         600.0F, 120.0F, 12, AssetBrowserViewMode::List,
         AssetBrowserThumbnailSize::Medium, layoutScale);
@@ -248,7 +248,7 @@ TEST(EditorAssetBrowserLayoutContract, ListScrollbarReservesARealGutter) {
 
 TEST(EditorAssetBrowserLayoutContract, SourceScrollbarReservesARealGutter) {
     const auto layout =
-        ComputeAssetBrowserSourceLayout(232.0F, 100.0F, 11, duct::test::MakeUiLayoutScale());
+        ComputeAssetBrowserSourceLayout(232.0F, 100.0F, 11, duct::test::MakeLayoutScale());
 
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
     EXPECT_TRUE(layout.Unwrap().scrollbarVisible);
@@ -260,7 +260,7 @@ TEST(EditorAssetBrowserLayoutContract, SourceScrollbarReservesARealGutter) {
 TEST(EditorAssetBrowserLayoutContract, ToolbarPreservesApprovedRegularGeometry) {
     const auto layout = ComputeAssetBrowserToolbarLayout(
         {.min = {.x = 100.0F, .y = 40.0F}, .max = {.x = 1100.0F, .y = 69.0F}},
-        duct::test::MakeUiLayoutScale());
+        duct::test::MakeLayoutScale());
 
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
     EXPECT_FALSE(layout.Unwrap().compact);
@@ -274,7 +274,7 @@ TEST(EditorAssetBrowserLayoutContract, TransientNarrowWidthDoesNotChangePreferre
     constexpr float kPreferredWidth = 232.0F;
 
     const auto layout = ComputeAssetBrowserSplitLayout(420.0F, kPreferredWidth, true,
-                                                             duct::test::MakeUiLayoutScale());
+                                                             duct::test::MakeLayoutScale());
 
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
     EXPECT_FLOAT_EQ(layout.Unwrap().maximumSourcesWidth, 180.0F);
@@ -285,7 +285,7 @@ TEST(EditorAssetBrowserLayoutContract, TransientNarrowWidthDoesNotChangePreferre
 
 TEST(EditorAssetBrowserLayoutContract, ScalesApprovedGeometryAtHighDpi) {
     const auto layoutScale =
-        duct::test::MakeUiLayoutScale(duct::ui_runtime::UiUserScale::Percent125);
+        duct::test::MakeLayoutScale(duct::ui_runtime::UserScale::Percent125);
     const auto toolbar = ComputeAssetBrowserToolbarLayout(
         {.min = {.x = 100.0F, .y = 40.0F}, .max = {.x = 1350.0F, .y = 76.25F}}, layoutScale);
     const auto sources = ComputeAssetBrowserSplitLayout(1200.0F, 290.0F, true, layoutScale);

@@ -28,7 +28,7 @@ class SettingsSession final {
     [[nodiscard]] auto Persist() const -> Result<void>;
 
     [[nodiscard]] auto Settings() const noexcept -> const editor_framework::Settings&;
-    void SetUiScale(ui_runtime::UiUserScale scale) noexcept;
+    void SetUserScale(ui_runtime::UserScale scale) noexcept;
     void SetViewportCamera(ViewportCameraTuning tuning) noexcept;
     void SetWindowSettings(editor_framework::WindowSettings settings) noexcept;
 

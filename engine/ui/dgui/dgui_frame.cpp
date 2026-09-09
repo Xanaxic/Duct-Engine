@@ -127,7 +127,7 @@ void NativeEndSemanticScope(SemanticScopeKind kind, bool nativeEndRequired,
 
 } // namespace
 
-auto Runtime::BeginFrame(ui_runtime::UiHostFrameToken hostToken,
+auto Runtime::BeginFrame(ui_runtime::HostFrameToken hostToken,
                              const ui_runtime::UiDrawContext& ui) -> Result<Frame> {
     if (!hostToken.IsValid()) {
         return Result<Frame>::Err(ErrorCode::InvalidData,
@@ -481,13 +481,13 @@ auto Frame::DrawMainViewportResizePresentation(
             duct::ErrorSubsystem::Editor);
     }
 
-    const auto* ui = detail::DguiContextAccess::DrawContext(context_);
+    const auto* ui = detail::ContextAccess::DrawContext(context_);
     if (ui == nullptr || ui->theme == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Frame resize presentation requires a theme store",
                                  duct::ErrorSubsystem::Editor);
     }
-    auto fontBinding = ui_theme::TryFont(*ui->theme, ui_theme::UiFontRole::ResizePresentation);
+    auto fontBinding = ui_theme::TryFont(*ui->theme, ui_theme::FontRole::ResizePresentation);
     if (fontBinding.IsErr()) {
         return Result<void>::Err(std::move(fontBinding).TakeError());
     }
@@ -533,7 +533,7 @@ Frame::Frame(Frame&& other) noexcept
       active_(other.active_) {
     other.runtime_ = nullptr;
     other.context_ = dgui::Context{};
-    other.hostToken_ = ui_runtime::UiHostFrameToken{};
+    other.hostToken_ = ui_runtime::HostFrameToken{};
     other.nextScopeId_ = 1;
     other.active_ = false;
 }
@@ -553,38 +553,38 @@ auto Frame::operator=(Frame&& other) noexcept -> Frame& {
     active_ = other.active_;
     other.runtime_ = nullptr;
     other.context_ = dgui::Context{};
-    other.hostToken_ = ui_runtime::UiHostFrameToken{};
+    other.hostToken_ = ui_runtime::HostFrameToken{};
     other.nextScopeId_ = 1;
     other.active_ = false;
     return *this;
 }
 
-auto Frame::End() -> Result<ui_runtime::UiSemanticFrameToken> {
+auto Frame::End() -> Result<ui_runtime::SemanticFrameToken> {
     if (!active_ || runtime_ == nullptr || !hostToken_.IsValid()) {
-        return Result<ui_runtime::UiSemanticFrameToken>::Err(
+        return Result<ui_runtime::SemanticFrameToken>::Err(
             ErrorCode::InvalidState, "Frame::End called without an active frame",
             duct::ErrorSubsystem::Editor);
     }
     if (!windowScopes_.empty()) {
-        return Result<ui_runtime::UiSemanticFrameToken>::Err(
+        return Result<ui_runtime::SemanticFrameToken>::Err(
             ErrorCode::InvalidData, "Frame::End called with open window scopes",
             duct::ErrorSubsystem::Editor);
     }
     if (runtime_->HasSemanticScopes(hostToken_.Serial())) {
-        return Result<ui_runtime::UiSemanticFrameToken>::Err(
+        return Result<ui_runtime::SemanticFrameToken>::Err(
             ErrorCode::InvalidData, "Frame::End called with open semantic scopes",
             duct::ErrorSubsystem::Editor);
     }
     auto completed = runtime_->CompleteFrame(hostToken_.Serial());
     if (completed.IsErr()) {
-        return Result<ui_runtime::UiSemanticFrameToken>::Err(std::move(completed).TakeError());
+        return Result<ui_runtime::SemanticFrameToken>::Err(std::move(completed).TakeError());
     }
 
     const std::uint64_t serial = hostToken_.Serial();
     active_ = false;
     runtime_ = nullptr;
-    hostToken_ = ui_runtime::UiHostFrameToken{};
-    return Result<ui_runtime::UiSemanticFrameToken>::Ok(ui_runtime::UiSemanticFrameToken{serial});
+    hostToken_ = ui_runtime::HostFrameToken{};
+    return Result<ui_runtime::SemanticFrameToken>::Ok(ui_runtime::SemanticFrameToken{serial});
 }
 
 auto Frame::Abort() -> Result<void> {
@@ -613,7 +613,7 @@ auto Frame::Abort() -> Result<void> {
     }
     active_ = false;
     runtime_ = nullptr;
-    hostToken_ = ui_runtime::UiHostFrameToken{};
+    hostToken_ = ui_runtime::HostFrameToken{};
     return Result<void>::Ok();
 }
 

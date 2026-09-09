@@ -48,7 +48,7 @@ import/cook 产物身份分离：`AssetId` 来自源文件旁 `.ductmeta` sideca
 
 ## Read-only catalog
 
-`QueryProjectAssets` 读取项目 Content 文件、项目 sidecar 与固定位置 schema 3 索引，输出拥有
+`QueryAssets` 读取项目 Content 文件、项目 sidecar 与固定位置 schema 3 索引，输出拥有
 数据的目录与源/子资产记录。查询不写 sidecar、索引或目录，不分配 AssetId。项目 `.git` 和
 `.duct` 内部目录不作源扫描；其他项目位置的 sidecar 参与身份冲突检查，Browser 只投影 Content。
 源存在性、身份状态、产物记录/文件状态分别表达。损坏索引保留源目录并报告 diagnostic，产物
@@ -66,12 +66,12 @@ metadata 中有导入记录时，查询在字节预算内重新校验输入 SHA-
 Missing、Unreadable；超出查询指纹预算的剩余输入保持 Unknown，并带
 “verification deferred / exceeds query byte budget”诊断，目录与身份行仍完整返回。
 
-Writer 与批量文件操作通过 `ProjectAssetIdentityIndex` 一次扫描项目 sidecar，再按 AssetId
-查找重复身份；`ValidateProjectAssetIdentity` 仍可供单次调用，每次会独立扫描。
+Writer 与批量文件操作通过 `IdentityIndex` 一次扫描项目 sidecar，再按 AssetId
+查找重复身份；`ValidateIdentity` 仍可供单次调用，每次会独立扫描。
 
 ## Project publication
 
-`PrepareAsset` 只准备内存中的身份与索引变更；`ProjectAssetWriteSession` 持有跨进程独占锁，
+`PrepareAsset` 只准备内存中的身份与索引变更；`WriteSession` 持有跨进程独占锁，
 一次发布源文件、sidecar、不可覆盖的产物、manifest 和最后的索引。assets.json schemaVersion 为 `3`；
 journal schemaVersion 为 `3`，记录提交集合、前后摘要、显式新建目录、relocation
 `{source, destination, identity}` 以及可选 `intermediate` / `previousPathSpelling`。

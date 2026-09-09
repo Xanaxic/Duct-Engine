@@ -8,11 +8,11 @@
 
 namespace {
 
-class FontResolver final : public duct::ui_theme::IUiFontResolver {
+class FontResolver final : public duct::ui_theme::IFontResolver {
   public:
-    auto ResolveFont(const duct::ui_theme::UiFontSpec& spec)
-        -> duct::Result<duct::ui_theme::UiFontBinding> override {
-        return duct::Result<duct::ui_theme::UiFontBinding>::Ok({
+    auto ResolveFont(const duct::ui_theme::FontSpec& spec)
+        -> duct::Result<duct::ui_theme::FontBinding> override {
+        return duct::Result<duct::ui_theme::FontBinding>::Ok({
             .handle = {.slot = 1, .generation = 1},
             .sizePx = spec.sizePx,
         });
@@ -23,7 +23,7 @@ class FontResolver final : public duct::ui_theme::IUiFontResolver {
 
 TEST(DuctPaneTabStyle, UsesTheNeutralWorkspaceBackdrop) {
     FontResolver fonts;
-    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
+    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
     ASSERT_TRUE(source.IsOk()) << source.GetError().Message();
     auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);
     ASSERT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
@@ -31,12 +31,12 @@ TEST(DuctPaneTabStyle, UsesTheNeutralWorkspaceBackdrop) {
     const auto style = duct::editor_widgets::ResolvePaneTabStyle(tokens.Unwrap());
 
     ASSERT_TRUE(style.IsOk()) << style.GetError().Message();
-    EXPECT_EQ(style.Unwrap().backdropRole, duct::ui_theme::UiColorRole::SurfaceCanvas);
+    EXPECT_EQ(style.Unwrap().backdropRole, duct::ui_theme::ColorRole::SurfaceCanvas);
 }
 
 TEST(DuctPaneTabStyle, UsesBodyTypography) {
     FontResolver fonts;
-    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
+    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
     ASSERT_TRUE(source.IsOk()) << source.GetError().Message();
     auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);
     ASSERT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
@@ -49,7 +49,7 @@ TEST(DuctPaneTabStyle, UsesBodyTypography) {
 
 TEST(DuctPaneTabStyle, UsesCompactHeight) {
     FontResolver fonts;
-    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
+    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
     ASSERT_TRUE(source.IsOk()) << source.GetError().Message();
     auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);
     ASSERT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
@@ -62,7 +62,7 @@ TEST(DuctPaneTabStyle, UsesCompactHeight) {
 
 TEST(DuctPaneTabStyle, UsesCompactIconSpacing) {
     FontResolver fonts;
-    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
+    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
     ASSERT_TRUE(source.IsOk()) << source.GetError().Message();
     auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);
     ASSERT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
@@ -76,7 +76,7 @@ TEST(DuctPaneTabStyle, UsesCompactIconSpacing) {
 
 TEST(DuctPaneTabStyle, PreservesHorizontalContentPadding) {
     FontResolver fonts;
-    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
+    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
     ASSERT_TRUE(source.IsOk()) << source.GetError().Message();
     auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);
     ASSERT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
@@ -89,7 +89,7 @@ TEST(DuctPaneTabStyle, PreservesHorizontalContentPadding) {
 
 TEST(DuctPaneTabStyle, SeparatesAdjacentTabs) {
     FontResolver fonts;
-    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
+    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
     ASSERT_TRUE(source.IsOk()) << source.GetError().Message();
     auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);
     ASSERT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
@@ -102,7 +102,7 @@ TEST(DuctPaneTabStyle, SeparatesAdjacentTabs) {
 
 TEST(DuctPaneTabStyle, UsesFourPixelRadius) {
     FontResolver fonts;
-    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
+    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
     ASSERT_TRUE(source.IsOk()) << source.GetError().Message();
     auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);
     ASSERT_TRUE(tokens.IsOk()) << tokens.GetError().Message();

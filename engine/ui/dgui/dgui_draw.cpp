@@ -36,8 +36,8 @@ namespace {
     return static_cast<std::size_t>(role) < kTextRoleCount;
 }
 
-[[nodiscard]] auto IsFontRoleValid(ui_theme::UiFontRole role) noexcept -> bool {
-    return static_cast<std::size_t>(role) < ui_theme::kUiFontRoleCount;
+[[nodiscard]] auto IsFontRoleValid(ui_theme::FontRole role) noexcept -> bool {
+    return static_cast<std::size_t>(role) < ui_theme::kFontRoleCount;
 }
 
 [[nodiscard]] auto IsTextAlignValid(TextAlign align) noexcept -> bool {
@@ -51,7 +51,7 @@ namespace {
 }
 
 struct ResolvedFontBinding {
-    ui_theme::UiFontBinding binding{};
+    ui_theme::FontBinding binding{};
     ImFont* nativeFont = nullptr;
 };
 
@@ -72,20 +72,20 @@ struct ResolvedFontBinding {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ResolveFontBinding(const Context& ctx, ui_theme::UiFontRole role,
+[[nodiscard]] auto ResolveFontBinding(const Context& ctx, ui_theme::FontRole role,
                                       const char* owner) -> Result<ResolvedFontBinding> {
     if (!ctx.IsActive()) {
         return Result<ResolvedFontBinding>::Err(ErrorCode::InvalidData,
                                                 std::string(owner) + ": Context is unavailable",
                                                 duct::ErrorSubsystem::Editor);
     }
-    const auto* ui = detail::DguiContextAccess::DrawContext(ctx);
+    const auto* ui = detail::ContextAccess::DrawContext(ctx);
     if (ui == nullptr || ui->theme == nullptr) {
         return Result<ResolvedFontBinding>::Err(ErrorCode::InvalidData,
                                                 std::string(owner) + ": theme store is unavailable",
                                                 duct::ErrorSubsystem::Editor);
     }
-    const ui_theme::UiThemeRuntimeTokens* theme = ui->theme->Current();
+    const ui_theme::RuntimeTokens* theme = ui->theme->Current();
     if (theme == nullptr) {
         return Result<ResolvedFontBinding>::Err(ErrorCode::InvalidData,
                                                 std::string(owner) + ": theme store is empty",
@@ -97,7 +97,7 @@ struct ResolvedFontBinding {
                                                 duct::ErrorSubsystem::Editor);
     }
 
-    const ui_theme::UiFontBinding binding = theme->fonts[static_cast<std::size_t>(role)];
+    const ui_theme::FontBinding binding = theme->fonts[static_cast<std::size_t>(role)];
     if (!binding.handle.IsValid()) {
         return Result<ResolvedFontBinding>::Err(ErrorCode::InvalidData,
                                                 std::string(owner) + ": font handle is invalid",
@@ -238,8 +238,8 @@ auto DrawSurface(const Context& ctx, const SurfaceDesc& desc) -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto DrawThemeSurface(const Context& ctx, const Rect& rect, ui_theme::UiColorRole fillRole,
-                      ui_theme::UiColorRole strokeRole, float radius) -> Result<void> {
+auto DrawThemeSurface(const Context& ctx, const Rect& rect, ui_theme::ColorRole fillRole,
+                      ui_theme::ColorRole strokeRole, float radius) -> Result<void> {
     auto validContext = ValidateContext(ctx);
     if (validContext.IsErr()) {
         return validContext;
@@ -252,7 +252,7 @@ auto DrawThemeSurface(const Context& ctx, const Rect& rect, ui_theme::UiColorRol
     if (validRadius.IsErr()) {
         return validRadius;
     }
-    const auto* ui = detail::DguiContextAccess::DrawContext(ctx);
+    const auto* ui = detail::ContextAccess::DrawContext(ctx);
     if (ui == nullptr || ui->theme == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "DrawThemeSurface requires an active theme",
@@ -338,7 +338,7 @@ auto DrawVerticalAccent(const Context& ctx, const Rect& rect, StrokeRole stroke,
     return Result<void>::Ok();
 }
 
-auto MeasureText(const Context& ctx, const char* text, ui_theme::UiFontRole fontRole)
+auto MeasureText(const Context& ctx, const char* text, ui_theme::FontRole fontRole)
     -> Result<Vec2> {
     auto validContext = ValidateContext(ctx);
     if (validContext.IsErr()) {
@@ -359,7 +359,7 @@ auto MeasureText(const Context& ctx, const char* text, ui_theme::UiFontRole font
 }
 
 auto DrawTextClipped(const Context& ctx, const Rect& rect, TextRole role,
-                     const char* text, TextAlign align, ui_theme::UiFontRole fontRole)
+                     const char* text, TextAlign align, ui_theme::FontRole fontRole)
     -> Result<void> {
     auto validContext = ValidateContext(ctx);
     if (validContext.IsErr()) {
@@ -387,7 +387,7 @@ auto DrawTextClipped(const Context& ctx, const Rect& rect, TextRole role,
     }
 
     const auto resolved = binding.Unwrap();
-    const auto* ui = detail::DguiContextAccess::DrawContext(ctx);
+    const auto* ui = detail::ContextAccess::DrawContext(ctx);
     if (ui == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "DrawTextClipped requires an active draw context",
@@ -409,8 +409,8 @@ auto DrawTextClipped(const Context& ctx, const Rect& rect, TextRole role,
 }
 
 auto DrawThemeTextClipped(const Context& ctx, const Rect& rect,
-                          ui_theme::UiColorRole colorRole, const char* text, TextAlign align,
-                          ui_theme::UiFontRole fontRole) -> Result<void> {
+                          ui_theme::ColorRole colorRole, const char* text, TextAlign align,
+                          ui_theme::FontRole fontRole) -> Result<void> {
     auto validContext = ValidateContext(ctx);
     if (validContext.IsErr()) {
         return validContext;
@@ -424,7 +424,7 @@ auto DrawThemeTextClipped(const Context& ctx, const Rect& rect,
                                  "DrawThemeTextClipped: invalid text or alignment",
                                  duct::ErrorSubsystem::Editor);
     }
-    const auto* ui = detail::DguiContextAccess::DrawContext(ctx);
+    const auto* ui = detail::ContextAccess::DrawContext(ctx);
     if (ui == nullptr || ui->theme == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "DrawThemeTextClipped requires an active theme",
@@ -464,7 +464,7 @@ auto DrawIcon(const Context& ctx, ui_theme::EditorIconRole role, const Rect& rec
     if (validRect.IsErr()) {
         return validRect;
     }
-    const auto* ui = detail::DguiContextAccess::DrawContext(ctx);
+    const auto* ui = detail::ContextAccess::DrawContext(ctx);
     if (ui == nullptr || ui->icons == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "DrawIcon: icon registry is unavailable",
                                  duct::ErrorSubsystem::Editor);
@@ -481,7 +481,7 @@ auto DrawIcon(const Context& ctx, ui_theme::EditorIconRole role, const Rect& rec
     }
 
     const Rect snapped = SnapRectToFramebufferPixelGrid(rect, framebufferScale);
-    const ui_runtime::UiIconDesc iconDesc = icon.Unwrap();
+    const ui_runtime::IconDesc iconDesc = icon.Unwrap();
     ImGui::GetWindowDrawList()->AddImage(
         static_cast<ImTextureID>(iconDesc.texture.Pack()), ToImVec2(snapped.min),
         ToImVec2(snapped.max), ImVec2{iconDesc.uv.u0, iconDesc.uv.v0},

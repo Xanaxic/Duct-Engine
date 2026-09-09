@@ -16,24 +16,24 @@ namespace {
     return operation != nullptr ? operation : "presentation target registry";
 }
 
-[[nodiscard]] auto StateName(BackendPresentationTargetRegistryState state) noexcept
+[[nodiscard]] auto StateName(PresentationTargetRegistryState state) noexcept
     -> std::string_view {
     switch (state) {
-    case BackendPresentationTargetRegistryState::Creating:
+    case PresentationTargetRegistryState::Creating:
         return "Creating";
-    case BackendPresentationTargetRegistryState::Live:
+    case PresentationTargetRegistryState::Live:
         return "Live";
-    case BackendPresentationTargetRegistryState::Retiring:
+    case PresentationTargetRegistryState::Retiring:
         return "Retiring";
     }
     return "Unknown";
 }
 
 [[nodiscard]] constexpr auto
-IsKnownPacingRole(BackendPresentationTargetPacingRole pacingRole) noexcept -> bool {
+IsKnownPacingRole(PresentationTargetPacingRole pacingRole) noexcept -> bool {
     switch (pacingRole) {
-    case BackendPresentationTargetPacingRole::PrimaryFramePacer:
-    case BackendPresentationTargetPacingRole::Follower:
+    case PresentationTargetPacingRole::PrimaryFramePacer:
+    case PresentationTargetPacingRole::Follower:
         return true;
     }
     return false;
@@ -41,31 +41,31 @@ IsKnownPacingRole(BackendPresentationTargetPacingRole pacingRole) noexcept -> bo
 
 } // namespace
 
-auto BackendPresentationTargetRegistry::ReserveCreation(
-    platform::WindowId windowId, BackendPresentationTargetPacingRole pacingRole,
-    std::string debugName) -> Result<BackendPresentationTargetHandle> {
+auto PresentationTargetRegistry::ReserveCreation(
+    platform::WindowId windowId, PresentationTargetPacingRole pacingRole,
+    std::string debugName) -> Result<PresentationTargetRegistryHandle> {
     if (!windowId.IsValid()) {
-        return Result<BackendPresentationTargetHandle>::Err(RegistryError(
+        return Result<PresentationTargetRegistryHandle>::Err(RegistryError(
             ErrorCode::InvalidData, "Presentation target creation requires a valid WindowId"));
     }
     if (!IsKnownPacingRole(pacingRole)) {
-        return Result<BackendPresentationTargetHandle>::Err(
+        return Result<PresentationTargetRegistryHandle>::Err(
             RegistryError(ErrorCode::InvalidData,
                           "Presentation target creation received an unknown pacing role"));
     }
     if (windowSlots_.contains(windowId)) {
-        return Result<BackendPresentationTargetHandle>::Err(RegistryError(
+        return Result<PresentationTargetRegistryHandle>::Err(RegistryError(
             ErrorCode::AlreadyExists, "A presentation target already owns the requested WindowId"));
     }
 
-    if (pacingRole == BackendPresentationTargetPacingRole::PrimaryFramePacer) {
+    if (pacingRole == PresentationTargetPacingRole::PrimaryFramePacer) {
         if (primarySlot_.has_value() || primaryEverCommitted_) {
-            return Result<BackendPresentationTargetHandle>::Err(
+            return Result<PresentationTargetRegistryHandle>::Err(
                 RegistryError(ErrorCode::AlreadyExists,
                               "A device may commit exactly one primary presentation target"));
         }
     } else if (!HasLivePrimary()) {
-        return Result<BackendPresentationTargetHandle>::Err(
+        return Result<PresentationTargetRegistryHandle>::Err(
             RegistryError(ErrorCode::InvalidState,
                           "Follower presentation target creation requires a live primary target"));
     }
@@ -76,13 +76,13 @@ auto BackendPresentationTargetRegistry::ReserveCreation(
         Slot& candidate = slots_[index];
         if (candidate.permanentlyRetired || candidate.record.has_value() ||
             candidate.generation == 0) {
-            return Result<BackendPresentationTargetHandle>::Err(RegistryError(
+            return Result<PresentationTargetRegistryHandle>::Err(RegistryError(
                 ErrorCode::InvalidState, "Presentation target free-list invariant is broken"));
         }
         freeIndices_.pop_back();
     } else {
-        if (slots_.size() >= BackendPresentationTargetHandle::kInvalidIndex) {
-            return Result<BackendPresentationTargetHandle>::Err(
+        if (slots_.size() >= PresentationTargetRegistryHandle::kInvalidIndex) {
+            return Result<PresentationTargetRegistryHandle>::Err(
                 RegistryError(ErrorCode::PoolExhausted,
                               "Presentation target registry exhausted usable slot indices"));
         }
@@ -91,12 +91,12 @@ auto BackendPresentationTargetRegistry::ReserveCreation(
     }
 
     Slot& slot = slots_[index];
-    const BackendPresentationTargetHandle handle{.index = index, .generation = slot.generation};
-    slot.record.emplace(BackendPresentationTargetRegistryRecord{
+    const PresentationTargetRegistryHandle handle{.index = index, .generation = slot.generation};
+    slot.record.emplace(PresentationTargetRegistryRecord{
         .handle = handle,
         .windowId = windowId,
         .pacingRole = pacingRole,
-        .state = BackendPresentationTargetRegistryState::Creating,
+        .state = PresentationTargetRegistryState::Creating,
         .retirementSerial = 0,
         .debugName = std::move(debugName),
     });
@@ -105,54 +105,54 @@ auto BackendPresentationTargetRegistry::ReserveCreation(
     if (!inserted) {
         slot.record.reset();
         freeIndices_.push_back(index);
-        return Result<BackendPresentationTargetHandle>::Err(
+        return Result<PresentationTargetRegistryHandle>::Err(
             RegistryError(ErrorCode::AlreadyExists,
                           "A presentation target concurrently reserved the requested WindowId"));
     }
 
     ++targetCount_;
-    if (pacingRole == BackendPresentationTargetPacingRole::PrimaryFramePacer) {
+    if (pacingRole == PresentationTargetPacingRole::PrimaryFramePacer) {
         primarySlot_ = index;
     } else {
         ++followerCount_;
     }
-    return Result<BackendPresentationTargetHandle>::Ok(handle);
+    return Result<PresentationTargetRegistryHandle>::Ok(handle);
 }
 
-auto BackendPresentationTargetRegistry::CommitCreation(BackendPresentationTargetHandle handle)
+auto PresentationTargetRegistry::CommitCreation(PresentationTargetRegistryHandle handle)
     -> Result<void> {
     auto slotResult = ResolveSlot(handle, "Commit presentation target creation");
     if (slotResult.IsErr()) {
         return Result<void>::Err(std::move(slotResult).TakeError());
     }
-    BackendPresentationTargetRegistryRecord& record = *slotResult.Unwrap().get().record;
-    if (record.state != BackendPresentationTargetRegistryState::Creating) {
+    PresentationTargetRegistryRecord& record = *slotResult.Unwrap().get().record;
+    if (record.state != PresentationTargetRegistryState::Creating) {
         return Result<void>::Err(RegistryError(
             ErrorCode::InvalidState,
             "Presentation target creation can only commit from Creating; current state=" +
                 std::string(StateName(record.state))));
     }
-    if (record.pacingRole == BackendPresentationTargetPacingRole::Follower && !HasLivePrimary()) {
+    if (record.pacingRole == PresentationTargetPacingRole::Follower && !HasLivePrimary()) {
         return Result<void>::Err(
             RegistryError(ErrorCode::InvalidState,
                           "Follower presentation target commit requires a live primary target"));
     }
 
-    record.state = BackendPresentationTargetRegistryState::Live;
-    if (record.pacingRole == BackendPresentationTargetPacingRole::PrimaryFramePacer) {
+    record.state = PresentationTargetRegistryState::Live;
+    if (record.pacingRole == PresentationTargetPacingRole::PrimaryFramePacer) {
         primaryEverCommitted_ = true;
     }
     return Result<void>::Ok();
 }
 
-auto BackendPresentationTargetRegistry::RollbackCreation(BackendPresentationTargetHandle handle)
+auto PresentationTargetRegistry::RollbackCreation(PresentationTargetRegistryHandle handle)
     -> Result<void> {
     auto slotResult = ResolveSlot(handle, "Rollback presentation target creation");
     if (slotResult.IsErr()) {
         return Result<void>::Err(std::move(slotResult).TakeError());
     }
     if (slotResult.Unwrap().get().record->state !=
-        BackendPresentationTargetRegistryState::Creating) {
+        PresentationTargetRegistryState::Creating) {
         return Result<void>::Err(
             RegistryError(ErrorCode::InvalidState,
                           "Presentation target creation rollback requires Creating state"));
@@ -161,28 +161,28 @@ auto BackendPresentationTargetRegistry::RollbackCreation(BackendPresentationTarg
     return EraseRecordAndRecycle(handle.index, "Rollback presentation target creation");
 }
 
-auto BackendPresentationTargetRegistry::Resolve(BackendPresentationTargetHandle handle,
+auto PresentationTargetRegistry::Resolve(PresentationTargetRegistryHandle handle,
                                                 const char* operation) const
-    -> Result<std::reference_wrapper<const BackendPresentationTargetRegistryRecord>> {
+    -> Result<std::reference_wrapper<const PresentationTargetRegistryRecord>> {
     auto slotResult = ResolveSlot(handle, operation);
     if (slotResult.IsErr()) {
-        return Result<std::reference_wrapper<const BackendPresentationTargetRegistryRecord>>::Err(
+        return Result<std::reference_wrapper<const PresentationTargetRegistryRecord>>::Err(
             std::move(slotResult).TakeError());
     }
-    return Result<std::reference_wrapper<const BackendPresentationTargetRegistryRecord>>::Ok(
+    return Result<std::reference_wrapper<const PresentationTargetRegistryRecord>>::Ok(
         std::cref(*slotResult.Unwrap().get().record));
 }
 
-auto BackendPresentationTargetRegistry::ResolveLive(BackendPresentationTargetHandle handle,
+auto PresentationTargetRegistry::ResolveLive(PresentationTargetRegistryHandle handle,
                                                     const char* operation) const
-    -> Result<std::reference_wrapper<const BackendPresentationTargetRegistryRecord>> {
+    -> Result<std::reference_wrapper<const PresentationTargetRegistryRecord>> {
     auto recordResult = Resolve(handle, operation);
     if (recordResult.IsErr()) {
         return recordResult;
     }
-    const BackendPresentationTargetRegistryRecord& record = recordResult.Unwrap().get();
-    if (record.state != BackendPresentationTargetRegistryState::Live) {
-        return Result<std::reference_wrapper<const BackendPresentationTargetRegistryRecord>>::Err(
+    const PresentationTargetRegistryRecord& record = recordResult.Unwrap().get();
+    if (record.state != PresentationTargetRegistryState::Live) {
+        return Result<std::reference_wrapper<const PresentationTargetRegistryRecord>>::Err(
             RegistryError(ErrorCode::InvalidState, OperationName(operation) +
                                                        ": presentation target is not Live; state=" +
                                                        std::string(StateName(record.state))));
@@ -190,28 +190,28 @@ auto BackendPresentationTargetRegistry::ResolveLive(BackendPresentationTargetHan
     return recordResult;
 }
 
-auto BackendPresentationTargetRegistry::BeginRetirement(BackendPresentationTargetHandle handle)
-    -> Result<BackendPresentationTargetRetirementKey> {
+auto PresentationTargetRegistry::BeginRetirement(PresentationTargetRegistryHandle handle)
+    -> Result<PresentationTargetRetirementKey> {
     auto slotResult = ResolveSlot(handle, "Begin presentation target retirement");
     if (slotResult.IsErr()) {
-        return Result<BackendPresentationTargetRetirementKey>::Err(
+        return Result<PresentationTargetRetirementKey>::Err(
             std::move(slotResult).TakeError());
     }
-    BackendPresentationTargetRegistryRecord& record = *slotResult.Unwrap().get().record;
-    if (record.state != BackendPresentationTargetRegistryState::Live) {
-        return Result<BackendPresentationTargetRetirementKey>::Err(RegistryError(
+    PresentationTargetRegistryRecord& record = *slotResult.Unwrap().get().record;
+    if (record.state != PresentationTargetRegistryState::Live) {
+        return Result<PresentationTargetRetirementKey>::Err(RegistryError(
             ErrorCode::InvalidState,
             "Begin presentation target retirement: presentation target is not Live; state=" +
                 std::string(StateName(record.state))));
     }
-    if (record.pacingRole == BackendPresentationTargetPacingRole::PrimaryFramePacer &&
+    if (record.pacingRole == PresentationTargetPacingRole::PrimaryFramePacer &&
         followerCount_ != 0) {
-        return Result<BackendPresentationTargetRetirementKey>::Err(
+        return Result<PresentationTargetRetirementKey>::Err(
             RegistryError(ErrorCode::InvalidState,
                           "Primary presentation target must retire after every follower target"));
     }
     if (nextRetirementSerial_ == 0) {
-        return Result<BackendPresentationTargetRetirementKey>::Err(RegistryError(
+        return Result<PresentationTargetRetirementKey>::Err(RegistryError(
             ErrorCode::PoolExhausted, "Presentation target retirement serial space is exhausted"));
     }
 
@@ -221,40 +221,40 @@ auto BackendPresentationTargetRegistry::BeginRetirement(BackendPresentationTarge
     } else {
         ++nextRetirementSerial_;
     }
-    record.state = BackendPresentationTargetRegistryState::Retiring;
+    record.state = PresentationTargetRegistryState::Retiring;
     record.retirementSerial = serial;
-    return Result<BackendPresentationTargetRetirementKey>::Ok({
+    return Result<PresentationTargetRetirementKey>::Ok({
         .serial = serial,
         .index = handle.index,
         .generation = handle.generation,
     });
 }
 
-auto BackendPresentationTargetRegistry::ResolveRetiring(BackendPresentationTargetRetirementKey key,
+auto PresentationTargetRegistry::ResolveRetiring(PresentationTargetRetirementKey key,
                                                         const char* operation) const
-    -> Result<std::reference_wrapper<const BackendPresentationTargetRegistryRecord>> {
+    -> Result<std::reference_wrapper<const PresentationTargetRegistryRecord>> {
     if (!key.IsValid()) {
-        return Result<std::reference_wrapper<const BackendPresentationTargetRegistryRecord>>::Err(
+        return Result<std::reference_wrapper<const PresentationTargetRegistryRecord>>::Err(
             RegistryError(ErrorCode::InvalidData,
                           OperationName(operation) + ": invalid retirement key"));
     }
-    const BackendPresentationTargetHandle handle{.index = key.index, .generation = key.generation};
+    const PresentationTargetRegistryHandle handle{.index = key.index, .generation = key.generation};
     auto recordResult = Resolve(handle, operation);
     if (recordResult.IsErr()) {
         return recordResult;
     }
-    const BackendPresentationTargetRegistryRecord& record = recordResult.Unwrap().get();
-    if (record.state != BackendPresentationTargetRegistryState::Retiring ||
+    const PresentationTargetRegistryRecord& record = recordResult.Unwrap().get();
+    if (record.state != PresentationTargetRegistryState::Retiring ||
         record.retirementSerial != key.serial) {
-        return Result<std::reference_wrapper<const BackendPresentationTargetRegistryRecord>>::Err(
+        return Result<std::reference_wrapper<const PresentationTargetRegistryRecord>>::Err(
             RegistryError(ErrorCode::InvalidData,
                           OperationName(operation) + ": stale or mismatched retirement key"));
     }
     return recordResult;
 }
 
-auto BackendPresentationTargetRegistry::CompleteRetirement(
-    BackendPresentationTargetRetirementKey key) -> Result<void> {
+auto PresentationTargetRegistry::CompleteRetirement(
+    PresentationTargetRetirementKey key) -> Result<void> {
     auto recordResult = ResolveRetiring(key, "Complete presentation target retirement");
     if (recordResult.IsErr()) {
         return Result<void>::Err(std::move(recordResult).TakeError());
@@ -262,7 +262,7 @@ auto BackendPresentationTargetRegistry::CompleteRetirement(
     return EraseRecordAndRecycle(key.index, "Complete presentation target retirement");
 }
 
-auto BackendPresentationTargetRegistry::ValidateEmpty(const char* operation) const -> Result<void> {
+auto PresentationTargetRegistry::ValidateEmpty(const char* operation) const -> Result<void> {
     if (targetCount_ == 0 && windowSlots_.empty() && !primarySlot_.has_value()) {
         return Result<void>::Ok();
     }
@@ -272,28 +272,28 @@ auto BackendPresentationTargetRegistry::ValidateEmpty(const char* operation) con
             std::to_string(targetCount_) + ", followers=" + std::to_string(followerCount_)));
 }
 
-auto BackendPresentationTargetRegistry::LiveTargetCount() const noexcept -> std::uint32_t {
+auto PresentationTargetRegistry::LiveTargetCount() const noexcept -> std::uint32_t {
     std::uint32_t liveCount = 0;
     for (const Slot& slot : slots_) {
         if (slot.record.has_value() &&
-            slot.record->state == BackendPresentationTargetRegistryState::Live) {
+            slot.record->state == PresentationTargetRegistryState::Live) {
             ++liveCount;
         }
     }
     return liveCount;
 }
 
-auto BackendPresentationTargetRegistry::HasLivePrimary() const noexcept -> bool {
+auto PresentationTargetRegistry::HasLivePrimary() const noexcept -> bool {
     if (!primarySlot_.has_value() || *primarySlot_ >= slots_.size()) {
         return false;
     }
     const Slot& slot = slots_[*primarySlot_];
     return slot.record.has_value() &&
-           slot.record->pacingRole == BackendPresentationTargetPacingRole::PrimaryFramePacer &&
-           slot.record->state == BackendPresentationTargetRegistryState::Live;
+           slot.record->pacingRole == PresentationTargetPacingRole::PrimaryFramePacer &&
+           slot.record->state == PresentationTargetRegistryState::Live;
 }
 
-auto BackendPresentationTargetRegistry::ResolveSlot(BackendPresentationTargetHandle handle,
+auto PresentationTargetRegistry::ResolveSlot(PresentationTargetRegistryHandle handle,
                                                     const char* operation)
     -> Result<std::reference_wrapper<Slot>> {
     if (!handle.IsValid()) {
@@ -316,7 +316,7 @@ auto BackendPresentationTargetRegistry::ResolveSlot(BackendPresentationTargetHan
     return Result<std::reference_wrapper<Slot>>::Ok(std::ref(slot));
 }
 
-auto BackendPresentationTargetRegistry::ResolveSlot(BackendPresentationTargetHandle handle,
+auto PresentationTargetRegistry::ResolveSlot(PresentationTargetRegistryHandle handle,
                                                     const char* operation) const
     -> Result<std::reference_wrapper<const Slot>> {
     if (!handle.IsValid()) {
@@ -339,7 +339,7 @@ auto BackendPresentationTargetRegistry::ResolveSlot(BackendPresentationTargetHan
     return Result<std::reference_wrapper<const Slot>>::Ok(std::cref(slot));
 }
 
-auto BackendPresentationTargetRegistry::EraseRecordAndRecycle(std::uint32_t index,
+auto PresentationTargetRegistry::EraseRecordAndRecycle(std::uint32_t index,
                                                               const char* operation)
     -> Result<void> {
     if (index >= slots_.size() || !slots_[index].record.has_value()) {
@@ -348,14 +348,14 @@ auto BackendPresentationTargetRegistry::EraseRecordAndRecycle(std::uint32_t inde
             OperationName(operation) + ": presentation target slot invariant is broken"));
     }
     Slot& slot = slots_[index];
-    const BackendPresentationTargetRegistryRecord& record = *slot.record;
+    const PresentationTargetRegistryRecord& record = *slot.record;
     const auto windowIt = windowSlots_.find(record.windowId);
     if (windowIt == windowSlots_.end() || windowIt->second != index || targetCount_ == 0) {
         return Result<void>::Err(RegistryError(
             ErrorCode::InvalidState,
             OperationName(operation) + ": presentation target registry index invariant is broken"));
     }
-    if (record.pacingRole == BackendPresentationTargetPacingRole::PrimaryFramePacer) {
+    if (record.pacingRole == PresentationTargetPacingRole::PrimaryFramePacer) {
         if (!primarySlot_.has_value() || *primarySlot_ != index) {
             return Result<void>::Err(RegistryError(
                 ErrorCode::InvalidState,
@@ -369,7 +369,7 @@ auto BackendPresentationTargetRegistry::EraseRecordAndRecycle(std::uint32_t inde
 
     windowSlots_.erase(windowIt);
 
-    if (record.pacingRole == BackendPresentationTargetPacingRole::PrimaryFramePacer) {
+    if (record.pacingRole == PresentationTargetPacingRole::PrimaryFramePacer) {
         primarySlot_.reset();
     } else {
         --followerCount_;
@@ -386,27 +386,27 @@ auto BackendPresentationTargetRegistry::EraseRecordAndRecycle(std::uint32_t inde
     return Result<void>::Ok();
 }
 
-auto BackendPresentationTargetRegistry::SetGenerationForTesting(
-    BackendPresentationTargetHandle handle, std::uint32_t generation)
-    -> Result<BackendPresentationTargetHandle> {
+auto PresentationTargetRegistry::SetGenerationForTesting(
+    PresentationTargetRegistryHandle handle, std::uint32_t generation)
+    -> Result<PresentationTargetRegistryHandle> {
     if (generation == 0) {
-        return Result<BackendPresentationTargetHandle>::Err(RegistryError(
+        return Result<PresentationTargetRegistryHandle>::Err(RegistryError(
             ErrorCode::InvalidData, "Presentation target test generation must be non-zero"));
     }
     auto slotResult = ResolveSlot(handle, "Set presentation target generation for testing");
     if (slotResult.IsErr()) {
-        return Result<BackendPresentationTargetHandle>::Err(std::move(slotResult).TakeError());
+        return Result<PresentationTargetRegistryHandle>::Err(std::move(slotResult).TakeError());
     }
     Slot& slot = slotResult.Unwrap().get();
-    if (slot.record->state != BackendPresentationTargetRegistryState::Creating) {
-        return Result<BackendPresentationTargetHandle>::Err(
+    if (slot.record->state != PresentationTargetRegistryState::Creating) {
+        return Result<PresentationTargetRegistryHandle>::Err(
             RegistryError(ErrorCode::InvalidState,
                           "Presentation target test generation may change only while Creating"));
     }
 
     slot.generation = generation;
     slot.record->handle.generation = generation;
-    return Result<BackendPresentationTargetHandle>::Ok(slot.record->handle);
+    return Result<PresentationTargetRegistryHandle>::Ok(slot.record->handle);
 }
 
 } // namespace duct::rhi::detail

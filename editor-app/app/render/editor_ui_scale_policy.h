@@ -8,10 +8,10 @@ namespace duct::editor {
 
 // The product minimum is expressed in logical UI units. User/accessibility scale
 // enlarges that minimum; platform framebuffer DPI is applied later by Window.
-[[nodiscard]] auto ResolveEditorWindowSizeConstraints(ui_runtime::UiUserScale scale)
+[[nodiscard]] auto ResolveEditorWindowSizeConstraints(ui_runtime::UserScale scale)
     -> Result<platform::WindowSizeConstraints>;
 
-[[nodiscard]] auto ResolveProjectManagerWindowSizeConstraints(ui_runtime::UiUserScale scale)
+[[nodiscard]] auto ResolveProjectManagerWindowSizeConstraints(ui_runtime::UserScale scale)
     -> Result<platform::WindowSizeConstraints>;
 
 } // namespace duct::editor

@@ -140,7 +140,7 @@ TEST(EditorBoxPlacement, PlaceBoxDoesNotReadContextDeckExpanded) {
     ASSERT_TRUE(harness.coordinator.RequestTool(ToolId::Create).IsOk());
     ASSERT_TRUE(harness.coordinator.PlaceBox(BoxPlacementRequest{.worldPosition = {0.0F, 0.0F, 0.0F}})
                     .IsOk());
-    EXPECT_EQ(harness.sceneWorld.GetSceneEntityCount(), 1U);
+    EXPECT_EQ(harness.sceneWorld.EntityCount(), 1U);
     EXPECT_EQ(harness.tools.ActiveToolName(), "create");
 }
 

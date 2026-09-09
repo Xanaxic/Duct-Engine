@@ -106,7 +106,7 @@ struct MaterialMigrationReport {
 };
 
 struct MaterialTextureSlots {
-    ResourceRef<TextureResource> albedoMap{};
+    ResourceRef<TextureResource> baseColorMap{};
     ResourceRef<TextureResource> normalMap{};
     ResourceRef<TextureResource> metallicRoughnessMap{};
     ResourceRef<TextureResource> emissiveMap{};
@@ -141,7 +141,7 @@ class MaterialResource : public ResourceBase {
 
     [[nodiscard]] auto GetSchemaVersion() const noexcept -> MaterialSchemaVersion;
     [[nodiscard]] auto GetMaterialModel() const noexcept -> MaterialModelId;
-    [[nodiscard]] auto GetAlbedoFactor() const noexcept -> const duct::math::float4&;
+    [[nodiscard]] auto GetBaseColorFactor() const noexcept -> const duct::math::float4&;
     [[nodiscard]] auto GetMetallicFactor() const noexcept -> float;
     [[nodiscard]] auto GetRoughnessFactor() const noexcept -> float;
     [[nodiscard]] auto GetNormalScale() const noexcept -> float;
@@ -150,7 +150,7 @@ class MaterialResource : public ResourceBase {
     [[nodiscard]] auto GetAlphaCutoff() const noexcept -> float;
     [[nodiscard]] auto IsDoubleSided() const noexcept -> bool;
 
-    [[nodiscard]] auto GetAlbedoMap() const noexcept -> const ResourceRef<TextureResource>&;
+    [[nodiscard]] auto GetBaseColorMap() const noexcept -> const ResourceRef<TextureResource>&;
     [[nodiscard]] auto GetNormalMap() const noexcept -> const ResourceRef<TextureResource>&;
     [[nodiscard]] auto GetMetallicRoughnessMap() const noexcept
         -> const ResourceRef<TextureResource>&;

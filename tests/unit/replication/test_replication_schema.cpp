@@ -9,8 +9,8 @@
 
 using duct::core::PropertyHints;
 using duct::core::TypeRegistry;
-using duct::replication::BuildReplicationSchema;
-using duct::replication::ReplicationComponentSet;
+using duct::replication::BuildSchema;
+using duct::replication::ComponentSet;
 using duct::scene::Transform;
 using duct::serial::ReflectionRegistry;
 
@@ -24,20 +24,20 @@ auto RegisterTransform(TypeRegistry& typeRegistry) -> void {
 } // namespace
 
 TEST(ReplicationSchema, ComponentSetRequiresExplicitRegistration) {
-    ReplicationComponentSet set;
-    ASSERT_TRUE(set.RegisterReplicatedComponent<Transform>().IsOk());
+    ComponentSet set;
+    ASSERT_TRUE(set.RegisterComponent<Transform>().IsOk());
     EXPECT_TRUE(set.Contains(Transform::StaticTypeHash()));
     EXPECT_EQ(set.RegisteredTypeHashes().size(), 1U);
-    EXPECT_EQ(set.RegisterReplicatedComponent<Transform>().GetError().Code(), duct::ErrorCode::AlreadyExists);
+    EXPECT_EQ(set.RegisterComponent<Transform>().GetError().Code(), duct::ErrorCode::AlreadyExists);
 }
 
 TEST(ReplicationSchema, BuildSelectsReplicatedTransformPropertiesOnly) {
     TypeRegistry typeRegistry;
     RegisterTransform(typeRegistry);
-    ReplicationComponentSet set;
-    ASSERT_TRUE(set.RegisterReplicatedComponent<Transform>().IsOk());
+    ComponentSet set;
+    ASSERT_TRUE(set.RegisterComponent<Transform>().IsOk());
 
-    auto schemaResult = BuildReplicationSchema(typeRegistry, set);
+    auto schemaResult = BuildSchema(typeRegistry, set);
     ASSERT_TRUE(schemaResult.IsOk()) << schemaResult.GetError().Message();
     const auto& components = schemaResult.Unwrap().Components();
     ASSERT_EQ(components.size(), 1U);
@@ -56,9 +56,9 @@ TEST(ReplicationSchema, BuildSelectsReplicatedTransformPropertiesOnly) {
 TEST(ReplicationSchema, ReplicatedMetadataWithoutComponentSetRegistrationFailsAudit) {
     TypeRegistry typeRegistry;
     RegisterTransform(typeRegistry);
-    ReplicationComponentSet emptySet;
+    ComponentSet emptySet;
 
-    auto schemaResult = BuildReplicationSchema(typeRegistry, emptySet);
+    auto schemaResult = BuildSchema(typeRegistry, emptySet);
     ASSERT_TRUE(schemaResult.IsErr());
     EXPECT_EQ(schemaResult.GetError().Code(), duct::ErrorCode::ComponentTypeNotFound);
     const std::string message{schemaResult.GetError().Message()};
@@ -68,9 +68,9 @@ TEST(ReplicationSchema, ReplicatedMetadataWithoutComponentSetRegistrationFailsAu
 
 TEST(ReplicationSchema, EmptyComponentSetIsInvalidEvenWithoutReplicatedMetadata) {
     TypeRegistry typeRegistry;
-    ReplicationComponentSet emptySet;
+    ComponentSet emptySet;
 
-    auto schemaResult = BuildReplicationSchema(typeRegistry, emptySet);
+    auto schemaResult = BuildSchema(typeRegistry, emptySet);
     ASSERT_TRUE(schemaResult.IsErr());
     EXPECT_EQ(schemaResult.GetError().Code(), duct::ErrorCode::InvalidData);
 }

@@ -17,7 +17,7 @@ struct DocumentId;
 } // namespace duct::editor_framework
 
 namespace duct::scene {
-class SceneSerializer;
+class Serializer;
 class SceneWorld;
 } // namespace duct::scene
 
@@ -43,13 +43,13 @@ struct OpenSceneDocumentResult {
     OpenSceneDocumentStatus status = OpenSceneDocumentStatus::Cancelled;
     SceneDocumentSource source{};
     // Typed load report of the opened scene; default-empty otherwise.
-    scene::SceneLoadReport report{};
+    scene::LoadReport report{};
 };
 
 struct SceneDocumentControllerDesc {
     editor_framework::DocumentRegistry* documents = nullptr;
     scene::SceneWorld* sceneWorld = nullptr;
-    const scene::SceneSerializer* serializer = nullptr;
+    const scene::Serializer* serializer = nullptr;
     editor_framework::CommandStack* commandStack = nullptr;
     SceneEditCoordinator* sceneEdit = nullptr;
     SceneBinding* binding = nullptr;

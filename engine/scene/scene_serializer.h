@@ -30,7 +30,7 @@ struct UnknownComponentReport {
 
 /// Successful Load payload. Unknown components are reported here rather than
 /// failing the load or going silent.
-struct SceneLoadReport {
+struct LoadReport {
     std::uint32_t entityCount = 0;
     std::vector<UnknownComponentReport> unknownComponents{};
 
@@ -41,14 +41,14 @@ struct SceneLoadReport {
 
 class SceneWorld;
 
-class SceneSerializer {
+class Serializer {
   public:
-    explicit SceneSerializer(duct::core::TypeRegistry& registry);
+    explicit Serializer(duct::core::TypeRegistry& registry);
 
     [[nodiscard]] auto Save(const SceneWorld& sceneWorld) const
         -> duct::Result<std::vector<std::byte>>;
     [[nodiscard]] auto Load(SceneWorld& sceneWorld, std::span<const std::byte> data) const
-        -> duct::Result<SceneLoadReport>;
+        -> duct::Result<LoadReport>;
 
   private:
     duct::core::TypeRegistry* registry_ = nullptr;

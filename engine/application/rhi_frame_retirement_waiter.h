@@ -6,30 +6,30 @@
 #include <vector>
 
 namespace duct::rhi {
-class RHIDevice;
+class Device;
 } // namespace duct::rhi
 
 namespace duct::app {
 
 class RhiFrameRetirementWaiter final : public render::IFrameRetirementWaiter {
   public:
-    void SetDevice(rhi::RHIDevice* device) noexcept;
+    void SetDevice(rhi::Device* device) noexcept;
 
-    [[nodiscard]] auto TrackSubmittedFrame(render::RenderFrameSerial serial,
-                                           RenderFrameResourceContext context) -> Result<void>;
+    [[nodiscard]] auto TrackSubmittedFrame(render::FrameSerial serial,
+                                           FrameResourceContext context) -> Result<void>;
 
-    [[nodiscard]] auto WaitForFrameRetirement(render::RenderFrameSerial serial)
+    [[nodiscard]] auto WaitForFrameRetirement(render::FrameSerial serial)
         -> Result<void> override;
 
     void Reset() noexcept;
 
   private:
     struct PendingFrame {
-        render::RenderFrameSerial serial{};
-        RenderFrameResourceContext context{};
+        render::FrameSerial serial{};
+        FrameResourceContext context{};
     };
 
-    rhi::RHIDevice* device_ = nullptr;
+    rhi::Device* device_ = nullptr;
     std::vector<PendingFrame> pendingFrames_;
 };
 

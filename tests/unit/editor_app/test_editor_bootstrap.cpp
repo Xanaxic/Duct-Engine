@@ -24,11 +24,11 @@ namespace {
 
 TEST(EditorUiScalePolicy, WindowMinimumTracksUserScale) {
     const auto scale100 =
-        duct::editor::ResolveEditorWindowSizeConstraints(duct::ui_runtime::UiUserScale::Percent100);
+        duct::editor::ResolveEditorWindowSizeConstraints(duct::ui_runtime::UserScale::Percent100);
     const auto scale125 =
-        duct::editor::ResolveEditorWindowSizeConstraints(duct::ui_runtime::UiUserScale::Percent125);
+        duct::editor::ResolveEditorWindowSizeConstraints(duct::ui_runtime::UserScale::Percent125);
     const auto scale150 =
-        duct::editor::ResolveEditorWindowSizeConstraints(duct::ui_runtime::UiUserScale::Percent150);
+        duct::editor::ResolveEditorWindowSizeConstraints(duct::ui_runtime::UserScale::Percent150);
 
     ASSERT_TRUE(scale100.IsOk()) << scale100.GetError().Message();
     ASSERT_TRUE(scale125.IsOk()) << scale125.GetError().Message();
@@ -43,7 +43,7 @@ TEST(EditorUiScalePolicy, WindowMinimumTracksUserScale) {
               duct::platform::WindowWorkAreaPolicy::KeepAccessible);
 
     const auto manager125 = duct::editor::ResolveProjectManagerWindowSizeConstraints(
-        duct::ui_runtime::UiUserScale::Percent125);
+        duct::ui_runtime::UserScale::Percent125);
     ASSERT_TRUE(manager125.IsOk()) << manager125.GetError().Message();
     EXPECT_EQ(manager125.Unwrap().minimumWidth, 950U);
     EXPECT_EQ(manager125.Unwrap().minimumHeight, 780U);
@@ -51,12 +51,12 @@ TEST(EditorUiScalePolicy, WindowMinimumTracksUserScale) {
 
 TEST(EditorUiScalePolicy, WindowMinimumRejectsInvalidChoice) {
     const auto invalid = duct::editor::ResolveEditorWindowSizeConstraints(
-        static_cast<duct::ui_runtime::UiUserScale>(255));
+        static_cast<duct::ui_runtime::UserScale>(255));
     EXPECT_TRUE(invalid.IsErr());
 }
 
 auto CreateValidProject(duct::tests::TempDir& temp) -> std::filesystem::path {
-    duct::editor_project::CreateProjectTemplateDesc desc{
+    duct::editor_project::ProjectCreateDesc desc{
         .projectName = "BootstrapProject",
         .targetParentDir = temp.Path(),
     };
@@ -81,8 +81,8 @@ auto CreateHeadlessStartupSession(std::vector<duct::app::StartupGateSpec> produc
                                   duct::editor::StartupLaunchSource launchSource)
     -> duct::Result<duct::editor::StartupSession> {
     const duct::editor::detail::StartupPresentationFactory unavailablePresentation =
-        [](duct::startup_presentation::StartupSplashSpec,
-           duct::startup_presentation::StartupSplashSnapshot,
+        [](duct::startup_presentation::SplashSpec,
+           duct::startup_presentation::SplashSnapshot,
            std::shared_ptr<duct::startup_presentation::IStartupWindowEventSink>)
         -> duct::Result<std::unique_ptr<duct::editor::detail::IStartupPresentation>> {
         return duct::Result<std::unique_ptr<duct::editor::detail::IStartupPresentation>>::Err(
@@ -90,13 +90,13 @@ auto CreateHeadlessStartupSession(std::vector<duct::app::StartupGateSpec> produc
             duct::ErrorSubsystem::Platform);
     };
     return duct::editor::detail::StartupSessionFactory::CreateWithFactory(
-        std::move(productPlan), duct::startup_presentation::StartupSplashSpec{}, launchSource,
+        std::move(productPlan), duct::startup_presentation::SplashSpec{}, launchSource,
         unavailablePresentation);
 }
 
 struct BootstrapPresentationState final {
-    std::optional<duct::startup_presentation::StartupSplashSnapshot> initialSnapshot;
-    std::vector<duct::startup_presentation::StartupSplashSnapshot> updates;
+    std::optional<duct::startup_presentation::SplashSnapshot> initialSnapshot;
+    std::vector<duct::startup_presentation::SplashSnapshot> updates;
     std::size_t closeCalls = 0;
 };
 
@@ -106,7 +106,7 @@ class BootstrapRecordingPresentation final
     explicit BootstrapRecordingPresentation(std::shared_ptr<BootstrapPresentationState> state)
         : state_(std::move(state)) {}
 
-    auto Update(duct::startup_presentation::StartupSplashSnapshot snapshot)
+    auto Update(duct::startup_presentation::SplashSnapshot snapshot)
         -> duct::Result<void> override {
         state_->updates.push_back(std::move(snapshot));
         return duct::Result<void>::Ok();
@@ -126,8 +126,8 @@ auto CreateRecordingStartupSession(std::vector<duct::app::StartupGateSpec> produ
                                    const std::shared_ptr<BootstrapPresentationState>& state)
     -> duct::Result<duct::editor::StartupSession> {
     const duct::editor::detail::StartupPresentationFactory recordingPresentation =
-        [state](duct::startup_presentation::StartupSplashSpec,
-                duct::startup_presentation::StartupSplashSnapshot initialSnapshot,
+        [state](duct::startup_presentation::SplashSpec,
+                duct::startup_presentation::SplashSnapshot initialSnapshot,
                 std::shared_ptr<duct::startup_presentation::IStartupWindowEventSink>)
         -> duct::Result<std::unique_ptr<duct::editor::detail::IStartupPresentation>> {
         state->initialSnapshot.emplace(std::move(initialSnapshot));
@@ -137,7 +137,7 @@ auto CreateRecordingStartupSession(std::vector<duct::app::StartupGateSpec> produ
             std::move(presentation));
     };
     return duct::editor::detail::StartupSessionFactory::CreateWithFactory(
-        std::move(productPlan), duct::startup_presentation::StartupSplashSpec{}, launchSource,
+        std::move(productPlan), duct::startup_presentation::SplashSpec{}, launchSource,
         recordingPresentation);
 }
 
@@ -965,7 +965,7 @@ TEST(EditorBootstrapCoordinator, UnicodeNativePathSurvivesManagerToApplicationHa
     auto temp = duct::tests::TempDir::Create("editor_bootstrap_unicode_handoff").Unwrap();
     const auto unicodeParent = temp.Path() / std::filesystem::path{std::u8string{u8"项目🚀"}};
     ASSERT_TRUE(std::filesystem::create_directories(unicodeParent));
-    duct::editor_project::CreateProjectTemplateDesc createDesc{
+    duct::editor_project::ProjectCreateDesc createDesc{
         .projectName = "UnicodeHandoff",
         .targetParentDir = unicodeParent,
     };

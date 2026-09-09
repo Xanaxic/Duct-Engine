@@ -218,7 +218,7 @@ TEST(EditorAssetBrowserFolderEdit, SuccessfulFolderDeleteHidesLiveCardsAndFillsT
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
     core::TypeRegistry types;
-    scene::SceneSerializer serializer(types);
+    scene::Serializer serializer(types);
     auto bytes = serializer.Save(sceneWorld);
     ASSERT_TRUE(bytes.IsOk());
     const auto scenePath = project.contentRoot / "Scenes" / "Main.ductscene";
@@ -327,7 +327,7 @@ TEST(EditorAssetBrowserFolderEdit, ExternalReferencePreviewDoesNotTrashFolder) {
     auto mesh = world.AddComponent<scene::MeshRenderer>(entity.Unwrap());
     ASSERT_TRUE(mesh.IsOk());
     mesh.Unwrap().get().meshRef.assetId = id;
-    scene::SceneSerializer serializer(types);
+    scene::Serializer serializer(types);
     auto sceneBytes = serializer.Save(sceneWorld);
     ASSERT_TRUE(sceneBytes.IsOk());
     ASSERT_TRUE(
@@ -494,7 +494,7 @@ TEST(EditorAssetBrowserFolderEdit, NewReferenceAfterPreviewBlocksDeleteAndKeepsE
     auto mesh = referenced.AddComponent<scene::MeshRenderer>(entity.Unwrap());
     ASSERT_TRUE(mesh.IsOk());
     mesh.Unwrap().get().meshRef.assetId = id;
-    scene::SceneSerializer serializer(types);
+    scene::Serializer serializer(types);
     auto sceneBytes = serializer.Save(referencedScene);
     ASSERT_TRUE(sceneBytes.IsOk());
     ASSERT_TRUE(io::WriteBinaryFileAtomic(project.contentRoot / "Outside.ductscene",

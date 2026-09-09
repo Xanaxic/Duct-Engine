@@ -15,7 +15,7 @@ namespace duct::frame_graph {
 // Compile() must have succeeded before calling this. The plan's lifetime intervals must be
 // post-cull (Compile recomputes them after culling).
 [[nodiscard]] auto BuildPhysicalizationPlan(const CompilePlan& plan,
-                                            rhi::RHIDevice& device,
+                                            rhi::Device& device,
                                             const TransientBudgetInput& budgetInput)
     -> Result<PhysicalizationPlan>;
 

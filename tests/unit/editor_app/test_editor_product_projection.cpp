@@ -24,8 +24,8 @@ namespace {
 
 constexpr float kTestPaneTabHeight = 28.0F;
 
-[[nodiscard]] auto TestScenePreview() noexcept -> render_runtime::RenderRuntimeInstance* {
-    return reinterpret_cast<render_runtime::RenderRuntimeInstance*>(
+[[nodiscard]] auto TestScenePreview() noexcept -> render_runtime::Instance* {
+    return reinterpret_cast<render_runtime::Instance*>(
         static_cast<std::uintptr_t>(1U));
 }
 
@@ -84,7 +84,7 @@ TEST(EditorProductProjection, DomainSessionRejectsMissingBoxResourcesBeforeScene
 
     ASSERT_TRUE(initialized.IsErr());
     EXPECT_EQ(initialized.GetError().Code(), ErrorCode::AssetNotFound);
-    EXPECT_EQ(sceneWorld.GetSceneEntityCount(), 0U);
+    EXPECT_EQ(sceneWorld.EntityCount(), 0U);
 }
 
 class EditorWorkbenchProductPathTest : public ::testing::Test {

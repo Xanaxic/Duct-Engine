@@ -9,14 +9,14 @@
 
 namespace duct::render {
 
-enum class RenderFrameKind : std::uint8_t {
+enum class FrameKind : std::uint8_t {
     Scene,
     UiOnly,
     SceneWithUiComposite,
     OffscreenCapture,
 };
 
-enum class RenderFrameParticipant : std::uint8_t {
+enum class FrameParticipant : std::uint8_t {
     UiLayoutPhase,
     SceneViewportPhase,
     UiDrawPhase,
@@ -48,24 +48,24 @@ struct OwnerThreadToken {
     std::uint64_t ownerId = 0;
 };
 
-struct RenderFrameBeginDesc {
-    RenderFrameKind kind = RenderFrameKind::Scene;
+struct FrameBeginDesc {
+    FrameKind kind = FrameKind::Scene;
     OwnerThreadToken ownerToken{};
-    RenderOutputSetDesc outputSet;
+    OutputSetDesc outputSet;
 };
 
-enum class RenderFrameAbortReason : std::uint8_t {
+enum class FrameAbortReason : std::uint8_t {
     ValidationFailed,
     DeviceLost,
     ResizeRequired,
     Shutdown,
 };
 
-struct RenderFrameSnapshot {
-    RenderFrameKind kind = RenderFrameKind::Scene;
-    RenderFrameSerial serial{};
-    RenderOutputSetDesc outputSet{};
-    std::vector<RenderFrameParticipant> participants{};
+struct FrameSnapshot {
+    FrameKind kind = FrameKind::Scene;
+    FrameSerial serial{};
+    OutputSetDesc outputSet{};
+    std::vector<FrameParticipant> participants{};
     double frameTimeSeconds = 0.0;
     double interpolationAlpha = 0.0;
     std::string sceneSnapshotLabel{};
@@ -75,12 +75,12 @@ struct RenderFrameSnapshot {
 
 [[nodiscard]] auto ValidateFramesInFlightConfig(const FramesInFlightConfig& config) -> Result<void>;
 
-[[nodiscard]] auto BuildFrameParticipantOrder(RenderFrameKind kind)
-    -> Result<std::vector<RenderFrameParticipant>>;
+[[nodiscard]] auto BuildFrameParticipantOrder(FrameKind kind)
+    -> Result<std::vector<FrameParticipant>>;
 
-[[nodiscard]] auto CreateRenderFrameSnapshot(RenderFrameKind kind, RenderFrameSerial serial,
-                                             const RenderOutputSetDesc& outputSet,
+[[nodiscard]] auto CreateFrameSnapshot(FrameKind kind, FrameSerial serial,
+                                             const OutputSetDesc& outputSet,
                                              double frameTimeSeconds, double interpolationAlpha)
-    -> Result<RenderFrameSnapshot>;
+    -> Result<FrameSnapshot>;
 
 } // namespace duct::render

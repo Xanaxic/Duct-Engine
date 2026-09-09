@@ -66,7 +66,7 @@ auto MakeOneEntitySceneBytes() -> std::vector<std::byte> {
     duct::core::TypeRegistry typeRegistry;
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld(world);
-    duct::scene::SceneSerializer serializer(typeRegistry);
+    duct::scene::Serializer serializer(typeRegistry);
 
     auto entity = sceneWorld.CreateEntity().Unwrap();
     EXPECT_TRUE(sceneWorld.SetName(entity, "SavedRoot").IsOk());
@@ -99,7 +99,7 @@ auto MakeOneEntitySceneBytesWithUnknownRecord() -> std::vector<std::byte> {
     duct::core::TypeRegistry typeRegistry;
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld(world);
-    duct::scene::SceneSerializer serializer(typeRegistry);
+    duct::scene::Serializer serializer(typeRegistry);
     auto entity = sceneWorld.CreateEntity().Unwrap();
     const auto entityId = sceneWorld.GetSceneId(entity).value();
 
@@ -155,7 +155,7 @@ TEST(EditorSceneBinding, OpensExistingDefaultSceneWithoutEditorCameraEntity) {
     duct::core::TypeRegistry typeRegistry;
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld(world);
-    duct::scene::SceneSerializer serializer(typeRegistry);
+    duct::scene::Serializer serializer(typeRegistry);
     duct::editor::SceneBinding binding;
     duct::app::EngineContext engine;
     engine.project = &project;
@@ -168,7 +168,7 @@ TEST(EditorSceneBinding, OpensExistingDefaultSceneWithoutEditorCameraEntity) {
     EXPECT_FALSE(result.Unwrap().HasUnknownComponents());
 
     EXPECT_EQ(world.GetEntityCount(), 1u);
-    EXPECT_EQ(sceneWorld.GetSceneEntityCount(), 1u);
+    EXPECT_EQ(sceneWorld.EntityCount(), 1u);
     EXPECT_TRUE(binding.loadedFromDisk);
     EXPECT_FALSE(binding.requiresInitialSave);
     EXPECT_EQ(CountEditorCameraEntities(world), 0u);
@@ -184,7 +184,7 @@ TEST(EditorSceneBinding, OpensDefaultSceneWithUnknownComponentsAndReportsThem) {
     duct::core::TypeRegistry typeRegistry;
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld(world);
-    duct::scene::SceneSerializer serializer(typeRegistry);
+    duct::scene::Serializer serializer(typeRegistry);
     duct::editor::SceneBinding binding;
     duct::app::EngineContext engine;
     engine.project = &project;
@@ -216,7 +216,7 @@ TEST(EditorSceneBinding, MissingDefaultSceneCreatesEmptyInitialSaveDocument) {
     duct::core::TypeRegistry typeRegistry;
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld(world);
-    duct::scene::SceneSerializer serializer(typeRegistry);
+    duct::scene::Serializer serializer(typeRegistry);
     duct::editor::SceneBinding binding;
     duct::app::EngineContext engine;
     engine.project = &project;
@@ -228,7 +228,7 @@ TEST(EditorSceneBinding, MissingDefaultSceneCreatesEmptyInitialSaveDocument) {
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
 
     EXPECT_EQ(world.GetEntityCount(), 0u);
-    EXPECT_EQ(sceneWorld.GetSceneEntityCount(), 0u);
+    EXPECT_EQ(sceneWorld.EntityCount(), 0u);
     EXPECT_TRUE(sceneWorld.FindByName("Root").empty());
     EXPECT_EQ(CountDirectionalLights(world), 0u);
     EXPECT_FALSE(binding.loadedFromDisk);
@@ -259,7 +259,7 @@ TEST(EditorSceneBinding, ExistingDefaultSceneLoadFailureDoesNotCreateReplacement
     duct::core::TypeRegistry typeRegistry;
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld(world);
-    duct::scene::SceneSerializer serializer(typeRegistry);
+    duct::scene::Serializer serializer(typeRegistry);
     duct::editor::SceneBinding binding;
     duct::app::EngineContext engine;
     engine.project = &project;
@@ -277,7 +277,7 @@ TEST(EditorSceneBinding, NoProjectStartupKeepsTrueEmptySceneAndDisablesSave) {
     duct::core::TypeRegistry typeRegistry;
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld(world);
-    duct::scene::SceneSerializer serializer(typeRegistry);
+    duct::scene::Serializer serializer(typeRegistry);
     duct::editor::SceneBinding binding;
     duct::app::EngineContext engine;
     engine.world = &world;
@@ -287,7 +287,7 @@ TEST(EditorSceneBinding, NoProjectStartupKeepsTrueEmptySceneAndDisablesSave) {
     ASSERT_TRUE(startupResult.IsOk()) << startupResult.GetError().Message();
 
     EXPECT_EQ(world.GetEntityCount(), 0u);
-    EXPECT_EQ(sceneWorld.GetSceneEntityCount(), 0u);
+    EXPECT_EQ(sceneWorld.EntityCount(), 0u);
     EXPECT_FALSE(binding.loadedFromDisk);
     EXPECT_FALSE(binding.requiresInitialSave);
     EXPECT_TRUE(binding.scenePath.empty());

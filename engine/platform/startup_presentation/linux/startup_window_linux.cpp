@@ -31,12 +31,12 @@ auto StartupWindow::QueryCapability() -> StartupWindowCapability {
     return StartupWindowUnavailable{.diagnostic = MakeLinuxUnavailableDiagnostic()};
 }
 
-auto StartupWindow::Create(StartupSplashSpec, StartupSplashSnapshot,
+auto StartupWindow::Create(SplashSpec, SplashSnapshot,
                            std::shared_ptr<IStartupWindowEventSink>) -> Result<StartupWindow> {
     return Result<StartupWindow>::Err(MakeLinuxUnavailableDiagnostic());
 }
 
-auto StartupWindow::Update(StartupSplashSnapshot) -> Result<void> {
+auto StartupWindow::Update(SplashSnapshot) -> Result<void> {
     return Result<void>::Err(ErrorCode::InvalidState, "StartupWindow is moved-from",
                              ErrorSubsystem::Platform);
 }

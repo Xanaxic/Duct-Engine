@@ -19,16 +19,16 @@ struct ImGuiFontRegistryEntry {
     std::string family;
     std::string style;
     float sizePx = 13.0F;
-    ui_theme::UiFontHandle handle{};
+    ui_theme::FontHandle handle{};
     ImFont* font = nullptr;
 };
 
-class ImGuiFontRegistry final : public ui_theme::IUiFontResolver {
+class ImGuiFontRegistry final : public ui_theme::IFontResolver {
   public:
-    [[nodiscard]] auto AddFontAssets(ImGuiContext* ctx, std::span<const UiFontAssetDesc> fonts)
+    [[nodiscard]] auto AddFontAssets(ImGuiContext* ctx, std::span<const FontAssetDesc> fonts)
         -> Result<void>;
-    [[nodiscard]] auto ResolveFont(const ui_theme::UiFontSpec& spec)
-        -> Result<ui_theme::UiFontBinding> override;
+    [[nodiscard]] auto ResolveFont(const ui_theme::FontSpec& spec)
+        -> Result<ui_theme::FontBinding> override;
 
     void Clear() noexcept;
 
@@ -38,8 +38,8 @@ class ImGuiFontRegistry final : public ui_theme::IUiFontResolver {
         bool occupied = false;
     };
 
-    [[nodiscard]] auto AcquireSlot() -> Result<ui_theme::UiFontHandle>;
-    void ReleaseSlot(ui_theme::UiFontHandle handle) noexcept;
+    [[nodiscard]] auto AcquireSlot() -> Result<ui_theme::FontHandle>;
+    void ReleaseSlot(ui_theme::FontHandle handle) noexcept;
 
     std::vector<ImGuiFontRegistryEntry> entries_;
     std::vector<SlotState> slots_;

@@ -29,7 +29,7 @@ constexpr std::string_view kEntrySection = "[[project]]";
 }
 
 struct ParsedEntry {
-    EditorProjectIndexEntry entry;
+    ProjectIndexEntry entry;
     bool hasProjectId = false;
     bool hasDisplayName = false;
     bool hasProjectFilePath = false;
@@ -41,8 +41,8 @@ struct ParsedEntry {
 };
 
 [[nodiscard]] auto ParseError(std::size_t lineNumber, std::string_view message)
-    -> Result<EditorProjectIndex> {
-    return Result<EditorProjectIndex>::Err(ErrorCode::FileCorrupted,
+    -> Result<ProjectIndex> {
+    return Result<ProjectIndex>::Err(ErrorCode::FileCorrupted,
                                            "ProjectIndex: line " + std::to_string(lineNumber) +
                                                ": " + std::string(message),
                                            duct::ErrorSubsystem::Editor);
@@ -53,11 +53,11 @@ struct ParsedEntry {
                              duct::ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto ValidateEntryState(EditorProjectIndexEntryState state) -> Result<void> {
+[[nodiscard]] auto ValidateEntryState(ProjectIndexEntryState state) -> Result<void> {
     switch (state) {
-    case EditorProjectIndexEntryState::Valid:
-    case EditorProjectIndexEntryState::Missing:
-    case EditorProjectIndexEntryState::Corrupt:
+    case ProjectIndexEntryState::Valid:
+    case ProjectIndexEntryState::Missing:
+    case ProjectIndexEntryState::Corrupt:
         return Result<void>::Ok();
     }
     return MutateError("entry state is invalid");
@@ -118,35 +118,35 @@ struct ParsedEntry {
     return Result<std::uint64_t>::Ok(parsed);
 }
 
-[[nodiscard]] auto ParseState(std::string_view value) -> Result<EditorProjectIndexEntryState> {
+[[nodiscard]] auto ParseState(std::string_view value) -> Result<ProjectIndexEntryState> {
     auto text = ParseQuotedString(value);
     if (text.IsErr()) {
-        return Result<EditorProjectIndexEntryState>::Err(std::move(text).TakeError());
+        return Result<ProjectIndexEntryState>::Err(std::move(text).TakeError());
     }
 
     const auto lower = ToLowerAscii(std::move(text).Unwrap());
     if (lower == "valid") {
-        return Result<EditorProjectIndexEntryState>::Ok(EditorProjectIndexEntryState::Valid);
+        return Result<ProjectIndexEntryState>::Ok(ProjectIndexEntryState::Valid);
     }
     if (lower == "missing") {
-        return Result<EditorProjectIndexEntryState>::Ok(EditorProjectIndexEntryState::Missing);
+        return Result<ProjectIndexEntryState>::Ok(ProjectIndexEntryState::Missing);
     }
     if (lower == "corrupt") {
-        return Result<EditorProjectIndexEntryState>::Ok(EditorProjectIndexEntryState::Corrupt);
+        return Result<ProjectIndexEntryState>::Ok(ProjectIndexEntryState::Corrupt);
     }
 
-    return Result<EditorProjectIndexEntryState>::Err(ErrorCode::FileCorrupted,
+    return Result<ProjectIndexEntryState>::Err(ErrorCode::FileCorrupted,
                                                      "invalid project index entry state",
                                                      duct::ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto StateName(EditorProjectIndexEntryState state) -> std::string_view {
+[[nodiscard]] auto StateName(ProjectIndexEntryState state) -> std::string_view {
     switch (state) {
-    case EditorProjectIndexEntryState::Valid:
+    case ProjectIndexEntryState::Valid:
         return "valid";
-    case EditorProjectIndexEntryState::Missing:
+    case ProjectIndexEntryState::Missing:
         return "missing";
-    case EditorProjectIndexEntryState::Corrupt:
+    case ProjectIndexEntryState::Corrupt:
         return "corrupt";
     }
     return "corrupt";
@@ -183,7 +183,7 @@ struct ParsedEntry {
     return Result<std::filesystem::path>::Ok(std::move(canonical));
 }
 
-[[nodiscard]] auto ValidateEntryForSave(const EditorProjectIndexEntry& entry, std::size_t index)
+[[nodiscard]] auto ValidateEntryForSave(const ProjectIndexEntry& entry, std::size_t index)
     -> Result<void> {
     const auto prefix = "entry " + std::to_string(index) + " ";
     if (entry.projectId.IsNull()) {
@@ -206,37 +206,37 @@ struct ParsedEntry {
 }
 
 [[nodiscard]] auto FinishParsedEntry(const ParsedEntry& parsed, std::size_t lineNumber)
-    -> Result<EditorProjectIndexEntry> {
+    -> Result<ProjectIndexEntry> {
     if (!parsed.hasProjectId || !parsed.hasDisplayName || !parsed.hasProjectFilePath ||
         !parsed.hasProjectRootPath || !parsed.hasLastOpened || !parsed.hasLastSeen ||
         !parsed.hasFavorite || !parsed.hasState) {
-        return Result<EditorProjectIndexEntry>::Err(
+        return Result<ProjectIndexEntry>::Err(
             ErrorCode::FileCorrupted,
             "ProjectIndex: line " + std::to_string(lineNumber) + ": incomplete project index entry",
             duct::ErrorSubsystem::Editor);
     }
     if (parsed.entry.projectId.IsNull()) {
-        return Result<EditorProjectIndexEntry>::Err(
+        return Result<ProjectIndexEntry>::Err(
             ErrorCode::FileCorrupted,
             "ProjectIndex: line " + std::to_string(lineNumber) + ": null ProjectId",
             duct::ErrorSubsystem::Editor);
     }
     if (parsed.entry.displayName.empty()) {
-        return Result<EditorProjectIndexEntry>::Err(
+        return Result<ProjectIndexEntry>::Err(
             ErrorCode::FileCorrupted,
             "ProjectIndex: line " + std::to_string(lineNumber) + ": empty display name",
             duct::ErrorSubsystem::Editor);
     }
     if (parsed.entry.projectFilePath.empty() || parsed.entry.projectRootPath.empty()) {
-        return Result<EditorProjectIndexEntry>::Err(
+        return Result<ProjectIndexEntry>::Err(
             ErrorCode::FileCorrupted,
             "ProjectIndex: line " + std::to_string(lineNumber) + ": empty project path",
             duct::ErrorSubsystem::Editor);
     }
-    return Result<EditorProjectIndexEntry>::Ok(parsed.entry);
+    return Result<ProjectIndexEntry>::Ok(parsed.entry);
 }
 
-[[nodiscard]] auto AppendParsedEntry(EditorProjectIndex& index, const ParsedEntry& parsed,
+[[nodiscard]] auto AppendParsedEntry(ProjectIndex& index, const ParsedEntry& parsed,
                                      std::size_t lineNumber) -> Result<void> {
     auto finished = FinishParsedEntry(parsed, lineNumber);
     if (finished.IsErr()) {
@@ -246,7 +246,7 @@ struct ParsedEntry {
     auto entry = std::move(finished).Unwrap();
     const auto duplicate =
         std::any_of(index.entries.begin(), index.entries.end(),
-                    [projectId = entry.projectId](const EditorProjectIndexEntry& existing) {
+                    [projectId = entry.projectId](const ProjectIndexEntry& existing) {
                         return existing.projectId == projectId;
                     });
     if (duplicate) {
@@ -260,18 +260,18 @@ struct ParsedEntry {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto FindEntry(EditorProjectIndex& index, core::ProjectId projectId)
-    -> std::vector<EditorProjectIndexEntry>::iterator {
+[[nodiscard]] auto FindEntry(ProjectIndex& index, core::ProjectId projectId)
+    -> std::vector<ProjectIndexEntry>::iterator {
     return std::find_if(
         index.entries.begin(), index.entries.end(),
-        [projectId](const EditorProjectIndexEntry& entry) { return entry.projectId == projectId; });
+        [projectId](const ProjectIndexEntry& entry) { return entry.projectId == projectId; });
 }
 
 } // namespace
 
-auto LoadProjectIndex(const std::filesystem::path& path) -> Result<EditorProjectIndex> {
+auto LoadProjectIndex(const std::filesystem::path& path) -> Result<ProjectIndex> {
     if (path.empty()) {
-        return Result<EditorProjectIndex>::Err(ErrorCode::InvalidPath,
+        return Result<ProjectIndex>::Err(ErrorCode::InvalidPath,
                                                "ProjectIndex: index path must not be empty",
                                                duct::ErrorSubsystem::Editor);
     }
@@ -279,15 +279,15 @@ auto LoadProjectIndex(const std::filesystem::path& path) -> Result<EditorProject
     std::error_code ec;
     if (!std::filesystem::exists(path, ec)) {
         if (ec) {
-            return Result<EditorProjectIndex>::Err(ErrorCode::InvalidPath,
+            return Result<ProjectIndex>::Err(ErrorCode::InvalidPath,
                                                    "ProjectIndex: could not inspect index path: " +
                                                        path.generic_string(),
                                                    duct::ErrorSubsystem::Editor);
         }
-        return Result<EditorProjectIndex>::Ok(EditorProjectIndex{});
+        return Result<ProjectIndex>::Ok(ProjectIndex{});
     }
     if (!std::filesystem::is_regular_file(path, ec) || ec) {
-        return Result<EditorProjectIndex>::Err(ErrorCode::InvalidPath,
+        return Result<ProjectIndex>::Err(ErrorCode::InvalidPath,
                                                "ProjectIndex: index path is not a file: " +
                                                    path.generic_string(),
                                                duct::ErrorSubsystem::Editor);
@@ -295,12 +295,12 @@ auto LoadProjectIndex(const std::filesystem::path& path) -> Result<EditorProject
 
     std::ifstream in(path, std::ios::binary);
     if (!in) {
-        return Result<EditorProjectIndex>::Err(
+        return Result<ProjectIndex>::Err(
             ErrorCode::FileNotFound, "ProjectIndex: failed to open index: " + path.generic_string(),
             duct::ErrorSubsystem::Editor);
     }
 
-    EditorProjectIndex index;
+    ProjectIndex index;
     bool inHeader = false;
     bool sawHeader = false;
     bool hasVersion = false;
@@ -331,7 +331,7 @@ auto LoadProjectIndex(const std::filesystem::path& path) -> Result<EditorProject
             if (currentEntry.has_value()) {
                 auto append = AppendParsedEntry(index, *currentEntry, lineNumber);
                 if (append.IsErr()) {
-                    return Result<EditorProjectIndex>::Err(std::move(append).TakeError());
+                    return Result<ProjectIndex>::Err(std::move(append).TakeError());
                 }
             }
             currentEntry = ParsedEntry{};
@@ -358,10 +358,10 @@ auto LoadProjectIndex(const std::filesystem::path& path) -> Result<EditorProject
             if (version.IsErr()) {
                 return ParseError(lineNumber, "invalid version");
             }
-            if (version.Unwrap() != EditorProjectIndex::kCurrentVersion) {
+            if (version.Unwrap() != ProjectIndex::kCurrentVersion) {
                 return ParseError(lineNumber, "unsupported project index version");
             }
-            index.version = static_cast<std::uint32_t>(EditorProjectIndex::kCurrentVersion);
+            index.version = static_cast<std::uint32_t>(ProjectIndex::kCurrentVersion);
             hasVersion = true;
             continue;
         }
@@ -463,28 +463,28 @@ auto LoadProjectIndex(const std::filesystem::path& path) -> Result<EditorProject
     if (currentEntry.has_value()) {
         auto append = AppendParsedEntry(index, *currentEntry, lineNumber == 0 ? 1 : lineNumber);
         if (append.IsErr()) {
-            return Result<EditorProjectIndex>::Err(std::move(append).TakeError());
+            return Result<ProjectIndex>::Err(std::move(append).TakeError());
         }
     }
 
-    return Result<EditorProjectIndex>::Ok(std::move(index));
+    return Result<ProjectIndex>::Ok(std::move(index));
 }
 
-auto SaveProjectIndexAtomic(const EditorProjectIndex& index, const std::filesystem::path& path)
+auto SaveProjectIndexAtomic(const ProjectIndex& index, const std::filesystem::path& path)
     -> Result<void> {
     if (path.empty()) {
         return Result<void>::Err(ErrorCode::InvalidPath,
                                  "ProjectIndex: index path must not be empty",
                                  duct::ErrorSubsystem::Editor);
     }
-    if (index.version != EditorProjectIndex::kCurrentVersion) {
+    if (index.version != ProjectIndex::kCurrentVersion) {
         return Result<void>::Err(ErrorCode::InvalidData, "ProjectIndex: unsupported index version",
                                  duct::ErrorSubsystem::Editor);
     }
 
     std::ostringstream out;
     out << "[project_index]\n";
-    out << "version = " << EditorProjectIndex::kCurrentVersion << "\n";
+    out << "version = " << ProjectIndex::kCurrentVersion << "\n";
 
     for (std::size_t i = 0; i < index.entries.size(); ++i) {
         const auto& entry = index.entries[i];
@@ -520,7 +520,7 @@ auto SaveProjectIndexAtomic(const EditorProjectIndex& index, const std::filesyst
     return io::WriteTextFileAtomic(path, out.str(), "SaveProjectIndexAtomic");
 }
 
-auto UpsertProjectIndexEntry(EditorProjectIndex& index, EditorProjectIndexEntry entry)
+auto UpsertProjectIndexEntry(ProjectIndex& index, ProjectIndexEntry entry)
     -> Result<void> {
     if (entry.projectId.IsNull()) {
         return MutateError("upsert requires a non-null ProjectId");
@@ -550,7 +550,7 @@ auto UpsertProjectIndexEntry(EditorProjectIndex& index, EditorProjectIndexEntry 
     return Result<void>::Ok();
 }
 
-auto RemoveProjectIndexEntry(EditorProjectIndex& index, core::ProjectId projectId) -> Result<void> {
+auto RemoveProjectIndexEntry(ProjectIndex& index, core::ProjectId projectId) -> Result<void> {
     if (projectId.IsNull()) {
         return MutateError("remove requires a non-null ProjectId");
     }
@@ -566,8 +566,8 @@ auto RemoveProjectIndexEntry(EditorProjectIndex& index, core::ProjectId projectI
     return Result<void>::Ok();
 }
 
-auto SetProjectIndexEntryState(EditorProjectIndex& index, core::ProjectId projectId,
-                               EditorProjectIndexEntryState state, std::string diagnostic)
+auto SetProjectIndexEntryState(ProjectIndex& index, core::ProjectId projectId,
+                               ProjectIndexEntryState state, std::string diagnostic)
     -> Result<void> {
     if (projectId.IsNull()) {
         return MutateError("set entry state requires a non-null ProjectId");
@@ -589,9 +589,9 @@ auto SetProjectIndexEntryState(EditorProjectIndex& index, core::ProjectId projec
     return Result<void>::Ok();
 }
 
-auto MarkProjectIndexEntryMissing(EditorProjectIndex& index, core::ProjectId projectId,
+auto MarkProjectIndexEntryMissing(ProjectIndex& index, core::ProjectId projectId,
                                   std::string diagnostic) -> Result<void> {
-    return SetProjectIndexEntryState(index, projectId, EditorProjectIndexEntryState::Missing,
+    return SetProjectIndexEntryState(index, projectId, ProjectIndexEntryState::Missing,
                                      std::move(diagnostic));
 }
 

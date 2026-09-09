@@ -29,7 +29,7 @@ draw data 交给 RHI renderer。editor、Project Manager、widgets、surfaces �
 `imgui_backend.h` 只暴露 Duct-owned descriptors、`UiTextureHandle`、font resolver、input
 capture state、typed platform viewport → `WindowId` facts、受管 viewport 的 custom-chrome/hit-test/window
 action、typed supplemental-presentation facts/diagnostics 以及
-`UiHostFrameToken` / `UiBackendFinalizedFrameToken`。native context、draw list、font pointer、
+`HostFrameToken` / `FinalizedFrameToken`。native context、draw list、font pointer、
 ImGui flags 和 RHI binding 细节都留在 `.cpp`/private helpers。实验室的一次性 failure injection
 通过单独的 `imgui_backend_fault_injection_internal.h` 暴露，不是产品 API。PlatformIO/Renderer
 native callbacks 由 private `imgui_viewport_callbacks_internal.*` 安装；adapter 只从当前 ImGui
@@ -57,7 +57,7 @@ Window/RHI 操作、fault policy 和 retirement state 均不进入 callback 文�
 | `ImGuiViewportBackend` | public lifecycle、input/IME/monitor、supplemental frame contract facade；通过 `unique_ptr` 独占唯一 viewport owner |
 | `ImGuiViewportOwner` | 主窗口 borrow、aux Window/target/retirement ownership、viewport records、typed fault mailbox 和状态转换 |
 | `detail::ImGuiViewportCallbackOwner` | private callback interface seam；18 个 native callback 只做 current-owner lookup 和一次转发 |
-| `ImGuiFontRegistry` | asset-backed fonts，实现 `ui_theme::IUiFontResolver`；`UiFontAssetDesc` 显式声明 legacy atlas 的 glyph coverage，禁止把动态 glyph 查询误当成已上传字形 |
+| `ImGuiFontRegistry` | asset-backed fonts，实现 `ui_theme::IFontResolver`；`FontAssetDesc` 显式声明 legacy atlas 的 glyph coverage，禁止把动态 glyph 查询误当成已上传字形 |
 | `ImGuiTextureRegistry` | opaque texture handle、跨 backend rebuild 单调 generation、per-frame binding 和显式 budget |
 | `ImGuiRhiRenderer` | native draw data 的 RHI translation/submission |
 | `ImGuiBackend` | 上述组件的生命周期 facade |
@@ -71,7 +71,7 @@ viewport callbacks/flags，不创建第二个 OS window。正式 Editor 的 `Pro
 backend 对应 surface intent 全部成立时初始化；任何缺项返回 `Err`，不存在 BestEffort 或 silent fallback。
 
 Required 路径的所有 secondary viewport 都是真实 Duct owner：Platform callback 创建 deferred-visible
-move-only `Window` lease，renderer callback 在同一个 `RHIDevice` 上创建 Follower
+move-only `Window` lease，renderer callback 在同一个 `Device` 上创建 Follower
 `PresentationTargetHandle`。viewport owner 只在对应 target 首次产生 `PresentedTarget` 后执行 native
 `Show`；若平台已提前原生 reveal，则接受观测到的可见状态而不重复调用严格的 `Show()`，因此不会把
 健康窗口误判为 first-show fault。close/redock 先 release target，再由 GPU + WSI retirement ticket 保持
@@ -104,12 +104,12 @@ Alpha blend 输出由桌面合成。透明间隙与圆角不填充工具窗口�
 
 `MultiViewportBudgetDesc` 同时约束 live + retiring auxiliary Window lease 和 typed fault queue；达到
 managed-window budget 后新 viewport fail closed，达到 fault budget 后 sticky fatal，两个容器都不得
-无界增长。`SupplementalPresentationDiagnostics` 暴露 live Window/target、retiring lease、pending ticket、
+无界增长。`SupplementalDiagnostics` 暴露 live Window/target、retiring lease、pending ticket、
 unreleased target、queued fault 和 budget，供 lab/未来产品诊断，不暴露 vendor/native 类型。
 
 Application 通过 UI-agnostic supplemental owner contract 返回完整 `Inactive` 或 `Submitted` frame facts。
 owned auxiliary 的 platform Window operation、first-show、acquire/present/create/resize 等 target-local
-失败进入有界 `SupplementalPresentationFault` 并只请求关闭该 viewport。acquire 或 present 返回
+失败进入有界 `SupplementalFault` 并只请求关闭该 viewport。acquire 或 present 返回
 `SurfaceLost` 时，supplemental owner 将其视为 target-local terminal fact，随后经正式 target release 和
 Window retirement 回收；`OutOfDate`、`Occluded`、`NotReady`、`ZeroExtent` 等仍保持瞬态。只有
 identity/owner corruption、无法 exactly-once terminalize、release/cleanup 不变量破坏或 fault budget
@@ -133,7 +133,7 @@ window 的固定 position/`WindowId` 映射由确定性测试直接断言 `io.Mo
 固定 texture ceiling 由初始化描述显式提供；backend 不会静默扩容，也不拥有任何视觉 quality/effect tier。
 
 字体 coverage 默认是 Latin；需要中文认证的 owner 必须显式选择
-`UiFontGlyphCoverage::SimplifiedChineseCommon` 并提供真实含目标字形的字体。`multi_window_lab` 使用只含
+`FontGlyphCoverage::SimplifiedChineseCommon` 并提供真实含目标字形的字体。`multi_window_lab` 使用只含
 ASCII 与固定短语 `中文输入测试` 的 OFL 子集，目的是让 M1 IME/UTF-8 gate 可观察；它不是产品中文
 fallback、localization coverage 或复杂文本 shaping 的完成声明。
 

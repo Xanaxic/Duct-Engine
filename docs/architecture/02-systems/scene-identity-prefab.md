@@ -37,7 +37,7 @@ Implemented (v0 — scene entity identity foundation):
 - `SceneWorld` owns a bidirectional `SceneEntityId <-> EntityHandle` remap
   (`FindBySceneId` / `GetSceneId`) rebuilt by `RebuildIndices` and invalidated on
   `Clear`/unload. This is the Runtime Remap Contract below.
-- `SceneSerializer` writes current scene format **v6**: a `SceneEntityId` table
+- `Serializer` writes current scene format **v6**: a `SceneEntityId` table
   owns persistent entity identity, parent links are stored by `SceneEntityId`
   rather than record index, and persistable scene-rendering components
   (`Transform`, `MeshRenderer`, `DirectionalLight`, `EnvironmentComponent`)

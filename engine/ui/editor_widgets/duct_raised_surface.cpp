@@ -134,8 +134,8 @@ auto DrawInsetSurface(const dgui::Context& context, dgui::Canvas& canvas,
     if (contextValid.IsErr()) {
         return contextValid;
     }
-    DUCT_TRY_ASSIGN(const auto fill, context.ResolveColor(ui_theme::UiColorRole::SurfaceInset));
-    DUCT_TRY_ASSIGN(const auto borderColor, context.ResolveColor(ui_theme::UiColorRole::Border));
+    DUCT_TRY_ASSIGN(const auto fill, context.ResolveColor(ui_theme::ColorRole::SurfaceInset));
+    DUCT_TRY_ASSIGN(const auto borderColor, context.ResolveColor(ui_theme::ColorRole::Border));
     const auto border = dgui::WithAlpha(borderColor, kInsetBorderAlpha);
 
     auto background = canvas.AddRectFilled(desc.rect.min, desc.rect.max, fill, desc.rounding);

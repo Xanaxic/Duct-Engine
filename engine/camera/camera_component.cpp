@@ -34,7 +34,7 @@ DUCT_REFLECT_END()
 
 namespace duct::camera {
 
-auto RegisterCameraReflection(duct::core::TypeRegistry& typeRegistry,
+auto RegisterReflection(duct::core::TypeRegistry& typeRegistry,
                               duct::ecs::ComponentInspectorRegistry& inspectorRegistry,
                               duct::ecs::ComponentEditorRegistry& editorRegistry)
     -> duct::Result<void> {
@@ -65,7 +65,7 @@ auto RegisterCameraReflection(duct::core::TypeRegistry& typeRegistry,
     return duct::Result<void>::Ok();
 }
 
-auto RegisterCameraSceneSnapshot(duct::scene::SceneWorld& sceneWorld) -> duct::Result<void> {
+auto RegisterSceneSnapshot(duct::scene::SceneWorld& sceneWorld) -> duct::Result<void> {
     constexpr std::string_view kDiagnosticName = "duct::camera::CameraComponent";
     const auto type = duct::ecs::ComponentTypeIdOf<CameraComponent>();
     const auto registeredName = sceneWorld.GetSnapshotCodecDiagnosticName(type);
@@ -100,12 +100,12 @@ auto RegisterCameraSceneSnapshot(duct::scene::SceneWorld& sceneWorld) -> duct::R
         });
 }
 
-auto RegisterCameraScenePersistence(duct::core::TypeRegistry& typeRegistry) -> duct::Result<void> {
-    return scene::RegisterSceneComponentPersistence(
-        scene::SceneComponentPersistenceEntry{
+auto RegisterScenePersistence(duct::core::TypeRegistry& typeRegistry) -> duct::Result<void> {
+    return scene::RegisterComponentPersistence(
+        scene::ComponentPersistenceEntry{
             .typeHash = CameraComponent::StaticTypeHash(),
             .schemaVersion = 0,
-            .persistence = scene::SceneComponentPersistence::Forbidden,
+            .persistence = scene::ComponentPersistence::Forbidden,
             .has = [](const duct::ecs::World& world, duct::ecs::EntityHandle entity) -> bool {
                 return world.HasComponent<CameraComponent>(entity);
             },

@@ -115,7 +115,7 @@ auto VulkanFrameExecutor::GetCurrentFrameSlot() const noexcept -> std::uint32_t 
     return currentFrameSlot_;
 }
 
-auto VulkanFrameExecutor::IsCurrentCommandList(const RHICommandList& commandList) const noexcept
+auto VulkanFrameExecutor::IsCurrentCommandList(const CommandList& commandList) const noexcept
     -> bool {
     return currentCommandList_ != nullptr && currentCommandList_.get() == &commandList;
 }
@@ -493,13 +493,13 @@ auto VulkanFrameExecutor::GetFrameResourceContext() const -> Result<FrameResourc
     });
 }
 
-auto VulkanFrameExecutor::BeginCommandList() -> Result<RHICommandList*> {
+auto VulkanFrameExecutor::BeginCommandList() -> Result<CommandList*> {
     if (!IsInitialized()) {
-        return Result<RHICommandList*>::Err(ErrorCode::NotInitialized, "Device not initialized",
+        return Result<CommandList*>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                             duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
-        return Result<RHICommandList*>::Err(ErrorCode::DeviceLost,
+        return Result<CommandList*>::Err(ErrorCode::DeviceLost,
                                             DeviceLostMessage("BeginCommandList"),
                                             duct::ErrorSubsystem::Rendering);
     }
@@ -509,16 +509,16 @@ auto VulkanFrameExecutor::BeginCommandList() -> Result<RHICommandList*> {
     VkResult result = vkResetCommandPool(device_, frameData.commandPool, 0);
     if (result != VK_SUCCESS) {
         RecordVkFailure("vkResetCommandPool", result);
-        return Result<RHICommandList*>::Err(MakeVkError("vkResetCommandPool", result));
+        return Result<CommandList*>::Err(MakeVkError("vkResetCommandPool", result));
     }
 
     currentCommandList_ =
         std::make_unique<VulkanCommandList>(*ownerDevice_, frameData.commandBuffer);
 
-    return Result<RHICommandList*>::Ok(currentCommandList_.get());
+    return Result<CommandList*>::Ok(currentCommandList_.get());
 }
 
-auto VulkanFrameExecutor::Submit(RHICommandList& cmdList,
+auto VulkanFrameExecutor::Submit(CommandList& cmdList,
                                  std::span<const VkSemaphore> waitSemaphores,
                                  std::span<const VkSemaphore> signalSemaphores)
     -> Result<GpuProgressValue> {
@@ -653,7 +653,7 @@ auto VulkanFrameExecutor::RecoverFrameAfterFailedSubmission(Error failure)
     frameInProgress_ = false;
     frameSlotPrepared_ = false;
     currentCommandList_.reset();
-    auto fenceRecovery = RecreateDeviceFrameFenceSignaled(device_, frameData);
+    auto fenceRecovery = RecreateSignaledFrameFence(device_, frameData);
     if (fenceRecovery.IsErr()) {
         failure = std::move(failure).WithRelated(
             std::move(fenceRecovery).TakeError().WithContext("recovering the device frame fence"));

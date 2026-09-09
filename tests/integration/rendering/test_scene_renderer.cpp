@@ -1,5 +1,5 @@
 // Integration test: Scene Renderer v0 through the full render frame path.
-// Platform -> Window -> RHI Device -> render_runtime RenderRuntimeInstance -> FrameGraph -> Submit
+// Platform -> Window -> RHI Device -> render_runtime Instance -> FrameGraph -> Submit
 // -> Present.
 //
 // Returns a structured GPU test outcome so GTest XML distinguishes environment skips from passes.
@@ -62,8 +62,8 @@ namespace {
 constexpr duct::render::OwnerThreadToken kTestRenderOwner{1};
 
 [[nodiscard]] auto ToRenderRuntimeContext(duct::app::EngineContext& context)
-    -> duct::render_runtime::RenderRuntimeContext {
-    return duct::render_runtime::RenderRuntimeContext{
+    -> duct::render_runtime::Context {
+    return duct::render_runtime::Context{
         .rhiDevice = context.rhiDevice,
         .primaryPresentationTarget = context.primaryPresentationTarget,
         .gpuRuntime = context.gpuRuntime,
@@ -79,14 +79,14 @@ constexpr duct::render::OwnerThreadToken kTestRenderOwner{1};
 }
 
 struct RuntimePipelineRegistration {
-    duct::render_runtime::RenderRuntimePipelineRegistry registry;
+    duct::render_runtime::PipelineRegistry registry;
 };
 
 [[nodiscard]] auto CreateForwardPipelineRegistration()
     -> duct::Result<RuntimePipelineRegistration> {
     RuntimePipelineRegistration registration;
     auto forwardProvider =
-        duct::render_pipeline_forward_runtime::CreateForwardRenderRuntimeProvider();
+        duct::render_pipeline_forward_runtime::CreateForwardRuntimeProvider();
     auto registerResult = registration.registry.Register(std::move(forwardProvider));
     if (registerResult.IsErr()) {
         return duct::PropagateError(std::move(registerResult).TakeError(),
@@ -119,27 +119,27 @@ auto MountEngineResources(duct::io::VFS& vfs, duct::resource::AssetRegistry& ass
     return code == duct::ErrorCode::FileNotFound || code == duct::ErrorCode::FileCorrupted;
 }
 
-[[nodiscard]] auto MakeTestOutputSet() -> duct::render::RenderOutputSetDesc {
-    duct::render::RenderOutputSetDesc outputSet;
-    outputSet.outputs.push_back(duct::render::RenderOutputDesc{
-        .outputId = duct::render::RenderOutputId{"test.swapchain"},
-        .surfaceId = duct::render::RenderSurfaceId{"test.surface"},
-        .kind = duct::render::RenderOutputKind::Swapchain,
+[[nodiscard]] auto MakeTestOutputSet() -> duct::render::OutputSetDesc {
+    duct::render::OutputSetDesc outputSet;
+    outputSet.outputs.push_back(duct::render::OutputDesc{
+        .outputId = duct::render::OutputId{"test.swapchain"},
+        .surfaceId = duct::render::SurfaceId{"test.surface"},
+        .kind = duct::render::OutputKind::Swapchain,
         .format = duct::rhi::Format::B8G8R8A8_UNorm,
-        .extent = duct::render::RenderExtent2D{.width = 800, .height = 600},
-        .extentPolicy = duct::render::RenderViewportExtentPolicy::SameFrameLayoutResolved,
+        .extent = duct::render::Extent2D{.width = 800, .height = 600},
+        .extentPolicy = duct::render::ViewportExtentPolicy::SameFrameLayoutResolved,
     });
     return outputSet;
 }
 
-[[nodiscard]] auto MakeSceneViewRequest(duct::render_runtime::RenderViewCamera camera,
+[[nodiscard]] auto MakeSceneViewRequest(duct::render_runtime::ViewCamera camera,
                                         std::uint32_t width = 800, std::uint32_t height = 600)
-    -> duct::render_runtime::RenderViewRequest {
-    return duct::render_runtime::RenderViewRequest{
-        .outputId = duct::render::RenderOutputId{"test.swapchain"},
-        .frameKind = duct::render::RenderFrameKind::Scene,
+    -> duct::render_runtime::ViewRequest {
+    return duct::render_runtime::ViewRequest{
+        .outputId = duct::render::OutputId{"test.swapchain"},
+        .frameKind = duct::render::FrameKind::Scene,
         .camera = std::move(camera),
-        .extent = duct::render::RenderExtent2D{.width = width, .height = height},
+        .extent = duct::render::Extent2D{.width = width, .height = height},
         .clearColor = duct::rhi::ClearColor{0.0F, 0.0F, 0.0F, 1.0F},
         .environmentFallback = std::nullopt,
         .objectMask = {},
@@ -147,15 +147,15 @@ auto MountEngineResources(duct::io::VFS& vfs, duct::resource::AssetRegistry& ass
 }
 
 struct TestRuntimeFrame {
-    duct::render::RenderFrameLifecycle* lifecycle = nullptr;
+    duct::render::FrameLifecycle* lifecycle = nullptr;
     duct::render::FrameToken token;
-    duct::render::RenderFrameSerial serial;
-    duct::render::RenderFrameSnapshot snapshot;
+    duct::render::FrameSerial serial;
+    duct::render::FrameSnapshot snapshot;
     duct::render::FrameContext frameContext;
 };
 
-[[nodiscard]] auto CreateTestRuntimeLifecycle() -> duct::Result<duct::render::RenderFrameLifecycle> {
-    return duct::render::RenderFrameLifecycle::Create(duct::render::RenderFrameLifecycleDesc{
+[[nodiscard]] auto CreateTestRuntimeLifecycle() -> duct::Result<duct::render::FrameLifecycle> {
+    return duct::render::FrameLifecycle::Create(duct::render::FrameLifecycleDesc{
         .framesInFlight =
             duct::render::FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
         .backPressurePolicy = duct::render::FrameBackPressurePolicy::RejectWhenUnsafe,
@@ -164,11 +164,11 @@ struct TestRuntimeFrame {
     });
 }
 
-[[nodiscard]] auto BeginTestRuntimeFrame(duct::render::RenderFrameLifecycle& lifecycle,
-                                         duct::render::RenderFrameKind kind)
+[[nodiscard]] auto BeginTestRuntimeFrame(duct::render::FrameLifecycle& lifecycle,
+                                         duct::render::FrameKind kind)
     -> duct::Result<TestRuntimeFrame> {
     auto outputSet = MakeTestOutputSet();
-    auto tokenResult = lifecycle.BeginFrame(duct::render::RenderFrameBeginDesc{
+    auto tokenResult = lifecycle.BeginFrame(duct::render::FrameBeginDesc{
         .kind = kind,
         .ownerToken = kTestRenderOwner,
         .outputSet = outputSet,
@@ -182,7 +182,7 @@ struct TestRuntimeFrame {
         return duct::Result<TestRuntimeFrame>::Err(std::move(serialResult).TakeError());
     }
     auto snapshotResult =
-        duct::render::CreateRenderFrameSnapshot(kind, serialResult.Unwrap(), outputSet, 0.0, 0.0);
+        duct::render::CreateFrameSnapshot(kind, serialResult.Unwrap(), outputSet, 0.0, 0.0);
     if (snapshotResult.IsErr()) {
         return duct::Result<TestRuntimeFrame>::Err(std::move(snapshotResult).TakeError());
     }
@@ -208,7 +208,7 @@ struct TestRuntimeFrame {
     return duct::Result<void>::Ok();
 }
 
-[[nodiscard]] auto AbortTestRuntimeFrame(duct::render_runtime::RenderRuntimeInstance& runtime,
+[[nodiscard]] auto AbortTestRuntimeFrame(duct::render_runtime::Instance& runtime,
                                          TestRuntimeFrame& frame) -> duct::Result<void> {
     auto runtimeEnd = runtime.EndFrame(frame.serial, false);
     if (runtimeEnd.IsErr()) {
@@ -216,7 +216,7 @@ struct TestRuntimeFrame {
     }
 
     auto abort =
-        frame.lifecycle->Abort(frame.token, duct::render::RenderFrameAbortReason::ValidationFailed);
+        frame.lifecycle->Abort(frame.token, duct::render::FrameAbortReason::ValidationFailed);
     if (abort.IsErr()) {
         return duct::Result<void>::Err(std::move(abort).TakeError());
     }
@@ -232,7 +232,7 @@ struct TestRuntimeFrame {
     return duct::Result<void>::Ok();
 }
 
-[[nodiscard]] auto SubmitTestRuntimeFrame(duct::render_runtime::RenderRuntimeInstance& runtime,
+[[nodiscard]] auto SubmitTestRuntimeFrame(duct::render_runtime::Instance& runtime,
                                           TestRuntimeFrame& frame) -> duct::Result<void> {
     auto prepare = frame.lifecycle->PrepareSubmission(frame.token);
     if (prepare.IsErr()) {
@@ -362,7 +362,7 @@ auto ValidateScenePreviewCompilePlan(const duct::frame_graph::CompilePlan& plan,
     return duct::Result<void>::Ok();
 }
 
-[[nodiscard]] auto BindAndBeginSceneFrame(duct::render_runtime::RenderRuntimeInstance& runtime,
+[[nodiscard]] auto BindAndBeginSceneFrame(duct::render_runtime::Instance& runtime,
                                           TestRuntimeFrame& frame) -> duct::Result<void> {
     return runtime.BeginFrame(frame.snapshot, frame.token);
 }
@@ -456,10 +456,10 @@ auto RunExternalCameraModeChecks(duct::app::EngineContext baseContext, const std
     context.computeWorldTransforms = &computeTransforms;
     context.cameraSystem = nullptr;
 
-    duct::render_runtime::RenderRuntimeCreateOptions options;
-    options.output = duct::render_runtime::RuntimeViewportOutput::Swapchain;
-    options.cameraSource = duct::render_runtime::RuntimeCameraSource::ExternalSceneCameraView;
-    options.environmentPolicy = duct::render_runtime::RuntimeEnvironmentPolicy::AllowNoEnvironment;
+    duct::render_runtime::CreateOptions options;
+    options.output = duct::render_runtime::ViewportOutput::Swapchain;
+    options.cameraSource = duct::render_runtime::CameraSource::ExternalSceneCameraView;
+    options.environmentPolicy = duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
 
     auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(shaderDir);
     if (shaderLibrary.IsErr()) {
@@ -475,8 +475,8 @@ auto RunExternalCameraModeChecks(duct::app::EngineContext baseContext, const std
     auto pipelineRegistration = std::move(pipelineRegistrationResult).Unwrap();
 
     auto runtimeContext = ToRenderRuntimeContext(context);
-    auto scenePathResult = duct::render_runtime::RenderRuntimeInstance::Create(
-        duct::render_runtime::RenderRuntimeCreateDesc{
+    auto scenePathResult = duct::render_runtime::Instance::Create(
+        duct::render_runtime::CreateDesc{
             .context = runtimeContext,
             .shaderLibrary = shaderService,
             .options = options,
@@ -514,7 +514,7 @@ auto RunExternalCameraModeChecks(duct::app::EngineContext baseContext, const std
         scenePath->Shutdown();
         return 1;
     }
-    auto activeFrameResult = BeginTestRuntimeFrame(lifecycle, duct::render::RenderFrameKind::Scene);
+    auto activeFrameResult = BeginTestRuntimeFrame(lifecycle, duct::render::FrameKind::Scene);
     if (activeFrameResult.IsErr()) {
         PrintResultError("BeginTestRuntimeFrame external active", activeFrameResult);
         scenePath->Shutdown();
@@ -528,7 +528,7 @@ auto RunExternalCameraModeChecks(duct::app::EngineContext baseContext, const std
         return 1;
     }
     auto activeRequest = MakeSceneViewRequest(
-        duct::render_runtime::RenderViewExternalCamera{.view = view.Unwrap()});
+        duct::render_runtime::ViewExternalCamera{.view = view.Unwrap()});
     auto activeTick =
         scenePath->Extract(activeFrame.snapshot, activeFrame.frameContext, activeRequest);
     if (activeTick.IsErr()) {
@@ -560,7 +560,7 @@ auto RunExternalCameraModeChecks(duct::app::EngineContext baseContext, const std
         return 1;
     }
 
-    auto missingFrameResult = BeginTestRuntimeFrame(lifecycle, duct::render::RenderFrameKind::Scene);
+    auto missingFrameResult = BeginTestRuntimeFrame(lifecycle, duct::render::FrameKind::Scene);
     if (missingFrameResult.IsErr()) {
         PrintResultError("BeginTestRuntimeFrame external missing input", missingFrameResult);
         scenePath->Shutdown();
@@ -574,7 +574,7 @@ auto RunExternalCameraModeChecks(duct::app::EngineContext baseContext, const std
         return 1;
     }
     auto missingTick = scenePath->Extract(missingFrame.snapshot, missingFrame.frameContext,
-                                          MakeSceneViewRequest(duct::render_runtime::RenderViewEcsCamera{}));
+                                          MakeSceneViewRequest(duct::render_runtime::ViewEcsCamera{}));
     if (missingTick.IsOk()) {
         std::printf("[FAIL] Missing external camera input must fail Extract\n");
         scenePath->Shutdown();
@@ -702,13 +702,13 @@ auto RunSceneRendererIntegration() -> duct::tests::rendering::GpuTestOutcome {
     }
     auto pipelineRegistration = std::move(pipelineRegistrationResult).Unwrap();
 
-    duct::render_runtime::RenderRuntimeCreateOptions sampleOptions;
+    duct::render_runtime::CreateOptions sampleOptions;
     sampleOptions.environmentPolicy =
-        duct::render_runtime::RuntimeEnvironmentPolicy::AllowNoEnvironment;
+        duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
 
     auto runtimeContext = ToRenderRuntimeContext(context);
-    auto scenePathResult = duct::render_runtime::RenderRuntimeInstance::Create(
-        duct::render_runtime::RenderRuntimeCreateDesc{
+    auto scenePathResult = duct::render_runtime::Instance::Create(
+        duct::render_runtime::CreateDesc{
             .context = runtimeContext,
             .shaderLibrary = shaderService,
             .options = sampleOptions,
@@ -751,7 +751,7 @@ auto RunSceneRendererIntegration() -> duct::tests::rendering::GpuTestOutcome {
             "Preview sample scene fixture failed");
     }
 
-    auto sizeFrameResult = BeginTestRuntimeFrame(lifecycle, duct::render::RenderFrameKind::Scene);
+    auto sizeFrameResult = BeginTestRuntimeFrame(lifecycle, duct::render::FrameKind::Scene);
     if (sizeFrameResult.IsErr()) {
         PrintResultError("BeginTestRuntimeFrame extent contract", sizeFrameResult);
         scenePath.reset();
@@ -769,7 +769,7 @@ auto RunSceneRendererIntegration() -> duct::tests::rendering::GpuTestOutcome {
             "Render runtime frame could not begin for extent checks");
     }
     auto zeroExtent = scenePath->Extract(sizeFrame.snapshot, sizeFrame.frameContext,
-                                         MakeSceneViewRequest(duct::render_runtime::RenderViewEcsCamera{},
+                                         MakeSceneViewRequest(duct::render_runtime::ViewEcsCamera{},
                                                               0, 0));
     if (zeroExtent.IsOk()) {
         std::printf("[FAIL] Extract with a zero extent must be rejected\n");
@@ -780,7 +780,7 @@ auto RunSceneRendererIntegration() -> duct::tests::rendering::GpuTestOutcome {
     }
     auto mismatchedSwapchainSize = scenePath->Extract(
         sizeFrame.snapshot, sizeFrame.frameContext,
-        MakeSceneViewRequest(duct::render_runtime::RenderViewEcsCamera{}, 640, 360));
+        MakeSceneViewRequest(duct::render_runtime::ViewEcsCamera{}, 640, 360));
     if (mismatchedSwapchainSize.IsOk()) {
         std::printf(
             "[FAIL] Extract(640,360) must be rejected for swapchain output\n");
@@ -828,7 +828,7 @@ auto RunSceneRendererIntegration() -> duct::tests::rendering::GpuTestOutcome {
 
         duct::frame_graph::FrameGraph graph;
         runtimeContext = ToRenderRuntimeContext(context);
-        auto runtimeFrameResult = BeginTestRuntimeFrame(lifecycle, duct::render::RenderFrameKind::Scene);
+        auto runtimeFrameResult = BeginTestRuntimeFrame(lifecycle, duct::render::FrameKind::Scene);
         if (runtimeFrameResult.IsErr()) {
             PrintResultError("BeginTestRuntimeFrame", runtimeFrameResult);
             scenePath.reset();
@@ -847,7 +847,7 @@ auto RunSceneRendererIntegration() -> duct::tests::rendering::GpuTestOutcome {
         }
         auto tickResult = scenePath->Extract(
             runtimeFrame.snapshot, runtimeFrame.frameContext,
-            MakeSceneViewRequest(duct::render_runtime::RenderViewEcsCamera{}));
+            MakeSceneViewRequest(duct::render_runtime::ViewEcsCamera{}));
         if (tickResult.IsErr()) {
             PrintResultError("RenderRuntimeInstance::Extract", tickResult);
             scenePath.reset();
@@ -925,7 +925,7 @@ auto RunSceneRendererIntegration() -> duct::tests::rendering::GpuTestOutcome {
                 "Command list recording could not begin");
         }
 
-        duct::render_runtime::RenderRuntimeFrameGraphContext frameContext{
+        duct::render_runtime::FrameGraphContext frameContext{
             .frameGraph = graph,
             .frameResource = active.frame,
             .acquiredPresentationTargets = active.acquired,

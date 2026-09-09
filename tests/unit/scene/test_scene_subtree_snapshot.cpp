@@ -36,7 +36,7 @@ struct FailingRestoreComponent {
 };
 
 using duct::ecs::EntityHandle;
-using Snapshot = duct::scene::SceneSubtreeSnapshot;
+using Snapshot = duct::scene::SubtreeSnapshot;
 
 auto Initialize(duct::scene::SceneWorld& sceneWorld) -> void {
     ASSERT_TRUE(sceneWorld.InitializeSnapshotCodecs().IsOk());
@@ -193,7 +193,7 @@ TEST(SceneSubtreeSnapshot, RestoreRestoresUnknownBytes) {
     fixture.Setup();
     const auto rootId = fixture.sceneWorld.GetSceneId(fixture.root).value();
     auto& unknownStore =
-        fixture.world.GetSingleton<duct::scene::SceneUnknownComponentStore>().Unwrap().get();
+        fixture.world.GetSingleton<duct::scene::UnknownComponentStore>().Unwrap().get();
     const std::vector<std::byte> expectedPayload{std::byte{0x01}, std::byte{0xA0}, std::byte{0xFF}};
     unknownStore.byEntity[rootId] = {duct::scene::UnknownComponentRecord{
         .typeHash = 0xAA55, .schemaVersion = 9, .payload = expectedPayload}};
@@ -558,7 +558,7 @@ TEST(SceneSubtreeSnapshot, DestroyClearsSubtreeUnknownRecords) {
     ASSERT_TRUE(sceneWorld.SetParent(child, root).IsOk());
     const auto rootId = sceneWorld.GetSceneId(root).value();
     const auto childId = sceneWorld.GetSceneId(child).value();
-    auto& store = world.GetSingleton<duct::scene::SceneUnknownComponentStore>().Unwrap().get();
+    auto& store = world.GetSingleton<duct::scene::UnknownComponentStore>().Unwrap().get();
     store.byEntity[rootId] = {duct::scene::UnknownComponentRecord{.typeHash = 1}};
     store.byEntity[childId] = {duct::scene::UnknownComponentRecord{.typeHash = 2}};
 
@@ -604,8 +604,8 @@ TEST(SceneSubtreeSnapshot, CameraSnapshotRegistrationIsIdempotent) {
     duct::scene::SceneWorld sceneWorld(world);
     Initialize(sceneWorld);
 
-    ASSERT_TRUE(duct::camera::RegisterCameraSceneSnapshot(sceneWorld).IsOk());
-    const auto secondRegistration = duct::camera::RegisterCameraSceneSnapshot(sceneWorld);
+    ASSERT_TRUE(duct::camera::RegisterSceneSnapshot(sceneWorld).IsOk());
+    const auto secondRegistration = duct::camera::RegisterSceneSnapshot(sceneWorld);
 
     ASSERT_TRUE(secondRegistration.IsOk());
     const auto diagnosticName = sceneWorld.GetSnapshotCodecDiagnosticName(
@@ -630,7 +630,7 @@ TEST(SceneSubtreeSnapshot, CameraSnapshotRegistrationRejectsConflictingCodec) {
                     -> duct::Result<void> { return duct::Result<void>::Ok(); });
     ASSERT_TRUE(conflictingRegistration.IsOk());
 
-    const auto result = duct::camera::RegisterCameraSceneSnapshot(sceneWorld);
+    const auto result = duct::camera::RegisterSceneSnapshot(sceneWorld);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::AlreadyExists);
@@ -644,7 +644,7 @@ TEST(SceneSubtreeSnapshot, CameraRoundTripRestoresAllFields) {
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld(world);
     Initialize(sceneWorld);
-    ASSERT_TRUE(duct::camera::RegisterCameraSceneSnapshot(sceneWorld).IsOk());
+    ASSERT_TRUE(duct::camera::RegisterSceneSnapshot(sceneWorld).IsOk());
     const auto entity = sceneWorld.CreateEntity().Unwrap();
     duct::camera::CameraComponent camera;
     camera.projection = duct::camera::ProjectionType::Orthographic;
@@ -684,8 +684,8 @@ TEST(SceneSubtreeSnapshot, CameraPersistenceRemainsForbidden) {
     duct::core::TypeRegistry typeRegistry;
     duct::serial::ReflectionRegistry reflection(typeRegistry);
     ASSERT_TRUE(duct::camera::CameraComponent::RegisterReflection(reflection).IsOk());
-    ASSERT_TRUE(duct::camera::RegisterCameraScenePersistence(typeRegistry).IsOk());
-    duct::scene::SceneSerializer serializer(typeRegistry);
+    ASSERT_TRUE(duct::camera::RegisterScenePersistence(typeRegistry).IsOk());
+    duct::scene::Serializer serializer(typeRegistry);
 
     const auto saveResult = serializer.Save(sceneWorld);
 

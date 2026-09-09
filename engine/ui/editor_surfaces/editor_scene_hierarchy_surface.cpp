@@ -37,7 +37,7 @@ struct DrawContext {
     const dgui::Context& dguiContext;
     const SceneHierarchyDesc& desc;
     SceneHierarchyResult result;
-    ui_runtime::UiLayoutScale scale;
+    ui_runtime::LayoutScale scale;
 };
 
 constexpr float kPanelRounding = 4.0F;
@@ -143,18 +143,18 @@ constexpr std::array<std::string_view, 3> kTabIds{
     return context.canvas.AddRectFilled(Min(rect), Max(rect), color, rounding);
 }
 
-[[nodiscard]] auto Measure(DrawContext& context, const ui_theme::UiFontBinding& font,
+[[nodiscard]] auto Measure(DrawContext& context, const ui_theme::FontBinding& font,
                            std::string_view text, float size) -> Result<dgui::Vec2> {
     return context.canvas.MeasureText(font, Scaled(context, size), text);
 }
 
-[[nodiscard]] auto Text(DrawContext& context, const ui_theme::UiFontBinding& font,
+[[nodiscard]] auto Text(DrawContext& context, const ui_theme::FontBinding& font,
                         dgui::Vec2 position, std::string_view text, dgui::Color color,
                         float size) -> Result<void> {
     return context.canvas.AddText(font, Scaled(context, size), position, color, text);
 }
 
-[[nodiscard]] auto TextVerticalCenter(DrawContext& context, const ui_theme::UiFontBinding& font,
+[[nodiscard]] auto TextVerticalCenter(DrawContext& context, const ui_theme::FontBinding& font,
                                       const Rect& rect, std::string_view text,
                                       dgui::Color color, float leftInset, float size)
     -> Result<void> {
@@ -205,7 +205,7 @@ constexpr std::array<std::string_view, 3> kTabIds{
                                             .rect = ToDguiRect(tab),
                                             .label = kTabLabels[index],
                                             .kind = editor_widgets::TabKind::Basic,
-                                            .fontRole = ui_theme::UiFontRole::Annotation,
+                                            .fontRole = ui_theme::FontRole::Annotation,
                                             .selected = active,
                                             .disabled = !context.desc.model.tabEnabled[index],
                                             .interactionEnabled = context.desc.interactionEnabled,
@@ -237,7 +237,7 @@ constexpr std::array<std::string_view, 3> kTabIds{
          .kind = editor_widgets::SearchFieldKind::Hierarchy,
          .placeholder = kSearchHints[TabIndex(context.desc.model.activeTab)],
          .value = &filter,
-         .font = ui_theme::UiFontRole::Body,
+         .font = ui_theme::FontRole::Body,
          .scale = context.scale});
     if (field.IsErr()) {
         return Result<void>::Err(std::move(field).TakeError());
@@ -461,7 +461,7 @@ constexpr std::array<std::string_view, 3> kTabIds{
     return std::isfinite(point.x) && std::isfinite(point.y);
 }
 
-[[nodiscard]] auto IsValidFont(const ui_theme::UiFontBinding& font) noexcept -> bool {
+[[nodiscard]] auto IsValidFont(const ui_theme::FontBinding& font) noexcept -> bool {
     return font.handle.IsValid() && std::isfinite(font.sizePx) && font.sizePx > 0.0F;
 }
 

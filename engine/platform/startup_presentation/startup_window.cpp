@@ -112,10 +112,10 @@ struct NamedRect final {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto IsValidAlignment(StartupTextAlignment alignment) noexcept -> bool {
+[[nodiscard]] auto IsValidAlignment(TextAlignment alignment) noexcept -> bool {
     switch (alignment) {
-    case StartupTextAlignment::Leading:
-    case StartupTextAlignment::Trailing:
+    case TextAlignment::Leading:
+    case TextAlignment::Trailing:
         return true;
     }
     return false;
@@ -144,9 +144,9 @@ struct NamedRect final {
     return Result<std::uint32_t>::Ok(static_cast<std::uint32_t>(std::floor(scaled + 0.5)));
 }
 
-[[nodiscard]] auto IsValidPlacement(StartupWindowPlacement placement) noexcept -> bool {
+[[nodiscard]] auto IsValidPlacement(SplashPlacement placement) noexcept -> bool {
     switch (placement) {
-    case StartupWindowPlacement::CursorMonitorWithPrimaryFallback:
+    case SplashPlacement::CursorMonitorWithPrimaryFallback:
         return true;
     }
     return false;
@@ -154,7 +154,7 @@ struct NamedRect final {
 
 } // namespace
 
-auto CompareStartupProgress(std::uint64_t leftNumerator, std::uint64_t leftDenominator,
+auto CompareProgress(std::uint64_t leftNumerator, std::uint64_t leftDenominator,
                             std::uint64_t rightNumerator, std::uint64_t rightDenominator) noexcept
     -> int {
     int direction = 1;
@@ -182,12 +182,12 @@ auto CompareStartupProgress(std::uint64_t leftNumerator, std::uint64_t leftDenom
     }
 }
 
-auto ValidateStartupSplashSpec(const StartupSplashSpec& spec) -> Result<void> {
+auto ValidateSplashSpec(const SplashSpec& spec) -> Result<void> {
     if (!IsFinitePositive(spec.layout.preferredClientSize.width) ||
         !IsFinitePositive(spec.layout.preferredClientSize.height)) {
         return PresentationError<void>("Preferred startup client size must be finite and positive");
     }
-    if (spec.layout.preferredClientSize != kStartupPreferredClientSize) {
+    if (spec.layout.preferredClientSize != kPreferredClientSize) {
         return PresentationError<void>(
             "Startup client size must match the frozen 800 x 450 DIP design grid");
     }
@@ -220,7 +220,7 @@ auto ValidateStartupSplashSpec(const StartupSplashSpec& spec) -> Result<void> {
     std::array<bool, kRequiredScales.size()> requiredScaleSeen{};
     std::uint16_t previousScale = 0;
     PixelSize previousPixels{};
-    for (const StartupImageVariant& variant : spec.assets.backgrounds) {
+    for (const ImageVariant& variant : spec.assets.backgrounds) {
         if (variant.scalePercent == 0 || variant.scalePercent <= previousScale) {
             return PresentationError<void>(
                 "Startup background density tiers must be non-zero, unique, and strictly sorted");
@@ -305,7 +305,7 @@ auto ValidateStartupSplashSpec(const StartupSplashSpec& spec) -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto ValidateStartupSplashSnapshot(const StartupSplashSnapshot& snapshot) -> Result<void> {
+auto ValidateSplashSnapshot(const SplashSnapshot& snapshot) -> Result<void> {
     const std::array<std::pair<std::string_view, const std::string*>, 5> texts = {
         std::pair{"brand", &snapshot.brand},     std::pair{"action", &snapshot.action},
         std::pair{"subject", &snapshot.subject}, std::pair{"status", &snapshot.status},
@@ -329,8 +329,8 @@ auto ValidateStartupSplashSnapshot(const StartupSplashSnapshot& snapshot) -> Res
     return Result<void>::Ok();
 }
 
-auto LatestStartupSnapshotMailbox::Publish(StartupSplashSnapshot snapshot) -> Result<void> {
-    auto validation = ValidateStartupSplashSnapshot(snapshot);
+auto LatestStartupSnapshotMailbox::Publish(SplashSnapshot snapshot) -> Result<void> {
+    auto validation = ValidateSplashSnapshot(snapshot);
     if (validation.IsErr()) {
         return validation;
     }
@@ -345,7 +345,7 @@ auto LatestStartupSnapshotMailbox::Publish(StartupSplashSnapshot snapshot) -> Re
             "Startup snapshot sequence must increase for every mailbox publish");
     }
     if (lastPublishedSequence_.has_value() &&
-        CompareStartupProgress(snapshot.progressNumerator, snapshot.progressDenominator,
+        CompareProgress(snapshot.progressNumerator, snapshot.progressDenominator,
                                lastProgressNumerator_, lastProgressDenominator_) < 0) {
         return PresentationError<void>("Startup snapshot progress must not regress");
     }
@@ -357,7 +357,7 @@ auto LatestStartupSnapshotMailbox::Publish(StartupSplashSnapshot snapshot) -> Re
     return Result<void>::Ok();
 }
 
-auto LatestStartupSnapshotMailbox::TakeLatest() -> std::optional<StartupSplashSnapshot> {
+auto LatestStartupSnapshotMailbox::TakeLatest() -> std::optional<SplashSnapshot> {
     std::scoped_lock lock(mutex_);
     auto latest = std::move(latest_);
     latest_.reset();

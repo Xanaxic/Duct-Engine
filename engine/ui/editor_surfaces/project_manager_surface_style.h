@@ -72,7 +72,7 @@ struct ProjectManagerSurfaceColors {
     ProjectManagerColor toggleOffFill = 0;
 };
 
-[[nodiscard]] auto ResolveProjectManagerSurfaceColors(const ui_theme::UiThemeRuntimeStore& theme)
+[[nodiscard]] auto ResolveProjectManagerSurfaceColors(const ui_theme::RuntimeStore& theme)
     -> Result<ProjectManagerSurfaceColors>;
 [[nodiscard]] auto ResolveProjectManagerSurfaceColors(const dgui::Context& context)
     -> Result<ProjectManagerSurfaceColors>;

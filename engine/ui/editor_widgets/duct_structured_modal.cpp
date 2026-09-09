@@ -35,7 +35,7 @@ constexpr float kGeometryTolerance = 0.5F;
            inner.max.y <= outer.max.y + kGeometryTolerance;
 }
 
-[[nodiscard]] auto ResolveColor(const dgui::Context& context, ui_theme::UiColorRole role)
+[[nodiscard]] auto ResolveColor(const dgui::Context& context, ui_theme::ColorRole role)
     -> Result<dgui::Color> {
     return context.ResolveColor(role);
 }
@@ -170,11 +170,11 @@ auto StructuredModal(const dgui::Context& context, dgui::Canvas& canvas,
                          const StructuredModalDesc& desc) -> Result<StructuredModalResult> {
     DUCT_TRY(detail::ValidateContext(context, "StructuredModal"));
     DUCT_TRY_ASSIGN(auto geometry, ResolveStructuredModalGeometry(desc));
-    DUCT_TRY_ASSIGN(auto modal, ResolveColor(context, ui_theme::UiColorRole::SurfaceModal));
-    DUCT_TRY_ASSIGN(auto header, ResolveColor(context, ui_theme::UiColorRole::SurfaceModalHeader));
-    DUCT_TRY_ASSIGN(auto footer, ResolveColor(context, ui_theme::UiColorRole::SurfaceModalFooter));
-    DUCT_TRY_ASSIGN(auto divider, ResolveColor(context, ui_theme::UiColorRole::Divider));
-    DUCT_TRY_ASSIGN(auto text, ResolveColor(context, ui_theme::UiColorRole::TextPrimary));
+    DUCT_TRY_ASSIGN(auto modal, ResolveColor(context, ui_theme::ColorRole::SurfaceModal));
+    DUCT_TRY_ASSIGN(auto header, ResolveColor(context, ui_theme::ColorRole::SurfaceModalHeader));
+    DUCT_TRY_ASSIGN(auto footer, ResolveColor(context, ui_theme::ColorRole::SurfaceModalFooter));
+    DUCT_TRY_ASSIGN(auto divider, ResolveColor(context, ui_theme::ColorRole::Divider));
+    DUCT_TRY_ASSIGN(auto text, ResolveColor(context, ui_theme::ColorRole::TextPrimary));
     DUCT_TRY_ASSIGN(auto heading, context.ResolveFont(desc.titleFontRole));
 
     DUCT_TRY(canvas.AddRectFilled(desc.modalRect.min, desc.modalRect.max, modal, kModalRounding));
@@ -183,12 +183,12 @@ auto StructuredModal(const dgui::Context& context, dgui::Canvas& canvas,
     DUCT_TRY(canvas.AddRectFilled(desc.bodyRect.min, desc.bodyRect.max, modal));
     if (desc.sidebarRect.has_value()) {
         DUCT_TRY_ASSIGN(auto sidebar,
-                        ResolveColor(context, ui_theme::UiColorRole::SurfaceModalSidebar));
+                        ResolveColor(context, ui_theme::ColorRole::SurfaceModalSidebar));
         DUCT_TRY(canvas.AddRectFilled(desc.sidebarRect->min, desc.sidebarRect->max, sidebar));
     }
     if (desc.sidebarInsetRect.has_value()) {
         DUCT_TRY_ASSIGN(auto inset,
-                        ResolveColor(context, ui_theme::UiColorRole::SurfaceModalSidebarInset));
+                        ResolveColor(context, ui_theme::ColorRole::SurfaceModalSidebarInset));
         DUCT_TRY(canvas.AddRectFilled(desc.sidebarInsetRect->min, desc.sidebarInsetRect->max, inset,
                                       kModalRounding));
     }

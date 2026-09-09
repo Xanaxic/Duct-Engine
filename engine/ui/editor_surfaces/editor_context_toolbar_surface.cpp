@@ -89,19 +89,19 @@ constexpr std::array<Availability, 7> kAvailability{
     return {.min = Min(rect), .max = Max(rect)};
 }
 
-[[nodiscard]] auto Measure(dgui::Canvas& canvas, const ui_theme::UiFontBinding& font,
+[[nodiscard]] auto Measure(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
                            std::string_view text, float size, float scale)
     -> Result<dgui::Vec2> {
     return canvas.MeasureText(font, size * scale, text);
 }
 
-[[nodiscard]] auto Text(dgui::Canvas& canvas, const ui_theme::UiFontBinding& font,
+[[nodiscard]] auto Text(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
                         dgui::Vec2 position, std::string_view text, dgui::Color color,
                         float size, float scale) -> Result<void> {
     return canvas.AddText(font, size * scale, position, color, text);
 }
 
-[[nodiscard]] auto TextVerticalCenter(dgui::Canvas& canvas, const ui_theme::UiFontBinding& font,
+[[nodiscard]] auto TextVerticalCenter(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
                                       const Rect& rect, std::string_view text,
                                       dgui::Color color, float leftInset, float size,
                                       float scale) -> Result<void> {
@@ -403,7 +403,7 @@ auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiCont
              .rect = ToDguiRect(gridValue),
              .options = kGridSizeOptions,
              .selectedOption = kGridSizeOptions[model.gridSizeIndex].id,
-             .fontRole = ui_theme::UiFontRole::Body,
+             .fontRole = ui_theme::FontRole::Body,
              .disabled = !desc.interactionEnabled || !model.gridSizeEnabled});
         if (gridSelection.IsErr()) {
             return Result<ContextToolbarResult>::Err(std::move(gridSelection).TakeError());
@@ -443,7 +443,7 @@ auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiCont
              .rect = ToDguiRect(angleValue),
              .options = kAngleStepOptions,
              .selectedOption = kAngleStepOptions[model.angleStepIndex].id,
-             .fontRole = ui_theme::UiFontRole::Body,
+             .fontRole = ui_theme::FontRole::Body,
              .disabled = !desc.interactionEnabled || !model.angleStepEnabled});
         if (angleSelection.IsErr()) {
             return Result<ContextToolbarResult>::Err(std::move(angleSelection).TakeError());

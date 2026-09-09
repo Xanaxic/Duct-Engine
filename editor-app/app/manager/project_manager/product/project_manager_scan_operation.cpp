@@ -45,9 +45,9 @@ struct ProjectManagerScanOperation::SharedState {
 };
 
 auto MakeProjectManagerIndexEntry(const config::Project& project)
-    -> editor_project::EditorProjectIndexEntry {
+    -> editor_project::ProjectIndexEntry {
     const auto now = NowUnixSeconds();
-    return editor_project::EditorProjectIndexEntry{
+    return editor_project::ProjectIndexEntry{
         .projectId = project.id,
         .displayName = project.name,
         .projectFilePath = project.projectPath,
@@ -56,16 +56,16 @@ auto MakeProjectManagerIndexEntry(const config::Project& project)
         .lastOpenedUnixSeconds = now,
         .lastSeenUnixSeconds = now,
         .favorite = false,
-        .state = editor_project::EditorProjectIndexEntryState::Valid,
+        .state = editor_project::ProjectIndexEntryState::Valid,
     };
 }
 
-auto UpsertProjectManagerIndexDraft(editor_project::EditorProjectIndex& draft,
+auto UpsertProjectManagerIndexDraft(editor_project::ProjectIndex& draft,
                                     const config::Project& project) -> Result<void> {
     auto entry = MakeProjectManagerIndexEntry(project);
     const auto existing =
         std::find_if(draft.entries.begin(), draft.entries.end(),
-                     [&project](const editor_project::EditorProjectIndexEntry& candidate) {
+                     [&project](const editor_project::ProjectIndexEntry& candidate) {
                          return candidate.projectId == project.id;
                      });
     if (existing != draft.entries.end()) {

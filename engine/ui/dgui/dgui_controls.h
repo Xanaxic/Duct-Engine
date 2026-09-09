@@ -49,7 +49,7 @@ enum class PointerCursorShape : std::uint8_t {
 [[nodiscard]] auto TextLabel(const Context& context, std::string_view text) -> Result<void>;
 [[nodiscard]] auto TextDisabled(const Context& context, std::string_view text) -> Result<void>;
 [[nodiscard]] auto TextWrapped(const Context& context, std::string_view text,
-                               ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Ui)
+                               ui_theme::FontRole fontRole = ui_theme::FontRole::Ui)
     -> Result<void>;
 [[nodiscard]] auto Separator(const Context& context) -> Result<void>;
 [[nodiscard]] auto SeparatorText(const Context& context, std::string_view text) -> Result<void>;
@@ -59,7 +59,7 @@ enum class PointerCursorShape : std::uint8_t {
 struct MenuItemDesc {
     std::string_view label{};
     std::string_view shortcut{};
-    ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Ui;
+    ui_theme::FontRole fontRole = ui_theme::FontRole::Ui;
     bool selected = false;
     bool disabled = false;
 };
@@ -68,14 +68,14 @@ struct MenuItemResult {
     bool activated = false;
 };
 
-using TextInputFontSource = std::variant<ui_theme::UiFontRole, ui_theme::UiFontBinding>;
+using TextInputFontSource = std::variant<ui_theme::FontRole, ui_theme::FontBinding>;
 
 struct TextInputDesc {
     Id id{};
     std::string_view placeholder{};
     char* buffer = nullptr;
     std::size_t bufferSize = 0;
-    TextInputFontSource font = ui_theme::UiFontRole::Ui;
+    TextInputFontSource font = ui_theme::FontRole::Ui;
     float width = 0.0F;
     Vec2 multilineSize{};
     bool multiline = false;
@@ -85,7 +85,7 @@ struct DynamicTextInputDesc {
     Id id{};
     std::string_view placeholder{};
     std::string* value = nullptr;
-    TextInputFontSource font = ui_theme::UiFontRole::Ui;
+    TextInputFontSource font = ui_theme::FontRole::Ui;
     float width = 0.0F;
     bool focus = false;
     bool selectAll = false;
@@ -97,7 +97,7 @@ struct SelectOptionDesc {
     Id id{};
     std::string_view label{};
     bool selected = false;
-    ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Ui;
+    ui_theme::FontRole fontRole = ui_theme::FontRole::Ui;
 };
 
 struct SelectOptionResult {
@@ -230,7 +230,7 @@ struct Float3EditDesc {
     math::float3 value{};
 };
 
-template <typename T> struct DguiEditResult {
+template <typename T> struct EditResult {
     InteractionResult interaction{};
     T value{};
 };
@@ -373,7 +373,7 @@ class MenuScope final {
     auto operator=(MenuScope&& other) noexcept -> MenuScope&;
 
     [[nodiscard]] static auto Begin(const Context& context, std::string_view label,
-                                    ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Ui)
+                                    ui_theme::FontRole fontRole = ui_theme::FontRole::Ui)
         -> Result<MenuScope>;
     [[nodiscard]] auto IsVisible() const noexcept -> bool { return visible_; }
     [[nodiscard]] auto End() -> Result<void>;
@@ -401,13 +401,13 @@ class MenuScope final {
 [[nodiscard]] auto CloseCurrentPopup(const Context& context) -> Result<void>;
 [[nodiscard]] auto IsPopupOpen(const Context& context, std::string_view id) -> Result<bool>;
 [[nodiscard]] auto BoolEdit(const Context& context, const BoolEditDesc& desc)
-    -> Result<DguiEditResult<bool>>;
+    -> Result<EditResult<bool>>;
 [[nodiscard]] auto Int32Edit(const Context& context, const Int32EditDesc& desc)
-    -> Result<DguiEditResult<std::int32_t>>;
+    -> Result<EditResult<std::int32_t>>;
 [[nodiscard]] auto FloatEdit(const Context& context, const FloatEditDesc& desc)
-    -> Result<DguiEditResult<float>>;
+    -> Result<EditResult<float>>;
 [[nodiscard]] auto Float3Edit(const Context& context, const Float3EditDesc& desc)
-    -> Result<DguiEditResult<math::float3>>;
+    -> Result<EditResult<math::float3>>;
 
 class TreeNodeScope final {
   public:

@@ -6,7 +6,7 @@
 #include <memory>
 
 namespace duct::rhi {
-class RHIDevice;
+class Device;
 }
 
 namespace duct::app {
@@ -20,7 +20,7 @@ namespace product_render_runtime::detail {
 // attempting to terminalize the same RHI/lifecycle/physicalization state.
 class RenderFrameTransaction final {
   public:
-    [[nodiscard]] static auto Begin(rhi::RHIDevice& device,
+    [[nodiscard]] static auto Begin(rhi::Device& device,
                                     RenderPathRuntimeContract& renderPathRuntime,
                                     EngineContext& context) -> Result<RenderFrameTransaction>;
 
@@ -31,7 +31,7 @@ class RenderFrameTransaction final {
     RenderFrameTransaction(const RenderFrameTransaction&) = delete;
     auto operator=(const RenderFrameTransaction&) -> RenderFrameTransaction& = delete;
 
-    [[nodiscard]] auto Run() -> Result<RenderFrameOutcome>;
+    [[nodiscard]] auto Run() -> Result<FrameOutcome>;
 
   private:
     struct Impl;

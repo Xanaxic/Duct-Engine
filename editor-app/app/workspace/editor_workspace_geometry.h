@@ -97,7 +97,7 @@ struct WorkspaceGeometryRequest {
     WorkspaceLogicalRect workspaceRect;
     WorkspaceSizeContract viewportSizeContract;
     float splitterThickness = 0.0F;
-    ui_runtime::UiLayoutScale uiScale;
+    ui_runtime::LayoutScale uiScale;
     WorkspaceSizeTier sizeTier = WorkspaceSizeTier::UsableMinimum;
     float paneTabHeight = 0.0F;
 };
@@ -111,7 +111,7 @@ struct WorkspaceGeometry {
     WorkspaceSizeContract viewportSizeContract{};
     float splitterThickness = 0.0F;
     float paneTabHeight = 0.0F;
-    ui_runtime::UiLayoutScale uiScale;
+    ui_runtime::LayoutScale uiScale;
     WorkspaceSizeTier sizeTier = WorkspaceSizeTier::UsableMinimum;
 };
 

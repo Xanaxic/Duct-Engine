@@ -23,7 +23,7 @@ struct SceneSaveHarness {
     duct::core::TypeRegistry typeRegistry;
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
-    duct::scene::SceneSerializer serializer{typeRegistry};
+    duct::scene::Serializer serializer{typeRegistry};
 
     [[nodiscard]] auto Context(std::optional<std::filesystem::path> projectContentRoot = {})
         -> duct::editor::SceneDocumentSaveContext {

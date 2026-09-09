@@ -25,8 +25,8 @@ static_assert(!std::is_copy_constructible_v<duct::rhi::PresentationBatch>);
 static_assert(!std::is_copy_assignable_v<duct::rhi::PresentationBatch>);
 static_assert(std::is_move_constructible_v<duct::rhi::PresentationBatch>);
 static_assert(std::is_move_assignable_v<duct::rhi::PresentationBatch>);
-static_assert(!std::is_copy_constructible_v<duct::rhi::RHIDeviceCreateResult>);
-static_assert(std::is_move_constructible_v<duct::rhi::RHIDeviceCreateResult>);
+static_assert(!std::is_copy_constructible_v<duct::rhi::DeviceCreateResult>);
+static_assert(std::is_move_constructible_v<duct::rhi::DeviceCreateResult>);
 
 TEST(RhiPresentation, PublicTargetHandleIsGenerationChecked) {
     const PresentationTargetHandle first{2, 4};

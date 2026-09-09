@@ -9,9 +9,9 @@ struct EngineContext;
 } // namespace duct::app
 
 namespace duct::scene {
-class SceneSerializer;
+class Serializer;
 class SceneWorld;
-struct SceneLoadReport;
+struct LoadReport;
 } // namespace duct::scene
 
 namespace duct::editor {
@@ -23,14 +23,14 @@ struct SceneBinding {
 };
 
 [[nodiscard]] auto OpenProjectDefaultScene(app::EngineContext& engine,
-                                           const scene::SceneSerializer& serializer,
+                                           const scene::Serializer& serializer,
                                            SceneBinding& binding)
-    -> Result<scene::SceneLoadReport>;
+    -> Result<scene::LoadReport>;
 
 [[nodiscard]] auto OpenStartupScene(app::EngineContext& engine,
-                                          const scene::SceneSerializer& serializer,
+                                          const scene::Serializer& serializer,
                                           SceneBinding& binding)
-    -> Result<scene::SceneLoadReport>;
+    -> Result<scene::LoadReport>;
 
 [[nodiscard]] auto CanSaveScene(const app::EngineContext& engine,
                                       const SceneBinding& binding) noexcept -> bool;

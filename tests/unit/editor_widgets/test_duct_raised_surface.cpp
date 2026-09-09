@@ -18,12 +18,12 @@
 namespace {
 
 constexpr auto MakeGeneratedTestAtlases() {
-    std::array<duct::ui_runtime::UiIconAtlasDesc,
+    std::array<duct::ui_runtime::IconAtlasDesc,
                duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
         atlases{};
     for (std::size_t index = 0; index < atlases.size(); ++index) {
         const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[index];
-        atlases[index] = duct::ui_runtime::UiIconAtlasDesc{
+        atlases[index] = duct::ui_runtime::IconAtlasDesc{
             .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + index),
             .width = layout.width,
             .height = layout.height,
@@ -34,11 +34,11 @@ constexpr auto MakeGeneratedTestAtlases() {
 
 inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
 
-class TestFontResolver final : public duct::ui_theme::IUiFontResolver {
+class TestFontResolver final : public duct::ui_theme::IFontResolver {
   public:
-    auto ResolveFont(const duct::ui_theme::UiFontSpec& spec)
-        -> duct::Result<duct::ui_theme::UiFontBinding> override {
-        return duct::Result<duct::ui_theme::UiFontBinding>::Ok({
+    auto ResolveFont(const duct::ui_theme::FontSpec& spec)
+        -> duct::Result<duct::ui_theme::FontBinding> override {
+        return duct::Result<duct::ui_theme::FontBinding>::Ok({
             .handle = {.slot = 1, .generation = 1},
             .sizePx = spec.sizePx,
         });
@@ -46,14 +46,14 @@ class TestFontResolver final : public duct::ui_theme::IUiFontResolver {
 };
 
 struct InsetFixture {
-    duct::ui_theme::UiThemeRuntimeStore theme;
-    duct::ui_runtime::UiIconRegistry icons;
-    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    duct::ui_theme::RuntimeStore theme;
+    duct::ui_runtime::IconRegistry icons;
+    duct::ui_runtime::TexturePolicy texturePolicy;
     duct::ui_runtime::UiDrawContext ui;
 
     InsetFixture() {
         TestFontResolver resolver;
-        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
+        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
         EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
         auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, 1.0F, 1.0F);
         EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
@@ -62,11 +62,11 @@ struct InsetFixture {
                         .ApplyAtlases(kGeneratedTestAtlases,
                                       duct::ui_runtime::GeneratedEditorIconManifest())
                         .IsOk());
-        const duct::ui_runtime::UiTextureRoleAvailabilityDesc availability{
-            .role = duct::ui_runtime::UiTextureRole::IconAtlas,
+        const duct::ui_runtime::TextureRoleAvailabilityDesc availability{
+            .role = duct::ui_runtime::TextureRole::IconAtlas,
             .availableSlots = 1,
         };
-        duct::ui_runtime::UiTexturePolicyDesc policy{};
+        duct::ui_runtime::TexturePolicyDesc policy{};
         policy.availability = &availability;
         policy.availabilityCount = 1;
         EXPECT_TRUE(texturePolicy.Initialize(policy).IsOk());
@@ -81,7 +81,7 @@ TEST(DuctInsetSurface, RejectsInvalidGeometryBeforeDrawing) {
     const duct::editor_widgets::InsetSurfaceDesc desc{
         .rect = {.min = {.x = 12.0F, .y = 18.0F}, .max = {.x = 12.0F, .y = 42.0F}},
         .rounding = 2.0F,
-        .scale = duct::test::MakeUiLayoutScale(),
+        .scale = duct::test::MakeLayoutScale(),
     };
     const duct::dgui::Frame inactiveFrame;
 
@@ -106,7 +106,7 @@ TEST(DuctInsetSurface, DrawsWithActiveThemeAtSupportedScales) {
     const duct::editor_widgets::InsetSurfaceDesc scaleOneDesc{
         .rect = {.min = {.x = 20.0F, .y = 30.0F}, .max = {.x = 120.0F, .y = 70.0F}},
         .rounding = 0.0F,
-        .scale = duct::test::MakeUiLayoutScale(),
+        .scale = duct::test::MakeLayoutScale(),
     };
 
     const auto scaleOneDrawn =
@@ -114,7 +114,7 @@ TEST(DuctInsetSurface, DrawsWithActiveThemeAtSupportedScales) {
     ASSERT_TRUE(scaleOneDrawn.IsOk()) << scaleOneDrawn.GetError().Message();
     auto largerScaleDesc = scaleOneDesc;
     largerScaleDesc.scale =
-        duct::test::MakeUiLayoutScale(duct::ui_runtime::UiUserScale::Percent150);
+        duct::test::MakeLayoutScale(duct::ui_runtime::UserScale::Percent150);
     const auto largerScaleDrawn =
         duct::editor_widgets::DrawInsetSurface(frame.Context(), canvas, largerScaleDesc);
     ASSERT_TRUE(largerScaleDrawn.IsOk()) << largerScaleDrawn.GetError().Message();

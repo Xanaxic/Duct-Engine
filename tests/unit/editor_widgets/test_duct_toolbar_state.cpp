@@ -13,7 +13,7 @@ duct::editor_widgets::ToolbarDesc MakeAssetToolbarDesc() {
         .id = {.value = "test.toolbar.asset"},
         .rect = {.min = {.x = 8.0F, .y = 12.0F}, .max = {.x = 320.0F, .y = 41.0F}},
         .kind = duct::editor_widgets::ToolbarKind::AssetBrowser,
-        .scale = duct::test::MakeUiLayoutScale(),
+        .scale = duct::test::MakeLayoutScale(),
     };
 }
 
@@ -23,7 +23,7 @@ duct::editor_widgets::ToolbarItemDesc MakeGlobalFileItemDesc() {
         .rect = {.min = {.x = 8.0F, .y = 12.0F}, .max = {.x = 36.0F, .y = 40.0F}},
         .kind = duct::editor_widgets::ToolbarItemKind::GlobalFileCommand,
         .iconRole = duct::ui_theme::EditorIconRole::EditorNew,
-        .scale = duct::test::MakeUiLayoutScale(),
+        .scale = duct::test::MakeLayoutScale(),
     };
 }
 
@@ -86,7 +86,7 @@ TEST(DuctToolbarItem, RejectsInvalidCanvasContractsBeforeDrawing) {
         .id = {.value = "test.toolbar.context.text"},
         .rect = {.min = {.x = 8.0F, .y = 12.0F}, .max = {.x = 51.0F, .y = 32.0F}},
         .kind = duct::editor_widgets::ToolbarItemKind::ContextText,
-        .scale = duct::test::MakeUiLayoutScale(),
+        .scale = duct::test::MakeLayoutScale(),
     };
     const auto missingTextResult =
         duct::editor_widgets::ToolbarItem(inactiveContext, inactiveCanvas, missingText);

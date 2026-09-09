@@ -24,7 +24,7 @@ namespace duct::dgui {
 
 namespace {
 struct ResolvedControlFont {
-    ui_theme::UiFontBinding binding{};
+    ui_theme::FontBinding binding{};
     ImFont* nativeFont = nullptr;
 };
 
@@ -82,15 +82,15 @@ struct ResolvedControlFont {
 
 [[nodiscard]] auto ValidateTextInputFont(const TextInputFontSource& source,
                                          std::string_view owner) -> Result<void> {
-    if (const auto* role = std::get_if<ui_theme::UiFontRole>(&source)) {
-        if (static_cast<std::size_t>(*role) >= ui_theme::kUiFontRoleCount) {
+    if (const auto* role = std::get_if<ui_theme::FontRole>(&source)) {
+        if (static_cast<std::size_t>(*role) >= ui_theme::kFontRoleCount) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      std::string(owner) + " font role is out of range",
                                      duct::ErrorSubsystem::Editor);
         }
         return Result<void>::Ok();
     }
-    if (const auto* binding = std::get_if<ui_theme::UiFontBinding>(&source)) {
+    if (const auto* binding = std::get_if<ui_theme::FontBinding>(&source)) {
         if (!binding->handle.IsValid() || !std::isfinite(binding->sizePx) ||
             binding->sizePx <= 0.0F) {
             return Result<void>::Err(ErrorCode::InvalidData,
@@ -155,9 +155,9 @@ int ResizeDynamicTextInput(ImGuiInputTextCallbackData* callback) {
     return 0;
 }
 
-[[nodiscard]] auto ResolveControlFont(const Context& context, ui_theme::UiFontRole role,
+[[nodiscard]] auto ResolveControlFont(const Context& context, ui_theme::FontRole role,
                                       std::string_view owner) -> Result<ResolvedControlFont> {
-    const auto* ui = detail::DguiContextAccess::DrawContext(context);
+    const auto* ui = detail::ContextAccess::DrawContext(context);
     if (ui == nullptr || ui->theme == nullptr) {
         return Result<ResolvedControlFont>::Err(ErrorCode::InvalidData,
                                                 std::string(owner) + " requires a theme store",
@@ -167,7 +167,7 @@ int ResizeDynamicTextInput(ImGuiInputTextCallbackData* callback) {
     if (font.IsErr()) {
         return Result<ResolvedControlFont>::Err(std::move(font).TakeError());
     }
-    const ui_theme::UiFontBinding binding = font.Unwrap();
+    const ui_theme::FontBinding binding = font.Unwrap();
     if (!binding.handle.IsValid() || binding.sizePx <= 0.0F || !std::isfinite(binding.sizePx)) {
         return Result<ResolvedControlFont>::Err(
             ErrorCode::InvalidData, std::string(owner) + " resolved an invalid font binding",
@@ -186,10 +186,10 @@ int ResizeDynamicTextInput(ImGuiInputTextCallbackData* callback) {
 [[nodiscard]] auto ResolveTextInputFont(const Context& context,
                                         const TextInputFontSource& source,
                                         std::string_view owner) -> Result<ResolvedControlFont> {
-    if (const auto* role = std::get_if<ui_theme::UiFontRole>(&source)) {
+    if (const auto* role = std::get_if<ui_theme::FontRole>(&source)) {
         return ResolveControlFont(context, *role, owner);
     }
-    if (const auto* binding = std::get_if<ui_theme::UiFontBinding>(&source)) {
+    if (const auto* binding = std::get_if<ui_theme::FontBinding>(&source)) {
         auto nativeFont = detail::ResolveNativeFont(binding->handle, owner);
         if (nativeFont.IsErr()) {
             return Result<ResolvedControlFont>::Err(std::move(nativeFont).TakeError());
@@ -372,7 +372,7 @@ auto CurrentFramebufferScale(const Context& context) -> Result<float> {
     auto valid = ValidateContext(context, false);
     if (valid.IsErr())
         return Result<float>::Err(std::move(valid).TakeError());
-    const auto* ui = detail::DguiContextAccess::DrawContext(context);
+    const auto* ui = detail::ContextAccess::DrawContext(context);
     if (ui == nullptr) {
         return Result<float>::Err(ErrorCode::InvalidState,
                                   "DGUI current framebuffer scale requires an active context",
@@ -519,7 +519,7 @@ auto TextDisabled(const Context& context, std::string_view text) -> Result<void>
     ImGui::TextDisabled("%.*s", static_cast<int>(text.size()), text.data());
     return Result<void>::Ok();
 }
-auto TextWrapped(const Context& context, std::string_view text, ui_theme::UiFontRole fontRole)
+auto TextWrapped(const Context& context, std::string_view text, ui_theme::FontRole fontRole)
     -> Result<void> {
     auto valid = ValidateContext(context, true);
     if (valid.IsErr())
@@ -1226,7 +1226,7 @@ auto MenuScope::operator=(MenuScope&& other) noexcept -> MenuScope& {
 }
 
 auto MenuScope::Begin(const Context& context, std::string_view label,
-                          ui_theme::UiFontRole fontRole) -> Result<MenuScope> {
+                          ui_theme::FontRole fontRole) -> Result<MenuScope> {
     auto validLabel = ValidateMenuLabel(label, "DGUI menu");
     if (validLabel.IsErr()) {
         return Result<MenuScope>::Err(std::move(validLabel).TakeError());
@@ -1430,7 +1430,7 @@ auto SelectOption(const Context& context, const SelectOptionDesc& desc)
                                                    "DGUI select option requires a display label",
                                                    duct::ErrorSubsystem::Editor);
     }
-    if (static_cast<std::size_t>(desc.fontRole) >= ui_theme::kUiFontRoleCount) {
+    if (static_cast<std::size_t>(desc.fontRole) >= ui_theme::kFontRoleCount) {
         return Result<SelectOptionResult>::Err(ErrorCode::InvalidData,
                                                    "DGUI select option font role is out of range",
                                                    duct::ErrorSubsystem::Editor);
@@ -1611,18 +1611,18 @@ auto IsPopupOpen(const Context& context, std::string_view id) -> Result<bool> {
 }
 
 auto BoolEdit(const Context& context, const BoolEditDesc& desc)
-    -> Result<DguiEditResult<bool>> {
+    -> Result<EditResult<bool>> {
     auto identity = ValidateEditIdentity(desc.id, desc.label, "DGUI bool edit");
     if (identity.IsErr()) {
-        return Result<DguiEditResult<bool>>::Err(std::move(identity).TakeError());
+        return Result<EditResult<bool>>::Err(std::move(identity).TakeError());
     }
     auto valid = ValidateContext(context, true);
     if (valid.IsErr()) {
-        return Result<DguiEditResult<bool>>::Err(std::move(valid).TakeError());
+        return Result<EditResult<bool>>::Err(std::move(valid).TakeError());
     }
     auto idScope = IdScope::Begin(context, desc.id);
     if (idScope.IsErr()) {
-        return Result<DguiEditResult<bool>>::Err(std::move(idScope).TakeError());
+        return Result<EditResult<bool>>::Err(std::move(idScope).TakeError());
     }
     auto activeIdScope = std::move(idScope).Unwrap();
     bool value = desc.value;
@@ -1630,27 +1630,27 @@ auto BoolEdit(const Context& context, const BoolEditDesc& desc)
     const InteractionResult interaction = detail::CaptureActivatedNativeInteraction(changed);
     auto closed = activeIdScope.End();
     if (closed.IsErr()) {
-        return Result<DguiEditResult<bool>>::Err(std::move(closed).TakeError());
+        return Result<EditResult<bool>>::Err(std::move(closed).TakeError());
     }
-    return Result<DguiEditResult<bool>>::Ok(DguiEditResult<bool>{
+    return Result<EditResult<bool>>::Ok(EditResult<bool>{
         .interaction = interaction,
         .value = value,
     });
 }
 
 auto Int32Edit(const Context& context, const Int32EditDesc& desc)
-    -> Result<DguiEditResult<std::int32_t>> {
+    -> Result<EditResult<std::int32_t>> {
     auto identity = ValidateEditIdentity(desc.id, desc.label, "DGUI int32 edit");
     if (identity.IsErr()) {
-        return Result<DguiEditResult<std::int32_t>>::Err(std::move(identity).TakeError());
+        return Result<EditResult<std::int32_t>>::Err(std::move(identity).TakeError());
     }
     auto valid = ValidateContext(context, true);
     if (valid.IsErr()) {
-        return Result<DguiEditResult<std::int32_t>>::Err(std::move(valid).TakeError());
+        return Result<EditResult<std::int32_t>>::Err(std::move(valid).TakeError());
     }
     auto idScope = IdScope::Begin(context, desc.id);
     if (idScope.IsErr()) {
-        return Result<DguiEditResult<std::int32_t>>::Err(std::move(idScope).TakeError());
+        return Result<EditResult<std::int32_t>>::Err(std::move(idScope).TakeError());
     }
     auto activeIdScope = std::move(idScope).Unwrap();
     int value = desc.value;
@@ -1659,27 +1659,27 @@ auto Int32Edit(const Context& context, const Int32EditDesc& desc)
     const InteractionResult interaction = detail::CaptureActivatedNativeInteraction(changed);
     auto closed = activeIdScope.End();
     if (closed.IsErr()) {
-        return Result<DguiEditResult<std::int32_t>>::Err(std::move(closed).TakeError());
+        return Result<EditResult<std::int32_t>>::Err(std::move(closed).TakeError());
     }
-    return Result<DguiEditResult<std::int32_t>>::Ok(DguiEditResult<std::int32_t>{
+    return Result<EditResult<std::int32_t>>::Ok(EditResult<std::int32_t>{
         .interaction = interaction,
         .value = static_cast<std::int32_t>(value),
     });
 }
 
 auto FloatEdit(const Context& context, const FloatEditDesc& desc)
-    -> Result<DguiEditResult<float>> {
+    -> Result<EditResult<float>> {
     auto identity = ValidateEditIdentity(desc.id, desc.label, "DGUI float edit");
     if (identity.IsErr()) {
-        return Result<DguiEditResult<float>>::Err(std::move(identity).TakeError());
+        return Result<EditResult<float>>::Err(std::move(identity).TakeError());
     }
     auto valid = ValidateContext(context, true);
     if (valid.IsErr()) {
-        return Result<DguiEditResult<float>>::Err(std::move(valid).TakeError());
+        return Result<EditResult<float>>::Err(std::move(valid).TakeError());
     }
     auto idScope = IdScope::Begin(context, desc.id);
     if (idScope.IsErr()) {
-        return Result<DguiEditResult<float>>::Err(std::move(idScope).TakeError());
+        return Result<EditResult<float>>::Err(std::move(idScope).TakeError());
     }
     auto activeIdScope = std::move(idScope).Unwrap();
     float value = desc.value;
@@ -1688,27 +1688,27 @@ auto FloatEdit(const Context& context, const FloatEditDesc& desc)
     const InteractionResult interaction = detail::CaptureActivatedNativeInteraction(changed);
     auto closed = activeIdScope.End();
     if (closed.IsErr()) {
-        return Result<DguiEditResult<float>>::Err(std::move(closed).TakeError());
+        return Result<EditResult<float>>::Err(std::move(closed).TakeError());
     }
-    return Result<DguiEditResult<float>>::Ok(DguiEditResult<float>{
+    return Result<EditResult<float>>::Ok(EditResult<float>{
         .interaction = interaction,
         .value = value,
     });
 }
 
 auto Float3Edit(const Context& context, const Float3EditDesc& desc)
-    -> Result<DguiEditResult<math::float3>> {
+    -> Result<EditResult<math::float3>> {
     auto identity = ValidateEditIdentity(desc.id, desc.label, "DGUI float3 edit");
     if (identity.IsErr()) {
-        return Result<DguiEditResult<math::float3>>::Err(std::move(identity).TakeError());
+        return Result<EditResult<math::float3>>::Err(std::move(identity).TakeError());
     }
     auto valid = ValidateContext(context, true);
     if (valid.IsErr()) {
-        return Result<DguiEditResult<math::float3>>::Err(std::move(valid).TakeError());
+        return Result<EditResult<math::float3>>::Err(std::move(valid).TakeError());
     }
     auto idScope = IdScope::Begin(context, desc.id);
     if (idScope.IsErr()) {
-        return Result<DguiEditResult<math::float3>>::Err(std::move(idScope).TakeError());
+        return Result<EditResult<math::float3>>::Err(std::move(idScope).TakeError());
     }
     auto activeIdScope = std::move(idScope).Unwrap();
     float value[3] = {desc.value.x, desc.value.y, desc.value.z};
@@ -1717,9 +1717,9 @@ auto Float3Edit(const Context& context, const Float3EditDesc& desc)
     const InteractionResult interaction = detail::CaptureActivatedNativeInteraction(changed);
     auto closed = activeIdScope.End();
     if (closed.IsErr()) {
-        return Result<DguiEditResult<math::float3>>::Err(std::move(closed).TakeError());
+        return Result<EditResult<math::float3>>::Err(std::move(closed).TakeError());
     }
-    return Result<DguiEditResult<math::float3>>::Ok(DguiEditResult<math::float3>{
+    return Result<EditResult<math::float3>>::Ok(EditResult<math::float3>{
         .interaction = interaction,
         .value = math::float3{value[0], value[1], value[2]},
     });

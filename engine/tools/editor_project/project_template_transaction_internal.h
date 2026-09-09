@@ -10,7 +10,7 @@ namespace duct::editor_project::detail {
 
 inline constexpr std::string_view kProjectTemplateStagingPrefix = ".duct-create-";
 
-enum class CreateProjectTemplatePhase : std::uint8_t {
+enum class CreationPhase : std::uint8_t {
     DirectoryTree,
     SceneWrite,
     EngineConfigWrite,
@@ -20,11 +20,11 @@ enum class CreateProjectTemplatePhase : std::uint8_t {
     Cleanup,
 };
 
-using CreateProjectTemplateFaultInjector = std::function<Result<void>(CreateProjectTemplatePhase)>;
+using CreationFaultInjector = std::function<Result<void>(CreationPhase)>;
 
 [[nodiscard]] auto
-CreateProjectFromTemplateWithFaultInjection(const CreateProjectTemplateDesc& desc,
-                                            const CreateProjectTemplateFaultInjector& faultInjector)
+CreateFromTemplateWithFaultInjection(const ProjectCreateDesc& desc,
+                                            const CreationFaultInjector& faultInjector)
     -> Result<config::Project>;
 
 } // namespace duct::editor_project::detail

@@ -9,16 +9,16 @@
 
 namespace duct::render {
 
-class RenderFrameLifecycle;
+class FrameLifecycle;
 
 class IFrameRetirementWaiter {
   public:
     virtual ~IFrameRetirementWaiter() = default;
-    [[nodiscard]] virtual auto WaitForFrameRetirement(RenderFrameSerial serial) -> Result<void> = 0;
+    [[nodiscard]] virtual auto WaitForFrameRetirement(FrameSerial serial) -> Result<void> = 0;
 };
 
 // Push notification seam: the lifecycle (timing authority) emits this whenever
-// RenderFrameLifecycle::MarkGpuFenceRetired transitions a slot from in-flight to retired, or
+// FrameLifecycle::MarkGpuFenceRetired transitions a slot from in-flight to retired, or
 // CancelUnsubmittedFrame releases a frame that never reached GPU submission.
 // Subscribers (e.g. TransientResourcePool) use it to mark pool slots reusable without inventing
 // a second retirement tracker. The lifecycle remains the sole owner of slot/serial state;
@@ -27,32 +27,32 @@ class IFrameRetirementWaiter {
 class IFrameRetirementSubscriber {
   public:
     virtual ~IFrameRetirementSubscriber() = default;
-    virtual void OnFrameSlotRetired(RenderFrameSlot slot, RenderFrameSerial serial) = 0;
-    virtual void OnFrameSlotCanceled(RenderFrameSlot slot, RenderFrameSerial serial) = 0;
+    virtual void OnFrameSlotRetired(FrameSlot slot, FrameSerial serial) = 0;
+    virtual void OnFrameSlotCanceled(FrameSlot slot, FrameSerial serial) = 0;
 };
 
 class FrameToken {
   public:
     FrameToken() = default;
 
-    [[nodiscard]] auto GetFrameSlot() const -> Result<RenderFrameSlot>;
-    [[nodiscard]] auto GetFrameSerial() const -> Result<RenderFrameSerial>;
-    [[nodiscard]] auto GetResourceIdentity(const RenderOutputId& outputId) const
-        -> Result<RenderFrameResourceIdentity>;
+    [[nodiscard]] auto GetFrameSlot() const -> Result<FrameSlot>;
+    [[nodiscard]] auto GetFrameSerial() const -> Result<FrameSerial>;
+    [[nodiscard]] auto GetResourceIdentity(const OutputId& outputId) const
+        -> Result<FrameResourceIdentity>;
 
   private:
-    friend class RenderFrameLifecycle;
+    friend class FrameLifecycle;
 
-    FrameToken(RenderFrameLifecycle* lifecycle, RenderFrameSerial serial, RenderFrameSlot slot,
+    FrameToken(FrameLifecycle* lifecycle, FrameSerial serial, FrameSlot slot,
                std::uint64_t generation) noexcept;
 
-    RenderFrameLifecycle* lifecycle_ = nullptr;
-    RenderFrameSerial serial_{};
-    RenderFrameSlot slot_{};
+    FrameLifecycle* lifecycle_ = nullptr;
+    FrameSerial serial_{};
+    FrameSlot slot_{};
     std::uint64_t generation_ = 0;
 };
 
-enum class RenderFrameLifecycleState : std::uint8_t {
+enum class FrameLifecycleState : std::uint8_t {
     Idle,
     FrameBeginning,
     OutputsAcquired,
@@ -66,7 +66,7 @@ enum class RenderFrameLifecycleState : std::uint8_t {
     Destroyed,
 };
 
-struct RenderFrameLifecycleDesc {
+struct FrameLifecycleDesc {
     FramesInFlightConfig framesInFlight;
     FrameBackPressurePolicy backPressurePolicy = FrameBackPressurePolicy::RejectWhenUnsafe;
     OwnerThreadAccessPolicy ownerThreadPolicy = OwnerThreadAccessPolicy::SingleOwnerThread;
@@ -74,24 +74,24 @@ struct RenderFrameLifecycleDesc {
     IFrameRetirementWaiter* retirementWaiter = nullptr;
 };
 
-class RenderFrameLifecycle {
+class FrameLifecycle {
   public:
-    [[nodiscard]] static auto Create(const RenderFrameLifecycleDesc& desc)
-        -> Result<RenderFrameLifecycle>;
+    [[nodiscard]] static auto Create(const FrameLifecycleDesc& desc)
+        -> Result<FrameLifecycle>;
 
-    [[nodiscard]] auto BeginFrame(const RenderFrameBeginDesc& desc) -> Result<FrameToken>;
+    [[nodiscard]] auto BeginFrame(const FrameBeginDesc& desc) -> Result<FrameToken>;
     [[nodiscard]] auto AcquireOutputs(const FrameToken& token) -> Result<void>;
     [[nodiscard]] auto BeginGraphBuild(const FrameToken& token) -> Result<void>;
     [[nodiscard]] auto PrepareSubmission(const FrameToken& token) -> Result<void>;
-    [[nodiscard]] auto ConfirmGpuSubmission(RenderFrameSerial submittedSerial) -> Result<void>;
+    [[nodiscard]] auto ConfirmGpuSubmission(FrameSerial submittedSerial) -> Result<void>;
     [[nodiscard]] auto Present() -> Result<void>;
-    [[nodiscard]] auto Abort(const FrameToken& token, RenderFrameAbortReason reason)
+    [[nodiscard]] auto Abort(const FrameToken& token, FrameAbortReason reason)
         -> Result<void>;
-    [[nodiscard]] auto RetireFrame(RenderFrameSerial completedSerial) -> Result<void>;
-    [[nodiscard]] auto MarkGpuFenceRetired(RenderFrameSerial completedSerial) -> Result<void>;
+    [[nodiscard]] auto RetireFrame(FrameSerial completedSerial) -> Result<void>;
+    [[nodiscard]] auto MarkGpuFenceRetired(FrameSerial completedSerial) -> Result<void>;
     /// Release one frame that did not submit GPU work. Cancellation is exact and may be
     /// out-of-order; it never advances LastRetiredSerial().
-    [[nodiscard]] auto CancelUnsubmittedFrame(RenderFrameSerial canceledSerial) -> Result<void>;
+    [[nodiscard]] auto CancelUnsubmittedFrame(FrameSerial canceledSerial) -> Result<void>;
     /// Explicitly wait for and retire every submitted frame. This is the only
     /// safe precondition for destroying generation-owned GPU resources.
     [[nodiscard]] auto DrainInFlightFrames() -> Result<void>;
@@ -113,30 +113,30 @@ class RenderFrameLifecycle {
     [[nodiscard]] auto UnregisterRetirementSubscriber(IFrameRetirementSubscriber* subscriber)
         -> Result<void>;
 
-    [[nodiscard]] auto State() const noexcept -> RenderFrameLifecycleState { return state_; }
+    [[nodiscard]] auto State() const noexcept -> FrameLifecycleState { return state_; }
     [[nodiscard]] auto CpuSubmitLead() const noexcept -> std::uint32_t {
         return desc_.framesInFlight.cpuSubmitLead;
     }
     [[nodiscard]] auto InFlightCount() const noexcept -> std::uint32_t { return inFlightCount_; }
-    [[nodiscard]] auto LastRetiredSerial() const noexcept -> RenderFrameSerial {
+    [[nodiscard]] auto LastRetiredSerial() const noexcept -> FrameSerial {
         return lastRetiredSerial_;
     }
-    [[nodiscard]] auto Diagnostics() const noexcept -> const RenderDiagnostics& {
+    [[nodiscard]] auto Diagnostics() const noexcept -> const ::duct::render::Diagnostics& {
         return diagnostics_;
     }
 
   private:
-    explicit RenderFrameLifecycle(RenderFrameLifecycleDesc desc);
+    explicit FrameLifecycle(FrameLifecycleDesc desc);
 
     [[nodiscard]] auto FailTransition(const char* transition) const -> Result<void>;
-    [[nodiscard]] auto ResolveBackPressureBeforeFrame(RenderFrameSlot nextSlot) -> Result<void>;
+    [[nodiscard]] auto ResolveBackPressureBeforeFrame(FrameSlot nextSlot) -> Result<void>;
     [[nodiscard]] auto RejectBackPressure(const char* diagnosticCode, std::string message)
         -> Result<void>;
-    [[nodiscard]] auto WaitAndRetire(RenderFrameSerial serial, const char* diagnosticCode,
+    [[nodiscard]] auto WaitAndRetire(FrameSerial serial, const char* diagnosticCode,
                                      std::string failureContext) -> Result<void>;
-    [[nodiscard]] auto OldestInFlightSerial() const noexcept -> RenderFrameSerial;
+    [[nodiscard]] auto OldestInFlightSerial() const noexcept -> FrameSerial;
     void ExpireActiveToken() noexcept;
-    [[nodiscard]] auto ActiveSlotAvailable(RenderFrameSlot slot) const noexcept -> bool;
+    [[nodiscard]] auto ActiveSlotAvailable(FrameSlot slot) const noexcept -> bool;
 
     enum class FrameSlotState : std::uint8_t {
         Free,
@@ -144,21 +144,21 @@ class RenderFrameLifecycle {
         SubmittedPending,
     };
 
-    RenderFrameLifecycleDesc desc_{};
-    RenderFrameLifecycleState state_ = RenderFrameLifecycleState::Idle;
-    RenderFrameSerial nextSerial_{1};
+    FrameLifecycleDesc desc_{};
+    FrameLifecycleState state_ = FrameLifecycleState::Idle;
+    FrameSerial nextSerial_{1};
     std::uint32_t nextFrameSlot_ = 0;
-    RenderFrameSerial activeSerial_{};
-    RenderFrameSlot activeSlot_{};
+    FrameSerial activeSerial_{};
+    FrameSlot activeSlot_{};
     std::uint64_t tokenGeneration_ = 1;
     std::uint32_t inFlightCount_ = 0;
-    RenderFrameSerial lastRetiredSerial_{};
-    std::vector<RenderFrameSerial> slotSerials_;
+    FrameSerial lastRetiredSerial_{};
+    std::vector<FrameSerial> slotSerials_;
     std::vector<FrameSlotState> slotStates_;
     std::vector<IFrameRetirementSubscriber*> retirementSubscribers_;
-    RenderDiagnostics diagnostics_;
+    ::duct::render::Diagnostics diagnostics_;
 };
 
-[[nodiscard]] auto LifecycleStateName(RenderFrameLifecycleState state) noexcept -> const char*;
+[[nodiscard]] auto LifecycleStateName(FrameLifecycleState state) noexcept -> const char*;
 
 } // namespace duct::render

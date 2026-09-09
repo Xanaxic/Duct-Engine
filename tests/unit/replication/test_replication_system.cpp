@@ -25,12 +25,12 @@ using duct::ecs::World;
 using duct::networking::NetworkEntityId;
 using duct::networking::NetworkTick;
 using duct::networking::LoopbackTransport;
-using duct::replication::ReplicationApplySystem;
-using duct::replication::ReplicationCaptureSystem;
-using duct::replication::ReplicationComponentSet;
-using duct::replication::ReplicationIdMap;
+using duct::replication::ApplySystem;
+using duct::replication::CaptureSystem;
+using duct::replication::ComponentSet;
+using duct::replication::IdMap;
 using duct::replication::ReplicatedComponentSchema;
-using duct::replication::ReplicationSchema;
+using duct::replication::Schema;
 using duct::scene::SceneWorld;
 using duct::scene::Transform;
 using duct::serial::ReflectionRegistry;
@@ -40,13 +40,13 @@ namespace {
 struct SystemFixture {
     TypeRegistry typeRegistry;
     ReflectionRegistry reflection{typeRegistry};
-    ReplicationComponentSet componentSet;
-    duct::replication::ReplicationSchema schema;
+    ComponentSet componentSet;
+    duct::replication::Schema schema;
 
     SystemFixture() {
         EXPECT_TRUE(Transform::RegisterReflection(reflection).IsOk());
-        EXPECT_TRUE(componentSet.RegisterReplicatedComponent<Transform>().IsOk());
-        auto result = duct::replication::BuildReplicationSchema(typeRegistry, componentSet);
+        EXPECT_TRUE(componentSet.RegisterComponent<Transform>().IsOk());
+        auto result = duct::replication::BuildSchema(typeRegistry, componentSet);
         EXPECT_TRUE(result.IsOk()) << result.GetError().Message();
         schema = result.Unwrap();
     }
@@ -57,7 +57,7 @@ auto ContainsId(const std::vector<T>& values, T value) -> bool {
     return std::find(values.begin(), values.end(), value) != values.end();
 }
 
-auto MakeUnsupportedSchema() -> ReplicationSchema {
+auto MakeUnsupportedSchema() -> Schema {
     std::vector<ReplicatedComponentSchema> components;
     components.push_back(ReplicatedComponentSchema{
         .typeHash = 0xDEADBEEFULL,
@@ -65,7 +65,7 @@ auto MakeUnsupportedSchema() -> ReplicationSchema {
         .schemaHash = 1,
         .properties = {},
     });
-    return ReplicationSchema{std::move(components)};
+    return Schema{std::move(components)};
 }
 
 } // namespace
@@ -74,10 +74,10 @@ TEST(ReplicationSystem, DeclareAccessDescribesEcsStateOnly) {
     SystemFixture fixture;
     World world;
     SceneWorld sceneWorld(world);
-    ReplicationIdMap ids;
+    IdMap ids;
     LoopbackTransport transport;
 
-    ReplicationCaptureSystem capture(world, fixture.schema, fixture.componentSet, ids, transport);
+    CaptureSystem capture(world, fixture.schema, fixture.componentSet, ids, transport);
     auto captureAccess = capture.DeclareAccess();
     EXPECT_TRUE(ContainsId(captureAccess.reads, duct::ecs::ComponentTypeIdOf<Transform>()));
     EXPECT_TRUE(ContainsId(captureAccess.readsResource,
@@ -85,7 +85,7 @@ TEST(ReplicationSystem, DeclareAccessDescribesEcsStateOnly) {
     EXPECT_TRUE(captureAccess.requiresSyncPoint);
     EXPECT_TRUE(captureAccess.mainThreadOnly);
 
-    ReplicationApplySystem apply(world, fixture.schema, fixture.componentSet, ids, transport);
+    ApplySystem apply(world, fixture.schema, fixture.componentSet, ids, transport);
     auto applyAccess = apply.DeclareAccess();
     EXPECT_TRUE(ContainsId(applyAccess.writes, duct::ecs::ComponentTypeIdOf<Transform>()));
     EXPECT_FALSE(ContainsId(applyAccess.readsResource,
@@ -99,9 +99,9 @@ TEST(ReplicationSystem, DeclareAccessDescribesEcsStateOnly) {
 TEST(ReplicationSystem, CaptureRequiresSimulationStepSingleton) {
     SystemFixture fixture;
     World world;
-    ReplicationIdMap ids;
+    IdMap ids;
     LoopbackTransport transport;
-    ReplicationCaptureSystem capture(world, fixture.schema, fixture.componentSet, ids, transport);
+    CaptureSystem capture(world, fixture.schema, fixture.componentSet, ids, transport);
 
     capture.OnUpdate();
     EXPECT_TRUE(capture.LastError().IsErr());
@@ -113,14 +113,14 @@ TEST(ReplicationSystem, CaptureReadsTickFromSimulationStep) {
     SceneWorld sceneWorld(world);
     auto entity = sceneWorld.CreateEntityWithId(SceneEntityId{1, 2});
     ASSERT_TRUE(entity.IsOk()) << entity.GetError().Message();
-    ReplicationIdMap ids;
+    IdMap ids;
     ASSERT_TRUE(ids.Insert(NetworkEntityId{1}, entity.Unwrap()).IsOk());
     auto& step = world.SetSingleton<duct::time::SimulationStep>();
     step.tick = 88;
     step.fixedDeltaSeconds = 1.0F / 60.0F;
 
     LoopbackTransport transport;
-    ReplicationCaptureSystem capture(world, fixture.schema, fixture.componentSet, ids, transport);
+    CaptureSystem capture(world, fixture.schema, fixture.componentSet, ids, transport);
     capture.OnUpdate();
     ASSERT_TRUE(capture.LastError().IsOk()) << capture.LastError().GetError().Message();
     auto packet = transport.Poll();
@@ -135,9 +135,9 @@ TEST(ReplicationSystem, ApplyEmptyQueueIsOk) {
     SystemFixture fixture;
     World world;
     SceneWorld sceneWorld(world);
-    ReplicationIdMap ids;
+    IdMap ids;
     LoopbackTransport transport;
-    ReplicationApplySystem apply(world, fixture.schema, fixture.componentSet, ids, transport);
+    ApplySystem apply(world, fixture.schema, fixture.componentSet, ids, transport);
 
     apply.OnUpdate();
     EXPECT_TRUE(apply.LastError().IsOk());
@@ -149,10 +149,10 @@ TEST(ReplicationSystem, CaptureSystemRejectsNonTransformSchemaBeforeEcsAccess) {
     step.tick = 1;
 
     auto unsupportedSchema = MakeUnsupportedSchema();
-    ReplicationComponentSet componentSet;
-    ReplicationIdMap ids;
+    ComponentSet componentSet;
+    IdMap ids;
     LoopbackTransport transport;
-    ReplicationCaptureSystem capture(world, unsupportedSchema, componentSet, ids, transport);
+    CaptureSystem capture(world, unsupportedSchema, componentSet, ids, transport);
 
     capture.OnUpdate();
     ASSERT_TRUE(capture.LastError().IsErr());
@@ -166,10 +166,10 @@ TEST(ReplicationSystem, ApplySystemRejectsNonTransformSchemaBeforePollingTranspo
     World world;
     SceneWorld sceneWorld(world);
     auto unsupportedSchema = MakeUnsupportedSchema();
-    ReplicationComponentSet componentSet;
-    ReplicationIdMap ids;
+    ComponentSet componentSet;
+    IdMap ids;
     LoopbackTransport transport;
-    ReplicationApplySystem apply(world, unsupportedSchema, componentSet, ids, transport);
+    ApplySystem apply(world, unsupportedSchema, componentSet, ids, transport);
 
     apply.OnUpdate();
     ASSERT_TRUE(apply.LastError().IsErr());
@@ -181,11 +181,11 @@ TEST(ReplicationSystem, CaptureSystemRejectsEmptySchemaBeforeEcsAccess) {
     auto& step = world.SetSingleton<duct::time::SimulationStep>();
     step.tick = 1;
 
-    ReplicationSchema emptySchema;
-    ReplicationComponentSet componentSet;
-    ReplicationIdMap ids;
+    Schema emptySchema;
+    ComponentSet componentSet;
+    IdMap ids;
     LoopbackTransport transport;
-    ReplicationCaptureSystem capture(world, emptySchema, componentSet, ids, transport);
+    CaptureSystem capture(world, emptySchema, componentSet, ids, transport);
 
     capture.OnUpdate();
     ASSERT_TRUE(capture.LastError().IsErr());
@@ -198,11 +198,11 @@ TEST(ReplicationSystem, CaptureSystemRejectsEmptySchemaBeforeEcsAccess) {
 TEST(ReplicationSystem, ApplySystemRejectsEmptySchemaBeforePollingTransport) {
     World world;
     SceneWorld sceneWorld(world);
-    ReplicationSchema emptySchema;
-    ReplicationComponentSet componentSet;
-    ReplicationIdMap ids;
+    Schema emptySchema;
+    ComponentSet componentSet;
+    IdMap ids;
     LoopbackTransport transport;
-    ReplicationApplySystem apply(world, emptySchema, componentSet, ids, transport);
+    ApplySystem apply(world, emptySchema, componentSet, ids, transport);
 
     apply.OnUpdate();
     ASSERT_TRUE(apply.LastError().IsErr());

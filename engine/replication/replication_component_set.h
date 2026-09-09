@@ -17,9 +17,9 @@ namespace duct::replication {
 /// for all three uses: read access, write access, and schema inclusion. Returned
 /// instance pointers are borrowed from World storage and are valid only until the
 /// next mutation of that World.
-class ReplicationComponentSet {
+class ComponentSet {
   public:
-    template <typename T> [[nodiscard]] auto RegisterReplicatedComponent() -> Result<void> {
+    template <typename T> [[nodiscard]] auto RegisterComponent() -> Result<void> {
         const std::uint64_t typeHash = T::StaticTypeHash();
         if (typeHash == 0) {
             return Result<void>::Err(ErrorCode::InvalidData,

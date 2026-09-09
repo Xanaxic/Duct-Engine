@@ -989,7 +989,7 @@ StaticSwitch 特点:
 
 ```
 MaterialFunction "TriplanarMapping":
-  输入: AlbedoTexture, NormalTexture, BlendSharpness
+  输入: BaseColorTexture, NormalTexture, BlendSharpness
   输出: BaseColor, Normal
   实现: 内部节点图（Triplanar 投影逻辑）
 
@@ -1011,7 +1011,7 @@ MaterialFunction "TriplanarMapping":
 │  ┌──────────────────────────┐    ┌──────────────────────┐  │
 │  │  Function Inputs         │    │  Function Outputs     │  │
 │  │                          │    │                       │  │
-│  │  Input: AlbedoTexture ○──│    │  ──○ Output: BaseColor│  │
+│  │  Input: BaseColorTexture ○──│    │  ──○ Output: BaseColor│  │
 │  │         (sampler2D)    ○──│    │  ──○ Output: Normal   │  │
 │  │  Input: NormalTexture  ○──│    │                       │  │
 │  │  Input: BlendSharpness ○──│    │                       │  │
@@ -1020,7 +1020,7 @@ MaterialFunction "TriplanarMapping":
 │                                                            │
 │  ┌─ Internal Graph ────────────────────────────────────┐  │
 │  │                                                      │  │
-│  │  [AlbedoTexture]─→[TriProj]──→[Lerp]──→ BaseColor   │  │
+│  │  [BaseColorTexture]─→[TriProj]──→[Lerp]──→ BaseColor   │  │
 │  │  [NormalTexture]─→[TriProj]──→[Lerp]──→ Normal      │  │
 │  │  [BlendSharpness]───────────────────→┘              │  │
 │  │                                                      │  │

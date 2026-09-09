@@ -17,13 +17,13 @@ using duct::core::ProjectId;
 using duct::editor::ProjectManagerController;
 using duct::editor::ProjectManagerDesc;
 using duct::editor::ProjectManagerProductContent;
-using duct::editor_project::EditorProjectIndex;
-using duct::editor_project::EditorProjectIndexEntry;
-using duct::editor_project::EditorProjectIndexEntryState;
+using duct::editor_project::ProjectIndex;
+using duct::editor_project::ProjectIndexEntry;
+using duct::editor_project::ProjectIndexEntryState;
 
 [[nodiscard]] auto MakeEntry(ProjectId id, std::string_view name, std::uint64_t lastOpened,
-                             bool favorite = false) -> EditorProjectIndexEntry {
-    return EditorProjectIndexEntry{
+                             bool favorite = false) -> ProjectIndexEntry {
+    return ProjectIndexEntry{
         .projectId = id,
         .displayName = std::string{name},
         .projectFilePath = std::filesystem::path{"projects"} / std::string{name} /
@@ -33,7 +33,7 @@ using duct::editor_project::EditorProjectIndexEntryState;
         .lastOpenedUnixSeconds = lastOpened,
         .lastSeenUnixSeconds = lastOpened,
         .favorite = favorite,
-        .state = EditorProjectIndexEntryState::Valid,
+        .state = ProjectIndexEntryState::Valid,
     };
 }
 
@@ -46,7 +46,7 @@ TEST(ProjectManagerProductContent, ProjectsUseStableIdsAndDeterministicProductOr
     constexpr ProjectId kOlder{0x1000000000000000ULL, 0x8000000000000001ULL};
     constexpr ProjectId kNewer{0x1000000000000000ULL, 0x8000000000000002ULL};
     constexpr ProjectId kFavorite{0x1000000000000000ULL, 0x8000000000000003ULL};
-    EditorProjectIndex index;
+    ProjectIndex index;
     index.entries.push_back(MakeEntry(kOlder, "Older", 100));
     index.entries.push_back(MakeEntry(kFavorite, "Favorite", 50, true));
     index.entries.push_back(MakeEntry(kNewer, "Newer", 200));
@@ -109,9 +109,9 @@ TEST(ProjectManagerProductContent, HealthRowsPreserveIndexStateAndDiagnostic) {
     const auto indexPath = temp.Path() / "recent_projects.toml";
 
     constexpr ProjectId kMissing{0x1000000000000000ULL, 0x8000000000000004ULL};
-    EditorProjectIndex index;
+    ProjectIndex index;
     auto entry = MakeEntry(kMissing, "Missing", 100);
-    entry.state = EditorProjectIndexEntryState::Missing;
+    entry.state = ProjectIndexEntryState::Missing;
     entry.diagnostic = "Project manifest no longer exists";
     entry.engineVersion.clear();
     entry.projectRootPath = std::filesystem::path{"projects"} / "old" / ".." / "Missing";
@@ -121,7 +121,7 @@ TEST(ProjectManagerProductContent, HealthRowsPreserveIndexStateAndDiagnostic) {
 
     constexpr ProjectId kCorrupt{0x1000000000000000ULL, 0x8000000000000005ULL};
     auto corrupt = MakeEntry(kCorrupt, "Corrupt", 200);
-    corrupt.state = EditorProjectIndexEntryState::Corrupt;
+    corrupt.state = ProjectIndexEntryState::Corrupt;
     corrupt.diagnostic = "Project manifest could not be parsed";
     index.entries.push_back(std::move(corrupt));
     ASSERT_TRUE(duct::editor_project::SaveProjectIndexAtomic(index, indexPath).IsOk());
@@ -150,7 +150,7 @@ TEST(ProjectManagerProductContent, OwnsPresentationStorageAfterControllerLifetim
     auto temp = duct::tests::TempDir::Create("project_manager_product_content_lifetime").Unwrap();
     const auto indexPath = temp.Path() / "recent_projects.toml";
     constexpr ProjectId kProject{0x1000000000000000ULL, 0x8000000000000006ULL};
-    EditorProjectIndex index;
+    ProjectIndex index;
     index.entries.push_back(MakeEntry(kProject, "Owned", 100));
     ASSERT_TRUE(duct::editor_project::SaveProjectIndexAtomic(index, indexPath).IsOk());
 

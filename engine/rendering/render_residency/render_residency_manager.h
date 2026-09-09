@@ -34,14 +34,14 @@ class TextureResource;
 } // namespace duct::resource
 
 namespace duct::rhi {
-class RHIDevice;
+class Device;
 } // namespace duct::rhi
 
 namespace duct::render_residency {
 
 class RenderResidencyManager;
 
-enum class RenderResidencyUploadTransactionState : std::uint8_t {
+enum class UploadTransactionState : std::uint8_t {
     Invalid,
     Open,
     Submitted,
@@ -49,24 +49,24 @@ enum class RenderResidencyUploadTransactionState : std::uint8_t {
     Failed,
 };
 
-class RenderResidencyUploadTransaction {
+class UploadTransaction {
   public:
-    ~RenderResidencyUploadTransaction();
+    ~UploadTransaction();
 
-    RenderResidencyUploadTransaction(RenderResidencyUploadTransaction&&) noexcept;
-    auto operator=(RenderResidencyUploadTransaction&&) noexcept
-        -> RenderResidencyUploadTransaction&;
-    RenderResidencyUploadTransaction(const RenderResidencyUploadTransaction&) = delete;
-    auto operator=(const RenderResidencyUploadTransaction&)
-        -> RenderResidencyUploadTransaction& = delete;
+    UploadTransaction(UploadTransaction&&) noexcept;
+    auto operator=(UploadTransaction&&) noexcept
+        -> UploadTransaction&;
+    UploadTransaction(const UploadTransaction&) = delete;
+    auto operator=(const UploadTransaction&)
+        -> UploadTransaction& = delete;
 
-    [[nodiscard]] auto GetState() const noexcept -> RenderResidencyUploadTransactionState;
+    [[nodiscard]] auto GetState() const noexcept -> UploadTransactionState;
 
   private:
     friend class RenderResidencyManager;
     struct Impl;
 
-    explicit RenderResidencyUploadTransaction(std::unique_ptr<Impl> impl) noexcept;
+    explicit UploadTransaction(std::unique_ptr<Impl> impl) noexcept;
 
     std::unique_ptr<Impl> impl_;
 };
@@ -186,7 +186,7 @@ struct MeshResidencyRecord {
     std::uint32_t vertexCount = 0;
     std::uint32_t indexCount = 0;
     std::size_t residentByteSize = 0;
-    std::vector<gpu_upload::GpuSubMeshRange> subMeshes{};
+    std::vector<gpu_upload::SubMeshRange> subMeshes{};
     math::AABB bounds{};
 };
 
@@ -264,7 +264,7 @@ struct EnvironmentResidencyRecord {
     std::size_t residentByteSize = 0;
 };
 
-struct RenderResidencyMetrics {
+struct Metrics {
     std::uint32_t residentMeshCount = 0;
     std::uint32_t residentTextureCount = 0;
     std::uint32_t residentMaterialCount = 0;
@@ -280,7 +280,7 @@ struct RenderResidencyMetrics {
     std::uint32_t deviceLostInvalidationCount = 0;
 };
 
-struct RenderResidencyEvictionCandidate {
+struct EvictionCandidate {
     std::string owner{};
     std::string handleKind{};
     std::string debugName{};
@@ -288,11 +288,11 @@ struct RenderResidencyEvictionCandidate {
     RenderResidencyState state = RenderResidencyState::Missing;
 };
 
-struct RenderResidencyPressureSignal {
+struct PressureSignal {
     rhi::GpuMemoryPressureLevel pressureLevel = rhi::GpuMemoryPressureLevel::Normal;
     std::uint64_t budgetSampleSerial = 0;
     bool evictionRequested = false;
-    std::vector<RenderResidencyEvictionCandidate> candidates{};
+    std::vector<EvictionCandidate> candidates{};
     std::vector<rhi::GpuPressureDiagnostic> diagnostics{};
 };
 
@@ -301,7 +301,7 @@ enum class EnvironmentResidencyPolicy : std::uint8_t {
     AllowNoEnvironment,
 };
 
-enum class RenderResidencyDestroyKind : std::uint8_t {
+enum class DestroyKind : std::uint8_t {
     Environment = 0,
     Material,
     Mesh,
@@ -310,7 +310,7 @@ enum class RenderResidencyDestroyKind : std::uint8_t {
 
 class RenderResidencyManager {
   public:
-    RenderResidencyManager(rhi::RHIDevice& device, gpu_runtime::GpuRuntime& gpuRuntime,
+    RenderResidencyManager(rhi::Device& device, gpu_runtime::GpuRuntime& gpuRuntime,
                            rhi::BindGroupLayoutHandle materialBindGroupLayout,
                            rhi::BindGroupLayoutHandle environmentBindGroupLayout);
     ~RenderResidencyManager();
@@ -320,27 +320,27 @@ class RenderResidencyManager {
     RenderResidencyManager(RenderResidencyManager&&) = delete;
     auto operator=(RenderResidencyManager&&) -> RenderResidencyManager& = delete;
 
-    [[nodiscard]] static auto CreateEnvironmentBindGroupLayout(rhi::RHIDevice& device)
+    [[nodiscard]] static auto CreateEnvironmentBindGroupLayout(rhi::Device& device)
         -> Result<rhi::BindGroupLayoutHandle>;
-    [[nodiscard]] auto BeginUploadTransaction() -> Result<RenderResidencyUploadTransaction>;
-    [[nodiscard]] auto SubmitUploadTransaction(RenderResidencyUploadTransaction& transaction)
+    [[nodiscard]] auto BeginUploadTransaction() -> Result<UploadTransaction>;
+    [[nodiscard]] auto SubmitUploadTransaction(UploadTransaction& transaction)
         -> Result<gpu_runtime::GpuUploadBatchCompletion>;
-    [[nodiscard]] auto AbortUploadTransaction(RenderResidencyUploadTransaction& transaction)
+    [[nodiscard]] auto AbortUploadTransaction(UploadTransaction& transaction)
         -> Result<void>;
 
     [[nodiscard]] auto GetOrUploadMesh(resource::ResourceHandle<resource::MeshResource> handle,
                                        const resource::MeshResource& mesh,
-                                       RenderResidencyUploadTransaction* transaction = nullptr)
+                                       UploadTransaction* transaction = nullptr)
         -> Result<std::reference_wrapper<const MeshResidencyRecord>>;
     [[nodiscard]] auto
     GetOrUploadTexture(resource::ResourceHandle<resource::TextureResource> handle,
                        const resource::TextureResource& texture, TextureResidencyPolicy policy,
-                       RenderResidencyUploadTransaction* transaction = nullptr)
+                       UploadTransaction* transaction = nullptr)
         -> Result<std::reference_wrapper<const TextureResidencyRecord>>;
     [[nodiscard]] auto
     CreateExplicitTextureEntry(const resource::TextureResource& texture, std::string_view policyKey,
                                resource::MaterialTextureSlot slot,
-                               RenderResidencyUploadTransaction* transaction = nullptr)
+                               UploadTransaction* transaction = nullptr)
         -> Result<std::reference_wrapper<const TextureResidencyRecord>>;
     [[nodiscard]] auto
     GetOrUploadMaterial(resource::ResourceHandle<resource::MaterialResource> handle,
@@ -349,23 +349,23 @@ class RenderResidencyManager {
                         const TextureResidencyRecord& normalTexture,
                         const TextureResidencyRecord& metallicRoughnessTexture,
                         const TextureResidencyRecord& emissiveTexture,
-                        RenderResidencyUploadTransaction* transaction = nullptr)
+                        UploadTransaction* transaction = nullptr)
         -> Result<std::reference_wrapper<const MaterialResidencyRecord>>;
     [[nodiscard]] auto CreateExplicitMaterialEntry(
         std::string_view policyKey, const resource::MaterialResource& material,
         const TextureResidencyRecord& albedoTexture, const TextureResidencyRecord& normalTexture,
         const TextureResidencyRecord& metallicRoughnessTexture,
         const TextureResidencyRecord& emissiveTexture,
-        RenderResidencyUploadTransaction* transaction = nullptr)
+        UploadTransaction* transaction = nullptr)
         -> Result<std::reference_wrapper<const MaterialResidencyRecord>>;
     [[nodiscard]] auto
     GetOrUploadEnvironment(resource::ResourceHandle<resource::EnvironmentResource> handle,
                            const resource::EnvironmentResource& environment,
                            const TextureResidencyRecord& brdfLut,
-                           RenderResidencyUploadTransaction* transaction = nullptr)
+                           UploadTransaction* transaction = nullptr)
         -> Result<std::reference_wrapper<const EnvironmentResidencyRecord>>;
     [[nodiscard]] auto GetInertEnvironment(EnvironmentResidencyPolicy policy,
-                                           RenderResidencyUploadTransaction* transaction = nullptr)
+                                           UploadTransaction* transaction = nullptr)
         -> Result<std::reference_wrapper<const EnvironmentResidencyRecord>>;
 
     [[nodiscard]] auto GetMesh(resource::ResourceHandle<resource::MeshResource> handle) const
@@ -377,11 +377,11 @@ class RenderResidencyManager {
     void InvalidateForDeviceLost() noexcept;
     void Shutdown() noexcept;
 
-    [[nodiscard]] auto Metrics() const noexcept -> const RenderResidencyMetrics&;
+    [[nodiscard]] auto Metrics() const noexcept -> const ::duct::render_residency::Metrics&;
     [[nodiscard]] auto CapturePressureSignal(const rhi::GpuMemoryBudgetSnapshot& budget)
-        -> RenderResidencyPressureSignal;
+        -> PressureSignal;
     [[nodiscard]] auto LastShutdownDestroyOrder() const noexcept
-        -> const std::vector<RenderResidencyDestroyKind>&;
+        -> const std::vector<DestroyKind>&;
 
   private:
     using MeshKey = resource::ResourceHandle<resource::MeshResource>;
@@ -426,7 +426,7 @@ class RenderResidencyManager {
     CreateTextureRecord(resource::ResourceHandle<resource::TextureResource> handle,
                         const resource::TextureResource& texture, std::string_view debugName,
                         TextureResidencyPolicy policy,
-                        RenderResidencyUploadTransaction* transaction)
+                        UploadTransaction* transaction)
         -> Result<TextureResidencyRecord>;
     [[nodiscard]] auto CreateMaterialRecord(const resource::MaterialResource& material,
                                             const TextureResidencyRecord& albedoTexture,
@@ -437,9 +437,9 @@ class RenderResidencyManager {
     [[nodiscard]] auto CreateEnvironmentRecord(const resource::EnvironmentResource& environment,
                                                const TextureResidencyRecord& brdfLut,
                                                EnvironmentKey handle,
-                                               RenderResidencyUploadTransaction* transaction)
+                                               UploadTransaction* transaction)
         -> Result<EnvironmentResidencyRecord>;
-    [[nodiscard]] auto CreateInertEnvironmentRecord(RenderResidencyUploadTransaction* transaction)
+    [[nodiscard]] auto CreateInertEnvironmentRecord(UploadTransaction* transaction)
         -> Result<EnvironmentResidencyRecord>;
 
     void DestroyMeshRecord(MeshResidencyRecord& record) noexcept;
@@ -450,10 +450,10 @@ class RenderResidencyManager {
     [[nodiscard]] auto NextTextureHandle() noexcept -> TextureResidencyHandle;
     [[nodiscard]] auto DeviceAvailable() const noexcept -> bool;
     [[nodiscard]] auto
-    ValidateUploadTransaction(const RenderResidencyUploadTransaction* transaction) const
+    ValidateUploadTransaction(const UploadTransaction* transaction) const
         -> Result<void>;
 
-    rhi::RHIDevice* device_ = nullptr;
+    rhi::Device* device_ = nullptr;
     gpu_runtime::GpuRuntime* gpuRuntime_ = nullptr;
     rhi::BindGroupLayoutHandle materialBindGroupLayout_{};
     rhi::BindGroupLayoutHandle environmentBindGroupLayout_{};
@@ -471,8 +471,8 @@ class RenderResidencyManager {
         environments_;
     bool inertEnvironmentCreated_ = false;
     EnvironmentResidencyRecord inertEnvironment_{};
-    RenderResidencyMetrics metrics_{};
-    std::vector<RenderResidencyDestroyKind> lastShutdownDestroyOrder_{};
+    ::duct::render_residency::Metrics metrics_{};
+    std::vector<DestroyKind> lastShutdownDestroyOrder_{};
 };
 
 } // namespace duct::render_residency

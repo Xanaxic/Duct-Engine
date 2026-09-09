@@ -470,7 +470,7 @@ struct GpuRuntime::State {
         bool active = false;
     };
 
-    rhi::RHIDevice* device = nullptr;
+    rhi::Device* device = nullptr;
     const char* debugName = nullptr;
     DescriptorPoolCapacities descriptorCapacities{};
     DescriptorPoolCapacities descriptorHighWaterMarks{};

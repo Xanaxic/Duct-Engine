@@ -252,7 +252,7 @@ multi-line strings, inline tables, and arbitrary TOML value types are outside th
 Agents and tools must not treat `.ductproj` as a general TOML document unless a future format version
 explicitly changes this grammar.
 
-`ResolveProjectContentPath()` and `ResolveProjectDefaultScenePath()` are the writable-path
+`ResolveContentPath()` and `ResolveDefaultScenePath()` are the writable-path
 counterparts to the read-only VFS contract. They resolve project-relative paths under the manifest's
 content root and reject traversal/root escapes before callers write files.
 

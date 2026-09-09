@@ -22,28 +22,28 @@ namespace {
     return value;
 }
 
-[[nodiscard]] auto IsValidColorRole(UiColorRole role) noexcept -> bool {
-    return static_cast<std::size_t>(role) < kUiColorRoleCount;
+[[nodiscard]] auto IsValidColorRole(ColorRole role) noexcept -> bool {
+    return static_cast<std::size_t>(role) < kColorRoleCount;
 }
 
-[[nodiscard]] auto IsValidMetricRole(UiMetricRole role) noexcept -> bool {
-    return static_cast<std::size_t>(role) < kUiMetricRoleCount;
+[[nodiscard]] auto IsValidMetricRole(MetricRole role) noexcept -> bool {
+    return static_cast<std::size_t>(role) < kMetricRoleCount;
 }
 
-[[nodiscard]] auto IsValidFontRole(UiFontRole role) noexcept -> bool {
-    return static_cast<std::size_t>(role) < kUiFontRoleCount;
+[[nodiscard]] auto IsValidFontRole(FontRole role) noexcept -> bool {
+    return static_cast<std::size_t>(role) < kFontRoleCount;
 }
 
-auto SourceColor(UiThemeSourceTokens& tokens, UiColorRole role, std::uint8_t r, std::uint8_t g,
+auto SourceColor(SourceTokens& tokens, ColorRole role, std::uint8_t r, std::uint8_t g,
                  std::uint8_t b, float alpha = 1.0F) noexcept -> void {
-    tokens.colors[static_cast<std::size_t>(role)] = UiSrgb8Color{r, g, b, alpha};
+    tokens.colors[static_cast<std::size_t>(role)] = Srgb8Color{r, g, b, alpha};
 }
 
 [[nodiscard]] auto IsValidAlpha(float alpha) noexcept -> bool {
     return std::isfinite(alpha) && alpha >= 0.0F && alpha <= 1.0F;
 }
 
-[[nodiscard]] auto ValidateSource(const UiThemeSourceTokens& source) -> Result<void> {
+[[nodiscard]] auto ValidateSource(const SourceTokens& source) -> Result<void> {
     for (std::size_t i = 0; i < source.colors.size(); ++i) {
         if (!IsValidAlpha(source.colors[i].a)) {
             return Result<void>::Err(ErrorCode::InvalidData,
@@ -68,7 +68,7 @@ auto SourceColor(UiThemeSourceTokens& tokens, UiColorRole role, std::uint8_t r, 
                                      duct::ErrorSubsystem::Editor);
         }
     }
-    for (const UiFontSpec& font : source.fonts) {
+    for (const FontSpec& font : source.fonts) {
         if (font.family.empty() || font.style.empty() || !std::isfinite(font.sizePx) ||
             font.sizePx <= 0.0F) {
             return Result<void>::Err(ErrorCode::InvalidData,
@@ -108,17 +108,17 @@ auto MakeLinearColorFromSrgb8(std::uint8_t r, std::uint8_t g, std::uint8_t b, fl
                               Srgb8ChannelToLinear(b), a};
 }
 
-auto LinearColorToSrgb8(const duct::math::float4& linear) noexcept -> UiSrgb8Color {
-    return UiSrgb8Color{LinearChannelToSrgb8(linear.x), LinearChannelToSrgb8(linear.y),
+auto LinearColorToSrgb8(const duct::math::float4& linear) noexcept -> Srgb8Color {
+    return Srgb8Color{LinearChannelToSrgb8(linear.x), LinearChannelToSrgb8(linear.y),
                         LinearChannelToSrgb8(linear.z), linear.w};
 }
 
-auto MakeEditorGraphiteSource() -> UiThemeSourceTokens {
-    using C = UiColorRole;
-    using M = UiMetricRole;
-    using F = UiFontRole;
+auto MakeEditorGraphiteSource() -> SourceTokens {
+    using C = ColorRole;
+    using M = MetricRole;
+    using F = FontRole;
 
-    UiThemeSourceTokens tokens{};
+    SourceTokens tokens{};
 
     // Formal Editor design tokens are the only visual source of truth. Preview and
     // capture routes consume this source unchanged and have no theme override.
@@ -236,32 +236,32 @@ auto MakeEditorGraphiteSource() -> UiThemeSourceTokens {
     return tokens;
 }
 
-auto MakeThemeSource(UiThemeId id) -> Result<UiThemeSourceTokens> {
+auto MakeThemeSource(ThemeId id) -> Result<SourceTokens> {
     switch (id) {
-    case UiThemeId::EditorGraphite:
-        return Result<UiThemeSourceTokens>::Ok(MakeEditorGraphiteSource());
+    case ThemeId::EditorGraphite:
+        return Result<SourceTokens>::Ok(MakeEditorGraphiteSource());
     }
-    return Result<UiThemeSourceTokens>::Err(
+    return Result<SourceTokens>::Err(
         ErrorCode::InvalidData, "MakeThemeSource: unknown UiThemeId", duct::ErrorSubsystem::Editor);
 }
 
-auto ResolveThemeTokens(const UiThemeSourceTokens& source, IUiFontResolver& fonts, float userScale,
-                        float framebufferScale) -> Result<UiThemeRuntimeTokens> {
+auto ResolveThemeTokens(const SourceTokens& source, IFontResolver& fonts, float userScale,
+                        float framebufferScale) -> Result<RuntimeTokens> {
     if (!std::isfinite(userScale) || userScale <= 0.0F || userScale > 8.0F ||
         !std::isfinite(framebufferScale) || framebufferScale <= 0.0F || framebufferScale > 8.0F) {
-        return Result<UiThemeRuntimeTokens>::Err(
+        return Result<RuntimeTokens>::Err(
             ErrorCode::InvalidData,
             "ResolveThemeTokens: user and font raster scales must be in (0,8]",
             duct::ErrorSubsystem::Editor);
     }
     auto valid = ValidateSource(source);
     if (valid.IsErr()) {
-        return Result<UiThemeRuntimeTokens>::Err(std::move(valid).TakeError());
+        return Result<RuntimeTokens>::Err(std::move(valid).TakeError());
     }
 
-    UiThemeRuntimeTokens runtime{};
+    RuntimeTokens runtime{};
     for (std::size_t i = 0; i < source.colors.size(); ++i) {
-        const UiSrgb8Color& color = source.colors[i];
+        const Srgb8Color& color = source.colors[i];
         runtime.colors[i] = MakeLinearColorFromSrgb8(color.r, color.g, color.b, color.a);
     }
     for (std::size_t i = 0; i < source.metrics.size(); ++i) {
@@ -271,16 +271,16 @@ auto ResolveThemeTokens(const UiThemeSourceTokens& source, IUiFontResolver& font
     runtime.modalDimOpacity = source.modalDimOpacity;
 
     for (std::size_t i = 0; i < source.fonts.size(); ++i) {
-        UiFontSpec request = source.fonts[i];
+        FontSpec request = source.fonts[i];
         request.sizePx *= userScale;
         auto resolved = fonts.ResolveFont(request);
         if (resolved.IsErr()) {
             return duct::PropagateError(std::move(resolved).TakeError(),
                                         "ResolveThemeTokens: font role " + std::to_string(i));
         }
-        const UiFontBinding binding = resolved.Unwrap();
+        const FontBinding binding = resolved.Unwrap();
         if (!binding.handle.IsValid() || !std::isfinite(binding.sizePx) || binding.sizePx <= 0.0F) {
-            return Result<UiThemeRuntimeTokens>::Err(
+            return Result<RuntimeTokens>::Err(
                 ErrorCode::InvalidData,
                 "ResolveThemeTokens: font resolver returned an invalid opaque binding",
                 duct::ErrorSubsystem::Editor);
@@ -288,11 +288,11 @@ auto ResolveThemeTokens(const UiThemeSourceTokens& source, IUiFontResolver& font
         runtime.fonts[i] = binding;
         runtime.fonts[i].sizePx = source.fonts[i].sizePx * userScale;
     }
-    return Result<UiThemeRuntimeTokens>::Ok(runtime);
+    return Result<RuntimeTokens>::Ok(runtime);
 }
 
-auto UiThemeRuntimeStore::Apply(const UiThemeRuntimeTokens& tokens) -> Result<void> {
-    for (const UiFontBinding& font : tokens.fonts) {
+auto RuntimeStore::Apply(const RuntimeTokens& tokens) -> Result<void> {
+    for (const FontBinding& font : tokens.fonts) {
         if (!font.handle.IsValid() || !std::isfinite(font.sizePx) || font.sizePx <= 0.0F) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "UiThemeRuntimeStore::Apply: invalid font binding",
@@ -316,25 +316,25 @@ auto UiThemeRuntimeStore::Apply(const UiThemeRuntimeTokens& tokens) -> Result<vo
     return Result<void>::Ok();
 }
 
-void UiThemeRuntimeStore::Reset() noexcept {
+void RuntimeStore::Reset() noexcept {
     hasValue_ = false;
-    tokens_ = UiThemeRuntimeTokens{};
+    tokens_ = RuntimeTokens{};
 }
 
-auto UiThemeRuntimeStore::Current() const noexcept -> const UiThemeRuntimeTokens* {
+auto RuntimeStore::Current() const noexcept -> const RuntimeTokens* {
     return hasValue_ ? &tokens_ : nullptr;
 }
 
-auto UiThemeRuntimeStore::Revision() const noexcept -> std::uint64_t {
+auto RuntimeStore::Revision() const noexcept -> std::uint64_t {
     return revision_;
 }
 
-auto TryColor(const UiThemeRuntimeStore& store, UiColorRole role) -> Result<duct::math::float4> {
+auto TryColor(const RuntimeStore& store, ColorRole role) -> Result<duct::math::float4> {
     if (!IsValidColorRole(role)) {
         return Result<duct::math::float4>::Err(
             ErrorCode::InvalidData, "TryColor: invalid UiColorRole", duct::ErrorSubsystem::Editor);
     }
-    const UiThemeRuntimeTokens* tokens = store.Current();
+    const RuntimeTokens* tokens = store.Current();
     if (tokens == nullptr) {
         return Result<duct::math::float4>::Err(ErrorCode::InvalidData,
                                                "TryColor: theme runtime store is empty",
@@ -343,12 +343,12 @@ auto TryColor(const UiThemeRuntimeStore& store, UiColorRole role) -> Result<duct
     return Result<duct::math::float4>::Ok(tokens->colors[static_cast<std::size_t>(role)]);
 }
 
-auto TryMetric(const UiThemeRuntimeStore& store, UiMetricRole role) -> Result<float> {
+auto TryMetric(const RuntimeStore& store, MetricRole role) -> Result<float> {
     if (!IsValidMetricRole(role)) {
         return Result<float>::Err(ErrorCode::InvalidData, "TryMetric: invalid UiMetricRole",
                                   duct::ErrorSubsystem::Editor);
     }
-    const UiThemeRuntimeTokens* tokens = store.Current();
+    const RuntimeTokens* tokens = store.Current();
     if (tokens == nullptr) {
         return Result<float>::Err(ErrorCode::InvalidData, "TryMetric: theme runtime store is empty",
                                   duct::ErrorSubsystem::Editor);
@@ -356,18 +356,18 @@ auto TryMetric(const UiThemeRuntimeStore& store, UiMetricRole role) -> Result<fl
     return Result<float>::Ok(tokens->metrics[static_cast<std::size_t>(role)]);
 }
 
-auto TryFont(const UiThemeRuntimeStore& store, UiFontRole role) -> Result<UiFontBinding> {
+auto TryFont(const RuntimeStore& store, FontRole role) -> Result<FontBinding> {
     if (!IsValidFontRole(role)) {
-        return Result<UiFontBinding>::Err(ErrorCode::InvalidData, "TryFont: invalid UiFontRole",
+        return Result<FontBinding>::Err(ErrorCode::InvalidData, "TryFont: invalid UiFontRole",
                                           duct::ErrorSubsystem::Editor);
     }
-    const UiThemeRuntimeTokens* tokens = store.Current();
+    const RuntimeTokens* tokens = store.Current();
     if (tokens == nullptr) {
-        return Result<UiFontBinding>::Err(ErrorCode::InvalidData,
+        return Result<FontBinding>::Err(ErrorCode::InvalidData,
                                           "TryFont: theme runtime store is empty",
                                           duct::ErrorSubsystem::Editor);
     }
-    return Result<UiFontBinding>::Ok(tokens->fonts[static_cast<std::size_t>(role)]);
+    return Result<FontBinding>::Ok(tokens->fonts[static_cast<std::size_t>(role)]);
 }
 
 } // namespace duct::ui_theme

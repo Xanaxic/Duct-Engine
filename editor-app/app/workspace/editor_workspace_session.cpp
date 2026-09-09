@@ -45,7 +45,7 @@ template <typename Value> [[nodiscard]] auto SessionError(std::string message) -
     return std::isfinite(point.x) && std::isfinite(point.y);
 }
 
-[[nodiscard]] auto FindNodeGeometryRect(const WorkspaceGeometry& geometry,
+[[nodiscard]] auto FindNodeRect(const WorkspaceGeometry& geometry,
                                         WorkspaceNodeId nodeId)
     -> Result<WorkspaceLogicalRect> {
     const auto found =
@@ -109,7 +109,7 @@ template <typename Value> [[nodiscard]] auto SessionError(std::string message) -
     return found == layout.nodes.Nodes().end() ? nullptr : &*found;
 }
 
-[[nodiscard]] auto FindParentSplitNode(const WorkspaceLayout& layout,
+[[nodiscard]] auto FindParentSplit(const WorkspaceLayout& layout,
                                        WorkspaceNodeId child)
     -> std::optional<WorkspaceNodeId> {
     for (const auto& node : layout.nodes.Nodes()) {
@@ -121,20 +121,20 @@ template <typename Value> [[nodiscard]] auto SessionError(std::string message) -
     return std::nullopt;
 }
 
-struct WorkspaceSideColumn {
+struct SideColumn {
     SceneDockEdge edge = SceneDockEdge::Left;
     WorkspaceNodeId root;
     std::optional<WorkspaceNodeId> localSplit;
 };
 
 [[nodiscard]] auto CollectLocalSideColumns(const WorkspaceAcceptedState& state)
-    -> Result<std::vector<WorkspaceSideColumn>> {
-    std::vector<WorkspaceSideColumn> columns;
+    -> Result<std::vector<SideColumn>> {
+    std::vector<SideColumn> columns;
     auto viewportBranch = state.anchors.viewportLeaf;
     while (viewportBranch != state.anchors.mainWorkAreaRoot) {
-        const auto parentId = FindParentSplitNode(state.layout, viewportBranch);
+        const auto parentId = FindParentSplit(state.layout, viewportBranch);
         if (!parentId.has_value()) {
-            return SessionError<std::vector<WorkspaceSideColumn>>(
+            return SessionError<std::vector<SideColumn>>(
                 "Main Work Area lost the Viewport ancestor chain");
         }
         const auto* parentNode = FindNode(state.layout, *parentId);
@@ -142,12 +142,12 @@ struct WorkspaceSideColumn {
                                 ? nullptr
                                 : std::get_if<WorkspaceBinarySplit>(&parentNode->content);
         if (split == nullptr) {
-            return SessionError<std::vector<WorkspaceSideColumn>>(
+            return SessionError<std::vector<SideColumn>>(
                 "Main Work Area Viewport ancestor is not a split");
         }
         const bool viewportIsFirst = split->first == viewportBranch;
         if (!viewportIsFirst && split->second != viewportBranch) {
-            return SessionError<std::vector<WorkspaceSideColumn>>(
+            return SessionError<std::vector<SideColumn>>(
                 "Main Work Area split lost its Viewport branch");
         }
         if (split->axis == WorkspaceSplitAxis::LeftRight) {
@@ -159,19 +159,19 @@ struct WorkspaceSideColumn {
         }
         viewportBranch = *parentId;
     }
-    return Result<std::vector<WorkspaceSideColumn>>::Ok(std::move(columns));
+    return Result<std::vector<SideColumn>>::Ok(std::move(columns));
 }
 
 [[nodiscard]] auto FindLocalSideBoundary(const WorkspaceAcceptedState& state,
                                          WorkspaceNodeId splitNode)
-    -> Result<std::optional<WorkspaceSideColumn>> {
+    -> Result<std::optional<SideColumn>> {
     DUCT_TRY_ASSIGN(const auto columns, CollectLocalSideColumns(state));
     const auto found = std::ranges::find_if(
         columns, [&](const auto& column) { return column.localSplit == splitNode; });
     if (found == columns.end()) {
-        return Result<std::optional<WorkspaceSideColumn>>::Ok(std::nullopt);
+        return Result<std::optional<SideColumn>>::Ok(std::nullopt);
     }
-    return Result<std::optional<WorkspaceSideColumn>>::Ok(*found);
+    return Result<std::optional<SideColumn>>::Ok(*found);
 }
 
 [[nodiscard]] auto SetSideRememberedWidth(SceneWorkspaceAnchors& anchors, SceneDockEdge edge,
@@ -437,7 +437,7 @@ struct DockTargetSelection {
 [[nodiscard]] auto SetLocalSideWidth(WorkspaceAcceptedState& candidate,
                                      const FrozenPaneRegistry& paneRegistry,
                                      const WorkspaceGeometry& referenceGeometry,
-                                     const WorkspaceSideColumn& column, float desiredWidth)
+                                     const SideColumn& column, float desiredWidth)
     -> Result<float> {
     if (!column.localSplit.has_value() || !std::isfinite(desiredWidth) || desiredWidth <= 0.0F) {
         return SessionError<float>("Local Side resize requires a finite positive width");
@@ -456,7 +456,7 @@ struct DockTargetSelection {
         return SessionError<float>("Local Side resize lost its Side column");
     }
     const auto sibling = columnIsFirst ? split->second : split->first;
-    DUCT_TRY_ASSIGN(const auto splitRect, FindNodeGeometryRect(geometry, *column.localSplit));
+    DUCT_TRY_ASSIGN(const auto splitRect, FindNodeRect(geometry, *column.localSplit));
     DUCT_TRY_ASSIGN(const auto columnContract, FindNodeContract(geometry, column.root));
     DUCT_TRY_ASSIGN(const auto siblingContract, FindNodeContract(geometry, sibling));
     const float available = splitRect.width - geometry.splitterThickness;
@@ -1980,7 +1980,7 @@ auto WorkspaceSession::MoveResize(const MoveWorkspaceResizeIntent& intent)
                                         }));
             DUCT_TRY(SetWorkspaceSplitRatio(candidate.layout, tree->splitNode, ratio));
         } else {
-            DUCT_TRY_ASSIGN(const auto localRect, FindNodeGeometryRect(geometry, localSide->root));
+            DUCT_TRY_ASSIGN(const auto localRect, FindNodeRect(geometry, localSide->root));
             DUCT_TRY_ASSIGN(const float sideDelta, SideDelta(localSide->edge, deltaX));
             const bool hasOuter = localSide->edge == SceneDockEdge::Left
                                       ? gesture->baseAccepted.anchors.leftSideRoot.has_value()
@@ -2473,7 +2473,7 @@ auto WorkspaceSession::DetachPaneTab(const PaneTabGesture& gesture,
     }
 
     DUCT_TRY_ASSIGN(const auto sourceRect,
-                    FindNodeGeometryRect(geometry, gesture.feedback.sourcePaneGroup));
+                    FindNodeRect(geometry, gesture.feedback.sourcePaneGroup));
     DUCT_TRY_ASSIGN(const auto sourceContract,
                     FindNodeContract(geometry, gesture.feedback.sourcePaneGroup));
     DUCT_TRY_ASSIGN(auto windowId, AllocateFloatingWindowId());
@@ -2869,7 +2869,7 @@ auto WorkspaceSession::DetachPaneGroup(const PaneGroupDragGesture& gesture,
         return Result<void>::Ok();
     }
     DUCT_TRY_ASSIGN(const auto sourceRect,
-                    FindNodeGeometryRect(geometry, gesture.feedback.sourcePaneGroup));
+                    FindNodeRect(geometry, gesture.feedback.sourcePaneGroup));
     DUCT_TRY_ASSIGN(const auto sourceContract,
                     FindNodeContract(geometry, gesture.feedback.sourcePaneGroup));
     DUCT_TRY_ASSIGN(auto windowId, AllocateFloatingWindowId());

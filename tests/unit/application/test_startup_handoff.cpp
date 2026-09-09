@@ -7,16 +7,16 @@ namespace {
 using duct::app::ApplicationInitialFramePolicy;
 using duct::app::FramebufferExtent;
 using duct::app::FrameNotPresentedReason;
-using duct::app::RenderFrameOutcome;
-using duct::app::RenderFrameNoDevice;
-using duct::app::RenderFrameNotPresented;
-using duct::app::RenderFramePresented;
+using duct::app::FrameOutcome;
+using duct::app::FrameNoDevice;
+using duct::app::FrameNotPresented;
+using duct::app::FramePresented;
 using duct::app::StartupHandoffAction;
 using duct::app::StartupHandoffStateMachine;
 using duct::app::StartupReadinessPhase;
 
-[[nodiscard]] auto Presented(std::uint32_t width, std::uint32_t height) -> RenderFrameOutcome {
-    return RenderFramePresented{
+[[nodiscard]] auto Presented(std::uint32_t width, std::uint32_t height) -> FrameOutcome {
+    return FramePresented{
         .presentedExtent = FramebufferExtent{.width = width, .height = height},
     };
 }
@@ -26,7 +26,7 @@ TEST(StartupHandoff, ImmediateRequiresCurrentPresentedExtentWithoutPendingResize
     const FramebufferExtent framebuffer{.width = 1280, .height = 720};
 
     auto unavailable = state.ObserveFrame(
-        RenderFrameNotPresented{
+        FrameNotPresented{
             .reason = FrameNotPresentedReason::PresentationUnavailableBeforeSubmission,
         },
         framebuffer, false, true, 1);
@@ -117,7 +117,7 @@ TEST(StartupHandoff, RejectsInvalidShowConfirmationAndMissingRenderDevice) {
         ApplicationInitialFramePolicy::ShowAfterFirstPresentedFrame);
     EXPECT_TRUE(deferred.ConfirmShowAccepted(0).IsErr());
     EXPECT_TRUE(deferred
-                    .ObserveFrame(RenderFrameNoDevice{},
+                    .ObserveFrame(FrameNoDevice{},
                                   FramebufferExtent{.width = 1280, .height = 720}, false, false, 1)
                     .IsErr());
 }

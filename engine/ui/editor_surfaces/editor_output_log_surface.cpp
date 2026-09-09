@@ -102,7 +102,7 @@ struct DrawContext {
     dgui::Canvas& canvas;
     const dgui::Context& dguiContext;
     const OutputLogDesc& desc;
-    ui_runtime::UiLayoutScale scale;
+    ui_runtime::LayoutScale scale;
     OutputLogResult result;
 };
 
@@ -150,16 +150,16 @@ constexpr std::array kSeverityControls{
     return context.canvas.AddLine({.x = x0, .y = aligned}, {.x = x1, .y = aligned}, color,
                                   Scaled(context, thickness));
 }
-[[nodiscard]] auto Text(DrawContext& context, const ui_theme::UiFontBinding& font,
+[[nodiscard]] auto Text(DrawContext& context, const ui_theme::FontBinding& font,
                         dgui::Vec2 position, std::string_view value, dgui::Color color,
                         float size) -> Result<void> {
     return context.canvas.AddText(font, Scaled(context, size), position, color, value);
 }
-[[nodiscard]] auto Measure(DrawContext& context, const ui_theme::UiFontBinding& font,
+[[nodiscard]] auto Measure(DrawContext& context, const ui_theme::FontBinding& font,
                            std::string_view value, float size) -> Result<dgui::Vec2> {
     return context.canvas.MeasureText(font, Scaled(context, size), value);
 }
-[[nodiscard]] auto TextVerticalCenter(DrawContext& context, const ui_theme::UiFontBinding& font,
+[[nodiscard]] auto TextVerticalCenter(DrawContext& context, const ui_theme::FontBinding& font,
                                       const Rect& rect, std::string_view value,
                                       dgui::Color color, float leftInset, float size = 11.0F)
     -> Result<void> {
@@ -227,7 +227,7 @@ constexpr std::array kSeverityControls{
                                         .kind = editor_widgets::ButtonKind::ConsoleToolbar,
                                         .semantics = semantics,
                                         .label = label,
-                                        .fontRole = ui_theme::UiFontRole::Body,
+                                        .fontRole = ui_theme::FontRole::Body,
                                         .marker = semantic,
                                         .selected = active,
                                         .disabled = !context.desc.interactionEnabled,
@@ -244,7 +244,7 @@ constexpr std::array kSeverityControls{
                                      .kind = editor_widgets::SearchFieldKind::WorkTray,
                                      .placeholder = "Search logs...",
                                      .value = &search,
-                                     .font = ui_theme::UiFontRole::Body,
+                                     .font = ui_theme::FontRole::Body,
                                      .scale = context.scale}));
     if (context.desc.interactionEnabled && field.input.edited &&
         search != context.desc.model.search) {
@@ -258,7 +258,7 @@ constexpr std::array kSeverityControls{
            action == OutputLogEntryAction::OpenSource ||
            action == OutputLogEntryAction::LocateAsset;
 }
-[[nodiscard]] auto IsValidFont(const ui_theme::UiFontBinding& font) noexcept -> bool {
+[[nodiscard]] auto IsValidFont(const ui_theme::FontBinding& font) noexcept -> bool {
     return font.handle.IsValid() && std::isfinite(font.sizePx) && font.sizePx > 0.0F;
 }
 
@@ -424,7 +424,7 @@ auto DrawOutputLog(dgui::Canvas& canvas, const dgui::Context& dguiContext,
                                     .rect = ToDguiRect(channel),
                                     .options = channelOptions,
                                     .selectedOption = {.value = desc.model.activeChannelId},
-                                    .fontRole = ui_theme::UiFontRole::Body,
+                                    .fontRole = ui_theme::FontRole::Body,
                                     .disabled = !desc.interactionEnabled}));
     if (channelSelection.committedOption.has_value()) {
         context.result.intents.emplace_back(SetOutputLogChannelIntent{

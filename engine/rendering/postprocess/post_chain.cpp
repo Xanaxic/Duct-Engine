@@ -45,13 +45,13 @@ namespace {
     return DestroyTonemapPassResources(*gpuRuntime, resources, token.Unwrap());
 }
 
-[[nodiscard]] auto DisplayDomainForOutput(const render::RenderColorGraphBinding& displayColor)
+[[nodiscard]] auto DisplayDomainForOutput(const render::ColorGraphBinding& displayColor)
     -> Result<void> {
     switch (displayColor.colorDomain) {
-    case render::RenderColorDomain::DisplayAcesUnorm:
-    case render::RenderColorDomain::DisplaySwapchainSrgb:
+    case render::ColorDomain::DisplayAcesUnorm:
+    case render::ColorDomain::DisplaySwapchainSrgb:
         return Result<void>::Ok();
-    case render::RenderColorDomain::SceneLinearHdr:
+    case render::ColorDomain::SceneLinearHdr:
         break;
     }
     return Result<void>::Err(ErrorCode::InvalidData,
@@ -172,62 +172,62 @@ auto PostChain::BindSceneColor(rhi::TextureHandle physicalizedSceneColor) -> Res
 }
 
 auto PostChain::Build(frame_graph::FrameGraph& frameGraph,
-                      const render::RenderColorGraphBinding& sceneColor,
-                      const render::RenderColorGraphBinding& displayColor)
-    -> Result<PostProcessImage> {
+                      const render::ColorGraphBinding& sceneColor,
+                      const render::ColorGraphBinding& displayColor)
+    -> Result<Image> {
     auto scene = render::RequireColorBinding(sceneColor, sceneColor.texture.identity,
-                                             render::RenderColorDomain::SceneLinearHdr,
+                                             render::ColorDomain::SceneLinearHdr,
                                              "PostChain SceneColor");
     if (scene.IsErr()) {
-        return Result<PostProcessImage>::Err(std::move(scene).TakeError());
+        return Result<Image>::Err(std::move(scene).TakeError());
     }
     auto displayIdentity =
         render::RequireColorBinding(displayColor, sceneColor.texture.identity,
                                     displayColor.colorDomain, "PostChain display color");
     if (displayIdentity.IsErr()) {
-        return Result<PostProcessImage>::Err(std::move(displayIdentity).TakeError());
+        return Result<Image>::Err(std::move(displayIdentity).TakeError());
     }
     auto displayDomain = DisplayDomainForOutput(displayColor);
     if (displayDomain.IsErr()) {
-        return Result<PostProcessImage>::Err(std::move(displayDomain).TakeError());
+        return Result<Image>::Err(std::move(displayDomain).TakeError());
     }
     auto sceneGraph = render::ValidateGraphTextureMatchesBinding(
         frameGraph.GetBuilder(), sceneColor.texture, "PostChain SceneColor");
     if (sceneGraph.IsErr()) {
-        return Result<PostProcessImage>::Err(std::move(sceneGraph).TakeError());
+        return Result<Image>::Err(std::move(sceneGraph).TakeError());
     }
     auto displayGraph = render::ValidateGraphTextureMatchesBinding(
         frameGraph.GetBuilder(), displayColor.texture, "PostChain display color");
     if (displayGraph.IsErr()) {
-        return Result<PostProcessImage>::Err(std::move(displayGraph).TakeError());
+        return Result<Image>::Err(std::move(displayGraph).TakeError());
     }
     if (sceneColor.texture.extent.width != displayColor.texture.extent.width ||
         sceneColor.texture.extent.height != displayColor.texture.extent.height) {
-        return Result<PostProcessImage>::Err(
+        return Result<Image>::Err(
             ErrorCode::InvalidData, "PostChain SceneColor and display target extents must match",
             duct::ErrorSubsystem::Rendering);
     }
     if (!HasPreparedTonemap() || tonemapResources_.outputFormat != displayColor.texture.format) {
-        return Result<PostProcessImage>::Err(
+        return Result<Image>::Err(
             ErrorCode::InvalidState,
             "PostChain cannot build without prepared tonemap shaders for the display format",
             duct::ErrorSubsystem::Rendering);
     }
 
     TonemapPassDesc tonemapDesc;
-    tonemapDesc.hdrInput = PostProcessImage{
+    tonemapDesc.hdrInput = Image{
         .resource = sceneColor.texture.resource,
         .width = sceneColor.texture.extent.width,
         .height = sceneColor.texture.extent.height,
         .format = sceneColor.texture.format,
     };
-    tonemapDesc.ldrOutput = PostProcessImage{
+    tonemapDesc.ldrOutput = Image{
         .resource = displayColor.texture.resource,
         .width = displayColor.texture.extent.width,
         .height = displayColor.texture.extent.height,
         .format = displayColor.texture.format,
     };
-    if (displayColor.colorDomain == render::RenderColorDomain::DisplayAcesUnorm) {
+    if (displayColor.colorDomain == render::ColorDomain::DisplayAcesUnorm) {
         const auto* declared =
             frameGraph.GetBuilder().FindResourceDeclarationFor(displayColor.texture.resource);
         if (declared != nullptr) {

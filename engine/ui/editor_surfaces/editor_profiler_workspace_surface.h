@@ -98,9 +98,9 @@ struct ProfilerWorkspaceLayout {
 };
 
 struct ProfilerWorkspaceFonts {
-    ui_theme::UiFontBinding panelTitle{};
-    ui_theme::UiFontBinding body{};
-    ui_theme::UiFontBinding annotation{};
+    ui_theme::FontBinding panelTitle{};
+    ui_theme::FontBinding body{};
+    ui_theme::FontBinding annotation{};
 };
 
 struct ProfilerWorkspaceStyle {
@@ -137,7 +137,7 @@ struct ProfilerWorkspaceDesc {
     ProfilerWorkspaceFonts fonts{};
     ProfilerWorkspaceStyle style{};
     SurfaceAvailability availability{};
-    ui_runtime::UiLayoutScale uiScale;
+    ui_runtime::LayoutScale uiScale;
     bool interactionEnabled = true;
 };
 
@@ -154,7 +154,7 @@ struct ProfilerPaneSurfaceDesc {
     ProfilerWorkspaceStyle style{};
     SurfaceAvailability availability{};
     ProfilerPaneSurfaceMetrics metrics{};
-    ui_runtime::UiLayoutScale uiScale;
+    ui_runtime::LayoutScale uiScale;
     bool interactionEnabled = true;
 };
 

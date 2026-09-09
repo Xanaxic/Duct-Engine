@@ -4,11 +4,11 @@
 
 namespace duct::rhi {
 
-[[nodiscard]] auto CreateD3D12Device(const RHIConfig& config, const AdapterInfo& adapter,
+[[nodiscard]] auto CreateD3D12Device(const Config& config, const AdapterInfo& adapter,
                                      const platform::Window& window)
-    -> Result<RHIDeviceCreateResult>;
+    -> Result<DeviceCreateResult>;
 
-[[nodiscard]] auto EnumerateD3D12Adapters(const RHIConfig& config)
+[[nodiscard]] auto EnumerateD3D12Adapters(const Config& config)
     -> Result<std::vector<AdapterInfo>>;
 
 [[nodiscard]] auto D3D12AdapterSupportsPresentation(const AdapterInfo& adapter,

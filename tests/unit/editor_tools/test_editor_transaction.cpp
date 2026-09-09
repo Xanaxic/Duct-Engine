@@ -21,7 +21,7 @@
 
 #include <gtest/gtest.h>
 
-// SceneSerializer requires a TypeRegistry via ReflectionContext.
+// Serializer requires a TypeRegistry via ReflectionContext.
 #include "engine/scene/scene_serializer.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
 
@@ -44,7 +44,7 @@ class TransactionFixture : public ::testing::Test {
         auto reflResult = ReflectionContext::Create();
         ASSERT_TRUE(reflResult.IsOk()) << reflResult.GetError().Message();
         reflection_ = std::make_unique<ReflectionContext>(std::move(reflResult).Unwrap());
-        serializer_ = std::make_unique<scene::SceneSerializer>(reflection_->Types());
+        serializer_ = std::make_unique<scene::Serializer>(reflection_->Types());
 
         // Create a SceneDocument (owns the command stack via a borrowed ref).
         auto docResult = SceneDocument::Create("Scenes/Test.ductscene", {}, *sceneWorld_,
@@ -81,7 +81,7 @@ class TransactionFixture : public ::testing::Test {
     std::unique_ptr<ecs::World> world_;
     std::unique_ptr<scene::SceneWorld> sceneWorld_;
     std::unique_ptr<ReflectionContext> reflection_;
-    std::unique_ptr<scene::SceneSerializer> serializer_;
+    std::unique_ptr<scene::Serializer> serializer_;
     ::duct::editor_framework::CommandStack commandStack_{};
     std::unique_ptr<IDocument> document_;
     ecs::EntityHandle entity_{};

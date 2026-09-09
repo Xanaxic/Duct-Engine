@@ -30,7 +30,7 @@ using duct::app::EngineContext;
 using duct::app::IFrameLifecyclePath;
 using duct::app::IFramePhysicalizationPath;
 using duct::app::IRenderPath;
-using duct::app::RenderFrameResourceContext;
+using duct::app::FrameResourceContext;
 using duct::app::RenderPathRuntimeContract;
 using duct::app::RenderPathShutdownContext;
 using duct::render::FrameBackPressurePolicy;
@@ -38,39 +38,39 @@ using duct::render::FramesInFlightConfig;
 using duct::render::FrameToken;
 using duct::render::OwnerThreadAccessPolicy;
 using duct::render::OwnerThreadToken;
-using duct::render::RenderExtent2D;
-using duct::render::RenderFrameAbortReason;
-using duct::render::RenderFrameBeginDesc;
-using duct::render::RenderFrameKind;
-using duct::render::RenderFrameLifecycle;
-using duct::render::RenderFrameLifecycleDesc;
-using duct::render::RenderFrameSerial;
-using duct::render::RenderOutputDesc;
-using duct::render::RenderOutputId;
-using duct::render::RenderOutputKind;
-using duct::render::RenderOutputSetDesc;
-using duct::render::RenderSurfaceId;
-using duct::render::RenderViewportExtentPolicy;
+using duct::render::Extent2D;
+using duct::render::FrameAbortReason;
+using duct::render::FrameBeginDesc;
+using duct::render::FrameKind;
+using duct::render::FrameLifecycle;
+using duct::render::FrameLifecycleDesc;
+using duct::render::FrameSerial;
+using duct::render::OutputDesc;
+using duct::render::OutputId;
+using duct::render::OutputKind;
+using duct::render::OutputSetDesc;
+using duct::render::SurfaceId;
+using duct::render::ViewportExtentPolicy;
 using duct::tests::rendering::MockDevice;
 
 constexpr OwnerThreadToken kOwner{1};
 
-[[nodiscard]] auto MakeOutputSet() -> RenderOutputSetDesc {
-    RenderOutputSetDesc outputSet;
-    outputSet.outputs.push_back(RenderOutputDesc{
-        .outputId = RenderOutputId{"test.swapchain"},
-        .surfaceId = RenderSurfaceId{"test.surface"},
-        .kind = RenderOutputKind::Swapchain,
+[[nodiscard]] auto MakeOutputSet() -> OutputSetDesc {
+    OutputSetDesc outputSet;
+    outputSet.outputs.push_back(OutputDesc{
+        .outputId = OutputId{"test.swapchain"},
+        .surfaceId = SurfaceId{"test.surface"},
+        .kind = OutputKind::Swapchain,
         .format = duct::rhi::Format::B8G8R8A8_UNorm,
-        .extent = RenderExtent2D{.width = 1280, .height = 720},
-        .extentPolicy = RenderViewportExtentPolicy::SameFrameLayoutResolved,
+        .extent = Extent2D{.width = 1280, .height = 720},
+        .extentPolicy = ViewportExtentPolicy::SameFrameLayoutResolved,
     });
     return outputSet;
 }
 
 class TestRetirementWaiter final : public duct::render::IFrameRetirementWaiter {
   public:
-    auto WaitForFrameRetirement(RenderFrameSerial serial) -> Result<void> override {
+    auto WaitForFrameRetirement(FrameSerial serial) -> Result<void> override {
         ++waitCount_;
         lastWaitedSerial_ = serial;
         if (!completedSerial_.has_value() || completedSerial_->value != serial.value) {
@@ -81,16 +81,16 @@ class TestRetirementWaiter final : public duct::render::IFrameRetirementWaiter {
         return Result<void>::Ok();
     }
 
-    void CompleteGpuFrame(RenderFrameSerial serial) { completedSerial_ = serial; }
+    void CompleteGpuFrame(FrameSerial serial) { completedSerial_ = serial; }
 
     [[nodiscard]] auto WaitCount() const noexcept -> std::uint32_t { return waitCount_; }
-    [[nodiscard]] auto LastWaitedSerial() const noexcept -> RenderFrameSerial {
+    [[nodiscard]] auto LastWaitedSerial() const noexcept -> FrameSerial {
         return lastWaitedSerial_;
     }
 
   private:
-    std::optional<RenderFrameSerial> completedSerial_;
-    RenderFrameSerial lastWaitedSerial_{};
+    std::optional<FrameSerial> completedSerial_;
+    FrameSerial lastWaitedSerial_{};
     std::uint32_t waitCount_ = 0;
 };
 
@@ -117,7 +117,7 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
   public:
     explicit TestSceneRuntimeLifecyclePath(TestRenderPathFailureConfig cleanupFailures = {})
         : cleanupFailures_(cleanupFailures) {
-        auto created = RenderFrameLifecycle::Create(RenderFrameLifecycleDesc{
+        auto created = FrameLifecycle::Create(FrameLifecycleDesc{
             .framesInFlight = FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
             .backPressurePolicy = FrameBackPressurePolicy::WaitForRetirement,
             .ownerThreadPolicy = OwnerThreadAccessPolicy::SingleOwnerThread,
@@ -190,9 +190,9 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
 
     void Shutdown(RenderPathShutdownContext) override {}
 
-    auto BeginRenderFrame(EngineContext&) -> Result<void> override {
-        auto token = lifecycle_->BeginFrame(RenderFrameBeginDesc{
-            .kind = RenderFrameKind::Scene,
+    auto BeginFrame(EngineContext&) -> Result<void> override {
+        auto token = lifecycle_->BeginFrame(FrameBeginDesc{
+            .kind = FrameKind::Scene,
             .ownerToken = kOwner,
             .outputSet = MakeOutputSet(),
         });
@@ -208,7 +208,7 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
         return Result<void>::Ok();
     }
 
-    auto BindFrameResourceContext(RenderFrameResourceContext context) -> Result<void> override {
+    auto BindFrameResourceContext(FrameResourceContext context) -> Result<void> override {
         auto valid =
             duct::app::ValidateFrameResourceBinding(duct::app::FrameResourceBindingDesc{
                 .ownerName = "TestManagedLifecyclePath",
@@ -231,7 +231,7 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
         return lifecycle_->BeginGraphBuild(*activeToken_);
     }
 
-    auto AbortRenderFrame(RenderFrameAbortReason reason) -> Result<void> override {
+    auto AbortFrame(FrameAbortReason reason) -> Result<void> override {
         auto aborted = lifecycle_->Abort(*activeToken_, reason);
         activeToken_.reset();
         activeFrameResource_.reset();
@@ -253,7 +253,7 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
         return Result<void>::Ok();
     }
 
-    auto AbortPreparedFrame(RenderFrameAbortReason reason)
+    auto AbortPreparedFrame(FrameAbortReason reason)
         -> Result<void> override {
         (void)reason;
         std::vector<duct::Error> cleanupFailures;
@@ -268,7 +268,7 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
             cleanupFailures.emplace_back(ErrorCode::BackendFailure, "test runtime EndFrame failed",
                                          duct::ErrorSubsystem::Application);
         }
-        auto cleanup = duct::app::detail::CompletePreparedRenderFrameAbort(
+        auto cleanup = duct::app::detail::CompletePreparedFrameAbort(
             *lifecycle_, activeSerial_, std::move(cleanupFailures), "test render path");
         activeToken_.reset();
         activeFrameResource_.reset();
@@ -282,7 +282,7 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
         return notify;
     }
 
-    auto PrepareRenderFrameSubmission() -> Result<void> override {
+    auto PrepareFrameSubmission() -> Result<void> override {
         if (cleanupFailures_.failPrepareSubmission) {
             return Result<void>::Err(ErrorCode::BackendFailure,
                                      "test submission preparation failed",
@@ -291,7 +291,7 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
         return lifecycle_->PrepareSubmission(*activeToken_);
     }
 
-    auto PhysicalizeFrameGraph(duct::frame_graph::FrameGraph&, RenderFrameResourceContext,
+    auto PhysicalizeFrameGraph(duct::frame_graph::FrameGraph&, FrameResourceContext,
                                duct::rhi::GpuRetirementToken)
         -> Result<duct::frame_graph::Physicalization> override {
         if (cleanupFailures_.failPhysicalize) {
@@ -306,7 +306,7 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
         return Result<duct::frame_graph::Physicalization>::Ok(std::move(physicalization));
     }
 
-    auto SubmitPhysicalizedFrame(RenderFrameResourceContext, duct::rhi::GpuRetirementToken)
+    auto SubmitPhysicalizedFrame(FrameResourceContext, duct::rhi::GpuRetirementToken)
         -> Result<void> override {
         ++physicalizedSubmitAttempts_;
         if (cleanupFailures_.failPhysicalizedSubmit) {
@@ -317,7 +317,7 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
         return Result<void>::Ok();
     }
 
-    auto AbortPhysicalizedFrame(RenderFrameResourceContext, duct::rhi::GpuRetirementToken)
+    auto AbortPhysicalizedFrame(FrameResourceContext, duct::rhi::GpuRetirementToken)
         -> Result<void> override {
         ++physicalizedAbortAttempts_;
         if (cleanupFailures_.failPhysicalizedAbort) {
@@ -328,7 +328,7 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
         return Result<void>::Ok();
     }
 
-    auto ConfirmRenderFrameGpuSubmission() -> Result<void> override {
+    auto ConfirmFrameGpuSubmission() -> Result<void> override {
         if (cleanupFailures_.failConfirmSubmission) {
             return Result<void>::Err(ErrorCode::BackendFailure,
                                      "test submission confirmation failed",
@@ -341,7 +341,7 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
         return confirmed;
     }
 
-    auto PresentRenderFrame() -> Result<void> override {
+    auto PresentFrame() -> Result<void> override {
         ++presentAttempts_;
         if (cleanupFailures_.failPresent) {
             return Result<void>::Err(ErrorCode::BackendFailure, "test lifecycle present failed",
@@ -350,7 +350,7 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
         return lifecycle_->Present();
     }
 
-    auto RetireRenderFrame() -> Result<void> override {
+    auto RetireFrame() -> Result<void> override {
         if (!activeFrameResource_.has_value()) {
             return Result<void>::Err(ErrorCode::InvalidData, "missing RHI frame resource",
                                      duct::ErrorSubsystem::Application);
@@ -364,7 +364,7 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
         return Result<void>::Ok();
     }
 
-    auto CurrentRenderFrameSlot() const -> Result<std::uint32_t> override {
+    auto CurrentFrameSlot() const -> Result<std::uint32_t> override {
         if (!activeToken_.has_value()) {
             return Result<std::uint32_t>::Err(ErrorCode::InvalidData, "missing active token",
                                               duct::ErrorSubsystem::Application);
@@ -377,13 +377,13 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
         return Result<std::uint32_t>::Ok(activeFrameResource_->frameSlot);
     }
 
-    void CompleteGpuFrame(RenderFrameSerial serial) { retirementWaiter_.CompleteGpuFrame(serial); }
+    void CompleteGpuFrame(FrameSerial serial) { retirementWaiter_.CompleteGpuFrame(serial); }
 
     [[nodiscard]] auto WaitCount() const noexcept -> std::uint32_t {
         return retirementWaiter_.WaitCount();
     }
 
-    [[nodiscard]] auto LifecycleState() const noexcept -> duct::render::RenderFrameLifecycleState {
+    [[nodiscard]] auto LifecycleState() const noexcept -> duct::render::FrameLifecycleState {
         return lifecycle_->State();
     }
 
@@ -391,7 +391,7 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
         return lifecycle_->InFlightCount();
     }
 
-    [[nodiscard]] auto MarkGpuFenceRetired(RenderFrameSerial serial) -> Result<void> {
+    [[nodiscard]] auto MarkGpuFenceRetired(FrameSerial serial) -> Result<void> {
         return lifecycle_->MarkGpuFenceRetired(serial);
     }
 
@@ -424,10 +424,10 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
     std::optional<duct::Error> recoverableFrameFailure_;
     bool recoverableTickFailureEmitted_ = false;
     TestRetirementWaiter retirementWaiter_;
-    std::optional<RenderFrameLifecycle> lifecycle_;
+    std::optional<FrameLifecycle> lifecycle_;
     std::optional<FrameToken> activeToken_;
-    std::optional<RenderFrameResourceContext> activeFrameResource_;
-    RenderFrameSerial activeSerial_{};
+    std::optional<FrameResourceContext> activeFrameResource_;
+    FrameSerial activeSerial_{};
     std::vector<bool> runtimeFrameEnds_;
     std::uint32_t uiDiscardAttempts_ = 0;
     std::uint32_t runtimeEndAttempts_ = 0;
@@ -570,20 +570,20 @@ TEST(ApplicationRenderPathLifecycle, AbortBeforeRhiFrameBindingRetiresTokenAndSl
     TestSceneRuntimeLifecyclePath path;
     EngineContext context{};
 
-    ASSERT_TRUE(path.BeginRenderFrame(context).IsOk());
-    ASSERT_TRUE(path.AbortRenderFrame(RenderFrameAbortReason::ValidationFailed).IsOk());
+    ASSERT_TRUE(path.BeginFrame(context).IsOk());
+    ASSERT_TRUE(path.AbortFrame(FrameAbortReason::ValidationFailed).IsOk());
 
-    ASSERT_TRUE(path.BeginRenderFrame(context).IsOk())
+    ASSERT_TRUE(path.BeginFrame(context).IsOk())
         << "CPU-only abort has no submitted GPU frame and may retire immediately";
-    ASSERT_TRUE(path.AbortRenderFrame(RenderFrameAbortReason::ValidationFailed).IsOk());
+    ASSERT_TRUE(path.AbortFrame(FrameAbortReason::ValidationFailed).IsOk());
 }
 
 TEST(ApplicationRenderPathLifecycle, AbortAfterRhiFrameBindingCancelsWithoutGpuRetirement) {
     TestSceneRuntimeLifecyclePath path;
     EngineContext context{};
 
-    ASSERT_TRUE(path.BeginRenderFrame(context).IsOk());
-    ASSERT_TRUE(path.BindFrameResourceContext(RenderFrameResourceContext{
+    ASSERT_TRUE(path.BeginFrame(context).IsOk());
+    ASSERT_TRUE(path.BindFrameResourceContext(FrameResourceContext{
                                                   .frameSlot = 0,
                                                   .framesInFlight = 2,
                                                   .frameSerial = 1,
@@ -591,14 +591,14 @@ TEST(ApplicationRenderPathLifecycle, AbortAfterRhiFrameBindingCancelsWithoutGpuR
                     .IsOk());
     ASSERT_TRUE(path.AcquireFrameOutputs(context).IsOk());
     ASSERT_TRUE(path.BeginFrameGraphBuild(context).IsOk());
-    ASSERT_TRUE(path.CurrentRenderFrameSlot().IsOk());
-    ASSERT_TRUE(path.AbortRenderFrame(RenderFrameAbortReason::ValidationFailed).IsOk());
-    EXPECT_TRUE(path.CurrentRenderFrameSlot().IsErr());
+    ASSERT_TRUE(path.CurrentFrameSlot().IsOk());
+    ASSERT_TRUE(path.AbortFrame(FrameAbortReason::ValidationFailed).IsOk());
+    EXPECT_TRUE(path.CurrentFrameSlot().IsErr());
 
-    ASSERT_TRUE(path.BeginRenderFrame(context).IsOk())
+    ASSERT_TRUE(path.BeginFrame(context).IsOk())
         << "Binding a frame slot does not imply that GPU work was submitted";
     EXPECT_EQ(path.WaitCount(), 0U);
-    ASSERT_TRUE(path.BindFrameResourceContext(RenderFrameResourceContext{
+    ASSERT_TRUE(path.BindFrameResourceContext(FrameResourceContext{
                                                   .frameSlot = 1,
                                                   .framesInFlight = 2,
                                                   .frameSerial = 2,
@@ -606,7 +606,7 @@ TEST(ApplicationRenderPathLifecycle, AbortAfterRhiFrameBindingCancelsWithoutGpuR
                     .IsOk());
     ASSERT_TRUE(path.AcquireFrameOutputs(context).IsOk());
     ASSERT_TRUE(path.BeginFrameGraphBuild(context).IsOk());
-    ASSERT_TRUE(path.AbortRenderFrame(RenderFrameAbortReason::ValidationFailed).IsOk());
+    ASSERT_TRUE(path.AbortFrame(FrameAbortReason::ValidationFailed).IsOk());
 }
 
 TEST(ApplicationRenderPathLifecycle, EarlyFailurePreservesRootWhenCleanupSucceeds) {
@@ -617,7 +617,7 @@ TEST(ApplicationRenderPathLifecycle, EarlyFailurePreservesRootWhenCleanupSucceed
     auto& path = *runtime.path;
     auto context = MakeProductContext(device);
 
-    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto rendered = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
 
     ASSERT_TRUE(rendered.IsErr());
@@ -625,7 +625,7 @@ TEST(ApplicationRenderPathLifecycle, EarlyFailurePreservesRootWhenCleanupSucceed
     EXPECT_TRUE(rendered.GetError().RelatedErrors().empty());
     EXPECT_EQ(device.GetAbortPresentationBatchCount(), 0U);
     EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
-    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
+    EXPECT_EQ(path.LifecycleState(), duct::render::FrameLifecycleState::Idle);
 }
 
 TEST(ApplicationRenderPathLifecycle,
@@ -637,25 +637,25 @@ TEST(ApplicationRenderPathLifecycle,
     auto& path = *runtime.path;
     auto context = MakeProductContext(device);
 
-    auto recovered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto recovered = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
 
     ASSERT_TRUE(recovered.IsOk()) << recovered.GetError().Message();
-    const auto* notPresented = std::get_if<duct::app::RenderFrameNotPresented>(&recovered.Unwrap());
+    const auto* notPresented = std::get_if<duct::app::FrameNotPresented>(&recovered.Unwrap());
     ASSERT_NE(notPresented, nullptr);
     EXPECT_EQ(notPresented->reason,
               duct::app::FrameNotPresentedReason::RecoverableRenderPathFailure);
     EXPECT_EQ(device.GetAbortPresentationBatchCount(), 0U);
     EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
     EXPECT_EQ(path.PhysicalizedAbortAttempts(), 0U);
-    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
+    EXPECT_EQ(path.LifecycleState(), duct::render::FrameLifecycleState::Idle);
 
-    auto next = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto next = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
     ASSERT_TRUE(next.IsOk()) << next.GetError().Message();
-    EXPECT_TRUE(std::holds_alternative<duct::app::RenderFramePresented>(next.Unwrap()));
+    EXPECT_TRUE(std::holds_alternative<duct::app::FramePresented>(next.Unwrap()));
     EXPECT_EQ(device.GetSubmitAndPresentCount(), 1U);
-    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
+    EXPECT_EQ(path.LifecycleState(), duct::render::FrameLifecycleState::Idle);
 }
 
 TEST(ApplicationRenderPathLifecycle, RecoverableFrameFailureStillExposesCleanupFailure) {
@@ -666,7 +666,7 @@ TEST(ApplicationRenderPathLifecycle, RecoverableFrameFailureStillExposesCleanupF
     });
     auto context = MakeProductContext(device);
 
-    auto recovered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto recovered = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
 
     ASSERT_TRUE(recovered.IsErr());
@@ -684,7 +684,7 @@ TEST(ApplicationRenderPathLifecycle, EarlyFailurePreservesSingleLifecycleCleanup
     });
     auto context = MakeProductContext(device);
 
-    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto rendered = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
 
     ASSERT_TRUE(rendered.IsErr());
@@ -709,7 +709,7 @@ TEST(ApplicationRenderPathLifecycle,
     auto& path = *runtime.path;
     auto context = MakeProductContext(device);
 
-    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto rendered = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
 
     ASSERT_TRUE(rendered.IsErr());
@@ -725,7 +725,7 @@ TEST(ApplicationRenderPathLifecycle,
     EXPECT_EQ(device.GetAbortPresentationBatchCount(), 1U);
     EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
     EXPECT_EQ(path.PhysicalizedAbortAttempts(), 1U);
-    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
+    EXPECT_EQ(path.LifecycleState(), duct::render::FrameLifecycleState::Idle);
 }
 
 TEST(ApplicationRenderPathLifecycle, ProductDriverNotSubmittedFailureCancelsPreparedFrame) {
@@ -738,7 +738,7 @@ TEST(ApplicationRenderPathLifecycle, ProductDriverNotSubmittedFailureCancelsPrep
     auto& path = *runtime.path;
     auto context = MakeProductContext(device);
 
-    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto rendered = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
 
     EXPECT_TRUE(rendered.IsErr());
@@ -746,11 +746,11 @@ TEST(ApplicationRenderPathLifecycle, ProductDriverNotSubmittedFailureCancelsPrep
         << "SubmitAndPresent consumes the active RHI frame even when no GPU work was submitted";
     EXPECT_EQ(device.GetSubmitAndPresentCount(), 1U);
     EXPECT_EQ(path.PhysicalizedAbortAttempts(), 1U);
-    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
+    EXPECT_EQ(path.LifecycleState(), duct::render::FrameLifecycleState::Idle);
     EXPECT_EQ(path.InFlightCount(), 0U);
     EXPECT_EQ(path.RuntimeFrameEnds(), (std::vector<bool>{false}));
-    EXPECT_TRUE(path.BeginRenderFrame(context).IsOk());
-    EXPECT_TRUE(path.AbortRenderFrame(RenderFrameAbortReason::ValidationFailed).IsOk());
+    EXPECT_TRUE(path.BeginFrame(context).IsOk());
+    EXPECT_TRUE(path.AbortFrame(FrameAbortReason::ValidationFailed).IsOk());
 }
 
 TEST(ApplicationRenderPathLifecycle, ManagedImportedContractRejectsTransientGraphBeforeExecution) {
@@ -761,7 +761,7 @@ TEST(ApplicationRenderPathLifecycle, ManagedImportedContractRejectsTransientGrap
     auto& path = *runtime.path;
     auto context = MakeProductContext(device);
 
-    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto rendered = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
 
     ASSERT_TRUE(rendered.IsErr());
@@ -769,7 +769,7 @@ TEST(ApplicationRenderPathLifecycle, ManagedImportedContractRejectsTransientGrap
               "Managed imported render path built a FrameGraph that requires physicalization");
     EXPECT_EQ(device.GetAbortPresentationBatchCount(), 1U);
     EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
-    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
+    EXPECT_EQ(path.LifecycleState(), duct::render::FrameLifecycleState::Idle);
 }
 
 TEST(ApplicationRenderPathLifecycle, RollbackTokenFailureAbortsLifecycleBeforeRhiFrame) {
@@ -779,14 +779,14 @@ TEST(ApplicationRenderPathLifecycle, RollbackTokenFailureAbortsLifecycleBeforeRh
     auto& path = *runtime.path;
     auto context = MakeProductContext(device);
 
-    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto rendered = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
 
     ASSERT_TRUE(rendered.IsErr());
     EXPECT_EQ(rendered.GetError().Message(), "mock completed token creation failed");
     EXPECT_EQ(device.GetAbortPresentationBatchCount(), 0U);
     EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
-    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
+    EXPECT_EQ(path.LifecycleState(), duct::render::FrameLifecycleState::Idle);
 }
 
 TEST(ApplicationRenderPathLifecycle, RhiBeginFailureDoesNotAbortFrameThatNeverBegan) {
@@ -796,14 +796,14 @@ TEST(ApplicationRenderPathLifecycle, RhiBeginFailureDoesNotAbortFrameThatNeverBe
     auto& path = *runtime.path;
     auto context = MakeProductContext(device);
 
-    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto rendered = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
 
     ASSERT_TRUE(rendered.IsErr());
     EXPECT_EQ(rendered.GetError().Message(), "mock begin presentation batch failed");
     EXPECT_EQ(device.GetAbortPresentationBatchCount(), 0U);
     EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
-    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
+    EXPECT_EQ(path.LifecycleState(), duct::render::FrameLifecycleState::Idle);
 }
 
 TEST(ApplicationRenderPathLifecycle,
@@ -814,18 +814,18 @@ TEST(ApplicationRenderPathLifecycle,
     auto& path = *runtime.path;
     auto context = MakeProductContext(device);
 
-    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto rendered = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
 
     ASSERT_TRUE(rendered.IsOk());
-    const auto* completion = std::get_if<duct::app::RenderFrameNotPresented>(&rendered.Unwrap());
+    const auto* completion = std::get_if<duct::app::FrameNotPresented>(&rendered.Unwrap());
     ASSERT_NE(completion, nullptr);
     EXPECT_EQ(completion->reason,
               duct::app::FrameNotPresentedReason::PresentationUnavailableBeforeSubmission);
     EXPECT_EQ(device.GetAbortPresentationBatchCount(), 0U)
         << "an inactive batch has no live RHI frame to abort";
     EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
-    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
+    EXPECT_EQ(path.LifecycleState(), duct::render::FrameLifecycleState::Idle);
     EXPECT_EQ(path.InFlightCount(), 0U);
     EXPECT_TRUE(path.RuntimeFrameEnds().empty())
         << "the unavailable target is detected before runtime/UI frame acquisition";
@@ -839,19 +839,19 @@ TEST(ApplicationRenderPathLifecycle,
     auto& path = *runtime.path;
     auto context = MakeProductContext(device);
 
-    auto inactive = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto inactive = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
     ASSERT_TRUE(inactive.IsOk()) << inactive.GetError().Message();
-    ASSERT_TRUE(std::holds_alternative<duct::app::RenderFrameNotPresented>(inactive.Unwrap()));
+    ASSERT_TRUE(std::holds_alternative<duct::app::FrameNotPresented>(inactive.Unwrap()));
 
     device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
-    auto restored = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto restored = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
 
     ASSERT_TRUE(restored.IsOk()) << restored.GetError().Message();
-    EXPECT_TRUE(std::holds_alternative<duct::app::RenderFramePresented>(restored.Unwrap()));
+    EXPECT_TRUE(std::holds_alternative<duct::app::FramePresented>(restored.Unwrap()));
     EXPECT_EQ(device.GetSubmitAndPresentCount(), 1U);
-    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
+    EXPECT_EQ(path.LifecycleState(), duct::render::FrameLifecycleState::Idle);
 }
 
 TEST(ApplicationRenderPathLifecycle, InvalidBatchFrameContextAbortsActiveRhiAndLifecycleFrames) {
@@ -861,13 +861,13 @@ TEST(ApplicationRenderPathLifecycle, InvalidBatchFrameContextAbortsActiveRhiAndL
     auto& path = *runtime.path;
     auto context = MakeProductContext(device);
 
-    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto rendered = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
 
     ASSERT_TRUE(rendered.IsErr());
     EXPECT_EQ(device.GetAbortPresentationBatchCount(), 1U);
     EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
-    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
+    EXPECT_EQ(path.LifecycleState(), duct::render::FrameLifecycleState::Idle);
 }
 
 TEST(ApplicationRenderPathLifecycle, CommandListCreationFailureUsesSingleEarlyAbort) {
@@ -877,13 +877,13 @@ TEST(ApplicationRenderPathLifecycle, CommandListCreationFailureUsesSingleEarlyAb
     auto& path = *runtime.path;
     auto context = MakeProductContext(device);
 
-    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto rendered = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
 
     ASSERT_TRUE(rendered.IsErr());
     EXPECT_EQ(device.GetAbortPresentationBatchCount(), 1U);
     EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
-    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
+    EXPECT_EQ(path.LifecycleState(), duct::render::FrameLifecycleState::Idle);
 }
 
 TEST(ApplicationRenderPathLifecycle, PhysicalizeFailureDoesNotAbortPhysicalizedResources) {
@@ -894,7 +894,7 @@ TEST(ApplicationRenderPathLifecycle, PhysicalizeFailureDoesNotAbortPhysicalizedR
     auto& path = *runtime.path;
     auto context = MakeProductContext(device);
 
-    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto rendered = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
 
     ASSERT_TRUE(rendered.IsErr());
@@ -902,7 +902,7 @@ TEST(ApplicationRenderPathLifecycle, PhysicalizeFailureDoesNotAbortPhysicalizedR
     EXPECT_EQ(device.GetAbortPresentationBatchCount(), 1U);
     EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
     EXPECT_EQ(path.PhysicalizedAbortAttempts(), 0U);
-    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
+    EXPECT_EQ(path.LifecycleState(), duct::render::FrameLifecycleState::Idle);
 }
 
 TEST(ApplicationRenderPathLifecycle, ExecuteFailureAbortsPhysicalizedResourcesOnce) {
@@ -914,7 +914,7 @@ TEST(ApplicationRenderPathLifecycle, ExecuteFailureAbortsPhysicalizedResourcesOn
     auto& path = *runtime.path;
     auto context = MakeProductContext(device);
 
-    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto rendered = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
 
     ASSERT_TRUE(rendered.IsErr());
@@ -923,7 +923,7 @@ TEST(ApplicationRenderPathLifecycle, ExecuteFailureAbortsPhysicalizedResourcesOn
     EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
     EXPECT_EQ(path.PhysicalizedAbortAttempts(), 1U);
     EXPECT_EQ(path.PhysicalizedSubmitAttempts(), 0U);
-    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
+    EXPECT_EQ(path.LifecycleState(), duct::render::FrameLifecycleState::Idle);
 }
 
 TEST(ApplicationRenderPathLifecycle, CommandEndFailureAbortsRhiPhysicalizationAndLifecycleOnce) {
@@ -935,7 +935,7 @@ TEST(ApplicationRenderPathLifecycle, CommandEndFailureAbortsRhiPhysicalizationAn
     auto& path = *runtime.path;
     auto context = MakeProductContext(device);
 
-    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto rendered = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
 
     ASSERT_TRUE(rendered.IsErr());
@@ -943,7 +943,7 @@ TEST(ApplicationRenderPathLifecycle, CommandEndFailureAbortsRhiPhysicalizationAn
     EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
     EXPECT_EQ(path.PhysicalizedAbortAttempts(), 1U);
     EXPECT_EQ(path.PhysicalizedSubmitAttempts(), 0U);
-    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
+    EXPECT_EQ(path.LifecycleState(), duct::render::FrameLifecycleState::Idle);
 }
 
 TEST(ApplicationRenderPathLifecycle,
@@ -954,7 +954,7 @@ TEST(ApplicationRenderPathLifecycle,
     auto& path = *runtime.path;
     auto context = MakeProductContext(device);
 
-    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto rendered = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
 
     ASSERT_TRUE(rendered.IsErr());
@@ -962,7 +962,7 @@ TEST(ApplicationRenderPathLifecycle,
     EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
     EXPECT_EQ(path.PhysicalizedAbortAttempts(), 0U);
     EXPECT_EQ(path.PhysicalizedSubmitAttempts(), 0U);
-    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
+    EXPECT_EQ(path.LifecycleState(), duct::render::FrameLifecycleState::Idle);
 }
 
 TEST(ApplicationRenderPathLifecycle,
@@ -975,7 +975,7 @@ TEST(ApplicationRenderPathLifecycle,
     auto& path = *runtime.path;
     auto context = MakeProductContext(device);
 
-    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto rendered = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
 
     ASSERT_TRUE(rendered.IsErr());
@@ -983,7 +983,7 @@ TEST(ApplicationRenderPathLifecycle,
     EXPECT_EQ(device.GetSubmitAndPresentCount(), 1U);
     EXPECT_EQ(path.PhysicalizedAbortAttempts(), 0U);
     EXPECT_EQ(path.PhysicalizedSubmitAttempts(), 0U);
-    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::DeviceLost);
+    EXPECT_EQ(path.LifecycleState(), duct::render::FrameLifecycleState::DeviceLost);
 }
 
 TEST(ApplicationRenderPathLifecycle,
@@ -996,7 +996,7 @@ TEST(ApplicationRenderPathLifecycle,
     auto& path = *runtime.path;
     auto context = MakeProductContext(device);
 
-    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto rendered = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
 
     ASSERT_TRUE(rendered.IsErr());
@@ -1004,7 +1004,7 @@ TEST(ApplicationRenderPathLifecycle,
     EXPECT_EQ(device.GetSubmitAndPresentCount(), 1U);
     EXPECT_EQ(path.PhysicalizedAbortAttempts(), 0U);
     EXPECT_EQ(path.PhysicalizedSubmitAttempts(), 1U);
-    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::DeviceLost);
+    EXPECT_EQ(path.LifecycleState(), duct::render::FrameLifecycleState::DeviceLost);
 }
 
 TEST(ApplicationRenderPathLifecycle, LifecyclePresentFailureStillAttemptsRetirement) {
@@ -1015,14 +1015,14 @@ TEST(ApplicationRenderPathLifecycle, LifecyclePresentFailureStillAttemptsRetirem
     auto& path = *runtime.path;
     auto context = MakeProductContext(device);
 
-    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto rendered = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
 
     ASSERT_TRUE(rendered.IsErr());
     EXPECT_EQ(device.GetAbortPresentationBatchCount(), 0U);
     EXPECT_EQ(device.GetSubmitAndPresentCount(), 1U);
     EXPECT_EQ(path.PresentAttempts(), 1U);
-    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
+    EXPECT_EQ(path.LifecycleState(), duct::render::FrameLifecycleState::Idle);
 }
 
 TEST(ApplicationRenderPathLifecycle,
@@ -1033,12 +1033,12 @@ TEST(ApplicationRenderPathLifecycle,
     });
     EngineContext context{};
 
-    ASSERT_TRUE(path.BeginRenderFrame(context).IsOk());
+    ASSERT_TRUE(path.BeginFrame(context).IsOk());
     ASSERT_TRUE(path.AcquireFrameOutputs(context).IsOk());
     ASSERT_TRUE(path.BeginFrameGraphBuild(context).IsOk());
-    ASSERT_TRUE(path.PrepareRenderFrameSubmission().IsOk());
+    ASSERT_TRUE(path.PrepareFrameSubmission().IsOk());
 
-    auto cleanup = path.AbortPreparedFrame(RenderFrameAbortReason::DeviceLost);
+    auto cleanup = path.AbortPreparedFrame(FrameAbortReason::DeviceLost);
 
     ASSERT_TRUE(cleanup.IsErr());
     EXPECT_EQ(cleanup.GetError().Message(), "test UI discard failed");
@@ -1046,9 +1046,9 @@ TEST(ApplicationRenderPathLifecycle,
     EXPECT_EQ(cleanup.GetError().RelatedErrors()[0].Message(), "test runtime EndFrame failed");
     EXPECT_EQ(path.UiDiscardAttempts(), 1U);
     EXPECT_EQ(path.RuntimeEndAttempts(), 1U);
-    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::DeviceLost);
+    EXPECT_EQ(path.LifecycleState(), duct::render::FrameLifecycleState::DeviceLost);
     EXPECT_EQ(path.InFlightCount(), 1U);
-    EXPECT_TRUE(path.BeginRenderFrame(context).IsErr());
+    EXPECT_TRUE(path.BeginFrame(context).IsErr());
 }
 
 TEST(ApplicationRenderPathLifecycle, ProductDriverUntrackableSubmissionConfirmsBeforeDeviceLost) {
@@ -1061,7 +1061,7 @@ TEST(ApplicationRenderPathLifecycle, ProductDriverUntrackableSubmissionConfirmsB
     auto& path = *runtime.path;
     auto context = MakeProductContext(device);
 
-    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto rendered = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
 
     EXPECT_TRUE(rendered.IsErr());
@@ -1069,10 +1069,10 @@ TEST(ApplicationRenderPathLifecycle, ProductDriverUntrackableSubmissionConfirmsB
     EXPECT_EQ(device.GetSubmitAndPresentCount(), 1U);
     EXPECT_EQ(path.PhysicalizedAbortAttempts(), 0U)
         << "submitted untrackable work must never be released through the unsubmitted path";
-    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::DeviceLost);
+    EXPECT_EQ(path.LifecycleState(), duct::render::FrameLifecycleState::DeviceLost);
     EXPECT_EQ(path.InFlightCount(), 1U);
     EXPECT_EQ(path.RuntimeFrameEnds(), (std::vector<bool>{true}));
-    EXPECT_TRUE(path.MarkGpuFenceRetired(RenderFrameSerial{1}).IsOk());
+    EXPECT_TRUE(path.MarkGpuFenceRetired(FrameSerial{1}).IsOk());
 }
 
 TEST(ApplicationRenderPathLifecycle, ProductDriverPresentationOutOfDateRetiresAndContinues) {
@@ -1083,21 +1083,21 @@ TEST(ApplicationRenderPathLifecycle, ProductDriverPresentationOutOfDateRetiresAn
     auto& path = *runtime.path;
     auto context = MakeProductContext(device);
 
-    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto rendered = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
 
     ASSERT_TRUE(rendered.IsOk());
-    const auto* completion = std::get_if<duct::app::RenderFrameNotPresented>(&rendered.Unwrap());
+    const auto* completion = std::get_if<duct::app::FrameNotPresented>(&rendered.Unwrap());
     ASSERT_NE(completion, nullptr);
     EXPECT_EQ(completion->reason,
               duct::app::FrameNotPresentedReason::PresentationOutOfDateAfterSubmission);
-    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
+    EXPECT_EQ(path.LifecycleState(), duct::render::FrameLifecycleState::Idle);
     EXPECT_EQ(path.InFlightCount(), 1U);
     EXPECT_EQ(path.RuntimeFrameEnds(), (std::vector<bool>{true}));
     EXPECT_EQ(path.PresentAttempts(), 0U);
-    EXPECT_TRUE(path.MarkGpuFenceRetired(RenderFrameSerial{1}).IsOk());
-    EXPECT_TRUE(path.BeginRenderFrame(context).IsOk());
-    EXPECT_TRUE(path.AbortRenderFrame(RenderFrameAbortReason::ValidationFailed).IsOk());
+    EXPECT_TRUE(path.MarkGpuFenceRetired(FrameSerial{1}).IsOk());
+    EXPECT_TRUE(path.BeginFrame(context).IsOk());
+    EXPECT_TRUE(path.AbortFrame(FrameAbortReason::ValidationFailed).IsOk());
 }
 
 TEST(ApplicationRenderPathLifecycle, ProductDriverPresentedCarriesSubmittedPrimaryExtent) {
@@ -1107,20 +1107,20 @@ TEST(ApplicationRenderPathLifecycle, ProductDriverPresentedCarriesSubmittedPrima
     auto& path = *runtime.path;
     auto context = MakeProductContext(device);
 
-    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto rendered = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
 
     ASSERT_TRUE(rendered.IsOk());
-    const auto* completion = std::get_if<duct::app::RenderFramePresented>(&rendered.Unwrap());
+    const auto* completion = std::get_if<duct::app::FramePresented>(&rendered.Unwrap());
     ASSERT_NE(completion, nullptr);
     EXPECT_EQ(completion->presentedExtent.width, 1600U);
     EXPECT_EQ(completion->presentedExtent.height, 900U);
     EXPECT_EQ(device.GetAbortPresentationBatchCount(), 0U);
     EXPECT_EQ(device.GetSubmitAndPresentCount(), 1U);
     EXPECT_EQ(path.PresentAttempts(), 1U);
-    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
+    EXPECT_EQ(path.LifecycleState(), duct::render::FrameLifecycleState::Idle);
     EXPECT_EQ(path.InFlightCount(), 1U);
-    EXPECT_TRUE(path.MarkGpuFenceRetired(RenderFrameSerial{1}).IsOk());
+    EXPECT_TRUE(path.MarkGpuFenceRetired(FrameSerial{1}).IsOk());
 }
 
 TEST(ApplicationRenderPathLifecycle, ProductDriverTrackedPresentFailureRetiresThenReturnsError) {
@@ -1131,7 +1131,7 @@ TEST(ApplicationRenderPathLifecycle, ProductDriverTrackedPresentFailureRetiresTh
     auto& path = *runtime.path;
     auto context = MakeProductContext(device);
 
-    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto rendered = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
 
     ASSERT_TRUE(rendered.IsErr());
@@ -1140,54 +1140,54 @@ TEST(ApplicationRenderPathLifecycle, ProductDriverTrackedPresentFailureRetiresTh
     ASSERT_EQ(rendered.GetError().Contexts().size(), 1U);
     EXPECT_EQ(rendered.GetError().Contexts()[0].message,
               "Primary presentation target failed after GPU submission");
-    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
+    EXPECT_EQ(path.LifecycleState(), duct::render::FrameLifecycleState::Idle);
     EXPECT_EQ(path.InFlightCount(), 1U);
     EXPECT_EQ(path.RuntimeFrameEnds(), (std::vector<bool>{true}));
     EXPECT_EQ(path.PresentAttempts(), 0U);
-    EXPECT_TRUE(path.MarkGpuFenceRetired(RenderFrameSerial{1}).IsOk());
+    EXPECT_TRUE(path.MarkGpuFenceRetired(FrameSerial{1}).IsOk());
 }
 
 TEST(ApplicationRenderPathLifecycle, FrameSlotComesFromBoundRhiFrameContext) {
     TestSceneRuntimeLifecyclePath path;
     EngineContext context{};
 
-    ASSERT_TRUE(path.BeginRenderFrame(context).IsOk());
-    EXPECT_TRUE(path.CurrentRenderFrameSlot().IsErr());
-    ASSERT_TRUE(path.BindFrameResourceContext(RenderFrameResourceContext{
+    ASSERT_TRUE(path.BeginFrame(context).IsOk());
+    EXPECT_TRUE(path.CurrentFrameSlot().IsErr());
+    ASSERT_TRUE(path.BindFrameResourceContext(FrameResourceContext{
                                                   .frameSlot = 0,
                                                   .framesInFlight = 2,
                                                   .frameSerial = 1,
                                               })
                     .IsOk());
-    auto slot = path.CurrentRenderFrameSlot();
+    auto slot = path.CurrentFrameSlot();
     ASSERT_TRUE(slot.IsOk()) << slot.GetError().Message();
     EXPECT_EQ(slot.Unwrap(), 0U);
-    ASSERT_TRUE(path.AbortRenderFrame(RenderFrameAbortReason::ValidationFailed).IsOk());
-    EXPECT_TRUE(path.CurrentRenderFrameSlot().IsErr());
+    ASSERT_TRUE(path.AbortFrame(FrameAbortReason::ValidationFailed).IsOk());
+    EXPECT_TRUE(path.CurrentFrameSlot().IsErr());
 }
 
 TEST(ApplicationRenderPathLifecycle, RejectsMismatchedRhiSlotButAllowsDistinctSerialDomain) {
     TestSceneRuntimeLifecyclePath path;
     EngineContext context{};
 
-    ASSERT_TRUE(path.BeginRenderFrame(context).IsOk());
-    EXPECT_TRUE(path.BindFrameResourceContext(RenderFrameResourceContext{
+    ASSERT_TRUE(path.BeginFrame(context).IsOk());
+    EXPECT_TRUE(path.BindFrameResourceContext(FrameResourceContext{
                                                   .frameSlot = 1,
                                                   .framesInFlight = 2,
                                                   .frameSerial = 1,
                                               })
                     .IsErr());
-    EXPECT_TRUE(path.BindFrameResourceContext(RenderFrameResourceContext{
+    EXPECT_TRUE(path.BindFrameResourceContext(FrameResourceContext{
                                                   .frameSlot = 0,
                                                   .framesInFlight = 2,
                                                   .frameSerial = 2,
                                               })
                     .IsOk());
-    ASSERT_TRUE(path.AbortRenderFrame(RenderFrameAbortReason::ValidationFailed).IsOk());
+    ASSERT_TRUE(path.AbortFrame(FrameAbortReason::ValidationFailed).IsOk());
 }
 
 TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsMismatchedFramesInFlight) {
-    auto lifecycleResult = RenderFrameLifecycle::Create(RenderFrameLifecycleDesc{
+    auto lifecycleResult = FrameLifecycle::Create(FrameLifecycleDesc{
         .framesInFlight = FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
         .backPressurePolicy = FrameBackPressurePolicy::RejectWhenUnsafe,
         .ownerThreadPolicy = OwnerThreadAccessPolicy::SingleOwnerThread,
@@ -1196,8 +1196,8 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsMismatched
     ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetError().Message();
     auto lifecycle = std::move(lifecycleResult).Unwrap();
 
-    auto tokenResult = lifecycle.BeginFrame(RenderFrameBeginDesc{
-        .kind = RenderFrameKind::UiOnly,
+    auto tokenResult = lifecycle.BeginFrame(FrameBeginDesc{
+        .kind = FrameKind::UiOnly,
         .ownerToken = kOwner,
         .outputSet = MakeOutputSet(),
     });
@@ -1210,7 +1210,7 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsMismatched
                                                           .activeToken = &token,
                                                           .expectedFramesInFlight = 2,
                                                           .context =
-                                                              RenderFrameResourceContext{
+                                                              FrameResourceContext{
                                                                   .frameSlot = 0,
                                                                   .framesInFlight = 3,
                                                                   .frameSerial = 1,
@@ -1220,7 +1220,7 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsMismatched
 }
 
 TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingAcceptsExactTokenMatch) {
-    auto lifecycleResult = RenderFrameLifecycle::Create(RenderFrameLifecycleDesc{
+    auto lifecycleResult = FrameLifecycle::Create(FrameLifecycleDesc{
         .framesInFlight = FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
         .backPressurePolicy = FrameBackPressurePolicy::RejectWhenUnsafe,
         .ownerThreadPolicy = OwnerThreadAccessPolicy::SingleOwnerThread,
@@ -1229,8 +1229,8 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingAcceptsExactToken
     ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetError().Message();
     auto lifecycle = std::move(lifecycleResult).Unwrap();
 
-    auto tokenResult = lifecycle.BeginFrame(RenderFrameBeginDesc{
-        .kind = RenderFrameKind::SceneWithUiComposite,
+    auto tokenResult = lifecycle.BeginFrame(FrameBeginDesc{
+        .kind = FrameKind::SceneWithUiComposite,
         .ownerToken = kOwner,
         .outputSet = MakeOutputSet(),
     });
@@ -1243,7 +1243,7 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingAcceptsExactToken
                                                           .activeToken = &token,
                                                           .expectedFramesInFlight = 2,
                                                           .context =
-                                                              RenderFrameResourceContext{
+                                                              FrameResourceContext{
                                                                   .frameSlot = 0,
                                                                   .framesInFlight = 2,
                                                                   .frameSerial = 1,
@@ -1253,7 +1253,7 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingAcceptsExactToken
 }
 
 TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingAcceptsDistinctRhiSerialDomain) {
-    auto lifecycleResult = RenderFrameLifecycle::Create(RenderFrameLifecycleDesc{
+    auto lifecycleResult = FrameLifecycle::Create(FrameLifecycleDesc{
         .framesInFlight = FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
         .backPressurePolicy = FrameBackPressurePolicy::RejectWhenUnsafe,
         .ownerThreadPolicy = OwnerThreadAccessPolicy::SingleOwnerThread,
@@ -1262,8 +1262,8 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingAcceptsDistinctRh
     ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetError().Message();
     auto lifecycle = std::move(lifecycleResult).Unwrap();
 
-    auto tokenResult = lifecycle.BeginFrame(RenderFrameBeginDesc{
-        .kind = RenderFrameKind::SceneWithUiComposite,
+    auto tokenResult = lifecycle.BeginFrame(FrameBeginDesc{
+        .kind = FrameKind::SceneWithUiComposite,
         .ownerToken = kOwner,
         .outputSet = MakeOutputSet(),
     });
@@ -1276,7 +1276,7 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingAcceptsDistinctRh
                                                           .activeToken = &token,
                                                           .expectedFramesInFlight = 2,
                                                           .context =
-                                                              RenderFrameResourceContext{
+                                                              FrameResourceContext{
                                                                   .frameSlot = 0,
                                                                   .framesInFlight = 2,
                                                                   .frameSerial = 2,
@@ -1286,7 +1286,7 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingAcceptsDistinctRh
 }
 
 TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsInvalidRhiSerial) {
-    auto lifecycleResult = RenderFrameLifecycle::Create(RenderFrameLifecycleDesc{
+    auto lifecycleResult = FrameLifecycle::Create(FrameLifecycleDesc{
         .framesInFlight = FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
         .backPressurePolicy = FrameBackPressurePolicy::RejectWhenUnsafe,
         .ownerThreadPolicy = OwnerThreadAccessPolicy::SingleOwnerThread,
@@ -1295,8 +1295,8 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsInvalidRhi
     ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetError().Message();
     auto lifecycle = std::move(lifecycleResult).Unwrap();
 
-    auto tokenResult = lifecycle.BeginFrame(RenderFrameBeginDesc{
-        .kind = RenderFrameKind::SceneWithUiComposite,
+    auto tokenResult = lifecycle.BeginFrame(FrameBeginDesc{
+        .kind = FrameKind::SceneWithUiComposite,
         .ownerToken = kOwner,
         .outputSet = MakeOutputSet(),
     });
@@ -1309,7 +1309,7 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsInvalidRhi
                                                           .activeToken = &token,
                                                           .expectedFramesInFlight = 2,
                                                           .context =
-                                                              RenderFrameResourceContext{
+                                                              FrameResourceContext{
                                                                   .frameSlot = 0,
                                                                   .framesInFlight = 2,
                                                                   .frameSerial = 0,
@@ -1319,7 +1319,7 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsInvalidRhi
 }
 
 TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsMismatchedSlot) {
-    auto lifecycleResult = RenderFrameLifecycle::Create(RenderFrameLifecycleDesc{
+    auto lifecycleResult = FrameLifecycle::Create(FrameLifecycleDesc{
         .framesInFlight = FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
         .backPressurePolicy = FrameBackPressurePolicy::RejectWhenUnsafe,
         .ownerThreadPolicy = OwnerThreadAccessPolicy::SingleOwnerThread,
@@ -1328,8 +1328,8 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsMismatched
     ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetError().Message();
     auto lifecycle = std::move(lifecycleResult).Unwrap();
 
-    auto tokenResult = lifecycle.BeginFrame(RenderFrameBeginDesc{
-        .kind = RenderFrameKind::UiOnly,
+    auto tokenResult = lifecycle.BeginFrame(FrameBeginDesc{
+        .kind = FrameKind::UiOnly,
         .ownerToken = kOwner,
         .outputSet = MakeOutputSet(),
     });
@@ -1342,7 +1342,7 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsMismatched
                                                           .activeToken = &token,
                                                           .expectedFramesInFlight = 2,
                                                           .context =
-                                                              RenderFrameResourceContext{
+                                                              FrameResourceContext{
                                                                   .frameSlot = 1,
                                                                   .framesInFlight = 2,
                                                                   .frameSerial = 1,
@@ -1357,7 +1357,7 @@ TEST(ApplicationRenderPathLifecycle,
     duct::app::RhiFrameRetirementWaiter retirementWaiter;
     retirementWaiter.SetDevice(&device);
 
-    auto lifecycleResult = RenderFrameLifecycle::Create(RenderFrameLifecycleDesc{
+    auto lifecycleResult = FrameLifecycle::Create(FrameLifecycleDesc{
         .framesInFlight = FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
         .backPressurePolicy = FrameBackPressurePolicy::WaitForRetirement,
         .ownerThreadPolicy = OwnerThreadAccessPolicy::SingleOwnerThread,
@@ -1367,8 +1367,8 @@ TEST(ApplicationRenderPathLifecycle,
     ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetError().Message();
     auto lifecycle = std::move(lifecycleResult).Unwrap();
 
-    auto tokenResult = lifecycle.BeginFrame(RenderFrameBeginDesc{
-        .kind = RenderFrameKind::SceneWithUiComposite,
+    auto tokenResult = lifecycle.BeginFrame(FrameBeginDesc{
+        .kind = FrameKind::SceneWithUiComposite,
         .ownerToken = kOwner,
         .outputSet = MakeOutputSet(),
     });
@@ -1377,14 +1377,14 @@ TEST(ApplicationRenderPathLifecycle,
     ASSERT_TRUE(lifecycle.AcquireOutputs(token).IsOk());
     ASSERT_TRUE(lifecycle.BeginGraphBuild(token).IsOk());
     ASSERT_TRUE(lifecycle.PrepareSubmission(token).IsOk());
-    ASSERT_TRUE(lifecycle.ConfirmGpuSubmission(RenderFrameSerial{1}).IsOk());
+    ASSERT_TRUE(lifecycle.ConfirmGpuSubmission(FrameSerial{1}).IsOk());
     ASSERT_TRUE(lifecycle.Present().IsOk());
     auto serial = token.GetFrameSerial();
     ASSERT_TRUE(serial.IsErr()) << "submitted tokens must be expired";
-    const RenderFrameSerial submittedSerial{1};
+    const FrameSerial submittedSerial{1};
     ASSERT_TRUE(retirementWaiter
                     .TrackSubmittedFrame(submittedSerial,
-                                         RenderFrameResourceContext{
+                                         FrameResourceContext{
                                              .frameSlot = 0,
                                              .framesInFlight = 2,
                                              .frameSerial = 91,
@@ -1394,8 +1394,8 @@ TEST(ApplicationRenderPathLifecycle,
 
     device.SetFailNextWaitForFrameCompletion(true);
     EXPECT_TRUE(lifecycle
-                    .BeginFrame(RenderFrameBeginDesc{
-                        .kind = RenderFrameKind::SceneWithUiComposite,
+                    .BeginFrame(FrameBeginDesc{
+                        .kind = FrameKind::SceneWithUiComposite,
                         .ownerToken = kOwner,
                         .outputSet = MakeOutputSet(),
                     })
@@ -1404,8 +1404,8 @@ TEST(ApplicationRenderPathLifecycle,
            "completion boundary";
     EXPECT_EQ(device.GetWaitForFrameCompletionCount(), 1U);
 
-    auto nextToken = lifecycle.BeginFrame(RenderFrameBeginDesc{
-        .kind = RenderFrameKind::SceneWithUiComposite,
+    auto nextToken = lifecycle.BeginFrame(FrameBeginDesc{
+        .kind = FrameKind::SceneWithUiComposite,
         .ownerToken = kOwner,
         .outputSet = MakeOutputSet(),
     });
@@ -1423,7 +1423,7 @@ TEST(ApplicationRenderPathLifecycle,
     duct::app::RhiFrameRetirementWaiter retirementWaiter;
     retirementWaiter.SetDevice(&device);
 
-    auto lifecycleResult = RenderFrameLifecycle::Create(RenderFrameLifecycleDesc{
+    auto lifecycleResult = FrameLifecycle::Create(FrameLifecycleDesc{
         .framesInFlight = FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
         .backPressurePolicy = FrameBackPressurePolicy::WaitForRetirement,
         .ownerThreadPolicy = OwnerThreadAccessPolicy::SingleOwnerThread,
@@ -1433,8 +1433,8 @@ TEST(ApplicationRenderPathLifecycle,
     ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetError().Message();
     auto lifecycle = std::move(lifecycleResult).Unwrap();
 
-    auto tokenResult = lifecycle.BeginFrame(RenderFrameBeginDesc{
-        .kind = RenderFrameKind::UiOnly,
+    auto tokenResult = lifecycle.BeginFrame(FrameBeginDesc{
+        .kind = FrameKind::UiOnly,
         .ownerToken = kOwner,
         .outputSet = MakeOutputSet(),
     });
@@ -1443,12 +1443,12 @@ TEST(ApplicationRenderPathLifecycle,
     ASSERT_TRUE(lifecycle.AcquireOutputs(token).IsOk());
     ASSERT_TRUE(lifecycle.BeginGraphBuild(token).IsOk());
     ASSERT_TRUE(lifecycle.PrepareSubmission(token).IsOk());
-    ASSERT_TRUE(lifecycle.ConfirmGpuSubmission(RenderFrameSerial{1}).IsOk());
+    ASSERT_TRUE(lifecycle.ConfirmGpuSubmission(FrameSerial{1}).IsOk());
     ASSERT_TRUE(lifecycle.Present().IsOk());
-    const RenderFrameSerial submittedSerial{1};
+    const FrameSerial submittedSerial{1};
     ASSERT_TRUE(retirementWaiter
                     .TrackSubmittedFrame(submittedSerial,
-                                         RenderFrameResourceContext{
+                                         FrameResourceContext{
                                              .frameSlot = 0,
                                              .framesInFlight = 2,
                                              .frameSerial = 121,
@@ -1458,8 +1458,8 @@ TEST(ApplicationRenderPathLifecycle,
 
     device.SetFailNextWaitForFrameCompletion(true);
     EXPECT_TRUE(lifecycle
-                    .BeginFrame(RenderFrameBeginDesc{
-                        .kind = RenderFrameKind::UiOnly,
+                    .BeginFrame(FrameBeginDesc{
+                        .kind = FrameKind::UiOnly,
                         .ownerToken = kOwner,
                         .outputSet = MakeOutputSet(),
                     })
@@ -1468,8 +1468,8 @@ TEST(ApplicationRenderPathLifecycle,
            "RHI completion boundary";
     EXPECT_EQ(device.GetWaitForFrameCompletionCount(), 1U);
 
-    auto nextToken = lifecycle.BeginFrame(RenderFrameBeginDesc{
-        .kind = RenderFrameKind::UiOnly,
+    auto nextToken = lifecycle.BeginFrame(FrameBeginDesc{
+        .kind = FrameKind::UiOnly,
         .ownerToken = kOwner,
         .outputSet = MakeOutputSet(),
     });
@@ -1491,11 +1491,11 @@ TEST(ApplicationRenderPathLifecycle,
     duct::platform::Platform platform;
     auto context = MakeSupplementalProductContext(device, platform);
 
-    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto rendered = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
 
     ASSERT_TRUE(rendered.IsOk()) << rendered.GetError().Message();
-    const auto* completion = std::get_if<duct::app::RenderFrameNotPresented>(&rendered.Unwrap());
+    const auto* completion = std::get_if<duct::app::FrameNotPresented>(&rendered.Unwrap());
     ASSERT_NE(completion, nullptr);
     EXPECT_EQ(completion->reason,
               duct::app::FrameNotPresentedReason::PresentationUnavailableBeforeSubmission);
@@ -1528,7 +1528,7 @@ TEST(ApplicationRenderPathLifecycle,
     duct::platform::Platform platform;
     auto context = MakeSupplementalProductContext(device, platform);
 
-    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto rendered = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
 
     ASSERT_TRUE(rendered.IsOk()) << rendered.GetError().Message();
@@ -1555,7 +1555,7 @@ TEST(ApplicationRenderPathLifecycle,
     duct::platform::Platform platform;
     auto context = MakeSupplementalProductContext(device, platform);
 
-    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto rendered = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
 
     ASSERT_TRUE(rendered.IsErr());
@@ -1584,11 +1584,11 @@ TEST(ApplicationRenderPathLifecycle, SupplementalPresentFailureDoesNotPollutePri
     duct::platform::Platform platform;
     auto context = MakeSupplementalProductContext(device, platform);
 
-    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto rendered = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
 
     ASSERT_TRUE(rendered.IsOk()) << rendered.GetError().Message();
-    EXPECT_NE(std::get_if<duct::app::RenderFramePresented>(&rendered.Unwrap()), nullptr);
+    EXPECT_NE(std::get_if<duct::app::FramePresented>(&rendered.Unwrap()), nullptr);
     ASSERT_EQ(runtime.path->reports.size(), 1U);
     const auto* report = std::get_if<duct::app::SupplementalFrameSubmitted>(
         &runtime.path->reports.front());
@@ -1607,7 +1607,7 @@ TEST(ApplicationRenderPathLifecycle,
     duct::platform::Platform platform;
     auto context = MakeSupplementalProductContext(device, platform);
 
-    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto rendered = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
 
     ASSERT_TRUE(rendered.IsErr());
@@ -1626,7 +1626,7 @@ TEST(ApplicationRenderPathLifecycle, DuplicateSupplementalTargetCollectionFailsB
     duct::platform::Platform platform;
     auto context = MakeSupplementalProductContext(device, platform);
 
-    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto rendered = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
 
     ASSERT_TRUE(rendered.IsErr());
@@ -1644,7 +1644,7 @@ TEST(ApplicationRenderPathLifecycle, SupplementalTargetWindowMustBelongToCapture
     duct::platform::Platform platform;
     auto context = MakeSupplementalProductContext(device, platform);
 
-    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto rendered = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
 
     ASSERT_TRUE(rendered.IsErr());
@@ -1678,11 +1678,11 @@ TEST(ApplicationRenderPathLifecycle, ProductFramesReuseCompletedGpuRuntimeAlloca
             duct::rhi::GpuQueueClass::Graphics, "completed frame allocation");
         ASSERT_TRUE(completed.IsOk()) << completed.GetError().Message();
         ASSERT_TRUE(gpu.Unwrap().ReleaseAllocation(allocation.Unwrap(), completed.Unwrap()).IsOk());
-        auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+        auto rendered = duct::app::product_render_runtime::detail::RunFrame(
             device, runtime.contract, context);
         ASSERT_TRUE(rendered.IsOk()) << rendered.GetError().Message();
         EXPECT_EQ(gpu.Unwrap().CaptureLedgerSnapshot().runtimeAllocationCount, 0U);
-        runtime.path->CompleteGpuFrame(RenderFrameSerial{frame + 1});
+        runtime.path->CompleteGpuFrame(FrameSerial{frame + 1});
     }
 }
 
@@ -1708,14 +1708,14 @@ TEST(ApplicationRenderPathLifecycle, ProductFrameKeepsPendingGpuRuntimeAllocatio
     };
     ASSERT_TRUE(gpu.Unwrap().ReleaseAllocation(allocation.Unwrap(), pending).IsOk());
     device.MarkCompletedGpuProgressForTest(duct::rhi::GpuProgressValue{100});
-    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto rendered = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
     ASSERT_TRUE(rendered.IsOk()) << rendered.GetError().Message();
     EXPECT_EQ(gpu.Unwrap().CaptureLedgerSnapshot().runtimeAllocationCount, 1U);
     device.MarkCompletedGpuProgressForTest(pending.progress);
-    runtime.path->CompleteGpuFrame(RenderFrameSerial{1});
+    runtime.path->CompleteGpuFrame(FrameSerial{1});
     device.SetFrameConfig(2, 1);
-    rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    rendered = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
     ASSERT_TRUE(rendered.IsOk()) << rendered.GetError().Message();
     EXPECT_EQ(gpu.Unwrap().CaptureLedgerSnapshot().runtimeAllocationCount, 0U);
@@ -1739,7 +1739,7 @@ TEST(ApplicationRenderPathLifecycle, ProductFrameCollectsCompletedResourcesBefor
     auto runtime = MakeTestRenderRuntime({.failTick = true});
     auto context = MakeProductContext(device);
     context.gpuRuntime = &gpu.Unwrap();
-    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+    auto rendered = duct::app::product_render_runtime::detail::RunFrame(
         device, runtime.contract, context);
     ASSERT_TRUE(rendered.IsErr());
     EXPECT_EQ(rendered.GetError().Message(), "test tick failed");

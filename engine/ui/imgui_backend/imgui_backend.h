@@ -26,8 +26,8 @@
 #include <vector>
 
 namespace duct::rhi {
-class RHIDevice;
-class RHICommandList;
+class Device;
+class CommandList;
 } // namespace duct::rhi
 
 namespace duct::frame_graph {
@@ -86,7 +86,7 @@ struct ImGuiPlatformViewportInfo {
 [[nodiscard]] auto ResolveRequiredMultiViewportSurfaceIntent(rhi::Backend backend)
     -> Result<platform::WindowSurfaceIntent>;
 
-struct UiTextureBudgetDesc {
+struct TextureBudgetDesc {
     static constexpr std::uint32_t kDefaultMaxTextures = 3;
     std::uint32_t maxTextures = kDefaultMaxTextures;
 };
@@ -102,13 +102,13 @@ struct MultiViewportBudgetDesc {
 };
 
 struct ImGuiBackendDesc {
-    rhi::RHIDevice* device = nullptr;
+    rhi::Device* device = nullptr;
     std::string shaderDir;
     std::vector<std::string> iconAtlasPaths{};
-    std::vector<UiFontAssetDesc> fontAssets{};
+    std::vector<FontAssetDesc> fontAssets{};
     rhi::Format colorFormat = rhi::Format::Undefined;
     std::uint32_t framesInFlight = 0;
-    UiTextureBudgetDesc textureBudget{};
+    TextureBudgetDesc textureBudget{};
 
     // Disabled is the product-compatible default. Required is an explicit
     // opt-in for labs/future products and fails initialization unless the
@@ -123,7 +123,7 @@ struct ImGuiBackendDesc {
     MultiViewportBudgetDesc multiViewportBudget{};
 };
 
-enum class SupplementalPresentationFaultStage : std::uint8_t {
+enum class SupplementalFaultStage : std::uint8_t {
     PlatformWindowCreate,
     PlatformWindowOperation,
     PresentationTargetCreate,
@@ -133,15 +133,15 @@ enum class SupplementalPresentationFaultStage : std::uint8_t {
     Retirement,
 };
 
-struct SupplementalPresentationFault {
-    SupplementalPresentationFaultStage stage =
-        SupplementalPresentationFaultStage::PlatformWindowCreate;
+struct SupplementalFault {
+    SupplementalFaultStage stage =
+        SupplementalFaultStage::PlatformWindowCreate;
     std::optional<platform::WindowId> windowId;
     std::optional<rhi::PresentationTargetHandle> presentationTarget;
     Error failure;
 };
 
-struct SupplementalPresentationFrameReportView {
+struct SupplementalFrameReportView {
     rhi::GpuProgressValue progress{};
     std::span<const rhi::UnavailablePresentationTarget> unavailable{};
     std::span<const rhi::FailedPresentationTargetAcquire> failedAcquires{};
@@ -149,7 +149,7 @@ struct SupplementalPresentationFrameReportView {
     bool submitted = false;
 };
 
-struct SupplementalPresentationDiagnostics {
+struct SupplementalDiagnostics {
     std::size_t liveAuxiliaryWindows = 0;
     std::size_t liveAuxiliaryPresentationTargets = 0;
     std::size_t retiringWindowLeases = 0;
@@ -161,21 +161,21 @@ struct SupplementalPresentationDiagnostics {
     bool stickyFatalError = false;
 };
 
-struct UiIconAtlasInfo {
+struct IconAtlasInfo {
     ui_runtime::UiTextureHandle texture{};
     std::uint32_t width = 0;
     std::uint32_t height = 0;
 };
 
-struct UiBackendFinalizedFrameToken {
+struct FinalizedFrameToken {
     std::uint64_t serial = 0;
 
     [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return serial != 0; }
-    friend constexpr auto operator==(UiBackendFinalizedFrameToken,
-                                     UiBackendFinalizedFrameToken) noexcept -> bool = default;
+    friend constexpr auto operator==(FinalizedFrameToken,
+                                     FinalizedFrameToken) noexcept -> bool = default;
 };
 
-struct UiInputCaptureState {
+struct InputCaptureState {
     bool wantCaptureMouse = false;
     bool wantCaptureKeyboard = false;
     bool wantTextInput = false;
@@ -197,13 +197,13 @@ class ImGuiBackend {
     [[nodiscard]] auto ProcessEvent(const platform::Event& event) -> Result<void>;
 
     [[nodiscard]] auto BeginFrame(platform::Window& window, float deltaSeconds)
-        -> Result<ui_runtime::UiHostFrameToken>;
-    [[nodiscard]] auto EndFrame(platform::Window& window, ui_runtime::UiHostFrameToken token)
-        -> Result<UiBackendFinalizedFrameToken>;
-    [[nodiscard]] auto AbortFrame(ui_runtime::UiHostFrameToken token) -> Result<void>;
-    [[nodiscard]] auto DiscardFinalizedFrame(UiBackendFinalizedFrameToken token) -> Result<void>;
-    [[nodiscard]] auto Render(rhi::RHICommandList& commandList, std::uint32_t frameSlot,
-                              UiBackendFinalizedFrameToken token, std::uint64_t renderFrameSerial)
+        -> Result<ui_runtime::HostFrameToken>;
+    [[nodiscard]] auto EndFrame(platform::Window& window, ui_runtime::HostFrameToken token)
+        -> Result<FinalizedFrameToken>;
+    [[nodiscard]] auto AbortFrame(ui_runtime::HostFrameToken token) -> Result<void>;
+    [[nodiscard]] auto DiscardFinalizedFrame(FinalizedFrameToken token) -> Result<void>;
+    [[nodiscard]] auto Render(rhi::CommandList& commandList, std::uint32_t frameSlot,
+                              FinalizedFrameToken token, std::uint64_t renderFrameSerial)
         -> Result<void>;
 
     [[nodiscard]] bool IsMultiViewportRequired() const noexcept;
@@ -212,29 +212,29 @@ class ImGuiBackend {
     [[nodiscard]] auto ConfigureToolWindow(ImGuiPlatformViewportId viewport,
                                            const platform::WindowSizeConstraints& sizeConstraints)
         -> Result<platform::WindowChromeCapabilities>;
-    [[nodiscard]] auto SubmitPlatformViewportHitTest(ImGuiPlatformViewportId viewport,
+    [[nodiscard]] auto SubmitHitTestProvider(ImGuiPlatformViewportId viewport,
                                                      platform::WindowHitTestProvider provider)
         -> Result<void>;
-    [[nodiscard]] auto MinimizePlatformViewport(ImGuiPlatformViewportId viewport) -> Result<void>;
-    [[nodiscard]] auto MaximizeOrRestorePlatformViewport(ImGuiPlatformViewportId viewport)
+    [[nodiscard]] auto Minimize(ImGuiPlatformViewportId viewport) -> Result<void>;
+    [[nodiscard]] auto ToggleMaximize(ImGuiPlatformViewportId viewport)
         -> Result<void>;
     [[nodiscard]] bool OwnsSupplementalWindow(platform::WindowId window) const noexcept;
-    [[nodiscard]] auto CollectSupplementalPresentationTargets() const
+    [[nodiscard]] auto CollectSupplementalTargets() const
         -> Result<std::vector<rhi::PresentationTargetHandle>>;
-    [[nodiscard]] auto ProcessSupplementalPresentationFrameReport(
-        const SupplementalPresentationFrameReportView& report) -> Result<void>;
-    [[nodiscard]] auto TakeSupplementalPresentationFaults()
-        -> Result<std::vector<SupplementalPresentationFault>>;
-    [[nodiscard]] auto GetSupplementalPresentationDiagnostics() const
-        -> Result<SupplementalPresentationDiagnostics>;
+    [[nodiscard]] auto ProcessSupplementalFrameReport(
+        const SupplementalFrameReportView& report) -> Result<void>;
+    [[nodiscard]] auto TakeSupplementalFaults()
+        -> Result<std::vector<SupplementalFault>>;
+    [[nodiscard]] auto GetSupplementalDiagnostics() const
+        -> Result<SupplementalDiagnostics>;
     [[nodiscard]] auto
-    ServiceSupplementalPresentationRetirements(rhi::PresentationRetirementServiceMode mode)
+    ServiceSupplementalRetirements(rhi::PresentationRetirementServiceMode mode)
         -> Result<void>;
     [[nodiscard]] auto BuildMultiViewportFrameGraph(
         frame_graph::FrameGraph& frameGraph,
         std::span<const rhi::AcquiredPresentationTarget> acquiredTargets,
         rhi::FrameResourceContext frameResource, std::uint64_t renderFrameSerial,
-        UiBackendFinalizedFrameToken token, rhi::ClearColor clearColor,
+        FinalizedFrameToken token, rhi::ClearColor clearColor,
         std::span<const frame_graph::ResourceHandle> sampledResources = {}) -> Result<void>;
 
     [[nodiscard]] auto RegisterTexture(rhi::TextureHandle texture, rhi::SamplerHandle sampler)
@@ -249,10 +249,10 @@ class ImGuiBackend {
     void NotifyRenderFrameRetired(std::uint64_t renderFrameSerial) noexcept;
     void NotifyRenderFrameCanceled(std::uint64_t renderFrameSerial) noexcept;
 
-    [[nodiscard]] auto InputCaptureState() const -> Result<UiInputCaptureState>;
+    [[nodiscard]] auto InputCaptureState() const -> Result<imgui_backend::InputCaptureState>;
 
-    [[nodiscard]] auto GetFontResolver() noexcept -> ui_theme::IUiFontResolver&;
-    [[nodiscard]] auto GetIconAtlasInfos() const -> Result<std::vector<UiIconAtlasInfo>>;
+    [[nodiscard]] auto GetFontResolver() noexcept -> ui_theme::IFontResolver&;
+    [[nodiscard]] auto GetIconAtlasInfos() const -> Result<std::vector<IconAtlasInfo>>;
 
   private:
     friend struct detail::ImGuiBackendFaultInjectionAccess;

@@ -37,8 +37,7 @@
 namespace duct::asset_database {
 namespace {
 using Json = nlohmann::ordered_json;
-constexpr std::size_t kMaxFileBytes = kProjectAssetMaxFileBytes;
-constexpr std::size_t kMaxUpdateCount = kProjectAssetMaxFileCount;
+constexpr std::size_t kMaxUpdateCount = kMaxFileCount;
 constexpr std::size_t kMaxJournalBytes = 8U * 1024U * 1024U;
 constexpr std::string_view kJournalName = ".duct/asset-transaction.json";
 
@@ -273,7 +272,7 @@ auto CollectJournalPathStrings(const Json& journal) -> Result<std::vector<std::s
 }
 } // namespace
 
-struct ProjectAssetReadSession::Impl {
+struct ReadSession::Impl {
     std::filesystem::path lockPath;
     bool lockAbsent = false;
 #if defined(_WIN32)
@@ -291,31 +290,31 @@ struct ProjectAssetReadSession::Impl {
 #endif
 };
 
-ProjectAssetReadSession::ProjectAssetReadSession(std::unique_ptr<Impl> impl)
+ReadSession::ReadSession(std::unique_ptr<Impl> impl)
     : impl_(std::move(impl)) {}
-ProjectAssetReadSession::~ProjectAssetReadSession() = default;
+ReadSession::~ReadSession() = default;
 
-auto ProjectAssetReadSession::Begin(const std::filesystem::path& root)
-    -> Result<std::unique_ptr<ProjectAssetReadSession>> {
+auto ReadSession::Begin(const std::filesystem::path& root)
+    -> Result<std::unique_ptr<ReadSession>> {
     auto impl = std::make_unique<Impl>();
     DUCT_TRY_ASSIGN(impl->lockPath, ContainedPath(root, ".duct/assets.lock"));
     std::error_code ec;
     impl->lockAbsent = !std::filesystem::exists(impl->lockPath, ec);
     if (ec)
-        return Result<std::unique_ptr<ProjectAssetReadSession>>::Err(
+        return Result<std::unique_ptr<ReadSession>>::Err(
             WriteError("Cannot inspect asset query lock: " + ec.message()));
     if (!impl->lockAbsent) {
 #if defined(_WIN32)
         impl->lock = CreateFileW(impl->lockPath.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
                                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (impl->lock == INVALID_HANDLE_VALUE) {
-            return Result<std::unique_ptr<ProjectAssetReadSession>>::Err(WriteError(
+            return Result<std::unique_ptr<ReadSession>>::Err(WriteError(
                 "Asset writer is active or query lock is inaccessible; refresh when idle"));
         }
 #else
         impl->lock = open(impl->lockPath.c_str(), O_RDONLY | O_CLOEXEC);
         if (impl->lock < 0 || flock(impl->lock, LOCK_SH | LOCK_NB) != 0) {
-            return Result<std::unique_ptr<ProjectAssetReadSession>>::Err(WriteError(
+            return Result<std::unique_ptr<ReadSession>>::Err(WriteError(
                 "Asset writer is active or query lock is inaccessible; refresh when idle"));
         }
 #endif
@@ -323,14 +322,14 @@ auto ProjectAssetReadSession::Begin(const std::filesystem::path& root)
     DUCT_TRY_ASSIGN(auto journal, ContainedPath(root, std::filesystem::path(kJournalName)));
     const bool recoveryRequired = std::filesystem::exists(journal, ec);
     if (ec || recoveryRequired) {
-        return Result<std::unique_ptr<ProjectAssetReadSession>>::Err(
+        return Result<std::unique_ptr<ReadSession>>::Err(
             WriteError("Project asset transaction requires recovery before querying"));
     }
-    return Result<std::unique_ptr<ProjectAssetReadSession>>::Ok(
-        std::unique_ptr<ProjectAssetReadSession>(new ProjectAssetReadSession(std::move(impl))));
+    return Result<std::unique_ptr<ReadSession>>::Ok(
+        std::unique_ptr<ReadSession>(new ReadSession(std::move(impl))));
 }
 
-auto ProjectAssetReadSession::ValidatePublication() const -> Result<void> {
+auto ReadSession::ValidatePublication() const -> Result<void> {
     if (!impl_->lockAbsent)
         return Result<void>::Ok();
     std::error_code ec;
@@ -341,7 +340,7 @@ auto ProjectAssetReadSession::ValidatePublication() const -> Result<void> {
     return Result<void>::Ok();
 }
 
-struct ProjectAssetWriteSession::Impl {
+struct WriteSession::Impl {
     std::filesystem::path root;
     std::filesystem::path staging;
 #if defined(_WIN32)
@@ -418,7 +417,7 @@ struct ProjectAssetWriteSession::Impl {
                         return Result<void>::Err(WriteError("Duplicate directory creation target"));
                 }
             }
-            std::optional<ProjectAssetDirectoryRelocation> relocation;
+            std::optional<DirectoryRelocation> relocation;
             std::optional<std::filesystem::path> relocationIntermediate;
             bool directoryMoved = false;
             bool directoryAtIntermediate = false;
@@ -455,7 +454,7 @@ struct ProjectAssetWriteSession::Impl {
                     directoryAtIntermediate = true;
                 else if (!SameFilename(live, from))
                     return Result<void>::Err(WriteError("Directory recovery identity conflicts"));
-                relocation = ProjectAssetDirectoryRelocation{source, destination};
+                relocation = DirectoryRelocation{source, destination};
                 if (directoryMoved && !journal.at("committed").get<bool>() && !caseOnlyRelocation) {
                     std::error_code ec;
                     const bool sourceExists = std::filesystem::exists(from, ec);
@@ -590,45 +589,45 @@ struct ProjectAssetWriteSession::Impl {
     }
 };
 
-ProjectAssetWriteSession::ProjectAssetWriteSession(std::unique_ptr<Impl> impl)
+WriteSession::WriteSession(std::unique_ptr<Impl> impl)
     : impl_(std::move(impl)) {}
-ProjectAssetWriteSession::~ProjectAssetWriteSession() = default;
-auto ProjectAssetWriteSession::StagingRoot() const noexcept -> const std::filesystem::path& {
+WriteSession::~WriteSession() = default;
+auto WriteSession::StagingRoot() const noexcept -> const std::filesystem::path& {
     return impl_->staging;
 }
 
-auto ProjectAssetWriteSession::CaptureBeforeHash(const std::filesystem::path& relativePath) const
+auto WriteSession::CaptureBeforeHash(const std::filesystem::path& relativePath) const
     -> Result<std::string> {
     DUCT_TRY_ASSIGN(auto target, ValidateTarget(impl_->root, relativePath));
     DUCT_TRY_ASSIGN(auto bytes, ReadOptional(target));
     return Result<std::string>::Ok(Digest(bytes));
 }
 
-auto ProjectAssetWriteSession::Begin(const std::filesystem::path& projectRoot)
-    -> Result<std::unique_ptr<ProjectAssetWriteSession>> {
+auto WriteSession::Begin(const std::filesystem::path& projectRoot)
+    -> Result<std::unique_ptr<WriteSession>> {
     auto impl = std::make_unique<Impl>();
     std::error_code ec;
     impl->root = std::filesystem::canonical(projectRoot, ec);
     if (ec)
-        return Result<std::unique_ptr<ProjectAssetWriteSession>>::Err(
+        return Result<std::unique_ptr<WriteSession>>::Err(
             WriteError("Project root is unavailable: " + ec.message()));
     DUCT_TRY_ASSIGN(auto control, ContainedPath(impl->root, ".duct"));
     std::filesystem::create_directories(control, ec);
     if (ec)
-        return Result<std::unique_ptr<ProjectAssetWriteSession>>::Err(
+        return Result<std::unique_ptr<WriteSession>>::Err(
             WriteError("Cannot create project asset control directory: " + ec.message()));
     DUCT_TRY_ASSIGN(auto lockPath, ContainedPath(impl->root, ".duct/assets.lock"));
 #if defined(_WIN32)
     impl->lock = CreateFileW(lockPath.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
                              OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (impl->lock == INVALID_HANDLE_VALUE) {
-        return Result<std::unique_ptr<ProjectAssetWriteSession>>::Err(
+        return Result<std::unique_ptr<WriteSession>>::Err(
             WriteError("Project asset writer is busy or its lock cannot be opened"));
     }
 #else
     impl->lock = open(lockPath.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
     if (impl->lock < 0 || flock(impl->lock, LOCK_EX | LOCK_NB) != 0) {
-        return Result<std::unique_ptr<ProjectAssetWriteSession>>::Err(
+        return Result<std::unique_ptr<WriteSession>>::Err(
             WriteError("Project asset writer is busy or its lock cannot be opened"));
     }
 #endif
@@ -638,54 +637,54 @@ auto ProjectAssetWriteSession::Begin(const std::filesystem::path& projectRoot)
         impl->staging,
         ContainedPath(impl->root, std::filesystem::path(".duct/transactions") / operation));
     if (!std::filesystem::create_directories(impl->staging, ec) || ec) {
-        return Result<std::unique_ptr<ProjectAssetWriteSession>>::Err(
+        return Result<std::unique_ptr<WriteSession>>::Err(
             WriteError("Cannot create unique asset staging directory"));
     }
-    return Result<std::unique_ptr<ProjectAssetWriteSession>>::Ok(
-        std::unique_ptr<ProjectAssetWriteSession>(new ProjectAssetWriteSession(std::move(impl))));
+    return Result<std::unique_ptr<WriteSession>>::Ok(
+        std::unique_ptr<WriteSession>(new WriteSession(std::move(impl))));
 }
 
-auto ProjectAssetWriteSession::BeginExclusiveLock(const std::filesystem::path& projectRoot)
-    -> Result<std::unique_ptr<ProjectAssetWriteSession>> {
+auto WriteSession::BeginExclusiveLock(const std::filesystem::path& projectRoot)
+    -> Result<std::unique_ptr<WriteSession>> {
     auto impl = std::make_unique<Impl>();
     std::error_code ec;
     impl->root = std::filesystem::canonical(projectRoot, ec);
     if (ec)
-        return Result<std::unique_ptr<ProjectAssetWriteSession>>::Err(
+        return Result<std::unique_ptr<WriteSession>>::Err(
             WriteError("Project root is unavailable: " + ec.message()));
     DUCT_TRY_ASSIGN(auto control, ContainedPath(impl->root, ".duct"));
     std::filesystem::create_directories(control, ec);
     if (ec)
-        return Result<std::unique_ptr<ProjectAssetWriteSession>>::Err(
+        return Result<std::unique_ptr<WriteSession>>::Err(
             WriteError("Cannot create project asset control directory: " + ec.message()));
     DUCT_TRY_ASSIGN(auto lockPath, ContainedPath(impl->root, ".duct/assets.lock"));
 #if defined(_WIN32)
     impl->lock = CreateFileW(lockPath.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
                              OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (impl->lock == INVALID_HANDLE_VALUE) {
-        return Result<std::unique_ptr<ProjectAssetWriteSession>>::Err(
+        return Result<std::unique_ptr<WriteSession>>::Err(
             WriteError("Project asset writer is busy or its lock cannot be opened"));
     }
 #else
     impl->lock = open(lockPath.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
     if (impl->lock < 0 || flock(impl->lock, LOCK_EX | LOCK_NB) != 0) {
-        return Result<std::unique_ptr<ProjectAssetWriteSession>>::Err(
+        return Result<std::unique_ptr<WriteSession>>::Err(
             WriteError("Project asset writer is busy or its lock cannot be opened"));
     }
 #endif
-    return Result<std::unique_ptr<ProjectAssetWriteSession>>::Ok(
-        std::unique_ptr<ProjectAssetWriteSession>(new ProjectAssetWriteSession(std::move(impl))));
+    return Result<std::unique_ptr<WriteSession>>::Ok(
+        std::unique_ptr<WriteSession>(new WriteSession(std::move(impl))));
 }
 
-auto ProjectAssetWriteSession::Commit(std::span<const ProjectAssetFileUpdate> updates,
+auto WriteSession::Commit(std::span<const FileUpdate> updates,
                                       const std::atomic_bool& cancelled,
                                       std::span<const std::filesystem::path> newDirectories,
-                                      std::optional<ProjectAssetDirectoryRelocation> relocation,
-                                      const std::function<void(ProjectAssetCommitStage, std::size_t)>& observe)
-    -> Result<ProjectAssetCommitOutcome> {
+                                      std::optional<DirectoryRelocation> relocation,
+                                      const std::function<void(CommitStage, std::size_t)>& observe)
+    -> Result<CommitOutcome> {
     if (impl_->committed || (updates.empty() && newDirectories.empty() && !relocation) ||
         updates.size() + newDirectories.size() > kMaxUpdateCount) {
-        return Result<ProjectAssetCommitOutcome>::Err(
+        return Result<CommitOutcome>::Err(
             WriteError("Asset commit requires a nonempty, bounded, unpublished write set"));
     }
     Json journal{{"schemaVersion", 3},           {"operation", impl_->staging.filename().string()},
@@ -701,7 +700,7 @@ auto ProjectAssetWriteSession::Commit(std::span<const ProjectAssetFileUpdate> up
             EquivalentPaths(source, destination) && !SameFilename(source, destination);
         if (source.parent_path() != destination.parent_path() || !newDirectories.empty() ||
             (EquivalentPaths(source, destination) && SameFilename(source, destination)))
-            return Result<ProjectAssetCommitOutcome>::Err(WriteError("Invalid directory relocation"));
+            return Result<CommitOutcome>::Err(WriteError("Invalid directory relocation"));
         std::error_code ec;
         if (caseOnly) {
             const auto intermediateRelative =
@@ -712,7 +711,7 @@ auto ProjectAssetWriteSession::Commit(std::span<const ProjectAssetFileUpdate> up
             DUCT_TRY_ASSIGN(auto intermediate, ValidateTarget(impl_->root, intermediateRelative));
             const bool intermediateExists = std::filesystem::exists(intermediate, ec);
             if (ec || intermediateExists)
-                return Result<ProjectAssetCommitOutcome>::Err(
+                return Result<CommitOutcome>::Err(
                     WriteError("Directory destination conflicts"));
             DUCT_TRY_ASSIGN(auto from, io::PathToGenericUtf8(relocation->source));
             DUCT_TRY_ASSIGN(auto to, io::PathToGenericUtf8(relocation->destination));
@@ -726,7 +725,7 @@ auto ProjectAssetWriteSession::Commit(std::span<const ProjectAssetFileUpdate> up
         } else {
             const bool exists = std::filesystem::exists(destination, ec);
             if (exists || ec)
-                return Result<ProjectAssetCommitOutcome>::Err(
+                return Result<CommitOutcome>::Err(
                     WriteError("Directory destination conflicts"));
             DUCT_TRY_ASSIGN(auto identity, DirectoryIdentity(source));
             DUCT_TRY_ASSIGN(auto from, io::PathToGenericUtf8(relocation->source));
@@ -755,14 +754,14 @@ auto ProjectAssetWriteSession::Commit(std::span<const ProjectAssetFileUpdate> up
         std::error_code ec;
         const bool exists = std::filesystem::exists(target, ec);
         if (ec || exists || !unique.insert(target).second)
-            return Result<ProjectAssetCommitOutcome>::Err(WriteError(
+            return Result<CommitOutcome>::Err(WriteError(
                 "Directory creation target exists, is duplicated, or cannot be inspected"));
         DUCT_TRY_ASSIGN(auto text, io::PathToGenericUtf8(relative));
         journal["newDirectories"].push_back(text);
         for (auto parent = relative; !parent.empty(); parent = parent.parent_path()) {
             const bool parentExists = std::filesystem::exists(preparationPath(impl_->root / parent), ec);
             if (ec)
-                return Result<ProjectAssetCommitOutcome>::Err(WriteError(ec.message()));
+                return Result<CommitOutcome>::Err(WriteError(ec.message()));
             if (parentExists)
                 break;
             directories.insert(parent);
@@ -770,36 +769,36 @@ auto ProjectAssetWriteSession::Commit(std::span<const ProjectAssetFileUpdate> up
     }
     for (std::size_t index = 0; index < updates.size(); ++index) {
         if (cancelled.load())
-            return Result<ProjectAssetCommitOutcome>::Err(
+            return Result<CommitOutcome>::Err(
                 ErrorCode::OperationCancelled, "Asset operation cancelled before publication",
                 ErrorSubsystem::Tooling);
         const auto& update = updates[index];
         DUCT_TRY_ASSIGN(auto target, ValidateTarget(impl_->root, update.relativePath));
         if (!unique.insert(target).second)
-            return Result<ProjectAssetCommitOutcome>::Err(
+            return Result<CommitOutcome>::Err(
                 WriteError("Duplicate asset write target"));
         if (update.bytes && update.bytes->size() > kMaxFileBytes)
-            return Result<ProjectAssetCommitOutcome>::Err(
+            return Result<CommitOutcome>::Err(
                 WriteError("Asset update exceeds file byte limit"));
         const auto remaining = 4ULL * kMaxFileBytes - totalBytes;
         const auto afterSize = update.bytes ? update.bytes->size() : 0;
         if (afterSize > remaining)
-            return Result<ProjectAssetCommitOutcome>::Err(WriteError("Asset preparation byte budget exceeded"));
+            return Result<CommitOutcome>::Err(WriteError("Asset preparation byte budget exceeded"));
         DUCT_TRY_ASSIGN(auto before, ReadOptional(preparationPath(target),
                                                 std::min<std::size_t>(kMaxFileBytes, remaining - afterSize)));
         if (Digest(before) != update.expectedBeforeHash)
-            return Result<ProjectAssetCommitOutcome>::Err(WriteError("Asset write precondition conflicts"));
+            return Result<CommitOutcome>::Err(WriteError("Asset write precondition conflicts"));
         if (update.previousPathSpelling) {
             DUCT_TRY_ASSIGN(auto previous,
                             ValidateTarget(impl_->root, *update.previousPathSpelling));
             if (!before || !update.bytes || previous.parent_path() != target.parent_path() ||
                 ProjectPathLess{}(previous, target) || ProjectPathLess{}(target, previous))
-                return Result<ProjectAssetCommitOutcome>::Err(
+                return Result<CommitOutcome>::Err(
                     WriteError("Invalid case-only file update"));
         }
         totalBytes += (before ? before->size() : 0) + (update.bytes ? update.bytes->size() : 0);
         if (totalBytes > 4ULL * kMaxFileBytes)
-            return Result<ProjectAssetCommitOutcome>::Err(
+            return Result<CommitOutcome>::Err(
                 WriteError("Asset update set exceeds byte limit"));
         if (before)
             DUCT_TRY(io::WriteBinaryFileAtomic(impl_->staging / "before" / std::to_string(index),
@@ -821,7 +820,7 @@ auto ProjectAssetWriteSession::Commit(std::span<const ProjectAssetFileUpdate> up
                 std::error_code ec;
                 const bool exists = std::filesystem::exists(preparationPath(impl_->root / parent), ec);
                 if (ec)
-                    return Result<ProjectAssetCommitOutcome>::Err(
+                    return Result<CommitOutcome>::Err(
                         WriteError("Cannot inspect asset destination directory: " + ec.message()));
                 if (exists)
                     break;
@@ -836,24 +835,24 @@ auto ProjectAssetWriteSession::Commit(std::span<const ProjectAssetFileUpdate> up
         journal["directories"].push_back(text);
     }
     if (cancelled.load())
-        return Result<ProjectAssetCommitOutcome>::Err(
+        return Result<CommitOutcome>::Err(
             ErrorCode::OperationCancelled, "Asset operation cancelled before publication",
             ErrorSubsystem::Tooling);
     for (std::size_t index = 0; index < targets.size(); ++index) {
         DUCT_TRY_ASSIGN(auto current, ReadOptional(preparationPath(targets[index])));
         if (Digest(current) != journal["files"][index]["beforeHash"].get<std::string>())
-            return Result<ProjectAssetCommitOutcome>::Err(WriteError(
+            return Result<CommitOutcome>::Err(WriteError(
                 "Asset destination changed during preparation: " + targets[index].string()));
     }
     const auto journalPath = impl_->root / std::filesystem::path(kJournalName);
     const auto journalText = journal.dump();
     if (journalText.size() > kMaxJournalBytes || directories.size() > kMaxUpdateCount) {
-        return Result<ProjectAssetCommitOutcome>::Err(
+        return Result<CommitOutcome>::Err(
             WriteError("Asset transaction journal exceeds its size limit"));
     }
     DUCT_TRY(io::WriteTextFileAtomic(journalPath, journalText, "Prepare asset journal"));
     if (observe)
-        observe(ProjectAssetCommitStage::JournalPrepared, 0);
+        observe(CommitStage::JournalPrepared, 0);
     for (const auto& directory : directories) {
         std::error_code ec;
         std::filesystem::create_directory(impl_->root / directory, ec);
@@ -862,13 +861,13 @@ auto ProjectAssetWriteSession::Commit(std::span<const ProjectAssetFileUpdate> up
             auto restored = impl_->Recover();
             if (restored.IsErr())
                 failure = std::move(failure).WithRelated(std::move(restored).TakeError());
-            return Result<ProjectAssetCommitOutcome>::Err(std::move(failure));
+            return Result<CommitOutcome>::Err(std::move(failure));
         }
     }
     if (relocation) {
         DUCT_TRY_ASSIGN(auto identity, DirectoryIdentity(impl_->root / relocation->source));
         if (identity != journal["relocation"]["identity"].get<std::string>())
-            return Result<ProjectAssetCommitOutcome>::Err(WriteError("Directory changed before relocation"));
+            return Result<CommitOutcome>::Err(WriteError("Directory changed before relocation"));
         auto relocated = Result<void>::Ok();
         if (relocationIntermediate) {
             relocated = io::RenameDirectoryNoReplace(impl_->root / relocation->source,
@@ -885,25 +884,25 @@ auto ProjectAssetWriteSession::Commit(std::span<const ProjectAssetFileUpdate> up
             auto restored = impl_->Recover();
             if (restored.IsErr())
                 failure = std::move(failure).WithRelated(std::move(restored).TakeError());
-            return Result<ProjectAssetCommitOutcome>::Err(std::move(failure));
+            return Result<CommitOutcome>::Err(std::move(failure));
         }
         if (observe)
-            observe(ProjectAssetCommitStage::DirectoryRelocated, 0);
+            observe(CommitStage::DirectoryRelocated, 0);
     }
     for (std::size_t index = 0; index < updates.size(); ++index) {
         DUCT_TRY_ASSIGN(auto current, ReadOptional(targets[index]));
         if (Digest(current) != updates[index].expectedBeforeHash)
-            return Result<ProjectAssetCommitOutcome>::Err(WriteError("Asset changed during publication; recovery required"));
+            return Result<CommitOutcome>::Err(WriteError("Asset changed during publication; recovery required"));
         auto applied = ApplyFile(targets[index], updates[index].bytes);
         if (applied.IsErr()) {
             auto failure = std::move(applied).TakeError();
             auto restored = impl_->Recover();
             if (restored.IsErr())
                 failure = std::move(failure).WithRelated(std::move(restored).TakeError());
-            return Result<ProjectAssetCommitOutcome>::Err(std::move(failure));
+            return Result<CommitOutcome>::Err(std::move(failure));
         }
         if (observe)
-            observe(ProjectAssetCommitStage::FilePublished, index);
+            observe(CommitStage::FilePublished, index);
     }
     journal["committed"] = true;
     auto marked = io::WriteTextFileAtomic(journalPath, journal.dump(), "Commit asset journal");
@@ -912,16 +911,16 @@ auto ProjectAssetWriteSession::Commit(std::span<const ProjectAssetFileUpdate> up
         auto restored = impl_->Recover();
         if (restored.IsErr())
             failure = std::move(failure).WithRelated(std::move(restored).TakeError());
-        return Result<ProjectAssetCommitOutcome>::Err(std::move(failure));
+        return Result<CommitOutcome>::Err(std::move(failure));
     }
     impl_->committed = true;
     if (observe)
-        observe(ProjectAssetCommitStage::CommitMarked, 0);
-    ProjectAssetCommitOutcome outcome;
+        observe(CommitStage::CommitMarked, 0);
+    CommitOutcome outcome;
     auto cleaned = impl_->Recover();
     if (cleaned.IsErr())
         outcome.cleanupDiagnostic = std::string(cleaned.GetError().Message());
-    return Result<ProjectAssetCommitOutcome>::Ok(std::move(outcome));
+    return Result<CommitOutcome>::Ok(std::move(outcome));
 }
 
 auto CollectUncommittedTransactionLocators(const std::filesystem::path& projectRoot)

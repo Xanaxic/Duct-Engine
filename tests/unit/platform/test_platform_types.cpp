@@ -199,7 +199,7 @@ TEST(PlatformWindowChrome, ResolvesNativeCaptionButtonCommandFromHitTest) {
     using duct::platform::win32::Win32CaptionButtonCommand;
 
     EXPECT_EQ(duct::platform::win32::ResolveCaptionButtonCommand(HTMAXBUTTON),
-              Win32CaptionButtonCommand::MaximizeOrRestore);
+              Win32CaptionButtonCommand::ToggleMaximize);
     EXPECT_EQ(duct::platform::win32::ResolveCaptionButtonCommand(HTCLIENT),
               Win32CaptionButtonCommand::None);
 }
@@ -431,7 +431,7 @@ TEST(PlatformTypes, MigratedCases) {
         EXPECT_EQ(capabilities.maximizeButtonActionOwner,
                   duct::platform::WindowMaximizeButtonActionOwner::Platform);
         EXPECT_EQ(capabilities.interactiveResizePresentationOwner,
-                  duct::platform::WindowInteractiveResizePresentationOwner::Platform);
+                  duct::platform::InteractiveResizePresentationOwner::Platform);
         EXPECT_EQ(duct::platform::kInteractiveResizeBackground.r, 19);
         EXPECT_EQ(duct::platform::kInteractiveResizeLabelColor.r, 214);
         EXPECT_STREQ(duct::platform::kInteractiveResizeLabel, "Resizing...");
@@ -524,7 +524,7 @@ TEST(PlatformTypes, MigratedCases) {
         EXPECT_TRUE(window.SetHitTestProvider(duct::platform::WindowHitTestProvider{}).IsErr());
         EXPECT_TRUE(window.ClearHitTestProvider().IsErr());
         EXPECT_TRUE(window.Minimize().IsErr());
-        EXPECT_TRUE(window.MaximizeOrRestore().IsErr());
+        EXPECT_TRUE(window.ToggleMaximize().IsErr());
         EXPECT_TRUE(window.RequestClose().IsErr());
         EXPECT_TRUE(window.IsMaximized().IsErr());
         EXPECT_TRUE(window.GetPlacement().IsErr());

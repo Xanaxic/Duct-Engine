@@ -117,7 +117,7 @@ namespace {
 
 } // namespace
 
-auto ForwardGeometryPass::DrawCommands(rhi::RHICommandList& commandList,
+auto ForwardGeometryPass::DrawCommands(rhi::CommandList& commandList,
                                        rhi::PipelineHandle pipelineLayout,
                                        std::span<const DrawCommand> draws) -> Result<void> {
     for (const auto& draw : draws) {
@@ -181,7 +181,7 @@ auto SortForwardTransparentRenderItems(std::span<const scene_renderer::RenderIte
     return Result<std::vector<std::size_t>>::Ok(std::move(order));
 }
 
-auto ForwardGeometryPass::Create(rhi::RHIDevice& device, const shader::ShaderPackage& vertexPackage,
+auto ForwardGeometryPass::Create(rhi::Device& device, const shader::ShaderPackage& vertexPackage,
                                  const shader::ShaderPackage& fragmentPackage,
                                  rhi::BindGroupLayoutHandle frameLayout,
                                  rhi::BindGroupLayoutHandle materialLayout,
@@ -315,7 +315,7 @@ auto ForwardGeometryPass::Prepare(std::span<const scene_renderer::RenderItem> it
                                   resource::ResourceRegistry& resources,
                                   render_residency::RenderResidencyManager& residency,
                                   ForwardPipelineFrameDiagnostics& diagnostics,
-                                  render_residency::RenderResidencyUploadTransaction* upload)
+                                  render_residency::UploadTransaction* upload)
     -> Result<void> {
     InvalidatePreparedDraws();
     if (items.empty()) {
@@ -448,7 +448,7 @@ auto ForwardGeometryPass::Prepare(std::span<const scene_renderer::RenderItem> it
     return Result<void>::Ok();
 }
 
-auto ForwardGeometryPass::RecordOpaqueAndAlphaTest(rhi::RHICommandList& commandList,
+auto ForwardGeometryPass::RecordOpaqueAndAlphaTest(rhi::CommandList& commandList,
                                                    rhi::BindGroupHandle frameBindGroup,
                                                    rhi::BindGroupHandle environmentBindGroup)
     -> Result<void> {
@@ -471,7 +471,7 @@ auto ForwardGeometryPass::RecordOpaqueAndAlphaTest(rhi::RHICommandList& commandL
     return DrawCommands(commandList, pipelineLayout_, alphaTestDrawCommands_);
 }
 
-auto ForwardGeometryPass::RecordTransparent(rhi::RHICommandList& commandList,
+auto ForwardGeometryPass::RecordTransparent(rhi::CommandList& commandList,
                                             rhi::BindGroupHandle frameBindGroup,
                                             rhi::BindGroupHandle environmentBindGroup)
     -> Result<void> {

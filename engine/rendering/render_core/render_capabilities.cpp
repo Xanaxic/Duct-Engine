@@ -9,12 +9,12 @@ namespace duct::render {
 
 namespace {
 
-[[nodiscard]] auto Contains(const std::vector<RenderCapability>& capabilities,
-                            RenderCapability capability) -> bool {
+[[nodiscard]] auto Contains(const std::vector<Capability>& capabilities,
+                            Capability capability) -> bool {
     return std::find(capabilities.begin(), capabilities.end(), capability) != capabilities.end();
 }
 
-void AddUnique(std::vector<RenderCapability>& capabilities, RenderCapability capability) {
+void AddUnique(std::vector<Capability>& capabilities, Capability capability) {
     if (!Contains(capabilities, capability)) {
         capabilities.push_back(capability);
     }
@@ -22,47 +22,47 @@ void AddUnique(std::vector<RenderCapability>& capabilities, RenderCapability cap
 
 } // namespace
 
-auto CapabilityName(RenderCapability capability) noexcept -> const char* {
+auto CapabilityName(Capability capability) noexcept -> const char* {
     switch (capability) {
-    case RenderCapability::SwapchainOutput:
+    case Capability::SwapchainOutput:
         return "SwapchainOutput";
-    case RenderCapability::ViewportTextureOutput:
+    case Capability::ViewportTextureOutput:
         return "ViewportTextureOutput";
-    case RenderCapability::OffscreenOutput:
+    case Capability::OffscreenOutput:
         return "OffscreenOutput";
-    case RenderCapability::CaptureOutput:
+    case Capability::CaptureOutput:
         return "CaptureOutput";
-    case RenderCapability::XRViewArrayOutput:
+    case Capability::XRViewArrayOutput:
         return "XRViewArrayOutput";
-    case RenderCapability::Multiview:
+    case Capability::Multiview:
         return "Multiview";
-    case RenderCapability::UiCompositeFrame:
+    case Capability::UiCompositeFrame:
         return "UiCompositeFrame";
-    case RenderCapability::FrameGraphBuild:
+    case Capability::FrameGraphBuild:
         return "FrameGraphBuild";
     }
     return "Unknown";
 }
 
-auto NegotiateCapabilities(const RenderCapabilityRequest& request,
-                           const std::vector<RenderCapability>& available)
-    -> Result<RenderCapabilityReport> {
-    RenderCapabilityReport report;
+auto NegotiateCapabilities(const CapabilityRequest& request,
+                           const std::vector<Capability>& available)
+    -> Result<CapabilityReport> {
+    CapabilityReport report;
 
-    for (RenderCapability capability : request.required) {
+    for (Capability capability : request.required) {
         if (Contains(available, capability)) {
             AddUnique(report.enabled, capability);
             continue;
         }
 
         report.missingRequired.push_back(capability);
-        report.diagnostics.Add(RenderDiagnosticSeverity::Error,
+        report.diagnostics.Add(DiagnosticSeverity::Error,
                                "render.required_capability_missing",
                                std::string("Required render capability is unavailable: ") +
                                    CapabilityName(capability));
     }
 
-    for (RenderCapability capability : request.optional) {
+    for (Capability capability : request.optional) {
         if (Contains(available, capability)) {
             AddUnique(report.enabled, capability);
             continue;
@@ -70,18 +70,18 @@ auto NegotiateCapabilities(const RenderCapabilityRequest& request,
 
         report.downgradedOptional.push_back(capability);
         report.diagnostics.Add(
-            RenderDiagnosticSeverity::Warning, "render.optional_capability_downgraded",
+            DiagnosticSeverity::Warning, "render.optional_capability_downgraded",
             std::string("Optional render capability downgraded: ") + CapabilityName(capability));
     }
 
     if (!report.missingRequired.empty()) {
-        return Result<RenderCapabilityReport>::Err(
+        return Result<CapabilityReport>::Err(
             ErrorCode::InvalidData,
             "Render capability negotiation failed: required capabilities are unavailable",
             duct::ErrorSubsystem::Rendering);
     }
 
-    return Result<RenderCapabilityReport>::Ok(std::move(report));
+    return Result<CapabilityReport>::Ok(std::move(report));
 }
 
 } // namespace duct::render

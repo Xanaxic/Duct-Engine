@@ -239,7 +239,7 @@ auto main(int argc, char* argv[]) -> int {
     }
     auto project = std::move(projectResult).Unwrap();
     const auto assetDatabasePath =
-        duct::asset_database::AssetDatabasePathForProject(project.projectRoot);
+        duct::asset_database::PathForProject(project.projectRoot);
 
     const std::atomic_bool cancelled = false;
     auto imported = duct::asset_importer::ImportProjectAsset(

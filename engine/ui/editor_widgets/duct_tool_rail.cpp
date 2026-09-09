@@ -94,7 +94,7 @@ namespace {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ValidateFont(const ui_theme::UiFontBinding& font, std::string_view role)
+[[nodiscard]] auto ValidateFont(const ui_theme::FontBinding& font, std::string_view role)
     -> Result<void> {
     if (!font.handle.IsValid() || !std::isfinite(font.sizePx) || font.sizePx <= 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -150,7 +150,7 @@ namespace {
                                     "ToolRail auxiliary action");
 }
 
-[[nodiscard]] auto AddTooltipText(dgui::Canvas& canvas, const ui_theme::UiFontBinding& font,
+[[nodiscard]] auto AddTooltipText(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
                                   float drawSize, dgui::Vec2 position, dgui::Color color,
                                   std::string_view text) -> Result<void> {
     return canvas.AddText(font, drawSize, position, color, text);

@@ -22,8 +22,8 @@ using duct::frame_graph::FrameGraph;
 using duct::frame_graph::UseKind;
 using duct::frame_graph::FrameResourceState;
 using duct::frame_graph::ResourceHandle;
-using duct::render_overlays::AnalyticGridOverlayConfig;
-using duct::render_overlays::AnalyticGridOverlayPass;
+using duct::render_overlays::AnalyticGridConfig;
+using duct::render_overlays::AnalyticGridPass;
 using duct::tests::rendering::MockDevice;
 
 [[nodiscard]] auto MakeSceneColorDesc() -> duct::frame_graph::TextureDesc {
@@ -46,17 +46,17 @@ using duct::tests::rendering::MockDevice;
     };
 }
 
-[[nodiscard]] auto TestOverlayIdentity() -> duct::render::RenderGraphBindingIdentity {
-    return duct::render::RenderGraphBindingIdentity{
-        .frameSerial = duct::render::RenderFrameSerial{.value = 1},
-        .outputId = duct::render::RenderOutputId{"editor.viewport"},
+[[nodiscard]] auto TestOverlayIdentity() -> duct::render::GraphBindingIdentity {
+    return duct::render::GraphBindingIdentity{
+        .frameSerial = duct::render::FrameSerial{.value = 1},
+        .outputId = duct::render::OutputId{"editor.viewport"},
     };
 }
 
 [[nodiscard]] auto MakeSceneColorBinding(const duct::frame_graph::Builder& builder,
                                          duct::frame_graph::ResourceHandle resource)
-    -> duct::render::RenderColorGraphBinding {
-    return duct::render::RenderColorGraphBinding{
+    -> duct::render::ColorGraphBinding {
+    return duct::render::ColorGraphBinding{
         .texture =
             {
                 .identity = TestOverlayIdentity(),
@@ -66,14 +66,14 @@ using duct::tests::rendering::MockDevice;
                 .format = duct::rhi::Format::R16G16B16A16_SFloat,
                 .sampleCount = 1,
             },
-        .colorDomain = duct::render::RenderColorDomain::SceneLinearHdr,
+        .colorDomain = duct::render::ColorDomain::SceneLinearHdr,
     };
 }
 
 [[nodiscard]] auto MakeSceneDepthBinding(const duct::frame_graph::Builder& builder,
                                          duct::frame_graph::ResourceHandle resource)
-    -> duct::render::RenderDepthGraphBinding {
-    return duct::render::RenderDepthGraphBinding{
+    -> duct::render::DepthGraphBinding {
+    return duct::render::DepthGraphBinding{
         .texture =
             {
                 .identity = TestOverlayIdentity(),
@@ -83,7 +83,7 @@ using duct::tests::rendering::MockDevice;
                 .format = duct::rhi::Format::D32_SFloat,
                 .sampleCount = 1,
             },
-        .depthConvention = duct::render::RenderDepthConvention::ZeroToOneLessCompare,
+        .depthConvention = duct::render::DepthConvention::ZeroToOneLessCompare,
     };
 }
 
@@ -103,22 +103,22 @@ void AddScenePass(FrameGraph& graph, ResourceHandle color, ResourceHandle depth)
 }
 
 TEST(AnalyticGridOverlay, RejectsInvalidConfig) {
-    AnalyticGridOverlayConfig config;
+    AnalyticGridConfig config;
 
     config.minorSpacing = 0.0F;
-    EXPECT_TRUE(duct::render_overlays::ValidateAnalyticGridOverlayConfig(config).IsErr());
+    EXPECT_TRUE(duct::render_overlays::ValidateAnalyticGridConfig(config).IsErr());
     config.minorSpacing = 1.0F;
 
     config.majorLineEvery = 0;
-    EXPECT_TRUE(duct::render_overlays::ValidateAnalyticGridOverlayConfig(config).IsErr());
+    EXPECT_TRUE(duct::render_overlays::ValidateAnalyticGridConfig(config).IsErr());
     config.majorLineEvery = 10;
 
     config.fadeStart = config.halfExtent;
-    EXPECT_TRUE(duct::render_overlays::ValidateAnalyticGridOverlayConfig(config).IsErr());
+    EXPECT_TRUE(duct::render_overlays::ValidateAnalyticGridConfig(config).IsErr());
     config.fadeStart = 350.0F;
 
     config.axisXColor.x = 1.5F;
-    EXPECT_TRUE(duct::render_overlays::ValidateAnalyticGridOverlayConfig(config).IsErr());
+    EXPECT_TRUE(duct::render_overlays::ValidateAnalyticGridConfig(config).IsErr());
 }
 
 TEST(AnalyticGridOverlay, RejectsPostTonemapPhase) {
@@ -128,16 +128,16 @@ TEST(AnalyticGridOverlay, RejectsPostTonemapPhase) {
     ASSERT_TRUE(shaderLibraryResult.IsOk()) << shaderLibraryResult.GetError().Message();
     auto shaderLibrary = std::move(shaderLibraryResult).Unwrap();
     auto pass =
-        AnalyticGridOverlayPass::Create(duct::render_overlays::AnalyticGridOverlayPassCreateDesc{
+        AnalyticGridPass::Create(duct::render_overlays::AnalyticGridPassCreateDesc{
             .device = &device,
             .shaderLibrary = &shaderLibrary,
         });
     ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
     FrameGraph graph;
-    duct::render::RenderOverlayFrameContext context{.frameGraph = graph};
+    duct::render::OverlayFrameContext context{.frameGraph = graph};
 
     auto build =
-        pass.Unwrap()->Build(context, duct::render::RenderOverlayPhase::ViewportColorAfterTonemap);
+        pass.Unwrap()->Build(context, duct::render::OverlayPhase::ViewportColorAfterTonemap);
 
     ASSERT_TRUE(build.IsErr());
     EXPECT_EQ(build.GetError().Code(), duct::ErrorCode::InvalidData);
@@ -151,7 +151,7 @@ TEST(AnalyticGridOverlay, DeclaresSceneColorAndDepthReadAttachments) {
     ASSERT_TRUE(shaderLibraryResult.IsOk()) << shaderLibraryResult.GetError().Message();
     auto shaderLibrary = std::move(shaderLibraryResult).Unwrap();
     auto pass =
-        AnalyticGridOverlayPass::Create(duct::render_overlays::AnalyticGridOverlayPassCreateDesc{
+        AnalyticGridPass::Create(duct::render_overlays::AnalyticGridPassCreateDesc{
             .device = &device,
             .shaderLibrary = &shaderLibrary,
         });
@@ -165,7 +165,7 @@ TEST(AnalyticGridOverlay, DeclaresSceneColorAndDepthReadAttachments) {
     ASSERT_TRUE(depth.IsOk()) << depth.GetError().Message();
     AddScenePass(graph, color.Unwrap(), depth.Unwrap());
 
-    duct::render::RenderOverlayFrameContext context{
+    duct::render::OverlayFrameContext context{
         .frameGraph = graph,
         .expectedIdentity = TestOverlayIdentity(),
         .sceneColor = MakeSceneColorBinding(graph.GetBuilder(), color.Unwrap()),
@@ -174,7 +174,7 @@ TEST(AnalyticGridOverlay, DeclaresSceneColorAndDepthReadAttachments) {
     };
 
     auto build =
-        pass.Unwrap()->Build(context, duct::render::RenderOverlayPhase::SceneColorBeforeTonemap);
+        pass.Unwrap()->Build(context, duct::render::OverlayPhase::SceneColorBeforeTonemap);
     ASSERT_TRUE(build.IsOk()) << build.GetError().Message();
     auto compile = graph.Compile();
     ASSERT_TRUE(compile.IsOk()) << compile.GetError().Message();
@@ -210,7 +210,7 @@ TEST(AnalyticGridOverlay, RejectsDisplayColorBoundAsSceneColor) {
     ASSERT_TRUE(shaderLibraryResult.IsOk()) << shaderLibraryResult.GetError().Message();
     auto shaderLibrary = std::move(shaderLibraryResult).Unwrap();
     auto pass =
-        AnalyticGridOverlayPass::Create(duct::render_overlays::AnalyticGridOverlayPassCreateDesc{
+        AnalyticGridPass::Create(duct::render_overlays::AnalyticGridPassCreateDesc{
             .device = &device,
             .shaderLibrary = &shaderLibrary,
         });
@@ -225,8 +225,8 @@ TEST(AnalyticGridOverlay, RejectsDisplayColorBoundAsSceneColor) {
     AddScenePass(graph, color.Unwrap(), depth.Unwrap());
 
     auto sceneColor = MakeSceneColorBinding(graph.GetBuilder(), color.Unwrap());
-    sceneColor.colorDomain = duct::render::RenderColorDomain::DisplayAcesUnorm;
-    duct::render::RenderOverlayFrameContext context{
+    sceneColor.colorDomain = duct::render::ColorDomain::DisplayAcesUnorm;
+    duct::render::OverlayFrameContext context{
         .frameGraph = graph,
         .expectedIdentity = TestOverlayIdentity(),
         .sceneColor = sceneColor,
@@ -235,7 +235,7 @@ TEST(AnalyticGridOverlay, RejectsDisplayColorBoundAsSceneColor) {
     };
 
     auto build =
-        pass.Unwrap()->Build(context, duct::render::RenderOverlayPhase::SceneColorBeforeTonemap);
+        pass.Unwrap()->Build(context, duct::render::OverlayPhase::SceneColorBeforeTonemap);
     ASSERT_TRUE(build.IsErr());
     EXPECT_NE(std::string(build.GetError().Message()).find("color domain"), std::string::npos);
     pass.Unwrap()->Shutdown();
@@ -248,7 +248,7 @@ TEST(AnalyticGridOverlay, RequiresMatchingFrameGraphResourceFormats) {
     ASSERT_TRUE(shaderLibraryResult.IsOk()) << shaderLibraryResult.GetError().Message();
     auto shaderLibrary = std::move(shaderLibraryResult).Unwrap();
     auto pass =
-        AnalyticGridOverlayPass::Create(duct::render_overlays::AnalyticGridOverlayPassCreateDesc{
+        AnalyticGridPass::Create(duct::render_overlays::AnalyticGridPassCreateDesc{
             .device = &device,
             .shaderLibrary = &shaderLibrary,
         });
@@ -264,7 +264,7 @@ TEST(AnalyticGridOverlay, RequiresMatchingFrameGraphResourceFormats) {
 
     auto sceneColor = MakeSceneColorBinding(graph.GetBuilder(), color.Unwrap());
     sceneColor.texture.format = duct::rhi::Format::R8G8B8A8_UNorm;
-    duct::render::RenderOverlayFrameContext context{
+    duct::render::OverlayFrameContext context{
         .frameGraph = graph,
         .expectedIdentity = TestOverlayIdentity(),
         .sceneColor = sceneColor,
@@ -273,7 +273,7 @@ TEST(AnalyticGridOverlay, RequiresMatchingFrameGraphResourceFormats) {
     };
 
     auto build =
-        pass.Unwrap()->Build(context, duct::render::RenderOverlayPhase::SceneColorBeforeTonemap);
+        pass.Unwrap()->Build(context, duct::render::OverlayPhase::SceneColorBeforeTonemap);
     EXPECT_TRUE(build.IsErr());
     EXPECT_NE(std::string(build.GetError().Message()).find("format does not match"),
               std::string::npos);

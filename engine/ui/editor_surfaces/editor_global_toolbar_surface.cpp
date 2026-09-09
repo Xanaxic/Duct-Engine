@@ -54,7 +54,7 @@ constexpr float kCommandButtonRounding = 1.5F;
     return {.min = ToMin(rect), .max = ToMax(rect)};
 }
 
-[[nodiscard]] auto MeasureText(dgui::Canvas& canvas, const ui_theme::UiFontBinding& font,
+[[nodiscard]] auto MeasureText(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
                                std::string_view text, float fontSize, float uiScale)
     -> Result<dgui::Vec2> {
     if (!font.handle.IsValid() || !std::isfinite(font.sizePx) || font.sizePx <= 0.0F) {
@@ -65,7 +65,7 @@ constexpr float kCommandButtonRounding = 1.5F;
     return canvas.MeasureText(font, fontSize * uiScale, text);
 }
 
-[[nodiscard]] auto DrawText(dgui::Canvas& canvas, const ui_theme::UiFontBinding& font,
+[[nodiscard]] auto DrawText(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
                             dgui::Vec2 position, std::string_view text, dgui::Color color,
                             float fontSize, float uiScale) -> Result<void> {
     if (!font.handle.IsValid() || !std::isfinite(font.sizePx) || font.sizePx <= 0.0F) {
@@ -76,7 +76,7 @@ constexpr float kCommandButtonRounding = 1.5F;
     return canvas.AddText(font, fontSize * uiScale, position, color, text);
 }
 
-[[nodiscard]] auto DrawLabel(dgui::Canvas& canvas, const ui_theme::UiFontBinding& font,
+[[nodiscard]] auto DrawLabel(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
                              const Rect& rect, std::string_view text, dgui::Color color,
                              float fontSize, float uiScale, float leftInset = 10.0F)
     -> Result<void> {
@@ -132,7 +132,7 @@ constexpr float kCommandButtonRounding = 1.5F;
         static_cast<std::uint8_t>(desc.model.buildConfiguration) >
             static_cast<std::uint8_t>(BuildConfiguration::Release) ||
         static_cast<std::uint8_t>(desc.model.uiScale) >
-            static_cast<std::uint8_t>(ui_runtime::UiUserScale::Percent150) ||
+            static_cast<std::uint8_t>(ui_runtime::UserScale::Percent150) ||
         !std::isfinite(desc.shellAnchors.primaryDividerX) ||
         !std::isfinite(desc.shellAnchors.primaryContentX) ||
         desc.shellAnchors.primaryDividerX < desc.rect.min.x ||
@@ -589,7 +589,7 @@ auto DrawGlobalToolbar(dgui::Frame& frame, dgui::Canvas& canvas,
             const Rect row{popupOrigin.x,
                            popupOrigin.y + static_cast<float>(index) * scaled(kScaleRowPitch),
                            scaled(184.0F), scaled(kScaleRowHeight)};
-            const auto candidate = static_cast<ui_runtime::UiUserScale>(index);
+            const auto candidate = static_cast<ui_runtime::UserScale>(index);
             const bool selected = model.uiScale == candidate;
             auto interaction = popupCanvas.HitTarget({.id = {.value = kScaleRowIds[index]},
                                                       .rect = ToDguiRect(row),

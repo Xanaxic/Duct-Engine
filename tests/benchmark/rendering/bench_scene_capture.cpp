@@ -192,7 +192,7 @@ TEST(SceneCaptureProfile, MeasuresCaptureCullingAndMockGpuPrepare) {
             duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
         ASSERT_TRUE(libraryResult.IsOk());
         auto library = std::move(libraryResult).Unwrap();
-        auto pipelineResult = duct::render_pipeline_forward::ForwardRenderPipelineInstance::Create({
+        auto pipelineResult = duct::render_pipeline_forward::ForwardPipelineInstance::Create({
             .device = {.rhiDevice = &device,
                        .gpuRuntime = &gpu,
                        .assetRegistry = &assets,
@@ -201,7 +201,7 @@ TEST(SceneCaptureProfile, MeasuresCaptureCullingAndMockGpuPrepare) {
             .shaderLibrary = library,
             .options =
                 {.environmentPolicy =
-                     duct::render_pipeline_forward::ForwardEnvironmentPolicy::AllowNoEnvironment},
+                     duct::render_pipeline_forward::EnvironmentPolicy::AllowNoEnvironment},
             .sceneSource = source.get(),
         });
         ASSERT_TRUE(pipelineResult.IsOk()) << pipelineResult.GetError().Message();
@@ -230,8 +230,8 @@ TEST(SceneCaptureProfile, MeasuresCaptureCullingAndMockGpuPrepare) {
                     float4x4::TryPerspective(duct::math::kPi / 4, 16.0F / 9.0F, 0.1F, 1000.0F)
                         .Unwrap();
                 duct::scene_renderer::RenderSceneCaptureRequest request{
-                    .serial = duct::render::RenderFrameSerial{1},
-                    .outputId = duct::render::RenderOutputId{"profile.viewport"},
+                    .serial = duct::render::FrameSerial{1},
+                    .outputId = duct::render::OutputId{"profile.viewport"},
                     .extent = {.width = 1280, .height = 720},
                     .camera =
                         duct::scene_renderer::ExternalCameraRequest{
@@ -275,7 +275,7 @@ TEST(SceneCaptureProfile, MeasuresCaptureCullingAndMockGpuPrepare) {
                     cullWork();
                 }
                 duct::render::FrameToken token;
-                duct::render::RenderFrameSnapshot snapshot{.serial = request.serial};
+                duct::render::FrameSnapshot snapshot{.serial = request.serial};
                 ASSERT_TRUE(
                     pipeline->BeginFrame({.snapshot = snapshot, .frameToken = token}).IsOk());
                 ASSERT_TRUE(pipeline->SetFrameSettings({.serial = request.serial}).IsOk());

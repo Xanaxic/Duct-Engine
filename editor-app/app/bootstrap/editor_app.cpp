@@ -161,7 +161,7 @@ constexpr log::Category kLogCategory{"EditorApp"};
 }
 } // namespace
 
-auto detail::ResolveSuccessfulEditorRunOutcome(
+auto detail::ResolveSuccessfulWorkspaceRunOutcome(
     const std::shared_ptr<app::StartupTransaction>& startupTransaction)
     -> Result<WorkspaceRunOutcome> {
     if (startupTransaction == nullptr) {
@@ -282,7 +282,7 @@ auto RunEditor(const WorkspaceLaunchDesc& launchDesc) -> duct::Result<WorkspaceR
         }
         return Result<WorkspaceRunOutcome>::Err(std::move(runResult).TakeError());
     }
-    return detail::ResolveSuccessfulEditorRunOutcome(launchDesc.startupTransaction);
+    return detail::ResolveSuccessfulWorkspaceRunOutcome(launchDesc.startupTransaction);
 }
 
 auto RunProjectManager(const ProjectManagerLaunchDesc& launchDesc)

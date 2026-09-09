@@ -182,7 +182,7 @@ struct GpuWindowTestContextDesc {
     std::uint32_t width = 800;
     std::uint32_t height = 600;
     bool resizable = true;
-    duct::rhi::RHIValidationPolicy validationPolicy = duct::rhi::RHIValidationPolicy::Optional;
+    duct::rhi::ValidationPolicy validationPolicy = duct::rhi::ValidationPolicy::Optional;
     std::uint32_t maxFramesInFlight = 2;
     duct::rhi::Backend preferredBackend = duct::rhi::Backend::Vulkan;
     duct::platform::WindowSurfaceIntent surfaceIntent =
@@ -193,7 +193,7 @@ struct GpuWindowTestContext {
     std::optional<duct::platform::Platform> platform;
     std::optional<duct::platform::Window> window;
     std::optional<duct::rhi::AdapterInfo> adapter;
-    std::unique_ptr<duct::rhi::RHIDevice> device;
+    std::unique_ptr<duct::rhi::Device> device;
     duct::rhi::PresentationTargetHandle primaryPresentationTarget{};
     std::unique_ptr<duct::gpu_runtime::GpuRuntime> gpuRuntime;
 };
@@ -214,7 +214,7 @@ struct GpuAdapterSelectionResult {
     std::optional<duct::rhi::AdapterInfo> adapter;
 };
 
-[[nodiscard]] inline auto SelectGpuTestAdapter(const duct::rhi::RHIConfig& config,
+[[nodiscard]] inline auto SelectGpuTestAdapter(const duct::rhi::Config& config,
                                                const duct::platform::Window& window)
     -> GpuAdapterSelectionResult {
     GpuAdapterSelectionResult result;
@@ -307,7 +307,7 @@ struct GpuAdapterSelectionResult {
     }
     result.context.window.emplace(std::move(windowResult).Unwrap());
 
-    duct::rhi::RHIConfig rhiConfig;
+    duct::rhi::Config rhiConfig;
     rhiConfig.validationPolicy = desc.validationPolicy;
     rhiConfig.maxFramesInFlight = desc.maxFramesInFlight;
     rhiConfig.preferredBackend = desc.preferredBackend;
@@ -323,7 +323,7 @@ struct GpuAdapterSelectionResult {
     result.context.adapter = *adapterSelection.adapter;
 
     auto deviceResult =
-        duct::rhi::CreateRHIDevice(rhiConfig, *adapterSelection.adapter, *result.context.window);
+        duct::rhi::CreateDevice(rhiConfig, *adapterSelection.adapter, *result.context.window);
     if (deviceResult.IsErr()) {
         result.status = GpuWindowSetupStatus::Fail;
         result.error = deviceResult.GetError().Code();

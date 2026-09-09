@@ -515,7 +515,7 @@ auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::Frame& f
                                                 "ProjectManager chrome capabilities");
                 }
                 if (detail::ShouldExecuteProjectManagerMaximizeAction(capabilities.Unwrap())) {
-                    chromeAction = chromeController.MaximizeOrRestore(*engine.window);
+                    chromeAction = chromeController.ToggleMaximize(*engine.window);
                 }
             } else if (actions.close) {
                 chromeAction = chromeController.RequestClose(*engine.window);
@@ -693,11 +693,11 @@ auto ProjectManagerSurfaceRoute::CommitFinalizedFrameActions(app::EngineContext&
     productActions.reserve(finalizedActions.size());
     for (auto& intent : finalizedActions) {
         if (const auto* scale = std::get_if<ProjectManagerSelectUiScale>(&intent)) {
-            auto validScale = ui_runtime::ResolveUiUserScaleMultiplier(scale->scale);
+            auto validScale = ui_runtime::ResolveUserScaleMultiplier(scale->scale);
             if (validScale.IsErr()) {
                 return Result<void>::Err(std::move(validScale).TakeError());
             }
-            settings.SetUiScale(scale->scale);
+            settings.SetUserScale(scale->scale);
             state_.settingsDisplayScale = scale->scale;
         } else {
             productActions.push_back(std::move(intent));

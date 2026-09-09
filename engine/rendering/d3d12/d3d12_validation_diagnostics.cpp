@@ -45,7 +45,7 @@ struct D3D12DebugActivation {
 
 struct D3D12PreDeviceDiagnosticsState {
     std::mutex mutex{};
-    std::optional<RHIValidationPolicy> validationPolicy{};
+    std::optional<ValidationPolicy> validationPolicy{};
     bool bootstrapComplete = false;
     std::string bootstrapFailure{};
     bool debugLayerActive = false;
@@ -64,15 +64,15 @@ struct D3D12PreDeviceDiagnosticsState {
     return state;
 }
 
-[[nodiscard]] auto ValidationEnabled(RHIValidationPolicy policy) noexcept -> bool {
-    return policy != RHIValidationPolicy::Disabled;
+[[nodiscard]] auto ValidationEnabled(ValidationPolicy policy) noexcept -> bool {
+    return policy != ValidationPolicy::Disabled;
 }
 
-[[nodiscard]] auto IsRequired(RHIValidationPolicy policy) noexcept -> bool {
-    return policy == RHIValidationPolicy::Required;
+[[nodiscard]] auto IsRequired(ValidationPolicy policy) noexcept -> bool {
+    return policy == ValidationPolicy::Required;
 }
 
-[[nodiscard]] auto ConfigureDebugLayer(RHIValidationPolicy policy) -> Result<D3D12DebugActivation> {
+[[nodiscard]] auto ConfigureDebugLayer(ValidationPolicy policy) -> Result<D3D12DebugActivation> {
     if (!ValidationEnabled(policy)) {
         return Result<D3D12DebugActivation>::Ok({});
     }
@@ -114,7 +114,7 @@ struct D3D12PreDeviceDiagnosticsState {
     return Result<D3D12DebugActivation>::Ok(activation);
 }
 
-[[nodiscard]] auto ConfigureDred(RHIValidationPolicy policy) -> Result<bool> {
+[[nodiscard]] auto ConfigureDred(ValidationPolicy policy) -> Result<bool> {
     if (!ValidationEnabled(policy)) {
         return Result<bool>::Ok(false);
     }
@@ -144,7 +144,7 @@ struct DxgiDebugActivation {
     std::array<UINT64, kDxgiProducerCount> discardedBaselines{};
 };
 
-[[nodiscard]] auto ConfigureDxgiDebug(RHIValidationPolicy policy) -> Result<DxgiDebugActivation> {
+[[nodiscard]] auto ConfigureDxgiDebug(ValidationPolicy policy) -> Result<DxgiDebugActivation> {
     if (!ValidationEnabled(policy)) {
         return Result<DxgiDebugActivation>::Ok({});
     }
@@ -215,14 +215,14 @@ struct DxgiDebugActivation {
     return text;
 }
 
-void RecordHResultFailureNoexcept(detail::RhiValidationDiagnosticsCollector& collector,
+void RecordHResultFailureNoexcept(detail::ValidationDiagnosticsCollector& collector,
                                   const char* operation, HRESULT result,
                                   std::string_view fallback) noexcept {
     try {
-        collector.RecordMessage(RhiValidationMessageSeverity::Error,
+        collector.RecordMessage(ValidationMessageSeverity::Error,
                                 D3D12HResultMessage(operation, result));
     } catch (...) {
-        collector.RecordMessage(RhiValidationMessageSeverity::Error, fallback);
+        collector.RecordMessage(ValidationMessageSeverity::Error, fallback);
     }
 }
 
@@ -244,7 +244,7 @@ void ReleaseSessionLease(
 
 } // namespace
 
-auto ConfigureD3D12PreDeviceDiagnostics(const RHIConfig& config) -> Result<void> {
+auto ConfigurePreDeviceDiagnostics(const Config& config) -> Result<void> {
     auto& state = PreDeviceDiagnosticsState();
     std::scoped_lock lock(state.mutex);
     if (state.validationPolicy.has_value()) {
@@ -303,7 +303,7 @@ auto ConfigureD3D12PreDeviceDiagnostics(const RHIConfig& config) -> Result<void>
 }
 
 auto CreateD3D12DxgiFactory() -> Result<ComPtr<IDXGIFactory6>> {
-    RHIValidationPolicy policy = RHIValidationPolicy::Disabled;
+    ValidationPolicy policy = ValidationPolicy::Disabled;
     bool enableDebug = false;
     {
         auto& state = PreDeviceDiagnosticsState();
@@ -321,7 +321,7 @@ auto CreateD3D12DxgiFactory() -> Result<ComPtr<IDXGIFactory6>> {
     ComPtr<IDXGIFactory6> factory;
     const UINT flags = enableDebug ? DXGI_CREATE_FACTORY_DEBUG : 0;
     HRESULT result = CreateDXGIFactory2(flags, IID_PPV_ARGS(factory.GetAddressOf()));
-    if (FAILED(result) && enableDebug && policy == RHIValidationPolicy::Optional) {
+    if (FAILED(result) && enableDebug && policy == ValidationPolicy::Optional) {
         const std::string warning =
             D3D12HResultMessage("CreateDXGIFactory2(DXGI_CREATE_FACTORY_DEBUG)", result);
         DUCT_LOG_WARN(log::Category{"D3D12"},
@@ -356,7 +356,7 @@ auto CreateD3D12DxgiFactory() -> Result<ComPtr<IDXGIFactory6>> {
             if (FAILED(limitResult)) {
                 const std::string error =
                     D3D12HResultMessage("IDXGIInfoQueue::SetMessageCountLimit", limitResult);
-                if (policy == RHIValidationPolicy::Required) {
+                if (policy == ValidationPolicy::Required) {
                     state.bootstrapComplete = false;
                     state.bootstrapFailure = error;
                     return Result<ComPtr<IDXGIFactory6>>::Err(
@@ -377,14 +377,14 @@ auto CreateD3D12DxgiFactory() -> Result<ComPtr<IDXGIFactory6>> {
 }
 
 auto ToRhiValidationSeverity(D3D12_MESSAGE_SEVERITY severity) noexcept
-    -> std::optional<RhiValidationMessageSeverity> {
+    -> std::optional<ValidationMessageSeverity> {
     switch (severity) {
     case D3D12_MESSAGE_SEVERITY_CORRUPTION:
-        return RhiValidationMessageSeverity::Corruption;
+        return ValidationMessageSeverity::Corruption;
     case D3D12_MESSAGE_SEVERITY_ERROR:
-        return RhiValidationMessageSeverity::Error;
+        return ValidationMessageSeverity::Error;
     case D3D12_MESSAGE_SEVERITY_WARNING:
-        return RhiValidationMessageSeverity::Warning;
+        return ValidationMessageSeverity::Warning;
     case D3D12_MESSAGE_SEVERITY_INFO:
     case D3D12_MESSAGE_SEVERITY_MESSAGE:
         return std::nullopt;
@@ -393,14 +393,14 @@ auto ToRhiValidationSeverity(D3D12_MESSAGE_SEVERITY severity) noexcept
 }
 
 auto ToRhiValidationSeverity(DXGI_INFO_QUEUE_MESSAGE_SEVERITY severity) noexcept
-    -> std::optional<RhiValidationMessageSeverity> {
+    -> std::optional<ValidationMessageSeverity> {
     switch (severity) {
     case DXGI_INFO_QUEUE_MESSAGE_SEVERITY_CORRUPTION:
-        return RhiValidationMessageSeverity::Corruption;
+        return ValidationMessageSeverity::Corruption;
     case DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR:
-        return RhiValidationMessageSeverity::Error;
+        return ValidationMessageSeverity::Error;
     case DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING:
-        return RhiValidationMessageSeverity::Warning;
+        return ValidationMessageSeverity::Warning;
     case DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO:
     case DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE:
         return std::nullopt;
@@ -409,11 +409,11 @@ auto ToRhiValidationSeverity(DXGI_INFO_QUEUE_MESSAGE_SEVERITY severity) noexcept
 }
 
 struct D3D12ValidationDiagnosticsSession::Impl {
-    std::shared_ptr<detail::RhiValidationDiagnosticsCollector> collector{};
+    std::shared_ptr<detail::ValidationDiagnosticsCollector> collector{};
     ComPtr<IDXGIDebug1> dxgiDebug{};
     ComPtr<IDXGIInfoQueue> dxgiInfoQueue{};
     ComPtr<ID3D12InfoQueue> deviceInfoQueue{};
-    RHIValidationPolicy policy = RHIValidationPolicy::Disabled;
+    ValidationPolicy policy = ValidationPolicy::Disabled;
     std::uint64_t sessionId = 0;
     UINT64 deviceDiscardedBaseline = 0;
     std::array<UINT64, kDxgiProducerCount> dxgiDiscardedBaselines{};
@@ -424,7 +424,7 @@ struct D3D12ValidationDiagnosticsSession::Impl {
             return;
         }
         collector->RecordMessage(
-            RhiValidationMessageSeverity::Error,
+            ValidationMessageSeverity::Error,
             "D3D12 validation diagnostics session ended before device teardown finalization");
         DrainDeviceMessages();
         DrainDxgiMessages();
@@ -484,7 +484,7 @@ struct D3D12ValidationDiagnosticsSession::Impl {
             }
         } catch (...) {
             collector->RecordMessage(
-                RhiValidationMessageSeverity::Error,
+                ValidationMessageSeverity::Error,
                 "D3D12 validation message drain failed while retaining native queue evidence");
             collector->RecordDroppedMessages(std::max<UINT64>(unobserved, 1));
         }
@@ -546,7 +546,7 @@ struct D3D12ValidationDiagnosticsSession::Impl {
             }
         } catch (...) {
             collector->RecordMessage(
-                RhiValidationMessageSeverity::Error,
+                ValidationMessageSeverity::Error,
                 "DXGI validation message drain failed while retaining native queue evidence");
             collector->RecordDroppedMessages(std::max<UINT64>(unobserved, 1));
             for (const DXGI_DEBUG_ID producer : DxgiDiagnosticProducers()) {
@@ -561,16 +561,16 @@ struct D3D12ValidationDiagnosticsSession::Impl {
     }
 };
 
-auto D3D12ValidationDiagnosticsSession::Create(const RHIConfig& config)
+auto D3D12ValidationDiagnosticsSession::Create(const Config& config)
     -> Result<D3D12ValidationDiagnosticsSession> {
-    auto configured = ConfigureD3D12PreDeviceDiagnostics(config);
+    auto configured = ConfigurePreDeviceDiagnostics(config);
     if (configured.IsErr()) {
         return Result<D3D12ValidationDiagnosticsSession>::Err(std::move(configured).TakeError());
     }
 
     auto impl = std::make_unique<Impl>();
     impl->policy = config.validationPolicy;
-    impl->collector = std::make_shared<detail::RhiValidationDiagnosticsCollector>(
+    impl->collector = std::make_shared<detail::ValidationDiagnosticsCollector>(
         Backend::D3D12, config.validationPolicy);
 
     auto& state = PreDeviceDiagnosticsState();
@@ -601,16 +601,16 @@ auto D3D12ValidationDiagnosticsSession::Create(const RHIConfig& config)
             state.activeSessionId = impl->sessionId;
         }
         if (state.debugLayerActive) {
-            impl->collector->SetFacilityActive(RhiValidationFacility::D3D12DebugLayer);
+            impl->collector->SetFacilityActive(ValidationFacility::D3D12DebugLayer);
         }
         if (state.gpuBasedValidationActive) {
-            impl->collector->SetFacilityActive(RhiValidationFacility::D3D12GpuBasedValidation);
+            impl->collector->SetFacilityActive(ValidationFacility::D3D12GpuBasedValidation);
         }
         impl->dxgiDebug = state.dxgiDebug;
         impl->dxgiInfoQueue = state.dxgiInfoQueue;
         if (state.dxgiMessageCollectionActive) {
             impl->dxgiDiscardedBaselines = state.dxgiDiscardedBaselines;
-            impl->collector->SetFacilityActive(RhiValidationFacility::DxgiDebug);
+            impl->collector->SetFacilityActive(ValidationFacility::DxgiDebug);
         }
     }
 
@@ -632,8 +632,8 @@ auto D3D12ValidationDiagnosticsSession::operator=(
 D3D12ValidationDiagnosticsSession::~D3D12ValidationDiagnosticsSession() = default;
 
 auto D3D12ValidationDiagnosticsSession::GetHandle() const noexcept
-    -> RhiValidationDiagnosticsHandle {
-    return impl_ != nullptr ? impl_->collector : RhiValidationDiagnosticsHandle{};
+    -> ValidationDiagnosticsHandle {
+    return impl_ != nullptr ? impl_->collector : ValidationDiagnosticsHandle{};
 }
 
 auto D3D12ValidationDiagnosticsSession::ActivateDxgiMessageCollection() -> Result<void> {
@@ -665,7 +665,7 @@ auto D3D12ValidationDiagnosticsSession::ActivateDxgiMessageCollection() -> Resul
         return Result<void>::Ok();
     }
 
-    impl_->collector->SetFacilityActive(RhiValidationFacility::DxgiDebug);
+    impl_->collector->SetFacilityActive(ValidationFacility::DxgiDebug);
     return Result<void>::Ok();
 }
 
@@ -706,14 +706,14 @@ auto D3D12ValidationDiagnosticsSession::AttachDevice(ID3D12Device& device) -> Re
 
     impl_->deviceDiscardedBaseline =
         impl_->deviceInfoQueue->GetNumMessagesDiscardedByMessageCountLimit();
-    impl_->collector->SetFacilityActive(RhiValidationFacility::D3D12InfoQueue);
+    impl_->collector->SetFacilityActive(ValidationFacility::D3D12InfoQueue);
     return Result<void>::Ok();
 }
 
 void D3D12ValidationDiagnosticsSession::RecordInfrastructureFailure(
     std::string_view message) noexcept {
     if (impl_ != nullptr) {
-        impl_->collector->RecordMessage(RhiValidationMessageSeverity::Error, message);
+        impl_->collector->RecordMessage(ValidationMessageSeverity::Error, message);
     }
 }
 
@@ -730,7 +730,7 @@ void D3D12ValidationDiagnosticsSession::FinalizeAfterDeviceTeardown() noexcept {
 
     if (impl_->deviceInfoQueue != nullptr) {
         impl_->collector->RecordMessage(
-            RhiValidationMessageSeverity::Error,
+            ValidationMessageSeverity::Error,
             "D3D12 device InfoQueue remained attached at teardown finalization");
         impl_->DrainDeviceMessages();
     }

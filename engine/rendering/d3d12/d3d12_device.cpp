@@ -54,7 +54,7 @@ namespace duct::rhi::d3d12 {
 
 namespace {
 
-[[nodiscard]] auto ToD3D12DescriptorStorageBudget(const RHIDescriptorHeapBudget& budget) noexcept
+[[nodiscard]] auto ToD3D12DescriptorStorageBudget(const DescriptorHeapBudget& budget) noexcept
     -> D3D12DescriptorStorageBudget {
     return D3D12DescriptorStorageBudget{
         .viewDescriptors = budget.viewDescriptors,
@@ -246,42 +246,42 @@ D3D12Device::~D3D12Device() = default;
 D3D12Device::D3D12Device(D3D12Device&& other) noexcept = default;
 auto D3D12Device::operator=(D3D12Device&& other) noexcept -> D3D12Device& = default;
 
-auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
-                         const platform::Window& window) -> Result<RHIDeviceCreateResult> {
+auto D3D12Device::Create(const Config& config, const AdapterInfo& adapter,
+                         const platform::Window& window) -> Result<DeviceCreateResult> {
     // The adapter resolver probes a native device. Process-global diagnostics must therefore be
     // fixed before FindAdapter, even for the adapter-explicit factory path.
-    auto diagnostics = ConfigureD3D12PreDeviceDiagnostics(config);
+    auto diagnostics = ConfigurePreDeviceDiagnostics(config);
     if (diagnostics.IsErr()) {
-        return Result<RHIDeviceCreateResult>::Err(std::move(diagnostics).TakeError());
+        return Result<DeviceCreateResult>::Err(std::move(diagnostics).TakeError());
     }
 
     auto validationSessionResult = D3D12ValidationDiagnosticsSession::Create(config);
     if (validationSessionResult.IsErr()) {
-        return Result<RHIDeviceCreateResult>::Err(std::move(validationSessionResult).TakeError());
+        return Result<DeviceCreateResult>::Err(std::move(validationSessionResult).TakeError());
     }
     auto validationSession = std::move(validationSessionResult).Unwrap();
 
     auto adapterResult = FindAdapter(adapter);
     if (adapterResult.IsErr()) {
-        return Result<RHIDeviceCreateResult>::Err(std::move(adapterResult).TakeError());
+        return Result<DeviceCreateResult>::Err(std::move(adapterResult).TakeError());
     }
 
     auto factoryResult = CreateD3D12DxgiFactory();
     if (factoryResult.IsErr()) {
-        return Result<RHIDeviceCreateResult>::Err(std::move(factoryResult).TakeError());
+        return Result<DeviceCreateResult>::Err(std::move(factoryResult).TakeError());
     }
     auto dxgiDiagnostics = validationSession.ActivateDxgiMessageCollection();
     if (dxgiDiagnostics.IsErr()) {
-        return Result<RHIDeviceCreateResult>::Err(std::move(dxgiDiagnostics).TakeError());
+        return Result<DeviceCreateResult>::Err(std::move(dxgiDiagnostics).TakeError());
     }
 
     auto impl = std::make_unique<Impl>();
     impl->validationDiagnostics_.emplace(std::move(validationSession));
     impl->factory_ = std::move(factoryResult).Unwrap();
     impl->adapter_ = std::move(adapterResult).Unwrap();
-    auto frameSlotCountResult = ResolveD3D12FrameSlotCount(config.maxFramesInFlight);
+    auto frameSlotCountResult = ResolveFrameSlotCount(config.maxFramesInFlight);
     if (frameSlotCountResult.IsErr()) {
-        return Result<RHIDeviceCreateResult>::Err(std::move(frameSlotCountResult).TakeError());
+        return Result<DeviceCreateResult>::Err(std::move(frameSlotCountResult).TakeError());
     }
     const std::uint32_t framesInFlight = frameSlotCountResult.Unwrap();
     impl->enableDebugLabels_ = config.enableDebugLabels;
@@ -290,19 +290,19 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
     HRESULT result = D3D12CreateDevice(impl->adapter_.Get(), D3D_FEATURE_LEVEL_11_0,
                                        IID_PPV_ARGS(impl->device_.GetAddressOf()));
     if (FAILED(result)) {
-        return Result<RHIDeviceCreateResult>::Err(MakeD3D12Error("D3D12CreateDevice", result));
+        return Result<DeviceCreateResult>::Err(MakeD3D12Error("D3D12CreateDevice", result));
     }
 
     auto infoQueueResult = impl->validationDiagnostics_->AttachDevice(*impl->device_.Get());
     if (infoQueueResult.IsErr()) {
-        return Result<RHIDeviceCreateResult>::Err(std::move(infoQueueResult).TakeError());
+        return Result<DeviceCreateResult>::Err(std::move(infoQueueResult).TakeError());
     }
     SetD3D12ObjectName(*impl->device_.Get(), "Duct D3D12 device", config.enableDebugLabels);
 
     auto descriptorStorageResult = D3D12DescriptorStorage::Create(
         *impl->device_.Get(), ToD3D12DescriptorStorageBudget(config.descriptorHeapBudget));
     if (descriptorStorageResult.IsErr()) {
-        return Result<RHIDeviceCreateResult>::Err(std::move(descriptorStorageResult).TakeError());
+        return Result<DeviceCreateResult>::Err(std::move(descriptorStorageResult).TakeError());
     }
     impl->descriptorStorage_ = std::move(descriptorStorageResult).Unwrap();
 
@@ -313,12 +313,12 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
         .enableGpuVirtualAddress = true,
     });
     if (allocatorInitResult.IsErr()) {
-        return Result<RHIDeviceCreateResult>::Err(std::move(allocatorInitResult).TakeError());
+        return Result<DeviceCreateResult>::Err(std::move(allocatorInitResult).TakeError());
     }
     impl->capabilities_ = QueryD3D12BackendCapabilities(*impl->device_.Get(), impl->gpuAllocator_);
-    auto createCapabilities = ValidateD3D12DeviceCreateRequiredCapabilities(impl->capabilities_);
+    auto createCapabilities = ValidateDeviceCreateRequiredCapabilities(impl->capabilities_);
     if (createCapabilities.IsErr()) {
-        return Result<RHIDeviceCreateResult>::Err(std::move(createCapabilities).TakeError());
+        return Result<DeviceCreateResult>::Err(std::move(createCapabilities).TakeError());
     }
     impl->featureProfile_ = MakeD3D12FeatureProfile(impl->capabilities_);
 
@@ -328,7 +328,7 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
     result = impl->device_->CreateCommandQueue(&queueDesc,
                                                IID_PPV_ARGS(impl->commandQueue_.GetAddressOf()));
     if (FAILED(result)) {
-        return Result<RHIDeviceCreateResult>::Err(MakeD3D12Error(impl->deviceLostTracker_,
+        return Result<DeviceCreateResult>::Err(MakeD3D12Error(impl->deviceLostTracker_,
                                                                  "ID3D12Device::CreateCommandQueue",
                                                                  result, impl->device_.Get()));
     }
@@ -343,7 +343,7 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
         .enableDebugLabels = config.enableDebugLabels,
     });
     if (frameExecutorInit.IsErr()) {
-        return Result<RHIDeviceCreateResult>::Err(std::move(frameExecutorInit).TakeError());
+        return Result<DeviceCreateResult>::Err(std::move(frameExecutorInit).TakeError());
     }
     auto presentationOwner = D3D12PresentationOwner::Create(D3D12PresentationOwnerCreateInfo{
         .factory = *impl->factory_.Get(),
@@ -354,7 +354,7 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
         .enableDebugLabels = config.enableDebugLabels,
     });
     if (presentationOwner.IsErr()) {
-        return Result<RHIDeviceCreateResult>::Err(std::move(presentationOwner).TakeError());
+        return Result<DeviceCreateResult>::Err(std::move(presentationOwner).TakeError());
     }
     impl->presentationOwner_ = std::move(presentationOwner).Unwrap();
 
@@ -366,31 +366,31 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
                     .debugName = "primary",
                 });
     if (primaryTarget.IsErr()) {
-        return Result<RHIDeviceCreateResult>::Err(std::move(primaryTarget).TakeError());
+        return Result<DeviceCreateResult>::Err(std::move(primaryTarget).TakeError());
     }
 
     DUCT_LOG_INFO(log::Category{"D3D12"}, "D3D12Device initialized successfully");
     auto device = std::make_unique<D3D12Device>();
     device->impl_ = std::move(impl);
-    return Result<RHIDeviceCreateResult>::Ok(
-        RHIDeviceCreateResult(std::move(device), primaryTarget.Unwrap()));
+    return Result<DeviceCreateResult>::Ok(
+        DeviceCreateResult(std::move(device), primaryTarget.Unwrap()));
 }
 
 Backend D3D12Device::GetBackend() const noexcept {
     return Backend::D3D12;
 }
 
-auto D3D12Device::GetFeatureProfile() const noexcept -> const RHIFeatureProfile& {
+auto D3D12Device::GetFeatureProfile() const noexcept -> const FeatureProfile& {
     if (!impl_) {
         Fatal("D3D12Device", "D3D12Device::GetFeatureProfile called before initialization");
     }
     return impl_->featureProfile_;
 }
 
-auto D3D12Device::GetValidationDiagnostics() const noexcept -> RhiValidationDiagnosticsHandle {
+auto D3D12Device::GetValidationDiagnostics() const noexcept -> ValidationDiagnosticsHandle {
     return impl_ != nullptr && impl_->validationDiagnostics_.has_value()
                ? impl_->validationDiagnostics_->GetHandle()
-               : RhiValidationDiagnosticsHandle{};
+               : ValidationDiagnosticsHandle{};
 }
 
 bool D3D12Device::IsDeviceLost() const noexcept {
@@ -421,8 +421,8 @@ auto D3D12Device::IsDepthFormatSupported(Format format) const noexcept -> bool {
     return format == Format::D32_SFloat || format == Format::D16_UNorm;
 }
 
-auto D3D12Device::CaptureResourceLeakReport() const -> RhiResourceLeakReport {
-    RhiResourceLeakReport report;
+auto D3D12Device::CaptureResourceLeakReport() const -> ResourceLeakReport {
+    ResourceLeakReport report;
     if (!impl_) {
         return report;
     }
@@ -432,7 +432,7 @@ auto D3D12Device::CaptureResourceLeakReport() const -> RhiResourceLeakReport {
             if (record.state != D3D12RegistryRecordState::Live || record.backingBlock.IsValid()) {
                 return;
             }
-            report.committedResources.push_back(RhiLiveResourceRecord{
+            report.committedResources.push_back(LiveResourceRecord{
                 .owner = "RHI/D3D12",
                 .handleKind = "Buffer",
                 .debugName = record.debugName,
@@ -447,7 +447,7 @@ auto D3D12Device::CaptureResourceLeakReport() const -> RhiResourceLeakReport {
             if (record.state != D3D12RegistryRecordState::Live || record.backingBlock.IsValid()) {
                 return;
             }
-            report.committedResources.push_back(RhiLiveResourceRecord{
+            report.committedResources.push_back(LiveResourceRecord{
                 .owner = "RHI/D3D12",
                 .handleKind = "Texture",
                 .debugName = record.debugName,
@@ -462,7 +462,7 @@ auto D3D12Device::CaptureResourceLeakReport() const -> RhiResourceLeakReport {
             if (record.state != D3D12RegistryRecordState::Live) {
                 return;
             }
-            report.backingResources.push_back(RhiLiveResourceRecord{
+            report.backingResources.push_back(LiveResourceRecord{
                 .owner = "RHI/D3D12",
                 .handleKind = "BackingBlock",
                 .debugName = record.debugName,
@@ -475,8 +475,8 @@ auto D3D12Device::CaptureResourceLeakReport() const -> RhiResourceLeakReport {
     return report;
 }
 
-auto D3D12Device::CaptureDescriptorHeapDiagnostics() const -> RhiDescriptorHeapDiagnostics {
-    RhiDescriptorHeapDiagnostics diagnostics;
+auto D3D12Device::CaptureDescriptorHeapDiagnostics() const -> DescriptorHeapDiagnostics {
+    DescriptorHeapDiagnostics diagnostics;
     if (!impl_) {
         diagnostics.diagnostic = "D3D12 descriptor heap diagnostics require an initialized device";
         return diagnostics;
@@ -551,37 +551,37 @@ auto D3D12Device::GetFrameResourceContext() const -> Result<FrameResourceContext
     return impl_->frameExecutor_.GetFrameResourceContext();
 }
 
-auto D3D12Device::BeginCommandList() -> Result<RHICommandList*> {
+auto D3D12Device::BeginCommandList() -> Result<CommandList*> {
     if (!impl_ || !impl_->device_) {
-        return Result<RHICommandList*>::Err(ErrorCode::NotInitialized,
+        return Result<CommandList*>::Err(ErrorCode::NotInitialized,
                                             "D3D12 BeginCommandList requires an initialized device",
                                             duct::ErrorSubsystem::Rendering);
     }
     if (impl_->deviceLostTracker_.IsDeviceLost()) {
-        return Result<RHICommandList*>::Err(ErrorCode::DeviceLost,
+        return Result<CommandList*>::Err(ErrorCode::DeviceLost,
                                             impl_->DeviceLostMessage("BeginCommandList"),
                                             duct::ErrorSubsystem::Rendering);
     }
     if (!impl_->IsFrameInProgress() || impl_->presentationOwner_ == nullptr ||
         !impl_->presentationOwner_->HasActiveBatch()) {
-        return Result<RHICommandList*>::Err(
+        return Result<CommandList*>::Err(
             ErrorCode::InvalidState, "D3D12 BeginCommandList requires an active presentation batch",
             duct::ErrorSubsystem::Rendering);
     }
     if (impl_->currentCommandList_ != nullptr) {
-        return Result<RHICommandList*>::Err(
+        return Result<CommandList*>::Err(
             ErrorCode::InvalidState,
             "D3D12 BeginCommandList called while the current frame command list is active",
             duct::ErrorSubsystem::Rendering);
     }
     auto nativeCommandList = impl_->frameExecutor_.ResetCurrentCommandListForRecording();
     if (nativeCommandList.IsErr()) {
-        return Result<RHICommandList*>::Err(std::move(nativeCommandList).TakeError());
+        return Result<CommandList*>::Err(std::move(nativeCommandList).TakeError());
     }
 
     impl_->currentCommandList_ = std::make_unique<D3D12Device::Impl::D3D12CommandList>(
         *impl_, *nativeCommandList.Unwrap(), impl_->FrameSerial());
-    return Result<RHICommandList*>::Ok(impl_->currentCommandList_.get());
+    return Result<CommandList*>::Ok(impl_->currentCommandList_.get());
 }
 
 } // namespace duct::rhi::d3d12

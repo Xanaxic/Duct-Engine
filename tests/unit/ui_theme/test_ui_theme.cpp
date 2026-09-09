@@ -10,7 +10,7 @@
 
 namespace {
 
-using duct::ui_theme::IUiFontResolver;
+using duct::ui_theme::IFontResolver;
 using duct::ui_theme::MakeEditorGraphiteSource;
 using duct::ui_theme::MakeLinearColorFromSrgb8;
 using duct::ui_theme::MakeThemeSource;
@@ -19,64 +19,64 @@ using duct::ui_theme::Srgb8ChannelToLinear;
 using duct::ui_theme::TryColor;
 using duct::ui_theme::TryFont;
 using duct::ui_theme::TryMetric;
-using duct::ui_theme::UiColorRole;
-using duct::ui_theme::UiFontBinding;
-using duct::ui_theme::UiFontHandle;
-using duct::ui_theme::UiFontRole;
-using duct::ui_theme::UiMetricRole;
-using duct::ui_theme::UiThemeId;
-using duct::ui_theme::UiThemeRuntimeStore;
-using duct::ui_theme::UiThemeSourceTokens;
+using duct::ui_theme::ColorRole;
+using duct::ui_theme::FontBinding;
+using duct::ui_theme::FontHandle;
+using duct::ui_theme::FontRole;
+using duct::ui_theme::MetricRole;
+using duct::ui_theme::ThemeId;
+using duct::ui_theme::RuntimeStore;
+using duct::ui_theme::SourceTokens;
 
-class RecordingFontResolver final : public IUiFontResolver {
+class RecordingFontResolver final : public IFontResolver {
   public:
-    std::vector<duct::ui_theme::UiFontSpec> requests;
+    std::vector<duct::ui_theme::FontSpec> requests;
     bool fail = false;
 
-    auto ResolveFont(const duct::ui_theme::UiFontSpec& spec)
-        -> duct::Result<UiFontBinding> override {
+    auto ResolveFont(const duct::ui_theme::FontSpec& spec)
+        -> duct::Result<FontBinding> override {
         requests.push_back(spec);
         if (fail) {
-            return duct::Result<UiFontBinding>::Err(duct::ErrorCode::ResourceNotFound,
+            return duct::Result<FontBinding>::Err(duct::ErrorCode::ResourceNotFound,
                                                     "font is not registered",
                                                     duct::ErrorSubsystem::Editor);
         }
-        return duct::Result<UiFontBinding>::Ok(UiFontBinding{
-            UiFontHandle{.slot = static_cast<std::uint32_t>(requests.size()), .generation = 1},
+        return duct::Result<FontBinding>::Ok(FontBinding{
+            FontHandle{.slot = static_cast<std::uint32_t>(requests.size()), .generation = 1},
             spec.sizePx});
     }
 };
 
 TEST(UiTheme, EditorSourceUsesTheFormalSurfaceRamp) {
-    const UiThemeSourceTokens source = MakeEditorGraphiteSource();
+    const SourceTokens source = MakeEditorGraphiteSource();
 
-    EXPECT_EQ(source.colors[static_cast<std::size_t>(UiColorRole::SurfaceChrome)].r, 0x12);
-    EXPECT_EQ(source.colors[static_cast<std::size_t>(UiColorRole::SurfaceCanvas)].r, 0x14);
-    EXPECT_EQ(source.colors[static_cast<std::size_t>(UiColorRole::SurfacePanel)].r, 0x20);
-    EXPECT_EQ(source.colors[static_cast<std::size_t>(UiColorRole::SurfaceToolbar)].r, 0x1C);
-    EXPECT_EQ(source.colors[static_cast<std::size_t>(UiColorRole::SurfaceRaised)].r, 0x26);
-    EXPECT_EQ(source.colors[static_cast<std::size_t>(UiColorRole::SurfaceRaisedHover)].r, 0x34);
-    EXPECT_EQ(source.colors[static_cast<std::size_t>(UiColorRole::SurfaceControlHover)].r, 0x2A);
-    EXPECT_EQ(source.colors[static_cast<std::size_t>(UiColorRole::SurfaceThumbnail)].r, 0x2E);
-    EXPECT_EQ(source.colors[static_cast<std::size_t>(UiColorRole::SurfaceModal)].r, 0x20);
-    EXPECT_EQ(source.colors[static_cast<std::size_t>(UiColorRole::Danger)].r, 0x7E);
-    EXPECT_EQ(source.colors[static_cast<std::size_t>(UiColorRole::TagInfoText)].b, 0xE6);
-    EXPECT_FLOAT_EQ(source.colors[static_cast<std::size_t>(UiColorRole::OverlayDim)].a, 0.588F);
-    EXPECT_FLOAT_EQ(source.metrics[static_cast<std::size_t>(UiMetricRole::ControlHeight)], 32.0F);
-    EXPECT_EQ(source.fonts[static_cast<std::size_t>(UiFontRole::Ui)].family, "Inter");
-    EXPECT_FLOAT_EQ(source.fonts[static_cast<std::size_t>(UiFontRole::Ui)].sizePx, 19.0F);
-    EXPECT_FLOAT_EQ(source.fonts[static_cast<std::size_t>(UiFontRole::ResizePresentation)].sizePx,
+    EXPECT_EQ(source.colors[static_cast<std::size_t>(ColorRole::SurfaceChrome)].r, 0x12);
+    EXPECT_EQ(source.colors[static_cast<std::size_t>(ColorRole::SurfaceCanvas)].r, 0x14);
+    EXPECT_EQ(source.colors[static_cast<std::size_t>(ColorRole::SurfacePanel)].r, 0x20);
+    EXPECT_EQ(source.colors[static_cast<std::size_t>(ColorRole::SurfaceToolbar)].r, 0x1C);
+    EXPECT_EQ(source.colors[static_cast<std::size_t>(ColorRole::SurfaceRaised)].r, 0x26);
+    EXPECT_EQ(source.colors[static_cast<std::size_t>(ColorRole::SurfaceRaisedHover)].r, 0x34);
+    EXPECT_EQ(source.colors[static_cast<std::size_t>(ColorRole::SurfaceControlHover)].r, 0x2A);
+    EXPECT_EQ(source.colors[static_cast<std::size_t>(ColorRole::SurfaceThumbnail)].r, 0x2E);
+    EXPECT_EQ(source.colors[static_cast<std::size_t>(ColorRole::SurfaceModal)].r, 0x20);
+    EXPECT_EQ(source.colors[static_cast<std::size_t>(ColorRole::Danger)].r, 0x7E);
+    EXPECT_EQ(source.colors[static_cast<std::size_t>(ColorRole::TagInfoText)].b, 0xE6);
+    EXPECT_FLOAT_EQ(source.colors[static_cast<std::size_t>(ColorRole::OverlayDim)].a, 0.588F);
+    EXPECT_FLOAT_EQ(source.metrics[static_cast<std::size_t>(MetricRole::ControlHeight)], 32.0F);
+    EXPECT_EQ(source.fonts[static_cast<std::size_t>(FontRole::Ui)].family, "Inter");
+    EXPECT_FLOAT_EQ(source.fonts[static_cast<std::size_t>(FontRole::Ui)].sizePx, 19.0F);
+    EXPECT_FLOAT_EQ(source.fonts[static_cast<std::size_t>(FontRole::ResizePresentation)].sizePx,
                     duct::platform::kInteractiveResizeLabelLogicalSize);
 }
 
 TEST(UiTheme, EditorSourceKeepsSelectionAndScrollbarsNeutral) {
-    const UiThemeSourceTokens source = MakeEditorGraphiteSource();
-    const auto selected = source.colors[static_cast<std::size_t>(UiColorRole::SurfaceSelected)];
+    const SourceTokens source = MakeEditorGraphiteSource();
+    const auto selected = source.colors[static_cast<std::size_t>(ColorRole::SurfaceSelected)];
     const auto scrollbarBackground =
-        source.colors[static_cast<std::size_t>(UiColorRole::ScrollbarBackground)];
-    const auto scrollbar = source.colors[static_cast<std::size_t>(UiColorRole::ScrollbarGrab)];
+        source.colors[static_cast<std::size_t>(ColorRole::ScrollbarBackground)];
+    const auto scrollbar = source.colors[static_cast<std::size_t>(ColorRole::ScrollbarGrab)];
     const auto scrollbarHovered =
-        source.colors[static_cast<std::size_t>(UiColorRole::ScrollbarGrabHovered)];
+        source.colors[static_cast<std::size_t>(ColorRole::ScrollbarGrabHovered)];
 
     EXPECT_EQ(selected.r, 0x33);
     EXPECT_EQ(selected.g, 0x38);
@@ -91,7 +91,7 @@ TEST(UiTheme, EditorSourceKeepsSelectionAndScrollbarsNeutral) {
 }
 
 TEST(UiTheme, SourceFactoryRejectsUnknownThemeWithoutFallback) {
-    const auto result = MakeThemeSource(static_cast<UiThemeId>(99));
+    const auto result = MakeThemeSource(static_cast<ThemeId>(99));
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
@@ -104,14 +104,14 @@ TEST(UiTheme, ResolvingConvertsSrgbOnceAndScalesGeometry) {
     const auto& runtime = result.Unwrap();
 
     const auto expected = MakeLinearColorFromSrgb8(0x26, 0x26, 0x26);
-    EXPECT_FLOAT_EQ(runtime.colors[static_cast<std::size_t>(UiColorRole::SurfaceRaised)].x,
+    EXPECT_FLOAT_EQ(runtime.colors[static_cast<std::size_t>(ColorRole::SurfaceRaised)].x,
                     expected.x);
-    EXPECT_FLOAT_EQ(runtime.colors[static_cast<std::size_t>(UiColorRole::SurfaceRaised)].w,
+    EXPECT_FLOAT_EQ(runtime.colors[static_cast<std::size_t>(ColorRole::SurfaceRaised)].w,
                     expected.w);
-    EXPECT_FLOAT_EQ(runtime.metrics[static_cast<std::size_t>(UiMetricRole::ControlHeight)], 64.0F);
-    ASSERT_EQ(resolver.requests.size(), duct::ui_theme::kUiFontRoleCount);
+    EXPECT_FLOAT_EQ(runtime.metrics[static_cast<std::size_t>(MetricRole::ControlHeight)], 64.0F);
+    ASSERT_EQ(resolver.requests.size(), duct::ui_theme::kFontRoleCount);
     EXPECT_FLOAT_EQ(resolver.requests.front().sizePx, 56.0F);
-    EXPECT_FLOAT_EQ(runtime.fonts[static_cast<std::size_t>(UiFontRole::Small)].sizePx, 28.0F);
+    EXPECT_FLOAT_EQ(runtime.fonts[static_cast<std::size_t>(FontRole::Small)].sizePx, 28.0F);
 }
 
 TEST(UiTheme, FramebufferScaleDoesNotChangeLogicalFontRequests) {
@@ -121,9 +121,9 @@ TEST(UiTheme, FramebufferScaleDoesNotChangeLogicalFontRequests) {
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
 
     const auto& runtime = result.Unwrap();
-    EXPECT_FLOAT_EQ(runtime.metrics[static_cast<std::size_t>(UiMetricRole::ControlHeight)], 32.0F);
-    EXPECT_FLOAT_EQ(resolver.requests[static_cast<std::size_t>(UiFontRole::Ui)].sizePx, 19.0F);
-    EXPECT_FLOAT_EQ(runtime.fonts[static_cast<std::size_t>(UiFontRole::Ui)].sizePx, 19.0F);
+    EXPECT_FLOAT_EQ(runtime.metrics[static_cast<std::size_t>(MetricRole::ControlHeight)], 32.0F);
+    EXPECT_FLOAT_EQ(resolver.requests[static_cast<std::size_t>(FontRole::Ui)].sizePx, 19.0F);
+    EXPECT_FLOAT_EQ(runtime.fonts[static_cast<std::size_t>(FontRole::Ui)].sizePx, 19.0F);
 }
 
 TEST(UiTheme, ResolverFailureIsPropagatedAndInvalidBindingIsRejected) {
@@ -134,11 +134,11 @@ TEST(UiTheme, ResolverFailureIsPropagatedAndInvalidBindingIsRejected) {
     ASSERT_TRUE(failed.IsErr());
     EXPECT_EQ(failed.GetError().Code(), duct::ErrorCode::ResourceNotFound);
 
-    class InvalidResolver final : public IUiFontResolver {
+    class InvalidResolver final : public IFontResolver {
       public:
-        auto ResolveFont(const duct::ui_theme::UiFontSpec&)
-            -> duct::Result<UiFontBinding> override {
-            return duct::Result<UiFontBinding>::Ok(UiFontBinding{});
+        auto ResolveFont(const duct::ui_theme::FontSpec&)
+            -> duct::Result<FontBinding> override {
+            return duct::Result<FontBinding>::Ok(FontBinding{});
         }
     } invalid;
     const auto invalidResult = ResolveThemeTokens(source, invalid, 1.0F, 1.0F);
@@ -147,8 +147,8 @@ TEST(UiTheme, ResolverFailureIsPropagatedAndInvalidBindingIsRejected) {
 }
 
 TEST(UiTheme, RuntimeStoreRequiresAppliedThemeAndExposesTypedLookups) {
-    UiThemeRuntimeStore store;
-    EXPECT_EQ(TryColor(store, UiColorRole::SurfaceCanvas).GetError().Code(),
+    RuntimeStore store;
+    EXPECT_EQ(TryColor(store, ColorRole::SurfaceCanvas).GetError().Code(),
               duct::ErrorCode::InvalidData);
 
     RecordingFontResolver resolver;
@@ -156,18 +156,18 @@ TEST(UiTheme, RuntimeStoreRequiresAppliedThemeAndExposesTypedLookups) {
     ASSERT_TRUE(resolved.IsOk());
     ASSERT_TRUE(store.Apply(resolved.Unwrap()).IsOk());
 
-    const auto color = TryColor(store, UiColorRole::SurfaceCanvas);
+    const auto color = TryColor(store, ColorRole::SurfaceCanvas);
     ASSERT_TRUE(color.IsOk());
     EXPECT_FLOAT_EQ(color.Unwrap().x, Srgb8ChannelToLinear(0x14));
-    const auto metric = TryMetric(store, UiMetricRole::BorderWidth);
+    const auto metric = TryMetric(store, MetricRole::BorderWidth);
     ASSERT_TRUE(metric.IsOk());
     EXPECT_FLOAT_EQ(metric.Unwrap(), 1.0F);
-    const auto font = TryFont(store, UiFontRole::Heading);
+    const auto font = TryFont(store, FontRole::Heading);
     ASSERT_TRUE(font.IsOk());
     EXPECT_TRUE(font.Unwrap().handle.IsValid());
 
     store.Reset();
-    EXPECT_EQ(TryFont(store, UiFontRole::Heading).GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(TryFont(store, FontRole::Heading).GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(UiTheme, ColorRoundTripPreservesSrgbAuthoringChannels) {

@@ -38,21 +38,21 @@ using Microsoft::WRL::ComPtr;
     return D2D1::RectF(rect.x, rect.y, rect.x + rect.width, rect.y + rect.height);
 }
 
-[[nodiscard]] auto ToD2DRect(const StartupPhysicalRect& rect) noexcept -> D2D1_RECT_F {
+[[nodiscard]] auto ToD2DRect(const PhysicalRect& rect) noexcept -> D2D1_RECT_F {
     return D2D1::RectF(rect.x, rect.y, rect.x + rect.width, rect.y + rect.height);
 }
 
-[[nodiscard]] auto FindBackground(const StartupSplashSpec& spec, std::uint16_t scalePercent)
-    -> Result<StartupImageVariant> {
+[[nodiscard]] auto FindBackground(const SplashSpec& spec, std::uint16_t scalePercent)
+    -> Result<ImageVariant> {
     const auto found = std::find_if(spec.assets.backgrounds.begin(), spec.assets.backgrounds.end(),
-                                    [scalePercent](const StartupImageVariant& variant) {
+                                    [scalePercent](const ImageVariant& variant) {
                                         return variant.scalePercent == scalePercent;
                                     });
     if (found == spec.assets.backgrounds.end()) {
-        return Result<StartupImageVariant>::Err(
+        return Result<ImageVariant>::Err(
             InvalidCompositorData("Startup background catalog lost the resolved density tier"));
     }
-    return Result<StartupImageVariant>::Ok(*found);
+    return Result<ImageVariant>::Ok(*found);
 }
 
 [[nodiscard]] auto ValidateAnimationFrame(const StartupAnimationFrame& frame) -> Result<void> {
@@ -77,15 +77,15 @@ using Microsoft::WRL::ComPtr;
 
 } // namespace
 
-struct StartupWindowCompositorReconfiguration::Impl final {
-    StartupPhysicalLayout layout{};
+struct CompositorReconfiguration::Impl final {
+    PhysicalLayout layout{};
     PixelSize backgroundPixels{};
     std::unique_ptr<StartupBackgroundImage> backgroundImage;
 };
 
 struct StartupWindowCompositor::Impl final {
-    Impl(HWND nativeWindow, const StartupSplashSpec& startupSpec,
-         StartupPhysicalLayout physicalLayout)
+    Impl(HWND nativeWindow, const SplashSpec& startupSpec,
+         PhysicalLayout physicalLayout)
         : window(nativeWindow), spec(startupSpec), layout(physicalLayout) {}
 
     [[nodiscard]] auto Initialize() -> Result<void> {
@@ -93,7 +93,7 @@ struct StartupWindowCompositor::Impl final {
         if (selected.IsErr()) {
             return Result<void>::Err(std::move(selected).TakeError());
         }
-        const StartupImageVariant& selectedVariant = selected.Unwrap();
+        const ImageVariant& selectedVariant = selected.Unwrap();
         auto decoded = StartupBackgroundImage::Decode(selectedVariant);
         if (decoded.IsErr()) {
             return Result<void>::Err(std::move(decoded).TakeError());
@@ -115,7 +115,7 @@ struct StartupWindowCompositor::Impl final {
         return CreateDeviceResources();
     }
 
-    [[nodiscard]] auto Draw(const StartupSplashSnapshot& snapshot,
+    [[nodiscard]] auto Draw(const SplashSnapshot& snapshot,
                             const StartupAnimationFrame& animation, StartupRedrawScope scope)
         -> Result<void> {
         auto animationValidation = ValidateAnimationFrame(animation);
@@ -154,7 +154,7 @@ struct StartupWindowCompositor::Impl final {
         injectedRecreateFailures = count;
     }
 
-    [[nodiscard]] auto QueryValidatedClientSize(const StartupPhysicalLayout& expectedLayout)
+    [[nodiscard]] auto QueryValidatedClientSize(const PhysicalLayout& expectedLayout)
         -> Result<D2D1_SIZE_U> {
         RECT client{};
         if (!GetClientRect(window, &client)) {
@@ -220,10 +220,10 @@ struct StartupWindowCompositor::Impl final {
     }
 
     [[nodiscard]] auto
-    CommitReconfiguration(StartupPhysicalLayout nextLayout,
+    CommitReconfiguration(PhysicalLayout nextLayout,
                           std::unique_ptr<StartupBackgroundImage> replacementBackgroundImage,
                           PixelSize replacementBackgroundPixels,
-                          const StartupSplashSnapshot& snapshot,
+                          const SplashSnapshot& snapshot,
                           const StartupAnimationFrame& animation) -> Result<void> {
         if (renderTarget == nullptr || backgroundImage == nullptr || backgroundBitmap == nullptr) {
             return Result<void>::Err(
@@ -312,7 +312,7 @@ struct StartupWindowCompositor::Impl final {
     }
 
     void DrawBackgroundWithin(const DipRect& dirtyRect) const noexcept {
-        const StartupPhysicalRect physical = TransformStartupDipRect(dirtyRect, layout);
+        const PhysicalRect physical = TransformDipRect(dirtyRect, layout);
         renderTarget->PushAxisAlignedClip(ToD2DRect(physical), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
         DrawBackground();
         renderTarget->PopAxisAlignedClip();
@@ -360,7 +360,7 @@ struct StartupWindowCompositor::Impl final {
             DrawBackgroundWithin(spec.layout.progress);
         }
         const float designScale = static_cast<float>(layout.designScaleGridQ) /
-                                  static_cast<float>(kStartupBaseDesignGridQ);
+                                  static_cast<float>(kBaseDesignGridQ);
         renderTarget->SetTransform(D2D1::Matrix3x2F::Scale(designScale, designScale));
         DrawOverlay(preparedText, animation);
         renderTarget->SetTransform(D2D1::Matrix3x2F::Identity());
@@ -376,8 +376,8 @@ struct StartupWindowCompositor::Impl final {
     }
 
     HWND window = nullptr;
-    StartupSplashSpec spec;
-    StartupPhysicalLayout layout{};
+    SplashSpec spec;
+    PhysicalLayout layout{};
     PixelSize backgroundPixels{};
     std::unique_ptr<StartupBackgroundImage> backgroundImage;
     std::unique_ptr<StartupTextRenderer> textRenderer;
@@ -392,8 +392,8 @@ struct StartupWindowCompositor::Impl final {
     std::uint32_t injectedRecreateFailures = 0;
 };
 
-auto StartupWindowCompositor::Create(HWND window, const StartupSplashSpec& spec,
-                                     StartupPhysicalLayout layout)
+auto StartupWindowCompositor::Create(HWND window, const SplashSpec& spec,
+                                     PhysicalLayout layout)
     -> Result<std::unique_ptr<StartupWindowCompositor>> {
     if (window == nullptr) {
         return Result<std::unique_ptr<StartupWindowCompositor>>::Err(
@@ -421,20 +421,20 @@ StartupWindowCompositor::StartupWindowCompositor(std::unique_ptr<Impl> impl) noe
 
 StartupWindowCompositor::~StartupWindowCompositor() = default;
 
-StartupWindowCompositorReconfiguration::StartupWindowCompositorReconfiguration(
+CompositorReconfiguration::CompositorReconfiguration(
     std::unique_ptr<Impl> impl) noexcept
     : impl_(std::move(impl)) {}
 
-StartupWindowCompositorReconfiguration::StartupWindowCompositorReconfiguration(
-    StartupWindowCompositorReconfiguration&&) noexcept = default;
+CompositorReconfiguration::CompositorReconfiguration(
+    CompositorReconfiguration&&) noexcept = default;
 
-auto StartupWindowCompositorReconfiguration::operator=(
-    StartupWindowCompositorReconfiguration&&) noexcept
-    -> StartupWindowCompositorReconfiguration& = default;
+auto CompositorReconfiguration::operator=(
+    CompositorReconfiguration&&) noexcept
+    -> CompositorReconfiguration& = default;
 
-StartupWindowCompositorReconfiguration::~StartupWindowCompositorReconfiguration() = default;
+CompositorReconfiguration::~CompositorReconfiguration() = default;
 
-auto StartupWindowCompositor::Draw(const StartupSplashSnapshot& snapshot,
+auto StartupWindowCompositor::Draw(const SplashSnapshot& snapshot,
                                    const StartupAnimationFrame& animation, StartupRedrawScope scope)
     -> Result<void> {
     try {
@@ -446,36 +446,36 @@ auto StartupWindowCompositor::Draw(const StartupSplashSnapshot& snapshot,
     }
 }
 
-auto StartupWindowCompositor::PrepareReconfiguration(StartupPhysicalLayout nextLayout)
-    -> Result<StartupWindowCompositorReconfiguration> {
+auto StartupWindowCompositor::PrepareReconfiguration(PhysicalLayout nextLayout)
+    -> Result<CompositorReconfiguration> {
     try {
         if (nextLayout.clientSize.width == 0 || nextLayout.clientSize.height == 0 ||
             nextLayout.designScaleGridQ == 0 || nextLayout.backgroundScalePercent == 0) {
-            return Result<StartupWindowCompositorReconfiguration>::Err(
+            return Result<CompositorReconfiguration>::Err(
                 InvalidCompositorData("Startup compositor received an invalid reconfiguration"));
         }
 
-        auto staged = std::make_unique<StartupWindowCompositorReconfiguration::Impl>();
+        auto staged = std::make_unique<CompositorReconfiguration::Impl>();
         staged->layout = nextLayout;
         if (nextLayout.backgroundScalePercent != impl_->layout.backgroundScalePercent) {
             auto selected = FindBackground(impl_->spec, nextLayout.backgroundScalePercent);
             if (selected.IsErr()) {
-                return Result<StartupWindowCompositorReconfiguration>::Err(
+                return Result<CompositorReconfiguration>::Err(
                     std::move(selected).TakeError());
             }
-            const StartupImageVariant& selectedVariant = selected.Unwrap();
+            const ImageVariant& selectedVariant = selected.Unwrap();
             auto decoded = StartupBackgroundImage::Decode(selectedVariant);
             if (decoded.IsErr()) {
-                return Result<StartupWindowCompositorReconfiguration>::Err(
+                return Result<CompositorReconfiguration>::Err(
                     std::move(decoded).TakeError());
             }
             staged->backgroundPixels = selectedVariant.expectedPixels;
             staged->backgroundImage = std::move(decoded).Unwrap();
         }
-        return Result<StartupWindowCompositorReconfiguration>::Ok(
-            StartupWindowCompositorReconfiguration(std::move(staged)));
+        return Result<CompositorReconfiguration>::Ok(
+            CompositorReconfiguration(std::move(staged)));
     } catch (const std::bad_alloc&) {
-        return Result<StartupWindowCompositorReconfiguration>::Err(
+        return Result<CompositorReconfiguration>::Err(
             ErrorCode::OutOfMemory,
             "Unable to allocate startup compositor reconfiguration resources",
             ErrorSubsystem::Platform);
@@ -483,7 +483,7 @@ auto StartupWindowCompositor::PrepareReconfiguration(StartupPhysicalLayout nextL
 }
 
 auto StartupWindowCompositor::CommitReconfiguration(
-    StartupWindowCompositorReconfiguration&& reconfiguration, const StartupSplashSnapshot& snapshot,
+    CompositorReconfiguration&& reconfiguration, const SplashSnapshot& snapshot,
     const StartupAnimationFrame& animation) -> Result<void> {
     if (reconfiguration.impl_ == nullptr) {
         return Result<void>::Err(

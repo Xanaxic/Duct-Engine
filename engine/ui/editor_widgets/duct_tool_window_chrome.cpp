@@ -68,9 +68,9 @@ auto BuildToolWindowChromeLayout(const ToolWindowChromeLayoutDesc& desc)
 auto ResolveToolWindowChromeVisualRoles(bool active) noexcept
     -> ToolWindowChromeVisualRoles {
     return ToolWindowChromeVisualRoles{
-        .background = ui_theme::UiColorRole::SurfaceChrome,
-        .title = active ? ui_theme::UiColorRole::TextPrimary : ui_theme::UiColorRole::TextSecondary,
-        .divider = ui_theme::UiColorRole::Divider,
+        .background = ui_theme::ColorRole::SurfaceChrome,
+        .title = active ? ui_theme::ColorRole::TextPrimary : ui_theme::ColorRole::TextSecondary,
+        .divider = ui_theme::ColorRole::Divider,
     };
 }
 
@@ -130,8 +130,8 @@ auto ToolWindowChrome(const dgui::Context& context, dgui::Canvas& canvas,
 
     if (geometry.maximizeButtonRect.has_value()) {
         auto maximize = handle({.value = "maximize"}, *geometry.maximizeButtonRect,
-                               WindowChromeButtonRole::MaximizeOrRestore,
-                               ToolWindowChromeAction::MaximizeOrRestore);
+                               WindowChromeButtonRole::ToggleMaximize,
+                               ToolWindowChromeAction::ToggleMaximize);
         if (maximize.IsErr()) {
             return Result<ToolWindowChromeResult>::Err(std::move(maximize).TakeError());
         }

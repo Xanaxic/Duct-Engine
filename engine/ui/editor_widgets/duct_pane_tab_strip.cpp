@@ -126,7 +126,7 @@ struct MeasuredTabInsertion {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ResolveColor(const dgui::Context& context, ui_theme::UiColorRole role)
+[[nodiscard]] auto ResolveColor(const dgui::Context& context, ui_theme::ColorRole role)
     -> Result<dgui::Color> {
     return context.ResolveColor(role);
 }
@@ -171,7 +171,7 @@ struct MeasuredTabInsertion {
                                        const PaneTabDesc& tabDesc,
                                        const dgui::Rect& tabRect, float tabWidth,
                                        bool interactionEnabled, bool ghost,
-                                       ui_runtime::UiLayoutScale scale) -> Result<TabResult> {
+                                       ui_runtime::LayoutScale scale) -> Result<TabResult> {
     const float labelWidth = std::max(0.0F, tabWidth - style.horizontalPadding * 2.0F -
                                                 style.iconSize - style.iconLabelGap);
     DUCT_TRY_ASSIGN(auto label, canvas.ElideText(style.font, tabDesc.label, labelWidth,
@@ -184,7 +184,7 @@ struct MeasuredTabInsertion {
                                        .rect = tabRect,
                                        .label = visibleLabel,
                                        .kind = TabKind::Pane,
-                                       .fontRole = ui_theme::UiFontRole::Body,
+                                       .fontRole = ui_theme::FontRole::Body,
                                        .icon = tabDesc.icon,
                                        .selected = tabDesc.selected,
                                        .interactionEnabled = interactionEnabled,
@@ -400,10 +400,10 @@ auto PaneTabStrip(dgui::Frame& frame, dgui::Canvas& canvas,
                             .disabled = handleDisabled,
                         }));
         const bool handlePressed = desc.groupDragHandlePressed || handleHit.active;
-        DUCT_TRY_ASSIGN(auto raised, ResolveColor(context, ui_theme::UiColorRole::SurfaceRaised));
+        DUCT_TRY_ASSIGN(auto raised, ResolveColor(context, ui_theme::ColorRole::SurfaceRaised));
         DUCT_TRY_ASSIGN(auto raisedHover,
-                        ResolveColor(context, ui_theme::UiColorRole::SurfaceRaisedHover));
-        DUCT_TRY_ASSIGN(auto accent, ResolveColor(context, ui_theme::UiColorRole::Accent));
+                        ResolveColor(context, ui_theme::ColorRole::SurfaceRaisedHover));
+        DUCT_TRY_ASSIGN(auto accent, ResolveColor(context, ui_theme::ColorRole::Accent));
         const float rounding = kGroupDragHandleRounding * desc.scale.Value();
         const auto handleFill = handlePressed ? accent : (handleHit.hovered ? raisedHover : raised);
         DUCT_TRY(canvas.AddRectFilled(handleRect.min, handleRect.max, handleFill, rounding,
@@ -495,7 +495,7 @@ auto PaneTabStrip(dgui::Frame& frame, dgui::Canvas& canvas,
         result.layout.insertionLineRect.reset();
     }
     if (result.layout.insertionLineRect.has_value()) {
-        DUCT_TRY_ASSIGN(auto accent, ResolveColor(context, ui_theme::UiColorRole::Accent));
+        DUCT_TRY_ASSIGN(auto accent, ResolveColor(context, ui_theme::ColorRole::Accent));
         DUCT_TRY(canvas.AddRectFilled(result.layout.insertionLineRect->min,
                                       result.layout.insertionLineRect->max, accent));
     }
@@ -543,7 +543,7 @@ auto PaneTabStrip(dgui::Frame& frame, dgui::Canvas& canvas,
                                          .rect = rect,
                                          .label = desc.groupDrag.has_value() ? " " : source.label,
                                          .kind = TabKind::Pane,
-                                         .fontRole = ui_theme::UiFontRole::Body,
+                                         .fontRole = ui_theme::FontRole::Body,
                                          .icon = source.icon,
                                          .selected = source.selected,
                                          .interactionEnabled = false,

@@ -28,8 +28,8 @@ struct SearchFieldDesc {
     std::string* value = nullptr;
     char* buffer = nullptr;
     std::size_t bufferSize = 0;
-    ui_theme::UiFontRole font = ui_theme::UiFontRole::Ui;
-    ui_runtime::UiLayoutScale scale;
+    ui_theme::FontRole font = ui_theme::FontRole::Ui;
+    ui_runtime::LayoutScale scale;
 };
 
 struct SearchFieldResult {

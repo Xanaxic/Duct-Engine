@@ -57,7 +57,7 @@ struct SceneViewportLayout {
 };
 
 struct SceneViewportFonts {
-    ui_theme::UiFontBinding body{};
+    ui_theme::FontBinding body{};
 };
 
 struct SceneViewportStyle {
@@ -102,7 +102,7 @@ struct SceneViewportDesc {
     SceneViewportModel model{};
     SceneViewportFonts fonts{};
     SceneViewportStyle style{};
-    ui_runtime::UiLayoutScale uiScale;
+    ui_runtime::LayoutScale uiScale;
     bool interactionEnabled = true;
 };
 
@@ -123,7 +123,7 @@ IsValidSceneViewportTransportState(SceneViewportTransportState state) noexcept -
     -> Result<SceneViewportResult>;
 [[nodiscard]] auto SceneViewportChromeContainsPointer(const SceneViewportLayout& layout,
                                                             const SceneViewportModel& model,
-                                                            ui_runtime::UiLayoutScale uiScale,
+                                                            ui_runtime::LayoutScale uiScale,
                                                             dgui::Vec2 pointer) noexcept
     -> bool;
 

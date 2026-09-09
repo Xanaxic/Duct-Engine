@@ -24,9 +24,9 @@ struct InspectorSectionHeaderDesc {
     dgui::Rect rect{};
     dgui::Rect interactionClip{};
     std::string_view label{};
-    ui_theme::UiFontBinding font{};
+    ui_theme::FontBinding font{};
     InspectorSectionHeaderStyle style{};
-    ui_runtime::UiLayoutScale uiScale;
+    ui_runtime::LayoutScale uiScale;
     bool expanded = true;
     bool interactionEnabled = true;
 };

@@ -21,9 +21,9 @@
 namespace {
 
 using duct::core::ProjectId;
-using duct::editor_project::EditorProjectIndex;
-using duct::editor_project::EditorProjectIndexEntry;
-using duct::editor_project::EditorProjectIndexEntryState;
+using duct::editor_project::ProjectIndex;
+using duct::editor_project::ProjectIndexEntry;
+using duct::editor_project::ProjectIndexEntryState;
 using duct::editor_project::LoadProjectIndex;
 using duct::editor_project::MarkProjectIndexEntryMissing;
 using duct::editor_project::RemoveProjectIndexEntry;
@@ -84,8 +84,8 @@ void WriteFile(const std::filesystem::path& path, std::string_view text) {
     out.write(text.data(), static_cast<std::streamsize>(text.size()));
 }
 
-[[nodiscard]] auto MakeEntry(const std::filesystem::path& projectPath) -> EditorProjectIndexEntry {
-    return EditorProjectIndexEntry{
+[[nodiscard]] auto MakeEntry(const std::filesystem::path& projectPath) -> ProjectIndexEntry {
+    return ProjectIndexEntry{
         .projectId = ProjectIdA(),
         .displayName = "Sandbox",
         .projectFilePath = projectPath,
@@ -94,7 +94,7 @@ void WriteFile(const std::filesystem::path& path, std::string_view text) {
         .lastOpenedUnixSeconds = 100,
         .lastSeenUnixSeconds = 200,
         .favorite = true,
-        .state = EditorProjectIndexEntryState::Valid,
+        .state = ProjectIndexEntryState::Valid,
     };
 }
 
@@ -125,7 +125,7 @@ TEST(EditorProjectIndex, HistoricalV1FixtureLoadsWithoutRewritingBytes) {
     EXPECT_EQ(entry.lastOpenedUnixSeconds, 100U);
     EXPECT_EQ(entry.lastSeenUnixSeconds, 200U);
     EXPECT_TRUE(entry.favorite);
-    EXPECT_EQ(entry.state, EditorProjectIndexEntryState::Valid);
+    EXPECT_EQ(entry.state, ProjectIndexEntryState::Valid);
     EXPECT_TRUE(entry.diagnostic.empty());
 }
 
@@ -148,14 +148,14 @@ TEST(EditorProjectIndex, V1FixtureAcceptsReorderedUnicodeMissingAndCorruptEntrie
     EXPECT_EQ(entries[0].projectId, ProjectIdB());
     EXPECT_EQ(entries[0].displayName, Utf8(u8"缺失项目🚀"));
     EXPECT_EQ(GenericUtf8(entries[0].projectFilePath), Utf8(u8"D:/项目/缺失项目/游戏🚀.ductproj"));
-    EXPECT_EQ(entries[0].state, EditorProjectIndexEntryState::Missing);
+    EXPECT_EQ(entries[0].state, ProjectIndexEntryState::Missing);
     EXPECT_EQ(entries[0].diagnostic, "Project file was not found");
     EXPECT_FALSE(entries[0].favorite);
 
     EXPECT_EQ(duct::core::FormatGuid(entries[1].projectId), "d94d5c1f-7a46-4c90-995b-4ed20bb16f42");
     EXPECT_EQ(entries[1].displayName, Utf8(u8"损坏项目🎮"));
     EXPECT_EQ(GenericUtf8(entries[1].projectRootPath), Utf8(u8"D:/项目/损坏项目"));
-    EXPECT_EQ(entries[1].state, EditorProjectIndexEntryState::Corrupt);
+    EXPECT_EQ(entries[1].state, ProjectIndexEntryState::Corrupt);
     EXPECT_EQ(entries[1].diagnostic, "Project manifest is corrupt");
     EXPECT_TRUE(entries[1].favorite);
 }
@@ -206,7 +206,7 @@ TEST(EditorProjectIndex, RoundTripSaveLoadPreservesFields) {
     const auto projectPath = temp.Path() / "Project" / "Sandbox.ductproj";
     WriteFile(projectPath, "project");
 
-    EditorProjectIndex index;
+    ProjectIndex index;
     ASSERT_TRUE(UpsertProjectIndexEntry(index, MakeEntry(projectPath)).IsOk());
 
     const auto indexPath = temp.Path() / "index" / "projects.toml";
@@ -226,7 +226,7 @@ TEST(EditorProjectIndex, RoundTripSaveLoadPreservesFields) {
     EXPECT_EQ(entry.lastOpenedUnixSeconds, 100u);
     EXPECT_EQ(entry.lastSeenUnixSeconds, 200u);
     EXPECT_TRUE(entry.favorite);
-    EXPECT_EQ(entry.state, EditorProjectIndexEntryState::Valid);
+    EXPECT_EQ(entry.state, ProjectIndexEntryState::Valid);
 }
 
 TEST(EditorProjectIndex, UnicodePathsPersistAsUtf8AndKeepProjectIdentity) {
@@ -234,7 +234,7 @@ TEST(EditorProjectIndex, UnicodePathsPersistAsUtf8AndKeepProjectIdentity) {
     const auto projectPath = temp.Path() / NativePath(u8"项目🚀") / NativePath(u8"游戏🎮.ductproj");
     WriteFile(projectPath, "project");
 
-    EditorProjectIndex index;
+    ProjectIndex index;
     auto entry = MakeEntry(projectPath);
     entry.displayName = Utf8(u8"项目🚀");
     ASSERT_TRUE(UpsertProjectIndexEntry(index, std::move(entry)).IsOk());
@@ -287,7 +287,7 @@ TEST(EditorProjectIndex, UpsertStableProjectIdDoesNotDuplicate) {
     const auto projectPath = temp.Path() / "Project" / "Sandbox.ductproj";
     WriteFile(projectPath, "project");
 
-    EditorProjectIndex index;
+    ProjectIndex index;
     auto entry = MakeEntry(projectPath);
     ASSERT_TRUE(UpsertProjectIndexEntry(index, entry).IsOk());
 
@@ -306,7 +306,7 @@ TEST(EditorProjectIndex, RemoveOnlyRemovesIndexEntry) {
     const auto projectPath = temp.Path() / "Project" / "Sandbox.ductproj";
     WriteFile(projectPath, "project");
 
-    EditorProjectIndex index;
+    ProjectIndex index;
     ASSERT_TRUE(UpsertProjectIndexEntry(index, MakeEntry(projectPath)).IsOk());
 
     auto remove = RemoveProjectIndexEntry(index, ProjectIdA());
@@ -321,7 +321,7 @@ TEST(EditorProjectIndex, RemoveMissingProjectIdReturnsFileNotFound) {
     const auto projectPath = temp.Path() / "Project" / "Sandbox.ductproj";
     WriteFile(projectPath, "project");
 
-    EditorProjectIndex index;
+    ProjectIndex index;
     ASSERT_TRUE(UpsertProjectIndexEntry(index, MakeEntry(projectPath)).IsOk());
 
     auto remove = RemoveProjectIndexEntry(index, ProjectIdB());
@@ -348,7 +348,7 @@ TEST(EditorProjectIndex, MarkMissingKeepsStableIdentityAndPathFields) {
     const auto projectPath = temp.Path() / "Project" / "Sandbox.ductproj";
     WriteFile(projectPath, "project");
 
-    EditorProjectIndex index;
+    ProjectIndex index;
     ASSERT_TRUE(UpsertProjectIndexEntry(index, MakeEntry(projectPath)).IsOk());
 
     auto mark = MarkProjectIndexEntryMissing(index, ProjectIdA(), "Project file was not found");
@@ -359,7 +359,7 @@ TEST(EditorProjectIndex, MarkMissingKeepsStableIdentityAndPathFields) {
     EXPECT_EQ(entry.projectId, ProjectIdA());
     EXPECT_EQ(entry.displayName, "Sandbox");
     EXPECT_EQ(entry.projectFilePath, std::filesystem::weakly_canonical(projectPath));
-    EXPECT_EQ(entry.state, EditorProjectIndexEntryState::Missing);
+    EXPECT_EQ(entry.state, ProjectIndexEntryState::Missing);
     EXPECT_EQ(entry.diagnostic, "Project file was not found");
 }
 
@@ -368,18 +368,18 @@ TEST(EditorProjectIndex, SetEntryStateSupportsCorruptWithoutChangingIdentity) {
     const auto projectPath = temp.Path() / "Project" / "Sandbox.ductproj";
     WriteFile(projectPath, "project");
 
-    EditorProjectIndex index;
+    ProjectIndex index;
     ASSERT_TRUE(UpsertProjectIndexEntry(index, MakeEntry(projectPath)).IsOk());
 
     auto mark = SetProjectIndexEntryState(
-        index, ProjectIdA(), EditorProjectIndexEntryState::Corrupt, "Project manifest is corrupt");
+        index, ProjectIdA(), ProjectIndexEntryState::Corrupt, "Project manifest is corrupt");
     ASSERT_TRUE(mark.IsOk()) << mark.GetError().Message();
 
     ASSERT_EQ(index.entries.size(), 1u);
     const auto& entry = index.entries.front();
     EXPECT_EQ(entry.projectId, ProjectIdA());
     EXPECT_EQ(entry.projectFilePath, std::filesystem::weakly_canonical(projectPath));
-    EXPECT_EQ(entry.state, EditorProjectIndexEntryState::Corrupt);
+    EXPECT_EQ(entry.state, ProjectIndexEntryState::Corrupt);
     EXPECT_EQ(entry.diagnostic, "Project manifest is corrupt");
 }
 
@@ -388,7 +388,7 @@ TEST(EditorProjectIndex, UpsertAcceptsDistinctStableProjectIdsForSamePath) {
     const auto projectPath = temp.Path() / "Project" / "Sandbox.ductproj";
     WriteFile(projectPath, "project");
 
-    EditorProjectIndex index;
+    ProjectIndex index;
     auto first = MakeEntry(projectPath);
     auto second = first;
     second.projectId = ProjectIdB();

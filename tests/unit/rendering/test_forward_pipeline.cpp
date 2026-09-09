@@ -51,14 +51,14 @@
 
 namespace {
 
-constexpr duct::render::RenderFrameSerial kForwardTestSerial{1};
+constexpr duct::render::FrameSerial kForwardTestSerial{1};
 
 [[nodiscard]] auto MakeForwardDeviceServices(duct::tests::rendering::MockDevice& device,
                                              duct::gpu_runtime::GpuRuntime& gpuRuntime,
                                              duct::resource::AssetRegistry& assets,
                                              duct::resource::ResourceRegistry& resources)
-    -> duct::render_pipeline_forward::ForwardPipelineDeviceServices {
-    return duct::render_pipeline_forward::ForwardPipelineDeviceServices{
+    -> duct::render_pipeline_forward::DeviceServices {
+    return duct::render_pipeline_forward::DeviceServices{
         .rhiDevice = &device,
         .gpuRuntime = &gpuRuntime,
         .assetRegistry = &assets,
@@ -92,19 +92,19 @@ MakeForwardSceneSource(duct::ecs::World& world, duct::scene::SceneWorld& sceneWo
     -> duct::Result<void> {
     return source.Capture(duct::scene_renderer::RenderSceneCaptureRequest{
         .serial = kForwardTestSerial,
-        .outputId = duct::render::RenderOutputId{"test.swapchain"},
-        .frameKind = duct::render::RenderFrameKind::Scene,
-        .extent = duct::render::RenderExtent2D{.width = 1280, .height = 720},
+        .outputId = duct::render::OutputId{"test.swapchain"},
+        .frameKind = duct::render::FrameKind::Scene,
+        .extent = duct::render::Extent2D{.width = 1280, .height = 720},
         .camera = duct::scene_renderer::EcsCameraRequest{},
     });
 }
 
 [[nodiscard]] auto
-ExtractPublishedFrame(duct::render_pipeline_forward::ForwardRenderPipelineInstance& instance,
+ExtractPublishedFrame(duct::render_pipeline_forward::ForwardPipelineInstance& instance,
                       duct::render::ObjectMaskRequest objectMask = {}) -> duct::Result<void> {
     duct::render::FrameToken token;
-    duct::render::RenderFrameSnapshot snapshot{.serial = kForwardTestSerial};
-    auto begin = instance.BeginFrame(duct::render::RenderFrameBeginContext{
+    duct::render::FrameSnapshot snapshot{.serial = kForwardTestSerial};
+    auto begin = instance.BeginFrame(duct::render::FrameBeginContext{
         .snapshot = snapshot,
         .frameToken = token,
     });
@@ -118,18 +118,18 @@ ExtractPublishedFrame(duct::render_pipeline_forward::ForwardRenderPipelineInstan
             .objectMask = std::move(objectMask),
         });
     if (settings.IsErr()) {
-        (void)instance.EndFrame(duct::render::RenderFrameEndContext{
+        (void)instance.EndFrame(duct::render::FrameEndContext{
             .serial = kForwardTestSerial,
             .submitted = false,
         });
         return settings;
     }
     duct::render::FrameContext frameContext;
-    auto extract = instance.Extract(duct::render::RenderExtractContext{
+    auto extract = instance.Extract(duct::render::ExtractContext{
         .snapshot = snapshot,
         .frameContext = frameContext,
     });
-    auto end = instance.EndFrame(duct::render::RenderFrameEndContext{
+    auto end = instance.EndFrame(duct::render::FrameEndContext{
         .serial = kForwardTestSerial,
         .submitted = false,
     });
@@ -140,18 +140,18 @@ ExtractPublishedFrame(duct::render_pipeline_forward::ForwardRenderPipelineInstan
 }
 
 [[nodiscard]] auto CreateAllowNoEnvironmentPipeline(
-    duct::render_pipeline_forward::ForwardPipelineDeviceServices device,
+    duct::render_pipeline_forward::DeviceServices device,
     const duct::shader::ShaderLibrary& library,
     const duct::scene_renderer::RenderSceneSource& sceneSource)
-    -> duct::Result<std::unique_ptr<duct::render_pipeline_forward::ForwardRenderPipelineInstance>> {
-    return duct::render_pipeline_forward::ForwardRenderPipelineInstance::Create(
-        duct::render_pipeline_forward::ForwardRenderPipelineCreateDesc{
+    -> duct::Result<std::unique_ptr<duct::render_pipeline_forward::ForwardPipelineInstance>> {
+    return duct::render_pipeline_forward::ForwardPipelineInstance::Create(
+        duct::render_pipeline_forward::ForwardPipelineCreateDesc{
             .device = device,
             .shaderLibrary = library,
             .options =
                 duct::render_pipeline_forward::ForwardPipelineCreateOptions{
                     .environmentPolicy =
-                        duct::render_pipeline_forward::ForwardEnvironmentPolicy::AllowNoEnvironment,
+                        duct::render_pipeline_forward::EnvironmentPolicy::AllowNoEnvironment,
                 },
             .sceneSource = &sceneSource,
         });
@@ -185,7 +185,7 @@ void MountForwardPreviewResources(duct::io::VFS& vfs,
 }
 
 TEST(ForwardRenderPipeline, ExposesStablePipelineId) {
-    duct::render_pipeline_forward::ForwardRenderPipeline pipeline;
+    duct::render_pipeline_forward::ForwardPipeline pipeline;
     EXPECT_EQ(pipeline.PipelineId().value, "duct.forward");
 }
 
@@ -250,8 +250,8 @@ TEST(ForwardRenderPipeline, TransparentSortIsDepthAwareAndDeterministic) {
 }
 
 TEST(ForwardRenderPipeline, RejectsCreateWithoutForwardAssemblyServices) {
-    duct::render_pipeline_forward::ForwardRenderPipeline pipeline;
-    duct::render::RenderPipelineCreateContext context{
+    duct::render_pipeline_forward::ForwardPipeline pipeline;
+    duct::render::PipelineCreateContext context{
         .pipelineId = duct::render_pipeline_forward::kForwardRenderPipelineId,
         .capabilities = {},
     };
@@ -286,16 +286,16 @@ TEST(ForwardRenderPipeline, CreateInstanceBuildsConcreteInstanceThroughPipelineC
                                                vfs, assets, resources);
     ASSERT_TRUE(sourceResult.IsOk()) << std::string(sourceResult.GetError().Message());
     auto sceneSource = std::move(sourceResult).Unwrap();
-    duct::render_pipeline_forward::ForwardRenderPipelineAssemblyServices services{
-        duct::render_pipeline_forward::ForwardRenderPipelineCreateDesc{
+    duct::render_pipeline_forward::ForwardPipelineAssemblyServices services{
+        duct::render_pipeline_forward::ForwardPipelineCreateDesc{
             .device = MakeForwardDeviceServices(device, gpuRuntime, assets, resources),
             .shaderLibrary = library,
             .options = {},
             .sceneSource = sceneSource.get(),
         }};
-    duct::render_pipeline_forward::ForwardRenderPipeline pipeline;
+    duct::render_pipeline_forward::ForwardPipeline pipeline;
 
-    auto instance = pipeline.CreateInstance(duct::render::RenderPipelineCreateContext{
+    auto instance = pipeline.CreateInstance(duct::render::PipelineCreateContext{
         .pipelineId = duct::render_pipeline_forward::kForwardRenderPipelineId,
         .capabilities = {},
         .assemblyServices = &services,
@@ -491,7 +491,7 @@ TEST(ForwardRenderPipeline, UploadFailureDoesNotPublishPreparedGeometry) {
                 duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeHash())
             .IsOk());
     duct::resource::MaterialTextureSlots slots;
-    slots.albedoMap.assetId = textureAssetId;
+    slots.baseColorMap.assetId = textureAssetId;
     duct::resource::MaterialResource material(duct::math::float4{1.0f, 1.0f, 1.0f, 1.0f}, 0.0f,
                                               0.5f, 1.0f, duct::math::float3{0.0f, 0.0f, 0.0f},
                                               slots);
@@ -773,14 +773,14 @@ TEST(ForwardRenderPipeline, RejectsSubmitLeadBeyondSharedResourceLifetime) {
         MakeForwardDeviceServices(device, gpuRuntime, assets, resources), library, *sceneSource);
     ASSERT_TRUE(instance.IsOk()) << instance.GetError().Message();
 
-    auto unsafe = duct::render::RenderFrameLifecycle::Create(duct::render::RenderFrameLifecycleDesc{
+    auto unsafe = duct::render::FrameLifecycle::Create(duct::render::FrameLifecycleDesc{
         .framesInFlight = {.maxFramesInFlight = 2, .cpuSubmitLead = 2},
     });
     ASSERT_TRUE(unsafe.IsOk());
     auto rejected = instance.Unwrap()->BindFrameLifecycle(unsafe.Unwrap());
     ASSERT_TRUE(rejected.IsErr());
     EXPECT_EQ(rejected.GetError().Code(), duct::ErrorCode::InvalidData);
-    auto safe = duct::render::RenderFrameLifecycle::Create(duct::render::RenderFrameLifecycleDesc{
+    auto safe = duct::render::FrameLifecycle::Create(duct::render::FrameLifecycleDesc{
         .framesInFlight = {.maxFramesInFlight = 2, .cpuSubmitLead = 1},
     });
     ASSERT_TRUE(safe.IsOk());

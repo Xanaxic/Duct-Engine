@@ -2,6 +2,6 @@
 
 namespace duct::rendering_lab {
 namespace {
-static_assert(MakeGridLinePipelineDesc().screen == RenderingLabScreen::GridLinePipeline);
+static_assert(MakeGridLinePipelineDesc().screen == Screen::GridLinePipeline);
 } // namespace
 } // namespace duct::rendering_lab

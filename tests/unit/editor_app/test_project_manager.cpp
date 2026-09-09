@@ -46,7 +46,7 @@ class CapturingLogSink final : public duct::log::Sink {
 
 auto CreateProject(duct::tests::TempDir& temp, std::string_view name) -> duct::config::Project {
     auto created = duct::editor_project::CreateProjectFromTemplate(
-        duct::editor_project::CreateProjectTemplateDesc{
+        duct::editor_project::ProjectCreateDesc{
             .projectName = std::string{name},
             .targetParentDir = temp.Path(),
         });
@@ -109,7 +109,7 @@ TEST(ProjectManagerController, HistoricalV1IndexEntersFormalReadyListWithoutRewr
     EXPECT_EQ(duct::core::FormatGuid(controller.Index().entries.front().projectId),
               "8f657739-57db-4fc8-b0a8-46fd018ae5e8");
     EXPECT_EQ(controller.Index().entries.front().state,
-              duct::editor_project::EditorProjectIndexEntryState::Valid);
+              duct::editor_project::ProjectIndexEntryState::Valid);
     EXPECT_EQ(ReadText(indexPath), sourceBytes);
 }
 
@@ -208,7 +208,7 @@ TEST(ProjectManagerController, ImportProjectUpdatesIndexWithoutLaunchingPolicy) 
     ASSERT_EQ(controller.Index().entries.size(), 1U);
     EXPECT_EQ(controller.Index().entries[0].projectId, project.id);
     EXPECT_EQ(controller.Index().entries[0].state,
-              duct::editor_project::EditorProjectIndexEntryState::Valid);
+              duct::editor_project::ProjectIndexEntryState::Valid);
 }
 
 TEST(ProjectManagerController, CreateProjectUpdatesIndexAndReturnsValidatedProject) {
@@ -536,18 +536,18 @@ TEST(ProjectManagerController, RecentOpenFailureClassifiesMissingAndCorruptProje
 
     const auto missingIt =
         std::find_if(controller.Index().entries.begin(), controller.Index().entries.end(),
-                     [&missingProject](const duct::editor_project::EditorProjectIndexEntry& entry) {
+                     [&missingProject](const duct::editor_project::ProjectIndexEntry& entry) {
                          return entry.projectId == missingProject.id;
                      });
     const auto corruptIt =
         std::find_if(controller.Index().entries.begin(), controller.Index().entries.end(),
-                     [&corruptProject](const duct::editor_project::EditorProjectIndexEntry& entry) {
+                     [&corruptProject](const duct::editor_project::ProjectIndexEntry& entry) {
                          return entry.projectId == corruptProject.id;
                      });
     ASSERT_NE(missingIt, controller.Index().entries.end());
     ASSERT_NE(corruptIt, controller.Index().entries.end());
-    EXPECT_EQ(missingIt->state, duct::editor_project::EditorProjectIndexEntryState::Missing);
-    EXPECT_EQ(corruptIt->state, duct::editor_project::EditorProjectIndexEntryState::Corrupt);
+    EXPECT_EQ(missingIt->state, duct::editor_project::ProjectIndexEntryState::Missing);
+    EXPECT_EQ(corruptIt->state, duct::editor_project::ProjectIndexEntryState::Corrupt);
 }
 
 TEST(ProjectManagerController, InvalidManifestPathFailureClassifiesProjectAsCorrupt) {
@@ -567,7 +567,7 @@ TEST(ProjectManagerController, InvalidManifestPathFailureClassifiesProjectAsCorr
     ASSERT_TRUE(recorded.IsOk()) << recorded.GetError().Message();
     ASSERT_EQ(controller.Index().entries.size(), 1U);
     EXPECT_EQ(controller.Index().entries.front().state,
-              duct::editor_project::EditorProjectIndexEntryState::Corrupt);
+              duct::editor_project::ProjectIndexEntryState::Corrupt);
 }
 
 TEST(ProjectManagerController, RefreshProjectStatusUpdatesRecentRowState) {
@@ -588,13 +588,13 @@ TEST(ProjectManagerController, RefreshProjectStatusUpdatesRecentRowState) {
     ASSERT_TRUE(corruptRefresh.IsOk()) << corruptRefresh.GetError().Message();
     ASSERT_EQ(controller.Index().entries.size(), 1U);
     EXPECT_EQ(controller.Index().entries[0].state,
-              duct::editor_project::EditorProjectIndexEntryState::Corrupt);
+              duct::editor_project::ProjectIndexEntryState::Corrupt);
 
     WriteText(project.projectPath, originalManifest);
     auto validRefresh = controller.RefreshProjectStatus(project.id);
     ASSERT_TRUE(validRefresh.IsOk()) << validRefresh.GetError().Message();
     EXPECT_EQ(controller.Index().entries[0].state,
-              duct::editor_project::EditorProjectIndexEntryState::Valid);
+              duct::editor_project::ProjectIndexEntryState::Valid);
 }
 
 TEST(ProjectManagerController, ProjectRootForRevealUsesStableProjectId) {
@@ -633,7 +633,7 @@ TEST(ProjectManagerController, FavoriteRemoveAndMissingUseStableProjectId) {
     ASSERT_TRUE(controller.ToggleFavorite(first.id).IsOk());
     const auto firstIt =
         std::find_if(controller.Index().entries.begin(), controller.Index().entries.end(),
-                     [&first](const duct::editor_project::EditorProjectIndexEntry& entry) {
+                     [&first](const duct::editor_project::ProjectIndexEntry& entry) {
                          return entry.projectId == first.id;
                      });
     ASSERT_NE(firstIt, controller.Index().entries.end());
@@ -642,11 +642,11 @@ TEST(ProjectManagerController, FavoriteRemoveAndMissingUseStableProjectId) {
     ASSERT_TRUE(controller.MarkMissing(second.id, "manifest not found").IsOk());
     const auto secondIt =
         std::find_if(controller.Index().entries.begin(), controller.Index().entries.end(),
-                     [&second](const duct::editor_project::EditorProjectIndexEntry& entry) {
+                     [&second](const duct::editor_project::ProjectIndexEntry& entry) {
                          return entry.projectId == second.id;
                      });
     ASSERT_NE(secondIt, controller.Index().entries.end());
-    EXPECT_EQ(secondIt->state, duct::editor_project::EditorProjectIndexEntryState::Missing);
+    EXPECT_EQ(secondIt->state, duct::editor_project::ProjectIndexEntryState::Missing);
     EXPECT_NE(secondIt->diagnostic.find("manifest not found"), std::string::npos);
     EXPECT_TRUE(controller.LastError().empty());
 
@@ -660,7 +660,7 @@ TEST(ProjectManagerController, UnicodeNativePathWorksForOpenImportAndScan) {
     const auto unicodeParent = temp.Path() / std::filesystem::path{std::u8string{u8"中文项目🚀"}};
     ASSERT_TRUE(std::filesystem::create_directories(unicodeParent));
     auto created = duct::editor_project::CreateProjectFromTemplate(
-        duct::editor_project::CreateProjectTemplateDesc{
+        duct::editor_project::ProjectCreateDesc{
             .projectName = "NativePathProject",
             .targetParentDir = unicodeParent,
         });

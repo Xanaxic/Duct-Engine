@@ -130,7 +130,7 @@ struct ButtonRoles {
         return Result<void>::Err(ErrorCode::InvalidData, "DGUI button requires a Context",
                                  duct::ErrorSubsystem::Editor);
     }
-    const auto* ui = detail::DguiContextAccess::DrawContext(ctx);
+    const auto* ui = detail::ContextAccess::DrawContext(ctx);
     if (ui == nullptr || ui->icons == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "DGUI button icon registry is unavailable",
                                  duct::ErrorSubsystem::Editor);

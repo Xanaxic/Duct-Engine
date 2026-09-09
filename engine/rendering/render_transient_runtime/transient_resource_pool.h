@@ -104,7 +104,7 @@ enum class TransientSlotState : std::uint8_t {
 struct TransientSlotEntry {
     TransientSlotState state = TransientSlotState::Empty;
     std::optional<TransientPlanKey> key{};
-    rhi::RhiBackingBlockHandle backingBlock{};
+    rhi::BackingBlockHandle backingBlock{};
     std::vector<TransientPlacedResource> placedResources;
     std::vector<TransientLedgerRecord> activeLedgerRecords;
 };
@@ -122,7 +122,7 @@ struct TransientPoolPolicy {
 
 // Persistent, cross-frame pool of transient backing blocks and placed resources, sized as a
 // per-slot ring of maxFramesInFlight entries. The Forward runtime owns the pool and subscribes it
-// to RenderFrameLifecycle for retirement. The pool never owns GPU progress or fence state; it only
+// to FrameLifecycle for retirement. The pool never owns GPU progress or fence state; it only
 // marks its own slot entries reusable when the lifecycle notifies retirement.
 class TransientResourcePool final : public render::IFrameRetirementSubscriber {
   public:
@@ -145,43 +145,43 @@ class TransientResourcePool final : public render::IFrameRetirementSubscriber {
     // the pool, or UnsubscribeFrom must be called first. Idempotent re-subscription to the same
     // lifecycle is rejected; cross-lifecycle subscription is rejected (one pool belongs to one
     // frame timeline).
-    [[nodiscard]] auto SubscribeTo(render::RenderFrameLifecycle& lifecycle) -> Result<void>;
-    [[nodiscard]] auto UnsubscribeFrom(render::RenderFrameLifecycle& lifecycle) -> Result<void>;
+    [[nodiscard]] auto SubscribeTo(render::FrameLifecycle& lifecycle) -> Result<void>;
+    [[nodiscard]] auto UnsubscribeFrom(render::FrameLifecycle& lifecycle) -> Result<void>;
 
     // Lookup a cached slot entry by key. Returns a pointer to the entry when the key matches and
     // the slot has been retired (inUse == false). A non-null result with inUse == true is a
     // program error (spec invariant: a slot must not be reused before its GPU work retires).
-    [[nodiscard]] auto Lookup(render::RenderFrameSlot slot, const TransientPlanKey& key) const
+    [[nodiscard]] auto Lookup(render::FrameSlot slot, const TransientPlanKey& key) const
         -> Result<const TransientSlotEntry*>;
 
     // Returns true when the slot is everAllocated AND its cached key does NOT equal `key`. Use
     // this before allocating fresh backing to short-circuit a topology/size change: the caller
     // should ReleaseSlotResources first instead of allocating into an occupied slot. Returns
     // false for empty slots, in-use slots, or matching keys.
-    [[nodiscard]] auto SlotHoldsIncompatibleKey(render::RenderFrameSlot slot,
+    [[nodiscard]] auto SlotHoldsIncompatibleKey(render::FrameSlot slot,
                                                 const TransientPlanKey& key) const -> bool;
 
     // Stage a freshly allocated backing block + placed resources into a slot. The pool takes
     // ownership of cached RHI handles and the current frame's ledger handles.
-    [[nodiscard]] auto Store(render::RenderFrameSlot slot, TransientPlanKey key,
-                             rhi::RhiBackingBlockHandle backingBlock,
+    [[nodiscard]] auto Store(render::FrameSlot slot, TransientPlanKey key,
+                             rhi::BackingBlockHandle backingBlock,
                              std::vector<TransientPlacedResource> placedResources,
                              std::vector<TransientLedgerRecord> ledgerRecords) -> Result<void>;
 
     // Mark that a physicalize reused an existing entry without allocating anything new. Cached
     // resources stay owned by the slot; only the current frame ledger records are new.
-    [[nodiscard]] auto MarkReused(render::RenderFrameSlot slot, TransientPlanKey key,
+    [[nodiscard]] auto MarkReused(render::FrameSlot slot, TransientPlanKey key,
                                   std::vector<TransientLedgerRecord>&& ledgerRecords,
                                   std::vector<TransientResourceFinalState> finalStates)
         -> Result<void>;
 
-    [[nodiscard]] auto Submit(render::RenderFrameSlot slot, ITransientLedgerSink& sink,
+    [[nodiscard]] auto Submit(render::FrameSlot slot, ITransientLedgerSink& sink,
                               rhi::GpuRetirementToken token) -> Result<void>;
 
     // Release the RHI backing/placed resources cached in a slot. Used on resize/topology change
     // or shutdown. The slot must NOT be in use (must have been retired or never allocated). The
     // caller supplies the retirement token the ledger should associate with the release.
-    [[nodiscard]] auto ReleaseSlotResources(render::RenderFrameSlot slot, rhi::RHIDevice& device,
+    [[nodiscard]] auto ReleaseSlotResources(render::FrameSlot slot, rhi::Device& device,
                                             ITransientLedgerSink& sink,
                                             rhi::GpuRetirementToken token) -> Result<void>;
 
@@ -189,18 +189,18 @@ class TransientResourcePool final : public render::IFrameRetirementSubscriber {
     // a caller-owned safe boundary. This is the resize/topology-change path used while an RHI
     // presentation batch is active: it transfers ownership without calling Destroy* or
     // ReleaseBackingBlock. Active or submitted entries are rejected.
-    [[nodiscard]] auto QueueSlotResourcesForRelease(render::RenderFrameSlot slot) -> Result<void>;
+    [[nodiscard]] auto QueueSlotResourcesForRelease(render::FrameSlot slot) -> Result<void>;
 
     // Queue an owned, not-yet-stored physicalization group for deferred release. Used by
     // Physicalize rollback when the surrounding RHI presentation batch is still active.
-    void QueueOwnedResourcesForRelease(rhi::RhiBackingBlockHandle backingBlock,
+    void QueueOwnedResourcesForRelease(rhi::BackingBlockHandle backingBlock,
                                        std::vector<TransientPlacedResource> placedResources,
                                        std::vector<TransientLedgerRecord> ledgerRecords);
 
     // Roll back active slot ownership without issuing RHI destruction. Fresh entries are moved to
     // the deferred-release queue; reused entries release only their never-submitted ledger records
     // and return to CachedRetired.
-    [[nodiscard]] auto QueueAbortSlotResourcesForRelease(render::RenderFrameSlot slot,
+    [[nodiscard]] auto QueueAbortSlotResourcesForRelease(render::FrameSlot slot,
                                                          ITransientLedgerSink& sink,
                                                          rhi::GpuRetirementToken token)
         -> Result<void>;
@@ -208,7 +208,7 @@ class TransientResourcePool final : public render::IFrameRetirementSubscriber {
     // Destroy everything previously queued by the methods above. The caller must invoke this only
     // after the enclosing RHI presentation batch has submitted or aborted. The supplied token owns
     // ledger retirement; RHI placed resources and backing blocks are destroyed in dependency order.
-    [[nodiscard]] auto ReleaseQueuedResources(rhi::RHIDevice& device, ITransientLedgerSink& sink,
+    [[nodiscard]] auto ReleaseQueuedResources(rhi::Device& device, ITransientLedgerSink& sink,
                                               rhi::GpuRetirementToken token) -> Result<void>;
     [[nodiscard]] auto HasQueuedResources() const noexcept -> bool {
         return !queuedReleases_.empty();
@@ -218,14 +218,14 @@ class TransientResourcePool final : public render::IFrameRetirementSubscriber {
     // this frame created, release ledger records, and reset the slot to everAllocated=false.
     // Reused (pool-cached) resources are NOT destroyed — they stay cached for future frames. The
     // token should be the already-completed token for never-submitted work; product driver obtains
-    // it from RHIDevice::IssueCompletedRetirementToken.
-    [[nodiscard]] auto AbortSlotResources(render::RenderFrameSlot slot, rhi::RHIDevice& device,
+    // it from Device::IssueCompletedRetirementToken.
+    [[nodiscard]] auto AbortSlotResources(render::FrameSlot slot, rhi::Device& device,
                                           ITransientLedgerSink& sink, rhi::GpuRetirementToken token)
         -> Result<void>;
 
     // Destroy all slot resources and detach from any lifecycle. Safe to call multiple times.
     // Must be called before the RHI device / GpuRuntime / lifecycle are destroyed.
-    void Destroy(rhi::RHIDevice& device, ITransientLedgerSink& sink,
+    void Destroy(rhi::Device& device, ITransientLedgerSink& sink,
                  rhi::GpuRetirementToken alreadyCompletedToken) noexcept;
 
     [[nodiscard]] auto SlotCount() const noexcept -> std::uint32_t {
@@ -234,27 +234,27 @@ class TransientResourcePool final : public render::IFrameRetirementSubscriber {
     [[nodiscard]] auto Policy() const noexcept -> TransientPoolPolicy { return policy_; }
 
     // Test/diagnostic accessors. Not for product code paths.
-    [[nodiscard]] auto SlotState(render::RenderFrameSlot slot) const
+    [[nodiscard]] auto SlotState(render::FrameSlot slot) const
         -> Result<std::pair<bool, bool>>; // {inUse, everAllocated}
 
   private:
     // IFrameRetirementSubscriber: lifecycle pushes slot retirement. Backing/placed resources stay
     // cached for reuse; ledger records are released by Submit or by explicit teardown/abort.
-    void OnFrameSlotRetired(render::RenderFrameSlot slot,
-                            render::RenderFrameSerial serial) override;
-    void OnFrameSlotCanceled(render::RenderFrameSlot slot,
-                             render::RenderFrameSerial serial) override;
+    void OnFrameSlotRetired(render::FrameSlot slot,
+                            render::FrameSerial serial) override;
+    void OnFrameSlotCanceled(render::FrameSlot slot,
+                             render::FrameSerial serial) override;
 
-    [[nodiscard]] auto ValidateSlot(render::RenderFrameSlot slot) const noexcept -> bool;
+    [[nodiscard]] auto ValidateSlot(render::FrameSlot slot) const noexcept -> bool;
     [[nodiscard]] static auto IsActiveState(TransientSlotState state) noexcept -> bool;
-    [[nodiscard]] auto FindEntry(render::RenderFrameSlot slot, const TransientPlanKey& key)
+    [[nodiscard]] auto FindEntry(render::FrameSlot slot, const TransientPlanKey& key)
         -> TransientSlotEntry*;
-    [[nodiscard]] auto FindEntry(render::RenderFrameSlot slot, const TransientPlanKey& key) const
+    [[nodiscard]] auto FindEntry(render::FrameSlot slot, const TransientPlanKey& key) const
         -> const TransientSlotEntry*;
     [[nodiscard]] auto ReleaseActiveLedgerRecords(TransientSlotEntry& entry,
                                                   ITransientLedgerSink& sink,
                                                   rhi::GpuRetirementToken token) -> Result<void>;
-    [[nodiscard]] auto ReleaseEntryResources(TransientSlotEntry& entry, rhi::RHIDevice& device,
+    [[nodiscard]] auto ReleaseEntryResources(TransientSlotEntry& entry, rhi::Device& device,
                                              ITransientLedgerSink& sink,
                                              rhi::GpuRetirementToken token) -> Result<void>;
 
@@ -262,7 +262,7 @@ class TransientResourcePool final : public render::IFrameRetirementSubscriber {
     TransientPoolPolicy policy_{};
     std::vector<TransientFrameSlotEntries> slots_;
     std::vector<TransientSlotEntry> queuedReleases_;
-    render::RenderFrameLifecycle* subscribedLifecycle_ = nullptr;
+    render::FrameLifecycle* subscribedLifecycle_ = nullptr;
     bool destroying_ = false;
 };
 

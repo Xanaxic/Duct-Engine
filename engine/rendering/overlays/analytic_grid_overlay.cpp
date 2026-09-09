@@ -43,11 +43,11 @@ static_assert(sizeof(AnalyticGridPushConstants) == 128);
     return std::isfinite(value);
 }
 
-[[nodiscard]] auto IsFinite(AnalyticGridOverlayColor value) noexcept -> bool {
+[[nodiscard]] auto IsFinite(AnalyticGridColor value) noexcept -> bool {
     return IsFinite(value.x) && IsFinite(value.y) && IsFinite(value.z) && IsFinite(value.w);
 }
 
-[[nodiscard]] auto IsFiniteColor(AnalyticGridOverlayColor value) noexcept -> bool {
+[[nodiscard]] auto IsFiniteColor(AnalyticGridColor value) noexcept -> bool {
     return IsFinite(value) && value.x >= 0.0F && value.x <= 1.0F && value.y >= 0.0F &&
            value.y <= 1.0F && value.z >= 0.0F && value.z <= 1.0F && value.w >= 0.0F &&
            value.w <= 1.0F;
@@ -72,7 +72,7 @@ static_assert(sizeof(AnalyticGridPushConstants) == 128);
     return std::clamp(value, 0.0F, 1.0F);
 }
 
-[[nodiscard]] auto PackUnorm8(AnalyticGridOverlayColor color) noexcept -> std::uint32_t {
+[[nodiscard]] auto PackUnorm8(AnalyticGridColor color) noexcept -> std::uint32_t {
     const auto channel = [](float value) noexcept -> std::uint32_t {
         return static_cast<std::uint32_t>(std::round(ClampUnit(value) * 255.0F));
     };
@@ -158,17 +158,17 @@ static_assert(sizeof(AnalyticGridPushConstants) == 128);
     return Result<rhi::ShaderModuleDesc>::Ok(desc);
 }
 
-[[nodiscard]] auto ValidateOverlayFrameContext(render::RenderOverlayFrameContext& context)
+[[nodiscard]] auto ValidateOverlayFrameContext(render::OverlayFrameContext& context)
     -> Result<void> {
     auto sceneColorResult =
         render::RequireColorBinding(context.sceneColor, context.expectedIdentity,
-                                    render::RenderColorDomain::SceneLinearHdr, "SceneColor");
+                                    render::ColorDomain::SceneLinearHdr, "SceneColor");
     if (sceneColorResult.IsErr()) {
         return Result<void>::Err(std::move(sceneColorResult).TakeError());
     }
     auto sceneDepthResult = render::RequireDepthBinding(
         context.sceneDepth, context.expectedIdentity,
-        render::RenderDepthConvention::ZeroToOneLessCompare, "SceneDepth");
+        render::DepthConvention::ZeroToOneLessCompare, "SceneDepth");
     if (sceneDepthResult.IsErr()) {
         return Result<void>::Err(std::move(sceneDepthResult).TakeError());
     }
@@ -201,8 +201,8 @@ static_assert(sizeof(AnalyticGridPushConstants) == 128);
                                                       sceneDepth.texture, "SceneDepth");
 }
 
-[[nodiscard]] auto BuildPushConstants(const AnalyticGridOverlayConfig& config,
-                                      const render::RenderOverlayFrameContext& context)
+[[nodiscard]] auto BuildPushConstants(const AnalyticGridConfig& config,
+                                      const render::OverlayFrameContext& context)
     -> AnalyticGridPushConstants {
     AnalyticGridPushConstants constants;
     constants.viewProjection = context.viewProjectionMatrix;
@@ -222,7 +222,7 @@ static_assert(sizeof(AnalyticGridPushConstants) == 128);
 
 } // namespace
 
-auto ValidateAnalyticGridOverlayConfig(const AnalyticGridOverlayConfig& config) -> Result<void> {
+auto ValidateAnalyticGridConfig(const AnalyticGridConfig& config) -> Result<void> {
     if (!IsFinite(config.minorSpacing) || config.minorSpacing <= 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Analytic grid minor spacing must be finite and positive",
@@ -264,22 +264,22 @@ auto ValidateAnalyticGridOverlayConfig(const AnalyticGridOverlayConfig& config) 
     return Result<void>::Ok();
 }
 
-auto AnalyticGridOverlayPass::Create(const AnalyticGridOverlayPassCreateDesc& desc)
-    -> Result<std::shared_ptr<AnalyticGridOverlayPass>> {
-    auto pass = std::shared_ptr<AnalyticGridOverlayPass>(new AnalyticGridOverlayPass());
+auto AnalyticGridPass::Create(const AnalyticGridPassCreateDesc& desc)
+    -> Result<std::shared_ptr<AnalyticGridPass>> {
+    auto pass = std::shared_ptr<AnalyticGridPass>(new AnalyticGridPass());
     auto init = pass->Initialize(desc);
     if (init.IsErr()) {
-        return Result<std::shared_ptr<AnalyticGridOverlayPass>>::Err(std::move(init).TakeError());
+        return Result<std::shared_ptr<AnalyticGridPass>>::Err(std::move(init).TakeError());
     }
-    return Result<std::shared_ptr<AnalyticGridOverlayPass>>::Ok(std::move(pass));
+    return Result<std::shared_ptr<AnalyticGridPass>>::Ok(std::move(pass));
 }
 
-AnalyticGridOverlayPass::~AnalyticGridOverlayPass() {
+AnalyticGridPass::~AnalyticGridPass() {
     DestroyResources();
 }
 
-auto AnalyticGridOverlayPass::SetConfig(const AnalyticGridOverlayConfig& config) -> Result<void> {
-    auto validation = ValidateAnalyticGridOverlayConfig(config);
+auto AnalyticGridPass::SetConfig(const AnalyticGridConfig& config) -> Result<void> {
+    auto validation = ValidateAnalyticGridConfig(config);
     if (validation.IsErr()) {
         return validation;
     }
@@ -287,12 +287,12 @@ auto AnalyticGridOverlayPass::SetConfig(const AnalyticGridOverlayConfig& config)
     return Result<void>::Ok();
 }
 
-void AnalyticGridOverlayPass::Shutdown() noexcept {
+void AnalyticGridPass::Shutdown() noexcept {
     DestroyResources();
     device_ = nullptr;
 }
 
-auto AnalyticGridOverlayPass::Initialize(const AnalyticGridOverlayPassCreateDesc& desc)
+auto AnalyticGridPass::Initialize(const AnalyticGridPassCreateDesc& desc)
     -> Result<void> {
     if (desc.device == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -389,7 +389,7 @@ auto AnalyticGridOverlayPass::Initialize(const AnalyticGridOverlayPassCreateDesc
     return SetConfig(config_);
 }
 
-auto AnalyticGridOverlayPass::EnsurePipeline(rhi::Format sceneColorFormat,
+auto AnalyticGridPass::EnsurePipeline(rhi::Format sceneColorFormat,
                                              rhi::Format sceneDepthFormat) -> Result<void> {
     if (!device_ || !vertexShader_.IsValid() || !fragmentShader_.IsValid() ||
         !pipelineLayout_.IsValid()) {
@@ -436,7 +436,7 @@ auto AnalyticGridOverlayPass::EnsurePipeline(rhi::Format sceneColorFormat,
     return Result<void>::Ok();
 }
 
-void AnalyticGridOverlayPass::DestroyPipeline() noexcept {
+void AnalyticGridPass::DestroyPipeline() noexcept {
     if (device_ != nullptr && pipeline_.IsValid()) {
         device_->DestroyGraphicsPipeline(pipeline_);
     }
@@ -445,7 +445,7 @@ void AnalyticGridOverlayPass::DestroyPipeline() noexcept {
     pipelineSceneDepthFormat_ = rhi::Format::Undefined;
 }
 
-void AnalyticGridOverlayPass::DestroyResources() noexcept {
+void AnalyticGridPass::DestroyResources() noexcept {
     DestroyPipeline();
     if (device_ != nullptr && pipelineLayout_.IsValid()) {
         device_->DestroyPipelineLayout(pipelineLayout_);
@@ -461,9 +461,9 @@ void AnalyticGridOverlayPass::DestroyResources() noexcept {
     vertexShader_.Reset();
 }
 
-auto AnalyticGridOverlayPass::Build(render::RenderOverlayFrameContext& context,
-                                    render::RenderOverlayPhase phase) -> Result<void> {
-    if (phase != render::RenderOverlayPhase::SceneColorBeforeTonemap) {
+auto AnalyticGridPass::Build(render::OverlayFrameContext& context,
+                                    render::OverlayPhase phase) -> Result<void> {
+    if (phase != render::OverlayPhase::SceneColorBeforeTonemap) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Analytic grid overlay requires the pre-tonemap phase",
                                  duct::ErrorSubsystem::Rendering);
@@ -471,7 +471,7 @@ auto AnalyticGridOverlayPass::Build(render::RenderOverlayFrameContext& context,
     if (!config_.visible) {
         return Result<void>::Ok();
     }
-    auto configValidation = ValidateAnalyticGridOverlayConfig(config_);
+    auto configValidation = ValidateAnalyticGridConfig(config_);
     if (configValidation.IsErr()) {
         return configValidation;
     }

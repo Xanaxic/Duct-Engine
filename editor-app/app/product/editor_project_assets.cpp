@@ -65,7 +65,7 @@ struct ProjectAssets::Operation {
     std::atomic_bool cancelled = false;
     std::uint64_t epoch = 0;
     std::mutex mutex{};
-    std::optional<Result<asset_database::ProjectAssetCatalog>> result{};
+    std::optional<Result<asset_database::Catalog>> result{};
     std::string feedback;
     AssetOperationReceipt receipt;
     std::uint64_t previewRequestId = 0;
@@ -193,7 +193,7 @@ auto ProjectAssets::CreateFolder(const std::filesystem::path& contentRelativePat
         DUCT_TRY(asset_database::ValidateContentName(name));
     }
     return SubmitWrite([root, relative](const std::atomic_bool& cancelled) -> Result<std::string> {
-        DUCT_TRY_ASSIGN(auto writer, asset_database::ProjectAssetWriteSession::Begin(root));
+        DUCT_TRY_ASSIGN(auto writer, asset_database::WriteSession::Begin(root));
         const std::array folders{relative};
         DUCT_TRY_ASSIGN(auto committed, writer->Commit({}, cancelled, folders));
         return Result<std::string>::Ok(
@@ -310,7 +310,7 @@ auto ProjectAssets::ApplyPendingFolderRelocation() -> Result<void> {
 
 auto ProjectAssets::RenameFolder(
     const std::filesystem::path& contentRelativeFolder, std::string_view newName,
-    const std::function<void(asset_database::ProjectAssetCommitStage, std::size_t)>& observe)
+    const std::function<void(asset_database::CommitStage, std::size_t)>& observe)
     -> Result<void> {
     if (!project_ || IsScanning())
         return Result<void>::Err(ErrorCode::InvalidState, "Folder rename requires an idle project",
@@ -417,7 +417,7 @@ auto ProjectAssets::RegisterAuthoredSource(const std::filesystem::path& source)
         return Result<void>::Err(ErrorCode::FileNotFound, "Authored source file is missing",
                                  ErrorSubsystem::Editor);
     DUCT_TRY_ASSIGN(auto writer,
-                    asset_database::ProjectAssetWriteSession::Begin(project_->projectRoot));
+                    asset_database::WriteSession::Begin(project_->projectRoot));
     const auto sidecarRelative =
         asset_database::SourceMetaPathFor(absolute.lexically_relative(project_->projectRoot));
     DUCT_TRY_ASSIGN(auto sidecarHash, writer->CaptureBeforeHash(sidecarRelative));
@@ -437,7 +437,7 @@ auto ProjectAssets::RegisterAuthoredSource(const std::filesystem::path& source)
     meta.assetId = core::GenerateAssetIdV4();
     DUCT_TRY_ASSIGN(auto sidecar, asset_database::SerializeSourceMeta(meta));
     const std::array updates{
-        asset_database::ProjectAssetFileUpdate{sidecarRelative, std::move(sidecar), {}, {}}};
+        asset_database::FileUpdate{sidecarRelative, std::move(sidecar), {}, {}}};
     std::atomic_bool cancelled = false;
     DUCT_TRY_ASSIGN(auto committed, writer->Commit(updates, cancelled));
     if (!committed.cleanupDiagnostic.empty())
@@ -481,12 +481,12 @@ auto ProjectAssets::SubmitWrite(
     operation->receipt.operationId = nextOperationId_++;
     operation->receipt.sessionEpoch = epoch_;
     const auto submittedReceipt = operation->receipt;
-    const asset_database::ProjectAssetQuery query{project_->projectRoot, project_->contentRoot};
+    const asset_database::CatalogQuery query{project_->projectRoot, project_->contentRoot};
     DUCT_TRY_ASSIGN(auto submitted,
                     jobs_->Submit(jobs::JobDesc{
                         .body =
                             [operation, write = std::move(write), query](jobs::JobContext&) {
-                                auto result = [&]() -> Result<asset_database::ProjectAssetCatalog> {
+                                auto result = [&]() -> Result<asset_database::Catalog> {
                                     Result<std::string> written = [&]() -> Result<std::string> {
                                         try {
                                             return write(operation->cancelled);
@@ -509,12 +509,12 @@ auto ProjectAssets::SubmitWrite(
                                         if (journal || ec)
                                             operation->receipt.commitState =
                                                 AssetCommitState::RecoveryRequired;
-                                        return Result<asset_database::ProjectAssetCatalog>::Err(
+                                        return Result<asset_database::Catalog>::Err(
                                             std::move(written).TakeError());
                                     }
                                     operation->receipt.commitState = AssetCommitState::Committed;
                                     operation->feedback = std::move(written).Unwrap();
-                                    return asset_database::QueryProjectAssets(query,
+                                    return asset_database::QueryAssets(query,
                                                                               operation->cancelled);
                                 }();
                                 std::scoped_lock lock(operation->mutex);
@@ -531,9 +531,9 @@ auto ProjectAssets::SubmitWrite(
 }
 
 auto ProjectAssets::ResolveSource(std::string_view stableId, bool allowTrashed) const
-    -> Result<asset_database::ProjectAssetRecord> {
+    -> Result<asset_database::CatalogRecord> {
     if (!project_ || IsScanning() || !snapshot_)
-        return Result<asset_database::ProjectAssetRecord>::Err(
+        return Result<asset_database::CatalogRecord>::Err(
             ErrorCode::InvalidState, "Asset operation requires an idle asset catalog",
             ErrorSubsystem::Editor);
     const auto& records = snapshot_->catalog.assets;
@@ -541,7 +541,7 @@ auto ProjectAssets::ResolveSource(std::string_view stableId, bool allowTrashed) 
         return record.assetId && "asset:" + core::FormatGuid(*record.assetId) == stableId;
     });
     if (selected == records.end())
-        return Result<asset_database::ProjectAssetRecord>::Err(
+        return Result<asset_database::CatalogRecord>::Err(
             ErrorCode::AssetNotFound, "Asset operation asset is no longer present",
             ErrorSubsystem::Editor);
     const auto source = std::ranges::find_if(records, [&](const auto& record) {
@@ -551,10 +551,10 @@ auto ProjectAssets::ResolveSource(std::string_view stableId, bool allowTrashed) 
         source->identity != asset_database::AssetIdentityState::Valid ||
         (source->presence != asset_database::AssetSourcePresence::Present &&
          !(allowTrashed && source->presence == asset_database::AssetSourcePresence::Trashed)))
-        return Result<asset_database::ProjectAssetRecord>::Err(
+        return Result<asset_database::CatalogRecord>::Err(
             ErrorCode::InvalidState, "Asset operation requires a valid source identity",
             ErrorSubsystem::Editor);
-    return Result<asset_database::ProjectAssetRecord>::Ok(*source);
+    return Result<asset_database::CatalogRecord>::Ok(*source);
 }
 
 auto ProjectAssets::Reimport(std::string_view stableId) -> Result<void> {
@@ -626,7 +626,7 @@ auto ProjectAssets::Trash(std::string_view stableId, const scene::SceneWorld& sc
     const auto contentRelativeSource =
         (project_->projectRoot / path).lexically_relative(project_->contentRoot);
     DUCT_TRY(ValidateFolderTrashDocuments(contentRelativeSource));
-    scene::SceneSerializer serializer(types);
+    scene::Serializer serializer(types);
     DUCT_TRY_ASSIGN(auto activeScene, serializer.Save(sceneWorld));
     asset_importer::ProjectAssetMoveRequest request{
         project_->projectRoot, project_->contentRoot, path, {}, *source.assetId};
@@ -666,7 +666,7 @@ auto ProjectAssets::PreviewTrashFolder(const std::filesystem::path& contentRelat
                                                      "Folder must belong to project Content",
                                                      ErrorSubsystem::Editor);
     DUCT_TRY(ValidateFolderTrashDocuments(contentRelativeFolder));
-    scene::SceneSerializer serializer(types);
+    scene::Serializer serializer(types);
     DUCT_TRY_ASSIGN(auto activeScene, serializer.Save(sceneWorld));
     const asset_importer::ProjectAssetFolderTrashRequest request{
         project_->projectRoot, project_->contentRoot,
@@ -681,7 +681,7 @@ auto ProjectAssets::PreviewTrashFolder(const std::filesystem::path& contentRelat
             auto result = [&]() -> Result<FolderTrashPreview> {
                 const auto& cancelled = operation->cancelled;
                 DUCT_TRY_ASSIGN(auto reader,
-                                asset_database::ProjectAssetReadSession::Begin(request.projectRoot));
+                                asset_database::ReadSession::Begin(request.projectRoot));
                 DUCT_TRY_ASSIGN(auto plan, asset_importer::CollectProjectFolderTrash(request, cancelled));
                 std::vector<core::AssetId> identities;
                 for (const auto& source : plan.sources)
@@ -736,7 +736,7 @@ auto ProjectAssets::TrashFolder(const std::filesystem::path& contentRelativeFold
         return Result<void>::Err(ErrorCode::InvalidPath, "Folder must belong to project Content",
                                  ErrorSubsystem::Editor);
     DUCT_TRY(ValidateFolderTrashDocuments(contentRelativeFolder));
-    scene::SceneSerializer serializer(types);
+    scene::Serializer serializer(types);
     DUCT_TRY_ASSIGN(auto activeScene, serializer.Save(sceneWorld));
     const asset_importer::ProjectAssetFolderTrashRequest request{
         project_->projectRoot, project_->contentRoot,
@@ -784,7 +784,7 @@ auto ProjectAssets::Restore(std::string_view stableId) -> Result<void> {
 auto ProjectAssets::AdoptCatalog(ProjectAssetSnapshot& snapshot) -> Result<void> {
     if (!registry_)
         return Result<void>::Ok();
-    std::map<std::string, std::vector<asset_database::ProjectAssetRecord*>> groups;
+    std::map<std::string, std::vector<asset_database::CatalogRecord*>> groups;
     for (auto& asset : snapshot.catalog.assets) {
         if (asset.sourceAssetId && asset.presence != asset_database::AssetSourcePresence::Trashed)
             groups[core::FormatGuid(*asset.sourceAssetId)].push_back(&asset);
@@ -842,34 +842,34 @@ auto ProjectAssets::Refresh() -> Result<void> {
         writeAdmission_ = AssetWriteAdmission::Recovering;
     auto operation = std::make_shared<Operation>();
     operation->epoch = epoch_;
-    const asset_database::ProjectAssetQuery query{project_->projectRoot, project_->contentRoot};
+    const asset_database::CatalogQuery query{project_->projectRoot, project_->contentRoot};
     auto submitted = jobs_->Submit(jobs::JobDesc{
         .body =
             [operation, query](jobs::JobContext&) {
-                auto result = [&]() -> Result<asset_database::ProjectAssetCatalog> {
+                auto result = [&]() -> Result<asset_database::Catalog> {
                     std::error_code ec;
                     const bool recoveryRequired = std::filesystem::exists(
                         query.projectRoot / ".duct/asset-transaction.json", ec);
                     if (ec) {
-                        return Result<asset_database::ProjectAssetCatalog>::Err(
+                        return Result<asset_database::Catalog>::Err(
                             ErrorCode::InvalidPath,
                             "Cannot inspect asset recovery state: " + ec.message(),
                             ErrorSubsystem::Tooling);
                     }
                     if (operation->cancelled.load()) {
-                        return Result<asset_database::ProjectAssetCatalog>::Err(
+                        return Result<asset_database::Catalog>::Err(
                             ErrorCode::OperationCancelled, "Asset query cancelled",
                             ErrorSubsystem::Tooling);
                     }
                     if (recoveryRequired) {
                         auto recovered =
-                            asset_database::ProjectAssetWriteSession::Begin(query.projectRoot);
+                            asset_database::WriteSession::Begin(query.projectRoot);
                         if (recovered.IsErr()) {
-                            return Result<asset_database::ProjectAssetCatalog>::Err(
+                            return Result<asset_database::Catalog>::Err(
                                 std::move(recovered).TakeError());
                         }
                     }
-                    return asset_database::QueryProjectAssets(query, operation->cancelled);
+                    return asset_database::QueryAssets(query, operation->cancelled);
                 }();
                 std::scoped_lock lock(operation->mutex);
                 operation->result.emplace(std::move(result));

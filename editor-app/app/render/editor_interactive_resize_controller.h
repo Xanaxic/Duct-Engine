@@ -51,8 +51,8 @@ class InteractiveResizeController final {
     InteractiveResizeState state_ = InteractiveResizeState::Idle;
     FramebufferExtent latestExtent_{};
     FramebufferExtent finalExtent_{};
-    platform::WindowInteractiveResizePresentationOwner presentationOwner_ =
-        platform::WindowInteractiveResizePresentationOwner::Platform;
+    platform::InteractiveResizePresentationOwner presentationOwner_ =
+        platform::InteractiveResizePresentationOwner::Platform;
     bool initialized_ = false;
 };
 

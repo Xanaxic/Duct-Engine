@@ -6,7 +6,7 @@
 
 namespace duct::render_pipeline_forward_runtime {
 
-[[nodiscard]] auto CreateForwardRenderRuntimeProvider()
-    -> std::unique_ptr<render_runtime::RenderRuntimePipelineProvider>;
+[[nodiscard]] auto CreateForwardRuntimeProvider()
+    -> std::unique_ptr<render_runtime::PipelineProvider>;
 
 } // namespace duct::render_pipeline_forward_runtime

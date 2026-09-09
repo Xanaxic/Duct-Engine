@@ -15,41 +15,41 @@ namespace duct::ui_runtime {
 // Layout and hit geometry use userScale. Raster resources use
 // fontRasterScale. Keeping these values together prevents a surface from
 // inventing a second DPI policy or applying the platform scale twice.
-struct UiScaleEnvironment {
+struct ScaleEnvironment {
     float framebufferScale = 1.0F;
     float userScale = 1.0F;
     float fontRasterScale = 1.0F;
 
-    friend auto operator==(const UiScaleEnvironment&, const UiScaleEnvironment&) noexcept
+    friend auto operator==(const ScaleEnvironment&, const ScaleEnvironment&) noexcept
         -> bool = default;
 };
 
-class UiLayoutScale final {
+class LayoutScale final {
   public:
-    UiLayoutScale() = delete;
+    LayoutScale() = delete;
 
     [[nodiscard]] constexpr auto Value() const noexcept -> float { return value_; }
 
-    friend auto operator==(const UiLayoutScale&, const UiLayoutScale&) noexcept -> bool = default;
+    friend auto operator==(const LayoutScale&, const LayoutScale&) noexcept -> bool = default;
 
   private:
-    explicit constexpr UiLayoutScale(float value) noexcept : value_(value) {}
+    explicit constexpr LayoutScale(float value) noexcept : value_(value) {}
 
     float value_;
 
-    friend auto ResolveUiLayoutScale(const UiScaleEnvironment&) -> Result<UiLayoutScale>;
-    friend auto ResolveUiLayoutScale(UiUserScale) -> Result<UiLayoutScale>;
+    friend auto ResolveLayoutScale(const ScaleEnvironment&) -> Result<LayoutScale>;
+    friend auto ResolveLayoutScale(UserScale) -> Result<LayoutScale>;
 };
 
-[[nodiscard]] auto MakeUiScaleEnvironment(float framebufferScale, float userScale)
-    -> Result<UiScaleEnvironment>;
+[[nodiscard]] auto MakeScaleEnvironment(float framebufferScale, float userScale)
+    -> Result<ScaleEnvironment>;
 
-[[nodiscard]] auto ValidateUiScaleEnvironment(const UiScaleEnvironment& environment)
+[[nodiscard]] auto ValidateScaleEnvironment(const ScaleEnvironment& environment)
     -> Result<void>;
 
-[[nodiscard]] auto ResolveUiLayoutScale(const UiScaleEnvironment& environment)
-    -> Result<UiLayoutScale>;
+[[nodiscard]] auto ResolveLayoutScale(const ScaleEnvironment& environment)
+    -> Result<LayoutScale>;
 
-[[nodiscard]] auto ResolveUiLayoutScale(UiUserScale scale) -> Result<UiLayoutScale>;
+[[nodiscard]] auto ResolveLayoutScale(UserScale scale) -> Result<LayoutScale>;
 
 } // namespace duct::ui_runtime

@@ -7,20 +7,20 @@
 
 namespace duct::rhi::vulkan {
 
-auto ResolveVulkanValidationActivation(RHIValidationPolicy policy,
+auto ResolveVulkanValidationActivation(ValidationPolicy policy,
                                        VulkanValidationAvailability availability)
     -> Result<VulkanValidationActivation> {
-    if (policy == RHIValidationPolicy::Disabled) {
+    if (policy == ValidationPolicy::Disabled) {
         return Result<VulkanValidationActivation>::Ok({});
     }
 
-    if (policy == RHIValidationPolicy::Required && !availability.validationLayer) {
+    if (policy == ValidationPolicy::Required && !availability.validationLayer) {
         return Result<VulkanValidationActivation>::Err(
             ErrorCode::BackendFailure,
             "Required Vulkan validation is unavailable: VK_LAYER_KHRONOS_validation is missing",
             ErrorSubsystem::Rendering);
     }
-    if (policy == RHIValidationPolicy::Required && !availability.debugUtils) {
+    if (policy == ValidationPolicy::Required && !availability.debugUtils) {
         return Result<VulkanValidationActivation>::Err(
             ErrorCode::BackendFailure,
             "Required Vulkan validation is unavailable: VK_EXT_debug_utils is missing",
@@ -39,7 +39,7 @@ auto ResolveVulkanValidationActivation(RHIValidationPolicy policy,
 auto VulkanDebugMessenger::Create(
     VkInstance instance, VkDebugUtilsMessageSeverityFlagsEXT severityFlags,
     VkDebugUtilsMessageTypeFlagsEXT typeFlags,
-    std::shared_ptr<detail::RhiValidationDiagnosticsCollector> diagnostics)
+    std::shared_ptr<detail::ValidationDiagnosticsCollector> diagnostics)
     -> Result<std::unique_ptr<VulkanDebugMessenger>> {
 
     // Load the function pointer
@@ -77,7 +77,7 @@ auto VulkanDebugMessenger::Create(
 
 VulkanDebugMessenger::VulkanDebugMessenger(
     VkInstance instance, VkDebugUtilsMessengerEXT messenger,
-    std::shared_ptr<detail::RhiValidationDiagnosticsCollector> diagnostics) noexcept
+    std::shared_ptr<detail::ValidationDiagnosticsCollector> diagnostics) noexcept
     : instance_(instance), messenger_(messenger), diagnostics_(std::move(diagnostics)) {}
 
 VulkanDebugMessenger::~VulkanDebugMessenger() {
@@ -115,11 +115,11 @@ auto VKAPI_CALL VulkanDebugMessenger::DebugCallback(
                               ? pCallbackData->pMessage
                               : "(null)";
 
-    auto* diagnostics = static_cast<detail::RhiValidationDiagnosticsCollector*>(pUserData);
+    auto* diagnostics = static_cast<detail::ValidationDiagnosticsCollector*>(pUserData);
     if (diagnostics != nullptr) {
         const auto severity = (messageSeverity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT)
-                                  ? RhiValidationMessageSeverity::Error
-                                  : RhiValidationMessageSeverity::Warning;
+                                  ? ValidationMessageSeverity::Error
+                                  : ValidationMessageSeverity::Warning;
         diagnostics->RecordMessage(severity, message);
     }
 

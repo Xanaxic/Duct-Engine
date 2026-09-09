@@ -28,7 +28,7 @@ inline constexpr int kDefaultCustomChromeResizeBorder = 6;
 enum class Win32CaptionButtonCommand : std::uint8_t {
     None = 0,
     Minimize,
-    MaximizeOrRestore,
+    ToggleMaximize,
     Close,
 };
 

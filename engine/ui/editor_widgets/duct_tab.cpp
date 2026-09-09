@@ -40,9 +40,9 @@ struct TabRecipe {
     float iconOriginX = 0.0F;
     float iconOriginY = 0.0F;
     float iconLabelInset = 0.0F;
-    ui_theme::UiColorRole selectedFill = ui_theme::UiColorRole::SurfaceActive;
-    ui_theme::UiColorRole hoverFill = ui_theme::UiColorRole::SurfaceRaisedHover;
-    ui_theme::UiColorRole idleFill = ui_theme::UiColorRole::TabInactive;
+    ui_theme::ColorRole selectedFill = ui_theme::ColorRole::SurfaceActive;
+    ui_theme::ColorRole hoverFill = ui_theme::ColorRole::SurfaceRaisedHover;
+    ui_theme::ColorRole idleFill = ui_theme::ColorRole::TabInactive;
 };
 
 [[nodiscard]] auto Scale(const TabDesc& desc, float value) noexcept -> float {
@@ -57,7 +57,7 @@ struct TabRecipe {
             .fillIdle = true,
             .selectedAccents = true,
             .clipLabel = true,
-            .selectedFill = ui_theme::UiColorRole::SurfaceActive,
+            .selectedFill = ui_theme::ColorRole::SurfaceActive,
         };
     }
     if (desc.kind == TabKind::Pane && paneStyle.has_value()) {
@@ -72,7 +72,7 @@ struct TabRecipe {
             .iconOriginX = paneStyle->horizontalPadding,
             .iconLabelInset =
                 paneStyle->horizontalPadding + paneStyle->iconSize + paneStyle->iconLabelGap,
-            .selectedFill = ui_theme::UiColorRole::SurfaceSelected,
+            .selectedFill = ui_theme::ColorRole::SurfaceSelected,
         };
     }
     if (desc.icon.has_value()) {
@@ -84,12 +84,12 @@ struct TabRecipe {
             .iconOriginX = kBasicIconOriginX,
             .iconOriginY = kBasicIconOriginY,
             .iconLabelInset = kBasicIconLabelInset,
-            .selectedFill = ui_theme::UiColorRole::SurfaceSelected,
+            .selectedFill = ui_theme::ColorRole::SurfaceSelected,
         };
     }
     return {
         .rounding = kBasicLabelRounding,
-        .selectedFill = ui_theme::UiColorRole::SurfaceActive,
+        .selectedFill = ui_theme::ColorRole::SurfaceActive,
     };
 }
 
@@ -111,7 +111,7 @@ struct TabRecipe {
         return Result<void>::Err(ErrorCode::InvalidData, "Tab kind is out of range",
                                  ErrorSubsystem::Editor);
     }
-    if (static_cast<std::size_t>(desc.fontRole) >= ui_theme::kUiFontRoleCount) {
+    if (static_cast<std::size_t>(desc.fontRole) >= ui_theme::kFontRoleCount) {
         return Result<void>::Err(ErrorCode::InvalidData, "Tab font role is out of range",
                                  ErrorSubsystem::Editor);
     }
@@ -135,7 +135,7 @@ struct TabRecipe {
                                 recipe.roundedCorners);
 }
 
-[[nodiscard]] auto ResolveColor(const dgui::Context& context, ui_theme::UiColorRole role)
+[[nodiscard]] auto ResolveColor(const dgui::Context& context, ui_theme::ColorRole role)
     -> Result<dgui::Color> {
     return context.ResolveColor(role);
 }
@@ -159,15 +159,15 @@ struct TabRecipe {
 
 [[nodiscard]] auto TextRole(const TabRecipe& recipe, const TabDesc& desc,
                             const dgui::InteractionResult& interaction)
-    -> ui_theme::UiColorRole {
+    -> ui_theme::ColorRole {
     if (desc.disabled || desc.ghost) {
-        return ui_theme::UiColorRole::TextDisabled;
+        return ui_theme::ColorRole::TextDisabled;
     }
     if (desc.selected ||
         (recipe.hoverPromotesText && (interaction.hovered || interaction.pressed))) {
-        return ui_theme::UiColorRole::TextPrimary;
+        return ui_theme::ColorRole::TextPrimary;
     }
-    return ui_theme::UiColorRole::TextSecondary;
+    return ui_theme::ColorRole::TextSecondary;
 }
 
 } // namespace
@@ -195,7 +195,7 @@ auto Tab(const dgui::Context& context, dgui::Canvas& canvas, const TabDesc& desc
     DUCT_TRY_ASSIGN(auto selectedFill, ResolveColor(context, recipe.selectedFill));
     DUCT_TRY_ASSIGN(auto hoverFill, ResolveColor(context, recipe.hoverFill));
     DUCT_TRY_ASSIGN(auto idleFill, ResolveColor(context, recipe.idleFill));
-    DUCT_TRY_ASSIGN(auto accent, ResolveColor(context, ui_theme::UiColorRole::Accent));
+    DUCT_TRY_ASSIGN(auto accent, ResolveColor(context, ui_theme::ColorRole::Accent));
     dgui::InteractionResult interaction{};
     if (!desc.ghost) {
         DUCT_TRY_ASSIGN(interaction,

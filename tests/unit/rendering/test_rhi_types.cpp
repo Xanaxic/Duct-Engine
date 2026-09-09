@@ -29,8 +29,8 @@ TEST(RhiTypes, ClearColorCustom) {
 }
 
 TEST(RhiTypes, RHIConfigDefaults) {
-    const duct::rhi::RHIConfig cfg;
-    EXPECT_EQ(cfg.validationPolicy, duct::rhi::RHIValidationPolicy::Optional);
+    const duct::rhi::Config cfg;
+    EXPECT_EQ(cfg.validationPolicy, duct::rhi::ValidationPolicy::Optional);
     EXPECT_TRUE(cfg.enableDebugLabels);
     EXPECT_TRUE(cfg.maxFramesInFlight == 2);
     EXPECT_TRUE(cfg.preferredPresentMode == duct::rhi::PresentMode::Mailbox);
@@ -40,19 +40,19 @@ TEST(RhiTypes, RHIConfigDefaults) {
 }
 
 TEST(RhiTypes, RHIConfigCustom) {
-    const duct::rhi::RHIConfig cfg{
-        .validationPolicy = duct::rhi::RHIValidationPolicy::Disabled,
+    const duct::rhi::Config cfg{
+        .validationPolicy = duct::rhi::ValidationPolicy::Disabled,
         .enableDebugLabels = false,
         .maxFramesInFlight = 3,
         .preferredPresentMode = duct::rhi::PresentMode::Immediate,
         .preferredBackend = duct::rhi::Backend::D3D12,
         .descriptorHeapBudget =
-            duct::rhi::RHIDescriptorHeapBudget{
+            duct::rhi::DescriptorHeapBudget{
                 .viewDescriptors = 64,
                 .samplerDescriptors = 16,
             },
     };
-    EXPECT_EQ(cfg.validationPolicy, duct::rhi::RHIValidationPolicy::Disabled);
+    EXPECT_EQ(cfg.validationPolicy, duct::rhi::ValidationPolicy::Disabled);
     EXPECT_TRUE(!cfg.enableDebugLabels);
     EXPECT_TRUE(cfg.maxFramesInFlight == 3);
     EXPECT_TRUE(cfg.preferredPresentMode == duct::rhi::PresentMode::Immediate);
@@ -103,13 +103,13 @@ TEST(RhiTypes, BackendName) {
 }
 
 TEST(RhiValidationDiagnostics, CollectorPreservesCountsAndRejectsOverflowAsClean) {
-    auto collector = std::make_shared<duct::rhi::detail::RhiValidationDiagnosticsCollector>(
-        duct::rhi::Backend::Vulkan, duct::rhi::RHIValidationPolicy::Required, 1);
-    duct::rhi::RhiValidationDiagnosticsHandle readOnly = collector;
+    auto collector = std::make_shared<duct::rhi::detail::ValidationDiagnosticsCollector>(
+        duct::rhi::Backend::Vulkan, duct::rhi::ValidationPolicy::Required, 1);
+    duct::rhi::ValidationDiagnosticsHandle readOnly = collector;
 
-    collector->SetFacilityActive(duct::rhi::RhiValidationFacility::VulkanValidationLayer);
-    collector->RecordMessage(duct::rhi::RhiValidationMessageSeverity::Warning, "first");
-    collector->RecordMessage(duct::rhi::RhiValidationMessageSeverity::Error, "second");
+    collector->SetFacilityActive(duct::rhi::ValidationFacility::VulkanValidationLayer);
+    collector->RecordMessage(duct::rhi::ValidationMessageSeverity::Warning, "first");
+    collector->RecordMessage(duct::rhi::ValidationMessageSeverity::Error, "second");
 
     auto live = readOnly->CaptureReport();
     EXPECT_FALSE(live.finalized);
@@ -119,7 +119,7 @@ TEST(RhiValidationDiagnostics, CollectorPreservesCountsAndRejectsOverflowAsClean
     EXPECT_TRUE(live.overflowed);
     ASSERT_EQ(live.messages.size(), 1U);
     EXPECT_EQ(live.messages.front().message, "first");
-    EXPECT_TRUE(live.HasFacility(duct::rhi::RhiValidationFacility::VulkanValidationLayer));
+    EXPECT_TRUE(live.HasFacility(duct::rhi::ValidationFacility::VulkanValidationLayer));
     EXPECT_FALSE(live.IsClean());
 
     collector->Finalize();
@@ -129,9 +129,9 @@ TEST(RhiValidationDiagnostics, CollectorPreservesCountsAndRejectsOverflowAsClean
 }
 
 TEST(RhiValidationDiagnostics, CleanRequiresFinalizedTeardownSnapshot) {
-    auto collector = std::make_shared<duct::rhi::detail::RhiValidationDiagnosticsCollector>(
-        duct::rhi::Backend::Vulkan, duct::rhi::RHIValidationPolicy::Optional);
-    const duct::rhi::RhiValidationDiagnosticsHandle readOnly = collector;
+    auto collector = std::make_shared<duct::rhi::detail::ValidationDiagnosticsCollector>(
+        duct::rhi::Backend::Vulkan, duct::rhi::ValidationPolicy::Optional);
+    const duct::rhi::ValidationDiagnosticsHandle readOnly = collector;
 
     EXPECT_FALSE(readOnly->CaptureReport().IsClean());
     collector->Finalize();
@@ -139,43 +139,43 @@ TEST(RhiValidationDiagnostics, CleanRequiresFinalizedTeardownSnapshot) {
 }
 
 TEST(RhiValidationDiagnostics, RequiredVulkanPolicyNeedsCompleteBaselineFacilities) {
-    auto collector = std::make_shared<duct::rhi::detail::RhiValidationDiagnosticsCollector>(
-        duct::rhi::Backend::Vulkan, duct::rhi::RHIValidationPolicy::Required);
+    auto collector = std::make_shared<duct::rhi::detail::ValidationDiagnosticsCollector>(
+        duct::rhi::Backend::Vulkan, duct::rhi::ValidationPolicy::Required);
 
-    collector->SetFacilityActive(duct::rhi::RhiValidationFacility::VulkanValidationLayer);
-    collector->SetFacilityActive(duct::rhi::RhiValidationFacility::VulkanDebugUtils);
+    collector->SetFacilityActive(duct::rhi::ValidationFacility::VulkanValidationLayer);
+    collector->SetFacilityActive(duct::rhi::ValidationFacility::VulkanDebugUtils);
     collector->Finalize();
     EXPECT_FALSE(collector->CaptureReport().IsClean());
 
-    auto complete = std::make_shared<duct::rhi::detail::RhiValidationDiagnosticsCollector>(
-        duct::rhi::Backend::Vulkan, duct::rhi::RHIValidationPolicy::Required);
-    complete->SetFacilityActive(duct::rhi::RhiValidationFacility::VulkanValidationLayer);
-    complete->SetFacilityActive(duct::rhi::RhiValidationFacility::VulkanDebugUtils);
-    complete->SetFacilityActive(duct::rhi::RhiValidationFacility::VulkanDebugMessenger);
+    auto complete = std::make_shared<duct::rhi::detail::ValidationDiagnosticsCollector>(
+        duct::rhi::Backend::Vulkan, duct::rhi::ValidationPolicy::Required);
+    complete->SetFacilityActive(duct::rhi::ValidationFacility::VulkanValidationLayer);
+    complete->SetFacilityActive(duct::rhi::ValidationFacility::VulkanDebugUtils);
+    complete->SetFacilityActive(duct::rhi::ValidationFacility::VulkanDebugMessenger);
     complete->Finalize();
     EXPECT_TRUE(complete->CaptureReport().IsClean());
 }
 
 TEST(RhiValidationDiagnostics, RequiredD3D12PolicyNeedsInfoQueueAndDxgiTeardownFacilities) {
-    auto incomplete = std::make_shared<duct::rhi::detail::RhiValidationDiagnosticsCollector>(
-        duct::rhi::Backend::D3D12, duct::rhi::RHIValidationPolicy::Required);
-    incomplete->SetFacilityActive(duct::rhi::RhiValidationFacility::D3D12DebugLayer);
-    incomplete->SetFacilityActive(duct::rhi::RhiValidationFacility::D3D12InfoQueue);
+    auto incomplete = std::make_shared<duct::rhi::detail::ValidationDiagnosticsCollector>(
+        duct::rhi::Backend::D3D12, duct::rhi::ValidationPolicy::Required);
+    incomplete->SetFacilityActive(duct::rhi::ValidationFacility::D3D12DebugLayer);
+    incomplete->SetFacilityActive(duct::rhi::ValidationFacility::D3D12InfoQueue);
     incomplete->Finalize();
     EXPECT_FALSE(incomplete->CaptureReport().IsClean());
 
-    auto complete = std::make_shared<duct::rhi::detail::RhiValidationDiagnosticsCollector>(
-        duct::rhi::Backend::D3D12, duct::rhi::RHIValidationPolicy::Required);
-    complete->SetFacilityActive(duct::rhi::RhiValidationFacility::D3D12DebugLayer);
-    complete->SetFacilityActive(duct::rhi::RhiValidationFacility::D3D12InfoQueue);
-    complete->SetFacilityActive(duct::rhi::RhiValidationFacility::DxgiDebug);
+    auto complete = std::make_shared<duct::rhi::detail::ValidationDiagnosticsCollector>(
+        duct::rhi::Backend::D3D12, duct::rhi::ValidationPolicy::Required);
+    complete->SetFacilityActive(duct::rhi::ValidationFacility::D3D12DebugLayer);
+    complete->SetFacilityActive(duct::rhi::ValidationFacility::D3D12InfoQueue);
+    complete->SetFacilityActive(duct::rhi::ValidationFacility::DxgiDebug);
     complete->Finalize();
     EXPECT_TRUE(complete->CaptureReport().IsClean());
 }
 
 TEST(RhiValidationDiagnostics, ExplicitNativeQueueDropsInvalidateCleanEvidence) {
-    auto collector = std::make_shared<duct::rhi::detail::RhiValidationDiagnosticsCollector>(
-        duct::rhi::Backend::D3D12, duct::rhi::RHIValidationPolicy::Optional);
+    auto collector = std::make_shared<duct::rhi::detail::ValidationDiagnosticsCollector>(
+        duct::rhi::Backend::D3D12, duct::rhi::ValidationPolicy::Optional);
 
     collector->RecordDroppedMessages(3);
     collector->Finalize();

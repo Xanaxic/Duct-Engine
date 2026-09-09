@@ -24,7 +24,7 @@ using Microsoft::WRL::ComPtr;
 } // namespace
 
 struct StartupBackgroundImage::Impl final {
-    [[nodiscard]] auto Decode(const StartupImageVariant& selectedVariant) -> Result<void> {
+    [[nodiscard]] auto Decode(const ImageVariant& selectedVariant) -> Result<void> {
         HRESULT result = CoCreateInstance(CLSID_WICImagingFactory2, nullptr, CLSCTX_INPROC_SERVER,
                                           IID_PPV_ARGS(&factory));
         if (FAILED(result)) {
@@ -104,7 +104,7 @@ struct StartupBackgroundImage::Impl final {
     ComPtr<IWICBitmap> bitmap;
 };
 
-auto StartupBackgroundImage::Decode(const StartupImageVariant& selectedVariant)
+auto StartupBackgroundImage::Decode(const ImageVariant& selectedVariant)
     -> Result<std::unique_ptr<StartupBackgroundImage>> {
     try {
         auto impl = std::make_unique<Impl>();

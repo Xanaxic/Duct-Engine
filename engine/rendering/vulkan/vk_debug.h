@@ -21,7 +21,7 @@ struct VulkanValidationActivation {
     bool persistentMessenger = false;
 };
 
-[[nodiscard]] auto ResolveVulkanValidationActivation(RHIValidationPolicy policy,
+[[nodiscard]] auto ResolveVulkanValidationActivation(ValidationPolicy policy,
                                                      VulkanValidationAvailability availability)
     -> Result<VulkanValidationActivation>;
 
@@ -31,12 +31,12 @@ class VulkanDebugMessenger {
   public:
     static auto Create(VkInstance instance, VkDebugUtilsMessageSeverityFlagsEXT severityFlags,
                        VkDebugUtilsMessageTypeFlagsEXT typeFlags,
-                       std::shared_ptr<detail::RhiValidationDiagnosticsCollector> diagnostics)
+                       std::shared_ptr<detail::ValidationDiagnosticsCollector> diagnostics)
         -> Result<std::unique_ptr<VulkanDebugMessenger>>;
 
     VulkanDebugMessenger(
         VkInstance instance, VkDebugUtilsMessengerEXT messenger,
-        std::shared_ptr<detail::RhiValidationDiagnosticsCollector> diagnostics) noexcept;
+        std::shared_ptr<detail::ValidationDiagnosticsCollector> diagnostics) noexcept;
     ~VulkanDebugMessenger();
 
     VulkanDebugMessenger(const VulkanDebugMessenger&) = delete;
@@ -51,7 +51,7 @@ class VulkanDebugMessenger {
   private:
     VkInstance instance_ = VK_NULL_HANDLE;
     VkDebugUtilsMessengerEXT messenger_ = VK_NULL_HANDLE;
-    std::shared_ptr<detail::RhiValidationDiagnosticsCollector> diagnostics_{};
+    std::shared_ptr<detail::ValidationDiagnosticsCollector> diagnostics_{};
 };
 
 } // namespace duct::rhi::vulkan

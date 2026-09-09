@@ -48,7 +48,7 @@ struct ProjectAssetSnapshot {
     core::ProjectId projectId{};
     std::uint64_t sessionEpoch = 0;
     std::uint64_t revision = 0;
-    asset_database::ProjectAssetCatalog catalog{};
+    asset_database::Catalog catalog{};
     std::vector<core::AssetId> reloadRequired;
 };
 
@@ -115,7 +115,7 @@ class ProjectAssets final {
         -> Result<void>;
     [[nodiscard]] auto RenameFolder(
         const std::filesystem::path& contentRelativeFolder, std::string_view newName,
-        const std::function<void(asset_database::ProjectAssetCommitStage, std::size_t)>& observe =
+        const std::function<void(asset_database::CommitStage, std::size_t)>& observe =
             {}) -> Result<void>;
     [[nodiscard]] auto RegisterAuthoredSource(const std::filesystem::path& source) -> Result<void>;
     [[nodiscard]] auto PrepareMeshPlacement(const AssetDragPayload& payload,
@@ -168,7 +168,7 @@ class ProjectAssets final {
   private:
     struct Operation;
     [[nodiscard]] auto ResolveSource(std::string_view stableId, bool allowTrashed = false) const
-        -> Result<asset_database::ProjectAssetRecord>;
+        -> Result<asset_database::CatalogRecord>;
     [[nodiscard]] auto
     SubmitWrite(std::function<Result<std::string>(const std::atomic_bool&)> write) -> Result<void>;
     [[nodiscard]] auto AdoptCatalog(ProjectAssetSnapshot& snapshot) -> Result<void>;

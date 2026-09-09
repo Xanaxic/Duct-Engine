@@ -29,6 +29,6 @@ struct AnnounceEntry {
 /// EntityHandle and inserting NetworkEntityId -> EntityHandle mappings.
 [[nodiscard]] auto ApplyAnnounce(std::span<const std::byte> bytes,
                                  scene::SceneWorld& clientSceneWorld,
-                                 ReplicationIdMap& idMap) -> Result<void>;
+                                 IdMap& idMap) -> Result<void>;
 
 } // namespace duct::replication

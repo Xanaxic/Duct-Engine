@@ -69,8 +69,8 @@ TEST(VulkanCubeTextureIntegration, CreatesCubeTextureAndUploadsFacesAndMips) {
     }
     auto window = std::move(windowResult).Unwrap();
 
-    duct::rhi::RHIConfig config;
-    config.validationPolicy = duct::rhi::RHIValidationPolicy::Optional;
+    duct::rhi::Config config;
+    config.validationPolicy = duct::rhi::ValidationPolicy::Optional;
     config.enableDebugLabels = true;
     config.maxFramesInFlight = 2;
     config.preferredBackend = duct::rhi::Backend::Vulkan;
@@ -101,7 +101,7 @@ TEST(VulkanCubeTextureIntegration, CreatesCubeTextureAndUploadsFacesAndMips) {
     auto selectedAdapterResult = duct::rhi::SelectDefaultAdapter(presentCapableAdapters);
     ASSERT_TRUE(selectedAdapterResult.IsOk()) << selectedAdapterResult.GetError().Message();
 
-    auto deviceResult = duct::rhi::CreateRHIDevice(config, selectedAdapterResult.Unwrap(), window);
+    auto deviceResult = duct::rhi::CreateDevice(config, selectedAdapterResult.Unwrap(), window);
     ASSERT_TRUE(deviceResult.IsOk()) << deviceResult.GetError().Message();
     auto created = std::move(deviceResult).Unwrap();
     auto device = std::move(created.device);

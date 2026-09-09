@@ -13,9 +13,9 @@
 
 namespace duct::rhi {
 
-inline constexpr std::size_t kDefaultRhiValidationMessageCapacity = 256;
+inline constexpr std::size_t kDefaultValidationMessageCapacity = 256;
 
-enum class RhiValidationFacility : std::uint8_t {
+enum class ValidationFacility : std::uint8_t {
     VulkanValidationLayer,
     VulkanDebugUtils,
     VulkanDebugMessenger,
@@ -25,55 +25,55 @@ enum class RhiValidationFacility : std::uint8_t {
     DxgiDebug,
 };
 
-enum class RhiValidationMessageSeverity : std::uint8_t {
+enum class ValidationMessageSeverity : std::uint8_t {
     Warning,
     Error,
     Corruption,
 };
 
-struct RhiValidationMessage {
-    RhiValidationMessageSeverity severity = RhiValidationMessageSeverity::Warning;
+struct ValidationMessage {
+    ValidationMessageSeverity severity = ValidationMessageSeverity::Warning;
     std::string message{};
     bool truncated = false;
 };
 
-struct RhiValidationDiagnosticsReport {
+struct ValidationDiagnosticsReport {
     Backend backend = Backend::Vulkan;
-    RHIValidationPolicy requestedPolicy = RHIValidationPolicy::Disabled;
-    std::vector<RhiValidationFacility> activeFacilities{};
+    ValidationPolicy requestedPolicy = ValidationPolicy::Disabled;
+    std::vector<ValidationFacility> activeFacilities{};
     std::uint64_t warningCount = 0;
     std::uint64_t errorCount = 0;
     std::uint64_t corruptionCount = 0;
     std::uint64_t droppedMessageCount = 0;
-    std::vector<RhiValidationMessage> messages{};
+    std::vector<ValidationMessage> messages{};
     bool overflowed = false;
     bool finalized = false;
 
-    [[nodiscard]] auto HasFacility(RhiValidationFacility facility) const noexcept -> bool {
+    [[nodiscard]] auto HasFacility(ValidationFacility facility) const noexcept -> bool {
         return std::find(activeFacilities.begin(), activeFacilities.end(), facility) !=
                activeFacilities.end();
     }
 
     [[nodiscard]] auto SatisfiesRequestedPolicy() const noexcept -> bool {
         switch (requestedPolicy) {
-        case RHIValidationPolicy::Disabled:
+        case ValidationPolicy::Disabled:
             if (backend == Backend::Vulkan) {
-                return !HasFacility(RhiValidationFacility::VulkanValidationLayer) &&
-                       !HasFacility(RhiValidationFacility::VulkanDebugMessenger);
+                return !HasFacility(ValidationFacility::VulkanValidationLayer) &&
+                       !HasFacility(ValidationFacility::VulkanDebugMessenger);
             }
-            return !HasFacility(RhiValidationFacility::D3D12DebugLayer) &&
-                   !HasFacility(RhiValidationFacility::D3D12InfoQueue);
-        case RHIValidationPolicy::Optional:
+            return !HasFacility(ValidationFacility::D3D12DebugLayer) &&
+                   !HasFacility(ValidationFacility::D3D12InfoQueue);
+        case ValidationPolicy::Optional:
             return true;
-        case RHIValidationPolicy::Required:
+        case ValidationPolicy::Required:
             if (backend == Backend::Vulkan) {
-                return HasFacility(RhiValidationFacility::VulkanValidationLayer) &&
-                       HasFacility(RhiValidationFacility::VulkanDebugUtils) &&
-                       HasFacility(RhiValidationFacility::VulkanDebugMessenger);
+                return HasFacility(ValidationFacility::VulkanValidationLayer) &&
+                       HasFacility(ValidationFacility::VulkanDebugUtils) &&
+                       HasFacility(ValidationFacility::VulkanDebugMessenger);
             }
-            return HasFacility(RhiValidationFacility::D3D12DebugLayer) &&
-                   HasFacility(RhiValidationFacility::D3D12InfoQueue) &&
-                   HasFacility(RhiValidationFacility::DxgiDebug);
+            return HasFacility(ValidationFacility::D3D12DebugLayer) &&
+                   HasFacility(ValidationFacility::D3D12InfoQueue) &&
+                   HasFacility(ValidationFacility::DxgiDebug);
         }
         return false;
     }
@@ -85,14 +85,14 @@ struct RhiValidationDiagnosticsReport {
 };
 
 // Read-only, lifetime-stable diagnostics view. A caller may retain this handle, destroy the
-// RHIDevice, and then capture the finalized report that includes backend teardown.
-class RhiValidationDiagnostics {
+// Device, and then capture the finalized report that includes backend teardown.
+class ValidationDiagnostics {
   public:
-    virtual ~RhiValidationDiagnostics() = default;
-    [[nodiscard]] virtual auto CaptureReport() const -> RhiValidationDiagnosticsReport = 0;
+    virtual ~ValidationDiagnostics() = default;
+    [[nodiscard]] virtual auto CaptureReport() const -> ValidationDiagnosticsReport = 0;
 };
 
-using RhiValidationDiagnosticsHandle = std::shared_ptr<const RhiValidationDiagnostics>;
+using ValidationDiagnosticsHandle = std::shared_ptr<const ValidationDiagnostics>;
 
 enum class GpuMemoryPressureLevel : std::uint8_t {
     Normal,
@@ -157,7 +157,7 @@ struct GpuMemoryBudgetSnapshot {
     std::vector<GpuPressureDiagnostic> diagnostics{};
 };
 
-struct RhiLiveResourceRecord {
+struct LiveResourceRecord {
     std::string owner{};
     std::string handleKind{};
     std::string debugName{};
@@ -167,32 +167,32 @@ struct RhiLiveResourceRecord {
     bool lateDestroy = false;
 };
 
-struct RhiResourceLeakReport {
-    std::vector<RhiLiveResourceRecord> committedResources{};
-    std::vector<RhiLiveResourceRecord> backingResources{};
+struct ResourceLeakReport {
+    std::vector<LiveResourceRecord> committedResources{};
+    std::vector<LiveResourceRecord> backingResources{};
 
     [[nodiscard]] auto HasLeaks() const noexcept -> bool {
         return !committedResources.empty() || !backingResources.empty();
     }
 };
 
-struct RhiDescriptorHeapUsage {
+struct DescriptorHeapUsage {
     std::uint32_t capacity = 0;
     std::uint32_t liveCount = 0;
     std::uint32_t highWaterMark = 0;
     std::uint32_t freeCount = 0;
 };
 
-struct RhiDescriptorHeapDiagnostics {
+struct DescriptorHeapDiagnostics {
     bool supported = false;
-    RhiDescriptorHeapUsage viewDescriptors{};
-    RhiDescriptorHeapUsage samplerDescriptors{};
+    DescriptorHeapUsage viewDescriptors{};
+    DescriptorHeapUsage samplerDescriptors{};
     std::string diagnostic{};
 };
 
 struct GpuDefragRelocationRecord {
-    RhiBackingBlockHandle oldBackingBlock{};
-    RhiBackingBlockHandle newBackingBlock{};
+    BackingBlockHandle oldBackingBlock{};
+    BackingBlockHandle newBackingBlock{};
     std::uint64_t oldOffset = 0;
     std::uint64_t newOffset = 0;
     std::uint64_t bytes = 0;

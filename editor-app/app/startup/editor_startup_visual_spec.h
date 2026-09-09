@@ -40,6 +40,6 @@ struct StartupPalette final {
 // bundle path and never a virtual /engine path.
 [[nodiscard]] auto
 BuildStartupVisualSpec(const std::filesystem::path& physicalEngineResourceRoot)
-    -> Result<startup_presentation::StartupSplashSpec>;
+    -> Result<startup_presentation::SplashSpec>;
 
 } // namespace duct::editor

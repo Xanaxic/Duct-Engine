@@ -14,9 +14,9 @@ using duct::math::float3;
 using duct::math::Quat;
 using duct::networking::PacketReader;
 using duct::networking::PacketWriter;
-using duct::replication::DecodeReplicatedValue;
-using duct::replication::EncodeReplicatedValue;
-using duct::replication::GetReplicationWireSize;
+using duct::replication::DecodeValue;
+using duct::replication::EncodeValue;
+using duct::replication::GetWireSize;
 
 template <typename T>
 auto StorageFor(const T& value) -> std::array<std::byte, sizeof(T)> {
@@ -30,11 +30,11 @@ TEST(ReplicationValueCodec, Float3RoundTripsAsExplicitLittleEndianFloats) {
     auto storage = StorageFor(original);
 
     PacketWriter writer;
-    ASSERT_TRUE(EncodeReplicatedValue(writer, PropertyType::Float3, storage).IsOk());
+    ASSERT_TRUE(EncodeValue(writer, PropertyType::Float3, storage).IsOk());
     EXPECT_EQ(writer.Size(), 12U);
 
     PacketReader reader(writer.Bytes());
-    auto decoded = DecodeReplicatedValue(reader, PropertyType::Float3, sizeof(float3));
+    auto decoded = DecodeValue(reader, PropertyType::Float3, sizeof(float3));
     ASSERT_TRUE(decoded.IsOk()) << decoded.GetError().Message();
     float3 restored{};
     auto decodedStorage = decoded.Unwrap();
@@ -50,11 +50,11 @@ TEST(ReplicationValueCodec, QuatRoundTripsAsFourFloats) {
     auto storage = StorageFor(original);
 
     PacketWriter writer;
-    ASSERT_TRUE(EncodeReplicatedValue(writer, PropertyType::Quat, storage).IsOk());
+    ASSERT_TRUE(EncodeValue(writer, PropertyType::Quat, storage).IsOk());
     EXPECT_EQ(writer.Size(), 16U);
 
     PacketReader reader(writer.Bytes());
-    auto decoded = DecodeReplicatedValue(reader, PropertyType::Quat, sizeof(Quat));
+    auto decoded = DecodeValue(reader, PropertyType::Quat, sizeof(Quat));
     ASSERT_TRUE(decoded.IsOk()) << decoded.GetError().Message();
     Quat restored{};
     auto decodedStorage = decoded.Unwrap();
@@ -66,8 +66,8 @@ TEST(ReplicationValueCodec, QuatRoundTripsAsFourFloats) {
 }
 
 TEST(ReplicationValueCodec, UnsupportedTypeFailsExplicitly) {
-    EXPECT_TRUE(GetReplicationWireSize(PropertyType::String).IsErr());
+    EXPECT_TRUE(GetWireSize(PropertyType::String).IsErr());
     PacketWriter writer;
     std::array<std::byte, 1> storage{};
-    EXPECT_TRUE(EncodeReplicatedValue(writer, PropertyType::String, storage).IsErr());
+    EXPECT_TRUE(EncodeValue(writer, PropertyType::String, storage).IsErr());
 }

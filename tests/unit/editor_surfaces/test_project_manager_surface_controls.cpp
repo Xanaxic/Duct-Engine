@@ -25,12 +25,12 @@
 namespace {
 
 constexpr auto MakeGeneratedTestAtlases() {
-    std::array<duct::ui_runtime::UiIconAtlasDesc,
+    std::array<duct::ui_runtime::IconAtlasDesc,
                duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
         atlases{};
     for (std::size_t index = 0; index < atlases.size(); ++index) {
         const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[index];
-        atlases[index] = duct::ui_runtime::UiIconAtlasDesc{
+        atlases[index] = duct::ui_runtime::IconAtlasDesc{
             .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + index),
             .width = layout.width,
             .height = layout.height,
@@ -47,33 +47,33 @@ inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
         .string();
 }
 
-class FontResolver final : public duct::ui_theme::IUiFontResolver {
+class FontResolver final : public duct::ui_theme::IFontResolver {
   public:
-    auto ResolveFont(const duct::ui_theme::UiFontSpec& spec)
-        -> duct::Result<duct::ui_theme::UiFontBinding> override {
+    auto ResolveFont(const duct::ui_theme::FontSpec& spec)
+        -> duct::Result<duct::ui_theme::FontBinding> override {
         if (spec.family.empty() || spec.style.empty() || spec.sizePx <= 0.0F) {
-            return duct::Result<duct::ui_theme::UiFontBinding>::Err(
+            return duct::Result<duct::ui_theme::FontBinding>::Err(
                 duct::ErrorCode::InvalidData, "FontResolver: invalid font specification",
                 duct::ErrorSubsystem::Editor);
         }
-        return duct::Result<duct::ui_theme::UiFontBinding>::Ok(duct::ui_theme::UiFontBinding{
-            .handle = duct::ui_theme::UiFontHandle{.slot = 1, .generation = 1},
+        return duct::Result<duct::ui_theme::FontBinding>::Ok(duct::ui_theme::FontBinding{
+            .handle = duct::ui_theme::FontHandle{.slot = 1, .generation = 1},
             .sizePx = spec.sizePx,
         });
     }
 };
 
 struct ControlsFixture {
-    duct::ui_theme::UiThemeRuntimeStore theme{};
-    duct::ui_runtime::UiIconRegistry icons{};
-    duct::ui_runtime::UiTexturePolicy texturePolicy{};
+    duct::ui_theme::RuntimeStore theme{};
+    duct::ui_runtime::IconRegistry icons{};
+    duct::ui_runtime::TexturePolicy texturePolicy{};
     duct::ui_runtime::UiDrawContext ui{};
     duct::editor::ProjectManagerSurfaceColors colors{};
     duct::editor::ProjectManagerSurfaceFonts fonts{};
 
     explicit ControlsFixture(float dpiScale = 1.0F) {
         FontResolver resolver;
-        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
+        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
         EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
         auto tokens =
             duct::ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, dpiScale, dpiScale);
@@ -83,11 +83,11 @@ struct ControlsFixture {
         auto appliedIcons = icons.ApplyAtlases(kGeneratedTestAtlases,
                                                duct::ui_runtime::GeneratedEditorIconManifest());
         EXPECT_TRUE(appliedIcons.IsOk()) << appliedIcons.GetError().Message();
-        const duct::ui_runtime::UiTextureRoleAvailabilityDesc availability{
-            .role = duct::ui_runtime::UiTextureRole::IconAtlas,
+        const duct::ui_runtime::TextureRoleAvailabilityDesc availability{
+            .role = duct::ui_runtime::TextureRole::IconAtlas,
             .availableSlots = 1,
         };
-        duct::ui_runtime::UiTexturePolicyDesc policyDesc{};
+        duct::ui_runtime::TexturePolicyDesc policyDesc{};
         policyDesc.availability = &availability;
         policyDesc.availabilityCount = 1;
         EXPECT_TRUE(texturePolicy.Initialize(policyDesc).IsOk());

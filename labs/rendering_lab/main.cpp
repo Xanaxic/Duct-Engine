@@ -34,7 +34,7 @@ int main(int argc, char** argv) {
     desc.configPath = args.configPath;
     desc.renderPathFactory = [](duct::app::RenderPathCreateContext context)
         -> duct::Result<duct::app::RenderPathRuntimeContract> {
-        auto path = duct::rendering_lab::RenderingLabRenderPath::Create(
+        auto path = duct::rendering_lab::RenderPath::Create(
             context.engine, std::string(context.shaderDirectory));
         if (path.IsErr()) {
             return duct::Result<duct::app::RenderPathRuntimeContract>::Err(

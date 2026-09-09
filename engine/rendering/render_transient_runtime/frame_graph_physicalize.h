@@ -39,7 +39,7 @@ struct PhysicalizePolicy {
 // and abort against the right slot.
 struct PhysicalizeResult {
     frame_graph::Physicalization physicalization;
-    render::RenderFrameSlot slot{};
+    render::FrameSlot slot{};
     bool reusedAllFromPool = true; // false if any new AllocateBackingBlock/CreatePlaced* ran
     std::uint32_t newlyAllocatedBackingBlocks = 0;
     std::uint32_t newlyCreatedPlacedResources = 0;
@@ -72,8 +72,8 @@ struct PhysicalizeResult {
 // subscribed to the lifecycle before reuse is expected.
 [[nodiscard]] auto Physicalize(const frame_graph::CompilePlan& compilePlan,
                                const frame_graph::PhysicalizationPlan& plan,
-                               TransientResourcePool& pool, rhi::RHIDevice& device,
-                               ITransientLedgerSink& sink, render::RenderFrameSlot slot,
+                               TransientResourcePool& pool, rhi::Device& device,
+                               ITransientLedgerSink& sink, render::FrameSlot slot,
                                rhi::GpuRetirementToken rollbackToken, PhysicalizePolicy policy)
     -> Result<PhysicalizeResult>;
 

@@ -74,7 +74,7 @@ namespace {
                                  ErrorSubsystem::Editor);
     }
     using namespace asset_database;
-    DUCT_TRY_ASSIGN(auto writer, ProjectAssetWriteSession::Begin(*context.projectRoot));
+    DUCT_TRY_ASSIGN(auto writer, WriteSession::Begin(*context.projectRoot));
     const auto relative = path.lexically_relative(*context.projectRoot);
     const auto sidecar = SourceMetaPathFor(relative);
     DUCT_TRY_ASSIGN(auto sceneBefore, writer->CaptureBeforeHash(relative));
@@ -98,13 +98,13 @@ namespace {
                                      "Native scene identity cannot own imported subassets",
                                      ErrorSubsystem::Editor);
         }
-        DUCT_TRY(ValidateProjectAssetIdentity(*context.projectRoot, path, metadata.assetId));
+        DUCT_TRY(ValidateIdentity(*context.projectRoot, path, metadata.assetId));
     }
     DUCT_TRY_ASSIGN(auto metadataBytes, SerializeSourceMeta(metadata));
     const std::string sidecarExpected = metadataBefore.empty() ? std::string{} : metadataBefore;
     const std::array updates{
-        ProjectAssetFileUpdate{relative, std::move(request.sceneBytes), {}, sceneBefore},
-        ProjectAssetFileUpdate{sidecar, std::move(metadataBytes), {}, sidecarExpected}};
+        FileUpdate{relative, std::move(request.sceneBytes), {}, sceneBefore},
+        FileUpdate{sidecar, std::move(metadataBytes), {}, sidecarExpected}};
     const std::atomic_bool cancelled = false;
     DUCT_TRY_ASSIGN(auto committed, writer->Commit(updates, cancelled));
     source.sourceAssetId = metadata.assetId;

@@ -51,7 +51,7 @@ struct Settings {
     static constexpr int kCurrentVersion = 3;
 
     int version = kCurrentVersion;
-    ui_runtime::UiUserScale uiScale = ui_runtime::UiUserScale::Percent100;
+    ui_runtime::UserScale uiScale = ui_runtime::UserScale::Percent100;
     duct::editor::ViewportCameraTuning viewportCamera{};
     WindowSettings window{};
 };

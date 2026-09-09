@@ -179,7 +179,7 @@ class VulkanGpuAllocator {
     [[nodiscard]] auto AllocateForImage(VkImage image,
                                         const VulkanGpuAllocationCreateInfo& createInfo)
         -> Result<VulkanGpuAllocation>;
-    [[nodiscard]] auto AllocateBackingBlock(const RhiBackingBlockDesc& desc)
+    [[nodiscard]] auto AllocateBackingBlock(const BackingBlockDesc& desc)
         -> Result<VulkanGpuAllocation>;
     void Release(VulkanGpuAllocation& allocation) noexcept;
     [[nodiscard]] auto BindBufferMemory(VulkanGpuAllocation& allocation, VkBuffer buffer)

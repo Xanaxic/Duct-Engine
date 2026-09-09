@@ -34,8 +34,8 @@ class SceneWorld {
     [[nodiscard]] auto InitializeSnapshotCodecs() -> duct::Result<void>;
 
     [[nodiscard]] auto CaptureSubtree(duct::ecs::EntityHandle root)
-        -> duct::Result<SceneSubtreeSnapshot>;
-    [[nodiscard]] auto RestoreSubtree(const SceneSubtreeSnapshot& snapshot) -> duct::Result<void>;
+        -> duct::Result<SubtreeSnapshot>;
+    [[nodiscard]] auto RestoreSubtree(const SubtreeSnapshot& snapshot) -> duct::Result<void>;
 
     [[nodiscard]] auto HasSnapshotCodec(duct::ecs::ComponentTypeId type) const noexcept -> bool;
     [[nodiscard]] auto
@@ -99,7 +99,7 @@ class SceneWorld {
         -> std::optional<duct::ecs::EntityHandle>;
 
     [[nodiscard]] auto RebuildIndices() -> duct::Result<void>;
-    [[nodiscard]] auto GetSceneEntityCount() const -> std::size_t;
+    [[nodiscard]] auto EntityCount() const -> std::size_t;
 
     // ── Unknown component records ──
     // Query the World singleton store; the only public surface for opaque

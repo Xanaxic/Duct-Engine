@@ -362,14 +362,14 @@ TEST(VulkanClearIntegration, ClearsMultipleFramesAndHandlesResize) {
     DUCT_LOG_INFO(duct::log::Category{"Test"}, "Window created successfully.");
 
     // ── Create RHI device ───────────────────────────────────────────
-    duct::rhi::RHIConfig rhiConfig;
-    rhiConfig.validationPolicy = duct::rhi::RHIValidationPolicy::Optional;
+    duct::rhi::Config rhiConfig;
+    rhiConfig.validationPolicy = duct::rhi::ValidationPolicy::Optional;
     rhiConfig.maxFramesInFlight = 2;
 
-    auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, window);
+    auto deviceResult = duct::rhi::CreateDevice(rhiConfig, window);
     if (deviceResult.IsErr()) {
         PrintResultError("CreateRHIDevice", deviceResult);
-        // CreateRHIDevice failure is a real engine failure, not an
+        // CreateDevice failure is a real engine failure, not an
         // environment skip — we already confirmed Vulkan is available.
         (void)duct::log::Shutdown();
         FAIL() << "CreateRHIDevice failed.";

@@ -69,8 +69,8 @@ Workspace bootstrap 路径消费本模块；产品 session、visual spec、资�
 
 ## 当前接口与不变量
 
-`StartupSplashSpec` 冻结 assets、六个 slots、字体/颜色/typography、placement 和 reveal delay。
-`StartupSplashSnapshot` 只携五段 owned 单行 UTF-8 文本、sequence、bounded rational progress 和当前 gate
+`SplashSpec` 冻结 assets、六个 slots、字体/颜色/typography、placement 和 reveal delay。
+`SplashSnapshot` 只携五段 owned 单行 UTF-8 文本、sequence、bounded rational progress 和当前 gate
 activity fact。当前 validation 固定：
 
 1. background density catalog 至少包含 100/200/400，所有 tier 非零、唯一、严格升序；

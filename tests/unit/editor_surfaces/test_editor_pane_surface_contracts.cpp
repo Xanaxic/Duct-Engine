@@ -25,7 +25,7 @@ TEST(EditorPaneSurfaceContracts, ToolboxOwnsExpandedAndRailOnlyGeometry) {
         .model = {.selectedTool = SceneTool::Select,
                   .contextDeckOpen = true,
                   .contextDecks = MakeDefaultSceneContextDeckModels()},
-        .uiScale = duct::test::MakeUiLayoutScale(),
+        .uiScale = duct::test::MakeLayoutScale(),
     };
     EXPECT_TRUE(ValidateToolbox(desc).IsOk());
 
@@ -54,7 +54,7 @@ TEST(EditorPaneSurfaceContracts, ToolboxRailColumnStaysPutWhenTheContextDeckOpen
         .model = {.selectedTool = SceneTool::Select,
                   .contextDeckOpen = false,
                   .contextDecks = MakeDefaultSceneContextDeckModels()},
-        .uiScale = duct::test::MakeUiLayoutScale(),
+        .uiScale = duct::test::MakeLayoutScale(),
     };
     const auto collapsedRail = ToolboxToolRailRect(desc);
     EXPECT_FLOAT_EQ(collapsedRail.min.x, 12.0F);
@@ -67,7 +67,7 @@ TEST(EditorPaneSurfaceContracts, ToolboxRailColumnStaysPutWhenTheContextDeckOpen
     EXPECT_FLOAT_EQ(expandedRail.max.x, collapsedRail.max.x);
     EXPECT_FLOAT_EQ(ToolboxContextDeckRect(desc).min.x, expandedRail.max.x);
 
-    desc.uiScale = duct::test::MakeUiLayoutScale(duct::ui_runtime::UiUserScale::Percent150);
+    desc.uiScale = duct::test::MakeLayoutScale(duct::ui_runtime::UserScale::Percent150);
     const auto scaledRail = ToolboxToolRailRect(desc);
     EXPECT_FLOAT_EQ(scaledRail.min.x, 12.0F);
     EXPECT_FLOAT_EQ(scaledRail.max.x, 72.0F);
@@ -81,7 +81,7 @@ TEST(EditorPaneSurfaceContracts, ViewportDerivesItsLayoutFromThePaneContentRect)
                   .stats = kStats,
                   .toolLabel = "SELECT",
                   .coordinateSummary = "OBJECT · WORLD"},
-        .uiScale = duct::test::MakeUiLayoutScale(),
+        .uiScale = duct::test::MakeLayoutScale(),
     };
     EXPECT_TRUE(ValidateSceneViewportPane(desc).IsOk());
 

@@ -78,7 +78,7 @@ TEST_F(DeleteEntityCommandTest, SubtreeMeshRendererAndUnknownSurviveUndo) {
     ASSERT_TRUE(sceneWorld.SetParent(child, root).IsOk());
     ASSERT_TRUE(world.AddComponent<duct::scene::MeshRenderer>(child).IsOk());
     const auto childId = sceneWorld.GetSceneId(child).value();
-    auto store = world.GetSingleton<duct::scene::SceneUnknownComponentStore>().Unwrap();
+    auto store = world.GetSingleton<duct::scene::UnknownComponentStore>().Unwrap();
     store.get().byEntity[childId].push_back(duct::scene::UnknownComponentRecord{
         .typeHash = 0xCAFEU,
         .schemaVersion = 3,
@@ -172,7 +172,7 @@ TEST_F(DeleteEntityCommandTest, NestedDeletesSupportRepeatedUndoRedoCycle) {
 }
 
 TEST_F(DeleteEntityCommandTest, CameraComponentRestoredButSaveStillForbidden) {
-    ASSERT_TRUE(duct::camera::RegisterCameraSceneSnapshot(sceneWorld).IsOk());
+    ASSERT_TRUE(duct::camera::RegisterSceneSnapshot(sceneWorld).IsOk());
     const auto entity = sceneWorld.CreateEntity().Unwrap();
     duct::camera::CameraComponent camera;
     camera.projection = duct::camera::ProjectionType::Orthographic;
@@ -194,8 +194,8 @@ TEST_F(DeleteEntityCommandTest, CameraComponentRestoredButSaveStillForbidden) {
     duct::core::TypeRegistry types;
     duct::serial::ReflectionRegistry reflection(types);
     ASSERT_TRUE(duct::camera::CameraComponent::RegisterReflection(reflection).IsOk());
-    ASSERT_TRUE(duct::camera::RegisterCameraScenePersistence(types).IsOk());
-    duct::scene::SceneSerializer serializer(types);
+    ASSERT_TRUE(duct::camera::RegisterScenePersistence(types).IsOk());
+    duct::scene::Serializer serializer(types);
     const auto save = serializer.Save(sceneWorld);
     ASSERT_TRUE(save.IsErr());
     EXPECT_NE(std::string(save.GetError().Message()).find("forbidden"), std::string::npos);
@@ -239,7 +239,7 @@ TEST_F(DeleteEntityCommandTest, WrongContextTypeFailsWithoutTouchingWorld) {
 
 TEST_F(DeleteEntityCommandTest, SceneDocumentDirtyFollowsDeleteAndUndo) {
     duct::core::TypeRegistry types;
-    duct::scene::SceneSerializer serializer(types);
+    duct::scene::Serializer serializer(types);
     auto document = duct::editor_documents::SceneDocument::Create(
         "Scenes/Test.ductscene", {}, sceneWorld, serializer, commandStack, false);
     ASSERT_TRUE(document.IsOk());

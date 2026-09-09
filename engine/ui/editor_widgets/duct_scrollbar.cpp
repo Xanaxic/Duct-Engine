@@ -77,7 +77,7 @@ struct ScrollbarColors {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ResolveColor(const dgui::Context& context, ui_theme::UiColorRole role)
+[[nodiscard]] auto ResolveColor(const dgui::Context& context, ui_theme::ColorRole role)
     -> Result<dgui::Color> {
     return context.ResolveColor(role);
 }
@@ -89,25 +89,25 @@ struct ScrollbarColors {
     case ScrollbarKind::WorkTray:
     case ScrollbarKind::AssetBrowser: {
         DUCT_TRY_ASSIGN(colors.background,
-                        ResolveColor(context, ui_theme::UiColorRole::SurfaceInset));
-        DUCT_TRY_ASSIGN(colors.divider, ResolveColor(context, ui_theme::UiColorRole::Divider));
-        DUCT_TRY_ASSIGN(colors.grab, ResolveColor(context, ui_theme::UiColorRole::Border));
+                        ResolveColor(context, ui_theme::ColorRole::SurfaceInset));
+        DUCT_TRY_ASSIGN(colors.divider, ResolveColor(context, ui_theme::ColorRole::Divider));
+        DUCT_TRY_ASSIGN(colors.grab, ResolveColor(context, ui_theme::ColorRole::Border));
         DUCT_TRY_ASSIGN(colors.grabHovered,
-                        ResolveColor(context, ui_theme::UiColorRole::BorderStrong));
+                        ResolveColor(context, ui_theme::ColorRole::BorderStrong));
         return Result<ScrollbarColors>::Ok(colors);
     }
     case ScrollbarKind::Inspector: {
         DUCT_TRY_ASSIGN(colors.background,
-                        ResolveColor(context, ui_theme::UiColorRole::ScrollbarBackground));
-        DUCT_TRY_ASSIGN(colors.grab, ResolveColor(context, ui_theme::UiColorRole::ScrollbarGrab));
+                        ResolveColor(context, ui_theme::ColorRole::ScrollbarBackground));
+        DUCT_TRY_ASSIGN(colors.grab, ResolveColor(context, ui_theme::ColorRole::ScrollbarGrab));
         DUCT_TRY_ASSIGN(colors.grabHovered,
-                        ResolveColor(context, ui_theme::UiColorRole::ScrollbarGrabHovered));
+                        ResolveColor(context, ui_theme::ColorRole::ScrollbarGrabHovered));
         return Result<ScrollbarColors>::Ok(colors);
     }
     case ScrollbarKind::Hierarchy: {
         DUCT_TRY_ASSIGN(colors.background,
-                        ResolveColor(context, ui_theme::UiColorRole::SurfaceInset));
-        DUCT_TRY_ASSIGN(colors.grab, ResolveColor(context, ui_theme::UiColorRole::TextDisabled));
+                        ResolveColor(context, ui_theme::ColorRole::SurfaceInset));
+        DUCT_TRY_ASSIGN(colors.grab, ResolveColor(context, ui_theme::ColorRole::TextDisabled));
         colors.grabHovered = colors.grab;
         return Result<ScrollbarColors>::Ok(colors);
     }

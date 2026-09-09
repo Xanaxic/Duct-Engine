@@ -91,7 +91,7 @@ auto ResolveEditorDefaultScenePath(const app::EngineContext& engine, std::string
                                     "Project scene VFS resolve failed");
     }
 
-    auto projectPath = config::ResolveProjectDefaultScenePath(*engine.project);
+    auto projectPath = config::ResolveDefaultScenePath(*engine.project);
     if (projectPath.IsErr()) {
         return Result<ResolvedDefaultScenePath>::Err(std::move(projectPath).TakeError());
     }

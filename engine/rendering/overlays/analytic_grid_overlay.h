@@ -10,7 +10,7 @@
 #include <memory>
 
 namespace duct::rhi {
-class RHIDevice;
+class Device;
 } // namespace duct::rhi
 
 namespace duct::shader {
@@ -23,19 +23,19 @@ inline constexpr const char* kAnalyticGridShaderId = "render_overlay.analytic_gr
 inline constexpr const char* kAnalyticGridShaderVariant = "default";
 inline constexpr const char* kAnalyticGridShaderEntryPoint = "main";
 
-struct AnalyticGridOverlayColor {
+struct AnalyticGridColor {
     float x = 0.0F;
     float y = 0.0F;
     float z = 0.0F;
     float w = 1.0F;
 };
 
-[[nodiscard]] constexpr auto ToAnalyticGridOverlayColor(math::float4 color) noexcept
-    -> AnalyticGridOverlayColor {
-    return AnalyticGridOverlayColor{.x = color.x, .y = color.y, .z = color.z, .w = color.w};
+[[nodiscard]] constexpr auto ToAnalyticGridColor(math::float4 color) noexcept
+    -> AnalyticGridColor {
+    return AnalyticGridColor{.x = color.x, .y = color.y, .z = color.z, .w = color.w};
 }
 
-struct AnalyticGridOverlayConfig {
+struct AnalyticGridConfig {
     bool visible = true;
     float minorSpacing = 1.0F;
     std::uint32_t majorLineEvery = 10;
@@ -43,57 +43,57 @@ struct AnalyticGridOverlayConfig {
     float planeY = 0.0F;
     float halfExtent = 1000.0F;
     float fadeStart = 350.0F;
-    AnalyticGridOverlayColor minorColor{0.12F, 0.13F, 0.135F, 0.40F};
-    AnalyticGridOverlayColor majorColor{0.16F, 0.17F, 0.175F, 0.55F};
-    AnalyticGridOverlayColor axisXColor{0.65F, 0.12F, 0.10F, 0.90F};
-    AnalyticGridOverlayColor axisZColor{0.12F, 0.30F, 0.65F, 0.90F};
+    AnalyticGridColor minorColor{0.12F, 0.13F, 0.135F, 0.40F};
+    AnalyticGridColor majorColor{0.16F, 0.17F, 0.175F, 0.55F};
+    AnalyticGridColor axisXColor{0.65F, 0.12F, 0.10F, 0.90F};
+    AnalyticGridColor axisZColor{0.12F, 0.30F, 0.65F, 0.90F};
 };
 
-struct AnalyticGridOverlayPassCreateDesc {
-    rhi::RHIDevice* device = nullptr;
+struct AnalyticGridPassCreateDesc {
+    rhi::Device* device = nullptr;
     const shader::ShaderLibrary* shaderLibrary = nullptr;
 };
 
-[[nodiscard]] auto ValidateAnalyticGridOverlayConfig(const AnalyticGridOverlayConfig& config)
+[[nodiscard]] auto ValidateAnalyticGridConfig(const AnalyticGridConfig& config)
     -> Result<void>;
 
-class AnalyticGridOverlayPass final : public render::RenderOverlayPass {
+class AnalyticGridPass final : public render::OverlayPass {
   public:
-    [[nodiscard]] static auto Create(const AnalyticGridOverlayPassCreateDesc& desc)
-        -> Result<std::shared_ptr<AnalyticGridOverlayPass>>;
+    [[nodiscard]] static auto Create(const AnalyticGridPassCreateDesc& desc)
+        -> Result<std::shared_ptr<AnalyticGridPass>>;
 
-    ~AnalyticGridOverlayPass() override;
+    ~AnalyticGridPass() override;
 
-    AnalyticGridOverlayPass(const AnalyticGridOverlayPass&) = delete;
-    auto operator=(const AnalyticGridOverlayPass&) -> AnalyticGridOverlayPass& = delete;
+    AnalyticGridPass(const AnalyticGridPass&) = delete;
+    auto operator=(const AnalyticGridPass&) -> AnalyticGridPass& = delete;
 
-    [[nodiscard]] auto SetConfig(const AnalyticGridOverlayConfig& config) -> Result<void>;
-    [[nodiscard]] auto GetConfig() const noexcept -> const AnalyticGridOverlayConfig& {
+    [[nodiscard]] auto SetConfig(const AnalyticGridConfig& config) -> Result<void>;
+    [[nodiscard]] auto GetConfig() const noexcept -> const AnalyticGridConfig& {
         return config_;
     }
 
     void Shutdown() noexcept;
 
-    [[nodiscard]] auto Build(render::RenderOverlayFrameContext& context,
-                             render::RenderOverlayPhase phase) -> Result<void> override;
+    [[nodiscard]] auto Build(render::OverlayFrameContext& context,
+                             render::OverlayPhase phase) -> Result<void> override;
 
   private:
-    AnalyticGridOverlayPass() = default;
+    AnalyticGridPass() = default;
 
-    [[nodiscard]] auto Initialize(const AnalyticGridOverlayPassCreateDesc& desc) -> Result<void>;
+    [[nodiscard]] auto Initialize(const AnalyticGridPassCreateDesc& desc) -> Result<void>;
     [[nodiscard]] auto EnsurePipeline(rhi::Format sceneColorFormat, rhi::Format sceneDepthFormat)
         -> Result<void>;
     void DestroyPipeline() noexcept;
     void DestroyResources() noexcept;
 
-    rhi::RHIDevice* device_ = nullptr;
+    rhi::Device* device_ = nullptr;
     rhi::ShaderHandle vertexShader_{};
     rhi::ShaderHandle fragmentShader_{};
     rhi::PipelineHandle pipelineLayout_{};
     rhi::PipelineHandle pipeline_{};
     rhi::Format pipelineSceneColorFormat_ = rhi::Format::Undefined;
     rhi::Format pipelineSceneDepthFormat_ = rhi::Format::Undefined;
-    AnalyticGridOverlayConfig config_{};
+    AnalyticGridConfig config_{};
 };
 
 } // namespace duct::render_overlays

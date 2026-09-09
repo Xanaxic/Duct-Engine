@@ -45,7 +45,7 @@ class IManagedWindowPlatform {
                                                      platform::WindowHitTestProvider provider)
         -> Result<void> = 0;
     [[nodiscard]] virtual auto Minimize(dgui::PlatformViewportId viewport) -> Result<void> = 0;
-    [[nodiscard]] virtual auto MaximizeOrRestore(dgui::PlatformViewportId viewport)
+    [[nodiscard]] virtual auto ToggleMaximize(dgui::PlatformViewportId viewport)
         -> Result<void> = 0;
 };
 
@@ -85,7 +85,7 @@ class ChromeController {
         -> Result<void>;
 
     [[nodiscard]] auto Minimize(platform::Window& window) -> Result<void>;
-    [[nodiscard]] auto MaximizeOrRestore(platform::Window& window) -> Result<void>;
+    [[nodiscard]] auto ToggleMaximize(platform::Window& window) -> Result<void>;
     [[nodiscard]] auto RequestClose(platform::Window& window) -> Result<void>;
 
     [[nodiscard]] auto CaptureSettings(platform::Window& window) const

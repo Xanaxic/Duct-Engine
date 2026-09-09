@@ -44,7 +44,7 @@ constexpr std::uint32_t kFramesInFlight = 2;
 class ImGuiFrameScope {
   public:
     ImGuiFrameScope(imgui_backend::ImGuiBackend& imgui, platform::Window& window,
-                    ui_runtime::UiHostFrameToken token) noexcept
+                    ui_runtime::HostFrameToken token) noexcept
         : imgui_(imgui), window_(window), token_(token) {}
 
     ImGuiFrameScope(const ImGuiFrameScope&) = delete;
@@ -60,7 +60,7 @@ class ImGuiFrameScope {
         }
     }
 
-    [[nodiscard]] auto End() -> Result<imgui_backend::UiBackendFinalizedFrameToken> {
+    [[nodiscard]] auto End() -> Result<imgui_backend::FinalizedFrameToken> {
         active_ = false;
         return imgui_.EndFrame(window_, token_);
     }
@@ -68,7 +68,7 @@ class ImGuiFrameScope {
   private:
     imgui_backend::ImGuiBackend& imgui_;
     platform::Window& window_;
-    ui_runtime::UiHostFrameToken token_{};
+    ui_runtime::HostFrameToken token_{};
     bool active_ = true;
 };
 
@@ -102,8 +102,8 @@ void DrawCapabilities(const platform::WindowChromeCapabilities& capabilities) {
 
 } // namespace
 
-struct NativeChromeLabRenderPath::Impl {
-    NativeChromeLabOptions options{};
+struct RenderPath::Impl {
+    Options options{};
     std::string shaderDir;
     imgui_backend::ImGuiBackend imgui;
     bool imguiInitialized = false;
@@ -113,7 +113,7 @@ struct NativeChromeLabRenderPath::Impl {
     bool dirty = false;
     bool closePending = false;
     bool customFrameSubmitted = false;
-    std::optional<imgui_backend::UiBackendFinalizedFrameToken> uiFinalizedFrame;
+    std::optional<imgui_backend::FinalizedFrameToken> uiFinalizedFrame;
     float dpiScale = 1.0F;
     platform::WindowChromeCapabilities capabilities{};
     std::string diagnostic;
@@ -142,7 +142,7 @@ struct NativeChromeLabRenderPath::Impl {
         }
         dpiScale = scaleResult.Unwrap();
 
-        auto fontAssets = imgui_backend::BuildDuctGraphiteFontAssets(*engine.vfs, dpiScale);
+        auto fontAssets = imgui_backend::BuildGraphiteFontAssets(*engine.vfs, dpiScale);
         if (fontAssets.IsErr()) {
             return Result<void>::Err(std::move(fontAssets).TakeError());
         }
@@ -295,7 +295,7 @@ struct NativeChromeLabRenderPath::Impl {
         }
         ImGui::SameLine();
         if (ImGui::Button("Maximize / Restore")) {
-            if (auto result = chromeController.MaximizeOrRestore(*engine.window); result.IsErr()) {
+            if (auto result = chromeController.ToggleMaximize(*engine.window); result.IsErr()) {
                 diagnostic = "Maximize / Restore: " + std::string(result.GetError().Message());
             }
         }
@@ -332,51 +332,51 @@ struct NativeChromeLabRenderPath::Impl {
     }
 };
 
-auto ToWindowChromeMode(NativeChromeLabMode mode) noexcept -> platform::WindowChromeMode {
+auto ToWindowChromeMode(ChromeMode mode) noexcept -> platform::WindowChromeMode {
     switch (mode) {
-    case NativeChromeLabMode::Native:
+    case ChromeMode::Native:
         return platform::WindowChromeMode::NativeDecorated;
-    case NativeChromeLabMode::Custom:
+    case ChromeMode::Custom:
         return platform::WindowChromeMode::CustomEditorChrome;
     }
     return platform::WindowChromeMode::NativeDecorated;
 }
 
-auto ToString(NativeChromeLabMode mode) noexcept -> std::string_view {
+auto ToString(ChromeMode mode) noexcept -> std::string_view {
     switch (mode) {
-    case NativeChromeLabMode::Native:
+    case ChromeMode::Native:
         return "native";
-    case NativeChromeLabMode::Custom:
+    case ChromeMode::Custom:
         return "custom";
     }
     return "unknown";
 }
 
-NativeChromeLabRenderPath::NativeChromeLabRenderPath() noexcept = default;
-NativeChromeLabRenderPath::~NativeChromeLabRenderPath() = default;
+RenderPath::RenderPath() noexcept = default;
+RenderPath::~RenderPath() = default;
 
-auto NativeChromeLabRenderPath::Create(app::EngineContext& context, const std::string& shaderDir,
-                                       const NativeChromeLabOptions& options)
-    -> Result<std::unique_ptr<NativeChromeLabRenderPath>> {
+auto RenderPath::Create(app::EngineContext& context, const std::string& shaderDir,
+                                       const Options& options)
+    -> Result<std::unique_ptr<RenderPath>> {
     auto validateResult = ValidateContext(context);
     if (validateResult.IsErr()) {
-        return Result<std::unique_ptr<NativeChromeLabRenderPath>>::Err(
+        return Result<std::unique_ptr<RenderPath>>::Err(
             std::move(validateResult).TakeError());
     }
 
-    auto path = std::make_unique<NativeChromeLabRenderPath>();
+    auto path = std::make_unique<RenderPath>();
     path->impl_ = std::make_unique<Impl>();
     path->impl_->shaderDir = shaderDir;
     path->impl_->options = options;
     path->impl_->dirty = options.startDirty;
-    return Result<std::unique_ptr<NativeChromeLabRenderPath>>::Ok(std::move(path));
+    return Result<std::unique_ptr<RenderPath>>::Ok(std::move(path));
 }
 
-auto NativeChromeLabRenderPath::Name() const noexcept -> std::string_view {
+auto RenderPath::Name() const noexcept -> std::string_view {
     return "native_chrome_lab";
 }
 
-auto NativeChromeLabRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
+auto RenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     auto initResult = impl_->EnsureInitialized(engine);
     if (initResult.IsErr()) {
         return initResult;
@@ -404,7 +404,7 @@ auto NativeChromeLabRenderPath::Tick(app::EngineContext& engine) -> Result<void>
     if (auto diagnostics = impl_->RefreshWindowDiagnostics(*engine.window); diagnostics.IsErr()) {
         impl_->diagnostic = std::string(diagnostics.GetError().Message());
     }
-    if (impl_->options.mode == NativeChromeLabMode::Custom) {
+    if (impl_->options.mode == ChromeMode::Custom) {
         auto submitResult = impl_->SubmitCustomChromeHitTest(*engine.window);
         if (submitResult.IsErr()) {
             impl_->diagnostic =
@@ -424,7 +424,7 @@ auto NativeChromeLabRenderPath::Tick(app::EngineContext& engine) -> Result<void>
     return Result<void>::Ok();
 }
 
-auto NativeChromeLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context)
+auto RenderPath::BuildFrameGraph(app::RenderPathFrameContext& context)
     -> Result<void> {
     auto& builder = context.frameGraph.GetBuilder();
     if (context.engine.rhiDevice == nullptr) {
@@ -518,10 +518,10 @@ auto NativeChromeLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& con
     return builder.SetColorAttachment(backbuffer, rhi::LoadOp::Clear, rhi::StoreOp::Store);
 }
 
-void NativeChromeLabRenderPath::OnFramebufferResized(app::EngineContext&, std::uint32_t,
+void RenderPath::OnFramebufferResized(app::EngineContext&, std::uint32_t,
                                                      std::uint32_t) {}
 
-void NativeChromeLabRenderPath::Shutdown(app::RenderPathShutdownContext) {
+void RenderPath::Shutdown(app::RenderPathShutdownContext) {
     if (impl_->imguiInitialized) {
         impl_->imgui.Shutdown();
         impl_->imguiInitialized = false;
@@ -530,7 +530,7 @@ void NativeChromeLabRenderPath::Shutdown(app::RenderPathShutdownContext) {
     DUCT_LOG_INFO(kLogCategory, "Native Chrome Lab render path shut down");
 }
 
-auto NativeChromeLabRenderPath::HandleEvent(app::EngineContext&, const platform::Event& event)
+auto RenderPath::HandleEvent(app::EngineContext&, const platform::Event& event)
     -> Result<app::EventDisposition> {
     using ET = platform::EventType;
     using ER = app::EventDisposition;
@@ -563,7 +563,7 @@ auto NativeChromeLabRenderPath::HandleEvent(app::EngineContext&, const platform:
     return Result<ER>::Ok(ER::PassThrough);
 }
 
-auto NativeChromeLabRenderPath::OnCloseRequested(app::EngineContext&)
+auto RenderPath::OnCloseRequested(app::EngineContext&)
     -> Result<app::CloseDecision> {
     if (!impl_->dirty) {
         return Result<app::CloseDecision>::Ok(app::CloseDecision::Proceed);

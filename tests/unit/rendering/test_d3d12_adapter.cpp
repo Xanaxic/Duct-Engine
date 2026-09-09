@@ -9,9 +9,9 @@
 
 namespace {
 
-[[nodiscard]] auto MakeD3D12AdapterTestConfig() -> duct::rhi::RHIConfig {
-    duct::rhi::RHIConfig config;
-    config.validationPolicy = duct::rhi::RHIValidationPolicy::Disabled;
+[[nodiscard]] auto MakeD3D12AdapterTestConfig() -> duct::rhi::Config {
+    duct::rhi::Config config;
+    config.validationPolicy = duct::rhi::ValidationPolicy::Disabled;
     config.preferredBackend = duct::rhi::Backend::D3D12;
     return config;
 }
@@ -49,16 +49,16 @@ TEST(D3D12Adapter, PresentationQueryUsesResolvedSelectedAdapterCapability) {
 }
 
 TEST(D3D12Adapter, RejectsValidationPolicyChangesAfterFirstDeviceProbe) {
-    const duct::rhi::RHIConfig initialConfig = MakeD3D12AdapterTestConfig();
+    const duct::rhi::Config initialConfig = MakeD3D12AdapterTestConfig();
     auto adaptersResult = duct::rhi::d3d12::EnumerateAdapterInfos(initialConfig);
     ASSERT_TRUE(adaptersResult.IsOk()) << adaptersResult.GetError().Message();
 
-    auto repeated = duct::rhi::d3d12::ConfigureD3D12PreDeviceDiagnostics(initialConfig);
+    auto repeated = duct::rhi::d3d12::ConfigurePreDeviceDiagnostics(initialConfig);
     ASSERT_TRUE(repeated.IsOk()) << repeated.GetError().Message();
 
-    duct::rhi::RHIConfig conflictingConfig = initialConfig;
-    conflictingConfig.validationPolicy = duct::rhi::RHIValidationPolicy::Required;
-    auto conflicting = duct::rhi::d3d12::ConfigureD3D12PreDeviceDiagnostics(conflictingConfig);
+    duct::rhi::Config conflictingConfig = initialConfig;
+    conflictingConfig.validationPolicy = duct::rhi::ValidationPolicy::Required;
+    auto conflicting = duct::rhi::d3d12::ConfigurePreDeviceDiagnostics(conflictingConfig);
     ASSERT_TRUE(conflicting.IsErr());
     EXPECT_EQ(conflicting.GetError().Code(), duct::ErrorCode::InvalidState);
     EXPECT_NE(conflicting.GetError().Message().find("cannot change"), std::string::npos);

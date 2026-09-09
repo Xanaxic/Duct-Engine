@@ -273,7 +273,7 @@ class SdlWindowActivationOwnership final {
 }
 
 #if !defined(_WIN32)
-[[nodiscard]] auto IsPrimaryPointerButtonPressedForWindow(SDL_Window* window) noexcept -> bool {
+[[nodiscard]] auto IsPrimaryPointerButtonPressed(SDL_Window* window) noexcept -> bool {
     SDL_Window* mouseFocus = SDL_GetMouseFocus();
     if (mouseFocus == nullptr || mouseFocus != window) {
         return false;
@@ -763,7 +763,7 @@ auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
     if (desc.initialPosition.has_value()) {
         const char* driver = SDL_GetCurrentVideoDriver();
         if (driver == nullptr ||
-            !detail::SdlVideoDriverSupportsAbsoluteWindowPosition(std::string_view{driver})) {
+            !detail::SupportsAbsoluteWindowPosition(std::string_view{driver})) {
             return Result<Window>::Err(
                 ErrorCode::InvalidData,
                 std::string(
@@ -1163,7 +1163,7 @@ auto Platform::PollEvents() -> Result<void> {
                 const auto action =
                     policy.Observe(detail::SdlResizeSignal::SizeChanged,
                                    detail::SdlResizeEventPolicy::Clock::now(),
-                                   IsPrimaryPointerButtonPressedForWindow(record.window));
+                                   IsPrimaryPointerButtonPressed(record.window));
                 if (action == detail::SdlResizeAction::BeginInteractive) {
                     Event resizeBegin{};
                     resizeBegin.type = EventType::WindowInteractiveResizeBegin;
@@ -1222,7 +1222,7 @@ auto Platform::PollEvents() -> Result<void> {
     constexpr auto kResizeQuietPeriod = std::chrono::milliseconds(120);
     const auto now = detail::SdlResizeEventPolicy::Clock::now();
     impl_->windowRegistry_.ForEachLive([&](detail::SdlWindowRegistryRecord& record) {
-        const bool primaryPointerPressed = IsPrimaryPointerButtonPressedForWindow(record.window);
+        const bool primaryPointerPressed = IsPrimaryPointerButtonPressed(record.window);
         if (record.resizePolicy.ObservePrimaryPointerButton(primaryPointerPressed) ==
             detail::SdlResizeAction::EndInteractive) {
             Event resizeEnd{};

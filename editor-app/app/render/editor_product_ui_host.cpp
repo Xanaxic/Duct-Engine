@@ -294,9 +294,9 @@ auto ProductUiHost::DiscardFinalizedFrame() -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto ProductUiHost::RenderFinalizedFrame(rhi::RHICommandList& commandList,
+auto ProductUiHost::RenderFinalizedFrame(rhi::CommandList& commandList,
                                                std::uint32_t frameSlot,
-                                               render::RenderFrameSerial renderSerial)
+                                               render::FrameSerial renderSerial)
     -> Result<void> {
     if (state_ != UiHostState::Ready) {
         return Result<void>::Err(ErrorCode::InvalidState,
@@ -331,7 +331,7 @@ auto ProductUiHost::RenderFinalizedFrame(rhi::RHICommandList& commandList,
 auto ProductUiHost::BuildMultiViewportFrameGraph(
     frame_graph::FrameGraph& frameGraph,
     std::span<const rhi::AcquiredPresentationTarget> acquiredTargets,
-    rhi::FrameResourceContext frameResource, render::RenderFrameSerial renderSerial,
+    rhi::FrameResourceContext frameResource, render::FrameSerial renderSerial,
     rhi::ClearColor clearColor, std::span<const frame_graph::ResourceHandle> sampledResources)
     -> Result<void> {
     if (state_ != UiHostState::Ready || !finalizedFrame_.has_value()) {
@@ -371,52 +371,52 @@ auto ProductUiHost::OwnsSupplementalWindow(platform::WindowId window) const noex
     return generationLive_ && backend_ != nullptr && backend_->OwnsSupplementalWindow(window);
 }
 
-auto ProductUiHost::CollectSupplementalPresentationTargets() const
+auto ProductUiHost::CollectSupplementalTargets() const
     -> Result<std::vector<rhi::PresentationTargetHandle>> {
     auto backend = RequireBackend("CollectSupplementalPresentationTargets");
     if (backend.IsErr()) {
         return Result<std::vector<rhi::PresentationTargetHandle>>::Err(
             std::move(backend).TakeError());
     }
-    return backend.Unwrap()->CollectSupplementalPresentationTargets();
+    return backend.Unwrap()->CollectSupplementalTargets();
 }
 
-auto ProductUiHost::ProcessSupplementalPresentationFrameReport(
-    const imgui_backend::SupplementalPresentationFrameReportView& report) -> Result<void> {
+auto ProductUiHost::ProcessSupplementalFrameReport(
+    const imgui_backend::SupplementalFrameReportView& report) -> Result<void> {
     auto backend = RequireBackend("ProcessSupplementalPresentationFrameReport");
     if (backend.IsErr()) {
         return Result<void>::Err(std::move(backend).TakeError());
     }
-    return backend.Unwrap()->ProcessSupplementalPresentationFrameReport(report);
+    return backend.Unwrap()->ProcessSupplementalFrameReport(report);
 }
 
-auto ProductUiHost::TakeSupplementalPresentationFaults()
-    -> Result<std::vector<imgui_backend::SupplementalPresentationFault>> {
+auto ProductUiHost::TakeSupplementalFaults()
+    -> Result<std::vector<imgui_backend::SupplementalFault>> {
     auto backend = RequireBackend("TakeSupplementalPresentationFaults");
     if (backend.IsErr()) {
-        return Result<std::vector<imgui_backend::SupplementalPresentationFault>>::Err(
+        return Result<std::vector<imgui_backend::SupplementalFault>>::Err(
             std::move(backend).TakeError());
     }
-    return backend.Unwrap()->TakeSupplementalPresentationFaults();
+    return backend.Unwrap()->TakeSupplementalFaults();
 }
 
-auto ProductUiHost::GetSupplementalPresentationDiagnostics() const
-    -> Result<imgui_backend::SupplementalPresentationDiagnostics> {
+auto ProductUiHost::GetSupplementalDiagnostics() const
+    -> Result<imgui_backend::SupplementalDiagnostics> {
     auto backend = RequireBackend("GetSupplementalPresentationDiagnostics");
     if (backend.IsErr()) {
-        return Result<imgui_backend::SupplementalPresentationDiagnostics>::Err(
+        return Result<imgui_backend::SupplementalDiagnostics>::Err(
             std::move(backend).TakeError());
     }
-    return backend.Unwrap()->GetSupplementalPresentationDiagnostics();
+    return backend.Unwrap()->GetSupplementalDiagnostics();
 }
 
-auto ProductUiHost::ServiceSupplementalPresentationRetirements(
+auto ProductUiHost::ServiceSupplementalRetirements(
     rhi::PresentationRetirementServiceMode mode) -> Result<void> {
     auto backend = RequireBackend("ServiceSupplementalPresentationRetirements");
     if (backend.IsErr()) {
         return Result<void>::Err(std::move(backend).TakeError());
     }
-    return backend.Unwrap()->ServiceSupplementalPresentationRetirements(mode);
+    return backend.Unwrap()->ServiceSupplementalRetirements(mode);
 }
 
 auto ProductUiHost::QueryPlatformViewport(dgui::PlatformViewportId viewport) const
@@ -487,7 +487,7 @@ auto ProductUiHost::SubmitHitTestProvider(dgui::PlatformViewportId viewport,
     if (backend.IsErr()) {
         return Result<void>::Err(std::move(backend).TakeError());
     }
-    return backend.Unwrap()->SubmitPlatformViewportHitTest(
+    return backend.Unwrap()->SubmitHitTestProvider(
         imgui_backend::ImGuiPlatformViewportId{viewport.Value()}, std::move(provider));
 }
 
@@ -501,11 +501,11 @@ auto ProductUiHost::Minimize(dgui::PlatformViewportId viewport) -> Result<void> 
     if (backend.IsErr()) {
         return Result<void>::Err(std::move(backend).TakeError());
     }
-    return backend.Unwrap()->MinimizePlatformViewport(
+    return backend.Unwrap()->Minimize(
         imgui_backend::ImGuiPlatformViewportId{viewport.Value()});
 }
 
-auto ProductUiHost::MaximizeOrRestore(dgui::PlatformViewportId viewport) -> Result<void> {
+auto ProductUiHost::ToggleMaximize(dgui::PlatformViewportId viewport) -> Result<void> {
     if (!viewport.IsValid()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
@@ -516,7 +516,7 @@ auto ProductUiHost::MaximizeOrRestore(dgui::PlatformViewportId viewport) -> Resu
     if (backend.IsErr()) {
         return Result<void>::Err(std::move(backend).TakeError());
     }
-    return backend.Unwrap()->MaximizeOrRestorePlatformViewport(
+    return backend.Unwrap()->ToggleMaximize(
         imgui_backend::ImGuiPlatformViewportId{viewport.Value()});
 }
 
@@ -581,22 +581,22 @@ auto ProductUiHost::RequestUnregisterTexture(ui_runtime::UiTextureHandle handle)
     return backend.Unwrap()->RequestUnregisterTexture(handle);
 }
 
-auto ProductUiHost::InputCaptureState() const -> Result<imgui_backend::UiInputCaptureState> {
+auto ProductUiHost::InputCaptureState() const -> Result<imgui_backend::InputCaptureState> {
     auto backend = RequireBackend("InputCaptureState");
     if (backend.IsErr()) {
-        return Result<imgui_backend::UiInputCaptureState>::Err(std::move(backend).TakeError());
+        return Result<imgui_backend::InputCaptureState>::Err(std::move(backend).TakeError());
     }
     return backend.Unwrap()->InputCaptureState();
 }
 
 auto ProductUiHost::ResolveScaleEnvironment(platform::Window& window, float userScale) const
-    -> Result<ui_runtime::UiScaleEnvironment> {
+    -> Result<ui_runtime::ScaleEnvironment> {
     auto pixelDensity = window.GetPixelDensity();
     if (pixelDensity.IsErr()) {
         return duct::PropagateError(std::move(pixelDensity).TakeError(),
                                     "EditorProductUiHost pixel density");
     }
-    return ui_runtime::MakeUiScaleEnvironment(pixelDensity.Unwrap(), userScale);
+    return ui_runtime::MakeScaleEnvironment(pixelDensity.Unwrap(), userScale);
 }
 
 auto ProductUiHost::WouldScaleChange(float userScale,
@@ -709,7 +709,7 @@ auto ProductUiHost::State() const noexcept -> UiHostState {
 }
 
 auto ProductUiHost::ScaleEnvironment() const noexcept
-    -> const ui_runtime::UiScaleEnvironment& {
+    -> const ui_runtime::ScaleEnvironment& {
     return scaleEnvironment_;
 }
 
@@ -735,7 +735,7 @@ auto ProductUiHost::InitializeGeneration(app::EngineContext& engine) -> Result<v
         backend_ = std::make_unique<imgui_backend::ImGuiBackend>();
     }
 
-    ui_runtime::UiScaleEnvironment requestedScale;
+    ui_runtime::ScaleEnvironment requestedScale;
     if (requestedScaleEnvironment_.has_value()) {
         requestedScale = *requestedScaleEnvironment_;
     } else {
@@ -828,16 +828,16 @@ void ProductUiHost::RollbackPartialGeneration() noexcept {
     generationLive_ = false;
 }
 
-void ProductUiHost::OnFrameSlotRetired(render::RenderFrameSlot,
-                                             render::RenderFrameSerial serial) {
+void ProductUiHost::OnFrameSlotRetired(render::FrameSlot,
+                                             render::FrameSerial serial) {
     if (backend_ == nullptr || serial.value == 0) {
         std::terminate();
     }
     backend_->NotifyRenderFrameRetired(serial.value);
 }
 
-void ProductUiHost::OnFrameSlotCanceled(render::RenderFrameSlot,
-                                              render::RenderFrameSerial serial) {
+void ProductUiHost::OnFrameSlotCanceled(render::FrameSlot,
+                                              render::FrameSerial serial) {
     if (backend_ == nullptr || serial.value == 0) {
         std::terminate();
     }

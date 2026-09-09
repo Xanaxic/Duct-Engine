@@ -36,7 +36,7 @@ struct DrawContext {
     return dgui::IsFiniteRect(rect) && rect.Width() >= 0.0F && rect.Height() >= 0.0F;
 }
 
-[[nodiscard]] auto IsValidFont(const ui_theme::UiFontBinding& font) noexcept -> bool {
+[[nodiscard]] auto IsValidFont(const ui_theme::FontBinding& font) noexcept -> bool {
     return font.handle.IsValid() && std::isfinite(font.sizePx) && font.sizePx > 0.0F;
 }
 
@@ -436,7 +436,7 @@ auto DrawSceneViewport(dgui::Canvas& canvas, const SceneViewportDesc& desc)
 
 auto SceneViewportChromeContainsPointer(const SceneViewportLayout& layout,
                                               const SceneViewportModel& model,
-                                              ui_runtime::UiLayoutScale uiScale,
+                                              ui_runtime::LayoutScale uiScale,
                                               dgui::Vec2 pointer) noexcept -> bool {
     const float scale = uiScale.Value();
     if (!std::isfinite(scale) || scale <= 0.0F) {

@@ -45,7 +45,7 @@ void AddHitTestRect(platform::WindowHitTestProvider& provider, platform::WindowH
     };
 }
 
-[[nodiscard]] auto WithoutTopResizeBorder(const editor_widgets::WindowChromeRect& rect,
+[[nodiscard]] auto ExcludeTopResizeBorder(const editor_widgets::WindowChromeRect& rect,
                                           std::int32_t resizeBorder) -> platform::WindowChromeRect {
     auto chromeRect = ToChromeRect(rect);
     chromeRect.y += resizeBorder;
@@ -97,7 +97,7 @@ void AddHitTestRect(platform::WindowHitTestProvider& provider, platform::WindowH
 ValidateButtonRectAfterTopResize(std::string_view name,
                                  const editor_widgets::WindowChromeRect& rect,
                                  std::int32_t resizeBorder) -> Result<void> {
-    const auto hitRect = WithoutTopResizeBorder(rect, resizeBorder);
+    const auto hitRect = ExcludeTopResizeBorder(rect, resizeBorder);
     if (hitRect.width <= 0 || hitRect.height <= 0) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
@@ -437,8 +437,8 @@ auto ChromeController::SubmitCustomChromeFrame(dgui::Frame& frame,
         case editor_widgets::WindowChromeAction::Minimize:
             action = Minimize(window);
             break;
-        case editor_widgets::WindowChromeAction::MaximizeOrRestore:
-            action = MaximizeOrRestore(window);
+        case editor_widgets::WindowChromeAction::ToggleMaximize:
+            action = ToggleMaximize(window);
             break;
         case editor_widgets::WindowChromeAction::Close:
             action = RequestClose(window);
@@ -482,11 +482,11 @@ auto ChromeController::BuildHitTestProvider(
     // Minimize/close are client-owned DGUI actions. The Windows maximize
     // rectangle deliberately remains native so HTMAXBUTTON preserves Snap Layout.
     AddHitTestRect(provider, platform::WindowHitTestRegion::Client,
-                   WithoutTopResizeBorder(strip.minimizeButtonRect, tokens.resizeBorder));
+                   ExcludeTopResizeBorder(strip.minimizeButtonRect, tokens.resizeBorder));
     AddHitTestRect(provider, platform::WindowHitTestRegion::MaximizeButton,
-                   WithoutTopResizeBorder(strip.maximizeButtonRect, tokens.resizeBorder));
+                   ExcludeTopResizeBorder(strip.maximizeButtonRect, tokens.resizeBorder));
     AddHitTestRect(provider, platform::WindowHitTestRegion::Client,
-                   WithoutTopResizeBorder(strip.closeButtonRect, tokens.resizeBorder));
+                   ExcludeTopResizeBorder(strip.closeButtonRect, tokens.resizeBorder));
 
     const std::int32_t buttonY = tokens.resizeBorder;
     const std::int32_t buttonHeight = titleBar.height - tokens.resizeBorder;
@@ -568,15 +568,15 @@ auto ChromeController::BuildHitTestProvider(
     if (layout.maximizeButtonRect.has_value()) {
         AddHitTestRect(
             provider, platform::WindowHitTestRegion::MaximizeButton,
-            WithoutTopResizeBorder(*layout.maximizeButtonRect, layoutTokens_.resizeBorder));
+            ExcludeTopResizeBorder(*layout.maximizeButtonRect, layoutTokens_.resizeBorder));
     }
     if (layout.closeButtonRect.has_value()) {
         AddHitTestRect(provider, platform::WindowHitTestRegion::Client,
-                       WithoutTopResizeBorder(*layout.closeButtonRect, layoutTokens_.resizeBorder));
+                       ExcludeTopResizeBorder(*layout.closeButtonRect, layoutTokens_.resizeBorder));
     }
     for (const auto& rect : interactiveChromeRects) {
         AddHitTestRect(provider, platform::WindowHitTestRegion::Client,
-                       WithoutTopResizeBorder(rect, layoutTokens_.resizeBorder));
+                       ExcludeTopResizeBorder(rect, layoutTokens_.resizeBorder));
     }
     return Result<platform::WindowHitTestProvider>::Ok(std::move(provider));
 }
@@ -605,8 +605,8 @@ auto ChromeController::Minimize(platform::Window& window) -> Result<void> {
     return window.Minimize();
 }
 
-auto ChromeController::MaximizeOrRestore(platform::Window& window) -> Result<void> {
-    return window.MaximizeOrRestore();
+auto ChromeController::ToggleMaximize(platform::Window& window) -> Result<void> {
+    return window.ToggleMaximize();
 }
 
 auto ChromeController::RequestClose(platform::Window& window) -> Result<void> {

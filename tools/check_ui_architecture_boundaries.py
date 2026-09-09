@@ -863,7 +863,7 @@ def _check_project_manager_surface_public_renderer(root: Path) -> list[Violation
     ]
 
 
-def _check_ui_remediation_contracts(path: Path, root: Path) -> list[Violation]:
+def _check_ui_layer_contracts(path: Path, root: Path) -> list[Violation]:
     if path.suffix not in NATIVE_SOURCE_SUFFIXES:
         return []
 
@@ -999,7 +999,7 @@ def _check_ui_environment_ownership(path: Path, root: Path) -> list[Violation]:
     return violations
 
 
-def _check_removed_editor_preview_path(root: Path) -> list[Violation]:
+def _forbid_editor_preview_product_path(root: Path) -> list[Violation]:
     violations: list[Violation] = []
     preview_root = root / OBSOLETE_EDITOR_PREVIEW_PREFIX
     if preview_root.exists():
@@ -1219,13 +1219,13 @@ def check_root(root: Path) -> list[Violation]:
         violations.extend(_check_dgui_canvas_public_contract(path, root))
         violations.extend(_check_project_manager_surface_internal_includes(path, root))
         violations.extend(_check_duplicate_project_manager_surface_files(path, root))
-        violations.extend(_check_ui_remediation_contracts(path, root))
+        violations.extend(_check_ui_layer_contracts(path, root))
         violations.extend(_check_ui_environment_ownership(path, root))
         violations.extend(_check_workspace_layout_boundary(path, root))
         violations.extend(_check_immediate_dock_view_boundary(path, root))
     violations.extend(_check_literal_patterns(root))
     violations.extend(_check_project_manager_surface_public_renderer(root))
-    violations.extend(_check_removed_editor_preview_path(root))
+    violations.extend(_forbid_editor_preview_product_path(root))
     violations.extend(_check_widget_integer_identity(root))
     violations.extend(_check_duplicate_ui_helpers(root))
     return violations

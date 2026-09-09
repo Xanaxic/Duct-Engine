@@ -36,7 +36,7 @@ class ProjectAssetQueryTest : public testing::Test {
     }
     void Archive(core::AssetId id, std::string_view relative, std::string_view bytes,
                  const SourceMeta& metadata) {
-        const auto archive = AssetTrashRoot(query.projectRoot, id);
+        const auto archive = TrashRoot(query.projectRoot, id);
         const auto fileName = std::filesystem::path(relative).filename();
         const auto source = archive / "package" / fileName;
         ASSERT_TRUE(io::WriteTextFileAtomic(source, bytes).IsOk());
@@ -44,19 +44,19 @@ class ProjectAssetQueryTest : public testing::Test {
         auto metaBytes = SerializeSourceMeta(metadata);
         ASSERT_TRUE(metaBytes.IsOk());
         const auto content = std::span<const char>(bytes.data(), bytes.size());
-        ProjectAssetTrashRecord record{
+        TrashRecord record{
             id, std::string(relative),
             {{fileName.string(), core::FormatSha256Hex(core::Sha256(std::as_bytes(content)))}},
             core::FormatSha256Hex(core::Sha256(metaBytes.Unwrap()))};
-        auto serialized = SerializeAssetTrashRecord(record);
+        auto serialized = SerializeTrashRecord(record);
         ASSERT_TRUE(serialized.IsOk());
         ASSERT_TRUE(io::WriteBinaryFileAtomic(archive / "record.json", serialized.Unwrap()).IsOk());
     }
-    auto Read() -> Result<ProjectAssetCatalog> { return QueryProjectAssets(query, cancelled); }
-    auto Find(const ProjectAssetCatalog& catalog, core::AssetId id) const
-        -> const ProjectAssetRecord* {
+    auto Read() -> Result<Catalog> { return QueryAssets(query, cancelled); }
+    auto Find(const Catalog& catalog, core::AssetId id) const
+        -> const CatalogRecord* {
         const auto found =
-            std::ranges::find(catalog.assets, std::optional{id}, &ProjectAssetRecord::assetId);
+            std::ranges::find(catalog.assets, std::optional{id}, &CatalogRecord::assetId);
         return found == catalog.assets.end() ? nullptr : &*found;
     }
     auto HashText(std::string_view text) const -> std::string {
@@ -81,7 +81,7 @@ class ProjectAssetQueryTest : public testing::Test {
         constexpr std::string_view kBin = "bin-source";
         Write("box.gltf", kGltf);
         Write("mesh.bin", kBin);
-        auto database = CreateAssetDatabase(query.projectRoot);
+        auto database = CreateDatabase(query.projectRoot);
         ASSERT_TRUE(database.IsOk()) << database.GetError().Message();
         const auto output = directory->Subpath("Cooked/box.ductmesh");
         std::filesystem::create_directories(output.parent_path());
@@ -108,18 +108,18 @@ class ProjectAssetQueryTest : public testing::Test {
         for (const auto& update : database.Unwrap().SourceMetadataUpdates()) {
             ASSERT_TRUE(WriteSourceMeta(update.sourcePath, update.metadata).IsOk());
         }
-        auto bytes = WriteAssetDatabaseToJson(database.Unwrap());
+        auto bytes = WriteDatabaseToJson(database.Unwrap());
         ASSERT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
         std::filesystem::create_directory(directory->Subpath(".duct"));
         {
-            std::ofstream stream(AssetDatabasePathForProject(query.projectRoot), std::ios::binary);
+            std::ofstream stream(PathForProject(query.projectRoot), std::ios::binary);
             stream.write(reinterpret_cast<const char*>(bytes.Unwrap().data()),
                          static_cast<std::streamsize>(bytes.Unwrap().size()));
             ASSERT_TRUE(stream.good());
         }
     }
     std::optional<tests::TempDir> directory;
-    ProjectAssetQuery query;
+    CatalogQuery query;
     std::atomic_bool cancelled = false;
 };
 
@@ -241,7 +241,7 @@ TEST_F(ProjectAssetQueryTest, CorruptIndexDoesNotHideSourceCatalog) {
     Write("box.gltf");
     std::filesystem::create_directory(directory->Subpath(".duct"));
     {
-        std::ofstream stream(AssetDatabasePathForProject(query.projectRoot));
+        std::ofstream stream(PathForProject(query.projectRoot));
         stream << "broken";
     }
     auto read = Read();
@@ -285,7 +285,7 @@ TEST_F(ProjectAssetQueryTest, ContentRootEscapeIsRejected) {
 
 TEST_F(ProjectAssetQueryTest, MissingArtifactRetainsRecordedVersion) {
     Write("box.gltf");
-    auto database = CreateAssetDatabase(query.projectRoot);
+    auto database = CreateDatabase(query.projectRoot);
     ASSERT_TRUE(database.IsOk());
     const auto output = directory->Subpath("Cooked/box.ductmesh");
     auto id = database.Unwrap().PrepareAsset(
@@ -298,11 +298,11 @@ TEST_F(ProjectAssetQueryTest, MissingArtifactRetainsRecordedVersion) {
     for (const auto& update : database.Unwrap().SourceMetadataUpdates()) {
         ASSERT_TRUE(WriteSourceMeta(update.sourcePath, update.metadata).IsOk());
     }
-    auto bytes = WriteAssetDatabaseToJson(database.Unwrap());
+    auto bytes = WriteDatabaseToJson(database.Unwrap());
     ASSERT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
     std::filesystem::create_directory(directory->Subpath(".duct"));
     {
-        std::ofstream stream(AssetDatabasePathForProject(query.projectRoot), std::ios::binary);
+        std::ofstream stream(PathForProject(query.projectRoot), std::ios::binary);
         stream.write(reinterpret_cast<const char*>(bytes.Unwrap().data()),
                      static_cast<std::streamsize>(bytes.Unwrap().size()));
         ASSERT_TRUE(stream.good());
@@ -347,7 +347,7 @@ TEST_F(ProjectAssetQueryTest, KeepsLiveAndMultipleTrashedIdentitiesAtTheSameLoca
         EXPECT_EQ(found->sourcePath, "Content/Main.ductscene");
         EXPECT_NE(found->diagnostic.find("restore conflict"), std::string::npos);
         auto archived =
-            LoadSourceMeta(AssetTrashRoot(query.projectRoot, id) / "package/Main.ductscene");
+            LoadSourceMeta(TrashRoot(query.projectRoot, id) / "package/Main.ductscene");
         ASSERT_TRUE(archived.IsOk()) << archived.GetError().Message();
         EXPECT_EQ(archived.Unwrap().assetId, id);
     }
@@ -370,7 +370,7 @@ TEST_F(ProjectAssetQueryTest, VacatedLocatorKeepsMultipleTrashedIdentities) {
         EXPECT_EQ(found->sourcePath, "Content/Main.ductscene");
         EXPECT_EQ(found->diagnostic, "Asset is in Trash.");
         auto archived =
-            LoadSourceMeta(AssetTrashRoot(query.projectRoot, id) / "package/Main.ductscene");
+            LoadSourceMeta(TrashRoot(query.projectRoot, id) / "package/Main.ductscene");
         ASSERT_TRUE(archived.IsOk()) << archived.GetError().Message();
         EXPECT_EQ(archived.Unwrap().assetId, id);
     }
@@ -400,7 +400,7 @@ TEST_F(ProjectAssetQueryTest, RestoreConflictLeavesOccupyingIdentityVisible) {
     auto liveMeta = LoadSourceMeta(query.contentRoot / "Main.ductscene");
     ASSERT_TRUE(liveMeta.IsOk()) << liveMeta.GetError().Message();
     EXPECT_EQ(liveMeta.Unwrap().assetId, liveId);
-    auto archived = LoadSourceMeta(AssetTrashRoot(query.projectRoot, trashedId) /
+    auto archived = LoadSourceMeta(TrashRoot(query.projectRoot, trashedId) /
                                    "package/Main.ductscene");
     ASSERT_TRUE(archived.IsOk()) << archived.GetError().Message();
     EXPECT_EQ(archived.Unwrap().assetId, trashedId);
@@ -483,7 +483,7 @@ TEST_F(ProjectAssetQueryTest, LiveAndTrashSidecarsWithTheSameAssetIdAreAnIdentit
     ASSERT_TRUE(liveMeta.IsOk()) << liveMeta.GetError().Message();
     EXPECT_EQ(liveMeta.Unwrap().assetId, id);
     auto archived =
-        LoadSourceMeta(AssetTrashRoot(query.projectRoot, id) / "package/Main.ductscene");
+        LoadSourceMeta(TrashRoot(query.projectRoot, id) / "package/Main.ductscene");
     ASSERT_TRUE(archived.IsOk()) << archived.GetError().Message();
     EXPECT_EQ(archived.Unwrap().assetId, id);
 }

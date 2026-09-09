@@ -67,7 +67,7 @@ struct UploadedTexture {
     duct::rhi::SamplerHandle sampler{};
 };
 
-void DestroyUploadedTexture(duct::rhi::RHIDevice& device, UploadedTexture& uploaded) {
+void DestroyUploadedTexture(duct::rhi::Device& device, UploadedTexture& uploaded) {
     if (uploaded.sampler.IsValid()) {
         device.DestroySampler(uploaded.sampler);
         uploaded.sampler.Reset();
@@ -89,7 +89,7 @@ struct LogScope {
 };
 
 struct UploadedTextureOwner {
-    explicit UploadedTextureOwner(duct::rhi::RHIDevice& owner) : device(&owner) {}
+    explicit UploadedTextureOwner(duct::rhi::Device& owner) : device(&owner) {}
 
     ~UploadedTextureOwner() {
         if (device != nullptr) {
@@ -100,12 +100,12 @@ struct UploadedTextureOwner {
     UploadedTextureOwner(const UploadedTextureOwner&) = delete;
     auto operator=(const UploadedTextureOwner&) -> UploadedTextureOwner& = delete;
 
-    duct::rhi::RHIDevice* device = nullptr;
+    duct::rhi::Device* device = nullptr;
     UploadedTexture uploaded{};
 };
 
 struct ActiveFrameGuard {
-    ActiveFrameGuard(duct::rhi::RHIDevice& owner, duct::rhi::PresentationBatch& ownedBatch)
+    ActiveFrameGuard(duct::rhi::Device& owner, duct::rhi::PresentationBatch& ownedBatch)
         : device(&owner), batch(&ownedBatch) {}
 
     ~ActiveFrameGuard() {
@@ -119,11 +119,11 @@ struct ActiveFrameGuard {
 
     void Disarm() noexcept { batch = nullptr; }
 
-    duct::rhi::RHIDevice* device = nullptr;
+    duct::rhi::Device* device = nullptr;
     duct::rhi::PresentationBatch* batch = nullptr;
 };
 
-auto CreateUploadedTexture(duct::rhi::RHIDevice& device, duct::gpu_runtime::GpuRuntime& gpuRuntime,
+auto CreateUploadedTexture(duct::rhi::Device& device, duct::gpu_runtime::GpuRuntime& gpuRuntime,
                            const char* debugName, std::span<const std::byte> pixels)
     -> duct::Result<UploadedTexture> {
     constexpr std::uint32_t kWidth = 2;
@@ -543,7 +543,7 @@ TEST(EditorProductUiHostGpuIntegration, ExercisesFrameDpiRebuildAndShutdownLifec
     renderingInfo.renderHeight = acquired.info.height;
     ASSERT_TRUE(commandList.Unwrap()->BeginRendering(renderingInfo).IsOk());
     ASSERT_TRUE(host.RenderFinalizedFrame(*commandList.Unwrap(), active.frame.frameSlot,
-                                          duct::render::RenderFrameSerial{1})
+                                          duct::render::FrameSerial{1})
                     .IsOk());
     ASSERT_TRUE(commandList.Unwrap()->EndRendering().IsOk());
     ASSERT_TRUE(commandList.Unwrap()->End().IsOk());
@@ -551,8 +551,8 @@ TEST(EditorProductUiHostGpuIntegration, ExercisesFrameDpiRebuildAndShutdownLifec
                     device.SubmitAndPresent(std::move(active.batch), *commandList.Unwrap()))
                     .IsOk());
     device.WaitIdle();
-    host.OnFrameSlotRetired(duct::render::RenderFrameSlot{active.frame.frameSlot},
-                            duct::render::RenderFrameSerial{1});
+    host.OnFrameSlotRetired(duct::render::FrameSlot{active.frame.frameSlot},
+                            duct::render::FrameSerial{1});
 
     ASSERT_TRUE(host.ShutdownAfterDrain(engine).IsOk());
     EXPECT_EQ(host.State(), duct::editor::UiHostState::Destroyed);
@@ -603,7 +603,7 @@ TEST(EditorProductUiHostGpuIntegration, RenderFailureKeepsGenerationUntilExplici
     ASSERT_TRUE(commandList.Unwrap()->Begin().IsOk());
 
     auto failed =
-        host.RenderFinalizedFrame(*commandList.Unwrap(), 999, duct::render::RenderFrameSerial{1});
+        host.RenderFinalizedFrame(*commandList.Unwrap(), 999, duct::render::FrameSerial{1});
     ASSERT_TRUE(failed.IsErr());
     EXPECT_EQ(host.State(), duct::editor::UiHostState::Failed);
     EXPECT_TRUE(host.HasLiveGeneration());

@@ -43,7 +43,7 @@ class BinaryWriter {
         -> duct::Result<void>;
 
     [[nodiscard]] auto WriteObject(const void* object, std::uint64_t typeHash,
-                                   SerializationSchemaKind schemaKind) -> duct::Result<void>;
+                                   SchemaKind schemaKind) -> duct::Result<void>;
 
     [[nodiscard]] auto EndDocument() -> duct::Result<std::vector<std::byte>>;
 

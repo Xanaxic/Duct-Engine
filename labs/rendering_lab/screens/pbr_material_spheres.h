@@ -4,9 +4,9 @@
 
 namespace duct::rendering_lab {
 
-[[nodiscard]] constexpr auto MakePbrMaterialSpheresDesc() noexcept -> RenderingLabScreenDesc {
-    return RenderingLabScreenDesc{
-        .screen = RenderingLabScreen::PbrMaterialSpheres,
+[[nodiscard]] constexpr auto MakePbrMaterialSpheresDesc() noexcept -> ScreenDesc {
+    return ScreenDesc{
+        .screen = Screen::PbrMaterialSpheres,
         .name = "PBR Material Spheres",
         .scope = "Isolated screen foundation; no graduated PBR GPU pipeline yet",
         .clearColor = {0.075F, 0.055F, 0.05F, 1.0F},

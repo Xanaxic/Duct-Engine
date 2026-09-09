@@ -40,7 +40,7 @@ struct ToolbarDesc {
     dgui::Id id{};
     dgui::Rect rect{};
     ToolbarKind kind = ToolbarKind::AssetBrowser;
-    ui_runtime::UiLayoutScale scale;
+    ui_runtime::LayoutScale scale;
 };
 
 struct ToolbarResult {};
@@ -54,7 +54,7 @@ struct ToolbarItemDesc {
     std::string_view label{};
     bool selected = false;
     bool disabled = false;
-    ui_runtime::UiLayoutScale scale;
+    ui_runtime::LayoutScale scale;
 };
 
 struct ToolbarItemResult {

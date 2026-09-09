@@ -41,7 +41,7 @@ struct DecodedPropertyValue {
     values.reserve(componentSchema.properties.size());
     for (const auto& propertySchema : componentSchema.properties) {
         auto storageResult =
-            DecodeReplicatedValue(payloadReader, propertySchema.type, propertySchema.storageSize);
+            DecodeValue(payloadReader, propertySchema.type, propertySchema.storageSize);
         if (storageResult.IsErr()) {
             return Result<std::vector<DecodedPropertyValue>>::Err(
                 std::move(storageResult).TakeError());
@@ -63,8 +63,8 @@ struct DecodedPropertyValue {
 } // namespace
 
 auto ApplySnapshot(std::span<const std::byte> bytes, ecs::World& clientWorld,
-                   const ReplicationSchema& schema, const ReplicationComponentSet& componentSet,
-                   const ReplicationIdMap& idMap) -> Result<void> {
+                   const Schema& schema, const ComponentSet& componentSet,
+                   const IdMap& idMap) -> Result<void> {
     auto snapshotResult = DecodeSnapshot(bytes);
     if (snapshotResult.IsErr()) {
         return Result<void>::Err(std::move(snapshotResult).TakeError());

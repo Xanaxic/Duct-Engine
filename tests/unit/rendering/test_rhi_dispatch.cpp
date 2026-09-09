@@ -6,9 +6,9 @@
 
 namespace {
 
-[[nodiscard]] auto MakeD3D12TestConfig() -> duct::rhi::RHIConfig {
-    duct::rhi::RHIConfig config;
-    config.validationPolicy = duct::rhi::RHIValidationPolicy::Disabled;
+[[nodiscard]] auto MakeD3D12TestConfig() -> duct::rhi::Config {
+    duct::rhi::Config config;
+    config.validationPolicy = duct::rhi::ValidationPolicy::Disabled;
     config.preferredBackend = duct::rhi::Backend::D3D12;
     return config;
 }
@@ -101,26 +101,26 @@ TEST(RhiDispatch, D3D12PresentationQueryMatchesCurrentBuildGate) {
 }
 
 TEST(RhiDispatch, D3D12CanonicalCreateMatchesCurrentBuildGate) {
-    const duct::rhi::RHIConfig config = MakeD3D12TestConfig();
+    const duct::rhi::Config config = MakeD3D12TestConfig();
     const duct::platform::Window window;
 
 #if defined(DUCT_RHI_D3D12_PRESENT_READY)
     ExpectD3D12InvalidWindow(
-        duct::rhi::CreateRHIDevice(config, GetD3D12AdapterForCreationTest(), window));
+        duct::rhi::CreateDevice(config, GetD3D12AdapterForCreationTest(), window));
 #else
     ExpectD3D12Unavailable(
-        duct::rhi::CreateRHIDevice(config, GetD3D12AdapterForCreationTest(), window));
+        duct::rhi::CreateDevice(config, GetD3D12AdapterForCreationTest(), window));
 #endif
 }
 
 TEST(RhiDispatch, D3D12ConvenienceCreateMatchesCurrentBuildGate) {
-    const duct::rhi::RHIConfig config = MakeD3D12TestConfig();
+    const duct::rhi::Config config = MakeD3D12TestConfig();
     const duct::platform::Window window;
 
 #if defined(DUCT_RHI_D3D12_PRESENT_READY)
-    ExpectD3D12InvalidWindow(duct::rhi::CreateRHIDevice(config, window));
+    ExpectD3D12InvalidWindow(duct::rhi::CreateDevice(config, window));
 #else
-    ExpectD3D12Unavailable(duct::rhi::CreateRHIDevice(config, window));
+    ExpectD3D12Unavailable(duct::rhi::CreateDevice(config, window));
 #endif
 }
 

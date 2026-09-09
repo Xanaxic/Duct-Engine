@@ -41,11 +41,11 @@ struct TextureRoleDescriptor {
 };
 
 constexpr std::array kTextureRoles{
-    TextureRoleDescriptor{TextureRole::Albedo, duct::resource::ManifestAssetKind::AlbedoTexture,
-                          duct::resource::ManifestDependencyUsage::Albedo, "albedo",
+    TextureRoleDescriptor{TextureRole::Albedo, duct::resource::ManifestAssetKind::BaseColorTexture,
+                          duct::resource::ManifestDependencyUsage::BaseColor, "albedo",
                           duct::resource::TextureFormat::R8G8B8A8_SRGB,
                           &MaterialSlotInfo::albedoTextureUri,
-                          &duct::resource::MaterialTextureSlots::albedoMap},
+                          &duct::resource::MaterialTextureSlots::baseColorMap},
     TextureRoleDescriptor{TextureRole::Normal, duct::resource::ManifestAssetKind::NormalTexture,
                           duct::resource::ManifestDependencyUsage::Normal, "normal",
                           duct::resource::TextureFormat::R8G8B8A8_UNorm,
@@ -91,7 +91,7 @@ constexpr std::array kTextureRoles{
         return Result<std::string_view>::Ok("ductmesh.v2");
     case duct::resource::ManifestAssetKind::Material:
         return Result<std::string_view>::Ok("ductmat.v3");
-    case duct::resource::ManifestAssetKind::AlbedoTexture:
+    case duct::resource::ManifestAssetKind::BaseColorTexture:
     case duct::resource::ManifestAssetKind::NormalTexture:
     case duct::resource::ManifestAssetKind::MetallicRoughnessTexture:
     case duct::resource::ManifestAssetKind::EmissiveTexture:

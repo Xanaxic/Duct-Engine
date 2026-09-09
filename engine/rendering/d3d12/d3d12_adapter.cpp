@@ -152,8 +152,8 @@ using Microsoft::WRL::ComPtr;
 
 } // namespace
 
-auto EnumerateAdapterInfos(const RHIConfig& config) -> Result<std::vector<AdapterInfo>> {
-    auto diagnostics = ConfigureD3D12PreDeviceDiagnostics(config);
+auto EnumerateAdapterInfos(const Config& config) -> Result<std::vector<AdapterInfo>> {
+    auto diagnostics = ConfigurePreDeviceDiagnostics(config);
     if (diagnostics.IsErr()) {
         return Result<std::vector<AdapterInfo>>::Err(std::move(diagnostics).TakeError());
     }

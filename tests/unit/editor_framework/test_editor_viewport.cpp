@@ -299,7 +299,7 @@ TEST(EditorSettings, MissingFileReturnsDefaults) {
     EXPECT_EQ(s.viewportCamera.speedAdjustFactor, defaults.viewportCamera.speedAdjustFactor);
     EXPECT_EQ(s.window.chromeMode, defaults.window.chromeMode);
     EXPECT_FALSE(s.window.placement.has_value());
-    EXPECT_EQ(s.uiScale, duct::ui_runtime::UiUserScale::Percent100);
+    EXPECT_EQ(s.uiScale, duct::ui_runtime::UserScale::Percent100);
 }
 
 TEST(EditorSettings, WriteReadRoundTrip) {
@@ -310,7 +310,7 @@ TEST(EditorSettings, WriteReadRoundTrip) {
     std::filesystem::create_directories(dir, ec);
 
     duct::editor_framework::Settings written;
-    written.uiScale = duct::ui_runtime::UiUserScale::Percent150;
+    written.uiScale = duct::ui_runtime::UserScale::Percent150;
     written.viewportCamera.moveSpeed = 12.5F;
     written.viewportCamera.boostMultiplier = 3.0F;
     written.viewportCamera.mouseSensitivity = 0.005F;
@@ -418,7 +418,7 @@ TEST(EditorSettings, MissingFieldsFilledWithDefaults) {
     EXPECT_NEAR(s.viewportCamera.mouseSensitivity, defaults.viewportCamera.mouseSensitivity, 1e-6F);
     EXPECT_EQ(s.window.chromeMode, defaults.window.chromeMode);
     EXPECT_FALSE(s.window.placement.has_value());
-    EXPECT_EQ(s.uiScale, duct::ui_runtime::UiUserScale::Percent100);
+    EXPECT_EQ(s.uiScale, duct::ui_runtime::UserScale::Percent100);
 
     std::filesystem::remove(path, ec);
 }

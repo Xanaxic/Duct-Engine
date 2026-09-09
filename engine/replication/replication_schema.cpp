@@ -27,8 +27,8 @@ namespace {
 }
 
 [[nodiscard]] auto MissingRegistrationError(const core::ComponentTypeDesc& desc)
-    -> Result<ReplicationSchema> {
-    return Result<ReplicationSchema>::Err(
+    -> Result<Schema> {
+    return Result<Schema>::Err(
         ErrorCode::ComponentTypeNotFound,
         "TypeRegistry contains Replicated properties for unregistered component '" + desc.typeName +
             "' (typeHash=" + Hex(desc.typeHash) + ")",
@@ -37,10 +37,10 @@ namespace {
 
 } // namespace
 
-ReplicationSchema::ReplicationSchema(std::vector<ReplicatedComponentSchema> components)
+Schema::Schema(std::vector<ReplicatedComponentSchema> components)
     : components_(std::move(components)) {}
 
-auto ReplicationSchema::FindComponent(std::uint64_t typeHash) const
+auto Schema::FindComponent(std::uint64_t typeHash) const
     -> const ReplicatedComponentSchema* {
     auto it = std::find_if(components_.begin(), components_.end(),
                            [typeHash](const ReplicatedComponentSchema& component) {
@@ -49,7 +49,7 @@ auto ReplicationSchema::FindComponent(std::uint64_t typeHash) const
     return it == components_.end() ? nullptr : &*it;
 }
 
-auto ReplicationSchema::Components() const noexcept -> std::span<const ReplicatedComponentSchema> {
+auto Schema::Components() const noexcept -> std::span<const ReplicatedComponentSchema> {
     return components_;
 }
 
@@ -72,9 +72,9 @@ auto ComputeSchemaHash(const ReplicatedComponentSchema& component) -> Result<std
     return Result<std::uint64_t>::Ok(core::StableTypeHash(canonical.str()));
 }
 
-auto BuildReplicationSchema(const core::TypeRegistry& typeRegistry,
-                            const ReplicationComponentSet& componentSet)
-    -> Result<ReplicationSchema> {
+auto BuildSchema(const core::TypeRegistry& typeRegistry,
+                            const ComponentSet& componentSet)
+    -> Result<Schema> {
     if (componentSet.RegisteredTypeHashes().empty()) {
         const core::ComponentTypeDesc* missingRegistration = nullptr;
         typeRegistry.ForEachComponent([&](const core::ComponentTypeDesc& desc) {
@@ -85,7 +85,7 @@ auto BuildReplicationSchema(const core::TypeRegistry& typeRegistry,
         if (missingRegistration != nullptr) {
             return MissingRegistrationError(*missingRegistration);
         }
-        return Result<ReplicationSchema>::Err(
+        return Result<Schema>::Err(
             ErrorCode::InvalidData, "Replication schema requires at least one registered component",
             duct::ErrorSubsystem::Networking);
     }
@@ -95,7 +95,7 @@ auto BuildReplicationSchema(const core::TypeRegistry& typeRegistry,
     for (const std::uint64_t typeHash : componentSet.RegisteredTypeHashes()) {
         auto descResult = typeRegistry.GetComponentType(typeHash);
         if (descResult.IsErr()) {
-            return Result<ReplicationSchema>::Err(
+            return Result<Schema>::Err(
                 ErrorCode::ComponentTypeNotFound,
                 "Replication schema registered component type is missing from TypeRegistry",
                 duct::ErrorSubsystem::Networking);
@@ -111,9 +111,9 @@ auto BuildReplicationSchema(const core::TypeRegistry& typeRegistry,
                 continue;
             }
 
-            auto wireSize = GetReplicationWireSize(property.type);
+            auto wireSize = GetWireSize(property.type);
             if (wireSize.IsErr()) {
-                return Result<ReplicationSchema>::Err(std::move(wireSize).TakeError());
+                return Result<Schema>::Err(std::move(wireSize).TakeError());
             }
 
             component.properties.push_back(ReplicatedPropertySchema{
@@ -129,7 +129,7 @@ auto BuildReplicationSchema(const core::TypeRegistry& typeRegistry,
         }
 
         if (component.properties.empty()) {
-            return Result<ReplicationSchema>::Err(
+            return Result<Schema>::Err(
                 ErrorCode::InvalidData,
                 "Registered replication component has no Replicated properties",
                 duct::ErrorSubsystem::Networking);
@@ -137,7 +137,7 @@ auto BuildReplicationSchema(const core::TypeRegistry& typeRegistry,
 
         auto hashResult = ComputeSchemaHash(component);
         if (hashResult.IsErr()) {
-            return Result<ReplicationSchema>::Err(std::move(hashResult).TakeError());
+            return Result<Schema>::Err(std::move(hashResult).TakeError());
         }
         component.schemaHash = hashResult.Unwrap();
         components.push_back(std::move(component));
@@ -154,7 +154,7 @@ auto BuildReplicationSchema(const core::TypeRegistry& typeRegistry,
         return MissingRegistrationError(*missingRegistration);
     }
 
-    return Result<ReplicationSchema>::Ok(ReplicationSchema{std::move(components)});
+    return Result<Schema>::Ok(Schema{std::move(components)});
 }
 
 } // namespace duct::replication

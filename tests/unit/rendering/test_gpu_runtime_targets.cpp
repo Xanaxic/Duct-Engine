@@ -51,7 +51,7 @@ using duct::rhi::GpuMemoryPressureLevel;
 using duct::rhi::GpuProgressValue;
 using duct::rhi::GpuQueueClass;
 using duct::rhi::GpuRetirementToken;
-using duct::rhi::RhiResourceLeakReport;
+using duct::rhi::ResourceLeakReport;
 using duct::tests::rendering::MockDevice;
 
 TEST(GpuRuntimeTargets, RuntimeSkeletonCompilesAgainstRhiOnlyCreateDesc) {
@@ -67,7 +67,7 @@ TEST(GpuRuntimeTargets, RuntimeSkeletonCompilesAgainstRhiOnlyCreateDesc) {
 }
 
 TEST(GpuRuntimeTargets, RenderResidencySkeletonExposesTypedRuntimeState) {
-    duct::render_residency::RenderResidencyMetrics metrics;
+    duct::render_residency::Metrics metrics;
     EXPECT_EQ(metrics.residentMeshCount, 0u);
     EXPECT_EQ(std::string_view(duct::render_residency::ToString(
                   duct::render_residency::RenderResidencyState::Missing)),
@@ -448,19 +448,19 @@ TEST(RhiDiagnostics, CommittedAndBackingResourceLeaksAreReportedSeparately) {
         .debugName = "leaked committed vertex buffer",
     });
     ASSERT_TRUE(committed.IsOk()) << committed.GetError().Message();
-    auto backing = device.AllocateBackingBlock(duct::rhi::RhiBackingBlockDesc{
+    auto backing = device.AllocateBackingBlock(duct::rhi::BackingBlockDesc{
         .size = 4096,
         .alignment = 256,
         .requiredResourceSize = 4096,
         .requiredResourceAlignment = 256,
         .memoryTypeBits = 0x1,
         .domain = GpuMemoryDomain::DeviceLocal,
-        .allowedResourceKinds = duct::rhi::RhiPlacedResourceKind::Buffer,
+        .allowedResourceKinds = duct::rhi::PlacedResourceKind::Buffer,
         .debugName = "leaked backing block",
     });
     ASSERT_TRUE(backing.IsOk()) << backing.GetError().Message();
 
-    RhiResourceLeakReport report = device.CaptureResourceLeakReport();
+    ResourceLeakReport report = device.CaptureResourceLeakReport();
     EXPECT_TRUE(report.HasLeaks());
     ASSERT_EQ(report.committedResources.size(), 1U);
     EXPECT_EQ(report.committedResources[0].owner, std::string_view("RHI"));
@@ -949,7 +949,7 @@ TEST(GpuRuntimeContracts, StagingRingFullReturnsRetryDiagnosticAndReusesAfterRet
 
 TEST(GpuRuntimeContracts, DirectWriteRequiresRetiredLastUseAndComputesNonCoherentFlushRange) {
     MockDevice device;
-    device.SetDeviceLimits(duct::rhi::RHIDeviceLimits{
+    device.SetDeviceLimits(duct::rhi::DeviceLimits{
         .nonCoherentAtomSize = 64,
         .bufferCopyOffsetAlignment = 4,
         .bufferCopyRowPitchAlignment = 16,
@@ -1053,7 +1053,7 @@ TEST(GpuRuntimeContracts, DirectWriteRequiresRetiredLastUseAndComputesNonCoheren
 
 TEST(GpuRuntimeContracts, ReadbackLeaseOwnsMappedLifetimeAndInvalidatesNonCoherentRange) {
     MockDevice device;
-    device.SetDeviceLimits(duct::rhi::RHIDeviceLimits{.nonCoherentAtomSize = 128});
+    device.SetDeviceLimits(duct::rhi::DeviceLimits{.nonCoherentAtomSize = 128});
     auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto& runtime = runtimeResult.Unwrap();
@@ -1089,7 +1089,7 @@ TEST(GpuRuntimeContracts, ReadbackLeaseOwnsMappedLifetimeAndInvalidatesNonCohere
 
 TEST(GpuRuntimeContracts, TextureUploadLayoutAndOwnershipTransferContractsAreExplicit) {
     MockDevice device;
-    device.SetDeviceLimits(duct::rhi::RHIDeviceLimits{
+    device.SetDeviceLimits(duct::rhi::DeviceLimits{
         .bufferCopyOffsetAlignment = 4,
         .bufferCopyRowPitchAlignment = 16,
     });
@@ -1186,7 +1186,7 @@ TEST(GpuRuntimeContracts, TextureUploadLayoutAndOwnershipTransferContractsAreExp
 
 TEST(GpuRuntimeContracts, RuntimeTextureUploadSupportsPaddedRowsAndConsumedTicketIsNotLeak) {
     MockDevice device;
-    device.SetDeviceLimits(duct::rhi::RHIDeviceLimits{
+    device.SetDeviceLimits(duct::rhi::DeviceLimits{
         .bufferCopyOffsetAlignment = 4,
         .bufferCopyRowPitchAlignment = 16,
     });
@@ -1221,7 +1221,7 @@ TEST(GpuRuntimeContracts, RuntimeTextureUploadSupportsPaddedRowsAndConsumedTicke
 
 TEST(GpuRuntimeContracts, RuntimeTextureUploadRepacksTightSourceRowsForAlignedCopy) {
     MockDevice device;
-    device.SetDeviceLimits(duct::rhi::RHIDeviceLimits{
+    device.SetDeviceLimits(duct::rhi::DeviceLimits{
         .bufferCopyOffsetAlignment = 4,
         .bufferCopyRowPitchAlignment = 16,
     });

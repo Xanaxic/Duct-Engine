@@ -86,7 +86,7 @@ auto TransientResourcePool::Initialize(std::uint32_t maxFramesInFlight, Transien
     return Result<void>::Ok();
 }
 
-auto TransientResourcePool::SubscribeTo(render::RenderFrameLifecycle& lifecycle) -> Result<void> {
+auto TransientResourcePool::SubscribeTo(render::FrameLifecycle& lifecycle) -> Result<void> {
     if (subscribedLifecycle_ != nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "TransientResourcePool: already subscribed to a lifecycle",
@@ -100,7 +100,7 @@ auto TransientResourcePool::SubscribeTo(render::RenderFrameLifecycle& lifecycle)
     return Result<void>::Ok();
 }
 
-auto TransientResourcePool::UnsubscribeFrom(render::RenderFrameLifecycle& lifecycle)
+auto TransientResourcePool::UnsubscribeFrom(render::FrameLifecycle& lifecycle)
     -> Result<void> {
     if (subscribedLifecycle_ != &lifecycle) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -115,7 +115,7 @@ auto TransientResourcePool::UnsubscribeFrom(render::RenderFrameLifecycle& lifecy
     return Result<void>::Ok();
 }
 
-auto TransientResourcePool::ValidateSlot(render::RenderFrameSlot slot) const noexcept -> bool {
+auto TransientResourcePool::ValidateSlot(render::FrameSlot slot) const noexcept -> bool {
     return slot.value < slots_.size();
 }
 
@@ -124,7 +124,7 @@ auto TransientResourcePool::IsActiveState(TransientSlotState state) noexcept -> 
            state == TransientSlotState::SubmittedPending;
 }
 
-auto TransientResourcePool::FindEntry(render::RenderFrameSlot slot, const TransientPlanKey& key)
+auto TransientResourcePool::FindEntry(render::FrameSlot slot, const TransientPlanKey& key)
     -> TransientSlotEntry* {
     if (!ValidateSlot(slot)) {
         return nullptr;
@@ -137,7 +137,7 @@ auto TransientResourcePool::FindEntry(render::RenderFrameSlot slot, const Transi
     return nullptr;
 }
 
-auto TransientResourcePool::FindEntry(render::RenderFrameSlot slot,
+auto TransientResourcePool::FindEntry(render::FrameSlot slot,
                                       const TransientPlanKey& key) const
     -> const TransientSlotEntry* {
     if (!ValidateSlot(slot)) {
@@ -151,7 +151,7 @@ auto TransientResourcePool::FindEntry(render::RenderFrameSlot slot,
     return nullptr;
 }
 
-auto TransientResourcePool::Lookup(render::RenderFrameSlot slot, const TransientPlanKey& key) const
+auto TransientResourcePool::Lookup(render::FrameSlot slot, const TransientPlanKey& key) const
     -> Result<const TransientSlotEntry*> {
     if (!ValidateSlot(slot)) {
         return Result<const TransientSlotEntry*>::Err(
@@ -182,7 +182,7 @@ auto TransientResourcePool::Lookup(render::RenderFrameSlot slot, const Transient
     return Result<const TransientSlotEntry*>::Ok(entry);
 }
 
-auto TransientResourcePool::SlotHoldsIncompatibleKey(render::RenderFrameSlot slot,
+auto TransientResourcePool::SlotHoldsIncompatibleKey(render::FrameSlot slot,
                                                      const TransientPlanKey& key) const -> bool {
     if (!ValidateSlot(slot)) {
         return false;
@@ -205,8 +205,8 @@ auto TransientResourcePool::SlotHoldsIncompatibleKey(render::RenderFrameSlot slo
     return hasRetiredEntry;
 }
 
-auto TransientResourcePool::Store(render::RenderFrameSlot slot, TransientPlanKey key,
-                                  rhi::RhiBackingBlockHandle backingBlock,
+auto TransientResourcePool::Store(render::FrameSlot slot, TransientPlanKey key,
+                                  rhi::BackingBlockHandle backingBlock,
                                   std::vector<TransientPlacedResource> placedResources,
                                   std::vector<TransientLedgerRecord> ledgerRecords)
     -> Result<void> {
@@ -241,7 +241,7 @@ auto TransientResourcePool::Store(render::RenderFrameSlot slot, TransientPlanKey
     return Result<void>::Ok();
 }
 
-auto TransientResourcePool::MarkReused(render::RenderFrameSlot slot, TransientPlanKey key,
+auto TransientResourcePool::MarkReused(render::FrameSlot slot, TransientPlanKey key,
                                        std::vector<TransientLedgerRecord>&& ledgerRecords,
                                        std::vector<TransientResourceFinalState> finalStates)
     -> Result<void> {
@@ -313,7 +313,7 @@ auto TransientResourcePool::ReleaseActiveLedgerRecords(TransientSlotEntry& entry
     return Result<void>::Ok();
 }
 
-auto TransientResourcePool::Submit(render::RenderFrameSlot slot, ITransientLedgerSink& sink,
+auto TransientResourcePool::Submit(render::FrameSlot slot, ITransientLedgerSink& sink,
                                    rhi::GpuRetirementToken token) -> Result<void> {
     if (!ValidateSlot(slot)) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -346,7 +346,7 @@ auto TransientResourcePool::Submit(render::RenderFrameSlot slot, ITransientLedge
     return Result<void>::Ok();
 }
 
-auto TransientResourcePool::ReleaseEntryResources(TransientSlotEntry& entry, rhi::RHIDevice& device,
+auto TransientResourcePool::ReleaseEntryResources(TransientSlotEntry& entry, rhi::Device& device,
                                                   ITransientLedgerSink& sink,
                                                   rhi::GpuRetirementToken token) -> Result<void> {
     auto releaseLedger = ReleaseActiveLedgerRecords(entry, sink, token);
@@ -374,8 +374,8 @@ auto TransientResourcePool::ReleaseEntryResources(TransientSlotEntry& entry, rhi
     return Result<void>::Ok();
 }
 
-auto TransientResourcePool::ReleaseSlotResources(render::RenderFrameSlot slot,
-                                                 rhi::RHIDevice& device, ITransientLedgerSink& sink,
+auto TransientResourcePool::ReleaseSlotResources(render::FrameSlot slot,
+                                                 rhi::Device& device, ITransientLedgerSink& sink,
                                                  rhi::GpuRetirementToken token) -> Result<void> {
     if (!ValidateSlot(slot)) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -402,7 +402,7 @@ auto TransientResourcePool::ReleaseSlotResources(render::RenderFrameSlot slot,
     return Result<void>::Ok();
 }
 
-auto TransientResourcePool::QueueSlotResourcesForRelease(render::RenderFrameSlot slot)
+auto TransientResourcePool::QueueSlotResourcesForRelease(render::FrameSlot slot)
     -> Result<void> {
     if (!ValidateSlot(slot)) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -427,7 +427,7 @@ auto TransientResourcePool::QueueSlotResourcesForRelease(render::RenderFrameSlot
 }
 
 void TransientResourcePool::QueueOwnedResourcesForRelease(
-    rhi::RhiBackingBlockHandle backingBlock, std::vector<TransientPlacedResource> placedResources,
+    rhi::BackingBlockHandle backingBlock, std::vector<TransientPlacedResource> placedResources,
     std::vector<TransientLedgerRecord> ledgerRecords) {
     queuedReleases_.push_back(TransientSlotEntry{
         .state = TransientSlotState::Poisoned,
@@ -437,7 +437,7 @@ void TransientResourcePool::QueueOwnedResourcesForRelease(
     });
 }
 
-auto TransientResourcePool::QueueAbortSlotResourcesForRelease(render::RenderFrameSlot slot,
+auto TransientResourcePool::QueueAbortSlotResourcesForRelease(render::FrameSlot slot,
                                                               ITransientLedgerSink& sink,
                                                               rhi::GpuRetirementToken token)
     -> Result<void> {
@@ -485,7 +485,7 @@ auto TransientResourcePool::QueueAbortSlotResourcesForRelease(render::RenderFram
     return Result<void>::Ok();
 }
 
-auto TransientResourcePool::ReleaseQueuedResources(rhi::RHIDevice& device,
+auto TransientResourcePool::ReleaseQueuedResources(rhi::Device& device,
                                                    ITransientLedgerSink& sink,
                                                    rhi::GpuRetirementToken token) -> Result<void> {
     while (!queuedReleases_.empty()) {
@@ -498,7 +498,7 @@ auto TransientResourcePool::ReleaseQueuedResources(rhi::RHIDevice& device,
     return Result<void>::Ok();
 }
 
-auto TransientResourcePool::AbortSlotResources(render::RenderFrameSlot slot, rhi::RHIDevice& device,
+auto TransientResourcePool::AbortSlotResources(render::FrameSlot slot, rhi::Device& device,
                                                ITransientLedgerSink& sink,
                                                rhi::GpuRetirementToken token) -> Result<void> {
     if (!ValidateSlot(slot)) {
@@ -543,7 +543,7 @@ auto TransientResourcePool::AbortSlotResources(render::RenderFrameSlot slot, rhi
     return Result<void>::Ok();
 }
 
-void TransientResourcePool::Destroy(rhi::RHIDevice& device, ITransientLedgerSink& sink,
+void TransientResourcePool::Destroy(rhi::Device& device, ITransientLedgerSink& sink,
                                     rhi::GpuRetirementToken alreadyCompletedToken) noexcept {
     if (destroying_) {
         return;
@@ -576,7 +576,7 @@ void TransientResourcePool::Destroy(rhi::RHIDevice& device, ITransientLedgerSink
     destroying_ = false;
 }
 
-auto TransientResourcePool::SlotState(render::RenderFrameSlot slot) const
+auto TransientResourcePool::SlotState(render::FrameSlot slot) const
     -> Result<std::pair<bool, bool>> {
     if (!ValidateSlot(slot)) {
         return Result<std::pair<bool, bool>>::Err(ErrorCode::InvalidData,
@@ -593,8 +593,8 @@ auto TransientResourcePool::SlotState(render::RenderFrameSlot slot) const
     return Result<std::pair<bool, bool>>::Ok({anyActive, anyAllocated});
 }
 
-void TransientResourcePool::OnFrameSlotRetired(render::RenderFrameSlot slot,
-                                               render::RenderFrameSerial serial) {
+void TransientResourcePool::OnFrameSlotRetired(render::FrameSlot slot,
+                                               render::FrameSerial serial) {
     if (!ValidateSlot(slot)) {
         return;
     }
@@ -613,8 +613,8 @@ void TransientResourcePool::OnFrameSlotRetired(render::RenderFrameSlot slot,
     }
 }
 
-void TransientResourcePool::OnFrameSlotCanceled(render::RenderFrameSlot slot,
-                                                render::RenderFrameSerial serial) {
+void TransientResourcePool::OnFrameSlotCanceled(render::FrameSlot slot,
+                                                render::FrameSerial serial) {
     if (!ValidateSlot(slot)) {
         return;
     }

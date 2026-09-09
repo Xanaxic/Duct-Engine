@@ -49,7 +49,7 @@ struct RgbaColor {
     auto operator==(const RgbaColor&) const noexcept -> bool = default;
 };
 
-enum class StartupTextAlignment : std::uint8_t {
+enum class TextAlignment : std::uint8_t {
     Leading,
     Trailing,
 };
@@ -57,27 +57,27 @@ enum class StartupTextAlignment : std::uint8_t {
 struct DipTypography {
     float fontSize = 0.0F;
     float minimumFontSize = 0.0F;
-    StartupTextAlignment alignment = StartupTextAlignment::Leading;
+    TextAlignment alignment = TextAlignment::Leading;
 
     auto operator==(const DipTypography&) const noexcept -> bool = default;
 };
 
-struct StartupImageVariant {
+struct ImageVariant {
     std::uint16_t scalePercent = 0;
     std::filesystem::path physicalPath;
     PixelSize expectedPixels{};
 
-    auto operator==(const StartupImageVariant&) const -> bool = default;
+    auto operator==(const ImageVariant&) const -> bool = default;
 };
 
-struct StartupSplashAssets {
+struct SplashAssets {
     // S1 requires 100%, 200%, and 400%. Additional strictly ordered density tiers remain valid.
-    std::vector<StartupImageVariant> backgrounds;
+    std::vector<ImageVariant> backgrounds;
 
-    auto operator==(const StartupSplashAssets&) const -> bool = default;
+    auto operator==(const SplashAssets&) const -> bool = default;
 };
 
-struct StartupSplashLayout {
+struct SplashLayout {
     DipSize preferredClientSize{};
     DipRect brand{};
     DipRect action{};
@@ -86,10 +86,10 @@ struct StartupSplashLayout {
     DipRect version{};
     DipRect progress{};
 
-    auto operator==(const StartupSplashLayout&) const noexcept -> bool = default;
+    auto operator==(const SplashLayout&) const noexcept -> bool = default;
 };
 
-struct StartupSplashStyle {
+struct SplashStyle {
     std::filesystem::path monoFont;
     std::filesystem::path subjectFont;
     RgbaColor textPrimary{};
@@ -102,24 +102,24 @@ struct StartupSplashStyle {
     DipTypography statusTypography{};
     DipTypography versionTypography{};
 
-    auto operator==(const StartupSplashStyle&) const -> bool = default;
+    auto operator==(const SplashStyle&) const -> bool = default;
 };
 
-enum class StartupWindowPlacement : std::uint8_t {
+enum class SplashPlacement : std::uint8_t {
     CursorMonitorWithPrimaryFallback,
 };
 
-struct StartupSplashSpec {
-    StartupSplashAssets assets;
-    StartupSplashLayout layout;
-    StartupSplashStyle style;
-    StartupWindowPlacement placement = StartupWindowPlacement::CursorMonitorWithPrimaryFallback;
+struct SplashSpec {
+    SplashAssets assets;
+    SplashLayout layout;
+    SplashStyle style;
+    SplashPlacement placement = SplashPlacement::CursorMonitorWithPrimaryFallback;
     std::chrono::milliseconds revealDelay{0};
 
-    auto operator==(const StartupSplashSpec&) const -> bool = default;
+    auto operator==(const SplashSpec&) const -> bool = default;
 };
 
-struct StartupSplashSnapshot {
+struct SplashSnapshot {
     // Sequence 0 is reserved for the product bootstrap snapshot. Transaction snapshots start at 1.
     std::uint64_t sequence = 0;
     std::string brand;
@@ -132,7 +132,7 @@ struct StartupSplashSnapshot {
     std::uint64_t progressDenominator = 0;
     bool activityWithinCurrentGate = false;
 
-    auto operator==(const StartupSplashSnapshot&) const -> bool = default;
+    auto operator==(const SplashSnapshot&) const -> bool = default;
 };
 
 struct StartupWindowAvailable {};
@@ -154,7 +154,7 @@ class IStartupWindowEventSink {
 class StartupWindow final {
   public:
     [[nodiscard]] static auto QueryCapability() -> StartupWindowCapability;
-    [[nodiscard]] static auto Create(StartupSplashSpec spec, StartupSplashSnapshot snapshot,
+    [[nodiscard]] static auto Create(SplashSpec spec, SplashSnapshot snapshot,
                                      std::shared_ptr<IStartupWindowEventSink> eventSink = nullptr)
         -> Result<StartupWindow>;
 
@@ -165,7 +165,7 @@ class StartupWindow final {
     StartupWindow(const StartupWindow&) = delete;
     auto operator=(const StartupWindow&) -> StartupWindow& = delete;
 
-    [[nodiscard]] auto Update(StartupSplashSnapshot snapshot) -> Result<void>;
+    [[nodiscard]] auto Update(SplashSnapshot snapshot) -> Result<void>;
     [[nodiscard]] auto Close() -> Result<void>;
 
   private:

@@ -166,8 +166,8 @@ struct InspectorModel {
 };
 
 struct InspectorFonts {
-    ui_theme::UiFontBinding body{};
-    ui_theme::UiFontBinding panelTitle{};
+    ui_theme::FontBinding body{};
+    ui_theme::FontBinding panelTitle{};
 };
 
 struct InspectorStyle {

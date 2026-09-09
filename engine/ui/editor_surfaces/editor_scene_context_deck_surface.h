@@ -194,10 +194,10 @@ struct SceneContextDeckModel {
 };
 
 struct SceneContextDeckFonts {
-    ui_theme::UiFontBinding panelTitle{};
-    ui_theme::UiFontBinding sectionTitle{};
-    ui_theme::UiFontBinding body{};
-    ui_theme::UiFontBinding annotation{};
+    ui_theme::FontBinding panelTitle{};
+    ui_theme::FontBinding sectionTitle{};
+    ui_theme::FontBinding body{};
+    ui_theme::FontBinding annotation{};
 };
 
 struct SceneContextDeckStyle {
@@ -231,7 +231,7 @@ struct SceneContextDeckDesc {
     SceneContextDeckFonts fonts{};
     SceneContextDeckStyle style{};
     dgui::InputState input{};
-    ui_runtime::UiLayoutScale uiScale;
+    ui_runtime::LayoutScale uiScale;
     // Deck chrome covers the collapse control, section expansion, and deck scrolling. These are
     // view state owned by the product session and stay operable even when the projected tool
     // backend does not yet own the deck's content controls. interactionEnabled only gates

@@ -27,7 +27,7 @@ auto ProjectAssets::PrepareMeshPlacement(const AssetDragPayload& payload,
             PlacementError("Asset drop belongs to an unavailable or different project session"));
     const std::atomic_bool cancelled = false;
     DUCT_TRY_ASSIGN(auto catalog,
-                    QueryProjectAssets({project_->projectRoot, project_->contentRoot}, cancelled));
+                    QueryAssets({project_->projectRoot, project_->contentRoot}, cancelled));
     const auto record = std::ranges::find_if(
         catalog.assets, [&](const auto& value) { return value.assetId == payload.assetId; });
     if (record == catalog.assets.end() || record->identity != AssetIdentityState::Valid ||
@@ -105,9 +105,9 @@ auto ProjectAssets::PrepareMeshPlacement(const AssetDragPayload& payload,
     DUCT_TRY_ASSIGN(auto materialResource, resources.Get(materialHandle));
     DUCT_TRY(resource::ValidateMaterial(materialResource.get()));
     const auto& value = materialResource.get();
-    const std::array maps{value.GetAlbedoMap().assetId, value.GetNormalMap().assetId,
+    const std::array maps{value.GetBaseColorMap().assetId, value.GetNormalMap().assetId,
                           value.GetMetallicRoughnessMap().assetId, value.GetEmissiveMap().assetId};
-    const std::array usages{resource::ManifestDependencyUsage::Albedo,
+    const std::array usages{resource::ManifestDependencyUsage::BaseColor,
                             resource::ManifestDependencyUsage::Normal,
                             resource::ManifestDependencyUsage::MetallicRoughness,
                             resource::ManifestDependencyUsage::Emissive};

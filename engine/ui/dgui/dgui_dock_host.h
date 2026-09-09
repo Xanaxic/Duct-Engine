@@ -45,7 +45,7 @@ struct DockHostDesc {
     std::string_view stableId;
     Vec2 size;
     DockTopologySnapshot topology;
-    std::optional<ui_theme::UiFontBinding> tabFont{};
+    std::optional<ui_theme::FontBinding> tabFont{};
     DockHostCapability capabilities = DockHostCapability::None;
     std::optional<DockSplitResizePolicy> splitResize{};
     std::uint64_t topologyRevision = 1;

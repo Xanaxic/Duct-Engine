@@ -12,7 +12,7 @@ namespace {
 
 struct LaunchArgs {
     const char* configPath = "config/engine.toml";
-    duct::native_chrome_lab::NativeChromeLabOptions options{};
+    duct::native_chrome_lab::Options options{};
     bool valid = true;
 };
 
@@ -30,9 +30,9 @@ auto ParseArgs(int argc, char** argv) -> LaunchArgs {
         } else if (current == "--mode" && i + 1 < argc) {
             const std::string mode = argv[++i];
             if (mode == "native") {
-                args.options.mode = duct::native_chrome_lab::NativeChromeLabMode::Native;
+                args.options.mode = duct::native_chrome_lab::ChromeMode::Native;
             } else if (mode == "custom") {
-                args.options.mode = duct::native_chrome_lab::NativeChromeLabMode::Custom;
+                args.options.mode = duct::native_chrome_lab::ChromeMode::Custom;
             } else {
                 args.valid = false;
             }
@@ -62,7 +62,7 @@ int main(int argc, char** argv) {
     desc.windowChromeMode = duct::native_chrome_lab::ToWindowChromeMode(args.options.mode);
     desc.renderPathFactory = [options = args.options](duct::app::RenderPathCreateContext context)
         -> duct::Result<duct::app::RenderPathRuntimeContract> {
-        auto path = duct::native_chrome_lab::NativeChromeLabRenderPath::Create(
+        auto path = duct::native_chrome_lab::RenderPath::Create(
             context.engine, std::string(context.shaderDirectory), options);
         if (path.IsErr()) {
             return duct::Result<duct::app::RenderPathRuntimeContract>::Err(

@@ -153,7 +153,7 @@ TEST(AssetManifestJson, RoundtripWithDeps) {
     tex.typeName =
         std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     tex.path = "model_0.ducttex";
-    tex.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
+    tex.kind = duct::resource::ManifestAssetKind::BaseColorTexture;
     tex.slot = 0;
     manifest.assets.push_back(std::move(tex));
 
@@ -170,7 +170,7 @@ TEST(AssetManifestJson, RoundtripWithDeps) {
     ManifestDependency dep;
     dep.fromAssetId = matId;
     dep.toAssetId = texId;
-    dep.usage = duct::resource::ManifestDependencyUsage::Albedo;
+    dep.usage = duct::resource::ManifestDependencyUsage::BaseColor;
     manifest.dependencies.push_back(dep);
 
     auto writeResult = duct::asset_manifest_io::WriteManifestToJson(manifest);
@@ -185,7 +185,7 @@ TEST(AssetManifestJson, RoundtripWithDeps) {
     EXPECT_TRUE(parsed.dependencies.size() == 1);
     EXPECT_TRUE(parsed.dependencies[0].fromAssetId == matId);
     EXPECT_TRUE(parsed.dependencies[0].toAssetId == texId);
-    EXPECT_TRUE(parsed.dependencies[0].usage == duct::resource::ManifestDependencyUsage::Albedo);
+    EXPECT_TRUE(parsed.dependencies[0].usage == duct::resource::ManifestDependencyUsage::BaseColor);
 }
 
 TEST(AssetManifestJson, RoundtripTextureRoleKindsAndUsages) {
@@ -223,8 +223,8 @@ TEST(AssetManifestJson, RoundtripTextureRoleKindsAndUsages) {
         AssetId assetId{};
     };
     const std::array roles{
-        RoleCase{duct::resource::ManifestAssetKind::AlbedoTexture,
-                 duct::resource::ManifestDependencyUsage::Albedo, "model_0_albedo.ducttex",
+        RoleCase{duct::resource::ManifestAssetKind::BaseColorTexture,
+                 duct::resource::ManifestDependencyUsage::BaseColor, "model_0_albedo.ducttex",
                  MakeTestAssetId(0x200, 2)},
         RoleCase{duct::resource::ManifestAssetKind::NormalTexture,
                  duct::resource::ManifestDependencyUsage::Normal, "model_0_normal.ducttex",

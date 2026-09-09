@@ -20,35 +20,35 @@ class GpuRuntime;
 } // namespace duct::gpu_runtime
 
 namespace duct::rhi {
-class RHIDevice;
+class Device;
 } // namespace duct::rhi
 
 namespace duct::render_pipeline_forward {
 
-enum class ForwardViewportOutput : std::uint8_t;
+enum class ViewportOutput : std::uint8_t;
 
 inline constexpr rhi::Format kForwardSceneColorFormat = rhi::Format::R16G16B16A16_SFloat;
 inline constexpr rhi::Format kForwardViewportColorFormat = rhi::Format::R8G8B8A8_UNorm;
 
-struct ForwardFrameTargetManagerConfig {
-    rhi::RHIDevice* device = nullptr;
+struct ForwardFrameTargetsConfig {
+    rhi::Device* device = nullptr;
     gpu_runtime::GpuRuntime* gpuRuntime = nullptr;
-    ForwardViewportOutput output{};
+    ViewportOutput output{};
     rhi::Format sceneColorFormat = kForwardSceneColorFormat;
     rhi::Format sceneDepthFormat = rhi::Format::Undefined;
     rhi::Format viewportColorFormat = kForwardViewportColorFormat;
     rhi::ClearColor sceneColorClearValue{};
 };
 
-class ForwardFrameTargetManager final {
+class ForwardFrameTargets final {
   public:
-    ForwardFrameTargetManager() = default;
-    ForwardFrameTargetManager(const ForwardFrameTargetManager&) = delete;
-    auto operator=(const ForwardFrameTargetManager&) -> ForwardFrameTargetManager& = delete;
-    ForwardFrameTargetManager(ForwardFrameTargetManager&&) = delete;
-    auto operator=(ForwardFrameTargetManager&&) -> ForwardFrameTargetManager& = delete;
+    ForwardFrameTargets() = default;
+    ForwardFrameTargets(const ForwardFrameTargets&) = delete;
+    auto operator=(const ForwardFrameTargets&) -> ForwardFrameTargets& = delete;
+    ForwardFrameTargets(ForwardFrameTargets&&) = delete;
+    auto operator=(ForwardFrameTargets&&) -> ForwardFrameTargets& = delete;
 
-    [[nodiscard]] auto Configure(const ForwardFrameTargetManagerConfig& config) -> Result<void>;
+    [[nodiscard]] auto Configure(const ForwardFrameTargetsConfig& config) -> Result<void>;
 
     [[nodiscard]] auto UpdateRenderTargets(std::uint32_t offscreenWidth,
                                            std::uint32_t offscreenHeight,
@@ -61,14 +61,14 @@ class ForwardFrameTargetManager final {
 
     [[nodiscard]] auto EnsurePersistentTargets() -> Result<void>;
     [[nodiscard]] auto DeclareSceneTargets(frame_graph::Builder& builder,
-                                           render::RenderGraphBindingIdentity identity)
+                                           render::GraphBindingIdentity identity)
         -> Result<void>;
     [[nodiscard]] auto
     ImportDisplayOutput(frame_graph::Builder& builder,
-                        render::RenderGraphBindingIdentity identity,
+                        render::GraphBindingIdentity identity,
                         rhi::FrameResourceContext frameResource,
                         const rhi::AcquiredPresentationTarget* presentationTarget)
-        -> Result<render::RenderColorGraphBinding>;
+        -> Result<render::ColorGraphBinding>;
 
     void NotePendingDisplayContent() noexcept;
     void EndFrame(bool submitted) noexcept;
@@ -86,31 +86,31 @@ class ForwardFrameTargetManager final {
     [[nodiscard]] auto DisplayOutputFormat() const noexcept -> rhi::Format;
 
     [[nodiscard]] auto PersistentOutput() const noexcept
-        -> std::optional<render::RenderOutputTexture>;
+        -> std::optional<render::OutputTexture>;
     [[nodiscard]] auto HasCommittedContent() const noexcept -> bool;
     [[nodiscard]] auto HasPendingContent() const noexcept -> bool;
 
     [[nodiscard]] auto PublishedSceneColor() const noexcept
-        -> std::optional<render::RenderColorGraphBinding>;
+        -> std::optional<render::ColorGraphBinding>;
     [[nodiscard]] auto PublishedSceneDepth() const noexcept
-        -> std::optional<render::RenderDepthGraphBinding>;
+        -> std::optional<render::DepthGraphBinding>;
     [[nodiscard]] auto PublishedDisplayColor() const noexcept
-        -> std::optional<render::RenderColorGraphBinding>;
+        -> std::optional<render::ColorGraphBinding>;
 
   private:
     [[nodiscard]] auto EnsureViewportColor() -> Result<void>;
     void DestroyViewportColor() noexcept;
 
-    rhi::RHIDevice* device_ = nullptr;
+    rhi::Device* device_ = nullptr;
     gpu_runtime::GpuRuntime* gpuRuntime_ = nullptr;
-    ForwardViewportOutput output_{};
+    ViewportOutput output_{};
 
     rhi::TextureHandle viewportColor_;
     std::uint64_t viewportColorGeneration_ = 0;
 
-    std::optional<render::RenderColorGraphBinding> publishedSceneColor_;
-    std::optional<render::RenderDepthGraphBinding> publishedSceneDepth_;
-    std::optional<render::RenderColorGraphBinding> publishedDisplayColor_;
+    std::optional<render::ColorGraphBinding> publishedSceneColor_;
+    std::optional<render::DepthGraphBinding> publishedSceneDepth_;
+    std::optional<render::ColorGraphBinding> publishedDisplayColor_;
 
     std::uint32_t offscreenWidth_ = 0;
     std::uint32_t offscreenHeight_ = 0;

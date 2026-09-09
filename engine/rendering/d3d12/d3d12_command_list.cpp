@@ -819,7 +819,7 @@ auto D3D12Device::Impl::D3D12CommandList::TransitionResources(
             const auto& a = barrier.aliasing;
             ID3D12Resource* resourceBefore = nullptr;
             if (a.before.IsValid()) {
-                if (a.before.kind == RhiAliasedResourceKind::Texture) {
+                if (a.before.kind == AliasedResourceKind::Texture) {
                     auto beforeResult = owner_.registries_.textures.Lookup(
                         a.before.texture, "TransitionResources aliasing before texture");
                     if (beforeResult.IsErr()) {
@@ -827,7 +827,7 @@ auto D3D12Device::Impl::D3D12CommandList::TransitionResources(
                                                     "TransitionResources");
                     }
                     resourceBefore = beforeResult.Unwrap().get().resource.Get();
-                } else if (a.before.kind == RhiAliasedResourceKind::Buffer) {
+                } else if (a.before.kind == AliasedResourceKind::Buffer) {
                     auto beforeResult = owner_.registries_.buffers.Lookup(
                         a.before.buffer, "TransitionResources aliasing before buffer");
                     if (beforeResult.IsErr()) {
@@ -839,7 +839,7 @@ auto D3D12Device::Impl::D3D12CommandList::TransitionResources(
             }
 
             ID3D12Resource* resourceAfter = nullptr;
-            if (a.after.kind == RhiAliasedResourceKind::Texture) {
+            if (a.after.kind == AliasedResourceKind::Texture) {
                 auto afterResult = owner_.registries_.textures.Lookup(
                     a.after.texture, "TransitionResources aliasing after texture");
                 if (afterResult.IsErr()) {
@@ -847,7 +847,7 @@ auto D3D12Device::Impl::D3D12CommandList::TransitionResources(
                                                 "TransitionResources");
                 }
                 resourceAfter = afterResult.Unwrap().get().resource.Get();
-            } else if (a.after.kind == RhiAliasedResourceKind::Buffer) {
+            } else if (a.after.kind == AliasedResourceKind::Buffer) {
                 auto afterResult = owner_.registries_.buffers.Lookup(
                     a.after.buffer, "TransitionResources aliasing after buffer");
                 if (afterResult.IsErr()) {

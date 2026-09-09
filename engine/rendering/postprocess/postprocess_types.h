@@ -8,7 +8,7 @@
 
 namespace duct::postprocess {
 
-struct PostProcessImage {
+struct Image {
     rhi::TextureHandle texture{};
     frame_graph::ResourceHandle resource = frame_graph::kInvalidResourceHandle;
     std::uint32_t width = 0;

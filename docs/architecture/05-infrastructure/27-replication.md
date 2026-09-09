@@ -67,49 +67,49 @@ higher-level L12 sibling that consumes networking primitives plus scene/ECS stat
 
 ```cpp
 namespace duct::replication {
-class ReplicationComponentSet {
+class ComponentSet {
 public:
     template <typename T>
-    auto RegisterReplicatedComponent() -> Result<void>;
+    auto RegisterComponent() -> Result<void>;
 };
 
-auto BuildReplicationSchema(const core::TypeRegistry& typeRegistry,
-                            const ReplicationComponentSet& componentSet)
-    -> Result<ReplicationSchema>;
+auto BuildSchema(const core::TypeRegistry& typeRegistry,
+                            const ComponentSet& componentSet)
+    -> Result<Schema>;
 
 auto EncodeAnnounce(std::span<const AnnounceEntry> entries) -> Result<std::vector<std::byte>>;
 auto ApplyAnnounce(std::span<const std::byte> bytes,
                    scene::SceneWorld& clientSceneWorld,
-                   ReplicationIdMap& idMap) -> Result<void>;
+                   IdMap& idMap) -> Result<void>;
 
 auto CaptureSnapshot(const ecs::World& world,
-                     const ReplicationSchema& schema,
-                     const ReplicationComponentSet& componentSet,
-                     const ReplicationIdMap& idMap,
+                     const Schema& schema,
+                     const ComponentSet& componentSet,
+                     const IdMap& idMap,
                      networking::NetworkTick tick) -> Result<SnapshotPayload>;
 
 auto EncodeSnapshot(const SnapshotPayload& payload) -> Result<std::vector<std::byte>>;
 auto ApplySnapshot(std::span<const std::byte> bytes,
                    ecs::World& world,
-                   const ReplicationSchema& schema,
-                   const ReplicationComponentSet& componentSet,
-                   const ReplicationIdMap& idMap) -> Result<void>;
+                   const Schema& schema,
+                   const ComponentSet& componentSet,
+                   const IdMap& idMap) -> Result<void>;
 
-class ReplicationCaptureSystem final : public ecs::System {
+class CaptureSystem final : public ecs::System {
 public:
-    ReplicationCaptureSystem(ecs::World& world,
-                             const ReplicationSchema& schema,
-                             const ReplicationComponentSet& componentSet,
-                             const ReplicationIdMap& idMap,
+    CaptureSystem(ecs::World& world,
+                             const Schema& schema,
+                             const ComponentSet& componentSet,
+                             const IdMap& idMap,
                              networking::LoopbackTransport& transport);
 };
 
-class ReplicationApplySystem final : public ecs::System {
+class ApplySystem final : public ecs::System {
 public:
-    ReplicationApplySystem(ecs::World& world,
-                           const ReplicationSchema& schema,
-                           const ReplicationComponentSet& componentSet,
-                           const ReplicationIdMap& idMap,
+    ApplySystem(ecs::World& world,
+                           const Schema& schema,
+                           const ComponentSet& componentSet,
+                           const IdMap& idMap,
                            networking::LoopbackTransport& transport);
 };
 }
@@ -126,7 +126,7 @@ The announce flow is:
 
 1. Host sends `(NetworkEntityId, SceneEntityId)`.
 2. Client resolves `SceneEntityId` through `SceneWorld`.
-3. Client inserts `NetworkEntityId -> EntityHandle` into `ReplicationIdMap`.
+3. Client inserts `NetworkEntityId -> EntityHandle` into `IdMap`.
 4. Later snapshots carry only `NetworkEntityId`.
 
 If the client cannot resolve the announced scene id, applying the announce returns
@@ -139,9 +139,9 @@ the e2e path.
 Capture/apply are available as pure functions for testability, but the production seam is the ECS
 system shell:
 
-- `ReplicationCaptureSystem` reads `SimulationStep` from the host `World` and uses its tick for the
+- `CaptureSystem` reads `SimulationStep` from the host `World` and uses its tick for the
   snapshot.
-- `ReplicationApplySystem` is registered into the client `SimulationDomain`; it polls transport and
+- `ApplySystem` is registered into the client `SimulationDomain`; it polls transport and
   applies snapshots, but it does not read `SimulationStep` because apply v0 does not consume tick,
   dt, or interpolation state.
 - Tests instantiate one `SimulationDomain` per peer and call `Step(fixedDt, tick)` instead of
@@ -151,7 +151,7 @@ Transport, schema, component set, and id map are constructor-borrowed members of
 They are not ECS resources. `DeclareAccess()` describes ECS state only, while
 `requiresSyncPoint/mainThreadOnly` mark the external transport side effect boundary.
 
-`ReplicationApplySystem::OnUpdate()` consumes at most one transport packet per simulation step in
+`ApplySystem::OnUpdate()` consumes at most one transport packet per simulation step in
 the N2 pilot. This keeps the loopback/full-snapshot contract deterministic while the protocol has no
 receiver-side dispatcher. Future announce/spawn/delta work must define an explicit drain policy
 (single packet, bounded drain, or channel/packet-kind dispatch) before changing this behavior.

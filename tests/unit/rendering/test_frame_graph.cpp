@@ -13,7 +13,7 @@
 
 namespace {
 
-class MockCommandList final : public duct::rhi::RHICommandList {
+class MockCommandList final : public duct::rhi::CommandList {
   public:
     struct Event {
         std::string name;

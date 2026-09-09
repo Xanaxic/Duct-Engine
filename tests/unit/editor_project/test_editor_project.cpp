@@ -24,9 +24,9 @@ using duct::config::LoadProject;
 using duct::config::Project;
 using duct::core::ProjectId;
 using duct::editor_project::CreateProjectFromTemplate;
-using duct::editor_project::CreateProjectTargetPolicy;
-using duct::editor_project::CreateProjectTemplateDesc;
-using duct::editor_project::detail::CreateProjectTemplatePhase;
+using duct::editor_project::TargetPolicy;
+using duct::editor_project::ProjectCreateDesc;
+using duct::editor_project::detail::CreationPhase;
 
 [[nodiscard]] auto ReadBinaryFile(const std::filesystem::path& path) -> std::vector<std::byte> {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
@@ -47,7 +47,7 @@ using duct::editor_project::detail::CreateProjectTemplatePhase;
 
 TEST(EditorProjectTemplate, CreateGeneratesValidProject) {
     auto temp = duct::tests::TempDir::Create("editor_project_create").Unwrap();
-    CreateProjectTemplateDesc desc{
+    ProjectCreateDesc desc{
         .projectName = "MyProject",
         .targetParentDir = temp.Path(),
     };
@@ -62,7 +62,7 @@ TEST(EditorProjectTemplate, CreateGeneratesValidProject) {
 
 TEST(EditorProjectTemplate, CreateProducesAllExpectedFiles) {
     auto temp = duct::tests::TempDir::Create("editor_project_files").Unwrap();
-    CreateProjectTemplateDesc desc{
+    ProjectCreateDesc desc{
         .projectName = "FileProject",
         .targetParentDir = temp.Path(),
     };
@@ -81,7 +81,7 @@ TEST(EditorProjectTemplate, CreateProducesAllExpectedFiles) {
 
 TEST(EditorProjectTemplate, CreateRoundTripsThroughLoadProject) {
     auto temp = duct::tests::TempDir::Create("editor_project_roundtrip").Unwrap();
-    CreateProjectTemplateDesc desc{
+    ProjectCreateDesc desc{
         .projectName = "RoundTrip",
         .targetParentDir = temp.Path(),
     };
@@ -102,7 +102,7 @@ TEST(EditorProjectTemplate, CreateRoundTripsThroughLoadProject) {
 
 TEST(EditorProjectTemplate, DefaultSceneRoundTripsAsZeroEntities) {
     auto temp = duct::tests::TempDir::Create("editor_project_empty_scene").Unwrap();
-    CreateProjectTemplateDesc desc{
+    ProjectCreateDesc desc{
         .projectName = "EmptyScene",
         .targetParentDir = temp.Path(),
     };
@@ -114,13 +114,13 @@ TEST(EditorProjectTemplate, DefaultSceneRoundTripsAsZeroEntities) {
     duct::core::TypeRegistry typeRegistry;
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld(world);
-    duct::scene::SceneSerializer serializer(typeRegistry);
+    duct::scene::Serializer serializer(typeRegistry);
     auto sceneBytes = ReadBinaryFile(scenePath);
     auto loadResult = serializer.Load(sceneWorld, sceneBytes);
 
     ASSERT_TRUE(loadResult.IsOk()) << loadResult.GetError().Message();
     EXPECT_EQ(world.GetEntityCount(), 0u);
-    EXPECT_EQ(sceneWorld.GetSceneEntityCount(), 0u);
+    EXPECT_EQ(sceneWorld.EntityCount(), 0u);
 
     // The template blob must carry the current format version.
     ASSERT_GE(sceneBytes.size(), 8u);
@@ -178,7 +178,7 @@ TEST(EditorProjectTemplate, UnicodeProjectNameUsesNativePathCodecForRootAndManif
     auto nativeManifestName = duct::io::PathFromUtf8(projectName + ".ductproj");
     ASSERT_TRUE(nativeManifestName.IsOk()) << nativeManifestName.GetError().Message();
 
-    auto created = CreateProjectFromTemplate(CreateProjectTemplateDesc{
+    auto created = CreateProjectFromTemplate(ProjectCreateDesc{
         .projectName = projectName,
         .targetParentDir = temp.Path(),
     });
@@ -190,7 +190,7 @@ TEST(EditorProjectTemplate, UnicodeProjectNameUsesNativePathCodecForRootAndManif
 
 TEST(EditorProjectTemplate, EmptyProjectNameReturnsErr) {
     auto temp = duct::tests::TempDir::Create("editor_project_empty_name").Unwrap();
-    CreateProjectTemplateDesc desc{
+    ProjectCreateDesc desc{
         .projectName = "",
         .targetParentDir = temp.Path(),
     };
@@ -202,7 +202,7 @@ TEST(EditorProjectTemplate, EmptyProjectNameReturnsErr) {
 
 TEST(EditorProjectTemplate, PathUnsafeProjectNameReturnsErr) {
     auto temp = duct::tests::TempDir::Create("editor_project_unsafe_name").Unwrap();
-    CreateProjectTemplateDesc desc{
+    ProjectCreateDesc desc{
         .projectName = "Bad/Name",
         .targetParentDir = temp.Path(),
     };
@@ -214,7 +214,7 @@ TEST(EditorProjectTemplate, PathUnsafeProjectNameReturnsErr) {
 
 TEST(EditorProjectTemplate, ReservedProjectNameReturnsErr) {
     auto temp = duct::tests::TempDir::Create("editor_project_reserved_name").Unwrap();
-    CreateProjectTemplateDesc desc{
+    ProjectCreateDesc desc{
         .projectName = "CON",
         .targetParentDir = temp.Path(),
     };
@@ -225,7 +225,7 @@ TEST(EditorProjectTemplate, ReservedProjectNameReturnsErr) {
 }
 
 TEST(EditorProjectTemplate, EmptyParentDirReturnsErr) {
-    CreateProjectTemplateDesc desc{
+    ProjectCreateDesc desc{
         .projectName = "Test",
         .targetParentDir = "",
     };
@@ -244,7 +244,7 @@ TEST(EditorProjectTemplate, ExistingNonEmptyDirReturnsErr) {
     f << "stale";
     f.close();
 
-    CreateProjectTemplateDesc desc{
+    ProjectCreateDesc desc{
         .projectName = "ExistingProject",
         .targetParentDir = temp.Path(),
     };
@@ -268,7 +268,7 @@ TEST(EditorProjectTemplate, ExistingNonEmptyDirReturnsErr) {
 TEST(EditorProjectTemplate, MissingParentReturnsErrWithoutCreatingDirectories) {
     auto temp = duct::tests::TempDir::Create("editor_project_missing_parent").Unwrap();
     const auto missingParent = temp.Path() / "missing";
-    CreateProjectTemplateDesc desc{
+    ProjectCreateDesc desc{
         .projectName = "Test",
         .targetParentDir = missingParent,
     };
@@ -284,10 +284,10 @@ TEST(EditorProjectTemplate, StrictPolicyRejectsExistingEmptyTargetWithoutWriting
     auto temp = duct::tests::TempDir::Create("editor_project_strict_existing_empty").Unwrap();
     const auto projectDir = temp.Path() / "ExistingEmpty";
     std::filesystem::create_directories(projectDir);
-    CreateProjectTemplateDesc desc{
+    ProjectCreateDesc desc{
         .projectName = "ExistingEmpty",
         .targetParentDir = temp.Path(),
-        .targetPolicy = CreateProjectTargetPolicy::RequireMissingTarget,
+        .targetPolicy = TargetPolicy::RequireMissingTarget,
     };
 
     auto result = CreateProjectFromTemplate(desc);
@@ -299,25 +299,25 @@ TEST(EditorProjectTemplate, StrictPolicyRejectsExistingEmptyTargetWithoutWriting
 
 TEST(EditorProjectTemplate, StrictFailuresRollbackOwnedStagingAndCanRetry) {
     constexpr std::array phases{
-        CreateProjectTemplatePhase::DirectoryTree,
-        CreateProjectTemplatePhase::SceneWrite,
-        CreateProjectTemplatePhase::EngineConfigWrite,
-        CreateProjectTemplatePhase::ManifestWrite,
-        CreateProjectTemplatePhase::Verify,
-        CreateProjectTemplatePhase::CommitRename,
+        CreationPhase::DirectoryTree,
+        CreationPhase::SceneWrite,
+        CreationPhase::EngineConfigWrite,
+        CreationPhase::ManifestWrite,
+        CreationPhase::Verify,
+        CreationPhase::CommitRename,
     };
 
     auto temp = duct::tests::TempDir::Create("editor_project_transaction_failures").Unwrap();
     for (std::size_t index = 0; index < phases.size(); ++index) {
         const auto projectName = "RetryProject" + std::to_string(index);
-        CreateProjectTemplateDesc desc{
+        ProjectCreateDesc desc{
             .projectName = projectName,
             .targetParentDir = temp.Path(),
-            .targetPolicy = CreateProjectTargetPolicy::RequireMissingTarget,
+            .targetPolicy = TargetPolicy::RequireMissingTarget,
         };
         const auto failPhase = phases[index];
-        auto failed = duct::editor_project::detail::CreateProjectFromTemplateWithFaultInjection(
-            desc, [failPhase](CreateProjectTemplatePhase phase) -> duct::Result<void> {
+        auto failed = duct::editor_project::detail::CreateFromTemplateWithFaultInjection(
+            desc, [failPhase](CreationPhase phase) -> duct::Result<void> {
                 if (phase == failPhase) {
                     return duct::Result<void>::Err(duct::ErrorCode::BackendFailure,
                                                    "injected project template failure",
@@ -339,19 +339,19 @@ TEST(EditorProjectTemplate, StrictFailuresRollbackOwnedStagingAndCanRetry) {
 
 TEST(EditorProjectTemplate, CleanupFailureIsRelatedAndLeavesOwnedStagingDiagnostic) {
     auto temp = duct::tests::TempDir::Create("editor_project_cleanup_failure").Unwrap();
-    CreateProjectTemplateDesc desc{
+    ProjectCreateDesc desc{
         .projectName = "CleanupFailure",
         .targetParentDir = temp.Path(),
-        .targetPolicy = CreateProjectTargetPolicy::RequireMissingTarget,
+        .targetPolicy = TargetPolicy::RequireMissingTarget,
     };
-    auto result = duct::editor_project::detail::CreateProjectFromTemplateWithFaultInjection(
-        desc, [](CreateProjectTemplatePhase phase) -> duct::Result<void> {
-            if (phase == CreateProjectTemplatePhase::SceneWrite) {
+    auto result = duct::editor_project::detail::CreateFromTemplateWithFaultInjection(
+        desc, [](CreationPhase phase) -> duct::Result<void> {
+            if (phase == CreationPhase::SceneWrite) {
                 return duct::Result<void>::Err(duct::ErrorCode::BackendFailure,
                                                "injected scene failure",
                                                duct::ErrorSubsystem::Editor);
             }
-            if (phase == CreateProjectTemplatePhase::Cleanup) {
+            if (phase == CreationPhase::Cleanup) {
                 return duct::Result<void>::Err(duct::ErrorCode::PermissionDenied,
                                                "injected cleanup failure",
                                                duct::ErrorSubsystem::Editor);
@@ -370,14 +370,14 @@ TEST(EditorProjectTemplate, CleanupFailureIsRelatedAndLeavesOwnedStagingDiagnost
 TEST(EditorProjectTemplate, StrictCommitRacePreservesCompetingTarget) {
     auto temp = duct::tests::TempDir::Create("editor_project_commit_race").Unwrap();
     const auto projectDir = temp.Path() / "CommitRace";
-    CreateProjectTemplateDesc desc{
+    ProjectCreateDesc desc{
         .projectName = "CommitRace",
         .targetParentDir = temp.Path(),
-        .targetPolicy = CreateProjectTargetPolicy::RequireMissingTarget,
+        .targetPolicy = TargetPolicy::RequireMissingTarget,
     };
-    auto result = duct::editor_project::detail::CreateProjectFromTemplateWithFaultInjection(
-        desc, [&projectDir](CreateProjectTemplatePhase phase) -> duct::Result<void> {
-            if (phase == CreateProjectTemplatePhase::CommitRename) {
+    auto result = duct::editor_project::detail::CreateFromTemplateWithFaultInjection(
+        desc, [&projectDir](CreationPhase phase) -> duct::Result<void> {
+            if (phase == CreationPhase::CommitRename) {
                 std::filesystem::create_directories(projectDir);
                 std::ofstream(projectDir / "competing-owner.txt") << "keep";
             }
@@ -394,7 +394,7 @@ TEST(EditorProjectTemplate, LegacyExistingEmptyTargetRemainsCompatible) {
     auto temp = duct::tests::TempDir::Create("editor_project_legacy_existing_empty").Unwrap();
     const auto projectDir = temp.Path() / "LegacyEmpty";
     std::filesystem::create_directories(projectDir);
-    CreateProjectTemplateDesc desc{
+    ProjectCreateDesc desc{
         .projectName = "LegacyEmpty",
         .targetParentDir = temp.Path(),
     };
@@ -409,13 +409,13 @@ TEST(EditorProjectTemplate, LegacyFailureKeepsCallerRootAndRemovesOwnedEntries) 
     auto temp = duct::tests::TempDir::Create("editor_project_legacy_rollback").Unwrap();
     const auto projectDir = temp.Path() / "LegacyRollback";
     std::filesystem::create_directories(projectDir);
-    CreateProjectTemplateDesc desc{
+    ProjectCreateDesc desc{
         .projectName = "LegacyRollback",
         .targetParentDir = temp.Path(),
     };
-    auto result = duct::editor_project::detail::CreateProjectFromTemplateWithFaultInjection(
-        desc, [](CreateProjectTemplatePhase phase) -> duct::Result<void> {
-            if (phase == CreateProjectTemplatePhase::ManifestWrite) {
+    auto result = duct::editor_project::detail::CreateFromTemplateWithFaultInjection(
+        desc, [](CreationPhase phase) -> duct::Result<void> {
+            if (phase == CreationPhase::ManifestWrite) {
                 return duct::Result<void>::Err(duct::ErrorCode::BackendFailure,
                                                "injected legacy manifest failure",
                                                duct::ErrorSubsystem::Editor);
@@ -432,13 +432,13 @@ TEST(EditorProjectTemplate, LegacyCleanupNeverDeletesUnrelatedCallerEntry) {
     auto temp = duct::tests::TempDir::Create("editor_project_legacy_unrelated").Unwrap();
     const auto projectDir = temp.Path() / "LegacyUnrelated";
     std::filesystem::create_directories(projectDir);
-    CreateProjectTemplateDesc desc{
+    ProjectCreateDesc desc{
         .projectName = "LegacyUnrelated",
         .targetParentDir = temp.Path(),
     };
-    auto result = duct::editor_project::detail::CreateProjectFromTemplateWithFaultInjection(
-        desc, [&projectDir](CreateProjectTemplatePhase phase) -> duct::Result<void> {
-            if (phase == CreateProjectTemplatePhase::ManifestWrite) {
+    auto result = duct::editor_project::detail::CreateFromTemplateWithFaultInjection(
+        desc, [&projectDir](CreationPhase phase) -> duct::Result<void> {
+            if (phase == CreationPhase::ManifestWrite) {
                 std::ofstream(projectDir / "caller-owned.txt") << "keep";
                 return duct::Result<void>::Err(duct::ErrorCode::BackendFailure,
                                                "injected legacy manifest failure",

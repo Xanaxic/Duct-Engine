@@ -11,28 +11,28 @@
 namespace {
 
 using duct::render::ObjectMaskBindings;
-using duct::render::RenderColorDomain;
-using duct::render::RenderColorGraphBinding;
-using duct::render::RenderDepthConvention;
-using duct::render::RenderDepthGraphBinding;
-using duct::render::RenderGraphBindingIdentity;
-using duct::render::RenderOutputTexture;
+using duct::render::ColorDomain;
+using duct::render::ColorGraphBinding;
+using duct::render::DepthConvention;
+using duct::render::DepthGraphBinding;
+using duct::render::GraphBindingIdentity;
+using duct::render::OutputTexture;
 using duct::render::RequireColorBinding;
 using duct::render::RequireDepthBinding;
 using duct::render::RequireObjectMaskBindings;
 using duct::render::ValidateGraphTextureMatchesBinding;
 
-[[nodiscard]] auto MakeIdentity() -> RenderGraphBindingIdentity {
-    return RenderGraphBindingIdentity{
-        .frameSerial = duct::render::RenderFrameSerial{.value = 7},
-        .outputId = duct::render::RenderOutputId{"editor.viewport"},
+[[nodiscard]] auto MakeIdentity() -> GraphBindingIdentity {
+    return GraphBindingIdentity{
+        .frameSerial = duct::render::FrameSerial{.value = 7},
+        .outputId = duct::render::OutputId{"editor.viewport"},
     };
 }
 
-[[nodiscard]] auto MakeSceneColor(const RenderGraphBindingIdentity& identity,
+[[nodiscard]] auto MakeSceneColor(const GraphBindingIdentity& identity,
                                   duct::frame_graph::ResourceHandle resource)
-    -> RenderColorGraphBinding {
-    return RenderColorGraphBinding{
+    -> ColorGraphBinding {
+    return ColorGraphBinding{
         .texture =
             {
                 .identity = identity,
@@ -41,14 +41,14 @@ using duct::render::ValidateGraphTextureMatchesBinding;
                 .format = duct::rhi::Format::R16G16B16A16_SFloat,
                 .sampleCount = 1,
             },
-        .colorDomain = RenderColorDomain::SceneLinearHdr,
+        .colorDomain = ColorDomain::SceneLinearHdr,
     };
 }
 
 TEST(RenderGraphSemantics, MissingRequiredColorBindingFails) {
     const auto identity = MakeIdentity();
-    auto missing = RequireColorBinding(std::optional<RenderColorGraphBinding>{}, identity,
-                                       RenderColorDomain::SceneLinearHdr, "SceneColor");
+    auto missing = RequireColorBinding(std::optional<ColorGraphBinding>{}, identity,
+                                       ColorDomain::SceneLinearHdr, "SceneColor");
     ASSERT_TRUE(missing.IsErr());
     EXPECT_NE(std::string(missing.GetError().Message()).find("SceneColor is required"),
               std::string::npos);
@@ -59,14 +59,14 @@ TEST(RenderGraphSemantics, WrongFrameOrOutputIdentityFails) {
     auto binding = MakeSceneColor(identity, 1);
     binding.texture.identity.frameSerial.value = 8;
     auto wrongFrame =
-        RequireColorBinding(binding, identity, RenderColorDomain::SceneLinearHdr, "SceneColor");
+        RequireColorBinding(binding, identity, ColorDomain::SceneLinearHdr, "SceneColor");
     ASSERT_TRUE(wrongFrame.IsErr());
     EXPECT_NE(std::string(wrongFrame.GetError().Message()).find("frame serial"), std::string::npos);
 
     binding.texture.identity = identity;
-    binding.texture.identity.outputId = duct::render::RenderOutputId{"editor.swapchain"};
+    binding.texture.identity.outputId = duct::render::OutputId{"editor.swapchain"};
     auto wrongOutput =
-        RequireColorBinding(binding, identity, RenderColorDomain::SceneLinearHdr, "SceneColor");
+        RequireColorBinding(binding, identity, ColorDomain::SceneLinearHdr, "SceneColor");
     ASSERT_TRUE(wrongOutput.IsErr());
     EXPECT_NE(std::string(wrongOutput.GetError().Message()).find("output identity"),
               std::string::npos);
@@ -75,9 +75,9 @@ TEST(RenderGraphSemantics, WrongFrameOrOutputIdentityFails) {
 TEST(RenderGraphSemantics, WrongColorDomainFails) {
     const auto identity = MakeIdentity();
     auto binding = MakeSceneColor(identity, 1);
-    binding.colorDomain = RenderColorDomain::DisplayAcesUnorm;
+    binding.colorDomain = ColorDomain::DisplayAcesUnorm;
     auto wrongDomain =
-        RequireColorBinding(binding, identity, RenderColorDomain::SceneLinearHdr, "SceneColor");
+        RequireColorBinding(binding, identity, ColorDomain::SceneLinearHdr, "SceneColor");
     ASSERT_TRUE(wrongDomain.IsErr());
     EXPECT_NE(std::string(wrongDomain.GetError().Message()).find("color domain"),
               std::string::npos);
@@ -88,14 +88,14 @@ TEST(RenderGraphSemantics, WrongColorDomainFails) {
 TEST(RenderGraphSemantics, FormatAndSampleMismatchFail) {
     const auto identity = MakeIdentity();
     auto binding = MakeSceneColor(identity, 1);
-    auto wrongFormat = RequireColorBinding(binding, identity, RenderColorDomain::SceneLinearHdr,
+    auto wrongFormat = RequireColorBinding(binding, identity, ColorDomain::SceneLinearHdr,
                                            duct::rhi::Format::R8G8B8A8_UNorm, 1, "SceneColor");
     ASSERT_TRUE(wrongFormat.IsErr());
     EXPECT_NE(std::string(wrongFormat.GetError().Message()).find("format does not match"),
               std::string::npos);
 
     auto wrongSamples =
-        RequireColorBinding(binding, identity, RenderColorDomain::SceneLinearHdr,
+        RequireColorBinding(binding, identity, ColorDomain::SceneLinearHdr,
                             duct::rhi::Format::R16G16B16A16_SFloat, 4, "SceneColor");
     ASSERT_TRUE(wrongSamples.IsErr());
     EXPECT_NE(std::string(wrongSamples.GetError().Message()).find("sample count does not match"),
@@ -105,11 +105,11 @@ TEST(RenderGraphSemantics, FormatAndSampleMismatchFail) {
 TEST(RenderGraphSemantics, MatchingSceneColorAndDepthSucceed) {
     const auto identity = MakeIdentity();
     auto color = MakeSceneColor(identity, 3);
-    auto accepted = RequireColorBinding(color, identity, RenderColorDomain::SceneLinearHdr,
+    auto accepted = RequireColorBinding(color, identity, ColorDomain::SceneLinearHdr,
                                         duct::rhi::Format::R16G16B16A16_SFloat, 1, "SceneColor");
     ASSERT_TRUE(accepted.IsOk()) << accepted.GetError().Message();
 
-    RenderDepthGraphBinding depth{
+    DepthGraphBinding depth{
         .texture =
             {
                 .identity = identity,
@@ -118,10 +118,10 @@ TEST(RenderGraphSemantics, MatchingSceneColorAndDepthSucceed) {
                 .format = duct::rhi::Format::D32_SFloat,
                 .sampleCount = 1,
             },
-        .depthConvention = RenderDepthConvention::ZeroToOneLessCompare,
+        .depthConvention = DepthConvention::ZeroToOneLessCompare,
     };
     auto depthAccepted =
-        RequireDepthBinding(depth, identity, RenderDepthConvention::ZeroToOneLessCompare,
+        RequireDepthBinding(depth, identity, DepthConvention::ZeroToOneLessCompare,
                             duct::rhi::Format::D32_SFloat, 1, "SceneDepth");
     ASSERT_TRUE(depthAccepted.IsOk()) << depthAccepted.GetError().Message();
 }
@@ -148,10 +148,10 @@ TEST(RenderGraphSemantics, GraphDeclarationMismatchFails) {
 }
 
 TEST(RenderOutputTexture, ValidRequiresCompleteRecord) {
-    RenderOutputTexture empty;
+    OutputTexture empty;
     EXPECT_FALSE(duct::render::IsValid(empty));
 
-    RenderOutputTexture output{
+    OutputTexture output{
         .texture = duct::rhi::TextureHandle{1, 1},
         .extent = {.width = 640, .height = 360},
         .format = duct::rhi::Format::R8G8B8A8_UNorm,
@@ -160,7 +160,7 @@ TEST(RenderOutputTexture, ValidRequiresCompleteRecord) {
     EXPECT_TRUE(duct::render::IsValid(output));
 }
 
-[[nodiscard]] auto MakeObjectMask(const RenderGraphBindingIdentity& identity)
+[[nodiscard]] auto MakeObjectMask(const GraphBindingIdentity& identity)
     -> ObjectMaskBindings {
     return ObjectMaskBindings{
         .identity = identity,
@@ -174,7 +174,7 @@ TEST(RenderOutputTexture, ValidRequiresCompleteRecord) {
                         .format = duct::rhi::Format::D32_SFloat,
                         .sampleCount = 1,
                     },
-                .depthConvention = RenderDepthConvention::ZeroToOneLessCompare,
+                .depthConvention = DepthConvention::ZeroToOneLessCompare,
             },
         .selectionClass =
             {
@@ -212,7 +212,7 @@ TEST(RenderGraphSemantics, WrongFrameOrOutputObjectMaskFails) {
     EXPECT_NE(std::string(wrongFrame.GetError().Message()).find("frame serial"), std::string::npos);
 
     mask.identity = identity;
-    mask.identity.outputId = duct::render::RenderOutputId{"editor.swapchain"};
+    mask.identity.outputId = duct::render::OutputId{"editor.swapchain"};
     auto wrongOutput = RequireObjectMaskBindings(mask, identity, "ObjectMask");
     ASSERT_TRUE(wrongOutput.IsErr());
     EXPECT_NE(std::string(wrongOutput.GetError().Message()).find("output identity"),

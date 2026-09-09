@@ -32,7 +32,7 @@ struct LiveD3D12Device {
     duct::platform::Platform platform;
     duct::platform::Window window;
     duct::tests::rendering::RequiredValidationDiagnosticsGuard validationDiagnostics;
-    std::unique_ptr<duct::rhi::RHIDevice> device;
+    std::unique_ptr<duct::rhi::Device> device;
     duct::rhi::PresentationTargetHandle primaryPresentationTarget{};
 };
 
@@ -58,13 +58,13 @@ struct LiveD3D12Device {
     }
     auto window = std::move(windowResult).Unwrap();
 
-    duct::rhi::RHIConfig config{};
+    duct::rhi::Config config{};
     config.preferredBackend = duct::rhi::Backend::D3D12;
     config.validationPolicy = duct::tests::rendering::kRequiredGpuValidationPolicy;
     config.enableDebugLabels = true;
     config.maxFramesInFlight = 1;
 
-    auto deviceResult = duct::rhi::CreateRHIDevice(config, window);
+    auto deviceResult = duct::rhi::CreateDevice(config, window);
     if (deviceResult.IsErr()) {
         return duct::Result<LiveD3D12Device>::Err(std::move(deviceResult).TakeError());
     }
@@ -216,7 +216,7 @@ TEST(D3D12FrameGraphBarriers, ExecutesTextureAndBufferBarriersThroughFrameGraph)
     auto active = std::move(begin).Unwrap();
     auto commandList = device.BeginCommandList();
     ASSERT_TRUE(commandList.IsOk()) << commandList.GetError().Message();
-    duct::rhi::RHICommandList* cmd = commandList.Unwrap();
+    duct::rhi::CommandList* cmd = commandList.Unwrap();
     ASSERT_NE(cmd, nullptr);
     ASSERT_TRUE(cmd->Begin().IsOk());
 
@@ -267,7 +267,7 @@ TEST(D3D12FrameGraphBarriers, AccelerationStructureBarrierFailsBeforeCommonFallb
     auto active = std::move(begin).Unwrap();
     auto commandList = device.BeginCommandList();
     ASSERT_TRUE(commandList.IsOk()) << commandList.GetError().Message();
-    duct::rhi::RHICommandList* cmd = commandList.Unwrap();
+    duct::rhi::CommandList* cmd = commandList.Unwrap();
     ASSERT_NE(cmd, nullptr);
     ASSERT_TRUE(cmd->Begin().IsOk());
 

@@ -42,7 +42,7 @@ auto ReflectionContext::RegisterBuiltinComponents() -> Result<void> {
     // accessors before the first Load/Save. Otherwise the product frame
     // fail-closes when a selected entity carries MeshRenderer / Light /
     // Environment after those types are registered as a Save/Load side effect.
-    if (auto result = scene::RegisterScenePersistenceDefaults(typeRegistry_); result.IsErr()) {
+    if (auto result = scene::RegisterPersistenceDefaults(typeRegistry_); result.IsErr()) {
         return result;
     }
     if (auto result = RegisterInspectorAccessors<scene::Transform>(inspectorRegistry_,
@@ -70,11 +70,11 @@ auto ReflectionContext::RegisterBuiltinComponents() -> Result<void> {
     // classification is registered here too, so Save never sees an
     // unclassified reflected type.
     if (auto result =
-            camera::RegisterCameraReflection(typeRegistry_, inspectorRegistry_, editorRegistry_);
+            camera::RegisterReflection(typeRegistry_, inspectorRegistry_, editorRegistry_);
         result.IsErr()) {
         return result;
     }
-    if (auto result = camera::RegisterCameraScenePersistence(typeRegistry_); result.IsErr()) {
+    if (auto result = camera::RegisterScenePersistence(typeRegistry_); result.IsErr()) {
         return result;
     }
 

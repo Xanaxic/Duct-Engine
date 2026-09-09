@@ -12,7 +12,7 @@ using duct::ecs::World;
 using duct::networking::NetworkEntityId;
 using duct::networking::PacketWriter;
 using duct::replication::AnnounceEntry;
-using duct::replication::ReplicationIdMap;
+using duct::replication::IdMap;
 using duct::scene::SceneWorld;
 
 TEST(ReplicationAnnounce, EncodeDecodeRoundTripAndGoldenBytes) {
@@ -48,7 +48,7 @@ TEST(ReplicationAnnounce, ApplyResolvesSceneIdThroughSceneWorld) {
     auto bytes = duct::replication::EncodeAnnounce(std::span<const AnnounceEntry>{&entry, 1});
     ASSERT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
 
-    ReplicationIdMap idMap;
+    IdMap idMap;
     ASSERT_TRUE(duct::replication::ApplyAnnounce(bytes.Unwrap(), sceneWorld, idMap).IsOk());
     EXPECT_EQ(idMap.Resolve(NetworkEntityId{9}).Unwrap(), entity.Unwrap());
 }
@@ -61,7 +61,7 @@ TEST(ReplicationAnnounce, UnknownSceneIdFailsEntityNotFound) {
     auto bytes = duct::replication::EncodeAnnounce(std::span<const AnnounceEntry>{&entry, 1});
     ASSERT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
 
-    ReplicationIdMap idMap;
+    IdMap idMap;
     auto result = duct::replication::ApplyAnnounce(bytes.Unwrap(), sceneWorld, idMap);
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::EntityNotFound);
@@ -82,7 +82,7 @@ TEST(ReplicationAnnounce, ApplyIsAtomicWhenLaterEntryFails) {
     auto bytes = duct::replication::EncodeAnnounce(entries);
     ASSERT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
 
-    ReplicationIdMap idMap;
+    IdMap idMap;
     auto result = duct::replication::ApplyAnnounce(bytes.Unwrap(), sceneWorld, idMap);
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::EntityNotFound);

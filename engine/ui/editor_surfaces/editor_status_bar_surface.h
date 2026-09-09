@@ -44,8 +44,8 @@ struct StatusBarLayout {
 };
 
 struct StatusBarFonts {
-    ui_theme::UiFontBinding body{};
-    ui_theme::UiFontBinding annotation{};
+    ui_theme::FontBinding body{};
+    ui_theme::FontBinding annotation{};
 };
 
 struct StatusBarStyle {
@@ -66,7 +66,7 @@ struct StatusBarDesc {
     StatusBarModel model{};
     StatusBarFonts fonts{};
     StatusBarStyle style{};
-    ui_runtime::UiLayoutScale uiScale;
+    ui_runtime::LayoutScale uiScale;
 };
 
 [[nodiscard]] auto ValidateStatusBarModel(const StatusBarModel& model) -> Result<void>;

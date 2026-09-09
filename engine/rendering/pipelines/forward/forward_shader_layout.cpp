@@ -11,7 +11,7 @@
 
 namespace duct::render_pipeline_forward {
 
-auto LoadForwardShaderModule(rhi::RHIDevice& device, const shader::ShaderPackage& package,
+auto LoadForwardShaderModule(rhi::Device& device, const shader::ShaderPackage& package,
                              const char* debugName) -> Result<rhi::ShaderHandle> {
     auto stage = shader::ToRhiShaderStage(package.stage);
     if (stage.IsErr()) {
@@ -61,7 +61,7 @@ void MergeForwardShaderReflection(shader::ShaderReflection& merged,
     }
 }
 
-auto AlignForwardUniformBindingRange(rhi::RHIDevice& device, std::uint64_t byteSize) noexcept
+auto AlignForwardUniformBindingRange(rhi::Device& device, std::uint64_t byteSize) noexcept
     -> std::uint64_t {
     const std::uint64_t alignment =
         device.GetFeatureProfile().limits.dynamicUniformBufferOffsetAlignment;
@@ -86,7 +86,7 @@ auto FindForwardLayoutGroup(const shader::PipelineLayoutDescriptor& layout, std:
     return Result<const shader::PipelineLayoutGroup*>::Ok(&*it);
 }
 
-auto CreateForwardBindGroupLayout(rhi::RHIDevice& device, const shader::PipelineLayoutGroup& group,
+auto CreateForwardBindGroupLayout(rhi::Device& device, const shader::PipelineLayoutGroup& group,
                                   const char* debugName) -> Result<rhi::BindGroupLayoutHandle> {
     std::vector<rhi::BindGroupLayoutEntry> entries;
     entries.reserve(group.resources.size());

@@ -74,7 +74,7 @@ TEST(ProjectManagerExternalIntent, StoresEveryNonModalIntentAlternative) {
     result.intents.emplace_back(ProjectManagerRequestResetRecentIndex{});
     result.intents.emplace_back(ProjectManagerDismissOperationFeedback{});
     result.intents.emplace_back(ProjectManagerSelectUiScale{
-        .scale = duct::ui_runtime::UiUserScale::Percent150,
+        .scale = duct::ui_runtime::UserScale::Percent150,
     });
 
     ASSERT_EQ(result.intents.size(), 14U);
@@ -94,7 +94,7 @@ TEST(ProjectManagerExternalIntent, StoresEveryNonModalIntentAlternative) {
     EXPECT_TRUE(std::holds_alternative<ProjectManagerRequestResetRecentIndex>(result.intents[11]));
     EXPECT_TRUE(std::holds_alternative<ProjectManagerDismissOperationFeedback>(result.intents[12]));
     EXPECT_EQ(std::get<ProjectManagerSelectUiScale>(result.intents[13]).scale,
-              duct::ui_runtime::UiUserScale::Percent150);
+              duct::ui_runtime::UserScale::Percent150);
 }
 
 TEST(ProjectManagerExternalIntent, OwnsStableIdsAfterSourceStorageChanges) {

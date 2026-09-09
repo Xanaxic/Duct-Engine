@@ -16,18 +16,18 @@ enum class FrameNotPresentedReason : std::uint8_t {
     PresentationStillDrawing,
 };
 
-struct RenderFramePresented {
+struct FramePresented {
     FramebufferExtent presentedExtent{};
 };
 
-struct RenderFrameNotPresented {
+struct FrameNotPresented {
     FrameNotPresentedReason reason =
         FrameNotPresentedReason::PresentationUnavailableBeforeSubmission;
 };
 
-struct RenderFrameNoDevice {};
+struct FrameNoDevice {};
 
-using RenderFrameOutcome =
-    std::variant<RenderFramePresented, RenderFrameNotPresented, RenderFrameNoDevice>;
+using FrameOutcome =
+    std::variant<FramePresented, FrameNotPresented, FrameNoDevice>;
 
 } // namespace duct::app

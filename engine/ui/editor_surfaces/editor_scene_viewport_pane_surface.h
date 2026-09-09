@@ -69,7 +69,7 @@ struct SceneViewportPaneDesc {
     SceneViewportFonts fonts{};
     SceneViewportStyle style{};
     SceneViewportTextureSlot texture{};
-    ui_runtime::UiLayoutScale uiScale;
+    ui_runtime::LayoutScale uiScale;
     // Screen-space pointer facts used to report pane hover. The pane reads this geometrically and
     // never registers a hit target for it, so reporting hover cannot steal input from the image.
     dgui::InputState input{};

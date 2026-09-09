@@ -13,12 +13,12 @@
 namespace duct::ui_runtime {
 
 struct RuntimeDesc {
-    ui_theme::UiThemeId themeId = ui_theme::UiThemeId::EditorGraphite;
-    ui_theme::IUiFontResolver* fontResolver = nullptr;
-    std::span<const UiIconAtlasDesc> iconAtlases{};
-    UiIconManifestDesc iconManifest{};
-    UiTexturePolicyDesc texturePolicy{};
-    UiScaleEnvironment scale{};
+    ui_theme::ThemeId themeId = ui_theme::ThemeId::EditorGraphite;
+    ui_theme::IFontResolver* fontResolver = nullptr;
+    std::span<const IconAtlasDesc> iconAtlases{};
+    IconManifestDesc iconManifest{};
+    TexturePolicyDesc texturePolicy{};
+    ScaleEnvironment scale{};
 };
 
 class Runtime {
@@ -33,23 +33,23 @@ class Runtime {
     [[nodiscard]] auto Initialize(const RuntimeDesc& desc) -> Result<void>;
     void Reset() noexcept;
     [[nodiscard]] auto IsInitialized() const noexcept -> bool;
-    [[nodiscard]] auto ThemeStore() noexcept -> ui_theme::UiThemeRuntimeStore&;
-    [[nodiscard]] auto ThemeStore() const noexcept -> const ui_theme::UiThemeRuntimeStore&;
-    [[nodiscard]] auto IconRegistry() const noexcept -> const UiIconRegistry&;
-    [[nodiscard]] auto TexturePolicy() const noexcept -> const UiTexturePolicy&;
+    [[nodiscard]] auto ThemeStore() noexcept -> ui_theme::RuntimeStore&;
+    [[nodiscard]] auto ThemeStore() const noexcept -> const ui_theme::RuntimeStore&;
+    [[nodiscard]] auto IconRegistry() const noexcept -> const ui_runtime::IconRegistry&;
+    [[nodiscard]] auto TexturePolicy() const noexcept -> const ui_runtime::TexturePolicy&;
     [[nodiscard]] auto CreateDrawContext() const -> Result<UiDrawContext>;
     // Re-resolves and re-applies a theme source against the resolver and scale
     // environment captured at Initialize time. Font handles must resolve to the
     // already baked generation; this does not rebuild backend raster assets.
-    [[nodiscard]] auto ReapplyTheme(const ui_theme::UiThemeSourceTokens& src) -> Result<void>;
+    [[nodiscard]] auto ReapplyTheme(const ui_theme::SourceTokens& src) -> Result<void>;
 
   private:
     bool initialized_ = false;
-    ui_theme::UiThemeRuntimeStore themeStore_{};
-    UiIconRegistry iconRegistry_{};
-    UiTexturePolicy texturePolicy_{};
-    ui_theme::IUiFontResolver* fontResolver_ = nullptr;
-    UiScaleEnvironment scale_{};
+    ui_theme::RuntimeStore themeStore_{};
+    ui_runtime::IconRegistry iconRegistry_{};
+    ui_runtime::TexturePolicy texturePolicy_{};
+    ui_theme::IFontResolver* fontResolver_ = nullptr;
+    ScaleEnvironment scale_{};
 };
 
 } // namespace duct::ui_runtime

@@ -12,8 +12,8 @@ constexpr std::size_t kMaxValidationMessageBytes = 4096;
 
 } // namespace
 
-RhiValidationDiagnosticsCollector::RhiValidationDiagnosticsCollector(Backend backend,
-                                                                     RHIValidationPolicy policy,
+ValidationDiagnosticsCollector::ValidationDiagnosticsCollector(Backend backend,
+                                                                     ValidationPolicy policy,
                                                                      std::size_t messageCapacity)
     : messageCapacity_(messageCapacity) {
     report_.backend = backend;
@@ -21,12 +21,12 @@ RhiValidationDiagnosticsCollector::RhiValidationDiagnosticsCollector(Backend bac
     report_.messages.reserve(messageCapacity_);
 }
 
-auto RhiValidationDiagnosticsCollector::CaptureReport() const -> RhiValidationDiagnosticsReport {
+auto ValidationDiagnosticsCollector::CaptureReport() const -> ValidationDiagnosticsReport {
     std::scoped_lock lock(mutex_);
     return report_;
 }
 
-void RhiValidationDiagnosticsCollector::SetFacilityActive(RhiValidationFacility facility) {
+void ValidationDiagnosticsCollector::SetFacilityActive(ValidationFacility facility) {
     std::scoped_lock lock(mutex_);
     if (report_.finalized) {
         return;
@@ -38,7 +38,7 @@ void RhiValidationDiagnosticsCollector::SetFacilityActive(RhiValidationFacility 
     }
 }
 
-void RhiValidationDiagnosticsCollector::RecordMessage(RhiValidationMessageSeverity severity,
+void ValidationDiagnosticsCollector::RecordMessage(ValidationMessageSeverity severity,
                                                       std::string_view message) noexcept {
     try {
         std::scoped_lock lock(mutex_);
@@ -49,13 +49,13 @@ void RhiValidationDiagnosticsCollector::RecordMessage(RhiValidationMessageSeveri
         }
 
         switch (severity) {
-        case RhiValidationMessageSeverity::Warning:
+        case ValidationMessageSeverity::Warning:
             ++report_.warningCount;
             break;
-        case RhiValidationMessageSeverity::Error:
+        case ValidationMessageSeverity::Error:
             ++report_.errorCount;
             break;
-        case RhiValidationMessageSeverity::Corruption:
+        case ValidationMessageSeverity::Corruption:
             ++report_.corruptionCount;
             break;
         }
@@ -67,7 +67,7 @@ void RhiValidationDiagnosticsCollector::RecordMessage(RhiValidationMessageSeveri
         }
 
         const std::size_t storedSize = std::min(message.size(), kMaxValidationMessageBytes);
-        report_.messages.push_back(RhiValidationMessage{
+        report_.messages.push_back(ValidationMessage{
             .severity = severity,
             .message = std::string(message.substr(0, storedSize)),
             .truncated = storedSize != message.size(),
@@ -84,7 +84,7 @@ void RhiValidationDiagnosticsCollector::RecordMessage(RhiValidationMessageSeveri
     }
 }
 
-void RhiValidationDiagnosticsCollector::RecordDroppedMessages(std::uint64_t count) noexcept {
+void ValidationDiagnosticsCollector::RecordDroppedMessages(std::uint64_t count) noexcept {
     if (count == 0) {
         return;
     }
@@ -104,7 +104,7 @@ void RhiValidationDiagnosticsCollector::RecordDroppedMessages(std::uint64_t coun
     }
 }
 
-void RhiValidationDiagnosticsCollector::Finalize() noexcept {
+void ValidationDiagnosticsCollector::Finalize() noexcept {
     std::scoped_lock lock(mutex_);
     report_.finalized = true;
 }

@@ -29,7 +29,7 @@ class StartupSessionFactory;
 class StartupSession final {
   public:
     [[nodiscard]] static auto Create(std::vector<app::StartupGateSpec> productPlan,
-                                     startup_presentation::StartupSplashSpec visualSpec,
+                                     startup_presentation::SplashSpec visualSpec,
                                      StartupLaunchSource launchSource)
         -> Result<StartupSession>;
 

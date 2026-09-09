@@ -39,13 +39,13 @@ inline constexpr UINT kRequestCompletedMoveTestMessage = WM_APP + 0x157U;
 
 struct StartupDpiChangeRequest final {
     HMONITOR monitor = nullptr;
-    StartupMonitorWorkArea workArea{};
+    MonitorWorkArea workArea{};
     std::uint32_t dpi = 0;
     bool verifyNativeDpi = true;
 };
 
 struct InjectedStartupDpiChangeRequest final {
-    StartupMonitorWorkArea workArea{};
+    MonitorWorkArea workArea{};
     std::uint32_t dpi = 0;
 };
 
@@ -74,7 +74,7 @@ class StartupWindowCompositor;
 // mailboxes, atomics, handshake, and probe seam below.
 class NativeStartupWindowState {
   public:
-    NativeStartupWindowState(StartupSplashSpec startupSpec,
+    NativeStartupWindowState(SplashSpec startupSpec,
                              std::shared_ptr<IStartupWindowEventSink> startupEventSink,
                              std::thread::id owner);
     ~NativeStartupWindowState();
@@ -89,7 +89,7 @@ class NativeStartupWindowState {
         -> Result<void>;
     void RequestCloseNoThrow() noexcept;
 
-    StartupSplashSpec spec;
+    SplashSpec spec;
     std::shared_ptr<IStartupWindowEventSink> eventSink;
     LatestStartupSnapshotMailbox snapshots;
     StartupWindowTerminalMailbox terminal;
@@ -133,7 +133,7 @@ class NativeStartupWindowState {
     std::optional<InjectedStartupMoveRequest> pendingInjectedMove;
 
     std::mutex physicalLayoutMutex;
-    std::optional<StartupPhysicalLayout> physicalLayout;
+    std::optional<PhysicalLayout> physicalLayout;
 
     std::mutex revealMutex;
     std::condition_variable revealCondition;
@@ -152,7 +152,7 @@ class NativeStartupWindowState {
     std::optional<StartupDpiChangeRequest> deferredDpiChange;
     std::uint64_t revealDeadlineTicks = 0;
     bool comInitialized = false;
-    std::optional<StartupSplashSnapshot> currentSnapshot;
+    std::optional<SplashSnapshot> currentSnapshot;
     std::optional<StartupWindowAnimation> animation;
     std::uint64_t nextAnimationDeadlineTicks = 0;
     std::unique_ptr<StartupWindowCompositor> compositor;

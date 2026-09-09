@@ -16,7 +16,7 @@ TEST(SceneSaveLoadRoundtrip, EditedTransformPersistsAcrossSaveLoad) {
 
     duct::ecs::World world1;
     duct::scene::SceneWorld scene1{world1};
-    duct::scene::SceneSerializer serializer{typeRegistry};
+    duct::scene::Serializer serializer{typeRegistry};
 
     auto entity = scene1.CreateEntity().Unwrap();
     ASSERT_TRUE(scene1
@@ -37,7 +37,7 @@ TEST(SceneSaveLoadRoundtrip, EditedTransformPersistsAcrossSaveLoad) {
     auto loadResult = serializer.Load(scene2, bytes.Unwrap());
     ASSERT_TRUE(loadResult.IsOk()) << loadResult.GetError().Message();
 
-    ASSERT_EQ(scene2.GetSceneEntityCount(), 1u);
+    ASSERT_EQ(scene2.EntityCount(), 1u);
     auto sceneId = scene1.GetSceneId(entity);
     ASSERT_TRUE(sceneId.has_value());
     auto loadedEntity = scene2.FindBySceneId(*sceneId);

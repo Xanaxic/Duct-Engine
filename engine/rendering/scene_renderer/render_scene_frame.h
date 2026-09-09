@@ -65,9 +65,9 @@ struct RenderSceneData {
 
 struct RenderSceneView {
     RenderViewData camera{};
-    render::RenderOutputId outputId{};
-    render::RenderExtent2D extent{};
-    render::RenderFrameKind frameKind = render::RenderFrameKind::Scene;
+    render::OutputId outputId{};
+    render::Extent2D extent{};
+    render::FrameKind frameKind = render::FrameKind::Scene;
 };
 
 struct RenderSceneVisibility {
@@ -76,7 +76,7 @@ struct RenderSceneVisibility {
 };
 
 struct RenderSceneFrame {
-    render::RenderFrameSerial serial{};
+    render::FrameSerial serial{};
     RenderSceneData scene{};
     RenderSceneView view{};
     RenderSceneVisibility visibility{};

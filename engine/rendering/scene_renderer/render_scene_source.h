@@ -70,10 +70,10 @@ struct RenderSceneEnvironmentFallback {
 };
 
 struct RenderSceneCaptureRequest {
-    render::RenderFrameSerial serial{};
-    render::RenderOutputId outputId{};
-    render::RenderFrameKind frameKind = render::RenderFrameKind::Scene;
-    render::RenderExtent2D extent{};
+    render::FrameSerial serial{};
+    render::OutputId outputId{};
+    render::FrameKind frameKind = render::FrameKind::Scene;
+    render::Extent2D extent{};
     RenderSceneCameraInput camera{};
     std::optional<RenderSceneEnvironmentFallback> environmentFallback{};
 };
@@ -90,7 +90,7 @@ class RenderSceneSource {
 
     [[nodiscard]] auto CameraMode() const noexcept -> RenderSceneCameraMode;
     auto Capture(const RenderSceneCaptureRequest& request) -> Result<void>;
-    auto ReadFrame(render::RenderFrameSerial serial) const
+    auto ReadFrame(render::FrameSerial serial) const
         -> Result<std::reference_wrapper<const RenderSceneFrame>>;
     void InvalidateFrame() noexcept;
 

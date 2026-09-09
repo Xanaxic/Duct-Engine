@@ -15,7 +15,7 @@ namespace duct::startup_presentation::detail::win32 {
 // any unselected density assets.
 class StartupBackgroundImage final {
   public:
-    [[nodiscard]] static auto Decode(const StartupImageVariant& selectedVariant)
+    [[nodiscard]] static auto Decode(const ImageVariant& selectedVariant)
         -> Result<std::unique_ptr<StartupBackgroundImage>>;
 
     ~StartupBackgroundImage();

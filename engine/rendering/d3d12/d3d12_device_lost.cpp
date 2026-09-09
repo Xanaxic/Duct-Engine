@@ -449,7 +449,7 @@ auto MakeD3D12Error(D3D12DeviceLostTracker& tracker, const char* operation, HRES
     return MakeD3D12Error(operation, operationResult, code, location);
 }
 
-auto HandleD3D12CommandListCloseFailure(
+auto HandleCommandListCloseFailure(
     D3D12DeviceLostTracker& tracker, HRESULT closeResult, ID3D12Device* device,
     const std::function<Result<void>()>& recreateClosedCommandList) -> Result<void> {
     Error closeError =
@@ -470,16 +470,16 @@ auto HandleD3D12CommandListCloseFailure(
     return Result<void>::Err(std::move(closeError));
 }
 
-auto MakeSubmittedFrameUntrackableError(D3D12DeviceLostTracker& tracker, std::string message,
+auto MakeUntrackableSubmissionError(D3D12DeviceLostTracker& tracker, std::string message,
                                         Error&& cause) -> Error {
     tracker.RecordDeviceLost(message);
     return Error(ErrorCode::DeviceLost, std::move(message), duct::ErrorSubsystem::Rendering)
         .WithRelated(std::move(cause));
 }
 
-auto RecordSubmittedFrameFenceSignalFailure(D3D12DeviceLostTracker& tracker, Error&& signalFailure)
+auto RecordSubmittedFenceSignalFailure(D3D12DeviceLostTracker& tracker, Error&& signalFailure)
     -> Error {
-    return MakeSubmittedFrameUntrackableError(
+    return MakeUntrackableSubmissionError(
         tracker,
         "D3D12 submitted frame fence signal failed after ExecuteCommandLists; frame lifetime "
         "cannot be tracked safely",

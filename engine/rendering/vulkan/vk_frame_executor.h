@@ -65,7 +65,7 @@ class VulkanFrameExecutor {
     [[nodiscard]] auto GetFramesInFlight() const noexcept -> std::uint32_t;
     [[nodiscard]] auto GetLastSubmittedFrameSlot() const noexcept -> std::uint32_t;
     [[nodiscard]] auto GetCurrentFrameSlot() const noexcept -> std::uint32_t;
-    [[nodiscard]] auto IsCurrentCommandList(const RHICommandList& commandList) const noexcept
+    [[nodiscard]] auto IsCurrentCommandList(const CommandList& commandList) const noexcept
         -> bool;
 
     // Waits for the next device-global frame slot without advancing or resetting its fence. Target
@@ -89,8 +89,8 @@ class VulkanFrameExecutor {
         GpuQueueClass queue, const char* debugName) -> Result<GpuRetirementToken>;
 
     [[nodiscard]] auto GetFrameResourceContext() const -> Result<FrameResourceContext>;
-    [[nodiscard]] auto BeginCommandList() -> Result<RHICommandList*>;
-    [[nodiscard]] auto Submit(RHICommandList& cmdList, std::span<const VkSemaphore> waitSemaphores,
+    [[nodiscard]] auto BeginCommandList() -> Result<CommandList*>;
+    [[nodiscard]] auto Submit(CommandList& cmdList, std::span<const VkSemaphore> waitSemaphores,
                               std::span<const VkSemaphore> signalSemaphores)
         -> Result<GpuProgressValue>;
 

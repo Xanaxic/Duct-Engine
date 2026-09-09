@@ -23,10 +23,10 @@ namespace duct::config {
 template <typename T> class CVar;
 
 // Only LoadConfigFromTOML can construct this token; runtime callers use Set/SetFromString.
-class CVarConfigLoadToken {
+class CVarLoadToken {
   private:
     friend Result<void> LoadConfigFromTOML(const char* filePath);
-    CVarConfigLoadToken() = default;
+    CVarLoadToken() = default;
 };
 
 class CVarBase {
@@ -41,7 +41,7 @@ class CVarBase {
     virtual CVarSnapshotValue GetSnapshotValue() const = 0;
     [[nodiscard]] virtual Result<void> SetFromString(const std::string& value) = 0;
     [[nodiscard]] virtual Result<void> LoadFromConfigString(const std::string& value,
-                                                            CVarConfigLoadToken token) = 0;
+                                                            CVarLoadToken token) = 0;
 };
 
 class CVarRegistry {
@@ -153,7 +153,7 @@ template <typename T> class CVar : public CVarBase {
     }
     [[nodiscard]] Result<void> SetFromString(const std::string& value) override;
     [[nodiscard]] Result<void> LoadFromConfigString(const std::string& value,
-                                                    CVarConfigLoadToken token) override;
+                                                    CVarLoadToken token) override;
 
   private:
     [[nodiscard]] Result<void> LoadConfigValue(T newValue) {

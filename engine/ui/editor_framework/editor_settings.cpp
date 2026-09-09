@@ -41,9 +41,9 @@ constexpr std::string_view kKeyWindowMaximized = "maximized";
 constexpr std::string_view kChromeNativeDecorated = "native_decorated";
 constexpr std::string_view kChromeBorderless = "borderless";
 constexpr std::string_view kChromeCustomEditor = "custom_editor_chrome";
-constexpr std::string_view kUiScale100 = "100_percent";
-constexpr std::string_view kUiScale125 = "125_percent";
-constexpr std::string_view kUiScale150 = "150_percent";
+constexpr std::string_view kUserScale100 = "100_percent";
+constexpr std::string_view kUserScale125 = "125_percent";
+constexpr std::string_view kUserScale150 = "150_percent";
 
 // Format a float with enough precision to round-trip exactly.
 [[nodiscard]] auto FormatFloat(float value) -> std::string {
@@ -86,35 +86,35 @@ constexpr std::string_view kUiScale150 = "150_percent";
         duct::ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto FormatUiScale(ui_runtime::UiUserScale scale) -> Result<std::string_view> {
+[[nodiscard]] auto FormatUserScale(ui_runtime::UserScale scale) -> Result<std::string_view> {
     switch (scale) {
-    case ui_runtime::UiUserScale::Percent100:
-        return Result<std::string_view>::Ok(kUiScale100);
-    case ui_runtime::UiUserScale::Percent125:
-        return Result<std::string_view>::Ok(kUiScale125);
-    case ui_runtime::UiUserScale::Percent150:
-        return Result<std::string_view>::Ok(kUiScale150);
+    case ui_runtime::UserScale::Percent100:
+        return Result<std::string_view>::Ok(kUserScale100);
+    case ui_runtime::UserScale::Percent125:
+        return Result<std::string_view>::Ok(kUserScale125);
+    case ui_runtime::UserScale::Percent150:
+        return Result<std::string_view>::Ok(kUserScale150);
     }
     return Result<std::string_view>::Err(
         ErrorCode::InvalidData, "editor_settings.toml: invalid UI scale", ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto ParseUiScale(std::string_view value) -> Result<ui_runtime::UiUserScale> {
+[[nodiscard]] auto ParseUserScale(std::string_view value) -> Result<ui_runtime::UserScale> {
     auto parsed = config::parse::ParseQuotedString(value);
     if (parsed.IsErr()) {
-        return Result<ui_runtime::UiUserScale>::Err(std::move(parsed).TakeError());
+        return Result<ui_runtime::UserScale>::Err(std::move(parsed).TakeError());
     }
     const auto& scale = parsed.Unwrap();
-    if (scale == kUiScale100) {
-        return Result<ui_runtime::UiUserScale>::Ok(ui_runtime::UiUserScale::Percent100);
+    if (scale == kUserScale100) {
+        return Result<ui_runtime::UserScale>::Ok(ui_runtime::UserScale::Percent100);
     }
-    if (scale == kUiScale125) {
-        return Result<ui_runtime::UiUserScale>::Ok(ui_runtime::UiUserScale::Percent125);
+    if (scale == kUserScale125) {
+        return Result<ui_runtime::UserScale>::Ok(ui_runtime::UserScale::Percent125);
     }
-    if (scale == kUiScale150) {
-        return Result<ui_runtime::UiUserScale>::Ok(ui_runtime::UiUserScale::Percent150);
+    if (scale == kUserScale150) {
+        return Result<ui_runtime::UserScale>::Ok(ui_runtime::UserScale::Percent150);
     }
-    return Result<ui_runtime::UiUserScale>::Err(
+    return Result<ui_runtime::UserScale>::Err(
         ErrorCode::InvalidData, "editor_settings.toml: invalid UI scale '" + scale + "'",
         ErrorSubsystem::Editor);
 }
@@ -256,7 +256,7 @@ auto LoadSettings(const std::filesystem::path& path) -> Result<Settings> {
 
         if (currentSection == kSectionUi) {
             if (key == kKeyUiScale) {
-                auto parsed = ParseUiScale(value);
+                auto parsed = ParseUserScale(value);
                 if (parsed.IsErr()) {
                     return Result<Settings>::Err(std::move(parsed).TakeError());
                 }
@@ -349,7 +349,7 @@ auto LoadSettings(const std::filesystem::path& path) -> Result<Settings> {
 
 auto SaveSettingsAtomic(const Settings& settings, const std::filesystem::path& path)
     -> Result<void> {
-    auto formattedUiScale = FormatUiScale(settings.uiScale);
+    auto formattedUiScale = FormatUserScale(settings.uiScale);
     if (formattedUiScale.IsErr()) {
         return Result<void>::Err(std::move(formattedUiScale).TakeError());
     }

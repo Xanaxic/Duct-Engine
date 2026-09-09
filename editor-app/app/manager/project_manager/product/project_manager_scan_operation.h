@@ -45,7 +45,7 @@ struct ProjectManagerScanRequest {
     std::uint64_t generation = 0;
     std::uint64_t baseIndexRevision = 0;
     std::filesystem::path rootFolder;
-    editor_project::EditorProjectIndex indexDraft;
+    editor_project::ProjectIndex indexDraft;
 };
 
 struct ProjectManagerScanWorkerResult {
@@ -53,12 +53,12 @@ struct ProjectManagerScanWorkerResult {
     std::uint64_t baseIndexRevision = 0;
     bool cancelled = false;
     ProjectManagerScanResult report;
-    editor_project::EditorProjectIndex indexDraft;
+    editor_project::ProjectIndex indexDraft;
 };
 
 [[nodiscard]] auto MakeProjectManagerIndexEntry(const config::Project& project)
-    -> editor_project::EditorProjectIndexEntry;
-[[nodiscard]] auto UpsertProjectManagerIndexDraft(editor_project::EditorProjectIndex& draft,
+    -> editor_project::ProjectIndexEntry;
+[[nodiscard]] auto UpsertProjectManagerIndexDraft(editor_project::ProjectIndex& draft,
                                                   const config::Project& project) -> Result<void>;
 
 [[nodiscard]] auto ExecuteProjectManagerScan(ProjectManagerScanRequest request,

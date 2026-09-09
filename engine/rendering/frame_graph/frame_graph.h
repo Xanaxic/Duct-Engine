@@ -13,8 +13,8 @@
 #include <vector>
 
 namespace duct::rhi {
-class RHIDevice;
-class RHICommandList;
+class Device;
+class CommandList;
 } // namespace duct::rhi
 
 namespace duct::frame_graph {
@@ -25,8 +25,8 @@ struct Physicalization;
 
 // Execution context passed to each pass callback.
 struct ExecuteContext {
-    rhi::RHIDevice& device;
-    rhi::RHICommandList& commandList;
+    rhi::Device& device;
+    rhi::CommandList& commandList;
     const CompilePlan& plan;
     const PassRecord& pass;
     const Physicalization& physicalization;
@@ -63,11 +63,11 @@ struct AliasHazard {
 // over). afterRef must always identify exactly one placed Texture or Buffer handle.
 struct AliasBarrier {
     std::uint32_t aliasGroupIndex = kInvalidResourceIndex;
-    rhi::RhiBackingBlockHandle backingBlock{};
+    rhi::BackingBlockHandle backingBlock{};
     std::uint64_t offset = 0;
     std::uint64_t size = 0;
-    rhi::RhiAliasedResourceRef before;
-    rhi::RhiAliasedResourceRef after;
+    rhi::AliasedResourceRef before;
+    rhi::AliasedResourceRef after;
     std::uint32_t afterPassIndex = kInvalidPassIndex;
     std::string reason;
 };
@@ -262,7 +262,7 @@ class FrameGraph {
     // The physicalization parameter maps transient resource handles to real RHI handles;
     // pass an empty Physicalization{} when no transient resources have been
     // physicalized (imported/history resources resolve from the compile plan).
-    auto Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandList,
+    auto Execute(rhi::Device& device, rhi::CommandList& commandList,
                  const Physicalization& physicalization) -> Result<void>;
 
     // Retain CPU objects borrowed by recorded callbacks until Reset/destruction.

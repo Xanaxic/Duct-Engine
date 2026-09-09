@@ -24,12 +24,12 @@ namespace duct::render {
 #pragma warning(disable : 4324) // overlay frame context carries aligned matrices
 #endif
 
-struct RenderOverlayFrameContext {
+struct OverlayFrameContext {
     frame_graph::FrameGraph& frameGraph;
-    RenderGraphBindingIdentity expectedIdentity{};
-    std::optional<RenderColorGraphBinding> sceneColor{};
-    std::optional<RenderDepthGraphBinding> sceneDepth{};
-    std::optional<RenderColorGraphBinding> displayColor{};
+    GraphBindingIdentity expectedIdentity{};
+    std::optional<ColorGraphBinding> sceneColor{};
+    std::optional<DepthGraphBinding> sceneDepth{};
+    std::optional<ColorGraphBinding> displayColor{};
     std::optional<ObjectMaskBindings> objectMask{};
     std::uint32_t frameSlot = 0;
     std::uint32_t framesInFlight = 0;
@@ -43,31 +43,31 @@ struct RenderOverlayFrameContext {
 #pragma warning(pop)
 #endif
 
-enum class RenderOverlayPhase : std::uint8_t {
+enum class OverlayPhase : std::uint8_t {
     SceneColorBeforeTonemap,
     ViewportColorAfterTonemap,
 };
 
-class RenderOverlayPass {
+class OverlayPass {
   public:
-    virtual ~RenderOverlayPass() = default;
+    virtual ~OverlayPass() = default;
 
-    [[nodiscard]] virtual auto Build(RenderOverlayFrameContext& context, RenderOverlayPhase phase)
+    [[nodiscard]] virtual auto Build(OverlayFrameContext& context, OverlayPhase phase)
         -> Result<void> = 0;
 };
 
-struct RenderOverlayPassDesc {
+struct OverlayPassDesc {
     std::string id;
-    std::vector<RenderOverlayPhase> phases{RenderOverlayPhase::SceneColorBeforeTonemap};
+    std::vector<OverlayPhase> phases{OverlayPhase::SceneColorBeforeTonemap};
     bool readsSceneDepth = true;
     bool writesSceneColor = true;
     bool readsViewportColor = false;
     bool writesViewportColor = false;
-    std::shared_ptr<RenderOverlayPass> pass{};
+    std::shared_ptr<OverlayPass> pass{};
 };
 
-struct RenderOverlaySetDesc {
-    std::vector<RenderOverlayPassDesc> passes;
+struct OverlaySetDesc {
+    std::vector<OverlayPassDesc> passes;
 };
 
 } // namespace duct::render

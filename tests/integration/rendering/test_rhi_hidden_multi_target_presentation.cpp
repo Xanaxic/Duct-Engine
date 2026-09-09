@@ -119,7 +119,7 @@ class RhiHiddenMultiTargetPresentationTest : public testing::Test {
         ASSERT_NE(validationDiagnostics_, nullptr);
         const auto report = validationDiagnostics_->CaptureReport();
         EXPECT_TRUE(report.finalized);
-        EXPECT_EQ(report.requestedPolicy, duct::rhi::RHIValidationPolicy::Required);
+        EXPECT_EQ(report.requestedPolicy, duct::rhi::ValidationPolicy::Required);
         EXPECT_TRUE(duct::tests::rendering::HasRequiredValidationFacilities(report, kBackend));
         EXPECT_TRUE(report.IsClean())
             << duct::tests::rendering::FormatValidationDiagnosticsReport(report);
@@ -150,7 +150,7 @@ class RhiHiddenMultiTargetPresentationTest : public testing::Test {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{5};
         std::uint32_t retiredTicketCount = 0;
         for (;;) {
-            auto service = device_->ServicePresentationTargetRetirements(
+            auto service = device_->ServicePresentationRetirements(
                 duct::rhi::PresentationRetirementServiceMode::AllowPresentQueueDrain);
             if (service.IsErr()) {
                 ADD_FAILURE() << "Presentation retirement service failed during " << kBackendName
@@ -233,13 +233,13 @@ class RhiHiddenMultiTargetPresentationTest : public testing::Test {
             return duct::Result<void>::Err(std::move(polled).TakeError());
         }
 
-        duct::rhi::RHIConfig config;
+        duct::rhi::Config config;
         config.preferredBackend = kBackend;
-        config.validationPolicy = kEnableValidation ? duct::rhi::RHIValidationPolicy::Required
-                                                    : duct::rhi::RHIValidationPolicy::Disabled;
+        config.validationPolicy = kEnableValidation ? duct::rhi::ValidationPolicy::Required
+                                                    : duct::rhi::ValidationPolicy::Disabled;
         config.enableDebugLabels = true;
         config.maxFramesInFlight = 2;
-        auto device = duct::rhi::CreateRHIDevice(config, windows_.front());
+        auto device = duct::rhi::CreateDevice(config, windows_.front());
         if (device.IsErr()) {
             return duct::Result<void>::Err(std::move(device).TakeError());
         }
@@ -259,7 +259,7 @@ class RhiHiddenMultiTargetPresentationTest : public testing::Test {
         }
         const auto validationReport = validationDiagnostics_->CaptureReport();
         if (validationReport.finalized ||
-            validationReport.requestedPolicy != duct::rhi::RHIValidationPolicy::Required ||
+            validationReport.requestedPolicy != duct::rhi::ValidationPolicy::Required ||
             !duct::tests::rendering::HasRequiredValidationFacilities(validationReport, kBackend)) {
             return duct::Result<void>::Err(
                 MakeCertificationError(std::string(kBackendName) +
@@ -421,7 +421,7 @@ class RhiHiddenMultiTargetPresentationTest : public testing::Test {
         }
 
         auto submitOutcome = std::move(submitted).Unwrap();
-        if (auto* untrackable = std::get_if<duct::rhi::RhiUntrackableSubmission>(&submitOutcome)) {
+        if (auto* untrackable = std::get_if<duct::rhi::UntrackableSubmission>(&submitOutcome)) {
             return duct::Result<void>::Err(std::move(*untrackable).TakeError());
         }
         auto tracked = std::get<duct::rhi::SubmittedPresentationBatch>(std::move(submitOutcome));
@@ -500,8 +500,8 @@ class RhiHiddenMultiTargetPresentationTest : public testing::Test {
     std::optional<duct::platform::Platform> platform_;
     std::optional<duct::rhi::ClearColor> followerClear_;
     std::vector<duct::platform::Window> windows_;
-    std::unique_ptr<duct::rhi::RHIDevice> device_;
-    duct::rhi::RhiValidationDiagnosticsHandle validationDiagnostics_;
+    std::unique_ptr<duct::rhi::Device> device_;
+    duct::rhi::ValidationDiagnosticsHandle validationDiagnostics_;
     std::vector<duct::rhi::PresentationTargetHandle> targets_;
 };
 
@@ -651,7 +651,7 @@ TEST_F(RhiHiddenMultiTargetPresentationTest,
         auto completed = device_->WaitForFrameCompletion(frame);
         ASSERT_TRUE(completed.IsOk()) << "cycle=" << cycle << ' ' << completed.GetError().Message();
 
-        auto serviced = device_->ServicePresentationTargetRetirements(
+        auto serviced = device_->ServicePresentationRetirements(
             duct::rhi::PresentationRetirementServiceMode::AllowPresentQueueDrain);
         ASSERT_TRUE(serviced.IsOk()) << "cycle=" << cycle << ' ' << serviced.GetError().Message();
         EXPECT_EQ(serviced.Unwrap().retiredTicketCount, 0U) << "cycle=" << cycle;

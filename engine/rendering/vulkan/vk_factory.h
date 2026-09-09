@@ -4,9 +4,9 @@
 
 namespace duct::rhi {
 
-[[nodiscard]] auto CreateVulkanDevice(const RHIConfig& config, const AdapterInfo& adapter,
+[[nodiscard]] auto CreateVulkanDevice(const Config& config, const AdapterInfo& adapter,
                                       const platform::Window& window)
-    -> Result<RHIDeviceCreateResult>;
+    -> Result<DeviceCreateResult>;
 
 [[nodiscard]] auto EnumerateVulkanAdapters() -> Result<std::vector<AdapterInfo>>;
 

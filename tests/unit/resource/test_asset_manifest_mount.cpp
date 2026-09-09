@@ -49,7 +49,7 @@ static auto MakeTextureEntry(AssetId id, std::uint32_t slot) -> ManifestEntry {
     entry.typeName =
         std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     entry.path = "model_" + std::to_string(slot) + ".ducttex";
-    entry.kind = ManifestAssetKind::AlbedoTexture;
+    entry.kind = ManifestAssetKind::BaseColorTexture;
     entry.slot = slot;
     return entry;
 }
@@ -78,7 +78,7 @@ static auto BuildMeshTexMatManifest(AssetId meshId, AssetId texId, AssetId matId
         ManifestDependency dep;
         dep.fromAssetId = matId;
         dep.toAssetId = texId;
-        dep.usage = ManifestDependencyUsage::Albedo;
+        dep.usage = ManifestDependencyUsage::BaseColor;
         manifest.dependencies.push_back(dep);
     }
     return manifest;
@@ -295,7 +295,7 @@ TEST(AssetManifestMount, ResultContainsMountedAssetSummary) {
         }
         if (asset.assetId == texId) {
             foundTex = true;
-            EXPECT_TRUE(asset.kind == ManifestAssetKind::AlbedoTexture);
+            EXPECT_TRUE(asset.kind == ManifestAssetKind::BaseColorTexture);
             EXPECT_TRUE(asset.slot == 0);
             EXPECT_TRUE(asset.vfsPath == "/models/model_0.ducttex");
         }
@@ -523,5 +523,5 @@ TEST(AssetManifestMount, ResultContainsDependencyEdges) {
     EXPECT_TRUE(mountResult.dependencies.size() == 1);
     EXPECT_TRUE(mountResult.dependencies[0].fromAssetId == matId);
     EXPECT_TRUE(mountResult.dependencies[0].toAssetId == texId);
-    EXPECT_TRUE(mountResult.dependencies[0].usage == ManifestDependencyUsage::Albedo);
+    EXPECT_TRUE(mountResult.dependencies[0].usage == ManifestDependencyUsage::BaseColor);
 }

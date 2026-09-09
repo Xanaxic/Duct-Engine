@@ -16,15 +16,15 @@ namespace detail {
 class SceneSnapshotOperations;
 } // namespace detail
 
-class SceneSubtreeSnapshot final {
+class SubtreeSnapshot final {
   public:
-    SceneSubtreeSnapshot() = default;
-    ~SceneSubtreeSnapshot() = default;
+    SubtreeSnapshot() = default;
+    ~SubtreeSnapshot() = default;
 
-    SceneSubtreeSnapshot(const SceneSubtreeSnapshot&) = delete;
-    auto operator=(const SceneSubtreeSnapshot&) -> SceneSubtreeSnapshot& = delete;
-    SceneSubtreeSnapshot(SceneSubtreeSnapshot&&) noexcept = default;
-    auto operator=(SceneSubtreeSnapshot&&) noexcept -> SceneSubtreeSnapshot& = default;
+    SubtreeSnapshot(const SubtreeSnapshot&) = delete;
+    auto operator=(const SubtreeSnapshot&) -> SubtreeSnapshot& = delete;
+    SubtreeSnapshot(SubtreeSnapshot&&) noexcept = default;
+    auto operator=(SubtreeSnapshot&&) noexcept -> SubtreeSnapshot& = default;
 
     [[nodiscard]] auto RootId() const noexcept -> duct::core::SceneEntityId { return rootId; }
     [[nodiscard]] auto EntityCount() const noexcept -> std::size_t { return entities.size(); }

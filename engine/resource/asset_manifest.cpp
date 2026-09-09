@@ -21,8 +21,8 @@ namespace {
 [[nodiscard]] auto ExpectedTextureKindForUsage(ManifestDependencyUsage usage)
     -> Result<ManifestAssetKind> {
     switch (usage) {
-    case ManifestDependencyUsage::Albedo:
-        return Result<ManifestAssetKind>::Ok(ManifestAssetKind::AlbedoTexture);
+    case ManifestDependencyUsage::BaseColor:
+        return Result<ManifestAssetKind>::Ok(ManifestAssetKind::BaseColorTexture);
     case ManifestDependencyUsage::Normal:
         return Result<ManifestAssetKind>::Ok(ManifestAssetKind::NormalTexture);
     case ManifestDependencyUsage::MetallicRoughness:

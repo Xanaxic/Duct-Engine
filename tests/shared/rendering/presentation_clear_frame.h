@@ -83,7 +83,7 @@ struct ConsumeTargetSubmitOutcome final {
 
 } // namespace detail
 
-[[nodiscard]] inline auto BeginPresentationFrame(duct::rhi::RHIDevice& device,
+[[nodiscard]] inline auto BeginPresentationFrame(duct::rhi::Device& device,
                                                  duct::rhi::PresentationTargetHandle target)
     -> duct::Result<duct::rhi::PresentationBatchActive> {
     const duct::rhi::PresentationTargetRequest request{.target = target};
@@ -135,7 +135,7 @@ ConsumeSubmitAndPresentOutcome(duct::Result<duct::rhi::SubmitPresentationBatchOu
     }
 
     auto outcome = std::move(submitted).Unwrap();
-    if (auto* untrackable = std::get_if<duct::rhi::RhiUntrackableSubmission>(&outcome)) {
+    if (auto* untrackable = std::get_if<duct::rhi::UntrackableSubmission>(&outcome)) {
         return duct::Result<void>::Err(std::move(*untrackable).TakeError());
     }
 
@@ -150,7 +150,7 @@ ConsumeSubmitAndPresentOutcome(duct::Result<duct::rhi::SubmitPresentationBatchOu
 }
 
 [[nodiscard]] inline auto
-SubmitActivePresentationClearFrame(duct::rhi::RHIDevice& device,
+SubmitActivePresentationClearFrame(duct::rhi::Device& device,
                                    duct::rhi::PresentationBatchActive&& active,
                                    const duct::rhi::ClearColor& color) -> duct::Result<void> {
     auto abortWith = [&device, &active](auto& result) -> duct::Result<void> {
@@ -180,7 +180,7 @@ SubmitActivePresentationClearFrame(duct::rhi::RHIDevice& device,
     if (commandListResult.IsErr()) {
         return abortWith(commandListResult);
     }
-    duct::rhi::RHICommandList* commandList = commandListResult.Unwrap();
+    duct::rhi::CommandList* commandList = commandListResult.Unwrap();
 
     auto beginCommandList = commandList->Begin();
     if (beginCommandList.IsErr()) {
@@ -218,7 +218,7 @@ SubmitActivePresentationClearFrame(duct::rhi::RHIDevice& device,
         device.SubmitAndPresent(std::move(active.batch), *commandList));
 }
 
-[[nodiscard]] inline auto SubmitPresentationClearFrame(duct::rhi::RHIDevice& device,
+[[nodiscard]] inline auto SubmitPresentationClearFrame(duct::rhi::Device& device,
                                                        duct::rhi::PresentationTargetHandle target,
                                                        const duct::rhi::ClearColor& color,
                                                        bool* frameStarted = nullptr)

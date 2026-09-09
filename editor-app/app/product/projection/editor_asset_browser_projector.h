@@ -52,7 +52,7 @@ struct ProjectContentAsset {
 
 class AssetBrowserCatalog final {
   public:
-    [[nodiscard]] static auto FromCatalog(const asset_database::ProjectAssetCatalog& catalog,
+    [[nodiscard]] static auto FromCatalog(const asset_database::Catalog& catalog,
                                           std::span<const core::AssetId> reloadRequired = {},
                                           core::ProjectId projectId = {},
                                           std::uint64_t sessionEpoch = 0)

@@ -14,7 +14,7 @@
 #include <string_view>
 
 namespace duct::ui_theme {
-class UiThemeRuntimeStore;
+class RuntimeStore;
 } // namespace duct::ui_theme
 
 namespace duct::dgui {
@@ -47,7 +47,7 @@ class InputSystem;
 struct Services {
     // Required at runtime.
     dgui::Frame* dguiFrame = nullptr;
-    ui_theme::UiThemeRuntimeStore* theme = nullptr;
+    ui_theme::RuntimeStore* theme = nullptr;
     ReflectionContext* reflection = nullptr;
     EditContext* editContext = nullptr;
 

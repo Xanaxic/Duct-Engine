@@ -15,7 +15,7 @@ namespace duct::editor {
 
 namespace {
 
-[[nodiscard]] auto Color(const dgui::Context& context, ui_theme::UiColorRole role)
+[[nodiscard]] auto Color(const dgui::Context& context, ui_theme::ColorRole role)
     -> Result<dgui::Color> {
     return context.ResolveColor(role);
 }
@@ -76,7 +76,7 @@ auto DrawWorkspaceHostSurface(const dgui::Context& context, dgui::Canvas& canvas
         return Result<WorkspaceHostSurfaceResult>::Err(std::move(layoutResult).TakeError());
     }
     WorkspaceHostSurfaceResult result{.layout = layoutResult.Unwrap()};
-    DUCT_TRY_ASSIGN(const auto fillColor, Color(context, ui_theme::UiColorRole::SurfaceCanvas));
+    DUCT_TRY_ASSIGN(const auto fillColor, Color(context, ui_theme::ColorRole::SurfaceCanvas));
     auto fill = canvas.AddRectFilled(result.layout.contentRect.min, result.layout.contentRect.max,
                                      fillColor);
     if (fill.IsErr()) {

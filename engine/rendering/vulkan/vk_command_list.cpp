@@ -719,13 +719,13 @@ auto VulkanCommandList::RecordAliasingBarrier(const ResourceAliasingBarrierDesc&
     // UNDEFINED which discards prior content regardless of the before-resource's image, but the
     // before handle must still resolve to a live Vulkan resource to prove the alias pair is real.
     if (desc.before.IsValid()) {
-        if (desc.before.kind == RhiAliasedResourceKind::Texture) {
+        if (desc.before.kind == AliasedResourceKind::Texture) {
             auto beforeTexture = device_.GetTexture(desc.before.texture);
             if (beforeTexture.IsErr()) {
                 return duct::PropagateError(std::move(beforeTexture).TakeError(),
                                             "TransitionResources aliasing");
             }
-        } else if (desc.before.kind == RhiAliasedResourceKind::Buffer) {
+        } else if (desc.before.kind == AliasedResourceKind::Buffer) {
             auto beforeBuffer = device_.GetBuffer(desc.before.buffer);
             if (beforeBuffer.IsErr()) {
                 return duct::PropagateError(std::move(beforeBuffer).TakeError(),
@@ -734,7 +734,7 @@ auto VulkanCommandList::RecordAliasingBarrier(const ResourceAliasingBarrierDesc&
         }
     }
 
-    if (desc.after.kind == RhiAliasedResourceKind::Texture) {
+    if (desc.after.kind == AliasedResourceKind::Texture) {
         auto textureInfo = device_.GetTextureInfo(desc.after.texture);
         if (textureInfo.IsErr()) {
             return duct::PropagateError(std::move(textureInfo).TakeError(),
@@ -760,7 +760,7 @@ auto VulkanCommandList::RecordAliasingBarrier(const ResourceAliasingBarrierDesc&
         return Result<void>::Ok();
     }
 
-    if (desc.after.kind == RhiAliasedResourceKind::Buffer) {
+    if (desc.after.kind == AliasedResourceKind::Buffer) {
         auto bufferResult = device_.GetBuffer(desc.after.buffer);
         if (bufferResult.IsErr()) {
             return duct::PropagateError(std::move(bufferResult).TakeError(),

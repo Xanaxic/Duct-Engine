@@ -4,10 +4,10 @@
 
 using duct::ecs::EntityHandle;
 using duct::networking::NetworkEntityId;
-using duct::replication::ReplicationIdMap;
+using duct::replication::IdMap;
 
 TEST(ReplicationIdMap, AllocatesFromOneAndResolvesBothDirections) {
-    ReplicationIdMap map;
+    IdMap map;
     const EntityHandle entity{.index = 42, .generation = 1};
 
     auto id = map.Allocate(entity);
@@ -18,7 +18,7 @@ TEST(ReplicationIdMap, AllocatesFromOneAndResolvesBothDirections) {
 }
 
 TEST(ReplicationIdMap, RejectsDuplicatesAndMissingLookups) {
-    ReplicationIdMap map;
+    IdMap map;
     const EntityHandle a{.index = 1, .generation = 1};
     const EntityHandle b{.index = 2, .generation = 1};
     ASSERT_TRUE(map.Insert(NetworkEntityId{7}, a).IsOk());
@@ -29,7 +29,7 @@ TEST(ReplicationIdMap, RejectsDuplicatesAndMissingLookups) {
 }
 
 TEST(ReplicationIdMap, ClearRemovesMappingsAndResetsAllocator) {
-    ReplicationIdMap map;
+    IdMap map;
     ASSERT_TRUE(map.Allocate(EntityHandle{.index = 1, .generation = 1}).IsOk());
     map.Clear();
 

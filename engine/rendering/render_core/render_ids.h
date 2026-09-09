@@ -8,82 +8,82 @@
 
 namespace duct::render {
 
-struct RenderPipelineId {
+struct PipelineId {
     std::string value;
 };
 
-struct RenderOutputId {
+struct OutputId {
     std::string value;
 };
 
-struct RenderSurfaceId {
+struct SurfaceId {
     std::string value;
 };
 
-struct RenderViewportId {
+struct ViewportId {
     std::string value;
 };
 
-struct RenderRegistryEntryId {
+struct RegistryEntryId {
     std::string value;
 };
 
-struct RenderFrameSerial {
+struct FrameSerial {
     std::uint64_t value = 0;
 };
 
-struct RenderFrameSlot {
+struct FrameSlot {
     std::uint32_t value = 0;
 };
 
-struct RenderFrameResourceIdentity {
-    RenderFrameSerial serial{};
-    RenderFrameSlot slot{};
-    RenderOutputId outputId;
+struct FrameResourceIdentity {
+    FrameSerial serial{};
+    FrameSlot slot{};
+    OutputId outputId;
 };
 
-[[nodiscard]] inline auto IsValid(RenderPipelineId id) noexcept -> bool {
+[[nodiscard]] inline auto IsValid(PipelineId id) noexcept -> bool {
     return !id.value.empty();
 }
 
-[[nodiscard]] inline auto IsValid(const RenderOutputId& id) noexcept -> bool {
+[[nodiscard]] inline auto IsValid(const OutputId& id) noexcept -> bool {
     return !id.value.empty();
 }
 
-[[nodiscard]] inline auto IsValid(const RenderSurfaceId& id) noexcept -> bool {
+[[nodiscard]] inline auto IsValid(const SurfaceId& id) noexcept -> bool {
     return !id.value.empty();
 }
 
-[[nodiscard]] inline auto IsValid(const RenderViewportId& id) noexcept -> bool {
+[[nodiscard]] inline auto IsValid(const ViewportId& id) noexcept -> bool {
     return !id.value.empty();
 }
 
-[[nodiscard]] inline auto IsValid(const RenderRegistryEntryId& id) noexcept -> bool {
+[[nodiscard]] inline auto IsValid(const RegistryEntryId& id) noexcept -> bool {
     return !id.value.empty();
 }
 
-[[nodiscard]] inline auto operator==(const RenderPipelineId& lhs,
-                                     const RenderPipelineId& rhs) noexcept -> bool {
+[[nodiscard]] inline auto operator==(const PipelineId& lhs,
+                                     const PipelineId& rhs) noexcept -> bool {
     return lhs.value == rhs.value;
 }
 
-[[nodiscard]] inline auto operator==(const RenderOutputId& lhs, const RenderOutputId& rhs) noexcept
+[[nodiscard]] inline auto operator==(const OutputId& lhs, const OutputId& rhs) noexcept
     -> bool {
     return lhs.value == rhs.value;
 }
 
-[[nodiscard]] inline auto operator==(const RenderRegistryEntryId& lhs,
-                                     const RenderRegistryEntryId& rhs) noexcept -> bool {
+[[nodiscard]] inline auto operator==(const RegistryEntryId& lhs,
+                                     const RegistryEntryId& rhs) noexcept -> bool {
     return lhs.value == rhs.value;
 }
 
-[[nodiscard]] inline auto operator==(const RenderFrameSerial& lhs,
-                                     const RenderFrameSerial& rhs) noexcept -> bool {
+[[nodiscard]] inline auto operator==(const FrameSerial& lhs,
+                                     const FrameSerial& rhs) noexcept -> bool {
     return lhs.value == rhs.value;
 }
 
-[[nodiscard]] inline auto operator!=(const RenderFrameSerial& lhs,
-                                     const RenderFrameSerial& rhs) noexcept -> bool {
+[[nodiscard]] inline auto operator!=(const FrameSerial& lhs,
+                                     const FrameSerial& rhs) noexcept -> bool {
     return lhs.value != rhs.value;
 }
 

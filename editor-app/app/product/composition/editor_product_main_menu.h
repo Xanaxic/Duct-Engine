@@ -50,7 +50,7 @@ using MainMenuIntent =
 struct MainMenuDrawDesc {
     dgui::Rect triggerRect{};
     dgui::Vec2 popupOrigin{};
-    ui_runtime::UiLayoutScale uiScale;
+    ui_runtime::LayoutScale uiScale;
     bool openRequested = false;
     bool interactionEnabled = true;
 };

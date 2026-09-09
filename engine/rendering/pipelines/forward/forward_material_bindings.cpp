@@ -63,7 +63,7 @@ auto ResolveForwardTexture(resource::AssetRegistry& assets, resource::ResourceRe
                            const resource::ResourceRef<resource::TextureResource>& textureRef,
                            const render_residency::TextureResidencyRecord& fallbackEntry,
                            resource::MaterialTextureSlot slot, const char* role,
-                           render_residency::RenderResidencyUploadTransaction* upload)
+                           render_residency::UploadTransaction* upload)
     -> Result<const render_residency::TextureResidencyRecord*> {
     if (textureRef.IsNull()) {
         ++diagnostics.fallbackTextureUseCount;
@@ -107,7 +107,7 @@ auto ResolveForwardTexture(resource::AssetRegistry& assets, resource::ResourceRe
 
 auto CreateForwardStandardPbrFallbackTextures(
     render_residency::RenderResidencyManager& residency,
-    render_residency::RenderResidencyUploadTransaction* upload)
+    render_residency::UploadTransaction* upload)
     -> Result<ForwardMaterialTextureFallbacks> {
     auto fallbackAlbedoResource = render_assets::material::MakeStandardPBRFallbackTexture(
         resource::MaterialTextureSlot::BaseColor);
@@ -176,7 +176,7 @@ auto ResolveForwardItemMaterial(resource::AssetRegistry& assets,
                                 ForwardPipelineFrameDiagnostics& diagnostics,
                                 const scene_renderer::RenderItem& item,
                                 const ForwardMaterialTextureFallbacks& fallbacks,
-                                render_residency::RenderResidencyUploadTransaction* upload)
+                                render_residency::UploadTransaction* upload)
     -> Result<const render_residency::MaterialResidencyRecord*> {
     if (item.resolvedMaterial.IsNull()) {
         return Result<const render_residency::MaterialResidencyRecord*>::Err(
@@ -197,7 +197,7 @@ auto ResolveForwardItemMaterial(resource::AssetRegistry& assets,
     }
 
     auto albedo =
-        ResolveForwardTexture(assets, resources, residency, diagnostics, material.GetAlbedoMap(),
+        ResolveForwardTexture(assets, resources, residency, diagnostics, material.GetBaseColorMap(),
                               fallbacks.albedo.get(), resource::MaterialTextureSlot::BaseColor,
                               "albedo", upload);
     if (albedo.IsErr()) {
@@ -239,7 +239,7 @@ auto ResolveForwardItemMaterial(resource::AssetRegistry& assets,
     return Result<const render_residency::MaterialResidencyRecord*>::Ok(&uploadResult.Unwrap().get());
 }
 
-auto ForwardMaterialBindings::Create(rhi::RHIDevice& device, gpu_runtime::GpuRuntime& gpuRuntime,
+auto ForwardMaterialBindings::Create(rhi::Device& device, gpu_runtime::GpuRuntime& gpuRuntime,
                                      const shader::PipelineLayoutDescriptor& sceneLayout)
     -> Result<std::unique_ptr<ForwardMaterialBindings>> {
     auto bindings = std::unique_ptr<ForwardMaterialBindings>(new ForwardMaterialBindings());

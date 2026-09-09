@@ -35,7 +35,7 @@ using duct::Result;
 using duct::startup_presentation::IStartupWindowEventSink;
 using duct::startup_presentation::StartupWindow;
 using duct::startup_presentation::StartupWindowAvailable;
-using duct::startup_presentation::detail::StartupMonitorWorkArea;
+using duct::startup_presentation::detail::MonitorWorkArea;
 using duct::startup_presentation::detail::StartupWindowRevealState;
 using duct::startup_presentation::detail::StartupWindowTestAccess;
 using duct::startup_presentation::test::FixturePath;
@@ -65,15 +65,15 @@ class RecordingStartupWindowEventSink final : public IStartupWindowEventSink {
 }
 
 [[nodiscard]] auto MakeSyntheticFullHdWorkAreaCenteredOn(
-    const duct::startup_presentation::detail::StartupPhysicalLayout& layout)
-    -> StartupMonitorWorkArea {
+    const duct::startup_presentation::detail::PhysicalLayout& layout)
+    -> MonitorWorkArea {
     constexpr std::int64_t kHalfWidth = 960;
     constexpr std::int64_t kHalfHeight = 540;
     const std::int64_t centerX = static_cast<std::int64_t>(layout.windowLeft) +
                                  static_cast<std::int64_t>(layout.clientSize.width / 2U);
     const std::int64_t centerY = static_cast<std::int64_t>(layout.windowTop) +
                                  static_cast<std::int64_t>(layout.clientSize.height / 2U);
-    return StartupMonitorWorkArea{.left = static_cast<std::int32_t>(centerX - kHalfWidth),
+    return MonitorWorkArea{.left = static_cast<std::int32_t>(centerX - kHalfWidth),
                                   .top = static_cast<std::int32_t>(centerY - kHalfHeight),
                                   .right = static_cast<std::int32_t>(centerX + kHalfWidth),
                                   .bottom = static_cast<std::int32_t>(centerY + kHalfHeight)};
@@ -165,7 +165,7 @@ TEST_F(StartupWindowWin32Fixture, DynamicDpiChangeCommitsNewLayoutAndDensityTier
 
     auto initial = StartupWindowTestAccess::CurrentPhysicalLayout(window);
     ASSERT_TRUE(initial.IsOk()) << initial.GetError().Message();
-    const StartupMonitorWorkArea workArea = MakeSyntheticFullHdWorkAreaCenteredOn(initial.Unwrap());
+    const MonitorWorkArea workArea = MakeSyntheticFullHdWorkAreaCenteredOn(initial.Unwrap());
 
     ASSERT_TRUE(StartupWindowTestAccess::RequestDpiChangeForTest(window, 144, workArea).IsOk());
     ASSERT_TRUE(StartupWindowTestAccess::ProbeResponsive(window, std::chrono::seconds{5}).IsOk());
@@ -192,7 +192,7 @@ TEST_F(StartupWindowWin32Fixture, DynamicDpiTierDecodeFailureIsStickyAndClosesHe
 
     auto initial = StartupWindowTestAccess::CurrentPhysicalLayout(window);
     ASSERT_TRUE(initial.IsOk()) << initial.GetError().Message();
-    const StartupMonitorWorkArea workArea = MakeSyntheticFullHdWorkAreaCenteredOn(initial.Unwrap());
+    const MonitorWorkArea workArea = MakeSyntheticFullHdWorkAreaCenteredOn(initial.Unwrap());
     ASSERT_TRUE(StartupWindowTestAccess::RequestDpiChangeForTest(window, 144, workArea).IsOk());
     ASSERT_TRUE(StartupWindowTestAccess::WaitForTerminal(window, std::chrono::seconds{5}).IsOk());
 

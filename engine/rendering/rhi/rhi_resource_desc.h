@@ -106,43 +106,43 @@ struct TextureBlockLayout {
     std::uint32_t bytesPerBlock = 0;
 };
 
-enum class RhiPlacedResourceKind : std::uint32_t {
+enum class PlacedResourceKind : std::uint32_t {
     None = 0,
     Buffer = 1 << 0,
     Texture = 1 << 1,
 };
 
-[[nodiscard]] constexpr auto operator|(RhiPlacedResourceKind a, RhiPlacedResourceKind b) noexcept
-    -> RhiPlacedResourceKind {
-    return static_cast<RhiPlacedResourceKind>(static_cast<std::uint32_t>(a) |
+[[nodiscard]] constexpr auto operator|(PlacedResourceKind a, PlacedResourceKind b) noexcept
+    -> PlacedResourceKind {
+    return static_cast<PlacedResourceKind>(static_cast<std::uint32_t>(a) |
                                               static_cast<std::uint32_t>(b));
 }
 
-[[nodiscard]] constexpr auto operator&(RhiPlacedResourceKind a, RhiPlacedResourceKind b) noexcept
-    -> RhiPlacedResourceKind {
-    return static_cast<RhiPlacedResourceKind>(static_cast<std::uint32_t>(a) &
+[[nodiscard]] constexpr auto operator&(PlacedResourceKind a, PlacedResourceKind b) noexcept
+    -> PlacedResourceKind {
+    return static_cast<PlacedResourceKind>(static_cast<std::uint32_t>(a) &
                                               static_cast<std::uint32_t>(b));
 }
 
-[[nodiscard]] constexpr auto HasAnyFlag(RhiPlacedResourceKind value,
-                                        RhiPlacedResourceKind flag) noexcept -> bool {
-    return (value & flag) != RhiPlacedResourceKind::None;
+[[nodiscard]] constexpr auto HasAnyFlag(PlacedResourceKind value,
+                                        PlacedResourceKind flag) noexcept -> bool {
+    return (value & flag) != PlacedResourceKind::None;
 }
 
-[[nodiscard]] constexpr auto IsKnownPlacedResourceKindMask(RhiPlacedResourceKind value) noexcept
+[[nodiscard]] constexpr auto IsKnownPlacedResourceKindMask(PlacedResourceKind value) noexcept
     -> bool {
-    constexpr std::uint32_t kKnownMask = static_cast<std::uint32_t>(RhiPlacedResourceKind::Buffer) |
-                                         static_cast<std::uint32_t>(RhiPlacedResourceKind::Texture);
+    constexpr std::uint32_t kKnownMask = static_cast<std::uint32_t>(PlacedResourceKind::Buffer) |
+                                         static_cast<std::uint32_t>(PlacedResourceKind::Texture);
     const std::uint32_t bits = static_cast<std::uint32_t>(value);
     return bits != 0 && (bits & ~kKnownMask) == 0;
 }
 
-[[nodiscard]] constexpr auto IsSinglePlacedResourceKind(RhiPlacedResourceKind value) noexcept
+[[nodiscard]] constexpr auto IsSinglePlacedResourceKind(PlacedResourceKind value) noexcept
     -> bool {
-    return value == RhiPlacedResourceKind::Buffer || value == RhiPlacedResourceKind::Texture;
+    return value == PlacedResourceKind::Buffer || value == PlacedResourceKind::Texture;
 }
 
-enum class RhiPlacedResourceInitialization : std::uint8_t {
+enum class PlacedResourceInitialization : std::uint8_t {
     Uninitialized,
     FullOverwrite,
     Clear,
@@ -222,23 +222,23 @@ struct AccelerationStructureInfo {
     GpuMemoryDomain memoryDomain = GpuMemoryDomain::AccelerationStructure;
 };
 
-struct RhiBackingBlockDesc {
+struct BackingBlockDesc {
     std::uint64_t size = 0;
     std::uint64_t alignment = 1;
     std::uint64_t requiredResourceSize = 0;
     std::uint64_t requiredResourceAlignment = 1;
-    // Backend-specific compatibility key copied from RhiPlacedResourceRequirements. Vulkan uses
+    // Backend-specific compatibility key copied from PlacedResourceRequirements. Vulkan uses
     // native memoryTypeBits; D3D12 uses a private domain/resource-family mask.
     std::uint32_t memoryTypeBits = 0;
     GpuMemoryDomain domain = GpuMemoryDomain::DeviceLocal;
-    RhiPlacedResourceKind allowedResourceKinds = RhiPlacedResourceKind::None;
+    PlacedResourceKind allowedResourceKinds = PlacedResourceKind::None;
     GpuMappingCoherency mappingCoherency = GpuMappingCoherency::NonMappable;
     GpuMemoryBudgetClass budgetClass = GpuMemoryBudgetClass::Default;
     const char* debugName = nullptr;
 };
 
-struct RhiPlacedResourceRequirements {
-    RhiPlacedResourceKind resourceKind = RhiPlacedResourceKind::None;
+struct PlacedResourceRequirements {
+    PlacedResourceKind resourceKind = PlacedResourceKind::None;
     std::uint64_t requiredAllocationSize = 0;
     std::uint64_t requiredAllocationAlignment = 1;
     // Backend-specific compatibility key. Callers must round-trip it through RHI backing/placed
@@ -250,7 +250,7 @@ struct RhiPlacedResourceRequirements {
     GpuMemoryBudgetClass budgetClass = GpuMemoryBudgetClass::Default;
 };
 
-// Result of RHIDevice::MergePlacedRequirements. Answers whether a group of placed resources can
+// Result of Device::MergePlacedRequirements. Answers whether a group of placed resources can
 // share one backing block, and if so, what merged size/alignment/compatibility simultaneously
 // satisfies every member. Backend-specific memoryCompatibilityMask semantics stay inside the RHI:
 // Vulkan intersects hardware memoryTypeBits (AND; empty intersection rejects the group), D3D12
@@ -258,10 +258,10 @@ struct RhiPlacedResourceRequirements {
 //
 // `compatible == false` carries a rejection reason in `rejectionReason`; the merged backing fields
 // are zeroed in that case. `compatible == true` carries the merged backing requirement that
-// FrameGraph feeds into MakeRhiBackingBlockDescForPlacedResource.
-struct RhiMergedBackingRequirement {
+// FrameGraph feeds into MakeBackingBlockDesc.
+struct MergedBackingRequirement {
     bool compatible = false;
-    RhiPlacedResourceKind resourceKind = RhiPlacedResourceKind::None;
+    PlacedResourceKind resourceKind = PlacedResourceKind::None;
     std::uint64_t requiredAllocationSize = 0;      // max across members
     std::uint64_t requiredAllocationAlignment = 1; // max across members
     std::uint32_t memoryCompatibilityMask = 0;     // AND (Vulkan) / exact-match (D3D12)
@@ -355,15 +355,15 @@ struct BufferDesc {
     const char* debugName = nullptr;
 };
 
-struct RhiPlacedBufferDesc {
-    RhiBackingBlockHandle backingBlock{};
+struct PlacedBufferDesc {
+    BackingBlockHandle backingBlock{};
     std::uint64_t offset = 0;
     std::uint64_t requiredAllocationSize = 0;
     std::uint64_t requiredAllocationAlignment = 1;
     std::uint32_t memoryTypeBits = 0;
     BufferDesc buffer{};
     ResourceState initialState = ResourceState::Undefined;
-    RhiPlacedResourceInitialization initialization = RhiPlacedResourceInitialization::Uninitialized;
+    PlacedResourceInitialization initialization = PlacedResourceInitialization::Uninitialized;
     bool physicalAliasingEnabled = false;
 };
 
@@ -441,15 +441,15 @@ struct TextureDesc {
     const char* debugName = nullptr;
 };
 
-struct RhiPlacedTextureDesc {
-    RhiBackingBlockHandle backingBlock{};
+struct PlacedTextureDesc {
+    BackingBlockHandle backingBlock{};
     std::uint64_t offset = 0;
     std::uint64_t requiredAllocationSize = 0;
     std::uint64_t requiredAllocationAlignment = 1;
     std::uint32_t memoryTypeBits = 0;
     TextureDesc texture{};
     ResourceState initialState = ResourceState::Undefined;
-    RhiPlacedResourceInitialization initialization = RhiPlacedResourceInitialization::Uninitialized;
+    PlacedResourceInitialization initialization = PlacedResourceInitialization::Uninitialized;
     bool physicalAliasingEnabled = false;
 };
 
@@ -596,7 +596,7 @@ struct TextureCopyRegion {
     return value != 0 && (value & (value - 1U)) == 0;
 }
 
-[[nodiscard]] inline auto Validate(const RhiBackingBlockDesc& desc) -> Result<void> {
+[[nodiscard]] inline auto Validate(const BackingBlockDesc& desc) -> Result<void> {
     if (desc.size == 0) {
         return Result<void>::Err(ErrorCode::InvalidData, "RhiBackingBlockDesc: size must be > 0",
                                  duct::ErrorSubsystem::Rendering);
@@ -647,7 +647,7 @@ struct TextureCopyRegion {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] inline auto Validate(const RhiPlacedResourceRequirements& requirements)
+[[nodiscard]] inline auto Validate(const PlacedResourceRequirements& requirements)
     -> Result<void> {
     if (!IsSinglePlacedResourceKind(requirements.resourceKind)) {
         return Result<void>::Err(
@@ -690,10 +690,10 @@ struct TextureCopyRegion {
     return Result<void>::Ok();
 }
 
-// Validate a merged backing requirement produced by RHIDevice::MergePlacedRequirements.
+// Validate a merged backing requirement produced by Device::MergePlacedRequirements.
 // Only meaningful when `compatible == true`; rejected merges (compatible == false) carry only a
 // reason string and are not subject to field validation.
-[[nodiscard]] inline auto Validate(const RhiMergedBackingRequirement& merged) -> Result<void> {
+[[nodiscard]] inline auto Validate(const MergedBackingRequirement& merged) -> Result<void> {
     if (!merged.compatible) {
         return Result<void>::Ok();
     }
@@ -745,8 +745,8 @@ struct TextureCopyRegion {
 
 [[nodiscard]] inline auto ValidatePlacedAllocationRequirements(
     std::uint64_t requiredAllocationSize, std::uint64_t requiredAllocationAlignment,
-    std::uint32_t memoryCompatibilityMask, const RhiPlacedResourceRequirements& requirements,
-    RhiPlacedResourceKind requiredKind, const char* label) -> Result<void> {
+    std::uint32_t memoryCompatibilityMask, const PlacedResourceRequirements& requirements,
+    PlacedResourceKind requiredKind, const char* label) -> Result<void> {
     auto validation = Validate(requirements);
     if (validation.IsErr()) {
         return validation;
@@ -779,22 +779,22 @@ struct TextureCopyRegion {
 }
 
 [[nodiscard]] inline auto
-MakeRhiBackingBlockDescForPlacedResource(const RhiPlacedResourceRequirements& requirements,
+MakeBackingBlockDesc(const PlacedResourceRequirements& requirements,
                                          std::uint64_t blockSize, const char* debugName)
-    -> Result<RhiBackingBlockDesc> {
+    -> Result<BackingBlockDesc> {
     auto validation = Validate(requirements);
     if (validation.IsErr()) {
-        return Result<RhiBackingBlockDesc>::Err(std::move(validation).TakeError());
+        return Result<BackingBlockDesc>::Err(std::move(validation).TakeError());
     }
     if (blockSize < requirements.requiredAllocationSize) {
-        return Result<RhiBackingBlockDesc>::Err(
+        return Result<BackingBlockDesc>::Err(
             ErrorCode::InvalidData,
             "MakeRhiBackingBlockDescForPlacedResource: block size is smaller than required "
             "allocation size",
             duct::ErrorSubsystem::Rendering);
     }
 
-    RhiBackingBlockDesc desc{
+    BackingBlockDesc desc{
         .size = blockSize,
         .alignment = requirements.backingBlockAlignment,
         .requiredResourceSize = requirements.requiredAllocationSize,
@@ -808,9 +808,9 @@ MakeRhiBackingBlockDescForPlacedResource(const RhiPlacedResourceRequirements& re
     };
     auto backingValidation = Validate(desc);
     if (backingValidation.IsErr()) {
-        return Result<RhiBackingBlockDesc>::Err(std::move(backingValidation).TakeError());
+        return Result<BackingBlockDesc>::Err(std::move(backingValidation).TakeError());
     }
-    return Result<RhiBackingBlockDesc>::Ok(desc);
+    return Result<BackingBlockDesc>::Ok(desc);
 }
 
 [[nodiscard]] inline auto Validate(const TextureDesc& desc) -> Result<void> {
@@ -931,11 +931,11 @@ MakeRhiBackingBlockDescForPlacedResource(const RhiPlacedResourceRequirements& re
 }
 
 [[nodiscard]] inline auto
-ValidatePlacedCommon(RhiBackingBlockHandle backingBlock, std::uint64_t offset,
+ValidatePlacedCommon(BackingBlockHandle backingBlock, std::uint64_t offset,
                      std::uint64_t requiredAllocationSize,
                      std::uint64_t requiredAllocationAlignment, std::uint32_t memoryTypeBits,
-                     RhiPlacedResourceInitialization initialization, bool physicalAliasingEnabled,
-                     const RhiBackingBlockDesc& backingDesc, RhiPlacedResourceKind requiredKind,
+                     PlacedResourceInitialization initialization, bool physicalAliasingEnabled,
+                     const BackingBlockDesc& backingDesc, PlacedResourceKind requiredKind,
                      const char* label) -> Result<void> {
     auto backingValidation = Validate(backingDesc);
     if (backingValidation.IsErr()) {
@@ -1006,7 +1006,7 @@ ValidatePlacedCommon(RhiBackingBlockHandle backingBlock, std::uint64_t offset,
                                  duct::ErrorSubsystem::Rendering);
     }
     if (physicalAliasingEnabled &&
-        initialization == RhiPlacedResourceInitialization::Uninitialized) {
+        initialization == PlacedResourceInitialization::Uninitialized) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             std::string(label) +
@@ -1016,13 +1016,13 @@ ValidatePlacedCommon(RhiBackingBlockHandle backingBlock, std::uint64_t offset,
     return Result<void>::Ok();
 }
 
-[[nodiscard]] inline auto Validate(const RhiPlacedBufferDesc& desc,
-                                   const RhiBackingBlockDesc& backingDesc) -> Result<void> {
+[[nodiscard]] inline auto Validate(const PlacedBufferDesc& desc,
+                                   const BackingBlockDesc& backingDesc) -> Result<void> {
     auto common =
         ValidatePlacedCommon(desc.backingBlock, desc.offset, desc.requiredAllocationSize,
                              desc.requiredAllocationAlignment, desc.memoryTypeBits,
                              desc.initialization, desc.physicalAliasingEnabled, backingDesc,
-                             RhiPlacedResourceKind::Buffer, "RhiPlacedBufferDesc");
+                             PlacedResourceKind::Buffer, "RhiPlacedBufferDesc");
     if (common.IsErr()) {
         return common;
     }
@@ -1044,13 +1044,13 @@ ValidatePlacedCommon(RhiBackingBlockHandle backingBlock, std::uint64_t offset,
     return Result<void>::Ok();
 }
 
-[[nodiscard]] inline auto Validate(const RhiPlacedTextureDesc& desc,
-                                   const RhiBackingBlockDesc& backingDesc) -> Result<void> {
+[[nodiscard]] inline auto Validate(const PlacedTextureDesc& desc,
+                                   const BackingBlockDesc& backingDesc) -> Result<void> {
     auto common =
         ValidatePlacedCommon(desc.backingBlock, desc.offset, desc.requiredAllocationSize,
                              desc.requiredAllocationAlignment, desc.memoryTypeBits,
                              desc.initialization, desc.physicalAliasingEnabled, backingDesc,
-                             RhiPlacedResourceKind::Texture, "RhiPlacedTextureDesc");
+                             PlacedResourceKind::Texture, "RhiPlacedTextureDesc");
     if (common.IsErr()) {
         return common;
     }

@@ -24,7 +24,7 @@ enum class AssetInputState : std::uint8_t { Unknown, Current, Changed, Missing, 
 
 inline constexpr std::uintmax_t kAssetQueryMaxFingerprintBytes = 1024ULL * 1024 * 1024;
 
-struct ProjectAssetRecord {
+struct CatalogRecord {
     std::string sourcePath{}; // Current or historical locator; never a persistent identity.
     std::string subassetKey{};
     std::string objectName{}; // Material/texture object name on child rows; empty on parents.
@@ -41,15 +41,15 @@ struct ProjectAssetRecord {
     std::string diagnostic{};
 };
 
-struct ProjectAssetCatalog {
+struct Catalog {
     std::filesystem::path projectRoot{};
     std::filesystem::path contentRoot{};
     std::vector<std::string> folders{}; // Content-relative paths, including the root "".
-    std::vector<ProjectAssetRecord> assets{};
+    std::vector<CatalogRecord> assets{};
     std::string indexDiagnostic{};
 };
 
-struct ProjectAssetQuery {
+struct CatalogQuery {
     std::filesystem::path projectRoot{};
     std::filesystem::path contentRoot{};
     std::size_t maxEntries = 100000;
@@ -61,8 +61,8 @@ struct ProjectAssetQuery {
 // An incomplete traversal fails explicitly; a corrupt individual sidecar remains a catalog row.
 // Import input fingerprint verification is staged to maxFingerprintBytes; remaining inputs stay
 // Unknown with a diagnostic instead of failing the catalog.
-[[nodiscard]] auto QueryProjectAssets(const ProjectAssetQuery& query,
+[[nodiscard]] auto QueryAssets(const CatalogQuery& query,
                                       const std::atomic_bool& cancelled)
-    -> Result<ProjectAssetCatalog>;
+    -> Result<Catalog>;
 
 } // namespace duct::asset_database

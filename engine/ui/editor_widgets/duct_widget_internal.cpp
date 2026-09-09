@@ -20,7 +20,7 @@ constexpr float kProjectManagerSelectableRounding = 5.0F;
 constexpr float kProjectManagerSelectableStrokeWidth = 1.0F;
 constexpr float kProjectManagerSelectableSelectedStrokeWidth = 1.5F;
 
-[[nodiscard]] auto ResolveColor(const dgui::Context& context, ui_theme::UiColorRole role)
+[[nodiscard]] auto ResolveColor(const dgui::Context& context, ui_theme::ColorRole role)
     -> Result<dgui::Color> {
     return context.ResolveColor(role);
 }
@@ -166,11 +166,11 @@ auto DrawProjectManagerSelectableChrome(const dgui::Context& context, dgui::Canv
                                         const dgui::Rect& rect,
                                         const dgui::InteractionResult& interaction,
                                         bool selected, float scale) -> Result<void> {
-    DUCT_TRY_ASSIGN(const auto raised, ResolveColor(context, ui_theme::UiColorRole::SurfaceRaised));
+    DUCT_TRY_ASSIGN(const auto raised, ResolveColor(context, ui_theme::ColorRole::SurfaceRaised));
     DUCT_TRY_ASSIGN(const auto raisedHover,
-                    ResolveColor(context, ui_theme::UiColorRole::SurfaceRaisedHover));
-    DUCT_TRY_ASSIGN(const auto border, ResolveColor(context, ui_theme::UiColorRole::Border));
-    DUCT_TRY_ASSIGN(const auto accent, ResolveColor(context, ui_theme::UiColorRole::Accent));
+                    ResolveColor(context, ui_theme::ColorRole::SurfaceRaisedHover));
+    DUCT_TRY_ASSIGN(const auto border, ResolveColor(context, ui_theme::ColorRole::Border));
+    DUCT_TRY_ASSIGN(const auto accent, ResolveColor(context, ui_theme::ColorRole::Accent));
     DUCT_TRY(canvas.AddRectFilled(rect.min, rect.max, interaction.hovered ? raisedHover : raised,
                                   kProjectManagerSelectableRounding * scale));
     return canvas.AddRect(rect.min, rect.max, selected ? accent : border,

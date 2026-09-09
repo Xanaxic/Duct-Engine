@@ -30,7 +30,7 @@ struct LiveD3D12Device {
     duct::platform::Platform platform;
     duct::platform::Window window;
     duct::tests::rendering::RequiredValidationDiagnosticsGuard validationDiagnostics;
-    std::unique_ptr<duct::rhi::RHIDevice> device;
+    std::unique_ptr<duct::rhi::Device> device;
     duct::rhi::PresentationTargetHandle primaryPresentationTarget{};
 };
 
@@ -56,13 +56,13 @@ struct LiveD3D12Device {
     }
     auto window = std::move(windowResult).Unwrap();
 
-    duct::rhi::RHIConfig config{};
+    duct::rhi::Config config{};
     config.preferredBackend = duct::rhi::Backend::D3D12;
     config.validationPolicy = duct::tests::rendering::kRequiredGpuValidationPolicy;
     config.enableDebugLabels = true;
     config.maxFramesInFlight = 1;
 
-    auto deviceResult = duct::rhi::CreateRHIDevice(config, window);
+    auto deviceResult = duct::rhi::CreateDevice(config, window);
     if (deviceResult.IsErr()) {
         return duct::Result<LiveD3D12Device>::Err(std::move(deviceResult).TakeError());
     }
@@ -106,7 +106,7 @@ TEST(D3D12RayTracingUnsupportedOrSmoke,
     const duct::rhi::AccelerationStructureDesc desc = MakeBottomLevelAccelerationStructureDesc();
     ASSERT_TRUE(duct::rhi::Validate(desc).IsOk());
 
-    const duct::rhi::RHIFeatureProfile& profile = device.GetFeatureProfile();
+    const duct::rhi::FeatureProfile& profile = device.GetFeatureProfile();
     SCOPED_TRACE(::testing::Message()
                  << "supportsAccelerationStructures="
                  << (profile.supportsAccelerationStructures ? "true" : "false"));

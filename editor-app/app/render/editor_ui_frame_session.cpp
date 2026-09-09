@@ -30,7 +30,7 @@ UiFrameSession::UiFrameSession(UiFrameSession&& other) noexcept
     other.backend_ = nullptr;
     other.window_ = nullptr;
     other.dguiRuntime_ = nullptr;
-    other.hostToken_ = ui_runtime::UiHostFrameToken{};
+    other.hostToken_ = ui_runtime::HostFrameToken{};
     other.dguiFrame_.reset();
     other.active_ = false;
 }
@@ -54,7 +54,7 @@ auto UiFrameSession::operator=(UiFrameSession&& other) noexcept
     other.backend_ = nullptr;
     other.window_ = nullptr;
     other.dguiRuntime_ = nullptr;
-    other.hostToken_ = ui_runtime::UiHostFrameToken{};
+    other.hostToken_ = ui_runtime::HostFrameToken{};
     other.dguiFrame_.reset();
     other.active_ = false;
     return *this;
@@ -116,10 +116,10 @@ auto UiFrameSession::ActiveDguiFrame() -> Result<std::reference_wrapper<dgui::Fr
     return Result<std::reference_wrapper<dgui::Frame>>::Ok(*dguiFrame_);
 }
 
-auto UiFrameSession::End() -> Result<imgui_backend::UiBackendFinalizedFrameToken> {
+auto UiFrameSession::End() -> Result<imgui_backend::FinalizedFrameToken> {
     if (!active_ || backend_ == nullptr || window_ == nullptr || !hostToken_.IsValid() ||
         !dguiFrame_.has_value()) {
-        return Result<imgui_backend::UiBackendFinalizedFrameToken>::Err(
+        return Result<imgui_backend::FinalizedFrameToken>::Err(
             ErrorCode::InvalidData, "EditorUiFrameSession::End requires an active session",
             duct::ErrorSubsystem::Editor);
     }
@@ -130,7 +130,7 @@ auto UiFrameSession::End() -> Result<imgui_backend::UiBackendFinalizedFrameToken
             return duct::PropagateError(std::move(aborted).TakeError(),
                                         "EditorUiFrameSession abort after DGUI end failure");
         }
-        return Result<imgui_backend::UiBackendFinalizedFrameToken>::Err(
+        return Result<imgui_backend::FinalizedFrameToken>::Err(
             std::move(semanticTokenResult).TakeError());
     }
     const auto semanticToken = semanticTokenResult.Unwrap();
@@ -140,7 +140,7 @@ auto UiFrameSession::End() -> Result<imgui_backend::UiBackendFinalizedFrameToken
             return duct::PropagateError(std::move(aborted).TakeError(),
                                         "EditorUiFrameSession abort after semantic token mismatch");
         }
-        return Result<imgui_backend::UiBackendFinalizedFrameToken>::Err(
+        return Result<imgui_backend::FinalizedFrameToken>::Err(
             ErrorCode::InvalidData,
             "EditorUiFrameSession semantic token does not match the host frame",
             duct::ErrorSubsystem::Editor);
@@ -152,9 +152,9 @@ auto UiFrameSession::End() -> Result<imgui_backend::UiBackendFinalizedFrameToken
         backend_ = nullptr;
         window_ = nullptr;
         dguiRuntime_ = nullptr;
-        hostToken_ = ui_runtime::UiHostFrameToken{};
+        hostToken_ = ui_runtime::HostFrameToken{};
         dguiFrame_.reset();
-        return Result<imgui_backend::UiBackendFinalizedFrameToken>::Err(
+        return Result<imgui_backend::FinalizedFrameToken>::Err(
             std::move(ended).TakeError());
     }
     active_ = false;
@@ -162,7 +162,7 @@ auto UiFrameSession::End() -> Result<imgui_backend::UiBackendFinalizedFrameToken
     backend_ = nullptr;
     window_ = nullptr;
     dguiRuntime_ = nullptr;
-    hostToken_ = ui_runtime::UiHostFrameToken{};
+    hostToken_ = ui_runtime::HostFrameToken{};
     dguiFrame_.reset();
     return ended;
 }
@@ -189,7 +189,7 @@ auto UiFrameSession::Abort() -> Result<void> {
     backend_ = nullptr;
     window_ = nullptr;
     dguiRuntime_ = nullptr;
-    hostToken_ = ui_runtime::UiHostFrameToken{};
+    hostToken_ = ui_runtime::HostFrameToken{};
     dguiFrame_.reset();
     return result;
 }

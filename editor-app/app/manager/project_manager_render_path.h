@@ -69,22 +69,22 @@ class ProjectManagerRenderPath final : public app::IRenderPath,
     auto HandleEvent(app::EngineContext& engine, const platform::Event& event)
         -> Result<app::EventDisposition> override;
     auto OnCloseRequested(app::EngineContext& engine) -> Result<app::CloseDecision> override;
-    [[nodiscard]] auto BeginRenderFrame(app::EngineContext& engine) -> Result<void> override;
-    [[nodiscard]] auto BindFrameResourceContext(app::RenderFrameResourceContext context)
+    [[nodiscard]] auto BeginFrame(app::EngineContext& engine) -> Result<void> override;
+    [[nodiscard]] auto BindFrameResourceContext(app::FrameResourceContext context)
         -> Result<void> override;
     [[nodiscard]] auto AcquireFrameOutputs(app::EngineContext& engine) -> Result<void> override;
     [[nodiscard]] auto BeginFrameGraphBuild(app::EngineContext& engine) -> Result<void> override;
-    [[nodiscard]] auto AbortRenderFrame(render::RenderFrameAbortReason reason)
+    [[nodiscard]] auto AbortFrame(render::FrameAbortReason reason)
         -> Result<void> override;
-    [[nodiscard]] auto AbortPreparedFrame(render::RenderFrameAbortReason reason)
+    [[nodiscard]] auto AbortPreparedFrame(render::FrameAbortReason reason)
         -> Result<void> override;
     [[nodiscard]] auto NotifySubmittedFrameDeviceLost(std::string_view message)
         -> Result<void> override;
-    [[nodiscard]] auto PrepareRenderFrameSubmission() -> Result<void> override;
-    [[nodiscard]] auto ConfirmRenderFrameGpuSubmission() -> Result<void> override;
-    [[nodiscard]] auto PresentRenderFrame() -> Result<void> override;
-    [[nodiscard]] auto RetireRenderFrame() -> Result<void> override;
-    [[nodiscard]] auto CurrentRenderFrameSlot() const -> Result<std::uint32_t> override;
+    [[nodiscard]] auto PrepareFrameSubmission() -> Result<void> override;
+    [[nodiscard]] auto ConfirmFrameGpuSubmission() -> Result<void> override;
+    [[nodiscard]] auto PresentFrame() -> Result<void> override;
+    [[nodiscard]] auto RetireFrame() -> Result<void> override;
+    [[nodiscard]] auto CurrentFrameSlot() const -> Result<std::uint32_t> override;
 
   private:
     struct Impl;

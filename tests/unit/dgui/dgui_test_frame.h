@@ -17,11 +17,11 @@
 
 namespace duct::ui_runtime::detail {
 
-class UiFrameContractTestAccess final {
+class FrameContractTestAccess final {
   public:
     [[nodiscard]] static constexpr auto MakeHost(std::uint64_t serial) noexcept
-        -> UiHostFrameToken {
-        return UiHostFrameToken{serial};
+        -> HostFrameToken {
+        return HostFrameToken{serial};
     }
 };
 
@@ -33,7 +33,7 @@ inline void AddLogicalTestFont(float sizePixels = 0.0F, const char* fontPath = n
     ImFontConfig config{};
     config.SizePixels = sizePixels;
     const std::string key =
-        ui_theme::UiFontHandleKey(ui_theme::UiFontHandle{.slot = 1, .generation = 1});
+        ui_theme::FontHandleKey(ui_theme::FontHandle{.slot = 1, .generation = 1});
     const int written = std::snprintf(config.Name, sizeof(config.Name), "%s", key.c_str());
     const bool nameWritten =
         written >= 0 && static_cast<std::size_t>(written) < sizeof(config.Name);
@@ -187,7 +187,7 @@ struct DrawListQuadSnapshot {
 [[nodiscard]] inline auto BeginFrame(Runtime& runtime, const ui_runtime::UiDrawContext& ui)
     -> Result<Frame> {
     static std::atomic<std::uint64_t> nextSerial{1};
-    return runtime.BeginFrame(ui_runtime::detail::UiFrameContractTestAccess::MakeHost(
+    return runtime.BeginFrame(ui_runtime::detail::FrameContractTestAccess::MakeHost(
                                   nextSerial.fetch_add(1, std::memory_order_relaxed)),
                               ui);
 }

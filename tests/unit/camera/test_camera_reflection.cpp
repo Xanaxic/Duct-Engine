@@ -1,13 +1,13 @@
 // Unit tests for CameraComponent reflection + inspector registration (spec §E4-C).
 //
 // Verifies:
-//   - RegisterCameraReflection populates the TypeRegistry with CameraComponent
+//   - RegisterReflection populates the TypeRegistry with CameraComponent
 //     and the ProjectionType enum, and the inspector registry with an accessor
 //   - all seven fields are reflected and readable through PropertyInfo
 //   - the projection field is PropertyType::Enum and its stored value resolves
 //     to the enum name via the property's enumHash
 //   - the accessor fetches a real CameraComponent from a World entity
-//   - RegisterCameraReflection is idempotent (safe to call twice)
+//   - RegisterReflection is idempotent (safe to call twice)
 
 #include "engine/camera/camera_component.h"
 #include "engine/core/reflection/type_registry.h"
@@ -43,7 +43,7 @@ TEST(CameraReflection, RegistersComponentEnumAndAccessor) {
     core::TypeRegistry typeRegistry;
     ecs::ComponentInspectorRegistry inspector;
     ecs::ComponentEditorRegistry editor;
-    ASSERT_TRUE(camera::RegisterCameraReflection(typeRegistry, inspector, editor).IsOk());
+    ASSERT_TRUE(camera::RegisterReflection(typeRegistry, inspector, editor).IsOk());
 
     EXPECT_TRUE(typeRegistry.GetComponentType(CameraComponent::StaticTypeHash()).IsOk());
     EXPECT_TRUE(
@@ -56,7 +56,7 @@ TEST(CameraReflection, AllSevenFieldsReflected) {
     core::TypeRegistry typeRegistry;
     ecs::ComponentInspectorRegistry inspector;
     ecs::ComponentEditorRegistry editor;
-    ASSERT_TRUE(camera::RegisterCameraReflection(typeRegistry, inspector, editor).IsOk());
+    ASSERT_TRUE(camera::RegisterReflection(typeRegistry, inspector, editor).IsOk());
     auto componentTypeResult = typeRegistry.GetComponentType(CameraComponent::StaticTypeHash());
     ASSERT_TRUE(componentTypeResult.IsOk());
     const auto& desc = componentTypeResult.Unwrap().get();
@@ -75,7 +75,7 @@ TEST(CameraReflection, ProjectionIsEnumWithResolvableName) {
     core::TypeRegistry typeRegistry;
     ecs::ComponentInspectorRegistry inspector;
     ecs::ComponentEditorRegistry editor;
-    ASSERT_TRUE(camera::RegisterCameraReflection(typeRegistry, inspector, editor).IsOk());
+    ASSERT_TRUE(camera::RegisterReflection(typeRegistry, inspector, editor).IsOk());
     auto componentTypeResult = typeRegistry.GetComponentType(CameraComponent::StaticTypeHash());
     ASSERT_TRUE(componentTypeResult.IsOk());
     const auto& desc = componentTypeResult.Unwrap().get();
@@ -102,7 +102,7 @@ TEST(CameraReflection, AccessorReadsCameraFromWorld) {
     core::TypeRegistry typeRegistry;
     ecs::ComponentInspectorRegistry inspector;
     ecs::ComponentEditorRegistry editor;
-    ASSERT_TRUE(camera::RegisterCameraReflection(typeRegistry, inspector, editor).IsOk());
+    ASSERT_TRUE(camera::RegisterReflection(typeRegistry, inspector, editor).IsOk());
 
     ecs::World world;
     auto entity = world.CreateEntity();
@@ -136,7 +136,7 @@ TEST(CameraReflection, EditorAccessorWritesCameraInWorld) {
     core::TypeRegistry typeRegistry;
     ecs::ComponentInspectorRegistry inspector;
     ecs::ComponentEditorRegistry editor;
-    ASSERT_TRUE(camera::RegisterCameraReflection(typeRegistry, inspector, editor).IsOk());
+    ASSERT_TRUE(camera::RegisterReflection(typeRegistry, inspector, editor).IsOk());
 
     ecs::World world;
     auto entity = world.CreateEntity();
@@ -155,15 +155,15 @@ TEST(CameraReflection, IdempotentAcrossTwoCalls) {
     core::TypeRegistry typeRegistry;
     ecs::ComponentInspectorRegistry inspector;
     ecs::ComponentEditorRegistry editor;
-    ASSERT_TRUE(camera::RegisterCameraReflection(typeRegistry, inspector, editor).IsOk());
-    ASSERT_TRUE(camera::RegisterCameraReflection(typeRegistry, inspector, editor).IsOk());
+    ASSERT_TRUE(camera::RegisterReflection(typeRegistry, inspector, editor).IsOk());
+    ASSERT_TRUE(camera::RegisterReflection(typeRegistry, inspector, editor).IsOk());
 }
 
 TEST(CameraReflection, BinarySerializationRoundTripsProjectionEnum) {
     core::TypeRegistry typeRegistry;
     ecs::ComponentInspectorRegistry inspector;
     ecs::ComponentEditorRegistry editor;
-    ASSERT_TRUE(camera::RegisterCameraReflection(typeRegistry, inspector, editor).IsOk());
+    ASSERT_TRUE(camera::RegisterReflection(typeRegistry, inspector, editor).IsOk());
 
     CameraComponent original;
     original.projection = ProjectionType::Orthographic;

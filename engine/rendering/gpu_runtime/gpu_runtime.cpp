@@ -47,7 +47,7 @@ auto GpuRuntime::Create(const GpuRuntimeCreateDesc& desc) -> Result<GpuRuntime> 
     return Result<GpuRuntime>::Ok(GpuRuntime(desc));
 }
 
-auto GpuRuntime::GetDevice() const noexcept -> rhi::RHIDevice& {
+auto GpuRuntime::GetDevice() const noexcept -> rhi::Device& {
     assert(state_ && state_->device != nullptr);
     return *state_->device;
 }

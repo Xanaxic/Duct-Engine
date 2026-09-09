@@ -90,7 +90,7 @@ public:
 | Vulkan/D3D12/驱动调用失败且不是更具体错误 | `BackendFailure` |
 | 明确的 GPU 设备移除/丢失 | `DeviceLost` |
 
-具体到 rendering 状态机：`RenderFrameLifecycle` 的非法 transition、过期 token、错误 phase，
+具体到 rendering 状态机：`FrameLifecycle` 的非法 transition、过期 token、错误 phase，
 以及 D3D12 frame/command-list 的调用顺序错误使用 `InvalidState`；外来 token、无效
 serial/slot、非法 desc/handle/尺寸/格式继续使用 `InvalidData`。
 | swapchain acquire/present 明确过期 | `SwapchainOutOfDate` |

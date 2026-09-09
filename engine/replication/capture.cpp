@@ -6,8 +6,8 @@
 
 namespace duct::replication {
 
-auto CaptureSnapshot(const ecs::World& world, const ReplicationSchema& schema,
-                     const ReplicationComponentSet& componentSet, const ReplicationIdMap& idMap,
+auto CaptureSnapshot(const ecs::World& world, const Schema& schema,
+                     const ComponentSet& componentSet, const IdMap& idMap,
                      networking::NetworkTick tick) -> Result<SnapshotPayload> {
     SnapshotPayload snapshot;
     snapshot.tick = tick;
@@ -42,7 +42,7 @@ auto CaptureSnapshot(const ecs::World& world, const ReplicationSchema& schema,
                     return Result<SnapshotPayload>::Err(std::move(copyResult).TakeError());
                 }
                 auto encodeResult =
-                    EncodeReplicatedValue(payloadWriter, propertySchema.type, storage);
+                    EncodeValue(payloadWriter, propertySchema.type, storage);
                 if (encodeResult.IsErr()) {
                     return Result<SnapshotPayload>::Err(std::move(encodeResult).TakeError());
                 }

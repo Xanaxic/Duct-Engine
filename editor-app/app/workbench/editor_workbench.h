@@ -26,7 +26,7 @@ class StartupGateWriter;
 } // namespace duct::app
 
 namespace duct::render_runtime {
-class RenderRuntimeInstance;
+class Instance;
 } // namespace duct::render_runtime
 
 namespace duct::platform {
@@ -62,8 +62,8 @@ struct WorkbenchDesc {
 
 struct WorkbenchFrameDesc {
     dgui::Frame* dguiFrame = nullptr;
-    ui_theme::UiThemeRuntimeStore* theme = nullptr;
-    render_runtime::RenderRuntimeInstance* scenePreview = nullptr;
+    ui_theme::RuntimeStore* theme = nullptr;
+    render_runtime::Instance* scenePreview = nullptr;
     /// Per-frame platform input snapshot (game-loop owned). When non-null and the
     /// viewport is hovered, drives the RMB fly camera via ViewportNavigationTool.
     const platform::Input* input = nullptr;
@@ -72,7 +72,7 @@ struct WorkbenchFrameDesc {
 };
 
 struct WorkbenchDrawContext {
-    render_runtime::RenderRuntimeInstance* scenePreview = nullptr;
+    render_runtime::Instance* scenePreview = nullptr;
     IManagedWindowPlatform* managedWindows = nullptr;
     ui_runtime::UiTextureHandle viewportTexture{};
     bool viewportTextureAvailable = false;
@@ -130,7 +130,7 @@ class Workbench {
     [[nodiscard]] auto PendingDocumentAction() const noexcept
         -> const std::optional<PendingDocumentActionState>&;
 
-    [[nodiscard]] auto UiScale() const -> Result<ui_runtime::UiUserScale>;
+    [[nodiscard]] auto UiScale() const -> Result<ui_runtime::UserScale>;
 
     void Shutdown(app::EngineContext& engine, WorkbenchShutdownPolicy policy) noexcept;
 
@@ -142,7 +142,7 @@ class Workbench {
     /// and theme roles. Returns Err if the theme roles are unavailable; the grid
     /// must not render with hardcoded fallback colours.
     [[nodiscard]] auto BuildAnalyticGridOverlayConfig() const
-        -> Result<render_overlays::AnalyticGridOverlayConfig>;
+        -> Result<render_overlays::AnalyticGridConfig>;
     [[nodiscard]] auto BuildSelectionOutlineConfig() const
         -> Result<render_overlays::EditorSelectionOutlineConfig>;
     [[nodiscard]] auto SnapshotSelectedSceneEntities() const

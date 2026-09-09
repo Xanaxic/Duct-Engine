@@ -75,7 +75,7 @@ constexpr log::Category kLogCategory{"EditorWorkbench"};
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto CombineEditorFrameResults(Result<void> accumulated, Result<void> next)
+[[nodiscard]] auto CombineFrameResults(Result<void> accumulated, Result<void> next)
     -> Result<void> {
     if (next.IsOk()) {
         return accumulated;
@@ -126,7 +126,7 @@ struct Workbench::Impl {
     bool workspaceLoaded = false;
 
     dgui::Frame* dguiFrame = nullptr;
-    ui_theme::UiThemeRuntimeStore* theme = nullptr;
+    ui_theme::RuntimeStore* theme = nullptr;
     const platform::Input* frameInput = nullptr;
     IManagedWindowPlatform* managedWindows = nullptr;
     std::optional<editor_framework::Services> frameServices;
@@ -136,7 +136,7 @@ struct Workbench::Impl {
     std::optional<DirtyDecisionAction> pendingDirtyDecisionAction{};
     std::deque<editor_framework::CommandId> pendingCommands{};
 
-    [[nodiscard]] auto CaptureEditorSettings(platform::Window* window) -> Result<void> {
+    [[nodiscard]] auto CaptureWorkbenchSettings(platform::Window* window) -> Result<void> {
         if (settings == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidState,
                                      "Editor settings session is unavailable",
@@ -167,7 +167,7 @@ struct Workbench::Impl {
         return Result<ViewportInputFacts>::Ok(facts);
     }
 
-    void ReleaseEditorFrameLocals() noexcept {
+    void ReleaseFrameLocals() noexcept {
         frameSnapshot.reset();
         frameServices.reset();
         frameStyle = nullptr;
@@ -186,7 +186,7 @@ struct Workbench::Impl {
         domainSession.Viewport().ClearViewportInputOwnership();
         SyncPointerMode(engine.window);
         auto domainAbort = domainSession.AbortFrame();
-        ReleaseEditorFrameLocals();
+        ReleaseFrameLocals();
         return domainAbort;
     }
 
@@ -452,7 +452,7 @@ auto Workbench::LoadWorkspaceIfNeeded(platform::Window& window, float paneTabHei
                                  ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(const auto layoutScale,
-                    ui_runtime::ResolveUiLayoutScale(impl_->settings->Settings().uiScale));
+                    ui_runtime::ResolveLayoutScale(impl_->settings->Settings().uiScale));
     DUCT_TRY_ASSIGN(auto logicalSize, window.GetLogicalSize());
     DUCT_TRY_ASSIGN(auto productLayout, ResolveProductLayout(
                                             static_cast<float>(logicalSize.first),
@@ -627,7 +627,7 @@ auto Workbench::BeginFrame(app::EngineContext& engine, const WorkbenchFrameDesc&
                                     "EditorWorkbench layout scale");
     }
     auto scaleEnvironment =
-        ui_runtime::MakeUiScaleEnvironment(framebufferScale.Unwrap(), layoutScale.Unwrap().Value());
+        ui_runtime::MakeScaleEnvironment(framebufferScale.Unwrap(), layoutScale.Unwrap().Value());
     if (scaleEnvironment.IsErr()) {
         auto aborted = abortFrame();
         if (aborted.IsErr()) {
@@ -881,7 +881,7 @@ auto Workbench::EndFrame(app::EngineContext& engine) -> Result<void> {
                                                          .services = &*impl_->frameServices,
                                                          .settings = impl_->settings});
     if (impl_->pendingDirtyDecisionAction.has_value()) {
-        result = CombineEditorFrameResults(
+        result = CombineFrameResults(
             std::move(result),
             impl_->domainSession.DocumentController().CompletePendingDirtyDecision(
                 engine, *impl_->pendingDirtyDecisionAction));
@@ -892,8 +892,8 @@ auto Workbench::EndFrame(app::EngineContext& engine) -> Result<void> {
         impl_->domainSession.Viewport().ClearViewportInputOwnership();
     }
     impl_->SyncPointerMode(engine.window);
-    result = CombineEditorFrameResults(std::move(result), impl_->domainSession.EndFrame());
-    impl_->ReleaseEditorFrameLocals();
+    result = CombineFrameResults(std::move(result), impl_->domainSession.EndFrame());
+    impl_->ReleaseFrameLocals();
     return result;
 }
 
@@ -1080,7 +1080,7 @@ void Workbench::Shutdown(app::EngineContext& engine,
     impl_->SyncPointerMode(engine.window);
     switch (policy) {
     case WorkbenchShutdownPolicy::PersistUserState:
-        if (auto captured = impl_->CaptureEditorSettings(engine.window); captured.IsErr()) {
+        if (auto captured = impl_->CaptureWorkbenchSettings(engine.window); captured.IsErr()) {
             DUCT_LOG_WARN(kLogCategory, "Failed to capture editor settings: %s",
                           std::string(captured.GetError().Message()).c_str());
         }
@@ -1150,25 +1150,25 @@ auto Workbench::Services() -> Result<editor_framework::Services> {
     return impl_->BuildServices();
 }
 
-auto Workbench::UiScale() const -> Result<ui_runtime::UiUserScale> {
+auto Workbench::UiScale() const -> Result<ui_runtime::UserScale> {
     if (!impl_ || !impl_->initialized || impl_->settings == nullptr) {
-        return Result<ui_runtime::UiUserScale>::Err(
+        return Result<ui_runtime::UserScale>::Err(
             ErrorCode::NotInitialized, "EditorWorkbench has no initialized settings session",
             ErrorSubsystem::Editor);
     }
-    return Result<ui_runtime::UiUserScale>::Ok(impl_->settings->Settings().uiScale);
+    return Result<ui_runtime::UserScale>::Ok(impl_->settings->Settings().uiScale);
 }
 
 auto Workbench::BuildAnalyticGridOverlayConfig() const
-    -> Result<render_overlays::AnalyticGridOverlayConfig> {
+    -> Result<render_overlays::AnalyticGridConfig> {
     if (!impl_ || !impl_->initialized) {
-        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
+        return Result<render_overlays::AnalyticGridConfig>::Err(
             ErrorCode::NotInitialized, "EditorWorkbench is not initialized",
             duct::ErrorSubsystem::Editor);
     }
 
     if (impl_->theme == nullptr) {
-        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
+        return Result<render_overlays::AnalyticGridConfig>::Err(
             ErrorCode::InvalidData, "EditorWorkbench grid config requires an active UI theme",
             duct::ErrorSubsystem::Editor);
     }

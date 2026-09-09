@@ -56,7 +56,7 @@ auto ResolveEnvironmentBindGroup(
     render_residency::RenderResidencyManager& residency,
     resource::ResourceHandle<resource::TextureResource>& brdfLutHandle,
     resource::ResourceHandle<resource::EnvironmentResource> environmentHandle, std::string_view label,
-    render_residency::RenderResidencyUploadTransaction* upload) -> Result<rhi::BindGroupHandle> {
+    render_residency::UploadTransaction* upload) -> Result<rhi::BindGroupHandle> {
     auto environmentResult = resources.Get(environmentHandle);
     if (environmentResult.IsErr()) {
         return duct::PropagateError(std::move(environmentResult).TakeError(),
@@ -97,7 +97,7 @@ auto ResolveEnvironmentBindGroup(
 
 } // namespace
 
-auto ForwardEnvironment::Create(rhi::RHIDevice& device,
+auto ForwardEnvironment::Create(rhi::Device& device,
                                 const shader::PipelineLayoutDescriptor& sceneLayout)
     -> Result<std::unique_ptr<ForwardEnvironment>> {
     auto environment = std::unique_ptr<ForwardEnvironment>(new ForwardEnvironment());
@@ -144,11 +144,11 @@ void ForwardEnvironment::Invalidate() noexcept {
 }
 
 auto ForwardEnvironment::Prepare(const scene_renderer::RenderSceneEnvironmentState& environment,
-                                 ForwardEnvironmentPolicy policy, resource::AssetRegistry& assets,
+                                 EnvironmentPolicy policy, resource::AssetRegistry& assets,
                                  resource::ResourceRegistry& resources,
                                  render_residency::RenderResidencyManager& residency,
                                  ForwardPipelineFrameDiagnostics& diagnostics,
-                                 render_residency::RenderResidencyUploadTransaction* upload)
+                                 render_residency::UploadTransaction* upload)
     -> Result<void> {
     resourceRegistry_ = &resources;
     prepared_ = {};
@@ -188,7 +188,7 @@ auto ForwardEnvironment::Prepare(const scene_renderer::RenderSceneEnvironmentSta
                                  duct::ErrorSubsystem::Rendering);
     }
 
-    if (policy == ForwardEnvironmentPolicy::RequireActiveEnvironment) {
+    if (policy == EnvironmentPolicy::RequireActiveEnvironment) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Forward environment requires an active EnvironmentComponent",
                                  duct::ErrorSubsystem::Rendering);

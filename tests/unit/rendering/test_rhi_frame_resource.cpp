@@ -11,9 +11,9 @@ namespace {
 using duct::rhi::FrameResourceContext;
 using duct::tests::rendering::MockDevice;
 
-// Minimal stub so we can pass an RHICommandList& to SubmitAndPresent.
+// Minimal stub so we can pass an CommandList& to SubmitAndPresent.
 // The mock never dereferences the argument, but a reference must be bindable.
-class NullCommandList final : public duct::rhi::RHICommandList {
+class NullCommandList final : public duct::rhi::CommandList {
   public:
     auto Begin() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
     auto End() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
@@ -158,12 +158,12 @@ TEST(RhiFrameResource, InvalidAfterSubmitAndPresent) {
 }
 
 TEST(SubmitPresentationBatchOutcome, UntrackableSubmissionRequiresTerminalDeviceLostError) {
-    duct::rhi::RhiUntrackableSubmission untrackable(duct::Error(
+    duct::rhi::UntrackableSubmission untrackable(duct::Error(
         duct::ErrorCode::DeviceLost, "test terminal submission", duct::ErrorSubsystem::Rendering));
     EXPECT_EQ(untrackable.GetError().Code(), duct::ErrorCode::DeviceLost);
 
     EXPECT_DEATH_IF_SUPPORTED(
-        (void)duct::rhi::RhiUntrackableSubmission(duct::Error(
+        (void)duct::rhi::UntrackableSubmission(duct::Error(
             duct::ErrorCode::BackendFailure, "not terminal", duct::ErrorSubsystem::Rendering)),
         "requires a terminal DeviceLost error");
 }

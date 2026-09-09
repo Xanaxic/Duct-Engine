@@ -31,16 +31,16 @@ constexpr std::uint32_t kRequiredPushConstantBytes = 64;
 constexpr std::uint32_t kRequiredBindGroups = 3;
 constexpr log::Category kLogCategory{"ForwardRenderPipeline"};
 
-[[nodiscard]] auto ValidateOverlayPhase(render::RenderOverlayPhase phase) noexcept -> bool {
+[[nodiscard]] auto ValidateOverlayPhase(render::OverlayPhase phase) noexcept -> bool {
     switch (phase) {
-    case render::RenderOverlayPhase::SceneColorBeforeTonemap:
-    case render::RenderOverlayPhase::ViewportColorAfterTonemap:
+    case render::OverlayPhase::SceneColorBeforeTonemap:
+    case render::OverlayPhase::ViewportColorAfterTonemap:
         return true;
     }
     return false;
 }
 
-[[nodiscard]] auto ValidateOverlaySet(const render::RenderOverlaySetDesc& overlaySet,
+[[nodiscard]] auto ValidateOverlaySet(const render::OverlaySetDesc& overlaySet,
                                       bool preserveSceneDepth) -> Result<void> {
     std::unordered_set<std::string> ids;
     for (std::size_t overlayIndex = 0; overlayIndex < overlaySet.passes.size(); ++overlayIndex) {
@@ -72,19 +72,19 @@ constexpr log::Category kLogCategory{"ForwardRenderPipeline"};
                                          duct::ErrorSubsystem::Rendering);
             }
         }
-        const auto hasPhase = [&overlay](render::RenderOverlayPhase phase) {
+        const auto hasPhase = [&overlay](render::OverlayPhase phase) {
             return std::find(overlay.phases.begin(), overlay.phases.end(), phase) !=
                    overlay.phases.end();
         };
         if (overlay.writesSceneColor &&
-            !hasPhase(render::RenderOverlayPhase::SceneColorBeforeTonemap)) {
+            !hasPhase(render::OverlayPhase::SceneColorBeforeTonemap)) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "ConfigureOverlayPasses scene-color writes require pre-tonemap participation",
                 duct::ErrorSubsystem::Rendering);
         }
         const bool usesViewportColor = overlay.readsViewportColor || overlay.writesViewportColor;
-        if (usesViewportColor != hasPhase(render::RenderOverlayPhase::ViewportColorAfterTonemap)) {
+        if (usesViewportColor != hasPhase(render::OverlayPhase::ViewportColorAfterTonemap)) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "ConfigureOverlayPasses viewport-color access must match post-tonemap "
@@ -108,7 +108,7 @@ constexpr log::Category kLogCategory{"ForwardRenderPipeline"};
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ValidateForwardFeatureProfile(const rhi::RHIFeatureProfile& profile)
+[[nodiscard]] auto ValidateForwardFeatureProfile(const rhi::FeatureProfile& profile)
     -> Result<void> {
     switch (profile.backend) {
     case rhi::Backend::Vulkan:
@@ -135,7 +135,7 @@ constexpr log::Category kLogCategory{"ForwardRenderPipeline"};
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ValidateForwardCreateDesc(const ForwardRenderPipelineCreateDesc& desc)
+[[nodiscard]] auto ValidateForwardCreateDesc(const ForwardPipelineCreateDesc& desc)
     -> Result<void> {
     if (desc.device.rhiDevice == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -172,30 +172,30 @@ constexpr log::Category kLogCategory{"ForwardRenderPipeline"};
 
 } // namespace
 
-ForwardRenderPipelineAssemblyServices::ForwardRenderPipelineAssemblyServices(
-    ForwardRenderPipelineCreateDesc desc) noexcept
+ForwardPipelineAssemblyServices::ForwardPipelineAssemblyServices(
+    ForwardPipelineCreateDesc desc) noexcept
     : desc_(std::move(desc)) {}
 
-auto ForwardRenderPipelineAssemblyServices::PipelineId() const noexcept
-    -> render::RenderPipelineId {
+auto ForwardPipelineAssemblyServices::PipelineId() const noexcept
+    -> render::PipelineId {
     return kForwardRenderPipelineId;
 }
 
-auto ForwardRenderPipelineAssemblyServices::Desc() const noexcept
-    -> const ForwardRenderPipelineCreateDesc& {
+auto ForwardPipelineAssemblyServices::Desc() const noexcept
+    -> const ForwardPipelineCreateDesc& {
     return desc_;
 }
 
-auto ForwardRenderPipelineInstance::Create(ForwardRenderPipelineCreateDesc desc)
-    -> Result<std::unique_ptr<ForwardRenderPipelineInstance>> {
+auto ForwardPipelineInstance::Create(ForwardPipelineCreateDesc desc)
+    -> Result<std::unique_ptr<ForwardPipelineInstance>> {
     auto validation = ValidateForwardCreateDesc(desc);
     if (validation.IsErr()) {
-        return Result<std::unique_ptr<ForwardRenderPipelineInstance>>::Err(
+        return Result<std::unique_ptr<ForwardPipelineInstance>>::Err(
             std::move(validation).TakeError());
     }
 
     auto instance =
-        std::unique_ptr<ForwardRenderPipelineInstance>(new ForwardRenderPipelineInstance());
+        std::unique_ptr<ForwardPipelineInstance>(new ForwardPipelineInstance());
     instance->device_ = desc.device;
     instance->sceneSource_ = desc.sceneSource;
     instance->environmentPolicy_ = desc.options.environmentPolicy;
@@ -203,13 +203,13 @@ auto ForwardRenderPipelineInstance::Create(ForwardRenderPipelineCreateDesc desc)
 
     auto& rhiDevice = *desc.device.rhiDevice;
     auto failError = [&rhiDevice, &instance](
-                         Error error) -> Result<std::unique_ptr<ForwardRenderPipelineInstance>> {
+                         Error error) -> Result<std::unique_ptr<ForwardPipelineInstance>> {
         rhiDevice.WaitIdle();
         instance->DestroyOwners();
-        return Result<std::unique_ptr<ForwardRenderPipelineInstance>>::Err(std::move(error));
+        return Result<std::unique_ptr<ForwardPipelineInstance>>::Err(std::move(error));
     };
     auto fail = [&](ErrorCode code,
-                    std::string message) -> Result<std::unique_ptr<ForwardRenderPipelineInstance>> {
+                    std::string message) -> Result<std::unique_ptr<ForwardPipelineInstance>> {
         return failError(Error(code, std::move(message), ErrorSubsystem::Rendering));
     };
 
@@ -293,7 +293,7 @@ auto ForwardRenderPipelineInstance::Create(ForwardRenderPipelineCreateDesc desc)
     }
     instance->environment_ = std::move(environment).Unwrap();
 
-    auto frameTargetConfig = instance->frameTargets_.Configure(ForwardFrameTargetManagerConfig{
+    auto frameTargetConfig = instance->frameTargets_.Configure(ForwardFrameTargetsConfig{
         .device = desc.device.rhiDevice,
         .gpuRuntime = desc.device.gpuRuntime,
         .output = desc.options.output,
@@ -382,14 +382,14 @@ auto ForwardRenderPipelineInstance::Create(ForwardRenderPipelineCreateDesc desc)
 
     log::Write(log::Level::Info, kLogCategory, "Forward render pipeline created (%ux%u)",
                instance->frameTargets_.OffscreenWidth(), instance->frameTargets_.OffscreenHeight());
-    return Result<std::unique_ptr<ForwardRenderPipelineInstance>>::Ok(std::move(instance));
+    return Result<std::unique_ptr<ForwardPipelineInstance>>::Ok(std::move(instance));
 }
 
-ForwardRenderPipelineInstance::~ForwardRenderPipelineInstance() {
+ForwardPipelineInstance::~ForwardPipelineInstance() {
     Shutdown();
 }
 
-void ForwardRenderPipelineInstance::DestroyOwners() noexcept {
+void ForwardPipelineInstance::DestroyOwners() noexcept {
     residency_.reset();
     objectMaskPass_.reset();
     sky_.reset();
@@ -400,7 +400,7 @@ void ForwardRenderPipelineInstance::DestroyOwners() noexcept {
     frameTargets_.DestroyResourcesOrFatal();
 }
 
-auto ForwardRenderPipelineInstance::BeginFrame(const render::RenderFrameBeginContext& context)
+auto ForwardPipelineInstance::BeginFrame(const render::FrameBeginContext& context)
     -> Result<void> {
     auto begin = frameState_.BeginFrame();
     if (begin.IsOk()) {
@@ -409,7 +409,7 @@ auto ForwardRenderPipelineInstance::BeginFrame(const render::RenderFrameBeginCon
     return begin;
 }
 
-auto ForwardRenderPipelineInstance::PrepareGpuFrame(render::RenderFrameSerial serial)
+auto ForwardPipelineInstance::PrepareGpuFrame(render::FrameSerial serial)
     -> Result<void> {
     frameDiagnostics_ = {};
     if (objectMaskPass_) {
@@ -537,7 +537,7 @@ auto ForwardRenderPipelineInstance::PrepareGpuFrame(render::RenderFrameSerial se
     return Result<void>::Ok();
 }
 
-auto ForwardRenderPipelineInstance::Extract(const render::RenderExtractContext& context)
+auto ForwardPipelineInstance::Extract(const render::ExtractContext& context)
     -> Result<void> {
     auto beginExtract = frameState_.BeginExtract();
     if (beginExtract.IsErr()) {
@@ -559,7 +559,7 @@ auto ForwardRenderPipelineInstance::Extract(const render::RenderExtractContext& 
     return frameState_.CompleteExtract();
 }
 
-auto ForwardRenderPipelineInstance::AssembleFrameGraph(ForwardFrameGraphContext& context)
+auto ForwardPipelineInstance::AssembleFrameGraph(ForwardFrameGraphContext& context)
     -> Result<void> {
     if (!context.frameResource.has_value()) {
         return Result<void>::Err(
@@ -611,9 +611,9 @@ auto ForwardRenderPipelineInstance::AssembleFrameGraph(ForwardFrameGraphContext&
 
     auto& builder = context.frameGraph.GetBuilder();
     const auto frameResource = *context.frameResource;
-    const render::RenderGraphBindingIdentity graphIdentity{
+    const render::GraphBindingIdentity graphIdentity{
         .frameSerial =
-            frameSettings_.has_value() ? frameSettings_->serial : render::RenderFrameSerial{},
+            frameSettings_.has_value() ? frameSettings_->serial : render::FrameSerial{},
         .outputId = currentOutputId_,
     };
     auto declarationResult = frameTargets_.DeclareSceneTargets(builder, graphIdentity);
@@ -888,17 +888,17 @@ auto ForwardRenderPipelineInstance::AssembleFrameGraph(ForwardFrameGraphContext&
         producedObjectMask.reset();
     }
 
-    std::optional<render::RenderOverlayFrameContext> overlayContext;
+    std::optional<render::OverlayFrameContext> overlayContext;
     if (hasOverlayPasses) {
         const bool overlayReadsSceneDepth = std::any_of(
             overlayPasses_.begin(), overlayPasses_.end(),
-            [](const render::RenderOverlayPassDesc& desc) { return desc.readsSceneDepth; });
+            [](const render::OverlayPassDesc& desc) { return desc.readsSceneDepth; });
         if (overlayReadsSceneDepth && !preserveSceneDepth_) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Forward overlay passes require preserveSceneDepth",
                                      duct::ErrorSubsystem::Rendering);
         }
-        overlayContext.emplace(render::RenderOverlayFrameContext{
+        overlayContext.emplace(render::OverlayFrameContext{
             .frameGraph = context.frameGraph,
             .expectedIdentity = graphIdentity,
             .sceneColor = publishedSceneColor,
@@ -918,12 +918,12 @@ auto ForwardRenderPipelineInstance::AssembleFrameGraph(ForwardFrameGraphContext&
                 return retained;
             }
             if (std::find(overlayDesc.phases.begin(), overlayDesc.phases.end(),
-                          render::RenderOverlayPhase::SceneColorBeforeTonemap) ==
+                          render::OverlayPhase::SceneColorBeforeTonemap) ==
                 overlayDesc.phases.end()) {
                 continue;
             }
             auto overlayResult = overlayDesc.pass->Build(
-                *overlayContext, render::RenderOverlayPhase::SceneColorBeforeTonemap);
+                *overlayContext, render::OverlayPhase::SceneColorBeforeTonemap);
             if (overlayResult.IsErr()) {
                 return duct::PropagateError(std::move(overlayResult).TakeError(),
                                             "Forward overlay pass '" + overlayDesc.id + "' failed");
@@ -952,7 +952,7 @@ auto ForwardRenderPipelineInstance::AssembleFrameGraph(ForwardFrameGraphContext&
                 return retained;
             }
             if (std::find(overlayDesc.phases.begin(), overlayDesc.phases.end(),
-                          render::RenderOverlayPhase::ViewportColorAfterTonemap) ==
+                          render::OverlayPhase::ViewportColorAfterTonemap) ==
                 overlayDesc.phases.end()) {
                 continue;
             }
@@ -963,14 +963,14 @@ auto ForwardRenderPipelineInstance::AssembleFrameGraph(ForwardFrameGraphContext&
                     duct::ErrorSubsystem::Rendering);
             }
             if (overlayContext->displayColor->colorDomain !=
-                render::RenderColorDomain::DisplayAcesUnorm) {
+                render::ColorDomain::DisplayAcesUnorm) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
                     "Forward post-tonemap overlays require ViewportTexture output",
                     duct::ErrorSubsystem::Rendering);
             }
             auto overlayResult = overlayDesc.pass->Build(
-                *overlayContext, render::RenderOverlayPhase::ViewportColorAfterTonemap);
+                *overlayContext, render::OverlayPhase::ViewportColorAfterTonemap);
             if (overlayResult.IsErr()) {
                 return duct::PropagateError(std::move(overlayResult).TakeError(),
                                             "Forward overlay pass '" + overlayDesc.id + "' failed");
@@ -980,7 +980,7 @@ auto ForwardRenderPipelineInstance::AssembleFrameGraph(ForwardFrameGraphContext&
     return Result<void>::Ok();
 }
 
-auto ForwardRenderPipelineInstance::BuildGraph(const render::RenderGraphBuildContext& context)
+auto ForwardPipelineInstance::BuildGraph(const render::GraphBuildContext& context)
     -> Result<void> {
     auto beginBuild = frameState_.BeginBuildGraph();
     if (beginBuild.IsErr()) {
@@ -1010,7 +1010,7 @@ auto ForwardRenderPipelineInstance::BuildGraph(const render::RenderGraphBuildCon
     return frameState_.CompleteBuildGraph();
 }
 
-auto ForwardRenderPipelineInstance::EndFrame(const render::RenderFrameEndContext& context)
+auto ForwardPipelineInstance::EndFrame(const render::FrameEndContext& context)
     -> Result<void> {
     if (!activeFrameSerial_ || *activeFrameSerial_ != context.serial) {
         return Result<void>::Err(ErrorCode::InvalidState,
@@ -1027,12 +1027,12 @@ auto ForwardRenderPipelineInstance::EndFrame(const render::RenderFrameEndContext
     return ReleaseQueuedTransientResources();
 }
 
-void ForwardRenderPipelineInstance::SetFrameResourceContext(
+void ForwardPipelineInstance::SetFrameResourceContext(
     std::optional<rhi::FrameResourceContext> context) noexcept {
     frameResource_ = context;
 }
 
-void ForwardRenderPipelineInstance::OnFramebufferResized(std::uint32_t width,
+void ForwardPipelineInstance::OnFramebufferResized(std::uint32_t width,
                                                          std::uint32_t height) {
     if (frameState_.State() == ForwardPipelineFrameState::ShutDown) {
         return;
@@ -1044,7 +1044,7 @@ void ForwardRenderPipelineInstance::OnFramebufferResized(std::uint32_t width,
     frameTargets_.SetExtentsForResize(offscreenWidth, offscreenHeight, width, height);
 }
 
-void ForwardRenderPipelineInstance::Shutdown() {
+void ForwardPipelineInstance::Shutdown() {
     if (frameState_.State() == ForwardPipelineFrameState::ShutDown) {
         return;
     }
@@ -1080,38 +1080,38 @@ void ForwardRenderPipelineInstance::Shutdown() {
     log::Write(log::Level::Info, kLogCategory, "Forward render pipeline destroyed");
 }
 
-auto ForwardRenderPipelineInstance::GetPersistentOutput() const noexcept
-    -> std::optional<render::RenderOutputTexture> {
+auto ForwardPipelineInstance::GetPersistentOutput() const noexcept
+    -> std::optional<render::OutputTexture> {
     return frameTargets_.PersistentOutput();
 }
 
-auto ForwardRenderPipelineInstance::GetPublishedSceneColor() const noexcept
-    -> std::optional<render::RenderColorGraphBinding> {
+auto ForwardPipelineInstance::GetPublishedSceneColor() const noexcept
+    -> std::optional<render::ColorGraphBinding> {
     return frameTargets_.PublishedSceneColor();
 }
 
-auto ForwardRenderPipelineInstance::GetPublishedSceneDepth() const noexcept
-    -> std::optional<render::RenderDepthGraphBinding> {
+auto ForwardPipelineInstance::GetPublishedSceneDepth() const noexcept
+    -> std::optional<render::DepthGraphBinding> {
     return frameTargets_.PublishedSceneDepth();
 }
 
-auto ForwardRenderPipelineInstance::GetPublishedDisplayColor() const noexcept
-    -> std::optional<render::RenderColorGraphBinding> {
+auto ForwardPipelineInstance::GetPublishedDisplayColor() const noexcept
+    -> std::optional<render::ColorGraphBinding> {
     return frameTargets_.PublishedDisplayColor();
 }
 
-auto ForwardRenderPipelineInstance::GetFrameDiagnostics() const noexcept
+auto ForwardPipelineInstance::GetFrameDiagnostics() const noexcept
     -> ForwardPipelineFrameDiagnostics {
     return frameDiagnostics_;
 }
 
-void ForwardRenderPipelineInstance::InvalidateFrameInputs() noexcept {
+void ForwardPipelineInstance::InvalidateFrameInputs() noexcept {
     ClearFramePublication();
     frameDiagnostics_.preparedGeometryCount = 0;
     frameDiagnostics_.objectMask = {};
 }
 
-void ForwardRenderPipelineInstance::ClearFramePublication() noexcept {
+void ForwardPipelineInstance::ClearFramePublication() noexcept {
     frameTargets_.ClearPublishedGraphBindings();
     frameSettings_.reset();
     preparedExtent_.reset();
@@ -1127,7 +1127,7 @@ void ForwardRenderPipelineInstance::ClearFramePublication() noexcept {
     }
 }
 
-auto ForwardRenderPipelineInstance::SetFrameSettings(ForwardPipelineFrameSettings settings)
+auto ForwardPipelineInstance::SetFrameSettings(ForwardPipelineFrameSettings settings)
     -> Result<void> {
     if (frameState_.State() == ForwardPipelineFrameState::ShutDown) {
         return Result<void>::Err(ErrorCode::InvalidState,
@@ -1140,7 +1140,7 @@ auto ForwardRenderPipelineInstance::SetFrameSettings(ForwardPipelineFrameSetting
     return Result<void>::Ok();
 }
 
-auto ForwardRenderPipelineInstance::ConfigureOverlayPasses(render::RenderOverlaySetDesc overlaySet)
+auto ForwardPipelineInstance::ConfigureOverlayPasses(render::OverlaySetDesc overlaySet)
     -> Result<void> {
     if (frameState_.State() == ForwardPipelineFrameState::ShutDown) {
         return Result<void>::Err(ErrorCode::InvalidState,
@@ -1175,11 +1175,11 @@ auto ForwardRenderPipelineInstance::ConfigureOverlayPasses(render::RenderOverlay
     return Result<void>::Ok();
 }
 
-auto ForwardRenderPipelineInstance::ClearOverlayPasses() -> Result<void> {
+auto ForwardPipelineInstance::ClearOverlayPasses() -> Result<void> {
     return ConfigureOverlayPasses({});
 }
 
-auto ForwardRenderPipelineInstance::PreparePhysicalizedFrame(
+auto ForwardPipelineInstance::PreparePhysicalizedFrame(
     const frame_graph::Physicalization& physicalization) -> Result<void> {
     const auto publishedSceneColor = frameTargets_.PublishedSceneColor();
     if (!publishedSceneColor.has_value()) {
@@ -1199,7 +1199,7 @@ auto ForwardRenderPipelineInstance::PreparePhysicalizedFrame(
     return postChain_.BindSceneColor(physicalSceneColor->second);
 }
 
-auto ForwardRenderPipelineInstance::BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle)
+auto ForwardPipelineInstance::BindFrameLifecycle(render::FrameLifecycle& lifecycle)
     -> Result<void> {
     if (frameState_.State() != ForwardPipelineFrameState::Ready) {
         return Result<void>::Err(ErrorCode::InvalidState,
@@ -1233,7 +1233,7 @@ auto ForwardRenderPipelineInstance::BindFrameLifecycle(render::RenderFrameLifecy
     return Result<void>::Ok();
 }
 
-auto ForwardRenderPipelineInstance::EnsureTransientRuntime(rhi::FrameResourceContext frameResource)
+auto ForwardPipelineInstance::EnsureTransientRuntime(rhi::FrameResourceContext frameResource)
     -> Result<void> {
     if (device_.gpuRuntime == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -1262,7 +1262,7 @@ auto ForwardRenderPipelineInstance::EnsureTransientRuntime(rhi::FrameResourceCon
     return Result<void>::Ok();
 }
 
-auto ForwardRenderPipelineInstance::ReleaseQueuedTransientResources() -> Result<void> {
+auto ForwardPipelineInstance::ReleaseQueuedTransientResources() -> Result<void> {
     if (!transientPool_.has_value() || !transientPool_->HasQueuedResources()) {
         return Result<void>::Ok();
     }
@@ -1284,7 +1284,7 @@ auto ForwardRenderPipelineInstance::ReleaseQueuedTransientResources() -> Result<
     return Result<void>::Ok();
 }
 
-auto ForwardRenderPipelineInstance::PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
+auto ForwardPipelineInstance::PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
                                                           rhi::FrameResourceContext frameResource,
                                                           rhi::GpuRetirementToken rollbackToken)
     -> Result<frame_graph::Physicalization> {
@@ -1344,7 +1344,7 @@ auto ForwardRenderPipelineInstance::PhysicalizeFrameGraph(frame_graph::FrameGrap
     }
     auto result = render_transient_runtime::Physicalize(
         compilePlan, plan, *transientPool_, *device_.rhiDevice, *ledgerSink_,
-        render::RenderFrameSlot{.value = frameResource.frameSlot}, rollbackToken, policy);
+        render::FrameSlot{.value = frameResource.frameSlot}, rollbackToken, policy);
     if (result.IsErr()) {
         if (transientPool_->HasQueuedResources()) {
             queuedReleaseToken_ = rollbackToken;
@@ -1361,7 +1361,7 @@ auto ForwardRenderPipelineInstance::PhysicalizeFrameGraph(frame_graph::FrameGrap
         auto error = std::move(prepare).TakeError().WithContext(
             "ForwardRenderPipeline physicalized frame preparation failed");
         auto abort = transientPool_->QueueAbortSlotResourcesForRelease(
-            render::RenderFrameSlot{.value = frameResource.frameSlot}, *ledgerSink_, rollbackToken);
+            render::FrameSlot{.value = frameResource.frameSlot}, *ledgerSink_, rollbackToken);
         if (transientPool_->HasQueuedResources()) {
             queuedReleaseToken_ = rollbackToken;
         }
@@ -1374,7 +1374,7 @@ auto ForwardRenderPipelineInstance::PhysicalizeFrameGraph(frame_graph::FrameGrap
     return Result<frame_graph::Physicalization>::Ok(std::move(physicalization));
 }
 
-auto ForwardRenderPipelineInstance::SubmitPhysicalizedFrame(rhi::FrameResourceContext frameResource,
+auto ForwardPipelineInstance::SubmitPhysicalizedFrame(rhi::FrameResourceContext frameResource,
                                                             rhi::GpuRetirementToken token)
     -> Result<void> {
     if (frameState_.State() == ForwardPipelineFrameState::ShutDown) {
@@ -1397,11 +1397,11 @@ auto ForwardRenderPipelineInstance::SubmitPhysicalizedFrame(rhi::FrameResourceCo
             "ForwardRenderPipeline SubmitPhysicalizedFrame requires an initialized ledger sink",
             duct::ErrorSubsystem::Rendering);
     }
-    return transientPool_->Submit(render::RenderFrameSlot{.value = frameResource.frameSlot},
+    return transientPool_->Submit(render::FrameSlot{.value = frameResource.frameSlot},
                                   *ledgerSink_, token);
 }
 
-auto ForwardRenderPipelineInstance::AbortPhysicalizedFrame(rhi::FrameResourceContext frameResource,
+auto ForwardPipelineInstance::AbortPhysicalizedFrame(rhi::FrameResourceContext frameResource,
                                                            rhi::GpuRetirementToken token)
     -> Result<void> {
     if (frameState_.State() == ForwardPipelineFrameState::ShutDown) {
@@ -1426,50 +1426,50 @@ auto ForwardRenderPipelineInstance::AbortPhysicalizedFrame(rhi::FrameResourceCon
     }
     frameTargets_.EndFrame(false);
     return transientPool_->AbortSlotResources(
-        render::RenderFrameSlot{.value = frameResource.frameSlot}, *device_.rhiDevice, *ledgerSink_,
+        render::FrameSlot{.value = frameResource.frameSlot}, *device_.rhiDevice, *ledgerSink_,
         token);
 }
 
-auto ForwardRenderPipeline::PipelineId() const noexcept -> render::RenderPipelineId {
+auto ForwardPipeline::PipelineId() const noexcept -> render::PipelineId {
     return kForwardRenderPipelineId;
 }
 
-auto ForwardRenderPipeline::CreateInstance(const render::RenderPipelineCreateContext& context)
-    -> Result<std::unique_ptr<render::RenderPipelineInstance>> {
+auto ForwardPipeline::CreateInstance(const render::PipelineCreateContext& context)
+    -> Result<std::unique_ptr<render::PipelineInstance>> {
     if (context.pipelineId != kForwardRenderPipelineId) {
-        return Result<std::unique_ptr<render::RenderPipelineInstance>>::Err(
+        return Result<std::unique_ptr<render::PipelineInstance>>::Err(
             ErrorCode::InvalidData,
             "ForwardRenderPipeline CreateInstance received a mismatched pipeline id",
             duct::ErrorSubsystem::Rendering);
     }
     if (context.assemblyServices == nullptr) {
-        return Result<std::unique_ptr<render::RenderPipelineInstance>>::Err(
+        return Result<std::unique_ptr<render::PipelineInstance>>::Err(
             ErrorCode::InvalidData,
             "ForwardRenderPipeline requires ForwardRenderPipelineAssemblyServices",
             duct::ErrorSubsystem::Rendering);
     }
     if (context.assemblyServices->PipelineId() != kForwardRenderPipelineId) {
-        return Result<std::unique_ptr<render::RenderPipelineInstance>>::Err(
+        return Result<std::unique_ptr<render::PipelineInstance>>::Err(
             ErrorCode::InvalidData,
             "ForwardRenderPipeline assembly services target a different pipeline",
             duct::ErrorSubsystem::Rendering);
     }
     const auto* services =
-        dynamic_cast<const ForwardRenderPipelineAssemblyServices*>(context.assemblyServices);
+        dynamic_cast<const ForwardPipelineAssemblyServices*>(context.assemblyServices);
     if (services == nullptr) {
-        return Result<std::unique_ptr<render::RenderPipelineInstance>>::Err(
+        return Result<std::unique_ptr<render::PipelineInstance>>::Err(
             ErrorCode::InvalidData,
             "ForwardRenderPipeline requires typed forward assembly services",
             duct::ErrorSubsystem::Rendering);
     }
 
-    auto instance = ForwardRenderPipelineInstance::Create(services->Desc());
+    auto instance = ForwardPipelineInstance::Create(services->Desc());
     if (instance.IsErr()) {
-        return Result<std::unique_ptr<render::RenderPipelineInstance>>::Err(
+        return Result<std::unique_ptr<render::PipelineInstance>>::Err(
             std::move(instance).TakeError());
     }
-    std::unique_ptr<render::RenderPipelineInstance> base = std::move(instance).Unwrap();
-    return Result<std::unique_ptr<render::RenderPipelineInstance>>::Ok(std::move(base));
+    std::unique_ptr<render::PipelineInstance> base = std::move(instance).Unwrap();
+    return Result<std::unique_ptr<render::PipelineInstance>>::Ok(std::move(base));
 }
 
 } // namespace duct::render_pipeline_forward

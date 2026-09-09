@@ -32,11 +32,11 @@ void RetireTextureOrFatal(gpu_runtime::GpuRuntime* gpuRuntime, rhi::TextureHandl
 }
 
 [[nodiscard]] auto MakeTextureBinding(const frame_graph::Builder& builder,
-                                      render::RenderGraphBindingIdentity identity,
+                                      render::GraphBindingIdentity identity,
                                       frame_graph::ResourceHandle resource, std::uint32_t width,
                                       std::uint32_t height, rhi::Format format)
-    -> render::RenderGraphTextureBinding {
-    return render::RenderGraphTextureBinding{
+    -> render::GraphTextureBinding {
+    return render::GraphTextureBinding{
         .identity = identity,
         .scope = builder.GetScope(),
         .resource = resource,
@@ -48,7 +48,7 @@ void RetireTextureOrFatal(gpu_runtime::GpuRuntime* gpuRuntime, rhi::TextureHandl
 
 } // namespace
 
-auto ForwardFrameTargetManager::Configure(const ForwardFrameTargetManagerConfig& config)
+auto ForwardFrameTargets::Configure(const ForwardFrameTargetsConfig& config)
     -> Result<void> {
     if (config.device == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -86,7 +86,7 @@ auto ForwardFrameTargetManager::Configure(const ForwardFrameTargetManagerConfig&
     return Result<void>::Ok();
 }
 
-auto ForwardFrameTargetManager::UpdateRenderTargets(std::uint32_t offscreenWidth,
+auto ForwardFrameTargets::UpdateRenderTargets(std::uint32_t offscreenWidth,
                                                     std::uint32_t offscreenHeight,
                                                     std::uint32_t swapchainWidth,
                                                     std::uint32_t swapchainHeight,
@@ -106,7 +106,7 @@ auto ForwardFrameTargetManager::UpdateRenderTargets(std::uint32_t offscreenWidth
                                  "ForwardFrameTargetManager swapchain format is undefined",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (output_ == ForwardViewportOutput::Swapchain &&
+    if (output_ == ViewportOutput::Swapchain &&
         (offscreenWidth != swapchainWidth || offscreenHeight != swapchainHeight)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ForwardFrameTargetManager swapchain output requires offscreen "
@@ -121,7 +121,7 @@ auto ForwardFrameTargetManager::UpdateRenderTargets(std::uint32_t offscreenWidth
     return Result<void>::Ok();
 }
 
-void ForwardFrameTargetManager::SetExtentsForResize(std::uint32_t offscreenWidth,
+void ForwardFrameTargets::SetExtentsForResize(std::uint32_t offscreenWidth,
                                                     std::uint32_t offscreenHeight,
                                                     std::uint32_t swapchainWidth,
                                                     std::uint32_t swapchainHeight) noexcept {
@@ -131,11 +131,11 @@ void ForwardFrameTargetManager::SetExtentsForResize(std::uint32_t offscreenWidth
     swapchainHeight_ = swapchainHeight;
 }
 
-void ForwardFrameTargetManager::SetSceneColorClearValue(rhi::ClearColor clearValue) noexcept {
+void ForwardFrameTargets::SetSceneColorClearValue(rhi::ClearColor clearValue) noexcept {
     sceneColorClearValue_ = clearValue;
 }
 
-auto ForwardFrameTargetManager::EnsureViewportColor() -> Result<void> {
+auto ForwardFrameTargets::EnsureViewportColor() -> Result<void> {
     if (offscreenWidth_ == 0 || offscreenHeight_ == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ViewportColor: offscreen extent must be non-zero",
@@ -177,15 +177,15 @@ auto ForwardFrameTargetManager::EnsureViewportColor() -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto ForwardFrameTargetManager::EnsurePersistentTargets() -> Result<void> {
-    if (output_ == ForwardViewportOutput::ViewportTexture) {
+auto ForwardFrameTargets::EnsurePersistentTargets() -> Result<void> {
+    if (output_ == ViewportOutput::ViewportTexture) {
         return EnsureViewportColor();
     }
     return Result<void>::Ok();
 }
 
-auto ForwardFrameTargetManager::DeclareSceneTargets(frame_graph::Builder& builder,
-                                                    render::RenderGraphBindingIdentity identity)
+auto ForwardFrameTargets::DeclareSceneTargets(frame_graph::Builder& builder,
+                                                    render::GraphBindingIdentity identity)
     -> Result<void> {
     ClearPublishedGraphBindings();
     hasPendingViewportColorState_ = false;
@@ -230,33 +230,33 @@ auto ForwardFrameTargetManager::DeclareSceneTargets(frame_graph::Builder& builde
                                     "Forward SceneDepth declaration failed");
     }
 
-    publishedSceneColor_ = render::RenderColorGraphBinding{
+    publishedSceneColor_ = render::ColorGraphBinding{
         .texture = MakeTextureBinding(builder, identity, sceneColor.Unwrap(), offscreenWidth_,
                                       offscreenHeight_, sceneColorFormat_),
-        .colorDomain = render::RenderColorDomain::SceneLinearHdr,
+        .colorDomain = render::ColorDomain::SceneLinearHdr,
     };
-    publishedSceneDepth_ = render::RenderDepthGraphBinding{
+    publishedSceneDepth_ = render::DepthGraphBinding{
         .texture = MakeTextureBinding(builder, identity, sceneDepth.Unwrap(), offscreenWidth_,
                                       offscreenHeight_, sceneDepthFormat_),
-        .depthConvention = render::RenderDepthConvention::ZeroToOneLessCompare,
+        .depthConvention = render::DepthConvention::ZeroToOneLessCompare,
     };
     return Result<void>::Ok();
 }
 
-auto ForwardFrameTargetManager::ImportDisplayOutput(
-    frame_graph::Builder& builder, render::RenderGraphBindingIdentity identity,
+auto ForwardFrameTargets::ImportDisplayOutput(
+    frame_graph::Builder& builder, render::GraphBindingIdentity identity,
     rhi::FrameResourceContext frameResource,
     const rhi::AcquiredPresentationTarget* presentationTarget)
-    -> Result<render::RenderColorGraphBinding> {
+    -> Result<render::ColorGraphBinding> {
     if (!render::IsValid(identity)) {
-        return Result<render::RenderColorGraphBinding>::Err(
+        return Result<render::ColorGraphBinding>::Err(
             ErrorCode::InvalidData,
             "ForwardFrameTargetManager display import requires a valid frame/output identity",
             duct::ErrorSubsystem::Rendering);
     }
-    if (output_ == ForwardViewportOutput::ViewportTexture) {
+    if (output_ == ViewportOutput::ViewportTexture) {
         if (!viewportColor_.IsValid()) {
-            return Result<render::RenderColorGraphBinding>::Err(
+            return Result<render::ColorGraphBinding>::Err(
                 ErrorCode::InvalidData,
                 "ForwardFrameTargetManager requires ViewportColor before display import",
                 duct::ErrorSubsystem::Rendering);
@@ -276,22 +276,22 @@ auto ForwardFrameTargetManager::ImportDisplayOutput(
                 .frameSerial = frameResource.frameSerial,
                 .frameSlot = frameResource.frameSlot,
             });
-        publishedDisplayColor_ = render::RenderColorGraphBinding{
+        publishedDisplayColor_ = render::ColorGraphBinding{
             .texture = MakeTextureBinding(builder, identity, resource, viewportColorWidth_,
                                           viewportColorHeight_, viewportColorFormat_),
-            .colorDomain = render::RenderColorDomain::DisplayAcesUnorm,
+            .colorDomain = render::ColorDomain::DisplayAcesUnorm,
         };
-        return Result<render::RenderColorGraphBinding>::Ok(*publishedDisplayColor_);
+        return Result<render::ColorGraphBinding>::Ok(*publishedDisplayColor_);
     }
 
     if (presentationTarget == nullptr || !presentationTarget->target.IsValid()) {
-        return Result<render::RenderColorGraphBinding>::Err(
+        return Result<render::ColorGraphBinding>::Err(
             ErrorCode::InvalidData,
             "ForwardFrameTargetManager requires an explicitly acquired presentation target",
             duct::ErrorSubsystem::Rendering);
     }
     if (offscreenWidth_ != swapchainWidth_ || offscreenHeight_ != swapchainHeight_) {
-        return Result<render::RenderColorGraphBinding>::Err(
+        return Result<render::ColorGraphBinding>::Err(
             ErrorCode::InvalidData,
             "ForwardFrameTargetManager swapchain output requires matching HDR and "
             "backbuffer extents",
@@ -300,7 +300,7 @@ auto ForwardFrameTargetManager::ImportDisplayOutput(
     const auto& acquiredInfo = presentationTarget->info;
     if (acquiredInfo.width != swapchainWidth_ || acquiredInfo.height != swapchainHeight_ ||
         acquiredInfo.colorFormat != swapchainFormat_) {
-        return Result<render::RenderColorGraphBinding>::Err(
+        return Result<render::ColorGraphBinding>::Err(
             ErrorCode::InvalidState,
             "ForwardFrameTargetManager target state does not match the exact acquired image",
             duct::ErrorSubsystem::Rendering);
@@ -308,25 +308,25 @@ auto ForwardFrameTargetManager::ImportDisplayOutput(
     auto importedTarget = builder.ImportPresentationTarget(
         "primary_presentation_target", presentationTarget->target, acquiredInfo, frameResource);
     if (importedTarget.IsErr()) {
-        return Result<render::RenderColorGraphBinding>::Err(std::move(importedTarget).TakeError());
+        return Result<render::ColorGraphBinding>::Err(std::move(importedTarget).TakeError());
     }
-    publishedDisplayColor_ = render::RenderColorGraphBinding{
+    publishedDisplayColor_ = render::ColorGraphBinding{
         .texture = MakeTextureBinding(builder, identity, importedTarget.Unwrap(), swapchainWidth_,
                                       swapchainHeight_, swapchainFormat_),
-        .colorDomain = render::RenderColorDomain::DisplaySwapchainSrgb,
+        .colorDomain = render::ColorDomain::DisplaySwapchainSrgb,
     };
-    return Result<render::RenderColorGraphBinding>::Ok(*publishedDisplayColor_);
+    return Result<render::ColorGraphBinding>::Ok(*publishedDisplayColor_);
 }
 
-void ForwardFrameTargetManager::NotePendingDisplayContent() noexcept {
-    if (output_ == ForwardViewportOutput::ViewportTexture) {
+void ForwardFrameTargets::NotePendingDisplayContent() noexcept {
+    if (output_ == ViewportOutput::ViewportTexture) {
         pendingViewportColorState_ = rhi::ResourceState::ShaderRead;
         hasPendingViewportColorState_ = true;
         hasPendingContent_ = true;
     }
 }
 
-void ForwardFrameTargetManager::EndFrame(bool submitted) noexcept {
+void ForwardFrameTargets::EndFrame(bool submitted) noexcept {
     if (hasPendingViewportColorState_) {
         if (submitted) {
             viewportColorState_ = pendingViewportColorState_;
@@ -340,13 +340,13 @@ void ForwardFrameTargetManager::EndFrame(bool submitted) noexcept {
     ClearPublishedGraphBindings();
 }
 
-void ForwardFrameTargetManager::ClearPublishedGraphBindings() noexcept {
+void ForwardFrameTargets::ClearPublishedGraphBindings() noexcept {
     publishedSceneColor_.reset();
     publishedSceneDepth_.reset();
     publishedDisplayColor_.reset();
 }
 
-void ForwardFrameTargetManager::DestroyViewportColor() noexcept {
+void ForwardFrameTargets::DestroyViewportColor() noexcept {
     RetireTextureOrFatal(gpuRuntime_, viewportColor_, "forward_viewport_color_destroy");
     viewportColor_.Reset();
     viewportColorWidth_ = 0;
@@ -358,53 +358,53 @@ void ForwardFrameTargetManager::DestroyViewportColor() noexcept {
     ClearPublishedGraphBindings();
 }
 
-void ForwardFrameTargetManager::DestroyResourcesOrFatal() noexcept {
+void ForwardFrameTargets::DestroyResourcesOrFatal() noexcept {
     DestroyViewportColor();
 }
 
-auto ForwardFrameTargetManager::OffscreenWidth() const noexcept -> std::uint32_t {
+auto ForwardFrameTargets::OffscreenWidth() const noexcept -> std::uint32_t {
     return offscreenWidth_;
 }
 
-auto ForwardFrameTargetManager::OffscreenHeight() const noexcept -> std::uint32_t {
+auto ForwardFrameTargets::OffscreenHeight() const noexcept -> std::uint32_t {
     return offscreenHeight_;
 }
 
-auto ForwardFrameTargetManager::SwapchainWidth() const noexcept -> std::uint32_t {
+auto ForwardFrameTargets::SwapchainWidth() const noexcept -> std::uint32_t {
     return swapchainWidth_;
 }
 
-auto ForwardFrameTargetManager::SwapchainHeight() const noexcept -> std::uint32_t {
+auto ForwardFrameTargets::SwapchainHeight() const noexcept -> std::uint32_t {
     return swapchainHeight_;
 }
 
-auto ForwardFrameTargetManager::SwapchainFormat() const noexcept -> rhi::Format {
+auto ForwardFrameTargets::SwapchainFormat() const noexcept -> rhi::Format {
     return swapchainFormat_;
 }
 
-auto ForwardFrameTargetManager::SceneColorFormat() const noexcept -> rhi::Format {
+auto ForwardFrameTargets::SceneColorFormat() const noexcept -> rhi::Format {
     return sceneColorFormat_;
 }
 
-auto ForwardFrameTargetManager::SceneDepthFormat() const noexcept -> rhi::Format {
+auto ForwardFrameTargets::SceneDepthFormat() const noexcept -> rhi::Format {
     return sceneDepthFormat_;
 }
 
-auto ForwardFrameTargetManager::ViewportColorFormat() const noexcept -> rhi::Format {
+auto ForwardFrameTargets::ViewportColorFormat() const noexcept -> rhi::Format {
     return viewportColorFormat_;
 }
 
-auto ForwardFrameTargetManager::DisplayOutputFormat() const noexcept -> rhi::Format {
-    return output_ == ForwardViewportOutput::ViewportTexture ? viewportColorFormat_
+auto ForwardFrameTargets::DisplayOutputFormat() const noexcept -> rhi::Format {
+    return output_ == ViewportOutput::ViewportTexture ? viewportColorFormat_
                                                              : swapchainFormat_;
 }
 
-auto ForwardFrameTargetManager::PersistentOutput() const noexcept
-    -> std::optional<render::RenderOutputTexture> {
+auto ForwardFrameTargets::PersistentOutput() const noexcept
+    -> std::optional<render::OutputTexture> {
     if (!viewportColor_.IsValid()) {
         return std::nullopt;
     }
-    return render::RenderOutputTexture{
+    return render::OutputTexture{
         .texture = viewportColor_,
         .extent = {.width = viewportColorWidth_, .height = viewportColorHeight_},
         .format = viewportColorFormat_,
@@ -412,26 +412,26 @@ auto ForwardFrameTargetManager::PersistentOutput() const noexcept
     };
 }
 
-auto ForwardFrameTargetManager::HasCommittedContent() const noexcept -> bool {
+auto ForwardFrameTargets::HasCommittedContent() const noexcept -> bool {
     return hasCommittedContent_;
 }
 
-auto ForwardFrameTargetManager::HasPendingContent() const noexcept -> bool {
+auto ForwardFrameTargets::HasPendingContent() const noexcept -> bool {
     return hasPendingContent_;
 }
 
-auto ForwardFrameTargetManager::PublishedSceneColor() const noexcept
-    -> std::optional<render::RenderColorGraphBinding> {
+auto ForwardFrameTargets::PublishedSceneColor() const noexcept
+    -> std::optional<render::ColorGraphBinding> {
     return publishedSceneColor_;
 }
 
-auto ForwardFrameTargetManager::PublishedSceneDepth() const noexcept
-    -> std::optional<render::RenderDepthGraphBinding> {
+auto ForwardFrameTargets::PublishedSceneDepth() const noexcept
+    -> std::optional<render::DepthGraphBinding> {
     return publishedSceneDepth_;
 }
 
-auto ForwardFrameTargetManager::PublishedDisplayColor() const noexcept
-    -> std::optional<render::RenderColorGraphBinding> {
+auto ForwardFrameTargets::PublishedDisplayColor() const noexcept
+    -> std::optional<render::ColorGraphBinding> {
     return publishedDisplayColor_;
 }
 

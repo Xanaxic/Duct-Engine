@@ -7,76 +7,76 @@
 
 namespace duct::startup_presentation::detail {
 
-inline constexpr DipSize kStartupPreferredClientSize{.width = 800.0F, .height = 450.0F};
-inline constexpr std::uint32_t kStartupBaseDesignGridQ = 50;
+inline constexpr DipSize kPreferredClientSize{.width = 800.0F, .height = 450.0F};
+inline constexpr std::uint32_t kBaseDesignGridQ = 50;
 
 // Physical monitor work area in desktop coordinates. Right and bottom are exclusive, matching the
 // Win32 RECT contract; signed coordinates preserve monitors placed left or above the primary.
-struct StartupMonitorWorkArea final {
+struct MonitorWorkArea final {
     std::int32_t left = 0;
     std::int32_t top = 0;
     std::int32_t right = 0;
     std::int32_t bottom = 0;
 
-    auto operator==(const StartupMonitorWorkArea&) const noexcept -> bool = default;
+    auto operator==(const MonitorWorkArea&) const noexcept -> bool = default;
 };
 
-struct StartupPhysicalRect final {
+struct PhysicalRect final {
     float x = 0.0F;
     float y = 0.0F;
     float width = 0.0F;
     float height = 0.0F;
 
-    auto operator==(const StartupPhysicalRect&) const noexcept -> bool = default;
+    auto operator==(const PhysicalRect&) const noexcept -> bool = default;
 };
 
 // Exact integer result of the startup sizing policy. designScaleGridQ / 50 is the sole transform
 // from the frozen 800 x 450 DIP design surface to physical client pixels.
-struct StartupPhysicalLayout final {
+struct PhysicalLayout final {
     std::int32_t windowLeft = 0;
     std::int32_t windowTop = 0;
     PixelSize clientSize{};
     std::uint32_t designScaleGridQ = 0;
     std::uint16_t backgroundScalePercent = 0;
 
-    auto operator==(const StartupPhysicalLayout&) const noexcept -> bool = default;
+    auto operator==(const PhysicalLayout&) const noexcept -> bool = default;
 };
 
-enum class StartupClientHitRegion : std::uint8_t {
+enum class ClientHitRegion : std::uint8_t {
     OutsideClient,
     Overlay,
     BackgroundDrag,
 };
 
-enum class StartupMovedLayoutAction : std::uint8_t {
+enum class MovedLayoutAction : std::uint8_t {
     AdoptNativeOrigin,
     Reconfigure,
 };
 
-struct StartupMovedLayoutDecision final {
-    StartupPhysicalLayout layout{};
-    StartupMovedLayoutAction action = StartupMovedLayoutAction::AdoptNativeOrigin;
+struct MovedLayoutDecision final {
+    PhysicalLayout layout{};
+    MovedLayoutAction action = MovedLayoutAction::AdoptNativeOrigin;
 };
 
-[[nodiscard]] auto ResolveStartupPhysicalLayout(const StartupSplashSpec& spec,
-                                                StartupMonitorWorkArea workArea, std::uint32_t dpi)
-    -> Result<StartupPhysicalLayout>;
+[[nodiscard]] auto ResolvePhysicalLayout(const SplashSpec& spec,
+                                                MonitorWorkArea workArea, std::uint32_t dpi)
+    -> Result<PhysicalLayout>;
 
-[[nodiscard]] auto TransformStartupDipRect(const DipRect& rect,
-                                           const StartupPhysicalLayout& layout) noexcept
-    -> StartupPhysicalRect;
+[[nodiscard]] auto TransformDipRect(const DipRect& rect,
+                                           const PhysicalLayout& layout) noexcept
+    -> PhysicalRect;
 
-[[nodiscard]] auto ResolveStartupClientHitRegion(const StartupSplashLayout& designLayout,
-                                                 const StartupPhysicalLayout& physicalLayout,
+[[nodiscard]] auto ResolveClientHitRegion(const SplashLayout& designLayout,
+                                                 const PhysicalLayout& physicalLayout,
                                                  std::int32_t clientX,
                                                  std::int32_t clientY) noexcept
-    -> StartupClientHitRegion;
+    -> ClientHitRegion;
 
-[[nodiscard]] auto ResolveStartupMovedLayout(const StartupPhysicalLayout& currentLayout,
-                                             const StartupPhysicalLayout& targetPolicyLayout,
+[[nodiscard]] auto ResolveMovedLayout(const PhysicalLayout& currentLayout,
+                                             const PhysicalLayout& targetPolicyLayout,
                                              std::int32_t nativeWindowLeft,
                                              std::int32_t nativeWindowTop,
                                              PixelSize nativeClientSize)
-    -> Result<StartupMovedLayoutDecision>;
+    -> Result<MovedLayoutDecision>;
 
 } // namespace duct::startup_presentation::detail

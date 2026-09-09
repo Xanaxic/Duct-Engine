@@ -13,22 +13,22 @@ class VFS;
 
 namespace duct::imgui_backend {
 
-enum class UiFontGlyphCoverage : std::uint8_t {
+enum class FontGlyphCoverage : std::uint8_t {
     DefaultLatin,
     SimplifiedChineseCommon,
 };
 
-struct UiFontAssetDesc {
+struct FontAssetDesc {
     std::string family;
     std::string style;
     std::filesystem::path path;
     float sizePx = 13.0F;
     float rasterizerDensity = 1.0F;
-    UiFontGlyphCoverage glyphCoverage = UiFontGlyphCoverage::DefaultLatin;
+    FontGlyphCoverage glyphCoverage = FontGlyphCoverage::DefaultLatin;
 };
 
-[[nodiscard]] auto BuildDuctGraphiteFontAssets(io::VFS& vfs, float userScale,
+[[nodiscard]] auto BuildGraphiteFontAssets(io::VFS& vfs, float userScale,
                                                float framebufferScale)
-    -> Result<std::vector<UiFontAssetDesc>>;
+    -> Result<std::vector<FontAssetDesc>>;
 
 } // namespace duct::imgui_backend

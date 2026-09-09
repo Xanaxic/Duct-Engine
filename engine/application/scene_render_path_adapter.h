@@ -11,10 +11,10 @@
 namespace duct::app {
 
 [[nodiscard]] auto BuildSceneRenderSetupDesc(EngineContext& context)
-    -> Result<render::RenderSetupDesc>;
+    -> Result<render::SetupDesc>;
 
 [[nodiscard]] auto ValidateSceneRenderSetup(EngineContext& context)
-    -> Result<render::RenderSetupValidationReport>;
+    -> Result<render::SetupValidationReport>;
 
 class SceneRenderPathAdapter final : public IRenderPath,
                                         public IFrameLifecyclePath,
@@ -36,32 +36,32 @@ class SceneRenderPathAdapter final : public IRenderPath,
                               std::uint32_t height) override;
     void Shutdown(RenderPathShutdownContext context) override;
 
-    [[nodiscard]] auto BeginRenderFrame(EngineContext& engine) -> Result<void> override;
-    [[nodiscard]] auto BindFrameResourceContext(RenderFrameResourceContext context)
+    [[nodiscard]] auto BeginFrame(EngineContext& engine) -> Result<void> override;
+    [[nodiscard]] auto BindFrameResourceContext(FrameResourceContext context)
         -> Result<void> override;
     [[nodiscard]] auto AcquireFrameOutputs(EngineContext& engine) -> Result<void> override;
     [[nodiscard]] auto BeginFrameGraphBuild(EngineContext& engine) -> Result<void> override;
-    [[nodiscard]] auto AbortRenderFrame(render::RenderFrameAbortReason reason)
+    [[nodiscard]] auto AbortFrame(render::FrameAbortReason reason)
         -> Result<void> override;
-    [[nodiscard]] auto AbortPreparedFrame(render::RenderFrameAbortReason reason)
+    [[nodiscard]] auto AbortPreparedFrame(render::FrameAbortReason reason)
         -> Result<void> override;
     [[nodiscard]] auto NotifySubmittedFrameDeviceLost(std::string_view message)
         -> Result<void> override;
-    [[nodiscard]] auto PrepareRenderFrameSubmission() -> Result<void> override;
-    [[nodiscard]] auto ConfirmRenderFrameGpuSubmission() -> Result<void> override;
-    [[nodiscard]] auto PresentRenderFrame() -> Result<void> override;
-    [[nodiscard]] auto RetireRenderFrame() -> Result<void> override;
-    [[nodiscard]] auto CurrentRenderFrameSlot() const -> Result<std::uint32_t> override;
+    [[nodiscard]] auto PrepareFrameSubmission() -> Result<void> override;
+    [[nodiscard]] auto ConfirmFrameGpuSubmission() -> Result<void> override;
+    [[nodiscard]] auto PresentFrame() -> Result<void> override;
+    [[nodiscard]] auto RetireFrame() -> Result<void> override;
+    [[nodiscard]] auto CurrentFrameSlot() const -> Result<std::uint32_t> override;
 
     // IFramePhysicalizationPath
     [[nodiscard]] auto PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
-                                             RenderFrameResourceContext frameResource,
+                                             FrameResourceContext frameResource,
                                              rhi::GpuRetirementToken rollbackToken)
         -> Result<frame_graph::Physicalization> override;
-    [[nodiscard]] auto SubmitPhysicalizedFrame(RenderFrameResourceContext frameResource,
+    [[nodiscard]] auto SubmitPhysicalizedFrame(FrameResourceContext frameResource,
                                                rhi::GpuRetirementToken token)
         -> Result<void> override;
-    [[nodiscard]] auto AbortPhysicalizedFrame(RenderFrameResourceContext frameResource,
+    [[nodiscard]] auto AbortPhysicalizedFrame(FrameResourceContext frameResource,
                                               rhi::GpuRetirementToken token)
         -> Result<void> override;
 

@@ -362,13 +362,13 @@ auto ManifestPathForMesh(const std::filesystem::path& meshPath) -> std::filesyst
 }
 
 auto AssetDatabasePathForMesh(const std::filesystem::path& meshPath) -> std::filesystem::path {
-    return duct::asset_database::AssetDatabasePathForProject(meshPath.parent_path());
+    return duct::asset_database::PathForProject(meshPath.parent_path());
 }
 
 auto LoadAssetDatabaseForMesh(const std::filesystem::path& meshPath)
     -> duct::asset_database::AssetDatabase {
     auto bytes = ReadBinaryFile(AssetDatabasePathForMesh(meshPath));
-    auto parseResult = duct::asset_database::ParseAssetDatabaseFromJson(bytes);
+    auto parseResult = duct::asset_database::ParseDatabaseFromJson(bytes);
     if (parseResult.IsErr()) {
         ADD_FAILURE() << parseResult.GetError().Message();
         return {};
@@ -465,7 +465,7 @@ static void TestI3_ManifestContainsCorrectEntries() {
             EXPECT_TRUE(
                 entry.typeName ==
                 duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
-        } else if (entry.kind == duct::resource::ManifestAssetKind::AlbedoTexture) {
+        } else if (entry.kind == duct::resource::ManifestAssetKind::BaseColorTexture) {
             hasTexture = true;
             EXPECT_TRUE(entry.slot == 0);
             EXPECT_TRUE(
@@ -550,7 +550,7 @@ static void TestI5_TextureAssetIdMatchesDatabase() {
 
     const duct::resource::ManifestEntry* texEntry = nullptr;
     for (const auto& entry : manifest.assets) {
-        if (entry.kind == duct::resource::ManifestAssetKind::AlbedoTexture) {
+        if (entry.kind == duct::resource::ManifestAssetKind::BaseColorTexture) {
             texEntry = &entry;
             break;
         }
@@ -561,7 +561,7 @@ static void TestI5_TextureAssetIdMatchesDatabase() {
     auto database = LoadAssetDatabaseForMesh(meshPath);
     bool foundDatabaseEntry = false;
     for (const auto& entry : database.GetEntries()) {
-        if (entry.kind == duct::resource::ManifestAssetKind::AlbedoTexture && entry.slot == 0) {
+        if (entry.kind == duct::resource::ManifestAssetKind::BaseColorTexture && entry.slot == 0) {
             foundDatabaseEntry = true;
             EXPECT_TRUE(entry.assetId == texEntry->assetId);
         }
@@ -674,7 +674,7 @@ static void TestI8_DependencyLinksMaterialToTexture() {
     for (const auto& entry : manifest.assets) {
         if (entry.kind == duct::resource::ManifestAssetKind::Material && entry.slot == 0) {
             matId = entry.assetId;
-        } else if (entry.kind == duct::resource::ManifestAssetKind::AlbedoTexture) {
+        } else if (entry.kind == duct::resource::ManifestAssetKind::BaseColorTexture) {
             texId = entry.assetId;
         }
     }
@@ -687,7 +687,7 @@ static void TestI8_DependencyLinksMaterialToTexture() {
     bool foundDep = false;
     for (const auto& dep : manifest.dependencies) {
         if (dep.fromAssetId == matId && dep.toAssetId == texId) {
-            EXPECT_TRUE(dep.usage == duct::resource::ManifestDependencyUsage::Albedo);
+            EXPECT_TRUE(dep.usage == duct::resource::ManifestDependencyUsage::BaseColor);
             foundDep = true;
             break;
         }
@@ -740,8 +740,8 @@ static void TestI9_ManifestDepMatchesMaterialSidecar() {
     bool foundDep = false;
     for (const auto& dep : manifest.dependencies) {
         if (dep.fromAssetId == matId) {
-            EXPECT_TRUE(dep.toAssetId == material.GetAlbedoMap().assetId);
-            EXPECT_TRUE(dep.usage == duct::resource::ManifestDependencyUsage::Albedo);
+            EXPECT_TRUE(dep.toAssetId == material.GetBaseColorMap().assetId);
+            EXPECT_TRUE(dep.usage == duct::resource::ManifestDependencyUsage::BaseColor);
             foundDep = true;
             break;
         }
@@ -804,7 +804,7 @@ static void TestI10_FullChainManifestRegisterLoad() {
             auto& mesh = std::move(getResult).Unwrap().get();
             EXPECT_TRUE(mesh.GetVertexCount() > 0);
             EXPECT_TRUE(mesh.GetIndexCount() > 0);
-        } else if (entry.kind == duct::resource::ManifestAssetKind::AlbedoTexture) {
+        } else if (entry.kind == duct::resource::ManifestAssetKind::BaseColorTexture) {
             auto loadResult = resources.Load<duct::resource::TextureResource>(vfsPath);
             ASSERT_TRUE(loadResult.IsOk());
             auto handle = std::move(loadResult).Unwrap();
@@ -853,7 +853,7 @@ static void TestI11_NoTextureMaterialNoDependency() {
             EXPECT_TRUE(
                 entry.typeName ==
                 duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
-        } else if (entry.kind == duct::resource::ManifestAssetKind::AlbedoTexture) {
+        } else if (entry.kind == duct::resource::ManifestAssetKind::BaseColorTexture) {
             hasTexture = true;
         }
     }
@@ -871,8 +871,8 @@ static void TestI11_NoTextureMaterialNoDependency() {
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(matBytes);
     ASSERT_TRUE(loadResult.IsOk());
     auto material = std::move(loadResult).Unwrap();
-    EXPECT_TRUE(material.GetAlbedoMap().IsNull());
-    EXPECT_TRUE(material.GetAlbedoMap().assetId.IsNull());
+    EXPECT_TRUE(material.GetBaseColorMap().IsNull());
+    EXPECT_TRUE(material.GetBaseColorMap().assetId.IsNull());
 }
 
 // Reimport publishes a new manifest and preserves previous files.
@@ -923,7 +923,7 @@ static void TestForcePublishesAnotherManifest() {
 
     const auto retained = ReadBinaryFile(manifestPath);
     EXPECT_EQ(std::string(reinterpret_cast<const char*>(retained.data()), retained.size()), "junk_manifest");
-    auto database = duct::asset_database::LoadOrCreateProjectAssetDatabase(tempDir->Path());
+    auto database = duct::asset_database::LoadOrCreateDatabase(tempDir->Path());
     ASSERT_TRUE(database.IsOk());
     const auto previousPath = meshPath;
     for (const auto& entry : database.Unwrap().GetEntries())
@@ -1050,7 +1050,7 @@ static void TestI14_EmptyDependenciesWhenNoMaterials() {
     for (const auto& entry : manifest.assets) {
         if (entry.kind == duct::resource::ManifestAssetKind::Mesh) {
             hasMesh = true;
-        } else if (entry.kind == duct::resource::ManifestAssetKind::AlbedoTexture) {
+        } else if (entry.kind == duct::resource::ManifestAssetKind::BaseColorTexture) {
             hasTexture = true;
         }
     }
@@ -1086,7 +1086,7 @@ static void TestPackageArtifactsChangeWhenTextureSourceChanges() {
     duct::core::ArtifactId firstMeshArtifactId{};
     duct::core::ArtifactId firstMaterialArtifactId{};
     for (const auto& entry : firstManifest.assets) {
-        if (entry.kind == duct::resource::ManifestAssetKind::AlbedoTexture && entry.slot == 0) {
+        if (entry.kind == duct::resource::ManifestAssetKind::BaseColorTexture && entry.slot == 0) {
             firstTextureAssetId = entry.assetId;
             firstTextureArtifactId = entry.artifactId;
         } else if (entry.kind == duct::resource::ManifestAssetKind::Mesh && entry.slot == 0) {
@@ -1104,7 +1104,7 @@ static void TestPackageArtifactsChangeWhenTextureSourceChanges() {
     const int secondExitCode = RunImporterForce(glbPath, meshPath);
     EXPECT_TRUE(secondExitCode == 0);
 
-    auto database = duct::asset_database::LoadOrCreateProjectAssetDatabase(tempDir->Path());
+    auto database = duct::asset_database::LoadOrCreateDatabase(tempDir->Path());
     ASSERT_TRUE(database.IsOk());
     for (const auto& entry : database.Unwrap().GetEntries())
         if (entry.kind == duct::resource::ManifestAssetKind::Mesh)
@@ -1119,7 +1119,7 @@ static void TestPackageArtifactsChangeWhenTextureSourceChanges() {
     duct::core::ArtifactId secondMeshArtifactId{};
     duct::core::ArtifactId secondMaterialArtifactId{};
     for (const auto& entry : secondManifest.assets) {
-        if (entry.kind == duct::resource::ManifestAssetKind::AlbedoTexture && entry.slot == 0) {
+        if (entry.kind == duct::resource::ManifestAssetKind::BaseColorTexture && entry.slot == 0) {
             secondTextureAssetId = entry.assetId;
             secondTextureArtifactId = entry.artifactId;
         } else if (entry.kind == duct::resource::ManifestAssetKind::Mesh && entry.slot == 0) {
@@ -1163,8 +1163,8 @@ static void TestI16_FourTextureRolesAppearInManifest() {
         const char* path = "";
     };
     const std::array roles{
-        RoleCase{duct::resource::ManifestAssetKind::AlbedoTexture,
-                 duct::resource::ManifestDependencyUsage::Albedo, "test_0_albedo.ducttex"},
+        RoleCase{duct::resource::ManifestAssetKind::BaseColorTexture,
+                 duct::resource::ManifestDependencyUsage::BaseColor, "test_0_albedo.ducttex"},
         RoleCase{duct::resource::ManifestAssetKind::NormalTexture,
                  duct::resource::ManifestDependencyUsage::Normal, "test_0_normal.ducttex"},
         RoleCase{duct::resource::ManifestAssetKind::MetallicRoughnessTexture,

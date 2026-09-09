@@ -33,10 +33,10 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
 
 引擎的渲染硬件抽象层与帧图编排系统，基于 Vulkan 1.3 实现。提供 GPU 资源管理、命令录制、帧级渲染编排和 Shader 编译能力。**不包含**窗口创建（由 L0 负责）、场景管理（由 L5 负责）和上层渲染管线（PBR、光照、后处理等，由 L4 负责）。
 
-> 当前实现补充（2026-07-26）：公共 RHI 当前为 `kRhiApiVersion == 5`。`duct_rhi` 只编译
+> 当前实现补充（2026-07-26）：公共 RHI 当前为 `kApiVersion == 5`。`duct_rhi` 只编译
 > backend-neutral contract/helper；`duct_rhi_vulkan` 与 Windows-only `duct_rhi_d3d12` 实现同一套
 > presentation-target/batch protocol；`duct_rhi_dispatch` 唯一定义公共 device/adapter factory。
-> `CreateRHIDevice()` 返回 move-only `RHIDeviceCreateResult`，把 device 与具名 primary
+> `CreateDevice()` 返回 move-only `DeviceCreateResult`，把 device 与具名 primary
 > `PresentationTargetHandle` 一起交给 Application，避免事后查询或隐式唯一交换链。
 >
 > `PresentationTargetHandle` 是 generation-checked runtime identity。每个 live target 唯一绑定 typed
@@ -49,14 +49,14 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
 >
 > 一次 Active batch 只录制和提交一次 graphics work。`SubmitAndPresent()` 的 outer `Err` 保证 native GPU
 > submission 未发生；outer `Ok` 要么携有效 common `GpuProgressValue` 与 acquired target 的完整、唯一、
-> identity-matching outcome set，要么携 terminal `RhiUntrackableSubmission`。per-target outcome 是
+> identity-matching outcome set，要么携 terminal `UntrackableSubmission`。per-target outcome 是
 > `PresentedTarget | NotPresentedTarget | FailedPresentationTarget`；Presented 原子保存本次提交对应的非零
 > extent。Vulkan 使用 per-swapchain native result，不用 overall aggregate 覆盖 target-local fact；D3D12
 > 只有 `S_OK` 进入 Presented，并分别保留 occluded、still-drawing、unknown-success 和 failure。提交后的
 > bookkeeping 或 outcome 构造若无法安全跟踪，会 sticky device-lost 并返回 terminal untrackable outcome，
 > 不把已执行 GPU work 伪装成 pre-submit error。
 >
-> `ReleasePresentationTarget()` 返回 retirement ticket；`ServicePresentationTargetRetirements(PollOnly)` 只轮询
+> `ReleasePresentationTarget()` 返回 retirement ticket；`ServicePresentationRetirements(PollOnly)` 只轮询
 > GPU + WSI 双完成，不能伪造 shared-present-queue drain。只有显式 safe point 可使用
 > `AllowPresentQueueDrain`，ready ticket 仍须由 backend 完成本地 target 销毁后才退休。Vulkan device-global
 > command pool/command buffer/fence ring 位于 `VulkanFrameExecutor`，target 只拥有 surface/swapchain 与
@@ -126,24 +126,24 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
 | 范围 | 当前 v0 | 计划合约来源 |
 |------|---------|--------------|
 | RHI handles | `BufferHandle`、`TextureHandle`、`ShaderHandle`、`PipelineHandle` 等为 `{index, generation}` 运行时 handle；不可序列化。 | `identity-handles.md` |
-| Backend boundary | 公共 RHI 已有 `Backend::{Vulkan,D3D12}`、`RHIConfig::preferredBackend`、`RHIFeatureProfile`、adapter 枚举/选择、adapter/window presentation 查询、多观察者 device-lost seam 和 shader bytecode format contract；公共工厂定义在 `duct_rhi_dispatch`。Windows 下 `duct_rhi_d3d12` 可枚举 DXGI/D3D12 adapter、通过同一 selected-adapter resolver 查询 presentation、映射 `ResourceState`、校验 DXIL/reflection metadata，并在 public device path 创建 D3D12-backed resources、bind group descriptors、shader modules、pipeline layouts/root signatures 与 graphics PSO；D3D12 public device 已接通 D3D12MA-backed committed/placed buffer/texture/sampler 资源路径、阻塞 setup copy/readback helper、command-list recording、texture/buffer/swapchain barriers、SetBindGroup、draw、submit/present 和 feature profile 能力暴露。RF-00 后 D3D12 是 public backend parity target，不是 proof-only backend；shared RHI/rendering contract 的完成标准必须包含 D3D12 可解释结果或显式 unsupported gate，不能以 Vulkan-only 成功替代。 | 本文 RHI 章节 / D3D12 spike plan / RF-00 rendering foundation |
+| Backend boundary | 公共 RHI 已有 `Backend::{Vulkan,D3D12}`、`Config::preferredBackend`、`FeatureProfile`、adapter 枚举/选择、adapter/window presentation 查询、多观察者 device-lost seam 和 shader bytecode format contract；公共工厂定义在 `duct_rhi_dispatch`。Windows 下 `duct_rhi_d3d12` 可枚举 DXGI/D3D12 adapter、通过同一 selected-adapter resolver 查询 presentation、映射 `ResourceState`、校验 DXIL/reflection metadata，并在 public device path 创建 D3D12-backed resources、bind group descriptors、shader modules、pipeline layouts/root signatures 与 graphics PSO；D3D12 public device 已接通 D3D12MA-backed committed/placed buffer/texture/sampler 资源路径、阻塞 setup copy/readback helper、command-list recording、texture/buffer/swapchain barriers、SetBindGroup、draw、submit/present 和 feature profile 能力暴露。RF-00 后 D3D12 是 public backend parity target，不是 proof-only backend；shared RHI/rendering contract 的完成标准必须包含 D3D12 可解释结果或显式 unsupported gate，不能以 Vulkan-only 成功替代。 | 本文 RHI 章节 / D3D12 spike plan / RF-00 rendering foundation |
 | FrameGraph | 支持 builder-only pass 注册、显式 `CompilePlan`、backend-neutral state/barrier/queue/culling/debug/history/AS-scratch contract、conservative compile alias plan、RF-11.2 transient physicalization plan，以及按 live execution plan 执行；imported texture/buffer/presentation target 必须声明 concrete initial RHI state。`ImportPresentationTarget()` 要求显式 valid target、imported current-frame lifetime、`Present` initial state 与 current frame serial/slot；presentation resource 不参与 transient physicalization/aliasing。执行路径会在 live pass 前和 final-state 阶段把可解析的 texture/presentation target 与有物理 RHI handle 的 buffer/scratch/transient barrier 转为公共 `ResourceBarrierDesc` batch。 | 本文 Frame Graph 章节 / RF-00 rendering foundation |
-| Barriers | 公共 RHI 暴露 backend-neutral `RHICommandList::TransitionResources(std::span<const ResourceBarrierDesc>)`，覆盖 presentation target、texture、buffer、acceleration structure barrier kind；`RenderingAttachmentTarget` 必须显式选择 `PresentationTarget` 或 `Texture`，默认值不再表示隐式输出。Vulkan 当前执行 texture/presentation-target barrier，非 texture batch 返回显式 unsupported；D3D12 command path 执行 presentation-target/texture/buffer barriers 并更新 tracked state。AS barrier 在缺 native AS resource owner 时返回显式 `InvalidData`；async queue ownership transfer 仍未完成。 | `03h-frame-resources-sync.md` |
-| Blocking copy batch | `RHIDevice::ExecuteBlockingCopyBatch()` 接收 backend-neutral buffer / buffer-to-texture command variant；整批 preflight 后在一个 native command buffer/list 中执行，一次 submit + 一次 wait，并返回 copy 数与 bytes。空批次不提交；active frame、device lost、无效 handle/range/usage/layout 或同一 buffer 同时作为 src/dst 均整批失败且无部分执行。既有单 copy/readback helper 保持兼容签名。 | `03b-gpu-runtime.md` |
+| Barriers | 公共 RHI 暴露 backend-neutral `CommandList::TransitionResources(std::span<const ResourceBarrierDesc>)`，覆盖 presentation target、texture、buffer、acceleration structure barrier kind；`RenderingAttachmentTarget` 必须显式选择 `PresentationTarget` 或 `Texture`，默认值不再表示隐式输出。Vulkan 当前执行 texture/presentation-target barrier，非 texture batch 返回显式 unsupported；D3D12 command path 执行 presentation-target/texture/buffer barriers 并更新 tracked state。AS barrier 在缺 native AS resource owner 时返回显式 `InvalidData`；async queue ownership transfer 仍未完成。 | `03h-frame-resources-sync.md` |
+| Blocking copy batch | `Device::ExecuteBlockingCopyBatch()` 接收 backend-neutral buffer / buffer-to-texture command variant；整批 preflight 后在一个 native command buffer/list 中执行，一次 submit + 一次 wait，并返回 copy 数与 bytes。空批次不提交；active frame、device lost、无效 handle/range/usage/layout 或同一 buffer 同时作为 src/dst 均整批失败且无部分执行。既有单 copy/readback helper 保持兼容签名。 | `03b-gpu-runtime.md` |
 | Bind group | 当前是小规模显式 bind group layout/group API；Vulkan backend 保存 layout binding 合同并映射到有上限的 growable descriptor set pools；D3D12 backend 已将 bounded CBV/SRV/UAV + SAMPLER descriptor storage 接入 public bind group layout/group/update/free 和 command-list `SetBindGroup`，root signature table 映射将 `UniformBuffer` 映射为 CBV table、`CombinedImageSampler` 拆成 SRV table + sampler table，未写 descriptor 在 bind 时显式失败；`duct_gpu_runtime` 已定义 backend-neutral descriptor/bindless runtime handle、固定容量记录、stale-safety、write-token 和 retirement data model；shader-visible bindless table、per-frame backend pool reset 和 reflection-owned layout 尚未接入。 | `03e-descriptor-bindless.md` |
 | Pipeline cache | 当前可创建 shader module、pipeline layout、graphics pipeline；无 runtime/disk cache、prewarm 或 key schema。 | `03f-pipeline-cache.md` |
-| GPU memory | 公共 RHI 已有 backend-neutral `GpuProgressValue` 查询、`GpuRetirementToken`、`RHIDeviceLimits` alignment contract、`RhiBackingBlockHandle`、backing block desc、placed buffer/texture desc seam，以及 `RHIDevice::GetPlacedBufferRequirements` / `GetPlacedTextureRequirements` backend-neutral preflight query；该 seam 不暴露 VMA、D3D12MA、`VkDeviceMemory`、`ID3D12Heap` 或 native allocation object。`duct_gpu_runtime` 已定义 runtime-only allocation tracking、usage/domain vocabulary、ledger snapshots、staging ring/readback queue occupancy、upload/readback retirement contracts、direct-write last-use gates 和 non-coherent flush/invalidate layout contracts，但不 mirror committed RHI resources。Vulkan backend 已通过 backend-private `VulkanGpuAllocator` 接入 VMA-backed production allocation、VMA budget sampling diagnostic、非首选 heap placement diagnostic、DeviceLocalHostVisible heap capability 和 buffer-device-address feature gate，并支持 backing/placed buffer/texture seam 与真实 Vulkan memory requirements query；required/optional device-extension probe 使用结构化 `Result`，两阶段枚举任一 Vulkan failure（包括 `VK_INCOMPLETE`）都会终止 adapter/device probe，只有成功枚举后缺失扩展才是 unsupported。D3D12 backend 已通过 backend-private D3D12MA allocator wrapper 接入 committed/backing/placed buffer/texture/sampler public resource path，记录 allocation metadata/capability/budget diagnostics，并通过 D3D12 allocation info 暴露 placed-resource requirements；不支持的资源/heap 合同必须显式报错。完整 timeline semaphore precision、backend-executed async upload/readback queue、typed residency 和跨后端 alias allocator 仍属后续批次。 | `03g-gpu-memory.md` |
+| GPU memory | 公共 RHI 已有 backend-neutral `GpuProgressValue` 查询、`GpuRetirementToken`、`DeviceLimits` alignment contract、`BackingBlockHandle`、backing block desc、placed buffer/texture desc seam，以及 `Device::GetPlacedBufferRequirements` / `GetPlacedTextureRequirements` backend-neutral preflight query；该 seam 不暴露 VMA、D3D12MA、`VkDeviceMemory`、`ID3D12Heap` 或 native allocation object。`duct_gpu_runtime` 已定义 runtime-only allocation tracking、usage/domain vocabulary、ledger snapshots、staging ring/readback queue occupancy、upload/readback retirement contracts、direct-write last-use gates 和 non-coherent flush/invalidate layout contracts，但不 mirror committed RHI resources。Vulkan backend 已通过 backend-private `VulkanGpuAllocator` 接入 VMA-backed production allocation、VMA budget sampling diagnostic、非首选 heap placement diagnostic、DeviceLocalHostVisible heap capability 和 buffer-device-address feature gate，并支持 backing/placed buffer/texture seam 与真实 Vulkan memory requirements query；required/optional device-extension probe 使用结构化 `Result`，两阶段枚举任一 Vulkan failure（包括 `VK_INCOMPLETE`）都会终止 adapter/device probe，只有成功枚举后缺失扩展才是 unsupported。D3D12 backend 已通过 backend-private D3D12MA allocator wrapper 接入 committed/backing/placed buffer/texture/sampler public resource path，记录 allocation metadata/capability/budget diagnostics，并通过 D3D12 allocation info 暴露 placed-resource requirements；不支持的资源/heap 合同必须显式报错。完整 timeline semaphore precision、backend-executed async upload/readback queue、typed residency 和跨后端 alias allocator 仍属后续批次。 | `03g-gpu-memory.md` |
 | Shader system | 公共 `ShaderModuleDesc` 显式声明 `ShaderBytecodeFormat`、`bytecode` 和 `entryPoint`；`format` 默认 `Undefined` 且创建前必须显式填充。Vulkan backend 当前只接受 SPIR-V；D3D12 public shader module path 当前只接受 DXIL，会校验 `DXBC` 容器，把 bytecode 复制进 backend-owned `IDxcBlob`，并用动态加载的 `dxcompiler.dll` 提取 CBV/SRV/Sampler/resource metadata 与 VS input signature，用于 root signature / PSO validation。`shaders/shader_packages.ductshader` 已为 Forward scene、skybox 和 tonemap 同时声明 SPIR-V 与 D3D12 DXIL artifacts，`ShaderLibrary` lookup 按目标 backend 选择匹配格式，不按 manifest 顺序 fallback。完整 driver pipeline blob、热重载和 variant 编译仍是计划目标。 | `03e-descriptor-bindless.md`, `03f-pipeline-cache.md` |
 
 ### 1. RHI (Rendering Hardware Interface)
 
-**RHI 不是"封装 Vulkan"** , 它是渲染概念的抽象层。RHI 只提供"机制"，不关心"画什么"。当前 Vulkan 1.3 与 D3D12 都有 public resource/command/draw path，D3D12 已被 Forward product path 消费并有 GPU/real-content gate；D3D12 的 AS native owner、dedicated async queue、完整 bindless allocator、压缩/深度 copy/readback 和更完整 image-diff/perf gate 仍是后续缺口。公共 RHI contract 必须保持 backend-neutral，并通过 `RHIFeatureProfile`、`ShaderBytecodeFormat` 和 `ResourceState` 表达真实 backend 能力，不能把 Vulkan 私有概念泄漏成上层长期 API。D3D12 是长期 public parity target：当某 shared contract 只在 Vulkan 上可执行时，文档、测试和 diagnostics 必须明确 D3D12 的 unsupported gate 或待补 parity 项，不能把 proof slice 当成最终后端。
+**RHI 不是"封装 Vulkan"** , 它是渲染概念的抽象层。RHI 只提供"机制"，不关心"画什么"。当前 Vulkan 1.3 与 D3D12 都有 public resource/command/draw path，D3D12 已被 Forward product path 消费并有 GPU/real-content gate；D3D12 的 AS native owner、dedicated async queue、完整 bindless allocator、压缩/深度 copy/readback 和更完整 image-diff/perf gate 仍是后续缺口。公共 RHI contract 必须保持 backend-neutral，并通过 `FeatureProfile`、`ShaderBytecodeFormat` 和 `ResourceState` 表达真实 backend 能力，不能把 Vulkan 私有概念泄漏成上层长期 API。D3D12 是长期 public parity target：当某 shared contract 只在 Vulkan 上可执行时，文档、测试和 diagnostics 必须明确 D3D12 的 unsupported gate 或待补 parity 项，不能把 proof slice 当成最终后端。
 
 #### 核心抽象
 
 | RHI 概念 | 设计 | 当前 Vulkan 映射 |
 |----------|------|----------------|
-| `RHIDevice` | 物理设备、逻辑设备、queue family、backend feature profile | VkPhysicalDevice + VkDevice |
+| `Device` | 物理设备、逻辑设备、queue family、backend feature profile | VkPhysicalDevice + VkDevice |
 | `RHIBuffer` | 线性数据缓冲区（含 staging） | VkBuffer + backend-private VMA-backed allocation |
 | `RHITexture` | 1D/2D/3D/Cube 纹理（含 image view） | VkImage + VkImageView + backend allocation |
 | `RHISampler` | 采样器状态 | VkSampler |
@@ -151,7 +151,7 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
 | `RHIPipeline` | 图形/计算管线状态对象 | VkPipeline (PSO) |
 | `RHIBindGroupLayout` | bind group 布局；Vulkan descriptor set layout 是 backend-private 映射 | VkDescriptorSetLayout |
 | `RHIBindGroup` | bind group 实例；公共 API 不暴露 descriptor set 术语 | VkDescriptorSet |
-| `RHICommandList` | 命令录制与提交 | VkCommandBuffer 封装 |
+| `CommandList` | 命令录制与提交 | VkCommandBuffer 封装 |
 | `PresentationTargetHandle` | 具名、generation-checked、WindowId-bound 的呈现目标；native swapchain 不进入公共 API | backend-private VkSurfaceKHR + VkSwapchainKHR |
 | `RHIRenderPass` | 渲染通道（attachment 描述） | VkRenderPass / DynamicRendering |
 | `RHIFramebuffer` | 帧缓冲（attachments 集合） | VkFramebuffer |
@@ -223,8 +223,8 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
 #### 1.4 资源转换与屏障 (Resource Transitions & Barriers)
 - **当前 v0**：
     - 公共 API 使用 backend-neutral `ResourceState` 表达目标状态。
-    - 公共 RHI contract 版本由 `rhi::kRhiApiVersion` 显式声明；它只描述 public RHI API 合同版本，不替代 asset/schema 持久化版本。
-    - `RenderingInfo::transitionPolicy` 默认 `RenderingTransitionPolicy::Automatic`；FrameGraph-managed pass 必须使用 `External`，由 FrameGraph 在 pass 前/最终状态阶段调用 `RHICommandList::TransitionResources(std::span<const ResourceBarrierDesc>)` 统一执行已计划 barrier，避免 dynamic rendering 再做重复隐式 transition。
+    - 公共 RHI contract 版本由 `rhi::kApiVersion` 显式声明；它只描述 public RHI API 合同版本，不替代 asset/schema 持久化版本。
+    - `RenderingInfo::transitionPolicy` 默认 `RenderingTransitionPolicy::Automatic`；FrameGraph-managed pass 必须使用 `External`，由 FrameGraph 在 pass 前/最终状态阶段调用 `CommandList::TransitionResources(std::span<const ResourceBarrierDesc>)` 统一执行已计划 barrier，避免 dynamic rendering 再做重复隐式 transition。
     - Vulkan backend 通过 synchronization2 helper 和 per-submit layout commit 处理已知 texture layout 转换；RF-11 Phase 1 的 `TransitionResources` 支持 imported texture、history texture 和当前 acquired presentation target，并在命令录制中更新 pending layout；buffer/AS/scratch barrier 在 Vulkan backend 仍显式 unsupported。
     - D3D12 backend-private `ResourceState` mapper 按 buffer/texture 上下文分别映射到 `D3D12_RESOURCE_STATES`；`Undefined`、buffer-only 状态用于 texture、texture-only 状态用于 buffer 都返回显式错误，不映射为 `COMMON`。
     - FrameGraph 当前对无法解析到物理 texture/presentation target、buffer、acceleration structure 或 scratch backing 的 barrier，以及非空 queue sync plan 返回显式错误，不静默忽略；imported texture/buffer/presentation target 必须声明 concrete initial RHI state，presentation target 必须是 imported current-frame lifetime 且 initial state 为 `Present`。可解析 texture/presentation-target 与 buffer/scratch barrier 通过公共 `ResourceBarrierDesc` batch 交给 backend，backend 不支持的 kind 必须返回显式 unsupported。
@@ -249,9 +249,9 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
     - D3D12 backend 已有 D1 minimal bounded descriptor storage：一个 shader-visible
       CBV/SRV/UAV heap + 一个 shader-visible SAMPLER heap，固定预算、free-list、generation 和
       non-zero fence retirement，耗尽返回包含 heap type/capacity/high-water 的
-      `DescriptorPoolExhausted`。`RHIConfig::descriptorHeapBudget` 是产品可见的创建期预算输入，
+      `DescriptorPoolExhausted`。`Config::descriptorHeapBudget` 是产品可见的创建期预算输入，
       D3D12 device creation 直接用该预算创建 descriptor storage；zero budget 通过同一 storage
-      validation 返回显式 `InvalidData`，不会 clamp 或 fallback 到默认值。`RHIDevice::CaptureDescriptorHeapDiagnostics()`
+      validation 返回显式 `InvalidData`，不会 clamp 或 fallback 到默认值。`Device::CaptureDescriptorHeapDiagnostics()`
       暴露 descriptor heap capacity/live/high-water/free 诊断；非固定 heap backend 必须返回显式
       unsupported diagnostic，不伪造 D3D12 heap 数值。Resource Binding Tier 3 是 bindless material/scene table 的显式 gate。
       `UniformBuffer` 映射为 CBV table；`CombinedImageSampler` 拆成 SRV table + sampler table；public root signature / PSO 创建会用
@@ -265,7 +265,7 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
 
 #### 1.6 Backend Feature Profile 与 Shader Bytecode Contract
 - **当前 v0**：
-    - `EnumerateAdapters(const RHIConfig&)` 提供 window-independent adapter 枚举；config 与后续
+    - `EnumerateAdapters(const Config&)` 提供 window-independent adapter 枚举；config 与后续
       device 创建使用同一份 backend/validation policy，使 backend 能在第一次 capability probe 前
       固定 process-global diagnostics。`AdapterInfo` 只含
       backend-neutral 字段（backend、runtime ordinal、vendor/device id、非持久 UUID/LUID bytes、
@@ -277,10 +277,10 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
       `IDXGIAdapter1` 与重新验证后的 `AdapterInfo`；禁止 presentation 路径重新构造全 adapter
       列表或重复一套 probe/identity 匹配逻辑。
     - 规范 present-capable device 创建入口是
-      `CreateRHIDevice(config, adapter, window)`；兼容入口 `CreateRHIDevice(config, window)`
+      `CreateDevice(config, adapter, window)`；兼容入口 `CreateDevice(config, window)`
       只按 `config.preferredBackend` 枚举 adapter、过滤 required features/presentation、用默认策略
       选择 adapter 后委托规范入口。禁止在 config 里持久化 adapter ordinal。
-    - `RHIConfig::preferredBackend` 选择兼容入口要枚举的 backend。当前 `Backend::Vulkan` 可创建
+    - `Config::preferredBackend` 选择兼容入口要枚举的 backend。当前 `Backend::Vulkan` 可创建
       完整 command/resource/draw device；Windows 下启用 `DUCT_RHI_ENABLE_D3D12` 时，
       `Backend::D3D12` 可通过 dispatch 枚举 DXGI/D3D12 adapter、执行 presentation 查询，并创建
       present-capable device，并执行 committed/backing/placed resource allocation、
@@ -291,7 +291,7 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
       virtual > software/other）+ `maxTexture2DDimension / 1024` 作为主评分，再用 dedicated memory
       和 runtime ordinal 作 deterministic tie-break。主评分保持与旧 Vulkan 选择逻辑等价；旧逻辑在
       同分时未定义，本策略有意固定。
-    - `RHIDevice` 暴露 backend-neutral device-lost seam：`IsDeviceLost()`、
+    - `Device` 暴露 backend-neutral device-lost seam：`IsDeviceLost()`、
       `RegisterDeviceLostObserver(callback)`、`UnregisterDeviceLostObserver(id)`。观察者按注册顺序
       snapshot 通知，每个 observer 只通知一次；lost 后注册会立即收到保存的 `DeviceLostInfo`。
     - Vulkan backend 在 acquire/present/submit/fence reset/wait 等 Vulkan 失败路径记录
@@ -310,22 +310,22 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
       `R8G8B8A8_UNORM_SRGB` RTV，并向 pipeline/FrameGraph 报告 `R8G8B8A8_SRGB`。禁止把 DXGI
       storage 限制泄漏成线性 UNORM attachment，从而让同一线性 shader 输出在 backend 间产生 gamma
       差异。
-    - `RHIDevice::GetFeatureProfile()` 返回 public RHI 已暴露并由当前 backend 实际实现的 backend、
+    - `Device::GetFeatureProfile()` 返回 public RHI 已暴露并由当前 backend 实际实现的 backend、
       push constant/root constant 上限、bind group 数量上限以及 combined-image-sampler /
       bindless / dedicated copy queue 支持位。
-    - `RHIFeatureProfile::limits` 暴露 backend-neutral alignment：non-coherent
+    - `FeatureProfile::limits` 暴露 backend-neutral alignment：non-coherent
       flush/invalidate atom、dynamic uniform/storage offset、buffer copy offset/row pitch，以及
       placed/backing resource alignment。Upload/readback/runtime code 必须消费这些 device limits，
       不得假设 coherent memory 或硬编码 alignment。
-    - `RHIDevice::GetPlacedBufferRequirements(desc, domain)` 与
+    - `Device::GetPlacedBufferRequirements(desc, domain)` 与
       `GetPlacedTextureRequirements(desc, domain)` 是 placed/backing resource 的公开 preflight
-      合同，返回 `RhiPlacedResourceRequirements`：resource kind、required allocation
+      合同，返回 `PlacedResourceRequirements`：resource kind、required allocation
       size/alignment、memory compatibility mask、domain、mapping coherency 和 budget class。
       FrameGraph、GPU runtime adapter 与测试必须用该 query 填充 backing block / placed resource
       desc；不得从 texture dimensions、generic device limits、Vulkan/D3D12 私有 allocator 状态或
       magic constants 推导。
     - Vulkan backend 使用物理设备 limits 填充 `maxPushConstantBytes` 与 `maxBindGroups`；公共 pipeline/layout validation 不再硬编码 128 bytes。
-    - D3D12 public `RHIFeatureProfile` 只描述当前 public `RHIDevice`
+    - D3D12 public `FeatureProfile` 只描述当前 public `Device`
       可执行能力：`maxPushConstantBytes = 128`，`maxBindGroups = 8`，
       `supportsSeparateTextureSampler = false`，`supportsCombinedImageSampler = true`；
       acceleration structure 与 memory budget capability 来自实际 backend capability probe。
@@ -343,7 +343,7 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
       `TextureUsage::TransferSrc`。两者都是 blocking submit+wait 的
       **工具/验证/离线路径，非逐帧热路径**（合同注释明确声明，禁止用于 per-frame readback）。
       `BufferTextureCopyRegion::bufferRowLength` 用来描述 row padding，并必须满足
-      `RHIDeviceLimits::bufferCopyRowPitchAlignment`。Vulkan texture copy 对 source texture 做真实
+      `DeviceLimits::bufferCopyRowPitchAlignment`。Vulkan texture copy 对 source texture 做真实
       layout snapshot/restore：copy 前 `oldLayout -> TRANSFER_SRC_OPTIMAL`、copy 后还原回
       `oldLayout`，stage/access 由 layout helper 推导，tracking layout 保持不变（不固定转回
       `SHADER_READ_ONLY_OPTIMAL`）。D3D12 texture copy 使用 D3D12 row-pitch/placement alignment，
@@ -359,7 +359,7 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
     - backend 不支持的 shader bytecode format 必须返回显式错误；禁止 silent fallback 到其他格式或默认 shader。
     - public RHI 不暴露 Vk/D3D12 native adapter、shader module、descriptor heap 或 root signature 对象。
     - `duct_rhi` 只声明 public factory / adapter seam；定义必须在 `duct_rhi_dispatch`。具体 backend
-      只暴露具名工厂，不能重新定义 `rhi::CreateRHIDevice`。
+      只暴露具名工厂，不能重新定义 `rhi::CreateDevice`。
     - D3D12 backend 当前承诺 present-capable device path、public committed/backing/placed
       buffer/texture/sampler resource path、public bind group descriptor update、DXIL shader module、
       pipeline layout/root signature、graphics PSO 创建、blocking setup/tooling copy/readback helper、
@@ -376,14 +376,14 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
       post-present frontier，未完成时返回 target-local `NotReady`，不会阻塞其他 target。只有显式
       `WaitIdle()`、teardown 或获批的 retirement drain safe point 才执行全队列 flush，禁止常规
       resize 或每帧 present 强制 `WaitForGpu()`。
-      `RHIDevice::WaitForFrameCompletion(FrameResourceContext)` 是 backend-neutral frame
+      `Device::WaitForFrameCompletion(FrameResourceContext)` 是 backend-neutral frame
       retirement 合同：调用方只能在真实 backend fence 已 signal 后把对应 render-core
       frame token 标记为 GPU retired，不能在 submit/present 后立即伪造退休。当前 Vulkan 与
       D3D12 实现只接受由成功 Active presentation batch 产生的 present-capable frame-ring context；无
       presentation target/headless frame completion 不是当前 public contract。
     - `SubmitAndPresent()` 返回强类型 `SubmitPresentationBatchOutcome`：外层 `Err` 仅表示确定未提交；
       `Ok` 必然表示 native submission 已发生，并进一步区分带 common progress + complete per-target facts 的
-      `SubmittedPresentationBatch` 与 terminal `RhiUntrackableSubmission`。每个 target fact 再区分 Presented、
+      `SubmittedPresentationBatch` 与 terminal `UntrackableSubmission`。每个 target fact 再区分 Presented、
       NotPresented 与 Failed；untrackable 不伪造 progress，且必须携带完整 `DeviceLost` Error。上层禁止再
       通过调用前后 progress 差值推断提交事实，也禁止把已提交失败路径按 never-submitted cancel/释放。
       SDL/Win32 HWND 提取保持 backend-private，public RHI / platform header 不暴露 SDL 或 HWND。
@@ -392,7 +392,7 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
       `D3D12SDKVersion` 以及 `D3D12SDKPath=.\\D3D12\\`；构建系统把同一
       `directx12-agility` 包的 Core/SDK Layers 部署到该目录。SDK 升级必须原子更新 header、runtime 与
       export，不允许回退到宿主系统一组可能不匹配的 DLL。
-      `RHIConfig::validationPolicy` 的 process-global policy 必须在 adapter enumeration 或
+      `Config::validationPolicy` 的 process-global policy 必须在 adapter enumeration 或
       adapter-explicit creation 触发任何 `D3D12CreateDevice` probe 前固定；同一进程重复相同 policy
       幂等，首次 probe 后切换 policy 显式返回 `InvalidState`，禁止迟启 debug layer。
       `Required` policy 对 D3D12 debug layer、`ID3D12InfoQueue` 与 DXGI teardown diagnostics
@@ -400,7 +400,7 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
       device 创建后保留有界 `ID3D12InfoQueue`，teardown 后通过 lifetime-stable diagnostics handle
       形成 finalized report；warning/error/corruption、dropped message 或 overflow 都会使 strict
       workload 失败，但不把普通 validation message 强制升级为不可恢复的进程 break。
-      `RHIConfig::enableDebugLabels` 控制
+      `Config::enableDebugLabels` 控制
       D3D12 object `SetName()`。fence wait 必须先识别 `GetCompletedValue()==UINT64_MAX` 的
       device-removed sentinel，并在有界等待间隔复查 `GetDeviceRemovedReason()`；device loss 返回 typed
       error，不得被单调值比较误判为已完成，也不得只靠无限阻塞暴露。PIX event markers 仍等待真实
@@ -467,7 +467,7 @@ struct ColorBlendState {
     - 确保 CPU 不会领先 GPU 太多，防止输入延迟过大。
     - 通常限制在 2 帧以内。
 - **提交批处理**：
-    - 将多个 `RHICommandList` 的提交合并为一个 `VkSubmitInfo`。
+    - 将多个 `CommandList` 的提交合并为一个 `VkSubmitInfo`。
     - 减少了系统调用次数，提升了提交效率。
 
 #### 1.9 调试支持 (Debug Support)
@@ -521,7 +521,7 @@ struct ColorBlendState {
     - alias group 成员共享 offset=0 的 backing range（aliasing 语义，不是 sub-allocation）。
     - initialization proof 要求：color/depth attachment 的 `LoadOp::Clear` → `Clear`，`LoadOp::DontCare` → `Discard`；`LoadOp::Load` 或 generic `Write` 无法证明完全覆盖 → 拒绝 aliasing。depth-stencil dual-aspect 规则已就位（当前 RHI 只有 depth-only 格式，规则为前瞻性）。
     - aliasing barrier 在 `Execute` 中于 after-resource 首次使用前发出（`ResourceBarrierKind::Aliasing`）。
-    - 持久化 `TransientResourcePool` 由 concrete render pipeline 持有；当前 Forward pipeline 在 `ForwardRenderPipelineInstance` 内拥有 pool 和 GPU Runtime ledger sink，并通过 render-runtime neutral controls 订阅 `RenderFrameLifecycle` retirement。Application adapter 只传递 frame-resource context 与 GPU retirement token，不拥有 pool。
+    - 持久化 `TransientResourcePool` 由 concrete render pipeline 持有；当前 Forward pipeline 在 `ForwardPipelineInstance` 内拥有 pool 和 GPU Runtime ledger sink，并通过 render-runtime neutral controls 订阅 `FrameLifecycle` retirement。Application adapter 只传递 frame-resource context 与 GPU retirement token，不拥有 pool。
 
 #### 2.2 资源句柄 (Resource Handles)
 - **虚拟资源 (Virtual Resources)**：
@@ -561,7 +561,7 @@ struct ColorBlendState {
     - 当前 RF-11.2 alias group 成员共享同一 backing offset=0，强调 aliasing 语义而非任意 sub-allocation。更复杂的 packed suballocation/budget policy 归后续 GPU memory 批次。
 
 #### 2.5 屏障自动生成 (Automatic Barrier Generation)
-- RF-11 Phase 1 后，FrameGraph compile plan 已生成 backend-neutral `Barrier`，不暴露 Vulkan-only public shape，也不排除 D3D12 resource-state model。当前执行路径通过 `RHICommandList::TransitionResources` 消费 backed texture/presentation target 和有物理 handle 的 buffer/scratch barrier batch；AS barrier 保留公共 kind，但在物理 AS backing owner 落地前执行时返回显式错误。backend 未支持的 barrier kind、缺失 physical backing 和 async queue sync 均返回显式错误。
+- RF-11 Phase 1 后，FrameGraph compile plan 已生成 backend-neutral `Barrier`，不暴露 Vulkan-only public shape，也不排除 D3D12 resource-state model。当前执行路径通过 `CommandList::TransitionResources` 消费 backed texture/presentation target 和有物理 handle 的 buffer/scratch barrier batch；AS barrier 保留公共 kind，但在物理 AS backing owner 落地前执行时返回显式错误。backend 未支持的 barrier kind、缺失 physical backing 和 async queue sync 均返回显式错误。
 - **状态机跟踪**：
     - Frame Graph 维护每个资源的 compile-time state；transient resource 从 `Undefined` 开始，imported texture/buffer/presentation target 从 desc 声明的 concrete initial RHI state 开始。
     - 在 Pass 切换时，对比当前状态与 Pass 所需状态，生成共享 barrier plan；当前 texture/presentation-target barriers 映射到显式 `RenderingAttachmentTarget` transition，buffer/AS barriers 使用同一 public contract。
@@ -716,8 +716,8 @@ Duct Engine 的 Vulkan production buffer/texture allocation 使用 backend-priva
 > 当前实现状态：RHI 公共 API 已采用
 > handle-based 资源模型，包含 `BufferHandle`、`TextureHandle`、`SamplerHandle`、`ShaderHandle`、
 > `PipelineHandle`、`BindGroupLayoutHandle`、`BindGroupHandle` 和 `PresentationTargetHandle`。present-capable
-> 规范设备创建入口为 `CreateRHIDevice(config, adapter, window) -> Result<RHIDeviceCreateResult>`；
-> convenience overload `CreateRHIDevice(config, window)` 内部枚举/选择 adapter 后委托规范入口。Texture2D/Sampler/BindGroup
+> 规范设备创建入口为 `CreateDevice(config, adapter, window) -> Result<DeviceCreateResult>`；
+> convenience overload `CreateDevice(config, window)` 内部枚举/选择 adapter 后委托规范入口。Texture2D/Sampler/BindGroup
 > Vulkan 后端已完整实现：`CopyBufferToTexture`、`CopyTextureToBuffer`、`ReadBuffer`、
 > `UploadTexture2D`、
 > `CreateBindGroupLayout`/`AllocateBindGroup`/`UpdateBindGroup`/`SetBindGroup`。D3D12 backend 已实现
@@ -727,7 +727,7 @@ Duct Engine 的 Vulkan production buffer/texture allocation 使用 backend-priva
 ```cpp
 namespace duct::rhi {
 
-inline constexpr std::uint32_t kRhiApiVersion = 3;
+inline constexpr std::uint32_t kApiVersion = 3;
 
 enum class RenderingTransitionPolicy : std::uint8_t {
     Automatic,
@@ -751,7 +751,7 @@ struct ResourceBarrierDesc {
     const char* debugName = nullptr;
 };
 
-class RHICommandList {
+class CommandList {
 public:
     virtual void Begin() = 0;
     virtual void End() = 0;
@@ -779,7 +779,7 @@ public:
     virtual void EndRendering() = 0;
 };
 
-class RHIDevice {
+class Device {
 public:
     virtual Result<RHIBuffer> CreateBuffer(const BufferDesc& desc) = 0;
     virtual Result<RHITexture> CreateTexture(const TextureDesc& desc) = 0;
@@ -790,7 +790,7 @@ public:
     virtual auto BeginPresentationBatch(std::span<const PresentationTargetRequest> requests)
         -> Result<BeginPresentationBatchOutcome> = 0;
     virtual auto AbortPresentationBatch(PresentationBatch&& batch) -> Result<void> = 0;
-    virtual auto SubmitAndPresent(PresentationBatch&& batch, RHICommandList& commandList)
+    virtual auto SubmitAndPresent(PresentationBatch&& batch, CommandList& commandList)
         -> Result<SubmitPresentationBatchOutcome> = 0;
     virtual auto ReleasePresentationTarget(PresentationTargetHandle target)
         -> Result<PresentationTargetRetirementTicket> = 0;
@@ -918,7 +918,7 @@ streaming 或 live defrag relocation。
 | 决策 | 理由 |
 |------|------|
 | **Backend-neutral RHI + Vulkan 1.3 first backend** | 保持上层 API 可接 D3D12，同时当前 Vulkan backend 继续使用 Dynamic Rendering 简化 RenderPass/Framebuffer 管理；D3D12 是 public parity target，不能被降级为 proof-only backend。 |
-| **Named backend factory + neutral dispatch** | `duct_rhi` 保持纯 contract，具体 backend 暴露具名工厂；`duct_rhi_dispatch` 唯一定义 public factory/adapter seam，避免静态链接下多个 backend 重复定义 `CreateRHIDevice`、反向依赖或 static-init 注册表。 |
+| **Named backend factory + neutral dispatch** | `duct_rhi` 保持纯 contract，具体 backend 暴露具名工厂；`duct_rhi_dispatch` 唯一定义 public factory/adapter seam，避免静态链接下多个 backend 重复定义 `CreateDevice`、反向依赖或 static-init 注册表。 |
 | **Adapter-explicit present-capable creation** | `EnumerateAdapters` 与 window 解耦，presentation 作为 adapter/window 查询，规范创建吃选定 `AdapterInfo`；这保留未来持久 Instance、Backend::Auto、多 GPU 与 headless 工厂的追加空间，不把 runtime ordinal 写入 config/资产。 |
 | **Bindless Textures** | 消除每物体绑定开销，简化 Shader 编写. |
 | **Frame Graph** | 自动化资源管理与同步，降低复杂管线维护难度；最终拥有 frame resource state、pass scheduling、barrier、lifetime、aliasing 和 queue scheduling。 |
@@ -938,16 +938,16 @@ streaming 或 live defrag relocation。
 ```cpp
 namespace duct::rhi {
 
-struct RHIConfig {
+struct Config {
     bool enableValidation;
     bool enableHDR;
     uint32_t maxFramesInFlight = 2;
 };
 
-class RHIDevice {
+class Device {
 public:
     // 生命周期
-    static auto Init(const RHIConfig& config) -> Result<RHIDevice>;
+    static auto Init(const Config& config) -> Result<Device>;
     void Shutdown() -> void;
 
     // presentation batch / 帧控制
@@ -968,7 +968,7 @@ public:
     auto AllocateBindGroup(RHIBindGroupLayout& layout) -> Result<RHIBindGroup>;
 
     // 一次提交与逐目标呈现结果
-    auto SubmitAndPresent(PresentationBatch&& batch, RHICommandList& commandList)
+    auto SubmitAndPresent(PresentationBatch&& batch, CommandList& commandList)
         -> Result<SubmitPresentationBatchOutcome>;
     auto ReleasePresentationTarget(PresentationTargetHandle target)
         -> Result<PresentationTargetRetirementTicket>;
@@ -1000,4 +1000,4 @@ Each Builder owns an opaque scope token. Graph-local texture bindings copy that 
 validation rejects another builder or a prior Reset even when handle and texture shape match.
 Appending declarations preserves scope. Move transfers scope and declarations together; a moved-from
 builder requires Reset before reuse. Tokens keep only identity alive, not graph/GPU resources, and
-persistent RenderOutputTexture lifetime remains independent. FrameGraph has no global token registry.
+persistent OutputTexture lifetime remains independent. FrameGraph has no global token registry.

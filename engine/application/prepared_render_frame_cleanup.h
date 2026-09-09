@@ -8,15 +8,15 @@
 #include <vector>
 
 namespace duct::render {
-class RenderFrameLifecycle;
+class FrameLifecycle;
 }
 
 namespace duct::app::detail {
 
 // Completes ownership cleanup for a prepared frame after no GPU submission occurred. Failures must
 // be supplied in execution order so the first remains the root and later failures stay related.
-[[nodiscard]] auto CompletePreparedRenderFrameAbort(render::RenderFrameLifecycle& lifecycle,
-                                                    render::RenderFrameSerial serial,
+[[nodiscard]] auto CompletePreparedFrameAbort(render::FrameLifecycle& lifecycle,
+                                                    render::FrameSerial serial,
                                                     std::vector<Error> subordinateFailures,
                                                     std::string_view ownerName) -> Result<void>;
 

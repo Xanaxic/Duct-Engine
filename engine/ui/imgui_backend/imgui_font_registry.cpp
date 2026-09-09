@@ -24,12 +24,12 @@ constexpr float kFontSizeEpsilon = 0.01F;
 }
 
 [[nodiscard]] auto SameFontKey(const ImGuiFontRegistryEntry& entry,
-                               const UiFontAssetDesc& desc) noexcept -> bool {
+                               const FontAssetDesc& desc) noexcept -> bool {
     return entry.family == desc.family && entry.style == desc.style &&
            SizesMatch(entry.sizePx, desc.sizePx);
 }
 
-[[nodiscard]] auto SameFontKey(const UiFontAssetDesc& lhs, const UiFontAssetDesc& rhs) noexcept
+[[nodiscard]] auto SameFontKey(const FontAssetDesc& lhs, const FontAssetDesc& rhs) noexcept
     -> bool {
     return lhs.family == rhs.family && lhs.style == rhs.style && SizesMatch(lhs.sizePx, rhs.sizePx);
 }
@@ -64,7 +64,7 @@ constexpr float kFontSizeEpsilon = 0.01F;
 
 } // namespace
 
-auto ImGuiFontRegistry::AddFontAssets(ImGuiContext* ctx, std::span<const UiFontAssetDesc> fonts)
+auto ImGuiFontRegistry::AddFontAssets(ImGuiContext* ctx, std::span<const FontAssetDesc> fonts)
     -> Result<void> {
     if (ctx == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "ImGuiFontRegistry: null ImGui context",
@@ -92,8 +92,8 @@ auto ImGuiFontRegistry::AddFontAssets(ImGuiContext* ctx, std::span<const UiFontA
                                      duct::ErrorSubsystem::Editor);
         }
         switch (desc.glyphCoverage) {
-        case UiFontGlyphCoverage::DefaultLatin:
-        case UiFontGlyphCoverage::SimplifiedChineseCommon:
+        case FontGlyphCoverage::DefaultLatin:
+        case FontGlyphCoverage::SimplifiedChineseCommon:
             break;
         default:
             return Result<void>::Err(ErrorCode::InvalidData,
@@ -129,7 +129,7 @@ auto ImGuiFontRegistry::AddFontAssets(ImGuiContext* ctx, std::span<const UiFontA
                                  duct::ErrorSubsystem::Editor);
     }
 
-    std::vector<ui_theme::UiFontHandle> handles;
+    std::vector<ui_theme::FontHandle> handles;
     handles.reserve(fonts.size());
     for (std::size_t i = 0; i < fonts.size(); ++i) {
         auto handle = AcquireSlot();
@@ -148,7 +148,7 @@ auto ImGuiFontRegistry::AddFontAssets(ImGuiContext* ctx, std::span<const UiFontA
         const auto& desc = fonts[i];
         const std::string path = desc.path.string();
         ImFontConfig config{};
-        const std::string fontKey = ui_theme::UiFontHandleKey(handles[i]);
+        const std::string fontKey = ui_theme::FontHandleKey(handles[i]);
         const int nameLength =
             std::snprintf(config.Name, sizeof(config.Name), "%s", fontKey.c_str());
         if (nameLength < 0 || static_cast<std::size_t>(nameLength) >= sizeof(config.Name)) {
@@ -165,10 +165,10 @@ auto ImGuiFontRegistry::AddFontAssets(ImGuiContext* ctx, std::span<const UiFontA
         config.RasterizerMultiply = 1.10F;
         config.RasterizerDensity = desc.rasterizerDensity;
         switch (desc.glyphCoverage) {
-        case UiFontGlyphCoverage::DefaultLatin:
+        case FontGlyphCoverage::DefaultLatin:
             config.GlyphRanges = io.Fonts->GetGlyphRangesDefault();
             break;
-        case UiFontGlyphCoverage::SimplifiedChineseCommon:
+        case FontGlyphCoverage::SimplifiedChineseCommon:
             config.GlyphRanges = io.Fonts->GetGlyphRangesChineseSimplifiedCommon();
             break;
         }
@@ -194,24 +194,24 @@ auto ImGuiFontRegistry::AddFontAssets(ImGuiContext* ctx, std::span<const UiFontA
     return Result<void>::Ok();
 }
 
-auto ImGuiFontRegistry::ResolveFont(const ui_theme::UiFontSpec& spec)
-    -> Result<ui_theme::UiFontBinding> {
+auto ImGuiFontRegistry::ResolveFont(const ui_theme::FontSpec& spec)
+    -> Result<ui_theme::FontBinding> {
     for (std::size_t entryIndex = 0; entryIndex < entries_.size(); ++entryIndex) {
         const auto& entry = entries_[entryIndex];
         if (entry.family == spec.family && entry.style == spec.style &&
             SizesMatch(entry.sizePx, spec.sizePx)) {
             if (entry.font == nullptr) {
-                return Result<ui_theme::UiFontBinding>::Err(
+                return Result<ui_theme::FontBinding>::Err(
                     ErrorCode::InvalidData, "ImGuiFontRegistry: matched font has null font",
                     duct::ErrorSubsystem::Editor);
             }
-            return Result<ui_theme::UiFontBinding>::Ok(ui_theme::UiFontBinding{
+            return Result<ui_theme::FontBinding>::Ok(ui_theme::FontBinding{
                 .handle = entry.handle,
                 .sizePx = spec.sizePx,
             });
         }
     }
-    return Result<ui_theme::UiFontBinding>::Err(ErrorCode::InvalidData,
+    return Result<ui_theme::FontBinding>::Err(ErrorCode::InvalidData,
                                                 "ImGuiFontRegistry: unknown font " + spec.family +
                                                     "/" + spec.style + " size " +
                                                     std::to_string(spec.sizePx),
@@ -225,32 +225,32 @@ void ImGuiFontRegistry::Clear() noexcept {
     entries_.clear();
 }
 
-auto ImGuiFontRegistry::AcquireSlot() -> Result<ui_theme::UiFontHandle> {
+auto ImGuiFontRegistry::AcquireSlot() -> Result<ui_theme::FontHandle> {
     for (std::size_t index = 0; index < slots_.size(); ++index) {
         auto& slot = slots_[index];
         if (!slot.occupied && slot.generation != std::numeric_limits<std::uint32_t>::max()) {
             slot.occupied = true;
-            return Result<ui_theme::UiFontHandle>::Ok(ui_theme::UiFontHandle{
+            return Result<ui_theme::FontHandle>::Ok(ui_theme::FontHandle{
                 .slot = static_cast<std::uint32_t>(index + 1),
                 .generation = slot.generation,
             });
         }
     }
     if (slots_.size() >= std::numeric_limits<std::uint32_t>::max()) {
-        return Result<ui_theme::UiFontHandle>::Err(
+        return Result<ui_theme::FontHandle>::Err(
             ErrorCode::InvalidData, "ImGuiFontRegistry: logical font slot space exhausted",
             duct::ErrorSubsystem::Editor);
     }
     slots_.push_back(SlotState{});
     const auto slot = static_cast<std::uint32_t>(slots_.size());
     slots_.back().occupied = true;
-    return Result<ui_theme::UiFontHandle>::Ok(ui_theme::UiFontHandle{
+    return Result<ui_theme::FontHandle>::Ok(ui_theme::FontHandle{
         .slot = slot,
         .generation = slots_.back().generation,
     });
 }
 
-void ImGuiFontRegistry::ReleaseSlot(ui_theme::UiFontHandle handle) noexcept {
+void ImGuiFontRegistry::ReleaseSlot(ui_theme::FontHandle handle) noexcept {
     if (!handle.IsValid() || handle.slot > slots_.size()) {
         return;
     }

@@ -11,7 +11,7 @@
 #include <vector>
 
 namespace duct::scene {
-class SceneSerializer;
+class Serializer;
 class SceneWorld;
 } // namespace duct::scene
 
@@ -42,7 +42,7 @@ struct SceneDocumentSource {
 
 struct SceneDocumentSaveContext {
     scene::SceneWorld* sceneWorld = nullptr;
-    const scene::SceneSerializer* serializer = nullptr;
+    const scene::Serializer* serializer = nullptr;
     std::optional<std::filesystem::path> projectContentRoot{};
     std::optional<std::filesystem::path> projectRoot{};
 };

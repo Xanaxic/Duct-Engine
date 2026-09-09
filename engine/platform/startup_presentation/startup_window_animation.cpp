@@ -15,14 +15,14 @@ namespace {
     return Result<StartupAnimationFrame>::Err(code, message, ErrorSubsystem::Platform);
 }
 
-[[nodiscard]] auto ProgressFraction(const StartupSplashSnapshot& snapshot) noexcept -> double {
+[[nodiscard]] auto ProgressFraction(const SplashSnapshot& snapshot) noexcept -> double {
     return static_cast<double>(snapshot.progressNumerator) /
            static_cast<double>(snapshot.progressDenominator);
 }
 
 } // namespace
 
-StartupWindowAnimation::StartupWindowAnimation(const StartupSplashSnapshot& snapshot,
+StartupWindowAnimation::StartupWindowAnimation(const SplashSnapshot& snapshot,
                                                std::uint64_t monotonicMilliseconds) noexcept
     : epochMilliseconds_(monotonicMilliseconds),
       interpolationStartMilliseconds_(monotonicMilliseconds),
@@ -31,10 +31,10 @@ StartupWindowAnimation::StartupWindowAnimation(const StartupSplashSnapshot& snap
       targetDenominator_(snapshot.progressDenominator),
       activityWithinCurrentGate_(snapshot.activityWithinCurrentGate) {}
 
-auto StartupWindowAnimation::Create(const StartupSplashSnapshot& snapshot,
+auto StartupWindowAnimation::Create(const SplashSnapshot& snapshot,
                                     std::uint64_t monotonicMilliseconds)
     -> Result<StartupWindowAnimation> {
-    auto validation = ValidateStartupSplashSnapshot(snapshot);
+    auto validation = ValidateSplashSnapshot(snapshot);
     if (validation.IsErr()) {
         return Result<StartupWindowAnimation>::Err(std::move(validation).TakeError());
     }
@@ -42,9 +42,9 @@ auto StartupWindowAnimation::Create(const StartupSplashSnapshot& snapshot,
         StartupWindowAnimation(snapshot, monotonicMilliseconds));
 }
 
-auto StartupWindowAnimation::Update(const StartupSplashSnapshot& snapshot,
+auto StartupWindowAnimation::Update(const SplashSnapshot& snapshot,
                                     std::uint64_t monotonicMilliseconds) -> Result<void> {
-    auto validation = ValidateStartupSplashSnapshot(snapshot);
+    auto validation = ValidateSplashSnapshot(snapshot);
     if (validation.IsErr()) {
         return validation;
     }
@@ -56,7 +56,7 @@ auto StartupWindowAnimation::Update(const StartupSplashSnapshot& snapshot,
     }
 
     const int comparison =
-        CompareStartupProgress(snapshot.progressNumerator, snapshot.progressDenominator,
+        CompareProgress(snapshot.progressNumerator, snapshot.progressDenominator,
                                targetNumerator_, targetDenominator_);
     if (comparison < 0) {
         return Result<void>::Err(ErrorCode::InvalidData,

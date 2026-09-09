@@ -135,22 +135,22 @@ auto ValidateD3D12RequiredCapabilities(const D3D12BackendCapabilitySnapshot& cap
     return Result<void>::Ok();
 }
 
-auto MakeD3D12DeviceCreateRequiredCapabilities() noexcept -> D3D12RequiredCapabilitySet {
+auto MakeDeviceCreateRequiredCapabilities() noexcept -> D3D12RequiredCapabilitySet {
     D3D12RequiredCapabilitySet requirements{};
     requirements.minRootSignatureVersionMajor = 1;
     requirements.minRootSignatureVersionMinor = 1;
     return requirements;
 }
 
-auto ValidateD3D12DeviceCreateRequiredCapabilities(
+auto ValidateDeviceCreateRequiredCapabilities(
     const D3D12BackendCapabilitySnapshot& capabilities) -> Result<void> {
     return ValidateD3D12RequiredCapabilities(
-        capabilities, MakeD3D12DeviceCreateRequiredCapabilities(), "D3D12Device::Create");
+        capabilities, MakeDeviceCreateRequiredCapabilities(), "D3D12Device::Create");
 }
 
 auto MakeD3D12FeatureProfile(const D3D12BackendCapabilitySnapshot& capabilities) noexcept
-    -> RHIFeatureProfile {
-    return RHIFeatureProfile{
+    -> FeatureProfile {
+    return FeatureProfile{
         .backend = Backend::D3D12,
         .maxPushConstantBytes = 128,
         .maxBindGroups = 8,
@@ -166,7 +166,7 @@ auto MakeD3D12FeatureProfile(const D3D12BackendCapabilitySnapshot& capabilities)
         .supportsDefragRelocation = false,
         .supportsMemoryBudget = capabilities.memoryBudgetSupported,
         .limits =
-            RHIDeviceLimits{
+            DeviceLimits{
                 .nonCoherentAtomSize = 1,
                 .dynamicUniformBufferOffsetAlignment =
                     D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT,
@@ -180,7 +180,7 @@ auto MakeD3D12FeatureProfile(const D3D12BackendCapabilitySnapshot& capabilities)
     };
 }
 
-auto ReleaseD3D12PlacedResourceBackingReference(D3D12BackingBlockRecord& backingRecord,
+auto ReleasePlacedBackingReference(D3D12BackingBlockRecord& backingRecord,
                                                 const char* operation) -> Result<void> {
     const std::string context =
         operation != nullptr ? operation : "D3D12 placed resource backing release";

@@ -35,7 +35,7 @@ class ITransientLedgerSink {
 };
 
 // Concrete adapter that forwards to a real gpu_runtime::GpuRuntime. The GpuRuntime reference must
-// outlive this adapter. Constructed by the product layer (ForwardRenderPipelineInstance) and
+// outlive this adapter. Constructed by the product layer (ForwardPipelineInstance) and
 // handed to the TransientResourcePool / Physicalize step.
 class GpuRuntimeLedgerSink final : public ITransientLedgerSink {
   public:

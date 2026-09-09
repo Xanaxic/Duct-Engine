@@ -17,10 +17,10 @@ struct ObjectMaskRequest {
 };
 
 struct ObjectMaskBindings {
-    RenderGraphBindingIdentity identity{};
-    RenderDepthGraphBinding selectionDepth{};
-    RenderGraphTextureBinding selectionClass{};
-    RenderExtent2D extent{};
+    GraphBindingIdentity identity{};
+    DepthGraphBinding selectionDepth{};
+    GraphTextureBinding selectionClass{};
+    Extent2D extent{};
     bool valid = false;
 };
 
@@ -36,7 +36,7 @@ struct ObjectMaskFrameDiagnostics {
 }
 
 [[nodiscard]] auto RequireObjectMaskBindings(const std::optional<ObjectMaskBindings>& bindings,
-                                             const RenderGraphBindingIdentity& expectedIdentity,
+                                             const GraphBindingIdentity& expectedIdentity,
                                              std::string_view semanticName)
     -> Result<ObjectMaskBindings>;
 

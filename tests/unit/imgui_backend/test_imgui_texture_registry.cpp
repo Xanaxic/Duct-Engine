@@ -257,7 +257,7 @@ TEST(ImGuiTextureRegistry, DefaultE7BudgetRejectsFourthTexture) {
     ImGuiTextureRegistry registry;
     // Default backend budget remains E7: font + viewport + icon atlas == 3 live textures.
     ASSERT_TRUE(
-        registry.Initialize(device, /*framesInFlight=*/2, ImGuiTextureRegistry::kMaxUiTexturesE7)
+        registry.Initialize(device, /*framesInFlight=*/2, ImGuiTextureRegistry::kEditorTextureBudget)
             .IsOk());
 
     auto a = MakeTexPair(device);

@@ -24,13 +24,13 @@ struct TabDesc {
     dgui::Rect rect{};
     std::string_view label{};
     TabKind kind = TabKind::Basic;
-    ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Annotation;
+    ui_theme::FontRole fontRole = ui_theme::FontRole::Annotation;
     std::optional<ui_theme::EditorIconRole> icon{};
     bool selected = false;
     bool disabled = false;
     bool interactionEnabled = true;
     bool ghost = false;
-    ui_runtime::UiLayoutScale scale;
+    ui_runtime::LayoutScale scale;
 };
 
 struct TabResult {

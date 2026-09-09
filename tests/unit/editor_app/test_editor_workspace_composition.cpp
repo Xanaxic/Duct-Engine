@@ -23,11 +23,11 @@ using namespace duct::editor;
 using namespace duct::editor::test;
 
 constexpr auto MakeGeneratedTestAtlases() {
-    std::array<ui_runtime::UiIconAtlasDesc, ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
+    std::array<ui_runtime::IconAtlasDesc, ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
         atlases{};
     for (std::size_t index = 0; index < atlases.size(); ++index) {
         const auto& layout = ui_runtime::kGeneratedEditorIconAtlasLayouts[index];
-        atlases[index] = ui_runtime::UiIconAtlasDesc{
+        atlases[index] = ui_runtime::IconAtlasDesc{
             .texture = ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + index),
             .width = layout.width,
             .height = layout.height,
@@ -38,10 +38,10 @@ constexpr auto MakeGeneratedTestAtlases() {
 
 inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
 
-class TestFontResolver final : public ui_theme::IUiFontResolver {
+class TestFontResolver final : public ui_theme::IFontResolver {
   public:
-    auto ResolveFont(const ui_theme::UiFontSpec& spec) -> Result<ui_theme::UiFontBinding> override {
-        return Result<ui_theme::UiFontBinding>::Ok({
+    auto ResolveFont(const ui_theme::FontSpec& spec) -> Result<ui_theme::FontBinding> override {
+        return Result<ui_theme::FontBinding>::Ok({
             .handle = {.slot = 1, .generation = 1},
             .sizePx = spec.sizePx,
         });
@@ -131,14 +131,14 @@ struct ProbeSceneRegistry {
 }
 
 struct CompositionUiFixture {
-    ui_theme::UiThemeRuntimeStore theme;
-    ui_runtime::UiIconRegistry icons;
-    ui_runtime::UiTexturePolicy texturePolicy;
+    ui_theme::RuntimeStore theme;
+    ui_runtime::IconRegistry icons;
+    ui_runtime::TexturePolicy texturePolicy;
     ui_runtime::UiDrawContext ui;
 
     CompositionUiFixture() {
         TestFontResolver resolver;
-        auto source = ui_theme::MakeThemeSource(ui_theme::UiThemeId::EditorGraphite);
+        auto source = ui_theme::MakeThemeSource(ui_theme::ThemeId::EditorGraphite);
         EXPECT_TRUE(source.IsOk());
         auto tokens = ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, 1.0F, 1.0F);
         EXPECT_TRUE(tokens.IsOk());
@@ -146,11 +146,11 @@ struct CompositionUiFixture {
         EXPECT_TRUE(
             icons.ApplyAtlases(kGeneratedTestAtlases, ui_runtime::GeneratedEditorIconManifest())
                 .IsOk());
-        const ui_runtime::UiTextureRoleAvailabilityDesc availability{
-            .role = ui_runtime::UiTextureRole::IconAtlas,
+        const ui_runtime::TextureRoleAvailabilityDesc availability{
+            .role = ui_runtime::TextureRole::IconAtlas,
             .availableSlots = 1,
         };
-        ui_runtime::UiTexturePolicyDesc policy{};
+        ui_runtime::TexturePolicyDesc policy{};
         policy.availability = &availability;
         policy.availabilityCount = 1;
         EXPECT_TRUE(texturePolicy.Initialize(policy).IsOk());
@@ -174,7 +174,7 @@ struct CompositionUiFixture {
                 .emergencyMinimum = {.width = 320.0F, .height = 220.0F},
             },
         .splitterThickness = 4.0F,
-        .uiScale = duct::test::MakeUiLayoutScale(),
+        .uiScale = duct::test::MakeLayoutScale(),
         .paneTabHeight = 28.0F,
     });
     EXPECT_TRUE(solved.IsOk()) << solved.GetError().Message();
@@ -202,7 +202,7 @@ struct CompositionUiFixture {
         .revision = session.Revision(),
         .geometryGeneration = 7U,
         .frameDeltaSeconds = 1.0F / 60.0F,
-        .uiScale = duct::test::MakeUiLayoutScale(),
+        .uiScale = duct::test::MakeLayoutScale(),
         .productShell = true,
     });
     auto ended = frame.End();

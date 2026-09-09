@@ -128,7 +128,7 @@ TEST(CreateEntityCommand, MissingParentFailsWithoutLeakingEntityOrHistory) {
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::EntityNotFound);
-    EXPECT_EQ(sceneWorld.GetSceneEntityCount(), 0U);
+    EXPECT_EQ(sceneWorld.EntityCount(), 0U);
     EXPECT_FALSE(sceneWorld.FindBySceneId(entityId).has_value());
     EXPECT_FALSE(stack.CanUndo());
     EXPECT_FALSE(stack.IsDirty());
@@ -169,7 +169,7 @@ TEST(CreateEntityCommand, IdentityCollisionFailsWithoutMutatingCommandHistory) {
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::AlreadyExists);
-    EXPECT_EQ(sceneWorld.GetSceneEntityCount(), 1U);
+    EXPECT_EQ(sceneWorld.EntityCount(), 1U);
     EXPECT_FALSE(stack.CanUndo());
     EXPECT_FALSE(stack.IsDirty());
 }
@@ -178,7 +178,7 @@ TEST(CreateEntityCommand, SceneDocumentDirtyAndPersistenceFollowCommandHistory) 
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
     auto reflection = duct::editor_framework::ReflectionContext::Create().Unwrap();
-    duct::scene::SceneSerializer serializer{reflection.Types()};
+    duct::scene::Serializer serializer{reflection.Types()};
     CommandStack stack;
     const auto savePath =
         std::filesystem::temp_directory_path() / "duct_test_create_entity_command.ductscene";

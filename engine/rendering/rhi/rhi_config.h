@@ -16,13 +16,13 @@ enum class Backend : std::uint8_t {
 // Optional preserves normal product startup when host diagnostics are unavailable while still
 // activating every supported facility. Required is intended for validation-certified workloads
 // and fails device creation when the backend cannot establish its complete baseline diagnostics.
-enum class RHIValidationPolicy : std::uint8_t {
+enum class ValidationPolicy : std::uint8_t {
     Disabled,
     Optional,
     Required,
 };
 
-struct RHIDescriptorHeapBudget {
+struct DescriptorHeapBudget {
     // Fixed shader-visible descriptor heap budgets for backends that expose this model.
     // Backends without fixed descriptor heaps must report unsupported diagnostics instead of
     // fabricating heap usage numbers.
@@ -30,16 +30,16 @@ struct RHIDescriptorHeapBudget {
     std::uint32_t samplerDescriptors = 1024;
 };
 
-struct RHIConfig {
+struct Config {
     // D3D12 validation is process-global and must remain identical across adapter enumeration and
     // device creation because both paths can perform native device probes.
-    RHIValidationPolicy validationPolicy = RHIValidationPolicy::Optional;
+    ValidationPolicy validationPolicy = ValidationPolicy::Optional;
     bool enableDebugLabels = true;
     std::uint32_t maxFramesInFlight = 2;
     PresentMode preferredPresentMode = PresentMode::Mailbox;
     Backend preferredBackend = Backend::Vulkan;
     bool requireSwapchainTransferSrc = false;
-    RHIDescriptorHeapBudget descriptorHeapBudget{};
+    DescriptorHeapBudget descriptorHeapBudget{};
 };
 
 } // namespace duct::rhi

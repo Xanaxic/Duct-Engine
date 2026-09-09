@@ -23,7 +23,7 @@ namespace {
 
 constexpr log::Category kLogCategory{"RenderingLab"};
 
-constexpr std::array<RenderingLabScreenDesc, 3> kScreens{{
+constexpr std::array<ScreenDesc, 3> kScreens{{
     MakeClearScreenDesc(),
     MakePbrMaterialSpheresDesc(),
     MakeGridLinePipelineDesc(),
@@ -31,66 +31,66 @@ constexpr std::array<RenderingLabScreenDesc, 3> kScreens{{
 
 } // namespace
 
-struct RenderingLabRenderPath::Impl {
-    RenderingLabScreen activeScreen = RenderingLabScreen::ClearScreen;
+struct RenderPath::Impl {
+    Screen activeScreen = Screen::ClearScreen;
 
     [[nodiscard]] auto ActiveDesc() const
-        -> Result<std::reference_wrapper<const RenderingLabScreenDesc>> {
-        return FindRenderingLabScreen(activeScreen);
+        -> Result<std::reference_wrapper<const ScreenDesc>> {
+        return FindScreen(activeScreen);
     }
 };
 
-auto RenderingLabScreens() noexcept -> std::span<const RenderingLabScreenDesc> {
+auto Screens() noexcept -> std::span<const ScreenDesc> {
     return kScreens;
 }
 
-auto FindRenderingLabScreen(RenderingLabScreen screen)
-    -> Result<std::reference_wrapper<const RenderingLabScreenDesc>> {
+auto FindScreen(Screen screen)
+    -> Result<std::reference_wrapper<const ScreenDesc>> {
     for (const auto& desc : kScreens) {
         if (desc.screen == screen) {
-            return Result<std::reference_wrapper<const RenderingLabScreenDesc>>::Ok(
+            return Result<std::reference_wrapper<const ScreenDesc>>::Ok(
                 std::cref(desc));
         }
     }
-    return Result<std::reference_wrapper<const RenderingLabScreenDesc>>::Err(
+    return Result<std::reference_wrapper<const ScreenDesc>>::Err(
         ErrorCode::InvalidData, "RenderingLab screen is not registered",
         duct::ErrorSubsystem::Rendering);
 }
 
-RenderingLabRenderPath::RenderingLabRenderPath() noexcept = default;
-RenderingLabRenderPath::~RenderingLabRenderPath() = default;
+RenderPath::RenderPath() noexcept = default;
+RenderPath::~RenderPath() = default;
 
-auto RenderingLabRenderPath::Create(app::EngineContext& context, const std::string&)
-    -> Result<std::unique_ptr<RenderingLabRenderPath>> {
+auto RenderPath::Create(app::EngineContext& context, const std::string&)
+    -> Result<std::unique_ptr<RenderPath>> {
     auto contextResult = app::ValidateRenderDeviceContext(context);
     if (contextResult.IsErr()) {
-        return Result<std::unique_ptr<RenderingLabRenderPath>>::Err(
+        return Result<std::unique_ptr<RenderPath>>::Err(
             std::move(contextResult).TakeError());
     }
 
-    auto path = std::make_unique<RenderingLabRenderPath>();
+    auto path = std::make_unique<RenderPath>();
     path->impl_ = std::make_unique<Impl>();
 
     auto activeResult = path->impl_->ActiveDesc();
     if (activeResult.IsErr()) {
-        return Result<std::unique_ptr<RenderingLabRenderPath>>::Err(
+        return Result<std::unique_ptr<RenderPath>>::Err(
             std::move(activeResult).TakeError());
     }
     const auto& active = activeResult.Unwrap().get();
     DUCT_LOG_INFO(kLogCategory, "Rendering Lab render path created: %.*s",
                   static_cast<int>(active.name.size()), active.name.data());
-    return Result<std::unique_ptr<RenderingLabRenderPath>>::Ok(std::move(path));
+    return Result<std::unique_ptr<RenderPath>>::Ok(std::move(path));
 }
 
-auto RenderingLabRenderPath::Name() const noexcept -> std::string_view {
+auto RenderPath::Name() const noexcept -> std::string_view {
     return "rendering_lab";
 }
 
-auto RenderingLabRenderPath::Tick(app::EngineContext&) -> Result<void> {
+auto RenderPath::Tick(app::EngineContext&) -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto RenderingLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> Result<void> {
+auto RenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> Result<void> {
     auto activeResult = impl_->ActiveDesc();
     if (activeResult.IsErr()) {
         return Result<void>::Err(std::move(activeResult).TakeError());
@@ -171,19 +171,19 @@ auto RenderingLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& contex
     return builder.SetColorAttachment(backbuffer, rhi::LoadOp::Clear, rhi::StoreOp::Store);
 }
 
-void RenderingLabRenderPath::OnFramebufferResized(app::EngineContext&, std::uint32_t,
+void RenderPath::OnFramebufferResized(app::EngineContext&, std::uint32_t,
                                                   std::uint32_t) {}
 
-void RenderingLabRenderPath::Shutdown(app::RenderPathShutdownContext) {
+void RenderPath::Shutdown(app::RenderPathShutdownContext) {
     DUCT_LOG_INFO(kLogCategory, "Rendering Lab render path shut down");
 }
 
-auto RenderingLabRenderPath::ActiveScreen() const noexcept -> RenderingLabScreen {
+auto RenderPath::ActiveScreen() const noexcept -> Screen {
     return impl_->activeScreen;
 }
 
-auto RenderingLabRenderPath::SetActiveScreen(RenderingLabScreen screen) -> Result<void> {
-    auto screenResult = FindRenderingLabScreen(screen);
+auto RenderPath::SetActiveScreen(Screen screen) -> Result<void> {
+    auto screenResult = FindScreen(screen);
     if (screenResult.IsErr()) {
         return Result<void>::Err(std::move(screenResult).TakeError());
     }

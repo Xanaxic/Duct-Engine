@@ -27,7 +27,7 @@ struct NativeFileDialogDesc;
 } // namespace duct::platform
 
 namespace duct::scene {
-class SceneSerializer;
+class Serializer;
 class SceneWorld;
 } // namespace duct::scene
 
@@ -42,7 +42,7 @@ class SceneEditCoordinator;
 struct DocumentControllerDesc {
     editor_framework::DocumentRegistry* documents = nullptr;
     editor_framework::EditContext* editContext = nullptr;
-    const scene::SceneSerializer* serializer = nullptr;
+    const scene::Serializer* serializer = nullptr;
     SceneBinding* binding = nullptr;
     const ProjectSession* projectSession = nullptr;
     SceneEditCoordinator* sceneEdit = nullptr;

@@ -41,40 +41,40 @@ auto ImGuiViewportBackend::ConfigureToolWindow(
     return owner_->ConfigureToolWindow(viewport, sizeConstraints);
 }
 
-auto ImGuiViewportBackend::SubmitPlatformViewportHitTest(ImGuiPlatformViewportId viewport,
+auto ImGuiViewportBackend::SubmitHitTestProvider(ImGuiPlatformViewportId viewport,
                                                          platform::WindowHitTestProvider provider)
     -> Result<void> {
-    return owner_->SubmitPlatformViewportHitTest(viewport, std::move(provider));
+    return owner_->SubmitHitTestProvider(viewport, std::move(provider));
 }
 
-auto ImGuiViewportBackend::MinimizePlatformViewport(ImGuiPlatformViewportId viewport)
+auto ImGuiViewportBackend::Minimize(ImGuiPlatformViewportId viewport)
     -> Result<void> {
-    return owner_->MinimizePlatformViewport(viewport);
+    return owner_->Minimize(viewport);
 }
 
-auto ImGuiViewportBackend::MaximizeOrRestorePlatformViewport(ImGuiPlatformViewportId viewport)
+auto ImGuiViewportBackend::ToggleMaximize(ImGuiPlatformViewportId viewport)
     -> Result<void> {
-    return owner_->MaximizeOrRestorePlatformViewport(viewport);
+    return owner_->ToggleMaximize(viewport);
 }
 
-auto ImGuiViewportBackend::ArmFailureInjection(SupplementalPresentationFaultStage stage)
+auto ImGuiViewportBackend::ArmFailureInjection(SupplementalFaultStage stage)
     -> Result<void> {
     return owner_->ArmFailureInjection(stage);
 }
 
 auto ImGuiViewportBackend::PendingFailureInjection() const
-    -> Result<std::optional<SupplementalPresentationFaultStage>> {
+    -> Result<std::optional<SupplementalFaultStage>> {
     return owner_->PendingFailureInjection();
 }
 
 auto detail::ImGuiBackendFaultInjectionAccess::ArmOneShot(ImGuiViewportBackend& backend,
-                                                          SupplementalPresentationFaultStage stage)
+                                                          SupplementalFaultStage stage)
     -> Result<void> {
     return backend.ArmFailureInjection(stage);
 }
 
 auto detail::ImGuiBackendFaultInjectionAccess::PendingOneShot(const ImGuiViewportBackend& backend)
-    -> Result<std::optional<SupplementalPresentationFaultStage>> {
+    -> Result<std::optional<SupplementalFaultStage>> {
     return backend.PendingFailureInjection();
 }
 
@@ -117,16 +117,16 @@ auto ImGuiViewportBackend::CollectPresentationTargets() const
     return owner_->CollectPresentationTargets();
 }
 
-auto ImGuiViewportBackend::ProcessFrameReport(const SupplementalPresentationFrameReportView& report)
+auto ImGuiViewportBackend::ProcessFrameReport(const SupplementalFrameReportView& report)
     -> Result<void> {
     return owner_->ProcessFrameReport(report);
 }
 
-auto ImGuiViewportBackend::TakeFaults() -> Result<std::vector<SupplementalPresentationFault>> {
+auto ImGuiViewportBackend::TakeFaults() -> Result<std::vector<SupplementalFault>> {
     return owner_->TakeFaults();
 }
 
-auto ImGuiViewportBackend::GetDiagnostics() const -> Result<SupplementalPresentationDiagnostics> {
+auto ImGuiViewportBackend::GetDiagnostics() const -> Result<SupplementalDiagnostics> {
     return owner_->GetDiagnostics();
 }
 

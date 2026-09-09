@@ -2,8 +2,8 @@
 
 namespace duct::editor {
 
-auto BuildUiTexturePolicyDesc() noexcept -> ui_runtime::UiTexturePolicyDesc {
-    ui_runtime::UiTexturePolicyDesc desc{};
+auto BuildUiTexturePolicyDesc() noexcept -> ui_runtime::TexturePolicyDesc {
+    ui_runtime::TexturePolicyDesc desc{};
     desc.maxTextures = kUiMaxTextures;
     return desc;
 }

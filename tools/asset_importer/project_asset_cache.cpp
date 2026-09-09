@@ -107,11 +107,11 @@ auto ProtectIndexLocator(ProtectionSet& protection, std::string_view locator) ->
 
 auto LoadLastGoodLocators(const std::filesystem::path& root, ProtectionSet& protection)
     -> Result<void> {
-    const auto indexPath = asset_database::AssetDatabasePathForProject(root);
+    const auto indexPath = asset_database::PathForProject(root);
     DUCT_TRY_ASSIGN(auto bytes, ReadBoundedFile(indexPath, kMaxIndexBytes));
     if (!bytes)
         return Result<void>::Ok();
-    DUCT_TRY_ASSIGN(auto database, asset_database::ParseAssetDatabaseFromJson(*bytes));
+    DUCT_TRY_ASSIGN(auto database, asset_database::ParseDatabaseFromJson(*bytes));
     for (const auto& entry : database.GetEntries()) {
         DUCT_TRY(ProtectIndexLocator(protection, entry.latestOutputPath));
         ProtectLocator(protection, std::string(".duct/artifacts/") +
@@ -207,7 +207,7 @@ auto PurgeRebuildableProjectCache(const std::filesystem::path& projectRoot,
         return Result<PurgeProjectCacheOutcome>::Err(
             CacheError(ec.message(), ErrorCode::InvalidPath));
     }
-    DUCT_TRY_ASSIGN(auto writer, asset_database::ProjectAssetWriteSession::BeginExclusiveLock(root));
+    DUCT_TRY_ASSIGN(auto writer, asset_database::WriteSession::BeginExclusiveLock(root));
     ProtectionSet protection;
     DUCT_TRY(LoadLastGoodLocators(root, protection));
     DUCT_TRY_ASSIGN(const bool journalPresent, LoadJournalLocators(root, protection));

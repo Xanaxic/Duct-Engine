@@ -34,7 +34,7 @@ namespace {
 struct StartupHandoffObservation final {
     bool factoryCalled = false;
     duct::rhi::Backend actualBackend = duct::rhi::Backend::Vulkan;
-    duct::rhi::RhiValidationDiagnosticsHandle validationDiagnostics;
+    duct::rhi::ValidationDiagnosticsHandle validationDiagnostics;
     bool sdlWindowDeclaresVulkan = false;
     bool initialWindowVisible = true;
     std::optional<bool> firstTickVisible;

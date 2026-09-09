@@ -11,7 +11,7 @@ TEST(EditorGlobalToolbarContract, DefaultsToTheSceneDebugAndHundredPercentScaleM
 
     EXPECT_EQ(model.activePage, WorkspacePage::Scene);
     EXPECT_EQ(model.buildConfiguration, BuildConfiguration::Debug);
-    EXPECT_EQ(model.uiScale, ui_runtime::UiUserScale::Percent100);
+    EXPECT_EQ(model.uiScale, ui_runtime::UserScale::Percent100);
     EXPECT_FALSE(model.debugSessionActive);
     EXPECT_TRUE(model.saveDocumentAvailable);
     EXPECT_TRUE(model.undoAvailable);
@@ -62,7 +62,7 @@ TEST(EditorGlobalToolbarContract, StoresEveryTypedIntentWithoutPreviewTypes) {
                 SelectWorkspacePageIntent{WorkspacePage::Materials},
                 ToggleDebugSessionIntent{},
                 SelectBuildConfigurationIntent{BuildConfiguration::Development},
-                SelectUiScaleIntent{ui_runtime::UiUserScale::Percent125},
+                SelectUiScaleIntent{ui_runtime::UserScale::Percent125},
             },
     };
 

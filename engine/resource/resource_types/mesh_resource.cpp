@@ -226,9 +226,9 @@ bool HasAttributeInStream(std::span<const duct::resource::MeshVertexAttributeDes
 namespace duct::resource {
 
 static constexpr std::uint32_t kMagicDMSH = 0x48534D44; // "DMSH" in LE
-static constexpr std::uint32_t kVersionLegacyStaticPbr = 1;
+static constexpr std::uint32_t kVersionDmshV1 = 1;
 static constexpr std::uint32_t kVersionCurrent = 2;
-static constexpr std::size_t kLegacyHeaderSize = 32;
+static constexpr std::size_t kDmshV1HeaderSize = 32;
 static constexpr std::size_t kHeaderSize = 64;
 static constexpr std::size_t kAABBSize = 24;
 static constexpr std::size_t kVertexStreamDescSize = 16;
@@ -988,8 +988,8 @@ auto WriteMeshToBytes(const MeshResource& mesh) -> Result<std::vector<std::byte>
     return Result<std::vector<std::byte>>::Ok(std::move(out));
 }
 
-static auto LoadLegacyStaticPbrMeshBytes(std::span<const std::byte> data) -> Result<MeshResource> {
-    if (data.size() < kLegacyHeaderSize) {
+static auto LoadDmshV1Bytes(std::span<const std::byte> data) -> Result<MeshResource> {
+    if (data.size() < kDmshV1HeaderSize) {
         return Result<MeshResource>::Err(ErrorCode::InvalidData, "Legacy ductmesh header too small",
                                          duct::ErrorSubsystem::Resource);
     }
@@ -1014,7 +1014,7 @@ static auto LoadLegacyStaticPbrMeshBytes(std::span<const std::byte> data) -> Res
     }
     ptr += 8;
     const std::size_t expectedSize =
-        kLegacyHeaderSize + static_cast<std::size_t>(vertexCount) * sizeof(StaticMeshVertex) +
+        kDmshV1HeaderSize + static_cast<std::size_t>(vertexCount) * sizeof(StaticMeshVertex) +
         static_cast<std::size_t>(indexCount) * sizeof(std::uint32_t) +
         static_cast<std::size_t>(subMeshCount) * 12U + kAABBSize;
     if (data.size() != expectedSize) {
@@ -1066,7 +1066,7 @@ static auto LoadLegacyStaticPbrMeshBytes(std::span<const std::byte> data) -> Res
     return Result<MeshResource>::Ok(std::move(mesh));
 }
 
-auto MigrateLegacyStaticPbrMeshBytesForCook(std::span<const std::byte> data)
+auto MigrateDmshV1ForCook(std::span<const std::byte> data)
     -> Result<std::vector<std::byte>> {
     if (data.size() < 8) {
         return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidData,
@@ -1074,12 +1074,12 @@ auto MigrateLegacyStaticPbrMeshBytesForCook(std::span<const std::byte> data)
                                                    duct::ErrorSubsystem::Resource);
     }
     if (ReadU32LE(data.data()) != kMagicDMSH ||
-        ReadU32LE(data.data() + 4) != kVersionLegacyStaticPbr) {
+        ReadU32LE(data.data() + 4) != kVersionDmshV1) {
         return Result<std::vector<std::byte>>::Err(
             ErrorCode::InvalidData, "Cook migration accepts only legacy DMSH v1 StaticPBR input",
             duct::ErrorSubsystem::Resource);
     }
-    auto legacy = LoadLegacyStaticPbrMeshBytes(data);
+    auto legacy = LoadDmshV1Bytes(data);
     if (legacy.IsErr()) {
         return Result<std::vector<std::byte>>::Err(std::move(legacy).TakeError());
     }

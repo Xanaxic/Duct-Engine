@@ -21,7 +21,7 @@ struct SelectDesc {
     dgui::Rect rect{};
     std::span<const SelectOptionDesc> options{};
     dgui::Id selectedOption{};
-    ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Ui;
+    ui_theme::FontRole fontRole = ui_theme::FontRole::Ui;
     bool disabled = false;
 };
 

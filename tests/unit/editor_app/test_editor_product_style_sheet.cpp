@@ -11,36 +11,36 @@
 namespace duct::editor {
 namespace {
 
-class CountingFontResolver final : public ui_theme::IUiFontResolver {
+class CountingFontResolver final : public ui_theme::IFontResolver {
   public:
     bool returnInvalidBinding = false;
     std::uint32_t requestCount = 0;
-    std::vector<ui_theme::UiFontSpec> requests;
+    std::vector<ui_theme::FontSpec> requests;
 
-    auto ResolveFont(const ui_theme::UiFontSpec& spec) -> Result<ui_theme::UiFontBinding> override {
+    auto ResolveFont(const ui_theme::FontSpec& spec) -> Result<ui_theme::FontBinding> override {
         ++requestCount;
         requests.push_back(spec);
         if (returnInvalidBinding) {
-            return Result<ui_theme::UiFontBinding>::Ok({});
+            return Result<ui_theme::FontBinding>::Ok({});
         }
-        return Result<ui_theme::UiFontBinding>::Ok(ui_theme::UiFontBinding{
-            .handle = ui_theme::UiFontHandle{.slot = requestCount, .generation = 1},
+        return Result<ui_theme::FontBinding>::Ok(ui_theme::FontBinding{
+            .handle = ui_theme::FontHandle{.slot = requestCount, .generation = 1},
             .sizePx = spec.sizePx,
         });
     }
 };
 
-[[nodiscard]] auto BuildRuntimeTheme(ui_theme::UiThemeRuntimeStore& store,
+[[nodiscard]] auto BuildRuntimeTheme(ui_theme::RuntimeStore& store,
                                      CountingFontResolver& resolver)
-    -> Result<ui_theme::UiThemeRuntimeTokens> {
+    -> Result<ui_theme::RuntimeTokens> {
     DUCT_TRY_ASSIGN(auto tokens, ui_theme::ResolveThemeTokens(ui_theme::MakeEditorGraphiteSource(),
                                                               resolver, 1.0F, 1.0F));
     DUCT_TRY(store.Apply(tokens));
-    return Result<ui_theme::UiThemeRuntimeTokens>::Ok(std::move(tokens));
+    return Result<ui_theme::RuntimeTokens>::Ok(std::move(tokens));
 }
 
 TEST(EditorProductStyleSheet, ProjectsOnlyThemeOwnedBindingsAndCachesByGeneration) {
-    ui_theme::UiThemeRuntimeStore theme;
+    ui_theme::RuntimeStore theme;
     CountingFontResolver resolver;
     auto runtime = BuildRuntimeTheme(theme, resolver);
     ASSERT_TRUE(runtime.IsOk()) << runtime.GetError().Message();
@@ -58,7 +58,7 @@ TEST(EditorProductStyleSheet, ProjectsOnlyThemeOwnedBindingsAndCachesByGeneratio
     EXPECT_EQ(resolver.requestCount, fontRequestsAfterThemeResolve);
     EXPECT_EQ(first.Unwrap().get().styleGeneration, 1U);
     const auto expectedChrome =
-        runtime.Unwrap().fonts[static_cast<std::size_t>(ui_theme::UiFontRole::ChromeTitle)];
+        runtime.Unwrap().fonts[static_cast<std::size_t>(ui_theme::FontRole::ChromeTitle)];
     EXPECT_EQ(first.Unwrap().get().typography.chromeTitle.handle, expectedChrome.handle);
     EXPECT_FLOAT_EQ(first.Unwrap().get().typography.chromeTitle.sizePx, expectedChrome.sizePx);
 
@@ -74,7 +74,7 @@ TEST(EditorProductStyleSheet, ProjectsOnlyThemeOwnedBindingsAndCachesByGeneratio
     ASSERT_TRUE(resetTheme.IsErr());
     EXPECT_EQ(resetTheme.GetError().Code(), ErrorCode::InvalidData);
 
-    changedTokens.colors[static_cast<std::size_t>(ui_theme::UiColorRole::SurfaceCanvas)].x +=
+    changedTokens.colors[static_cast<std::size_t>(ui_theme::ColorRole::SurfaceCanvas)].x +=
         0.001F;
     ASSERT_TRUE(theme.Apply(changedTokens).IsOk());
     EXPECT_EQ(theme.Revision(), 2U);
@@ -100,7 +100,7 @@ TEST(EditorProductStyleSheet, RejectsMissingThemeAndInvalidScaleEnvironment) {
     ASSERT_TRUE(missing.IsErr());
     EXPECT_EQ(missing.GetError().Code(), ErrorCode::InvalidData);
 
-    ui_theme::UiThemeRuntimeStore theme;
+    ui_theme::RuntimeStore theme;
     auto runtime = BuildRuntimeTheme(theme, resolver);
     ASSERT_TRUE(runtime.IsOk()) << runtime.GetError().Message();
     const auto invalid = sheet.Resolve(ProductStyleSheetDesc{

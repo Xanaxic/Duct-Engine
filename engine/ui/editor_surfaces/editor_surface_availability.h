@@ -28,12 +28,12 @@ struct SurfaceAvailability {
 struct UnavailableSurfaceDesc {
     dgui::Rect rect{};
     SurfaceAvailability availability{};
-    ui_theme::UiFontBinding titleFont{};
-    ui_theme::UiFontBinding bodyFont{};
+    ui_theme::FontBinding titleFont{};
+    ui_theme::FontBinding bodyFont{};
     dgui::Color background = 0;
     dgui::Color titleColor = 0;
     dgui::Color reasonColor = 0;
-    ui_runtime::UiLayoutScale uiScale;
+    ui_runtime::LayoutScale uiScale;
 };
 
 [[nodiscard]] auto ValidateSurfaceAvailability(SurfaceAvailability availability)

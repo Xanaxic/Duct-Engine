@@ -18,12 +18,12 @@
 namespace {
 
 constexpr auto MakeGeneratedTestAtlases() {
-    std::array<duct::ui_runtime::UiIconAtlasDesc,
+    std::array<duct::ui_runtime::IconAtlasDesc,
                duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
         atlases{};
     for (std::size_t index = 0; index < atlases.size(); ++index) {
         const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[index];
-        atlases[index] = duct::ui_runtime::UiIconAtlasDesc{
+        atlases[index] = duct::ui_runtime::IconAtlasDesc{
             .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + index),
             .width = layout.width,
             .height = layout.height,
@@ -34,11 +34,11 @@ constexpr auto MakeGeneratedTestAtlases() {
 
 inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
 
-class TestFontResolver final : public duct::ui_theme::IUiFontResolver {
+class TestFontResolver final : public duct::ui_theme::IFontResolver {
   public:
-    auto ResolveFont(const duct::ui_theme::UiFontSpec& spec)
-        -> duct::Result<duct::ui_theme::UiFontBinding> override {
-        return duct::Result<duct::ui_theme::UiFontBinding>::Ok({
+    auto ResolveFont(const duct::ui_theme::FontSpec& spec)
+        -> duct::Result<duct::ui_theme::FontBinding> override {
+        return duct::Result<duct::ui_theme::FontBinding>::Ok({
             .handle = {.slot = 1, .generation = 1},
             .sizePx = spec.sizePx,
         });
@@ -46,14 +46,14 @@ class TestFontResolver final : public duct::ui_theme::IUiFontResolver {
 };
 
 struct CheckboxFixture {
-    duct::ui_theme::UiThemeRuntimeStore theme;
-    duct::ui_runtime::UiIconRegistry icons;
-    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    duct::ui_theme::RuntimeStore theme;
+    duct::ui_runtime::IconRegistry icons;
+    duct::ui_runtime::TexturePolicy texturePolicy;
     duct::ui_runtime::UiDrawContext ui;
 
     CheckboxFixture() {
         TestFontResolver resolver;
-        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
+        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
         EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
         auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, 1.0F, 1.0F);
         EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
@@ -62,11 +62,11 @@ struct CheckboxFixture {
                         .ApplyAtlases(kGeneratedTestAtlases,
                                       duct::ui_runtime::GeneratedEditorIconManifest())
                         .IsOk());
-        const duct::ui_runtime::UiTextureRoleAvailabilityDesc availability{
-            .role = duct::ui_runtime::UiTextureRole::IconAtlas,
+        const duct::ui_runtime::TextureRoleAvailabilityDesc availability{
+            .role = duct::ui_runtime::TextureRole::IconAtlas,
             .availableSlots = 1,
         };
-        duct::ui_runtime::UiTexturePolicyDesc policy{};
+        duct::ui_runtime::TexturePolicyDesc policy{};
         policy.availability = &availability;
         policy.availabilityCount = 1;
         EXPECT_TRUE(texturePolicy.Initialize(policy).IsOk());
@@ -74,7 +74,7 @@ struct CheckboxFixture {
     }
 };
 
-[[nodiscard]] auto CheckboxRect(float x, float y, duct::ui_runtime::UiLayoutScale scale)
+[[nodiscard]] auto CheckboxRect(float x, float y, duct::ui_runtime::LayoutScale scale)
     -> duct::dgui::Rect {
     const float extent = 18.0F * scale.Value();
     return {.min = {.x = x, .y = y}, .max = {.x = x + extent, .y = y + extent}};
@@ -100,7 +100,7 @@ struct CheckboxFixture {
 TEST(DuctCheckbox, RejectsGeometryOutsideTheCatalogContract) {
     const duct::dgui::Frame inactiveFrame;
     duct::dgui::Canvas inactiveCanvas;
-    const auto scale = duct::test::MakeUiLayoutScale();
+    const auto scale = duct::test::MakeLayoutScale();
     const duct::editor_widgets::CheckboxDesc desc{
         .rect = {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 27.0F, .y = 28.0F}},
         .state = duct::editor_widgets::CheckboxState::Unchecked,
@@ -127,12 +127,12 @@ TEST(DuctCheckbox, CheckedMarkUsesPixelAlignedIconGeometryAtSupportedScales) {
     auto canvas = std::move(canvasResult).Unwrap();
     ImDrawList* drawList = ImGui::GetWindowDrawList();
     ASSERT_NE(drawList, nullptr);
-    const auto accent = frame.Context().ResolveColor(duct::ui_theme::UiColorRole::Accent);
+    const auto accent = frame.Context().ResolveColor(duct::ui_theme::ColorRole::Accent);
     ASSERT_TRUE(accent.IsOk()) << accent.GetError().Message();
     const std::array scales{
-        duct::test::MakeUiLayoutScale(duct::ui_runtime::UiUserScale::Percent100),
-        duct::test::MakeUiLayoutScale(duct::ui_runtime::UiUserScale::Percent125),
-        duct::test::MakeUiLayoutScale(duct::ui_runtime::UiUserScale::Percent150),
+        duct::test::MakeLayoutScale(duct::ui_runtime::UserScale::Percent100),
+        duct::test::MakeLayoutScale(duct::ui_runtime::UserScale::Percent125),
+        duct::test::MakeLayoutScale(duct::ui_runtime::UserScale::Percent150),
     };
 
     float y = 20.25F;
@@ -177,9 +177,9 @@ TEST(DuctCheckbox, IndeterminateStateDrawsCenteredPixelAlignedAccentBar) {
     auto canvas = std::move(canvasResult).Unwrap();
     ImDrawList* drawList = ImGui::GetWindowDrawList();
     ASSERT_NE(drawList, nullptr);
-    const auto accent = frame.Context().ResolveColor(duct::ui_theme::UiColorRole::Accent);
+    const auto accent = frame.Context().ResolveColor(duct::ui_theme::ColorRole::Accent);
     ASSERT_TRUE(accent.IsOk()) << accent.GetError().Message();
-    const auto scale = duct::test::MakeUiLayoutScale(duct::ui_runtime::UiUserScale::Percent125);
+    const auto scale = duct::test::MakeLayoutScale(duct::ui_runtime::UserScale::Percent125);
 
     const auto result = duct::editor_widgets::DrawCheckbox(
         frame.Context(), canvas,

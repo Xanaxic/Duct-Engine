@@ -37,7 +37,7 @@ auto ValidDesc() -> SceneViewportPaneDesc {
         .fonts = {.body = {.handle = {.slot = 1, .generation = 1}, .sizePx = 11.0F}},
         .texture = {.state = SceneViewportTextureState::Unavailable,
                     .unavailableReason = "Viewport output is not ready"},
-        .uiScale = duct::test::MakeUiLayoutScale(),
+        .uiScale = duct::test::MakeLayoutScale(),
     };
 }
 
@@ -157,11 +157,11 @@ class FailingViewportOverlay final : public ISceneViewportOverlay {
     }
 };
 
-class PaneFontResolver final : public duct::ui_theme::IUiFontResolver {
+class PaneFontResolver final : public duct::ui_theme::IFontResolver {
   public:
-    auto ResolveFont(const duct::ui_theme::UiFontSpec& spec)
-        -> duct::Result<duct::ui_theme::UiFontBinding> override {
-        return duct::Result<duct::ui_theme::UiFontBinding>::Ok({
+    auto ResolveFont(const duct::ui_theme::FontSpec& spec)
+        -> duct::Result<duct::ui_theme::FontBinding> override {
+        return duct::Result<duct::ui_theme::FontBinding>::Ok({
             .handle = {.slot = 1, .generation = 1},
             .sizePx = spec.sizePx,
         });
@@ -171,13 +171,13 @@ class PaneFontResolver final : public duct::ui_theme::IUiFontResolver {
 class EditorSceneViewportPaneSurfaceTest : public ::testing::Test {
   protected:
     void SetUp() override {
-        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
+        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
         ASSERT_TRUE(source.IsOk()) << source.GetError().Message();
         auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts_, 1.0F, 1.0F);
         ASSERT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
         ASSERT_TRUE(theme_.Apply(tokens.Unwrap()).IsOk());
 
-        std::array<duct::ui_runtime::UiIconAtlasDesc,
+        std::array<duct::ui_runtime::IconAtlasDesc,
                    duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
             atlases{};
         for (std::size_t index = 0; index < atlases.size(); ++index) {
@@ -191,11 +191,11 @@ class EditorSceneViewportPaneSurfaceTest : public ::testing::Test {
         ASSERT_TRUE(
             icons_.ApplyAtlases(atlases, duct::ui_runtime::GeneratedEditorIconManifest()).IsOk());
 
-        const duct::ui_runtime::UiTextureRoleAvailabilityDesc availability{
-            .role = duct::ui_runtime::UiTextureRole::IconAtlas,
+        const duct::ui_runtime::TextureRoleAvailabilityDesc availability{
+            .role = duct::ui_runtime::TextureRole::IconAtlas,
             .availableSlots = 1,
         };
-        duct::ui_runtime::UiTexturePolicyDesc policy{};
+        duct::ui_runtime::TexturePolicyDesc policy{};
         policy.availability = &availability;
         policy.availabilityCount = 1;
         ASSERT_TRUE(texturePolicy_.Initialize(policy).IsOk());
@@ -204,9 +204,9 @@ class EditorSceneViewportPaneSurfaceTest : public ::testing::Test {
 
     duct::dgui::test::ImGuiContextGuard imguiGuard_{900.0F, 700.0F};
     PaneFontResolver fonts_{};
-    duct::ui_theme::UiThemeRuntimeStore theme_{};
-    duct::ui_runtime::UiIconRegistry icons_{};
-    duct::ui_runtime::UiTexturePolicy texturePolicy_{};
+    duct::ui_theme::RuntimeStore theme_{};
+    duct::ui_runtime::IconRegistry icons_{};
+    duct::ui_runtime::TexturePolicy texturePolicy_{};
     duct::ui_runtime::UiDrawContext ui_{};
 };
 

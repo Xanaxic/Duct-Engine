@@ -36,7 +36,7 @@ class ProjectManagerController {
     [[nodiscard]] auto Initialize(ProjectManagerDesc desc) -> Result<void>;
 
     [[nodiscard]] auto IndexState() const noexcept -> ProjectManagerIndexState;
-    [[nodiscard]] auto Index() const noexcept -> const editor_project::EditorProjectIndex&;
+    [[nodiscard]] auto Index() const noexcept -> const editor_project::ProjectIndex&;
     [[nodiscard]] auto LastError() const noexcept -> const std::string&;
     [[nodiscard]] auto IndexPath() const noexcept -> const std::filesystem::path&;
 
@@ -70,20 +70,20 @@ class ProjectManagerController {
                                              std::string_view operation)
         -> Result<ProjectManagerActionResult>;
     [[nodiscard]] auto UpsertAndSave(const config::Project& project) -> Result<void>;
-    [[nodiscard]] auto UpsertIntoDraft(editor_project::EditorProjectIndex& draft,
+    [[nodiscard]] auto UpsertIntoDraft(editor_project::ProjectIndex& draft,
                                        const config::Project& project) const -> Result<void>;
     [[nodiscard]] auto SetRecentStateAndSave(core::ProjectId projectId,
-                                             editor_project::EditorProjectIndexEntryState state,
+                                             editor_project::ProjectIndexEntryState state,
                                              std::string diagnostic, bool keepDiagnosticVisible)
         -> Result<void>;
     [[nodiscard]] auto FindEntry(core::ProjectId projectId) const
-        -> const editor_project::EditorProjectIndexEntry*;
-    [[nodiscard]] auto CommitIndex(editor_project::EditorProjectIndex nextIndex) -> Result<void>;
+        -> const editor_project::ProjectIndexEntry*;
+    [[nodiscard]] auto CommitIndex(editor_project::ProjectIndex nextIndex) -> Result<void>;
     [[nodiscard]] auto EnsureIndexWritable() const -> Result<void>;
 
     ProjectManagerIndexState state_ = ProjectManagerIndexState::ReadyEmpty;
     std::filesystem::path indexPath_;
-    editor_project::EditorProjectIndex index_{};
+    editor_project::ProjectIndex index_{};
     std::string lastError_;
     std::uint64_t indexRevision_ = 1;
 };

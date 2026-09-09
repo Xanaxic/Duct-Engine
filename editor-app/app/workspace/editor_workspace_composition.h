@@ -29,7 +29,7 @@ struct WorkspaceFrameDesc {
     std::uint64_t geometryGeneration = 0;
     float frameDeltaSeconds = 0.0F;
     WorkspaceSizeTier sizeTier = WorkspaceSizeTier::UsableMinimum;
-    ui_runtime::UiLayoutScale uiScale;
+    ui_runtime::LayoutScale uiScale;
     bool interactionEnabled = true;
     bool productShell = false;
 };

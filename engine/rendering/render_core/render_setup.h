@@ -9,10 +9,10 @@
 
 namespace duct::render {
 
-struct RenderSetupDesc {
-    RenderPipelineId pipelineId;
-    RenderOutputSetDesc outputSet;
-    RenderCapabilityRequest capabilityRequest;
+struct SetupDesc {
+    PipelineId pipelineId;
+    OutputSetDesc outputSet;
+    CapabilityRequest capabilityRequest;
     FramesInFlightConfig framesInFlight;
     FrameBackPressurePolicy backPressurePolicy = FrameBackPressurePolicy::RejectWhenUnsafe;
     OwnerThreadAccessPolicy ownerThreadPolicy = OwnerThreadAccessPolicy::SingleOwnerThread;
@@ -20,13 +20,13 @@ struct RenderSetupDesc {
     std::string setupName;
 };
 
-struct RenderSetupValidationReport {
-    RenderCapabilityReport capabilities;
-    RenderDiagnostics diagnostics;
+struct SetupValidationReport {
+    CapabilityReport capabilities;
+    Diagnostics diagnostics;
 };
 
-[[nodiscard]] auto ValidateRenderSetupDesc(const RenderSetupDesc& desc,
-                                           const std::vector<RenderCapability>& available)
-    -> Result<RenderSetupValidationReport>;
+[[nodiscard]] auto ValidateSetupDesc(const SetupDesc& desc,
+                                           const std::vector<Capability>& available)
+    -> Result<SetupValidationReport>;
 
 } // namespace duct::render

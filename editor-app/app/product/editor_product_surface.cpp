@@ -88,7 +88,7 @@ constexpr float kPrimaryContentX = 177.0F;
 enum class ProductWindowAction : std::uint8_t {
     None,
     Minimize,
-    MaximizeOrRestore,
+    ToggleMaximize,
     Close,
 };
 
@@ -148,7 +148,7 @@ struct ProductChromeInteractions {
 struct ProductUiState {
     WorkspacePage activePage = WorkspacePage::Scene;
     BuildConfiguration buildConfiguration = BuildConfiguration::Debug;
-    ui_runtime::UiUserScale uiScale = ui_runtime::UiUserScale::Percent100;
+    ui_runtime::UserScale uiScale = ui_runtime::UserScale::Percent100;
     SceneControlsUiState sceneControls{};
     SceneViewportUiState viewport{};
     HierarchyUiState hierarchy{};
@@ -355,7 +355,7 @@ ReconcileFloatingToolWindows(std::vector<FloatingToolWindowRuntime>& runtimes,
 [[nodiscard]] auto SolvePresentationGeometry(const WorkspaceAcceptedState& state,
                                              const FrozenPaneRegistry& paneRegistry,
                                              const ProductLayout& productLayout,
-                                             ui_runtime::UiLayoutScale uiScale, float paneTabHeight)
+                                             ui_runtime::LayoutScale uiScale, float paneTabHeight)
     -> Result<WorkspaceGeometry> {
     const auto solve = [&](WorkspaceSizeTier sizeTier) {
         return SolveWorkspaceGeometry({
@@ -443,7 +443,7 @@ struct FloatingToolWindowChromeFrame {
             .window = frame.window,
             .baseRevision = frame.revision,
         });
-    } else if (toolChrome.action == editor_widgets::ToolWindowChromeAction::MaximizeOrRestore) {
+    } else if (toolChrome.action == editor_widgets::ToolWindowChromeAction::ToggleMaximize) {
         frame.pending.floatingWindowMaximizeRequests.push_back(frame.host.platformViewport);
     }
     return Result<void>::Ok();
@@ -457,7 +457,7 @@ struct FloatingToolWindowFrame {
     WorkspaceSession& workspaceSession;
     const ProductLayout& productLayout;
     const dgui::InputState& input;
-    ui_runtime::UiLayoutScale uiScale;
+    ui_runtime::LayoutScale uiScale;
     float paneTabHeight = 0.0F;
     float frameDeltaSeconds = 0.0F;
     bool interactionEnabled = false;
@@ -597,40 +597,40 @@ struct FloatingToolWindowFrame {
 [[nodiscard]] auto BuildProductPalette(const ProductResolvedStyle& style)
     -> Result<ProductPalette> {
     ProductPalette palette{};
-    const auto assign = [&](dgui::Color& target, ui_theme::UiColorRole role) -> Result<void> {
+    const auto assign = [&](dgui::Color& target, ui_theme::ColorRole role) -> Result<void> {
         DUCT_TRY_ASSIGN(target, style.Color(role));
         return Result<void>::Ok();
     };
-    DUCT_TRY(assign(palette.chrome, ui_theme::UiColorRole::SurfaceChrome));
-    DUCT_TRY(assign(palette.canvas, ui_theme::UiColorRole::SurfaceCanvas));
-    DUCT_TRY(assign(palette.browser, ui_theme::UiColorRole::SurfacePreview));
-    DUCT_TRY(assign(palette.panel, ui_theme::UiColorRole::SurfacePanel));
-    DUCT_TRY(assign(palette.contextToolbar, ui_theme::UiColorRole::SurfaceMetadata));
-    DUCT_TRY(assign(palette.toolbar, ui_theme::UiColorRole::SurfaceToolbar));
-    DUCT_TRY(assign(palette.raised, ui_theme::UiColorRole::SurfaceRaised));
-    DUCT_TRY(assign(palette.raisedHover, ui_theme::UiColorRole::SurfaceRaisedHover));
-    DUCT_TRY(assign(palette.control, ui_theme::UiColorRole::SurfaceControl));
-    DUCT_TRY(assign(palette.controlHover, ui_theme::UiColorRole::SurfaceControlHover));
-    DUCT_TRY(assign(palette.inset, ui_theme::UiColorRole::SurfaceInset));
-    DUCT_TRY(assign(palette.thumbnail, ui_theme::UiColorRole::SurfaceThumbnail));
-    DUCT_TRY(assign(palette.popup, ui_theme::UiColorRole::SurfacePopup));
-    DUCT_TRY(assign(palette.border, ui_theme::UiColorRole::Border));
-    DUCT_TRY(assign(palette.borderStrong, ui_theme::UiColorRole::BorderStrong));
-    DUCT_TRY(assign(palette.divider, ui_theme::UiColorRole::Divider));
-    DUCT_TRY(assign(palette.text, ui_theme::UiColorRole::TextPrimary));
-    DUCT_TRY(assign(palette.textSecondary, ui_theme::UiColorRole::TextSecondary));
-    DUCT_TRY(assign(palette.textMuted, ui_theme::UiColorRole::TextDisabled));
-    DUCT_TRY(assign(palette.textOnAccent, ui_theme::UiColorRole::TextOnAccent));
-    DUCT_TRY(assign(palette.accent, ui_theme::UiColorRole::Accent));
-    DUCT_TRY(assign(palette.accentHigh, ui_theme::UiColorRole::AccentHovered));
-    DUCT_TRY(assign(palette.accentBorder, ui_theme::UiColorRole::AccentActive));
-    DUCT_TRY(assign(palette.surfaceActive, ui_theme::UiColorRole::SurfaceActive));
-    DUCT_TRY(assign(palette.surfaceSelected, ui_theme::UiColorRole::SurfaceSelected));
-    DUCT_TRY(assign(palette.shadow, ui_theme::UiColorRole::NavigationShadow));
-    DUCT_TRY(assign(palette.success, ui_theme::UiColorRole::Success));
-    DUCT_TRY(assign(palette.warning, ui_theme::UiColorRole::Warning));
-    DUCT_TRY(assign(palette.error, ui_theme::UiColorRole::Error));
-    DUCT_TRY(assign(palette.dangerHover, ui_theme::UiColorRole::DangerHovered));
+    DUCT_TRY(assign(palette.chrome, ui_theme::ColorRole::SurfaceChrome));
+    DUCT_TRY(assign(palette.canvas, ui_theme::ColorRole::SurfaceCanvas));
+    DUCT_TRY(assign(palette.browser, ui_theme::ColorRole::SurfacePreview));
+    DUCT_TRY(assign(palette.panel, ui_theme::ColorRole::SurfacePanel));
+    DUCT_TRY(assign(palette.contextToolbar, ui_theme::ColorRole::SurfaceMetadata));
+    DUCT_TRY(assign(palette.toolbar, ui_theme::ColorRole::SurfaceToolbar));
+    DUCT_TRY(assign(palette.raised, ui_theme::ColorRole::SurfaceRaised));
+    DUCT_TRY(assign(palette.raisedHover, ui_theme::ColorRole::SurfaceRaisedHover));
+    DUCT_TRY(assign(palette.control, ui_theme::ColorRole::SurfaceControl));
+    DUCT_TRY(assign(palette.controlHover, ui_theme::ColorRole::SurfaceControlHover));
+    DUCT_TRY(assign(palette.inset, ui_theme::ColorRole::SurfaceInset));
+    DUCT_TRY(assign(palette.thumbnail, ui_theme::ColorRole::SurfaceThumbnail));
+    DUCT_TRY(assign(palette.popup, ui_theme::ColorRole::SurfacePopup));
+    DUCT_TRY(assign(palette.border, ui_theme::ColorRole::Border));
+    DUCT_TRY(assign(palette.borderStrong, ui_theme::ColorRole::BorderStrong));
+    DUCT_TRY(assign(palette.divider, ui_theme::ColorRole::Divider));
+    DUCT_TRY(assign(palette.text, ui_theme::ColorRole::TextPrimary));
+    DUCT_TRY(assign(palette.textSecondary, ui_theme::ColorRole::TextSecondary));
+    DUCT_TRY(assign(palette.textMuted, ui_theme::ColorRole::TextDisabled));
+    DUCT_TRY(assign(palette.textOnAccent, ui_theme::ColorRole::TextOnAccent));
+    DUCT_TRY(assign(palette.accent, ui_theme::ColorRole::Accent));
+    DUCT_TRY(assign(palette.accentHigh, ui_theme::ColorRole::AccentHovered));
+    DUCT_TRY(assign(palette.accentBorder, ui_theme::ColorRole::AccentActive));
+    DUCT_TRY(assign(palette.surfaceActive, ui_theme::ColorRole::SurfaceActive));
+    DUCT_TRY(assign(palette.surfaceSelected, ui_theme::ColorRole::SurfaceSelected));
+    DUCT_TRY(assign(palette.shadow, ui_theme::ColorRole::NavigationShadow));
+    DUCT_TRY(assign(palette.success, ui_theme::ColorRole::Success));
+    DUCT_TRY(assign(palette.warning, ui_theme::ColorRole::Warning));
+    DUCT_TRY(assign(palette.error, ui_theme::ColorRole::Error));
+    DUCT_TRY(assign(palette.dangerHover, ui_theme::ColorRole::DangerHovered));
     return Result<ProductPalette>::Ok(palette);
 }
 
@@ -889,7 +889,7 @@ void AddHitRegion(platform::WindowHitTestProvider& provider, platform::WindowHit
     return chrome.SubmitHitTestProvider(window, std::move(provider));
 }
 
-[[nodiscard]] auto DrawCenteredText(dgui::Canvas& canvas, const ui_theme::UiFontBinding& font,
+[[nodiscard]] auto DrawCenteredText(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
                                     const dgui::Rect& rect, std::string_view text,
                                     dgui::Color color) -> Result<void> {
     DUCT_TRY_ASSIGN(auto size, canvas.MeasureText(font, font.sizePx, text));
@@ -899,7 +899,7 @@ void AddHitRegion(platform::WindowHitTestProvider& provider, platform::WindowHit
                           color, text);
 }
 
-[[nodiscard]] auto DrawLeftText(dgui::Canvas& canvas, const ui_theme::UiFontBinding& font,
+[[nodiscard]] auto DrawLeftText(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
                                 const dgui::Rect& rect, std::string_view text,
                                 dgui::Color color, float inset) -> Result<void> {
     DUCT_TRY_ASSIGN(auto size, canvas.MeasureText(font, font.sizePx, text));
@@ -911,7 +911,7 @@ void AddHitRegion(platform::WindowHitTestProvider& provider, platform::WindowHit
 [[nodiscard]] auto LayoutChromeMenuLabels(dgui::Canvas& canvas,
                                           const ProductChromeGeometry& geometry,
                                           const ProductTypography& typography,
-                                          ui_runtime::UiLayoutScale layoutScale)
+                                          ui_runtime::LayoutScale layoutScale)
     -> Result<std::vector<std::pair<std::string_view, dgui::Rect>>> {
     constexpr std::array kLabels{"File",  "Edit",  "Create", "Scene", "Build",
                                  "Debug", "Tools", "Window", "Help"};
@@ -947,7 +947,7 @@ void AddHitRegion(platform::WindowHitTestProvider& provider, platform::WindowHit
 [[nodiscard]] auto
 ResolveChromeInteractions(dgui::Canvas& canvas, const ProductChromeGeometry& geometry,
                           const ProductTypography& typography,
-                          ui_runtime::UiLayoutScale layoutScale, bool interactionEnabled)
+                          ui_runtime::LayoutScale layoutScale, bool interactionEnabled)
     -> Result<ProductChromeInteractions> {
     ProductChromeInteractions result{};
     DUCT_TRY_ASSIGN(result.project, canvas.HitTarget({.id = {.value = "editor.chrome.project"},
@@ -975,7 +975,7 @@ ResolveChromeInteractions(dgui::Canvas& canvas, const ProductChromeGeometry& geo
                                      const ProductPalette& palette,
                                      const ProductTypography& typography,
                                      std::string_view documentLabel, std::string_view projectLabel,
-                                     bool maximized, ui_runtime::UiLayoutScale layoutScale,
+                                     bool maximized, ui_runtime::LayoutScale layoutScale,
                                      bool interactionEnabled) -> Result<ProductWindowAction> {
     const float uiScale = layoutScale.Value();
     DUCT_TRY(canvas.AddRectFilled(geometry.origin, geometry.close.max, palette.chrome));
@@ -1062,7 +1062,7 @@ ResolveChromeInteractions(dgui::Canvas& canvas, const ProductChromeGeometry& geo
     DUCT_TRY_ASSIGN(
         const bool maximize,
         drawWindowButton("editor.chrome.maximize", geometry.maximize,
-                         editor_widgets::WindowChromeButtonRole::MaximizeOrRestore));
+                         editor_widgets::WindowChromeButtonRole::ToggleMaximize));
     DUCT_TRY_ASSIGN(const bool close,
                     drawWindowButton("editor.chrome.close", geometry.close,
                                      editor_widgets::WindowChromeButtonRole::Close));
@@ -1071,7 +1071,7 @@ ResolveChromeInteractions(dgui::Canvas& canvas, const ProductChromeGeometry& geo
         return Result<ProductWindowAction>::Ok(ProductWindowAction::Minimize);
     }
     if (maximize) {
-        return Result<ProductWindowAction>::Ok(ProductWindowAction::MaximizeOrRestore);
+        return Result<ProductWindowAction>::Ok(ProductWindowAction::ToggleMaximize);
     }
     if (close) {
         return Result<ProductWindowAction>::Ok(ProductWindowAction::Close);
@@ -1083,7 +1083,7 @@ ResolveChromeInteractions(dgui::Canvas& canvas, const ProductChromeGeometry& geo
                                    std::string_view reason,
                                    const ProductTypography& typography,
                                    const ProductPalette& palette,
-                                   ui_runtime::UiLayoutScale layoutScale) -> Result<void> {
+                                   ui_runtime::LayoutScale layoutScale) -> Result<void> {
     if (!dgui::IsFiniteNonEmptyRect(rect)) {
         return Result<void>::Ok();
     }
@@ -1122,7 +1122,7 @@ ResolveChromeInteractions(dgui::Canvas& canvas, const ProductChromeGeometry& geo
                                  WorkspacePage activePage,
                                  const ProductTypography& typography,
                                  const ProductPalette& palette,
-                                 ui_runtime::UiLayoutScale layoutScale) -> Result<void> {
+                                 ui_runtime::LayoutScale layoutScale) -> Result<void> {
     if (!dgui::IsFiniteNonEmptyRect(rect)) {
         return Result<void>::Ok();
     }
@@ -1184,7 +1184,7 @@ struct AssetPathFormResult {
 
 [[nodiscard]] auto DrawAssetPathForm(dgui::Frame& frame, AssetPathForm& form,
                                      const ProductTypography& typography,
-                                     const ProductPalette& palette, ui_runtime::UiLayoutScale scale)
+                                     const ProductPalette& palette, ui_runtime::LayoutScale scale)
     -> Result<AssetPathFormResult> {
     constexpr std::string_view id = "editor.asset_browser.path_form";
     const std::string_view title =
@@ -1247,11 +1247,11 @@ struct AssetPathFormResult {
             .verticalScrollbarSemanticTarget = "editor.asset_browser.trash_listing.scrollbar",
         }));
         if (!status.empty())
-            DUCT_TRY(dgui::TextWrapped(frame.Context(), status, ui_theme::UiFontRole::Body));
+            DUCT_TRY(dgui::TextWrapped(frame.Context(), status, ui_theme::FontRole::Body));
         if (!dialog.error.empty())
-            DUCT_TRY(dgui::TextWrapped(frame.Context(), dialog.error, ui_theme::UiFontRole::Body));
+            DUCT_TRY(dgui::TextWrapped(frame.Context(), dialog.error, ui_theme::FontRole::Body));
         if (!listing.empty())
-            DUCT_TRY(dgui::TextWrapped(frame.Context(), listing, ui_theme::UiFontRole::Body));
+            DUCT_TRY(dgui::TextWrapped(frame.Context(), listing, ui_theme::FontRole::Body));
         DUCT_TRY(body.End());
     } else {
         DUCT_TRY(canvas.AddText(
@@ -1267,7 +1267,7 @@ struct AssetPathFormResult {
                                             dgui::DynamicTextInputDesc{
                                                 .id = {.value = "editor.asset_browser.folder_name"},
                                                 .value = &form.value,
-                                                .font = ui_theme::UiFontRole::Body,
+                                                .font = ui_theme::FontRole::Body,
                                                 .width = 440.0F * unit}));
             (void)input;
         }
@@ -1309,7 +1309,7 @@ struct AssetPathFormResult {
                                          ? editor_widgets::ActionEffect::DestructiveCommit
                                          : editor_widgets::ActionEffect::Normal},
              .label = label,
-             .fontRole = ui_theme::UiFontRole::Body,
+             .fontRole = ui_theme::FontRole::Body,
              .disabled = (role == editor_widgets::ActionRole::Primary &&
                           (busy || !dialog.canCommit)) ||
                          (role == editor_widgets::ActionRole::Secondary &&
@@ -1338,7 +1338,7 @@ struct ResetConfirmationResult {
 
 [[nodiscard]] auto
 DrawResetConfirmation(dgui::Frame& frame, const ProductTypography& typography,
-                      const ProductPalette& palette, ui_runtime::UiLayoutScale layoutScale,
+                      const ProductPalette& palette, ui_runtime::LayoutScale layoutScale,
                       bool interactionEnabled) -> Result<ResetConfirmationResult> {
     constexpr std::string_view kPopupId = "editor.workspace.reset_confirmation";
     const float uiScale = layoutScale.Value();
@@ -1375,7 +1375,7 @@ DrawResetConfirmation(dgui::Frame& frame, const ProductTypography& typography,
                                     frame.Context(), canvas,
                                     {.id = {.value = "editor.workspace.reset_confirmation.shell"},
                                      .title = "Reset Workspace",
-                                     .titleFontRole = ui_theme::UiFontRole::PanelTitleStrong,
+                                     .titleFontRole = ui_theme::FontRole::PanelTitleStrong,
                                      .modalRect = modalRect,
                                      .headerRect = headerRect,
                                      .bodyRect = bodyRect,
@@ -1403,7 +1403,7 @@ DrawResetConfirmation(dgui::Frame& frame, const ProductTypography& typography,
                          .kind = editor_widgets::ButtonKind::Dialog,
                          .semantics = {.role = editor_widgets::ActionRole::Secondary},
                          .label = "Cancel",
-                         .fontRole = ui_theme::UiFontRole::Body,
+                         .fontRole = ui_theme::FontRole::Body,
                          .disabled = !interactionEnabled,
                          .scale = layoutScale}));
     DUCT_TRY_ASSIGN(auto reset, editor_widgets::Button(
@@ -1413,7 +1413,7 @@ DrawResetConfirmation(dgui::Frame& frame, const ProductTypography& typography,
                                      .kind = editor_widgets::ButtonKind::Dialog,
                                      .semantics = {.role = editor_widgets::ActionRole::Primary},
                                      .label = "Reset",
-                                     .fontRole = ui_theme::UiFontRole::Body,
+                                     .fontRole = ui_theme::FontRole::Body,
                                      .disabled = !interactionEnabled,
                                      .scale = layoutScale}));
     result.confirmed = reset.clicked;
@@ -1528,7 +1528,7 @@ struct ProductSurface::Impl {
             }
         }
         if (!assetCatalog && assets.IsOpen() && !state.assetBrowserVisualReview) {
-            asset_database::ProjectAssetCatalog awaitingQuery;
+            asset_database::Catalog awaitingQuery;
             awaitingQuery.folders.emplace_back("");
             DUCT_TRY_ASSIGN(auto catalog, AssetBrowserCatalog::FromCatalog(awaitingQuery));
             assetCatalog.emplace(std::move(catalog));
@@ -1566,7 +1566,7 @@ auto ProductSurface::Create(const ProductSurfaceCreateDesc& desc)
             ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(const float initialScale,
-                    ui_runtime::ResolveUiUserScaleMultiplier(desc.initialUiScale));
+                    ui_runtime::ResolveUserScaleMultiplier(desc.initialUiScale));
     static_cast<void>(initialScale);
     DUCT_TRY(ValidateWorkspaceAcceptedState(desc.workspaceSession->AcceptedState(),
                                                   *desc.paneRegistry));
@@ -2190,9 +2190,9 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                           "Build configuration controls are unavailable on the product path");
         } else if (const auto* scale = std::get_if<SelectUiScaleIntent>(&intent)) {
             DUCT_TRY_ASSIGN(const float selectedScale,
-                            ui_runtime::ResolveUiUserScaleMultiplier(scale->scale));
+                            ui_runtime::ResolveUserScaleMultiplier(scale->scale));
             static_cast<void>(selectedScale);
-            desc.settings->SetUiScale(scale->scale);
+            desc.settings->SetUserScale(scale->scale);
             next.uiScale = scale->scale;
         }
     }
@@ -2593,7 +2593,7 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
         return InvalidState<void>("Floating Tool Window actions require a managed window platform");
     }
     for (const auto viewport : pending.floatingWindowMaximizeRequests) {
-        DUCT_TRY(desc.managedWindows->MaximizeOrRestore(viewport));
+        DUCT_TRY(desc.managedWindows->ToggleMaximize(viewport));
     }
 
     if (!impl_->workspaceSession->Feedback().IsWorkspaceGestureActive()) {
@@ -2648,8 +2648,8 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
     Result<void> windowAction = Result<void>::Ok();
     if (pending.windowAction == ProductWindowAction::Minimize) {
         windowAction = desc.chrome->Minimize(*desc.engine->window);
-    } else if (pending.windowAction == ProductWindowAction::MaximizeOrRestore) {
-        windowAction = desc.chrome->MaximizeOrRestore(*desc.engine->window);
+    } else if (pending.windowAction == ProductWindowAction::ToggleMaximize) {
+        windowAction = desc.chrome->ToggleMaximize(*desc.engine->window);
     } else if (pending.windowAction == ProductWindowAction::Close) {
         windowAction = desc.chrome->RequestClose(*desc.engine->window);
     }

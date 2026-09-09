@@ -163,11 +163,11 @@ void BinaryWriter::WriteBytes(const void* data, std::size_t size) {
 }
 
 auto BinaryWriter::WriteObject(const void* object, std::uint64_t typeHash) -> duct::Result<void> {
-    return WriteObject(object, typeHash, SerializationSchemaKind::Persistent);
+    return WriteObject(object, typeHash, SchemaKind::Persistent);
 }
 
 auto BinaryWriter::WriteObject(const void* object, std::uint64_t typeHash,
-                               SerializationSchemaKind schemaKind) -> duct::Result<void> {
+                               SchemaKind schemaKind) -> duct::Result<void> {
     if (impl_->state != DocumentState::Building) {
         return duct::Result<void>::Err(
             duct::ErrorCode::InvalidState,
@@ -196,7 +196,7 @@ auto BinaryWriter::WriteObject(const void* object, std::uint64_t typeHash,
     }
     const auto& typeDesc = typeResult.Unwrap().get();
 
-    auto schemaResult = ValidateSerializationSchema(typeDesc, schemaKind, impl_->registry);
+    auto schemaResult = ValidateSchema(typeDesc, schemaKind, impl_->registry);
     if (schemaResult.IsErr()) {
         return schemaResult;
     }
@@ -220,7 +220,7 @@ auto BinaryWriter::WriteObject(const void* object, std::uint64_t typeHash,
 
     auto dataStart = impl_->buffer.size();
     for (const auto& prop : typeDesc.properties) {
-        if (schemaKind == SerializationSchemaKind::Persistent &&
+        if (schemaKind == SchemaKind::Persistent &&
             (prop.hints & duct::core::PropertyHints::Transient) ==
                 duct::core::PropertyHints::Transient) {
             continue;

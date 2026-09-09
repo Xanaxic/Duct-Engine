@@ -33,7 +33,7 @@
 namespace duct::rhi::d3d12 {
 
 struct D3D12Device::Impl {
-    class D3D12CommandList final : public RHICommandList {
+    class D3D12CommandList final : public CommandList {
       public:
         D3D12CommandList(Impl& owner, ID3D12GraphicsCommandList& commandList,
                          std::uint64_t frameSerial) noexcept
@@ -163,7 +163,7 @@ struct D3D12Device::Impl {
     [[nodiscard]] auto RefreshCompletedGpuProgress() noexcept -> GpuProgressValue;
     void ReleaseBufferResources(D3D12BufferRecord& record) noexcept;
     void ReleaseTextureResources(D3D12TextureRecord& record) noexcept;
-    void FinalizeRequestedBackingBlockRelease(RhiBackingBlockHandle handle,
+    void FinalizeRequestedBackingBlockRelease(BackingBlockHandle handle,
                                               D3D12BackingBlockRecord& record) noexcept;
     void ReleaseCompletedResourceRetirements() noexcept;
     void ReleaseCompletedDescriptorRetirements() noexcept;
@@ -191,7 +191,7 @@ struct D3D12Device::Impl {
 
     bool enableDebugLabels_ = true;
 
-    RHIFeatureProfile featureProfile_{};
+    FeatureProfile featureProfile_{};
     D3D12BackendCapabilitySnapshot capabilities_{};
 };
 

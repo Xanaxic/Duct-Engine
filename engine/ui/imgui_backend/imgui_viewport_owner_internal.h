@@ -36,11 +36,11 @@ class ImGuiViewportOwner final : public detail::ImGuiViewportCallbackOwner {
     [[nodiscard]] auto ConfigureToolWindow(ImGuiPlatformViewportId viewport,
                                            const platform::WindowSizeConstraints& sizeConstraints)
         -> Result<platform::WindowChromeCapabilities>;
-    [[nodiscard]] auto SubmitPlatformViewportHitTest(ImGuiPlatformViewportId viewport,
+    [[nodiscard]] auto SubmitHitTestProvider(ImGuiPlatformViewportId viewport,
                                                      platform::WindowHitTestProvider provider)
         -> Result<void>;
-    [[nodiscard]] auto MinimizePlatformViewport(ImGuiPlatformViewportId viewport) -> Result<void>;
-    [[nodiscard]] auto MaximizeOrRestorePlatformViewport(ImGuiPlatformViewportId viewport)
+    [[nodiscard]] auto Minimize(ImGuiPlatformViewportId viewport) -> Result<void>;
+    [[nodiscard]] auto ToggleMaximize(ImGuiPlatformViewportId viewport)
         -> Result<void>;
     [[nodiscard]] auto ProcessEvent(const platform::Event& event) -> Result<void>;
     [[nodiscard]] auto UpdatePointerState(ImGuiPlatformInput& input,
@@ -60,17 +60,17 @@ class ImGuiViewportOwner final : public detail::ImGuiViewportCallbackOwner {
     [[nodiscard]] bool OwnsSupplementalWindow(platform::WindowId window) const noexcept;
     [[nodiscard]] auto CollectPresentationTargets() const
         -> Result<std::vector<rhi::PresentationTargetHandle>>;
-    [[nodiscard]] auto ProcessFrameReport(const SupplementalPresentationFrameReportView& report)
+    [[nodiscard]] auto ProcessFrameReport(const SupplementalFrameReportView& report)
         -> Result<void>;
-    [[nodiscard]] auto TakeFaults() -> Result<std::vector<SupplementalPresentationFault>>;
-    [[nodiscard]] auto GetDiagnostics() const -> Result<SupplementalPresentationDiagnostics>;
+    [[nodiscard]] auto TakeFaults() -> Result<std::vector<SupplementalFault>>;
+    [[nodiscard]] auto GetDiagnostics() const -> Result<SupplementalDiagnostics>;
     [[nodiscard]] auto ServiceRetirements(rhi::PresentationRetirementServiceMode mode)
         -> Result<void>;
 
-    [[nodiscard]] auto ArmFailureInjection(SupplementalPresentationFaultStage stage)
+    [[nodiscard]] auto ArmFailureInjection(SupplementalFaultStage stage)
         -> Result<void>;
     [[nodiscard]] auto PendingFailureInjection() const
-        -> Result<std::optional<SupplementalPresentationFaultStage>>;
+        -> Result<std::optional<SupplementalFaultStage>>;
 
     void OnPlatformCreateWindow(ImGuiViewport* viewport) override;
     void OnPlatformDestroyWindow(ImGuiViewport* viewport) override;

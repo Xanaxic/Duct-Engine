@@ -9,7 +9,7 @@
 #include <string>
 
 namespace duct::rhi {
-class RHIDevice;
+class Device;
 } // namespace duct::rhi
 
 namespace duct::imgui_backend {
@@ -24,7 +24,7 @@ class ImGuiTextureAsset {
     ImGuiTextureAsset(ImGuiTextureAsset&&) = delete;
     auto operator=(ImGuiTextureAsset&&) -> ImGuiTextureAsset& = delete;
 
-    [[nodiscard]] auto LoadPngRgba8(rhi::RHIDevice& device, const std::filesystem::path& path,
+    [[nodiscard]] auto LoadPngRgba8(rhi::Device& device, const std::filesystem::path& path,
                                     std::string debugName,
                                     rhi::Format format = rhi::Format::R8G8B8A8_UNorm)
         -> Result<void>;
@@ -37,7 +37,7 @@ class ImGuiTextureAsset {
     void Shutdown() noexcept;
 
   private:
-    rhi::RHIDevice* device_ = nullptr;
+    rhi::Device* device_ = nullptr;
     rhi::TextureHandle texture_{};
     rhi::SamplerHandle sampler_{};
     std::uint32_t width_ = 0;

@@ -37,11 +37,11 @@ struct VulkanPresentationImageBinding {
 
 // Full VulkanDevice implementation.
 // PIMPL — Vulkan types are hidden from the public RHI header.
-class VulkanDevice final : public RHIDevice {
+class VulkanDevice final : public Device {
   public:
     // Factory — creates the device and explicitly named primary presentation target.
-    static auto Create(const RHIConfig& config, const AdapterInfo& adapter,
-                       const platform::Window& window) -> Result<RHIDeviceCreateResult>;
+    static auto Create(const Config& config, const AdapterInfo& adapter,
+                       const platform::Window& window) -> Result<DeviceCreateResult>;
 
     VulkanDevice() noexcept;
     ~VulkanDevice() override;
@@ -51,11 +51,11 @@ class VulkanDevice final : public RHIDevice {
     VulkanDevice(VulkanDevice&& other) noexcept;
     auto operator=(VulkanDevice&& other) noexcept -> VulkanDevice&;
 
-    // ── RHIDevice overrides ──────────────────────────────────────
+    // ── Device overrides ──────────────────────────────────────
     [[nodiscard]] Backend GetBackend() const noexcept override;
-    [[nodiscard]] auto GetFeatureProfile() const noexcept -> const RHIFeatureProfile& override;
+    [[nodiscard]] auto GetFeatureProfile() const noexcept -> const FeatureProfile& override;
     [[nodiscard]] auto GetValidationDiagnostics() const noexcept
-        -> RhiValidationDiagnosticsHandle override;
+        -> ValidationDiagnosticsHandle override;
     [[nodiscard]] bool IsDeviceLost() const noexcept override;
     [[nodiscard]] auto RegisterDeviceLostObserver(DeviceLostObserverCallback callback)
         -> Result<DeviceLostObserverId> override;
@@ -82,26 +82,26 @@ class VulkanDevice final : public RHIDevice {
     [[nodiscard]] auto IsGpuProgressRetired(GpuProgressValue value) const noexcept -> bool override;
     [[nodiscard]] auto IssueCompletedRetirementToken(
         GpuQueueClass queue, const char* debugName) -> Result<GpuRetirementToken> override;
-    [[nodiscard]] auto CaptureResourceLeakReport() const -> RhiResourceLeakReport override;
+    [[nodiscard]] auto CaptureResourceLeakReport() const -> ResourceLeakReport override;
     [[nodiscard]] auto CaptureDescriptorHeapDiagnostics() const
-        -> RhiDescriptorHeapDiagnostics override;
+        -> DescriptorHeapDiagnostics override;
     [[nodiscard]] auto GetFrameResourceContext() const -> Result<FrameResourceContext> override;
-    [[nodiscard]] auto BeginCommandList() -> Result<RHICommandList*> override;
+    [[nodiscard]] auto BeginCommandList() -> Result<CommandList*> override;
 
     // ── Resource creation ────────────────────────────────────────
     auto CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> override;
     void DestroyBuffer(BufferHandle handle) noexcept override;
     auto GetPlacedBufferRequirements(const BufferDesc& desc, GpuMemoryDomain domain) const
-        -> Result<RhiPlacedResourceRequirements> override;
+        -> Result<PlacedResourceRequirements> override;
     auto GetPlacedTextureRequirements(const TextureDesc& desc, GpuMemoryDomain domain) const
-        -> Result<RhiPlacedResourceRequirements> override;
-    auto MergePlacedRequirements(std::span<const RhiPlacedResourceRequirements> requirements) const
-        -> Result<RhiMergedBackingRequirement> override;
-    auto AllocateBackingBlock(const RhiBackingBlockDesc& desc)
-        -> Result<RhiBackingBlockHandle> override;
-    void ReleaseBackingBlock(RhiBackingBlockHandle handle) noexcept override;
-    auto CreatePlacedBuffer(const RhiPlacedBufferDesc& desc) -> Result<BufferHandle> override;
-    auto CreatePlacedTexture(const RhiPlacedTextureDesc& desc) -> Result<TextureHandle> override;
+        -> Result<PlacedResourceRequirements> override;
+    auto MergePlacedRequirements(std::span<const PlacedResourceRequirements> requirements) const
+        -> Result<MergedBackingRequirement> override;
+    auto AllocateBackingBlock(const BackingBlockDesc& desc)
+        -> Result<BackingBlockHandle> override;
+    void ReleaseBackingBlock(BackingBlockHandle handle) noexcept override;
+    auto CreatePlacedBuffer(const PlacedBufferDesc& desc) -> Result<BufferHandle> override;
+    auto CreatePlacedTexture(const PlacedTextureDesc& desc) -> Result<TextureHandle> override;
     auto GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo> override;
     auto WriteBuffer(BufferHandle handle, std::uint64_t offset, std::span<const std::byte> data)
         -> Result<void> override;
@@ -150,11 +150,11 @@ class VulkanDevice final : public RHIDevice {
     auto UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<void> override;
 
     // ── Submit / Present ─────────────────────────────────────────
-    auto SubmitAndPresent(PresentationBatch&& batch, RHICommandList& cmdList)
+    auto SubmitAndPresent(PresentationBatch&& batch, CommandList& cmdList)
         -> Result<SubmitPresentationBatchOutcome> override;
     [[nodiscard]] auto ReleasePresentationTarget(PresentationTargetHandle target)
         -> Result<PresentationTargetRetirementTicket> override;
-    [[nodiscard]] auto ServicePresentationTargetRetirements(PresentationRetirementServiceMode mode)
+    [[nodiscard]] auto ServicePresentationRetirements(PresentationRetirementServiceMode mode)
         -> Result<PresentationRetirementServiceResult> override;
     [[nodiscard]] auto IsPresentationTargetRetired(PresentationTargetRetirementTicket ticket) const
         -> Result<bool> override;

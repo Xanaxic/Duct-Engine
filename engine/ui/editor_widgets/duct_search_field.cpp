@@ -44,7 +44,7 @@ struct SearchRecipe {
 };
 
 struct ResolvedSearchStyle {
-    ui_theme::UiFontBinding font{};
+    ui_theme::FontBinding font{};
     dgui::Color inset = 0;
     dgui::Color search = 0;
     dgui::Color border = 0;
@@ -94,7 +94,7 @@ struct ResolvedSearchStyle {
     return {};
 }
 
-[[nodiscard]] auto UsesDynamicValue(SearchFieldKind kind) noexcept -> bool {
+[[nodiscard]] auto UsesStringValue(SearchFieldKind kind) noexcept -> bool {
     return kind != SearchFieldKind::ProjectManager;
 }
 
@@ -126,7 +126,7 @@ struct ResolvedSearchStyle {
                                  "SearchField requires a positive finite scale",
                                  ErrorSubsystem::Editor);
     }
-    if (UsesDynamicValue(desc.kind)) {
+    if (UsesStringValue(desc.kind)) {
         if (desc.value == nullptr || desc.buffer != nullptr || desc.bufferSize != 0) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "SearchField requires owned string storage",
@@ -137,7 +137,7 @@ struct ResolvedSearchStyle {
                                  "SearchField requires a writable buffer",
                                  ErrorSubsystem::Editor);
     }
-    if (static_cast<std::size_t>(desc.font) >= ui_theme::kUiFontRoleCount) {
+    if (static_cast<std::size_t>(desc.font) >= ui_theme::kFontRoleCount) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "SearchField font role is out of range",
                                  ErrorSubsystem::Editor);
@@ -145,7 +145,7 @@ struct ResolvedSearchStyle {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ResolveColor(const dgui::Context& context, ui_theme::UiColorRole role)
+[[nodiscard]] auto ResolveColor(const dgui::Context& context, ui_theme::ColorRole role)
     -> Result<dgui::Color> {
     return context.ResolveColor(role);
 }
@@ -156,13 +156,13 @@ struct ResolvedSearchStyle {
     const SearchRecipe recipe = RecipeFor(desc.kind);
     DUCT_TRY(detail::ValidateIconRole(context, recipe.icon, "SearchField"));
     DUCT_TRY_ASSIGN(auto font, context.ResolveFont(desc.font));
-    DUCT_TRY_ASSIGN(auto inset, ResolveColor(context, ui_theme::UiColorRole::SurfaceInset));
-    DUCT_TRY_ASSIGN(auto search, ResolveColor(context, ui_theme::UiColorRole::SurfaceSearch));
-    DUCT_TRY_ASSIGN(auto border, ResolveColor(context, ui_theme::UiColorRole::Border));
-    DUCT_TRY_ASSIGN(auto text, ResolveColor(context, ui_theme::UiColorRole::TextPrimary));
-    DUCT_TRY_ASSIGN(auto muted, ResolveColor(context, ui_theme::UiColorRole::TextDisabled));
-    DUCT_TRY_ASSIGN(auto accent, ResolveColor(context, ui_theme::UiColorRole::Accent));
-    DUCT_TRY_ASSIGN(auto overlay, ResolveColor(context, ui_theme::UiColorRole::OverlayTransparent));
+    DUCT_TRY_ASSIGN(auto inset, ResolveColor(context, ui_theme::ColorRole::SurfaceInset));
+    DUCT_TRY_ASSIGN(auto search, ResolveColor(context, ui_theme::ColorRole::SurfaceSearch));
+    DUCT_TRY_ASSIGN(auto border, ResolveColor(context, ui_theme::ColorRole::Border));
+    DUCT_TRY_ASSIGN(auto text, ResolveColor(context, ui_theme::ColorRole::TextPrimary));
+    DUCT_TRY_ASSIGN(auto muted, ResolveColor(context, ui_theme::ColorRole::TextDisabled));
+    DUCT_TRY_ASSIGN(auto accent, ResolveColor(context, ui_theme::ColorRole::Accent));
+    DUCT_TRY_ASSIGN(auto overlay, ResolveColor(context, ui_theme::ColorRole::OverlayTransparent));
     return Result<ResolvedSearchStyle>::Ok({
         .font = font,
         .inset = inset,
@@ -286,7 +286,7 @@ auto SearchField(const dgui::Context& context, dgui::Canvas& canvas,
     const std::string_view nativePlaceholder =
         recipe.nativePlaceholder ? desc.placeholder : std::string_view{};
     Result<dgui::TextInputResult> drawn =
-        UsesDynamicValue(desc.kind) ? dgui::TextInput(context, {.id = desc.id,
+        UsesStringValue(desc.kind) ? dgui::TextInput(context, {.id = desc.id,
                                                                 .placeholder = nativePlaceholder,
                                                                 .value = desc.value,
                                                                 .font = desc.font,

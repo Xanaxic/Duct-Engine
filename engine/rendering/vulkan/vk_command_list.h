@@ -174,10 +174,10 @@ ValidateRenderingPipelineCompatibility(VkFormat renderingColorFormat, bool rende
 
 } // namespace detail
 
-// Vulkan implementation of RHICommandList.
+// Vulkan implementation of CommandList.
 // Borrows the current frame's VkCommandBuffer from the device/frame.
 // Does NOT own the command buffer — the frame data owns it.
-class VulkanCommandList final : public RHICommandList {
+class VulkanCommandList final : public CommandList {
   public:
     VulkanCommandList(VulkanDevice& device, VkCommandBuffer commandBuffer);
     ~VulkanCommandList() override = default;
@@ -185,7 +185,7 @@ class VulkanCommandList final : public RHICommandList {
     VulkanCommandList(const VulkanCommandList&) = delete;
     auto operator=(const VulkanCommandList&) -> VulkanCommandList& = delete;
 
-    // ── RHICommandList overrides ─────────────────────────────
+    // ── CommandList overrides ─────────────────────────────
     auto Begin() -> Result<void> override;
     auto End() -> Result<void> override;
     auto BeginRendering(const RenderingInfo& info) -> Result<void> override;

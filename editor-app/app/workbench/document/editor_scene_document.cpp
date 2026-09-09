@@ -74,7 +74,7 @@ auto SceneDocument::BuildDocumentIdForSource(const SceneDocumentSource& source,
 }
 
 auto SceneDocument::Create(SceneDocumentSource source, scene::SceneWorld& world,
-                                 const scene::SceneSerializer& serializer,
+                                 const scene::Serializer& serializer,
                                  editor_framework::CommandStack& commandStack,
                                  std::optional<std::filesystem::path> projectContentRoot,
                                  std::uint64_t transientHandle, bool requiresInitialSave,
@@ -109,7 +109,7 @@ auto SceneDocument::Create(SceneDocumentSource source, scene::SceneWorld& world,
 SceneDocument::SceneDocument(editor_framework::DocumentId id,
                                          SceneDocumentSource source, std::string displayName,
                                          scene::SceneWorld& world,
-                                         const scene::SceneSerializer& serializer,
+                                         const scene::Serializer& serializer,
                                          editor_framework::CommandStack& commandStack,
                                          std::optional<std::filesystem::path> projectContentRoot,
                                          bool requiresInitialSave)

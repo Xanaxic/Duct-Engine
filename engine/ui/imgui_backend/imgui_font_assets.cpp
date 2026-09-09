@@ -27,12 +27,12 @@ namespace {
 
 } // namespace
 
-auto BuildDuctGraphiteFontAssets(io::VFS& vfs, float userScale, float framebufferScale)
-    -> Result<std::vector<UiFontAssetDesc>> {
+auto BuildGraphiteFontAssets(io::VFS& vfs, float userScale, float framebufferScale)
+    -> Result<std::vector<FontAssetDesc>> {
     if (!std::isfinite(userScale) || userScale <= 0.0F || userScale > 8.0F ||
         !std::isfinite(framebufferScale) || framebufferScale <= 0.0F || framebufferScale > 8.0F ||
         userScale * framebufferScale > 8.0F) {
-        return Result<std::vector<UiFontAssetDesc>>::Err(
+        return Result<std::vector<FontAssetDesc>>::Err(
             ErrorCode::InvalidData,
             "Duct Graphite font user, framebuffer, and composite scales must be in (0,8]",
             duct::ErrorSubsystem::Editor);
@@ -40,23 +40,23 @@ auto BuildDuctGraphiteFontAssets(io::VFS& vfs, float userScale, float framebuffe
 
     auto interRegular = ResolveFontAsset(vfs, "/engine/ui/fonts/Inter-Regular.ttf");
     if (interRegular.IsErr()) {
-        return Result<std::vector<UiFontAssetDesc>>::Err(std::move(interRegular).TakeError());
+        return Result<std::vector<FontAssetDesc>>::Err(std::move(interRegular).TakeError());
     }
     auto interMedium = ResolveFontAsset(vfs, "/engine/ui/fonts/Inter-Medium.ttf");
     if (interMedium.IsErr()) {
-        return Result<std::vector<UiFontAssetDesc>>::Err(std::move(interMedium).TakeError());
+        return Result<std::vector<FontAssetDesc>>::Err(std::move(interMedium).TakeError());
     }
     auto interSemiBold = ResolveFontAsset(vfs, "/engine/ui/fonts/Inter-SemiBold.ttf");
     if (interSemiBold.IsErr()) {
-        return Result<std::vector<UiFontAssetDesc>>::Err(std::move(interSemiBold).TakeError());
+        return Result<std::vector<FontAssetDesc>>::Err(std::move(interSemiBold).TakeError());
     }
     auto jetBrainsMono = ResolveFontAsset(vfs, "/engine/ui/fonts/JetBrainsMono-Regular.ttf");
     if (jetBrainsMono.IsErr()) {
-        return Result<std::vector<UiFontAssetDesc>>::Err(std::move(jetBrainsMono).TakeError());
+        return Result<std::vector<FontAssetDesc>>::Err(std::move(jetBrainsMono).TakeError());
     }
 
     const auto source = ui_theme::MakeEditorGraphiteSource();
-    std::vector<UiFontAssetDesc> fonts;
+    std::vector<FontAssetDesc> fonts;
     fonts.reserve(source.fonts.size());
     for (const auto& spec : source.fonts) {
         const std::filesystem::path* path = nullptr;
@@ -69,7 +69,7 @@ auto BuildDuctGraphiteFontAssets(io::VFS& vfs, float userScale, float framebuffe
         } else if (spec.family == "JetBrains Mono" && spec.style == "Regular") {
             path = &jetBrainsMono.Unwrap();
         } else {
-            return Result<std::vector<UiFontAssetDesc>>::Err(
+            return Result<std::vector<FontAssetDesc>>::Err(
                 ErrorCode::InvalidData,
                 "Duct Graphite theme references an unmapped font asset " + spec.family + "/" +
                     spec.style,
@@ -78,14 +78,14 @@ auto BuildDuctGraphiteFontAssets(io::VFS& vfs, float userScale, float framebuffe
 
         const float logicalSize = spec.sizePx * userScale;
         const auto duplicate =
-            std::find_if(fonts.begin(), fonts.end(), [&](const UiFontAssetDesc& existing) {
+            std::find_if(fonts.begin(), fonts.end(), [&](const FontAssetDesc& existing) {
                 return existing.family == spec.family && existing.style == spec.style &&
                        std::abs(existing.sizePx - logicalSize) <= 0.01F;
             });
         if (duplicate != fonts.end()) {
             continue;
         }
-        fonts.push_back(UiFontAssetDesc{
+        fonts.push_back(FontAssetDesc{
             .family = spec.family,
             .style = spec.style,
             .path = *path,
@@ -93,7 +93,7 @@ auto BuildDuctGraphiteFontAssets(io::VFS& vfs, float userScale, float framebuffe
             .rasterizerDensity = framebufferScale,
         });
     }
-    return Result<std::vector<UiFontAssetDesc>>::Ok(std::move(fonts));
+    return Result<std::vector<FontAssetDesc>>::Ok(std::move(fonts));
 }
 
 } // namespace duct::imgui_backend

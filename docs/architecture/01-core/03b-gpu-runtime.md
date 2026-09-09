@@ -20,7 +20,7 @@ standards:
 ## 职责
 
 `duct_gpu_runtime` is the single GPU lifecycle, descriptor, upload/readback ticket, retirement, and
-diagnostic owner above RHI. It borrows `rhi::RHIDevice`; it does not own backend-native allocation
+diagnostic owner above RHI. It borrows `rhi::Device`; it does not own backend-native allocation
 objects, asset GUIDs, `.ductbundle` files, ECS components, materials, or scene entities.
 
 RF-10 product flow is:
@@ -37,7 +37,7 @@ Application / EngineContext
 runtime upload tickets. Forward/postprocess tonemap also routes bind group and sampler ownership
 through the runtime. `duct_gpu_upload` remains a Resource-facing request builder; execution, ticket
 state, visibility proof, descriptor ownership, and retirement are runtime responsibilities.
-Forward startup residency opens one move-only `RenderResidencyUploadTransaction`, threads it through
+Forward startup residency opens one move-only `UploadTransaction`, threads it through
 scene extraction plus mesh/texture/material/environment resolution, and submits it at the explicit
 pre-frame boundary. Records remain `Uploading` until the synchronous batch proof succeeds.
 

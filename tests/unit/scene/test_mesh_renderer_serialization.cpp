@@ -106,7 +106,7 @@ TEST(MeshRendererSerialization, SceneSaveLoadWithMeshRenderer) {
     duct::core::TypeRegistry typeRegistry;
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld(world);
-    duct::scene::SceneSerializer serializer(typeRegistry);
+    duct::scene::Serializer serializer(typeRegistry);
 
     auto e = sceneWorld.CreateEntity().Unwrap();
     auto& t = world.GetComponent<duct::scene::Transform>(e).Unwrap().get();
@@ -151,7 +151,7 @@ TEST(MeshRendererSerialization, SceneSaveLoadMixedEntities) {
     duct::core::TypeRegistry typeRegistry;
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld(world);
-    duct::scene::SceneSerializer serializer(typeRegistry);
+    duct::scene::Serializer serializer(typeRegistry);
 
     // Entity 1: has MeshRenderer
     auto e1 = sceneWorld.CreateEntity().Unwrap();

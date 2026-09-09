@@ -212,7 +212,7 @@ void QueueTransformDirty(duct::ecs::World& world, duct::ecs::EntityHandle entity
 
 // ── Test T4: Null materialRef is a hard renderer error ──────────────
 
-void TestNullMaterialRefReturnsError(duct::rhi::RHIDevice& device,
+void TestNullMaterialRefReturnsError(duct::rhi::Device& device,
                                      duct::gpu_runtime::GpuRuntime& gpuRuntime,
                                      duct::resource::ResourceRegistry& registry,
                                      duct::resource::AssetRegistry& assetRegistry) {
@@ -308,7 +308,7 @@ void TestNullMaterialRefReturnsError(duct::rhi::RHIDevice& device,
 
 // ── Test T5: Registered material + albedo texture reaches material cache ───
 
-void TestAlbedoTextureInMaterialCache(duct::rhi::RHIDevice& device,
+void TestAlbedoTextureInMaterialCache(duct::rhi::Device& device,
                                       duct::gpu_runtime::GpuRuntime& gpuRuntime,
                                       duct::resource::ResourceRegistry& registry,
                                       duct::resource::AssetRegistry& assetRegistry) {
@@ -354,7 +354,7 @@ void TestAlbedoTextureInMaterialCache(duct::rhi::RHIDevice& device,
     EXPECT_TRUE(registerTextureResult.IsOk());
 
     duct::resource::MaterialTextureSlots slots;
-    slots.albedoMap.assetId = textureAssetId;
+    slots.baseColorMap.assetId = textureAssetId;
     duct::resource::MaterialResource material(
         float4{0.25f, 0.5f, 0.75f, 1.0f}, 0.0f, 0.5f, 1.0f, float3{0.0f, 0.0f, 0.0f}, slots,
         duct::resource::MaterialAlphaMode::Opaque, 0.5f, false);
@@ -437,7 +437,7 @@ void TestAlbedoTextureInMaterialCache(duct::rhi::RHIDevice& device,
 
 // ── Test T6: Multiple materials produce distinct draw material data ─────────
 
-void TestMultiMaterialDraw(duct::rhi::RHIDevice& device, duct::gpu_runtime::GpuRuntime& gpuRuntime,
+void TestMultiMaterialDraw(duct::rhi::Device& device, duct::gpu_runtime::GpuRuntime& gpuRuntime,
                            duct::resource::ResourceRegistry& registry,
                            duct::resource::AssetRegistry& assetRegistry) {
     std::printf("[TEST] T6: MultiMaterialDraw\n");
@@ -618,8 +618,8 @@ auto RunTexturedMaterialDrawIntegration() -> duct::tests::rendering::GpuTestOutc
     auto window = std::move(windowResult).Unwrap();
 
     // ── RHI Device ──────────────────────────────────────────────────
-    duct::rhi::RHIConfig rhiConfig;
-    rhiConfig.validationPolicy = duct::rhi::RHIValidationPolicy::Optional;
+    duct::rhi::Config rhiConfig;
+    rhiConfig.validationPolicy = duct::rhi::ValidationPolicy::Optional;
     rhiConfig.maxFramesInFlight = 2;
     auto adapterSelection = duct::tests::rendering::SelectGpuTestAdapter(rhiConfig, window);
     if (adapterSelection.status == duct::tests::rendering::GpuWindowSetupStatus::Skip) {
@@ -633,7 +633,7 @@ auto RunTexturedMaterialDrawIntegration() -> duct::tests::rendering::GpuTestOutc
                                                               ": " + adapterSelection.message);
     }
 
-    auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, *adapterSelection.adapter, window);
+    auto deviceResult = duct::rhi::CreateDevice(rhiConfig, *adapterSelection.adapter, window);
     if (deviceResult.IsErr()) {
         PrintResultError("CreateRHIDevice", deviceResult);
         std::printf("[FAIL] CreateRHIDevice failed after GPU/window preflight.\n");

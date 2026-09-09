@@ -65,13 +65,13 @@ struct Physicalization;
 } // namespace duct::frame_graph
 
 namespace duct::render {
-class RenderFrameLifecycle;
+class FrameLifecycle;
 } // namespace duct::render
 
 namespace duct::render_runtime {
 
-struct RenderRuntimeContext {
-    rhi::RHIDevice* rhiDevice = nullptr;
+struct Context {
+    rhi::Device* rhiDevice = nullptr;
     rhi::PresentationTargetHandle primaryPresentationTarget{};
     gpu_runtime::GpuRuntime* gpuRuntime = nullptr;
     io::VFS* vfs = nullptr;
@@ -84,43 +84,43 @@ struct RenderRuntimeContext {
     jobs::JobSystem* jobSystem = nullptr;
 };
 
-enum class RuntimeViewportOutput : std::uint8_t {
+enum class ViewportOutput : std::uint8_t {
     Swapchain = 0,
     ViewportTexture,
 };
 
-enum class RuntimeCameraSource : std::uint8_t {
+enum class CameraSource : std::uint8_t {
     EcsWorldCamera = 0,
     ExternalSceneCameraView,
 };
 
-enum class RuntimeEnvironmentPolicy : std::uint8_t {
+enum class EnvironmentPolicy : std::uint8_t {
     RequireActiveEnvironment = 0,
     AllowNoEnvironment,
 };
 
-struct RenderRuntimePipelineCreateOptions {
-    RuntimeViewportOutput output = RuntimeViewportOutput::Swapchain;
+struct PipelineCreateOptions {
+    ViewportOutput output = ViewportOutput::Swapchain;
     bool preserveSceneDepth = false;
-    RuntimeEnvironmentPolicy environmentPolicy = RuntimeEnvironmentPolicy::RequireActiveEnvironment;
+    EnvironmentPolicy environmentPolicy = EnvironmentPolicy::RequireActiveEnvironment;
 };
 
-struct RenderRuntimeCreateOptions {
-    RuntimeViewportOutput output = RuntimeViewportOutput::Swapchain;
+struct CreateOptions {
+    ViewportOutput output = ViewportOutput::Swapchain;
     bool preserveSceneDepth = false;
-    RuntimeCameraSource cameraSource = RuntimeCameraSource::EcsWorldCamera;
-    RuntimeEnvironmentPolicy environmentPolicy = RuntimeEnvironmentPolicy::RequireActiveEnvironment;
+    CameraSource cameraSource = CameraSource::EcsWorldCamera;
+    EnvironmentPolicy environmentPolicy = EnvironmentPolicy::RequireActiveEnvironment;
 };
 
-struct RenderRuntimeFrameDiagnostics {
+struct FrameDiagnostics {
     std::size_t allowedNoEnvironmentUseCount = 0;
     std::size_t preparedGeometryCount = 0;
     render::ObjectMaskFrameDiagnostics objectMask{};
 };
 
-class RenderRuntimePipelineControls {
+class PipelineControls {
   public:
-    virtual ~RenderRuntimePipelineControls() = default;
+    virtual ~PipelineControls() = default;
 
     virtual void
     SetFrameResourceContext(std::optional<rhi::FrameResourceContext> context) noexcept = 0;
@@ -129,23 +129,23 @@ class RenderRuntimePipelineControls {
     virtual void InvalidateFrameInputs() noexcept = 0;
 
     [[nodiscard]] virtual auto GetPersistentOutput() const noexcept
-        -> std::optional<render::RenderOutputTexture> = 0;
+        -> std::optional<render::OutputTexture> = 0;
     [[nodiscard]] virtual auto GetPublishedSceneColor() const noexcept
-        -> std::optional<render::RenderColorGraphBinding> = 0;
+        -> std::optional<render::ColorGraphBinding> = 0;
     [[nodiscard]] virtual auto GetPublishedSceneDepth() const noexcept
-        -> std::optional<render::RenderDepthGraphBinding> = 0;
+        -> std::optional<render::DepthGraphBinding> = 0;
     [[nodiscard]] virtual auto GetPublishedDisplayColor() const noexcept
-        -> std::optional<render::RenderColorGraphBinding> = 0;
+        -> std::optional<render::ColorGraphBinding> = 0;
     [[nodiscard]] virtual auto GetFrameDiagnostics() const noexcept
-        -> RenderRuntimeFrameDiagnostics = 0;
+        -> FrameDiagnostics = 0;
 
-    [[nodiscard]] virtual auto SetFrameSettings(RenderPipelineFrameSettings settings)
+    [[nodiscard]] virtual auto SetFrameSettings(PipelineFrameSettings settings)
         -> Result<void> = 0;
-    [[nodiscard]] virtual auto ConfigureOverlayPasses(render::RenderOverlaySetDesc overlaySet)
+    [[nodiscard]] virtual auto ConfigureOverlayPasses(render::OverlaySetDesc overlaySet)
         -> Result<void> = 0;
     [[nodiscard]] virtual auto ClearOverlayPasses() -> Result<void> = 0;
 
-    [[nodiscard]] virtual auto BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle)
+    [[nodiscard]] virtual auto BindFrameLifecycle(render::FrameLifecycle& lifecycle)
         -> Result<void> = 0;
     [[nodiscard]] virtual auto PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
                                                      rhi::FrameResourceContext frameResource,
@@ -159,47 +159,47 @@ class RenderRuntimePipelineControls {
         -> Result<void> = 0;
 };
 
-struct RenderRuntimePipelineCreateRequest {
-    RenderPipelineDeviceServices device;
+struct PipelineCreateRequest {
+    PipelineDeviceServices device;
     const shader::ShaderLibrary& shaderLibrary;
-    RenderRuntimePipelineCreateOptions options;
-    render::RenderPipelineId pipelineId;
-    render::RenderCapabilityReport capabilities;
+    PipelineCreateOptions options;
+    render::PipelineId pipelineId;
+    render::CapabilityReport capabilities;
     const scene_renderer::RenderSceneSource& sceneSource;
 };
 
-struct RenderRuntimePipelineCreation {
-    std::unique_ptr<render::RenderPipelineInstance> instance;
-    std::unique_ptr<RenderRuntimePipelineControls> controls;
+struct PipelineCreation {
+    std::unique_ptr<render::PipelineInstance> instance;
+    std::unique_ptr<PipelineControls> controls;
 };
 
-class RenderRuntimePipelineProvider {
+class PipelineProvider {
   public:
-    virtual ~RenderRuntimePipelineProvider() = default;
+    virtual ~PipelineProvider() = default;
 
-    [[nodiscard]] virtual auto PipelineId() const noexcept -> render::RenderPipelineId = 0;
+    [[nodiscard]] virtual auto PipelineId() const noexcept -> render::PipelineId = 0;
     [[nodiscard]] virtual auto Descriptor() const noexcept
-        -> const render::RenderRegistryDescriptor& = 0;
-    [[nodiscard]] virtual auto Create(const RenderRuntimePipelineCreateRequest& request) const
-        -> Result<RenderRuntimePipelineCreation> = 0;
+        -> const render::RegistryDescriptor& = 0;
+    [[nodiscard]] virtual auto Create(const PipelineCreateRequest& request) const
+        -> Result<PipelineCreation> = 0;
 };
 
-class RenderRuntimePipelineRegistry {
+class PipelineRegistry {
   public:
-    [[nodiscard]] auto Register(std::unique_ptr<RenderRuntimePipelineProvider> provider)
+    [[nodiscard]] auto Register(std::unique_ptr<PipelineProvider> provider)
         -> Result<void>;
 
-    [[nodiscard]] auto Find(const render::RenderPipelineId& pipelineId) const
-        -> Result<std::reference_wrapper<const RenderRuntimePipelineProvider>>;
+    [[nodiscard]] auto Find(const render::PipelineId& pipelineId) const
+        -> Result<std::reference_wrapper<const PipelineProvider>>;
 
-    [[nodiscard]] auto Create(const RenderRuntimePipelineCreateRequest& request) const
-        -> Result<RenderRuntimePipelineCreation>;
+    [[nodiscard]] auto Create(const PipelineCreateRequest& request) const
+        -> Result<PipelineCreation>;
 
     [[nodiscard]] auto Size() const noexcept -> std::size_t { return providers_.size(); }
 
   private:
-    render::RenderRegistry descriptors_;
-    std::unordered_map<std::string, std::unique_ptr<RenderRuntimePipelineProvider>> providers_;
+    render::Registry descriptors_;
+    std::unordered_map<std::string, std::unique_ptr<PipelineProvider>> providers_;
 };
 
 } // namespace duct::render_runtime

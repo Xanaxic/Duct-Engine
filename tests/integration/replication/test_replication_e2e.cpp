@@ -28,10 +28,10 @@ using duct::networking::ConnectionId;
 using duct::networking::LoopbackTransport;
 using duct::networking::NetworkEntityId;
 using duct::replication::AnnounceEntry;
-using duct::replication::ReplicationApplySystem;
-using duct::replication::ReplicationCaptureSystem;
-using duct::replication::ReplicationComponentSet;
-using duct::replication::ReplicationIdMap;
+using duct::replication::ApplySystem;
+using duct::replication::CaptureSystem;
+using duct::replication::ComponentSet;
+using duct::replication::IdMap;
 using duct::scene::ComputeWorldTransforms;
 using duct::scene::LocalToWorld;
 using duct::scene::SceneWorld;
@@ -45,20 +45,20 @@ namespace {
 struct ReplicationE2EFixture {
     TypeRegistry typeRegistry;
     ReflectionRegistry reflection{typeRegistry};
-    ReplicationComponentSet componentSet;
-    duct::replication::ReplicationSchema schema;
+    ComponentSet componentSet;
+    duct::replication::Schema schema;
 
     ReplicationE2EFixture() {
         EXPECT_TRUE(Transform::RegisterReflection(reflection).IsOk());
-        EXPECT_TRUE(componentSet.RegisterReplicatedComponent<Transform>().IsOk());
-        auto schemaResult = duct::replication::BuildReplicationSchema(typeRegistry, componentSet);
+        EXPECT_TRUE(componentSet.RegisterComponent<Transform>().IsOk());
+        auto schemaResult = duct::replication::BuildSchema(typeRegistry, componentSet);
         EXPECT_TRUE(schemaResult.IsOk()) << schemaResult.GetError().Message();
         schema = schemaResult.Unwrap();
     }
 };
 
 auto ApplyAnnounceThroughTransport(LoopbackTransport& transport, SceneWorld& clientScene,
-                                   ReplicationIdMap& clientIds, NetworkEntityId networkId,
+                                   IdMap& clientIds, NetworkEntityId networkId,
                                    SceneEntityId sceneId) -> duct::Result<void> {
     const AnnounceEntry entry{.networkId = networkId, .sceneId = sceneId};
     auto bytes = duct::replication::EncodeAnnounce({&entry, 1});
@@ -112,8 +112,8 @@ TEST(ReplicationE2E, DomainStepsCarryIntegratedTransformSnapshotAfterAnnounce) {
     clientTransform.position = float3{-1.0F, -1.0F, -1.0F};
     clientTransform.scale = float3{2.0F, 3.0F, 4.0F};
 
-    ReplicationIdMap hostIds;
-    ReplicationIdMap clientIds;
+    IdMap hostIds;
+    IdMap clientIds;
     const NetworkEntityId networkId{7};
     ASSERT_TRUE(hostIds.Insert(networkId, hostEntity.Unwrap()).IsOk());
 
@@ -122,9 +122,9 @@ TEST(ReplicationE2E, DomainStepsCarryIntegratedTransformSnapshotAfterAnnounce) {
                     .IsOk());
 
     VelocityIntegrator velocityIntegrator(hostWorld);
-    ReplicationCaptureSystem capture(hostWorld, fixture.schema, fixture.componentSet, hostIds,
+    CaptureSystem capture(hostWorld, fixture.schema, fixture.componentSet, hostIds,
                                      transport);
-    ReplicationApplySystem apply(clientWorld, fixture.schema, fixture.componentSet, clientIds,
+    ApplySystem apply(clientWorld, fixture.schema, fixture.componentSet, clientIds,
                                  transport);
     SimulationDomain hostDomain(hostWorld);
     SimulationDomain clientDomain(clientWorld);
@@ -181,14 +181,14 @@ TEST(ReplicationE2E, SnapshotWithoutAnnounceFailsThroughDomainStep) {
     auto hostEntity = hostScene.CreateEntityWithId(sceneId);
     ASSERT_TRUE(hostEntity.IsOk()) << hostEntity.GetError().Message();
 
-    ReplicationIdMap hostIds;
-    ReplicationIdMap clientIds;
+    IdMap hostIds;
+    IdMap clientIds;
     ASSERT_TRUE(hostIds.Insert(NetworkEntityId{11}, hostEntity.Unwrap()).IsOk());
 
     LoopbackTransport transport;
-    ReplicationCaptureSystem capture(hostWorld, fixture.schema, fixture.componentSet, hostIds,
+    CaptureSystem capture(hostWorld, fixture.schema, fixture.componentSet, hostIds,
                                      transport);
-    ReplicationApplySystem apply(clientWorld, fixture.schema, fixture.componentSet, clientIds,
+    ApplySystem apply(clientWorld, fixture.schema, fixture.componentSet, clientIds,
                                  transport);
     SimulationDomain hostDomain(hostWorld);
     SimulationDomain clientDomain(clientWorld);

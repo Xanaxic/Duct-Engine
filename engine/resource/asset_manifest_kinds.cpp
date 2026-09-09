@@ -14,7 +14,7 @@ namespace {
 
 [[nodiscard]] auto IsTextureKind(ManifestAssetKind kind) noexcept -> bool {
     switch (kind) {
-    case ManifestAssetKind::AlbedoTexture:
+    case ManifestAssetKind::BaseColorTexture:
     case ManifestAssetKind::NormalTexture:
     case ManifestAssetKind::MetallicRoughnessTexture:
     case ManifestAssetKind::EmissiveTexture:
@@ -39,7 +39,7 @@ auto ParseManifestAssetKind(std::string_view kind) -> Result<ManifestAssetKind> 
         return Result<ManifestAssetKind>::Ok(ManifestAssetKind::Material);
     }
     if (kind == "albedo_texture") {
-        return Result<ManifestAssetKind>::Ok(ManifestAssetKind::AlbedoTexture);
+        return Result<ManifestAssetKind>::Ok(ManifestAssetKind::BaseColorTexture);
     }
     if (kind == "normal_texture") {
         return Result<ManifestAssetKind>::Ok(ManifestAssetKind::NormalTexture);
@@ -67,7 +67,7 @@ auto ManifestAssetKindName(ManifestAssetKind kind) noexcept -> std::string_view 
         return "mesh";
     case ManifestAssetKind::Material:
         return "material";
-    case ManifestAssetKind::AlbedoTexture:
+    case ManifestAssetKind::BaseColorTexture:
         return "albedo_texture";
     case ManifestAssetKind::NormalTexture:
         return "normal_texture";
@@ -87,7 +87,7 @@ auto ManifestAssetKindName(ManifestAssetKind kind) noexcept -> std::string_view 
 
 auto ParseManifestDependencyUsage(std::string_view usage) -> Result<ManifestDependencyUsage> {
     if (usage == "albedo") {
-        return Result<ManifestDependencyUsage>::Ok(ManifestDependencyUsage::Albedo);
+        return Result<ManifestDependencyUsage>::Ok(ManifestDependencyUsage::BaseColor);
     }
     if (usage == "normal") {
         return Result<ManifestDependencyUsage>::Ok(ManifestDependencyUsage::Normal);
@@ -105,7 +105,7 @@ auto ParseManifestDependencyUsage(std::string_view usage) -> Result<ManifestDepe
 
 auto ManifestDependencyUsageName(ManifestDependencyUsage usage) noexcept -> std::string_view {
     switch (usage) {
-    case ManifestDependencyUsage::Albedo:
+    case ManifestDependencyUsage::BaseColor:
         return "albedo";
     case ManifestDependencyUsage::Normal:
         return "normal";

@@ -37,7 +37,7 @@ class StartupHandoffStateMachine final {
   public:
     explicit StartupHandoffStateMachine(ApplicationInitialFramePolicy policy) noexcept;
 
-    [[nodiscard]] auto ObserveFrame(const RenderFrameOutcome& completion,
+    [[nodiscard]] auto ObserveFrame(const FrameOutcome& completion,
                                     FramebufferExtent currentFramebuffer,
                                     bool hasPendingFramebufferExtent, bool windowVisible,
                                     std::uint64_t completedEventPumpGeneration)

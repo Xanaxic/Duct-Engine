@@ -19,14 +19,14 @@ struct PanelHeaderDesc {
     dgui::Rect rect{};
     PanelHeaderKind kind = PanelHeaderKind::Inspector;
     std::string_view title{};
-    ui_runtime::UiLayoutScale scale;
+    ui_runtime::LayoutScale scale;
 };
 
 struct PanelHeaderResult {};
 
 struct HeaderDropShadowDesc {
     dgui::Rect headerRect{};
-    ui_runtime::UiLayoutScale scale;
+    ui_runtime::LayoutScale scale;
 };
 
 /// Draws the shared downward-fading edge shadow used below top chrome. This is a visual recipe

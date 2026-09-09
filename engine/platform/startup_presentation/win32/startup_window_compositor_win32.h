@@ -28,21 +28,21 @@ enum class StartupRedrawScope : std::uint8_t {
 // Move-only staging object. A density-tier image is decoded into this object before HWND geometry
 // changes; abandoning the object releases only staged resources and leaves the live compositor
 // untouched.
-class StartupWindowCompositorReconfiguration final {
+class CompositorReconfiguration final {
   public:
-    StartupWindowCompositorReconfiguration(StartupWindowCompositorReconfiguration&&) noexcept;
-    auto operator=(StartupWindowCompositorReconfiguration&&) noexcept
-        -> StartupWindowCompositorReconfiguration&;
-    ~StartupWindowCompositorReconfiguration();
+    CompositorReconfiguration(CompositorReconfiguration&&) noexcept;
+    auto operator=(CompositorReconfiguration&&) noexcept
+        -> CompositorReconfiguration&;
+    ~CompositorReconfiguration();
 
-    StartupWindowCompositorReconfiguration(const StartupWindowCompositorReconfiguration&) = delete;
-    auto operator=(const StartupWindowCompositorReconfiguration&)
-        -> StartupWindowCompositorReconfiguration& = delete;
+    CompositorReconfiguration(const CompositorReconfiguration&) = delete;
+    auto operator=(const CompositorReconfiguration&)
+        -> CompositorReconfiguration& = delete;
 
   private:
     struct Impl;
 
-    explicit StartupWindowCompositorReconfiguration(std::unique_ptr<Impl> impl) noexcept;
+    explicit CompositorReconfiguration(std::unique_ptr<Impl> impl) noexcept;
 
     friend class StartupWindowCompositor;
     std::unique_ptr<Impl> impl_;
@@ -52,8 +52,8 @@ class StartupWindowCompositorReconfiguration final {
 // Direct2D, or HWND drawing objects.
 class StartupWindowCompositor final {
   public:
-    [[nodiscard]] static auto Create(HWND window, const StartupSplashSpec& spec,
-                                     StartupPhysicalLayout layout)
+    [[nodiscard]] static auto Create(HWND window, const SplashSpec& spec,
+                                     PhysicalLayout layout)
         -> Result<std::unique_ptr<StartupWindowCompositor>>;
 
     ~StartupWindowCompositor();
@@ -63,14 +63,14 @@ class StartupWindowCompositor final {
     StartupWindowCompositor(StartupWindowCompositor&&) = delete;
     auto operator=(StartupWindowCompositor&&) -> StartupWindowCompositor& = delete;
 
-    [[nodiscard]] auto Draw(const StartupSplashSnapshot& snapshot,
+    [[nodiscard]] auto Draw(const SplashSnapshot& snapshot,
                             const StartupAnimationFrame& animation, StartupRedrawScope scope)
         -> Result<void>;
-    [[nodiscard]] auto PrepareReconfiguration(StartupPhysicalLayout nextLayout)
-        -> Result<StartupWindowCompositorReconfiguration>;
+    [[nodiscard]] auto PrepareReconfiguration(PhysicalLayout nextLayout)
+        -> Result<CompositorReconfiguration>;
     [[nodiscard]] auto
-    CommitReconfiguration(StartupWindowCompositorReconfiguration&& reconfiguration,
-                          const StartupSplashSnapshot& snapshot,
+    CommitReconfiguration(CompositorReconfiguration&& reconfiguration,
+                          const SplashSnapshot& snapshot,
                           const StartupAnimationFrame& animation) -> Result<void>;
 
     // Target-private deterministic seam for the bounded D2D device-loss retry tests.

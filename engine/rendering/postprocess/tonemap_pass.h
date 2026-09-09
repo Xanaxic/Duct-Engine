@@ -42,8 +42,8 @@ struct TonemapPassResources {
 };
 
 struct TonemapPassDesc {
-    PostProcessImage hdrInput;
-    PostProcessImage ldrOutput;
+    Image hdrInput;
+    Image ldrOutput;
     float exposure = 1.0f;
 };
 
@@ -61,6 +61,6 @@ struct TonemapPassDesc {
     -> Result<void>;
 
 [[nodiscard]] auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resources,
-                                  const TonemapPassDesc& desc) -> Result<PostProcessImage>;
+                                  const TonemapPassDesc& desc) -> Result<Image>;
 
 } // namespace duct::postprocess

@@ -10,7 +10,7 @@
 
 namespace duct::replication {
 
-struct ReplicationIdMapEntry {
+struct IdMapEntry {
     networking::NetworkEntityId networkId;
     ecs::EntityHandle entity;
 };
@@ -19,7 +19,7 @@ struct ReplicationIdMapEntry {
 ///
 /// SceneEntityId is intentionally not stored here; it is used only by announce
 /// packets to reconcile each peer's local EntityHandle.
-class ReplicationIdMap {
+class IdMap {
 public:
     [[nodiscard]] auto Allocate(ecs::EntityHandle entity)
         -> Result<networking::NetworkEntityId>;
@@ -30,7 +30,7 @@ public:
     [[nodiscard]] auto Resolve(ecs::EntityHandle entity) const
         -> Result<networking::NetworkEntityId>;
     [[nodiscard]] auto Contains(networking::NetworkEntityId networkId) const noexcept -> bool;
-    [[nodiscard]] auto Entries() const noexcept -> std::span<const ReplicationIdMapEntry>;
+    [[nodiscard]] auto Entries() const noexcept -> std::span<const IdMapEntry>;
 
     void Clear() noexcept;
 
@@ -42,7 +42,7 @@ private:
     std::unordered_map<ecs::EntityHandle,
                        networking::NetworkEntityId,
                        ecs::EntityHandle::Hash> entityToNetwork_;
-    std::vector<ReplicationIdMapEntry> entries_;
+    std::vector<IdMapEntry> entries_;
 };
 
 } // namespace duct::replication

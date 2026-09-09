@@ -30,8 +30,8 @@ using duct::imgui_backend::ImGuiContextOwner;
 using duct::imgui_backend::ImGuiFontAtlas;
 using duct::imgui_backend::ImGuiFontRegistry;
 using duct::imgui_backend::ImGuiIconAtlas;
-using duct::imgui_backend::UiFontAssetDesc;
-using duct::imgui_backend::UiFontGlyphCoverage;
+using duct::imgui_backend::FontAssetDesc;
+using duct::imgui_backend::FontGlyphCoverage;
 using duct::tests::rendering::MockDevice;
 
 auto RepoRoot() -> std::filesystem::path {
@@ -110,14 +110,14 @@ TEST(ImGuiFontRegistry, MissingFontFileReturnsErr) {
     ASSERT_TRUE(owner.Create().IsOk());
 
     ImGuiFontRegistry registry;
-    const UiFontAssetDesc font{
+    const FontAssetDesc font{
         .family = "Inter",
         .style = "Regular",
         .path = RepoFontPath("missing.ttf"),
         .sizePx = 14.0F,
     };
 
-    auto result = registry.AddFontAssets(owner.Get(), std::span<const UiFontAssetDesc>{&font, 1});
+    auto result = registry.AddFontAssets(owner.Get(), std::span<const FontAssetDesc>{&font, 1});
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::FileNotFound);
@@ -129,15 +129,15 @@ TEST(ImGuiFontRegistry, ExplicitSimplifiedChineseCoverageBakesImeProbeGlyphs) {
     ASSERT_TRUE(owner.Create().IsOk());
 
     ImGuiFontRegistry registry;
-    const UiFontAssetDesc font{
+    const FontAssetDesc font{
         .family = "Duct IME Probe",
         .style = "Regular",
         .path = RepoFontPath("DuctImeProbe-Regular.otf"),
         .sizePx = 14.0F,
-        .glyphCoverage = UiFontGlyphCoverage::SimplifiedChineseCommon,
+        .glyphCoverage = FontGlyphCoverage::SimplifiedChineseCommon,
     };
     ASSERT_TRUE(
-        registry.AddFontAssets(owner.Get(), std::span<const UiFontAssetDesc>{&font, 1}).IsOk());
+        registry.AddFontAssets(owner.Get(), std::span<const FontAssetDesc>{&font, 1}).IsOk());
 
     ImGui::SetCurrentContext(owner.Get());
     ImGuiIO& io = ImGui::GetIO();
@@ -160,14 +160,14 @@ TEST(ImGuiFontRegistry, DuplicateFamilyStyleSizeReturnsErr) {
     ASSERT_TRUE(owner.Create().IsOk());
 
     ImGuiFontRegistry registry;
-    const UiFontAssetDesc fonts[]{
-        UiFontAssetDesc{
+    const FontAssetDesc fonts[]{
+        FontAssetDesc{
             .family = "Inter",
             .style = "Regular",
             .path = RepoFontPath("Inter-Regular.ttf"),
             .sizePx = 14.0F,
         },
-        UiFontAssetDesc{
+        FontAssetDesc{
             .family = "Inter",
             .style = "Regular",
             .path = RepoFontPath("Inter-Regular.ttf"),
@@ -187,31 +187,31 @@ TEST(ImGuiFontRegistry, ResolveUnknownFamilyStyleOrSizeReturnsErr) {
     ASSERT_TRUE(owner.Create().IsOk());
 
     ImGuiFontRegistry registry;
-    const UiFontAssetDesc font{
+    const FontAssetDesc font{
         .family = "Inter",
         .style = "Regular",
         .path = RepoFontPath("Inter-Regular.ttf"),
         .sizePx = 14.0F,
     };
     ASSERT_TRUE(
-        registry.AddFontAssets(owner.Get(), std::span<const UiFontAssetDesc>{&font, 1}).IsOk());
+        registry.AddFontAssets(owner.Get(), std::span<const FontAssetDesc>{&font, 1}).IsOk());
 
     EXPECT_TRUE(registry
-                    .ResolveFont(duct::ui_theme::UiFontSpec{
+                    .ResolveFont(duct::ui_theme::FontSpec{
                         .family = "Missing",
                         .style = "Regular",
                         .sizePx = 14.0F,
                     })
                     .IsErr());
     EXPECT_TRUE(registry
-                    .ResolveFont(duct::ui_theme::UiFontSpec{
+                    .ResolveFont(duct::ui_theme::FontSpec{
                         .family = "Inter",
                         .style = "Missing",
                         .sizePx = 14.0F,
                     })
                     .IsErr());
     EXPECT_TRUE(registry
-                    .ResolveFont(duct::ui_theme::UiFontSpec{
+                    .ResolveFont(duct::ui_theme::FontSpec{
                         .family = "Inter",
                         .style = "Regular",
                         .sizePx = 15.0F,
@@ -225,15 +225,15 @@ TEST(ImGuiFontRegistry, ClearReusesLogicalSlotWithNewGeneration) {
     ASSERT_TRUE(owner.Create().IsOk());
 
     ImGuiFontRegistry registry;
-    const UiFontAssetDesc font{
+    const FontAssetDesc font{
         .family = "Inter",
         .style = "Regular",
         .path = RepoFontPath("Inter-Regular.ttf"),
         .sizePx = 14.0F,
     };
     ASSERT_TRUE(
-        registry.AddFontAssets(owner.Get(), std::span<const UiFontAssetDesc>{&font, 1}).IsOk());
-    auto first = registry.ResolveFont(duct::ui_theme::UiFontSpec{
+        registry.AddFontAssets(owner.Get(), std::span<const FontAssetDesc>{&font, 1}).IsOk());
+    auto first = registry.ResolveFont(duct::ui_theme::FontSpec{
         .family = "Inter",
         .style = "Regular",
         .sizePx = 14.0F,
@@ -243,8 +243,8 @@ TEST(ImGuiFontRegistry, ClearReusesLogicalSlotWithNewGeneration) {
     registry.Clear();
 
     ASSERT_TRUE(
-        registry.AddFontAssets(owner.Get(), std::span<const UiFontAssetDesc>{&font, 1}).IsOk());
-    auto second = registry.ResolveFont(duct::ui_theme::UiFontSpec{
+        registry.AddFontAssets(owner.Get(), std::span<const FontAssetDesc>{&font, 1}).IsOk());
+    auto second = registry.ResolveFont(duct::ui_theme::FontSpec{
         .family = "Inter",
         .style = "Regular",
         .sizePx = 14.0F,
@@ -265,7 +265,7 @@ TEST(ImGuiFontRegistry, RebuiltFramebufferDensityKeepsLogicalTextMeasurable) {
         ImGuiContextOwner owner;
         ASSERT_TRUE(owner.Create().IsOk());
         auto fonts =
-            duct::imgui_backend::BuildDuctGraphiteFontAssets(vfs, 1.0F, framebufferDensity);
+            duct::imgui_backend::BuildGraphiteFontAssets(vfs, 1.0F, framebufferDensity);
         ASSERT_TRUE(fonts.IsOk()) << fonts.GetError().Message();
         ASSERT_TRUE(registry.AddFontAssets(owner.Get(), fonts.Unwrap()).IsOk());
 
@@ -276,13 +276,13 @@ TEST(ImGuiFontRegistry, RebuiltFramebufferDensityKeepsLogicalTextMeasurable) {
         ImGui::GetIO().Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
         ASSERT_NE(pixels, nullptr);
 
-        auto binding = registry.ResolveFont(duct::ui_theme::UiFontSpec{
+        auto binding = registry.ResolveFont(duct::ui_theme::FontSpec{
             .family = "Inter",
             .style = "Regular",
             .sizePx = 11.0F,
         });
         ASSERT_TRUE(binding.IsOk()) << binding.GetError().Message();
-        const std::string key = duct::ui_theme::UiFontHandleKey(binding.Unwrap().handle);
+        const std::string key = duct::ui_theme::FontHandleKey(binding.Unwrap().handle);
         ImFont* nativeFont = nullptr;
         for (ImFont* font : ImGui::GetIO().Fonts->Fonts) {
             if (font != nullptr && key == font->GetDebugName()) {
@@ -305,7 +305,7 @@ TEST(BuildDuctGraphiteFontAssets, SeparatesLogicalSizeFromFramebufferDensity) {
     duct::io::VFS vfs;
     ASSERT_TRUE(vfs.Mount({"/engine", RepoRoot() / "resources/engine", 0}).IsOk());
 
-    auto fonts = duct::imgui_backend::BuildDuctGraphiteFontAssets(vfs, 1.25F, 1.5F);
+    auto fonts = duct::imgui_backend::BuildGraphiteFontAssets(vfs, 1.25F, 1.5F);
 
     ASSERT_TRUE(fonts.IsOk()) << fonts.GetError().Message();
     ASSERT_EQ(fonts.Unwrap().size(), 11u);
@@ -331,7 +331,7 @@ TEST(BuildDuctGraphiteFontAssets, InvalidDpiReturnsErr) {
     duct::io::VFS vfs;
     ASSERT_TRUE(vfs.Mount({"/engine", RepoRoot() / "resources/engine", 0}).IsOk());
 
-    auto fonts = duct::imgui_backend::BuildDuctGraphiteFontAssets(vfs, 0.0F, 1.0F);
+    auto fonts = duct::imgui_backend::BuildGraphiteFontAssets(vfs, 0.0F, 1.0F);
 
     ASSERT_TRUE(fonts.IsErr());
     EXPECT_EQ(fonts.GetError().Code(), duct::ErrorCode::InvalidData);

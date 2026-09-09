@@ -27,7 +27,7 @@ namespace {
 
 using duct::frame_graph::PhysicalizationPlan;
 using duct::frame_graph::ResourceHandle;
-using duct::render::RenderFrameSlot;
+using duct::render::FrameSlot;
 using duct::render_transient_runtime::PhysicalizePolicy;
 using duct::render_transient_runtime::PhysicalizeResult;
 using duct::render_transient_runtime::TransientPlacedResource;
@@ -46,18 +46,18 @@ using duct::tests::rendering::MockDevice;
     };
 }
 
-[[nodiscard]] auto MakeLifecycleBeginDesc() -> duct::render::RenderFrameBeginDesc {
-    duct::render::RenderOutputDesc output;
-    output.outputId = duct::render::RenderOutputId{"main"};
-    output.surfaceId = duct::render::RenderSurfaceId{"surface"};
-    output.kind = duct::render::RenderOutputKind::Swapchain;
+[[nodiscard]] auto MakeLifecycleBeginDesc() -> duct::render::FrameBeginDesc {
+    duct::render::OutputDesc output;
+    output.outputId = duct::render::OutputId{"main"};
+    output.surfaceId = duct::render::SurfaceId{"surface"};
+    output.kind = duct::render::OutputKind::Swapchain;
     output.format = duct::rhi::Format::R8G8B8A8_UNorm;
-    output.extent = duct::render::RenderExtent2D{1280, 720};
-    output.extentPolicy = duct::render::RenderViewportExtentPolicy::SameFrameLayoutResolved;
-    duct::render::RenderOutputSetDesc outputSet;
+    output.extent = duct::render::Extent2D{1280, 720};
+    output.extentPolicy = duct::render::ViewportExtentPolicy::SameFrameLayoutResolved;
+    duct::render::OutputSetDesc outputSet;
     outputSet.outputs.push_back(output);
-    duct::render::RenderFrameBeginDesc beginDesc;
-    beginDesc.kind = duct::render::RenderFrameKind::Scene;
+    duct::render::FrameBeginDesc beginDesc;
+    beginDesc.kind = duct::render::FrameKind::Scene;
     beginDesc.ownerToken = duct::render::OwnerThreadToken{1};
     beginDesc.outputSet = std::move(outputSet);
     return beginDesc;
@@ -227,14 +227,14 @@ struct BuiltGraph {
     };
 }
 
-void MarkLifecycleSlotRetiredForTest(TransientResourcePool& pool, RenderFrameSlot slot) {
-    duct::render::RenderFrameLifecycleDesc lifecycleDesc{
+void MarkLifecycleSlotRetiredForTest(TransientResourcePool& pool, FrameSlot slot) {
+    duct::render::FrameLifecycleDesc lifecycleDesc{
         .framesInFlight = {.maxFramesInFlight = 2, .cpuSubmitLead = 1},
         .backPressurePolicy = duct::render::FrameBackPressurePolicy::RejectWhenUnsafe,
         .ownerThreadPolicy = duct::render::OwnerThreadAccessPolicy::ExplicitRenderThread,
         .ownerToken{1},
     };
-    auto lifecycleCreate = duct::render::RenderFrameLifecycle::Create(lifecycleDesc);
+    auto lifecycleCreate = duct::render::FrameLifecycle::Create(lifecycleDesc);
     ASSERT_TRUE(lifecycleCreate.IsOk()) << lifecycleCreate.GetError().Message();
     auto lifecycle = std::move(lifecycleCreate).Unwrap();
     ASSERT_TRUE(pool.SubscribeTo(lifecycle).IsOk());
@@ -245,13 +245,13 @@ void MarkLifecycleSlotRetiredForTest(TransientResourcePool& pool, RenderFrameSlo
     ASSERT_TRUE(lifecycle.BeginGraphBuild(token.Unwrap()).IsOk());
     ASSERT_TRUE(lifecycle.PrepareSubmission(token.Unwrap()).IsOk());
     ASSERT_TRUE(
-        lifecycle.ConfirmGpuSubmission(duct::render::RenderFrameSerial{slot.value + 1}).IsOk());
+        lifecycle.ConfirmGpuSubmission(duct::render::FrameSerial{slot.value + 1}).IsOk());
     ASSERT_TRUE(
-        lifecycle.MarkGpuFenceRetired(duct::render::RenderFrameSerial{slot.value + 1}).IsOk());
+        lifecycle.MarkGpuFenceRetired(duct::render::FrameSerial{slot.value + 1}).IsOk());
     ASSERT_TRUE(pool.UnsubscribeFrom(lifecycle).IsOk());
 }
 
-void RetirePoolSlot(TransientResourcePool& pool, RenderFrameSlot slot, FakeLedgerSink& sink,
+void RetirePoolSlot(TransientResourcePool& pool, FrameSlot slot, FakeLedgerSink& sink,
                     std::uint64_t progress = 10) {
     ASSERT_TRUE(pool.Submit(slot, sink, CompletedToken(progress, slot.value + 1)).IsOk());
     MarkLifecycleSlotRetiredForTest(pool, slot);
@@ -273,7 +273,7 @@ TEST(TransientResourcePool, LookupOnEmptySlotReturnsNull) {
     TransientPlanKey key;
     key.aliasGroupMembers = {1, 2};
     key.mergedBackingSize = 1024;
-    auto lookup = pool->Lookup(RenderFrameSlot{0}, key);
+    auto lookup = pool->Lookup(FrameSlot{0}, key);
     ASSERT_TRUE(lookup.IsOk());
     EXPECT_EQ(lookup.Unwrap(), nullptr);
 }
@@ -281,7 +281,7 @@ TEST(TransientResourcePool, LookupOnEmptySlotReturnsNull) {
 TEST(TransientResourcePool, LookupRejectsOutOfRangeSlot) {
     auto pool = MakePool(2);
     TransientPlanKey key;
-    auto lookup = pool->Lookup(RenderFrameSlot{5}, key);
+    auto lookup = pool->Lookup(FrameSlot{5}, key);
     ASSERT_TRUE(lookup.IsErr());
     EXPECT_EQ(lookup.GetError().Code(), duct::ErrorCode::InvalidData);
 }
@@ -295,13 +295,13 @@ TEST(TransientResourcePool, RetirementNotificationDoesNotRecycleNeverSubmittedAc
     PhysicalizePolicy policy;
 
     auto first = Physicalize(built.compilePlan, built.physPlan, *pool, *device, sink,
-                             RenderFrameSlot{0}, CompletedToken(), policy);
+                             FrameSlot{0}, CompletedToken(), policy);
     ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
 
-    MarkLifecycleSlotRetiredForTest(*pool, RenderFrameSlot{0});
+    MarkLifecycleSlotRetiredForTest(*pool, FrameSlot{0});
 
     auto retry = Physicalize(built.compilePlan, built.physPlan, *pool, *device, sink,
-                             RenderFrameSlot{0}, CompletedToken(), policy);
+                             FrameSlot{0}, CompletedToken(), policy);
     ASSERT_TRUE(retry.IsErr());
     EXPECT_NE(std::string(retry.GetError().Message()).find("poisoned"), std::string::npos);
 
@@ -317,19 +317,19 @@ TEST(TransientResourcePool, RetirementNotificationDoesNotRecycleNeverSubmittedAc
     PhysicalizePolicy policy;
 
     auto first = Physicalize(built.compilePlan, built.physPlan, *pool, *device, sink,
-                             RenderFrameSlot{0}, CompletedToken(), policy);
+                             FrameSlot{0}, CompletedToken(), policy);
     ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
-    RetirePoolSlot(*pool, RenderFrameSlot{0}, sink);
+    RetirePoolSlot(*pool, FrameSlot{0}, sink);
 
     auto reused = Physicalize(built.compilePlan, built.physPlan, *pool, *device, sink,
-                              RenderFrameSlot{0}, CompletedToken(), policy);
+                              FrameSlot{0}, CompletedToken(), policy);
     ASSERT_TRUE(reused.IsOk()) << reused.GetError().Message();
     ASSERT_TRUE(reused.Unwrap().reusedAllFromPool);
 
-    MarkLifecycleSlotRetiredForTest(*pool, RenderFrameSlot{0});
+    MarkLifecycleSlotRetiredForTest(*pool, FrameSlot{0});
 
     auto retry = Physicalize(built.compilePlan, built.physPlan, *pool, *device, sink,
-                             RenderFrameSlot{0}, CompletedToken(), policy);
+                             FrameSlot{0}, CompletedToken(), policy);
     ASSERT_TRUE(retry.IsErr());
     EXPECT_NE(std::string(retry.GetError().Message()).find("poisoned"), std::string::npos);
 
@@ -349,7 +349,7 @@ TEST(Physicalize, FirstFrameAllocatesFreshBackingBlockAndPlacedResources) {
 
     PhysicalizePolicy policy;
     auto result = Physicalize(built.compilePlan, built.physPlan, *pool, *device, sink,
-                              RenderFrameSlot{0}, CompletedToken(), policy);
+                              FrameSlot{0}, CompletedToken(), policy);
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     auto phys = std::move(result).Unwrap();
     EXPECT_EQ(phys.newlyAllocatedBackingBlocks, 1u);
@@ -373,13 +373,13 @@ TEST(Physicalize, RejectsInvalidRollbackTokenBeforeTrackingTransientResources) {
     auto built = BuildSingleTransientTexturePhysPlan(*device, 64, 64);
     PhysicalizePolicy policy;
     auto result = Physicalize(built.compilePlan, built.physPlan, *pool, *device, sink,
-                              RenderFrameSlot{0}, duct::rhi::GpuRetirementToken{}, policy);
+                              FrameSlot{0}, duct::rhi::GpuRetirementToken{}, policy);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
     EXPECT_EQ(sink.TrackCount(), 0U);
 
-    auto state = pool->SlotState(RenderFrameSlot{0});
+    auto state = pool->SlotState(FrameSlot{0});
     ASSERT_TRUE(state.IsOk());
     auto [inUse, everAllocated] = state.Unwrap();
     EXPECT_FALSE(inUse);
@@ -395,10 +395,10 @@ TEST(TransientResourcePool, AbortSlotResourcesPropagatesLedgerReleaseFailure) {
     auto built = BuildSingleTransientTexturePhysPlan(*device, 64, 64);
     PhysicalizePolicy policy;
     auto result = Physicalize(built.compilePlan, built.physPlan, *pool, *device, sink,
-                              RenderFrameSlot{0}, CompletedToken(), policy);
+                              FrameSlot{0}, CompletedToken(), policy);
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
 
-    auto abort = pool->AbortSlotResources(RenderFrameSlot{0}, *device, sink,
+    auto abort = pool->AbortSlotResources(FrameSlot{0}, *device, sink,
                                           duct::rhi::GpuRetirementToken{});
     ASSERT_TRUE(abort.IsErr());
     EXPECT_EQ(abort.GetError().Code(), duct::ErrorCode::InvalidData);
@@ -419,7 +419,7 @@ TEST(Physicalize, SecondFrameReusesSlotZeroNewAllocations) {
 
     PhysicalizePolicy policy;
     auto first = Physicalize(built.compilePlan, built.physPlan, *pool, *device, sink,
-                             RenderFrameSlot{0}, CompletedToken(), policy);
+                             FrameSlot{0}, CompletedToken(), policy);
     ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
     auto firstPhysicalization = std::move(first).Unwrap();
     ASSERT_TRUE(firstPhysicalization.physicalization.initialStates.contains(built.transient));
@@ -428,22 +428,22 @@ TEST(Physicalize, SecondFrameReusesSlotZeroNewAllocations) {
 
     // Mark slot retired before second physicalize — the lifecycle would normally do this via
     // OnFrameSlotRetired. Directly simulate retirement on the pool.
-    auto stateResult = pool->SlotState(RenderFrameSlot{0});
+    auto stateResult = pool->SlotState(FrameSlot{0});
     ASSERT_TRUE(stateResult.IsOk());
     auto [inUse, everAllocated] = stateResult.Unwrap();
     ASSERT_TRUE(inUse);
     ASSERT_TRUE(everAllocated);
-    ASSERT_TRUE(pool->Submit(RenderFrameSlot{0}, sink, CompletedToken()).IsOk());
+    ASSERT_TRUE(pool->Submit(FrameSlot{0}, sink, CompletedToken()).IsOk());
 
     // Manually simulate retirement. We expose this by going through the lifecycle subscription
     // path: register the pool to a lifecycle, then MarkGpuFenceRetired the slot.
-    duct::render::RenderFrameLifecycleDesc lifecycleDesc{
+    duct::render::FrameLifecycleDesc lifecycleDesc{
         .framesInFlight = {.maxFramesInFlight = 2, .cpuSubmitLead = 1},
         .backPressurePolicy = duct::render::FrameBackPressurePolicy::RejectWhenUnsafe,
         .ownerThreadPolicy = duct::render::OwnerThreadAccessPolicy::ExplicitRenderThread,
         .ownerToken{1},
     };
-    auto lifecycleCreate = duct::render::RenderFrameLifecycle::Create(lifecycleDesc);
+    auto lifecycleCreate = duct::render::FrameLifecycle::Create(lifecycleDesc);
     ASSERT_TRUE(lifecycleCreate.IsOk()) << lifecycleCreate.GetError().Message();
     auto lifecycle = std::move(lifecycleCreate).Unwrap();
     ASSERT_TRUE(pool->SubscribeTo(lifecycle).IsOk());
@@ -455,18 +455,18 @@ TEST(Physicalize, SecondFrameReusesSlotZeroNewAllocations) {
     ASSERT_TRUE(lifecycle.AcquireOutputs(token.Unwrap()).IsOk());
     ASSERT_TRUE(lifecycle.BeginGraphBuild(token.Unwrap()).IsOk());
     ASSERT_TRUE(lifecycle.PrepareSubmission(token.Unwrap()).IsOk());
-    ASSERT_TRUE(lifecycle.ConfirmGpuSubmission(duct::render::RenderFrameSerial{1}).IsOk());
-    ASSERT_TRUE(lifecycle.MarkGpuFenceRetired(duct::render::RenderFrameSerial{1}).IsOk());
+    ASSERT_TRUE(lifecycle.ConfirmGpuSubmission(duct::render::FrameSerial{1}).IsOk());
+    ASSERT_TRUE(lifecycle.MarkGpuFenceRetired(duct::render::FrameSerial{1}).IsOk());
 
     // Slot 0 should now be retired.
-    auto stateAfter = pool->SlotState(RenderFrameSlot{0});
+    auto stateAfter = pool->SlotState(FrameSlot{0});
     ASSERT_TRUE(stateAfter.IsOk());
     auto [inUseAfter, _] = stateAfter.Unwrap();
     EXPECT_FALSE(inUseAfter);
 
     // Second physicalize with the SAME plan should retire-zero new allocations.
     auto second = Physicalize(built.compilePlan, built.physPlan, *pool, *device, sink,
-                              RenderFrameSlot{0}, CompletedToken(), policy);
+                              FrameSlot{0}, CompletedToken(), policy);
     ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
     auto phys2 = std::move(second).Unwrap();
     EXPECT_EQ(phys2.newlyAllocatedBackingBlocks, 0u);
@@ -491,48 +491,48 @@ TEST(TransientResourcePool, CancelingNewerPreparedSlotDoesNotRetireOlderGpuSlot)
     auto built = BuildSingleTransientTexturePhysPlan(*device, 64, 64);
     PhysicalizePolicy policy;
 
-    duct::render::RenderFrameLifecycleDesc lifecycleDesc{
+    duct::render::FrameLifecycleDesc lifecycleDesc{
         .framesInFlight = {.maxFramesInFlight = 2, .cpuSubmitLead = 2},
         .backPressurePolicy = duct::render::FrameBackPressurePolicy::RejectWhenUnsafe,
         .ownerThreadPolicy = duct::render::OwnerThreadAccessPolicy::ExplicitRenderThread,
         .ownerToken{1},
     };
-    auto lifecycleResult = duct::render::RenderFrameLifecycle::Create(lifecycleDesc);
+    auto lifecycleResult = duct::render::FrameLifecycle::Create(lifecycleDesc);
     ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetError().Message();
     auto lifecycle = std::move(lifecycleResult).Unwrap();
     ASSERT_TRUE(pool->SubscribeTo(lifecycle).IsOk());
 
     auto firstPhysical = Physicalize(built.compilePlan, built.physPlan, *pool, *device, sink,
-                                     RenderFrameSlot{0}, CompletedToken(), policy);
+                                     FrameSlot{0}, CompletedToken(), policy);
     ASSERT_TRUE(firstPhysical.IsOk()) << firstPhysical.GetError().Message();
-    ASSERT_TRUE(pool->Submit(RenderFrameSlot{0}, sink, CompletedToken()).IsOk());
+    ASSERT_TRUE(pool->Submit(FrameSlot{0}, sink, CompletedToken()).IsOk());
     auto first = lifecycle.BeginFrame(MakeLifecycleBeginDesc());
     ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
     ASSERT_TRUE(lifecycle.AcquireOutputs(first.Unwrap()).IsOk());
     ASSERT_TRUE(lifecycle.BeginGraphBuild(first.Unwrap()).IsOk());
     ASSERT_TRUE(lifecycle.PrepareSubmission(first.Unwrap()).IsOk());
-    ASSERT_TRUE(lifecycle.ConfirmGpuSubmission(duct::render::RenderFrameSerial{1}).IsOk());
-    ASSERT_TRUE(lifecycle.RetireFrame(duct::render::RenderFrameSerial{1}).IsOk());
+    ASSERT_TRUE(lifecycle.ConfirmGpuSubmission(duct::render::FrameSerial{1}).IsOk());
+    ASSERT_TRUE(lifecycle.RetireFrame(duct::render::FrameSerial{1}).IsOk());
 
     auto secondPhysical = Physicalize(built.compilePlan, built.physPlan, *pool, *device, sink,
-                                      RenderFrameSlot{1}, CompletedToken(), policy);
+                                      FrameSlot{1}, CompletedToken(), policy);
     ASSERT_TRUE(secondPhysical.IsOk()) << secondPhysical.GetError().Message();
-    ASSERT_TRUE(pool->Submit(RenderFrameSlot{1}, sink, CompletedToken()).IsOk());
+    ASSERT_TRUE(pool->Submit(FrameSlot{1}, sink, CompletedToken()).IsOk());
     auto second = lifecycle.BeginFrame(MakeLifecycleBeginDesc());
     ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
     ASSERT_TRUE(lifecycle.AcquireOutputs(second.Unwrap()).IsOk());
     ASSERT_TRUE(lifecycle.BeginGraphBuild(second.Unwrap()).IsOk());
     ASSERT_TRUE(lifecycle.PrepareSubmission(second.Unwrap()).IsOk());
-    ASSERT_TRUE(lifecycle.RetireFrame(duct::render::RenderFrameSerial{2}).IsOk());
+    ASSERT_TRUE(lifecycle.RetireFrame(duct::render::FrameSerial{2}).IsOk());
 
-    ASSERT_TRUE(lifecycle.CancelUnsubmittedFrame(duct::render::RenderFrameSerial{2}).IsOk());
+    ASSERT_TRUE(lifecycle.CancelUnsubmittedFrame(duct::render::FrameSerial{2}).IsOk());
     EXPECT_EQ(lifecycle.LastRetiredSerial().value, 0U);
-    EXPECT_TRUE(pool->SlotState(RenderFrameSlot{0}).Unwrap().first);
-    EXPECT_FALSE(pool->SlotState(RenderFrameSlot{1}).Unwrap().first);
+    EXPECT_TRUE(pool->SlotState(FrameSlot{0}).Unwrap().first);
+    EXPECT_FALSE(pool->SlotState(FrameSlot{1}).Unwrap().first);
 
-    ASSERT_TRUE(lifecycle.MarkGpuFenceRetired(duct::render::RenderFrameSerial{1}).IsOk());
+    ASSERT_TRUE(lifecycle.MarkGpuFenceRetired(duct::render::FrameSerial{1}).IsOk());
     EXPECT_EQ(lifecycle.LastRetiredSerial().value, 1U);
-    EXPECT_FALSE(pool->SlotState(RenderFrameSlot{0}).Unwrap().first);
+    EXPECT_FALSE(pool->SlotState(FrameSlot{0}).Unwrap().first);
 
     ASSERT_TRUE(pool->UnsubscribeFrom(lifecycle).IsOk());
     pool->Destroy(*device, sink, CompletedToken());
@@ -603,14 +603,14 @@ TEST(Physicalization, PoolHitStillEmitsAliasingBarrier) {
     };
 
     auto firstPhysicalize = Physicalize(compilePlan, physPlan, *pool, device, sink,
-                                        RenderFrameSlot{0}, CompletedToken(), policy);
+                                        FrameSlot{0}, CompletedToken(), policy);
     ASSERT_TRUE(firstPhysicalize.IsOk()) << firstPhysicalize.GetError().Message();
     ASSERT_FALSE(firstPhysicalize.Unwrap().physicalization.aliasBarriers.empty());
 
-    RetirePoolSlot(*pool, RenderFrameSlot{0}, sink);
+    RetirePoolSlot(*pool, FrameSlot{0}, sink);
 
     auto secondPhysicalize = Physicalize(compilePlan, physPlan, *pool, device, sink,
-                                         RenderFrameSlot{0}, CompletedToken(), policy);
+                                         FrameSlot{0}, CompletedToken(), policy);
     ASSERT_TRUE(secondPhysicalize.IsOk()) << secondPhysicalize.GetError().Message();
     auto secondResult = std::move(secondPhysicalize).Unwrap();
     ASSERT_TRUE(secondResult.reusedAllFromPool);
@@ -632,13 +632,13 @@ TEST(Physicalization, SameFootprintDifferentTextureFormatDoesNotReusePoolEntry) 
         BuildSingleTransientTexturePhysPlan(*device, 64, 64, duct::rhi::Format::R8G8B8A8_UNorm);
     PhysicalizePolicy policy;
     auto first = Physicalize(srgb.compilePlan, srgb.physPlan, *pool, *device, sink,
-                             RenderFrameSlot{0}, CompletedToken(), policy);
+                             FrameSlot{0}, CompletedToken(), policy);
     ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
 
-    RetirePoolSlot(*pool, RenderFrameSlot{0}, sink);
+    RetirePoolSlot(*pool, FrameSlot{0}, sink);
 
     auto second = Physicalize(rgba.compilePlan, rgba.physPlan, *pool, *device, sink,
-                              RenderFrameSlot{0}, CompletedToken(), policy);
+                              FrameSlot{0}, CompletedToken(), policy);
     if (second.IsOk()) {
         auto secondResult = std::move(second).Unwrap();
         EXPECT_FALSE(secondResult.reusedAllFromPool)
@@ -671,7 +671,7 @@ TEST(Physicalization, OptimizedClearValueFlowsIntoPlacedTextureDesc) {
     auto pool = MakePool(2);
     FakeLedgerSink sink;
     auto physicalized = Physicalize(built.compilePlan, built.physPlan, *pool, device, sink,
-                                    RenderFrameSlot{0}, CompletedToken(), PhysicalizePolicy{});
+                                    FrameSlot{0}, CompletedToken(), PhysicalizePolicy{});
     ASSERT_TRUE(physicalized.IsOk()) << physicalized.GetError().Message();
 
     const auto& placedDescs = device.GetPlacedTextureDescs();
@@ -699,12 +699,12 @@ TEST(Physicalization, SameTextureWithDifferentOptimizedClearDoesNotReusePoolEntr
         duct::rhi::TextureOptimizedClearValue{.color = {0.0F, 0.0F, 1.0F, 1.0F}});
 
     auto first = Physicalize(black.compilePlan, black.physPlan, *pool, device, sink,
-                             RenderFrameSlot{0}, CompletedToken(), PhysicalizePolicy{});
+                             FrameSlot{0}, CompletedToken(), PhysicalizePolicy{});
     ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
-    RetirePoolSlot(*pool, RenderFrameSlot{0}, sink);
+    RetirePoolSlot(*pool, FrameSlot{0}, sink);
 
     auto second = Physicalize(blue.compilePlan, blue.physPlan, *pool, device, sink,
-                              RenderFrameSlot{0}, CompletedToken(), PhysicalizePolicy{});
+                              FrameSlot{0}, CompletedToken(), PhysicalizePolicy{});
     ASSERT_TRUE(second.IsErr())
         << "Creation-time optimized clear metadata must be part of the transient pool reuse key";
     EXPECT_NE(std::string(second.GetError().Message()).find("incompatible"), std::string::npos);
@@ -722,13 +722,13 @@ TEST(Physicalization, SameFootprintDifferentBufferUsageDoesNotReusePoolEntry) {
     auto vertex = BuildSingleTransientBufferPhysPlan(*device, duct::rhi::BufferUsage::Vertex);
     PhysicalizePolicy policy;
     auto first = Physicalize(storage.compilePlan, storage.physPlan, *pool, *device, sink,
-                             RenderFrameSlot{0}, CompletedToken(), policy);
+                             FrameSlot{0}, CompletedToken(), policy);
     ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
 
-    RetirePoolSlot(*pool, RenderFrameSlot{0}, sink);
+    RetirePoolSlot(*pool, FrameSlot{0}, sink);
 
     auto second = Physicalize(vertex.compilePlan, vertex.physPlan, *pool, *device, sink,
-                              RenderFrameSlot{0}, CompletedToken(), policy);
+                              FrameSlot{0}, CompletedToken(), policy);
     if (second.IsOk()) {
         auto secondResult = std::move(second).Unwrap();
         EXPECT_FALSE(secondResult.reusedAllFromPool)
@@ -804,7 +804,7 @@ TEST(Physicalization, GroupMembersKeepExactPlacedRequirements) {
         .enablePhysicalAliasing = true,
         .debugNamePrefix = "exact_requirements",
     };
-    auto result = Physicalize(compilePlan, physPlan, *pool, device, sink, RenderFrameSlot{0},
+    auto result = Physicalize(compilePlan, physPlan, *pool, device, sink, FrameSlot{0},
                               CompletedToken(), policy);
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
 
@@ -829,18 +829,18 @@ TEST(Physicalize, ResizeForcesReallocation) {
 
     PhysicalizePolicy policy;
     auto first = Physicalize(built1.compilePlan, built1.physPlan, *pool, *device, sink,
-                             RenderFrameSlot{0}, CompletedToken(), policy);
+                             FrameSlot{0}, CompletedToken(), policy);
     ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
     (void)std::move(first).Unwrap();
 
     // Manually retire slot 0.
-    duct::render::RenderFrameLifecycleDesc lifecycleDesc{
+    duct::render::FrameLifecycleDesc lifecycleDesc{
         .framesInFlight = {.maxFramesInFlight = 2, .cpuSubmitLead = 1},
         .backPressurePolicy = duct::render::FrameBackPressurePolicy::RejectWhenUnsafe,
         .ownerThreadPolicy = duct::render::OwnerThreadAccessPolicy::ExplicitRenderThread,
         .ownerToken{1},
     };
-    auto lifecycleCreate = duct::render::RenderFrameLifecycle::Create(lifecycleDesc);
+    auto lifecycleCreate = duct::render::FrameLifecycle::Create(lifecycleDesc);
     ASSERT_TRUE(lifecycleCreate.IsOk());
     auto lifecycle = std::move(lifecycleCreate).Unwrap();
     ASSERT_TRUE(pool->SubscribeTo(lifecycle).IsOk());
@@ -849,24 +849,24 @@ TEST(Physicalize, ResizeForcesReallocation) {
     ASSERT_TRUE(lifecycle.AcquireOutputs(token.Unwrap()).IsOk());
     ASSERT_TRUE(lifecycle.BeginGraphBuild(token.Unwrap()).IsOk());
     ASSERT_TRUE(lifecycle.PrepareSubmission(token.Unwrap()).IsOk());
-    ASSERT_TRUE(lifecycle.ConfirmGpuSubmission(duct::render::RenderFrameSerial{1}).IsOk());
-    ASSERT_TRUE(pool->Submit(RenderFrameSlot{0}, sink, CompletedToken()).IsOk());
-    ASSERT_TRUE(lifecycle.MarkGpuFenceRetired(duct::render::RenderFrameSerial{1}).IsOk());
+    ASSERT_TRUE(lifecycle.ConfirmGpuSubmission(duct::render::FrameSerial{1}).IsOk());
+    ASSERT_TRUE(pool->Submit(FrameSlot{0}, sink, CompletedToken()).IsOk());
+    ASSERT_TRUE(lifecycle.MarkGpuFenceRetired(duct::render::FrameSerial{1}).IsOk());
 
     // A second physicalize with a LARGER texture (256x256) should fail at Store because the
     // cached key is incompatible — the caller must ReleaseSlotResources first. This is the
     // documented pool contract: a topology/size change requires explicit eviction.
     auto built2 = BuildSingleTransientTexturePhysPlan(*device, 256, 256);
     auto second = Physicalize(built2.compilePlan, built2.physPlan, *pool, *device, sink,
-                              RenderFrameSlot{0}, CompletedToken(), policy);
+                              FrameSlot{0}, CompletedToken(), policy);
     ASSERT_TRUE(second.IsErr());
     EXPECT_EQ(second.GetError().Code(), duct::ErrorCode::InvalidData);
 
     // After ReleaseSlotResources the second physicalize succeeds with a new backing block.
     ASSERT_TRUE(
-        pool->ReleaseSlotResources(RenderFrameSlot{0}, *device, sink, CompletedToken()).IsOk());
+        pool->ReleaseSlotResources(FrameSlot{0}, *device, sink, CompletedToken()).IsOk());
     auto third = Physicalize(built2.compilePlan, built2.physPlan, *pool, *device, sink,
-                             RenderFrameSlot{0}, CompletedToken(), policy);
+                             FrameSlot{0}, CompletedToken(), policy);
     ASSERT_TRUE(third.IsOk()) << third.GetError().Message();
     auto phys3 = std::move(third).Unwrap();
     EXPECT_EQ(phys3.newlyAllocatedBackingBlocks, 1u);
@@ -887,16 +887,16 @@ TEST(Physicalize, DynamicGraphPolicyDefersRetiredSlotReleaseUntilSafeBoundary) {
 
     auto initial = BuildSingleTransientTexturePhysPlan(*device, 64, 64);
     auto first = Physicalize(initial.compilePlan, initial.physPlan, *pool, *device, sink,
-                             RenderFrameSlot{0}, CompletedToken(), PhysicalizePolicy{});
+                             FrameSlot{0}, CompletedToken(), PhysicalizePolicy{});
     ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
 
-    duct::render::RenderFrameLifecycleDesc lifecycleDesc{
+    duct::render::FrameLifecycleDesc lifecycleDesc{
         .framesInFlight = {.maxFramesInFlight = 2, .cpuSubmitLead = 1},
         .backPressurePolicy = duct::render::FrameBackPressurePolicy::RejectWhenUnsafe,
         .ownerThreadPolicy = duct::render::OwnerThreadAccessPolicy::ExplicitRenderThread,
         .ownerToken{1},
     };
-    auto lifecycleCreate = duct::render::RenderFrameLifecycle::Create(lifecycleDesc);
+    auto lifecycleCreate = duct::render::FrameLifecycle::Create(lifecycleDesc);
     ASSERT_TRUE(lifecycleCreate.IsOk());
     auto lifecycle = std::move(lifecycleCreate).Unwrap();
     ASSERT_TRUE(pool->SubscribeTo(lifecycle).IsOk());
@@ -905,13 +905,13 @@ TEST(Physicalize, DynamicGraphPolicyDefersRetiredSlotReleaseUntilSafeBoundary) {
     ASSERT_TRUE(lifecycle.AcquireOutputs(token.Unwrap()).IsOk());
     ASSERT_TRUE(lifecycle.BeginGraphBuild(token.Unwrap()).IsOk());
     ASSERT_TRUE(lifecycle.PrepareSubmission(token.Unwrap()).IsOk());
-    ASSERT_TRUE(lifecycle.ConfirmGpuSubmission(duct::render::RenderFrameSerial{1}).IsOk());
-    ASSERT_TRUE(pool->Submit(RenderFrameSlot{0}, sink, CompletedToken()).IsOk());
-    ASSERT_TRUE(lifecycle.MarkGpuFenceRetired(duct::render::RenderFrameSerial{1}).IsOk());
+    ASSERT_TRUE(lifecycle.ConfirmGpuSubmission(duct::render::FrameSerial{1}).IsOk());
+    ASSERT_TRUE(pool->Submit(FrameSlot{0}, sink, CompletedToken()).IsOk());
+    ASSERT_TRUE(lifecycle.MarkGpuFenceRetired(duct::render::FrameSerial{1}).IsOk());
 
     auto resized = BuildSingleTransientTexturePhysPlan(*device, 256, 256);
     auto second = Physicalize(
-        resized.compilePlan, resized.physPlan, *pool, *device, sink, RenderFrameSlot{0},
+        resized.compilePlan, resized.physPlan, *pool, *device, sink, FrameSlot{0},
         CompletedToken(),
         PhysicalizePolicy{.replaceIncompatibleCachedSlot = true, .deferRhiResourceRelease = true});
     ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
@@ -925,7 +925,7 @@ TEST(Physicalize, DynamicGraphPolicyDefersRetiredSlotReleaseUntilSafeBoundary) {
     EXPECT_EQ(device->CaptureResourceLeakReport().backingResources.size(), 1U);
 
     ASSERT_TRUE(
-        pool->AbortSlotResources(RenderFrameSlot{0}, *device, sink, CompletedToken()).IsOk());
+        pool->AbortSlotResources(FrameSlot{0}, *device, sink, CompletedToken()).IsOk());
     EXPECT_TRUE(device->CaptureResourceLeakReport().backingResources.empty());
     ASSERT_TRUE(pool->UnsubscribeFrom(lifecycle).IsOk());
     pool->Destroy(*device, sink, CompletedToken());
@@ -945,12 +945,12 @@ TEST(Physicalize, FailedCreatePlacedTextureRollsBackWithoutLeak) {
 
     PhysicalizePolicy policy;
     auto result = Physicalize(built.compilePlan, built.physPlan, *pool, *device, sink,
-                              RenderFrameSlot{0}, CompletedToken(), policy);
+                              FrameSlot{0}, CompletedToken(), policy);
     ASSERT_TRUE(result.IsErr());
 
     // A backing block was allocated and then rolled back. The pool slot must not be everAllocated
     // — the Store never happened, and rollback destroyed the orphan backing block + ledger state.
-    auto state = pool->SlotState(RenderFrameSlot{0});
+    auto state = pool->SlotState(FrameSlot{0});
     ASSERT_TRUE(state.IsOk());
     auto [inUse, everAllocated] = state.Unwrap();
     EXPECT_FALSE(inUse);
@@ -1044,17 +1044,17 @@ TEST(TransientResourcePool, ReusedGroupFailureDoesNotDestroyCachedResources) {
         .debugNamePrefix = "reused_failure",
     };
 
-    auto first = Physicalize(compilePlan, cachedOnly, *pool, device, sink, RenderFrameSlot{0},
+    auto first = Physicalize(compilePlan, cachedOnly, *pool, device, sink, FrameSlot{0},
                              CompletedToken(), policy);
     ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
     auto firstResult = std::move(first).Unwrap();
     const auto cachedHandle = firstResult.physicalization.textureHandles.at(cached);
     ASSERT_TRUE(cachedHandle.IsValid());
 
-    RetirePoolSlot(*pool, RenderFrameSlot{0}, sink);
+    RetirePoolSlot(*pool, FrameSlot{0}, sink);
 
     device.SetFailCreatePlacedTextureOnCall(2);
-    auto second = Physicalize(compilePlan, fullPlan, *pool, device, sink, RenderFrameSlot{0},
+    auto second = Physicalize(compilePlan, fullPlan, *pool, device, sink, FrameSlot{0},
                               CompletedToken(), policy);
     ASSERT_TRUE(second.IsErr());
     EXPECT_FALSE(device.GetTextureDestroyed(cachedHandle.index))
@@ -1073,20 +1073,20 @@ TEST(TransientResourcePool, ReusedLedgerHandlesAreReleasedOnSubmitRetire) {
     PhysicalizePolicy policy;
 
     auto first = Physicalize(built.compilePlan, built.physPlan, *pool, *device, sink,
-                             RenderFrameSlot{0}, CompletedToken(), policy);
+                             FrameSlot{0}, CompletedToken(), policy);
     ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
     EXPECT_EQ(sink.TrackCount(), 1U);
 
-    RetirePoolSlot(*pool, RenderFrameSlot{0}, sink);
+    RetirePoolSlot(*pool, FrameSlot{0}, sink);
 
     auto second = Physicalize(built.compilePlan, built.physPlan, *pool, *device, sink,
-                              RenderFrameSlot{0}, CompletedToken(), policy);
+                              FrameSlot{0}, CompletedToken(), policy);
     ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
     EXPECT_TRUE(second.Unwrap().reusedAllFromPool);
     ASSERT_EQ(sink.TrackCount(), 2U);
 
-    RetirePoolSlot(*pool, RenderFrameSlot{0}, sink);
-    auto release = pool->ReleaseSlotResources(RenderFrameSlot{0}, *device, sink, CompletedToken());
+    RetirePoolSlot(*pool, FrameSlot{0}, sink);
+    auto release = pool->ReleaseSlotResources(FrameSlot{0}, *device, sink, CompletedToken());
     ASSERT_TRUE(release.IsOk()) << release.GetError().Message();
     EXPECT_EQ(sink.ReleaseCount(), sink.TrackCount())
         << "Every pool-hit re-track handle needs a pool owner and must be released on "
@@ -1209,7 +1209,7 @@ TEST(PhysicalizeAliasingBarrier, ExecuteEmitsAliasingBarrierBeforeAfterResourceF
         .debugNamePrefix = "alias_barrier_test",
     };
     auto physicalizeResult = duct::render_transient_runtime::Physicalize(
-        compilePlan, physPlan, *pool, device, sink, RenderFrameSlot{0}, CompletedToken(), policy);
+        compilePlan, physPlan, *pool, device, sink, FrameSlot{0}, CompletedToken(), policy);
     ASSERT_TRUE(physicalizeResult.IsOk()) << physicalizeResult.GetError().Message();
     auto& physicalization = physicalizeResult.Unwrap().physicalization;
 

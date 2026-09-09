@@ -13,26 +13,26 @@
 
 namespace duct::render_runtime {
 
-struct RenderViewEcsCamera {};
+struct ViewEcsCamera {};
 
-struct RenderViewExternalCamera {
+struct ViewExternalCamera {
     scene::SceneCameraView view{};
 };
 
-using RenderViewCamera = std::variant<RenderViewEcsCamera, RenderViewExternalCamera>;
+using ViewCamera = std::variant<ViewEcsCamera, ViewExternalCamera>;
 
-struct RenderRuntimeEnvironmentOverride {
+struct EnvironmentOverride {
     core::AssetId environmentAssetId{};
     bool drawSkybox = false;
 };
 
-struct RenderViewRequest {
-    render::RenderOutputId outputId{};
-    render::RenderFrameKind frameKind = render::RenderFrameKind::Scene;
-    RenderViewCamera camera{};
-    render::RenderExtent2D extent{};
+struct ViewRequest {
+    render::OutputId outputId{};
+    render::FrameKind frameKind = render::FrameKind::Scene;
+    ViewCamera camera{};
+    render::Extent2D extent{};
     rhi::ClearColor clearColor{};
-    std::optional<RenderRuntimeEnvironmentOverride> environmentFallback{};
+    std::optional<EnvironmentOverride> environmentFallback{};
     render::ObjectMaskRequest objectMask{};
 };
 

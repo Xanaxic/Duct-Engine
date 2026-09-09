@@ -18,12 +18,12 @@ struct Physicalization;
 } // namespace duct::frame_graph
 
 namespace duct::render {
-class RenderFrameLifecycle;
+class FrameLifecycle;
 } // namespace duct::render
 
 namespace duct::render_pipeline_forward {
 
-// Typed Forward controls. Product code consumes RenderRuntimePipelineControls; this type is
+// Typed Forward controls. Product code consumes PipelineControls; this type is
 // Forward-internal and is adapted by ForwardRuntimeControlAdapter in the provider.
 class ForwardRuntimeControls {
   public:
@@ -36,23 +36,23 @@ class ForwardRuntimeControls {
     virtual void InvalidateFrameInputs() noexcept = 0;
 
     [[nodiscard]] virtual auto GetPersistentOutput() const noexcept
-        -> std::optional<render::RenderOutputTexture> = 0;
+        -> std::optional<render::OutputTexture> = 0;
     [[nodiscard]] virtual auto GetPublishedSceneColor() const noexcept
-        -> std::optional<render::RenderColorGraphBinding> = 0;
+        -> std::optional<render::ColorGraphBinding> = 0;
     [[nodiscard]] virtual auto GetPublishedSceneDepth() const noexcept
-        -> std::optional<render::RenderDepthGraphBinding> = 0;
+        -> std::optional<render::DepthGraphBinding> = 0;
     [[nodiscard]] virtual auto GetPublishedDisplayColor() const noexcept
-        -> std::optional<render::RenderColorGraphBinding> = 0;
+        -> std::optional<render::ColorGraphBinding> = 0;
     [[nodiscard]] virtual auto GetFrameDiagnostics() const noexcept
         -> ForwardPipelineFrameDiagnostics = 0;
 
     [[nodiscard]] virtual auto SetFrameSettings(ForwardPipelineFrameSettings settings)
         -> Result<void> = 0;
-    [[nodiscard]] virtual auto ConfigureOverlayPasses(render::RenderOverlaySetDesc overlaySet)
+    [[nodiscard]] virtual auto ConfigureOverlayPasses(render::OverlaySetDesc overlaySet)
         -> Result<void> = 0;
     [[nodiscard]] virtual auto ClearOverlayPasses() -> Result<void> = 0;
 
-    [[nodiscard]] virtual auto BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle)
+    [[nodiscard]] virtual auto BindFrameLifecycle(render::FrameLifecycle& lifecycle)
         -> Result<void> = 0;
     [[nodiscard]] virtual auto PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
                                                      rhi::FrameResourceContext frameResource,

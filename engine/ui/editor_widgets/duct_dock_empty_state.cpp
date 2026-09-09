@@ -46,7 +46,7 @@ namespace {
     };
 }
 
-[[nodiscard]] auto DrawCenteredText(dgui::Canvas& canvas, const ui_theme::UiFontBinding& font,
+[[nodiscard]] auto DrawCenteredText(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
                                     const dgui::Rect& rect, dgui::Color color,
                                     const char* text) -> Result<void> {
     auto measured = canvas.MeasureText(font, text);
@@ -62,10 +62,10 @@ namespace {
 
 } // namespace
 
-auto ResolveDockEmptyStateStyle(const ui_theme::UiThemeRuntimeTokens& tokens)
+auto ResolveDockEmptyStateStyle(const ui_theme::RuntimeTokens& tokens)
     -> Result<DockEmptyStateStyle> {
-    const auto titleFont = tokens.fonts[static_cast<std::size_t>(ui_theme::UiFontRole::Ui)];
-    const auto detailFont = tokens.fonts[static_cast<std::size_t>(ui_theme::UiFontRole::Small)];
+    const auto titleFont = tokens.fonts[static_cast<std::size_t>(ui_theme::FontRole::Ui)];
+    const auto detailFont = tokens.fonts[static_cast<std::size_t>(ui_theme::FontRole::Small)];
     if (!titleFont.handle.IsValid() || !detailFont.handle.IsValid() ||
         !std::isfinite(titleFont.sizePx) || titleFont.sizePx <= 0.0F ||
         !std::isfinite(detailFont.sizePx) || detailFont.sizePx <= 0.0F) {
@@ -73,20 +73,20 @@ auto ResolveDockEmptyStateStyle(const ui_theme::UiThemeRuntimeTokens& tokens)
             ErrorCode::InvalidData, "Duct dock empty state requires resolved Duct fonts",
             ErrorSubsystem::Editor);
     }
-    const auto color = [&tokens](ui_theme::UiColorRole role) noexcept {
+    const auto color = [&tokens](ui_theme::ColorRole role) noexcept {
         return dgui::PackColor(tokens.colors[static_cast<std::size_t>(role)]);
     };
     return Result<DockEmptyStateStyle>::Ok(DockEmptyStateStyle{
         .titleFont = titleFont,
         .detailFont = detailFont,
-        .titleText = color(ui_theme::UiColorRole::TextPrimary),
-        .detailText = color(ui_theme::UiColorRole::TextSecondary),
-        .icon = color(ui_theme::UiColorRole::TextSecondary),
-        .actionSurface = color(ui_theme::UiColorRole::SurfaceRaised),
-        .actionSurfaceHovered = color(ui_theme::UiColorRole::SurfaceRaisedHover),
-        .actionSurfacePressed = color(ui_theme::UiColorRole::SurfaceActive),
-        .actionBorder = color(ui_theme::UiColorRole::BorderStrong),
-        .actionText = color(ui_theme::UiColorRole::TextPrimary),
+        .titleText = color(ui_theme::ColorRole::TextPrimary),
+        .detailText = color(ui_theme::ColorRole::TextSecondary),
+        .icon = color(ui_theme::ColorRole::TextSecondary),
+        .actionSurface = color(ui_theme::ColorRole::SurfaceRaised),
+        .actionSurfaceHovered = color(ui_theme::ColorRole::SurfaceRaisedHover),
+        .actionSurfacePressed = color(ui_theme::ColorRole::SurfaceActive),
+        .actionBorder = color(ui_theme::ColorRole::BorderStrong),
+        .actionText = color(ui_theme::ColorRole::TextPrimary),
     });
 }
 

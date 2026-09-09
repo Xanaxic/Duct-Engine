@@ -18,7 +18,7 @@ TEST(EditorWorkspaceHostSurface, SeparatesTabStripFromActiveWorkspaceContent) {
         .rect = {.min = {.x = 0.0F, .y = 0.0F}, .max = {.x = 1280.0F, .y = 720.0F}},
         .tabStrip = {.tabs = tabs,
                      .activeTab = tabs.front().id,
-                     .scale = duct::test::MakeUiLayoutScale()},
+                     .scale = duct::test::MakeLayoutScale()},
         .primaryHost = true,
     };
     auto layout = BuildWorkspaceHostSurfaceLayout(desc);
@@ -32,7 +32,7 @@ TEST(EditorWorkspaceHostSurface, EmptyPrimaryHostKeepsFullBackdropBelowVisibleSt
     WorkspaceHostSurfaceDesc desc{
         .id = {.value = "primary-workspace-host"},
         .rect = {.min = {.x = 5.0F, .y = 7.0F}, .max = {.x = 1005.0F, .y = 707.0F}},
-        .tabStrip = {.scale = duct::test::MakeUiLayoutScale()},
+        .tabStrip = {.scale = duct::test::MakeLayoutScale()},
         .primaryHost = true,
     };
     auto layout = BuildWorkspaceHostSurfaceLayout(desc);
@@ -45,7 +45,7 @@ TEST(EditorWorkspaceEmptySurface, ProvidesLargeDropTargetAndSeparateRestoreActio
     WorkspaceEmptySurfaceDesc desc{
         .id = {.value = "empty"},
         .rect = {.min = {.x = 0.0F, .y = 34.0F}, .max = {.x = 1280.0F, .y = 720.0F}},
-        .scale = duct::test::MakeUiLayoutScale(),
+        .scale = duct::test::MakeLayoutScale(),
     };
     auto layout = BuildWorkspaceEmptySurfaceLayout(desc);
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();

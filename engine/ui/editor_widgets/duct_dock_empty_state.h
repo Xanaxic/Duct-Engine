@@ -25,8 +25,8 @@ struct DockEmptyStateMetrics {
 };
 
 struct DockEmptyStateStyle {
-    ui_theme::UiFontBinding titleFont{};
-    ui_theme::UiFontBinding detailFont{};
+    ui_theme::FontBinding titleFont{};
+    ui_theme::FontBinding detailFont{};
     dgui::Color titleText = 0;
     dgui::Color detailText = 0;
     dgui::Color icon = 0;
@@ -59,7 +59,7 @@ struct DockEmptyStateResult {
     bool openSceneViewportRequested = false;
 };
 
-[[nodiscard]] auto ResolveDockEmptyStateStyle(const ui_theme::UiThemeRuntimeTokens& tokens)
+[[nodiscard]] auto ResolveDockEmptyStateStyle(const ui_theme::RuntimeTokens& tokens)
     -> Result<DockEmptyStateStyle>;
 [[nodiscard]] auto BuildDockEmptyStateLayout(const DockEmptyStateDesc& desc)
     -> Result<DockEmptyStateLayout>;

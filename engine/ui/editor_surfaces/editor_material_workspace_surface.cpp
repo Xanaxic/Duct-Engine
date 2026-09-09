@@ -40,7 +40,7 @@ struct DrawContext {
     const dgui::Context& dguiContext;
     const MaterialWorkspaceDesc& desc;
     MaterialWorkspaceResult result{};
-    ui_runtime::UiLayoutScale scale;
+    ui_runtime::LayoutScale scale;
 };
 
 constexpr float kFontPanelTitle = 12.0F;
@@ -134,18 +134,18 @@ constexpr std::array kMaterialTools{
                 Scaled(context, thickness));
 }
 
-[[nodiscard]] auto Measure(DrawContext& context, const ui_theme::UiFontBinding& font,
+[[nodiscard]] auto Measure(DrawContext& context, const ui_theme::FontBinding& font,
                            std::string_view text, float size) -> Result<dgui::Vec2> {
     return context.canvas.MeasureText(font, Scaled(context, size), text);
 }
 
-[[nodiscard]] auto Text(DrawContext& context, const ui_theme::UiFontBinding& font,
+[[nodiscard]] auto Text(DrawContext& context, const ui_theme::FontBinding& font,
                         dgui::Vec2 position, std::string_view text, dgui::Color color,
                         float size) -> Result<void> {
     return context.canvas.AddText(font, Scaled(context, size), position, color, text);
 }
 
-[[nodiscard]] auto TextVerticalCenter(DrawContext& context, const ui_theme::UiFontBinding& font,
+[[nodiscard]] auto TextVerticalCenter(DrawContext& context, const ui_theme::FontBinding& font,
                                       const Rect& rect, std::string_view text,
                                       dgui::Color color, float leftInset, float size)
     -> Result<void> {

@@ -86,9 +86,9 @@ struct MaterialWorkspaceLayout {
 };
 
 struct MaterialWorkspaceFonts {
-    ui_theme::UiFontBinding panelTitle{};
-    ui_theme::UiFontBinding body{};
-    ui_theme::UiFontBinding annotation{};
+    ui_theme::FontBinding panelTitle{};
+    ui_theme::FontBinding body{};
+    ui_theme::FontBinding annotation{};
 };
 
 struct MaterialWorkspaceStyle {
@@ -129,7 +129,7 @@ struct MaterialWorkspaceDesc {
     MaterialWorkspaceFonts fonts{};
     MaterialWorkspaceStyle style{};
     SurfaceAvailability availability{};
-    ui_runtime::UiLayoutScale uiScale;
+    ui_runtime::LayoutScale uiScale;
     bool interactionEnabled = true;
 };
 
@@ -171,7 +171,7 @@ struct MaterialPaneSurfaceDesc {
     MaterialWorkspaceStyle style{};
     SurfaceAvailability availability{};
     MaterialPaneSurfaceMetrics metrics{};
-    ui_runtime::UiLayoutScale uiScale;
+    ui_runtime::LayoutScale uiScale;
     bool interactionEnabled = true;
 };
 

@@ -112,7 +112,7 @@ constexpr std::string_view kTransformPushConstant = "Transform";
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto CreateShaderModule(rhi::RHIDevice& device, const shader::ShaderPackage& package,
+[[nodiscard]] auto CreateShaderModule(rhi::Device& device, const shader::ShaderPackage& package,
                                       const char* debugName) -> Result<rhi::ShaderHandle> {
     auto packageValidation = shader::ValidatePackageForBackend(package, device.GetBackend());
     if (packageValidation.IsErr()) {
@@ -147,7 +147,7 @@ void ImGuiRhiRenderer::UnpackColor(std::uint32_t packed, float& r, float& g, flo
     a = static_cast<float>((packed >> 24) & 0xFFu) * kInv;
 }
 
-auto ImGuiRhiRenderer::Initialize(rhi::RHIDevice& device, ImGuiTextureRegistry& registry,
+auto ImGuiRhiRenderer::Initialize(rhi::Device& device, ImGuiTextureRegistry& registry,
                                   const std::string& shaderDir, rhi::Format colorFormat,
                                   std::uint32_t framesInFlight) -> Result<void> {
     if (device_ != nullptr) {
@@ -354,7 +354,7 @@ auto ImGuiRhiRenderer::EnsurePipeline(rhi::Format colorFormat) -> Result<rhi::Pi
     return Result<rhi::PipelineHandle>::Ok(created.Unwrap());
 }
 
-auto ImGuiRhiRenderer::Render(rhi::RHICommandList& commandList, const ImDrawData* drawData,
+auto ImGuiRhiRenderer::Render(rhi::CommandList& commandList, const ImDrawData* drawData,
                               std::uint32_t frameSlot, std::uint64_t renderFrameSerial)
     -> Result<void> {
     if (device_ == nullptr) {
@@ -751,7 +751,7 @@ auto ImGuiRhiRenderer::PrepareBatch(std::span<const ViewportDrawData> viewports,
     return Result<PreparedBatchToken>::Ok(preparedBatch_);
 }
 
-auto ImGuiRhiRenderer::RenderPreparedViewport(rhi::RHICommandList& commandList,
+auto ImGuiRhiRenderer::RenderPreparedViewport(rhi::CommandList& commandList,
                                               PreparedBatchToken token, std::size_t viewportIndex)
     -> Result<void> {
     if (!token.IsValid() || token != preparedBatch_ || viewportIndex >= preparedViewports_.size()) {

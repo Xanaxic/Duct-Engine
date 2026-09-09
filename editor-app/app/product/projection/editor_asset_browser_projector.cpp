@@ -126,7 +126,7 @@ struct ClassifiedAsset {
     return std::string(filename.substr(0, dot));
 }
 
-[[nodiscard]] auto ChildTitle(const asset_database::ProjectAssetRecord& asset) -> std::string {
+[[nodiscard]] auto ChildTitle(const asset_database::CatalogRecord& asset) -> std::string {
     if (!asset.objectName.empty()) {
         return asset.objectName;
     }
@@ -172,7 +172,7 @@ namespace {
 
 } // namespace
 
-auto AssetBrowserCatalog::FromCatalog(const asset_database::ProjectAssetCatalog& source,
+auto AssetBrowserCatalog::FromCatalog(const asset_database::Catalog& source,
                                             std::span<const core::AssetId> reloadRequired,
                                             core::ProjectId projectId, std::uint64_t sessionEpoch)
     -> Result<AssetBrowserCatalog> {

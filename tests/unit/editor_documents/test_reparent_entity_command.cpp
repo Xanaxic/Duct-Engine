@@ -189,7 +189,7 @@ TEST(ReparentEntityCommand, SceneDocumentDirtyAndPersistenceFollowCommandHistory
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
     auto reflection = duct::editor_framework::ReflectionContext::Create().Unwrap();
-    duct::scene::SceneSerializer serializer{reflection.Types()};
+    duct::scene::Serializer serializer{reflection.Types()};
     CommandStack stack;
     const auto parent = sceneWorld.CreateEntity().Unwrap();
     const auto child = sceneWorld.CreateEntity().Unwrap();

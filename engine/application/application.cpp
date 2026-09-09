@@ -51,7 +51,7 @@ static constexpr log::Category kLogCategory{"Application"};
 
 Application::Impl::Impl(config::EngineConfig config, platform::Platform platform,
                         platform::Window window, std::optional<config::Project> project,
-                        std::unique_ptr<rhi::RHIDevice> rhiDevice,
+                        std::unique_ptr<rhi::Device> rhiDevice,
                         rhi::PresentationTargetHandle primaryPresentationTarget,
                         std::unique_ptr<ApplicationRuntimeState> runtimeState,
                         std::optional<RenderPathRuntimeContract> renderPathRuntime,
@@ -98,16 +98,16 @@ void Application::Impl::RequestQuit() {
 namespace {
 
 [[nodiscard]] auto ToRhiValidationPolicy(config::RenderingValidationPolicy policy) noexcept
-    -> rhi::RHIValidationPolicy {
+    -> rhi::ValidationPolicy {
     switch (policy) {
     case config::RenderingValidationPolicy::Disabled:
-        return rhi::RHIValidationPolicy::Disabled;
+        return rhi::ValidationPolicy::Disabled;
     case config::RenderingValidationPolicy::Optional:
-        return rhi::RHIValidationPolicy::Optional;
+        return rhi::ValidationPolicy::Optional;
     case config::RenderingValidationPolicy::Required:
-        return rhi::RHIValidationPolicy::Required;
+        return rhi::ValidationPolicy::Required;
     }
-    return rhi::RHIValidationPolicy::Disabled;
+    return rhi::ValidationPolicy::Disabled;
 }
 
 [[nodiscard]] auto ToPlatformVsync(std::string_view value) -> platform::VsyncMode {
@@ -567,10 +567,10 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
 
     // 5. Create RHI Device (if rendering enabled)
     DUCT_TRY(beginApplicationGate(ApplicationCreateRhiDeviceGate()));
-    std::unique_ptr<rhi::RHIDevice> rhiDevice;
+    std::unique_ptr<rhi::Device> rhiDevice;
     rhi::PresentationTargetHandle primaryPresentationTarget{};
     if (desc.enableRendering) {
-        rhi::RHIConfig rhiConfig{
+        rhi::Config rhiConfig{
             .validationPolicy = ToRhiValidationPolicy(config.rendering.validationPolicy),
             .enableDebugLabels = config.rendering.validationPolicy !=
                                  ::duct::config::RenderingValidationPolicy::Disabled,
@@ -580,7 +580,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
             .requireSwapchainTransferSrc = desc.requireSwapchainTransferSource,
         };
 
-        auto deviceResult = rhi::CreateRHIDevice(rhiConfig, window);
+        auto deviceResult = rhi::CreateDevice(rhiConfig, window);
         if (deviceResult.IsOk()) {
             auto createdDevice = std::move(deviceResult).Unwrap();
             rhiDevice = std::move(createdDevice.device);
@@ -818,7 +818,7 @@ Application::~Application() {
                                std::string(retirement.GetError().Message()).c_str());
             } else {
                 const auto ticket = retirement.Unwrap();
-                auto serviced = impl_->rhiDevice_->ServicePresentationTargetRetirements(
+                auto serviced = impl_->rhiDevice_->ServicePresentationRetirements(
                     rhi::PresentationRetirementServiceMode::AllowPresentQueueDrain);
                 if (serviced.IsErr()) {
                     DUCT_LOG_ERROR(kLogCategory,

@@ -68,7 +68,7 @@ TEST(EditorUtilityPaneIntegration, AssetBrowserScansRealContentAndRejectsMissing
                             .engineConfigPath = {}};
     const std::atomic_bool cancelled = false;
     auto queried =
-        asset_database::QueryProjectAssets({project.projectRoot, project.contentRoot}, cancelled);
+        asset_database::QueryAssets({project.projectRoot, project.contentRoot}, cancelled);
     ASSERT_TRUE(queried.IsOk()) << queried.GetError().Message();
     auto scanned = AssetBrowserCatalog::FromCatalog(queried.Unwrap());
     ASSERT_TRUE(scanned.IsOk()) << scanned.GetError().Message();
@@ -136,7 +136,7 @@ TEST(EditorUtilityPaneIntegration, DispatcherRejectsIllegalWriterActions) {
                             .engineConfigPath = {}};
     const std::atomic_bool cancelled = false;
     auto queried =
-        asset_database::QueryProjectAssets({project.projectRoot, project.contentRoot}, cancelled);
+        asset_database::QueryAssets({project.projectRoot, project.contentRoot}, cancelled);
     ASSERT_TRUE(queried.IsOk()) << queried.GetError().Message();
     auto scanned = AssetBrowserCatalog::FromCatalog(queried.Unwrap());
     ASSERT_TRUE(scanned.IsOk()) << scanned.GetError().Message();
@@ -191,7 +191,7 @@ TEST(EditorUtilityPaneIntegration, DispatcherReturnsFolderAndFileCompositionWith
                             .engineConfigPath = {}};
     const std::atomic_bool cancelled = false;
     auto queried =
-        asset_database::QueryProjectAssets({project.projectRoot, project.contentRoot}, cancelled);
+        asset_database::QueryAssets({project.projectRoot, project.contentRoot}, cancelled);
     ASSERT_TRUE(queried.IsOk()) << queried.GetError().Message();
     auto scanned = AssetBrowserCatalog::FromCatalog(queried.Unwrap());
     ASSERT_TRUE(scanned.IsOk()) << scanned.GetError().Message();
@@ -252,7 +252,7 @@ TEST(EditorUtilityPaneIntegration, AssetBrowserVisualReviewOwnsOverflowAndScroll
     ASSERT_TRUE(validModel.IsOk()) << validModel.GetError().Message();
     EXPECT_GE(model.folders.size(), 33U);
     EXPECT_GE(model.assets.size(), 64U);
-    const auto layoutScale = duct::test::MakeUiLayoutScale();
+    const auto layoutScale = duct::test::MakeLayoutScale();
     auto sourceLayout =
         ComputeAssetBrowserSourceLayout(232.0F, 200.0F, model.folders.size(), layoutScale);
     ASSERT_TRUE(sourceLayout.IsOk()) << sourceLayout.GetError().Message();

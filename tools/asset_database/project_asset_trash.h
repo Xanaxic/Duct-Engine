@@ -9,18 +9,18 @@
 #include <vector>
 
 namespace duct::asset_database {
-struct ProjectAssetTrashRecord {
+struct TrashRecord {
     core::AssetId sourceId;
     std::string sourcePath;
     std::map<std::string, std::string> inputHashes;
     std::string metadataHash;
 };
-[[nodiscard]] auto SerializeAssetTrashRecord(const ProjectAssetTrashRecord& record)
+[[nodiscard]] auto SerializeTrashRecord(const TrashRecord& record)
     -> Result<std::vector<std::byte>>;
-[[nodiscard]] auto ParseAssetTrashRecord(std::span<const std::byte> bytes)
-    -> Result<ProjectAssetTrashRecord>;
-[[nodiscard]] auto LoadAssetTrashRecord(const std::filesystem::path& projectRoot,
-                                        core::AssetId sourceId) -> Result<ProjectAssetTrashRecord>;
-[[nodiscard]] auto AssetTrashRoot(const std::filesystem::path& projectRoot, core::AssetId sourceId)
+[[nodiscard]] auto ParseTrashRecord(std::span<const std::byte> bytes)
+    -> Result<TrashRecord>;
+[[nodiscard]] auto LoadTrashRecord(const std::filesystem::path& projectRoot,
+                                        core::AssetId sourceId) -> Result<TrashRecord>;
+[[nodiscard]] auto TrashRoot(const std::filesystem::path& projectRoot, core::AssetId sourceId)
     -> std::filesystem::path;
 } // namespace duct::asset_database

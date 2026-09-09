@@ -20,43 +20,43 @@ class ResourceRegistry;
 
 namespace duct::render_pipeline_forward {
 
-inline const render::RenderPipelineId kForwardRenderPipelineId{"duct.forward"};
+inline const render::PipelineId kForwardRenderPipelineId{"duct.forward"};
 
-struct ForwardPipelineDeviceServices {
-    rhi::RHIDevice* rhiDevice = nullptr;
+struct DeviceServices {
+    rhi::Device* rhiDevice = nullptr;
     gpu_runtime::GpuRuntime* gpuRuntime = nullptr;
     resource::AssetRegistry* assetRegistry = nullptr;
     resource::ResourceRegistry* resourceRegistry = nullptr;
     rhi::PresentationTargetHandle primaryPresentationTarget{};
 };
 
-enum class ForwardViewportOutput : std::uint8_t {
+enum class ViewportOutput : std::uint8_t {
     Swapchain = 0,
     ViewportTexture,
 };
 
-enum class ForwardEnvironmentPolicy : std::uint8_t {
+enum class EnvironmentPolicy : std::uint8_t {
     RequireActiveEnvironment = 0,
     AllowNoEnvironment,
 };
 
 struct ForwardPipelineCreateOptions {
-    ForwardViewportOutput output = ForwardViewportOutput::Swapchain;
+    ViewportOutput output = ViewportOutput::Swapchain;
     bool preserveSceneDepth = false;
-    ForwardEnvironmentPolicy environmentPolicy = ForwardEnvironmentPolicy::RequireActiveEnvironment;
+    EnvironmentPolicy environmentPolicy = EnvironmentPolicy::RequireActiveEnvironment;
 };
 
 struct ForwardPipelineFrameSettings {
-    render::RenderFrameSerial serial{};
+    render::FrameSerial serial{};
     rhi::ClearColor clearColor{};
     render::ObjectMaskRequest objectMask{};
 };
 
-class ForwardRenderPipeline final : public render::IRenderPipeline {
+class ForwardPipeline final : public render::IPipeline {
   public:
-    [[nodiscard]] auto PipelineId() const noexcept -> render::RenderPipelineId override;
-    [[nodiscard]] auto CreateInstance(const render::RenderPipelineCreateContext& context)
-        -> Result<std::unique_ptr<render::RenderPipelineInstance>> override;
+    [[nodiscard]] auto PipelineId() const noexcept -> render::PipelineId override;
+    [[nodiscard]] auto CreateInstance(const render::PipelineCreateContext& context)
+        -> Result<std::unique_ptr<render::PipelineInstance>> override;
 };
 
 } // namespace duct::render_pipeline_forward

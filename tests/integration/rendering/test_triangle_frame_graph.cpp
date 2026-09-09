@@ -364,8 +364,8 @@ auto RunTriangleFrameGraphIntegration() -> duct::tests::rendering::GpuTestOutcom
     std::printf("[INFO] Platform and window created.\n");
 
     // ── Create RHI device ───────────────────────────────────────────
-    duct::rhi::RHIConfig rhiConfig;
-    rhiConfig.validationPolicy = duct::rhi::RHIValidationPolicy::Optional;
+    duct::rhi::Config rhiConfig;
+    rhiConfig.validationPolicy = duct::rhi::ValidationPolicy::Optional;
     rhiConfig.maxFramesInFlight = 2; // default
 
     auto adapterSelection = duct::tests::rendering::SelectGpuTestAdapter(rhiConfig, window);
@@ -380,7 +380,7 @@ auto RunTriangleFrameGraphIntegration() -> duct::tests::rendering::GpuTestOutcom
                                                               ": " + adapterSelection.message);
     }
 
-    auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, *adapterSelection.adapter, window);
+    auto deviceResult = duct::rhi::CreateDevice(rhiConfig, *adapterSelection.adapter, window);
     if (deviceResult.IsErr()) {
         PrintResultError("CreateRHIDevice", deviceResult);
         (void)duct::log::Shutdown();

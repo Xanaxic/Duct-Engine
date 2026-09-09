@@ -14,26 +14,26 @@ using duct::rhi::GpuMappingCoherency;
 using duct::rhi::GpuMemoryDomain;
 using duct::rhi::MemoryUsage;
 using duct::rhi::ResourceState;
-using duct::rhi::RhiBackingBlockDesc;
-using duct::rhi::RhiPlacedBufferDesc;
-using duct::rhi::RhiPlacedResourceInitialization;
-using duct::rhi::RhiPlacedResourceKind;
-using duct::rhi::RhiPlacedResourceRequirements;
-using duct::rhi::RhiPlacedTextureDesc;
+using duct::rhi::BackingBlockDesc;
+using duct::rhi::PlacedBufferDesc;
+using duct::rhi::PlacedResourceInitialization;
+using duct::rhi::PlacedResourceKind;
+using duct::rhi::PlacedResourceRequirements;
+using duct::rhi::PlacedTextureDesc;
 using duct::rhi::TextureDesc;
 using duct::rhi::TextureDimension;
 using duct::rhi::TextureUsage;
 using duct::tests::rendering::MockDevice;
 
 TEST(RhiBacking, BackingBlockDescRejectsInvalidSizeAlignmentAndKind) {
-    RhiBackingBlockDesc desc{
+    BackingBlockDesc desc{
         .size = 4096,
         .alignment = 256,
         .requiredResourceSize = 4096,
         .requiredResourceAlignment = 256,
         .memoryTypeBits = 0x1,
         .domain = GpuMemoryDomain::DeviceLocal,
-        .allowedResourceKinds = RhiPlacedResourceKind::Buffer,
+        .allowedResourceKinds = PlacedResourceKind::Buffer,
         .mappingCoherency = GpuMappingCoherency::NonMappable,
         .debugName = "unit backing block",
     };
@@ -45,23 +45,23 @@ TEST(RhiBacking, BackingBlockDescRejectsInvalidSizeAlignmentAndKind) {
     desc.alignment = 3;
     EXPECT_TRUE(Validate(desc).IsErr());
     desc.alignment = 256;
-    desc.allowedResourceKinds = RhiPlacedResourceKind::None;
+    desc.allowedResourceKinds = PlacedResourceKind::None;
     EXPECT_TRUE(Validate(desc).IsErr());
-    desc.allowedResourceKinds = static_cast<RhiPlacedResourceKind>(0x8);
+    desc.allowedResourceKinds = static_cast<PlacedResourceKind>(0x8);
     EXPECT_TRUE(Validate(desc).IsErr());
-    desc.allowedResourceKinds = RhiPlacedResourceKind::Buffer | RhiPlacedResourceKind::Texture;
+    desc.allowedResourceKinds = PlacedResourceKind::Buffer | PlacedResourceKind::Texture;
     EXPECT_TRUE(Validate(desc).IsOk());
 }
 
 TEST(RhiBacking, PlacedBufferRequiresValidBackingAndAliasingInitialization) {
-    const RhiBackingBlockDesc block{
+    const BackingBlockDesc block{
         .size = 4096,
         .alignment = 256,
         .requiredResourceSize = 4096,
         .requiredResourceAlignment = 256,
         .memoryTypeBits = 0x1,
         .domain = GpuMemoryDomain::DeviceLocal,
-        .allowedResourceKinds = RhiPlacedResourceKind::Buffer,
+        .allowedResourceKinds = PlacedResourceKind::Buffer,
         .mappingCoherency = GpuMappingCoherency::NonMappable,
         .debugName = "unit backing block",
     };
@@ -72,26 +72,26 @@ TEST(RhiBacking, PlacedBufferRequiresValidBackingAndAliasingInitialization) {
         .debugName = "placed vertex buffer",
     };
 
-    RhiPlacedBufferDesc desc{
-        .backingBlock = duct::rhi::RhiBackingBlockHandle{1, 1},
+    PlacedBufferDesc desc{
+        .backingBlock = duct::rhi::BackingBlockHandle{1, 1},
         .offset = 256,
         .requiredAllocationSize = 1024,
         .requiredAllocationAlignment = 256,
         .memoryTypeBits = 0x1,
         .buffer = buffer,
         .initialState = ResourceState::CopyDst,
-        .initialization = RhiPlacedResourceInitialization::FullOverwrite,
+        .initialization = PlacedResourceInitialization::FullOverwrite,
         .physicalAliasingEnabled = true,
     };
     EXPECT_TRUE(Validate(desc, block).IsOk());
 
-    desc.initialization = RhiPlacedResourceInitialization::Uninitialized;
+    desc.initialization = PlacedResourceInitialization::Uninitialized;
     EXPECT_TRUE(Validate(desc, block).IsErr());
 }
 
 TEST(RhiBacking, RequirementsBuildBackingBlockDescWithoutCallerGuessing) {
-    const RhiPlacedResourceRequirements requirements{
-        .resourceKind = RhiPlacedResourceKind::Buffer,
+    const PlacedResourceRequirements requirements{
+        .resourceKind = PlacedResourceKind::Buffer,
         .requiredAllocationSize = 2048,
         .requiredAllocationAlignment = 256,
         .memoryCompatibilityMask = 0x3,
@@ -100,29 +100,29 @@ TEST(RhiBacking, RequirementsBuildBackingBlockDescWithoutCallerGuessing) {
         .mappingCoherency = GpuMappingCoherency::NonMappable,
     };
 
-    auto backing = MakeRhiBackingBlockDescForPlacedResource(requirements, 4096, "query backing");
+    auto backing = MakeBackingBlockDesc(requirements, 4096, "query backing");
     ASSERT_TRUE(backing.IsOk()) << backing.GetError().Message();
-    const RhiBackingBlockDesc desc = backing.Unwrap();
+    const BackingBlockDesc desc = backing.Unwrap();
     EXPECT_EQ(desc.size, 4096u);
     EXPECT_EQ(desc.alignment, 512u);
     EXPECT_EQ(desc.requiredResourceSize, 2048u);
     EXPECT_EQ(desc.requiredResourceAlignment, 256u);
     EXPECT_EQ(desc.memoryTypeBits, 0x3u);
     EXPECT_EQ(desc.domain, GpuMemoryDomain::TransientFrame);
-    EXPECT_EQ(desc.allowedResourceKinds, RhiPlacedResourceKind::Buffer);
+    EXPECT_EQ(desc.allowedResourceKinds, PlacedResourceKind::Buffer);
 
-    auto undersized = MakeRhiBackingBlockDescForPlacedResource(requirements, 1024, "too small");
+    auto undersized = MakeBackingBlockDesc(requirements, 1024, "too small");
     EXPECT_TRUE(undersized.IsErr());
 
-    RhiPlacedResourceRequirements invalidKind = requirements;
-    invalidKind.resourceKind = RhiPlacedResourceKind::Buffer | RhiPlacedResourceKind::Texture;
+    PlacedResourceRequirements invalidKind = requirements;
+    invalidKind.resourceKind = PlacedResourceKind::Buffer | PlacedResourceKind::Texture;
     EXPECT_TRUE(
-        MakeRhiBackingBlockDescForPlacedResource(invalidKind, 4096, "invalid kind").IsErr());
+        MakeBackingBlockDesc(invalidKind, 4096, "invalid kind").IsErr());
 }
 
 TEST(RhiBacking, MockDeviceQueriesPlacedRequirementsFromDeviceLimits) {
     MockDevice device;
-    duct::rhi::RHIDeviceLimits limits{};
+    duct::rhi::DeviceLimits limits{};
     limits.placedBufferAlignment = 256;
     limits.placedTextureAlignment = 512;
     limits.backingBlockAlignment = 1024;
@@ -138,7 +138,7 @@ TEST(RhiBacking, MockDeviceQueriesPlacedRequirementsFromDeviceLimits) {
         device.GetPlacedBufferRequirements(buffer, GpuMemoryDomain::TransientFrame);
     ASSERT_TRUE(bufferRequirements.IsOk()) << bufferRequirements.GetError().Message();
     const auto bufferReq = bufferRequirements.Unwrap();
-    EXPECT_EQ(bufferReq.resourceKind, RhiPlacedResourceKind::Buffer);
+    EXPECT_EQ(bufferReq.resourceKind, PlacedResourceKind::Buffer);
     EXPECT_EQ(bufferReq.requiredAllocationSize, 512u);
     EXPECT_EQ(bufferReq.requiredAllocationAlignment, 256u);
     EXPECT_EQ(bufferReq.memoryCompatibilityMask, 0x1u);
@@ -160,7 +160,7 @@ TEST(RhiBacking, MockDeviceQueriesPlacedRequirementsFromDeviceLimits) {
         device.GetPlacedTextureRequirements(texture, GpuMemoryDomain::DeviceLocal);
     ASSERT_TRUE(textureRequirements.IsOk()) << textureRequirements.GetError().Message();
     const auto textureReq = textureRequirements.Unwrap();
-    EXPECT_EQ(textureReq.resourceKind, RhiPlacedResourceKind::Texture);
+    EXPECT_EQ(textureReq.resourceKind, PlacedResourceKind::Texture);
     EXPECT_EQ(textureReq.requiredAllocationSize, 1024u);
     EXPECT_EQ(textureReq.requiredAllocationAlignment, 512u);
     EXPECT_EQ(textureReq.memoryCompatibilityMask, 0x1u);
@@ -181,19 +181,19 @@ TEST(RhiBacking, MockDeviceAllocatesPlacedBuffersWithoutNativeAllocatorExposure)
     auto requirements = device.GetPlacedBufferRequirements(
         buffer, duct::rhi::GpuMemoryDomainForMemoryUsage(buffer.memoryUsage));
     ASSERT_TRUE(requirements.IsOk()) << requirements.GetError().Message();
-    const RhiPlacedResourceRequirements requirementDesc = requirements.Unwrap();
+    const PlacedResourceRequirements requirementDesc = requirements.Unwrap();
 
     auto backingDesc =
-        MakeRhiBackingBlockDescForPlacedResource(requirementDesc, 4096, "mock backing block");
+        MakeBackingBlockDesc(requirementDesc, 4096, "mock backing block");
     ASSERT_TRUE(backingDesc.IsOk()) << backingDesc.GetError().Message();
-    const RhiBackingBlockDesc block = backingDesc.Unwrap();
+    const BackingBlockDesc block = backingDesc.Unwrap();
 
     auto blockResult = device.AllocateBackingBlock(block);
     ASSERT_TRUE(blockResult.IsOk()) << blockResult.GetError().Message();
     const auto blockHandle = blockResult.Unwrap();
     EXPECT_TRUE(blockHandle.IsValid());
 
-    const RhiPlacedBufferDesc placed{
+    const PlacedBufferDesc placed{
         .backingBlock = blockHandle,
         .offset = 0,
         .requiredAllocationSize = requirementDesc.requiredAllocationSize,
@@ -201,7 +201,7 @@ TEST(RhiBacking, MockDeviceAllocatesPlacedBuffersWithoutNativeAllocatorExposure)
         .memoryTypeBits = requirementDesc.memoryCompatibilityMask,
         .buffer = buffer,
         .initialState = ResourceState::CopyDst,
-        .initialization = RhiPlacedResourceInitialization::FullOverwrite,
+        .initialization = PlacedResourceInitialization::FullOverwrite,
         .physicalAliasingEnabled = false,
     };
 
@@ -213,14 +213,14 @@ TEST(RhiBacking, MockDeviceAllocatesPlacedBuffersWithoutNativeAllocatorExposure)
 }
 
 TEST(RhiBacking, PlacedTextureRejectsUndersizedAndIncompatibleBackingBeforeBind) {
-    const RhiBackingBlockDesc block{
+    const BackingBlockDesc block{
         .size = 1024,
         .alignment = 256,
         .requiredResourceSize = 1024,
         .requiredResourceAlignment = 256,
         .memoryTypeBits = 0x1,
         .domain = GpuMemoryDomain::DeviceLocal,
-        .allowedResourceKinds = RhiPlacedResourceKind::Texture,
+        .allowedResourceKinds = PlacedResourceKind::Texture,
         .mappingCoherency = GpuMappingCoherency::NonMappable,
         .debugName = "texture backing block",
     };
@@ -238,15 +238,15 @@ TEST(RhiBacking, PlacedTextureRejectsUndersizedAndIncompatibleBackingBeforeBind)
         .debugName = "placed texture",
     };
 
-    RhiPlacedTextureDesc placed{
-        .backingBlock = duct::rhi::RhiBackingBlockHandle{1, 1},
+    PlacedTextureDesc placed{
+        .backingBlock = duct::rhi::BackingBlockHandle{1, 1},
         .offset = 0,
         .requiredAllocationSize = 2048,
         .requiredAllocationAlignment = 256,
         .memoryTypeBits = 0x1,
         .texture = texture,
         .initialState = ResourceState::CopyDst,
-        .initialization = RhiPlacedResourceInitialization::FullOverwrite,
+        .initialization = PlacedResourceInitialization::FullOverwrite,
     };
     EXPECT_TRUE(Validate(placed, block).IsErr());
 
@@ -258,7 +258,7 @@ TEST(RhiBacking, PlacedTextureRejectsUndersizedAndIncompatibleBackingBeforeBind)
 // ── MergePlacedRequirements ───────────────────────────────────────────────
 
 using duct::rhi::Backend;
-using duct::rhi::RhiMergedBackingRequirement;
+using duct::rhi::MergedBackingRequirement;
 using duct::tests::rendering::MockCommandList;
 
 TEST(RhiMergePlacedRequirements, VulkanEmptyInputRejected) {
@@ -281,7 +281,7 @@ TEST(RhiMergePlacedRequirements, VulkanMaskIntersectionEmptyRejectsGroup) {
     auto reqB = device.GetPlacedBufferRequirements(descB, GpuMemoryDomain::TransientFrame).Unwrap();
     reqB.memoryCompatibilityMask = 0b0001;
 
-    std::array<RhiPlacedResourceRequirements, 2> group{reqA, reqB};
+    std::array<PlacedResourceRequirements, 2> group{reqA, reqB};
     auto result = device.MergePlacedRequirements(group);
     ASSERT_TRUE(result.IsOk());
     EXPECT_FALSE(result.Unwrap().compatible);
@@ -299,7 +299,7 @@ TEST(RhiMergePlacedRequirements, VulkanMaskIntersectionNonEmptyAcceptsGroup) {
     auto reqA = device.GetPlacedBufferRequirements(descA, GpuMemoryDomain::TransientFrame).Unwrap();
     auto reqB = device.GetPlacedBufferRequirements(descB, GpuMemoryDomain::TransientFrame).Unwrap();
 
-    std::array<RhiPlacedResourceRequirements, 2> group{reqA, reqB};
+    std::array<PlacedResourceRequirements, 2> group{reqA, reqB};
     auto result = device.MergePlacedRequirements(group);
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& merged = result.Unwrap();
@@ -322,7 +322,7 @@ TEST(RhiMergePlacedRequirements, D3D12FamilyKeyMismatchRejectsGroup) {
     auto reqB = device.GetPlacedBufferRequirements(descB, GpuMemoryDomain::TransientFrame).Unwrap();
     reqB.memoryCompatibilityMask = 0b0100;
 
-    std::array<RhiPlacedResourceRequirements, 2> group{reqA, reqB};
+    std::array<PlacedResourceRequirements, 2> group{reqA, reqB};
     auto result = device.MergePlacedRequirements(group);
     ASSERT_TRUE(result.IsOk());
     EXPECT_FALSE(result.Unwrap().compatible);
@@ -338,7 +338,7 @@ TEST(RhiMergePlacedRequirements, D3D12FamilyKeyMatchAcceptsGroup) {
     auto reqA = device.GetPlacedBufferRequirements(descA, GpuMemoryDomain::TransientFrame).Unwrap();
     auto reqB = device.GetPlacedBufferRequirements(descB, GpuMemoryDomain::TransientFrame).Unwrap();
 
-    std::array<RhiPlacedResourceRequirements, 2> group{reqA, reqB};
+    std::array<PlacedResourceRequirements, 2> group{reqA, reqB};
     auto result = device.MergePlacedRequirements(group);
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& merged = result.Unwrap();
@@ -360,7 +360,7 @@ TEST(RhiMergePlacedRequirements, MixedResourceKindsRejected) {
     auto reqTexture =
         device.GetPlacedTextureRequirements(textureDesc, GpuMemoryDomain::TransientFrame).Unwrap();
 
-    std::array<RhiPlacedResourceRequirements, 2> group{reqBuffer, reqTexture};
+    std::array<PlacedResourceRequirements, 2> group{reqBuffer, reqTexture};
     auto result = device.MergePlacedRequirements(group);
     ASSERT_TRUE(result.IsOk());
     EXPECT_FALSE(result.Unwrap().compatible);
@@ -377,7 +377,7 @@ TEST(RhiMergePlacedRequirements, DomainMismatchRejected) {
     auto reqTransient =
         device.GetPlacedBufferRequirements(desc, GpuMemoryDomain::TransientFrame).Unwrap();
 
-    std::array<RhiPlacedResourceRequirements, 2> group{reqDevice, reqTransient};
+    std::array<PlacedResourceRequirements, 2> group{reqDevice, reqTransient};
     auto result = device.MergePlacedRequirements(group);
     ASSERT_TRUE(result.IsOk());
     EXPECT_FALSE(result.Unwrap().compatible);
@@ -390,12 +390,12 @@ TEST(RhiAliasingBarrier, MockCommandListRecordsAliasingBarrierInOrder) {
 
     duct::rhi::ResourceBarrierDesc aliasingBarrier{};
     aliasingBarrier.kind = duct::rhi::ResourceBarrierKind::Aliasing;
-    aliasingBarrier.aliasing.backingBlock = duct::rhi::RhiBackingBlockHandle{1, 1};
+    aliasingBarrier.aliasing.backingBlock = duct::rhi::BackingBlockHandle{1, 1};
     aliasingBarrier.aliasing.offset = 0;
     aliasingBarrier.aliasing.size = 4096;
-    aliasingBarrier.aliasing.before.kind = duct::rhi::RhiAliasedResourceKind::Texture;
+    aliasingBarrier.aliasing.before.kind = duct::rhi::AliasedResourceKind::Texture;
     aliasingBarrier.aliasing.before.texture = duct::rhi::TextureHandle{2, 1};
-    aliasingBarrier.aliasing.after.kind = duct::rhi::RhiAliasedResourceKind::Texture;
+    aliasingBarrier.aliasing.after.kind = duct::rhi::AliasedResourceKind::Texture;
     aliasingBarrier.aliasing.after.texture = duct::rhi::TextureHandle{3, 1};
     aliasingBarrier.aliasing.debugName = "alias A->B";
 
@@ -420,9 +420,9 @@ TEST(RhiAliasingBarrier, MockCommandListRejectsInvalidAliasingBarrier) {
     MockCommandList cmdList;
     duct::rhi::ResourceBarrierDesc bad{};
     bad.kind = duct::rhi::ResourceBarrierKind::Aliasing;
-    bad.aliasing.backingBlock = duct::rhi::RhiBackingBlockHandle{}; // invalid
+    bad.aliasing.backingBlock = duct::rhi::BackingBlockHandle{}; // invalid
     bad.aliasing.size = 1024;
-    bad.aliasing.after.kind = duct::rhi::RhiAliasedResourceKind::Buffer;
+    bad.aliasing.after.kind = duct::rhi::AliasedResourceKind::Buffer;
     bad.aliasing.after.buffer = duct::rhi::BufferHandle{4, 1};
 
     std::array<duct::rhi::ResourceBarrierDesc, 1> badArr{bad};

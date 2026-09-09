@@ -34,7 +34,7 @@ enum class GlobalCommand : std::uint8_t {
 struct GlobalToolbarModel {
     WorkspacePage activePage = WorkspacePage::Scene;
     BuildConfiguration buildConfiguration = BuildConfiguration::Debug;
-    ui_runtime::UiUserScale uiScale = ui_runtime::UiUserScale::Percent100;
+    ui_runtime::UserScale uiScale = ui_runtime::UserScale::Percent100;
     bool debugSessionActive = false;
     // Defaults preserve existing consumers. Product hosts must project live command availability.
     bool saveDocumentAvailable = true;
@@ -43,8 +43,8 @@ struct GlobalToolbarModel {
 };
 
 struct GlobalToolbarFonts {
-    ui_theme::UiFontBinding label{};
-    ui_theme::UiFontBinding body{};
+    ui_theme::FontBinding label{};
+    ui_theme::FontBinding body{};
 };
 
 struct GlobalToolbarStyle {
@@ -72,7 +72,7 @@ struct GlobalToolbarDesc {
     GlobalToolbarModel model{};
     GlobalToolbarFonts fonts{};
     GlobalToolbarStyle style{};
-    ui_runtime::UiLayoutScale uiScale;
+    ui_runtime::LayoutScale uiScale;
     bool interactionEnabled = true;
 };
 
@@ -91,7 +91,7 @@ struct SelectBuildConfigurationIntent {
 };
 
 struct SelectUiScaleIntent {
-    ui_runtime::UiUserScale scale = ui_runtime::UiUserScale::Percent100;
+    ui_runtime::UserScale scale = ui_runtime::UserScale::Percent100;
 };
 
 using GlobalToolbarIntent =

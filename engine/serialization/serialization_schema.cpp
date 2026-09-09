@@ -13,18 +13,18 @@ namespace duct::serial {
 
 namespace {
 
-[[nodiscard]] auto IsKnownSchemaKind(SerializationSchemaKind schemaKind) noexcept -> bool {
+[[nodiscard]] auto IsKnownSchemaKind(SchemaKind schemaKind) noexcept -> bool {
     switch (schemaKind) {
-    case SerializationSchemaKind::Persistent:
-    case SerializationSchemaKind::Transient:
-    case SerializationSchemaKind::TestOnly:
+    case SchemaKind::Persistent:
+    case SchemaKind::Transient:
+    case SchemaKind::TestOnly:
         return true;
     }
     return false;
 }
 
-[[nodiscard]] auto IsPersistentSchema(SerializationSchemaKind schemaKind) noexcept -> bool {
-    return schemaKind == SerializationSchemaKind::Persistent;
+[[nodiscard]] auto IsPersistentSchema(SchemaKind schemaKind) noexcept -> bool {
+    return schemaKind == SchemaKind::Persistent;
 }
 
 [[nodiscard]] auto IsRuntimeHandleType(duct::core::PropertyType type) noexcept -> bool {
@@ -82,7 +82,7 @@ namespace {
 }
 
 [[nodiscard]] auto IsBinaryCodecAvailable(duct::core::PropertyType type,
-                                          SerializationSchemaKind schemaKind) noexcept -> bool {
+                                          SchemaKind schemaKind) noexcept -> bool {
     switch (type) {
     case duct::core::PropertyType::Bool:
     case duct::core::PropertyType::Int8:
@@ -117,7 +117,7 @@ namespace {
 }
 
 [[nodiscard]] auto IsOffsetTrivialCopyAllowed(duct::core::PropertyType type,
-                                              SerializationSchemaKind schemaKind) noexcept -> bool {
+                                              SchemaKind schemaKind) noexcept -> bool {
     switch (type) {
     case duct::core::PropertyType::Bool:
     case duct::core::PropertyType::Int8:
@@ -263,7 +263,7 @@ namespace {
 
 [[nodiscard]] auto ValidateSerializablePropertyImpl(const duct::core::ComponentTypeDesc& desc,
                                                     const duct::core::PropertyInfo& property,
-                                                    SerializationSchemaKind schemaKind,
+                                                    SchemaKind schemaKind,
                                                     const duct::core::TypeRegistry* registry)
     -> duct::Result<void> {
     if (!IsKnownSchemaKind(schemaKind)) {
@@ -338,7 +338,7 @@ namespace {
 }
 
 [[nodiscard]] auto ValidateSerializationSchemaImpl(const duct::core::ComponentTypeDesc& desc,
-                                                   SerializationSchemaKind schemaKind,
+                                                   SchemaKind schemaKind,
                                                    const duct::core::TypeRegistry* registry)
     -> duct::Result<void> {
     if (!IsKnownSchemaKind(schemaKind)) {
@@ -371,26 +371,26 @@ namespace {
 
 } // namespace
 
-auto ValidateSerializableProperty(const duct::core::ComponentTypeDesc& desc,
+auto ValidateProperty(const duct::core::ComponentTypeDesc& desc,
                                   const duct::core::PropertyInfo& property,
-                                  SerializationSchemaKind schemaKind) -> duct::Result<void> {
+                                  SchemaKind schemaKind) -> duct::Result<void> {
     return ValidateSerializablePropertyImpl(desc, property, schemaKind, nullptr);
 }
 
-auto ValidateSerializableProperty(const duct::core::ComponentTypeDesc& desc,
+auto ValidateProperty(const duct::core::ComponentTypeDesc& desc,
                                   const duct::core::PropertyInfo& property,
-                                  SerializationSchemaKind schemaKind,
+                                  SchemaKind schemaKind,
                                   const duct::core::TypeRegistry& registry) -> duct::Result<void> {
     return ValidateSerializablePropertyImpl(desc, property, schemaKind, &registry);
 }
 
-auto ValidateSerializationSchema(const duct::core::ComponentTypeDesc& desc,
-                                 SerializationSchemaKind schemaKind) -> duct::Result<void> {
+auto ValidateSchema(const duct::core::ComponentTypeDesc& desc,
+                                 SchemaKind schemaKind) -> duct::Result<void> {
     return ValidateSerializationSchemaImpl(desc, schemaKind, nullptr);
 }
 
-auto ValidateSerializationSchema(const duct::core::ComponentTypeDesc& desc,
-                                 SerializationSchemaKind schemaKind,
+auto ValidateSchema(const duct::core::ComponentTypeDesc& desc,
+                                 SchemaKind schemaKind,
                                  const duct::core::TypeRegistry& registry) -> duct::Result<void> {
     return ValidateSerializationSchemaImpl(desc, schemaKind, &registry);
 }

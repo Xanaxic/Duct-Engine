@@ -5,17 +5,17 @@
 
 namespace duct::replication {
 
-auto ReplicationComponentSet::Contains(std::uint64_t typeHash) const noexcept -> bool {
+auto ComponentSet::Contains(std::uint64_t typeHash) const noexcept -> bool {
     return std::find(registeredTypeHashes_.begin(), registeredTypeHashes_.end(), typeHash) !=
            registeredTypeHashes_.end();
 }
 
-auto ReplicationComponentSet::RegisteredTypeHashes() const noexcept
+auto ComponentSet::RegisteredTypeHashes() const noexcept
     -> std::span<const std::uint64_t> {
     return registeredTypeHashes_;
 }
 
-auto ReplicationComponentSet::GetReadOnlyInstance(const ecs::World& world, ecs::EntityHandle entity,
+auto ComponentSet::GetReadOnlyInstance(const ecs::World& world, ecs::EntityHandle entity,
                                                   std::uint64_t typeHash) const
     -> Result<ecs::ComponentInstanceView> {
     if (!Contains(typeHash)) {
@@ -31,7 +31,7 @@ auto ReplicationComponentSet::GetReadOnlyInstance(const ecs::World& world, ecs::
     return result;
 }
 
-auto ReplicationComponentSet::GetMutableInstance(ecs::World& world, ecs::EntityHandle entity,
+auto ComponentSet::GetMutableInstance(ecs::World& world, ecs::EntityHandle entity,
                                                  std::uint64_t typeHash) const
     -> Result<ecs::MutableComponentInstanceView> {
     if (!Contains(typeHash)) {

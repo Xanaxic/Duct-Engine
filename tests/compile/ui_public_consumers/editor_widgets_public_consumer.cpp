@@ -4,7 +4,7 @@
 
 int main() {
     duct::editor_widgets::ButtonDesc button{
-        .scale = duct::test::MakeUiLayoutScale(),
+        .scale = duct::test::MakeLayoutScale(),
     };
     duct::editor_widgets::SelectDesc select{};
     (void)button;

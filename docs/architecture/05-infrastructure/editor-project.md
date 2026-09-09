@@ -29,7 +29,7 @@ core 只拥有 manifest contract，template 生成和 editor project index 是 t
 - `duct_core`：`config::Project`、`ProjectId`、`GenerateProjectIdV4`、
   `LoadProject(path)`、`SaveProjectManifest`/`WriteProjectManifestAtomic`、
   `WriteTextFileAtomic`、`RenameDirectoryNoReplace`。
-- `duct_scene`：`SceneSerializer`、`SceneWorld`（生成默认空 scene）。
+- `duct_scene`：`Serializer`、`SceneWorld`（生成默认空 scene）。
 - `duct_serialization`：scene 序列化传递依赖。
 不依赖 `duct_editor_documents`（模板服务创建磁盘 scene 文件，不是运行时 Document）。
 
@@ -41,7 +41,7 @@ core 只拥有 manifest contract，template 生成和 editor project index 是 t
 - `ValidateProjectName(name)`：Project Manager 与模板创建共用的 portable UTF-8 项目名合同；拒绝
   空名称、`.` / `..`、首尾空格、尾点、控制/路径非法字符、Windows device names 和无效 UTF-8。
   创建事务仍会重新校验，并通过 Core path codec 把名称转换成 native path component。
-- `EditorProjectIndex` / `EditorProjectIndexEntry`：以稳定 `ProjectId` 为 key 保存 Project Manager recent
+- `ProjectIndex` / `ProjectIndexEntry`：以稳定 `ProjectId` 为 key 保存 Project Manager recent
   project 数据，包含显示名、project file/root path、engine version、last opened/last seen、
   favorite、valid/missing/corrupt 状态和 diagnostic。
 - `LoadProjectIndex(path)`：缺失 index 文件返回空 index；格式损坏、未知字段、缺失必填字段或
@@ -60,7 +60,7 @@ core 只拥有 manifest contract，template 生成和 editor project index 是 t
 - 严格事务策略 `RequireMissingTarget` 以 rename 为唯一 commit point；commit 前失败只清理本调用拥有的
   staging，cleanup 失败作为 primary error 的 related error 返回。正式 Project Manager Create 显式使用
   该策略。
-- `AllowExistingEmptyLegacy` 暂时兼容预存在空目录：发出 legacy non-atomic diagnostic，不删除调用方根目录
+- `AllowExistingEmptyTarget` 暂时兼容预存在空目录：发出 legacy non-atomic diagnostic，不删除调用方根目录
   或 ACL；失败时只删除本调用的已知文件和空目录。预存在非空目录仍返回 Err，不写入。
 - 返回的 config::Project 可被 `LoadProject` 读回（round-trip 等价）。
 

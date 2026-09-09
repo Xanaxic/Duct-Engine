@@ -212,7 +212,7 @@ struct TextStyle final {
         return Result<TextStyle>::Err(
             MakeHResultError("IDWriteTextFormat::SetParagraphAlignment", result));
     }
-    const DWRITE_TEXT_ALIGNMENT alignment = typography.alignment == StartupTextAlignment::Trailing
+    const DWRITE_TEXT_ALIGNMENT alignment = typography.alignment == TextAlignment::Trailing
                                                 ? DWRITE_TEXT_ALIGNMENT_TRAILING
                                                 : DWRITE_TEXT_ALIGNMENT_LEADING;
     result = format->SetTextAlignment(alignment);
@@ -243,7 +243,7 @@ struct TextStyle final {
 } // namespace
 
 struct StartupTextRenderer::Impl final {
-    [[nodiscard]] auto Initialize(const StartupSplashStyle& style) -> Result<void> {
+    [[nodiscard]] auto Initialize(const SplashStyle& style) -> Result<void> {
         HRESULT result =
             DWriteCreateFactory(DWRITE_FACTORY_TYPE_ISOLATED, __uuidof(IDWriteFactory3),
                                 reinterpret_cast<IUnknown**>(factory.ReleaseAndGetAddressOf()));
@@ -310,7 +310,7 @@ struct StartupTextRenderer::Impl final {
     TextStyle versionStyle;
 };
 
-auto StartupTextRenderer::Create(const StartupSplashStyle& style)
+auto StartupTextRenderer::Create(const SplashStyle& style)
     -> Result<std::unique_ptr<StartupTextRenderer>> {
     try {
         auto impl = std::make_unique<Impl>();
@@ -333,7 +333,7 @@ StartupTextRenderer::StartupTextRenderer(std::unique_ptr<Impl> impl) noexcept
 
 StartupTextRenderer::~StartupTextRenderer() = default;
 
-auto StartupTextRenderer::Prepare(const StartupSplashSnapshot& snapshot,
+auto StartupTextRenderer::Prepare(const SplashSnapshot& snapshot,
                                   std::uint8_t statusEllipsisCount) const
     -> Result<PreparedStartupText> {
     try {
@@ -376,7 +376,7 @@ auto StartupTextRenderer::Prepare(const StartupSplashSnapshot& snapshot,
 }
 
 void StartupTextRenderer::Draw(ID2D1RenderTarget& renderTarget, const PreparedStartupText& text,
-                               const StartupSplashLayout& layout, ID2D1Brush& primaryBrush,
+                               const SplashLayout& layout, ID2D1Brush& primaryBrush,
                                ID2D1Brush& secondaryBrush) const noexcept {
     Impl::DrawText(renderTarget, text.brand, layout.brand, impl_->brandStyle, primaryBrush);
     Impl::DrawText(renderTarget, text.action, layout.action, impl_->actionStyle, secondaryBrush);

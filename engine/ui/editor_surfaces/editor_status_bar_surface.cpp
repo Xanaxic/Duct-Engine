@@ -24,7 +24,7 @@ struct Rect {
     float height = 0.0F;
 };
 
-[[nodiscard]] auto IsValidFont(const ui_theme::UiFontBinding& font) noexcept -> bool {
+[[nodiscard]] auto IsValidFont(const ui_theme::FontBinding& font) noexcept -> bool {
     return font.handle.IsValid() && std::isfinite(font.sizePx) && font.sizePx > 0.0F;
 }
 

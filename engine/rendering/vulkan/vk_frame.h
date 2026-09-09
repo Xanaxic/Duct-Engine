@@ -29,7 +29,7 @@ auto CreateDeviceFrameData(VkDevice device, std::uint32_t queueFamilyIndex, std:
     -> Result<std::vector<VulkanDeviceFrameData>>;
 
 // Restore an unsubmitted frame slot to the same fence state as a fresh frame.
-auto RecreateDeviceFrameFenceSignaled(VkDevice device, VulkanDeviceFrameData& frame)
+auto RecreateSignaledFrameFence(VkDevice device, VulkanDeviceFrameData& frame)
     -> Result<void>;
 
 // Destroy the device-global frame ring.

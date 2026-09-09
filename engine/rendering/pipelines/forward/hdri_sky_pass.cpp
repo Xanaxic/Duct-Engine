@@ -10,7 +10,7 @@
 
 namespace duct::render_pipeline_forward {
 
-auto HdriSkyPass::Create(rhi::RHIDevice& device, const shader::ShaderPackage& vertexPackage,
+auto HdriSkyPass::Create(rhi::Device& device, const shader::ShaderPackage& vertexPackage,
                          const shader::ShaderPackage& fragmentPackage,
                          rhi::PipelineHandle pipelineLayout, rhi::Format colorFormat,
                          rhi::Format depthFormat) -> Result<std::unique_ptr<HdriSkyPass>> {
@@ -69,7 +69,7 @@ void HdriSkyPass::Destroy() noexcept {
     device_ = nullptr;
 }
 
-auto HdriSkyPass::Record(rhi::RHICommandList& commandList) -> Result<void> {
+auto HdriSkyPass::Record(rhi::CommandList& commandList) -> Result<void> {
     if (!pipeline_.IsValid()) {
         return Result<void>::Err(ErrorCode::NotInitialized, "Forward HDRI sky pass is not created",
                                  duct::ErrorSubsystem::Rendering);

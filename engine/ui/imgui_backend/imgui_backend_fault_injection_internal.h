@@ -15,14 +15,14 @@ namespace detail {
 // public ImGuiBackend contract.
 struct ImGuiBackendFaultInjectionAccess final {
     [[nodiscard]] static auto ArmOneShot(ImGuiBackend& backend,
-                                         SupplementalPresentationFaultStage stage) -> Result<void>;
+                                         SupplementalFaultStage stage) -> Result<void>;
     [[nodiscard]] static auto ArmOneShot(ImGuiViewportBackend& backend,
-                                         SupplementalPresentationFaultStage stage) -> Result<void>;
+                                         SupplementalFaultStage stage) -> Result<void>;
 
     [[nodiscard]] static auto PendingOneShot(const ImGuiBackend& backend)
-        -> Result<std::optional<SupplementalPresentationFaultStage>>;
+        -> Result<std::optional<SupplementalFaultStage>>;
     [[nodiscard]] static auto PendingOneShot(const ImGuiViewportBackend& backend)
-        -> Result<std::optional<SupplementalPresentationFaultStage>>;
+        -> Result<std::optional<SupplementalFaultStage>>;
 };
 
 } // namespace detail

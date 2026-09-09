@@ -12,34 +12,34 @@
 
 namespace duct::rendering_lab {
 
-enum class RenderingLabScreen {
+enum class Screen {
     ClearScreen,
     PbrMaterialSpheres,
     GridLinePipeline,
 };
 
-struct RenderingLabScreenDesc {
-    RenderingLabScreen screen = RenderingLabScreen::ClearScreen;
+struct ScreenDesc {
+    Screen screen = Screen::ClearScreen;
     std::string_view name;
     std::string_view scope;
     rhi::ClearColor clearColor{};
 };
 
-[[nodiscard]] auto RenderingLabScreens() noexcept -> std::span<const RenderingLabScreenDesc>;
-[[nodiscard]] auto FindRenderingLabScreen(RenderingLabScreen screen)
-    -> Result<std::reference_wrapper<const RenderingLabScreenDesc>>;
+[[nodiscard]] auto Screens() noexcept -> std::span<const ScreenDesc>;
+[[nodiscard]] auto FindScreen(Screen screen)
+    -> Result<std::reference_wrapper<const ScreenDesc>>;
 
-class RenderingLabRenderPath final : public app::IRenderPath {
+class RenderPath final : public app::IRenderPath {
   public:
-    RenderingLabRenderPath() noexcept;
-    ~RenderingLabRenderPath() override;
+    RenderPath() noexcept;
+    ~RenderPath() override;
 
-    RenderingLabRenderPath(const RenderingLabRenderPath&) = delete;
-    auto operator=(const RenderingLabRenderPath&) -> RenderingLabRenderPath& = delete;
+    RenderPath(const RenderPath&) = delete;
+    auto operator=(const RenderPath&) -> RenderPath& = delete;
 
     [[nodiscard]] static auto Create(app::EngineContext& context,
                                      const std::string& shaderDir)
-        -> Result<std::unique_ptr<RenderingLabRenderPath>>;
+        -> Result<std::unique_ptr<RenderPath>>;
 
     [[nodiscard]] auto Name() const noexcept -> std::string_view override;
     [[nodiscard]] auto Tick(app::EngineContext& engine) -> Result<void> override;
@@ -49,8 +49,8 @@ class RenderingLabRenderPath final : public app::IRenderPath {
                               std::uint32_t height) override;
     void Shutdown(app::RenderPathShutdownContext context) override;
 
-    [[nodiscard]] auto ActiveScreen() const noexcept -> RenderingLabScreen;
-    [[nodiscard]] auto SetActiveScreen(RenderingLabScreen screen) -> Result<void>;
+    [[nodiscard]] auto ActiveScreen() const noexcept -> Screen;
+    [[nodiscard]] auto SetActiveScreen(Screen screen) -> Result<void>;
 
   private:
     struct Impl;

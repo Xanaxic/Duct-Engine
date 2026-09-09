@@ -543,7 +543,7 @@ auto LoadProject(const char* projectPathText) -> Result<Project> {
     return LoadProject(nativePath.Unwrap());
 }
 
-auto ResolveProjectContentPath(const Project& project, std::string_view relativePath)
+auto ResolveContentPath(const Project& project, std::string_view relativePath)
     -> Result<std::filesystem::path> {
     auto parsed = ValidateRelativePathText(relativePath, "project content path");
     if (parsed.IsErr()) {
@@ -552,7 +552,7 @@ auto ResolveProjectContentPath(const Project& project, std::string_view relative
     return ResolveWritablePathUnderRoot(project.contentRoot, std::move(parsed).Unwrap());
 }
 
-auto ResolveProjectDefaultScenePath(const Project& project) -> Result<std::filesystem::path> {
+auto ResolveDefaultScenePath(const Project& project) -> Result<std::filesystem::path> {
     return ResolveWritablePathUnderRoot(project.contentRoot, project.defaultScene);
 }
 

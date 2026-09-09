@@ -36,11 +36,11 @@ using duct::resource::detail::WriteU64LE;
 namespace duct::resource {
 
 static constexpr std::uint32_t kMagicDMAT = 0x54414D44; // "DMAT" in LE
-static constexpr std::uint32_t kFormatVersionV0 = 1;
-static constexpr std::uint32_t kFormatVersionV1 = 2;
+static constexpr std::uint32_t kFormatVersion1 = 1;
+static constexpr std::uint32_t kFormatVersion2 = 2;
 static constexpr std::uint32_t kFormatVersionCurrent = 3;
-static constexpr std::size_t kMaterialFileSizeV0 = 64;
-static constexpr std::size_t kMaterialFileSizeV1 = 136;
+static constexpr std::size_t kMaterialFileSizeFormat1 = 64;
+static constexpr std::size_t kMaterialFileSizeFormat2 = 136;
 static constexpr std::size_t kMaterialFileSizeCurrent = 144;
 static constexpr std::uint32_t kMaterialFlagDoubleSided = 1U << 0U;
 
@@ -65,7 +65,7 @@ auto MaterialResource::GetMaterialModel() const noexcept -> MaterialModelId {
     return materialModel_;
 }
 
-auto MaterialResource::GetAlbedoFactor() const noexcept -> const duct::math::float4& {
+auto MaterialResource::GetBaseColorFactor() const noexcept -> const duct::math::float4& {
     return albedoFactor_;
 }
 
@@ -97,8 +97,8 @@ auto MaterialResource::IsDoubleSided() const noexcept -> bool {
     return doubleSided_;
 }
 
-auto MaterialResource::GetAlbedoMap() const noexcept -> const ResourceRef<TextureResource>& {
-    return textureSlots_.albedoMap;
+auto MaterialResource::GetBaseColorMap() const noexcept -> const ResourceRef<TextureResource>& {
+    return textureSlots_.baseColorMap;
 }
 
 auto MaterialResource::GetNormalMap() const noexcept -> const ResourceRef<TextureResource>& {
@@ -120,8 +120,8 @@ auto WriteMaterialToBytes(const MaterialResource& material) -> Result<std::vecto
         return Result<std::vector<std::byte>>::Err(std::move(validation).TakeError());
     }
 
-    const auto& factor = material.GetAlbedoFactor();
-    const auto& albedoRef = material.GetAlbedoMap();
+    const auto& factor = material.GetBaseColorFactor();
+    const auto& albedoRef = material.GetBaseColorMap();
     const auto& normalRef = material.GetNormalMap();
     const auto& metallicRoughnessRef = material.GetMetallicRoughnessMap();
     const auto& emissiveRef = material.GetEmissiveMap();
@@ -169,7 +169,7 @@ auto ValidateMaterial(const MaterialResource& material) -> Result<void> {
                                  duct::ErrorSubsystem::Resource);
     }
 
-    const auto& factor = material.GetAlbedoFactor();
+    const auto& factor = material.GetBaseColorFactor();
     if (!std::isfinite(factor.x) || !std::isfinite(factor.y) || !std::isfinite(factor.z) ||
         !std::isfinite(factor.w)) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -228,7 +228,7 @@ auto ReadLegacyMaterialForMigration(std::span<const std::byte> data) -> duct::Re
     std::pair<duct::resource::MaterialResource, duct::resource::MaterialMigrationReport>> {
     using namespace duct::resource;
 
-    if (data.size() != kMaterialFileSizeV0 && data.size() != kMaterialFileSizeV1) {
+    if (data.size() != kMaterialFileSizeFormat1 && data.size() != kMaterialFileSizeFormat2) {
         return duct::Result<std::pair<MaterialResource, MaterialMigrationReport>>::Err(
             duct::ErrorCode::InvalidData,
             "Legacy material size mismatch: have " + std::to_string(data.size()) + " bytes",
@@ -246,15 +246,15 @@ auto ReadLegacyMaterialForMigration(std::span<const std::byte> data) -> duct::Re
     ptr += 4;
 
     const std::uint32_t version = ReadU32LE(ptr);
-    if ((version == kFormatVersionV0 && data.size() != kMaterialFileSizeV0) ||
-        (version == kFormatVersionV1 && data.size() != kMaterialFileSizeV1)) {
+    if ((version == kFormatVersion1 && data.size() != kMaterialFileSizeFormat1) ||
+        (version == kFormatVersion2 && data.size() != kMaterialFileSizeFormat2)) {
         return duct::Result<std::pair<MaterialResource, MaterialMigrationReport>>::Err(
             duct::ErrorCode::InvalidData,
             "Legacy version " + std::to_string(version) + " has malformed size " +
                 std::to_string(data.size()),
             duct::ErrorSubsystem::Resource);
     }
-    if (version != kFormatVersionV0 && version != kFormatVersionV1) {
+    if (version != kFormatVersion1 && version != kFormatVersion2) {
         return duct::Result<std::pair<MaterialResource, MaterialMigrationReport>>::Err(
             duct::ErrorCode::InvalidData,
             "Unsupported legacy material version for migration: " + std::to_string(version),
@@ -289,7 +289,7 @@ auto ReadLegacyMaterialForMigration(std::span<const std::byte> data) -> duct::Re
     float normalScale = 1.0f;
     duct::math::float3 emissiveFactor{0.0f, 0.0f, 0.0f};
 
-    if (version == kFormatVersionV1) {
+    if (version == kFormatVersion2) {
         metallicFactor = ReadFloatLE(ptr);
         ptr += 4;
         roughnessFactor = ReadFloatLE(ptr);
@@ -306,9 +306,9 @@ auto ReadLegacyMaterialForMigration(std::span<const std::byte> data) -> duct::Re
     ptr += 8;
 
     MaterialTextureSlots slots;
-    slots.albedoMap.assetId = duct::core::AssetId{albedoHi, albedoLo};
+    slots.baseColorMap.assetId = duct::core::AssetId{albedoHi, albedoLo};
 
-    if (version == kFormatVersionV1) {
+    if (version == kFormatVersion2) {
         const std::uint64_t normalHi = ReadU64LE(ptr);
         ptr += 8;
         const std::uint64_t normalLo = ReadU64LE(ptr);
@@ -459,7 +459,7 @@ auto duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromB
     ptr += 8;
 
     MaterialTextureSlots slots;
-    slots.albedoMap.assetId = duct::core::AssetId{albedoHi, albedoLo};
+    slots.baseColorMap.assetId = duct::core::AssetId{albedoHi, albedoLo};
 
     const std::uint64_t normalHi = ReadU64LE(ptr);
     ptr += 8;

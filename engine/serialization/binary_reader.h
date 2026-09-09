@@ -24,7 +24,7 @@ class BinaryReader {
         -> duct::Result<void>;
 
     [[nodiscard]] auto ReadObject(void* objectBuffer, std::uint64_t expectedTypeHash,
-                                  SerializationSchemaKind schemaKind) -> duct::Result<void>;
+                                  SchemaKind schemaKind) -> duct::Result<void>;
 
     [[nodiscard]] auto GetObjectCount() const -> std::uint32_t;
 

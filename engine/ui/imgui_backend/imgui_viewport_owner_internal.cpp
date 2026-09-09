@@ -164,7 +164,7 @@ struct ImGuiViewportOwner::Impl {
     RendererRoot rendererRoot{};
     MultiViewportPolicy policy = MultiViewportPolicy::Disabled;
     platform::Platform* platform = nullptr;
-    rhi::RHIDevice* device = nullptr;
+    rhi::Device* device = nullptr;
     platform::Window* primaryWindow = nullptr;
     rhi::PresentationTargetHandle primaryTarget{};
     platform::WindowSurfaceIntent surfaceIntent = platform::WindowSurfaceIntent::NativeHandleOnly;
@@ -172,9 +172,9 @@ struct ImGuiViewportOwner::Impl {
     std::unordered_map<ImGuiID, std::unique_ptr<ViewportRecord>> records{};
     std::unordered_map<std::uint64_t, ImGuiViewport*> viewportByWindow{};
     std::vector<RetiringWindow> retiringWindows{};
-    std::vector<SupplementalPresentationFault> faults{};
+    std::vector<SupplementalFault> faults{};
     std::optional<Error> fatalError{};
-    std::optional<SupplementalPresentationFaultStage> injectedFailure{};
+    std::optional<SupplementalFaultStage> injectedFailure{};
     MultiViewportBudgetDesc budget{};
     std::array<bool, 5> mouseButtonsDown{};
     std::optional<platform::WindowId> capturedWindow{};
@@ -195,7 +195,7 @@ struct ImGuiViewportOwner::Impl {
         }
     }
 
-    void QueueFault(SupplementalPresentationFaultStage stage,
+    void QueueFault(SupplementalFaultStage stage,
                     std::optional<platform::WindowId> windowId,
                     std::optional<rhi::PresentationTargetHandle> target, Error failure) {
         if (faults.size() >= budget.maxQueuedFaults) {
@@ -204,7 +204,7 @@ struct ImGuiViewportOwner::Impl {
                 "ImGui supplemental presentation fault queue exceeded its bounded capacity"));
             return;
         }
-        faults.push_back(SupplementalPresentationFault{
+        faults.push_back(SupplementalFault{
             .stage = stage,
             .windowId = windowId,
             .presentationTarget = target,
@@ -223,14 +223,14 @@ struct ImGuiViewportOwner::Impl {
         const std::optional<rhi::PresentationTargetHandle> target =
             record->target.IsValid() ? std::optional<rhi::PresentationTargetHandle>{record->target}
                                      : std::nullopt;
-        QueueFault(SupplementalPresentationFaultStage::PlatformWindowOperation,
+        QueueFault(SupplementalFaultStage::PlatformWindowOperation,
                    record->WindowRef()->Id(), target, std::move(failure).WithContext(operation));
         RequestAuxiliaryRetirement(*record);
     }
 
     void HandlePlatformWindowOperation(ImGuiViewport* viewport, Result<void> result,
                                        const char* operation) {
-        if (ConsumeInjectedFailure(SupplementalPresentationFaultStage::PlatformWindowOperation)) {
+        if (ConsumeInjectedFailure(SupplementalFaultStage::PlatformWindowOperation)) {
             Error injected =
                 MakeViewportError(ErrorCode::PlatformFailure,
                                   "Injected one-shot auxiliary platform Window operation failure");
@@ -279,7 +279,7 @@ struct ImGuiViewportOwner::Impl {
                 ? platform::WindowShowActivation::NoActivate
                 : platform::WindowShowActivation::Activate;
         auto shown =
-            ConsumeInjectedFailure(SupplementalPresentationFaultStage::PlatformWindowOperation)
+            ConsumeInjectedFailure(SupplementalFaultStage::PlatformWindowOperation)
                 ? Result<void>::Err(ErrorCode::PlatformFailure,
                                     "Injected one-shot auxiliary first-show failure",
                                     ErrorSubsystem::Editor)
@@ -299,7 +299,7 @@ struct ImGuiViewportOwner::Impl {
         return static_cast<std::size_t>(live) + retiringWindows.size();
     }
 
-    [[nodiscard]] bool ConsumeInjectedFailure(SupplementalPresentationFaultStage stage) noexcept {
+    [[nodiscard]] bool ConsumeInjectedFailure(SupplementalFaultStage stage) noexcept {
         if (injectedFailure != stage) {
             return false;
         }
@@ -406,7 +406,7 @@ struct ImGuiViewportOwner::Impl {
 
         auto created = platform->CreateWindow(desc);
         if (created.IsErr()) {
-            QueueFault(SupplementalPresentationFaultStage::PlatformWindowCreate, std::nullopt,
+            QueueFault(SupplementalFaultStage::PlatformWindowCreate, std::nullopt,
                        std::nullopt, std::move(created).TakeError());
             viewport->PlatformRequestClose = true;
             return Result<void>::Ok();
@@ -433,7 +433,7 @@ struct ImGuiViewportOwner::Impl {
                 if (report.nativeHideFailure.has_value()) {
                     failure = std::move(failure).WithRelated(std::move(*report.nativeHideFailure));
                 }
-                QueueFault(SupplementalPresentationFaultStage::PlatformWindowCreate,
+                QueueFault(SupplementalFaultStage::PlatformWindowCreate,
                            record->ownedWindow->Id(), std::nullopt, std::move(failure));
             }
             viewport->PlatformRequestClose = true;
@@ -492,7 +492,7 @@ struct ImGuiViewportOwner::Impl {
                     record->target.IsValid()
                         ? std::optional<rhi::PresentationTargetHandle>{record->target}
                         : std::nullopt;
-                QueueFault(SupplementalPresentationFaultStage::Retirement, windowId, target,
+                QueueFault(SupplementalFaultStage::Retirement, windowId, target,
                            std::move(*report.nativeHideFailure));
             }
         }
@@ -528,8 +528,8 @@ struct ImGuiViewportOwner::Impl {
                                      "Renderer_CreateWindow requires a new auxiliary window",
                                      ErrorSubsystem::Editor);
         }
-        if (ConsumeInjectedFailure(SupplementalPresentationFaultStage::PresentationTargetCreate)) {
-            QueueFault(SupplementalPresentationFaultStage::PresentationTargetCreate,
+        if (ConsumeInjectedFailure(SupplementalFaultStage::PresentationTargetCreate)) {
+            QueueFault(SupplementalFaultStage::PresentationTargetCreate,
                        record->WindowRef()->Id(), std::nullopt,
                        MakeViewportError(ErrorCode::BackendFailure,
                                          "Injected one-shot presentation-target creation failure"));
@@ -544,7 +544,7 @@ struct ImGuiViewportOwner::Impl {
                                       .debugName = "imgui_auxiliary_viewport",
                                   });
         if (created.IsErr()) {
-            QueueFault(SupplementalPresentationFaultStage::PresentationTargetCreate,
+            QueueFault(SupplementalFaultStage::PresentationTargetCreate,
                        record->WindowRef()->Id(), std::nullopt, std::move(created).TakeError());
             RequestAuxiliaryRetirement(*record);
             return Result<void>::Ok();
@@ -560,7 +560,7 @@ struct ImGuiViewportOwner::Impl {
             } else {
                 record->retirementTicket = release.Unwrap();
                 record->target.Reset();
-                QueueFault(SupplementalPresentationFaultStage::PresentationTargetCreate,
+                QueueFault(SupplementalFaultStage::PresentationTargetCreate,
                            record->WindowRef()->Id(), std::nullopt, std::move(failure));
             }
             RequestAuxiliaryRetirement(*record);
@@ -579,7 +579,7 @@ struct ImGuiViewportOwner::Impl {
             } else {
                 record->retirementTicket = release.Unwrap();
                 record->target.Reset();
-                QueueFault(SupplementalPresentationFaultStage::PresentationTargetCreate,
+                QueueFault(SupplementalFaultStage::PresentationTargetCreate,
                            record->WindowRef()->Id(), std::nullopt, std::move(failure));
             }
             RequestAuxiliaryRetirement(*record);
@@ -605,7 +605,7 @@ struct ImGuiViewportOwner::Impl {
         if (record->target.IsValid()) {
             const auto target = record->target;
             std::optional<Error> simulatedFailure;
-            if (ConsumeInjectedFailure(SupplementalPresentationFaultStage::Retirement)) {
+            if (ConsumeInjectedFailure(SupplementalFaultStage::Retirement)) {
                 simulatedFailure.emplace(
                     MakeViewportError(ErrorCode::BackendFailure,
                                       "Injected one-shot presentation-target release failure"));
@@ -621,7 +621,7 @@ struct ImGuiViewportOwner::Impl {
                 record->retirementTicket = released.Unwrap();
                 record->target.Reset();
                 if (simulatedFailure.has_value()) {
-                    QueueFault(SupplementalPresentationFaultStage::Retirement,
+                    QueueFault(SupplementalFaultStage::Retirement,
                                record->WindowRef()->Id(), target, std::move(*simulatedFailure));
                 }
             }
@@ -666,8 +666,8 @@ struct ImGuiViewportOwner::Impl {
                                      "Renderer_SetWindowSize has no live presentation target",
                                      ErrorSubsystem::Editor);
         }
-        if (ConsumeInjectedFailure(SupplementalPresentationFaultStage::Resize)) {
-            QueueFault(SupplementalPresentationFaultStage::Resize, record->WindowRef()->Id(),
+        if (ConsumeInjectedFailure(SupplementalFaultStage::Resize)) {
+            QueueFault(SupplementalFaultStage::Resize, record->WindowRef()->Id(),
                        record->target,
                        MakeViewportError(ErrorCode::BackendFailure,
                                          "Injected one-shot presentation-target resize failure"));
@@ -678,7 +678,7 @@ struct ImGuiViewportOwner::Impl {
         auto resized = device->NotifyPresentationTargetExtentChanged(
             record->target, RoundedPositive(size.x), RoundedPositive(size.y));
         if (resized.IsErr()) {
-            QueueFault(SupplementalPresentationFaultStage::Resize, record->WindowRef()->Id(),
+            QueueFault(SupplementalFaultStage::Resize, record->WindowRef()->Id(),
                        record->target, std::move(resized).TakeError());
             record->resizeFailureCloseRequested = true;
             RequestAuxiliaryRetirement(*record);
@@ -1347,7 +1347,7 @@ auto ImGuiViewportOwner::ConfigureToolWindow(ImGuiPlatformViewportId viewport,
     return window->GetChromeCapabilities();
 }
 
-auto ImGuiViewportOwner::SubmitPlatformViewportHitTest(ImGuiPlatformViewportId viewport,
+auto ImGuiViewportOwner::SubmitHitTestProvider(ImGuiPlatformViewportId viewport,
                                                        platform::WindowHitTestProvider provider)
     -> Result<void> {
     if (!impl_->initialized || impl_->policy != MultiViewportPolicy::Required) {
@@ -1371,7 +1371,7 @@ auto ImGuiViewportOwner::SubmitPlatformViewportHitTest(ImGuiPlatformViewportId v
     return window->SetHitTestProvider(std::move(provider));
 }
 
-auto ImGuiViewportOwner::MinimizePlatformViewport(ImGuiPlatformViewportId viewport)
+auto ImGuiViewportOwner::Minimize(ImGuiPlatformViewportId viewport)
     -> Result<void> {
     if (!impl_->initialized || impl_->policy != MultiViewportPolicy::Required) {
         return Result<void>::Err(
@@ -1396,7 +1396,7 @@ auto ImGuiViewportOwner::MinimizePlatformViewport(ImGuiPlatformViewportId viewpo
     return window->Minimize();
 }
 
-auto ImGuiViewportOwner::MaximizeOrRestorePlatformViewport(ImGuiPlatformViewportId viewport)
+auto ImGuiViewportOwner::ToggleMaximize(ImGuiPlatformViewportId viewport)
     -> Result<void> {
     if (!impl_->initialized || impl_->policy != MultiViewportPolicy::Required) {
         return Result<void>::Err(
@@ -1418,7 +1418,7 @@ auto ImGuiViewportOwner::MaximizeOrRestorePlatformViewport(ImGuiPlatformViewport
             "Viewport maximize/restore requires a live managed auxiliary Duct host",
             ErrorSubsystem::Editor);
     }
-    return window->MaximizeOrRestore();
+    return window->ToggleMaximize();
 }
 
 void ImGuiViewportOwner::OnPlatformCreateWindow(ImGuiViewport* viewport) {
@@ -1493,7 +1493,7 @@ void ImGuiViewportOwner::OnRendererSetWindowSize(ImGuiViewport* viewport, ImVec2
     impl_->OnRendererSetWindowSize(viewport, size);
 }
 
-auto ImGuiViewportOwner::ArmFailureInjection(SupplementalPresentationFaultStage stage)
+auto ImGuiViewportOwner::ArmFailureInjection(SupplementalFaultStage stage)
     -> Result<void> {
     if (!IsRequired()) {
         return Result<void>::Err(
@@ -1502,14 +1502,14 @@ auto ImGuiViewportOwner::ArmFailureInjection(SupplementalPresentationFaultStage 
             ErrorSubsystem::Editor);
     }
     switch (stage) {
-    case SupplementalPresentationFaultStage::PlatformWindowOperation:
-    case SupplementalPresentationFaultStage::PresentationTargetCreate:
-    case SupplementalPresentationFaultStage::Resize:
-    case SupplementalPresentationFaultStage::Present:
-    case SupplementalPresentationFaultStage::Retirement:
+    case SupplementalFaultStage::PlatformWindowOperation:
+    case SupplementalFaultStage::PresentationTargetCreate:
+    case SupplementalFaultStage::Resize:
+    case SupplementalFaultStage::Present:
+    case SupplementalFaultStage::Retirement:
         break;
-    case SupplementalPresentationFaultStage::PlatformWindowCreate:
-    case SupplementalPresentationFaultStage::Acquire:
+    case SupplementalFaultStage::PlatformWindowCreate:
+    case SupplementalFaultStage::Acquire:
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Requested supplemental presentation stage is not injectable",
                                  ErrorSubsystem::Editor);
@@ -1524,14 +1524,14 @@ auto ImGuiViewportOwner::ArmFailureInjection(SupplementalPresentationFaultStage 
 }
 
 auto ImGuiViewportOwner::PendingFailureInjection() const
-    -> Result<std::optional<SupplementalPresentationFaultStage>> {
+    -> Result<std::optional<SupplementalFaultStage>> {
     if (!IsRequired()) {
-        return Result<std::optional<SupplementalPresentationFaultStage>>::Err(
+        return Result<std::optional<SupplementalFaultStage>>::Err(
             ErrorCode::InvalidState,
             "Failure injection query requires an initialized Required multi-viewport backend",
             ErrorSubsystem::Editor);
     }
-    return Result<std::optional<SupplementalPresentationFaultStage>>::Ok(impl_->injectedFailure);
+    return Result<std::optional<SupplementalFaultStage>>::Ok(impl_->injectedFailure);
 }
 
 auto ImGuiViewportOwner::ProcessEvent(const platform::Event& event) -> Result<void> {
@@ -1883,7 +1883,7 @@ auto ImGuiViewportOwner::CollectPresentationTargets() const
     return Result<std::vector<rhi::PresentationTargetHandle>>::Ok(std::move(targets));
 }
 
-auto ImGuiViewportOwner::ProcessFrameReport(const SupplementalPresentationFrameReportView& report)
+auto ImGuiViewportOwner::ProcessFrameReport(const SupplementalFrameReportView& report)
     -> Result<void> {
     if (!IsRequired()) {
         return Result<void>::Err(ErrorCode::InvalidState,
@@ -1910,7 +1910,7 @@ auto ImGuiViewportOwner::ProcessFrameReport(const SupplementalPresentationFrameR
         }
         if (unavailable.reason == rhi::PresentationUnavailableReason::SurfaceLost) {
             impl_->QueueFault(
-                SupplementalPresentationFaultStage::Acquire, record->WindowRef()->Id(),
+                SupplementalFaultStage::Acquire, record->WindowRef()->Id(),
                 unavailable.target,
                 MakeViewportError(
                     ErrorCode::BackendFailure,
@@ -1925,7 +1925,7 @@ auto ImGuiViewportOwner::ProcessFrameReport(const SupplementalPresentationFrameR
                                      "Supplemental acquire failure target is not owned by ImGui",
                                      ErrorSubsystem::Editor);
         }
-        impl_->QueueFault(SupplementalPresentationFaultStage::Acquire, record->WindowRef()->Id(),
+        impl_->QueueFault(SupplementalFaultStage::Acquire, record->WindowRef()->Id(),
                           failed.target, failed.failure);
         impl_->RequestAuxiliaryRetirement(*record);
     }
@@ -1943,9 +1943,9 @@ auto ImGuiViewportOwner::ProcessFrameReport(const SupplementalPresentationFrameR
                                          "Presented supplemental target has zero extent",
                                          ErrorSubsystem::Editor);
             }
-            if (impl_->ConsumeInjectedFailure(SupplementalPresentationFaultStage::Present)) {
+            if (impl_->ConsumeInjectedFailure(SupplementalFaultStage::Present)) {
                 impl_->QueueFault(
-                    SupplementalPresentationFaultStage::Present, record->WindowRef()->Id(), target,
+                    SupplementalFaultStage::Present, record->WindowRef()->Id(), target,
                     MakeViewportError(ErrorCode::BackendFailure,
                                       "Injected one-shot presentation-target present failure"));
                 impl_->RequestAuxiliaryRetirement(*record);
@@ -1958,14 +1958,14 @@ auto ImGuiViewportOwner::ProcessFrameReport(const SupplementalPresentationFrameR
         } else if (const auto* notPresented = std::get_if<rhi::NotPresentedTarget>(&outcome)) {
             if (notPresented->reason == rhi::NotPresentedReason::SurfaceLost) {
                 impl_->QueueFault(
-                    SupplementalPresentationFaultStage::Present, record->WindowRef()->Id(), target,
+                    SupplementalFaultStage::Present, record->WindowRef()->Id(), target,
                     MakeViewportError(
                         ErrorCode::BackendFailure,
                         "Auxiliary presentation surface was lost while presenting the target"));
                 impl_->RequestAuxiliaryRetirement(*record);
             }
         } else if (const auto* failed = std::get_if<rhi::FailedPresentationTarget>(&outcome)) {
-            impl_->QueueFault(SupplementalPresentationFaultStage::Present,
+            impl_->QueueFault(SupplementalFaultStage::Present,
                               record->WindowRef()->Id(), target, failed->failure);
             impl_->RequestAuxiliaryRetirement(*record);
         }
@@ -1973,25 +1973,25 @@ auto ImGuiViewportOwner::ProcessFrameReport(const SupplementalPresentationFrameR
     return impl_->CheckFatal();
 }
 
-auto ImGuiViewportOwner::TakeFaults() -> Result<std::vector<SupplementalPresentationFault>> {
+auto ImGuiViewportOwner::TakeFaults() -> Result<std::vector<SupplementalFault>> {
     if (!impl_->initialized) {
-        return Result<std::vector<SupplementalPresentationFault>>::Err(
+        return Result<std::vector<SupplementalFault>>::Err(
             ErrorCode::NotInitialized, "ImGuiViewportBackend not initialized",
             ErrorSubsystem::Editor);
     }
     auto result = std::move(impl_->faults);
     impl_->faults.clear();
-    return Result<std::vector<SupplementalPresentationFault>>::Ok(std::move(result));
+    return Result<std::vector<SupplementalFault>>::Ok(std::move(result));
 }
 
-auto ImGuiViewportOwner::GetDiagnostics() const -> Result<SupplementalPresentationDiagnostics> {
+auto ImGuiViewportOwner::GetDiagnostics() const -> Result<SupplementalDiagnostics> {
     if (!IsRequired()) {
-        return Result<SupplementalPresentationDiagnostics>::Err(
+        return Result<SupplementalDiagnostics>::Err(
             ErrorCode::InvalidState,
             "Supplemental presentation diagnostics require Required policy",
             ErrorSubsystem::Editor);
     }
-    SupplementalPresentationDiagnostics diagnostics{};
+    SupplementalDiagnostics diagnostics{};
     diagnostics.managedAuxiliaryWindowBudget = impl_->budget.maxManagedAuxiliaryWindows;
     diagnostics.faultQueueBudget = impl_->budget.maxQueuedFaults;
     diagnostics.queuedFaults = impl_->faults.size();
@@ -2018,7 +2018,7 @@ auto ImGuiViewportOwner::GetDiagnostics() const -> Result<SupplementalPresentati
             ++diagnostics.unreleasedRetiringTargets;
         }
     }
-    return Result<SupplementalPresentationDiagnostics>::Ok(diagnostics);
+    return Result<SupplementalDiagnostics>::Ok(diagnostics);
 }
 
 auto ImGuiViewportOwner::ServiceRetirements(rhi::PresentationRetirementServiceMode mode)
@@ -2040,7 +2040,7 @@ auto ImGuiViewportOwner::ServiceRetirements(rhi::PresentationRetirementServiceMo
                     retiring.unreleasedTarget.IsValid()
                         ? std::optional<rhi::PresentationTargetHandle>{retiring.unreleasedTarget}
                         : std::nullopt;
-                impl_->QueueFault(SupplementalPresentationFaultStage::Retirement, retiring.windowId,
+                impl_->QueueFault(SupplementalFaultStage::Retirement, retiring.windowId,
                                   target, std::move(*report.nativeHideFailure));
             }
         }
@@ -2054,7 +2054,7 @@ auto ImGuiViewportOwner::ServiceRetirements(rhi::PresentationRetirementServiceMo
             retiring.unreleasedTarget.Reset();
         }
     }
-    auto service = impl_->device->ServicePresentationTargetRetirements(mode);
+    auto service = impl_->device->ServicePresentationRetirements(mode);
     if (service.IsErr()) {
         return Result<void>::Err(std::move(service).TakeError());
     }

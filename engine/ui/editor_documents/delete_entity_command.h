@@ -28,11 +28,11 @@ class DeleteEntityCommand final : public editor_framework::ICommand {
     [[nodiscard]] auto Label() const -> std::string_view override;
 
   private:
-    DeleteEntityCommand(core::SceneEntityId rootId, scene::SceneSubtreeSnapshot snapshot)
+    DeleteEntityCommand(core::SceneEntityId rootId, scene::SubtreeSnapshot snapshot)
         : rootId_(rootId), snapshot_(std::move(snapshot)) {}
 
     core::SceneEntityId rootId_{};
-    scene::SceneSubtreeSnapshot snapshot_;
+    scene::SubtreeSnapshot snapshot_;
 };
 
 } // namespace duct::editor_documents

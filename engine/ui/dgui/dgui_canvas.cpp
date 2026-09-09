@@ -36,7 +36,7 @@ namespace {
     return Vec2{.x = value.x, .y = value.y};
 }
 
-[[nodiscard]] auto ResolveFont(const ui_theme::UiFontBinding& binding, std::string_view owner)
+[[nodiscard]] auto ResolveFont(const ui_theme::FontBinding& binding, std::string_view owner)
     -> Result<ImFont*> {
     if (!binding.handle.IsValid() || !std::isfinite(binding.sizePx) || binding.sizePx <= 0.0F) {
         return Result<ImFont*>::Err(ErrorCode::InvalidData,
@@ -46,7 +46,7 @@ namespace {
     return detail::ResolveNativeFont(binding.handle, owner);
 }
 
-[[nodiscard]] auto ValidateExpectedFontDrawSize(const ui_theme::UiFontBinding& binding,
+[[nodiscard]] auto ValidateExpectedFontDrawSize(const ui_theme::FontBinding& binding,
                                                 float expectedDrawSizePx, std::string_view owner)
     -> Result<void> {
     constexpr float kSizeEpsilon = 0.01F;
@@ -121,8 +121,8 @@ namespace {
                : ImGui::GetWindowDrawList();
 }
 
-[[nodiscard]] auto BoundList(const Canvas& canvas) noexcept -> ImDrawList* {
-    return detail::DguiCanvasAccess::BoundDrawList(canvas);
+[[nodiscard]] auto BoundDrawList(const Canvas& canvas) noexcept -> ImDrawList* {
+    return detail::CanvasAccess::BoundDrawList(canvas);
 }
 
 [[nodiscard]] auto NativeRoundedCornerFlags(RectRoundedCorners roundedCorners)
@@ -387,7 +387,7 @@ auto Canvas::ValidateActiveCanvas(std::string_view operation) const -> Result<vo
     return Result<void>::Ok();
 }
 
-auto Canvas::MeasureText(const ui_theme::UiFontBinding& font, std::string_view text) const
+auto Canvas::MeasureText(const ui_theme::FontBinding& font, std::string_view text) const
     -> Result<Vec2> {
     auto active = ValidateActiveCanvas("DGUI canvas text measurement");
     if (active.IsErr()) {
@@ -401,7 +401,7 @@ auto Canvas::MeasureText(const ui_theme::UiFontBinding& font, std::string_view t
         font.sizePx, FLT_MAX, 0.0F, text.data(), text.data() + text.size())));
 }
 
-auto Canvas::MeasureText(const ui_theme::UiFontBinding& font, float expectedDrawSizePx,
+auto Canvas::MeasureText(const ui_theme::FontBinding& font, float expectedDrawSizePx,
                              std::string_view text) const -> Result<Vec2> {
     auto expected =
         ValidateExpectedFontDrawSize(font, expectedDrawSizePx, "DGUI canvas text measurement");
@@ -411,7 +411,7 @@ auto Canvas::MeasureText(const ui_theme::UiFontBinding& font, float expectedDraw
     return MeasureText(font, text);
 }
 
-auto Canvas::ElideText(const ui_theme::UiFontBinding& font, std::string_view text,
+auto Canvas::ElideText(const ui_theme::FontBinding& font, std::string_view text,
                            float maximumWidth, TextElideMode mode) const
     -> Result<TextElideResult> {
     if (!std::isfinite(maximumWidth)) {
@@ -486,7 +486,7 @@ auto Canvas::ElideText(const ui_theme::UiFontBinding& font, std::string_view tex
 
 auto Canvas::FramebufferScale() const noexcept -> float {
     const ui_runtime::UiDrawContext* ui =
-        frame_ != nullptr ? detail::DguiContextAccess::DrawContext(frame_->Context()) : nullptr;
+        frame_ != nullptr ? detail::ContextAccess::DrawContext(frame_->Context()) : nullptr;
     const float scale = ui != nullptr ? ui->scale.framebufferScale : 1.0F;
     return std::isfinite(scale) && scale > 0.0F ? scale : 1.0F;
 }
@@ -572,11 +572,11 @@ auto Canvas::PublishDragDropSource(std::string_view type, std::span<const std::b
         return Result<bool>::Err(ErrorCode::InvalidData, "DGUI drag payload is invalid",
                                  ErrorSubsystem::Editor);
     const auto& context = frame_->Context();
-    DUCT_TRY_ASSIGN(auto binding, context.ResolveFont(ui_theme::UiFontRole::Body));
+    DUCT_TRY_ASSIGN(auto binding, context.ResolveFont(ui_theme::FontRole::Body));
     DUCT_TRY_ASSIGN(auto font, ResolveFont(binding, "DGUI drag preview"));
-    DUCT_TRY_ASSIGN(auto textColor, context.ResolveColor(ui_theme::UiColorRole::TextSecondary));
-    DUCT_TRY_ASSIGN(auto background, context.ResolveColor(ui_theme::UiColorRole::SurfaceChrome));
-    DUCT_TRY_ASSIGN(auto border, context.ResolveColor(ui_theme::UiColorRole::Border));
+    DUCT_TRY_ASSIGN(auto textColor, context.ResolveColor(ui_theme::ColorRole::TextSecondary));
+    DUCT_TRY_ASSIGN(auto background, context.ResolveColor(ui_theme::ColorRole::SurfaceChrome));
+    DUCT_TRY_ASSIGN(auto border, context.ResolveColor(ui_theme::ColorRole::Border));
     DUCT_TRY_ASSIGN(auto scale, context.LayoutScale());
     DUCT_TRY_ASSIGN(auto label,
                     ElideText(binding, preview, 240.0F * scale.Value(), TextElideMode::Middle));
@@ -613,7 +613,7 @@ auto Canvas::AcceptDragDrop(Id id, Rect rect, std::string_view type)
     std::optional<DragDropPayload> result;
     if (ImGui::BeginDragDropTargetCustom(ImRect(ToImVec2(rect.min), ToImVec2(rect.max)),
                                          ImGui::GetID(targetId.c_str()))) {
-        auto accent = frame_->Context().ResolveColor(ui_theme::UiColorRole::Accent);
+        auto accent = frame_->Context().ResolveColor(ui_theme::ColorRole::Accent);
         if (accent.IsErr()) {
             ImGui::EndDragDropTarget();
             return Result<std::optional<DragDropPayload>>::Err(std::move(accent).TakeError());
@@ -649,7 +649,7 @@ auto Canvas::BeginClipScope(const CanvasClipScopeDesc& desc)
         return Result<CanvasClipScope>::Err(std::move(active).TakeError());
     }
     auto scopeId = frame_->Context().RegisterSemanticScope(
-        SemanticScopeKind::Clip, true, static_cast<std::uint8_t>(layer_), BoundList(*this));
+        SemanticScopeKind::Clip, true, static_cast<std::uint8_t>(layer_), BoundDrawList(*this));
     if (scopeId.IsErr()) {
         return Result<CanvasClipScope>::Err(std::move(scopeId).TakeError());
     }
@@ -664,7 +664,7 @@ auto Canvas::AddRectFilled(Vec2 min, Vec2 max, Color color, float rounding,
         return active;
     }
     DUCT_TRY_ASSIGN(auto flags, NativeRoundedCornerFlags(roundedCorners));
-    BoundList(*this)->AddRectFilled(ToImVec2(min), ToImVec2(max), color, rounding, flags);
+    BoundDrawList(*this)->AddRectFilled(ToImVec2(min), ToImVec2(max), color, rounding, flags);
     return Result<void>::Ok();
 }
 
@@ -679,7 +679,7 @@ auto Canvas::AddRectFilledMultiColor(Vec2 min, Vec2 max, Color upperLeft,
     if (active.IsErr()) {
         return active;
     }
-    BoundList(*this)->AddRectFilledMultiColor(ToImVec2(min), ToImVec2(max), upperLeft, upperRight,
+    BoundDrawList(*this)->AddRectFilledMultiColor(ToImVec2(min), ToImVec2(max), upperLeft, upperRight,
                                               lowerRight, lowerLeft);
     return Result<void>::Ok();
 }
@@ -690,7 +690,7 @@ auto Canvas::AddRect(Vec2 min, Vec2 max, Color color, float rounding,
     if (active.IsErr()) {
         return active;
     }
-    BoundList(*this)->AddRect(ToImVec2(min), ToImVec2(max), color, rounding, 0, thickness);
+    BoundDrawList(*this)->AddRect(ToImVec2(min), ToImVec2(max), color, rounding, 0, thickness);
     return Result<void>::Ok();
 }
 
@@ -700,7 +700,7 @@ auto Canvas::AddLine(Vec2 start, Vec2 end, Color color, float thickness)
     if (active.IsErr()) {
         return active;
     }
-    BoundList(*this)->AddLine(ToImVec2(start), ToImVec2(end), color, thickness);
+    BoundDrawList(*this)->AddLine(ToImVec2(start), ToImVec2(end), color, thickness);
     return Result<void>::Ok();
 }
 
@@ -714,7 +714,7 @@ auto Canvas::AddCircleFilled(Vec2 center, float radius, Color color, int segment
     if (active.IsErr()) {
         return active;
     }
-    BoundList(*this)->AddCircleFilled(ToImVec2(center), radius, color, segments);
+    BoundDrawList(*this)->AddCircleFilled(ToImVec2(center), radius, color, segments);
     return Result<void>::Ok();
 }
 
@@ -733,7 +733,7 @@ auto Canvas::AddCircle(Vec2 center, float radius, Color color, int segments,
     if (active.IsErr()) {
         return active;
     }
-    BoundList(*this)->AddCircle(ToImVec2(center), radius, color, segments, thickness);
+    BoundDrawList(*this)->AddCircle(ToImVec2(center), radius, color, segments, thickness);
     return Result<void>::Ok();
 }
 
@@ -747,7 +747,7 @@ auto Canvas::AddEllipseFilled(Vec2 center, Vec2 radius, Color color, float rotat
     if (active.IsErr()) {
         return active;
     }
-    BoundList(*this)->AddEllipseFilled(ToImVec2(center), ToImVec2(radius), color, rotation,
+    BoundDrawList(*this)->AddEllipseFilled(ToImVec2(center), ToImVec2(radius), color, rotation,
                                        segments);
     return Result<void>::Ok();
 }
@@ -762,7 +762,7 @@ auto Canvas::AddBezierCubic(Vec2 start, Vec2 control1, Vec2 control2, Vec2 end,
     if (active.IsErr()) {
         return active;
     }
-    BoundList(*this)->AddBezierCubic(ToImVec2(start), ToImVec2(control1), ToImVec2(control2),
+    BoundDrawList(*this)->AddBezierCubic(ToImVec2(start), ToImVec2(control1), ToImVec2(control2),
                                      ToImVec2(end), color, thickness, segments);
     return Result<void>::Ok();
 }
@@ -783,12 +783,12 @@ auto Canvas::AddConvexPolygonFilled(std::span<const Vec2> points, Color color)
     for (const Vec2 point : points) {
         nativePoints.push_back(ToImVec2(point));
     }
-    BoundList(*this)->AddConvexPolyFilled(nativePoints.data(),
+    BoundDrawList(*this)->AddConvexPolyFilled(nativePoints.data(),
                                           static_cast<int>(nativePoints.size()), color);
     return Result<void>::Ok();
 }
 
-auto Canvas::AddText(const ui_theme::UiFontBinding& font, Vec2 position, Color color,
+auto Canvas::AddText(const ui_theme::FontBinding& font, Vec2 position, Color color,
                          std::string_view text) -> Result<void> {
     auto active = ValidateActiveCanvas("DGUI canvas text");
     if (active.IsErr()) {
@@ -799,12 +799,12 @@ auto Canvas::AddText(const ui_theme::UiFontBinding& font, Vec2 position, Color c
         return Result<void>::Err(std::move(resolved).TakeError());
     }
     position = SnapToFramebufferPixelGrid(position, FramebufferScale());
-    BoundList(*this)->AddText(resolved.Unwrap(), font.sizePx, ToImVec2(position), color,
+    BoundDrawList(*this)->AddText(resolved.Unwrap(), font.sizePx, ToImVec2(position), color,
                               text.data(), text.data() + text.size());
     return Result<void>::Ok();
 }
 
-auto Canvas::AddText(const ui_theme::UiFontBinding& font, float expectedDrawSizePx,
+auto Canvas::AddText(const ui_theme::FontBinding& font, float expectedDrawSizePx,
                          Vec2 position, Color color, std::string_view text)
     -> Result<void> {
     auto expected = ValidateExpectedFontDrawSize(font, expectedDrawSizePx, "DGUI canvas text");
@@ -814,14 +814,14 @@ auto Canvas::AddText(const ui_theme::UiFontBinding& font, float expectedDrawSize
     return AddText(font, position, color, text);
 }
 
-auto Canvas::AddTextClipped(const ui_theme::UiFontBinding& font, Vec2 position,
+auto Canvas::AddTextClipped(const ui_theme::FontBinding& font, Vec2 position,
                                 Color color, std::string_view text, Vec2 clipMin,
                                 Vec2 clipMax) -> Result<void> {
     auto active = ValidateActiveCanvas("DGUI canvas clipped text");
     if (active.IsErr()) {
         return active;
     }
-    ImDrawList* drawList = BoundList(*this);
+    ImDrawList* drawList = BoundDrawList(*this);
     drawList->PushClipRect(ToImVec2(clipMin), ToImVec2(clipMax), true);
     auto result = AddText(font, position, color, text);
     drawList->PopClipRect();
@@ -838,7 +838,7 @@ auto Canvas::AddImage(ui_runtime::UiTextureHandle texture, Vec2 min, Vec2 max,
         return Result<void>::Err(ErrorCode::InvalidData, "DGUI canvas image texture is invalid",
                                  duct::ErrorSubsystem::Editor);
     }
-    BoundList(*this)->AddImage(NativeTexture(texture), ToImVec2(min), ToImVec2(max),
+    BoundDrawList(*this)->AddImage(NativeTexture(texture), ToImVec2(min), ToImVec2(max),
                                ImVec2{uv.u0, uv.v0}, ImVec2{uv.u1, uv.v1}, tint);
     return Result<void>::Ok();
 }
@@ -849,7 +849,7 @@ auto Canvas::AddIcon(ui_theme::EditorIconRole role, Vec2 min, Vec2 max, Color ti
     if (active.IsErr()) {
         return active;
     }
-    const ui_runtime::UiDrawContext* ui = detail::DguiContextAccess::DrawContext(frame_->Context());
+    const ui_runtime::UiDrawContext* ui = detail::ContextAccess::DrawContext(frame_->Context());
     if (ui == nullptr || ui->icons == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "DGUI canvas icon registry is unavailable",
                                  duct::ErrorSubsystem::Editor);
@@ -859,10 +859,10 @@ auto Canvas::AddIcon(ui_theme::EditorIconRole role, Vec2 min, Vec2 max, Color ti
     if (icon.IsErr()) {
         return Result<void>::Err(std::move(icon).TakeError());
     }
-    const ui_runtime::UiIconDesc desc = icon.Unwrap();
+    const ui_runtime::IconDesc desc = icon.Unwrap();
     min = SnapToFramebufferPixelGrid(min, framebufferScale);
     max = SnapToFramebufferPixelGrid(max, framebufferScale);
-    BoundList(*this)->AddImage(NativeTexture(desc.texture), ToImVec2(min), ToImVec2(max),
+    BoundDrawList(*this)->AddImage(NativeTexture(desc.texture), ToImVec2(min), ToImVec2(max),
                                ImVec2{desc.uv.u0, desc.uv.v0}, ImVec2{desc.uv.u1, desc.uv.v1},
                                tint);
     return Result<void>::Ok();
@@ -880,17 +880,17 @@ auto Canvas::AddImageQuad(ui_runtime::UiTextureHandle texture, Vec2 p0, Vec2 p1,
                                  "DGUI canvas image quad texture is invalid",
                                  duct::ErrorSubsystem::Editor);
     }
-    BoundList(*this)->AddImageQuad(NativeTexture(texture), ToImVec2(p0), ToImVec2(p1), ToImVec2(p2),
+    BoundDrawList(*this)->AddImageQuad(NativeTexture(texture), ToImVec2(p0), ToImVec2(p1), ToImVec2(p2),
                                    ToImVec2(p3), ImVec2{uv.u0, uv.v0}, ImVec2{uv.u1, uv.v0},
                                    ImVec2{uv.u1, uv.v1}, ImVec2{uv.u0, uv.v1}, tint);
     return Result<void>::Ok();
 }
 
 void Canvas::PushClipRectNative(Vec2 min, Vec2 max, bool intersect) {
-    BoundList(*this)->PushClipRect(ToImVec2(min), ToImVec2(max), intersect);
+    BoundDrawList(*this)->PushClipRect(ToImVec2(min), ToImVec2(max), intersect);
 }
 
-auto MeasureText(const ui_theme::UiFontBinding& font, std::string_view text) -> Result<Vec2> {
+auto MeasureText(const ui_theme::FontBinding& font, std::string_view text) -> Result<Vec2> {
     if (ImGui::GetCurrentContext() == nullptr || !detail::HasActiveNativeWindow()) {
         return Result<Vec2>::Err(ErrorCode::InvalidState,
                                      "DGUI text measurement requires an active window",

@@ -74,7 +74,7 @@ standards:
 |---|---|---|---|---|---|
 | ECS | `ecs::EntityHandle` | `{0,0}` | `ecs::World` / EnTT registry | 否；当前语义由 EnTT entity/version encoding 决定，pool 不应包住 EnTT public handle。 | No |
 | Resource | `resource::ResourceHandle<T>` | `{0,0}` | `resource::ResourceRegistry` | 可作为未来内部 slot/generation 存储复用点；仍需保留类型校验、path index、refcount/load state。 | No |
-| RHI | `rhi::*Handle` | `index == 0xFFFFFFFF` | `RHIDevice` backend registry | 部分 backend slot table 可借鉴 generation 规则，但 invalid encoding、retirement/fence 语义不同，不直接迁移 public handle。 | No |
+| RHI | `rhi::*Handle` | `index == 0xFFFFFFFF` | `Device` backend registry | 部分 backend slot table 可借鉴 generation 规则，但 invalid encoding、retirement/fence 语义不同，不直接迁移 public handle。 | No |
 | Jobs | `jobs::JobCounter` | `index == 0` | `jobs::JobSystem` | 否；slot 回收受 task completion、failure propagation、owner-thread wait/pump 约束，且已有 mutex/condition-variable lifecycle。 | No |
 
 `GenerationalPool<T>` 的作用域是“底层 primitive”，不是“统一所有 handle 的薄 wrapper”。调用方仍必须通过
@@ -95,7 +95,7 @@ scene、resource、save、prefab 或任何长期格式。
 | `Guid` / `AssetId` | `{0, 0}` | 不适用；缺失由 registry/database 报错 | 项目资产数据库或持久格式 |
 | `EntityHandle` | `{0, 0}` | index 越界、generation 不匹配或 entity 已销毁 | `ecs::World` |
 | `ResourceHandle<T>` | `{0, 0}` | index 越界、generation 不匹配、slot 空或类型不匹配 | `ResourceRegistry` |
-| RHI handles | `index == 0xFFFFFFFF` | index 越界、generation 不匹配或 backend slot 已释放 | `RHIDevice` backend registry |
+| RHI handles | `index == 0xFFFFFFFF` | index 越界、generation 不匹配或 backend slot 已释放 | `Device` backend registry |
 | `StringId` | `value == 0` | owner `StringInterner` 已 `Clear()`、销毁、或从未 intern；`Clear()` 后重建同文本会产生新 id；runtime key collision 返回显式错误 | `StringInterner` |
 | `ResourceRef<T>` cache | null cached handle | cache stale 时重新 resolve 或返回显式错误 | `AssetRegistry` + `ResourceRegistry` |
 

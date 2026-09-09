@@ -348,7 +348,7 @@ auto Run(Application& app) -> Result<void> {
                 break;
             }
             }
-        } else if (std::holds_alternative<RenderFrameNotPresented>(completion)) {
+        } else if (std::holds_alternative<FrameNotPresented>(completion)) {
             auto waited = waitForLifecycleOpportunity();
             if (waited.IsErr()) {
                 return waited;

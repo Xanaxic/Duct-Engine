@@ -117,8 +117,8 @@ auto RunGpuMeshUploadIntegration() -> duct::tests::rendering::GpuTestOutcome {
     std::printf("[INFO] Platform and window created.\n");
 
     // ── Create RHI device ───────────────────────────────────────────
-    duct::rhi::RHIConfig rhiConfig;
-    rhiConfig.validationPolicy = duct::rhi::RHIValidationPolicy::Optional;
+    duct::rhi::Config rhiConfig;
+    rhiConfig.validationPolicy = duct::rhi::ValidationPolicy::Optional;
     rhiConfig.maxFramesInFlight = 2;
 
     auto adapterSelection = duct::tests::rendering::SelectGpuTestAdapter(rhiConfig, window);
@@ -133,7 +133,7 @@ auto RunGpuMeshUploadIntegration() -> duct::tests::rendering::GpuTestOutcome {
                                                               ": " + adapterSelection.message);
     }
 
-    auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, *adapterSelection.adapter, window);
+    auto deviceResult = duct::rhi::CreateDevice(rhiConfig, *adapterSelection.adapter, window);
     if (deviceResult.IsErr()) {
         PrintResultError("CreateRHIDevice", deviceResult);
         std::printf("[FAIL] CreateRHIDevice failed after GPU/window preflight.\n");

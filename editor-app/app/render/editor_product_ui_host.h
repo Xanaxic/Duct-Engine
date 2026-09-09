@@ -35,8 +35,8 @@ class Window;
 }
 
 namespace duct::rhi {
-class RHICommandList;
-class RHIDevice;
+class CommandList;
+class Device;
 } // namespace duct::rhi
 
 namespace duct::editor {
@@ -53,7 +53,7 @@ enum class UiHostState : std::uint8_t {
 struct ProductUiHostDesc {
     std::string shaderDir;
     std::uint32_t framesInFlight = 0;
-    ui_theme::UiThemeId themeId = ui_theme::UiThemeId::EditorGraphite;
+    ui_theme::ThemeId themeId = ui_theme::ThemeId::EditorGraphite;
     std::string ownerName;
     ProductUiBackendOptions backendOptions{};
     // Product/accessibility multiplier only. Platform framebuffer scale is
@@ -68,7 +68,7 @@ struct ProductUiHostDesc {
 struct ProductUiEventResult {
     bool initialized = false;
     bool interactionFrozen = false;
-    imgui_backend::UiInputCaptureState capture{};
+    imgui_backend::InputCaptureState capture{};
 };
 
 namespace detail {
@@ -104,29 +104,29 @@ class ProductUiHost final : public render::IFrameRetirementSubscriber,
     [[nodiscard]] auto HasFinalizedFrame() const noexcept -> bool;
     [[nodiscard]] auto DiscardFinalizedFrame() -> Result<void>;
 
-    [[nodiscard]] auto RenderFinalizedFrame(rhi::RHICommandList& commandList,
+    [[nodiscard]] auto RenderFinalizedFrame(rhi::CommandList& commandList,
                                             std::uint32_t frameSlot,
-                                            render::RenderFrameSerial renderSerial) -> Result<void>;
+                                            render::FrameSerial renderSerial) -> Result<void>;
     [[nodiscard]] auto
     BuildMultiViewportFrameGraph(frame_graph::FrameGraph& frameGraph,
                                  std::span<const rhi::AcquiredPresentationTarget> acquiredTargets,
                                  rhi::FrameResourceContext frameResource,
-                                 render::RenderFrameSerial renderSerial, rhi::ClearColor clearColor,
+                                 render::FrameSerial renderSerial, rhi::ClearColor clearColor,
                                  std::span<const frame_graph::ResourceHandle> sampledResources = {})
         -> Result<void>;
 
     [[nodiscard]] auto IsMultiViewportRequired() const noexcept -> bool;
     [[nodiscard]] auto OwnsSupplementalWindow(platform::WindowId window) const noexcept -> bool;
-    [[nodiscard]] auto CollectSupplementalPresentationTargets() const
+    [[nodiscard]] auto CollectSupplementalTargets() const
         -> Result<std::vector<rhi::PresentationTargetHandle>>;
-    [[nodiscard]] auto ProcessSupplementalPresentationFrameReport(
-        const imgui_backend::SupplementalPresentationFrameReportView& report) -> Result<void>;
-    [[nodiscard]] auto TakeSupplementalPresentationFaults()
-        -> Result<std::vector<imgui_backend::SupplementalPresentationFault>>;
-    [[nodiscard]] auto GetSupplementalPresentationDiagnostics() const
-        -> Result<imgui_backend::SupplementalPresentationDiagnostics>;
+    [[nodiscard]] auto ProcessSupplementalFrameReport(
+        const imgui_backend::SupplementalFrameReportView& report) -> Result<void>;
+    [[nodiscard]] auto TakeSupplementalFaults()
+        -> Result<std::vector<imgui_backend::SupplementalFault>>;
+    [[nodiscard]] auto GetSupplementalDiagnostics() const
+        -> Result<imgui_backend::SupplementalDiagnostics>;
     [[nodiscard]] auto
-    ServiceSupplementalPresentationRetirements(rhi::PresentationRetirementServiceMode mode)
+    ServiceSupplementalRetirements(rhi::PresentationRetirementServiceMode mode)
         -> Result<void>;
     [[nodiscard]] auto QueryPlatformViewport(dgui::PlatformViewportId viewport) const
         -> Result<dgui::PlatformViewportInfo> override;
@@ -137,7 +137,7 @@ class ProductUiHost final : public render::IFrameRetirementSubscriber,
                                              platform::WindowHitTestProvider provider)
         -> Result<void> override;
     [[nodiscard]] auto Minimize(dgui::PlatformViewportId viewport) -> Result<void> override;
-    [[nodiscard]] auto MaximizeOrRestore(dgui::PlatformViewportId viewport)
+    [[nodiscard]] auto ToggleMaximize(dgui::PlatformViewportId viewport)
         -> Result<void> override;
     [[nodiscard]] auto HandleFramebufferResized(std::uint32_t width, std::uint32_t height)
         -> Result<void>;
@@ -151,7 +151,7 @@ class ProductUiHost final : public render::IFrameRetirementSubscriber,
                                                     std::uint32_t frameSlot) -> Result<void>;
     [[nodiscard]] auto RequestUnregisterTexture(ui_runtime::UiTextureHandle handle) -> Result<void>;
 
-    [[nodiscard]] auto InputCaptureState() const -> Result<imgui_backend::UiInputCaptureState>;
+    [[nodiscard]] auto InputCaptureState() const -> Result<imgui_backend::InputCaptureState>;
 
     [[nodiscard]] auto WouldScaleChange(float userScale,
                                         std::optional<float> notifiedDisplayScale) const
@@ -162,14 +162,14 @@ class ProductUiHost final : public render::IFrameRetirementSubscriber,
     [[nodiscard]] auto RebuildAfterDrain(app::EngineContext& engine) -> Result<void>;
     [[nodiscard]] auto ShutdownAfterDrain(app::EngineContext& engine) -> Result<void>;
 
-    void OnFrameSlotRetired(render::RenderFrameSlot slot,
-                            render::RenderFrameSerial serial) override;
-    void OnFrameSlotCanceled(render::RenderFrameSlot slot,
-                             render::RenderFrameSerial serial) override;
+    void OnFrameSlotRetired(render::FrameSlot slot,
+                            render::FrameSerial serial) override;
+    void OnFrameSlotCanceled(render::FrameSlot slot,
+                             render::FrameSerial serial) override;
 
     [[nodiscard]] auto IsInitialized() const noexcept -> bool;
     [[nodiscard]] auto State() const noexcept -> UiHostState;
-    [[nodiscard]] auto ScaleEnvironment() const noexcept -> const ui_runtime::UiScaleEnvironment&;
+    [[nodiscard]] auto ScaleEnvironment() const noexcept -> const ui_runtime::ScaleEnvironment&;
     [[nodiscard]] auto HasLiveGeneration() const noexcept -> bool;
     [[nodiscard]] auto UiRuntime() noexcept -> ui_runtime::Runtime&;
     [[nodiscard]] auto Runtime() noexcept -> dgui::Runtime&;
@@ -177,7 +177,7 @@ class ProductUiHost final : public render::IFrameRetirementSubscriber,
   private:
     [[nodiscard]] auto InitializeGeneration(app::EngineContext& engine) -> Result<void>;
     [[nodiscard]] auto ResolveScaleEnvironment(platform::Window& window, float userScale) const
-        -> Result<ui_runtime::UiScaleEnvironment>;
+        -> Result<ui_runtime::ScaleEnvironment>;
     [[nodiscard]] auto DestroyGenerationAfterDrain() -> Result<void>;
     void RollbackPartialGeneration() noexcept;
     [[nodiscard]] auto RequireBackend(std::string_view operation) const
@@ -189,10 +189,10 @@ class ProductUiHost final : public render::IFrameRetirementSubscriber,
     ui_runtime::Runtime uiRuntime_{};
     dgui::Runtime dguiRuntime_{};
     InteractiveResizeController resizeController_{};
-    std::optional<imgui_backend::UiBackendFinalizedFrameToken> finalizedFrame_;
+    std::optional<imgui_backend::FinalizedFrameToken> finalizedFrame_;
     UiHostState state_ = UiHostState::Cold;
-    ui_runtime::UiScaleEnvironment scaleEnvironment_{};
-    std::optional<ui_runtime::UiScaleEnvironment> requestedScaleEnvironment_;
+    ui_runtime::ScaleEnvironment scaleEnvironment_{};
+    std::optional<ui_runtime::ScaleEnvironment> requestedScaleEnvironment_;
     float displayScale_ = 0.0F;
     std::optional<float> requestedDisplayScale_;
     std::optional<platform::WindowId> primaryWindow_;

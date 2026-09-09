@@ -23,31 +23,31 @@ namespace {
 
 using namespace duct::dgui;
 
-class FontResolver final : public duct::ui_theme::IUiFontResolver {
+class FontResolver final : public duct::ui_theme::IFontResolver {
   public:
-    auto ResolveFont(const duct::ui_theme::UiFontSpec& spec)
-        -> duct::Result<duct::ui_theme::UiFontBinding> override {
-        return duct::Result<duct::ui_theme::UiFontBinding>::Ok(
+    auto ResolveFont(const duct::ui_theme::FontSpec& spec)
+        -> duct::Result<duct::ui_theme::FontBinding> override {
+        return duct::Result<duct::ui_theme::FontBinding>::Ok(
             {.handle = {.slot = 1, .generation = 1}, .sizePx = spec.sizePx});
     }
 };
 
 struct DockFixture {
-    duct::ui_theme::UiThemeRuntimeStore theme;
-    duct::ui_runtime::UiIconRegistry icons;
-    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    duct::ui_theme::RuntimeStore theme;
+    duct::ui_runtime::IconRegistry icons;
+    duct::ui_runtime::TexturePolicy texturePolicy;
     duct::ui_runtime::UiDrawContext draw;
 
     DockFixture() {
         ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
         FontResolver fonts;
-        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
+        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
         EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
         auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);
         EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
         EXPECT_TRUE(theme.Apply(tokens.Unwrap()).IsOk());
 
-        std::array<duct::ui_runtime::UiIconAtlasDesc,
+        std::array<duct::ui_runtime::IconAtlasDesc,
                    duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
             atlases{};
         for (std::size_t index = 0; index < atlases.size(); ++index) {
@@ -60,11 +60,11 @@ struct DockFixture {
         }
         EXPECT_TRUE(
             icons.ApplyAtlases(atlases, duct::ui_runtime::GeneratedEditorIconManifest()).IsOk());
-        const duct::ui_runtime::UiTextureRoleAvailabilityDesc availability{
-            .role = duct::ui_runtime::UiTextureRole::IconAtlas,
+        const duct::ui_runtime::TextureRoleAvailabilityDesc availability{
+            .role = duct::ui_runtime::TextureRole::IconAtlas,
             .availableSlots = 1,
         };
-        duct::ui_runtime::UiTexturePolicyDesc policy;
+        duct::ui_runtime::TexturePolicyDesc policy;
         policy.availability = &availability;
         policy.availabilityCount = 1;
         EXPECT_TRUE(texturePolicy.Initialize(policy).IsOk());

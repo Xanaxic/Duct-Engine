@@ -19,7 +19,7 @@ namespace duct::dgui {
 class Frame;
 
 namespace detail {
-struct DguiCanvasAccess;
+struct CanvasAccess;
 }
 
 enum class CanvasLayer : std::uint8_t {
@@ -120,13 +120,13 @@ class Canvas final {
     }
     [[nodiscard]] auto Layer() const noexcept -> CanvasLayer { return layer_; }
 
-    [[nodiscard]] auto MeasureText(const ui_theme::UiFontBinding& font, std::string_view text) const
+    [[nodiscard]] auto MeasureText(const ui_theme::FontBinding& font, std::string_view text) const
         -> Result<Vec2>;
     // Compatibility assertion for bespoke surfaces that still carry an authored expected size.
     // The expected size must match font.sizePx; DGUI never rescales a baked font binding.
-    [[nodiscard]] auto MeasureText(const ui_theme::UiFontBinding& font, float expectedDrawSizePx,
+    [[nodiscard]] auto MeasureText(const ui_theme::FontBinding& font, float expectedDrawSizePx,
                                    std::string_view text) const -> Result<Vec2>;
-    [[nodiscard]] auto ElideText(const ui_theme::UiFontBinding& font, std::string_view text,
+    [[nodiscard]] auto ElideText(const ui_theme::FontBinding& font, std::string_view text,
                                  float maximumWidth, TextElideMode mode) const
         -> Result<TextElideResult>;
     [[nodiscard]] auto FramebufferScale() const noexcept -> float;
@@ -169,12 +169,12 @@ class Canvas final {
                                       int segments = 0) -> Result<void>;
     [[nodiscard]] auto AddConvexPolygonFilled(std::span<const Vec2> points, Color color)
         -> Result<void>;
-    [[nodiscard]] auto AddText(const ui_theme::UiFontBinding& font, Vec2 position,
+    [[nodiscard]] auto AddText(const ui_theme::FontBinding& font, Vec2 position,
                                Color color, std::string_view text) -> Result<void>;
-    [[nodiscard]] auto AddText(const ui_theme::UiFontBinding& font, float expectedDrawSizePx,
+    [[nodiscard]] auto AddText(const ui_theme::FontBinding& font, float expectedDrawSizePx,
                                Vec2 position, Color color, std::string_view text)
         -> Result<void>;
-    [[nodiscard]] auto AddTextClipped(const ui_theme::UiFontBinding& font, Vec2 position,
+    [[nodiscard]] auto AddTextClipped(const ui_theme::FontBinding& font, Vec2 position,
                                       Color color, std::string_view text, Vec2 clipMin,
                                       Vec2 clipMax) -> Result<void>;
     [[nodiscard]] auto AddImage(ui_runtime::UiTextureHandle texture, Vec2 min, Vec2 max,
@@ -187,7 +187,7 @@ class Canvas final {
 
   private:
     friend class CanvasClipScope;
-    friend struct detail::DguiCanvasAccess;
+    friend struct detail::CanvasAccess;
 
     [[nodiscard]] auto ValidateActiveCanvas(std::string_view operation) const -> Result<void>;
     void PushClipRectNative(Vec2 min, Vec2 max, bool intersect);
@@ -200,7 +200,7 @@ class Canvas final {
     void* nativeDrawList_ = nullptr;
 };
 
-[[nodiscard]] auto MeasureText(const ui_theme::UiFontBinding& font, std::string_view text)
+[[nodiscard]] auto MeasureText(const ui_theme::FontBinding& font, std::string_view text)
     -> Result<Vec2>;
 
 } // namespace duct::dgui

@@ -18,18 +18,18 @@ namespace {
 constexpr float kSelectedClassThreshold = 0.5F;
 constexpr float kReferenceDepthBias = 0.0005F;
 
-[[nodiscard]] auto TestOverlayIdentity() -> duct::render::RenderGraphBindingIdentity {
-    return duct::render::RenderGraphBindingIdentity{
-        .frameSerial = duct::render::RenderFrameSerial{.value = 1},
-        .outputId = duct::render::RenderOutputId{"editor.viewport"},
+[[nodiscard]] auto TestOverlayIdentity() -> duct::render::GraphBindingIdentity {
+    return duct::render::GraphBindingIdentity{
+        .frameSerial = duct::render::FrameSerial{.value = 1},
+        .outputId = duct::render::OutputId{"editor.viewport"},
     };
 }
 
 [[nodiscard]] auto MakeSceneColorBinding(const duct::frame_graph::Builder& builder,
                                          duct::frame_graph::ResourceHandle resource,
                                          std::uint32_t extent = 64)
-    -> duct::render::RenderColorGraphBinding {
-    return duct::render::RenderColorGraphBinding{
+    -> duct::render::ColorGraphBinding {
+    return duct::render::ColorGraphBinding{
         .texture =
             {
                 .identity = TestOverlayIdentity(),
@@ -39,15 +39,15 @@ constexpr float kReferenceDepthBias = 0.0005F;
                 .format = duct::rhi::Format::R16G16B16A16_SFloat,
                 .sampleCount = 1,
             },
-        .colorDomain = duct::render::RenderColorDomain::SceneLinearHdr,
+        .colorDomain = duct::render::ColorDomain::SceneLinearHdr,
     };
 }
 
 [[nodiscard]] auto MakeSceneDepthBinding(const duct::frame_graph::Builder& builder,
                                          duct::frame_graph::ResourceHandle resource,
                                          std::uint32_t extent = 64)
-    -> duct::render::RenderDepthGraphBinding {
-    return duct::render::RenderDepthGraphBinding{
+    -> duct::render::DepthGraphBinding {
+    return duct::render::DepthGraphBinding{
         .texture =
             {
                 .identity = TestOverlayIdentity(),
@@ -57,15 +57,15 @@ constexpr float kReferenceDepthBias = 0.0005F;
                 .format = duct::rhi::Format::D32_SFloat,
                 .sampleCount = 1,
             },
-        .depthConvention = duct::render::RenderDepthConvention::ZeroToOneLessCompare,
+        .depthConvention = duct::render::DepthConvention::ZeroToOneLessCompare,
     };
 }
 
 [[nodiscard]] auto MakeDisplayColorBinding(const duct::frame_graph::Builder& builder,
                                            duct::frame_graph::ResourceHandle resource,
                                            std::uint32_t extent = 64)
-    -> duct::render::RenderColorGraphBinding {
-    return duct::render::RenderColorGraphBinding{
+    -> duct::render::ColorGraphBinding {
+    return duct::render::ColorGraphBinding{
         .texture =
             {
                 .identity = TestOverlayIdentity(),
@@ -75,7 +75,7 @@ constexpr float kReferenceDepthBias = 0.0005F;
                 .format = duct::rhi::Format::R8G8B8A8_UNorm,
                 .sampleCount = 1,
             },
-        .colorDomain = duct::render::RenderColorDomain::DisplayAcesUnorm,
+        .colorDomain = duct::render::ColorDomain::DisplayAcesUnorm,
     };
 }
 
@@ -83,7 +83,7 @@ constexpr float kReferenceDepthBias = 0.0005F;
 MakeObjectMaskBindings(const duct::frame_graph::Builder& builder,
                        duct::frame_graph::ResourceHandle depth,
                        duct::frame_graph::ResourceHandle selectionClass,
-                       duct::render::RenderGraphBindingIdentity identity = TestOverlayIdentity(),
+                       duct::render::GraphBindingIdentity identity = TestOverlayIdentity(),
                        std::uint32_t extent = 64) -> duct::render::ObjectMaskBindings {
     return duct::render::ObjectMaskBindings{
         .identity = identity,
@@ -98,7 +98,7 @@ MakeObjectMaskBindings(const duct::frame_graph::Builder& builder,
                         .format = duct::rhi::Format::D32_SFloat,
                         .sampleCount = 1,
                     },
-                .depthConvention = duct::render::RenderDepthConvention::ZeroToOneLessCompare,
+                .depthConvention = duct::render::DepthConvention::ZeroToOneLessCompare,
             },
         .selectionClass =
             {
@@ -269,15 +269,15 @@ TEST(EditorSelectionOutline, EmptyObjectMaskBuildsNoCompositeGpuWork) {
     ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
 
     duct::frame_graph::FrameGraph graph;
-    duct::render::RenderOverlayFrameContext context{
+    duct::render::OverlayFrameContext context{
         .frameGraph = graph,
         .expectedIdentity = TestOverlayIdentity(),
     };
     ASSERT_TRUE(pass.Unwrap()
-                    ->Build(context, duct::render::RenderOverlayPhase::SceneColorBeforeTonemap)
+                    ->Build(context, duct::render::OverlayPhase::SceneColorBeforeTonemap)
                     .IsOk());
     ASSERT_TRUE(pass.Unwrap()
-                    ->Build(context, duct::render::RenderOverlayPhase::ViewportColorAfterTonemap)
+                    ->Build(context, duct::render::OverlayPhase::ViewportColorAfterTonemap)
                     .IsOk());
     EXPECT_TRUE(graph.GetBuilder().GetDeclarations().empty());
     EXPECT_FALSE(pass.Unwrap()->FrameDiagnostics().consumedObjectMask);
@@ -348,7 +348,7 @@ TEST(EditorSelectionOutline, CompositeConsumesTypedObjectMaskBindings) {
                                         duct::rhi::StoreOp::Store)
                     .IsOk());
 
-    duct::render::RenderOverlayFrameContext context{
+    duct::render::OverlayFrameContext context{
         .frameGraph = graph,
         .expectedIdentity = TestOverlayIdentity(),
         .sceneColor = MakeSceneColorBinding(graph.GetBuilder(), sceneColor.Unwrap()),
@@ -370,10 +370,10 @@ TEST(EditorSelectionOutline, CompositeConsumesTypedObjectMaskBindings) {
                                         duct::rhi::StoreOp::Store)
                     .IsOk());
     ASSERT_TRUE(pass.Unwrap()
-                    ->Build(context, duct::render::RenderOverlayPhase::SceneColorBeforeTonemap)
+                    ->Build(context, duct::render::OverlayPhase::SceneColorBeforeTonemap)
                     .IsOk());
     ASSERT_TRUE(pass.Unwrap()
-                    ->Build(context, duct::render::RenderOverlayPhase::ViewportColorAfterTonemap)
+                    ->Build(context, duct::render::OverlayPhase::ViewportColorAfterTonemap)
                     .IsOk());
     EXPECT_TRUE(HasNamedPass(builder, "editor_selection_outline"));
     EXPECT_FALSE(HasNamedPass(builder, "editor_selection_mask"));
@@ -420,7 +420,7 @@ TEST(EditorSelectionOutline, WrongFrameSerialMaskBindingsFail) {
 
     auto wrongIdentity = TestOverlayIdentity();
     wrongIdentity.frameSerial.value = 99;
-    duct::render::RenderOverlayFrameContext context{
+    duct::render::OverlayFrameContext context{
         .frameGraph = graph,
         .expectedIdentity = TestOverlayIdentity(),
         .sceneDepth = MakeSceneDepthBinding(graph.GetBuilder(), sceneDepth.Unwrap()),
@@ -431,7 +431,7 @@ TEST(EditorSelectionOutline, WrongFrameSerialMaskBindingsFail) {
         .framesInFlight = 2,
     };
     auto composite =
-        pass.Unwrap()->Build(context, duct::render::RenderOverlayPhase::ViewportColorAfterTonemap);
+        pass.Unwrap()->Build(context, duct::render::OverlayPhase::ViewportColorAfterTonemap);
     ASSERT_TRUE(composite.IsErr());
     EXPECT_NE(std::string(composite.GetError().Message()).find("frame serial"), std::string::npos);
     EXPECT_FALSE(HasNamedPass(builder, "editor_selection_outline"));
@@ -469,8 +469,8 @@ TEST(EditorSelectionOutline, CompositeRejectsSceneLinearDisplayColor) {
     ASSERT_TRUE(maskTextures.IsOk()) << maskTextures.GetError().Message();
 
     auto display = MakeDisplayColorBinding(graph.GetBuilder(), viewportColor.Unwrap());
-    display.colorDomain = duct::render::RenderColorDomain::SceneLinearHdr;
-    duct::render::RenderOverlayFrameContext context{
+    display.colorDomain = duct::render::ColorDomain::SceneLinearHdr;
+    duct::render::OverlayFrameContext context{
         .frameGraph = graph,
         .expectedIdentity = TestOverlayIdentity(),
         .sceneDepth = MakeSceneDepthBinding(graph.GetBuilder(), sceneDepth.Unwrap()),
@@ -481,7 +481,7 @@ TEST(EditorSelectionOutline, CompositeRejectsSceneLinearDisplayColor) {
         .framesInFlight = 2,
     };
     auto composite =
-        pass.Unwrap()->Build(context, duct::render::RenderOverlayPhase::ViewportColorAfterTonemap);
+        pass.Unwrap()->Build(context, duct::render::OverlayPhase::ViewportColorAfterTonemap);
     ASSERT_TRUE(composite.IsErr());
     EXPECT_NE(std::string(composite.GetError().Message()).find("color domain"), std::string::npos);
     EXPECT_FALSE(HasNamedPass(builder, "editor_selection_outline"));
@@ -515,7 +515,7 @@ TEST(EditorSelectionOutline, FrameGraphAccessFailureDoesNotPublishComposite) {
     });
     ASSERT_TRUE(viewportColor.IsOk()) << viewportColor.GetError().Message();
 
-    duct::render::RenderOverlayFrameContext context{
+    duct::render::OverlayFrameContext context{
         .frameGraph = graph,
         .expectedIdentity = TestOverlayIdentity(),
         .sceneDepth = MakeSceneDepthBinding(graph.GetBuilder(), sceneDepth.Unwrap()),
@@ -525,7 +525,7 @@ TEST(EditorSelectionOutline, FrameGraphAccessFailureDoesNotPublishComposite) {
         .framesInFlight = 2,
     };
     auto composite =
-        pass.Unwrap()->Build(context, duct::render::RenderOverlayPhase::ViewportColorAfterTonemap);
+        pass.Unwrap()->Build(context, duct::render::OverlayPhase::ViewportColorAfterTonemap);
     ASSERT_TRUE(composite.IsErr());
     EXPECT_FALSE(HasNamedPass(builder, "editor_selection_outline"));
     EXPECT_FALSE(pass.Unwrap()->FrameDiagnostics().consumedObjectMask);

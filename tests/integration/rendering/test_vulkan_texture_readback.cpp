@@ -10,7 +10,7 @@
 //      BufferTextureCopyRegion::subresource.{arrayLayer,mipLevel} addressing on both upload and
 //      readback.
 //
-// Row layout is v0 tightly-packed (see RHIDevice::CopyTextureToBuffer / spec D6): the row stride
+// Row layout is v0 tightly-packed (see Device::CopyTextureToBuffer / spec D6): the row stride
 // is computed explicitly as width * bytesPerPixel with no row padding — no magic numbers. The
 // per-format bytesPerPixel are named constants at each call site.
 //
@@ -106,8 +106,8 @@ class VulkanTextureReadbackIntegration : public ::testing::Test {
         }
         window_.emplace(std::move(windowResult).Unwrap());
 
-        duct::rhi::RHIConfig config;
-        config.validationPolicy = duct::rhi::RHIValidationPolicy::Optional;
+        duct::rhi::Config config;
+        config.validationPolicy = duct::rhi::ValidationPolicy::Optional;
         config.enableDebugLabels = true;
         config.maxFramesInFlight = 2;
         config.preferredBackend = duct::rhi::Backend::Vulkan;
@@ -138,7 +138,7 @@ class VulkanTextureReadbackIntegration : public ::testing::Test {
         ASSERT_TRUE(selectedAdapterResult.IsOk()) << selectedAdapterResult.GetError().Message();
 
         auto deviceResult =
-            duct::rhi::CreateRHIDevice(config, selectedAdapterResult.Unwrap(), *window_);
+            duct::rhi::CreateDevice(config, selectedAdapterResult.Unwrap(), *window_);
         ASSERT_TRUE(deviceResult.IsOk()) << deviceResult.GetError().Message();
         auto created = std::move(deviceResult).Unwrap();
         device_ = std::move(created.device);
@@ -269,7 +269,7 @@ class VulkanTextureReadbackIntegration : public ::testing::Test {
     LogScope logScope_;
     std::optional<duct::platform::Platform> platform_;
     std::optional<duct::platform::Window> window_;
-    std::unique_ptr<duct::rhi::RHIDevice> device_;
+    std::unique_ptr<duct::rhi::Device> device_;
     duct::rhi::PresentationTargetHandle primaryPresentationTarget_{};
 };
 

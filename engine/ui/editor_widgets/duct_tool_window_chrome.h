@@ -14,7 +14,7 @@ namespace duct::editor_widgets {
 
 enum class ToolWindowChromeAction : std::uint8_t {
     None,
-    MaximizeOrRestore,
+    ToggleMaximize,
     Close,
 };
 
@@ -35,9 +35,9 @@ struct ToolWindowChromeLayout {
 };
 
 struct ToolWindowChromeVisualRoles {
-    ui_theme::UiColorRole background = ui_theme::UiColorRole::SurfaceChrome;
-    ui_theme::UiColorRole title = ui_theme::UiColorRole::TextPrimary;
-    ui_theme::UiColorRole divider = ui_theme::UiColorRole::Divider;
+    ui_theme::ColorRole background = ui_theme::ColorRole::SurfaceChrome;
+    ui_theme::ColorRole title = ui_theme::ColorRole::TextPrimary;
+    ui_theme::ColorRole divider = ui_theme::ColorRole::Divider;
 };
 
 struct ToolWindowChromeDesc {

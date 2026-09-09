@@ -41,7 +41,7 @@ struct ButtonDesc {
     bool disabled = false;
     bool hasIcon = false;
     ui_theme::EditorIconRole iconRole = ui_theme::EditorIconRole::DuctLogo;
-    ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Ui;
+    ui_theme::FontRole fontRole = ui_theme::FontRole::Ui;
     float width = 0.0F;
     float height = 0.0F;
     float iconSize = 0.0F;

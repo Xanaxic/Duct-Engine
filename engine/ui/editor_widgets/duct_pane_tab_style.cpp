@@ -9,13 +9,13 @@
 
 namespace duct::editor_widgets {
 
-auto ResolvePaneTabStyle(const ui_theme::UiThemeRuntimeTokens& tokens)
+auto ResolvePaneTabStyle(const ui_theme::RuntimeTokens& tokens)
     -> Result<PaneTabStyle> {
-    const auto font = tokens.fonts[static_cast<std::size_t>(ui_theme::UiFontRole::Body)];
+    const auto font = tokens.fonts[static_cast<std::size_t>(ui_theme::FontRole::Body)];
     const float padding =
-        tokens.metrics[static_cast<std::size_t>(ui_theme::UiMetricRole::DockTabPadding)];
+        tokens.metrics[static_cast<std::size_t>(ui_theme::MetricRole::DockTabPadding)];
     const float rounding =
-        tokens.metrics[static_cast<std::size_t>(ui_theme::UiMetricRole::BorderRadius)];
+        tokens.metrics[static_cast<std::size_t>(ui_theme::MetricRole::BorderRadius)];
     if (!font.handle.IsValid() || !std::isfinite(font.sizePx) || font.sizePx <= 0.0F ||
         !std::isfinite(padding) || padding < 0.0F || !std::isfinite(rounding) || rounding < 0.0F) {
         return Result<PaneTabStyle>::Err(
@@ -37,9 +37,9 @@ auto ResolvePaneTabStyle(const ui_theme::UiThemeRuntimeTokens& tokens)
 }
 
 auto ResolvePaneTabStyle(const dgui::Context& context) -> Result<PaneTabStyle> {
-    DUCT_TRY_ASSIGN(auto font, context.ResolveFont(ui_theme::UiFontRole::Body));
-    DUCT_TRY_ASSIGN(auto padding, context.ResolveMetric(ui_theme::UiMetricRole::DockTabPadding));
-    DUCT_TRY_ASSIGN(auto rounding, context.ResolveMetric(ui_theme::UiMetricRole::BorderRadius));
+    DUCT_TRY_ASSIGN(auto font, context.ResolveFont(ui_theme::FontRole::Body));
+    DUCT_TRY_ASSIGN(auto padding, context.ResolveMetric(ui_theme::MetricRole::DockTabPadding));
+    DUCT_TRY_ASSIGN(auto rounding, context.ResolveMetric(ui_theme::MetricRole::BorderRadius));
     if (!font.handle.IsValid() || !std::isfinite(font.sizePx) || font.sizePx <= 0.0F ||
         !std::isfinite(padding) || padding < 0.0F || !std::isfinite(rounding) || rounding < 0.0F) {
         return Result<PaneTabStyle>::Err(

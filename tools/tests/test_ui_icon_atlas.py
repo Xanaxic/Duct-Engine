@@ -120,8 +120,8 @@ def test_editor_icon_atlas_generator_packs_headers_and_check(tmp_path: Path) -> 
     assert atlas.main([*args, "--check"]) == 0
     assert "EditorIconRole::Save" in role_header.read_text(encoding="utf-8")
     generated_manifest = manifest_header.read_text(encoding="utf-8")
-    assert "UiIconPixelRect{0, 0, 24, 24}" in generated_manifest
-    assert "UiIconPixelRect{24, 0, 24, 24}" in generated_manifest
+    assert "IconPixelRect{0, 0, 24, 24}" in generated_manifest
+    assert "IconPixelRect{24, 0, 24, 24}" in generated_manifest
     provenance_text = provenance.read_text(encoding="utf-8")
     assert "Source Hash" in provenance_text
     assert "Generated Atlas SHA-256" in provenance_text

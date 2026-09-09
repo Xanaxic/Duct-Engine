@@ -474,7 +474,7 @@ auto IndexedObjectMaskPass::Build(const IndexedObjectMaskBuildDesc& desc)
                         .format = kSelectionDepthFormat,
                         .sampleCount = 1,
                     },
-                .depthConvention = render::RenderDepthConvention::ZeroToOneLessCompare,
+                .depthConvention = render::DepthConvention::ZeroToOneLessCompare,
             },
         .selectionClass =
             {

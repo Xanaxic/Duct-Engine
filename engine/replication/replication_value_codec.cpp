@@ -39,7 +39,7 @@ template <typename T>
 
 } // namespace
 
-auto GetReplicationWireSize(core::PropertyType type) -> Result<std::uint32_t> {
+auto GetWireSize(core::PropertyType type) -> Result<std::uint32_t> {
     switch (type) {
     case core::PropertyType::Float3:
         return Result<std::uint32_t>::Ok(12);
@@ -52,7 +52,7 @@ auto GetReplicationWireSize(core::PropertyType type) -> Result<std::uint32_t> {
     }
 }
 
-auto EncodeReplicatedValue(networking::PacketWriter& writer, core::PropertyType type,
+auto EncodeValue(networking::PacketWriter& writer, core::PropertyType type,
                            std::span<const std::byte> storage) -> Result<void> {
     switch (type) {
     case core::PropertyType::Float3: {
@@ -92,7 +92,7 @@ auto EncodeReplicatedValue(networking::PacketWriter& writer, core::PropertyType 
     }
 }
 
-auto DecodeReplicatedValue(networking::PacketReader& reader, core::PropertyType type,
+auto DecodeValue(networking::PacketReader& reader, core::PropertyType type,
                            std::size_t storageSize) -> Result<std::vector<std::byte>> {
     switch (type) {
     case core::PropertyType::Float3: {

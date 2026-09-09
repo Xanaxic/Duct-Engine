@@ -119,7 +119,7 @@ auto DecodeAnnounce(std::span<const std::byte> bytes) -> Result<std::vector<Anno
 }
 
 auto ApplyAnnounce(std::span<const std::byte> bytes, scene::SceneWorld& clientSceneWorld,
-                   ReplicationIdMap& idMap) -> Result<void> {
+                   IdMap& idMap) -> Result<void> {
     auto entriesResult = DecodeAnnounce(bytes);
     if (entriesResult.IsErr()) {
         return Result<void>::Err(std::move(entriesResult).TakeError());

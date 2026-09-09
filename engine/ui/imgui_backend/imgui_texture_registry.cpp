@@ -22,7 +22,7 @@ ImGuiTextureRegistry::~ImGuiTextureRegistry() {
     Shutdown();
 }
 
-auto ImGuiTextureRegistry::Initialize(rhi::RHIDevice& device, std::uint32_t framesInFlight,
+auto ImGuiTextureRegistry::Initialize(rhi::Device& device, std::uint32_t framesInFlight,
                                       std::uint32_t maxTextures) -> Result<void> {
     if (device_ != nullptr) {
         return Result<void>::Err(ErrorCode::InvalidState,

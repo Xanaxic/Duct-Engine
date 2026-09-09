@@ -37,7 +37,7 @@ using namespace duct::editor::test;
             },
         .splitterThickness = 4.0F,
         .paneTabHeight = 28.0F,
-        .uiScale = duct::test::MakeUiLayoutScale(),
+        .uiScale = duct::test::MakeLayoutScale(),
     };
 }
 

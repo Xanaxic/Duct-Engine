@@ -3,19 +3,19 @@
 #include "engine/ui/ui_runtime/ui_scale_environment.h"
 
 namespace duct::ui_theme {
-class UiThemeRuntimeStore;
+class RuntimeStore;
 } // namespace duct::ui_theme
 
 namespace duct::ui_runtime {
 
-class UiIconRegistry;
-class UiTexturePolicy;
+class IconRegistry;
+class TexturePolicy;
 
 struct UiDrawContext {
-    const ui_theme::UiThemeRuntimeStore* theme = nullptr;
-    const UiIconRegistry* icons = nullptr;
-    const UiTexturePolicy* texturePolicy = nullptr;
-    UiScaleEnvironment scale{};
+    const ui_theme::RuntimeStore* theme = nullptr;
+    const IconRegistry* icons = nullptr;
+    const TexturePolicy* texturePolicy = nullptr;
+    ScaleEnvironment scale{};
 };
 
 } // namespace duct::ui_runtime

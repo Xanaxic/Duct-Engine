@@ -13,20 +13,20 @@ namespace duct::editor {
 
 namespace {
 
-[[nodiscard]] auto FontForRole(const ui_theme::UiThemeRuntimeTokens& tokens,
-                               ui_theme::UiFontRole role) -> Result<ui_theme::UiFontBinding> {
+[[nodiscard]] auto FontForRole(const ui_theme::RuntimeTokens& tokens,
+                               ui_theme::FontRole role) -> Result<ui_theme::FontBinding> {
     const auto index = static_cast<std::size_t>(role);
     if (index >= tokens.fonts.size()) {
-        return Result<ui_theme::UiFontBinding>::Err(
+        return Result<ui_theme::FontBinding>::Err(
             ErrorCode::InvalidData, "Editor product font role is invalid", ErrorSubsystem::Editor);
     }
     const auto value = tokens.fonts[index];
     if (!value.handle.IsValid() || !std::isfinite(value.sizePx) || value.sizePx <= 0.0F) {
-        return Result<ui_theme::UiFontBinding>::Err(
+        return Result<ui_theme::FontBinding>::Err(
             ErrorCode::InvalidData, "Editor product theme contains an invalid font binding",
             ErrorSubsystem::Editor);
     }
-    return Result<ui_theme::UiFontBinding>::Ok(value);
+    return Result<ui_theme::FontBinding>::Ok(value);
 }
 
 [[nodiscard]] auto BuildStyle(const ProductStyleSheetDesc& desc,
@@ -38,7 +38,7 @@ namespace {
             "Editor product style sheet requires live theme and UI generations",
             ErrorSubsystem::Editor);
     }
-    DUCT_TRY(ui_runtime::ValidateUiScaleEnvironment(desc.scale));
+    DUCT_TRY(ui_runtime::ValidateScaleEnvironment(desc.scale));
 
     const auto& tokens = *desc.theme->Current();
     ProductResolvedStyle style{
@@ -65,20 +65,20 @@ namespace {
     }
 
     DUCT_TRY_ASSIGN(style.typography.chromeTitle,
-                    FontForRole(tokens, ui_theme::UiFontRole::ChromeTitle));
+                    FontForRole(tokens, ui_theme::FontRole::ChromeTitle));
     DUCT_TRY_ASSIGN(style.typography.panelTitle,
-                    FontForRole(tokens, ui_theme::UiFontRole::PanelTitle));
+                    FontForRole(tokens, ui_theme::FontRole::PanelTitle));
     DUCT_TRY_ASSIGN(style.typography.deckSectionTitle,
-                    FontForRole(tokens, ui_theme::UiFontRole::PanelTitleStrong));
-    DUCT_TRY_ASSIGN(style.typography.body, FontForRole(tokens, ui_theme::UiFontRole::Body));
+                    FontForRole(tokens, ui_theme::FontRole::PanelTitleStrong));
+    DUCT_TRY_ASSIGN(style.typography.body, FontForRole(tokens, ui_theme::FontRole::Body));
     DUCT_TRY_ASSIGN(style.typography.annotation,
-                    FontForRole(tokens, ui_theme::UiFontRole::Annotation));
+                    FontForRole(tokens, ui_theme::FontRole::Annotation));
     return Result<ProductResolvedStyle>::Ok(std::move(style));
 }
 
 } // namespace
 
-auto ProductResolvedStyle::Color(ui_theme::UiColorRole role) const
+auto ProductResolvedStyle::Color(ui_theme::ColorRole role) const
     -> Result<dgui::Color> {
     const auto index = static_cast<std::size_t>(role);
     if (index >= colors.size()) {
@@ -88,7 +88,7 @@ auto ProductResolvedStyle::Color(ui_theme::UiColorRole role) const
     return Result<dgui::Color>::Ok(colors[index]);
 }
 
-auto ProductResolvedStyle::Metric(ui_theme::UiMetricRole role) const -> Result<float> {
+auto ProductResolvedStyle::Metric(ui_theme::MetricRole role) const -> Result<float> {
     const auto index = static_cast<std::size_t>(role);
     if (index >= metrics.size()) {
         return Result<float>::Err(ErrorCode::InvalidData, "Editor product metric role is invalid",
@@ -106,7 +106,7 @@ auto ProductStyleSheet::Resolve(const ProductStyleSheetDesc& desc)
             "Editor product style sheet requires live theme and UI generation services",
             ErrorSubsystem::Editor);
     }
-    auto scaleValid = ui_runtime::ValidateUiScaleEnvironment(desc.scale);
+    auto scaleValid = ui_runtime::ValidateScaleEnvironment(desc.scale);
     if (scaleValid.IsErr()) {
         return Result<std::reference_wrapper<const ProductResolvedStyle>>::Err(
             std::move(scaleValid).TakeError());

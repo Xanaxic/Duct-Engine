@@ -16,22 +16,22 @@
 namespace duct::asset_database {
 
 // Queries acquire an existing shared OS lock without creating any project files.
-class ProjectAssetReadSession final {
+class ReadSession final {
   public:
     [[nodiscard]] static auto Begin(const std::filesystem::path& projectRoot)
-        -> Result<std::unique_ptr<ProjectAssetReadSession>>;
-    ~ProjectAssetReadSession();
-    ProjectAssetReadSession(const ProjectAssetReadSession&) = delete;
-    auto operator=(const ProjectAssetReadSession&) -> ProjectAssetReadSession& = delete;
+        -> Result<std::unique_ptr<ReadSession>>;
+    ~ReadSession();
+    ReadSession(const ReadSession&) = delete;
+    auto operator=(const ReadSession&) -> ReadSession& = delete;
     [[nodiscard]] auto ValidatePublication() const -> Result<void>;
 
   private:
     struct Impl;
-    explicit ProjectAssetReadSession(std::unique_ptr<Impl> impl);
+    explicit ReadSession(std::unique_ptr<Impl> impl);
     std::unique_ptr<Impl> impl_;
 };
 
-struct ProjectAssetFileUpdate {
+struct FileUpdate {
     std::filesystem::path relativePath{};
     // Absence removes a file. Empty bytes create an empty file.
     std::optional<std::vector<std::byte>> bytes{};
@@ -41,8 +41,8 @@ struct ProjectAssetFileUpdate {
     // of the exact bytes used to prepare the change, never a commit-time observation.
     std::string expectedBeforeHash{};
 
-    ProjectAssetFileUpdate() = default;
-    ProjectAssetFileUpdate(std::filesystem::path relativePath,
+    FileUpdate() = default;
+    FileUpdate(std::filesystem::path relativePath,
                            std::optional<std::vector<std::byte>> bytes,
                            std::optional<std::filesystem::path> previousPathSpelling = {},
                            std::string expectedBeforeHash = {})
@@ -51,30 +51,30 @@ struct ProjectAssetFileUpdate {
           expectedBeforeHash(std::move(expectedBeforeHash)) {}
 };
 
-struct ProjectAssetDirectoryRelocation {
+struct DirectoryRelocation {
     std::filesystem::path source;
     std::filesystem::path destination;
 };
 
-struct ProjectAssetCommitOutcome {
+struct CommitOutcome {
     std::string cleanupDiagnostic;
 };
 
-inline constexpr std::size_t kProjectAssetMaxFileCount = 10000;
-inline constexpr std::size_t kProjectAssetMaxFileBytes = 512U * 1024U * 1024U;
-inline constexpr std::uint64_t kProjectAssetMaxInputBytes = 2ULL * kProjectAssetMaxFileBytes;
-inline constexpr std::uint64_t kProjectAssetMaxStagingBytes = 4ULL * kProjectAssetMaxFileBytes;
-inline constexpr std::uint64_t kProjectAssetMaxResidentBytes = 4ULL * kProjectAssetMaxFileBytes;
+inline constexpr std::size_t kMaxFileCount = 10000;
+inline constexpr std::size_t kMaxFileBytes = 512U * 1024U * 1024U;
+inline constexpr std::uint64_t kMaxInputBytes = 2ULL * kMaxFileBytes;
+inline constexpr std::uint64_t kMaxStagingBytes = 4ULL * kMaxFileBytes;
+inline constexpr std::uint64_t kMaxResidentBytes = 4ULL * kMaxFileBytes;
 
-struct ProjectAssetPrepareBudget {
-    std::size_t maxFileCount = kProjectAssetMaxFileCount;
-    std::size_t maxFileBytes = kProjectAssetMaxFileBytes;
-    std::uint64_t maxInputBytes = kProjectAssetMaxInputBytes;
-    std::uint64_t maxStagingBytes = kProjectAssetMaxStagingBytes;
-    std::uint64_t maxResidentBytes = kProjectAssetMaxResidentBytes;
+struct PrepareBudget {
+    std::size_t maxFileCount = kMaxFileCount;
+    std::size_t maxFileBytes = kMaxFileBytes;
+    std::uint64_t maxInputBytes = kMaxInputBytes;
+    std::uint64_t maxStagingBytes = kMaxStagingBytes;
+    std::uint64_t maxResidentBytes = kMaxResidentBytes;
 };
 
-enum class ProjectAssetCommitStage : std::uint8_t {
+enum class CommitStage : std::uint8_t {
     JournalPrepared,
     DirectoryRelocated,
     FilePublished,
@@ -83,31 +83,31 @@ enum class ProjectAssetCommitStage : std::uint8_t {
 
 // A project writer holds an OS lock through preparation, publication, and recovery.
 // The journal restores an interrupted, uncommitted file set before another writer is admitted.
-class ProjectAssetWriteSession final {
+class WriteSession final {
   public:
     [[nodiscard]] static auto Begin(const std::filesystem::path& projectRoot)
-        -> Result<std::unique_ptr<ProjectAssetWriteSession>>;
+        -> Result<std::unique_ptr<WriteSession>>;
     /// Exclusive OS lock only. Does not recover a journal or create staging.
     [[nodiscard]] static auto BeginExclusiveLock(const std::filesystem::path& projectRoot)
-        -> Result<std::unique_ptr<ProjectAssetWriteSession>>;
-    ~ProjectAssetWriteSession();
-    ProjectAssetWriteSession(const ProjectAssetWriteSession&) = delete;
-    auto operator=(const ProjectAssetWriteSession&) -> ProjectAssetWriteSession& = delete;
+        -> Result<std::unique_ptr<WriteSession>>;
+    ~WriteSession();
+    WriteSession(const WriteSession&) = delete;
+    auto operator=(const WriteSession&) -> WriteSession& = delete;
 
     [[nodiscard]] auto StagingRoot() const noexcept -> const std::filesystem::path&;
     [[nodiscard]] auto CaptureBeforeHash(const std::filesystem::path& relativePath) const
         -> Result<std::string>;
-    [[nodiscard]] auto Commit(std::span<const ProjectAssetFileUpdate> updates,
+    [[nodiscard]] auto Commit(std::span<const FileUpdate> updates,
                               const std::atomic_bool& cancelled,
                               std::span<const std::filesystem::path> newDirectories = {},
-                              std::optional<ProjectAssetDirectoryRelocation> relocation = {},
-                              const std::function<void(ProjectAssetCommitStage, std::size_t)>&
+                              std::optional<DirectoryRelocation> relocation = {},
+                              const std::function<void(CommitStage, std::size_t)>&
                                   observe = {})
-        -> Result<ProjectAssetCommitOutcome>;
+        -> Result<CommitOutcome>;
 
   private:
     struct Impl;
-    explicit ProjectAssetWriteSession(std::unique_ptr<Impl> impl);
+    explicit WriteSession(std::unique_ptr<Impl> impl);
     std::unique_ptr<Impl> impl_;
 };
 

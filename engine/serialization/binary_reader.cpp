@@ -189,11 +189,11 @@ auto BinaryReader::BeginDocument(std::span<const std::byte> data) -> duct::Resul
 
 auto BinaryReader::ReadObject(void* objectBuffer, std::uint64_t expectedTypeHash)
     -> duct::Result<void> {
-    return ReadObject(objectBuffer, expectedTypeHash, SerializationSchemaKind::Persistent);
+    return ReadObject(objectBuffer, expectedTypeHash, SchemaKind::Persistent);
 }
 
 auto BinaryReader::ReadObject(void* objectBuffer, std::uint64_t expectedTypeHash,
-                              SerializationSchemaKind schemaKind) -> duct::Result<void> {
+                              SchemaKind schemaKind) -> duct::Result<void> {
     if (objectBuffer == nullptr) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                        "ReadObject: objectBuffer must not be null",
@@ -240,7 +240,7 @@ auto BinaryReader::ReadObject(void* objectBuffer, std::uint64_t expectedTypeHash
     }
     const auto& typeDesc = typeResult.Unwrap().get();
 
-    auto schemaResult = ValidateSerializationSchema(typeDesc, schemaKind, impl_->registry);
+    auto schemaResult = ValidateSchema(typeDesc, schemaKind, impl_->registry);
     if (schemaResult.IsErr()) {
         return schemaResult;
     }
@@ -278,7 +278,7 @@ auto BinaryReader::ReadObject(void* objectBuffer, std::uint64_t expectedTypeHash
     auto shouldReadProperty = [storedSchemaVersion,
                                schemaKind](const duct::core::PropertyInfo& prop) {
         return prop.version <= storedSchemaVersion &&
-               (schemaKind != SerializationSchemaKind::Persistent ||
+               (schemaKind != SchemaKind::Persistent ||
                 (prop.hints & duct::core::PropertyHints::Transient) !=
                     duct::core::PropertyHints::Transient);
     };

@@ -17,7 +17,7 @@ class GpuRuntime;
 
 namespace duct::render_residency {
 class RenderResidencyManager;
-class RenderResidencyUploadTransaction;
+class UploadTransaction;
 struct MaterialResidencyRecord;
 struct TextureResidencyRecord;
 } // namespace duct::render_residency
@@ -28,7 +28,7 @@ class ResourceRegistry;
 } // namespace duct::resource
 
 namespace duct::rhi {
-class RHIDevice;
+class Device;
 }
 
 namespace duct::render_pipeline_forward {
@@ -42,7 +42,7 @@ struct ForwardMaterialTextureFallbacks {
 
 [[nodiscard]] auto CreateForwardStandardPbrFallbackTextures(
     render_residency::RenderResidencyManager& residency,
-    render_residency::RenderResidencyUploadTransaction* upload)
+    render_residency::UploadTransaction* upload)
     -> Result<ForwardMaterialTextureFallbacks>;
 
 [[nodiscard]] auto ResolveForwardItemMaterial(
@@ -50,12 +50,12 @@ struct ForwardMaterialTextureFallbacks {
     render_residency::RenderResidencyManager& residency,
     ForwardPipelineFrameDiagnostics& diagnostics, const scene_renderer::RenderItem& item,
     const ForwardMaterialTextureFallbacks& fallbacks,
-    render_residency::RenderResidencyUploadTransaction* upload)
+    render_residency::UploadTransaction* upload)
     -> Result<const render_residency::MaterialResidencyRecord*>;
 
 class ForwardMaterialBindings final {
   public:
-    static auto Create(rhi::RHIDevice& device, gpu_runtime::GpuRuntime& gpuRuntime,
+    static auto Create(rhi::Device& device, gpu_runtime::GpuRuntime& gpuRuntime,
                        const shader::PipelineLayoutDescriptor& sceneLayout)
         -> Result<std::unique_ptr<ForwardMaterialBindings>>;
 
@@ -82,7 +82,7 @@ class ForwardMaterialBindings final {
     ForwardMaterialBindings() noexcept = default;
     void Destroy() noexcept;
 
-    rhi::RHIDevice* device_ = nullptr;
+    rhi::Device* device_ = nullptr;
     gpu_runtime::GpuRuntime* gpuRuntime_ = nullptr;
     rhi::BindGroupLayoutHandle frameBindGroupLayout_{};
     rhi::BindGroupLayoutHandle materialBindGroupLayout_{};

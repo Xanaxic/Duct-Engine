@@ -40,7 +40,7 @@ namespace {
 [[nodiscard]] auto IsButtonRoleValid(WindowChromeButtonRole role) noexcept -> bool {
     switch (role) {
     case WindowChromeButtonRole::Minimize:
-    case WindowChromeButtonRole::MaximizeOrRestore:
+    case WindowChromeButtonRole::ToggleMaximize:
     case WindowChromeButtonRole::Close:
         return true;
     }
@@ -75,7 +75,7 @@ namespace {
     switch (desc.role) {
     case WindowChromeButtonRole::Minimize:
         return ui_theme::EditorIconRole::ChromeMinimize;
-    case WindowChromeButtonRole::MaximizeOrRestore:
+    case WindowChromeButtonRole::ToggleMaximize:
         return desc.maximized ? ui_theme::EditorIconRole::ChromeUnmaximize
                               : ui_theme::EditorIconRole::ChromeMaximize;
     case WindowChromeButtonRole::Close:
@@ -84,7 +84,7 @@ namespace {
     return ui_theme::EditorIconRole::ChromeClose;
 }
 
-[[nodiscard]] auto ResolveThemeColor(const dgui::Context& context, ui_theme::UiColorRole role)
+[[nodiscard]] auto ResolveThemeColor(const dgui::Context& context, ui_theme::ColorRole role)
     -> Result<dgui::Color> {
     return context.ResolveColor(role);
 }
@@ -151,8 +151,8 @@ auto WindowChromeButton(const dgui::Context& context, dgui::Canvas& canvas,
     if (desc.kind != WindowChromeButtonKind::ToolWindow) {
         if (interaction.hovered) {
             const auto hoverRole = desc.role == WindowChromeButtonRole::Close
-                                       ? ui_theme::UiColorRole::DangerHovered
-                                       : ui_theme::UiColorRole::SurfaceControlHover;
+                                       ? ui_theme::ColorRole::DangerHovered
+                                       : ui_theme::ColorRole::SurfaceControlHover;
             DUCT_TRY_ASSIGN(auto hoverColor, ResolveThemeColor(context, hoverRole));
             DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, hoverColor));
         }
@@ -166,8 +166,8 @@ auto WindowChromeButton(const dgui::Context& context, dgui::Canvas& canvas,
         if (interaction.hovered) {
             DUCT_TRY_ASSIGN(
                 auto hoverColor,
-                ResolveThemeColor(context, close ? ui_theme::UiColorRole::DangerHovered
-                                                 : ui_theme::UiColorRole::SurfaceRaisedHover));
+                ResolveThemeColor(context, close ? ui_theme::ColorRole::DangerHovered
+                                                 : ui_theme::ColorRole::SurfaceRaisedHover));
             DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, hoverColor));
         }
         DUCT_TRY(dgui::DrawIcon(
@@ -225,7 +225,7 @@ auto WindowChrome(const dgui::Context& context, dgui::Canvas& canvas,
         geometry.closeButtonRect,
     }};
     constexpr std::array<WindowChromeButtonRole, 3> buttonRoles{
-        WindowChromeButtonRole::Minimize, WindowChromeButtonRole::MaximizeOrRestore,
+        WindowChromeButtonRole::Minimize, WindowChromeButtonRole::ToggleMaximize,
         WindowChromeButtonRole::Close};
     WindowChromeAction action = WindowChromeAction::None;
     for (std::size_t index = 0; index < buttonRects.size(); ++index) {
@@ -245,7 +245,7 @@ auto WindowChrome(const dgui::Context& context, dgui::Canvas& canvas,
             continue;
         }
         action = index == 0   ? WindowChromeAction::Minimize
-                 : index == 1 ? WindowChromeAction::MaximizeOrRestore
+                 : index == 1 ? WindowChromeAction::ToggleMaximize
                               : WindowChromeAction::Close;
     }
     DUCT_TRY(scope.End());

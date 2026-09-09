@@ -14,7 +14,7 @@
 #include <string_view>
 
 namespace duct::scene {
-class SceneSerializer;
+class Serializer;
 class SceneWorld;
 } // namespace duct::scene
 
@@ -25,7 +25,7 @@ class ProjectAssets;
 class SceneDocument final : public editor_framework::IDocument {
   public:
     [[nodiscard]] static auto Create(SceneDocumentSource source, scene::SceneWorld& world,
-                                     const scene::SceneSerializer& serializer,
+                                     const scene::Serializer& serializer,
                                      editor_framework::CommandStack& commandStack,
                                      std::optional<std::filesystem::path> projectContentRoot,
                                      std::uint64_t transientHandle, bool requiresInitialSave,
@@ -93,7 +93,7 @@ class SceneDocument final : public editor_framework::IDocument {
   private:
     SceneDocument(editor_framework::DocumentId id, SceneDocumentSource source,
                         std::string displayName, scene::SceneWorld& world,
-                        const scene::SceneSerializer& serializer,
+                        const scene::Serializer& serializer,
                         editor_framework::CommandStack& commandStack,
                         std::optional<std::filesystem::path> projectContentRoot,
                         bool requiresInitialSave);
@@ -108,7 +108,7 @@ class SceneDocument final : public editor_framework::IDocument {
     SceneDocumentSource source_;
     std::string displayName_;
     scene::SceneWorld* world_ = nullptr;
-    const scene::SceneSerializer* serializer_ = nullptr;
+    const scene::Serializer* serializer_ = nullptr;
     editor_framework::CommandStack* commandStack_ = nullptr;
     std::optional<std::filesystem::path> projectContentRoot_;
     std::optional<std::filesystem::path> projectRoot_;

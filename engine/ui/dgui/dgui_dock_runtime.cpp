@@ -204,7 +204,7 @@ template <typename T>
 [[nodiscard]] auto DrawNativeDockTabIcon(const Context& context, ImGuiWindow* window,
                                          ui_theme::EditorIconRole role, bool centered)
     -> Result<void> {
-    const ui_runtime::UiDrawContext* ui = detail::DguiContextAccess::DrawContext(context);
+    const ui_runtime::UiDrawContext* ui = detail::ContextAccess::DrawContext(context);
     if (ui == nullptr || ui->icons == nullptr || ui->theme == nullptr ||
         ui->theme->Current() == nullptr) {
         return DockError<void>(ErrorCode::InvalidData,
@@ -240,10 +240,10 @@ template <typename T>
     const ImVec2 max{min.x + iconSize, min.y + iconSize};
     const auto& theme = *ui->theme->Current();
     const ImU32 tint = ImGui::ColorConvertFloat4ToU32(ImVec4{
-        theme.colors[static_cast<std::size_t>(ui_theme::UiColorRole::TextSecondary)].x,
-        theme.colors[static_cast<std::size_t>(ui_theme::UiColorRole::TextSecondary)].y,
-        theme.colors[static_cast<std::size_t>(ui_theme::UiColorRole::TextSecondary)].z,
-        theme.colors[static_cast<std::size_t>(ui_theme::UiColorRole::TextSecondary)].w,
+        theme.colors[static_cast<std::size_t>(ui_theme::ColorRole::TextSecondary)].x,
+        theme.colors[static_cast<std::size_t>(ui_theme::ColorRole::TextSecondary)].y,
+        theme.colors[static_cast<std::size_t>(ui_theme::ColorRole::TextSecondary)].z,
+        theme.colors[static_cast<std::size_t>(ui_theme::ColorRole::TextSecondary)].w,
     });
     tabBar->Window->DrawList->AddImage(static_cast<ImTextureID>(icon.texture.Pack()), min, max,
                                        ImVec2{icon.uv.u0, icon.uv.v0},
@@ -281,7 +281,7 @@ struct NativeHostRecord {
     std::optional<DockHostCapability> boundCapabilities;
     std::uint64_t appliedTopologyRevision = 0;
     DockTopologySnapshot frameInput;
-    std::optional<ui_theme::UiFontBinding> tabFont;
+    std::optional<ui_theme::FontBinding> tabFont;
     std::optional<DockTopologySnapshot> lastSnapshot;
     std::vector<DockTopologyEvent> pendingEvents;
     std::vector<NativePaneObservation> framePanes;
@@ -1411,7 +1411,7 @@ auto DockRuntime::SubmitTabWellLeadingAccessory(const Context& context,
             ErrorCode::InvalidData,
             "DGUI dock leading accessory requires valid identity and finite geometry");
     }
-    const ui_runtime::UiDrawContext* ui = detail::DguiContextAccess::DrawContext(context);
+    const ui_runtime::UiDrawContext* ui = detail::ContextAccess::DrawContext(context);
     if (ui == nullptr || ui->icons == nullptr || ui->theme == nullptr ||
         ui->theme->Current() == nullptr) {
         return DockError<DockTabWellLeadingAccessoryResult>(
@@ -1464,7 +1464,7 @@ auto DockRuntime::SubmitTabWellLeadingAccessory(const Context& context,
     ImDrawList* drawList = nativeNode->TabBar->Window != nullptr
                                ? nativeNode->TabBar->Window->DrawList
                                : nativeNode->HostWindow->DrawList;
-    const auto themeColor = [&](ui_theme::UiColorRole role) {
+    const auto themeColor = [&](ui_theme::ColorRole role) {
         const auto& color = theme.colors[static_cast<std::size_t>(role)];
         return ImGui::ColorConvertFloat4ToU32(ImVec4{color.x, color.y, color.z, color.w});
     };
@@ -1475,9 +1475,9 @@ auto DockRuntime::SubmitTabWellLeadingAccessory(const Context& context,
     ImRect nativeSurfaceRect = nativeAccessoryRect;
     nativeSurfaceRect.Min.y += GImGui->CurrentDpiScale;
     const float rounding = std::max(0.0F, 3.0F * ui->scale.userScale);
-    const auto surfaceRole = interaction.active    ? ui_theme::UiColorRole::Accent
-                             : interaction.hovered ? ui_theme::UiColorRole::SurfaceRaisedHover
-                                                   : ui_theme::UiColorRole::SurfaceRaised;
+    const auto surfaceRole = interaction.active    ? ui_theme::ColorRole::Accent
+                             : interaction.hovered ? ui_theme::ColorRole::SurfaceRaisedHover
+                                                   : ui_theme::ColorRole::SurfaceRaised;
     drawList->AddRectFilled(nativeSurfaceRect.Min, nativeSurfaceRect.Max, themeColor(surfaceRole),
                             rounding, ImDrawFlags_RoundCornersTop);
 

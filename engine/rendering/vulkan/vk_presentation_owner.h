@@ -82,7 +82,7 @@ class VulkanPresentationRetirementPoll final {
 
 // Backend-private owner for Vulkan surfaces, swapchain generations, acquire/present
 // synchronization, active presentation-batch state, and GPU + WSI retirement. VulkanDevice remains
-// the RHIDevice facade and owns frame-slot preparation, queue submission, resource tracking, and
+// the Device facade and owns frame-slot preparation, queue submission, resource tracking, and
 // public tokens.
 class VulkanPresentationOwner final {
     struct Initialization;
@@ -204,7 +204,7 @@ class VulkanPresentationOwner final {
     bool presentFenceEnabled_ = false;
     VulkanPresentationOwnerCallbacks callbacks_;
 
-    ::duct::rhi::detail::BackendPresentationTargetRegistry targetRegistry_;
+    ::duct::rhi::detail::PresentationTargetRegistry targetRegistry_;
     ::duct::rhi::detail::PresentationRetirementTracker retirementTracker_;
     std::vector<Record> targets_;
     std::vector<RetirementRecord> retirementRecords_;

@@ -8,7 +8,7 @@
 
 namespace duct::render {
 
-enum class RenderCapability : std::uint16_t {
+enum class Capability : std::uint16_t {
     SwapchainOutput,
     ViewportTextureOutput,
     OffscreenOutput,
@@ -19,19 +19,19 @@ enum class RenderCapability : std::uint16_t {
     FrameGraphBuild,
 };
 
-struct RenderCapabilityRequest {
-    std::vector<RenderCapability> required;
-    std::vector<RenderCapability> optional;
+struct CapabilityRequest {
+    std::vector<Capability> required;
+    std::vector<Capability> optional;
 };
 
-struct RenderCapabilityReport {
-    std::vector<RenderCapability> enabled;
-    std::vector<RenderCapability> missingRequired;
-    std::vector<RenderCapability> downgradedOptional;
-    RenderDiagnostics diagnostics;
+struct CapabilityReport {
+    std::vector<Capability> enabled;
+    std::vector<Capability> missingRequired;
+    std::vector<Capability> downgradedOptional;
+    Diagnostics diagnostics;
 
-    [[nodiscard]] auto Supports(RenderCapability capability) const -> bool {
-        for (RenderCapability enabledCapability : enabled) {
+    [[nodiscard]] auto Supports(Capability capability) const -> bool {
+        for (Capability enabledCapability : enabled) {
             if (enabledCapability == capability) {
                 return true;
             }
@@ -40,10 +40,10 @@ struct RenderCapabilityReport {
     }
 };
 
-[[nodiscard]] auto CapabilityName(RenderCapability capability) noexcept -> const char*;
+[[nodiscard]] auto CapabilityName(Capability capability) noexcept -> const char*;
 
-[[nodiscard]] auto NegotiateCapabilities(const RenderCapabilityRequest& request,
-                                         const std::vector<RenderCapability>& available)
-    -> Result<RenderCapabilityReport>;
+[[nodiscard]] auto NegotiateCapabilities(const CapabilityRequest& request,
+                                         const std::vector<Capability>& available)
+    -> Result<CapabilityReport>;
 
 } // namespace duct::render

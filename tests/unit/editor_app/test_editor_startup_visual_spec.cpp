@@ -30,24 +30,24 @@ TEST(EditorStartupVisualSpecTest, BuildsFrozenLooseBundleAssetCatalog) {
     const std::filesystem::path resourceRoot = AbsoluteFixtureRoot();
     auto result = duct::editor::BuildStartupVisualSpec(resourceRoot);
     ASSERT_TRUE(result.IsOk()) << duct::FormatError(result.GetError());
-    const startup::StartupSplashSpec& spec = result.Unwrap();
+    const startup::SplashSpec& spec = result.Unwrap();
     const std::filesystem::path bundleRoot = resourceRoot / "startup" / "editor";
 
     ASSERT_EQ(spec.assets.backgrounds.size(), 3U);
     EXPECT_EQ(spec.assets.backgrounds[0],
-              (startup::StartupImageVariant{
+              (startup::ImageVariant{
                   .scalePercent = 100,
                   .physicalPath = bundleRoot / "editor_startup_background_1x.jpg",
                   .expectedPixels = startup::PixelSize{.width = 800, .height = 450},
               }));
     EXPECT_EQ(spec.assets.backgrounds[1],
-              (startup::StartupImageVariant{
+              (startup::ImageVariant{
                   .scalePercent = 200,
                   .physicalPath = bundleRoot / "editor_startup_background_2x.jpg",
                   .expectedPixels = startup::PixelSize{.width = 1600, .height = 900},
               }));
     EXPECT_EQ(spec.assets.backgrounds[2],
-              (startup::StartupImageVariant{
+              (startup::ImageVariant{
                   .scalePercent = 400,
                   .physicalPath = bundleRoot / "editor_startup_background_4x.jpg",
                   .expectedPixels = startup::PixelSize{.width = 3200, .height = 1800},
@@ -59,7 +59,7 @@ TEST(EditorStartupVisualSpecTest, BuildsFrozenLooseBundleAssetCatalog) {
 TEST(EditorStartupVisualSpecTest, BuildsFrozenProductLayoutPaletteAndTypography) {
     auto result = duct::editor::BuildStartupVisualSpec(AbsoluteFixtureRoot());
     ASSERT_TRUE(result.IsOk()) << duct::FormatError(result.GetError());
-    const startup::StartupSplashSpec& spec = result.Unwrap();
+    const startup::SplashSpec& spec = result.Unwrap();
 
     EXPECT_EQ(spec.layout.preferredClientSize,
               (startup::DipSize{.width = 800.0F, .height = 450.0F}));
@@ -83,26 +83,26 @@ TEST(EditorStartupVisualSpecTest, BuildsFrozenProductLayoutPaletteAndTypography)
     EXPECT_EQ(spec.style.brandTypography, (startup::DipTypography{
                                               .fontSize = 9.0F,
                                               .minimumFontSize = 9.0F,
-                                              .alignment = startup::StartupTextAlignment::Leading,
+                                              .alignment = startup::TextAlignment::Leading,
                                           }));
     EXPECT_EQ(spec.style.actionTypography, spec.style.brandTypography);
     EXPECT_EQ(spec.style.subjectTypography, (startup::DipTypography{
                                                 .fontSize = 22.0F,
                                                 .minimumFontSize = 14.0F,
-                                                .alignment = startup::StartupTextAlignment::Leading,
+                                                .alignment = startup::TextAlignment::Leading,
                                             }));
     EXPECT_EQ(spec.style.statusTypography, (startup::DipTypography{
                                                .fontSize = 10.0F,
                                                .minimumFontSize = 10.0F,
-                                               .alignment = startup::StartupTextAlignment::Leading,
+                                               .alignment = startup::TextAlignment::Leading,
                                            }));
     EXPECT_EQ(spec.style.versionTypography,
               (startup::DipTypography{
                   .fontSize = 9.0F,
                   .minimumFontSize = 9.0F,
-                  .alignment = startup::StartupTextAlignment::Trailing,
+                  .alignment = startup::TextAlignment::Trailing,
               }));
-    EXPECT_EQ(spec.placement, startup::StartupWindowPlacement::CursorMonitorWithPrimaryFallback);
+    EXPECT_EQ(spec.placement, startup::SplashPlacement::CursorMonitorWithPrimaryFallback);
     EXPECT_EQ(spec.revealDelay, std::chrono::milliseconds{120});
 }
 

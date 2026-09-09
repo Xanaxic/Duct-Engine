@@ -35,8 +35,8 @@ enum class SceneContextOption : std::uint8_t {
 };
 
 struct ContextToolbarFonts {
-    ui_theme::UiFontBinding body{};
-    ui_theme::UiFontBinding annotation{};
+    ui_theme::FontBinding body{};
+    ui_theme::FontBinding annotation{};
 };
 
 struct ContextToolbarStyle {
@@ -78,7 +78,7 @@ struct SceneContextToolbarDesc {
     SceneContextToolbarModel model{};
     ContextToolbarFonts fonts{};
     ContextToolbarStyle style{};
-    ui_runtime::UiLayoutScale uiScale;
+    ui_runtime::LayoutScale uiScale;
     bool interactionEnabled = true;
 };
 
@@ -89,7 +89,7 @@ struct PageContextToolbarDesc {
     std::string_view status{};
     ContextToolbarFonts fonts{};
     ContextToolbarStyle style{};
-    ui_runtime::UiLayoutScale uiScale;
+    ui_runtime::LayoutScale uiScale;
     bool interactionEnabled = true;
 };
 

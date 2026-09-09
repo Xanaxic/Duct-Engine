@@ -24,7 +24,7 @@ namespace {
 namespace startup = duct::startup_presentation;
 
 struct RecordingPresentationState final {
-    std::vector<startup::StartupSplashSnapshot> updates;
+    std::vector<startup::SplashSnapshot> updates;
     std::size_t closeCalls = 0;
     std::size_t destructions = 0;
     std::optional<std::size_t> failOnUpdate;
@@ -38,7 +38,7 @@ class RecordingPresentation final : public duct::editor::detail::IStartupPresent
 
     ~RecordingPresentation() override { ++state_->destructions; }
 
-    auto Update(startup::StartupSplashSnapshot snapshot) -> duct::Result<void> override {
+    auto Update(startup::SplashSnapshot snapshot) -> duct::Result<void> override {
         state_->updates.push_back(std::move(snapshot));
         const std::size_t updateNumber = state_->updates.size();
         if (state_->failOnUpdate == updateNumber) {
@@ -65,8 +65,8 @@ class RecordingPresentation final : public duct::editor::detail::IStartupPresent
 
 struct RecordingFactoryState final {
     std::size_t calls = 0;
-    std::optional<startup::StartupSplashSpec> visualSpec;
-    std::optional<startup::StartupSplashSnapshot> initialSnapshot;
+    std::optional<startup::SplashSpec> visualSpec;
+    std::optional<startup::SplashSnapshot> initialSnapshot;
     std::shared_ptr<startup::IStartupWindowEventSink> eventSink;
     std::shared_ptr<RecordingPresentationState> presentation =
         std::make_shared<RecordingPresentationState>();
@@ -75,8 +75,8 @@ struct RecordingFactoryState final {
 
 [[nodiscard]] auto MakeFactory(const std::shared_ptr<RecordingFactoryState>& state)
     -> duct::editor::detail::StartupPresentationFactory {
-    return [state](startup::StartupSplashSpec visualSpec,
-                   startup::StartupSplashSnapshot initialSnapshot,
+    return [state](startup::SplashSpec visualSpec,
+                   startup::SplashSnapshot initialSnapshot,
                    std::shared_ptr<startup::IStartupWindowEventSink> eventSink)
                -> duct::Result<std::unique_ptr<duct::editor::detail::IStartupPresentation>> {
         ++state->calls;
@@ -112,7 +112,7 @@ CreateSession(std::vector<duct::app::StartupGateSpec> plan,
                   duct::editor::StartupLaunchSource::ProjectManager)
     -> duct::Result<duct::editor::StartupSession> {
     return duct::editor::detail::StartupSessionFactory::CreateWithFactory(
-        std::move(plan), startup::StartupSplashSpec{}, source, factory);
+        std::move(plan), startup::SplashSpec{}, source, factory);
 }
 
 TEST(EditorStartupSessionTest, CreatesBootstrapSequenceZeroBeforePlannedSequenceOne) {
@@ -156,7 +156,7 @@ TEST(EditorStartupSessionTest, CommandLineUsesItsProductAction) {
 
 TEST(EditorStartupSessionTest, ForwardsRevealPolicyToPresentationFactoryUnchanged) {
     auto factoryState = std::make_shared<RecordingFactoryState>();
-    startup::StartupSplashSpec visualSpec;
+    startup::SplashSpec visualSpec;
     visualSpec.revealDelay = std::chrono::milliseconds{120};
 
     auto result = duct::editor::detail::StartupSessionFactory::CreateWithFactory(

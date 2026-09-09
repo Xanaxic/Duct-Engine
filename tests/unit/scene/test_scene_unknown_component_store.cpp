@@ -24,7 +24,7 @@ TEST(SceneUnknownComponentStore, InstalledBySceneWorldConstruction) {
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
 
-    auto storeResult = world.GetSingleton<scene::SceneUnknownComponentStore>();
+    auto storeResult = world.GetSingleton<scene::UnknownComponentStore>();
     ASSERT_TRUE(storeResult.IsOk());
     EXPECT_TRUE(storeResult.Unwrap().get().byEntity.empty());
 }
@@ -36,7 +36,7 @@ TEST(SceneUnknownComponentStore, HasAndGetUnknownComponents) {
     const auto id = sceneWorld.GetSceneId(entity);
     ASSERT_TRUE(id.has_value());
 
-    auto storeResult = world.GetSingleton<scene::SceneUnknownComponentStore>();
+    auto storeResult = world.GetSingleton<scene::UnknownComponentStore>();
     ASSERT_TRUE(storeResult.IsOk());
     auto& store = storeResult.Unwrap().get();
     store.byEntity[id.value()].push_back(MakeRecord(0x1234U, 3U, {std::byte{1}, std::byte{2}}));
@@ -63,7 +63,7 @@ TEST(SceneUnknownComponentStore, DestroyEntityClearsOwnUnknownRecords) {
     const auto id = sceneWorld.GetSceneId(entity);
     ASSERT_TRUE(id.has_value());
 
-    auto storeResult = world.GetSingleton<scene::SceneUnknownComponentStore>();
+    auto storeResult = world.GetSingleton<scene::UnknownComponentStore>();
     ASSERT_TRUE(storeResult.IsOk());
     storeResult.Unwrap().get().byEntity[id.value()].push_back(MakeRecord(0x99U, 2U, {}));
 
@@ -82,7 +82,7 @@ TEST(SceneUnknownComponentStore, DestroyEntityClearsSubtreeUnknownRecords) {
     ASSERT_TRUE(parentId.has_value());
     ASSERT_TRUE(childId.has_value());
 
-    auto storeResult = world.GetSingleton<scene::SceneUnknownComponentStore>();
+    auto storeResult = world.GetSingleton<scene::UnknownComponentStore>();
     ASSERT_TRUE(storeResult.IsOk());
     auto& store = storeResult.Unwrap().get();
     store.byEntity[parentId.value()].push_back(MakeRecord(0x11U, 1U, {}));
@@ -101,7 +101,7 @@ TEST(SceneUnknownComponentStore, RecordsSurviveWorldMoveAssign) {
     const auto id = loadedSceneWorld.GetSceneId(entity);
     ASSERT_TRUE(id.has_value());
 
-    auto storeResult = loadedWorld.GetSingleton<scene::SceneUnknownComponentStore>();
+    auto storeResult = loadedWorld.GetSingleton<scene::UnknownComponentStore>();
     ASSERT_TRUE(storeResult.IsOk());
     storeResult.Unwrap().get().byEntity[id.value()].push_back(MakeRecord(0x77U, 1U, {}));
 

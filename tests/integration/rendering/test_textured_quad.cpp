@@ -344,8 +344,8 @@ auto RunTexturedQuadIntegration() -> GpuTestOutcome {
     std::printf("[INFO] Platform and window created.\n");
 
     // ── Create RHI device ───────────────────────────────────────────
-    duct::rhi::RHIConfig rhiConfig;
-    rhiConfig.validationPolicy = duct::rhi::RHIValidationPolicy::Optional;
+    duct::rhi::Config rhiConfig;
+    rhiConfig.validationPolicy = duct::rhi::ValidationPolicy::Optional;
     rhiConfig.maxFramesInFlight = 2;
 
     auto adapterSelection = duct::tests::rendering::SelectGpuTestAdapter(rhiConfig, window);
@@ -360,7 +360,7 @@ auto RunTexturedQuadIntegration() -> GpuTestOutcome {
                                       adapterSelection.message);
     }
 
-    auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, *adapterSelection.adapter, window);
+    auto deviceResult = duct::rhi::CreateDevice(rhiConfig, *adapterSelection.adapter, window);
     if (deviceResult.IsErr()) {
         PrintResultError("CreateRHIDevice", deviceResult);
         (void)duct::log::Shutdown();
@@ -926,8 +926,8 @@ auto RunGpuRetirementIntegration() -> GpuTestOutcome {
     }
     auto window = std::move(windowResult).Unwrap();
 
-    duct::rhi::RHIConfig rhiConfig;
-    rhiConfig.validationPolicy = duct::rhi::RHIValidationPolicy::Optional;
+    duct::rhi::Config rhiConfig;
+    rhiConfig.validationPolicy = duct::rhi::ValidationPolicy::Optional;
     rhiConfig.maxFramesInFlight = 2;
 
     auto adapterSelection = duct::tests::rendering::SelectGpuTestAdapter(rhiConfig, window);
@@ -942,7 +942,7 @@ auto RunGpuRetirementIntegration() -> GpuTestOutcome {
                                       adapterSelection.message);
     }
 
-    auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, *adapterSelection.adapter, window);
+    auto deviceResult = duct::rhi::CreateDevice(rhiConfig, *adapterSelection.adapter, window);
     if (deviceResult.IsErr()) {
         PrintResultError("CreateRHIDevice", deviceResult);
         (void)duct::log::Shutdown();

@@ -135,7 +135,7 @@ struct TextureDesc {
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     // Full RHI texture dimension fields. These flow into the physicalize step's
-    // rhi::TextureDesc (RhiPlacedTextureDesc.texture) and into the TransientResourcePool reuse
+    // rhi::TextureDesc (PlacedTextureDesc.texture) and into the TransientResourcePool reuse
     // key. They must be present at the FrameGraph layer so placed-resource allocation and
     // cross-frame reuse see the real RHI contract, not a width/height/format subset.
     std::uint32_t depth = 1;
@@ -369,7 +369,7 @@ struct TransientAllocation {
     rhi::GpuMemoryBudgetClass budgetClass = rhi::GpuMemoryBudgetClass::Transient;
     TransientInitializationPolicy initializationPolicy =
         TransientInitializationPolicy::Uninitialized;
-    // Opaque compatibility token from RHIDevice::MergePlacedRequirements. FrameGraph round-trips
+    // Opaque compatibility token from Device::MergePlacedRequirements. FrameGraph round-trips
     // it for backing block allocation; it never interprets the bits.
     std::uint32_t compatibilityKey = 0;
 };
@@ -377,7 +377,7 @@ struct TransientAllocation {
 struct PlacedResourceRequirement {
     ResourceHandle resource = kInvalidResourceHandle;
     ResourceKind kind = ResourceKind::TransientTexture;
-    rhi::RhiPlacedResourceRequirements requirements{};
+    rhi::PlacedResourceRequirements requirements{};
     ResourceLifetimeInterval lifetimeInterval{};
     TransientInitializationPolicy initializationPolicy =
         TransientInitializationPolicy::Uninitialized;

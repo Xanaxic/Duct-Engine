@@ -43,7 +43,7 @@ struct RouterHarness {
     core::TypeRegistry types;
     ecs::World world;
     scene::SceneWorld sceneWorld{world};
-    scene::SceneSerializer serializer{types};
+    scene::Serializer serializer{types};
     editor_framework::EditContext editContext{.sceneWorld = &sceneWorld};
     SceneInteractionSession interaction;
     SelectionController selection;

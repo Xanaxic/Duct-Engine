@@ -41,9 +41,9 @@ class PostChain final {
     [[nodiscard]] auto Prepare(rhi::Format outputFormat) -> Result<void>;
     [[nodiscard]] auto BindSceneColor(rhi::TextureHandle physicalizedSceneColor) -> Result<void>;
     [[nodiscard]] auto Build(frame_graph::FrameGraph& frameGraph,
-                             const render::RenderColorGraphBinding& sceneColor,
-                             const render::RenderColorGraphBinding& displayColor)
-        -> Result<PostProcessImage>;
+                             const render::ColorGraphBinding& sceneColor,
+                             const render::ColorGraphBinding& displayColor)
+        -> Result<Image>;
     void DestroyResourcesOrFatal() noexcept;
 
     [[nodiscard]] auto HasPreparedTonemap() const noexcept -> bool;

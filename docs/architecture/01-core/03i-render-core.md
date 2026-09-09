@@ -21,10 +21,10 @@ standards:
 ## 职责
 
 `duct_render_core` 是 RF-01 新增的 backend-neutral renderer contract layer。它定义
-`RenderSetupDesc` validation、capability negotiation、diagnostics、output/view policy、
-`RenderFrameLifecycle`、`FrameToken`、owner-thread policy、frames-in-flight back-pressure、
+`SetupDesc` validation、capability negotiation、diagnostics、output/view policy、
+`FrameLifecycle`、`FrameToken`、owner-thread policy、frames-in-flight back-pressure、
 `FrameContext` 声明访问、plugin-aware registry descriptor，以及
-`IRenderPipeline` / `RenderPipelineInstance` / pipeline assembly service 接口。
+`IPipeline` / `PipelineInstance` / pipeline assembly service 接口。
 
 本模块只提供 RF-02+ 可消费的合同和测试，不拥有 application game loop、scene preview path、
 shader library、material/mesh schema、Forward pipeline、render runtime composition 或具体 backend
@@ -46,27 +46,27 @@ shader library、material/mesh schema、Forward pipeline、render runtime compos
 | 文件 | 职责 |
 |---|---|
 | `render_ids.h` | Pipeline/output/surface/viewport/frame/registry ID 与 frame resource identity。 |
-| `render_setup.*` | `RenderSetupDesc` 验证、capability negotiation 汇总、output set 校验。 |
+| `render_setup.*` | `SetupDesc` 验证、capability negotiation 汇总、output set 校验。 |
 | `render_capabilities.*` | required/optional capability negotiation 与 downgrade diagnostics。 |
 | `render_output_surface.*` | Swapchain/viewport/offscreen/capture/XRViewArray 输出合同与 viewport extent policy。 |
 | `render_output_texture.h` | Persistent UI-sampleable output record: texture, extent, format, and generation. Generation counts resource replacement, not a successful draw. |
 | `render_graph_semantics.h/.cpp` | Graph-local typed color/depth bindings: frame/output identity, graph resource, extent, format/sample count, and color domain or depth convention. Missing required semantic, wrong frame/output identity, wrong color domain, or format/sample mismatch return `Result` errors with no silent repair. Bindings are valid only for the current graph build/consume. |
 | `object_mask.h` | This-frame `ObjectMaskRequest` (owned copy of selected `SceneEntityId`s) and this-graph `ObjectMaskBindings` (selection depth/class, identity, extent, validity). `RequireObjectMaskBindings` rejects missing/invalid, wrong serial/output, or mismatched depth/class formats. Empty request is an explicit empty ID list. |
 | `render_overlay.h` | Overlay pass contract. Frame context carries typed scene-linear, display-color, depth, and optional ObjectMask bindings rather than vertex/index buffer handles. Overlay implementations live in `engine/rendering/overlays/` and must not include Forward pipeline headers. |
-| `render_runtime_contract.*` | `RenderFrameKind`、UI composite phase order、snapshot、pacing、owner/back-pressure policies。 |
+| `render_runtime_contract.*` | `FrameKind`、UI composite phase order、snapshot、pacing、owner/back-pressure policies。 |
 | `render_frame_lifecycle.*` | Frame state machine、`FrameToken` lifetime、owner-thread check、slot reuse/back-pressure。 |
 | `render_registry.*` | Plugin-aware descriptor version/domain/module/plugin/lifecycle validation and duplicate rejection；`duct_render_runtime` 的 provider registry 复用该 descriptor contract，并额外要求 provider pipeline id 与 descriptor entry id 一致。 |
 | `frame_context.*` | RF-03 frame resource declaration/access gate：按 `FrameGraph` resource handle 声明 state/access/texture 或 buffer view，拒绝未声明或错误 intent 的访问。 |
-| `render_pipeline.h` | `IRenderPipeline`、`RenderPipelineInstance`、runtime assembly service and begin/extract/build/end contexts。 |
+| `render_pipeline.h` | `IPipeline`、`PipelineInstance`、runtime assembly service and begin/extract/build/end contexts。 |
 
 ## 接口
 
 RF-01 的产品路径目标入口是：
 
 ```text
-RenderSetupDesc
-  -> ValidateRenderSetupDesc()
-  -> RenderFrameLifecycle::Create()
+SetupDesc
+  -> ValidateSetupDesc()
+  -> FrameLifecycle::Create()
   -> BeginFrame()
   -> AcquireOutputs()
   -> BeginGraphBuild()
@@ -96,13 +96,13 @@ state、access intent、resource kind 必须明确；texture 和 buffer 必须�
 intent 必须与 `ResourceState` 兼容。缺失 kind、同时声明 texture+buffer、`Undefined` state 或
 read/write state mismatch 都返回 `Err`，不得把不完整声明留给 pipeline 后续消费。
 
-`IRenderPipeline::CreateInstance()` 是产品 renderer instance 的唯一抽象入口。
-`RenderPipelineCreateContext` 可携带 runtime-owned `RenderPipelineAssemblyServices`，用于把已验证的
+`IPipeline::CreateInstance()` 是产品 renderer instance 的唯一抽象入口。
+`PipelineCreateContext` 可携带 runtime-owned `PipelineAssemblyServices`，用于把已验证的
 runtime service bundle、shader package service 和 pipeline options 传给具体 pipeline。Runtime 不得
 绕过该入口直接构造 concrete pipeline instance；application/editor 也不得 include pipeline internal
 assembly header。
 
-`RenderFrameKind::SceneWithUiComposite` 固定 phase order：
+`FrameKind::SceneWithUiComposite` 固定 phase order：
 
 ```text
 UiLayoutPhase -> SceneViewportPhase -> UiDrawPhase
@@ -120,7 +120,7 @@ draw，而不是通过 ImGui/layout side channel 隐式传递尺寸。
 | XRViewArray 在 RF-01 保留输出合同 | RF-01 不执行 XR，但必须提前阻止非 XR 路径把 multi-view 输出误当单 swapchain/viewport。 |
 | `FrameToken` 由 lifecycle mint/expire | 防止 frame slot/serial/resource identity 在 submit/abort/retire 后被继续使用。 |
 | Registry descriptor 从第一版就带 plugin identity | RF-17 可扩展 lifecycle/extension registry，不需要替换 registry 形状。 |
-| Pipeline instance 必须经 `IRenderPipeline::CreateInstance()` 创建 | 防止 runtime/application 直接 new concrete pipeline，避免 RF-01 抽象变成名义接口。 |
+| Pipeline instance 必须经 `IPipeline::CreateInstance()` 创建 | 防止 runtime/application 直接 new concrete pipeline，避免 RF-01 抽象变成名义接口。 |
 
 ## 被依赖
 

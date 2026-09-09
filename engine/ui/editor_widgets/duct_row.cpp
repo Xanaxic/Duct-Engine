@@ -51,7 +51,7 @@ constexpr std::uint8_t kDimmedAccentAlpha = 128;
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ResolveColor(const dgui::Context& context, ui_theme::UiColorRole role)
+[[nodiscard]] auto ResolveColor(const dgui::Context& context, ui_theme::ColorRole role)
     -> Result<dgui::Color> {
     return context.ResolveColor(role);
 }
@@ -82,9 +82,9 @@ auto Row(const dgui::Context& context, dgui::Canvas& canvas, const RowDesc& desc
     }
     if (desc.kind == RowKind::Log) {
         DUCT_TRY_ASSIGN(const auto raised,
-                        ResolveColor(context, ui_theme::UiColorRole::SurfaceRaised));
+                        ResolveColor(context, ui_theme::ColorRole::SurfaceRaised));
         DUCT_TRY_ASSIGN(const auto raisedHover,
-                        ResolveColor(context, ui_theme::UiColorRole::SurfaceRaisedHover));
+                        ResolveColor(context, ui_theme::ColorRole::SurfaceRaisedHover));
         if (interaction.hovered) {
             DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max,
                                           dgui::WithAlpha(raisedHover, desc.hoverFillAlpha)));
@@ -107,10 +107,10 @@ auto Row(const dgui::Context& context, dgui::Canvas& canvas, const RowDesc& desc
     }
 
     DUCT_TRY_ASSIGN(const auto selectedFill,
-                    ResolveColor(context, ui_theme::UiColorRole::SurfaceSelected));
+                    ResolveColor(context, ui_theme::ColorRole::SurfaceSelected));
     DUCT_TRY_ASSIGN(const auto hoverFill,
-                    ResolveColor(context, ui_theme::UiColorRole::SurfaceRaisedHover));
-    DUCT_TRY_ASSIGN(const auto accent, ResolveColor(context, ui_theme::UiColorRole::Accent));
+                    ResolveColor(context, ui_theme::ColorRole::SurfaceRaisedHover));
+    DUCT_TRY_ASSIGN(const auto accent, ResolveColor(context, ui_theme::ColorRole::Accent));
     if (desc.selected || interactionState == dgui::ButtonInteractionState::Hovered ||
         interactionState == dgui::ButtonInteractionState::Pressed) {
         const auto fill = desc.selected ? selectedFill : hoverFill;

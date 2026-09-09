@@ -8,33 +8,33 @@ namespace duct::ui_runtime {
 
 namespace {
 
-[[nodiscard]] auto IsRoleInRange(UiTextureRole role) noexcept -> bool {
-    return static_cast<std::size_t>(role) < kUiTextureRoleCount;
+[[nodiscard]] auto IsRoleInRange(TextureRole role) noexcept -> bool {
+    return static_cast<std::size_t>(role) < kTextureRoleCount;
 }
 
-[[nodiscard]] auto RoleIndex(UiTextureRole role) noexcept -> std::size_t {
+[[nodiscard]] auto RoleIndex(TextureRole role) noexcept -> std::size_t {
     return static_cast<std::size_t>(role);
 }
 
 [[nodiscard]] auto DefaultRolePolicies()
-    -> std::array<UiTextureRolePolicyDesc, kUiTextureRoleCount> {
-    return std::array<UiTextureRolePolicyDesc, kUiTextureRoleCount>{
-        UiTextureRolePolicyDesc{.role = UiTextureRole::IconAtlas,
-                                .textureClass = UiTextureClass::Permanent,
+    -> std::array<TextureRolePolicyDesc, kTextureRoleCount> {
+    return std::array<TextureRolePolicyDesc, kTextureRoleCount>{
+        TextureRolePolicyDesc{.role = TextureRole::IconAtlas,
+                                .textureClass = TextureClass::Permanent,
                                 .reservedSlots = 1,
                                 .required = true},
-        UiTextureRolePolicyDesc{.role = UiTextureRole::ThumbnailCache,
-                                .textureClass = UiTextureClass::Session,
+        TextureRolePolicyDesc{.role = TextureRole::ThumbnailCache,
+                                .textureClass = TextureClass::Session,
                                 .reservedSlots = 0,
                                 .required = false},
-        UiTextureRolePolicyDesc{.role = UiTextureRole::BlurTransient,
-                                .textureClass = UiTextureClass::Transient,
+        TextureRolePolicyDesc{.role = TextureRole::BlurTransient,
+                                .textureClass = TextureClass::Transient,
                                 .reservedSlots = 0,
                                 .required = false},
     };
 }
 
-[[nodiscard]] auto ValidateRolePolicyDesc(const UiTextureRolePolicyDesc& role) -> Result<void> {
+[[nodiscard]] auto ValidateRolePolicyDesc(const TextureRolePolicyDesc& role) -> Result<void> {
     if (!IsRoleInRange(role.role)) {
         return Result<void>::Err(ErrorCode::InvalidData, "UiTexturePolicy role is out of range",
                                  duct::ErrorSubsystem::Editor);
@@ -49,7 +49,7 @@ namespace {
 
 } // namespace
 
-auto UiTexturePolicy::Initialize(const UiTexturePolicyDesc& desc) -> Result<void> {
+auto TexturePolicy::Initialize(const TexturePolicyDesc& desc) -> Result<void> {
     if (desc.maxTextures == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "UiTexturePolicy maxTextures must be greater than zero",
@@ -67,19 +67,19 @@ auto UiTexturePolicy::Initialize(const UiTexturePolicyDesc& desc) -> Result<void
     }
 
     const auto defaultRoles = DefaultRolePolicies();
-    const UiTextureRolePolicyDesc* roles = desc.roles;
+    const TextureRolePolicyDesc* roles = desc.roles;
     std::size_t roleCount = desc.roleCount;
     if (roles == nullptr && roleCount == 0) {
         roles = defaultRoles.data();
         roleCount = defaultRoles.size();
     }
 
-    std::array<UiTextureRolePolicyView, kUiTextureRoleCount> nextRoles{};
-    std::array<bool, kUiTextureRoleCount> configuredRoles{};
+    std::array<TextureRolePolicyView, kTextureRoleCount> nextRoles{};
+    std::array<bool, kTextureRoleCount> configuredRoles{};
     std::uint32_t reservedSlots = 0;
 
     for (std::size_t i = 0; i < roleCount; ++i) {
-        const UiTextureRolePolicyDesc& role = roles[i];
+        const TextureRolePolicyDesc& role = roles[i];
         auto valid = ValidateRolePolicyDesc(role);
         if (valid.IsErr()) {
             return valid;
@@ -97,7 +97,7 @@ auto UiTexturePolicy::Initialize(const UiTexturePolicyDesc& desc) -> Result<void
                                      duct::ErrorSubsystem::Editor);
         }
         reservedSlots += role.reservedSlots;
-        nextRoles[index] = UiTextureRolePolicyView{.role = role.role,
+        nextRoles[index] = TextureRolePolicyView{.role = role.role,
                                                    .textureClass = role.textureClass,
                                                    .reservedSlots = role.reservedSlots,
                                                    .availableSlots = 0,
@@ -106,9 +106,9 @@ auto UiTexturePolicy::Initialize(const UiTexturePolicyDesc& desc) -> Result<void
         configuredRoles[index] = true;
     }
 
-    std::array<bool, kUiTextureRoleCount> availabilityRoles{};
+    std::array<bool, kTextureRoleCount> availabilityRoles{};
     for (std::size_t i = 0; i < desc.availabilityCount; ++i) {
-        const UiTextureRoleAvailabilityDesc& availability = desc.availability[i];
+        const TextureRoleAvailabilityDesc& availability = desc.availability[i];
         if (!IsRoleInRange(availability.role)) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "UiTexturePolicy availability role is out of range",
@@ -129,7 +129,7 @@ auto UiTexturePolicy::Initialize(const UiTexturePolicyDesc& desc) -> Result<void
         availabilityRoles[index] = true;
     }
 
-    for (const UiTextureRolePolicyView& role : nextRoles) {
+    for (const TextureRolePolicyView& role : nextRoles) {
         if (role.configured && role.required && role.availableSlots < role.reservedSlots) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
@@ -145,31 +145,31 @@ auto UiTexturePolicy::Initialize(const UiTexturePolicyDesc& desc) -> Result<void
     return Result<void>::Ok();
 }
 
-auto UiTexturePolicy::MaxTextures() const noexcept -> std::uint32_t {
+auto TexturePolicy::MaxTextures() const noexcept -> std::uint32_t {
     return maxTextures_;
 }
 
-auto UiTexturePolicy::ReservedSlots() const noexcept -> std::uint32_t {
+auto TexturePolicy::ReservedSlots() const noexcept -> std::uint32_t {
     return reservedSlots_;
 }
 
-auto UiTexturePolicy::RoleCount() const noexcept -> std::size_t {
+auto TexturePolicy::RoleCount() const noexcept -> std::size_t {
     return roleCount_;
 }
 
-auto UiTexturePolicy::Role(UiTextureRole role) const -> Result<UiTextureRolePolicyView> {
+auto TexturePolicy::Role(TextureRole role) const -> Result<TextureRolePolicyView> {
     if (!IsRoleInRange(role)) {
-        return Result<UiTextureRolePolicyView>::Err(ErrorCode::InvalidData,
+        return Result<TextureRolePolicyView>::Err(ErrorCode::InvalidData,
                                                     "UiTexturePolicy role is out of range",
                                                     duct::ErrorSubsystem::Editor);
     }
-    const UiTextureRolePolicyView view = roles_[RoleIndex(role)];
+    const TextureRolePolicyView view = roles_[RoleIndex(role)];
     if (!view.configured) {
-        return Result<UiTextureRolePolicyView>::Err(ErrorCode::InvalidData,
+        return Result<TextureRolePolicyView>::Err(ErrorCode::InvalidData,
                                                     "UiTexturePolicy role is not configured",
                                                     duct::ErrorSubsystem::Editor);
     }
-    return Result<UiTextureRolePolicyView>::Ok(view);
+    return Result<TextureRolePolicyView>::Ok(view);
 }
 
 } // namespace duct::ui_runtime

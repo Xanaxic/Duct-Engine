@@ -42,7 +42,7 @@ constexpr log::Category kLogCategory{"SceneDocument"};
 
 SceneDocument::SceneDocument(editor_framework::DocumentId id, std::string displayName,
                              std::filesystem::path absoluteSavePath, scene::SceneWorld& world,
-                             const scene::SceneSerializer& serializer,
+                             const scene::Serializer& serializer,
                              editor_framework::CommandStack& commandStack,
                              bool requiresInitialSave)
     : id_(std::move(id)), displayName_(std::move(displayName)),
@@ -55,7 +55,7 @@ SceneDocument::SceneDocument(editor_framework::DocumentId id, std::string displa
 // -----------------------------------------------------------------------------
 
 auto SceneDocument::Create(std::string projectRelativePath, std::filesystem::path absoluteSavePath,
-                           scene::SceneWorld& world, const scene::SceneSerializer& serializer,
+                           scene::SceneWorld& world, const scene::Serializer& serializer,
                            editor_framework::CommandStack& commandStack,
                            bool requiresInitialSave) -> Result<std::unique_ptr<SceneDocument>> {
     // Validate the path before building the id.

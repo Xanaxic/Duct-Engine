@@ -72,12 +72,12 @@ ValidateD3D12ResourceAllocationInfo(const D3D12_RESOURCE_ALLOCATION_INFO& info,
 }
 
 [[nodiscard]] inline auto MakeD3D12PlacedRequirements(const D3D12_RESOURCE_ALLOCATION_INFO& info,
-                                                      RhiPlacedResourceKind resourceKind,
+                                                      PlacedResourceKind resourceKind,
                                                       GpuMemoryDomain domain,
                                                       std::uint32_t memoryCompatibilityMask,
                                                       std::uint64_t backingBlockAlignment)
-    -> Result<RhiPlacedResourceRequirements> {
-    RhiPlacedResourceRequirements requirements{
+    -> Result<PlacedResourceRequirements> {
+    PlacedResourceRequirements requirements{
         .resourceKind = resourceKind,
         .requiredAllocationSize = static_cast<std::uint64_t>(info.SizeInBytes),
         .requiredAllocationAlignment = static_cast<std::uint64_t>(info.Alignment),
@@ -90,9 +90,9 @@ ValidateD3D12ResourceAllocationInfo(const D3D12_RESOURCE_ALLOCATION_INFO& info,
     };
     auto validation = Validate(requirements);
     if (validation.IsErr()) {
-        return Result<RhiPlacedResourceRequirements>::Err(std::move(validation).TakeError());
+        return Result<PlacedResourceRequirements>::Err(std::move(validation).TakeError());
     }
-    return Result<RhiPlacedResourceRequirements>::Ok(requirements);
+    return Result<PlacedResourceRequirements>::Ok(requirements);
 }
 
 [[nodiscard]] inline auto IsKnownFilterMode(FilterMode mode) noexcept -> bool {

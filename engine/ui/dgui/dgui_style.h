@@ -96,7 +96,7 @@ struct Style {
     Metrics metrics{};
 };
 
-[[nodiscard]] auto ResolveStyle(const ui_theme::UiThemeRuntimeStore& theme)
+[[nodiscard]] auto ResolveStyle(const ui_theme::RuntimeStore& theme)
     -> Result<Style>;
 
 } // namespace duct::dgui

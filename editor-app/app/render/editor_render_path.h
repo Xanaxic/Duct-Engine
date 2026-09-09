@@ -2,7 +2,7 @@
 
 // EditorRenderPath — editor's IRenderPath implementation.
 //
-// Composes RenderRuntimeInstance (ViewportTexture mode) with ImGuiBackend.
+// Composes Instance (ViewportTexture mode) with ImGuiBackend.
 // The scene path builds two frame-graph passes (scene → SceneColor HDR,
 // tonemap → ViewportColor LDR ShaderRead). EditorRenderPath then adds a
 // single primary-presentation-target pass that clears the output and records the ImGui draw data
@@ -44,7 +44,7 @@ class EditorRenderPath final : public duct::app::IRenderPath,
                                public duct::app::IFramePhysicalizationPath,
                                public duct::app::ISupplementalPresentationPath {
   public:
-    /// Factory. Validates the context, creates the inner RenderRuntimeInstance
+    /// Factory. Validates the context, creates the inner Instance
     /// in ViewportTexture mode, and allocates the ImGuiBackend (not yet
     /// initialised). Returns Err on any failure.
     [[nodiscard]] static auto Create(duct::app::RenderPathCreateContext context,
@@ -69,26 +69,26 @@ class EditorRenderPath final : public duct::app::IRenderPath,
         -> duct::Result<duct::app::CloseDecision> override;
     auto HandleEvent(duct::app::EngineContext& engine, const duct::platform::Event& event)
         -> duct::Result<duct::app::EventDisposition> override;
-    [[nodiscard]] auto BeginRenderFrame(duct::app::EngineContext& engine)
+    [[nodiscard]] auto BeginFrame(duct::app::EngineContext& engine)
         -> duct::Result<void> override;
-    [[nodiscard]] auto BindFrameResourceContext(duct::app::RenderFrameResourceContext context)
+    [[nodiscard]] auto BindFrameResourceContext(duct::app::FrameResourceContext context)
         -> duct::Result<void> override;
     [[nodiscard]] auto AcquireFrameOutputs(duct::app::EngineContext& engine)
         -> duct::Result<void> override;
     [[nodiscard]] auto BeginFrameGraphBuild(duct::app::EngineContext& engine)
         -> duct::Result<void> override;
-    [[nodiscard]] auto AbortRenderFrame(duct::render::RenderFrameAbortReason reason)
+    [[nodiscard]] auto AbortFrame(duct::render::FrameAbortReason reason)
         -> duct::Result<void> override;
     [[nodiscard]] auto
-    AbortPreparedFrame(duct::render::RenderFrameAbortReason reason)
+    AbortPreparedFrame(duct::render::FrameAbortReason reason)
         -> duct::Result<void> override;
     [[nodiscard]] auto NotifySubmittedFrameDeviceLost(std::string_view message)
         -> duct::Result<void> override;
-    [[nodiscard]] auto PrepareRenderFrameSubmission() -> duct::Result<void> override;
-    [[nodiscard]] auto ConfirmRenderFrameGpuSubmission() -> duct::Result<void> override;
-    [[nodiscard]] auto PresentRenderFrame() -> duct::Result<void> override;
-    [[nodiscard]] auto RetireRenderFrame() -> duct::Result<void> override;
-    [[nodiscard]] auto CurrentRenderFrameSlot() const -> duct::Result<std::uint32_t> override;
+    [[nodiscard]] auto PrepareFrameSubmission() -> duct::Result<void> override;
+    [[nodiscard]] auto ConfirmFrameGpuSubmission() -> duct::Result<void> override;
+    [[nodiscard]] auto PresentFrame() -> duct::Result<void> override;
+    [[nodiscard]] auto RetireFrame() -> duct::Result<void> override;
+    [[nodiscard]] auto CurrentFrameSlot() const -> duct::Result<std::uint32_t> override;
 
     [[nodiscard]] bool
     OwnsSupplementalWindow(duct::platform::WindowId window) const noexcept override;
@@ -103,13 +103,13 @@ class EditorRenderPath final : public duct::app::IRenderPath,
         -> duct::Result<void> override;
 
     [[nodiscard]] auto PhysicalizeFrameGraph(duct::frame_graph::FrameGraph& graph,
-                                             duct::app::RenderFrameResourceContext frameResource,
+                                             duct::app::FrameResourceContext frameResource,
                                              duct::rhi::GpuRetirementToken rollbackToken)
         -> duct::Result<duct::frame_graph::Physicalization> override;
-    [[nodiscard]] auto SubmitPhysicalizedFrame(duct::app::RenderFrameResourceContext frameResource,
+    [[nodiscard]] auto SubmitPhysicalizedFrame(duct::app::FrameResourceContext frameResource,
                                                duct::rhi::GpuRetirementToken token)
         -> duct::Result<void> override;
-    [[nodiscard]] auto AbortPhysicalizedFrame(duct::app::RenderFrameResourceContext frameResource,
+    [[nodiscard]] auto AbortPhysicalizedFrame(duct::app::FrameResourceContext frameResource,
                                               duct::rhi::GpuRetirementToken token)
         -> duct::Result<void> override;
 

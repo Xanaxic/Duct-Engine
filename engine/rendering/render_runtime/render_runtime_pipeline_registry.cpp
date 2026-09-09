@@ -9,7 +9,7 @@ namespace duct::render_runtime {
 
 namespace {
 
-[[nodiscard]] auto ValidateProviderContract(const RenderRuntimePipelineProvider& provider)
+[[nodiscard]] auto ValidateProviderContract(const PipelineProvider& provider)
     -> Result<void> {
     const auto pipelineId = provider.PipelineId();
     if (!render::IsValid(pipelineId)) {
@@ -18,7 +18,7 @@ namespace {
                                  duct::ErrorSubsystem::Rendering);
     }
     auto& descriptor = provider.Descriptor();
-    if (auto validation = render::ValidateRenderRegistryDescriptor(descriptor);
+    if (auto validation = render::ValidateRegistryDescriptor(descriptor);
         validation.IsErr()) {
         return validation;
     }
@@ -33,8 +33,8 @@ namespace {
 
 } // namespace
 
-auto RenderRuntimePipelineRegistry::Register(
-    std::unique_ptr<RenderRuntimePipelineProvider> provider) -> Result<void> {
+auto PipelineRegistry::Register(
+    std::unique_ptr<PipelineProvider> provider) -> Result<void> {
     if (!provider) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "RenderRuntimePipelineRegistry: provider must not be null",
@@ -53,34 +53,34 @@ auto RenderRuntimePipelineRegistry::Register(
     return Result<void>::Ok();
 }
 
-auto RenderRuntimePipelineRegistry::Find(const render::RenderPipelineId& pipelineId) const
-    -> Result<std::reference_wrapper<const RenderRuntimePipelineProvider>> {
+auto PipelineRegistry::Find(const render::PipelineId& pipelineId) const
+    -> Result<std::reference_wrapper<const PipelineProvider>> {
     if (!render::IsValid(pipelineId)) {
-        return Result<std::reference_wrapper<const RenderRuntimePipelineProvider>>::Err(
+        return Result<std::reference_wrapper<const PipelineProvider>>::Err(
             ErrorCode::InvalidData, "RenderRuntimePipelineRegistry: pipelineId must be non-empty",
             duct::ErrorSubsystem::Rendering);
     }
-    auto descriptor = descriptors_.Find(render::RenderRegistryEntryId{pipelineId.value});
+    auto descriptor = descriptors_.Find(render::RegistryEntryId{pipelineId.value});
     if (descriptor.IsErr()) {
-        return Result<std::reference_wrapper<const RenderRuntimePipelineProvider>>::Err(
+        return Result<std::reference_wrapper<const PipelineProvider>>::Err(
             std::move(descriptor).TakeError().Code(),
             "RenderRuntimePipelineRegistry: provider not found '" + pipelineId.value + "'",
             duct::ErrorSubsystem::Rendering);
     }
     const auto it = providers_.find(pipelineId.value);
     if (it == providers_.end()) {
-        return Result<std::reference_wrapper<const RenderRuntimePipelineProvider>>::Err(
+        return Result<std::reference_wrapper<const PipelineProvider>>::Err(
             ErrorCode::InvalidData,
             "RenderRuntimePipelineRegistry: provider pointer missing for '" + pipelineId.value +
                 "'",
             duct::ErrorSubsystem::Rendering);
     }
-    return Result<std::reference_wrapper<const RenderRuntimePipelineProvider>>::Ok(
+    return Result<std::reference_wrapper<const PipelineProvider>>::Ok(
         std::cref(*it->second));
 }
 
-auto RenderRuntimePipelineRegistry::Create(const RenderRuntimePipelineCreateRequest& request) const
-    -> Result<RenderRuntimePipelineCreation> {
+auto PipelineRegistry::Create(const PipelineCreateRequest& request) const
+    -> Result<PipelineCreation> {
     auto providerResult = Find(request.pipelineId);
     if (providerResult.IsErr()) {
         return duct::PropagateError(std::move(providerResult).TakeError(),
@@ -100,20 +100,20 @@ auto RenderRuntimePipelineRegistry::Create(const RenderRuntimePipelineCreateRequ
     }
     auto creation = std::move(creationResult).Unwrap();
     if (!creation.instance) {
-        return Result<RenderRuntimePipelineCreation>::Err(
+        return Result<PipelineCreation>::Err(
             ErrorCode::InvalidData,
             "RenderRuntimePipelineRegistry: provider '" + request.pipelineId.value +
                 "' returned null instance",
             duct::ErrorSubsystem::Rendering);
     }
     if (!creation.controls) {
-        return Result<RenderRuntimePipelineCreation>::Err(
+        return Result<PipelineCreation>::Err(
             ErrorCode::InvalidData,
             "RenderRuntimePipelineRegistry: provider '" + request.pipelineId.value +
                 "' returned null controls",
             duct::ErrorSubsystem::Rendering);
     }
-    return Result<RenderRuntimePipelineCreation>::Ok(std::move(creation));
+    return Result<PipelineCreation>::Ok(std::move(creation));
 }
 
 } // namespace duct::render_runtime

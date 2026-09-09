@@ -20,10 +20,10 @@ using duct::rhi::d3d12::D3D12RegistryRecordState;
 using duct::rhi::d3d12::D3D12RequiredCapabilitySet;
 using duct::rhi::d3d12::D3D12ResourceRegistries;
 using duct::rhi::d3d12::D3D12ShaderModuleRecord;
-using duct::rhi::d3d12::MakeD3D12DeviceCreateRequiredCapabilities;
+using duct::rhi::d3d12::MakeDeviceCreateRequiredCapabilities;
 using duct::rhi::d3d12::MakeD3D12FeatureProfile;
-using duct::rhi::d3d12::ReleaseD3D12PlacedResourceBackingReference;
-using duct::rhi::d3d12::ValidateD3D12DeviceCreateRequiredCapabilities;
+using duct::rhi::d3d12::ReleasePlacedBackingReference;
+using duct::rhi::d3d12::ValidateDeviceCreateRequiredCapabilities;
 using duct::rhi::d3d12::ValidateD3D12RequiredCapabilities;
 
 TEST(D3D12ResourceRegistry, BufferLookupRejectsInvalidDestroyedAndStaleHandles) {
@@ -200,7 +200,7 @@ TEST(D3D12FeatureProfile, RequiredCapabilityValidationProducesSetupTimeErrors) {
 
 TEST(D3D12FeatureProfile, DeviceCreateContractRequiresRootSignatureOneOne) {
     const D3D12RequiredCapabilitySet requirements =
-        MakeD3D12DeviceCreateRequiredCapabilities();
+        MakeDeviceCreateRequiredCapabilities();
     EXPECT_EQ(requirements.minRootSignatureVersionMajor, 1u);
     EXPECT_EQ(requirements.minRootSignatureVersionMinor, 1u);
 
@@ -208,7 +208,7 @@ TEST(D3D12FeatureProfile, DeviceCreateContractRequiresRootSignatureOneOne) {
     captured.rootSignatureVersionMajor = 1;
     captured.rootSignatureVersionMinor = 0;
 
-    auto missingRootSignature = ValidateD3D12DeviceCreateRequiredCapabilities(captured);
+    auto missingRootSignature = ValidateDeviceCreateRequiredCapabilities(captured);
     ASSERT_TRUE(missingRootSignature.IsErr());
     EXPECT_EQ(missingRootSignature.GetError().Code(), ErrorCode::InvalidData);
     EXPECT_NE(missingRootSignature.GetError().Message().find("D3D12Device::Create"),
@@ -219,7 +219,7 @@ TEST(D3D12FeatureProfile, DeviceCreateContractRequiresRootSignatureOneOne) {
               std::string_view::npos);
 
     captured.rootSignatureVersionMinor = 1;
-    auto supported = ValidateD3D12DeviceCreateRequiredCapabilities(captured);
+    auto supported = ValidateDeviceCreateRequiredCapabilities(captured);
     EXPECT_TRUE(supported.IsOk()) << supported.GetError().Message();
 }
 
@@ -227,16 +227,16 @@ TEST(D3D12ResourceRegistry, PlacedResourceBackingReferenceReleaseRejectsZeroLive
     duct::rhi::d3d12::D3D12BackingBlockRecord backing{};
     backing.livePlacedResourceCount = 2;
 
-    auto first = ReleaseD3D12PlacedResourceBackingReference(backing, "ReleaseBuffer backing");
+    auto first = ReleasePlacedBackingReference(backing, "ReleaseBuffer backing");
     ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
     EXPECT_EQ(backing.livePlacedResourceCount, 1u);
 
-    auto second = ReleaseD3D12PlacedResourceBackingReference(backing, "ReleaseTexture backing");
+    auto second = ReleasePlacedBackingReference(backing, "ReleaseTexture backing");
     ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
     EXPECT_EQ(backing.livePlacedResourceCount, 0u);
 
     auto underflow =
-        ReleaseD3D12PlacedResourceBackingReference(backing, "ReleaseTexture backing");
+        ReleasePlacedBackingReference(backing, "ReleaseTexture backing");
     ASSERT_TRUE(underflow.IsErr());
     EXPECT_EQ(underflow.GetError().Code(), ErrorCode::InvalidData);
     EXPECT_EQ(backing.livePlacedResourceCount, 0u);

@@ -74,7 +74,7 @@ and app-private UI dispatchers.
   Workspace Shell 负责 workspace 底色、Scene 右侧 stack 底板和长结构边界；结构边界的 profile
   私有于 shell，不冒充短小 component divider。旧绝对布局 root 与 Work Tray wrapper 已删除；正式
   composition 只从 `ProductSurface` 进入 pane-local surfaces。Typography 只传递 opaque
-  `UiFontBinding`，不反查 native font atlas。
+  `FontBinding`，不反查 native font atlas。
   这些 surface 接收
   model/style/fonts/input 并返回 typed intents；Scene Viewport 使用稳定 cell ID、Single / Quad layout、
   typed transport state 和 Work Tray occlusion layout，只返回 owning layout / selection / transport intents；
@@ -162,12 +162,12 @@ button release 由 app-private 纯状态机 `ViewportInputRouter` 单独拥有�
 - Scene Viewport pane chrome（Layout / Transport，以及 layout control 启用时的 Quad cell）用与绘制相同的几何判定指针占用。产品点选发生在 pane 返回这些事实之后；`DomainSession` 初始化时通过 `LoadResourceNow<T>` 持有正式 Box mesh/material，任一资源缺失则在打开 Scene 前失败。Create 工具激活时 Viewport LMB 由 `SceneEditCoordinator::PlaceBox` 经 `CreateMeshEntityCommand` 写入 Scene history。preview texture unavailable 时 overlay 仍可 tick Gizmo（`activationAllowed=false`），但不改变 Selection。
 - Viewport 选择反馈不新增 Selection owner。`Workbench` 在 `EndFrame` 后把
   `EditContext.selection.selected` 映射为当前 Scene 的稳定 `SceneEntityId`；`EditorRenderPath`
-  在 Extract 前把这些 ID 复制进 `RenderViewRequest.objectMask`。Forward 几何路径只对
+  在 Extract 前把这些 ID 复制进 `ViewRequest.objectMask`。Forward 几何路径只对
   `StaticMesh + Opaque` 写入 ObjectMask；AlphaTest、Transparent、缺失 GPU draw 的实体
   不画方卡/AABB 替代轮廓。Extract 或 Build 失败会清掉当帧 request，错误通过 `Result` 显式传播。
 - `IndexedObjectMaskPass` 在 tonemap 前以最终相机和当帧 world transform 写 transient
   SelectionDepth / SelectionClass；`EditorSelectionOutlinePass` 在 tonemap 后采样 SceneDepth +
-  SelectionDepth + Class 并写回 ViewportColor。主题色来自 `UiColorRole::SelectionOutline`；可见边为 2px 外轮廓，遮挡边为
+  SelectionDepth + Class 并写回 ViewportColor。主题色来自 `ColorRole::SelectionOutline`；可见边为 2px 外轮廓，遮挡边为
   1px、低 alpha 同色轮廓，不做 X-ray 填充。CPU `ViewportPicker` 仍拥有点击选择，Gizmo
   仍由 DGUI pane overlay 绘制并位于最终 UI composite，不进入 selection mask。
 

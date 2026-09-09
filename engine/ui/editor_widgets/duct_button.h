@@ -56,12 +56,12 @@ struct ButtonDesc {
     ButtonIconTone iconTone = ButtonIconTone::Inherit;
     std::string_view label{};
     ui_theme::EditorIconRole iconRole = ui_theme::EditorIconRole::DuctLogo;
-    ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Ui;
+    ui_theme::FontRole fontRole = ui_theme::FontRole::Ui;
     dgui::Color marker = 0;
     bool selected = false;
     bool disabled = false;
     bool persistentSurface = false;
-    ui_runtime::UiLayoutScale scale;
+    ui_runtime::LayoutScale scale;
 };
 
 struct ButtonResult {

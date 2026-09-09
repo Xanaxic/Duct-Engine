@@ -283,9 +283,9 @@ auto D3D12DescriptorStorage::FreeCount(D3D12DescriptorHeapKind kind) const noexc
 }
 
 auto D3D12DescriptorStorage::CaptureDescriptorHeapDiagnostics() const noexcept
-    -> RhiDescriptorHeapDiagnostics {
+    -> DescriptorHeapDiagnostics {
     auto captureHeap = [&](D3D12DescriptorHeapKind kind) {
-        return RhiDescriptorHeapUsage{
+        return DescriptorHeapUsage{
             .capacity = Capacity(kind),
             .liveCount = LiveCount(kind),
             .highWaterMark = HighWaterMark(kind),
@@ -293,7 +293,7 @@ auto D3D12DescriptorStorage::CaptureDescriptorHeapDiagnostics() const noexcept
         };
     };
 
-    return RhiDescriptorHeapDiagnostics{
+    return DescriptorHeapDiagnostics{
         .supported = true,
         .viewDescriptors = captureHeap(D3D12DescriptorHeapKind::View),
         .samplerDescriptors = captureHeap(D3D12DescriptorHeapKind::Sampler),

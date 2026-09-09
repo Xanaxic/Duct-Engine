@@ -14,10 +14,10 @@
 
 namespace duct::tests::rendering {
 
-inline constexpr auto kRequiredGpuValidationPolicy = rhi::RHIValidationPolicy::Required;
+inline constexpr auto kRequiredGpuValidationPolicy = rhi::ValidationPolicy::Required;
 
 [[nodiscard]] inline auto
-FormatValidationDiagnosticsReport(const rhi::RhiValidationDiagnosticsReport& report)
+FormatValidationDiagnosticsReport(const rhi::ValidationDiagnosticsReport& report)
     -> std::string {
     std::ostringstream output;
     output << "backend=" << rhi::BackendName(report.backend) << " finalized=" << report.finalized
@@ -37,16 +37,16 @@ FormatValidationDiagnosticsReport(const rhi::RhiValidationDiagnosticsReport& rep
 }
 
 [[nodiscard]] inline auto
-HasRequiredValidationFacilities(const rhi::RhiValidationDiagnosticsReport& report,
+HasRequiredValidationFacilities(const rhi::ValidationDiagnosticsReport& report,
                                 rhi::Backend backend) noexcept -> bool {
     if (backend == rhi::Backend::Vulkan) {
-        return report.HasFacility(rhi::RhiValidationFacility::VulkanValidationLayer) &&
-               report.HasFacility(rhi::RhiValidationFacility::VulkanDebugUtils) &&
-               report.HasFacility(rhi::RhiValidationFacility::VulkanDebugMessenger);
+        return report.HasFacility(rhi::ValidationFacility::VulkanValidationLayer) &&
+               report.HasFacility(rhi::ValidationFacility::VulkanDebugUtils) &&
+               report.HasFacility(rhi::ValidationFacility::VulkanDebugMessenger);
     }
-    return report.HasFacility(rhi::RhiValidationFacility::D3D12DebugLayer) &&
-           report.HasFacility(rhi::RhiValidationFacility::D3D12InfoQueue) &&
-           report.HasFacility(rhi::RhiValidationFacility::DxgiDebug);
+    return report.HasFacility(rhi::ValidationFacility::D3D12DebugLayer) &&
+           report.HasFacility(rhi::ValidationFacility::D3D12InfoQueue) &&
+           report.HasFacility(rhi::ValidationFacility::DxgiDebug);
 }
 
 // GTest-only RAII evidence gate. Declare the guard before the owning device/context so C++
@@ -77,11 +77,11 @@ class RequiredValidationDiagnosticsGuard final {
 
     ~RequiredValidationDiagnosticsGuard() { VerifyFinalized(); }
 
-    void Arm(rhi::RHIDevice& device, rhi::Backend backend) {
+    void Arm(rhi::Device& device, rhi::Backend backend) {
         Arm(device.GetValidationDiagnostics(), backend);
     }
 
-    void Arm(rhi::RhiValidationDiagnosticsHandle diagnostics, rhi::Backend backend) {
+    void Arm(rhi::ValidationDiagnosticsHandle diagnostics, rhi::Backend backend) {
         if (armed_) {
             ADD_FAILURE() << "Required validation diagnostics guard was armed twice";
             return;
@@ -97,7 +97,7 @@ class RequiredValidationDiagnosticsGuard final {
 
         const auto report = diagnostics_->CaptureReport();
         if (report.backend != backend || report.finalized ||
-            report.requestedPolicy != rhi::RHIValidationPolicy::Required ||
+            report.requestedPolicy != rhi::ValidationPolicy::Required ||
             !HasRequiredValidationFacilities(report, backend)) {
             ADD_FAILURE() << "Required validation facilities were not active before the workload:\n"
                           << FormatValidationDiagnosticsReport(report);
@@ -122,7 +122,7 @@ class RequiredValidationDiagnosticsGuard final {
                               << evidence.GetError().Message();
             }
             if (report.backend != backend_ || !report.finalized ||
-                report.requestedPolicy != rhi::RHIValidationPolicy::Required ||
+                report.requestedPolicy != rhi::ValidationPolicy::Required ||
                 !HasRequiredValidationFacilities(report, backend_) || !report.IsClean()) {
                 ADD_FAILURE() << "Required validation diagnostics did not finalize cleanly:\n"
                               << FormatValidationDiagnosticsReport(report);
@@ -137,7 +137,7 @@ class RequiredValidationDiagnosticsGuard final {
     }
 
   private:
-    rhi::RhiValidationDiagnosticsHandle diagnostics_{};
+    rhi::ValidationDiagnosticsHandle diagnostics_{};
     rhi::Backend backend_ = rhi::Backend::Vulkan;
     bool armed_ = false;
 };

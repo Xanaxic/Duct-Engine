@@ -35,7 +35,7 @@ struct WorkspaceEmptySurfaceDesc {
     bool restoreAllAvailable = true;
     bool workspaceDragActive = false;
     bool interactionEnabled = true;
-    ui_runtime::UiLayoutScale scale;
+    ui_runtime::LayoutScale scale;
 };
 
 struct WorkspaceEmptySurfaceLayout {

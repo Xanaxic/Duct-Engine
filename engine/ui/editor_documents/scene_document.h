@@ -15,7 +15,7 @@ class TypeRegistry;
 } // namespace duct::core
 
 namespace duct::scene {
-class SceneSerializer;
+class Serializer;
 class SceneWorld;
 } // namespace duct::scene
 
@@ -26,7 +26,7 @@ namespace duct::editor_documents {
 /// Owns:
 ///   - The DocumentId (form B: project-relative source path).
 ///   - A SceneCommandContext (borrowed SceneWorld reference).
-///   - A borrowed reference to SceneSerializer and SceneWorld (both provided
+///   - A borrowed reference to Serializer and SceneWorld (both provided
 ///     at construction and must outlive the document).
 ///   - A borrowed reference to an CommandStack (the EditContext's command
 ///     stack — see spec §5 note "or exposes current EditContext command stack").
@@ -46,7 +46,7 @@ public:
     /// @param absoluteSavePath     Absolute file-system path for Save().
     ///     May be empty for a document that has never been saved.
     /// @param world                Borrowed SceneWorld (must outlive this doc).
-    /// @param serializer           Borrowed SceneSerializer (must outlive).
+    /// @param serializer           Borrowed Serializer (must outlive).
     /// @param commandStack         Borrowed CommandStack (must outlive).
     ///     Pass the EditContext's command stack so Undo/Redo panels stay in sync.
     /// @param requiresInitialSave  True when the scene was created in-memory
@@ -54,7 +54,7 @@ public:
     [[nodiscard]] static auto Create(std::string projectRelativePath,
                                      std::filesystem::path absoluteSavePath,
                                      scene::SceneWorld& world,
-                                     const scene::SceneSerializer& serializer,
+                                     const scene::Serializer& serializer,
                                      editor_framework::CommandStack& commandStack,
                                      bool requiresInitialSave = false)
         -> Result<std::unique_ptr<SceneDocument>>;
@@ -100,7 +100,7 @@ public:
 private:
     SceneDocument(editor_framework::DocumentId id, std::string displayName,
                   std::filesystem::path absoluteSavePath, scene::SceneWorld& world,
-                  const scene::SceneSerializer& serializer,
+                  const scene::Serializer& serializer,
                   editor_framework::CommandStack& commandStack, bool requiresInitialSave);
 
     editor_framework::DocumentId id_;
@@ -109,7 +109,7 @@ private:
 
     // Borrowed references — outlive the document.
     scene::SceneWorld* world_ = nullptr;
-    const scene::SceneSerializer* serializer_ = nullptr;
+    const scene::Serializer* serializer_ = nullptr;
     editor_framework::CommandStack* commandStack_ = nullptr;  // borrowed; owns NOT
 
     SceneCommandContext commandContext_;

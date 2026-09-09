@@ -26,7 +26,7 @@ struct ResolvedD3D12Adapter {
     AdapterInfo info;
 };
 
-[[nodiscard]] auto EnumerateAdapterInfos(const RHIConfig& config)
+[[nodiscard]] auto EnumerateAdapterInfos(const Config& config)
     -> Result<std::vector<AdapterInfo>>;
 [[nodiscard]] auto AdapterSupportsPresentation(const AdapterInfo& adapter) -> Result<bool>;
 [[nodiscard]] auto ValidateSelectedAdapter(const AdapterInfo& adapter) -> Result<void>;

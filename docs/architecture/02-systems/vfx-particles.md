@@ -481,18 +481,18 @@ public:
     // 生命周期
     static auto Init(ecs::World& world,
                      gpu::GpuRuntime& gpuBridge,
-                     rhi::RHIDevice& device) -> Result<VFXWorld>;
+                     rhi::Device& device) -> Result<VFXWorld>;
     static auto Shutdown() -> void;
 
     // Component 注册（引擎初始化时调用）
     static auto RegisterComponents(ecs::World& world, serial::TypeRegistry& types) -> void;
 
     // 每帧模拟（由 VFXStepSystem 调用）
-    auto SimulateGPU(const rhi::FrameGraph& fg, rhi::RHICommandList cmd) -> void;
+    auto SimulateGPU(const rhi::FrameGraph& fg, rhi::CommandList cmd) -> void;
     auto SimulateCPU(ecs::World& world, float dt) -> void;
 
     // 渲染（由 SceneRenderer 调用）
-    auto Render(const rhi::FrameGraph& fg, rhi::RHICommandList cmd, const CameraView& camera) -> void;
+    auto Render(const rhi::FrameGraph& fg, rhi::CommandList cmd, const CameraView& camera) -> void;
 
     // 播放控制
     auto Play(ecs::EntityHandle emitter) -> void;

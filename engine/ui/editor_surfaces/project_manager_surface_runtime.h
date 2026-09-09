@@ -7,13 +7,13 @@
 namespace duct::editor {
 
 struct ProjectManagerSurfaceFonts {
-    ui_theme::UiFontBinding heading{};
-    ui_theme::UiFontBinding ui{};
-    ui_theme::UiFontBinding small{};
-    ui_theme::UiFontBinding mono{};
+    ui_theme::FontBinding heading{};
+    ui_theme::FontBinding ui{};
+    ui_theme::FontBinding small{};
+    ui_theme::FontBinding mono{};
 };
 
-[[nodiscard]] auto ResolveProjectManagerSurfaceFonts(const ui_theme::UiThemeRuntimeStore& theme)
+[[nodiscard]] auto ResolveProjectManagerSurfaceFonts(const ui_theme::RuntimeStore& theme)
     -> Result<ProjectManagerSurfaceFonts>;
 [[nodiscard]] auto ResolveProjectManagerSurfaceFonts(const dgui::Context& context)
     -> Result<ProjectManagerSurfaceFonts>;

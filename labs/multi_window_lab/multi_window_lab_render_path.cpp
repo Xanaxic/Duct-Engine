@@ -100,7 +100,7 @@ constexpr const char* kDiagnosticsDockLabel = "Multi-Window Diagnostics";
 }
 
 [[nodiscard]] auto BuildPrimaryOutputSet(app::EngineContext& engine)
-    -> Result<render::RenderOutputSetDesc> {
+    -> Result<render::OutputSetDesc> {
     auto info = engine.rhiDevice->GetPresentationTargetInfo(engine.primaryPresentationTarget);
     if (info.IsErr()) {
         return duct::PropagateError(std::move(info).TakeError(),
@@ -109,28 +109,28 @@ constexpr const char* kDiagnosticsDockLabel = "Multi-Window Diagnostics";
     const auto target = info.Unwrap();
     if (target.windowId != engine.primaryWindowId || target.colorFormat == rhi::Format::Undefined ||
         target.width == 0 || target.height == 0) {
-        return Result<render::RenderOutputSetDesc>::Err(
+        return Result<render::OutputSetDesc>::Err(
             ErrorCode::InvalidData,
             "MultiWindowLab primary target violates identity/format/extent contract",
             ErrorSubsystem::Editor);
     }
 
-    render::RenderOutputSetDesc outputs;
-    outputs.outputs.push_back(render::RenderOutputDesc{
-        .outputId = render::RenderOutputId{"multi_window_lab.primary"},
-        .surfaceId = render::RenderSurfaceId{"multi_window_lab.primary.window"},
-        .kind = render::RenderOutputKind::Swapchain,
+    render::OutputSetDesc outputs;
+    outputs.outputs.push_back(render::OutputDesc{
+        .outputId = render::OutputId{"multi_window_lab.primary"},
+        .surfaceId = render::SurfaceId{"multi_window_lab.primary.window"},
+        .kind = render::OutputKind::Swapchain,
         .format = target.colorFormat,
-        .extent = render::RenderExtent2D{.width = target.width, .height = target.height},
-        .extentPolicy = render::RenderViewportExtentPolicy::SameFrameLayoutResolved,
+        .extent = render::Extent2D{.width = target.width, .height = target.height},
+        .extentPolicy = render::ViewportExtentPolicy::SameFrameLayoutResolved,
         .viewArray = {},
     });
-    return Result<render::RenderOutputSetDesc>::Ok(std::move(outputs));
+    return Result<render::OutputSetDesc>::Ok(std::move(outputs));
 }
 
-[[nodiscard]] auto FaultStageName(imgui_backend::SupplementalPresentationFaultStage stage) -> const
+[[nodiscard]] auto FaultStageName(imgui_backend::SupplementalFaultStage stage) -> const
     char* {
-    using Stage = imgui_backend::SupplementalPresentationFaultStage;
+    using Stage = imgui_backend::SupplementalFaultStage;
     switch (stage) {
     case Stage::PlatformWindowCreate:
         return "platform-window-create";
@@ -148,19 +148,19 @@ constexpr const char* kDiagnosticsDockLabel = "Multi-Window Diagnostics";
     return "unknown";
 }
 
-[[nodiscard]] auto FaultStageForInjection(MultiWindowLabFailureInjection injection)
-    -> Result<imgui_backend::SupplementalPresentationFaultStage> {
-    using Stage = imgui_backend::SupplementalPresentationFaultStage;
+[[nodiscard]] auto FaultStageForInjection(FailureInjection injection)
+    -> Result<imgui_backend::SupplementalFaultStage> {
+    using Stage = imgui_backend::SupplementalFaultStage;
     switch (injection) {
-    case MultiWindowLabFailureInjection::PresentationTargetCreate:
+    case FailureInjection::PresentationTargetCreate:
         return Result<Stage>::Ok(Stage::PresentationTargetCreate);
-    case MultiWindowLabFailureInjection::Resize:
+    case FailureInjection::Resize:
         return Result<Stage>::Ok(Stage::Resize);
-    case MultiWindowLabFailureInjection::Present:
+    case FailureInjection::Present:
         return Result<Stage>::Ok(Stage::Present);
-    case MultiWindowLabFailureInjection::Release:
+    case FailureInjection::Release:
         return Result<Stage>::Ok(Stage::Retirement);
-    case MultiWindowLabFailureInjection::None:
+    case FailureInjection::None:
         return Result<Stage>::Err(ErrorCode::InvalidData,
                                   "Failure injection 'none' cannot be armed",
                                   ErrorSubsystem::Editor);
@@ -172,7 +172,7 @@ constexpr const char* kDiagnosticsDockLabel = "Multi-Window Diagnostics";
 class ImGuiFrameScope final {
   public:
     ImGuiFrameScope(imgui_backend::ImGuiBackend& backend, platform::Window& window,
-                    ui_runtime::UiHostFrameToken token) noexcept
+                    ui_runtime::HostFrameToken token) noexcept
         : backend_(backend), window_(window), token_(token) {}
 
     ImGuiFrameScope(const ImGuiFrameScope&) = delete;
@@ -189,7 +189,7 @@ class ImGuiFrameScope final {
         }
     }
 
-    [[nodiscard]] auto End() -> Result<imgui_backend::UiBackendFinalizedFrameToken> {
+    [[nodiscard]] auto End() -> Result<imgui_backend::FinalizedFrameToken> {
         active_ = false;
         return backend_.EndFrame(window_, token_);
     }
@@ -197,7 +197,7 @@ class ImGuiFrameScope final {
   private:
     imgui_backend::ImGuiBackend& backend_;
     platform::Window& window_;
-    ui_runtime::UiHostFrameToken token_{};
+    ui_runtime::HostFrameToken token_{};
     bool active_ = true;
 };
 
@@ -212,13 +212,13 @@ class ImGuiFrameScope final {
     return sum / static_cast<float>(samples.size());
 }
 
-[[nodiscard]] auto ResourceCount(const rhi::RhiResourceLeakReport& report) noexcept -> std::size_t {
+[[nodiscard]] auto ResourceCount(const rhi::ResourceLeakReport& report) noexcept -> std::size_t {
     return report.committedResources.size() + report.backingResources.size();
 }
 
 [[nodiscard]] bool
-DescriptorLiveCountsMatch(const rhi::RhiDescriptorHeapDiagnostics& baseline,
-                          const rhi::RhiDescriptorHeapDiagnostics& current) noexcept {
+DescriptorLiveCountsMatch(const rhi::DescriptorHeapDiagnostics& baseline,
+                          const rhi::DescriptorHeapDiagnostics& current) noexcept {
     if (baseline.supported != current.supported) {
         return false;
     }
@@ -229,18 +229,18 @@ DescriptorLiveCountsMatch(const rhi::RhiDescriptorHeapDiagnostics& baseline,
 
 } // namespace
 
-struct MultiWindowLabRenderPath::Impl {
-    MultiWindowLabOptions options{};
+struct RenderPath::Impl {
+    Options options{};
     std::string shaderDir;
     imgui_backend::ImGuiBackend imgui;
     bool imguiInitialized = false;
     app::RhiFrameRetirementWaiter retirementWaiter;
-    std::optional<render::RenderFrameLifecycle> lifecycle;
+    std::optional<render::FrameLifecycle> lifecycle;
     bool retirementSubscriberRegistered = false;
     std::optional<render::FrameToken> activeToken;
-    std::optional<app::RenderFrameResourceContext> activeFrameResource;
-    render::RenderFrameSerial activeSerial{};
-    std::optional<imgui_backend::UiBackendFinalizedFrameToken> finalizedUiFrame;
+    std::optional<app::FrameResourceContext> activeFrameResource;
+    render::FrameSerial activeSerial{};
+    std::optional<imgui_backend::FinalizedFrameToken> finalizedUiFrame;
 
     std::chrono::steady_clock::time_point lastTick{};
     bool haveLastTick = false;
@@ -270,15 +270,15 @@ struct MultiWindowLabRenderPath::Impl {
     std::uint32_t lastPresentedCount = 0;
     std::uint32_t lastPresentFailureCount = 0;
     std::deque<std::string> faultDiagnostics{};
-    rhi::RhiResourceLeakReport resourceSnapshot{};
-    rhi::RhiDescriptorHeapDiagnostics descriptorSnapshot{};
-    rhi::RhiDescriptorHeapDiagnostics baselineDescriptorSnapshot{};
-    imgui_backend::SupplementalPresentationDiagnostics supplementalDiagnostics{};
+    rhi::ResourceLeakReport resourceSnapshot{};
+    rhi::DescriptorHeapDiagnostics descriptorSnapshot{};
+    rhi::DescriptorHeapDiagnostics baselineDescriptorSnapshot{};
+    imgui_backend::SupplementalDiagnostics supplementalDiagnostics{};
     std::uint64_t baselineResourceCount = 0;
     std::string runtimeDiagnostic{};
     std::string injectionDiagnostic{"no one-shot failure is armed"};
 
-    [[nodiscard]] auto ArmFailureInjection(MultiWindowLabFailureInjection injection)
+    [[nodiscard]] auto ArmFailureInjection(FailureInjection injection)
         -> Result<void> {
         auto stage = FaultStageForInjection(injection);
         if (stage.IsErr()) {
@@ -295,7 +295,7 @@ struct MultiWindowLabRenderPath::Impl {
         return Result<void>::Ok();
     }
 
-    void TryArmFailureInjection(MultiWindowLabFailureInjection injection) {
+    void TryArmFailureInjection(FailureInjection injection) {
         auto armed = ArmFailureInjection(injection);
         if (armed.IsErr()) {
             runtimeDiagnostic = std::string(armed.GetError().Message());
@@ -318,7 +318,7 @@ struct MultiWindowLabRenderPath::Impl {
         if (dpi.IsErr()) {
             return duct::PropagateError(std::move(dpi).TakeError(), "MultiWindowLab DPI query");
         }
-        auto fonts = imgui_backend::BuildDuctGraphiteFontAssets(*engine.vfs, dpi.Unwrap());
+        auto fonts = imgui_backend::BuildGraphiteFontAssets(*engine.vfs, dpi.Unwrap());
         if (fonts.IsErr()) {
             return Result<void>::Err(std::move(fonts).TakeError());
         }
@@ -330,12 +330,12 @@ struct MultiWindowLabRenderPath::Impl {
         auto fontAssets = std::move(fonts).Unwrap();
         fontAssets.insert(
             fontAssets.begin(),
-            imgui_backend::UiFontAssetDesc{
+            imgui_backend::FontAssetDesc{
                 .family = "Duct IME Probe",
                 .style = "Regular",
                 .path = imeProbeFont.Unwrap(),
                 .sizePx = 14.0F * dpi.Unwrap(),
-                .glyphCoverage = imgui_backend::UiFontGlyphCoverage::SimplifiedChineseCommon,
+                .glyphCoverage = imgui_backend::FontGlyphCoverage::SimplifiedChineseCommon,
             });
 
         imgui_backend::ImGuiBackendDesc desc;
@@ -358,7 +358,7 @@ struct MultiWindowLabRenderPath::Impl {
         // The certification surface must create a native viewport even when the main window fills
         // the usable monitor area. Product activation policy remains outside this deletable lab.
         ImGui::GetIO().ConfigViewportsNoAutoMerge = true;
-        if (options.initialFailureInjection != MultiWindowLabFailureInjection::None) {
+        if (options.initialFailureInjection != FailureInjection::None) {
             auto armed = ArmFailureInjection(options.initialFailureInjection);
             if (armed.IsErr()) {
                 imgui.Shutdown();
@@ -368,14 +368,14 @@ struct MultiWindowLabRenderPath::Impl {
         imguiInitialized = true;
         resourceSnapshot = engine.rhiDevice->CaptureResourceLeakReport();
         descriptorSnapshot = engine.rhiDevice->CaptureDescriptorHeapDiagnostics();
-        auto supplemental = imgui.GetSupplementalPresentationDiagnostics();
+        auto supplemental = imgui.GetSupplementalDiagnostics();
         if (supplemental.IsErr()) {
             imgui.Shutdown();
             imguiInitialized = false;
             return Result<void>::Err(std::move(supplemental).TakeError());
         }
         supplementalDiagnostics = supplemental.Unwrap();
-        if (options.mode == MultiWindowLabMode::Scripted) {
+        if (options.mode == Mode::Scripted) {
             StartScriptedScenario(options.scriptedCycles);
         }
         DUCT_LOG_INFO(kLogCategory, "Required multi-window backend initialized (%s)",
@@ -497,7 +497,7 @@ struct MultiWindowLabRenderPath::Impl {
         }
         resourceSnapshot = engine.rhiDevice->CaptureResourceLeakReport();
         descriptorSnapshot = engine.rhiDevice->CaptureDescriptorHeapDiagnostics();
-        auto supplemental = imgui.GetSupplementalPresentationDiagnostics();
+        auto supplemental = imgui.GetSupplementalDiagnostics();
         if (supplemental.IsErr()) {
             return Result<void>::Err(std::move(supplemental).TakeError());
         }
@@ -506,7 +506,7 @@ struct MultiWindowLabRenderPath::Impl {
     }
 
     void CaptureManualBaselineIfReady(app::EngineContext& engine) {
-        if (options.mode != MultiWindowLabMode::Manual || manualBaselineCaptured ||
+        if (options.mode != Mode::Manual || manualBaselineCaptured ||
             frameCount < kManualBaselineWarmupFrames ||
             ImGui::GetPlatformIO().Viewports.Size != 1 || !lastCollectedTargets.empty() ||
             supplementalDiagnostics.liveAuxiliaryWindows != 0 ||
@@ -526,7 +526,7 @@ struct MultiWindowLabRenderPath::Impl {
     }
 
     [[nodiscard]] auto ServiceLifecycleRetirementSafePoint() -> Result<void> {
-        auto diagnostics = imgui.GetSupplementalPresentationDiagnostics();
+        auto diagnostics = imgui.GetSupplementalDiagnostics();
         if (diagnostics.IsErr()) {
             return Result<void>::Err(std::move(diagnostics).TakeError());
         }
@@ -541,7 +541,7 @@ struct MultiWindowLabRenderPath::Impl {
         // lifecycle token and consumed or aborted the RHI presentation batch. This explicit
         // lifecycle opportunity lets a backend without pollable WSI completion (currently
         // D3D12/DXGI) finish Window retirement without hiding a drain in a callback or destructor.
-        auto serviced = imgui.ServiceSupplementalPresentationRetirements(
+        auto serviced = imgui.ServiceSupplementalRetirements(
             rhi::PresentationRetirementServiceMode::AllowPresentQueueDrain);
         if (serviced.IsErr()) {
             return duct::PropagateError(std::move(serviced).TakeError(),
@@ -549,7 +549,7 @@ struct MultiWindowLabRenderPath::Impl {
         }
         ++lifecycleDrainCount;
 
-        diagnostics = imgui.GetSupplementalPresentationDiagnostics();
+        diagnostics = imgui.GetSupplementalDiagnostics();
         if (diagnostics.IsErr()) {
             return Result<void>::Err(std::move(diagnostics).TakeError());
         }
@@ -826,18 +826,18 @@ struct MultiWindowLabRenderPath::Impl {
         }
         ImGui::TextWrapped("status: %s", injectionDiagnostic.c_str());
         if (ImGui::Button("Inject target creation")) {
-            TryArmFailureInjection(MultiWindowLabFailureInjection::PresentationTargetCreate);
+            TryArmFailureInjection(FailureInjection::PresentationTargetCreate);
         }
         ImGui::SameLine();
         if (ImGui::Button("Inject resize")) {
-            TryArmFailureInjection(MultiWindowLabFailureInjection::Resize);
+            TryArmFailureInjection(FailureInjection::Resize);
         }
         if (ImGui::Button("Inject present")) {
-            TryArmFailureInjection(MultiWindowLabFailureInjection::Present);
+            TryArmFailureInjection(FailureInjection::Present);
         }
         ImGui::SameLine();
         if (ImGui::Button("Inject release")) {
-            TryArmFailureInjection(MultiWindowLabFailureInjection::Release);
+            TryArmFailureInjection(FailureInjection::Release);
         }
 
         ImGui::SeparatorText("Recovered supplemental faults");
@@ -889,7 +889,7 @@ struct MultiWindowLabRenderPath::Impl {
         return Result<void>::Ok();
     }
 
-    void RecordFaults(std::vector<imgui_backend::SupplementalPresentationFault> faults) {
+    void RecordFaults(std::vector<imgui_backend::SupplementalFault> faults) {
         for (auto& fault : faults) {
             std::string text = FaultStageName(fault.stage);
             if (fault.windowId.has_value()) {
@@ -919,33 +919,33 @@ struct MultiWindowLabRenderPath::Impl {
     }
 };
 
-MultiWindowLabRenderPath::MultiWindowLabRenderPath() noexcept = default;
-MultiWindowLabRenderPath::~MultiWindowLabRenderPath() = default;
+RenderPath::RenderPath() noexcept = default;
+RenderPath::~RenderPath() = default;
 
-auto MultiWindowLabRenderPath::Create(app::EngineContext& context, const std::string& shaderDir,
-                                      MultiWindowLabOptions options)
-    -> Result<std::unique_ptr<MultiWindowLabRenderPath>> {
+auto RenderPath::Create(app::EngineContext& context, const std::string& shaderDir,
+                                      Options options)
+    -> Result<std::unique_ptr<RenderPath>> {
     auto valid = ValidateContext(context);
     if (valid.IsErr()) {
-        return Result<std::unique_ptr<MultiWindowLabRenderPath>>::Err(std::move(valid).TakeError());
+        return Result<std::unique_ptr<RenderPath>>::Err(std::move(valid).TakeError());
     }
     auto policy = context.platform->GetPointerRoutingPolicy();
     if (policy.IsErr()) {
-        return Result<std::unique_ptr<MultiWindowLabRenderPath>>::Err(
+        return Result<std::unique_ptr<RenderPath>>::Err(
             std::move(policy).TakeError());
     }
     if (policy.Unwrap() != platform::PointerRoutingPolicy::CrossWindowDrag) {
-        return Result<std::unique_ptr<MultiWindowLabRenderPath>>::Err(
+        return Result<std::unique_ptr<RenderPath>>::Err(
             ErrorCode::InvalidData,
             "MultiWindowLab requires creation-time CrossWindowDrag pointer routing",
             ErrorSubsystem::Editor);
     }
 
-    auto path = std::make_unique<MultiWindowLabRenderPath>();
+    auto path = std::make_unique<RenderPath>();
     path->impl_ = std::make_unique<Impl>();
     path->impl_->options = options;
     path->impl_->shaderDir = shaderDir;
-    auto lifecycle = render::RenderFrameLifecycle::Create(render::RenderFrameLifecycleDesc{
+    auto lifecycle = render::FrameLifecycle::Create(render::FrameLifecycleDesc{
         .framesInFlight =
             render::FramesInFlightConfig{.maxFramesInFlight = kFramesInFlight, .cpuSubmitLead = 1},
         .backPressurePolicy = render::FrameBackPressurePolicy::WaitForRetirement,
@@ -964,14 +964,14 @@ auto MultiWindowLabRenderPath::Create(app::EngineContext& context, const std::st
                                     "MultiWindowLab UI retirement subscription");
     }
     path->impl_->retirementSubscriberRegistered = true;
-    return Result<std::unique_ptr<MultiWindowLabRenderPath>>::Ok(std::move(path));
+    return Result<std::unique_ptr<RenderPath>>::Ok(std::move(path));
 }
 
-auto MultiWindowLabRenderPath::Name() const noexcept -> std::string_view {
+auto RenderPath::Name() const noexcept -> std::string_view {
     return "multi_window_lab";
 }
 
-auto MultiWindowLabRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
+auto RenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     auto initialized = impl_->EnsureInitialized(engine);
     if (initialized.IsErr()) {
         return initialized;
@@ -1015,7 +1015,7 @@ auto MultiWindowLabRenderPath::Tick(app::EngineContext& engine) -> Result<void> 
     return Result<void>::Ok();
 }
 
-auto MultiWindowLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context)
+auto RenderPath::BuildFrameGraph(app::RenderPathFrameContext& context)
     -> Result<void> {
     if (!impl_->imguiInitialized || !impl_->finalizedUiFrame.has_value() ||
         !impl_->activeFrameResource.has_value() || impl_->activeSerial.value == 0) {
@@ -1043,12 +1043,12 @@ auto MultiWindowLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& cont
     return built;
 }
 
-void MultiWindowLabRenderPath::OnFramebufferResized(app::EngineContext&, std::uint32_t,
+void RenderPath::OnFramebufferResized(app::EngineContext&, std::uint32_t,
                                                     std::uint32_t) {}
 
-void MultiWindowLabRenderPath::Shutdown(app::RenderPathShutdownContext context) {
+void RenderPath::Shutdown(app::RenderPathShutdownContext context) {
     if (impl_->activeToken.has_value()) {
-        auto aborted = AbortRenderFrame(render::RenderFrameAbortReason::Shutdown);
+        auto aborted = AbortFrame(render::FrameAbortReason::Shutdown);
         if (aborted.IsErr()) {
             DUCT_LOG_FATAL(kLogCategory, "active frame shutdown failed: %s",
                            std::string(aborted.GetError().Message()).c_str());
@@ -1057,7 +1057,7 @@ void MultiWindowLabRenderPath::Shutdown(app::RenderPathShutdownContext context) 
     }
     if (impl_->lifecycle.has_value()) {
         const bool deviceLost =
-            impl_->lifecycle->State() == render::RenderFrameLifecycleState::DeviceLost;
+            impl_->lifecycle->State() == render::FrameLifecycleState::DeviceLost;
         if (deviceLost) {
             auto abandoned = impl_->lifecycle->AbandonDeviceLostFrames();
             if (abandoned.IsErr()) {
@@ -1102,7 +1102,7 @@ void MultiWindowLabRenderPath::Shutdown(app::RenderPathShutdownContext context) 
     DUCT_LOG_INFO(kLogCategory, "Multi-window lab shut down after lifecycle terminalization");
 }
 
-auto MultiWindowLabRenderPath::HandleEvent(app::EngineContext&, const platform::Event& event)
+auto RenderPath::HandleEvent(app::EngineContext&, const platform::Event& event)
     -> Result<app::EventDisposition> {
     if (!impl_->imguiInitialized) {
         return Result<app::EventDisposition>::Ok(app::EventDisposition::PassThrough);
@@ -1130,22 +1130,22 @@ auto MultiWindowLabRenderPath::HandleEvent(app::EngineContext&, const platform::
                                                  : app::EventDisposition::PassThrough);
 }
 
-auto MultiWindowLabRenderPath::OnCloseRequested(app::EngineContext&) -> Result<app::CloseDecision> {
+auto RenderPath::OnCloseRequested(app::EngineContext&) -> Result<app::CloseDecision> {
     return Result<app::CloseDecision>::Ok(app::CloseDecision::Proceed);
 }
 
-bool MultiWindowLabRenderPath::OwnsSupplementalWindow(platform::WindowId window) const noexcept {
+bool RenderPath::OwnsSupplementalWindow(platform::WindowId window) const noexcept {
     return impl_->imguiInitialized && impl_->imgui.OwnsSupplementalWindow(window);
 }
 
-auto MultiWindowLabRenderPath::CollectPresentationTargets(app::EngineContext&)
+auto RenderPath::CollectPresentationTargets(app::EngineContext&)
     -> Result<std::vector<rhi::PresentationTargetHandle>> {
     if (!impl_->imguiInitialized) {
         return Result<std::vector<rhi::PresentationTargetHandle>>::Err(
             ErrorCode::NotInitialized, "MultiWindowLab UI backend is not initialized",
             ErrorSubsystem::Editor);
     }
-    auto targets = impl_->imgui.CollectSupplementalPresentationTargets();
+    auto targets = impl_->imgui.CollectSupplementalTargets();
     if (targets.IsErr()) {
         return targets;
     }
@@ -1153,12 +1153,12 @@ auto MultiWindowLabRenderPath::CollectPresentationTargets(app::EngineContext&)
     return targets;
 }
 
-auto MultiWindowLabRenderPath::OnSupplementalFrameOutcome(
+auto RenderPath::OnSupplementalFrameOutcome(
     app::EngineContext&, const app::SupplementalFrameOutcome& result) -> Result<void> {
     auto processed = std::visit(
         [this](const auto& report) -> Result<void> {
             using Report = std::decay_t<decltype(report)>;
-            imgui_backend::SupplementalPresentationFrameReportView view;
+            imgui_backend::SupplementalFrameReportView view;
             view.unavailable = report.unavailable;
             view.failedAcquires = report.failedAcquires;
             impl_->lastUnavailableCount = static_cast<std::uint32_t>(report.unavailable.size());
@@ -1184,13 +1184,13 @@ auto MultiWindowLabRenderPath::OnSupplementalFrameOutcome(
                 ++impl_->inactiveReportCount;
                 impl_->finalizedUiFrame.reset();
             }
-            return impl_->imgui.ProcessSupplementalPresentationFrameReport(view);
+            return impl_->imgui.ProcessSupplementalFrameReport(view);
         },
         result);
     if (processed.IsErr()) {
         return processed;
     }
-    auto faults = impl_->imgui.TakeSupplementalPresentationFaults();
+    auto faults = impl_->imgui.TakeSupplementalFaults();
     if (faults.IsErr()) {
         return Result<void>::Err(std::move(faults).TakeError());
     }
@@ -1198,12 +1198,12 @@ auto MultiWindowLabRenderPath::OnSupplementalFrameOutcome(
     return Result<void>::Ok();
 }
 
-auto MultiWindowLabRenderPath::ServiceSupplementalRetirements(
+auto RenderPath::ServiceSupplementalRetirements(
     app::EngineContext&) -> Result<void> {
     return impl_->ServiceLifecycleRetirementSafePoint();
 }
 
-auto MultiWindowLabRenderPath::BeginRenderFrame(app::EngineContext& engine) -> Result<void> {
+auto RenderPath::BeginFrame(app::EngineContext& engine) -> Result<void> {
     if (!impl_->lifecycle.has_value() || impl_->activeToken.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "MultiWindowLab lifecycle is unavailable or already active",
@@ -1215,8 +1215,8 @@ auto MultiWindowLabRenderPath::BeginRenderFrame(app::EngineContext& engine) -> R
     if (outputs.IsErr()) {
         return Result<void>::Err(std::move(outputs).TakeError());
     }
-    auto token = impl_->lifecycle->BeginFrame(render::RenderFrameBeginDesc{
-        .kind = render::RenderFrameKind::UiOnly,
+    auto token = impl_->lifecycle->BeginFrame(render::FrameBeginDesc{
+        .kind = render::FrameKind::UiOnly,
         .ownerToken = kRenderOwner,
         .outputSet = std::move(outputs).Unwrap(),
     });
@@ -1233,7 +1233,7 @@ auto MultiWindowLabRenderPath::BeginRenderFrame(app::EngineContext& engine) -> R
     return Result<void>::Ok();
 }
 
-auto MultiWindowLabRenderPath::BindFrameResourceContext(app::RenderFrameResourceContext context)
+auto RenderPath::BindFrameResourceContext(app::FrameResourceContext context)
     -> Result<void> {
     auto valid = app::ValidateFrameResourceBinding(app::FrameResourceBindingDesc{
         .ownerName = "MultiWindowLab",
@@ -1248,7 +1248,7 @@ auto MultiWindowLabRenderPath::BindFrameResourceContext(app::RenderFrameResource
     return Result<void>::Ok();
 }
 
-auto MultiWindowLabRenderPath::AcquireFrameOutputs(app::EngineContext&) -> Result<void> {
+auto RenderPath::AcquireFrameOutputs(app::EngineContext&) -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "MultiWindowLab AcquireOutputs has no active frame",
@@ -1257,7 +1257,7 @@ auto MultiWindowLabRenderPath::AcquireFrameOutputs(app::EngineContext&) -> Resul
     return impl_->lifecycle->AcquireOutputs(*impl_->activeToken);
 }
 
-auto MultiWindowLabRenderPath::BeginFrameGraphBuild(app::EngineContext&) -> Result<void> {
+auto RenderPath::BeginFrameGraphBuild(app::EngineContext&) -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "MultiWindowLab BeginGraphBuild has no active frame",
@@ -1266,7 +1266,7 @@ auto MultiWindowLabRenderPath::BeginFrameGraphBuild(app::EngineContext&) -> Resu
     return impl_->lifecycle->BeginGraphBuild(*impl_->activeToken);
 }
 
-auto MultiWindowLabRenderPath::AbortRenderFrame(render::RenderFrameAbortReason reason)
+auto RenderPath::AbortFrame(render::FrameAbortReason reason)
     -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Ok();
@@ -1308,8 +1308,8 @@ auto MultiWindowLabRenderPath::AbortRenderFrame(render::RenderFrameAbortReason r
     return Result<void>::Ok();
 }
 
-auto MultiWindowLabRenderPath::AbortPreparedFrame(
-    render::RenderFrameAbortReason) -> Result<void> {
+auto RenderPath::AbortPreparedFrame(
+    render::FrameAbortReason) -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Ok();
     }
@@ -1318,14 +1318,14 @@ auto MultiWindowLabRenderPath::AbortPreparedFrame(
     if (discarded.IsErr()) {
         cleanupFailures.push_back(std::move(discarded).TakeError());
     }
-    auto cleanup = app::detail::CompletePreparedRenderFrameAbort(
+    auto cleanup = app::detail::CompletePreparedFrameAbort(
         *impl_->lifecycle, impl_->activeSerial, std::move(cleanupFailures), "MultiWindowLab");
     impl_->activeToken.reset();
     impl_->activeFrameResource.reset();
     return cleanup;
 }
 
-auto MultiWindowLabRenderPath::NotifySubmittedFrameDeviceLost(std::string_view message)
+auto RenderPath::NotifySubmittedFrameDeviceLost(std::string_view message)
     -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Ok();
@@ -1337,7 +1337,7 @@ auto MultiWindowLabRenderPath::NotifySubmittedFrameDeviceLost(std::string_view m
     return notified;
 }
 
-auto MultiWindowLabRenderPath::PrepareRenderFrameSubmission() -> Result<void> {
+auto RenderPath::PrepareFrameSubmission() -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "MultiWindowLab PrepareSubmission has no active frame",
@@ -1346,15 +1346,15 @@ auto MultiWindowLabRenderPath::PrepareRenderFrameSubmission() -> Result<void> {
     return impl_->lifecycle->PrepareSubmission(*impl_->activeToken);
 }
 
-auto MultiWindowLabRenderPath::ConfirmRenderFrameGpuSubmission() -> Result<void> {
+auto RenderPath::ConfirmFrameGpuSubmission() -> Result<void> {
     return impl_->lifecycle->ConfirmGpuSubmission(impl_->activeSerial);
 }
 
-auto MultiWindowLabRenderPath::PresentRenderFrame() -> Result<void> {
+auto RenderPath::PresentFrame() -> Result<void> {
     return impl_->lifecycle->Present();
 }
 
-auto MultiWindowLabRenderPath::RetireRenderFrame() -> Result<void> {
+auto RenderPath::RetireFrame() -> Result<void> {
     if (!impl_->activeFrameResource.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "MultiWindowLab RetireFrame has no RHI frame resource",
@@ -1371,7 +1371,7 @@ auto MultiWindowLabRenderPath::RetireRenderFrame() -> Result<void> {
     return tracked;
 }
 
-auto MultiWindowLabRenderPath::CurrentRenderFrameSlot() const -> Result<std::uint32_t> {
+auto RenderPath::CurrentFrameSlot() const -> Result<std::uint32_t> {
     if (!impl_->activeToken.has_value() || !impl_->activeFrameResource.has_value()) {
         return Result<std::uint32_t>::Err(
             ErrorCode::InvalidState,
@@ -1381,8 +1381,8 @@ auto MultiWindowLabRenderPath::CurrentRenderFrameSlot() const -> Result<std::uin
     return Result<std::uint32_t>::Ok(impl_->activeFrameResource->frameSlot);
 }
 
-void MultiWindowLabRenderPath::OnFrameSlotRetired(render::RenderFrameSlot,
-                                                  render::RenderFrameSerial serial) {
+void RenderPath::OnFrameSlotRetired(render::FrameSlot,
+                                                  render::FrameSerial serial) {
     if (serial.value == 0) {
         std::terminate();
     }
@@ -1391,8 +1391,8 @@ void MultiWindowLabRenderPath::OnFrameSlotRetired(render::RenderFrameSlot,
     }
 }
 
-void MultiWindowLabRenderPath::OnFrameSlotCanceled(render::RenderFrameSlot,
-                                                   render::RenderFrameSerial serial) {
+void RenderPath::OnFrameSlotCanceled(render::FrameSlot,
+                                                   render::FrameSerial serial) {
     if (serial.value == 0) {
         std::terminate();
     }
@@ -1401,28 +1401,28 @@ void MultiWindowLabRenderPath::OnFrameSlotCanceled(render::RenderFrameSlot,
     }
 }
 
-auto MultiWindowLabModeName(MultiWindowLabMode mode) noexcept -> const char* {
+auto MultiWindowLabModeName(Mode mode) noexcept -> const char* {
     switch (mode) {
-    case MultiWindowLabMode::Manual:
+    case Mode::Manual:
         return "manual";
-    case MultiWindowLabMode::Scripted:
+    case Mode::Scripted:
         return "scripted";
     }
     return "unknown";
 }
 
-auto MultiWindowLabFailureInjectionName(MultiWindowLabFailureInjection injection) noexcept -> const
+auto MultiWindowLabFailureInjectionName(FailureInjection injection) noexcept -> const
     char* {
     switch (injection) {
-    case MultiWindowLabFailureInjection::None:
+    case FailureInjection::None:
         return "none";
-    case MultiWindowLabFailureInjection::PresentationTargetCreate:
+    case FailureInjection::PresentationTargetCreate:
         return "create-target";
-    case MultiWindowLabFailureInjection::Resize:
+    case FailureInjection::Resize:
         return "resize";
-    case MultiWindowLabFailureInjection::Present:
+    case FailureInjection::Present:
         return "present";
-    case MultiWindowLabFailureInjection::Release:
+    case FailureInjection::Release:
         return "release";
     }
     return "unknown";

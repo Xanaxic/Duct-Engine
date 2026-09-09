@@ -19,11 +19,11 @@ inline constexpr float kProjectManagerToolbarActionHorizontalPadding = 12.0F;
     return value * context.uiScale.Value();
 }
 
-[[nodiscard]] auto TextSize(const ui_theme::UiFontBinding& font, std::string_view text) noexcept
+[[nodiscard]] auto TextSize(const ui_theme::FontBinding& font, std::string_view text) noexcept
     -> dgui::Vec2;
-void DrawText(dgui::Canvas& canvas, const ui_theme::UiFontBinding& font,
+void DrawText(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
               const dgui::Vec2& pos, dgui::Color color, std::string_view text) noexcept;
-void DrawClippedText(dgui::Canvas& canvas, const ui_theme::UiFontBinding& font,
+void DrawClippedText(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
                      const dgui::Vec2& pos, dgui::Color color, std::string_view text,
                      const dgui::Vec2& clipMin, const dgui::Vec2& clipMax) noexcept;
 [[nodiscard]] auto BadgeColors(const ProjectManagerCanvasContext& context,

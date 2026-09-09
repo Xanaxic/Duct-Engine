@@ -16,7 +16,7 @@ enum class ManifestAssetKind : std::uint8_t {
     Unknown = 0,
     Mesh,
     Material,
-    AlbedoTexture,
+    BaseColorTexture,
     NormalTexture,
     MetallicRoughnessTexture,
     EmissiveTexture,
@@ -26,7 +26,7 @@ enum class ManifestAssetKind : std::uint8_t {
 
 enum class ManifestDependencyUsage : std::uint8_t {
     Unknown = 0,
-    Albedo,
+    BaseColor,
     Normal,
     MetallicRoughness,
     Emissive,

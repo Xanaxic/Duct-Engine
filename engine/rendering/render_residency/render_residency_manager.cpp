@@ -396,10 +396,10 @@ void RetireOrFatal(gpu_runtime::GpuRuntime& gpuRuntime, rhi::BindGroupHandle han
 
 } // namespace
 
-struct RenderResidencyUploadTransaction::Impl {
+struct UploadTransaction::Impl {
     RenderResidencyManager* owner = nullptr;
     gpu_runtime::GpuUploadBatch batch;
-    RenderResidencyUploadTransactionState state = RenderResidencyUploadTransactionState::Open;
+    UploadTransactionState state = UploadTransactionState::Open;
     std::vector<std::function<void()>> commitActions{};
     std::vector<std::function<void()>> rollbackActions{};
 
@@ -407,25 +407,25 @@ struct RenderResidencyUploadTransaction::Impl {
         : owner(&manager), batch(std::move(uploadBatch)) {}
 };
 
-RenderResidencyUploadTransaction::RenderResidencyUploadTransaction(
+UploadTransaction::UploadTransaction(
     std::unique_ptr<Impl> impl) noexcept
     : impl_(std::move(impl)) {}
 
-RenderResidencyUploadTransaction::~RenderResidencyUploadTransaction() {
+UploadTransaction::~UploadTransaction() {
     if (impl_ && impl_->owner != nullptr &&
-        impl_->state == RenderResidencyUploadTransactionState::Open) {
+        impl_->state == UploadTransactionState::Open) {
         (void)impl_->owner->AbortUploadTransaction(*this);
     }
 }
 
-RenderResidencyUploadTransaction::RenderResidencyUploadTransaction(
-    RenderResidencyUploadTransaction&&) noexcept = default;
+UploadTransaction::UploadTransaction(
+    UploadTransaction&&) noexcept = default;
 
-auto RenderResidencyUploadTransaction::operator=(RenderResidencyUploadTransaction&& other) noexcept
-    -> RenderResidencyUploadTransaction& {
+auto UploadTransaction::operator=(UploadTransaction&& other) noexcept
+    -> UploadTransaction& {
     if (this != &other) {
         if (impl_ && impl_->owner != nullptr &&
-            impl_->state == RenderResidencyUploadTransactionState::Open) {
+            impl_->state == UploadTransactionState::Open) {
             (void)impl_->owner->AbortUploadTransaction(*this);
         }
         impl_ = std::move(other.impl_);
@@ -433,9 +433,9 @@ auto RenderResidencyUploadTransaction::operator=(RenderResidencyUploadTransactio
     return *this;
 }
 
-auto RenderResidencyUploadTransaction::GetState() const noexcept
-    -> RenderResidencyUploadTransactionState {
-    return impl_ ? impl_->state : RenderResidencyUploadTransactionState::Invalid;
+auto UploadTransaction::GetState() const noexcept
+    -> UploadTransactionState {
+    return impl_ ? impl_->state : UploadTransactionState::Invalid;
 }
 
 auto RenderResidencyManager::MaterialKeyHash::operator()(const MaterialKey& key) const noexcept
@@ -462,7 +462,7 @@ auto RenderResidencyManager::TextureKeyHash::operator()(const TextureKey& key) c
 }
 
 RenderResidencyManager::RenderResidencyManager(
-    rhi::RHIDevice& device, gpu_runtime::GpuRuntime& gpuRuntime,
+    rhi::Device& device, gpu_runtime::GpuRuntime& gpuRuntime,
     rhi::BindGroupLayoutHandle materialBindGroupLayout,
     rhi::BindGroupLayoutHandle environmentBindGroupLayout)
     : device_(&device), gpuRuntime_(&gpuRuntime), materialBindGroupLayout_(materialBindGroupLayout),
@@ -472,35 +472,35 @@ RenderResidencyManager::~RenderResidencyManager() {
     Shutdown();
 }
 
-auto RenderResidencyManager::BeginUploadTransaction() -> Result<RenderResidencyUploadTransaction> {
+auto RenderResidencyManager::BeginUploadTransaction() -> Result<UploadTransaction> {
     if (!DeviceAvailable()) {
-        return Result<RenderResidencyUploadTransaction>::Err(
+        return Result<UploadTransaction>::Err(
             ErrorCode::DeviceLost,
             "RenderResidency: device is not available for an upload transaction",
             duct::ErrorSubsystem::Rendering);
     }
     if (activeUploadTransactionIdentity_ != nullptr) {
-        return Result<RenderResidencyUploadTransaction>::Err(
+        return Result<UploadTransaction>::Err(
             ErrorCode::InvalidData,
             "RenderResidency: only one upload transaction may be open at a time",
             duct::ErrorSubsystem::Rendering);
     }
     auto batch = gpuRuntime_->BeginUploadBatch("render_residency_frame_uploads");
     if (batch.IsErr()) {
-        return Result<RenderResidencyUploadTransaction>::Err(std::move(batch).TakeError());
+        return Result<UploadTransaction>::Err(std::move(batch).TakeError());
     }
     auto impl =
-        std::make_unique<RenderResidencyUploadTransaction::Impl>(*this, std::move(batch).Unwrap());
+        std::make_unique<UploadTransaction::Impl>(*this, std::move(batch).Unwrap());
     activeUploadTransactionIdentity_ = impl.get();
-    return Result<RenderResidencyUploadTransaction>::Ok(
-        RenderResidencyUploadTransaction(std::move(impl)));
+    return Result<UploadTransaction>::Ok(
+        UploadTransaction(std::move(impl)));
 }
 
-auto RenderResidencyManager::SubmitUploadTransaction(RenderResidencyUploadTransaction& transaction)
+auto RenderResidencyManager::SubmitUploadTransaction(UploadTransaction& transaction)
     -> Result<gpu_runtime::GpuUploadBatchCompletion> {
     if (!transaction.impl_ || transaction.impl_.get() != activeUploadTransactionIdentity_ ||
         transaction.impl_->owner != this ||
-        transaction.impl_->state != RenderResidencyUploadTransactionState::Open) {
+        transaction.impl_->state != UploadTransactionState::Open) {
         return Result<gpu_runtime::GpuUploadBatchCompletion>::Err(
             ErrorCode::InvalidData,
             "RenderResidency: upload transaction is not open or belongs to another manager",
@@ -519,14 +519,14 @@ auto RenderResidencyManager::SubmitUploadTransaction(RenderResidencyUploadTransa
     auto submit = gpuRuntime_->SubmitUploadBatch(transaction.impl_->batch);
     if (submit.IsErr()) {
         rollback();
-        transaction.impl_->state = RenderResidencyUploadTransactionState::Failed;
+        transaction.impl_->state = UploadTransactionState::Failed;
         activeUploadTransactionIdentity_ = nullptr;
         return Result<gpu_runtime::GpuUploadBatchCompletion>::Err(std::move(submit).TakeError());
     }
     auto consume = gpuRuntime_->ConsumeUploadBatch(transaction.impl_->batch);
     if (consume.IsErr()) {
         rollback();
-        transaction.impl_->state = RenderResidencyUploadTransactionState::Failed;
+        transaction.impl_->state = UploadTransactionState::Failed;
         activeUploadTransactionIdentity_ = nullptr;
         return Result<gpu_runtime::GpuUploadBatchCompletion>::Err(std::move(consume).TakeError());
     }
@@ -535,17 +535,17 @@ auto RenderResidencyManager::SubmitUploadTransaction(RenderResidencyUploadTransa
     }
     transaction.impl_->commitActions.clear();
     transaction.impl_->rollbackActions.clear();
-    transaction.impl_->state = RenderResidencyUploadTransactionState::Submitted;
+    transaction.impl_->state = UploadTransactionState::Submitted;
     activeUploadTransactionIdentity_ = nullptr;
     RecomputeMetrics();
     return submit;
 }
 
-auto RenderResidencyManager::AbortUploadTransaction(RenderResidencyUploadTransaction& transaction)
+auto RenderResidencyManager::AbortUploadTransaction(UploadTransaction& transaction)
     -> Result<void> {
     if (!transaction.impl_ || transaction.impl_.get() != activeUploadTransactionIdentity_ ||
         transaction.impl_->owner != this ||
-        transaction.impl_->state != RenderResidencyUploadTransactionState::Open) {
+        transaction.impl_->state != UploadTransactionState::Open) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "RenderResidency: upload transaction is not open or belongs to another manager",
@@ -558,13 +558,13 @@ auto RenderResidencyManager::AbortUploadTransaction(RenderResidencyUploadTransac
     }
     transaction.impl_->commitActions.clear();
     transaction.impl_->rollbackActions.clear();
-    transaction.impl_->state = RenderResidencyUploadTransactionState::Aborted;
+    transaction.impl_->state = UploadTransactionState::Aborted;
     activeUploadTransactionIdentity_ = nullptr;
     RecomputeMetrics();
     return abort;
 }
 
-auto RenderResidencyManager::CreateEnvironmentBindGroupLayout(rhi::RHIDevice& device)
+auto RenderResidencyManager::CreateEnvironmentBindGroupLayout(rhi::Device& device)
     -> Result<rhi::BindGroupLayoutHandle> {
     std::array<rhi::BindGroupLayoutEntry, 5> bindings{{
         {.binding = 0,
@@ -594,7 +594,7 @@ auto RenderResidencyManager::DeviceAvailable() const noexcept -> bool {
 }
 
 auto RenderResidencyManager::ValidateUploadTransaction(
-    const RenderResidencyUploadTransaction* transaction) const -> Result<void> {
+    const UploadTransaction* transaction) const -> Result<void> {
     if (transaction == nullptr) {
         if (activeUploadTransactionIdentity_ != nullptr) {
             return Result<void>::Err(
@@ -606,7 +606,7 @@ auto RenderResidencyManager::ValidateUploadTransaction(
     }
     if (!transaction->impl_ || transaction->impl_.get() != activeUploadTransactionIdentity_ ||
         transaction->impl_->owner != this ||
-        transaction->impl_->state != RenderResidencyUploadTransactionState::Open) {
+        transaction->impl_->state != UploadTransactionState::Open) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "RenderResidency: upload transaction is not open or belongs to another manager",
@@ -621,7 +621,7 @@ auto RenderResidencyManager::NextTextureHandle() noexcept -> TextureResidencyHan
 
 auto RenderResidencyManager::GetOrUploadMesh(
     resource::ResourceHandle<resource::MeshResource> handle, const resource::MeshResource& mesh,
-    RenderResidencyUploadTransaction* transaction)
+    UploadTransaction* transaction)
     -> Result<std::reference_wrapper<const MeshResidencyRecord>> {
     if (!DeviceAvailable()) {
         return Result<std::reference_wrapper<const MeshResidencyRecord>>::Err(
@@ -690,7 +690,7 @@ auto RenderResidencyManager::GetOrUploadMesh(
 auto RenderResidencyManager::CreateTextureRecord(
     resource::ResourceHandle<resource::TextureResource> handle,
     const resource::TextureResource& texture, std::string_view debugName,
-    TextureResidencyPolicy policy, RenderResidencyUploadTransaction* transaction)
+    TextureResidencyPolicy policy, UploadTransaction* transaction)
     -> Result<TextureResidencyRecord> {
     auto rhiFormat = TextureFormatToRhi(texture.GetFormat());
     if (rhiFormat.IsErr()) {
@@ -764,7 +764,7 @@ auto RenderResidencyManager::CreateTextureRecord(
 auto RenderResidencyManager::GetOrUploadTexture(
     resource::ResourceHandle<resource::TextureResource> handle,
     const resource::TextureResource& texture, TextureResidencyPolicy policy,
-    RenderResidencyUploadTransaction* transaction)
+    UploadTransaction* transaction)
     -> Result<std::reference_wrapper<const TextureResidencyRecord>> {
     if (!DeviceAvailable()) {
         return Result<std::reference_wrapper<const TextureResidencyRecord>>::Err(
@@ -812,7 +812,7 @@ auto RenderResidencyManager::GetOrUploadTexture(
 
 auto RenderResidencyManager::CreateExplicitTextureEntry(
     const resource::TextureResource& texture, std::string_view policyKey,
-    resource::MaterialTextureSlot slot, RenderResidencyUploadTransaction* transaction)
+    resource::MaterialTextureSlot slot, UploadTransaction* transaction)
     -> Result<std::reference_wrapper<const TextureResidencyRecord>> {
     if (!DeviceAvailable()) {
         return Result<std::reference_wrapper<const TextureResidencyRecord>>::Err(
@@ -885,7 +885,7 @@ auto RenderResidencyManager::CreateMaterialRecord(
     record.normalTexture = normalTexture.handle;
     record.metallicRoughnessTexture = metallicRoughnessTexture.handle;
     record.emissiveTexture = emissiveTexture.handle;
-    record.baseColorFactor = material.GetAlbedoFactor();
+    record.baseColorFactor = material.GetBaseColorFactor();
     record.emissiveFactor = material.GetEmissiveFactor();
     record.normalScale = material.GetNormalScale();
     record.metallicFactor = material.GetMetallicFactor();
@@ -897,7 +897,7 @@ auto RenderResidencyManager::CreateMaterialRecord(
     record.residentByteSize = static_cast<std::size_t>(materialUniformRange);
 
     const MaterialUniforms uniforms{
-        .baseColorFactor = material.GetAlbedoFactor(),
+        .baseColorFactor = material.GetBaseColorFactor(),
         .emissiveAndNormalScale = {material.GetEmissiveFactor().x, material.GetEmissiveFactor().y,
                                    material.GetEmissiveFactor().z, material.GetNormalScale()},
         .metallicRoughnessPadding = {material.GetMetallicFactor(), material.GetRoughnessFactor(),
@@ -1014,7 +1014,7 @@ auto RenderResidencyManager::GetOrUploadMaterial(
     const resource::MaterialResource& material, const TextureResidencyRecord& albedoTexture,
     const TextureResidencyRecord& normalTexture,
     const TextureResidencyRecord& metallicRoughnessTexture,
-    const TextureResidencyRecord& emissiveTexture, RenderResidencyUploadTransaction* transaction)
+    const TextureResidencyRecord& emissiveTexture, UploadTransaction* transaction)
     -> Result<std::reference_wrapper<const MaterialResidencyRecord>> {
     if (!DeviceAvailable()) {
         return Result<std::reference_wrapper<const MaterialResidencyRecord>>::Err(
@@ -1082,7 +1082,7 @@ auto RenderResidencyManager::CreateExplicitMaterialEntry(
     std::string_view policyKey, const resource::MaterialResource& material,
     const TextureResidencyRecord& albedoTexture, const TextureResidencyRecord& normalTexture,
     const TextureResidencyRecord& metallicRoughnessTexture,
-    const TextureResidencyRecord& emissiveTexture, RenderResidencyUploadTransaction* transaction)
+    const TextureResidencyRecord& emissiveTexture, UploadTransaction* transaction)
     -> Result<std::reference_wrapper<const MaterialResidencyRecord>> {
     if (!DeviceAvailable()) {
         return Result<std::reference_wrapper<const MaterialResidencyRecord>>::Err(
@@ -1147,7 +1147,7 @@ auto RenderResidencyManager::CreateExplicitMaterialEntry(
 
 auto RenderResidencyManager::CreateEnvironmentRecord(
     const resource::EnvironmentResource& environment, const TextureResidencyRecord& brdfLut,
-    EnvironmentKey handle, RenderResidencyUploadTransaction* transaction)
+    EnvironmentKey handle, UploadTransaction* transaction)
     -> Result<EnvironmentResidencyRecord> {
     EnvironmentResidencyRecord record;
     record.state =
@@ -1236,7 +1236,7 @@ auto RenderResidencyManager::CreateEnvironmentRecord(
 auto RenderResidencyManager::GetOrUploadEnvironment(
     resource::ResourceHandle<resource::EnvironmentResource> handle,
     const resource::EnvironmentResource& environment, const TextureResidencyRecord& brdfLut,
-    RenderResidencyUploadTransaction* transaction)
+    UploadTransaction* transaction)
     -> Result<std::reference_wrapper<const EnvironmentResidencyRecord>> {
     if (!DeviceAvailable()) {
         return Result<std::reference_wrapper<const EnvironmentResidencyRecord>>::Err(
@@ -1281,7 +1281,7 @@ auto RenderResidencyManager::GetOrUploadEnvironment(
 }
 
 auto RenderResidencyManager::CreateInertEnvironmentRecord(
-    RenderResidencyUploadTransaction* transaction) -> Result<EnvironmentResidencyRecord> {
+    UploadTransaction* transaction) -> Result<EnvironmentResidencyRecord> {
     EnvironmentResidencyRecord record;
     record.state =
         transaction == nullptr ? RenderResidencyState::Resident : RenderResidencyState::Uploading;
@@ -1395,7 +1395,7 @@ auto RenderResidencyManager::CreateInertEnvironmentRecord(
 }
 
 auto RenderResidencyManager::GetInertEnvironment(EnvironmentResidencyPolicy policy,
-                                                 RenderResidencyUploadTransaction* transaction)
+                                                 UploadTransaction* transaction)
     -> Result<std::reference_wrapper<const EnvironmentResidencyRecord>> {
     if (policy != EnvironmentResidencyPolicy::AllowNoEnvironment) {
         return Result<std::reference_wrapper<const EnvironmentResidencyRecord>>::Err(
@@ -1579,7 +1579,7 @@ void RenderResidencyManager::Shutdown() noexcept {
         return;
     }
     lastShutdownDestroyOrder_.clear();
-    lastShutdownDestroyOrder_.push_back(RenderResidencyDestroyKind::Environment);
+    lastShutdownDestroyOrder_.push_back(DestroyKind::Environment);
     for (auto& [key, record] : environments_) {
         (void)key;
         DestroyEnvironmentRecord(record);
@@ -1590,7 +1590,7 @@ void RenderResidencyManager::Shutdown() noexcept {
         inertEnvironmentCreated_ = false;
     }
 
-    lastShutdownDestroyOrder_.push_back(RenderResidencyDestroyKind::Material);
+    lastShutdownDestroyOrder_.push_back(DestroyKind::Material);
     for (auto& [key, record] : materials_) {
         (void)key;
         DestroyMaterialRecord(record);
@@ -1602,14 +1602,14 @@ void RenderResidencyManager::Shutdown() noexcept {
     }
     explicitMaterials_.clear();
 
-    lastShutdownDestroyOrder_.push_back(RenderResidencyDestroyKind::Mesh);
+    lastShutdownDestroyOrder_.push_back(DestroyKind::Mesh);
     for (auto& [key, record] : meshes_) {
         (void)key;
         DestroyMeshRecord(record);
     }
     meshes_.clear();
 
-    lastShutdownDestroyOrder_.push_back(RenderResidencyDestroyKind::Texture);
+    lastShutdownDestroyOrder_.push_back(DestroyKind::Texture);
     for (auto& [key, record] : textures_) {
         (void)key;
         DestroyTextureRecord(record);
@@ -1685,16 +1685,16 @@ void RenderResidencyManager::RecomputeMetrics() noexcept {
     metrics_.uploadBytes = metrics_.residentBytes;
 }
 
-auto RenderResidencyManager::Metrics() const noexcept -> const RenderResidencyMetrics& {
+auto RenderResidencyManager::Metrics() const noexcept -> const ::duct::render_residency::Metrics& {
     return metrics_;
 }
 
 auto RenderResidencyManager::CapturePressureSignal(const rhi::GpuMemoryBudgetSnapshot& budget)
-    -> RenderResidencyPressureSignal {
+    -> PressureSignal {
     auto normalizedBudget = budget;
     rhi::FinalizeBudgetSnapshot(normalizedBudget);
 
-    RenderResidencyPressureSignal signal;
+    PressureSignal signal;
     signal.pressureLevel = normalizedBudget.pressureLevel;
     signal.budgetSampleSerial = normalizedBudget.sampleSerial;
     signal.diagnostics = normalizedBudget.diagnostics;
@@ -1708,7 +1708,7 @@ auto RenderResidencyManager::CapturePressureSignal(const rhi::GpuMemoryBudgetSna
 
     for (const auto& [key, record] : meshes_) {
         if (record.state == RenderResidencyState::Resident) {
-            signal.candidates.push_back(RenderResidencyEvictionCandidate{
+            signal.candidates.push_back(EvictionCandidate{
                 .owner = "RenderResidency",
                 .handleKind = "Mesh",
                 .debugName = ResourceDebugName("mesh", key.index),
@@ -1719,7 +1719,7 @@ auto RenderResidencyManager::CapturePressureSignal(const rhi::GpuMemoryBudgetSna
     }
     for (const auto& [key, record] : textures_) {
         if (record.state == RenderResidencyState::Resident) {
-            signal.candidates.push_back(RenderResidencyEvictionCandidate{
+            signal.candidates.push_back(EvictionCandidate{
                 .owner = "RenderResidency",
                 .handleKind = "Texture",
                 .debugName = ResourceDebugName("texture", key.resource.index),
@@ -1731,7 +1731,7 @@ auto RenderResidencyManager::CapturePressureSignal(const rhi::GpuMemoryBudgetSna
     for (const auto& [key, record] : explicitTextures_) {
         (void)key;
         if (record.state == RenderResidencyState::Resident) {
-            signal.candidates.push_back(RenderResidencyEvictionCandidate{
+            signal.candidates.push_back(EvictionCandidate{
                 .owner = "RenderResidency",
                 .handleKind = "Texture",
                 .debugName = record.explicitPolicyKey,
@@ -1742,7 +1742,7 @@ auto RenderResidencyManager::CapturePressureSignal(const rhi::GpuMemoryBudgetSna
     }
     for (const auto& [key, record] : materials_) {
         if (record.state == RenderResidencyState::Resident) {
-            signal.candidates.push_back(RenderResidencyEvictionCandidate{
+            signal.candidates.push_back(EvictionCandidate{
                 .owner = "RenderResidency",
                 .handleKind = "Material",
                 .debugName = ResourceDebugName("material", key.material.index),
@@ -1753,7 +1753,7 @@ auto RenderResidencyManager::CapturePressureSignal(const rhi::GpuMemoryBudgetSna
     }
     for (const auto& [key, record] : explicitMaterials_) {
         if (record.state == RenderResidencyState::Resident) {
-            signal.candidates.push_back(RenderResidencyEvictionCandidate{
+            signal.candidates.push_back(EvictionCandidate{
                 .owner = "RenderResidency",
                 .handleKind = "Material",
                 .debugName = key,
@@ -1764,7 +1764,7 @@ auto RenderResidencyManager::CapturePressureSignal(const rhi::GpuMemoryBudgetSna
     }
     for (const auto& [key, record] : environments_) {
         if (record.state == RenderResidencyState::Resident) {
-            signal.candidates.push_back(RenderResidencyEvictionCandidate{
+            signal.candidates.push_back(EvictionCandidate{
                 .owner = "RenderResidency",
                 .handleKind = "Environment",
                 .debugName = ResourceDebugName("environment", key.index),
@@ -1774,7 +1774,7 @@ auto RenderResidencyManager::CapturePressureSignal(const rhi::GpuMemoryBudgetSna
         }
     }
     if (inertEnvironmentCreated_ && inertEnvironment_.state == RenderResidencyState::Resident) {
-        signal.candidates.push_back(RenderResidencyEvictionCandidate{
+        signal.candidates.push_back(EvictionCandidate{
             .owner = "RenderResidency",
             .handleKind = "Environment",
             .debugName = "inert-environment",
@@ -1795,7 +1795,7 @@ auto RenderResidencyManager::CapturePressureSignal(const rhi::GpuMemoryBudgetSna
 }
 
 auto RenderResidencyManager::LastShutdownDestroyOrder() const noexcept
-    -> const std::vector<RenderResidencyDestroyKind>& {
+    -> const std::vector<DestroyKind>& {
     return lastShutdownDestroyOrder_;
 }
 

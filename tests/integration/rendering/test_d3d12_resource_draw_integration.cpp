@@ -40,13 +40,13 @@ struct LiveD3D12Device {
     duct::platform::Platform platform;
     duct::platform::Window window;
     duct::tests::rendering::RequiredValidationDiagnosticsGuard validationDiagnostics;
-    std::unique_ptr<duct::rhi::RHIDevice> device;
+    std::unique_ptr<duct::rhi::Device> device;
     duct::rhi::PresentationTargetHandle primaryPresentationTarget{};
 };
 
 class PresentationBatchAbortGuard final {
   public:
-    PresentationBatchAbortGuard(duct::rhi::RHIDevice& device,
+    PresentationBatchAbortGuard(duct::rhi::Device& device,
                                 duct::rhi::PresentationBatch& batch) noexcept
         : device_(&device), batch_(&batch) {}
 
@@ -65,7 +65,7 @@ class PresentationBatchAbortGuard final {
     auto operator=(const PresentationBatchAbortGuard&) -> PresentationBatchAbortGuard& = delete;
 
   private:
-    duct::rhi::RHIDevice* device_ = nullptr;
+    duct::rhi::Device* device_ = nullptr;
     duct::rhi::PresentationBatch* batch_ = nullptr;
 };
 
@@ -91,13 +91,13 @@ class PresentationBatchAbortGuard final {
     }
     auto window = std::move(windowResult).Unwrap();
 
-    duct::rhi::RHIConfig config{};
+    duct::rhi::Config config{};
     config.preferredBackend = duct::rhi::Backend::D3D12;
     config.validationPolicy = duct::tests::rendering::kRequiredGpuValidationPolicy;
     config.enableDebugLabels = true;
     config.maxFramesInFlight = 1;
 
-    auto deviceResult = duct::rhi::CreateRHIDevice(config, window);
+    auto deviceResult = duct::rhi::CreateDevice(config, window);
     if (deviceResult.IsErr()) {
         return duct::Result<LiveD3D12Device>::Err(std::move(deviceResult).TakeError());
     }
@@ -340,21 +340,21 @@ MakePresentationRenderingInfo(const duct::rhi::AcquiredPresentationTarget& acqui
     return desc;
 }
 
-[[nodiscard]] auto MakeBackingDesc(const duct::rhi::RhiPlacedResourceRequirements& requirements,
-                                   duct::rhi::RhiPlacedResourceKind allowedKinds)
-    -> duct::Result<duct::rhi::RhiBackingBlockDesc> {
-    auto backing = duct::rhi::MakeRhiBackingBlockDescForPlacedResource(requirements, 65536,
+[[nodiscard]] auto MakeBackingDesc(const duct::rhi::PlacedResourceRequirements& requirements,
+                                   duct::rhi::PlacedResourceKind allowedKinds)
+    -> duct::Result<duct::rhi::BackingBlockDesc> {
+    auto backing = duct::rhi::MakeBackingBlockDesc(requirements, 65536,
                                                                        "phase3 backing block");
     if (backing.IsErr()) {
         return backing;
     }
-    duct::rhi::RhiBackingBlockDesc desc = backing.Unwrap();
+    duct::rhi::BackingBlockDesc desc = backing.Unwrap();
     desc.allowedResourceKinds = allowedKinds;
     auto validation = duct::rhi::Validate(desc);
     if (validation.IsErr()) {
-        return duct::Result<duct::rhi::RhiBackingBlockDesc>::Err(std::move(validation).TakeError());
+        return duct::Result<duct::rhi::BackingBlockDesc>::Err(std::move(validation).TakeError());
     }
-    return duct::Result<duct::rhi::RhiBackingBlockDesc>::Ok(desc);
+    return duct::Result<duct::rhi::BackingBlockDesc>::Ok(desc);
 }
 
 } // namespace
@@ -387,7 +387,7 @@ TEST(D3D12ResourceDrawIntegration, PublicCommandListRejectsIllegalOrdering) {
 
     auto commandList = device.BeginCommandList();
     ASSERT_TRUE(commandList.IsOk()) << commandList.GetError().Message();
-    duct::rhi::RHICommandList* cmd = commandList.Unwrap();
+    duct::rhi::CommandList* cmd = commandList.Unwrap();
     ASSERT_NE(cmd, nullptr);
 
     auto repeatedCommandList = device.BeginCommandList();
@@ -545,7 +545,7 @@ TEST(D3D12ResourceDrawIntegration, PublicSetBindGroupRejectsUnwrittenDescriptor)
 
     auto commandList = device.BeginCommandList();
     ASSERT_TRUE(commandList.IsOk()) << commandList.GetError().Message();
-    duct::rhi::RHICommandList* cmd = commandList.Unwrap();
+    duct::rhi::CommandList* cmd = commandList.Unwrap();
     ASSERT_NE(cmd, nullptr);
 
     ASSERT_TRUE(cmd->Begin().IsOk());
@@ -578,7 +578,7 @@ TEST(D3D12ResourceDrawIntegration, PublicCommandListClearSubmitSucceeds) {
 
     auto commandList = device.BeginCommandList();
     ASSERT_TRUE(commandList.IsOk()) << commandList.GetError().Message();
-    duct::rhi::RHICommandList* cmd = commandList.Unwrap();
+    duct::rhi::CommandList* cmd = commandList.Unwrap();
     ASSERT_NE(cmd, nullptr);
 
     ASSERT_TRUE(cmd->Begin().IsOk());
@@ -751,7 +751,7 @@ TEST(D3D12ResourceDrawIntegration, PublicCommandListDrawSubmitTracksResourceLife
     PresentationBatchAbortGuard batchAbortGuard(device, active.batch);
     auto commandList = device.BeginCommandList();
     ASSERT_TRUE(commandList.IsOk()) << commandList.GetError().Message();
-    duct::rhi::RHICommandList* cmd = commandList.Unwrap();
+    duct::rhi::CommandList* cmd = commandList.Unwrap();
     ASSERT_NE(cmd, nullptr);
     ASSERT_TRUE(cmd->Begin().IsOk());
 
@@ -872,12 +872,12 @@ TEST(D3D12ResourceDrawIntegration,
                                                            duct::rhi::GpuMemoryDomain::DeviceLocal);
     ASSERT_TRUE(requirements.IsOk()) << requirements.GetError().Message();
     const auto requirementDesc = requirements.Unwrap();
-    auto backingDesc = MakeBackingDesc(requirementDesc, duct::rhi::RhiPlacedResourceKind::Buffer);
+    auto backingDesc = MakeBackingDesc(requirementDesc, duct::rhi::PlacedResourceKind::Buffer);
     ASSERT_TRUE(backingDesc.IsOk()) << backingDesc.GetError().Message();
     auto backing = device.AllocateBackingBlock(backingDesc.Unwrap());
     ASSERT_TRUE(backing.IsOk()) << backing.GetError().Message();
 
-    duct::rhi::RhiPlacedBufferDesc placedBuffer{
+    duct::rhi::PlacedBufferDesc placedBuffer{
         .backingBlock = backing.Unwrap(),
         .offset = 0,
         .requiredAllocationSize = requirementDesc.requiredAllocationSize,
@@ -885,7 +885,7 @@ TEST(D3D12ResourceDrawIntegration,
         .memoryTypeBits = requirementDesc.memoryCompatibilityMask,
         .buffer = placedBufferDesc,
         .initialState = duct::rhi::ResourceState::CopyDst,
-        .initialization = duct::rhi::RhiPlacedResourceInitialization::FullOverwrite,
+        .initialization = duct::rhi::PlacedResourceInitialization::FullOverwrite,
         .physicalAliasingEnabled = true,
     };
     auto placed = device.CreatePlacedBuffer(placedBuffer);
@@ -1667,12 +1667,12 @@ TEST(D3D12ResourceDrawIntegration, DeviceShutdownReleasesUndestroyedResourceReco
                                                            duct::rhi::GpuMemoryDomain::DeviceLocal);
     ASSERT_TRUE(requirements.IsOk()) << requirements.GetError().Message();
     const auto requirementDesc = requirements.Unwrap();
-    auto backingDesc = MakeBackingDesc(requirementDesc, duct::rhi::RhiPlacedResourceKind::Buffer);
+    auto backingDesc = MakeBackingDesc(requirementDesc, duct::rhi::PlacedResourceKind::Buffer);
     ASSERT_TRUE(backingDesc.IsOk()) << backingDesc.GetError().Message();
     auto backing = device.AllocateBackingBlock(backingDesc.Unwrap());
     ASSERT_TRUE(backing.IsOk()) << backing.GetError().Message();
 
-    duct::rhi::RhiPlacedBufferDesc placedBuffer{
+    duct::rhi::PlacedBufferDesc placedBuffer{
         .backingBlock = backing.Unwrap(),
         .offset = 0,
         .requiredAllocationSize = requirementDesc.requiredAllocationSize,
@@ -1680,7 +1680,7 @@ TEST(D3D12ResourceDrawIntegration, DeviceShutdownReleasesUndestroyedResourceReco
         .memoryTypeBits = requirementDesc.memoryCompatibilityMask,
         .buffer = placedBufferDesc,
         .initialState = duct::rhi::ResourceState::CopyDst,
-        .initialization = duct::rhi::RhiPlacedResourceInitialization::FullOverwrite,
+        .initialization = duct::rhi::PlacedResourceInitialization::FullOverwrite,
         .physicalAliasingEnabled = true,
     };
     auto placed = device.CreatePlacedBuffer(placedBuffer);
@@ -1703,12 +1703,12 @@ TEST(D3D12ResourceDrawIntegration, PlacedResourceValidationRejectsIncompatibleBa
                                                            duct::rhi::GpuMemoryDomain::DeviceLocal);
     ASSERT_TRUE(requirements.IsOk()) << requirements.GetError().Message();
     const auto requirementDesc = requirements.Unwrap();
-    auto backingDesc = MakeBackingDesc(requirementDesc, duct::rhi::RhiPlacedResourceKind::Texture);
+    auto backingDesc = MakeBackingDesc(requirementDesc, duct::rhi::PlacedResourceKind::Texture);
     ASSERT_TRUE(backingDesc.IsOk()) << backingDesc.GetError().Message();
     auto textureOnlyBacking = device.AllocateBackingBlock(backingDesc.Unwrap());
     ASSERT_TRUE(textureOnlyBacking.IsOk()) << textureOnlyBacking.GetError().Message();
 
-    duct::rhi::RhiPlacedBufferDesc placedBuffer{
+    duct::rhi::PlacedBufferDesc placedBuffer{
         .backingBlock = textureOnlyBacking.Unwrap(),
         .offset = 0,
         .requiredAllocationSize = requirementDesc.requiredAllocationSize,
@@ -1716,7 +1716,7 @@ TEST(D3D12ResourceDrawIntegration, PlacedResourceValidationRejectsIncompatibleBa
         .memoryTypeBits = requirementDesc.memoryCompatibilityMask,
         .buffer = placedBufferDesc,
         .initialState = duct::rhi::ResourceState::Common,
-        .initialization = duct::rhi::RhiPlacedResourceInitialization::FullOverwrite,
+        .initialization = duct::rhi::PlacedResourceInitialization::FullOverwrite,
         .physicalAliasingEnabled = true,
     };
     auto placed = device.CreatePlacedBuffer(placedBuffer);

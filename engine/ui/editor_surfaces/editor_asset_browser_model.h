@@ -148,18 +148,18 @@ struct AssetBrowserSplitLayout {
 [[nodiscard]] auto ComputeAssetBrowserContentLayout(
     float availableWidth, float availableHeight, std::size_t itemCount,
     AssetBrowserViewMode viewMode, AssetBrowserThumbnailSize thumbnailSize,
-    ui_runtime::UiLayoutScale uiScale) -> Result<AssetBrowserContentLayout>;
+    ui_runtime::LayoutScale uiScale) -> Result<AssetBrowserContentLayout>;
 [[nodiscard]] auto ComputeAssetBrowserSourceLayout(float availableWidth,
                                                          float availableHeight,
                                                          std::size_t visibleFolderCount,
-                                                         ui_runtime::UiLayoutScale uiScale)
+                                                         ui_runtime::LayoutScale uiScale)
     -> Result<AssetBrowserSourceLayout>;
 [[nodiscard]] auto ComputeAssetBrowserToolbarLayout(const dgui::Rect& toolbar,
-                                                          ui_runtime::UiLayoutScale uiScale)
+                                                          ui_runtime::LayoutScale uiScale)
     -> Result<AssetBrowserToolbarLayout>;
 [[nodiscard]] auto
 ComputeAssetBrowserSplitLayout(float bodyWidth, float preferredSourcesWidth, bool sourcesOpen,
-                                     ui_runtime::UiLayoutScale uiScale)
+                                     ui_runtime::LayoutScale uiScale)
     -> Result<AssetBrowserSplitLayout>;
 
 } // namespace duct::editor

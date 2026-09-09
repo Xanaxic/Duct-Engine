@@ -286,7 +286,7 @@ TEST(ImGuiViewportBackend, ManagedDuctHostUsesCustomChromeAndDefersOsClose) {
         .rect = {.x = 320, .y = 0, .width = 40, .height = 32},
     });
     ASSERT_TRUE(
-        harness.viewports.SubmitPlatformViewportHitTest(viewportId, std::move(provider)).IsOk());
+        harness.viewports.SubmitHitTestProvider(viewportId, std::move(provider)).IsOk());
 
     duct::platform::Event closed;
     closed.type = duct::platform::EventType::WindowClose;
@@ -430,7 +430,7 @@ TEST(ImGuiViewportBackend, FaultQueueBudgetLatchesOverflowWithoutGrowing) {
     }
 
     using Access = duct::imgui_backend::detail::ImGuiBackendFaultInjectionAccess;
-    using Stage = duct::imgui_backend::SupplementalPresentationFaultStage;
+    using Stage = duct::imgui_backend::SupplementalFaultStage;
     ImGuiPlatformIO& platformIo = ImGui::GetPlatformIO();
     ImGuiViewport first;
     ConfigureAuxiliaryViewport(first, 0xB101U);
@@ -471,7 +471,7 @@ TEST(ImGuiViewportBackend, OneShotFailureInjectionRejectsUnsupportedAndConcurren
     }
 
     using Access = duct::imgui_backend::detail::ImGuiBackendFaultInjectionAccess;
-    using Stage = duct::imgui_backend::SupplementalPresentationFaultStage;
+    using Stage = duct::imgui_backend::SupplementalFaultStage;
     auto unsupported = Access::ArmOneShot(harness.viewports, Stage::Acquire);
     ASSERT_TRUE(unsupported.IsErr());
     EXPECT_EQ(unsupported.GetError().Code(), duct::ErrorCode::InvalidData);
@@ -500,7 +500,7 @@ TEST(ImGuiViewportBackend, TargetCreationInjectionIsTypedAndOneShot) {
     }
 
     using Access = duct::imgui_backend::detail::ImGuiBackendFaultInjectionAccess;
-    using Stage = duct::imgui_backend::SupplementalPresentationFaultStage;
+    using Stage = duct::imgui_backend::SupplementalFaultStage;
     ImGuiPlatformIO& platformIo = ImGui::GetPlatformIO();
     ASSERT_TRUE(Access::ArmOneShot(harness.viewports, Stage::PresentationTargetCreate).IsOk());
 
@@ -555,7 +555,7 @@ TEST(ImGuiViewportBackend, ResizeInjectionClosesOnlyItsAuxiliaryAndQueuesTypedFa
     }
 
     using Access = duct::imgui_backend::detail::ImGuiBackendFaultInjectionAccess;
-    using Stage = duct::imgui_backend::SupplementalPresentationFaultStage;
+    using Stage = duct::imgui_backend::SupplementalFaultStage;
     ImGuiPlatformIO& platformIo = ImGui::GetPlatformIO();
     ImGuiViewport auxiliary;
     ConfigureAuxiliaryViewport(auxiliary, 0x1A21U);
@@ -623,7 +623,7 @@ TEST(ImGuiViewportBackend, ResizeInjectionCloseRequestSurvivesPlatformWindowUpda
     ASSERT_NE(auxiliary->RendererUserData, nullptr);
 
     using Access = duct::imgui_backend::detail::ImGuiBackendFaultInjectionAccess;
-    using Stage = duct::imgui_backend::SupplementalPresentationFaultStage;
+    using Stage = duct::imgui_backend::SupplementalFaultStage;
     ASSERT_TRUE(Access::ArmOneShot(harness.viewports, Stage::Resize).IsOk());
     ASSERT_TRUE(drawFrame(ImVec2(520.0F, 310.0F)).IsOk());
 
@@ -648,7 +648,7 @@ TEST(ImGuiViewportBackend, PresentInjectionKeepsAuxiliaryHiddenAndQueuesTypedFau
     }
 
     using Access = duct::imgui_backend::detail::ImGuiBackendFaultInjectionAccess;
-    using Stage = duct::imgui_backend::SupplementalPresentationFaultStage;
+    using Stage = duct::imgui_backend::SupplementalFaultStage;
     ImGuiPlatformIO& platformIo = ImGui::GetPlatformIO();
     ImGuiViewport auxiliary;
     ConfigureAuxiliaryViewport(auxiliary, 0x1A31U);
@@ -668,7 +668,7 @@ TEST(ImGuiViewportBackend, PresentInjectionKeepsAuxiliaryHiddenAndQueuesTypedFau
         .width = 400,
         .height = 260,
     };
-    const duct::imgui_backend::SupplementalPresentationFrameReportView report{
+    const duct::imgui_backend::SupplementalFrameReportView report{
         .progress = duct::rhi::GpuProgressValue{1},
         .outcomes = std::span{&outcome, 1U},
         .submitted = true,
@@ -707,7 +707,7 @@ TEST(ImGuiViewportBackend, PlatformWindowOperationFailureClosesOnlyItsAuxiliary)
     }
 
     using Access = duct::imgui_backend::detail::ImGuiBackendFaultInjectionAccess;
-    using Stage = duct::imgui_backend::SupplementalPresentationFaultStage;
+    using Stage = duct::imgui_backend::SupplementalFaultStage;
     ImGuiPlatformIO& platformIo = ImGui::GetPlatformIO();
     ImGuiViewport auxiliary;
     ConfigureAuxiliaryViewport(auxiliary, 0x1A35U);
@@ -751,7 +751,7 @@ TEST(ImGuiViewportBackend, FirstShowFailureKeepsAuxiliaryHiddenAndUsesLocalFault
     }
 
     using Access = duct::imgui_backend::detail::ImGuiBackendFaultInjectionAccess;
-    using Stage = duct::imgui_backend::SupplementalPresentationFaultStage;
+    using Stage = duct::imgui_backend::SupplementalFaultStage;
     ImGuiPlatformIO& platformIo = ImGui::GetPlatformIO();
     ImGuiViewport auxiliary;
     ConfigureAuxiliaryViewport(auxiliary, 0x1A36U);
@@ -773,7 +773,7 @@ TEST(ImGuiViewportBackend, FirstShowFailureKeepsAuxiliaryHiddenAndUsesLocalFault
         .width = 400,
         .height = 260,
     };
-    const duct::imgui_backend::SupplementalPresentationFrameReportView report{
+    const duct::imgui_backend::SupplementalFrameReportView report{
         .progress = duct::rhi::GpuProgressValue{1},
         .outcomes = std::span{&outcome, 1U},
         .submitted = true,
@@ -831,7 +831,7 @@ TEST(ImGuiViewportBackend, NativeRevealBeforeFirstPresentKeepsAuxiliaryAlive) {
         .width = 400,
         .height = 260,
     };
-    const duct::imgui_backend::SupplementalPresentationFrameReportView report{
+    const duct::imgui_backend::SupplementalFrameReportView report{
         .progress = duct::rhi::GpuProgressValue{1},
         .outcomes = std::span{&outcome, 1U},
         .submitted = true,
@@ -870,7 +870,7 @@ TEST(ImGuiViewportBackend, ReleaseInjectionPerformsRealCleanupAndQueuesTypedFaul
     }
 
     using Access = duct::imgui_backend::detail::ImGuiBackendFaultInjectionAccess;
-    using Stage = duct::imgui_backend::SupplementalPresentationFaultStage;
+    using Stage = duct::imgui_backend::SupplementalFaultStage;
     ImGuiPlatformIO& platformIo = ImGui::GetPlatformIO();
     ImGuiViewport auxiliary;
     ConfigureAuxiliaryViewport(auxiliary, 0x1A41U);
@@ -984,7 +984,7 @@ TEST(ImGuiViewportBackend, AuxiliaryPresentationEligibilityTracksItsExplicitLife
         .target = target,
         .reason = duct::rhi::NotPresentedReason::Occluded,
     };
-    const duct::imgui_backend::SupplementalPresentationFrameReportView notPresentedReport{
+    const duct::imgui_backend::SupplementalFrameReportView notPresentedReport{
         .progress = duct::rhi::GpuProgressValue{1},
         .outcomes = std::span{&notPresented, 1U},
         .submitted = true,
@@ -1004,7 +1004,7 @@ TEST(ImGuiViewportBackend, AuxiliaryPresentationEligibilityTracksItsExplicitLife
         .width = 400,
         .height = 260,
     };
-    const duct::imgui_backend::SupplementalPresentationFrameReportView report{
+    const duct::imgui_backend::SupplementalFrameReportView report{
         .progress = duct::rhi::GpuProgressValue{2},
         .outcomes = std::span{&outcome, 1U},
         .submitted = true,
@@ -1078,7 +1078,7 @@ TEST(ImGuiViewportBackend, AcquireSurfaceLostClosesOnlyItsAuxiliaryTarget) {
         .target = target,
         .reason = duct::rhi::PresentationUnavailableReason::OutOfDate,
     };
-    const duct::imgui_backend::SupplementalPresentationFrameReportView transientReport{
+    const duct::imgui_backend::SupplementalFrameReportView transientReport{
         .unavailable = std::span{&outOfDate, 1U},
     };
     ASSERT_TRUE(harness.viewports.ProcessFrameReport(transientReport).IsOk());
@@ -1091,7 +1091,7 @@ TEST(ImGuiViewportBackend, AcquireSurfaceLostClosesOnlyItsAuxiliaryTarget) {
         .target = target,
         .reason = duct::rhi::PresentationUnavailableReason::SurfaceLost,
     };
-    const duct::imgui_backend::SupplementalPresentationFrameReportView terminalReport{
+    const duct::imgui_backend::SupplementalFrameReportView terminalReport{
         .unavailable = std::span{&surfaceLost, 1U},
     };
     ASSERT_TRUE(harness.viewports.ProcessFrameReport(terminalReport).IsOk());
@@ -1101,7 +1101,7 @@ TEST(ImGuiViewportBackend, AcquireSurfaceLostClosesOnlyItsAuxiliaryTarget) {
     ASSERT_TRUE(faults.IsOk());
     ASSERT_EQ(faults.Unwrap().size(), 1U);
     EXPECT_EQ(faults.Unwrap().front().stage,
-              duct::imgui_backend::SupplementalPresentationFaultStage::Acquire);
+              duct::imgui_backend::SupplementalFaultStage::Acquire);
     EXPECT_EQ(faults.Unwrap().front().failure.Code(), duct::ErrorCode::BackendFailure);
     auto diagnostics = harness.viewports.GetDiagnostics();
     ASSERT_TRUE(diagnostics.IsOk());
@@ -1141,7 +1141,7 @@ TEST(ImGuiViewportBackend, PresentSurfaceLostClosesOnlyItsAuxiliaryTarget) {
         .target = target,
         .reason = duct::rhi::NotPresentedReason::SurfaceLost,
     };
-    const duct::imgui_backend::SupplementalPresentationFrameReportView report{
+    const duct::imgui_backend::SupplementalFrameReportView report{
         .progress = duct::rhi::GpuProgressValue{1},
         .outcomes = std::span{&surfaceLost, 1U},
         .submitted = true,
@@ -1153,7 +1153,7 @@ TEST(ImGuiViewportBackend, PresentSurfaceLostClosesOnlyItsAuxiliaryTarget) {
     ASSERT_TRUE(faults.IsOk());
     ASSERT_EQ(faults.Unwrap().size(), 1U);
     EXPECT_EQ(faults.Unwrap().front().stage,
-              duct::imgui_backend::SupplementalPresentationFaultStage::Present);
+              duct::imgui_backend::SupplementalFaultStage::Present);
     EXPECT_EQ(faults.Unwrap().front().failure.Code(), duct::ErrorCode::BackendFailure);
     auto diagnostics = harness.viewports.GetDiagnostics();
     ASSERT_TRUE(diagnostics.IsOk());
@@ -1411,7 +1411,7 @@ TEST(ImGuiViewportBackend, ResizeFailureQueuesTypedFaultAndClosesOnlyAuxiliary) 
     ASSERT_TRUE(faults.IsOk());
     ASSERT_EQ(faults.Unwrap().size(), 1U);
     EXPECT_EQ(faults.Unwrap().front().stage,
-              duct::imgui_backend::SupplementalPresentationFaultStage::Resize);
+              duct::imgui_backend::SupplementalFaultStage::Resize);
     EXPECT_TRUE(faults.Unwrap().front().windowId.has_value());
     EXPECT_TRUE(faults.Unwrap().front().presentationTarget.has_value());
 
@@ -1448,7 +1448,7 @@ TEST(ImGuiViewportBackend, TargetCreateFailureRollsBackHiddenAuxiliaryAndQueuesT
     ASSERT_TRUE(faults.IsOk());
     ASSERT_EQ(faults.Unwrap().size(), 1U);
     EXPECT_EQ(faults.Unwrap().front().stage,
-              duct::imgui_backend::SupplementalPresentationFaultStage::PresentationTargetCreate);
+              duct::imgui_backend::SupplementalFaultStage::PresentationTargetCreate);
     EXPECT_EQ(faults.Unwrap().front().failure.Code(), duct::ErrorCode::BackendFailure);
 
     platformIo.Renderer_DestroyWindow(&auxiliary);

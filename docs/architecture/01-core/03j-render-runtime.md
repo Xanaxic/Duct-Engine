@@ -21,14 +21,14 @@ standards:
 ## 职责
 
 `duct_render_runtime` is the engine-layer owner for product scene rendering composition. Its
-production-facing class, `render_runtime::RenderRuntimeInstance`, selects a pipeline through a
-runtime-level `RenderRuntimePipelineRegistry` + `RenderPipelineId`, creates the instance through a
-registered `RenderRuntimePipelineProvider`, and drives the neutral RF-01
-`RenderPipelineInstance` frame contract. The runtime stores only neutral pipeline instance and
+production-facing class, `render_runtime::Instance`, selects a pipeline through a
+runtime-level `PipelineRegistry` + `PipelineId`, creates the instance through a
+registered `PipelineProvider`, and drives the neutral RF-01
+`PipelineInstance` frame contract. The runtime stores only neutral pipeline instance and
 runtime control interfaces; Forward-specific types are not part of the public render-runtime header
 or target dependency contract.
 
-Application and editor code may adapt their `EngineContext` into `RenderRuntimeContext`, but they
+Application and editor code may adapt their `EngineContext` into `Context`, but they
 do not own scene shader modules, bind group layouts, scene pipelines, skybox pass construction,
 tonemap composition, or typed render residency records. They do choose/register the concrete product
 provider they want to expose, such as the built-in Forward provider adapter. The concrete pipeline
@@ -40,7 +40,7 @@ selected pipeline's material schema and capability validation. Legacy `.ductmat`
 must be migrated/cooked before runtime load; runtime composition does not provide dual-read legacy
 compatibility or hidden material/texture fallback.
 
-RF-08 shader closure: `RenderRuntimeCreateDesc` does not expose raw shader directory strings as the
+RF-08 shader closure: `CreateDesc` does not expose raw shader directory strings as the
 renderer public contract. Application/editor may resolve a configured shader package root, but before
 entering render runtime they must load it into `shader::ShaderLibrary` or an equivalent shader
 package service. The create desc takes the shader library as a required non-null create-only borrow;
@@ -63,50 +63,50 @@ missing package/layout data remains an explicit creation error.
 | `render_runtime_instance.h/.cpp` | Product scene runtime composition. Owns `RenderSceneSource`, creates the selected pipeline with a readonly source borrow and `desc.capabilities`, drives Begin/Extract/Build/End, and owns the per-frame input state machine. |
 | `render_view_request.h` | Named this-frame view input: output id, camera variant, extent, clear, environment fallback, and `ObjectMaskRequest`. |
 | `render_pipeline_device_services.h` | GPU/device services passed to pipeline create. No World/Window. |
-| `render_runtime_pipeline_registry.h/.cpp` | Runtime-level provider registry and neutral control/diagnostic contract. Create request fields are grouped: pipeline create options (output mode, preserve-depth, environment policy), device services, capability report, pipeline id, and a readonly `RenderSceneSource` borrow. Camera source stays on `RenderRuntimeCreateOptions` and is not sent to the selected pipeline. |
+| `render_runtime_pipeline_registry.h/.cpp` | Runtime-level provider registry and neutral control/diagnostic contract. Create request fields are grouped: pipeline create options (output mode, preserve-depth, environment policy), device services, capability report, pipeline id, and a readonly `RenderSceneSource` borrow. Camera source stays on `CreateOptions` and is not sent to the selected pipeline. |
 
 ## 接口
 
-`RenderRuntimeContext` is a borrowed create-time service view split immediately into
-`RenderSceneSourceDesc` and `RenderPipelineDeviceServices`. It does not store Window; presentation
+`Context` is a borrowed create-time service view split immediately into
+`RenderSceneSourceDesc` and `PipelineDeviceServices`. It does not store Window; presentation
 size and acquire stay on the product frame context. Callers must not persist pointers taken from it
 beyond Create.
 
 ```text
 Application / Editor adapter
-  -> RenderSetup / RenderFrameLifecycle
-  -> Register product RenderRuntimePipelineProvider(s)
-  -> RenderRuntimeInstance::Create(RenderPipelineId, RenderRuntimePipelineRegistry, ShaderLibrary, capabilities)
-  -> RenderRuntimeInstance::BeginFrame(RenderFrameSnapshot, FrameToken)
-  -> RenderRuntimeInstance::Extract(RenderFrameSnapshot, FrameContext, RenderViewRequest)
+  -> RenderSetup / FrameLifecycle
+  -> Register product PipelineProvider(s)
+  -> Instance::Create(PipelineId, PipelineRegistry, ShaderLibrary, capabilities)
+  -> Instance::BeginFrame(FrameSnapshot, FrameToken)
+  -> Instance::Extract(FrameSnapshot, FrameContext, ViewRequest)
        -> validate token/input state, then RenderSceneSource::Capture
        -> SetFrameSettings(serial, clear, objectMask)
-       -> RenderPipelineInstance::Extract
-  -> RenderRuntimeInstance::BuildFrameGraph(RenderFrameSnapshot, FrameContext, RenderRuntimeFrameGraphContext)
-  -> RenderRuntimeInstance::PhysicalizeFrameGraph(FrameGraph, FrameResourceContext)
-  -> RenderRuntimeInstance::SubmitPhysicalizedFrame(FrameResourceContext, GpuRetirementToken)
-     or RenderRuntimeInstance::AbortPhysicalizedFrame(FrameResourceContext, GpuRetirementToken)
-  -> RenderRuntimeInstance::EndFrame(RenderFrameSerial, submitted)
+       -> PipelineInstance::Extract
+  -> Instance::BuildFrameGraph(FrameSnapshot, FrameContext, FrameGraphContext)
+  -> Instance::PhysicalizeFrameGraph(FrameGraph, FrameResourceContext)
+  -> Instance::SubmitPhysicalizedFrame(FrameResourceContext, GpuRetirementToken)
+     or Instance::AbortPhysicalizedFrame(FrameResourceContext, GpuRetirementToken)
+  -> Instance::EndFrame(FrameSerial, submitted)
 ```
 
-`RenderRuntimeFrameGraphContext::frameResource` is optional for non-swapchain/editor paths but mandatory for
+`FrameGraphContext::frameResource` is optional for non-swapchain/editor paths but mandatory for
 current-frame swapchain imports. When present, it must carry the RHI frame slot, frames-in-flight
 count, and frame serial acquired by the real product frame owner.
 
-`RenderRuntimeCreateDesc` requires a non-null pipeline registry and a valid `RenderPipelineId`.
-`RenderRuntimePipelineRegistry::Register(std::unique_ptr<RenderRuntimePipelineProvider>)` takes
+`CreateDesc` requires a non-null pipeline registry and a valid `PipelineId`.
+`PipelineRegistry::Register(std::unique_ptr<PipelineProvider>)` takes
 ownership of the provider, rejects null providers, validates the provider descriptor through
 render-core registry rules, and additionally requires the descriptor entry id to match the provider
-pipeline id. `RenderRuntimePipelineRegistry::Create()` revalidates the owned provider contract and
+pipeline id. `PipelineRegistry::Create()` revalidates the owned provider contract and
 rejects null pipeline instances or null neutral controls.
 
-`RenderRuntimeFrameDiagnostics` is a render-runtime-neutral public diagnostic surface. Concrete
+`FrameDiagnostics` is a render-runtime-neutral public diagnostic surface. Concrete
 pipelines may adapt their richer internal diagnostics into it, but application/editor code must not
 include concrete pipeline diagnostic types through the render-runtime public header.
 
-Overlay passes are configured through `RenderOverlaySetDesc`, not an arbitrary callback list.
-Each `RenderOverlayPassDesc` has a stable non-empty id, an explicit phase list, declared scene-depth /
-scene-color / viewport-color requirements, and a non-null `RenderOverlayPass`. Forward supports
+Overlay passes are configured through `OverlaySetDesc`, not an arbitrary callback list.
+Each `OverlayPassDesc` has a stable non-empty id, an explicit phase list, declared scene-depth /
+scene-color / viewport-color requirements, and a non-null `OverlayPass`. Forward supports
 `SceneColorBeforeTonemap` and `ViewportColorAfterTonemap`; one typed pass may participate in both
 phases when one effect needs geometry before tonemap and composition after tonemap. Runtime adapters
 can request overlays, but the selected pipeline validates phase support, duplicate phases and ids,
@@ -116,7 +116,7 @@ into the frame graph. `ConfigureOverlayPasses()` replaces the full overlay set, 
 state. Overlay configuration is a frame-boundary control, not an active-frame callback mutation
 path.
 
-`RenderViewRequest` carries this-frame `ObjectMaskRequest`: an owned copy of selected
+`ViewRequest` carries this-frame `ObjectMaskRequest`: an owned copy of selected
 `SceneEntityId`s. An empty request is an explicit empty ID list, not “unset means last frame”.
 The editor copies selected IDs into the view request before Extract; mutating the caller vector
 afterwards does not change the request. Forward produces this-graph `ObjectMaskBindings` from
@@ -126,26 +126,26 @@ usage; FrameGraph transitions it from depth attachment state to `ShaderRead` for
 selection composition. Vulkan uses a sampled depth image view and D3D12 uses typeless depth storage
 with an `R32_FLOAT` shader-resource view for `D32_SFloat`.
 
-FrameGraph transient physicalization is exposed as a neutral control path only. `RenderRuntimeInstance`
+FrameGraph transient physicalization is exposed as a neutral control path only. `Instance`
 forwards `BindFrameLifecycle`, `PhysicalizeFrameGraph`, `SubmitPhysicalizedFrame`, and
 `AbortPhysicalizedFrame` to the selected pipeline controls; it does not link to Forward or own a
 `TransientResourcePool`. At the Application boundary, `RenderPathRuntimeContract` declares whether
 the product adapter supplies lifecycle-only imported-resource services or the complete lifecycle +
 physicalization service set. The product frame transaction consumes that closed profile without
-RTTI discovery. Editor binds its lifecycle into `RenderRuntimeInstance` during render-path creation
+RTTI discovery. Editor binds its lifecycle into `Instance` during render-path creation
 and declares the physicalized profile; a profile/compiled-graph mismatch fails before Execute.
 
 ## 设计决策
 
 | 决策 | 理由 |
 |---|---|
-| Runtime creates pipelines through provider registry | Product scene rendering now enters `RenderFrameLifecycle` and `RenderPipelineInstance` through an explicit registry/selection boundary instead of a hard-coded Forward concrete dependency. This keeps built-in Forward as current product choice without making it the runtime public contract. |
-| Keep shader/layout/fixed-vertex/residency details below the pipeline boundary | Concrete provider adapters and pipelines own shader/layout/backend/residency validation. Product code consumes `RenderRuntimePipelineControls`; Forward typed controls stay in the Forward internal header and are adapted by the provider. |
+| Runtime creates pipelines through provider registry | Product scene rendering now enters `FrameLifecycle` and `PipelineInstance` through an explicit registry/selection boundary instead of a hard-coded Forward concrete dependency. This keeps built-in Forward as current product choice without making it the runtime public contract. |
+| Keep shader/layout/fixed-vertex/residency details below the pipeline boundary | Concrete provider adapters and pipelines own shader/layout/backend/residency validation. Product code consumes `PipelineControls`; Forward typed controls stay in the Forward internal header and are adapted by the provider. |
 | Keep overlay ownership typed | Overlay installation is an explicit runtime control with stable ids, declared phase participation, declared resource requirements and whole-set replace/clear lifecycle. Overlay passes consume typed graph bindings and ObjectMask; they do not receive vertex/index buffer handles. |
 | Keep application/editor adapters thin but explicit | They translate context/lifecycle and register/select the intended product provider. Rendering-domain failures propagate as `Result<T>` and are not hidden behind clear/sample fallbacks. |
 | Keep transient pool ownership out of render runtime public state | Runtime provides a neutral forwarding surface so product frame drivers can drive compile -> physicalize -> execute -> submit/abort without learning concrete pipeline types. The selected pipeline owns pool reuse, ledger binding and lifecycle subscription. |
 | Product runtime does not bootstrap sample scene by default | A missing real scene/camera/environment is a product content or policy error, not a reason to create preview mesh/light/camera behind the caller's back. |
-| Environment policy is explicit | Product default is `RequireActiveEnvironment`; editor/test paths may opt into `AllowNoEnvironment`. Concrete pipelines may bind inert resources only under that declared policy and must adapt public diagnostics through `RenderRuntimeFrameDiagnostics`. |
+| Environment policy is explicit | Product default is `RequireActiveEnvironment`; editor/test paths may opt into `AllowNoEnvironment`. Concrete pipelines may bind inert resources only under that declared policy and must adapt public diagnostics through `FrameDiagnostics`. |
 | D3D12 Forward consumption is an explicit product path | RF-11 wires Forward through the same RenderRuntime/Forward/FrameGraph/RHI contract for D3D12; runtime must still reject missing capabilities visibly and must never route a D3D12 frame through Vulkan or a clear-only path. |
 
 ### Frame completion and structural mutation
@@ -158,6 +158,6 @@ retain the root error; they are not invitations to repeat cleanup. Post-Shutdown
 reject access; resize notifications are safe no-ops.
 
 ClearOverlayPasses returns Result and shares ConfigureOverlayPasses admission. Active frames reject
-both; prior submitted frames drain through RenderFrameLifecycle before replacement. FrameGraph
+both; prior submitted frames drain through FrameLifecycle before replacement. FrameGraph
 retains callback owners through Reset/destruction for CPU recording lifetime. That retention is
 separate from GPU retirement. Terminal renderer Shutdown remains distinct from normal reconfiguration.

@@ -15,8 +15,8 @@ namespace {
                              duct::ErrorSubsystem::Rendering);
 }
 
-[[nodiscard]] auto ValidateIdentity(const RenderGraphBindingIdentity& identity,
-                                    const RenderGraphBindingIdentity& expected,
+[[nodiscard]] auto ValidateIdentity(const GraphBindingIdentity& identity,
+                                    const GraphBindingIdentity& expected,
                                     std::string_view semanticName) -> Result<void> {
     if (!IsValid(expected)) {
         return MakeSemanticError(std::string(semanticName) +
@@ -37,7 +37,7 @@ namespace {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ValidateTextureShape(const RenderGraphTextureBinding& texture,
+[[nodiscard]] auto ValidateTextureShape(const GraphTextureBinding& texture,
                                         std::string_view semanticName) -> Result<void> {
     if (texture.resource == frame_graph::kInvalidResourceHandle) {
         return MakeSemanticError(std::string(semanticName) + " is missing a graph-local resource");
@@ -56,110 +56,110 @@ namespace {
 
 } // namespace
 
-auto ColorDomainName(RenderColorDomain domain) noexcept -> std::string_view {
+auto ColorDomainName(ColorDomain domain) noexcept -> std::string_view {
     switch (domain) {
-    case RenderColorDomain::SceneLinearHdr:
+    case ColorDomain::SceneLinearHdr:
         return "scene-linear HDR";
-    case RenderColorDomain::DisplayAcesUnorm:
+    case ColorDomain::DisplayAcesUnorm:
         return "display ACES UNORM";
-    case RenderColorDomain::DisplaySwapchainSrgb:
+    case ColorDomain::DisplaySwapchainSrgb:
         return "display swapchain sRGB";
     }
     return "unknown color domain";
 }
 
-auto DepthConventionName(RenderDepthConvention convention) noexcept -> std::string_view {
+auto DepthConventionName(DepthConvention convention) noexcept -> std::string_view {
     switch (convention) {
-    case RenderDepthConvention::ZeroToOneLessCompare:
+    case DepthConvention::ZeroToOneLessCompare:
         return "zero-to-one less-compare depth";
     }
     return "unknown depth convention";
 }
 
-auto RequireColorBinding(const std::optional<RenderColorGraphBinding>& binding,
-                         const RenderGraphBindingIdentity& expectedIdentity,
-                         RenderColorDomain expectedDomain, std::string_view semanticName)
-    -> Result<RenderColorGraphBinding> {
+auto RequireColorBinding(const std::optional<ColorGraphBinding>& binding,
+                         const GraphBindingIdentity& expectedIdentity,
+                         ColorDomain expectedDomain, std::string_view semanticName)
+    -> Result<ColorGraphBinding> {
     if (!binding.has_value()) {
-        return Result<RenderColorGraphBinding>::Err(ErrorCode::InvalidData,
+        return Result<ColorGraphBinding>::Err(ErrorCode::InvalidData,
                                                     std::string(semanticName) + " is required",
                                                     duct::ErrorSubsystem::Rendering);
     }
     auto identity = ValidateIdentity(binding->texture.identity, expectedIdentity, semanticName);
     if (identity.IsErr()) {
-        return Result<RenderColorGraphBinding>::Err(std::move(identity).TakeError());
+        return Result<ColorGraphBinding>::Err(std::move(identity).TakeError());
     }
     auto shape = ValidateTextureShape(binding->texture, semanticName);
     if (shape.IsErr()) {
-        return Result<RenderColorGraphBinding>::Err(std::move(shape).TakeError());
+        return Result<ColorGraphBinding>::Err(std::move(shape).TakeError());
     }
     if (binding->colorDomain != expectedDomain) {
-        return Result<RenderColorGraphBinding>::Err(
+        return Result<ColorGraphBinding>::Err(
             ErrorCode::InvalidData,
             std::string(semanticName) + " has color domain '" +
                 std::string(ColorDomainName(binding->colorDomain)) + "', expected '" +
                 std::string(ColorDomainName(expectedDomain)) + "'",
             duct::ErrorSubsystem::Rendering);
     }
-    return Result<RenderColorGraphBinding>::Ok(*binding);
+    return Result<ColorGraphBinding>::Ok(*binding);
 }
 
-auto RequireDepthBinding(const std::optional<RenderDepthGraphBinding>& binding,
-                         const RenderGraphBindingIdentity& expectedIdentity,
-                         RenderDepthConvention expectedConvention, std::string_view semanticName)
-    -> Result<RenderDepthGraphBinding> {
+auto RequireDepthBinding(const std::optional<DepthGraphBinding>& binding,
+                         const GraphBindingIdentity& expectedIdentity,
+                         DepthConvention expectedConvention, std::string_view semanticName)
+    -> Result<DepthGraphBinding> {
     if (!binding.has_value()) {
-        return Result<RenderDepthGraphBinding>::Err(ErrorCode::InvalidData,
+        return Result<DepthGraphBinding>::Err(ErrorCode::InvalidData,
                                                     std::string(semanticName) + " is required",
                                                     duct::ErrorSubsystem::Rendering);
     }
     auto identity = ValidateIdentity(binding->texture.identity, expectedIdentity, semanticName);
     if (identity.IsErr()) {
-        return Result<RenderDepthGraphBinding>::Err(std::move(identity).TakeError());
+        return Result<DepthGraphBinding>::Err(std::move(identity).TakeError());
     }
     auto shape = ValidateTextureShape(binding->texture, semanticName);
     if (shape.IsErr()) {
-        return Result<RenderDepthGraphBinding>::Err(std::move(shape).TakeError());
+        return Result<DepthGraphBinding>::Err(std::move(shape).TakeError());
     }
     if (binding->depthConvention != expectedConvention) {
-        return Result<RenderDepthGraphBinding>::Err(
+        return Result<DepthGraphBinding>::Err(
             ErrorCode::InvalidData,
             std::string(semanticName) + " has depth convention '" +
                 std::string(DepthConventionName(binding->depthConvention)) + "', expected '" +
                 std::string(DepthConventionName(expectedConvention)) + "'",
             duct::ErrorSubsystem::Rendering);
     }
-    return Result<RenderDepthGraphBinding>::Ok(*binding);
+    return Result<DepthGraphBinding>::Ok(*binding);
 }
 
-auto RequireColorBinding(const std::optional<RenderColorGraphBinding>& binding,
-                         const RenderGraphBindingIdentity& expectedIdentity,
-                         RenderColorDomain expectedDomain, rhi::Format expectedFormat,
+auto RequireColorBinding(const std::optional<ColorGraphBinding>& binding,
+                         const GraphBindingIdentity& expectedIdentity,
+                         ColorDomain expectedDomain, rhi::Format expectedFormat,
                          std::uint32_t expectedSampleCount, std::string_view semanticName)
-    -> Result<RenderColorGraphBinding> {
+    -> Result<ColorGraphBinding> {
     auto required = RequireColorBinding(binding, expectedIdentity, expectedDomain, semanticName);
     if (required.IsErr()) {
         return required;
     }
     const auto validated = required.Unwrap();
     if (validated.texture.format != expectedFormat) {
-        return Result<RenderColorGraphBinding>::Err(
+        return Result<ColorGraphBinding>::Err(
             ErrorCode::InvalidData, std::string(semanticName) + " format does not match",
             duct::ErrorSubsystem::Rendering);
     }
     if (validated.texture.sampleCount != expectedSampleCount) {
-        return Result<RenderColorGraphBinding>::Err(
+        return Result<ColorGraphBinding>::Err(
             ErrorCode::InvalidData, std::string(semanticName) + " sample count does not match",
             duct::ErrorSubsystem::Rendering);
     }
-    return Result<RenderColorGraphBinding>::Ok(validated);
+    return Result<ColorGraphBinding>::Ok(validated);
 }
 
-auto RequireDepthBinding(const std::optional<RenderDepthGraphBinding>& binding,
-                         const RenderGraphBindingIdentity& expectedIdentity,
-                         RenderDepthConvention expectedConvention, rhi::Format expectedFormat,
+auto RequireDepthBinding(const std::optional<DepthGraphBinding>& binding,
+                         const GraphBindingIdentity& expectedIdentity,
+                         DepthConvention expectedConvention, rhi::Format expectedFormat,
                          std::uint32_t expectedSampleCount, std::string_view semanticName)
-    -> Result<RenderDepthGraphBinding> {
+    -> Result<DepthGraphBinding> {
     auto required =
         RequireDepthBinding(binding, expectedIdentity, expectedConvention, semanticName);
     if (required.IsErr()) {
@@ -167,20 +167,20 @@ auto RequireDepthBinding(const std::optional<RenderDepthGraphBinding>& binding,
     }
     const auto validated = required.Unwrap();
     if (validated.texture.format != expectedFormat) {
-        return Result<RenderDepthGraphBinding>::Err(
+        return Result<DepthGraphBinding>::Err(
             ErrorCode::InvalidData, std::string(semanticName) + " format does not match",
             duct::ErrorSubsystem::Rendering);
     }
     if (validated.texture.sampleCount != expectedSampleCount) {
-        return Result<RenderDepthGraphBinding>::Err(
+        return Result<DepthGraphBinding>::Err(
             ErrorCode::InvalidData, std::string(semanticName) + " sample count does not match",
             duct::ErrorSubsystem::Rendering);
     }
-    return Result<RenderDepthGraphBinding>::Ok(validated);
+    return Result<DepthGraphBinding>::Ok(validated);
 }
 
 auto ValidateGraphTextureMatchesBinding(const frame_graph::Builder& builder,
-                                        const RenderGraphTextureBinding& binding,
+                                        const GraphTextureBinding& binding,
                                         std::string_view semanticName) -> Result<void> {
     if (!binding.scope.IsValid() || binding.scope != builder.GetScope()) {
         return MakeSemanticError(std::string(semanticName) +
@@ -212,7 +212,7 @@ auto ValidateGraphTextureMatchesBinding(const frame_graph::Builder& builder,
 }
 
 auto RequireObjectMaskBindings(const std::optional<ObjectMaskBindings>& bindings,
-                               const RenderGraphBindingIdentity& expectedIdentity,
+                               const GraphBindingIdentity& expectedIdentity,
                                std::string_view semanticName) -> Result<ObjectMaskBindings> {
     if (!bindings.has_value() || !bindings->valid) {
         return Result<ObjectMaskBindings>::Err(ErrorCode::InvalidData,
@@ -224,13 +224,13 @@ auto RequireObjectMaskBindings(const std::optional<ObjectMaskBindings>& bindings
     if (identity.IsErr()) {
         return Result<ObjectMaskBindings>::Err(std::move(identity).TakeError());
     }
-    if (mask.selectionDepth.depthConvention != RenderDepthConvention::ZeroToOneLessCompare) {
+    if (mask.selectionDepth.depthConvention != DepthConvention::ZeroToOneLessCompare) {
         return Result<ObjectMaskBindings>::Err(
             ErrorCode::InvalidData,
             std::string(semanticName) + " selection depth has depth convention '" +
                 std::string(DepthConventionName(mask.selectionDepth.depthConvention)) +
                 "', expected '" +
-                std::string(DepthConventionName(RenderDepthConvention::ZeroToOneLessCompare)) + "'",
+                std::string(DepthConventionName(DepthConvention::ZeroToOneLessCompare)) + "'",
             duct::ErrorSubsystem::Rendering);
     }
     auto depthShape = ValidateTextureShape(mask.selectionDepth.texture, "selection depth");

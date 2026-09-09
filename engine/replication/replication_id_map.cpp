@@ -5,7 +5,7 @@
 
 namespace duct::replication {
 
-auto ReplicationIdMap::Allocate(ecs::EntityHandle entity) -> Result<networking::NetworkEntityId> {
+auto IdMap::Allocate(ecs::EntityHandle entity) -> Result<networking::NetworkEntityId> {
     if (nextId_.Value() == 0 || nextId_.Value() == std::numeric_limits<std::uint32_t>::max()) {
         return Result<networking::NetworkEntityId>::Err(ErrorCode::InvalidData,
                                                         "NetworkEntityId allocator exhausted",
@@ -20,7 +20,7 @@ auto ReplicationIdMap::Allocate(ecs::EntityHandle entity) -> Result<networking::
     return Result<networking::NetworkEntityId>::Ok(id);
 }
 
-auto ReplicationIdMap::Insert(networking::NetworkEntityId networkId, ecs::EntityHandle entity)
+auto IdMap::Insert(networking::NetworkEntityId networkId, ecs::EntityHandle entity)
     -> Result<void> {
     if (networkId == networking::kInvalidNetworkEntityId) {
         return Result<void>::Err(ErrorCode::InvalidData, "NetworkEntityId 0 is reserved as invalid",
@@ -41,11 +41,11 @@ auto ReplicationIdMap::Insert(networking::NetworkEntityId networkId, ecs::Entity
 
     networkToEntity_.emplace(networkId, entity);
     entityToNetwork_.emplace(entity, networkId);
-    entries_.push_back(ReplicationIdMapEntry{.networkId = networkId, .entity = entity});
+    entries_.push_back(IdMapEntry{.networkId = networkId, .entity = entity});
     return Result<void>::Ok();
 }
 
-auto ReplicationIdMap::Resolve(networking::NetworkEntityId networkId) const
+auto IdMap::Resolve(networking::NetworkEntityId networkId) const
     -> Result<ecs::EntityHandle> {
     auto it = networkToEntity_.find(networkId);
     if (it == networkToEntity_.end()) {
@@ -56,7 +56,7 @@ auto ReplicationIdMap::Resolve(networking::NetworkEntityId networkId) const
     return Result<ecs::EntityHandle>::Ok(it->second);
 }
 
-auto ReplicationIdMap::Resolve(ecs::EntityHandle entity) const
+auto IdMap::Resolve(ecs::EntityHandle entity) const
     -> Result<networking::NetworkEntityId> {
     auto it = entityToNetwork_.find(entity);
     if (it == entityToNetwork_.end()) {
@@ -67,15 +67,15 @@ auto ReplicationIdMap::Resolve(ecs::EntityHandle entity) const
     return Result<networking::NetworkEntityId>::Ok(it->second);
 }
 
-auto ReplicationIdMap::Contains(networking::NetworkEntityId networkId) const noexcept -> bool {
+auto IdMap::Contains(networking::NetworkEntityId networkId) const noexcept -> bool {
     return networkToEntity_.contains(networkId);
 }
 
-auto ReplicationIdMap::Entries() const noexcept -> std::span<const ReplicationIdMapEntry> {
+auto IdMap::Entries() const noexcept -> std::span<const IdMapEntry> {
     return entries_;
 }
 
-void ReplicationIdMap::Clear() noexcept {
+void IdMap::Clear() noexcept {
     networkToEntity_.clear();
     entityToNetwork_.clear();
     entries_.clear();

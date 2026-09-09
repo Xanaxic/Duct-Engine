@@ -5,7 +5,7 @@
 namespace duct::app {
 
 RenderPathRuntimeContract::RenderPathRuntimeContract(
-    std::unique_ptr<IRenderPath> path, RenderFrameServices services,
+    std::unique_ptr<IRenderPath> path, FrameServices services,
     ISupplementalPresentationPath* supplementalPresentation)
     : path_(std::move(path)), services_(std::move(services)),
       supplementalPresentation_(supplementalPresentation) {}
@@ -18,11 +18,11 @@ auto RenderPathRuntimeContract::Path() const noexcept -> const IRenderPath& {
     return *path_;
 }
 
-auto RenderPathRuntimeContract::Services() noexcept -> RenderFrameServices& {
+auto RenderPathRuntimeContract::Services() noexcept -> FrameServices& {
     return services_;
 }
 
-auto RenderPathRuntimeContract::Services() const noexcept -> const RenderFrameServices& {
+auto RenderPathRuntimeContract::Services() const noexcept -> const FrameServices& {
     return services_;
 }
 

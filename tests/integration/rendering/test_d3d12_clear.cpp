@@ -27,7 +27,7 @@ struct ClearFrameOutcome {
     bool allowEnvironmentSkip = false;
 };
 
-[[nodiscard]] ClearFrameOutcome ClearFrame(duct::rhi::RHIDevice& device,
+[[nodiscard]] ClearFrameOutcome ClearFrame(duct::rhi::Device& device,
                                            duct::rhi::PresentationTargetHandle target,
                                            const duct::rhi::ClearColor& color, const char* label) {
     bool frameStarted = false;
@@ -83,13 +83,13 @@ TEST(D3D12ClearIntegration, ClearsMultipleFramesAndHandlesResize) {
     auto window = std::move(windowResult).Unwrap();
 
     duct::tests::rendering::RequiredValidationDiagnosticsGuard validationDiagnostics;
-    duct::rhi::RHIConfig config;
+    duct::rhi::Config config;
     config.validationPolicy = duct::tests::rendering::kRequiredGpuValidationPolicy;
     config.enableDebugLabels = true;
     config.maxFramesInFlight = 2;
     config.preferredBackend = duct::rhi::Backend::D3D12;
 
-    auto deviceResult = duct::rhi::CreateRHIDevice(config, window);
+    auto deviceResult = duct::rhi::CreateDevice(config, window);
     if (deviceResult.IsErr()) {
         PrintResultError("CreateRHIDevice(D3D12)", deviceResult);
         (void)duct::log::Shutdown();
@@ -100,7 +100,7 @@ TEST(D3D12ClearIntegration, ClearsMultipleFramesAndHandlesResize) {
     const auto primaryTarget = created.primaryPresentationTarget;
     validationDiagnostics.Arm(*device, duct::rhi::Backend::D3D12);
     ASSERT_EQ(device->GetBackend(), duct::rhi::Backend::D3D12);
-    const duct::rhi::RHIFeatureProfile& featureProfile = device->GetFeatureProfile();
+    const duct::rhi::FeatureProfile& featureProfile = device->GetFeatureProfile();
     EXPECT_EQ(featureProfile.backend, duct::rhi::Backend::D3D12);
     EXPECT_EQ(featureProfile.maxPushConstantBytes, 128u);
     EXPECT_EQ(featureProfile.maxBindGroups, 8u);

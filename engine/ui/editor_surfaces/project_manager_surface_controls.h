@@ -34,7 +34,7 @@ struct ProjectManagerCanvasContext {
     dgui::Canvas& canvas;
     ProjectManagerSurfaceColors colors{};
     ProjectManagerSurfaceFonts fonts{};
-    ui_runtime::UiLayoutScale uiScale;
+    ui_runtime::LayoutScale uiScale;
 };
 
 struct ProjectManagerActionButtonDesc {

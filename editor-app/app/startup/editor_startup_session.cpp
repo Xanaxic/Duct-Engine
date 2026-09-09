@@ -29,7 +29,7 @@ struct StartupProductModelControl final {
 
 namespace {
 
-struct EditorStartupGateText final {
+struct StartupGateText final {
     app::StartupGateId id;
     std::string text;
 };
@@ -50,30 +50,30 @@ struct EditorStartupGateText final {
 }
 
 [[nodiscard]] auto BuildGateTexts(std::span<const app::StartupGateSpec> productPlan)
-    -> Result<std::vector<EditorStartupGateText>> {
+    -> Result<std::vector<StartupGateText>> {
     auto catalogValidation = ValidateStartupTextCatalog(productPlan);
     if (catalogValidation.IsErr()) {
-        return Result<std::vector<EditorStartupGateText>>::Err(
+        return Result<std::vector<StartupGateText>>::Err(
             std::move(catalogValidation).TakeError());
     }
     if (productPlan.size() > std::numeric_limits<std::uint32_t>::max()) {
-        return Result<std::vector<EditorStartupGateText>>::Err(SessionError(
+        return Result<std::vector<StartupGateText>>::Err(SessionError(
             ErrorCode::InvalidData, "Editor startup plan exceeds snapshot gate capacity"));
     }
 
-    std::vector<EditorStartupGateText> gateTexts;
+    std::vector<StartupGateText> gateTexts;
     gateTexts.reserve(productPlan.size());
     for (const app::StartupGateSpec& gate : productPlan) {
         auto text = FindStartupText(gate.id);
         if (text.IsErr()) {
-            return Result<std::vector<EditorStartupGateText>>::Err(std::move(text).TakeError());
+            return Result<std::vector<StartupGateText>>::Err(std::move(text).TakeError());
         }
-        gateTexts.push_back(EditorStartupGateText{
+        gateTexts.push_back(StartupGateText{
             .id = gate.id,
             .text = std::string(text.Unwrap()),
         });
     }
-    return Result<std::vector<EditorStartupGateText>>::Ok(std::move(gateTexts));
+    return Result<std::vector<StartupGateText>>::Ok(std::move(gateTexts));
 }
 
 struct PresentationProgress final {
@@ -201,12 +201,12 @@ struct PresentationProgress final {
            state == app::StartupTransactionState::Aborted;
 }
 
-class EditorStartupPresentationObserver final : public app::IStartupProgressObserver {
+class StartupPresentationObserver final : public app::IStartupProgressObserver {
   public:
-    EditorStartupPresentationObserver(
+    StartupPresentationObserver(
         std::unique_ptr<IStartupPresentation> presentation,
         std::shared_ptr<StartupProductModelControl> productModel,
-        std::vector<EditorStartupGateText> gateTexts, std::thread::id ownerThread)
+        std::vector<StartupGateText> gateTexts, std::thread::id ownerThread)
         : presentation_(std::move(presentation)), productModel_(std::move(productModel)),
           gateTexts_(std::move(gateTexts)), ownerThread_(ownerThread) {}
 
@@ -230,20 +230,20 @@ class EditorStartupPresentationObserver final : public app::IStartupProgressObse
 
   private:
     [[nodiscard]] auto BuildSnapshot(const app::StartupProgressSnapshot& transactionSnapshot)
-        -> Result<startup_presentation::StartupSplashSnapshot> {
+        -> Result<startup_presentation::SplashSnapshot> {
         if (std::this_thread::get_id() != ownerThread_) {
-            return Result<startup_presentation::StartupSplashSnapshot>::Err(
+            return Result<startup_presentation::SplashSnapshot>::Err(
                 SessionError(ErrorCode::InvalidState,
                              "Editor startup presentation observer must run on its owner thread"));
         }
         if (transactionSnapshot.sequence <= lastSequence_) {
-            return Result<startup_presentation::StartupSplashSnapshot>::Err(
+            return Result<startup_presentation::SplashSnapshot>::Err(
                 SessionError(ErrorCode::InvalidState,
                              "Editor startup presentation sequence must increase monotonically"));
         }
         if (transactionSnapshot.totalGates != gateTexts_.size() || gateTexts_.empty() ||
             transactionSnapshot.completedGates > gateTexts_.size()) {
-            return Result<startup_presentation::StartupSplashSnapshot>::Err(
+            return Result<startup_presentation::SplashSnapshot>::Err(
                 SessionError(ErrorCode::InvalidData,
                              "Editor startup snapshot does not match the frozen product plan"));
         }
@@ -253,7 +253,7 @@ class EditorStartupPresentationObserver final : public app::IStartupProgressObse
             textIndex = transactionSnapshot.completedGates;
             if (textIndex >= gateTexts_.size() ||
                 gateTexts_[textIndex].id != transactionSnapshot.activeGate->id) {
-                return Result<startup_presentation::StartupSplashSnapshot>::Err(
+                return Result<startup_presentation::SplashSnapshot>::Err(
                     SessionError(ErrorCode::InvalidState,
                                  "Editor startup active gate is outside frozen product order"));
             }
@@ -263,7 +263,7 @@ class EditorStartupPresentationObserver final : public app::IStartupProgressObse
 
         auto progress = BuildPresentationProgress(transactionSnapshot);
         if (progress.IsErr()) {
-            return Result<startup_presentation::StartupSplashSnapshot>::Err(
+            return Result<startup_presentation::SplashSnapshot>::Err(
                 std::move(progress).TakeError());
         }
 
@@ -274,8 +274,8 @@ class EditorStartupPresentationObserver final : public app::IStartupProgressObse
             status += transactionSnapshot.activeGate->detail;
         }
         const PresentationProgress resolvedProgress = progress.Unwrap();
-        return Result<startup_presentation::StartupSplashSnapshot>::Ok(
-            startup_presentation::StartupSplashSnapshot{
+        return Result<startup_presentation::SplashSnapshot>::Ok(
+            startup_presentation::SplashSnapshot{
                 .sequence = transactionSnapshot.sequence,
                 .brand = productModel_->brand,
                 .action = productModel_->action,
@@ -336,15 +336,15 @@ class EditorStartupPresentationObserver final : public app::IStartupProgressObse
 
     std::unique_ptr<IStartupPresentation> presentation_;
     std::shared_ptr<StartupProductModelControl> productModel_;
-    std::vector<EditorStartupGateText> gateTexts_;
+    std::vector<StartupGateText> gateTexts_;
     std::thread::id ownerThread_;
     std::uint64_t lastSequence_ = 0;
     bool terminalPublished_ = false;
 };
 
-class EditorStartupWindowEventSink final : public startup_presentation::IStartupWindowEventSink {
+class StartupWindowEventSink final : public startup_presentation::IStartupWindowEventSink {
   public:
-    explicit EditorStartupWindowEventSink(std::shared_ptr<app::StartupAbortSignal> abortSignal)
+    explicit StartupWindowEventSink(std::shared_ptr<app::StartupAbortSignal> abortSignal)
         : abortSignal_(std::move(abortSignal)) {}
 
     void OnUserExitRequested() noexcept override { abortSignal_->RequestUserQuit(); }
@@ -353,12 +353,12 @@ class EditorStartupWindowEventSink final : public startup_presentation::IStartup
     std::shared_ptr<app::StartupAbortSignal> abortSignal_;
 };
 
-class NativeEditorStartupPresentation final : public IStartupPresentation {
+class NativeStartupPresentation final : public IStartupPresentation {
   public:
-    explicit NativeEditorStartupPresentation(startup_presentation::StartupWindow window)
+    explicit NativeStartupPresentation(startup_presentation::StartupWindow window)
         : window_(std::move(window)) {}
 
-    auto Update(startup_presentation::StartupSplashSnapshot snapshot) -> Result<void> override {
+    auto Update(startup_presentation::SplashSnapshot snapshot) -> Result<void> override {
         return window_.Update(std::move(snapshot));
     }
 
@@ -369,8 +369,8 @@ class NativeEditorStartupPresentation final : public IStartupPresentation {
 };
 
 [[nodiscard]] auto
-CreateNativePresentation(startup_presentation::StartupSplashSpec visualSpec,
-                         startup_presentation::StartupSplashSnapshot initialSnapshot,
+CreateNativePresentation(startup_presentation::SplashSpec visualSpec,
+                         startup_presentation::SplashSnapshot initialSnapshot,
                          std::shared_ptr<startup_presentation::IStartupWindowEventSink> eventSink)
     -> Result<std::unique_ptr<IStartupPresentation>> {
     auto capability = startup_presentation::StartupWindow::QueryCapability();
@@ -388,7 +388,7 @@ CreateNativePresentation(startup_presentation::StartupSplashSpec visualSpec,
     }
     try {
         std::unique_ptr<IStartupPresentation> presentation =
-            std::make_unique<NativeEditorStartupPresentation>(std::move(window).Unwrap());
+            std::make_unique<NativeStartupPresentation>(std::move(window).Unwrap());
         return Result<std::unique_ptr<IStartupPresentation>>::Ok(std::move(presentation));
     } catch (const std::bad_alloc&) {
         return Result<std::unique_ptr<IStartupPresentation>>::Err(SessionError(
@@ -400,7 +400,7 @@ CreateNativePresentation(startup_presentation::StartupSplashSpec visualSpec,
 
 auto StartupSessionFactory::CreateWithFactory(
     std::vector<app::StartupGateSpec> productPlan,
-    startup_presentation::StartupSplashSpec visualSpec, StartupLaunchSource launchSource,
+    startup_presentation::SplashSpec visualSpec, StartupLaunchSource launchSource,
     const StartupPresentationFactory& presentationFactory) -> Result<StartupSession> {
     if (!presentationFactory) {
         return Result<StartupSession>::Err(
@@ -425,7 +425,7 @@ auto StartupSessionFactory::CreateWithFactory(
             .version = std::string("DUCT EDITOR ") + core::VersionString(),
         });
     const auto& resolvedGateTexts = gateTexts.Unwrap();
-    startup_presentation::StartupSplashSnapshot initialSnapshot{
+    startup_presentation::SplashSnapshot initialSnapshot{
         .sequence = 0,
         .brand = productModel->brand,
         .action = productModel->action,
@@ -441,7 +441,7 @@ auto StartupSessionFactory::CreateWithFactory(
     std::weak_ptr<StartupProductModelControl> weakProductModel;
     std::optional<Error> presentationDiagnostic;
     auto abortSignal = std::make_shared<app::StartupAbortSignal>();
-    auto eventSink = std::make_shared<EditorStartupWindowEventSink>(abortSignal);
+    auto eventSink = std::make_shared<StartupWindowEventSink>(abortSignal);
     auto presentation = presentationFactory(std::move(visualSpec), std::move(initialSnapshot),
                                             std::move(eventSink));
     if (presentation.IsErr()) {
@@ -456,7 +456,7 @@ auto StartupSessionFactory::CreateWithFactory(
                              "Editor startup presentation factory returned a null owner"));
         }
         weakProductModel = productModel;
-        observer = std::make_shared<EditorStartupPresentationObserver>(
+        observer = std::make_shared<StartupPresentationObserver>(
             std::move(presentationOwner), std::move(productModel), std::move(gateTexts).Unwrap(),
             ownerThread);
     }
@@ -481,7 +481,7 @@ StartupSession::StartupSession(
       presentationDiagnostic_(std::move(presentationDiagnostic)), ownerThread_(ownerThread) {}
 
 auto StartupSession::Create(std::vector<app::StartupGateSpec> productPlan,
-                                  startup_presentation::StartupSplashSpec visualSpec,
+                                  startup_presentation::SplashSpec visualSpec,
                                   StartupLaunchSource launchSource)
     -> Result<StartupSession> {
     return detail::StartupSessionFactory::CreateWithFactory(

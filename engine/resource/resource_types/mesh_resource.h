@@ -271,7 +271,7 @@ class MeshResource : public ResourceBase {
 
 [[nodiscard]] auto ValidateMeshAsset(const MeshResource& mesh) -> Result<void>;
 [[nodiscard]] auto WriteMeshToBytes(const MeshResource& mesh) -> Result<std::vector<std::byte>>;
-[[nodiscard]] auto MigrateLegacyStaticPbrMeshBytesForCook(std::span<const std::byte> data)
+[[nodiscard]] auto MigrateDmshV1ForCook(std::span<const std::byte> data)
     -> Result<std::vector<std::byte>>;
 
 } // namespace duct::resource

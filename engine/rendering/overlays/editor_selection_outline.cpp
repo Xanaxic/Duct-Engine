@@ -313,8 +313,8 @@ auto EditorSelectionOutlinePass::EnsureFrameBindGroups(std::uint32_t framesInFli
     return Result<void>::Ok();
 }
 
-auto EditorSelectionOutlinePass::Build(render::RenderOverlayFrameContext& context,
-                                       render::RenderOverlayPhase phase) -> Result<void> {
+auto EditorSelectionOutlinePass::Build(render::OverlayFrameContext& context,
+                                       render::OverlayPhase phase) -> Result<void> {
     if (!device_) {
         return Result<void>::Err(ErrorCode::NotInitialized,
                                  "EditorSelectionOutlinePass is not initialized",
@@ -322,9 +322,9 @@ auto EditorSelectionOutlinePass::Build(render::RenderOverlayFrameContext& contex
     }
     frameDiagnostics_ = {};
     switch (phase) {
-    case render::RenderOverlayPhase::SceneColorBeforeTonemap:
+    case render::OverlayPhase::SceneColorBeforeTonemap:
         return Result<void>::Ok();
-    case render::RenderOverlayPhase::ViewportColorAfterTonemap:
+    case render::OverlayPhase::ViewportColorAfterTonemap:
         return BuildOutlineComposite(context);
     }
     return Result<void>::Err(ErrorCode::InvalidData,
@@ -337,7 +337,7 @@ auto EditorSelectionOutlinePass::Build(render::RenderOverlayFrameContext& contex
 #pragma warning(disable : 4324) // frame-local callbacks capture aligned matrix/color payloads
 #endif
 
-auto EditorSelectionOutlinePass::BuildOutlineComposite(render::RenderOverlayFrameContext& context)
+auto EditorSelectionOutlinePass::BuildOutlineComposite(render::OverlayFrameContext& context)
     -> Result<void> {
     if (!context.objectMask.has_value() || !context.objectMask->valid) {
         return Result<void>::Ok();
@@ -351,13 +351,13 @@ auto EditorSelectionOutlinePass::BuildOutlineComposite(render::RenderOverlayFram
     const auto objectMask = std::move(maskResult).Unwrap();
     auto sceneDepthResult = render::RequireDepthBinding(
         context.sceneDepth, context.expectedIdentity,
-        render::RenderDepthConvention::ZeroToOneLessCompare, "SceneDepth");
+        render::DepthConvention::ZeroToOneLessCompare, "SceneDepth");
     if (sceneDepthResult.IsErr()) {
         return Result<void>::Err(std::move(sceneDepthResult).TakeError());
     }
     auto displayColorResult = render::RequireColorBinding(
         context.displayColor, context.expectedIdentity,
-        render::RenderColorDomain::DisplayAcesUnorm, "display color");
+        render::ColorDomain::DisplayAcesUnorm, "display color");
     if (displayColorResult.IsErr()) {
         return Result<void>::Err(std::move(displayColorResult).TakeError());
     }

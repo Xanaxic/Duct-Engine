@@ -46,7 +46,7 @@ enum class MockTargetPresentBehavior : std::uint8_t {
 
 struct MockBuffer {
     duct::rhi::BufferDesc desc{};
-    duct::rhi::RhiBackingBlockHandle backingBlock{};
+    duct::rhi::BackingBlockHandle backingBlock{};
     std::uint64_t backingOffset = 0;
     std::vector<std::byte> storage{};
     bool destroyed = false;
@@ -55,7 +55,7 @@ struct MockBuffer {
 
 struct MockTexture {
     duct::rhi::TextureDesc desc{};
-    duct::rhi::RhiBackingBlockHandle backingBlock{};
+    duct::rhi::BackingBlockHandle backingBlock{};
     std::uint64_t backingOffset = 0;
     std::string debugName{};
     std::vector<std::byte> storage{};
@@ -73,7 +73,7 @@ struct MockSampler {
     bool destroyed = false;
 };
 
-class MockCommandList final : public duct::rhi::RHICommandList {
+class MockCommandList final : public duct::rhi::CommandList {
   public:
     auto Begin() -> duct::Result<void> override {
         if (failNextBegin_) {
@@ -308,7 +308,7 @@ struct MockBindGroup {
 };
 
 struct MockBackingBlock {
-    duct::rhi::RhiBackingBlockDesc desc{};
+    duct::rhi::BackingBlockDesc desc{};
     bool released = false;
 };
 
@@ -319,7 +319,7 @@ struct MockPresentationTargetRecord {
     std::optional<MockTargetPresentBehavior> submitBehavior{};
 };
 
-class MockDevice final : public duct::rhi::RHIDevice {
+class MockDevice final : public duct::rhi::Device {
   public:
     MockDevice() {
         buffers_.emplace_back();
@@ -346,12 +346,12 @@ class MockDevice final : public duct::rhi::RHIDevice {
     }
 
     [[nodiscard]] auto GetFeatureProfile() const noexcept
-        -> const duct::rhi::RHIFeatureProfile& override {
+        -> const duct::rhi::FeatureProfile& override {
         return featureProfile_;
     }
 
     [[nodiscard]] auto GetValidationDiagnostics() const noexcept
-        -> duct::rhi::RhiValidationDiagnosticsHandle override {
+        -> duct::rhi::ValidationDiagnosticsHandle override {
         return {};
     }
 
@@ -392,7 +392,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
         supportedDepthFormats_ = std::move(supported);
     }
 
-    void SetDeviceLimits(duct::rhi::RHIDeviceLimits limits) noexcept {
+    void SetDeviceLimits(duct::rhi::DeviceLimits limits) noexcept {
         featureProfile_.limits = limits;
     }
 
@@ -657,14 +657,14 @@ class MockDevice final : public duct::rhi::RHIDevice {
     }
 
     [[nodiscard]] auto CaptureResourceLeakReport() const
-        -> duct::rhi::RhiResourceLeakReport override {
-        duct::rhi::RhiResourceLeakReport report;
+        -> duct::rhi::ResourceLeakReport override {
+        duct::rhi::ResourceLeakReport report;
         for (std::uint32_t index = 1; index < buffers_.size(); ++index) {
             const auto& buffer = buffers_[index];
             if (buffer.destroyed || buffer.backingBlock.IsValid()) {
                 continue;
             }
-            report.committedResources.push_back(duct::rhi::RhiLiveResourceRecord{
+            report.committedResources.push_back(duct::rhi::LiveResourceRecord{
                 .owner = "RHI",
                 .handleKind = "Buffer",
                 .debugName = buffer.desc.debugName == nullptr ? std::string{}
@@ -679,7 +679,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
             if (texture.destroyed || texture.backingBlock.IsValid()) {
                 continue;
             }
-            report.committedResources.push_back(duct::rhi::RhiLiveResourceRecord{
+            report.committedResources.push_back(duct::rhi::LiveResourceRecord{
                 .owner = "RHI",
                 .handleKind = "Texture",
                 .debugName = texture.debugName,
@@ -693,7 +693,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
             if (backing.released) {
                 continue;
             }
-            report.backingResources.push_back(duct::rhi::RhiLiveResourceRecord{
+            report.backingResources.push_back(duct::rhi::LiveResourceRecord{
                 .owner = "RHI",
                 .handleKind = "BackingBlock",
                 .debugName = backing.desc.debugName == nullptr
@@ -708,8 +708,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
     }
 
     [[nodiscard]] auto CaptureDescriptorHeapDiagnostics() const
-        -> duct::rhi::RhiDescriptorHeapDiagnostics override {
-        duct::rhi::RhiDescriptorHeapDiagnostics diagnostics;
+        -> duct::rhi::DescriptorHeapDiagnostics override {
+        duct::rhi::DescriptorHeapDiagnostics diagnostics;
         diagnostics.diagnostic =
             "mock RHI device does not emulate fixed descriptor heap diagnostics";
         return diagnostics;
@@ -736,20 +736,20 @@ class MockDevice final : public duct::rhi::RHIDevice {
         });
     }
 
-    [[nodiscard]] auto BeginCommandList() -> duct::Result<duct::rhi::RHICommandList*> override {
+    [[nodiscard]] auto BeginCommandList() -> duct::Result<duct::rhi::CommandList*> override {
         if (failNextBeginCommandList_) {
             failNextBeginCommandList_ = false;
-            return duct::Result<duct::rhi::RHICommandList*>::Err(duct::ErrorCode::BackendFailure,
+            return duct::Result<duct::rhi::CommandList*>::Err(duct::ErrorCode::BackendFailure,
                                                                  "mock begin command list failed",
                                                                  duct::ErrorSubsystem::Rendering);
         }
         if (!frameInProgress_) {
-            return duct::Result<duct::rhi::RHICommandList*>::Err(
+            return duct::Result<duct::rhi::CommandList*>::Err(
                 duct::ErrorCode::InvalidData,
                 "mock: BeginCommandList called outside of active frame",
                 duct::ErrorSubsystem::Rendering);
         }
-        return duct::Result<duct::rhi::RHICommandList*>::Ok(&commandList_);
+        return duct::Result<duct::rhi::CommandList*>::Ok(&commandList_);
     }
 
     [[nodiscard]] auto CreateBuffer(const duct::rhi::BufferDesc& desc)
@@ -786,15 +786,15 @@ class MockDevice final : public duct::rhi::RHIDevice {
 
     [[nodiscard]] auto GetPlacedBufferRequirements(const duct::rhi::BufferDesc& desc,
                                                    duct::rhi::GpuMemoryDomain domain) const
-        -> duct::Result<duct::rhi::RhiPlacedResourceRequirements> override {
+        -> duct::Result<duct::rhi::PlacedResourceRequirements> override {
         auto validation = duct::rhi::Validate(desc);
         if (validation.IsErr()) {
-            return duct::Result<duct::rhi::RhiPlacedResourceRequirements>::Err(
+            return duct::Result<duct::rhi::PlacedResourceRequirements>::Err(
                 std::move(validation).TakeError());
         }
         if (duct::rhi::HasAnyFlag(desc.usage, duct::rhi::BufferUsage::DeviceAddressable) &&
             !featureProfile_.supportsBufferDeviceAddress) {
-            return duct::Result<duct::rhi::RhiPlacedResourceRequirements>::Err(
+            return duct::Result<duct::rhi::PlacedResourceRequirements>::Err(
                 duct::ErrorCode::InvalidData,
                 "mock: DeviceAddressable usage requires bufferDeviceAddress support",
                 duct::ErrorSubsystem::Rendering);
@@ -804,9 +804,9 @@ class MockDevice final : public duct::rhi::RHIDevice {
             (std::max)(std::uint64_t{1}, featureProfile_.limits.placedBufferAlignment);
         const std::uint64_t backingAlignment =
             (std::max)(alignment, featureProfile_.limits.backingBlockAlignment);
-        return duct::Result<duct::rhi::RhiPlacedResourceRequirements>::Ok(
-            duct::rhi::RhiPlacedResourceRequirements{
-                .resourceKind = duct::rhi::RhiPlacedResourceKind::Buffer,
+        return duct::Result<duct::rhi::PlacedResourceRequirements>::Ok(
+            duct::rhi::PlacedResourceRequirements{
+                .resourceKind = duct::rhi::PlacedResourceKind::Buffer,
                 .requiredAllocationSize = desc.size,
                 .requiredAllocationAlignment = alignment,
                 .memoryCompatibilityMask = bufferMaskProvider_(desc, domain),
@@ -819,21 +819,21 @@ class MockDevice final : public duct::rhi::RHIDevice {
 
     [[nodiscard]] auto GetPlacedTextureRequirements(const duct::rhi::TextureDesc& desc,
                                                     duct::rhi::GpuMemoryDomain domain) const
-        -> duct::Result<duct::rhi::RhiPlacedResourceRequirements> override {
+        -> duct::Result<duct::rhi::PlacedResourceRequirements> override {
         auto validation = duct::rhi::Validate(desc);
         if (validation.IsErr()) {
-            return duct::Result<duct::rhi::RhiPlacedResourceRequirements>::Err(
+            return duct::Result<duct::rhi::PlacedResourceRequirements>::Err(
                 std::move(validation).TakeError());
         }
         if (desc.usage == duct::rhi::TextureUsage::None) {
-            return duct::Result<duct::rhi::RhiPlacedResourceRequirements>::Err(
+            return duct::Result<duct::rhi::PlacedResourceRequirements>::Err(
                 duct::ErrorCode::InvalidData,
                 "mock: placed texture requirements require non-empty usage",
                 duct::ErrorSubsystem::Rendering);
         }
         auto bytes = MockTextureAllocationBytes(desc);
         if (bytes.IsErr()) {
-            return duct::Result<duct::rhi::RhiPlacedResourceRequirements>::Err(
+            return duct::Result<duct::rhi::PlacedResourceRequirements>::Err(
                 std::move(bytes).TakeError());
         }
 
@@ -841,9 +841,9 @@ class MockDevice final : public duct::rhi::RHIDevice {
             (std::max)(std::uint64_t{1}, featureProfile_.limits.placedTextureAlignment);
         const std::uint64_t backingAlignment =
             (std::max)(alignment, featureProfile_.limits.backingBlockAlignment);
-        return duct::Result<duct::rhi::RhiPlacedResourceRequirements>::Ok(
-            duct::rhi::RhiPlacedResourceRequirements{
-                .resourceKind = duct::rhi::RhiPlacedResourceKind::Texture,
+        return duct::Result<duct::rhi::PlacedResourceRequirements>::Ok(
+            duct::rhi::PlacedResourceRequirements{
+                .resourceKind = duct::rhi::PlacedResourceKind::Texture,
                 .requiredAllocationSize = bytes.Unwrap(),
                 .requiredAllocationAlignment = alignment,
                 .memoryCompatibilityMask = textureMaskProvider_(desc, domain),
@@ -855,10 +855,10 @@ class MockDevice final : public duct::rhi::RHIDevice {
     }
 
     [[nodiscard]] auto MergePlacedRequirements(
-        std::span<const duct::rhi::RhiPlacedResourceRequirements> requirements) const
-        -> duct::Result<duct::rhi::RhiMergedBackingRequirement> override {
+        std::span<const duct::rhi::PlacedResourceRequirements> requirements) const
+        -> duct::Result<duct::rhi::MergedBackingRequirement> override {
         if (requirements.empty()) {
-            return duct::Result<duct::rhi::RhiMergedBackingRequirement>::Err(
+            return duct::Result<duct::rhi::MergedBackingRequirement>::Err(
                 duct::ErrorCode::InvalidData,
                 "mock MergePlacedRequirements: requirements must not be empty",
                 duct::ErrorSubsystem::Rendering);
@@ -893,8 +893,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
                                                 std::to_string(i) + "] is invalid");
             }
             if (member.resourceKind != kind) {
-                return duct::Result<duct::rhi::RhiMergedBackingRequirement>::Ok(
-                    duct::rhi::RhiMergedBackingRequirement{
+                return duct::Result<duct::rhi::MergedBackingRequirement>::Ok(
+                    duct::rhi::MergedBackingRequirement{
                         .compatible = false,
                         .rejectionReason = "mock MergePlacedRequirements: mixed resource kinds "
                                            "cannot share a backing block",
@@ -902,8 +902,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
             }
             if (member.domain != domain || member.mappingCoherency != coherency ||
                 member.budgetClass != budgetClass) {
-                return duct::Result<duct::rhi::RhiMergedBackingRequirement>::Ok(
-                    duct::rhi::RhiMergedBackingRequirement{
+                return duct::Result<duct::rhi::MergedBackingRequirement>::Ok(
+                    duct::rhi::MergedBackingRequirement{
                         .compatible = false,
                         .rejectionReason = "mock MergePlacedRequirements: domain/coherency/budget "
                                            "class mismatch",
@@ -913,8 +913,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
                 mergedMask &= member.memoryCompatibilityMask;
             } else {
                 if (member.memoryCompatibilityMask != mergedMask) {
-                    return duct::Result<duct::rhi::RhiMergedBackingRequirement>::Ok(
-                        duct::rhi::RhiMergedBackingRequirement{
+                    return duct::Result<duct::rhi::MergedBackingRequirement>::Ok(
+                        duct::rhi::MergedBackingRequirement{
                             .compatible = false,
                             .rejectionReason = "mock MergePlacedRequirements: D3D12 domain/family "
                                                "key mismatch",
@@ -928,15 +928,15 @@ class MockDevice final : public duct::rhi::RHIDevice {
         }
 
         if (isVulkan && mergedMask == 0) {
-            return duct::Result<duct::rhi::RhiMergedBackingRequirement>::Ok(
-                duct::rhi::RhiMergedBackingRequirement{
+            return duct::Result<duct::rhi::MergedBackingRequirement>::Ok(
+                duct::rhi::MergedBackingRequirement{
                     .compatible = false,
                     .rejectionReason = "mock MergePlacedRequirements: Vulkan memoryTypeBits "
                                        "intersection is empty",
                 });
         }
 
-        duct::rhi::RhiMergedBackingRequirement merged{
+        duct::rhi::MergedBackingRequirement merged{
             .compatible = true,
             .resourceKind = kind,
             .requiredAllocationSize = mergedSize,
@@ -950,30 +950,30 @@ class MockDevice final : public duct::rhi::RHIDevice {
         };
         auto mergedValidation = duct::rhi::Validate(merged);
         if (mergedValidation.IsErr()) {
-            return duct::Result<duct::rhi::RhiMergedBackingRequirement>::Err(
+            return duct::Result<duct::rhi::MergedBackingRequirement>::Err(
                 std::move(mergedValidation).TakeError());
         }
-        return duct::Result<duct::rhi::RhiMergedBackingRequirement>::Ok(merged);
+        return duct::Result<duct::rhi::MergedBackingRequirement>::Ok(merged);
     }
 
-    [[nodiscard]] auto AllocateBackingBlock(const duct::rhi::RhiBackingBlockDesc& desc)
-        -> duct::Result<duct::rhi::RhiBackingBlockHandle> override {
+    [[nodiscard]] auto AllocateBackingBlock(const duct::rhi::BackingBlockDesc& desc)
+        -> duct::Result<duct::rhi::BackingBlockHandle> override {
         ++allocateBackingBlockCount_;
         if (failNextAllocateBackingBlock_) {
             failNextAllocateBackingBlock_ = false;
-            return duct::Result<duct::rhi::RhiBackingBlockHandle>::Err(
+            return duct::Result<duct::rhi::BackingBlockHandle>::Err(
                 duct::ErrorCode::InvalidData, "mock: allocate backing block failure",
                 duct::ErrorSubsystem::Rendering);
         }
         if (failAllocateBackingBlockOnCall_ > 0 &&
             allocateBackingBlockCount_ == failAllocateBackingBlockOnCall_) {
-            return duct::Result<duct::rhi::RhiBackingBlockHandle>::Err(
+            return duct::Result<duct::rhi::BackingBlockHandle>::Err(
                 duct::ErrorCode::InvalidData, "mock: allocate backing block failure on call",
                 duct::ErrorSubsystem::Rendering);
         }
         auto validation = duct::rhi::Validate(desc);
         if (validation.IsErr()) {
-            return duct::Result<duct::rhi::RhiBackingBlockHandle>::Err(
+            return duct::Result<duct::rhi::BackingBlockHandle>::Err(
                 std::move(validation).TakeError());
         }
 
@@ -982,17 +982,17 @@ class MockDevice final : public duct::rhi::RHIDevice {
             backingBlocks_.resize(index + 1);
         }
         backingBlocks_[index] = MockBackingBlock{.desc = desc, .released = false};
-        return duct::Result<duct::rhi::RhiBackingBlockHandle>::Ok(
-            duct::rhi::RhiBackingBlockHandle(index, 1));
+        return duct::Result<duct::rhi::BackingBlockHandle>::Ok(
+            duct::rhi::BackingBlockHandle(index, 1));
     }
 
-    void ReleaseBackingBlock(duct::rhi::RhiBackingBlockHandle handle) noexcept override {
+    void ReleaseBackingBlock(duct::rhi::BackingBlockHandle handle) noexcept override {
         if (handle.IsValid() && handle.index < backingBlocks_.size()) {
             backingBlocks_[handle.index].released = true;
         }
     }
 
-    [[nodiscard]] auto CreatePlacedBuffer(const duct::rhi::RhiPlacedBufferDesc& desc)
+    [[nodiscard]] auto CreatePlacedBuffer(const duct::rhi::PlacedBufferDesc& desc)
         -> duct::Result<duct::rhi::BufferHandle> override {
         ++createPlacedBufferCount_;
         placedBufferDescs_.push_back(desc);
@@ -1027,7 +1027,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
         }
         auto requirementValidation = duct::rhi::ValidatePlacedAllocationRequirements(
             desc.requiredAllocationSize, desc.requiredAllocationAlignment, desc.memoryTypeBits,
-            requirements.Unwrap(), duct::rhi::RhiPlacedResourceKind::Buffer,
+            requirements.Unwrap(), duct::rhi::PlacedResourceKind::Buffer,
             "mock CreatePlacedBuffer");
         if (requirementValidation.IsErr()) {
             return duct::Result<duct::rhi::BufferHandle>::Err(
@@ -1044,7 +1044,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
         return duct::Result<duct::rhi::BufferHandle>::Ok(handle);
     }
 
-    [[nodiscard]] auto CreatePlacedTexture(const duct::rhi::RhiPlacedTextureDesc& desc)
+    [[nodiscard]] auto CreatePlacedTexture(const duct::rhi::PlacedTextureDesc& desc)
         -> duct::Result<duct::rhi::TextureHandle> override {
         ++createPlacedTextureCount_;
         placedTextureDescs_.push_back(desc);
@@ -1079,7 +1079,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
         }
         auto requirementValidation = duct::rhi::ValidatePlacedAllocationRequirements(
             desc.requiredAllocationSize, desc.requiredAllocationAlignment, desc.memoryTypeBits,
-            requirements.Unwrap(), duct::rhi::RhiPlacedResourceKind::Texture,
+            requirements.Unwrap(), duct::rhi::PlacedResourceKind::Texture,
             "mock CreatePlacedTexture");
         if (requirementValidation.IsErr()) {
             return duct::Result<duct::rhi::TextureHandle>::Err(
@@ -1742,7 +1742,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
     }
 
     [[nodiscard]] auto SubmitAndPresent(duct::rhi::PresentationBatch&& batch,
-                                        duct::rhi::RHICommandList&)
+                                        duct::rhi::CommandList&)
         -> duct::Result<duct::rhi::SubmitPresentationBatchOutcome> override {
         ++submitAndPresentCount_;
         auto consumed = ConsumePresentationBatchToken(std::move(batch), activeBatchSerial_);
@@ -1761,7 +1761,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
         }
         if (submitAndPresentBehavior_ == MockSubmitAndPresentBehavior::Untrackable) {
             return duct::Result<duct::rhi::SubmitPresentationBatchOutcome>::Ok(
-                duct::rhi::RhiUntrackableSubmission(
+                duct::rhi::UntrackableSubmission(
                     duct::Error(duct::ErrorCode::DeviceLost, "mock submission became untrackable",
                                 duct::ErrorSubsystem::Rendering)));
         }
@@ -1851,7 +1851,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
     }
 
     [[nodiscard]] auto
-    ServicePresentationTargetRetirements(duct::rhi::PresentationRetirementServiceMode)
+    ServicePresentationRetirements(duct::rhi::PresentationRetirementServiceMode)
         -> duct::Result<duct::rhi::PresentationRetirementServiceResult> override {
         const auto count = static_cast<std::uint32_t>(pendingRetirementTickets_.size());
         retiredRetirementTickets_.insert(retiredRetirementTickets_.end(),
@@ -2130,18 +2130,18 @@ class MockDevice final : public duct::rhi::RHIDevice {
     [[nodiscard]] auto GetCreatePlacedTextureCount() const -> std::size_t {
         return createPlacedTextureCount_;
     }
-    [[nodiscard]] auto GetLastPlacedBufferDesc() const -> const duct::rhi::RhiPlacedBufferDesc& {
+    [[nodiscard]] auto GetLastPlacedBufferDesc() const -> const duct::rhi::PlacedBufferDesc& {
         return lastPlacedBufferDesc_;
     }
-    [[nodiscard]] auto GetLastPlacedTextureDesc() const -> const duct::rhi::RhiPlacedTextureDesc& {
+    [[nodiscard]] auto GetLastPlacedTextureDesc() const -> const duct::rhi::PlacedTextureDesc& {
         return lastPlacedTextureDesc_;
     }
     [[nodiscard]] auto GetPlacedBufferDescs() const
-        -> const std::vector<duct::rhi::RhiPlacedBufferDesc>& {
+        -> const std::vector<duct::rhi::PlacedBufferDesc>& {
         return placedBufferDescs_;
     }
     [[nodiscard]] auto GetPlacedTextureDescs() const
-        -> const std::vector<duct::rhi::RhiPlacedTextureDesc>& {
+        -> const std::vector<duct::rhi::PlacedTextureDesc>& {
         return placedTextureDescs_;
     }
 
@@ -2252,10 +2252,10 @@ class MockDevice final : public duct::rhi::RHIDevice {
     std::size_t allocateBackingBlockCount_ = 0;
     std::size_t createPlacedBufferCount_ = 0;
     std::size_t createPlacedTextureCount_ = 0;
-    duct::rhi::RhiPlacedBufferDesc lastPlacedBufferDesc_{};
-    duct::rhi::RhiPlacedTextureDesc lastPlacedTextureDesc_{};
-    std::vector<duct::rhi::RhiPlacedBufferDesc> placedBufferDescs_{};
-    std::vector<duct::rhi::RhiPlacedTextureDesc> placedTextureDescs_{};
+    duct::rhi::PlacedBufferDesc lastPlacedBufferDesc_{};
+    duct::rhi::PlacedTextureDesc lastPlacedTextureDesc_{};
+    std::vector<duct::rhi::PlacedBufferDesc> placedBufferDescs_{};
+    std::vector<duct::rhi::PlacedTextureDesc> placedTextureDescs_{};
 
     // Per-resource memoryCompatibilityMask providers. Default returns 0x1 (historical mock
     // behavior). Tests override to return distinct per-resource masks.
@@ -2273,7 +2273,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
     std::vector<duct::rhi::Format> supportedDepthFormats_ = {duct::rhi::Format::D32_SFloat,
                                                              duct::rhi::Format::D16_UNorm};
     duct::rhi::DeviceLostObserverRegistry deviceLostObservers_{};
-    duct::rhi::RHIFeatureProfile featureProfile_{
+    duct::rhi::FeatureProfile featureProfile_{
         .backend = duct::rhi::Backend::Vulkan,
         .maxPushConstantBytes = 128,
         .maxBindGroups = 4,

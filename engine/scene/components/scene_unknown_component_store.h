@@ -19,10 +19,10 @@ struct UnknownComponentRecord {
 
 /// World singleton holding unknown-component records keyed by SceneEntityId.
 /// Rides inside the ECS World so World move-assign (scene switching) carries
-/// it automatically. Only SceneWorld and SceneSerializer touch it; public
+/// it automatically. Only SceneWorld and Serializer touch it; public
 /// queries go through SceneWorld::HasUnknownComponents /
 /// SceneWorld::GetUnknownComponents.
-struct SceneUnknownComponentStore {
+struct UnknownComponentStore {
     std::unordered_map<duct::core::SceneEntityId, std::vector<UnknownComponentRecord>,
                        duct::core::SceneEntityIdHash>
         byEntity{};

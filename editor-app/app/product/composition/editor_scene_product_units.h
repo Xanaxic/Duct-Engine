@@ -43,7 +43,7 @@ struct SceneProductUnitsDesc {
     dgui::InputState input{};
     float toolRailScrollOffset = 0.0F;
     float frameDeltaSeconds = 0.0F;
-    ui_runtime::UiLayoutScale uiScale;
+    ui_runtime::LayoutScale uiScale;
     bool interactionEnabled = true;
 };
 

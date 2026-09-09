@@ -2,6 +2,6 @@
 
 namespace duct::rendering_lab {
 namespace {
-static_assert(MakePbrMaterialSpheresDesc().screen == RenderingLabScreen::PbrMaterialSpheres);
+static_assert(MakePbrMaterialSpheresDesc().screen == Screen::PbrMaterialSpheres);
 } // namespace
 } // namespace duct::rendering_lab

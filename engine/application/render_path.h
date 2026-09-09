@@ -19,7 +19,7 @@ struct Physicalization;
 
 namespace duct::app {
 
-struct RenderFrameResourceContext {
+struct FrameResourceContext {
     std::uint32_t frameSlot = 0;
     std::uint32_t framesInFlight = 0;
     std::uint64_t frameSerial = 0;
@@ -29,8 +29,8 @@ struct RenderPathFrameContext {
     EngineContext& engine;
     frame_graph::FrameGraph& frameGraph;
     // Injected by the game loop from the active RHI frame so app/editor passes
-    // never query RHIDevice::GetFrameResourceContext().
-    std::optional<RenderFrameResourceContext> renderFrameResource;
+    // never query Device::GetFrameResourceContext().
+    std::optional<FrameResourceContext> renderFrameResource;
     std::span<const rhi::AcquiredPresentationTarget> acquiredPresentationTargets{};
     std::span<const rhi::UnavailablePresentationTarget> unavailablePresentationTargets{};
     std::span<const rhi::FailedPresentationTargetAcquire> failedPresentationTargets{};
@@ -130,23 +130,23 @@ class IFrameLifecyclePath {
   public:
     virtual ~IFrameLifecyclePath() = default;
 
-    [[nodiscard]] virtual auto BeginRenderFrame(EngineContext& engine) -> Result<void> = 0;
-    [[nodiscard]] virtual auto BindFrameResourceContext(RenderFrameResourceContext context)
+    [[nodiscard]] virtual auto BeginFrame(EngineContext& engine) -> Result<void> = 0;
+    [[nodiscard]] virtual auto BindFrameResourceContext(FrameResourceContext context)
         -> Result<void> = 0;
     [[nodiscard]] virtual auto AcquireFrameOutputs(EngineContext& engine) -> Result<void> = 0;
     [[nodiscard]] virtual auto BeginFrameGraphBuild(EngineContext& engine) -> Result<void> = 0;
-    [[nodiscard]] virtual auto AbortRenderFrame(render::RenderFrameAbortReason reason)
+    [[nodiscard]] virtual auto AbortFrame(render::FrameAbortReason reason)
         -> Result<void> = 0;
     [[nodiscard]] virtual auto
-    AbortPreparedFrame(render::RenderFrameAbortReason reason)
+    AbortPreparedFrame(render::FrameAbortReason reason)
         -> Result<void> = 0;
     [[nodiscard]] virtual auto NotifySubmittedFrameDeviceLost(std::string_view message)
         -> Result<void> = 0;
-    [[nodiscard]] virtual auto PrepareRenderFrameSubmission() -> Result<void> = 0;
-    [[nodiscard]] virtual auto ConfirmRenderFrameGpuSubmission() -> Result<void> = 0;
-    [[nodiscard]] virtual auto PresentRenderFrame() -> Result<void> = 0;
-    [[nodiscard]] virtual auto RetireRenderFrame() -> Result<void> = 0;
-    [[nodiscard]] virtual auto CurrentRenderFrameSlot() const -> Result<std::uint32_t> = 0;
+    [[nodiscard]] virtual auto PrepareFrameSubmission() -> Result<void> = 0;
+    [[nodiscard]] virtual auto ConfirmFrameGpuSubmission() -> Result<void> = 0;
+    [[nodiscard]] virtual auto PresentFrame() -> Result<void> = 0;
+    [[nodiscard]] virtual auto RetireFrame() -> Result<void> = 0;
+    [[nodiscard]] virtual auto CurrentFrameSlot() const -> Result<std::uint32_t> = 0;
 };
 
 // Neutral physicalization hook. RenderPathRuntimeContract closes this capability at render-path
@@ -164,20 +164,20 @@ class IFramePhysicalizationPath {
     // FrameGraph::Compile() and before FrameGraph::Execute(). The returned physicalization is
     // passed to Execute by the driver.
     [[nodiscard]] virtual auto PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
-                                                     RenderFrameResourceContext frameResource,
+                                                     FrameResourceContext frameResource,
                                                      rhi::GpuRetirementToken rollbackToken)
         -> Result<frame_graph::Physicalization> = 0;
 
     // Bind the physicalized frame's transient ledger records to the submitted GPU progress token.
-    // The slot's cached resources become reusable only after RenderFrameLifecycle observes GPU
+    // The slot's cached resources become reusable only after FrameLifecycle observes GPU
     // retirement for the frame serial.
-    [[nodiscard]] virtual auto SubmitPhysicalizedFrame(RenderFrameResourceContext frameResource,
+    [[nodiscard]] virtual auto SubmitPhysicalizedFrame(FrameResourceContext frameResource,
                                                        rhi::GpuRetirementToken token)
         -> Result<void> = 0;
 
     // Roll back a physicalized frame that was never submitted (Execute failed or the frame was
     // aborted). Newly created resources are destroyed; reused pool slots are left intact.
-    [[nodiscard]] virtual auto AbortPhysicalizedFrame(RenderFrameResourceContext frameResource,
+    [[nodiscard]] virtual auto AbortPhysicalizedFrame(FrameResourceContext frameResource,
                                                       rhi::GpuRetirementToken token)
         -> Result<void> = 0;
 };

@@ -135,14 +135,14 @@ TEST(AssetDatabase, IdentityIndexScansTheProjectOncePerBuild) {
         childIds.push_back(childId);
     }
 
-    auto built = duct::asset_database::ProjectAssetIdentityIndex::Build(tempDir->Path());
+    auto built = duct::asset_database::IdentityIndex::Build(tempDir->Path());
     ASSERT_TRUE(built.IsOk()) << built.GetError().Message();
     auto index = std::move(built).Unwrap();
     const auto visits = index.VisitedEntryCount();
     EXPECT_GT(visits, 0U);
     EXPECT_LE(visits, static_cast<std::size_t>(kSources) * 3 + 8);
 
-    std::vector<duct::asset_database::ProjectAssetIdentityClaim> claims;
+    std::vector<duct::asset_database::IdentityClaim> claims;
     claims.reserve(static_cast<std::size_t>(kSources) * 2);
     for (int n = 0; n < kSources; ++n) {
         ASSERT_TRUE(index.Validate(sources[static_cast<std::size_t>(n)],
@@ -158,7 +158,7 @@ TEST(AssetDatabase, IdentityIndexScansTheProjectOncePerBuild) {
     EXPECT_EQ(index.VisitedEntryCount(), visits);
 
     auto batch =
-        duct::asset_database::ValidateProjectAssetIdentities(tempDir->Path(), claims);
+        duct::asset_database::ValidateIdentities(tempDir->Path(), claims);
     ASSERT_TRUE(batch.IsOk()) << batch.GetError().Message();
 }
 
@@ -173,7 +173,7 @@ TEST(AssetDatabase, IdentityIndexRejectsADuplicateOwner) {
     ASSERT_TRUE(duct::asset_database::WriteSourceMeta(first, {.assetId = shared}).IsOk());
     ASSERT_TRUE(duct::asset_database::WriteSourceMeta(second, {.assetId = shared}).IsOk());
 
-    auto built = duct::asset_database::ProjectAssetIdentityIndex::Build(tempDir->Path());
+    auto built = duct::asset_database::IdentityIndex::Build(tempDir->Path());
     ASSERT_TRUE(built.IsOk()) << built.GetError().Message();
     auto index = std::move(built).Unwrap();
     const auto firstResult = index.Validate(first, shared);
@@ -227,7 +227,7 @@ TEST(AssetDatabase, FailedIdentityValidationDoesNotCreateSourceMetadata) {
     const auto source = tempDir->Subpath("source.glb");
     WriteTextFile(source, "source");
     WriteTextFile(tempDir->Subpath("other.glb.ductmeta"), "corrupt metadata");
-    auto created = duct::asset_database::CreateAssetDatabase(tempDir->Path());
+    auto created = duct::asset_database::CreateDatabase(tempDir->Path());
     ASSERT_TRUE(created.IsOk());
     auto database = std::move(created).Unwrap();
     auto assigned = database.PrepareAsset(source, duct::resource::ManifestAssetKind::Mesh, 0,
@@ -245,7 +245,7 @@ TEST(AssetDatabase, FailedIdentityValidationDoesNotExtendSourceMetadata) {
     duct::asset_database::SourceMeta meta{.assetId = duct::core::GenerateAssetIdV4()};
     ASSERT_TRUE(duct::asset_database::WriteSourceMeta(source, meta).IsOk());
     WriteTextFile(tempDir->Subpath("other.glb.ductmeta"), "corrupt metadata");
-    auto created = duct::asset_database::CreateAssetDatabase(tempDir->Path());
+    auto created = duct::asset_database::CreateDatabase(tempDir->Path());
     ASSERT_TRUE(created.IsOk());
     auto database = std::move(created).Unwrap();
     auto assigned = database.PrepareAsset(source, duct::resource::ManifestAssetKind::Material, 0,
@@ -260,7 +260,7 @@ TEST(AssetDatabase, FailedIdentityValidationDoesNotExtendSourceMetadata) {
 
 TEST(AssetDatabase, ProjectDatabasePathIsCanonical) {
     const auto projectRoot = std::filesystem::path("ProjectRoot");
-    EXPECT_EQ(duct::asset_database::AssetDatabasePathForProject(projectRoot),
+    EXPECT_EQ(duct::asset_database::PathForProject(projectRoot),
               projectRoot / ".duct" / "assets.json");
 }
 
@@ -271,7 +271,7 @@ TEST(AssetDatabase, LoadOrCreateUsesProjectRoot) {
     const auto outputPath = tempDir->Subpath("source.ductmesh");
     WriteTextFile(sourcePath, "source");
 
-    auto databaseResult = duct::asset_database::LoadOrCreateProjectAssetDatabase(tempDir->Path());
+    auto databaseResult = duct::asset_database::LoadOrCreateDatabase(tempDir->Path());
     ASSERT_TRUE(databaseResult.IsOk()) << databaseResult.GetError().Message();
     EXPECT_TRUE(std::filesystem::is_directory(tempDir->Subpath(".duct")));
 
@@ -286,7 +286,7 @@ TEST(AssetDatabase, LoadOrCreateRejectsMissingProjectRoot) {
     ASSERT_TRUE(tempDir.has_value());
     const auto missingRoot = tempDir->Subpath("MissingProject");
 
-    auto databaseResult = duct::asset_database::LoadOrCreateProjectAssetDatabase(missingRoot);
+    auto databaseResult = duct::asset_database::LoadOrCreateDatabase(missingRoot);
     ASSERT_TRUE(databaseResult.IsErr());
     EXPECT_EQ(databaseResult.GetError().Code(), duct::ErrorCode::InvalidPath);
     EXPECT_FALSE(std::filesystem::exists(missingRoot));
@@ -298,7 +298,7 @@ TEST(AssetDatabase, RepeatedPreparationKeepsSourceIdentity) {
     auto sourcePath = tempDir->Subpath("source.glb");
     WriteTextFile(sourcePath, "source");
 
-    auto databaseResult = duct::asset_database::CreateAssetDatabase(tempDir->Path());
+    auto databaseResult = duct::asset_database::CreateDatabase(tempDir->Path());
     ASSERT_TRUE(databaseResult.IsOk());
     auto database = std::move(databaseResult).Unwrap();
 
@@ -325,7 +325,7 @@ TEST(AssetDatabase, DifferentOutputPathKeepsAssetId) {
     auto sourcePath = tempDir->Subpath("source.glb");
     WriteTextFile(sourcePath, "source");
 
-    auto databaseResult = duct::asset_database::CreateAssetDatabase(tempDir->Path());
+    auto databaseResult = duct::asset_database::CreateDatabase(tempDir->Path());
     ASSERT_TRUE(databaseResult.IsOk());
     auto database = std::move(databaseResult).Unwrap();
 
@@ -351,7 +351,7 @@ TEST(AssetDatabase, DifferentKindOrSlotGetsSubassetIds) {
     auto sourcePath = tempDir->Subpath("source.glb");
     WriteTextFile(sourcePath, "source");
 
-    auto databaseResult = duct::asset_database::CreateAssetDatabase(tempDir->Path());
+    auto databaseResult = duct::asset_database::CreateDatabase(tempDir->Path());
     ASSERT_TRUE(databaseResult.IsOk());
     auto database = std::move(databaseResult).Unwrap();
     auto meshResult = database.PrepareAsset(sourcePath, duct::resource::ManifestAssetKind::Mesh, 0,
@@ -388,7 +388,7 @@ TEST(AssetDatabase, TextureRolesUseStableSemanticSubassetKeys) {
     auto sourcePath = tempDir->Subpath("source.glb");
     WriteTextFile(sourcePath, "source");
 
-    auto databaseResult = duct::asset_database::CreateAssetDatabase(tempDir->Path());
+    auto databaseResult = duct::asset_database::CreateDatabase(tempDir->Path());
     ASSERT_TRUE(databaseResult.IsOk());
     auto database = std::move(databaseResult).Unwrap();
 
@@ -399,7 +399,7 @@ TEST(AssetDatabase, TextureRolesUseStableSemanticSubassetKeys) {
         const char* outputName = "";
     };
     const std::array roles{
-        RoleCase{duct::resource::ManifestAssetKind::AlbedoTexture, "albedo_texture", "albedo:0",
+        RoleCase{duct::resource::ManifestAssetKind::BaseColorTexture, "albedo_texture", "albedo:0",
                  "model_0_albedo.ducttex"},
         RoleCase{duct::resource::ManifestAssetKind::NormalTexture, "normal_texture", "normal:0",
                  "model_0_normal.ducttex"},
@@ -429,7 +429,7 @@ TEST(AssetDatabase, TextureRolesUseStableSemanticSubassetKeys) {
         EXPECT_TRUE(meta.subassets.contains(role.expectedSubassetKey));
     }
 
-    auto writeResult = duct::asset_database::WriteAssetDatabaseToJson(database);
+    auto writeResult = duct::asset_database::WriteDatabaseToJson(database);
     ASSERT_TRUE(writeResult.IsOk());
     auto bytes = std::move(writeResult).Unwrap();
     const std::string jsonText(reinterpret_cast<const char*>(bytes.data()), bytes.size());
@@ -440,7 +440,7 @@ TEST(AssetDatabase, TextureRolesUseStableSemanticSubassetKeys) {
                                   "\"") != std::string::npos);
     }
 
-    auto parseResult = duct::asset_database::ParseAssetDatabaseFromJson(bytes);
+    auto parseResult = duct::asset_database::ParseDatabaseFromJson(bytes);
     ASSERT_TRUE(parseResult.IsOk());
     auto parsed = std::move(parseResult).Unwrap();
     EXPECT_TRUE(parsed.GetEntries().size() == roles.size());
@@ -463,7 +463,7 @@ TEST(AssetDatabase, DbRebuildKeepsSidecarAssetId) {
     auto sourcePath = tempDir->Subpath("source.glb");
     WriteTextFile(sourcePath, "source");
 
-    auto firstDatabaseResult = duct::asset_database::CreateAssetDatabase(tempDir->Path());
+    auto firstDatabaseResult = duct::asset_database::CreateDatabase(tempDir->Path());
     ASSERT_TRUE(firstDatabaseResult.IsOk());
     auto firstDatabase = std::move(firstDatabaseResult).Unwrap();
     auto firstIdResult =
@@ -473,7 +473,7 @@ TEST(AssetDatabase, DbRebuildKeepsSidecarAssetId) {
     const auto firstId = std::move(firstIdResult).Unwrap();
 
     PublishMetadata(firstDatabase);
-    auto rebuiltDatabaseResult = duct::asset_database::CreateAssetDatabase(tempDir->Path());
+    auto rebuiltDatabaseResult = duct::asset_database::CreateDatabase(tempDir->Path());
     ASSERT_TRUE(rebuiltDatabaseResult.IsOk());
     auto rebuiltDatabase = std::move(rebuiltDatabaseResult).Unwrap();
     auto rebuiltIdResult =
@@ -490,7 +490,7 @@ TEST(AssetDatabase, MoveSourceAndMetaUpdatesLocatorForExistingDb) {
     auto newSourcePath = tempDir->Subpath("new/source_renamed.glb");
     WriteTextFile(oldSourcePath, "source");
 
-    auto databaseResult = duct::asset_database::CreateAssetDatabase(tempDir->Path());
+    auto databaseResult = duct::asset_database::CreateDatabase(tempDir->Path());
     ASSERT_TRUE(databaseResult.IsOk());
     auto database = std::move(databaseResult).Unwrap();
 
@@ -526,7 +526,7 @@ TEST(AssetDatabase, JsonRoundtripPreservesV3Index) {
     auto sourcePath = tempDir->Subpath("source.glb");
     WriteTextFile(sourcePath, "source");
 
-    auto databaseResult = duct::asset_database::CreateAssetDatabase(tempDir->Path());
+    auto databaseResult = duct::asset_database::CreateDatabase(tempDir->Path());
     ASSERT_TRUE(databaseResult.IsOk());
     auto database = std::move(databaseResult).Unwrap();
     auto idResult = database.PrepareAsset(sourcePath, duct::resource::ManifestAssetKind::Mesh, 0,
@@ -536,7 +536,7 @@ TEST(AssetDatabase, JsonRoundtripPreservesV3Index) {
     const auto artifactId =
         RecordMeshArtifact(database, assetId, tempDir->Subpath("mesh.ductmesh"));
 
-    auto writeResult = duct::asset_database::WriteAssetDatabaseToJson(database);
+    auto writeResult = duct::asset_database::WriteDatabaseToJson(database);
     ASSERT_TRUE(writeResult.IsOk());
     auto bytes = std::move(writeResult).Unwrap();
 
@@ -553,7 +553,7 @@ TEST(AssetDatabase, JsonRoundtripPreservesV3Index) {
     EXPECT_TRUE(jsonText.find("\"platform\": \"pc\"") != std::string::npos);
     EXPECT_TRUE(jsonText.find("\"format\": \"ductmesh.v2\"") != std::string::npos);
 
-    auto parseResult = duct::asset_database::ParseAssetDatabaseFromJson(bytes);
+    auto parseResult = duct::asset_database::ParseDatabaseFromJson(bytes);
     ASSERT_TRUE(parseResult.IsOk());
     auto parsed = std::move(parseResult).Unwrap();
     EXPECT_TRUE(parsed.GetEntries().size() == 1);
@@ -568,7 +568,7 @@ TEST(AssetDatabase, RecordArtifactSensitivityKeepsAssetIdStable) {
     auto sourcePath = tempDir->Subpath("source.glb");
     WriteTextFile(sourcePath, "source");
 
-    auto databaseResult = duct::asset_database::CreateAssetDatabase(tempDir->Path());
+    auto databaseResult = duct::asset_database::CreateDatabase(tempDir->Path());
     ASSERT_TRUE(databaseResult.IsOk());
     auto database = std::move(databaseResult).Unwrap();
 
@@ -592,7 +592,7 @@ TEST(AssetDatabase, V1AssetDatabaseRejected) {
     auto bytes = MakeBytes(
         R"({"schemaVersion":1,"assets":[)"
         R"({"assetId":"550e8400-e29b-41d4-a716-446655440000","sourcePath":"assets/a.glb","kind":"mesh","slot":0,"typeName":"duct.resource.MeshResource","latestOutputPath":"generated/a.ductmesh"}]})");
-    auto result = duct::asset_database::ParseAssetDatabaseFromJson(bytes);
+    auto result = duct::asset_database::ParseDatabaseFromJson(bytes);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
@@ -601,7 +601,7 @@ TEST(AssetDatabase, LegacySchema2AssetDatabaseRejected) {
     auto bytes = MakeBytes(
         R"({"schemaVersion":2,"assets":[)"
         R"({"assetId":"550e8400-e29b-41d4-a716-446655440000","sourcePath":"assets/a.glb","kind":"mesh","slot":0,"subassetKey":"","typeName":"duct.resource.MeshResource","latestOutputPath":"generated/a.ductmesh"}]})");
-    auto result = duct::asset_database::ParseAssetDatabaseFromJson(bytes);
+    auto result = duct::asset_database::ParseDatabaseFromJson(bytes);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
@@ -626,7 +626,7 @@ TEST(AssetDatabase, DuplicateSourceSubassetRejected) {
         MeshTypeName() + R"(","latestOutputPath":"generated/b.ductmesh","artifactId":")" +
         secondArtifactId + R"(","sourceContentHash":")" + sourceHashText +
         R"(","importerProfile":"gltf-default-v1","platform":"pc","format":"ductmesh.v2"}]})");
-    auto result = duct::asset_database::ParseAssetDatabaseFromJson(bytes);
+    auto result = duct::asset_database::ParseDatabaseFromJson(bytes);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
@@ -646,7 +646,7 @@ TEST(AssetDatabase, ArtifactIdMismatchRejected) {
         badArtifactId + R"(","sourceContentHash":")" + duct::core::FormatSha256Hex(sourceHash) +
         R"(","importerProfile":"gltf-default-v1","platform":"pc","format":"ductmesh.v2"}]})");
 
-    auto result = duct::asset_database::ParseAssetDatabaseFromJson(bytes);
+    auto result = duct::asset_database::ParseDatabaseFromJson(bytes);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
     EXPECT_TRUE(std::string(result.GetError().Message()).find("artifactId") != std::string::npos);

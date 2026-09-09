@@ -233,7 +233,7 @@ auto ReadBinaryFileBytes(const std::filesystem::path& path)
     return duct::Result<std::vector<std::byte>>::Ok(std::move(buffer));
 }
 
-auto LoadSceneShader(duct::rhi::RHIDevice& device, const char* filename,
+auto LoadSceneShader(duct::rhi::Device& device, const char* filename,
                      duct::rhi::ShaderStage stage, const char* debugName)
     -> duct::Result<duct::rhi::ShaderHandle> {
     const std::filesystem::path shaderDir{DUCT_SHADER_DIR};
@@ -291,35 +291,35 @@ auto ReadEnvInt(const char* name, int defaultValue, int minValue, int maxValue) 
 constexpr duct::render::OwnerThreadToken kForwardGoldenRenderOwner{1};
 
 struct ForwardGoldenRuntimeFrame {
-    duct::render::RenderFrameLifecycle* lifecycle = nullptr;
+    duct::render::FrameLifecycle* lifecycle = nullptr;
     duct::render::FrameToken token;
-    duct::render::RenderFrameSerial serial;
-    duct::render::RenderFrameSnapshot snapshot;
+    duct::render::FrameSerial serial;
+    duct::render::FrameSnapshot snapshot;
     duct::render::FrameContext frameContext;
 };
 
 constexpr std::uint32_t kRealModelCaptureWidth = 160;
 constexpr std::uint32_t kRealModelCaptureHeight = 160;
 
-[[nodiscard]] auto MakeForwardGoldenOutputSet() -> duct::render::RenderOutputSetDesc {
-    duct::render::RenderOutputSetDesc outputSet;
-    outputSet.outputs.push_back(duct::render::RenderOutputDesc{
-        .outputId = duct::render::RenderOutputId{"forward_golden.viewport"},
-        .surfaceId = duct::render::RenderSurfaceId{"forward_golden.surface"},
-        .kind = duct::render::RenderOutputKind::ViewportTexture,
+[[nodiscard]] auto MakeForwardGoldenOutputSet() -> duct::render::OutputSetDesc {
+    duct::render::OutputSetDesc outputSet;
+    outputSet.outputs.push_back(duct::render::OutputDesc{
+        .outputId = duct::render::OutputId{"forward_golden.viewport"},
+        .surfaceId = duct::render::SurfaceId{"forward_golden.surface"},
+        .kind = duct::render::OutputKind::ViewportTexture,
         .format = duct::rhi::Format::B8G8R8A8_UNorm,
-        .extent = duct::render::RenderExtent2D{.width = kRealModelCaptureWidth,
+        .extent = duct::render::Extent2D{.width = kRealModelCaptureWidth,
                                               .height = kRealModelCaptureHeight},
-        .extentPolicy = duct::render::RenderViewportExtentPolicy::SameFrameLayoutResolved,
+        .extentPolicy = duct::render::ViewportExtentPolicy::SameFrameLayoutResolved,
     });
     return outputSet;
 }
 
-[[nodiscard]] auto BeginForwardGoldenRuntimeFrame(duct::render::RenderFrameLifecycle& lifecycle)
+[[nodiscard]] auto BeginForwardGoldenRuntimeFrame(duct::render::FrameLifecycle& lifecycle)
     -> duct::Result<ForwardGoldenRuntimeFrame> {
     auto outputSet = MakeForwardGoldenOutputSet();
-    auto tokenResult = lifecycle.BeginFrame(duct::render::RenderFrameBeginDesc{
-        .kind = duct::render::RenderFrameKind::Scene,
+    auto tokenResult = lifecycle.BeginFrame(duct::render::FrameBeginDesc{
+        .kind = duct::render::FrameKind::Scene,
         .ownerToken = kForwardGoldenRenderOwner,
         .outputSet = outputSet,
     });
@@ -331,8 +331,8 @@ constexpr std::uint32_t kRealModelCaptureHeight = 160;
     if (serialResult.IsErr()) {
         return duct::Result<ForwardGoldenRuntimeFrame>::Err(std::move(serialResult).TakeError());
     }
-    auto snapshotResult = duct::render::CreateRenderFrameSnapshot(
-        duct::render::RenderFrameKind::Scene, serialResult.Unwrap(), outputSet, 0.0, 0.0);
+    auto snapshotResult = duct::render::CreateFrameSnapshot(
+        duct::render::FrameKind::Scene, serialResult.Unwrap(), outputSet, 0.0, 0.0);
     if (snapshotResult.IsErr()) {
         return duct::Result<ForwardGoldenRuntimeFrame>::Err(std::move(snapshotResult).TakeError());
     }
@@ -369,7 +369,7 @@ constexpr std::uint32_t kRealModelCaptureHeight = 160;
 }
 
 [[nodiscard]] auto
-ConfirmForwardGoldenRuntimeFrame(duct::render_runtime::RenderRuntimeInstance& runtime,
+ConfirmForwardGoldenRuntimeFrame(duct::render_runtime::Instance& runtime,
                                  ForwardGoldenRuntimeFrame& frame) -> duct::Result<void> {
     auto confirm = frame.lifecycle->ConfirmGpuSubmission(frame.serial);
     if (confirm.IsErr()) {
@@ -579,7 +579,7 @@ static_assert(alignof(RealModelMaterialUniforms) == 16);
 
 struct RealModelMaterialOverride {
     RealModelMaterialOverride() = default;
-    explicit RealModelMaterialOverride(duct::rhi::RHIDevice& rhiDevice) : device(&rhiDevice) {}
+    explicit RealModelMaterialOverride(duct::rhi::Device& rhiDevice) : device(&rhiDevice) {}
     ~RealModelMaterialOverride() { Destroy(); }
 
     RealModelMaterialOverride(const RealModelMaterialOverride&) = delete;
@@ -612,7 +612,7 @@ struct RealModelMaterialOverride {
 
     [[nodiscard]] auto IsValid() const noexcept -> bool { return bindGroup.IsValid(); }
 
-    duct::rhi::RHIDevice* device = nullptr;
+    duct::rhi::Device* device = nullptr;
     duct::rhi::BufferHandle materialUBO{};
     duct::rhi::BindGroupHandle bindGroup{};
 
@@ -628,7 +628,7 @@ struct RealModelMaterialOverride {
 };
 
 struct ScenePresentationRenderResources {
-    explicit ScenePresentationRenderResources(duct::rhi::RHIDevice& rhiDevice)
+    explicit ScenePresentationRenderResources(duct::rhi::Device& rhiDevice)
         : device(&rhiDevice) {}
 
     ~ScenePresentationRenderResources() { Destroy(); }
@@ -719,7 +719,7 @@ struct ScenePresentationRenderResources {
         device = nullptr;
     }
 
-    duct::rhi::RHIDevice* device = nullptr;
+    duct::rhi::Device* device = nullptr;
     duct::rhi::ShaderHandle vertShader;
     duct::rhi::ShaderHandle fragShader;
     duct::rhi::ShaderHandle skyboxVertShader;
@@ -1053,7 +1053,7 @@ auto PrefixError(std::string_view step, duct::Result<T>&& result) -> duct::Resul
 }
 
 [[nodiscard, maybe_unused]] auto CreateRealModelMaterialOverride(
-    duct::rhi::RHIDevice& device, duct::gpu_runtime::GpuRuntime& gpuRuntime,
+    duct::rhi::Device& device, duct::gpu_runtime::GpuRuntime& gpuRuntime,
     duct::rhi::BindGroupLayoutHandle materialBindGroupLayout,
     const duct::resource::MaterialResource& material,
     const duct::render_residency::TextureResidencyRecord& albedoTexture,
@@ -1064,7 +1064,7 @@ auto PrefixError(std::string_view step, duct::Result<T>&& result) -> duct::Resul
     RealModelMaterialOverride materialOverride(device);
 
     RealModelMaterialUniforms uniforms{
-        .baseColorFactor = material.GetAlbedoFactor(),
+        .baseColorFactor = material.GetBaseColorFactor(),
         .emissiveAndNormalScale = {material.GetEmissiveFactor().x, material.GetEmissiveFactor().y,
                                    material.GetEmissiveFactor().z, material.GetNormalScale()},
         .metallicRoughnessPadding = {material.GetMetallicFactor(), roughnessFactor, 0.0f, 0.0f},
@@ -1278,7 +1278,7 @@ auto ValidateRealModelEnvironmentData(const duct::scene_renderer::RenderEnvironm
 }
 
 [[maybe_unused]] auto
-CreateRealModelRenderResources(duct::rhi::RHIDevice& device,
+CreateRealModelRenderResources(duct::rhi::Device& device,
                                duct::rhi::PresentationTargetHandle primaryTarget,
                                ScenePresentationRenderResources& resources) -> duct::Result<void> {
     auto targetInfoResult = device.GetPresentationTargetInfo(primaryTarget);
@@ -1501,7 +1501,7 @@ CreateRealModelRenderResources(duct::rhi::RHIDevice& device,
     return duct::Result<void>::Ok();
 }
 
-auto SyncRealModelPresentationResources(duct::rhi::RHIDevice& device,
+auto SyncRealModelPresentationResources(duct::rhi::Device& device,
                                         const duct::rhi::PresentationTargetInfo& targetInfo,
                                         ScenePresentationRenderResources& resources)
     -> duct::Result<void> {
@@ -1545,7 +1545,7 @@ auto SyncRealModelPresentationResources(duct::rhi::RHIDevice& device,
     return duct::Result<void>::Ok();
 }
 
-void DestroyRealModelCaptureResources(duct::rhi::RHIDevice& device,
+void DestroyRealModelCaptureResources(duct::rhi::Device& device,
                                       ScenePresentationRenderResources& resources) noexcept {
     if (resources.captureReadbackBuffer.IsValid()) {
         device.DestroyBuffer(resources.captureReadbackBuffer);
@@ -1561,7 +1561,7 @@ void DestroyRealModelCaptureResources(duct::rhi::RHIDevice& device,
     }
 }
 
-auto CreateRealModelCaptureResources(duct::rhi::RHIDevice& device,
+auto CreateRealModelCaptureResources(duct::rhi::Device& device,
                                      ScenePresentationRenderResources& resources)
     -> duct::Result<void> {
     if (resources.captureColorTexture.IsValid() && resources.captureDepthTexture.IsValid() &&
@@ -1644,7 +1644,7 @@ MakeRealModelPresentationTarget(const ScenePresentationRenderResources& resource
     return target;
 }
 
-auto PumpRealModelEvents(duct::platform::Platform& platform, duct::rhi::RHIDevice& device,
+auto PumpRealModelEvents(duct::platform::Platform& platform, duct::rhi::Device& device,
                          duct::rhi::PresentationTargetHandle primaryTarget, bool& closeRequested)
     -> duct::Result<void> {
     auto pollResult = platform.PollEvents();
@@ -1712,7 +1712,7 @@ auto UpdateRealModelFrameState(
     return duct::Result<void>::Ok();
 }
 
-auto RenderRealModelFrame(duct::rhi::RHIDevice& device,
+auto RenderRealModelFrame(duct::rhi::Device& device,
                           duct::rhi::PresentationTargetHandle primaryTarget,
                           duct::ecs::World& world, duct::camera::CameraSystem& cameraSystem,
                           duct::scene_renderer::RenderCameraSystem& renderCameraSystem,
@@ -1986,7 +1986,7 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device,
     return duct::Result<void>::Ok();
 }
 
-auto ReadRealModelCaptureImage(duct::rhi::RHIDevice& device,
+auto ReadRealModelCaptureImage(duct::rhi::Device& device,
                                ScenePresentationRenderResources& resources)
     -> duct::Result<RealModelCaptureImage> {
     duct::rhi::BufferTextureCopyRegion readbackRegion;
@@ -2018,8 +2018,8 @@ auto ReadRealModelCaptureImage(duct::rhi::RHIDevice& device,
 }
 
 [[maybe_unused]] auto
-ReadForwardViewportCapture(duct::rhi::RHIDevice& device,
-                           const duct::render_runtime::RenderRuntimeInstance& runtime)
+ReadForwardViewportCapture(duct::rhi::Device& device,
+                           const duct::render_runtime::Instance& runtime)
     -> duct::Result<RealModelCaptureImage> {
     const auto output = runtime.GetPersistentOutput();
     if (!output.has_value() || !output->texture.IsValid() ||
@@ -2114,7 +2114,7 @@ ReadForwardViewportCapture(duct::rhi::RHIDevice& device,
 }
 
 [[maybe_unused]] auto RenderRealModelCaptureFrame(
-    duct::rhi::RHIDevice& device, duct::rhi::PresentationTargetHandle primaryTarget,
+    duct::rhi::Device& device, duct::rhi::PresentationTargetHandle primaryTarget,
     duct::ecs::World& world, duct::camera::CameraSystem& cameraSystem,
     duct::scene_renderer::RenderCameraSystem& renderCameraSystem,
     duct::scene_renderer::RenderLightingSystem& renderLightingSystem,
@@ -2144,7 +2144,7 @@ ReadForwardViewportCapture(duct::rhi::RHIDevice& device,
 }
 
 [[maybe_unused]] auto
-RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& device,
+RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& device,
                       duct::rhi::PresentationTargetHandle primaryTarget, duct::ecs::World& world,
                       duct::camera::CameraSystem& cameraSystem,
                       duct::scene_renderer::RenderCameraSystem& renderCameraSystem,
@@ -2217,7 +2217,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
 
 [[maybe_unused]] auto RenderForwardRealModelGoldenFrames(
     duct::platform::Platform& platform, duct::platform::Window& window,
-    duct::rhi::RHIDevice& device, duct::rhi::PresentationTargetHandle primaryTarget,
+    duct::rhi::Device& device, duct::rhi::PresentationTargetHandle primaryTarget,
     duct::gpu_runtime::GpuRuntime& gpuRuntime, duct::io::VFS& vfs,
     duct::resource::AssetRegistry& assetRegistry, duct::resource::ResourceRegistry& registry,
     duct::ecs::World& world, duct::scene::ComputeWorldTransforms& computeWorldTransforms,
@@ -2232,7 +2232,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
                                     "Forward golden JobSystem::Initialize failed");
     }
 
-    duct::render_runtime::RenderRuntimeContext runtimeContext{
+    duct::render_runtime::Context runtimeContext{
         .rhiDevice = &device,
         .primaryPresentationTarget = primaryTarget,
         .gpuRuntime = &gpuRuntime,
@@ -2245,9 +2245,9 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
         .cameraSystem = &cameraSystem,
         .jobSystem = &jobSystem,
     };
-    duct::render_runtime::RenderRuntimeCreateOptions options;
-    options.output = duct::render_runtime::RuntimeViewportOutput::ViewportTexture;
-    options.cameraSource = duct::render_runtime::RuntimeCameraSource::EcsWorldCamera;
+    duct::render_runtime::CreateOptions options;
+    options.output = duct::render_runtime::ViewportOutput::ViewportTexture;
+    options.cameraSource = duct::render_runtime::CameraSource::EcsWorldCamera;
 
     auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_DIR);
     if (shaderLibrary.IsErr()) {
@@ -2258,8 +2258,8 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
     }
     auto shaderService = std::move(shaderLibrary).Unwrap();
     auto pipelineProvider =
-        duct::render_pipeline_forward_runtime::CreateForwardRenderRuntimeProvider();
-    duct::render_runtime::RenderRuntimePipelineRegistry pipelineRegistry;
+        duct::render_pipeline_forward_runtime::CreateForwardRuntimeProvider();
+    duct::render_runtime::PipelineRegistry pipelineRegistry;
     auto providerRegistration = pipelineRegistry.Register(std::move(pipelineProvider));
     if (providerRegistration.IsErr()) {
         auto shutdown = jobSystem.Shutdown();
@@ -2268,8 +2268,8 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
                                     "Forward golden provider registration failed");
     }
 
-    auto runtimeResult = duct::render_runtime::RenderRuntimeInstance::Create(
-        duct::render_runtime::RenderRuntimeCreateDesc{
+    auto runtimeResult = duct::render_runtime::Instance::Create(
+        duct::render_runtime::CreateDesc{
             .context = runtimeContext,
             .shaderLibrary = shaderService,
             .options = options,
@@ -2284,7 +2284,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
     }
     auto runtime = std::move(runtimeResult).Unwrap();
     auto lifecycleResult =
-        duct::render::RenderFrameLifecycle::Create(duct::render::RenderFrameLifecycleDesc{
+        duct::render::FrameLifecycle::Create(duct::render::FrameLifecycleDesc{
             .framesInFlight =
                 duct::render::FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
             .backPressurePolicy = duct::render::FrameBackPressurePolicy::RejectWhenUnsafe,
@@ -2342,7 +2342,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
                 runtimeFrameBegun = false;
             }
             (void)runtimeFrame.lifecycle->Abort(
-                runtimeFrame.token, duct::render::RenderFrameAbortReason::ValidationFailed);
+                runtimeFrame.token, duct::render::FrameAbortReason::ValidationFailed);
             (void)runtimeFrame.lifecycle->RetireFrame(runtimeFrame.serial);
             (void)runtimeFrame.lifecycle->MarkGpuFenceRetired(runtimeFrame.serial);
         };
@@ -2360,11 +2360,11 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
 
         auto extract = runtime->Extract(
             runtimeFrame.snapshot, runtimeFrame.frameContext,
-            duct::render_runtime::RenderViewRequest{
-                .outputId = duct::render::RenderOutputId{"forward_golden.viewport"},
-                .frameKind = duct::render::RenderFrameKind::Scene,
-                .camera = duct::render_runtime::RenderViewEcsCamera{},
-                .extent = duct::render::RenderExtent2D{.width = kRealModelCaptureWidth,
+            duct::render_runtime::ViewRequest{
+                .outputId = duct::render::OutputId{"forward_golden.viewport"},
+                .frameKind = duct::render::FrameKind::Scene,
+                .camera = duct::render_runtime::ViewEcsCamera{},
+                .extent = duct::render::Extent2D{.width = kRealModelCaptureWidth,
                                                       .height = kRealModelCaptureHeight},
                 .clearColor = duct::rhi::ClearColor{0.0F, 0.0F, 0.0F, 1.0F},
                 .environmentFallback = std::nullopt,
@@ -2457,7 +2457,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
             return duct::PropagateError(std::move(graphBegin).TakeError(),
                                         "Forward golden frame graph lifecycle begin failed");
         }
-        duct::render_runtime::RenderRuntimeFrameGraphContext graphContext{
+        duct::render_runtime::FrameGraphContext graphContext{
             .frameGraph = graph,
             .frameResource = active.frame,
             .acquiredPresentationTargets = active.acquired,
@@ -2591,7 +2591,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
         }
         runtimeFrameBegun = false;
 
-        if (auto* untrackable = std::get_if<duct::rhi::RhiUntrackableSubmission>(&submitOutcome)) {
+        if (auto* untrackable = std::get_if<duct::rhi::UntrackableSubmission>(&submitOutcome)) {
             auto error = std::move(*untrackable).TakeError();
             (void)runtimeFrame.lifecycle->NotifyDeviceLost(
                 "Forward golden RHI submission became untrackable");
@@ -2712,7 +2712,7 @@ void PrintUploadSubmissionDiagnostics(const duct::gpu_runtime::GpuRuntime& gpuRu
 // ── Test: render a real imported model ─────────────────────────────
 
 void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform::Window& window,
-                             duct::rhi::RHIDevice& device,
+                             duct::rhi::Device& device,
                              duct::rhi::PresentationTargetHandle primaryTarget,
                              duct::gpu_runtime::GpuRuntime& gpuRuntime,
                              const std::filesystem::path& modelPath,
@@ -2761,7 +2761,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     ASSERT_TRUE(writeResult.IsOk()) << writeResult.GetError().Message();
     WriteBinaryFile(meshOutputPath, std::move(writeResult).Unwrap());
 
-    auto assetDatabaseResult = duct::asset_database::CreateAssetDatabase(tempDir.Path());
+    auto assetDatabaseResult = duct::asset_database::CreateDatabase(tempDir.Path());
     ASSERT_TRUE(assetDatabaseResult.IsOk()) << assetDatabaseResult.GetError().Message();
     auto assetDatabase = std::move(assetDatabaseResult).Unwrap();
 
@@ -2800,7 +2800,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     const auto* materialInfo = FindProducedAssetInfo(
         sidecarData.assetInfos, duct::resource::ManifestAssetKind::Material, 0);
     const auto* albedoInfo = FindProducedAssetInfo(
-        sidecarData.assetInfos, duct::resource::ManifestAssetKind::AlbedoTexture, 0);
+        sidecarData.assetInfos, duct::resource::ManifestAssetKind::BaseColorTexture, 0);
     const auto* normalInfo = FindProducedAssetInfo(
         sidecarData.assetInfos, duct::resource::ManifestAssetKind::NormalTexture, 0);
     const auto* mrInfo = FindProducedAssetInfo(
@@ -2816,7 +2816,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
 
     const auto textureInfoCount = static_cast<std::size_t>(std::count_if(
         sidecarData.assetInfos.begin(), sidecarData.assetInfos.end(), [](const auto& info) {
-            return info.kind == duct::resource::ManifestAssetKind::AlbedoTexture ||
+            return info.kind == duct::resource::ManifestAssetKind::BaseColorTexture ||
                    info.kind == duct::resource::ManifestAssetKind::NormalTexture ||
                    info.kind == duct::resource::ManifestAssetKind::MetallicRoughnessTexture ||
                    info.kind == duct::resource::ManifestAssetKind::EmissiveTexture;
@@ -2925,7 +2925,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     auto materialGet = registry.Get<duct::resource::MaterialResource>(materialHandle);
     ASSERT_TRUE(materialGet.IsOk()) << materialGet.GetError().Message();
     const auto& loadedMaterial = materialGet.Unwrap().get();
-    EXPECT_TRUE(loadedMaterial.GetAlbedoMap().assetId == albedoInfo->assetId);
+    EXPECT_TRUE(loadedMaterial.GetBaseColorMap().assetId == albedoInfo->assetId);
     EXPECT_TRUE(loadedMaterial.GetNormalMap().assetId == normalInfo->assetId);
     EXPECT_TRUE(loadedMaterial.GetMetallicRoughnessMap().assetId == mrInfo->assetId);
     EXPECT_TRUE(loadedMaterial.GetEmissiveMap().assetId == emissiveInfo->assetId);

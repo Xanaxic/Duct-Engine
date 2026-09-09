@@ -11,7 +11,7 @@ struct FrameResourceBindingDesc {
     const char* ownerName = "Render path";
     const render::FrameToken* activeToken = nullptr;
     std::uint32_t expectedFramesInFlight = 0;
-    RenderFrameResourceContext context{};
+    FrameResourceContext context{};
 };
 
 [[nodiscard]] auto ValidateFrameResourceBinding(const FrameResourceBindingDesc& desc)

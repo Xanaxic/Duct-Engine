@@ -20,8 +20,8 @@ namespace {
 namespace startup = duct::startup_presentation;
 namespace startup_detail = duct::startup_presentation::detail;
 
-[[nodiscard]] auto MakeSnapshot(std::uint64_t sequence) -> startup::StartupSplashSnapshot {
-    return startup::StartupSplashSnapshot{
+[[nodiscard]] auto MakeSnapshot(std::uint64_t sequence) -> startup::SplashSnapshot {
+    return startup::SplashSnapshot{
         .sequence = sequence,
         .brand = "DUCT ENGINE",
         .action = "OPENING PROJECT",
@@ -34,14 +34,14 @@ namespace startup_detail = duct::startup_presentation::detail;
     };
 }
 
-[[nodiscard]] auto CenteredWorkArea(const startup_detail::StartupPhysicalLayout& current,
+[[nodiscard]] auto CenteredWorkArea(const startup_detail::PhysicalLayout& current,
                                     std::int32_t width, std::int32_t height)
-    -> startup_detail::StartupMonitorWorkArea {
+    -> startup_detail::MonitorWorkArea {
     const std::int32_t centerX =
         current.windowLeft + static_cast<std::int32_t>(current.clientSize.width / 2U);
     const std::int32_t centerY =
         current.windowTop + static_cast<std::int32_t>(current.clientSize.height / 2U);
-    return startup_detail::StartupMonitorWorkArea{
+    return startup_detail::MonitorWorkArea{
         .left = centerX - (width / 2),
         .top = centerY - (height / 2),
         .right = centerX + (width / 2),
@@ -49,7 +49,7 @@ namespace startup_detail = duct::startup_presentation::detail;
     };
 }
 
-void ExpectLayout(const startup_detail::StartupPhysicalLayout& layout, std::uint32_t expectedGridQ,
+void ExpectLayout(const startup_detail::PhysicalLayout& layout, std::uint32_t expectedGridQ,
                   std::uint32_t expectedWidth, std::uint32_t expectedHeight,
                   std::uint16_t expectedDensityPercent) {
     EXPECT_EQ(layout.designScaleGridQ, expectedGridQ);

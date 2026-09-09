@@ -81,7 +81,7 @@ Current behavior:
   directory and reports the resulting output and manifest paths. The previous files remain available.
 - `ImportProjectAsset` is the shared Editor/CLI operation. It captures the glTF root plus declared
   external buffers/images into operation staging, imports the snapshot, and validates the source
-  package before committing through `ProjectAssetWriteSession`. Package-hash identity uses the
+  package before committing through `WriteSession`. Package-hash identity uses the
   explicit `+source-package-v1+gltf-texcoords-v1` profile suffix. Source metadata format 2 retains input fingerprints
   and material-slot matching evidence; ambiguous reimport returns NeedsRemap.
 - Mesh UVs preserve glTF's top-left texture origin, matching decoded texture rows. Authored tangent

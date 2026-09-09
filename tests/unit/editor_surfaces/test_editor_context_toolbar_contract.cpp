@@ -25,7 +25,7 @@ TEST(EditorContextToolbarContract, DefaultsToTheSceneSelectModel) {
 
 TEST(EditorContextToolbarContract, DefaultsPageToolbarToMaterialsGraph) {
     const PageContextToolbarDesc desc{
-        .uiScale = duct::test::MakeUiLayoutScale(),
+        .uiScale = duct::test::MakeLayoutScale(),
     };
 
     EXPECT_EQ(desc.page, WorkspacePage::Materials);

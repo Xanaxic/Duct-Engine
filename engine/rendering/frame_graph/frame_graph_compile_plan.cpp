@@ -642,7 +642,7 @@ void AnalyzePassCulling(CompilePlan& plan) {
 // interval. This runs after culling so the physicalization planner consumes post-cull intervals.
 // Only lifetimeInterval is recomputed — firstWriterPassIndex and lastReaderPassIndex are left
 // as-is because they are consumed by barrier analysis which already ran on the pre-cull pass set.
-void RecomputeLifetimeIntervalsPostCull(CompilePlan& plan) {
+void RecomputeLifetimesAfterCull(CompilePlan& plan) {
     for (auto& resource : plan.resources) {
         resource.lifetimeInterval.firstUsePassIndex = kInvalidPassIndex;
         resource.lifetimeInterval.lastUsePassIndex = kInvalidPassIndex;
@@ -1334,7 +1334,7 @@ auto BuildCompilePlan(const Builder& builder) -> Result<CompilePlan> {
         return Result<CompilePlan>::Err(std::move(finalStateValidation).TakeError());
     }
     AnalyzePassCulling(plan);
-    RecomputeLifetimeIntervalsPostCull(plan);
+    RecomputeLifetimesAfterCull(plan);
     AnalyzeBarriers(plan);
     AnalyzeAliasPlan(plan);
     plan.debugDump = BuildDebugDump(plan);

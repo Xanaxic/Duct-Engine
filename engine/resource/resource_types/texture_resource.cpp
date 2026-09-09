@@ -80,7 +80,7 @@ using duct::resource::detail::WriteU32LE;
 namespace duct::resource {
 
 static constexpr std::uint32_t kMagicDTEX = 0x58455444; // "DTEX" in LE
-static constexpr std::uint32_t kVersionV0 = 1;
+static constexpr std::uint32_t kFormatVersion1 = 1;
 static constexpr std::size_t kHeaderSize = 28;
 
 TextureResource::TextureResource()
@@ -174,7 +174,7 @@ auto WriteTextureToBytes(const TextureResource& texture) -> Result<std::vector<s
 
     // Header
     WriteU32LE(out, kMagicDTEX);
-    WriteU32LE(out, kVersionV0);
+    WriteU32LE(out, kFormatVersion1);
     WriteU32LE(out, 0); // flags
     WriteU32LE(out, w);
     WriteU32LE(out, h);
@@ -216,11 +216,11 @@ auto duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBy
     ptr += 4;
 
     std::uint32_t version = ReadU32LE(ptr);
-    if (version != kVersionV0) {
+    if (version != kFormatVersion1) {
         return duct::Result<TextureResource>::Err(
             duct::ErrorCode::InvalidData,
             "Unsupported version: " + std::to_string(version) + ", expected " +
-                std::to_string(kVersionV0),
+                std::to_string(kFormatVersion1),
             duct::ErrorSubsystem::Resource);
     }
     ptr += 4;

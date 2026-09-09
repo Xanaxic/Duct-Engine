@@ -83,7 +83,7 @@ TEST(LoadPlan, TwoIndependentAssets) {
     mountResult.assets.push_back(
         MakeMountedAsset(idA, ManifestAssetKind::Mesh, 0, 100, "/test/mesh_a"));
     mountResult.assets.push_back(
-        MakeMountedAsset(idB, ManifestAssetKind::AlbedoTexture, 0, 200, "/test/tex_b"));
+        MakeMountedAsset(idB, ManifestAssetKind::BaseColorTexture, 0, 200, "/test/tex_b"));
 
     auto result = BuildLoadPlan(mountResult);
     ASSERT_TRUE(result.IsOk());
@@ -100,7 +100,7 @@ TEST(LoadPlan, LinearChain) {
     auto texId = MakeTestAssetId(1, 0);
     auto matId = MakeTestAssetId(2, 0);
     mountResult.assets.push_back(
-        MakeMountedAsset(texId, ManifestAssetKind::AlbedoTexture, 0, 100, "/test/tex"));
+        MakeMountedAsset(texId, ManifestAssetKind::BaseColorTexture, 0, 100, "/test/tex"));
     mountResult.assets.push_back(
         MakeMountedAsset(matId, ManifestAssetKind::Material, 0, 200, "/test/mat"));
     mountResult.dependencies.push_back(MakeDependency(matId, texId));
@@ -130,9 +130,9 @@ TEST(LoadPlan, DiamondDependency) {
     auto idC = MakeTestAssetId(3, 0);
     auto idD = MakeTestAssetId(4, 0);
     mountResult.assets.push_back(
-        MakeMountedAsset(idA, ManifestAssetKind::AlbedoTexture, 0, 100, "/test/a"));
+        MakeMountedAsset(idA, ManifestAssetKind::BaseColorTexture, 0, 100, "/test/a"));
     mountResult.assets.push_back(
-        MakeMountedAsset(idB, ManifestAssetKind::AlbedoTexture, 1, 100, "/test/b"));
+        MakeMountedAsset(idB, ManifestAssetKind::BaseColorTexture, 1, 100, "/test/b"));
     mountResult.assets.push_back(
         MakeMountedAsset(idC, ManifestAssetKind::Material, 0, 200, "/test/c"));
     mountResult.assets.push_back(MakeMountedAsset(idD, ManifestAssetKind::Mesh, 0, 300, "/test/d"));
@@ -166,14 +166,14 @@ TEST(LoadPlan, LargeLayeredDependencyPlan) {
 
     for (std::uint32_t i = 0; i < kTextureCount; ++i) {
         mountResult.assets.push_back(MakeMountedAsset(
-            MakeTestAssetId(1000, i + 1), ManifestAssetKind::AlbedoTexture, i, 100, "/test/tex"));
+            MakeTestAssetId(1000, i + 1), ManifestAssetKind::BaseColorTexture, i, 100, "/test/tex"));
     }
     for (std::uint32_t i = 0; i < kMaterialCount; ++i) {
         const auto matId = MakeTestAssetId(2000, i + 1);
         mountResult.assets.push_back(
             MakeMountedAsset(matId, ManifestAssetKind::Material, i, 200, "/test/mat"));
         mountResult.dependencies.push_back(
-            MakeDependency(matId, MakeTestAssetId(1000, i + 1), ManifestDependencyUsage::Albedo));
+            MakeDependency(matId, MakeTestAssetId(1000, i + 1), ManifestDependencyUsage::BaseColor));
     }
     for (std::uint32_t i = 0; i < kMeshCount; ++i) {
         const auto meshId = MakeTestAssetId(3000, i + 1);
@@ -221,7 +221,7 @@ TEST(LoadPlan, DuplicateMountedAsset) {
     auto idA = MakeTestAssetId(1, 0);
     mountResult.assets.push_back(MakeMountedAsset(idA, ManifestAssetKind::Mesh, 0, 100, "/test/a"));
     mountResult.assets.push_back(
-        MakeMountedAsset(idA, ManifestAssetKind::AlbedoTexture, 0, 200, "/test/b"));
+        MakeMountedAsset(idA, ManifestAssetKind::BaseColorTexture, 0, 200, "/test/b"));
 
     auto result = BuildLoadPlan(mountResult);
     ASSERT_TRUE(result.IsErr());

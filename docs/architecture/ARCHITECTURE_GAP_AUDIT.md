@@ -123,7 +123,7 @@ mutation during system execution without an explicit sync point.
 ### 5. Scene Entity Identity And Prefab Boundary
 
 Problem:
-This gap has been closed for base scene persistence: `SceneSerializer` v6 stores `SceneEntityId`
+This gap has been closed for base scene persistence: `Serializer` v6 stores `SceneEntityId`
 tables, self-describing component records, and parent links by persistent ID, not record
 order/runtime handles. The remaining work is the upper prefab/save-delta/cross-scene format
 boundary; it must build on the existing persistent ID contract rather than adding runtime

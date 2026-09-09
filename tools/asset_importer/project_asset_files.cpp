@@ -86,7 +86,7 @@ auto UnderTree(const std::filesystem::path& root, const std::filesystem::path& p
 auto IsArtifactCacheLocator(std::string_view locator) -> bool {
     return locator == ".duct/artifacts" || locator.starts_with(".duct/artifacts/");
 }
-auto ValidateMetadataIdentities(const asset_database::ProjectAssetIdentityIndex& index,
+auto ValidateMetadataIdentities(const asset_database::IdentityIndex& index,
                                 const std::filesystem::path& source,
                                 const asset_database::SourceMeta& metadata) -> Result<void> {
     DUCT_TRY(index.Validate(source, metadata.assetId));
@@ -152,7 +152,7 @@ auto ExceedsBudget(std::uint64_t used, std::uint64_t add, std::uint64_t limit) -
     return add > limit || used > limit - add;
 }
 struct PrepareBudgetAccount {
-    asset_database::ProjectAssetPrepareBudget limits;
+    asset_database::PrepareBudget limits;
     std::size_t fileCount = 0;
     std::uint64_t inputBytes = 0;
     std::uint64_t stagingBytes = 0;
@@ -264,7 +264,7 @@ struct PreparedTrashArchive {
     std::vector<core::AssetId> identities;
     SourcePackage package;
     std::vector<std::byte> metadataBytes;
-    std::vector<asset_database::ProjectAssetFileUpdate> updates;
+    std::vector<asset_database::FileUpdate> updates;
     std::vector<std::filesystem::path> packageContentFiles;
 };
 auto ChargePackageSnapshot(PrepareBudgetAccount& budget,
@@ -290,7 +290,7 @@ auto PrepareTrashArchive(const std::filesystem::path& root, const std::filesyste
     -> Result<PreparedTrashArchive> {
     using namespace asset_database;
     std::error_code ec;
-    const auto archive = AssetTrashRoot(root, expectedId);
+    const auto archive = TrashRoot(root, expectedId);
     const bool exists = std::filesystem::exists(archive / "record.json", ec);
     if (ec || exists)
         return Result<PreparedTrashArchive>::Err(FileError("Asset already has a Trash record"));
@@ -309,7 +309,7 @@ auto PrepareTrashArchive(const std::filesystem::path& root, const std::filesyste
         (void)key;
         prepared.identities.push_back(id);
     }
-    ProjectAssetTrashRecord record;
+    TrashRecord record;
     record.sourceId = metadata.assetId;
     DUCT_TRY_ASSIGN(record.sourcePath, io::PathToGenericUtf8(relativeSource));
     record.metadataHash = core::FormatSha256Hex(core::Sha256(metadataBytes));
@@ -325,7 +325,7 @@ auto PrepareTrashArchive(const std::filesystem::path& root, const std::filesyste
     prepared.updates.push_back(
         {SourceMetaPathFor(archive / "package" / source.filename()).lexically_relative(root),
          metadataBytes});
-    DUCT_TRY_ASSIGN(auto recordBytes, SerializeAssetTrashRecord(record));
+    DUCT_TRY_ASSIGN(auto recordBytes, SerializeTrashRecord(record));
     DUCT_TRY(budget.ConsumeCount());
     prepared.updates.push_back(
         {(archive / "record.json").lexically_relative(root), std::move(recordBytes)});
@@ -344,32 +344,32 @@ auto PrepareRelocatedDefaultSceneUpdate(const std::filesystem::path& root,
                                         const std::filesystem::path& relocatedDefaultScene,
                                         core::ProjectId expectedProjectId,
                                         PrepareBudgetAccount& budget)
-    -> Result<asset_database::ProjectAssetFileUpdate> {
+    -> Result<asset_database::FileUpdate> {
     if (manifestRelative.empty() || manifestRelative.is_absolute() ||
         manifestRelative.has_root_name() || expectedProjectId.IsNull())
-        return Result<asset_database::ProjectAssetFileUpdate>::Err(
+        return Result<asset_database::FileUpdate>::Err(
             PathError("Project manifest rewrite requires a project-relative path and ProjectId"));
     const auto manifestPath = root / manifestRelative;
     DUCT_TRY_ASSIGN(auto bytes, ReadOperationFile(manifestPath, budget));
     const auto digest = core::FormatSha256Hex(core::Sha256(bytes));
     DUCT_TRY_ASSIGN(auto project, config::ParseProjectManifest(bytes, manifestPath));
     if (project.id != expectedProjectId)
-        return Result<asset_database::ProjectAssetFileUpdate>::Err(
+        return Result<asset_database::FileUpdate>::Err(
             FileError("Project identity changed before default scene relocation"));
     project.defaultScene = relocatedDefaultScene;
     DUCT_TRY_ASSIGN(auto after, config::BuildProjectManifestBytes(project));
-    return Result<asset_database::ProjectAssetFileUpdate>::Ok(
+    return Result<asset_database::FileUpdate>::Ok(
         {manifestRelative, std::move(after), {}, digest});
 }
 } // namespace
 
 auto MoveProjectAsset(const ProjectAssetMoveRequest& request, const std::atomic_bool& cancelled)
-    -> Result<asset_database::ProjectAssetCommitOutcome> {
+    -> Result<asset_database::CommitOutcome> {
     using namespace asset_database;
     std::error_code ec;
     const auto root = std::filesystem::canonical(request.projectRoot, ec);
     if (ec)
-        return Result<ProjectAssetCommitOutcome>::Err(FileError(ec.message()));
+        return Result<CommitOutcome>::Err(FileError(ec.message()));
     const auto content =
         request.contentRoot.is_absolute() ? request.contentRoot : root / request.contentRoot;
     const auto source = root / request.sourcePath;
@@ -378,34 +378,34 @@ auto MoveProjectAsset(const ProjectAssetMoveRequest& request, const std::atomic_
         !IsContained(root, content) || !IsContained(content, source) ||
         !IsContained(content, destination) || request.expectedSourceId.IsNull() ||
         source == destination || source.extension() != destination.extension())
-        return Result<ProjectAssetCommitOutcome>::Err(FileError(
+        return Result<CommitOutcome>::Err(FileError(
             "Asset relocation requires distinct Content paths with the same source extension"));
-    DUCT_TRY_ASSIGN(auto writer, ProjectAssetWriteSession::Begin(root));
-    PrepareBudgetAccount budget{ProjectAssetPrepareBudget{}};
+    DUCT_TRY_ASSIGN(auto writer, WriteSession::Begin(root));
+    PrepareBudgetAccount budget{PrepareBudget{}};
     const bool destinationExists = std::filesystem::exists(destination, ec);
     if (ec)
-        return Result<ProjectAssetCommitOutcome>::Err(FileError(ec.message()));
+        return Result<CommitOutcome>::Err(FileError(ec.message()));
     const bool caseOnly = destinationExists && source.parent_path() == destination.parent_path() &&
                           std::filesystem::equivalent(source, destination, ec);
     if (ec || (destinationExists && !caseOnly))
-        return Result<ProjectAssetCommitOutcome>::Err(
+        return Result<CommitOutcome>::Err(
             FileError("Asset destination already exists"));
     const bool sidecarExists = std::filesystem::exists(SourceMetaPathFor(destination), ec);
     if (ec || (sidecarExists && !caseOnly))
-        return Result<ProjectAssetCommitOutcome>::Err(
+        return Result<CommitOutcome>::Err(
             FileError("Asset destination identity already exists"));
     DUCT_TRY_ASSIGN(auto rawMetadata, ReadOperationFile(SourceMetaPathFor(source), budget));
     const auto metadataHash = core::FormatSha256Hex(core::Sha256(rawMetadata));
     DUCT_TRY_ASSIGN(auto metadata, ParseSourceMeta(rawMetadata));
     if (metadata.assetId != request.expectedSourceId)
-        return Result<ProjectAssetCommitOutcome>::Err(
+        return Result<CommitOutcome>::Err(
             FileError("Asset source identity changed before relocation"));
-    DUCT_TRY_ASSIGN(auto identityIndex, ProjectAssetIdentityIndex::Build(root));
+    DUCT_TRY_ASSIGN(auto identityIndex, IdentityIndex::Build(root));
     DUCT_TRY(ValidateMetadataIdentities(identityIndex, source, metadata));
     DUCT_TRY_ASSIGN(auto metadataBefore, SerializeSourceMeta(metadata));
     DUCT_TRY_ASSIGN(auto package,
                     CaptureSourcePackage(source, writer->StagingRoot() / "inputs", cancelled));
-    std::vector<ProjectAssetFileUpdate> updates;
+    std::vector<FileUpdate> updates;
     for (const auto& file : package.files) {
         const bool sourceFile = file.sourcePath == package.files.front().sourcePath;
         const auto target =
@@ -415,7 +415,7 @@ auto MoveProjectAsset(const ProjectAssetMoveRequest& request, const std::atomic_
         if (!sourceFile) {
             const bool exists = std::filesystem::exists(target, ec);
             if (ec || exists)
-                return Result<ProjectAssetCommitOutcome>::Err(
+                return Result<CommitOutcome>::Err(
                     FileError("Asset dependency destination already exists: " + target.string()));
         }
         updates.push_back(
@@ -433,11 +433,11 @@ auto MoveProjectAsset(const ProjectAssetMoveRequest& request, const std::atomic_
         DUCT_TRY_ASSIGN(auto newName, io::PathToGenericUtf8(destination.filename()));
         auto input = metadata.imported->inputFingerprints.extract(oldName);
         if (input.empty())
-            return Result<ProjectAssetCommitOutcome>::Err(
+            return Result<CommitOutcome>::Err(
                 FileError("Source provenance does not contain the source input"));
         input.key() = newName;
         if (!metadata.imported->inputFingerprints.insert(std::move(input)).inserted)
-            return Result<ProjectAssetCommitOutcome>::Err(
+            return Result<CommitOutcome>::Err(
                 FileError("Renamed source collides with a dependency locator"));
     }
     DUCT_TRY_ASSIGN(auto metadataAfter, SerializeSourceMeta(metadata));
@@ -446,31 +446,31 @@ auto MoveProjectAsset(const ProjectAssetMoveRequest& request, const std::atomic_
          caseOnly ? std::optional{SourceMetaPathFor(request.sourcePath)} : std::nullopt,
          caseOnly ? metadataHash : std::string{}});
     DUCT_TRY_ASSIGN(auto databaseBefore,
-                    writer->CaptureBeforeHash(AssetDatabasePathForProject(root).lexically_relative(root)));
-    DUCT_TRY_ASSIGN(auto database, LoadOrCreateProjectAssetDatabase(root));
+                    writer->CaptureBeforeHash(PathForProject(root).lexically_relative(root)));
+    DUCT_TRY_ASSIGN(auto database, LoadOrCreateDatabase(root));
     DUCT_TRY_ASSIGN(auto oldLocator, io::PathToGenericUtf8(request.sourcePath));
     DUCT_TRY_ASSIGN(auto newLocator, io::PathToGenericUtf8(request.destinationPath));
     auto entries = database.GetEntries();
     for (auto& entry : entries) {
         if (entry.sourcePath == newLocator && entry.sourcePath != oldLocator)
-            return Result<ProjectAssetCommitOutcome>::Err(
+            return Result<CommitOutcome>::Err(
                 FileError("Asset destination has an indexed identity"));
         if (entry.sourcePath == oldLocator)
             entry.sourcePath = newLocator;
     }
     database.SetEntries(std::move(entries));
-    DUCT_TRY_ASSIGN(auto index, WriteAssetDatabaseToJson(database));
+    DUCT_TRY_ASSIGN(auto index, WriteDatabaseToJson(database));
     updates.push_back(
-        {AssetDatabasePathForProject(root).lexically_relative(root), std::move(index), {}, databaseBefore});
+        {PathForProject(root).lexically_relative(root), std::move(index), {}, databaseBefore});
     DUCT_TRY(ValidateSourcePackage(package, cancelled));
     DUCT_TRY_ASSIGN(auto currentMetadata, LoadSourceMeta(source));
     DUCT_TRY_ASSIGN(auto currentBytes, SerializeSourceMeta(currentMetadata));
     if (currentBytes != metadataBefore)
-        return Result<ProjectAssetCommitOutcome>::Err(
+        return Result<CommitOutcome>::Err(
             FileError("Asset metadata changed during relocation"));
     if (request.relocatedDefaultScene.has_value() != request.expectedProjectId.has_value() ||
         request.relocatedDefaultScene.has_value() != !request.projectManifestRelativePath.empty())
-        return Result<ProjectAssetCommitOutcome>::Err(
+        return Result<CommitOutcome>::Err(
             FileError("Asset relocation project manifest rewrite is incomplete"));
     if (request.relocatedDefaultScene) {
         DUCT_TRY_ASSIGN(auto manifestUpdate,
@@ -485,7 +485,7 @@ auto MoveProjectAsset(const ProjectAssetMoveRequest& request, const std::atomic_
 auto RenameProjectFolder(
     const ProjectAssetFolderRenameRequest& request, const std::atomic_bool& cancelled,
     const std::function<void()>& afterPrepared,
-    const std::function<void(asset_database::ProjectAssetCommitStage, std::size_t)>& observe,
+    const std::function<void(asset_database::CommitStage, std::size_t)>& observe,
     const std::function<void()>& afterParsed)
     -> Result<ProjectAssetFolderRenameOutcome> {
     using namespace asset_database;
@@ -511,7 +511,7 @@ auto RenameProjectFolder(
         !IsContained(content, destination) || folder == content)
         return Result<ProjectAssetFolderRenameOutcome>::Err(
             PathError("Folder rename cannot target Content root or leave Content"));
-    DUCT_TRY_ASSIGN(auto writer, ProjectAssetWriteSession::Begin(root));
+    DUCT_TRY_ASSIGN(auto writer, WriteSession::Begin(root));
     const auto folderStatus = std::filesystem::symlink_status(folder, ec);
     if (ec || !std::filesystem::is_directory(folderStatus) ||
         std::filesystem::is_symlink(folderStatus))
@@ -559,15 +559,15 @@ auto RenameProjectFolder(
                 FileError("Cannot read folder contents: " + ec.message()));
     }
     std::size_t unregistered = 0;
-    std::vector<ProjectAssetFileUpdate> updates;
+    std::vector<FileUpdate> updates;
     std::set<std::filesystem::path> updateTargets;
-    const auto appendUpdate = [&](ProjectAssetFileUpdate update) -> Result<void> {
+    const auto appendUpdate = [&](FileUpdate update) -> Result<void> {
         if (!updateTargets.insert(update.relativePath).second)
             return Result<void>::Err(FileError("Folder rename has a duplicated write target"));
         updates.push_back(std::move(update));
         return Result<void>::Ok();
     };
-    DUCT_TRY_ASSIGN(auto identityIndex, ProjectAssetIdentityIndex::Build(root));
+    DUCT_TRY_ASSIGN(auto identityIndex, IdentityIndex::Build(root));
     for (const auto& file : files) {
         if (cancelled.load())
             return Result<ProjectAssetFolderRenameOutcome>::Err(
@@ -792,13 +792,13 @@ auto RenameProjectFolder(
             {CommitRelativePath(SourceMetaPathFor(file), root, folder, destination),
              std::move(afterBytes), {}, sidecar.digest}));
     }
-    const auto indexPath = AssetDatabasePathForProject(root);
+    const auto indexPath = PathForProject(root);
     DUCT_TRY_ASSIGN(auto indexBefore, writer->CaptureBeforeHash(indexPath.lexically_relative(root)));
     const bool indexExists = std::filesystem::exists(indexPath, ec);
     if (ec)
         return Result<ProjectAssetFolderRenameOutcome>::Err(FileError(ec.message()));
     if (indexExists) {
-        DUCT_TRY_ASSIGN(auto database, LoadOrCreateProjectAssetDatabase(root));
+        DUCT_TRY_ASSIGN(auto database, LoadOrCreateDatabase(root));
         DUCT_TRY_ASSIGN(auto fromLocator, io::PathToGenericUtf8(request.folderPath));
         DUCT_TRY_ASSIGN(auto toLocator,
                         io::PathToGenericUtf8(destination.lexically_relative(root)));
@@ -840,7 +840,7 @@ auto RenameProjectFolder(
         }
         if (indexChanged) {
             database.SetEntries(std::move(entries));
-            DUCT_TRY_ASSIGN(auto index, WriteAssetDatabaseToJson(database));
+            DUCT_TRY_ASSIGN(auto index, WriteDatabaseToJson(database));
             DUCT_TRY(appendUpdate(
                 {indexPath.lexically_relative(root), std::move(index), {}, indexBefore}));
         }
@@ -860,7 +860,7 @@ auto RenameProjectFolder(
         afterPrepared();
     DUCT_TRY_ASSIGN(auto committed,
                     writer->Commit(updates, cancelled, {},
-                                   ProjectAssetDirectoryRelocation{
+                                   DirectoryRelocation{
                                        request.folderPath, destination.lexically_relative(root)},
                                    observe));
     ProjectAssetFolderRenameOutcome outcome;
@@ -924,7 +924,7 @@ auto CollectProjectFolderTrash(const ProjectAssetFolderTrashRequest& request,
     std::set<std::filesystem::path> ownedInputs;
     std::vector<core::AssetId> sourceIds;
     std::vector<std::filesystem::path> unregistered;
-    DUCT_TRY_ASSIGN(auto identityIndex, ProjectAssetIdentityIndex::Build(root));
+    DUCT_TRY_ASSIGN(auto identityIndex, IdentityIndex::Build(root));
     for (const auto& file : files) {
         if (cancelled.load())
             return Result<ProjectAssetFolderTrashPlan>::Err(
@@ -990,25 +990,25 @@ auto TrashProjectFolder(
     const ProjectAssetFolderTrashRequest& request,
     const std::function<Result<void>(std::span<const core::AssetId>,
                                      std::span<const std::filesystem::path>)>& validateReferences,
-    const std::atomic_bool& cancelled) -> Result<asset_database::ProjectAssetCommitOutcome> {
+    const std::atomic_bool& cancelled) -> Result<asset_database::CommitOutcome> {
     using namespace asset_database;
     if (!validateReferences)
-        return Result<ProjectAssetCommitOutcome>::Err(
+        return Result<CommitOutcome>::Err(
             FileError("Folder trash requires a complete reference check"));
     std::error_code ec;
     const auto root = std::filesystem::canonical(request.projectRoot, ec);
     if (ec)
-        return Result<ProjectAssetCommitOutcome>::Err(FileError(ec.message()));
-    DUCT_TRY_ASSIGN(auto writer, ProjectAssetWriteSession::Begin(root));
+        return Result<CommitOutcome>::Err(FileError(ec.message()));
+    DUCT_TRY_ASSIGN(auto writer, WriteSession::Begin(root));
     PrepareBudgetAccount budget{request.prepareBudget};
     DUCT_TRY_ASSIGN(auto plan, CollectProjectFolderTrash(request, cancelled));
     std::vector<core::AssetId> identities;
-    std::vector<ProjectAssetFileUpdate> updates;
+    std::vector<FileUpdate> updates;
     std::vector<PreparedTrashArchive> prepared;
     std::set<std::filesystem::path> deleteTargets;
     for (std::size_t index = 0; index < plan.sources.size(); ++index) {
         if (cancelled.load())
-            return Result<ProjectAssetCommitOutcome>::Err(
+            return Result<CommitOutcome>::Err(
                 ErrorCode::OperationCancelled, "Folder trash cancelled", ErrorSubsystem::Tooling);
         const auto& source = plan.sources[index];
         const auto absolute = root / source.sourcePath;
@@ -1036,7 +1036,7 @@ auto TrashProjectFolder(
             const auto captured = std::ranges::find(archive.package.files, packageFile,
                                                     &SourcePackageFile::sourcePath);
             if (captured == archive.package.files.end())
-                return Result<ProjectAssetCommitOutcome>::Err(FileError("Missing captured dependency"));
+                return Result<CommitOutcome>::Err(FileError("Missing captured dependency"));
             DUCT_TRY(budget.ConsumeCount());
             updates.push_back({relative, std::nullopt, {},
                                core::FormatSha256Hex(core::Sha256(captured->bytes))});
@@ -1049,13 +1049,13 @@ auto TrashProjectFolder(
         DUCT_TRY_ASSIGN(auto current, LoadSourceMeta(archive.package.files.front().sourcePath));
         DUCT_TRY_ASSIGN(auto currentBytes, SerializeSourceMeta(current));
         if (currentBytes != archive.metadataBytes)
-            return Result<ProjectAssetCommitOutcome>::Err(
+            return Result<CommitOutcome>::Err(
                 FileError("Trash metadata changed before publication"));
     }
-    if (updates.size() > kProjectAssetMaxFileCount)
-        return Result<ProjectAssetCommitOutcome>::Err(
+    if (updates.size() > kMaxFileCount)
+        return Result<CommitOutcome>::Err(
             FileError("Folder trash exceeds the write-set entry limit"));
-    ProjectAssetCommitOutcome outcome;
+    CommitOutcome outcome;
     if (!updates.empty()) {
         DUCT_TRY_ASSIGN(outcome, writer->Commit(updates, cancelled));
     }
@@ -1065,30 +1065,30 @@ auto TrashProjectFolder(
             outcome.cleanupDiagnostic += " ";
         outcome.cleanupDiagnostic += std::string(removed.GetError().Message());
     }
-    return Result<ProjectAssetCommitOutcome>::Ok(std::move(outcome));
+    return Result<CommitOutcome>::Ok(std::move(outcome));
 }
 
 auto TrashProjectAsset(
     const ProjectAssetMoveRequest& request,
     const std::function<Result<void>(std::span<const core::AssetId>)>& validateReferences,
-    const std::atomic_bool& cancelled) -> Result<asset_database::ProjectAssetCommitOutcome> {
+    const std::atomic_bool& cancelled) -> Result<asset_database::CommitOutcome> {
     using namespace asset_database;
     if (!validateReferences || request.expectedSourceId.IsNull())
-        return Result<ProjectAssetCommitOutcome>::Err(
+        return Result<CommitOutcome>::Err(
             FileError("Trash requires a complete reference check and source identity"));
     std::error_code ec;
     const auto root = std::filesystem::canonical(request.projectRoot, ec);
     if (ec)
-        return Result<ProjectAssetCommitOutcome>::Err(FileError(ec.message()));
+        return Result<CommitOutcome>::Err(FileError(ec.message()));
     const auto content =
         request.contentRoot.is_absolute() ? request.contentRoot : root / request.contentRoot;
     const auto source = root / request.sourcePath;
     if (request.sourcePath.is_absolute() || !IsContained(root, content) ||
         !IsContained(content, source))
-        return Result<ProjectAssetCommitOutcome>::Err(
+        return Result<CommitOutcome>::Err(
             FileError("Trash source must belong to Content"));
-    DUCT_TRY_ASSIGN(auto writer, ProjectAssetWriteSession::Begin(root));
-    PrepareBudgetAccount budget{ProjectAssetPrepareBudget{}};
+    DUCT_TRY_ASSIGN(auto writer, WriteSession::Begin(root));
+    PrepareBudgetAccount budget{PrepareBudget{}};
     DUCT_TRY_ASSIGN(auto prepared,
                     PrepareTrashArchive(root, source, request.sourcePath, request.expectedSourceId,
                                         writer->StagingRoot() / "inputs", cancelled, budget));
@@ -1097,7 +1097,7 @@ auto TrashProjectAsset(
     DUCT_TRY_ASSIGN(auto current, LoadSourceMeta(source));
     DUCT_TRY_ASSIGN(auto currentBytes, SerializeSourceMeta(current));
     if (currentBytes != prepared.metadataBytes)
-        return Result<ProjectAssetCommitOutcome>::Err(
+        return Result<CommitOutcome>::Err(
             FileError("Trash metadata changed before publication"));
     return writer->Commit(prepared.updates, cancelled);
 }
@@ -1105,69 +1105,69 @@ auto TrashProjectAsset(
 auto RestoreProjectAsset(const std::filesystem::path& projectRoot,
                          const std::filesystem::path& contentRoot, core::AssetId sourceId,
                          const std::atomic_bool& cancelled)
-    -> Result<asset_database::ProjectAssetCommitOutcome> {
+    -> Result<asset_database::CommitOutcome> {
     using namespace asset_database;
     std::error_code ec;
     const auto root = std::filesystem::canonical(projectRoot, ec);
     if (ec || sourceId.IsNull())
-        return Result<ProjectAssetCommitOutcome>::Err(
+        return Result<CommitOutcome>::Err(
             FileError("Restore requires a project and source identity"));
-    DUCT_TRY_ASSIGN(auto writer, ProjectAssetWriteSession::Begin(root));
-    PrepareBudgetAccount budget{ProjectAssetPrepareBudget{}};
-    const auto archive = AssetTrashRoot(root, sourceId);
+    DUCT_TRY_ASSIGN(auto writer, WriteSession::Begin(root));
+    PrepareBudgetAccount budget{PrepareBudget{}};
+    const auto archive = TrashRoot(root, sourceId);
     DUCT_TRY_ASSIGN(auto recordHash,
                     writer->CaptureBeforeHash((archive / "record.json").lexically_relative(root)));
-    DUCT_TRY_ASSIGN(auto record, LoadAssetTrashRecord(root, sourceId));
+    DUCT_TRY_ASSIGN(auto record, LoadTrashRecord(root, sourceId));
     DUCT_TRY_ASSIGN(auto relative, io::PathFromUtf8(record.sourcePath));
     const auto source = root / relative;
     const auto content = contentRoot.is_absolute() ? contentRoot : root / contentRoot;
     if (!IsContained(root, content) || !IsContained(content, source))
-        return Result<ProjectAssetCommitOutcome>::Err(
+        return Result<CommitOutcome>::Err(
             FileError("Restore destination must belong to Content"));
     for (const auto& target : {source, SourceMetaPathFor(source)}) {
         const bool exists = std::filesystem::exists(target, ec);
         if (ec || exists)
-            return Result<ProjectAssetCommitOutcome>::Err(
+            return Result<CommitOutcome>::Err(
                 FileError("Restore destination conflicts with an existing file"));
     }
     DUCT_TRY_ASSIGN(auto metadataBytes,
                     ReadOperationFile(SourceMetaPathFor(archive / "package" / source.filename()),
                                       budget));
     if (core::FormatSha256Hex(core::Sha256(metadataBytes)) != record.metadataHash)
-        return Result<ProjectAssetCommitOutcome>::Err(
+        return Result<CommitOutcome>::Err(
             FileError("Trash metadata fingerprint is invalid"));
     DUCT_TRY_ASSIGN(auto metadata, LoadSourceMeta(archive / "package" / source.filename()));
     if (metadata.assetId != sourceId)
-        return Result<ProjectAssetCommitOutcome>::Err(
+        return Result<CommitOutcome>::Err(
             FileError("Trash identity does not match its record"));
     const auto identitySource = archive / "package" / source.filename();
-    DUCT_TRY_ASSIGN(auto identityIndex, ProjectAssetIdentityIndex::Build(root));
+    DUCT_TRY_ASSIGN(auto identityIndex, IdentityIndex::Build(root));
     DUCT_TRY(ValidateMetadataIdentities(identityIndex, identitySource, metadata));
     DUCT_TRY_ASSIGN(auto sourceName, io::PathToGenericUtf8(source.filename()));
     if (!record.inputHashes.contains(sourceName))
-        return Result<ProjectAssetCommitOutcome>::Err(
+        return Result<CommitOutcome>::Err(
             FileError("Trash record does not contain its source"));
-    std::vector<ProjectAssetFileUpdate> updates;
+    std::vector<FileUpdate> updates;
     std::size_t total = 0;
     for (const auto& [locator, expected] : record.inputHashes) {
         if (cancelled.load())
-            return Result<ProjectAssetCommitOutcome>::Err(
+            return Result<CommitOutcome>::Err(
                 ErrorCode::OperationCancelled, "Restore cancelled", ErrorSubsystem::Tooling);
         DUCT_TRY_ASSIGN(auto path, io::PathFromUtf8(locator));
         const auto archived = archive / "package" / path;
         DUCT_TRY_ASSIGN(auto bytes, ReadOperationFile(archived, budget));
         total += bytes.size();
         if (total > 1024ULL * 1024 * 1024 || core::FormatSha256Hex(core::Sha256(bytes)) != expected)
-            return Result<ProjectAssetCommitOutcome>::Err(
+            return Result<CommitOutcome>::Err(
                 FileError("Trash input fingerprint or byte limit is invalid"));
         const auto target = source.parent_path() / path;
         const bool exists = std::filesystem::exists(target, ec);
         if (ec)
-            return Result<ProjectAssetCommitOutcome>::Err(FileError(ec.message()));
+            return Result<CommitOutcome>::Err(FileError(ec.message()));
         if (exists) {
             DUCT_TRY_ASSIGN(auto current, ReadOperationFile(target, budget));
             if (current != bytes)
-                return Result<ProjectAssetCommitOutcome>::Err(
+                return Result<CommitOutcome>::Err(
                     FileError("Restore dependency conflicts with an existing file"));
         }
         const auto capturedHash = core::FormatSha256Hex(core::Sha256(bytes));

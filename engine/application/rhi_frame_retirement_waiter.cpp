@@ -7,12 +7,12 @@
 
 namespace duct::app {
 
-void RhiFrameRetirementWaiter::SetDevice(rhi::RHIDevice* device) noexcept {
+void RhiFrameRetirementWaiter::SetDevice(rhi::Device* device) noexcept {
     device_ = device;
 }
 
-auto RhiFrameRetirementWaiter::TrackSubmittedFrame(render::RenderFrameSerial serial,
-                                                   RenderFrameResourceContext context)
+auto RhiFrameRetirementWaiter::TrackSubmittedFrame(render::FrameSerial serial,
+                                                   FrameResourceContext context)
     -> Result<void> {
     if (serial.value == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -44,7 +44,7 @@ auto RhiFrameRetirementWaiter::TrackSubmittedFrame(render::RenderFrameSerial ser
     return Result<void>::Ok();
 }
 
-auto RhiFrameRetirementWaiter::WaitForFrameRetirement(render::RenderFrameSerial serial)
+auto RhiFrameRetirementWaiter::WaitForFrameRetirement(render::FrameSerial serial)
     -> Result<void> {
     if (device_ == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,

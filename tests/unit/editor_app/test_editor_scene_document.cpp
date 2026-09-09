@@ -24,7 +24,7 @@ struct SceneDocumentHarness {
     duct::core::TypeRegistry typeRegistry;
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
-    duct::scene::SceneSerializer serializer{typeRegistry};
+    duct::scene::Serializer serializer{typeRegistry};
     duct::editor_framework::CommandStack commandStack;
 };
 
@@ -106,7 +106,7 @@ TEST(EditorSceneDocument, SaveWritesUnknownComponentsBack) {
     const auto id = harness.sceneWorld.GetSceneId(entity);
     ASSERT_TRUE(id.has_value());
 
-    auto storeResult = harness.world.GetSingleton<duct::scene::SceneUnknownComponentStore>();
+    auto storeResult = harness.world.GetSingleton<duct::scene::UnknownComponentStore>();
     ASSERT_TRUE(storeResult.IsOk());
     const std::vector<std::byte> payload{std::byte{0xAA}, std::byte{0xBB}};
     storeResult.Unwrap().get().byEntity[id.value()].push_back(duct::scene::UnknownComponentRecord{
@@ -153,7 +153,7 @@ TEST(EditorSceneDocument, BusyWriterPreservesDirtyDocumentAndMissingSaveAsTarget
         harness.serializer, harness.commandStack, content, 17, true, temp.Path());
     ASSERT_TRUE(doc.IsOk());
     const auto previousId = doc.Unwrap()->Id();
-    auto writer = duct::asset_database::ProjectAssetWriteSession::Begin(temp.Path());
+    auto writer = duct::asset_database::WriteSession::Begin(temp.Path());
     ASSERT_TRUE(writer.IsOk());
     auto saved = doc.Unwrap()->SaveAs(content / "Main.ductscene");
     EXPECT_TRUE(saved.IsErr());

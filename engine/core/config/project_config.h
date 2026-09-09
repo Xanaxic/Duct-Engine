@@ -50,10 +50,10 @@ struct Project {
 [[nodiscard]] auto BuildProjectManifestBytes(const Project& project)
     -> Result<std::vector<std::byte>>;
 
-[[nodiscard]] auto ResolveProjectContentPath(const Project& project, std::string_view relativePath)
+[[nodiscard]] auto ResolveContentPath(const Project& project, std::string_view relativePath)
     -> Result<std::filesystem::path>;
 
-[[nodiscard]] auto ResolveProjectDefaultScenePath(const Project& project)
+[[nodiscard]] auto ResolveDefaultScenePath(const Project& project)
     -> Result<std::filesystem::path>;
 
 } // namespace duct::config

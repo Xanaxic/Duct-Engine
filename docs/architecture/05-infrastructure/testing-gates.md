@@ -168,7 +168,7 @@ In this mode:
 - malformed XML, zero executed tests, producer/stage mismatch, missing required files and evidence
   directory contamination are gate failures
 
-Required validation workloads use `RHIValidationPolicy::Required`, not a configuration bool as
+Required validation workloads use `ValidationPolicy::Required`, not a configuration bool as
 activation proof. They retain a backend-neutral diagnostics handle across device teardown and
 require a finalized, facility-complete report with zero warning/error/corruption/dropped messages
 and no collector overflow. Vulkan requires the validation layer, debug-utils and persistent debug

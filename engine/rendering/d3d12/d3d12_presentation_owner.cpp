@@ -19,28 +19,28 @@ namespace {
 
 inline constexpr std::uint32_t kMaxOutstandingPresentationRetirements = 64;
 
-[[nodiscard]] constexpr auto ToBackendTarget(PresentationTargetHandle handle) noexcept
-    -> ::duct::rhi::detail::BackendPresentationTargetHandle {
+[[nodiscard]] constexpr auto ToRegistryHandle(PresentationTargetHandle handle) noexcept
+    -> ::duct::rhi::detail::PresentationTargetRegistryHandle {
     return {.index = handle.index, .generation = handle.generation};
 }
 
 [[nodiscard]] auto
-ToPublicTarget(::duct::rhi::detail::BackendPresentationTargetHandle handle) noexcept
+ToPublicTarget(::duct::rhi::detail::PresentationTargetRegistryHandle handle) noexcept
     -> PresentationTargetHandle {
     return {handle.index, handle.generation};
 }
 
-[[nodiscard]] constexpr auto ToBackendPacingRole(PresentationPacingRole role) noexcept
-    -> ::duct::rhi::detail::BackendPresentationTargetPacingRole {
+[[nodiscard]] constexpr auto ToRegistryPacingRole(PresentationPacingRole role) noexcept
+    -> ::duct::rhi::detail::PresentationTargetPacingRole {
     return role == PresentationPacingRole::PrimaryFramePacer
-               ? ::duct::rhi::detail::BackendPresentationTargetPacingRole::PrimaryFramePacer
-               : ::duct::rhi::detail::BackendPresentationTargetPacingRole::Follower;
+               ? ::duct::rhi::detail::PresentationTargetPacingRole::PrimaryFramePacer
+               : ::duct::rhi::detail::PresentationTargetPacingRole::Follower;
 }
 
 [[nodiscard]] constexpr auto
-ToPublicPacingRole(::duct::rhi::detail::BackendPresentationTargetPacingRole role) noexcept
+ToPublicPacingRole(::duct::rhi::detail::PresentationTargetPacingRole role) noexcept
     -> PresentationPacingRole {
-    return role == ::duct::rhi::detail::BackendPresentationTargetPacingRole::PrimaryFramePacer
+    return role == ::duct::rhi::detail::PresentationTargetPacingRole::PrimaryFramePacer
                ? PresentationPacingRole::PrimaryFramePacer
                : PresentationPacingRole::Follower;
 }
@@ -61,7 +61,7 @@ struct D3D12PresentationOwner::Record {
 };
 
 struct D3D12PresentationOwner::RetirementRecord {
-    ::duct::rhi::detail::BackendPresentationTargetRetirementKey key{};
+    ::duct::rhi::detail::PresentationTargetRetirementKey key{};
     ::duct::rhi::detail::PresentationRetirementId retirementId{};
     bool retired = false;
 };
@@ -150,7 +150,7 @@ auto D3D12PresentationOwner::CreateTargetRecord(const platform::Window& window,
     }
 
     auto reserved = targetRegistry_.ReserveCreation(
-        window.Id(), ToBackendPacingRole(desc.pacingRole), desc.debugName);
+        window.Id(), ToRegistryPacingRole(desc.pacingRole), desc.debugName);
     if (reserved.IsErr()) {
         return Result<PresentationTargetHandle>::Err(std::move(reserved).TakeError());
     }
@@ -223,7 +223,7 @@ auto D3D12PresentationOwner::CreateTargetRecord(const platform::Window& window,
 
 auto D3D12PresentationOwner::ResolveRecord(PresentationTargetHandle handle, const char* operation)
     -> Result<std::reference_wrapper<Record>> {
-    auto identity = targetRegistry_.ResolveLive(ToBackendTarget(handle), operation);
+    auto identity = targetRegistry_.ResolveLive(ToRegistryHandle(handle), operation);
     if (identity.IsErr()) {
         return Result<std::reference_wrapper<Record>>::Err(std::move(identity).TakeError());
     }
@@ -239,7 +239,7 @@ auto D3D12PresentationOwner::ResolveRecord(PresentationTargetHandle handle, cons
 auto D3D12PresentationOwner::ResolveRecord(PresentationTargetHandle handle,
                                            const char* operation) const
     -> Result<std::reference_wrapper<const Record>> {
-    auto identity = targetRegistry_.ResolveLive(ToBackendTarget(handle), operation);
+    auto identity = targetRegistry_.ResolveLive(ToRegistryHandle(handle), operation);
     if (identity.IsErr()) {
         return Result<std::reference_wrapper<const Record>>::Err(std::move(identity).TakeError());
     }
@@ -255,7 +255,7 @@ auto D3D12PresentationOwner::ResolveRecord(PresentationTargetHandle handle,
 auto D3D12PresentationOwner::GetTargetInfo(PresentationTargetHandle target) const
     -> Result<PresentationTargetInfo> {
     auto identity =
-        targetRegistry_.ResolveLive(ToBackendTarget(target), "GetPresentationTargetInfo");
+        targetRegistry_.ResolveLive(ToRegistryHandle(target), "GetPresentationTargetInfo");
     if (identity.IsErr()) {
         return Result<PresentationTargetInfo>::Err(std::move(identity).TakeError());
     }
@@ -459,7 +459,7 @@ auto D3D12PresentationOwner::PresentActiveTargets()
                 std::move(recordResult).TakeError());
         }
         auto identity =
-            targetRegistry_.ResolveLive(ToBackendTarget(handle), "SubmitAndPresent pacing role");
+            targetRegistry_.ResolveLive(ToRegistryHandle(handle), "SubmitAndPresent pacing role");
         if (identity.IsErr()) {
             return Result<std::vector<PresentationTargetSubmitOutcome>>::Err(
                 std::move(identity).TakeError());
@@ -564,7 +564,7 @@ auto D3D12PresentationOwner::ReleaseTarget(PresentationTargetHandle target)
         return Result<PresentationTargetRetirementTicket>::Err(std::move(reservation).TakeError());
     }
     const auto retirementId = reservation.Unwrap();
-    auto retirement = targetRegistry_.BeginRetirement(ToBackendTarget(target));
+    auto retirement = targetRegistry_.BeginRetirement(ToRegistryHandle(target));
     if (retirement.IsErr()) {
         Error error = std::move(retirement).TakeError();
         auto cancel = retirementTracker_.CancelReservation(retirementId);

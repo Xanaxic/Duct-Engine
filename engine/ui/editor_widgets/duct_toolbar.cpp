@@ -46,7 +46,7 @@ struct ResolvedToolbarChrome {
 };
 
 struct ResolvedToolbarItemStyle {
-    ui_theme::UiFontBinding body{};
+    ui_theme::FontBinding body{};
     dgui::Color raisedHover = 0;
     dgui::Color inset = 0;
     dgui::Color border = 0;
@@ -171,7 +171,7 @@ struct ResolvedToolbarItemStyle {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ResolveColor(const dgui::Context& context, ui_theme::UiColorRole role)
+[[nodiscard]] auto ResolveColor(const dgui::Context& context, ui_theme::ColorRole role)
     -> Result<dgui::Color> {
     return context.ResolveColor(role);
 }
@@ -181,14 +181,14 @@ struct ResolvedToolbarItemStyle {
     DUCT_TRY(detail::ValidateContext(context, "Toolbar"));
     switch (desc.kind) {
     case ToolbarKind::AssetBrowser: {
-        DUCT_TRY_ASSIGN(auto fill, ResolveColor(context, ui_theme::UiColorRole::SurfaceRaised));
+        DUCT_TRY_ASSIGN(auto fill, ResolveColor(context, ui_theme::ColorRole::SurfaceRaised));
         return Result<ResolvedToolbarChrome>::Ok({.fill = fill});
     }
     case ToolbarKind::Console:
     case ToolbarKind::OutputLog: {
-        DUCT_TRY_ASSIGN(auto fill, ResolveColor(context, ui_theme::UiColorRole::SurfaceToolbar));
+        DUCT_TRY_ASSIGN(auto fill, ResolveColor(context, ui_theme::ColorRole::SurfaceToolbar));
         DUCT_TRY_ASSIGN(auto divider,
-                        ResolveColor(context, ui_theme::UiColorRole::NavigationShadow));
+                        ResolveColor(context, ui_theme::ColorRole::NavigationShadow));
         return Result<ResolvedToolbarChrome>::Ok(
             {.fill = fill,
              .divider = dgui::WithAlpha(divider, kConsoleToolbarDividerAlpha),
@@ -196,16 +196,16 @@ struct ResolvedToolbarItemStyle {
              .drawsBottomDivider = true});
     }
     case ToolbarKind::Global: {
-        DUCT_TRY_ASSIGN(auto fill, ResolveColor(context, ui_theme::UiColorRole::SurfacePanel));
+        DUCT_TRY_ASSIGN(auto fill, ResolveColor(context, ui_theme::ColorRole::SurfacePanel));
         return Result<ResolvedToolbarChrome>::Ok({.fill = fill});
     }
     case ToolbarKind::Context: {
-        DUCT_TRY_ASSIGN(auto fill, ResolveColor(context, ui_theme::UiColorRole::SurfaceMetadata));
+        DUCT_TRY_ASSIGN(auto fill, ResolveColor(context, ui_theme::ColorRole::SurfaceMetadata));
         return Result<ResolvedToolbarChrome>::Ok({.fill = fill});
     }
     case ToolbarKind::ContextSegmentedGroup: {
-        DUCT_TRY_ASSIGN(auto fill, ResolveColor(context, ui_theme::UiColorRole::SurfaceInset));
-        DUCT_TRY_ASSIGN(auto border, ResolveColor(context, ui_theme::UiColorRole::Border));
+        DUCT_TRY_ASSIGN(auto fill, ResolveColor(context, ui_theme::ColorRole::SurfaceInset));
+        DUCT_TRY_ASSIGN(auto border, ResolveColor(context, ui_theme::ColorRole::Border));
         return Result<ResolvedToolbarChrome>::Ok(
             {.fill = fill,
              .border = dgui::WithAlpha(border, 96),
@@ -221,18 +221,18 @@ struct ResolvedToolbarItemStyle {
 [[nodiscard]] auto ResolveItemStyle(const dgui::Context& context)
     -> Result<ResolvedToolbarItemStyle> {
     DUCT_TRY(detail::ValidateContext(context, "Toolbar item"));
-    DUCT_TRY_ASSIGN(auto body, context.ResolveFont(ui_theme::UiFontRole::Body));
+    DUCT_TRY_ASSIGN(auto body, context.ResolveFont(ui_theme::FontRole::Body));
     DUCT_TRY_ASSIGN(auto raisedHover,
-                    ResolveColor(context, ui_theme::UiColorRole::SurfaceRaisedHover));
-    DUCT_TRY_ASSIGN(auto inset, ResolveColor(context, ui_theme::UiColorRole::SurfaceInset));
-    DUCT_TRY_ASSIGN(auto border, ResolveColor(context, ui_theme::UiColorRole::Border));
-    DUCT_TRY_ASSIGN(auto text, ResolveColor(context, ui_theme::UiColorRole::TextPrimary));
+                    ResolveColor(context, ui_theme::ColorRole::SurfaceRaisedHover));
+    DUCT_TRY_ASSIGN(auto inset, ResolveColor(context, ui_theme::ColorRole::SurfaceInset));
+    DUCT_TRY_ASSIGN(auto border, ResolveColor(context, ui_theme::ColorRole::Border));
+    DUCT_TRY_ASSIGN(auto text, ResolveColor(context, ui_theme::ColorRole::TextPrimary));
     DUCT_TRY_ASSIGN(auto textSecondary,
-                    ResolveColor(context, ui_theme::UiColorRole::TextSecondary));
-    DUCT_TRY_ASSIGN(auto textMuted, ResolveColor(context, ui_theme::UiColorRole::TextDisabled));
-    DUCT_TRY_ASSIGN(auto accent, ResolveColor(context, ui_theme::UiColorRole::Accent));
-    DUCT_TRY_ASSIGN(auto selected, ResolveColor(context, ui_theme::UiColorRole::SurfaceSelected));
-    DUCT_TRY_ASSIGN(auto error, ResolveColor(context, ui_theme::UiColorRole::Error));
+                    ResolveColor(context, ui_theme::ColorRole::TextSecondary));
+    DUCT_TRY_ASSIGN(auto textMuted, ResolveColor(context, ui_theme::ColorRole::TextDisabled));
+    DUCT_TRY_ASSIGN(auto accent, ResolveColor(context, ui_theme::ColorRole::Accent));
+    DUCT_TRY_ASSIGN(auto selected, ResolveColor(context, ui_theme::ColorRole::SurfaceSelected));
+    DUCT_TRY_ASSIGN(auto error, ResolveColor(context, ui_theme::ColorRole::Error));
     return Result<ResolvedToolbarItemStyle>::Ok({.body = body,
                                                  .raisedHover = raisedHover,
                                                  .inset = inset,

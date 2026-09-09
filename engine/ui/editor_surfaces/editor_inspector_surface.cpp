@@ -43,7 +43,7 @@ struct DrawContext {
     const dgui::Context& dguiContext;
     const InspectorDesc& desc;
     InspectorResult result;
-    ui_runtime::UiLayoutScale scale;
+    ui_runtime::LayoutScale scale;
     bool continuousCancelEmitted = false;
     bool continuousCommitEmitted = false;
 };
@@ -80,7 +80,7 @@ constexpr float kScrollbarGutterWidth = 11.0F;
     return {.min = Min(rect), .max = Max(rect)};
 }
 
-[[nodiscard]] auto IsValidFont(const ui_theme::UiFontBinding& font) noexcept -> bool {
+[[nodiscard]] auto IsValidFont(const ui_theme::FontBinding& font) noexcept -> bool {
     return font.handle.IsValid() && std::isfinite(font.sizePx) && font.sizePx > 0.0F;
 }
 
@@ -214,18 +214,18 @@ void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& h
                                   Scaled(context, logicalThickness));
 }
 
-[[nodiscard]] auto Text(DrawContext& context, const ui_theme::UiFontBinding& font,
+[[nodiscard]] auto Text(DrawContext& context, const ui_theme::FontBinding& font,
                         dgui::Vec2 position, std::string_view value, dgui::Color color,
                         float logicalSize) -> Result<void> {
     return context.canvas.AddText(font, Scaled(context, logicalSize), position, color, value);
 }
 
-[[nodiscard]] auto Measure(DrawContext& context, const ui_theme::UiFontBinding& font,
+[[nodiscard]] auto Measure(DrawContext& context, const ui_theme::FontBinding& font,
                            std::string_view value, float logicalSize) -> Result<dgui::Vec2> {
     return context.canvas.MeasureText(font, Scaled(context, logicalSize), value);
 }
 
-[[nodiscard]] auto TextVerticalCenter(DrawContext& context, const ui_theme::UiFontBinding& font,
+[[nodiscard]] auto TextVerticalCenter(DrawContext& context, const ui_theme::FontBinding& font,
                                       const Rect& rect, std::string_view value,
                                       dgui::Color color, float logicalLeftInset,
                                       float logicalSize) -> Result<void> {
@@ -239,7 +239,7 @@ void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& h
                 value, color, logicalSize);
 }
 
-[[nodiscard]] auto TextCentered(DrawContext& context, const ui_theme::UiFontBinding& font,
+[[nodiscard]] auto TextCentered(DrawContext& context, const ui_theme::FontBinding& font,
                                 const Rect& rect, std::string_view value, dgui::Color color,
                                 float logicalSize) -> Result<void> {
     auto measured = Measure(context, font, value, logicalSize);
@@ -719,7 +719,7 @@ template <typename Row>
          .rect = ToDguiRect(field),
          .options = options,
          .selectedOption = options[selectedIndex].id,
-         .fontRole = ui_theme::UiFontRole::Body,
+         .fontRole = ui_theme::FontRole::Body,
          .disabled = !context.desc.interactionEnabled ||
                      row.access != InspectorPropertyAccess::Editable});
     if (selection.IsErr()) {

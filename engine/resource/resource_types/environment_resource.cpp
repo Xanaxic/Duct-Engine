@@ -17,7 +17,7 @@ using duct::resource::detail::ReadU32LE;
 using duct::resource::detail::WriteU32LE;
 
 constexpr std::uint32_t kMagicDENV = 0x564E4544; // "DENV" in little-endian
-constexpr std::uint32_t kVersionV1 = 1;
+constexpr std::uint32_t kFormatVersion1 = 1;
 constexpr std::size_t kHeaderSize = 52;
 constexpr std::size_t kRgba16fBytesPerTexel = 8;
 
@@ -236,7 +236,7 @@ auto WriteEnvironmentToBytes(const EnvironmentResource& environment)
     out.reserve(kHeaderSize + environment.GetEnvCubemapData().size() +
                 environment.GetIrradianceData().size() + environment.GetPrefilterData().size());
     WriteU32LE(out, kMagicDENV);
-    WriteU32LE(out, kVersionV1);
+    WriteU32LE(out, kFormatVersion1);
     WriteU32LE(out, 0); // flags
     WriteU32LE(out, environment.GetEnvCubemapSize());
     WriteU32LE(out, environment.GetEnvCubemapMipLevels());
@@ -280,7 +280,7 @@ auto duct::resource::ResourceTraits<duct::resource::EnvironmentResource>::LoadFr
     ptr += 4;
 
     const std::uint32_t version = ReadU32LE(ptr);
-    if (version != kVersionV1) {
+    if (version != kFormatVersion1) {
         return duct::Result<EnvironmentResource>::Err(duct::ErrorCode::SchemaVersionMismatch,
                                                       "Unsupported .ductenv version",
                                                       duct::ErrorSubsystem::Resource);

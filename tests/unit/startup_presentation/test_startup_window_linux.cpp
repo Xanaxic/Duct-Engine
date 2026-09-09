@@ -9,8 +9,8 @@ namespace {
 
 using duct::ErrorCode;
 using duct::ErrorSubsystem;
-using duct::startup_presentation::StartupSplashSnapshot;
-using duct::startup_presentation::StartupSplashSpec;
+using duct::startup_presentation::SplashSnapshot;
+using duct::startup_presentation::SplashSpec;
 using duct::startup_presentation::StartupWindow;
 using duct::startup_presentation::StartupWindowUnavailable;
 
@@ -31,7 +31,7 @@ TEST(StartupWindowLinux, ReportsTypedUnavailableCapabilityWithoutNativeSideEffec
 }
 
 TEST(StartupWindowLinux, CreateReturnsTheSameUnavailableDiagnostic) {
-    auto created = StartupWindow::Create(StartupSplashSpec{}, StartupSplashSnapshot{});
+    auto created = StartupWindow::Create(SplashSpec{}, SplashSnapshot{});
     ASSERT_TRUE(created.IsErr());
     ExpectLinuxUnavailableDiagnostic(created.GetError());
 }

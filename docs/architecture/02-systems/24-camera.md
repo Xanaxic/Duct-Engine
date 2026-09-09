@@ -96,7 +96,7 @@ Inspector 显示/写回使用：
   注册，stable name `"duct::camera::ProjectionType"`，因此 Inspector 显示 `Perspective`/`Orthographic`
   名称而非裸整数（见 `14-serialization.md` 枚举属性契约）。
 - `duct_camera` 提供
-  `RegisterCameraReflection(core::TypeRegistry&, ecs::ComponentInspectorRegistry&, ecs::ComponentEditorRegistry&)`：
+  `RegisterReflection(core::TypeRegistry&, ecs::ComponentInspectorRegistry&, ecs::ComponentEditorRegistry&)`：
   一次性把 component + enum metadata 注册进 TypeRegistry，并把只读 accessor 注册进
   ComponentInspectorRegistry、mutable accessor 注册进 ComponentEditorRegistry；幂等，可在编辑器启动时安全调用。
   `duct_camera` 为此依赖 `duct_serialization`。

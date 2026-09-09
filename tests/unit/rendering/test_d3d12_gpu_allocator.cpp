@@ -17,8 +17,8 @@ using duct::rhi::GpuMemoryBudgetClass;
 using duct::rhi::GpuMemoryDomain;
 using duct::rhi::GpuMemoryPressureLevel;
 using duct::rhi::MemoryUsage;
-using duct::rhi::RhiBackingBlockDesc;
-using duct::rhi::RhiPlacedResourceKind;
+using duct::rhi::BackingBlockDesc;
+using duct::rhi::PlacedResourceKind;
 using duct::rhi::ShaderStageMask;
 using duct::rhi::TextureDesc;
 using duct::rhi::TextureDimension;
@@ -65,14 +65,14 @@ TEST(D3D12GpuAllocator, MapsRf10DomainsToD3D12Policies) {
 }
 
 TEST(D3D12GpuAllocator, BackingBlockMetadataPreservesRf10AllocationContract) {
-    const RhiBackingBlockDesc desc{
+    const BackingBlockDesc desc{
         .size = 4096,
         .alignment = 256,
         .requiredResourceSize = 4096,
         .requiredResourceAlignment = 256,
         .memoryTypeBits = 0x1,
         .domain = GpuMemoryDomain::DeviceLocalHostVisible,
-        .allowedResourceKinds = RhiPlacedResourceKind::Buffer | RhiPlacedResourceKind::Texture,
+        .allowedResourceKinds = PlacedResourceKind::Buffer | PlacedResourceKind::Texture,
         .mappingCoherency = GpuMappingCoherency::PersistentMapped,
         .budgetClass = GpuMemoryBudgetClass::Streaming,
         .debugName = "rf10 d3d12 backing",
@@ -148,16 +148,16 @@ TEST(D3D12GpuAllocator, PlacedCompatibilityMaskSeparatesDomainAndResourceFamily)
     ASSERT_TRUE(renderTargetDesc.IsOk()) << renderTargetDesc.GetError().Message();
 
     auto deviceLocalBuffer = D3D12PlacedResourceCompatibilityMask(
-        RhiPlacedResourceKind::Buffer, GpuMemoryDomain::DeviceLocal, bufferDesc.Unwrap());
+        PlacedResourceKind::Buffer, GpuMemoryDomain::DeviceLocal, bufferDesc.Unwrap());
     ASSERT_TRUE(deviceLocalBuffer.IsOk()) << deviceLocalBuffer.GetError().Message();
     auto uploadBuffer = D3D12PlacedResourceCompatibilityMask(
-        RhiPlacedResourceKind::Buffer, GpuMemoryDomain::Upload, bufferDesc.Unwrap());
+        PlacedResourceKind::Buffer, GpuMemoryDomain::Upload, bufferDesc.Unwrap());
     ASSERT_TRUE(uploadBuffer.IsOk()) << uploadBuffer.GetError().Message();
     auto sampledTextureMask = D3D12PlacedResourceCompatibilityMask(
-        RhiPlacedResourceKind::Texture, GpuMemoryDomain::DeviceLocal, sampledDesc.Unwrap());
+        PlacedResourceKind::Texture, GpuMemoryDomain::DeviceLocal, sampledDesc.Unwrap());
     ASSERT_TRUE(sampledTextureMask.IsOk()) << sampledTextureMask.GetError().Message();
     auto renderTargetTextureMask = D3D12PlacedResourceCompatibilityMask(
-        RhiPlacedResourceKind::Texture, GpuMemoryDomain::DeviceLocal, renderTargetDesc.Unwrap());
+        PlacedResourceKind::Texture, GpuMemoryDomain::DeviceLocal, renderTargetDesc.Unwrap());
     ASSERT_TRUE(renderTargetTextureMask.IsOk()) << renderTargetTextureMask.GetError().Message();
 
     EXPECT_NE(deviceLocalBuffer.Unwrap(), uploadBuffer.Unwrap());
@@ -165,7 +165,7 @@ TEST(D3D12GpuAllocator, PlacedCompatibilityMaskSeparatesDomainAndResourceFamily)
     EXPECT_NE(sampledTextureMask.Unwrap(), renderTargetTextureMask.Unwrap());
 
     auto invalidKind = D3D12PlacedResourceCompatibilityMask(
-        RhiPlacedResourceKind::Buffer | RhiPlacedResourceKind::Texture,
+        PlacedResourceKind::Buffer | PlacedResourceKind::Texture,
         GpuMemoryDomain::DeviceLocal, bufferDesc.Unwrap());
     EXPECT_TRUE(invalidKind.IsErr());
 }
@@ -230,14 +230,14 @@ TEST(D3D12GpuAllocator, SampledDepthTextureUsesTypelessResourceFormat) {
 
 TEST(D3D12GpuAllocator, UninitializedAllocatorReportsD3D12MABoundary) {
     D3D12GpuAllocator allocator;
-    const RhiBackingBlockDesc desc{
+    const BackingBlockDesc desc{
         .size = 4096,
         .alignment = 256,
         .requiredResourceSize = 4096,
         .requiredResourceAlignment = 256,
         .memoryTypeBits = 0x1,
         .domain = GpuMemoryDomain::DeviceLocal,
-        .allowedResourceKinds = RhiPlacedResourceKind::Buffer,
+        .allowedResourceKinds = PlacedResourceKind::Buffer,
         .mappingCoherency = GpuMappingCoherency::NonMappable,
         .budgetClass = GpuMemoryBudgetClass::Default,
         .debugName = "uninitialized backing",

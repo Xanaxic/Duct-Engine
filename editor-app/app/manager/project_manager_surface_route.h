@@ -125,7 +125,7 @@ class ProjectManagerSurfaceRoute final {
     [[nodiscard]] auto FinalizeActionFrame() -> Result<void>;
     [[nodiscard]] auto CommitFinalizedFrameActions(app::EngineContext& engine,
                                                    SettingsSession& settings) -> Result<void>;
-    void SetUiScaleProjection(ui_runtime::UiUserScale scale) noexcept {
+    void SetUserScaleProjection(ui_runtime::UserScale scale) noexcept {
         state_.settingsDisplayScale = scale;
     }
     [[nodiscard]] auto RequestedVisualTarget() const noexcept

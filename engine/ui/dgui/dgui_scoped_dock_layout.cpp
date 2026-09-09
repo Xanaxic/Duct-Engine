@@ -209,7 +209,7 @@ struct DockLine {
     return Result<std::string>::Ok(filtered.str());
 }
 
-[[nodiscard]] auto CaptureFilteredIni(const detail::DguiScopedDockLayoutCaptureDesc& desc)
+[[nodiscard]] auto CaptureFilteredIni(const detail::ScopedDockLayoutCaptureDesc& desc)
     -> Result<std::string> {
     std::size_t size = 0;
     const char* native = ImGui::SaveIniSettingsToMemory(&size);
@@ -483,7 +483,7 @@ auto ValidateScopedDockLayoutBlob(const ScopedDockLayoutBlob& blob) -> Result<vo
 
 namespace detail {
 
-auto CaptureDguiScopedDockLayout(const DguiScopedDockLayoutCaptureDesc& desc)
+auto CaptureDguiScopedDockLayout(const ScopedDockLayoutCaptureDesc& desc)
     -> Result<ScopedDockLayoutBlob> {
     if (ImGui::GetCurrentContext() == nullptr ||
         (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_DockingEnable) == 0) {

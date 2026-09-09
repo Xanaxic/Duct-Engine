@@ -205,7 +205,7 @@ auto SceneRenderer::OnUpdate(const RenderViewData& view, const ViewCullingResult
             }
             material = &matGetResult.Unwrap().get();
 
-            if (!requireLoadedTexture(material->GetAlbedoMap(), "Albedo") ||
+            if (!requireLoadedTexture(material->GetBaseColorMap(), "Albedo") ||
                 !requireLoadedTexture(material->GetNormalMap(), "Normal") ||
                 !requireLoadedTexture(material->GetMetallicRoughnessMap(), "Metallic-roughness") ||
                 !requireLoadedTexture(material->GetEmissiveMap(), "Emissive")) {

@@ -188,7 +188,7 @@ TEST(ProjectConfig, LoadProjectParsesV1ManifestAndResolvesPaths) {
     EXPECT_EQ(project.engineConfigPath,
               std::filesystem::weakly_canonical(temp.Subpath("engine.toml")));
 
-    auto defaultScene = duct::config::ResolveProjectDefaultScenePath(project);
+    auto defaultScene = duct::config::ResolveDefaultScenePath(project);
     ASSERT_TRUE(defaultScene.IsOk()) << defaultScene.GetError().Message();
     EXPECT_EQ(defaultScene.Unwrap(), (std::filesystem::weakly_canonical(temp.Subpath("content")) /
                                       "scenes/editor_default.scene")
@@ -332,13 +332,13 @@ TEST(ProjectConfig, ResolveProjectContentPathRejectsTraversal) {
     const auto projectPath = WriteValidProject(temp);
     auto project = duct::config::LoadProject(projectPath).Unwrap();
 
-    auto ok = duct::config::ResolveProjectContentPath(project, "scenes/new.scene");
+    auto ok = duct::config::ResolveContentPath(project, "scenes/new.scene");
     ASSERT_TRUE(ok.IsOk()) << ok.GetError().Message();
     EXPECT_EQ(ok.Unwrap(),
               (std::filesystem::weakly_canonical(temp.Subpath("content")) / "scenes/new.scene")
                   .lexically_normal());
 
-    auto bad = duct::config::ResolveProjectContentPath(project, "../outside.scene");
+    auto bad = duct::config::ResolveContentPath(project, "../outside.scene");
     ASSERT_TRUE(bad.IsErr());
     EXPECT_EQ(bad.GetError().Code(), duct::ErrorCode::InvalidPath);
 }

@@ -166,7 +166,7 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
 - `RunBootstrap()` 同时创建唯一 bootstrap-lifetime `SettingsSession`：进程内只加载一次
   `editor_settings.toml`，Manager 与 Workspace 的 launch descriptor、render path、surface projection 和
   window size policy 都借用该 owner。Project Manager Settings 与 Workspace 临时 Settings 齿轮提交的是
-  同一个 `UiUserScale`；选择在下一帧触发同一 `ProductUiHost` generation rebuild，并在 coordinator
+  同一个 `UserScale`；选择在下一帧触发同一 `ProductUiHost` generation rebuild，并在 coordinator
   终止后由 session 原子保存一次。Workbench 与各 surface 不得再次加载、保存或持有第二份 settings。
 - Project Manager product session 是错误展示边界：反馈摘要与详情只呈现用户可行动的消息、
   subsystem/code、native code 和 related error，不显示 `source_location` 的 `.cpp`、行号、函数签名或

@@ -24,7 +24,7 @@ ImGuiFontAtlas::~ImGuiFontAtlas() {
     Shutdown();
 }
 
-auto ImGuiFontAtlas::Build(rhi::RHIDevice& device, ImGuiContext* context) -> Result<void> {
+auto ImGuiFontAtlas::Build(rhi::Device& device, ImGuiContext* context) -> Result<void> {
     if (device_ != nullptr) {
         return Result<void>::Err(ErrorCode::InvalidState, "ImGuiFontAtlas already built",
                                  duct::ErrorSubsystem::Editor);

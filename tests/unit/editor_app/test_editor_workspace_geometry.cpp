@@ -23,7 +23,7 @@ SolveDefaultGeometry(const WorkspaceAcceptedState& state,
                              .width = 1600.0F,
                              .height = 900.0F,
                          },
-                     duct::ui_runtime::UiLayoutScale uiScale = duct::test::MakeUiLayoutScale(),
+                     duct::ui_runtime::LayoutScale uiScale = duct::test::MakeLayoutScale(),
                      WorkspaceSizeTier sizeTier = WorkspaceSizeTier::UsableMinimum)
     -> Result<WorkspaceGeometry> {
     return SolveWorkspaceGeometry({
@@ -150,7 +150,7 @@ TEST(EditorWorkspaceGeometry, EmergencyMinimumSolvesWhenUsableMinimumCannot) {
 
     const auto usable = SolveDefaultGeometry(state, registry, constrained);
     const auto emergency =
-        SolveDefaultGeometry(state, registry, constrained, duct::test::MakeUiLayoutScale(),
+        SolveDefaultGeometry(state, registry, constrained, duct::test::MakeLayoutScale(),
                              WorkspaceSizeTier::EmergencyMinimum);
 
     EXPECT_TRUE(usable.IsErr());
@@ -179,7 +179,7 @@ TEST(EditorWorkspaceGeometry, CandidateReportsCapacityWithoutMaskingSolverFaults
                 .emergencyMinimum = {.width = 480.0F, .height = 270.0F},
             },
         .splitterThickness = 4.0F,
-        .uiScale = duct::test::MakeUiLayoutScale(),
+        .uiScale = duct::test::MakeLayoutScale(),
         .sizeTier = WorkspaceSizeTier::UsableMinimum,
         .paneTabHeight = 28.0F,
     });
@@ -196,7 +196,7 @@ TEST(EditorWorkspaceGeometry, CandidateReportsCapacityWithoutMaskingSolverFaults
                 .emergencyMinimum = {.width = 480.0F, .height = 270.0F},
             },
         .splitterThickness = 4.0F,
-        .uiScale = duct::test::MakeUiLayoutScale(),
+        .uiScale = duct::test::MakeLayoutScale(),
         .sizeTier = WorkspaceSizeTier::UsableMinimum,
         .paneTabHeight = 28.0F,
     });
@@ -440,9 +440,9 @@ TEST(EditorWorkspaceGeometry, SideWidthUsesUiScaleOnceAndPreservesTheRememberedE
     auto state = BuildDefaultWorkspace(registry);
     state.anchors.leftSideRememberedWidth = 600.0F;
     for (const auto userScale :
-         {duct::ui_runtime::UiUserScale::Percent100, duct::ui_runtime::UiUserScale::Percent125,
-          duct::ui_runtime::UiUserScale::Percent150}) {
-        const auto scale = duct::test::MakeUiLayoutScale(userScale);
+         {duct::ui_runtime::UserScale::Percent100, duct::ui_runtime::UserScale::Percent125,
+          duct::ui_runtime::UserScale::Percent150}) {
+        const auto scale = duct::test::MakeLayoutScale(userScale);
         const auto solved = SolveDefaultGeometry(
             state, registry, {.x = 0.0F, .y = 0.0F, .width = 3000.0F, .height = 1400.0F}, scale);
         ASSERT_TRUE(solved.IsOk()) << solved.GetError().Message();
@@ -531,17 +531,17 @@ TEST(EditorWorkspaceGeometry, NarrowViewportOmitsTheWholeTargetSet) {
 
 TEST(EditorWorkspaceGeometry, DockTargetDimensionsScaleAt125And150Percent) {
     struct ScaleExpectation {
-        duct::ui_runtime::UiUserScale userScale;
+        duct::ui_runtime::UserScale userScale;
         float localVisibleSize;
         float outerVisibleSize;
         float hitExtent;
     };
     const std::array expectations{
-        ScaleExpectation{.userScale = duct::ui_runtime::UiUserScale::Percent125,
+        ScaleExpectation{.userScale = duct::ui_runtime::UserScale::Percent125,
                          .localVisibleSize = 30.0F,
                          .outerVisibleSize = 40.0F,
                          .hitExtent = 50.0F},
-        ScaleExpectation{.userScale = duct::ui_runtime::UiUserScale::Percent150,
+        ScaleExpectation{.userScale = duct::ui_runtime::UserScale::Percent150,
                          .localVisibleSize = 36.0F,
                          .outerVisibleSize = 48.0F,
                          .hitExtent = 60.0F},
@@ -554,7 +554,7 @@ TEST(EditorWorkspaceGeometry, DockTargetDimensionsScaleAt125And150Percent) {
     };
 
     for (const auto& expectation : expectations) {
-        const auto scale = duct::test::MakeUiLayoutScale(expectation.userScale);
+        const auto scale = duct::test::MakeLayoutScale(expectation.userScale);
         SCOPED_TRACE(scale.Value());
         auto registry = MakeScenePaneRegistry();
         const auto state = BuildDefaultWorkspace(registry);

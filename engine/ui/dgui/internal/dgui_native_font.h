@@ -9,7 +9,7 @@ struct ImFont;
 
 namespace duct::dgui::detail {
 
-[[nodiscard]] auto ResolveNativeFont(ui_theme::UiFontHandle handle, std::string_view owner)
+[[nodiscard]] auto ResolveNativeFont(ui_theme::FontHandle handle, std::string_view owner)
     -> Result<ImFont*>;
 
 } // namespace duct::dgui::detail

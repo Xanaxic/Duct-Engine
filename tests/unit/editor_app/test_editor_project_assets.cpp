@@ -245,7 +245,7 @@ TEST_F(EditorProjectAssetsTest, InvalidIntentBatchDoesNotStartRefresh) {
 }
 
 TEST_F(EditorProjectAssetsTest, ProjectionKeepsSourceAndArtifactFailuresDistinct) {
-    asset_database::ProjectAssetCatalog source;
+    asset_database::Catalog source;
     source.projectRoot = project.projectRoot;
     source.contentRoot = project.contentRoot;
     source.folders.emplace_back("");
@@ -370,7 +370,7 @@ TEST_F(EditorProjectAssetsTest, DomainSnapshotSurvivesFrameCompletionAndAbort) {
 }
 
 TEST_F(EditorProjectAssetsTest, RefreshPreservesValidForwardNavigation) {
-    asset_database::ProjectAssetCatalog data;
+    asset_database::Catalog data;
     data.contentRoot = project.contentRoot;
     data.projectRoot = project.projectRoot;
     data.folders = {"", "Meshes", "Textures"};
@@ -389,7 +389,7 @@ TEST_F(EditorProjectAssetsTest, RefreshPreservesValidForwardNavigation) {
 }
 
 TEST_F(EditorProjectAssetsTest, RemovedFolderReturnsToExistingAncestorAndPrunesHistory) {
-    asset_database::ProjectAssetCatalog data;
+    asset_database::Catalog data;
     data.contentRoot = project.contentRoot;
     data.projectRoot = project.projectRoot;
     data.folders = {"", "Meshes"};
@@ -484,7 +484,7 @@ TEST_F(EditorProjectAssetsTest, RenameFolderRejectsContentRootAndIllegalNames) {
 TEST_F(EditorProjectAssetsTest, RenameFolderInterruptedJournalRecoversOnOpen) {
     ASSERT_TRUE(std::filesystem::create_directory(project.contentRoot / "Meshes"));
     ASSERT_TRUE(io::WriteTextFileAtomic(project.contentRoot / "Meshes/keep.txt", "keep").IsOk());
-    auto acquired = asset_database::ProjectAssetWriteSession::Begin(project.projectRoot);
+    auto acquired = asset_database::WriteSession::Begin(project.projectRoot);
     ASSERT_TRUE(acquired.IsOk()) << acquired.GetError().Message();
     auto writer = std::move(acquired).Unwrap();
     const auto staging = writer->StagingRoot();
@@ -587,7 +587,7 @@ TEST_F(EditorProjectAssetsTest, OpenAndSavedSceneReferencesPreventTrash) {
     ASSERT_TRUE(assets.Trash(stableId, sceneWorld, types).IsOk());
     Complete(true);
     EXPECT_TRUE(std::filesystem::exists(project.contentRoot / "mesh.gltf"));
-    scene::SceneSerializer serializer(types);
+    scene::Serializer serializer(types);
     auto bytes = serializer.Save(sceneWorld);
     ASSERT_TRUE(bytes.IsOk());
     ASSERT_TRUE(
@@ -797,7 +797,7 @@ TEST_F(EditorProjectAssetsTest, MissingSourceKeepsPublishedRuntimeArtifactAvaila
 
 TEST_F(EditorProjectAssetsTest, RegisterAuthoredSourceWritesSidecarAndKeepsAssetId) {
     core::TypeRegistry types;
-    scene::SceneSerializer serializer(types);
+    scene::Serializer serializer(types);
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
     auto bytes = serializer.Save(sceneWorld);
@@ -811,7 +811,7 @@ TEST_F(EditorProjectAssetsTest, RegisterAuthoredSourceWritesSidecarAndKeepsAsset
     EXPECT_TRUE(std::filesystem::exists(sidecar));
     Complete();
     EXPECT_FALSE(
-        std::filesystem::exists(asset_database::AssetDatabasePathForProject(project.projectRoot)));
+        std::filesystem::exists(asset_database::PathForProject(project.projectRoot)));
     auto meta = asset_database::LoadSourceMeta(scenePath);
     ASSERT_TRUE(meta.IsOk()) << meta.GetError().Message();
     EXPECT_FALSE(meta.Unwrap().assetId.IsNull());
@@ -845,7 +845,7 @@ TEST_F(EditorProjectAssetsTest, RegisterAuthoredSourceWritesSidecarAndKeepsAsset
 
 TEST_F(EditorProjectAssetsTest, RegisterAuthoredSourceScanningDoesNotCreateSidecar) {
     core::TypeRegistry types;
-    scene::SceneSerializer serializer(types);
+    scene::Serializer serializer(types);
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
     auto bytes = serializer.Save(sceneWorld);
@@ -863,7 +863,7 @@ TEST_F(EditorProjectAssetsTest, RegisterAuthoredSourceScanningDoesNotCreateSidec
 
 TEST_F(EditorProjectAssetsTest, ScanningProjectRejectsSceneSaveWithoutClearingDirty) {
     core::TypeRegistry types;
-    scene::SceneSerializer serializer(types);
+    scene::Serializer serializer(types);
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
     editor_framework::CommandStack commandStack;
@@ -885,7 +885,7 @@ TEST_F(EditorProjectAssetsTest, ScanningProjectRejectsSceneSaveWithoutClearingDi
 
 TEST_F(EditorProjectAssetsTest, SaveActiveSceneRegistersNativeSource) {
     core::TypeRegistry types;
-    scene::SceneSerializer serializer(types);
+    scene::Serializer serializer(types);
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
     editor_framework::EditContext editContext{.sceneWorld = &sceneWorld};
@@ -935,7 +935,7 @@ TEST_F(EditorProjectAssetsTest, SaveActiveSceneRegistersNativeSource) {
 
 TEST_F(EditorProjectAssetsTest, RegisteredSceneTrashRestoreAndRemovalValidation) {
     core::TypeRegistry types;
-    scene::SceneSerializer serializer(types);
+    scene::Serializer serializer(types);
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
     auto bytes = serializer.Save(sceneWorld);
@@ -985,7 +985,7 @@ TEST_F(EditorProjectAssetsTest, TrashFolderInternalSceneReferencesDoNotBlock) {
     auto mesh = world.AddComponent<scene::MeshRenderer>(entity.Unwrap());
     ASSERT_TRUE(mesh.IsOk());
     mesh.Unwrap().get().meshRef.assetId = id;
-    scene::SceneSerializer serializer(types);
+    scene::Serializer serializer(types);
     auto bytes = serializer.Save(sceneWorld);
     ASSERT_TRUE(bytes.IsOk());
     const auto scenePath = project.contentRoot / "Meshes/Main.ductscene";
@@ -1028,7 +1028,7 @@ TEST_F(EditorProjectAssetsTest, TrashFolderExternalSceneReferenceLeavesDiskUncha
     auto mesh = world.AddComponent<scene::MeshRenderer>(entity.Unwrap());
     ASSERT_TRUE(mesh.IsOk());
     mesh.Unwrap().get().meshRef.assetId = id;
-    scene::SceneSerializer serializer(types);
+    scene::Serializer serializer(types);
     auto bytes = serializer.Save(sceneWorld);
     ASSERT_TRUE(bytes.IsOk());
     ASSERT_TRUE(io::WriteBinaryFileAtomic(project.contentRoot / "Outside.ductscene", bytes.Unwrap())
@@ -1093,7 +1093,7 @@ TEST_F(EditorProjectAssetsTest, TrashFolderOpenSceneDocumentRefusesAndKeepsBindi
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
     core::TypeRegistry types;
-    scene::SceneSerializer serializer(types);
+    scene::Serializer serializer(types);
     auto bytes = serializer.Save(sceneWorld);
     ASSERT_TRUE(bytes.IsOk());
     const auto scenePath = project.contentRoot / "Meshes/Main.ductscene";
@@ -1125,7 +1125,7 @@ TEST_F(EditorProjectAssetsTest, TrashFolderDirtyOpenSceneCancelLeavesDiskUnchang
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
     core::TypeRegistry types;
-    scene::SceneSerializer serializer(types);
+    scene::Serializer serializer(types);
     auto bytes = serializer.Save(sceneWorld);
     ASSERT_TRUE(bytes.IsOk());
     const auto scenePath = project.contentRoot / "Scenes/Main.ductscene";
@@ -1157,7 +1157,7 @@ TEST_F(EditorProjectAssetsTest, TrashFolderDirtyOpenSceneSaveThenCloseDeletesFol
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
     core::TypeRegistry types;
-    scene::SceneSerializer serializer(types);
+    scene::Serializer serializer(types);
     auto bytes = serializer.Save(sceneWorld);
     ASSERT_TRUE(bytes.IsOk());
     const auto scenePath = project.contentRoot / "Scenes/Main.ductscene";
@@ -1188,7 +1188,7 @@ TEST_F(EditorProjectAssetsTest, TrashFolderDirtyOpenSceneDiscardThenCloseDeletes
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
     core::TypeRegistry types;
-    scene::SceneSerializer serializer(types);
+    scene::Serializer serializer(types);
     auto bytes = serializer.Save(sceneWorld);
     ASSERT_TRUE(bytes.IsOk());
     const auto scenePath = project.contentRoot / "Scenes/Main.ductscene";
@@ -1218,7 +1218,7 @@ TEST_F(EditorProjectAssetsTest, RenameFolderRelocatesDirtyOpenSceneThenSaveClose
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
     core::TypeRegistry types;
-    scene::SceneSerializer serializer(types);
+    scene::Serializer serializer(types);
     auto bytes = serializer.Save(sceneWorld);
     ASSERT_TRUE(bytes.IsOk());
     const auto scenePath = project.contentRoot / "Scenes/Main.ductscene";
@@ -1264,7 +1264,7 @@ TEST_F(EditorProjectAssetsTest, FolderRenameSyncsSceneBindingFromActiveDocument)
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
     core::TypeRegistry types;
-    scene::SceneSerializer serializer(types);
+    scene::Serializer serializer(types);
     auto bytes = serializer.Save(sceneWorld);
     ASSERT_TRUE(bytes.IsOk());
     const auto scenePath = project.contentRoot / "Scenes/Main.ductscene";
@@ -1324,7 +1324,7 @@ TEST_F(EditorProjectAssetsTest, BeginFrameSyncsSceneBindingAfterFolderRename) {
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
     core::TypeRegistry types;
-    scene::SceneSerializer serializer(types);
+    scene::Serializer serializer(types);
     auto bytes = serializer.Save(sceneWorld);
     ASSERT_TRUE(bytes.IsOk());
     const auto scenePath = project.contentRoot / "Scenes/Main.ductscene";
@@ -1367,7 +1367,7 @@ TEST_F(EditorProjectAssetsTest, RenameFolderRewritesDefaultSceneThenReload) {
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
     core::TypeRegistry types;
-    scene::SceneSerializer serializer(types);
+    scene::Serializer serializer(types);
     auto bytes = serializer.Save(sceneWorld);
     ASSERT_TRUE(bytes.IsOk());
     ASSERT_TRUE(io::WriteBinaryFileAtomic(project.contentRoot / "Scenes/Main.ductscene",
@@ -1389,7 +1389,7 @@ TEST_F(EditorProjectAssetsTest, RenameFolderRewritesDefaultSceneThenReload) {
 TEST_F(EditorProjectAssetsTest, TrashFolderInterruptedJournalRecoversOnOpen) {
     ASSERT_TRUE(std::filesystem::create_directory(project.contentRoot / "Meshes"));
     ASSERT_TRUE(io::WriteTextFileAtomic(project.contentRoot / "Meshes/keep.txt", "keep").IsOk());
-    auto acquired = asset_database::ProjectAssetWriteSession::Begin(project.projectRoot);
+    auto acquired = asset_database::WriteSession::Begin(project.projectRoot);
     ASSERT_TRUE(acquired.IsOk()) << acquired.GetError().Message();
     auto writer = std::move(acquired).Unwrap();
     const auto staging = writer->StagingRoot();
@@ -1419,7 +1419,7 @@ TEST_F(EditorProjectAssetsTest, MoveRelocatesOpenSceneThenSaveCloseReopen) {
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
     core::TypeRegistry types;
-    scene::SceneSerializer serializer(types);
+    scene::Serializer serializer(types);
     auto bytes = serializer.Save(sceneWorld);
     ASSERT_TRUE(bytes.IsOk());
     const auto scenePath = project.contentRoot / "Scenes/Main.ductscene";
@@ -1464,7 +1464,7 @@ TEST_F(EditorProjectAssetsTest, TrashOpenDirtySceneRefusesAndKeepsBinding) {
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
     core::TypeRegistry types;
-    scene::SceneSerializer serializer(types);
+    scene::Serializer serializer(types);
     auto bytes = serializer.Save(sceneWorld);
     ASSERT_TRUE(bytes.IsOk());
     const auto scenePath = project.contentRoot / "Scenes/Main.ductscene";
@@ -1505,7 +1505,7 @@ TEST_F(EditorProjectAssetsTest, ClosedDefaultSceneMoveRewritesManifestAndTrashRe
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
     core::TypeRegistry types;
-    scene::SceneSerializer serializer(types);
+    scene::Serializer serializer(types);
     auto bytes = serializer.Save(sceneWorld);
     ASSERT_TRUE(bytes.IsOk());
     const auto scenePath = project.contentRoot / "Scenes/Main.ductscene";
@@ -1537,7 +1537,7 @@ TEST_F(EditorProjectAssetsTest, OrdinaryClosedSceneMoveTrashAndRestore) {
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
     core::TypeRegistry types;
-    scene::SceneSerializer serializer(types);
+    scene::Serializer serializer(types);
     auto bytes = serializer.Save(sceneWorld);
     ASSERT_TRUE(bytes.IsOk());
     const auto scenePath = project.contentRoot / "Scenes/Side.ductscene";
@@ -1567,7 +1567,7 @@ TEST_F(EditorProjectAssetsTest, NativeSceneReimportIsRejectedWhileGltfReimports)
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
     core::TypeRegistry types;
-    scene::SceneSerializer serializer(types);
+    scene::Serializer serializer(types);
     auto bytes = serializer.Save(sceneWorld);
     ASSERT_TRUE(bytes.IsOk());
     const auto scenePath = project.contentRoot / "Scenes/Main.ductscene";
@@ -1596,8 +1596,8 @@ TEST_F(EditorProjectAssetsTest, RecoveredSessionAllowsWritesWithoutReopen) {
     ASSERT_TRUE(asset_database::WriteSourceMeta(source, asset_database::SourceMeta{id, {}}).IsOk());
     ASSERT_TRUE(assets.Open(project, jobs).IsOk());
     Complete();
-    const auto observe = [&](asset_database::ProjectAssetCommitStage stage, std::size_t) {
-        if (stage == asset_database::ProjectAssetCommitStage::JournalPrepared)
+    const auto observe = [&](asset_database::CommitStage stage, std::size_t) {
+        if (stage == asset_database::CommitStage::JournalPrepared)
             throw std::runtime_error("folder rename interrupted after journal");
     };
     auto renamed = assets.RenameFolder("Meshes", "Models", observe);
@@ -1626,8 +1626,8 @@ TEST_F(EditorProjectAssetsTest, FailedRecoveryKeepsWriteAdmissionBlocked) {
     ASSERT_TRUE(asset_database::WriteSourceMeta(source, asset_database::SourceMeta{id, {}}).IsOk());
     ASSERT_TRUE(assets.Open(project, jobs).IsOk());
     Complete();
-    const auto observe = [&](asset_database::ProjectAssetCommitStage stage, std::size_t) {
-        if (stage == asset_database::ProjectAssetCommitStage::JournalPrepared)
+    const auto observe = [&](asset_database::CommitStage stage, std::size_t) {
+        if (stage == asset_database::CommitStage::JournalPrepared)
             throw std::runtime_error("folder rename interrupted after journal");
     };
     auto renamed = assets.RenameFolder("Meshes", "Models", observe);

@@ -25,12 +25,12 @@ auto EnsureTransformDirtyQueue(duct::ecs::World& world) -> TransformDirtyQueue& 
     return world.SetSingleton<TransformDirtyQueue>();
 }
 
-auto EnsureUnknownComponentStore(duct::ecs::World& world) -> SceneUnknownComponentStore& {
-    auto storeResult = world.GetSingleton<SceneUnknownComponentStore>();
+auto EnsureUnknownComponentStore(duct::ecs::World& world) -> UnknownComponentStore& {
+    auto storeResult = world.GetSingleton<UnknownComponentStore>();
     if (storeResult.IsOk()) {
         return storeResult.Unwrap().get();
     }
-    return world.SetSingleton<SceneUnknownComponentStore>();
+    return world.SetSingleton<UnknownComponentStore>();
 }
 
 auto RequireTransformDirty(duct::ecs::World& world, duct::ecs::EntityHandle entity)
@@ -588,7 +588,7 @@ auto SceneWorld::RebuildIndices() -> duct::Result<void> {
     return duct::Result<void>::Ok();
 }
 
-auto SceneWorld::GetSceneEntityCount() const -> std::size_t {
+auto SceneWorld::EntityCount() const -> std::size_t {
     std::size_t count = 0;
     world_->ForEachEntityWith<const Transform>(
         [&count](duct::ecs::EntityHandle /*entity*/, const Transform& /*t*/) { ++count; });
@@ -596,7 +596,7 @@ auto SceneWorld::GetSceneEntityCount() const -> std::size_t {
 }
 
 auto SceneWorld::HasUnknownComponents(duct::core::SceneEntityId id) const -> bool {
-    auto storeResult = world_->GetSingleton<SceneUnknownComponentStore>();
+    auto storeResult = world_->GetSingleton<UnknownComponentStore>();
     if (storeResult.IsErr()) {
         DUCT_ASSERT(false, "SceneUnknownComponentStore singleton required");
         return false;
@@ -607,7 +607,7 @@ auto SceneWorld::HasUnknownComponents(duct::core::SceneEntityId id) const -> boo
 
 auto SceneWorld::GetUnknownComponents(duct::core::SceneEntityId id) const
     -> std::vector<UnknownComponentRecord> {
-    auto storeResult = world_->GetSingleton<SceneUnknownComponentStore>();
+    auto storeResult = world_->GetSingleton<UnknownComponentStore>();
     if (storeResult.IsErr()) {
         DUCT_ASSERT(false, "SceneUnknownComponentStore singleton required");
         return {};

@@ -58,7 +58,7 @@ struct ApplicationRuntimeState {
 
 struct Application::Impl final : IApplicationControl {
     Impl(config::EngineConfig config, platform::Platform platform, platform::Window window,
-         std::optional<config::Project> project, std::unique_ptr<rhi::RHIDevice> rhiDevice,
+         std::optional<config::Project> project, std::unique_ptr<rhi::Device> rhiDevice,
          rhi::PresentationTargetHandle primaryPresentationTarget,
          std::unique_ptr<ApplicationRuntimeState> runtimeState,
          std::optional<RenderPathRuntimeContract> renderPathRuntime,
@@ -75,7 +75,7 @@ struct Application::Impl final : IApplicationControl {
     platform::Window window_;
     platform::Input input_;
     platform::Timer timer_;
-    std::unique_ptr<rhi::RHIDevice> rhiDevice_;
+    std::unique_ptr<rhi::Device> rhiDevice_;
     rhi::PresentationTargetHandle primaryPresentationTarget_{};
     std::unique_ptr<ApplicationRuntimeState> runtimeState_;
     std::optional<RenderPathRuntimeContract> renderPathRuntime_;

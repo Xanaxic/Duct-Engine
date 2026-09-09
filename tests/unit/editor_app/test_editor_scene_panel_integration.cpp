@@ -200,7 +200,7 @@ TEST_F(EditorScenePanelIntegration, InspectorProjectsTypedReflectionAndCommitsOr
     SceneInteractionSession interaction;
     SelectionController selection;
     SceneEditCoordinator coordinator{editContext, interaction, selection};
-    scene::SceneSerializer serializer(reflection.Unwrap().Types());
+    scene::Serializer serializer(reflection.Unwrap().Types());
     auto document = editor_documents::SceneDocument::Create(
         "Scenes/Inspector.ductscene", {}, sceneWorld, serializer, editContext.commandStack);
     ASSERT_TRUE(document.IsOk()) << document.GetError().Message();
@@ -270,7 +270,7 @@ TEST_F(EditorScenePanelIntegration, InspectorMarksUnknownComponentsInIdentitySta
     ASSERT_TRUE(cleanProjected.IsOk()) << cleanProjected.GetError().Message();
     EXPECT_EQ(cleanProjected.Unwrap().Model().identity.status, "Editable");
 
-    auto storeResult = world.GetSingleton<scene::SceneUnknownComponentStore>();
+    auto storeResult = world.GetSingleton<scene::UnknownComponentStore>();
     ASSERT_TRUE(storeResult.IsOk());
     storeResult.Unwrap().get().byEntity[id].push_back(scene::UnknownComponentRecord{
         .typeHash = 0xDEADBEEFU,
@@ -291,7 +291,7 @@ TEST_F(EditorScenePanelIntegration, InspectorMarksUnknownComponentsInIdentitySta
 TEST_F(EditorScenePanelIntegration, InspectorProjectsAfterSerializerLoadAndSave) {
     auto reflection = editor_framework::ReflectionContext::Create();
     ASSERT_TRUE(reflection.IsOk()) << reflection.GetError().Message();
-    scene::SceneSerializer serializer(reflection.Unwrap().Types());
+    scene::Serializer serializer(reflection.Unwrap().Types());
 
     ecs::World world;
     scene::SceneWorld sceneWorld(world);

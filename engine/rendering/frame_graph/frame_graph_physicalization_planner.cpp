@@ -49,9 +49,9 @@ namespace {
     return desc;
 }
 
-[[nodiscard]] auto QueryPlacedRequirements(rhi::RHIDevice& device,
+[[nodiscard]] auto QueryPlacedRequirements(rhi::Device& device,
                                            const ResourceRecord& resource)
-    -> Result<rhi::RhiPlacedResourceRequirements> {
+    -> Result<rhi::PlacedResourceRequirements> {
     const auto domain = rhi::GpuMemoryDomain::TransientFrame;
     if (resource.kind == ResourceKind::TransientTexture) {
         return device.GetPlacedTextureRequirements(MakeRhiTextureDesc(resource), domain);
@@ -125,7 +125,7 @@ namespace {
 struct PlannableResource {
     ResourceHandle handle = kInvalidResourceHandle;
     std::uint32_t resourceIndex = 0;
-    rhi::RhiPlacedResourceRequirements requirements{};
+    rhi::PlacedResourceRequirements requirements{};
     rhi::TextureDesc textureDesc{};
     rhi::BufferDesc bufferDesc{};
     std::string debugName;
@@ -148,10 +148,10 @@ struct PlannableResource {
 
 // Check whether a candidate can join an existing alias group: intervals must not overlap with any
 // current member, and the RHI must accept the merged requirements.
-[[nodiscard]] auto TryMergeIntoGroup(rhi::RHIDevice& device,
+[[nodiscard]] auto TryMergeIntoGroup(rhi::Device& device,
                                      const std::vector<PlannableResource>& groupMembers,
                                      const PlannableResource& candidate)
-    -> std::optional<rhi::RhiMergedBackingRequirement> {
+    -> std::optional<rhi::MergedBackingRequirement> {
     if (!CanAliasBackingRange(candidate)) {
         return std::nullopt;
     }
@@ -163,7 +163,7 @@ struct PlannableResource {
             return std::nullopt;
         }
     }
-    std::vector<rhi::RhiPlacedResourceRequirements> unionReqs;
+    std::vector<rhi::PlacedResourceRequirements> unionReqs;
     unionReqs.reserve(groupMembers.size() + 1);
     for (const auto& member : groupMembers) {
         unionReqs.push_back(member.requirements);
@@ -178,7 +178,7 @@ struct PlannableResource {
 
 } // namespace
 
-auto BuildPhysicalizationPlan(const CompilePlan& plan, rhi::RHIDevice& device,
+auto BuildPhysicalizationPlan(const CompilePlan& plan, rhi::Device& device,
                               const TransientBudgetInput& budgetInput)
     -> Result<PhysicalizationPlan> {
     PhysicalizationPlan result;
@@ -254,7 +254,7 @@ auto BuildPhysicalizationPlan(const CompilePlan& plan, rhi::RHIDevice& device,
         const bool canAlias = budgetInput.enableAliasing && CanAliasBackingRange(candidate);
 
         std::uint32_t joinedGroupIndex = kInvalidResourceIndex;
-        rhi::RhiMergedBackingRequirement merged{};
+        rhi::MergedBackingRequirement merged{};
 
         if (canAlias) {
             for (std::size_t gi = 0; gi < groupMembers.size(); ++gi) {

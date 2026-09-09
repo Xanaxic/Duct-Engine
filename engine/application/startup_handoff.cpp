@@ -19,7 +19,7 @@ StartupHandoffStateMachine::StartupHandoffStateMachine(
     ApplicationInitialFramePolicy policy) noexcept
     : policy_(policy) {}
 
-auto StartupHandoffStateMachine::ObserveFrame(const RenderFrameOutcome& completion,
+auto StartupHandoffStateMachine::ObserveFrame(const FrameOutcome& completion,
                                               FramebufferExtent currentFramebuffer,
                                               bool hasPendingFramebufferExtent, bool windowVisible,
                                               std::uint64_t completedEventPumpGeneration)
@@ -29,17 +29,17 @@ auto StartupHandoffStateMachine::ObserveFrame(const RenderFrameOutcome& completi
                                                  "Startup handoff is already complete",
                                                  ErrorSubsystem::Application);
     }
-    if (std::holds_alternative<RenderFrameNoDevice>(completion)) {
+    if (std::holds_alternative<FrameNoDevice>(completion)) {
         return Result<StartupHandoffAction>::Err(
             ErrorCode::InvalidState,
             "Startup handoff requires a rendering device and typed presentation result",
             ErrorSubsystem::Application);
     }
-    if (std::holds_alternative<RenderFrameNotPresented>(completion)) {
+    if (std::holds_alternative<FrameNotPresented>(completion)) {
         return Result<StartupHandoffAction>::Ok(StartupHandoffAction::Continue);
     }
 
-    const auto& presented = std::get<RenderFramePresented>(completion);
+    const auto& presented = std::get<FramePresented>(completion);
     if (presented.presentedExtent.width == 0 || presented.presentedExtent.height == 0) {
         return Result<StartupHandoffAction>::Err(ErrorCode::InvalidState,
                                                  "Startup handoff received a zero presented extent",

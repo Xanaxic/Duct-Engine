@@ -42,7 +42,7 @@ auto ProjectManagerController::Initialize(ProjectManagerDesc desc) -> Result<voi
     auto loaded = editor_project::LoadProjectIndex(indexPath_);
     if (loaded.IsErr()) {
         state_ = ProjectManagerIndexState::IndexError;
-        index_ = editor_project::EditorProjectIndex{};
+        index_ = editor_project::ProjectIndex{};
         if (!lastError_.empty()) {
             lastError_ += "\n";
         }
@@ -61,7 +61,7 @@ auto ProjectManagerController::IndexState() const noexcept -> ProjectManagerInde
     return state_;
 }
 
-auto ProjectManagerController::Index() const noexcept -> const editor_project::EditorProjectIndex& {
+auto ProjectManagerController::Index() const noexcept -> const editor_project::ProjectIndex& {
     return index_;
 }
 
@@ -168,10 +168,10 @@ auto ProjectManagerController::CreateProject(std::string projectName,
                                              const std::filesystem::path& targetParentDir)
     -> Result<ProjectManagerActionResult> {
     auto created =
-        editor_project::CreateProjectFromTemplate(editor_project::CreateProjectTemplateDesc{
+        editor_project::CreateProjectFromTemplate(editor_project::ProjectCreateDesc{
             .projectName = std::move(projectName),
             .targetParentDir = targetParentDir,
-            .targetPolicy = editor_project::CreateProjectTargetPolicy::RequireMissingTarget,
+            .targetPolicy = editor_project::TargetPolicy::RequireMissingTarget,
         });
     if (created.IsErr()) {
         auto error =
@@ -204,12 +204,12 @@ auto ProjectManagerController::RecordRecentOpenFailure(core::ProjectId projectId
     lastError_ = std::move(diagnostic);
     if (error == ErrorCode::FileNotFound) {
         return SetRecentStateAndSave(
-            projectId, editor_project::EditorProjectIndexEntryState::Missing, lastError_, true);
+            projectId, editor_project::ProjectIndexEntryState::Missing, lastError_, true);
     }
     if (error == ErrorCode::FileCorrupted || error == ErrorCode::InvalidData ||
         error == ErrorCode::InvalidPath || error == ErrorCode::SchemaVersionMismatch) {
         return SetRecentStateAndSave(
-            projectId, editor_project::EditorProjectIndexEntryState::Corrupt, lastError_, true);
+            projectId, editor_project::ProjectIndexEntryState::Corrupt, lastError_, true);
     }
 
     return Result<void>::Ok();
@@ -299,12 +299,12 @@ auto ProjectManagerController::RemoveRecent(core::ProjectId projectId) -> Result
 
 auto ProjectManagerController::MarkMissing(core::ProjectId projectId, std::string diagnostic)
     -> Result<void> {
-    return SetRecentStateAndSave(projectId, editor_project::EditorProjectIndexEntryState::Missing,
+    return SetRecentStateAndSave(projectId, editor_project::ProjectIndexEntryState::Missing,
                                  std::move(diagnostic), false);
 }
 
 auto ProjectManagerController::ResetRecentIndex() -> Result<void> {
-    editor_project::EditorProjectIndex emptyIndex;
+    editor_project::ProjectIndex emptyIndex;
     auto saved = CommitIndex(std::move(emptyIndex));
     if (saved.IsErr()) {
         lastError_ = "Recent projects reset failed: " + std::string(saved.GetError().Message());
@@ -344,14 +344,14 @@ auto ProjectManagerController::UpsertAndSave(const config::Project& project) -> 
     return CommitIndex(std::move(draft));
 }
 
-auto ProjectManagerController::UpsertIntoDraft(editor_project::EditorProjectIndex& draft,
+auto ProjectManagerController::UpsertIntoDraft(editor_project::ProjectIndex& draft,
                                                const config::Project& project) const
     -> Result<void> {
     return UpsertProjectManagerIndexDraft(draft, project);
 }
 
 auto ProjectManagerController::SetRecentStateAndSave(
-    core::ProjectId projectId, editor_project::EditorProjectIndexEntryState state,
+    core::ProjectId projectId, editor_project::ProjectIndexEntryState state,
     std::string diagnostic, bool keepDiagnosticVisible) -> Result<void> {
     auto writable = EnsureIndexWritable();
     if (writable.IsErr()) {
@@ -385,16 +385,16 @@ auto ProjectManagerController::SetRecentStateAndSave(
 }
 
 auto ProjectManagerController::FindEntry(core::ProjectId projectId) const
-    -> const editor_project::EditorProjectIndexEntry* {
+    -> const editor_project::ProjectIndexEntry* {
     const auto entry =
         std::find_if(index_.entries.begin(), index_.entries.end(),
-                     [projectId](const editor_project::EditorProjectIndexEntry& candidate) {
+                     [projectId](const editor_project::ProjectIndexEntry& candidate) {
                          return candidate.projectId == projectId;
                      });
     return entry == index_.entries.end() ? nullptr : &*entry;
 }
 
-auto ProjectManagerController::CommitIndex(editor_project::EditorProjectIndex nextIndex)
+auto ProjectManagerController::CommitIndex(editor_project::ProjectIndex nextIndex)
     -> Result<void> {
     auto saved = editor_project::SaveProjectIndexAtomic(nextIndex, indexPath_);
     if (saved.IsErr()) {

@@ -49,20 +49,20 @@ struct CameraComponent {
 /// Idempotent: safe to call once at editor startup. Returns the first error
 /// encountered (reflection or accessor registration).
 [[nodiscard]] auto
-RegisterCameraReflection(duct::core::TypeRegistry& typeRegistry,
+RegisterReflection(duct::core::TypeRegistry& typeRegistry,
                          duct::ecs::ComponentInspectorRegistry& inspectorRegistry,
                          duct::ecs::ComponentEditorRegistry& editorRegistry) -> duct::Result<void>;
 
 /// Classifies CameraComponent as Forbidden for scene persistence: an entity
-/// carrying it makes SceneSerializer::Save Err. Call next to the reflection
+/// carrying it makes Serializer::Save Err. Call next to the reflection
 /// registration so the TypeRegistry never holds an unclassified type.
-[[nodiscard]] auto RegisterCameraScenePersistence(duct::core::TypeRegistry& typeRegistry)
+[[nodiscard]] auto RegisterScenePersistence(duct::core::TypeRegistry& typeRegistry)
     -> duct::Result<void>;
 
 /// Registers CameraComponent's session-only subtree snapshot codec. Camera
-/// remains Forbidden for SceneSerializer persistence; this codec exists only
+/// remains Forbidden for Serializer persistence; this codec exists only
 /// for editor delete/restore transactions. Idempotent for the owning type.
-[[nodiscard]] auto RegisterCameraSceneSnapshot(duct::scene::SceneWorld& sceneWorld)
+[[nodiscard]] auto RegisterSceneSnapshot(duct::scene::SceneWorld& sceneWorld)
     -> duct::Result<void>;
 
 } // namespace duct::camera

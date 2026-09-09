@@ -10,7 +10,7 @@
 
 namespace duct::render {
 
-enum class RenderOutputKind : std::uint8_t {
+enum class OutputKind : std::uint8_t {
     Swapchain,
     ViewportTexture,
     Offscreen,
@@ -18,47 +18,47 @@ enum class RenderOutputKind : std::uint8_t {
     XRViewArray,
 };
 
-enum class RenderViewportExtentPolicy : std::uint8_t {
+enum class ViewportExtentPolicy : std::uint8_t {
     SameFrameLayoutResolved,
     OneFrameLatencyViewport,
     Fixed,
 };
 
-struct RenderExtent2D {
+struct Extent2D {
     std::uint32_t width = 0;
     std::uint32_t height = 0;
 };
 
-struct RenderViewDesc {
-    RenderViewportId viewportId;
+struct ViewDesc {
+    ViewportId viewportId;
     std::array<float, 16> view{};
     std::array<float, 16> projection{};
 };
 
-struct RenderViewArrayDesc {
-    std::vector<RenderViewDesc> views;
+struct ViewArrayDesc {
+    std::vector<ViewDesc> views;
     bool requiresMultiview = false;
 };
 
-struct RenderOutputDesc {
-    RenderOutputId outputId;
-    RenderSurfaceId surfaceId{};
-    RenderOutputKind kind = RenderOutputKind::Swapchain;
+struct OutputDesc {
+    OutputId outputId;
+    SurfaceId surfaceId{};
+    OutputKind kind = OutputKind::Swapchain;
     rhi::Format format = rhi::Format::Undefined;
-    RenderExtent2D extent{};
-    RenderViewportExtentPolicy extentPolicy = RenderViewportExtentPolicy::SameFrameLayoutResolved;
-    RenderViewArrayDesc viewArray{};
+    Extent2D extent{};
+    ViewportExtentPolicy extentPolicy = ViewportExtentPolicy::SameFrameLayoutResolved;
+    ViewArrayDesc viewArray{};
 };
 
-struct RenderOutputSetDesc {
-    std::vector<RenderOutputDesc> outputs;
+struct OutputSetDesc {
+    std::vector<OutputDesc> outputs;
 };
 
-[[nodiscard]] auto ValidateRenderOutput(const RenderOutputDesc& desc,
-                                        const RenderCapabilityReport* capabilities) -> Result<void>;
+[[nodiscard]] auto ValidateOutput(const OutputDesc& desc,
+                                        const CapabilityReport* capabilities) -> Result<void>;
 
-[[nodiscard]] auto ValidateRenderOutputSet(const RenderOutputSetDesc& desc,
-                                           const RenderCapabilityReport* capabilities)
+[[nodiscard]] auto ValidateOutputSet(const OutputSetDesc& desc,
+                                           const CapabilityReport* capabilities)
     -> Result<void>;
 
 } // namespace duct::render

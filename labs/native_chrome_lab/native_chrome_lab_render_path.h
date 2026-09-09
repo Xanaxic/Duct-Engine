@@ -9,32 +9,32 @@
 
 namespace duct::native_chrome_lab {
 
-enum class NativeChromeLabMode {
+enum class ChromeMode {
     Native,
     Custom,
 };
 
-struct NativeChromeLabOptions {
-    NativeChromeLabMode mode = NativeChromeLabMode::Custom;
+struct Options {
+    ChromeMode mode = ChromeMode::Custom;
     bool startDirty = false;
     bool dpiWarning = false;
 };
 
-[[nodiscard]] auto ToWindowChromeMode(NativeChromeLabMode mode) noexcept
+[[nodiscard]] auto ToWindowChromeMode(ChromeMode mode) noexcept
     -> platform::WindowChromeMode;
-[[nodiscard]] auto ToString(NativeChromeLabMode mode) noexcept -> std::string_view;
+[[nodiscard]] auto ToString(ChromeMode mode) noexcept -> std::string_view;
 
-class NativeChromeLabRenderPath final : public app::IRenderPath {
+class RenderPath final : public app::IRenderPath {
   public:
-    NativeChromeLabRenderPath() noexcept;
-    ~NativeChromeLabRenderPath() override;
+    RenderPath() noexcept;
+    ~RenderPath() override;
 
-    NativeChromeLabRenderPath(const NativeChromeLabRenderPath&) = delete;
-    auto operator=(const NativeChromeLabRenderPath&) -> NativeChromeLabRenderPath& = delete;
+    RenderPath(const RenderPath&) = delete;
+    auto operator=(const RenderPath&) -> RenderPath& = delete;
 
     [[nodiscard]] static auto Create(app::EngineContext& context, const std::string& shaderDir,
-                                     const NativeChromeLabOptions& options)
-        -> Result<std::unique_ptr<NativeChromeLabRenderPath>>;
+                                     const Options& options)
+        -> Result<std::unique_ptr<RenderPath>>;
 
     [[nodiscard]] auto Name() const noexcept -> std::string_view override;
     [[nodiscard]] auto Tick(app::EngineContext& engine) -> Result<void> override;

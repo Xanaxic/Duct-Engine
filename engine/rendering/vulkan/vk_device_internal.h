@@ -117,7 +117,7 @@ struct VulkanDevice::Impl {
 
     Format preferredDepthFormat_ = Format::Undefined;
 
-    RHIFeatureProfile featureProfile_{};
+    FeatureProfile featureProfile_{};
     DeviceLostObserverRegistry deviceLostObservers_{};
 
     VulkanFrameExecutor frameExecutor_;

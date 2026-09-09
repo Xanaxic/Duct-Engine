@@ -73,17 +73,17 @@ constexpr std::uint32_t kProjectManagerFramesInFlight = 2;
     return app::ValidateRenderDeviceContext(context);
 }
 
-[[nodiscard]] auto ProjectManagerCapabilities() -> std::vector<render::RenderCapability> {
+[[nodiscard]] auto ProjectManagerCapabilities() -> std::vector<render::Capability> {
     return {
-        render::RenderCapability::SwapchainOutput,
-        render::RenderCapability::FrameGraphBuild,
+        render::Capability::SwapchainOutput,
+        render::Capability::FrameGraphBuild,
     };
 }
 
 [[nodiscard]] auto BuildProjectManagerOutputSet(app::EngineContext& engine)
-    -> Result<render::RenderOutputSetDesc> {
+    -> Result<render::OutputSetDesc> {
     if (engine.rhiDevice == nullptr) {
-        return Result<render::RenderOutputSetDesc>::Err(
+        return Result<render::OutputSetDesc>::Err(
             ErrorCode::InvalidData, "ProjectManager setup requires an RHI device",
             duct::ErrorSubsystem::Editor);
     }
@@ -94,34 +94,34 @@ constexpr std::uint32_t kProjectManagerFramesInFlight = 2;
                                     "ProjectManager presentation target query failed");
     }
     const auto targetInfo = targetInfoResult.Unwrap();
-    render::RenderOutputSetDesc outputSet;
-    outputSet.outputs.push_back(render::RenderOutputDesc{
-        .outputId = render::RenderOutputId{"project_manager.swapchain"},
-        .surfaceId = render::RenderSurfaceId{"application.window.swapchain"},
-        .kind = render::RenderOutputKind::Swapchain,
+    render::OutputSetDesc outputSet;
+    outputSet.outputs.push_back(render::OutputDesc{
+        .outputId = render::OutputId{"project_manager.swapchain"},
+        .surfaceId = render::SurfaceId{"application.window.swapchain"},
+        .kind = render::OutputKind::Swapchain,
         .format = targetInfo.colorFormat,
         .extent =
-            render::RenderExtent2D{
+            render::Extent2D{
                 .width = targetInfo.width,
                 .height = targetInfo.height,
             },
-        .extentPolicy = render::RenderViewportExtentPolicy::SameFrameLayoutResolved,
+        .extentPolicy = render::ViewportExtentPolicy::SameFrameLayoutResolved,
     });
-    return Result<render::RenderOutputSetDesc>::Ok(std::move(outputSet));
+    return Result<render::OutputSetDesc>::Ok(std::move(outputSet));
 }
 
 [[nodiscard]] auto BuildProjectManagerSetupDesc(app::EngineContext& engine)
-    -> Result<render::RenderSetupDesc> {
+    -> Result<render::SetupDesc> {
     auto outputSetResult = BuildProjectManagerOutputSet(engine);
     if (outputSetResult.IsErr()) {
-        return Result<render::RenderSetupDesc>::Err(std::move(outputSetResult).TakeError());
+        return Result<render::SetupDesc>::Err(std::move(outputSetResult).TakeError());
     }
-    render::RenderSetupDesc desc;
-    desc.pipelineId = render::RenderPipelineId{"duct.editor.project_manager"};
+    render::SetupDesc desc;
+    desc.pipelineId = render::PipelineId{"duct.editor.project_manager"};
     desc.outputSet = std::move(outputSetResult).Unwrap();
     desc.capabilityRequest.required = {
-        render::RenderCapability::SwapchainOutput,
-        render::RenderCapability::FrameGraphBuild,
+        render::Capability::SwapchainOutput,
+        render::Capability::FrameGraphBuild,
     };
     desc.framesInFlight = render::FramesInFlightConfig{
         .maxFramesInFlight = kProjectManagerFramesInFlight, .cpuSubmitLead = 1};
@@ -130,7 +130,7 @@ constexpr std::uint32_t kProjectManagerFramesInFlight = 2;
     desc.pacing =
         render::FramePacingPolicy{.maxQueuedPresents = 1, .ownsInterpolationAlpha = false};
     desc.setupName = "project_manager_ui_only";
-    return Result<render::RenderSetupDesc>::Ok(std::move(desc));
+    return Result<render::SetupDesc>::Ok(std::move(desc));
 }
 
 } // namespace
@@ -194,12 +194,12 @@ struct ProjectManagerRenderPath::Impl {
     std::string shaderDir;
     std::unique_ptr<ProductUiHost> uiHost;
     bool uiHostRetirementSubscriberRegistered = false;
-    render::RenderSetupDesc setupDesc;
+    render::SetupDesc setupDesc;
     app::RhiFrameRetirementWaiter retirementWaiter;
-    std::optional<render::RenderFrameLifecycle> lifecycle;
+    std::optional<render::FrameLifecycle> lifecycle;
     std::optional<render::FrameToken> activeToken;
-    std::optional<app::RenderFrameResourceContext> activeFrameResource;
-    render::RenderFrameSerial activeSerial{};
+    std::optional<app::FrameResourceContext> activeFrameResource;
+    render::FrameSerial activeSerial{};
     std::chrono::steady_clock::time_point lastTime{};
     bool haveLastTime = false;
 
@@ -211,7 +211,7 @@ struct ProjectManagerRenderPath::Impl {
     ChromeController chromeController;
     detail::ProjectManagerNativeDialogCloseGuard nativeDialogCloseGuard;
     SettingsSession* settings = nullptr;
-    std::optional<ui_runtime::UiUserScale> appliedUiScale;
+    std::optional<ui_runtime::UserScale> appliedUiScale;
     std::optional<float> pendingPrimaryDisplayScale;
 
     [[nodiscard]] auto ApplyUserScalePolicy(platform::Window& window) -> Result<void> {
@@ -221,7 +221,7 @@ struct ProjectManagerRenderPath::Impl {
                                      ErrorSubsystem::Editor);
         }
         const auto scale = settings->Settings().uiScale;
-        DUCT_TRY_ASSIGN(const float multiplier, ui_runtime::ResolveUiUserScaleMultiplier(scale));
+        DUCT_TRY_ASSIGN(const float multiplier, ui_runtime::ResolveUserScaleMultiplier(scale));
         DUCT_TRY_ASSIGN(const auto constraints, ResolveProjectManagerWindowSizeConstraints(scale));
         DUCT_TRY(window.SetSizeConstraints(constraints));
         DUCT_TRY_ASSIGN(auto placement, window.GetPlacement());
@@ -277,7 +277,7 @@ struct ProjectManagerRenderPath::Impl {
                                      ErrorSubsystem::Editor);
         }
         DUCT_TRY_ASSIGN(const float userScale,
-                        ui_runtime::ResolveUiUserScaleMultiplier(settings->Settings().uiScale));
+                        ui_runtime::ResolveUserScaleMultiplier(settings->Settings().uiScale));
         auto initialized = uiHost->Initialize(
             engine, ProductUiHostDesc{
                         .shaderDir = shaderDir,
@@ -325,7 +325,7 @@ struct ProjectManagerRenderPath::Impl {
 
     [[nodiscard]] auto DrainUiFramesForTransition(app::EngineContext& engine) -> Result<void> {
         if (!lifecycle.has_value() ||
-            lifecycle->State() != render::RenderFrameLifecycleState::Idle) {
+            lifecycle->State() != render::FrameLifecycleState::Idle) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "ProjectManager UI transition requires an idle render lifecycle",
@@ -367,7 +367,7 @@ struct ProjectManagerRenderPath::Impl {
                                          ErrorSubsystem::Editor);
             }
             DUCT_TRY_ASSIGN(const float userScale,
-                            ui_runtime::ResolveUiUserScaleMultiplier(settings->Settings().uiScale));
+                            ui_runtime::ResolveUserScaleMultiplier(settings->Settings().uiScale));
             notifiedDisplayScale = pendingPrimaryDisplayScale;
             pendingPrimaryDisplayScale.reset();
             auto scaleChangedResult = uiHost->WouldScaleChange(userScale, notifiedDisplayScale);
@@ -379,7 +379,7 @@ struct ProjectManagerRenderPath::Impl {
         }
         if (scaleChanged) {
             if (!rebuildPending) {
-                DUCT_TRY_ASSIGN(const float userScale, ui_runtime::ResolveUiUserScaleMultiplier(
+                DUCT_TRY_ASSIGN(const float userScale, ui_runtime::ResolveUserScaleMultiplier(
                                                            settings->Settings().uiScale));
                 auto requested =
                     uiHost->RequestScaleRebuild(*engine.window, userScale, notifiedDisplayScale);
@@ -498,7 +498,7 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
                                     "ProjectManager RenderSetup");
     }
     auto setupDesc = std::move(setupDescResult).Unwrap();
-    auto setupValidation = render::ValidateRenderSetupDesc(setupDesc, ProjectManagerCapabilities());
+    auto setupValidation = render::ValidateSetupDesc(setupDesc, ProjectManagerCapabilities());
     if (setupValidation.IsErr()) {
         return duct::PropagateError(std::move(setupValidation).TakeError(),
                                     "ProjectManager RenderSetup validation");
@@ -513,7 +513,7 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
         return duct::PropagateError(std::move(chrome).TakeError(), "ProjectManager chrome");
     }
 
-    auto lifecycleResult = render::RenderFrameLifecycle::Create(render::RenderFrameLifecycleDesc{
+    auto lifecycleResult = render::FrameLifecycle::Create(render::FrameLifecycleDesc{
         .framesInFlight = setupDesc.framesInFlight,
         .backPressurePolicy = setupDesc.backPressurePolicy,
         .ownerThreadPolicy = setupDesc.ownerThreadPolicy,
@@ -559,7 +559,7 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
     }
     path->impl_->surfaceRoute =
         std::make_unique<ProjectManagerSurfaceRoute>(std::move(route).Unwrap());
-    path->impl_->surfaceRoute->SetUiScaleProjection(desc.settings->Settings().uiScale);
+    path->impl_->surfaceRoute->SetUserScaleProjection(desc.settings->Settings().uiScale);
 
     DUCT_LOG_INFO(kLogCategory, desc.visualPreview
                                     ? "Project Manager mock-backed dev scenario created"
@@ -847,7 +847,7 @@ void ProjectManagerRenderPath::Shutdown(app::RenderPathShutdownContext context) 
     impl_->ResetProductUiState();
 }
 
-auto ProjectManagerRenderPath::BeginRenderFrame(app::EngineContext& engine) -> Result<void> {
+auto ProjectManagerRenderPath::BeginFrame(app::EngineContext& engine) -> Result<void> {
     if (!impl_->lifecycle.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ProjectManager lifecycle is not initialized",
@@ -870,13 +870,13 @@ auto ProjectManagerRenderPath::BeginRenderFrame(app::EngineContext& engine) -> R
     }
     impl_->setupDesc.outputSet = std::move(outputSet).Unwrap();
     auto validation =
-        render::ValidateRenderSetupDesc(impl_->setupDesc, ProjectManagerCapabilities());
+        render::ValidateSetupDesc(impl_->setupDesc, ProjectManagerCapabilities());
     if (validation.IsErr()) {
         return duct::PropagateError(std::move(validation).TakeError(),
                                     "ProjectManager per-frame RenderSetup validation");
     }
-    auto token = impl_->lifecycle->BeginFrame(render::RenderFrameBeginDesc{
-        .kind = render::RenderFrameKind::UiOnly,
+    auto token = impl_->lifecycle->BeginFrame(render::FrameBeginDesc{
+        .kind = render::FrameKind::UiOnly,
         .ownerToken = kProjectManagerRenderOwner,
         .outputSet = impl_->setupDesc.outputSet,
     });
@@ -892,7 +892,7 @@ auto ProjectManagerRenderPath::BeginRenderFrame(app::EngineContext& engine) -> R
     return Result<void>::Ok();
 }
 
-auto ProjectManagerRenderPath::BindFrameResourceContext(app::RenderFrameResourceContext context)
+auto ProjectManagerRenderPath::BindFrameResourceContext(app::FrameResourceContext context)
     -> Result<void> {
     const auto validation =
         app::ValidateFrameResourceBinding(app::FrameResourceBindingDesc{
@@ -926,7 +926,7 @@ auto ProjectManagerRenderPath::BeginFrameGraphBuild(app::EngineContext&) -> Resu
     return impl_->lifecycle->BeginGraphBuild(*impl_->activeToken);
 }
 
-auto ProjectManagerRenderPath::AbortRenderFrame(render::RenderFrameAbortReason reason)
+auto ProjectManagerRenderPath::AbortFrame(render::FrameAbortReason reason)
     -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Ok();
@@ -953,7 +953,7 @@ auto ProjectManagerRenderPath::AbortRenderFrame(render::RenderFrameAbortReason r
 }
 
 auto ProjectManagerRenderPath::AbortPreparedFrame(
-    render::RenderFrameAbortReason reason) -> Result<void> {
+    render::FrameAbortReason reason) -> Result<void> {
     (void)reason;
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Ok();
@@ -992,7 +992,7 @@ auto ProjectManagerRenderPath::NotifySubmittedFrameDeviceLost(std::string_view m
     return notify;
 }
 
-auto ProjectManagerRenderPath::PrepareRenderFrameSubmission() -> Result<void> {
+auto ProjectManagerRenderPath::PrepareFrameSubmission() -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ProjectManager PrepareSubmission without active frame",
@@ -1001,11 +1001,11 @@ auto ProjectManagerRenderPath::PrepareRenderFrameSubmission() -> Result<void> {
     return impl_->lifecycle->PrepareSubmission(*impl_->activeToken);
 }
 
-auto ProjectManagerRenderPath::ConfirmRenderFrameGpuSubmission() -> Result<void> {
+auto ProjectManagerRenderPath::ConfirmFrameGpuSubmission() -> Result<void> {
     return impl_->lifecycle->ConfirmGpuSubmission(impl_->activeSerial);
 }
 
-auto ProjectManagerRenderPath::PresentRenderFrame() -> Result<void> {
+auto ProjectManagerRenderPath::PresentFrame() -> Result<void> {
     auto present = impl_->lifecycle->Present();
     if (present.IsOk() && impl_->uiHost) {
         const auto& extent = impl_->setupDesc.outputSet.outputs[0].extent;
@@ -1038,7 +1038,7 @@ auto ProjectManagerRenderPath::PresentRenderFrame() -> Result<void> {
     return present;
 }
 
-auto ProjectManagerRenderPath::RetireRenderFrame() -> Result<void> {
+auto ProjectManagerRenderPath::RetireFrame() -> Result<void> {
     if (!impl_->activeFrameResource.has_value()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
@@ -1056,7 +1056,7 @@ auto ProjectManagerRenderPath::RetireRenderFrame() -> Result<void> {
     return track;
 }
 
-auto ProjectManagerRenderPath::CurrentRenderFrameSlot() const -> Result<std::uint32_t> {
+auto ProjectManagerRenderPath::CurrentFrameSlot() const -> Result<std::uint32_t> {
     if (!impl_->activeToken.has_value()) {
         return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
                                           "ProjectManager frame slot without active frame",

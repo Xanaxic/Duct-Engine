@@ -18,12 +18,12 @@
 namespace {
 
 constexpr auto MakeGeneratedTestAtlases() {
-    std::array<duct::ui_runtime::UiIconAtlasDesc,
+    std::array<duct::ui_runtime::IconAtlasDesc,
                duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
         atlases{};
     for (std::size_t index = 0; index < atlases.size(); ++index) {
         const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[index];
-        atlases[index] = duct::ui_runtime::UiIconAtlasDesc{
+        atlases[index] = duct::ui_runtime::IconAtlasDesc{
             .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + index),
             .width = layout.width,
             .height = layout.height,
@@ -34,11 +34,11 @@ constexpr auto MakeGeneratedTestAtlases() {
 
 inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
 
-class TestFontResolver final : public duct::ui_theme::IUiFontResolver {
+class TestFontResolver final : public duct::ui_theme::IFontResolver {
   public:
-    auto ResolveFont(const duct::ui_theme::UiFontSpec& spec)
-        -> duct::Result<duct::ui_theme::UiFontBinding> override {
-        return duct::Result<duct::ui_theme::UiFontBinding>::Ok({
+    auto ResolveFont(const duct::ui_theme::FontSpec& spec)
+        -> duct::Result<duct::ui_theme::FontBinding> override {
+        return duct::Result<duct::ui_theme::FontBinding>::Ok({
             .handle = {.slot = 1, .generation = 1},
             .sizePx = spec.sizePx,
         });
@@ -46,14 +46,14 @@ class TestFontResolver final : public duct::ui_theme::IUiFontResolver {
 };
 
 struct CommandMenuFixture {
-    duct::ui_theme::UiThemeRuntimeStore theme;
-    duct::ui_runtime::UiIconRegistry icons;
-    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    duct::ui_theme::RuntimeStore theme;
+    duct::ui_runtime::IconRegistry icons;
+    duct::ui_runtime::TexturePolicy texturePolicy;
     duct::ui_runtime::UiDrawContext ui;
 
     CommandMenuFixture() {
         TestFontResolver resolver;
-        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
+        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
         EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
         auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, 1.0F, 1.0F);
         EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
@@ -62,11 +62,11 @@ struct CommandMenuFixture {
                         .ApplyAtlases(kGeneratedTestAtlases,
                                       duct::ui_runtime::GeneratedEditorIconManifest())
                         .IsOk());
-        const duct::ui_runtime::UiTextureRoleAvailabilityDesc availability{
-            .role = duct::ui_runtime::UiTextureRole::IconAtlas,
+        const duct::ui_runtime::TextureRoleAvailabilityDesc availability{
+            .role = duct::ui_runtime::TextureRole::IconAtlas,
             .availableSlots = 1,
         };
-        duct::ui_runtime::UiTexturePolicyDesc policy{};
+        duct::ui_runtime::TexturePolicyDesc policy{};
         policy.availability = &availability;
         policy.availabilityCount = 1;
         EXPECT_TRUE(texturePolicy.Initialize(policy).IsOk());
@@ -127,8 +127,8 @@ struct CommandMenuFixture {
     return popups;
 }
 
-[[nodiscard]] auto PackedThemeColor(const duct::ui_theme::UiThemeRuntimeStore& theme,
-                                    duct::ui_theme::UiColorRole role) -> ImU32 {
+[[nodiscard]] auto PackedThemeColor(const duct::ui_theme::RuntimeStore& theme,
+                                    duct::ui_theme::ColorRole role) -> ImU32 {
     const auto color = duct::ui_theme::TryColor(theme, role);
     EXPECT_TRUE(color.IsOk()) << color.GetError().Message();
     const auto value = color.Unwrap();
@@ -213,12 +213,12 @@ TEST(DuctCommandMenu, PopupShellUsesSurfaceChromeAndPrimaryText) {
     EXPECT_FALSE(popup->ScrollbarX);
     EXPECT_FLOAT_EQ(popup->Size.y, 24.0F * 2.0F + 8.0F + 2.0F);
 
-    const auto chrome = PackedThemeColor(fixture.theme, duct::ui_theme::UiColorRole::SurfaceChrome);
+    const auto chrome = PackedThemeColor(fixture.theme, duct::ui_theme::ColorRole::SurfaceChrome);
     const auto popupGray =
-        PackedThemeColor(fixture.theme, duct::ui_theme::UiColorRole::SurfacePopup);
-    const auto primary = PackedThemeColor(fixture.theme, duct::ui_theme::UiColorRole::TextPrimary);
+        PackedThemeColor(fixture.theme, duct::ui_theme::ColorRole::SurfacePopup);
+    const auto primary = PackedThemeColor(fixture.theme, duct::ui_theme::ColorRole::TextPrimary);
     const auto secondary =
-        PackedThemeColor(fixture.theme, duct::ui_theme::UiColorRole::TextSecondary);
+        PackedThemeColor(fixture.theme, duct::ui_theme::ColorRole::TextSecondary);
     EXPECT_NE(chrome & 0x00FFFFFFU, popupGray & 0x00FFFFFFU);
     EXPECT_TRUE(PopupContainsPackedColor(popup, chrome));
     EXPECT_FALSE(PopupContainsPackedColor(popup, popupGray));
@@ -440,8 +440,8 @@ TEST(DuctCommandMenu, OpenGroupRowUsesRaisedHoverNotActive) {
     ASSERT_NE(childPopup, nullptr);
 
     const auto raisedHover =
-        PackedThemeColor(fixture.theme, duct::ui_theme::UiColorRole::SurfaceRaisedHover);
-    const auto active = PackedThemeColor(fixture.theme, duct::ui_theme::UiColorRole::SurfaceActive);
+        PackedThemeColor(fixture.theme, duct::ui_theme::ColorRole::SurfaceRaisedHover);
+    const auto active = PackedThemeColor(fixture.theme, duct::ui_theme::ColorRole::SurfaceActive);
     EXPECT_NE(raisedHover & 0x00FFFFFFU, active & 0x00FFFFFFU);
     const ImVec2 highlightMin{parentPopup->WorkRect.Min.x, parentPopup->WorkRect.Min.y + 1.0F};
     const ImVec2 highlightMax{parentPopup->WorkRect.Max.x, parentPopup->WorkRect.Min.y + 23.0F};

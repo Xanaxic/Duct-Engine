@@ -17,8 +17,8 @@ namespace duct::replication {
 /// domain recomputes LocalToWorld from the replicated local Transform.
 [[nodiscard]] auto ApplySnapshot(std::span<const std::byte> bytes,
                                  ecs::World& clientWorld,
-                                 const ReplicationSchema& schema,
-                                 const ReplicationComponentSet& componentSet,
-                                 const ReplicationIdMap& idMap) -> Result<void>;
+                                 const Schema& schema,
+                                 const ComponentSet& componentSet,
+                                 const IdMap& idMap) -> Result<void>;
 
 } // namespace duct::replication

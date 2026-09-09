@@ -7,11 +7,11 @@ namespace duct::editor {
 
 namespace {
 
-[[nodiscard]] auto ResolveWindowSizeConstraints(ui_runtime::UiUserScale scale,
+[[nodiscard]] auto ResolveWindowSizeConstraints(ui_runtime::UserScale scale,
                                                 std::uint32_t baseMinimumWidth,
                                                 std::uint32_t baseMinimumHeight)
     -> Result<platform::WindowSizeConstraints> {
-    auto multiplier = ui_runtime::ResolveUiUserScaleMultiplier(scale);
+    auto multiplier = ui_runtime::ResolveUserScaleMultiplier(scale);
     if (multiplier.IsErr()) {
         return Result<platform::WindowSizeConstraints>::Err(std::move(multiplier).TakeError());
     }
@@ -28,12 +28,12 @@ namespace {
 
 } // namespace
 
-auto ResolveEditorWindowSizeConstraints(ui_runtime::UiUserScale scale)
+auto ResolveEditorWindowSizeConstraints(ui_runtime::UserScale scale)
     -> Result<platform::WindowSizeConstraints> {
     return ResolveWindowSizeConstraints(scale, 960, 680);
 }
 
-auto ResolveProjectManagerWindowSizeConstraints(ui_runtime::UiUserScale scale)
+auto ResolveProjectManagerWindowSizeConstraints(ui_runtime::UserScale scale)
     -> Result<platform::WindowSizeConstraints> {
     return ResolveWindowSizeConstraints(scale, 760, 624);
 }

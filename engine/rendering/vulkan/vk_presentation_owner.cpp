@@ -23,28 +23,28 @@ namespace {
 inline constexpr std::uint32_t kMaxOutstandingPresentationRetirements = 64;
 inline constexpr std::uint32_t kMaxPresentFencesPerTarget = 64;
 
-[[nodiscard]] constexpr auto ToBackendTarget(PresentationTargetHandle handle) noexcept
-    -> ::duct::rhi::detail::BackendPresentationTargetHandle {
+[[nodiscard]] constexpr auto ToRegistryHandle(PresentationTargetHandle handle) noexcept
+    -> ::duct::rhi::detail::PresentationTargetRegistryHandle {
     return {.index = handle.index, .generation = handle.generation};
 }
 
 [[nodiscard]] auto
-ToPublicTarget(::duct::rhi::detail::BackendPresentationTargetHandle handle) noexcept
+ToPublicTarget(::duct::rhi::detail::PresentationTargetRegistryHandle handle) noexcept
     -> PresentationTargetHandle {
     return {handle.index, handle.generation};
 }
 
-[[nodiscard]] constexpr auto ToBackendPacingRole(PresentationPacingRole role) noexcept
-    -> ::duct::rhi::detail::BackendPresentationTargetPacingRole {
+[[nodiscard]] constexpr auto ToRegistryPacingRole(PresentationPacingRole role) noexcept
+    -> ::duct::rhi::detail::PresentationTargetPacingRole {
     return role == PresentationPacingRole::PrimaryFramePacer
-               ? ::duct::rhi::detail::BackendPresentationTargetPacingRole::PrimaryFramePacer
-               : ::duct::rhi::detail::BackendPresentationTargetPacingRole::Follower;
+               ? ::duct::rhi::detail::PresentationTargetPacingRole::PrimaryFramePacer
+               : ::duct::rhi::detail::PresentationTargetPacingRole::Follower;
 }
 
 [[nodiscard]] constexpr auto
-ToPublicPacingRole(::duct::rhi::detail::BackendPresentationTargetPacingRole role) noexcept
+ToPublicPacingRole(::duct::rhi::detail::PresentationTargetPacingRole role) noexcept
     -> PresentationPacingRole {
-    return role == ::duct::rhi::detail::BackendPresentationTargetPacingRole::PrimaryFramePacer
+    return role == ::duct::rhi::detail::PresentationTargetPacingRole::PrimaryFramePacer
                ? PresentationPacingRole::PrimaryFramePacer
                : PresentationPacingRole::Follower;
 }
@@ -110,7 +110,7 @@ struct VulkanPresentationOwner::Record {
 };
 
 struct VulkanPresentationOwner::RetirementRecord {
-    ::duct::rhi::detail::BackendPresentationTargetRetirementKey key{};
+    ::duct::rhi::detail::PresentationTargetRetirementKey key{};
     ::duct::rhi::detail::PresentationRetirementId retirementId{};
     ::duct::rhi::detail::WsiRetirementMode wsiMode =
         ::duct::rhi::detail::WsiRetirementMode::AlreadyComplete;
@@ -237,7 +237,7 @@ auto VulkanPresentationOwner::CreateTargetRecord(const platform::Window& window,
             ErrorSubsystem::Rendering);
     }
     auto reserved = targetRegistry_.ReserveCreation(
-        window.Id(), ToBackendPacingRole(desc.pacingRole), desc.debugName);
+        window.Id(), ToRegistryPacingRole(desc.pacingRole), desc.debugName);
     if (reserved.IsErr()) {
         return Result<PresentationTargetHandle>::Err(std::move(reserved).TakeError());
     }
@@ -344,7 +344,7 @@ auto VulkanPresentationOwner::CreateTargetRecord(const platform::Window& window,
 auto VulkanPresentationOwner::ResolveOwnerRecord(PresentationTargetHandle handle,
                                                  const char* operation)
     -> Result<std::reference_wrapper<Record>> {
-    auto identity = targetRegistry_.ResolveLive(ToBackendTarget(handle), operation);
+    auto identity = targetRegistry_.ResolveLive(ToRegistryHandle(handle), operation);
     if (identity.IsErr()) {
         return Result<std::reference_wrapper<Record>>::Err(std::move(identity).TakeError());
     }
@@ -360,7 +360,7 @@ auto VulkanPresentationOwner::ResolveOwnerRecord(PresentationTargetHandle handle
 auto VulkanPresentationOwner::ResolveOwnerRecord(PresentationTargetHandle handle,
                                                  const char* operation) const
     -> Result<std::reference_wrapper<const Record>> {
-    auto identity = targetRegistry_.ResolveLive(ToBackendTarget(handle), operation);
+    auto identity = targetRegistry_.ResolveLive(ToRegistryHandle(handle), operation);
     if (identity.IsErr()) {
         return Result<std::reference_wrapper<const Record>>::Err(std::move(identity).TakeError());
     }
@@ -433,7 +433,7 @@ auto VulkanPresentationOwner::ResolveActiveRecord(PresentationTargetHandle handl
 auto VulkanPresentationOwner::GetTargetInfo(PresentationTargetHandle target) const
     -> Result<PresentationTargetInfo> {
     auto identity =
-        targetRegistry_.ResolveLive(ToBackendTarget(target), "GetPresentationTargetInfo");
+        targetRegistry_.ResolveLive(ToRegistryHandle(target), "GetPresentationTargetInfo");
     if (identity.IsErr()) {
         return Result<PresentationTargetInfo>::Err(std::move(identity).TakeError());
     }
@@ -859,7 +859,7 @@ auto VulkanPresentationOwner::AcquirePreparedBatch(
             });
             continue;
         }
-        auto identity = targetRegistry_.ResolveLive(ToBackendTarget(request.target),
+        auto identity = targetRegistry_.ResolveLive(ToRegistryHandle(request.target),
                                                     "BeginPresentationBatch pacing role");
         if (identity.IsErr()) {
             return Result<VulkanAcquiredPresentationBatch>::Err(std::move(identity).TakeError());
@@ -1352,7 +1352,7 @@ auto VulkanPresentationOwner::ReleaseTarget(PresentationTargetHandle target)
         return Result<PresentationTargetRetirementTicket>::Err(std::move(reservation).TakeError());
     }
     const auto retirementId = reservation.Unwrap();
-    auto retirement = targetRegistry_.BeginRetirement(ToBackendTarget(target));
+    auto retirement = targetRegistry_.BeginRetirement(ToRegistryHandle(target));
     if (retirement.IsErr()) {
         Error error = std::move(retirement).TakeError();
         auto cancel = retirementTracker_.CancelReservation(retirementId);

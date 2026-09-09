@@ -9,7 +9,7 @@ namespace duct::rhi::d3d12 {
 
 inline constexpr std::uint32_t kMaxD3D12FrameSlots = 8;
 
-[[nodiscard]] auto ResolveD3D12FrameSlotCount(std::uint32_t requested) -> Result<std::uint32_t>;
+[[nodiscard]] auto ResolveFrameSlotCount(std::uint32_t requested) -> Result<std::uint32_t>;
 
 enum class D3D12FenceCompletionState : std::uint8_t {
     Pending,

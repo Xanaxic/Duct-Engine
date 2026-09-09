@@ -28,7 +28,7 @@ namespace {
            point.y < rect.max.y;
 }
 
-[[nodiscard]] auto Color(const dgui::Context& context, ui_theme::UiColorRole role)
+[[nodiscard]] auto Color(const dgui::Context& context, ui_theme::ColorRole role)
     -> Result<dgui::Color> {
     return context.ResolveColor(role);
 }
@@ -65,7 +65,7 @@ namespace {
 [[nodiscard]] auto DrawButton(const dgui::Context& context, dgui::Canvas& canvas,
                               dgui::Id id, dgui::Rect rect, std::string_view label,
                               editor_widgets::ActionSemantics semantics, bool enabled,
-                              ui_runtime::UiLayoutScale scale) -> Result<bool> {
+                              ui_runtime::LayoutScale scale) -> Result<bool> {
     auto drawn =
         editor_widgets::Button(context, canvas,
                                    {
@@ -155,8 +155,8 @@ auto DrawWorkspaceEmptySurface(const dgui::Context& context, dgui::Canvas& canva
 
     if (desc.workspaceDragActive) {
         DUCT_TRY_ASSIGN(const auto highlightColor,
-                        Color(context, ui_theme::UiColorRole::SurfaceRaised));
-        DUCT_TRY_ASSIGN(const auto borderColor, Color(context, ui_theme::UiColorRole::Accent));
+                        Color(context, ui_theme::ColorRole::SurfaceRaised));
+        DUCT_TRY_ASSIGN(const auto borderColor, Color(context, ui_theme::ColorRole::Accent));
         auto highlight =
             canvas.AddRectFilled(result.layout.dropTargetRect.min, result.layout.dropTargetRect.max,
                                  highlightColor, 3.0F);
@@ -173,7 +173,7 @@ auto DrawWorkspaceEmptySurface(const dgui::Context& context, dgui::Canvas& canva
             Contains(result.layout.dropTargetRect, desc.input.pointerPosition);
     }
 
-    DUCT_TRY_ASSIGN(const auto font, context.ResolveFont(ui_theme::UiFontRole::Ui));
+    DUCT_TRY_ASSIGN(const auto font, context.ResolveFont(ui_theme::FontRole::Ui));
     constexpr std::string_view kMessage = "Drop a workspace here or restore one";
     if (result.layout.messageRect.Width() > 0.0F && result.layout.messageRect.Height() > 0.0F) {
         DUCT_TRY_ASSIGN(auto message,
@@ -181,7 +181,7 @@ auto DrawWorkspaceEmptySurface(const dgui::Context& context, dgui::Canvas& canva
                                          dgui::TextElideMode::End));
         DUCT_TRY_ASSIGN(auto measured, canvas.MeasureText(font, message.text));
         DUCT_TRY_ASSIGN(const auto messageColor,
-                        Color(context, ui_theme::UiColorRole::TextSecondary));
+                        Color(context, ui_theme::ColorRole::TextSecondary));
         DUCT_TRY(canvas.AddText(
             font,
             {.x = result.layout.messageRect.min.x +

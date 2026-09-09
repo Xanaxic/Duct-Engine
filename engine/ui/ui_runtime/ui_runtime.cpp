@@ -9,15 +9,15 @@ namespace duct::ui_runtime {
 
 namespace {
 
-void UpsertAvailability(std::vector<UiTextureRoleAvailabilityDesc>& availability,
-                        UiTextureRole role, std::uint32_t availableSlots) {
-    for (UiTextureRoleAvailabilityDesc& existing : availability) {
+void UpsertAvailability(std::vector<TextureRoleAvailabilityDesc>& availability,
+                        TextureRole role, std::uint32_t availableSlots) {
+    for (TextureRoleAvailabilityDesc& existing : availability) {
         if (existing.role == role) {
             existing.availableSlots = availableSlots;
             return;
         }
     }
-    availability.push_back(UiTextureRoleAvailabilityDesc{
+    availability.push_back(TextureRoleAvailabilityDesc{
         .role = role,
         .availableSlots = availableSlots,
     });
@@ -34,7 +34,7 @@ auto Runtime::Initialize(const RuntimeDesc& desc) -> Result<void> {
         return Result<void>::Err(ErrorCode::InvalidData, "EditorUiRuntime requires a font resolver",
                                  duct::ErrorSubsystem::Editor);
     }
-    auto scaleValid = ValidateUiScaleEnvironment(desc.scale);
+    auto scaleValid = ValidateScaleEnvironment(desc.scale);
     if (scaleValid.IsErr()) {
         return duct::PropagateError(std::move(scaleValid).TakeError(),
                                     "EditorUiRuntime scale environment");
@@ -74,16 +74,16 @@ auto Runtime::Initialize(const RuntimeDesc& desc) -> Result<void> {
             "EditorUiRuntime texture policy availabilityCount requires descriptors",
             duct::ErrorSubsystem::Editor);
     }
-    std::vector<UiTextureRoleAvailabilityDesc> availability;
+    std::vector<TextureRoleAvailabilityDesc> availability;
     availability.reserve(desc.texturePolicy.availabilityCount + 1);
     if (desc.texturePolicy.availability != nullptr) {
         for (std::size_t i = 0; i < desc.texturePolicy.availabilityCount; ++i) {
             availability.push_back(desc.texturePolicy.availability[i]);
         }
     }
-    UpsertAvailability(availability, UiTextureRole::IconAtlas,
+    UpsertAvailability(availability, TextureRole::IconAtlas,
                        static_cast<std::uint32_t>(desc.iconAtlases.size()));
-    UiTexturePolicyDesc texturePolicyDesc = desc.texturePolicy;
+    TexturePolicyDesc texturePolicyDesc = desc.texturePolicy;
     texturePolicyDesc.availability = availability.data();
     texturePolicyDesc.availabilityCount = availability.size();
     auto policyResult = texturePolicy_.Initialize(texturePolicyDesc);
@@ -99,8 +99,8 @@ auto Runtime::Initialize(const RuntimeDesc& desc) -> Result<void> {
 void Runtime::Reset() noexcept {
     initialized_ = false;
     themeStore_.Reset();
-    iconRegistry_ = UiIconRegistry{};
-    texturePolicy_ = UiTexturePolicy{};
+    iconRegistry_ = ui_runtime::IconRegistry{};
+    texturePolicy_ = ui_runtime::TexturePolicy{};
     fontResolver_ = nullptr;
     scale_ = {};
 }
@@ -109,19 +109,19 @@ auto Runtime::IsInitialized() const noexcept -> bool {
     return initialized_;
 }
 
-auto Runtime::ThemeStore() noexcept -> ui_theme::UiThemeRuntimeStore& {
+auto Runtime::ThemeStore() noexcept -> ui_theme::RuntimeStore& {
     return themeStore_;
 }
 
-auto Runtime::ThemeStore() const noexcept -> const ui_theme::UiThemeRuntimeStore& {
+auto Runtime::ThemeStore() const noexcept -> const ui_theme::RuntimeStore& {
     return themeStore_;
 }
 
-auto Runtime::IconRegistry() const noexcept -> const UiIconRegistry& {
+auto Runtime::IconRegistry() const noexcept -> const ui_runtime::IconRegistry& {
     return iconRegistry_;
 }
 
-auto Runtime::TexturePolicy() const noexcept -> const UiTexturePolicy& {
+auto Runtime::TexturePolicy() const noexcept -> const ui_runtime::TexturePolicy& {
     return texturePolicy_;
 }
 
@@ -140,7 +140,7 @@ auto Runtime::CreateDrawContext() const -> Result<UiDrawContext> {
     });
 }
 
-auto Runtime::ReapplyTheme(const ui_theme::UiThemeSourceTokens& src) -> Result<void> {
+auto Runtime::ReapplyTheme(const ui_theme::SourceTokens& src) -> Result<void> {
     if (!initialized_) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorUiRuntime::ReapplyTheme requires prior Initialize",

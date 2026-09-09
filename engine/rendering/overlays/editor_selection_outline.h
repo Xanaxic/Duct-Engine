@@ -11,7 +11,7 @@
 #include <vector>
 
 namespace duct::rhi {
-class RHIDevice;
+class Device;
 } // namespace duct::rhi
 
 namespace duct::shader {
@@ -40,11 +40,11 @@ struct EditorSelectionOutlineFrameDiagnostics {
     -> Result<void>;
 
 struct EditorSelectionOutlinePassCreateDesc {
-    rhi::RHIDevice* device = nullptr;
+    rhi::Device* device = nullptr;
     const shader::ShaderLibrary* shaderLibrary = nullptr;
 };
 
-class EditorSelectionOutlinePass final : public render::RenderOverlayPass {
+class EditorSelectionOutlinePass final : public render::OverlayPass {
   public:
     [[nodiscard]] static auto Create(const EditorSelectionOutlinePassCreateDesc& desc)
         -> Result<std::shared_ptr<EditorSelectionOutlinePass>>;
@@ -60,8 +60,8 @@ class EditorSelectionOutlinePass final : public render::RenderOverlayPass {
 
     void Shutdown() noexcept;
 
-    [[nodiscard]] auto Build(render::RenderOverlayFrameContext& context,
-                             render::RenderOverlayPhase phase) -> Result<void> override;
+    [[nodiscard]] auto Build(render::OverlayFrameContext& context,
+                             render::OverlayPhase phase) -> Result<void> override;
 
   private:
     EditorSelectionOutlinePass() = default;
@@ -69,12 +69,12 @@ class EditorSelectionOutlinePass final : public render::RenderOverlayPass {
     [[nodiscard]] auto Initialize(const EditorSelectionOutlinePassCreateDesc& desc) -> Result<void>;
     [[nodiscard]] auto EnsureOutlinePipeline(rhi::Format viewportColorFormat) -> Result<void>;
     [[nodiscard]] auto EnsureFrameBindGroups(std::uint32_t framesInFlight) -> Result<void>;
-    [[nodiscard]] auto BuildOutlineComposite(render::RenderOverlayFrameContext& context)
+    [[nodiscard]] auto BuildOutlineComposite(render::OverlayFrameContext& context)
         -> Result<void>;
     void DestroyPipelines() noexcept;
     void DestroyResources() noexcept;
 
-    rhi::RHIDevice* device_ = nullptr;
+    rhi::Device* device_ = nullptr;
     rhi::ShaderHandle outlineVertexShader_{};
     rhi::ShaderHandle outlineFragmentShader_{};
     rhi::BindGroupLayoutHandle outlineBindGroupLayout_{};

@@ -93,7 +93,7 @@ constexpr log::Category kLogCategory{"EditorDomainSession"};
 }
 
 [[nodiscard]] auto
-ValidateTriggerDispatchClosure(const editor_framework::ActionRegistry& actions,
+ValidateTriggerCommandRoutes(const editor_framework::ActionRegistry& actions,
                                const editor_framework::BindingRegistry& bindings,
                                const CommandRouter& commands) -> Result<void> {
     std::vector<editor_framework::ActionId> boundActions;
@@ -121,8 +121,8 @@ ValidateTriggerDispatchClosure(const editor_framework::ActionRegistry& actions,
 }
 
 // Load diagnostics must never be dropped: every entry that receives a
-// SceneLoadReport surfaces it at least once.
-void LogSceneLoadReport(const scene::SceneLoadReport& report) {
+// LoadReport surfaces it at least once.
+void LogSceneLoadReport(const scene::LoadReport& report) {
     if (!report.HasUnknownComponents()) {
         return;
     }
@@ -157,7 +157,7 @@ struct DomainSession::Impl {
     scene::SceneWorld* sceneWorld = nullptr;
 
     std::optional<editor_framework::ReflectionContext> reflection;
-    std::optional<scene::SceneSerializer> sceneSerializer;
+    std::optional<scene::Serializer> sceneSerializer;
     editor_framework::EditContext editContext{};
     ::duct::editor::SceneBinding binding{};
 
@@ -239,7 +239,7 @@ auto DomainSession::Initialize(app::EngineContext& engine,
     DUCT_TRY(CompleteStartupGate(startupGates));
 
     DUCT_TRY(next->sceneWorld->InitializeSnapshotCodecs());
-    DUCT_TRY(camera::RegisterCameraSceneSnapshot(*next->sceneWorld));
+    DUCT_TRY(camera::RegisterSceneSnapshot(*next->sceneWorld));
 
     DUCT_TRY(BeginStartupGate(startupGates, OpenStartupSceneGate()));
     DUCT_TRY_ASSIGN(auto startupReport,
@@ -341,7 +341,7 @@ auto DomainSession::Initialize(app::EngineContext& engine,
         .sceneEdit = &*next->sceneEdit,
     }));
     DUCT_TRY(next->commandRouter.RegisterBuiltinCommands());
-    DUCT_TRY(ValidateTriggerDispatchClosure(next->actionRegistry, *next->bindingRegistry,
+    DUCT_TRY(ValidateTriggerCommandRoutes(next->actionRegistry, *next->bindingRegistry,
                                             next->commandRouter));
     DUCT_TRY(CompleteStartupGate(startupGates));
 

@@ -70,7 +70,7 @@ auto InitializeProductUiBackend(imgui_backend::ImGuiBackend& imgui,
                                       app::EngineContext& engine, std::uint32_t framesInFlight,
                                       std::string_view shaderDir, std::string_view ownerName,
                                       const ProductUiBackendOptions& options,
-                                      const ui_runtime::UiScaleEnvironment& scale)
+                                      const ui_runtime::ScaleEnvironment& scale)
     -> Result<ProductUiBackendInitResult> {
     if (engine.window == nullptr || engine.rhiDevice == nullptr || engine.vfs == nullptr) {
         return Result<ProductUiBackendInitResult>::Err(
@@ -93,13 +93,13 @@ auto InitializeProductUiBackend(imgui_backend::ImGuiBackend& imgui,
     }
     const auto targetInfo = targetInfoResult.Unwrap();
 
-    auto scaleValid = ui_runtime::ValidateUiScaleEnvironment(scale);
+    auto scaleValid = ui_runtime::ValidateScaleEnvironment(scale);
     if (scaleValid.IsErr()) {
         return duct::PropagateError(std::move(scaleValid).TakeError(),
                                     Prefix(ownerName, "scale environment"));
     }
 
-    auto fontAssets = imgui_backend::BuildDuctGraphiteFontAssets(*engine.vfs, scale.userScale,
+    auto fontAssets = imgui_backend::BuildGraphiteFontAssets(*engine.vfs, scale.userScale,
                                                                  scale.framebufferScale);
     if (fontAssets.IsErr()) {
         return Result<ProductUiBackendInitResult>::Err(std::move(fontAssets).TakeError());
@@ -142,10 +142,10 @@ auto InitializeProductUiBackend(imgui_backend::ImGuiBackend& imgui,
     }
 
     auto iconInfos = std::move(iconInfoResult).Unwrap();
-    std::vector<ui_runtime::UiIconAtlasDesc> iconAtlases;
+    std::vector<ui_runtime::IconAtlasDesc> iconAtlases;
     iconAtlases.reserve(iconInfos.size());
     for (const auto& info : iconInfos) {
-        iconAtlases.push_back(ui_runtime::UiIconAtlasDesc{
+        iconAtlases.push_back(ui_runtime::IconAtlasDesc{
             .texture = info.texture,
             .width = info.width,
             .height = info.height,

@@ -46,7 +46,7 @@ auto SettingsSession::Settings() const noexcept
     return settings_;
 }
 
-void SettingsSession::SetUiScale(ui_runtime::UiUserScale scale) noexcept {
+void SettingsSession::SetUserScale(ui_runtime::UserScale scale) noexcept {
     settings_.uiScale = scale;
 }
 

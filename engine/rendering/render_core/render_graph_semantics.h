@@ -17,7 +17,7 @@ class Builder;
 namespace duct::render {
 
 // Color encodings as currently produced. These are distinct facts; they are not unified.
-enum class RenderColorDomain : std::uint8_t {
+enum class ColorDomain : std::uint8_t {
     // SceneColor: R16G16B16A16_SFloat, linear HDR.
     SceneLinearHdr = 0,
     // ViewportTexture: R8G8B8A8_UNorm storing ACES 0-1. The tonemap shader does not sRGB-encode.
@@ -28,86 +28,86 @@ enum class RenderColorDomain : std::uint8_t {
 };
 
 // SceneDepth: preferred D32_SFloat then D16_UNorm; clear 1.0; CompareOp::Less.
-enum class RenderDepthConvention : std::uint8_t {
+enum class DepthConvention : std::uint8_t {
     ZeroToOneLessCompare = 0,
 };
 
-struct RenderGraphBindingIdentity {
-    RenderFrameSerial frameSerial{};
-    RenderOutputId outputId{};
+struct GraphBindingIdentity {
+    FrameSerial frameSerial{};
+    OutputId outputId{};
 };
 
-struct RenderGraphTextureBinding {
-    RenderGraphBindingIdentity identity{};
+struct GraphTextureBinding {
+    GraphBindingIdentity identity{};
     frame_graph::Scope scope{};
     frame_graph::ResourceHandle resource = frame_graph::kInvalidResourceHandle;
-    RenderExtent2D extent{};
+    Extent2D extent{};
     rhi::Format format = rhi::Format::Undefined;
     std::uint32_t sampleCount = 1;
 };
 
-struct RenderColorGraphBinding {
-    RenderGraphTextureBinding texture{};
-    RenderColorDomain colorDomain = RenderColorDomain::SceneLinearHdr;
+struct ColorGraphBinding {
+    GraphTextureBinding texture{};
+    ColorDomain colorDomain = ColorDomain::SceneLinearHdr;
 };
 
-struct RenderDepthGraphBinding {
-    RenderGraphTextureBinding texture{};
-    RenderDepthConvention depthConvention = RenderDepthConvention::ZeroToOneLessCompare;
+struct DepthGraphBinding {
+    GraphTextureBinding texture{};
+    DepthConvention depthConvention = DepthConvention::ZeroToOneLessCompare;
 };
 
-[[nodiscard]] inline auto operator==(const RenderGraphBindingIdentity& lhs,
-                                     const RenderGraphBindingIdentity& rhs) noexcept -> bool {
+[[nodiscard]] inline auto operator==(const GraphBindingIdentity& lhs,
+                                     const GraphBindingIdentity& rhs) noexcept -> bool {
     return lhs.frameSerial == rhs.frameSerial && lhs.outputId == rhs.outputId;
 }
 
-[[nodiscard]] inline auto operator!=(const RenderGraphBindingIdentity& lhs,
-                                     const RenderGraphBindingIdentity& rhs) noexcept -> bool {
+[[nodiscard]] inline auto operator!=(const GraphBindingIdentity& lhs,
+                                     const GraphBindingIdentity& rhs) noexcept -> bool {
     return !(lhs == rhs);
 }
 
-[[nodiscard]] inline auto IsValid(const RenderGraphBindingIdentity& identity) noexcept -> bool {
+[[nodiscard]] inline auto IsValid(const GraphBindingIdentity& identity) noexcept -> bool {
     return identity.frameSerial.value != 0 && IsValid(identity.outputId);
 }
 
-[[nodiscard]] inline auto IsValid(const RenderGraphTextureBinding& binding) noexcept -> bool {
+[[nodiscard]] inline auto IsValid(const GraphTextureBinding& binding) noexcept -> bool {
     return IsValid(binding.identity) && binding.resource != frame_graph::kInvalidResourceHandle &&
            binding.extent.width > 0 && binding.extent.height > 0 &&
            binding.format != rhi::Format::Undefined && binding.sampleCount > 0;
 }
 
-[[nodiscard]] auto ColorDomainName(RenderColorDomain domain) noexcept -> std::string_view;
-[[nodiscard]] auto DepthConventionName(RenderDepthConvention convention) noexcept
+[[nodiscard]] auto ColorDomainName(ColorDomain domain) noexcept -> std::string_view;
+[[nodiscard]] auto DepthConventionName(DepthConvention convention) noexcept
     -> std::string_view;
 
-[[nodiscard]] auto RequireColorBinding(const std::optional<RenderColorGraphBinding>& binding,
-                                       const RenderGraphBindingIdentity& expectedIdentity,
-                                       RenderColorDomain expectedDomain,
+[[nodiscard]] auto RequireColorBinding(const std::optional<ColorGraphBinding>& binding,
+                                       const GraphBindingIdentity& expectedIdentity,
+                                       ColorDomain expectedDomain,
                                        std::string_view semanticName)
-    -> Result<RenderColorGraphBinding>;
+    -> Result<ColorGraphBinding>;
 
-[[nodiscard]] auto RequireDepthBinding(const std::optional<RenderDepthGraphBinding>& binding,
-                                       const RenderGraphBindingIdentity& expectedIdentity,
-                                       RenderDepthConvention expectedConvention,
+[[nodiscard]] auto RequireDepthBinding(const std::optional<DepthGraphBinding>& binding,
+                                       const GraphBindingIdentity& expectedIdentity,
+                                       DepthConvention expectedConvention,
                                        std::string_view semanticName)
-    -> Result<RenderDepthGraphBinding>;
+    -> Result<DepthGraphBinding>;
 
-[[nodiscard]] auto RequireColorBinding(const std::optional<RenderColorGraphBinding>& binding,
-                                       const RenderGraphBindingIdentity& expectedIdentity,
-                                       RenderColorDomain expectedDomain, rhi::Format expectedFormat,
+[[nodiscard]] auto RequireColorBinding(const std::optional<ColorGraphBinding>& binding,
+                                       const GraphBindingIdentity& expectedIdentity,
+                                       ColorDomain expectedDomain, rhi::Format expectedFormat,
                                        std::uint32_t expectedSampleCount,
                                        std::string_view semanticName)
-    -> Result<RenderColorGraphBinding>;
+    -> Result<ColorGraphBinding>;
 
 [[nodiscard]] auto
-RequireDepthBinding(const std::optional<RenderDepthGraphBinding>& binding,
-                    const RenderGraphBindingIdentity& expectedIdentity,
-                    RenderDepthConvention expectedConvention, rhi::Format expectedFormat,
+RequireDepthBinding(const std::optional<DepthGraphBinding>& binding,
+                    const GraphBindingIdentity& expectedIdentity,
+                    DepthConvention expectedConvention, rhi::Format expectedFormat,
                     std::uint32_t expectedSampleCount, std::string_view semanticName)
-    -> Result<RenderDepthGraphBinding>;
+    -> Result<DepthGraphBinding>;
 
 [[nodiscard]] auto ValidateGraphTextureMatchesBinding(const frame_graph::Builder& builder,
-                                                      const RenderGraphTextureBinding& binding,
+                                                      const GraphTextureBinding& binding,
                                                       std::string_view semanticName)
     -> Result<void>;
 

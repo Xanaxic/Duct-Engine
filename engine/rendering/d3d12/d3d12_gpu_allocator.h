@@ -77,7 +77,7 @@ struct D3D12GpuAllocationCreateInfo {
     D3D12_HEAP_FLAGS heapFlags = D3D12_HEAP_FLAG_NONE;
 };
 
-[[nodiscard]] auto MakeD3D12BackingAllocationCreateInfo(const RhiBackingBlockDesc& desc)
+[[nodiscard]] auto MakeD3D12BackingAllocationCreateInfo(const BackingBlockDesc& desc)
     -> Result<D3D12GpuAllocationCreateInfo>;
 [[nodiscard]] auto MakeD3D12BufferAllocationCreateInfo(const BufferDesc& desc)
     -> Result<D3D12GpuAllocationCreateInfo>;
@@ -89,7 +89,7 @@ struct D3D12GpuAllocationCreateInfo {
     -> Result<D3D12_RESOURCE_DESC>;
 [[nodiscard]] auto MakeD3D12OptimizedClearValue(const TextureDesc& desc)
     -> Result<std::optional<D3D12_CLEAR_VALUE>>;
-[[nodiscard]] auto D3D12PlacedResourceCompatibilityMask(RhiPlacedResourceKind resourceKind,
+[[nodiscard]] auto D3D12PlacedResourceCompatibilityMask(PlacedResourceKind resourceKind,
                                                         GpuMemoryDomain domain,
                                                         const D3D12_RESOURCE_DESC& resourceDesc)
     -> Result<std::uint32_t>;
@@ -204,7 +204,7 @@ class D3D12GpuAllocator {
     [[nodiscard]] auto Init(const D3D12GpuAllocatorInitInfo& initInfo) -> Result<void>;
     [[nodiscard]] auto Reset() -> Result<void>;
 
-    [[nodiscard]] auto AllocateBackingBlock(const RhiBackingBlockDesc& desc)
+    [[nodiscard]] auto AllocateBackingBlock(const BackingBlockDesc& desc)
         -> Result<D3D12GpuAllocation>;
     [[nodiscard]] auto CreateCommittedResource(const D3D12GpuAllocationCreateInfo& createInfo,
                                                const D3D12_RESOURCE_DESC& resourceDesc,

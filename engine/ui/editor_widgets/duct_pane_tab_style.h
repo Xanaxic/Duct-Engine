@@ -7,8 +7,8 @@
 namespace duct::editor_widgets {
 
 struct PaneTabStyle {
-    ui_theme::UiColorRole backdropRole = ui_theme::UiColorRole::SurfaceCanvas;
-    ui_theme::UiFontBinding font{};
+    ui_theme::ColorRole backdropRole = ui_theme::ColorRole::SurfaceCanvas;
+    ui_theme::FontBinding font{};
     float horizontalPadding = 0.0F;
     float interTabGap = 0.0F;
     float iconSize = 0.0F;
@@ -17,7 +17,7 @@ struct PaneTabStyle {
     float rounding = 0.0F;
 };
 
-[[nodiscard]] auto ResolvePaneTabStyle(const ui_theme::UiThemeRuntimeTokens& tokens)
+[[nodiscard]] auto ResolvePaneTabStyle(const ui_theme::RuntimeTokens& tokens)
     -> Result<PaneTabStyle>;
 [[nodiscard]] auto ResolvePaneTabStyle(const dgui::Context& context)
     -> Result<PaneTabStyle>;

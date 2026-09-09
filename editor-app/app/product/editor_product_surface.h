@@ -36,7 +36,7 @@ struct ProductSurfaceCreateDesc {
     bool consoleVisualReview = false;
     bool sceneVisualReview = false;
     bool assetBrowserVisualReview = false;
-    ui_runtime::UiUserScale initialUiScale = ui_runtime::UiUserScale::Percent100;
+    ui_runtime::UserScale initialUiScale = ui_runtime::UserScale::Percent100;
     const FrozenPaneRegistry* paneRegistry = nullptr;
     WorkspaceSession* workspaceSession = nullptr;
     ScenePaneFrameContext* paneFrameContext = nullptr;

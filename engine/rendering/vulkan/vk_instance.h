@@ -28,12 +28,12 @@ class VulkanInstance {
     // @param validationPolicy Validation activation/failure policy.
     // @param enableDebugLabels Whether VK_EXT_debug_utils is also required for object labels.
     // @param extraExtensions  Additional required extensions (e.g. surface extensions).
-    static auto Create(const char* appName, RHIValidationPolicy validationPolicy,
+    static auto Create(const char* appName, ValidationPolicy validationPolicy,
                        bool enableDebugLabels, const std::vector<const char*>& extraExtensions)
         -> Result<VulkanInstance>;
 
     [[nodiscard]] VkInstance Get() const noexcept { return instance_; }
-    [[nodiscard]] auto GetValidationDiagnostics() const noexcept -> RhiValidationDiagnosticsHandle;
+    [[nodiscard]] auto GetValidationDiagnostics() const noexcept -> ValidationDiagnosticsHandle;
     [[nodiscard]] explicit operator bool() const noexcept { return instance_ != VK_NULL_HANDLE; }
 
   private:

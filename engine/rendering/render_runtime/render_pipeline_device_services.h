@@ -17,16 +17,16 @@ class ResourceRegistry;
 
 namespace duct::render_runtime {
 
-struct RenderPipelineDeviceServices {
-    rhi::RHIDevice* rhiDevice = nullptr;
+struct PipelineDeviceServices {
+    rhi::Device* rhiDevice = nullptr;
     gpu_runtime::GpuRuntime* gpuRuntime = nullptr;
     resource::AssetRegistry* assetRegistry = nullptr;
     resource::ResourceRegistry* resourceRegistry = nullptr;
     rhi::PresentationTargetHandle primaryPresentationTarget{};
 };
 
-struct RenderPipelineFrameSettings {
-    render::RenderFrameSerial serial{};
+struct PipelineFrameSettings {
+    render::FrameSerial serial{};
     rhi::ClearColor clearColor{};
     render::ObjectMaskRequest objectMask{};
 };

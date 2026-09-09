@@ -91,7 +91,7 @@ auto DrawProjectManagerChrome(dgui::Frame& frame, const ProjectManagerSurfaceFon
                                editor_widgets::WindowChromeButtonRole::Minimize, minimizeX));
     DUCT_TRY_ASSIGN(const bool maximize,
                     drawButton("pm.chrome.maximize",
-                               editor_widgets::WindowChromeButtonRole::MaximizeOrRestore,
+                               editor_widgets::WindowChromeButtonRole::ToggleMaximize,
                                maximizeX));
     DUCT_TRY_ASSIGN(
         const bool close,

@@ -24,12 +24,12 @@ void D3D12Device::Impl::ReleaseBufferResources(D3D12BufferRecord& record) noexce
         gpuAllocator_.Release(record.allocation);
     }
     if (record.backingBlock.IsValid()) {
-        const RhiBackingBlockHandle backingHandle = record.backingBlock;
+        const BackingBlockHandle backingHandle = record.backingBlock;
         auto backing = registries_.backingBlocks.Lookup(backingHandle, "ReleaseBuffer backing");
         if (backing.IsOk()) {
             D3D12BackingBlockRecord& backingRecord = backing.Unwrap().get();
             auto release =
-                ReleaseD3D12PlacedResourceBackingReference(backingRecord, "ReleaseBuffer backing");
+                ReleasePlacedBackingReference(backingRecord, "ReleaseBuffer backing");
             if (release.IsErr()) {
                 DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, release.GetError());
                 DUCT_ASSERT(false, "D3D12 placed resource backing live count invariant violated");
@@ -54,12 +54,12 @@ void D3D12Device::Impl::ReleaseTextureResources(D3D12TextureRecord& record) noex
         gpuAllocator_.Release(record.allocation);
     }
     if (record.backingBlock.IsValid()) {
-        const RhiBackingBlockHandle backingHandle = record.backingBlock;
+        const BackingBlockHandle backingHandle = record.backingBlock;
         auto backing = registries_.backingBlocks.Lookup(backingHandle, "ReleaseTexture backing");
         if (backing.IsOk()) {
             D3D12BackingBlockRecord& backingRecord = backing.Unwrap().get();
             auto release =
-                ReleaseD3D12PlacedResourceBackingReference(backingRecord, "ReleaseTexture backing");
+                ReleasePlacedBackingReference(backingRecord, "ReleaseTexture backing");
             if (release.IsErr()) {
                 DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, release.GetError());
                 DUCT_ASSERT(false, "D3D12 placed resource backing live count invariant violated");
@@ -75,7 +75,7 @@ void D3D12Device::Impl::ReleaseTextureResources(D3D12TextureRecord& record) noex
 }
 
 void D3D12Device::Impl::FinalizeRequestedBackingBlockRelease(
-    RhiBackingBlockHandle handle, D3D12BackingBlockRecord& record) noexcept {
+    BackingBlockHandle handle, D3D12BackingBlockRecord& record) noexcept {
     if (!record.releaseRequested || record.livePlacedResourceCount != 0) {
         return;
     }
@@ -256,21 +256,21 @@ void D3D12Device::DestroyBuffer(BufferHandle handle) noexcept {
 }
 
 auto D3D12Device::GetPlacedBufferRequirements(const BufferDesc& desc, GpuMemoryDomain domain) const
-    -> Result<RhiPlacedResourceRequirements> {
+    -> Result<PlacedResourceRequirements> {
     if (!impl_ || !impl_->device_) {
-        return Result<RhiPlacedResourceRequirements>::Err(
+        return Result<PlacedResourceRequirements>::Err(
             ErrorCode::NotInitialized,
             "D3D12 GetPlacedBufferRequirements requires an initialized device",
             duct::ErrorSubsystem::Rendering);
     }
     if (impl_->deviceLostTracker_.IsDeviceLost()) {
-        return Result<RhiPlacedResourceRequirements>::Err(
+        return Result<PlacedResourceRequirements>::Err(
             ErrorCode::DeviceLost, impl_->DeviceLostMessage("GetPlacedBufferRequirements"),
             duct::ErrorSubsystem::Rendering);
     }
     if (HasAnyFlag(desc.usage, BufferUsage::DeviceAddressable) &&
         !impl_->featureProfile_.supportsBufferDeviceAddress) {
-        return Result<RhiPlacedResourceRequirements>::Err(
+        return Result<PlacedResourceRequirements>::Err(
             ErrorCode::InvalidData,
             "D3D12 GetPlacedBufferRequirements: DeviceAddressable usage requires buffer device "
             "address support",
@@ -279,7 +279,7 @@ auto D3D12Device::GetPlacedBufferRequirements(const BufferDesc& desc, GpuMemoryD
 
     auto resourceDesc = MakeD3D12BufferResourceDesc(desc);
     if (resourceDesc.IsErr()) {
-        return Result<RhiPlacedResourceRequirements>::Err(std::move(resourceDesc).TakeError());
+        return Result<PlacedResourceRequirements>::Err(std::move(resourceDesc).TakeError());
     }
     const D3D12_RESOURCE_DESC nativeDesc = std::move(resourceDesc).Unwrap();
     const D3D12_RESOURCE_ALLOCATION_INFO allocationInfo =
@@ -287,37 +287,37 @@ auto D3D12Device::GetPlacedBufferRequirements(const BufferDesc& desc, GpuMemoryD
     auto allocationValidation =
         ValidateD3D12ResourceAllocationInfo(allocationInfo, "GetPlacedBufferRequirements");
     if (allocationValidation.IsErr()) {
-        return Result<RhiPlacedResourceRequirements>::Err(
+        return Result<PlacedResourceRequirements>::Err(
             std::move(allocationValidation).TakeError());
     }
     auto compatibilityMask =
-        D3D12PlacedResourceCompatibilityMask(RhiPlacedResourceKind::Buffer, domain, nativeDesc);
+        D3D12PlacedResourceCompatibilityMask(PlacedResourceKind::Buffer, domain, nativeDesc);
     if (compatibilityMask.IsErr()) {
-        return Result<RhiPlacedResourceRequirements>::Err(std::move(compatibilityMask).TakeError());
+        return Result<PlacedResourceRequirements>::Err(std::move(compatibilityMask).TakeError());
     }
-    return MakeD3D12PlacedRequirements(allocationInfo, RhiPlacedResourceKind::Buffer, domain,
+    return MakeD3D12PlacedRequirements(allocationInfo, PlacedResourceKind::Buffer, domain,
                                        compatibilityMask.Unwrap(),
                                        impl_->featureProfile_.limits.backingBlockAlignment);
 }
 
 auto D3D12Device::GetPlacedTextureRequirements(const TextureDesc& desc,
                                                GpuMemoryDomain domain) const
-    -> Result<RhiPlacedResourceRequirements> {
+    -> Result<PlacedResourceRequirements> {
     if (!impl_ || !impl_->device_) {
-        return Result<RhiPlacedResourceRequirements>::Err(
+        return Result<PlacedResourceRequirements>::Err(
             ErrorCode::NotInitialized,
             "D3D12 GetPlacedTextureRequirements requires an initialized device",
             duct::ErrorSubsystem::Rendering);
     }
     if (impl_->deviceLostTracker_.IsDeviceLost()) {
-        return Result<RhiPlacedResourceRequirements>::Err(
+        return Result<PlacedResourceRequirements>::Err(
             ErrorCode::DeviceLost, impl_->DeviceLostMessage("GetPlacedTextureRequirements"),
             duct::ErrorSubsystem::Rendering);
     }
 
     auto resourceDesc = MakeD3D12TextureResourceDesc(desc);
     if (resourceDesc.IsErr()) {
-        return Result<RhiPlacedResourceRequirements>::Err(std::move(resourceDesc).TakeError());
+        return Result<PlacedResourceRequirements>::Err(std::move(resourceDesc).TakeError());
     }
     const D3D12_RESOURCE_DESC nativeDesc = std::move(resourceDesc).Unwrap();
     const D3D12_RESOURCE_ALLOCATION_INFO allocationInfo =
@@ -325,35 +325,35 @@ auto D3D12Device::GetPlacedTextureRequirements(const TextureDesc& desc,
     auto allocationValidation =
         ValidateD3D12ResourceAllocationInfo(allocationInfo, "GetPlacedTextureRequirements");
     if (allocationValidation.IsErr()) {
-        return Result<RhiPlacedResourceRequirements>::Err(
+        return Result<PlacedResourceRequirements>::Err(
             std::move(allocationValidation).TakeError());
     }
     auto compatibilityMask =
-        D3D12PlacedResourceCompatibilityMask(RhiPlacedResourceKind::Texture, domain, nativeDesc);
+        D3D12PlacedResourceCompatibilityMask(PlacedResourceKind::Texture, domain, nativeDesc);
     if (compatibilityMask.IsErr()) {
-        return Result<RhiPlacedResourceRequirements>::Err(std::move(compatibilityMask).TakeError());
+        return Result<PlacedResourceRequirements>::Err(std::move(compatibilityMask).TakeError());
     }
-    return MakeD3D12PlacedRequirements(allocationInfo, RhiPlacedResourceKind::Texture, domain,
+    return MakeD3D12PlacedRequirements(allocationInfo, PlacedResourceKind::Texture, domain,
                                        compatibilityMask.Unwrap(),
                                        impl_->featureProfile_.limits.backingBlockAlignment);
 }
 
 auto D3D12Device::MergePlacedRequirements(
-    std::span<const RhiPlacedResourceRequirements> requirements) const
-    -> Result<RhiMergedBackingRequirement> {
+    std::span<const PlacedResourceRequirements> requirements) const
+    -> Result<MergedBackingRequirement> {
     if (!impl_ || !impl_->device_) {
-        return Result<RhiMergedBackingRequirement>::Err(
+        return Result<MergedBackingRequirement>::Err(
             ErrorCode::NotInitialized,
             "D3D12 MergePlacedRequirements requires an initialized device",
             duct::ErrorSubsystem::Rendering);
     }
     if (impl_->deviceLostTracker_.IsDeviceLost()) {
-        return Result<RhiMergedBackingRequirement>::Err(
+        return Result<MergedBackingRequirement>::Err(
             ErrorCode::DeviceLost, impl_->DeviceLostMessage("MergePlacedRequirements"),
             duct::ErrorSubsystem::Rendering);
     }
     if (requirements.empty()) {
-        return Result<RhiMergedBackingRequirement>::Err(
+        return Result<MergedBackingRequirement>::Err(
             ErrorCode::InvalidData, "MergePlacedRequirements: requirements must not be empty",
             duct::ErrorSubsystem::Rendering);
     }
@@ -366,7 +366,7 @@ auto D3D12Device::MergePlacedRequirements(
         return duct::PropagateError(std::move(firstValidation).TakeError(),
                                     "MergePlacedRequirements: member[0] is invalid");
     }
-    const RhiPlacedResourceKind kind = first.resourceKind;
+    const PlacedResourceKind kind = first.resourceKind;
     const GpuMemoryDomain domain = first.domain;
     const GpuMappingCoherency coherency = first.mappingCoherency;
     const GpuMemoryBudgetClass budgetClass = first.budgetClass;
@@ -390,7 +390,7 @@ auto D3D12Device::MergePlacedRequirements(
                                             "] is invalid");
         }
         if (member.resourceKind != kind) {
-            return Result<RhiMergedBackingRequirement>::Ok(RhiMergedBackingRequirement{
+            return Result<MergedBackingRequirement>::Ok(MergedBackingRequirement{
                 .compatible = false,
                 .rejectionReason = "MergePlacedRequirements: mixed resource kinds cannot share a "
                                    "backing block",
@@ -398,14 +398,14 @@ auto D3D12Device::MergePlacedRequirements(
         }
         if (member.domain != domain || member.mappingCoherency != coherency ||
             member.budgetClass != budgetClass) {
-            return Result<RhiMergedBackingRequirement>::Ok(RhiMergedBackingRequirement{
+            return Result<MergedBackingRequirement>::Ok(MergedBackingRequirement{
                 .compatible = false,
                 .rejectionReason = "MergePlacedRequirements: domain/coherency/budget class "
                                    "mismatch",
             });
         }
         if (member.memoryCompatibilityMask != mergedMask) {
-            return Result<RhiMergedBackingRequirement>::Ok(RhiMergedBackingRequirement{
+            return Result<MergedBackingRequirement>::Ok(MergedBackingRequirement{
                 .compatible = false,
                 .rejectionReason = "MergePlacedRequirements: D3D12 domain/family key mismatch",
             });
@@ -415,7 +415,7 @@ auto D3D12Device::MergePlacedRequirements(
         mergedBackingAlignment = (std::max)(mergedBackingAlignment, member.backingBlockAlignment);
     }
 
-    RhiMergedBackingRequirement merged{
+    MergedBackingRequirement merged{
         .compatible = true,
         .resourceKind = kind,
         .requiredAllocationSize = mergedSize,
@@ -429,50 +429,50 @@ auto D3D12Device::MergePlacedRequirements(
     };
     auto mergedValidation = Validate(merged);
     if (mergedValidation.IsErr()) {
-        return Result<RhiMergedBackingRequirement>::Err(std::move(mergedValidation).TakeError());
+        return Result<MergedBackingRequirement>::Err(std::move(mergedValidation).TakeError());
     }
-    return Result<RhiMergedBackingRequirement>::Ok(merged);
+    return Result<MergedBackingRequirement>::Ok(merged);
 }
 
-auto D3D12Device::AllocateBackingBlock(const RhiBackingBlockDesc& desc)
-    -> Result<RhiBackingBlockHandle> {
+auto D3D12Device::AllocateBackingBlock(const BackingBlockDesc& desc)
+    -> Result<BackingBlockHandle> {
     auto validation = Validate(desc);
     if (validation.IsErr()) {
-        return Result<RhiBackingBlockHandle>::Err(std::move(validation).TakeError());
+        return Result<BackingBlockHandle>::Err(std::move(validation).TakeError());
     }
     if (!impl_ || !impl_->gpuAllocator_.IsInitialized()) {
-        return Result<RhiBackingBlockHandle>::Err(
+        return Result<BackingBlockHandle>::Err(
             ErrorCode::InvalidData,
             "D3D12 AllocateBackingBlock requires initialized backend-private D3D12MA allocator",
             duct::ErrorSubsystem::Rendering);
     }
     if (impl_->deviceLostTracker_.IsDeviceLost()) {
-        return Result<RhiBackingBlockHandle>::Err(ErrorCode::DeviceLost,
+        return Result<BackingBlockHandle>::Err(ErrorCode::DeviceLost,
                                                   impl_->DeviceLostMessage("AllocateBackingBlock"),
                                                   duct::ErrorSubsystem::Rendering);
     }
     auto allocation = impl_->gpuAllocator_.AllocateBackingBlock(desc);
     if (allocation.IsErr()) {
-        return Result<RhiBackingBlockHandle>::Err(std::move(allocation).TakeError());
+        return Result<BackingBlockHandle>::Err(std::move(allocation).TakeError());
     }
     D3D12GpuAllocation backingAllocation = std::move(allocation).Unwrap();
 
-    const RhiBackingBlockHandle handle = impl_->registries_.backingBlocks.Allocate(desc.debugName);
+    const BackingBlockHandle handle = impl_->registries_.backingBlocks.Allocate(desc.debugName);
     auto recordResult = impl_->registries_.backingBlocks.Lookup(handle, "AllocateBackingBlock");
     if (recordResult.IsErr()) {
         impl_->gpuAllocator_.Release(backingAllocation);
         impl_->registries_.backingBlocks.Destroy(handle);
-        return Result<RhiBackingBlockHandle>::Err(std::move(recordResult).TakeError());
+        return Result<BackingBlockHandle>::Err(std::move(recordResult).TakeError());
     }
     D3D12BackingBlockRecord& record = recordResult.Unwrap().get();
     record.allocation = std::move(backingAllocation);
     record.desc = desc;
     record.debugName = D3D12DebugName(desc.debugName);
     record.releaseRequested = false;
-    return Result<RhiBackingBlockHandle>::Ok(handle);
+    return Result<BackingBlockHandle>::Ok(handle);
 }
 
-void D3D12Device::ReleaseBackingBlock(RhiBackingBlockHandle handle) noexcept {
+void D3D12Device::ReleaseBackingBlock(BackingBlockHandle handle) noexcept {
     if (!impl_) {
         return;
     }
@@ -489,7 +489,7 @@ void D3D12Device::ReleaseBackingBlock(RhiBackingBlockHandle handle) noexcept {
     impl_->FinalizeRequestedBackingBlockRelease(handle, record);
 }
 
-auto D3D12Device::CreatePlacedBuffer(const RhiPlacedBufferDesc& desc) -> Result<BufferHandle> {
+auto D3D12Device::CreatePlacedBuffer(const PlacedBufferDesc& desc) -> Result<BufferHandle> {
     if (!impl_ || !impl_->device_) {
         return Result<BufferHandle>::Err(ErrorCode::NotInitialized,
                                          "D3D12 CreatePlacedBuffer requires an initialized device",
@@ -522,7 +522,7 @@ auto D3D12Device::CreatePlacedBuffer(const RhiPlacedBufferDesc& desc) -> Result<
     }
     auto requirementValidation = ValidatePlacedAllocationRequirements(
         desc.requiredAllocationSize, desc.requiredAllocationAlignment, desc.memoryTypeBits,
-        requirements.Unwrap(), RhiPlacedResourceKind::Buffer, "D3D12 CreatePlacedBuffer");
+        requirements.Unwrap(), PlacedResourceKind::Buffer, "D3D12 CreatePlacedBuffer");
     if (requirementValidation.IsErr()) {
         return Result<BufferHandle>::Err(std::move(requirementValidation).TakeError());
     }
@@ -560,7 +560,7 @@ auto D3D12Device::CreatePlacedBuffer(const RhiPlacedBufferDesc& desc) -> Result<
     return Result<BufferHandle>::Ok(handle);
 }
 
-auto D3D12Device::CreatePlacedTexture(const RhiPlacedTextureDesc& desc) -> Result<TextureHandle> {
+auto D3D12Device::CreatePlacedTexture(const PlacedTextureDesc& desc) -> Result<TextureHandle> {
     if (!impl_ || !impl_->device_) {
         return Result<TextureHandle>::Err(
             ErrorCode::NotInitialized, "D3D12 CreatePlacedTexture requires an initialized device",
@@ -593,7 +593,7 @@ auto D3D12Device::CreatePlacedTexture(const RhiPlacedTextureDesc& desc) -> Resul
     }
     auto requirementValidation = ValidatePlacedAllocationRequirements(
         desc.requiredAllocationSize, desc.requiredAllocationAlignment, desc.memoryTypeBits,
-        requirements.Unwrap(), RhiPlacedResourceKind::Texture, "D3D12 CreatePlacedTexture");
+        requirements.Unwrap(), PlacedResourceKind::Texture, "D3D12 CreatePlacedTexture");
     if (requirementValidation.IsErr()) {
         return Result<TextureHandle>::Err(std::move(requirementValidation).TakeError());
     }

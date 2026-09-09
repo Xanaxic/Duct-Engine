@@ -55,7 +55,7 @@ auto HasPerMonitorV2Awareness() noexcept -> bool {
 }
 
 NativeStartupWindowState::NativeStartupWindowState(
-    StartupSplashSpec startupSpec, std::shared_ptr<IStartupWindowEventSink> startupEventSink,
+    SplashSpec startupSpec, std::shared_ptr<IStartupWindowEventSink> startupEventSink,
     std::thread::id owner)
     : spec(std::move(startupSpec)), eventSink(std::move(startupEventSink)), ownerThread(owner) {
     const std::uint64_t now = GetTickCount64();
@@ -144,23 +144,23 @@ void ClosePresentationForFailure(NativeStartupWindowState& state, Error error);
                                            std::uint64_t monotonicMilliseconds) -> Result<void>;
 
 [[nodiscard]] auto ResolveNativeHitRegion(NativeStartupWindowState& state, HWND window,
-                                          LPARAM lParam) -> Result<StartupClientHitRegion> {
-    std::optional<StartupPhysicalLayout> layout;
+                                          LPARAM lParam) -> Result<ClientHitRegion> {
+    std::optional<PhysicalLayout> layout;
     {
         std::scoped_lock lock(state.physicalLayoutMutex);
         layout = state.physicalLayout;
     }
     if (!layout.has_value()) {
-        return Result<StartupClientHitRegion>::Ok(StartupClientHitRegion::OutsideClient);
+        return Result<ClientHitRegion>::Ok(ClientHitRegion::OutsideClient);
     }
 
     POINT clientPoint{.x = GET_X_LPARAM(lParam), .y = GET_Y_LPARAM(lParam)};
     if (!ScreenToClient(window, &clientPoint)) {
-        return Result<StartupClientHitRegion>::Err(
+        return Result<ClientHitRegion>::Err(
             MakeWin32Error("ScreenToClient(startup hit-test)", GetLastError()));
     }
-    return Result<StartupClientHitRegion>::Ok(
-        ResolveStartupClientHitRegion(state.spec.layout, *layout, clientPoint.x, clientPoint.y));
+    return Result<ClientHitRegion>::Ok(
+        ResolveClientHitRegion(state.spec.layout, *layout, clientPoint.x, clientPoint.y));
 }
 
 [[nodiscard]] auto MakeDpiChangeRequest(WPARAM wParam, LPARAM lParam)
@@ -179,11 +179,11 @@ void ClosePresentationForFailure(NativeStartupWindowState& state, Error error);
     }
 
     const auto* suggestedBounds = reinterpret_cast<const RECT*>(lParam);
-    auto selectedMonitor = SelectStartupMonitorForSuggestedBounds(*suggestedBounds);
+    auto selectedMonitor = SelectMonitorForSuggestedBounds(*suggestedBounds);
     if (selectedMonitor.IsErr()) {
         return Result<StartupDpiChangeRequest>::Err(std::move(selectedMonitor).TakeError());
     }
-    const StartupMonitorSelection& selection = selectedMonitor.Unwrap();
+    const MonitorSelection& selection = selectedMonitor.Unwrap();
     return Result<StartupDpiChangeRequest>::Ok(StartupDpiChangeRequest{
         .monitor = selection.monitor,
         .workArea = selection.workArea,
@@ -218,11 +218,11 @@ LRESULT CALLBACK StartupWindowProcedure(HWND window, UINT message, WPARAM wParam
             return HTNOWHERE;
         }
         switch (region.Unwrap()) {
-        case StartupClientHitRegion::BackgroundDrag:
+        case ClientHitRegion::BackgroundDrag:
             return HTCAPTION;
-        case StartupClientHitRegion::Overlay:
+        case ClientHitRegion::Overlay:
             return HTCLIENT;
-        case StartupClientHitRegion::OutsideClient:
+        case ClientHitRegion::OutsideClient:
             return DefWindowProcW(window, message, wParam, lParam);
         }
         return HTNOWHERE;
@@ -370,11 +370,11 @@ auto RegisterStartupWindowClass(HINSTANCE instance) -> Result<void> {
         return classResult;
     }
 
-    auto selectedMonitor = SelectInitialStartupMonitor(state.spec.placement);
+    auto selectedMonitor = SelectInitialMonitor(state.spec.placement);
     if (selectedMonitor.IsErr()) {
         return Result<void>::Err(std::move(selectedMonitor).TakeError());
     }
-    StartupMonitorSelection monitorSelection = std::move(selectedMonitor).Unwrap();
+    MonitorSelection monitorSelection = std::move(selectedMonitor).Unwrap();
     if (monitorSelection.fallbackDiagnostic.has_value()) {
         log::WriteError(log::Level::Warn, kLogCategory, *monitorSelection.fallbackDiagnostic);
     }
@@ -388,13 +388,13 @@ auto RegisterStartupWindowClass(HINSTANCE instance) -> Result<void> {
         return Result<void>::Err(MakeWin32Error("CreateWindowExW", GetLastError()));
     }
 
-    auto physicalLayout = ApplyInitialStartupWindowLayout(
+    auto physicalLayout = ApplyInitialPhysicalLayout(
         state.window, state.spec, monitorSelection, state.initialDpiOverride);
     if (physicalLayout.IsErr()) {
         return Result<void>::Err(std::move(physicalLayout).TakeError());
     }
-    const StartupAppliedWindowLayout appliedLayout = physicalLayout.Unwrap();
-    const StartupPhysicalLayout layout = appliedLayout.layout;
+    const AppliedWindowLayout appliedLayout = physicalLayout.Unwrap();
+    const PhysicalLayout layout = appliedLayout.layout;
     state.currentDpi = appliedLayout.dpi;
     {
         std::scoped_lock lock(state.physicalLayoutMutex);
@@ -605,13 +605,13 @@ class ScopedDpiReconfiguration final {
             MakeStateError("Startup DPI change requires a live native presentation"));
     }
 
-    auto resolved = ResolveStartupPhysicalLayout(state.spec, request.workArea, request.dpi);
+    auto resolved = ResolvePhysicalLayout(state.spec, request.workArea, request.dpi);
     if (resolved.IsErr()) {
         return Result<void>::Err(std::move(resolved).TakeError());
     }
-    const StartupPhysicalLayout nextLayout = resolved.Unwrap();
+    const PhysicalLayout nextLayout = resolved.Unwrap();
 
-    std::optional<StartupPhysicalLayout> currentLayout;
+    std::optional<PhysicalLayout> currentLayout;
     {
         std::scoped_lock lock(state.physicalLayoutMutex);
         currentLayout = state.physicalLayout;
@@ -637,7 +637,7 @@ class ScopedDpiReconfiguration final {
         return Result<void>::Err(std::move(animationFrame).TakeError());
     }
 
-    auto applied = ApplyStartupWindowLayout(
+    auto applied = ApplyPhysicalLayout(
         state.window, nextLayout, request.monitor,
         request.verifyNativeDpi ? std::optional<std::uint32_t>{request.dpi} : std::nullopt);
     if (applied.IsErr()) {
@@ -687,18 +687,18 @@ auto NormalizeCompletedNativeMove(NativeStartupWindowState& state) -> Result<voi
             MakeStateError("Startup completed move requires a live native presentation"));
     }
 
-    auto selectedMonitor = SelectStartupMonitorForWindow(state.window);
+    auto selectedMonitor = SelectMonitorForWindow(state.window);
     if (selectedMonitor.IsErr()) {
         return Result<void>::Err(std::move(selectedMonitor).TakeError());
     }
-    auto windowDpi = QueryStartupWindowDpi(state.window);
+    auto windowDpi = QueryWindowDpi(state.window);
     if (windowDpi.IsErr()) {
         return Result<void>::Err(std::move(windowDpi).TakeError());
     }
-    const StartupMonitorSelection& selection = selectedMonitor.Unwrap();
+    const MonitorSelection& selection = selectedMonitor.Unwrap();
     const std::uint32_t dpi = windowDpi.Unwrap();
 
-    auto targetPolicy = ResolveStartupPhysicalLayout(state.spec, selection.workArea, dpi);
+    auto targetPolicy = ResolvePhysicalLayout(state.spec, selection.workArea, dpi);
     if (targetPolicy.IsErr()) {
         return Result<void>::Err(std::move(targetPolicy).TakeError());
     }
@@ -720,7 +720,7 @@ auto NormalizeCompletedNativeMove(NativeStartupWindowState& state) -> Result<voi
             MakeStateError("Startup completed move observed an empty native client"));
     }
 
-    std::optional<StartupPhysicalLayout> currentLayout;
+    std::optional<PhysicalLayout> currentLayout;
     {
         std::scoped_lock lock(state.physicalLayoutMutex);
         currentLayout = state.physicalLayout;
@@ -730,15 +730,15 @@ auto NormalizeCompletedNativeMove(NativeStartupWindowState& state) -> Result<voi
             MakeStateError("Startup completed move lost the current physical layout"));
     }
 
-    auto decision = ResolveStartupMovedLayout(
+    auto decision = ResolveMovedLayout(
         *currentLayout, targetPolicy.Unwrap(), windowBounds.left, windowBounds.top,
         PixelSize{.width = static_cast<std::uint32_t>(clientWidth),
                   .height = static_cast<std::uint32_t>(clientHeight)});
     if (decision.IsErr()) {
         return Result<void>::Err(std::move(decision).TakeError());
     }
-    const StartupMovedLayoutDecision& moved = decision.Unwrap();
-    if (moved.action == StartupMovedLayoutAction::Reconfigure) {
+    const MovedLayoutDecision& moved = decision.Unwrap();
+    if (moved.action == MovedLayoutAction::Reconfigure) {
         return ProcessDpiChange(state, StartupDpiChangeRequest{.monitor = selection.monitor,
                                                                .workArea = selection.workArea,
                                                                .dpi = dpi,

@@ -29,8 +29,8 @@ using duct::ErrorCode;
 using duct::render_residency::EnvironmentResidencyPolicy;
 using duct::render_residency::RenderResidencyManager;
 using duct::render_residency::RenderResidencyState;
-using duct::render_residency::RenderResidencyUploadTransaction;
-using duct::render_residency::RenderResidencyUploadTransactionState;
+using duct::render_residency::UploadTransaction;
+using duct::render_residency::UploadTransactionState;
 using duct::resource::EnvironmentResource;
 using duct::resource::MaterialResource;
 using duct::resource::MeshResource;
@@ -256,10 +256,10 @@ TEST(RenderResidencyManager, TextureResidencyTracksColorSpaceMipLayerReadinessAn
     EXPECT_EQ(harness.manager->Metrics().residentTextureCount, 2U);
 }
 
-static_assert(!std::is_copy_constructible_v<RenderResidencyUploadTransaction>);
-static_assert(!std::is_copy_assignable_v<RenderResidencyUploadTransaction>);
-static_assert(std::is_move_constructible_v<RenderResidencyUploadTransaction>);
-static_assert(std::is_move_assignable_v<RenderResidencyUploadTransaction>);
+static_assert(!std::is_copy_constructible_v<UploadTransaction>);
+static_assert(!std::is_copy_assignable_v<UploadTransaction>);
+static_assert(std::is_move_constructible_v<UploadTransaction>);
+static_assert(std::is_move_assignable_v<UploadTransaction>);
 
 TEST(RenderResidencyUploadTransaction, PublishesMultipleTexturesWithOneBlockingSubmission) {
     ResidencyHarness harness;
@@ -297,7 +297,7 @@ TEST(RenderResidencyUploadTransaction, PublishesMultipleTexturesWithOneBlockingS
     ASSERT_TRUE(submit.IsOk()) << submit.GetError().Message();
     EXPECT_EQ(submit.Unwrap().copyOperationCount, 2U);
     EXPECT_EQ(submit.Unwrap().tickets.size(), 2U);
-    EXPECT_EQ(transaction.GetState(), RenderResidencyUploadTransactionState::Submitted);
+    EXPECT_EQ(transaction.GetState(), UploadTransactionState::Submitted);
     ASSERT_NE(harness.manager->GetTexture(firstHandle, policy), nullptr);
     ASSERT_NE(harness.manager->GetTexture(secondHandle, policy), nullptr);
     EXPECT_EQ(harness.manager->GetTexture(firstHandle, policy)->state,
@@ -328,7 +328,7 @@ TEST(RenderResidencyUploadTransaction, SubmissionFailureRollsBackAllPublishedRec
     auto submit = harness.manager->SubmitUploadTransaction(transaction);
 
     EXPECT_TRUE(submit.IsErr());
-    EXPECT_EQ(transaction.GetState(), RenderResidencyUploadTransactionState::Failed);
+    EXPECT_EQ(transaction.GetState(), UploadTransactionState::Failed);
     EXPECT_EQ(harness.manager->GetTexture(handle, policy), nullptr);
     EXPECT_EQ(harness.manager->Metrics().residentTextureCount, 0U);
     EXPECT_EQ(harness.device.GetCopyBatchSubmissionCount(), 1U);
@@ -655,8 +655,8 @@ TEST(RenderResidencyFutureSeams, TextureCompressionStreamingAndVirtualTextureSha
 
 TEST(RenderResidencyFutureSeams, DefragRelocationRecordsDescriptorRebindRequirement) {
     duct::rhi::GpuDefragRelocationRecord relocation{
-        .oldBackingBlock = duct::rhi::RhiBackingBlockHandle(1, 4),
-        .newBackingBlock = duct::rhi::RhiBackingBlockHandle(2, 1),
+        .oldBackingBlock = duct::rhi::BackingBlockHandle(1, 4),
+        .newBackingBlock = duct::rhi::BackingBlockHandle(2, 1),
         .oldOffset = 4096,
         .newOffset = 8192,
         .bytes = 16384,
@@ -705,8 +705,8 @@ TEST(RenderResidencyManager, DeviceLostInvalidatesRecordsAndShutdownDestroysInEx
     harness.manager->Shutdown();
     const auto& order = harness.manager->LastShutdownDestroyOrder();
     ASSERT_GE(order.size(), 2U);
-    EXPECT_EQ(order[0], duct::render_residency::RenderResidencyDestroyKind::Environment);
-    EXPECT_EQ(order[1], duct::render_residency::RenderResidencyDestroyKind::Material);
+    EXPECT_EQ(order[0], duct::render_residency::DestroyKind::Environment);
+    EXPECT_EQ(order[1], duct::render_residency::DestroyKind::Material);
     EXPECT_EQ(harness.manager->Metrics().residentMeshCount, 0U);
     EXPECT_EQ(harness.manager->Metrics().residentTextureCount, 0U);
     EXPECT_EQ(harness.manager->Metrics().residentBytes, 0U);

@@ -25,7 +25,7 @@ constexpr log::Category kLogCategory{"EditorDocumentController"};
 
 // Load diagnostics must never be dropped: every entry that receives an
 // OpenSceneDocumentResult surfaces its report here at least once.
-void LogSceneLoadReport(const scene::SceneLoadReport& report) {
+void LogSceneLoadReport(const scene::LoadReport& report) {
     if (!report.HasUnknownComponents()) {
         return;
     }

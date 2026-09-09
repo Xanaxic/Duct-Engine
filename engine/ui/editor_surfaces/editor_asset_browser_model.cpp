@@ -285,7 +285,7 @@ auto ComputeAssetBrowserContentLayout(float availableWidth, float availableHeigh
                                             std::size_t itemCount,
                                             AssetBrowserViewMode viewMode,
                                             AssetBrowserThumbnailSize thumbnailSize,
-                                            ui_runtime::UiLayoutScale uiScale)
+                                            ui_runtime::LayoutScale uiScale)
     -> Result<AssetBrowserContentLayout> {
     if (!std::isfinite(availableWidth) || !std::isfinite(availableHeight) ||
         availableWidth <= 0.0F || availableHeight < 0.0F || !IsValidViewMode(viewMode) ||
@@ -297,7 +297,7 @@ auto ComputeAssetBrowserContentLayout(float availableWidth, float availableHeigh
     const float scale = uiScale.Value();
     if (scale != 1.0F) {
         DUCT_TRY_ASSIGN(auto unitScale,
-                        ui_runtime::ResolveUiLayoutScale(ui_runtime::UiUserScale::Percent100));
+                        ui_runtime::ResolveLayoutScale(ui_runtime::UserScale::Percent100));
         auto logical =
             ComputeAssetBrowserContentLayout(availableWidth / scale, availableHeight / scale,
                                                    itemCount, viewMode, thumbnailSize, unitScale);
@@ -341,7 +341,7 @@ auto ComputeAssetBrowserContentLayout(float availableWidth, float availableHeigh
 
 auto ComputeAssetBrowserSourceLayout(float availableWidth, float availableHeight,
                                            std::size_t visibleFolderCount,
-                                           ui_runtime::UiLayoutScale uiScale)
+                                           ui_runtime::LayoutScale uiScale)
     -> Result<AssetBrowserSourceLayout> {
     if (!std::isfinite(availableWidth) || !std::isfinite(availableHeight) ||
         availableWidth <= 0.0F || availableHeight < 0.0F) {
@@ -352,7 +352,7 @@ auto ComputeAssetBrowserSourceLayout(float availableWidth, float availableHeight
     const float scale = uiScale.Value();
     if (scale != 1.0F) {
         DUCT_TRY_ASSIGN(auto unitScale,
-                        ui_runtime::ResolveUiLayoutScale(ui_runtime::UiUserScale::Percent100));
+                        ui_runtime::ResolveLayoutScale(ui_runtime::UserScale::Percent100));
         auto logical = ComputeAssetBrowserSourceLayout(
             availableWidth / scale, availableHeight / scale, visibleFolderCount, unitScale);
         if (logical.IsErr()) {
@@ -374,7 +374,7 @@ auto ComputeAssetBrowserSourceLayout(float availableWidth, float availableHeight
 }
 
 auto ComputeAssetBrowserToolbarLayout(const dgui::Rect& toolbar,
-                                            ui_runtime::UiLayoutScale uiScale)
+                                            ui_runtime::LayoutScale uiScale)
     -> Result<AssetBrowserToolbarLayout> {
     if (!dgui::IsFiniteNonEmptyRect(toolbar)) {
         return Result<AssetBrowserToolbarLayout>::Err(
@@ -384,7 +384,7 @@ auto ComputeAssetBrowserToolbarLayout(const dgui::Rect& toolbar,
     const float scale = uiScale.Value();
     if (scale != 1.0F) {
         DUCT_TRY_ASSIGN(auto unitScale,
-                        ui_runtime::ResolveUiLayoutScale(ui_runtime::UiUserScale::Percent100));
+                        ui_runtime::ResolveLayoutScale(ui_runtime::UserScale::Percent100));
         auto logical = ComputeAssetBrowserToolbarLayout(
             {.min = {.x = toolbar.min.x / scale, .y = toolbar.min.y / scale},
              .max = {.x = toolbar.max.x / scale, .y = toolbar.max.y / scale}},
@@ -438,7 +438,7 @@ auto ComputeAssetBrowserToolbarLayout(const dgui::Rect& toolbar,
 }
 
 auto ComputeAssetBrowserSplitLayout(float bodyWidth, float preferredSourcesWidth,
-                                          bool sourcesOpen, ui_runtime::UiLayoutScale uiScale)
+                                          bool sourcesOpen, ui_runtime::LayoutScale uiScale)
     -> Result<AssetBrowserSplitLayout> {
     if (!std::isfinite(bodyWidth) || !std::isfinite(preferredSourcesWidth) || bodyWidth <= 0.0F ||
         preferredSourcesWidth < 0.0F) {
@@ -449,7 +449,7 @@ auto ComputeAssetBrowserSplitLayout(float bodyWidth, float preferredSourcesWidth
     const float scale = uiScale.Value();
     if (scale != 1.0F) {
         DUCT_TRY_ASSIGN(auto unitScale,
-                        ui_runtime::ResolveUiLayoutScale(ui_runtime::UiUserScale::Percent100));
+                        ui_runtime::ResolveLayoutScale(ui_runtime::UserScale::Percent100));
         auto logical = ComputeAssetBrowserSplitLayout(
             bodyWidth / scale, preferredSourcesWidth / scale, sourcesOpen, unitScale);
         if (logical.IsErr()) {

@@ -121,7 +121,7 @@ ImGuiTextureAsset::~ImGuiTextureAsset() {
     Shutdown();
 }
 
-auto ImGuiTextureAsset::LoadPngRgba8(rhi::RHIDevice& device, const std::filesystem::path& path,
+auto ImGuiTextureAsset::LoadPngRgba8(rhi::Device& device, const std::filesystem::path& path,
                                      std::string debugName, rhi::Format format) -> Result<void> {
     if (device_ != nullptr) {
         return Result<void>::Err(ErrorCode::InvalidState, "ImGuiTextureAsset already loaded",

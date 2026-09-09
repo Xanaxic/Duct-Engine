@@ -13,27 +13,27 @@
 namespace duct::editor {
 
 struct ProductTypography {
-    ui_theme::UiFontBinding chromeTitle{};
-    ui_theme::UiFontBinding panelTitle{};
-    ui_theme::UiFontBinding deckSectionTitle{};
-    ui_theme::UiFontBinding body{};
-    ui_theme::UiFontBinding annotation{};
+    ui_theme::FontBinding chromeTitle{};
+    ui_theme::FontBinding panelTitle{};
+    ui_theme::FontBinding deckSectionTitle{};
+    ui_theme::FontBinding body{};
+    ui_theme::FontBinding annotation{};
 };
 
 struct ProductResolvedStyle {
-    std::array<dgui::Color, ui_theme::kUiColorRoleCount> colors{};
-    std::array<float, ui_theme::kUiMetricRoleCount> metrics{};
+    std::array<dgui::Color, ui_theme::kColorRoleCount> colors{};
+    std::array<float, ui_theme::kMetricRoleCount> metrics{};
     ProductTypography typography{};
-    ui_runtime::UiScaleEnvironment scale{};
+    ui_runtime::ScaleEnvironment scale{};
     std::uint64_t styleGeneration = 0;
 
-    [[nodiscard]] auto Color(ui_theme::UiColorRole role) const -> Result<dgui::Color>;
-    [[nodiscard]] auto Metric(ui_theme::UiMetricRole role) const -> Result<float>;
+    [[nodiscard]] auto Color(ui_theme::ColorRole role) const -> Result<dgui::Color>;
+    [[nodiscard]] auto Metric(ui_theme::MetricRole role) const -> Result<float>;
 };
 
 struct ProductStyleSheetDesc {
-    const ui_theme::UiThemeRuntimeStore* theme = nullptr;
-    ui_runtime::UiScaleEnvironment scale{};
+    const ui_theme::RuntimeStore* theme = nullptr;
+    ui_runtime::ScaleEnvironment scale{};
     // DGUI runtime generation. A DPI rebuild creates a new generation even if
     // the numerical scale happens to remain the same.
     std::uint64_t dpiGeneration = 0;
@@ -51,8 +51,8 @@ class ProductStyleSheet final {
 
   private:
     struct CacheKey {
-        const ui_theme::UiThemeRuntimeStore* theme = nullptr;
-        ui_runtime::UiScaleEnvironment scale{};
+        const ui_theme::RuntimeStore* theme = nullptr;
+        ui_runtime::ScaleEnvironment scale{};
         std::uint64_t themeRevision = 0;
         std::uint64_t dpiGeneration = 0;
 

@@ -151,20 +151,20 @@ constexpr std::uint32_t kD3D12PlacedResourceFamilyCount = 4;
     return flags;
 }
 
-[[nodiscard]] auto BackingHeapFlags(RhiPlacedResourceKind allowedResourceKinds) noexcept
+[[nodiscard]] auto BackingHeapFlags(PlacedResourceKind allowedResourceKinds) noexcept
     -> D3D12_HEAP_FLAGS {
-    const bool allowsBuffer = HasAnyFlag(allowedResourceKinds, RhiPlacedResourceKind::Buffer);
-    const bool allowsTexture = HasAnyFlag(allowedResourceKinds, RhiPlacedResourceKind::Texture);
+    const bool allowsBuffer = HasAnyFlag(allowedResourceKinds, PlacedResourceKind::Buffer);
+    const bool allowsTexture = HasAnyFlag(allowedResourceKinds, PlacedResourceKind::Texture);
     if (allowsBuffer && !allowsTexture) {
         return D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS;
     }
     return D3D12_HEAP_FLAG_NONE;
 }
 
-[[nodiscard]] auto D3D12PlacedResourceFamily(RhiPlacedResourceKind resourceKind,
+[[nodiscard]] auto D3D12PlacedResourceFamily(PlacedResourceKind resourceKind,
                                              const D3D12_RESOURCE_DESC& resourceDesc)
     -> Result<std::uint32_t> {
-    if (resourceKind == RhiPlacedResourceKind::Buffer) {
+    if (resourceKind == PlacedResourceKind::Buffer) {
         if (resourceDesc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER) {
             return Result<std::uint32_t>::Err(
                 ErrorCode::InvalidData,
@@ -173,7 +173,7 @@ constexpr std::uint32_t kD3D12PlacedResourceFamilyCount = 4;
         }
         return Result<std::uint32_t>::Ok(0);
     }
-    if (resourceKind == RhiPlacedResourceKind::Texture) {
+    if (resourceKind == PlacedResourceKind::Texture) {
         if (resourceDesc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D) {
             return Result<std::uint32_t>::Err(
                 ErrorCode::InvalidData,
@@ -327,7 +327,7 @@ auto BuildD3D12GpuAllocationPolicy(D3D12GpuAllocationDomain domain) noexcept
     return {};
 }
 
-auto MakeD3D12BackingAllocationCreateInfo(const RhiBackingBlockDesc& desc)
+auto MakeD3D12BackingAllocationCreateInfo(const BackingBlockDesc& desc)
     -> Result<D3D12GpuAllocationCreateInfo> {
     auto validation = Validate(desc);
     if (validation.IsErr()) {
@@ -450,7 +450,7 @@ auto MakeD3D12OptimizedClearValue(const TextureDesc& desc)
     return Result<std::optional<D3D12_CLEAR_VALUE>>::Ok(clearValue);
 }
 
-auto D3D12PlacedResourceCompatibilityMask(RhiPlacedResourceKind resourceKind,
+auto D3D12PlacedResourceCompatibilityMask(PlacedResourceKind resourceKind,
                                           GpuMemoryDomain domain,
                                           const D3D12_RESOURCE_DESC& resourceDesc)
     -> Result<std::uint32_t> {
@@ -741,7 +741,7 @@ auto D3D12GpuAllocator::Reset() -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto D3D12GpuAllocator::AllocateBackingBlock(const RhiBackingBlockDesc& desc)
+auto D3D12GpuAllocator::AllocateBackingBlock(const BackingBlockDesc& desc)
     -> Result<D3D12GpuAllocation> {
     auto createInfoResult = MakeD3D12BackingAllocationCreateInfo(desc);
     if (createInfoResult.IsErr()) {

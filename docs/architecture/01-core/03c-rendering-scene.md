@@ -40,8 +40,8 @@ buffer, mesh shader, GPU culling, shadows, and atmosphere remain future work.
 
 RF-00 ownership lock：当前 `SceneRenderer` 是后续 `RenderItemBatch` / scene extraction 的迁移源，
 不是最终 render pipeline owner。产品 scene rendering 的目标入口必须是
-`RenderSetup` / `RenderFrameLifecycle`，renderer 内部主抽象必须是
-`IRenderPipeline` / `RenderPipelineInstance`。RF-10.7 后 typed render residency records 由
+`RenderSetup` / `FrameLifecycle`，renderer 内部主抽象必须是
+`IPipeline` / `PipelineInstance`。RF-10.7 后 typed render residency records 由
 `duct_render_residency` 拥有；application-owned pass glue 仍是迁移对象；不能把
 `SceneRenderer` 包一层薄 wrapper 后声明为工业化 pipeline。
 
@@ -109,22 +109,22 @@ diagnostic。Mesh residency 先消费 RF-07 geometry compatibility validation，
 `UploadMeshBuffers()` 产生的 vertex/index buffer、submesh metadata、bounds 和 resident bytes；
 mesh schema byte size、budget policy 和 eviction 仍不属于 `SceneRenderer`。
 
-当前产品 scene rendering 由 `render_runtime::RenderRuntimeInstance` 拥有
+当前产品 scene rendering 由 `render_runtime::Instance` 拥有
 `scene_renderer::RenderSceneSource`，再组装
-`render_pipeline_forward::ForwardRenderPipelineInstance`。Source 在 runtime Extract 中 Capture
+`render_pipeline_forward::ForwardPipelineInstance`。Source 在 runtime Extract 中 Capture
 CPU `RenderSceneFrame`（scene + view + visibility）；Forward 按 snapshot serial `ReadFrame`
 后做 GPU prepare。`SceneRenderer::OnUpdate(view, culling)` 只消费这次 Capture 的 view-local
-数据。Editor 外部相机是每帧 `RenderViewRequest` 里的 `SceneCameraView` 值，不写回 World
+数据。Editor 外部相机是每帧 `ViewRequest` 里的 `SceneCameraView` 值，不写回 World
 `SceneCameraView` / `RenderViewData`。ECS 模式才运行 `CameraSystem`，并用本帧 extent 写入
 `SceneViewport` 供游戏相机求 aspect。
 
 Scene preview 当前的输出链路为 `scene_color` graphics pass -> HDR SceneColor texture
 (`R16G16B16A16_SFloat`) -> `tonemap` graphics pass。tonemap 输出目标由
-`RenderRuntimeInstance::Create` 的 `RuntimeViewportOutput` 参数决定：默认 `Swapchain`
+`Instance::Create` 的 `ViewportOutput` 参数决定：默认 `Swapchain`
 模式直出 swapchain（runtime "scene" 模式，行为不变）；`ViewportTexture` 模式则把 tonemap
 写到 path 自有的 LDR `ViewportColor` texture（`R8G8B8A8_UNorm`，`ColorAttachment | Sampled`，
 `finalState = ShaderRead`，作为 imported persistent 跨 render/UI frame 持有），供 editor render
-path 在唯一的 swapchain pass 内采样合成 ImGui。每帧 `RenderViewRequest.extent` 必须与该帧
+path 在唯一的 swapchain pass 内采样合成 ImGui。每帧 `ViewRequest.extent` 必须与该帧
 snapshot output extent 一致；Editor 在 layout 之后把本帧 Viewport 尺寸放进 snapshot 再 Extract。
 零尺寸被显式拒绝。swapchain pass 不受影响（仍用 swapchain 自身 extent）。`scene_color` pass 同时
 绑定一个 `D32_SFloat` SceneDepth texture，启用 depth test + depth write（`CompareOp::Less`，

@@ -41,27 +41,27 @@ standards:
 | 范围 | 当前事实 | 计划合约 |
 |------|---------|----------|
 | Runtime entity | 使用 `ecs::EntityHandle` 访问当前 `ecs::World` 中的实体。 | 仍只作为 runtime handle，不可作为持久身份。 |
-| SceneSerializer | v6 格式（`kSceneFormatVersion == 6`）写入 `SceneEntityId` table + 自描述 component record 流；父子关系以 `SceneEntityId` 重建；可持久化组件为 Transform、MeshRenderer、DirectionalLight、EnvironmentComponent（显式分类表登记，有实例才有记录，无占位行）。当前 build 不认识的组件无损直通：保留 opaque payload，加载成功并逐条进入 `SceneLoadReport`，保存时原样写回。仓库没有历史 record-order scene 资产集，runtime 不维护旧布局兼容分支（无 v5 reader）。 | 后续 prefab/save-delta/cross-scene 引用继续基于 persistent id，不回退到 record index。 |
+| Serializer | v6 格式（`kSceneFormatVersion == 6`）写入 `SceneEntityId` table + 自描述 component record 流；父子关系以 `SceneEntityId` 重建；可持久化组件为 Transform、MeshRenderer、DirectionalLight、EnvironmentComponent（显式分类表登记，有实例才有记录，无占位行）。当前 build 不认识的组件无损直通：保留 opaque payload，加载成功并逐条进入 `LoadReport`，保存时原样写回。仓库没有历史 record-order scene 资产集，runtime 不维护旧布局兼容分支（无 v5 reader）。 | 后续 prefab/save-delta/cross-scene 引用继续基于 persistent id，不回退到 record index。 |
 | Scene entity identity | 已实现 `SceneEntityId` + `SceneId` 纯数据 Component；`SceneWorld` 维护 `SceneEntityId <-> EntityHandle` runtime remap。 | Prefab instance ID、override path、cross-scene reference、save-delta identity 仍 planned。 |
 | Resource references | `ResourceRef<T>` 可落盘部分仅为 `AssetId`；`cachedHandle` 反序列化后必须重新 resolve。 | 长期可考虑纯 `AssetRef<T>` 与 runtime resolved ref 分离。 |
 | Name/Tag | Name/Tag 是 lookup/editor metadata。 | 不得用作 persistent scene identity 或 prefab override path。 |
 | Prefab | 尚无 prefab asset、instance、variant、nested prefab 或 override path 格式。 | 以 `scene-identity-prefab.md` 为准。 |
 
 Scene v6 的序列化能力保证 Transform/MeshRenderer/DirectionalLight/EnvironmentComponent 数据与 `SceneEntityId`
-稳定保存/加载，且未知组件按"显式记录、显式呈现、原样保真"直通（`SceneLoadReport` + `SceneWorld`
+稳定保存/加载，且未知组件按"显式记录、显式呈现、原样保真"直通（`LoadReport` + `SceneWorld`
 unknown store；Inspector 仅以 identity status 字符串标示）。它不保证 record order、runtime
 `EntityHandle`、Name、Tag 或 hierarchy path 在编辑器会话、
 存档、Prefab override、跨场景引用中稳定。
 
-**持久化分类与未知组件直通**：`SceneSerializer` 的可持久化集合由
+**持久化分类与未知组件直通**：`Serializer` 的可持久化集合由
 `duct_scene` 内 `scene_component_persistence` 的显式分类表登记（Persistable / Forbidden），
 不再靠"serializer 没有 include 某个组件头"隐含决定。Save 对 TypeRegistry 中每个已反射组件
 要求分类（未分类即 Err），对 Forbidden 类型（如 `CameraComponent`）扫实体并拒绝落盘。
 Load 遇到当前 build 不认识的 typeHash、或 schemaVersion 与当前不一致且该实体没有同
 typeHash 第二条记录的已知类型时，payload 按原样进入 ECS World 单例
-`SceneUnknownComponentStore`（随 World move 一起换场景）。同一 `(SceneEntityId, typeHash)`
+`UnknownComponentStore`（随 World move 一起换场景）。同一 `(SceneEntityId, typeHash)`
 在文件中最多一次（schemaVersion 不参与唯一性）；当前 typed 实例与同 typeHash 的 unknown
-并存时 Save `Err`。`SceneLoadReport` 仍按 `(typeHash, schemaVersion)` 聚合，Save 原样写回。
+并存时 Save `Err`。`LoadReport` 仍按 `(typeHash, schemaVersion)` 聚合，Save 原样写回。
 `SceneWorld::DestroyEntity` 在销毁子树时同步清除对应 unknown 记录。store 含不在 live
 save set 的 `SceneEntityId` 时 Save `Err`。
 
@@ -69,7 +69,7 @@ save set 的 `SceneEntityId` 时 Save `Err`。
 
 `SceneWorld::InitializeSnapshotCodecs()` 是显式、可失败且幂等的会话初始化步骤；它只登记
 Scene-owned 默认 codec。Camera codec 由 `duct_camera` 的
-`RegisterCameraSceneSnapshot(SceneWorld&)` 从上层会话调用，`duct_scene` 不反向依赖 camera。
+`RegisterSceneSnapshot(SceneWorld&)` 从上层会话调用，`duct_scene` 不反向依赖 camera。
 codec registry 使用现有 `ComponentTypeIdOf<T>()` 身份域，并提供只读 diagnostic name 查询；不同
 diagnostic name 的同类型冲突会显式失败；同名但不同实现无法通过当前诊断身份区分，这是当前限制。
 
@@ -157,8 +157,8 @@ Component MeshRenderer:
   visible: bool = true
 
 // Null ResourceRef 是合法状态；Scene Renderer 跳过未绑定 mesh/material 的实体。
-// SceneSerializer 只保存 ResourceRef 的 AssetId；cached ResourceHandle 是 runtime cache，反序列化后必须重新 resolve。
-// SceneSerializer v6 对存在该组件的实体写一条自描述 record；无组件的实体不写占位行。
+// Serializer 只保存 ResourceRef 的 AssetId；cached ResourceHandle 是 runtime cache，反序列化后必须重新 resolve。
+// Serializer v6 对存在该组件的实体写一条自描述 record；无组件的实体不写占位行。
 ```
 
 ### DirectionalLight
@@ -171,7 +171,7 @@ Component DirectionalLight:
   ambientStrength: float = 0.03
 
 // 纯数据 Component。Scene 只定义可序列化输入；光照校验、归一化和 renderer singleton 输出由 Scene Renderer 负责。
-// SceneSerializer v6 对存在该组件的实体写一条自描述 record；无组件的实体不写占位行。
+// Serializer v6 对存在该组件的实体写一条自描述 record；无组件的实体不写占位行。
 ```
 
 ### Environment
@@ -183,7 +183,7 @@ Component EnvironmentComponent:
 
 // 纯数据 Component。Scene 只保存当前 active environment 的资源引用输入；
 // 多 active environment、空 ResourceRef 和 GPU 绑定错误由 Scene Renderer 显式诊断。
-// SceneSerializer v6 对存在该组件的实体写一条自描述 record；无组件的实体不写占位行。
+// Serializer v6 对存在该组件的实体写一条自描述 record；无组件的实体不写占位行。
 ```
 
 ### Hierarchy
@@ -200,7 +200,7 @@ Component Children:
 保持 append 语义；`SetParentAt(child, parent, siblingIndex)` 在移除 child 后的目标列表中
 按指定序位插入，并在任何结构修改前完成实体、循环、dirty queue、双向层级一致性与索引范围
 校验。Editor undo/redo 通过该 owner 原语恢复会话内顺序，不得直接改写 `Parent` / `Children`。
-SceneSerializer v6 只按持久 parent ID 重建层级，不承诺 sibling order 跨 save/load 稳定。
+Serializer v6 只按持久 parent ID 重建层级，不承诺 sibling order 跨 save/load 稳定。
 
 **脏标记**：当 `LocalTransform` 被修改时，设置 `TransformDirty.value = true`。
 `TransformDirty` 是稳定运行时状态组件，不通过 add/remove 表示每帧 dirty 状态。

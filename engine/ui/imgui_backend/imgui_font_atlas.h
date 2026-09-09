@@ -23,7 +23,7 @@
 struct ImGuiContext;
 
 namespace duct::rhi {
-class RHIDevice;
+class Device;
 } // namespace duct::rhi
 
 namespace duct::imgui_backend {
@@ -40,7 +40,7 @@ class ImGuiFontAtlas {
 
     // Build the atlas for the given (already-created) ImGui context and upload
     // it.  `context` must be the active context whose io.Fonts atlas is built.
-    [[nodiscard]] auto Build(rhi::RHIDevice& device, ImGuiContext* context) -> Result<void>;
+    [[nodiscard]] auto Build(rhi::Device& device, ImGuiContext* context) -> Result<void>;
 
     [[nodiscard]] auto GetTexture() const noexcept -> rhi::TextureHandle { return texture_; }
     [[nodiscard]] auto GetSampler() const noexcept -> rhi::SamplerHandle { return sampler_; }
@@ -50,7 +50,7 @@ class ImGuiFontAtlas {
     void Shutdown() noexcept;
 
   private:
-    rhi::RHIDevice* device_ = nullptr;
+    rhi::Device* device_ = nullptr;
     rhi::TextureHandle texture_{};
     rhi::SamplerHandle sampler_{};
     std::uint32_t width_ = 0;

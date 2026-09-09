@@ -53,26 +53,26 @@ class VulkanResourceManager {
     void FlushRetirementBucket(std::uint32_t slot);
     void FlushAllRetiredObjects();
 
-    [[nodiscard]] auto CaptureResourceLeakReport() const -> RhiResourceLeakReport;
+    [[nodiscard]] auto CaptureResourceLeakReport() const -> ResourceLeakReport;
 
     [[nodiscard]] auto CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle>;
     void DestroyBuffer(BufferHandle handle) noexcept;
     [[nodiscard]] auto GetPlacedBufferRequirements(const BufferDesc& desc,
                                                    GpuMemoryDomain domain) const
-        -> Result<RhiPlacedResourceRequirements>;
+        -> Result<PlacedResourceRequirements>;
     [[nodiscard]] auto GetPlacedTextureRequirements(const TextureDesc& desc,
                                                     GpuMemoryDomain domain) const
-        -> Result<RhiPlacedResourceRequirements>;
+        -> Result<PlacedResourceRequirements>;
     // Merge a group of placed-resource requirements. Vulkan intersects hardware memoryTypeBits
     // (AND); an empty intersection rejects the group. Backend-private mask semantics stay here.
     [[nodiscard]] auto
-    MergePlacedRequirements(std::span<const RhiPlacedResourceRequirements> requirements) const
-        -> Result<RhiMergedBackingRequirement>;
-    [[nodiscard]] auto AllocateBackingBlock(const RhiBackingBlockDesc& desc)
-        -> Result<RhiBackingBlockHandle>;
-    void ReleaseBackingBlock(RhiBackingBlockHandle handle) noexcept;
-    [[nodiscard]] auto CreatePlacedBuffer(const RhiPlacedBufferDesc& desc) -> Result<BufferHandle>;
-    [[nodiscard]] auto CreatePlacedTexture(const RhiPlacedTextureDesc& desc)
+    MergePlacedRequirements(std::span<const PlacedResourceRequirements> requirements) const
+        -> Result<MergedBackingRequirement>;
+    [[nodiscard]] auto AllocateBackingBlock(const BackingBlockDesc& desc)
+        -> Result<BackingBlockHandle>;
+    void ReleaseBackingBlock(BackingBlockHandle handle) noexcept;
+    [[nodiscard]] auto CreatePlacedBuffer(const PlacedBufferDesc& desc) -> Result<BufferHandle>;
+    [[nodiscard]] auto CreatePlacedTexture(const PlacedTextureDesc& desc)
         -> Result<TextureHandle>;
     [[nodiscard]] auto GetBuffer(BufferHandle handle)
         -> Result<std::reference_wrapper<VulkanBuffer>>;
@@ -110,7 +110,7 @@ class VulkanResourceManager {
         std::uint32_t generation = 0;
         BufferDesc desc;
         std::string debugName;
-        RhiBackingBlockHandle backingBlock{};
+        BackingBlockHandle backingBlock{};
         bool inUse = false;
         bool retiring = false;
     };
@@ -120,7 +120,7 @@ class VulkanResourceManager {
         std::uint32_t generation = 0;
         TextureDesc desc;
         std::string debugName;
-        RhiBackingBlockHandle backingBlock{};
+        BackingBlockHandle backingBlock{};
         VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
         bool inUse = false;
         bool retiring = false;
@@ -128,7 +128,7 @@ class VulkanResourceManager {
 
     struct BackingBlockEntry {
         VulkanGpuAllocation allocation;
-        RhiBackingBlockDesc desc;
+        BackingBlockDesc desc;
         std::string debugName;
         std::uint32_t generation = 0;
         std::uint32_t livePlacedResourceCount = 0;
@@ -152,7 +152,7 @@ class VulkanResourceManager {
 
     struct BufferRequirementsCacheEntry {
         BufferRequirementsCacheKey key;
-        RhiPlacedResourceRequirements requirements{};
+        PlacedResourceRequirements requirements{};
     };
 
     struct TextureRequirementsCacheKey {
@@ -170,7 +170,7 @@ class VulkanResourceManager {
 
     struct TextureRequirementsCacheEntry {
         TextureRequirementsCacheKey key;
-        RhiPlacedResourceRequirements requirements{};
+        PlacedResourceRequirements requirements{};
     };
 
     [[nodiscard]] auto ValidateCallbacks() const -> Result<void>;
@@ -184,7 +184,7 @@ class VulkanResourceManager {
     void DestroySamplerNow(std::uint32_t index) noexcept;
     void ReleaseBackingBlockNow(std::uint32_t index) noexcept;
     void QueueRetiredObject(RetiredObjectKind kind, std::uint32_t index);
-    void ReleasePlacedBackingReference(RhiBackingBlockHandle backingBlock,
+    void ReleasePlacedBackingReference(BackingBlockHandle backingBlock,
                                        const char* operation) noexcept;
     [[nodiscard]] static auto MakeBufferRequirementsCacheKey(const BufferDesc& desc,
                                                              GpuMemoryDomain domain) noexcept
@@ -194,14 +194,14 @@ class VulkanResourceManager {
         -> TextureRequirementsCacheKey;
     [[nodiscard]] auto FindCachedPlacedBufferRequirements(const BufferDesc& desc,
                                                           GpuMemoryDomain domain) const noexcept
-        -> const RhiPlacedResourceRequirements*;
+        -> const PlacedResourceRequirements*;
     [[nodiscard]] auto FindCachedPlacedTextureRequirements(const TextureDesc& desc,
                                                            GpuMemoryDomain domain) const noexcept
-        -> const RhiPlacedResourceRequirements*;
+        -> const PlacedResourceRequirements*;
     void CachePlacedBufferRequirements(const BufferDesc& desc, GpuMemoryDomain domain,
-                                       const RhiPlacedResourceRequirements& requirements) const;
+                                       const PlacedResourceRequirements& requirements) const;
     void CachePlacedTextureRequirements(const TextureDesc& desc, GpuMemoryDomain domain,
-                                        const RhiPlacedResourceRequirements& requirements) const;
+                                        const PlacedResourceRequirements& requirements) const;
 
     VkDevice device_ = VK_NULL_HANDLE;
     VkPhysicalDevice physicalDevice_ = VK_NULL_HANDLE;

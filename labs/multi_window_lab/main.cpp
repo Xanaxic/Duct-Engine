@@ -32,7 +32,7 @@ enum class RequestedBackend : std::uint8_t {
 
 struct LaunchArgs {
     RequestedBackend backend = RequestedBackend::Vulkan;
-    duct::multi_window_lab::MultiWindowLabOptions options{};
+    duct::multi_window_lab::Options options{};
     bool valid = true;
     bool cyclesSpecified = false;
 };
@@ -72,9 +72,9 @@ void PrintUsage() {
         } else if (current == "--mode" && index + 1 < argc) {
             const std::string_view value{argv[++index]};
             if (value == "manual") {
-                args.options.mode = duct::multi_window_lab::MultiWindowLabMode::Manual;
+                args.options.mode = duct::multi_window_lab::Mode::Manual;
             } else if (value == "scripted") {
-                args.options.mode = duct::multi_window_lab::MultiWindowLabMode::Scripted;
+                args.options.mode = duct::multi_window_lab::Mode::Scripted;
             } else {
                 args.valid = false;
             }
@@ -86,7 +86,7 @@ void PrintUsage() {
             args.options.quitWhenScriptCompletes = true;
         } else if (current == "--inject" && index + 1 < argc) {
             const std::string_view value{argv[++index]};
-            using Injection = duct::multi_window_lab::MultiWindowLabFailureInjection;
+            using Injection = duct::multi_window_lab::FailureInjection;
             if (value == "none") {
                 args.options.initialFailureInjection = Injection::None;
             } else if (value == "create-target") {
@@ -106,16 +106,16 @@ void PrintUsage() {
     }
     args.valid = args.valid && backendSpecified;
     if (args.options.quitWhenScriptCompletes &&
-        args.options.mode != duct::multi_window_lab::MultiWindowLabMode::Scripted) {
+        args.options.mode != duct::multi_window_lab::Mode::Scripted) {
         args.valid = false;
     }
     if (args.cyclesSpecified &&
-        args.options.mode != duct::multi_window_lab::MultiWindowLabMode::Scripted) {
+        args.options.mode != duct::multi_window_lab::Mode::Scripted) {
         args.valid = false;
     }
-    if (args.options.mode == duct::multi_window_lab::MultiWindowLabMode::Scripted &&
+    if (args.options.mode == duct::multi_window_lab::Mode::Scripted &&
         args.options.initialFailureInjection !=
-            duct::multi_window_lab::MultiWindowLabFailureInjection::None) {
+            duct::multi_window_lab::FailureInjection::None) {
         args.valid = false;
     }
     return args;
@@ -142,7 +142,7 @@ int main(int argc, char** argv) {
     desc.pointerRoutingPolicy = duct::platform::PointerRoutingPolicy::CrossWindowDrag;
     desc.renderPathFactory = [options = args.options](duct::app::RenderPathCreateContext context)
         -> duct::Result<duct::app::RenderPathRuntimeContract> {
-        auto path = duct::multi_window_lab::MultiWindowLabRenderPath::Create(
+        auto path = duct::multi_window_lab::RenderPath::Create(
             context.engine, std::string(context.shaderDirectory), options);
         if (path.IsErr()) {
             return duct::Result<duct::app::RenderPathRuntimeContract>::Err(

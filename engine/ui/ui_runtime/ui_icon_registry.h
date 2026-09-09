@@ -12,72 +12,72 @@
 
 namespace duct::ui_runtime {
 
-struct UiIconUvRect {
+struct IconUvRect {
     float u0 = 0.0F;
     float v0 = 0.0F;
     float u1 = 0.0F;
     float v1 = 0.0F;
 };
 
-struct UiIconAtlasDesc {
+struct IconAtlasDesc {
     UiTextureHandle texture{};
     std::uint32_t width = 0;
     std::uint32_t height = 0;
 };
 
-struct UiIconPixelRect {
+struct IconPixelRect {
     std::uint32_t x = 0;
     std::uint32_t y = 0;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
 };
 
-struct UiIconManifestEntry {
+struct IconManifestEntry {
     ui_theme::EditorIconRole role = ui_theme::EditorIconRole::DuctLogo;
     std::uint32_t atlasIndex = 0;
-    UiIconPixelRect rect{};
+    IconPixelRect rect{};
     float scale = 1.0F;
 };
 
-struct UiIconManifestDesc {
-    const UiIconManifestEntry* entries = nullptr;
+struct IconManifestDesc {
+    const IconManifestEntry* entries = nullptr;
     std::size_t entryCount = 0;
     std::size_t atlasCount = 0;
 };
 
-struct UiIconDesc {
+struct IconDesc {
     UiTextureHandle texture{};
-    UiIconUvRect uv{};
+    IconUvRect uv{};
     std::uint32_t pixelWidth = 0;
     std::uint32_t pixelHeight = 0;
 };
 
-[[nodiscard]] auto ValidateIconManifest(std::span<const UiIconAtlasDesc> atlases,
-                                        const UiIconManifestDesc& manifest) -> Result<void>;
+[[nodiscard]] auto ValidateIconManifest(std::span<const IconAtlasDesc> atlases,
+                                        const IconManifestDesc& manifest) -> Result<void>;
 
-class UiIconRegistry {
+class IconRegistry {
   public:
-    UiIconRegistry() = default;
+    IconRegistry() = default;
 
-    [[nodiscard]] auto ApplyAtlas(const UiIconAtlasDesc& atlas, const UiIconManifestDesc& manifest)
+    [[nodiscard]] auto ApplyAtlas(const IconAtlasDesc& atlas, const IconManifestDesc& manifest)
         -> Result<void>;
-    [[nodiscard]] auto ApplyAtlases(std::span<const UiIconAtlasDesc> atlases,
-                                    const UiIconManifestDesc& manifest) -> Result<void>;
+    [[nodiscard]] auto ApplyAtlases(std::span<const IconAtlasDesc> atlases,
+                                    const IconManifestDesc& manifest) -> Result<void>;
     [[nodiscard]] auto IsInitialized() const noexcept -> bool;
-    [[nodiscard]] auto AtlasInfo(std::size_t atlasIndex = 0) const -> Result<UiIconAtlasDesc>;
-    [[nodiscard]] auto Icon(ui_theme::EditorIconRole role) const -> Result<UiIconDesc>;
+    [[nodiscard]] auto AtlasInfo(std::size_t atlasIndex = 0) const -> Result<IconAtlasDesc>;
+    [[nodiscard]] auto Icon(ui_theme::EditorIconRole role) const -> Result<IconDesc>;
     [[nodiscard]] auto Icon(ui_theme::EditorIconRole role, float rasterScale) const
-        -> Result<UiIconDesc>;
+        -> Result<IconDesc>;
 
   private:
-    struct UiIconVariantDesc {
+    struct IconVariantDesc {
         float scale = 1.0F;
-        UiIconDesc icon{};
+        IconDesc icon{};
     };
 
     bool hasValue_ = false;
-    std::vector<UiIconAtlasDesc> atlases_{};
-    std::array<std::vector<UiIconVariantDesc>, ui_theme::kEditorIconRoleCount> iconVariants_{};
+    std::vector<IconAtlasDesc> atlases_{};
+    std::array<std::vector<IconVariantDesc>, ui_theme::kEditorIconRoleCount> iconVariants_{};
 };
 
 } // namespace duct::ui_runtime

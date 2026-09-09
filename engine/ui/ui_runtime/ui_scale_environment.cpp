@@ -18,27 +18,27 @@ constexpr float kScaleConsistencyEpsilon = 0.0001F;
 
 } // namespace
 
-auto MakeUiScaleEnvironment(float framebufferScale, float userScale) -> Result<UiScaleEnvironment> {
+auto MakeScaleEnvironment(float framebufferScale, float userScale) -> Result<ScaleEnvironment> {
     if (!IsValidScale(framebufferScale) || !IsValidScale(userScale)) {
-        return Result<UiScaleEnvironment>::Err(
+        return Result<ScaleEnvironment>::Err(
             ErrorCode::InvalidData,
             "UI scale environment requires framebuffer and user scales in (0,8]",
             ErrorSubsystem::Editor);
     }
     const float fontRasterScale = framebufferScale * userScale;
     if (!IsValidScale(fontRasterScale)) {
-        return Result<UiScaleEnvironment>::Err(ErrorCode::InvalidData,
+        return Result<ScaleEnvironment>::Err(ErrorCode::InvalidData,
                                                "UI font raster scale resolves outside (0,8]",
                                                ErrorSubsystem::Editor);
     }
-    return Result<UiScaleEnvironment>::Ok(UiScaleEnvironment{
+    return Result<ScaleEnvironment>::Ok(ScaleEnvironment{
         .framebufferScale = framebufferScale,
         .userScale = userScale,
         .fontRasterScale = fontRasterScale,
     });
 }
 
-auto ValidateUiScaleEnvironment(const UiScaleEnvironment& environment) -> Result<void> {
+auto ValidateScaleEnvironment(const ScaleEnvironment& environment) -> Result<void> {
     if (!IsValidScale(environment.framebufferScale) || !IsValidScale(environment.userScale) ||
         !IsValidScale(environment.fontRasterScale)) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -56,20 +56,20 @@ auto ValidateUiScaleEnvironment(const UiScaleEnvironment& environment) -> Result
     return Result<void>::Ok();
 }
 
-auto ResolveUiLayoutScale(const UiScaleEnvironment& environment) -> Result<UiLayoutScale> {
-    auto validation = ValidateUiScaleEnvironment(environment);
+auto ResolveLayoutScale(const ScaleEnvironment& environment) -> Result<LayoutScale> {
+    auto validation = ValidateScaleEnvironment(environment);
     if (validation.IsErr()) {
-        return Result<UiLayoutScale>::Err(std::move(validation).TakeError());
+        return Result<LayoutScale>::Err(std::move(validation).TakeError());
     }
-    return Result<UiLayoutScale>::Ok(UiLayoutScale{environment.userScale});
+    return Result<LayoutScale>::Ok(LayoutScale{environment.userScale});
 }
 
-auto ResolveUiLayoutScale(UiUserScale scale) -> Result<UiLayoutScale> {
-    auto multiplier = ResolveUiUserScaleMultiplier(scale);
+auto ResolveLayoutScale(UserScale scale) -> Result<LayoutScale> {
+    auto multiplier = ResolveUserScaleMultiplier(scale);
     if (multiplier.IsErr()) {
-        return Result<UiLayoutScale>::Err(std::move(multiplier).TakeError());
+        return Result<LayoutScale>::Err(std::move(multiplier).TakeError());
     }
-    return Result<UiLayoutScale>::Ok(UiLayoutScale{multiplier.Unwrap()});
+    return Result<LayoutScale>::Ok(LayoutScale{multiplier.Unwrap()});
 }
 
 } // namespace duct::ui_runtime

@@ -34,16 +34,16 @@ struct ProductUiBackendOptions {
     const ProductUiBackendOptions& options) -> Result<void>;
 
 struct ProductUiBackendInitResult {
-    std::vector<ui_runtime::UiIconAtlasDesc> iconAtlases{};
-    ui_runtime::UiTexturePolicyDesc texturePolicy{};
-    ui_runtime::UiScaleEnvironment scale{};
+    std::vector<ui_runtime::IconAtlasDesc> iconAtlases{};
+    ui_runtime::TexturePolicyDesc texturePolicy{};
+    ui_runtime::ScaleEnvironment scale{};
     std::uint32_t framesInFlight = 0;
 };
 
 [[nodiscard]] auto InitializeProductUiBackend(
     imgui_backend::ImGuiBackend& imgui, app::EngineContext& engine, std::uint32_t framesInFlight,
     std::string_view shaderDir, std::string_view ownerName,
-    const ProductUiBackendOptions& options, const ui_runtime::UiScaleEnvironment& scale)
+    const ProductUiBackendOptions& options, const ui_runtime::ScaleEnvironment& scale)
     -> Result<ProductUiBackendInitResult>;
 
 } // namespace duct::editor

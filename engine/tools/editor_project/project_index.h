@@ -10,13 +10,13 @@
 
 namespace duct::editor_project {
 
-enum class EditorProjectIndexEntryState : std::uint8_t {
+enum class ProjectIndexEntryState : std::uint8_t {
     Valid,
     Missing,
     Corrupt,
 };
 
-struct EditorProjectIndexEntry {
+struct ProjectIndexEntry {
     core::ProjectId projectId = core::ProjectId::Null();
     std::string displayName;
     std::filesystem::path projectFilePath;
@@ -25,30 +25,30 @@ struct EditorProjectIndexEntry {
     std::uint64_t lastOpenedUnixSeconds = 0;
     std::uint64_t lastSeenUnixSeconds = 0;
     bool favorite = false;
-    EditorProjectIndexEntryState state = EditorProjectIndexEntryState::Valid;
+    ProjectIndexEntryState state = ProjectIndexEntryState::Valid;
     std::string diagnostic{};
 };
 
-struct EditorProjectIndex {
+struct ProjectIndex {
     static constexpr std::uint32_t kCurrentVersion = 1;
 
     std::uint32_t version = kCurrentVersion;
-    std::vector<EditorProjectIndexEntry> entries;
+    std::vector<ProjectIndexEntry> entries;
 };
 
 [[nodiscard]] auto LoadProjectIndex(const std::filesystem::path& path)
-    -> Result<EditorProjectIndex>;
-[[nodiscard]] auto SaveProjectIndexAtomic(const EditorProjectIndex& index,
+    -> Result<ProjectIndex>;
+[[nodiscard]] auto SaveProjectIndexAtomic(const ProjectIndex& index,
                                           const std::filesystem::path& path) -> Result<void>;
 
-[[nodiscard]] auto UpsertProjectIndexEntry(EditorProjectIndex& index, EditorProjectIndexEntry entry)
+[[nodiscard]] auto UpsertProjectIndexEntry(ProjectIndex& index, ProjectIndexEntry entry)
     -> Result<void>;
-[[nodiscard]] auto RemoveProjectIndexEntry(EditorProjectIndex& index, core::ProjectId projectId)
+[[nodiscard]] auto RemoveProjectIndexEntry(ProjectIndex& index, core::ProjectId projectId)
     -> Result<void>;
-[[nodiscard]] auto SetProjectIndexEntryState(EditorProjectIndex& index, core::ProjectId projectId,
-                                             EditorProjectIndexEntryState state,
+[[nodiscard]] auto SetProjectIndexEntryState(ProjectIndex& index, core::ProjectId projectId,
+                                             ProjectIndexEntryState state,
                                              std::string diagnostic) -> Result<void>;
-[[nodiscard]] auto MarkProjectIndexEntryMissing(EditorProjectIndex& index,
+[[nodiscard]] auto MarkProjectIndexEntryMissing(ProjectIndex& index,
                                                 core::ProjectId projectId, std::string diagnostic)
     -> Result<void>;
 

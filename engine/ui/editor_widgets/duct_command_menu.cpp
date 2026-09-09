@@ -25,7 +25,7 @@ constexpr float kSeparatorLogical = 8.0F;
 constexpr float kMinOuterWidthLogical = 160.0F;
 
 struct CommandMenuStyle {
-    ui_theme::UiFontBinding font{};
+    ui_theme::FontBinding font{};
     dgui::Color shell = 0;
     dgui::Color popupBorder = 0;
     dgui::Color text = 0;
@@ -130,16 +130,16 @@ struct LevelDrawResult {
                                       "CommandMenu"));
     DUCT_TRY(detail::ValidateIconRole(context, ui_theme::EditorIconRole::EditorChevronRight,
                                       "CommandMenu"));
-    DUCT_TRY_ASSIGN(auto font, context.ResolveFont(ui_theme::UiFontRole::PanelTitle));
-    DUCT_TRY_ASSIGN(auto shell, context.ResolveColor(ui_theme::UiColorRole::SurfaceChrome));
+    DUCT_TRY_ASSIGN(auto font, context.ResolveFont(ui_theme::FontRole::PanelTitle));
+    DUCT_TRY_ASSIGN(auto shell, context.ResolveColor(ui_theme::ColorRole::SurfaceChrome));
     DUCT_TRY_ASSIGN(auto popupBorder,
-                    context.ResolveColor(ui_theme::UiColorRole::SurfacePopupBorder));
-    DUCT_TRY_ASSIGN(auto text, context.ResolveColor(ui_theme::UiColorRole::TextPrimary));
-    DUCT_TRY_ASSIGN(auto textDisabled, context.ResolveColor(ui_theme::UiColorRole::TextDisabled));
-    DUCT_TRY_ASSIGN(auto hover, context.ResolveColor(ui_theme::UiColorRole::SurfaceRaisedHover));
-    DUCT_TRY_ASSIGN(auto active, context.ResolveColor(ui_theme::UiColorRole::SurfaceActive));
-    DUCT_TRY_ASSIGN(auto accent, context.ResolveColor(ui_theme::UiColorRole::Accent));
-    DUCT_TRY_ASSIGN(auto divider, context.ResolveColor(ui_theme::UiColorRole::Divider));
+                    context.ResolveColor(ui_theme::ColorRole::SurfacePopupBorder));
+    DUCT_TRY_ASSIGN(auto text, context.ResolveColor(ui_theme::ColorRole::TextPrimary));
+    DUCT_TRY_ASSIGN(auto textDisabled, context.ResolveColor(ui_theme::ColorRole::TextDisabled));
+    DUCT_TRY_ASSIGN(auto hover, context.ResolveColor(ui_theme::ColorRole::SurfaceRaisedHover));
+    DUCT_TRY_ASSIGN(auto active, context.ResolveColor(ui_theme::ColorRole::SurfaceActive));
+    DUCT_TRY_ASSIGN(auto accent, context.ResolveColor(ui_theme::ColorRole::Accent));
+    DUCT_TRY_ASSIGN(auto divider, context.ResolveColor(ui_theme::ColorRole::Divider));
     return Result<CommandMenuStyle>::Ok({
         .font = font,
         .shell = shell,
@@ -174,7 +174,7 @@ struct LevelDrawResult {
 }
 
 [[nodiscard]] auto MeasureLevel(std::span<const CommandMenuItem> items,
-                                const ui_theme::UiFontBinding& font,
+                                const ui_theme::FontBinding& font,
                                 const CommandMenuMetrics& metrics) -> Result<LevelLayout> {
     LevelLayout layout;
     for (const auto& item : items) {

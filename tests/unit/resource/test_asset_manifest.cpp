@@ -63,7 +63,7 @@ TEST(AssetManifest, ResolveManifestAssetTypeHashReturnsExpectedHashes) {
                 duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
 
     auto textureResult = duct::resource::ResolveManifestAssetTypeHash(
-        duct::resource::ManifestAssetKind::AlbedoTexture,
+        duct::resource::ManifestAssetKind::BaseColorTexture,
         duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     ASSERT_TRUE(textureResult.IsOk());
     EXPECT_TRUE(textureResult.Unwrap() ==
@@ -98,7 +98,7 @@ TEST(AssetManifest, ResolveManifestAssetTypeHashRejectsMismatchedKindAndTypeName
     EXPECT_TRUE(materialMismatch.GetError().Code() == duct::ErrorCode::InvalidData);
 
     auto textureMismatch = duct::resource::ResolveManifestAssetTypeHash(
-        duct::resource::ManifestAssetKind::AlbedoTexture,
+        duct::resource::ManifestAssetKind::BaseColorTexture,
         duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     ASSERT_TRUE(textureMismatch.IsErr());
     EXPECT_TRUE(textureMismatch.GetError().Code() == duct::ErrorCode::InvalidData);
@@ -154,7 +154,7 @@ TEST(AssetManifest, ValidManifestWithDeps) {
     tex.typeName =
         std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     tex.path = "model_0.ducttex";
-    tex.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
+    tex.kind = duct::resource::ManifestAssetKind::BaseColorTexture;
     tex.slot = 0;
     manifest.assets.push_back(std::move(tex));
 
@@ -170,7 +170,7 @@ TEST(AssetManifest, ValidManifestWithDeps) {
     ManifestDependency dep;
     dep.fromAssetId = matId;
     dep.toAssetId = texId;
-    dep.usage = duct::resource::ManifestDependencyUsage::Albedo;
+    dep.usage = duct::resource::ManifestDependencyUsage::BaseColor;
     manifest.dependencies.push_back(dep);
 
     auto result = ValidateTestManifest(manifest);
@@ -315,7 +315,7 @@ TEST(AssetManifest, RootMustReferenceMesh) {
     tex.typeName =
         std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     tex.path = "model_0.ducttex";
-    tex.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
+    tex.kind = duct::resource::ManifestAssetKind::BaseColorTexture;
     tex.slot = 0;
     manifest.assets.push_back(std::move(tex));
 
@@ -397,7 +397,7 @@ TEST(AssetManifest, DuplicatePathRejected) {
     b.typeName =
         std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     b.path = "model.ductmesh"; // Same path
-    b.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
+    b.kind = duct::resource::ManifestAssetKind::BaseColorTexture;
     b.slot = 0;
     manifest.assets.push_back(std::move(b));
 
@@ -670,7 +670,7 @@ TEST(AssetManifest, DuplicateKindSlotRejected) {
     a.typeName =
         std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     a.path = "model_0.ducttex";
-    a.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
+    a.kind = duct::resource::ManifestAssetKind::BaseColorTexture;
     a.slot = 0;
     manifest.assets.push_back(std::move(a));
 
@@ -679,7 +679,7 @@ TEST(AssetManifest, DuplicateKindSlotRejected) {
     b.typeName =
         std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     b.path = "model_0_v2.ducttex";
-    b.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
+    b.kind = duct::resource::ManifestAssetKind::BaseColorTexture;
     b.slot = 0; // Same kind/slot
     manifest.assets.push_back(std::move(b));
 
@@ -708,14 +708,14 @@ TEST(AssetManifest, DepFromNotInAssets) {
     tex.typeName =
         std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     tex.path = "tex.ducttex";
-    tex.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
+    tex.kind = duct::resource::ManifestAssetKind::BaseColorTexture;
     tex.slot = 0;
     manifest.assets.push_back(std::move(tex));
 
     ManifestDependency dep;
     dep.fromAssetId = MakeTestAssetId(99, 99); // Not in assets
     dep.toAssetId = MakeTestAssetId(2, 2);
-    dep.usage = duct::resource::ManifestDependencyUsage::Albedo;
+    dep.usage = duct::resource::ManifestDependencyUsage::BaseColor;
     manifest.dependencies.push_back(dep);
 
     auto result = ValidateTestManifest(manifest);
@@ -741,7 +741,7 @@ TEST(AssetManifest, DepToNotInAssets) {
     ManifestDependency dep;
     dep.fromAssetId = MakeTestAssetId(1, 1);
     dep.toAssetId = MakeTestAssetId(99, 99); // Not in assets
-    dep.usage = duct::resource::ManifestDependencyUsage::Albedo;
+    dep.usage = duct::resource::ManifestDependencyUsage::BaseColor;
     manifest.dependencies.push_back(dep);
 
     auto result = ValidateTestManifest(manifest);
@@ -767,7 +767,7 @@ TEST(AssetManifest, SelfDependencyRejected) {
     ManifestDependency dep;
     dep.fromAssetId = MakeTestAssetId(1, 1);
     dep.toAssetId = MakeTestAssetId(1, 1); // Self
-    dep.usage = duct::resource::ManifestDependencyUsage::Albedo;
+    dep.usage = duct::resource::ManifestDependencyUsage::BaseColor;
     manifest.dependencies.push_back(dep);
 
     auto result = ValidateTestManifest(manifest);
@@ -797,7 +797,7 @@ TEST(AssetManifest, UnsupportedUsageRejected) {
     tex.typeName =
         std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     tex.path = "tex.ducttex";
-    tex.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
+    tex.kind = duct::resource::ManifestAssetKind::BaseColorTexture;
     tex.slot = 0;
     manifest.assets.push_back(std::move(tex));
 
@@ -846,14 +846,14 @@ TEST(AssetManifest, InvalidShape_MeshToTex) {
     tex.typeName =
         std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     tex.path = "tex.ducttex";
-    tex.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
+    tex.kind = duct::resource::ManifestAssetKind::BaseColorTexture;
     tex.slot = 0;
     manifest.assets.push_back(std::move(tex));
 
     ManifestDependency dep;
     dep.fromAssetId = MakeTestAssetId(1, 1); // from mesh
     dep.toAssetId = MakeTestAssetId(2, 2);   // to texture
-    dep.usage = duct::resource::ManifestDependencyUsage::Albedo;
+    dep.usage = duct::resource::ManifestDependencyUsage::BaseColor;
     manifest.dependencies.push_back(dep);
 
     auto result = ValidateTestManifest(manifest);
@@ -888,7 +888,7 @@ TEST(AssetManifest, InvalidShape_MatToMesh) {
     ManifestDependency dep;
     dep.fromAssetId = MakeTestAssetId(1, 1); // from material
     dep.toAssetId = MakeTestAssetId(2, 2);   // to mesh
-    dep.usage = duct::resource::ManifestDependencyUsage::Albedo;
+    dep.usage = duct::resource::ManifestDependencyUsage::BaseColor;
     manifest.dependencies.push_back(dep);
 
     auto result = ValidateTestManifest(manifest);
@@ -922,7 +922,7 @@ TEST(AssetManifest, RegisterPopulatesRegistry) {
     tex.typeName =
         std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     tex.path = "model_0.ducttex";
-    tex.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
+    tex.kind = duct::resource::ManifestAssetKind::BaseColorTexture;
     tex.slot = 0;
     manifest.assets.push_back(std::move(tex));
 
@@ -1134,7 +1134,7 @@ TEST(AssetManifest, RegistrationConflictDoesNotPartiallyRegister) {
     texture.typeName =
         std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     texture.path = "model_0.ducttex";
-    texture.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
+    texture.kind = duct::resource::ManifestAssetKind::BaseColorTexture;
     texture.slot = 0;
     manifest.assets.push_back(std::move(texture));
 
@@ -1172,7 +1172,7 @@ TEST(AssetManifest, LargeManifestValidationUsesIndexedLookups) {
         texture.typeName = std::string(
             duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
         texture.path = "textures/model_" + std::to_string(slot) + ".ducttex";
-        texture.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
+        texture.kind = duct::resource::ManifestAssetKind::BaseColorTexture;
         texture.slot = slot;
         manifest.assets.push_back(std::move(texture));
 
@@ -1188,7 +1188,7 @@ TEST(AssetManifest, LargeManifestValidationUsesIndexedLookups) {
         ManifestDependency dependency;
         dependency.fromAssetId = materialId;
         dependency.toAssetId = textureId;
-        dependency.usage = duct::resource::ManifestDependencyUsage::Albedo;
+        dependency.usage = duct::resource::ManifestDependencyUsage::BaseColor;
         manifest.dependencies.push_back(dependency);
     }
 
@@ -1201,13 +1201,13 @@ TEST(AssetManifest, ManifestDependencyUsageEnumSet) {
     using duct::resource::ManifestDependencyUsage;
 
     EXPECT_TRUE(static_cast<std::uint8_t>(ManifestDependencyUsage::Unknown) == 0);
-    EXPECT_TRUE(static_cast<std::uint8_t>(ManifestDependencyUsage::Albedo) == 1);
+    EXPECT_TRUE(static_cast<std::uint8_t>(ManifestDependencyUsage::BaseColor) == 1);
     EXPECT_TRUE(static_cast<std::uint8_t>(ManifestDependencyUsage::Normal) == 2);
     EXPECT_TRUE(static_cast<std::uint8_t>(ManifestDependencyUsage::MetallicRoughness) == 3);
     EXPECT_TRUE(static_cast<std::uint8_t>(ManifestDependencyUsage::Emissive) == 4);
     EXPECT_TRUE(duct::resource::ManifestDependencyUsageName(ManifestDependencyUsage::Unknown) ==
                 "unknown");
-    EXPECT_TRUE(duct::resource::ManifestDependencyUsageName(ManifestDependencyUsage::Albedo) ==
+    EXPECT_TRUE(duct::resource::ManifestDependencyUsageName(ManifestDependencyUsage::BaseColor) ==
                 "albedo");
     EXPECT_TRUE(duct::resource::ManifestDependencyUsageName(ManifestDependencyUsage::Normal) ==
                 "normal");
@@ -1216,7 +1216,7 @@ TEST(AssetManifest, ManifestDependencyUsageEnumSet) {
     EXPECT_TRUE(duct::resource::ManifestDependencyUsageName(ManifestDependencyUsage::Emissive) ==
                 "emissive");
     EXPECT_TRUE(duct::resource::ParseManifestDependencyUsage("albedo").Unwrap() ==
-                ManifestDependencyUsage::Albedo);
+                ManifestDependencyUsage::BaseColor);
     EXPECT_TRUE(duct::resource::ParseManifestDependencyUsage("normal").Unwrap() ==
                 ManifestDependencyUsage::Normal);
     EXPECT_TRUE(duct::resource::ParseManifestDependencyUsage("metallic_roughness").Unwrap() ==
@@ -1230,7 +1230,7 @@ TEST(AssetManifest, TextureRoleKindsResolveToTextureResource) {
     using duct::resource::ManifestAssetKind;
 
     const std::array roles{
-        std::pair{ManifestAssetKind::AlbedoTexture, std::string_view{"albedo_texture"}},
+        std::pair{ManifestAssetKind::BaseColorTexture, std::string_view{"albedo_texture"}},
         std::pair{ManifestAssetKind::NormalTexture, std::string_view{"normal_texture"}},
         std::pair{ManifestAssetKind::MetallicRoughnessTexture,
                   std::string_view{"metallic_roughness_texture"}},
@@ -1256,7 +1256,7 @@ TEST(AssetManifest, TextureRoleDependenciesValidateExpectedShapes) {
     using duct::resource::ManifestDependencyUsage;
 
     const std::array roles{
-        std::tuple{ManifestAssetKind::AlbedoTexture, ManifestDependencyUsage::Albedo},
+        std::tuple{ManifestAssetKind::BaseColorTexture, ManifestDependencyUsage::BaseColor},
         std::tuple{ManifestAssetKind::NormalTexture, ManifestDependencyUsage::Normal},
         std::tuple{ManifestAssetKind::MetallicRoughnessTexture,
                    ManifestDependencyUsage::MetallicRoughness},

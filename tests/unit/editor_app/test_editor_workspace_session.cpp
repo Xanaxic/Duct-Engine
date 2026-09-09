@@ -22,7 +22,7 @@ SolveGeometry(const WorkspaceAcceptedState& state, const FrozenPaneRegistry& reg
                                                           .y = 0.0F,
                                                           .width = 1600.0F,
                                                           .height = 900.0F},
-              duct::ui_runtime::UiLayoutScale uiScale = duct::test::MakeUiLayoutScale())
+              duct::ui_runtime::LayoutScale uiScale = duct::test::MakeLayoutScale())
     -> Result<WorkspaceGeometry> {
     return SolveWorkspaceGeometry({
         .layout = state.layout,
@@ -1018,7 +1018,7 @@ TEST(EditorWorkspaceSession, LocalSideResizePersistsAcrossOuterDock) {
         });
         auto state = BuildUtilityWorkspace();
         const auto uiScale =
-            duct::test::MakeUiLayoutScale(duct::ui_runtime::UiUserScale::Percent150);
+            duct::test::MakeLayoutScale(duct::ui_runtime::UserScale::Percent150);
         auto geometry = SolveGeometry(
             state, registry, {.x = 0.0F, .y = 0.0F, .width = 2400.0F, .height = 1350.0F}, uiScale);
         ASSERT_TRUE(geometry.IsOk()) << geometry.GetError().Message();
@@ -3314,7 +3314,7 @@ TEST(EditorWorkspaceSession, CommandGeometryScalesViewportContractExactlyOnce) {
     auto state = BuildDefaultWorkspace(registry);
     const auto geometry =
         SolveGeometry(state, registry, {.x = 0.0F, .y = 0.0F, .width = 2100.0F, .height = 1100.0F},
-                      duct::test::MakeUiLayoutScale(duct::ui_runtime::UiUserScale::Percent150));
+                      duct::test::MakeLayoutScale(duct::ui_runtime::UserScale::Percent150));
     ASSERT_TRUE(geometry.IsOk()) << geometry.GetError().Message();
     auto sessionResult = WorkspaceSession::Create(std::move(state), registry);
     ASSERT_TRUE(sessionResult.IsOk());

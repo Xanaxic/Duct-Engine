@@ -8,7 +8,7 @@
 #include <filesystem>
 
 namespace duct::rhi {
-class RHIDevice;
+class Device;
 } // namespace duct::rhi
 
 namespace duct::imgui_backend {
@@ -23,7 +23,7 @@ class ImGuiIconAtlas {
     ImGuiIconAtlas(ImGuiIconAtlas&&) = delete;
     auto operator=(ImGuiIconAtlas&&) -> ImGuiIconAtlas& = delete;
 
-    [[nodiscard]] auto Load(rhi::RHIDevice& device, const std::filesystem::path& path)
+    [[nodiscard]] auto Load(rhi::Device& device, const std::filesystem::path& path)
         -> Result<void>;
 
     [[nodiscard]] auto GetTexture() const noexcept -> rhi::TextureHandle {

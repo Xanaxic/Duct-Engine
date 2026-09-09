@@ -65,10 +65,10 @@ struct PreparedSourceMetadata {
 };
 
 /// One project-wide sidecar identity map. Build scans once; Validate is a lookup.
-class ProjectAssetIdentityIndex {
+class IdentityIndex {
   public:
     [[nodiscard]] static auto Build(const std::filesystem::path& projectRoot)
-        -> Result<ProjectAssetIdentityIndex>;
+        -> Result<IdentityIndex>;
     [[nodiscard]] auto Validate(const std::filesystem::path& sourcePath, core::AssetId assetId) const
         -> Result<void>;
     [[nodiscard]] auto VisitedEntryCount() const noexcept -> std::size_t {
@@ -84,7 +84,7 @@ class ProjectAssetIdentityIndex {
     std::size_t visitedEntryCount_ = 0;
 };
 
-struct ProjectAssetIdentityClaim {
+struct IdentityClaim {
     std::filesystem::path sourcePath{};
     core::AssetId assetId{};
 };
@@ -126,25 +126,25 @@ class AssetDatabase {
     std::filesystem::path projectRoot_;
     std::vector<AssetDatabaseEntry> entries_;
     std::vector<PreparedSourceMetadata> sourceMetadataUpdates_;
-    std::optional<ProjectAssetIdentityIndex> identityIndex_;
+    std::optional<IdentityIndex> identityIndex_;
 };
 
-[[nodiscard]] auto CreateAssetDatabase(std::filesystem::path projectRoot) -> Result<AssetDatabase>;
-[[nodiscard]] auto AssetDatabasePathForProject(const std::filesystem::path& projectRoot)
+[[nodiscard]] auto CreateDatabase(std::filesystem::path projectRoot) -> Result<AssetDatabase>;
+[[nodiscard]] auto PathForProject(const std::filesystem::path& projectRoot)
     -> std::filesystem::path;
-[[nodiscard]] auto LoadOrCreateProjectAssetDatabase(const std::filesystem::path& projectRoot)
+[[nodiscard]] auto LoadOrCreateDatabase(const std::filesystem::path& projectRoot)
     -> Result<AssetDatabase>;
-[[nodiscard]] auto ParseAssetDatabaseFromJson(std::span<const std::byte> bytes)
+[[nodiscard]] auto ParseDatabaseFromJson(std::span<const std::byte> bytes)
     -> Result<AssetDatabase>;
-[[nodiscard]] auto WriteAssetDatabaseToJson(const AssetDatabase& database)
+[[nodiscard]] auto WriteDatabaseToJson(const AssetDatabase& database)
     -> Result<std::vector<std::byte>>;
 
 /// Builds one identity index and validates every claim against it.
-[[nodiscard]] auto ValidateProjectAssetIdentities(const std::filesystem::path& projectRoot,
-                                                  std::span<const ProjectAssetIdentityClaim> claims)
+[[nodiscard]] auto ValidateIdentities(const std::filesystem::path& projectRoot,
+                                                  std::span<const IdentityClaim> claims)
     -> Result<void>;
 /// Builds a project identity index and validates one source or subasset identity.
-[[nodiscard]] auto ValidateProjectAssetIdentity(const std::filesystem::path& projectRoot,
+[[nodiscard]] auto ValidateIdentity(const std::filesystem::path& projectRoot,
                                                 const std::filesystem::path& sourcePath,
                                                 core::AssetId assetId) -> Result<void>;
 [[nodiscard]] auto ParseSourceMeta(std::span<const std::byte> bytes) -> Result<SourceMeta>;

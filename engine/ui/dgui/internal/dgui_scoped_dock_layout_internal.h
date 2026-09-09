@@ -21,7 +21,7 @@ struct DguiScopedDockNativePaneBinding {
     std::string stableWindowId;
 };
 
-struct DguiScopedDockLayoutCaptureDesc {
+struct ScopedDockLayoutCaptureDesc {
     std::string_view hostStableId;
     std::uint32_t nativeRoot = 0;
     std::span<const DguiScopedDockNativeNodeBinding> nodes;
@@ -35,7 +35,7 @@ struct DguiScopedDockLayoutRestoreState {
     std::string nativeIni;
 };
 
-[[nodiscard]] auto CaptureDguiScopedDockLayout(const DguiScopedDockLayoutCaptureDesc& desc)
+[[nodiscard]] auto CaptureDguiScopedDockLayout(const ScopedDockLayoutCaptureDesc& desc)
     -> Result<ScopedDockLayoutBlob>;
 
 [[nodiscard]] auto RestoreDguiScopedDockLayout(const ScopedDockLayoutBlob& blob)

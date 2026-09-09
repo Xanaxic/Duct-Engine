@@ -60,7 +60,7 @@ auto CreateDeviceFrameData(VkDevice device, std::uint32_t queueFamilyIndex, std:
     return Result<std::vector<VulkanDeviceFrameData>>::Ok(std::move(frames));
 }
 
-auto RecreateDeviceFrameFenceSignaled(VkDevice device, VulkanDeviceFrameData& frame)
+auto RecreateSignaledFrameFence(VkDevice device, VulkanDeviceFrameData& frame)
     -> Result<void> {
     if (device == VK_NULL_HANDLE) {
         return Result<void>::Err(ErrorCode::InvalidData,

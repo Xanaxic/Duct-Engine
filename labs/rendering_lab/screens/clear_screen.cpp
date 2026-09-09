@@ -2,6 +2,6 @@
 
 namespace duct::rendering_lab {
 namespace {
-static_assert(MakeClearScreenDesc().screen == RenderingLabScreen::ClearScreen);
+static_assert(MakeClearScreenDesc().screen == Screen::ClearScreen);
 } // namespace
 } // namespace duct::rendering_lab

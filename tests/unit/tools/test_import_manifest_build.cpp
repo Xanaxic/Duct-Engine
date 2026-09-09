@@ -38,7 +38,7 @@ TEST(ImportManifestBuild, SiblingOutputs) {
     std::vector<ProducedAssetInfo> sidecarInfos;
     {
         ProducedAssetInfo info;
-        info.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
+        info.kind = duct::resource::ManifestAssetKind::BaseColorTexture;
         info.slot = 0;
         info.outputPath = "model_0.ducttex";
         info.assetId = texAssetId;
@@ -67,7 +67,7 @@ TEST(ImportManifestBuild, SiblingOutputs) {
     EXPECT_TRUE(manifest.assets[0].slot == 0);
     // Texture path
     EXPECT_TRUE(manifest.assets[1].path == "model_0.ducttex");
-    EXPECT_TRUE(manifest.assets[1].kind == duct::resource::ManifestAssetKind::AlbedoTexture);
+    EXPECT_TRUE(manifest.assets[1].kind == duct::resource::ManifestAssetKind::BaseColorTexture);
     // Material path
     EXPECT_TRUE(manifest.assets[2].path == "model_0.ductmat");
     EXPECT_TRUE(manifest.assets[2].kind == duct::resource::ManifestAssetKind::Material);
@@ -88,7 +88,7 @@ TEST(ImportManifestBuild, SubdirectoryPaths) {
     std::vector<ProducedAssetInfo> sidecarInfos;
     {
         ProducedAssetInfo info;
-        info.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
+        info.kind = duct::resource::ManifestAssetKind::BaseColorTexture;
         info.slot = 0;
         info.outputPath = "outdir/textures/model_0.ducttex";
         info.assetId = texAssetId;
@@ -118,7 +118,7 @@ TEST(ImportManifestBuild, EscapingPathsRejected) {
     std::vector<ProducedAssetInfo> sidecarInfos;
     {
         ProducedAssetInfo info;
-        info.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
+        info.kind = duct::resource::ManifestAssetKind::BaseColorTexture;
         info.slot = 0;
         info.outputPath = "outside/model_0.ducttex"; // Outside manifest dir
         info.assetId = texAssetId;
@@ -145,7 +145,7 @@ TEST(ImportManifestBuild, SlotsPropagated) {
     std::vector<ProducedAssetInfo> sidecarInfos;
     {
         ProducedAssetInfo info;
-        info.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
+        info.kind = duct::resource::ManifestAssetKind::BaseColorTexture;
         info.slot = 2; // Non-default slot
         info.outputPath = "model_2.ducttex";
         info.assetId = texAssetId;
@@ -186,7 +186,7 @@ TEST(ImportManifestBuild, DepsBySlot) {
     std::vector<ProducedAssetInfo> sidecarInfos;
     {
         ProducedAssetInfo info;
-        info.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
+        info.kind = duct::resource::ManifestAssetKind::BaseColorTexture;
         info.slot = 0;
         info.outputPath = "model_0.ducttex";
         info.assetId = tex0AssetId;
@@ -204,7 +204,7 @@ TEST(ImportManifestBuild, DepsBySlot) {
     }
     {
         ProducedAssetInfo info;
-        info.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
+        info.kind = duct::resource::ManifestAssetKind::BaseColorTexture;
         info.slot = 1;
         info.outputPath = "model_1.ducttex";
         info.assetId = tex1AssetId;
@@ -231,12 +231,12 @@ TEST(ImportManifestBuild, DepsBySlot) {
     // Dep 0: material slot 0 -> texture slot 0
     EXPECT_TRUE(manifest.dependencies[0].fromAssetId == mat0AssetId);
     EXPECT_TRUE(manifest.dependencies[0].toAssetId == tex0AssetId);
-    EXPECT_TRUE(manifest.dependencies[0].usage == duct::resource::ManifestDependencyUsage::Albedo);
+    EXPECT_TRUE(manifest.dependencies[0].usage == duct::resource::ManifestDependencyUsage::BaseColor);
 
     // Dep 1: material slot 1 -> texture slot 1
     EXPECT_TRUE(manifest.dependencies[1].fromAssetId == mat1AssetId);
     EXPECT_TRUE(manifest.dependencies[1].toAssetId == tex1AssetId);
-    EXPECT_TRUE(manifest.dependencies[1].usage == duct::resource::ManifestDependencyUsage::Albedo);
+    EXPECT_TRUE(manifest.dependencies[1].usage == duct::resource::ManifestDependencyUsage::BaseColor);
 }
 
 TEST(ImportManifestBuild, BuildsDependenciesForAllTextureRoles) {
@@ -255,8 +255,8 @@ TEST(ImportManifestBuild, BuildsDependenciesForAllTextureRoles) {
         AssetId assetId{};
     };
     const std::array roles{
-        RoleCase{duct::resource::ManifestAssetKind::AlbedoTexture,
-                 duct::resource::ManifestDependencyUsage::Albedo, "model_0_albedo.ducttex",
+        RoleCase{duct::resource::ManifestAssetKind::BaseColorTexture,
+                 duct::resource::ManifestDependencyUsage::BaseColor, "model_0_albedo.ducttex",
                  MakeTestAssetId(2, 2)},
         RoleCase{duct::resource::ManifestAssetKind::NormalTexture,
                  duct::resource::ManifestDependencyUsage::Normal, "model_0_normal.ducttex",

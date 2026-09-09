@@ -10,6 +10,6 @@ namespace duct::editor {
 // session resources. It is a resource-lifetime guard, not a visual-quality tier.
 inline constexpr std::uint32_t kUiMaxTextures = 16;
 
-[[nodiscard]] auto BuildUiTexturePolicyDesc() noexcept -> ui_runtime::UiTexturePolicyDesc;
+[[nodiscard]] auto BuildUiTexturePolicyDesc() noexcept -> ui_runtime::TexturePolicyDesc;
 
 } // namespace duct::editor

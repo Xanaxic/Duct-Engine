@@ -76,12 +76,12 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
 - `Context` 的 public semantic seam 只提供颜色、字体、metric 和 icon-role 校验；完整
   `UiDrawContext` 只能由 `engine/ui/dgui/internal/` 的 DGUI access seam 读取。产品、surface、
   widget 和 public facade 不取得 raw theme/icon/texture-policy 资源，也不存在 public `Ui()`
-  逃生口。`BuildDguiContext()` 在 context/frame 激活前验证完整 `UiScaleEnvironment`，失败时
+  逃生口。`BuildDguiContext()` 在 context/frame 激活前验证完整 `ScaleEnvironment`，失败时
   显式返回带 DGUI context/frame 语义的错误，并留下 no active frame。
-- `Context::LayoutScale()` 是活动 frame 内把 `UiScaleEnvironment` 投影为 `UiLayoutScale` 的唯一
+- `Context::LayoutScale()` 是活动 frame 内把 `ScaleEnvironment` 投影为 `LayoutScale` 的唯一
   DGUI seam。surface 和 widget 只能向下传递这个 typed value，不得重新读取 settings、查询平台 DPI、
   保存第二份比例或在描述对象里补 `1.0F`。不依赖活动 frame 的纯布局/codec 入口必须由产品 owner
-  显式传入同一个 `UiLayoutScale`。
+  显式传入同一个 `LayoutScale`。
 - `Key` / `KeyPressed` 只暴露 backend-neutral 按键事实，并显式控制 repeat；
   `InputState` / `QueryInputState` 暴露文本输入占用、修饰键、screen-space pointer
   position/delta 与单帧 scroll delta；scroll delta 是 backend-neutral 输入量，不随 DPI 缩放。
@@ -93,7 +93,7 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   只允许绘制。clip scope 必须在创建它的同一绘制层、同一 bound draw list 上闭合；产品层不得取得
   或切换 native draw list。`DrawGizmo` / `DrawViewGizmo` 必须接收该 canvas，并提交到 canvas 绑定
   的 draw list。
-- Canvas text primitive 以 `UiFontBinding::sizePx` 作为唯一实际逻辑字号；surface 不得把同一个
+- Canvas text primitive 以 `FontBinding::sizePx` 作为唯一实际逻辑字号；surface 不得把同一个
   opaque font handle 以另一个字号重采样。保留的 expected-size overload 只用于验证 surface 的局部
   metric 与 binding 相等，不相等时返回 `InvalidData`，不会缩放绘制；
   DGUI 在 native draw boundary 只使用当前 `UiDrawContext::scale.framebufferScale` 把文字基线吸附到
@@ -113,7 +113,7 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   non-negative heights within the remaining height, returns the top slice, and advances only on
   success; `Remaining()` returns the unsliced rect without pixel snapping. Callers must not keep
   local copies or add a retained/product layout state around it.
-- `ResolveStyle()` is the unique mapping from authored `UiMetricRole` into `Metrics`.
+- `ResolveStyle()` is the unique mapping from authored `MetricRole` into `Metrics`.
   Callers that already have `Context` must read `Style().metrics` instead of duplicating
   those formulas. Current mapping: `ItemSpacing` → `grid` / `padSm` / `gapSm`; `PanelPadding` →
   `padMd`; `BorderRadius` → `radiusSm` (and derived `radiusXs/Md/Lg`); `BorderWidth` → `border`;

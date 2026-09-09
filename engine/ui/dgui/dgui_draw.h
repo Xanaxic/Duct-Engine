@@ -26,8 +26,8 @@ struct SurfaceDesc {
 [[nodiscard]] auto DrawSurface(const Context& ctx, const SurfaceDesc& desc) -> Result<void>;
 
 [[nodiscard]] auto DrawThemeSurface(const Context& ctx, const Rect& rect,
-                                    ui_theme::UiColorRole fillRole,
-                                    ui_theme::UiColorRole strokeRole, float radius)
+                                    ui_theme::ColorRole fillRole,
+                                    ui_theme::ColorRole strokeRole, float radius)
     -> Result<void>;
 
 [[nodiscard]] auto DrawBorder(const Context& ctx, const Rect& rect, StrokeRole stroke,
@@ -38,19 +38,19 @@ struct SurfaceDesc {
 
 [[nodiscard]] auto
 MeasureText(const Context& ctx, const char* text,
-            ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Ui)
+            ui_theme::FontRole fontRole = ui_theme::FontRole::Ui)
     -> Result<Vec2>;
 
 [[nodiscard]] auto
 DrawTextClipped(const Context& ctx, const Rect& rect, TextRole role, const char* text,
                 TextAlign align,
-                ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Ui)
+                ui_theme::FontRole fontRole = ui_theme::FontRole::Ui)
     -> Result<void>;
 
 [[nodiscard]] auto DrawThemeTextClipped(
-    const Context& ctx, const Rect& rect, ui_theme::UiColorRole colorRole,
+    const Context& ctx, const Rect& rect, ui_theme::ColorRole colorRole,
     const char* text, TextAlign align,
-    ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Ui) -> Result<void>;
+    ui_theme::FontRole fontRole = ui_theme::FontRole::Ui) -> Result<void>;
 
 [[nodiscard]] auto DrawIcon(const Context& ctx, ui_theme::EditorIconRole role,
                             const Rect& rect, TextRole tint) -> Result<void>;

@@ -28,9 +28,9 @@ TEST(SdlVideoDriverPolicy, UnknownPreferenceFailsVisibly) {
 }
 
 TEST(SdlVideoDriverPolicy, AbsoluteWindowPositionIsLimitedToSupportedDesktopBackends) {
-    EXPECT_TRUE(duct::platform::detail::SdlVideoDriverSupportsAbsoluteWindowPosition("windows"));
-    EXPECT_TRUE(duct::platform::detail::SdlVideoDriverSupportsAbsoluteWindowPosition("x11"));
-    EXPECT_FALSE(duct::platform::detail::SdlVideoDriverSupportsAbsoluteWindowPosition("wayland"));
-    EXPECT_FALSE(duct::platform::detail::SdlVideoDriverSupportsAbsoluteWindowPosition("dummy"));
-    EXPECT_FALSE(duct::platform::detail::SdlVideoDriverSupportsAbsoluteWindowPosition(""));
+    EXPECT_TRUE(duct::platform::detail::SupportsAbsoluteWindowPosition("windows"));
+    EXPECT_TRUE(duct::platform::detail::SupportsAbsoluteWindowPosition("x11"));
+    EXPECT_FALSE(duct::platform::detail::SupportsAbsoluteWindowPosition("wayland"));
+    EXPECT_FALSE(duct::platform::detail::SupportsAbsoluteWindowPosition("dummy"));
+    EXPECT_FALSE(duct::platform::detail::SupportsAbsoluteWindowPosition(""));
 }

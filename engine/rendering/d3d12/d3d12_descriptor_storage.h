@@ -73,7 +73,7 @@ class D3D12DescriptorStorage {
     [[nodiscard]] auto HighWaterMark(D3D12DescriptorHeapKind kind) const noexcept -> std::uint32_t;
     [[nodiscard]] auto FreeCount(D3D12DescriptorHeapKind kind) const noexcept -> std::uint32_t;
     [[nodiscard]] auto CaptureDescriptorHeapDiagnostics() const noexcept
-        -> RhiDescriptorHeapDiagnostics;
+        -> DescriptorHeapDiagnostics;
     [[nodiscard]] const D3D12DescriptorStorageBudget& Budget() const noexcept { return budget_; }
 
     [[nodiscard]] auto ViewHeap() const noexcept -> ID3D12DescriptorHeap* {

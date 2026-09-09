@@ -282,7 +282,7 @@ TEST_F(AssetImporterCli, ForcePublishesAnotherGeneration) {
 
     auto originalBytes = ReadBinaryFile(outputPath);
     EXPECT_EQ(std::string(reinterpret_cast<const char*>(originalBytes.data()), originalBytes.size()), "existing");
-    auto database = duct::asset_database::LoadOrCreateProjectAssetDatabase(tempDir);
+    auto database = duct::asset_database::LoadOrCreateDatabase(tempDir);
     ASSERT_TRUE(database.IsOk());
     std::filesystem::path publishedPath;
     for (const auto& entry : database.Unwrap().GetEntries())

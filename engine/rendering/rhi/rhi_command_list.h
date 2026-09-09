@@ -291,55 +291,55 @@ namespace duct::rhi {
         }
         // "before" is invalid-allowed (fresh slot). "after" must identify exactly one placed
         // resource.
-        if (a.after.kind == RhiAliasedResourceKind::None) {
+        if (a.after.kind == AliasedResourceKind::None) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "ResourceAliasingBarrierDesc: after resource kind must not be None",
                 duct::ErrorSubsystem::Rendering);
         }
-        if (a.after.kind == RhiAliasedResourceKind::Buffer && !a.after.buffer.IsValid()) {
+        if (a.after.kind == AliasedResourceKind::Buffer && !a.after.buffer.IsValid()) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "ResourceAliasingBarrierDesc: after buffer handle is invalid",
                                      duct::ErrorSubsystem::Rendering);
         }
-        if (a.after.kind == RhiAliasedResourceKind::Texture && !a.after.texture.IsValid()) {
+        if (a.after.kind == AliasedResourceKind::Texture && !a.after.texture.IsValid()) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "ResourceAliasingBarrierDesc: after texture handle is invalid",
                                      duct::ErrorSubsystem::Rendering);
         }
-        if (a.after.kind == RhiAliasedResourceKind::Buffer && a.after.texture.IsValid()) {
+        if (a.after.kind == AliasedResourceKind::Buffer && a.after.texture.IsValid()) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "ResourceAliasingBarrierDesc: after buffer ref must not carry a texture handle",
                 duct::ErrorSubsystem::Rendering);
         }
-        if (a.after.kind == RhiAliasedResourceKind::Texture && a.after.buffer.IsValid()) {
+        if (a.after.kind == AliasedResourceKind::Texture && a.after.buffer.IsValid()) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "ResourceAliasingBarrierDesc: after texture ref must not carry a buffer handle",
                 duct::ErrorSubsystem::Rendering);
         }
         if (a.before.IsValid()) {
-            if (a.before.kind == RhiAliasedResourceKind::Buffer && !a.before.buffer.IsValid()) {
+            if (a.before.kind == AliasedResourceKind::Buffer && !a.before.buffer.IsValid()) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
                     "ResourceAliasingBarrierDesc: before buffer handle is invalid",
                     duct::ErrorSubsystem::Rendering);
             }
-            if (a.before.kind == RhiAliasedResourceKind::Texture && !a.before.texture.IsValid()) {
+            if (a.before.kind == AliasedResourceKind::Texture && !a.before.texture.IsValid()) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
                     "ResourceAliasingBarrierDesc: before texture handle is invalid",
                     duct::ErrorSubsystem::Rendering);
             }
-            if (a.before.kind == RhiAliasedResourceKind::Buffer && a.before.texture.IsValid()) {
+            if (a.before.kind == AliasedResourceKind::Buffer && a.before.texture.IsValid()) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
                     "ResourceAliasingBarrierDesc: before buffer ref must not carry a texture "
                     "handle",
                     duct::ErrorSubsystem::Rendering);
             }
-            if (a.before.kind == RhiAliasedResourceKind::Texture && a.before.buffer.IsValid()) {
+            if (a.before.kind == AliasedResourceKind::Texture && a.before.buffer.IsValid()) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
                     "ResourceAliasingBarrierDesc: before texture ref must not carry a buffer "
@@ -417,9 +417,9 @@ ValidateResourceBarrierBatch(std::span<const ResourceBarrierDesc> barriers) -> R
 // unless a backend explicitly documents a wider contract.
 // The command list does NOT own the underlying command buffer — it borrows it from the
 // device/frame.
-class RHICommandList {
+class CommandList {
   public:
-    virtual ~RHICommandList() = default;
+    virtual ~CommandList() = default;
 
     // Begin recording commands. Must be called first.
     virtual auto Begin() -> Result<void> = 0;

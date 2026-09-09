@@ -41,7 +41,7 @@ MakeD3D12Win32Error(const char* operation, DWORD nativeError,
                     ErrorCode fallbackCode = ErrorCode::PlatformFailure,
                     std::source_location location = std::source_location::current()) -> Error;
 
-// Backend-private helper that mirrors the public RHIDevice device-lost observer seam.
+// Backend-private helper that mirrors the public Device device-lost observer seam.
 // Future present/fence paths call RecordIfDeviceRemoved after any terminal D3D12/DXGI failure.
 class D3D12DeviceLostTracker {
   public:
@@ -69,14 +69,14 @@ class D3D12DeviceLostTracker {
                                   std::source_location location = std::source_location::current())
     -> Error;
 
-[[nodiscard]] auto HandleD3D12CommandListCloseFailure(
+[[nodiscard]] auto HandleCommandListCloseFailure(
     D3D12DeviceLostTracker& tracker, HRESULT closeResult, ID3D12Device* device,
     const std::function<Result<void>()>& recreateClosedCommandList) -> Result<void>;
 
-[[nodiscard]] auto MakeSubmittedFrameUntrackableError(D3D12DeviceLostTracker& tracker,
+[[nodiscard]] auto MakeUntrackableSubmissionError(D3D12DeviceLostTracker& tracker,
                                                       std::string message, Error&& cause) -> Error;
 
-[[nodiscard]] auto RecordSubmittedFrameFenceSignalFailure(D3D12DeviceLostTracker& tracker,
+[[nodiscard]] auto RecordSubmittedFenceSignalFailure(D3D12DeviceLostTracker& tracker,
                                                           Error&& signalFailure) -> Error;
 
 } // namespace duct::rhi::d3d12

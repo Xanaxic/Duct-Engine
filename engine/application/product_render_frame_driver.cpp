@@ -11,15 +11,15 @@
 
 namespace duct::app::product_render_runtime {
 
-auto detail::RunProductRenderFrame(rhi::RHIDevice& device,
+auto detail::RunFrame(rhi::Device& device,
                                    RenderPathRuntimeContract& renderPathRuntime,
-                                   EngineContext& context) -> Result<RenderFrameOutcome> {
+                                   EngineContext& context) -> Result<FrameOutcome> {
     if (context.gpuRuntime != nullptr && !device.IsDeviceLost()) {
         context.gpuRuntime->CollectRetired();
     }
     auto transaction = RenderFrameTransaction::Begin(device, renderPathRuntime, context);
     if (transaction.IsErr()) {
-        return Result<RenderFrameOutcome>::Err(std::move(transaction).TakeError());
+        return Result<FrameOutcome>::Err(std::move(transaction).TakeError());
     }
     auto completion = std::move(transaction).Unwrap().Run();
     if (completion.IsErr()) {
@@ -31,7 +31,7 @@ auto detail::RunProductRenderFrame(rhi::RHIDevice& device,
         auto retirement =
             supplemental->ServiceSupplementalRetirements(context);
         if (retirement.IsErr()) {
-            return Result<RenderFrameOutcome>::Err(
+            return Result<FrameOutcome>::Err(
                 std::move(retirement)
                     .TakeError()
                     .WithContext("Supplemental presentation runtime retirement safe point failed"));
@@ -40,18 +40,18 @@ auto detail::RunProductRenderFrame(rhi::RHIDevice& device,
     return completion;
 }
 
-auto RenderOneFrame(Application& app) -> Result<RenderFrameOutcome> {
+auto RenderOneFrame(Application& app) -> Result<FrameOutcome> {
     auto& impl = *app.impl_;
     if (!impl.rhiDevice_) {
-        return Result<RenderFrameOutcome>::Ok(RenderFrameNoDevice{});
+        return Result<FrameOutcome>::Ok(FrameNoDevice{});
     }
     if (!impl.renderPathRuntime_) {
-        return Result<RenderFrameOutcome>::Err(
+        return Result<FrameOutcome>::Err(
             ErrorCode::InvalidData, "Product render frame requires an explicit render path",
             ErrorSubsystem::Application);
     }
     auto context = impl.BuildEngineContext();
-    return detail::RunProductRenderFrame(*impl.rhiDevice_, *impl.renderPathRuntime_, context);
+    return detail::RunFrame(*impl.rhiDevice_, *impl.renderPathRuntime_, context);
 }
 
 } // namespace duct::app::product_render_runtime

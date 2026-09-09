@@ -70,7 +70,7 @@ enum class WindowMaximizeButtonActionOwner : std::uint8_t {
     Platform,
 };
 
-enum class WindowInteractiveResizePresentationOwner : std::uint8_t {
+enum class InteractiveResizePresentationOwner : std::uint8_t {
     ProductUi = 0,
     Platform,
 };
@@ -111,8 +111,8 @@ struct WindowChromeCapabilities {
     bool clientChromeHitTest = false;
     WindowMaximizeButtonActionOwner maximizeButtonActionOwner =
         WindowMaximizeButtonActionOwner::Platform;
-    WindowInteractiveResizePresentationOwner interactiveResizePresentationOwner =
-        WindowInteractiveResizePresentationOwner::Platform;
+    InteractiveResizePresentationOwner interactiveResizePresentationOwner =
+        InteractiveResizePresentationOwner::Platform;
     std::uint32_t dpi = 96;
     std::uint32_t visibleFrameBorderThicknessPx = 0;
     std::string videoDriver{};

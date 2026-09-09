@@ -1673,7 +1673,7 @@ DUCT_GPU_SCOPE("DebugDraw/AI");
 // ScopedDebugLabel RAII 封装:
 class ScopedDebugLabel {
 public:
-    ScopedDebugLabel(RHICommandList& cmd, const char* name, float4 color)
+    ScopedDebugLabel(CommandList& cmd, const char* name, float4 color)
         : cmdList_(cmd) {
         VkDebugUtilsLabelEXT label{
             .sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT,
@@ -1686,7 +1686,7 @@ public:
         vkCmdEndDebugUtilsLabelEXT(cmdList_.GetVkCommandBuffer());
     }
 private:
-    RHICommandList& cmdList_;
+    CommandList& cmdList_;
 };
 ```
 

@@ -602,7 +602,7 @@ the final executable. `DuctRuntimeDlls.cmake` stages the matching Core and SDK L
 updating the vcpkg baseline therefore updates headers, export version and runtime payload as one
 dependency transaction.
 
-The public D3D12 `RHIDevice` is present-capable and executes the RF-11 resource/draw slice: it
+The public D3D12 `Device` is present-capable and executes the RF-11 resource/draw slice: it
 extracts the Win32 HWND from the SDL window inside backend-private code, creates the D3D12
 device/graphics queue/fence, DXGI swapchain, RTV heap/backbuffers, supports `BeginFrame`,
 `BeginCommandList`, batched texture/buffer/swapchain barriers, render pass begin/end, pipeline and
@@ -640,7 +640,7 @@ endif()
 duct_set_target_warnings(duct_rhi_dispatch)
 ```
 
-`duct_rhi_dispatch` is the only target that defines public `rhi::CreateRHIDevice`,
+`duct_rhi_dispatch` is the only target that defines public `rhi::CreateDevice`,
 `rhi::EnumerateAdapters`, and `rhi::AdapterSupportsPresentation`. Application/runtime GPU consumers
 link this target instead of a concrete backend just to obtain the factory. D3D12 support is gated by
 `DUCT_RHI_ENABLE_D3D12`: Windows defaults to `ON`, non-Windows is forced `OFF`. With the option ON,
@@ -1445,7 +1445,7 @@ Each public header MUST be self-contained (no implicit includes).
 | Local vcpkg submodule (default) | Zero host setup required; clangd/IDE Just Works |
 | One executable per test file | Fast parallel test execution, minimal re-link on test change |
 | GPU tests gated behind CMake option | CI can run without GPU; developers opt in when hardware is available |
-| Public RHI factory lives in dispatch target | `duct_rhi` stays backend-neutral and concrete backends expose named factories; `duct_rhi_dispatch` aggregates public `CreateRHIDevice` / adapter functions so static linking can include multiple backends without duplicate symbols or static-init registries |
+| Public RHI factory lives in dispatch target | `duct_rhi` stays backend-neutral and concrete backends expose named factories; `duct_rhi_dispatch` aggregates public `CreateDevice` / adapter functions so static linking can include multiple backends without duplicate symbols or static-init registries |
 | D3D12 backend uses an option-gated subdirectory | `DUCT_RHI_ENABLE_D3D12` defaults ON on Windows and is forced OFF elsewhere; this is the rendering-backend exception to unconditional module subdirectories so non-Windows and pure-Vulkan builds do not see a half-available Windows SDK target |
 
 ---
@@ -1463,7 +1463,7 @@ Each public header MUST be self-contained (no implicit includes).
 - `duct_gpu_runtime` -- L2b GPU Runtime (lifecycle, descriptor, upload/readback ticket, retirement, diagnostics)
 - `duct_ecs` -- L3 ECS core (EnTT-backed World, System, ECB, component traits)
 - `duct_serialization` -- L3 reflection and binary/schema serialization
-- `duct_scene` -- L5 Scene v0 (Transform hierarchy, SceneWorld, SceneSerializer)
+- `duct_scene` -- L5 Scene v0 (Transform hierarchy, SceneWorld, Serializer)
 - `duct_application` -- L12 application shell + game loop
 - `duct_runtime` -- Runtime executable
 - `duct_editor` -- Editor executable

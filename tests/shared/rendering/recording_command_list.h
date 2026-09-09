@@ -1,4 +1,4 @@
-// A minimal recording RHICommandList for unit tests: captures the sequence of
+// A minimal recording CommandList for unit tests: captures the sequence of
 // calls (pipeline, viewport, scissor, vertex/index buffers, bind-group binds,
 // push constants, indexed draws) so tests can assert the ImGui renderer emits
 // the expected command stream without a real GPU.
@@ -13,7 +13,7 @@
 
 namespace duct::tests::rendering {
 
-class RecordingCommandList final : public duct::rhi::RHICommandList {
+class RecordingCommandList final : public duct::rhi::CommandList {
   public:
     struct DrawIndexedCall {
         std::uint32_t indexCount;

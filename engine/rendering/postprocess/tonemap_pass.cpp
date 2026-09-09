@@ -122,7 +122,7 @@ namespace {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto MakeFrameGraphTextureDesc(const PostProcessImage& image, const char* debugName)
+[[nodiscard]] auto MakeFrameGraphTextureDesc(const Image& image, const char* debugName)
     -> frame_graph::TextureDesc {
     return frame_graph::TextureDesc{
         .width = image.width,
@@ -138,7 +138,7 @@ namespace {
 }
 
 [[nodiscard]] auto ResolveInputResource(frame_graph::Builder& builder,
-                                        const PostProcessImage& image)
+                                        const Image& image)
     -> Result<frame_graph::ResourceHandle> {
     if (image.resource != frame_graph::kInvalidResourceHandle) {
         if (!builder.IsResourceDeclared(image.resource)) {
@@ -155,7 +155,7 @@ namespace {
 }
 
 [[nodiscard]] auto ResolveOutputResource(frame_graph::Builder& builder,
-                                         const PostProcessImage& image)
+                                         const Image& image)
     -> Result<frame_graph::ResourceHandle> {
     if (image.resource != frame_graph::kInvalidResourceHandle) {
         if (!builder.IsResourceDeclared(image.resource)) {
@@ -406,25 +406,25 @@ auto DestroyTonemapPassResources(gpu_runtime::GpuRuntime& runtime, TonemapPassRe
 }
 
 auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resources,
-                    const TonemapPassDesc& desc) -> Result<PostProcessImage> {
+                    const TonemapPassDesc& desc) -> Result<Image> {
     auto validation = ValidateTonemapInput(desc);
     if (validation.IsErr()) {
-        return Result<PostProcessImage>::Err(std::move(validation).TakeError());
+        return Result<Image>::Err(std::move(validation).TakeError());
     }
     if (!resources.pipeline.IsValid() || !resources.pipelineLayout.IsValid() ||
         !resources.bindGroup.IsValid() || !resources.sceneColorSampler.IsValid()) {
-        return Result<PostProcessImage>::Err(ErrorCode::InvalidData,
+        return Result<Image>::Err(ErrorCode::InvalidData,
                                              "AddTonemapPass: tonemap resources are invalid",
                                              duct::ErrorSubsystem::Rendering);
     }
     if (desc.hdrInput.resource == frame_graph::kInvalidResourceHandle &&
         resources.boundSceneColor != desc.hdrInput.texture) {
-        return Result<PostProcessImage>::Err(ErrorCode::InvalidData,
+        return Result<Image>::Err(ErrorCode::InvalidData,
                                              "AddTonemapPass: hdrInput texture is not bound",
                                              duct::ErrorSubsystem::Rendering);
     }
     if (resources.outputFormat != desc.ldrOutput.format) {
-        return Result<PostProcessImage>::Err(
+        return Result<Image>::Err(
             ErrorCode::InvalidData,
             "AddTonemapPass: tonemap output format does not match resource pipeline format",
             duct::ErrorSubsystem::Rendering);
@@ -433,16 +433,16 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
     auto& builder = graph.GetBuilder();
     auto hdrResourceResult = ResolveInputResource(builder, desc.hdrInput);
     if (hdrResourceResult.IsErr()) {
-        return Result<PostProcessImage>::Err(std::move(hdrResourceResult).TakeError());
+        return Result<Image>::Err(std::move(hdrResourceResult).TakeError());
     }
     auto ldrResourceResult = ResolveOutputResource(builder, desc.ldrOutput);
     if (ldrResourceResult.IsErr()) {
-        return Result<PostProcessImage>::Err(std::move(ldrResourceResult).TakeError());
+        return Result<Image>::Err(std::move(ldrResourceResult).TakeError());
     }
     const auto hdrResource = hdrResourceResult.Unwrap();
     const auto ldrResource = ldrResourceResult.Unwrap();
     if (hdrResource == ldrResource) {
-        return Result<PostProcessImage>::Err(
+        return Result<Image>::Err(
             ErrorCode::InvalidData,
             "AddTonemapPass: hdrInput and ldrOutput must not be the same frame graph resource",
             duct::ErrorSubsystem::Rendering);
@@ -553,24 +553,24 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
             return ctx.commandList.EndRendering();
         });
     if (passResult.IsErr()) {
-        return Result<PostProcessImage>::Err(std::move(passResult).TakeError());
+        return Result<Image>::Err(std::move(passResult).TakeError());
     }
 
     auto readResult = builder.Read(hdrResource, rhi::ResourceState::ShaderRead,
                                    frame_graph::FrameAccessStage::FragmentShader,
                                    frame_graph::FrameQueueIntent::Graphics);
     if (readResult.IsErr()) {
-        return Result<PostProcessImage>::Err(std::move(readResult).TakeError());
+        return Result<Image>::Err(std::move(readResult).TakeError());
     }
     auto attachmentResult =
         builder.SetColorAttachment(ldrResource, rhi::LoadOp::DontCare, rhi::StoreOp::Store);
     if (attachmentResult.IsErr()) {
-        return Result<PostProcessImage>::Err(std::move(attachmentResult).TakeError());
+        return Result<Image>::Err(std::move(attachmentResult).TakeError());
     }
 
     auto output = desc.ldrOutput;
     output.resource = ldrResource;
-    return Result<PostProcessImage>::Ok(output);
+    return Result<Image>::Ok(output);
 }
 
 } // namespace duct::postprocess

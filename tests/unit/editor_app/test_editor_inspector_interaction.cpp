@@ -138,11 +138,11 @@ class FailRevertCommand final : public editor_framework::ICommand {
 }
 
 constexpr auto MakeGeneratedTestAtlases() {
-    std::array<ui_runtime::UiIconAtlasDesc, ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
+    std::array<ui_runtime::IconAtlasDesc, ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
         atlases{};
     for (std::size_t index = 0; index < atlases.size(); ++index) {
         const auto& layout = ui_runtime::kGeneratedEditorIconAtlasLayouts[index];
-        atlases[index] = ui_runtime::UiIconAtlasDesc{
+        atlases[index] = ui_runtime::IconAtlasDesc{
             .texture = ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + index),
             .width = layout.width,
             .height = layout.height,
@@ -153,10 +153,10 @@ constexpr auto MakeGeneratedTestAtlases() {
 
 inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
 
-class TestFontResolver final : public ui_theme::IUiFontResolver {
+class TestFontResolver final : public ui_theme::IFontResolver {
   public:
-    auto ResolveFont(const ui_theme::UiFontSpec& spec) -> Result<ui_theme::UiFontBinding> override {
-        return Result<ui_theme::UiFontBinding>::Ok({
+    auto ResolveFont(const ui_theme::FontSpec& spec) -> Result<ui_theme::FontBinding> override {
+        return Result<ui_theme::FontBinding>::Ok({
             .handle = {.slot = 1, .generation = 1},
             .sizePx = spec.sizePx,
         });
@@ -164,15 +164,15 @@ class TestFontResolver final : public ui_theme::IUiFontResolver {
 };
 
 struct InspectorDrawSupport {
-    ui_theme::UiThemeRuntimeStore theme;
-    ui_runtime::UiIconRegistry icons;
-    ui_runtime::UiTexturePolicy texturePolicy;
+    ui_theme::RuntimeStore theme;
+    ui_runtime::IconRegistry icons;
+    ui_runtime::TexturePolicy texturePolicy;
     ui_runtime::UiDrawContext ui;
     InspectorFonts fonts;
 
     InspectorDrawSupport() {
         TestFontResolver resolver;
-        auto source = ui_theme::MakeThemeSource(ui_theme::UiThemeId::EditorGraphite);
+        auto source = ui_theme::MakeThemeSource(ui_theme::ThemeId::EditorGraphite);
         EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
         auto tokens = ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, 1.0F, 1.0F);
         EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
@@ -180,11 +180,11 @@ struct InspectorDrawSupport {
         EXPECT_TRUE(
             icons.ApplyAtlases(kGeneratedTestAtlases, ui_runtime::GeneratedEditorIconManifest())
                 .IsOk());
-        const ui_runtime::UiTextureRoleAvailabilityDesc availability{
-            .role = ui_runtime::UiTextureRole::IconAtlas,
+        const ui_runtime::TextureRoleAvailabilityDesc availability{
+            .role = ui_runtime::TextureRole::IconAtlas,
             .availableSlots = 1,
         };
-        ui_runtime::UiTexturePolicyDesc policy{};
+        ui_runtime::TexturePolicyDesc policy{};
         policy.availability = &availability;
         policy.availabilityCount = 1;
         EXPECT_TRUE(texturePolicy.Initialize(policy).IsOk());
@@ -192,8 +192,8 @@ struct InspectorDrawSupport {
         const auto* current = theme.Current();
         EXPECT_NE(current, nullptr);
         fonts = {
-            .body = current->fonts[static_cast<std::size_t>(ui_theme::UiFontRole::Body)],
-            .panelTitle = current->fonts[static_cast<std::size_t>(ui_theme::UiFontRole::PanelTitle)],
+            .body = current->fonts[static_cast<std::size_t>(ui_theme::FontRole::Body)],
+            .panelTitle = current->fonts[static_cast<std::size_t>(ui_theme::FontRole::PanelTitle)],
         };
     }
 };
@@ -228,7 +228,7 @@ struct InspectorDrawSupport {
     -> Result<InspectorResult> {
     dgui::test::ImGuiWindowScope window{"inspector", 360.0F, 280.0F};
     auto ui = support.ui;
-    auto scaleEnvironment = ui_runtime::MakeUiScaleEnvironment(1.0F, 1.0F);
+    auto scaleEnvironment = ui_runtime::MakeScaleEnvironment(1.0F, 1.0F);
     if (scaleEnvironment.IsErr()) {
         return Result<InspectorResult>::Err(std::move(scaleEnvironment).TakeError());
     }
@@ -274,7 +274,7 @@ class InspectorInteractionFixture : public ::testing::Test {
         ASSERT_TRUE(reflResult.IsOk()) << reflResult.GetError().Message();
         reflection_ = std::make_unique<editor_framework::ReflectionContext>(
             std::move(reflResult).Unwrap());
-        serializer_ = std::make_unique<scene::SceneSerializer>(reflection_->Types());
+        serializer_ = std::make_unique<scene::Serializer>(reflection_->Types());
 
         editContext_.sceneWorld = sceneWorld_.get();
         coordinator_.SetToolManager(&tools_);
@@ -361,7 +361,7 @@ class InspectorInteractionFixture : public ::testing::Test {
     std::unique_ptr<ecs::World> world_;
     std::unique_ptr<scene::SceneWorld> sceneWorld_;
     std::unique_ptr<editor_framework::ReflectionContext> reflection_;
-    std::unique_ptr<scene::SceneSerializer> serializer_;
+    std::unique_ptr<scene::Serializer> serializer_;
     std::unique_ptr<editor_framework::IDocument> document_;
     std::unique_ptr<InspectorProjection> projection_;
     ecs::EntityHandle entity_{};

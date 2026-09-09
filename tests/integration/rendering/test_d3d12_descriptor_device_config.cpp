@@ -20,8 +20,8 @@ namespace {
 
 using duct::ErrorCode;
 using duct::Result;
-using duct::rhi::RHIConfig;
-using duct::rhi::RHIDescriptorHeapBudget;
+using duct::rhi::Config;
+using duct::rhi::DescriptorHeapBudget;
 using duct::rhi::d3d12::D3D12Device;
 
 struct D3D12DeviceTestSetup {
@@ -31,7 +31,7 @@ struct D3D12DeviceTestSetup {
 };
 
 [[nodiscard]] auto CreateD3D12DeviceTestSetup() -> Result<D3D12DeviceTestSetup> {
-    RHIConfig config;
+    Config config;
     config.validationPolicy = duct::tests::rendering::kRequiredGpuValidationPolicy;
     config.preferredBackend = duct::rhi::Backend::D3D12;
     auto adaptersResult = duct::rhi::d3d12::EnumerateAdapterInfos(config);
@@ -70,8 +70,8 @@ struct D3D12DeviceTestSetup {
     });
 }
 
-[[nodiscard]] auto MakeD3D12Config(RHIDescriptorHeapBudget descriptorHeapBudget) -> RHIConfig {
-    RHIConfig config;
+[[nodiscard]] auto MakeD3D12Config(DescriptorHeapBudget descriptorHeapBudget) -> Config {
+    Config config;
     config.validationPolicy = duct::tests::rendering::kRequiredGpuValidationPolicy;
     config.enableDebugLabels = true;
     config.preferredBackend = duct::rhi::Backend::D3D12;
@@ -88,7 +88,7 @@ TEST(D3D12DescriptorDeviceConfig, CustomDescriptorHeapBudgetIsReportedByRhiDiagn
 
     duct::tests::rendering::RequiredValidationDiagnosticsGuard validationDiagnostics;
     auto deviceResult = D3D12Device::Create(
-        MakeD3D12Config(RHIDescriptorHeapBudget{.viewDescriptors = 3, .samplerDescriptors = 2}),
+        MakeD3D12Config(DescriptorHeapBudget{.viewDescriptors = 3, .samplerDescriptors = 2}),
         setup.adapter, setup.window);
     if (deviceResult.IsErr()) {
         GTEST_SKIP() << deviceResult.GetError().Message();
@@ -116,7 +116,7 @@ TEST(D3D12DescriptorDeviceConfig, ZeroDescriptorHeapBudgetFailsDeviceCreation) {
 
     duct::tests::rendering::RequiredValidationDiagnosticsGuard validationDiagnostics;
     auto controlDevice = D3D12Device::Create(
-        MakeD3D12Config(RHIDescriptorHeapBudget{.viewDescriptors = 1, .samplerDescriptors = 1}),
+        MakeD3D12Config(DescriptorHeapBudget{.viewDescriptors = 1, .samplerDescriptors = 1}),
         setup.adapter, setup.window);
     if (controlDevice.IsErr()) {
         GTEST_SKIP() << controlDevice.GetError().Message();
@@ -126,7 +126,7 @@ TEST(D3D12DescriptorDeviceConfig, ZeroDescriptorHeapBudgetFailsDeviceCreation) {
     controlCreated.device.reset();
 
     auto zeroView = D3D12Device::Create(
-        MakeD3D12Config(RHIDescriptorHeapBudget{.viewDescriptors = 0, .samplerDescriptors = 1}),
+        MakeD3D12Config(DescriptorHeapBudget{.viewDescriptors = 0, .samplerDescriptors = 1}),
         setup.adapter, setup.window);
     ASSERT_TRUE(zeroView.IsErr());
     EXPECT_EQ(zeroView.GetError().Code(), ErrorCode::InvalidData);

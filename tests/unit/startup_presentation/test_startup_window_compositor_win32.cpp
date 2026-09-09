@@ -30,8 +30,8 @@ using duct::startup_presentation::test::StartupWindowWin32Fixture;
     return snapshot;
 }
 
-[[nodiscard]] auto CreateAt96Dpi(duct::startup_presentation::StartupSplashSpec spec,
-                                 duct::startup_presentation::StartupSplashSnapshot snapshot) {
+[[nodiscard]] auto CreateAt96Dpi(duct::startup_presentation::SplashSpec spec,
+                                 duct::startup_presentation::SplashSnapshot snapshot) {
     return StartupWindowTestAccess::CreateWithInitialDpi(std::move(spec), std::move(snapshot), 96);
 }
 

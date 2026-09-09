@@ -94,30 +94,30 @@ auto SubmittedPresentationBatch::Create(GpuProgressValue progress,
         SubmittedPresentationBatch(progress, std::move(targetOutcomes)));
 }
 
-RhiUntrackableSubmission::RhiUntrackableSubmission(Error&& terminalError)
+UntrackableSubmission::UntrackableSubmission(Error&& terminalError)
     : terminalError_(std::move(terminalError)) {
     if (terminalError_.Code() != ErrorCode::DeviceLost) {
         Fatal("RHI", "Untrackable submission requires a terminal DeviceLost error");
     }
 }
 
-RHIDeviceCreateResult::RHIDeviceCreateResult(std::unique_ptr<RHIDevice> deviceValue,
+DeviceCreateResult::DeviceCreateResult(std::unique_ptr<Device> deviceValue,
                                              PresentationTargetHandle primaryTarget) noexcept
     : device(std::move(deviceValue)), primaryPresentationTarget(primaryTarget) {}
 
-RHIDeviceCreateResult::~RHIDeviceCreateResult() = default;
-RHIDeviceCreateResult::RHIDeviceCreateResult(RHIDeviceCreateResult&&) noexcept = default;
-auto RHIDeviceCreateResult::operator=(RHIDeviceCreateResult&&) noexcept
-    -> RHIDeviceCreateResult& = default;
+DeviceCreateResult::~DeviceCreateResult() = default;
+DeviceCreateResult::DeviceCreateResult(DeviceCreateResult&&) noexcept = default;
+auto DeviceCreateResult::operator=(DeviceCreateResult&&) noexcept
+    -> DeviceCreateResult& = default;
 
-auto RHIDevice::CreatePresentationBatchToken(std::uint64_t serial) -> PresentationBatch {
+auto Device::CreatePresentationBatchToken(std::uint64_t serial) -> PresentationBatch {
     if (serial == 0) {
         Fatal("RHI", "Presentation batch serial must be non-zero");
     }
     return PresentationBatch(*this, serial);
 }
 
-auto RHIDevice::ConsumePresentationBatchToken(PresentationBatch&& batch,
+auto Device::ConsumePresentationBatchToken(PresentationBatch&& batch,
                                               std::uint64_t expectedSerial) -> Result<void> {
     if (batch.owner_ != this || batch.serial_ == 0 || batch.serial_ != expectedSerial) {
         return Result<void>::Err(ErrorCode::InvalidData,

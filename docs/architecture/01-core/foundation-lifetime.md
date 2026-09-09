@@ -47,14 +47,14 @@ standards:
 ## 当前 v0
 
 - `Application::Impl` 是当前最外层 runtime owner：持有 `Platform`、`Window`、`Input`、`Timer`、
-  `RHIDevice`、`ApplicationRuntimeState` 和 app-level `IRenderPath`。
+  `Device`、`ApplicationRuntimeState` 和 app-level `IRenderPath`。
 - `ApplicationRuntimeState` 当前拥有 `JobSystem`、`VFS`、`AssetRegistry`、`ResourceRegistry`、
   `World`、`SceneWorld`、`ComputeWorldTransforms`、`CameraSystem` 和 `GpuRuntime`。
 - `EngineContext` 是 `Application::Impl::BuildEngineContext()` 生成的非 owning 服务视图。它的字段是
   borrowed 指针，供 render path 当前调用使用。
 - Render paths 当前通过 `Shutdown(EngineContext&)` 和自身析构释放持有的 RHI 资源；需要释放 GPU
   资源的路径必须先确保相关 GPU work 已完成。当前 `Application::~Application()` 在销毁 render path
-  和 `GpuRuntime` 前调用 `RHIDevice::WaitIdle()`。
+  和 `GpuRuntime` 前调用 `Device::WaitIdle()`。
 - Vulkan backend 当前已对 buffer / texture / sampler 落地最小 fence-gated retirement：public
   `Destroy*` 立即逻辑失效 handle，物理销毁延迟到对应 frame slot fence 退休后；`WaitIdle()` /
   shutdown 路径会直接 flush 这些退役对象。

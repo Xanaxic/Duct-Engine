@@ -65,7 +65,7 @@ void SetupVFS(duct::io::VFS& vfs, const std::filesystem::path& tempDir) {
 
 auto MakeMaterialWithAlbedoRef() -> duct::resource::MaterialResource {
     duct::resource::MaterialTextureSlots slots;
-    slots.albedoMap.assetId = duct::core::AssetId{0xDEADBEEF, 0xCAFEBABE};
+    slots.baseColorMap.assetId = duct::core::AssetId{0xDEADBEEF, 0xCAFEBABE};
     slots.normalMap.assetId = duct::core::AssetId{0x11111111, 0x22222222};
     slots.metallicRoughnessMap.assetId = duct::core::AssetId{0x33333333, 0x44444444};
     slots.emissiveMap.assetId = duct::core::AssetId{0x55555555, 0x66666666};
@@ -122,15 +122,15 @@ TEST(MaterialResourceFormat, RoundtripWithAlbedoRef) {
     ASSERT_TRUE(loadResult.IsOk());
     auto& loaded = loadResult.Unwrap();
 
-    const auto& origFactor = original.GetAlbedoFactor();
-    const auto& loadFactor = loaded.GetAlbedoFactor();
+    const auto& origFactor = original.GetBaseColorFactor();
+    const auto& loadFactor = loaded.GetBaseColorFactor();
     EXPECT_TRUE(origFactor.x == loadFactor.x);
     EXPECT_TRUE(origFactor.y == loadFactor.y);
     EXPECT_TRUE(origFactor.z == loadFactor.z);
     EXPECT_TRUE(origFactor.w == loadFactor.w);
 
-    EXPECT_TRUE(loaded.GetAlbedoMap().assetId.hi == 0xDEADBEEF);
-    EXPECT_TRUE(loaded.GetAlbedoMap().assetId.lo == 0xCAFEBABE);
+    EXPECT_TRUE(loaded.GetBaseColorMap().assetId.hi == 0xDEADBEEF);
+    EXPECT_TRUE(loaded.GetBaseColorMap().assetId.lo == 0xCAFEBABE);
     EXPECT_TRUE(loaded.GetMetallicFactor() == 0.3f);
     EXPECT_TRUE(loaded.GetRoughnessFactor() == 0.7f);
     EXPECT_TRUE(loaded.GetNormalScale() == 1.5f);
@@ -148,9 +148,9 @@ TEST(MaterialResourceFormat, RoundtripWithoutAlbedoRef) {
     ASSERT_TRUE(loadResult.IsOk());
     auto& loaded = loadResult.Unwrap();
 
-    EXPECT_TRUE(loaded.GetAlbedoMap().assetId.IsNull());
-    EXPECT_TRUE(loaded.GetAlbedoMap().assetId.hi == 0);
-    EXPECT_TRUE(loaded.GetAlbedoMap().assetId.lo == 0);
+    EXPECT_TRUE(loaded.GetBaseColorMap().assetId.IsNull());
+    EXPECT_TRUE(loaded.GetBaseColorMap().assetId.hi == 0);
+    EXPECT_TRUE(loaded.GetBaseColorMap().assetId.lo == 0);
 }
 
 // M3: Bad magic rejected
@@ -257,8 +257,8 @@ TEST(MaterialResourceFormat, LoadThroughResourceRegistry) {
     auto getResult = registry.Get<duct::resource::MaterialResource>(handle);
     ASSERT_TRUE(getResult.IsOk());
     auto& mat = std::move(getResult).Unwrap().get();
-    EXPECT_TRUE(mat.GetAlbedoFactor().x == 0.8f);
-    EXPECT_TRUE(mat.GetAlbedoMap().assetId.hi == 0xDEADBEEF);
+    EXPECT_TRUE(mat.GetBaseColorFactor().x == 0.8f);
+    EXPECT_TRUE(mat.GetBaseColorMap().assetId.hi == 0xDEADBEEF);
 
     RemoveTempDir(tempDir);
 }

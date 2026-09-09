@@ -32,7 +32,7 @@ struct WorkspaceFixture {
         std::move(RegisterScenePanes(registry, result.frameContext)).Unwrap());
     result.paneRegistry.emplace(std::move(registry.Freeze()).Unwrap());
     result.productLayout.emplace(
-        std::move(ResolveProductLayout(1280.0F, 720.0F, duct::test::MakeUiLayoutScale()))
+        std::move(ResolveProductLayout(1280.0F, 720.0F, duct::test::MakeLayoutScale()))
             .Unwrap());
     auto defaults =
         std::move(BuildDefaultSceneWorkspaceLayout(*result.paneRegistry, *result.paneKeys,
@@ -50,7 +50,7 @@ struct WorkspaceFixture {
 }
 
 TEST(EditorProductLayout, ResolvesWorkspaceAndSizeContractsFromProductChrome) {
-    auto layout = ResolveProductLayout(1280.0F, 720.0F, duct::test::MakeUiLayoutScale());
+    auto layout = ResolveProductLayout(1280.0F, 720.0F, duct::test::MakeLayoutScale());
 
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
     EXPECT_FLOAT_EQ(layout.Unwrap().workspace.x, 0.0F);
@@ -67,7 +67,7 @@ TEST(EditorProductLayout, ResolvesWorkspaceAndSizeContractsFromProductChrome) {
 
 TEST(EditorProductLayout, ScalesToolStationMetricsWithUiScale) {
     auto layout = ResolveProductLayout(
-        1280.0F, 720.0F, duct::test::MakeUiLayoutScale(duct::ui_runtime::UiUserScale::Percent150));
+        1280.0F, 720.0F, duct::test::MakeLayoutScale(duct::ui_runtime::UserScale::Percent150));
 
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
     EXPECT_FLOAT_EQ(layout.Unwrap().workspaceMetrics.toolStationUsableMinimum.width, 390.0F);
@@ -76,7 +76,7 @@ TEST(EditorProductLayout, ScalesToolStationMetricsWithUiScale) {
 }
 
 TEST(EditorProductLayout, PlacesEveryProductRegionAtDesktopOriginWithoutChangingExtents) {
-    auto resolved = ResolveProductLayout(1280.0F, 720.0F, duct::test::MakeUiLayoutScale());
+    auto resolved = ResolveProductLayout(1280.0F, 720.0F, duct::test::MakeLayoutScale());
     ASSERT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
 
     auto placed =
@@ -104,7 +104,7 @@ TEST(EditorProductLayout, PlacesEveryProductRegionAtDesktopOriginWithoutChanging
 
 TEST(EditorProductLayout, ResolvesResetConfirmationRegionsFromAuthoredGeometry) {
     auto layout =
-        ResolveResetConfirmationLayout(100.0F, 80.0F, duct::test::MakeUiLayoutScale());
+        ResolveResetConfirmationLayout(100.0F, 80.0F, duct::test::MakeLayoutScale());
 
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
     EXPECT_FLOAT_EQ(layout.Unwrap().modal.x, 100.0F);
@@ -131,7 +131,7 @@ TEST(EditorProductMainMenu, ProjectsStablePaneKeysFromRegistryAndAcceptedState) 
                 .workspaceRect = fixture.productLayout->workspace,
                 .viewportSizeContract = fixture.productLayout->viewportSizeContract,
                 .splitterThickness = fixture.productLayout->workspaceMetrics.splitterThickness,
-                .uiScale = duct::test::MakeUiLayoutScale(),
+                .uiScale = duct::test::MakeLayoutScale(),
                 .paneTabHeight = 19.0F,
             }))
             .Unwrap();

@@ -109,7 +109,7 @@ namespace {
     core::TypeRegistry typeRegistry;
     ecs::World ecsWorld;
     scene::SceneWorld world{ecsWorld};
-    scene::SceneSerializer serializer{typeRegistry};
+    scene::Serializer serializer{typeRegistry};
     auto bytes = serializer.Save(world);
     if (bytes.IsErr()) {
         return duct::PropagateError(std::move(bytes).TakeError(), "BuildDefaultSceneBlob");
@@ -155,7 +155,7 @@ namespace {
     return Result<config::Project>::Ok(std::move(project));
 }
 
-[[nodiscard]] auto PreflightProjectTemplate(const CreateProjectTemplateDesc& desc)
+[[nodiscard]] auto PreflightProjectTemplate(const ProjectCreateDesc& desc)
     -> Result<ProjectTemplatePreflight> {
     if (auto validName = ValidateProjectName(desc.projectName); validName.IsErr()) {
         return duct::PropagateError(std::move(validName).TakeError(), "CreateProjectFromTemplate");
@@ -203,7 +203,7 @@ namespace {
             "CreateProjectFromTemplate: cannot inspect target directory: " + ec.message(),
             ErrorSubsystem::Editor);
     }
-    if (targetExists && desc.targetPolicy == CreateProjectTargetPolicy::RequireMissingTarget) {
+    if (targetExists && desc.targetPolicy == TargetPolicy::RequireMissingTarget) {
         return Result<ProjectTemplatePreflight>::Err(
             ErrorCode::AlreadyExists,
             "CreateProjectFromTemplate: target directory already exists: " + projectRoot.string(),
@@ -271,8 +271,8 @@ namespace {
     });
 }
 
-[[nodiscard]] auto RunPhase(const detail::CreateProjectTemplateFaultInjector& injector,
-                            detail::CreateProjectTemplatePhase phase) -> Result<void> {
+[[nodiscard]] auto RunPhase(const detail::CreationFaultInjector& injector,
+                            detail::CreationPhase phase) -> Result<void> {
     if (!injector) {
         return Result<void>::Ok();
     }
@@ -303,9 +303,9 @@ namespace {
 [[nodiscard]] auto GenerateProjectFiles(const config::Project& project,
                                         const std::filesystem::path& workingRoot,
                                         const std::vector<std::byte>& sceneBlob,
-                                        const detail::CreateProjectTemplateFaultInjector& injector)
+                                        const detail::CreationFaultInjector& injector)
     -> Result<void> {
-    auto phase = RunPhase(injector, detail::CreateProjectTemplatePhase::DirectoryTree);
+    auto phase = RunPhase(injector, detail::CreationPhase::DirectoryTree);
     if (phase.IsErr()) {
         return phase;
     }
@@ -332,7 +332,7 @@ namespace {
                                  ErrorSubsystem::Editor);
     }
 
-    phase = RunPhase(injector, detail::CreateProjectTemplatePhase::SceneWrite);
+    phase = RunPhase(injector, detail::CreationPhase::SceneWrite);
     if (phase.IsErr()) {
         return phase;
     }
@@ -344,7 +344,7 @@ namespace {
                                     "CreateProjectFromTemplate: scene write");
     }
 
-    phase = RunPhase(injector, detail::CreateProjectTemplatePhase::EngineConfigWrite);
+    phase = RunPhase(injector, detail::CreationPhase::EngineConfigWrite);
     if (phase.IsErr()) {
         return phase;
     }
@@ -356,7 +356,7 @@ namespace {
                                     "CreateProjectFromTemplate: engine.toml write");
     }
 
-    phase = RunPhase(injector, detail::CreateProjectTemplatePhase::ManifestWrite);
+    phase = RunPhase(injector, detail::CreationPhase::ManifestWrite);
     if (phase.IsErr()) {
         return phase;
     }
@@ -367,7 +367,7 @@ namespace {
                                     "CreateProjectFromTemplate: manifest write");
     }
 
-    phase = RunPhase(injector, detail::CreateProjectTemplatePhase::Verify);
+    phase = RunPhase(injector, detail::CreationPhase::Verify);
     if (phase.IsErr()) {
         return phase;
     }
@@ -375,9 +375,9 @@ namespace {
 }
 
 [[nodiscard]] auto CleanupOwnedStaging(const std::filesystem::path& staging,
-                                       const detail::CreateProjectTemplateFaultInjector& injector)
+                                       const detail::CreationFaultInjector& injector)
     -> Result<void> {
-    auto phase = RunPhase(injector, detail::CreateProjectTemplatePhase::Cleanup);
+    auto phase = RunPhase(injector, detail::CreationPhase::Cleanup);
     if (phase.IsErr()) {
         return phase;
     }
@@ -393,9 +393,9 @@ namespace {
 }
 
 [[nodiscard]] auto CleanupLegacyEntries(const config::Project& project,
-                                        const detail::CreateProjectTemplateFaultInjector& injector)
+                                        const detail::CreationFaultInjector& injector)
     -> Result<void> {
-    auto phase = RunPhase(injector, detail::CreateProjectTemplatePhase::Cleanup);
+    auto phase = RunPhase(injector, detail::CreationPhase::Cleanup);
     if (phase.IsErr()) {
         return phase;
     }
@@ -434,7 +434,7 @@ namespace {
 
 [[nodiscard]] auto
 CreateUsingOwnedStaging(ProjectTemplatePreflight preflight,
-                        const detail::CreateProjectTemplateFaultInjector& injector)
+                        const detail::CreationFaultInjector& injector)
     -> Result<config::Project> {
     const auto staging =
         preflight.canonicalParent / (std::string(detail::kProjectTemplateStagingPrefix) +
@@ -458,7 +458,7 @@ CreateUsingOwnedStaging(ProjectTemplatePreflight preflight,
                                "CreateProjectFromTemplate: staging cleanup"));
     }
 
-    auto commitPhase = RunPhase(injector, detail::CreateProjectTemplatePhase::CommitRename);
+    auto commitPhase = RunPhase(injector, detail::CreationPhase::CommitRename);
     if (commitPhase.IsErr()) {
         auto primary = std::move(commitPhase).TakeError();
         return Result<config::Project>::Err(
@@ -480,7 +480,7 @@ CreateUsingOwnedStaging(ProjectTemplatePreflight preflight,
 
 [[nodiscard]] auto
 CreateInExistingEmptyLegacyDirectory(ProjectTemplatePreflight preflight,
-                                     const detail::CreateProjectTemplateFaultInjector& injector)
+                                     const detail::CreationFaultInjector& injector)
     -> Result<config::Project> {
     const auto rootText = preflight.project.projectRoot.string();
     DUCT_LOG_WARN(kLogCategory,
@@ -502,8 +502,8 @@ CreateInExistingEmptyLegacyDirectory(ProjectTemplatePreflight preflight,
 
 namespace detail {
 
-auto CreateProjectFromTemplateWithFaultInjection(
-    const CreateProjectTemplateDesc& desc, const CreateProjectTemplateFaultInjector& faultInjector)
+auto CreateFromTemplateWithFaultInjection(
+    const ProjectCreateDesc& desc, const CreationFaultInjector& faultInjector)
     -> Result<config::Project> {
     auto preflight = PreflightProjectTemplate(desc);
     if (preflight.IsErr()) {
@@ -518,8 +518,8 @@ auto CreateProjectFromTemplateWithFaultInjection(
 
 } // namespace detail
 
-auto CreateProjectFromTemplate(const CreateProjectTemplateDesc& desc) -> Result<config::Project> {
-    return detail::CreateProjectFromTemplateWithFaultInjection(desc, {});
+auto CreateProjectFromTemplate(const ProjectCreateDesc& desc) -> Result<config::Project> {
+    return detail::CreateFromTemplateWithFaultInjection(desc, {});
 }
 
 } // namespace duct::editor_project

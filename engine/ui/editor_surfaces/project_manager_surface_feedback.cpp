@@ -150,7 +150,7 @@ namespace duct::editor::detail {
             auto detailScope = std::move(detailScopeResult).Unwrap();
             if (detailScope.IsVisible()) {
                 detailResult =
-                    dgui::TextWrapped(*context.dgui, feedback.detail, ui_theme::UiFontRole::Ui);
+                    dgui::TextWrapped(*context.dgui, feedback.detail, ui_theme::FontRole::Ui);
             }
             CloseDguiScope(detailScope, detailResult);
             CloseDguiScope(detailStyle, detailResult);

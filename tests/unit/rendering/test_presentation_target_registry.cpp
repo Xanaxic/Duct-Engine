@@ -11,41 +11,41 @@ namespace {
 
 using duct::ErrorCode;
 using duct::platform::WindowId;
-using duct::rhi::detail::BackendPresentationTargetHandle;
-using duct::rhi::detail::BackendPresentationTargetPacingRole;
-using duct::rhi::detail::BackendPresentationTargetRegistry;
-using duct::rhi::detail::BackendPresentationTargetRegistryState;
-using duct::rhi::detail::BackendPresentationTargetRegistryTestAccess;
-using duct::rhi::detail::BackendPresentationTargetRetirementKey;
+using duct::rhi::detail::PresentationTargetRegistryHandle;
+using duct::rhi::detail::PresentationTargetPacingRole;
+using duct::rhi::detail::PresentationTargetRegistry;
+using duct::rhi::detail::PresentationTargetRegistryState;
+using duct::rhi::detail::PresentationTargetRegistryTestAccess;
+using duct::rhi::detail::PresentationTargetRetirementKey;
 
 constexpr auto MakeWindowId(std::uint32_t index) noexcept -> WindowId {
     return WindowId{.index = index, .generation = 1};
 }
 
-auto CommitPrimary(BackendPresentationTargetRegistry& registry, WindowId windowId)
-    -> BackendPresentationTargetHandle {
+auto CommitPrimary(PresentationTargetRegistry& registry, WindowId windowId)
+    -> PresentationTargetRegistryHandle {
     auto reserved = registry.ReserveCreation(
-        windowId, BackendPresentationTargetPacingRole::PrimaryFramePacer, "primary");
+        windowId, PresentationTargetPacingRole::PrimaryFramePacer, "primary");
     EXPECT_TRUE(reserved.IsOk()) << reserved.GetError().Message();
-    const BackendPresentationTargetHandle handle = reserved.Unwrap();
+    const PresentationTargetRegistryHandle handle = reserved.Unwrap();
     auto committed = registry.CommitCreation(handle);
     EXPECT_TRUE(committed.IsOk()) << committed.GetError().Message();
     return handle;
 }
 
-auto CommitFollower(BackendPresentationTargetRegistry& registry, WindowId windowId,
-                    std::string debugName = "follower") -> BackendPresentationTargetHandle {
+auto CommitFollower(PresentationTargetRegistry& registry, WindowId windowId,
+                    std::string debugName = "follower") -> PresentationTargetRegistryHandle {
     auto reserved = registry.ReserveCreation(
-        windowId, BackendPresentationTargetPacingRole::Follower, std::move(debugName));
+        windowId, PresentationTargetPacingRole::Follower, std::move(debugName));
     EXPECT_TRUE(reserved.IsOk()) << reserved.GetError().Message();
-    const BackendPresentationTargetHandle handle = reserved.Unwrap();
+    const PresentationTargetRegistryHandle handle = reserved.Unwrap();
     auto committed = registry.CommitCreation(handle);
     EXPECT_TRUE(committed.IsOk()) << committed.GetError().Message();
     return handle;
 }
 
-auto RetireAndComplete(BackendPresentationTargetRegistry& registry,
-                       BackendPresentationTargetHandle handle) -> void {
+auto RetireAndComplete(PresentationTargetRegistry& registry,
+                       PresentationTargetRegistryHandle handle) -> void {
     auto retirement = registry.BeginRetirement(handle);
     ASSERT_TRUE(retirement.IsOk()) << retirement.GetError().Message();
     auto completed = registry.CompleteRetirement(retirement.Unwrap());
@@ -53,54 +53,54 @@ auto RetireAndComplete(BackendPresentationTargetRegistry& registry,
 }
 
 TEST(PresentationTargetRegistry, RejectsInvalidWindowAndFollowerBeforePrimary) {
-    BackendPresentationTargetRegistry registry;
+    PresentationTargetRegistry registry;
 
     auto invalid = registry.ReserveCreation(
-        WindowId{}, BackendPresentationTargetPacingRole::PrimaryFramePacer, "invalid");
+        WindowId{}, PresentationTargetPacingRole::PrimaryFramePacer, "invalid");
     ASSERT_TRUE(invalid.IsErr());
     EXPECT_EQ(invalid.GetError().Code(), ErrorCode::InvalidData);
 
     auto follower = registry.ReserveCreation(
-        MakeWindowId(2), BackendPresentationTargetPacingRole::Follower, "orphan");
+        MakeWindowId(2), PresentationTargetPacingRole::Follower, "orphan");
     ASSERT_TRUE(follower.IsErr());
     EXPECT_EQ(follower.GetError().Code(), ErrorCode::InvalidState);
     EXPECT_NE(follower.GetError().Message().find("live primary"), std::string_view::npos);
 
     auto unknownRole = registry.ReserveCreation(
-        MakeWindowId(3), static_cast<BackendPresentationTargetPacingRole>(0xFF), "unknown-role");
+        MakeWindowId(3), static_cast<PresentationTargetPacingRole>(0xFF), "unknown-role");
     ASSERT_TRUE(unknownRole.IsErr());
     EXPECT_EQ(unknownRole.GetError().Code(), ErrorCode::InvalidData);
     EXPECT_EQ(registry.TargetCount(), 0U);
 }
 
 TEST(PresentationTargetRegistry, TwoPhaseCommitEnforcesWindowAndPrimaryUniqueness) {
-    BackendPresentationTargetRegistry registry;
+    PresentationTargetRegistry registry;
     const WindowId primaryWindow = MakeWindowId(1);
 
     auto reserved = registry.ReserveCreation(
-        primaryWindow, BackendPresentationTargetPacingRole::PrimaryFramePacer, "primary");
+        primaryWindow, PresentationTargetPacingRole::PrimaryFramePacer, "primary");
     ASSERT_TRUE(reserved.IsOk()) << reserved.GetError().Message();
-    const BackendPresentationTargetHandle primary = reserved.Unwrap();
+    const PresentationTargetRegistryHandle primary = reserved.Unwrap();
 
     auto creating = registry.Resolve(primary, "inspect creating target");
     ASSERT_TRUE(creating.IsOk()) << creating.GetError().Message();
-    EXPECT_EQ(creating.Unwrap().get().state, BackendPresentationTargetRegistryState::Creating);
+    EXPECT_EQ(creating.Unwrap().get().state, PresentationTargetRegistryState::Creating);
     EXPECT_EQ(creating.Unwrap().get().windowId, primaryWindow);
     EXPECT_EQ(creating.Unwrap().get().debugName, "primary");
     EXPECT_FALSE(registry.HasLivePrimary());
 
     auto prematureFollower = registry.ReserveCreation(
-        MakeWindowId(2), BackendPresentationTargetPacingRole::Follower, "follower");
+        MakeWindowId(2), PresentationTargetPacingRole::Follower, "follower");
     ASSERT_TRUE(prematureFollower.IsErr());
     EXPECT_EQ(prematureFollower.GetError().Code(), ErrorCode::InvalidState);
 
     auto duplicateWindow = registry.ReserveCreation(
-        primaryWindow, BackendPresentationTargetPacingRole::Follower, "duplicate-window");
+        primaryWindow, PresentationTargetPacingRole::Follower, "duplicate-window");
     ASSERT_TRUE(duplicateWindow.IsErr());
     EXPECT_EQ(duplicateWindow.GetError().Code(), ErrorCode::AlreadyExists);
 
     auto competingPrimary = registry.ReserveCreation(
-        MakeWindowId(3), BackendPresentationTargetPacingRole::PrimaryFramePacer,
+        MakeWindowId(3), PresentationTargetPacingRole::PrimaryFramePacer,
         "competing-primary");
     ASSERT_TRUE(competingPrimary.IsErr());
     EXPECT_EQ(competingPrimary.GetError().Code(), ErrorCode::AlreadyExists);
@@ -112,13 +112,13 @@ TEST(PresentationTargetRegistry, TwoPhaseCommitEnforcesWindowAndPrimaryUniquenes
 }
 
 TEST(PresentationTargetRegistry, CreationRollbackInvalidatesHandleAndPermitsPrimaryRetry) {
-    BackendPresentationTargetRegistry registry;
+    PresentationTargetRegistry registry;
     const WindowId windowId = MakeWindowId(1);
 
     auto firstResult = registry.ReserveCreation(
-        windowId, BackendPresentationTargetPacingRole::PrimaryFramePacer, "first-attempt");
+        windowId, PresentationTargetPacingRole::PrimaryFramePacer, "first-attempt");
     ASSERT_TRUE(firstResult.IsOk()) << firstResult.GetError().Message();
-    const BackendPresentationTargetHandle first = firstResult.Unwrap();
+    const PresentationTargetRegistryHandle first = firstResult.Unwrap();
 
     auto rollback = registry.RollbackCreation(first);
     ASSERT_TRUE(rollback.IsOk()) << rollback.GetError().Message();
@@ -129,9 +129,9 @@ TEST(PresentationTargetRegistry, CreationRollbackInvalidatesHandleAndPermitsPrim
     EXPECT_EQ(stale.GetError().Code(), ErrorCode::InvalidData);
 
     auto retryResult = registry.ReserveCreation(
-        windowId, BackendPresentationTargetPacingRole::PrimaryFramePacer, "retry");
+        windowId, PresentationTargetPacingRole::PrimaryFramePacer, "retry");
     ASSERT_TRUE(retryResult.IsOk()) << retryResult.GetError().Message();
-    const BackendPresentationTargetHandle retry = retryResult.Unwrap();
+    const PresentationTargetRegistryHandle retry = retryResult.Unwrap();
     EXPECT_EQ(retry.index, first.index);
     EXPECT_NE(retry.generation, first.generation);
 
@@ -140,15 +140,15 @@ TEST(PresentationTargetRegistry, CreationRollbackInvalidatesHandleAndPermitsPrim
 }
 
 TEST(PresentationTargetRegistry, FollowerIdentityRemainsQuarantinedUntilRetirementCompletes) {
-    BackendPresentationTargetRegistry registry;
-    const BackendPresentationTargetHandle primary = CommitPrimary(registry, MakeWindowId(1));
+    PresentationTargetRegistry registry;
+    const PresentationTargetRegistryHandle primary = CommitPrimary(registry, MakeWindowId(1));
     const WindowId followerWindow = MakeWindowId(2);
-    const BackendPresentationTargetHandle follower =
+    const PresentationTargetRegistryHandle follower =
         CommitFollower(registry, followerWindow, "tool-window");
 
     auto retirement = registry.BeginRetirement(follower);
     ASSERT_TRUE(retirement.IsOk()) << retirement.GetError().Message();
-    const BackendPresentationTargetRetirementKey key = retirement.Unwrap();
+    const PresentationTargetRetirementKey key = retirement.Unwrap();
 
     auto noLongerLive = registry.ResolveLive(follower, "new presentation batch");
     ASSERT_TRUE(noLongerLive.IsErr());
@@ -156,7 +156,7 @@ TEST(PresentationTargetRegistry, FollowerIdentityRemainsQuarantinedUntilRetireme
     EXPECT_NE(noLongerLive.GetError().Message().find("Retiring"), std::string_view::npos);
 
     auto duplicateWhileRetiring = registry.ReserveCreation(
-        followerWindow, BackendPresentationTargetPacingRole::Follower, "replacement-too-early");
+        followerWindow, PresentationTargetPacingRole::Follower, "replacement-too-early");
     ASSERT_TRUE(duplicateWhileRetiring.IsErr());
     EXPECT_EQ(duplicateWhileRetiring.GetError().Code(), ErrorCode::AlreadyExists);
 
@@ -166,9 +166,9 @@ TEST(PresentationTargetRegistry, FollowerIdentityRemainsQuarantinedUntilRetireme
 
     ASSERT_TRUE(registry.CompleteRetirement(key).IsOk());
     auto replacementResult = registry.ReserveCreation(
-        followerWindow, BackendPresentationTargetPacingRole::Follower, "replacement");
+        followerWindow, PresentationTargetPacingRole::Follower, "replacement");
     ASSERT_TRUE(replacementResult.IsOk()) << replacementResult.GetError().Message();
-    const BackendPresentationTargetHandle replacement = replacementResult.Unwrap();
+    const PresentationTargetRegistryHandle replacement = replacementResult.Unwrap();
     EXPECT_EQ(replacement.index, follower.index);
     EXPECT_NE(replacement.generation, follower.generation);
     ASSERT_TRUE(registry.CommitCreation(replacement).IsOk());
@@ -178,10 +178,10 @@ TEST(PresentationTargetRegistry, FollowerIdentityRemainsQuarantinedUntilRetireme
 }
 
 TEST(PresentationTargetRegistry, PrimaryRetiresOnlyAfterEveryFollowerFullyRetires) {
-    BackendPresentationTargetRegistry registry;
-    const BackendPresentationTargetHandle primary = CommitPrimary(registry, MakeWindowId(1));
-    const BackendPresentationTargetHandle first = CommitFollower(registry, MakeWindowId(2));
-    const BackendPresentationTargetHandle second = CommitFollower(registry, MakeWindowId(3));
+    PresentationTargetRegistry registry;
+    const PresentationTargetRegistryHandle primary = CommitPrimary(registry, MakeWindowId(1));
+    const PresentationTargetRegistryHandle first = CommitFollower(registry, MakeWindowId(2));
+    const PresentationTargetRegistryHandle second = CommitFollower(registry, MakeWindowId(3));
 
     auto firstRetirement = registry.BeginRetirement(first);
     ASSERT_TRUE(firstRetirement.IsOk()) << firstRetirement.GetError().Message();
@@ -200,32 +200,32 @@ TEST(PresentationTargetRegistry, PrimaryRetiresOnlyAfterEveryFollowerFullyRetire
 }
 
 TEST(PresentationTargetRegistry, CommittedPrimaryCannotBeReplacedDuringDeviceLifetime) {
-    BackendPresentationTargetRegistry registry;
-    const BackendPresentationTargetHandle primary = CommitPrimary(registry, MakeWindowId(1));
+    PresentationTargetRegistry registry;
+    const PresentationTargetRegistryHandle primary = CommitPrimary(registry, MakeWindowId(1));
     RetireAndComplete(registry, primary);
 
     auto replacementPrimary = registry.ReserveCreation(
-        MakeWindowId(2), BackendPresentationTargetPacingRole::PrimaryFramePacer,
+        MakeWindowId(2), PresentationTargetPacingRole::PrimaryFramePacer,
         "replacement-primary");
     ASSERT_TRUE(replacementPrimary.IsErr());
     EXPECT_EQ(replacementPrimary.GetError().Code(), ErrorCode::AlreadyExists);
 
     auto orphanFollower = registry.ReserveCreation(
-        MakeWindowId(3), BackendPresentationTargetPacingRole::Follower, "orphan-follower");
+        MakeWindowId(3), PresentationTargetPacingRole::Follower, "orphan-follower");
     ASSERT_TRUE(orphanFollower.IsErr());
     EXPECT_EQ(orphanFollower.GetError().Code(), ErrorCode::InvalidState);
     EXPECT_TRUE(registry.ValidateEmpty("post-primary shutdown").IsOk());
 }
 
 TEST(PresentationTargetRegistry, RetirementKeysRejectMismatchAndStaleReuse) {
-    BackendPresentationTargetRegistry registry;
-    const BackendPresentationTargetHandle primary = CommitPrimary(registry, MakeWindowId(1));
-    const BackendPresentationTargetHandle follower = CommitFollower(registry, MakeWindowId(2));
+    PresentationTargetRegistry registry;
+    const PresentationTargetRegistryHandle primary = CommitPrimary(registry, MakeWindowId(1));
+    const PresentationTargetRegistryHandle follower = CommitFollower(registry, MakeWindowId(2));
 
     auto retirement = registry.BeginRetirement(follower);
     ASSERT_TRUE(retirement.IsOk()) << retirement.GetError().Message();
-    const BackendPresentationTargetRetirementKey key = retirement.Unwrap();
-    const BackendPresentationTargetRetirementKey wrongSerial{
+    const PresentationTargetRetirementKey key = retirement.Unwrap();
+    const PresentationTargetRetirementKey wrongSerial{
         .serial = key.serial + 1,
         .index = key.index,
         .generation = key.generation,
@@ -245,21 +245,21 @@ TEST(PresentationTargetRegistry, RetirementKeysRejectMismatchAndStaleReuse) {
 }
 
 TEST(PresentationTargetRegistry, GenerationExhaustionPermanentlyRetiresSlot) {
-    BackendPresentationTargetRegistry registry;
-    const BackendPresentationTargetHandle primary = CommitPrimary(registry, MakeWindowId(1));
+    PresentationTargetRegistry registry;
+    const PresentationTargetRegistryHandle primary = CommitPrimary(registry, MakeWindowId(1));
     const WindowId followerWindow = MakeWindowId(2);
 
     auto reserved = registry.ReserveCreation(
-        followerWindow, BackendPresentationTargetPacingRole::Follower, "max-generation");
+        followerWindow, PresentationTargetPacingRole::Follower, "max-generation");
     ASSERT_TRUE(reserved.IsOk()) << reserved.GetError().Message();
-    auto maxGeneration = BackendPresentationTargetRegistryTestAccess::SetGeneration(
+    auto maxGeneration = PresentationTargetRegistryTestAccess::SetGeneration(
         registry, reserved.Unwrap(), std::numeric_limits<std::uint32_t>::max());
     ASSERT_TRUE(maxGeneration.IsOk()) << maxGeneration.GetError().Message();
-    const BackendPresentationTargetHandle exhausted = maxGeneration.Unwrap();
+    const PresentationTargetRegistryHandle exhausted = maxGeneration.Unwrap();
 
     ASSERT_TRUE(registry.RollbackCreation(exhausted).IsOk());
     auto replacement = registry.ReserveCreation(
-        followerWindow, BackendPresentationTargetPacingRole::Follower, "new-slot");
+        followerWindow, PresentationTargetPacingRole::Follower, "new-slot");
     ASSERT_TRUE(replacement.IsOk()) << replacement.GetError().Message();
     EXPECT_NE(replacement.Unwrap().index, exhausted.index);
     EXPECT_NE(replacement.Unwrap().generation, 0U);
@@ -270,10 +270,10 @@ TEST(PresentationTargetRegistry, GenerationExhaustionPermanentlyRetiresSlot) {
 }
 
 TEST(PresentationTargetRegistry, EmptyValidationReportsOutstandingLifecycleState) {
-    BackendPresentationTargetRegistry registry;
+    PresentationTargetRegistry registry;
     EXPECT_TRUE(registry.ValidateEmpty("initial").IsOk());
 
-    const BackendPresentationTargetHandle primary = CommitPrimary(registry, MakeWindowId(1));
+    const PresentationTargetRegistryHandle primary = CommitPrimary(registry, MakeWindowId(1));
     auto live = registry.ValidateEmpty("device teardown");
     ASSERT_TRUE(live.IsErr());
     EXPECT_EQ(live.GetError().Code(), ErrorCode::InvalidState);
@@ -288,8 +288,8 @@ TEST(PresentationTargetRegistry, EmptyValidationReportsOutstandingLifecycleState
     EXPECT_TRUE(registry.ValidateEmpty("device teardown").IsOk());
 }
 
-static_assert(std::is_trivially_copyable_v<BackendPresentationTargetHandle>);
-static_assert(std::is_standard_layout_v<BackendPresentationTargetHandle>);
-static_assert(std::is_trivially_copyable_v<BackendPresentationTargetRetirementKey>);
+static_assert(std::is_trivially_copyable_v<PresentationTargetRegistryHandle>);
+static_assert(std::is_standard_layout_v<PresentationTargetRegistryHandle>);
+static_assert(std::is_trivially_copyable_v<PresentationTargetRetirementKey>);
 
 } // namespace

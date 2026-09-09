@@ -18,8 +18,8 @@ using duct::math::float3;
 using duct::math::Quat;
 using duct::networking::NetworkEntityId;
 using duct::networking::NetworkTick;
-using duct::replication::ReplicationComponentSet;
-using duct::replication::ReplicationIdMap;
+using duct::replication::ComponentSet;
+using duct::replication::IdMap;
 using duct::replication::SnapshotComponentPayload;
 using duct::replication::SnapshotEntityPayload;
 using duct::replication::SnapshotPayload;
@@ -34,15 +34,15 @@ namespace {
 struct ReplicationFixture {
     TypeRegistry typeRegistry;
     ReflectionRegistry reflection{typeRegistry};
-    ReplicationComponentSet componentSet;
-    duct::replication::ReplicationSchema schema;
+    ComponentSet componentSet;
+    duct::replication::Schema schema;
 
     ReplicationFixture() {
         auto regResult = Transform::RegisterReflection(reflection);
         EXPECT_TRUE(regResult.IsOk());
-        auto setResult = componentSet.RegisterReplicatedComponent<Transform>();
+        auto setResult = componentSet.RegisterComponent<Transform>();
         EXPECT_TRUE(setResult.IsOk());
-        auto schemaResult = duct::replication::BuildReplicationSchema(typeRegistry, componentSet);
+        auto schemaResult = duct::replication::BuildSchema(typeRegistry, componentSet);
         EXPECT_TRUE(schemaResult.IsOk()) << schemaResult.GetError().Message();
         schema = schemaResult.Unwrap();
     }
@@ -70,7 +70,7 @@ TEST(ReplicationCaptureApply, CapturesAndAppliesTransformWithoutReplicatingScale
     auto& clientTransform = clientWorld.GetComponent<Transform>(clientEntity.Unwrap()).Unwrap().get();
     clientTransform.scale = float3{2.0F, 3.0F, 4.0F};
 
-    ReplicationIdMap hostIds;
+    IdMap hostIds;
     ASSERT_TRUE(hostIds.Insert(NetworkEntityId{1}, hostEntity.Unwrap()).IsOk());
     auto snapshot = duct::replication::CaptureSnapshot(hostWorld, fixture.schema,
                                                        fixture.componentSet, hostIds,
@@ -82,7 +82,7 @@ TEST(ReplicationCaptureApply, CapturesAndAppliesTransformWithoutReplicatingScale
     auto bytes = duct::replication::EncodeSnapshot(snapshot.Unwrap());
     ASSERT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
 
-    ReplicationIdMap clientIds;
+    IdMap clientIds;
     ASSERT_TRUE(clientIds.Insert(NetworkEntityId{1}, clientEntity.Unwrap()).IsOk());
     ASSERT_TRUE(duct::replication::ApplySnapshot(bytes.Unwrap(), clientWorld, fixture.schema,
                                                  fixture.componentSet, clientIds).IsOk());
@@ -107,7 +107,7 @@ TEST(ReplicationCaptureApply, CapturesAndAppliesTransformWithoutReplicatingScale
 TEST(ReplicationCaptureApply, MissingAnnounceMappingFailsEntityNotFound) {
     ReplicationFixture fixture;
     World clientWorld;
-    ReplicationIdMap emptyIds;
+    IdMap emptyIds;
     duct::replication::SnapshotPayload snapshot;
     snapshot.tick = NetworkTick{1};
     snapshot.entities.push_back({.networkId = NetworkEntityId{99}, .components = {}});
@@ -134,7 +134,7 @@ TEST(ReplicationCaptureApply, MalformedPayloadDoesNotPartiallyMutateComponent) {
     transform.position = float3{1.0F, 2.0F, 3.0F};
     transform.rotation = Quat::Identity();
 
-    ReplicationIdMap clientIds;
+    IdMap clientIds;
     ASSERT_TRUE(clientIds.Insert(NetworkEntityId{7}, entity.Unwrap()).IsOk());
 
     SnapshotPayload snapshot;

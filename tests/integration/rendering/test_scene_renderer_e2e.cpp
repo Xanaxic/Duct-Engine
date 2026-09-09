@@ -251,7 +251,7 @@ void TestUploadFromLoadedMesh(duct::gpu_runtime::GpuRuntime& gpuRuntime) {
 
 // ── Test C2: SceneRendererFromLoadedMesh ───────────────────────────
 
-void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
+void TestSceneRendererFromLoadedMesh(duct::rhi::Device& device,
                                      duct::gpu_runtime::GpuRuntime& gpuRuntime) {
     std::printf("[TEST] C2: SceneRendererFromLoadedMesh\n");
 
@@ -379,7 +379,7 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
 
 // ── Test C3: RenderItemMaterialSlot ────────────────────────────────
 
-void TestRenderItemMaterialSlot(duct::rhi::RHIDevice& device,
+void TestRenderItemMaterialSlot(duct::rhi::Device& device,
                                 duct::gpu_runtime::GpuRuntime& gpuRuntime) {
     std::printf("[TEST] C3: RenderItemMaterialSlot\n");
 

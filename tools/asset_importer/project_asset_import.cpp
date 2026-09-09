@@ -56,7 +56,7 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
         return Result<ProjectAssetImportOutcome>::Err(ErrorCode::InvalidPath,
                                                       "Asset output must belong to the project",
                                                       ErrorSubsystem::Tooling);
-    DUCT_TRY_ASSIGN(auto writer, ProjectAssetWriteSession::Begin(root));
+    DUCT_TRY_ASSIGN(auto writer, WriteSession::Begin(root));
     DUCT_TRY_ASSIGN(auto package,
                     CaptureSourcePackage(input, writer->StagingRoot() / "inputs", cancelled));
     DUCT_TRY_ASSIGN(auto imported, ImportMesh(package.stagedInput));
@@ -126,8 +126,8 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
             ErrorSubsystem::Tooling);
     DUCT_TRY_ASSIGN(
         auto databaseBefore,
-        writer->CaptureBeforeHash(AssetDatabasePathForProject(root).lexically_relative(root)));
-    DUCT_TRY_ASSIGN(auto database, LoadOrCreateProjectAssetDatabase(root));
+        writer->CaptureBeforeHash(PathForProject(root).lexically_relative(root)));
+    DUCT_TRY_ASSIGN(auto database, LoadOrCreateDatabase(root));
     DUCT_TRY_ASSIGN(
         auto meshId,
         database.PrepareAsset(
@@ -169,8 +169,8 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
         importRecord.inputFingerprints.emplace(std::move(destinationName), fingerprint);
     }
     DUCT_TRY(database.RecordSourceImport(identityPath, std::move(importRecord)));
-    DUCT_TRY_ASSIGN(auto databaseBytes, WriteAssetDatabaseToJson(database));
-    std::vector<ProjectAssetFileUpdate> updates;
+    DUCT_TRY_ASSIGN(auto databaseBytes, WriteDatabaseToJson(database));
+    std::vector<FileUpdate> updates;
     const auto appendArtifact = [&](const std::filesystem::path& target,
                                     std::vector<std::byte> bytes) -> Result<void> {
         std::error_code inspectError;
@@ -223,7 +223,7 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
                            identityBefore});
     }
     if (databaseBefore != core::FormatSha256Hex(core::Sha256(databaseBytes)))
-        updates.push_back({AssetDatabasePathForProject(root).lexically_relative(root),
+        updates.push_back({PathForProject(root).lexically_relative(root),
                            std::move(databaseBytes),
                            {},
                            databaseBefore});
@@ -241,7 +241,7 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
                 ErrorCode::InvalidState, "Source identity changed before publication",
                 ErrorSubsystem::Tooling);
     }
-    ProjectAssetCommitOutcome committed;
+    CommitOutcome committed;
     if (!updates.empty()) {
         DUCT_TRY_ASSIGN(committed, writer->Commit(updates, cancelled));
     }

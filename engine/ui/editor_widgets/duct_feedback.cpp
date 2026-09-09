@@ -33,12 +33,12 @@ auto FeedbackBanner(const dgui::Context& context, dgui::Canvas& canvas,
                                  "FeedbackBanner canvas belongs to another frame",
                                  duct::ErrorSubsystem::Editor);
     }
-    DUCT_TRY_ASSIGN(auto background, context.ResolveColor(ui_theme::UiColorRole::SurfacePopup));
-    DUCT_TRY_ASSIGN(auto error, context.ResolveColor(ui_theme::UiColorRole::Error));
-    DUCT_TRY_ASSIGN(auto primary, context.ResolveColor(ui_theme::UiColorRole::TextPrimary));
-    DUCT_TRY_ASSIGN(auto secondary, context.ResolveColor(ui_theme::UiColorRole::TextSecondary));
-    DUCT_TRY_ASSIGN(auto heading, context.ResolveFont(ui_theme::UiFontRole::Heading));
-    DUCT_TRY_ASSIGN(auto body, context.ResolveFont(ui_theme::UiFontRole::Ui));
+    DUCT_TRY_ASSIGN(auto background, context.ResolveColor(ui_theme::ColorRole::SurfacePopup));
+    DUCT_TRY_ASSIGN(auto error, context.ResolveColor(ui_theme::ColorRole::Error));
+    DUCT_TRY_ASSIGN(auto primary, context.ResolveColor(ui_theme::ColorRole::TextPrimary));
+    DUCT_TRY_ASSIGN(auto secondary, context.ResolveColor(ui_theme::ColorRole::TextSecondary));
+    DUCT_TRY_ASSIGN(auto heading, context.ResolveFont(ui_theme::FontRole::Heading));
+    DUCT_TRY_ASSIGN(auto body, context.ResolveFont(ui_theme::FontRole::Ui));
     DUCT_TRY_ASSIGN(auto scope, dgui::IdScope::Begin(context, desc.id));
 
     constexpr float kRadius = 6.0F;

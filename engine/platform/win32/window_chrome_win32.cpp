@@ -193,7 +193,7 @@ auto ResolveCaptionButtonCommand(WPARAM hitTest) noexcept -> Win32CaptionButtonC
     case HTMINBUTTON:
         return Win32CaptionButtonCommand::Minimize;
     case HTMAXBUTTON:
-        return Win32CaptionButtonCommand::MaximizeOrRestore;
+        return Win32CaptionButtonCommand::ToggleMaximize;
     case HTCLOSE:
         return Win32CaptionButtonCommand::Close;
     default:

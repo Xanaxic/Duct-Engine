@@ -47,7 +47,7 @@ struct D3D12ActivePresentationTargetView {
 };
 
 // Backend-private owner for all DXGI target identity, native payload, active-batch presentation
-// state, and GPU + WSI retirement. D3D12Device remains the public RHIDevice facade and owns frame
+// state, and GPU + WSI retirement. D3D12Device remains the public Device facade and owns frame
 // execution, command submission, queue signaling, and submitted resource tracking.
 class D3D12PresentationOwner final {
     struct Initialization;
@@ -128,7 +128,7 @@ class D3D12PresentationOwner final {
     bool enableDebugLabels_ = true;
 
     std::vector<Record> targets_;
-    ::duct::rhi::detail::BackendPresentationTargetRegistry targetRegistry_;
+    ::duct::rhi::detail::PresentationTargetRegistry targetRegistry_;
     ::duct::rhi::detail::PresentationRetirementTracker retirementTracker_;
     std::vector<RetirementRecord> retirementRecords_;
     PresentationTargetHandle primaryTarget_{};

@@ -43,42 +43,42 @@ struct ForwardFrameGraphContext {
     std::span<const rhi::FailedPresentationTargetAcquire> failedPresentationTargets{};
 };
 
-struct ForwardRenderPipelineCreateDesc {
-    ForwardPipelineDeviceServices device;
+struct ForwardPipelineCreateDesc {
+    DeviceServices device;
     const shader::ShaderLibrary& shaderLibrary;
     ForwardPipelineCreateOptions options;
     const scene_renderer::RenderSceneSource* sceneSource = nullptr;
 };
 
-class ForwardRenderPipelineAssemblyServices final : public render::RenderPipelineAssemblyServices {
+class ForwardPipelineAssemblyServices final : public render::PipelineAssemblyServices {
   public:
-    explicit ForwardRenderPipelineAssemblyServices(ForwardRenderPipelineCreateDesc desc) noexcept;
+    explicit ForwardPipelineAssemblyServices(ForwardPipelineCreateDesc desc) noexcept;
 
-    [[nodiscard]] auto PipelineId() const noexcept -> render::RenderPipelineId override;
-    [[nodiscard]] auto Desc() const noexcept -> const ForwardRenderPipelineCreateDesc&;
+    [[nodiscard]] auto PipelineId() const noexcept -> render::PipelineId override;
+    [[nodiscard]] auto Desc() const noexcept -> const ForwardPipelineCreateDesc&;
 
   private:
-    ForwardRenderPipelineCreateDesc desc_;
+    ForwardPipelineCreateDesc desc_;
 };
 
-class ForwardRenderPipelineInstance final : public render::RenderPipelineInstance,
+class ForwardPipelineInstance final : public render::PipelineInstance,
                                             public ForwardRuntimeControls {
   public:
-    static auto Create(ForwardRenderPipelineCreateDesc desc)
-        -> Result<std::unique_ptr<ForwardRenderPipelineInstance>>;
+    static auto Create(ForwardPipelineCreateDesc desc)
+        -> Result<std::unique_ptr<ForwardPipelineInstance>>;
 
-    ~ForwardRenderPipelineInstance() override;
+    ~ForwardPipelineInstance() override;
 
-    ForwardRenderPipelineInstance(const ForwardRenderPipelineInstance&) = delete;
-    auto operator=(const ForwardRenderPipelineInstance&) -> ForwardRenderPipelineInstance& = delete;
+    ForwardPipelineInstance(const ForwardPipelineInstance&) = delete;
+    auto operator=(const ForwardPipelineInstance&) -> ForwardPipelineInstance& = delete;
 
-    [[nodiscard]] auto BeginFrame(const render::RenderFrameBeginContext& context)
+    [[nodiscard]] auto BeginFrame(const render::FrameBeginContext& context)
         -> Result<void> override;
-    [[nodiscard]] auto Extract(const render::RenderExtractContext& context)
+    [[nodiscard]] auto Extract(const render::ExtractContext& context)
         -> Result<void> override;
-    [[nodiscard]] auto BuildGraph(const render::RenderGraphBuildContext& context)
+    [[nodiscard]] auto BuildGraph(const render::GraphBuildContext& context)
         -> Result<void> override;
-    [[nodiscard]] auto EndFrame(const render::RenderFrameEndContext& context)
+    [[nodiscard]] auto EndFrame(const render::FrameEndContext& context)
         -> Result<void> override;
 
     void
@@ -88,22 +88,22 @@ class ForwardRenderPipelineInstance final : public render::RenderPipelineInstanc
     void InvalidateFrameInputs() noexcept override;
 
     [[nodiscard]] auto GetPersistentOutput() const noexcept
-        -> std::optional<render::RenderOutputTexture> override;
+        -> std::optional<render::OutputTexture> override;
     [[nodiscard]] auto GetPublishedSceneColor() const noexcept
-        -> std::optional<render::RenderColorGraphBinding> override;
+        -> std::optional<render::ColorGraphBinding> override;
     [[nodiscard]] auto GetPublishedSceneDepth() const noexcept
-        -> std::optional<render::RenderDepthGraphBinding> override;
+        -> std::optional<render::DepthGraphBinding> override;
     [[nodiscard]] auto GetPublishedDisplayColor() const noexcept
-        -> std::optional<render::RenderColorGraphBinding> override;
+        -> std::optional<render::ColorGraphBinding> override;
     [[nodiscard]] auto GetFrameDiagnostics() const noexcept
         -> ForwardPipelineFrameDiagnostics override;
 
     [[nodiscard]] auto SetFrameSettings(ForwardPipelineFrameSettings settings)
         -> Result<void> override;
-    [[nodiscard]] auto ConfigureOverlayPasses(render::RenderOverlaySetDesc overlaySet)
+    [[nodiscard]] auto ConfigureOverlayPasses(render::OverlaySetDesc overlaySet)
         -> Result<void> override;
     auto ClearOverlayPasses() -> Result<void> override;
-    [[nodiscard]] auto BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle)
+    [[nodiscard]] auto BindFrameLifecycle(render::FrameLifecycle& lifecycle)
         -> Result<void> override;
     [[nodiscard]] auto PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
                                              rhi::FrameResourceContext frameResource,
@@ -117,12 +117,12 @@ class ForwardRenderPipelineInstance final : public render::RenderPipelineInstanc
         -> Result<void> override;
 
   private:
-    ForwardRenderPipelineInstance() noexcept = default;
+    ForwardPipelineInstance() noexcept = default;
 
     [[nodiscard]] auto EnsureTransientRuntime(rhi::FrameResourceContext frameResource)
         -> Result<void>;
     [[nodiscard]] auto ReleaseQueuedTransientResources() -> Result<void>;
-    [[nodiscard]] auto PrepareGpuFrame(render::RenderFrameSerial serial) -> Result<void>;
+    [[nodiscard]] auto PrepareGpuFrame(render::FrameSerial serial) -> Result<void>;
     [[nodiscard]] auto AssembleFrameGraph(ForwardFrameGraphContext& context) -> Result<void>;
     [[nodiscard]] auto
     PreparePhysicalizedFrame(const frame_graph::Physicalization& physicalization)
@@ -130,33 +130,33 @@ class ForwardRenderPipelineInstance final : public render::RenderPipelineInstanc
     void ClearFramePublication() noexcept;
     void DestroyOwners() noexcept;
 
-    ForwardPipelineDeviceServices device_{};
+    DeviceServices device_{};
     const scene_renderer::RenderSceneSource* sceneSource_ = nullptr;
-    ForwardEnvironmentPolicy environmentPolicy_ =
-        ForwardEnvironmentPolicy::RequireActiveEnvironment;
+    EnvironmentPolicy environmentPolicy_ =
+        EnvironmentPolicy::RequireActiveEnvironment;
     bool preserveSceneDepth_ = false;
     std::unique_ptr<ForwardMaterialBindings> materialBindings_;
     std::unique_ptr<ForwardEnvironment> environment_;
     std::unique_ptr<ForwardGeometryPass> geometry_;
     std::unique_ptr<HdriSkyPass> sky_;
     std::unique_ptr<IndexedObjectMaskPass> objectMaskPass_;
-    ForwardFrameTargetManager frameTargets_{};
+    ForwardFrameTargets frameTargets_{};
     postprocess::PostChain postChain_{};
     std::unique_ptr<render_residency::RenderResidencyManager> residency_;
-    std::vector<render::RenderOverlayPassDesc> overlayPasses_{};
+    std::vector<render::OverlayPassDesc> overlayPasses_{};
     std::optional<ForwardPipelineFrameSettings> frameSettings_{};
     rhi::ClearColor clearColor_{};
     scene_renderer::RenderViewData currentViewData_{};
-    render::RenderOutputId currentOutputId_{};
-    std::optional<render::RenderExtent2D> preparedExtent_{};
+    render::OutputId currentOutputId_{};
+    std::optional<render::Extent2D> preparedExtent_{};
     ForwardPipelineFrameDiagnostics frameDiagnostics_{};
     std::optional<rhi::FrameResourceContext> frameResource_;
     ForwardPipelineFrameStateMachine frameState_;
-    std::optional<render::RenderFrameSerial> activeFrameSerial_;
+    std::optional<render::FrameSerial> activeFrameSerial_;
     std::optional<render_transient_runtime::TransientResourcePool> transientPool_;
     std::optional<render_transient_runtime::GpuRuntimeLedgerSink> ledgerSink_;
     std::optional<rhi::GpuRetirementToken> queuedReleaseToken_;
-    render::RenderFrameLifecycle* frameLifecycle_ = nullptr;
+    render::FrameLifecycle* frameLifecycle_ = nullptr;
 };
 
 } // namespace duct::render_pipeline_forward

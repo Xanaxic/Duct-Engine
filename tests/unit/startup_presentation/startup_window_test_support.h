@@ -27,7 +27,7 @@ namespace duct::startup_presentation::test {
 }
 
 [[nodiscard]] inline auto Typography(float size, float minimum,
-                                     StartupTextAlignment alignment = StartupTextAlignment::Leading)
+                                     TextAlignment alignment = TextAlignment::Leading)
     -> DipTypography {
     return DipTypography{
         .fontSize = size,
@@ -36,23 +36,23 @@ namespace duct::startup_presentation::test {
     };
 }
 
-[[nodiscard]] inline auto MakeValidSpec() -> StartupSplashSpec {
-    return StartupSplashSpec{
+[[nodiscard]] inline auto MakeValidSpec() -> SplashSpec {
+    return SplashSpec{
         .assets =
             {
                 .backgrounds =
                     {
-                        StartupImageVariant{
+                        ImageVariant{
                             .scalePercent = 100,
                             .physicalPath = FixturePath("background_1x.png"),
                             .expectedPixels = PixelSize{.width = 800, .height = 450},
                         },
-                        StartupImageVariant{
+                        ImageVariant{
                             .scalePercent = 200,
                             .physicalPath = FixturePath("background_2x.png"),
                             .expectedPixels = PixelSize{.width = 1600, .height = 900},
                         },
-                        StartupImageVariant{
+                        ImageVariant{
                             .scalePercent = 400,
                             .physicalPath = FixturePath("background_4x.png"),
                             .expectedPixels = PixelSize{.width = 3200, .height = 1800},
@@ -83,15 +83,15 @@ namespace duct::startup_presentation::test {
                 .actionTypography = Typography(9.0F, 9.0F),
                 .subjectTypography = Typography(22.0F, 14.0F),
                 .statusTypography = Typography(10.0F, 10.0F),
-                .versionTypography = Typography(9.0F, 9.0F, StartupTextAlignment::Trailing),
+                .versionTypography = Typography(9.0F, 9.0F, TextAlignment::Trailing),
             },
-        .placement = StartupWindowPlacement::CursorMonitorWithPrimaryFallback,
+        .placement = SplashPlacement::CursorMonitorWithPrimaryFallback,
         .revealDelay = std::chrono::milliseconds{120},
     };
 }
 
-[[nodiscard]] inline auto MakeSnapshot(std::uint64_t sequence = 0) -> StartupSplashSnapshot {
-    return StartupSplashSnapshot{
+[[nodiscard]] inline auto MakeSnapshot(std::uint64_t sequence = 0) -> SplashSnapshot {
+    return SplashSnapshot{
         .sequence = sequence,
         .brand = "DUCT ENGINE",
         .action = "OPENING PROJECT",

@@ -18,30 +18,30 @@ class MeshResource;
 
 namespace duct::gpu_upload {
 
-struct GpuSubMeshRange {
+struct SubMeshRange {
     std::uint32_t indexOffset = 0;
     std::uint32_t indexCount = 0;
     std::uint32_t materialSlot = 0;
 };
 
-struct GpuMeshBuffers {
-    GpuMeshBuffers() = default;
-    GpuMeshBuffers(const GpuMeshBuffers&) = delete;
-    auto operator=(const GpuMeshBuffers&) -> GpuMeshBuffers& = delete;
-    GpuMeshBuffers(GpuMeshBuffers&& other) noexcept;
-    auto operator=(GpuMeshBuffers&& other) noexcept -> GpuMeshBuffers& = delete;
+struct MeshBuffers {
+    MeshBuffers() = default;
+    MeshBuffers(const MeshBuffers&) = delete;
+    auto operator=(const MeshBuffers&) -> MeshBuffers& = delete;
+    MeshBuffers(MeshBuffers&& other) noexcept;
+    auto operator=(MeshBuffers&& other) noexcept -> MeshBuffers& = delete;
 
     duct::rhi::BufferHandle vertexBuffer{};
     duct::rhi::BufferHandle indexBuffer{};
     std::uint32_t vertexCount = 0;
     std::uint32_t indexCount = 0;
     std::size_t residentByteSize = 0;
-    std::vector<GpuSubMeshRange> subMeshes{};
+    std::vector<SubMeshRange> subMeshes{};
     duct::math::AABB boundingBox{};
 };
 
 void DestroyMeshBuffers(duct::gpu_runtime::GpuRuntime& gpuRuntime,
-                        GpuMeshBuffers& buffers) noexcept;
+                        MeshBuffers& buffers) noexcept;
 
 [[nodiscard]] auto ValidateMeshForUpload(const duct::resource::MeshResource& mesh)
     -> duct::Result<void>;
@@ -49,6 +49,6 @@ void DestroyMeshBuffers(duct::gpu_runtime::GpuRuntime& gpuRuntime,
 [[nodiscard]] auto UploadMeshBuffers(duct::gpu_runtime::GpuRuntime& gpuRuntime,
                                      const duct::resource::MeshResource& mesh,
                                      duct::gpu_runtime::GpuUploadBatch* batch = nullptr)
-    -> duct::Result<GpuMeshBuffers>;
+    -> duct::Result<MeshBuffers>;
 
 } // namespace duct::gpu_upload

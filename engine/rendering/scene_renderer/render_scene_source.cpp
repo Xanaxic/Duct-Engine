@@ -43,7 +43,7 @@ namespace {
     return viewData;
 }
 
-[[nodiscard]] auto AspectFromExtent(const render::RenderExtent2D& extent) noexcept -> float {
+[[nodiscard]] auto AspectFromExtent(const render::Extent2D& extent) noexcept -> float {
     if (extent.width == 0 || extent.height == 0) {
         return 16.0F / 9.0F;
     }
@@ -443,7 +443,7 @@ auto RenderSceneSource::Capture(const RenderSceneCaptureRequest& request) -> Res
     return Result<void>::Ok();
 }
 
-auto RenderSceneSource::ReadFrame(render::RenderFrameSerial serial) const
+auto RenderSceneSource::ReadFrame(render::FrameSerial serial) const
     -> Result<std::reference_wrapper<const RenderSceneFrame>> {
     if (!impl_->publishedFrame.has_value()) {
         return Result<std::reference_wrapper<const RenderSceneFrame>>::Err(

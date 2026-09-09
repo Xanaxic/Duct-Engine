@@ -8,26 +8,26 @@
 #include <string_view>
 
 namespace duct::rhi {
-class RHIDevice;
+class Device;
 }
 
 namespace duct::render_pipeline_forward {
 
-[[nodiscard]] auto LoadForwardShaderModule(rhi::RHIDevice& device,
+[[nodiscard]] auto LoadForwardShaderModule(rhi::Device& device,
                                            const shader::ShaderPackage& package,
                                            const char* debugName) -> Result<rhi::ShaderHandle>;
 
 void MergeForwardShaderReflection(shader::ShaderReflection& merged,
                                   const shader::ShaderReflection& next);
 
-[[nodiscard]] auto AlignForwardUniformBindingRange(rhi::RHIDevice& device,
+[[nodiscard]] auto AlignForwardUniformBindingRange(rhi::Device& device,
                                                    std::uint64_t byteSize) noexcept -> std::uint64_t;
 
 [[nodiscard]] auto FindForwardLayoutGroup(const shader::PipelineLayoutDescriptor& layout,
                                           std::string_view name)
     -> Result<const shader::PipelineLayoutGroup*>;
 
-[[nodiscard]] auto CreateForwardBindGroupLayout(rhi::RHIDevice& device,
+[[nodiscard]] auto CreateForwardBindGroupLayout(rhi::Device& device,
                                                 const shader::PipelineLayoutGroup& group,
                                                 const char* debugName)
     -> Result<rhi::BindGroupLayoutHandle>;

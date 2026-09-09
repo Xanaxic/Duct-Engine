@@ -46,7 +46,7 @@ struct DrawContext {
     const dgui::Context& dguiContext;
     const AssetBrowserDesc& desc;
     AssetBrowserResult result;
-    ui_runtime::UiLayoutScale scale;
+    ui_runtime::LayoutScale scale;
     bool openAssetContextMenu = false;
     bool openFolderContextMenu = false;
     bool openContentContextMenu = false;
@@ -177,12 +177,12 @@ auto ApplyActivatedAssetCommand(DrawContext& context,
                                   Scaled(context, thickness));
 }
 
-[[nodiscard]] auto Measure(DrawContext& context, const ui_theme::UiFontBinding& font,
+[[nodiscard]] auto Measure(DrawContext& context, const ui_theme::FontBinding& font,
                            std::string_view text, float size) -> Result<dgui::Vec2> {
     return context.canvas.MeasureText(font, Scaled(context, size), text);
 }
 
-[[nodiscard]] auto Text(DrawContext& context, const ui_theme::UiFontBinding& font,
+[[nodiscard]] auto Text(DrawContext& context, const ui_theme::FontBinding& font,
                         dgui::Vec2 position, std::string_view text, dgui::Color color,
                         float size) -> Result<void> {
     if (text.empty()) {
@@ -191,7 +191,7 @@ auto ApplyActivatedAssetCommand(DrawContext& context,
     return context.canvas.AddText(font, Scaled(context, size), position, color, text);
 }
 
-[[nodiscard]] auto TextVerticalCenter(DrawContext& context, const ui_theme::UiFontBinding& font,
+[[nodiscard]] auto TextVerticalCenter(DrawContext& context, const ui_theme::FontBinding& font,
                                       const Rect& rect, std::string_view text,
                                       dgui::Color color, float leftInset, float size)
     -> Result<void> {
@@ -224,7 +224,7 @@ auto ApplyActivatedAssetCommand(DrawContext& context,
     return context.canvas.AddIcon(role, Min(rect), Max(rect), tint);
 }
 
-[[nodiscard]] auto IsValidFont(const ui_theme::UiFontBinding& font) noexcept -> bool {
+[[nodiscard]] auto IsValidFont(const ui_theme::FontBinding& font) noexcept -> bool {
     return font.handle.IsValid() && std::isfinite(font.sizePx) && font.sizePx > 0.0F;
 }
 
@@ -299,7 +299,7 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
                                             : editor_widgets::ButtonIconTone::Inherit,
                             .label = label,
                             .iconRole = role,
-                            .fontRole = ui_theme::UiFontRole::Body,
+                            .fontRole = ui_theme::FontRole::Body,
                             .disabled = !enabled || !context.desc.interactionEnabled,
                             .persistentSurface = persistentSurface,
                             .scale = context.scale,
@@ -390,7 +390,7 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
                                      .kind = editor_widgets::SearchFieldKind::AssetBrowser,
                                      .placeholder = "Search assets...",
                                      .value = &searchValue,
-                                     .font = ui_theme::UiFontRole::Body,
+                                     .font = ui_theme::FontRole::Body,
                                      .scale = context.scale}));
     if (context.desc.interactionEnabled && field.input.edited &&
         searchValue != context.desc.model.search) {
@@ -607,7 +607,7 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
          .rect = controls.sort,
          .options = kSortOptions,
          .selectedOption = kSortOptions[static_cast<std::size_t>(context.desc.model.sort)].id,
-         .fontRole = ui_theme::UiFontRole::Body,
+         .fontRole = ui_theme::FontRole::Body,
          .disabled = !context.desc.interactionEnabled});
     if (sort.IsErr()) {
         return Result<void>::Err(std::move(sort).TakeError());
@@ -1094,7 +1094,7 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto IdleAll(const AssetBrowserModel& model) noexcept -> bool {
+[[nodiscard]] auto IsUnfiltered(const AssetBrowserModel& model) noexcept -> bool {
     return model.filter == AssetBrowserFilter::All && model.search.empty();
 }
 
@@ -1132,7 +1132,7 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
 [[nodiscard]] auto DrawAssetExpandControl(DrawContext& context, const Rect& rect,
                                           const AssetBrowserAssetModel& asset, bool popupOpen)
     -> Result<bool> {
-    if (asset.childCount == 0 || !IdleAll(context.desc.model)) {
+    if (asset.childCount == 0 || !IsUnfiltered(context.desc.model)) {
         return Result<bool>::Ok(false);
     }
     const std::string id = "editor.asset_browser.asset.expand." + std::string(asset.stableId);
@@ -1147,7 +1147,7 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
 [[nodiscard]] auto PaintAssetExpandIcon(DrawContext& context, const Rect& rect,
                                         const AssetBrowserAssetModel& asset,
                                         dgui::Color color) -> Result<void> {
-    if (asset.childCount == 0 || !IdleAll(context.desc.model)) {
+    if (asset.childCount == 0 || !IsUnfiltered(context.desc.model)) {
         return Result<void>::Ok();
     }
     return Icon(context,
@@ -1171,7 +1171,7 @@ struct ContentItem {
     for (const auto folder : folders) {
         items.push_back({.folder = true, .index = folder});
     }
-    const bool attachChildren = list && IdleAll(model);
+    const bool attachChildren = list && IsUnfiltered(model);
     for (const auto assetIndex : assets) {
         items.push_back({.index = assetIndex});
         if (!attachChildren) {
@@ -1312,7 +1312,7 @@ struct ContentItem {
                 continue;
             }
             const auto& asset = context.desc.model.assets[item.index];
-            if (!asset.expanded || asset.childCount == 0 || !IdleAll(context.desc.model)) {
+            if (!asset.expanded || asset.childCount == 0 || !IsUnfiltered(context.desc.model)) {
                 continue;
             }
             const auto childCount = ChildAssetIndices(context.desc.model, asset.stableId).size();
@@ -1399,7 +1399,7 @@ struct ContentItem {
             float attachedHeight = 0.0F;
             if (!items[visibleIndex].folder) {
                 const auto& pending = context.desc.model.assets[items[visibleIndex].index];
-                if (pending.expanded && pending.childCount > 0 && IdleAll(context.desc.model)) {
+                if (pending.expanded && pending.childCount > 0 && IsUnfiltered(context.desc.model)) {
                     attachedHeight =
                         std::max(0.0F, GridChildPanelHeight(context, pending.childCount) -
                                            Scaled(context, 2.0F));
@@ -1473,7 +1473,7 @@ struct ContentItem {
                            .y = card.y + previewHeight + Scaled(context, 22.0F)},
                           caption, context.desc.style.textMuted, kFontAnnotation));
             DUCT_TRY(cardClip.End());
-            if (asset.childCount > 0 && IdleAll(context.desc.model)) {
+            if (asset.childCount > 0 && IsUnfiltered(context.desc.model)) {
                 DUCT_TRY(Fill(context, expand, context.desc.style.raised, Scaled(context, 3.0F)));
                 DUCT_TRY(PaintAssetExpandIcon(
                     context,
@@ -1481,7 +1481,7 @@ struct ContentItem {
                      Scaled(context, 12.0F), Scaled(context, 12.0F)},
                     asset, context.desc.style.textSecondary));
             }
-            if (asset.expanded && asset.childCount > 0 && IdleAll(context.desc.model)) {
+            if (asset.expanded && asset.childCount > 0 && IsUnfiltered(context.desc.model)) {
                 overlays.push_back(
                     {.card = card, .assetIndex = item.index, .selected = selected});
             }
@@ -1587,7 +1587,7 @@ struct ContentItem {
             DUCT_TRY(PaintAssetExpandIcon(context, expand, asset, context.desc.style.textMuted));
             const float iconX =
                 8.0F + indent +
-                (asset.childCount > 0 && IdleAll(context.desc.model) ? 12.0F : 0.0F);
+                (asset.childCount > 0 && IsUnfiltered(context.desc.model) ? 12.0F : 0.0F);
             DUCT_TRY(Icon(context, asset.icon,
                           {row.x + Scaled(context, iconX), row.y + Scaled(context, 4.0F),
                            Scaled(context, 16.0F), Scaled(context, 16.0F)},

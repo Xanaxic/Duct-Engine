@@ -34,8 +34,8 @@
 struct ImDrawData;
 
 namespace duct::rhi {
-class RHIDevice;
-class RHICommandList;
+class Device;
+class CommandList;
 } // namespace duct::rhi
 
 namespace duct::imgui_backend {
@@ -58,7 +58,7 @@ class ImGuiRhiRenderer {
     // the per-frame-slot buffer slots.  `registry` must already be initialized
     // and supplies the shared bind group layout; `colorFormat` is the target
     // attachment format.  `framesInFlight` fixes the number of buffer slots.
-    [[nodiscard]] auto Initialize(rhi::RHIDevice& device, ImGuiTextureRegistry& registry,
+    [[nodiscard]] auto Initialize(rhi::Device& device, ImGuiTextureRegistry& registry,
                                   const std::string& shaderDir, rhi::Format colorFormat,
                                   std::uint32_t framesInFlight) -> Result<void>;
 
@@ -67,7 +67,7 @@ class ImGuiRhiRenderer {
     // texture registry resolves each ImTextureID's bind group for the same
     // slot.  Repacks vertices/indices into the current slot's buffers, growing
     // them if needed (growth replaces only the current safe slot's allocation).
-    [[nodiscard]] auto Render(rhi::RHICommandList& commandList, const ImDrawData* drawData,
+    [[nodiscard]] auto Render(rhi::CommandList& commandList, const ImDrawData* drawData,
                               std::uint32_t frameSlot, std::uint64_t renderFrameSerial)
         -> Result<void>;
 
@@ -90,7 +90,7 @@ class ImGuiRhiRenderer {
     [[nodiscard]] auto PrepareBatch(std::span<const ViewportDrawData> viewports,
                                     std::uint32_t frameSlot, std::uint64_t renderFrameSerial)
         -> Result<PreparedBatchToken>;
-    [[nodiscard]] auto RenderPreparedViewport(rhi::RHICommandList& commandList,
+    [[nodiscard]] auto RenderPreparedViewport(rhi::CommandList& commandList,
                                               PreparedBatchToken token, std::size_t viewportIndex)
         -> Result<void>;
     [[nodiscard]] auto FinishPreparedBatch(PreparedBatchToken token) -> Result<void>;
@@ -161,7 +161,7 @@ class ImGuiRhiRenderer {
                                      std::uint64_t indexBytes) -> Result<void>;
     [[nodiscard]] auto EnsurePipeline(rhi::Format colorFormat) -> Result<rhi::PipelineHandle>;
 
-    rhi::RHIDevice* device_ = nullptr;
+    rhi::Device* device_ = nullptr;
     ImGuiTextureRegistry* registry_ = nullptr;
     rhi::ShaderHandle vertShader_{};
     rhi::ShaderHandle fragShader_{};

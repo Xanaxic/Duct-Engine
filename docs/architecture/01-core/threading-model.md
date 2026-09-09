@@ -62,7 +62,7 @@ standards:
 | Logging facade / sinks | Caller-owned; async sink owns its worker | `Init` / `AddSink` / `Flush` / `Shutdown` are synchronized; sink implementations must copy entries crossing thread boundaries | `AsyncSink` drains through explicit `Flush` / `Shutdown`; `EmergencyFlush()` is the crash path and must not rely only on the worker. |
 | ECS World / SceneWorld | Main | Main only | scheduler 顺序执行已落地但仍单线程；parallel scheduler 之前不提供跨线程 component access contract。 |
 | RHI Device | Main in v0 | Access through Application/render path call sequence | 当前没有独立 Render 线程；GPU backend-private 对象仍只能通过 RHI API 管理。 |
-| GpuRuntime | Main in v0 | Borrowed by render paths through `EngineContext` | 销毁前必须满足 GPU work 已完成；v0 关闭路径使用 `RHIDevice::WaitIdle()`。 |
+| GpuRuntime | Main in v0 | Borrowed by render paths through `EngineContext` | 销毁前必须满足 GPU work 已完成；v0 关闭路径使用 `Device::WaitIdle()`。 |
 | Render path | Main | Called by game loop | Render path owns its own RHI-facing resources and must release them in `Shutdown()` or destructor. |
 
 ## Planned 线程索引

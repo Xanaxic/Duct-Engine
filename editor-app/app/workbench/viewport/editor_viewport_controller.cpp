@@ -16,8 +16,8 @@ namespace {
 constexpr float kSelectionOutlineOccludedColorScale = 0.36F;
 constexpr float kSelectionOutlineOccludedAlpha = 0.42F;
 
-[[nodiscard]] auto ResolveThemeColor(const ui_theme::UiThemeRuntimeStore& theme,
-                                     ui_theme::UiColorRole role, const char* label)
+[[nodiscard]] auto ResolveThemeColor(const ui_theme::RuntimeStore& theme,
+                                     ui_theme::ColorRole role, const char* label)
     -> Result<math::float4> {
     auto color = ui_theme::TryColor(theme, role);
     if (color.IsErr()) {
@@ -29,18 +29,18 @@ constexpr float kSelectionOutlineOccludedAlpha = 0.42F;
 } // namespace
 
 auto ViewportController::BuildScenePreviewCreateOptions() noexcept
-    -> render_runtime::RenderRuntimeCreateOptions {
-    render_runtime::RenderRuntimeCreateOptions options;
-    options.output = render_runtime::RuntimeViewportOutput::ViewportTexture;
-    options.cameraSource = render_runtime::RuntimeCameraSource::ExternalSceneCameraView;
-    options.environmentPolicy = render_runtime::RuntimeEnvironmentPolicy::AllowNoEnvironment;
+    -> render_runtime::CreateOptions {
+    render_runtime::CreateOptions options;
+    options.output = render_runtime::ViewportOutput::ViewportTexture;
+    options.cameraSource = render_runtime::CameraSource::ExternalSceneCameraView;
+    options.environmentPolicy = render_runtime::EnvironmentPolicy::AllowNoEnvironment;
     options.preserveSceneDepth = true;
     return options;
 }
 
 auto ViewportController::BuildPreviewEnvironmentOverride() noexcept
-    -> render_runtime::RenderRuntimeEnvironmentOverride {
-    return render_runtime::RenderRuntimeEnvironmentOverride{
+    -> render_runtime::EnvironmentOverride {
+    return render_runtime::EnvironmentOverride{
         .environmentAssetId = scene_renderer::kDefaultEnvironmentAssetId,
         .drawSkybox = false,
     };
@@ -173,50 +173,50 @@ auto ViewportController::BuildCurrentCameraView() const -> Result<scene::SceneCa
 }
 
 auto ViewportController::BuildAnalyticGridOverlayConfig(
-    const ui_theme::UiThemeRuntimeStore& theme) const
-    -> Result<render_overlays::AnalyticGridOverlayConfig> {
+    const ui_theme::RuntimeStore& theme) const
+    -> Result<render_overlays::AnalyticGridConfig> {
     auto config = gridConfig_;
     auto minor =
-        ResolveThemeColor(theme, ui_theme::UiColorRole::GridMinor, "Editor grid minor color");
+        ResolveThemeColor(theme, ui_theme::ColorRole::GridMinor, "Editor grid minor color");
     if (minor.IsErr()) {
-        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
+        return Result<render_overlays::AnalyticGridConfig>::Err(
             std::move(minor).TakeError());
     }
     auto major =
-        ResolveThemeColor(theme, ui_theme::UiColorRole::GridMajor, "Editor grid major color");
+        ResolveThemeColor(theme, ui_theme::ColorRole::GridMajor, "Editor grid major color");
     if (major.IsErr()) {
-        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
+        return Result<render_overlays::AnalyticGridConfig>::Err(
             std::move(major).TakeError());
     }
     auto axisX =
-        ResolveThemeColor(theme, ui_theme::UiColorRole::GizmoX, "Editor grid X axis color");
+        ResolveThemeColor(theme, ui_theme::ColorRole::GizmoX, "Editor grid X axis color");
     if (axisX.IsErr()) {
-        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
+        return Result<render_overlays::AnalyticGridConfig>::Err(
             std::move(axisX).TakeError());
     }
     auto axisZ =
-        ResolveThemeColor(theme, ui_theme::UiColorRole::GizmoZ, "Editor grid Z axis color");
+        ResolveThemeColor(theme, ui_theme::ColorRole::GizmoZ, "Editor grid Z axis color");
     if (axisZ.IsErr()) {
-        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
+        return Result<render_overlays::AnalyticGridConfig>::Err(
             std::move(axisZ).TakeError());
     }
 
-    config.minorColor = render_overlays::ToAnalyticGridOverlayColor(minor.Unwrap());
-    config.majorColor = render_overlays::ToAnalyticGridOverlayColor(major.Unwrap());
-    config.axisXColor = render_overlays::ToAnalyticGridOverlayColor(axisX.Unwrap());
-    config.axisZColor = render_overlays::ToAnalyticGridOverlayColor(axisZ.Unwrap());
-    auto validation = render_overlays::ValidateAnalyticGridOverlayConfig(config);
+    config.minorColor = render_overlays::ToAnalyticGridColor(minor.Unwrap());
+    config.majorColor = render_overlays::ToAnalyticGridColor(major.Unwrap());
+    config.axisXColor = render_overlays::ToAnalyticGridColor(axisX.Unwrap());
+    config.axisZColor = render_overlays::ToAnalyticGridColor(axisZ.Unwrap());
+    auto validation = render_overlays::ValidateAnalyticGridConfig(config);
     if (validation.IsErr()) {
-        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
+        return Result<render_overlays::AnalyticGridConfig>::Err(
             std::move(validation).TakeError());
     }
-    return Result<render_overlays::AnalyticGridOverlayConfig>::Ok(config);
+    return Result<render_overlays::AnalyticGridConfig>::Ok(config);
 }
 
 auto ViewportController::BuildSelectionOutlineConfig(
-    const ui_theme::UiThemeRuntimeStore& theme) const
+    const ui_theme::RuntimeStore& theme) const
     -> Result<render_overlays::EditorSelectionOutlineConfig> {
-    auto selectionColor = ResolveThemeColor(theme, ui_theme::UiColorRole::SelectionOutline,
+    auto selectionColor = ResolveThemeColor(theme, ui_theme::ColorRole::SelectionOutline,
                                             "Editor selection outline color");
     if (selectionColor.IsErr()) {
         return Result<render_overlays::EditorSelectionOutlineConfig>::Err(

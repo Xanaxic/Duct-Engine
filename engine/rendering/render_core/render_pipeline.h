@@ -13,25 +13,25 @@ namespace duct::render {
 
 class FrameToken;
 
-class RenderPipelineAssemblyServices {
+class PipelineAssemblyServices {
   public:
-    virtual ~RenderPipelineAssemblyServices() = default;
-    [[nodiscard]] virtual auto PipelineId() const noexcept -> RenderPipelineId = 0;
+    virtual ~PipelineAssemblyServices() = default;
+    [[nodiscard]] virtual auto PipelineId() const noexcept -> ::duct::render::PipelineId = 0;
 };
 
-struct RenderPipelineCreateContext {
-    RenderPipelineId pipelineId;
-    RenderCapabilityReport capabilities;
-    const RenderPipelineAssemblyServices* assemblyServices = nullptr;
+struct PipelineCreateContext {
+    PipelineId pipelineId;
+    CapabilityReport capabilities;
+    const PipelineAssemblyServices* assemblyServices = nullptr;
 };
 
-struct RenderExtractContext {
-    const RenderFrameSnapshot& snapshot;
+struct ExtractContext {
+    const FrameSnapshot& snapshot;
     FrameContext& frameContext;
 };
 
-struct RenderGraphBuildContext {
-    const RenderFrameSnapshot& snapshot;
+struct GraphBuildContext {
+    const FrameSnapshot& snapshot;
     frame_graph::FrameGraph& frameGraph;
     FrameContext& frameContext;
     std::span<const rhi::AcquiredPresentationTarget> acquiredPresentationTargets{};
@@ -39,33 +39,33 @@ struct RenderGraphBuildContext {
     std::span<const rhi::FailedPresentationTargetAcquire> failedPresentationTargets{};
 };
 
-struct RenderFrameBeginContext {
-    const RenderFrameSnapshot& snapshot;
+struct FrameBeginContext {
+    const FrameSnapshot& snapshot;
     const FrameToken& frameToken;
 };
 
-struct RenderFrameEndContext {
-    RenderFrameSerial serial{};
+struct FrameEndContext {
+    FrameSerial serial{};
     bool submitted = false;
 };
 
-class RenderPipelineInstance {
+class PipelineInstance {
   public:
-    virtual ~RenderPipelineInstance() = default;
-    [[nodiscard]] virtual auto BeginFrame(const RenderFrameBeginContext& context)
+    virtual ~PipelineInstance() = default;
+    [[nodiscard]] virtual auto BeginFrame(const FrameBeginContext& context)
         -> Result<void> = 0;
-    [[nodiscard]] virtual auto Extract(const RenderExtractContext& context) -> Result<void> = 0;
-    [[nodiscard]] virtual auto BuildGraph(const RenderGraphBuildContext& context)
+    [[nodiscard]] virtual auto Extract(const ExtractContext& context) -> Result<void> = 0;
+    [[nodiscard]] virtual auto BuildGraph(const GraphBuildContext& context)
         -> Result<void> = 0;
-    [[nodiscard]] virtual auto EndFrame(const RenderFrameEndContext& context) -> Result<void> = 0;
+    [[nodiscard]] virtual auto EndFrame(const FrameEndContext& context) -> Result<void> = 0;
 };
 
-class IRenderPipeline {
+class IPipeline {
   public:
-    virtual ~IRenderPipeline() = default;
-    [[nodiscard]] virtual auto PipelineId() const noexcept -> RenderPipelineId = 0;
-    [[nodiscard]] virtual auto CreateInstance(const RenderPipelineCreateContext& context)
-        -> Result<std::unique_ptr<RenderPipelineInstance>> = 0;
+    virtual ~IPipeline() = default;
+    [[nodiscard]] virtual auto PipelineId() const noexcept -> ::duct::render::PipelineId = 0;
+    [[nodiscard]] virtual auto CreateInstance(const PipelineCreateContext& context)
+        -> Result<std::unique_ptr<PipelineInstance>> = 0;
 };
 
 } // namespace duct::render

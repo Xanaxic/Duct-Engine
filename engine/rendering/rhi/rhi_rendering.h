@@ -65,19 +65,19 @@ enum class ResourceBarrierKind : std::uint8_t {
 // A placed resource participating in an aliasing barrier. The "before" ref of a fresh slot is
 // allowed to be invalid (kind == None); the "after" ref must identify exactly one placed
 // Texture/Buffer handle.
-enum class RhiAliasedResourceKind : std::uint8_t {
+enum class AliasedResourceKind : std::uint8_t {
     None,
     Buffer,
     Texture,
 };
 
-struct RhiAliasedResourceRef {
-    RhiAliasedResourceKind kind = RhiAliasedResourceKind::None;
+struct AliasedResourceRef {
+    AliasedResourceKind kind = AliasedResourceKind::None;
     BufferHandle buffer{};
     TextureHandle texture{};
 
     [[nodiscard]] constexpr auto IsValid() const noexcept -> bool {
-        return kind != RhiAliasedResourceKind::None;
+        return kind != AliasedResourceKind::None;
     }
 };
 
@@ -89,11 +89,11 @@ struct RhiAliasedResourceRef {
 // unsupported; cross-queue alias pairs must be rejected by the planner before reaching the
 // barrier emission path.
 struct ResourceAliasingBarrierDesc {
-    RhiBackingBlockHandle backingBlock{};
+    BackingBlockHandle backingBlock{};
     std::uint64_t offset = 0;
     std::uint64_t size = 0;
-    RhiAliasedResourceRef before; // invalid-allowed
-    RhiAliasedResourceRef after;
+    AliasedResourceRef before; // invalid-allowed
+    AliasedResourceRef after;
     const char* debugName = nullptr;
 };
 

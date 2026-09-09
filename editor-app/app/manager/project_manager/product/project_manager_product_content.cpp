@@ -38,26 +38,26 @@ namespace {
     return text.str();
 }
 
-[[nodiscard]] auto StatusLabel(editor_project::EditorProjectIndexEntryState state) -> std::string {
+[[nodiscard]] auto StatusLabel(editor_project::ProjectIndexEntryState state) -> std::string {
     switch (state) {
-    case editor_project::EditorProjectIndexEntryState::Valid:
+    case editor_project::ProjectIndexEntryState::Valid:
         return {};
-    case editor_project::EditorProjectIndexEntryState::Missing:
+    case editor_project::ProjectIndexEntryState::Missing:
         return "Missing";
-    case editor_project::EditorProjectIndexEntryState::Corrupt:
+    case editor_project::ProjectIndexEntryState::Corrupt:
         return "Corrupt";
     }
     return "Unavailable";
 }
 
-[[nodiscard]] auto StatusTone(editor_project::EditorProjectIndexEntryState state) noexcept
+[[nodiscard]] auto StatusTone(editor_project::ProjectIndexEntryState state) noexcept
     -> ProjectManagerTagTone {
     switch (state) {
-    case editor_project::EditorProjectIndexEntryState::Valid:
+    case editor_project::ProjectIndexEntryState::Valid:
         return ProjectManagerTagTone::Neutral;
-    case editor_project::EditorProjectIndexEntryState::Missing:
+    case editor_project::ProjectIndexEntryState::Missing:
         return ProjectManagerTagTone::Warning;
-    case editor_project::EditorProjectIndexEntryState::Corrupt:
+    case editor_project::ProjectIndexEntryState::Corrupt:
         return ProjectManagerTagTone::Error;
     }
     return ProjectManagerTagTone::Error;
@@ -89,7 +89,7 @@ auto ProjectManagerProductContent::Rebuild(const ProjectManagerController& contr
             .status = StatusLabel(entry.state),
             .statusTone = StatusTone(entry.state),
             .favorite = entry.favorite,
-            .missingPath = entry.state == editor_project::EditorProjectIndexEntryState::Missing,
+            .missingPath = entry.state == editor_project::ProjectIndexEntryState::Missing,
             .lastOpenedUnixSeconds = entry.lastOpenedUnixSeconds,
             .engineVersion = entry.engineVersion.empty() ? "—" : entry.engineVersion,
             .created = "—",

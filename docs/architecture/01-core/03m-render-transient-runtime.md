@@ -60,7 +60,7 @@ FrameGraph::Compile()
   -> FrameGraph::Execute(device, commandList, physicalization)
   -> SubmitPhysicalizedFrame(frameResource, gpuToken)
      or AbortPhysicalizedFrame(frameResource, completedToken)
-  -> RenderFrameLifecycle observes GPU retirement
+  -> FrameLifecycle observes GPU retirement
   -> TransientResourcePool returns submitted entries to cached-retired state
 ```
 
@@ -95,7 +95,7 @@ pool pending (or device-lost/poisoned) until the real GPU boundary is known.
 | Reuse key includes full placed-resource signature | Reuse requires the same resource kind, memory usage, compatibility mask, placement alignment and canonical texture/buffer descriptor, including creation-time optimized clear metadata. Size-only reuse is forbidden. |
 | Submit and abort are explicit states | Submitted entries require a valid GPU retirement token before reuse. Abort destroys only resources created for the unsubmitted transaction and preserves reused cached entries. |
 | Logical contents and physical state are distinct | A reused transient still has undefined logical contents, while its placed RHI handle begins in the last submitted physical state. The pool hands that state to FrameGraph rather than asking a backend to ignore a mismatched barrier. |
-| Rollback token is supplied by the frame driver | RHI completed tokens may be unavailable while a frame is in progress. The product driver obtains a valid completed token before `RHIDevice::BeginFrame()` and passes it through the render-runtime physicalization hook. |
+| Rollback token is supplied by the frame driver | RHI completed tokens may be unavailable while a frame is in progress. The product driver obtains a valid completed token before `Device::BeginFrame()` and passes it through the render-runtime physicalization hook. |
 | Active-batch cleanup transfers ownership | `Physicalize()` must not call backend `Destroy*` / `ReleaseBackingBlock` while the presentation batch is active. Forward queues incompatible or failed fresh groups with their creation-time rollback token and releases them from `EndFrame()` only after submit/abort closed the batch. |
 | Active retirement poisons instead of recycling | `ActiveFresh` / `ActiveReused` resources have no submitted GPU progress token. Treating a lifecycle retirement notification as proof of completion would silently reuse unsafe GPU memory. |
 | Unsupported domains fail visibly | Acceleration-structure and scratch physicalization still require a native AS/scratch owner. Until that lands, planner/runtime paths return explicit errors instead of substituting buffers or dropping barriers. |

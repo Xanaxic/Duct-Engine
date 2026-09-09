@@ -543,7 +543,7 @@ LRESULT CALLBACK Window::Impl::WindowSubclassProc(HWND hwnd, UINT message, WPARA
         case win32::Win32CaptionButtonCommand::Minimize:
             ShowWindow(hwnd, SW_MINIMIZE);
             return 0;
-        case win32::Win32CaptionButtonCommand::MaximizeOrRestore:
+        case win32::Win32CaptionButtonCommand::ToggleMaximize:
             return DefSubclassProc(hwnd, WM_SYSCOMMAND, IsZoomed(hwnd) ? SC_RESTORE : SC_MAXIMIZE,
                                    lParam);
         case win32::Win32CaptionButtonCommand::Close:
@@ -767,7 +767,7 @@ auto Window::Impl::EnableWin32CustomChrome() -> Result<void> {
     chromeCapabilities_.clientChromeHitTest = true;
     chromeCapabilities_.maximizeButtonActionOwner = WindowMaximizeButtonActionOwner::Platform;
     chromeCapabilities_.interactiveResizePresentationOwner =
-        WindowInteractiveResizePresentationOwner::Platform;
+        InteractiveResizePresentationOwner::Platform;
     chromeCapabilities_.diagnostic = "Win32/DWM custom editor chrome active";
 
     SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,

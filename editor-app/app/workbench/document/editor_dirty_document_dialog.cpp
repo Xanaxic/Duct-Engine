@@ -92,23 +92,23 @@ auto DrawDirtyDocumentDialog(const DirtyDocumentDialogDesc& desc)
                                     frame.Context(), canvas,
                                     {.id = {.value = "editor.pending_close.modal.shell"},
                                      .title = desc.title,
-                                     .titleFontRole = ui_theme::UiFontRole::PanelTitleStrong,
+                                     .titleFontRole = ui_theme::FontRole::PanelTitleStrong,
                                      .modalRect = modalRect,
                                      .headerRect = regions.headerRect,
                                      .bodyRect = regions.bodyRect,
                                      .footerRect = regions.footerRect}));
 
     DUCT_TRY_ASSIGN(const auto warning,
-                    frame.Context().ResolveColor(ui_theme::UiColorRole::Warning));
+                    frame.Context().ResolveColor(ui_theme::ColorRole::Warning));
     DUCT_TRY_ASSIGN(const auto textPrimary,
-                    frame.Context().ResolveColor(ui_theme::UiColorRole::TextPrimary));
+                    frame.Context().ResolveColor(ui_theme::ColorRole::TextPrimary));
     DUCT_TRY_ASSIGN(const auto textSecondary,
-                    frame.Context().ResolveColor(ui_theme::UiColorRole::TextSecondary));
+                    frame.Context().ResolveColor(ui_theme::ColorRole::TextSecondary));
     DUCT_TRY_ASSIGN(const auto errorColor,
-                    frame.Context().ResolveColor(ui_theme::UiColorRole::Error));
-    DUCT_TRY_ASSIGN(const auto bodyFont, frame.Context().ResolveFont(ui_theme::UiFontRole::Body));
+                    frame.Context().ResolveColor(ui_theme::ColorRole::Error));
+    DUCT_TRY_ASSIGN(const auto bodyFont, frame.Context().ResolveFont(ui_theme::FontRole::Body));
     DUCT_TRY_ASSIGN(const auto annotationFont,
-                    frame.Context().ResolveFont(ui_theme::UiFontRole::Annotation));
+                    frame.Context().ResolveFont(ui_theme::FontRole::Annotation));
 
     const float padding = kContentPadding * uiScale;
     const float iconSize = kIconSize * uiScale;
@@ -174,7 +174,7 @@ auto DrawDirtyDocumentDialog(const DirtyDocumentDialogDesc& desc)
                          .kind = editor_widgets::ButtonKind::Dialog,
                          .semantics = {.role = editor_widgets::ActionRole::Secondary},
                          .label = "Cancel",
-                         .fontRole = ui_theme::UiFontRole::Body,
+                         .fontRole = ui_theme::FontRole::Body,
                          .scale = layoutScale}));
     DUCT_TRY_ASSIGN(
         auto discard,
@@ -186,7 +186,7 @@ auto DrawDirtyDocumentDialog(const DirtyDocumentDialogDesc& desc)
              .semantics = {.role = editor_widgets::ActionRole::Secondary,
                            .effect = editor_widgets::ActionEffect::DestructiveCommit},
              .label = "Discard",
-             .fontRole = ui_theme::UiFontRole::Body,
+             .fontRole = ui_theme::FontRole::Body,
              .scale = layoutScale}));
     DUCT_TRY_ASSIGN(auto save, editor_widgets::Button(
                                    frame.Context(), canvas,
@@ -195,7 +195,7 @@ auto DrawDirtyDocumentDialog(const DirtyDocumentDialogDesc& desc)
                                     .kind = editor_widgets::ButtonKind::Dialog,
                                     .semantics = {.role = editor_widgets::ActionRole::Primary},
                                     .label = "Save",
-                                    .fontRole = ui_theme::UiFontRole::Body,
+                                    .fontRole = ui_theme::FontRole::Body,
                                     .scale = layoutScale}));
 
     if (save.clicked) {

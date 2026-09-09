@@ -5,7 +5,7 @@
 #include "engine/core/error/result.h"
 
 namespace duct::rhi {
-class RHIDevice;
+class Device;
 }
 
 namespace duct::app {
@@ -16,9 +16,9 @@ namespace product_render_runtime::detail {
 
 // Application remains the public ownership entry point. This borrowed-service seam is limited to
 // lifecycle/RHI outcome tests that cannot construct platform-owned Application state.
-[[nodiscard]] auto RunProductRenderFrame(rhi::RHIDevice& device,
+[[nodiscard]] auto RunFrame(rhi::Device& device,
                                          RenderPathRuntimeContract& renderPathRuntime,
-                                         EngineContext& context) -> Result<RenderFrameOutcome>;
+                                         EngineContext& context) -> Result<FrameOutcome>;
 
 } // namespace product_render_runtime::detail
 } // namespace duct::app

@@ -28,17 +28,17 @@ struct StartupAnimationFrame final {
 // millisecond timestamp, which keeps interpolation and scheduling deterministic in tests.
 class StartupWindowAnimation final {
   public:
-    [[nodiscard]] static auto Create(const StartupSplashSnapshot& snapshot,
+    [[nodiscard]] static auto Create(const SplashSnapshot& snapshot,
                                      std::uint64_t monotonicMilliseconds)
         -> Result<StartupWindowAnimation>;
 
-    [[nodiscard]] auto Update(const StartupSplashSnapshot& snapshot,
+    [[nodiscard]] auto Update(const SplashSnapshot& snapshot,
                               std::uint64_t monotonicMilliseconds) -> Result<void>;
     [[nodiscard]] auto Sample(std::uint64_t monotonicMilliseconds) const
         -> Result<StartupAnimationFrame>;
 
   private:
-    StartupWindowAnimation(const StartupSplashSnapshot& snapshot,
+    StartupWindowAnimation(const SplashSnapshot& snapshot,
                            std::uint64_t monotonicMilliseconds) noexcept;
 
     std::uint64_t epochMilliseconds_ = 0;

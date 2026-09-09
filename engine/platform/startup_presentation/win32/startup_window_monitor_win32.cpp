@@ -15,29 +15,29 @@ namespace duct::startup_presentation::detail::win32 {
 namespace {
 
 [[nodiscard]] auto DescribeMonitor(HMONITOR monitor, std::optional<Error> fallbackDiagnostic)
-    -> Result<StartupMonitorSelection> {
+    -> Result<MonitorSelection> {
     if (monitor == nullptr) {
-        return Result<StartupMonitorSelection>::Err(
+        return Result<MonitorSelection>::Err(
             MakeStateError("Startup monitor selection returned a null monitor"));
     }
 
     MONITORINFO info{};
     info.cbSize = sizeof(info);
     if (!GetMonitorInfoW(monitor, &info)) {
-        return Result<StartupMonitorSelection>::Err(
+        return Result<MonitorSelection>::Err(
             MakeWin32Error("GetMonitorInfoW(startup monitor)", GetLastError()));
     }
     if (info.rcWork.right <= info.rcWork.left || info.rcWork.bottom <= info.rcWork.top) {
-        return Result<StartupMonitorSelection>::Err(
+        return Result<MonitorSelection>::Err(
             ErrorCode::PlatformFailure, "Startup monitor reported an empty physical work area",
             ErrorSubsystem::Platform);
     }
 
     const std::int64_t workWidth = static_cast<std::int64_t>(info.rcWork.right) - info.rcWork.left;
     const std::int64_t workHeight = static_cast<std::int64_t>(info.rcWork.bottom) - info.rcWork.top;
-    return Result<StartupMonitorSelection>::Ok(StartupMonitorSelection{
+    return Result<MonitorSelection>::Ok(MonitorSelection{
         .monitor = monitor,
-        .workArea = StartupMonitorWorkArea{.left = info.rcWork.left,
+        .workArea = MonitorWorkArea{.left = info.rcWork.left,
                                            .top = info.rcWork.top,
                                            .right = info.rcWork.right,
                                            .bottom = info.rcWork.bottom},
@@ -52,10 +52,10 @@ namespace {
 
 } // namespace
 
-auto SelectInitialStartupMonitor(StartupWindowPlacement placement)
-    -> Result<StartupMonitorSelection> {
-    if (placement != StartupWindowPlacement::CursorMonitorWithPrimaryFallback) {
-        return Result<StartupMonitorSelection>::Err(
+auto SelectInitialMonitor(SplashPlacement placement)
+    -> Result<MonitorSelection> {
+    if (placement != SplashPlacement::CursorMonitorWithPrimaryFallback) {
+        return Result<MonitorSelection>::Err(
             ErrorCode::InvalidData, "Startup monitor placement policy is unsupported",
             ErrorSubsystem::Platform);
     }
@@ -79,11 +79,11 @@ auto SelectInitialStartupMonitor(StartupWindowPlacement placement)
     return DescribeMonitor(monitor, std::move(fallbackDiagnostic));
 }
 
-auto SelectStartupMonitorForSuggestedBounds(const RECT& suggestedBounds)
-    -> Result<StartupMonitorSelection> {
+auto SelectMonitorForSuggestedBounds(const RECT& suggestedBounds)
+    -> Result<MonitorSelection> {
     if (suggestedBounds.right <= suggestedBounds.left ||
         suggestedBounds.bottom <= suggestedBounds.top) {
-        return Result<StartupMonitorSelection>::Err(
+        return Result<MonitorSelection>::Err(
             ErrorCode::InvalidData, "WM_DPICHANGED supplied empty suggested startup bounds",
             ErrorSubsystem::Platform);
     }
@@ -91,25 +91,25 @@ auto SelectStartupMonitorForSuggestedBounds(const RECT& suggestedBounds)
     return DescribeMonitor(monitor, std::nullopt);
 }
 
-auto SelectStartupMonitorForWindow(HWND window) -> Result<StartupMonitorSelection> {
+auto SelectMonitorForWindow(HWND window) -> Result<MonitorSelection> {
     if (window == nullptr) {
-        return Result<StartupMonitorSelection>::Err(
+        return Result<MonitorSelection>::Err(
             MakeStateError("Startup monitor query requires a valid HWND"));
     }
     RECT windowBounds{};
     if (!GetWindowRect(window, &windowBounds)) {
-        return Result<StartupMonitorSelection>::Err(
+        return Result<MonitorSelection>::Err(
             MakeWin32Error("GetWindowRect(startup monitor)", GetLastError()));
     }
     if (windowBounds.right <= windowBounds.left || windowBounds.bottom <= windowBounds.top) {
-        return Result<StartupMonitorSelection>::Err(ErrorCode::PlatformFailure,
+        return Result<MonitorSelection>::Err(ErrorCode::PlatformFailure,
                                                     "Startup HWND reported empty physical bounds",
                                                     ErrorSubsystem::Platform);
     }
     return DescribeMonitor(MonitorFromRect(&windowBounds, MONITOR_DEFAULTTONEAREST), std::nullopt);
 }
 
-auto QueryStartupWindowDpi(HWND window) -> Result<std::uint32_t> {
+auto QueryWindowDpi(HWND window) -> Result<std::uint32_t> {
     if (window == nullptr) {
         return Result<std::uint32_t>::Err(
             MakeStateError("Startup DPI query requires a valid HWND"));
@@ -123,7 +123,7 @@ auto QueryStartupWindowDpi(HWND window) -> Result<std::uint32_t> {
     return Result<std::uint32_t>::Ok(dpi);
 }
 
-auto ApplyStartupWindowLayout(HWND window, const StartupPhysicalLayout& layout,
+auto ApplyPhysicalLayout(HWND window, const PhysicalLayout& layout,
                               HMONITOR expectedMonitor, std::optional<std::uint32_t> expectedDpi)
     -> Result<void> {
     if (window == nullptr || expectedMonitor == nullptr) {
@@ -174,7 +174,7 @@ auto ApplyStartupWindowLayout(HWND window, const StartupPhysicalLayout& layout,
             MakeStateError("Startup HWND did not remain on the selected monitor"));
     }
     if (expectedDpi.has_value()) {
-        auto finalDpi = QueryStartupWindowDpi(window);
+        auto finalDpi = QueryWindowDpi(window);
         if (finalDpi.IsErr()) {
             return Result<void>::Err(std::move(finalDpi).TakeError());
         }
@@ -186,30 +186,30 @@ auto ApplyStartupWindowLayout(HWND window, const StartupPhysicalLayout& layout,
     return Result<void>::Ok();
 }
 
-auto ApplyInitialStartupWindowLayout(HWND window, const StartupSplashSpec& spec,
-                                     const StartupMonitorSelection& monitor,
+auto ApplyInitialPhysicalLayout(HWND window, const SplashSpec& spec,
+                                     const MonitorSelection& monitor,
                                      std::optional<std::uint32_t> dpiOverride)
-    -> Result<StartupAppliedWindowLayout> {
+    -> Result<AppliedWindowLayout> {
     Result<std::uint32_t> windowDpi = dpiOverride.has_value()
                                           ? Result<std::uint32_t>::Ok(*dpiOverride)
-                                          : QueryStartupWindowDpi(window);
+                                          : QueryWindowDpi(window);
     if (windowDpi.IsErr()) {
-        return Result<StartupAppliedWindowLayout>::Err(std::move(windowDpi).TakeError());
+        return Result<AppliedWindowLayout>::Err(std::move(windowDpi).TakeError());
     }
     const std::uint32_t resolvedDpi = windowDpi.Unwrap();
-    auto physicalLayout = ResolveStartupPhysicalLayout(spec, monitor.workArea, resolvedDpi);
+    auto physicalLayout = ResolvePhysicalLayout(spec, monitor.workArea, resolvedDpi);
     if (physicalLayout.IsErr()) {
-        return Result<StartupAppliedWindowLayout>::Err(std::move(physicalLayout).TakeError());
+        return Result<AppliedWindowLayout>::Err(std::move(physicalLayout).TakeError());
     }
-    const StartupPhysicalLayout layout = physicalLayout.Unwrap();
-    auto applied = ApplyStartupWindowLayout(
+    const PhysicalLayout layout = physicalLayout.Unwrap();
+    auto applied = ApplyPhysicalLayout(
         window, layout, monitor.monitor,
         dpiOverride.has_value() ? std::nullopt : std::optional<std::uint32_t>{resolvedDpi});
     if (applied.IsErr()) {
-        return Result<StartupAppliedWindowLayout>::Err(std::move(applied).TakeError());
+        return Result<AppliedWindowLayout>::Err(std::move(applied).TakeError());
     }
-    return Result<StartupAppliedWindowLayout>::Ok(
-        StartupAppliedWindowLayout{.layout = layout, .dpi = resolvedDpi});
+    return Result<AppliedWindowLayout>::Ok(
+        AppliedWindowLayout{.layout = layout, .dpi = resolvedDpi});
 }
 
 } // namespace duct::startup_presentation::detail::win32

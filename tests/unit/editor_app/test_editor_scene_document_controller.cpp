@@ -42,7 +42,7 @@ struct ControllerHarness {
     duct::core::TypeRegistry typeRegistry;
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
-    duct::scene::SceneSerializer serializer{typeRegistry};
+    duct::scene::Serializer serializer{typeRegistry};
     duct::editor_framework::CommandStack commandStack;
     duct::editor_framework::EditContext editContext{.sceneWorld = &sceneWorld};
     duct::editor::SceneInteractionSession interaction;
@@ -122,7 +122,7 @@ struct ControllerHarness {
     }
 };
 
-[[nodiscard]] auto SaveFixtureSceneFile(duct::scene::SceneSerializer& serializer,
+[[nodiscard]] auto SaveFixtureSceneFile(duct::scene::Serializer& serializer,
                                         const std::filesystem::path& path, std::size_t entityCount)
     -> duct::Result<void> {
     duct::ecs::World world;
@@ -196,7 +196,7 @@ void AppendUnknownRecord(std::vector<std::byte>& data, duct::core::SceneEntityId
 }
 
 // One-entity v6 scene with an appended unknown record; returns the entity id.
-auto MakeUnknownRecordSceneBytes(duct::scene::SceneSerializer& serializer,
+auto MakeUnknownRecordSceneBytes(duct::scene::Serializer& serializer,
                                  duct::core::SceneEntityId& outEntityId) -> std::vector<std::byte> {
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
@@ -553,7 +553,7 @@ TEST(EditorSceneDocumentController, SaveAsFailureKeepsSourceIdentityAndBinding) 
     harness.SetProject(temp.Subpath("Project"), contentRoot);
     const auto handle = harness.RegisterUnsaved();
     const auto originalId = harness.documents.GetActiveDocument()->Id();
-    auto writer = duct::asset_database::ProjectAssetWriteSession::Begin(temp.Subpath("Project"));
+    auto writer = duct::asset_database::WriteSession::Begin(temp.Subpath("Project"));
     ASSERT_TRUE(writer.IsOk());
     auto controller = harness.Controller();
 
@@ -585,7 +585,7 @@ TEST(EditorSceneDocumentController, BusyWriterDoesNotReturnSaved) {
     ASSERT_TRUE(handle.IsOk());
     harness.documents.SetActiveDocument(handle.Unwrap());
     harness.binding.requiresInitialSave = true;
-    auto writer = duct::asset_database::ProjectAssetWriteSession::Begin(temp.Subpath("Project"));
+    auto writer = duct::asset_database::WriteSession::Begin(temp.Subpath("Project"));
     ASSERT_TRUE(writer.IsOk());
     auto controller = harness.Controller();
 
@@ -691,7 +691,7 @@ TEST(EditorDocumentController, SaveAndCloseBusyWriterKeepsPendingClose) {
     ASSERT_TRUE(handle.IsOk());
     harness.documents.SetActiveDocument(handle.Unwrap());
     harness.binding.requiresInitialSave = true;
-    auto writer = duct::asset_database::ProjectAssetWriteSession::Begin(temp.Subpath("Project"));
+    auto writer = duct::asset_database::WriteSession::Begin(temp.Subpath("Project"));
     ASSERT_TRUE(writer.IsOk());
 
     duct::editor::DocumentController controller;

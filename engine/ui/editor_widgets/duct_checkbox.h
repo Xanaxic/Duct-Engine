@@ -18,7 +18,7 @@ enum class CheckboxState : std::uint8_t {
 struct CheckboxDesc {
     dgui::Rect rect{};
     CheckboxState state = CheckboxState::Unchecked;
-    ui_runtime::UiLayoutScale scale;
+    ui_runtime::LayoutScale scale;
 };
 
 /// Draws the catalog Checkbox state without owning product value or row interaction.

@@ -42,12 +42,12 @@ TEST(DuctToolWindowChrome, ActiveStateUsesExistingThemeRolesWithoutNewColors) {
     const auto active = ResolveToolWindowChromeVisualRoles(true);
     const auto inactive = ResolveToolWindowChromeVisualRoles(false);
 
-    EXPECT_EQ(active.background, duct::ui_theme::UiColorRole::SurfaceChrome);
-    EXPECT_EQ(inactive.background, duct::ui_theme::UiColorRole::SurfaceChrome);
-    EXPECT_EQ(active.title, duct::ui_theme::UiColorRole::TextPrimary);
-    EXPECT_EQ(inactive.title, duct::ui_theme::UiColorRole::TextSecondary);
-    EXPECT_EQ(active.divider, duct::ui_theme::UiColorRole::Divider);
-    EXPECT_EQ(inactive.divider, duct::ui_theme::UiColorRole::Divider);
+    EXPECT_EQ(active.background, duct::ui_theme::ColorRole::SurfaceChrome);
+    EXPECT_EQ(inactive.background, duct::ui_theme::ColorRole::SurfaceChrome);
+    EXPECT_EQ(active.title, duct::ui_theme::ColorRole::TextPrimary);
+    EXPECT_EQ(inactive.title, duct::ui_theme::ColorRole::TextSecondary);
+    EXPECT_EQ(active.divider, duct::ui_theme::ColorRole::Divider);
+    EXPECT_EQ(inactive.divider, duct::ui_theme::ColorRole::Divider);
 }
 
 TEST(DuctToolWindowChrome, CriticalWidthKeepsValidGeometryAndDropsOptionalControls) {

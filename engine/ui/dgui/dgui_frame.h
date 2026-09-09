@@ -44,7 +44,7 @@ class Frame final {
     Frame(Frame&& other) noexcept;
     auto operator=(Frame&& other) noexcept -> Frame&;
 
-    [[nodiscard]] auto HostToken() const noexcept -> ui_runtime::UiHostFrameToken {
+    [[nodiscard]] auto HostToken() const noexcept -> ui_runtime::HostFrameToken {
         return hostToken_;
     }
     [[nodiscard]] auto Context() noexcept -> dgui::Context& { return context_; }
@@ -58,7 +58,7 @@ class Frame final {
 
     // End only finalizes the DGUI semantic recording session.  The backend
     // still owns native EndFrame/Render and must be called by the app layer.
-    [[nodiscard]] auto End() -> Result<ui_runtime::UiSemanticFrameToken>;
+    [[nodiscard]] auto End() -> Result<ui_runtime::SemanticFrameToken>;
     [[nodiscard]] auto Abort() -> Result<void>;
 
   private:
@@ -78,7 +78,7 @@ class Frame final {
 
     Runtime* runtime_ = nullptr;
     dgui::Context context_{};
-    ui_runtime::UiHostFrameToken hostToken_{};
+    ui_runtime::HostFrameToken hostToken_{};
     std::vector<WindowScopeRecord> windowScopes_{};
     std::uint64_t nextScopeId_ = 1;
     bool active_ = false;
@@ -97,7 +97,7 @@ class Runtime final {
     Runtime(Runtime&&) = delete;
     auto operator=(Runtime&&) -> Runtime& = delete;
 
-    [[nodiscard]] auto BeginFrame(ui_runtime::UiHostFrameToken hostToken,
+    [[nodiscard]] auto BeginFrame(ui_runtime::HostFrameToken hostToken,
                                   const ui_runtime::UiDrawContext& ui) -> Result<Frame>;
     [[nodiscard]] auto IsFrameActive(std::uint64_t serial) const noexcept -> bool;
     // Clear generation-owned semantic state after the native backend has been
@@ -150,7 +150,7 @@ class Runtime final {
 
     friend class Frame;
     friend class Context;
-    friend auto detail::BuildDguiContext(Runtime&, ui_runtime::UiHostFrameToken,
+    friend auto detail::BuildDguiContext(Runtime&, ui_runtime::HostFrameToken,
                                          const ui_runtime::UiDrawContext&) -> Result<Context>;
 };
 

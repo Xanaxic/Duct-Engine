@@ -28,24 +28,24 @@ standards:
 
 - 只依赖 `duct_core` 和数学数据类型。
 - public headers 不包含 Dear ImGui，不暴露 `ImFont*`、draw list 或 native texture id。
-- `IUiFontResolver` 只解析 opaque `UiFontHandle`；真实 atlas 由 `duct_imgui_backend`
+- `IFontResolver` 只解析 opaque `FontHandle`；真实 atlas 由 `duct_imgui_backend`
   持有，backend 通过 resolver 注入运行时。
 - icon role 是语义角色，atlas texture/UV 由 `duct_ui_runtime` 的 generated manifest 提供。
 
 ## 当前合同
 
-- `UiThemeId::EditorGraphite`、`UiColorRole`、`UiMetricRole`、`UiFontRole` 和
-  `UiFontBinding` 是唯一公共主题 API。
+- `ThemeId::EditorGraphite`、`ColorRole`、`MetricRole`、`FontRole` 和
+  `FontBinding` 是唯一公共主题 API。
 - `ResolveThemeTokens()` 用 user scale 解析逻辑 metric/font size，并以该逻辑字号请求 backend atlas
   binding；framebuffer scale 由 backend font source 的 rasterizer density 独立携带，不得乘进逻辑字号，
   也不得在 DGUI draw 时请求第二个 bake size。字体、字号、role 越界和空
   resolver 均显式返回 `Result` 错误，不使用默认主题或静默 fallback。
 - `MakeEditorGraphiteSource()` 是字体 family/style/size 的唯一 authoring owner；backend font atlas
   从同一 source 枚举并烘焙资产。Project Manager、Editor style sheet、pane 和 widget 只能引用
-  `UiFontRole`，不得持有 resolver、创建私有 `UiFontSpec` 或覆写 binding size。
+  `FontRole`，不得持有 resolver、创建私有 `FontSpec` 或覆写 binding size。
 - `ResizePresentation` role 为 Product UI resize overlay 提供独立的 16px atlas binding，避免把
   `Heading` binding 重采样到平台约定的 resize label 尺寸。
-- `UiThemeRuntimeStore` 只拥有当前运行时 token；`Reset()` 不触碰 backend/native style。
+- `RuntimeStore` 只拥有当前运行时 token；`Reset()` 不触碰 backend/native style。
 - `generated/editor_icon_roles.generated.h` 的 role namespace 是 `ui_theme`，生成来源和
   hash 由 `tools/ui_icon_atlas/build_editor_icon_atlas.py` 校验。
 - source token 的颜色按 sRGB 8-bit 录入，runtime token 保持 linear float4；转换只发生在

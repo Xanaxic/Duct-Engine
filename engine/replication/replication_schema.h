@@ -39,10 +39,10 @@ struct ReplicatedComponentSchema {
     std::vector<ReplicatedPropertySchema> properties;
 };
 
-class ReplicationSchema {
+class Schema {
 public:
-    ReplicationSchema() = default;
-    explicit ReplicationSchema(std::vector<ReplicatedComponentSchema> components);
+    Schema() = default;
+    explicit Schema(std::vector<ReplicatedComponentSchema> components);
 
     [[nodiscard]] auto FindComponent(std::uint64_t typeHash) const
         -> const ReplicatedComponentSchema*;
@@ -53,9 +53,9 @@ private:
     std::vector<ReplicatedComponentSchema> components_;
 };
 
-[[nodiscard]] auto BuildReplicationSchema(const core::TypeRegistry& typeRegistry,
-                                          const ReplicationComponentSet& componentSet)
-    -> Result<ReplicationSchema>;
+[[nodiscard]] auto BuildSchema(const core::TypeRegistry& typeRegistry,
+                                          const ComponentSet& componentSet)
+    -> Result<Schema>;
 
 [[nodiscard]] auto ComputeSchemaHash(const ReplicatedComponentSchema& component)
     -> Result<std::uint64_t>;

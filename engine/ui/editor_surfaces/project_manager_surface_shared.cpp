@@ -93,18 +93,18 @@ namespace duct::editor::detail {
     return dgui::Vec2{origin.x + rect.x + rect.width, origin.y + rect.y + rect.height};
 }
 
-[[nodiscard]] auto TextSize(const ui_theme::UiFontBinding& font, std::string_view text) noexcept
+[[nodiscard]] auto TextSize(const ui_theme::FontBinding& font, std::string_view text) noexcept
     -> dgui::Vec2 {
     auto measured = dgui::MeasureText(font, text);
     return measured.IsOk() ? measured.Unwrap() : dgui::Vec2{};
 }
 
-auto Text(dgui::Canvas& canvas, const ui_theme::UiFontBinding& font, const dgui::Vec2& pos,
+auto Text(dgui::Canvas& canvas, const ui_theme::FontBinding& font, const dgui::Vec2& pos,
           dgui::Color color, std::string_view text) noexcept -> void {
     canvas.AddText(font, pos, color, text).Unwrap();
 }
 
-auto ClippedText(dgui::Canvas& canvas, const ui_theme::UiFontBinding& font,
+auto ClippedText(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
                  const dgui::Vec2& pos, dgui::Color color, std::string_view text,
                  const dgui::Vec2& clipMin, const dgui::Vec2& clipMax) noexcept -> void {
     canvas.AddTextClipped(font, pos, color, text, clipMin, clipMax).Unwrap();

@@ -14,7 +14,7 @@
 
 namespace duct::render_residency {
 class RenderResidencyManager;
-class RenderResidencyUploadTransaction;
+class UploadTransaction;
 } // namespace duct::render_residency
 
 namespace duct::resource {
@@ -23,7 +23,7 @@ class ResourceRegistry;
 } // namespace duct::resource
 
 namespace duct::rhi {
-class RHIDevice;
+class Device;
 }
 
 namespace duct::render_pipeline_forward {
@@ -36,7 +36,7 @@ struct ForwardPreparedEnvironment {
 
 class ForwardEnvironment final {
   public:
-    static auto Create(rhi::RHIDevice& device, const shader::PipelineLayoutDescriptor& sceneLayout)
+    static auto Create(rhi::Device& device, const shader::PipelineLayoutDescriptor& sceneLayout)
         -> Result<std::unique_ptr<ForwardEnvironment>>;
 
     ~ForwardEnvironment();
@@ -54,11 +54,11 @@ class ForwardEnvironment final {
     }
 
     [[nodiscard]] auto Prepare(const scene_renderer::RenderSceneEnvironmentState& environment,
-                               ForwardEnvironmentPolicy policy, resource::AssetRegistry& assets,
+                               EnvironmentPolicy policy, resource::AssetRegistry& assets,
                                resource::ResourceRegistry& resources,
                                render_residency::RenderResidencyManager& residency,
                                ForwardPipelineFrameDiagnostics& diagnostics,
-                               render_residency::RenderResidencyUploadTransaction* upload)
+                               render_residency::UploadTransaction* upload)
         -> Result<void>;
 
     void Invalidate() noexcept;
@@ -67,7 +67,7 @@ class ForwardEnvironment final {
     ForwardEnvironment() noexcept = default;
     void Destroy() noexcept;
 
-    rhi::RHIDevice* device_ = nullptr;
+    rhi::Device* device_ = nullptr;
     rhi::BindGroupLayoutHandle environmentBindGroupLayout_{};
     resource::ResourceRegistry* resourceRegistry_ = nullptr;
     resource::ResourceHandle<resource::TextureResource> brdfLutHandle_{};

@@ -95,9 +95,9 @@ constexpr std::uint32_t kEditorFramesInFlight = 2;
 }
 
 [[nodiscard]] auto
-SupplementalFaultStageName(imgui_backend::SupplementalPresentationFaultStage stage) noexcept
+SupplementalFaultStageName(imgui_backend::SupplementalFaultStage stage) noexcept
     -> const char* {
-    using Stage = imgui_backend::SupplementalPresentationFaultStage;
+    using Stage = imgui_backend::SupplementalFaultStage;
     switch (stage) {
     case Stage::PlatformWindowCreate:
         return "platform-window-create";
@@ -142,17 +142,17 @@ SupplementalFaultStageName(imgui_backend::SupplementalPresentationFaultStage sta
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto EditorCompositeCapabilities() -> std::vector<render::RenderCapability> {
+[[nodiscard]] auto EditorCompositeCapabilities() -> std::vector<render::Capability> {
     return {
-        render::RenderCapability::SwapchainOutput, render::RenderCapability::ViewportTextureOutput,
-        render::RenderCapability::OffscreenOutput, render::RenderCapability::UiCompositeFrame,
-        render::RenderCapability::FrameGraphBuild,
+        render::Capability::SwapchainOutput, render::Capability::ViewportTextureOutput,
+        render::Capability::OffscreenOutput, render::Capability::UiCompositeFrame,
+        render::Capability::FrameGraphBuild,
     };
 }
 
 [[nodiscard]] auto ToRenderRuntimeContext(app::EngineContext& context)
-    -> render_runtime::RenderRuntimeContext {
-    return render_runtime::RenderRuntimeContext{
+    -> render_runtime::Context {
+    return render_runtime::Context{
         .rhiDevice = context.rhiDevice,
         .primaryPresentationTarget = context.primaryPresentationTarget,
         .gpuRuntime = context.gpuRuntime,
@@ -168,9 +168,9 @@ SupplementalFaultStageName(imgui_backend::SupplementalPresentationFaultStage sta
 }
 
 [[nodiscard]] auto ResolveEditorViewportFallbackExtent(app::EngineContext& engine)
-    -> Result<render::RenderExtent2D> {
+    -> Result<render::Extent2D> {
     if (engine.rhiDevice == nullptr) {
-        return Result<render::RenderExtent2D>::Err(ErrorCode::InvalidData,
+        return Result<render::Extent2D>::Err(ErrorCode::InvalidData,
                                                    "Editor composite setup requires an RHI device",
                                                    duct::ErrorSubsystem::Editor);
     }
@@ -181,21 +181,21 @@ SupplementalFaultStageName(imgui_backend::SupplementalPresentationFaultStage sta
                                     "Editor composite presentation target query failed");
     }
     const auto targetInfo = targetInfoResult.Unwrap();
-    return Result<render::RenderExtent2D>::Ok(
-        render::RenderExtent2D{.width = targetInfo.width, .height = targetInfo.height});
+    return Result<render::Extent2D>::Ok(
+        render::Extent2D{.width = targetInfo.width, .height = targetInfo.height});
 }
 
 [[nodiscard]] auto BuildEditorCompositeOutputSet(app::EngineContext& engine,
-                                                 const render_runtime::RenderRuntimeInstance* scene,
-                                                 render::RenderExtent2D viewportExtent)
-    -> Result<render::RenderOutputSetDesc> {
+                                                 const render_runtime::Instance* scene,
+                                                 render::Extent2D viewportExtent)
+    -> Result<render::OutputSetDesc> {
     if (engine.rhiDevice == nullptr) {
-        return Result<render::RenderOutputSetDesc>::Err(
+        return Result<render::OutputSetDesc>::Err(
             ErrorCode::InvalidData, "Editor composite setup requires an RHI device",
             duct::ErrorSubsystem::Editor);
     }
     if (viewportExtent.width == 0 || viewportExtent.height == 0) {
-        return Result<render::RenderOutputSetDesc>::Err(
+        return Result<render::OutputSetDesc>::Err(
             ErrorCode::InvalidData, "Editor composite viewport output extent must be non-zero",
             duct::ErrorSubsystem::Editor);
     }
@@ -207,51 +207,51 @@ SupplementalFaultStageName(imgui_backend::SupplementalPresentationFaultStage sta
     }
     const auto targetInfo = targetInfoResult.Unwrap();
 
-    render::RenderOutputSetDesc outputSet;
-    outputSet.outputs.push_back(render::RenderOutputDesc{
-        .outputId = render::RenderOutputId{"editor.viewport"},
-        .surfaceId = render::RenderSurfaceId{"editor.scene.viewport"},
-        .kind = render::RenderOutputKind::ViewportTexture,
+    render::OutputSetDesc outputSet;
+    outputSet.outputs.push_back(render::OutputDesc{
+        .outputId = render::OutputId{"editor.viewport"},
+        .surfaceId = render::SurfaceId{"editor.scene.viewport"},
+        .kind = render::OutputKind::ViewportTexture,
         .format = scene != nullptr && scene->GetPersistentOutput().has_value()
                       ? scene->GetPersistentOutput()->format
                       : rhi::Format::R8G8B8A8_UNorm,
         .extent = viewportExtent,
-        .extentPolicy = render::RenderViewportExtentPolicy::SameFrameLayoutResolved,
+        .extentPolicy = render::ViewportExtentPolicy::SameFrameLayoutResolved,
     });
-    outputSet.outputs.push_back(render::RenderOutputDesc{
-        .outputId = render::RenderOutputId{"editor.swapchain"},
-        .surfaceId = render::RenderSurfaceId{"application.window.swapchain"},
-        .kind = render::RenderOutputKind::Swapchain,
+    outputSet.outputs.push_back(render::OutputDesc{
+        .outputId = render::OutputId{"editor.swapchain"},
+        .surfaceId = render::SurfaceId{"application.window.swapchain"},
+        .kind = render::OutputKind::Swapchain,
         .format = targetInfo.colorFormat,
         .extent =
-            render::RenderExtent2D{
+            render::Extent2D{
                 .width = targetInfo.width,
                 .height = targetInfo.height,
             },
-        .extentPolicy = render::RenderViewportExtentPolicy::SameFrameLayoutResolved,
+        .extentPolicy = render::ViewportExtentPolicy::SameFrameLayoutResolved,
     });
-    return Result<render::RenderOutputSetDesc>::Ok(std::move(outputSet));
+    return Result<render::OutputSetDesc>::Ok(std::move(outputSet));
 }
 
 [[nodiscard]] auto BuildEditorCompositeSetupDesc(app::EngineContext& engine,
-                                                 const render_runtime::RenderRuntimeInstance* scene)
-    -> Result<render::RenderSetupDesc> {
+                                                 const render_runtime::Instance* scene)
+    -> Result<render::SetupDesc> {
     auto fallbackViewportExtent = ResolveEditorViewportFallbackExtent(engine);
     if (fallbackViewportExtent.IsErr()) {
-        return Result<render::RenderSetupDesc>::Err(std::move(fallbackViewportExtent).TakeError());
+        return Result<render::SetupDesc>::Err(std::move(fallbackViewportExtent).TakeError());
     }
     auto outputSetResult =
         BuildEditorCompositeOutputSet(engine, scene, fallbackViewportExtent.Unwrap());
     if (outputSetResult.IsErr()) {
-        return Result<render::RenderSetupDesc>::Err(std::move(outputSetResult).TakeError());
+        return Result<render::SetupDesc>::Err(std::move(outputSetResult).TakeError());
     }
-    render::RenderSetupDesc desc;
+    render::SetupDesc desc;
     desc.pipelineId = render_pipeline_forward::kForwardRenderPipelineId;
     desc.outputSet = std::move(outputSetResult).Unwrap();
     desc.capabilityRequest.required = {
-        render::RenderCapability::SwapchainOutput, render::RenderCapability::ViewportTextureOutput,
-        render::RenderCapability::OffscreenOutput, render::RenderCapability::UiCompositeFrame,
-        render::RenderCapability::FrameGraphBuild,
+        render::Capability::SwapchainOutput, render::Capability::ViewportTextureOutput,
+        render::Capability::OffscreenOutput, render::Capability::UiCompositeFrame,
+        render::Capability::FrameGraphBuild,
     };
     desc.framesInFlight = render::FramesInFlightConfig{.maxFramesInFlight = kEditorFramesInFlight,
                                                        .cpuSubmitLead = 1};
@@ -260,19 +260,19 @@ SupplementalFaultStageName(imgui_backend::SupplementalPresentationFaultStage sta
     desc.pacing =
         render::FramePacingPolicy{.maxQueuedPresents = 1, .ownsInterpolationAlpha = false};
     desc.setupName = "editor_scene_ui_composite_forward";
-    return Result<render::RenderSetupDesc>::Ok(std::move(desc));
+    return Result<render::SetupDesc>::Ok(std::move(desc));
 }
 
 [[nodiscard]] auto ValidateEditorCompositePhaseOrder() -> Result<void> {
     auto orderResult =
-        render::BuildFrameParticipantOrder(render::RenderFrameKind::SceneWithUiComposite);
+        render::BuildFrameParticipantOrder(render::FrameKind::SceneWithUiComposite);
     if (orderResult.IsErr()) {
         return Result<void>::Err(std::move(orderResult).TakeError());
     }
     const auto order = orderResult.Unwrap();
-    if (order.size() != 3 || order[0] != render::RenderFrameParticipant::UiLayoutPhase ||
-        order[1] != render::RenderFrameParticipant::SceneViewportPhase ||
-        order[2] != render::RenderFrameParticipant::UiDrawPhase) {
+    if (order.size() != 3 || order[0] != render::FrameParticipant::UiLayoutPhase ||
+        order[1] != render::FrameParticipant::SceneViewportPhase ||
+        order[2] != render::FrameParticipant::UiDrawPhase) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "Editor composite frame must use UiLayoutPhase -> SceneViewportPhase -> UiDrawPhase",
@@ -282,7 +282,7 @@ SupplementalFaultStageName(imgui_backend::SupplementalPresentationFaultStage sta
 }
 
 [[nodiscard]] auto ApplyEditorWindowSizePolicy(platform::Window& window,
-                                               ui_runtime::UiUserScale scaleChoice)
+                                               ui_runtime::UserScale scaleChoice)
     -> Result<void> {
     DUCT_TRY_ASSIGN(const auto constraints, ResolveEditorWindowSizeConstraints(scaleChoice));
     DUCT_TRY(window.SetSizeConstraints(constraints));
@@ -304,21 +304,21 @@ SupplementalFaultStageName(imgui_backend::SupplementalPresentationFaultStage sta
 struct EditorRenderPath::Impl {
     std::string shaderDir;
 
-    std::unique_ptr<render_runtime::RenderRuntimeInstance> scene;
+    std::unique_ptr<render_runtime::Instance> scene;
     std::unique_ptr<ProductUiHost> uiHost;
-    std::optional<ui_runtime::UiUserScale> windowSizeScaleChoice;
+    std::optional<ui_runtime::UserScale> windowSizeScaleChoice;
     bool uiHostRetirementSubscriberRegistered = false;
-    render::RenderSetupDesc setupDesc;
+    render::SetupDesc setupDesc;
     app::RhiFrameRetirementWaiter retirementWaiter;
-    std::optional<render::RenderFrameLifecycle> lifecycle;
+    std::optional<render::FrameLifecycle> lifecycle;
     std::optional<render::FrameToken> activeToken;
-    std::optional<app::RenderFrameResourceContext> activeFrameResource;
-    std::optional<render::RenderFrameSnapshot> activeSnapshot;
+    std::optional<app::FrameResourceContext> activeFrameResource;
+    std::optional<render::FrameSnapshot> activeSnapshot;
     render::FrameContext frameContext;
-    render::RenderFrameSerial activeSerial{};
+    render::FrameSerial activeSerial{};
     bool renderFramePreparationActive = false;
     std::optional<ViewportSize> fallbackViewportSize;
-    std::shared_ptr<render_overlays::AnalyticGridOverlayPass> gridOverlay;
+    std::shared_ptr<render_overlays::AnalyticGridPass> gridOverlay;
     std::shared_ptr<render_overlays::EditorSelectionOutlinePass> selectionOutline;
 
     std::chrono::steady_clock::time_point lastTime{};
@@ -333,7 +333,7 @@ struct EditorRenderPath::Impl {
     bool viewportTextureRegistered = false;
     std::unique_ptr<Workbench> workbench;
     rhi::ClearColor previewClearColor = ViewportController::BuildPreviewClearColor();
-    render_runtime::RenderRuntimeEnvironmentOverride previewEnvironment =
+    render_runtime::EnvironmentOverride previewEnvironment =
         ViewportController::BuildPreviewEnvironmentOverride();
     std::optional<Error> recoverableFrameFailure;
     std::optional<std::string> pendingUiFrameErrorBanner;
@@ -366,7 +366,7 @@ struct EditorRenderPath::Impl {
 
         const auto& theme = uiHost->UiRuntime().ThemeStore();
         DUCT_TRY_ASSIGN(auto canvasColor,
-                        ui_theme::TryColor(theme, ui_theme::UiColorRole::SurfaceCanvas));
+                        ui_theme::TryColor(theme, ui_theme::ColorRole::SurfaceCanvas));
         DUCT_TRY_ASSIGN(auto root,
                         dgui::WindowScope::Begin(
                             frame, {.stableId = "duct.editor.ui_frame_error",
@@ -451,7 +451,7 @@ struct EditorRenderPath::Impl {
         }
         DUCT_TRY_ASSIGN(const auto scaleChoice, workbench->UiScale());
         DUCT_TRY_ASSIGN(const float initialUserScale,
-                        ui_runtime::ResolveUiUserScaleMultiplier(scaleChoice));
+                        ui_runtime::ResolveUserScaleMultiplier(scaleChoice));
         if (engine.window == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "EditorRenderPath has no window for initial UI scale",
@@ -511,7 +511,7 @@ struct EditorRenderPath::Impl {
 
     [[nodiscard]] auto DrainUiFramesForTransition(app::EngineContext& engine) -> Result<void> {
         if (!lifecycle.has_value() ||
-            lifecycle->State() != render::RenderFrameLifecycleState::Idle) {
+            lifecycle->State() != render::FrameLifecycleState::Idle) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "EditorRenderPath UI transition requires an idle render lifecycle",
@@ -545,7 +545,7 @@ struct EditorRenderPath::Impl {
         }
         DUCT_TRY_ASSIGN(const auto scaleChoice, workbench->UiScale());
         DUCT_TRY_ASSIGN(const float userScale,
-                        ui_runtime::ResolveUiUserScaleMultiplier(scaleChoice));
+                        ui_runtime::ResolveUserScaleMultiplier(scaleChoice));
 
         const bool rebuildPending = uiHost->State() == UiHostState::RebuildPending;
         bool scaleChanged = rebuildPending;
@@ -630,19 +630,19 @@ struct EditorRenderPath::Impl {
         }
         auto outputSet = BuildEditorCompositeOutputSet(
             engine, scene.get(),
-            render::RenderExtent2D{.width = viewportSize.width, .height = viewportSize.height});
+            render::Extent2D{.width = viewportSize.width, .height = viewportSize.height});
         if (outputSet.IsErr()) {
             return Result<void>::Err(std::move(outputSet).TakeError());
         }
         setupDesc.outputSet = std::move(outputSet).Unwrap();
-        auto validation = render::ValidateRenderSetupDesc(setupDesc, EditorCompositeCapabilities());
+        auto validation = render::ValidateSetupDesc(setupDesc, EditorCompositeCapabilities());
         if (validation.IsErr()) {
             return duct::PropagateError(std::move(validation).TakeError(),
                                         "EditorRenderPath per-frame RenderSetup validation");
         }
 
-        auto token = lifecycle->BeginFrame(render::RenderFrameBeginDesc{
-            .kind = render::RenderFrameKind::SceneWithUiComposite,
+        auto token = lifecycle->BeginFrame(render::FrameBeginDesc{
+            .kind = render::FrameKind::SceneWithUiComposite,
             .ownerToken = kEditorRenderOwner,
             .outputSet = setupDesc.outputSet,
         });
@@ -656,7 +656,7 @@ struct EditorRenderPath::Impl {
         }
         activeSerial = serial.Unwrap();
         auto snapshot =
-            render::CreateRenderFrameSnapshot(render::RenderFrameKind::SceneWithUiComposite,
+            render::CreateFrameSnapshot(render::FrameKind::SceneWithUiComposite,
                                               activeSerial, setupDesc.outputSet, 0.0, 0.0);
         if (snapshot.IsErr()) {
             return duct::PropagateError(std::move(snapshot).TakeError(),
@@ -724,8 +724,8 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
     }
 
     auto sceneOptions = ViewportController::BuildScenePreviewCreateOptions();
-    auto pipelineProvider = render_pipeline_forward_runtime::CreateForwardRenderRuntimeProvider();
-    render_runtime::RenderRuntimePipelineRegistry pipelineRegistry;
+    auto pipelineProvider = render_pipeline_forward_runtime::CreateForwardRuntimeProvider();
+    render_runtime::PipelineRegistry pipelineRegistry;
     auto providerRegistration = pipelineRegistry.Register(std::move(pipelineProvider));
     if (providerRegistration.IsErr()) {
         return duct::PropagateError(std::move(providerRegistration).TakeError(),
@@ -739,7 +739,7 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
     }
     auto setupDesc = std::move(setupDescResult).Unwrap();
     auto setupValidation =
-        render::ValidateRenderSetupDesc(setupDesc, EditorCompositeCapabilities());
+        render::ValidateSetupDesc(setupDesc, EditorCompositeCapabilities());
     if (setupValidation.IsErr()) {
         return duct::PropagateError(std::move(setupValidation).TakeError(),
                                     "EditorRenderPath RenderSetup validation");
@@ -748,7 +748,7 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
 
     auto runtimeContext = ToRenderRuntimeContext(context);
     auto sceneResult =
-        render_runtime::RenderRuntimeInstance::Create(render_runtime::RenderRuntimeCreateDesc{
+        render_runtime::Instance::Create(render_runtime::CreateDesc{
             .context = runtimeContext,
             .shaderLibrary = shaderService,
             .options = sceneOptions,
@@ -767,8 +767,8 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
     }
 
     auto scene = std::move(sceneResult).Unwrap();
-    auto gridOverlay = render_overlays::AnalyticGridOverlayPass::Create(
-        render_overlays::AnalyticGridOverlayPassCreateDesc{
+    auto gridOverlay = render_overlays::AnalyticGridPass::Create(
+        render_overlays::AnalyticGridPassCreateDesc{
             .device = context.rhiDevice,
             .shaderLibrary = &shaderService,
         });
@@ -790,20 +790,20 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
                                     "EditorRenderPath selection outline");
     }
     auto selectionOutlinePass = selectionOutline.Unwrap();
-    auto overlayInstall = scene->ConfigureOverlayPasses(render::RenderOverlaySetDesc{
+    auto overlayInstall = scene->ConfigureOverlayPasses(render::OverlaySetDesc{
         .passes =
             {
-                render::RenderOverlayPassDesc{
+                render::OverlayPassDesc{
                     .id = "duct.editor.overlay.analytic_grid",
-                    .phases = {render::RenderOverlayPhase::SceneColorBeforeTonemap},
+                    .phases = {render::OverlayPhase::SceneColorBeforeTonemap},
                     .readsSceneDepth = true,
                     .writesSceneColor = true,
                     .pass = gridOverlayPass,
                 },
-                render::RenderOverlayPassDesc{
+                render::OverlayPassDesc{
                     .id = "duct.editor.overlay.selection_outline",
-                    .phases = {render::RenderOverlayPhase::SceneColorBeforeTonemap,
-                               render::RenderOverlayPhase::ViewportColorAfterTonemap},
+                    .phases = {render::OverlayPhase::SceneColorBeforeTonemap,
+                               render::OverlayPhase::ViewportColorAfterTonemap},
                     .readsSceneDepth = true,
                     .writesSceneColor = false,
                     .readsViewportColor = true,
@@ -837,7 +837,7 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
     auto path = std::make_unique<EditorRenderPath>();
     path->impl_ = std::make_unique<Impl>();
 
-    auto lifecycleResult = render::RenderFrameLifecycle::Create(render::RenderFrameLifecycleDesc{
+    auto lifecycleResult = render::FrameLifecycle::Create(render::FrameLifecycleDesc{
         .framesInFlight = setupDesc.framesInFlight,
         .backPressurePolicy = setupDesc.backPressurePolicy,
         .ownerThreadPolicy = setupDesc.ownerThreadPolicy,
@@ -1134,12 +1134,12 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     }
     auto sceneResult = impl_->scene->Extract(
         *impl_->activeSnapshot, impl_->frameContext,
-        render_runtime::RenderViewRequest{
-            .outputId = render::RenderOutputId{"editor.viewport"},
-            .frameKind = render::RenderFrameKind::SceneWithUiComposite,
-            .camera = render_runtime::RenderViewExternalCamera{.view = camera.Unwrap()},
+        render_runtime::ViewRequest{
+            .outputId = render::OutputId{"editor.viewport"},
+            .frameKind = render::FrameKind::SceneWithUiComposite,
+            .camera = render_runtime::ViewExternalCamera{.view = camera.Unwrap()},
             .extent =
-                render::RenderExtent2D{.width = viewportSize.width, .height = viewportSize.height},
+                render::Extent2D{.width = viewportSize.width, .height = viewportSize.height},
             .clearColor = impl_->previewClearColor,
             .environmentFallback = impl_->previewEnvironment,
             .objectMask = std::move(objectMask),
@@ -1193,7 +1193,7 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
             .frameSerial = context.renderFrameResource->frameSerial,
         };
     }
-    render_runtime::RenderRuntimeFrameGraphContext sceneContext{
+    render_runtime::FrameGraphContext sceneContext{
         .frameGraph = context.frameGraph,
         .frameResource = sceneFrameResource,
         .acquiredPresentationTargets = context.acquiredPresentationTargets,
@@ -1468,7 +1468,7 @@ auto EditorRenderPath::OnCloseRequested(app::EngineContext& engine) -> Result<ap
     return impl_->workbench->OnCloseRequested(engine);
 }
 
-auto EditorRenderPath::BeginRenderFrame(app::EngineContext& engine) -> Result<void> {
+auto EditorRenderPath::BeginFrame(app::EngineContext& engine) -> Result<void> {
     if (!impl_->lifecycle.has_value()) {
         return Result<void>::Err(ErrorCode::NotInitialized,
                                  "EditorRenderPath lifecycle is not initialized",
@@ -1501,7 +1501,7 @@ auto EditorRenderPath::BeginRenderFrame(app::EngineContext& engine) -> Result<vo
     return Result<void>::Ok();
 }
 
-auto EditorRenderPath::BindFrameResourceContext(app::RenderFrameResourceContext context)
+auto EditorRenderPath::BindFrameResourceContext(app::FrameResourceContext context)
     -> Result<void> {
     const auto validation =
         app::ValidateFrameResourceBinding(app::FrameResourceBindingDesc{
@@ -1535,7 +1535,7 @@ auto EditorRenderPath::BeginFrameGraphBuild(app::EngineContext&) -> Result<void>
     return impl_->lifecycle->BeginGraphBuild(*impl_->activeToken);
 }
 
-auto EditorRenderPath::AbortRenderFrame(render::RenderFrameAbortReason reason) -> Result<void> {
+auto EditorRenderPath::AbortFrame(render::FrameAbortReason reason) -> Result<void> {
     impl_->uiFrameErrorBannerDrawnThisFrame = false;
     if (!impl_->activeToken.has_value()) {
         impl_->renderFramePreparationActive = false;
@@ -1570,7 +1570,7 @@ auto EditorRenderPath::AbortRenderFrame(render::RenderFrameAbortReason reason) -
     return cancellation;
 }
 
-auto EditorRenderPath::AbortPreparedFrame(render::RenderFrameAbortReason reason)
+auto EditorRenderPath::AbortPreparedFrame(render::FrameAbortReason reason)
     -> Result<void> {
     (void)reason;
     impl_->uiFrameErrorBannerDrawnThisFrame = false;
@@ -1593,7 +1593,7 @@ auto EditorRenderPath::AbortPreparedFrame(render::RenderFrameAbortReason reason)
                                       .TakeError()
                                       .WithContext("Editor scene runtime EndFrame(false) failed"));
     }
-    auto cleanup = app::detail::CompletePreparedRenderFrameAbort(
+    auto cleanup = app::detail::CompletePreparedFrameAbort(
         *impl_->lifecycle, impl_->activeSerial, std::move(cleanupFailures), "EditorRenderPath");
     impl_->activeToken.reset();
     impl_->activeSnapshot.reset();
@@ -1633,7 +1633,7 @@ auto EditorRenderPath::NotifySubmittedFrameDeviceLost(std::string_view message)
     return notify;
 }
 
-auto EditorRenderPath::PrepareRenderFrameSubmission() -> Result<void> {
+auto EditorRenderPath::PrepareFrameSubmission() -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "EditorRenderPath PrepareSubmission without active frame",
@@ -1642,7 +1642,7 @@ auto EditorRenderPath::PrepareRenderFrameSubmission() -> Result<void> {
     return impl_->lifecycle->PrepareSubmission(*impl_->activeToken);
 }
 
-auto EditorRenderPath::ConfirmRenderFrameGpuSubmission() -> Result<void> {
+auto EditorRenderPath::ConfirmFrameGpuSubmission() -> Result<void> {
     auto confirm = impl_->lifecycle->ConfirmGpuSubmission(impl_->activeSerial);
     if (confirm.IsErr()) {
         return confirm;
@@ -1650,7 +1650,7 @@ auto EditorRenderPath::ConfirmRenderFrameGpuSubmission() -> Result<void> {
     return impl_->scene->EndFrame(impl_->activeSerial, true);
 }
 
-auto EditorRenderPath::PresentRenderFrame() -> Result<void> {
+auto EditorRenderPath::PresentFrame() -> Result<void> {
     auto present = impl_->lifecycle->Present();
     if (present.IsOk() && impl_->uiHost != nullptr) {
         const auto& extent = impl_->setupDesc.outputSet.outputs[1].extent;
@@ -1663,7 +1663,7 @@ auto EditorRenderPath::PresentRenderFrame() -> Result<void> {
     return present;
 }
 
-auto EditorRenderPath::RetireRenderFrame() -> Result<void> {
+auto EditorRenderPath::RetireFrame() -> Result<void> {
     if (!impl_->activeFrameResource.has_value()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
@@ -1685,7 +1685,7 @@ auto EditorRenderPath::RetireRenderFrame() -> Result<void> {
     return track;
 }
 
-auto EditorRenderPath::CurrentRenderFrameSlot() const -> Result<std::uint32_t> {
+auto EditorRenderPath::CurrentFrameSlot() const -> Result<std::uint32_t> {
     if (!impl_->activeToken.has_value()) {
         return Result<std::uint32_t>::Err(ErrorCode::InvalidState,
                                           "EditorRenderPath frame slot without active frame",
@@ -1717,7 +1717,7 @@ auto EditorRenderPath::CollectPresentationTargets(app::EngineContext& engine)
     if (!impl_->uiHost->IsMultiViewportRequired()) {
         return Result<std::vector<rhi::PresentationTargetHandle>>::Ok({});
     }
-    return impl_->uiHost->CollectSupplementalPresentationTargets();
+    return impl_->uiHost->CollectSupplementalTargets();
 }
 
 auto EditorRenderPath::OnSupplementalFrameOutcome(
@@ -1734,7 +1734,7 @@ auto EditorRenderPath::OnSupplementalFrameOutcome(
         return Result<void>::Ok();
     }
 
-    imgui_backend::SupplementalPresentationFrameReportView report;
+    imgui_backend::SupplementalFrameReportView report;
     if (const auto* inactive = std::get_if<app::SupplementalFrameInactive>(&result)) {
         report.unavailable = inactive->unavailable;
         report.failedAcquires = inactive->failedAcquires;
@@ -1752,11 +1752,11 @@ auto EditorRenderPath::OnSupplementalFrameOutcome(
                                  ErrorSubsystem::Editor);
     }
 
-    auto processed = impl_->uiHost->ProcessSupplementalPresentationFrameReport(report);
+    auto processed = impl_->uiHost->ProcessSupplementalFrameReport(report);
     if (processed.IsErr()) {
         return processed;
     }
-    auto faults = impl_->uiHost->TakeSupplementalPresentationFaults();
+    auto faults = impl_->uiHost->TakeSupplementalFaults();
     if (faults.IsErr()) {
         return Result<void>::Err(std::move(faults).TakeError());
     }
@@ -1780,12 +1780,12 @@ auto EditorRenderPath::ServiceSupplementalRetirements(
     if (!impl_->uiHost->IsMultiViewportRequired()) {
         return Result<void>::Ok();
     }
-    auto serviced = impl_->uiHost->ServiceSupplementalPresentationRetirements(
+    auto serviced = impl_->uiHost->ServiceSupplementalRetirements(
         rhi::PresentationRetirementServiceMode::AllowPresentQueueDrain);
     if (serviced.IsErr()) {
         return serviced;
     }
-    auto faults = impl_->uiHost->TakeSupplementalPresentationFaults();
+    auto faults = impl_->uiHost->TakeSupplementalFaults();
     if (faults.IsErr()) {
         return Result<void>::Err(std::move(faults).TakeError());
     }
@@ -1836,7 +1836,7 @@ auto EditorRenderPath::HandleEvent(app::EngineContext& engine, const platform::E
 }
 
 auto EditorRenderPath::PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
-                                             app::RenderFrameResourceContext frameResource,
+                                             app::FrameResourceContext frameResource,
                                              rhi::GpuRetirementToken rollbackToken)
     -> Result<frame_graph::Physicalization> {
     return impl_->scene->PhysicalizeFrameGraph(graph,
@@ -1848,7 +1848,7 @@ auto EditorRenderPath::PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
                                                rollbackToken);
 }
 
-auto EditorRenderPath::SubmitPhysicalizedFrame(app::RenderFrameResourceContext frameResource,
+auto EditorRenderPath::SubmitPhysicalizedFrame(app::FrameResourceContext frameResource,
                                                rhi::GpuRetirementToken token) -> Result<void> {
     return impl_->scene->SubmitPhysicalizedFrame(
         rhi::FrameResourceContext{
@@ -1859,7 +1859,7 @@ auto EditorRenderPath::SubmitPhysicalizedFrame(app::RenderFrameResourceContext f
         token);
 }
 
-auto EditorRenderPath::AbortPhysicalizedFrame(app::RenderFrameResourceContext frameResource,
+auto EditorRenderPath::AbortPhysicalizedFrame(app::FrameResourceContext frameResource,
                                               rhi::GpuRetirementToken token)
     -> Result<void> {
     return impl_->scene->AbortPhysicalizedFrame(

@@ -32,9 +32,9 @@ template <typename T> [[nodiscard]] auto CompositionError(std::string message) -
            std::isfinite(rect.height) && rect.width > 0.0F && rect.height > 0.0F;
 }
 
-class EditorSceneProductViewportOverlay final : public ISceneViewportOverlay {
+class SceneViewportOverlay final : public ISceneViewportOverlay {
   public:
-    EditorSceneProductViewportOverlay(DomainSession& domain, float deltaSeconds) noexcept
+    SceneViewportOverlay(DomainSession& domain, float deltaSeconds) noexcept
         : domain_(&domain), deltaSeconds_(deltaSeconds) {}
 
     auto Draw(dgui::Canvas& viewportCanvas, const dgui::Context& context,
@@ -107,7 +107,7 @@ auto ComposeSceneProductUnits(const SceneProductUnitsDesc& desc)
     }
 
     const auto scene = desc.scene->View();
-    EditorSceneProductViewportOverlay overlay{*desc.domain, desc.frameDeltaSeconds};
+    SceneViewportOverlay overlay{*desc.domain, desc.frameDeltaSeconds};
     DUCT_TRY_ASSIGN(
         auto viewport,
         DrawSceneViewportPane(

@@ -198,7 +198,7 @@ DUCT_REFLECT_END()
 
 Persistent schema 是长期存储边界，不等同于“内存里有这个字段就能写入文件”。
 
-默认 `BinaryWriter::WriteObject` / `BinaryReader::ReadObject` 使用 `SerializationSchemaKind::Persistent`。
+默认 `BinaryWriter::WriteObject` / `BinaryReader::ReadObject` 使用 `SchemaKind::Persistent`。
 
 Persistent v0 允许：
 
@@ -227,7 +227,7 @@ Persistent v0 拒绝：
 - `OffsetTrivialCopy` 用于非标量类型。
 - `Enum` 缺少 `enumHash`、底层宽度不是 1 / 2 / 4 / 8、enum metadata 未注册、property size 与注册 metadata 不一致，或写入/读取的 raw value 未出现在注册的 `EnumTypeDesc::values` 中。
 
-`SerializationSchemaKind::Transient` 和 `SerializationSchemaKind::TestOnly` 是显式 escape hatch，只能用于临时数据或测试，不得用于 scene/save/prefab/project/shipping data。
+`SchemaKind::Transient` 和 `SchemaKind::TestOnly` 是显式 escape hatch，只能用于临时数据或测试，不得用于 scene/save/prefab/project/shipping data。
 
 ---
 

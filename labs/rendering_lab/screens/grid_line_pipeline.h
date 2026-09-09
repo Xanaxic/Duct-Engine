@@ -4,9 +4,9 @@
 
 namespace duct::rendering_lab {
 
-[[nodiscard]] constexpr auto MakeGridLinePipelineDesc() noexcept -> RenderingLabScreenDesc {
-    return RenderingLabScreenDesc{
-        .screen = RenderingLabScreen::GridLinePipeline,
+[[nodiscard]] constexpr auto MakeGridLinePipelineDesc() noexcept -> ScreenDesc {
+    return ScreenDesc{
+        .screen = Screen::GridLinePipeline,
         .name = "Grid Line Pipeline",
         .scope = "Isolated screen foundation; no graduated GPU line-list pipeline yet",
         .clearColor = {0.035F, 0.065F, 0.055F, 1.0F},

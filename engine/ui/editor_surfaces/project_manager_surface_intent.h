@@ -70,7 +70,7 @@ struct ProjectManagerCheckForUpdates {
 };
 
 struct ProjectManagerSelectUiScale {
-    ui_runtime::UiUserScale scale = ui_runtime::UiUserScale::Percent100;
+    ui_runtime::UserScale scale = ui_runtime::UserScale::Percent100;
 
     constexpr auto operator==(const ProjectManagerSelectUiScale&) const noexcept -> bool = default;
 };

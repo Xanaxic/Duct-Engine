@@ -17,15 +17,15 @@
 
 namespace duct::editor_project {
 
-enum class CreateProjectTargetPolicy {
-    AllowExistingEmptyLegacy,
+enum class TargetPolicy {
+    AllowExistingEmptyTarget,
     RequireMissingTarget,
 };
 
-struct CreateProjectTemplateDesc {
+struct ProjectCreateDesc {
     std::string projectName;               // user-supplied project name
     std::filesystem::path targetParentDir; // parent of the project directory
-    CreateProjectTargetPolicy targetPolicy = CreateProjectTargetPolicy::AllowExistingEmptyLegacy;
+    TargetPolicy targetPolicy = TargetPolicy::AllowExistingEmptyTarget;
 };
 
 /// Validate the portable UTF-8 project-name contract used by project creation.
@@ -41,12 +41,12 @@ struct CreateProjectTemplateDesc {
 /// That rename is the only commit point. Pre-commit failures remove only owned
 /// staging; cleanup failures are attached to the primary Error as related errors.
 ///
-/// AllowExistingEmptyLegacy preserves the v0 source contract for callers that
+/// AllowExistingEmptyTarget preserves the v0 source contract for callers that
 /// provide an existing empty directory. That compatibility path is explicitly
 /// non-atomic, emits a diagnostic, never removes the caller-owned root, and only
 /// removes known entries created by this invocation on failure. New product
 /// paths should use RequireMissingTarget.
-[[nodiscard]] auto CreateProjectFromTemplate(const CreateProjectTemplateDesc& desc)
+[[nodiscard]] auto CreateProjectFromTemplate(const ProjectCreateDesc& desc)
     -> Result<config::Project>;
 
 } // namespace duct::editor_project

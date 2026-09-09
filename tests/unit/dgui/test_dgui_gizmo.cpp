@@ -52,43 +52,43 @@ class ImGuiContextGuard {
     ImGuiContext* context_ = nullptr;
 };
 
-class StubFontResolver final : public duct::ui_theme::IUiFontResolver {
+class StubFontResolver final : public duct::ui_theme::IFontResolver {
   public:
-    auto ResolveFont(const duct::ui_theme::UiFontSpec& spec)
-        -> duct::Result<duct::ui_theme::UiFontBinding> override {
+    auto ResolveFont(const duct::ui_theme::FontSpec& spec)
+        -> duct::Result<duct::ui_theme::FontBinding> override {
         if (spec.family.empty() || spec.style.empty() || spec.sizePx <= 0.0F) {
-            return duct::Result<duct::ui_theme::UiFontBinding>::Err(
+            return duct::Result<duct::ui_theme::FontBinding>::Err(
                 duct::ErrorCode::InvalidData, "StubFontResolver: invalid font spec",
                 duct::ErrorSubsystem::Editor);
         }
-        return duct::Result<duct::ui_theme::UiFontBinding>::Ok(duct::ui_theme::UiFontBinding{
-            .handle = duct::ui_theme::UiFontHandle{.slot = 1, .generation = 1},
+        return duct::Result<duct::ui_theme::FontBinding>::Ok(duct::ui_theme::FontBinding{
+            .handle = duct::ui_theme::FontHandle{.slot = 1, .generation = 1},
             .sizePx = spec.sizePx,
         });
     }
 };
 
 struct DguiFrameFixture {
-    duct::ui_theme::UiThemeRuntimeStore theme{};
-    duct::ui_runtime::UiIconRegistry icons{};
-    duct::ui_runtime::UiTexturePolicy texturePolicy{};
+    duct::ui_theme::RuntimeStore theme{};
+    duct::ui_runtime::IconRegistry icons{};
+    duct::ui_runtime::TexturePolicy texturePolicy{};
     duct::ui_runtime::UiDrawContext ui{};
 
     DguiFrameFixture() {
         StubFontResolver fonts;
-        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
+        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
         EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
         auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);
         EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
         auto appliedTheme = theme.Apply(tokens.Unwrap());
         EXPECT_TRUE(appliedTheme.IsOk()) << appliedTheme.GetError().Message();
 
-        std::array<duct::ui_runtime::UiIconAtlasDesc,
+        std::array<duct::ui_runtime::IconAtlasDesc,
                    duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
             atlases{};
         for (std::size_t i = 0; i < atlases.size(); ++i) {
             const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[i];
-            atlases[i] = duct::ui_runtime::UiIconAtlasDesc{
+            atlases[i] = duct::ui_runtime::IconAtlasDesc{
                 .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + i),
                 .width = layout.width,
                 .height = layout.height,
@@ -98,11 +98,11 @@ struct DguiFrameFixture {
             icons.ApplyAtlases(atlases, duct::ui_runtime::GeneratedEditorIconManifest());
         EXPECT_TRUE(appliedIcons.IsOk()) << appliedIcons.GetError().Message();
 
-        const duct::ui_runtime::UiTextureRoleAvailabilityDesc availability{
-            .role = duct::ui_runtime::UiTextureRole::IconAtlas,
+        const duct::ui_runtime::TextureRoleAvailabilityDesc availability{
+            .role = duct::ui_runtime::TextureRole::IconAtlas,
             .availableSlots = 1,
         };
-        duct::ui_runtime::UiTexturePolicyDesc policyDesc{};
+        duct::ui_runtime::TexturePolicyDesc policyDesc{};
         policyDesc.availability = &availability;
         policyDesc.availabilityCount = 1;
         auto initializedPolicy = texturePolicy.Initialize(policyDesc);
@@ -331,8 +331,8 @@ TEST(DguiGizmo, TranslateDragDrawsAtTheOutputMatrix) {
     io.MousePos = ImVec2{origin.x + 48.0F, origin.y};
     ImDrawList* drawList = ImGui::GetWindowDrawList();
     const int firstGizmoVertex = drawList->VtxBuffer.Size;
-    auto body = frame.Context().ResolveFont(duct::ui_theme::UiFontRole::Body);
-    auto textColor = frame.Context().ResolveColor(duct::ui_theme::UiColorRole::TextSecondary);
+    auto body = frame.Context().ResolveFont(duct::ui_theme::FontRole::Body);
+    auto textColor = frame.Context().ResolveColor(duct::ui_theme::ColorRole::TextSecondary);
     ASSERT_TRUE(body.IsOk());
     ASSERT_TRUE(textColor.IsOk());
     ImGui::PushFont(ImGui::GetFont(), 48.0F);

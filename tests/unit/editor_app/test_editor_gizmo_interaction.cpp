@@ -104,7 +104,7 @@ class GizmoInteractionFixture : public ::testing::Test {
         ASSERT_TRUE(reflResult.IsOk()) << reflResult.GetError().Message();
         reflection_ = std::make_unique<editor_framework::ReflectionContext>(
             std::move(reflResult).Unwrap());
-        serializer_ = std::make_unique<scene::SceneSerializer>(reflection_->Types());
+        serializer_ = std::make_unique<scene::Serializer>(reflection_->Types());
 
         editContext_.sceneWorld = sceneWorld_.get();
         coordinator_.SetToolManager(&tools_);
@@ -147,7 +147,7 @@ class GizmoInteractionFixture : public ::testing::Test {
     std::unique_ptr<ecs::World> world_;
     std::unique_ptr<scene::SceneWorld> sceneWorld_;
     std::unique_ptr<editor_framework::ReflectionContext> reflection_;
-    std::unique_ptr<scene::SceneSerializer> serializer_;
+    std::unique_ptr<scene::Serializer> serializer_;
     std::unique_ptr<editor_framework::IDocument> document_;
     ecs::EntityHandle entityA_{};
     ecs::EntityHandle entityB_{};

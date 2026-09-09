@@ -137,7 +137,7 @@ auto D3D12Device::AbortPresentationBatch(PresentationBatch&& batch) -> Result<vo
     return Result<void>::Ok();
 }
 
-auto D3D12Device::SubmitAndPresent(PresentationBatch&& batch, RHICommandList& cmdList)
+auto D3D12Device::SubmitAndPresent(PresentationBatch&& batch, CommandList& cmdList)
     -> Result<SubmitPresentationBatchOutcome> {
     if (!impl_ || !impl_->device_ || impl_->presentationOwner_ == nullptr) {
         return Result<SubmitPresentationBatchOutcome>::Err(
@@ -194,7 +194,7 @@ auto D3D12Device::SubmitAndPresent(PresentationBatch&& batch, RHICommandList& cm
         impl_->EndFrameAfterFailure();
         impl_->presentationOwner_->ClearActiveBatch();
         return Result<SubmitPresentationBatchOutcome>::Ok(
-            RhiUntrackableSubmission(MakeSubmittedFrameUntrackableError(
+            UntrackableSubmission(MakeUntrackableSubmissionError(
                 impl_->deviceLostTracker_, std::move(message), std::move(cause))));
     };
 
@@ -225,7 +225,7 @@ auto D3D12Device::SubmitAndPresent(PresentationBatch&& batch, RHICommandList& cm
         impl_->EndFrameAfterFailure();
         impl_->presentationOwner_->ClearActiveBatch();
         return Result<SubmitPresentationBatchOutcome>::Ok(
-            RhiUntrackableSubmission(RecordSubmittedFrameFenceSignalFailure(
+            UntrackableSubmission(RecordSubmittedFenceSignalFailure(
                 impl_->deviceLostTracker_, std::move(signalResult).TakeError())));
     }
     const std::uint64_t submittedFence = signalResult.Unwrap();
@@ -319,7 +319,7 @@ auto D3D12Device::SubmitAndPresent(PresentationBatch&& batch, RHICommandList& cm
                                                         std::move(targetOutcomes));
     if (submitted.IsErr()) {
         return Result<SubmitPresentationBatchOutcome>::Ok(
-            RhiUntrackableSubmission(MakeSubmittedFrameUntrackableError(
+            UntrackableSubmission(MakeUntrackableSubmissionError(
                 impl_->deviceLostTracker_,
                 "D3D12 submitted batch produced an invalid target outcome set",
                 std::move(submitted).TakeError())));
@@ -343,7 +343,7 @@ auto D3D12Device::ReleasePresentationTarget(PresentationTargetHandle target)
     return impl_->presentationOwner_->ReleaseTarget(target);
 }
 
-auto D3D12Device::ServicePresentationTargetRetirements(PresentationRetirementServiceMode mode)
+auto D3D12Device::ServicePresentationRetirements(PresentationRetirementServiceMode mode)
     -> Result<PresentationRetirementServiceResult> {
     if (!impl_ || impl_->presentationOwner_ == nullptr) {
         return Result<PresentationRetirementServiceResult>::Err(ErrorCode::NotInitialized,

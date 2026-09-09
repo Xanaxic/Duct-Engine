@@ -7,29 +7,29 @@
 
 namespace duct::serial {
 
-enum class SerializationSchemaKind : std::uint8_t {
+enum class SchemaKind : std::uint8_t {
     Persistent,
     Transient,
     TestOnly,
 };
 
-[[nodiscard]] auto ValidateSerializationSchema(const duct::core::ComponentTypeDesc& desc,
-                                               SerializationSchemaKind schemaKind)
+[[nodiscard]] auto ValidateSchema(const duct::core::ComponentTypeDesc& desc,
+                                               SchemaKind schemaKind)
     -> duct::Result<void>;
 
-[[nodiscard]] auto ValidateSerializationSchema(const duct::core::ComponentTypeDesc& desc,
-                                               SerializationSchemaKind schemaKind,
+[[nodiscard]] auto ValidateSchema(const duct::core::ComponentTypeDesc& desc,
+                                               SchemaKind schemaKind,
                                                const duct::core::TypeRegistry& registry)
     -> duct::Result<void>;
 
-[[nodiscard]] auto ValidateSerializableProperty(const duct::core::ComponentTypeDesc& desc,
+[[nodiscard]] auto ValidateProperty(const duct::core::ComponentTypeDesc& desc,
                                                 const duct::core::PropertyInfo& property,
-                                                SerializationSchemaKind schemaKind)
+                                                SchemaKind schemaKind)
     -> duct::Result<void>;
 
-[[nodiscard]] auto ValidateSerializableProperty(const duct::core::ComponentTypeDesc& desc,
+[[nodiscard]] auto ValidateProperty(const duct::core::ComponentTypeDesc& desc,
                                                 const duct::core::PropertyInfo& property,
-                                                SerializationSchemaKind schemaKind,
+                                                SchemaKind schemaKind,
                                                 const duct::core::TypeRegistry& registry)
     -> duct::Result<void>;
 

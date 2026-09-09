@@ -173,7 +173,7 @@ namespace duct::editor::detail {
                 } else if (scale.IsOk() &&
                            selectedScale != static_cast<int>(state.settingsDisplayScale)) {
                     surfaceResult.intents.emplace_back(ProjectManagerSelectUiScale{
-                        .scale = static_cast<ui_runtime::UiUserScale>(selectedScale),
+                        .scale = static_cast<ui_runtime::UserScale>(selectedScale),
                     });
                 }
                 y += layout.rowHeight + sectionGap;
