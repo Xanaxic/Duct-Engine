@@ -1,5 +1,6 @@
 #include "engine/platform/sdl3/window_sdl3_internal.h"
 
+#include "engine/core/error/result_macros.h"
 #include "engine/platform/sdl3/pointer_routing_sdl3_internal.h"
 
 #include <SDL3/SDL.h>
@@ -149,10 +150,7 @@ auto Window::IsRelativePointerModeActive() const -> Result<bool> {
         return Result<bool>::Err(ErrorCode::NotInitialized, "Window is not initialized",
                                  duct::ErrorSubsystem::Platform);
     }
-    auto validation = impl_->ValidateLive("IsRelativePointerModeActive");
-    if (validation.IsErr()) {
-        return Result<bool>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(impl_->ValidateLive("IsRelativePointerModeActive"));
     const detail::SdlRelativePointerController* controller =
         impl_->platformLifetime_ ? impl_->platformLifetime_->relativePointer : nullptr;
     if (controller == nullptr) {

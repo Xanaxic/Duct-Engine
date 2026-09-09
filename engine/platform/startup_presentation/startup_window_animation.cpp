@@ -1,6 +1,7 @@
 #include "engine/platform/startup_presentation/startup_window_animation.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/platform/startup_presentation/startup_window_internal.h"
 
 #include <algorithm>
@@ -34,10 +35,7 @@ StartupWindowAnimation::StartupWindowAnimation(const SplashSnapshot& snapshot,
 auto StartupWindowAnimation::Create(const SplashSnapshot& snapshot,
                                     std::uint64_t monotonicMilliseconds)
     -> Result<StartupWindowAnimation> {
-    auto validation = ValidateSplashSnapshot(snapshot);
-    if (validation.IsErr()) {
-        return Result<StartupWindowAnimation>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(ValidateSplashSnapshot(snapshot));
     return Result<StartupWindowAnimation>::Ok(
         StartupWindowAnimation(snapshot, monotonicMilliseconds));
 }

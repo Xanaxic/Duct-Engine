@@ -1,5 +1,6 @@
 #include "engine/platform/platform.h"
 
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 #include "engine/platform/event.h"
 #include "engine/platform/sdl3/display_snapshot_sdl3_internal.h"
@@ -653,10 +654,7 @@ auto Platform::SetPointerCapture(std::optional<WindowId> windowId)
             ErrorSubsystem::Platform);
     }
     if (!windowId.has_value()) {
-        auto release = impl_->pointerCapture_.Release();
-        if (release.IsErr()) {
-            return Result<PointerCaptureUpdateOutcome>::Err(std::move(release).TakeError());
-        }
+        DUCT_TRY(impl_->pointerCapture_.Release());
         return Result<PointerCaptureUpdateOutcome>::Ok(PointerCaptureUpdateOutcome::Applied);
     }
 

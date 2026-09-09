@@ -1,5 +1,6 @@
 #include "engine/platform/sdl3/window_sdl3_internal.h"
 
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 #include "engine/platform/sdl3/multi_window_capabilities_sdl3_internal.h"
 #include "engine/platform/sdl3/pointer_routing_sdl3_internal.h"
@@ -155,10 +156,7 @@ auto BeginSdlWindowRetirement(SdlWindowRegistry& registry, WindowId id, SDL_Wind
             ErrorSubsystem::Platform);
     }
 
-    auto quarantine = registry.BeginRetirement(id, timestampNs);
-    if (quarantine.IsErr()) {
-        return Result<WindowRetirementBeginReport>::Err(std::move(quarantine).TakeError());
-    }
+    DUCT_TRY(registry.BeginRetirement(id, timestampNs));
 
     WindowRetirementBeginReport report{};
     if ((operations.getWindowFlags(window) & SDL_WINDOW_HIDDEN) == 0 &&
@@ -493,10 +491,7 @@ auto Window::GetPixelDensity() const -> Result<float> {
         return Result<float>::Err(ErrorCode::NotInitialized, "Window is not initialized",
                                   duct::ErrorSubsystem::Platform);
     }
-    auto validation = impl_->ValidateLive("GetPixelDensity");
-    if (validation.IsErr()) {
-        return Result<float>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(impl_->ValidateLive("GetPixelDensity"));
 
     const float density = SDL_GetWindowPixelDensity(impl_->window_);
     if (!std::isfinite(density) || density <= 0.0F) {
@@ -513,14 +508,8 @@ auto Window::GetPosition() const -> Result<WindowLogicalPosition> {
         return Result<WindowLogicalPosition>::Err(
             ErrorCode::NotInitialized, "Window is not initialized", duct::ErrorSubsystem::Platform);
     }
-    auto validation = impl_->ValidateLive("GetPosition");
-    if (validation.IsErr()) {
-        return Result<WindowLogicalPosition>::Err(std::move(validation).TakeError());
-    }
-    auto capability = ValidateAbsolutePositionSupport("GetPosition");
-    if (capability.IsErr()) {
-        return Result<WindowLogicalPosition>::Err(std::move(capability).TakeError());
-    }
+    DUCT_TRY(impl_->ValidateLive("GetPosition"));
+    DUCT_TRY(ValidateAbsolutePositionSupport("GetPosition"));
     int x = 0;
     int y = 0;
     if (!SDL_GetWindowPosition(impl_->window_, &x, &y)) {
@@ -647,10 +636,7 @@ auto Window::IsVisible() const -> Result<bool> {
         return Result<bool>::Err(ErrorCode::NotInitialized, "Window is not initialized",
                                  duct::ErrorSubsystem::Platform);
     }
-    auto validation = impl_->ValidateLive("IsVisible");
-    if (validation.IsErr()) {
-        return Result<bool>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(impl_->ValidateLive("IsVisible"));
     return Result<bool>::Ok((SDL_GetWindowFlags(impl_->window_) & SDL_WINDOW_HIDDEN) == 0);
 }
 
@@ -659,10 +645,7 @@ auto Window::IsFocused() const -> Result<bool> {
         return Result<bool>::Err(ErrorCode::NotInitialized, "Window is not initialized",
                                  duct::ErrorSubsystem::Platform);
     }
-    auto validation = impl_->ValidateLive("IsFocused");
-    if (validation.IsErr()) {
-        return Result<bool>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(impl_->ValidateLive("IsFocused"));
     return Result<bool>::Ok((SDL_GetWindowFlags(impl_->window_) & SDL_WINDOW_INPUT_FOCUS) != 0);
 }
 
@@ -671,10 +654,7 @@ auto Window::IsMinimized() const -> Result<bool> {
         return Result<bool>::Err(ErrorCode::NotInitialized, "Window is not initialized",
                                  duct::ErrorSubsystem::Platform);
     }
-    auto validation = impl_->ValidateLive("IsMinimized");
-    if (validation.IsErr()) {
-        return Result<bool>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(impl_->ValidateLive("IsMinimized"));
     return Result<bool>::Ok((SDL_GetWindowFlags(impl_->window_) & SDL_WINDOW_MINIMIZED) != 0);
 }
 
@@ -706,10 +686,7 @@ auto Window::HasTransparentFramebuffer() const -> Result<bool> {
         return Result<bool>::Err(ErrorCode::NotInitialized, "Window is not initialized",
                                  ErrorSubsystem::Platform);
     }
-    auto validation = impl_->ValidateLive("HasTransparentFramebuffer");
-    if (validation.IsErr()) {
-        return Result<bool>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(impl_->ValidateLive("HasTransparentFramebuffer"));
     return Result<bool>::Ok((SDL_GetWindowFlags(impl_->window_) & SDL_WINDOW_TRANSPARENT) != 0);
 }
 
@@ -842,10 +819,7 @@ auto Window::BeginRetirement() -> Result<WindowRetirementBeginReport> {
         return Result<WindowRetirementBeginReport>::Err(
             ErrorCode::NotInitialized, "Window is not initialized", ErrorSubsystem::Platform);
     }
-    auto validation = impl_->ValidateLive("BeginRetirement");
-    if (validation.IsErr()) {
-        return Result<WindowRetirementBeginReport>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(impl_->ValidateLive("BeginRetirement"));
 
     if (impl_->platformLifetime_->relativePointer != nullptr) {
         auto relativeRelease =
@@ -876,10 +850,7 @@ auto Window::GetNativeHandle() const -> Result<void*> {
         return Result<void*>::Err(ErrorCode::InvalidData, "Window has no native handle",
                                   duct::ErrorSubsystem::Platform);
     }
-    auto validation = impl_->ValidateLive("GetNativeHandle");
-    if (validation.IsErr()) {
-        return Result<void*>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(impl_->ValidateLive("GetNativeHandle"));
     return Result<void*>::Ok(static_cast<void*>(impl_->window_));
 }
 
@@ -1275,10 +1246,7 @@ auto Window::GetChromeCapabilities() const -> Result<WindowChromeCapabilities> {
         return Result<WindowChromeCapabilities>::Err(
             ErrorCode::NotInitialized, "Window is not initialized", duct::ErrorSubsystem::Platform);
     }
-    auto validation = impl_->ValidateLive("GetChromeCapabilities");
-    if (validation.IsErr()) {
-        return Result<WindowChromeCapabilities>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(impl_->ValidateLive("GetChromeCapabilities"));
     WindowChromeCapabilities capabilities = impl_->chromeCapabilities_;
     capabilities.nativeHandleAvailable = true;
     if (capabilities.videoDriver.empty()) {
@@ -1328,10 +1296,7 @@ auto Window::IsTextInputEnabled() const -> Result<bool> {
         return Result<bool>::Err(ErrorCode::NotInitialized, "Window is not initialized",
                                  duct::ErrorSubsystem::Platform);
     }
-    auto validation = impl_->ValidateLive("IsTextInputEnabled");
-    if (validation.IsErr()) {
-        return Result<bool>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(impl_->ValidateLive("IsTextInputEnabled"));
     return Result<bool>::Ok(SDL_TextInputActive(impl_->window_));
 }
 
@@ -1359,10 +1324,7 @@ auto Window::GetDisplayScale() const -> Result<float> {
         return Result<float>::Err(ErrorCode::NotInitialized, "Window is not initialized",
                                   duct::ErrorSubsystem::Platform);
     }
-    auto validation = impl_->ValidateLive("GetDisplayScale");
-    if (validation.IsErr()) {
-        return Result<float>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(impl_->ValidateLive("GetDisplayScale"));
 
     const float scale = SDL_GetWindowDisplayScale(impl_->window_);
     if (scale == 0.0f) {

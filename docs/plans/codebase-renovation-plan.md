@@ -16,7 +16,7 @@
 - 内存设计与实施进度继续更新本文件；尚未启动长期监控或修改 CI。Result 批次包含代表性产品调用修改；文末另记了其他会话此前提交讨论稿的事实。
 - 不再另建同内容的“规则草案”“翻新交接”“审查证据”文件。后续讨论和进度在本文更新；正式规则落到已有规则文件。
 - [现有可维护性整改计划](codebase-maintainability-plan.md)正在承载另一项命名工作。本文承载结构、错误处理和日常开发规则的翻新，不改写该会话的执行状态，也不成为其命名映射来源。
-- 接续位置：规则与 Result 能力升级已落地；三份 DGUI 试点、B1、B2、B3 均已验收。B1/B2 已提交（`18dd68b5`/`f116952b`）；B3 转换 58 处、保留 4 处，独立验收见 §15.18，尚未提交或推送。正式批次 3/8 已验收，累计转换 245 处（含试点），剩余 B4～B8 共 187 个原清单候选。B4 尚未开始；内存基线与布局试点仍未开始。
+- 接续位置：规则与 Result 能力升级已落地；三份 DGUI 试点及 B1～B4 均已验收。B1/B2/B3 已提交（`18dd68b5`/`f116952b`/`57c81377`）；B4 转换 26 处、保留 1 处，独立验收见 §15.22，尚未提交或推送。纯传播迁移正式批次 4/8 已验收，累计转换 271 处（含试点）、保留 12 处；剩余 B5～B8 共 160 个原清单候选。B5 尚未开始；内存基线与布局试点仍未开始。
 
 ## 2. 目标与成功标准
 
@@ -702,7 +702,7 @@ Windows 预期三个测试目标零 skip；出现 skip、过滤器零匹配或�
 
 ## 15. Result 纯传播批量迁移施工任务
 
-状态：工具及 include 修正已复核（§15.6，46 项工具测试通过）；三份 DGUI 试点、B1、B2、B3 已验收，最新结果与总表见 §15.18。B3 尚未提交/推送；B4～B8 未授权执行。
+状态：工具及 include 修正已复核（§15.6，46 项工具测试通过）；三份 DGUI 试点及 B1～B4 已验收。最新验收与进度见 §15.22；B4 未提交/推送，B5～B8 未授权执行。
 §14 已验收。§14 的内联描述符和外层括号写法已被替代：复杂描述符先声明具名局部对象，
 短函数调用直接放进宏；函数调用自身的圆括号已经保护内部逗号。不得再把 §14 旧示例当推荐写法。
 
@@ -918,7 +918,7 @@ pytest：`python -m pytest tools/tests/test_migrate_result.py -q` → 46 passed 
 | B1 | 17 | 81/11/1 | `duct_dgui` `duct_imgui_backend` `duct_ui_runtime` `duct_ui_theme` `duct_test_dgui` `duct_test_dgui_dock_contracts` `duct_test_imgui_texture_registry` `duct_test_imgui_font_atlas` `duct_test_imgui_platform_input` `duct_test_imgui_viewport_backend` `duct_test_imgui_viewport_callbacks` `duct_test_imgui_rhi_renderer` `duct_test_ui_runtime` `duct_test_ui_theme` | `--test-dir build/debug-msvc-ninja/tests/unit/dgui`；`.../imgui_backend`；`.../ui_runtime`；`.../ui_theme` |
 | B2 | 21 | 84/5/0 | `duct_editor_surfaces` `duct_editor_widgets` `duct_test_editor_surfaces` `duct_test_project_manager_surface_layout` `duct_test_editor_widgets` | `--test-dir .../editor_surfaces`；`.../editor_widgets` |
 | B3 | 26 | 50/10/2 | 按 §15.16：`duct_editor_app` `duct_editor_framework` 加 21 个具名测试；名单见 `B3.md` §4，不构建全部 editor_app gtest | `--test-dir .../editor_app`；`.../editor_framework`。决定 4：`test_project_manager` 的 `Contexts().size()` 对不上则停 |
-| B4 | 8 | 26/1/0 | `duct_platform` `duct_startup_presentation` `duct_test_native_dialog` `duct_test_sdl3_event_converter` `duct_test_startup_window_model` | `--test-dir .../platform` `-R "^duct_test_native_dialog$"`；`.../platform_sdl3`；`.../startup_presentation` |
+| B4 | 8 | 26/1/0 | 按 §15.20：`duct_platform` `duct_startup_presentation` `duct_test_native_dialog` `duct_test_sdl3_event_converter` `duct_test_startup_window_model` | `--test-dir .../platform`、`.../platform_sdl3`、`.../startup_presentation`，分别 `^target(::|$)`；startup 包含真实隐藏 HWND 用例 |
 | B5 | 14 | 40/5/0 | `duct_rhi_d3d12` 与 `tests/unit/rendering/CMakeLists.txt` 中全部 `duct_test_d3d12_*` | `--test-dir .../rendering` `-R "^duct_test_d3d12_"` |
 | B6 | 12 | 25/7/0 | `duct_rhi_vulkan` 与 `tests/unit/rendering_vulkan/CMakeLists.txt` 中全部 gtest | `--test-dir .../rendering_vulkan` |
 | B7 | 21 | 40/3/1 | 见 SUMMARY.md 具名 rendering 测试列表 | `--test-dir .../rendering` 加该名单 `-R` |
@@ -1199,3 +1199,163 @@ Workbench 清理次序、UiFrameSession 作用域及显式 finalize/abort 均保
 剩余原清单 **187 个候选**。清单外新浮现点另记，不混入上述完成量。
 摩擦/缺口：原构建退出与测试日志缺证已由本次最小检查闭合；wrapper 问题未修，未阻碍当前验收。
 mixed 手改与清单外 `window.End()` 保留事实不变；本批不声称增加了 GPU 或逐分支故障注入覆盖。
+
+### 15.19 B4开工前核实（2026-09-10）
+
+未重做全仓盘点、未 apply、未 configure/build/CTest、未改工具/宏。范围仅 `remaining-hits.tsv` 的
+`B4-platform-startup`（27 处 / 8 文件），当前扫描与清单一致（无漂移）。B1/B2/B3 已验收（B3 已提交
+`57c81377`），工作树干净。精确表：`build/verification/result-migration-inventory/B4.md`、`b4-sites.tsv`、
+`b4-callees.tsv`、`b4-file-hashes.tsv`。本轮未启用子 agent，声明与调用块全部直接读取核实。
+
+| 集合 | 数量 |
+|---|---|
+| B4 总候选 | 27（A=26 B=1 C=0） |
+| 建议执行 | 26（A=25 B=1） |
+| 保留 | 1 |
+| 待判断 | 0 |
+
+保留一处（valued-A）：`startup_window_win32.cpp:476` `ResolvePhysicalLayout`→`Result<PhysicalLayout>`，
+成功值未用。其余 A 均核实 callee 返回 `Result<void>`：`Window::Impl::ValidateLive`（共享，12 处）、
+`ValidateAbsolutePositionSupport`、`SdlWindowRegistry::BeginRetirement`、
+`SdlPointerCaptureController::Release`、`ValidateFilters`、`ValidateSplashSpec/Snapshot`、
+`Snapshots::Publish`、`NativeStartupWindowState::ValidateOwnerThread`（4 处）、`ProbeResponsive`。唯一 B：
+`thread_win32.cpp:628` `Compositor::PrepareReconfiguration`→`Result<CompositorReconfiguration>`，
+Unwrap 目标稍后恰一次 move 进 CommitReconfiguration，失败析构路径不变，native 线程路径已校验。
+
+执行切分：7 个无 keep 文件整文件 apply（19 处）；`startup_window_win32.cpp` mixed 只手改 7 处（182/202/
+275/294/309/378/411，keep 476）。8 文件均缺 `result_macros.h`（全 include-rule 原清单），工具可安全插入
+（含 win32 `#if defined(DUCT_PLATFORM_WINDOWS)` 条件块前的无条件区）；mixed 文件手改补 include。
+
+错误链断言：platform/platform_sdl3/startup_presentation 测试无 `Contexts().size()` 断言，仅 Code/Message
+检查，折叠不改 Code/Message——决定 4 不适用。
+
+验证（CMake 接线，本轮未运行）：构建 `duct_platform` `duct_startup_presentation` 与 3 测试目标
+`duct_test_native_dialog`（platform）、`duct_test_sdl3_event_converter`（platform_sdl3，多源含 registry/
+retirement/pointer seam）、`duct_test_startup_window_model`（startup_presentation，多源含 win32 fixture，
+`no_window`）。CTest 分三个 `--test-dir`，过滤器 `^target(::|$)` 逐个确认非零。覆盖缺口如实记录：
+window_sdl3/cursor_sdl3 的 ValidateLive guard 运行期真实窗口状态无 CPU-only 覆盖（需视频驱动/桌面），
+本批以编译等价 + 逐块核对为证，不建空 target。另 `check_error_policy.py` 与 apply 文件 `git diff --check`；
+不改 GPU/WSL/渲染合同，不安排对应门禁。
+
+待 Codex 一次裁定本表后再授权 apply。停止：hash 漂移、dry-run 非纯折叠、keep 被整文件带入、要改宏/
+制造丢弃变量、范围外 dirty。摩擦/缺口：mixed 1 文件 7 处需精确手改；工具对 guard 折叠会移除
+`ValidateLive` 等纯校验局部，不影响后续分支语义。
+
+### 15.20 Codex B4执行裁定（2026-09-10）
+
+批准 `b4-sites.tsv` 的 **26 个 approve**（25 A、1 B），保留唯一 valued-A。
+已核对当前 HEAD `57c81377`、8 份源码 hash、12 个 callee 声明及调用块；B4 源码干净，
+仅本计划有未提交改动。本轮未 apply、构建或测试，裁定不计作已完成。
+
+- 7 份无 keep 文件整文件 apply，共 19 处；唯一 mixed `startup_window_win32.cpp` 仅手改原
+  182/202/275/294/309/378/411 行的 7 处。476 行 `ResolvePhysicalLayout` 保持手写。
+  8 份宏 include 按工具既定规则插入；mixed 在 `error_code.h` 后、平台 `#if` 前补 include。
+- 校验调用、owner-thread 限制、pointer release、retirement、发布与锁的先后顺序保持。
+  只折叠纯传播，不改宏/工具/API/线程或窗口生命周期，不扩大到清单外点。
+- 唯一 B 的 `CompositorReconfiguration` **不是普通值**，而是 `unique_ptr<Impl>` 管理的仅可移动
+  资源 owner。默认 move 转移指针并清空源；Commit 再移动 `impl_`。保留原局部作用域、
+  animation/layout 失败时的暂存资源析构，以及提交位置。原 `prepared` 与宏临时 Result
+  在同一作用域，取值方式一致，因此批准转换。
+
+**纠正验证描述，保持 5 个具名目标：** `B4.md` 已更正并作为执行清单。
+`duct_test_startup_window_model` 虽带 `no_window` 标签，其 Win32 fixture 实际经
+`CreateHidden` → factory → `CreateWindowExW` 建立真实隐藏 HWND 和原生线程，并运行 compositor；
+隐藏只意味着抑制显示，不意味着没有图形资源。必须执行 target 内已有 DPI 切换成功/失败、
+隐藏线程响应/关闭和错误 owner-thread 用例，不能把它们说成纯模型测试或遗漏掉。
+允许现有 fixture 创建、关闭自己的隐藏窗口，不改显示策略、不启动 Editor，不代填人工视觉签核。
+
+`duct_test_native_dialog` 覆盖过滤器字符串所有权、后端/operation、缺失 owner 等；其缺失 owner
+测试在 `ValidateFilters` 前返回，不能声称直接覆盖本次过滤器校验传播。
+SDL registry/pointer 测试也不等于全部真实 `Window::ValidateLive` 状态已覆盖。
+这些未直接覆盖的纯传播点以已确认类型、单次求值、返回位置及完整转换差异审查约束；
+本批不为低风险折叠添加镜像测试或新窗口测试框架，也不冒充逐分支覆盖。
+
+构建仅 `duct_platform`、`duct_startup_presentation` 与上述 native-dialog、SDL event-converter、
+startup-model 三个测试目标。一次直接 Ninja 预览，一次 watchdog 增量构建；CTest 按三目录
+分别使用 `^target(::|$)`，每个发现非零后执行，保存命令、退出码、日志和 JUnit。
+另跑错误策略与 diff check。原生用例失败/skip 必须列出并停对应验证，不降过滤器或改断言。
+不清缓存、不另建树、不因公共库被链接而重链全仓；wrapper 失败先诊断，不原样反复重试。
+本次没有平台能力、同步/资源生命周期或可见输出变化，不额外安排渲染器 GPU gate、WSL、
+全量、archmap 或人工视觉；target 内原生图形测试仍须执行。实际合同变化则停止对应项。
+
+完成后交付 `b4-apply-result.md`：26 处对应、1 处保留、8 个 include、完整源码 hash、
+具名构建/测试结果与实际未覆盖项；日志留在既有 ignored 目录。无关 dirty 保留，冲突时只停相关项。
+不提交、推送或开始 B5。总进度仍为 **3/8 已验收**、累计转换 245 处；B4 仅批准开工。
+摩擦/缺口：mixed 文件按位置处理；报告中的资源 owner、隐藏 HWND 和过滤器校验覆盖描述已修正，
+不改现有测试标签或扩大本批源码范围。
+
+### 15.21 B4执行交付（待Codex验收，2026-09-10）
+
+按 §15.20 执行完毕，未提交、未推送、未开始 B5。开工时 `b4-file-hashes.tsv` 8 份全部一致；
+起点 HEAD `57c81377`，范围外仅计划文档未提交。
+
+- 7 个无 keep 文件一次 `--apply`：19 处（A=18 B=1）。
+- mixed 手改 7 处 + include：`startup_window_win32.cpp` 原 182/202/275/294/309/378/411；keep 476
+  `ResolvePhysicalLayout` 原样（现 456 行）。
+- 26 approve 逐文件核对：diff 新增 DUCT_TRY 行数 26/26（`_b4_proof.py`，8 文件 OK）。1 个 keep 原样。
+- 8 文件补 `result_macros.h` include。B4 diff：`34 insertions / 105 deletions`（8 文件）。
+- 8 文件重扫残留仅 win32 keep 一个可识别形状，无清单外新浮现点。
+- 校验/owner-thread/pointer release/retirement/发布/锁顺序保持；唯一 B `CompositorReconfiguration`
+  （仅可移动资源 owner）保持原局部作用域、失败析构与 Commit 位置。
+
+构建：Ninja `-n` 预览 31 步；watchdog + 直接 ninja 增量构建 [31/31]，exit 0（01:53）：
+`build/watchdog-logs/20260910-005712-ninja.{out,err}.log`（err 空）。
+`with_msvc_env.ps1` 本会话再次失败（“input line too long”，诊断=会话已含完整 MSVC 环境，重复
+vcvarsall 使 cmd 行超长）；确认 cl/link/INCLUDE/LIB 就绪后改用直接 ninja，未原样重试/清 cache/换全量。
+
+CTest（直接 ctest，三目录；保存输出、退出码与 JUnit）：`duct_test_native_dialog` 16/16、
+`duct_test_sdl3_event_converter` 136/136、`duct_test_startup_window_model` 47/47，合计
+**199 passed / 0 failed / 0 skipped**。startup 目标含隐藏 HWND fixture（win32/compositor 用例全运行，
+无 skip），DPI 成功/失败、线程关闭与错误 owner-thread 用例随 47 全绿，未因 `no_window` 误删。
+日志 `b4-*-ctest.log`、JUnit `b4-*-tests.xml` 在 result-migration-inventory。
+`check_error_policy.py` 通过；8 文件 `git diff --check` exit 0。未另跑 Editor/GPU gate/WSL/benchmark/
+archmap/人工视觉。
+
+清单摘要：`build/verification/result-migration-inventory/b4-apply-result.md`。总进度仍 **3/8 已验收**、
+累计转换 245 处；B4 已执行待 Codex 验收。
+
+摩擦/缺口：mixed 1 文件 7 处手改；`with_msvc_env` 在已初始化 MSVC 的会话不可用，构建/测试改直接
+ninja + 直接 ctest（入口差异需 Codex 知悉）；native_dialog 与 SDL registry 测试不覆盖 `ValidateLive`
+真实窗口 live 状态，未直接覆盖的纯传播点以已确认类型/单次求值/返回位置与完整 diff 审查约束。
+
+### 15.22 Codex B4验收与总进度（2026-09-10）
+
+**B4 验收通过，未提交/推送，未开始 B5。** 当前 HEAD 仍为 `57c81377`。
+独立读取全部 8 份源码 diff，并以 HEAD 原文和批准位置重建后逐 token 比较代码、注释与字面量：
+26 处转换、1 处保留、8 个 include 全部吻合，无清单外源码/测试改动，
+实际 diff 为 34 insertions / 105 deletions。调用/清理/锁顺序及唯一 B 的资源作用域保持；
+A/B 新增空文本位置帧仍按决定 1 接受。完整源码 hash 与比较结果见
+`build/verification/result-migration-inventory/b4-codex-review.json`，不以交付中的 8 位摘要代替完整 hash。
+
+复用执行者现有证据，没有再次构建、执行 CTest 或启动窗口：
+
+- `20260910-005712-ninja.out.log` 完整到 31/31，含全部 8 份修改源码编译、两库及三测试程序链接；
+  执行者记录 watchdog exit 0、耗时 1 分 53 秒。直接 Ninja 使用已初始化的 MSVC 环境和原构建树，
+  该入口差异不使结果无效；本轮不独立复现或修复 wrapper 的 cmd 行过长问题。
+- 三份 CTest 输出与 JUnit 相符：native-dialog **16**、SDL **136**、startup **47**，合计
+  **199 passed / 0 failed / 0 skipped / 0 disabled**。逐条核对四个要求的 DPI 成功/失败、
+  隐藏线程响应关闭、错误 owner-thread 用例均为 `status=run`，无失败或跳过节点。
+  日志中的三目录测试实际耗时合计约 32.83 秒；不与构建 wrapper 耗时混写。
+- 执行者记录错误策略检查通过；本轮独立 diff check 通过。宏、工具和测试断言未改，
+  未重新运行其测试，未扩大至全量、Editor、渲染器 GPU gate、WSL、benchmark、archmap 或人工视觉。
+
+验收仍保留 §15.20 的覆盖边界：隐藏 HWND/compositor 自动用例不是可见视觉签核，
+native-dialog 的过滤器校验传播和全部真实 SDL `ValidateLive` 状态没有直接分支测试覆盖，
+不以测试总数掩盖该事实。
+
+| 批次 | 原候选 | 已转换 | 保留 | 当前状态 |
+|---|---:|---:|---:|---|
+| 试点 | 12 | 12 | 0 | 已验收，不计入八批 |
+| B1 | 93 | 87 | 6 | 已验收、已提交 |
+| B2 | 89 | 88 | 1 | 已验收、已提交 |
+| B3 | 62 | 58 | 4 | 已验收、已提交 |
+| B4 | 27 | 26 | 1 | 已验收、未提交 |
+| B5 | 45 | — | — | 待核实/执行 |
+| B6 | 32 | — | — | 待核实/执行 |
+| B7 | 44 | — | — | 待核实/执行 |
+| B8 | 39 | — | — | 待核实/执行 |
+
+纯传播迁移 **4/8 批已验收**，累计转换 **271 处**（含试点）、保留 **12 处**；
+剩余 **160 个原清单候选**。清单外新浮现点另记，本批没有新增。
+摩擦/缺口：wrapper 初始化问题尚未修，现有 MSVC 环境直接 Ninja/CTest 已完成本批验证；
+本次证据完整，无需像 B3 那样为日志缺失补跑。

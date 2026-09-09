@@ -1,6 +1,7 @@
 #include "engine/platform/startup_presentation/win32/startup_window_win32_internal.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 
 #if defined(DUCT_PLATFORM_WINDOWS)
 
@@ -179,10 +180,7 @@ auto StartupWindowFactory::Create(
     std::optional<InjectedStartupWindowInitializationFailure> injectedFailure,
     std::optional<std::uint32_t> initialDpiOverride, bool suppressRevealForTest)
     -> Result<StartupWindow> {
-    auto specValidation = ValidateSplashSpec(spec);
-    if (specValidation.IsErr()) {
-        return Result<StartupWindow>::Err(std::move(specValidation).TakeError());
-    }
+    DUCT_TRY(ValidateSplashSpec(spec));
 
     StartupWindowCapability capability = StartupWindow::QueryCapability();
     if (auto* unavailable = std::get_if<StartupWindowUnavailable>(&capability)) {
@@ -199,10 +197,7 @@ auto StartupWindowFactory::Create(
                                           ErrorSubsystem::Platform);
     }
 
-    auto initialPublish = state->snapshots.Publish(std::move(snapshot));
-    if (initialPublish.IsErr()) {
-        return Result<StartupWindow>::Err(std::move(initialPublish).TakeError());
-    }
+    DUCT_TRY(state->snapshots.Publish(std::move(snapshot)));
     state->initializationFailure = std::move(injectedFailure);
     state->initialDpiOverride = initialDpiOverride;
     state->suppressRevealForTest = suppressRevealForTest;
@@ -272,10 +267,7 @@ auto StartupWindowTestAccess::CurrentPhysicalLayout(StartupWindow& window)
         return Result<PhysicalLayout>::Err(
             ErrorCode::InvalidState, "StartupWindow is moved-from", ErrorSubsystem::Platform);
     }
-    auto owner = window.state_->ValidateOwnerThread("StartupWindow physical-layout query");
-    if (owner.IsErr()) {
-        return Result<PhysicalLayout>::Err(std::move(owner).TakeError());
-    }
+    DUCT_TRY(window.state_->ValidateOwnerThread("StartupWindow physical-layout query"));
     std::scoped_lock lock(window.state_->physicalLayoutMutex);
     if (!window.state_->physicalLayout.has_value()) {
         return Result<PhysicalLayout>::Err(
@@ -291,10 +283,7 @@ auto StartupWindowTestAccess::CurrentRevealState(StartupWindow& window)
         return Result<StartupWindowRevealState>::Err(
             ErrorCode::InvalidState, "StartupWindow is moved-from", ErrorSubsystem::Platform);
     }
-    auto owner = window.state_->ValidateOwnerThread("StartupWindow reveal-state query");
-    if (owner.IsErr()) {
-        return Result<StartupWindowRevealState>::Err(std::move(owner).TakeError());
-    }
+    DUCT_TRY(window.state_->ValidateOwnerThread("StartupWindow reveal-state query"));
     std::scoped_lock lock(window.state_->revealMutex);
     return Result<StartupWindowRevealState>::Ok(window.state_->revealState);
 }
@@ -306,10 +295,7 @@ auto StartupWindowTestAccess::WaitForRevealState(StartupWindow& window,
         return Result<StartupWindowRevealState>::Err(
             ErrorCode::InvalidState, "StartupWindow is moved-from", ErrorSubsystem::Platform);
     }
-    auto owner = window.state_->ValidateOwnerThread("StartupWindow reveal-state wait");
-    if (owner.IsErr()) {
-        return Result<StartupWindowRevealState>::Err(std::move(owner).TakeError());
-    }
+    DUCT_TRY(window.state_->ValidateOwnerThread("StartupWindow reveal-state wait"));
     if (timeout.count() < 0) {
         return Result<StartupWindowRevealState>::Err(
             ErrorCode::InvalidData, "StartupWindow reveal-state timeout must not be negative",
@@ -375,10 +361,7 @@ auto StartupWindowTestAccess::QueryNativeHitTestForTest(StartupWindow& window, s
         return Result<std::int64_t>::Err(ErrorCode::InvalidState, "StartupWindow is moved-from",
                                          ErrorSubsystem::Platform);
     }
-    auto owner = window.state_->ValidateOwnerThread("StartupWindow native hit-test query");
-    if (owner.IsErr()) {
-        return Result<std::int64_t>::Err(std::move(owner).TakeError());
-    }
+    DUCT_TRY(window.state_->ValidateOwnerThread("StartupWindow native hit-test query"));
     if (timeout.count() < 0) {
         return Result<std::int64_t>::Err(ErrorCode::InvalidData,
                                          "Startup native hit-test timeout must not be negative",
@@ -408,10 +391,7 @@ auto StartupWindowTestAccess::QueryNativeHitTestForTest(StartupWindow& window, s
         window.state_->pendingInjectedHitTest.reset();
         return Result<std::int64_t>::Err(std::move(post).TakeError());
     }
-    auto fence = ProbeResponsive(window, timeout);
-    if (fence.IsErr()) {
-        return Result<std::int64_t>::Err(std::move(fence).TakeError());
-    }
+    DUCT_TRY(ProbeResponsive(window, timeout));
 
     std::scoped_lock lock(window.state_->hitTestMutex);
     if (window.state_->completedInjectedHitTestError.has_value()) {

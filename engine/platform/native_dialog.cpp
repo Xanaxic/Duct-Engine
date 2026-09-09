@@ -3,6 +3,7 @@
 #include "window.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/io/path_codec.h"
 #include "engine/platform/native_dialog_backend_internal.h"
 
@@ -204,10 +205,7 @@ void SDLCALL DialogCallback(void* userdata, const char* const* filelist, int /*f
                                                   "Native file dialog requires an owner window",
                                                   duct::ErrorSubsystem::Platform);
     }
-    auto filtersValid = ValidateFilters(desc.filters);
-    if (filtersValid.IsErr()) {
-        return Result<NativeDialogOperation>::Err(std::move(filtersValid).TakeError());
-    }
+    DUCT_TRY(ValidateFilters(desc.filters));
     auto nativeHandle = desc.owner->GetNativeHandle();
     if (nativeHandle.IsErr()) {
         return Result<NativeDialogOperation>::Err(std::move(nativeHandle).TakeError());

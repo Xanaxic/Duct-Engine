@@ -1,6 +1,7 @@
 #include "engine/platform/startup_presentation/startup_window_layout.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/platform/startup_presentation/startup_window_internal.h"
 
 #include <algorithm>
@@ -33,10 +34,7 @@ template <typename Value>
 
 auto ResolvePhysicalLayout(const SplashSpec& spec, MonitorWorkArea workArea,
                                   std::uint32_t dpi) -> Result<PhysicalLayout> {
-    auto validation = ValidateSplashSpec(spec);
-    if (validation.IsErr()) {
-        return Result<PhysicalLayout>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(ValidateSplashSpec(spec));
     if (dpi == 0) {
         return LayoutError<PhysicalLayout>(ErrorCode::InvalidData,
                                                   "Startup monitor DPI must be non-zero");

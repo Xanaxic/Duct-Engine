@@ -1,6 +1,7 @@
 #include "engine/platform/startup_presentation/win32/startup_window_win32_internal.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 #include "engine/platform/startup_presentation/win32/startup_window_compositor_win32.h"
 #include "engine/platform/startup_presentation/win32/startup_window_monitor_win32.h"
@@ -625,11 +626,7 @@ class ScopedDpiReconfiguration final {
         return Result<void>::Ok();
     }
 
-    auto prepared = state.compositor->PrepareReconfiguration(nextLayout);
-    if (prepared.IsErr()) {
-        return Result<void>::Err(std::move(prepared).TakeError());
-    }
-    auto reconfiguration = std::move(prepared).Unwrap();
+    DUCT_TRY_ASSIGN(auto reconfiguration, state.compositor->PrepareReconfiguration(nextLayout));
 
     const std::uint64_t animationTime = GetTickCount64();
     auto animationFrame = state.animation->Sample(animationTime);
