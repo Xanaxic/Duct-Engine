@@ -1,6 +1,7 @@
 #include "editor_startup_gates.h"
 
 #include "engine/application/startup_gates.h"
+#include "engine/core/error/result_macros.h"
 
 #include <array>
 #include <cstddef>
@@ -170,10 +171,7 @@ auto BuildProductStartupPlan() -> Result<std::vector<app::StartupGateSpec>> {
     plan.insert(plan.end(), editorGates.begin(), editorGates.end());
     plan.push_back(app::ApplicationStartupHandoffGate());
 
-    auto validation = ValidateStartupTextCatalog(plan);
-    if (validation.IsErr()) {
-        return Result<std::vector<app::StartupGateSpec>>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(ValidateStartupTextCatalog(plan));
     return Result<std::vector<app::StartupGateSpec>>::Ok(std::move(plan));
 }
 

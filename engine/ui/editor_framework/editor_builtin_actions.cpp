@@ -1,6 +1,7 @@
 #include "engine/ui/editor_framework/editor_builtin_actions.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/platform/input.h"
 #include "engine/ui/editor_framework/editor_action_registry.h"
 #include "engine/ui/editor_framework/editor_binding_registry.h"
@@ -25,10 +26,7 @@ namespace {
     desc.actionName = name;
     desc.context = ctx;
     desc.chord = chord;
-    auto res = b.Bind(desc);
-    if (res.IsErr()) {
-        return duct::PropagateError(std::move(res).TakeError(), "RegisterBuiltinBindings");
-    }
+    DUCT_TRY(b.Bind(desc), "RegisterBuiltinBindings");
     return Result<void>::Ok();
 }
 

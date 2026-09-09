@@ -331,15 +331,8 @@ auto RunProjectManager(const ProjectManagerLaunchDesc& launchDesc)
 
         DUCT_LOG_INFO(kLogCategory, "Creating project manager application");
 
-        auto appResult = app::Application::Create(desc);
-        if (appResult.IsErr()) {
-            return Result<ProjectManagerRunResult>::Err(std::move(appResult).TakeError());
-        }
-        auto application = std::move(appResult).Unwrap();
-        auto runResult = application.Run();
-        if (runResult.IsErr()) {
-            return Result<ProjectManagerRunResult>::Err(std::move(runResult).TakeError());
-        }
+        DUCT_TRY_ASSIGN(auto application, app::Application::Create(desc));
+        DUCT_TRY(application.Run());
     }
 
     return Result<ProjectManagerRunResult>::Ok(launchRequestSink.TakeRunResult());

@@ -457,10 +457,7 @@ auto ChromeController::BuildHitTestProvider(
     const editor_widgets::WindowChromeButtonStripResult& strip) const
     -> Result<platform::WindowHitTestProvider> {
     const ChromeLayoutTokens& tokens = layoutTokens_;
-    auto validation = ValidateHitTestStrip(logicalWidth, tokens, strip);
-    if (validation.IsErr()) {
-        return Result<platform::WindowHitTestProvider>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(ValidateHitTestStrip(logicalWidth, tokens, strip));
 
     const auto width = static_cast<std::int32_t>(logicalWidth);
     const auto titleBar = ToChromeRect(strip.titleBarRect);
@@ -521,10 +518,7 @@ auto ChromeController::BuildHitTestProvider(
             "EditorChromeController managed hit-test title bar does not fit the window",
             duct::ErrorSubsystem::Editor);
     }
-    auto tokenValidation = ValidateLayoutTokens(layoutTokens_);
-    if (tokenValidation.IsErr()) {
-        return Result<platform::WindowHitTestProvider>::Err(std::move(tokenValidation).TakeError());
-    }
+    DUCT_TRY(ValidateLayoutTokens(layoutTokens_));
     const auto validateControl =
         [&](std::string_view name,
             const editor_widgets::WindowChromeRect& rect) -> Result<void> {
@@ -536,22 +530,13 @@ auto ChromeController::BuildHitTestProvider(
         return ValidateButtonRectAfterTopResize(name, rect, layoutTokens_.resizeBorder);
     };
     if (layout.maximizeButtonRect.has_value()) {
-        auto valid = validateControl("maximize button", *layout.maximizeButtonRect);
-        if (valid.IsErr()) {
-            return Result<platform::WindowHitTestProvider>::Err(std::move(valid).TakeError());
-        }
+        DUCT_TRY(validateControl("maximize button", *layout.maximizeButtonRect));
     }
     if (layout.closeButtonRect.has_value()) {
-        auto valid = validateControl("close button", *layout.closeButtonRect);
-        if (valid.IsErr()) {
-            return Result<platform::WindowHitTestProvider>::Err(std::move(valid).TakeError());
-        }
+        DUCT_TRY(validateControl("close button", *layout.closeButtonRect));
     }
     for (const auto& rect : interactiveChromeRects) {
-        auto valid = validateControl("interactive chrome region", rect);
-        if (valid.IsErr()) {
-            return Result<platform::WindowHitTestProvider>::Err(std::move(valid).TakeError());
-        }
+        DUCT_TRY(validateControl("interactive chrome region", rect));
     }
 
     platform::WindowHitTestProvider provider;

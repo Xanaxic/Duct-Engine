@@ -12,6 +12,7 @@
 #include "engine/ui/editor_framework/editor_document.h"
 #include "engine/ui/editor_framework/editor_document_registry.h"
 #include "engine/ui/editor_framework/editor_project_session.h"
+#include "engine/core/error/result_macros.h"
 
 #include <cstdint>
 #include <string>
@@ -266,10 +267,7 @@ auto DocumentController::SaveSceneAsWithDialog(platform::Window* ownerWindow,
                                                      scene::SceneWorld* sceneWorldOverride)
     -> Result<SaveSceneDocumentStatus> {
     (void)sceneWorldOverride;
-    auto begun = BeginSaveSceneAsDialog(ownerWindow, PendingNativeDialogContinuation::None);
-    if (begun.IsErr()) {
-        return Result<SaveSceneDocumentStatus>::Err(std::move(begun).TakeError());
-    }
+    DUCT_TRY(BeginSaveSceneAsDialog(ownerWindow, PendingNativeDialogContinuation::None));
     return Result<SaveSceneDocumentStatus>::Ok(SaveSceneDocumentStatus::PendingNativeDialog);
 }
 
@@ -281,10 +279,7 @@ auto DocumentController::SaveSceneNow(platform::Window* ownerWindow,
         return saved;
     }
     if (saved.Unwrap() == SaveSceneDocumentStatus::SaveAsRequired) {
-        auto begun = BeginSaveSceneAsDialog(ownerWindow, PendingNativeDialogContinuation::None);
-        if (begun.IsErr()) {
-            return Result<SaveSceneDocumentStatus>::Err(std::move(begun).TakeError());
-        }
+        DUCT_TRY(BeginSaveSceneAsDialog(ownerWindow, PendingNativeDialogContinuation::None));
         return Result<SaveSceneDocumentStatus>::Ok(SaveSceneDocumentStatus::PendingNativeDialog);
     }
     return saved;
@@ -300,10 +295,7 @@ auto DocumentController::OpenSceneWithDialog(platform::Window* ownerWindow,
                                                     duct::ErrorSubsystem::Editor);
     }
     (void)sceneWorldOverride;
-    auto begun = BeginOpenSceneDialog(ownerWindow, dirtyPolicy);
-    if (begun.IsErr()) {
-        return Result<OpenSceneDocumentStatus>::Err(std::move(begun).TakeError());
-    }
+    DUCT_TRY(BeginOpenSceneDialog(ownerWindow, dirtyPolicy));
     return Result<OpenSceneDocumentStatus>::Ok(OpenSceneDocumentStatus::PendingNativeDialog);
 }
 

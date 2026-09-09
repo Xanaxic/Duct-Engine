@@ -2,6 +2,7 @@
 
 #include "engine/core/core.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 #include "engine/tools/editor_project/project_template.h"
 
@@ -86,10 +87,7 @@ auto ProjectManagerController::ImportProjectPath(const std::filesystem::path& pr
 auto ProjectManagerController::PrepareProjectFolderScan(std::filesystem::path rootFolder,
                                                         std::uint64_t generation) const
     -> Result<ProjectManagerScanRequest> {
-    auto writable = EnsureIndexWritable();
-    if (writable.IsErr()) {
-        return Result<ProjectManagerScanRequest>::Err(std::move(writable).TakeError());
-    }
+    DUCT_TRY(EnsureIndexWritable());
     if (rootFolder.empty()) {
         return Result<ProjectManagerScanRequest>::Err(
             ErrorCode::InvalidPath, "Scan project folder failed: folder path is empty",

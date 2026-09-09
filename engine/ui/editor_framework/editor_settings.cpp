@@ -2,6 +2,7 @@
 
 #include "engine/core/config/config_parse.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/io/atomic_file.h"
 #include "engine/core/log/log.h"
 
@@ -384,10 +385,7 @@ auto SaveSettingsAtomic(const Settings& settings, const std::filesystem::path& p
     const bool isNewFile = !std::filesystem::exists(path);
 
     const auto content = out.str();
-    auto write = io::WriteTextFileAtomic(path, content, "SaveEditorSettingsAtomic");
-    if (write.IsErr()) {
-        return duct::PropagateError(std::move(write).TakeError(), "editor_settings");
-    }
+    DUCT_TRY(io::WriteTextFileAtomic(path, content, "SaveEditorSettingsAtomic"), "editor_settings");
 
     if (isNewFile) {
         DUCT_LOG_INFO(kLogCategory, "Generated default editor_settings.toml at %s",

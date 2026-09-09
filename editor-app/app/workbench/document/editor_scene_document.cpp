@@ -190,11 +190,7 @@ auto SceneDocument::CaptureSaveRequest() -> Result<SceneDocumentSaveRequest> {
 
 auto SceneDocument::CompleteSaveRequest(SceneDocumentSaveRequest request)
     -> Result<SaveSceneDocumentResult> {
-    auto committed = CommitSceneDocumentSaveRequest(request, BuildSaveContext());
-    if (committed.IsErr()) {
-        return Result<SaveSceneDocumentResult>::Err(std::move(committed).TakeError());
-    }
-    auto result = std::move(committed).Unwrap();
+    DUCT_TRY_ASSIGN(auto result, CommitSceneDocumentSaveRequest(request, BuildSaveContext()));
     if (result.status != SaveSceneDocumentStatus::Saved) {
         return Result<SaveSceneDocumentResult>::Ok(std::move(result));
     }

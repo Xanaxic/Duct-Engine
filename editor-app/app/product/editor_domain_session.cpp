@@ -435,10 +435,7 @@ auto DomainSession::BeginFrame(scene::SceneWorld& sceneWorld) -> Result<std::uin
     if (assets.IsErr()) {
         DUCT_LOG_ERROR_OBJECT(kLogCategory, assets.GetError());
     }
-    auto synced = impl_->documentController.SyncBindingFromActiveDocument(&sceneWorld);
-    if (synced.IsErr()) {
-        return Result<std::uint64_t>::Err(std::move(synced).TakeError());
-    }
+    DUCT_TRY(impl_->documentController.SyncBindingFromActiveDocument(&sceneWorld));
     ++impl_->frameSerial;
     impl_->frameActive = true;
     impl_->editContext.sceneWorld = &sceneWorld;

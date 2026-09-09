@@ -582,57 +582,39 @@ auto Workbench::BeginFrame(app::EngineContext& engine, const WorkbenchFrameDesc&
 
     auto services = impl_->BuildServices(engine.window);
     if (services.IsErr()) {
-        auto aborted = abortFrame();
-        if (aborted.IsErr()) {
-            return Result<void>::Err(std::move(aborted).TakeError());
-        }
+        DUCT_TRY(abortFrame());
         return Result<void>::Err(std::move(services).TakeError());
     }
     impl_->frameServices = std::move(services).Unwrap();
     auto servicesResult = ValidateRequiredServices(*impl_->frameServices);
     if (servicesResult.IsErr()) {
-        auto aborted = abortFrame();
-        if (aborted.IsErr()) {
-            return Result<void>::Err(std::move(aborted).TakeError());
-        }
+        DUCT_TRY(abortFrame());
         return servicesResult;
     }
 
     const auto& dguiContext = frame.dguiFrame->Context();
     if (!dguiContext.IsActive() || frame.theme == nullptr) {
-        auto aborted = abortFrame();
-        if (aborted.IsErr()) {
-            return Result<void>::Err(std::move(aborted).TakeError());
-        }
+        DUCT_TRY(abortFrame());
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "EditorWorkbench requires one consistent DGUI theme context",
                                  duct::ErrorSubsystem::Editor);
     }
     auto framebufferScale = dgui::CurrentFramebufferScale(dguiContext);
     if (framebufferScale.IsErr()) {
-        auto aborted = abortFrame();
-        if (aborted.IsErr()) {
-            return Result<void>::Err(std::move(aborted).TakeError());
-        }
+        DUCT_TRY(abortFrame());
         return duct::PropagateError(std::move(framebufferScale).TakeError(),
                                     "EditorWorkbench framebuffer scale");
     }
     auto layoutScale = dguiContext.LayoutScale();
     if (layoutScale.IsErr()) {
-        auto aborted = abortFrame();
-        if (aborted.IsErr()) {
-            return Result<void>::Err(std::move(aborted).TakeError());
-        }
+        DUCT_TRY(abortFrame());
         return duct::PropagateError(std::move(layoutScale).TakeError(),
                                     "EditorWorkbench layout scale");
     }
     auto scaleEnvironment =
         ui_runtime::MakeScaleEnvironment(framebufferScale.Unwrap(), layoutScale.Unwrap().Value());
     if (scaleEnvironment.IsErr()) {
-        auto aborted = abortFrame();
-        if (aborted.IsErr()) {
-            return Result<void>::Err(std::move(aborted).TakeError());
-        }
+        DUCT_TRY(abortFrame());
         return duct::PropagateError(std::move(scaleEnvironment).TakeError(),
                                     "EditorWorkbench scale environment");
     }
@@ -642,29 +624,20 @@ auto Workbench::BeginFrame(app::EngineContext& engine, const WorkbenchFrameDesc&
         .dpiGeneration = frame.dguiFrame->Context().RuntimeGeneration(),
     });
     if (style.IsErr()) {
-        auto aborted = abortFrame();
-        if (aborted.IsErr()) {
-            return Result<void>::Err(std::move(aborted).TakeError());
-        }
+        DUCT_TRY(abortFrame());
         return duct::PropagateError(std::move(style).TakeError(), "EditorWorkbench product style");
     }
     impl_->frameStyle = &style.Unwrap().get();
 
     auto domainFrame = impl_->domainSession.BeginFrame(*engine.sceneWorld);
     if (domainFrame.IsErr()) {
-        auto aborted = abortFrame();
-        if (aborted.IsErr()) {
-            return Result<void>::Err(std::move(aborted).TakeError());
-        }
+        DUCT_TRY(abortFrame());
         return duct::PropagateError(std::move(domainFrame).TakeError(),
                                     "EditorWorkbench domain frame");
     }
     auto pendingCommands = impl_->ExecutePendingCommands();
     if (pendingCommands.IsErr()) {
-        auto aborted = abortFrame();
-        if (aborted.IsErr()) {
-            return Result<void>::Err(std::move(aborted).TakeError());
-        }
+        DUCT_TRY(abortFrame());
         return duct::PropagateError(std::move(pendingCommands).TakeError(),
                                     "EditorWorkbench pending command execution");
     }
@@ -681,10 +654,7 @@ auto Workbench::BeginFrame(app::EngineContext& engine, const WorkbenchFrameDesc&
             impl_->viewportInputRouter.ShouldSuppressViewportActions(
                 impl_->inputCapture.wantTextInput));
         if (resolved.IsErr()) {
-            auto aborted = abortFrame();
-            if (aborted.IsErr()) {
-                return Result<void>::Err(std::move(aborted).TakeError());
-            }
+            DUCT_TRY(abortFrame());
             return duct::PropagateError(std::move(resolved).TakeError(),
                                         "EditorWorkbench input resolve");
         }
@@ -694,29 +664,20 @@ auto Workbench::BeginFrame(app::EngineContext& engine, const WorkbenchFrameDesc&
         auto navigation = impl_->domainSession.TickViewportNavigation(*impl_->frameInput,
                                                                       impl_->frameDeltaSeconds);
         if (navigation.IsErr()) {
-            auto aborted = abortFrame();
-            if (aborted.IsErr()) {
-                return Result<void>::Err(std::move(aborted).TakeError());
-            }
+            DUCT_TRY(abortFrame());
             return duct::PropagateError(std::move(navigation).TakeError(),
                                         "EditorWorkbench viewport navigation");
         }
     }
     if (!impl_->productSurface.has_value()) {
-        auto aborted = abortFrame();
-        if (aborted.IsErr()) {
-            return Result<void>::Err(std::move(aborted).TakeError());
-        }
+        DUCT_TRY(abortFrame());
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "EditorWorkbench product surface is unavailable",
                                  ErrorSubsystem::Editor);
     }
     auto snapshot = CaptureProductFrameSnapshot(impl_->domainSession);
     if (snapshot.IsErr()) {
-        auto aborted = abortFrame();
-        if (aborted.IsErr()) {
-            return Result<void>::Err(std::move(aborted).TakeError());
-        }
+        DUCT_TRY(abortFrame());
         return duct::PropagateError(std::move(snapshot).TakeError(),
                                     "EditorWorkbench product frame snapshot");
     }

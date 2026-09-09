@@ -103,10 +103,7 @@ namespace {
                                           ErrorSubsystem::Editor);
     }
     std::uint64_t raw = 0;
-    auto copied = property.CopyValue(instance, &raw);
-    if (copied.IsErr()) {
-        return Result<std::uint64_t>::Err(std::move(copied).TakeError());
-    }
+    DUCT_TRY(property.CopyValue(instance, &raw));
     return Result<std::uint64_t>::Ok(core::CanonicalizeEnumRawValue(raw, property.size));
 }
 

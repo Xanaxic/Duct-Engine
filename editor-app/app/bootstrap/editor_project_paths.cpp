@@ -3,6 +3,7 @@
 #include "engine/application/engine_context.h"
 #include "engine/core/config/project_config.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/identity/typed_guid.h"
 #include "engine/core/io/vfs.h"
 
@@ -122,11 +123,7 @@ auto ResolveDefaultSceneSavePath(const app::EngineContext& engine)
 
 auto ResolveDefaultSceneLoadPath(const app::EngineContext& engine)
     -> Result<DefaultSceneLoadPath> {
-    auto resolved = ResolveEditorDefaultScenePath(engine, "load");
-    if (resolved.IsErr()) {
-        return Result<DefaultSceneLoadPath>::Err(std::move(resolved).TakeError());
-    }
-    auto value = std::move(resolved).Unwrap();
+    DUCT_TRY_ASSIGN(auto value, ResolveEditorDefaultScenePath(engine, "load"));
     return Result<DefaultSceneLoadPath>::Ok(DefaultSceneLoadPath{
         .path = std::move(value.physicalPath), .exists = engine.vfs->Exists(value.virtualPath)});
 }

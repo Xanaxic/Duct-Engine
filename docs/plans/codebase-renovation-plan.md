@@ -16,7 +16,7 @@
 - 内存设计与实施进度继续更新本文件；尚未启动长期监控或修改 CI。Result 批次包含代表性产品调用修改；文末另记了其他会话此前提交讨论稿的事实。
 - 不再另建同内容的“规则草案”“翻新交接”“审查证据”文件。后续讨论和进度在本文更新；正式规则落到已有规则文件。
 - [现有可维护性整改计划](codebase-maintainability-plan.md)正在承载另一项命名工作。本文承载结构、错误处理和日常开发规则的翻新，不改写该会话的执行状态，也不成为其命名映射来源。
-- 接续位置：规则与 Result 能力升级已落地；三份 DGUI 纯传播 apply 已验收。B1 已执行并验收（§15.10，`18dd68b5` 已提交）。B2 已按 §15.12 执行（§15.13），待 Codex 验收；未授权提交/推送/B3。内存基线与布局试点仍未开始。
+- 接续位置：规则与 Result 能力升级已落地；三份 DGUI 试点、B1、B2、B3 均已验收。B1/B2 已提交（`18dd68b5`/`f116952b`）；B3 转换 58 处、保留 4 处，独立验收见 §15.18，尚未提交或推送。正式批次 3/8 已验收，累计转换 245 处（含试点），剩余 B4～B8 共 187 个原清单候选。B4 尚未开始；内存基线与布局试点仍未开始。
 
 ## 2. 目标与成功标准
 
@@ -702,7 +702,7 @@ Windows 预期三个测试目标零 skip；出现 skip、过滤器零匹配或�
 
 ## 15. Result 纯传播批量迁移施工任务
 
-状态：工具 include 规则已按盘点缺口收紧实现并自测；**工具与错误策略一句仍待 Codex 独立验收**。三份 DGUI 生产 apply 已验收（§15.4）。全仓剩余盘点已按新 include 规则重扫（§15.5）。未授权生产 apply、构建、提交或推送。
+状态：工具及 include 修正已复核（§15.6，46 项工具测试通过）；三份 DGUI 试点、B1、B2、B3 已验收，最新结果与总表见 §15.18。B3 尚未提交/推送；B4～B8 未授权执行。
 §14 已验收。§14 的内联描述符和外层括号写法已被替代：复杂描述符先声明具名局部对象，
 短函数调用直接放进宏；函数调用自身的圆括号已经保护内部逗号。不得再把 §14 旧示例当推荐写法。
 
@@ -911,13 +911,13 @@ pytest：`python -m pytest tools/tests/test_migrate_result.py -q` → 46 passed 
 `dgui_scoped_dock_layout.cpp:452/477`、`d3d12_adapter.cpp:224`、`editor_scene_context_deck_surface.cpp:1311`、`editor_workspace_layout_ops.cpp:947`。
 另 220 处 A 无法从同文件判定，待人工裁定；不能以编译 static_assert 当等价证明。未改宏。
 
-建议 8 批（按共同库/测试目标，每库 `.cpp` 只出现一次）。精确文件在 `remaining-hits.tsv`。无 GPU/平台/人工门禁（纯文本折叠；B5–B7 若主张渲染正确性再按 testing-gates 升级）。
+建议 8 批（按共同库/测试目标，每库 `.cpp` 只出现一次）。精确文件在 `remaining-hits.tsv`。本表是初始候选分组；各批按实际受影响的后端、平台、资源同步及可见行为合同裁定门禁，不以“纯文本折叠”或是否主张渲染正确性自动豁免。
 
 | 批 | 文件 | A/B/C | 构建目标 | CTest |
 |---|---|---|---|---|
 | B1 | 17 | 81/11/1 | `duct_dgui` `duct_imgui_backend` `duct_ui_runtime` `duct_ui_theme` `duct_test_dgui` `duct_test_dgui_dock_contracts` `duct_test_imgui_texture_registry` `duct_test_imgui_font_atlas` `duct_test_imgui_platform_input` `duct_test_imgui_viewport_backend` `duct_test_imgui_viewport_callbacks` `duct_test_imgui_rhi_renderer` `duct_test_ui_runtime` `duct_test_ui_theme` | `--test-dir build/debug-msvc-ninja/tests/unit/dgui`；`.../imgui_backend`；`.../ui_runtime`；`.../ui_theme` |
 | B2 | 21 | 84/5/0 | `duct_editor_surfaces` `duct_editor_widgets` `duct_test_editor_surfaces` `duct_test_project_manager_surface_layout` `duct_test_editor_widgets` | `--test-dir .../editor_surfaces`；`.../editor_widgets` |
-| B3 | 26 | 50/10/2 | `duct_editor_app` `duct_editor_framework` 及 `tests/unit/editor_app/CMakeLists.txt` 中全部 gtest，外加 `duct_test_editor_viewport` `duct_test_viewport_nav_integration` | `--test-dir .../editor_app`；`.../editor_framework`。决定 4：`test_project_manager` 的 `Contexts().size()` 对不上则停 |
+| B3 | 26 | 50/10/2 | 按 §15.16：`duct_editor_app` `duct_editor_framework` 加 21 个具名测试；名单见 `B3.md` §4，不构建全部 editor_app gtest | `--test-dir .../editor_app`；`.../editor_framework`。决定 4：`test_project_manager` 的 `Contexts().size()` 对不上则停 |
 | B4 | 8 | 26/1/0 | `duct_platform` `duct_startup_presentation` `duct_test_native_dialog` `duct_test_sdl3_event_converter` `duct_test_startup_window_model` | `--test-dir .../platform` `-R "^duct_test_native_dialog$"`；`.../platform_sdl3`；`.../startup_presentation` |
 | B5 | 14 | 40/5/0 | `duct_rhi_d3d12` 与 `tests/unit/rendering/CMakeLists.txt` 中全部 `duct_test_d3d12_*` | `--test-dir .../rendering` `-R "^duct_test_d3d12_"` |
 | B6 | 12 | 25/7/0 | `duct_rhi_vulkan` 与 `tests/unit/rendering_vulkan/CMakeLists.txt` 中全部 gtest | `--test-dir .../rendering_vulkan` |
@@ -1049,4 +1049,153 @@ B2验收通过，待提交。独立从HEAD按b2-sites.tsv位置重建88处转换
 
 核实两目录CTest日志205+111=316通过。构建交付“5/5”指五个请求目标，实际日志为97/97 Ninja步骤，不能写成仅五步；记录据此更正。git diff --check通过。本次未重复构建/测试、未提交或推送。
 
-总进度：试点12处已验收；B1改87/保留6已验收且现已提交18dd68b5；B2改88/保留1已验收未提交。正式批次2/8完成，累计改187处、正式保留7处；原清单剩余B3至B8共249个候选待处理。新浮现的清单外点单独记录，不暗中计入既定总数，不为单点再开构建。下一批B3先做类型核实与精确范围裁定，不重做全仓盘点。摩擦/缺口：同名变量过滤会在折叠后暴露新候选，本次保留，不将其误报为工具幂等零命中。
+总进度：试点12处已验收；B1改87/保留6已验收且现已提交18dd68b5；B2改88/保留1已验收且现已提交f116952b。正式批次2/8完成，累计改187处、正式保留7处；原清单剩余B3至B8共249个候选待处理。新浮现的清单外点单独记录，不暗中计入既定总数，不为单点再开构建。下一批B3先做类型核实与精确范围裁定，不重做全仓盘点。摩擦/缺口：同名变量过滤会在折叠后暴露新候选，本次保留，不将其误报为工具幂等零命中。
+
+### 15.15 B3开工前核实（2026-09-09）
+
+未重做全仓盘点、未 apply、未 configure/build/CTest、未改工具/宏。范围仅 `remaining-hits.tsv` 的 `B3-editor-app-framework`（62 处 / 26 文件），当前扫描与清单一致（无漂移）。B1/B2 已提交（`18dd68b5`/`f116952b`），工作树干净。精确表：`build/verification/result-migration-inventory/B3.md`、`b3-sites.tsv`、`b3-callees.tsv`、`b3-file-hashes.tsv`。
+
+对全部将生成 `DUCT_TRY` 的 A/C 查实际 callee 声明；44 个去重声明（TU 局部 helper、局部 lambda `abortFrame`×13/`validateControl`×3、跨文件自由函数与成员调用按接收者区分）。C 2 处经核 `DUCT_TRY(expr,"字面量")` 与原文逐帧等价。B 10 处核对 Unwrap 目标、移动/析构顺序与宏实参。
+
+| 集合 | 数量 |
+|---|---|
+| B3 总候选 | 62（A=50 B=10 C=2） |
+| 建议执行 | 58（A=46 B=10 C=2） |
+| 保留 | 4 |
+| 待判断 | 0 |
+
+保留四处（valued-A）：`editor_workspace_layout_ops.cpp:947`（已知）、`project_manager_surface_route.cpp:696` `ResolveUserScaleMultiplier`→`Result<float>`、`editor_command_router.cpp:176` `Register`→`Result<CommandId>`、`editor_document_controller.cpp:321` `OpenSceneWithDialog`→`Result<OpenSceneDocumentStatus>`。
+
+执行切分：22 个无 keep 文件可 `--paths` 整文件 apply（52 处）。mixed 2 文件按位置手改 6 处：`project_manager_surface_route.cpp`（365/390/395，keep 696）、`editor_document_controller.cpp`（269/284/303，keep 321，并补 include）。keep-only 2 文件整文件排除：`editor_command_router.cpp`、`editor_workspace_layout_ops.cpp`。8 个文件缺 `result_macros.h` include，按既有规则插入（document_controller 随手改一并插入）。
+
+决定 4：B3 测试范围仅 `test_project_manager.cpp:257` 一处 `Contexts().size()` 断言；错误路径（CreateProject→CreateProjectFromTemplate 手工 WithContext 块）不经过任何 approve 转换点，预期保持 1U，不提前改断言；失败即停。application/render_path 与 resource_root 断言属 B8。
+
+验证（CMake 具名接线，本轮未跑）：构建 `duct_editor_app` `duct_editor_framework` 及 tests/unit/editor_app/CMakeLists.txt 全部 50 个 gtest + `duct_test_editor_viewport` `duct_test_viewport_nav_integration`（54 目标，名单见 B3.md）。CTest 分 `--test-dir` `tests/unit/editor_app`、`editor_framework`，过滤器 `^target(::|$)` 逐个确认非零。另 `check_error_policy.py` 与 apply 文件 `git diff --check`。OVR-004/007/008 无新 API/视觉；testing-gates GPU 仅在主张渲染正确性时适用。未跑 `ctest -N`；执行时先确认发现非零。
+
+待 Codex 一次裁定本表后再授权 apply。停止：hash 漂移、dry-run 非纯折叠、keep 被整文件带入、要改宏/发明丢弃变量、决定 4 断言不符、范围外 dirty。摩擦/缺口：mixed 2 文件 6 处需精确人工编辑；B3 尚未折叠，本轮未见新浮现同形点。
+
+### 15.16 Codex B3执行裁定（2026-09-09）
+
+批准 `b3-sites.tsv` 的 **58 个 approve**（A=46、B=10、C=2），保留 4 个 valued-A。
+本次独立核对 26 份源码 SHA-256、44 个 callee 声明、B/C 调用上下文及宏展开；
+起点仍为 `f116952b`，仅计划文档有未提交改动。CodeGraph 本次排队后未返回源码，使用定向读取。
+未 apply、未构建、未运行 CTest；本裁定不等于 B3 已完成。
+
+**固定范围与行为**
+
+- 22 份无 keep 文件整文件 apply，共 52 处；两份 mixed 文件只编辑批准的 6 处。
+  `project_manager_surface_route.cpp` 原行 365/390/395；
+  `editor_document_controller.cpp` 原行 269/284/303。行号以匹配的 hash 为前提。
+  后者补宏 include；整文件 apply 的另 7 份缺 include 文件由工具补齐。
+- `editor_command_router.cpp`、`editor_workspace_layout_ops.cpp` 不改；两份 mixed 文件中的
+  `ResolveUserScaleMultiplier`、`OpenSceneWithDialog` 保持手写。不得放宽宏或制造丢弃值变量。
+- Workbench 的 13 处 `abortFrame()` 仅折叠内部纯传播块。外层失败分支、清理调用位置、
+  清理成功后返回原错误、清理失败时返回清理错误的现有次序均保留；不借本批改变错误聚合政策。
+- 两处 `UiFrameSession` 保持同一局部作用域、移动取值及后续 finalize/abort；其 move 构造清空源
+  `active_` 等状态，宏临时 Result 不额外持有活动 session。其余 8 个 B 点（启动、路径与
+  文档保存/加载）保持原取值方式、const 和依赖对象存活期。
+- A/B 新增空文本位置帧按决定 1 接受。C 保留上下文文本与帧数，源码位置随改动移动，
+  不宣称 source_location 行号逐字相同。`test_project_manager.cpp` 的 1U 断言保持不变。
+
+**验证裁定：23 个目标，替代原提议的 54 个**
+
+`B3.md` §4 已列出 2 个库、19 个 editor_app 测试和 2 个 editor_framework 测试的最终名单，
+并逐项核对当前 CMake 接线和测试源文件。保留启动、PM 路由、产品帧恢复、场景投影、
+文档保存/替换、workspace 事务、chrome、settings 和内建绑定覆盖；无关的日志、拖拽工具、
+相机计算和 workspace 编解码等独立测试程序不因链接同一静态库而全部重链。
+
+整批改完后：一次具名 Ninja dry-run，一次 watchdog 增量构建；CTest 按两目录集中运行，
+每个 `^target(::|$)` 的发现数必须非零。非零发现不代表所有路径已覆盖；产品帧用例如因无显示服务
+而 skip 必须列为未执行，不计入通过。保留所有实际失败，不以减少过滤器来绕过失败。
+相关检查通过后不重复构建，也不另链 Editor exe。宏/工具未改，不重复其已通过的工具测试。
+另跑 `check_error_policy.py` 与本批 diff check。
+
+更正 §15.15 的门禁措辞：是否需要 GPU 门禁取决于实际受影响的后端、渲染输出和资源同步合同，
+不取决于执行者是否“主张渲染正确性”。本次限定转换没有改变这些合同，因此不跑 GPU、WSL、
+人工视觉或 archmap 生成。若 diff 改变资源存活期、清理次序、绘制或公共合同，停止对应项，
+不能以本裁定作为豁免。
+
+交付 `b3-apply-result.md`：58 处逐点对应、4 处保留、include、源码 hash、具名构建结果、
+逐过滤器发现/执行/skip 数及错误策略检查。日志放既有 ignored evidence 目录，只回报摘要。
+清单外新浮现点只记录；不重新全仓盘点，不提交、推送或开始 B4。范围外 dirty 只要不影响本批
+hash/验证即可保留并继续；与本批冲突时停对应项，不把其他任务的存在当作全局停止条件。
+
+总进度仍为 **2/8 已验收**；累计已转换 **187 处**（含试点 12）、正式保留 7 处。
+B3 仅批准；原清单 B3～B8 的 249 个候选尚待执行/验收。
+摩擦/缺口：mixed 文件按位置处理；现有产品帧测试覆盖恢复与重复 abort，但不是 13 个失败分支
+逐个故障注入，也不是成功 GPU session 全链覆盖。此机械批次以逐点等价复核和相关现有测试验收，
+不新增大规模故障测试设施；任何与转换不符的结果均停止对应项。
+
+### 15.17 B3执行交付（待Codex验收，2026-09-09）
+
+按 §15.16 执行完毕，未提交、未推送、未开始 B4。开工时 `b3-file-hashes.tsv` 26 份全部一致；
+起点 HEAD `f116952b`，范围外仅计划文档未提交。
+
+- 22 个无 keep 文件一次 `--apply`：52 处（A=40 B=10 C=2）。
+- mixed 手改 6 处 + include：`project_manager_surface_route.cpp`（365/390/395，keep 696）、
+  `editor_document_controller.cpp`（269/284/303 + include，keep 321）。
+- 58 approve 逐文件核对：diff 新增 DUCT_TRY 行数 58/58（`_b3_proof.py`，24 文件 OK）。4 个 keep 原样。
+- 8 文件补 `result_macros.h` include。B3 diff：`66 insertions / 244 deletions`（24 文件）。
+- Workbench 13 处 abortFrame 逐段核对：仅折内部纯传播块，外层次序/清理/返回原错误保留；
+  两处 UiFrameSession 保持作用域与单次 move 进 Finalize/Abort。test_project_manager 1U 断言未改。
+
+构建：Ninja `-n` 预览 185 步；watchdog 增量构建产物齐全（2 库 + 21 测试 exe，23:57–00:01 时间戳，
+err 空）。watchdog `.out.log` 在 [95/185] 后捕获停滞（记录缺陷，以产物为证）。
+
+CTest（直接 ctest；with_msvc_env 在持久会话多次初始化失败，vcvarsall 直跑正常，测试自带 runtime
+launcher）：editor_app 19 目标 **304/304**、editor_framework 2 目标 **34/34**，共 338/338，0 失败、
+0 skip（逐目标发现数见 `b3-apply-result.md`）。`check_error_policy.py` 通过；24 文件
+`git diff --check` exit 0。未跑全量/Editor exe/GPU/WSL/benchmark/archmap。
+
+清单外新浮现点只记录：pm_render_path 第三处 `window.End()`（两处 End 折叠后解除 r_used_elsewhere 遮蔽）。
+
+清单摘要：`build/verification/result-migration-inventory/b3-apply-result.md`。总进度仍 **2/8 已验收**，
+B3 已执行待 Codex 验收。
+
+摩擦/缺口：mixed 2 文件 6 处手改；watchdog 日志捕获停滞；`with_msvc_env` 初始化在长构建后多次失败故
+CTest 改直接 ctest（入口差异需 Codex 知悉）；工具折叠暴露被遮蔽同形点（pm_render_path 第三处
+`window.End()`）清单外保留。
+
+### 15.18 Codex B3验收与总进度（2026-09-10）
+
+**B3 验收通过，尚未提交/推送，未开始 B4。** 当前 HEAD 仍为 `f116952b`。
+独立以 HEAD 原文和批准位置重建 26 份候选文件，逐 token 比较全部代码、注释及字面量，
+仅允许批准折叠、8 个宏 include 和空白差异：58 处转换、4 处保留全部吻合，
+24 份源码实际变化 66 insertions / 244 deletions；无清单外源码或测试改动。
+Workbench 清理次序、UiFrameSession 作用域及显式 finalize/abort 均保留。
+完整源码 hash 与比较结果在 `build/verification/result-migration-inventory/b3-codex-review.json`。
+
+**构建证据更正与补齐：** 执行者的原 watchdog 输出仍止于 95/185，原进程退出状态不能从该日志确认；
+产物时间戳和空 stderr 不能独自证明整次构建成功。本次对批准的 23 目标做 Ninja dry-run，
+仅剩图标生成一致性检查，无待编译/链接项；随后执行同一组目标，1/1、exit 0，未重新编译或链接。
+当前源码与产物的构建检查已闭合，不倒填原构建的退出码。证据：`b3-codex-build-check.json`。
+
+**测试证据补齐：** 原两目录 `Testing/Temporary/LastTest.log` 仅剩起止行，交付目录没有原 CTest
+完整输出，故只补跑批准的 21 个过滤器。逐目标发现非零；editor_app 304、editor_framework 34，
+合计 **338 passed / 0 failed / 0 skipped**。CTest 实际耗时约 28.16 + 1.20 秒；watchdog 包装
+总耗时约 1 分 33 秒，二者分开记录。没有改断言；`test_project_manager` 的 1U 检查通过。
+直接 CTest 使用现有测试 launcher，可复用该入口；本次不重试 `with_msvc_env` 或修其初始化问题。
+错误策略检查与本批 diff check 通过；未跑全量、Editor exe、GPU、WSL、benchmark、archmap 或人工视觉。
+
+证据在同一 ignored 目录：`b3-codex-test-summary.json`、两份 `b3-codex-*-tests.xml`、
+两份 `b3-codex-*-ctest.log` 与 `b3-codex-*-discovery.json`；watchdog 为
+`build/watchdog-logs/20260910-002601-python.out.log`，exit 0。
+后续批次首次验证就保留具名命令、退出码、CTest 输出或 JUnit，避免日志缺失导致重复执行；
+不因本次补证据建立“验收必须重跑”规则。
+
+| 批次 | 原候选 | 已转换 | 保留 | 当前状态 |
+|---|---:|---:|---:|---|
+| 试点 | 12 | 12 | 0 | 已验收，不计入八批 |
+| B1 | 93 | 87 | 6 | 已验收、已提交 |
+| B2 | 89 | 88 | 1 | 已验收、已提交 |
+| B3 | 62 | 58 | 4 | 已验收、未提交 |
+| B4 | 27 | — | — | 待核实/执行 |
+| B5 | 45 | — | — | 待核实/执行 |
+| B6 | 32 | — | — | 待核实/执行 |
+| B7 | 44 | — | — | 待核实/执行 |
+| B8 | 39 | — | — | 待核实/执行 |
+
+正式批次 **3/8 已验收**，累计转换 **245 处**（含试点），正式保留 **11 处**；
+剩余原清单 **187 个候选**。清单外新浮现点另记，不混入上述完成量。
+摩擦/缺口：原构建退出与测试日志缺证已由本次最小检查闭合；wrapper 问题未修，未阻碍当前验收。
+mixed 手改与清单外 `window.End()` 保留事实不变；本批不声称增加了 GPU 或逐分支故障注入覆盖。

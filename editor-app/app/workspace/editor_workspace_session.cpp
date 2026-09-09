@@ -2390,10 +2390,7 @@ auto WorkspaceSession::ResolvePaneTabProposal(const MovePaneTabIntent& intent,
     if (moved.IsErr()) {
         return Result<PaneDragProposal>::Err(std::move(moved).TakeError());
     }
-    auto finalized = FinalizeWorkspaceCommand(candidate, *paneRegistry_);
-    if (finalized.IsErr()) {
-        return Result<PaneDragProposal>::Err(std::move(finalized).TakeError());
-    }
+    DUCT_TRY(FinalizeWorkspaceCommand(candidate, *paneRegistry_));
     proposal.preparedAction = PreparedPaneAction{PreparedPaneTabReorder{
         .candidate = std::move(candidate),
         .destinationIndex = *intent.destinationIndex,

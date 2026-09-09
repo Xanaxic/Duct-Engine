@@ -926,11 +926,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     impl_->lastTime = now;
     impl_->haveLastTime = true;
 
-    auto sessionResult = impl_->uiHost->BeginFrame(*engine.window, dt);
-    if (sessionResult.IsErr()) {
-        return Result<void>::Err(std::move(sessionResult).TakeError());
-    }
-    auto uiSession = std::move(sessionResult).Unwrap();
+    DUCT_TRY_ASSIGN(auto uiSession, impl_->uiHost->BeginFrame(*engine.window, dt));
     bool workbenchFrameActive = false;
     const bool drawingErrorPresentation = impl_->pendingUiFrameErrorBanner.has_value();
 
@@ -960,10 +956,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         frameDesc.scenePreview = impl_->scene.get();
         frameDesc.input = engine.input;
         frameDesc.deltaSeconds = dt;
-        auto workbenchBegin = impl_->workbench->BeginFrame(engine, frameDesc);
-        if (workbenchBegin.IsErr()) {
-            return Result<void>::Err(std::move(workbenchBegin).TakeError());
-        }
+        DUCT_TRY(impl_->workbench->BeginFrame(engine, frameDesc));
         workbenchFrameActive = true;
 
         if (impl_->gridOverlay) {
@@ -991,10 +984,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
             }
         }
 
-        auto regResult = impl_->EnsureViewportTextureRegistered();
-        if (regResult.IsErr()) {
-            return Result<void>::Err(std::move(regResult).TakeError());
-        }
+        DUCT_TRY(impl_->EnsureViewportTextureRegistered());
 
         WorkbenchDrawContext drawContext;
         drawContext.scenePreview = impl_->scene.get();
@@ -1003,10 +993,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
             drawContext.viewportTexture = impl_->viewportTextureId;
             drawContext.viewportTextureAvailable = true;
         }
-        auto drawResult = impl_->workbench->Draw(engine, drawContext);
-        if (drawResult.IsErr()) {
-            return Result<void>::Err(std::move(drawResult).TakeError());
-        }
+        DUCT_TRY(impl_->workbench->Draw(engine, drawContext));
         return Result<void>::Ok();
     }();
     if (semanticResult.IsOk() && drawingErrorPresentation) {

@@ -127,10 +127,7 @@ auto SceneProjection::Project(const SceneProjectorInput& input)
     projection.RebuildViews();
 
     auto model = projection.View().viewport;
-    auto validModel = ValidateSceneViewportModel(model);
-    if (validModel.IsErr()) {
-        return Result<SceneProjection>::Err(std::move(validModel).TakeError());
-    }
+    DUCT_TRY(ValidateSceneViewportModel(model));
     return Result<SceneProjection>::Ok(std::move(projection));
 }
 

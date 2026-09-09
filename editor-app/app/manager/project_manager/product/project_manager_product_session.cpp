@@ -2,6 +2,7 @@
 
 #include "editor-app/app/bootstrap/editor_app.h"
 
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 
 #include <cstddef>
@@ -80,10 +81,7 @@ auto ProjectManagerProductSession::Create(
             recoveryUpdateFailure = std::move(applied).TakeError();
         }
     }
-    auto rebuilt = session.content_.Rebuild(session.controller_);
-    if (rebuilt.IsErr()) {
-        return Result<ProjectManagerProductSession>::Err(std::move(rebuilt).TakeError());
-    }
+    DUCT_TRY(session.content_.Rebuild(session.controller_));
     if (session.controller_.IndexState() == ProjectManagerIndexState::IndexError) {
         session.feedbackTitle_ = "Recent Projects List Is Unavailable";
         session.feedbackSummary_ = "Duct couldn't read the recent projects list.";
@@ -158,10 +156,7 @@ void ProjectManagerProductSession::RecordOperationFailure(std::string title, con
 }
 
 auto ProjectManagerProductSession::RebuildContent() -> Result<ProjectManagerProductEffect> {
-    auto rebuilt = content_.Rebuild(controller_);
-    if (rebuilt.IsErr()) {
-        return Result<ProjectManagerProductEffect>::Err(std::move(rebuilt).TakeError());
-    }
+    DUCT_TRY(content_.Rebuild(controller_));
     return Result<ProjectManagerProductEffect>::Ok(ProjectManagerContentChanged{});
 }
 

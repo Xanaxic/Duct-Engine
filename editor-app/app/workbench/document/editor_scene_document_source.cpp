@@ -153,11 +153,7 @@ auto ClassifySceneDocumentPath(const std::filesystem::path& absolutePath,
                                                       duct::ErrorSubsystem::Editor);
     }
 
-    auto canonicalPath = WeaklyCanonical(absolutePath, "scene path");
-    if (canonicalPath.IsErr()) {
-        return Result<SceneDocumentSource>::Err(std::move(canonicalPath).TakeError());
-    }
-    auto pathValue = std::move(canonicalPath).Unwrap();
+    DUCT_TRY_ASSIGN(auto pathValue, WeaklyCanonical(absolutePath, "scene path"));
 
     if (projectContentRoot.has_value() && !projectContentRoot->empty()) {
         auto canonicalRoot = WeaklyCanonical(*projectContentRoot, "project content root");
@@ -204,10 +200,7 @@ auto CommitSceneDocumentSaveRequest(SceneDocumentSaveRequest& request,
                                     const SceneDocumentSaveContext& context)
     -> Result<SaveSceneDocumentResult> {
     std::string cleanupDiagnostic;
-    auto wrote = CommitCapturedSceneDocument(request, context, cleanupDiagnostic);
-    if (wrote.IsErr()) {
-        return Result<SaveSceneDocumentResult>::Err(std::move(wrote).TakeError());
-    }
+    DUCT_TRY(CommitCapturedSceneDocument(request, context, cleanupDiagnostic));
     return Result<SaveSceneDocumentResult>::Ok(SaveSceneDocumentResult{
         .status = SaveSceneDocumentStatus::Saved,
         .source = request.source,

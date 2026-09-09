@@ -199,10 +199,7 @@ using HiddenPanesByGroup = std::unordered_map<std::uint32_t, PaneKeySet>;
         }
         if (const auto* docked =
                 std::get_if<WorkspaceDockedPaneRecovery>(&hiddenPane.recovery)) {
-            auto validRecovery = ValidateDockedRecovery(*docked, state.layout);
-            if (validRecovery.IsErr()) {
-                return Result<HiddenPanesByGroup>::Err(std::move(validRecovery).TakeError());
-            }
+            DUCT_TRY(ValidateDockedRecovery(*docked, state.layout));
             continue;
         }
         const auto* floating =

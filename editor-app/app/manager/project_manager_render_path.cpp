@@ -438,10 +438,7 @@ struct ProjectManagerRenderPath::Impl {
         auto window = std::move(windowResult).Unwrap();
 
         if (surfaceRoute == nullptr) {
-            auto windowEnd = window.End();
-            if (windowEnd.IsErr()) {
-                return Result<void>::Err(std::move(windowEnd).TakeError());
-            }
+            DUCT_TRY(window.End());
             return Result<void>::Err(ErrorCode::NotInitialized,
                                      "ProjectManager visual route is not initialized",
                                      duct::ErrorSubsystem::Editor);
@@ -449,10 +446,7 @@ struct ProjectManagerRenderPath::Impl {
         Result<void> contentResult = surfaceRoute->Draw(engine, dguiFrame, chromeController,
                                                         chromeInset, !visualPreviewCaptureSync);
         if (contentResult.IsErr()) {
-            auto windowEnd = window.End();
-            if (windowEnd.IsErr()) {
-                return Result<void>::Err(std::move(windowEnd).TakeError());
-            }
+            DUCT_TRY(window.End());
             return Result<void>::Err(std::move(contentResult).TakeError());
         }
         auto windowEnd = window.End();
@@ -605,11 +599,7 @@ auto ProjectManagerRenderPath::Tick(app::EngineContext& engine) -> Result<void> 
 
     DUCT_TRY_ASSIGN(const bool drawSurface, impl_->CanDrawSurface(*engine.window));
 
-    auto sessionResult = impl_->uiHost->BeginFrame(*engine.window, dt);
-    if (sessionResult.IsErr()) {
-        return Result<void>::Err(std::move(sessionResult).TakeError());
-    }
-    auto uiSession = std::move(sessionResult).Unwrap();
+    DUCT_TRY_ASSIGN(auto uiSession, impl_->uiHost->BeginFrame(*engine.window, dt));
 
     if (!drawSurface) {
         return impl_->uiHost->FinalizeFrame(std::move(uiSession));

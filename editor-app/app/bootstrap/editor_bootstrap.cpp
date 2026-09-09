@@ -108,10 +108,7 @@ constexpr log::Category kLogCategory{"EditorBootstrap"};
 
 [[nodiscard]] auto ResolveWorkspaceHandoff(const ProjectManagerWorkspaceLaunchRequest& request)
     -> Result<BootstrapPlan> {
-    auto valid = ValidateProjectManagerWorkspaceLaunchRequest(request);
-    if (valid.IsErr()) {
-        return Result<BootstrapPlan>::Err(std::move(valid).TakeError());
-    }
+    DUCT_TRY(ValidateProjectManagerWorkspaceLaunchRequest(request));
 
     BootstrapPlan plan;
     plan.mode = BootstrapMode::Workspace;
@@ -313,12 +310,7 @@ auto RunBootstrapCoordinator(const BootstrapDesc& desc,
                                  duct::ErrorSubsystem::Editor);
     }
 
-    auto planResult = ResolveBootstrap(desc);
-    if (planResult.IsErr()) {
-        return Result<void>::Err(std::move(planResult).TakeError());
-    }
-
-    auto plan = std::move(planResult).Unwrap();
+    DUCT_TRY_ASSIGN(auto plan, ResolveBootstrap(desc));
     bool initialManagerLaunch = true;
     while (true) {
         switch (plan.mode) {

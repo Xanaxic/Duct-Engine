@@ -362,10 +362,7 @@ auto ProjectManagerSurfaceRoute::CreatePreview(
     }
 
     ProjectManagerSurfaceRoute route;
-    auto initialized = InitializeProjectManagerPreviewScenario(scenario, route.state_);
-    if (initialized.IsErr()) {
-        return Result<ProjectManagerSurfaceRoute>::Err(std::move(initialized).TakeError());
-    }
+    DUCT_TRY(InitializeProjectManagerPreviewScenario(scenario, route.state_));
     route.mode_ = PreviewMode{.scenario = scenario, .visualTarget = visualTarget};
     route.startupError_ = std::move(startupError);
     route.state_.startupErrorOpen = route.startupError_.has_value();
@@ -387,15 +384,9 @@ auto ProjectManagerSurfaceRoute::CreateFormal(
             ErrorSubsystem::Editor);
     }
     if (workspaceRecovery.has_value()) {
-        auto valid = ValidateProjectManagerWorkspaceLaunchRecovery(*workspaceRecovery);
-        if (valid.IsErr()) {
-            return Result<ProjectManagerSurfaceRoute>::Err(std::move(valid).TakeError());
-        }
+        DUCT_TRY(ValidateProjectManagerWorkspaceLaunchRecovery(*workspaceRecovery));
     }
-    auto launchAvailable = launchRequestSink.ValidateWorkspaceRequestAvailability();
-    if (launchAvailable.IsErr()) {
-        return Result<ProjectManagerSurfaceRoute>::Err(std::move(launchAvailable).TakeError());
-    }
+    DUCT_TRY(launchRequestSink.ValidateWorkspaceRequestAvailability());
     auto session =
         ProjectManagerProductSession::Create(std::move(indexPath), std::move(workspaceRecovery));
     if (session.IsErr()) {

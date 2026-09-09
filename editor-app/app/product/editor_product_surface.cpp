@@ -2037,10 +2037,7 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
             return Result<void>::Ok();
         }();
         if (composeScene.IsErr()) {
-            auto aborted = impl_->paneFrameContext->AbortFrame(paneFrameSerial);
-            if (aborted.IsErr()) {
-                return Result<void>::Err(std::move(aborted).TakeError());
-            }
+            DUCT_TRY(impl_->paneFrameContext->AbortFrame(paneFrameSerial));
             return Result<void>::Err(std::move(composeScene).TakeError());
         }
         DUCT_TRY(impl_->paneFrameContext->FinishFrame(paneFrameSerial));

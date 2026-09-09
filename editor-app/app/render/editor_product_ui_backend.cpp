@@ -2,6 +2,7 @@
 
 #include "engine/application/engine_context.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/io/vfs.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/ui/imgui_backend/imgui_font_assets.h"
@@ -129,10 +130,7 @@ auto InitializeProductUiBackend(imgui_backend::ImGuiBackend& imgui,
                                     Prefix(ownerName, "multi-viewport configuration"));
     }
 
-    auto initResult = imgui.Initialize(desc);
-    if (initResult.IsErr()) {
-        return Result<ProductUiBackendInitResult>::Err(std::move(initResult).TakeError());
-    }
+    DUCT_TRY(imgui.Initialize(desc));
 
     auto iconInfoResult = imgui.GetIconAtlasInfos();
     if (iconInfoResult.IsErr()) {
