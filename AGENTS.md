@@ -1,322 +1,87 @@
 # AGENTS.md — Duct Engine Workspace AI Entry
 
-> **This is the single source of truth for AI assistant behavior in this repo.**
-> It is IDE-neutral (the `agents.md` convention). `CLAUDE.md`, `.cursor/rules/*`, and any other
-> per-tool file are thin forwarders that point here — do not duplicate rules into them.
->
-> For the **current codebase reality** (what actually exists vs doc-only), read
-> `docs/architecture/CODEBASE_REALITY.md`. Do not trust phase/feature claims in prose as
-> implemented contract.
-> `CLAUDE.md` forwards here; no return read is needed.
-
-## Project Overview
-
-Duct Engine — C++20 3D game engine (PC: Windows/Linux). Vulkan 1.3 rendering, SDL3 platform layer,
-ECS (EnTT-based), scene/resource/serialization foundations, editor UI v0, and networking N0+N1
-foundation are implemented. Gameplay-facing systems such as physics, scripting, audio, runtime UI,
-and save remain design-stage — see `docs/architecture/CODEBASE_REALITY.md` for the authoritative
-real-vs-planned split.
+本文件是仓库 AI 行为的唯一入口；`CLAUDE.md`、`.cursor/rules/*` 等只做转发。默认用中文，先说结论，按问题复杂度解释。C++20、Windows/Linux；当前实现以 [CODEBASE_REALITY](docs/architecture/CODEBASE_REALITY.md) 和源码为准，计划不证明功能已实现。
 
 ## Task Authority and Scope
 
-These rules apply to every model, whether working independently or taking a handoff. Within
-repository guidance, explicit user decisions take precedence, followed by this file, applicable
-`docs/engineering/project-coding-overrides.md` entries, and the Base coding guidelines. Architecture
-documents define domain contracts; plans and skills supply task-specific instructions within them.
-A request to execute is not permission to waive a contract or user acceptance gate.
+- 仓库内优先级：用户明确决定 → 本文件 → 适用 [项目覆盖项](docs/engineering/project-coding-overrides.md) → [编码准则](docs/engineering/agent-coding-guidelines.md)。模块文档定义领域合同；任务、计划和 skill 在这些边界内使用。
+- 明确行动请求直接推进；常规、可逆且能由证据确定的细节自行处理。只分析、先对齐或停下验收的要求，就是本轮边界。
+- 缺失信息会改变产品行为、架构、持久化、平台、公共合同或用户保留的决定时，只暂停依赖它的部分并提出关键问题。已授权的工作不重复请示。
+- 保留其他会话和用户的未提交修改。不擅自 reset、clean、stash、覆盖或提交无关工作；不擅自关闭用户进程。
+- 用户决定模型、预算与并行方式。以下分工不自动调用模型、开任务或委派。用户禁止 skill 时不使用；不因关键词自动加载方法或模板。
 
-- For a direct task, own the outcome through verification. A bounded fix with a known contract
-  does not require a separate plan or another model's approval.
-- For an approved plan, preserve its scope, decisions, acceptance gates, and stop conditions.
-  Choose routine implementation details autonomously. Revalidate source paths and assumptions;
-  correct a factual reference when the contract is unchanged and report the correction.
-- Resolve uncertain facts through inspection. Ask only when missing information changes a product,
-  architecture, persistence, platform, or public contract, or requires a user-reserved decision.
-  Pause the dependent work and continue useful work within the agreed boundary.
-- If a reviewer is assigned, provide the diff, verification evidence, and unresolved issues for
-  independent acceptance. Otherwise the current agent owns verification; do not assume a later
-  model will catch mistakes or claim self-review is independent review.
-- Respect the user's model and budget choices. These rules do not require delegation. A model's
-  capability does not expand its authority, and a smaller model does not get weaker quality gates.
+### 按职责选择工作方式
+
+本仓库常用 GPT-6 负责判断、设计、复杂修复与验收，Grok 等执行模型完成已定方案；用户可另行指定。任务指定的职责优先于模型名，执行者不能自行扩大权限。
+
+- **负责判断**：接到直接任务时，对理解、取舍、实现和验证负责。架构指挥在制定方案和拆分任务前，先检查相关基础能力能否支撑完整需求，把已知缺口纳入方案与依赖顺序，不把基础设计问题分摊为各执行者的局部补丁。依据目标、硬边界、现有证据和完成标准选择最短可靠路径；小任务不强制写计划、做 TDD、填写表格、等待另一模型或重复全量测试。需要交接时，为执行者准备下述合同。
+- **按方案执行**：收到批准方案、映射或明确的施工交接时，必须使用 [维护规则 §3](docs/engineering/code-maintenance.md#3-执行交接与日常交付)；核对固定决定、允许修改范围、步骤、验证与停止条件。可以决定合同允许的局部写法，不能用“简化”或更强模型能力改合同。
+- **验收**：有指定验收者时，由其检查实际 diff 和验证结果；无指定时当前执行者负责验证。自查不称独立审查。技术检查不代替用户保留的人工视觉验收。
+
+任务范围限制改动，不限制识别系统问题。当前实现需要重复绕行、拼装基础语义或绕过管理者时，检查共享基础与相关消费者，按 [维护规则 §1](docs/engineering/code-maintenance.md#1-什么算改善) 判断复用、最小补齐或提出前置工作。不得以“不属本任务”为由默默累积局部替代；执行者报告缺口，负责判断者给出处理决定，不自行扩成全仓重构。
 
 ## Required Context
 
-Before changing code, read this entry, the relevant parts of `docs/architecture/CODEBASE_REALITY.md`,
-the module architecture docs, `docs/engineering/agent-coding-guidelines.md`, and applicable entries
-in `docs/engineering/project-coding-overrides.md`. Read the current task or plan and inspect the
-affected source, tests, and build wiring. Reuse context already read in this task unless it changed.
-For documentation changes, read `docs/README.md` and the sources needed to verify the edited claims;
-unrelated implementation documents are not prerequisites.
+先看实际分支、相关 dirty diff、受影响源码/消费者及测试接线。代码探索优先 CodeGraph；文档、配置、索引不可用或未覆盖细节用定向 `rg` / 文件读取。已读且未变的上下文复用，不每轮重读。
 
-For architecture, lifecycle, persistence, and workflow changes, state the real end-to-end entry
-path, owner, relevant states and invariants before implementation. Follow Non-Negotiable Rule 5
-for closure. For a small change inside an established contract, explain the affected behavior and
-verification briefly; do not invent a state machine or a full architecture report.
+| 本次工作 | 按需读取 |
+|---|---|
+| 代码修改 | 编码准则、CODEBASE_REALITY 的相关部分、该模块合同、覆盖项中作用域匹配的条目 |
+| 错误、资源或生命周期 | [错误策略](docs/architecture/01-core/error-policy.md)、相关资源合同、维护规则 §4 |
+| UI | OVR-004/007/008、[UI 合同](docs/engineering/ui-language-contract.md)、[控件目录](docs/reference/editor-ui/control-catalog.md)；其余 OVR 按实际改动匹配 |
+| 命名与机械迁移 | [命名合同](docs/engineering/naming-contract.md)；只有明确的纯改名批次使用其 §6 |
+| 验证与执行交接 | [维护规则](docs/engineering/code-maintenance.md) §2；按方案执行时再读 §3 |
+| 文档 | [docs/README](docs/README.md)、受改声明的来源；不为纯文档任务读取无关实现文档 |
+| labs | [labs/README](labs/README.md)；仅向下依赖 engine，不能引用 editor-app/runtime-app；engine、产品和 tests 不依赖 labs。可复用生产能力先进入 engine 并验证，labs 保持可删除叶子 |
 
-## Command Execution Rules
-
-This repo is developed on Windows (PowerShell) and Linux (Bash). Before running any command,
-match the command syntax to the actual active shell shown by the tool/environment.
-
-- In PowerShell, use PowerShell cmdlets and syntax: `Get-ChildItem`, `Select-Object`,
-  `Where-Object`, `.\tools\script.ps1`, `$env:NAME`.
-- In Bash, use POSIX/GNU commands and syntax: `find`, `ls`, `grep`, `sed`, `./tools/script.sh`,
-  `NAME=value`.
-- Never paste PowerShell pipelines into Bash, or Bash pipelines into PowerShell.
-- If a command fails with `command not found`, stop and translate the command to the active shell
-  instead of retrying the same syntax.
-- Prefer cross-shell tools already used in this repo: `rg`, `cmake`, `ctest`, and `tools/` scripts.
-- Prefer CodeGraph for indexed code exploration and call-chain analysis. Use scoped `rg`/file
-  reads for docs/configs, unavailable indexes, or details the graph does not cover.
-
-## Tool Calling Rules
-
-- Follow the actual tool schema, including types and paired-parameter requirements. Omit unused
-  optional arguments; pass paths and IDs as raw values. Fix the reported cause before retrying a
-  validation error. Examples in project documents do not override a tool's current schema.
-- Prefer the available tool whose purpose matches the task. Use shell commands when no suitable
-  dedicated tool exists or repository scripts are the relevant interface.
-
-## Build & Test Commands
-
-The scope contract in `docs/engineering/code-maintenance.md` §2 is required before running
-verification: name the affected targets, tests, reusable evidence, and escalation conditions.
-A commit does not trigger a full build or full CTest run. Reference commands below are not a
-per-task checklist.
-
-Select verification by changed behavior and affected contracts. Code changes need the affected
-build targets and relevant tests; expand to broader suites when shared foundations, integration
-paths, a failure, or an explicit gate require it. Documentation-only changes need content/link
-checks and `git diff --check`, not an engine build. Required GPU, platform, archmap, and manual UI
-gates remain binding when applicable. Once relevant checks pass, repeat only for new changes or
-unresolved risk. These commands are a reference, not a checklist to run for every task.
-
-Windows has one daily path. Editors, agents, and shells must use it. Do not configure a second
-Debug tree because an IDE default, a missing preset name, or a one-off command looks convenient.
-
-1. **Daily Windows:** `debug-msvc-vcpkg-ninja` → `build/debug-msvc-ninja`. CTest:
-   `debug-msvc-ninja-no-benchmark`. Product exe:
-   `build/debug-msvc-ninja/editor-app/duct_editor.exe`.
-2. **GPU gate only:** `debug-msvc-vcpkg-ninja-gpu` → `build/debug-msvc-ninja-gpu`. Do not use as
-   the daily editor/test tree. Delete it when the gate is done unless the next task still needs it.
-3. **Compiler fallback only:** `debug-clangcl-vcpkg` if MSVC+Ninja fails or a tool-call stalls with
-   no output. Do not keep it as a second daily tree.
-4. **Linux/WSL:** `linux-gcc-vcpkg-env` / `linux-clang-vcpkg-env` for portability gates only. Delete
-   those trees after the gate unless actively iterating.
-5. **Shared vcpkg install:** `build/debug/vcpkg_installed`. That directory is the package root, not
-   a build tree. Do not recreate `build/debug` as a compile tree, and do not install a second copy
-   at repo-root `vcpkg_installed/`.
-6. **Do not use** `debug`, `debug-vcpkg`, NMake, or an ad-hoc `-B build/<new-name>` tree for local
-   Windows work. If a command needs a throwaway tree, delete it before the task closes.
-
-There is no `debug-vcpkg` preset. IDE defaults that name it will silently fall through to
-`build/debug` and duplicate the canonical tree.
-```powershell
-# 1) Default — MSVC + Ninja (parallel, fastest)
-.\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja
-.\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja
-
-# 2) Fallback — clang-cl + Ninja (parallel), if MSVC+Ninja doesn't work
-.\tools\with_msvc_env.ps1 cmake --preset debug-clangcl-vcpkg
-.\tools\with_msvc_env.ps1 cmake --build --preset debug-clangcl-vcpkg
-
-# Run all tests for the default MSVC+Ninja tree (benchmark excluded; use debug-benchmark /
-# release-benchmark to opt in)
-.\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure
-
-# Run a single CTest test by target/name filter
-ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure -R duct_test_vec3
-
-# Run tests filtered by label
-ctest --preset debug-msvc-ninja-no-benchmark -L unit --output-on-failure
-
-# Linux portability check from Windows via WSL
-.\tools\run_wsl_linux_verification.ps1 -Compiler both
-
-# Strict GPU rendering gate (MSVC + Ninja, real assets, zero skips)
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja-gpu-assets
-.\tools\run_with_watchdog.ps1 -IdleTimeoutSeconds 600 -TimeoutSeconds 1800 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja-gpu --target duct_fetch_gltf_samples
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja-gpu
-python tools\ci\run_gpu_rendering_gate.py --preset debug-gpu --manifest tools\ci\rendering_gpu_gate_manifest.json --strict-no-skips
-
-# Benchmark (opt-in, excluded from default test flow)
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-benchmark --output-on-failure
-# Performance gate (local baseline machine, Release MSVC+Ninja)
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset release-msvc-vcpkg-ninja
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset release-msvc-vcpkg-ninja
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset release-benchmark --output-on-failure
-
-# Build/test diagnostics and tool tests
-.\tools\build_test\profile_build.ps1 -Preset debug-msvc-vcpkg-ninja -PlanOnly
-python tools\build_test\audit_build_graph.py --root .
-python tools\build_test\report_test_topology.py --root . --min-bundle-targets 4
-python tools\check_naming_budget.py --root . --advisory
-python -m pytest tools\tests tools\build_test\tests -q
-```
-
-Wrap long-running local build/test commands with `tools/run_with_watchdog.ps1` so a silent process
-emits heartbeat output and is stopped after the configured no-output timeout. If a command cannot be
-run, state exactly why.
-
-## Build Variants & Defines
-
-| CMake Preset | Config | Macro | Optimization |
-|-------------|--------|-------|-------------|
-| `debug-msvc-vcpkg-ninja` | Debug | `DUCT_DEBUG` | -O0, asserts enabled |
-| `development` | RelWithDebInfo | `DUCT_DEVELOPMENT` | -O2, asserts enabled |
-| `release` / `release-msvc-vcpkg-ninja` | Release | `DUCT_RELEASE` | -O3, asserts compiled out |
-
-Platform macros: `DUCT_PLATFORM_WINDOWS` / `DUCT_PLATFORM_LINUX` (set automatically).
-
-## Core Philosophy: Industrial-Grade Engine
-
-Duct Engine is built to industrial, production-quality standards — not prototype or demo quality.
-Every subsystem, interface, and data model must be engineered to last: correct by construction,
-explicit in ownership, versioned where persistent, and replaceable without full rewrites. When in
-doubt, build the real thing.
+所有模型都要遵守作用域匹配的 OVR 冻结与准入规则；按需读取不是豁免。新设施必须有当前默认产品路径的真实消费者。跨模块、生命周期或工作流改造前，简要说明真实入口、管理职责、关键状态和失败结果；小范围既定合同内改动只解释受影响行为。
 
 ## Non-Negotiable Rules
 
-1. Keep changes minimal and task-focused; do not refactor unrelated code.
-2. Respect layer dependencies; never introduce reverse dependencies.
-3. Use unified error handling (`Result<T>` / explicit errors); do not hide failures with silent fallback.
-4. Do not use shortcut architecture to hit a local milestone. If a standard engine concept is
-   required (stable GUID/UID identity, asset database ownership, scene entity identity, explicit
-   lifetime ownership, a real subsystem boundary), implement the proper foundation, plan the missing
-   prerequisite first, or stop and report the gap. Do not substitute path hashes, runtime handles,
-   magic constants, silent fallbacks, or temporary local conventions as if they were final design.
-5. Architecture closure is mandatory. For any feature, editor workflow, runtime system,
-   persistence path, or platform capability, verify the real entry path, owner boundaries, state
-   transitions, and observable failure behavior before treating local implementation work as
-   complete. Do not accept "the module exists", "the target builds", "the doc says it is wired", or
-   "a helper API exists" as proof of a closed architecture. If the real path bypasses the intended
-   owner, keeps invalid optional state alive, requires users to manually assemble the product
-   surface, or hides errors behind fallback behavior, stop and fix the architecture boundary first.
-   Before marking architecture work complete, check: contract, entry path, ownership, invalid
-   states, failure behavior, and evidence from a test, executable scenario, or manual gate.
-6. Root-cause correction must replace the wrong model at its owning boundary with the correct
-   model. Do not preserve a rejected design as patches, compatibility-shaped glue, special cases,
-   renamed leftovers, or explanatory residue. Remove its current footprint from implementation,
-   tests, CMake, names, comments, docs, fixtures, and product-facing descriptions; Git history is
-   the record of what was removed. Names, comments, docs, commit/PR titles, and change descriptions
-   must state the current contract and intent directly, not advertise the absence of a rejected
-   alternative (for example, "without X", "non-legacy X", or a long explanation of why X is not
-   used). Preserve historical context only when it is required for compatibility, data migration,
-   incident diagnosis, or an irreversible architecture decision, and place it in the dedicated
-   migration record, incident record, or ADR. This rule applies to the entire repository, including
-   `editor-ui-preview`: correct the actual visual/interaction model and remove rejected UI residue
-   instead of turning the rejected attempt into new labels, comments, docs, or exception paths.
-   Root-cause scope ends when the correct owning path and its dependent contract are restored; it
-   does not authorize unrelated cleanup or feature expansion.
-7. Stop and ask when a decision cannot be made safely from repo evidence. Autonomy is expected for
-   routine implementation details, local refactors, and verifiable fixes; it is not permission to
-   invent product behavior, architecture boundaries, persistence semantics, platform contracts, or
-   user workflow. When two plausible directions would create different long-term contracts, pause
-   and ask a concise question instead of quietly choosing one to keep moving.
-8. Keep naming/style aligned with project conventions and `.clang-format`.
-9. Update docs when public APIs, dependencies, or workflows change.
-10. Verify with build/test commands before claiming completion whenever feasible.
-11. Do not add thin wrappers around standard library or existing project APIs unless the wrapper
-   enforces a real domain invariant, error policy, lifetime boundary, or removes meaningful
-   duplication.
-
-## Convergence Period (CV batches)
-
-The repository is in the convergence period defined by `docs/engineering/project-coding-overrides.md`.
-New facilities must have a current consumer on the default product path; modules, tests, or docs
-alone do not prove closure. Do not duplicate those freeze and admission rules here.
-
-## Mechanical Batch Delegation
-
-Rename batches and other pattern-driven migrations follow `docs/engineering/naming-contract.md` §6:
-a decider produces the mapping table, the executor applies it without making decisions, and
-acceptance is `tools/check_rename_only_diff.py` plus the build, test, and check commands listed
-there. An executor that hits a stop condition reports and waits; it does not improvise.
-
-Editor UI expression-layer work is gated by `docs/engineering/ui-language-contract.md`.
-It does not replace DGUI/ImGui and does not unfreeze Dock. Do not start UL-1+
-implementation until the contract status is `approved`. Production artifacts must follow the
-durable product vocabulary rules below.
-
-## labs/ Sandbox Rules
-
-`labs/` is a top-level directory for **isolated experimental executables** (each one an `add_executable` with its own `main()`/window/frame loop), used to get a subsystem right and tested before it enters the product surface. Conceptually it is a sibling of `editor-app`/`runtime-app` (both are apps), but its purpose is experimentation, not shipping. See `labs/README.md` for the full description.
-
-When writing any code under `labs/`, or deciding between "lab vs product", follow these rules:
-
-1. **labs may only depend downward on `engine/`.** No includes of `editor-app/` or `runtime-app/`. A lab validates engine libraries, not product glue.
-2. **No production code may depend on labs.** `engine/`, `editor-app/`, `runtime-app/`, `tests/` are all forbidden from including `labs/**`. This guarantees every lab is a deletable leaf.
-3. **Components destined for production must first "graduate" into `engine/`** — moved into the appropriate engine library (e.g., `engine/ui/editor_widgets`) with unit tests, then consumed by the product surface. The implementation inside a lab is not a deliverable; product code does not consume it directly.
-4. **The sandbox relaxes "completeness", not "hygiene."** Labs may use hardcoded constants, provisional layouts, and demo code; but they still follow `duct::` naming, `Result<T>` error handling, no reverse dependencies, and `.clang-format`.
-
-Rules 1–2 are enforced by `tools/check_include_boundaries.py` (scans the entire repo, independent of the `DUCT_BUILD_LABS` flag); violations turn CI red.
-
-Labs are not built by default; explicitly enable them with `cmake ... -DDUCT_BUILD_LABS=ON`.
+1. 改动围绕当前问题；允许在同一维护目标下调整结构、名称、错误处理和相关测试，不顺手扩展功能或整理无关代码。
+2. 保持依赖方向；组件是纯数据。接口应隔离实际职责，不强制为同层调用增加抽象基类。
+3. 运行时失败按错误策略返回 `Result`；正常缺失、内部前置条件和普通计算分别表达。保留错误根因、必要清理与明确的失败结果。
+4. 稳定身份、持久格式和资源生命周期使用真实领域模型；不以路径 hash、运行时 handle、硬编码 ID 或测试约定替代。缺前置能力时，在已授权范围补齐或报告所缺决定。
+5. 功能完成必须沿实际产品入口验证管理职责、有效状态、失败行为和必要接线；仅有模块、helper、构建成功或文档说明不够。验证范围与改动相称。
+6. 根因修复在实际管理边界替换错误模型，并清除其相关实现、测试、CMake、命名、注释、文档和界面残留。无需的兼容胶水不保留；必要迁移、事故与历史决策进入对应记录，不扩展成无关清理。此条同样适用于 editor-ui-preview。
+7. 不擅自改变用户保留的产品、架构、持久化、平台和 UI 决定；事实疑问先查证，常规实现细节自行处理。
+8. 遵循项目命名与 `.clang-format`，优先让真实调用点自然、准确、易读。
+9. 公共 API、依赖、错误策略和工作流变化时同步对应文档，优先改已有来源。
+10. 运行相关构建、测试及适用门禁后再报告通过；没运行、工具缺失或人工未验收要明确说明。
+11. 抽象必须减少真实重复或承担当前的领域约束、依赖隔离、测试接缝、错误政策、平台差异或生命周期职责。优先直接实现，不为未来猜想或转发调用制造层级。
 
 ## Code Conventions (Non-Negotiable)
 
-- **Namespace**: `duct::<module>` (e.g., `duct::math`, `duct::log`, `duct::memory`)
-- **Naming**: types/functions `PascalCase` except math primitives such as `float3`/`float4x4`;
-  private/protected class state `camelCase_`; public pure-data fields `camelCase`; constants
-  `kPascalCase`; macros `ALL_CAPS`; files `snake_case.h/.cpp`
-- **Naming review**: Names must be accurate and readable at their actual call sites. Word counts,
-  namespace repetition, and suffix scans are review hints, not automatic rename criteria.
-  Do not abbreviate or delete meaningful words to satisfy a scanner. Decisions must include
-  the actual responsibility, before/after usage, and reason; preserve an existing name when
-  no better name is established. See `docs/engineering/naming-contract.md`.
-- **Error propagation**: Prefer `DUCT_TRY` / `DUCT_TRY_ASSIGN` for direct propagation; a manual
-  `IsErr()` + `TakeError()` block is allowed when it adds context, converts or aggregates errors,
-  performs required cleanup, or updates state. Preserve these effects; use propagation macros
-  for otherwise direct early returns.
-- **Formatting**: `.clang-format` (BasedOnStyle: LLVM, 4-space indent, 100-col limit, PointerAlignment: Left)
-- **Error handling**: All fallible operations return `duct::Result<T>` / `Result<void>`. Never use
-  bool/nullptr to signal errors. No silent fallbacks.
-- **Layer discipline**: Upper layers depend on lower layers ONLY. Never introduce reverse
-  dependencies. Same-layer modules communicate through interfaces.
-- **Components are pure data**: No logic in ECS components.
-- **Public headers must be self-contained**: No implicit includes.
+- `duct::<module>`；类型/函数 PascalCase（`float3` 等数学类型例外）；私有/受保护状态 `camelCase_`，公开数据 `camelCase`，常量 `kPascalCase`，宏 ALL_CAPS，文件 `snake_case.h/.cpp`。
+- C++20，4 空格、100 列、左对齐指针，以 `.clang-format` 为准；公共头自包含。
+- 删除重复语境，保留调用者需要的单位、坐标空间、所有权和同步区别。词数/后缀是提示，不是改名门槛；没有更好的名字就保留。
+- 校验放在建立保证的入口；只有输入或状态可能失效才重复检查。具体错误边界见错误策略，不能据本条机械删除已有 API 的失败合同。
+- 相关代码放近，正常路径直读；注释保留原因、有效范围和必要单位，不复述代码。不按行数拆 helper 或按“一类型一文件”制造碎片。
 
 ### Durable Product Vocabulary (Non-Negotiable)
 
-- Production artifacts must describe the current domain contract, owner, action, or state. This
-  applies to identifiers, namespaces, type and file names, comments, test suites and cases,
-  fixtures, runtime diagnostics, logs, configuration keys, and user-visible text.
-- Do not encode development chronology or task bookkeeping into production artifacts. Prohibited
-  generation labels include `V1` / `V2` / `V3`, `New` / `Old`, `Legacy`, `Compat`, `Temporary`,
-  phase or stage names, batch or ticket identifiers, and replacement or remediation labels.
-- Name a concept by what it is, not by the rejected alternative it excludes. Do not introduce
-  negative migration names such as `WithoutX`, `NonLegacyX`, `NoOldX`, or comments and diagnostics
-  that explain obsolete implementations. Git history, plans, ADRs, migration records, and incident
-  records carry that historical context.
-- Version words and numbers are allowed only when version identity is part of a real external
-  contract, such as a persisted schema, network protocol, file format, ABI, or standards-defined
-  algorithm. The name must identify that contract rather than an implementation generation.
-- Tests must name durable behavior or an invariant from the same domain viewpoint as the code under
-  test. Comments and diagnostics must state the active owner and contract directly.
-- Durable does not mean exhaustive. A name states what a thing is within its namespace; the
-  conditions, ownership rules, and contract detail belong in a one-line comment, an enum
-  parameter, or the architecture doc — not in the identifier (naming contract N1–N4).
-- Before handoff, search all touched production and test files for process vocabulary and either
-  replace it with domain vocabulary or document the external-contract exception. Compatibility
-  aliases are not allowed unless an approved compatibility or data-migration contract requires
-  them.
+标识符、文件、注释、测试、fixture、诊断、配置和界面文案表达当前领域、动作或状态；不写开发代际、批次和整改标签（V1/V2、New/Old、Legacy/Compat/Temporary、WithoutX/NonLegacy 等）。持久 schema、协议、ABI、格式或标准算法的真实版本身份例外。兼容别名只用于已批准的兼容/数据迁移合同；历史理由放 Git、ADR、迁移或事故记录。名称不必装下整个合同，细节放类型/模块说明。
+
+## Build & Test Commands
+
+验证范围按维护规则 §2 确定；提交不触发全量验证，相关检查通过后只为新变化、失败或未决风险补跑。内存/资源变更按 §4 带对应回归；日常观测与专项堆栈审计分开，不每次改名做长压测。
+
+- Windows 日常唯一构建：`debug-msvc-vcpkg-ninja` → `build/debug-msvc-ninja`；CTest：`debug-msvc-ninja-no-benchmark`；Editor：`build/debug-msvc-ninja/editor-app/duct_editor.exe`。
+- 共享 vcpkg 仅用 `build/debug/vcpkg_installed`；该路径不是编译树。不使用不存在的 `debug-vcpkg`、裸 `debug`、NMake 或随意新建 Debug 树，不安装第二份 repo-root vcpkg。
+- GPU 专用 `debug-msvc-vcpkg-ninja-gpu`；编译器回退仅用 `debug-clangcl-vcpkg`；Linux/WSL 仅用于相应门禁。专用/临时树用完清理，除非下一任务仍需要；只清理已确认由本任务拥有的路径。详见 OVR-011 和 [Windows 开发说明](docs/engineering/local-windows-setup.md)。
+- 默认测试排除 benchmark；benchmark/性能验证按任务启用，不混入日常回归。真实 GPU/平台门禁按模块合同执行。
+- PowerShell 与 Bash 命令不混用；失败先修正原因。长构建/测试使用 `tools/run_with_watchdog.ps1`；不重叠启动同一构建树的 Ninja 构建。
+
+以下是具名目标构建示例，`<实际目标>` 必须由当前接线确认；完整测试入口与发现方式见维护规则 §2：
+
+```powershell
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja --target <实际目标>
+```
 
 ## Architecture Doc Changes (archmap)
 
-Architecture front-matter is the source of truth for module status, layer, dependencies, CMake
-target ownership, and standards declarations. When changing `docs/architecture/**/*.md` front-matter,
-dependency/status markers, standards declarations, or architecture-visible CMake targets:
-
-- update the relevant front-matter instead of only changing prose
-- do not hand-edit generated outputs (`MAP.md`, `architecture.json`, `module-registry.md`) as source; regenerate them
-- run `archmap check`, `archmap generate`, `archmap check --generated`, `pytest tools/archmap/tests`, `git diff --check`
-- if `archmap` is not installed as a console script, use `python -m archmap.cli ...`
-
-For `status: planned` / future-line docs, treat the document as design intent, not an executable
-implementation spec. Before coding from it, revalidate current code, generated ArchMap outputs, and
-foundation contracts, and update the doc/plan if they disagree.
+改 architecture front-matter、依赖/状态/标准声明或架构可见 CMake target 时，更新源声明，运行 `archmap check`、`archmap generate`、`archmap check --generated`、`pytest tools/archmap/tests`、`git diff --check`。无 console script 时用 `python -m archmap.cli`。不手改生成的 MAP.md、architecture.json、module-registry.md。只改正文不自动触发整套生成；planned 文档用于设计参考，实施前核对当前源码和合同。
 
 ## Commit Convention
 
-Conventional Commits: `type(scope): subject` (subject in English). Types: `feat`, `fix`, `refactor`,
-`docs`, `test`, `build`, `ci`, `chore`.
+Conventional Commits：`type(scope): subject`，英文 subject；类型 `feat/fix/refactor/docs/test/build/ci/chore`。是否提交/推送遵守当前任务授权。

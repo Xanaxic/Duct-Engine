@@ -18,7 +18,7 @@ standards:
 
 ## 职责
 
-本文档是 Duct Engine 可恢复错误、程序员错误、设备丢失、致命失败和日志错误边界的权威合约。所有可失败公共操作使用 `duct::Result<T>` / `Result<void>`；模块文档只声明本模块的具体错误，不另建一套传播模型。
+本文档是 Duct Engine 可恢复错误、程序员错误、设备丢失、致命失败和日志错误边界的权威合约。在 API 允许的输入和状态下可能发生的运行时失败使用 `duct::Result<T>` / `Result<void>`；模块文档声明各自的输入域和具体错误，不另建传播模型。正常缺失、内部前置条件与运行时失败按下节区分。
 
 实现入口：
 
@@ -48,7 +48,15 @@ standards:
 | Runtime failure | 文件、配置、序列化、资源、平台或后端调用失败 | `Result<T>::Err(Error)` | 保留根因并向真实调用路径传播 |
 | Device loss | Vulkan/D3D12 明确报告设备移除或丢失 | `ErrorCode::DeviceLost` | 不降级成普通 backend error，不静默重建或继续提交 |
 
-`SwapchainOutOfDate` 是可辨识的 surface 生命周期状态，不等同于 `DeviceLost`。`NotInitialized` / `InvalidState` 用于已知状态机违规；不得用 `Unknown` 代替已知状态。
+`SwapchainOutOfDate` 是可辨识的 surface 生命周期状态，不等同于 `DeviceLost`。公共 API 合同中的初始化/状态拒绝使用 `NotInitialized` / `InvalidState`；不得用 `Unknown` 代替已知状态。
+
+### 输入域与检查位置
+
+- 正常缺失可以用 `optional` 或既有明确可空查找接口；谓词返回 bool。读取失败、损坏数据等不能混成“未找到”。
+- 已满足前置条件的内部计算直接返回值。校验放在真正接收未验证输入或可能失效状态的入口，保证在调用链内持续成立时不重复检查。
+- 数学/布局不是豁免类别：矩阵不可逆、未验证用户输入等是否为正常失败，取决于该 API 的输入域。自己计算出来的数据也不自动保证有限或不溢出。
+- 程序员不变量违反按断言/Fatal 处理；发布版必须终止的情形不能只依赖 Debug 断言。已有公共 API 的拒绝、状态与清理语义仍是合同，调整它需要相应范围的实现和回归，不能局部把 Result 改 void。
+- 默认值必须是明确允许的业务结果。例如配置项正常缺失可用约定默认，配置解析损坏和 GPU 故障仍应传播。任何默认值操作都必须保留需要报告的失败，不能用“可恢复”解释成无条件吞错。
 
 ## 2. `Error` 合约
 
@@ -85,7 +93,7 @@ public:
 |---|---|
 | 调用发生在对象/子系统初始化之前 | `NotInitialized` |
 | 生命周期、重入或状态机顺序非法 | `InvalidState` |
-| 输入、描述、持久数据或内部可验证契约非法 | `InvalidData` 或更具体 schema/resource code |
+| API 合同要求拒绝的输入、描述或持久数据非法 | `InvalidData` 或更具体 schema/resource code |
 | SDL、Win32、文件系统等平台调用失败 | `PlatformFailure` |
 | Vulkan/D3D12/驱动调用失败且不是更具体错误 | `BackendFailure` |
 | 明确的 GPU 设备移除/丢失 | `DeviceLost` |
@@ -125,11 +133,11 @@ auto TakeError() && -> Error;
 `IsErr()`、bool conversion、`GetError()`、`Unwrap()` 或再次提取都会进入 `Fatal()`。重新赋值
 `Ok` 或 `Err` 后恢复为正常可访问状态。
 
-不存在以下 API：
+当前实现未提供以下 API/存储形态：
 
 - code-only `GetError()`；调用方使用 `result.GetError().Code()`。
 - `GetMessage()`；消息属于 `Error`。
-- `UnwrapOr` / `UnwrapOrElse`；引擎核心不把失败隐式变成成功值。
+- `UnwrapOr` / `UnwrapOrElse`；后续新增须遵守 §1 的默认值边界，并处理值/错误类型与生命周期，不因本文允许合理默认值就声称这些方法已实现。
 - 始终存在的 `ErrorInfo` 或独立 last-error 缓存。
 
 `Unwrap()` 只允许在成功已经由控制流或硬不变量证明时使用。误用会进入带调用点和完整错误链的 `Fatal()`。
@@ -200,7 +208,7 @@ return Result<void>::Err(std::move(error));
 - `DUCT_ASSERT`：程序员不变量，只在 Debug/Development 构建生效。
 - `DUCT_VERIFY`：表达应成立但调用方仍继续的诊断；不可替代 `Result`。
 
-Debug 断言和 Release 返回错误不得表达同一个可达运行时分支，否则构建变体会产生不同行为。可达状态机错误统一返回 `InvalidState` / `NotInitialized`。
+Debug 断言和 Release 返回错误不得表达同一个公共合同内的可达运行时分支，否则构建变体会产生不同行为。此类状态机拒绝统一返回 `InvalidState` / `NotInitialized`；仅违反内部前置条件的程序错误按 §1 处理。
 
 ## 8. Logging 边界
 

@@ -10,25 +10,31 @@
 3. 规则优先级统一见 `AGENTS.md` 的 `Task Authority and Scope`；本文的适用覆盖项优先于 Base。
 4. 所有覆盖项必须写明原因与生效范围。
 
-## 覆盖项格式
+## 按改动范围选读
 
-每条覆盖使用如下结构：
+以下是定位索引，实际约束以各条正文为准。所有模型都遵守适用条目；负责判断者无需把不相关条目的步骤施加到当前任务，交接者应点明执行任务适用的条目。
 
-### OVR-001: 覆盖标题
+| 改动范围 | 对应条目 |
+|---|---|
+| 身份、持久化、跨模块基础 | OVR-000 |
+| 布局敏感的数据类型 | OVR-001 |
+| 渲染路径、FrameGraph、后端与资源合同 | OVR-002 / OVR-010 |
+| 启动呈现 | OVR-003 |
+| DGUI primitive/widget/backend | OVR-004；可见 UI 同时核对 OVR-007/008 |
+| 新增 engine 静态库 | OVR-005 |
+| 新增或修改测试断言 | OVR-006 |
+| UI 视觉/交互与表达层 | OVR-007 / OVR-008 |
+| 中央枚举/清单/EngineContext 扩展 | OVR-009 |
+| Windows 构建与验证 | OVR-011 |
 
-- Base Rule: 引用 Base 的章节或规则编号
-- Override: 新规则内容
-- Scope: 生效目录/模块/文件模式
-- Reason: 为什么需要覆盖
-- Risk: 潜在风险
-- Verification: 如何验证该覆盖生效且不破坏质量
+覆盖项只保存真实项目差异、范围与理由，不添加没有实际冲突的仪式。交接步骤和模型职责见维护规则 §3，不在每条 OVR 复制。
 
 ## 覆盖清单
 
 ### OVR-000: 正规引擎方案优先，禁止为阶段目标走捷径
 
 - Base Rule: `AGENTS.md` Non-Negotiable Rules；Base 第 5 章 架构与设计约束
-- Override: Duct Engine 以正规游戏引擎架构为目标。实现任何 runtime/editor/tooling 功能时，不能因为当前缺少 GUI、Editor、Asset Database、Project System、cook/pack 管线或其他前置能力，就用路径 hash、运行时 handle、硬编码 ID、临时映射、silent fallback、测试专用约定来替代本应存在的稳定概念。缺前置能力时，必须先补正规 foundation、拆 batch，或停止并写可执行计划。
+- Override: Duct Engine 以正规游戏引擎架构为目标。实现任何 runtime/editor/tooling 功能时，不能因为当前缺少 GUI、Editor、Asset Database、Project System、cook/pack 管线或其他前置能力，就用路径 hash、运行时 handle、硬编码 ID、临时映射、silent fallback、测试专用约定来替代本应存在的稳定概念。缺前置能力时，负责判断者在已授权范围补齐正规基础或拆分工作；改变产品/架构等合同则报告所缺决定。执行者按交接停止条件报告，不自行造替代模型。只有确实需要设计或交接时才另写计划。
 - Scope: 全仓库，尤其是 `engine/core/**`、`engine/resource/**`、`engine/scene/**`、`tools/asset_importer/**`、序列化/manifest/持久文件格式、跨资源引用、跨场景引用、editor-facing 数据模型
 - Reason: 引擎核心模型一旦被临时捷径污染，后续资源、场景、Prefab、Editor、Cook、Pack、Save、Network 都会继承错误身份和生命周期语义，导致反复返工。
 - Risk: 正规 foundation 可能让单个 batch 变慢、拆分更多；但这是有意取舍，优先避免未来推翻核心契约。
@@ -81,7 +87,7 @@
 
 ### OVR-006: 测试断言必须可诊断
 
-- Base Rule: Base 第 8 章 构建与测试门槛；Base 第 11 章 Definition of Done 第 3 项（可验证证据）
+- Base Rule: Base 第 8 章 构建与测试门槛；Base 第 11 章 Definition of Done（实际验证结果）
 - Override: 全仓新增或修改的测试断言必须满足三条规则，且无例外条款。第一，禁止用 `EXPECT_TRUE(a == b)`、`EXPECT_TRUE(a < b)` 等布尔表达式隐藏比较值；整数和精确值使用 `EXPECT_EQ`，浮点使用 `EXPECT_FLOAT_EQ`、`EXPECT_DOUBLE_EQ` 或带显式容差的 `EXPECT_NEAR`，`EXPECT_TRUE` 只用于本身返回 bool 的谓词。第二，禁止新增测试私有的 `AlmostEqual`、`NearlyEqual`、`ApproxEq` 等浮点近似 helper；使用 `EXPECT_NEAR` 或 `tests/shared/` 中的共享 helper。第三，一个 `TEST` 只覆盖一个可命名行为，禁止新增 `TEST(X, CoversBehavior)` 式整 API 面巨测。因修 bug、修改行为或增加用例而触及既有违规测试文件时，应机会性把该文件转换到本规则；不得只为转换发起独立批量重写。
 - Scope: 全仓 `tests/**` 中新增或修改的断言、测试 helper 和测试用例组织
 - Reason: `tests/unit/math/` 已有 39 个单 TEST 文件和 1,025 个 TRUE 类断言，失败时主要只报告 `Actual: false`；这些测试有覆盖价值，但诊断能力不足。该模式已批量复制，必须阻止它扩散到 rendering、editor 等新测试，而不是返工现有覆盖。
