@@ -16,7 +16,7 @@
 - 内存设计与实施进度继续更新本文件；尚未启动长期监控或修改 CI。Result 批次包含代表性产品调用修改；文末另记了其他会话此前提交讨论稿的事实。
 - 不再另建同内容的“规则草案”“翻新交接”“审查证据”文件。后续讨论和进度在本文更新；正式规则落到已有规则文件。
 - [现有可维护性整改计划](codebase-maintainability-plan.md)正在承载另一项命名工作。本文承载结构、错误处理和日常开发规则的翻新，不改写该会话的执行状态，也不成为其命名映射来源。
-- 接续位置：规则与 Result 首批已落地；下一步按用户安排建立内存基线、进入布局试点。不要重复实现 Result 新接口或重做宏观方案。
+- 接续位置：规则与 Result 能力升级已落地；三份 DGUI 纯传播 apply 已验收。B1 已按 §15.8 执行（§15.9），待 Codex 验收；未授权提交/推送/B2。内存基线与布局试点仍未开始。
 
 ## 2. 目标与成功标准
 
@@ -698,3 +698,299 @@ Windows 预期三个测试目标零 skip；出现 skip、过滤器零匹配或�
 三个目标的实际构建/测试数量和 skip、错误策略/diff check 结果、未解决项与一行“摩擦/缺口”。
 不另建计划/TSV/JSON，不汇报其他任务的 dirty 文件为本批成果。
 完成后保留工作树等待原任务的判断者验收；自测通过不称独立审查。
+
+
+## 15. Result 纯传播批量迁移施工任务
+
+状态：工具 include 规则已按盘点缺口收紧实现并自测；**工具与错误策略一句仍待 Codex 独立验收**。三份 DGUI 生产 apply 已验收（§15.4）。全仓剩余盘点已按新 include 规则重扫（§15.5）。未授权生产 apply、构建、提交或推送。
+§14 已验收。§14 的内联描述符和外层括号写法已被替代：复杂描述符先声明具名局部对象，
+短函数调用直接放进宏；函数调用自身的圆括号已经保护内部逗号。不得再把 §14 旧示例当推荐写法。
+
+### 15.1 判断者已定的决定
+
+2026-09-09 统计（`engine/ editor-app/ runtime-app/` 的 `.cpp`）：`.IsErr()` 4455 处 / 311 文件。其中：
+
+| 形状 | 数量 | 处理 |
+|---|---|---|
+| A `if (r.IsErr()) { return X::Err(std::move(r).TakeError()); }` 裸转发 | 1711 | 本任务机械迁移为 `DUCT_TRY(expr)` |
+| B A 之后紧随 `auto v = std::move(r).Unwrap();` | 103 | 迁移为 `DUCT_TRY_ASSIGN(auto v, expr)` |
+| C 同 A，但返回 `PropagateError(std::move(r).TakeError(), "字面量")` | 301 | 迁移为 `DUCT_TRY(expr, "字面量")` / `DUCT_TRY_ASSIGN` |
+| 其余：if-init、`return r;` 同类型直返、无花括号单行、日志/清理/else/WithRelated | ~2300 | 不动；它们是领域处理或需要人判断 |
+
+决定 1（错误合同）：**A/B 迁移后多出的一帧空文本位置帧是接受的标准行为。**
+错误策略 §5 早已写明“省略上下文时仍追加原有的空文本位置帧”，该帧带调用点 `source_location`，
+是失败链的可读收益，不是损失。因此纯传播只剩一种写法：`DUCT_TRY` / `DUCT_TRY_ASSIGN`，
+有领域语义就给第二个参数。显式 `Result<T>::Err(std::move(r).TakeError())` 只在必须保留分支体
+（清理、日志、状态更新、聚合次级错误）时出现。这让人读代码时“看到 IsErr 分支就知道里面有事”，
+agent 写代码时不必再判断“要不要加 context”。
+
+决定 2（工具路线）：**不建 Clang-AST 前端。** 原方案把 A/B 判为 `would_add_context` 拒绝，
+实际只覆盖 C 的 301 处，却要付 Windows argv 解析、PCH 剥离、VFS overlay、AST JSON 的成本。
+改为一个纯标准库 Python 脚本，只认上表三种精确文本形状，先识别代码与注释、字面量的边界。
+限定匹配、diff 检查、编译和相关测试共同降低误改风险；编译通过不证明转换等价。
+上表是形状统计，不是可迁移数量；后续引用、行长等条件仍会过滤候选。先看真实 dry-run 收益，再决定是否扩展工具。
+
+决定 3（同步文档）：错误策略 §5 中“无附加语义时使用 `Result<T>::Err(std::move(child).TakeError())`”
+一句改为“无附加语义的纯传播使用 `DUCT_TRY` / `DUCT_TRY_ASSIGN`；只有分支里还要做清理、日志或聚合次级错误时
+才显式写 `Result<T>::Err(std::move(child).TakeError())`”。该修改归工具批次一并完成。
+
+决定 4（测试断言）：现有 16 行 `Contexts().size()` 断言（`tests/unit/core/test_result.cpp` 约 7 处、
+`test_application_render_path_lifecycle.cpp` 4 处、`test_project_manager.cpp` 1 处、
+`test_application_resource_root.cpp` 1 处）。`test_result.cpp` 测的是宏本身，不受影响。
+其余只有当被迁移的调用恰好在其被测路径上时才会变化：允许把期望值增加“该路径新增的宏帧数”，
+必须在交付中列出每处改动及其对应的被迁移调用；差值对不上就停止报告，不得改成 `>=`。
+
+### 15.2 转交 prompt：工具批次
+
+你负责按已定合同施工，不重新设计 Result、宏或错误策略。不使用 skill，不启动子 agent。
+仓库 `D:\project\Duct Engine`，PowerShell。先核对 git 状态，保留其他会话的修改；
+不 reset/clean/stash/add/commit/push。本批只允许新建工具与测试文件，并修改错误策略的一句话，
+真实生产 `.cpp` 只读；看到生产代码问题不顺手修改。完成后停止，交回验收。
+
+**允许修改的文件**
+
+- 新建 `tools/migrate_result.py`，单文件、标准库，目标 300 行以内；不为凑行数省略边界处理，不建包、不建通用重构框架。
+- 新建 `tools/tests/test_migrate_result.py`，fixture 直接写在测试内的字符串里，不建 fixture 目录。
+- `docs/architecture/01-core/error-policy.md` §5：只改 15.1 决定 3 指定的一句。
+
+**匹配合同（三种形状，其余一律跳过并给出原因）**
+
+以“连续的语句块”为单位匹配，允许行间只有空白。`r`、`v`、`expr`、`X` 为占位：
+
+```cpp
+// A / C
+auto r = expr;
+if (r.IsErr()) {
+    return X::Err(std::move(r).TakeError());                    // A
+    return [duct::]PropagateError(std::move(r).TakeError(), "literal");  // C
+}
+// B（A 或 C 之后紧接）
+[const] auto v = std::move(r).Unwrap();
+```
+
+输出（保持 `auto r` 行的缩进）：
+
+- A/C 无值：`DUCT_TRY(expr);` 或 `DUCT_TRY(expr, "literal");`
+- B：`DUCT_TRY_ASSIGN(auto v, expr);` / `DUCT_TRY_ASSIGN(const auto v, expr, "literal");`
+
+先做轻量词法扫描：识别行/块注释、带转义的普通字符串和字符字面量、带自定义分隔符的原始字符串，
+以及预处理指令及其续行；保留原文偏移和换行。语句候选必须位于代码中，作用域和括号匹配忽略上述非代码内容；
+上下文字面量按原文校验。不展开宏、不建 AST；词法边界无法确定的文件跳过并报告。
+
+前置条件：
+
+1. `auto r = expr;` 与 `if` 相邻；`auto` 不带 `const`/`&`/`static`；`expr` 在同一行、圆括号平衡、
+   不含 `{`、`}`、`;`、`?`、lambda `[`、`=`（避免赋值/捕获/初始化列表）；只接受形如 `Name(...)`、
+   `obj.Name(...)`、`obj->Name(...)`、`ns::Name(...)` 的单个调用表达式，末尾必须是 `)`。
+2. `if` 行严格是 `if (r.IsErr()) {`，分支体恰好一条 `return`，随后一行 `}`；无 `else`。
+3. A 的返回值 `X::Err(...)`：`X` 为 `Result<...>`、`duct::Result<...>`、`::duct::Result<...>` 或
+   函数体所在 `using` 后的同类别名；实参恰好是 `std::move(r).TakeError()`。
+4. C 的 `"literal"` 是单个普通窄字符串字面量，无拼接、宏、原始字符串、动态表达式或第三个参数。
+5. B 的 `v` 是新声明的具名非引用局部；不支持 `v = ...` 赋值既有变量、成员、结构绑定、`emplace`。
+6. 在 `r` 声明所属的最内层花括号块内（从声明行向前找未闭合的 `{`，向后匹配到对应 `}`），
+   `\br\b` 的出现次数恰好等于匹配区间内的出现次数。多一处就跳过 `r_used_elsewhere`。
+   引用计数仍可把字符串和注释内的同名文本计入，宁可误跳过，但不得用其中的花括号确定作用域。
+7. 匹配区间及其前后各一行不得与注释或预处理指令（含续行）相交，否则跳过 `comment_or_directive`；
+   不能仅凭这些行里是否出现起止符号判断。字符串中的代码样例不作为候选。
+8. 生成行 ≤100 列；超过跳过 `too_long`，不做换行，留给人工。
+9. 文件必须已 `#include "engine/core/error/result_macros.h"`。若没有但有
+   `#include "engine/core/error/result.h"`，在其后一行插入 macros include；两者都没有跳过整个文件
+   `missing_include`。
+10. 不处理 `.h`、`tests/`、`labs/`、`extern/`、`build/`、生成目录；不处理 if-init、`return r;`、
+    `TakeError().Code()`、`WithRelated`、日志、清理，也不需要为它们造分类名，只统计为 `other_shape`。
+
+不修改错误文本、分类、native code、根因或 related；已有 `DUCT_TRY(_ASSIGN)` 不重写。
+
+**CLI 与写入边界**
+
+```text
+python tools/migrate_result.py --paths engine/ui/dgui --dry-run
+python tools/migrate_result.py --paths engine/ui/dgui --apply
+```
+
+默认 dry-run；`--paths` 必填，可多个文件/目录。dry-run 输出统一 diff、每文件命中数、
+跳过原因计数（按上面的原因名分开），不写任何文件。apply：只接受 Git 已跟踪的普通文件，
+拒绝候选文件自身有 staged/unstaged 改动（不因无关文件 dirty 拒绝整批）；按字节读写，
+保留原换行风格、BOM 与末尾换行；同文件替换按位置逆序执行；连续运行第二次必须零 diff。
+apply 后对每个改动文件运行一次 `clang-format -i --lines=起:止` 仅限改动行，不做全文件格式化。
+本批对生产目录只允许 dry-run；apply 只对测试里的临时目录执行。
+
+**测试**
+
+`tools/tests/test_migrate_result.py` 用 pytest，最少覆盖：A、B、C 各一个成功样本；const auto；
+同文件两个相邻候选；`r` 后续再用一次被拒；同名不同作用域两个 `r` 各自独立判定；
+`else`、if-init、日志行、`return r;`、`Err(TakeError().Code(), ...)`、拼接 context、注释在区间内、
+`#ifdef` 在区间内各被拒且原因名正确；`too_long`；缺 include 的插入与整文件跳过；
+CRLF 与 LF 各一份保持原样；apply 两次幂等；dirty 候选文件被拒。
+补充词法边界样本：起止符距候选超过一行的块注释和原始字符串内的伪代码不得命中；
+转义引号、字符/字符串中的花括号不得干扰作用域；预处理续行内不得命中；词法未闭合时跳过文件。
+测试运行 `clang-format` 时如果环境找不到可执行文件，该单项 skip 并说明，不静默通过。
+
+**验证与交付**
+
+```powershell
+python -m pytest tools/tests/test_migrate_result.py -q
+python tools/migrate_result.py --paths engine/ui/dgui editor-app/app --dry-run
+git diff --check
+```
+
+dry-run 汇报每种形状真实命中数与各跳过原因计数、耗时；各贴一个真实 A/B/C 命中样本。
+某形状命中为零如实报告，不放宽条件凑数。预算：工具实现与测试 2 小时，dry-run 10 分钟。
+
+交付：工具与测试 diff、错误策略一句改动、pytest 结果、dry-run 摘要、
+一行“摩擦/缺口”（工具目前不支持什么、主要跳过原因是什么）。完成后等待验收，不进入 15.3。
+
+### 15.3 转交 prompt：模块 apply 批次（工具验收后逐批派发）
+
+下表是早期扫描优先级，不是一次 apply 的范围。实际可迁移批次以 §15.5 的 dry-run 为准；
+Rendering / Platform / Application 当前精确形状命中为 0，不设空批。
+判断者根据 dry-run 实际命中量、diff 审阅量和共同构建/测试目标
+划分不重叠的批次，派发时列明文件或子目录、实际目标及相关测试；也可按当时 dirty 状态调整。
+同一验证目标下的改动尽量集中，避免重复构建；范围过大则按子模块拆分。执行者只做被派的那一批。
+
+| 扫描顺序 | 路径 | 主要文件（`.IsErr()` 数） |
+|---|---|---|
+| 1 | `engine/ui` | dgui_controls.cpp 140 |
+| 2 | `editor-app/app` | scene_context_deck_surface 113、animation 96、material 91、profiler 75、inspector 68、global_toolbar 52 |
+| 3 | `engine/rendering` | editor_render_path 102、d3d12_device_memory 92、forward_render_pipeline 84、render_residency_manager 65、d3d12_command_list 55 |
+| 4 | `engine/platform` | imgui_viewport_owner_internal 68、window_sdl3 56 |
+| 5 | `engine/application`、`engine/scene`、`engine/resource`、`engine/serialization` 及其余 engine 目录 | 各文件较少 |
+| 6 | `runtime-app` | — |
+
+每批执行者步骤：
+
+1. 核对 git 状态，本批路径下不得有其他会话的未提交修改；有则停止报告，不 stash。
+2. `--dry-run` 读 diff：逐个确认替换只删除了局部变量与分支、表达式原样折叠；有疑问的文件用 `--paths` 排除，
+   并在交付里列出。
+3. `--apply`，再 `--dry-run` 确认零命中。
+4. 构建并验证派发时指定的受影响目标与相关测试；产品可执行按受影响的集成路径安排验证，
+   同一组改动可合并进行，不机械地每小批重复。判断者从当前 CMake 接线确定目标，执行者核对；
+   接线不符时报告并修正事实，不发明目标名。先用 Ninja `-n` 预览再构建。
+   命令模板见 §14“验证范围和操作”，只换目标名；不并发 Ninja、不新建构建树。
+   出现与转换相关的编译或行为错误时，定位原因，撤回对应转换并保留其他改动，记入摩擦；
+   若暴露匹配规则的系统性缺陷，暂停后续 apply，先修工具，不修改业务行为来迁就转换。
+5. 运行该模块 CTest 或直接运行测试程序（§14 的两种入口）；`python tools/check_error_policy.py --root .`；
+   `git diff --check`。
+6. 15.1 决定 4 的测试断言若失败，按其规则修改并逐条列出对应；对不上则停止。
+7. 交付：diff 统计（文件数、替换数、跳过原因计数、回退数）、构建与测试目标名及数量、skip 情况、
+   一行“摩擦/缺口”。不提交、不推送、不开始下一批。
+
+editor-app 的具体批次若无相关单元测试目标，验证为 `duct_editor` 构建成功 + 沿现有 UI 预览/编辑器启动检查，
+按 OVR 中 editor-ui 的现行门禁执行；人工视觉验收由用户保留。
+
+### 15.4 首批 DGUI apply 独立验收（2026-09-09）
+
+Codex已逐处核对三个文件的12次转换（Canvas 8、DockTopology 2、Gizmo 2；A=11/B=1/C=0），接受本批生产改动。11处A均为Result<void>校验/End的直接传播，没有删掉日志、清理、错误文案或更改判断顺序。唯一B保留activeIdScope的生命周期与显式End；IdScope移动构造清空源对象，宏内移出值的Result析构不会再次关闭scope。新增空文本source_location帧按15.1决定1接受，不声称错误上下文数量完全不变。
+
+核对102步具名构建日志及177/177 CTest通过记录；未重复构建或运行测试。直接exe的DLL缺失失败不能写成通过，正式结果采用CTest launcher。三文件git diff --check通过。验收源码hash及日志路径保存在build/verification/result-dgui-first-apply/codex-review.json。
+
+测试覆盖按行为而非文件名判断：DrawContracts/Gizmo覆盖Canvas相关路径，没有test_dgui_canvas.cpp不构成本批阻塞。已有测试不证明新增位置帧计数，是否增加该计数由已批准的宏合同决定，不为本批重复新增相同断言。
+
+本次只验收三份生产diff，不自动接受工作树内migrate_result工具/工具测试及错误策略的独立改动，也不授权下一批或提交。剩余r_used_elsewhere/other_shape不是都该机械转换，不为提高命中数放宽工具规则。摩擦/缺口：工具对后续引用和非标准形状保守跳过；后续批次应按共同验证目标集中派发，避免重复构建。
+
+### 15.5 全仓剩余盘点与建议批次（2026-09-09）
+
+Include 规则已修正（本轮）：普通 `.cpp` 在无条件项目 quoted include 区可插入
+`#include "engine/core/error/result_macros.h"`；不删不重排；已有则不重复；无命中不加；
+条件 include / 无安全插入点 / 模块单元 / 词法异常仍跳过 `missing_include` 并给出子原因。
+A/B/C 形状未放宽。未改宏、错误策略或生产源码。
+
+官方 dry-run：`python tools/migrate_result.py --dry-run --paths engine editor-app runtime-app`。
+pytest：`python -m pytest tools/tests/test_migrate_result.py -q` → 46 passed / 13.79s。
+工具独立验收仍待 Codex。清单：`build/verification/result-migration-inventory/`。
+
+| 集合 | A | B | C | 文件 |
+|---|---|---|---|---|
+| 原 124 处（仍在） | 109 | 15 | 0 | 37 |
+| include 规则新增 | 267 | 36 | 4 | 97 |
+| **当前可迁移合计** | **376** | **51** | **4** | **134** |
+
+已完成 3 个 DGUI 文件（dirty，剩余 0）。dirty 未扫描 0。`missing_include=0`。跳过：`other_shape=3269` `r_used_elsewhere=714` `comment_or_directive=23` `too_long=4`。runtime-app 仍为 0。
+
+**类型疑点（形状 A 折成只接受 `Result<void>` 的 `DUCT_TRY`）：** 同文件可证明 expr 为 valued 的 5 处见 `typed_a_valued.tsv`。建议 apply 前排除：
+`dgui_scoped_dock_layout.cpp:452/477`、`d3d12_adapter.cpp:224`、`editor_scene_context_deck_surface.cpp:1311`、`editor_workspace_layout_ops.cpp:947`。
+另 220 处 A 无法从同文件判定，待人工裁定；不能以编译 static_assert 当等价证明。未改宏。
+
+建议 8 批（按共同库/测试目标，每库 `.cpp` 只出现一次）。精确文件在 `remaining-hits.tsv`。无 GPU/平台/人工门禁（纯文本折叠；B5–B7 若主张渲染正确性再按 testing-gates 升级）。
+
+| 批 | 文件 | A/B/C | 构建目标 | CTest |
+|---|---|---|---|---|
+| B1 | 17 | 81/11/1 | `duct_dgui` `duct_imgui_backend` `duct_ui_runtime` `duct_ui_theme` `duct_test_dgui` `duct_test_dgui_dock_contracts` `duct_test_imgui_texture_registry` `duct_test_imgui_font_atlas` `duct_test_imgui_platform_input` `duct_test_imgui_viewport_backend` `duct_test_imgui_viewport_callbacks` `duct_test_imgui_rhi_renderer` `duct_test_ui_runtime` `duct_test_ui_theme` | `--test-dir build/debug-msvc-ninja/tests/unit/dgui`；`.../imgui_backend`；`.../ui_runtime`；`.../ui_theme` |
+| B2 | 21 | 84/5/0 | `duct_editor_surfaces` `duct_editor_widgets` `duct_test_editor_surfaces` `duct_test_project_manager_surface_layout` `duct_test_editor_widgets` | `--test-dir .../editor_surfaces`；`.../editor_widgets` |
+| B3 | 26 | 50/10/2 | `duct_editor_app` `duct_editor_framework` 及 `tests/unit/editor_app/CMakeLists.txt` 中全部 gtest，外加 `duct_test_editor_viewport` `duct_test_viewport_nav_integration` | `--test-dir .../editor_app`；`.../editor_framework`。决定 4：`test_project_manager` 的 `Contexts().size()` 对不上则停 |
+| B4 | 8 | 26/1/0 | `duct_platform` `duct_startup_presentation` `duct_test_native_dialog` `duct_test_sdl3_event_converter` `duct_test_startup_window_model` | `--test-dir .../platform` `-R "^duct_test_native_dialog$"`；`.../platform_sdl3`；`.../startup_presentation` |
+| B5 | 14 | 40/5/0 | `duct_rhi_d3d12` 与 `tests/unit/rendering/CMakeLists.txt` 中全部 `duct_test_d3d12_*` | `--test-dir .../rendering` `-R "^duct_test_d3d12_"` |
+| B6 | 12 | 25/7/0 | `duct_rhi_vulkan` 与 `tests/unit/rendering_vulkan/CMakeLists.txt` 中全部 gtest | `--test-dir .../rendering_vulkan` |
+| B7 | 21 | 40/3/1 | 见 SUMMARY.md 具名 rendering 测试列表 | `--test-dir .../rendering` 加该名单 `-R` |
+| B8 | 15 | 30/9/0 | `duct_test_startup_transaction` `duct_test_application_render_path` `duct_test_application_resource_root` `duct_test_scene_subtree_snapshot` `duct_test_scene_serializer` `duct_test_project_config` `duct_test_mesh_resource` `duct_test_material_resource` `duct_test_environment_resource` `duct_test_asset_manifest_mount` `duct_test_editor_project` `duct_test_simulation_domain` `duct_test_binary_writer` `duct_test_replication_announce` `duct_test_replication_id_map` | 各模块 `--test-dir` + `-R "^name$"`。决定 4 覆盖 `duct_test_application_render_path` / `duct_test_application_resource_root` |
+
+**B1 精确文件（建议下一批，待 Codex 验收工具后）：**
+`dgui_controls.cpp` 51、`dgui_widgets.cpp` 12、`dgui_dock_runtime.cpp` 7、`imgui_viewport_owner_internal.cpp` 4、`imgui_backend.cpp` 3、`dgui_frame.cpp` 2、`dgui_scoped_dock_layout.cpp` 2（建议整文件暂缓，两处均为 valued-A）、`imgui_rhi_renderer.cpp` 2、`imgui_texture_asset.cpp` 2、`dgui_auxiliary_host_window.cpp` 1、`dgui_context.cpp` 1、`dgui_draw.cpp` 1、`dgui_id.cpp` 1、`dgui_virtual_list.cpp` 1、`imgui_texture_registry.cpp` 1、`ui_scale_environment.cpp` 1、`ui_theme.cpp` 1。路径均在 `engine/ui/` 下对应子目录。
+
+停止：范围内 dirty；dry-run 非纯折叠；转换引起编译/行为错误（含 DUCT_TRY static_assert）；决定 4 对不上；匹配规则系统性缺陷。本盘点停止在待 Codex 验收工具并集中裁定。
+
+### 15.6 include修正交付复核（Codex，2026-09-09）
+
+本次接受include插入规则的修正方向及盘点结果作为候选输入；不批准整表直接apply。Codex核对find_includes/transform_text及错误策略diff，补跑tools/tests/test_migrate_result.py：46 passed（7.07秒）。未构建引擎、未改生产源码、未提交。当前431处/134文件是形状候选，不是431处已经证明可安全转换；原124处和新增307处分开记录。
+
+实际阻塞是类型：五处已证实的valued-A必须保留原写法；220处A缺少返回类型证据，不能默认批准。C中生成DUCT_TRY的候选同样要求Result<void>，不能只核查A。B须确认原Unwrap后的值生命周期及宏实参合法。工具当前只应视为需先审diff的文本转换器，不是可无人审查运行的安全重构器；本轮不要求增加Clang前端、放宽宏或制造丢弃值的临时变量。
+
+后续类型核实按实际callee去重，优先查声明/限定名/接收者类型；同一个确定的函数声明可复用于多个调用点，重载须区分。先完成B1的候选与返回类型证据即可裁定B1，不必让全部220处成为首批开工前提；其余随对应批次核实。只批准已证实的具体位置，mixed文件不能整文件盲apply带入被排除项。
+
+验证表另需纠正：gtest过滤器使用^target(::|$)，不能使用^name$漏掉discovery cases；B3/B5/B6的“全部相关gtest”需展开为具体target列表后再派发。不因声称纯文本折叠自动免除模块要求的真实后端门禁，按受影响合同核对是否适用。当前八批是建议分组，不是八批执行授权。
+
+摩擦/缺口：工具识别文本形状、不解析返回类型；以去重声明核实和精确范围控制弥补，不把编译static_assert当作唯一正确性证明。
+
+### 15.7 B1开工前核实（2026-09-09）
+
+未重做全仓盘点、未 apply、未 configure/build/CTest、未改工具。范围仅 `remaining-hits.tsv` 的 `B1-dgui-ui-foundation`（93 处 / 17 文件）。精确表：`build/verification/result-migration-inventory/B1.md`、`b1-sites.tsv`、`b1-callees.tsv`、`b1-file-hashes.tsv`。行号绑定当前 SHA-256；hash 变化则本表作废。
+
+对全部将生成 `DUCT_TRY` 的 A/C 查了实际 callee 声明。49 个去重声明（重载、模板、不同接收者已分开；四个 TU 的 `ValidateContext` 是四个函数）。B 的 11 处核对了 Unwrap 目标、IdScope 移动析构（复用 §15.4）以及宏实参合法性。
+
+| 集合 | 数量 |
+|---|---|
+| B1 总候选 | 93（A=81 B=11 C=1） |
+| 建议执行 | 87 |
+| 保留 | 6 |
+| 待判断 | 0 |
+
+保留六处（valued，不改宏、不发明丢弃变量）：`dgui_scoped_dock_layout.cpp:452/477`（已知）、`dgui_context.cpp:179` `AtlasInfo`→`Result<IconAtlasDesc>`、`imgui_rhi_renderer.cpp:598` `EnsurePipeline`→`Result<PipelineHandle>`、`imgui_viewport_owner_internal.cpp:1622/1645` `SetPointerCapture`→`Result<PointerCaptureUpdateOutcome>`。
+
+执行切分：13 个无 keep 文件可 `--paths` 整文件 apply（84 处）。整文件排除 `dgui_scoped_dock_layout.cpp`、`dgui_context.cpp`。mixed 只能按位置改：`imgui_rhi_renderer.cpp:117` 与 `imgui_viewport_owner_internal.cpp:1339/1343`；禁止整文件 apply 带入 keep 行。不改已验收三份 DGUI、不改 `migrate_result.py`。
+
+验证（CMake 具名接线，本轮未跑）：构建 `duct_dgui` `duct_imgui_backend` `duct_ui_runtime` `duct_ui_theme` 及十个 gtest target（名单见 B1.md）。CTest 过滤器 `^target(::|$)`，分 `--test-dir` `tests/unit/dgui`、`imgui_backend`、`ui_runtime`、`ui_theme`。另 `check_error_policy.py` 与 apply 文件 `git diff --check`。OVR-004/007/008 无新 API/视觉，不附目录门禁。testing-gates GPU 仅在主张渲染正确性时适用；`classify_changed_paths.py` 不含 `engine/ui/**`。error-policy §9 全仓 Result 模型门槛不套到本批折叠。复用 §15.4 三文件证据，不重做那些 diff。
+
+待 Codex 一次裁定本表后再授权 apply。停止：hash 漂移、dry-run 非纯折叠、keep 被整文件带入、要改宏/发明丢弃变量、主张渲染正确性却未附 GPU。
+
+### 15.8 Codex B1执行裁定（2026-09-09）
+
+批准b1-sites.tsv中87个approve位置，6个keep位置保留。核对17份文件hash全部一致，A/C的void声明证据及11处B的替换实参；沿用已核对的IdScope移动合同。允许本批使用现有工具执行13个无keep文件的84处转换，另外两份mixed文件仅手工执行表中3处批准位置；不为本批修改工具或宏，不将本裁定解释为全仓工具自动apply授权。
+
+执行范围、排除位置与具名验证目标采用B1.md。构建命令使用一次--target后列全部目标；各CTest过滤器分别发现非零，再分四目录集中运行，不逐转换构建。因本批不改变GPU命令、绑定、资源状态、渲染算法或视觉表达，验证采用所列CPU/ImGui测试；若实际diff或失败暴露这些合同变化，暂停扩大范围并重新确定门禁，不能仅靠“不主张渲染正确性”豁免。已完成三文件保持，不重新apply。
+
+本次未运行构建/CTest、未改生产源码、未提交。执行者整批完成后交Codex验收，不提交、不推送、不开始B2。摩擦/缺口：现有工具无法按位置排除，因此mixed文件的3处使用精确人工编辑并逐位置核对，不增加工具框架。
+
+### 15.9 B1执行交付（待Codex验收，2026-09-09）
+
+按 §15.8 执行完毕，未提交、未推送、未开始 B2。开工时 `b1-file-hashes.tsv` 17 份全部一致。未改工具、宏、错误策略、`dgui_context.cpp` / `dgui_scoped_dock_layout.cpp`、已验收三份 DGUI。
+
+- 13 个无 keep 文件一次 `python tools/migrate_result.py --apply --paths …`：84 处（A=73 B=11）。
+- mixed 手改 3 处：`imgui_rhi_renderer.cpp:117` `ValidatePackageForBackend`；`imgui_viewport_owner_internal.cpp` `SetSizeConstraints` / `SetChromeMode`。各文件仅加 `result_macros.h`。
+- 87 个 approve 的拟替换文本均已出现在对应文件；6 个 keep 的原表达式仍在且未包 `DUCT_TRY`（EnsurePipeline 第一循环、两处 SetPointerCapture、scoped-dock 两处、AtlasInfo）。
+- B1 15 文件 diff：`102 insertions / 359 deletions`。
+
+构建（一次 `--target` 后列全部目标，47/47，watchdog exit 0，02:47）：
+`build/watchdog-logs/20260909-202002-with_msvc_env.out.log`
+
+CTest `-N` 各过滤器非零：dgui 126+51、imgui 21+14+16+31+2+8、ui_runtime 15、ui_theme 8。四目录运行 177+92+15+8=292 passed / 0 failed：
+`build/watchdog-logs/20260909-202223-with_msvc_env.out.log`
+
+`python tools/check_error_policy.py --root .` 通过；15 个 B1 文件 `git diff --check` 通过。未跑 GPU。清单摘要：`build/verification/result-migration-inventory/b1-apply-result.md`。
+
+摩擦/缺口：工具不能按行排除，mixed 3 处手改；构建 `duct_dgui` 会重编已验收三文件，其 diff 仍属 §15.4，不纳入本批。待 Codex 读实际 diff 验收。
+
+### 15.10 Codex B1验收（2026-09-09）
+
+B1已验收待提交：87处批准转换完成，6处保留。独立从HEAD按b1-sites.tsv位置重建预期文本，不调用迁移工具；17份范围文件的代码token及注释/字面量一致（允许批准的宏include和格式空白），其中15份实际修改。mixed两文件diff另行核对，仅批准3处折叠。验收hash保存在build/verification/result-migration-inventory/b1-codex-review.json。
+
+核实47/47具名构建结束记录；四组CTest日志为177+92+15+8=292通过。未重复构建/测试，未运行GPU或人工UI；本批未改变GPU命令/资源绑定/视觉算法。此前工具测试与首批三文件保留各自证据，不混算本批。未提交、未推送、未执行B2。摩擦/缺口：mixed位置仍需精确编辑；保留带值Result的六处是正式裁定，不是漏改。下一批进入B2类型核实与精确范围裁定，不重做全仓盘点。

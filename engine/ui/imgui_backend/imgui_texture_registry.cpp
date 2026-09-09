@@ -1,6 +1,7 @@
 #include "imgui_texture_registry.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_device.h"
@@ -302,10 +303,7 @@ auto ImGuiTextureRegistry::ResolveForFrame(UiTextureHandle id, std::uint32_t cur
     // If this slot's descriptor is stale (resources changed while it was in
     // flight), refresh it now — it is the current slot, so this is safe.
     if (entry.slotDirty[currentFrameSlot]) {
-        auto writeResult = WriteSlot(entry, currentFrameSlot);
-        if (writeResult.IsErr()) {
-            return Result<rhi::BindGroupHandle>::Err(std::move(writeResult).TakeError());
-        }
+        DUCT_TRY(WriteSlot(entry, currentFrameSlot));
     }
 
     const auto insertAt = std::lower_bound(entry.inFlightRenderSerials.begin(),

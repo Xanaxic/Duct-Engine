@@ -1,6 +1,7 @@
 #include "engine/ui/dgui/dgui_widgets.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_draw.h"
 #include "engine/ui/dgui/dgui_frame.h"
@@ -257,26 +258,11 @@ struct ButtonRoles {
 
 [[nodiscard]] auto DrawButtonLike(const Context& ctx, const ButtonDesc& desc,
                                   bool requireIcon, bool includeText) -> Result<ButtonResult> {
-    auto validVariant = ValidateButtonVariant(desc.variant);
-    if (validVariant.IsErr()) {
-        return Result<ButtonResult>::Err(std::move(validVariant).TakeError());
-    }
-    auto validState = ValidateForcedState(desc.forcedState);
-    if (validState.IsErr()) {
-        return Result<ButtonResult>::Err(std::move(validState).TakeError());
-    }
-    auto validLabel = ValidateLabel(desc.label, "DGUI button");
-    if (validLabel.IsErr()) {
-        return Result<ButtonResult>::Err(std::move(validLabel).TakeError());
-    }
-    auto validId = ValidateId(desc.id, "DGUI button");
-    if (validId.IsErr()) {
-        return Result<ButtonResult>::Err(std::move(validId).TakeError());
-    }
-    auto validSize = ValidateSize(desc.width, desc.height, "DGUI button");
-    if (validSize.IsErr()) {
-        return Result<ButtonResult>::Err(std::move(validSize).TakeError());
-    }
+    DUCT_TRY(ValidateButtonVariant(desc.variant));
+    DUCT_TRY(ValidateForcedState(desc.forcedState));
+    DUCT_TRY(ValidateLabel(desc.label, "DGUI button"));
+    DUCT_TRY(ValidateId(desc.id, "DGUI button"));
+    DUCT_TRY(ValidateSize(desc.width, desc.height, "DGUI button"));
     if (!IsFinite(desc.iconSize) || desc.iconSize < 0.0F || !IsFinite(desc.iconOffsetX) ||
         !IsFinite(desc.labelOffsetX) ||
         ((desc.iconOffsetX >= 0.0F) != (desc.labelOffsetX >= 0.0F)) ||
@@ -287,14 +273,8 @@ struct ButtonRoles {
             "DGUI button custom content offsets require icon and text positions",
             duct::ErrorSubsystem::Editor);
     }
-    auto validIcon = ValidateButtonIcon(ctx, desc, requireIcon);
-    if (validIcon.IsErr()) {
-        return Result<ButtonResult>::Err(std::move(validIcon).TakeError());
-    }
-    auto validContext = ValidateContext(ctx, "DGUI button");
-    if (validContext.IsErr()) {
-        return Result<ButtonResult>::Err(std::move(validContext).TakeError());
-    }
+    DUCT_TRY(ValidateButtonIcon(ctx, desc, requireIcon));
+    DUCT_TRY(ValidateContext(ctx, "DGUI button"));
 
     const float pad = ctx.Style().metrics.padSm;
     const float defaultHeight = ctx.Style().metrics.controlHeight;
@@ -324,31 +304,18 @@ struct ButtonRoles {
         }
         disabledScope = std::move(disabled).Unwrap();
     }
-    auto idScope = IdScope::Begin(ctx, desc.id);
-    if (idScope.IsErr()) {
-        return Result<ButtonResult>::Err(std::move(idScope).TakeError());
-    }
-    auto scope = std::move(idScope).Unwrap();
+    DUCT_TRY_ASSIGN(auto scope, IdScope::Begin(ctx, desc.id));
     const InteractionResult item =
         detail::SubmitNativeInvisibleButton("##dgui.button", size.x, size.y, desc.disabled);
     const ButtonInteractionState interaction =
         ResolveButtonInteractionState(item, desc.disabled, desc.selected, desc.forcedState);
-    auto closed = scope.End();
-    if (closed.IsErr()) {
-        return Result<ButtonResult>::Err(std::move(closed).TakeError());
-    }
+    DUCT_TRY(scope.End());
     if (disabledScope.IsActive()) {
-        auto enabled = disabledScope.End();
-        if (enabled.IsErr()) {
-            return Result<ButtonResult>::Err(std::move(enabled).TakeError());
-        }
+        DUCT_TRY(disabledScope.End());
     }
 
     const Rect rect = ToRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-    auto semanticTarget = detail::RecordWidgetSemanticTarget(ctx, desc.id.value, rect);
-    if (semanticTarget.IsErr()) {
-        return Result<ButtonResult>::Err(std::move(semanticTarget).TakeError());
-    }
+    DUCT_TRY(detail::RecordWidgetSemanticTarget(ctx, desc.id.value, rect));
     const ButtonRoles roles = RolesFor(desc.variant, desc.disabled, desc.selected);
     auto surface = DrawSurface(ctx, SurfaceDesc{
                                         .rect = rect,
@@ -382,10 +349,7 @@ struct ButtonRoles {
         } else {
             iconRect = RectLeft(InsetRect(rect, pad, pad), iconEdge);
         }
-        auto icon = DrawIcon(ctx, desc.iconRole, iconRect, roles.text);
-        if (icon.IsErr()) {
-            return Result<ButtonResult>::Err(std::move(icon).TakeError());
-        }
+        DUCT_TRY(DrawIcon(ctx, desc.iconRole, iconRect, roles.text));
         textRect = hasCustomContentOffsets
                        ? Rect{.min = {.x = rect.min.x + desc.labelOffsetX, .y = rect.min.y},
                                   .max = {.x = rect.max.x - pad, .y = rect.max.y}}

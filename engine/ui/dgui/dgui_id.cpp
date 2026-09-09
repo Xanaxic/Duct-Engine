@@ -1,6 +1,7 @@
 #include "engine/ui/dgui/dgui_id.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/internal/dgui_native_window.h"
 
 #include <imgui.h>
@@ -77,10 +78,7 @@ auto IdScope::Begin(const Context& context, Id id) -> Result<IdScope> {
                                         "IdScope requires a non-empty Id",
                                         duct::ErrorSubsystem::Editor);
     }
-    auto valid = ValidateContext(context);
-    if (valid.IsErr()) {
-        return Result<IdScope>::Err(std::move(valid).TakeError());
-    }
+    DUCT_TRY(ValidateContext(context));
     auto scopeId = context.RegisterSemanticScope(SemanticScopeKind::Id, true);
     if (scopeId.IsErr()) {
         return Result<IdScope>::Err(std::move(scopeId).TakeError());

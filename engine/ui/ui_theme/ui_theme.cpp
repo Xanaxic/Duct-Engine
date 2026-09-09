@@ -1,6 +1,7 @@
 #include "engine/ui/ui_theme/ui_theme.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 
 #include <cmath>
 #include <cstddef>
@@ -254,10 +255,7 @@ auto ResolveThemeTokens(const SourceTokens& source, IFontResolver& fonts, float 
             "ResolveThemeTokens: user and font raster scales must be in (0,8]",
             duct::ErrorSubsystem::Editor);
     }
-    auto valid = ValidateSource(source);
-    if (valid.IsErr()) {
-        return Result<RuntimeTokens>::Err(std::move(valid).TakeError());
-    }
+    DUCT_TRY(ValidateSource(source));
 
     RuntimeTokens runtime{};
     for (std::size_t i = 0; i < source.colors.size(); ++i) {

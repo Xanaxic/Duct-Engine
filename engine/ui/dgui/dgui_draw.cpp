@@ -1,6 +1,7 @@
 #include "engine/ui/dgui/dgui_draw.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/dgui/internal/dgui_context_internal.h"
 #include "engine/ui/dgui/internal/dgui_native_font.h"
@@ -340,10 +341,7 @@ auto DrawVerticalAccent(const Context& ctx, const Rect& rect, StrokeRole stroke,
 
 auto MeasureText(const Context& ctx, const char* text, ui_theme::FontRole fontRole)
     -> Result<Vec2> {
-    auto validContext = ValidateContext(ctx);
-    if (validContext.IsErr()) {
-        return Result<Vec2>::Err(std::move(validContext).TakeError());
-    }
+    DUCT_TRY(ValidateContext(ctx));
     if (text == nullptr) {
         return Result<Vec2>::Err(ErrorCode::InvalidData, "MeasureText: text is null",
                                      duct::ErrorSubsystem::Editor);

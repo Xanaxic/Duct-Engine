@@ -5,6 +5,7 @@
 
 #include "engine/core/error/assert.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 #include "engine/platform/event.h"
 #include "engine/platform/platform.h"
@@ -1336,14 +1337,8 @@ auto ImGuiViewportOwner::ConfigureToolWindow(ImGuiPlatformViewportId viewport,
             ErrorSubsystem::Editor);
     }
 
-    auto constrained = window->SetSizeConstraints(sizeConstraints);
-    if (constrained.IsErr()) {
-        return Result<platform::WindowChromeCapabilities>::Err(std::move(constrained).TakeError());
-    }
-    auto configured = window->SetChromeMode(platform::WindowChromeMode::CustomEditorChrome);
-    if (configured.IsErr()) {
-        return Result<platform::WindowChromeCapabilities>::Err(std::move(configured).TakeError());
-    }
+    DUCT_TRY(window->SetSizeConstraints(sizeConstraints));
+    DUCT_TRY(window->SetChromeMode(platform::WindowChromeMode::CustomEditorChrome));
     return window->GetChromeCapabilities();
 }
 

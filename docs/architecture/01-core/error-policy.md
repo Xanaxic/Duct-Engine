@@ -221,7 +221,8 @@ if (decoded.IsErr()) {
 }
 ```
 
-无附加语义时使用 `Result<T>::Err(std::move(child).TakeError())`；需要跨 `Result`
+无附加语义的纯传播使用 `DUCT_TRY` / `DUCT_TRY_ASSIGN`；只有分支里还要做清理、日志或聚合次级错误时
+才显式写 `Result<T>::Err(std::move(child).TakeError())`；需要跨 `Result`
 类型或增加语义时使用 `PropagateError(std::move(child).TakeError(), "operation phrase")`。
 context 必须是无尾随冒号、无旧错误消息复制的操作短语，例如 `loading project`、
 `creating RHI device`。禁止重新构造 `Err(old.Code(), "prefix: " + old.Message())`。

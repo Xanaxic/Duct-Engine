@@ -144,10 +144,7 @@ auto DrawGizmo(Canvas& targetCanvas, const Context& ctx, const GizmoDesc& desc)
                                             "DGUI gizmo matrices must be finite",
                                             duct::ErrorSubsystem::Editor);
     }
-    auto validRect = ValidateRect(desc.viewportRect, "DGUI gizmo");
-    if (validRect.IsErr()) {
-        return Result<GizmoResult>::Err(std::move(validRect).TakeError());
-    }
+    DUCT_TRY(ValidateRect(desc.viewportRect, "DGUI gizmo"));
     if (!IsFinite(desc.snapValue.x) || !IsFinite(desc.snapValue.y) || !IsFinite(desc.snapValue.z)) {
         return Result<GizmoResult>::Err(ErrorCode::InvalidData,
                                             "DGUI gizmo snap values must be finite",
@@ -162,10 +159,7 @@ auto DrawGizmo(Canvas& targetCanvas, const Context& ctx, const GizmoDesc& desc)
     if (mode.IsErr()) {
         return Result<GizmoResult>::Err(std::move(mode).TakeError());
     }
-    auto validContext = ValidateContext(ctx, "DGUI gizmo");
-    if (validContext.IsErr()) {
-        return Result<GizmoResult>::Err(std::move(validContext).TakeError());
-    }
+    DUCT_TRY(ValidateContext(ctx, "DGUI gizmo"));
     DUCT_TRY(detail::CanvasAccess::ValidateBoundTarget(targetCanvas, "DGUI gizmo"));
     if (targetCanvas.HostFrameSerial() != ctx.HostFrameSerial()) {
         return Result<GizmoResult>::Err(ErrorCode::InvalidData,

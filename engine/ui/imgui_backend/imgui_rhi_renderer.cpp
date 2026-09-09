@@ -3,6 +3,7 @@
 #include "imgui_texture_registry.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
@@ -114,10 +115,7 @@ constexpr std::string_view kTransformPushConstant = "Transform";
 
 [[nodiscard]] auto CreateShaderModule(rhi::Device& device, const shader::ShaderPackage& package,
                                       const char* debugName) -> Result<rhi::ShaderHandle> {
-    auto packageValidation = shader::ValidatePackageForBackend(package, device.GetBackend());
-    if (packageValidation.IsErr()) {
-        return Result<rhi::ShaderHandle>::Err(std::move(packageValidation).TakeError());
-    }
+    DUCT_TRY(shader::ValidatePackageForBackend(package, device.GetBackend()));
     auto stage = shader::ToRhiShaderStage(package.stage);
     if (stage.IsErr()) {
         return Result<rhi::ShaderHandle>::Err(std::move(stage).TakeError());

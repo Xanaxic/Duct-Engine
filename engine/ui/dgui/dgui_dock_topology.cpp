@@ -251,10 +251,7 @@ auto ClassifyDguiDockHost(const DockTopologySnapshot& snapshot) noexcept
 
 auto CanonicalizeDguiDockTopology(const DockTopologySnapshot& snapshot)
     -> Result<DockTopologySnapshot> {
-    auto validation = ValidateDockTopology(snapshot);
-    if (validation.IsErr()) {
-        return Result<DockTopologySnapshot>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(ValidateDockTopology(snapshot));
 
     DockTopologySnapshot canonical{
         .host = snapshot.host,
@@ -440,10 +437,7 @@ auto InsertDguiDockPaneRelative(const DockTopologySnapshot& snapshot,
 
 auto RemoveDguiDockPane(const DockTopologySnapshot& snapshot, DockPaneId pane)
     -> Result<DockTopologyMutation> {
-    auto validation = ValidateDockTopology(snapshot);
-    if (validation.IsErr()) {
-        return Result<DockTopologyMutation>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(ValidateDockTopology(snapshot));
     if (!pane.IsValid()) {
         return InvalidTopology<DockTopologyMutation>(
             "DGUI dock pane removal requires a valid pane ID");

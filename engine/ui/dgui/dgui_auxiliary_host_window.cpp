@@ -1,6 +1,7 @@
 #include "engine/ui/dgui/dgui_auxiliary_host_window.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/hash/fnv1a.h"
 #include "engine/ui/dgui/internal/dgui_native_style.h"
 
@@ -104,10 +105,7 @@ auto AuxiliaryHostWindowScope::Begin(const Context& context,
             ErrorCode::InvalidState, "DGUI auxiliary host requires an active frame",
             ErrorSubsystem::Editor);
     }
-    auto validation = ValidateAuxiliaryHostWindowDesc(desc);
-    if (validation.IsErr()) {
-        return Result<AuxiliaryHostWindowScope>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(ValidateAuxiliaryHostWindowDesc(desc));
 
     ImGuiWindowClass windowClass{};
     const std::uint64_t stableHash = core::Fnv1a64HashStringBytes(desc.stableId);

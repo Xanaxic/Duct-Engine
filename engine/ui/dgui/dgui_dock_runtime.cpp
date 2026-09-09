@@ -1,6 +1,7 @@
 #include "engine/ui/dgui/dgui_dock_runtime.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/dgui/internal/dgui_context_internal.h"
@@ -788,10 +789,7 @@ struct DockRuntime::Impl {
             candidate = allocated.Unwrap();
         }
 
-        auto bound = BindNativeNode(host, node->ID, *candidate);
-        if (bound.IsErr()) {
-            return Result<DockSemanticNodeId>::Err(std::move(bound).TakeError());
-        }
+        DUCT_TRY(BindNativeNode(host, node->ID, *candidate));
         return Result<DockSemanticNodeId>::Ok(*candidate);
     }
 
@@ -1017,10 +1015,7 @@ auto DockRuntime::operator=(DockRuntime&&) noexcept -> DockRuntime& = default;
 
 auto DockRuntime::BeginHost(const Context& context, const DockHostDesc& desc)
     -> Result<DockHostScope> {
-    auto validDesc = ValidateHostDesc(desc);
-    if (validDesc.IsErr()) {
-        return Result<DockHostScope>::Err(std::move(validDesc).TakeError());
-    }
+    DUCT_TRY(ValidateHostDesc(desc));
     constexpr std::uint8_t kKnownCapabilities =
         static_cast<std::uint8_t>(DockHostCapability::UserSplit) |
         static_cast<std::uint8_t>(DockHostCapability::NativeTabExtraction);
@@ -1029,10 +1024,7 @@ auto DockRuntime::BeginHost(const Context& context, const DockHostDesc& desc)
         return DockError<DockHostScope>(ErrorCode::InvalidData,
                                             "DGUI dock host capabilities contain unknown flags");
     }
-    auto validContext = ValidateNativeDockContext(context);
-    if (validContext.IsErr()) {
-        return Result<DockHostScope>::Err(std::move(validContext).TakeError());
-    }
+    DUCT_TRY(ValidateNativeDockContext(context));
     if (!impl_) {
         impl_ = std::make_unique<Impl>();
     }
@@ -1113,10 +1105,7 @@ auto DockRuntime::BeginHost(const Context& context, const DockHostDesc& desc)
         for (const auto& pending : pendingRestores) {
             restoreStates.push_back(pending.second);
         }
-        auto applied = detail::ApplyDguiScopedDockLayouts(restoreStates);
-        if (applied.IsErr()) {
-            return Result<DockHostScope>::Err(std::move(applied).TakeError());
-        }
+        DUCT_TRY(detail::ApplyDguiScopedDockLayouts(restoreStates));
         for (auto& [hostId, hostRecord] : impl_->hosts) {
             static_cast<void>(hostId);
             if (!hostRecord.restoredLayoutPending) {
@@ -1177,10 +1166,7 @@ auto DockRuntime::BeginHost(const Context& context, const DockHostDesc& desc)
 
 auto DockRuntime::BeginPane(const Context& context, const DockPaneDesc& desc)
     -> Result<DockPaneScope> {
-    auto validContext = ValidateNativeDockContext(context);
-    if (validContext.IsErr()) {
-        return Result<DockPaneScope>::Err(std::move(validContext).TakeError());
-    }
+    DUCT_TRY(ValidateNativeDockContext(context));
     if (!impl_ || !impl_->activeHost.has_value() || *impl_->activeHost != desc.host ||
         impl_->activeHostFrameSerial != context.HostFrameSerial()) {
         return DockError<DockPaneScope>(
@@ -1332,10 +1318,7 @@ auto DockRuntime::BeginPane(const Context& context, const DockPaneDesc& desc)
 auto DockRuntime::SubmitTabWellAccessory(const Context& context,
                                              const DockTabWellAccessoryDesc& desc)
     -> Result<DockTabWellAccessoryResult> {
-    auto validContext = ValidateNativeDockContext(context);
-    if (validContext.IsErr()) {
-        return Result<DockTabWellAccessoryResult>::Err(std::move(validContext).TakeError());
-    }
+    DUCT_TRY(ValidateNativeDockContext(context));
     if (!impl_ || !impl_->activeHost.has_value() || *impl_->activeHost != desc.host ||
         impl_->activeHostFrameSerial != context.HostFrameSerial() ||
         impl_->activePane.has_value()) {
@@ -1765,11 +1748,7 @@ auto DockRuntime::RestoreLayout(DockHostId host, const ScopedDockLayoutBlob& blo
             ErrorCode::InvalidState,
             "DGUI scoped dock restores must be staged before any host is materialized");
     }
-    auto restored = detail::RestoreDguiScopedDockLayout(blob);
-    if (restored.IsErr()) {
-        return Result<void>::Err(std::move(restored).TakeError());
-    }
-    auto state = std::move(restored).Unwrap();
+    DUCT_TRY_ASSIGN(auto state, detail::RestoreDguiScopedDockLayout(blob));
     NativeHostRecord record;
     record.stableId = blob.hostStableId;
     record.nativeDockspace = state.nativeRoot;

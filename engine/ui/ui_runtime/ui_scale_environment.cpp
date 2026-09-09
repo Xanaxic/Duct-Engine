@@ -1,6 +1,7 @@
 #include "engine/ui/ui_runtime/ui_scale_environment.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 
 #include <cmath>
 #include <utility>
@@ -57,10 +58,7 @@ auto ValidateScaleEnvironment(const ScaleEnvironment& environment) -> Result<voi
 }
 
 auto ResolveLayoutScale(const ScaleEnvironment& environment) -> Result<LayoutScale> {
-    auto validation = ValidateScaleEnvironment(environment);
-    if (validation.IsErr()) {
-        return Result<LayoutScale>::Err(std::move(validation).TakeError());
-    }
+    DUCT_TRY(ValidateScaleEnvironment(environment));
     return Result<LayoutScale>::Ok(LayoutScale{environment.userScale});
 }
 

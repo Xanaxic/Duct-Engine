@@ -1,6 +1,7 @@
 #include "imgui_texture_asset.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
@@ -60,11 +61,7 @@ struct DecodedRgba8 {
 
 [[nodiscard]] auto DecodePngRgba8(const std::filesystem::path& path, const std::string& debugName)
     -> Result<DecodedRgba8> {
-    auto bytesResult = ReadFileBytes(path, debugName);
-    if (bytesResult.IsErr()) {
-        return Result<DecodedRgba8>::Err(std::move(bytesResult).TakeError());
-    }
-    const auto bytes = std::move(bytesResult).Unwrap();
+    DUCT_TRY_ASSIGN(const auto bytes, ReadFileBytes(path, debugName));
     if (bytes.size() > static_cast<std::size_t>(INT_MAX)) {
         return Result<DecodedRgba8>::Err(
             ErrorCode::InvalidData, debugName + " exceeds stb input size limit: " + path.string(),
@@ -136,11 +133,7 @@ auto ImGuiTextureAsset::LoadPngRgba8(rhi::Device& device, const std::filesystem:
                                  duct::ErrorSubsystem::Editor);
     }
 
-    auto decodedResult = DecodePngRgba8(path, debugName);
-    if (decodedResult.IsErr()) {
-        return Result<void>::Err(std::move(decodedResult).TakeError());
-    }
-    auto decoded = std::move(decodedResult).Unwrap();
+    DUCT_TRY_ASSIGN(auto decoded, DecodePngRgba8(path, debugName));
 
     rhi::TextureDesc texDesc{};
     texDesc.width = decoded.width;

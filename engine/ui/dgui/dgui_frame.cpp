@@ -1,6 +1,7 @@
 #include "engine/ui/dgui/dgui_frame.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/dgui/internal/dgui_context_internal.h"
 #include "engine/ui/dgui/internal/dgui_native_font.h"
@@ -575,10 +576,7 @@ auto Frame::End() -> Result<ui_runtime::SemanticFrameToken> {
             ErrorCode::InvalidData, "Frame::End called with open semantic scopes",
             duct::ErrorSubsystem::Editor);
     }
-    auto completed = runtime_->CompleteFrame(hostToken_.Serial());
-    if (completed.IsErr()) {
-        return Result<ui_runtime::SemanticFrameToken>::Err(std::move(completed).TakeError());
-    }
+    DUCT_TRY(runtime_->CompleteFrame(hostToken_.Serial()));
 
     const std::uint64_t serial = hostToken_.Serial();
     active_ = false;
@@ -739,10 +737,7 @@ auto WindowScope::Begin(Frame& frame, const WindowDesc& desc)
                                             "WindowScope requires an active Frame",
                                             duct::ErrorSubsystem::Editor);
     }
-    auto valid = ValidateWindowDesc(desc);
-    if (valid.IsErr()) {
-        return Result<WindowScope>::Err(std::move(valid).TakeError());
-    }
+    DUCT_TRY(ValidateWindowDesc(desc));
 
     std::string label = std::string(desc.title) + "###" + desc.stableId;
     ImGuiWindowFlags flags = ImGuiWindowFlags_None;

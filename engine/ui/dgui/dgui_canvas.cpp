@@ -389,10 +389,7 @@ auto Canvas::ValidateActiveCanvas(std::string_view operation) const -> Result<vo
 
 auto Canvas::MeasureText(const ui_theme::FontBinding& font, std::string_view text) const
     -> Result<Vec2> {
-    auto active = ValidateActiveCanvas("DGUI canvas text measurement");
-    if (active.IsErr()) {
-        return Result<Vec2>::Err(std::move(active).TakeError());
-    }
+    DUCT_TRY(ValidateActiveCanvas("DGUI canvas text measurement"));
     auto nativeFont = ResolveFont(font, "DGUI canvas text measurement");
     if (nativeFont.IsErr()) {
         return Result<Vec2>::Err(std::move(nativeFont).TakeError());
@@ -512,19 +509,13 @@ auto Canvas::ItemSpacingX() const noexcept -> float {
 }
 
 auto Canvas::HitTarget(const HitTargetDesc& desc) -> Result<HitTargetResult> {
-    auto valid = ValidateHitTarget(desc);
-    if (valid.IsErr()) {
-        return Result<HitTargetResult>::Err(std::move(valid).TakeError());
-    }
+    DUCT_TRY(ValidateHitTarget(desc));
     if (layer_ != CanvasLayer::Window) {
         return Result<HitTargetResult>::Err(ErrorCode::InvalidState,
                                                 "DGUI foreground canvas is draw-only",
                                                 duct::ErrorSubsystem::Editor);
     }
-    auto active = ValidateActiveCanvas("DGUI hit target");
-    if (active.IsErr()) {
-        return Result<HitTargetResult>::Err(std::move(active).TakeError());
-    }
+    DUCT_TRY(ValidateActiveCanvas("DGUI hit target"));
 
     auto recorded =
         frame_->RecordSemanticTarget(desc.id.value, SemanticTargetKind::HitTarget, desc.rect);
@@ -541,25 +532,15 @@ auto Canvas::HitTarget(const HitTargetDesc& desc) -> Result<HitTargetResult> {
         }
         disabledScope = std::move(disabled).Unwrap();
     }
-    auto idScope = IdScope::Begin(frame_->Context(), desc.id);
-    if (idScope.IsErr()) {
-        return Result<HitTargetResult>::Err(std::move(idScope).TakeError());
-    }
-    auto activeIdScope = std::move(idScope).Unwrap();
+    DUCT_TRY_ASSIGN(auto activeIdScope, IdScope::Begin(frame_->Context(), desc.id));
     if (desc.allowOverlap) {
         ImGui::SetNextItemAllowOverlap();
     }
     const InteractionResult interaction = detail::SubmitNativeInvisibleButton(
         "##dgui.hit_target", desc.rect.Width(), desc.rect.Height(), desc.disabled);
-    auto closedId = activeIdScope.End();
-    if (closedId.IsErr()) {
-        return Result<HitTargetResult>::Err(std::move(closedId).TakeError());
-    }
+    DUCT_TRY(activeIdScope.End());
     if (disabledScope.IsActive()) {
-        auto enabled = disabledScope.End();
-        if (enabled.IsErr()) {
-            return Result<HitTargetResult>::Err(std::move(enabled).TakeError());
-        }
+        DUCT_TRY(disabledScope.End());
     }
     return Result<HitTargetResult>::Ok(interaction);
 }
@@ -640,14 +621,8 @@ auto Canvas::AcceptDragDrop(Id id, Rect rect, std::string_view type)
 
 auto Canvas::BeginClipScope(const CanvasClipScopeDesc& desc)
     -> Result<CanvasClipScope> {
-    auto valid = ValidateClipScopeDesc(desc);
-    if (valid.IsErr()) {
-        return Result<CanvasClipScope>::Err(std::move(valid).TakeError());
-    }
-    auto active = ValidateActiveCanvas("DGUI canvas clip scope");
-    if (active.IsErr()) {
-        return Result<CanvasClipScope>::Err(std::move(active).TakeError());
-    }
+    DUCT_TRY(ValidateClipScopeDesc(desc));
+    DUCT_TRY(ValidateActiveCanvas("DGUI canvas clip scope"));
     auto scopeId = frame_->Context().RegisterSemanticScope(
         SemanticScopeKind::Clip, true, static_cast<std::uint8_t>(layer_), BoundDrawList(*this));
     if (scopeId.IsErr()) {

@@ -12,6 +12,7 @@
 #include "imgui_viewport_backend.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 #include "engine/platform/event.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
@@ -68,10 +69,7 @@ constexpr log::Category kLogCategory{"ImGuiBackend"};
                                           ImGuiTextureAsset& asset, const std::string& path,
                                           const std::string& debugName, rhi::Format format)
     -> Result<UiTextureHandle> {
-    auto loadResult = asset.LoadPngRgba8(device, path, debugName, format);
-    if (loadResult.IsErr()) {
-        return Result<UiTextureHandle>::Err(std::move(loadResult).TakeError());
-    }
+    DUCT_TRY(asset.LoadPngRgba8(device, path, debugName, format));
 
     auto idResult = registry.Register(asset.GetTexture(), asset.GetSampler());
     if (idResult.IsErr()) {
@@ -306,14 +304,8 @@ auto ImGuiBackend::BeginFrame(platform::Window& window, float deltaSeconds)
     ImGui::SetCurrentContext(impl_->context_.Get());
     impl_->renderer_.CollectDeferredBuffersAtSafePoint();
 
-    auto metrics = impl_->input_.NewFrame(window, deltaSeconds);
-    if (metrics.IsErr()) {
-        return Result<ui_runtime::HostFrameToken>::Err(std::move(metrics).TakeError());
-    }
-    auto pointer = impl_->viewports_.UpdatePointerState(impl_->input_, window);
-    if (pointer.IsErr()) {
-        return Result<ui_runtime::HostFrameToken>::Err(std::move(pointer).TakeError());
-    }
+    DUCT_TRY(impl_->input_.NewFrame(window, deltaSeconds));
+    DUCT_TRY(impl_->viewports_.UpdatePointerState(impl_->input_, window));
     ImGui::NewFrame();
     impl_->frameStarted_ = true;
     if (impl_->nextFrameSerial_ == 0) {

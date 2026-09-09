@@ -1,6 +1,7 @@
 #include "engine/ui/dgui/dgui_virtual_list.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/internal/dgui_native_window.h"
 
 #include <imgui.h>
@@ -73,10 +74,7 @@ auto VirtualList::Begin(const VirtualListDesc& desc) -> Result<void> {
 }
 
 auto VirtualList::Step() -> Result<VirtualListStep> {
-    auto validImpl = ValidateImpl(impl_.get(), "VirtualList::Step");
-    if (validImpl.IsErr()) {
-        return Result<VirtualListStep>::Err(std::move(validImpl).TakeError());
-    }
+    DUCT_TRY(ValidateImpl(impl_.get(), "VirtualList::Step"));
     if (!impl_->active) {
         return Result<VirtualListStep>::Err(ErrorCode::InvalidData,
                                                 "VirtualList::Step called before Begin",
