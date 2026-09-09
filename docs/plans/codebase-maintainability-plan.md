@@ -342,3 +342,85 @@ CTest 只在 TSV 的 test_dir，逐个 `^<target>(::|$)` 发现并运行，每�
 ### 与命名分开的环境欠账
 
 305 个当前测试 exe 缺失及恢复清单仍在 maintenance-final-closeout/；恢复预览 485 步（179 编译、305 链接、1 生成检查）。本轮没有授权额外大构建，暂未全量恢复。后续跑哪些测试，执行 agent 必须先构建其具名 target，不将缺失 exe 当通过，也不要求用户手工修复。该项与源码提交/命名审阅状态分别记录。
+
+## 550 文件补审交付复核：覆盖证明不通过（2026-09-09）
+
+本节覆盖执行者 summary.md 及三个 TSV 中本轮“全部已审/未审0”的验收效力：这些仍是执行者声明，不是 Codex 已确认结论。源码未修改，工作树仅审阅文档变化，本次没有构建/测试/提交。
+
+问题是证据内容，不是缺少更多表格：_extract_tests.py 仅正则抽取 type/function 名，再按词数、过程词和前缀筛选；未输出参数、局部变量或完整实现供审。_write_deliverables.py 对非候选/非既有证据的文件，无论实现是否读取，默认赋值“已审无提案”，并以分组模板生成通读说明。于是550行都填状态不能证明549份实现通读。
+
+核对本轮实际执行子任务 15d8f6f4-73be-4aca-b9c6-1e97dfccb7f3 的工具记录：26 个冻结路径有直接 Read 记录，另外524个没有本轮直接 Read 记录；已检查 Shell 命令主要输出标识符和统计。Read 本身也可能是局部窗口，不能由26推断26份都完整审完。这是覆盖来源核对，不否定可另行提供的真实既有阅读证据。具体路径、Read offset/limit 与待补证据路径已存 build/verification/maintenance-remaining-naming-audit/codex-coverage-check.json。
+
+四个候选已集中裁定：HasTonemapPassResources→HasTonemapResources；assert_current→matches_expected；EditorBoxResourceHarness→BoxResourceHarness；BindDrawContextToCurrentWindow→**BindCurrentWindow**。最后一项原 BindDrawContext 理由错误：Canvas::Create 在 dgui_canvas.cpp 捕获 ActiveNativeWindow 和 CurrentNativeDrawList；没有 window 参数恰好说明使用隐式当前窗口，不能说窗口语义不存在。保留 CurrentWindow，省去参数/返回类型已经表达的 DrawContext。
+
+四行状态为批准（待补审合并执行），不为了4条再启动一轮构建。后续先纠正自动填满的状态，按实际读过区段/已有证据登记；对缺少证据的实现真实阅读，尤其测试参数/局部/fixture，不再以标识符筛选替代审阅。复用已读区段，不能一律全部重来，也不能重新生成通读模板掩盖未读。既有 TEST/CLI/持久化与不改源码、不构建边界保持不变。
+
+### 覆盖纠正进行中（2026-09-09）
+
+已停用 `build/verification/maintenance-remaining-naming-audit/_write_deliverables.py`（再运行 exit 2）。按 `codex-coverage-check.json` 回写 [remaining-review-files.tsv](naming/remaining-review-files.tsv)：524 待审或补证据，20 未审完（保留 Codex Read 窗口，未读行写入 status），4 已审有候选，1 证据已补，1 已审无提案（`simd_math.cpp` 全文件 13 行）。四候选保持批准（待补审合并执行），不执行。coverage 已去掉“全部通读”表述。补读实现中，不改源码、不构建、不提交。
+
+### 命名上下文审阅包（2026-09-09）
+
+停止按文件全文 Read 18.6 万行。冻结范围仍是 [remaining-review-files.tsv](naming/remaining-review-files.tsv)，不扩围。
+
+审阅包格式：`build/verification/maintenance-remaining-naming-audit/context-package/FORMAT.md`。提取器只写事实，不写已审结论。完整性：同目录 `completeness.md` / `completeness.json`（550/550 文件，52447 符号，1 处无法可靠提取，产品缺口 148 已单列）。
+
+文件状态改为：`待判断` / `上下文已审` / `已展开实现`。撤销“所有文件必须全文 Read”。上下文审阅不得写成通读。已完成的真实审阅（已审无提案 / 已审有候选 / 证据已补）和四项裁定保留，不重新开工。不改名、不构建、不提交。
+
+产品包先审（01–04），再测分组（05–06）；分包连续进行。职责不清时才展开函数或调用链。
+
+## 上下文包阶段验收（Codex，2026-09-09）
+
+结论：接受上下文提取方向和阶段性交付，不接受为550文件审阅完成。当前清单与HEAD的550个路径集合一致；493待判断、46已审无提案、10已审有候选、1证据已补。只有四份计划/台账修改，没有源码修改。本次只做文件、脚本、源码窗口与diff核对；git diff --check通过，没有构建、测试或提交。
+
+提取包覆盖550个路径，含52447条记录，参数/局部变量和短名均有提取。它是辅助材料，不是完整解析或已审证明。发现一个必须修正的证据遗漏：extract_naming_context.py保存gaps[:40]，六份文件的缺口列表被截断，共622条没有保存在completeness.json，尽管摘要称完整列表在该文件。六份文件是test_editor_project_assets.cpp、test_editor_workspace_session.cpp、test_render_runtime.cpp、test_manifest_load_and_mount.cpp、test_project_asset_import.cpp、test_project_asset_write_session.cpp。修正为完整保存机器记录；终端/Markdown摘要仍可截断。无需另建解析框架或重跑引擎测试。
+
+PM候选中两项不能照提案执行：
+- drawRowChrome→layoutControlRow不接受：lambda实际调用DrawSettingsRowLabel进行绘制，layout命名隐藏副作用。建议drawSettingsRow；保留绘制动词，后续集中映射时核对同作用域冲突。
+- continueLabel→primaryFooterLabel不接受原提案：同组动作可能是destructive或普通Dismiss，不总是Primary。建议actionLabel，并将同一按钮的continueMax/WidthResult/Width/Min/Semantics/Button完整列为action*映射；不改字符串或动作语义。不是只换一个局部名后留下混合词汇。
+
+其余新增候选保留待裁定；已有四项批准仍有效，不单独开小批次。后续执行：先补齐622条缺口记录并核对每文件实际保存数量等于extractor_gaps；然后继续493份待判断的命名上下文审阅，产品优先、测试按组连续完成。无需每包请求确认，不要求全文Read；不确定时才展开实现。已有审阅不重做，不因工具完成而填写已审。最终集中提交候选供裁定，不改源码、不构建、不提交。
+
+### 缺口补齐与候选修正（执行中，2026-09-09）
+
+`completeness.json` 已完整保存缺口：`extractor_gaps` 1758，每文件 `len(gaps)==extractor_gaps`。原先 `gaps[:40]` 截掉的 622 条已在下列六文件中恢复：test_editor_project_assets 299、test_project_asset_import 240、test_project_asset_write_session 101、test_manifest_load_and_mount 90、test_render_runtime 79、test_editor_workspace_session 53。Markdown 摘要仍限长。
+
+Codex 两项映射已改、仍为待裁定、未执行：`drawRowChrome`→`drawSettingsRow`；`continueLabel`/`continueMax`/`continueWidthResult`/`continueWidth`/`continueMin`/`continueSemantics`/`continueButton`→`action*`。四项批准不变。
+
+当前计数（冻结 550）：待判断 **0**，上下文已审 455，已展开实现 22，已审无提案 46，已审有候选 26，证据已补 1。8 包测试 JSON 已合并。未改源码、未构建、未提交。候选待 Codex 集中裁定，见同目录 `CODEX-REPORT.md` 与 [repository.tsv](naming/repository.tsv)。
+
+### 550 上下文审阅闭合（2026-09-09，待 Codex 裁定）
+
+原 345 待判断测试已全部写入 `remaining-review-files.tsv`。本轮新增待裁定（`remaining-audit-tests-remaining`）：`phys2`/`phys3`、`test_scene_renderer.cpp` 的 `tResult`（扩展已有映射，不重开 camera 行）、三处 importer `TestI#_`/`TestE#_` 编号前缀簇（非 gtest TEST 名；manifest 带号函数实为 14 不是 16）、`config`→`health`、`CsumTestData`→`ChecksumTestData`、`loaded2`→`loadedProject`。完整 I#/E# 映射：[remaining-audit-test-case-prefix.tsv](naming/remaining-audit-test-case-prefix.tsv)。
+
+`test_startup_window_win32.cpp` 上下文包相对磁盘过期（17 个 TEST_F vs 抽取 8 个），该文件无提案；不阻断闭合，下次审此文件先重抽。
+
+### Codex 集中验收与裁定（2026-09-09）
+
+接受本轮550文件命名上下文审阅交付；这是执行者审阅加Codex定向复核，不是Codex独立重读550份全文，也不表示不存在任何可改进命名。冻结路径集合与HEAD相同，待判断0；1758条缺口逐文件完整保存，原622条截断已修复。审阅JSON提供逐文件具体理由，结合原有台账和上下文材料验收，不以行数或工具调用数量代替内容。
+
+test_startup_window_win32.cpp的提取不足不再推到下一轮：Codex本次读取当前完整17个TEST_F实现，核对helper与局部名称，无新增提案，已更新台账证据。当前源码hash记录在build/verification/maintenance-remaining-naming-audit/codex-final-review.json。
+
+repository.tsv中remaining-audit各组已集中裁定：40行中39批准、1保留；三条编号簇对应另表37个实际函数映射，不能把簇代表行当完整替换表。四项原批准保持。特别裁定：函数局部ActionEffect改ActionKind，不采用冗余ProjectDetailAction；Action::effect及lambda参数仍改kind，不能改editor_widgets::ActionEffect或semantics.effect。dummy保留，它确为不解引用的假指针。CsumTestData改ChecksumTestData，但固定字符串duct::test::CsumTestData保持，宏独立使用该字符串计算hash，不存在必须与C++名对齐的约束。编号函数可删除I#/E#，TEST/TEST_F及SCOPED_TRACE字符串保持冻结。
+
+下一步是一次整理执行映射并实施候选，不再开新审计。执行前将draftCurrent同义的locationDraftCurrent/pathDraftCurrent列出各自词法作用域，采用draftMatchesFields且验证没有同作用域重名；不得合并变量、提取helper或改变求值顺序。所有局部effect/right/config等必须按文件和词法作用域替换；37个编号函数逐条采用附表。复核真实调用方后一次确定具名验证目标，不逐条构建，不恢复全部缺失测试exe。
+
+### remaining-audit 命名执行（2026-09-09，待 Codex 验收）
+
+HEAD 开工：`916eaa7e`。保护已有文档脏树。39 行批准已按最终 `new` 执行；`dummy` 保留。编号簇按附表 37 个函数映射，未改 TEST/TEST_F/SCOPED_TRACE。`CsumTestData` 改标识符，字面量 `"duct::test::CsumTestData"` 保持。局部 `ActionEffect`→`ActionKind`，未改 `editor_widgets::ActionEffect` / `semantics.effect`。
+
+`draftCurrent`→`draftMatchesFields` 已改。同函数 else 块内 `locationDraftCurrent` / `pathDraftCurrent` 与其同作用域，未改名（禁止合并变量）。证据：`build/verification/maintenance-remaining-audit-rename/`。未提交、未推送。
+
+### 最后一批命名执行验收（Codex，2026-09-09）
+
+本批39条批准记录已验收待提交（不是9条）。37个源码文件，独立比较HEAD与当前文件的token序列：341处变化均属于按文件执行映射，字符串、标点与空白无额外差异；未导入执行者apply/replay脚本。局部ActionKind/kind的实际diff另行核对，widgets类型与semantics.effect保持。源码hash与结果存build/verification/maintenance-remaining-audit-rename/codex-review.json。
+
+CTest日志核对19个成功摘要，共507通过，不重复运行C++构建/测试。交付中“atlas Python无对应pytest”不准确：tools/tests/test_ui_icon_atlas.py覆盖生成及--check，本次补跑28 passed（1.22秒）。git diff --check通过。未执行全量、GPU、WSL或人工UI。
+
+接受locationDraftCurrent/pathDraftCurrent保留：与draftMatchesFields同作用域，原执行指令的同名方案不可直接应用。这两个带用途限定的名称可读，不合并变量、不改求值时机，也不为消除这两个名字再开编译批次。该裁定取代先前要求三者统一同名的建议，不列未完成。dummy仍保留。
+
+冻结550文件的上下文补审与本批候选执行均已收口；不是全仓永无命名问题的保证。不再安排下一轮命名审计。当前停在已验收待提交，未commit/push；历史日志与讨论台账保留。
+
+### 命名收尾提交（2026-09-09）
+
+用户授权收尾提交。最后39条批准记录的37文件源码变更已提交`52abd8bb`（refactor(naming): clarify remaining UI and test identifiers）。提交前逐文件SHA-256与Codex验收快照一致，复用507个CTest与补跑28个atlas Python测试证据，没有重复构建。550文件命名补审台账与裁定随独立文档提交保存，前述“待提交”为历史状态。原始日志保留在忽略的build/verification目录，不加入Git，不删除。未推送。命名专项收口，其他维护议题与构建产物按需恢复账仍按原边界处理。
