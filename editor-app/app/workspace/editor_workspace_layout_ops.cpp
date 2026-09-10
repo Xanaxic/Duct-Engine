@@ -186,11 +186,9 @@ struct CanonicalWorkspaceSplitRatios {
         visitState = WorkspaceNodeVisitState::Complete;
     }
 
-    auto rootIndexResult = ResolveWorkspaceNodeIndex(root, nodes.size());
-    if (rootIndexResult.IsErr()) {
-        return Result<WorkspaceNodeNormalization>::Err(std::move(rootIndexResult).TakeError());
-    }
-    return Result<WorkspaceNodeNormalization>::Ok(normalizationByNode[rootIndexResult.Unwrap()]);
+    return ResolveWorkspaceNodeIndex(root, nodes.size()).Map([&](auto rootIndex) {
+        return normalizationByNode[rootIndex];
+    });
 }
 
 [[nodiscard]] auto RemapWorkspaceNode(

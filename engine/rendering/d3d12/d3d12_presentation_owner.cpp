@@ -588,15 +588,12 @@ auto D3D12PresentationOwner::ReleaseTarget(PresentationTargetHandle target)
 
 auto D3D12PresentationOwner::PollRetirements(GpuProgressValue completedGpuProgress)
     -> Result<PresentationRetirementServiceResult> {
-    auto service = retirementTracker_.Service(
-        ::duct::rhi::detail::PresentationRetirementMode::PollOnly,
-        ::duct::rhi::detail::PresentationRetirementEvidence{
-            .completedGpuProgress = completedGpuProgress,
-        });
-    if (service.IsErr()) {
-        return Result<PresentationRetirementServiceResult>::Err(std::move(service).TakeError());
-    }
-    return FinalizeRetirementService(std::move(service).Unwrap());
+    return retirementTracker_
+        .Service(::duct::rhi::detail::PresentationRetirementMode::PollOnly,
+                 ::duct::rhi::detail::PresentationRetirementEvidence{
+                     .completedGpuProgress = completedGpuProgress,
+                 })
+        .AndThen([&](auto service) { return FinalizeRetirementService(std::move(service)); });
 }
 
 auto D3D12PresentationOwner::ObserveSharedPresentQueueDrainReadiness() -> Result<bool> {
@@ -637,16 +634,13 @@ auto D3D12PresentationOwner::CompleteSharedPresentQueueDrain(GpuProgressValue co
             ErrorCode::BackendFailure, "DwmFlush presentation retirement drain failed",
             ErrorSubsystem::Rendering, NativeErrorCode{NativeErrorDomain::HResult, flushResult}));
     }
-    auto drained = retirementTracker_.Service(
-        ::duct::rhi::detail::PresentationRetirementMode::AllowPresentQueueDrain,
-        ::duct::rhi::detail::PresentationRetirementEvidence{
-            .completedGpuProgress = completedGpuProgress,
-            .sharedPresentQueueDrainCompleted = true,
-        });
-    if (drained.IsErr()) {
-        return Result<PresentationRetirementServiceResult>::Err(std::move(drained).TakeError());
-    }
-    return FinalizeRetirementService(std::move(drained).Unwrap());
+    return retirementTracker_
+        .Service(::duct::rhi::detail::PresentationRetirementMode::AllowPresentQueueDrain,
+                 ::duct::rhi::detail::PresentationRetirementEvidence{
+                     .completedGpuProgress = completedGpuProgress,
+                     .sharedPresentQueueDrainCompleted = true,
+                 })
+        .AndThen([&](auto drained) { return FinalizeRetirementService(std::move(drained)); });
 }
 
 auto D3D12PresentationOwner::FinalizeRetirementService(

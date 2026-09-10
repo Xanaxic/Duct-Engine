@@ -55,11 +55,8 @@ struct Transform {
     }
 
     [[nodiscard]] inline Result<Transform> TryInverse() const {
-        auto inverseMatrix = ToMat4().TryInverse();
-        if (inverseMatrix.IsErr()) {
-            return Result<Transform>::Err(std::move(inverseMatrix).TakeError());
-        }
-        return TryFromMat4(inverseMatrix.Unwrap());
+        return ToMat4().TryInverse().AndThen(
+            [&](auto inverseMatrix) { return TryFromMat4(inverseMatrix); });
     }
 
     [[nodiscard]] inline Transform Inverse() const { return TryInverse().Unwrap(); }

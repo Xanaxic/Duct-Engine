@@ -207,11 +207,8 @@ void DestroyMeshBuffers(duct::gpu_runtime::GpuRuntime& gpuRuntime,
         if (batch != nullptr) {
             return gpuRuntime.QueueUpload(*batch, request);
         }
-        auto upload = gpuRuntime.UploadBuffer(request);
-        if (upload.IsErr()) {
-            return duct::Result<void>::Err(std::move(upload).TakeError());
-        }
-        return gpuRuntime.ConsumeUpload(upload.Unwrap());
+        return gpuRuntime.UploadBuffer(request).AndThen(
+            [&](auto token) { return gpuRuntime.ConsumeUpload(token); });
     };
     auto uploadVbResult = queueOrUpload(duct::gpu_runtime::GpuBufferUploadRequest{
         .dst = vb,

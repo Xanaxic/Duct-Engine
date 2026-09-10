@@ -158,14 +158,12 @@ constexpr std::array<std::string_view, 3> kTabIds{
                                       const Rect& rect, std::string_view text,
                                       dgui::Color color, float leftInset, float size)
     -> Result<void> {
-    auto measured = Measure(context, font, text, size);
-    if (measured.IsErr()) {
-        return Result<void>::Err(std::move(measured).TakeError());
-    }
-    return Text(context, font,
-                {.x = rect.x + Scaled(context, leftInset),
-                 .y = rect.y + (rect.height - measured.Unwrap().y) * 0.5F},
-                text, color, size);
+    return Measure(context, font, text, size).AndThen([&](auto measured) {
+        return Text(context, font,
+                    {.x = rect.x + Scaled(context, leftInset),
+                     .y = rect.y + (rect.height - measured.y) * 0.5F},
+                    text, color, size);
+    });
 }
 
 [[nodiscard]] auto Hit(DrawContext& context, std::string_view id, const Rect& rect,

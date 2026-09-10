@@ -105,11 +105,7 @@ inline auto AppendStringField(std::vector<std::byte>& bytes, std::uint8_t tag,
 }
 
 [[nodiscard]] inline auto ParseArtifactId(std::string_view text) -> Result<ArtifactId> {
-    auto result = ParseGuid(text);
-    if (result.IsErr()) {
-        return Result<ArtifactId>::Err(std::move(result).TakeError());
-    }
-    return Result<ArtifactId>::Ok(ArtifactId{std::move(result).Unwrap()});
+    return ParseGuid(text).Map([&](auto guid) { return ArtifactId{std::move(guid)}; });
 }
 
 } // namespace duct::core

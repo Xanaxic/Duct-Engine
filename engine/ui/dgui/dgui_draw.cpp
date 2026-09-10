@@ -109,13 +109,11 @@ struct ResolvedFontBinding {
                                                 std::string(owner) + ": font size must be positive",
                                                 duct::ErrorSubsystem::Editor);
     }
-    auto nativeFont = detail::ResolveNativeFont(binding.handle, owner);
-    if (nativeFont.IsErr()) {
-        return Result<ResolvedFontBinding>::Err(std::move(nativeFont).TakeError());
-    }
-    return Result<ResolvedFontBinding>::Ok(ResolvedFontBinding{
-        .binding = binding,
-        .nativeFont = nativeFont.Unwrap(),
+    return detail::ResolveNativeFont(binding.handle, owner).Map([&](auto nativeFont) {
+        return ResolvedFontBinding{
+            .binding = binding,
+            .nativeFont = nativeFont,
+        };
     });
 }
 

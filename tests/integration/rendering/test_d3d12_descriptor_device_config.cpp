@@ -51,23 +51,22 @@ struct D3D12DeviceTestSetup {
     }
     duct::platform::Platform platform = std::move(platformResult).Unwrap();
 
-    auto windowResult = platform.CreateWindow(duct::platform::WindowDesc{
-        .title = "D3D12 Descriptor Config Test",
-        .width = 64,
-        .height = 64,
-        .resizable = false,
-        .highDpi = false,
-        .surfaceIntent = duct::platform::WindowSurfaceIntent::NativeHandleOnly,
-    });
-    if (windowResult.IsErr()) {
-        return Result<D3D12DeviceTestSetup>::Err(std::move(windowResult).TakeError());
-    }
-
-    return Result<D3D12DeviceTestSetup>::Ok(D3D12DeviceTestSetup{
-        .platform = std::move(platform),
-        .window = std::move(windowResult).Unwrap(),
-        .adapter = adapterResult.Unwrap(),
-    });
+    return platform
+        .CreateWindow(duct::platform::WindowDesc{
+            .title = "D3D12 Descriptor Config Test",
+            .width = 64,
+            .height = 64,
+            .resizable = false,
+            .highDpi = false,
+            .surfaceIntent = duct::platform::WindowSurfaceIntent::NativeHandleOnly,
+        })
+        .Map([&](auto window) {
+            return D3D12DeviceTestSetup{
+                .platform = std::move(platform),
+                .window = std::move(window),
+                .adapter = adapterResult.Unwrap(),
+            };
+        });
 }
 
 [[nodiscard]] auto MakeD3D12Config(DescriptorHeapBudget descriptorHeapBudget) -> Config {

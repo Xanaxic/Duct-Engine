@@ -232,24 +232,12 @@ auto SdlWindowRegistry::ResolveSlot(WindowId id) const
 
 auto SdlWindowRegistry::Resolve(WindowId id)
     -> Result<std::reference_wrapper<SdlWindowRegistryRecord>> {
-    auto slotResult = ResolveSlot(id);
-    if (slotResult.IsErr()) {
-        return Result<std::reference_wrapper<SdlWindowRegistryRecord>>::Err(
-            std::move(slotResult).TakeError());
-    }
-    return Result<std::reference_wrapper<SdlWindowRegistryRecord>>::Ok(
-        std::ref(*slotResult.Unwrap().get().record));
+    return ResolveSlot(id).Map([&](auto slot) { return std::ref(*slot.get().record); });
 }
 
 auto SdlWindowRegistry::Resolve(WindowId id) const
     -> Result<std::reference_wrapper<const SdlWindowRegistryRecord>> {
-    auto slotResult = ResolveSlot(id);
-    if (slotResult.IsErr()) {
-        return Result<std::reference_wrapper<const SdlWindowRegistryRecord>>::Err(
-            std::move(slotResult).TakeError());
-    }
-    return Result<std::reference_wrapper<const SdlWindowRegistryRecord>>::Ok(
-        std::cref(*slotResult.Unwrap().get().record));
+    return ResolveSlot(id).Map([&](auto slot) { return std::cref(*slot.get().record); });
 }
 
 auto SdlWindowRegistry::ResolveLive(WindowId id)

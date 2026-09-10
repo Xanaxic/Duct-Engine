@@ -201,27 +201,23 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
                                       const Rect& rect, std::string_view text,
                                       dgui::Color color, float leftInset, float size)
     -> Result<void> {
-    auto measured = Measure(context, font, text, size);
-    if (measured.IsErr()) {
-        return Result<void>::Err(std::move(measured).TakeError());
-    }
-    return Text(context, font,
-                {.x = rect.x + Scaled(context, leftInset),
-                 .y = rect.y + (rect.height - measured.Unwrap().y) * 0.5F},
-                text, color, size);
+    return Measure(context, font, text, size).AndThen([&](auto measured) {
+        return Text(context, font,
+                    {.x = rect.x + Scaled(context, leftInset),
+                     .y = rect.y + (rect.height - measured.y) * 0.5F},
+                    text, color, size);
+    });
 }
 
 [[nodiscard]] auto TextCentered(DrawContext& context, const ui_theme::FontBinding& font,
                                 const Rect& rect, std::string_view text, dgui::Color color,
                                 float size) -> Result<void> {
-    auto measured = Measure(context, font, text, size);
-    if (measured.IsErr()) {
-        return Result<void>::Err(std::move(measured).TakeError());
-    }
-    return Text(context, font,
-                {.x = rect.x + (rect.width - measured.Unwrap().x) * 0.5F,
-                 .y = rect.y + (rect.height - measured.Unwrap().y) * 0.5F},
-                text, color, size);
+    return Measure(context, font, text, size).AndThen([&](auto measured) {
+        return Text(context, font,
+                    {.x = rect.x + (rect.width - measured.x) * 0.5F,
+                     .y = rect.y + (rect.height - measured.y) * 0.5F},
+                    text, color, size);
+    });
 }
 
 [[nodiscard]] auto Hit(DrawContext& context, std::string_view id, const Rect& rect,
@@ -229,13 +225,11 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
     if (!interactionEnabled) {
         return Result<Interaction>::Ok({});
     }
-    auto hit = context.canvas.HitTarget({.id = {.value = id}, .rect = ToDguiRect(rect)});
-    if (hit.IsErr()) {
-        return Result<Interaction>::Err(std::move(hit).TakeError());
-    }
-    return Result<Interaction>::Ok({.hovered = hit.Unwrap().hovered,
-                                    .pressed = hit.Unwrap().active,
-                                    .clicked = hit.Unwrap().pressed});
+    return context.canvas.HitTarget({.id = {.value = id}, .rect = ToDguiRect(rect)})
+        .Map([](auto hit) {
+            return Interaction{
+                .hovered = hit.hovered, .pressed = hit.active, .clicked = hit.pressed};
+        });
 }
 
 [[nodiscard]] auto Hit(DrawContext& context, std::string_view id, const Rect& rect)
@@ -1223,12 +1217,10 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
         }
     }
 
-    auto help = BeginSection(context, SceneContextDeckSection::Help, "HELP");
-    if (help.IsErr()) {
-        return Result<void>::Err(std::move(help).TakeError());
-    }
-    return help.Unwrap() ? DrawHelp(context, {"Choose an object type", "LMB place", "Esc cancel"})
-                         : Result<void>::Ok();
+    return BeginSection(context, SceneContextDeckSection::Help, "HELP").AndThen([&](auto open) {
+        return open ? DrawHelp(context, {"Choose an object type", "LMB place", "Esc cancel"})
+                    : Result<void>::Ok();
+    });
 }
 
 [[nodiscard]] auto ValidFont(const ui_theme::FontBinding& font) noexcept -> bool {

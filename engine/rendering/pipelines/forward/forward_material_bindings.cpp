@@ -360,16 +360,14 @@ auto ForwardMaterialBindings::UploadFrameUniforms(const ForwardFrameUniforms& un
                                  duct::ErrorSubsystem::Rendering);
     }
     auto bytes = std::as_bytes(std::span{&uniforms, 1});
-    auto uploadResult = gpuRuntime_->UploadBuffer(gpu_runtime::GpuBufferUploadRequest{
-        .dst = frameUbo_,
-        .dstOffset = 0,
-        .data = bytes,
-        .debugName = "forward_frame_ubo",
-    });
-    if (uploadResult.IsErr()) {
-        return Result<void>::Err(std::move(uploadResult).TakeError());
-    }
-    return gpuRuntime_->ConsumeUpload(uploadResult.Unwrap());
+    return gpuRuntime_
+        ->UploadBuffer(gpu_runtime::GpuBufferUploadRequest{
+            .dst = frameUbo_,
+            .dstOffset = 0,
+            .data = bytes,
+            .debugName = "forward_frame_ubo",
+        })
+        .AndThen([&](auto token) { return gpuRuntime_->ConsumeUpload(token); });
 }
 
 } // namespace duct::render_pipeline_forward

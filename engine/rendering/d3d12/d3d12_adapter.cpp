@@ -211,11 +211,8 @@ auto AdapterSupportsPresentation(const AdapterInfo& adapter) -> Result<bool> {
                                  duct::ErrorSubsystem::Rendering);
     }
 
-    auto resolvedResult = FindAdapterWithInfo(adapter);
-    if (resolvedResult.IsErr()) {
-        return Result<bool>::Err(std::move(resolvedResult).TakeError());
-    }
-    return Result<bool>::Ok(resolvedResult.Unwrap().info.supportsRequiredFeatures);
+    return FindAdapterWithInfo(adapter).Map(
+        [&](auto resolved) { return resolved.info.supportsRequiredFeatures; });
 }
 
 auto ValidateSelectedAdapter(const AdapterInfo& adapter) -> Result<void> {

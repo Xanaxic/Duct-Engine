@@ -130,13 +130,9 @@ void VulkanDescriptorBinder::DestroyBindGroupLayout(BindGroupLayoutHandle handle
 
 auto VulkanDescriptorBinder::GetDescriptorLayout(BindGroupLayoutHandle handle)
     -> Result<std::reference_wrapper<VulkanDescriptorLayout>> {
-    auto entryResult = GetDescriptorLayoutEntry(handle, "GetDescriptorLayout");
-    if (entryResult.IsErr()) {
-        return Result<std::reference_wrapper<VulkanDescriptorLayout>>::Err(
-            std::move(entryResult).TakeError());
-    }
-    return Result<std::reference_wrapper<VulkanDescriptorLayout>>::Ok(
-        std::ref(entryResult.Unwrap().get().layout));
+    return GetDescriptorLayoutEntry(handle, "GetDescriptorLayout").Map([&](auto slot) {
+        return std::ref(slot.get().layout);
+    });
 }
 
 auto VulkanDescriptorBinder::AllocateBindGroup(BindGroupLayoutHandle layout)
@@ -218,11 +214,9 @@ void VulkanDescriptorBinder::FreeBindGroup(BindGroupHandle set) noexcept {
 }
 
 auto VulkanDescriptorBinder::GetDescriptorSet(BindGroupHandle handle) -> Result<VkDescriptorSet> {
-    auto entryResult = GetDescriptorSetEntry(handle, "GetDescriptorSet");
-    if (entryResult.IsErr()) {
-        return Result<VkDescriptorSet>::Err(std::move(entryResult).TakeError());
-    }
-    return Result<VkDescriptorSet>::Ok(entryResult.Unwrap().get().vkSet);
+    return GetDescriptorSetEntry(handle, "GetDescriptorSet").Map([&](auto slot) {
+        return slot.get().vkSet;
+    });
 }
 
 auto VulkanDescriptorBinder::ValidateBindGroupBinding(

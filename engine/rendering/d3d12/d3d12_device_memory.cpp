@@ -288,14 +288,12 @@ auto D3D12Device::GetPlacedBufferRequirements(const BufferDesc& desc, GpuMemoryD
         return Result<PlacedResourceRequirements>::Err(
             std::move(allocationValidation).TakeError());
     }
-    auto compatibilityMask =
-        D3D12PlacedResourceCompatibilityMask(PlacedResourceKind::Buffer, domain, nativeDesc);
-    if (compatibilityMask.IsErr()) {
-        return Result<PlacedResourceRequirements>::Err(std::move(compatibilityMask).TakeError());
-    }
-    return MakeD3D12PlacedRequirements(allocationInfo, PlacedResourceKind::Buffer, domain,
-                                       compatibilityMask.Unwrap(),
-                                       impl_->featureProfile_.limits.backingBlockAlignment);
+    return D3D12PlacedResourceCompatibilityMask(PlacedResourceKind::Buffer, domain, nativeDesc)
+        .AndThen([&](auto mask) {
+            return MakeD3D12PlacedRequirements(allocationInfo, PlacedResourceKind::Buffer, domain,
+                                               mask,
+                                               impl_->featureProfile_.limits.backingBlockAlignment);
+        });
 }
 
 auto D3D12Device::GetPlacedTextureRequirements(const TextureDesc& desc,
@@ -326,14 +324,12 @@ auto D3D12Device::GetPlacedTextureRequirements(const TextureDesc& desc,
         return Result<PlacedResourceRequirements>::Err(
             std::move(allocationValidation).TakeError());
     }
-    auto compatibilityMask =
-        D3D12PlacedResourceCompatibilityMask(PlacedResourceKind::Texture, domain, nativeDesc);
-    if (compatibilityMask.IsErr()) {
-        return Result<PlacedResourceRequirements>::Err(std::move(compatibilityMask).TakeError());
-    }
-    return MakeD3D12PlacedRequirements(allocationInfo, PlacedResourceKind::Texture, domain,
-                                       compatibilityMask.Unwrap(),
-                                       impl_->featureProfile_.limits.backingBlockAlignment);
+    return D3D12PlacedResourceCompatibilityMask(PlacedResourceKind::Texture, domain, nativeDesc)
+        .AndThen([&](auto mask) {
+            return MakeD3D12PlacedRequirements(allocationInfo, PlacedResourceKind::Texture, domain,
+                                               mask,
+                                               impl_->featureProfile_.limits.backingBlockAlignment);
+        });
 }
 
 auto D3D12Device::MergePlacedRequirements(
@@ -635,11 +631,9 @@ auto D3D12Device::GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo>
                                        "D3D12 GetBufferInfo requires an initialized device",
                                        duct::ErrorSubsystem::Rendering);
     }
-    auto record = impl_->registries_.buffers.Lookup(handle, "GetBufferInfo");
-    if (record.IsErr()) {
-        return Result<BufferInfo>::Err(std::move(record).TakeError());
-    }
-    return Result<BufferInfo>::Ok(record.Unwrap().get().info);
+    return impl_->registries_.buffers.Lookup(handle, "GetBufferInfo").Map([&](auto slot) {
+        return slot.get().info;
+    });
 }
 
 auto D3D12Device::WriteBuffer(BufferHandle handle, std::uint64_t offset,
@@ -1418,11 +1412,9 @@ auto D3D12Device::GetTextureInfo(TextureHandle handle) const -> Result<TextureIn
                                         "D3D12 GetTextureInfo requires an initialized device",
                                         duct::ErrorSubsystem::Rendering);
     }
-    auto record = impl_->registries_.textures.Lookup(handle, "GetTextureInfo");
-    if (record.IsErr()) {
-        return Result<TextureInfo>::Err(std::move(record).TakeError());
-    }
-    return Result<TextureInfo>::Ok(record.Unwrap().get().info);
+    return impl_->registries_.textures.Lookup(handle, "GetTextureInfo").Map([&](auto slot) {
+        return slot.get().info;
+    });
 }
 
 auto D3D12Device::CreateAccelerationStructure(const AccelerationStructureDesc& desc)
@@ -1449,12 +1441,8 @@ auto D3D12Device::GetAccelerationStructureInfo(AccelerationStructureHandle handl
             "D3D12 GetAccelerationStructureInfo requires an initialized device",
             duct::ErrorSubsystem::Rendering);
     }
-    auto record =
-        impl_->registries_.accelerationStructures.Lookup(handle, "GetAccelerationStructureInfo");
-    if (record.IsErr()) {
-        return Result<AccelerationStructureInfo>::Err(std::move(record).TakeError());
-    }
-    return Result<AccelerationStructureInfo>::Ok(record.Unwrap().get().info);
+    return impl_->registries_.accelerationStructures.Lookup(handle, "GetAccelerationStructureInfo")
+        .Map([&](auto slot) { return slot.get().info; });
 }
 
 } // namespace duct::rhi::d3d12

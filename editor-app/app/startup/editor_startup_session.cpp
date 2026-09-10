@@ -461,14 +461,12 @@ auto StartupSessionFactory::CreateWithFactory(
             ownerThread);
     }
 
-    auto transaction = app::StartupTransaction::Create(std::move(productPlan), std::move(observer),
-                                                       std::move(abortSignal));
-    if (transaction.IsErr()) {
-        return Result<StartupSession>::Err(std::move(transaction).TakeError());
-    }
-    return Result<StartupSession>::Ok(
-        StartupSession(std::move(transaction).Unwrap(), std::move(weakProductModel),
-                             std::move(presentationDiagnostic), ownerThread));
+    return app::StartupTransaction::Create(std::move(productPlan), std::move(observer),
+                                           std::move(abortSignal))
+        .Map([&](auto transaction) {
+            return StartupSession(std::move(transaction), std::move(weakProductModel),
+                                  std::move(presentationDiagnostic), ownerThread);
+        });
 }
 
 } // namespace detail

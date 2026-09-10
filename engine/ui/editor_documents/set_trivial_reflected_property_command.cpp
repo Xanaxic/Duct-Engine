@@ -337,16 +337,11 @@ auto SetTrivialReflectedPropertyCommand::Create(scene::SceneWorld& sceneWorld,
             std::move(oldValue).TakeError());
     }
 
-    auto capturedNewValue = CaptureInputValue(property, newValue);
-    if (capturedNewValue.IsErr()) {
-        return Result<std::unique_ptr<SetTrivialReflectedPropertyCommand>>::Err(
-            std::move(capturedNewValue).TakeError());
-    }
-
-    return Result<std::unique_ptr<SetTrivialReflectedPropertyCommand>>::Ok(
-        std::make_unique<SetTrivialReflectedPropertyCommand>(
+    return CaptureInputValue(property, newValue).Map([&](auto capturedValue) {
+        return std::make_unique<SetTrivialReflectedPropertyCommand>(
             ConstructionToken{}, editors, sceneId, componentTypeHash, std::move(property),
-            std::move(oldValue).Unwrap(), std::move(capturedNewValue).Unwrap()));
+            std::move(oldValue).Unwrap(), std::move(capturedValue));
+    });
 }
 
 auto SetTrivialReflectedPropertyCommand::Apply(editor_framework::ICommandContext& ctx)

@@ -172,12 +172,8 @@ static constexpr std::size_t kMaxDecodedTextureBytes = 256ULL * 1024ULL * 1024UL
 } // namespace
 
 auto DecodeImageFileToRgba8(const std::filesystem::path& path) -> Result<DecodedTexture> {
-    auto bytesResult = ReadFileBytes(path);
-    if (bytesResult.IsErr()) {
-        return Result<DecodedTexture>::Err(std::move(bytesResult).TakeError());
-    }
-    auto bytes = std::move(bytesResult).Unwrap();
-    return DecodeStbiMemoryToRgba8(bytes, path.string());
+    return ReadFileBytes(path).AndThen(
+        [&](auto bytes) { return DecodeStbiMemoryToRgba8(bytes, path.string()); });
 }
 
 auto DecodeImageMemoryToRgba8(std::span<const std::byte> bytes, std::string_view label)

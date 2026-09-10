@@ -95,11 +95,8 @@ struct ProjectFields {
 
 [[nodiscard]] auto ParseRelativePath(std::string_view value, std::string_view key)
     -> Result<std::filesystem::path> {
-    auto text = parse::ParseQuotedString(value);
-    if (text.IsErr()) {
-        return Result<std::filesystem::path>::Err(std::move(text).TakeError());
-    }
-    return ValidateRelativePathText(std::move(text).Unwrap(), key);
+    return parse::ParseQuotedString(value).AndThen(
+        [&](auto path) { return ValidateRelativePathText(std::move(path), key); });
 }
 
 [[nodiscard]] auto ResolveExistingDirectoryUnderRoot(const std::filesystem::path& root,
@@ -493,11 +490,9 @@ auto LoadProject(const std::filesystem::path& projectPathInput) -> Result<Projec
                                     "Failed to open project file: " + projectPath.string(),
                                     duct::ErrorSubsystem::Core);
     }
-    auto fields = ParseProjectFields(file);
-    if (fields.IsErr()) {
-        return Result<Project>::Err(std::move(fields).TakeError());
-    }
-    return FinishLoadedProject(std::move(fields).Unwrap(), std::move(projectPath));
+    return ParseProjectFields(file).AndThen([&](auto fields) {
+        return FinishLoadedProject(std::move(fields), std::move(projectPath));
+    });
 }
 
 auto ParseProjectManifest(std::span<const std::byte> bytes,
@@ -515,11 +510,9 @@ auto ParseProjectManifest(std::span<const std::byte> bytes,
     }
     const std::string text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
     std::istringstream stream(text);
-    auto fields = ParseProjectFields(stream);
-    if (fields.IsErr()) {
-        return Result<Project>::Err(std::move(fields).TakeError());
-    }
-    return FinishLoadedProject(std::move(fields).Unwrap(), std::move(projectPath));
+    return ParseProjectFields(stream).AndThen([&](auto fields) {
+        return FinishLoadedProject(std::move(fields), std::move(projectPath));
+    });
 }
 
 auto LoadProject(const char* projectPathText) -> Result<Project> {
@@ -527,20 +520,14 @@ auto LoadProject(const char* projectPathText) -> Result<Project> {
         return Result<Project>::Err(ErrorCode::InvalidPath, "Project path must not be empty",
                                     duct::ErrorSubsystem::Core);
     }
-    auto nativePath = io::PathFromUtf8(projectPathText);
-    if (nativePath.IsErr()) {
-        return Result<Project>::Err(std::move(nativePath).TakeError());
-    }
-    return LoadProject(nativePath.Unwrap());
+    return io::PathFromUtf8(projectPathText).AndThen([&](auto path) { return LoadProject(path); });
 }
 
 auto ResolveContentPath(const Project& project, std::string_view relativePath)
     -> Result<std::filesystem::path> {
-    auto parsed = ValidateRelativePathText(relativePath, "project content path");
-    if (parsed.IsErr()) {
-        return Result<std::filesystem::path>::Err(std::move(parsed).TakeError());
-    }
-    return ResolveWritablePathUnderRoot(project.contentRoot, std::move(parsed).Unwrap());
+    return ValidateRelativePathText(relativePath, "project content path").AndThen([&](auto path) {
+        return ResolveWritablePathUnderRoot(project.contentRoot, std::move(path));
+    });
 }
 
 auto ResolveDefaultScenePath(const Project& project) -> Result<std::filesystem::path> {
@@ -620,11 +607,7 @@ namespace {
 /// Quote a path value: convert path to its generic string (forward slashes)
 /// then wrap in quotes.
 [[nodiscard]] auto QuotePath(const std::filesystem::path& path) -> Result<std::string> {
-    auto text = io::PathToGenericUtf8(path);
-    if (text.IsErr()) {
-        return Result<std::string>::Err(std::move(text).TakeError());
-    }
-    return Result<std::string>::Ok(Quote(text.Unwrap()));
+    return io::PathToGenericUtf8(path).Map([&](auto text) { return Quote(text); });
 }
 
 /// Serialize a Project to .ductproj v1 text. Assumes the project has already
@@ -725,12 +708,9 @@ auto SaveProjectManifest(const Project& project, const std::filesystem::path& ma
         return valid;
     }
 
-    auto content = SerializeProjectManifest(project);
-    if (content.IsErr()) {
-        return Result<void>::Err(std::move(content).TakeError());
-    }
-
-    return io::WriteTextFileAtomic(manifestPath, content.Unwrap(), "SaveProjectManifest");
+    return SerializeProjectManifest(project).AndThen([&](auto content) {
+        return io::WriteTextFileAtomic(manifestPath, content, "SaveProjectManifest");
+    });
 }
 
 auto WriteProjectManifestAtomic(const Project& project, const std::filesystem::path& manifestPath)
@@ -746,12 +726,9 @@ auto WriteProjectManifestAtomic(const Project& project, const std::filesystem::p
         return valid;
     }
 
-    auto content = SerializeProjectManifest(project);
-    if (content.IsErr()) {
-        return Result<void>::Err(std::move(content).TakeError());
-    }
-
-    return io::WriteTextFileAtomic(manifestPath, content.Unwrap(), "WriteProjectManifestAtomic");
+    return SerializeProjectManifest(project).AndThen([&](auto content) {
+        return io::WriteTextFileAtomic(manifestPath, content, "WriteProjectManifestAtomic");
+    });
 }
 
 auto BuildProjectManifestBytes(const Project& project) -> Result<std::vector<std::byte>> {

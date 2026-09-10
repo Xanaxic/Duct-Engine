@@ -120,16 +120,14 @@ struct ModuleFingerprint final {
             ErrorCode::InvalidData, "runtime module has no valid VS_FIXEDFILEINFO version record",
             ErrorSubsystem::Platform);
     }
-    auto pathResult = WideToUtf8(std::wstring_view{pathBuffer.data(), pathLength});
-    if (pathResult.IsErr()) {
-        return Result<ModuleFingerprint>::Err(std::move(pathResult).TakeError());
-    }
-    return Result<ModuleFingerprint>::Ok(ModuleFingerprint{
-        .path = std::move(pathResult).Unwrap(),
-        .version = std::to_string(HIWORD(fixedInfo->dwFileVersionMS)) + "." +
-                   std::to_string(LOWORD(fixedInfo->dwFileVersionMS)) + "." +
-                   std::to_string(HIWORD(fixedInfo->dwFileVersionLS)) + "." +
-                   std::to_string(LOWORD(fixedInfo->dwFileVersionLS)),
+    return WideToUtf8(std::wstring_view{pathBuffer.data(), pathLength}).Map([&](auto utf8Path) {
+        return ModuleFingerprint{
+            .path = std::move(utf8Path),
+            .version = std::to_string(HIWORD(fixedInfo->dwFileVersionMS)) + "." +
+                       std::to_string(LOWORD(fixedInfo->dwFileVersionMS)) + "." +
+                       std::to_string(HIWORD(fixedInfo->dwFileVersionLS)) + "." +
+                       std::to_string(LOWORD(fixedInfo->dwFileVersionLS)),
+        };
     });
 }
 

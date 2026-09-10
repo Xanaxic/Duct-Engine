@@ -104,12 +104,10 @@ struct DwmCloakOperation final {
         return Result<DwmCloakOperation>::Err(
             MakeHresultProbeError("DwmFlush(cloak)", flushResult));
     }
-    auto snapshot = QueryDwmCloak(window);
-    if (snapshot.IsErr()) {
-        return Result<DwmCloakOperation>::Err(std::move(snapshot).TakeError());
-    }
-    return Result<DwmCloakOperation>::Ok(DwmCloakOperation{
-        .setResult = setResult, .flushResult = flushResult, .snapshot = snapshot.Unwrap()});
+    return QueryDwmCloak(window).Map([&](auto cloaked) {
+        return DwmCloakOperation{
+            .setResult = setResult, .flushResult = flushResult, .snapshot = cloaked};
+    });
 }
 
 [[nodiscard]] auto RecordFailure(ProbeEvidence& evidence, const Error& error) -> int {

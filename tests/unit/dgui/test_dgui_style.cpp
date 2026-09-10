@@ -138,7 +138,7 @@ class ImGuiContextGuard {
                                duct::ui_theme::MetricRole role) -> float {
     auto metric = duct::ui_theme::TryMetric(store, role);
     EXPECT_TRUE(metric.IsOk()) << metric.GetError().Message();
-    return metric.IsOk() ? metric.Unwrap() : 0.0F;
+    return std::move(metric).UnwrapOr(0.0F);
 }
 
 } // namespace

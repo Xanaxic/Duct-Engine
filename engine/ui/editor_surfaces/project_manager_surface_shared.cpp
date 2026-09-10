@@ -69,17 +69,15 @@ namespace duct::editor::detail {
                                         "ProjectManager draw context requires a DGUI frame",
                                         duct::ErrorSubsystem::Editor);
     }
-    auto canvas = dgui::Canvas::Create(*parent.frame);
-    if (canvas.IsErr()) {
-        return Result<DrawContext>::Err(std::move(canvas).TakeError());
-    }
-    return Result<DrawContext>::Ok(DrawContext{
-        .dgui = parent.dgui,
-        .frame = parent.frame,
-        .canvas = std::move(canvas).Unwrap(),
-        .colors = parent.colors,
-        .fonts = parent.fonts,
-        .uiScale = parent.uiScale,
+    return dgui::Canvas::Create(*parent.frame).Map([&](auto canvas) {
+        return DrawContext{
+            .dgui = parent.dgui,
+            .frame = parent.frame,
+            .canvas = std::move(canvas),
+            .colors = parent.colors,
+            .fonts = parent.fonts,
+            .uiScale = parent.uiScale,
+        };
     });
 }
 
@@ -96,7 +94,7 @@ namespace duct::editor::detail {
 [[nodiscard]] auto TextSize(const ui_theme::FontBinding& font, std::string_view text) noexcept
     -> dgui::Vec2 {
     auto measured = dgui::MeasureText(font, text);
-    return measured.IsOk() ? measured.Unwrap() : dgui::Vec2{};
+    return std::move(measured).UnwrapOr(dgui::Vec2{});
 }
 
 auto Text(dgui::Canvas& canvas, const ui_theme::FontBinding& font, const dgui::Vec2& pos,

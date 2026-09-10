@@ -1071,11 +1071,7 @@ auto MigrateDmshV1ForCook(std::span<const std::byte> data)
             ErrorCode::InvalidData, "Cook migration accepts only legacy DMSH v1 StaticPBR input",
             duct::ErrorSubsystem::Resource);
     }
-    auto legacy = LoadDmshV1Bytes(data);
-    if (legacy.IsErr()) {
-        return Result<std::vector<std::byte>>::Err(std::move(legacy).TakeError());
-    }
-    return WriteMeshToBytes(legacy.Unwrap());
+    return LoadDmshV1Bytes(data).AndThen([&](auto legacy) { return WriteMeshToBytes(legacy); });
 }
 
 } // namespace duct::resource

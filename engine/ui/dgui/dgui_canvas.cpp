@@ -390,12 +390,10 @@ auto Canvas::ValidateActiveCanvas(std::string_view operation) const -> Result<vo
 auto Canvas::MeasureText(const ui_theme::FontBinding& font, std::string_view text) const
     -> Result<Vec2> {
     DUCT_TRY(ValidateActiveCanvas("DGUI canvas text measurement"));
-    auto nativeFont = ResolveFont(font, "DGUI canvas text measurement");
-    if (nativeFont.IsErr()) {
-        return Result<Vec2>::Err(std::move(nativeFont).TakeError());
-    }
-    return Result<Vec2>::Ok(ToDguiVec2(nativeFont.Unwrap()->CalcTextSizeA(
-        font.sizePx, FLT_MAX, 0.0F, text.data(), text.data() + text.size())));
+    return ResolveFont(font, "DGUI canvas text measurement").Map([&](auto nativeFont) {
+        return ToDguiVec2(nativeFont->CalcTextSizeA(font.sizePx, FLT_MAX, 0.0F, text.data(),
+                                                    text.data() + text.size()));
+    });
 }
 
 auto Canvas::MeasureText(const ui_theme::FontBinding& font, float expectedDrawSizePx,
@@ -871,12 +869,10 @@ auto MeasureText(const ui_theme::FontBinding& font, std::string_view text) -> Re
                                      "DGUI text measurement requires an active window",
                                      duct::ErrorSubsystem::Editor);
     }
-    auto resolved = ResolveFont(font, "DGUI text measurement");
-    if (resolved.IsErr()) {
-        return Result<Vec2>::Err(std::move(resolved).TakeError());
-    }
-    return Result<Vec2>::Ok(ToDguiVec2(resolved.Unwrap()->CalcTextSizeA(
-        font.sizePx, FLT_MAX, 0.0F, text.data(), text.data() + text.size())));
+    return ResolveFont(font, "DGUI text measurement").Map([&](auto resolved) {
+        return ToDguiVec2(resolved->CalcTextSizeA(font.sizePx, FLT_MAX, 0.0F, text.data(),
+                                                  text.data() + text.size()));
+    });
 }
 
 } // namespace duct::dgui

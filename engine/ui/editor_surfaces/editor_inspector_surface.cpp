@@ -103,17 +103,16 @@ constexpr float kScrollbarGutterWidth = 11.0F;
     if (!context.desc.interactionEnabled || !enabled) {
         return Result<PropertyInteraction>::Ok({});
     }
-    auto hit = editor_widgets::Row(context.dguiContext, context.canvas,
-                                       {.id = {.value = id},
-                                        .rect = ToDguiRect(row),
-                                        .primaryActionRect = ToDguiRect(action),
-                                        .kind = editor_widgets::RowKind::Property,
-                                        .scale = context.scale});
-    if (hit.IsErr()) {
-        return Result<PropertyInteraction>::Err(std::move(hit).TakeError());
-    }
-    return Result<PropertyInteraction>::Ok({.active = hit.Unwrap().interaction.active,
-                                            .pressed = hit.Unwrap().interaction.pressed});
+    return editor_widgets::Row(context.dguiContext, context.canvas,
+                               {.id = {.value = id},
+                                .rect = ToDguiRect(row),
+                                .primaryActionRect = ToDguiRect(action),
+                                .kind = editor_widgets::RowKind::Property,
+                                .scale = context.scale})
+        .Map([](auto hit) {
+            return PropertyInteraction{.active = hit.interaction.active,
+                                       .pressed = hit.interaction.pressed};
+        });
 }
 
 void AppendDiscretePropertyEdit(DrawContext& context, UiKey key,
@@ -229,27 +228,23 @@ void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& h
                                       const Rect& rect, std::string_view value,
                                       dgui::Color color, float logicalLeftInset,
                                       float logicalSize) -> Result<void> {
-    auto measured = Measure(context, font, value, logicalSize);
-    if (measured.IsErr()) {
-        return Result<void>::Err(std::move(measured).TakeError());
-    }
-    return Text(context, font,
-                {.x = rect.x + Scaled(context, logicalLeftInset),
-                 .y = rect.y + (rect.height - measured.Unwrap().y) * 0.5F},
-                value, color, logicalSize);
+    return Measure(context, font, value, logicalSize).AndThen([&](auto measured) {
+        return Text(context, font,
+                    {.x = rect.x + Scaled(context, logicalLeftInset),
+                     .y = rect.y + (rect.height - measured.y) * 0.5F},
+                    value, color, logicalSize);
+    });
 }
 
 [[nodiscard]] auto TextCentered(DrawContext& context, const ui_theme::FontBinding& font,
                                 const Rect& rect, std::string_view value, dgui::Color color,
                                 float logicalSize) -> Result<void> {
-    auto measured = Measure(context, font, value, logicalSize);
-    if (measured.IsErr()) {
-        return Result<void>::Err(std::move(measured).TakeError());
-    }
-    return Text(context, font,
-                {.x = rect.x + (rect.width - measured.Unwrap().x) * 0.5F,
-                 .y = rect.y + (rect.height - measured.Unwrap().y) * 0.5F},
-                value, color, logicalSize);
+    return Measure(context, font, value, logicalSize).AndThen([&](auto measured) {
+        return Text(context, font,
+                    {.x = rect.x + (rect.width - measured.x) * 0.5F,
+                     .y = rect.y + (rect.height - measured.y) * 0.5F},
+                    value, color, logicalSize);
+    });
 }
 
 [[nodiscard]] auto ToInsetSurfaceDesc(const DrawContext& context, const Rect& rect,

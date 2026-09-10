@@ -181,13 +181,11 @@ struct TextStyle final {
             MakeHResultError("IDWriteFactory3::CreateFontCollectionFromFontSet", result));
     }
 
-    auto familyName = LocalizedFamilyName(*collection.Get());
-    if (familyName.IsErr()) {
-        return Result<PrivateFont>::Err(std::move(familyName).TakeError());
-    }
-    return Result<PrivateFont>::Ok(PrivateFont{
-        .collection = std::move(collection),
-        .familyName = std::move(familyName).Unwrap(),
+    return LocalizedFamilyName(*collection.Get()).Map([&](auto familyName) {
+        return PrivateFont{
+            .collection = std::move(collection),
+            .familyName = std::move(familyName),
+        };
     });
 }
 

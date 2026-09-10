@@ -43,12 +43,10 @@ auto DeleteEntityCommand::Create(scene::SceneWorld& world, core::SceneEntityId r
     if (root.IsErr()) {
         return Result<std::unique_ptr<DeleteEntityCommand>>::Err(std::move(root).TakeError());
     }
-    auto snapshot = world.CaptureSubtree(root.Unwrap());
-    if (snapshot.IsErr()) {
-        return Result<std::unique_ptr<DeleteEntityCommand>>::Err(std::move(snapshot).TakeError());
-    }
-    return Result<std::unique_ptr<DeleteEntityCommand>>::Ok(std::unique_ptr<DeleteEntityCommand>(
-        new DeleteEntityCommand(rootId, std::move(snapshot).Unwrap())));
+    return world.CaptureSubtree(root.Unwrap()).Map([&](auto subtree) {
+        return std::unique_ptr<DeleteEntityCommand>(
+            new DeleteEntityCommand(rootId, std::move(subtree)));
+    });
 }
 
 auto DeleteEntityCommand::Apply(editor_framework::ICommandContext& ctx) -> Result<void> {
@@ -68,11 +66,9 @@ auto DeleteEntityCommand::Apply(editor_framework::ICommandContext& ctx) -> Resul
 }
 
 auto DeleteEntityCommand::Revert(editor_framework::ICommandContext& ctx) -> Result<void> {
-    auto worldResult = ResolveSceneWorld(ctx, "DeleteEntityCommand");
-    if (worldResult.IsErr()) {
-        return Result<void>::Err(std::move(worldResult).TakeError());
-    }
-    return worldResult.Unwrap()->RestoreSubtree(snapshot_);
+    return ResolveSceneWorld(ctx, "DeleteEntityCommand").AndThen([&](auto world) {
+        return world->RestoreSubtree(snapshot_);
+    });
 }
 
 auto DeleteEntityCommand::Label() const -> std::string_view {

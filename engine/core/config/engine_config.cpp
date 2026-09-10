@@ -300,11 +300,7 @@ auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
         return Result<EngineConfig>::Err(ErrorCode::InvalidPath, "Config path must not be empty",
                                          duct::ErrorSubsystem::Core);
     }
-    auto nativePath = io::PathFromUtf8(filePath);
-    if (nativePath.IsErr()) {
-        return Result<EngineConfig>::Err(std::move(nativePath).TakeError());
-    }
-    return LoadEngineConfig(nativePath.Unwrap());
+    return io::PathFromUtf8(filePath).AndThen([&](auto path) { return LoadEngineConfig(path); });
 }
 
 } // namespace duct::config

@@ -38,11 +38,7 @@ static_assert(kSdlSystemCursors.size() == sdl3::kCursorShapeCount);
 }
 
 [[nodiscard]] auto ToSdlSystemCursor(CursorShape shape) -> Result<SDL_SystemCursor> {
-    auto indexResult = CursorShapeIndex(shape);
-    if (indexResult.IsErr()) {
-        return Result<SDL_SystemCursor>::Err(std::move(indexResult).TakeError());
-    }
-    return Result<SDL_SystemCursor>::Ok(kSdlSystemCursors[indexResult.Unwrap()]);
+    return CursorShapeIndex(shape).Map([&](auto index) { return kSdlSystemCursors[index]; });
 }
 
 } // namespace

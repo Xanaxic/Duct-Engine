@@ -114,11 +114,9 @@ auto ResolveEditorDefaultScenePath(const app::EngineContext& engine, std::string
 
 auto ResolveDefaultSceneSavePath(const app::EngineContext& engine)
     -> Result<std::filesystem::path> {
-    auto resolved = ResolveEditorDefaultScenePath(engine, "save");
-    if (resolved.IsErr()) {
-        return Result<std::filesystem::path>::Err(std::move(resolved).TakeError());
-    }
-    return Result<std::filesystem::path>::Ok(std::move(resolved).Unwrap().physicalPath);
+    return ResolveEditorDefaultScenePath(engine, "save").Map([&](auto path) {
+        return std::move(path).physicalPath;
+    });
 }
 
 auto ResolveDefaultSceneLoadPath(const app::EngineContext& engine)
@@ -129,31 +127,18 @@ auto ResolveDefaultSceneLoadPath(const app::EngineContext& engine)
 }
 
 auto ResolveSettingsPath() -> Result<std::filesystem::path> {
-    auto base = ResolveUserConfigBase();
-    if (base.IsErr()) {
-        return Result<std::filesystem::path>::Err(std::move(base).TakeError());
-    }
-    // <UserConfig>/Duct/Editor/editor_settings.toml  (matches editor_settings.h §2.4).
-    return Result<std::filesystem::path>::Ok(std::move(base).Unwrap() / "Duct" / "Editor" /
-                                             "editor_settings.toml");
+    return ResolveUserConfigBase().Map(
+        [](auto base) { return std::move(base) / "Duct" / "Editor" / "editor_settings.toml"; });
 }
 
 auto ResolveGlobalWorkspacePath() -> Result<std::filesystem::path> {
-    auto base = ResolveUserConfigBase();
-    if (base.IsErr()) {
-        return Result<std::filesystem::path>::Err(std::move(base).TakeError());
-    }
-    return Result<std::filesystem::path>::Ok(std::move(base).Unwrap() / "Duct" / "Editor" /
-                                             "editor_workspace.json");
+    return ResolveUserConfigBase().Map(
+        [&](auto path) { return std::move(path) / "Duct" / "Editor" / "editor_workspace.json"; });
 }
 
 auto ResolveRecentProjectsPath() -> Result<std::filesystem::path> {
-    auto base = ResolveUserConfigBase();
-    if (base.IsErr()) {
-        return Result<std::filesystem::path>::Err(std::move(base).TakeError());
-    }
-    return Result<std::filesystem::path>::Ok(std::move(base).Unwrap() / "Duct" / "Editor" /
-                                             "recent_projects.toml");
+    return ResolveUserConfigBase().Map(
+        [&](auto path) { return std::move(path) / "Duct" / "Editor" / "recent_projects.toml"; });
 }
 
 auto ResolveUserProjectConfigDir(core::ProjectId projectId) -> Result<std::filesystem::path> {
@@ -162,22 +147,15 @@ auto ResolveUserProjectConfigDir(core::ProjectId projectId) -> Result<std::files
             ErrorCode::InvalidData, "Cannot resolve project editor config dir for null ProjectId",
             duct::ErrorSubsystem::Editor);
     }
-    auto base = ResolveUserConfigBase();
-    if (base.IsErr()) {
-        return Result<std::filesystem::path>::Err(std::move(base).TakeError());
-    }
-    return Result<std::filesystem::path>::Ok(std::move(base).Unwrap() / "Duct" / "Editor" /
-                                             "projects" / core::FormatGuid(projectId));
+    return ResolveUserConfigBase().Map([&](auto path) {
+        return std::move(path) / "Duct" / "Editor" / "projects" / core::FormatGuid(projectId);
+    });
 }
 
 auto ResolveUserProjectWorkspacePath(core::ProjectId projectId)
     -> Result<std::filesystem::path> {
-    auto projectDir = ResolveUserProjectConfigDir(projectId);
-    if (projectDir.IsErr()) {
-        return Result<std::filesystem::path>::Err(std::move(projectDir).TakeError());
-    }
-    return Result<std::filesystem::path>::Ok(std::move(projectDir).Unwrap() /
-                                             "editor_workspace.json");
+    return ResolveUserProjectConfigDir(projectId).Map(
+        [&](auto projectDir) { return std::move(projectDir) / "editor_workspace.json"; });
 }
 
 } // namespace duct::editor

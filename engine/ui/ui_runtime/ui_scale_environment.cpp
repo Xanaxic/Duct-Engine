@@ -63,11 +63,8 @@ auto ResolveLayoutScale(const ScaleEnvironment& environment) -> Result<LayoutSca
 }
 
 auto ResolveLayoutScale(UserScale scale) -> Result<LayoutScale> {
-    auto multiplier = ResolveUserScaleMultiplier(scale);
-    if (multiplier.IsErr()) {
-        return Result<LayoutScale>::Err(std::move(multiplier).TakeError());
-    }
-    return Result<LayoutScale>::Ok(LayoutScale{multiplier.Unwrap()});
+    return ResolveUserScaleMultiplier(scale).Map(
+        [&](auto multiplier) { return LayoutScale{multiplier}; });
 }
 
 } // namespace duct::ui_runtime

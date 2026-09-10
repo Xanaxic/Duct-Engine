@@ -121,11 +121,9 @@ auto ResourceLoadQueue::GetReadyHandle(ResourceLoadTicket ticket) const
             duct::ErrorSubsystem::Resource);
     }
 
-    auto pathResult = assets_->GetPath(stored->request.assetId);
-    if (!pathResult) {
-        return Result<ResourceHandle<T>>::Err(std::move(pathResult).TakeError());
-    }
-    return resources_->FindLoaded<T>(std::move(pathResult).Unwrap());
+    return assets_->GetPath(stored->request.assetId).AndThen([&](auto path) {
+        return resources_->FindLoaded<T>(std::move(path));
+    });
 }
 
 } // namespace duct::resource

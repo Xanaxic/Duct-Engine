@@ -44,17 +44,15 @@ auto DrawPendingCloseSurface(const PendingCloseSurfaceDesc& desc)
             ErrorSubsystem::Editor);
     }
 
-    auto dialog = DrawDirtyDocumentDialog(DirtyDocumentDialogDesc{
-        .frame = desc.frame,
-        .documentName = desc.documentName,
-        .prompt = PromptText(desc),
-        .errorMessage = PendingErrorMessage(desc),
-    });
-    if (dialog.IsErr()) {
-        return Result<PendingCloseSurfaceResult>::Err(std::move(dialog).TakeError());
-    }
-    return Result<PendingCloseSurfaceResult>::Ok(PendingCloseSurfaceResult{
-        .visible = true, .action = std::move(dialog).Unwrap().action});
+    return DrawDirtyDocumentDialog(DirtyDocumentDialogDesc{
+                                       .frame = desc.frame,
+                                       .documentName = desc.documentName,
+                                       .prompt = PromptText(desc),
+                                       .errorMessage = PendingErrorMessage(desc),
+                                   })
+        .Map([&](auto action) {
+            return PendingCloseSurfaceResult{.visible = true, .action = std::move(action).action};
+        });
 }
 
 } // namespace duct::editor

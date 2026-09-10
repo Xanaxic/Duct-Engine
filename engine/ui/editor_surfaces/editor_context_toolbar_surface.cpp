@@ -106,13 +106,11 @@ constexpr std::array<Availability, 7> kAvailability{
                                       const Rect& rect, std::string_view text,
                                       dgui::Color color, float leftInset, float size,
                                       float scale) -> Result<void> {
-    auto measured = Measure(canvas, font, text, size, scale);
-    if (measured.IsErr()) {
-        return Result<void>::Err(std::move(measured).TakeError());
-    }
-    return Text(canvas, font,
-                {.x = rect.x + leftInset, .y = rect.y + (rect.height - measured.Unwrap().y) * 0.5F},
-                text, color, size, scale);
+    return Measure(canvas, font, text, size, scale).AndThen([&](auto measured) {
+        return Text(canvas, font,
+                    {.x = rect.x + leftInset, .y = rect.y + (rect.height - measured.y) * 0.5F},
+                    text, color, size, scale);
+    });
 }
 
 [[nodiscard]] auto DrawDivider(dgui::Canvas& canvas, float x, const Rect& toolbar,

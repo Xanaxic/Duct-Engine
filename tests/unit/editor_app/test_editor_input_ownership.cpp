@@ -117,7 +117,7 @@ struct ActionProbe {
             .imguiWantsTextInput = facts.textInputActive,
         });
         EXPECT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
-        return resolved.IsOk() ? std::move(resolved).Unwrap() : std::vector<ActionState>{};
+        return std::move(resolved).UnwrapOr(std::vector<ActionState>{});
     }
 
     [[nodiscard]] auto ResolveTrigger(platform::KeyCode key, const InputOwnershipFacts& facts)
@@ -129,7 +129,7 @@ struct ActionProbe {
         auto resolved =
             inputSystem.ResolveTriggerEvent({.event = event, .activeContexts = contexts});
         EXPECT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
-        return resolved.IsOk() ? resolved.Unwrap() : TriggerEventResolution{};
+        return std::move(resolved).UnwrapOr(TriggerEventResolution{});
     }
 };
 

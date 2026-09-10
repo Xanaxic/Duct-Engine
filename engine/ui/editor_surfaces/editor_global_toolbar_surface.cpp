@@ -80,14 +80,12 @@ constexpr float kCommandButtonRounding = 1.5F;
                              const Rect& rect, std::string_view text, dgui::Color color,
                              float fontSize, float uiScale, float leftInset = 10.0F)
     -> Result<void> {
-    auto textSize = MeasureText(canvas, font, text, fontSize, uiScale);
-    if (textSize.IsErr()) {
-        return Result<void>::Err(std::move(textSize).TakeError());
-    }
-    return DrawText(canvas, font,
-                    {.x = rect.x + leftInset * uiScale,
-                     .y = rect.y + (rect.height - textSize.Unwrap().y) * 0.5F},
-                    text, color, fontSize, uiScale);
+    return MeasureText(canvas, font, text, fontSize, uiScale).AndThen([&](auto textSize) {
+        return DrawText(
+            canvas, font,
+            {.x = rect.x + leftInset * uiScale, .y = rect.y + (rect.height - textSize.y) * 0.5F},
+            text, color, fontSize, uiScale);
+    });
 }
 
 [[nodiscard]] auto DrawAtlasIcon(dgui::Canvas& canvas, const dgui::Context& context,

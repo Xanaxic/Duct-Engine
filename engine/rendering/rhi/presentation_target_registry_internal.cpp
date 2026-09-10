@@ -164,13 +164,9 @@ auto PresentationTargetRegistry::RollbackCreation(PresentationTargetRegistryHand
 auto PresentationTargetRegistry::Resolve(PresentationTargetRegistryHandle handle,
                                                 const char* operation) const
     -> Result<std::reference_wrapper<const PresentationTargetRegistryRecord>> {
-    auto slotResult = ResolveSlot(handle, operation);
-    if (slotResult.IsErr()) {
-        return Result<std::reference_wrapper<const PresentationTargetRegistryRecord>>::Err(
-            std::move(slotResult).TakeError());
-    }
-    return Result<std::reference_wrapper<const PresentationTargetRegistryRecord>>::Ok(
-        std::cref(*slotResult.Unwrap().get().record));
+    return ResolveSlot(handle, operation).Map([&](auto slot) {
+        return std::cref(*slot.get().record);
+    });
 }
 
 auto PresentationTargetRegistry::ResolveLive(PresentationTargetRegistryHandle handle,

@@ -66,21 +66,17 @@ namespace {
                               dgui::Id id, dgui::Rect rect, std::string_view label,
                               editor_widgets::ActionSemantics semantics, bool enabled,
                               ui_runtime::LayoutScale scale) -> Result<bool> {
-    auto drawn =
-        editor_widgets::Button(context, canvas,
-                                   {
-                                       .id = id,
-                                       .rect = rect,
-                                       .kind = editor_widgets::ButtonKind::WorkspaceEmpty,
-                                       .semantics = semantics,
-                                       .label = label,
-                                       .disabled = !enabled,
-                                       .scale = scale,
-                                   });
-    if (drawn.IsErr()) {
-        return Result<bool>::Err(std::move(drawn).TakeError());
-    }
-    return Result<bool>::Ok(drawn.Unwrap().clicked);
+    return editor_widgets::Button(context, canvas,
+                                  {
+                                      .id = id,
+                                      .rect = rect,
+                                      .kind = editor_widgets::ButtonKind::WorkspaceEmpty,
+                                      .semantics = semantics,
+                                      .label = label,
+                                      .disabled = !enabled,
+                                      .scale = scale,
+                                  })
+        .Map([&](auto drawn) { return drawn.clicked; });
 }
 
 } // namespace

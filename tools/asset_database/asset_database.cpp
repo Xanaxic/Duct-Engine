@@ -626,11 +626,9 @@ auto SourceMetaPathFor(const std::filesystem::path& sourcePath) -> std::filesyst
 }
 
 auto LoadSourceMeta(const std::filesystem::path& sourcePath) -> Result<SourceMeta> {
-    auto bytesResult = ReadFileBytes(SourceMetaPathFor(sourcePath), "Source meta");
-    if (bytesResult.IsErr()) {
-        return Result<SourceMeta>::Err(std::move(bytesResult).TakeError());
-    }
-    return ParseSourceMetaFromJson(std::move(bytesResult).Unwrap());
+    return ReadFileBytes(SourceMetaPathFor(sourcePath), "Source meta").AndThen([&](auto bytes) {
+        return ParseSourceMetaFromJson(std::move(bytes));
+    });
 }
 
 auto ParseSourceMeta(std::span<const std::byte> bytes) -> Result<SourceMeta> {
@@ -650,11 +648,9 @@ auto SerializeSourceMeta(const SourceMeta& meta) -> Result<std::vector<std::byte
 
 auto WriteSourceMeta(const std::filesystem::path& sourcePath, const SourceMeta& meta)
     -> Result<void> {
-    auto serialized = SerializeSourceMeta(meta);
-    if (serialized.IsErr())
-        return Result<void>::Err(std::move(serialized).TakeError());
-    return io::WriteBinaryFileAtomic(SourceMetaPathFor(sourcePath), serialized.Unwrap(),
-                                     "WriteSourceMeta");
+    return SerializeSourceMeta(meta).AndThen([&](auto bytes) {
+        return io::WriteBinaryFileAtomic(SourceMetaPathFor(sourcePath), bytes, "WriteSourceMeta");
+    });
 }
 
 auto AssetDatabase::RecordSourceImport(const std::filesystem::path& sourcePath,

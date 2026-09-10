@@ -113,12 +113,9 @@ auto ComponentSnapshotRegistry::Register(std::string_view diagnosticName, Captur
                                                     "Cannot snapshot a null component instance",
                                                     duct::ErrorSubsystem::ECS);
         }
-        auto captured = captureFunction(*static_cast<const T*>(instance));
-        if (captured.IsErr()) {
-            return Result<ErasedComponentBlob>::Err(std::move(captured).TakeError());
-        }
-        return Result<ErasedComponentBlob>::Ok(
-            ErasedComponentBlob::Make<SnapshotT>(type, std::move(captured).Unwrap()));
+        return captureFunction(*static_cast<const T*>(instance)).Map([&](auto snapshot) {
+            return ErasedComponentBlob::Make<SnapshotT>(type, std::move(snapshot));
+        });
     };
     entry.restore = [restoreFunction = std::move(restoreFunction),
                      type](World& world, EntityHandle entity,

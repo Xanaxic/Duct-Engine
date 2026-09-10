@@ -37,13 +37,9 @@ auto ComponentEditorRegistry::GetInstance(World& world, EntityHandle entity,
             duct::ErrorSubsystem::ECS);
     }
 
-    auto resolved = it->second(world, entity);
-    if (resolved.IsErr()) {
-        return Result<MutableComponentInstanceView>::Err(std::move(resolved).TakeError());
-    }
-
-    return Result<MutableComponentInstanceView>::Ok(
-        MutableComponentInstanceView{.instance = resolved.Unwrap(), .typeHash = typeHash});
+    return it->second(world, entity).Map([&](auto instance) {
+        return MutableComponentInstanceView{.instance = instance, .typeHash = typeHash};
+    });
 }
 
 auto ComponentEditorRegistry::Contains(std::uint64_t typeHash) const noexcept -> bool {

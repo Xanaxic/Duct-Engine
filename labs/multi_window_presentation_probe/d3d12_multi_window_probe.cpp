@@ -135,16 +135,14 @@ struct ModuleFingerprint final {
                                               "runtime module has no valid fixed version record",
                                               ErrorSubsystem::Platform);
     }
-    auto path = WideToUtf8({pathBuffer.data(), length});
-    if (path.IsErr()) {
-        return Result<ModuleFingerprint>::Err(std::move(path).TakeError());
-    }
-    return Result<ModuleFingerprint>::Ok(ModuleFingerprint{
-        .path = std::move(path).Unwrap(),
-        .version = std::to_string(HIWORD(fixedInfo->dwFileVersionMS)) + "." +
-                   std::to_string(LOWORD(fixedInfo->dwFileVersionMS)) + "." +
-                   std::to_string(HIWORD(fixedInfo->dwFileVersionLS)) + "." +
-                   std::to_string(LOWORD(fixedInfo->dwFileVersionLS)),
+    return WideToUtf8({pathBuffer.data(), length}).Map([&](auto utf8Path) {
+        return ModuleFingerprint{
+            .path = std::move(utf8Path),
+            .version = std::to_string(HIWORD(fixedInfo->dwFileVersionMS)) + "." +
+                       std::to_string(LOWORD(fixedInfo->dwFileVersionMS)) + "." +
+                       std::to_string(HIWORD(fixedInfo->dwFileVersionLS)) + "." +
+                       std::to_string(LOWORD(fixedInfo->dwFileVersionLS)),
+        };
     });
 }
 

@@ -25,7 +25,7 @@ namespace duct::editor::detail::controls {
 [[nodiscard]] auto TextSize(const ui_theme::FontBinding& font, std::string_view text) noexcept
     -> dgui::Vec2 {
     auto measured = dgui::MeasureText(font, text);
-    return measured.IsOk() ? measured.Unwrap() : dgui::Vec2{};
+    return std::move(measured).UnwrapOr(dgui::Vec2{});
 }
 
 void DrawText(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
@@ -131,31 +131,29 @@ auto DrawProjectManagerActionButton(const ProjectManagerCanvasContext& context,
                                  "ProjectManager action requires an active DGUI context",
                                  ErrorSubsystem::Editor);
     }
-    auto drawn = editor_widgets::Button(
-        *context.dgui, context.canvas,
-        {
-            .id = {.value = desc.stableId == nullptr ? std::string_view{}
-                                                     : std::string_view{desc.stableId}},
-            .rect = {.min = desc.min, .max = desc.max},
-            .kind = editor_widgets::ButtonKind::ProjectManagerMain,
-            .semantics = desc.semantics,
-            .presentation = desc.drawIcon ? editor_widgets::ButtonPresentation::IconAndText
-                                          : editor_widgets::ButtonPresentation::Text,
-            .contentLayout = desc.contentLayout == ProjectManagerButtonContentLayout::ActionColumns
-                                 ? editor_widgets::ButtonContentLayout::ActionColumns
-                                 : editor_widgets::ButtonContentLayout::Centered,
-            .iconTone = desc.iconTone == ProjectManagerButtonIconTone::Accent
-                            ? editor_widgets::ButtonIconTone::Accent
-                            : editor_widgets::ButtonIconTone::Inherit,
-            .label = desc.label,
-            .iconRole = desc.iconRole,
-            .disabled = !desc.enabled,
-            .scale = context.uiScale,
-        });
-    if (drawn.IsErr()) {
-        return Result<bool>::Err(std::move(drawn).TakeError());
-    }
-    return Result<bool>::Ok(drawn.Unwrap().clicked);
+    return (editor_widgets::Button(
+                *context.dgui, context.canvas,
+                {
+                    .id = {.value = desc.stableId == nullptr ? std::string_view{}
+                                                             : std::string_view{desc.stableId}},
+                    .rect = {.min = desc.min, .max = desc.max},
+                    .kind = editor_widgets::ButtonKind::ProjectManagerMain,
+                    .semantics = desc.semantics,
+                    .presentation = desc.drawIcon ? editor_widgets::ButtonPresentation::IconAndText
+                                                  : editor_widgets::ButtonPresentation::Text,
+                    .contentLayout =
+                        desc.contentLayout == ProjectManagerButtonContentLayout::ActionColumns
+                            ? editor_widgets::ButtonContentLayout::ActionColumns
+                            : editor_widgets::ButtonContentLayout::Centered,
+                    .iconTone = desc.iconTone == ProjectManagerButtonIconTone::Accent
+                                    ? editor_widgets::ButtonIconTone::Accent
+                                    : editor_widgets::ButtonIconTone::Inherit,
+                    .label = desc.label,
+                    .iconRole = desc.iconRole,
+                    .disabled = !desc.enabled,
+                    .scale = context.uiScale,
+                }))
+        .Map([&](auto drawn) { return drawn.clicked; });
 }
 
 auto DrawProjectManagerTextAction(const ProjectManagerCanvasContext& context,
@@ -165,22 +163,19 @@ auto DrawProjectManagerTextAction(const ProjectManagerCanvasContext& context,
                                  "ProjectManager text action requires an active DGUI context",
                                  ErrorSubsystem::Editor);
     }
-    auto drawn = editor_widgets::Button(
-        *context.dgui, context.canvas,
-        {
-            .id = {.value = desc.stableId == nullptr ? std::string_view{}
-                                                     : std::string_view{desc.stableId}},
-            .rect = {.min = desc.min, .max = desc.max},
-            .kind = editor_widgets::ButtonKind::ProjectManagerModalFooter,
-            .semantics = desc.semantics,
-            .label = desc.label,
-            .disabled = !desc.enabled,
-            .scale = context.uiScale,
-        });
-    if (drawn.IsErr()) {
-        return Result<bool>::Err(std::move(drawn).TakeError());
-    }
-    return Result<bool>::Ok(drawn.Unwrap().clicked);
+    return (editor_widgets::Button(
+                *context.dgui, context.canvas,
+                {
+                    .id = {.value = desc.stableId == nullptr ? std::string_view{}
+                                                             : std::string_view{desc.stableId}},
+                    .rect = {.min = desc.min, .max = desc.max},
+                    .kind = editor_widgets::ButtonKind::ProjectManagerModalFooter,
+                    .semantics = desc.semantics,
+                    .label = desc.label,
+                    .disabled = !desc.enabled,
+                    .scale = context.uiScale,
+                }))
+        .Map([&](auto drawn) { return drawn.clicked; });
 }
 
 auto DrawProjectManagerFilterAction(const ProjectManagerCanvasContext& context,
@@ -190,22 +185,19 @@ auto DrawProjectManagerFilterAction(const ProjectManagerCanvasContext& context,
                                  "ProjectManager filter requires an active DGUI context",
                                  ErrorSubsystem::Editor);
     }
-    auto drawn = editor_widgets::Button(
-        *context.dgui, context.canvas,
-        {
-            .id = {.value = desc.stableId == nullptr ? std::string_view{}
-                                                     : std::string_view{desc.stableId}},
-            .rect = {.min = desc.min, .max = desc.max},
-            .kind = editor_widgets::ButtonKind::ProjectManagerMain,
-            .semantics = desc.semantics,
-            .label = desc.label,
-            .selected = desc.selected,
-            .scale = context.uiScale,
-        });
-    if (drawn.IsErr()) {
-        return Result<bool>::Err(std::move(drawn).TakeError());
-    }
-    return Result<bool>::Ok(drawn.Unwrap().clicked);
+    return (editor_widgets::Button(
+                *context.dgui, context.canvas,
+                {
+                    .id = {.value = desc.stableId == nullptr ? std::string_view{}
+                                                             : std::string_view{desc.stableId}},
+                    .rect = {.min = desc.min, .max = desc.max},
+                    .kind = editor_widgets::ButtonKind::ProjectManagerMain,
+                    .semantics = desc.semantics,
+                    .label = desc.label,
+                    .selected = desc.selected,
+                    .scale = context.uiScale,
+                }))
+        .Map([&](auto drawn) { return drawn.clicked; });
 }
 
 auto DrawProjectManagerSearchField(const ProjectManagerCanvasContext& context, const char* stableId,

@@ -128,13 +128,8 @@ auto BuildSceneRenderSetupDesc(EngineContext& context) -> Result<render::SetupDe
 
 auto ValidateSceneRenderSetup(EngineContext& context)
     -> Result<render::SetupValidationReport> {
-    auto setupDescResult = BuildSceneRenderSetupDesc(context);
-    if (setupDescResult.IsErr()) {
-        return Result<render::SetupValidationReport>::Err(
-            std::move(setupDescResult).TakeError());
-    }
-    return render::ValidateSetupDesc(setupDescResult.Unwrap(),
-                                           AvailableSceneCapabilities());
+    return BuildSceneRenderSetupDesc(context).AndThen(
+        [&](auto desc) { return render::ValidateSetupDesc(desc, AvailableSceneCapabilities()); });
 }
 
 SceneRenderPathAdapter::SceneRenderPathAdapter() noexcept = default;

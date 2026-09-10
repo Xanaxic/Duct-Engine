@@ -57,12 +57,9 @@ template <typename T>
             duct::ErrorSubsystem::Resource);
     }
 
-    auto pathResult = assets.GetPath(req.assetId);
-    if (!pathResult) {
-        return Result<ResourceHandle<T>>::Err(std::move(pathResult).TakeError());
-    }
-
-    return resources.Load<T>(std::move(pathResult).Unwrap());
+    return assets.GetPath(req.assetId).AndThen([&](auto path) {
+        return resources.Load<T>(std::move(path));
+    });
 }
 
 } // namespace duct::resource

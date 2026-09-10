@@ -16,7 +16,7 @@
 - 内存设计与实施进度继续更新本文件；尚未启动长期监控或修改 CI。Result 批次包含代表性产品调用修改；文末另记了其他会话此前提交讨论稿的事实。
 - 不再另建同内容的“规则草案”“翻新交接”“审查证据”文件。后续讨论和进度在本文更新；正式规则落到已有规则文件。
 - [现有可维护性整改计划](codebase-maintainability-plan.md)正在承载另一项命名工作。本文承载结构、错误处理和日常开发规则的翻新，不改写该会话的执行状态，也不成为其命名映射来源。
-- 接续位置：Result 纯传播原清单 **B1～B8 全部验收，8/8**，累计转换 **423 处**（含 DGUI 试点 12 处）、按规则保留 **20 处**。B1～B4 已提交；B5～B8 的 152 处转换已独立复核，连同用户追加的 SetTransformCommand 测试编译修复留在工作树，未提交/推送，见 §15.24。此完成量仅指原清单；清单外浮现点、Map/AndThen/UnwrapOr 的既有调用整理、内存基线与布局试点尚未完成，不据此宣称全仓翻新完成。
+- 接续位置：Result 纯传播原清单 **B1～B8 全部验收，8/8**，累计转换 **423 处**（含 DGUI 试点 12 处）、按规则保留 **20 处**。当前 HEAD `133f33bd`。组合迁移 **140/140 已施工并完成代码复核**；Codex 修正了批准表导致的 3 处 residency 上传失败分支丢失，复现 3 项失败后恢复清理，相关 56 项回归通过，见 §16.11。6 个 labs 修改文件通过 MSVC 语法/类型检查，未链接或运行；GPU 未实跑。11 保留与 287 `needs_evidence` 不变，全仓盘点仍未闭合。未提交、未推送。下一步只补 287 条既有定位的语义证据，不重扫全仓、不构建；内存基线与布局试点尚未开始。
 
 ## 2. 目标与成功标准
 
@@ -1479,3 +1479,356 @@ project_manager_render_path 第三处 `window.End()` 等清单外点仍另计；
 下一项候选工作是现有 Result 组合能力的适用调用整理，尚未执行。布局试点、Canvas 合同、
 日常内存监控及其他结构治理没有因本批验收而完成。未提交、未推送。
 摩擦/缺口：本波代码验收无未决项；执行范围曾扩大、交付计数有误，已按原始证据更正。
+
+## 16. Result 组合能力全仓盘点
+
+状态：**140 处已施工并完成代码复核，含 §16.11 的纠错与定向验证。11 保留与 287 `needs_evidence` 不变，全仓覆盖尚未闭合。**
+2026-09-10、HEAD `133f33bd`：施工结果见 §16.10。未提交、未推送。沿用 §5 的功能上限，不扩 Result API。
+
+### 16.1 范围与找全的标准
+
+2026-09-10、HEAD `133f33bd` 的只读文件枚举：`engine` 925、`editor-app` 184、
+`runtime-app` 1、`tools` 35、`labs` 41、`tests` 463，共 **1649** 份 C/C++ 源文件；
+另有 `cmake/duct_pch.h`，总计 **1650**。包含 958 份 `.cpp`、689 份 `.h`、3 份 `.inl`。
+执行时重新枚举 Git 跟踪文件及未忽略的新文件，记录起始提交与文件 hash；不把历史数量当常数。
+第三方、生成文件与构建产物不迁移，排除原因留在汇总；测试/labs 不与生产数量混算。
+
+`migrate_result.py` 是施工工具，当前只收 `.cpp`，要求窄形状、单行表达式及不超过 100 列等；
+这些限制不能沿用为审计过滤条件。审计应扫描头文件、内联/模板、跨行语句、lambda、宏调用及
+Windows/Linux 条件分支；不以当前平台未编译为由把另一分支漏掉。
+
+“找全”指约定文件和 Result 处理入口全部有去向，不声称正则能证明所有语义等价机会：
+每个文件登记已扫/零信号/需人工补查/明确排除；解析失败不能记为零候选。
+每个候选最终归为建议修改、保留、需裁定或非 Result 误报。未解析文件和未决候选单列；
+不能以搜索零命中、函数名相同、已编译或表格行数证明全部可以安全迁移。
+
+### 16.2 两层扫描，按函数归并
+
+1. **廉价广扫建立全集**：从 `Result` 声明/别名及返回类型、`IsErr/IsOk/Unwrap/GetError/TakeError`、
+   `DUCT_TRY/DUCT_TRY_ASSIGN/PropagateError`、已有三种组合调用取得线索；识别 Result 的
+   `if (result)`、取反、条件表达式及直接返回等写法。去除注释/字符串假命中，保留宏定义与条件分支
+   的补查记录。词法扫描只负责定位，不把同名 `buffer.Map()` 判成 Result API。
+2. **按函数/局部数据流筛选**：同一结果的检查、取值、转换和返回合并为一项，追溯真实 callee
+   返回类型与 Result 别名。类型声明按接收者、重载、模板实例等必要差异去重核实，不能只按短函数名
+   缓存结论。优先 CodeGraph，索引未覆盖处用定向读取；复杂项可利用已有编译数据库/AST，
+   不为盘点 configure 或全仓构建。无法证明的控制流交人工补查，不默默过滤掉。
+
+候选抽取独立于旧工具的 apply 条件：跨行、超过 100 列、有 else、变量后续使用都应先出现，
+再决定是否适合简化。明确有清理/日志/锁/发布/多错误聚合的分支可归为保留，理由按函数归并；
+不让模型逐条复述几千个相同错误分支。先用上一轮实际样本与反例校准扫描再全仓运行；
+若编写扫描脚本，仅跑该脚本的针对性测试，不触发引擎构建。
+
+### 16.3 三类候选与不可丢失的语义
+
+| 类别 | 重点找什么 | 准入边界 |
+|---|---|---|
+| Map | 失败原样传播，成功只取字段、构造返回值或转换数据 | 短的成功变换；返回拥有型值；不能返回指向已消费值的引用/视图，不能隐藏额外失败 |
+| AndThen | 上一步成功才调用下一项可失败操作 | 简短的顺序关系确实更易读；不为链式形式引入长 lambda/嵌套捕获，不搬移清理或改变借用有效期 |
+| UnwrapOr | 当前已经有明确允许的“失败返回默认值” | 核实默认适用于全部错误；保留错误分类/日志政策；不得把原本只对 NotFound 的兜底扩大到所有错误 |
+
+特别核对以下差异，不能当作纯格式替换：
+
+- **错误帧**：`Map/AndThen` 原样传递错误，不添加传播帧；`DUCT_TRY*` 会加一帧。
+  已有宏、`WithContext`、`PropagateError` 路径必须登记。直接替换会删帧的项默认保留，
+  若确有更清楚的写法但需要改诊断合同，集中交 Codex 裁定；不为了保帧再套一层转发 helper。
+- **求值**：`UnwrapOr(fallback)` 的实参会在成功路径也求值；原 `if`/三元表达式可能只在失败时
+  构造默认。带函数调用、副作用、昂贵分配或敏感 move 的默认不能机械替换。
+- **消费与生命周期**：组合接口消费右值 Result，命名对象需显式 move。检查后续使用、析构时间、
+  move-only owner、回调捕获与借用对象，不只比返回值。不能用 `Map` 空回调绕过既有 valued-A 保留决定。
+- **可读性**：短直白的 `DUCT_TRY_ASSIGN` 加正常处理可以保留；不以三种新方法的使用率或减行数验收。
+
+已核实的扫描正样本：`editor_project_paths.cpp` 的保存路径/配置路径变换；
+`application.cpp` 的资源目录解析后校验。需核实业务兜底的样本：两处 Project Manager `TextSize`。
+反例：带清理与 related error 的帧事务、已添加上下文的宏、引用/视图返回、仅部分错误允许默认、
+成功分支本来不计算的默认表达式。样本用于检查召回与误报，不自动成为批准迁移表。
+
+### 16.4 集中交付与后续施工
+
+交付到既有 ignored 目录 `build/verification/result-migration-inventory/composition/`，
+只需两张表和一个短摘要：`files.tsv` 记录完整文件覆盖/hash/解析缺口；`sites.tsv` 记录候选的
+文件、行/函数、原写法、建议写法、真实类型依据、错误帧/默认值/生命周期风险及判定。
+重复入口按同一代码区段去重，摘要分别列生产、测试、labs 的建议修改/保留/未决数；
+不在聊天粘贴完整源码与日志，不重新制造多套总计划。
+
+可以按互不重叠的文件范围并行审计：① core/application/platform/input/jobs/ecs/scene/camera/
+resource/serialization/replication 等非渲染、非 UI 的 engine 代码，加 runtime-app、tools；
+② engine/rendering；③ engine/ui 与 editor-app；④ tests、labs、cmake。
+实际 worker 白名单从完整文件表分配，取补集兜住未列出的 engine 子目录，不靠目录示例猜全仓范围。
+主执行者合并去重、核对文件总数与未决项；有空缺先补查，最后交 Codex **一次集中裁定**。
+
+本阶段不改生产/测试源码、不 configure/build/CTest、不提交或推送。
+待整表裁定后，符合固定规则的修改按文件并行完成，主执行者汇总 owner/测试目标并去重，
+按维护规则 §2 的验证边界安排一次具名增量构建与集中测试；不能每个函数或每种组合方法各触发一轮构建。
+有类型/诊断/资源合同争议的点单列，不阻塞已经确定的独立文件。
+
+### 16.5 高效执行方式
+
+本条把 §16.2～§16.4 落成执行顺序，不增加一轮审批或另一套表格。
+**程序遍历所有文件；模型只读候选函数和无法分类的片段。** 不让每个 worker 从头通读仓库，
+也不让四个 worker 各写扫描器、各建索引或各查一遍 Result 基础合同。
+
+1. **主执行者统一准备一次**：读取本节、当前 Result/宏合同与起始 Git 状态；用文件枚举和
+   只读脚本提取处理片段，写入现有两张表。可复用旧工具的词法能力，不复用其窄形状排除条件，
+   不修改 apply 行为。先确认 §16.3 的正反例、跨行/头文件/宏/条件分支/同名非 Result 方法
+   能被检出或明确记为补查；不为盘点开发通用 C++ 解析器。
+2. **先按固定规则分流**：已使用新接口且没有冗余的调用记为已使用；纯直传且没有转换的调用
+   可归为无需改；会丢错误帧、改变原有清理/日志/错误聚合、扩大默认值政策的片段归为保留。
+   结构或类型不明的项归为待查，不把未知归为安全排除。分流以相关 Result 处理片段为单位，
+   不因同一函数别处有日志就跳过整个函数。
+3. **再分发候选包**：按 §16.4 的文件所有权分给至多四个 worker，先各列候选数量，按实际
+   候选负载调剂完整文件，不能只平分文件数。每个包只带负责路径、候选位置、相关完整函数、
+   已核实的 callee 声明与固定判断规则；需要时再补直接依赖，不复制整个聊天或大日志。
+   同一源文件仅一个 worker 可登记，避免重叠审计与冲突写入。
+4. **一次核实一组同类项**：相同 callee 的类型依据复用，局部控制流、后续使用与对象生命周期
+   仍逐点核对。同一形状用一段理由加位置列表，不给几十个保留点各写一段解释。共享声明或
+   难题由主执行者查一次回传；worker 不反复在同一问题上猜测，也不为了短名字/少行数勉强建议改。
+5. **主执行者一次合并**：复用 worker 已有证据，检查覆盖、重复、遗漏及冲突，重点核对
+   建议修改和未决项，不把四份审计重新全文做一遍。按每种扫描/排除规则抽查正反例；
+   一旦发现规则漏扫或误排，修正规则并重扫所有受该规则影响的位置，不只修发现的样本。
+   输出总量和候选表，最后一次性交 Codex 裁定。
+
+**省时与省 token 的边界**：
+
+- 输出以表格数据和短摘要为主；终端显示计数、失败位置及少量样本，不打印全仓命中代码。
+- 默认读取一个相关完整函数与直接 callee 声明；只有判断依赖外部 owner/调用方时再展开。
+  不以固定行数截断必要的生命周期证据，不因上下文不足宣布等价。
+- `files.tsv` 保存内容 hash 与处理状态，重启或文件变化后只重做变化文件及依赖已变声明的项。
+  未变记录继续有效，不因换一个 agent 或提交号改变重扫全部。
+- 不先为 1650 个文件逐个查 CMake target。只读审计不需要引擎验证；具体构建/测试接线在
+  候选获准修改后由主执行者针对实际修改文件一次汇总。
+- 不设虚构的总耗时或候选目标数。主执行者完成首次扫描后报告“已扫文件/需补查文件、
+  建议候选/规则保留/类型待查”，据此估量余量；候选过多先检查归并是否失效，不直接投入更多 agent。
+- 不用少量抽样冒充全仓候选审查：抽样用于校准机器规则，建议修改项和无法分类项仍需逐项处理。
+  本次审计不构建引擎、不执行迁移、不提交，集中审计完成后再进入已规定的裁定与施工。
+
+
+### 16.6 Codex 首轮裁定与增量补漏（2026-09-10）
+
+**已定结论**：逐点读取 93 个 propose 的现有成功/失败处理；批准 91 个独立局部改写方向，
+其中 Map 37、AndThen 52、UnwrapOr 2；生产 88、labs 2、tests 1。`noise.h:952/955`
+及 `972/975` 分别是同一条链，合并计数。批准记录写入原 `audit-verdicts.tsv` 的
+`codex_verdict/chain_key/combinator/codex_note`，保留原审计字段。本次只裁定，不是已完成迁移，
+91 项无须重新请求方向批准；执行者填入原表的 before/after 后经 §16.7 确认属于不完整模板，不能施工。
+
+维持三类真实保留：错误帧、清理/状态更新、成功值后续多步校验；不把函数别处有清理当作整函数禁改。
+已有组合、Result API 自测、非 Result receiver 与有意 fatal Unwrap 不按新方法使用率改写。
+对 554 keep/193 no_change 的政策认可不等于逐条重新独立证明；本次抽查发现的错误规则要定向纠正。
+
+**未通过的证据及修复范围**：
+
+| 已核实问题 | 本次决定 |
+|---|---|
+| `files.tsv` 实际 1649 行，status 全空；1649 份当前 SHA-256 均与记录一致 | 复用 hash；补可追溯状态，不凭信号数填“已审”。`cmake/duct_pch.h` 是自有 include-only PCH，补入零业务信号；extern 两份才是第三方 |
+| `_sites2.py` 按单行匹配 return，错误块截 8 行，后续取值截 14 行 | 改为完整语句/相关作用域；无法关联类型、宏或控制流的项显式补查。删除静默 read failure 和替换解码后当成功的做法 |
+| `editor_app.cpp:234–243、322–329` 的 Create→CreateManaged* 完全不在表；`component_snapshot.h:116–121` 的短拥有值构造也缺席 | 作为跨行正样本。同样登记 `d3d12_device_memory.cpp:291–298、329–336`，核对完整调用与类型；修规则后扫所有受影响文件，不能只补这五处 |
+| 1835 机器 keep 依赖默认常量/窗口内无取值等形状，不能证明语义排除 | 按完整处理片段重新分流；能证明有日志、清理、错误帧等的继续保留。模型只读新增或分类变化项，不逐条重述 1835 行 |
+| `resource_load_queue.h:128`、`resource_load_request.h:65` 把 GetPath 标为 Result<path> | 实为 `Result<std::string_view>`，声明见 `asset_registry.h:22`；批准同步借用后续调用，修共享类型证据，不把 view 当 owning path |
+| 若干 note 写“Map 禁视图”；SDL registry:258/271 的理由还指到了相邻函数 | Map 禁止 C++ 引用返回，也不能返回指向被消费 owner 的借用；外部 owner 保活的 pointer/reference_wrapper 不自动判禁。复核此理由影响的记录；258/271 实为 ResolveLive，保留现有 lifecycle 判断并纠正理由 |
+
+**下一步交给执行者的固定任务**：修复上述覆盖缺口，仍是只读审计；工作范围为
+`build/verification/result-migration-inventory/composition/` 的现有脚本、表和摘要，以及本计划状态。
+不改引擎、产品、labs、测试 C++，不改变 `migrate_result.py` 的 apply 规则，不新建通用解析器或另一套总表。
+
+1. 核对 HEAD、相关 dirty diff 和 hash。保持本次 91 条裁定；没有源码/声明变化就不重新判断原结论。
+2. 复用现有词法能力，补跨行、if 初始化/取反、别名和宏/条件分支线索的去向；不是要求正则证明语义，
+   无法确定就列具体待查位置。先检查上述正样本及日志/错误分类/清理/有副作用默认的反例，
+   再机器重扫受影响文件。非 Result 对象的同名方法不算迁移点。
+3. 主执行者统一抽取、去重和类型缓存，按原 P1～P4 文件所有权分配增量；worker 只处理新增、
+   受错误规则影响或源码已变的记录。不重新全文通读 1649 个文件，不各写一份扫描器。
+4. 原两表中补每文件状态和每个独立拟改代码区段的完整 before/after、类型声明位置、错误帧、
+   捕获/默认求值/借用生命周期说明。可用一段同类规则配位置列表，不制造逐条长报告。
+   合并重复候选后保留旧行到 chain_key 的对应，不丢失原判断。
+5. 汇总“文件总数及状态、原 91 项、增量建议/保留/待查、实际独立改写数”；只把新增建议、
+   改判和无法解决的点交 Codex 补裁定。构建目标等施工验证接线在候选范围稳定后统一核对。
+
+**本轮验证预算**：只运行扫描脚本的实际输入和有区分力的正反例检查、表格覆盖/去重/hash 检查及
+`git diff --check`；引擎 configure/build/CTest/GPU/WSL 为零。不提交、不推送，不自行 apply。
+源码漂移、无法证明的类型或诊断/生命周期变化仅停止相应记录；继续独立项，不用 keep 掩盖未知。
+补漏完成后按 §16.4 一次波次施工与去重后的具名验证，不拆成每个方法/函数各构建一遍。
+
+**增量补漏扫描（2026-09-10，执行者，定位阶段）**：扫描改为完整语句/包围作用域；取消 8/14 行窗口排除；
+`if` 初始化、`if (!result)`、别名与 `DUCT_TRY*` 线索已纳入去向。§16.6 正样本已检出。
+GetPath 类型与 Map 视图理由已纠正。该阶段曾把 319 条机器候选整表交裁定，§16.7 驳回模板 after。
+语义筛选与真实 after 见 **§16.8**；不要再用 319 作为待裁定数。
+
+
+### 16.7 增量交付复核（2026-09-10，Codex）
+
+已读取 Cursor 中 Grok 的 `Result combination audit plan` 最新完整交付及后台通知澄清。
+**本次仅接受文件枚举/状态/hash 的修正；语义审计与可施工改写未完成，不放行 apply。**
+1650 份 hash 均未变；原 91 项方向批准继续有效。新增 203 + 改判 116 = 319 是机器候选，
+不是已完成逐点判断；另有 200 unassociated，22 个 type_pending 也还需要真实声明证据。
+
+验收发现：
+
+- `_merge.py:60` 的 `sketch_after` 统一造模板。原 91 项里 37 项 after 含占位注释、
+  52 项省略原参数/捕获；增量另有 217 个占位 Map、99 个模板 AndThen。不能称为已补可施工 before/after。
+- before 包含变量初始化，after 却仍使用该变量；若按区段替换将丢声明。
+  `ValidateSceneRenderSetup` 的模板还漏掉 `AvailableSceneCapabilities()`。
+  `Result<void>` 的 Map/AndThen 接收无参回调，不能统一生成 `[](auto value)`。
+- `editor_inspector_projector.cpp:111–118` 只是 GetValue 后原样返回；应直接 return 原调用，
+  无须 Map。`project_manager_render_path.cpp:1039–1046` 先退休、重置、跟踪，再选择错误；
+  保留此序列，不改为成功才运行下一步的组合，也不把另一 Result 塞进 Map 产生嵌套。
+- 类型缓存仍有同名误关联：StartupTransaction::Create 被列上 ProjectManagerProductSession /
+  ProjectManagerRenderPath 的 Create。非空 type_decl 不代表类型已核实。
+- `keep_non_result` 有把 `uiHost->HasFinalizedFrame())` 等条件文本当函数返回类型的记录；
+  这些不能作为安全排除证据，应加入受影响规则的补查，不能只处理现有 200 个 unassociated。
+  本次筛出 71 条/30 文件：kind=keep_non_result，flags 的 enclosing_not_result 内容含 `(`、`)` 或 `->`；
+  这是需核实的定位清单，不把 71 条直接算作迁移机会。
+
+**下一步收敛方式**：停止扩写扫描器，保留当前定位结果。执行者按完整函数去重读取
+319 个增量、200 个待查，以及 `sites-raw2.tsv` 中上述错误类型排除记录；22 个类型问题合并处理。
+复用未变且真实成立的旧结论。逐点给 propose/keep/no_change/unclear 和实际理由，
+不是把扫描的 combinator_hint 复制成模型判断。清理/退休、错误帧及有副作用默认仍按既定规则保留；
+void 校验后包装独立值默认保留直线代码，不为新方法使用率增加 lambda；纯直传优先直接 return。
+
+原 91 项不重新申请方向批准，但其机器 after 不能用于施工。仅对最终保留的拟改点填写与
+完整 before 区段对应的真实 after（包含必要初始化、参数、捕获），或明确标记尚未编写，不能用占位符充数。
+类型按接收者/限定名/重载核实；只有确实需要裁决的取舍交 Codex，普通源码核实由执行者完成。
+交付只更新现有表、摘要和本节状态；不再全仓重扫，不改 C++、不构建、不提交/推送。
+本次没有逐条重新审完 319 项，不把有缺陷的生成表当成全量独立审查完成。
+摩擦/缺口：机器定位已经可用，人工语义筛选缺失；当前主要障碍是泛化模板和错误类型匹配。
+执行者已按上列收敛方式完成筛选，结果见 §16.8；本节验收发现仍成立，作为被修复的缺陷记录保留。
+
+### 16.8 语义筛选与真实 after（2026-09-10，执行者）
+
+按 §16.7：未扩扫描器、未全仓重扫、未改 C++、未构建、未 apply。保留 `sites-raw2.tsv` 定位。
+对 319 增量、200 unassociated、错误 `keep_non_result` 按完整函数筛选；原 91 项不重新申请方向批准。
+
+| 项 | 结果 |
+|---|---|
+| 原 91 项 | 方向仍为 approved（Map 37 / AndThen 52 / UnwrapOr 2）。91/91 真实 after，无占位符。`AvailableSceneCapabilities()` 已保留。GetPath 为 `Result<std::string_view>` |
+| 增量 319 | **建议 60**（Map 32 / AndThen 25 / UnwrapOr 3；P1 13 / P2 7 / P3 26 / P4 14）。keep void 包装 201、no_change 直传 12、keep 多步 43、keep 清理 1、keep 非短组合 2 |
+| 200 unassociated | **200 keep**，0 unclear |
+| 错误类型排除 | 复核 87 条（含原 71）：全部 keep，纠正 enclosing 理由；不是新迁移点 |
+| `files.tsv` | 1650；`needs_manual` **0**；hash 无漂移 |
+| 独立改写数 | 已批准 **91**（未施工）+ 待 Codex **60**。319 不是批准数 |
+
+待 Codex 补裁定的仅这 60 条，表在 `incremental-new.tsv` / `incremental-reclass.tsv` / `pack-inc-P1..P4.tsv`。
+摘要：`composition/audit-summary.md`。下一步是 Codex 对 60 条补裁定，不是再开全量审计；裁定后与 91 项按 §16.4 一波施工。
+
+摩擦/缺口：词法定位仍非 AST；`platform_sdl3.cpp:625` 批准 Map 实为身份变换；部分 callee 按调用点核实，短名缓存仍不可单独采信。
+
+### 16.9 Codex 集中裁定与施工边界（2026-09-10）
+
+本节更正 §16.8 的执行者结论，以本节和 `audit-verdicts.tsv` 的 `codex_verdict` 为当前状态。
+读取了 91 个已批准项和 60 个增量项的实际 before/after、相关实现与 Result 合同；本次没有运行引擎构建或测试。
+
+| 范围 | 本次裁定 |
+|---|---|
+| 原 91 项 | 保持批准；修正 6 个 after，不按原错误文本施工 |
+| 新增 60 项 | 批准 **49**（Map 26 / AndThen 20 / UnwrapOr 3），保留 **11** |
+| 可施工合计 | **140 处 / 74 文件**：Map 63 / AndThen 72 / UnwrapOr 5；生产 125、labs 6、tests 9 |
+| 实际施工 | **0**；没有把方向批准当成代码完成 |
+| 未证实覆盖 | **287 条 / 94 文件**，保持原代码；不是新增 287 个改写机会 |
+
+**已直接修正的内容**：
+
+- SDL `platform_sdl3.cpp:625` 的调用返回 `Result<WindowId>`，外层返回 `Result<optional<WindowId>>`。
+  Map 回调必须构造 `optional<WindowId>{id}`，既不是身份 Map，也不能直接 return 原调用。
+- animation/material/profiler/deck 的四处 `Interaction`、inspector 的一处 `PropertyInteraction`
+  在 lambda 内显式写聚合类型；裸 `return { ... }` 无法推导返回类型。
+  增量 selection-outline 测试的同类问题改为 `return std::pair{depth.Unwrap(), selectionClass};`。
+- `StartupTransaction::Create` 的依据改为 `startup_transaction.h:156–159` 的
+  `Result<shared_ptr<StartupTransaction>>`；GetPath 的 `callee_type` 同步为 `Result<string_view>`。
+  原两处 UnwrapOr 的 before 只覆盖三元 return，初始化仍在区段外，已核对不会删除声明。
+
+**11 个保留点**，精确位置和理由已写回两份增量表及主表：
+
+- 3 个错误合同：`editor_workspace_host_surface.cpp:51`、`rhi_dispatch.cpp:106`、
+  `vk_physical_device.cpp:552`。原来会重构错误消息或错误码，拟议 Map/AndThen 会把它们丢掉。
+- 8 个可读性判断：`startup_window_text_win32.cpp:361`、`replication_wire.cpp:71`、
+  `scene_serializer.cpp:131`、`multi_window_presentation_probe/main.cpp:156`、
+  `test_dgui_widgets.cpp:195`、`sampling.h:77`、`replication_value_codec.cpp:106/122`。
+  这些是对称分量读取、多结果组装或长记录调用；仅把最后一步包进 lambda 不使其更好读。
+  不是禁止所有多输入构造，而是保留这些具体片段的直线表达。
+
+**覆盖结论的更正**：`_review_gaps.py` 仍用相邻行窗口判断，并在无法分类时默认返回
+“已按完整函数核对”的 keep；类型推断还会把 `uiHost->DiscardFinalizedFrame()`、
+`impl_->commitActions.emplace_back(...)` 等表达式当包围函数返回类型。
+`coverage-review.tsv` 只有 238 行且仍含 7 个 unclear，也未与主表的 287 项闭合。
+这些材料不能证明逐项语义审计已完成。本次不声称这 287 项需要修改，只撤回未经证实的覆盖结论：
+主表对应项设为 `needs_evidence`，94 个文件设回 `needs_manual`，原执行者 note 保留以便追溯。
+后续仅按这些既有位置归并读取实际函数并补理由，不再扩扫描器、不重新扫描 1650 文件。
+这部分是剩余覆盖工作，不是当前 140 项施工的前置门禁；在其闭合前不能宣布全仓盘点完成。
+
+**下一轮施工合同**：
+
+1. 只执行 `audit-verdicts.tsv` 中 `codex_verdict=approved` 的 140 项，按 `chain_key` 去重；
+   以同表完整 `fragment_before/fragment_after` 为语义基准。`incremental-new/reclass` 与
+   `pack-inc-*` 只是索引，不能把其中的 60 项全批放行。禁止重跑会覆盖裁定的生成脚本。
+2. 开工核对批准区段及 callee 声明是否变化；未变的不重审。允许调整缩进、删除无用括号、
+   用真实含义命名 callback 参数、缩小无用捕获；不机械保留 `mapped`，也不改接口、错误、清理、
+   默认值求值、外部 owner 或相邻步骤。不加 helper，不扩 Result API，不碰 11 个保留项和 287 个待补证项。
+3. 一次施工、一份去重验证清单；不按 P1～P4 或每个方法各自构建。施工前根据 74 文件的实际
+   CMake 接线列出库、直接/有区别的模板消费者、现有行为测试和 labs/GPU 测试源的编译目标，
+   无须再等一次常规目标裁定。先对具名目标直接 Ninja `-n`，再在既有 canonical tree 集中增量构建。
+   默认预算为这份去重清单的一轮构建、每个测试过滤器一次发现和一次执行，以及 error-policy/diff check。
+   不运行裸 Ninja、全量 CTest、无关 benchmark 或重新 configure；失败只修对应根因并补跑受影响项。
+   平台/GPU 强制门禁按实际合同触发，不能用 CPU 结果代替；配置未启用或预计需要大范围构建时明确列出缺口，
+   不另建构建树或擅自开启全量验证。
+4. 交付保留实际修改数、未改项、语义偏差、具名验证结果和简短日志路径；停止在待 Codex 验收，
+   不提交、不推送、不自行开始结构治理或内存任务。剩余覆盖项维持显式未完成，不能重写为全绿。
+
+本轮机械核对：1650/1650 SHA-256 未变；140/140 before 可定位且无区段重叠；批准 after 无裸花括号返回。
+这些检查只证明裁定范围与源码对应，不代替编译或行为测试。摩擦/缺口：生成表仍把词法猜测写成语义结论；
+本次直接纠正可施工范围，未把补证范围伪装为已审完。
+
+### 16.10 批准项施工（2026-09-10，执行者）
+
+按 §16.9 一次改完 `codex_verdict=approved` 的 140 项 / 74 文件。未重生成裁定表。11 保留与 287 `needs_evidence` 未改。
+回调参数用具体名字（`path`/`measured`/`guid`/`backend` 等），未机械保留 `mapped`。
+`platform_sdl3.cpp:625` 使用 Codex 修正的 `optional<WindowId>{id}`。Measure→Text 链使用 `measured`，避免遮挡字体 `size`。
+
+**验证**（canonical `debug-msvc-ninja`，一轮具名增量）：CMake 重生成后 **320/320** 构建成功（约 10:54）。
+Unit CTest 过滤器均非零且 100% 通过：dgui 126、input_ownership 8、selection_outline 7、noise 1、transform 1、project_id 3、project_config 23、engine_config 24、native_dialog 16、resource_load_request/queue 12+12、editor_project_paths 9、product_ui_host 17、startup_session 18、result 42、packet_codec 14。`git diff --check` 无空白错误。
+
+**未验证**：`DUCT_BUILD_LABS=OFF`，6 个 labs 源码已改但未编译。GPU 相关 CTest 在本树 Disabled（handoff_gpu、d3d12_descriptor_device_config、gpu/d3d12/forward real-model、scene_renderer_integration）；已编译二进制，未用 GPU preset 执行。未跑全量 CTest / Linux / 人工 UI。
+
+停止在待 Codex 验收。未提交、未推送。
+摩擦/缺口：表内 after 拼入后部分 lambda 缩进偏左，已通过编译未整文件 clang-format；GPU/labs 不在本树默认配置。
+
+### 16.11 Codex 代码复核与收尾修正（2026-09-10）
+
+**结论：收尾修正后的 140 项代码复核通过；并非原交付无缺陷。** 全仓覆盖仍剩 287 条待补证。
+初始 74 文件可逐字重放已批准表，范围外没有 C++ 改动，说明执行者遵守了当时的表；这不证明表本身正确。
+
+本次发现 `render_residency_manager.cpp` 的 3 个批准 after 错删了外层上传失败分支：
+`UploadCube`、`CreateTextureRecord`、`CreateInertEnvironmentRecord` 的 BRDF 上传。
+错误是 Codex 上轮裁定表造成的，不能归责于执行者没有按表施工。原实现遇上传失败会清理已建资源并返回根错误；
+错误改写会继续后续步骤，甚至发布 Resident。现已恢复原分支、retirement、`AttachCleanupFailure` 与相关错误链，
+只保留内层立即上传路径的 AndThen；原表 3 个 after 也已同步纠正，防止再次套用错误模板。
+
+**验证对应实际问题**：
+
+- 原有纹理失败测试 + 新增 cubemap、BRDF 失败测试，在修复前 **3/3 失败**，均错误返回成功。
+  新测试还检查未发布环境、无遗留 inert 资源、成功重试；BRDF 通过已有 mock 在三个六面 cubemap 上传后注入 staging write 失败。
+- 修复后 `duct_test_render_residency_unit` **21/21**；相关
+  `duct_test_delete_entity_command` + `duct_test_set_trivial_reflected_property_command` **18/18**，
+  `duct_test_editor_product_ui_host` **17/17**；合计 **56/56**。各过滤器先发现非零。
+  后两组同时覆盖本次纠正的 callback 局部命名：backend 不再叫 capture、world 不再叫 subtree、捕获属性值不再遮挡 newValue 参数。
+- 为复现只增量构建 residency 测试目标 2 步；收尾四目标预览/构建 **15 步，exit 0，2:34**。
+  没有重跑整波或全量测试。执行者 16 组 CPU 日志合计 **333 项通过**，本次核对后复用未受修复影响的证据；其中 host 17 项已单独重测。
+- 执行者构建日志实际截止 `[319/320]`，不能称记录了 `[320/320]`。收尾前复用同一具名目标做 Ninja dry-run，
+  只有例行 theme icon 检查，无待编译/链接项；据此接受此前构建完成，保留原始日志，不补造最后一行。
+
+**可读性和范围证明**：只格式化本批 diff 区段，75 个 C++ 文件（74 个批准文件 + 1 个回归测试文件）
+逐文件核对格式化前后 token、字符串和注释一致。另将 3 个局部名称修正单独计入并构建测试。
+最终 74 个迁移文件可由“修正后 140 条映射 + 3 个局部参数名修正”逐 token 重放；11 个 keep 片段仍在。
+没有因格式调整额外编译其他文件；相关语义检查复用已有证据。
+
+**labs 与未执行范围**：6 个修改 TU 使用现有 MSVC、C++20、项目 PCH 头及各 lab 的 CMake 定义做
+`/Zs /W4 /WX` 语法/类型检查，**6/6 exit 0**；未改变 `DUCT_BUILD_LABS=OFF`，未 configure 或新建构建树。
+这不是 labs 的 CMake target 构建、链接或运行证明。GPU 12 个 disabled cases 没有实跑，不计通过；
+Linux、人工 UI 未执行。本次没有更改 RHI/渲染输出/同步合同，不因目录属于 rendering 自动扩大到整套 GPU gate。
+收尾只重链四个具名测试，Editor/GPU 测试 exe 仍为执行者收尾前产物；以后实际运行前需正常增量重链，不能拿旧 exe 验证此次资源失败路径修复。
+
+证据均在 `build/verification/result-migration-inventory/composition/`：
+`codex-review-proof.json`、`codex-format-proof.json`、`codex-residency-red.log`、
+`codex-{rendering,editor_documents,editor_app}-green.log`、`codex-labs-syntax-results.json`、`codex-error-policy.log`。
+watchdog：`20260910-113940-with_msvc_env`（失败复现的编译）、`20260910-114145-with_msvc_env`（收尾编译）、
+`20260910-114609-with_msvc_env`（labs 语法检查）。error-policy 与 diff check 通过，未提交/推送。
+
+下一步仍是主表 `codex_verdict=needs_evidence` 的 **287 条 / 94 文件**，按实际函数去重补证；
+不要重跑生成器、扩大扫描或开始新一轮 C++ 改写。摩擦/缺口：上轮批准表漏了外层清理，施工验证又没选中已有 residency 失败测试；
+本轮已用具体失败场景纠正。全仓语义覆盖和未运行平台不能靠此次代码复核一并宣称完成。

@@ -618,11 +618,8 @@ auto Platform::GetPointerFocusWindowId() const -> Result<std::optional<WindowId>
     if (focus == nullptr) {
         return Result<std::optional<WindowId>>::Ok(std::nullopt);
     }
-    auto id = impl_->windowRegistry_.ResolveLiveWindow(focus);
-    if (id.IsErr()) {
-        return Result<std::optional<WindowId>>::Err(std::move(id).TakeError());
-    }
-    return Result<std::optional<WindowId>>::Ok(id.Unwrap());
+    return impl_->windowRegistry_.ResolveLiveWindow(focus).Map(
+        [](WindowId id) { return std::optional<WindowId>{id}; });
 }
 
 auto Platform::SetPointerCapture(std::optional<WindowId> windowId)

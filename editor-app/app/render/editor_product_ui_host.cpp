@@ -146,14 +146,12 @@ auto ProductUiHost::ProcessEvent(const platform::Event& event)
     if (processed.IsErr()) {
         return Result<ProductUiEventResult>::Err(std::move(processed).TakeError());
     }
-    auto capture = backend.Unwrap()->InputCaptureState();
-    if (capture.IsErr()) {
-        return Result<ProductUiEventResult>::Err(std::move(capture).TakeError());
-    }
-    return Result<ProductUiEventResult>::Ok(ProductUiEventResult{
-        .initialized = true,
-        .interactionFrozen = resizeController_.FreezesInteraction(),
-        .capture = capture.Unwrap(),
+    return backend.Unwrap()->InputCaptureState().Map([&](auto capture) {
+        return ProductUiEventResult{
+            .initialized = true,
+            .interactionFrozen = resizeController_.FreezesInteraction(),
+            .capture = capture,
+        };
     });
 }
 
@@ -373,50 +371,37 @@ auto ProductUiHost::OwnsSupplementalWindow(platform::WindowId window) const noex
 
 auto ProductUiHost::CollectSupplementalTargets() const
     -> Result<std::vector<rhi::PresentationTargetHandle>> {
-    auto backend = RequireBackend("CollectSupplementalPresentationTargets");
-    if (backend.IsErr()) {
-        return Result<std::vector<rhi::PresentationTargetHandle>>::Err(
-            std::move(backend).TakeError());
-    }
-    return backend.Unwrap()->CollectSupplementalTargets();
+    return RequireBackend("CollectSupplementalPresentationTargets").AndThen([&](auto backend) {
+        return backend->CollectSupplementalTargets();
+    });
 }
 
 auto ProductUiHost::ProcessSupplementalFrameReport(
     const imgui_backend::SupplementalFrameReportView& report) -> Result<void> {
-    auto backend = RequireBackend("ProcessSupplementalPresentationFrameReport");
-    if (backend.IsErr()) {
-        return Result<void>::Err(std::move(backend).TakeError());
-    }
-    return backend.Unwrap()->ProcessSupplementalFrameReport(report);
+    return RequireBackend("ProcessSupplementalPresentationFrameReport").AndThen([&](auto backend) {
+        return backend->ProcessSupplementalFrameReport(report);
+    });
 }
 
 auto ProductUiHost::TakeSupplementalFaults()
     -> Result<std::vector<imgui_backend::SupplementalFault>> {
-    auto backend = RequireBackend("TakeSupplementalPresentationFaults");
-    if (backend.IsErr()) {
-        return Result<std::vector<imgui_backend::SupplementalFault>>::Err(
-            std::move(backend).TakeError());
-    }
-    return backend.Unwrap()->TakeSupplementalFaults();
+    return RequireBackend("TakeSupplementalPresentationFaults").AndThen([&](auto backend) {
+        return backend->TakeSupplementalFaults();
+    });
 }
 
 auto ProductUiHost::GetSupplementalDiagnostics() const
     -> Result<imgui_backend::SupplementalDiagnostics> {
-    auto backend = RequireBackend("GetSupplementalPresentationDiagnostics");
-    if (backend.IsErr()) {
-        return Result<imgui_backend::SupplementalDiagnostics>::Err(
-            std::move(backend).TakeError());
-    }
-    return backend.Unwrap()->GetSupplementalDiagnostics();
+    return RequireBackend("GetSupplementalPresentationDiagnostics").AndThen([&](auto backend) {
+        return backend->GetSupplementalDiagnostics();
+    });
 }
 
 auto ProductUiHost::ServiceSupplementalRetirements(
     rhi::PresentationRetirementServiceMode mode) -> Result<void> {
-    auto backend = RequireBackend("ServiceSupplementalPresentationRetirements");
-    if (backend.IsErr()) {
-        return Result<void>::Err(std::move(backend).TakeError());
-    }
-    return backend.Unwrap()->ServiceSupplementalRetirements(mode);
+    return RequireBackend("ServiceSupplementalPresentationRetirements").AndThen([&](auto backend) {
+        return backend->ServiceSupplementalRetirements(mode);
+    });
 }
 
 auto ProductUiHost::QueryPlatformViewport(dgui::PlatformViewportId viewport) const
@@ -466,12 +451,10 @@ auto ProductUiHost::ConfigureToolWindow(
             "EditorProductUiHost::ConfigureToolWindow requires a valid DGUI viewport",
             ErrorSubsystem::Editor);
     }
-    auto backend = RequireBackend("ConfigureToolWindow");
-    if (backend.IsErr()) {
-        return Result<platform::WindowChromeCapabilities>::Err(std::move(backend).TakeError());
-    }
-    return backend.Unwrap()->ConfigureToolWindow(
-        imgui_backend::ImGuiPlatformViewportId{viewport.Value()}, sizeConstraints);
+    return RequireBackend("ConfigureToolWindow").AndThen([&](auto backend) {
+        return backend->ConfigureToolWindow(
+            imgui_backend::ImGuiPlatformViewportId{viewport.Value()}, sizeConstraints);
+    });
 }
 
 auto ProductUiHost::SubmitHitTestProvider(dgui::PlatformViewportId viewport,
@@ -483,12 +466,10 @@ auto ProductUiHost::SubmitHitTestProvider(dgui::PlatformViewportId viewport,
             "EditorProductUiHost::SubmitHitTestProvider requires a valid DGUI viewport",
             ErrorSubsystem::Editor);
     }
-    auto backend = RequireBackend("SubmitHitTestProvider");
-    if (backend.IsErr()) {
-        return Result<void>::Err(std::move(backend).TakeError());
-    }
-    return backend.Unwrap()->SubmitHitTestProvider(
-        imgui_backend::ImGuiPlatformViewportId{viewport.Value()}, std::move(provider));
+    return RequireBackend("SubmitHitTestProvider").AndThen([&](auto backend) {
+        return backend->SubmitHitTestProvider(
+            imgui_backend::ImGuiPlatformViewportId{viewport.Value()}, std::move(provider));
+    });
 }
 
 auto ProductUiHost::Minimize(dgui::PlatformViewportId viewport) -> Result<void> {
@@ -497,12 +478,9 @@ auto ProductUiHost::Minimize(dgui::PlatformViewportId viewport) -> Result<void> 
                                  "EditorProductUiHost::Minimize requires a valid DGUI viewport",
                                  ErrorSubsystem::Editor);
     }
-    auto backend = RequireBackend("Minimize");
-    if (backend.IsErr()) {
-        return Result<void>::Err(std::move(backend).TakeError());
-    }
-    return backend.Unwrap()->Minimize(
-        imgui_backend::ImGuiPlatformViewportId{viewport.Value()});
+    return RequireBackend("Minimize").AndThen([&](auto backend) {
+        return backend->Minimize(imgui_backend::ImGuiPlatformViewportId{viewport.Value()});
+    });
 }
 
 auto ProductUiHost::ToggleMaximize(dgui::PlatformViewportId viewport) -> Result<void> {
@@ -512,12 +490,9 @@ auto ProductUiHost::ToggleMaximize(dgui::PlatformViewportId viewport) -> Result<
             "EditorProductUiHost::MaximizeOrRestore requires a valid DGUI viewport",
             ErrorSubsystem::Editor);
     }
-    auto backend = RequireBackend("MaximizeOrRestore");
-    if (backend.IsErr()) {
-        return Result<void>::Err(std::move(backend).TakeError());
-    }
-    return backend.Unwrap()->ToggleMaximize(
-        imgui_backend::ImGuiPlatformViewportId{viewport.Value()});
+    return RequireBackend("MaximizeOrRestore").AndThen([&](auto backend) {
+        return backend->ToggleMaximize(imgui_backend::ImGuiPlatformViewportId{viewport.Value()});
+    });
 }
 
 auto ProductUiHost::HandleFramebufferResized(std::uint32_t width, std::uint32_t height)
@@ -548,22 +523,18 @@ void ProductUiHost::NotifyPresentSucceeded(std::uint32_t width,
 
 auto ProductUiHost::RegisterTexture(rhi::TextureHandle texture, rhi::SamplerHandle sampler)
     -> Result<ui_runtime::UiTextureHandle> {
-    auto backend = RequireBackend("RegisterTexture");
-    if (backend.IsErr()) {
-        return Result<ui_runtime::UiTextureHandle>::Err(std::move(backend).TakeError());
-    }
-    return backend.Unwrap()->RegisterTexture(texture, sampler);
+    return RequireBackend("RegisterTexture").AndThen([&](auto backend) {
+        return backend->RegisterTexture(texture, sampler);
+    });
 }
 
 auto ProductUiHost::UpdateTextureForCurrentFrame(ui_runtime::UiTextureHandle handle,
                                                        rhi::TextureHandle texture,
                                                        rhi::SamplerHandle sampler,
                                                        std::uint32_t frameSlot) -> Result<void> {
-    auto backend = RequireBackend("UpdateTextureForCurrentFrame");
-    if (backend.IsErr()) {
-        return Result<void>::Err(std::move(backend).TakeError());
-    }
-    return backend.Unwrap()->UpdateTexture(handle, texture, sampler, frameSlot);
+    return RequireBackend("UpdateTextureForCurrentFrame").AndThen([&](auto backend) {
+        return backend->UpdateTexture(handle, texture, sampler, frameSlot);
+    });
 }
 
 auto ProductUiHost::RequestUnregisterTexture(ui_runtime::UiTextureHandle handle)
@@ -574,19 +545,15 @@ auto ProductUiHost::RequestUnregisterTexture(ui_runtime::UiTextureHandle handle)
                                  "state without finalized frame",
                                  duct::ErrorSubsystem::Editor);
     }
-    auto backend = RequireBackend("RequestUnregisterTexture");
-    if (backend.IsErr()) {
-        return Result<void>::Err(std::move(backend).TakeError());
-    }
-    return backend.Unwrap()->RequestUnregisterTexture(handle);
+    return RequireBackend("RequestUnregisterTexture").AndThen([&](auto backend) {
+        return backend->RequestUnregisterTexture(handle);
+    });
 }
 
 auto ProductUiHost::InputCaptureState() const -> Result<imgui_backend::InputCaptureState> {
-    auto backend = RequireBackend("InputCaptureState");
-    if (backend.IsErr()) {
-        return Result<imgui_backend::InputCaptureState>::Err(std::move(backend).TakeError());
-    }
-    return backend.Unwrap()->InputCaptureState();
+    return RequireBackend("InputCaptureState").AndThen([&](auto backend) {
+        return backend->InputCaptureState();
+    });
 }
 
 auto ProductUiHost::ResolveScaleEnvironment(platform::Window& window, float userScale) const

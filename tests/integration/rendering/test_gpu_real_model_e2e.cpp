@@ -174,12 +174,8 @@ auto LoadRegisteredAsset(const duct::resource::AssetRegistry& assetRegistry,
                          duct::resource::ResourceRegistry& resourceRegistry,
                          duct::core::AssetId assetId)
     -> duct::Result<duct::resource::ResourceHandle<ResourceT>> {
-    auto pathResult = assetRegistry.GetPath(assetId);
-    if (pathResult.IsErr()) {
-        return duct::Result<duct::resource::ResourceHandle<ResourceT>>::Err(
-            std::move(pathResult).TakeError());
-    }
-    return resourceRegistry.Load<ResourceT>(pathResult.Unwrap());
+    return assetRegistry.GetPath(assetId).AndThen(
+        [&](auto path) { return resourceRegistry.Load<ResourceT>(path); });
 }
 
 auto ResolveEngineResourceRootForRealModelTest() -> duct::Result<std::filesystem::path> {
@@ -331,19 +327,17 @@ constexpr std::uint32_t kRealModelCaptureHeight = 160;
     if (serialResult.IsErr()) {
         return duct::Result<ForwardGoldenRuntimeFrame>::Err(std::move(serialResult).TakeError());
     }
-    auto snapshotResult = duct::render::CreateFrameSnapshot(
-        duct::render::FrameKind::Scene, serialResult.Unwrap(), outputSet, 0.0, 0.0);
-    if (snapshotResult.IsErr()) {
-        return duct::Result<ForwardGoldenRuntimeFrame>::Err(std::move(snapshotResult).TakeError());
-    }
-
-    return duct::Result<ForwardGoldenRuntimeFrame>::Ok(ForwardGoldenRuntimeFrame{
-        .lifecycle = &lifecycle,
-        .token = std::move(token),
-        .serial = serialResult.Unwrap(),
-        .snapshot = std::move(snapshotResult).Unwrap(),
-        .frameContext = duct::render::FrameContext{},
-    });
+    return duct::render::CreateFrameSnapshot(duct::render::FrameKind::Scene, serialResult.Unwrap(),
+                                             outputSet, 0.0, 0.0)
+        .Map([&](auto snapshot) {
+            return ForwardGoldenRuntimeFrame{
+                .lifecycle = &lifecycle,
+                .token = std::move(token),
+                .serial = serialResult.Unwrap(),
+                .snapshot = std::move(snapshot),
+                .frameContext = duct::render::FrameContext{},
+            };
+        });
 }
 
 [[nodiscard]] auto BeginForwardGoldenFrameGraph(ForwardGoldenRuntimeFrame& frame)

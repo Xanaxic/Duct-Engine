@@ -34,13 +34,11 @@ int main(int argc, char** argv) {
     desc.configPath = args.configPath;
     desc.renderPathFactory = [](duct::app::RenderPathCreateContext context)
         -> duct::Result<duct::app::RenderPathRuntimeContract> {
-        auto path = duct::rendering_lab::RenderPath::Create(
-            context.engine, std::string(context.shaderDirectory));
-        if (path.IsErr()) {
-            return duct::Result<duct::app::RenderPathRuntimeContract>::Err(
-                std::move(path).TakeError());
-        }
-        return duct::app::RenderPathRuntimeContract::CreateLabOrTest(std::move(path).Unwrap());
+        return duct::rendering_lab::RenderPath::Create(context.engine,
+                                                       std::string(context.shaderDirectory))
+            .AndThen([&](auto renderPath) {
+                return duct::app::RenderPathRuntimeContract::CreateLabOrTest(std::move(renderPath));
+            });
     };
 
     auto app = duct::app::Application::Create(desc);

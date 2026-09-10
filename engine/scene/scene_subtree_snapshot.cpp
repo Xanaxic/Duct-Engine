@@ -1068,11 +1068,9 @@ auto SceneSnapshotOperations::ValidateExternalParents(
 auto SceneSnapshotOperations::PreflightRestore(const SceneWorld& scene,
                                                const SubtreeSnapshot& snapshot)
     -> duct::Result<void> {
-    auto idsResult = CollectRestoreIds(scene, snapshot);
-    if (idsResult.IsErr()) {
-        return duct::Result<void>::Err(std::move(idsResult).TakeError());
-    }
-    return ValidateExternalParents(scene, snapshot, idsResult.Unwrap());
+    return CollectRestoreIds(scene, snapshot).AndThen([&](auto ids) {
+        return ValidateExternalParents(scene, snapshot, ids);
+    });
 }
 
 void SceneSnapshotOperations::CollectHierarchyState(SceneWorld& scene, RestoreContext& context) {

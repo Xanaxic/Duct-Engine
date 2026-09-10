@@ -1657,11 +1657,9 @@ auto ImGuiViewportOwner::UpdatePointerState(ImGuiPlatformInput& input,
     if (position.IsErr()) {
         return Result<void>::Err(std::move(position).TakeError());
     }
-    auto hovered = impl_->platform->GetPointerFocusWindowId();
-    if (hovered.IsErr()) {
-        return Result<void>::Err(std::move(hovered).TakeError());
-    }
-    return ApplySampledPointerState(input, primaryWindow, position.Unwrap(), hovered.Unwrap());
+    return impl_->platform->GetPointerFocusWindowId().AndThen([&](auto windowId) {
+        return ApplySampledPointerState(input, primaryWindow, position.Unwrap(), windowId);
+    });
 }
 
 auto ImGuiViewportOwner::ApplySampledPointerState(ImGuiPlatformInput& input,

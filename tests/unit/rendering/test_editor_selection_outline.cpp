@@ -129,21 +129,15 @@ MakeObjectMaskBindings(const duct::frame_graph::Builder& builder,
                                       duct::frame_graph::ResourceHandle>>::Err(std::move(depth)
                                                                                    .TakeError());
     }
-    auto selectionClass = builder.CreateTexture({
-        .width = 64,
-        .height = 64,
-        .usage = duct::rhi::TextureUsage::ColorAttachment | duct::rhi::TextureUsage::Sampled,
-        .format = duct::rhi::Format::R8G8B8A8_UNorm,
-        .debugName = "TestSelectionClass",
-    });
-    if (selectionClass.IsErr()) {
-        return duct::Result<
-            std::pair<duct::frame_graph::ResourceHandle, duct::frame_graph::ResourceHandle>>::
-            Err(std::move(selectionClass).TakeError());
-    }
-    return duct::
-        Result<std::pair<duct::frame_graph::ResourceHandle, duct::frame_graph::ResourceHandle>>::Ok(
-            {depth.Unwrap(), selectionClass.Unwrap()});
+    return builder
+        .CreateTexture({
+            .width = 64,
+            .height = 64,
+            .usage = duct::rhi::TextureUsage::ColorAttachment | duct::rhi::TextureUsage::Sampled,
+            .format = duct::rhi::Format::R8G8B8A8_UNorm,
+            .debugName = "TestSelectionClass",
+        })
+        .Map([&](auto selectionClass) { return std::pair{depth.Unwrap(), selectionClass}; });
 }
 
 [[nodiscard]] auto HasNamedPass(const duct::frame_graph::Builder& builder,

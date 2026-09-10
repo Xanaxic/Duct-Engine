@@ -1847,13 +1847,9 @@ auto WorkspaceSession::ShowPane(const ShowPaneIntent& intent,
     const auto container = descriptor.get().category == PaneCategory::Utility
                                ? WorkspaceContainer::BottomStrip
                                : WorkspaceContainer::RightSide;
-    auto prepared =
-        PrepareContainerShowCandidate(accepted_, *hiddenPaneIndex, intent.pane, container,
-                                      *paneRegistry_, geometry, intent.sizeTier);
-    if (prepared.IsErr()) {
-        return Result<void>::Err(std::move(prepared).TakeError());
-    }
-    return AcceptCandidate(std::move(prepared).Unwrap());
+    return PrepareContainerShowCandidate(accepted_, *hiddenPaneIndex, intent.pane, container,
+                                         *paneRegistry_, geometry, intent.sizeTier)
+        .AndThen([&](auto prepared) { return AcceptCandidate(std::move(prepared)); });
 }
 
 auto WorkspaceSession::ResetWorkspace(const ResetWorkspaceLayoutIntent& intent,

@@ -181,19 +181,16 @@ struct TestRuntimeFrame {
     if (serialResult.IsErr()) {
         return duct::Result<TestRuntimeFrame>::Err(std::move(serialResult).TakeError());
     }
-    auto snapshotResult =
-        duct::render::CreateFrameSnapshot(kind, serialResult.Unwrap(), outputSet, 0.0, 0.0);
-    if (snapshotResult.IsErr()) {
-        return duct::Result<TestRuntimeFrame>::Err(std::move(snapshotResult).TakeError());
-    }
-
-    return duct::Result<TestRuntimeFrame>::Ok(TestRuntimeFrame{
-        .lifecycle = &lifecycle,
-        .token = std::move(token),
-        .serial = serialResult.Unwrap(),
-        .snapshot = std::move(snapshotResult).Unwrap(),
-        .frameContext = duct::render::FrameContext{},
-    });
+    return duct::render::CreateFrameSnapshot(kind, serialResult.Unwrap(), outputSet, 0.0, 0.0)
+        .Map([&](auto snapshot) {
+            return TestRuntimeFrame{
+                .lifecycle = &lifecycle,
+                .token = std::move(token),
+                .serial = serialResult.Unwrap(),
+                .snapshot = std::move(snapshot),
+                .frameContext = duct::render::FrameContext{},
+            };
+        });
 }
 
 [[nodiscard]] auto BeginTestRuntimeFrameGraph(TestRuntimeFrame& frame) -> duct::Result<void> {

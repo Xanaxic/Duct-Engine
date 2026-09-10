@@ -59,12 +59,9 @@ template <typename HandleT>
     if (!handle.IsValid()) {
         return Result<void>::Ok();
     }
-    auto tokenResult =
-        IssueCompletedToken(runtime, debugName);
-    if (tokenResult.IsErr()) {
-        return Result<void>::Err(std::move(tokenResult).TakeError());
-    }
-    return RetireWithToken(runtime, handle, tokenResult.Unwrap());
+    return IssueCompletedToken(runtime, debugName).AndThen([&](auto token) {
+        return RetireWithToken(runtime, handle, token);
+    });
 }
 
 } // namespace

@@ -428,14 +428,12 @@ struct StartupHandoffFixture final {
 #endif
     desc.startupTransaction = transaction;
     desc.startupRenderPathGates = renderPathSegment;
-    auto applicationResult = duct::app::Application::Create(desc);
-    if (applicationResult.IsErr()) {
-        return duct::Result<StartupHandoffFixture>::Err(std::move(applicationResult).TakeError());
-    }
-    return duct::Result<StartupHandoffFixture>::Ok(StartupHandoffFixture{
-        .tempDir = std::move(tempDir),
-        .application = std::move(applicationResult).Unwrap(),
-        .transaction = std::move(transaction),
+    return duct::app::Application::Create(desc).Map([&](auto application) {
+        return StartupHandoffFixture{
+            .tempDir = std::move(tempDir),
+            .application = std::move(application),
+            .transaction = std::move(transaction),
+        };
     });
 }
 

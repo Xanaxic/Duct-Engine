@@ -142,14 +142,12 @@ int main(int argc, char** argv) {
     desc.pointerRoutingPolicy = duct::platform::PointerRoutingPolicy::CrossWindowDrag;
     desc.renderPathFactory = [options = args.options](duct::app::RenderPathCreateContext context)
         -> duct::Result<duct::app::RenderPathRuntimeContract> {
-        auto path = duct::multi_window_lab::RenderPath::Create(
-            context.engine, std::string(context.shaderDirectory), options);
-        if (path.IsErr()) {
-            return duct::Result<duct::app::RenderPathRuntimeContract>::Err(
-                std::move(path).TakeError());
-        }
-        return duct::app::RenderPathRuntimeContract::CreateManagedImported(
-            std::move(path).Unwrap());
+        return duct::multi_window_lab::RenderPath::Create(
+                   context.engine, std::string(context.shaderDirectory), options)
+            .AndThen([&](auto renderPath) {
+                return duct::app::RenderPathRuntimeContract::CreateManagedImported(
+                    std::move(renderPath));
+            });
     };
 
     auto application = duct::app::Application::Create(desc);

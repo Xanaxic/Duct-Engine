@@ -150,26 +150,22 @@ constexpr std::array kProfilerTools{
                                       const Rect& rect, std::string_view text,
                                       dgui::Color color, float leftInset, float size)
     -> Result<void> {
-    auto measured = Measure(context, font, text, size);
-    if (measured.IsErr()) {
-        return Result<void>::Err(std::move(measured).TakeError());
-    }
-    return Text(context, font,
-                {.x = rect.x + Scaled(context, leftInset),
-                 .y = rect.y + (rect.height - measured.Unwrap().y) * 0.5F},
-                text, color, size);
+    return Measure(context, font, text, size).AndThen([&](auto measured) {
+        return Text(context, font,
+                    {.x = rect.x + Scaled(context, leftInset),
+                     .y = rect.y + (rect.height - measured.y) * 0.5F},
+                    text, color, size);
+    });
 }
 
 [[nodiscard]] auto TextCentered(DrawContext& context, const Rect& rect, std::string_view text,
                                 dgui::Color color, float size) -> Result<void> {
-    auto measured = Measure(context, context.desc.fonts.body, text, size);
-    if (measured.IsErr()) {
-        return Result<void>::Err(std::move(measured).TakeError());
-    }
-    return Text(context, context.desc.fonts.body,
-                {.x = rect.x + (rect.width - measured.Unwrap().x) * 0.5F,
-                 .y = rect.y + (rect.height - measured.Unwrap().y) * 0.5F},
-                text, color, size);
+    return Measure(context, context.desc.fonts.body, text, size).AndThen([&](auto measured) {
+        return Text(context, context.desc.fonts.body,
+                    {.x = rect.x + (rect.width - measured.x) * 0.5F,
+                     .y = rect.y + (rect.height - measured.y) * 0.5F},
+                    text, color, size);
+    });
 }
 
 [[nodiscard]] auto Hit(DrawContext& context, std::string_view id, const Rect& rect)
@@ -177,13 +173,11 @@ constexpr std::array kProfilerTools{
     if (!context.desc.interactionEnabled) {
         return Result<Interaction>::Ok({});
     }
-    auto hit = context.canvas.HitTarget({.id = {.value = id}, .rect = ToDguiRect(rect)});
-    if (hit.IsErr()) {
-        return Result<Interaction>::Err(std::move(hit).TakeError());
-    }
-    return Result<Interaction>::Ok({.hovered = hit.Unwrap().hovered,
-                                    .pressed = hit.Unwrap().active,
-                                    .clicked = hit.Unwrap().pressed});
+    return context.canvas.HitTarget({.id = {.value = id}, .rect = ToDguiRect(rect)})
+        .Map([](auto hit) {
+            return Interaction{
+                .hovered = hit.hovered, .pressed = hit.active, .clicked = hit.pressed};
+        });
 }
 
 [[nodiscard]] auto Icon(DrawContext& context, ui_theme::EditorIconRole role, const Rect& rect,

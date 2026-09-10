@@ -311,11 +311,7 @@ auto CommandRouter::ExecuteByName(std::string_view stableName,
     if (auto valid = Validate(); valid.IsErr()) {
         return valid;
     }
-    auto id = desc_.commands->Find(stableName);
-    if (id.IsErr()) {
-        return Result<void>::Err(std::move(id).TakeError());
-    }
-    return Execute(id.Unwrap(), services);
+    return desc_.commands->Find(stableName).AndThen([&](auto id) { return Execute(id, services); });
 }
 
 } // namespace duct::editor

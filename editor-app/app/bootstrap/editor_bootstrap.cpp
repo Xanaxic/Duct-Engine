@@ -589,12 +589,10 @@ auto RunBootstrap(const BootstrapDesc& desc) -> Result<void> {
             .createStartupSession =
                 [startupResourceRoot](std::vector<app::StartupGateSpec> productPlan,
                                       StartupLaunchSource launchSource) {
-                    auto visualSpec = BuildStartupVisualSpec(startupResourceRoot);
-                    if (visualSpec.IsErr()) {
-                        return Result<StartupSession>::Err(std::move(visualSpec).TakeError());
-                    }
-                    return StartupSession::Create(
-                        std::move(productPlan), std::move(visualSpec).Unwrap(), launchSource);
+                    return BuildStartupVisualSpec(startupResourceRoot).AndThen([&](auto spec) {
+                        return StartupSession::Create(std::move(productPlan), std::move(spec),
+                                                      launchSource);
+                    });
                 },
         });
     auto persisted = settingsSession.Persist();

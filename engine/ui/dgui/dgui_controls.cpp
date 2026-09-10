@@ -174,13 +174,11 @@ int ResizeDynamicTextInput(ImGuiInputTextCallbackData* callback) {
             ErrorCode::InvalidData, std::string(owner) + " resolved an invalid font binding",
             duct::ErrorSubsystem::Editor);
     }
-    auto nativeFont = detail::ResolveNativeFont(binding.handle, owner);
-    if (nativeFont.IsErr()) {
-        return Result<ResolvedControlFont>::Err(std::move(nativeFont).TakeError());
-    }
-    return Result<ResolvedControlFont>::Ok(ResolvedControlFont{
-        .binding = binding,
-        .nativeFont = nativeFont.Unwrap(),
+    return detail::ResolveNativeFont(binding.handle, owner).Map([&](auto nativeFont) {
+        return ResolvedControlFont{
+            .binding = binding,
+            .nativeFont = nativeFont,
+        };
     });
 }
 
@@ -191,13 +189,11 @@ int ResizeDynamicTextInput(ImGuiInputTextCallbackData* callback) {
         return ResolveControlFont(context, *role, owner);
     }
     if (const auto* binding = std::get_if<ui_theme::FontBinding>(&source)) {
-        auto nativeFont = detail::ResolveNativeFont(binding->handle, owner);
-        if (nativeFont.IsErr()) {
-            return Result<ResolvedControlFont>::Err(std::move(nativeFont).TakeError());
-        }
-        return Result<ResolvedControlFont>::Ok(ResolvedControlFont{
-            .binding = *binding,
-            .nativeFont = nativeFont.Unwrap(),
+        return detail::ResolveNativeFont(binding->handle, owner).Map([&](auto nativeFont) {
+            return ResolvedControlFont{
+                .binding = *binding,
+                .nativeFont = nativeFont,
+            };
         });
     }
     return Result<ResolvedControlFont>::Err(ErrorCode::InvalidData,

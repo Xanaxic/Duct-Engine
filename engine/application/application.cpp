@@ -250,13 +250,8 @@ auto ResolveEngineResourceRoot(const ApplicationDesc& desc, const config::Engine
     if (configuredRoot.IsErr()) {
         return Result<std::filesystem::path>::Err(std::move(configuredRoot).TakeError());
     }
-    auto resolvedPathResult =
-        ResolvePathAgainstConfig(configPath, std::move(configuredRoot).Unwrap());
-    if (resolvedPathResult.IsErr()) {
-        return Result<std::filesystem::path>::Err(std::move(resolvedPathResult).TakeError());
-    }
-
-    return ValidateEngineResourceRoot(std::move(resolvedPathResult).Unwrap());
+    return ResolvePathAgainstConfig(configPath, std::move(configuredRoot).Unwrap())
+        .AndThen([&](auto path) { return ValidateEngineResourceRoot(std::move(path)); });
 }
 
 auto RenderPathRequiresEngineResources(std::string_view mode) -> Result<bool> {
@@ -284,12 +279,10 @@ auto RenderPathRequiresEngineResources(std::string_view mode) -> Result<bool> {
 auto CreateRenderPath(std::string_view mode, RenderPathCreateContext context)
     -> Result<RenderPathRuntimeContract> {
     if (mode == "scene") {
-        auto result =
-            SceneRenderPathAdapter::Create(context.engine, std::string(context.shaderDirectory));
-        if (result.IsErr()) {
-            return Result<RenderPathRuntimeContract>::Err(std::move(result).TakeError());
-        }
-        return RenderPathRuntimeContract::CreateManagedPhysicalized(std::move(result).Unwrap());
+        return SceneRenderPathAdapter::Create(context.engine, std::string(context.shaderDirectory))
+            .AndThen([&](auto renderPath) {
+                return RenderPathRuntimeContract::CreateManagedPhysicalized(std::move(renderPath));
+            });
     }
     // Unknown mode is an explicit error — no silent clear-only fallback.
     return Result<RenderPathRuntimeContract>::Err(ErrorCode::InvalidData,

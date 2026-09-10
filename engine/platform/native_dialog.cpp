@@ -135,20 +135,16 @@ void SDLCALL DialogCallback(void* userdata, const char* const* filelist, int /*f
         if (desc.defaultFileName.empty()) {
             return Result<std::string>::Ok({});
         }
-        auto defaultFileName = io::PathFromUtf8(desc.defaultFileName);
-        if (defaultFileName.IsErr()) {
-            return Result<std::string>::Err(std::move(defaultFileName).TakeError());
-        }
-        return io::PathToUtf8(defaultFileName.Unwrap());
+        return io::PathFromUtf8(desc.defaultFileName).AndThen([&](auto path) {
+            return io::PathToUtf8(path);
+        });
     }
     if (desc.defaultFileName.empty()) {
         return io::PathToUtf8(desc.initialDirectory);
     }
-    auto defaultFileName = io::PathFromUtf8(desc.defaultFileName);
-    if (defaultFileName.IsErr()) {
-        return Result<std::string>::Err(std::move(defaultFileName).TakeError());
-    }
-    return io::PathToUtf8(desc.initialDirectory / defaultFileName.Unwrap());
+    return io::PathFromUtf8(desc.defaultFileName).AndThen([&](auto path) {
+        return io::PathToUtf8(desc.initialDirectory / path);
+    });
 }
 
 [[nodiscard]] auto BuildInitialLocation(const NativeFolderDialogDesc& desc) -> Result<std::string> {
@@ -383,13 +379,11 @@ auto NativeDialogOperation::Poll() const -> Result<NativeDialogOperationResult> 
         result = state_->result;
     }
 
-    auto normalized = detail::NormalizeNativeDialogBackendResult(result);
-    if (normalized.IsErr()) {
-        return Result<NativeDialogOperationResult>::Err(std::move(normalized).TakeError());
-    }
-    return Result<NativeDialogOperationResult>::Ok(NativeDialogOperationResult{
-        .status = NativeDialogOperationStatus::Completed,
-        .path = normalized.Unwrap(),
+    return detail::NormalizeNativeDialogBackendResult(result).Map([&](auto selectedPath) {
+        return NativeDialogOperationResult{
+            .status = NativeDialogOperationStatus::Completed,
+            .path = selectedPath,
+        };
     });
 }
 
@@ -433,29 +427,20 @@ auto BeginSelectFolderDialog(const NativeFolderDialogDesc& desc) -> Result<Nativ
 
 auto OpenFileDialog(const NativeFileDialogDesc& desc)
     -> Result<std::optional<std::filesystem::path>> {
-    auto operation = BeginOpenFileDialog(desc);
-    if (operation.IsErr()) {
-        return Result<std::optional<std::filesystem::path>>::Err(std::move(operation).TakeError());
-    }
-    return WaitForDialog(operation.Unwrap());
+    return BeginOpenFileDialog(desc).AndThen(
+        [&](auto operation) { return WaitForDialog(operation); });
 }
 
 auto SaveFileDialog(const NativeFileDialogDesc& desc)
     -> Result<std::optional<std::filesystem::path>> {
-    auto operation = BeginSaveFileDialog(desc);
-    if (operation.IsErr()) {
-        return Result<std::optional<std::filesystem::path>>::Err(std::move(operation).TakeError());
-    }
-    return WaitForDialog(operation.Unwrap());
+    return BeginSaveFileDialog(desc).AndThen(
+        [&](auto operation) { return WaitForDialog(operation); });
 }
 
 auto SelectFolderDialog(const NativeFolderDialogDesc& desc)
     -> Result<std::optional<std::filesystem::path>> {
-    auto operation = BeginSelectFolderDialog(desc);
-    if (operation.IsErr()) {
-        return Result<std::optional<std::filesystem::path>>::Err(std::move(operation).TakeError());
-    }
-    return WaitForDialog(operation.Unwrap());
+    return BeginSelectFolderDialog(desc).AndThen(
+        [&](auto operation) { return WaitForDialog(operation); });
 }
 
 } // namespace duct::platform

@@ -500,6 +500,61 @@ TEST(RenderResidencyManager, EnvironmentResidencyRequiresExplicitInertPolicy) {
     EXPECT_EQ(harness.manager->Metrics().residentEnvironmentCount, 1U);
 }
 
+TEST(RenderResidencyManager, FailedCubemapUploadRetiresTextureWithoutPublishingEnvironment) {
+    ResidencyHarness harness;
+    const auto textureCreates = harness.device.GetTextureCreateCount();
+    harness.device.SetFailNextCopyBufferToTexture(true);
+
+    auto failed =
+        harness.manager->GetInertEnvironment(EnvironmentResidencyPolicy::AllowNoEnvironment);
+
+    ASSERT_TRUE(failed.IsErr());
+    EXPECT_EQ(failed.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(failed.GetError().Message(), "mock: copy buffer to texture failure");
+    EXPECT_EQ(harness.device.GetCopyBufferToTextureCount(), 1U);
+    EXPECT_EQ(harness.device.GetTextureCreateCount(), textureCreates + 1U);
+    EXPECT_EQ(harness.manager->Metrics().residentEnvironmentCount, 0U);
+    EXPECT_EQ(harness.manager->Metrics().failedRequests, 1U);
+    for (const auto& resource : harness.device.CaptureResourceLeakReport().committedResources) {
+        EXPECT_FALSE(resource.debugName.starts_with("render_residency_inert_"))
+            << resource.debugName;
+    }
+
+    auto retry =
+        harness.manager->GetInertEnvironment(EnvironmentResidencyPolicy::AllowNoEnvironment);
+    ASSERT_TRUE(retry.IsOk()) << retry.GetError().Message();
+    EXPECT_EQ(harness.manager->Metrics().residentEnvironmentCount, 1U);
+}
+
+TEST(RenderResidencyManager, FailedBrdfUploadRetiresAllEnvironmentTexturesAndAllowsRetry) {
+    ResidencyHarness harness;
+    const auto textureCreates = harness.device.GetTextureCreateCount();
+    // The inert environment uploads six faces for each of its three single-mip cubes,
+    // then writes the BRDF staging buffer. Fail that write after the cubes succeed.
+    constexpr std::size_t kCubeUploads = 3U * 6U;
+    harness.device.SetFailWriteOnCall(harness.device.GetWriteBufferCount() + kCubeUploads + 1U);
+
+    auto failed =
+        harness.manager->GetInertEnvironment(EnvironmentResidencyPolicy::AllowNoEnvironment);
+
+    ASSERT_TRUE(failed.IsErr());
+    EXPECT_EQ(failed.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(failed.GetError().Message(), "mock: write buffer failure on call");
+    EXPECT_EQ(harness.device.GetCopyBufferToTextureCount(), kCubeUploads);
+    EXPECT_EQ(harness.device.GetTextureCreateCount(), textureCreates + 4U);
+    EXPECT_EQ(harness.manager->Metrics().residentEnvironmentCount, 0U);
+    EXPECT_EQ(harness.manager->Metrics().failedRequests, 1U);
+    for (const auto& resource : harness.device.CaptureResourceLeakReport().committedResources) {
+        EXPECT_FALSE(resource.debugName.starts_with("render_residency_inert_"))
+            << resource.debugName;
+    }
+
+    auto retry =
+        harness.manager->GetInertEnvironment(EnvironmentResidencyPolicy::AllowNoEnvironment);
+    ASSERT_TRUE(retry.IsOk()) << retry.GetError().Message();
+    EXPECT_EQ(harness.manager->Metrics().residentEnvironmentCount, 1U);
+}
+
 TEST(RenderResidencyManager, EnvironmentResidencyOwnsCubemapIrradiancePrefilterAndBrdfRecords) {
     ResidencyHarness harness;
     auto brdfTexture = MakeTexture(1, 1, duct::resource::TextureFormat::R16G16_SFloat);

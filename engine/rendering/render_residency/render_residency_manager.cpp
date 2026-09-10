@@ -214,14 +214,11 @@ static_assert(alignof(EnvironmentUniforms) == 16);
             upload.format = rhi::Format::R16G16B16A16_SFloat;
             upload.data = pixels.subspan(offset, mipBytes);
 
-            auto uploadResult =
-                batch != nullptr ? gpuRuntime.QueueUpload(*batch, upload) : [&]() -> Result<void> {
-                auto immediate = gpuRuntime.UploadTexture2D(upload);
-                if (immediate.IsErr()) {
-                    return Result<void>::Err(std::move(immediate).TakeError());
-                }
-                return gpuRuntime.ConsumeUpload(immediate.Unwrap());
-            }();
+            auto uploadResult = batch != nullptr
+                                    ? gpuRuntime.QueueUpload(*batch, upload)
+                                    : gpuRuntime.UploadTexture2D(upload).AndThen([&](auto token) {
+                                          return gpuRuntime.ConsumeUpload(std::move(token));
+                                      });
             if (uploadResult.IsErr()) {
                 auto retireResult = gpu_runtime::RetireAfterCompletedWork(
                     gpuRuntime, residency.texture, "render_residency_cube_error");
@@ -729,13 +726,9 @@ auto RenderResidencyManager::CreateTextureRecord(
     upload.data = texture.GetData();
     auto uploadResult = transaction != nullptr
                             ? gpuRuntime_->QueueUpload(transaction->impl_->batch, upload)
-                            : [&]() -> Result<void> {
-        auto immediate = gpuRuntime_->UploadTexture2D(upload);
-        if (immediate.IsErr()) {
-            return Result<void>::Err(std::move(immediate).TakeError());
-        }
-        return gpuRuntime_->ConsumeUpload(immediate.Unwrap());
-    }();
+                            : gpuRuntime_->UploadTexture2D(upload).AndThen([&](auto token) {
+                                  return gpuRuntime_->ConsumeUpload(std::move(token));
+                              });
     if (uploadResult.IsErr()) {
         auto retireResult = gpu_runtime::RetireAfterCompletedWork(
             *gpuRuntime_, record.texture, "render_residency_texture_error");
@@ -1330,13 +1323,9 @@ auto RenderResidencyManager::CreateInertEnvironmentRecord(
     brdfUpload.data = blackBrdf;
     auto brdfUploadResult = transaction != nullptr
                                 ? gpuRuntime_->QueueUpload(transaction->impl_->batch, brdfUpload)
-                                : [&]() -> Result<void> {
-        auto immediate = gpuRuntime_->UploadTexture2D(brdfUpload);
-        if (immediate.IsErr()) {
-            return Result<void>::Err(std::move(immediate).TakeError());
-        }
-        return gpuRuntime_->ConsumeUpload(immediate.Unwrap());
-    }();
+                                : gpuRuntime_->UploadTexture2D(brdfUpload).AndThen([&](auto token) {
+                                      return gpuRuntime_->ConsumeUpload(std::move(token));
+                                  });
     if (brdfUploadResult.IsErr()) {
         DestroyEnvironmentRecord(record);
         return Result<EnvironmentResidencyRecord>::Err(std::move(brdfUploadResult).TakeError());

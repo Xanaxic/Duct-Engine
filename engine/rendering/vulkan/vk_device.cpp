@@ -1077,12 +1077,11 @@ auto VulkanDevice::ValidateBindGroupBinding(std::uint32_t groupIndex, PipelineHa
         return Result<VkDescriptorSet>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                             duct::ErrorSubsystem::Rendering);
     }
-    auto slotsResult = impl_->pipelineManager_.GetPipelineLayoutBindGroupLayouts(pipelineLayout);
-    if (slotsResult.IsErr()) {
-        return Result<VkDescriptorSet>::Err(std::move(slotsResult).TakeError());
-    }
-    return impl_->descriptorBinder_.ValidateBindGroupBinding(groupIndex, slotsResult.Unwrap().get(),
-                                                             bindGroup);
+    return impl_->pipelineManager_.GetPipelineLayoutBindGroupLayouts(pipelineLayout)
+        .AndThen([&](auto slot) {
+            return impl_->descriptorBinder_.ValidateBindGroupBinding(groupIndex, slot.get(),
+                                                                     bindGroup);
+        });
 }
 
 // ── UpdateBindGroup ───────────────────────────────────────────

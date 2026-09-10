@@ -231,16 +231,15 @@ auto RunEditor(const WorkspaceLaunchDesc& launchDesc) -> duct::Result<WorkspaceR
          assetBrowserVisualReview = launchDesc.assetBrowserVisualReview,
          settings = launchDesc.settings](
             app::RenderPathCreateContext context) -> Result<app::RenderPathRuntimeContract> {
-        auto pathResult = EditorRenderPath::Create(
-            std::move(context), {.consoleVisualReview = consoleVisualReview,
-                                 .sceneVisualReview = sceneVisualReview,
-                                 .assetBrowserVisualReview = assetBrowserVisualReview,
-                                 .settings = settings});
-        if (pathResult.IsErr()) {
-            return Result<app::RenderPathRuntimeContract>::Err(std::move(pathResult).TakeError());
-        }
-        return app::RenderPathRuntimeContract::CreateManagedPhysicalized(
-            std::move(pathResult).Unwrap());
+        return EditorRenderPath::Create(std::move(context),
+                                        {.consoleVisualReview = consoleVisualReview,
+                                         .sceneVisualReview = sceneVisualReview,
+                                         .assetBrowserVisualReview = assetBrowserVisualReview,
+                                         .settings = settings})
+            .AndThen([&](auto renderPath) {
+                return app::RenderPathRuntimeContract::CreateManagedPhysicalized(
+                    std::move(renderPath));
+            });
     };
 
     DUCT_LOG_INFO(kLogCategory, "Creating editor application");
@@ -319,14 +318,12 @@ auto RunProjectManager(const ProjectManagerLaunchDesc& launchDesc)
                 .windowChromeMode = windowChromeMode,
                 .settings = launchDesc.settings,
             };
-            auto pathResult = ProjectManagerRenderPath::Create(
-                context.engine, std::string(context.shaderDirectory), std::move(pathDesc));
-            if (pathResult.IsErr()) {
-                return Result<app::RenderPathRuntimeContract>::Err(
-                    std::move(pathResult).TakeError());
-            }
-            return app::RenderPathRuntimeContract::CreateManagedImported(
-                std::move(pathResult).Unwrap());
+            return ProjectManagerRenderPath::Create(
+                       context.engine, std::string(context.shaderDirectory), std::move(pathDesc))
+                .AndThen([&](auto renderPath) {
+                    return app::RenderPathRuntimeContract::CreateManagedImported(
+                        std::move(renderPath));
+                });
         };
 
         DUCT_LOG_INFO(kLogCategory, "Creating project manager application");

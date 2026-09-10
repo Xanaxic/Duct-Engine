@@ -39,11 +39,9 @@ namespace {
         resources.outputFormat = rhi::Format::Undefined;
         return Result<void>::Ok();
     }
-    auto token = IssueCompletedRetirementToken(gpuRuntime, debugName);
-    if (token.IsErr()) {
-        return Result<void>::Err(std::move(token).TakeError());
-    }
-    return DestroyTonemapPassResources(*gpuRuntime, resources, token.Unwrap());
+    return IssueCompletedRetirementToken(gpuRuntime, debugName).AndThen([&](auto token) {
+        return DestroyTonemapPassResources(*gpuRuntime, resources, token);
+    });
 }
 
 [[nodiscard]] auto DisplayDomainForOutput(const render::ColorGraphBinding& displayColor)

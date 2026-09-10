@@ -947,12 +947,9 @@ struct NoiseSettings {
                                   "NoiseSettings frequency/amplitude must be finite",
                                   duct::ErrorSubsystem::Core);
     }
-    auto result = TryFBM2D(x * settings.frequency, y * settings.frequency, settings.octaves,
-                           settings.lacunarity, settings.gain, settings.seed);
-    if (result.IsErr()) {
-        return result;
-    }
-    return Result<float>::Ok(result.Unwrap() * settings.amplitude);
+    return TryFBM2D(x * settings.frequency, y * settings.frequency, settings.octaves,
+                    settings.lacunarity, settings.gain, settings.seed)
+        .Map([&](auto noise) { return noise * settings.amplitude; });
 }
 
 [[nodiscard]] inline float FBM2D(const NoiseSettings& settings, float x, float y) {
@@ -967,12 +964,9 @@ struct NoiseSettings {
                                   "NoiseSettings frequency/amplitude must be finite",
                                   duct::ErrorSubsystem::Core);
     }
-    auto result = TryFBM3D(x * settings.frequency, y * settings.frequency, z * settings.frequency,
-                           settings.octaves, settings.lacunarity, settings.gain, settings.seed);
-    if (result.IsErr()) {
-        return result;
-    }
-    return Result<float>::Ok(result.Unwrap() * settings.amplitude);
+    return TryFBM3D(x * settings.frequency, y * settings.frequency, z * settings.frequency,
+                    settings.octaves, settings.lacunarity, settings.gain, settings.seed)
+        .Map([&](auto noise) { return noise * settings.amplitude; });
 }
 
 [[nodiscard]] inline float FBM3D(const NoiseSettings& settings, float x, float y, float z) {
