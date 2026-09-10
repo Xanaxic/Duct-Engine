@@ -72,7 +72,7 @@ struct ProjectManagerCreateDraftProjection {
                                                             bool createCapability)
     -> Result<ProjectManagerCreateDraftProjection>;
 
-void ConfigureProjectManagerMaximizeButtonPresentation(
+void ConfigureProjectManagerMaximizeButton(
     platform::WindowHitTestProvider& provider) noexcept;
 [[nodiscard]] auto ShouldExecuteProjectManagerMaximizeAction(
     const platform::WindowChromeCapabilities& capabilities) noexcept -> bool;
@@ -83,7 +83,7 @@ void ConfigureProjectManagerMaximizeButtonPresentation(
 void RemapProjectManagerSelection(ProjectManagerSurfaceState& state,
                                   std::span<const ProjectManagerProjectView> projects,
                                   std::string_view previousProjectId) noexcept;
-void SyncProjectManagerOperationFeedbackPresentation(ProjectManagerSurfaceState& state,
+void SyncProjectManagerOperationFeedback(ProjectManagerSurfaceState& state,
                                                      bool hasFeedback) noexcept;
 [[nodiscard]] auto
 ApplyProjectManagerLocationSelection(ProjectManagerSurfaceState& state,

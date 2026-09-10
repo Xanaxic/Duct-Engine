@@ -114,8 +114,8 @@ void D3D12Device::Impl::ReleaseAllRegisteredResources() noexcept {
             record.pipeline = D3D12GraphicsPipeline{};
         });
     registries_.pipelineLayouts.ForEachRecord([](std::uint32_t, D3D12PipelineLayoutRecord& record) {
-        record.rootSignature = D3D12RootSignature{};
-        record.rootSignaturePlan = D3D12RootSignaturePlan{};
+        record.rootSignature = RootSignature{};
+        record.rootSignaturePlan = RootSignaturePlan{};
         record.bindGroupLayouts.clear();
         record.pushConstantRanges.clear();
     });
@@ -170,7 +170,7 @@ void D3D12Device::Impl::ReleaseAllRegisteredResources() noexcept {
 [[nodiscard]] auto D3D12Device::Impl::BeginFrameExecution() -> Result<void> {
     auto beginResult = frameExecutor_.BeginFrame();
     if (beginResult.IsOk()) {
-        ReleaseCompletedRetirements();
+        ReleaseRetired();
     }
     return beginResult;
 }
@@ -178,7 +178,7 @@ void D3D12Device::Impl::ReleaseAllRegisteredResources() noexcept {
 [[nodiscard]] auto D3D12Device::Impl::WaitForGpu() -> Result<void> {
     auto waitResult = frameExecutor_.WaitForGpu();
     if (waitResult.IsOk()) {
-        ReleaseCompletedRetirements();
+        ReleaseRetired();
     }
     return waitResult;
 }
@@ -187,7 +187,7 @@ void D3D12Device::Impl::ReleaseAllRegisteredResources() noexcept {
     -> Result<void> {
     auto waitResult = frameExecutor_.WaitForFrameCompletion(context);
     if (waitResult.IsOk()) {
-        ReleaseCompletedRetirements();
+        ReleaseRetired();
     }
     return waitResult;
 }
@@ -228,7 +228,7 @@ D3D12Device::Impl::SubmitAndWaitInternalCopy(D3D12InternalCopyCommandList& comma
                                              const char* operation) -> Result<void> {
     auto submitResult = frameExecutor_.SubmitAndWaitInternalCopy(command, operation);
     if (submitResult.IsOk()) {
-        ReleaseCompletedRetirements();
+        ReleaseRetired();
     }
     return submitResult;
 }
@@ -237,9 +237,9 @@ D3D12Device::Impl::SubmitAndWaitInternalCopy(D3D12InternalCopyCommandList& comma
     return frameExecutor_.RefreshCompletedGpuProgress();
 }
 
-void D3D12Device::Impl::ReleaseCompletedRetirements() noexcept {
-    ReleaseCompletedResourceRetirements();
-    ReleaseCompletedDescriptorRetirements();
+void D3D12Device::Impl::ReleaseRetired() noexcept {
+    ReleaseRetiredResources();
+    ReleaseRetiredDescriptors();
 }
 
 D3D12Device::D3D12Device() noexcept = default;
@@ -297,7 +297,7 @@ auto D3D12Device::Create(const Config& config, const AdapterInfo& adapter,
     }
     impl->descriptorStorage_ = std::move(descriptorStorageResult).Unwrap();
 
-    auto allocatorInitResult = impl->gpuAllocator_.Init(D3D12GpuAllocatorInitInfo{
+    auto allocatorInitResult = impl->gpuAllocator_.Init(GpuAllocatorInitInfo{
         .adapter = impl->adapter_.Get(),
         .device = impl->device_.Get(),
         .enableDebugLabels = config.enableDebugLabels,
@@ -307,7 +307,7 @@ auto D3D12Device::Create(const Config& config, const AdapterInfo& adapter,
         return Result<DeviceCreateResult>::Err(std::move(allocatorInitResult).TakeError());
     }
     impl->capabilities_ = QueryD3D12BackendCapabilities(*impl->device_.Get(), impl->gpuAllocator_);
-    DUCT_TRY(ValidateDeviceCreateRequiredCapabilities(impl->capabilities_));
+    DUCT_TRY(ValidateRequiredDeviceCapabilities(impl->capabilities_));
     impl->featureProfile_ = MakeD3D12FeatureProfile(impl->capabilities_);
 
     D3D12_COMMAND_QUEUE_DESC queueDesc{};
@@ -520,7 +520,7 @@ auto D3D12Device::IssueCompletedRetirementToken(
         impl_->frameExecutor_.IssueCompletedRetirementToken(
             queue, debugName);
     if (token.IsOk()) {
-        impl_->ReleaseCompletedRetirements();
+        impl_->ReleaseRetired();
     }
     return token;
 }
@@ -562,7 +562,7 @@ auto D3D12Device::BeginCommandList() -> Result<CommandList*> {
             "D3D12 BeginCommandList called while the current frame command list is active",
             duct::ErrorSubsystem::Rendering);
     }
-    auto nativeCommandList = impl_->frameExecutor_.ResetCurrentCommandListForRecording();
+    auto nativeCommandList = impl_->frameExecutor_.ResetCurrentCommandList();
     if (nativeCommandList.IsErr()) {
         return Result<CommandList*>::Err(std::move(nativeCommandList).TakeError());
     }

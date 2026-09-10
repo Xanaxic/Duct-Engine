@@ -218,7 +218,7 @@ auto D3D12FrameExecutor::NativeCommandList() const noexcept -> ID3D12GraphicsCom
     return commandList_.Get();
 }
 
-auto D3D12FrameExecutor::ResetCurrentCommandListForRecording()
+auto D3D12FrameExecutor::ResetCurrentCommandList()
     -> Result<ID3D12GraphicsCommandList*> {
     DUCT_TRY(RequireInitialized("D3D12 ResetCurrentCommandListForRecording"));
     if (!frameInProgress_) {

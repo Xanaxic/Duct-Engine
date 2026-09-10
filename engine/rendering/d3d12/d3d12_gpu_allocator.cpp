@@ -24,9 +24,9 @@ namespace duct::rhi::d3d12 {
 
 namespace {
 
-constexpr std::uint32_t kD3D12PlacedResourceFamilyCount = 4;
+constexpr std::uint32_t kPlacedResourceFamilyCount = 4;
 
-[[nodiscard]] auto DomainIndex(D3D12GpuAllocationDomain domain) noexcept -> std::size_t {
+[[nodiscard]] auto DomainIndex(GpuAllocationDomain domain) noexcept -> std::size_t {
     return static_cast<std::size_t>(domain);
 }
 
@@ -43,7 +43,7 @@ constexpr std::uint32_t kD3D12PlacedResourceFamilyCount = 4;
     return result == E_OUTOFMEMORY ? ErrorCode::OutOfGPUMemory : ErrorCode::InvalidData;
 }
 
-[[nodiscard]] auto BuildAllocationContext(const D3D12GpuAllocationCreateInfo& createInfo)
+[[nodiscard]] auto BuildAllocationContext(const GpuAllocationCreateInfo& createInfo)
     -> std::string {
     std::string message = std::string(ToString(createInfo.resourceKind)) +
                           " allocation: size=" + std::to_string(createInfo.size) +
@@ -162,8 +162,8 @@ constexpr std::uint32_t kD3D12PlacedResourceFamilyCount = 4;
     return D3D12_HEAP_FLAG_NONE;
 }
 
-[[nodiscard]] auto D3D12PlacedResourceFamily(PlacedResourceKind resourceKind,
-                                             const D3D12_RESOURCE_DESC& resourceDesc)
+[[nodiscard]] auto PlacedResourceFamily(PlacedResourceKind resourceKind,
+                                        const D3D12_RESOURCE_DESC& resourceDesc)
     -> Result<std::uint32_t> {
     if (resourceKind == PlacedResourceKind::Buffer) {
         if (resourceDesc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER) {
@@ -191,11 +191,11 @@ constexpr std::uint32_t kD3D12PlacedResourceFamilyCount = 4;
         duct::ErrorSubsystem::Rendering);
 }
 
-[[nodiscard]] auto IsResidencyRiskDomain(D3D12GpuAllocationDomain domain) noexcept -> bool {
-    return domain == D3D12GpuAllocationDomain::DeviceLocal ||
-           domain == D3D12GpuAllocationDomain::DeviceLocalHostVisible ||
-           domain == D3D12GpuAllocationDomain::TransientFrame ||
-           domain == D3D12GpuAllocationDomain::BackendPrivate;
+[[nodiscard]] auto IsResidencyRiskDomain(GpuAllocationDomain domain) noexcept -> bool {
+    return domain == GpuAllocationDomain::DeviceLocal ||
+           domain == GpuAllocationDomain::DeviceLocalHostVisible ||
+           domain == GpuAllocationDomain::TransientFrame ||
+           domain == GpuAllocationDomain::BackendPrivate;
 }
 
 [[nodiscard]] auto ValidateD3D12TextureDesc(const TextureDesc& desc) -> Result<void> {
@@ -227,128 +227,126 @@ constexpr std::uint32_t kD3D12PlacedResourceFamilyCount = 4;
 
 } // namespace
 
-auto ToString(D3D12GpuAllocationDomain domain) noexcept -> const char* {
+auto ToString(GpuAllocationDomain domain) noexcept -> const char* {
     switch (domain) {
-    case D3D12GpuAllocationDomain::DeviceLocal:
+    case GpuAllocationDomain::DeviceLocal:
         return "DeviceLocal";
-    case D3D12GpuAllocationDomain::DeviceLocalHostVisible:
+    case GpuAllocationDomain::DeviceLocalHostVisible:
         return "DeviceLocalHostVisible";
-    case D3D12GpuAllocationDomain::Upload:
+    case GpuAllocationDomain::Upload:
         return "Upload";
-    case D3D12GpuAllocationDomain::Readback:
+    case GpuAllocationDomain::Readback:
         return "Readback";
-    case D3D12GpuAllocationDomain::TransientFrame:
+    case GpuAllocationDomain::TransientFrame:
         return "TransientFrame";
-    case D3D12GpuAllocationDomain::BackendPrivate:
+    case GpuAllocationDomain::BackendPrivate:
         return "BackendPrivate";
-    case D3D12GpuAllocationDomain::Count:
+    case GpuAllocationDomain::Count:
         break;
     }
     return "Unknown";
 }
 
-auto ToString(D3D12GpuAllocationResourceKind kind) noexcept -> const char* {
+auto ToString(GpuAllocationResourceKind kind) noexcept -> const char* {
     switch (kind) {
-    case D3D12GpuAllocationResourceKind::Buffer:
+    case GpuAllocationResourceKind::Buffer:
         return "Buffer";
-    case D3D12GpuAllocationResourceKind::Texture:
+    case GpuAllocationResourceKind::Texture:
         return "Texture";
-    case D3D12GpuAllocationResourceKind::BackendPrivate:
+    case GpuAllocationResourceKind::BackendPrivate:
         return "BackendPrivate";
     }
     return "Unknown";
 }
 
-auto DomainForMemoryUsage(MemoryUsage usage) noexcept -> D3D12GpuAllocationDomain {
+auto DomainForMemoryUsage(MemoryUsage usage) noexcept -> GpuAllocationDomain {
     switch (usage) {
     case MemoryUsage::GpuOnly:
-        return D3D12GpuAllocationDomain::DeviceLocal;
+        return GpuAllocationDomain::DeviceLocal;
     case MemoryUsage::CpuToGpu:
-        return D3D12GpuAllocationDomain::Upload;
+        return GpuAllocationDomain::Upload;
     case MemoryUsage::GpuToCpu:
-        return D3D12GpuAllocationDomain::Readback;
+        return GpuAllocationDomain::Readback;
     }
-    return D3D12GpuAllocationDomain::DeviceLocal;
+    return GpuAllocationDomain::DeviceLocal;
 }
 
-auto DomainForGpuMemoryDomain(GpuMemoryDomain domain) noexcept -> D3D12GpuAllocationDomain {
+auto DomainForGpuMemoryDomain(GpuMemoryDomain domain) noexcept -> GpuAllocationDomain {
     switch (domain) {
     case GpuMemoryDomain::DeviceLocal:
     case GpuMemoryDomain::AccelerationStructure:
     case GpuMemoryDomain::AccelerationStructureScratch:
-        return D3D12GpuAllocationDomain::DeviceLocal;
+        return GpuAllocationDomain::DeviceLocal;
     case GpuMemoryDomain::DeviceLocalHostVisible:
-        return D3D12GpuAllocationDomain::DeviceLocalHostVisible;
+        return GpuAllocationDomain::DeviceLocalHostVisible;
     case GpuMemoryDomain::Upload:
-        return D3D12GpuAllocationDomain::Upload;
+        return GpuAllocationDomain::Upload;
     case GpuMemoryDomain::Readback:
-        return D3D12GpuAllocationDomain::Readback;
+        return GpuAllocationDomain::Readback;
     case GpuMemoryDomain::TransientFrame:
-        return D3D12GpuAllocationDomain::TransientFrame;
+        return GpuAllocationDomain::TransientFrame;
     case GpuMemoryDomain::BackendPrivate:
-        return D3D12GpuAllocationDomain::BackendPrivate;
+        return GpuAllocationDomain::BackendPrivate;
     }
-    return D3D12GpuAllocationDomain::DeviceLocal;
+    return GpuAllocationDomain::DeviceLocal;
 }
 
-auto RequiresD3D12GpuVirtualAddress(const BufferDesc& desc) noexcept -> bool {
+auto RequiresGpuVirtualAddress(const BufferDesc& desc) noexcept -> bool {
     return HasAnyFlag(desc.usage, BufferUsage::DeviceAddressable);
 }
 
-auto BuildD3D12GpuAllocationPolicy(D3D12GpuAllocationDomain domain) noexcept
-    -> D3D12GpuAllocationPolicy {
+auto BuildGpuAllocationPolicy(GpuAllocationDomain domain) noexcept -> GpuAllocationPolicy {
     switch (domain) {
-    case D3D12GpuAllocationDomain::DeviceLocal:
-    case D3D12GpuAllocationDomain::DeviceLocalHostVisible:
-    case D3D12GpuAllocationDomain::TransientFrame:
-    case D3D12GpuAllocationDomain::BackendPrivate:
-        return D3D12GpuAllocationPolicy{
+    case GpuAllocationDomain::DeviceLocal:
+    case GpuAllocationDomain::DeviceLocalHostVisible:
+    case GpuAllocationDomain::TransientFrame:
+    case GpuAllocationDomain::BackendPrivate:
+        return GpuAllocationPolicy{
             .heapType = D3D12_HEAP_TYPE_DEFAULT,
-            .cpuVisible = domain == D3D12GpuAllocationDomain::DeviceLocalHostVisible,
+            .cpuVisible = domain == GpuAllocationDomain::DeviceLocalHostVisible,
             .prefersDeviceLocal = true,
         };
-    case D3D12GpuAllocationDomain::Upload:
-        return D3D12GpuAllocationPolicy{
+    case GpuAllocationDomain::Upload:
+        return GpuAllocationPolicy{
             .heapType = D3D12_HEAP_TYPE_UPLOAD,
             .cpuVisible = true,
             .prefersDeviceLocal = false,
         };
-    case D3D12GpuAllocationDomain::Readback:
-        return D3D12GpuAllocationPolicy{
+    case GpuAllocationDomain::Readback:
+        return GpuAllocationPolicy{
             .heapType = D3D12_HEAP_TYPE_READBACK,
             .cpuVisible = true,
             .prefersDeviceLocal = false,
         };
-    case D3D12GpuAllocationDomain::Count:
+    case GpuAllocationDomain::Count:
         break;
     }
     return {};
 }
 
-auto MakeD3D12BackingAllocationCreateInfo(const BackingBlockDesc& desc)
-    -> Result<D3D12GpuAllocationCreateInfo> {
+auto MakeBackingAllocationCreateInfo(const BackingBlockDesc& desc)
+    -> Result<GpuAllocationCreateInfo> {
     DUCT_TRY(Validate(desc));
 
-    return Result<D3D12GpuAllocationCreateInfo>::Ok(D3D12GpuAllocationCreateInfo{
+    return Result<GpuAllocationCreateInfo>::Ok(GpuAllocationCreateInfo{
         .size = desc.size,
         .alignment = desc.alignment,
         .domain = DomainForGpuMemoryDomain(desc.domain),
-        .resourceKind = D3D12GpuAllocationResourceKind::BackendPrivate,
+        .resourceKind = GpuAllocationResourceKind::BackendPrivate,
         .debugName = desc.debugName,
         .budgetClass = desc.budgetClass,
         .heapFlags = BackingHeapFlags(desc.allowedResourceKinds),
     });
 }
 
-auto MakeD3D12BufferAllocationCreateInfo(const BufferDesc& desc)
-    -> Result<D3D12GpuAllocationCreateInfo> {
+auto MakeBufferAllocationCreateInfo(const BufferDesc& desc) -> Result<GpuAllocationCreateInfo> {
     DUCT_TRY(Validate(desc));
 
-    return Result<D3D12GpuAllocationCreateInfo>::Ok(D3D12GpuAllocationCreateInfo{
+    return Result<GpuAllocationCreateInfo>::Ok(GpuAllocationCreateInfo{
         .size = desc.size,
         .alignment = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT,
         .domain = DomainForMemoryUsage(desc.memoryUsage),
-        .resourceKind = D3D12GpuAllocationResourceKind::Buffer,
+        .resourceKind = GpuAllocationResourceKind::Buffer,
         .debugName = desc.debugName,
         .budgetClass = desc.memoryUsage == MemoryUsage::GpuToCpu ? GpuMemoryBudgetClass::Readback
                                                                  : GpuMemoryBudgetClass::Default,
@@ -356,22 +354,21 @@ auto MakeD3D12BufferAllocationCreateInfo(const BufferDesc& desc)
     });
 }
 
-auto MakeD3D12TextureAllocationCreateInfo(const TextureDesc& desc)
-    -> Result<D3D12GpuAllocationCreateInfo> {
+auto MakeTextureAllocationCreateInfo(const TextureDesc& desc) -> Result<GpuAllocationCreateInfo> {
     DUCT_TRY(ValidateD3D12TextureDesc(desc));
 
-    return Result<D3D12GpuAllocationCreateInfo>::Ok(D3D12GpuAllocationCreateInfo{
+    return Result<GpuAllocationCreateInfo>::Ok(GpuAllocationCreateInfo{
         .size = ApproxTextureBytes(desc),
         .alignment = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT,
-        .domain = D3D12GpuAllocationDomain::DeviceLocal,
-        .resourceKind = D3D12GpuAllocationResourceKind::Texture,
+        .domain = GpuAllocationDomain::DeviceLocal,
+        .resourceKind = GpuAllocationResourceKind::Texture,
         .debugName = desc.debugName,
         .budgetClass = GpuMemoryBudgetClass::Default,
         .heapFlags = D3D12_HEAP_FLAG_NONE,
     });
 }
 
-auto MakeD3D12BufferResourceDesc(const BufferDesc& desc) -> Result<D3D12_RESOURCE_DESC> {
+auto MakeBufferResourceDesc(const BufferDesc& desc) -> Result<D3D12_RESOURCE_DESC> {
     DUCT_TRY(Validate(desc));
 
     D3D12_RESOURCE_DESC resourceDesc{};
@@ -389,7 +386,7 @@ auto MakeD3D12BufferResourceDesc(const BufferDesc& desc) -> Result<D3D12_RESOURC
     return Result<D3D12_RESOURCE_DESC>::Ok(resourceDesc);
 }
 
-auto MakeD3D12TextureResourceDesc(const TextureDesc& desc) -> Result<D3D12_RESOURCE_DESC> {
+auto MakeTextureResourceDesc(const TextureDesc& desc) -> Result<D3D12_RESOURCE_DESC> {
     DUCT_TRY(ValidateD3D12TextureDesc(desc));
 
     const DXGI_FORMAT format = ToD3D12TextureResourceFormat(desc.format, desc.usage);
@@ -409,8 +406,7 @@ auto MakeD3D12TextureResourceDesc(const TextureDesc& desc) -> Result<D3D12_RESOU
     return Result<D3D12_RESOURCE_DESC>::Ok(resourceDesc);
 }
 
-auto MakeD3D12OptimizedClearValue(const TextureDesc& desc)
-    -> Result<std::optional<D3D12_CLEAR_VALUE>> {
+auto MakeOptimizedClearValue(const TextureDesc& desc) -> Result<std::optional<D3D12_CLEAR_VALUE>> {
     DUCT_TRY(ValidateD3D12TextureDesc(desc));
     if (!desc.optimizedClearValue.has_value()) {
         return Result<std::optional<D3D12_CLEAR_VALUE>>::Ok(std::nullopt);
@@ -430,25 +426,23 @@ auto MakeD3D12OptimizedClearValue(const TextureDesc& desc)
     return Result<std::optional<D3D12_CLEAR_VALUE>>::Ok(clearValue);
 }
 
-auto D3D12PlacedResourceCompatibilityMask(PlacedResourceKind resourceKind,
-                                          GpuMemoryDomain domain,
-                                          const D3D12_RESOURCE_DESC& resourceDesc)
+auto PlacedResourceCompatibilityMask(PlacedResourceKind resourceKind, GpuMemoryDomain domain,
+                                     const D3D12_RESOURCE_DESC& resourceDesc)
     -> Result<std::uint32_t> {
-    auto family = D3D12PlacedResourceFamily(resourceKind, resourceDesc);
+    auto family = PlacedResourceFamily(resourceKind, resourceDesc);
     if (family.IsErr()) {
         return Result<std::uint32_t>::Err(std::move(family).TakeError());
     }
 
     const auto allocationDomain = DomainForGpuMemoryDomain(domain);
-    if (allocationDomain == D3D12GpuAllocationDomain::Count) {
+    if (allocationDomain == GpuAllocationDomain::Count) {
         return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
                                           "D3D12 placed compatibility mask: invalid memory domain",
                                           duct::ErrorSubsystem::Rendering);
     }
 
     const std::uint32_t bit =
-        static_cast<std::uint32_t>(allocationDomain) * kD3D12PlacedResourceFamilyCount +
-        family.Unwrap();
+        static_cast<std::uint32_t>(allocationDomain) * kPlacedResourceFamilyCount + family.Unwrap();
     if (bit >= 32) {
         return Result<std::uint32_t>::Err(
             ErrorCode::InvalidData,
@@ -458,9 +452,8 @@ auto D3D12PlacedResourceCompatibilityMask(PlacedResourceKind resourceKind,
     return Result<std::uint32_t>::Ok(1u << bit);
 }
 
-void D3D12GpuAllocatorStats::RecordAllocation(D3D12GpuAllocationDomain domain,
-                                              std::uint64_t size) noexcept {
-    if (domain == D3D12GpuAllocationDomain::Count) {
+void GpuAllocatorStats::RecordAllocation(GpuAllocationDomain domain, std::uint64_t size) noexcept {
+    if (domain == GpuAllocationDomain::Count) {
         return;
     }
     ++liveAllocationCount;
@@ -468,9 +461,8 @@ void D3D12GpuAllocatorStats::RecordAllocation(D3D12GpuAllocationDomain domain,
     liveBytesByDomain[DomainIndex(domain)] += size;
 }
 
-void D3D12GpuAllocatorStats::RecordRelease(D3D12GpuAllocationDomain domain,
-                                           std::uint64_t size) noexcept {
-    if (domain == D3D12GpuAllocationDomain::Count) {
+void GpuAllocatorStats::RecordRelease(GpuAllocationDomain domain, std::uint64_t size) noexcept {
+    if (domain == GpuAllocationDomain::Count) {
         return;
     }
     if (liveAllocationCount > 0) {
@@ -481,9 +473,9 @@ void D3D12GpuAllocatorStats::RecordRelease(D3D12GpuAllocationDomain domain,
     domainBytes = domainBytes >= size ? domainBytes - size : 0;
 }
 
-void D3D12GpuAllocatorStats::RecordResidencyRiskPlacement(
-    D3D12GpuAllocationDomain domain, D3D12GpuAllocationResourceKind resourceKind,
-    const char* debugName, std::uint64_t size) {
+void GpuAllocatorStats::RecordResidencyRiskPlacement(GpuAllocationDomain domain,
+                                                     GpuAllocationResourceKind resourceKind,
+                                                     const char* debugName, std::uint64_t size) {
     ++residencyRiskPlacementCount;
     placementDiagnostics.push_back(GpuPressureDiagnostic{
         .kind = GpuPressureDiagnosticKind::NonPreferredHeapPlacement,
@@ -497,35 +489,33 @@ void D3D12GpuAllocatorStats::RecordResidencyRiskPlacement(
     });
 }
 
-auto D3D12GpuAllocatorStats::CapturePlacementDiagnostics() const
-    -> std::vector<GpuPressureDiagnostic> {
+auto GpuAllocatorStats::CapturePlacementDiagnostics() const -> std::vector<GpuPressureDiagnostic> {
     return placementDiagnostics;
 }
 
-auto D3D12GpuAllocatorStats::LiveBytesForDomain(D3D12GpuAllocationDomain domain) const noexcept
+auto GpuAllocatorStats::LiveBytesForDomain(GpuAllocationDomain domain) const noexcept
     -> std::uint64_t {
-    if (domain == D3D12GpuAllocationDomain::Count) {
+    if (domain == GpuAllocationDomain::Count) {
         return 0;
     }
     return liveBytesByDomain[DomainIndex(domain)];
 }
 
-D3D12GpuAllocation::D3D12GpuAllocation(D3D12MA::Allocation* allocation, std::uint64_t size,
-                                       std::uint64_t offset, D3D12GpuAllocationDomain domain,
-                                       D3D12GpuAllocationResourceKind resourceKind,
-                                       std::string debugName, std::uint64_t creationSerial,
-                                       GpuMemoryBudgetClass budgetClass, bool cpuVisible,
-                                       bool committedResourceHeap)
+GpuAllocation::GpuAllocation(D3D12MA::Allocation* allocation, std::uint64_t size,
+                             std::uint64_t offset, GpuAllocationDomain domain,
+                             GpuAllocationResourceKind resourceKind, std::string debugName,
+                             std::uint64_t creationSerial, GpuMemoryBudgetClass budgetClass,
+                             bool cpuVisible, bool committedResourceHeap)
     : allocation_(allocation), size_(size), offset_(offset), domain_(domain),
       resourceKind_(resourceKind), debugName_(std::move(debugName)),
       creationSerial_(creationSerial), budgetClass_(budgetClass), cpuVisible_(cpuVisible),
       committedResourceHeap_(committedResourceHeap) {}
 
-D3D12GpuAllocation::~D3D12GpuAllocation() {
+GpuAllocation::~GpuAllocation() {
     DUCT_ASSERT(!IsValid(), "D3D12GpuAllocation must be released before destruction");
 }
 
-D3D12GpuAllocation::D3D12GpuAllocation(D3D12GpuAllocation&& other) noexcept
+GpuAllocation::GpuAllocation(GpuAllocation&& other) noexcept
     : allocation_(other.allocation_), size_(other.size_), offset_(other.offset_),
       domain_(other.domain_), resourceKind_(other.resourceKind_),
       debugName_(std::move(other.debugName_)), creationSerial_(other.creationSerial_),
@@ -534,7 +524,7 @@ D3D12GpuAllocation::D3D12GpuAllocation(D3D12GpuAllocation&& other) noexcept
     other.ResetNoRelease();
 }
 
-auto D3D12GpuAllocation::operator=(D3D12GpuAllocation&& other) noexcept -> D3D12GpuAllocation& {
+auto GpuAllocation::operator=(GpuAllocation&& other) noexcept -> GpuAllocation& {
     if (this != &other) {
         DUCT_ASSERT(!IsValid(),
                     "D3D12GpuAllocation must be released before move assignment overwrites it");
@@ -553,12 +543,12 @@ auto D3D12GpuAllocation::operator=(D3D12GpuAllocation&& other) noexcept -> D3D12
     return *this;
 }
 
-void D3D12GpuAllocation::ResetNoRelease() noexcept {
+void GpuAllocation::ResetNoRelease() noexcept {
     allocation_ = nullptr;
     size_ = 0;
     offset_ = 0;
-    domain_ = D3D12GpuAllocationDomain::DeviceLocal;
-    resourceKind_ = D3D12GpuAllocationResourceKind::Buffer;
+    domain_ = GpuAllocationDomain::DeviceLocal;
+    resourceKind_ = GpuAllocationResourceKind::Buffer;
     debugName_.clear();
     creationSerial_ = 0;
     budgetClass_ = GpuMemoryBudgetClass::Default;
@@ -566,7 +556,7 @@ void D3D12GpuAllocation::ResetNoRelease() noexcept {
     committedResourceHeap_ = false;
 }
 
-D3D12GpuAllocator::~D3D12GpuAllocator() {
+GpuAllocator::~GpuAllocator() {
     if (allocator_ == nullptr) {
         return;
     }
@@ -594,7 +584,7 @@ D3D12GpuAllocator::~D3D12GpuAllocator() {
     }
 }
 
-D3D12GpuAllocator::D3D12GpuAllocator(D3D12GpuAllocator&& other) noexcept
+GpuAllocator::GpuAllocator(GpuAllocator&& other) noexcept
     : allocator_(other.allocator_), stats_(std::move(other.stats_)),
       capabilities_(other.capabilities_), nextCreationSerial_(other.nextCreationSerial_),
       enableDebugLabels_(other.enableDebugLabels_) {
@@ -605,7 +595,7 @@ D3D12GpuAllocator::D3D12GpuAllocator(D3D12GpuAllocator&& other) noexcept
     other.enableDebugLabels_ = false;
 }
 
-auto D3D12GpuAllocator::operator=(D3D12GpuAllocator&& other) noexcept -> D3D12GpuAllocator& {
+auto GpuAllocator::operator=(GpuAllocator&& other) noexcept -> GpuAllocator& {
     if (this != &other) {
         if (allocator_ != nullptr) {
             if (stats_.liveAllocationCount != 0) {
@@ -643,7 +633,7 @@ auto D3D12GpuAllocator::operator=(D3D12GpuAllocator&& other) noexcept -> D3D12Gp
     return *this;
 }
 
-auto D3D12GpuAllocator::Init(const D3D12GpuAllocatorInitInfo& initInfo) -> Result<void> {
+auto GpuAllocator::Init(const GpuAllocatorInitInfo& initInfo) -> Result<void> {
     if (stats_.liveAllocationCount != 0) {
         DUCT_LOG_ERROR(log::Category{"D3D12"},
                        "D3D12GpuAllocator::Init rejected with %u live allocations",
@@ -678,7 +668,7 @@ auto D3D12GpuAllocator::Init(const D3D12GpuAllocatorInitInfo& initInfo) -> Resul
 
     allocator_ = allocator;
     stats_ = {};
-    capabilities_ = D3D12GpuAllocatorCapabilities{
+    capabilities_ = GpuAllocatorCapabilities{
         .uma = allocator_->IsUMA() == TRUE,
         .cacheCoherentUma = allocator_->IsCacheCoherentUMA() == TRUE,
         .gpuUploadHeapSupported = allocator_->IsGPUUploadHeapSupported() == TRUE,
@@ -699,7 +689,7 @@ auto D3D12GpuAllocator::Init(const D3D12GpuAllocatorInitInfo& initInfo) -> Resul
     return Result<void>::Ok();
 }
 
-auto D3D12GpuAllocator::Reset() -> Result<void> {
+auto GpuAllocator::Reset() -> Result<void> {
     if (stats_.liveAllocationCount != 0) {
         DUCT_LOG_ERROR(log::Category{"D3D12"},
                        "D3D12GpuAllocator::Reset rejected with %u live allocations (%llu bytes)",
@@ -721,14 +711,13 @@ auto D3D12GpuAllocator::Reset() -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto D3D12GpuAllocator::AllocateBackingBlock(const BackingBlockDesc& desc)
-    -> Result<D3D12GpuAllocation> {
-    auto createInfoResult = MakeD3D12BackingAllocationCreateInfo(desc);
+auto GpuAllocator::AllocateBackingBlock(const BackingBlockDesc& desc) -> Result<GpuAllocation> {
+    auto createInfoResult = MakeBackingAllocationCreateInfo(desc);
     if (createInfoResult.IsErr()) {
-        return Result<D3D12GpuAllocation>::Err(std::move(createInfoResult).TakeError());
+        return Result<GpuAllocation>::Err(std::move(createInfoResult).TakeError());
     }
     if (allocator_ == nullptr) {
-        return Result<D3D12GpuAllocation>::Err(
+        return Result<GpuAllocation>::Err(
             ErrorCode::NotInitialized,
             "D3D12MA allocator is not initialized; D3D12 backing allocation requires the "
             "backend-private D3D12MA boundary",
@@ -736,16 +725,16 @@ auto D3D12GpuAllocator::AllocateBackingBlock(const BackingBlockDesc& desc)
     }
 
     auto createInfo = createInfoResult.Unwrap();
-    if (createInfo.domain == D3D12GpuAllocationDomain::DeviceLocalHostVisible &&
+    if (createInfo.domain == GpuAllocationDomain::DeviceLocalHostVisible &&
         !capabilities_.cpuVisibleDeviceLocalDirectWrite) {
-        return Result<D3D12GpuAllocation>::Err(
+        return Result<GpuAllocation>::Err(
             ErrorCode::InvalidData,
             "D3D12GpuAllocator: DeviceLocalHostVisible requested but this adapter does not "
             "expose a D3D12MA-backed UMA/GPU-upload direct-write path",
             duct::ErrorSubsystem::Rendering);
     }
 
-    const auto policy = BuildD3D12GpuAllocationPolicy(createInfo.domain);
+    const auto policy = BuildGpuAllocationPolicy(createInfo.domain);
     D3D12MA::ALLOCATION_DESC allocationDesc{};
     allocationDesc.HeapType = policy.heapType;
     allocationDesc.ExtraHeapFlags = createInfo.heapFlags;
@@ -758,7 +747,7 @@ auto D3D12GpuAllocator::AllocateBackingBlock(const BackingBlockDesc& desc)
     const HRESULT result =
         allocator_->AllocateMemory(&allocationDesc, &allocationInfo, &allocation);
     if (FAILED(result)) {
-        return Result<D3D12GpuAllocation>::Err(
+        return Result<GpuAllocation>::Err(
             MakeD3D12Error("D3D12MA::Allocator::AllocateMemory", result,
                            D3D12MAResultToErrorCode(result))
                 .WithContext("allocating " + BuildAllocationContext(createInfo)));
@@ -782,33 +771,33 @@ auto D3D12GpuAllocator::AllocateBackingBlock(const BackingBlockDesc& desc)
 
     const std::uint64_t actualSize = allocation->GetSize();
     stats_.RecordAllocation(createInfo.domain, actualSize);
-    return Result<D3D12GpuAllocation>::Ok(D3D12GpuAllocation(
+    return Result<GpuAllocation>::Ok(GpuAllocation(
         allocation, actualSize, allocation->GetOffset(), createInfo.domain, createInfo.resourceKind,
         createInfo.debugName != nullptr ? createInfo.debugName : "", nextCreationSerial_++,
         createInfo.budgetClass, policy.cpuVisible, committedResourceHeap));
 }
 
-auto D3D12GpuAllocator::CreateCommittedResource(const D3D12GpuAllocationCreateInfo& createInfo,
-                                                const D3D12_RESOURCE_DESC& resourceDesc,
-                                                D3D12_RESOURCE_STATES initialState,
-                                                const D3D12_CLEAR_VALUE* optimizedClearValue)
-    -> Result<D3D12GpuResourceAllocation> {
+auto GpuAllocator::CreateCommittedResource(const GpuAllocationCreateInfo& createInfo,
+                                           const D3D12_RESOURCE_DESC& resourceDesc,
+                                           D3D12_RESOURCE_STATES initialState,
+                                           const D3D12_CLEAR_VALUE* optimizedClearValue)
+    -> Result<GpuResourceAllocation> {
     if (allocator_ == nullptr) {
-        return Result<D3D12GpuResourceAllocation>::Err(
+        return Result<GpuResourceAllocation>::Err(
             ErrorCode::NotInitialized,
             "D3D12GpuAllocator::CreateCommittedResource requires initialized D3D12MA allocator",
             duct::ErrorSubsystem::Rendering);
     }
-    if (createInfo.domain == D3D12GpuAllocationDomain::DeviceLocalHostVisible &&
+    if (createInfo.domain == GpuAllocationDomain::DeviceLocalHostVisible &&
         !capabilities_.cpuVisibleDeviceLocalDirectWrite) {
-        return Result<D3D12GpuResourceAllocation>::Err(
+        return Result<GpuResourceAllocation>::Err(
             ErrorCode::InvalidData,
             "D3D12GpuAllocator: DeviceLocalHostVisible requested but this adapter does not "
             "expose a D3D12MA-backed UMA/GPU-upload direct-write path",
             duct::ErrorSubsystem::Rendering);
     }
 
-    const auto policy = BuildD3D12GpuAllocationPolicy(createInfo.domain);
+    const auto policy = BuildGpuAllocationPolicy(createInfo.domain);
     D3D12MA::ALLOCATION_DESC allocationDesc{};
     allocationDesc.HeapType = policy.heapType;
     allocationDesc.ExtraHeapFlags = createInfo.heapFlags;
@@ -819,7 +808,7 @@ auto D3D12GpuAllocator::CreateCommittedResource(const D3D12GpuAllocationCreateIn
                                                       optimizedClearValue, &allocation,
                                                       IID_PPV_ARGS(resource.GetAddressOf()));
     if (FAILED(result)) {
-        return Result<D3D12GpuResourceAllocation>::Err(
+        return Result<GpuResourceAllocation>::Err(
             MakeD3D12Error("D3D12MA::Allocator::CreateResource", result,
                            D3D12MAResultToErrorCode(result))
                 .WithContext("allocating " + BuildAllocationContext(createInfo)));
@@ -828,7 +817,7 @@ auto D3D12GpuAllocator::CreateCommittedResource(const D3D12GpuAllocationCreateIn
         if (allocation != nullptr) {
             allocation->Release();
         }
-        return Result<D3D12GpuResourceAllocation>::Err(
+        return Result<GpuResourceAllocation>::Err(
             ErrorCode::InvalidData,
             "D3D12MA::Allocator::CreateResource returned success without allocation/resource",
             duct::ErrorSubsystem::Rendering);
@@ -847,21 +836,20 @@ auto D3D12GpuAllocator::CreateCommittedResource(const D3D12GpuAllocationCreateIn
     }
 
     stats_.RecordAllocation(createInfo.domain, allocation->GetSize());
-    return Result<D3D12GpuResourceAllocation>::Ok(D3D12GpuResourceAllocation{
-        .allocation = D3D12GpuAllocation(
-            allocation, allocation->GetSize(), allocation->GetOffset(), createInfo.domain,
-            createInfo.resourceKind, createInfo.debugName != nullptr ? createInfo.debugName : "",
-            nextCreationSerial_++, createInfo.budgetClass, policy.cpuVisible,
-            committedResourceHeap),
+    return Result<GpuResourceAllocation>::Ok(GpuResourceAllocation{
+        .allocation = GpuAllocation(allocation, allocation->GetSize(), allocation->GetOffset(),
+                                    createInfo.domain, createInfo.resourceKind,
+                                    createInfo.debugName != nullptr ? createInfo.debugName : "",
+                                    nextCreationSerial_++, createInfo.budgetClass,
+                                    policy.cpuVisible, committedResourceHeap),
         .resource = std::move(resource),
     });
 }
 
-auto D3D12GpuAllocator::CreatePlacedResource(D3D12GpuAllocation& backingAllocation,
-                                             std::uint64_t offset,
-                                             const D3D12_RESOURCE_DESC& resourceDesc,
-                                             D3D12_RESOURCE_STATES initialState,
-                                             const D3D12_CLEAR_VALUE* optimizedClearValue)
+auto GpuAllocator::CreatePlacedResource(GpuAllocation& backingAllocation, std::uint64_t offset,
+                                        const D3D12_RESOURCE_DESC& resourceDesc,
+                                        D3D12_RESOURCE_STATES initialState,
+                                        const D3D12_CLEAR_VALUE* optimizedClearValue)
     -> Result<Microsoft::WRL::ComPtr<ID3D12Resource>> {
     if (allocator_ == nullptr) {
         return Result<Microsoft::WRL::ComPtr<ID3D12Resource>>::Err(
@@ -888,7 +876,7 @@ auto D3D12GpuAllocator::CreatePlacedResource(D3D12GpuAllocation& backingAllocati
         backingAllocation.allocation_, offset, &resourceDesc, initialState, optimizedClearValue,
         IID_PPV_ARGS(resource.GetAddressOf()));
     if (FAILED(result)) {
-        D3D12GpuAllocationCreateInfo context{};
+        GpuAllocationCreateInfo context{};
         context.size = backingAllocation.GetSize();
         context.alignment = 0;
         context.domain = backingAllocation.GetDomain();
@@ -909,7 +897,7 @@ auto D3D12GpuAllocator::CreatePlacedResource(D3D12GpuAllocation& backingAllocati
     return Result<Microsoft::WRL::ComPtr<ID3D12Resource>>::Ok(std::move(resource));
 }
 
-void D3D12GpuAllocator::Release(D3D12GpuAllocation& allocation) noexcept {
+void GpuAllocator::Release(GpuAllocation& allocation) noexcept {
     if (!allocation.IsValid()) {
         return;
     }
@@ -929,13 +917,13 @@ void D3D12GpuAllocator::Release(D3D12GpuAllocation& allocation) noexcept {
     allocation.ResetNoRelease();
 }
 
-void D3D12GpuAllocator::Release(D3D12GpuResourceAllocation& allocation) noexcept {
+void GpuAllocator::Release(GpuResourceAllocation& allocation) noexcept {
     allocation.resource.Reset();
     Release(allocation.allocation);
 }
 
-auto D3D12GpuAllocator::SampleBudget() const -> D3D12GpuBudgetSnapshot {
-    D3D12GpuBudgetSnapshot snapshot{};
+auto GpuAllocator::SampleBudget() const -> GpuBudgetSnapshot {
+    GpuBudgetSnapshot snapshot{};
     if (allocator_ == nullptr) {
         snapshot.diagnostic =
             "D3D12GpuAllocator budget sampling requires an initialized D3D12MA allocator";

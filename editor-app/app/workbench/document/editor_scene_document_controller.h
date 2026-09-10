@@ -79,7 +79,7 @@ class SceneDocumentController {
     [[nodiscard]] auto ProjectContentRoot() const -> std::optional<std::filesystem::path>;
     [[nodiscard]] auto GetActiveSceneDocument() const -> Result<ActiveSceneDocument>;
     [[nodiscard]] auto
-    EnsureDocumentIdAvailableForActive(const editor_framework::DocumentId& id) const
+    EnsureDocumentIdAvailable(const editor_framework::DocumentId& id) const
         -> Result<void>;
 
     void UpdateBindingFromSource(const SceneDocumentSource& source, bool loadedFromDisk,

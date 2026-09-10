@@ -120,8 +120,8 @@ auto MakeVulkanImageViewCreateInfo(VkImage image, const TextureDesc& desc, VkFor
 
 // ── VulkanTexture ─────────────────────────────────────────────────
 
-VulkanTexture::VulkanTexture(VkDevice device, VulkanGpuAllocator* allocator, VkImage image,
-                             VulkanGpuAllocation allocation, VkImageView imageView, VkFormat format,
+VulkanTexture::VulkanTexture(VkDevice device, GpuAllocator* allocator, VkImage image,
+                             GpuAllocation allocation, VkImageView imageView, VkFormat format,
                              std::uint32_t width, std::uint32_t height, std::uint32_t mipLevels,
                              std::uint32_t arrayLayers, TextureDimension dimension)
     : device_(device), allocator_(allocator), image_(image), allocation_(std::move(allocation)),
@@ -179,7 +179,7 @@ auto VulkanTexture::operator=(VulkanTexture&& other) noexcept -> VulkanTexture& 
 
 // ── Create ───────────────────────────────────────────────────────
 
-auto VulkanTexture::Create(VulkanGpuAllocator& allocator, VkDevice device, const TextureDesc& desc)
+auto VulkanTexture::Create(GpuAllocator& allocator, VkDevice device, const TextureDesc& desc)
     -> Result<VulkanTexture> {
     auto imageInfoResult = MakeVulkanImageCreateInfo(desc);
     if (imageInfoResult.IsErr()) {
@@ -192,14 +192,14 @@ auto VulkanTexture::Create(VulkanGpuAllocator& allocator, VkDevice device, const
     DUCT_VK_CHECK_RET(vkCreateImage(device, &imageInfo, nullptr, &image), VulkanTexture);
 
     // 7. Allocate and bind memory through the backend allocator boundary.
-    auto allocationResult = allocator.AllocateForImage(
-        image, {
-                   .size = 0,
-                   .domain = VulkanGpuAllocationDomain::DeviceLocal,
-                   .resourceKind = VulkanGpuAllocationResourceKind::Texture,
-                   .debugName = desc.debugName,
-                   .budgetClass = GpuMemoryBudgetClass::Default,
-               });
+    auto allocationResult =
+        allocator.AllocateForImage(image, {
+                                              .size = 0,
+                                              .domain = GpuAllocationDomain::DeviceLocal,
+                                              .resourceKind = GpuAllocationResourceKind::Texture,
+                                              .debugName = desc.debugName,
+                                              .budgetClass = GpuMemoryBudgetClass::Default,
+                                          });
     if (allocationResult.IsErr()) {
         vkDestroyImage(device, image, nullptr);
         return Result<VulkanTexture>::Err(std::move(allocationResult).TakeError());
@@ -248,8 +248,8 @@ auto VulkanTexture::Create(VulkanGpuAllocator& allocator, VkDevice device, const
                       desc.width, desc.height, desc.mipLevels, desc.arrayLayers, desc.dimension));
 }
 
-auto VulkanTexture::CreatePlaced(VulkanGpuAllocator& allocator, VkDevice device,
-                                 VulkanGpuAllocation& backingAllocation, VkDeviceSize offset,
+auto VulkanTexture::CreatePlaced(GpuAllocator& allocator, VkDevice device,
+                                 GpuAllocation& backingAllocation, VkDeviceSize offset,
                                  const TextureDesc& desc) -> Result<VulkanTexture> {
     auto imageInfoResult = MakeVulkanImageCreateInfo(desc);
     if (imageInfoResult.IsErr()) {
@@ -286,8 +286,8 @@ auto VulkanTexture::CreatePlaced(VulkanGpuAllocator& allocator, VkDevice device,
     }
 
     return Result<VulkanTexture>::Ok(
-        VulkanTexture(device, &allocator, image, VulkanGpuAllocation{}, imageView, vkFormat,
-                      desc.width, desc.height, desc.mipLevels, desc.arrayLayers, desc.dimension));
+        VulkanTexture(device, &allocator, image, GpuAllocation{}, imageView, vkFormat, desc.width,
+                      desc.height, desc.mipLevels, desc.arrayLayers, desc.dimension));
 }
 
 // ── Destroy ──────────────────────────────────────────────────────

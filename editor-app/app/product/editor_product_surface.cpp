@@ -2193,7 +2193,7 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
             next.uiScale = scale->scale;
         }
     }
-    DUCT_TRY(DispatchSceneContextToolbarIntents(pending.contextIntents));
+    DUCT_TRY(DispatchContextToolbarIntents(pending.contextIntents));
 
     if (pending.sceneUnits.has_value()) {
         auto& units = *pending.sceneUnits;

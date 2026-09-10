@@ -5,7 +5,7 @@
 
 namespace duct::render_pipeline_forward {
 
-[[nodiscard]] auto ValidateForwardStandardPBRMaterial(const resource::MaterialResource& material)
+[[nodiscard]] auto ValidateStandardPBRMaterial(const resource::MaterialResource& material)
     -> Result<void>;
 
 } // namespace duct::render_pipeline_forward

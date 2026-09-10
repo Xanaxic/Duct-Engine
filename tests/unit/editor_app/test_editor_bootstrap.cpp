@@ -149,7 +149,7 @@ auto WorkspaceStartupFailureResult(const duct::editor::WorkspaceLaunchDesc& desc
             duct::ErrorCode::InvalidState, "startup transaction was not handed to RunEditor",
             duct::ErrorSubsystem::Editor);
     }
-    const auto gates = duct::app::ApplicationCreateStartupGates();
+    const auto gates = duct::app::CreateStartupGates();
     if (applicationGateIndex >= gates.size()) {
         return duct::Result<duct::editor::WorkspaceRunOutcome>::Err(
             duct::ErrorCode::InvalidData, "startup failure gate index is invalid",
@@ -790,7 +790,7 @@ TEST(EditorBootstrapCoordinator, WorkspaceStartupFailureReturnsToManagerOnceWith
     auto temp = duct::tests::TempDir::Create("editor_bootstrap_workspace_startup_failure").Unwrap();
     const auto projectPath = CreateValidProject(temp);
     const auto project = duct::config::LoadProject(projectPath).Unwrap();
-    const auto gateId = duct::app::ApplicationLoadProjectSnapshotGate().id;
+    const auto gateId = duct::app::LoadProjectSnapshotGate().id;
     const auto expectedFailure =
         duct::Error(duct::ErrorCode::BackendFailure, "initial present failed",
                     duct::ErrorSubsystem::Rendering)
@@ -852,7 +852,7 @@ TEST(EditorBootstrapCoordinator, WorkspaceStartupFailureReturnsToManagerOnceWith
 TEST(EditorBootstrapCoordinator, CliWorkspaceStartupFailureReturnsWithoutFakeRecovery) {
     auto temp = duct::tests::TempDir::Create("editor_bootstrap_cli_startup_failure").Unwrap();
     const auto projectPath = CreateValidProject(temp);
-    const auto gateId = duct::app::ApplicationLoadProjectSnapshotGate().id;
+    const auto gateId = duct::app::LoadProjectSnapshotGate().id;
     duct::editor::BootstrapDesc desc;
     desc.projectPath = projectPath;
     int managerCalls = 0;
@@ -893,8 +893,8 @@ TEST(EditorBootstrapCoordinator, RepeatedStartupFailuresReplaceRecoveryWithoutSt
     auto secondTemp = duct::tests::TempDir::Create("editor_bootstrap_repeat_second").Unwrap();
     const auto first = duct::config::LoadProject(CreateValidProject(firstTemp)).Unwrap();
     const auto second = duct::config::LoadProject(CreateValidProject(secondTemp)).Unwrap();
-    const auto firstGate = duct::app::ApplicationLoadProjectSnapshotGate().id;
-    const auto secondGate = duct::app::ApplicationLoadEngineConfigGate().id;
+    const auto firstGate = duct::app::LoadProjectSnapshotGate().id;
+    const auto secondGate = duct::app::LoadEngineConfigGate().id;
     int managerCalls = 0;
     int workspaceCalls = 0;
     duct::editor::detail::BootstrapOperations operations{

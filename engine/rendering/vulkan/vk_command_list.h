@@ -141,7 +141,7 @@ FindLatestPendingTextureLayout(std::span<const std::pair<TextureHandle, VkImageL
 }
 
 [[nodiscard]] inline auto
-ValidateRenderingPipelineCompatibility(VkFormat renderingColorFormat, bool renderingHasDepth,
+ValidatePipelineAttachmentFormats(VkFormat renderingColorFormat, bool renderingHasDepth,
                                        VkFormat renderingDepthFormat, VkFormat pipelineColorFormat,
                                        VkFormat pipelineDepthFormat) -> Result<void> {
     if (renderingColorFormat != pipelineColorFormat) {
@@ -264,7 +264,7 @@ class VulkanCommandList final : public CommandList {
     bool isInRendering_ = false;
     bool activeExternalTransitions_ = false;
 
-    [[nodiscard]] auto ValidateBoundGraphicsPipelineForActiveRendering() const -> Result<void>;
+    [[nodiscard]] auto ValidateBoundGraphicsPipeline() const -> Result<void>;
 };
 
 } // namespace duct::rhi::vulkan

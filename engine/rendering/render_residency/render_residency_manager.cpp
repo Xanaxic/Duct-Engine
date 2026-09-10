@@ -78,7 +78,7 @@ static_assert(alignof(EnvironmentUniforms) == 16);
     return seed ^ (value + 0x9e3779b97f4a7c15ULL + (seed << 6U) + (seed >> 2U));
 }
 
-[[nodiscard]] auto ValidateStandardPBRMaterialGpuLayout(
+[[nodiscard]] auto ValidateStandardPBRTextureBindings(
     const TextureResidencyRecord& albedoTexture, const TextureResidencyRecord& normalTexture,
     const TextureResidencyRecord& metallicRoughnessTexture,
     const TextureResidencyRecord& emissiveTexture) -> Result<void> {
@@ -1018,7 +1018,7 @@ auto RenderResidencyManager::GetOrUploadMaterial(
             std::move(transactionValidation).TakeError());
     }
 
-    auto layoutValidation = ValidateStandardPBRMaterialGpuLayout(
+    auto layoutValidation = ValidateStandardPBRTextureBindings(
         albedoTexture, normalTexture, metallicRoughnessTexture, emissiveTexture);
     if (layoutValidation.IsErr()) {
         ++metrics_.failedRequests;
@@ -1091,7 +1091,7 @@ auto RenderResidencyManager::CreateExplicitMaterialEntry(
             "RenderResidency: explicit material policy key must not be empty",
             duct::ErrorSubsystem::Rendering);
     }
-    auto layoutValidation = ValidateStandardPBRMaterialGpuLayout(
+    auto layoutValidation = ValidateStandardPBRTextureBindings(
         albedoTexture, normalTexture, metallicRoughnessTexture, emissiveTexture);
     if (layoutValidation.IsErr()) {
         ++metrics_.failedRequests;

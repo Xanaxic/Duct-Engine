@@ -9,7 +9,7 @@ namespace duct::app {
 
 namespace {
 
-enum class ApplicationCreateGateIndex : std::size_t {
+enum class CreateGateIndex : std::size_t {
     LoadProjectSnapshot,
     LoadEngineConfig,
     ResolveEngineResources,
@@ -30,10 +30,10 @@ enum class ApplicationCreateGateIndex : std::size_t {
     return StartupGateSpec{.id = StartupGateId::Parse(stableId).Unwrap()};
 }
 
-[[nodiscard]] auto OrderedApplicationCreateGates() -> const
-    std::array<StartupGateSpec, static_cast<std::size_t>(ApplicationCreateGateIndex::Count)>& {
+[[nodiscard]] auto OrderedCreateGates() -> const
+    std::array<StartupGateSpec, static_cast<std::size_t>(CreateGateIndex::Count)>& {
     static const std::array<StartupGateSpec,
-                            static_cast<std::size_t>(ApplicationCreateGateIndex::Count)>
+                            static_cast<std::size_t>(CreateGateIndex::Count)>
         gates{{
             MakeGate("app.load_project_snapshot"),
             MakeGate("app.load_engine_config"),
@@ -50,62 +50,62 @@ enum class ApplicationCreateGateIndex : std::size_t {
     return gates;
 }
 
-[[nodiscard]] auto ApplicationCreateGate(ApplicationCreateGateIndex index)
+[[nodiscard]] auto CreateGate(CreateGateIndex index)
     -> const StartupGateSpec& {
-    return OrderedApplicationCreateGates()[static_cast<std::size_t>(index)];
+    return OrderedCreateGates()[static_cast<std::size_t>(index)];
 }
 
 } // namespace
 
-auto ApplicationCreateStartupGates() -> std::span<const StartupGateSpec> {
-    return OrderedApplicationCreateGates();
+auto CreateStartupGates() -> std::span<const StartupGateSpec> {
+    return OrderedCreateGates();
 }
 
-auto ApplicationLoadProjectSnapshotGate() -> const StartupGateSpec& {
-    return ApplicationCreateGate(ApplicationCreateGateIndex::LoadProjectSnapshot);
+auto LoadProjectSnapshotGate() -> const StartupGateSpec& {
+    return CreateGate(CreateGateIndex::LoadProjectSnapshot);
 }
 
-auto ApplicationLoadEngineConfigGate() -> const StartupGateSpec& {
-    return ApplicationCreateGate(ApplicationCreateGateIndex::LoadEngineConfig);
+auto LoadEngineConfigGate() -> const StartupGateSpec& {
+    return CreateGate(CreateGateIndex::LoadEngineConfig);
 }
 
-auto ApplicationResolveEngineResourcesGate() -> const StartupGateSpec& {
-    return ApplicationCreateGate(ApplicationCreateGateIndex::ResolveEngineResources);
+auto ResolveEngineResourcesGate() -> const StartupGateSpec& {
+    return CreateGate(CreateGateIndex::ResolveEngineResources);
 }
 
-auto ApplicationInitializeProfilerGate() -> const StartupGateSpec& {
-    return ApplicationCreateGate(ApplicationCreateGateIndex::InitializeProfiler);
+auto InitializeProfilerGate() -> const StartupGateSpec& {
+    return CreateGate(CreateGateIndex::InitializeProfiler);
 }
 
-auto ApplicationInitializePlatformGate() -> const StartupGateSpec& {
-    return ApplicationCreateGate(ApplicationCreateGateIndex::InitializePlatform);
+auto InitializePlatformGate() -> const StartupGateSpec& {
+    return CreateGate(CreateGateIndex::InitializePlatform);
 }
 
-auto ApplicationCreateWorkspaceWindowGate() -> const StartupGateSpec& {
-    return ApplicationCreateGate(ApplicationCreateGateIndex::CreateWorkspaceWindow);
+auto CreateWorkspaceWindowGate() -> const StartupGateSpec& {
+    return CreateGate(CreateGateIndex::CreateWorkspaceWindow);
 }
 
-auto ApplicationCreateRhiDeviceGate() -> const StartupGateSpec& {
-    return ApplicationCreateGate(ApplicationCreateGateIndex::CreateRhiDevice);
+auto CreateRhiDeviceGate() -> const StartupGateSpec& {
+    return CreateGate(CreateGateIndex::CreateRhiDevice);
 }
 
-auto ApplicationMountEngineResourcesGate() -> const StartupGateSpec& {
-    return ApplicationCreateGate(ApplicationCreateGateIndex::MountEngineResources);
+auto MountEngineResourcesGate() -> const StartupGateSpec& {
+    return CreateGate(CreateGateIndex::MountEngineResources);
 }
 
-auto ApplicationMountProjectContentGate() -> const StartupGateSpec& {
-    return ApplicationCreateGate(ApplicationCreateGateIndex::MountProjectContent);
+auto MountProjectContentGate() -> const StartupGateSpec& {
+    return CreateGate(CreateGateIndex::MountProjectContent);
 }
 
-auto ApplicationInitializeRuntimeServicesGate() -> const StartupGateSpec& {
-    return ApplicationCreateGate(ApplicationCreateGateIndex::InitializeRuntimeServices);
+auto InitializeRuntimeServicesGate() -> const StartupGateSpec& {
+    return CreateGate(CreateGateIndex::InitializeRuntimeServices);
 }
 
-auto ApplicationCreateGpuRuntimeGate() -> const StartupGateSpec& {
-    return ApplicationCreateGate(ApplicationCreateGateIndex::CreateGpuRuntime);
+auto CreateGpuRuntimeGate() -> const StartupGateSpec& {
+    return CreateGate(CreateGateIndex::CreateGpuRuntime);
 }
 
-auto ApplicationStartupHandoffGate() -> const StartupGateSpec& {
+auto StartupHandoffGate() -> const StartupGateSpec& {
     static const StartupGateSpec gate = MakeGate("workspace.complete_startup_handoff");
     return gate;
 }

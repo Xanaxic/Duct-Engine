@@ -187,12 +187,12 @@ auto PostChain::Build(frame_graph::FrameGraph& frameGraph,
         return Result<Image>::Err(std::move(displayIdentity).TakeError());
     }
     DUCT_TRY(DisplayDomainForOutput(displayColor));
-    auto sceneGraph = render::ValidateGraphTextureMatchesBinding(
+    auto sceneGraph = render::ValidateGraphTextureBinding(
         frameGraph.GetBuilder(), sceneColor.texture, "PostChain SceneColor");
     if (sceneGraph.IsErr()) {
         return Result<Image>::Err(std::move(sceneGraph).TakeError());
     }
-    auto displayGraph = render::ValidateGraphTextureMatchesBinding(
+    auto displayGraph = render::ValidateGraphTextureBinding(
         frameGraph.GetBuilder(), displayColor.texture, "PostChain display color");
     if (displayGraph.IsErr()) {
         return Result<Image>::Err(std::move(displayGraph).TakeError());

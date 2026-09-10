@@ -260,7 +260,7 @@ auto VulkanDevice::Create(const Config& config, const AdapterInfo& adapter,
                             supportedPresentMaintenance.swapchainMaintenance1 == VK_TRUE;
 #endif
     const bool supportsBufferDeviceAddress = physicalInfo.features12.bufferDeviceAddress == VK_TRUE;
-    const VulkanBindlessFeatureSupport bindlessSupport = BuildBindlessFeatureSupport(physicalInfo);
+    const BindlessFeatureSupport bindlessSupport = BuildBindlessFeatureSupport(physicalInfo);
     const bool supportsBindlessBaseline = SupportsVulkanBindlessBaseline(bindlessSupport);
     impl->featureProfile_ = FeatureProfile{
         .backend = Backend::Vulkan,
@@ -392,7 +392,7 @@ auto VulkanDevice::Create(const Config& config, const AdapterInfo& adapter,
         .physicalDevice = impl->physicalDevice_,
         .backingBlockAlignment = impl->featureProfile_.limits.backingBlockAlignment,
         .allocatorInfo =
-            VulkanGpuAllocatorInitInfo{
+            GpuAllocatorInitInfo{
                 .instance = impl->instance_.Get(),
                 .physicalDevice = impl->physicalDevice_,
                 .device = impl->device_,

@@ -20,10 +20,10 @@ using duct::rhi::d3d12::D3D12RegistryRecordState;
 using duct::rhi::d3d12::D3D12RequiredCapabilitySet;
 using duct::rhi::d3d12::D3D12ResourceRegistries;
 using duct::rhi::d3d12::D3D12ShaderModuleRecord;
-using duct::rhi::d3d12::MakeDeviceCreateRequiredCapabilities;
+using duct::rhi::d3d12::MakeRequiredDeviceCapabilities;
 using duct::rhi::d3d12::MakeD3D12FeatureProfile;
 using duct::rhi::d3d12::ReleasePlacedBackingReference;
-using duct::rhi::d3d12::ValidateDeviceCreateRequiredCapabilities;
+using duct::rhi::d3d12::ValidateRequiredDeviceCapabilities;
 using duct::rhi::d3d12::ValidateD3D12RequiredCapabilities;
 
 TEST(D3D12ResourceRegistry, BufferLookupRejectsInvalidDestroyedAndStaleHandles) {
@@ -200,7 +200,7 @@ TEST(D3D12FeatureProfile, RequiredCapabilityValidationProducesSetupTimeErrors) {
 
 TEST(D3D12FeatureProfile, DeviceCreateContractRequiresRootSignatureOneOne) {
     const D3D12RequiredCapabilitySet requirements =
-        MakeDeviceCreateRequiredCapabilities();
+        MakeRequiredDeviceCapabilities();
     EXPECT_EQ(requirements.minRootSignatureVersionMajor, 1u);
     EXPECT_EQ(requirements.minRootSignatureVersionMinor, 1u);
 
@@ -208,7 +208,7 @@ TEST(D3D12FeatureProfile, DeviceCreateContractRequiresRootSignatureOneOne) {
     captured.rootSignatureVersionMajor = 1;
     captured.rootSignatureVersionMinor = 0;
 
-    auto missingRootSignature = ValidateDeviceCreateRequiredCapabilities(captured);
+    auto missingRootSignature = ValidateRequiredDeviceCapabilities(captured);
     ASSERT_TRUE(missingRootSignature.IsErr());
     EXPECT_EQ(missingRootSignature.GetError().Code(), ErrorCode::InvalidData);
     EXPECT_NE(missingRootSignature.GetError().Message().find("D3D12Device::Create"),
@@ -219,7 +219,7 @@ TEST(D3D12FeatureProfile, DeviceCreateContractRequiresRootSignatureOneOne) {
               std::string_view::npos);
 
     captured.rootSignatureVersionMinor = 1;
-    auto supported = ValidateDeviceCreateRequiredCapabilities(captured);
+    auto supported = ValidateRequiredDeviceCapabilities(captured);
     EXPECT_TRUE(supported.IsOk()) << supported.GetError().Message();
 }
 

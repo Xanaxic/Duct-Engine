@@ -20,7 +20,7 @@ using duct::render::OutputTexture;
 using duct::render::RequireColorBinding;
 using duct::render::RequireDepthBinding;
 using duct::render::RequireObjectMaskBindings;
-using duct::render::ValidateGraphTextureMatchesBinding;
+using duct::render::ValidateGraphTextureBinding;
 
 [[nodiscard]] auto MakeIdentity() -> GraphBindingIdentity {
     return GraphBindingIdentity{
@@ -142,7 +142,7 @@ TEST(RenderGraphSemantics, GraphDeclarationMismatchFails) {
     binding.texture.scope = graph.GetBuilder().GetScope();
     binding.texture.sampleCount = 4;
     auto mismatch =
-        ValidateGraphTextureMatchesBinding(graph.GetBuilder(), binding.texture, "SceneColor");
+        ValidateGraphTextureBinding(graph.GetBuilder(), binding.texture, "SceneColor");
     ASSERT_TRUE(mismatch.IsErr());
     EXPECT_NE(std::string(mismatch.GetError().Message()).find("sample count"), std::string::npos);
 }
@@ -238,14 +238,14 @@ TEST(RenderGraphSemantics, ForeignGraphWithIdenticalShapeAndHandleIsRejected) {
     auto binding = MakeSceneColor(MakeIdentity(), resource.Unwrap());
     binding.texture.scope = first.GetBuilder().GetScope();
     ASSERT_TRUE(
-        ValidateGraphTextureMatchesBinding(first.GetBuilder(), binding.texture, "SceneColor")
+        ValidateGraphTextureBinding(first.GetBuilder(), binding.texture, "SceneColor")
             .IsOk());
     EXPECT_TRUE(
-        ValidateGraphTextureMatchesBinding(second.GetBuilder(), binding.texture, "SceneColor")
+        ValidateGraphTextureBinding(second.GetBuilder(), binding.texture, "SceneColor")
             .IsErr());
     ASSERT_TRUE(first.GetBuilder().CreateTexture(desc).IsOk());
     ASSERT_TRUE(
-        ValidateGraphTextureMatchesBinding(first.GetBuilder(), binding.texture, "SceneColor")
+        ValidateGraphTextureBinding(first.GetBuilder(), binding.texture, "SceneColor")
             .IsOk());
     ASSERT_TRUE(
         first.GetBuilder()
@@ -253,17 +253,17 @@ TEST(RenderGraphSemantics, ForeignGraphWithIdenticalShapeAndHandleIsRejected) {
                        [](duct::frame_graph::ExecuteContext&) { return duct::Result<void>::Ok(); })
             .IsOk());
     EXPECT_TRUE(
-        ValidateGraphTextureMatchesBinding(first.GetBuilder(), binding.texture, "SceneColor")
+        ValidateGraphTextureBinding(first.GetBuilder(), binding.texture, "SceneColor")
             .IsOk());
     auto moved = std::move(first);
     EXPECT_FALSE(first.GetBuilder().GetScope().IsValid());
     EXPECT_TRUE(
-        ValidateGraphTextureMatchesBinding(moved.GetBuilder(), binding.texture, "SceneColor")
+        ValidateGraphTextureBinding(moved.GetBuilder(), binding.texture, "SceneColor")
             .IsOk());
     first = std::move(moved);
     first.Reset();
     ASSERT_EQ(first.GetBuilder().CreateTexture(desc).Unwrap(), resource.Unwrap());
     EXPECT_TRUE(
-        ValidateGraphTextureMatchesBinding(first.GetBuilder(), binding.texture, "SceneColor")
+        ValidateGraphTextureBinding(first.GetBuilder(), binding.texture, "SceneColor")
             .IsErr());
 }

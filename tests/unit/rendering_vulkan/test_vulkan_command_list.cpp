@@ -24,10 +24,10 @@ using duct::rhi::TextureInfo;
 using duct::rhi::TextureUsage;
 using duct::rhi::vulkan::detail::DepthAspectForFormat;
 using duct::rhi::vulkan::detail::FindLatestPendingTextureLayout;
-using duct::rhi::vulkan::detail::ValidateBindGroupLayoutSlotCompatibility;
+using duct::rhi::vulkan::detail::ValidateBindGroupLayoutSlot;
 using duct::rhi::vulkan::detail::ValidateDepthAttachment;
 using duct::rhi::vulkan::detail::ValidateRenderingInfo;
-using duct::rhi::vulkan::detail::ValidateRenderingPipelineCompatibility;
+using duct::rhi::vulkan::detail::ValidatePipelineAttachmentFormats;
 
 // ── Pending layout tests ─────────────────────────────────────
 
@@ -70,7 +70,7 @@ TEST(VulkanCommandList, ValidateBindGroupLayoutSlotCompatibilityRejectsLayoutMis
     const BindGroupLayoutHandle layoutB{2, 1};
     const std::array<BindGroupLayoutHandle, 1> pipelineLayoutSlots{layoutA};
 
-    const auto result = ValidateBindGroupLayoutSlotCompatibility(pipelineLayoutSlots, 0, layoutB);
+    const auto result = ValidateBindGroupLayoutSlot(pipelineLayoutSlots, 0, layoutB);
 
     EXPECT_TRUE(result.IsErr());
 }
@@ -80,7 +80,7 @@ TEST(VulkanCommandList, ValidateBindGroupLayoutSlotCompatibilityAcceptsMatchingS
     const BindGroupLayoutHandle layoutB{2, 1};
     const std::array<BindGroupLayoutHandle, 2> pipelineLayoutSlots{layoutA, layoutB};
 
-    const auto result = ValidateBindGroupLayoutSlotCompatibility(pipelineLayoutSlots, 1, layoutB);
+    const auto result = ValidateBindGroupLayoutSlot(pipelineLayoutSlots, 1, layoutB);
 
     EXPECT_TRUE(result.IsOk());
 }
@@ -89,7 +89,7 @@ TEST(VulkanCommandList, ValidateBindGroupLayoutSlotCompatibilityRejectsGroupInde
     const BindGroupLayoutHandle layoutA{1, 1};
     const std::array<BindGroupLayoutHandle, 1> pipelineLayoutSlots{layoutA};
 
-    const auto result = ValidateBindGroupLayoutSlotCompatibility(pipelineLayoutSlots, 1, layoutA);
+    const auto result = ValidateBindGroupLayoutSlot(pipelineLayoutSlots, 1, layoutA);
 
     EXPECT_TRUE(result.IsErr());
 }
@@ -279,42 +279,42 @@ TEST(VulkanCommandList, ValidateDepthAttachment_ValidPasses) {
 // ── ValidateRenderingPipelineCompatibility tests ─────────────────
 
 TEST(VulkanCommandList, ValidatePipelineCompatibility_ColorOnlyPasses) {
-    EXPECT_TRUE(ValidateRenderingPipelineCompatibility(
+    EXPECT_TRUE(ValidatePipelineAttachmentFormats(
                     VK_FORMAT_R16G16B16A16_SFLOAT, false, VK_FORMAT_UNDEFINED,
                     VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_UNDEFINED)
                     .IsOk());
 }
 
 TEST(VulkanCommandList, ValidatePipelineCompatibility_ColorMismatchFails) {
-    EXPECT_TRUE(ValidateRenderingPipelineCompatibility(
+    EXPECT_TRUE(ValidatePipelineAttachmentFormats(
                     VK_FORMAT_R16G16B16A16_SFLOAT, false, VK_FORMAT_UNDEFINED,
                     VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_UNDEFINED)
                     .IsErr());
 }
 
 TEST(VulkanCommandList, ValidatePipelineCompatibility_DepthPassWithDepthPipelinePasses) {
-    EXPECT_TRUE(ValidateRenderingPipelineCompatibility(
+    EXPECT_TRUE(ValidatePipelineAttachmentFormats(
                     VK_FORMAT_R16G16B16A16_SFLOAT, true, VK_FORMAT_D32_SFLOAT,
                     VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_D32_SFLOAT)
                     .IsOk());
 }
 
 TEST(VulkanCommandList, ValidatePipelineCompatibility_DepthPassWithColorOnlyPipelineFails) {
-    EXPECT_TRUE(ValidateRenderingPipelineCompatibility(
+    EXPECT_TRUE(ValidatePipelineAttachmentFormats(
                     VK_FORMAT_R16G16B16A16_SFLOAT, true, VK_FORMAT_D32_SFLOAT,
                     VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_UNDEFINED)
                     .IsErr());
 }
 
 TEST(VulkanCommandList, ValidatePipelineCompatibility_ColorPassWithDepthPipelineFails) {
-    EXPECT_TRUE(ValidateRenderingPipelineCompatibility(
+    EXPECT_TRUE(ValidatePipelineAttachmentFormats(
                     VK_FORMAT_R16G16B16A16_SFLOAT, false, VK_FORMAT_UNDEFINED,
                     VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_D32_SFLOAT)
                     .IsErr());
 }
 
 TEST(VulkanCommandList, ValidatePipelineCompatibility_DepthFormatMismatchFails) {
-    EXPECT_TRUE(ValidateRenderingPipelineCompatibility(
+    EXPECT_TRUE(ValidatePipelineAttachmentFormats(
                     VK_FORMAT_R16G16B16A16_SFLOAT, true, VK_FORMAT_D32_SFLOAT,
                     VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_D16_UNORM)
                     .IsErr());

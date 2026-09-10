@@ -62,7 +62,7 @@ class D3D12FrameExecutor {
     void CompleteSubmittedFrame() noexcept;
 
     [[nodiscard]] auto NativeCommandList() const noexcept -> ID3D12GraphicsCommandList*;
-    [[nodiscard]] auto ResetCurrentCommandListForRecording() -> Result<ID3D12GraphicsCommandList*>;
+    [[nodiscard]] auto ResetCurrentCommandList() -> Result<ID3D12GraphicsCommandList*>;
     [[nodiscard]] auto CloseCurrentCommandList() -> Result<void>;
     [[nodiscard]] auto ExecuteCurrentCommandList() -> Result<void>;
 

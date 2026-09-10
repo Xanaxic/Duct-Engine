@@ -16,7 +16,7 @@ class SceneEditCoordinator;
                                                 std::optional<SceneTool> deckTool)
     -> Result<void>;
 [[nodiscard]] auto
-DispatchSceneContextToolbarIntents(std::span<const ContextToolbarIntent> intents)
+DispatchContextToolbarIntents(std::span<const ContextToolbarIntent> intents)
     -> Result<void>;
 
 } // namespace duct::editor

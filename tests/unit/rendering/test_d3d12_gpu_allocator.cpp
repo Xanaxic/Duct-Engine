@@ -23,43 +23,42 @@ using duct::rhi::ShaderStageMask;
 using duct::rhi::TextureDesc;
 using duct::rhi::TextureDimension;
 using duct::rhi::TextureUsage;
-using duct::rhi::d3d12::BuildD3D12GpuAllocationPolicy;
+using duct::rhi::d3d12::BuildGpuAllocationPolicy;
 using duct::rhi::d3d12::D3D12Device;
-using duct::rhi::d3d12::D3D12GpuAllocation;
-using duct::rhi::d3d12::D3D12GpuAllocationCreateInfo;
-using duct::rhi::d3d12::D3D12GpuAllocationDomain;
-using duct::rhi::d3d12::D3D12GpuAllocationResourceKind;
-using duct::rhi::d3d12::D3D12GpuAllocator;
-using duct::rhi::d3d12::D3D12PlacedResourceCompatibilityMask;
+using duct::rhi::d3d12::GpuAllocation;
+using duct::rhi::d3d12::GpuAllocationCreateInfo;
+using duct::rhi::d3d12::GpuAllocationDomain;
+using duct::rhi::d3d12::GpuAllocationResourceKind;
+using duct::rhi::d3d12::GpuAllocator;
+using duct::rhi::d3d12::PlacedResourceCompatibilityMask;
 using duct::rhi::d3d12::DomainForGpuMemoryDomain;
 using duct::rhi::d3d12::DomainForMemoryUsage;
-using duct::rhi::d3d12::MakeD3D12BackingAllocationCreateInfo;
-using duct::rhi::d3d12::MakeD3D12BufferResourceDesc;
-using duct::rhi::d3d12::MakeD3D12OptimizedClearValue;
-using duct::rhi::d3d12::MakeD3D12TextureResourceDesc;
-using duct::rhi::d3d12::RequiresD3D12GpuVirtualAddress;
+using duct::rhi::d3d12::MakeBackingAllocationCreateInfo;
+using duct::rhi::d3d12::MakeBufferResourceDesc;
+using duct::rhi::d3d12::MakeOptimizedClearValue;
+using duct::rhi::d3d12::MakeTextureResourceDesc;
+using duct::rhi::d3d12::RequiresGpuVirtualAddress;
 
 TEST(D3D12GpuAllocator, MapsRf10DomainsToD3D12Policies) {
-    EXPECT_EQ(DomainForMemoryUsage(MemoryUsage::GpuOnly), D3D12GpuAllocationDomain::DeviceLocal);
-    EXPECT_EQ(DomainForMemoryUsage(MemoryUsage::CpuToGpu), D3D12GpuAllocationDomain::Upload);
-    EXPECT_EQ(DomainForMemoryUsage(MemoryUsage::GpuToCpu), D3D12GpuAllocationDomain::Readback);
+    EXPECT_EQ(DomainForMemoryUsage(MemoryUsage::GpuOnly), GpuAllocationDomain::DeviceLocal);
+    EXPECT_EQ(DomainForMemoryUsage(MemoryUsage::CpuToGpu), GpuAllocationDomain::Upload);
+    EXPECT_EQ(DomainForMemoryUsage(MemoryUsage::GpuToCpu), GpuAllocationDomain::Readback);
     EXPECT_EQ(DomainForGpuMemoryDomain(GpuMemoryDomain::DeviceLocalHostVisible),
-              D3D12GpuAllocationDomain::DeviceLocalHostVisible);
+              GpuAllocationDomain::DeviceLocalHostVisible);
     EXPECT_EQ(DomainForGpuMemoryDomain(GpuMemoryDomain::TransientFrame),
-              D3D12GpuAllocationDomain::TransientFrame);
+              GpuAllocationDomain::TransientFrame);
     EXPECT_EQ(DomainForGpuMemoryDomain(GpuMemoryDomain::AccelerationStructureScratch),
-              D3D12GpuAllocationDomain::DeviceLocal);
+              GpuAllocationDomain::DeviceLocal);
 
-    const auto uploadPolicy = BuildD3D12GpuAllocationPolicy(D3D12GpuAllocationDomain::Upload);
+    const auto uploadPolicy = BuildGpuAllocationPolicy(GpuAllocationDomain::Upload);
     EXPECT_EQ(uploadPolicy.heapType, D3D12_HEAP_TYPE_UPLOAD);
     EXPECT_TRUE(uploadPolicy.cpuVisible);
 
-    const auto readbackPolicy = BuildD3D12GpuAllocationPolicy(D3D12GpuAllocationDomain::Readback);
+    const auto readbackPolicy = BuildGpuAllocationPolicy(GpuAllocationDomain::Readback);
     EXPECT_EQ(readbackPolicy.heapType, D3D12_HEAP_TYPE_READBACK);
     EXPECT_TRUE(readbackPolicy.cpuVisible);
 
-    const auto deviceLocalPolicy =
-        BuildD3D12GpuAllocationPolicy(D3D12GpuAllocationDomain::DeviceLocal);
+    const auto deviceLocalPolicy = BuildGpuAllocationPolicy(GpuAllocationDomain::DeviceLocal);
     EXPECT_EQ(deviceLocalPolicy.heapType, D3D12_HEAP_TYPE_DEFAULT);
     EXPECT_FALSE(deviceLocalPolicy.cpuVisible);
 }
@@ -78,14 +77,14 @@ TEST(D3D12GpuAllocator, BackingBlockMetadataPreservesRf10AllocationContract) {
         .debugName = "rf10 d3d12 backing",
     };
 
-    auto infoResult = MakeD3D12BackingAllocationCreateInfo(desc);
+    auto infoResult = MakeBackingAllocationCreateInfo(desc);
     ASSERT_TRUE(infoResult.IsOk()) << std::string(infoResult.GetError().Message());
 
     const auto info = infoResult.Unwrap();
     EXPECT_EQ(info.size, 4096u);
     EXPECT_EQ(info.alignment, 256u);
-    EXPECT_EQ(info.domain, D3D12GpuAllocationDomain::DeviceLocalHostVisible);
-    EXPECT_EQ(info.resourceKind, D3D12GpuAllocationResourceKind::BackendPrivate);
+    EXPECT_EQ(info.domain, GpuAllocationDomain::DeviceLocalHostVisible);
+    EXPECT_EQ(info.resourceKind, GpuAllocationResourceKind::BackendPrivate);
     EXPECT_EQ(info.budgetClass, GpuMemoryBudgetClass::Streaming);
     EXPECT_STREQ(info.debugName, "rf10 d3d12 backing");
 }
@@ -104,8 +103,8 @@ TEST(D3D12GpuAllocator, DeviceAddressableBuffersRequireGpuVirtualAddressCapabili
         .debugName = "ordinary buffer",
     };
 
-    EXPECT_TRUE(RequiresD3D12GpuVirtualAddress(deviceAddressable));
-    EXPECT_FALSE(RequiresD3D12GpuVirtualAddress(ordinary));
+    EXPECT_TRUE(RequiresGpuVirtualAddress(deviceAddressable));
+    EXPECT_FALSE(RequiresGpuVirtualAddress(ordinary));
 }
 
 TEST(D3D12GpuAllocator, PlacedCompatibilityMaskSeparatesDomainAndResourceFamily) {
@@ -140,23 +139,23 @@ TEST(D3D12GpuAllocator, PlacedCompatibilityMaskSeparatesDomainAndResourceFamily)
         .debugName = "compat rt texture",
     };
 
-    auto bufferDesc = MakeD3D12BufferResourceDesc(buffer);
+    auto bufferDesc = MakeBufferResourceDesc(buffer);
     ASSERT_TRUE(bufferDesc.IsOk()) << bufferDesc.GetError().Message();
-    auto sampledDesc = MakeD3D12TextureResourceDesc(sampledTexture);
+    auto sampledDesc = MakeTextureResourceDesc(sampledTexture);
     ASSERT_TRUE(sampledDesc.IsOk()) << sampledDesc.GetError().Message();
-    auto renderTargetDesc = MakeD3D12TextureResourceDesc(renderTargetTexture);
+    auto renderTargetDesc = MakeTextureResourceDesc(renderTargetTexture);
     ASSERT_TRUE(renderTargetDesc.IsOk()) << renderTargetDesc.GetError().Message();
 
-    auto deviceLocalBuffer = D3D12PlacedResourceCompatibilityMask(
+    auto deviceLocalBuffer = PlacedResourceCompatibilityMask(
         PlacedResourceKind::Buffer, GpuMemoryDomain::DeviceLocal, bufferDesc.Unwrap());
     ASSERT_TRUE(deviceLocalBuffer.IsOk()) << deviceLocalBuffer.GetError().Message();
-    auto uploadBuffer = D3D12PlacedResourceCompatibilityMask(
+    auto uploadBuffer = PlacedResourceCompatibilityMask(
         PlacedResourceKind::Buffer, GpuMemoryDomain::Upload, bufferDesc.Unwrap());
     ASSERT_TRUE(uploadBuffer.IsOk()) << uploadBuffer.GetError().Message();
-    auto sampledTextureMask = D3D12PlacedResourceCompatibilityMask(
+    auto sampledTextureMask = PlacedResourceCompatibilityMask(
         PlacedResourceKind::Texture, GpuMemoryDomain::DeviceLocal, sampledDesc.Unwrap());
     ASSERT_TRUE(sampledTextureMask.IsOk()) << sampledTextureMask.GetError().Message();
-    auto renderTargetTextureMask = D3D12PlacedResourceCompatibilityMask(
+    auto renderTargetTextureMask = PlacedResourceCompatibilityMask(
         PlacedResourceKind::Texture, GpuMemoryDomain::DeviceLocal, renderTargetDesc.Unwrap());
     ASSERT_TRUE(renderTargetTextureMask.IsOk()) << renderTargetTextureMask.GetError().Message();
 
@@ -164,9 +163,9 @@ TEST(D3D12GpuAllocator, PlacedCompatibilityMaskSeparatesDomainAndResourceFamily)
     EXPECT_NE(deviceLocalBuffer.Unwrap(), sampledTextureMask.Unwrap());
     EXPECT_NE(sampledTextureMask.Unwrap(), renderTargetTextureMask.Unwrap());
 
-    auto invalidKind = D3D12PlacedResourceCompatibilityMask(
-        PlacedResourceKind::Buffer | PlacedResourceKind::Texture,
-        GpuMemoryDomain::DeviceLocal, bufferDesc.Unwrap());
+    auto invalidKind =
+        PlacedResourceCompatibilityMask(PlacedResourceKind::Buffer | PlacedResourceKind::Texture,
+                                        GpuMemoryDomain::DeviceLocal, bufferDesc.Unwrap());
     EXPECT_TRUE(invalidKind.IsErr());
 }
 
@@ -181,7 +180,7 @@ TEST(D3D12GpuAllocator, ConvertsBackendNeutralOptimizedClearValues) {
                 .color = {0.2F, 0.4F, 0.6F, 1.0F},
             },
     };
-    auto colorResult = MakeD3D12OptimizedClearValue(colorTexture);
+    auto colorResult = MakeOptimizedClearValue(colorTexture);
     ASSERT_TRUE(colorResult.IsOk()) << colorResult.GetError().Message();
     ASSERT_TRUE(colorResult.Unwrap().has_value());
     EXPECT_EQ(colorResult.Unwrap()->Format, DXGI_FORMAT_R16G16B16A16_FLOAT);
@@ -195,7 +194,7 @@ TEST(D3D12GpuAllocator, ConvertsBackendNeutralOptimizedClearValues) {
         .usage = TextureUsage::DepthStencilAttachment,
         .optimizedClearValue = duct::rhi::TextureOptimizedClearValue{.depth = 0.75F},
     };
-    auto depthResult = MakeD3D12OptimizedClearValue(depthTexture);
+    auto depthResult = MakeOptimizedClearValue(depthTexture);
     ASSERT_TRUE(depthResult.IsOk()) << depthResult.GetError().Message();
     ASSERT_TRUE(depthResult.Unwrap().has_value());
     EXPECT_EQ(depthResult.Unwrap()->Format, DXGI_FORMAT_D32_FLOAT);
@@ -203,7 +202,7 @@ TEST(D3D12GpuAllocator, ConvertsBackendNeutralOptimizedClearValues) {
     EXPECT_EQ(depthResult.Unwrap()->DepthStencil.Stencil, 0U);
 
     colorTexture.optimizedClearValue.reset();
-    auto absentResult = MakeD3D12OptimizedClearValue(colorTexture);
+    auto absentResult = MakeOptimizedClearValue(colorTexture);
     ASSERT_TRUE(absentResult.IsOk()) << absentResult.GetError().Message();
     EXPECT_FALSE(absentResult.Unwrap().has_value());
 }
@@ -216,20 +215,20 @@ TEST(D3D12GpuAllocator, SampledDepthTextureUsesTypelessResourceFormat) {
         .usage = TextureUsage::DepthStencilAttachment | TextureUsage::Sampled,
     };
 
-    auto resourceDesc = MakeD3D12TextureResourceDesc(depthTexture);
+    auto resourceDesc = MakeTextureResourceDesc(depthTexture);
 
     ASSERT_TRUE(resourceDesc.IsOk()) << resourceDesc.GetError().Message();
     EXPECT_EQ(resourceDesc.Unwrap().Format, DXGI_FORMAT_R32_TYPELESS);
 
     depthTexture.format = Format::D16_UNorm;
-    resourceDesc = MakeD3D12TextureResourceDesc(depthTexture);
+    resourceDesc = MakeTextureResourceDesc(depthTexture);
 
     ASSERT_TRUE(resourceDesc.IsOk()) << resourceDesc.GetError().Message();
     EXPECT_EQ(resourceDesc.Unwrap().Format, DXGI_FORMAT_R16_TYPELESS);
 }
 
 TEST(D3D12GpuAllocator, UninitializedAllocatorReportsD3D12MABoundary) {
-    D3D12GpuAllocator allocator;
+    GpuAllocator allocator;
     const BackingBlockDesc desc{
         .size = 4096,
         .alignment = 256,
@@ -252,8 +251,8 @@ TEST(D3D12GpuAllocator, UninitializedAllocatorReportsD3D12MABoundary) {
 }
 
 TEST(D3D12GpuAllocator, UninitializedAllocatorRejectsResourceCreationConsistently) {
-    D3D12GpuAllocator allocator;
-    const D3D12GpuAllocationCreateInfo createInfo{};
+    GpuAllocator allocator;
+    const GpuAllocationCreateInfo createInfo{};
     const D3D12_RESOURCE_DESC resourceDesc{};
 
     auto committed = allocator.CreateCommittedResource(createInfo, resourceDesc,
@@ -262,7 +261,7 @@ TEST(D3D12GpuAllocator, UninitializedAllocatorRejectsResourceCreationConsistentl
     EXPECT_EQ(committed.GetError().Code(), duct::ErrorCode::NotInitialized);
     EXPECT_EQ(committed.GetError().Subsystem(), duct::ErrorSubsystem::Rendering);
 
-    D3D12GpuAllocation backingAllocation;
+    GpuAllocation backingAllocation;
     auto placed = allocator.CreatePlacedResource(backingAllocation, 0, resourceDesc,
                                                  D3D12_RESOURCE_STATE_COMMON, nullptr);
     ASSERT_TRUE(placed.IsErr());
@@ -271,10 +270,10 @@ TEST(D3D12GpuAllocator, UninitializedAllocatorRejectsResourceCreationConsistentl
 }
 
 TEST(D3D12GpuAllocator, ResidencyRiskPlacementEmitsPressureDiagnostic) {
-    duct::rhi::d3d12::D3D12GpuAllocatorStats stats;
+    duct::rhi::d3d12::GpuAllocatorStats stats;
 
-    stats.RecordResidencyRiskPlacement(D3D12GpuAllocationDomain::DeviceLocal,
-                                       D3D12GpuAllocationResourceKind::Texture,
+    stats.RecordResidencyRiskPlacement(GpuAllocationDomain::DeviceLocal,
+                                       GpuAllocationResourceKind::Texture,
                                        "streaming albedo texture", 8192);
 
     EXPECT_EQ(stats.residencyRiskPlacementCount, 1U);

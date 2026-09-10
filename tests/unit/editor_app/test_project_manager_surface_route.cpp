@@ -334,16 +334,16 @@ TEST(ProjectManagerSurfaceRoute, LocationEffectPreservesLongUnicodePathWithoutCa
 TEST(ProjectManagerSurfaceRoute, NewOperationFeedbackRequestsOneScrollReset) {
     ProjectManagerSurfaceState state;
 
-    detail::SyncProjectManagerOperationFeedbackPresentation(state, true);
+    detail::SyncProjectManagerOperationFeedback(state, true);
     EXPECT_TRUE(state.operationFeedbackOpen);
     EXPECT_TRUE(state.operationFeedbackDetailScrollResetPending);
 
     state.operationFeedbackDetailScrollResetPending = false;
-    detail::SyncProjectManagerOperationFeedbackPresentation(state, true);
+    detail::SyncProjectManagerOperationFeedback(state, true);
     EXPECT_TRUE(state.operationFeedbackOpen);
     EXPECT_FALSE(state.operationFeedbackDetailScrollResetPending);
 
-    detail::SyncProjectManagerOperationFeedbackPresentation(state, false);
+    detail::SyncProjectManagerOperationFeedback(state, false);
     EXPECT_FALSE(state.operationFeedbackOpen);
     EXPECT_FALSE(state.operationFeedbackDetailScrollResetPending);
 }
@@ -358,7 +358,7 @@ TEST(ProjectManagerSurfaceRoute, FinalizedDismissClearsFeedbackOwnerAndPresentat
                                                "Project path does not exist",
                                                duct::ErrorSubsystem::Editor});
     ProjectManagerSurfaceState state;
-    detail::SyncProjectManagerOperationFeedbackPresentation(state, true);
+    detail::SyncProjectManagerOperationFeedback(state, true);
     duct::app::EngineContext engine;
     std::vector<ProjectManagerExternalIntent> actions;
     actions.emplace_back(ProjectManagerDismissOperationFeedback{});

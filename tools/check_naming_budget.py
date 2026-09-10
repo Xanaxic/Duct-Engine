@@ -72,7 +72,7 @@ DUTY_REVIEW_SUFFIXES = (
 # Third-party identifiers that appear in project headers but are not ours to rename.
 EXTERNAL_PREFIXES = ("Vk", "VK_", "D3D12", "DXGI", "ID3D12", "IDXGI", "SDL", "ImGui", "ImGuizmo", "ImDraw", "ImVec", "ImFont")
 
-WORD_PATTERN = re.compile(r"D3D12|[A-Z][a-z]+\d*|[A-Z]+\d*(?![a-z])|\d+")
+WORD_PATTERN = re.compile(r"D3D12|[A-Z][a-z]+\d*|[A-Z]+\d*(?![a-z])|[a-z]+\d*|\d+")
 
 TYPE_DECLARATION = re.compile(
     r"\b(?:struct|class|enum\s+class|enum|union)\s+"

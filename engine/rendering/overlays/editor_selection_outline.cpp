@@ -361,22 +361,22 @@ auto EditorSelectionOutlinePass::BuildOutlineComposite(render::OverlayFrameConte
     }
     const auto sceneDepth = std::move(sceneDepthResult).Unwrap();
     const auto displayColor = std::move(displayColorResult).Unwrap();
-    auto sceneDepthGraph = render::ValidateGraphTextureMatchesBinding(
+    auto sceneDepthGraph = render::ValidateGraphTextureBinding(
         context.frameGraph.GetBuilder(), sceneDepth.texture, "SceneDepth");
     if (sceneDepthGraph.IsErr()) {
         return sceneDepthGraph;
     }
-    auto displayGraph = render::ValidateGraphTextureMatchesBinding(
+    auto displayGraph = render::ValidateGraphTextureBinding(
         context.frameGraph.GetBuilder(), displayColor.texture, "display color");
     if (displayGraph.IsErr()) {
         return displayGraph;
     }
-    auto maskDepthGraph = render::ValidateGraphTextureMatchesBinding(
+    auto maskDepthGraph = render::ValidateGraphTextureBinding(
         context.frameGraph.GetBuilder(), objectMask.selectionDepth.texture, "selection depth");
     if (maskDepthGraph.IsErr()) {
         return maskDepthGraph;
     }
-    auto maskClassGraph = render::ValidateGraphTextureMatchesBinding(
+    auto maskClassGraph = render::ValidateGraphTextureBinding(
         context.frameGraph.GetBuilder(), objectMask.selectionClass, "selection class");
     if (maskClassGraph.IsErr()) {
         return maskClassGraph;

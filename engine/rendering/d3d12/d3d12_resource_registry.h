@@ -68,7 +68,7 @@ struct D3D12RequiredCapabilitySet {
 };
 
 [[nodiscard]] auto QueryD3D12BackendCapabilities(ID3D12Device& device,
-                                                 const D3D12GpuAllocator& gpuAllocator)
+                                                 const GpuAllocator& gpuAllocator)
     -> D3D12BackendCapabilitySnapshot;
 
 [[nodiscard]] auto
@@ -76,11 +76,11 @@ ValidateD3D12RequiredCapabilities(const D3D12BackendCapabilitySnapshot& capabili
                                   const D3D12RequiredCapabilitySet& requirements,
                                   const char* operation = nullptr) -> Result<void>;
 
-[[nodiscard]] auto MakeDeviceCreateRequiredCapabilities() noexcept
+[[nodiscard]] auto MakeRequiredDeviceCapabilities() noexcept
     -> D3D12RequiredCapabilitySet;
 
 [[nodiscard]] auto
-ValidateDeviceCreateRequiredCapabilities(const D3D12BackendCapabilitySnapshot& capabilities)
+ValidateRequiredDeviceCapabilities(const D3D12BackendCapabilitySnapshot& capabilities)
     -> Result<void>;
 
 [[nodiscard]] auto
@@ -96,7 +96,7 @@ struct D3D12BufferRecord {
     BufferDesc desc{};
     BufferInfo info{};
     Microsoft::WRL::ComPtr<ID3D12Resource> resource{};
-    D3D12GpuAllocation allocation{};
+    GpuAllocation allocation{};
     BackingBlockHandle backingBlock{};
     ResourceState currentState = ResourceState::Undefined;
     D3D12_RESOURCE_STATES nativeState = D3D12_RESOURCE_STATE_COMMON;
@@ -111,7 +111,7 @@ struct D3D12TextureRecord {
     TextureDesc desc{};
     TextureInfo info{};
     Microsoft::WRL::ComPtr<ID3D12Resource> resource{};
-    D3D12GpuAllocation allocation{};
+    GpuAllocation allocation{};
     BackingBlockHandle backingBlock{};
     ResourceState currentState = ResourceState::Undefined;
     D3D12_RESOURCE_STATES nativeState = D3D12_RESOURCE_STATE_COMMON;
@@ -148,7 +148,7 @@ struct D3D12BackingBlockRecord {
     GpuProgressValue retireProgress{};
     std::string debugName;
     BackingBlockDesc desc{};
-    D3D12GpuAllocation allocation{};
+    GpuAllocation allocation{};
     std::uint32_t livePlacedResourceCount = 0;
     bool releaseRequested = false;
 };
@@ -194,8 +194,8 @@ struct D3D12PipelineLayoutRecord {
     std::string debugName;
     std::vector<BindGroupLayoutHandle> bindGroupLayouts;
     std::vector<PushConstantRange> pushConstantRanges;
-    D3D12RootSignature rootSignature{};
-    D3D12RootSignaturePlan rootSignaturePlan{};
+    RootSignature rootSignature{};
+    RootSignaturePlan rootSignaturePlan{};
 };
 
 struct D3D12GraphicsPipelineRecord {

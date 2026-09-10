@@ -143,10 +143,11 @@ namespace {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto
-ValidateD3D12RenderingPipelineCompatibility(Format renderingColorFormat, bool renderingHasDepth,
-                                            Format renderingDepthFormat, Format pipelineColorFormat,
-                                            Format pipelineDepthFormat) -> Result<void> {
+[[nodiscard]] auto ValidatePipelineAttachmentFormats(Format renderingColorFormat,
+                                                     bool renderingHasDepth,
+                                                     Format renderingDepthFormat,
+                                                     Format pipelineColorFormat,
+                                                     Format pipelineDepthFormat) -> Result<void> {
     if (renderingColorFormat != pipelineColorFormat) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
@@ -197,34 +198,34 @@ ValidateD3D12RenderingPipelineCompatibility(Format renderingColorFormat, bool re
         duct::ErrorSubsystem::Rendering);
 }
 
-[[nodiscard]] auto ValidatePushConstantRangeCoverage(const D3D12RootSignaturePlan& plan,
+[[nodiscard]] auto ValidatePushConstantRangeCoverage(const RootSignaturePlan& plan,
                                                      ShaderStageMask stages, std::uint32_t offset,
                                                      std::span<const std::byte> data)
-    -> Result<const D3D12RootConstantRange*> {
+    -> Result<const RootConstantRange*> {
     const auto end = static_cast<std::uint64_t>(offset) + static_cast<std::uint64_t>(data.size());
-    for (const D3D12RootConstantRange& range : plan.rootConstants) {
+    for (const RootConstantRange& range : plan.rootConstants) {
         const auto rangeEnd = static_cast<std::uint64_t>(range.offsetBytes) + range.sizeBytes;
         if (offset >= range.offsetBytes && end <= rangeEnd &&
             StagesCoveredByRange(stages, range.stages)) {
-            return Result<const D3D12RootConstantRange*>::Ok(&range);
+            return Result<const RootConstantRange*>::Ok(&range);
         }
     }
-    return Result<const D3D12RootConstantRange*>::Err(
+    return Result<const RootConstantRange*>::Err(
         ErrorCode::InvalidData,
         "PushConstants: stages/offset/size are not covered by pipeline layout ranges",
         duct::ErrorSubsystem::Rendering);
 }
 
-[[nodiscard]] auto ValidateD3D12DescriptorTableSlot(D3D12RootDescriptorTableKind tableKind,
+[[nodiscard]] auto ValidateD3D12DescriptorTableSlot(RootDescriptorTableKind tableKind,
                                                     BindingType slotType) -> Result<void> {
     switch (tableKind) {
-    case D3D12RootDescriptorTableKind::Cbv:
+    case RootDescriptorTableKind::Cbv:
         if (slotType == BindingType::UniformBuffer) {
             return Result<void>::Ok();
         }
         break;
-    case D3D12RootDescriptorTableKind::Srv:
-    case D3D12RootDescriptorTableKind::Sampler:
+    case RootDescriptorTableKind::Srv:
+    case RootDescriptorTableKind::Sampler:
         if (slotType == BindingType::CombinedImageSampler) {
             return Result<void>::Ok();
         }
@@ -264,7 +265,7 @@ auto D3D12Device::Impl::D3D12CommandList::RequireRendering(const char* operation
                              duct::ErrorSubsystem::Rendering);
 }
 
-auto D3D12Device::Impl::D3D12CommandList::ValidateBoundPipelineForActiveRendering(
+auto D3D12Device::Impl::D3D12CommandList::ValidateBoundGraphicsPipeline(
     const char* operation) const -> Result<void> {
     if (!hasBoundGraphicsPipeline_) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -277,7 +278,7 @@ auto D3D12Device::Impl::D3D12CommandList::ValidateBoundPipelineForActiveRenderin
                                  "Draw: read-only depth attachment rejects depth-writing pipeline",
                                  duct::ErrorSubsystem::Rendering);
     }
-    return ValidateD3D12RenderingPipelineCompatibility(
+    return ValidatePipelineAttachmentFormats(
         activeColorAttachmentFormat_, activeHasDepth_, activeDepthAttachmentFormat_,
         boundPipelineColorAttachmentFormat_, boundPipelineDepthAttachmentFormat_);
 }
@@ -1060,7 +1061,7 @@ auto D3D12Device::Impl::D3D12CommandList::SetPipeline(PipelineHandle pipeline) -
                                      "SetPipeline: read-only depth rejects depth-writing pipeline",
                                      duct::ErrorSubsystem::Rendering);
         }
-        auto compatibility = ValidateD3D12RenderingPipelineCompatibility(
+        auto compatibility = ValidatePipelineAttachmentFormats(
             activeColorAttachmentFormat_, activeHasDepth_, activeDepthAttachmentFormat_,
             pipelineRecord.colorAttachmentFormat, pipelineRecord.depthAttachmentFormat);
         if (compatibility.IsErr()) {
@@ -1283,7 +1284,7 @@ auto D3D12Device::Impl::D3D12CommandList::SetBindGroup(std::uint32_t groupIndex,
     commandList_.SetGraphicsRootSignature(layout.rootSignature.Native());
     TrackPipelineLayoutUse(pipelineLayout);
 
-    for (const D3D12RootDescriptorTable& table : layout.rootSignaturePlan.tables) {
+    for (const RootDescriptorTable& table : layout.rootSignaturePlan.tables) {
         if (table.groupIndex != groupIndex) {
             continue;
         }
@@ -1305,7 +1306,7 @@ auto D3D12Device::Impl::D3D12CommandList::SetBindGroup(std::uint32_t groupIndex,
             return slotValidation;
         }
         switch (table.kind) {
-        case D3D12RootDescriptorTableKind::Cbv:
+        case RootDescriptorTableKind::Cbv:
             if (!slot->hasView) {
                 return Result<void>::Err(ErrorCode::InvalidData,
                                          "SetBindGroup: root table requires a live CBV descriptor",
@@ -1320,7 +1321,7 @@ auto D3D12Device::Impl::D3D12CommandList::SetBindGroup(std::uint32_t groupIndex,
             TrackBufferUse(slot->bufferHandle);
             commandList_.SetGraphicsRootDescriptorTable(table.rootParameterIndex, slot->view.gpu);
             break;
-        case D3D12RootDescriptorTableKind::Srv:
+        case RootDescriptorTableKind::Srv:
             if (!slot->hasView) {
                 return Result<void>::Err(ErrorCode::InvalidData,
                                          "SetBindGroup: root table requires a live SRV descriptor",
@@ -1335,7 +1336,7 @@ auto D3D12Device::Impl::D3D12CommandList::SetBindGroup(std::uint32_t groupIndex,
             TrackTextureUse(slot->textureHandle);
             commandList_.SetGraphicsRootDescriptorTable(table.rootParameterIndex, slot->view.gpu);
             break;
-        case D3D12RootDescriptorTableKind::Sampler:
+        case RootDescriptorTableKind::Sampler:
             if (!slot->hasSampler) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
@@ -1370,7 +1371,7 @@ auto D3D12Device::Impl::D3D12CommandList::Draw(std::uint32_t vertexCount,
                                  "Draw: vertexCount and instanceCount must be > 0",
                                  duct::ErrorSubsystem::Rendering);
     }
-    auto pipelineValidation = ValidateBoundPipelineForActiveRendering("Draw");
+    auto pipelineValidation = ValidateBoundGraphicsPipeline("Draw");
     if (pipelineValidation.IsErr()) {
         return pipelineValidation;
     }
@@ -1396,7 +1397,7 @@ auto D3D12Device::Impl::D3D12CommandList::DrawIndexed(std::uint32_t indexCount,
     if (validation.IsErr()) {
         return validation;
     }
-    auto pipelineValidation = ValidateBoundPipelineForActiveRendering("DrawIndexed");
+    auto pipelineValidation = ValidateBoundGraphicsPipeline("DrawIndexed");
     if (pipelineValidation.IsErr()) {
         return pipelineValidation;
     }
@@ -1445,7 +1446,7 @@ auto D3D12Device::Impl::D3D12CommandList::PushConstants(PipelineHandle pipelineL
     if (coverage.IsErr()) {
         return Result<void>::Err(std::move(coverage).TakeError());
     }
-    const D3D12RootConstantRange* range = coverage.Unwrap();
+    const RootConstantRange* range = coverage.Unwrap();
     const std::uint32_t dwordOffset = (offset - range->offsetBytes) / 4;
     const std::uint32_t dwordCount = static_cast<std::uint32_t>(data.size() / 4);
     commandList_.SetGraphicsRootSignature(layout.rootSignature.Native());

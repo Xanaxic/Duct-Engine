@@ -63,7 +63,7 @@ fallback texture use 与 material residency pressure 由 Forward pipeline frame 
 Scene-owned 数据；产品路径不再把可见性写回 World 组件。`RenderSceneSource::Capture`
 拥有 view-local `ViewCullingResult` 并写入 `RenderSceneFrame`。
 
-- 帧级数据使用 set=0 `ForwardFrameUniforms` UBO（C++ owner 在 Forward；shader UBO 布局仍为 192-byte view-projection、inverse view-projection、camera position、单个 directional light、ambient 参数和 environment flags）；材质级数据使用 set=1 material UBO + albedo/normal/metallic-roughness/emissive combined image samplers；environment 数据使用 set=2 environment params UBO + environment/irradiance/prefilter cubemap + BRDF LUT；每次 draw 通过 push constant 提供 model matrix。
+- 帧级数据使用 set=0 `FrameUniforms` UBO（C++ owner 在 Forward；shader UBO 布局仍为 192-byte view-projection、inverse view-projection、camera position、单个 directional light、ambient 参数和 environment flags）；材质级数据使用 set=1 material UBO + albedo/normal/metallic-roughness/emissive combined image samplers；environment 数据使用 set=2 environment params UBO + environment/irradiance/prefilter cubemap + BRDF LUT；每次 draw 通过 push constant 提供 model matrix。
 - 当前 shader 支持 opaque direct-light PBR v1 + environment lighting v0：`baseColorFactor`、albedo、normal map、metallic-roughness（ORM: roughness=G, metallic=B）、emissive、单个 `DirectionalLight` 的 Cook-Torrance GGX 直接光，以及 active environment 时的 irradiance diffuse、prefiltered specular 和 BRDF LUT split-sum 项。CPU baker 写入的 irradiance cubemap 存储真实半球积分 `E = ∫ L cosθ dω`；fragment shader 在 diffuse IBL 项中应用 Lambert `albedo / π`，保持 direct 与 IBL 漫反射能量约定一致。
 - 缺失的 material 不是 fallback 情况：null material、非空 material 引用解析失败、类型错误或损坏引用
   都作为 hard resource error 返回。  只有 StandardPBR schema 中声明为可选的 null texture slot 可以使用

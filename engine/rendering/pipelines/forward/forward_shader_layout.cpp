@@ -11,8 +11,8 @@
 
 namespace duct::render_pipeline_forward {
 
-auto LoadForwardShaderModule(rhi::Device& device, const shader::ShaderPackage& package,
-                             const char* debugName) -> Result<rhi::ShaderHandle> {
+auto LoadShaderModule(rhi::Device& device, const shader::ShaderPackage& package,
+                      const char* debugName) -> Result<rhi::ShaderHandle> {
     auto stage = shader::ToRhiShaderStage(package.stage);
     if (stage.IsErr()) {
         return Result<rhi::ShaderHandle>::Err(std::move(stage).TakeError());
@@ -26,8 +26,7 @@ auto LoadForwardShaderModule(rhi::Device& device, const shader::ShaderPackage& p
     return device.CreateShaderModule(desc);
 }
 
-void MergeForwardShaderReflection(shader::ShaderReflection& merged,
-                                  const shader::ShaderReflection& next) {
+void MergeShaderReflection(shader::ShaderReflection& merged, const shader::ShaderReflection& next) {
     for (const shader::ShaderResourceBinding& resource : next.resources) {
         auto existing = std::find_if(merged.resources.begin(), merged.resources.end(),
                                      [&resource](const shader::ShaderResourceBinding& candidate) {
@@ -61,7 +60,7 @@ void MergeForwardShaderReflection(shader::ShaderReflection& merged,
     }
 }
 
-auto AlignForwardUniformBindingRange(rhi::Device& device, std::uint64_t byteSize) noexcept
+auto AlignUniformBindingRange(rhi::Device& device, std::uint64_t byteSize) noexcept
     -> std::uint64_t {
     const std::uint64_t alignment =
         device.GetFeatureProfile().limits.dynamicUniformBufferOffsetAlignment;
@@ -72,7 +71,7 @@ auto AlignForwardUniformBindingRange(rhi::Device& device, std::uint64_t byteSize
     return remainder == 0 ? byteSize : byteSize + (alignment - remainder);
 }
 
-auto FindForwardLayoutGroup(const shader::PipelineLayoutDescriptor& layout, std::string_view name)
+auto FindLayoutGroup(const shader::PipelineLayoutDescriptor& layout, std::string_view name)
     -> Result<const shader::PipelineLayoutGroup*> {
     auto it = std::find_if(
         layout.groups.begin(), layout.groups.end(),
@@ -86,8 +85,8 @@ auto FindForwardLayoutGroup(const shader::PipelineLayoutDescriptor& layout, std:
     return Result<const shader::PipelineLayoutGroup*>::Ok(&*it);
 }
 
-auto CreateForwardBindGroupLayout(rhi::Device& device, const shader::PipelineLayoutGroup& group,
-                                  const char* debugName) -> Result<rhi::BindGroupLayoutHandle> {
+auto CreateBindGroupLayout(rhi::Device& device, const shader::PipelineLayoutGroup& group,
+                           const char* debugName) -> Result<rhi::BindGroupLayoutHandle> {
     std::vector<rhi::BindGroupLayoutEntry> entries;
     entries.reserve(group.resources.size());
     for (const shader::ShaderResourceBinding& resource : group.resources) {

@@ -51,9 +51,8 @@ using Microsoft::WRL::ComPtr;
     }
 }
 
-[[nodiscard]] inline auto
-ValidateD3D12ResourceAllocationInfo(const D3D12_RESOURCE_ALLOCATION_INFO& info,
-                                    const char* operation) -> Result<void> {
+[[nodiscard]] inline auto ValidateResourceAllocationInfo(const D3D12_RESOURCE_ALLOCATION_INFO& info,
+                                                         const char* operation) -> Result<void> {
     if (info.SizeInBytes == 0 || info.Alignment == 0 ||
         info.SizeInBytes == (std::numeric_limits<UINT64>::max)() ||
         info.Alignment == (std::numeric_limits<UINT64>::max)()) {
@@ -71,12 +70,10 @@ ValidateD3D12ResourceAllocationInfo(const D3D12_RESOURCE_ALLOCATION_INFO& info,
     return Result<void>::Ok();
 }
 
-[[nodiscard]] inline auto MakeD3D12PlacedRequirements(const D3D12_RESOURCE_ALLOCATION_INFO& info,
-                                                      PlacedResourceKind resourceKind,
-                                                      GpuMemoryDomain domain,
-                                                      std::uint32_t memoryCompatibilityMask,
-                                                      std::uint64_t backingBlockAlignment)
-    -> Result<PlacedResourceRequirements> {
+[[nodiscard]] inline auto
+MakePlacedRequirements(const D3D12_RESOURCE_ALLOCATION_INFO& info, PlacedResourceKind resourceKind,
+                       GpuMemoryDomain domain, std::uint32_t memoryCompatibilityMask,
+                       std::uint64_t backingBlockAlignment) -> Result<PlacedResourceRequirements> {
     PlacedResourceRequirements requirements{
         .resourceKind = resourceKind,
         .requiredAllocationSize = static_cast<std::uint64_t>(info.SizeInBytes),

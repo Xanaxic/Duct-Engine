@@ -10,16 +10,16 @@ using duct::rhi::GpuMemoryBudgetClass;
 using duct::rhi::GpuMemoryDomain;
 using duct::rhi::GpuMemoryPressureLevel;
 using duct::rhi::MemoryUsage;
-using duct::rhi::vulkan::BuildVulkanGpuAllocationPolicy;
+using duct::rhi::vulkan::BuildGpuAllocationPolicy;
 using duct::rhi::vulkan::DomainForMemoryUsage;
 using duct::rhi::vulkan::IsMappableDomain;
 using duct::rhi::vulkan::MemoryPropertyFlagsForDomain;
-using duct::rhi::vulkan::SelectVulkanMemoryType;
-using duct::rhi::vulkan::VulkanGpuAllocationCreateInfo;
-using duct::rhi::vulkan::VulkanGpuAllocationDomain;
-using duct::rhi::vulkan::VulkanGpuAllocationResourceKind;
-using duct::rhi::vulkan::VulkanGpuAllocatorStats;
-using duct::rhi::vulkan::VulkanMappingCoherencyForMemoryProperties;
+using duct::rhi::vulkan::SelectMemoryType;
+using duct::rhi::vulkan::GpuAllocationCreateInfo;
+using duct::rhi::vulkan::GpuAllocationDomain;
+using duct::rhi::vulkan::GpuAllocationResourceKind;
+using duct::rhi::vulkan::GpuAllocatorStats;
+using duct::rhi::vulkan::MappingCoherencyForMemoryProperties;
 
 [[nodiscard]] auto MakeMemoryProperties() -> VkPhysicalDeviceMemoryProperties {
     VkPhysicalDeviceMemoryProperties properties{};
@@ -37,9 +37,9 @@ using duct::rhi::vulkan::VulkanMappingCoherencyForMemoryProperties;
 }
 
 TEST(VulkanGpuAllocator, MapsMemoryUsageToDomains) {
-    EXPECT_EQ(DomainForMemoryUsage(MemoryUsage::GpuOnly), VulkanGpuAllocationDomain::DeviceLocal);
-    EXPECT_EQ(DomainForMemoryUsage(MemoryUsage::CpuToGpu), VulkanGpuAllocationDomain::Upload);
-    EXPECT_EQ(DomainForMemoryUsage(MemoryUsage::GpuToCpu), VulkanGpuAllocationDomain::Readback);
+    EXPECT_EQ(DomainForMemoryUsage(MemoryUsage::GpuOnly), GpuAllocationDomain::DeviceLocal);
+    EXPECT_EQ(DomainForMemoryUsage(MemoryUsage::CpuToGpu), GpuAllocationDomain::Upload);
+    EXPECT_EQ(DomainForMemoryUsage(MemoryUsage::GpuToCpu), GpuAllocationDomain::Readback);
 }
 
 TEST(VulkanGpuAllocator, MapsDomainsToRequiredMemoryProperties) {
@@ -48,39 +48,37 @@ TEST(VulkanGpuAllocator, MapsDomainsToRequiredMemoryProperties) {
     const VkMemoryPropertyFlags hostVisibleCoherent =
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
 
-    EXPECT_EQ(MemoryPropertyFlagsForDomain(VulkanGpuAllocationDomain::DeviceLocal),
+    EXPECT_EQ(MemoryPropertyFlagsForDomain(GpuAllocationDomain::DeviceLocal),
               VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    EXPECT_EQ(MemoryPropertyFlagsForDomain(VulkanGpuAllocationDomain::TransientFrame),
+    EXPECT_EQ(MemoryPropertyFlagsForDomain(GpuAllocationDomain::TransientFrame),
               VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    EXPECT_EQ(MemoryPropertyFlagsForDomain(VulkanGpuAllocationDomain::BackendPrivate),
+    EXPECT_EQ(MemoryPropertyFlagsForDomain(GpuAllocationDomain::BackendPrivate),
               VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    EXPECT_EQ(MemoryPropertyFlagsForDomain(VulkanGpuAllocationDomain::DeviceLocalHostVisible),
+    EXPECT_EQ(MemoryPropertyFlagsForDomain(GpuAllocationDomain::DeviceLocalHostVisible),
               deviceLocalHostVisible);
-    EXPECT_EQ(MemoryPropertyFlagsForDomain(VulkanGpuAllocationDomain::Upload), hostVisibleCoherent);
-    EXPECT_EQ(MemoryPropertyFlagsForDomain(VulkanGpuAllocationDomain::Readback),
-              hostVisibleCoherent);
+    EXPECT_EQ(MemoryPropertyFlagsForDomain(GpuAllocationDomain::Upload), hostVisibleCoherent);
+    EXPECT_EQ(MemoryPropertyFlagsForDomain(GpuAllocationDomain::Readback), hostVisibleCoherent);
 
-    EXPECT_FALSE(IsMappableDomain(VulkanGpuAllocationDomain::DeviceLocal));
-    EXPECT_TRUE(IsMappableDomain(VulkanGpuAllocationDomain::DeviceLocalHostVisible));
-    EXPECT_TRUE(IsMappableDomain(VulkanGpuAllocationDomain::Upload));
-    EXPECT_TRUE(IsMappableDomain(VulkanGpuAllocationDomain::Readback));
+    EXPECT_FALSE(IsMappableDomain(GpuAllocationDomain::DeviceLocal));
+    EXPECT_TRUE(IsMappableDomain(GpuAllocationDomain::DeviceLocalHostVisible));
+    EXPECT_TRUE(IsMappableDomain(GpuAllocationDomain::Upload));
+    EXPECT_TRUE(IsMappableDomain(GpuAllocationDomain::Readback));
 }
 
 TEST(VulkanGpuAllocator, BuildsDomainPoliciesForVmaPlacement) {
     const VkMemoryPropertyFlags deviceLocalHostVisible =
         VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
-    const auto deviceLocal = BuildVulkanGpuAllocationPolicy(VulkanGpuAllocationDomain::DeviceLocal);
+    const auto deviceLocal = BuildGpuAllocationPolicy(GpuAllocationDomain::DeviceLocal);
     EXPECT_EQ(deviceLocal.requiredFlags, 0U);
     EXPECT_EQ(deviceLocal.preferredFlags, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
     EXPECT_FALSE(deviceLocal.mappable);
 
-    const auto directWrite =
-        BuildVulkanGpuAllocationPolicy(VulkanGpuAllocationDomain::DeviceLocalHostVisible);
+    const auto directWrite = BuildGpuAllocationPolicy(GpuAllocationDomain::DeviceLocalHostVisible);
     EXPECT_EQ(directWrite.requiredFlags, deviceLocalHostVisible);
     EXPECT_TRUE((directWrite.preferredFlags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) != 0);
     EXPECT_TRUE(directWrite.mappable);
 
-    const auto readback = BuildVulkanGpuAllocationPolicy(VulkanGpuAllocationDomain::Readback);
+    const auto readback = BuildGpuAllocationPolicy(GpuAllocationDomain::Readback);
     EXPECT_TRUE((readback.requiredFlags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0);
     EXPECT_TRUE((readback.preferredFlags & VK_MEMORY_PROPERTY_HOST_CACHED_BIT) != 0);
     EXPECT_TRUE(readback.mappable);
@@ -89,14 +87,13 @@ TEST(VulkanGpuAllocator, BuildsDomainPoliciesForVmaPlacement) {
 TEST(VulkanGpuAllocator, SelectsFirstCompatibleMemoryType) {
     const auto properties = MakeMemoryProperties();
 
-    auto deviceLocal =
-        SelectVulkanMemoryType(properties, 0b001, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    auto deviceLocal = SelectMemoryType(properties, 0b001, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
     ASSERT_TRUE(deviceLocal.IsOk()) << deviceLocal.GetError().Message();
     EXPECT_EQ(deviceLocal.Unwrap(), 0U);
 
-    auto upload = SelectVulkanMemoryType(properties, 0b110,
-                                         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                                             VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    auto upload = SelectMemoryType(properties, 0b110,
+                                   VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                       VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
     ASSERT_TRUE(upload.IsOk()) << upload.GetError().Message();
     EXPECT_EQ(upload.Unwrap(), 1U);
 }
@@ -104,7 +101,7 @@ TEST(VulkanGpuAllocator, SelectsFirstCompatibleMemoryType) {
 TEST(VulkanGpuAllocator, SelectMemoryTypeRejectsMissingProperties) {
     const auto properties = MakeMemoryProperties();
 
-    auto result = SelectVulkanMemoryType(properties, 0b001, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
+    auto result = SelectMemoryType(properties, 0b001, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), ErrorCode::OutOfGPUMemory);
@@ -115,48 +112,47 @@ TEST(VulkanGpuAllocator, MappingCoherencyReflectsNativeMemoryProperties) {
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     constexpr VkMemoryPropertyFlags kHostNonCoherent = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
 
-    EXPECT_EQ(VulkanMappingCoherencyForMemoryProperties(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                                                        GpuMemoryDomain::DeviceLocal),
+    EXPECT_EQ(MappingCoherencyForMemoryProperties(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                                                  GpuMemoryDomain::DeviceLocal),
               GpuMappingCoherency::NonMappable);
-    EXPECT_EQ(VulkanMappingCoherencyForMemoryProperties(kHostCoherent, GpuMemoryDomain::Upload),
+    EXPECT_EQ(MappingCoherencyForMemoryProperties(kHostCoherent, GpuMemoryDomain::Upload),
               GpuMappingCoherency::PersistentMapped);
-    EXPECT_EQ(VulkanMappingCoherencyForMemoryProperties(kHostNonCoherent, GpuMemoryDomain::Upload),
+    EXPECT_EQ(MappingCoherencyForMemoryProperties(kHostNonCoherent, GpuMemoryDomain::Upload),
               GpuMappingCoherency::ExplicitFlushRequired);
+    EXPECT_EQ(MappingCoherencyForMemoryProperties(kHostNonCoherent, GpuMemoryDomain::Readback),
+              GpuMappingCoherency::ExplicitInvalidateRequired);
     EXPECT_EQ(
-        VulkanMappingCoherencyForMemoryProperties(kHostNonCoherent, GpuMemoryDomain::Readback),
-        GpuMappingCoherency::ExplicitInvalidateRequired);
-    EXPECT_EQ(VulkanMappingCoherencyForMemoryProperties(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
-                                                            kHostNonCoherent,
-                                                        GpuMemoryDomain::DeviceLocalHostVisible),
-              GpuMappingCoherency::ExplicitFlushRequired);
+        MappingCoherencyForMemoryProperties(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | kHostNonCoherent,
+                                            GpuMemoryDomain::DeviceLocalHostVisible),
+        GpuMappingCoherency::ExplicitFlushRequired);
 }
 
 TEST(VulkanGpuAllocator, StatsTrackLiveBytesByDomain) {
-    VulkanGpuAllocatorStats stats;
+    GpuAllocatorStats stats;
 
-    stats.RecordAllocation(VulkanGpuAllocationDomain::DeviceLocal, 256);
-    stats.RecordAllocation(VulkanGpuAllocationDomain::Upload, 128);
+    stats.RecordAllocation(GpuAllocationDomain::DeviceLocal, 256);
+    stats.RecordAllocation(GpuAllocationDomain::Upload, 128);
 
     EXPECT_EQ(stats.liveAllocationCount, 2U);
     EXPECT_EQ(stats.liveBytes, 384U);
-    EXPECT_EQ(stats.LiveBytesForDomain(VulkanGpuAllocationDomain::DeviceLocal), 256U);
-    EXPECT_EQ(stats.LiveBytesForDomain(VulkanGpuAllocationDomain::Upload), 128U);
-    EXPECT_EQ(stats.LiveBytesForDomain(VulkanGpuAllocationDomain::Readback), 0U);
+    EXPECT_EQ(stats.LiveBytesForDomain(GpuAllocationDomain::DeviceLocal), 256U);
+    EXPECT_EQ(stats.LiveBytesForDomain(GpuAllocationDomain::Upload), 128U);
+    EXPECT_EQ(stats.LiveBytesForDomain(GpuAllocationDomain::Readback), 0U);
 
-    stats.RecordRelease(VulkanGpuAllocationDomain::DeviceLocal, 256);
+    stats.RecordRelease(GpuAllocationDomain::DeviceLocal, 256);
 
     EXPECT_EQ(stats.liveAllocationCount, 1U);
     EXPECT_EQ(stats.liveBytes, 128U);
-    EXPECT_EQ(stats.LiveBytesForDomain(VulkanGpuAllocationDomain::DeviceLocal), 0U);
-    EXPECT_EQ(stats.LiveBytesForDomain(VulkanGpuAllocationDomain::Upload), 128U);
+    EXPECT_EQ(stats.LiveBytesForDomain(GpuAllocationDomain::DeviceLocal), 0U);
+    EXPECT_EQ(stats.LiveBytesForDomain(GpuAllocationDomain::Upload), 128U);
 }
 
 TEST(VulkanGpuAllocator, AllocationCreateInfoCarriesRf10Metadata) {
-    VulkanGpuAllocationCreateInfo info{
+    GpuAllocationCreateInfo info{
         .size = 64,
         .memoryTypeBits = 0b001,
-        .domain = VulkanGpuAllocationDomain::DeviceLocal,
-        .resourceKind = VulkanGpuAllocationResourceKind::Buffer,
+        .domain = GpuAllocationDomain::DeviceLocal,
+        .resourceKind = GpuAllocationResourceKind::Buffer,
         .debugName = "metadata buffer",
         .budgetClass = GpuMemoryBudgetClass::Streaming,
     };
@@ -166,10 +162,10 @@ TEST(VulkanGpuAllocator, AllocationCreateInfoCarriesRf10Metadata) {
 }
 
 TEST(VulkanGpuAllocator, NonPreferredHeapPlacementEmitsPressureDiagnostic) {
-    VulkanGpuAllocatorStats stats;
+    GpuAllocatorStats stats;
 
-    stats.RecordNonPreferredHeapPlacement(VulkanGpuAllocationDomain::DeviceLocal,
-                                          VulkanGpuAllocationResourceKind::Buffer,
+    stats.RecordNonPreferredHeapPlacement(GpuAllocationDomain::DeviceLocal,
+                                          GpuAllocationResourceKind::Buffer,
                                           "streamed vertex buffer", 4096);
 
     EXPECT_EQ(stats.nonPreferredHeapPlacementCount, 1U);

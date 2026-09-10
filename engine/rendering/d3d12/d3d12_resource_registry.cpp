@@ -56,7 +56,7 @@ namespace {
 
 } // namespace
 
-auto QueryD3D12BackendCapabilities(ID3D12Device& device, const D3D12GpuAllocator& gpuAllocator)
+auto QueryD3D12BackendCapabilities(ID3D12Device& device, const GpuAllocator& gpuAllocator)
     -> D3D12BackendCapabilitySnapshot {
     D3D12BackendCapabilitySnapshot snapshot{};
 
@@ -81,7 +81,7 @@ auto QueryD3D12BackendCapabilities(ID3D12Device& device, const D3D12GpuAllocator
         snapshot.dxrSupported = options5.RaytracingTier != D3D12_RAYTRACING_TIER_NOT_SUPPORTED;
     }
 
-    const D3D12GpuBudgetSnapshot budget = gpuAllocator.SampleBudget();
+    const GpuBudgetSnapshot budget = gpuAllocator.SampleBudget();
     snapshot.memoryBudgetSupported = budget.supported;
     snapshot.memoryBudgetDiagnostic = budget.diagnostic;
     snapshot.copyOffsetAlignment = D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT;
@@ -135,17 +135,17 @@ auto ValidateD3D12RequiredCapabilities(const D3D12BackendCapabilitySnapshot& cap
     return Result<void>::Ok();
 }
 
-auto MakeDeviceCreateRequiredCapabilities() noexcept -> D3D12RequiredCapabilitySet {
+auto MakeRequiredDeviceCapabilities() noexcept -> D3D12RequiredCapabilitySet {
     D3D12RequiredCapabilitySet requirements{};
     requirements.minRootSignatureVersionMajor = 1;
     requirements.minRootSignatureVersionMinor = 1;
     return requirements;
 }
 
-auto ValidateDeviceCreateRequiredCapabilities(
+auto ValidateRequiredDeviceCapabilities(
     const D3D12BackendCapabilitySnapshot& capabilities) -> Result<void> {
     return ValidateD3D12RequiredCapabilities(
-        capabilities, MakeDeviceCreateRequiredCapabilities(), "D3D12Device::Create");
+        capabilities, MakeRequiredDeviceCapabilities(), "D3D12Device::Create");
 }
 
 auto MakeD3D12FeatureProfile(const D3D12BackendCapabilitySnapshot& capabilities) noexcept

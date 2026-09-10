@@ -83,7 +83,7 @@ auto detail::BuildProjectManagerCreateDraftProjection(std::string_view projectNa
     return Result<ProjectManagerCreateDraftProjection>::Ok(std::move(projection));
 }
 
-void detail::ConfigureProjectManagerMaximizeButtonPresentation(
+void detail::ConfigureProjectManagerMaximizeButton(
     platform::WindowHitTestProvider& provider) noexcept {
     provider.maximizeButtonPaintPolicy = platform::WindowMaximizeButtonPaintPolicy::ClientDrawn;
 }
@@ -163,7 +163,7 @@ void detail::RemapProjectManagerSelection(ProjectManagerSurfaceState& state,
                               : static_cast<int>(std::distance(projects.begin(), selected));
 }
 
-void detail::SyncProjectManagerOperationFeedbackPresentation(ProjectManagerSurfaceState& state,
+void detail::SyncProjectManagerOperationFeedback(ProjectManagerSurfaceState& state,
                                                              bool hasFeedback) noexcept {
     const bool opening = hasFeedback && !state.operationFeedbackOpen;
     state.operationFeedbackOpen = hasFeedback;
@@ -244,10 +244,10 @@ constexpr std::string_view kProjectListScrollbarSemanticTarget = "pm.project_lis
     return std::string(content.projects[static_cast<std::size_t>(state.selectedIndex)].stableId);
 }
 
-class ProjectManagerWorkspaceTransitionCoordinator final
+class ProjectManagerWorkspaceTransition final
     : public IProjectManagerWorkspaceTransition {
   public:
-    ProjectManagerWorkspaceTransitionCoordinator(ProjectManagerLaunchRequestSink& launchRequestSink,
+    ProjectManagerWorkspaceTransition(ProjectManagerLaunchRequestSink& launchRequestSink,
                                                  app::IApplicationControl& applicationControl)
         : launchRequestSink_(launchRequestSink), applicationControl_(applicationControl) {}
 
@@ -306,7 +306,7 @@ auto detail::CommitProjectManagerProductActions(ProjectManagerSurfaceState& stat
                                                 std::vector<ProjectManagerExternalIntent> actions,
                                                 app::EngineContext& engine) -> Result<void> {
     for (auto& intent : actions) {
-        std::optional<ProjectManagerWorkspaceTransitionCoordinator> workspaceTransition;
+        std::optional<ProjectManagerWorkspaceTransition> workspaceTransition;
         if (RequiresWorkspaceTransition(intent)) {
             if (engine.applicationControl == nullptr) {
                 return Result<void>::Err(
@@ -334,7 +334,7 @@ auto detail::CommitProjectManagerProductActions(ProjectManagerSurfaceState& stat
             return Result<void>::Err(std::move(effect).TakeError());
         }
         if (std::holds_alternative<ProjectManagerWorkspaceLaunchRequested>(effect.Unwrap())) {
-            SyncProjectManagerOperationFeedbackPresentation(
+            SyncProjectManagerOperationFeedback(
                 state, session.OperationFeedbackView().has_value());
             return Result<void>::Ok();
         }
@@ -342,7 +342,7 @@ auto detail::CommitProjectManagerProductActions(ProjectManagerSurfaceState& stat
         if (applied.IsErr()) {
             return applied;
         }
-        SyncProjectManagerOperationFeedbackPresentation(
+        SyncProjectManagerOperationFeedback(
             state, session.OperationFeedbackView().has_value());
     }
     return Result<void>::Ok();
@@ -397,7 +397,7 @@ auto ProjectManagerSurfaceRoute::CreateFormal(
     route.state_.settingsProjectLocation.clear();
     route.state_.newProjectLocation.clear();
     auto productSession = std::move(session).Unwrap();
-    detail::SyncProjectManagerOperationFeedbackPresentation(
+    detail::SyncProjectManagerOperationFeedback(
         route.state_, productSession.OperationFeedbackView().has_value());
     route.mode_ = FormalMode{
         .session = std::move(productSession),
@@ -472,7 +472,7 @@ auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::Frame& f
                                         "ProjectManager surface chrome hit testing");
         }
         auto hitTestProvider = std::move(provider).Unwrap();
-        detail::ConfigureProjectManagerMaximizeButtonPresentation(hitTestProvider);
+        detail::ConfigureProjectManagerMaximizeButton(hitTestProvider);
         if (preview != nullptr && preview->visualTarget.has_value() &&
             DguiSemanticTargetId(*preview->visualTarget).empty()) {
             auto captured = detail::CaptureProjectManagerChromeVisualTarget(
@@ -623,7 +623,7 @@ auto ProjectManagerSurfaceRoute::AdvancePendingOperations(app::EngineContext& en
             return applied;
         }
         if (!formal->session.HasPendingNativeDialog()) {
-            detail::SyncProjectManagerOperationFeedbackPresentation(
+            detail::SyncProjectManagerOperationFeedback(
                 state_, formal->session.OperationFeedbackView().has_value());
         }
     }
@@ -642,7 +642,7 @@ auto ProjectManagerSurfaceRoute::AdvancePendingOperations(app::EngineContext& en
     if (applied.IsErr()) {
         return applied;
     }
-    detail::SyncProjectManagerOperationFeedbackPresentation(
+    detail::SyncProjectManagerOperationFeedback(
         state_, formal->session.OperationFeedbackView().has_value());
     return Result<void>::Ok();
 }

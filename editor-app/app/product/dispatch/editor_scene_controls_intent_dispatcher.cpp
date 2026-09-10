@@ -138,7 +138,7 @@ auto DispatchToolboxIntents(SceneControlsUiState& state,
     return Result<void>::Ok();
 }
 
-auto DispatchSceneContextToolbarIntents(std::span<const ContextToolbarIntent> intents)
+auto DispatchContextToolbarIntents(std::span<const ContextToolbarIntent> intents)
     -> Result<void> {
     if (!intents.empty()) {
         return Result<void>::Err(

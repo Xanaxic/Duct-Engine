@@ -13,23 +13,21 @@ class Device;
 
 namespace duct::render_pipeline_forward {
 
-[[nodiscard]] auto LoadForwardShaderModule(rhi::Device& device,
-                                           const shader::ShaderPackage& package,
-                                           const char* debugName) -> Result<rhi::ShaderHandle>;
+[[nodiscard]] auto LoadShaderModule(rhi::Device& device, const shader::ShaderPackage& package,
+                                    const char* debugName) -> Result<rhi::ShaderHandle>;
 
-void MergeForwardShaderReflection(shader::ShaderReflection& merged,
-                                  const shader::ShaderReflection& next);
+void MergeShaderReflection(shader::ShaderReflection& merged, const shader::ShaderReflection& next);
 
-[[nodiscard]] auto AlignForwardUniformBindingRange(rhi::Device& device,
-                                                   std::uint64_t byteSize) noexcept -> std::uint64_t;
+[[nodiscard]] auto AlignUniformBindingRange(rhi::Device& device, std::uint64_t byteSize) noexcept
+    -> std::uint64_t;
 
-[[nodiscard]] auto FindForwardLayoutGroup(const shader::PipelineLayoutDescriptor& layout,
-                                          std::string_view name)
+[[nodiscard]] auto FindLayoutGroup(const shader::PipelineLayoutDescriptor& layout,
+                                   std::string_view name)
     -> Result<const shader::PipelineLayoutGroup*>;
 
-[[nodiscard]] auto CreateForwardBindGroupLayout(rhi::Device& device,
-                                                const shader::PipelineLayoutGroup& group,
-                                                const char* debugName)
+[[nodiscard]] auto CreateBindGroupLayout(rhi::Device& device,
+                                         const shader::PipelineLayoutGroup& group,
+                                         const char* debugName)
     -> Result<rhi::BindGroupLayoutHandle>;
 
 } // namespace duct::render_pipeline_forward

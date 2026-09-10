@@ -13,7 +13,7 @@ namespace duct::rhi::vulkan {
 
 [[nodiscard]] auto MakeVulkanBufferCreateInfo(const BufferDesc& desc) -> Result<VkBufferCreateInfo>;
 
-// Vulkan buffer wrapper; memory allocation policy is owned by VulkanGpuAllocator.
+// Vulkan buffer wrapper; memory allocation policy is owned by GpuAllocator.
 // Move-only. Destructor releases Vulkan resources.
 class VulkanBuffer {
   public:
@@ -26,10 +26,10 @@ class VulkanBuffer {
     auto operator=(VulkanBuffer&& other) noexcept -> VulkanBuffer&;
 
     // Create buffer from RHI descriptor.
-    static auto Create(VulkanGpuAllocator& allocator, VkDevice device, const BufferDesc& desc)
+    static auto Create(GpuAllocator& allocator, VkDevice device, const BufferDesc& desc)
         -> Result<VulkanBuffer>;
-    static auto CreatePlaced(VulkanGpuAllocator& allocator, VkDevice device,
-                             VulkanGpuAllocation& backingAllocation, VkDeviceSize offset,
+    static auto CreatePlaced(GpuAllocator& allocator, VkDevice device,
+                             GpuAllocation& backingAllocation, VkDeviceSize offset,
                              const BufferDesc& desc) -> Result<VulkanBuffer>;
 
     // Map CPU-visible memory. Returns pointer valid until Unmap().
@@ -45,15 +45,15 @@ class VulkanBuffer {
     [[nodiscard]] bool IsValid() const noexcept { return buffer_ != VK_NULL_HANDLE; }
 
   private:
-    VulkanBuffer(VkDevice device, VulkanGpuAllocator* allocator, VkBuffer buffer,
-                 VulkanGpuAllocation allocation, VkDeviceSize size);
+    VulkanBuffer(VkDevice device, GpuAllocator* allocator, VkBuffer buffer,
+                 GpuAllocation allocation, VkDeviceSize size);
 
     void Destroy() noexcept;
 
     VkDevice device_ = VK_NULL_HANDLE;
-    VulkanGpuAllocator* allocator_ = nullptr;
+    GpuAllocator* allocator_ = nullptr;
     VkBuffer buffer_ = VK_NULL_HANDLE;
-    VulkanGpuAllocation allocation_;
+    GpuAllocation allocation_;
     VkDeviceSize size_ = 0;
     void* mappedPtr_ = nullptr;
     bool isMappable_ = false;

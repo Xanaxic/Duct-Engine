@@ -406,7 +406,7 @@ TEST_F(EditorScenePanelIntegration, ToolboxAndContextBarFailClosedAroundRealTool
 
     const std::array<ContextToolbarIntent, 1> unsupportedContext{
         ToggleSceneContextOptionIntent{.option = SceneContextOption::GridSnap}};
-    EXPECT_TRUE(DispatchSceneContextToolbarIntents(unsupportedContext).IsErr());
+    EXPECT_TRUE(DispatchContextToolbarIntents(unsupportedContext).IsErr());
 }
 
 TEST_F(EditorScenePanelIntegration, ContextDeckSectionTogglePersistsAcrossProjection) {

@@ -570,8 +570,7 @@ TEST(ForwardRenderPipeline, RejectsDoubleSidedAfterResidentMaterialsExist) {
                                                  {}, duct::resource::MaterialAlphaMode::Opaque,
                                                  0.5f, true);
     ASSERT_TRUE(duct::resource::ValidateMaterial(doubleSided).IsOk());
-    ASSERT_TRUE(
-        duct::render_pipeline_forward::ValidateForwardStandardPBRMaterial(doubleSided).IsErr());
+    ASSERT_TRUE(duct::render_pipeline_forward::ValidateStandardPBRMaterial(doubleSided).IsErr());
     ASSERT_TRUE(resources
                     .RegisterLoaded<duct::resource::MaterialResource>("/materials/double_sided",
                                                                       std::move(doubleSided))

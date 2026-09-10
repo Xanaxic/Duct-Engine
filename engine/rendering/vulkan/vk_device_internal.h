@@ -25,10 +25,10 @@ namespace duct::rhi::vulkan {
 namespace device_detail {
 
 [[nodiscard]] inline auto BuildBindlessFeatureSupport(const PhysicalDeviceInfo& info) noexcept
-    -> VulkanBindlessFeatureSupport {
+    -> BindlessFeatureSupport {
     const auto& features12 = info.features12;
     const auto& properties = info.descriptorIndexingProperties;
-    return VulkanBindlessFeatureSupport{
+    return BindlessFeatureSupport{
         .descriptorIndexingFeatureSet = info.properties.apiVersion >= VK_API_VERSION_1_2,
         .runtimeDescriptorArray = features12.runtimeDescriptorArray == VK_TRUE,
         .descriptorBindingPartiallyBound = features12.descriptorBindingPartiallyBound == VK_TRUE,
@@ -56,26 +56,24 @@ namespace device_detail {
     };
 }
 
-[[nodiscard]] inline auto
-SupportsVulkanBindlessBaseline(const VulkanBindlessFeatureSupport& support) -> bool {
-    constexpr std::array<VulkanBindlessRequirement, 4> kBaselineRequirements = {{
+[[nodiscard]] inline auto SupportsVulkanBindlessBaseline(const BindlessFeatureSupport& support)
+    -> bool {
+    constexpr std::array<BindlessRequirement, 4> kBaselineRequirements = {{
         {.tableRole = "BindlessSampledTextures",
-         .tableKind = VulkanBindlessTableKind::SampledImage,
+         .tableKind = BindlessTableKind::SampledImage,
          .capacity = 1},
         {.tableRole = "BindlessStorageTextures",
-         .tableKind = VulkanBindlessTableKind::StorageImage,
+         .tableKind = BindlessTableKind::StorageImage,
          .capacity = 1},
         {.tableRole = "BindlessBuffers",
-         .tableKind = VulkanBindlessTableKind::StorageBuffer,
+         .tableKind = BindlessTableKind::StorageBuffer,
          .capacity = 1},
-        {.tableRole = "BindlessSamplers",
-         .tableKind = VulkanBindlessTableKind::Sampler,
-         .capacity = 1},
+        {.tableRole = "BindlessSamplers", .tableKind = BindlessTableKind::Sampler, .capacity = 1},
     }};
 
     return std::all_of(kBaselineRequirements.begin(), kBaselineRequirements.end(),
-                       [&support](const VulkanBindlessRequirement& requirement) {
-                           return ValidateVulkanBindlessBaseline(support, requirement).IsOk();
+                       [&support](const BindlessRequirement& requirement) {
+                           return ValidateBindlessBaseline(support, requirement).IsOk();
                        });
 }
 

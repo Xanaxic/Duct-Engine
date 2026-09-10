@@ -135,7 +135,7 @@ class ForwardPipelineInstance final : public render::PipelineInstance,
     EnvironmentPolicy environmentPolicy_ =
         EnvironmentPolicy::RequireActiveEnvironment;
     bool preserveSceneDepth_ = false;
-    std::unique_ptr<ForwardMaterialBindings> materialBindings_;
+    std::unique_ptr<MaterialBindings> materialBindings_;
     std::unique_ptr<ForwardEnvironment> environment_;
     std::unique_ptr<ForwardGeometryPass> geometry_;
     std::unique_ptr<HdriSkyPass> sky_;

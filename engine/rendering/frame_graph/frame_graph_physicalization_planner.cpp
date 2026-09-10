@@ -17,7 +17,7 @@ namespace {
            kind == ResourceKind::TransientBuffer;
 }
 
-[[nodiscard]] auto IsUnsupportedTransientPhysicalizationKind(ResourceKind kind) noexcept
+[[nodiscard]] auto IsUnsupportedTransientKind(ResourceKind kind) noexcept
     -> bool {
     return kind == ResourceKind::ScratchBuffer ||
            kind == ResourceKind::AccelerationStructure;
@@ -190,7 +190,7 @@ auto BuildPhysicalizationPlan(const CompilePlan& plan, rhi::Device& device,
         if (resource.lifetimeInterval.firstUsePassIndex == kInvalidPassIndex) {
             continue;
         }
-        if (IsUnsupportedTransientPhysicalizationKind(resource.kind)) {
+        if (IsUnsupportedTransientKind(resource.kind)) {
             return Result<PhysicalizationPlan>::Err(
                 ErrorCode::InvalidData,
                 "BuildPhysicalizationPlan: resource " + resource.name + " (" +

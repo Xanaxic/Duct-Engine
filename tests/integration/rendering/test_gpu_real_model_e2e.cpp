@@ -1364,7 +1364,7 @@ CreateRealModelRenderResources(duct::rhi::Device& device,
     }
 
     duct::rhi::BufferDesc uboDesc;
-    uboDesc.size = sizeof(duct::render_pipeline_forward::ForwardFrameUniforms);
+    uboDesc.size = sizeof(duct::render_pipeline_forward::FrameUniforms);
     uboDesc.usage = duct::rhi::BufferUsage::Uniform;
     uboDesc.memoryUsage = duct::rhi::MemoryUsage::CpuToGpu;
     uboDesc.debugName = "real_model_scene_frame_ubo";
@@ -1389,7 +1389,7 @@ CreateRealModelRenderResources(duct::rhi::Device& device,
                 duct::rhi::BufferBinding{
                     .buffer = resources.frameUBO,
                     .offset = 0,
-                    .range = sizeof(duct::render_pipeline_forward::ForwardFrameUniforms),
+                    .range = sizeof(duct::render_pipeline_forward::FrameUniforms),
                 },
         },
     }};
@@ -1781,7 +1781,7 @@ auto RenderRealModelFrame(duct::rhi::Device& device,
 
     const bool frameEnvironmentLighting =
         resources.hasEnvironmentLighting && enableMaterialEnvironmentLighting;
-    auto frameUniformsResult = duct::render_pipeline_forward::BuildForwardFrameUniforms(
+    auto frameUniformsResult = duct::render_pipeline_forward::BuildFrameUniforms(
         viewDataResult.Unwrap().get(), lightingDataResult.Unwrap().get(), frameEnvironmentLighting);
     if (frameUniformsResult.IsErr()) {
         return abortWith("BuildForwardFrameUniforms", frameUniformsResult);

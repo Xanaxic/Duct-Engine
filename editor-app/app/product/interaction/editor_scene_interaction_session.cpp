@@ -15,9 +15,9 @@ namespace duct::editor {
 
 namespace {
 
-class SceneEntityTransformPreviewMutation final : public editor_framework::IPreviewMutation {
+class TransformPreviewMutation final : public editor_framework::IPreviewMutation {
   public:
-    SceneEntityTransformPreviewMutation(scene::SceneWorld& world, core::SceneEntityId entityId,
+    TransformPreviewMutation(scene::SceneWorld& world, core::SceneEntityId entityId,
                                         const scene::Transform& before,
                                         const scene::Transform& preview)
         : world_(&world), entityId_(entityId), before_(before), preview_(preview) {}
@@ -197,7 +197,7 @@ auto SceneInteractionSession::PreviewGizmo(scene::SceneWorld& world,
                                  ErrorSubsystem::Editor);
     }
     auto previewed =
-        gizmo_->transaction.Preview(std::make_unique<SceneEntityTransformPreviewMutation>(
+        gizmo_->transaction.Preview(std::make_unique<TransformPreviewMutation>(
             world, gizmo_->identity.entityId, gizmo_->before, candidate));
     if (previewed.IsErr()) {
         return previewed;

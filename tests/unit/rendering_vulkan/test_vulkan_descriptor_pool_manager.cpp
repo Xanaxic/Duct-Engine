@@ -13,13 +13,13 @@ namespace {
 using duct::ErrorCode;
 using duct::rhi::vulkan::FormatDescriptorPoolBudget;
 using duct::rhi::vulkan::ValidateDescriptorPoolBudget;
-using duct::rhi::vulkan::ValidateVulkanBindlessBaseline;
-using duct::rhi::vulkan::VulkanBindlessFeatureSupport;
-using duct::rhi::vulkan::VulkanBindlessRequirement;
-using duct::rhi::vulkan::VulkanBindlessTableKind;
-using duct::rhi::vulkan::VulkanDescriptorPoolBudget;
-using duct::rhi::vulkan::VulkanDescriptorPoolCallbacks;
-using duct::rhi::vulkan::VulkanDescriptorPoolManager;
+using duct::rhi::vulkan::ValidateBindlessBaseline;
+using duct::rhi::vulkan::BindlessFeatureSupport;
+using duct::rhi::vulkan::BindlessRequirement;
+using duct::rhi::vulkan::BindlessTableKind;
+using duct::rhi::vulkan::DescriptorPoolBudget;
+using duct::rhi::vulkan::DescriptorPoolCallbacks;
+using duct::rhi::vulkan::DescriptorPoolManager;
 
 const VkDevice kFakeDevice = reinterpret_cast<VkDevice>(0x1000);
 const VkDescriptorSetLayout kFakeLayout = reinterpret_cast<VkDescriptorSetLayout>(0x2000);
@@ -112,8 +112,8 @@ void FakeDestroyPool(void* context, VkDevice device, VkDescriptorPool pool) {
     state.destroyedPools.push_back(pool);
 }
 
-auto MakeCallbacks(FakePoolState& state) -> VulkanDescriptorPoolCallbacks {
-    VulkanDescriptorPoolCallbacks callbacks{};
+auto MakeCallbacks(FakePoolState& state) -> DescriptorPoolCallbacks {
+    DescriptorPoolCallbacks callbacks{};
     callbacks.context = &state;
     callbacks.createPool = FakeCreatePool;
     callbacks.allocateSet = FakeAllocateSet;
@@ -122,8 +122,8 @@ auto MakeCallbacks(FakePoolState& state) -> VulkanDescriptorPoolCallbacks {
     return callbacks;
 }
 
-auto MakeBudget(std::uint32_t maxPools, std::uint32_t setsPerPool) -> VulkanDescriptorPoolBudget {
-    VulkanDescriptorPoolBudget budget{};
+auto MakeBudget(std::uint32_t maxPools, std::uint32_t setsPerPool) -> DescriptorPoolBudget {
+    DescriptorPoolBudget budget{};
     budget.maxPools = maxPools;
     budget.setsPerPool = setsPerPool;
     budget.uniformBuffersPerPool = setsPerPool;
@@ -132,7 +132,7 @@ auto MakeBudget(std::uint32_t maxPools, std::uint32_t setsPerPool) -> VulkanDesc
 }
 
 TEST(VulkanDescriptorPoolManager, DefaultBudgetPreservesPerPoolCapacity) {
-    const VulkanDescriptorPoolBudget budget{};
+    const DescriptorPoolBudget budget{};
     EXPECT_EQ(budget.setsPerPool, 64U);
     EXPECT_EQ(budget.uniformBuffersPerPool, 64U);
     EXPECT_EQ(budget.combinedImageSamplersPerPool, 64U);
@@ -140,7 +140,7 @@ TEST(VulkanDescriptorPoolManager, DefaultBudgetPreservesPerPoolCapacity) {
 }
 
 TEST(VulkanDescriptorPoolManager, RejectsZeroMaxPools) {
-    auto budget = VulkanDescriptorPoolBudget{};
+    auto budget = DescriptorPoolBudget{};
     budget.maxPools = 0;
 
     const auto result = ValidateDescriptorPoolBudget(budget);
@@ -150,8 +150,8 @@ TEST(VulkanDescriptorPoolManager, RejectsZeroMaxPools) {
 }
 
 TEST(VulkanDescriptorPoolManager, RejectsZeroPerPoolDescriptorCounts) {
-    std::array<VulkanDescriptorPoolBudget, 3> budgets{
-        VulkanDescriptorPoolBudget{}, VulkanDescriptorPoolBudget{}, VulkanDescriptorPoolBudget{}};
+    std::array<DescriptorPoolBudget, 3> budgets{DescriptorPoolBudget{}, DescriptorPoolBudget{},
+                                                DescriptorPoolBudget{}};
     budgets[0].setsPerPool = 0;
     budgets[1].uniformBuffersPerPool = 0;
     budgets[2].combinedImageSamplersPerPool = 0;
@@ -178,7 +178,7 @@ TEST(VulkanDescriptorPoolManager, GrowsToSecondPoolWhenFirstPoolIsExhausted) {
     FakePoolState state{};
     state.maxSetsPerPool = 1;
     auto managerResult =
-        VulkanDescriptorPoolManager::Create(kFakeDevice, MakeBudget(2, 1), MakeCallbacks(state));
+        DescriptorPoolManager::Create(kFakeDevice, MakeBudget(2, 1), MakeCallbacks(state));
     ASSERT_TRUE(managerResult.IsOk()) << managerResult.GetError().Message();
     auto manager = std::move(managerResult).Unwrap();
 
@@ -196,7 +196,7 @@ TEST(VulkanDescriptorPoolManager, ExhaustionReportsBudgetAfterMaxPools) {
     FakePoolState state{};
     state.maxSetsPerPool = 1;
     auto managerResult =
-        VulkanDescriptorPoolManager::Create(kFakeDevice, MakeBudget(2, 1), MakeCallbacks(state));
+        DescriptorPoolManager::Create(kFakeDevice, MakeBudget(2, 1), MakeCallbacks(state));
     ASSERT_TRUE(managerResult.IsOk()) << managerResult.GetError().Message();
     auto manager = std::move(managerResult).Unwrap();
 
@@ -216,7 +216,7 @@ TEST(VulkanDescriptorPoolManager, FragmentedPoolCanGrowToNextPool) {
     state.maxSetsPerPool = 2;
     state.forcedAllocateResults.push_back(VK_ERROR_FRAGMENTED_POOL);
     auto managerResult =
-        VulkanDescriptorPoolManager::Create(kFakeDevice, MakeBudget(2, 2), MakeCallbacks(state));
+        DescriptorPoolManager::Create(kFakeDevice, MakeBudget(2, 2), MakeCallbacks(state));
     ASSERT_TRUE(managerResult.IsOk()) << managerResult.GetError().Message();
     auto manager = std::move(managerResult).Unwrap();
 
@@ -231,7 +231,7 @@ TEST(VulkanDescriptorPoolManager, FreesDescriptorSetBackToOwningPool) {
     FakePoolState state{};
     state.maxSetsPerPool = 1;
     auto managerResult =
-        VulkanDescriptorPoolManager::Create(kFakeDevice, MakeBudget(2, 1), MakeCallbacks(state));
+        DescriptorPoolManager::Create(kFakeDevice, MakeBudget(2, 1), MakeCallbacks(state));
     ASSERT_TRUE(managerResult.IsOk()) << managerResult.GetError().Message();
     auto manager = std::move(managerResult).Unwrap();
 
@@ -246,7 +246,7 @@ TEST(VulkanDescriptorPoolManager, FreesDescriptorSetBackToOwningPool) {
 }
 
 TEST(VulkanDescriptorPoolManager, BindlessBaselineRequiresDescriptorIndexingFeatures) {
-    VulkanBindlessFeatureSupport support;
+    BindlessFeatureSupport support;
     support.descriptorIndexingFeatureSet = true;
     support.runtimeDescriptorArray = true;
     support.descriptorBindingPartiallyBound = true;
@@ -256,13 +256,13 @@ TEST(VulkanDescriptorPoolManager, BindlessBaselineRequiresDescriptorIndexingFeat
     support.shaderSampledImageArrayNonUniformIndexing = true;
     support.maxUpdateAfterBindSampledImages = 32;
 
-    const VulkanBindlessRequirement requirement{
+    const BindlessRequirement requirement{
         .tableRole = "BindlessSampledTextures",
-        .tableKind = VulkanBindlessTableKind::SampledImage,
+        .tableKind = BindlessTableKind::SampledImage,
         .capacity = 64,
     };
 
-    const auto result = ValidateVulkanBindlessBaseline(support, requirement);
+    const auto result = ValidateBindlessBaseline(support, requirement);
 
     EXPECT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);

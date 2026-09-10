@@ -93,7 +93,7 @@ DMAT 必须先由 migration/cook 工具路径转换，不能作为 runtime 双�
 声明和 texture set schema；不得写入 RHI handles、bindless slots、descriptor slots 或其它 runtime
 residency state。当前 StandardPBR 声明 base color、normal、metallic-roughness、emissive 四类
 texture slot。渲染侧 color-space policy 与 explicit fallback resource 由 `duct_render_assets` 的
-`render_assets/material` owner 承接。Forward pipeline 通过 `ValidateForwardStandardPBRMaterial`
+`render_assets/material` owner 承接。Forward pipeline 通过 `ValidateStandardPBRMaterial`
 支持 opaque、mask、blend 的 single-sided StandardPBR；double-sided 与未知 model/alpha 在 Forward
 prepare 阶段显式失败。Residency 只拒绝无法 backing 的 GPU layout，不执行 Forward 支持政策。
 

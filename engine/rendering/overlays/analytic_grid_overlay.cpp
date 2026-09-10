@@ -190,12 +190,12 @@ static_assert(sizeof(AnalyticGridPushConstants) == 128);
             duct::ErrorSubsystem::Rendering);
     }
 
-    auto sceneColorGraph = render::ValidateGraphTextureMatchesBinding(
+    auto sceneColorGraph = render::ValidateGraphTextureBinding(
         context.frameGraph.GetBuilder(), sceneColor.texture, "SceneColor");
     if (sceneColorGraph.IsErr()) {
         return sceneColorGraph;
     }
-    return render::ValidateGraphTextureMatchesBinding(context.frameGraph.GetBuilder(),
+    return render::ValidateGraphTextureBinding(context.frameGraph.GetBuilder(),
                                                       sceneDepth.texture, "SceneDepth");
 }
 

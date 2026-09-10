@@ -388,7 +388,7 @@ auto VulkanSwapchain::CreateTracked(
     }
     images.resize(actualImageCount);
 
-    const std::uint32_t frameSlotCount = detail::ResolvePresentationFrameSyncSlotCount(
+    const std::uint32_t frameSlotCount = detail::ResolvePresentationFrameSlotCount(
         actualImageCount, maxFramesInFlight, frozenDeviceFrameSlotCount);
     if (frameSlotCount == 0) {
         vkDestroySwapchainKHR(device, swapchain, nullptr);

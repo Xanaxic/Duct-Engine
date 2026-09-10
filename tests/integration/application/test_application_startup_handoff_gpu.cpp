@@ -405,10 +405,10 @@ struct StartupHandoffFixture final {
         .id = duct::app::StartupGateId::Parse("test.create_handoff_render_path").Unwrap(),
     };
     std::vector<duct::app::StartupGateSpec> plan;
-    const auto applicationGates = duct::app::ApplicationCreateStartupGates();
+    const auto applicationGates = duct::app::CreateStartupGates();
     plan.insert(plan.end(), applicationGates.begin(), applicationGates.end());
     plan.push_back(renderPathGate);
-    plan.push_back(duct::app::ApplicationStartupHandoffGate());
+    plan.push_back(duct::app::StartupHandoffGate());
     auto transactionResult = duct::app::StartupTransaction::Create(
         std::move(plan), std::make_shared<RecordingStartupObserver>(observation));
     if (transactionResult.IsErr()) {

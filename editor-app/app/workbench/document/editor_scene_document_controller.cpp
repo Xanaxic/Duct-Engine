@@ -107,7 +107,7 @@ auto SceneDocumentController::GetActiveSceneDocument() const -> Result<ActiveSce
     });
 }
 
-auto SceneDocumentController::EnsureDocumentIdAvailableForActive(
+auto SceneDocumentController::EnsureDocumentIdAvailable(
     const editor_framework::DocumentId& id) const -> Result<void> {
     auto active = desc_.documents->ActiveDocument();
     auto existing = desc_.documents->Find(id);
@@ -167,7 +167,7 @@ auto SceneDocumentController::SaveActiveSceneAs(
     if (targetId.IsErr()) {
         return Result<SaveSceneDocumentStatus>::Err(std::move(targetId).TakeError());
     }
-    if (auto available = EnsureDocumentIdAvailableForActive(targetId.Unwrap()); available.IsErr()) {
+    if (auto available = EnsureDocumentIdAvailable(targetId.Unwrap()); available.IsErr()) {
         return Result<SaveSceneDocumentStatus>::Err(std::move(available).TakeError());
     }
 
@@ -238,7 +238,7 @@ auto SceneDocumentController::OpenScene(
         return Result<OpenSceneDocumentResult>::Err(std::move(document).TakeError());
     }
     auto documentValue = std::move(document).Unwrap();
-    if (auto available = EnsureDocumentIdAvailableForActive(documentValue->Id());
+    if (auto available = EnsureDocumentIdAvailable(documentValue->Id());
         available.IsErr()) {
         return Result<OpenSceneDocumentResult>::Err(std::move(available).TakeError());
     }

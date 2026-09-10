@@ -38,15 +38,15 @@ using duct::rhi::PlacedResourceKind;
 using duct::rhi::TextureDesc;
 using duct::rhi::TextureDimension;
 using duct::rhi::TextureUsage;
-using duct::rhi::d3d12::D3D12GpuAllocationDomain;
-using duct::rhi::d3d12::D3D12GpuAllocationResourceKind;
-using duct::rhi::d3d12::D3D12GpuAllocator;
-using duct::rhi::d3d12::D3D12GpuAllocatorInitInfo;
-using duct::rhi::d3d12::D3D12GpuResourceAllocation;
-using duct::rhi::d3d12::MakeD3D12BufferAllocationCreateInfo;
-using duct::rhi::d3d12::MakeD3D12BufferResourceDesc;
-using duct::rhi::d3d12::MakeD3D12TextureAllocationCreateInfo;
-using duct::rhi::d3d12::MakeD3D12TextureResourceDesc;
+using duct::rhi::d3d12::GpuAllocationDomain;
+using duct::rhi::d3d12::GpuAllocationResourceKind;
+using duct::rhi::d3d12::GpuAllocator;
+using duct::rhi::d3d12::GpuAllocatorInitInfo;
+using duct::rhi::d3d12::GpuResourceAllocation;
+using duct::rhi::d3d12::MakeBufferAllocationCreateInfo;
+using duct::rhi::d3d12::MakeBufferResourceDesc;
+using duct::rhi::d3d12::MakeTextureAllocationCreateInfo;
+using duct::rhi::d3d12::MakeTextureResourceDesc;
 
 [[nodiscard]] auto HResultMessage(const char* operation, HRESULT result) -> std::string {
     return std::string(operation) + " failed with HRESULT=0x" +
@@ -83,23 +83,23 @@ using duct::rhi::d3d12::MakeD3D12TextureResourceDesc;
         {std::move(adapter), std::move(device)});
 }
 
-[[nodiscard]] auto CreateWarpAllocator() -> Result<D3D12GpuAllocator> {
+[[nodiscard]] auto CreateWarpAllocator() -> Result<GpuAllocator> {
     auto deviceResult = CreateWarpAdapterAndDevice();
     if (deviceResult.IsErr()) {
-        return Result<D3D12GpuAllocator>::Err(std::move(deviceResult).TakeError());
+        return Result<GpuAllocator>::Err(std::move(deviceResult).TakeError());
     }
     auto [adapter, device] = std::move(deviceResult).Unwrap();
-    D3D12GpuAllocator allocator;
-    auto init = allocator.Init(D3D12GpuAllocatorInitInfo{
+    GpuAllocator allocator;
+    auto init = allocator.Init(GpuAllocatorInitInfo{
         .adapter = adapter.Get(),
         .device = device.Get(),
         .enableDebugLabels = false,
         .enableGpuVirtualAddress = true,
     });
     if (init.IsErr()) {
-        return Result<D3D12GpuAllocator>::Err(std::move(init).TakeError());
+        return Result<GpuAllocator>::Err(std::move(init).TakeError());
     }
-    return Result<D3D12GpuAllocator>::Ok(std::move(allocator));
+    return Result<GpuAllocator>::Ok(std::move(allocator));
 }
 
 [[nodiscard]] auto MakeBufferDesc(MemoryUsage memoryUsage = MemoryUsage::GpuOnly) -> BufferDesc {
@@ -148,35 +148,35 @@ TEST(D3D12ResourceDraw, AllocatorCreatesCommittedBufferThroughD3D12MA) {
     if (allocatorResult.IsErr()) {
         GTEST_SKIP() << allocatorResult.GetError().Message();
     }
-    D3D12GpuAllocator allocator = std::move(allocatorResult).Unwrap();
+    GpuAllocator allocator = std::move(allocatorResult).Unwrap();
 
     const BufferDesc buffer = MakeBufferDesc();
-    auto createInfo = MakeD3D12BufferAllocationCreateInfo(buffer);
+    auto createInfo = MakeBufferAllocationCreateInfo(buffer);
     ASSERT_TRUE(createInfo.IsOk()) << createInfo.GetError().Message();
-    auto resourceDesc = MakeD3D12BufferResourceDesc(buffer);
+    auto resourceDesc = MakeBufferResourceDesc(buffer);
     ASSERT_TRUE(resourceDesc.IsOk()) << resourceDesc.GetError().Message();
 
     auto resource = allocator.CreateCommittedResource(createInfo.Unwrap(), resourceDesc.Unwrap(),
                                                       D3D12_RESOURCE_STATE_COMMON, nullptr);
     ASSERT_TRUE(resource.IsOk()) << resource.GetError().Message();
-    D3D12GpuResourceAllocation allocation = std::move(resource).Unwrap();
+    GpuResourceAllocation allocation = std::move(resource).Unwrap();
 
     EXPECT_TRUE(allocation.allocation.IsValid());
     ASSERT_NE(allocation.resource.Get(), nullptr);
-    EXPECT_EQ(allocation.allocation.GetResourceKind(), D3D12GpuAllocationResourceKind::Buffer);
-    EXPECT_EQ(allocation.allocation.GetDomain(), D3D12GpuAllocationDomain::DeviceLocal);
+    EXPECT_EQ(allocation.allocation.GetResourceKind(), GpuAllocationResourceKind::Buffer);
+    EXPECT_EQ(allocation.allocation.GetDomain(), GpuAllocationDomain::DeviceLocal);
     allocator.Release(allocation);
     EXPECT_EQ(allocator.GetStats().liveAllocationCount, 0u);
 }
 
 TEST(D3D12ResourceDraw, AllocatorMapsCpuVisibleUploadAndReadbackMemoryUsage) {
-    auto upload = MakeD3D12BufferAllocationCreateInfo(MakeBufferDesc(MemoryUsage::CpuToGpu));
+    auto upload = MakeBufferAllocationCreateInfo(MakeBufferDesc(MemoryUsage::CpuToGpu));
     ASSERT_TRUE(upload.IsOk()) << upload.GetError().Message();
-    EXPECT_EQ(upload.Unwrap().domain, D3D12GpuAllocationDomain::Upload);
+    EXPECT_EQ(upload.Unwrap().domain, GpuAllocationDomain::Upload);
 
-    auto readback = MakeD3D12BufferAllocationCreateInfo(MakeBufferDesc(MemoryUsage::GpuToCpu));
+    auto readback = MakeBufferAllocationCreateInfo(MakeBufferDesc(MemoryUsage::GpuToCpu));
     ASSERT_TRUE(readback.IsOk()) << readback.GetError().Message();
-    EXPECT_EQ(readback.Unwrap().domain, D3D12GpuAllocationDomain::Readback);
+    EXPECT_EQ(readback.Unwrap().domain, GpuAllocationDomain::Readback);
 }
 
 TEST(D3D12ResourceDraw, AllocatorCreatesBackingAndPlacedResourceThroughD3D12MA) {
@@ -184,13 +184,13 @@ TEST(D3D12ResourceDraw, AllocatorCreatesBackingAndPlacedResourceThroughD3D12MA) 
     if (allocatorResult.IsErr()) {
         GTEST_SKIP() << allocatorResult.GetError().Message();
     }
-    D3D12GpuAllocator allocator = std::move(allocatorResult).Unwrap();
+    GpuAllocator allocator = std::move(allocatorResult).Unwrap();
 
     auto backing = allocator.AllocateBackingBlock(MakeBackingDesc(PlacedResourceKind::Buffer));
     ASSERT_TRUE(backing.IsOk()) << backing.GetError().Message();
     auto backingAllocation = std::move(backing).Unwrap();
 
-    auto resourceDesc = MakeD3D12BufferResourceDesc(MakeBufferDesc());
+    auto resourceDesc = MakeBufferResourceDesc(MakeBufferDesc());
     ASSERT_TRUE(resourceDesc.IsOk()) << resourceDesc.GetError().Message();
     auto placed = allocator.CreatePlacedResource(backingAllocation, 0, resourceDesc.Unwrap(),
                                                  D3D12_RESOURCE_STATE_COMMON, nullptr);
@@ -204,24 +204,24 @@ TEST(D3D12ResourceDraw, AllocatorCreatesBackingAndPlacedResourceThroughD3D12MA) 
 }
 
 TEST(D3D12ResourceDraw, TextureDescriptionsFailExplicitlyBeforeNativeCreate) {
-    auto validDesc = MakeD3D12TextureResourceDesc(MakeTexture2DDesc());
+    auto validDesc = MakeTextureResourceDesc(MakeTexture2DDesc());
     ASSERT_TRUE(validDesc.IsOk()) << validDesc.GetError().Message();
 
     TextureDesc invalidUsage = MakeTexture2DDesc();
     invalidUsage.usage = TextureUsage::Storage;
-    auto storageResourceDesc = MakeD3D12TextureResourceDesc(invalidUsage);
+    auto storageResourceDesc = MakeTextureResourceDesc(invalidUsage);
     ASSERT_TRUE(storageResourceDesc.IsErr());
     EXPECT_NE(std::string(storageResourceDesc.GetError().Message()).find("Storage"),
               std::string::npos);
 
     TextureDesc invalidSamples = MakeTexture2DDesc();
     invalidSamples.samples = 2;
-    auto multisampleResourceDesc = MakeD3D12TextureResourceDesc(invalidSamples);
+    auto multisampleResourceDesc = MakeTextureResourceDesc(invalidSamples);
     ASSERT_TRUE(multisampleResourceDesc.IsErr());
     EXPECT_NE(std::string(multisampleResourceDesc.GetError().Message()).find("samples must be 1"),
               std::string::npos);
 
-    auto multisampleAllocationInfo = MakeD3D12TextureAllocationCreateInfo(invalidSamples);
+    auto multisampleAllocationInfo = MakeTextureAllocationCreateInfo(invalidSamples);
     ASSERT_TRUE(multisampleAllocationInfo.IsErr());
     EXPECT_NE(std::string(multisampleAllocationInfo.GetError().Message()).find("samples must be 1"),
               std::string::npos);

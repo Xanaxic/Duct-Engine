@@ -167,7 +167,7 @@ SupplementalFaultStageName(imgui_backend::SupplementalFaultStage stage) noexcept
     };
 }
 
-[[nodiscard]] auto ResolveEditorViewportFallbackExtent(app::EngineContext& engine)
+[[nodiscard]] auto ResolveViewportFallbackExtent(app::EngineContext& engine)
     -> Result<render::Extent2D> {
     if (engine.rhiDevice == nullptr) {
         return Result<render::Extent2D>::Err(ErrorCode::InvalidData,
@@ -236,7 +236,7 @@ SupplementalFaultStageName(imgui_backend::SupplementalFaultStage stage) noexcept
 [[nodiscard]] auto BuildEditorCompositeSetupDesc(app::EngineContext& engine,
                                                  const render_runtime::Instance* scene)
     -> Result<render::SetupDesc> {
-    auto fallbackViewportExtent = ResolveEditorViewportFallbackExtent(engine);
+    auto fallbackViewportExtent = ResolveViewportFallbackExtent(engine);
     if (fallbackViewportExtent.IsErr()) {
         return Result<render::SetupDesc>::Err(std::move(fallbackViewportExtent).TakeError());
     }
@@ -1475,7 +1475,7 @@ auto EditorRenderPath::BeginFrame(app::EngineContext& engine) -> Result<void> {
     impl_->activeSnapshot.reset();
     impl_->frameContext = render::FrameContext{};
 
-    auto fallbackViewportExtent = ResolveEditorViewportFallbackExtent(engine);
+    auto fallbackViewportExtent = ResolveViewportFallbackExtent(engine);
     if (fallbackViewportExtent.IsErr()) {
         return Result<void>::Err(std::move(fallbackViewportExtent).TakeError());
     }

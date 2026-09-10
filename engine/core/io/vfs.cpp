@@ -105,7 +105,7 @@ auto CollapseDuplicateSlashes(std::string& path) -> void {
     return false;
 }
 
-[[nodiscard]] auto ValidateNotFoundCandidateCanFallback(const std::filesystem::path& root,
+[[nodiscard]] auto ValidateNotFoundCandidateFallback(const std::filesystem::path& root,
                                                         std::string_view relativePart,
                                                         const std::filesystem::path& physicalPath)
     -> Result<void> {
@@ -205,7 +205,7 @@ auto CollapseDuplicateSlashes(std::string& path) -> void {
     if (ec) {
         if (RequiresCandidateAbsenceValidation(ec)) {
             auto fallbackValidation =
-                ValidateNotFoundCandidateCanFallback(root, relativePart, physicalPath);
+                ValidateNotFoundCandidateFallback(root, relativePart, physicalPath);
             if (fallbackValidation.IsErr()) {
                 return Result<std::filesystem::path>::Err(
                     std::move(fallbackValidation).TakeError());
@@ -231,7 +231,7 @@ auto CollapseDuplicateSlashes(std::string& path) -> void {
     if (ec) {
         if (RequiresCandidateAbsenceValidation(ec)) {
             auto fallbackValidation =
-                ValidateNotFoundCandidateCanFallback(root, relativePart, physicalPath);
+                ValidateNotFoundCandidateFallback(root, relativePart, physicalPath);
             if (fallbackValidation.IsErr()) {
                 return Result<std::filesystem::path>::Err(
                     std::move(fallbackValidation).TakeError());
@@ -248,7 +248,7 @@ auto CollapseDuplicateSlashes(std::string& path) -> void {
     }
     if (!std::filesystem::exists(status)) {
         auto fallbackValidation =
-            ValidateNotFoundCandidateCanFallback(root, relativePart, physicalPath);
+            ValidateNotFoundCandidateFallback(root, relativePart, physicalPath);
         if (fallbackValidation.IsErr()) {
             return Result<std::filesystem::path>::Err(std::move(fallbackValidation).TakeError());
         }
@@ -496,7 +496,7 @@ auto VFS::ReadText(std::string_view virtualPath) const -> Result<std::string> {
         auto resolved = std::filesystem::weakly_canonical(physicalPath, ec);
         if (ec) {
             if (RequiresCandidateAbsenceValidation(ec)) {
-                auto fallbackValidation = ValidateNotFoundCandidateCanFallback(
+                auto fallbackValidation = ValidateNotFoundCandidateFallback(
                     mount->physicalRoot, relativePart, physicalPath);
                 if (fallbackValidation.IsErr()) {
                     return Result<std::string>::Err(std::move(fallbackValidation).TakeError());
@@ -526,7 +526,7 @@ auto VFS::ReadText(std::string_view virtualPath) const -> Result<std::string> {
         const auto status = std::filesystem::status(resolved, ec);
         if (ec) {
             if (RequiresCandidateAbsenceValidation(ec)) {
-                auto fallbackValidation = ValidateNotFoundCandidateCanFallback(
+                auto fallbackValidation = ValidateNotFoundCandidateFallback(
                     mount->physicalRoot, relativePart, physicalPath);
                 if (fallbackValidation.IsErr()) {
                     return Result<std::string>::Err(std::move(fallbackValidation).TakeError());
@@ -539,7 +539,7 @@ auto VFS::ReadText(std::string_view virtualPath) const -> Result<std::string> {
                                             duct::ErrorSubsystem::IO);
         }
         if (!std::filesystem::exists(status)) {
-            auto fallbackValidation = ValidateNotFoundCandidateCanFallback(
+            auto fallbackValidation = ValidateNotFoundCandidateFallback(
                 mount->physicalRoot, relativePart, physicalPath);
             if (fallbackValidation.IsErr()) {
                 return Result<std::string>::Err(std::move(fallbackValidation).TakeError());
@@ -625,7 +625,7 @@ auto VFS::ReadBinary(std::string_view virtualPath) const -> Result<std::vector<s
         auto resolved = std::filesystem::weakly_canonical(physicalPath, ec);
         if (ec) {
             if (RequiresCandidateAbsenceValidation(ec)) {
-                auto fallbackValidation = ValidateNotFoundCandidateCanFallback(
+                auto fallbackValidation = ValidateNotFoundCandidateFallback(
                     mount->physicalRoot, relativePart, physicalPath);
                 if (fallbackValidation.IsErr()) {
                     return Result<std::vector<std::byte>>::Err(
@@ -656,7 +656,7 @@ auto VFS::ReadBinary(std::string_view virtualPath) const -> Result<std::vector<s
         const auto status = std::filesystem::status(resolved, ec);
         if (ec) {
             if (RequiresCandidateAbsenceValidation(ec)) {
-                auto fallbackValidation = ValidateNotFoundCandidateCanFallback(
+                auto fallbackValidation = ValidateNotFoundCandidateFallback(
                     mount->physicalRoot, relativePart, physicalPath);
                 if (fallbackValidation.IsErr()) {
                     return Result<std::vector<std::byte>>::Err(
@@ -670,7 +670,7 @@ auto VFS::ReadBinary(std::string_view virtualPath) const -> Result<std::vector<s
                                                        duct::ErrorSubsystem::IO);
         }
         if (!std::filesystem::exists(status)) {
-            auto fallbackValidation = ValidateNotFoundCandidateCanFallback(
+            auto fallbackValidation = ValidateNotFoundCandidateFallback(
                 mount->physicalRoot, relativePart, physicalPath);
             if (fallbackValidation.IsErr()) {
                 return Result<std::vector<std::byte>>::Err(

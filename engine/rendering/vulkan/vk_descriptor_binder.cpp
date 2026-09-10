@@ -153,7 +153,7 @@ auto VulkanDescriptorBinder::AllocateBindGroup(BindGroupLayoutHandle layout)
     }
 
     if (!descriptorPoolManager_.IsValid()) {
-        auto managerResult = VulkanDescriptorPoolManager::Create(device_);
+        auto managerResult = DescriptorPoolManager::Create(device_);
         if (managerResult.IsErr()) {
             return Result<BindGroupHandle>::Err(std::move(managerResult).TakeError());
         }
@@ -203,8 +203,7 @@ void VulkanDescriptorBinder::FreeBindGroup(BindGroupHandle set) noexcept {
         return;
     }
 
-    descriptorPoolManager_.Free(
-        VulkanDescriptorSetAllocation{entry.vkSet, entry.descriptorPoolIndex});
+    descriptorPoolManager_.Free(DescriptorSetAllocation{entry.vkSet, entry.descriptorPoolIndex});
     entry.vkSet = VK_NULL_HANDLE;
     entry.descriptorPoolIndex = 0;
     entry.layout = BindGroupLayoutHandle{};
@@ -233,7 +232,7 @@ auto VulkanDescriptorBinder::ValidateBindGroupBinding(
         return Result<VkDescriptorSet>::Err(std::move(layoutEntryResult).TakeError());
     }
 
-    auto compatibility = detail::ValidateBindGroupLayoutSlotCompatibility(
+    auto compatibility = detail::ValidateBindGroupLayoutSlot(
         pipelineLayoutSlots, groupIndex, bindGroupEntry.layout);
     if (compatibility.IsErr()) {
         return Result<VkDescriptorSet>::Err(std::move(compatibility).TakeError());

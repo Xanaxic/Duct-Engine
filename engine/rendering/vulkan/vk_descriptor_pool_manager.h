@@ -10,19 +10,19 @@
 
 namespace duct::rhi::vulkan {
 
-struct VulkanDescriptorPoolBudget {
+struct DescriptorPoolBudget {
     std::uint32_t setsPerPool = 64;
     std::uint32_t uniformBuffersPerPool = 64;
     std::uint32_t combinedImageSamplersPerPool = 64;
     std::uint32_t maxPools = 8;
 };
 
-struct VulkanDescriptorSetAllocation {
+struct DescriptorSetAllocation {
     VkDescriptorSet set = VK_NULL_HANDLE;
     std::uint32_t poolIndex = 0;
 };
 
-struct VulkanBindlessFeatureSupport {
+struct BindlessFeatureSupport {
     bool descriptorIndexingFeatureSet = false;
     bool runtimeDescriptorArray = false;
     bool descriptorBindingPartiallyBound = false;
@@ -40,22 +40,22 @@ struct VulkanBindlessFeatureSupport {
     std::uint32_t maxUpdateAfterBindSamplers = 0;
 };
 
-enum class VulkanBindlessTableKind : std::uint8_t {
+enum class BindlessTableKind : std::uint8_t {
     SampledImage,
     StorageImage,
     StorageBuffer,
     Sampler,
 };
 
-struct VulkanBindlessRequirement {
+struct BindlessRequirement {
     const char* tableRole = nullptr;
-    VulkanBindlessTableKind tableKind = VulkanBindlessTableKind::SampledImage;
+    BindlessTableKind tableKind = BindlessTableKind::SampledImage;
     std::uint32_t capacity = 0;
 };
 
 // Backend-private Vulkan call seam used by unit tests to exercise pool growth without a device.
-// Runtime code uses DefaultVulkanDescriptorPoolCallbacks().
-struct VulkanDescriptorPoolCallbacks {
+// Runtime code uses DefaultDescriptorPoolCallbacks().
+struct DescriptorPoolCallbacks {
     void* context = nullptr;
     VkResult (*createPool)(void* context, VkDevice device,
                            const VkDescriptorPoolCreateInfo& createInfo,
@@ -68,58 +68,54 @@ struct VulkanDescriptorPoolCallbacks {
     void (*destroyPool)(void* context, VkDevice device, VkDescriptorPool pool) = nullptr;
 };
 
-[[nodiscard]] auto DefaultVulkanDescriptorPoolCallbacks() -> VulkanDescriptorPoolCallbacks;
-[[nodiscard]] auto ValidateDescriptorPoolBudget(const VulkanDescriptorPoolBudget& budget)
-    -> Result<void>;
-[[nodiscard]] auto FormatDescriptorPoolBudget(const VulkanDescriptorPoolBudget& budget,
+[[nodiscard]] auto DefaultDescriptorPoolCallbacks() -> DescriptorPoolCallbacks;
+[[nodiscard]] auto ValidateDescriptorPoolBudget(const DescriptorPoolBudget& budget) -> Result<void>;
+[[nodiscard]] auto FormatDescriptorPoolBudget(const DescriptorPoolBudget& budget,
                                               std::uint32_t livePoolCount) -> std::string;
-[[nodiscard]] auto VulkanBindlessTableKindName(VulkanBindlessTableKind kind) noexcept -> const
-    char*;
-[[nodiscard]] auto ValidateVulkanBindlessBaseline(const VulkanBindlessFeatureSupport& support,
-                                                  const VulkanBindlessRequirement& requirement)
-    -> Result<void>;
+[[nodiscard]] auto BindlessTableKindName(BindlessTableKind kind) noexcept -> const char*;
+[[nodiscard]] auto ValidateBindlessBaseline(const BindlessFeatureSupport& support,
+                                            const BindlessRequirement& requirement) -> Result<void>;
 
-class VulkanDescriptorPoolManager {
+class DescriptorPoolManager {
   public:
-    VulkanDescriptorPoolManager() noexcept = default;
-    ~VulkanDescriptorPoolManager();
+    DescriptorPoolManager() noexcept = default;
+    ~DescriptorPoolManager();
 
-    VulkanDescriptorPoolManager(const VulkanDescriptorPoolManager&) = delete;
-    auto operator=(const VulkanDescriptorPoolManager&) -> VulkanDescriptorPoolManager& = delete;
-    VulkanDescriptorPoolManager(VulkanDescriptorPoolManager&& other) noexcept;
-    auto operator=(VulkanDescriptorPoolManager&& other) noexcept -> VulkanDescriptorPoolManager&;
+    DescriptorPoolManager(const DescriptorPoolManager&) = delete;
+    auto operator=(const DescriptorPoolManager&) -> DescriptorPoolManager& = delete;
+    DescriptorPoolManager(DescriptorPoolManager&& other) noexcept;
+    auto operator=(DescriptorPoolManager&& other) noexcept -> DescriptorPoolManager&;
 
-    static auto
-    Create(VkDevice device, VulkanDescriptorPoolBudget budget = {},
-           VulkanDescriptorPoolCallbacks callbacks = DefaultVulkanDescriptorPoolCallbacks())
-        -> Result<VulkanDescriptorPoolManager>;
+    static auto Create(VkDevice device, DescriptorPoolBudget budget = {},
+                       DescriptorPoolCallbacks callbacks = DefaultDescriptorPoolCallbacks())
+        -> Result<DescriptorPoolManager>;
 
     void Destroy() noexcept;
 
     // Allocates explicit bind groups from bounded growable pools. This is deliberately not a
     // bindless/global/frame pool abstraction; it only removes the old hard single-pool ceiling.
-    auto Allocate(VkDescriptorSetLayout layout) -> Result<VulkanDescriptorSetAllocation>;
-    void Free(VulkanDescriptorSetAllocation allocation) noexcept;
+    auto Allocate(VkDescriptorSetLayout layout) -> Result<DescriptorSetAllocation>;
+    void Free(DescriptorSetAllocation allocation) noexcept;
 
     [[nodiscard]] bool IsValid() const noexcept { return device_ != VK_NULL_HANDLE; }
     [[nodiscard]] std::uint32_t PoolCount() const noexcept {
         return static_cast<std::uint32_t>(pools_.size());
     }
-    [[nodiscard]] const VulkanDescriptorPoolBudget& Budget() const noexcept { return budget_; }
+    [[nodiscard]] const DescriptorPoolBudget& Budget() const noexcept { return budget_; }
 
   private:
     struct PoolRecord {
         VkDescriptorPool pool = VK_NULL_HANDLE;
     };
 
-    VulkanDescriptorPoolManager(VkDevice device, VulkanDescriptorPoolBudget budget,
-                                VulkanDescriptorPoolCallbacks callbacks);
+    DescriptorPoolManager(VkDevice device, DescriptorPoolBudget budget,
+                          DescriptorPoolCallbacks callbacks);
 
     auto CreatePool() -> Result<void>;
 
     VkDevice device_ = VK_NULL_HANDLE;
-    VulkanDescriptorPoolBudget budget_{};
-    VulkanDescriptorPoolCallbacks callbacks_ = DefaultVulkanDescriptorPoolCallbacks();
+    DescriptorPoolBudget budget_{};
+    DescriptorPoolCallbacks callbacks_ = DefaultDescriptorPoolCallbacks();
     std::vector<PoolRecord> pools_;
 };
 

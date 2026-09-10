@@ -168,7 +168,7 @@ auto RequireDepthBinding(const std::optional<DepthGraphBinding>& binding,
     return Result<DepthGraphBinding>::Ok(validated);
 }
 
-auto ValidateGraphTextureMatchesBinding(const frame_graph::Builder& builder,
+auto ValidateGraphTextureBinding(const frame_graph::Builder& builder,
                                         const GraphTextureBinding& binding,
                                         std::string_view semanticName) -> Result<void> {
     if (!binding.scope.IsValid() || binding.scope != builder.GetScope()) {

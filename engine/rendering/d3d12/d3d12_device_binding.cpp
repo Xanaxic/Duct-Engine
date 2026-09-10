@@ -14,7 +14,7 @@ namespace duct::rhi::d3d12 {
 
 using namespace device_detail;
 
-void D3D12Device::Impl::ReleaseCompletedDescriptorRetirements() noexcept {
+void D3D12Device::Impl::ReleaseRetiredDescriptors() noexcept {
     const GpuProgressValue completed = RefreshCompletedGpuProgress();
     if (!completed.IsValid()) {
         return;
@@ -148,19 +148,19 @@ auto D3D12Device::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Result
     std::vector<PushConstantRange> pushConstantRanges(desc.pushConstantRanges.begin(),
                                                       desc.pushConstantRanges.end());
 
-    D3D12RootSignatureDesc rootSignatureDesc;
+    RootSignatureDesc rootSignatureDesc;
     rootSignatureDesc.bindGroupLayouts = std::span<const BindGroupLayoutDesc>(bindGroupLayoutDescs);
     rootSignatureDesc.pushConstantRanges = std::span<const PushConstantRange>(pushConstantRanges);
     rootSignatureDesc.debugName = desc.debugName;
     rootSignatureDesc.enableDebugLabels = impl_->enableDebugLabels_;
 
-    auto rootSignatureResult = D3D12RootSignature::Create(*impl_->device_.Get(), rootSignatureDesc);
+    auto rootSignatureResult = RootSignature::Create(*impl_->device_.Get(), rootSignatureDesc);
     if (rootSignatureResult.IsErr()) {
         return duct::PropagateError(std::move(rootSignatureResult).TakeError(),
                                     "D3D12Device::CreatePipelineLayout");
     }
-    D3D12RootSignature rootSignature = std::move(rootSignatureResult).Unwrap();
-    D3D12RootSignaturePlan rootSignaturePlan = rootSignature.Plan();
+    RootSignature rootSignature = std::move(rootSignatureResult).Unwrap();
+    RootSignaturePlan rootSignaturePlan = rootSignature.Plan();
 
     const PipelineHandle handle = impl_->registries_.pipelineLayouts.Allocate(desc.debugName);
     auto recordResult = impl_->registries_.pipelineLayouts.Lookup(handle, "CreatePipelineLayout");
@@ -199,13 +199,13 @@ void D3D12Device::DestroyPipelineLayout(PipelineHandle handle) noexcept {
         if (retire.IsErr()) {
             DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, retire.GetError());
         }
-        impl_->ReleaseCompletedRetirements();
+        impl_->ReleaseRetired();
         return;
     }
     record.bindGroupLayouts.clear();
     record.pushConstantRanges.clear();
-    record.rootSignature = D3D12RootSignature{};
-    record.rootSignaturePlan = D3D12RootSignaturePlan{};
+    record.rootSignature = RootSignature{};
+    record.rootSignaturePlan = RootSignaturePlan{};
     impl_->registries_.pipelineLayouts.Destroy(handle);
 }
 
@@ -331,7 +331,7 @@ void D3D12Device::DestroyGraphicsPipeline(PipelineHandle handle) noexcept {
         if (retire.IsErr()) {
             DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, retire.GetError());
         }
-        impl_->ReleaseCompletedRetirements();
+        impl_->ReleaseRetired();
         return;
     }
     record.pipeline = D3D12GraphicsPipeline{};
@@ -535,7 +535,7 @@ void D3D12Device::FreeBindGroup(BindGroupHandle set) noexcept {
             DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, retire.GetError());
             return;
         }
-        impl_->ReleaseCompletedRetirements();
+        impl_->ReleaseRetired();
         return;
     }
     impl_->registries_.bindGroups.Destroy(set);

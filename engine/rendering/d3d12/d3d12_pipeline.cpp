@@ -401,13 +401,13 @@ namespace {
                                  duct::ErrorSubsystem::Rendering);
     }
 
-    auto vertexCompatibility = ValidateD3D12RootSignatureCompatibility(
-        desc.rootSignature->Plan(), desc.vertexShader->Reflection());
+    auto vertexCompatibility = ValidateRootSignatureCompatibility(desc.rootSignature->Plan(),
+                                                                  desc.vertexShader->Reflection());
     if (vertexCompatibility.IsErr()) {
         return vertexCompatibility;
     }
-    return ValidateD3D12RootSignatureCompatibility(desc.rootSignature->Plan(),
-                                                   desc.fragmentShader->Reflection());
+    return ValidateRootSignatureCompatibility(desc.rootSignature->Plan(),
+                                              desc.fragmentShader->Reflection());
 }
 
 } // namespace

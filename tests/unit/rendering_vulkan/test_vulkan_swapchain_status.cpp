@@ -34,7 +34,7 @@ using duct::rhi::vulkan::detail::ChooseSwapchainRequestedImageCount;
 using duct::rhi::vulkan::detail::ClassifyVulkanAcquireResult;
 using duct::rhi::vulkan::detail::ClassifyVulkanPresentResult;
 using duct::rhi::vulkan::detail::ClassifyVulkanSwapchainExtent;
-using duct::rhi::vulkan::detail::ResolvePresentationFrameSyncSlotCount;
+using duct::rhi::vulkan::detail::ResolvePresentationFrameSlotCount;
 using duct::rhi::vulkan::detail::ResolveSwapchainFrameSlotCount;
 using duct::rhi::vulkan::detail::ResolveVulkanTargetPresentResult;
 using duct::rhi::vulkan::detail::SelectVulkanPresentFence;
@@ -324,15 +324,15 @@ TEST(VulkanSwapchainPolicy, FrameSlotCountClampsToAvailableSwapchainImages) {
 }
 
 TEST(VulkanSwapchainPolicy, InitialPresentationSyncSlotsFollowResolvedDeviceRing) {
-    EXPECT_EQ(ResolvePresentationFrameSyncSlotCount(2, 3, std::nullopt), 2u);
-    EXPECT_EQ(ResolvePresentationFrameSyncSlotCount(3, 2, std::nullopt), 2u);
+    EXPECT_EQ(ResolvePresentationFrameSlotCount(2, 3, std::nullopt), 2u);
+    EXPECT_EQ(ResolvePresentationFrameSlotCount(3, 2, std::nullopt), 2u);
 }
 
 TEST(VulkanSwapchainPolicy, RecreatedTargetPreservesFrozenDeviceFrameRing) {
-    EXPECT_EQ(ResolvePresentationFrameSyncSlotCount(2, 3, 3u), 3u);
-    EXPECT_EQ(ResolvePresentationFrameSyncSlotCount(4, 3, 3u), 3u);
-    EXPECT_EQ(ResolvePresentationFrameSyncSlotCount(0, 3, 3u), 0u);
-    EXPECT_EQ(ResolvePresentationFrameSyncSlotCount(2, 3, 0u), 0u);
+    EXPECT_EQ(ResolvePresentationFrameSlotCount(2, 3, 3u), 3u);
+    EXPECT_EQ(ResolvePresentationFrameSlotCount(4, 3, 3u), 3u);
+    EXPECT_EQ(ResolvePresentationFrameSlotCount(0, 3, 3u), 0u);
+    EXPECT_EQ(ResolvePresentationFrameSlotCount(2, 3, 0u), 0u);
 }
 
 } // namespace

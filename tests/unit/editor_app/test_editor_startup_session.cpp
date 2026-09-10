@@ -244,7 +244,7 @@ TEST(EditorStartupSessionTest, ComposesWideFractionExactlyAfterCrossGateCancella
     auto factoryState = std::make_shared<RecordingFactoryState>();
     const std::array segment{
         duct::editor::BootstrapValidationGate(),
-        duct::app::ApplicationLoadProjectSnapshotGate(),
+        duct::app::LoadProjectSnapshotGate(),
     };
     std::vector<duct::app::StartupGateSpec> plan(segment.begin(), segment.end());
     auto result = CreateSession(std::move(plan), MakeFactory(factoryState));
@@ -255,7 +255,7 @@ TEST(EditorStartupSessionTest, ComposesWideFractionExactlyAfterCrossGateCancella
     auto writer = std::move(writerResult).Unwrap();
     ASSERT_TRUE(writer.BeginGate(duct::editor::BootstrapValidationGate().id).IsOk());
     ASSERT_TRUE(writer.CompleteGate().IsOk());
-    ASSERT_TRUE(writer.BeginGate(duct::app::ApplicationLoadProjectSnapshotGate().id).IsOk());
+    ASSERT_TRUE(writer.BeginGate(duct::app::LoadProjectSnapshotGate().id).IsOk());
     constexpr std::uint64_t kMaximum = std::numeric_limits<std::uint64_t>::max();
     ASSERT_TRUE(writer.UpdateGate({.completed = 1, .total = kMaximum}).IsOk());
 

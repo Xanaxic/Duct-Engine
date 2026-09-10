@@ -306,7 +306,7 @@ auto D3D12Device::SubmitAndPresent(PresentationBatch&& batch, CommandList& cmdLi
                     .WithContext("waiting for the untracked submitted D3D12 frame"));
         } else {
             impl_->frameExecutor_.MarkCompletedProgress(submittedProgress);
-            impl_->ReleaseCompletedRetirements();
+            impl_->ReleaseRetired();
         }
         return finishUntrackable("D3D12 submitted frame slot tracking failed", std::move(error));
     }

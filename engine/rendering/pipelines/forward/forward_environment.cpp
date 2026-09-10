@@ -103,13 +103,13 @@ auto ForwardEnvironment::Create(rhi::Device& device,
     auto environment = std::unique_ptr<ForwardEnvironment>(new ForwardEnvironment());
     environment->device_ = &device;
 
-    auto groupResult = FindForwardLayoutGroup(sceneLayout, "Environment");
+    auto groupResult = FindLayoutGroup(sceneLayout, "Environment");
     if (groupResult.IsErr()) {
         device.WaitIdle();
         return Result<std::unique_ptr<ForwardEnvironment>>::Err(std::move(groupResult).TakeError());
     }
     auto layoutResult =
-        CreateForwardBindGroupLayout(device, *groupResult.Unwrap(), "scene_environment_layout");
+        CreateBindGroupLayout(device, *groupResult.Unwrap(), "scene_environment_layout");
     if (layoutResult.IsErr()) {
         device.WaitIdle();
         return Result<std::unique_ptr<ForwardEnvironment>>::Err(std::move(layoutResult).TakeError());

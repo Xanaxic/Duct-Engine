@@ -138,7 +138,7 @@ struct RenderFrameTransaction::Impl {
         DUCT_ASSERT(false, "Render frame transaction must be explicitly terminalized");
     }
 
-    [[nodiscard]] auto CollectAndValidatePresentationTargets() -> Result<void> {
+    [[nodiscard]] auto CollectPresentationTargets() -> Result<void> {
         presentationRequests.clear();
         supplementalTargets.clear();
         presentationRequests.push_back(
@@ -419,7 +419,7 @@ struct RenderFrameTransaction::Impl {
                 render::FrameAbortReason::ValidationFailed);
         }
 
-        auto collectResult = CollectAndValidatePresentationTargets();
+        auto collectResult = CollectPresentationTargets();
         if (collectResult.IsErr()) {
             return AbortUnsubmitted(
                 std::move(collectResult)

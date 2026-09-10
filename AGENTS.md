@@ -38,9 +38,10 @@
 | 本次工作 | 按需读取 |
 |---|---|
 | 代码修改 | 编码准则、CODEBASE_REALITY 的相关部分、该模块合同、覆盖项中作用域匹配的条目 |
+| 新增或迁移代码、测试、工具 | [维护规则 §5](docs/engineering/code-maintenance.md#5-内容归属与增量整理)；按实际职责确定位置，文档和证据另按 docs/README 分类 |
 | 错误、资源或生命周期 | [错误策略](docs/architecture/01-core/error-policy.md)、相关资源合同、维护规则 §4 |
 | UI | OVR-004/007/008、[UI 合同](docs/engineering/ui-language-contract.md)、[控件目录](docs/reference/editor-ui/control-catalog.md)；其余 OVR 按实际改动匹配 |
-| 命名与机械迁移 | [命名合同](docs/engineering/naming-contract.md)；只有明确的纯改名批次使用其 §6 |
+| 命名与机械迁移 | [命名规则](docs/engineering/naming-contract.md)；普通开发直接判断，批量改名按明确范围同步家族与调用方 |
 | 验证与执行交接 | [维护规则](docs/engineering/code-maintenance.md) §2；按方案执行时再读 §3 |
 | 文档 | [docs/README](docs/README.md)、受改声明的来源；不为纯文档任务读取无关实现文档 |
 | labs | [labs/README](labs/README.md)；仅向下依赖 engine，不能引用 editor-app/runtime-app；engine、产品和 tests 不依赖 labs。可复用生产能力先进入 engine 并验证，labs 保持可删除叶子 |

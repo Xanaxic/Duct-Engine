@@ -794,7 +794,7 @@ auto VulkanCommandList::RecordAliasingBarrier(const ResourceAliasingBarrierDesc&
 
 // ── Pipeline ─────────────────────────────────────────────────────
 
-auto VulkanCommandList::ValidateBoundGraphicsPipelineForActiveRendering() const -> Result<void> {
+auto VulkanCommandList::ValidateBoundGraphicsPipeline() const -> Result<void> {
     if (!hasBoundGraphicsPipeline_) {
         return Result<void>::Err(ErrorCode::InvalidData, "Draw requires a graphics pipeline bound",
                                  duct::ErrorSubsystem::Rendering);
@@ -806,7 +806,7 @@ auto VulkanCommandList::ValidateBoundGraphicsPipelineForActiveRendering() const 
                                  "Draw: read-only depth attachment rejects depth-writing pipeline",
                                  duct::ErrorSubsystem::Rendering);
     }
-    return detail::ValidateRenderingPipelineCompatibility(
+    return detail::ValidatePipelineAttachmentFormats(
         activeColorAttachmentFormat_, activeHasDepth_, activeDepthAttachmentFormat_,
         boundPipelineColorAttachmentFormat_, boundPipelineDepthAttachmentFormat_);
 }
@@ -831,7 +831,7 @@ auto VulkanCommandList::SetPipeline(PipelineHandle pipeline) -> Result<void> {
                                      "SetPipeline: read-only depth rejects depth-writing pipeline",
                                      duct::ErrorSubsystem::Rendering);
         }
-        auto compatibility = detail::ValidateRenderingPipelineCompatibility(
+        auto compatibility = detail::ValidatePipelineAttachmentFormats(
             activeColorAttachmentFormat_, activeHasDepth_, activeDepthAttachmentFormat_,
             pipelineRef.GetColorAttachmentFormat(), pipelineRef.GetDepthAttachmentFormat());
         if (compatibility.IsErr()) {
@@ -964,7 +964,7 @@ auto VulkanCommandList::Draw(std::uint32_t vertexCount, std::uint32_t instanceCo
         return Result<void>::Err(ErrorCode::InvalidData, "Draw requires an active rendering pass",
                                  duct::ErrorSubsystem::Rendering);
     }
-    auto compatibility = ValidateBoundGraphicsPipelineForActiveRendering();
+    auto compatibility = ValidateBoundGraphicsPipeline();
     if (compatibility.IsErr()) {
         return compatibility;
     }
@@ -987,7 +987,7 @@ auto VulkanCommandList::DrawIndexed(std::uint32_t indexCount, std::uint32_t inst
                                  "DrawIndexed requires an active rendering pass",
                                  duct::ErrorSubsystem::Rendering);
     }
-    auto compatibility = ValidateBoundGraphicsPipelineForActiveRendering();
+    auto compatibility = ValidateBoundGraphicsPipeline();
     if (compatibility.IsErr()) {
         return compatibility;
     }

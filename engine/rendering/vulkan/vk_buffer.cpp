@@ -48,8 +48,8 @@ auto MakeVulkanBufferCreateInfo(const BufferDesc& desc) -> Result<VkBufferCreate
 
 // ── VulkanBuffer ─────────────────────────────────────────────────
 
-VulkanBuffer::VulkanBuffer(VkDevice device, VulkanGpuAllocator* allocator, VkBuffer buffer,
-                           VulkanGpuAllocation allocation, VkDeviceSize size)
+VulkanBuffer::VulkanBuffer(VkDevice device, GpuAllocator* allocator, VkBuffer buffer,
+                           GpuAllocation allocation, VkDeviceSize size)
     : device_(device), allocator_(allocator), buffer_(buffer), allocation_(std::move(allocation)),
       size_(size), mappedPtr_(nullptr), isMappable_(allocation_.IsMappable()), mapped_(false) {}
 
@@ -94,7 +94,7 @@ auto VulkanBuffer::operator=(VulkanBuffer&& other) noexcept -> VulkanBuffer& {
 
 // ── Create ───────────────────────────────────────────────────────
 
-auto VulkanBuffer::Create(VulkanGpuAllocator& allocator, VkDevice device, const BufferDesc& desc)
+auto VulkanBuffer::Create(GpuAllocator& allocator, VkDevice device, const BufferDesc& desc)
     -> Result<VulkanBuffer> {
     if (HasAnyFlag(desc.usage, BufferUsage::DeviceAddressable) &&
         !allocator.SupportsBufferDeviceAddress()) {
@@ -113,14 +113,14 @@ auto VulkanBuffer::Create(VulkanGpuAllocator& allocator, VkDevice device, const 
     DUCT_VK_CHECK_RET(vkCreateBuffer(device, &bufferInfo.Unwrap(), nullptr, &buffer), VulkanBuffer);
 
     // 3. Allocate and bind memory through the backend allocator boundary.
-    auto allocationResult = allocator.AllocateForBuffer(
-        buffer, {
-                    .size = static_cast<VkDeviceSize>(desc.size),
-                    .domain = DomainForMemoryUsage(desc.memoryUsage),
-                    .resourceKind = VulkanGpuAllocationResourceKind::Buffer,
-                    .debugName = desc.debugName,
-                    .budgetClass = GpuMemoryBudgetClass::Default,
-                });
+    auto allocationResult =
+        allocator.AllocateForBuffer(buffer, {
+                                                .size = static_cast<VkDeviceSize>(desc.size),
+                                                .domain = DomainForMemoryUsage(desc.memoryUsage),
+                                                .resourceKind = GpuAllocationResourceKind::Buffer,
+                                                .debugName = desc.debugName,
+                                                .budgetClass = GpuMemoryBudgetClass::Default,
+                                            });
     if (allocationResult.IsErr()) {
         vkDestroyBuffer(device, buffer, nullptr);
         return Result<VulkanBuffer>::Err(std::move(allocationResult).TakeError());
@@ -148,8 +148,8 @@ auto VulkanBuffer::Create(VulkanGpuAllocator& allocator, VkDevice device, const 
                                                  static_cast<VkDeviceSize>(desc.size)));
 }
 
-auto VulkanBuffer::CreatePlaced(VulkanGpuAllocator& allocator, VkDevice device,
-                                VulkanGpuAllocation& backingAllocation, VkDeviceSize offset,
+auto VulkanBuffer::CreatePlaced(GpuAllocator& allocator, VkDevice device,
+                                GpuAllocation& backingAllocation, VkDeviceSize offset,
                                 const BufferDesc& desc) -> Result<VulkanBuffer> {
     DUCT_TRY(Validate(desc));
     if (HasAnyFlag(desc.usage, BufferUsage::DeviceAddressable) &&
@@ -176,7 +176,7 @@ auto VulkanBuffer::CreatePlaced(VulkanGpuAllocator& allocator, VkDevice device,
                            desc.debugName);
     }
 
-    return Result<VulkanBuffer>::Ok(VulkanBuffer(device, &allocator, buffer, VulkanGpuAllocation{},
+    return Result<VulkanBuffer>::Ok(VulkanBuffer(device, &allocator, buffer, GpuAllocation{},
                                                  static_cast<VkDeviceSize>(desc.size)));
 }
 

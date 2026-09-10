@@ -25,7 +25,7 @@
 先在 PowerShell 从现有缓存读取 Ninja 路径，直接预览，不经过 wrapper 转发 `-- -n`：
 
 ```powershell
-$rpTargets = Import-Csv docs/plans/naming/render-platform-verification.tsv -Delimiter "`t"
+$rpTargets = Import-Csv docs/archive/code-maintenance/naming/render-platform-verification.tsv -Delimiter "`t"
 $rpBuildTargets = @($rpTargets.target | Select-Object -Unique)
 $rpMakeLine = Select-String -Path build/debug-msvc-ninja/CMakeCache.txt -Pattern '^CMAKE_MAKE_PROGRAM:FILEPATH='
 if (@($rpMakeLine).Count -ne 1) { throw 'Expected one configured Ninja path' }
@@ -53,7 +53,7 @@ ctest --test-dir $rpRow.test_dir -N -R $rpFilter
 
 ## 静态证明与交付
 
-执行 [主计划](../codebase-maintainability-plan.md) 的映射重放、literal/TEST 保护、限定名记录要求。原 rename checker 不理解保护区，按主计划分别报告原始退出码和精确重放结果，不能抹掉失败或扩大 `--allow` 吞掉源码。
+执行 [批次记录](batches-2026-09-09.md) 的映射重放、literal/TEST 保护、限定名记录要求。原 rename checker 不理解保护区，按主计划分别报告原始退出码和精确重放结果，不能抹掉失败或扩大 `--allow` 吞掉源码。
 
 最后 `git diff --check`；维护文档和映射的新文件也做空白/TSV 结构检查。仅正文标识符同步不触发 archmap；不能未经许可改 front-matter 后又免掉其检查。
 

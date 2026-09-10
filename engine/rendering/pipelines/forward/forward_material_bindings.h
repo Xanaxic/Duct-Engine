@@ -33,38 +33,39 @@ class Device;
 
 namespace duct::render_pipeline_forward {
 
-struct ForwardMaterialTextureFallbacks {
+struct MaterialTextureFallbacks {
     std::reference_wrapper<const render_residency::TextureResidencyRecord> albedo;
     std::reference_wrapper<const render_residency::TextureResidencyRecord> normal;
     std::reference_wrapper<const render_residency::TextureResidencyRecord> metallicRoughness;
     std::reference_wrapper<const render_residency::TextureResidencyRecord> emissive;
 };
 
-[[nodiscard]] auto CreateForwardStandardPbrFallbackTextures(
-    render_residency::RenderResidencyManager& residency,
-    render_residency::UploadTransaction* upload)
-    -> Result<ForwardMaterialTextureFallbacks>;
+[[nodiscard]] auto
+CreateStandardPBRFallbackTextures(render_residency::RenderResidencyManager& residency,
+                                  render_residency::UploadTransaction* upload)
+    -> Result<MaterialTextureFallbacks>;
 
-[[nodiscard]] auto ResolveForwardItemMaterial(
-    resource::AssetRegistry& assets, resource::ResourceRegistry& resources,
-    render_residency::RenderResidencyManager& residency,
-    ForwardPipelineFrameDiagnostics& diagnostics, const scene_renderer::RenderItem& item,
-    const ForwardMaterialTextureFallbacks& fallbacks,
-    render_residency::UploadTransaction* upload)
+[[nodiscard]] auto ResolveItemMaterial(resource::AssetRegistry& assets,
+                                       resource::ResourceRegistry& resources,
+                                       render_residency::RenderResidencyManager& residency,
+                                       ForwardPipelineFrameDiagnostics& diagnostics,
+                                       const scene_renderer::RenderItem& item,
+                                       const MaterialTextureFallbacks& fallbacks,
+                                       render_residency::UploadTransaction* upload)
     -> Result<const render_residency::MaterialResidencyRecord*>;
 
-class ForwardMaterialBindings final {
+class MaterialBindings final {
   public:
     static auto Create(rhi::Device& device, gpu_runtime::GpuRuntime& gpuRuntime,
                        const shader::PipelineLayoutDescriptor& sceneLayout)
-        -> Result<std::unique_ptr<ForwardMaterialBindings>>;
+        -> Result<std::unique_ptr<MaterialBindings>>;
 
-    ~ForwardMaterialBindings();
+    ~MaterialBindings();
 
-    ForwardMaterialBindings(const ForwardMaterialBindings&) = delete;
-    auto operator=(const ForwardMaterialBindings&) -> ForwardMaterialBindings& = delete;
-    ForwardMaterialBindings(ForwardMaterialBindings&&) = delete;
-    auto operator=(ForwardMaterialBindings&&) -> ForwardMaterialBindings& = delete;
+    MaterialBindings(const MaterialBindings&) = delete;
+    auto operator=(const MaterialBindings&) -> MaterialBindings& = delete;
+    MaterialBindings(MaterialBindings&&) = delete;
+    auto operator=(MaterialBindings&&) -> MaterialBindings& = delete;
 
     [[nodiscard]] auto FrameLayout() const noexcept -> rhi::BindGroupLayoutHandle {
         return frameBindGroupLayout_;
@@ -76,10 +77,10 @@ class ForwardMaterialBindings final {
         return frameBindGroup_;
     }
 
-    [[nodiscard]] auto UploadFrameUniforms(const ForwardFrameUniforms& uniforms) -> Result<void>;
+    [[nodiscard]] auto UploadFrameUniforms(const FrameUniforms& uniforms) -> Result<void>;
 
   private:
-    ForwardMaterialBindings() noexcept = default;
+    MaterialBindings() noexcept = default;
     void Destroy() noexcept;
 
     rhi::Device* device_ = nullptr;

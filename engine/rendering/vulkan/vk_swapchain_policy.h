@@ -92,7 +92,7 @@ ResolveSwapchainFrameSlotCount(std::uint32_t actualImageCount,
 // Initial creation may clamp the device frame ring to the primary target's image count. Once that
 // device-global ring exists, target recreation must preserve its slot count even if the recreated
 // swapchain exposes a different image count.
-[[nodiscard]] constexpr auto ResolvePresentationFrameSyncSlotCount(
+[[nodiscard]] constexpr auto ResolvePresentationFrameSlotCount(
     std::uint32_t actualImageCount, std::uint32_t requestedMaxFramesInFlight,
     std::optional<std::uint32_t> frozenDeviceFrameSlotCount) noexcept -> std::uint32_t {
     if (actualImageCount == 0) {

@@ -31,7 +31,7 @@ struct VulkanResourceManagerInitInfo {
     VkDevice device = VK_NULL_HANDLE;
     VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
     std::uint64_t backingBlockAlignment = 1;
-    VulkanGpuAllocatorInitInfo allocatorInfo{};
+    GpuAllocatorInitInfo allocatorInfo{};
     VulkanResourceManagerCallbacks callbacks;
 };
 
@@ -127,7 +127,7 @@ class VulkanResourceManager {
     };
 
     struct BackingBlockEntry {
-        VulkanGpuAllocation allocation;
+        GpuAllocation allocation;
         BackingBlockDesc desc;
         std::string debugName;
         std::uint32_t generation = 0;
@@ -206,7 +206,7 @@ class VulkanResourceManager {
     VkDevice device_ = VK_NULL_HANDLE;
     VkPhysicalDevice physicalDevice_ = VK_NULL_HANDLE;
     std::uint64_t backingBlockAlignment_ = 1;
-    VulkanGpuAllocator gpuAllocator_;
+    GpuAllocator gpuAllocator_;
     VulkanResourceManagerCallbacks callbacks_{};
     std::vector<BufferEntry> buffers_;
     std::vector<std::uint32_t> freeBufferIndices_;

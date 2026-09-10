@@ -198,12 +198,12 @@ auto ForwardGeometryPass::Create(rhi::Device& device, const shader::ShaderPackag
         return Result<std::unique_ptr<ForwardGeometryPass>>::Err(std::move(error));
     };
 
-    auto vertexResult = LoadForwardShaderModule(device, vertexPackage, "scene_vert");
+    auto vertexResult = LoadShaderModule(device, vertexPackage, "scene_vert");
     if (vertexResult.IsErr()) {
         return failError(std::move(vertexResult).TakeError());
     }
     pass->vertexShader_ = vertexResult.Unwrap();
-    auto fragmentResult = LoadForwardShaderModule(device, fragmentPackage, "scene_frag");
+    auto fragmentResult = LoadShaderModule(device, fragmentPackage, "scene_frag");
     if (fragmentResult.IsErr()) {
         return failError(std::move(fragmentResult).TakeError());
     }
@@ -322,7 +322,7 @@ auto ForwardGeometryPass::Prepare(std::span<const scene_renderer::RenderItem> it
         return Result<void>::Ok();
     }
 
-    auto fallbacksResult = CreateForwardStandardPbrFallbackTextures(residency, upload);
+    auto fallbacksResult = CreateStandardPBRFallbackTextures(residency, upload);
     if (fallbacksResult.IsErr()) {
         return Result<void>::Err(std::move(fallbacksResult).TakeError());
     }
@@ -371,8 +371,8 @@ auto ForwardGeometryPass::Prepare(std::span<const scene_renderer::RenderItem> it
         }
         const auto& meshGpu = meshGpuResult.Unwrap().get();
 
-        auto materialResult = ResolveForwardItemMaterial(assets, resources, residency, diagnostics,
-                                                         item, fallbacks, upload);
+        auto materialResult =
+            ResolveItemMaterial(assets, resources, residency, diagnostics, item, fallbacks, upload);
         if (materialResult.IsErr()) {
             return Result<void>::Err(std::move(materialResult).TakeError());
         }

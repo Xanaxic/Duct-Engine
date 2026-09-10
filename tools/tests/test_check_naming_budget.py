@@ -29,6 +29,12 @@ def test_splits_words_with_acronyms_and_digits() -> None:
     assert module.split_words("GpuRetirementToken") == ["Gpu", "Retirement", "Token"]
 
 
+def test_splits_lowercase_leading_segments() -> None:
+    module = load_module()
+    assert module.split_words("buttonWidth") == ["button", "Width"]
+    assert module.split_words("kPmChromeHeight") == ["k", "Pm", "Chrome", "Height"]
+
+
 def test_accepts_names_within_budget() -> None:
     source = """
 namespace duct::presentation {

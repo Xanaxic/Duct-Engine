@@ -16,7 +16,7 @@ namespace duct::rhi::vulkan {
                                                  VkFormat vkFormat)
     -> Result<VkImageViewCreateInfo>;
 
-// Vulkan image wrapper; memory allocation policy is owned by VulkanGpuAllocator.
+// Vulkan image wrapper; memory allocation policy is owned by GpuAllocator.
 // Move-only. Destructor releases Vulkan resources.
 class VulkanTexture {
   public:
@@ -29,10 +29,10 @@ class VulkanTexture {
     auto operator=(VulkanTexture&& other) noexcept -> VulkanTexture&;
 
     // Create texture from RHI descriptor.
-    static auto Create(VulkanGpuAllocator& allocator, VkDevice device, const TextureDesc& desc)
+    static auto Create(GpuAllocator& allocator, VkDevice device, const TextureDesc& desc)
         -> Result<VulkanTexture>;
-    static auto CreatePlaced(VulkanGpuAllocator& allocator, VkDevice device,
-                             VulkanGpuAllocation& backingAllocation, VkDeviceSize offset,
+    static auto CreatePlaced(GpuAllocator& allocator, VkDevice device,
+                             GpuAllocation& backingAllocation, VkDeviceSize offset,
                              const TextureDesc& desc) -> Result<VulkanTexture>;
 
     // Accessors
@@ -47,17 +47,16 @@ class VulkanTexture {
     [[nodiscard]] bool IsValid() const noexcept { return image_ != VK_NULL_HANDLE; }
 
   private:
-    VulkanTexture(VkDevice device, VulkanGpuAllocator* allocator, VkImage image,
-                  VulkanGpuAllocation allocation, VkImageView imageView, VkFormat format,
-                  std::uint32_t width, std::uint32_t height, std::uint32_t mipLevels,
-                  std::uint32_t arrayLayers, TextureDimension dimension);
+    VulkanTexture(VkDevice device, GpuAllocator* allocator, VkImage image, GpuAllocation allocation,
+                  VkImageView imageView, VkFormat format, std::uint32_t width, std::uint32_t height,
+                  std::uint32_t mipLevels, std::uint32_t arrayLayers, TextureDimension dimension);
 
     void Destroy() noexcept;
 
     VkDevice device_ = VK_NULL_HANDLE;
-    VulkanGpuAllocator* allocator_ = nullptr;
+    GpuAllocator* allocator_ = nullptr;
     VkImage image_ = VK_NULL_HANDLE;
-    VulkanGpuAllocation allocation_;
+    GpuAllocation allocation_;
     VkImageView imageView_ = VK_NULL_HANDLE;
     VkFormat format_ = VK_FORMAT_UNDEFINED;
     std::uint32_t width_ = 0;

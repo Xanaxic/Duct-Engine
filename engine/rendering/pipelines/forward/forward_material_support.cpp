@@ -7,8 +7,7 @@
 
 namespace duct::render_pipeline_forward {
 
-auto ValidateForwardStandardPBRMaterial(const resource::MaterialResource& material)
-    -> Result<void> {
+auto ValidateStandardPBRMaterial(const resource::MaterialResource& material) -> Result<void> {
     DUCT_TRY(resource::ValidateMaterial(material));
     if (material.GetMaterialModel() != resource::MaterialModelId::StandardPBR) {
         return Result<void>::Err(ErrorCode::InvalidData,

@@ -25,7 +25,7 @@ namespace duct::rhi::d3d12 {
 struct D3D12GraphicsPipelineDesc {
     const D3D12ShaderModule* vertexShader = nullptr;
     const D3D12ShaderModule* fragmentShader = nullptr;
-    const D3D12RootSignature* rootSignature = nullptr;
+    const RootSignature* rootSignature = nullptr;
     Format colorAttachmentFormat = Format::Undefined;
     PrimitiveTopology topology = PrimitiveTopology::TriangleList;
     std::span<const VertexBufferLayoutDesc> vertexBuffers{};

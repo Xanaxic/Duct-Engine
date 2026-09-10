@@ -35,19 +35,19 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 18> kExpecte
 }};
 
 TEST(EditorStartupGates, OwnerAccessorsReferenceTheirOrderedSegments) {
-    const auto applicationGates = duct::app::ApplicationCreateStartupGates();
+    const auto applicationGates = duct::app::CreateStartupGates();
     ASSERT_EQ(applicationGates.size(), 11U);
-    EXPECT_EQ(&duct::app::ApplicationLoadProjectSnapshotGate(), &applicationGates[0]);
-    EXPECT_EQ(&duct::app::ApplicationLoadEngineConfigGate(), &applicationGates[1]);
-    EXPECT_EQ(&duct::app::ApplicationResolveEngineResourcesGate(), &applicationGates[2]);
-    EXPECT_EQ(&duct::app::ApplicationInitializeProfilerGate(), &applicationGates[3]);
-    EXPECT_EQ(&duct::app::ApplicationInitializePlatformGate(), &applicationGates[4]);
-    EXPECT_EQ(&duct::app::ApplicationCreateWorkspaceWindowGate(), &applicationGates[5]);
-    EXPECT_EQ(&duct::app::ApplicationCreateRhiDeviceGate(), &applicationGates[6]);
-    EXPECT_EQ(&duct::app::ApplicationMountEngineResourcesGate(), &applicationGates[7]);
-    EXPECT_EQ(&duct::app::ApplicationMountProjectContentGate(), &applicationGates[8]);
-    EXPECT_EQ(&duct::app::ApplicationInitializeRuntimeServicesGate(), &applicationGates[9]);
-    EXPECT_EQ(&duct::app::ApplicationCreateGpuRuntimeGate(), &applicationGates[10]);
+    EXPECT_EQ(&duct::app::LoadProjectSnapshotGate(), &applicationGates[0]);
+    EXPECT_EQ(&duct::app::LoadEngineConfigGate(), &applicationGates[1]);
+    EXPECT_EQ(&duct::app::ResolveEngineResourcesGate(), &applicationGates[2]);
+    EXPECT_EQ(&duct::app::InitializeProfilerGate(), &applicationGates[3]);
+    EXPECT_EQ(&duct::app::InitializePlatformGate(), &applicationGates[4]);
+    EXPECT_EQ(&duct::app::CreateWorkspaceWindowGate(), &applicationGates[5]);
+    EXPECT_EQ(&duct::app::CreateRhiDeviceGate(), &applicationGates[6]);
+    EXPECT_EQ(&duct::app::MountEngineResourcesGate(), &applicationGates[7]);
+    EXPECT_EQ(&duct::app::MountProjectContentGate(), &applicationGates[8]);
+    EXPECT_EQ(&duct::app::InitializeRuntimeServicesGate(), &applicationGates[9]);
+    EXPECT_EQ(&duct::app::CreateGpuRuntimeGate(), &applicationGates[10]);
 
     const auto editorGates = duct::editor::EditorRenderPathStartupGates();
     ASSERT_EQ(editorGates.size(), 5U);

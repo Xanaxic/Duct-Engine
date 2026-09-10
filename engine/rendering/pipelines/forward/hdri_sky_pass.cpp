@@ -23,13 +23,13 @@ auto HdriSkyPass::Create(rhi::Device& device, const shader::ShaderPackage& verte
         return Result<std::unique_ptr<HdriSkyPass>>::Err(std::move(error));
     };
 
-    auto vertexResult = LoadForwardShaderModule(device, vertexPackage, "skybox_vert");
+    auto vertexResult = LoadShaderModule(device, vertexPackage, "skybox_vert");
     if (vertexResult.IsErr()) {
         return failError(std::move(vertexResult).TakeError());
     }
     pass->vertexShader_ = vertexResult.Unwrap();
 
-    auto fragmentResult = LoadForwardShaderModule(device, fragmentPackage, "skybox_frag");
+    auto fragmentResult = LoadShaderModule(device, fragmentPackage, "skybox_frag");
     if (fragmentResult.IsErr()) {
         return failError(std::move(fragmentResult).TakeError());
     }

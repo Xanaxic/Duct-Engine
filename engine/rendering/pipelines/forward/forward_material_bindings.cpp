@@ -57,13 +57,13 @@ void RetireBindGroupOrFatal(gpu_runtime::GpuRuntime* gpuRuntime, rhi::BindGroupH
     }
 }
 
-auto ResolveForwardTexture(resource::AssetRegistry& assets, resource::ResourceRegistry& resources,
-                           render_residency::RenderResidencyManager& residency,
-                           ForwardPipelineFrameDiagnostics& diagnostics,
-                           const resource::ResourceRef<resource::TextureResource>& textureRef,
-                           const render_residency::TextureResidencyRecord& fallbackEntry,
-                           resource::MaterialTextureSlot slot, const char* role,
-                           render_residency::UploadTransaction* upload)
+auto ResolveTexture(resource::AssetRegistry& assets, resource::ResourceRegistry& resources,
+                    render_residency::RenderResidencyManager& residency,
+                    ForwardPipelineFrameDiagnostics& diagnostics,
+                    const resource::ResourceRef<resource::TextureResource>& textureRef,
+                    const render_residency::TextureResidencyRecord& fallbackEntry,
+                    resource::MaterialTextureSlot slot, const char* role,
+                    render_residency::UploadTransaction* upload)
     -> Result<const render_residency::TextureResidencyRecord*> {
     if (textureRef.IsNull()) {
         ++diagnostics.fallbackTextureUseCount;
@@ -105,31 +105,28 @@ auto ResolveForwardTexture(resource::AssetRegistry& assets, resource::ResourceRe
 
 } // namespace
 
-auto CreateForwardStandardPbrFallbackTextures(
-    render_residency::RenderResidencyManager& residency,
-    render_residency::UploadTransaction* upload)
-    -> Result<ForwardMaterialTextureFallbacks> {
+auto CreateStandardPBRFallbackTextures(render_residency::RenderResidencyManager& residency,
+                                       render_residency::UploadTransaction* upload)
+    -> Result<MaterialTextureFallbacks> {
     auto fallbackAlbedoResource = render_assets::material::MakeStandardPBRFallbackTexture(
         resource::MaterialTextureSlot::BaseColor);
     if (fallbackAlbedoResource.IsErr()) {
-        return Result<ForwardMaterialTextureFallbacks>::Err(
-            std::move(fallbackAlbedoResource).TakeError());
+        return Result<MaterialTextureFallbacks>::Err(std::move(fallbackAlbedoResource).TakeError());
     }
     auto fallbackNormalResource = render_assets::material::MakeStandardPBRFallbackTexture(
         resource::MaterialTextureSlot::Normal);
     if (fallbackNormalResource.IsErr()) {
-        return Result<ForwardMaterialTextureFallbacks>::Err(
-            std::move(fallbackNormalResource).TakeError());
+        return Result<MaterialTextureFallbacks>::Err(std::move(fallbackNormalResource).TakeError());
     }
     auto fallbackMrResource = render_assets::material::MakeStandardPBRFallbackTexture(
         resource::MaterialTextureSlot::MetallicRoughness);
     if (fallbackMrResource.IsErr()) {
-        return Result<ForwardMaterialTextureFallbacks>::Err(std::move(fallbackMrResource).TakeError());
+        return Result<MaterialTextureFallbacks>::Err(std::move(fallbackMrResource).TakeError());
     }
     auto fallbackEmissiveResource = render_assets::material::MakeStandardPBRFallbackTexture(
         resource::MaterialTextureSlot::Emissive);
     if (fallbackEmissiveResource.IsErr()) {
-        return Result<ForwardMaterialTextureFallbacks>::Err(
+        return Result<MaterialTextureFallbacks>::Err(
             std::move(fallbackEmissiveResource).TakeError());
     }
 
@@ -162,7 +159,7 @@ auto CreateForwardStandardPbrFallbackTextures(
                                     "Forward emissive fallback texture failed");
     }
 
-    return Result<ForwardMaterialTextureFallbacks>::Ok(ForwardMaterialTextureFallbacks{
+    return Result<MaterialTextureFallbacks>::Ok(MaterialTextureFallbacks{
         .albedo = fallbackAlbedoResult.Unwrap().get(),
         .normal = fallbackNormalResult.Unwrap().get(),
         .metallicRoughness = fallbackMrResult.Unwrap().get(),
@@ -170,13 +167,12 @@ auto CreateForwardStandardPbrFallbackTextures(
     });
 }
 
-auto ResolveForwardItemMaterial(resource::AssetRegistry& assets,
-                                resource::ResourceRegistry& resources,
-                                render_residency::RenderResidencyManager& residency,
-                                ForwardPipelineFrameDiagnostics& diagnostics,
-                                const scene_renderer::RenderItem& item,
-                                const ForwardMaterialTextureFallbacks& fallbacks,
-                                render_residency::UploadTransaction* upload)
+auto ResolveItemMaterial(resource::AssetRegistry& assets, resource::ResourceRegistry& resources,
+                         render_residency::RenderResidencyManager& residency,
+                         ForwardPipelineFrameDiagnostics& diagnostics,
+                         const scene_renderer::RenderItem& item,
+                         const MaterialTextureFallbacks& fallbacks,
+                         render_residency::UploadTransaction* upload)
     -> Result<const render_residency::MaterialResidencyRecord*> {
     if (item.resolvedMaterial.IsNull()) {
         return Result<const render_residency::MaterialResidencyRecord*>::Err(
@@ -190,29 +186,27 @@ auto ResolveForwardItemMaterial(resource::AssetRegistry& assets,
                                     "Forward material lookup failed for RenderItem");
     }
     const auto& material = materialResult.Unwrap().get();
-    auto materialValidation = ValidateForwardStandardPBRMaterial(material);
+    auto materialValidation = ValidateStandardPBRMaterial(material);
     if (materialValidation.IsErr()) {
         return duct::PropagateError(std::move(materialValidation).TakeError(),
                                     "Forward material validation failed");
     }
 
-    auto albedo =
-        ResolveForwardTexture(assets, resources, residency, diagnostics, material.GetBaseColorMap(),
-                              fallbacks.albedo.get(), resource::MaterialTextureSlot::BaseColor,
-                              "albedo", upload);
+    auto albedo = ResolveTexture(assets, resources, residency, diagnostics,
+                                 material.GetBaseColorMap(), fallbacks.albedo.get(),
+                                 resource::MaterialTextureSlot::BaseColor, "albedo", upload);
     if (albedo.IsErr()) {
         return Result<const render_residency::MaterialResidencyRecord*>::Err(
             std::move(albedo).TakeError());
     }
-    auto normal =
-        ResolveForwardTexture(assets, resources, residency, diagnostics, material.GetNormalMap(),
-                              fallbacks.normal.get(), resource::MaterialTextureSlot::Normal,
-                              "normal", upload);
+    auto normal = ResolveTexture(assets, resources, residency, diagnostics, material.GetNormalMap(),
+                                 fallbacks.normal.get(), resource::MaterialTextureSlot::Normal,
+                                 "normal", upload);
     if (normal.IsErr()) {
         return Result<const render_residency::MaterialResidencyRecord*>::Err(
             std::move(normal).TakeError());
     }
-    auto metallicRoughness = ResolveForwardTexture(
+    auto metallicRoughness = ResolveTexture(
         assets, resources, residency, diagnostics, material.GetMetallicRoughnessMap(),
         fallbacks.metallicRoughness.get(), resource::MaterialTextureSlot::MetallicRoughness,
         "metallic-roughness", upload);
@@ -220,10 +214,9 @@ auto ResolveForwardItemMaterial(resource::AssetRegistry& assets,
         return Result<const render_residency::MaterialResidencyRecord*>::Err(
             std::move(metallicRoughness).TakeError());
     }
-    auto emissive =
-        ResolveForwardTexture(assets, resources, residency, diagnostics, material.GetEmissiveMap(),
-                              fallbacks.emissive.get(), resource::MaterialTextureSlot::Emissive,
-                              "emissive", upload);
+    auto emissive = ResolveTexture(assets, resources, residency, diagnostics,
+                                   material.GetEmissiveMap(), fallbacks.emissive.get(),
+                                   resource::MaterialTextureSlot::Emissive, "emissive", upload);
     if (emissive.IsErr()) {
         return Result<const render_residency::MaterialResidencyRecord*>::Err(
             std::move(emissive).TakeError());
@@ -239,46 +232,46 @@ auto ResolveForwardItemMaterial(resource::AssetRegistry& assets,
     return Result<const render_residency::MaterialResidencyRecord*>::Ok(&uploadResult.Unwrap().get());
 }
 
-auto ForwardMaterialBindings::Create(rhi::Device& device, gpu_runtime::GpuRuntime& gpuRuntime,
-                                     const shader::PipelineLayoutDescriptor& sceneLayout)
-    -> Result<std::unique_ptr<ForwardMaterialBindings>> {
-    auto bindings = std::unique_ptr<ForwardMaterialBindings>(new ForwardMaterialBindings());
+auto MaterialBindings::Create(rhi::Device& device, gpu_runtime::GpuRuntime& gpuRuntime,
+                              const shader::PipelineLayoutDescriptor& sceneLayout)
+    -> Result<std::unique_ptr<MaterialBindings>> {
+    auto bindings = std::unique_ptr<MaterialBindings>(new MaterialBindings());
     bindings->device_ = &device;
     bindings->gpuRuntime_ = &gpuRuntime;
 
-    auto failError = [&device, &bindings](Error error) -> Result<std::unique_ptr<ForwardMaterialBindings>> {
+    auto failError = [&device,
+                      &bindings](Error error) -> Result<std::unique_ptr<MaterialBindings>> {
         device.WaitIdle();
         bindings.reset();
-        return Result<std::unique_ptr<ForwardMaterialBindings>>::Err(std::move(error));
+        return Result<std::unique_ptr<MaterialBindings>>::Err(std::move(error));
     };
 
     {
-        auto groupResult = FindForwardLayoutGroup(sceneLayout, "Frame");
+        auto groupResult = FindLayoutGroup(sceneLayout, "Frame");
         if (groupResult.IsErr()) {
             return failError(std::move(groupResult).TakeError());
         }
         auto layoutResult =
-            CreateForwardBindGroupLayout(device, *groupResult.Unwrap(), "scene_frame_layout");
+            CreateBindGroupLayout(device, *groupResult.Unwrap(), "scene_frame_layout");
         if (layoutResult.IsErr()) {
             return failError(std::move(layoutResult).TakeError());
         }
         bindings->frameBindGroupLayout_ = layoutResult.Unwrap();
     }
     {
-        auto groupResult = FindForwardLayoutGroup(sceneLayout, "Material");
+        auto groupResult = FindLayoutGroup(sceneLayout, "Material");
         if (groupResult.IsErr()) {
             return failError(std::move(groupResult).TakeError());
         }
         auto layoutResult =
-            CreateForwardBindGroupLayout(device, *groupResult.Unwrap(), "scene_material_layout");
+            CreateBindGroupLayout(device, *groupResult.Unwrap(), "scene_material_layout");
         if (layoutResult.IsErr()) {
             return failError(std::move(layoutResult).TakeError());
         }
         bindings->materialBindGroupLayout_ = layoutResult.Unwrap();
     }
 
-    const std::uint64_t frameUniformRange =
-        AlignForwardUniformBindingRange(device, sizeof(ForwardFrameUniforms));
+    const std::uint64_t frameUniformRange = AlignUniformBindingRange(device, sizeof(FrameUniforms));
 
     rhi::BufferDesc uboDesc;
     uboDesc.size = frameUniformRange;
@@ -320,14 +313,14 @@ auto ForwardMaterialBindings::Create(rhi::Device& device, gpu_runtime::GpuRuntim
         return failError(std::move(updateResult).TakeError());
     }
 
-    return Result<std::unique_ptr<ForwardMaterialBindings>>::Ok(std::move(bindings));
+    return Result<std::unique_ptr<MaterialBindings>>::Ok(std::move(bindings));
 }
 
-ForwardMaterialBindings::~ForwardMaterialBindings() {
+MaterialBindings::~MaterialBindings() {
     Destroy();
 }
 
-void ForwardMaterialBindings::Destroy() noexcept {
+void MaterialBindings::Destroy() noexcept {
     if (device_ == nullptr) {
         return;
     }
@@ -352,8 +345,7 @@ void ForwardMaterialBindings::Destroy() noexcept {
     gpuRuntime_ = nullptr;
 }
 
-auto ForwardMaterialBindings::UploadFrameUniforms(const ForwardFrameUniforms& uniforms)
-    -> Result<void> {
+auto MaterialBindings::UploadFrameUniforms(const FrameUniforms& uniforms) -> Result<void> {
     if (gpuRuntime_ == nullptr || !frameUbo_.IsValid()) {
         return Result<void>::Err(ErrorCode::NotInitialized,
                                  "Forward frame uniforms are not initialized",

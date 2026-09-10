@@ -16,7 +16,7 @@ namespace duct::render_pipeline_forward {
 #pragma warning(disable : 4324) // structure was padded due to alignment specifier
 #endif
 
-struct alignas(16) ForwardFrameUniforms {
+struct alignas(16) FrameUniforms {
     duct::math::float4x4 viewProjection = duct::math::float4x4::Identity();
     duct::math::float4x4 inverseViewProjection = duct::math::float4x4::Identity();
     duct::math::float4 cameraPosition{};
@@ -29,18 +29,17 @@ struct alignas(16) ForwardFrameUniforms {
 #pragma warning(pop)
 #endif
 
-static_assert(sizeof(ForwardFrameUniforms) == 192);
-static_assert(alignof(ForwardFrameUniforms) == 16);
-static_assert(offsetof(ForwardFrameUniforms, viewProjection) == 0);
-static_assert(offsetof(ForwardFrameUniforms, inverseViewProjection) == 64);
-static_assert(offsetof(ForwardFrameUniforms, cameraPosition) == 128);
-static_assert(offsetof(ForwardFrameUniforms, lightDirectionIntensity) == 144);
-static_assert(offsetof(ForwardFrameUniforms, lightColorAmbient) == 160);
-static_assert(offsetof(ForwardFrameUniforms, environmentFlags) == 176);
+static_assert(sizeof(FrameUniforms) == 192);
+static_assert(alignof(FrameUniforms) == 16);
+static_assert(offsetof(FrameUniforms, viewProjection) == 0);
+static_assert(offsetof(FrameUniforms, inverseViewProjection) == 64);
+static_assert(offsetof(FrameUniforms, cameraPosition) == 128);
+static_assert(offsetof(FrameUniforms, lightDirectionIntensity) == 144);
+static_assert(offsetof(FrameUniforms, lightColorAmbient) == 160);
+static_assert(offsetof(FrameUniforms, environmentFlags) == 176);
 
-[[nodiscard]] auto BuildForwardFrameUniforms(const scene_renderer::RenderViewData& view,
-                                             const scene_renderer::RenderLightingData& lighting,
-                                             bool hasEnvironmentLighting = false)
-    -> Result<ForwardFrameUniforms>;
+[[nodiscard]] auto BuildFrameUniforms(const scene_renderer::RenderViewData& view,
+                                      const scene_renderer::RenderLightingData& lighting,
+                                      bool hasEnvironmentLighting = false) -> Result<FrameUniforms>;
 
 } // namespace duct::render_pipeline_forward

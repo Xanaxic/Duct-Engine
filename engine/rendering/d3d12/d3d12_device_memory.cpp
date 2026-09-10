@@ -35,7 +35,7 @@ void D3D12Device::Impl::ReleaseBufferResources(D3D12BufferRecord& record) noexce
                 DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, release.GetError());
                 DUCT_ASSERT(false, "D3D12 placed resource backing live count invariant violated");
             } else {
-                FinalizeRequestedBackingBlockRelease(backingHandle, backingRecord);
+                FinalizeBackingBlockRelease(backingHandle, backingRecord);
             }
         } else {
             DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, backing.GetError());
@@ -65,7 +65,7 @@ void D3D12Device::Impl::ReleaseTextureResources(D3D12TextureRecord& record) noex
                 DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, release.GetError());
                 DUCT_ASSERT(false, "D3D12 placed resource backing live count invariant violated");
             } else {
-                FinalizeRequestedBackingBlockRelease(backingHandle, backingRecord);
+                FinalizeBackingBlockRelease(backingHandle, backingRecord);
             }
         } else {
             DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, backing.GetError());
@@ -75,7 +75,7 @@ void D3D12Device::Impl::ReleaseTextureResources(D3D12TextureRecord& record) noex
     }
 }
 
-void D3D12Device::Impl::FinalizeRequestedBackingBlockRelease(
+void D3D12Device::Impl::FinalizeBackingBlockRelease(
     BackingBlockHandle handle, D3D12BackingBlockRecord& record) noexcept {
     if (!record.releaseRequested || record.livePlacedResourceCount != 0) {
         return;
@@ -84,7 +84,7 @@ void D3D12Device::Impl::FinalizeRequestedBackingBlockRelease(
     registries_.backingBlocks.Destroy(handle);
 }
 
-void D3D12Device::Impl::ReleaseCompletedResourceRetirements() noexcept {
+void D3D12Device::Impl::ReleaseRetiredResources() noexcept {
     const GpuProgressValue completed = RefreshCompletedGpuProgress();
     if (!completed.IsValid()) {
         return;
@@ -108,8 +108,8 @@ void D3D12Device::Impl::ReleaseCompletedResourceRetirements() noexcept {
                 !(record.retireProgress > completed)) {
                 record.bindGroupLayouts.clear();
                 record.pushConstantRanges.clear();
-                record.rootSignature = D3D12RootSignature{};
-                record.rootSignaturePlan = D3D12RootSignaturePlan{};
+                record.rootSignature = RootSignature{};
+                record.rootSignaturePlan = RootSignaturePlan{};
             }
         });
     registries_.graphicsPipelines.ForEachRecord(
@@ -191,11 +191,11 @@ auto D3D12Device::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> {
     }
     DUCT_TRY(Validate(desc));
 
-    auto createInfo = MakeD3D12BufferAllocationCreateInfo(desc);
+    auto createInfo = MakeBufferAllocationCreateInfo(desc);
     if (createInfo.IsErr()) {
         return Result<BufferHandle>::Err(std::move(createInfo).TakeError());
     }
-    auto resourceDesc = MakeD3D12BufferResourceDesc(desc);
+    auto resourceDesc = MakeBufferResourceDesc(desc);
     if (resourceDesc.IsErr()) {
         return Result<BufferHandle>::Err(std::move(resourceDesc).TakeError());
     }
@@ -206,7 +206,7 @@ auto D3D12Device::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> {
     if (resource.IsErr()) {
         return Result<BufferHandle>::Err(std::move(resource).TakeError());
     }
-    D3D12GpuResourceAllocation allocation = std::move(resource).Unwrap();
+    GpuResourceAllocation allocation = std::move(resource).Unwrap();
 
     const BufferHandle handle = impl_->registries_.buffers.Allocate(desc.debugName);
     auto recordResult = impl_->registries_.buffers.Lookup(handle, "CreateBuffer");
@@ -246,7 +246,7 @@ void D3D12Device::DestroyBuffer(BufferHandle handle) noexcept {
         if (retire.IsErr()) {
             DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, retire.GetError());
         }
-        impl_->ReleaseCompletedRetirements();
+        impl_->ReleaseRetired();
         return;
     }
     impl_->ReleaseBufferResources(record);
@@ -275,7 +275,7 @@ auto D3D12Device::GetPlacedBufferRequirements(const BufferDesc& desc, GpuMemoryD
             duct::ErrorSubsystem::Rendering);
     }
 
-    auto resourceDesc = MakeD3D12BufferResourceDesc(desc);
+    auto resourceDesc = MakeBufferResourceDesc(desc);
     if (resourceDesc.IsErr()) {
         return Result<PlacedResourceRequirements>::Err(std::move(resourceDesc).TakeError());
     }
@@ -283,16 +283,15 @@ auto D3D12Device::GetPlacedBufferRequirements(const BufferDesc& desc, GpuMemoryD
     const D3D12_RESOURCE_ALLOCATION_INFO allocationInfo =
         impl_->device_->GetResourceAllocationInfo(0, 1, &nativeDesc);
     auto allocationValidation =
-        ValidateD3D12ResourceAllocationInfo(allocationInfo, "GetPlacedBufferRequirements");
+        ValidateResourceAllocationInfo(allocationInfo, "GetPlacedBufferRequirements");
     if (allocationValidation.IsErr()) {
         return Result<PlacedResourceRequirements>::Err(
             std::move(allocationValidation).TakeError());
     }
-    return D3D12PlacedResourceCompatibilityMask(PlacedResourceKind::Buffer, domain, nativeDesc)
+    return PlacedResourceCompatibilityMask(PlacedResourceKind::Buffer, domain, nativeDesc)
         .AndThen([&](auto mask) {
-            return MakeD3D12PlacedRequirements(allocationInfo, PlacedResourceKind::Buffer, domain,
-                                               mask,
-                                               impl_->featureProfile_.limits.backingBlockAlignment);
+            return MakePlacedRequirements(allocationInfo, PlacedResourceKind::Buffer, domain, mask,
+                                          impl_->featureProfile_.limits.backingBlockAlignment);
         });
 }
 
@@ -311,7 +310,7 @@ auto D3D12Device::GetPlacedTextureRequirements(const TextureDesc& desc,
             duct::ErrorSubsystem::Rendering);
     }
 
-    auto resourceDesc = MakeD3D12TextureResourceDesc(desc);
+    auto resourceDesc = MakeTextureResourceDesc(desc);
     if (resourceDesc.IsErr()) {
         return Result<PlacedResourceRequirements>::Err(std::move(resourceDesc).TakeError());
     }
@@ -319,16 +318,15 @@ auto D3D12Device::GetPlacedTextureRequirements(const TextureDesc& desc,
     const D3D12_RESOURCE_ALLOCATION_INFO allocationInfo =
         impl_->device_->GetResourceAllocationInfo(0, 1, &nativeDesc);
     auto allocationValidation =
-        ValidateD3D12ResourceAllocationInfo(allocationInfo, "GetPlacedTextureRequirements");
+        ValidateResourceAllocationInfo(allocationInfo, "GetPlacedTextureRequirements");
     if (allocationValidation.IsErr()) {
         return Result<PlacedResourceRequirements>::Err(
             std::move(allocationValidation).TakeError());
     }
-    return D3D12PlacedResourceCompatibilityMask(PlacedResourceKind::Texture, domain, nativeDesc)
+    return PlacedResourceCompatibilityMask(PlacedResourceKind::Texture, domain, nativeDesc)
         .AndThen([&](auto mask) {
-            return MakeD3D12PlacedRequirements(allocationInfo, PlacedResourceKind::Texture, domain,
-                                               mask,
-                                               impl_->featureProfile_.limits.backingBlockAlignment);
+            return MakePlacedRequirements(allocationInfo, PlacedResourceKind::Texture, domain, mask,
+                                          impl_->featureProfile_.limits.backingBlockAlignment);
         });
 }
 
@@ -366,7 +364,7 @@ auto D3D12Device::MergePlacedRequirements(
     const GpuMemoryBudgetClass budgetClass = first.budgetClass;
 
     // D3D12 mask is a synthetic single-bit domain/family key
-    // (1u << (domain * kD3D12PlacedResourceFamilyCount + family)). All members must report the
+    // (1u << (domain * kPlacedResourceFamilyCount + family)). All members must report the
     // exact same key — a pairwise `& != 0` check is meaningless for single-bit keys and must not
     // be used. Mismatched keys means different domain or family (Tier-1 forbids cross-family
     // heap sharing), so the group is rejected and the planner must split it.
@@ -443,7 +441,7 @@ auto D3D12Device::AllocateBackingBlock(const BackingBlockDesc& desc)
     if (allocation.IsErr()) {
         return Result<BackingBlockHandle>::Err(std::move(allocation).TakeError());
     }
-    D3D12GpuAllocation backingAllocation = std::move(allocation).Unwrap();
+    GpuAllocation backingAllocation = std::move(allocation).Unwrap();
 
     const BackingBlockHandle handle = impl_->registries_.backingBlocks.Allocate(desc.debugName);
     auto recordResult = impl_->registries_.backingBlocks.Lookup(handle, "AllocateBackingBlock");
@@ -474,7 +472,7 @@ void D3D12Device::ReleaseBackingBlock(BackingBlockHandle handle) noexcept {
         return;
     }
     record.releaseRequested = true;
-    impl_->FinalizeRequestedBackingBlockRelease(handle, record);
+    impl_->FinalizeBackingBlockRelease(handle, record);
 }
 
 auto D3D12Device::CreatePlacedBuffer(const PlacedBufferDesc& desc) -> Result<BufferHandle> {
@@ -511,7 +509,7 @@ auto D3D12Device::CreatePlacedBuffer(const PlacedBufferDesc& desc) -> Result<Buf
     if (requirementValidation.IsErr()) {
         return Result<BufferHandle>::Err(std::move(requirementValidation).TakeError());
     }
-    auto resourceDesc = MakeD3D12BufferResourceDesc(desc.buffer);
+    auto resourceDesc = MakeBufferResourceDesc(desc.buffer);
     if (resourceDesc.IsErr()) {
         return Result<BufferHandle>::Err(std::move(resourceDesc).TakeError());
     }
@@ -579,11 +577,11 @@ auto D3D12Device::CreatePlacedTexture(const PlacedTextureDesc& desc) -> Result<T
     if (requirementValidation.IsErr()) {
         return Result<TextureHandle>::Err(std::move(requirementValidation).TakeError());
     }
-    auto resourceDesc = MakeD3D12TextureResourceDesc(desc.texture);
+    auto resourceDesc = MakeTextureResourceDesc(desc.texture);
     if (resourceDesc.IsErr()) {
         return Result<TextureHandle>::Err(std::move(resourceDesc).TakeError());
     }
-    auto optimizedClearValue = MakeD3D12OptimizedClearValue(desc.texture);
+    auto optimizedClearValue = MakeOptimizedClearValue(desc.texture);
     if (optimizedClearValue.IsErr()) {
         return Result<TextureHandle>::Err(std::move(optimizedClearValue).TakeError());
     }
@@ -1193,7 +1191,7 @@ auto D3D12Device::ReadBuffer(BufferHandle handle, std::uint64_t offset, std::spa
         return waitResult;
     }
     if (impl_->frameExecutor_.GetLastSubmittedGpuProgress().IsValid()) {
-        impl_->ReleaseCompletedRetirements();
+        impl_->ReleaseRetired();
     }
 
     const D3D12_RANGE readRange{
@@ -1331,15 +1329,15 @@ auto D3D12Device::CreateTexture(const TextureDesc& desc) -> Result<TextureHandle
                                           duct::ErrorSubsystem::Rendering);
     }
     DUCT_TRY(Validate(desc));
-    auto createInfo = MakeD3D12TextureAllocationCreateInfo(desc);
+    auto createInfo = MakeTextureAllocationCreateInfo(desc);
     if (createInfo.IsErr()) {
         return Result<TextureHandle>::Err(std::move(createInfo).TakeError());
     }
-    auto resourceDesc = MakeD3D12TextureResourceDesc(desc);
+    auto resourceDesc = MakeTextureResourceDesc(desc);
     if (resourceDesc.IsErr()) {
         return Result<TextureHandle>::Err(std::move(resourceDesc).TakeError());
     }
-    auto optimizedClearValue = MakeD3D12OptimizedClearValue(desc);
+    auto optimizedClearValue = MakeOptimizedClearValue(desc);
     if (optimizedClearValue.IsErr()) {
         return Result<TextureHandle>::Err(std::move(optimizedClearValue).TakeError());
     }
@@ -1352,7 +1350,7 @@ auto D3D12Device::CreateTexture(const TextureDesc& desc) -> Result<TextureHandle
     if (resource.IsErr()) {
         return Result<TextureHandle>::Err(std::move(resource).TakeError());
     }
-    D3D12GpuResourceAllocation allocation = std::move(resource).Unwrap();
+    GpuResourceAllocation allocation = std::move(resource).Unwrap();
 
     const TextureHandle handle = impl_->registries_.textures.Allocate(desc.debugName);
     auto recordResult = impl_->registries_.textures.Lookup(handle, "CreateTexture");
@@ -1399,7 +1397,7 @@ void D3D12Device::DestroyTexture(TextureHandle handle) noexcept {
         if (retire.IsErr()) {
             DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, retire.GetError());
         }
-        impl_->ReleaseCompletedRetirements();
+        impl_->ReleaseRetired();
         return;
     }
     impl_->ReleaseTextureResources(record);

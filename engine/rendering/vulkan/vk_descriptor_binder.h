@@ -24,7 +24,7 @@ class VulkanTexture;
 namespace detail {
 
 [[nodiscard]] inline auto
-ValidateBindGroupLayoutSlotCompatibility(std::span<const BindGroupLayoutHandle> pipelineLayoutSlots,
+ValidateBindGroupLayoutSlot(std::span<const BindGroupLayoutHandle> pipelineLayoutSlots,
                                          std::uint32_t groupIndex,
                                          BindGroupLayoutHandle bindGroupLayout) -> Result<void> {
     if (!bindGroupLayout.IsValid()) {
@@ -122,7 +122,7 @@ class VulkanDescriptorBinder {
     std::vector<std::uint32_t> freeDescriptorLayoutIndices_;
     std::vector<DescriptorSetEntry> descriptorSets_;
     std::vector<std::uint32_t> freeDescriptorSetIndices_;
-    VulkanDescriptorPoolManager descriptorPoolManager_;
+    DescriptorPoolManager descriptorPoolManager_;
 };
 
 } // namespace duct::rhi::vulkan

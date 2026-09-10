@@ -83,23 +83,23 @@ auto InitializeWorkspaceModelGate() -> const app::StartupGateSpec& {
 auto StartupTextCatalog() -> std::span<const StartupTextCatalogEntry> {
     static const std::array<StartupTextCatalogEntry, 18> catalog{{
         {std::cref(BootstrapValidationGate()), "Validating project request"},
-        {std::cref(app::ApplicationLoadProjectSnapshotGate()), "Loading project manifest"},
-        {std::cref(app::ApplicationLoadEngineConfigGate()), "Loading engine configuration"},
-        {std::cref(app::ApplicationResolveEngineResourcesGate()), "Resolving engine resources"},
-        {std::cref(app::ApplicationInitializeProfilerGate()), "Initializing diagnostics"},
-        {std::cref(app::ApplicationInitializePlatformGate()), "Initializing platform services"},
-        {std::cref(app::ApplicationCreateWorkspaceWindowGate()), "Creating workspace window"},
-        {std::cref(app::ApplicationCreateRhiDeviceGate()), "Initializing render device"},
-        {std::cref(app::ApplicationMountEngineResourcesGate()), "Mounting engine resources"},
-        {std::cref(app::ApplicationMountProjectContentGate()), "Mounting project content"},
-        {std::cref(app::ApplicationInitializeRuntimeServicesGate()), "Starting runtime services"},
-        {std::cref(app::ApplicationCreateGpuRuntimeGate()), "Creating GPU runtime"},
+        {std::cref(app::LoadProjectSnapshotGate()), "Loading project manifest"},
+        {std::cref(app::LoadEngineConfigGate()), "Loading engine configuration"},
+        {std::cref(app::ResolveEngineResourcesGate()), "Resolving engine resources"},
+        {std::cref(app::InitializeProfilerGate()), "Initializing diagnostics"},
+        {std::cref(app::InitializePlatformGate()), "Initializing platform services"},
+        {std::cref(app::CreateWorkspaceWindowGate()), "Creating workspace window"},
+        {std::cref(app::CreateRhiDeviceGate()), "Initializing render device"},
+        {std::cref(app::MountEngineResourcesGate()), "Mounting engine resources"},
+        {std::cref(app::MountProjectContentGate()), "Mounting project content"},
+        {std::cref(app::InitializeRuntimeServicesGate()), "Starting runtime services"},
+        {std::cref(app::CreateGpuRuntimeGate()), "Creating GPU runtime"},
         {std::cref(LoadShaderPackagesGate()), "Loading shader packages"},
         {std::cref(CreateRenderRuntimeGate()), "Creating render pipelines"},
         {std::cref(InitializeDocumentServicesGate()), "Initializing document services"},
         {std::cref(OpenStartupSceneGate()), "Opening startup scene"},
         {std::cref(InitializeWorkspaceModelGate()), "Initializing editor workspace"},
-        {std::cref(app::ApplicationStartupHandoffGate()), "Preparing workspace"},
+        {std::cref(app::StartupHandoffGate()), "Preparing workspace"},
     }};
     return catalog;
 }
@@ -161,7 +161,7 @@ auto ValidateStartupTextCatalog(std::span<const app::StartupGateSpec> plan) -> R
 }
 
 auto BuildProductStartupPlan() -> Result<std::vector<app::StartupGateSpec>> {
-    const auto applicationGates = app::ApplicationCreateStartupGates();
+    const auto applicationGates = app::CreateStartupGates();
     const auto editorGates = EditorRenderPathStartupGates();
 
     std::vector<app::StartupGateSpec> plan;
@@ -169,7 +169,7 @@ auto BuildProductStartupPlan() -> Result<std::vector<app::StartupGateSpec>> {
     plan.push_back(BootstrapValidationGate());
     plan.insert(plan.end(), applicationGates.begin(), applicationGates.end());
     plan.insert(plan.end(), editorGates.begin(), editorGates.end());
-    plan.push_back(app::ApplicationStartupHandoffGate());
+    plan.push_back(app::StartupHandoffGate());
 
     DUCT_TRY(ValidateStartupTextCatalog(plan));
     return Result<std::vector<app::StartupGateSpec>>::Ok(std::move(plan));

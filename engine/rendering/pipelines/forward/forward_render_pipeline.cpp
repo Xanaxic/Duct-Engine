@@ -270,8 +270,8 @@ auto ForwardPipelineInstance::Create(ForwardPipelineCreateDesc desc)
     }
 
     shader::ShaderReflection sceneReflection;
-    MergeForwardShaderReflection(sceneReflection, sceneVertPackage.Unwrap().reflection);
-    MergeForwardShaderReflection(sceneReflection, sceneFragPackage.Unwrap().reflection);
+    MergeShaderReflection(sceneReflection, sceneVertPackage.Unwrap().reflection);
+    MergeShaderReflection(sceneReflection, sceneFragPackage.Unwrap().reflection);
     const shader::PipelineLayoutDescriptor sceneLayout =
         shader::BuildPipelineLayoutDescriptor(sceneReflection);
     const shader::PipelineCacheCompatibilityReport sceneLayoutReport =
@@ -282,7 +282,7 @@ auto ForwardPipelineInstance::Create(ForwardPipelineCreateDesc desc)
     }
 
     auto materialBindings =
-        ForwardMaterialBindings::Create(rhiDevice, *desc.device.gpuRuntime, sceneLayout);
+        MaterialBindings::Create(rhiDevice, *desc.device.gpuRuntime, sceneLayout);
     if (materialBindings.IsErr()) {
         return failError(std::move(materialBindings).TakeError());
     }
@@ -522,8 +522,8 @@ auto ForwardPipelineInstance::PrepareGpuFrame(render::FrameSerial serial)
     frameDiagnostics_.materialResidentBytes =
         static_cast<std::size_t>(residencyMetrics.residentMaterialBytes);
 
-    auto frameUniformsResult = BuildForwardFrameUniforms(
-        currentViewData_, frame.scene.lighting, environment_->Prepared().useImageBasedLighting);
+    auto frameUniformsResult = BuildFrameUniforms(currentViewData_, frame.scene.lighting,
+                                                  environment_->Prepared().useImageBasedLighting);
     if (frameUniformsResult.IsErr()) {
         return Result<void>::Err(std::move(frameUniformsResult).TakeError());
     }
@@ -1292,7 +1292,7 @@ auto ForwardPipelineInstance::PhysicalizeFrameGraph(frame_graph::FrameGraph& gra
             duct::ErrorSubsystem::Rendering);
     }
     if (const auto color = frameTargets_.PublishedSceneColor(); color.has_value()) {
-        auto origin = render::ValidateGraphTextureMatchesBinding(graph.GetBuilder(), color->texture,
+        auto origin = render::ValidateGraphTextureBinding(graph.GetBuilder(), color->texture,
                                                                  "SceneColor");
         if (origin.IsErr()) {
             return duct::PropagateError(

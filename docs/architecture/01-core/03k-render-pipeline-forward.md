@@ -40,7 +40,7 @@ submission is owned by `ForwardGeometryPass`; it is not a public pipeline contra
 
 RF-06 material capability boundary: the current Forward pipeline explicitly supports only the
 current `StandardPBR` material schema. `render_assets/material` owns the StandardPBR color-space
-and explicit optional texture fallback resources. Forward owns `ValidateForwardStandardPBRMaterial`
+and explicit optional texture fallback resources. Forward owns `ValidateStandardPBRMaterial`
 (`forward_material_support.cpp`): supported model, Opaque/Mask/Blend, and single-sided. Support
 policy runs against this frame's actual materials before GPU cache lookup on both resolved and
 explicit fallback texture paths. A residency cache hit is not proof that Forward supports the
@@ -79,7 +79,7 @@ non-null missing/corrupt texture references are hard extract errors.
 | `forward_pipeline_frame_state.h/.cpp` | Explicit Forward frame state machine: Ready -> FrameBegun -> Extracted -> GraphBuilt -> Ready/ShutDown. Sub-owners keep only their own resource state. |
 | `forward_material_support.h/.cpp` | Forward StandardPBR support policy: schema plus supported model, alpha mode, and single-sided. Called before GPU cache lookup on the prepare path. |
 | `forward_material_bindings.h/.cpp` | Unique owner of shared frame and material bind-group layouts, the 192-byte frame UBO, and StandardPBR texture/material resolve used by geometry prepare. Geometry and sky borrow layouts/values only. |
-| `forward_frame_uniforms.h/.cpp` | `ForwardFrameUniforms` GPU ABI (192 bytes, same offsets as the scene shader UBO) and `BuildForwardFrameUniforms`. |
+| `forward_frame_uniforms.h/.cpp` | `FrameUniforms` GPU ABI (192 bytes, same offsets as the scene shader UBO) and `BuildFrameUniforms`. |
 | `forward_geometry_pass.h/.cpp` | Indexed geometry: draw lists, DrawIndexed recording, opaque/alpha-test/transparent PSOs and pipeline layout, and prepared geometry records consumed by the object mask. Does not own camera, world, output, or tonemap. |
 | `indexed_object_mask_pass.h/.cpp` | Geometry-owned ObjectMask: draws selected Opaque StaticMesh into this-graph D32 selection depth and UNORM class. Empty request or no supported objects declare no GPU work. Overlay composite consumes the typed bindings. |
 | `forward_environment.h/.cpp` | Environment bind-group layout, IBL vs sky visibility as separate prepared facts, BRDF LUT load, and inert no-environment descriptors. |

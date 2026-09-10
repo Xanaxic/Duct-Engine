@@ -100,7 +100,7 @@ struct D3D12Device::Impl {
 
         [[nodiscard]] auto RequireRecording(const char* operation) const -> Result<void>;
         [[nodiscard]] auto RequireRendering(const char* operation) const -> Result<void>;
-        [[nodiscard]] auto ValidateBoundPipelineForActiveRendering(const char* operation) const
+        [[nodiscard]] auto ValidateBoundGraphicsPipeline(const char* operation) const
             -> Result<void>;
         void TrackBindGroupUse(BindGroupHandle bindGroup);
         void TrackBufferUse(BufferHandle buffer);
@@ -163,11 +163,11 @@ struct D3D12Device::Impl {
     [[nodiscard]] auto RefreshCompletedGpuProgress() noexcept -> GpuProgressValue;
     void ReleaseBufferResources(D3D12BufferRecord& record) noexcept;
     void ReleaseTextureResources(D3D12TextureRecord& record) noexcept;
-    void FinalizeRequestedBackingBlockRelease(BackingBlockHandle handle,
+    void FinalizeBackingBlockRelease(BackingBlockHandle handle,
                                               D3D12BackingBlockRecord& record) noexcept;
-    void ReleaseCompletedResourceRetirements() noexcept;
-    void ReleaseCompletedDescriptorRetirements() noexcept;
-    void ReleaseCompletedRetirements() noexcept;
+    void ReleaseRetiredResources() noexcept;
+    void ReleaseRetiredDescriptors() noexcept;
+    void ReleaseRetired() noexcept;
     [[nodiscard]] auto ReleaseDescriptor(D3D12DescriptorAllocation allocation,
                                          GpuProgressValue lastUseProgress, const char* operation)
         -> Result<void>;
@@ -184,7 +184,7 @@ struct D3D12Device::Impl {
     D3D12FrameExecutor frameExecutor_;
     std::unique_ptr<D3D12CommandList> currentCommandList_;
 
-    D3D12GpuAllocator gpuAllocator_{};
+    GpuAllocator gpuAllocator_{};
     D3D12ResourceRegistries registries_{};
     D3D12DescriptorStorage descriptorStorage_{};
     std::optional<D3D12ValidationDiagnosticsSession> validationDiagnostics_{};

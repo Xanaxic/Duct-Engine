@@ -106,7 +106,7 @@ RequireDepthBinding(const std::optional<DepthGraphBinding>& binding,
                     std::uint32_t expectedSampleCount, std::string_view semanticName)
     -> Result<DepthGraphBinding>;
 
-[[nodiscard]] auto ValidateGraphTextureMatchesBinding(const frame_graph::Builder& builder,
+[[nodiscard]] auto ValidateGraphTextureBinding(const frame_graph::Builder& builder,
                                                       const GraphTextureBinding& binding,
                                                       std::string_view semanticName)
     -> Result<void>;

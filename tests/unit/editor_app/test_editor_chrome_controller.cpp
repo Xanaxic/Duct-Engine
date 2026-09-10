@@ -94,7 +94,7 @@ TEST(ProjectManagerChrome, KeepsNativeMaximizeHitTestWithClientDrawnPresentation
         .rect = duct::platform::WindowChromeRect{.x = 0, .y = 6, .width = 10, .height = 58},
     });
 
-    duct::editor::detail::ConfigureProjectManagerMaximizeButtonPresentation(provider);
+    duct::editor::detail::ConfigureProjectManagerMaximizeButton(provider);
 
     ASSERT_EQ(provider.regions.size(), 2U);
     EXPECT_EQ(provider.maximizeButtonPaintPolicy,
