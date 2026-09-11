@@ -625,10 +625,7 @@ auto ProductUiHost::RebuildAfterDrain(app::EngineContext& engine) -> Result<void
                                  "EditorProductUiHost rebuild requires RHI device and window",
                                  duct::ErrorSubsystem::Editor);
     }
-    auto destroyed = DestroyGenerationAfterDrain();
-    if (destroyed.IsErr()) {
-        return destroyed;
-    }
+    DestroyGenerationAfterDrain();
     auto initialized = InitializeGeneration(engine);
     if (initialized.IsErr()) {
         RollbackPartialGeneration();
@@ -655,10 +652,7 @@ auto ProductUiHost::ShutdownAfterDrain(app::EngineContext& engine) -> Result<voi
             duct::ErrorSubsystem::Editor);
     }
     if (generationLive_) {
-        auto destroyed = DestroyGenerationAfterDrain();
-        if (destroyed.IsErr()) {
-            return destroyed;
-        }
+        DestroyGenerationAfterDrain();
     }
     displayScale_ = 0.0F;
     requestedDisplayScale_.reset();
@@ -765,9 +759,9 @@ auto ProductUiHost::InitializeGeneration(app::EngineContext& engine) -> Result<v
     return Result<void>::Ok();
 }
 
-auto ProductUiHost::DestroyGenerationAfterDrain() -> Result<void> {
+void ProductUiHost::DestroyGenerationAfterDrain() {
     if (!generationLive_) {
-        return Result<void>::Ok();
+        return;
     }
     resizeController_.Shutdown();
     if (backend_) {
@@ -778,7 +772,6 @@ auto ProductUiHost::DestroyGenerationAfterDrain() -> Result<void> {
     finalizedFrame_.reset();
     scaleEnvironment_ = {};
     generationLive_ = false;
-    return Result<void>::Ok();
 }
 
 void ProductUiHost::RollbackPartialGeneration() noexcept {

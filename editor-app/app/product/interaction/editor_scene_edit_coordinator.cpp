@@ -179,11 +179,10 @@ auto SceneEditCoordinator::CancelActive(InteractionCancelReason reason)
     return interaction_->Cancel(reason);
 }
 
-auto SceneEditCoordinator::BeginFrame() -> Result<void> {
+void SceneEditCoordinator::BeginFrame() {
     interaction_->ResetHeartbeat();
     ownerFactsObserved_ = false;
     lastOwnerFacts_ = {};
-    return Result<void>::Ok();
 }
 
 auto SceneEditCoordinator::EndFrame() -> Result<void> {

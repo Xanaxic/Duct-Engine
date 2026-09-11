@@ -1956,13 +1956,12 @@ auto Session::MoveResize(const MoveResizeIntent& intent) -> Result<void> {
     return ApplyResizeCandidate(std::move(candidate));
 }
 
-auto Session::ReleaseResize(const ReleaseResizeIntent& intent) -> Result<void> {
+void Session::ReleaseResize(const ReleaseResizeIntent& intent) {
     if (!std::holds_alternative<ResizeGesture>(gesture_) || intent.acceptedRevision != revision_) {
         CancelWorkspaceGesture();
-        return Result<void>::Ok();
+        return;
     }
     CancelWorkspaceGesture();
-    return Result<void>::Ok();
 }
 
 auto Session::ResolveDockGestureHit(const Layout& layout, const Geometry& geometry,

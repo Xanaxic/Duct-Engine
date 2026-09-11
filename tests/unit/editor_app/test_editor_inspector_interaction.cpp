@@ -414,7 +414,7 @@ TEST_F(InspectorInteractionFixture, DiscreteEnumWritesOneUndoableCommand) {
 }
 
 TEST_F(InspectorInteractionFixture, ContinuousFloat3UpdatesMergeIntoOneUndo) {
-    ASSERT_TRUE(coordinator_.BeginFrame().IsOk());
+    coordinator_.BeginFrame();
     const std::array begin{inspector::Intent{inspector::EditPropertyIntent{
         .key = positionKey_, .phase = inspector::PropertyEditPhase::Begin}}};
     ASSERT_TRUE(Dispatch(begin, Owner(positionKey_)).IsOk());
@@ -448,7 +448,7 @@ TEST_F(InspectorInteractionFixture, ContinuousFloat3UpdatesMergeIntoOneUndo) {
 }
 
 TEST_F(InspectorInteractionFixture, UnchangedContinuousCommitDoesNotEnterHistory) {
-    ASSERT_TRUE(coordinator_.BeginFrame().IsOk());
+    coordinator_.BeginFrame();
     const std::array begin{inspector::Intent{inspector::EditPropertyIntent{
         .key = positionKey_, .phase = inspector::PropertyEditPhase::Begin}}};
     ASSERT_TRUE(Dispatch(begin, Owner(positionKey_)).IsOk());
@@ -461,7 +461,7 @@ TEST_F(InspectorInteractionFixture, UnchangedContinuousCommitDoesNotEnterHistory
 }
 
 TEST_F(InspectorInteractionFixture, DragOutCancelsAndRestores) {
-    ASSERT_TRUE(coordinator_.BeginFrame().IsOk());
+    coordinator_.BeginFrame();
     const std::array begin{inspector::Intent{inspector::EditPropertyIntent{
         .key = positionKey_, .phase = inspector::PropertyEditPhase::Begin}}};
     ASSERT_TRUE(Dispatch(begin, Owner(positionKey_)).IsOk());
@@ -480,7 +480,7 @@ TEST_F(InspectorInteractionFixture, DragOutCancelsAndRestores) {
 }
 
 TEST_F(InspectorInteractionFixture, ReleaseOutObservationCancelsWithoutAwaitingPointerRelease) {
-    ASSERT_TRUE(coordinator_.BeginFrame().IsOk());
+    coordinator_.BeginFrame();
     const std::array begin{inspector::Intent{inspector::EditPropertyIntent{
         .key = positionKey_, .phase = inspector::PropertyEditPhase::Begin}}};
     ASSERT_TRUE(Dispatch(begin, Owner(positionKey_)).IsOk());
@@ -559,7 +559,7 @@ TEST_F(InspectorInteractionFixture, SelectionChangeRestoresAAndDoesNotWriteB) {
 }
 
 TEST_F(InspectorInteractionFixture, OwnerDisappearEndFrameCancels) {
-    ASSERT_TRUE(coordinator_.BeginFrame().IsOk());
+    coordinator_.BeginFrame();
     const std::array begin{inspector::Intent{inspector::EditPropertyIntent{
         .key = positionKey_, .phase = inspector::PropertyEditPhase::Begin}}};
     ASSERT_TRUE(Dispatch(begin, Owner(positionKey_)).IsOk());
@@ -571,7 +571,7 @@ TEST_F(InspectorInteractionFixture, OwnerDisappearEndFrameCancels) {
     ASSERT_TRUE(coordinator_.EndFrame().IsOk());
     EXPECT_TRUE(coordinator_.HasActiveInteraction());
 
-    ASSERT_TRUE(coordinator_.BeginFrame().IsOk());
+    coordinator_.BeginFrame();
     ASSERT_TRUE(Dispatch({}, {.paneDrawn = true}).IsOk());
     ASSERT_TRUE(coordinator_.EndFrame().IsOk());
     EXPECT_FALSE(coordinator_.HasActiveInteraction());
@@ -580,12 +580,12 @@ TEST_F(InspectorInteractionFixture, OwnerDisappearEndFrameCancels) {
 }
 
 TEST_F(InspectorInteractionFixture, HeartbeatWithoutIntentsKeepsGesture) {
-    ASSERT_TRUE(coordinator_.BeginFrame().IsOk());
+    coordinator_.BeginFrame();
     const std::array begin{inspector::Intent{inspector::EditPropertyIntent{
         .key = positionKey_, .phase = inspector::PropertyEditPhase::Begin}}};
     ASSERT_TRUE(Dispatch(begin, Owner(positionKey_)).IsOk());
     ASSERT_TRUE(coordinator_.EndFrame().IsOk());
-    ASSERT_TRUE(coordinator_.BeginFrame().IsOk());
+    coordinator_.BeginFrame();
     ASSERT_TRUE(Dispatch({}, Owner(positionKey_)).IsOk());
     ASSERT_TRUE(coordinator_.EndFrame().IsOk());
     EXPECT_TRUE(coordinator_.HasActiveInteraction());

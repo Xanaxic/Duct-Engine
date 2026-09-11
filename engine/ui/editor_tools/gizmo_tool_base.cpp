@@ -98,12 +98,8 @@ auto GizmoToolBase::Tick(const ToolFrameDesc& desc) -> Result<void> {
         }
     }
 
-    auto worldMatResult = duct::scene::ComposeWorldMatrix(*localTransform, parentWorld);
-    if (worldMatResult.IsErr()) {
-        return duct::PropagateError(std::move(worldMatResult).TakeError(),
-                                    "GizmoToolBase::Tick: ComposeWorldMatrix failed");
-    }
-    duct::math::float4x4 worldMatrix = std::move(worldMatResult).Unwrap();
+    const duct::math::float4x4 worldMatrix =
+        duct::scene::ComposeWorldMatrix(*localTransform, parentWorld);
 
     duct::math::float4x4 viewMat{};
     duct::math::float4x4 projMat{};

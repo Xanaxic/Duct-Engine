@@ -423,15 +423,14 @@ auto DocumentController::RequestApplicationQuit(app::EngineContext& engine,
     return Result<void>::Ok();
 }
 
-auto DocumentController::RequestClose(CloseRequestSource source)
-    -> Result<app::CloseDecision> {
+auto DocumentController::RequestClose(CloseRequestSource source) -> app::CloseDecision {
     if (pendingNativeDialog_.has_value()) {
         closeDeferredByNativeDialog_ = source;
-        return Result<app::CloseDecision>::Ok(app::CloseDecision::Defer);
+        return app::CloseDecision::Defer;
     }
     if (!HasUnsavedDocument()) {
         pendingClose_.reset();
-        return Result<app::CloseDecision>::Ok(app::CloseDecision::Proceed);
+        return app::CloseDecision::Proceed;
     }
 
     if (!pendingClose_.has_value()) {
@@ -441,7 +440,7 @@ auto DocumentController::RequestClose(CloseRequestSource source)
             .requestedAtFrame = frameSerial_,
         };
     }
-    return Result<app::CloseDecision>::Ok(app::CloseDecision::Defer);
+    return app::CloseDecision::Defer;
 }
 
 auto DocumentController::CompletePendingClose(app::EngineContext& engine,

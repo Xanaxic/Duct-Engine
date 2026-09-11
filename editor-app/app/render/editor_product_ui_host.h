@@ -178,7 +178,7 @@ class ProductUiHost final : public render::IFrameRetirementSubscriber,
     [[nodiscard]] auto InitializeGeneration(app::EngineContext& engine) -> Result<void>;
     [[nodiscard]] auto ResolveScaleEnvironment(platform::Window& window, float userScale) const
         -> Result<ui_runtime::ScaleEnvironment>;
-    [[nodiscard]] auto DestroyGenerationAfterDrain() -> Result<void>;
+    void DestroyGenerationAfterDrain();
     void RollbackPartialGeneration() noexcept;
     [[nodiscard]] auto RequireBackend(std::string_view operation) const
         -> Result<imgui_backend::ImGuiBackend*>;

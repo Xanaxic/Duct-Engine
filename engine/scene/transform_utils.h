@@ -27,12 +27,9 @@ namespace duct::scene {
 ///
 /// Internally builds the local matrix via duct::math::float4x4::TRS(), then
 /// left-multiplies by parentWorld: worldMatrix = parentWorld * localMatrix.
-///
-/// Returns Err only if the internal TRS call fails (which in practice should
-/// never happen for finite, non-NaN inputs).
 [[nodiscard]] auto ComposeWorldMatrix(const Transform& localTransform,
                                       const duct::math::float4x4& parentWorld)
-    -> Result<duct::math::float4x4>;
+    -> duct::math::float4x4;
 
 /// Decompose a world matrix back to a local TRS transform given the parent's
 /// world matrix.  For root entities (no parent) pass duct::math::float4x4::Identity().

@@ -1107,7 +1107,7 @@ TEST(EditorWorkspaceSession, LocalSideResizePersistsAcrossOuterDock) {
                              .acceptedRevision = 1,
                              .geometryGeneration = 2})
                 .IsOk());
-        ASSERT_TRUE(session.ReleaseResize({.acceptedRevision = 2}).IsOk());
+        session.ReleaseResize({.acceptedRevision = 2});
 
         const auto& resizedAnchors = session.AcceptedState().anchors;
         const float remembered = edge == SceneDockEdge::Left
@@ -1820,7 +1820,7 @@ TEST(EditorWorkspaceSession, RepeatedLocalSideResizeUsesStableGeometry) {
     const auto afterSecond = SplitterRect(geometry.Unwrap(), localSplit);
     EXPECT_FLOAT_EQ(afterFirst.x, afterSecond.x);
     EXPECT_FLOAT_EQ(afterFirst.width, afterSecond.width);
-    EXPECT_TRUE(session.ReleaseResize({.acceptedRevision = 2}).IsOk());
+    session.ReleaseResize({.acceptedRevision = 2});
 }
 
 TEST(EditorWorkspaceSession, MatchingPaneTargetMovesBetweenContainers) {
@@ -2001,7 +2001,7 @@ TEST(EditorWorkspaceSession, ShellSideResizePersistsOnlyTheSelectedProductExtent
                                      .acceptedRevision = 0,
                                      .geometryGeneration = 1})
                         .IsOk());
-        ASSERT_TRUE(session.ReleaseResize({.acceptedRevision = 1}).IsOk());
+        session.ReleaseResize({.acceptedRevision = 1});
 
         const auto& anchors = session.AcceptedState().anchors;
         EXPECT_FLOAT_EQ(edge == SceneDockEdge::Left ? anchors.leftSideRememberedWidth
@@ -2092,7 +2092,7 @@ TEST(EditorWorkspaceSession, TabReorderAndInternalResizePreserveContainerRoots) 
                                  .acceptedRevision = 1,
                                  .geometryGeneration = 2})
                     .IsOk());
-    ASSERT_TRUE(session.ReleaseResize({.acceptedRevision = 2}).IsOk());
+    session.ReleaseResize({.acceptedRevision = 2});
 
     EXPECT_NE(FindSplit(session.AcceptedState().layout, rightRoot)->ratio, originalRatio);
     EXPECT_EQ(session.AcceptedState().anchors.mainWorkAreaRoot, mainRoot);

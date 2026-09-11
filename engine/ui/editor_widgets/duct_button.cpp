@@ -509,7 +509,7 @@ struct ContentPlacement {
 
 [[nodiscard]] auto PlaceProjectManagerContent(const ButtonDesc& desc,
                                               const dgui::Vec2& labelSize)
-    -> Result<ContentPlacement> {
+    -> ContentPlacement {
     ContentPlacement placed{};
     const float width = desc.rect.Width();
     const float height = desc.rect.Height();
@@ -546,11 +546,11 @@ struct ContentPlacement {
     placed.text = {.x = textX,
                    .y = desc.rect.min.y + (height - labelSize.y) * 0.5F -
                         (shiftText ? Scale(desc, 1.0F) : 0.0F)};
-    return Result<ContentPlacement>::Ok(placed);
+    return placed;
 }
 
 [[nodiscard]] auto PlaceContent(const ButtonDesc& desc, const dgui::Vec2& labelSize,
-                                float fontSizePx) -> Result<ContentPlacement> {
+                                float fontSizePx) -> ContentPlacement {
     if (desc.kind == ButtonKind::ProjectManagerMain ||
         desc.kind == ButtonKind::ProjectManagerModalFooter) {
         return PlaceProjectManagerContent(desc, labelSize);
@@ -561,13 +561,13 @@ struct ContentPlacement {
                                .y = desc.rect.min.y + Scale(desc, kModalCloseIconInset)},
                        .max = {.x = desc.rect.max.x - Scale(desc, kModalCloseIconInset),
                                .y = desc.rect.max.y - Scale(desc, kModalCloseIconInset)}};
-        return Result<ContentPlacement>::Ok(placed);
+        return placed;
     }
     if (desc.kind == ButtonKind::AssetToolbar) {
         if (desc.presentation == ButtonPresentation::Text) {
             placed.text = {.x = desc.rect.min.x + (desc.rect.Width() - labelSize.x) * 0.5F,
                            .y = desc.rect.min.y + (desc.rect.Height() - labelSize.y) * 0.5F};
-            return Result<ContentPlacement>::Ok(placed);
+            return placed;
         }
         if (desc.presentation == ButtonPresentation::Icon) {
             const bool toggleIcon = desc.assetTreatment == ButtonAssetTreatment::Toggle;
@@ -596,12 +596,12 @@ struct ContentPlacement {
             placed.text = {.x = desc.rect.min.x + Scale(desc, kAssetLabelInset),
                            .y = desc.rect.min.y + (desc.rect.Height() - labelSize.y) * 0.5F};
         }
-        return Result<ContentPlacement>::Ok(placed);
+        return placed;
     }
     const float textHeight = desc.kind == ButtonKind::WorkspaceEmpty ? fontSizePx : labelSize.y;
     placed.text = {.x = desc.rect.min.x + (desc.rect.Width() - labelSize.x) * 0.5F,
                    .y = desc.rect.min.y + (desc.rect.Height() - textHeight) * 0.5F};
-    return Result<ContentPlacement>::Ok(placed);
+    return placed;
 }
 
 [[nodiscard]] auto DrawChrome(dgui::Canvas& canvas, const ButtonDesc& desc,
@@ -644,7 +644,7 @@ auto Button(const dgui::Context& context, dgui::Canvas& canvas,
     const ChromeColors chrome = ResolveChrome(desc, hit, style);
     DUCT_TRY(DrawChrome(canvas, desc, chrome));
     DUCT_TRY_ASSIGN(const auto labelSize, MeasureLabel(canvas, desc, style));
-    DUCT_TRY_ASSIGN(const auto placed, PlaceContent(desc, labelSize, style.font.sizePx));
+    const auto placed = PlaceContent(desc, labelSize, style.font.sizePx);
     if (HasIcon(desc)) {
         DUCT_TRY(canvas.AddIcon(desc.iconRole, placed.icon.min, placed.icon.max, chrome.icon));
     }

@@ -558,7 +558,7 @@ auto RunBootstrap(const BootstrapDesc& desc) -> Result<void> {
     const std::filesystem::path startupResourceRoot = *resolvedDesc.engineResourceRoot;
 
     SettingsSession settingsSession;
-    DUCT_TRY_ASSIGN(auto settingsReport, settingsSession.Load());
+    const auto settingsReport = settingsSession.Load();
     switch (settingsReport.status) {
     case SettingsLoadStatus::Loaded:
         break;

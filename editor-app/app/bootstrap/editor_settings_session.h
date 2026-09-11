@@ -24,7 +24,7 @@ struct SettingsLoadReport {
 // borrow this session; neither product surface owns or persists a second copy.
 class SettingsSession final {
   public:
-    [[nodiscard]] auto Load() -> Result<SettingsLoadReport>;
+    [[nodiscard]] auto Load() -> SettingsLoadReport;
     [[nodiscard]] auto Persist() const -> Result<void>;
 
     [[nodiscard]] auto Settings() const noexcept -> const editor_framework::Settings&;

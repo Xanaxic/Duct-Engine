@@ -724,7 +724,7 @@ void RecomputeLifetimesAfterCull(CompilePlan& plan) {
     return FrameResourceState::Undefined;
 }
 
-[[nodiscard]] auto ValidateOutputFinalStates(CompilePlan& plan) -> Result<void> {
+void AssignOutputFinalStates(CompilePlan& plan) {
     for (auto& resource : plan.resources) {
         const auto requiredFinalState = FinalStateForOutput(resource);
         if (requiredFinalState == FrameResourceState::Undefined) {
@@ -735,7 +735,6 @@ void RecomputeLifetimesAfterCull(CompilePlan& plan) {
         }
         resource.finalState = requiredFinalState;
     }
-    return Result<void>::Ok();
 }
 
 void AnalyzeBarriers(CompilePlan& plan) {
@@ -1319,12 +1318,7 @@ auto BuildCompilePlan(const Builder& builder) -> Result<CompilePlan> {
             plan, std::string(readBeforeWriteValidation.GetError().Message()));
         return Result<CompilePlan>::Err(std::move(readBeforeWriteValidation).TakeError());
     }
-    auto finalStateValidation = ValidateOutputFinalStates(plan);
-    if (finalStateValidation.IsErr()) {
-        plan.debugDump =
-            BuildDebugDump(plan, std::string(finalStateValidation.GetError().Message()));
-        return Result<CompilePlan>::Err(std::move(finalStateValidation).TakeError());
-    }
+    AssignOutputFinalStates(plan);
     AnalyzePassCulling(plan);
     RecomputeLifetimesAfterCull(plan);
     AnalyzeBarriers(plan);

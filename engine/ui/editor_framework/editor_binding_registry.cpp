@@ -29,13 +29,13 @@ auto BindingRegistry::Bind(ActionBindingDesc desc) -> Result<void> {
 }
 
 auto BindingRegistry::Resolve(InputContext context, const InputChord& chord) const
-    -> Result<std::optional<ActionId>> {
+    -> std::optional<ActionId> {
     for (const auto& binding : bindings_) {
         if (binding.context == context && binding.chord == chord) {
-            return Result<std::optional<ActionId>>::Ok(binding.actionId);
+            return binding.actionId;
         }
     }
-    return Result<std::optional<ActionId>>::Ok(std::nullopt);
+    return std::nullopt;
 }
 
 void BindingRegistry::ForEachBinding(

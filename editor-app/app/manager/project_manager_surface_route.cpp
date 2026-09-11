@@ -345,7 +345,7 @@ auto SurfaceRoute::CreatePreview(PreviewScenario scenario, std::optional<Startup
     }
 
     SurfaceRoute route;
-    DUCT_TRY(InitializePreviewScenario(scenario, route.state_));
+    InitializePreviewScenario(scenario, route.state_);
     route.mode_ = PreviewMode{.scenario = scenario, .visualTarget = visualTarget};
     route.startupError_ = std::move(startupError);
     route.state_.startupErrorOpen = route.startupError_.has_value();

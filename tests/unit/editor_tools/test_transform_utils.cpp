@@ -54,10 +54,9 @@ TEST(TransformUtils, RootEntityRoundTrip) {
 
     const float4x4 parentWorld = float4x4::Identity();
 
-    auto worldResult = ComposeWorldMatrix(local, parentWorld);
-    ASSERT_TRUE(worldResult.IsOk()) << worldResult.GetError().Message();
+    const float4x4 worldMatrix = ComposeWorldMatrix(local, parentWorld);
 
-    auto decompResult = DecomposeWorldMatrixToLocal(worldResult.Unwrap(), parentWorld);
+    auto decompResult = DecomposeWorldMatrixToLocal(worldMatrix, parentWorld);
     ASSERT_TRUE(decompResult.IsOk()) << decompResult.GetError().Message();
 
     EXPECT_TRUE(TransformNear(decompResult.Unwrap(), local))
@@ -77,10 +76,8 @@ TEST(TransformUtils, ParentedEntityRoundTrip) {
     local.rotation = Quat::Identity();
     local.scale = {1.0F, 1.0F, 1.0F};
 
-    auto worldResult = ComposeWorldMatrix(local, parentWorld);
-    ASSERT_TRUE(worldResult.IsOk()) << worldResult.GetError().Message();
-
-    auto decompResult = DecomposeWorldMatrixToLocal(worldResult.Unwrap(), parentWorld);
+    const float4x4 worldMatrix = ComposeWorldMatrix(local, parentWorld);
+    auto decompResult = DecomposeWorldMatrixToLocal(worldMatrix, parentWorld);
     ASSERT_TRUE(decompResult.IsOk()) << decompResult.GetError().Message();
 
     EXPECT_TRUE(TransformNear(decompResult.Unwrap(), local))
@@ -98,10 +95,8 @@ TEST(TransformUtils, ParentedWithScaleRoundTrip) {
     local.rotation = Quat::FromEuler(0.5F, 0.0F, 0.5F);
     local.scale = {1.0F, 2.0F, 1.0F};
 
-    auto worldResult = ComposeWorldMatrix(local, parentWorld);
-    ASSERT_TRUE(worldResult.IsOk()) << worldResult.GetError().Message();
-
-    auto decompResult = DecomposeWorldMatrixToLocal(worldResult.Unwrap(), parentWorld);
+    auto decompResult = DecomposeWorldMatrixToLocal(ComposeWorldMatrix(local, parentWorld),
+                                                    parentWorld);
     ASSERT_TRUE(decompResult.IsOk()) << decompResult.GetError().Message();
 
     EXPECT_TRUE(TransformNear(decompResult.Unwrap(), local))
@@ -127,8 +122,7 @@ TEST(TransformUtils, ParentChangeSameFrameCorrectnessWithFreshMatrix) {
     local.scale = {1.0F, 1.0F, 1.0F};
 
     // Compute world with the old parent.
-    auto worldWithOldParent = ComposeWorldMatrix(local, oldParentWorld);
-    ASSERT_TRUE(worldWithOldParent.IsOk());
+    const float4x4 worldWithOldParent = ComposeWorldMatrix(local, oldParentWorld);
 
     // Parent transform changed this frame — new parentWorld.
     float4x4 newParentWorld =
@@ -136,7 +130,7 @@ TEST(TransformUtils, ParentChangeSameFrameCorrectnessWithFreshMatrix) {
 
     // Gizmo produced a NEW world matrix for the child (after parent moved).
     // User intended child to stay at world-space {1, 0, 0} (same absolute position).
-    float4x4 intendedWorldMatrix = worldWithOldParent.Unwrap();
+    const float4x4 intendedWorldMatrix = worldWithOldParent;
 
     // With the CORRECT (new) parentWorld, decompose gives the adjusted local.
     auto decompCorrect = DecomposeWorldMatrixToLocal(intendedWorldMatrix, newParentWorld);
@@ -188,10 +182,9 @@ TEST(TransformUtils, DecomposeSingularParentReturnsErr) {
     local.rotation = Quat::Identity();
     local.scale = {1.0F, 1.0F, 1.0F};
 
-    auto worldResult = ComposeWorldMatrix(local, float4x4::Identity());
-    ASSERT_TRUE(worldResult.IsOk());
+    const float4x4 worldMatrix = ComposeWorldMatrix(local, float4x4::Identity());
 
-    auto decompResult = DecomposeWorldMatrixToLocal(worldResult.Unwrap(), singularParent);
+    auto decompResult = DecomposeWorldMatrixToLocal(worldMatrix, singularParent);
     EXPECT_TRUE(decompResult.IsErr())
         << "DecomposeWorldMatrixToLocal should return Err for a singular parentWorld";
     EXPECT_EQ(decompResult.GetError().Code(), ErrorCode::InvalidData);

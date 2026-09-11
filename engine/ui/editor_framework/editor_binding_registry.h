@@ -4,9 +4,9 @@
 // not the action, so the same action can be reached from multiple chords and
 // multiple contexts.
 //
-// Resolve miss (no binding for this context+chord) is normal control flow;
-// returns Ok(nullopt), not Err. Only genuine errors (unknown action name, corrupt
-// table) return Err.
+// Resolve miss (no binding for this context+chord) is normal control flow and
+// returns nullopt. Bind still returns Err for unknown action names and chord
+// conflicts.
 //
 // Context priority (see InputContext below) is enforced by
 // InputSystem::ResolveFrame, not by this registry itself — the registry
@@ -88,10 +88,9 @@ class BindingRegistry {
     [[nodiscard]] auto Bind(ActionBindingDesc desc) -> Result<void>;
 
     /// Resolve a chord in a context to an action.
-    /// Returns Ok(actionId) on hit, Ok(nullopt) on miss (normal control flow),
-    /// Err only on genuine registry corruption.
+    /// Returns the action on hit, nullopt on miss (normal control flow).
     [[nodiscard]] auto Resolve(InputContext context, const InputChord& chord) const
-        -> Result<std::optional<ActionId>>;
+        -> std::optional<ActionId>;
 
     /// Iterate all registered bindings. Used by InputSystem::ResolveFrame.
     /// Callback signature: (ActionId, InputContext, const InputChord&) -> void.

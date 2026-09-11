@@ -441,7 +441,7 @@ auto DomainSession::BeginFrame(scene::World& sceneWorld) -> Result<std::uint64_t
     impl_->documentController.SetFrameSerial(impl_->frameSerial);
     impl_->frameActionStates.clear();
     impl_->sceneEdit->SetActiveDocument(impl_->documentRegistry.GetActiveDocument());
-    DUCT_TRY(impl_->sceneEdit->BeginFrame());
+    impl_->sceneEdit->BeginFrame();
     return Result<std::uint64_t>::Ok(impl_->frameSerial);
 }
 

@@ -5,15 +5,10 @@
 namespace duct::scene {
 
 auto ComposeWorldMatrix(const Transform& localTransform, const duct::math::float4x4& parentWorld)
-    -> Result<duct::math::float4x4> {
-    // Build the local matrix.  float4x4::TRS is a pure function that cannot fail
-    // for finite inputs, but we keep the call explicit so static analysis sees it.
+    -> duct::math::float4x4 {
     const duct::math::float4x4 localMatrix = duct::math::float4x4::TRS(
         localTransform.position, localTransform.rotation, localTransform.scale);
-
-    // Left-multiply by parent: worldMatrix = parentWorld * localMatrix.
-    const duct::math::float4x4 worldMatrix = parentWorld * localMatrix;
-    return Result<duct::math::float4x4>::Ok(worldMatrix);
+    return parentWorld * localMatrix;
 }
 
 auto DecomposeWorldMatrixToLocal(const duct::math::float4x4& worldMatrix,

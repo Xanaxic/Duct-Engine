@@ -722,8 +722,8 @@ auto Workbench::Draw(app::EngineContext& engine, WorkbenchDrawContext& drawConte
         !impl_->domainSession.ProjectAssets().HasPendingNativeDialog() &&
         !impl_->domainSession.ProjectAssets().IsSceneMutationBlocked()) {
         impl_->closeAfterAssetOperation = false;
-        DUCT_TRY_ASSIGN(auto close, impl_->domainSession.DocumentController().RequestClose(
-                                        CloseRequestSource::PlatformClose));
+        const auto close = impl_->domainSession.DocumentController().RequestClose(
+            CloseRequestSource::PlatformClose);
         if (close == app::CloseDecision::Proceed) {
             if (engine.applicationControl == nullptr)
                 return Result<void>::Err(ErrorCode::NotInitialized,
@@ -1001,8 +1001,8 @@ auto Workbench::OnCloseRequested(app::EngineContext& /*engine*/)
     if (cancelled.IsErr()) {
         return Result<app::CloseDecision>::Err(std::move(cancelled).TakeError());
     }
-    return impl_->domainSession.DocumentController().RequestClose(
-        CloseRequestSource::PlatformClose);
+    return Result<app::CloseDecision>::Ok(
+        impl_->domainSession.DocumentController().RequestClose(CloseRequestSource::PlatformClose));
 }
 
 auto Workbench::CompletePendingClose(app::EngineContext& engine,

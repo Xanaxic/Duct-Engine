@@ -159,7 +159,7 @@ class GizmoInteractionFixture : public ::testing::Test {
 
 TEST_F(GizmoInteractionFixture, TwentyPreviewsCommitOneUndoableCommand) {
     scene::Transform candidate = beforeA_;
-    ASSERT_TRUE(coordinator_.BeginFrame().IsOk());
+    coordinator_.BeginFrame();
     for (int i = 1; i <= 20; ++i) {
         candidate.position.x = static_cast<float>(i);
         ASSERT_TRUE(Observe(MakeObservation(idA_, beforeA_, candidate, true, true)).IsOk());
@@ -318,12 +318,12 @@ TEST_F(GizmoInteractionFixture, DocumentChangingRestoresBefore) {
 TEST_F(GizmoInteractionFixture, EndFrameWithoutOwnerObservationCancels) {
     scene::Transform preview = beforeA_;
     preview.position.x = 2.0F;
-    ASSERT_TRUE(coordinator_.BeginFrame().IsOk());
+    coordinator_.BeginFrame();
     ASSERT_TRUE(Observe(MakeObservation(idA_, beforeA_, preview, true, true)).IsOk());
     ASSERT_TRUE(coordinator_.EndFrame().IsOk());
     EXPECT_TRUE(coordinator_.HasActiveInteraction());
 
-    ASSERT_TRUE(coordinator_.BeginFrame().IsOk());
+    coordinator_.BeginFrame();
     ASSERT_TRUE(coordinator_.EndFrame().IsOk());
     EXPECT_FALSE(coordinator_.HasActiveInteraction());
     EXPECT_FLOAT_EQ(ReadTransform(SceneWorld(), entityA_).position.x, beforeA_.position.x);

@@ -34,7 +34,6 @@ enum class VisualTarget : std::uint8_t {
 [[nodiscard]] auto PreviewScenarioId(PreviewScenario scenario) noexcept -> std::string_view;
 [[nodiscard]] auto ParseVisualTarget(std::string_view id) -> Result<VisualTarget>;
 [[nodiscard]] auto VisualTargetId(VisualTarget target) noexcept -> std::string_view;
-[[nodiscard]] auto InitializePreviewScenario(PreviewScenario scenario, SurfaceState& state)
-    -> Result<void>;
+void InitializePreviewScenario(PreviewScenario scenario, SurfaceState& state);
 
 } // namespace duct::editor::project_manager

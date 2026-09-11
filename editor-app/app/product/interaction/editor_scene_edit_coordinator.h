@@ -54,7 +54,7 @@ class SceneEditCoordinator final {
     [[nodiscard]] auto SelectionGeneration() const noexcept -> std::uint64_t;
     [[nodiscard]] auto HasActiveInteraction() const noexcept -> bool;
 
-    [[nodiscard]] auto BeginFrame() -> Result<void>;
+    void BeginFrame();
     [[nodiscard]] auto EndFrame() -> Result<void>;
     [[nodiscard]] auto AbortFrame(InteractionCancelReason reason) -> Result<void>;
 

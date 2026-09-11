@@ -114,9 +114,9 @@ struct PreDeviceDiagnostics {
     return Result<DebugActivation>::Ok(activation);
 }
 
-[[nodiscard]] auto ConfigureDred(ValidationPolicy policy) -> Result<bool> {
+[[nodiscard]] auto ConfigureDred(ValidationPolicy policy) -> bool {
     if (!ValidationEnabled(policy)) {
-        return Result<bool>::Ok(false);
+        return false;
     }
 
     ComPtr<ID3D12DeviceRemovedExtendedDataSettings> settings;
@@ -128,14 +128,14 @@ struct PreDeviceDiagnostics {
                       "DRED diagnostics unavailable; device-loss reports will omit breadcrumbs "
                       "and page-fault allocations: %s",
                       error.c_str());
-        return Result<bool>::Ok(false);
+        return false;
     }
 
     settings->SetAutoBreadcrumbsEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
     settings->SetPageFaultEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
     DUCT_LOG_INFO(log::Category{"D3D12"},
                   "D3D12 DRED auto-breadcrumbs and page-fault reporting enabled");
-    return Result<bool>::Ok(true);
+    return true;
 }
 
 struct DxgiDebugActivation {
@@ -269,12 +269,7 @@ auto ConfigurePreDeviceDiagnostics(const Config& config) -> Result<void> {
     // A partial activation failure poisons this process instead of allowing a later caller to
     // relabel the already-mutated process as a different policy.
     state.validationPolicy = config.validationPolicy;
-    auto dred = ConfigureDred(config.validationPolicy);
-    if (dred.IsErr()) {
-        Error error = std::move(dred).TakeError();
-        state.bootstrapFailure = std::string(error.Message());
-        return Result<void>::Err(std::move(error));
-    }
+    const bool dredActive = ConfigureDred(config.validationPolicy);
     auto debug = ConfigureDebugLayer(config.validationPolicy);
     if (debug.IsErr()) {
         Error error = std::move(debug).TakeError();
@@ -292,7 +287,7 @@ auto ConfigurePreDeviceDiagnostics(const Config& config) -> Result<void> {
     DxgiDebugActivation dxgiActivation = std::move(dxgi).Unwrap();
     state.debugLayerActive = debugActivation.debugLayer;
     state.gpuBasedValidationActive = debugActivation.gpuBasedValidation;
-    state.dredActive = dred.Unwrap();
+    state.dredActive = dredActive;
     state.dxgiDebug = std::move(dxgiActivation.debug);
     state.dxgiInfoQueue = std::move(dxgiActivation.infoQueue);
     state.dxgiDiscardedBaselines = dxgiActivation.discardedBaselines;

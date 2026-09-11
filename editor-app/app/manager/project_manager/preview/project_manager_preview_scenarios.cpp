@@ -93,7 +93,7 @@ auto VisualTargetId(VisualTarget target) noexcept -> std::string_view {
     return "unknown";
 }
 
-auto InitializePreviewScenario(PreviewScenario scenario, SurfaceState& state) -> Result<void> {
+void InitializePreviewScenario(PreviewScenario scenario, SurfaceState& state) {
     state = SurfaceState{};
     switch (scenario) {
     case PreviewScenario::Projects:
@@ -134,7 +134,6 @@ auto InitializePreviewScenario(PreviewScenario scenario, SurfaceState& state) ->
         state.operationFeedbackOpen = true;
         break;
     }
-    return Result<void>::Ok();
 }
 
 } // namespace duct::editor::project_manager

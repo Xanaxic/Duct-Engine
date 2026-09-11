@@ -68,7 +68,7 @@ class Session final {
     [[nodiscard]] auto PressResize(const PressResizeIntent& intent, const Geometry& geometry)
         -> Result<void>;
     [[nodiscard]] auto MoveResize(const MoveResizeIntent& intent) -> Result<void>;
-    [[nodiscard]] auto ReleaseResize(const ReleaseResizeIntent& intent) -> Result<void>;
+    void ReleaseResize(const ReleaseResizeIntent& intent);
     [[nodiscard]] auto PressPaneTab(const PressPaneTabIntent& intent) -> Result<void>;
     [[nodiscard]] auto MovePaneTab(const MovePaneTabIntent& intent,
                                    const Geometry* geometry = nullptr) -> Result<void>;

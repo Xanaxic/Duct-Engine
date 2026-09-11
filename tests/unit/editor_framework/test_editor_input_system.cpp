@@ -214,7 +214,7 @@ TEST(EditorBindingRegistry, BindUnknownActionReturnsErr) {
     EXPECT_TRUE(result.IsErr());
 }
 
-TEST(EditorBindingRegistry, ResolveHitReturnsOkWithId) {
+TEST(EditorBindingRegistry, ResolveHitReturnsActionId) {
     ActionRegistry actions;
     auto idResult = actions.Register({"duct.action.undo", "Undo", ActionKind::Trigger});
     ASSERT_TRUE(idResult.IsOk());
@@ -227,18 +227,16 @@ TEST(EditorBindingRegistry, ResolveHitReturnsOkWithId) {
     ASSERT_TRUE(bindings.Bind({"duct.action.undo", InputContext::Global, chord}).IsOk());
 
     auto resolved = bindings.Resolve(InputContext::Global, chord);
-    ASSERT_TRUE(resolved.IsOk());
-    ASSERT_TRUE(resolved.Unwrap().has_value());
-    EXPECT_EQ(resolved.Unwrap().value(), expectedId);
+    ASSERT_TRUE(resolved.has_value());
+    EXPECT_EQ(*resolved, expectedId);
 }
 
-TEST(EditorBindingRegistry, ResolveMissReturnsOkNullopt) {
+TEST(EditorBindingRegistry, ResolveMissReturnsNullopt) {
     ActionRegistry actions;
     BindingRegistry bindings(actions);
     InputChord chord{.kind = InputTriggerKind::Key, .key = platform::KeyCode::Z};
     auto result = bindings.Resolve(InputContext::Global, chord);
-    ASSERT_TRUE(result.IsOk()); // miss = Ok, not Err
-    EXPECT_FALSE(result.Unwrap().has_value());
+    EXPECT_FALSE(result.has_value());
 }
 
 TEST(EditorBindingRegistry, RejectsTwoOwnersForTheSameContextChord) {
@@ -268,13 +266,13 @@ TEST(EditorBindingRegistry, HigherPriorityContextWins) {
 
     // Viewport resolution returns the viewport action.
     auto vp = bindings.Resolve(InputContext::Viewport, chord);
-    ASSERT_TRUE(vp.IsOk() && vp.Unwrap().has_value());
-    EXPECT_EQ(vp.Unwrap().value(), idViewport);
+    ASSERT_TRUE(vp.has_value());
+    EXPECT_EQ(*vp, idViewport);
 
     // Panel resolution returns the panel action.
     auto panel = bindings.Resolve(InputContext::Panel, chord);
-    ASSERT_TRUE(panel.IsOk() && panel.Unwrap().has_value());
-    EXPECT_EQ(panel.Unwrap().value(), idPanel);
+    ASSERT_TRUE(panel.has_value());
+    EXPECT_EQ(*panel, idPanel);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -657,24 +655,20 @@ TEST(EditorBuiltinActions, CreateShortcutBindsShiftCOnlyToWorkspace) {
     shiftC.modifiers = ModifierFlag::Shift;
 
     auto workspace = bindings.Resolve(InputContext::Workspace, shiftC);
-    ASSERT_TRUE(workspace.IsOk()) << workspace.GetError().Message();
-    ASSERT_TRUE(workspace.Unwrap().has_value());
+    ASSERT_TRUE(workspace.has_value());
     auto create = actions.Find("duct.action.tool.create");
     ASSERT_TRUE(create.IsOk());
-    EXPECT_EQ(workspace.Unwrap()->value, create.Unwrap().value);
+    EXPECT_EQ(workspace->value, create.Unwrap().value);
 
     auto gizmo = bindings.Resolve(InputContext::Gizmo, shiftC);
-    ASSERT_TRUE(gizmo.IsOk()) << gizmo.GetError().Message();
-    EXPECT_FALSE(gizmo.Unwrap().has_value());
+    EXPECT_FALSE(gizmo.has_value());
 
     auto panel = bindings.Resolve(InputContext::Panel, shiftC);
-    ASSERT_TRUE(panel.IsOk()) << panel.GetError().Message();
-    EXPECT_FALSE(panel.Unwrap().has_value());
+    EXPECT_FALSE(panel.has_value());
 
     shiftC.modifiers = ModifierFlag::None;
     auto bareC = bindings.Resolve(InputContext::Workspace, shiftC);
-    ASSERT_TRUE(bareC.IsOk()) << bareC.GetError().Message();
-    EXPECT_FALSE(bareC.Unwrap().has_value());
+    EXPECT_FALSE(bareC.has_value());
 }
 
 TEST(EditorBuiltinActions, ShiftADoesNotBindCreate) {
@@ -688,12 +682,10 @@ TEST(EditorBuiltinActions, ShiftADoesNotBindCreate) {
     shiftA.modifiers = ModifierFlag::Shift;
 
     auto workspace = bindings.Resolve(InputContext::Workspace, shiftA);
-    ASSERT_TRUE(workspace.IsOk()) << workspace.GetError().Message();
-    EXPECT_FALSE(workspace.Unwrap().has_value());
+    EXPECT_FALSE(workspace.has_value());
 
     auto gizmo = bindings.Resolve(InputContext::Gizmo, shiftA);
-    ASSERT_TRUE(gizmo.IsOk()) << gizmo.GetError().Message();
-    EXPECT_FALSE(gizmo.Unwrap().has_value());
+    EXPECT_FALSE(gizmo.has_value());
 }
 
 TEST(EditorBuiltinActions, ToolShortcutsBindToWorkspace) {
@@ -706,29 +698,25 @@ TEST(EditorBuiltinActions, ToolShortcutsBindToWorkspace) {
     chord.key = platform::KeyCode::W;
 
     auto workspace = bindings.Resolve(InputContext::Workspace, chord);
-    ASSERT_TRUE(workspace.IsOk()) << workspace.GetError().Message();
-    ASSERT_TRUE(workspace.Unwrap().has_value());
+    ASSERT_TRUE(workspace.has_value());
     auto translate = actions.Find("duct.action.tool.translate");
     ASSERT_TRUE(translate.IsOk());
-    EXPECT_EQ(workspace.Unwrap()->value, translate.Unwrap().value);
+    EXPECT_EQ(workspace->value, translate.Unwrap().value);
 
     auto gizmo = bindings.Resolve(InputContext::Gizmo, chord);
-    ASSERT_TRUE(gizmo.IsOk()) << gizmo.GetError().Message();
-    EXPECT_FALSE(gizmo.Unwrap().has_value());
+    EXPECT_FALSE(gizmo.has_value());
 
     auto panel = bindings.Resolve(InputContext::Panel, chord);
-    ASSERT_TRUE(panel.IsOk()) << panel.GetError().Message();
-    EXPECT_FALSE(panel.Unwrap().has_value());
+    EXPECT_FALSE(panel.has_value());
 
     InputChord q;
     q.kind = InputTriggerKind::Key;
     q.key = platform::KeyCode::Q;
     auto workspaceQ = bindings.Resolve(InputContext::Workspace, q);
-    ASSERT_TRUE(workspaceQ.IsOk());
-    ASSERT_TRUE(workspaceQ.Unwrap().has_value());
+    ASSERT_TRUE(workspaceQ.has_value());
     auto select = actions.Find("duct.action.tool.select");
     ASSERT_TRUE(select.IsOk());
-    EXPECT_EQ(workspaceQ.Unwrap()->value, select.Unwrap().value);
+    EXPECT_EQ(workspaceQ->value, select.Unwrap().value);
 }
 
 TEST(EditorBuiltinActions, TriggerEventsRequireExactModifiersAndKnownProductChords) {

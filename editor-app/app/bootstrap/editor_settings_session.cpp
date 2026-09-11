@@ -6,32 +6,31 @@
 
 namespace duct::editor {
 
-auto SettingsSession::Load() -> Result<SettingsLoadReport> {
+auto SettingsSession::Load() -> SettingsLoadReport {
     settings_ = editor_framework::Settings{};
     settingsPath_.clear();
     settingsPathValid_ = false;
 
     auto pathResult = ResolveSettingsPath();
     if (pathResult.IsErr()) {
-        return Result<SettingsLoadReport>::Ok(SettingsLoadReport{
+        return SettingsLoadReport{
             .status = SettingsLoadStatus::DefaultsNoPath,
             .message = std::string(pathResult.GetError().Message()),
-        });
+        };
     }
 
     settingsPath_ = std::move(pathResult).Unwrap();
     settingsPathValid_ = true;
     auto loaded = editor_framework::LoadSettings(settingsPath_);
     if (loaded.IsErr()) {
-        return Result<SettingsLoadReport>::Ok(SettingsLoadReport{
+        return SettingsLoadReport{
             .status = SettingsLoadStatus::DefaultsLoadFailed,
             .message = std::string(loaded.GetError().Message()),
-        });
+        };
     }
 
     settings_ = std::move(loaded).Unwrap();
-    return Result<SettingsLoadReport>::Ok(
-        SettingsLoadReport{.status = SettingsLoadStatus::Loaded});
+    return SettingsLoadReport{.status = SettingsLoadStatus::Loaded};
 }
 
 auto SettingsSession::Persist() const -> Result<void> {

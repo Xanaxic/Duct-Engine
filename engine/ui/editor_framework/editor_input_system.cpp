@@ -98,7 +98,7 @@ auto InputSystem::ResolveTriggerEvent(const TriggerEventDesc& desc) const
         return ContextPriority(a) > ContextPriority(b);
     });
     for (const auto context : contexts) {
-        DUCT_TRY_ASSIGN(const auto action, bindings_->Resolve(context, eventChord));
+        const auto action = bindings_->Resolve(context, eventChord);
         if (!action.has_value()) {
             continue;
         }

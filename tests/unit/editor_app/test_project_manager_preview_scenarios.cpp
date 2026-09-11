@@ -45,20 +45,18 @@ TEST(ProjectManagerVisualTarget, ParsesEverySupportedTarget) {
 TEST(ProjectManagerPreviewScenario, RecentIndexErrorOpensOperationFeedback) {
     project_manager::SurfaceState state;
 
-    auto initialized = project_manager::InitializePreviewScenario(
+    project_manager::InitializePreviewScenario(
         project_manager::PreviewScenario::RecentIndexError, state);
 
-    ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
     EXPECT_TRUE(state.operationFeedbackOpen);
     EXPECT_FALSE(state.startupErrorOpen);
 }
 
 TEST(ProjectManagerPreviewScenario, InitializesDeterministicSurfaceStateOnly) {
     project_manager::SurfaceState state;
-    auto initialized = project_manager::InitializePreviewScenario(
+    project_manager::InitializePreviewScenario(
         project_manager::PreviewScenario::DeleteTemplateConfirmation, state);
 
-    ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
     EXPECT_EQ(state.activeTab, 1);
     EXPECT_EQ(state.templateFilter, 2);
     EXPECT_TRUE(state.confirmationOpen);
@@ -71,10 +69,9 @@ TEST(ProjectManagerPreviewScenario, ProjectsPreservesApprovedDefaultState) {
     state.settingsOpen = true;
     state.startupErrorOpen = true;
 
-    auto initialized = project_manager::InitializePreviewScenario(
+    project_manager::InitializePreviewScenario(
         project_manager::PreviewScenario::Projects, state);
 
-    ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
     EXPECT_EQ(state.activeTab, 0);
     EXPECT_FALSE(state.settingsOpen);
     EXPECT_FALSE(state.startupErrorOpen);

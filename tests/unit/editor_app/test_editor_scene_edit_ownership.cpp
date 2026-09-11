@@ -119,7 +119,7 @@ TEST(EditorSceneEditOwnership, HierarchySelectionWritesOnlyThroughTheController)
 
     OwnershipHarness harness;
     harness.editContext.sceneWorld = &sceneWorld;
-    ASSERT_TRUE(harness.coordinator.BeginFrame().IsOk());
+    harness.coordinator.BeginFrame();
     ASSERT_TRUE(harness.coordinator
                     .RequestSelection(SelectionRequest{
                         .source = SelectionSource::Hierarchy, .target = id})
@@ -168,7 +168,7 @@ TEST(EditorSceneEditOwnership, AbortFrameRestoresGizmoPreview) {
 
     OwnershipHarness harness;
     harness.editContext.sceneWorld = &sceneWorld;
-    ASSERT_TRUE(harness.coordinator.BeginFrame().IsOk());
+    harness.coordinator.BeginFrame();
     ASSERT_TRUE(
         harness.coordinator.ObserveGizmo(MakeGizmoObservation(id, before, preview, true, true))
             .IsOk());

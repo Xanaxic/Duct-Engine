@@ -70,7 +70,7 @@ class DocumentController {
 
     [[nodiscard]] auto RequestOpenScene(platform::Window* ownerWindow) -> Result<void>;
 
-    [[nodiscard]] auto RequestClose(CloseRequestSource source) -> Result<app::CloseDecision>;
+    [[nodiscard]] auto RequestClose(CloseRequestSource source) -> app::CloseDecision;
 
     [[nodiscard]] auto CompletePendingClose(app::EngineContext& engine,
                                             PendingCloseAction action) -> Result<void>;

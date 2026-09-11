@@ -660,8 +660,7 @@ TEST(EditorDocumentController, SaveAndCloseQuitsOnlyAfterCommittedSave) {
                     })
                     .IsOk());
     auto requested = controller.RequestClose(duct::editor::CloseRequestSource::PlatformClose);
-    ASSERT_TRUE(requested.IsOk());
-    EXPECT_EQ(requested.Unwrap(), duct::app::CloseDecision::Defer);
+    EXPECT_EQ(requested, duct::app::CloseDecision::Defer);
 
     QuitControl quit;
     duct::app::EngineContext engine{.applicationControl = &quit, .sceneWorld = &harness.sceneWorld};
@@ -705,8 +704,8 @@ TEST(EditorDocumentController, SaveAndCloseBusyWriterKeepsPendingClose) {
                         .sceneEdit = &*harness.sceneEdit,
                     })
                     .IsOk());
-    ASSERT_TRUE(
-        controller.RequestClose(duct::editor::CloseRequestSource::PlatformClose).IsOk());
+    EXPECT_EQ(controller.RequestClose(duct::editor::CloseRequestSource::PlatformClose),
+              duct::app::CloseDecision::Defer);
 
     QuitControl quit;
     duct::app::EngineContext engine{.applicationControl = &quit, .sceneWorld = &harness.sceneWorld};

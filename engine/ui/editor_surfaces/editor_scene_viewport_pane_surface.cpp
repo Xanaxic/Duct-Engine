@@ -36,7 +36,7 @@ namespace {
     return !ChromeContainsPointer(layout, desc.model, desc.uiScale, desc.input.pointerPosition);
 }
 
-[[nodiscard]] auto BuildLayout(const PaneDesc& desc) -> Result<Layout> {
+[[nodiscard]] auto BuildLayout(const PaneDesc& desc) -> Layout {
     const float gap = desc.metrics.quadCellGap * desc.uiScale.Value();
     const float width = desc.contentRect.Width();
     const float height = desc.contentRect.Height();
@@ -46,18 +46,18 @@ namespace {
     const float cellHeight = std::max(0.0F, height - verticalGap) * 0.5F;
     const float rightColumnX = desc.contentRect.min.x + cellWidth + horizontalGap;
     const float bottomRowY = desc.contentRect.min.y + cellHeight + verticalGap;
-    return Result<Layout>::Ok(
-        {.viewport = desc.contentRect,
-         .cells = {{{.min = desc.contentRect.min,
-                     .max = {.x = desc.contentRect.min.x + cellWidth,
-                             .y = desc.contentRect.min.y + cellHeight}},
-                    {.min = {.x = rightColumnX, .y = desc.contentRect.min.y},
-                     .max = {.x = desc.contentRect.max.x,
-                             .y = desc.contentRect.min.y + cellHeight}},
-                    {.min = {.x = desc.contentRect.min.x, .y = bottomRowY},
-                     .max = {.x = desc.contentRect.min.x + cellWidth, .y = desc.contentRect.max.y}},
-                    {.min = {.x = rightColumnX, .y = bottomRowY}, .max = desc.contentRect.max}}},
-         .occludedBottom = desc.contentRect.max.y});
+    return Layout{
+        .viewport = desc.contentRect,
+        .cells = {{{.min = desc.contentRect.min,
+                    .max = {.x = desc.contentRect.min.x + cellWidth,
+                            .y = desc.contentRect.min.y + cellHeight}},
+                   {.min = {.x = rightColumnX, .y = desc.contentRect.min.y},
+                    .max = {.x = desc.contentRect.max.x,
+                            .y = desc.contentRect.min.y + cellHeight}},
+                   {.min = {.x = desc.contentRect.min.x, .y = bottomRowY},
+                    .max = {.x = desc.contentRect.min.x + cellWidth, .y = desc.contentRect.max.y}},
+                   {.min = {.x = rightColumnX, .y = bottomRowY}, .max = desc.contentRect.max}}},
+        .occludedBottom = desc.contentRect.max.y};
 }
 
 [[nodiscard]] auto DrawPaneOverlay(dgui::Canvas& canvas, const PaneDesc& desc,
@@ -120,8 +120,7 @@ auto ValidatePane(const PaneDesc& desc) -> Result<void> {
                                  ErrorSubsystem::Editor);
     }
     DUCT_TRY(ValidateModel(desc.model));
-    DUCT_TRY_ASSIGN(auto layout, BuildLayout(desc));
-    return ValidateLayout(layout);
+    return ValidateLayout(BuildLayout(desc));
 }
 
 auto BuildPaneGeometry(const PaneDesc& desc) -> Result<PaneGeometry> {
@@ -142,7 +141,7 @@ auto BuildPaneGeometry(const PaneDesc& desc) -> Result<PaneGeometry> {
 
 auto DrawPane(dgui::Canvas& canvas, const PaneDesc& desc) -> Result<PaneResult> {
     DUCT_TRY(ValidatePane(desc));
-    DUCT_TRY_ASSIGN(auto layout, BuildLayout(desc));
+    const auto layout = BuildLayout(desc);
     if (desc.contentRect.Width() <= 0.0F || desc.contentRect.Height() <= 0.0F) {
         DUCT_TRY_ASSIGN(auto geometry, BuildPaneGeometry(desc));
         return Result<PaneResult>::Ok({.geometry = geometry,

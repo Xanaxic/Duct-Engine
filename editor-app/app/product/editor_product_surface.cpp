@@ -2426,7 +2426,7 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
             DUCT_TRY(impl_->workspaceSession->MoveResize(*resizeMove));
         } else if (const auto* resizeRelease =
                        std::get_if<workspace::ReleaseResizeIntent>(&intent)) {
-            DUCT_TRY(impl_->workspaceSession->ReleaseResize(*resizeRelease));
+            impl_->workspaceSession->ReleaseResize(*resizeRelease);
         } else if (const auto* press = std::get_if<workspace::PressPaneTabIntent>(&intent)) {
             DUCT_TRY(impl_->workspaceSession->PressPaneTab(*press));
         } else if (const auto* move = std::get_if<workspace::MovePaneTabIntent>(&intent)) {
