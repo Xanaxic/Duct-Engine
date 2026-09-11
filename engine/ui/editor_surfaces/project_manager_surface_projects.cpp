@@ -2,6 +2,8 @@
 
 #include "engine/ui/editor_surfaces/project_manager_surface_actions_internal.h"
 
+#include "engine/core/error/result_macros.h"
+
 #include <algorithm>
 #include <cstddef>
 #include <span>
@@ -56,20 +58,20 @@ namespace duct::editor::project_manager {
     -> Result<void> {
     const dgui::Vec2 min = Min(origin, layout.projectList);
     const dgui::Vec2 max = Max(origin, layout.projectList);
-    DrawPanelFrame(Controls(context), min, max, false);
+    DUCT_TRY(DrawPanelFrame(Controls(context), min, max, false));
     auto cursor = SetCanvasCursor(context, min);
     if (cursor.IsErr()) {
         return cursor;
     }
-    auto childStyleResult = dgui::StyleScope::Begin(
-        *context.dgui, dgui::StyleScopeDesc{
-                           .preset = dgui::StylePreset::ChildList,
-                           .padding = dgui::Vec2{0.0F, 0.0F},
-                           .firstColor = context.colors.modal,
-                           .secondColor = context.colors.modalSidebarInset,
-                           .thirdColor = context.colors.scrollbarGrab,
-                           .fourthColor = context.colors.modalAccentHover,
-                       });
+    auto childStyleResult =
+        dgui::StyleScope::Begin(*context.dgui, dgui::StyleScopeDesc{
+                                                   .preset = dgui::StylePreset::ChildList,
+                                                   .padding = dgui::Vec2{0.0F, 0.0F},
+                                                   .firstColor = context.colors.modal,
+                                                   .secondColor = context.colors.modalSidebarInset,
+                                                   .thirdColor = context.colors.scrollbarGrab,
+                                                   .fourthColor = context.colors.modalAccentHover,
+                                               });
     if (childStyleResult.IsErr()) {
         return Result<void>::Err(std::move(childStyleResult).TakeError());
     }
@@ -94,12 +96,12 @@ namespace duct::editor::project_manager {
             const DrawContext child = std::move(childBound).Unwrap();
             if (visible.empty()) {
                 if (content.projects.empty()) {
-                    DrawEmptyState(child, "No recent projects",
-                                   "Create a new project or import an existing",
-                                   ".ductproj file to get started.", min, max);
+                    DUCT_TRY(DrawEmptyState(child, "No recent projects",
+                                            "Create a new project or import an existing",
+                                            ".ductproj file to get started.", min, max));
                 } else {
-                    DrawEmptyState(child, "No matching projects",
-                                   "Try a different project name or path.", {}, min, max);
+                    DUCT_TRY(DrawEmptyState(child, "No matching projects",
+                                            "Try a different project name or path.", {}, min, max));
                 }
             }
             for (const std::size_t sourceIndex : visible) {
@@ -135,13 +137,13 @@ namespace duct::editor::project_manager {
     const dgui::Vec2 min = Min(origin, layout.detailPanel);
     const dgui::Vec2 max = Max(origin, layout.detailPanel);
     if (content.projects.empty() || state.selectedIndex < 0) {
-        DrawPanelFrame(Controls(context), min, max);
+        DUCT_TRY(DrawPanelFrame(Controls(context), min, max));
         if (content.projects.empty()) {
-            DrawEmptyState(context, "No project selected", "Project details will appear here.", {},
-                           min, max);
+            DUCT_TRY(DrawEmptyState(context, "No project selected",
+                                    "Project details will appear here.", {}, min, max));
         } else {
-            DrawEmptyState(context, "No project selected",
-                           "Choose a visible project to view details.", {}, min, max);
+            DUCT_TRY(DrawEmptyState(context, "No project selected",
+                                    "Choose a visible project to view details.", {}, min, max));
         }
         return Result<void>::Ok();
     }

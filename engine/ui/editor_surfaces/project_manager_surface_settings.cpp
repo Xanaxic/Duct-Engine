@@ -2,6 +2,8 @@
 
 #include "engine/ui/editor_surfaces/project_manager_surface_actions_internal.h"
 
+#include "engine/core/error/result_macros.h"
+
 #include <algorithm>
 #include <array>
 #include <cfloat>
@@ -33,12 +35,12 @@ namespace duct::editor::project_manager {
     }
     auto modalStyleResult =
         dgui::StyleScope::Begin(*context.dgui, dgui::StyleScopeDesc{
-                                                       .preset = dgui::StylePreset::ModalPopup,
-                                                       .padding = dgui::Vec2{0.0F, 0.0F},
-                                                       .firstColor = context.colors.modal,
-                                                       .secondColor = context.colors.popupBorder,
-                                                       .thirdColor = context.colors.dimOverlay,
-                                                   });
+                                                   .preset = dgui::StylePreset::ModalPopup,
+                                                   .padding = dgui::Vec2{0.0F, 0.0F},
+                                                   .firstColor = context.colors.modal,
+                                                   .secondColor = context.colors.popupBorder,
+                                                   .thirdColor = context.colors.dimOverlay,
+                                               });
     if (modalStyleResult.IsErr()) {
         return Result<void>::Err(std::move(modalStyleResult).TakeError());
     }
@@ -52,11 +54,11 @@ namespace duct::editor::project_manager {
     auto result = Result<void>::Ok();
     auto modalScopeResult =
         dgui::PopupScope::BeginModal(*context.dgui, dgui::PopupDesc{
-                                                            .stableId = kSettingsModalId,
-                                                            .noCollapse = true,
-                                                            .autoResize = false,
-                                                            .applyDefaultModalStyle = false,
-                                                        });
+                                                        .stableId = kSettingsModalId,
+                                                        .noCollapse = true,
+                                                        .autoResize = false,
+                                                        .applyDefaultModalStyle = false,
+                                                    });
     if (modalScopeResult.IsErr()) {
         return Result<void>::Err(std::move(modalScopeResult).TakeError());
     }
@@ -136,13 +138,15 @@ namespace duct::editor::project_manager {
                 const float sectionHeight = Scaled(context, 34.0F);
                 const float sectionGap = Scaled(context, 14.0F);
                 const float controlInsetY = Scaled(context, 3.0F);
-                const auto drawSettingsRow = [&](std::string_view label) {
+                const auto drawSettingsRow =
+                    [&](std::string_view label) -> Result<std::pair<dgui::Vec2, dgui::Vec2>> {
                     const dgui::Vec2 rowMin{rowLeft, y};
                     const dgui::Vec2 rowMax{rowRight, y + layout.rowHeight};
-                    DrawSettingsRowLabel(childContext, label, rowMin, rowMax, controlLeft);
-                    return std::pair{
-                        dgui::Vec2{controlLeft, y + controlInsetY},
-                        dgui::Vec2{rowRight, y + layout.rowHeight - controlInsetY}};
+                    DUCT_TRY(
+                        DrawSettingsRowLabel(childContext, label, rowMin, rowMax, controlLeft));
+                    return Result<std::pair<dgui::Vec2, dgui::Vec2>>::Ok(
+                        {dgui::Vec2{controlLeft, y + controlInsetY},
+                         dgui::Vec2{rowRight, y + layout.rowHeight - controlInsetY}});
                 };
 
                 constexpr std::array<const char*, 3> kLanguages{"System Default", "English",
@@ -152,10 +156,10 @@ namespace duct::editor::project_manager {
                                                                        "Open Last Project"};
                 constexpr std::array<const char*, 2> kUpdateChannels{"Stable", "Preview"};
 
-                DrawSettingsSectionHeader(childContext, "General", dgui::Vec2{rowLeft, y},
-                                          rowRight - rowLeft);
+                DUCT_TRY(DrawSettingsSectionHeader(childContext, "General", dgui::Vec2{rowLeft, y},
+                                                   rowRight - rowLeft));
                 y += sectionHeight;
-                auto languageRect = drawSettingsRow("Language");
+                DUCT_TRY_ASSIGN(auto languageRect, drawSettingsRow("Language"));
                 auto language = DrawSettingsSelect(childContext, "pm_settings_language", kLanguages,
                                                    state.settingsLanguage, languageRect.first,
                                                    languageRect.second);
@@ -163,7 +167,7 @@ namespace duct::editor::project_manager {
                     result = Result<void>::Err(std::move(language).TakeError());
                 }
                 y += layout.rowHeight;
-                auto scaleRect = drawSettingsRow("Display Scale");
+                DUCT_TRY_ASSIGN(auto scaleRect, drawSettingsRow("Display Scale"));
                 int selectedScale = static_cast<int>(state.settingsDisplayScale);
                 auto scale = DrawSettingsSelect(childContext, "pm_settings_scale", kDisplayScales,
                                                 selectedScale, scaleRect.first, scaleRect.second);
@@ -177,10 +181,10 @@ namespace duct::editor::project_manager {
                 }
                 y += layout.rowHeight + sectionGap;
 
-                DrawSettingsSectionHeader(childContext, "Projects", dgui::Vec2{rowLeft, y},
-                                          rowRight - rowLeft);
+                DUCT_TRY(DrawSettingsSectionHeader(childContext, "Projects", dgui::Vec2{rowLeft, y},
+                                                   rowRight - rowLeft));
                 y += sectionHeight;
-                auto locationRect = drawSettingsRow("Default Project Location");
+                DUCT_TRY_ASSIGN(auto locationRect, drawSettingsRow("Default Project Location"));
                 auto location = DrawProjectLocationControl(
                     childContext, "settings_project_location", state.settingsProjectLocation,
                     locationRect.first, locationRect.second);
@@ -191,7 +195,7 @@ namespace duct::editor::project_manager {
                                        surfaceResult);
                 }
                 y += layout.rowHeight;
-                auto startupRect = drawSettingsRow("On Launch");
+                DUCT_TRY_ASSIGN(auto startupRect, drawSettingsRow("On Launch"));
                 auto startup = DrawSettingsSelect(childContext, "pm_settings_startup",
                                                   kStartupBehaviors, state.settingsStartupBehavior,
                                                   startupRect.first, startupRect.second);
@@ -200,10 +204,10 @@ namespace duct::editor::project_manager {
                 }
                 y += layout.rowHeight + sectionGap;
 
-                DrawSettingsSectionHeader(childContext, "Updates", dgui::Vec2{rowLeft, y},
-                                          rowRight - rowLeft);
+                DUCT_TRY(DrawSettingsSectionHeader(childContext, "Updates", dgui::Vec2{rowLeft, y},
+                                                   rowRight - rowLeft));
                 y += sectionHeight;
-                auto automaticRect = drawSettingsRow("Check Automatically");
+                DUCT_TRY_ASSIGN(auto automaticRect, drawSettingsRow("Check Automatically"));
                 auto automatic = DrawSettingsToggle(childContext, "pm.settings.check_automatically",
                                                     state.settingsCheckUpdatesAutomatically,
                                                     automaticRect.first, automaticRect.second);
@@ -211,7 +215,7 @@ namespace duct::editor::project_manager {
                     result = Result<void>::Err(std::move(automatic).TakeError());
                 }
                 y += layout.rowHeight;
-                auto channelRect = drawSettingsRow("Update Channel");
+                DUCT_TRY_ASSIGN(auto channelRect, drawSettingsRow("Update Channel"));
                 auto channel = DrawSettingsSelect(childContext, "pm_settings_update_channel",
                                                   kUpdateChannels, state.settingsUpdateChannel,
                                                   channelRect.first, channelRect.second);
@@ -234,9 +238,9 @@ namespace duct::editor::project_manager {
         CloseDguiScope(childStyle, result);
 
         const dgui::Vec2 closeButtonMax{max.x - Scaled(context, 20.0F),
-                                            max.y - Scaled(context, 11.0F)};
+                                        max.y - Scaled(context, 11.0F)};
         const dgui::Vec2 closeButtonMin{closeButtonMax.x - Scaled(context, 116.0F),
-                                            closeButtonMax.y - Scaled(context, 42.0F)};
+                                        closeButtonMax.y - Scaled(context, 42.0F)};
         auto closeButton = ActionButton(modalContext, "pm_settings_close_footer", "Close",
                                         ui_theme::EditorIconRole::ChromeClose, closeButtonMin,
                                         closeButtonMax, {}, ButtonContentLayout::Centered, false);

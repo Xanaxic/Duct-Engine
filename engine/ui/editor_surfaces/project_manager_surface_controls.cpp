@@ -28,15 +28,15 @@ namespace duct::editor::detail::controls {
     return std::move(measured).UnwrapOr(dgui::Vec2{});
 }
 
-void DrawText(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
-              const dgui::Vec2& pos, dgui::Color color, std::string_view text) noexcept {
-    canvas.AddText(font, pos, color, text).Unwrap();
+auto DrawText(dgui::Canvas& canvas, const ui_theme::FontBinding& font, const dgui::Vec2& pos,
+              dgui::Color color, std::string_view text) -> Result<void> {
+    return canvas.AddText(font, pos, color, text);
 }
 
-void DrawClippedText(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
-                     const dgui::Vec2& pos, dgui::Color color, std::string_view text,
-                     const dgui::Vec2& clipMin, const dgui::Vec2& clipMax) noexcept {
-    canvas.AddTextClipped(font, pos, color, text, clipMin, clipMax).Unwrap();
+auto DrawClippedText(dgui::Canvas& canvas, const ui_theme::FontBinding& font, const dgui::Vec2& pos,
+                     dgui::Color color, std::string_view text, const dgui::Vec2& clipMin,
+                     const dgui::Vec2& clipMax) -> Result<void> {
+    return canvas.AddTextClipped(font, pos, color, text, clipMin, clipMax);
 }
 
 [[nodiscard]] auto BadgeColors(const project_manager::CanvasContext& context,
@@ -66,19 +66,18 @@ void DrawClippedText(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
     return context.canvas.AddIcon(role, min, max, tint);
 }
 
-void DrawControlFrame(const project_manager::CanvasContext& context, const dgui::Vec2& min,
-                      const dgui::Vec2& max, bool hovered, bool active) {
-    const dgui::Color fill =
-        active ? context.colors.surfaceActive
-               : (hovered ? context.colors.controlHover : context.colors.control);
+auto DrawControlFrame(const project_manager::CanvasContext& context, const dgui::Vec2& min,
+                      const dgui::Vec2& max, bool hovered, bool active) -> Result<void> {
+    const dgui::Color fill = active
+                                 ? context.colors.surfaceActive
+                                 : (hovered ? context.colors.controlHover : context.colors.control);
     const dgui::Color border =
         active ? context.colors.accent
                : (hovered ? context.colors.borderStrong : context.colors.border);
-    context.canvas.AddRectFilled(min, max, fill, Scaled(context, 4.0F)).Unwrap();
-    context.canvas
-        .AddRect(min, max, border, Scaled(context, 4.0F),
-                 active ? Scaled(context, 1.5F) : Scaled(context, 1.0F))
-        .Unwrap();
+    DUCT_TRY(context.canvas.AddRectFilled(min, max, fill, Scaled(context, 4.0F)));
+    DUCT_TRY(context.canvas.AddRect(min, max, border, Scaled(context, 4.0F),
+                                    active ? Scaled(context, 1.5F) : Scaled(context, 1.0F)));
+    return Result<void>::Ok();
 }
 
 } // namespace duct::editor::detail::controls
@@ -91,35 +90,38 @@ auto BadgeWidth(const CanvasContext& context, std::string_view label) noexcept -
     return TextSize(context.fonts.small, label).x + Scaled(context, 20.0F);
 }
 
-void DrawPanelFrame(const CanvasContext& context, dgui::Vec2 min, dgui::Vec2 max,
-                    bool border) noexcept {
-    context.canvas.AddRectFilled(min, max, context.colors.panel, Scaled(context, 5.0F)).Unwrap();
+auto DrawPanelFrame(const CanvasContext& context, dgui::Vec2 min, dgui::Vec2 max, bool border)
+    -> Result<void> {
+    DUCT_TRY(context.canvas.AddRectFilled(min, max, context.colors.panel, Scaled(context, 5.0F)));
     if (border) {
-        context.canvas.AddRect(min, max, context.colors.border, Scaled(context, 5.0F)).Unwrap();
+        DUCT_TRY(context.canvas.AddRect(min, max, context.colors.border, Scaled(context, 5.0F)));
     }
+    return Result<void>::Ok();
 }
 
-void DrawCenteredMessage(const CanvasContext& context, std::string_view label, dgui::Vec2 min,
-                         dgui::Vec2 max) noexcept {
+auto DrawCenteredMessage(const CanvasContext& context, std::string_view label, dgui::Vec2 min,
+                         dgui::Vec2 max) -> Result<void> {
     const dgui::Vec2 messageSize = TextSize(context.fonts.ui, label);
-    DrawText(context.canvas, context.fonts.ui,
-             dgui::Vec2{min.x + (max.x - min.x - messageSize.x) * 0.5F, min.y},
-             context.colors.secondary, label);
+    DUCT_TRY(DrawText(context.canvas, context.fonts.ui,
+                      dgui::Vec2{min.x + (max.x - min.x - messageSize.x) * 0.5F, min.y},
+                      context.colors.secondary, label));
+    return Result<void>::Ok();
 }
 
-void DrawBadge(const CanvasContext& context, std::string_view label, TagTone tone,
-               dgui::Vec2 min) noexcept {
+auto DrawBadge(const CanvasContext& context, std::string_view label, TagTone tone, dgui::Vec2 min)
+    -> Result<void> {
     const auto colors = BadgeColors(context, tone);
     const float width = BadgeWidth(context, label);
     const float height = Scaled(context, 28.0F);
     const dgui::Vec2 max{min.x + width, min.y + height};
-    context.canvas.AddRectFilled(min, max, colors[0], Scaled(context, 4.0F)).Unwrap();
-    context.canvas.AddRect(min, max, colors[1], Scaled(context, 4.0F)).Unwrap();
+    DUCT_TRY(context.canvas.AddRectFilled(min, max, colors[0], Scaled(context, 4.0F)));
+    DUCT_TRY(context.canvas.AddRect(min, max, colors[1], Scaled(context, 4.0F)));
     const dgui::Vec2 size = TextSize(context.fonts.small, label);
-    DrawText(context.canvas, context.fonts.small,
-             dgui::Vec2{min.x + (width - size.x) * 0.5F,
-                            min.y + (height - size.y) * 0.5F - Scaled(context, 1.0F)},
-             colors[2], label);
+    DUCT_TRY(DrawText(context.canvas, context.fonts.small,
+                      dgui::Vec2{min.x + (width - size.x) * 0.5F,
+                                 min.y + (height - size.y) * 0.5F - Scaled(context, 1.0F)},
+                      colors[2], label));
+    return Result<void>::Ok();
 }
 
 auto DrawActionButton(const CanvasContext& context, const ActionButtonDesc& desc) -> Result<bool> {
@@ -267,8 +269,8 @@ auto DrawPathField(const CanvasContext& context, const char* stableId, std::stri
     const float controlGap = Scaled(context, 8.0F);
     const dgui::Vec2 fieldMax{max.x - browseWidth - controlGap, max.y};
 
-    context.canvas.AddRectFilled(min, fieldMax, context.colors.control, Scaled(context, 4.0F))
-        .Unwrap();
+    DUCT_TRY(
+        context.canvas.AddRectFilled(min, fieldMax, context.colors.control, Scaled(context, 4.0F)));
     DUCT_TRY(dgui::SetCursorScreenPosition(*context.dgui, min));
     DUCT_TRY(dgui::SetNextItemWidth(*context.dgui, fieldMax.x - min.x));
     auto inputStyleResult = dgui::StyleScope::Begin(
@@ -276,9 +278,8 @@ auto DrawPathField(const CanvasContext& context, const char* stableId, std::stri
         dgui::StyleScopeDesc{
             .preset = dgui::StylePreset::TransparentInput,
             .padding =
-                dgui::Vec2{
-                    Scaled(context, 12.0F),
-                    std::max(0.0F, (fieldMax.y - min.y - context.fonts.ui.sizePx) * 0.5F)},
+                dgui::Vec2{Scaled(context, 12.0F),
+                           std::max(0.0F, (fieldMax.y - min.y - context.fonts.ui.sizePx) * 0.5F)},
             .firstColor = context.colors.transparentOverlay,
         });
     if (inputStyleResult.IsErr()) {
@@ -297,12 +298,11 @@ auto DrawPathField(const CanvasContext& context, const char* stableId, std::stri
     const bool fieldHovered = input.Unwrap().hovered;
     const bool fieldActive = input.Unwrap().active;
     DUCT_TRY(inputStyle.End());
-    context.canvas
-        .AddRect(min, fieldMax,
-                 fieldActive ? context.colors.accent
-                             : (fieldHovered ? context.colors.borderStrong : context.colors.border),
-                 Scaled(context, 4.0F), fieldActive ? Scaled(context, 1.5F) : Scaled(context, 1.0F))
-        .Unwrap();
+    DUCT_TRY(context.canvas.AddRect(
+        min, fieldMax,
+        fieldActive ? context.colors.accent
+                    : (fieldHovered ? context.colors.borderStrong : context.colors.border),
+        Scaled(context, 4.0F), fieldActive ? Scaled(context, 1.5F) : Scaled(context, 1.0F)));
 
     const dgui::Vec2 browseMin{max.x - browseWidth, min.y};
     const std::string browseId = std::string(stableId) + ".browse";
@@ -315,10 +315,10 @@ auto DrawPathField(const CanvasContext& context, const char* stableId, std::stri
     }
     const bool browseHovered = browse.Unwrap().hovered;
     const bool browseActive = browse.Unwrap().active;
-    DrawControlFrame(context, browseMin, max, browseHovered, browseActive);
+    DUCT_TRY(DrawControlFrame(context, browseMin, max, browseHovered, browseActive));
     const float iconSize = Scaled(context, 20.0F);
     const dgui::Vec2 iconMin{browseMin.x + (browseWidth - iconSize) * 0.5F,
-                                 browseMin.y + (max.y - min.y - iconSize) * 0.5F};
+                             browseMin.y + (max.y - min.y - iconSize) * 0.5F};
     auto icon = DrawIcon(context, ui_theme::EditorIconRole::ProjectManagerOpenFolder, iconMin,
                          dgui::Vec2{iconMin.x + iconSize, iconMin.y + iconSize},
                          browseHovered ? context.colors.text : context.colors.secondary);
@@ -330,7 +330,7 @@ auto DrawPathField(const CanvasContext& context, const char* stableId, std::stri
 
 auto DrawTextField(const CanvasContext& context, const char* stableId, char* buffer,
                    std::size_t bufferSize, dgui::Vec2 min, dgui::Vec2 max) -> Result<void> {
-    context.canvas.AddRectFilled(min, max, context.colors.control, Scaled(context, 4.0F)).Unwrap();
+    DUCT_TRY(context.canvas.AddRectFilled(min, max, context.colors.control, Scaled(context, 4.0F)));
     auto cursor = dgui::SetCursorScreenPosition(*context.dgui, min);
     if (cursor.IsErr()) {
         return cursor;
@@ -343,9 +343,8 @@ auto DrawTextField(const CanvasContext& context, const char* stableId, char* buf
         *context.dgui,
         dgui::StyleScopeDesc{
             .preset = dgui::StylePreset::TransparentInput,
-            .padding =
-                dgui::Vec2{Scaled(context, 12.0F),
-                               std::max(0.0F, (max.y - min.y - context.fonts.ui.sizePx) * 0.5F)},
+            .padding = dgui::Vec2{Scaled(context, 12.0F),
+                                  std::max(0.0F, (max.y - min.y - context.fonts.ui.sizePx) * 0.5F)},
             .firstColor = context.colors.transparentOverlay,
         });
     if (inputStyleResult.IsErr()) {
@@ -364,29 +363,27 @@ auto DrawTextField(const CanvasContext& context, const char* stableId, char* buf
     const bool hovered = input.Unwrap().hovered;
     const bool active = input.Unwrap().active;
     DUCT_TRY(inputStyle.End());
-    context.canvas
-        .AddRect(min, max,
-                 active ? context.colors.accent
-                        : (hovered ? context.colors.borderStrong : context.colors.border),
-                 Scaled(context, 4.0F), active ? Scaled(context, 1.5F) : Scaled(context, 1.0F))
-        .Unwrap();
+    DUCT_TRY(context.canvas.AddRect(
+        min, max,
+        active ? context.colors.accent
+               : (hovered ? context.colors.borderStrong : context.colors.border),
+        Scaled(context, 4.0F), active ? Scaled(context, 1.5F) : Scaled(context, 1.0F)));
     return Result<void>::Ok();
 }
 
 auto DrawMultilineField(const CanvasContext& context, const char* stableId, char* buffer,
                         std::size_t bufferSize, dgui::Vec2 min, dgui::Vec2 max) -> Result<void> {
-    context.canvas.AddRectFilled(min, max, context.colors.control, Scaled(context, 4.0F)).Unwrap();
+    DUCT_TRY(context.canvas.AddRectFilled(min, max, context.colors.control, Scaled(context, 4.0F)));
     auto cursor = dgui::SetCursorScreenPosition(*context.dgui, min);
     if (cursor.IsErr()) {
         return cursor;
     }
     auto inputStyleResult = dgui::StyleScope::Begin(
-        *context.dgui,
-        dgui::StyleScopeDesc{
-            .preset = dgui::StylePreset::TransparentInput,
-            .padding = dgui::Vec2{Scaled(context, 12.0F), Scaled(context, 10.0F)},
-            .firstColor = context.colors.transparentOverlay,
-        });
+        *context.dgui, dgui::StyleScopeDesc{
+                           .preset = dgui::StylePreset::TransparentInput,
+                           .padding = dgui::Vec2{Scaled(context, 12.0F), Scaled(context, 10.0F)},
+                           .firstColor = context.colors.transparentOverlay,
+                       });
     if (inputStyleResult.IsErr()) {
         return Result<void>::Err(std::move(inputStyleResult).TakeError());
     }
@@ -405,12 +402,11 @@ auto DrawMultilineField(const CanvasContext& context, const char* stableId, char
     const bool hovered = input.Unwrap().hovered;
     const bool active = input.Unwrap().active;
     DUCT_TRY(inputStyle.End());
-    context.canvas
-        .AddRect(min, max,
-                 active ? context.colors.accent
-                        : (hovered ? context.colors.borderStrong : context.colors.border),
-                 Scaled(context, 4.0F), active ? Scaled(context, 1.5F) : Scaled(context, 1.0F))
-        .Unwrap();
+    DUCT_TRY(context.canvas.AddRect(
+        min, max,
+        active ? context.colors.accent
+               : (hovered ? context.colors.borderStrong : context.colors.border),
+        Scaled(context, 4.0F), active ? Scaled(context, 1.5F) : Scaled(context, 1.0F)));
     return Result<void>::Ok();
 }
 
@@ -429,14 +425,12 @@ auto DrawCheckboxRow(const CanvasContext& context, const char* stableId, std::st
     }
     const bool hovered = hit.Unwrap().hovered;
     if (hovered) {
-        context.canvas.AddRectFilled(min, max, context.colors.popup, Scaled(context, 3.0F))
-            .Unwrap();
+        DUCT_TRY(
+            context.canvas.AddRectFilled(min, max, context.colors.popup, Scaled(context, 3.0F)));
     }
-    context.canvas
-        .AddLine(dgui::Vec2{min.x, max.y - Scaled(context, 1.0F)},
-                 dgui::Vec2{max.x, max.y - Scaled(context, 1.0F)}, context.colors.divider,
-                 Scaled(context, 1.0F))
-        .Unwrap();
+    DUCT_TRY(context.canvas.AddLine(dgui::Vec2{min.x, max.y - Scaled(context, 1.0F)},
+                                    dgui::Vec2{max.x, max.y - Scaled(context, 1.0F)},
+                                    context.colors.divider, Scaled(context, 1.0F)));
 
     const float boxSize = Scaled(context, 18.0F);
     const dgui::Vec2 boxMin{min.x, min.y + (max.y - min.y - boxSize) * 0.5F};
@@ -446,25 +440,26 @@ auto DrawCheckboxRow(const CanvasContext& context, const char* stableId, std::st
                                  "ProjectManager Checkbox requires an active DGUI context",
                                  ErrorSubsystem::Editor);
     }
-    DUCT_TRY(editor_widgets::DrawCheckbox(
-        *context.dgui, context.canvas,
-        {.rect = {.min = boxMin, .max = boxMax},
-         .state = value ? editor_widgets::CheckboxState::Checked
-                        : editor_widgets::CheckboxState::Unchecked,
-         .scale = context.uiScale}));
+    DUCT_TRY(
+        editor_widgets::DrawCheckbox(*context.dgui, context.canvas,
+                                     {.rect = {.min = boxMin, .max = boxMax},
+                                      .state = value ? editor_widgets::CheckboxState::Checked
+                                                     : editor_widgets::CheckboxState::Unchecked,
+                                      .scale = context.uiScale}));
     const dgui::Vec2 labelSize = TextSize(context.fonts.small, label);
-    DrawText(context.canvas, context.fonts.small,
-             dgui::Vec2{boxMax.x + Scaled(context, 10.0F),
+    DUCT_TRY(
+        DrawText(context.canvas, context.fonts.small,
+                 dgui::Vec2{boxMax.x + Scaled(context, 10.0F),
                             min.y + (max.y - min.y - labelSize.y) * 0.5F - Scaled(context, 1.0F)},
-             required ? context.colors.secondary : context.colors.text, label);
+                 required ? context.colors.secondary : context.colors.text, label));
     if (required) {
         constexpr std::string_view kRequired = "Required";
         const dgui::Vec2 requiredSize = TextSize(context.fonts.small, kRequired);
-        DrawText(
+        DUCT_TRY(DrawText(
             context.canvas, context.fonts.small,
             dgui::Vec2{max.x - requiredSize.x,
-                           min.y + (max.y - min.y - requiredSize.y) * 0.5F - Scaled(context, 1.0F)},
-            context.colors.muted, kRequired);
+                       min.y + (max.y - min.y - requiredSize.y) * 0.5F - Scaled(context, 1.0F)},
+            context.colors.muted, kRequired));
     }
     return Result<void>::Ok();
 }
@@ -483,74 +478,67 @@ auto DrawToggle(const CanvasContext& context, const char* stableId, bool& value,
     }
     const bool hovered = hit.Unwrap().hovered;
     const bool active = hit.Unwrap().active;
-    DrawControlFrame(context, min, max, hovered, active);
+    DUCT_TRY(DrawControlFrame(context, min, max, hovered, active));
 
     const char* stateLabel = value ? "On" : "Off";
     const dgui::Vec2 stateSize = TextSize(context.fonts.ui, stateLabel);
-    DrawText(context.canvas, context.fonts.ui,
-             dgui::Vec2{min.x + Scaled(context, 14.0F),
+    DUCT_TRY(
+        DrawText(context.canvas, context.fonts.ui,
+                 dgui::Vec2{min.x + Scaled(context, 14.0F),
                             min.y + (max.y - min.y - stateSize.y) * 0.5F - Scaled(context, 1.0F)},
-             value ? context.colors.text : context.colors.secondary, stateLabel);
+                 value ? context.colors.text : context.colors.secondary, stateLabel));
 
     const float trackWidth = Scaled(context, 46.0F);
     const float trackHeight = Scaled(context, 24.0F);
     const dgui::Vec2 trackMin{max.x - Scaled(context, 14.0F) - trackWidth,
-                                  min.y + (max.y - min.y - trackHeight) * 0.5F};
+                              min.y + (max.y - min.y - trackHeight) * 0.5F};
     const dgui::Vec2 trackMax{trackMin.x + trackWidth, trackMin.y + trackHeight};
-    context.canvas
-        .AddRectFilled(trackMin, trackMax,
-                       value ? context.colors.toggleOnFill : context.colors.toggleOffFill,
-                       trackHeight * 0.5F)
-        .Unwrap();
-    context.canvas
-        .AddRect(trackMin, trackMax, value ? context.colors.accent : context.colors.borderStrong,
-                 trackHeight * 0.5F)
-        .Unwrap();
+    DUCT_TRY(context.canvas.AddRectFilled(
+        trackMin, trackMax, value ? context.colors.toggleOnFill : context.colors.toggleOffFill,
+        trackHeight * 0.5F));
+    DUCT_TRY(context.canvas.AddRect(trackMin, trackMax,
+                                    value ? context.colors.accent : context.colors.borderStrong,
+                                    trackHeight * 0.5F));
     const float knobRadius = Scaled(context, 8.0F);
     const float knobX =
         value ? trackMax.x - Scaled(context, 12.0F) : trackMin.x + Scaled(context, 12.0F);
-    context.canvas
-        .AddCircleFilled(dgui::Vec2{knobX, (trackMin.y + trackMax.y) * 0.5F}, knobRadius,
-                         value ? context.colors.accent : context.colors.secondary)
-        .Unwrap();
+    DUCT_TRY(context.canvas.AddCircleFilled(
+        dgui::Vec2{knobX, (trackMin.y + trackMax.y) * 0.5F}, knobRadius,
+        value ? context.colors.accent : context.colors.secondary));
     return Result<void>::Ok();
 }
 
-void DrawSectionHeader(const CanvasContext& context, std::string_view label, dgui::Vec2 min,
-                       float width) noexcept {
+auto DrawSectionHeader(const CanvasContext& context, std::string_view label, dgui::Vec2 min,
+                       float width) -> Result<void> {
     const float accentWidth = Scaled(context, 3.0F);
     const float accentHeight = Scaled(context, 18.0F);
-    context.canvas
-        .AddRectFilled(
-            dgui::Vec2{min.x, min.y + Scaled(context, 6.0F)},
-            dgui::Vec2{min.x + accentWidth, min.y + Scaled(context, 6.0F) + accentHeight},
-            context.colors.accent, Scaled(context, 1.0F))
-        .Unwrap();
-    DrawText(context.canvas, context.fonts.ui,
-             dgui::Vec2{min.x + Scaled(context, 12.0F), min.y + Scaled(context, 5.0F)},
-             context.colors.text, label);
+    DUCT_TRY(context.canvas.AddRectFilled(
+        dgui::Vec2{min.x, min.y + Scaled(context, 6.0F)},
+        dgui::Vec2{min.x + accentWidth, min.y + Scaled(context, 6.0F) + accentHeight},
+        context.colors.accent, Scaled(context, 1.0F)));
+    DUCT_TRY(DrawText(context.canvas, context.fonts.ui,
+                      dgui::Vec2{min.x + Scaled(context, 12.0F), min.y + Scaled(context, 5.0F)},
+                      context.colors.text, label));
     const dgui::Vec2 labelSize = TextSize(context.fonts.ui, label);
-    context.canvas
-        .AddLine(dgui::Vec2{min.x + Scaled(context, 24.0F) + labelSize.x,
-                                min.y + Scaled(context, 15.0F)},
-                 dgui::Vec2{min.x + width, min.y + Scaled(context, 15.0F)},
-                 context.colors.border, Scaled(context, 1.0F))
-        .Unwrap();
+    DUCT_TRY(context.canvas.AddLine(
+        dgui::Vec2{min.x + Scaled(context, 24.0F) + labelSize.x, min.y + Scaled(context, 15.0F)},
+        dgui::Vec2{min.x + width, min.y + Scaled(context, 15.0F)}, context.colors.border,
+        Scaled(context, 1.0F)));
+    return Result<void>::Ok();
 }
 
-void DrawRowLabel(const CanvasContext& context, std::string_view label, dgui::Vec2 min,
-                  dgui::Vec2 max, float controlLeft) noexcept {
+auto DrawRowLabel(const CanvasContext& context, std::string_view label, dgui::Vec2 min,
+                  dgui::Vec2 max, float controlLeft) -> Result<void> {
     const dgui::Vec2 labelSize = TextSize(context.fonts.ui, label);
-    DrawText(
+    DUCT_TRY(DrawText(
         context.canvas, context.fonts.ui,
         dgui::Vec2{min.x, min.y + (max.y - min.y - labelSize.y) * 0.5F - Scaled(context, 1.0F)},
-        context.colors.secondary, label);
-    context.canvas
-        .AddLine(
-            dgui::Vec2{min.x, max.y - Scaled(context, 1.0F)},
-            dgui::Vec2{controlLeft - Scaled(context, 16.0F), max.y - Scaled(context, 1.0F)},
-            context.colors.divider, Scaled(context, 1.0F))
-        .Unwrap();
+        context.colors.secondary, label));
+    DUCT_TRY(context.canvas.AddLine(
+        dgui::Vec2{min.x, max.y - Scaled(context, 1.0F)},
+        dgui::Vec2{controlLeft - Scaled(context, 16.0F), max.y - Scaled(context, 1.0F)},
+        context.colors.divider, Scaled(context, 1.0F)));
+    return Result<void>::Ok();
 }
 
 } // namespace duct::editor::project_manager

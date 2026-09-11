@@ -27,11 +27,9 @@ auto DrawChrome(dgui::Frame& frame, const SurfaceFonts& fonts, const ChromeDesc&
     DUCT_TRY(ValidateChromeDesc(desc, windowSize));
 
     const dgui::Vec2 chromeMax{windowOrigin.x + windowSize.x, windowOrigin.y + desc.height};
-    context.canvas.AddRectFilled(windowOrigin, chromeMax, context.colors.chrome).Unwrap();
-    context.canvas
-        .AddLine(dgui::Vec2{windowOrigin.x, chromeMax.y},
-                 dgui::Vec2{chromeMax.x, chromeMax.y}, context.colors.border)
-        .Unwrap();
+    DUCT_TRY(context.canvas.AddRectFilled(windowOrigin, chromeMax, context.colors.chrome));
+    DUCT_TRY(context.canvas.AddLine(dgui::Vec2{windowOrigin.x, chromeMax.y},
+                                    dgui::Vec2{chromeMax.x, chromeMax.y}, context.colors.border));
 
     const float brandX = windowOrigin.x + Scaled(context, kChromeBrandInset);
     const float logoSize = Scaled(context, kChromeLogoSize);
@@ -42,7 +40,7 @@ auto DrawChrome(dgui::Frame& frame, const SurfaceFonts& fonts, const ChromeDesc&
         return Result<ChromeResult>::Err(std::move(logo).TakeError());
     }
     const dgui::Vec2 wordmarkMin{brandX + Scaled(context, 58.0F),
-                                     windowOrigin.y + Scaled(context, 22.0F)};
+                                 windowOrigin.y + Scaled(context, 22.0F)};
     auto wordmark = Icon(context, ui_theme::EditorIconRole::DuctWordmark, wordmarkMin,
                          dgui::Vec2{wordmarkMin.x + Scaled(context, kChromeWordmarkWidth),
                                     wordmarkMin.y + Scaled(context, kChromeWordmarkHeight)},
@@ -50,9 +48,10 @@ auto DrawChrome(dgui::Frame& frame, const SurfaceFonts& fonts, const ChromeDesc&
     if (wordmark.IsErr()) {
         return Result<ChromeResult>::Err(std::move(wordmark).TakeError());
     }
-    Text(context.canvas, context.fonts.ui,
-         dgui::Vec2{brandX + Scaled(context, 192.0F), windowOrigin.y + Scaled(context, 22.0F)},
-         context.colors.secondary, "Project Manager");
+    DUCT_TRY(
+        Text(context.canvas, context.fonts.ui,
+             dgui::Vec2{brandX + Scaled(context, 192.0F), windowOrigin.y + Scaled(context, 22.0F)},
+             context.colors.secondary, "Project Manager"));
 
     const float buttonY = windowOrigin.y;
     const float buttonWidth = Scaled(context, kChromeButtonWidth);
@@ -60,8 +59,7 @@ auto DrawChrome(dgui::Frame& frame, const SurfaceFonts& fonts, const ChromeDesc&
     const float maximizeX = closeX - buttonWidth;
     const float minimizeX = maximizeX - buttonWidth;
 
-    const auto drawButton = [&](const char* stableId,
-                                editor_widgets::WindowChromeButtonRole role,
+    const auto drawButton = [&](const char* stableId, editor_widgets::WindowChromeButtonRole role,
                                 float x) -> Result<bool> {
         DUCT_TRY_ASSIGN(auto button,
                         editor_widgets::WindowChromeButton(
@@ -86,8 +84,7 @@ auto DrawChrome(dgui::Frame& frame, const SurfaceFonts& fonts, const ChromeDesc&
                                editor_widgets::WindowChromeButtonRole::Minimize, minimizeX));
     DUCT_TRY_ASSIGN(const bool maximize,
                     drawButton("pm.chrome.maximize",
-                               editor_widgets::WindowChromeButtonRole::ToggleMaximize,
-                               maximizeX));
+                               editor_widgets::WindowChromeButtonRole::ToggleMaximize, maximizeX));
     DUCT_TRY_ASSIGN(
         const bool close,
         drawButton("pm.chrome.close", editor_widgets::WindowChromeButtonRole::Close, closeX));
@@ -137,10 +134,8 @@ auto DrawSurface(dgui::Frame& frame, const SurfaceFonts& fonts, const ContentVie
     }
     SurfaceResult surfaceResult{};
 
-    context.canvas
-        .AddRectFilled(origin, dgui::Vec2{origin.x + size.x, origin.y + size.y},
-                       context.colors.canvas)
-        .Unwrap();
+    DUCT_TRY(context.canvas.AddRectFilled(origin, dgui::Vec2{origin.x + size.x, origin.y + size.y},
+                                          context.colors.canvas));
     DUCT_TRY(ComposeNavigation(context, origin, layout, state));
     auto toolbar = state.activeTab == 0 ? ComposeProjectToolbar(context, origin, layout, content,
                                                                 state, surfaceResult)

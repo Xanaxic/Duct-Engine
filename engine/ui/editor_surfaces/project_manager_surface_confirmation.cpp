@@ -2,6 +2,8 @@
 
 #include "engine/ui/editor_surfaces/project_manager_surface_actions_internal.h"
 
+#include "engine/core/error/result_macros.h"
+
 #include <algorithm>
 #include <array>
 #include <cfloat>
@@ -114,12 +116,12 @@ namespace duct::editor::project_manager {
     }
     auto modalStyleResult =
         dgui::StyleScope::Begin(*context.dgui, dgui::StyleScopeDesc{
-                                                       .preset = dgui::StylePreset::ModalPopup,
-                                                       .padding = dgui::Vec2{0.0F, 0.0F},
-                                                       .firstColor = context.colors.modal,
-                                                       .secondColor = context.colors.popupBorder,
-                                                       .thirdColor = context.colors.dimOverlay,
-                                                   });
+                                                   .preset = dgui::StylePreset::ModalPopup,
+                                                   .padding = dgui::Vec2{0.0F, 0.0F},
+                                                   .firstColor = context.colors.modal,
+                                                   .secondColor = context.colors.popupBorder,
+                                                   .thirdColor = context.colors.dimOverlay,
+                                               });
     if (modalStyleResult.IsErr()) {
         return Result<void>::Err(std::move(modalStyleResult).TakeError());
     }
@@ -133,11 +135,11 @@ namespace duct::editor::project_manager {
     auto result = Result<void>::Ok();
     auto modalScopeResult =
         dgui::PopupScope::BeginModal(*context.dgui, dgui::PopupDesc{
-                                                            .stableId = kConfirmationModalId,
-                                                            .noCollapse = true,
-                                                            .autoResize = false,
-                                                            .applyDefaultModalStyle = false,
-                                                        });
+                                                        .stableId = kConfirmationModalId,
+                                                        .noCollapse = true,
+                                                        .autoResize = false,
+                                                        .applyDefaultModalStyle = false,
+                                                    });
     if (modalScopeResult.IsErr()) {
         return Result<void>::Err(std::move(modalScopeResult).TakeError());
     }
@@ -160,26 +162,25 @@ namespace duct::editor::project_manager {
             return Result<void>::Err(std::move(modalShell).TakeError());
         }
 
-        ClippedText(modalContext.canvas, context.fonts.ui,
-                    dgui::Vec2{min.x + confirmationHorizontalPadding,
-                                   headerMax.y + Scaled(context, 17.0F)},
-                    context.colors.text, question,
-                    dgui::Vec2{min.x + confirmationHorizontalPadding, headerMax.y},
-                    dgui::Vec2{max.x - confirmationHorizontalPadding, footerMin.y});
+        DUCT_TRY(ClippedText(
+            modalContext.canvas, context.fonts.ui,
+            dgui::Vec2{min.x + confirmationHorizontalPadding, headerMax.y + Scaled(context, 17.0F)},
+            context.colors.text, question,
+            dgui::Vec2{min.x + confirmationHorizontalPadding, headerMax.y},
+            dgui::Vec2{max.x - confirmationHorizontalPadding, footerMin.y}));
         for (std::size_t index = 0; index < descriptionLineCount; ++index) {
             const float textY = headerMax.y + descriptionTopOffset +
                                 static_cast<float>(index) * Scaled(context, 20.0F);
-            ClippedText(modalContext.canvas, context.fonts.small,
-                        dgui::Vec2{min.x + confirmationHorizontalPadding, textY},
-                        context.colors.secondary, descriptionLines[index],
-                        dgui::Vec2{min.x + confirmationHorizontalPadding, headerMax.y},
-                        dgui::Vec2{max.x - confirmationHorizontalPadding, footerMin.y});
+            DUCT_TRY(ClippedText(modalContext.canvas, context.fonts.small,
+                                 dgui::Vec2{min.x + confirmationHorizontalPadding, textY},
+                                 context.colors.secondary, descriptionLines[index],
+                                 dgui::Vec2{min.x + confirmationHorizontalPadding, headerMax.y},
+                                 dgui::Vec2{max.x - confirmationHorizontalPadding, footerMin.y}));
         }
 
-        const dgui::Vec2 dangerMax{max.x - Scaled(context, 20.0F),
-                                       max.y - Scaled(context, 11.0F)};
+        const dgui::Vec2 dangerMax{max.x - Scaled(context, 20.0F), max.y - Scaled(context, 11.0F)};
         const dgui::Vec2 dangerMin{dangerMax.x - dangerWidthResult.Unwrap(),
-                                       dangerMax.y - Scaled(context, 42.0F)};
+                                   dangerMax.y - Scaled(context, 42.0F)};
         const dgui::Vec2 cancelMax{dangerMin.x - footerButtonGap, dangerMax.y};
         const dgui::Vec2 cancelMin{cancelMax.x - cancelWidthResult.Unwrap(), dangerMin.y};
         auto cancel =

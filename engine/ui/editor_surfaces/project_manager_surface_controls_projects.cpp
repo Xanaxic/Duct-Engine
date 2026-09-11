@@ -3,6 +3,7 @@
 #include "engine/ui/editor_surfaces/project_manager_surface_controls_internal.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/ui/editor_surfaces/project_manager_surface_layout.h"
 #include "engine/ui/editor_widgets/duct_row.h"
 
@@ -19,16 +20,16 @@ using namespace detail::controls;
 
 auto DrawProjectRow(const CanvasContext& context, const ProjectRowDesc& desc)
     -> Result<ProjectRowResult> {
-    auto row = editor_widgets::Row(
-        *context.dgui, context.canvas,
-        editor_widgets::RowDesc{
-            .id = dgui::Id{.value = desc.stableId},
-            .rect = dgui::Rect{.min = desc.min, .max = desc.max},
-            .primaryActionRect = dgui::Rect{.min = desc.min, .max = desc.max},
-            .kind = editor_widgets::RowKind::ProjectManagerProject,
-            .selected = desc.selected,
-            .scale = context.uiScale,
-        });
+    auto row =
+        editor_widgets::Row(*context.dgui, context.canvas,
+                            editor_widgets::RowDesc{
+                                .id = dgui::Id{.value = desc.stableId},
+                                .rect = dgui::Rect{.min = desc.min, .max = desc.max},
+                                .primaryActionRect = dgui::Rect{.min = desc.min, .max = desc.max},
+                                .kind = editor_widgets::RowKind::ProjectManagerProject,
+                                .selected = desc.selected,
+                                .scale = context.uiScale,
+                            });
     if (row.IsErr()) {
         return Result<ProjectRowResult>::Err(std::move(row).TakeError());
     }
@@ -36,7 +37,7 @@ auto DrawProjectRow(const CanvasContext& context, const ProjectRowDesc& desc)
 
     const float starSize = Scaled(context, 26.0F);
     const dgui::Vec2 starMin{desc.min.x + Scaled(context, 16.0F),
-                                 desc.min.y + (desc.max.y - desc.min.y - starSize) * 0.5F};
+                             desc.min.y + (desc.max.y - desc.min.y - starSize) * 0.5F};
     auto star = DrawIcon(context,
                          desc.favorite ? ui_theme::EditorIconRole::ProjectManagerFavoriteFilled
                                        : ui_theme::EditorIconRole::ProjectManagerFavoriteOutline,
@@ -47,29 +48,25 @@ auto DrawProjectRow(const CanvasContext& context, const ProjectRowDesc& desc)
     }
 
     const dgui::Vec2 thumbMin{desc.min.x + Scaled(context, 64.0F),
-                                  desc.min.y +
-                                      (desc.max.y - desc.min.y - desc.thumbnailSize) * 0.5F};
+                              desc.min.y + (desc.max.y - desc.min.y - desc.thumbnailSize) * 0.5F};
     const dgui::Vec2 thumbMax{thumbMin.x + desc.thumbnailSize, thumbMin.y + desc.thumbnailSize};
-    context.canvas
-        .AddRectFilled(thumbMin, thumbMax, context.colors.thumbnail, Scaled(context, 4.0F))
-        .Unwrap();
-    context.canvas.AddRect(thumbMin, thumbMax, context.colors.border, Scaled(context, 4.0F))
-        .Unwrap();
+    DUCT_TRY(context.canvas.AddRectFilled(thumbMin, thumbMax, context.colors.thumbnail,
+                                          Scaled(context, 4.0F)));
+    DUCT_TRY(
+        context.canvas.AddRect(thumbMin, thumbMax, context.colors.border, Scaled(context, 4.0F)));
     if (desc.missingPath) {
         const dgui::Vec2 folderMin{thumbMin.x + Scaled(context, 38.0F),
-                                       thumbMin.y + Scaled(context, 38.0F)};
-        auto folder =
-            DrawIcon(context, ui_theme::EditorIconRole::ProjectManagerOpenFolder, folderMin,
-                     dgui::Vec2{folderMin.x + Scaled(context, 36.0F),
-                                    folderMin.y + Scaled(context, 36.0F)},
-                     context.colors.muted);
+                                   thumbMin.y + Scaled(context, 38.0F)};
+        auto folder = DrawIcon(
+            context, ui_theme::EditorIconRole::ProjectManagerOpenFolder, folderMin,
+            dgui::Vec2{folderMin.x + Scaled(context, 36.0F), folderMin.y + Scaled(context, 36.0F)},
+            context.colors.muted);
         if (folder.IsErr()) {
             return Result<ProjectRowResult>::Err(std::move(folder).TakeError());
         }
         auto warning = DrawIcon(
             context, ui_theme::EditorIconRole::ProjectManagerMissingPath,
-            dgui::Vec2{thumbMax.x - Scaled(context, 28.0F),
-                           thumbMax.y - Scaled(context, 28.0F)},
+            dgui::Vec2{thumbMax.x - Scaled(context, 28.0F), thumbMax.y - Scaled(context, 28.0F)},
             dgui::Vec2{thumbMax.x - Scaled(context, 4.0F), thumbMax.y - Scaled(context, 4.0F)},
             context.colors.error);
         if (warning.IsErr()) {
@@ -80,19 +77,21 @@ auto DrawProjectRow(const CanvasContext& context, const ProjectRowDesc& desc)
     const float textLeft = thumbMax.x + Scaled(context, 24.0F);
     const float textRight = desc.max.x - Scaled(context, 18.0F);
     const bool wide = desc.responsiveClass == ResponsiveClass::Wide;
-    DrawClippedText(context.canvas, context.fonts.heading,
-                    dgui::Vec2{textLeft, desc.min.y + Scaled(context, wide ? 27.0F : 20.0F)},
-                    context.colors.text, desc.name, dgui::Vec2{textLeft, desc.min.y},
-                    dgui::Vec2{textRight, desc.max.y});
-    DrawClippedText(context.canvas, context.fonts.ui,
-                    dgui::Vec2{textLeft, desc.min.y + Scaled(context, wide ? 61.0F : 52.0F)},
-                    context.colors.secondary, desc.path, dgui::Vec2{textLeft, desc.min.y},
-                    dgui::Vec2{textRight, desc.max.y});
+    DUCT_TRY(
+        DrawClippedText(context.canvas, context.fonts.heading,
+                        dgui::Vec2{textLeft, desc.min.y + Scaled(context, wide ? 27.0F : 20.0F)},
+                        context.colors.text, desc.name, dgui::Vec2{textLeft, desc.min.y},
+                        dgui::Vec2{textRight, desc.max.y}));
+    DUCT_TRY(
+        DrawClippedText(context.canvas, context.fonts.ui,
+                        dgui::Vec2{textLeft, desc.min.y + Scaled(context, wide ? 61.0F : 52.0F)},
+                        context.colors.secondary, desc.path, dgui::Vec2{textLeft, desc.min.y},
+                        dgui::Vec2{textRight, desc.max.y}));
     if (desc.showLowPriorityMeta) {
-        DrawClippedText(context.canvas, context.fonts.small,
-                        dgui::Vec2{textLeft, desc.min.y + Scaled(context, 104.0F)},
-                        context.colors.muted, desc.meta, dgui::Vec2{textLeft, desc.min.y},
-                        dgui::Vec2{textRight, desc.max.y});
+        DUCT_TRY(DrawClippedText(context.canvas, context.fonts.small,
+                                 dgui::Vec2{textLeft, desc.min.y + Scaled(context, 104.0F)},
+                                 context.colors.muted, desc.meta, dgui::Vec2{textLeft, desc.min.y},
+                                 dgui::Vec2{textRight, desc.max.y}));
     }
 
     if (!desc.tags.empty()) {
@@ -105,15 +104,16 @@ auto DrawProjectRow(const CanvasContext& context, const ProjectRowDesc& desc)
         }
         float tagX = desc.max.x - Scaled(context, 18.0F) - totalWidth;
         for (const TagDesc& tag : desc.tags) {
-            DrawBadge(context, tag.label, tag.tone,
-                      dgui::Vec2{tagX, desc.min.y + Scaled(context, wide ? 76.0F : 68.0F)});
+            DUCT_TRY(
+                DrawBadge(context, tag.label, tag.tone,
+                          dgui::Vec2{tagX, desc.min.y + Scaled(context, wide ? 76.0F : 68.0F)}));
             tagX += BadgeWidth(context, tag.label) + Scaled(context, 8.0F);
         }
     } else if (!desc.status.empty()) {
         const float width = BadgeWidth(context, desc.status);
-        DrawBadge(context, desc.status, desc.statusTone,
-                  dgui::Vec2{desc.max.x - Scaled(context, 18.0F) - width,
-                             desc.min.y + Scaled(context, wide ? 76.0F : 68.0F)});
+        DUCT_TRY(DrawBadge(context, desc.status, desc.statusTone,
+                           dgui::Vec2{desc.max.x - Scaled(context, 18.0F) - width,
+                                      desc.min.y + Scaled(context, wide ? 76.0F : 68.0F)}));
     }
 
     return Result<ProjectRowResult>::Ok(ProjectRowResult{.clicked = clicked});
@@ -135,7 +135,7 @@ auto DrawProjectToolbar(const CanvasContext& context, const ProjectToolbarDesc& 
             duct::ErrorSubsystem::Editor);
     }
     ProjectToolbarResult result{.sortPreset = std::clamp(desc.sortPreset, 0, 2)};
-    context.canvas.AddRectFilled(desc.min, desc.max, context.colors.toolbar).Unwrap();
+    DUCT_TRY(context.canvas.AddRectFilled(desc.min, desc.max, context.colors.toolbar));
 
     const float top = Scaled(context, 14.0F);
     const float height = Scaled(context, 48.0F);
@@ -206,10 +206,10 @@ auto DrawProjectToolbar(const CanvasContext& context, const ProjectToolbarDesc& 
         return Result<ProjectToolbarResult>::Err(std::move(search).TakeError());
     }
 
-    DrawText(context.canvas, context.fonts.ui,
-             dgui::Vec2{sortLabelX,
-                            sortMin.y + (height - sortLabelSize.y) * 0.5F - Scaled(context, 1.0F)},
-             context.colors.secondary, kSortLabel);
+    DUCT_TRY(DrawText(context.canvas, context.fonts.ui,
+                      dgui::Vec2{sortLabelX, sortMin.y + (height - sortLabelSize.y) * 0.5F -
+                                                 Scaled(context, 1.0F)},
+                      context.colors.secondary, kSortLabel));
 
     auto sort =
         DrawSelect(context, "pm.projects.sort", sortItems, result.sortPreset, sortMin, sortMax);
@@ -223,9 +223,8 @@ auto DrawProjectDetail(const CanvasContext& context, const ProjectDetailDesc& de
     -> Result<ProjectDetailResult> {
     ProjectDetailResult result{};
     if (desc.drawer) {
-        context.canvas
-            .AddRectFilled(desc.drawerMaskMin, desc.drawerMaskMax, context.colors.dimOverlay)
-            .Unwrap();
+        DUCT_TRY(context.canvas.AddRectFilled(desc.drawerMaskMin, desc.drawerMaskMax,
+                                              context.colors.dimOverlay));
         auto maskHit = context.canvas.HitTarget(dgui::HitTargetDesc{
             .id = dgui::Id{.value = "pm.project_detail.drawer_mask"},
             .rect = dgui::Rect{.min = desc.drawerMaskMin, .max = desc.drawerMaskMax},
@@ -239,15 +238,15 @@ auto DrawProjectDetail(const CanvasContext& context, const ProjectDetailDesc& de
         }
     }
 
-    context.canvas.AddRectFilled(desc.min, desc.max, context.colors.panel, Scaled(context, 5.0F))
-        .Unwrap();
-    context.canvas.AddRect(desc.min, desc.max, context.colors.border, Scaled(context, 5.0F))
-        .Unwrap();
+    DUCT_TRY(context.canvas.AddRectFilled(desc.min, desc.max, context.colors.panel,
+                                          Scaled(context, 5.0F)));
+    DUCT_TRY(
+        context.canvas.AddRect(desc.min, desc.max, context.colors.border, Scaled(context, 5.0F)));
     if (desc.drawer) {
         const dgui::Vec2 closeMin{desc.max.x - Scaled(context, 44.0F),
-                                      desc.min.y + Scaled(context, 12.0F)};
+                                  desc.min.y + Scaled(context, 12.0F)};
         const dgui::Vec2 closeMax{closeMin.x + Scaled(context, 28.0F),
-                                      closeMin.y + Scaled(context, 28.0F)};
+                                  closeMin.y + Scaled(context, 28.0F)};
         auto closeHit = context.canvas.HitTarget(dgui::HitTargetDesc{
             .id = dgui::Id{.value = "pm.project_detail.close_drawer"},
             .rect = dgui::Rect{.min = closeMin, .max = closeMax},
@@ -256,10 +255,8 @@ auto DrawProjectDetail(const CanvasContext& context, const ProjectDetailDesc& de
             return Result<ProjectDetailResult>::Err(std::move(closeHit).TakeError());
         }
         if (closeHit.Unwrap().hovered) {
-            context.canvas
-                .AddRectFilled(closeMin, closeMax, context.colors.controlHover,
-                               Scaled(context, 4.0F))
-                .Unwrap();
+            DUCT_TRY(context.canvas.AddRectFilled(closeMin, closeMax, context.colors.controlHover,
+                                                  Scaled(context, 4.0F)));
         }
         auto closeIcon = DrawIcon(
             context, ui_theme::EditorIconRole::ChromeClose,
@@ -275,25 +272,21 @@ auto DrawProjectDetail(const CanvasContext& context, const ProjectDetailDesc& de
         }
     }
 
-    DrawClippedText(
+    DUCT_TRY(DrawClippedText(
         context.canvas, context.fonts.heading,
         dgui::Vec2{desc.min.x + Scaled(context, 20.0F), desc.min.y + Scaled(context, 20.0F)},
-        context.colors.text, desc.name,
-        dgui::Vec2{desc.min.x + Scaled(context, 20.0F), desc.min.y},
-        dgui::Vec2{desc.max.x - Scaled(context, 20.0F), desc.max.y});
-    DrawClippedText(
+        context.colors.text, desc.name, dgui::Vec2{desc.min.x + Scaled(context, 20.0F), desc.min.y},
+        dgui::Vec2{desc.max.x - Scaled(context, 20.0F), desc.max.y}));
+    DUCT_TRY(DrawClippedText(
         context.canvas, context.fonts.ui,
         dgui::Vec2{desc.min.x + Scaled(context, 20.0F), desc.min.y + Scaled(context, 52.0F)},
         context.colors.secondary, desc.path,
         dgui::Vec2{desc.min.x + Scaled(context, 20.0F), desc.min.y},
-        dgui::Vec2{desc.max.x - Scaled(context, 20.0F), desc.max.y});
-    context.canvas
-        .AddLine(dgui::Vec2{desc.min.x + Scaled(context, 20.0F),
-                                desc.min.y + Scaled(context, 90.0F)},
-                 dgui::Vec2{desc.max.x - Scaled(context, 20.0F),
-                                desc.min.y + Scaled(context, 90.0F)},
-                 context.colors.border, Scaled(context, 1.0F))
-        .Unwrap();
+        dgui::Vec2{desc.max.x - Scaled(context, 20.0F), desc.max.y}));
+    DUCT_TRY(context.canvas.AddLine(
+        dgui::Vec2{desc.min.x + Scaled(context, 20.0F), desc.min.y + Scaled(context, 90.0F)},
+        dgui::Vec2{desc.max.x - Scaled(context, 20.0F), desc.min.y + Scaled(context, 90.0F)},
+        context.colors.border, Scaled(context, 1.0F)));
 
     enum class ActionKind : std::uint8_t {
         OpenProject,
@@ -422,25 +415,24 @@ auto DrawProjectDetail(const CanvasContext& context, const ProjectDetailDesc& de
         desc.max.x - Scaled(context, 20.0F),
         std::min(desc.max.y - Scaled(context, 20.0F), y + Scaled(context, 195.0F))};
     if (metadataMax.y > metadataMin.y + Scaled(context, 40.0F)) {
-        context.canvas
-            .AddRectFilled(metadataMin, metadataMax, context.colors.metadata, Scaled(context, 2.0F))
-            .Unwrap();
-        context.canvas
-            .AddRect(metadataMin, metadataMax, context.colors.border, Scaled(context, 2.0F))
-            .Unwrap();
+        DUCT_TRY(context.canvas.AddRectFilled(metadataMin, metadataMax, context.colors.metadata,
+                                              Scaled(context, 2.0F)));
+        DUCT_TRY(context.canvas.AddRect(metadataMin, metadataMax, context.colors.border,
+                                        Scaled(context, 2.0F)));
         constexpr std::array<const char*, 4> kLabels{"Engine Version", "Created", "Last Edited",
                                                      "Project Type"};
         const std::array<std::string_view, 4> kValues{desc.engineVersion, desc.created,
                                                       desc.lastEdited, desc.projectType};
         float rowY = metadataMin.y + Scaled(context, 18.0F);
         for (std::size_t index = 0; index < kLabels.size(); ++index) {
-            DrawText(context.canvas, context.fonts.small,
-                     dgui::Vec2{metadataMin.x + Scaled(context, 14.0F), rowY},
-                     context.colors.secondary, kLabels[index]);
+            DUCT_TRY(DrawText(context.canvas, context.fonts.small,
+                              dgui::Vec2{metadataMin.x + Scaled(context, 14.0F), rowY},
+                              context.colors.secondary, kLabels[index]));
             const dgui::Vec2 valueSize = TextSize(context.fonts.small, kValues[index]);
-            DrawText(context.canvas, context.fonts.small,
-                     dgui::Vec2{metadataMax.x - Scaled(context, 14.0F) - valueSize.x, rowY},
-                     context.colors.secondary, kValues[index]);
+            DUCT_TRY(
+                DrawText(context.canvas, context.fonts.small,
+                         dgui::Vec2{metadataMax.x - Scaled(context, 14.0F) - valueSize.x, rowY},
+                         context.colors.secondary, kValues[index]));
             rowY += Scaled(context, 34.0F);
         }
     }

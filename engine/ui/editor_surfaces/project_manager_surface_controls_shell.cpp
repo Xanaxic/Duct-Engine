@@ -3,6 +3,7 @@
 #include "engine/ui/editor_surfaces/project_manager_surface_controls_internal.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/ui/editor_surfaces/project_manager_surface_layout.h"
 
 #include <algorithm>
@@ -25,11 +26,10 @@ auto DrawNavigation(const CanvasContext& context, const NavigationDesc& desc)
     }
 
     NavigationResult result{.activeTab = desc.activeTab};
-    context.canvas.AddRectFilled(desc.min, desc.max, context.colors.navigation).Unwrap();
-    context.canvas
-        .AddLine(dgui::Vec2{desc.min.x, desc.max.y - Scaled(context, 1.0F)}, desc.max,
-                 context.colors.navigationShadow, Scaled(context, 1.0F))
-        .Unwrap();
+    DUCT_TRY(context.canvas.AddRectFilled(desc.min, desc.max, context.colors.navigation));
+    DUCT_TRY(context.canvas.AddLine(dgui::Vec2{desc.min.x, desc.max.y - Scaled(context, 1.0F)},
+                                    desc.max, context.colors.navigationShadow,
+                                    Scaled(context, 1.0F)));
 
     float x = desc.min.x;
     for (const NavigationTabDesc& tab : desc.tabs) {
@@ -53,23 +53,20 @@ auto DrawNavigation(const CanvasContext& context, const NavigationDesc& desc)
         const bool hovered = hit.Unwrap().hovered;
         const bool selected = result.activeTab == tab.index;
         if (selected || hovered) {
-            context.canvas
-                .AddRectFilled(tabMin, tabMax,
-                               selected ? context.colors.cardHover : context.colors.tabInactive)
-                .Unwrap();
+            DUCT_TRY(context.canvas.AddRectFilled(
+                tabMin, tabMax, selected ? context.colors.cardHover : context.colors.tabInactive));
         }
         if (selected) {
-            context.canvas
-                .AddRectFilled(dgui::Vec2{tabMin.x, tabMax.y - Scaled(context, 2.0F)}, tabMax,
-                               context.colors.accent)
-                .Unwrap();
+            DUCT_TRY(
+                context.canvas.AddRectFilled(dgui::Vec2{tabMin.x, tabMax.y - Scaled(context, 2.0F)},
+                                             tabMax, context.colors.accent));
         }
         const dgui::Vec2 size = TextSize(context.fonts.ui, tab.label);
-        DrawText(context.canvas, context.fonts.ui,
-                 dgui::Vec2{tabMin.x + (tab.width - size.x) * 0.5F,
-                                tabMin.y + (tabMax.y - tabMin.y - size.y) * 0.5F -
-                                    Scaled(context, 1.0F)},
-                 selected ? context.colors.accent : context.colors.secondary, tab.label);
+        DUCT_TRY(DrawText(
+            context.canvas, context.fonts.ui,
+            dgui::Vec2{tabMin.x + (tab.width - size.x) * 0.5F,
+                       tabMin.y + (tabMax.y - tabMin.y - size.y) * 0.5F - Scaled(context, 1.0F)},
+            selected ? context.colors.accent : context.colors.secondary, tab.label));
         x += tab.width;
     }
 
@@ -86,8 +83,8 @@ auto DrawNavigation(const CanvasContext& context, const NavigationDesc& desc)
     result.settingsClicked = settings.Unwrap().pressed;
     const bool settingsHovered = settings.Unwrap().hovered;
     if (settingsHovered) {
-        context.canvas.AddRectFilled(settingsMin, settingsMax, context.colors.settingsButton)
-            .Unwrap();
+        DUCT_TRY(
+            context.canvas.AddRectFilled(settingsMin, settingsMax, context.colors.settingsButton));
     }
 
     const float settingsIconSize = Scaled(context, 24.0F);
@@ -104,39 +101,40 @@ auto DrawNavigation(const CanvasContext& context, const NavigationDesc& desc)
             duct::ErrorSubsystem::Editor);
     }
     const dgui::Vec2 iconMin{settingsMin.x + horizontal.Unwrap().iconX,
-                                 settingsMin.y + vertical.Unwrap().iconY};
+                             settingsMin.y + vertical.Unwrap().iconY};
     auto icon = DrawIcon(context, ui_theme::EditorIconRole::ProjectManagerSettings, iconMin,
                          dgui::Vec2{iconMin.x + settingsIconSize, iconMin.y + settingsIconSize},
                          settingsHovered ? context.colors.text : context.colors.secondary);
     if (icon.IsErr()) {
         return Result<NavigationResult>::Err(std::move(icon).TakeError());
     }
-    DrawText(context.canvas, context.fonts.ui,
-             dgui::Vec2{settingsMin.x + horizontal.Unwrap().textX,
-                            settingsMin.y + vertical.Unwrap().textY},
-             settingsHovered ? context.colors.text : context.colors.secondary, kSettingsLabel);
+    DUCT_TRY(DrawText(context.canvas, context.fonts.ui,
+                      dgui::Vec2{settingsMin.x + horizontal.Unwrap().textX,
+                                 settingsMin.y + vertical.Unwrap().textY},
+                      settingsHovered ? context.colors.text : context.colors.secondary,
+                      kSettingsLabel));
     return Result<NavigationResult>::Ok(result);
 }
 
 auto DrawStatusBar(const CanvasContext& context, const StatusBarDesc& desc)
     -> Result<StatusBarResult> {
     StatusBarResult result{};
-    context.canvas.AddRectFilled(desc.min, desc.max, context.colors.statusBar).Unwrap();
-    context.canvas.AddLine(desc.min, dgui::Vec2{desc.max.x, desc.min.y}, context.colors.border)
-        .Unwrap();
+    DUCT_TRY(context.canvas.AddRectFilled(desc.min, desc.max, context.colors.statusBar));
+    DUCT_TRY(context.canvas.AddLine(desc.min, dgui::Vec2{desc.max.x, desc.min.y},
+                                    context.colors.border));
     if (desc.activeTab == 1) {
         const dgui::Vec2 engineSize = TextSize(context.fonts.small, desc.engineText);
-        DrawText(context.canvas, context.fonts.small,
-                 dgui::Vec2{desc.min.x + desc.outerMargin,
-                                desc.min.y + (desc.max.y - desc.min.y - engineSize.y) * 0.5F -
-                                    Scaled(context, 1.0F)},
-                 context.colors.secondary, desc.engineText);
+        DUCT_TRY(DrawText(context.canvas, context.fonts.small,
+                          dgui::Vec2{desc.min.x + desc.outerMargin,
+                                     desc.min.y + (desc.max.y - desc.min.y - engineSize.y) * 0.5F -
+                                         Scaled(context, 1.0F)},
+                          context.colors.secondary, desc.engineText));
         const dgui::Vec2 countSize = TextSize(context.fonts.small, desc.templateCountText);
-        DrawText(context.canvas, context.fonts.small,
-                 dgui::Vec2{desc.max.x - desc.outerMargin - countSize.x,
-                                desc.min.y + (desc.max.y - desc.min.y - countSize.y) * 0.5F -
-                                    Scaled(context, 1.0F)},
-                 context.colors.secondary, desc.templateCountText);
+        DUCT_TRY(DrawText(context.canvas, context.fonts.small,
+                          dgui::Vec2{desc.max.x - desc.outerMargin - countSize.x,
+                                     desc.min.y + (desc.max.y - desc.min.y - countSize.y) * 0.5F -
+                                         Scaled(context, 1.0F)},
+                          context.colors.secondary, desc.templateCountText));
         return Result<StatusBarResult>::Ok(result);
     }
 
@@ -152,17 +150,15 @@ auto DrawStatusBar(const CanvasContext& context, const StatusBarDesc& desc)
             : (desc.responsiveClass == ResponsiveClass::Compact ? 2U : 1U);
     for (std::size_t index = 0; index < statusCount; ++index) {
         const dgui::Vec2 size = TextSize(context.fonts.small, statuses[index]);
-        DrawText(context.canvas, context.fonts.small,
-                 dgui::Vec2{x, desc.min.y + (desc.max.y - desc.min.y - size.y) * 0.5F -
-                                       Scaled(context, 1.0F)},
-                 context.colors.secondary, statuses[index]);
+        DUCT_TRY(DrawText(context.canvas, context.fonts.small,
+                          dgui::Vec2{x, desc.min.y + (desc.max.y - desc.min.y - size.y) * 0.5F -
+                                            Scaled(context, 1.0F)},
+                          context.colors.secondary, statuses[index]));
         x += size.x + Scaled(context, 18.0F);
         if (index + 1 < statusCount) {
-            context.canvas
-                .AddLine(dgui::Vec2{x, desc.min.y + Scaled(context, 14.0F)},
-                         dgui::Vec2{x, desc.max.y - Scaled(context, 14.0F)},
-                         context.colors.border, Scaled(context, 1.0F))
-                .Unwrap();
+            DUCT_TRY(context.canvas.AddLine(dgui::Vec2{x, desc.min.y + Scaled(context, 14.0F)},
+                                            dgui::Vec2{x, desc.max.y - Scaled(context, 14.0F)},
+                                            context.colors.border, Scaled(context, 1.0F)));
             x += Scaled(context, 18.0F);
         }
     }
@@ -185,21 +181,20 @@ auto DrawStatusBar(const CanvasContext& context, const StatusBarDesc& desc)
     }
     result.updateClicked = updateHit.Unwrap().pressed;
     const bool hovered = updateHit.Unwrap().hovered;
-    const dgui::Color foreground =
-        !desc.updateActionEnabled ? context.colors.muted
-                                  : (hovered ? context.colors.text : context.colors.secondary);
-    const dgui::Vec2 iconMin{hitMin.x,
-                                 desc.min.y + (desc.max.y - desc.min.y - iconSize) * 0.5F};
+    const dgui::Color foreground = !desc.updateActionEnabled
+                                       ? context.colors.muted
+                                       : (hovered ? context.colors.text : context.colors.secondary);
+    const dgui::Vec2 iconMin{hitMin.x, desc.min.y + (desc.max.y - desc.min.y - iconSize) * 0.5F};
     auto icon = DrawIcon(context, ui_theme::EditorIconRole::ProjectManagerUpdate, iconMin,
                          dgui::Vec2{iconMin.x + iconSize, iconMin.y + iconSize}, foreground);
     if (icon.IsErr()) {
         return Result<StatusBarResult>::Err(std::move(icon).TakeError());
     }
-    DrawText(context.canvas, context.fonts.ui,
-             dgui::Vec2{iconMin.x + iconSize + Scaled(context, 10.0F),
-                            desc.min.y + (desc.max.y - desc.min.y - updateSize.y) * 0.5F -
-                                Scaled(context, 1.0F)},
-             foreground, desc.updateActionLabel);
+    DUCT_TRY(DrawText(context.canvas, context.fonts.ui,
+                      dgui::Vec2{iconMin.x + iconSize + Scaled(context, 10.0F),
+                                 desc.min.y + (desc.max.y - desc.min.y - updateSize.y) * 0.5F -
+                                     Scaled(context, 1.0F)},
+                      foreground, desc.updateActionLabel));
     return Result<StatusBarResult>::Ok(result);
 }
 

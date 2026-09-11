@@ -2,6 +2,8 @@
 
 #include "engine/ui/editor_surfaces/project_manager_surface_actions_internal.h"
 
+#include "engine/core/error/result_macros.h"
+
 #include <algorithm>
 #include <array>
 #include <cfloat>
@@ -57,33 +59,32 @@ namespace duct::editor::project_manager {
     -> Result<void> {
     const dgui::Vec2 min = Min(origin, layout.projectList);
     const dgui::Vec2 max = Max(origin, layout.projectList);
-    DrawPanelFrame(Controls(context), min, max);
+    DUCT_TRY(DrawPanelFrame(Controls(context), min, max));
 
     auto cursor = SetCanvasCursor(context, min);
     if (cursor.IsErr()) {
         return cursor;
     }
     auto childStyleResult = dgui::StyleScope::Begin(
-        *context.dgui,
-        dgui::StyleScopeDesc{
-            .preset = dgui::StylePreset::ChildList,
-            .padding = dgui::Vec2{Scaled(context, 12.0F), Scaled(context, 12.0F)},
-            .firstColor = context.colors.modal,
-            .secondColor = context.colors.modalSidebarInset,
-            .thirdColor = context.colors.scrollbarGrab,
-            .fourthColor = context.colors.modalAccentHover,
-        });
+        *context.dgui, dgui::StyleScopeDesc{
+                           .preset = dgui::StylePreset::ChildList,
+                           .padding = dgui::Vec2{Scaled(context, 12.0F), Scaled(context, 12.0F)},
+                           .firstColor = context.colors.modal,
+                           .secondColor = context.colors.modalSidebarInset,
+                           .thirdColor = context.colors.scrollbarGrab,
+                           .fourthColor = context.colors.modalAccentHover,
+                       });
     if (childStyleResult.IsErr()) {
         return Result<void>::Err(std::move(childStyleResult).TakeError());
     }
     auto childStyle = std::move(childStyleResult).Unwrap();
     auto result = Result<void>::Ok();
-    auto childScopeResult = dgui::ChildScope::Begin(
-        *context.dgui, dgui::ChildDesc{
-                           .stableId = "pm_visual_template_list",
-                           .size = dgui::Vec2{max.x - min.x, max.y - min.y},
-                           .border = false,
-                       });
+    auto childScopeResult =
+        dgui::ChildScope::Begin(*context.dgui, dgui::ChildDesc{
+                                                   .stableId = "pm_visual_template_list",
+                                                   .size = dgui::Vec2{max.x - min.x, max.y - min.y},
+                                                   .border = false,
+                                               });
     if (childScopeResult.IsErr()) {
         return Result<void>::Err(std::move(childScopeResult).TakeError());
     }
@@ -133,11 +134,11 @@ namespace duct::editor::project_manager {
                         }
                     }
                     if (visible.empty()) {
-                        DrawCenteredMessage(
+                        DUCT_TRY(DrawCenteredMessage(
                             Controls(child), "No matching templates",
                             dgui::Vec2{gridOrigin.x, gridOrigin.y + Scaled(context, 48.0F)},
                             dgui::Vec2{gridOrigin.x + availableWidth,
-                                       gridOrigin.y + Scaled(context, 48.0F)});
+                                       gridOrigin.y + Scaled(context, 48.0F)}));
                     }
                     const std::size_t rowCount =
                         (visible.size() + static_cast<std::size_t>(columns) - 1U) /
@@ -148,7 +149,7 @@ namespace duct::editor::project_manager {
                     } else {
                         auto dummy = AddCanvasDummy(
                             child, dgui::Vec2{availableWidth, static_cast<float>(rowCount) *
-                                                                      (cardHeight + cardGap)});
+                                                                  (cardHeight + cardGap)});
                         if (dummy.IsErr()) {
                             result = dummy;
                         }

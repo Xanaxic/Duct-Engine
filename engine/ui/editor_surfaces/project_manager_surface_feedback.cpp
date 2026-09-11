@@ -2,6 +2,8 @@
 
 #include "engine/ui/editor_surfaces/project_manager_surface_actions_internal.h"
 
+#include "engine/core/error/result_macros.h"
+
 #include <algorithm>
 #include <array>
 #include <cfloat>
@@ -41,12 +43,12 @@ namespace duct::editor::project_manager {
     }
     auto modalStyleResult =
         dgui::StyleScope::Begin(*context.dgui, dgui::StyleScopeDesc{
-                                                       .preset = dgui::StylePreset::ModalPopup,
-                                                       .padding = dgui::Vec2{0.0F, 0.0F},
-                                                       .firstColor = context.colors.modal,
-                                                       .secondColor = context.colors.popupBorder,
-                                                       .thirdColor = context.colors.dimOverlay,
-                                                   });
+                                                   .preset = dgui::StylePreset::ModalPopup,
+                                                   .padding = dgui::Vec2{0.0F, 0.0F},
+                                                   .firstColor = context.colors.modal,
+                                                   .secondColor = context.colors.popupBorder,
+                                                   .thirdColor = context.colors.dimOverlay,
+                                               });
     if (modalStyleResult.IsErr()) {
         return Result<void>::Err(std::move(modalStyleResult).TakeError());
     }
@@ -61,11 +63,11 @@ namespace duct::editor::project_manager {
     auto result = Result<void>::Ok();
     auto modalScopeResult =
         dgui::PopupScope::BeginModal(*context.dgui, dgui::PopupDesc{
-                                                            .stableId = popupId,
-                                                            .noCollapse = true,
-                                                            .autoResize = false,
-                                                            .applyDefaultModalStyle = false,
-                                                        });
+                                                        .stableId = popupId,
+                                                        .noCollapse = true,
+                                                        .autoResize = false,
+                                                        .applyDefaultModalStyle = false,
+                                                    });
     if (modalScopeResult.IsErr()) {
         return Result<void>::Err(std::move(modalScopeResult).TakeError());
     }
@@ -93,23 +95,20 @@ namespace duct::editor::project_manager {
                                     : min.y + layout.summary.y - layout.modal.y,
         };
         const dgui::Vec2 summaryMax{summaryPos.x + layout.summary.width,
-                                        summaryPos.y + layout.summary.height};
-        ClippedText(modalContext.canvas, context.fonts.ui, summaryPos, context.colors.text,
-                    feedback.summary, summaryPos, summaryMax);
+                                    summaryPos.y + layout.summary.height};
+        DUCT_TRY(ClippedText(modalContext.canvas, context.fonts.ui, summaryPos, context.colors.text,
+                             feedback.summary, summaryPos, summaryMax));
         if (!feedback.detail.empty()) {
             const dgui::Vec2 detailMin{min.x + layout.detail.x - layout.modal.x,
-                                           min.y + layout.detail.y - layout.modal.y};
+                                       min.y + layout.detail.y - layout.modal.y};
             const dgui::Vec2 detailMax{detailMin.x + layout.detail.width,
-                                           detailMin.y + layout.detail.height};
+                                       detailMin.y + layout.detail.height};
             const float detailRounding = Scaled(context, 4.0F);
             const float detailPadding = Scaled(context, 10.0F);
-            modalContext.canvas
-                .AddRectFilled(detailMin, detailMax, context.colors.modalSidebarInset,
-                               detailRounding)
-                .Unwrap();
-            modalContext.canvas
-                .AddRect(detailMin, detailMax, context.colors.popupBorder, detailRounding)
-                .Unwrap();
+            DUCT_TRY(modalContext.canvas.AddRectFilled(
+                detailMin, detailMax, context.colors.modalSidebarInset, detailRounding));
+            DUCT_TRY(modalContext.canvas.AddRect(detailMin, detailMax, context.colors.popupBorder,
+                                                 detailRounding));
 
             auto cursor = SetCanvasCursor(
                 context, dgui::Vec2{detailMin.x + detailPadding, detailMin.y + detailPadding});
@@ -136,7 +135,7 @@ namespace duct::editor::project_manager {
                     .stableId =
                         startup ? "pm.startup_error.detail" : "pm.operation_feedback.detail",
                     .size = dgui::Vec2{layout.detail.width - detailPadding * 2.0F,
-                                           layout.detail.height - detailPadding * 2.0F},
+                                       layout.detail.height - detailPadding * 2.0F},
                     .border = false,
                     .resetScrollToTop = !startup && state.operationFeedbackDetailScrollResetPending,
                 });
@@ -158,8 +157,7 @@ namespace duct::editor::project_manager {
             }
         }
 
-        const dgui::Vec2 actionMax{max.x - Scaled(context, 20.0F),
-                                         max.y - Scaled(context, 11.0F)};
+        const dgui::Vec2 actionMax{max.x - Scaled(context, 20.0F), max.y - Scaled(context, 11.0F)};
         const bool canReset = feedback.recovery == RecoveryAction::ResetRecentProjects;
         const std::string_view actionLabel =
             startup ? "Back to Projects" : (canReset ? "Reset Recent List" : "Dismiss");
@@ -171,15 +169,13 @@ namespace duct::editor::project_manager {
             return Result<void>::Err(std::move(actionWidthResult).TakeError());
         }
         const float actionWidth = actionWidthResult.Unwrap();
-        const dgui::Vec2 actionMin{actionMax.x - actionWidth,
-                                         actionMax.y - Scaled(context, 42.0F)};
+        const dgui::Vec2 actionMin{actionMax.x - actionWidth, actionMax.y - Scaled(context, 42.0F)};
         const editor_widgets::ActionSemantics actionSemantics =
-            startup
-                ? editor_widgets::ActionSemantics{.role =
-                                                          editor_widgets::ActionRole::Primary}
-            : canReset ? editor_widgets::ActionSemantics{.effect = editor_widgets::
-                                                                 ActionEffect::DestructiveEntry}
-                       : editor_widgets::ActionSemantics{};
+            startup ? editor_widgets::ActionSemantics{.role = editor_widgets::ActionRole::Primary}
+            : canReset
+                ? editor_widgets::
+                      ActionSemantics{.effect = editor_widgets::ActionEffect::DestructiveEntry}
+                : editor_widgets::ActionSemantics{};
         auto actionButton = TextAction(
             modalContext, startup ? "pm_startup_error_continue" : "pm_operation_feedback_primary",
             actionLabel, actionMin, actionMax, actionSemantics);
@@ -195,8 +191,7 @@ namespace duct::editor::project_manager {
             if (dismissWidthResult.IsErr()) {
                 return Result<void>::Err(std::move(dismissWidthResult).TakeError());
             }
-            const dgui::Vec2 dismissMin{dismissMax.x - dismissWidthResult.Unwrap(),
-                                            actionMin.y};
+            const dgui::Vec2 dismissMin{dismissMax.x - dismissWidthResult.Unwrap(), actionMin.y};
             auto dismiss = TextAction(modalContext, "pm_operation_feedback_dismiss", "Dismiss",
                                       dismissMin, dismissMax, {});
             if (dismiss.IsErr()) {

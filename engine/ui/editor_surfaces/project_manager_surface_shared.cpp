@@ -62,8 +62,7 @@ namespace duct::editor::project_manager {
     });
 }
 
-[[nodiscard]] auto BindCurrentWindow(const DrawContext& parent)
-    -> Result<DrawContext> {
+[[nodiscard]] auto BindCurrentWindow(const DrawContext& parent) -> Result<DrawContext> {
     if (parent.frame == nullptr || parent.dgui == nullptr) {
         return Result<DrawContext>::Err(ErrorCode::InvalidData,
                                         "ProjectManager draw context requires a DGUI frame",
@@ -95,15 +94,17 @@ namespace duct::editor::project_manager {
     return std::move(measured).UnwrapOr(dgui::Vec2{});
 }
 
-void Text(dgui::Canvas& canvas, const ui_theme::FontBinding& font, const dgui::Vec2& pos,
-          dgui::Color color, std::string_view text) noexcept {
-    canvas.AddText(font, pos, color, text).Unwrap();
+[[nodiscard]] auto Text(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
+                        const dgui::Vec2& pos, dgui::Color color, std::string_view text)
+    -> Result<void> {
+    return canvas.AddText(font, pos, color, text);
 }
 
-void ClippedText(dgui::Canvas& canvas, const ui_theme::FontBinding& font, const dgui::Vec2& pos,
-                 dgui::Color color, std::string_view text, const dgui::Vec2& clipMin,
-                 const dgui::Vec2& clipMax) noexcept {
-    canvas.AddTextClipped(font, pos, color, text, clipMin, clipMax).Unwrap();
+[[nodiscard]] auto ClippedText(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
+                               const dgui::Vec2& pos, dgui::Color color, std::string_view text,
+                               const dgui::Vec2& clipMin, const dgui::Vec2& clipMax)
+    -> Result<void> {
+    return canvas.AddTextClipped(font, pos, color, text, clipMin, clipMax);
 }
 
 [[nodiscard]] auto OpenPopup(const DrawContext& context, std::string_view id) -> Result<void> {
@@ -178,30 +179,27 @@ void CloseDguiScope(dgui::PopupScope& scope, Result<void>& result) {
     return context.canvas.AddIcon(role, min, max, tint);
 }
 
-[[nodiscard]] auto
-DrawStructuredModalShell(const DrawContext& context, const char* closeStableId,
-                         std::string_view title, const dgui::Vec2& min,
-                         const dgui::Vec2& max, const dgui::Vec2& headerMax,
-                         const dgui::Vec2& footerMin, float headerDividerOffsetY)
+[[nodiscard]] auto DrawStructuredModalShell(const DrawContext& context, const char* closeStableId,
+                                            std::string_view title, const dgui::Vec2& min,
+                                            const dgui::Vec2& max, const dgui::Vec2& headerMax,
+                                            const dgui::Vec2& footerMin, float headerDividerOffsetY)
     -> Result<editor_widgets::StructuredModalResult> {
-    return editor_widgets::StructuredModal(
-        *context.dgui, context.canvas,
-        {
-            .id = {.value = closeStableId},
-            .title = title,
-            .modalRect = {.min = min, .max = max},
-            .headerRect = {.min = min, .max = headerMax},
-            .bodyRect = {.min = {.x = min.x, .y = headerMax.y},
-                         .max = {.x = max.x, .y = footerMin.y}},
-            .footerRect = {.min = footerMin, .max = max},
-            .headerDividerOffsetY = headerDividerOffsetY,
-        });
+    return editor_widgets::StructuredModal(*context.dgui, context.canvas,
+                                           {
+                                               .id = {.value = closeStableId},
+                                               .title = title,
+                                               .modalRect = {.min = min, .max = max},
+                                               .headerRect = {.min = min, .max = headerMax},
+                                               .bodyRect = {.min = {.x = min.x, .y = headerMax.y},
+                                                            .max = {.x = max.x, .y = footerMin.y}},
+                                               .footerRect = {.min = footerMin, .max = max},
+                                               .headerDividerOffsetY = headerDividerOffsetY,
+                                           });
 }
 
 [[nodiscard]] auto ActionButton(const DrawContext& context, const char* id, std::string_view label,
                                 ui_theme::EditorIconRole role, const dgui::Vec2& min,
-                                const dgui::Vec2& max,
-                                editor_widgets::ActionSemantics semantics,
+                                const dgui::Vec2& max, editor_widgets::ActionSemantics semantics,
                                 ButtonContentLayout contentLayout, bool drawIcon) -> Result<bool> {
     return DrawActionButton(Controls(context), ActionButtonDesc{
                                                    .stableId = id,
@@ -238,9 +236,9 @@ void CopyPreviewBuffer(char* destination, std::size_t capacity, std::string_view
     destination[count] = '\0';
 }
 
-void DrawEmptyState(const DrawContext& context, std::string_view title,
-                    std::string_view detailLine1, std::string_view detailLine2,
-                    const dgui::Vec2& min, const dgui::Vec2& max) noexcept {
+[[nodiscard]] auto DrawEmptyState(const DrawContext& context, std::string_view title,
+                                  std::string_view detailLine1, std::string_view detailLine2,
+                                  const dgui::Vec2& min, const dgui::Vec2& max) -> Result<void> {
     const float titleToDetailGap = Scaled(context, 12.0F);
     const float detailLineGap = Scaled(context, 4.0F);
     const dgui::Vec2 titleSize = TextSize(context.fonts.ui, title);
@@ -252,19 +250,20 @@ void DrawEmptyState(const DrawContext& context, std::string_view title,
     const float blockHeight = titleSize.y + titleToDetailGap + detailHeight;
     const float blockTop = min.y + (max.y - min.y - blockHeight) * 0.5F;
 
-    Text(context.canvas, context.fonts.ui,
-         dgui::Vec2{min.x + (max.x - min.x - titleSize.x) * 0.5F, blockTop},
-         context.colors.text, title);
+    DUCT_TRY(Text(context.canvas, context.fonts.ui,
+                  dgui::Vec2{min.x + (max.x - min.x - titleSize.x) * 0.5F, blockTop},
+                  context.colors.text, title));
     const float detailTop = blockTop + titleSize.y + titleToDetailGap;
-    Text(context.canvas, context.fonts.small,
-         dgui::Vec2{min.x + (max.x - min.x - detailLine1Size.x) * 0.5F, detailTop},
-         context.colors.secondary, detailLine1);
+    DUCT_TRY(Text(context.canvas, context.fonts.small,
+                  dgui::Vec2{min.x + (max.x - min.x - detailLine1Size.x) * 0.5F, detailTop},
+                  context.colors.secondary, detailLine1));
     if (!detailLine2.empty()) {
-        Text(context.canvas, context.fonts.small,
-             dgui::Vec2{min.x + (max.x - min.x - detailLine2Size.x) * 0.5F,
-                            detailTop + detailLine1Size.y + detailLineGap},
-             context.colors.secondary, detailLine2);
+        DUCT_TRY(Text(context.canvas, context.fonts.small,
+                      dgui::Vec2{min.x + (max.x - min.x - detailLine2Size.x) * 0.5F,
+                                 detailTop + detailLine1Size.y + detailLineGap},
+                      context.colors.secondary, detailLine2));
     }
+    return Result<void>::Ok();
 }
 
 void OpenNewProjectModal(const ContentView& content, SurfaceState& state, int templateIndex) {
@@ -339,14 +338,14 @@ void ClearConfirmation(SurfaceState& state) {
                              ContainsAsciiCaseInsensitive(item.category, query));
 }
 
-void DrawSettingsSectionHeader(const DrawContext& context, std::string_view label,
-                               const dgui::Vec2& min, float width) {
-    DrawSectionHeader(Controls(context), label, min, width);
+auto DrawSettingsSectionHeader(const DrawContext& context, std::string_view label,
+                               const dgui::Vec2& min, float width) -> Result<void> {
+    return DrawSectionHeader(Controls(context), label, min, width);
 }
 
-void DrawSettingsRowLabel(const DrawContext& context, std::string_view label,
-                          const dgui::Vec2& min, const dgui::Vec2& max, float controlLeft) {
-    DrawRowLabel(Controls(context), label, min, max, controlLeft);
+auto DrawSettingsRowLabel(const DrawContext& context, std::string_view label, const dgui::Vec2& min,
+                          const dgui::Vec2& max, float controlLeft) -> Result<void> {
+    return DrawRowLabel(Controls(context), label, min, max, controlLeft);
 }
 
 [[nodiscard]] auto DrawSettingsSelect(const DrawContext& context, const char* id,

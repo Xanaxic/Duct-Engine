@@ -254,14 +254,14 @@ struct PathFieldResult {
 [[nodiscard]] auto BadgeWidth(const CanvasContext& context, std::string_view label) noexcept
     -> float;
 
-void DrawPanelFrame(const CanvasContext& context, dgui::Vec2 min, dgui::Vec2 max,
-                    bool border = true) noexcept;
+[[nodiscard]] auto DrawPanelFrame(const CanvasContext& context, dgui::Vec2 min, dgui::Vec2 max,
+                                  bool border = true) -> Result<void>;
 
-void DrawCenteredMessage(const CanvasContext& context, std::string_view label, dgui::Vec2 min,
-                         dgui::Vec2 max) noexcept;
+[[nodiscard]] auto DrawCenteredMessage(const CanvasContext& context, std::string_view label,
+                                       dgui::Vec2 min, dgui::Vec2 max) -> Result<void>;
 
-void DrawBadge(const CanvasContext& context, std::string_view label, TagTone tone,
-               dgui::Vec2 min) noexcept;
+[[nodiscard]] auto DrawBadge(const CanvasContext& context, std::string_view label, TagTone tone,
+                             dgui::Vec2 min) -> Result<void>;
 
 [[nodiscard]] auto DrawActionButton(const CanvasContext& context, const ActionButtonDesc& desc)
     -> Result<bool>;
@@ -324,10 +324,10 @@ void DrawBadge(const CanvasContext& context, std::string_view label, TagTone ton
 [[nodiscard]] auto DrawToggle(const CanvasContext& context, const char* stableId, bool& value,
                               dgui::Vec2 min, dgui::Vec2 max) -> Result<void>;
 
-void DrawSectionHeader(const CanvasContext& context, std::string_view label, dgui::Vec2 min,
-                       float width) noexcept;
+[[nodiscard]] auto DrawSectionHeader(const CanvasContext& context, std::string_view label,
+                                     dgui::Vec2 min, float width) -> Result<void>;
 
-void DrawRowLabel(const CanvasContext& context, std::string_view label, dgui::Vec2 min,
-                  dgui::Vec2 max, float controlLeft) noexcept;
+[[nodiscard]] auto DrawRowLabel(const CanvasContext& context, std::string_view label,
+                                dgui::Vec2 min, dgui::Vec2 max, float controlLeft) -> Result<void>;
 
 } // namespace duct::editor::project_manager

@@ -159,17 +159,18 @@ struct DrawContext {
 [[nodiscard]] auto Max(const dgui::Vec2& origin, const Rect& rect) noexcept -> dgui::Vec2;
 [[nodiscard]] auto TextSize(const ui_theme::FontBinding& font, std::string_view text) noexcept
     -> dgui::Vec2;
-void Text(dgui::Canvas& canvas, const ui_theme::FontBinding& font, const dgui::Vec2& pos,
-          dgui::Color color, std::string_view text) noexcept;
-void ClippedText(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
-                 const dgui::Vec2& pos, dgui::Color color, std::string_view text,
-                 const dgui::Vec2& clipMin, const dgui::Vec2& clipMax) noexcept;
+[[nodiscard]] auto Text(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
+                        const dgui::Vec2& pos, dgui::Color color, std::string_view text)
+    -> Result<void>;
+[[nodiscard]] auto ClippedText(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
+                               const dgui::Vec2& pos, dgui::Color color, std::string_view text,
+                               const dgui::Vec2& clipMin, const dgui::Vec2& clipMax)
+    -> Result<void>;
 
 [[nodiscard]] auto OpenPopup(const DrawContext& context, std::string_view id) -> Result<void>;
 [[nodiscard]] auto CloseCurrentPopup(const DrawContext& context) -> Result<void>;
 [[nodiscard]] auto IsPopupOpen(const DrawContext& context, std::string_view id) -> Result<bool>;
-[[nodiscard]] auto SetCanvasCursor(const DrawContext& context, dgui::Vec2 position)
-    -> Result<void>;
+[[nodiscard]] auto SetCanvasCursor(const DrawContext& context, dgui::Vec2 position) -> Result<void>;
 [[nodiscard]] auto SetCanvasWindowPlacement(const DrawContext& context, dgui::Vec2 position,
                                             dgui::Vec2 size) -> Result<void>;
 [[nodiscard]] auto AddCanvasDummy(const DrawContext& context, dgui::Vec2 size) -> Result<void>;
@@ -188,16 +189,15 @@ void CloseDguiScope(dgui::PopupScope& scope, Result<void>& result);
 [[nodiscard]] auto Icon(const DrawContext& context, ui_theme::EditorIconRole role,
                         const dgui::Vec2& min, const dgui::Vec2& max, dgui::Color tint)
     -> Result<void>;
-[[nodiscard]] auto
-DrawStructuredModalShell(const DrawContext& context, const char* closeStableId,
-                         std::string_view title, const dgui::Vec2& min,
-                         const dgui::Vec2& max, const dgui::Vec2& headerMax,
-                         const dgui::Vec2& footerMin, float headerDividerOffsetY = 0.0F)
+[[nodiscard]] auto DrawStructuredModalShell(const DrawContext& context, const char* closeStableId,
+                                            std::string_view title, const dgui::Vec2& min,
+                                            const dgui::Vec2& max, const dgui::Vec2& headerMax,
+                                            const dgui::Vec2& footerMin,
+                                            float headerDividerOffsetY = 0.0F)
     -> Result<editor_widgets::StructuredModalResult>;
 [[nodiscard]] auto ActionButton(const DrawContext& context, const char* id, std::string_view label,
                                 ui_theme::EditorIconRole role, const dgui::Vec2& min,
-                                const dgui::Vec2& max,
-                                editor_widgets::ActionSemantics semantics,
+                                const dgui::Vec2& max, editor_widgets::ActionSemantics semantics,
                                 ButtonContentLayout contentLayout = ButtonContentLayout::Centered,
                                 bool drawIcon = true) -> Result<bool>;
 [[nodiscard]] auto TextAction(const DrawContext& context, const char* id, std::string_view label,
@@ -206,9 +206,9 @@ DrawStructuredModalShell(const DrawContext& context, const char* closeStableId,
     -> Result<bool>;
 
 void CopyPreviewBuffer(char* destination, std::size_t capacity, std::string_view source);
-void DrawEmptyState(const DrawContext& context, std::string_view title,
-                    std::string_view detailLine1, std::string_view detailLine2,
-                    const dgui::Vec2& min, const dgui::Vec2& max) noexcept;
+[[nodiscard]] auto DrawEmptyState(const DrawContext& context, std::string_view title,
+                                  std::string_view detailLine1, std::string_view detailLine2,
+                                  const dgui::Vec2& min, const dgui::Vec2& max) -> Result<void>;
 void OpenNewProjectModal(const ContentView& content, SurfaceState& state, int templateIndex);
 void OpenSaveTemplateModal(const ContentView& content, SurfaceState& state, int sourceProjectIndex);
 void OpenConfirmationModal(SurfaceState& state, Confirmation confirmation, int index);
@@ -230,14 +230,14 @@ template <typename View>
     return names;
 }
 
-void DrawSettingsSectionHeader(const DrawContext& context, std::string_view label,
-                               const dgui::Vec2& min, float width);
-void DrawSettingsRowLabel(const DrawContext& context, std::string_view label,
-                          const dgui::Vec2& min, const dgui::Vec2& max, float controlLeft);
+[[nodiscard]] auto DrawSettingsSectionHeader(const DrawContext& context, std::string_view label,
+                                             const dgui::Vec2& min, float width) -> Result<void>;
+[[nodiscard]] auto DrawSettingsRowLabel(const DrawContext& context, std::string_view label,
+                                        const dgui::Vec2& min, const dgui::Vec2& max,
+                                        float controlLeft) -> Result<void>;
 [[nodiscard]] auto DrawSettingsSelect(const DrawContext& context, const char* id,
                                       std::span<const char* const> items, int& selectedIndex,
-                                      const dgui::Vec2& min, const dgui::Vec2& max)
-    -> Result<void>;
+                                      const dgui::Vec2& min, const dgui::Vec2& max) -> Result<void>;
 [[nodiscard]] auto DrawProjectLocationControl(const DrawContext& context, const char* id,
                                               std::string& value, const dgui::Vec2& min,
                                               const dgui::Vec2& max) -> Result<PathFieldResult>;
@@ -253,8 +253,7 @@ void DrawSettingsRowLabel(const DrawContext& context, std::string_view label,
                                              const dgui::Vec2& min, const dgui::Vec2& max)
     -> Result<void>;
 [[nodiscard]] auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
-                                      const dgui::Vec2& min, const dgui::Vec2& max)
-    -> Result<void>;
+                                      const dgui::Vec2& min, const dgui::Vec2& max) -> Result<void>;
 
 [[nodiscard]] auto DrawSettingsModal(const DrawContext& context, const dgui::Vec2& origin,
                                      const dgui::Vec2& canvasSize, SurfaceState& state,

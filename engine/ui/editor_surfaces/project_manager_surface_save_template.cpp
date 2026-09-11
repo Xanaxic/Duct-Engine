@@ -2,6 +2,8 @@
 
 #include "engine/ui/editor_surfaces/project_manager_surface_actions_internal.h"
 
+#include "engine/core/error/result_macros.h"
+
 #include <algorithm>
 #include <array>
 #include <cfloat>
@@ -37,12 +39,12 @@ namespace duct::editor::project_manager {
     }
     auto modalStyleResult =
         dgui::StyleScope::Begin(*context.dgui, dgui::StyleScopeDesc{
-                                                       .preset = dgui::StylePreset::ModalPopup,
-                                                       .padding = dgui::Vec2{0.0F, 0.0F},
-                                                       .firstColor = context.colors.modal,
-                                                       .secondColor = context.colors.popupBorder,
-                                                       .thirdColor = context.colors.dimOverlay,
-                                                   });
+                                                   .preset = dgui::StylePreset::ModalPopup,
+                                                   .padding = dgui::Vec2{0.0F, 0.0F},
+                                                   .firstColor = context.colors.modal,
+                                                   .secondColor = context.colors.popupBorder,
+                                                   .thirdColor = context.colors.dimOverlay,
+                                               });
     if (modalStyleResult.IsErr()) {
         return Result<void>::Err(std::move(modalStyleResult).TakeError());
     }
@@ -56,11 +58,11 @@ namespace duct::editor::project_manager {
     auto result = Result<void>::Ok();
     auto modalScopeResult =
         dgui::PopupScope::BeginModal(*context.dgui, dgui::PopupDesc{
-                                                            .stableId = kSaveTemplateModalId,
-                                                            .noCollapse = true,
-                                                            .autoResize = false,
-                                                            .applyDefaultModalStyle = false,
-                                                        });
+                                                        .stableId = kSaveTemplateModalId,
+                                                        .noCollapse = true,
+                                                        .autoResize = false,
+                                                        .applyDefaultModalStyle = false,
+                                                    });
     if (modalScopeResult.IsErr()) {
         return Result<void>::Err(std::move(modalScopeResult).TakeError());
     }
@@ -134,21 +136,20 @@ namespace duct::editor::project_manager {
 
                 const dgui::Vec2 childOrigin = childContext.canvas.WindowPosition();
                 const dgui::Vec2 leftMin{childOrigin.x + layout.contentPadding,
-                                             childOrigin.y + layout.contentPadding};
+                                         childOrigin.y + layout.contentPadding};
                 const dgui::Vec2 rightMin{
                     leftMin.x + layout.leftColumn.width + Scaled(context, 28.0F), leftMin.y};
                 const float leftColumnMaxX = leftMin.x + layout.leftColumn.width;
                 const float rightColumnMaxX = rightMin.x + layout.rightColumn.width;
                 const float dividerX = leftColumnMaxX + Scaled(context, 14.0F);
-                childContext.canvas
-                    .AddLine(dgui::Vec2{dividerX, leftMin.y},
-                             dgui::Vec2{dividerX, footerMin.y - Scaled(context, 20.0F)},
-                             context.colors.border)
-                    .Unwrap();
+                DUCT_TRY(childContext.canvas.AddLine(
+                    dgui::Vec2{dividerX, leftMin.y},
+                    dgui::Vec2{dividerX, footerMin.y - Scaled(context, 20.0F)},
+                    context.colors.border));
 
                 const auto projectNames = SelectNames(content.projects);
-                Text(childContext.canvas, context.fonts.small, leftMin, context.colors.secondary,
-                     "Source Project");
+                DUCT_TRY(Text(childContext.canvas, context.fonts.small, leftMin,
+                              context.colors.secondary, "Source Project"));
                 const dgui::Vec2 sourceMin{leftMin.x, leftMin.y + Scaled(context, 25.0F)};
                 const dgui::Vec2 sourceMax{leftColumnMaxX, sourceMin.y + Scaled(context, 44.0F)};
                 auto source =
@@ -160,16 +161,16 @@ namespace duct::editor::project_manager {
                 const ProjectView& selectedProject =
                     content
                         .projects[static_cast<std::size_t>(state.saveTemplateSourceProjectIndex)];
-                ClippedText(childContext.canvas, context.fonts.small,
-                            dgui::Vec2{leftMin.x, sourceMax.y + Scaled(context, 9.0F)},
-                            context.colors.muted, selectedProject.path,
-                            dgui::Vec2{leftMin.x, sourceMax.y},
-                            dgui::Vec2{leftColumnMaxX, sourceMax.y + Scaled(context, 28.0F)});
+                DUCT_TRY(ClippedText(
+                    childContext.canvas, context.fonts.small,
+                    dgui::Vec2{leftMin.x, sourceMax.y + Scaled(context, 9.0F)},
+                    context.colors.muted, selectedProject.path, dgui::Vec2{leftMin.x, sourceMax.y},
+                    dgui::Vec2{leftColumnMaxX, sourceMax.y + Scaled(context, 28.0F)}));
 
                 const float nameLabelY = leftMin.y + Scaled(context, 108.0F);
-                Text(childContext.canvas, context.fonts.small,
-                     dgui::Vec2{leftMin.x, nameLabelY}, context.colors.secondary,
-                     "Template Name");
+                DUCT_TRY(Text(childContext.canvas, context.fonts.small,
+                              dgui::Vec2{leftMin.x, nameLabelY}, context.colors.secondary,
+                              "Template Name"));
                 const dgui::Vec2 nameMin{leftMin.x, nameLabelY + Scaled(context, 25.0F)};
                 const dgui::Vec2 nameMax{leftColumnMaxX, nameMin.y + Scaled(context, 44.0F)};
                 auto nameInput =
@@ -182,21 +183,21 @@ namespace duct::editor::project_manager {
                 nameMissing = templateName.empty() || IsBlank(templateName);
                 nameInvalid = !nameMissing && HasInvalidProjectNameCharacter(templateName);
                 if (nameMissing || nameInvalid) {
-                    Text(childContext.canvas, context.fonts.small,
-                         dgui::Vec2{leftMin.x, nameMax.y + Scaled(context, 7.0F)},
-                         context.colors.error,
-                         nameMissing ? "Enter a template name"
-                                     : "Template name contains invalid path characters");
+                    DUCT_TRY(Text(childContext.canvas, context.fonts.small,
+                                  dgui::Vec2{leftMin.x, nameMax.y + Scaled(context, 7.0F)},
+                                  context.colors.error,
+                                  nameMissing ? "Enter a template name"
+                                              : "Template name contains invalid path characters"));
                 }
 
                 const float descriptionLabelY = leftMin.y + Scaled(context, 216.0F);
-                Text(childContext.canvas, context.fonts.small,
-                     dgui::Vec2{leftMin.x, descriptionLabelY}, context.colors.secondary,
-                     "Description");
+                DUCT_TRY(Text(childContext.canvas, context.fonts.small,
+                              dgui::Vec2{leftMin.x, descriptionLabelY}, context.colors.secondary,
+                              "Description"));
                 const dgui::Vec2 descriptionMin{leftMin.x,
-                                                    descriptionLabelY + Scaled(context, 25.0F)};
+                                                descriptionLabelY + Scaled(context, 25.0F)};
                 const dgui::Vec2 descriptionMax{leftColumnMaxX,
-                                                    descriptionMin.y + Scaled(context, 96.0F)};
+                                                descriptionMin.y + Scaled(context, 96.0F)};
                 auto descriptionInput = DrawPreviewMultilineInput(
                     childContext, "save_template_description", state.saveTemplateDescription,
                     sizeof(state.saveTemplateDescription), descriptionMin, descriptionMax);
@@ -204,8 +205,8 @@ namespace duct::editor::project_manager {
                     result = Result<void>::Err(std::move(descriptionInput).TakeError());
                 }
 
-                DrawSettingsSectionHeader(childContext, "Template Contents", rightMin,
-                                          layout.rightColumn.width);
+                DUCT_TRY(DrawSettingsSectionHeader(childContext, "Template Contents", rightMin,
+                                                   layout.rightColumn.width));
                 float toggleY = rightMin.y + Scaled(context, 42.0F);
                 const float toggleHeight = Scaled(context, 46.0F);
                 const auto recordToggleError = [&result](Result<void>&& toggle) {
@@ -225,8 +226,7 @@ namespace duct::editor::project_manager {
                 toggleY += toggleHeight;
                 recordToggleError(DrawTemplateContentToggle(
                     childContext, "pm.save_template.include_default_scene", "Default Scene",
-                    state.saveTemplateIncludeDefaultScene, false,
-                    dgui::Vec2{rightMin.x, toggleY},
+                    state.saveTemplateIncludeDefaultScene, false, dgui::Vec2{rightMin.x, toggleY},
                     dgui::Vec2{rightColumnMaxX, toggleY + toggleHeight}));
                 toggleY += toggleHeight;
                 bool manifestIncluded = true;
@@ -236,20 +236,22 @@ namespace duct::editor::project_manager {
                     dgui::Vec2{rightColumnMaxX, toggleY + toggleHeight}));
 
                 const float detailsY = toggleY + toggleHeight + Scaled(context, 24.0F);
-                Text(childContext.canvas, context.fonts.small, dgui::Vec2{rightMin.x, detailsY},
-                     context.colors.secondary, "Template Type");
+                DUCT_TRY(Text(childContext.canvas, context.fonts.small,
+                              dgui::Vec2{rightMin.x, detailsY}, context.colors.secondary,
+                              "Template Type"));
                 const dgui::Vec2 typeSize = TextSize(context.fonts.small, "Custom");
-                Text(childContext.canvas, context.fonts.small,
-                     dgui::Vec2{rightColumnMaxX - typeSize.x, detailsY}, context.colors.accent,
-                     "Custom");
-                Text(childContext.canvas, context.fonts.small,
-                     dgui::Vec2{rightMin.x, detailsY + Scaled(context, 32.0F)},
-                     context.colors.secondary, "Compatible Engine");
+                DUCT_TRY(Text(childContext.canvas, context.fonts.small,
+                              dgui::Vec2{rightColumnMaxX - typeSize.x, detailsY},
+                              context.colors.accent, "Custom"));
+                DUCT_TRY(Text(childContext.canvas, context.fonts.small,
+                              dgui::Vec2{rightMin.x, detailsY + Scaled(context, 32.0F)},
+                              context.colors.secondary, "Compatible Engine"));
                 const dgui::Vec2 engineSize =
                     TextSize(context.fonts.small, content.summary.customTemplateEngineText);
-                Text(childContext.canvas, context.fonts.small,
-                     dgui::Vec2{rightColumnMaxX - engineSize.x, detailsY + Scaled(context, 32.0F)},
-                     context.colors.text, content.summary.customTemplateEngineText);
+                DUCT_TRY(Text(
+                    childContext.canvas, context.fonts.small,
+                    dgui::Vec2{rightColumnMaxX - engineSize.x, detailsY + Scaled(context, 32.0F)},
+                    context.colors.text, content.summary.customTemplateEngineText));
                 auto scrollCursor = SetCanvasCursor(
                     childContext,
                     dgui::Vec2{childOrigin.x, childOrigin.y + Scaled(context, 425.0F)});
@@ -280,27 +282,25 @@ namespace duct::editor::project_manager {
             return Result<void>::Err(std::move(saveWidthResult).TakeError());
         }
 
-        const dgui::Vec2 saveMax{max.x - Scaled(context, 20.0F),
-                                     max.y - Scaled(context, 11.0F)};
+        const dgui::Vec2 saveMax{max.x - Scaled(context, 20.0F), max.y - Scaled(context, 11.0F)};
         const dgui::Vec2 saveMin{saveMax.x - saveWidthResult.Unwrap(),
-                                     saveMax.y - Scaled(context, 42.0F)};
+                                 saveMax.y - Scaled(context, 42.0F)};
         const dgui::Vec2 cancelMax{saveMin.x - Scaled(context, 8.0F), saveMax.y};
         const dgui::Vec2 cancelMin{cancelMax.x - cancelWidthResult.Unwrap(), saveMin.y};
         const std::string footerSummary = std::string("Custom Template  ·  ") +
                                           std::string(content.summary.customTemplateEngineText);
-        ClippedText(
+        DUCT_TRY(ClippedText(
             modalContext.canvas, context.fonts.small,
             dgui::Vec2{min.x + Scaled(context, 20.0F), footerMin.y + Scaled(context, 24.0F)},
             context.colors.secondary, footerSummary,
             dgui::Vec2{min.x + Scaled(context, 20.0F), footerMin.y},
-            dgui::Vec2{cancelMin.x - Scaled(context, 8.0F), max.y});
+            dgui::Vec2{cancelMin.x - Scaled(context, 8.0F), max.y}));
 
         const bool saveEnabled = !nameMissing && !nameInvalid;
         auto cancel =
             TextAction(modalContext, "pm_save_template_cancel", "Cancel", cancelMin, cancelMax, {});
-        auto save =
-            TextAction(modalContext, "pm_save_template_save", "Save Template", saveMin, saveMax,
-                       {.role = editor_widgets::ActionRole::Primary}, saveEnabled);
+        auto save = TextAction(modalContext, "pm_save_template_save", "Save Template", saveMin,
+                               saveMax, {.role = editor_widgets::ActionRole::Primary}, saveEnabled);
         if (cancel.IsErr() || save.IsErr()) {
             auto& error = cancel.IsErr() ? cancel : save;
             return Result<void>::Err(std::move(error).TakeError());
