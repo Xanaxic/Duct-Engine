@@ -1,3 +1,4 @@
+# Formatter version is pinned in tools/clang-format-version.txt.
 BasedOnStyle: LLVM
 IndentWidth: 4
 ColumnLimit: 100

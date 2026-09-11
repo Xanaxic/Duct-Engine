@@ -125,7 +125,7 @@ Duct Engine/
 ├── CMakePresets.json                     ← CMake presets (debug, dev, release, ci)
 ├── vcpkg.json                            ← vcpkg manifest (declarative dependencies)
 ├── vcpkg-configuration.json              ← vcpkg custom registries / overlays
-├── .clang-format                         ← Formatting rules
+├── .clang-format                         ← Formatting rules; version pin in tools/clang-format-version.txt
 └── .clang-tidy                           ← Static analysis checks
 ```
 
@@ -1066,15 +1066,21 @@ Key deviations from pure LLVM style:
 - 100-column limit (LLVM default is 80)
 - Left-aligned pointers (`int* p` not `int *p`)
 
-Enforcement is done via CI check (staged for Phase 1). Pre-commit formatting:
+The formatter version is pinned in `tools/clang-format-version.txt` (`22.1.4`). Hosted CI
+installs that exact PyPI `clang-format` wheel and fails if `clang-format --version` does not
+match. Do not use apt/`PATH` LLVM 18/19/23; those rewrite trailing-return `auto` and other
+constructs differently and will fight the pin.
 
 ```bash
-# Format all engine sources
-find engine -name '*.cpp' -o -name '*.h' | xargs clang-format -i
-
-# Check only (CI mode)
-find engine -name '*.cpp' -o -name '*.h' | xargs clang-format --dry-run --Werror
+python -m pip install "clang-format==$(tr -d '[:space:]' < tools/clang-format-version.txt)"
+python tools/check_clang_format.py --root . --version-only
+python tools/check_clang_format.py --root . --files path/to/changed.cpp
+python tools/check_clang_format.py --root .
 ```
+
+Whole-tree dry-run is the local check command. It is not fail-closed in hosted CI yet: the
+tree still has files that 22.1.4 would rewrite. Format only the files in the current change
+until a dedicated normalization pass lands.
 
 ---
 
@@ -1360,13 +1366,15 @@ target_link_libraries(duct_application PRIVATE
 
 ### What CI Does
 
+Preflight installs `clang-format` from `tools/clang-format-version.txt` and runs
+`python tools/check_clang_format.py --root . --version-only` before any compiler job.
+
 For each matrix entry:
 1. Install Linux host packages for Ninja, GCC/Clang, Vulkan loader development files, SDL window headers, Wayland/X11 headers, `glslangValidator`, and SPIR-V tools.
 2. Configure with the compiler-specific Linux preset (`linux-gcc-vcpkg-env` or `linux-clang-vcpkg-env`) and `DUCT_REQUIRE_SHADER_VALIDATION_TOOLS=ON`.
 3. Build with the matching build preset.
 4. Run `tools/check_include_boundaries.py --root .`.
 5. Run unit tests, including `duct_validate_shaders`, plus non-GPU/window integration tests with the matching Linux test preset.
-6. (Planned) Run `clang-format --dry-run -Werror` format check.
 
 ### Why No GPU Tests in CI
 

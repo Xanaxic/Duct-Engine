@@ -130,7 +130,7 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
 | 编译 | Windows 本地使用 `debug-msvc-vcpkg-ninja`；失败或静默停滞时回退 `debug-clangcl-vcpkg` |
 | CTest | 默认非 GPU 测试走 `debug-msvc-ninja-no-benchmark`；compiler fallback 对应 `debug-clangcl` |
 | CI | `.github/workflows/ci.yml` 覆盖 hosted Ubuntu CPU/tooling 门禁；渲染相关 PR 记录本地 GPU 证据需求，但不调度仓库中不存在的 GPU runner |
-| 代码格式 | `.clang-format` 规范 |
+| 代码格式 | `.clang-format` + 钉死的 `tools/clang-format-version.txt`；`python tools/check_clang_format.py --root . --version-only` |
 | Include Boundary | `python tools/check_include_boundaries.py` |
 
 ### 如何运行

@@ -106,3 +106,13 @@ def test_linux_setup_selects_the_repo_pinned_vcpkg_toolchain() -> None:
     assert "cmake/vcpkg-version.txt" in setup_action
     assert 'git -C "$VCPKG_ROOT" checkout --detach "$pinned_commit"' in setup_action
     assert '"$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics' in setup_action
+
+
+def test_ci_preflight_installs_and_checks_the_pinned_clang_format() -> None:
+    workflow = _read(".github/workflows/ci.yml")
+    pin = _read("tools/clang-format-version.txt").strip()
+
+    assert pin == "22.1.4"
+    assert "tools/clang-format-version.txt" in workflow
+    assert "python tools/check_clang_format.py --root . --version-only" in workflow
+    assert "clang-format==$(tr -d '[:space:]' < tools/clang-format-version.txt)" in workflow

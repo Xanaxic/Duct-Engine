@@ -70,6 +70,12 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Install pinned clang-format
+        run: python -m pip install "clang-format==$(tr -d '[:space:]' < tools/clang-format-version.txt)"
+
+      - name: Check pinned clang-format version
+        run: python tools/check_clang_format.py --root . --version-only
+
       - name: Install ArchMap
         run: python -m pip install -e tools/archmap[test]
 

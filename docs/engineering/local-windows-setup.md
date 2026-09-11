@@ -10,6 +10,10 @@ them.
 - Visual Studio Build Tools or Visual Studio with the MSVC C++ workload.
 - CMake available on `PATH`.
 - Git available on `PATH`.
+- clang-format 22.1.4 on `PATH`, matching `tools/clang-format-version.txt`. If `PATH` has
+  another version, install the pin with
+  `python -m pip install "clang-format==22.1.4"` and put that binary first, then run
+  `python tools/check_clang_format.py --root . --version-only`.
 - Optional: WSL with a Linux distro for GCC/Clang portability verification.
 - Network access is needed only the first time `extern/vcpkg` is cloned or when the pinned vcpkg
   commit is not present locally.

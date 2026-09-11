@@ -52,7 +52,8 @@ only when compatible self-hosted runners are explicitly registered.
 
 | Gate | Source | Current behavior |
 |---|---|---|
-| Manual CI preflight | `.github/workflows/ci.yml` | installs `tools/archmap[test]`; validates ArchMap and fixtures; runs include/build-graph/error-policy checks plus `tools/tests` and `tools/build_test/tests` before any C++ runner is allocated |
+| Manual CI preflight | `.github/workflows/ci.yml` | installs the pinned `clang-format` and `tools/archmap[test]`; validates ArchMap and fixtures; runs include/build-graph/error-policy checks plus `tools/tests` and `tools/build_test/tests` before any C++ runner is allocated |
+| clang-format version | `.github/workflows/ci.yml`, `tools/clang-format-version.txt`, `tools/check_clang_format.py` | preflight installs `clang-format==22.1.4` and fails if `clang-format --version` does not match the pin. Whole-tree `--dry-run --Werror` is the local command (`python tools/check_clang_format.py --root .`) and is not fail-closed in hosted CI until remaining unformatted files are normalized |
 | Linux GCC | `.github/workflows/ci.yml`, `CMakePresets.json` | mandatory within a manual `CI` run; configures/builds with `linux-gcc-vcpkg-env`, then runs unit + non-GPU integration tests |
 | ASan+UBSan | `.github/workflows/ci.yml`, `CMakePresets.json` | mandatory within a manual `CI` run after GCC succeeds; supplies Clang compiler and sanitizer coverage |
 | Linux Clang Debug | `.github/workflows/ci-deep.yml`, `CMakePresets.json` | explicit deep-audit input; normal `linux-clang-vcpkg-env` build with unit + non-GPU integration tests |

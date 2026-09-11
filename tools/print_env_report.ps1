@@ -90,6 +90,12 @@ Write-Value 'cmake path' (Get-CommandPathOrMissing -Name 'cmake')
 Write-Value 'cmake version' (Invoke-TextCommand -FilePath 'cmake' -Arguments @('--version'))
 Write-Value 'ninja path' (Get-CommandPathOrMissing -Name 'ninja')
 Write-Value 'ninja version' (Invoke-TextCommand -FilePath 'ninja' -Arguments @('--version'))
+Write-Value 'clang-format path' (Get-CommandPathOrMissing -Name 'clang-format')
+Write-Value 'clang-format version' (Invoke-TextCommand -FilePath 'clang-format' -Arguments @('--version'))
+$clangFormatPin = Join-Path $repoRoot 'tools\clang-format-version.txt'
+if (Test-Path -LiteralPath $clangFormatPin) {
+    Write-Value 'clang-format pin' ((Get-Content -LiteralPath $clangFormatPin -Raw).Trim())
+}
 Write-Value 'cl path' (Get-CommandPathOrMissing -Name 'cl')
 Write-Value 'VCPKG_ROOT' $env:VCPKG_ROOT
 Write-Value 'VCPKG_INSTALLED_DIR' $env:VCPKG_INSTALLED_DIR
