@@ -448,8 +448,9 @@ WORKSPACE_LAYOUT_BOUNDARY_RULES = (
         re.compile(r"\b(?:DguiDockSemanticNodeId|SemanticNode[A-Za-z0-9_]*)\b"),
         "Workspace layout state uses NodeId for node identity",
     ),
+    # HostId is workspace Primary/Floating/Outside, not a native window handle.
     (
-        re.compile(r"\b(?:EditorWindowHostId|WindowHostId|NativeHost[A-Za-z0-9_]*|HostId)\b"),
+        re.compile(r"\b(?:EditorWindowHostId|WindowHostId|NativeHost[A-Za-z0-9_]*)\b"),
         "Window host identity belongs to the platform adapter",
     ),
     (
@@ -464,10 +465,13 @@ WORKSPACE_LAYOUT_BOUNDARY_RULES = (
 IMMEDIATE_DOCK_VIEW_BOUNDARY_PATHS = {
     "editor-app/app/workspace/editor_pane_context.h",
     "editor-app/app/workspace/editor_workspace_composition.h",
+    "editor-app/app/workspace/editor_workspace_composition.cpp",
 }
 IMMEDIATE_DOCK_VIEW_BOUNDARY_RULES = (
     (
-        re.compile(r"\bEditorWorkspaceSession\b"),
+        re.compile(
+            r"(?:editor_workspace_session\.h|\bEditorWorkspaceSession\b|\bworkspace::Session\b)"
+        ),
         "The Workspace Session remains the only mutable layout owner",
     ),
     (

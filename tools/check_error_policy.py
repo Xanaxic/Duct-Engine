@@ -49,8 +49,87 @@ def is_allowed(relative_path: Path, token: str, line: str) -> bool:
     return pattern is not None and pattern.fullmatch(line) is not None
 
 
+_HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
+_RAW_STRING_PREFIXES = ("u8R", "uR", "UR", "LR", "R")
+_CHAR_ENCODING_PREFIXES = ("u8", "u", "U", "L")
+
+
+def _is_ident_continue(char: str) -> bool:
+    return char.isalnum() or char == "_"
+
+
+def _token_prefix_before(source: str, index: int, token: str) -> bool:
+    start = index - len(token)
+    if start < 0 or source[start:index] != token:
+        return False
+    return start == 0 or not _is_ident_continue(source[start - 1])
+
+
+def _is_char_encoding_prefix(source: str, quote_index: int) -> bool:
+    return any(
+        _token_prefix_before(source, quote_index, token) for token in _CHAR_ENCODING_PREFIXES
+    )
+
+
+def _in_prefixed_number(source: str, quote_index: int) -> bool:
+    index = quote_index
+    while index > 0:
+        index -= 1
+        char = source[index]
+        if char in "xXbB" and index > 0 and source[index - 1] == "0":
+            before = index - 2
+            if before < 0 or not _is_ident_continue(source[before]):
+                return True
+        if char == "'" or char.isdigit() or char in "abcdefABCDEF":
+            continue
+        return False
+    return False
+
+
+def _is_digit_separator(source: str, index: int) -> bool:
+    if index == 0 or index + 1 >= len(source):
+        return False
+    previous = source[index - 1]
+    following = source[index + 1]
+    if previous.isdigit() and following.isdigit():
+        return True
+    if previous not in _HEX_DIGITS or following not in _HEX_DIGITS:
+        return False
+    if _is_char_encoding_prefix(source, index):
+        return False
+    return _in_prefixed_number(source, index)
+
+
+def _raw_string_close_index(source: str, quote_index: int) -> int | None:
+    if not any(
+        _token_prefix_before(source, quote_index, token) for token in _RAW_STRING_PREFIXES
+    ):
+        return None
+    open_paren = source.find("(", quote_index + 1)
+    if open_paren < 0:
+        return None
+    delimiter = source[quote_index + 1 : open_paren]
+    if any(char in "()\\\n\r\t " for char in delimiter):
+        return None
+    closer = ")" + delimiter + '"'
+    found = source.find(closer, open_paren + 1)
+    if found < 0:
+        return None
+    return found + len(closer) - 1
+
+
+def _blank_except_newlines(output: list[str], source: str, start: int, end: int) -> None:
+    for index in range(start, end):
+        if source[index] != "\n":
+            output[index] = " "
+
+
 def sanitize_cpp(source: str) -> str:
-    """Replace comments and literals with spaces while preserving offsets and newlines."""
+    """Replace comments and literals with spaces while preserving offsets and newlines.
+
+    Digit separators such as 1'000 and 0xFFFF'FFFF stay in code. This is a scanner
+    for the error-policy gate, not a C++ parser.
+    """
     output = list(source)
     index = 0
     state = "code"
@@ -69,7 +148,21 @@ def sanitize_cpp(source: str) -> str:
                 index += 2
                 state = "block_comment"
                 continue
-            if current in ('"', "'"):
+            if current == "'":
+                if _is_digit_separator(source, index):
+                    index += 1
+                    continue
+                quote = current
+                output[index] = " "
+                index += 1
+                state = "literal"
+                continue
+            if current == '"':
+                raw_close = _raw_string_close_index(source, index)
+                if raw_close is not None:
+                    _blank_except_newlines(output, source, index, raw_close + 1)
+                    index = raw_close + 1
+                    continue
                 quote = current
                 output[index] = " "
                 index += 1

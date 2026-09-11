@@ -1,3 +1,0 @@
-# Identifiers exempt from tools/check_naming_budget.py.
-# One per line: <identifier><TAB><reason>. The reason must name an external contract
-# (persisted format, protocol, standards-defined algorithm). See docs/engineering/naming-contract.md N6.

@@ -799,6 +799,25 @@ def test_workspace_layout_boundary_checks_accepted_state_contract(tmp_path: Path
     assert "Immediate Dock View owns DGUI interaction" in descriptions
 
 
+def test_workspace_layout_boundary_accepts_domain_host_id(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "editor-app/app/workspace/editor_workspace_intent.h",
+        "enum class HostKind : unsigned char { Primary, Floating, Outside };\n"
+        "struct HostId {\n"
+        "    HostKind kind = HostKind::Primary;\n"
+        "    static constexpr auto Primary() noexcept -> HostId { return {}; }\n"
+        "};\n"
+        "struct PressPaneTabIntent { HostId pointerHost{}; };\n",
+    )
+    _write(
+        tmp_path / "editor-app/app/workspace/editor_workspace_session.h",
+        "auto HitTest(HostId pointerHost) -> int;\n",
+    )
+
+    assert module.check_root(tmp_path) == []
+
+
 def test_workspace_layout_boundary_accepts_product_state_types(tmp_path: Path) -> None:
     module = _load_module()
     _write(
@@ -823,8 +842,10 @@ def test_immediate_dock_view_boundary_rejects_layout_owners_and_native_topology(
     module = _load_module()
     _write(
         tmp_path / "editor-app/app/workspace/editor_workspace_composition.h",
-        "struct InvalidComposition {\n"
-        "    EditorWorkspaceSession* session;\n"
+        '#include "editor_workspace_session.h"\n'
+            "struct InvalidComposition {\n"
+        "    workspace::Session* session;\n"
+        "    EditorWorkspaceSession* leftoverSession;\n"
         "    EditorWorkspaceInteractionState interaction;\n"
         "    Candidate candidate;\n"
         "    EditorPaneRuntime* paneRuntime;\n"
@@ -849,13 +870,39 @@ def test_immediate_dock_view_boundary_accepts_read_only_composition_contract(
     module = _load_module()
     _write(
         tmp_path / "editor-app/app/workspace/editor_workspace_composition.h",
-        "struct EditorWorkspaceFrameDesc {\n"
-        "    const FrozenEditorPaneRegistry& paneRegistry;\n"
-        "    const EditorWorkspaceAcceptedState& acceptedState;\n"
-        "    const EditorWorkspaceGeometry& geometry;\n"
-        "    EditorWorkspaceDockFeedbackView dockFeedback;\n"
-        "    dgui::DguiFrame& frame;\n"
+        "struct FrameDesc {\n"
+        "    const FrozenPaneRegistry& paneRegistry;\n"
+        "    const AcceptedState& acceptedState;\n"
+        "    const Geometry& geometry;\n"
+        "    FeedbackView feedback;\n"
+        "    dgui::Frame& frame;\n"
+        "    HostId host = HostId::Primary();\n"
         "};\n",
+    )
+    _write(
+        tmp_path / "editor-app/app/workspace/editor_workspace_composition.cpp",
+        '#include "editor_workspace_composition.h"\n'
+        '#include "engine/ui/dgui/dgui_frame.h"\n'
+        "auto ComposeFrame(const FrameDesc& desc) -> int { return 0; }\n",
     )
 
     assert module.check_root(tmp_path) == []
+
+
+def test_immediate_dock_view_boundary_rejects_session_include_in_composition_source(
+    tmp_path: Path,
+) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "editor-app/app/workspace/editor_workspace_composition.cpp",
+        '#include "editor_workspace_session.h"\n'
+        "auto Compose(workspace::Session& session) -> int { return 0; }\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert any(
+        violation.description
+        == "The Workspace Session remains the only mutable layout owner"
+        for violation in violations
+    )

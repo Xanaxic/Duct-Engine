@@ -279,7 +279,9 @@ Backend terminal/cleanup 边界若因 `void` / `noexcept` 无法把失败返回�
 
 `python tools/check_error_policy.py --root .` 是生产代码门禁：禁止
 `Err/PropagateError(GetError())`、冒号结尾 context、显式 `Unknown/Unspecified`，以及未加
-花括号控制流中的 `DUCT_TRY_ASSIGN`。检查器忽略注释和字符串并支持多行调用。
+花括号控制流中的 `DUCT_TRY_ASSIGN`。检查器忽略注释、普通字符串、字符字面量和形式正确的
+raw string，并把 `1'000` / `0xFFFF'FFFF` 这类数字分隔符留在代码里；支持多行调用。它不是
+完整 C++ 词法分析器。
 
 建议静态审计：
 

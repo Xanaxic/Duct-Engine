@@ -248,3 +248,66 @@ def test_rejects_colon_in_try_context(tmp_path: Path) -> None:
     violations = check_error_policy.check_root(tmp_path)
     assert len(violations) == 2
     assert all("context" in violation.message for violation in violations)
+
+
+def _copy_propagation_after(prefix: str) -> str:
+    return (
+        f"{prefix}\n"
+        "if (child.IsErr()) {\n"
+        "    return Result<Resource>::Err(child.GetError());\n"
+        "}\n"
+    )
+
+
+def test_digit_separator_does_not_hide_copy_propagation(tmp_path: Path) -> None:
+    check_error_policy = load_module()
+    write_source(tmp_path, "engine/plain.cpp", _copy_propagation_after("int count = 1000;"))
+    write_source(
+        tmp_path, "engine/separated.cpp", _copy_propagation_after("int count = 1'000;")
+    )
+    write_source(
+        tmp_path, "engine/hex.cpp", _copy_propagation_after("auto mask = 0xFFFF'FFFFULL;")
+    )
+
+    violations = {
+        violation.path.as_posix(): violation
+        for violation in check_error_policy.check_root(tmp_path)
+    }
+
+    assert set(violations) == {"engine/plain.cpp", "engine/separated.cpp", "engine/hex.cpp"}
+    assert {violation.line for violation in violations.values()} == {3}
+    assert all("TakeError" in violation.message for violation in violations.values())
+
+
+def test_char_literals_strings_and_raw_strings_stay_ignored(tmp_path: Path) -> None:
+    check_error_policy = load_module()
+    write_source(
+        tmp_path,
+        "engine/resource/loader.cpp",
+        "char letter = 'x';\n"
+        "char16_t wide = u'y';\n"
+        "char8_t utf = u8'z';\n"
+        "char escaped = '\\'';\n"
+        'const char* text = "return Err(child.GetError())";\n'
+        'const char* raw = R"(aaa "return Err(child.GetError());" bbb)";\n'
+        "auto size = sizeof 'A';\n",
+    )
+
+    assert check_error_policy.check_root(tmp_path) == []
+
+
+def test_copy_propagation_after_literals_is_still_found(tmp_path: Path) -> None:
+    check_error_policy = load_module()
+    write_source(
+        tmp_path,
+        "engine/resource/loader.cpp",
+        "char letter = 'x';\n"
+        'const char* raw = R"(ignore GetError() here "quoted")";\n'
+        "return Result<Resource>::Err(child.GetError());\n",
+    )
+
+    violations = check_error_policy.check_root(tmp_path)
+
+    assert len(violations) == 1
+    assert violations[0].line == 3
+    assert "TakeError" in violations[0].message
