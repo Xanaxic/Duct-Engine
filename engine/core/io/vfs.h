@@ -104,7 +104,7 @@ class VFS {
     [[nodiscard]] auto GetMountCount() const noexcept -> std::size_t;
 
     /// Remove all mount points.
-    auto Clear() -> void;
+    void Clear();
 
   private:
     struct MountEntry {

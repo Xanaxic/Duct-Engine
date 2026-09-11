@@ -22,7 +22,7 @@ namespace {
     return -1;
 }
 
-auto AppendHex64(std::string& out, std::uint64_t value, int nibbleCount) -> void {
+void AppendHex64(std::string& out, std::uint64_t value, int nibbleCount) {
     constexpr char kHexChars[] = "0123456789abcdef";
     for (int i = nibbleCount - 1; i >= 0; --i) {
         out.push_back(kHexChars[(value >> (i * 4)) & 0xFU]);

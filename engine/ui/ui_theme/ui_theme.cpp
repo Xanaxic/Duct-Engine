@@ -35,8 +35,8 @@ namespace {
     return static_cast<std::size_t>(role) < kFontRoleCount;
 }
 
-auto SourceColor(SourceTokens& tokens, ColorRole role, std::uint8_t r, std::uint8_t g,
-                 std::uint8_t b, float alpha = 1.0F) noexcept -> void {
+void SourceColor(SourceTokens& tokens, ColorRole role, std::uint8_t r, std::uint8_t g,
+                 std::uint8_t b, float alpha = 1.0F) noexcept {
     tokens.colors[static_cast<std::size_t>(role)] = Srgb8Color{r, g, b, alpha};
 }
 
