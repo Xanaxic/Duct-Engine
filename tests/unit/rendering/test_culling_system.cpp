@@ -141,7 +141,7 @@ TEST(CullingSystem, ParallelMatchesOracle) {
         oracleBounds.push_back(bounds);
     }
     std::vector<std::uint8_t> oracleMask(oracleBounds.size(), 0);
-    duct::math::CullAABBs(oracleBounds, frustum, oracleMask);
+    EXPECT_TRUE(duct::math::TryCullAABBs(oracleBounds, frustum, oracleMask).IsOk());
 
     duct::jobs::JobSystem jobs;
     ASSERT_TRUE(jobs.Initialize(duct::jobs::JobSystemDesc{.workerCount = 4}).IsOk());

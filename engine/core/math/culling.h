@@ -37,11 +37,6 @@ namespace duct::math {
     return Result<void>::Ok();
 }
 
-inline void CullAABBs(std::span<const AABB> aabbs, const Frustum& frustum,
-                      std::span<uint8_t> outMask) {
-    TryCullAABBs(aabbs, frustum, outMask).Unwrap();
-}
-
 // Cull an array of Spheres against a frustum. Outputs a visibility mask.
 [[nodiscard]] inline Result<void> TryCullSpheres(std::span<const Sphere> spheres,
                                                  const Frustum& frustum,
@@ -63,11 +58,6 @@ inline void CullAABBs(std::span<const AABB> aabbs, const Frustum& frustum,
         outMask[i] = visible ? 1 : 0;
     }
     return Result<void>::Ok();
-}
-
-inline void CullSpheres(std::span<const Sphere> spheres, const Frustum& frustum,
-                        std::span<uint8_t> outMask) {
-    TryCullSpheres(spheres, frustum, outMask).Unwrap();
 }
 
 } // namespace duct::math

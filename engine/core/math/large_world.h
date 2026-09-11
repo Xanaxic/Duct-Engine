@@ -52,10 +52,6 @@ struct WorldOrigin {
                                      static_cast<float>(offset.z)});
 }
 
-[[nodiscard]] inline float3 ToRelativeFloat(double3 worldPosition, const WorldOrigin& origin) {
-    return TryToRelativeFloat(worldPosition, origin).Unwrap();
-}
-
 // Convert a local float-precision position back to global double-precision
 // world coordinates.
 [[nodiscard]] inline Result<double3> TryToWorldDouble(float3 relativePosition,
@@ -71,10 +67,6 @@ struct WorldOrigin {
                                        origin.origin.z + static_cast<double>(relativePosition.z)});
 }
 
-[[nodiscard]] inline double3 ToWorldDouble(float3 relativePosition, const WorldOrigin& origin) {
-    return TryToWorldDouble(relativePosition, origin).Unwrap();
-}
-
 // Compute a new origin such that the given world position maps to a local
 // position near zero (floating-origin rebasing).
 [[nodiscard]] inline Result<WorldOrigin> TryRebaseOrigin(double3 newWorldPosition) {
@@ -84,10 +76,6 @@ struct WorldOrigin {
                                         duct::ErrorSubsystem::Core);
     }
     return Result<WorldOrigin>::Ok(WorldOrigin{newWorldPosition});
-}
-
-[[nodiscard]] inline WorldOrigin RebaseOrigin(double3 newWorldPosition) {
-    return TryRebaseOrigin(newWorldPosition).Unwrap();
 }
 
 } // namespace duct::math

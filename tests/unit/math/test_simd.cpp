@@ -36,7 +36,7 @@ TEST(Simd, CoversBehavior) {
                                Quat::FromAxisAngle(float3{0.0F, 1.0F, 0.0F}, kHalfPi),
                                float3{2.0F, 1.0F, 0.5F});
 
-    float4x4 b = float4x4::Perspective(kHalfPi, 16.0F / 9.0F, 0.1F, 100.0F);
+    float4x4 b = float4x4::TryPerspective(kHalfPi, 16.0F / 9.0F, 0.1F, 100.0F).Unwrap();
 
     // Verify SIMD mat4*mat4 matches scalar
     float4x4 scalarMul = a * b;
@@ -82,7 +82,7 @@ TEST(Simd, CoversBehavior) {
         float3{3.0F, -2.0F, 1.0F},
     };
     std::array<float3, 4> transformedPoints = {};
-    duct::math::simd::TransformPoints(a, points, transformedPoints);
+    EXPECT_TRUE(duct::math::simd::TryTransformPoints(a, points, transformedPoints).IsOk());
     for (std::size_t i = 0; i < points.size(); ++i) {
         const float4 expected = a * float4{points[i].x, points[i].y, points[i].z, 1.0F};
         EXPECT_TRUE(AlmostEqual(expected.x, transformedPoints[i].x));
@@ -91,7 +91,7 @@ TEST(Simd, CoversBehavior) {
     }
 
     std::array<float3, 4> transformedVectors = {};
-    duct::math::simd::TransformVectors(a, points, transformedVectors);
+    EXPECT_TRUE(duct::math::simd::TryTransformVectors(a, points, transformedVectors).IsOk());
     for (std::size_t i = 0; i < points.size(); ++i) {
         const float4 expected = a * float4{points[i].x, points[i].y, points[i].z, 0.0F};
         EXPECT_TRUE(AlmostEqual(expected.x, transformedVectors[i].x));
@@ -100,7 +100,7 @@ TEST(Simd, CoversBehavior) {
     }
 
     std::array<float3, 4> normalized = {};
-    duct::math::simd::Normalize3Batch(points, normalized);
+    EXPECT_TRUE(duct::math::simd::TryNormalize3Batch(points, normalized).IsOk());
     for (std::size_t i = 0; i < points.size(); ++i) {
         const float3 expected = duct::math::Normalize(points[i]);
         EXPECT_TRUE(AlmostEqual(expected.x, normalized[i].x));

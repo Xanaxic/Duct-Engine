@@ -35,7 +35,9 @@ inline void ClosestPointRayRay(const Ray& ray1, const Ray& ray2, float& t1, floa
 
 // Compute the closest points between two line segments.
 // Clamps tA to [0,1] on segment (a0, a1), tB similarly for (b0, b1).
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: a0/a1/b0/b1 are segment endpoints; tA/tB are output parameters of different semantic roles (parametric positions on each segment)
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: a0/a1/b0/b1 are segment
+// endpoints; tA/tB are output parameters of different semantic roles (parametric positions on each
+// segment)
 inline void ClosestPointSegmentSegment(float3 a0, float3 a1, float3 b0, float3 b1, float& tA,
                                        float& tB) {
     const float3 dA = a1 - a0;
@@ -118,12 +120,6 @@ inline void ClosestPointSegmentSegment(float3 a0, float3 a1, float3 b0, float3 b
                                                     float viewportWidth, float viewportHeight) {
     return TryUnprojectScreenToWorldRay(screenX, screenY, invViewProj, viewportWidth,
                                         viewportHeight);
-}
-
-[[nodiscard]] inline Ray BuildPickingRay(float screenX, float screenY, const float4x4& invViewProj,
-                                         float viewportWidth, float viewportHeight) {
-    return TryBuildPickingRay(screenX, screenY, invViewProj, viewportWidth, viewportHeight)
-        .Unwrap();
 }
 
 } // namespace duct::math

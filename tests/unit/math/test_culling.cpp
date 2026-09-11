@@ -6,8 +6,6 @@
 
 TEST(Culling, CoversBehavior) {
     using duct::math::AABB;
-    using duct::math::CullAABBs;
-    using duct::math::CullSpheres;
     using duct::math::Frustum;
     using duct::math::Plane;
     using duct::math::Sphere;
@@ -32,7 +30,7 @@ TEST(Culling, CoversBehavior) {
         {{-5.0F, -5.0F, -5.0F}, {-4.0F, -4.0F, -4.0F}}, // 3: outside
     };
     std::vector<uint8_t> maskA(4);
-    CullAABBs(boxes, f, maskA);
+    EXPECT_TRUE(TryCullAABBs(boxes, f, maskA).IsOk());
     EXPECT_TRUE(maskA[0] == 1); // inside
     EXPECT_TRUE(maskA[1] == 0); // outside
     EXPECT_TRUE(maskA[2] == 1); // intersect (partial)
@@ -47,7 +45,7 @@ TEST(Culling, CoversBehavior) {
         {{2.0F, 0.0F, 0.0F}, 5.0F}, // large, intersects
     };
     std::vector<uint8_t> maskS(3);
-    CullSpheres(spheres, f, maskS);
+    EXPECT_TRUE(TryCullSpheres(spheres, f, maskS).IsOk());
     EXPECT_TRUE(maskS[0] == 1);
     EXPECT_TRUE(maskS[1] == 0);
     EXPECT_TRUE(maskS[2] == 1); // large sphere still intersects

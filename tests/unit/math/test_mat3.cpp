@@ -25,7 +25,7 @@ TEST(Mat3, CoversBehavior) {
                                                  float3{0.0F, 0.0F, 4.0F});
     EXPECT_TRUE(AlmostEqual(scale.Determinant(), 24.0F));
 
-    const float3x3 scaleInverse = scale.Inverse();
+    const float3x3 scaleInverse = scale.TryInverse().Unwrap();
     const float3x3 product = scale * scaleInverse;
     EXPECT_TRUE(AlmostEqual(product.m[0][0], 1.0F));
     EXPECT_TRUE(AlmostEqual(product.m[1][1], 1.0F));

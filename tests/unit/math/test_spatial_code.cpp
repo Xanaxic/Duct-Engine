@@ -4,13 +4,10 @@
 #include <limits>
 
 TEST(SpatialCode, CoversBehavior) {
-    using duct::math::GridCoordFromWorld;
     using duct::math::HashGridCoord;
     using duct::math::int3;
     using duct::math::Morton2DDecode;
-    using duct::math::Morton2DEncode;
     using duct::math::Morton3DDecode;
-    using duct::math::Morton3DEncode;
     using duct::math::TryGridCoordFromWorld;
     using duct::math::TryMorton2DEncode;
     using duct::math::TryMorton3DEncode;
@@ -19,7 +16,7 @@ TEST(SpatialCode, CoversBehavior) {
     // Morton2D round-trip
     for (uint32_t x : {0u, 1u, 7u, 255u, 1023u}) {
         for (uint32_t y : {0u, 1u, 3u, 127u, 511u}) {
-            uint32_t code = Morton2DEncode(x, y);
+            uint32_t code = TryMorton2DEncode(x, y).Unwrap();
             uint32_t rx = 0;
             uint32_t ry = 0;
             Morton2DDecode(code, rx, ry);
@@ -27,7 +24,7 @@ TEST(SpatialCode, CoversBehavior) {
         }
     }
 
-    uint32_t max2Code = Morton2DEncode(65535U, 65535U);
+    uint32_t max2Code = TryMorton2DEncode(65535U, 65535U).Unwrap();
     uint32_t max2X = 0;
     uint32_t max2Y = 0;
     Morton2DDecode(max2Code, max2X, max2Y);
@@ -38,7 +35,7 @@ TEST(SpatialCode, CoversBehavior) {
     for (uint64_t x : {0ULL, 1ULL, 15ULL, 255ULL}) {
         for (uint64_t y : {0ULL, 1ULL, 7ULL, 63ULL}) {
             for (uint64_t z : {0ULL, 1ULL, 3ULL, 31ULL}) {
-                uint64_t code = Morton3DEncode(x, y, z);
+                uint64_t code = TryMorton3DEncode(x, y, z).Unwrap();
                 uint64_t rx = 0;
                 uint64_t ry = 0;
                 uint64_t rz = 0;
@@ -48,7 +45,7 @@ TEST(SpatialCode, CoversBehavior) {
         }
     }
 
-    uint64_t max3Code = Morton3DEncode(2097151ULL, 2097151ULL, 2097151ULL);
+    uint64_t max3Code = TryMorton3DEncode(2097151ULL, 2097151ULL, 2097151ULL).Unwrap();
     uint64_t max3X = 0;
     uint64_t max3Y = 0;
     uint64_t max3Z = 0;
@@ -57,7 +54,7 @@ TEST(SpatialCode, CoversBehavior) {
     EXPECT_TRUE(TryMorton3DEncode(2097152ULL, 0ULL, 0ULL).IsErr());
 
     // GridCoordFromWorld / WorldFromGridCoord
-    auto grid = GridCoordFromWorld({5.2F, -3.8F, 0.0F}, 2.0F);
+    auto grid = TryGridCoordFromWorld({5.2F, -3.8F, 0.0F}, 2.0F).Unwrap();
     EXPECT_TRUE(grid.x == 2);  // floor(5.2/2) = 2
     EXPECT_TRUE(grid.y == -2); // floor(-3.8/2) = -2
     auto world = WorldFromGridCoord(grid, 2.0F);

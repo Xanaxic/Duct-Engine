@@ -31,10 +31,6 @@ namespace duct::math {
     return Result<float2>::Ok({clip.x * invW, clip.y * invW});
 }
 
-[[nodiscard]] inline float2 ProjectWorldToNDC(float3 worldPos, const float4x4& viewProj) {
-    return TryProjectWorldToNDC(worldPos, viewProj).Unwrap();
-}
-
 // Project a world-space point to pixel screen-space coordinates.
 // Vulkan viewport convention: origin top-left, Y-down.
 [[nodiscard]] inline Result<float2> TryProjectWorldToScreen(float3 worldPos,
@@ -56,11 +52,6 @@ namespace duct::math {
         (ndc.x * 0.5F + 0.5F) * viewportWidth,
         (ndc.y * 0.5F + 0.5F) * viewportHeight,
     });
-}
-
-[[nodiscard]] inline float2 ProjectWorldToScreen(float3 worldPos, const float4x4& viewProj,
-                                                 float viewportWidth, float viewportHeight) {
-    return TryProjectWorldToScreen(worldPos, viewProj, viewportWidth, viewportHeight).Unwrap();
 }
 
 // Unproject screen-space coordinates to a world-space ray.
@@ -105,14 +96,6 @@ namespace duct::math {
     return Result<Ray>::Ok(Ray{origin, Normalize(direction)});
 }
 
-[[nodiscard]] inline Ray UnprojectScreenToWorldRay(float screenX, float screenY,
-                                                   const float4x4& invViewProj, float viewportWidth,
-                                                   float viewportHeight) {
-    return TryUnprojectScreenToWorldRay(screenX, screenY, invViewProj, viewportWidth,
-                                        viewportHeight)
-        .Unwrap();
-}
-
 // Compute approximate screen-space radius of a sphere (in pixels).
 // Useful for LOD selection.
 [[nodiscard]] inline Result<float>
@@ -139,11 +122,6 @@ TryComputeScreenRadius(const Sphere& sphere, const float4x4& viewProj, float vie
     float ndcX0 = clip.x / clip.w;
     float ndcX1 = clipRight.x / clipRight.w;
     return Result<float>::Ok(std::abs(ndcX1 - ndcX0) * viewportHeight * 0.5F);
-}
-
-[[nodiscard]] inline float ComputeScreenRadius(const Sphere& sphere, const float4x4& viewProj,
-                                               float viewportHeight) {
-    return TryComputeScreenRadius(sphere, viewProj, viewportHeight).Unwrap();
 }
 
 // Compute a conservative 2D axis-aligned bounding box for an AABB in screen space.
@@ -184,11 +162,6 @@ TryComputeScreenRadius(const Sphere& sphere, const float4x4& viewProj, float vie
     return Result<AABB>::Ok(AABB{resultMin, resultMax});
 }
 
-[[nodiscard]] inline AABB ComputeProjectedAABB(const AABB& aabb, const float4x4& viewProj,
-                                               float viewportWidth, float viewportHeight) {
-    return TryComputeProjectedAABB(aabb, viewProj, viewportWidth, viewportHeight).Unwrap();
-}
-
 // Extract the 8 world-space corners of the view frustum.
 // Corners order: near(0-3) then far(4-7); within each quad: bottom-left, bottom-right,
 // top-right, top-left.
@@ -224,10 +197,6 @@ TryComputeScreenRadius(const Sphere& sphere, const float4x4& viewProj, float vie
     }
 
     return Result<void>::Ok();
-}
-
-inline void ExtractFrustumCorners(const float4x4& invViewProj, float3 outCorners[8]) {
-    TryExtractFrustumCorners(invViewProj, outCorners).Unwrap();
 }
 
 } // namespace duct::math

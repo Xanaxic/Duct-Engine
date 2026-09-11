@@ -67,10 +67,6 @@ namespace detail {
     return Result<uint32_t>::Ok(detail::Morton2DSpread(x) | (detail::Morton2DSpread(y) << 1U));
 }
 
-[[nodiscard]] inline uint32_t Morton2DEncode(uint32_t x, uint32_t y) {
-    return TryMorton2DEncode(x, y).Unwrap();
-}
-
 // Decode a 32-bit Morton code into 2D coordinates.
 inline void Morton2DDecode(uint32_t code, uint32_t& x, uint32_t& y) {
     x = detail::Morton2DCompact(code);
@@ -87,10 +83,6 @@ inline void Morton2DDecode(uint32_t code, uint32_t& x, uint32_t& y) {
     }
     return Result<uint64_t>::Ok(detail::Morton3DSpread(x) | (detail::Morton3DSpread(y) << 1U) |
                                 (detail::Morton3DSpread(z) << 2U));
-}
-
-[[nodiscard]] inline uint64_t Morton3DEncode(uint64_t x, uint64_t y, uint64_t z) {
-    return TryMorton3DEncode(x, y, z).Unwrap();
 }
 
 // Decode a 64-bit Morton code into 3D coordinates.
@@ -125,10 +117,6 @@ inline void Morton3DDecode(uint64_t code, uint64_t& x, uint64_t& y, uint64_t& z)
 
     return Result<int3>::Ok(
         int3{static_cast<int>(gridX), static_cast<int>(gridY), static_cast<int>(gridZ)});
-}
-
-[[nodiscard]] inline int3 GridCoordFromWorld(float3 worldPos, float cellSize) {
-    return TryGridCoordFromWorld(worldPos, cellSize).Unwrap();
 }
 
 // Convert a grid coordinate back to world space (cell center).

@@ -23,13 +23,13 @@
 ### 1.2 视图空间 (View Space)
 
 - 相机看向 **-Z** 方向（与 Vulkan/GLSL 一致）
-- `float4x4::LookAt(eye, center, up)` 构造的 view 矩阵将世界空间 +Z 前向映射为 view 空间 -Z
+- `float4x4::TryLookAt(eye, center, up)` 构造的 view 矩阵将世界空间 +Z 前向映射为 view 空间 -Z
 
 ### 1.3 裁剪空间 (Clip Space)
 
 - **深度范围**：Vulkan `Z ∈ [0, 1]`（零到一，非 OpenGL 的 [-1, 1]）
 - **NDC Y 方向**：向下（Y-down），与 Vulkan NDC 一致
-- `float4x4::Perspective(fovY, aspect, near, far)` 生成匹配此约定的投影矩阵
+- `float4x4::TryPerspective(fovY, aspect, near, far)` 生成匹配此约定的投影矩阵
 
 ### 1.4 屏幕空间 (Screen Space)
 
@@ -101,7 +101,7 @@
 
 - **公共 API 默认弧度 (Radians)**
 - **常量**：`kPi`, `kHalfPi`, `kTwoPi`, `kDeg2Rad`, `kRad2Deg`
-- **FOV**：`Perspective(fovY, ...)` 接收弧度，`fovY` 为垂直全角
+- **FOV**：`TryPerspective(fovY, ...)` 接收弧度，`fovY` 为垂直全角
 - **例外**：仅显式命名含 `Degrees` 的函数可接收角度值
 
 ## 6. 浮点容差
@@ -127,13 +127,13 @@
 | `TryNormalize(v)` 零向量或非有限向量 | 返回 `Result::Err(ErrorCode::InvalidData)` |
 | `NormalizeOr(v, fallback)` 零向量或非有限向量 | 返回调用方显式传入的 `fallback` |
 | `Normalized(q)` 零四元数 | 返回 Identity |
-| `Inverse(m)` 奇异矩阵 | `Unwrap()` 触发断言；使用 `TryInverse()` 获取 `Result` |
-| `LookAt(eye, eye, up)` | `TryLookAt` 返回 `Result::Err`；`LookAt` 通过 `Unwrap()` 暴露调用错误 |
-| `Perspective(near >= far)` | `TryPerspective` 返回 `Result::Err`；不做 near/far 静默交换 |
+| `TryInverse(m)` 奇异矩阵 | `Result::Err` |
+| `TryLookAt(eye, eye, up)` | `Result::Err` |
+| `TryPerspective(near >= far)` | `Result::Err`；不做 near/far 静默交换 |
 | `Slerp(a, b, 0)` | `Dot(a,b) < 0` 时自动处理对极点翻转 |
-| `Project/Unproject` 非法 viewport 或 `w=0` | `Try*` API 返回 `Result::Err`；便利 API 通过 `Unwrap()` 暴露错误 |
+| `TryProject` / `TryUnproject` 非法 viewport 或 `w=0` | `Result::Err` |
 | `DualQuat` 输入非单位 scale / shear | `TryFromTRS` / `TryFromMatrix` 返回 `Result::Err` |
-| `DualQuat` blend 空输入、权重长度不匹配或权重全零 | `TryDLB` / `TryBlendNormalized` 返回 `Result::Err`；便利 API 通过 `Unwrap()` 暴露错误 |
+| `DualQuat` blend 空输入、权重长度不匹配或权重全零 | `TryDLB` / `TryBlendNormalized` 返回 `Result::Err` |
 | `Curve` 弧长采样样本数 `<= 0` | `TryApproximateLength` / `TrySampleByDistance` 返回 `Result::Err` |
 | `Curve` 弧长表非法 spline、表大小 `<= 0`、非有限 distance、非单调/零长度表 | `TryBuildArcLengthTable` / `TrySampleByDistanceTable` 返回 `Result::Err` |
 | `FBM` octaves `<= 0` 或 `NoiseSettings` 非法 frequency/amplitude | `TryFBM2D` / `TryFBM3D` 返回 `Result::Err` |

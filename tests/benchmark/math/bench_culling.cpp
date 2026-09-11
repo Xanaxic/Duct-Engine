@@ -15,11 +15,11 @@ static const bool kFlushEnvRegistered = [] {
 
 TEST(CullingBenchmark, PrintsTiming) {
     using duct::math::AABB;
-    using duct::math::CullAABBs;
-    using duct::math::CullSpheres;
     using duct::math::Frustum;
     using duct::math::Plane;
     using duct::math::Sphere;
+    using duct::math::TryCullAABBs;
+    using duct::math::TryCullSpheres;
 
     constexpr size_t kCount = 10000;
     std::vector<AABB> aabbs(kCount);
@@ -55,7 +55,7 @@ TEST(CullingBenchmark, PrintsTiming) {
         const auto aabbResult = duct::bench::Measure<8>(kIterations, [&](int iters) {
             double cs = 0.0;
             for (int n = 0; n < iters; ++n) {
-                CullAABBs(aabbs, f, mask);
+                TryCullAABBs(aabbs, f, mask).Unwrap();
                 cs += static_cast<double>(mask[kChecksumIndex]);
             }
             return cs;
@@ -68,7 +68,7 @@ TEST(CullingBenchmark, PrintsTiming) {
         const auto sphereResult = duct::bench::Measure<8>(kIterations, [&](int iters) {
             double cs = 0.0;
             for (int n = 0; n < iters; ++n) {
-                CullSpheres(spheres, f, mask);
+                TryCullSpheres(spheres, f, mask).Unwrap();
                 cs += static_cast<double>(mask[kChecksumIndex]);
             }
             return cs;

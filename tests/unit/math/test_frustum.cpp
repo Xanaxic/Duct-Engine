@@ -15,9 +15,10 @@ TEST(Frustum, CoversBehavior) {
 
     const float zNear = 0.1F;
     const float zFar = 10.0F;
-    const float4x4 projection = float4x4::Perspective(kHalfPi, 1.0F, zNear, zFar);
-    const float4x4 view = float4x4::LookAt(float3{0.0F, 0.0F, 0.0F}, float3{0.0F, 0.0F, -1.0F},
-                                           float3{0.0F, 1.0F, 0.0F});
+    const float4x4 projection = float4x4::TryPerspective(kHalfPi, 1.0F, zNear, zFar).Unwrap();
+    const float4x4 view = float4x4::TryLookAt(float3{0.0F, 0.0F, 0.0F}, float3{0.0F, 0.0F, -1.0F},
+                                              float3{0.0F, 1.0F, 0.0F})
+                              .Unwrap();
     const auto frustum = BuildFrustumFromViewProjection(projection * view);
 
     EXPECT_TRUE(ClassifySphereFrustum(Sphere{{0.0F, 0.0F, -0.05F}, 0.01F}, frustum) ==

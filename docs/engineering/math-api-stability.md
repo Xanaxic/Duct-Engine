@@ -22,22 +22,22 @@
 | `SafeAcos`, `SafeSqrt`, `SafeRcp`, `SafeDiv`, `NormalizeOr`, `TryNormalize` | `epsilon.h` | 显式安全语义，不替代默认 strict API |
 | `Center`, `Extents`, `Union`, `Contains`, `TransformAABB` | `geometry.h` | AABB 工具 |
 | `ClassifyAABBFrustum`, `ClassifySphereFrustum` | `geometry.h` | 视锥分类 |
-| `CullAABBs`, `CullSpheres` | `culling.h` | 批量剔除 |
+| `TryCullAABBs`, `TryCullSpheres` | `culling.h` | 批量剔除 |
 | `BuildBVH`, `IntersectRayBVH`, `QueryFrustumBVH` | `bvh.h` | BVH |
-| `ProjectWorldToNDC/Screen`, `UnprojectScreenToWorldRay` | `projection.h` | 投影/反投影 |
-| `BuildPickingRay`, `IntersectRayPlane` | `picking.h` | 拾取/编辑器 |
+| `TryProjectWorldToNDC/Screen`, `TryUnprojectScreenToWorldRay` | `projection.h` | 投影/反投影 |
+| `TryBuildPickingRay`, `IntersectRayPlane` | `picking.h` | 拾取/编辑器 |
 | `Clamp`, `Lerp`, `SmoothStep`, `Remap`, `Fract` | `math_utils.h` | 标量工具 |
 | `CatmullRom`, `CubicBezier`, `Hermite` | `curves.h` | 曲线函数 |
-| `PerlinNoise2D/3D`, `SimplexNoise2D/3D`, `FBM2D/3D`, `RidgedNoise2D/3D`, `DomainWarp2D/3D` | `noise.h` | 噪声 |
+| `PerlinNoise2D/3D`, `SimplexNoise2D/3D`, `TryFBM2D/3D`, `TryRidgedNoise2D/3D`, `TryDomainWarp2D/3D` | `noise.h` | 噪声 |
 | `RGBToXYZ`, `XYZToRGB`, `Luminance709`, `Luminance2020`, `ExposureToMultiplier` | `color.h` | 颜色空间与曝光辅助 |
 | `PCG32`, `Xoshiro256Plus`, `Uniform*` | `random.h` | 随机数/分布 |
-| `RadicalInverse*`, `Halton2D`, `Hammersley2D`, `Sample*` | `sampling.h` | 低差异序列与确定性几何采样 |
+| `TryRadicalInverse`, `TryHalton2D`, `TryHammersley2D`, `Sample*` | `sampling.h` | 低差异序列与确定性几何采样 |
 | `PackUnorm4x8`, `FloatToHalfBits`, `PackNormalOctahedral` | `packing.h` | GPU 打包 |
 | `Rect`, `IntRect`, `Viewport` | `rect.h` | 屏幕/UI 区域 |
-| `Morton2D/3DEncode/Decode`, `TryMorton2D/3DEncode` | `spatial_code.h` | 空间编码，坐标位宽已锁定 |
-| `WorldOrigin`, `TryToRelativeFloat`, `TryToWorldDouble` | `large_world.h` | 大世界坐标，offset 过大需 rebase |
+| `TryMorton2D/3DEncode`, `Morton2D/3DDecode` | `spatial_code.h` | 空间编码，坐标位宽已锁定 |
+| `WorldOrigin`, `TryToRelativeFloat`, `TryToWorldDouble`, `TryRebaseOrigin` | `large_world.h` | 大世界坐标，offset 过大需 rebase |
 | `DegreesToRadians`, `RadiansToDegrees` | `angle.h` | 角度转换 |
-| `simd::Multiply`, `simd::Dot*`, `simd::Transform*`, `simd::Normalize3Batch` | `simd_math.h` | 显式 SIMD/scalar dispatch 热路径 |
+| `simd::Multiply`, `simd::Dot*`, `simd::TryTransform*`, `simd::TryNormalize3Batch` | `simd_math.h` | 显式 SIMD/scalar dispatch 热路径 |
 | Constants: `kPi`, `kPiD`, `kEpsilon`, `kEpsilonD`, etc. | `constants.h` | float/double 数学常量 |
 
 ## Experimental API
@@ -46,12 +46,11 @@
 
 | 类型/函数 | 文件 | 备注 |
 |----------|------|------|
-| `Nlerp`, `SwingTwistDecompose` | `quat.h` | 新增，等待反馈 |
+| `Nlerp`, `TrySwingTwistDecompose` | `quat.h` | 新增，等待反馈 |
 | `CatmullRomSpline`, `CubicBezierSegment`, `HermiteSegment` | `curves.h` | 曲线对象化，API 可能调整 |
 | `TryBuildArcLengthTable`, `TrySampleByDistanceTable` | `curves.h` | 曲线查表采样，等待 Sequencer/Camera 侧使用反馈 |
-| `BlendNormalized` / `TryBlendNormalized` (span) | `dual_quat.h` | 动画接口，等待实际使用验证 |
+| `TryBlendNormalized` (span) | `dual_quat.h` | 动画接口，等待实际使用验证 |
 | `fast::*` | `fast_math.h` | 显式近似数学，误差阈值由测试锁定 |
-| `Try*` variants | multiple | 待退化策略统一后转 Stable |
 
 ## Internal Detail
 
@@ -71,3 +70,4 @@
 |------|------|
 | 2026-04-26 | 初始创建 — 标记 M0-M4 新增 API 的稳定性级别 |
 | 2026-04-26 | 标记 Ridged/DomainWarp、Luminance709/2020 与曲线弧长表 API |
+| 2026-09-12 | 删除数学便利包装（`LookAt`/`Inverse`/`FBM2D` 等 `TryX().Unwrap()`）；退化输入只走 `Try*` |

@@ -65,7 +65,7 @@ TEST(MathProperties, CoversBehavior) {
         float4x4 m =
             float4x4::TRS(float3{1, 2, 3}, Quat::FromAxisAngle(Normalize(float3{1, 1, 1}), 1.2F),
                           float3{2, 1, 0.5F});
-        float4x4 inv = m.Inverse();
+        float4x4 inv = m.TryInverse().Unwrap();
         float4x4 product = m * inv;
         EXPECT_TRUE(NearlyEqual(product, float4x4::Identity(), 1e-3F));
     }
@@ -76,7 +76,7 @@ TEST(MathProperties, CoversBehavior) {
         m.m[0][0] = 2.0F;
         m.m[1][1] = 3.0F;
         m.m[2][2] = 1.0F;
-        float3x3 inv = m.Inverse();
+        float3x3 inv = m.TryInverse().Unwrap();
         float3x3 product = m * inv;
         EXPECT_TRUE(NearlyEqual(product, float3x3::Identity(), 1e-3F));
     }
@@ -140,7 +140,7 @@ TEST(MathProperties, CoversBehavior) {
                          UniformFloat(rng, 0.1F, 5.0F)};
 
             float4x4 m = float4x4::TRS(pos, Quat::FromAxisAngle(axis, angle), scale);
-            float4x4 inv = m.Inverse();
+            float4x4 inv = m.TryInverse().Unwrap();
             float4x4 product = m * inv;
             if (!NearlyEqual(product, float4x4::Identity(), 1e-2F)) {
                 std::printf("  FAIL: M * Inv(M) != I seed=%llu iteration=%d ",

@@ -203,8 +203,7 @@ TEST(DguiGizmo, InvalidOperationIsRejectedBeforeNativeContext) {
 
 TEST(DguiGizmo, MissingContextIsExplicitError) {
     duct::dgui::Canvas canvas;
-    auto result =
-        duct::dgui::DrawGizmo(canvas, duct::dgui::Frame{}.Context(), ValidGizmoDesc());
+    auto result = duct::dgui::DrawGizmo(canvas, duct::dgui::Frame{}.Context(), ValidGizmoDesc());
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_NE(result.GetError().Message().find("Context"), std::string_view::npos);
@@ -305,11 +304,13 @@ TEST(DguiGizmo, TranslateDragDrawsAtTheOutputMatrix) {
     auto frame = std::move(frameResult).Unwrap();
 
     auto desc = ValidGizmoDesc();
-    desc.view = duct::math::float4x4::LookAt(duct::math::float3{0.0F, 0.0F, 4.0F},
-                                             duct::math::float3{0.0F, 0.0F, 0.0F},
-                                             duct::math::float3{0.0F, 1.0F, 0.0F});
-    desc.projection = duct::math::float4x4::Perspective(duct::math::DegreesToRadians(60.0F),
-                                                        320.0F / 240.0F, 0.1F, 100.0F);
+    desc.view = duct::math::float4x4::TryLookAt(duct::math::float3{0.0F, 0.0F, 4.0F},
+                                                duct::math::float3{0.0F, 0.0F, 0.0F},
+                                                duct::math::float3{0.0F, 1.0F, 0.0F})
+                    .Unwrap();
+    desc.projection = duct::math::float4x4::TryPerspective(duct::math::DegreesToRadians(60.0F),
+                                                           320.0F / 240.0F, 0.1F, 100.0F)
+                          .Unwrap();
     desc.activationAllowed = true;
     const auto inputDesc = desc;
     const ImVec2 origin = ProjectObjectOrigin(desc);
@@ -399,11 +400,13 @@ TEST(DguiGizmo, TransformOperationsRemainInteractiveWithoutRequestingGlobalMouse
         duct::dgui::Runtime runtime;
         ImGuiIO& io = ImGui::GetIO();
         auto desc = ValidGizmoDesc();
-        desc.view = duct::math::float4x4::LookAt(duct::math::float3{0.0F, 0.0F, 4.0F},
-                                                 duct::math::float3{0.0F, 0.0F, 0.0F},
-                                                 duct::math::float3{0.0F, 1.0F, 0.0F});
-        desc.projection = duct::math::float4x4::Perspective(duct::math::DegreesToRadians(60.0F),
-                                                            320.0F / 240.0F, 0.1F, 100.0F);
+        desc.view = duct::math::float4x4::TryLookAt(duct::math::float3{0.0F, 0.0F, 4.0F},
+                                                    duct::math::float3{0.0F, 0.0F, 0.0F},
+                                                    duct::math::float3{0.0F, 1.0F, 0.0F})
+                        .Unwrap();
+        desc.projection = duct::math::float4x4::TryPerspective(duct::math::DegreesToRadians(60.0F),
+                                                               320.0F / 240.0F, 0.1F, 100.0F)
+                              .Unwrap();
         desc.operation = operation;
         desc.activationAllowed = true;
         const ImVec2 origin = ProjectObjectOrigin(desc);
@@ -423,8 +426,7 @@ TEST(DguiGizmo, TransformOperationsRemainInteractiveWithoutRequestingGlobalMouse
         auto hoverCanvas = std::move(hoverCanvasResult).Unwrap();
         const int captureRequestBeforeHover = GImGui->WantCaptureMouseNextFrame;
         std::optional<ImVec2> hotspot;
-        const float firstRadius =
-            operation == duct::dgui::GizmoOperation::Rotate ? 16.0F : 0.0F;
+        const float firstRadius = operation == duct::dgui::GizmoOperation::Rotate ? 16.0F : 0.0F;
         for (float radius = firstRadius; radius <= 96.0F && !hotspot.has_value(); radius += 8.0F) {
             for (const auto direction : hotspotDirections) {
                 io.MousePos =
@@ -532,11 +534,13 @@ TEST(DguiGizmo, ActivationRequiresExplicitPermission) {
     auto frame = std::move(frameResult).Unwrap();
 
     auto desc = ValidGizmoDesc();
-    desc.view = duct::math::float4x4::LookAt(duct::math::float3{0.0F, 0.0F, 4.0F},
-                                             duct::math::float3{0.0F, 0.0F, 0.0F},
-                                             duct::math::float3{0.0F, 1.0F, 0.0F});
-    desc.projection = duct::math::float4x4::Perspective(duct::math::DegreesToRadians(60.0F),
-                                                        320.0F / 240.0F, 0.1F, 100.0F);
+    desc.view = duct::math::float4x4::TryLookAt(duct::math::float3{0.0F, 0.0F, 4.0F},
+                                                duct::math::float3{0.0F, 0.0F, 0.0F},
+                                                duct::math::float3{0.0F, 1.0F, 0.0F})
+                    .Unwrap();
+    desc.projection = duct::math::float4x4::TryPerspective(duct::math::DegreesToRadians(60.0F),
+                                                           320.0F / 240.0F, 0.1F, 100.0F)
+                          .Unwrap();
     desc.activationAllowed = false;
     const ImVec2 origin = ProjectObjectOrigin(desc);
     ImGuiIO& io = ImGui::GetIO();
@@ -568,11 +572,13 @@ TEST(DguiGizmo, ExplicitActivationIgnoresPriorItemHover) {
     duct::dgui::Runtime runtime;
     ImGuiIO& io = ImGui::GetIO();
     auto desc = ValidGizmoDesc();
-    desc.view = duct::math::float4x4::LookAt(duct::math::float3{0.0F, 0.0F, 4.0F},
-                                             duct::math::float3{0.0F, 0.0F, 0.0F},
-                                             duct::math::float3{0.0F, 1.0F, 0.0F});
-    desc.projection = duct::math::float4x4::Perspective(duct::math::DegreesToRadians(60.0F),
-                                                        320.0F / 240.0F, 0.1F, 100.0F);
+    desc.view = duct::math::float4x4::TryLookAt(duct::math::float3{0.0F, 0.0F, 4.0F},
+                                                duct::math::float3{0.0F, 0.0F, 0.0F},
+                                                duct::math::float3{0.0F, 1.0F, 0.0F})
+                    .Unwrap();
+    desc.projection = duct::math::float4x4::TryPerspective(duct::math::DegreesToRadians(60.0F),
+                                                           320.0F / 240.0F, 0.1F, 100.0F)
+                          .Unwrap();
     desc.activationAllowed = true;
     const ImVec2 origin = ProjectObjectOrigin(desc);
 
@@ -628,11 +634,13 @@ TEST(DguiGizmo, HoverAcrossFramesKeepsActivationAlive) {
     duct::dgui::Runtime runtime;
     ImGuiIO& io = ImGui::GetIO();
     auto desc = ValidGizmoDesc();
-    desc.view = duct::math::float4x4::LookAt(duct::math::float3{0.0F, 0.0F, 4.0F},
-                                             duct::math::float3{0.0F, 0.0F, 0.0F},
-                                             duct::math::float3{0.0F, 1.0F, 0.0F});
-    desc.projection = duct::math::float4x4::Perspective(duct::math::DegreesToRadians(60.0F),
-                                                        320.0F / 240.0F, 0.1F, 100.0F);
+    desc.view = duct::math::float4x4::TryLookAt(duct::math::float3{0.0F, 0.0F, 4.0F},
+                                                duct::math::float3{0.0F, 0.0F, 0.0F},
+                                                duct::math::float3{0.0F, 1.0F, 0.0F})
+                    .Unwrap();
+    desc.projection = duct::math::float4x4::TryPerspective(duct::math::DegreesToRadians(60.0F),
+                                                           320.0F / 240.0F, 0.1F, 100.0F)
+                          .Unwrap();
     desc.activationAllowed = true;
     const ImVec2 origin = ProjectObjectOrigin(desc);
 

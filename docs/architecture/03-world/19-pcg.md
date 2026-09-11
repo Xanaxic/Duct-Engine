@@ -558,7 +558,7 @@ TerrainAdaptivePlacement:
     // 2. 法线对齐（树木/岩石沿坡生长）
     normal = terrain.SampleNormal(point.position.x, point.position.z)
     desiredUp = lerp(worldUp, normal, alignStrength)
-    point.rotation = LookRotation(forward, desiredUp)
+    point.rotation = TryLookRotation(forward, desiredUp)
 
     // 3. 缩放适配（陡坡上的树稍大，增加视觉稳定性）
     slopeAngle = terrain.SampleSlope(point.position.x, point.position.z)

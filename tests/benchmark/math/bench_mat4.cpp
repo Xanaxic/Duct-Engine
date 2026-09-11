@@ -26,7 +26,7 @@ TEST(Mat4Benchmark, PrintsTiming) {
                                      Quat::FromAxisAngle(float3{0.0F, 1.0F, 0.0F}, kHalfPi),
                                      float3{2.0F, 1.0F, 0.5F});
 
-    const float4x4 b = float4x4::Perspective(kHalfPi, 16.0F / 9.0F, 0.1F, 100.0F);
+    const float4x4 b = float4x4::TryPerspective(kHalfPi, 16.0F / 9.0F, 0.1F, 100.0F).Unwrap();
 
     {
         const auto summary = duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
@@ -85,7 +85,7 @@ TEST(Mat4Benchmark, PrintsTiming) {
                 float4x4 matrix = a;
                 matrix.m[3][0] += 1.0e-4F * static_cast<float>(i & 31);
                 matrix.m[0][0] += 5.0e-6F * static_cast<float>((i & 7) - 3);
-                const float4x4 inverse = matrix.Inverse();
+                const float4x4 inverse = matrix.TryInverse().Unwrap();
                 checksum += inverse.m[(i + 1) & 3][i & 3];
             }
             return checksum;

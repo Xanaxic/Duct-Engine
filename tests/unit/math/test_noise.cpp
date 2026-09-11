@@ -13,15 +13,9 @@ bool AlmostEqual(float lhs, float rhs, float epsilon = 1.0e-6F) {
 } // namespace
 
 TEST(Noise, CoversBehavior) {
-    using duct::math::DomainWarp2D;
-    using duct::math::DomainWarp3D;
-    using duct::math::FBM2D;
-    using duct::math::FBM3D;
     using duct::math::NoiseSettings;
     using duct::math::PerlinNoise2D;
     using duct::math::PerlinNoise3D;
-    using duct::math::RidgedNoise2D;
-    using duct::math::RidgedNoise3D;
     using duct::math::SimplexNoise2D;
     using duct::math::SimplexNoise3D;
     using duct::math::TryDomainWarp2D;
@@ -74,15 +68,15 @@ TEST(Noise, CoversBehavior) {
     EXPECT_TRUE(WorleyNoise2D(0.5F, 0.5F, 3) == worley);
 
     // FBM range
-    float fbm2 = FBM2D(0.5f, 0.5f, 4);
+    float fbm2 = TryFBM2D(0.5f, 0.5f, 4).Unwrap();
     EXPECT_TRUE(fbm2 >= -1.0f && fbm2 <= 1.0f);
 
-    float fbm3 = FBM3D(0.5f, 0.5f, 0.5f, 4);
+    float fbm3 = TryFBM3D(0.5f, 0.5f, 0.5f, 4).Unwrap();
     EXPECT_TRUE(fbm3 >= -1.0f && fbm3 <= 1.0f);
 
     // FBM: different octaves → different values (more octaves adds more detail)
-    float fbmLow = FBM2D(0.5f, 0.5f, 1);
-    float fbmHigh = FBM2D(0.5f, 0.5f, 6);
+    float fbmLow = TryFBM2D(0.5f, 0.5f, 1).Unwrap();
+    float fbmHigh = TryFBM2D(0.5f, 0.5f, 6).Unwrap();
     EXPECT_TRUE(fbmLow >= -1.0f && fbmLow <= 1.0f);
     EXPECT_TRUE(fbmHigh >= -1.0f && fbmHigh <= 1.0f);
 
@@ -94,24 +88,25 @@ TEST(Noise, CoversBehavior) {
     settings.frequency = 2.0F;
     settings.amplitude = 3.0F;
     settings.octaves = 4;
-    float configured = FBM2D(settings, 0.37F, 1.19F);
-    float expected = FBM2D(0.74F, 2.38F, 4, settings.lacunarity, settings.gain, 9) * 3.0F;
+    float configured = TryFBM2D(settings, 0.37F, 1.19F).Unwrap();
+    float expected =
+        TryFBM2D(0.74F, 2.38F, 4, settings.lacunarity, settings.gain, 9).Unwrap() * 3.0F;
     EXPECT_TRUE(AlmostEqual(configured, expected, 1.0e-6F));
     settings.frequency = 0.0F;
     EXPECT_TRUE(TryFBM2D(settings, 0.37F, 1.19F).IsErr());
 
-    float ridged2D = RidgedNoise2D(0.3F, 0.7F, 4, 2.0F, 0.5F, 1.0F, 17);
+    float ridged2D = TryRidgedNoise2D(0.3F, 0.7F, 4, 2.0F, 0.5F, 1.0F, 17).Unwrap();
     EXPECT_TRUE(std::isfinite(ridged2D));
-    EXPECT_TRUE(RidgedNoise2D(0.3F, 0.7F, 4, 2.0F, 0.5F, 1.0F, 17) == ridged2D);
-    float ridged3D = RidgedNoise3D(0.3F, 0.7F, -0.2F, 4, 2.0F, 0.5F, 1.0F, 17);
+    EXPECT_TRUE(TryRidgedNoise2D(0.3F, 0.7F, 4, 2.0F, 0.5F, 1.0F, 17).Unwrap() == ridged2D);
+    float ridged3D = TryRidgedNoise3D(0.3F, 0.7F, -0.2F, 4, 2.0F, 0.5F, 1.0F, 17).Unwrap();
     EXPECT_TRUE(std::isfinite(ridged3D));
     EXPECT_TRUE(TryRidgedNoise2D(0.3F, 0.7F, 0).IsErr());
     EXPECT_TRUE(TryRidgedNoise3D(0.3F, 0.7F, -0.2F, 0).IsErr());
 
-    float warped2D = DomainWarp2D(0.3F, 0.7F, 0.75F, 17);
+    float warped2D = TryDomainWarp2D(0.3F, 0.7F, 0.75F, 17).Unwrap();
     EXPECT_TRUE(warped2D >= -1.0F && warped2D <= 1.0F);
-    EXPECT_TRUE(DomainWarp2D(0.3F, 0.7F, 0.75F, 17) == warped2D);
-    float warped3D = DomainWarp3D(0.3F, 0.7F, -0.2F, 0.75F, 17);
+    EXPECT_TRUE(TryDomainWarp2D(0.3F, 0.7F, 0.75F, 17).Unwrap() == warped2D);
+    float warped3D = TryDomainWarp3D(0.3F, 0.7F, -0.2F, 0.75F, 17).Unwrap();
     EXPECT_TRUE(warped3D >= -1.0F && warped3D <= 1.0F);
     EXPECT_TRUE(TryDomainWarp2D(0.3F, 0.7F, std::numeric_limits<float>::infinity()).IsErr());
     EXPECT_TRUE(TryDomainWarp3D(0.3F, 0.7F, -0.2F, std::numeric_limits<float>::infinity()).IsErr());

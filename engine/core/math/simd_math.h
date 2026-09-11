@@ -327,11 +327,6 @@ inline void InitSIMD() {
     return Result<void>::Ok();
 }
 
-inline void TransformPoints(const float4x4& matrix, std::span<const float3> points,
-                            std::span<float3> outPoints) {
-    TryTransformPoints(matrix, points, outPoints).Unwrap();
-}
-
 [[nodiscard]] inline Result<void> TryTransformVectors(const float4x4& matrix,
                                                       std::span<const float3> vectors,
                                                       std::span<float3> outVectors) {
@@ -357,11 +352,6 @@ inline void TransformPoints(const float4x4& matrix, std::span<const float3> poin
     return Result<void>::Ok();
 }
 
-inline void TransformVectors(const float4x4& matrix, std::span<const float3> vectors,
-                             std::span<float3> outVectors) {
-    TryTransformVectors(matrix, vectors, outVectors).Unwrap();
-}
-
 [[nodiscard]] inline Result<void> TryNormalize3Batch(std::span<const float3> values,
                                                      std::span<float3> outValues) {
     if (outValues.size() < values.size()) {
@@ -384,10 +374,6 @@ inline void TransformVectors(const float4x4& matrix, std::span<const float3> vec
 
     scalar::Normalize3Batch(values, outValues);
     return Result<void>::Ok();
-}
-
-inline void Normalize3Batch(std::span<const float3> values, std::span<float3> outValues) {
-    TryNormalize3Batch(values, outValues).Unwrap();
 }
 
 } // namespace duct::math::simd

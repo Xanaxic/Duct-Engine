@@ -43,11 +43,6 @@ struct DualQuat {
         return Result<DualQuat>::Ok(FromTRS(translation, rotation));
     }
 
-    // Convenience wrapper around TryFromTRS. Non-unit scale is a fatal misuse in debug builds.
-    [[nodiscard]] static inline DualQuat FromTRS(float3 translation, Quat rotation, float3 scale) {
-        return TryFromTRS(translation, rotation, scale).Unwrap();
-    }
-
     [[nodiscard]] static inline Result<DualQuat> TryFromMatrix(const float4x4& m) {
         auto decomposeResult = m.TryDecompose();
         if (decomposeResult.IsErr()) {
@@ -61,11 +56,6 @@ struct DualQuat {
                                          duct::ErrorSubsystem::Core);
         }
         return TryFromTRS(decomposition.translation, decomposition.rotation, decomposition.scale);
-    }
-
-    // Convenience wrapper around TryFromMatrix. Only rigid matrices are accepted.
-    [[nodiscard]] static inline DualQuat FromMatrix(const float4x4& m) {
-        return TryFromMatrix(m).Unwrap();
     }
 
     [[nodiscard]] inline DualQuat Normalized() const {
@@ -169,10 +159,6 @@ struct DualQuat {
         return Result<DualQuat>::Ok(DualQuat{blendedReal, blendedDual}.Normalized());
     }
 
-    [[nodiscard]] static inline DualQuat DLB(const DualQuat* dq, const float* weights, int count) {
-        return TryDLB(dq, weights, count).Unwrap();
-    }
-
     // Span-based blend for modern C++ callers.
     [[nodiscard]] static inline Result<DualQuat>
     TryBlendNormalized(std::span<const DualQuat> dqs, std::span<const float> weights) {
@@ -187,11 +173,6 @@ struct DualQuat {
                                          duct::ErrorSubsystem::Core);
         }
         return TryDLB(dqs.data(), weights.data(), static_cast<int>(dqs.size()));
-    }
-
-    [[nodiscard]] static inline DualQuat BlendNormalized(std::span<const DualQuat> dqs,
-                                                         std::span<const float> weights) {
-        return TryBlendNormalized(dqs, weights).Unwrap();
     }
 
     // Extract the translation component (world-space position of the origin after transform).

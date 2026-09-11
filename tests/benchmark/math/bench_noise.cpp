@@ -11,13 +11,13 @@ static const bool kFlushEnvRegistered = [] {
 }();
 
 TEST(NoiseBenchmark, PrintsTiming) {
-    using duct::math::DomainWarp2D;
-    using duct::math::DomainWarp3D;
-    using duct::math::FBM2D;
     using duct::math::PerlinNoise2D;
-    using duct::math::RidgedNoise2D;
-    using duct::math::RidgedNoise3D;
     using duct::math::SimplexNoise2D;
+    using duct::math::TryDomainWarp2D;
+    using duct::math::TryDomainWarp3D;
+    using duct::math::TryFBM2D;
+    using duct::math::TryRidgedNoise2D;
+    using duct::math::TryRidgedNoise3D;
     using duct::math::WorleyNoise2D;
 
     constexpr int kIterations = 5000;
@@ -71,7 +71,7 @@ TEST(NoiseBenchmark, PrintsTiming) {
             for (int n = 0; n < iters; ++n) {
                 float x = static_cast<float>(n) * 0.02F;
                 float y = static_cast<float>(n) * 0.015F;
-                cs += static_cast<double>(FBM2D(x, y, 6, 2.0F, 0.5F, 42));
+                cs += static_cast<double>(TryFBM2D(x, y, 6, 2.0F, 0.5F, 42).Unwrap());
             }
             return cs;
         });
@@ -85,7 +85,8 @@ TEST(NoiseBenchmark, PrintsTiming) {
             for (int n = 0; n < iters; ++n) {
                 float x = static_cast<float>(n) * 0.02F;
                 float y = static_cast<float>(n) * 0.015F;
-                checksum += static_cast<double>(RidgedNoise2D(x, y, 6, 2.0F, 0.5F, 1.0F, 42));
+                checksum +=
+                    static_cast<double>(TryRidgedNoise2D(x, y, 6, 2.0F, 0.5F, 1.0F, 42).Unwrap());
             }
             return checksum;
         });
@@ -100,7 +101,8 @@ TEST(NoiseBenchmark, PrintsTiming) {
                 float x = static_cast<float>(n) * 0.02F;
                 float y = static_cast<float>(n) * 0.015F;
                 float z = static_cast<float>(n) * 0.011F;
-                checksum += static_cast<double>(RidgedNoise3D(x, y, z, 6, 2.0F, 0.5F, 1.0F, 42));
+                checksum += static_cast<double>(
+                    TryRidgedNoise3D(x, y, z, 6, 2.0F, 0.5F, 1.0F, 42).Unwrap());
             }
             return checksum;
         });
@@ -114,7 +116,7 @@ TEST(NoiseBenchmark, PrintsTiming) {
             for (int n = 0; n < iters; ++n) {
                 float x = static_cast<float>(n) * 0.1F;
                 float y = static_cast<float>(n) * 0.07F;
-                checksum += static_cast<double>(DomainWarp2D(x, y, 0.75F, 42));
+                checksum += static_cast<double>(TryDomainWarp2D(x, y, 0.75F, 42).Unwrap());
             }
             return checksum;
         });
@@ -129,7 +131,7 @@ TEST(NoiseBenchmark, PrintsTiming) {
                 float x = static_cast<float>(n) * 0.1F;
                 float y = static_cast<float>(n) * 0.07F;
                 float z = static_cast<float>(n) * 0.03F;
-                checksum += static_cast<double>(DomainWarp3D(x, y, z, 0.75F, 42));
+                checksum += static_cast<double>(TryDomainWarp3D(x, y, z, 0.75F, 42).Unwrap());
             }
             return checksum;
         });

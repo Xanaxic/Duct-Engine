@@ -79,12 +79,12 @@ TEST(Curves, CoversBehavior) {
 
     CubicBezierSegment bezier{{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {2, 1, 0}};
     EXPECT_TRUE(bezier.TryApproximateLength(0).IsErr());
-    EXPECT_TRUE(bezier.ApproximateLength(8) > 0.0F);
+    EXPECT_TRUE(bezier.TryApproximateLength(8).Unwrap() > 0.0F);
     EXPECT_TRUE(bezier.Sample(0.5F).tangent.x > 0.0F);
 
     HermiteSegment hermite{{0, 0, 0}, {1, 0, 0}, {2, 0, 0}, {1, 0, 0}};
     EXPECT_TRUE(hermite.TryApproximateLength(0).IsErr());
-    EXPECT_TRUE(hermite.ApproximateLength(8) > 0.0F);
+    EXPECT_TRUE(hermite.TryApproximateLength(8).Unwrap() > 0.0F);
 
     CatmullRomSpline spline{{
         float3{0, 0, 0},
@@ -95,7 +95,7 @@ TEST(Curves, CoversBehavior) {
     }};
     EXPECT_TRUE(spline.SegmentCount() == 2);
     EXPECT_TRUE(spline.TryApproximateLength(0).IsErr());
-    EXPECT_TRUE(spline.ApproximateLength(8) > 0.0F);
+    EXPECT_TRUE(spline.TryApproximateLength(8).Unwrap() > 0.0F);
     EXPECT_TRUE(spline.TrySampleByDistance(1.0F, 0).IsErr());
     auto splineStart = spline.TrySampleByDistance(-1.0F, 8);
     ASSERT_TRUE(splineStart.IsOk());

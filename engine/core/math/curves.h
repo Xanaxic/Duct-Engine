@@ -179,10 +179,6 @@ struct CubicBezierSegment {
         }
         return Result<float>::Ok(length);
     }
-
-    [[nodiscard]] float ApproximateLength(int samples = 32) const {
-        return TryApproximateLength(samples).Unwrap();
-    }
 };
 
 // A single Hermite spline segment: start/end points and tangents.
@@ -220,10 +216,6 @@ struct HermiteSegment {
             prev = current;
         }
         return Result<float>::Ok(length);
-    }
-
-    [[nodiscard]] float ApproximateLength(int samples = 32) const {
-        return TryApproximateLength(samples).Unwrap();
     }
 };
 
@@ -289,10 +281,6 @@ struct CatmullRomSpline {
                         Normalize(Evaluate(1.0F) - Evaluate(1.0F - dt))});
     }
 
-    [[nodiscard]] CurveSample SampleByDistance(float distance, int totalSamples = 128) const {
-        return TrySampleByDistance(distance, totalSamples).Unwrap();
-    }
-
     [[nodiscard]] Result<float> TryApproximateLength(int samplesPerSegment = 32) const {
         if (samplesPerSegment <= 0) {
             return Result<float>::Err(ErrorCode::InvalidData,
@@ -314,10 +302,6 @@ struct CatmullRomSpline {
             }
         }
         return Result<float>::Ok(total);
-    }
-
-    [[nodiscard]] float ApproximateLength(int samplesPerSegment = 32) const {
-        return TryApproximateLength(samplesPerSegment).Unwrap();
     }
 
     // Build a precomputed arc-length table for fast distance-to-parameter lookup.
@@ -347,10 +331,6 @@ struct CatmullRomSpline {
             prev = current;
         }
         return Result<std::vector<float>>::Ok(std::move(table));
-    }
-
-    [[nodiscard]] std::vector<float> BuildArcLengthTable(int tableSize = 256) const {
-        return TryBuildArcLengthTable(tableSize).Unwrap();
     }
 
     // Sample the spline by distance using a precomputed arc-length table.
@@ -421,11 +401,6 @@ struct CatmullRomSpline {
         return Result<CurveSample>::Ok(
             CurveSample{Evaluate(globalT), Normalize(Evaluate(std::min(globalT + 0.001F, 1.0F)) -
                                                      Evaluate(std::max(globalT - 0.001F, 0.0F)))});
-    }
-
-    [[nodiscard]] CurveSample
-    SampleByDistanceTable(float distance, const std::vector<float>& arcLengthTable) const {
-        return TrySampleByDistanceTable(distance, arcLengthTable).Unwrap();
     }
 };
 

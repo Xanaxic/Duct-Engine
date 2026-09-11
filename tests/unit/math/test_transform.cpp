@@ -61,7 +61,7 @@ TEST(Transform, CoversBehavior) {
     EXPECT_TRUE(AlmostEqual(Dot(rt.rotation, original.rotation), 1.0F, 1e-3F));
 
     // Inverse round-trip
-    Transform inv = original.Inverse();
+    Transform inv = original.TryInverse().Unwrap();
     float3 p = original.TransformPoint(float3{1, 2, 3});
     float3 back = inv.TransformPoint(p);
     EXPECT_TRUE(AlmostEqual(back.x, 1, 1e-3F));
@@ -73,7 +73,7 @@ TEST(Transform, CoversBehavior) {
     parent.position = float3{10, 0, 0};
     Transform child;
     child.position = float3{5, 0, 0};
-    Transform combined = Transform::Combine(parent, child);
+    Transform combined = Transform::TryCombine(parent, child).Unwrap();
     float3 cp = combined.TransformPoint(float3{0, 0, 0});
     EXPECT_TRUE(AlmostEqual(cp.x, 15));
     EXPECT_TRUE(AlmostEqual(cp.y, 0));

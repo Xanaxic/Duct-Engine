@@ -144,8 +144,8 @@ TEST(GeometryPrimitives, CoversBehavior) {
     EXPECT_TRUE(IntersectSweptAABB(boxA, {4, 0, 0}, boxB, {0, 0, 0}, tFirst, tLast));
 
     // ExtractFrustumPlanes
-    float4x4 proj = float4x4::Perspective(kHalfPi, 1.0F, 0.1F, 100.0F);
-    float4x4 view = float4x4::LookAt({0, 0, 5}, {0, 0, 0}, {0, 1, 0});
+    float4x4 proj = float4x4::TryPerspective(kHalfPi, 1.0F, 0.1F, 100.0F).Unwrap();
+    float4x4 view = float4x4::TryLookAt({0, 0, 5}, {0, 0, 0}, {0, 1, 0}).Unwrap();
     Frustum frustum = ExtractFrustumPlanes(proj * view);
     // A point in front of camera should be inside
     Sphere visibleSphere{{0, 0, -2}, 0.5F};

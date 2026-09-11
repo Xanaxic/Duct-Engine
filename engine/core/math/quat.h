@@ -267,12 +267,6 @@ struct Quat {
     return Result<Quat>::Ok(Quat::FromMat3(m).Normalized());
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: thin wrapper for TryLookRotation;
-// same rationale
-[[nodiscard]] inline Quat LookRotation(float3 forward, float3 up = {0.0F, 1.0F, 0.0F}) {
-    return TryLookRotation(forward, up).Unwrap();
-}
-
 // Shortest-arc rotation from direction `from` to direction `to`.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: from/to are named source/target
 // direction roles; swapping them reverses the rotation, which is a semantic error
@@ -304,12 +298,6 @@ struct Quat {
     float3 axis = Normalize(Cross(f, t));
     float angle = Acos(cosTheta);
     return Result<Quat>::Ok(Quat::FromAxisAngle(axis, angle).Normalized());
-}
-
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: thin wrapper for
-// TryFromToRotation; same rationale
-[[nodiscard]] inline Quat FromToRotation(float3 from, float3 to) {
-    return TryFromToRotation(from, to).Unwrap();
 }
 
 // Extract Euler angles (pitch=X, yaw=Y, roll=Z) in radians.
@@ -357,10 +345,6 @@ inline void ToEuler(Quat q, float& pitch, float& yaw, float& roll) {
     swing = q * twist.Conjugate();
     swing = swing.Normalized();
     return Result<void>::Ok();
-}
-
-inline void SwingTwistDecompose(Quat q, float3 twistAxis, Quat& swing, Quat& twist) {
-    TrySwingTwistDecompose(q, twistAxis, swing, twist).Unwrap();
 }
 
 // Extract axis and angle (in radians) from a quaternion.

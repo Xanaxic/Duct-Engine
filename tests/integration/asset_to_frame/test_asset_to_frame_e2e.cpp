@@ -47,13 +47,13 @@
 
 namespace {
 
+using duct::resource::Handle;
 using duct::resource::ManifestAssetKind;
 using duct::resource::ManifestDependencyUsage;
 using duct::resource::MaterialResource;
 using duct::resource::MeshResource;
-using duct::resource::Handle;
-using duct::resource::Traits;
 using duct::resource::TextureResource;
+using duct::resource::Traits;
 
 void WriteBinaryFile(const std::filesystem::path& path, std::span<const std::byte> bytes) {
     std::ofstream file(path, std::ios::binary | std::ios::trunc);
@@ -298,8 +298,9 @@ void TestAssetToFrameCpuE2E() {
     auto cameraEntity = sceneWorld.CreateEntity().Unwrap();
     auto& cameraTransform = world.GetComponent<duct::scene::Transform>(cameraEntity).Unwrap().get();
     cameraTransform.position = duct::math::float3{0.0f, 0.0f, 5.0f};
-    cameraTransform.rotation = duct::math::LookRotation(duct::math::float3{0.0f, 0.0f, -1.0f},
-                                                        duct::math::float3{0.0f, 1.0f, 0.0f});
+    cameraTransform.rotation = duct::math::TryLookRotation(duct::math::float3{0.0f, 0.0f, -1.0f},
+                                                           duct::math::float3{0.0f, 1.0f, 0.0f})
+                                   .Unwrap();
     auto& camera = world.AddComponent<duct::camera::CameraComponent>(cameraEntity).Unwrap().get();
     camera.active = true;
     camera.projection = duct::camera::ProjectionType::Perspective;
@@ -319,7 +320,7 @@ void TestAssetToFrameCpuE2E() {
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets);
 
     auto renderResult = renderer.OnUpdate(duct::tests::rendering::ViewFromWorld(world),
-                                  duct::tests::rendering::EmptyCulling());
+                                          duct::tests::rendering::EmptyCulling());
     EXPECT_TRUE(renderResult.IsOk());
     const auto& renderItems = renderer.GetRenderItemBatch().GetItems();
     EXPECT_TRUE(renderItems.size() == 1);
@@ -338,7 +339,7 @@ void TestAssetToFrameCpuE2E() {
     EXPECT_TRUE(!inactiveView.Unwrap().get().hasActiveCamera);
     renderCameraSystem.OnUpdate();
     auto noCameraRenderResult = renderer.OnUpdate(duct::tests::rendering::ViewFromWorld(world),
-                                  duct::tests::rendering::EmptyCulling());
+                                                  duct::tests::rendering::EmptyCulling());
     EXPECT_TRUE(noCameraRenderResult.IsOk());
     EXPECT_TRUE(renderer.GetRenderItemBatch().GetItems().empty());
 

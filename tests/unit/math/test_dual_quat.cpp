@@ -52,7 +52,7 @@ TEST(DualQuat, CoversBehavior) {
     DualQuat b = DualQuat::FromTRS(float3{0, 0, 0}, rotZ);
     const float weights[] = {0.5F, 0.5F};
     DualQuat dqs[] = {a, b};
-    DualQuat blended = DualQuat::DLB(dqs, weights, 2);
+    DualQuat blended = DualQuat::TryDLB(dqs, weights, 2).Unwrap();
     float3 bp = blended.TransformPoint(float3{1.0F, 0.0F, 0.0F});
     // Should be ~45°: (0.707, 0.707, 0)
     EXPECT_TRUE(bp.x > 0.6F && bp.x < 0.8F);
@@ -91,7 +91,7 @@ TEST(DualQuat, CoversBehavior) {
     float3 t{10, 20, 30};
     Quat r = Quat::FromAxisAngle(float3{0, 1, 0}, kHalfPi);
     float4x4 mat = float4x4::TRS(t, r, float3{1, 1, 1});
-    DualQuat dqFromMat = DualQuat::FromMatrix(mat);
+    DualQuat dqFromMat = DualQuat::TryFromMatrix(mat).Unwrap();
     float3 mp = dqFromMat.TransformPoint(float3{0, 0, 0});
     EXPECT_TRUE(AlmostEqual(mp.x, 10.0F, 1e-3F));
     EXPECT_TRUE(AlmostEqual(mp.y, 20.0F, 1e-3F));

@@ -32,12 +32,12 @@ TEST(Mat4, CoversBehavior) {
     EXPECT_TRUE(AlmostEqual(translation.y, 4.0F));
     EXPECT_TRUE(AlmostEqual(translation.z, 5.0F));
 
-    const float3 scale = trs.GetScale();
+    const float3 scale = trs.TryDecompose().Unwrap().scale;
     EXPECT_TRUE(AlmostEqual(scale.x, 2.0F));
     EXPECT_TRUE(AlmostEqual(scale.y, 3.0F));
     EXPECT_TRUE(AlmostEqual(scale.z, 4.0F));
 
-    const float4x4 inverseTrs = trs.Inverse();
+    const float4x4 inverseTrs = trs.TryInverse().Unwrap();
     const float4x4 identityFromInverse = trs * inverseTrs;
     EXPECT_TRUE(AlmostEqual(identityFromInverse.m[0][0], 1.0F));
     EXPECT_TRUE(AlmostEqual(identityFromInverse.m[1][1], 1.0F));
@@ -55,7 +55,8 @@ TEST(Mat4, CoversBehavior) {
     singular.m[1][3] = singular.m[0][3];
     EXPECT_TRUE(singular.TryInverse().IsErr());
 
-    const float4x4 perspective = float4x4::Perspective(duct::math::kHalfPi, 1.0F, 0.1F, 100.0F);
+    const float4x4 perspective =
+        float4x4::TryPerspective(duct::math::kHalfPi, 1.0F, 0.1F, 100.0F).Unwrap();
     EXPECT_TRUE(float4x4::TryPerspective(duct::math::kHalfPi, 1.0F, 0.1F, 100.0F).IsOk());
     EXPECT_TRUE(float4x4::TryPerspective(0.0F, 1.0F, 0.1F, 100.0F).IsErr());
     EXPECT_TRUE(float4x4::TryPerspective(duct::math::kHalfPi, 0.0F, 0.1F, 100.0F).IsErr());
@@ -66,8 +67,9 @@ TEST(Mat4, CoversBehavior) {
     EXPECT_TRUE(AlmostEqual(nearClip.z / nearClip.w, 0.0F, 1.0e-3F));
     EXPECT_TRUE(AlmostEqual(farClip.z / farClip.w, 1.0F, 1.0e-3F));
 
-    const float4x4 view = float4x4::LookAt(float3{1.0F, 2.0F, 3.0F}, float3{1.0F, 2.0F, 2.0F},
-                                           float3{0.0F, 1.0F, 0.0F});
+    const float4x4 view = float4x4::TryLookAt(float3{1.0F, 2.0F, 3.0F}, float3{1.0F, 2.0F, 2.0F},
+                                              float3{0.0F, 1.0F, 0.0F})
+                              .Unwrap();
     EXPECT_TRUE(float4x4::TryLookAt(float3{0.0F, 0.0F, 0.0F}, float3{0.0F, 0.0F, 0.0F},
                                     float3{0.0F, 1.0F, 0.0F})
                     .IsErr());
@@ -80,7 +82,7 @@ TEST(Mat4, CoversBehavior) {
     EXPECT_TRUE(AlmostEqual(eyeInView.z, 0.0F));
 
     // Decompose — round-trip TRS
-    const auto decomp = trs.Decompose();
+    const auto decomp = trs.TryDecompose().Unwrap();
     EXPECT_TRUE(AlmostEqual(decomp.translation.x, 3.0F));
     EXPECT_TRUE(AlmostEqual(decomp.translation.y, 4.0F));
     EXPECT_TRUE(AlmostEqual(decomp.translation.z, 5.0F));

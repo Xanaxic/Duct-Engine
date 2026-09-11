@@ -104,6 +104,14 @@ void CameraSystem::OnUpdate() {
             }
         }
 
+        auto decomposeResult = ltw.matrix.TryDecompose();
+        if (decomposeResult.IsErr()) {
+            DUCT_LOG_WARN(kLogCategory,
+                          "Camera entity %u: world transform cannot be decomposed, skipping",
+                          entity.index);
+            return;
+        }
+
         Candidate candidate{
             .entity = entity,
             .priority = camera.priority,
@@ -113,7 +121,7 @@ void CameraSystem::OnUpdate() {
             .farPlane = camera.farPlane,
             .orthoSize = camera.orthoSize,
             .position = ltw.matrix.GetTranslation(),
-            .rotation = ltw.matrix.GetRotation(),
+            .rotation = decomposeResult.Unwrap().rotation,
         };
 
         if (!bestCandidate.has_value() || candidate.priority > bestCandidate->priority ||

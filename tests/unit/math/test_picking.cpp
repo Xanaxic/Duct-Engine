@@ -10,7 +10,6 @@ bool AlmostEqual(float a, float b, float epsilon = 1.0e-4F) {
 } // namespace
 
 TEST(Picking, CoversBehavior) {
-    using duct::math::BuildPickingRay;
     using duct::math::ClosestPointRayRay;
     using duct::math::ClosestPointSegmentSegment;
     using duct::math::DistancePointRay;
@@ -72,15 +71,15 @@ TEST(Picking, CoversBehavior) {
     EXPECT_TRUE(AlmostEqual(dist, 2.0F));
 
     // BuildPickingRay
-    float4x4 proj = float4x4::Perspective(kHalfPi, 1.0F, 0.1F, 100.0F);
-    float4x4 view = float4x4::LookAt({0, 0, 5}, {0, 0, 0}, {0, 1, 0});
-    float4x4 invVP = (proj * view).Inverse();
-    Ray pickRay = BuildPickingRay(960, 540, invVP, 1920, 1080);
+    float4x4 proj = float4x4::TryPerspective(kHalfPi, 1.0F, 0.1F, 100.0F).Unwrap();
+    float4x4 view = float4x4::TryLookAt({0, 0, 5}, {0, 0, 0}, {0, 1, 0}).Unwrap();
+    float4x4 invVP = (proj * view).TryInverse().Unwrap();
+    Ray pickRay = TryBuildPickingRay(960, 540, invVP, 1920, 1080).Unwrap();
     // Should point roughly toward -Z
     EXPECT_TRUE(pickRay.direction.z < 0.0F);
 
-    Ray topRay = BuildPickingRay(960, 0, invVP, 1920, 1080);
-    Ray bottomRay = BuildPickingRay(960, 1080, invVP, 1920, 1080);
+    Ray topRay = TryBuildPickingRay(960, 0, invVP, 1920, 1080).Unwrap();
+    Ray bottomRay = TryBuildPickingRay(960, 1080, invVP, 1920, 1080).Unwrap();
     EXPECT_TRUE(topRay.direction.y > bottomRay.direction.y);
     EXPECT_TRUE(TryBuildPickingRay(960, 540, invVP, 0.0F, 1080.0F).IsErr());
 }

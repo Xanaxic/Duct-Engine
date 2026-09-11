@@ -33,7 +33,7 @@ TEST(SimdBenchmark, PrintsTiming) {
                                      Quat::FromAxisAngle(float3{0.0F, 1.0F, 0.0F}, kHalfPi),
                                      float3{2.0F, 1.0F, 0.5F});
 
-    const float4x4 b = float4x4::Perspective(kHalfPi, 16.0F / 9.0F, 0.1F, 100.0F);
+    const float4x4 b = float4x4::TryPerspective(kHalfPi, 16.0F / 9.0F, 0.1F, 100.0F).Unwrap();
     const float4 v{1.0F, 2.0F, 3.0F, 1.0F};
     std::vector<float3> points(4096);
     std::vector<float3> outPoints(points.size());
@@ -122,7 +122,7 @@ TEST(SimdBenchmark, PrintsTiming) {
         const auto summary = duct::bench::Measure<kBatches>(1000, [&](int iterations) {
             double checksum = 0.0;
             for (int i = 0; i < iterations; ++i) {
-                duct::math::simd::TransformPoints(a, points, outPoints);
+                duct::math::simd::TryTransformPoints(a, points, outPoints).Unwrap();
                 checksum += outPoints[static_cast<size_t>(i) & (outPoints.size() - 1U)].x;
             }
             return checksum;
@@ -145,14 +145,13 @@ TEST(SimdBenchmark, PrintsTiming) {
     }
 
     const auto recordUnaryBenchmark = [&](const char* label, auto&& sample) {
-        const auto summary =
-            duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
-                double checksum = 0.0;
-                for (int i = 0; i < iterations; ++i) {
-                    checksum += sample(i);
-                }
-                return checksum;
-            });
+        const auto summary = duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
+            double checksum = 0.0;
+            for (int i = 0; i < iterations; ++i) {
+                checksum += sample(i);
+            }
+            return checksum;
+        });
         duct::bench::PrintResult(label, summary);
         duct::bench::Record(label, "simd", summary, kIterations);
     };

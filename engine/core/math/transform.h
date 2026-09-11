@@ -50,16 +50,10 @@ struct Transform {
         return TryFromMat4(combined);
     }
 
-    [[nodiscard]] static inline Transform Combine(const Transform& parent, const Transform& child) {
-        return TryCombine(parent, child).Unwrap();
-    }
-
     [[nodiscard]] inline Result<Transform> TryInverse() const {
         return ToMat4().TryInverse().AndThen(
             [&](auto inverseMatrix) { return TryFromMat4(inverseMatrix); });
     }
-
-    [[nodiscard]] inline Transform Inverse() const { return TryInverse().Unwrap(); }
 
     [[nodiscard]] inline float3 TransformPoint(float3 p) const {
         // p' = R * (s * p) + t

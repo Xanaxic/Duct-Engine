@@ -62,10 +62,6 @@ namespace detail {
     return Result<float>::Ok(detail::ClampUnitExclusive(result));
 }
 
-[[nodiscard]] inline float RadicalInverse(std::uint32_t index, std::uint32_t base) {
-    return TryRadicalInverse(index, base).Unwrap();
-}
-
 [[nodiscard]] inline Result<float2> TryHalton2D(std::uint32_t index, std::uint32_t baseX,
                                                 std::uint32_t baseY) {
     auto x = TryRadicalInverse(index, baseX);
@@ -81,11 +77,6 @@ namespace detail {
     return Result<float2>::Ok(float2{x.Unwrap(), y.Unwrap()});
 }
 
-[[nodiscard]] inline float2 Halton2D(std::uint32_t index, std::uint32_t baseX = 2U,
-                                     std::uint32_t baseY = 3U) {
-    return TryHalton2D(index, baseX, baseY).Unwrap();
-}
-
 [[nodiscard]] inline Result<float2> TryHammersley2D(std::uint32_t index, std::uint32_t count) {
     if (count == 0U || index >= count) {
         return Result<float2>::Err(ErrorCode::InvalidData,
@@ -97,10 +88,6 @@ namespace detail {
         detail::ClampUnitExclusive(static_cast<double>(index) / static_cast<double>(count)),
         RadicalInverseBase2(index),
     });
-}
-
-[[nodiscard]] inline float2 Hammersley2D(std::uint32_t index, std::uint32_t count) {
-    return TryHammersley2D(index, count).Unwrap();
 }
 
 // Concentric disk mapping for a sample in [0, 1]^2; inputs outside that domain are not clamped.

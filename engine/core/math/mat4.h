@@ -189,12 +189,6 @@ struct alignas(16) float4x4 {
         return Result<float4x4>::Ok(view);
     }
 
-    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: same as TryLookAt; thin
-    // wrapper
-    [[nodiscard]] static inline float4x4 LookAt(float3 eye, float3 center, float3 up) {
-        return TryLookAt(eye, center, up).Unwrap();
-    }
-
     // NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: fovY/aspect/zNear/zFar are
     // distinct projection parameters; validated at runtime (fovY in (0,pi), aspect>0, 0<zNear<zFar)
     [[nodiscard]] static inline Result<float4x4>
@@ -226,14 +220,6 @@ struct alignas(16) float4x4 {
         projection.m[2][3] = -1.0F;
         projection.m[3][2] = (zFar * zNear) / (zNear - zFar);
         return Result<float4x4>::Ok(projection);
-    }
-
-    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: thin wrapper for
-    // TryPerspective; same rationale
-    [[nodiscard]] static inline float4x4
-    Perspective(float fovY, float aspect, float zNear,
-                float zFar) { // NOLINT(bugprone-easily-swappable-parameters)
-        return TryPerspective(fovY, aspect, zNear, zFar).Unwrap();
     }
 
     // NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason:
@@ -336,13 +322,7 @@ struct alignas(16) float4x4 {
         return Result<float4x4>::Ok(inverse);
     }
 
-    [[nodiscard]] inline float4x4 Inverse() const { return TryInverse().Unwrap(); }
-
     [[nodiscard]] constexpr float3 GetTranslation() const { return {m[3][0], m[3][1], m[3][2]}; }
-
-    [[nodiscard]] inline float3 GetScale() const { return Decompose().scale; }
-
-    [[nodiscard]] inline Quat GetRotation() const { return Decompose().rotation; }
 
     [[nodiscard]] inline Result<TRSDecomposition> TryDecompose() const {
         if (std::abs(m[0][3]) > kEpsilon || std::abs(m[1][3]) > kEpsilon ||
@@ -413,8 +393,6 @@ struct alignas(16) float4x4 {
         result.rotation = Quat::FromMat3(rotationBasis).Normalized();
         return Result<TRSDecomposition>::Ok(result);
     }
-
-    [[nodiscard]] inline TRSDecomposition Decompose() const { return TryDecompose().Unwrap(); }
 };
 
 static_assert(alignof(float4x4) == 16);

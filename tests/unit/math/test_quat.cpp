@@ -16,11 +16,8 @@ TEST(Quat, CoversBehavior) {
     using duct::math::AngularDistance;
     using duct::math::Dot;
     using duct::math::float3;
-    using duct::math::FromToRotation;
-    using duct::math::LookRotation;
     using duct::math::Nlerp;
     using duct::math::Quat;
-    using duct::math::SwingTwistDecompose;
     using duct::math::ToEuler;
     using duct::math::TryFromToRotation;
     using duct::math::TryLookRotation;
@@ -70,17 +67,19 @@ TEST(Quat, CoversBehavior) {
     EXPECT_TRUE(AlmostEqual(Dot(nlerped, nlerped), 1.0F));
 
     // LookRotation points +Z toward the requested forward vector.
-    const Quat lookForward = LookRotation(float3{0.0F, 0.0F, 1.0F});
+    const Quat lookForward = TryLookRotation(float3{0.0F, 0.0F, 1.0F}).Unwrap();
     const float3 lookVector = lookForward.RotateVector(float3{0.0F, 0.0F, 1.0F});
     EXPECT_TRUE(AlmostEqual(lookVector.z, 1.0F, 1.0e-3F));
     EXPECT_TRUE(TryLookRotation(float3{0.0F, 0.0F, 0.0F}).IsErr());
     EXPECT_TRUE(TryLookRotation(float3{0.0F, 1.0F, 0.0F}, float3{0.0F, 1.0F, 0.0F}).IsErr());
 
     // FromToRotation covers parallel, anti-parallel and invalid zero-vector cases.
-    const Quat xToZ = FromToRotation(float3{1.0F, 0.0F, 0.0F}, float3{0.0F, 0.0F, 1.0F});
+    const Quat xToZ =
+        TryFromToRotation(float3{1.0F, 0.0F, 0.0F}, float3{0.0F, 0.0F, 1.0F}).Unwrap();
     const float3 mapped = xToZ.RotateVector(float3{1.0F, 0.0F, 0.0F});
     EXPECT_TRUE(AlmostEqual(mapped.z, 1.0F, 1.0e-3F));
-    const Quat xToNegativeX = FromToRotation(float3{1.0F, 0.0F, 0.0F}, float3{-1.0F, 0.0F, 0.0F});
+    const Quat xToNegativeX =
+        TryFromToRotation(float3{1.0F, 0.0F, 0.0F}, float3{-1.0F, 0.0F, 0.0F}).Unwrap();
     const float3 antiMapped = xToNegativeX.RotateVector(float3{1.0F, 0.0F, 0.0F});
     EXPECT_TRUE(AlmostEqual(antiMapped.x, -1.0F, 1.0e-3F));
     EXPECT_TRUE(TryFromToRotation(float3{0.0F, 0.0F, 0.0F}, float3{1.0F, 0.0F, 0.0F}).IsErr());
@@ -97,8 +96,9 @@ TEST(Quat, CoversBehavior) {
     // Swing-twist decomposition around Y preserves a pure Y twist.
     Quat swing;
     Quat twist;
-    SwingTwistDecompose(Quat::FromAxisAngle(float3{0.0F, 1.0F, 0.0F}, 0.5F),
-                        float3{0.0F, 1.0F, 0.0F}, swing, twist);
+    EXPECT_TRUE(TrySwingTwistDecompose(Quat::FromAxisAngle(float3{0.0F, 1.0F, 0.0F}, 0.5F),
+                                       float3{0.0F, 1.0F, 0.0F}, swing, twist)
+                    .IsOk());
     EXPECT_TRUE(AlmostEqual(AngularDistance(swing, Quat::Identity()), 0.0F, 1.0e-3F));
     EXPECT_TRUE(TrySwingTwistDecompose(identity, float3{0.0F, 0.0F, 0.0F}, swing, twist).IsErr());
 

@@ -886,11 +886,6 @@ inline constexpr uint8_t kPerm[512] = {
     return Result<float>::Ok(value / maxValue);
 }
 
-[[nodiscard]] inline float FBM2D(float x, float y, int octaves = 6, float lacunarity = 2.0F,
-                                 float gain = 0.5F, uint32_t seed = 0) {
-    return TryFBM2D(x, y, octaves, lacunarity, gain, seed).Unwrap();
-}
-
 // Fractal Brownian Motion 3D
 [[nodiscard]] inline Result<float> TryFBM3D(float x, float y, float z, int octaves = 6,
                                             float lacunarity = 2.0F, float gain = 0.5F,
@@ -924,11 +919,6 @@ inline constexpr uint8_t kPerm[512] = {
     return Result<float>::Ok(value / maxValue);
 }
 
-[[nodiscard]] inline float FBM3D(float x, float y, float z, int octaves = 6,
-                                 float lacunarity = 2.0F, float gain = 0.5F, uint32_t seed = 0) {
-    return TryFBM3D(x, y, z, octaves, lacunarity, gain, seed).Unwrap();
-}
-
 // Configuration for layered noise functions.
 struct NoiseSettings {
     uint32_t seed = 0;
@@ -952,10 +942,6 @@ struct NoiseSettings {
         .Map([&](auto noise) { return noise * settings.amplitude; });
 }
 
-[[nodiscard]] inline float FBM2D(const NoiseSettings& settings, float x, float y) {
-    return TryFBM2D(settings, x, y).Unwrap();
-}
-
 [[nodiscard]] inline Result<float> TryFBM3D(const NoiseSettings& settings, float x, float y,
                                             float z) {
     if (!std::isfinite(settings.frequency) || settings.frequency <= 0.0F ||
@@ -967,10 +953,6 @@ struct NoiseSettings {
     return TryFBM3D(x * settings.frequency, y * settings.frequency, z * settings.frequency,
                     settings.octaves, settings.lacunarity, settings.gain, settings.seed)
         .Map([&](auto noise) { return noise * settings.amplitude; });
-}
-
-[[nodiscard]] inline float FBM3D(const NoiseSettings& settings, float x, float y, float z) {
-    return TryFBM3D(settings, x, y, z).Unwrap();
 }
 
 // Ridged multifractal noise — replaces standard FBM with absolute-value layering
@@ -1014,12 +996,6 @@ struct NoiseSettings {
     return Result<float>::Ok(value / amplitudeSum);
 }
 
-[[nodiscard]] inline float RidgedNoise2D(float x, float y, int octaves = 6, float lacunarity = 2.0F,
-                                         float gain = 0.5F, float offset = 1.0F,
-                                         uint32_t seed = 0) {
-    return TryRidgedNoise2D(x, y, octaves, lacunarity, gain, offset, seed).Unwrap();
-}
-
 [[nodiscard]] inline Result<float> TryRidgedNoise3D(float x, float y, float z, int octaves = 6,
                                                     float lacunarity = 2.0F, float gain = 0.5F,
                                                     float offset = 1.0F, uint32_t seed = 0) {
@@ -1059,12 +1035,6 @@ struct NoiseSettings {
     return Result<float>::Ok(value / amplitudeSum);
 }
 
-[[nodiscard]] inline float RidgedNoise3D(float x, float y, float z, int octaves = 6,
-                                         float lacunarity = 2.0F, float gain = 0.5F,
-                                         float offset = 1.0F, uint32_t seed = 0) {
-    return TryRidgedNoise3D(x, y, z, octaves, lacunarity, gain, offset, seed).Unwrap();
-}
-
 // Domain warping: feed noise output back into noise input to create flowing,
 // distorted patterns (marble, water currents, alien terrain).
 [[nodiscard]] inline Result<float> TryDomainWarp2D(float x, float y, float warpStrength = 1.0F,
@@ -1079,11 +1049,6 @@ struct NoiseSettings {
     return Result<float>::Ok(SimplexNoise2D(x + warpX, y + warpY, seed ^ 0x12345678));
 }
 
-[[nodiscard]] inline float DomainWarp2D(float x, float y, float warpStrength = 1.0F,
-                                        uint32_t seed = 0) {
-    return TryDomainWarp2D(x, y, warpStrength, seed).Unwrap();
-}
-
 [[nodiscard]] inline Result<float> TryDomainWarp3D(float x, float y, float z,
                                                    float warpStrength = 1.0F, uint32_t seed = 0) {
     if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
@@ -1096,11 +1061,6 @@ struct NoiseSettings {
     float warpY = SimplexNoise3D(x + 5.2F, y + 1.3F, z + 7.7F, seed ^ 0xDEADBEEF) * warpStrength;
     float warpZ = SimplexNoise3D(x + 9.4F, y + 8.1F, z + 2.6F, seed ^ 0xF00DBABE) * warpStrength;
     return Result<float>::Ok(SimplexNoise3D(x + warpX, y + warpY, z + warpZ, seed ^ 0x12345678));
-}
-
-[[nodiscard]] inline float DomainWarp3D(float x, float y, float z, float warpStrength = 1.0F,
-                                        uint32_t seed = 0) {
-    return TryDomainWarp3D(x, y, z, warpStrength, seed).Unwrap();
 }
 
 } // namespace duct::math

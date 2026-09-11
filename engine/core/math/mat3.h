@@ -80,8 +80,6 @@ struct float3x3 {
         return Result<float3x3>::Ok(
             float3x3{{{inv00, inv10, inv20}, {inv01, inv11, inv21}, {inv02, inv12, inv22}}});
     }
-
-    [[nodiscard]] inline float3x3 Inverse() const { return TryInverse().Unwrap(); }
 };
 
 [[nodiscard]] constexpr float3 operator*(const float3x3& matrix, float3 vector) {
