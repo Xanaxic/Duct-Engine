@@ -168,7 +168,7 @@ void SyncOperationFeedback(SurfaceState& state, bool hasFeedback) noexcept {
     }
 }
 
-auto project_manager::ApplyProjectManagerLocationSelection(SurfaceState& state,
+auto ApplyProjectManagerLocationSelection(SurfaceState& state,
                                                            const LocationSelected& selection)
     -> Result<void> {
     auto text = io::PathToUtf8(selection.path);
@@ -278,7 +278,7 @@ class WorkspaceTransition final : public IWorkspaceTransition {
     if (location == nullptr) {
         return Result<void>::Ok();
     }
-    auto applied = project_manager::ApplyProjectManagerLocationSelection(state, *location);
+    auto applied = ApplyProjectManagerLocationSelection(state, *location);
     if (applied.IsErr()) {
         session.RecordOperationFailure("Project Location Not Updated", applied.GetError());
     }

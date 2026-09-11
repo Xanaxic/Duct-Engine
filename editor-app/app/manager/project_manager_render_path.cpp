@@ -151,7 +151,7 @@ auto NativeDialogCloseGuard::TakeDeferredQuitRequest(bool hasPendingNativeDialog
     return true;
 }
 
-auto project_manager::ShouldConsumeUiInteractionEvent(platform::EventType eventType) noexcept
+auto ShouldConsumeUiInteractionEvent(platform::EventType eventType) noexcept
     -> bool {
     using ET = platform::EventType;
     switch (eventType) {
@@ -1054,7 +1054,7 @@ auto RenderPath::HandleEvent(app::EngineContext& engine, const platform::Event& 
 
     const bool hasPendingNativeDialog =
         impl_->surfaceRoute != nullptr && impl_->surfaceRoute->HasPendingNativeDialog();
-    if (hasPendingNativeDialog && project_manager::ShouldConsumeUiInteractionEvent(event.type)) {
+    if (hasPendingNativeDialog && ShouldConsumeUiInteractionEvent(event.type)) {
         return Result<ER>::Ok(ER::Consumed);
     }
 

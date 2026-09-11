@@ -42,7 +42,7 @@ auto Controller::Initialize(Desc desc) -> Result<void> {
 
     auto loaded = editor_project::LoadProjectIndex(indexPath_);
     if (loaded.IsErr()) {
-        state_ = project_manager::IndexState::IndexError;
+        state_ = IndexState::IndexError;
         index_ = editor_project::ProjectIndex{};
         if (!lastError_.empty()) {
             lastError_ += "\n";
@@ -53,8 +53,8 @@ auto Controller::Initialize(Desc desc) -> Result<void> {
     }
 
     index_ = std::move(loaded).Unwrap();
-    state_ = index_.entries.empty() ? project_manager::IndexState::ReadyEmpty
-                                    : project_manager::IndexState::ReadyList;
+    state_ = index_.entries.empty() ? IndexState::ReadyEmpty
+                                    : IndexState::ReadyList;
     return Result<void>::Ok();
 }
 
@@ -393,8 +393,8 @@ auto Controller::CommitIndex(editor_project::ProjectIndex nextIndex) -> Result<v
         return saved;
     }
     index_ = std::move(nextIndex);
-    state_ = index_.entries.empty() ? project_manager::IndexState::ReadyEmpty
-                                    : project_manager::IndexState::ReadyList;
+    state_ = index_.entries.empty() ? IndexState::ReadyEmpty
+                                    : IndexState::ReadyList;
     ++indexRevision_;
     if (indexRevision_ == 0) {
         indexRevision_ = 1;
@@ -403,7 +403,7 @@ auto Controller::CommitIndex(editor_project::ProjectIndex nextIndex) -> Result<v
 }
 
 auto Controller::EnsureIndexWritable() const -> Result<void> {
-    if (state_ == project_manager::IndexState::IndexError) {
+    if (state_ == IndexState::IndexError) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "recent projects index repair required before writing " +
                                      indexPath_.string(),

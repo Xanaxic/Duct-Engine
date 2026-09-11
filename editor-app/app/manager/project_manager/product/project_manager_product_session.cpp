@@ -43,7 +43,7 @@ auto DecideDialogBegin(bool hasPending) noexcept -> DialogBeginDecision {
     return hasPending ? DialogBeginDecision::Busy : DialogBeginDecision::Start;
 }
 
-auto project_manager::ApplyProjectManagerWorkspaceLaunchRecovery(
+auto ApplyProjectManagerWorkspaceLaunchRecovery(
     Controller& controller, ProjectManagerWorkspaceLaunchRecovery recovery) -> Result<void> {
     auto valid = ValidateProjectManagerWorkspaceLaunchRecovery(recovery);
     if (valid.IsErr()) {
@@ -70,14 +70,14 @@ auto ProductSession::Create(std::filesystem::path indexPath,
     }
     std::optional<Error> recoveryUpdateFailure;
     if (workspaceRecovery.has_value()) {
-        auto applied = project_manager::ApplyProjectManagerWorkspaceLaunchRecovery(
+        auto applied = ApplyProjectManagerWorkspaceLaunchRecovery(
             session.controller_, std::move(*workspaceRecovery));
         if (applied.IsErr()) {
             recoveryUpdateFailure = std::move(applied).TakeError();
         }
     }
     DUCT_TRY(session.content_.Rebuild(session.controller_));
-    if (session.controller_.IndexState() == project_manager::IndexState::IndexError) {
+    if (session.controller_.IndexState() == IndexState::IndexError) {
         session.feedbackTitle_ = "Recent Projects List Is Unavailable";
         session.feedbackSummary_ = "Duct couldn't read the recent projects list.";
         session.feedbackDetail_ = session.controller_.LastError();
@@ -95,7 +95,7 @@ auto ProductSession::Create(std::filesystem::path indexPath,
 auto ProductSession::ContentView() -> project_manager::ContentView {
     auto content = content_.View();
     const bool workspaceLaunchAvailable =
-        controller_.IndexState() != project_manager::IndexState::IndexError;
+        controller_.IndexState() != IndexState::IndexError;
     content.capabilities.openProject = workspaceLaunchAvailable;
     content.capabilities.createProject = workspaceLaunchAvailable;
     content.scanInProgress = scanPhase_ == ScanPhase::Scanning;

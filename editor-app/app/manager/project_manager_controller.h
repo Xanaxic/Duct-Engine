@@ -79,7 +79,7 @@ class Controller {
     [[nodiscard]] auto CommitIndex(editor_project::ProjectIndex nextIndex) -> Result<void>;
     [[nodiscard]] auto EnsureIndexWritable() const -> Result<void>;
 
-    project_manager::IndexState state_ = project_manager::IndexState::ReadyEmpty;
+    project_manager::IndexState state_ = IndexState::ReadyEmpty;
     std::filesystem::path indexPath_;
     editor_project::ProjectIndex index_{};
     std::string lastError_;
