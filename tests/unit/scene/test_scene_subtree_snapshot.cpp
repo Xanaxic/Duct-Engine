@@ -38,7 +38,7 @@ struct FailingRestoreComponent {
 using duct::ecs::EntityHandle;
 using Snapshot = duct::scene::SubtreeSnapshot;
 
-auto Initialize(duct::scene::World& sceneWorld) -> void {
+void Initialize(duct::scene::World& sceneWorld) {
     ASSERT_TRUE(sceneWorld.InitializeSnapshotCodecs().IsOk());
 }
 

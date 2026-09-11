@@ -44,8 +44,8 @@ auto CommitFollower(PresentationTargetRegistry& registry, WindowId windowId,
     return handle;
 }
 
-auto RetireAndComplete(PresentationTargetRegistry& registry,
-                       PresentationTargetRegistryHandle handle) -> void {
+void RetireAndComplete(PresentationTargetRegistry& registry,
+                       PresentationTargetRegistryHandle handle) {
     auto retirement = registry.BeginRetirement(handle);
     ASSERT_TRUE(retirement.IsOk()) << retirement.GetError().Message();
     auto completed = registry.CompleteRetirement(retirement.Unwrap());

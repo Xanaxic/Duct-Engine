@@ -85,8 +85,8 @@ struct MenuCommand {
     return items;
 }
 
-auto ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuCommand> commands,
-                                std::optional<std::string_view> activatedId) -> void {
+void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuCommand> commands,
+                                std::optional<std::string_view> activatedId) {
     if (!activatedId.has_value()) {
         return;
     }

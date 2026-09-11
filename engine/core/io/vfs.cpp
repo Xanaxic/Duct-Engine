@@ -16,12 +16,12 @@ namespace {
 static const log::Category kLogCat{"VFS", log::Level::Verbose};
 
 /// Replace all backslashes with forward slashes.
-auto ToForwardSlash(std::string& path) -> void {
+void ToForwardSlash(std::string& path) {
     std::replace(path.begin(), path.end(), '\\', '/');
 }
 
 /// Collapse duplicate forward slashes into a single slash.
-auto CollapseDuplicateSlashes(std::string& path) -> void {
+void CollapseDuplicateSlashes(std::string& path) {
     auto out = path.begin();
     auto in = path.begin();
     bool prevSlash = false;
@@ -734,7 +734,7 @@ auto VFS::GetMountCount() const noexcept -> std::size_t {
     return mounts_.size();
 }
 
-auto VFS::Clear() -> void {
+void VFS::Clear() {
     CheckOwnerThread();
 
     mounts_.clear();

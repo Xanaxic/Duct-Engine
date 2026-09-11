@@ -26,9 +26,8 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
     return Result<T>::Err(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor);
 }
 
-auto AppendPaneCommands(const std::vector<MainMenuPaneItem>& source,
-                        bool interactionEnabled,
-                        std::vector<editor_widgets::CommandMenuItem>& items) -> void {
+void AppendPaneCommands(const std::vector<MainMenuPaneItem>& source, bool interactionEnabled,
+                        std::vector<editor_widgets::CommandMenuItem>& items) {
     items.reserve(items.size() + source.size());
     for (const auto& item : source) {
         items.push_back({
@@ -51,8 +50,7 @@ auto AppendPaneCommands(const std::vector<MainMenuPaneItem>& source,
     return nullptr;
 }
 
-auto EmitPaneToggle(const MainMenuPaneItem& pane, MainMenuResult& result)
-    -> void {
+void EmitPaneToggle(const MainMenuPaneItem& pane, MainMenuResult& result) {
     if (pane.open) {
         result.intents.emplace_back(HideWorkspacePaneIntent{.pane = pane.pane});
     } else {

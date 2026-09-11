@@ -269,7 +269,7 @@ class TypeRegistry {
 
     void ForEachComponent(const std::function<void(const ComponentTypeDesc&)>& callback) const;
 
-    auto Clear() -> void;
+    void Clear();
 
     [[nodiscard]] auto GetCount() const noexcept -> std::size_t;
     [[nodiscard]] auto GetEnumCount() const noexcept -> std::size_t;
