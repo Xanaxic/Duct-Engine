@@ -429,7 +429,7 @@ void TypeRegistry::ForEachComponent(
     }
 }
 
-auto TypeRegistry::Clear() -> void {
+void TypeRegistry::Clear() {
     entries_.clear();
     nameIndex_.clear();
     enumEntries_.clear();

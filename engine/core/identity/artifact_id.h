@@ -32,14 +32,14 @@ namespace detail {
 
 inline constexpr std::string_view kArtifactIdentityDomain = "duct.artifact-id.sha256.v1";
 
-inline auto AppendLe32(std::vector<std::byte>& bytes, std::uint32_t value) -> void {
+inline void AppendLe32(std::vector<std::byte>& bytes, std::uint32_t value) {
     bytes.push_back(static_cast<std::byte>(value & 0xFFU));
     bytes.push_back(static_cast<std::byte>((value >> 8U) & 0xFFU));
     bytes.push_back(static_cast<std::byte>((value >> 16U) & 0xFFU));
     bytes.push_back(static_cast<std::byte>((value >> 24U) & 0xFFU));
 }
 
-inline auto AppendGuidPayload(std::vector<std::byte>& bytes, AssetId id) -> void {
+inline void AppendGuidPayload(std::vector<std::byte>& bytes, AssetId id) {
     for (int shift = 56; shift >= 0; shift -= 8) {
         bytes.push_back(static_cast<std::byte>((id.hi >> shift) & 0xFFULL));
     }
@@ -48,15 +48,15 @@ inline auto AppendGuidPayload(std::vector<std::byte>& bytes, AssetId id) -> void
     }
 }
 
-inline auto AppendField(std::vector<std::byte>& bytes, std::uint8_t tag,
-                        std::span<const std::byte> payload) -> void {
+inline void AppendField(std::vector<std::byte>& bytes, std::uint8_t tag,
+                        std::span<const std::byte> payload) {
     bytes.push_back(static_cast<std::byte>(tag));
     AppendLe32(bytes, static_cast<std::uint32_t>(payload.size()));
     bytes.insert(bytes.end(), payload.begin(), payload.end());
 }
 
-inline auto AppendStringField(std::vector<std::byte>& bytes, std::uint8_t tag,
-                              std::string_view payload) -> void {
+inline void AppendStringField(std::vector<std::byte>& bytes, std::uint8_t tag,
+                              std::string_view payload) {
     AppendField(bytes, tag,
                 std::as_bytes(std::span{payload.data(), static_cast<std::size_t>(payload.size())}));
 }

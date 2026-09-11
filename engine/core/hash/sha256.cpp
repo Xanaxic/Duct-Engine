@@ -31,14 +31,14 @@ constexpr std::array<std::uint32_t, 64> kRoundConstants{
            static_cast<std::uint32_t>(static_cast<unsigned char>(data[3]));
 }
 
-auto StoreBe32(std::byte* out, std::uint32_t value) noexcept -> void {
+void StoreBe32(std::byte* out, std::uint32_t value) noexcept {
     out[0] = static_cast<std::byte>((value >> 24U) & 0xFFU);
     out[1] = static_cast<std::byte>((value >> 16U) & 0xFFU);
     out[2] = static_cast<std::byte>((value >> 8U) & 0xFFU);
     out[3] = static_cast<std::byte>(value & 0xFFU);
 }
 
-auto StoreBe64(std::byte* out, std::uint64_t value) noexcept -> void {
+void StoreBe64(std::byte* out, std::uint64_t value) noexcept {
     for (int i = 7; i >= 0; --i) {
         out[7 - i] = static_cast<std::byte>((value >> (i * 8)) & 0xFFU);
     }
@@ -57,7 +57,7 @@ auto StoreBe64(std::byte* out, std::uint64_t value) noexcept -> void {
     return -1;
 }
 
-auto Transform(std::array<std::uint32_t, 8>& state, const std::byte* block) -> void {
+void Transform(std::array<std::uint32_t, 8>& state, const std::byte* block) {
     std::array<std::uint32_t, 64> schedule{};
     for (std::size_t i = 0; i < 16; ++i) {
         schedule[i] = LoadBe32(block + i * 4);

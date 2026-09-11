@@ -16,7 +16,7 @@ using duct::serial::ReflectionRegistry;
 
 namespace {
 
-auto RegisterTransform(TypeRegistry& typeRegistry) -> void {
+void RegisterTransform(TypeRegistry& typeRegistry) {
     ReflectionRegistry reflection(typeRegistry);
     ASSERT_TRUE(Transform::RegisterReflection(reflection).IsOk());
 }

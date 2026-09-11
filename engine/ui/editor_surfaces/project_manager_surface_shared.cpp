@@ -95,14 +95,14 @@ namespace duct::editor::project_manager {
     return std::move(measured).UnwrapOr(dgui::Vec2{});
 }
 
-auto Text(dgui::Canvas& canvas, const ui_theme::FontBinding& font, const dgui::Vec2& pos,
-          dgui::Color color, std::string_view text) noexcept -> void {
+void Text(dgui::Canvas& canvas, const ui_theme::FontBinding& font, const dgui::Vec2& pos,
+          dgui::Color color, std::string_view text) noexcept {
     canvas.AddText(font, pos, color, text).Unwrap();
 }
 
-auto ClippedText(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
-                 const dgui::Vec2& pos, dgui::Color color, std::string_view text,
-                 const dgui::Vec2& clipMin, const dgui::Vec2& clipMax) noexcept -> void {
+void ClippedText(dgui::Canvas& canvas, const ui_theme::FontBinding& font, const dgui::Vec2& pos,
+                 dgui::Color color, std::string_view text, const dgui::Vec2& clipMin,
+                 const dgui::Vec2& clipMax) noexcept {
     canvas.AddTextClipped(font, pos, color, text, clipMin, clipMax).Unwrap();
 }
 
