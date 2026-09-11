@@ -228,24 +228,24 @@ struct ResolvedTextureSource {
         ErrorCode::InvalidData, "Unknown embedded texture encoding", duct::ErrorSubsystem::Tooling);
 }
 
-auto AppendU32Le(std::vector<std::byte>& payload, std::uint32_t value) -> void {
+void AppendU32Le(std::vector<std::byte>& payload, std::uint32_t value) {
     for (std::uint32_t shift = 0; shift < 32; shift += 8) {
         payload.push_back(static_cast<std::byte>((value >> shift) & 0xFFu));
     }
 }
 
-auto AppendU64Le(std::vector<std::byte>& payload, std::uint64_t value) -> void {
+void AppendU64Le(std::vector<std::byte>& payload, std::uint64_t value) {
     for (std::uint32_t shift = 0; shift < 64; shift += 8) {
         payload.push_back(static_cast<std::byte>((value >> shift) & 0xFFu));
     }
 }
 
-auto AppendBytes(std::vector<std::byte>& payload, std::span<const std::byte> bytes) -> void {
+void AppendBytes(std::vector<std::byte>& payload, std::span<const std::byte> bytes) {
     AppendU64Le(payload, static_cast<std::uint64_t>(bytes.size()));
     payload.insert(payload.end(), bytes.begin(), bytes.end());
 }
 
-auto AppendString(std::vector<std::byte>& payload, std::string_view text) -> void {
+void AppendString(std::vector<std::byte>& payload, std::string_view text) {
     AppendBytes(payload, std::as_bytes(std::span{text.data(), text.size()}));
 }
 

@@ -77,7 +77,7 @@ struct ProtectionSet {
     std::set<std::string> wholeRoots;
 };
 
-auto ProtectLocator(ProtectionSet& protection, std::string_view locator) -> void {
+void ProtectLocator(ProtectionSet& protection, std::string_view locator) {
     const auto folded = Folded(std::string(locator));
     for (const auto root : kPurgeRoots) {
         const auto foldedRoot = Folded(std::string(root));

@@ -18,7 +18,7 @@ auto ReadGlbU32(std::span<const std::byte> bytes, std::size_t offset) -> std::ui
         value |= std::to_integer<std::uint32_t>(bytes[offset + index]) << (index * 8U);
     return value;
 }
-auto WriteGlbU32(std::vector<std::byte>& bytes, std::size_t offset, std::uint32_t value) -> void {
+void WriteGlbU32(std::vector<std::byte>& bytes, std::size_t offset, std::uint32_t value) {
     for (unsigned index = 0; index < 4; ++index)
         bytes[offset + index] = std::byte{static_cast<std::uint8_t>((value >> (index * 8U)) & 0xffU)};
 }
