@@ -13,15 +13,15 @@ namespace duct::rhi::vulkan {
 
 // Encapsulates a VkInstance and its associated debug messenger.
 // Move-only. Destructor cleans up Vulkan resources.
-class VulkanInstance {
+class Instance {
   public:
-    VulkanInstance() noexcept;
-    VulkanInstance(VulkanInstance&& other) noexcept;
-    auto operator=(VulkanInstance&& other) noexcept -> VulkanInstance&;
-    ~VulkanInstance();
+    Instance() noexcept;
+    Instance(Instance&& other) noexcept;
+    auto operator=(Instance&& other) noexcept -> Instance&;
+    ~Instance();
 
-    VulkanInstance(const VulkanInstance&) = delete;
-    auto operator=(const VulkanInstance&) -> VulkanInstance& = delete;
+    Instance(const Instance&) = delete;
+    auto operator=(const Instance&) -> Instance& = delete;
 
     // Create a Vulkan 1.3 instance with validation layers and debug messenger.
     // @param appName         Application name (displayed in validation messages).
@@ -30,7 +30,7 @@ class VulkanInstance {
     // @param extraExtensions  Additional required extensions (e.g. surface extensions).
     static auto Create(const char* appName, ValidationPolicy validationPolicy,
                        bool enableDebugLabels, const std::vector<const char*>& extraExtensions)
-        -> Result<VulkanInstance>;
+        -> Result<Instance>;
 
     [[nodiscard]] VkInstance Get() const noexcept { return instance_; }
     [[nodiscard]] auto GetValidationDiagnostics() const noexcept -> ValidationDiagnosticsHandle;
@@ -41,7 +41,7 @@ class VulkanInstance {
     std::unique_ptr<Impl> impl_;
     VkInstance instance_ = VK_NULL_HANDLE;
 
-    explicit VulkanInstance(VkInstance instance, std::unique_ptr<Impl> impl);
+    explicit Instance(VkInstance instance, std::unique_ptr<Impl> impl);
     void Reset() noexcept;
 };
 

@@ -1091,7 +1091,7 @@ auto Builder::ValidateNoPassConflict(const PassDeclaration& pass, ResourceHandle
 
 // ── FrameGraph ───────────────────────────────────────────────────
 
-auto FrameGraph::Compile() -> Result<void> {
+auto Graph::Compile() -> Result<void> {
     auto plan = BuildCompilePlan(builder_);
     if (plan.IsErr()) {
         compiled_ = false;
@@ -1111,8 +1111,7 @@ auto FrameGraph::Compile() -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto FrameGraph::GetCompilePlan() const
-    -> Result<std::reference_wrapper<const CompilePlan>> {
+auto Graph::GetCompilePlan() const -> Result<std::reference_wrapper<const CompilePlan>> {
     if (!compiled_) {
         return Result<std::reference_wrapper<const CompilePlan>>::Err(
             ErrorCode::InvalidData,
@@ -1127,7 +1126,7 @@ auto FrameGraph::GetCompilePlan() const
     return Result<std::reference_wrapper<const CompilePlan>>::Ok(std::cref(compilePlan_));
 }
 
-auto FrameGraph::RequiresTransientPhysicalization() const -> Result<bool> {
+auto Graph::RequiresTransientPhysicalization() const -> Result<bool> {
     if (!compiled_) {
         return Result<bool>::Err(
             ErrorCode::InvalidState,
@@ -1143,8 +1142,8 @@ auto FrameGraph::RequiresTransientPhysicalization() const -> Result<bool> {
     return Result<bool>::Ok(!compilePlan_.aliasPlan.allocations.empty());
 }
 
-auto FrameGraph::Execute(rhi::Device& device, rhi::CommandList& commandList,
-                         const Physicalization& physicalization) -> Result<void> {
+auto Graph::Execute(rhi::Device& device, rhi::CommandList& commandList,
+                    const Physicalization& physicalization) -> Result<void> {
     auto planResult = GetCompilePlan();
     if (planResult.IsErr()) {
         return Result<void>::Err(std::move(planResult).TakeError());
@@ -1239,7 +1238,7 @@ auto FrameGraph::Execute(rhi::Device& device, rhi::CommandList& commandList,
     return Result<void>::Ok();
 }
 
-auto FrameGraph::RetainExecutionOwner(std::shared_ptr<const void> owner) -> Result<void> {
+auto Graph::RetainExecutionOwner(std::shared_ptr<const void> owner) -> Result<void> {
     if (!owner) {
         return Result<void>::Err(ErrorCode::InvalidData, "FrameGraph execution owner is null",
                                  duct::ErrorSubsystem::Rendering);
@@ -1248,7 +1247,7 @@ auto FrameGraph::RetainExecutionOwner(std::shared_ptr<const void> owner) -> Resu
     return Result<void>::Ok();
 }
 
-void FrameGraph::Reset() {
+void Graph::Reset() {
     builder_.Reset();
     compilePlan_ = {};
     lastDebugDump_ = {};

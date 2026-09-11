@@ -34,85 +34,73 @@ struct WindowChromeButtonStripResult;
 }
 
 namespace duct::editor {
-
 class ChromeController;
 class ProductUiHost;
 class SettingsSession;
 class ProjectManagerLaunchRequestSink;
+namespace project_manager {
 
-enum class ProjectManagerVisualTargetGeometryKind : std::uint8_t {
+enum class VisualTargetGeometryKind : std::uint8_t {
     WindowHitTest,
     DguiHitTarget,
     DguiVerticalScrollbarThumb,
 };
 
-struct ProjectManagerVisualTargetSnapshot {
-    ProjectManagerVisualTarget target = ProjectManagerVisualTarget::ChromeMinimize;
-    ProjectManagerVisualTargetGeometryKind kind =
-        ProjectManagerVisualTargetGeometryKind::WindowHitTest;
+struct VisualTargetSnapshot {
+    VisualTarget target = VisualTarget::ChromeMinimize;
+    VisualTargetGeometryKind kind = VisualTargetGeometryKind::WindowHitTest;
     // Coordinates are in the current window client space used by submitted mouse input.
     dgui::Rect clientRect{};
 };
 
-namespace detail {
-
-struct ProjectManagerCreateDraftProjection {
+struct CreateDraftProjection {
     std::string sourceProjectName;
     std::string sourceParentLocation;
     std::string displayPath;
-    ProjectManagerDraftFieldState projectNameState = ProjectManagerDraftFieldState::Missing;
-    ProjectManagerDraftFieldState parentLocationState = ProjectManagerDraftFieldState::Missing;
+    DraftFieldState projectNameState = DraftFieldState::Missing;
+    DraftFieldState parentLocationState = DraftFieldState::Missing;
     bool canCreate = false;
 
-    [[nodiscard]] auto View() const noexcept -> ProjectManagerCreateDraftView;
+    [[nodiscard]] auto View() const noexcept -> CreateDraftView;
 };
 
-[[nodiscard]] auto BuildProjectManagerCreateDraftProjection(std::string_view projectName,
-                                                            std::string_view parentLocation,
-                                                            bool createCapability)
-    -> Result<ProjectManagerCreateDraftProjection>;
+[[nodiscard]] auto BuildCreateDraftProjection(std::string_view projectName,
+                                              std::string_view parentLocation,
+                                              bool createCapability)
+    -> Result<CreateDraftProjection>;
 
-void ConfigureProjectManagerMaximizeButton(
-    platform::WindowHitTestProvider& provider) noexcept;
-[[nodiscard]] auto ShouldExecuteProjectManagerMaximizeAction(
-    const platform::WindowChromeCapabilities& capabilities) noexcept -> bool;
-[[nodiscard]] auto CaptureProjectManagerChromeVisualTarget(
-    ProjectManagerVisualTarget target,
-    const editor_widgets::WindowChromeButtonStripResult& strip,
-    const platform::WindowHitTestProvider& provider) -> Result<ProjectManagerVisualTargetSnapshot>;
-void RemapProjectManagerSelection(ProjectManagerSurfaceState& state,
-                                  std::span<const ProjectManagerProjectView> projects,
-                                  std::string_view previousProjectId) noexcept;
-void SyncProjectManagerOperationFeedback(ProjectManagerSurfaceState& state,
-                                                     bool hasFeedback) noexcept;
+void ConfigureMaximizeButton(platform::WindowHitTestProvider& provider) noexcept;
 [[nodiscard]] auto
-ApplyProjectManagerLocationSelection(ProjectManagerSurfaceState& state,
-                                     const ProjectManagerLocationSelected& selection)
+ShouldExecuteMaximizeAction(const platform::WindowChromeCapabilities& capabilities) noexcept
+    -> bool;
+[[nodiscard]] auto CaptureChromeVisualTarget(
+    VisualTarget target, const editor_widgets::WindowChromeButtonStripResult& strip,
+    const platform::WindowHitTestProvider& provider) -> Result<VisualTargetSnapshot>;
+void RemapSelection(SurfaceState& state, std::span<const ProjectView> projects,
+                    std::string_view previousProjectId) noexcept;
+void SyncOperationFeedback(SurfaceState& state, bool hasFeedback) noexcept;
+[[nodiscard]] auto ApplyProjectManagerLocationSelection(SurfaceState& state,
+                                                        const LocationSelected& selection)
     -> Result<void>;
-[[nodiscard]] auto CommitProjectManagerProductActions(
-    ProjectManagerSurfaceState& state, ProjectManagerProductSession& session,
-    ProjectManagerLaunchRequestSink& launchRequestSink,
-    std::vector<ProjectManagerExternalIntent> actions, app::EngineContext& engine) -> Result<void>;
-
-} // namespace detail
+[[nodiscard]] auto CommitProductActions(SurfaceState& state, ProductSession& session,
+                                        ProjectManagerLaunchRequestSink& launchRequestSink,
+                                        std::vector<ExternalIntent> actions,
+                                        app::EngineContext& engine) -> Result<void>;
 
 // App-private owner of the single Project Manager surface composition. Preview mode owns
 // deterministic fixtures; formal mode owns the real ProjectIndex-backed product session.
-class ProjectManagerSurfaceRoute final {
+class SurfaceRoute final {
   public:
-    [[nodiscard]] static constexpr auto ChromeHeight() noexcept -> float {
-        return kProjectManagerChromeHeight;
-    }
-    [[nodiscard]] static auto
-    CreatePreview(ProjectManagerPreviewScenario scenario,
-                  std::optional<ProjectManagerStartupError> startupError,
-                  std::optional<ProjectManagerVisualTarget> visualTarget = std::nullopt)
-        -> Result<ProjectManagerSurfaceRoute>;
+    [[nodiscard]] static constexpr auto ChromeHeight() noexcept -> float { return kChromeHeight; }
+    [[nodiscard]] static auto CreatePreview(PreviewScenario scenario,
+                                            std::optional<StartupError> startupError,
+                                            std::optional<VisualTarget> visualTarget = std::nullopt)
+        -> Result<SurfaceRoute>;
     [[nodiscard]] static auto CreateFormal(
         std::filesystem::path indexPath, ProjectManagerLaunchRequestSink& launchRequestSink,
-        std::optional<ProjectManagerStartupError> startupError,
+        std::optional<StartupError> startupError,
         std::optional<ProjectManagerWorkspaceLaunchRecovery> workspaceRecovery = std::nullopt)
-        -> Result<ProjectManagerSurfaceRoute>;
+        -> Result<SurfaceRoute>;
 
     [[nodiscard]] auto Draw(app::EngineContext& engine, dgui::Frame& frame,
                             ChromeController& chromeController, float chromeHeight,
@@ -128,30 +116,30 @@ class ProjectManagerSurfaceRoute final {
     void SetUserScaleProjection(ui_runtime::UserScale scale) noexcept {
         state_.settingsDisplayScale = scale;
     }
-    [[nodiscard]] auto RequestedVisualTarget() const noexcept
-        -> std::optional<ProjectManagerVisualTarget>;
+    [[nodiscard]] auto RequestedVisualTarget() const noexcept -> std::optional<VisualTarget>;
     [[nodiscard]] auto CurrentVisualTargetSnapshot() const noexcept
-        -> const std::optional<ProjectManagerVisualTargetSnapshot>& {
+        -> const std::optional<VisualTargetSnapshot>& {
         return currentVisualTargetSnapshot_;
     }
 
   private:
     struct PreviewMode {
-        ProjectManagerPreviewScenario scenario = ProjectManagerPreviewScenario::Projects;
-        std::optional<ProjectManagerVisualTarget> visualTarget;
-        ProjectManagerMockIntentHandler intentHandler{};
+        PreviewScenario scenario = PreviewScenario::Projects;
+        std::optional<VisualTarget> visualTarget;
+        MockIntentHandler intentHandler{};
     };
 
     struct FormalMode {
-        ProjectManagerProductSession session;
+        ProductSession session;
         std::reference_wrapper<ProjectManagerLaunchRequestSink> launchRequestSink;
     };
 
-    ProjectManagerSurfaceState state_{};
-    ProjectManagerFinalizedActionQueue actionQueue_{};
+    SurfaceState state_{};
+    FinalizedActionQueue actionQueue_{};
     std::variant<PreviewMode, FormalMode> mode_{PreviewMode{}};
-    std::optional<ProjectManagerStartupError> startupError_;
-    std::optional<ProjectManagerVisualTargetSnapshot> currentVisualTargetSnapshot_;
+    std::optional<StartupError> startupError_;
+    std::optional<VisualTargetSnapshot> currentVisualTargetSnapshot_;
 };
 
+} // namespace project_manager
 } // namespace duct::editor

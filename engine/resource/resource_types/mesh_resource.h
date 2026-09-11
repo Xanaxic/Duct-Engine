@@ -209,8 +209,8 @@ struct MeshAsset {
     PreviousCurrentPoseBinding poseBinding{};
 };
 
-class MeshResource : public ResourceBase {
-    friend struct ResourceTraits<MeshResource>;
+class MeshResource : public Resource {
+    friend struct Traits<MeshResource>;
 
   public:
     struct SubMesh {

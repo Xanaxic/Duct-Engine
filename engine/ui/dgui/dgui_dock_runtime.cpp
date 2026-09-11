@@ -261,7 +261,7 @@ struct NativePaneObservation {
     ImGuiID nativeNode = 0;
     short dockOrder = 0;
     bool nativeEndRequired = false;
-    detail::DguiNativeDockStyleToken nativeStyle{};
+    detail::NativeDockStyleToken nativeStyle{};
     bool nativeStylePushed = false;
     bool beginVisible = false;
     DockPaneScrollOwner scrollOwner = DockPaneScrollOwner::NativeWindow;
@@ -293,7 +293,7 @@ struct NativeHostRecord {
     std::unordered_map<ImGuiID, DockSemanticNodeId> nativeToSemantic;
     std::unordered_map<DockSemanticNodeId, ImGuiID> semanticToNative;
     std::unordered_map<DockPaneId, std::string> restoredPaneStableIds;
-    std::optional<detail::DguiScopedDockLayoutRestoreState> restoredLayout;
+    std::optional<detail::ScopedDockLayoutRestoreState> restoredLayout;
     bool restoredLayoutPending = false;
     bool restoredTopologyAwaitingFirstBegin = false;
 };
@@ -988,7 +988,7 @@ struct DockRuntime::Impl {
         const bool rawFloating =
             std::ranges::any_of(snapshot.panes, [](const auto& pane) { return pane.rawFloating; });
         if (!rawFloating && !NativeDragInvolvesHost(host)) {
-            auto canonical = CanonicalizeDguiDockTopology(snapshot);
+            auto canonical = CanonicalizeDockTopology(snapshot);
             if (canonical.IsErr()) {
                 restoreBindings();
                 return Result<std::optional<DockTopologySnapshot>>::Err(
@@ -1084,7 +1084,7 @@ auto DockRuntime::BeginHost(const Context& context, const DockHostDesc& desc)
     record.captureTopology = desc.captureTopology;
     record.nativeTopologyAppliedThisFrame = false;
 
-    std::vector<std::pair<std::uint64_t, const detail::DguiScopedDockLayoutRestoreState*>>
+    std::vector<std::pair<std::uint64_t, const detail::ScopedDockLayoutRestoreState*>>
         pendingRestores;
     for (const auto& [hostId, hostRecord] : impl_->hosts) {
         if (!hostRecord.restoredLayoutPending) {
@@ -1100,12 +1100,12 @@ auto DockRuntime::BeginHost(const Context& context, const DockHostDesc& desc)
         std::ranges::sort(pendingRestores, [](const auto& left, const auto& right) {
             return left.first < right.first;
         });
-        std::vector<const detail::DguiScopedDockLayoutRestoreState*> restoreStates;
+        std::vector<const detail::ScopedDockLayoutRestoreState*> restoreStates;
         restoreStates.reserve(pendingRestores.size());
         for (const auto& pending : pendingRestores) {
             restoreStates.push_back(pending.second);
         }
-        DUCT_TRY(detail::ApplyDguiScopedDockLayouts(restoreStates));
+        DUCT_TRY(detail::ApplyScopedDockLayouts(restoreStates));
         for (auto& [hostId, hostRecord] : impl_->hosts) {
             static_cast<void>(hostId);
             if (!hostRecord.restoredLayoutPending) {
@@ -1240,8 +1240,8 @@ auto DockRuntime::BeginPane(const Context& context, const DockPaneDesc& desc)
         }
         auto nativeStyle = detail::PushNativeDockPaneStyle(
             context, host.tabFont,
-            floatingChrome ? detail::DguiNativeDockPaneChromeMode::Floating
-                           : detail::DguiNativeDockPaneChromeMode::Docked);
+            floatingChrome ? detail::NativeDockPaneChromeMode::Floating
+                           : detail::NativeDockPaneChromeMode::Docked);
         if (nativeStyle.IsErr()) {
             auto closed = context.CloseSemanticScope(semanticScope.Unwrap(),
                                                      SemanticScopeKind::DockPane, true);
@@ -1615,7 +1615,7 @@ auto DockRuntime::EndHost(DockHostId host, std::uint64_t hostFrameSerial) -> Res
 
     const auto& previous =
         record.lastSnapshot.has_value() ? *record.lastSnapshot : record.frameInput;
-    auto events = DiffDguiDockTopology(previous, stableTopology);
+    auto events = DiffDockTopology(previous, stableTopology);
     if (events.IsErr()) {
         return Result<void>::Err(std::move(events).TakeError());
     }
@@ -1691,14 +1691,14 @@ auto DockRuntime::CaptureLayout(DockHostId host) const -> Result<ScopedDockLayou
             ErrorCode::InvalidState, "DGUI scoped dock capture requires a completed host frame");
     }
     const auto& record = found->second;
-    std::vector<detail::DguiScopedDockNativeNodeBinding> nodes;
+    std::vector<detail::ScopedDockNativeNodeBinding> nodes;
     nodes.reserve(record.nativeToSemantic.size());
     for (const auto& [nativeNode, semanticNode] : record.nativeToSemantic) {
         nodes.push_back({.nativeNode = nativeNode, .semanticNode = semanticNode});
     }
-    std::ranges::sort(nodes, {}, &detail::DguiScopedDockNativeNodeBinding::nativeNode);
+    std::ranges::sort(nodes, {}, &detail::ScopedDockNativeNodeBinding::nativeNode);
 
-    std::vector<detail::DguiScopedDockNativePaneBinding> panes;
+    std::vector<detail::ScopedDockNativePaneBinding> panes;
     panes.reserve(record.framePanes.size());
     for (const auto& pane : record.framePanes) {
         panes.push_back({.pane = pane.pane, .stableWindowId = pane.stableWindowId});
@@ -1706,10 +1706,10 @@ auto DockRuntime::CaptureLayout(DockHostId host) const -> Result<ScopedDockLayou
     std::ranges::sort(panes, [](const auto& left, const auto& right) {
         return left.pane.Value() < right.pane.Value();
     });
-    return detail::CaptureDguiScopedDockLayout({.hostStableId = record.stableId,
-                                                .nativeRoot = record.nativeDockspace,
-                                                .nodes = nodes,
-                                                .panes = panes});
+    return detail::CaptureScopedDockLayout({.hostStableId = record.stableId,
+                                            .nativeRoot = record.nativeDockspace,
+                                            .nodes = nodes,
+                                            .panes = panes});
 }
 
 auto DockRuntime::RestoreLayout(DockHostId host, const ScopedDockLayoutBlob& blob)
@@ -1748,7 +1748,7 @@ auto DockRuntime::RestoreLayout(DockHostId host, const ScopedDockLayoutBlob& blo
             ErrorCode::InvalidState,
             "DGUI scoped dock restores must be staged before any host is materialized");
     }
-    DUCT_TRY_ASSIGN(auto state, detail::RestoreDguiScopedDockLayout(blob));
+    DUCT_TRY_ASSIGN(auto state, detail::RestoreScopedDockLayout(blob));
     NativeHostRecord record;
     record.stableId = blob.hostStableId;
     record.nativeDockspace = state.nativeRoot;

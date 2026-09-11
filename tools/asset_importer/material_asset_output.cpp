@@ -36,8 +36,8 @@ struct TextureRoleDescriptor {
     std::string_view filenameSuffix;
     duct::resource::TextureFormat colorSpace = duct::resource::TextureFormat::Unknown;
     const std::string MaterialSlotInfo::* sourceUriField = nullptr;
-    duct::resource::ResourceRef<duct::resource::TextureResource>
-        duct::resource::MaterialTextureSlots::* materialSlotField = nullptr;
+    duct::resource::Ref<duct::resource::TextureResource> duct::resource::MaterialTextureSlots::*
+        materialSlotField = nullptr;
 };
 
 constexpr std::array kTextureRoles{
@@ -529,15 +529,14 @@ auto BuildSidecarOutputs(
 
             auto textureIdResult = assetDatabase.PrepareAsset(
                 identityPath, role.manifestKind, slot,
-                std::string(
-                    duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName()),
+                std::string(duct::resource::Traits<duct::resource::TextureResource>::GetTypeName()),
                 texOutputPath);
             if (textureIdResult.IsErr()) {
                 return Result<SidecarOutputResult>::Err(std::move(textureIdResult).TakeError());
             }
             auto textureAssetId = std::move(textureIdResult).Unwrap();
             slots.*(role.materialSlotField) =
-                duct::resource::ResourceRef<duct::resource::TextureResource>{textureAssetId};
+                duct::resource::Ref<duct::resource::TextureResource>{textureAssetId};
 
             auto textureFormatResult = ArtifactFormatName(role.manifestKind);
             if (textureFormatResult.IsErr()) {
@@ -582,8 +581,7 @@ auto BuildSidecarOutputs(
         auto matOutputPath = std::move(matOutputPathResult).Unwrap();
         auto materialIdResult = assetDatabase.PrepareAsset(
             identityPath, duct::resource::ManifestAssetKind::Material, slot,
-            std::string(
-                duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName()),
+            std::string(duct::resource::Traits<duct::resource::MaterialResource>::GetTypeName()),
             matOutputPath);
         if (materialIdResult.IsErr()) {
             return Result<SidecarOutputResult>::Err(std::move(materialIdResult).TakeError());
@@ -693,8 +691,8 @@ auto BuildImportManifest(duct::core::AssetId meshAssetId, duct::core::ArtifactId
         ManifestEntry meshEntry;
         meshEntry.assetId = meshAssetId;
         meshEntry.artifactId = meshArtifactId;
-        meshEntry.typeName = std::string(
-            duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+        meshEntry.typeName =
+            std::string(duct::resource::Traits<duct::resource::MeshResource>::GetTypeName());
         meshEntry.path = std::move(meshPathResult).Unwrap();
         meshEntry.kind = duct::resource::ManifestAssetKind::Mesh;
         meshEntry.slot = 0;
@@ -716,11 +714,11 @@ auto BuildImportManifest(duct::core::AssetId meshAssetId, duct::core::ArtifactId
         entry.slot = info.slot;
 
         if (FindTextureRole(info.kind) != nullptr) {
-            entry.typeName = std::string(
-                duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
+            entry.typeName =
+                std::string(duct::resource::Traits<duct::resource::TextureResource>::GetTypeName());
         } else if (info.kind == duct::resource::ManifestAssetKind::Material) {
             entry.typeName = std::string(
-                duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
+                duct::resource::Traits<duct::resource::MaterialResource>::GetTypeName());
         } else {
             return Result<AssetManifest>::Err(
                 ErrorCode::InvalidData,

@@ -3,7 +3,7 @@
 #include <gtest/gtest.h>
 
 TEST(ProjectManagerSurfaceLayout, ResolvesReferenceBaseline) {
-    auto result = duct::editor::ResolveProjectManagerSurfaceLayout(1360.0F, 916.0F);
+    auto result = duct::editor::project_manager::ResolveSurfaceLayout(1360.0F, 916.0F);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto layout = result.Unwrap();
@@ -18,34 +18,37 @@ TEST(ProjectManagerSurfaceLayout, ResolvesReferenceBaseline) {
 }
 
 TEST(ProjectManagerSurfaceLayout, RejectsCanvasThatCannotPreserveInspector) {
-    auto result = duct::editor::ResolveProjectManagerSurfaceLayout(759.0F, 916.0F);
+    auto result = duct::editor::project_manager::ResolveSurfaceLayout(759.0F, 916.0F);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(ProjectManagerSurfaceLayout, ClassifiesResponsiveBreakpointsWithoutGaps) {
-    using duct::editor::ui::ProjectManagerResponsiveClass;
-    const auto narrow = duct::editor::ResolveProjectManagerSurfaceLayout(899.0F, 916.0F);
-    const auto compact = duct::editor::ResolveProjectManagerSurfaceLayout(900.0F, 916.0F);
-    const auto compactMax = duct::editor::ResolveProjectManagerSurfaceLayout(1159.0F, 916.0F);
-    const auto wide = duct::editor::ResolveProjectManagerSurfaceLayout(1160.0F, 916.0F);
+    using duct::editor::project_manager::ResponsiveClass;
+    const auto narrow = duct::editor::project_manager::ResolveSurfaceLayout(899.0F, 916.0F);
+    const auto compact = duct::editor::project_manager::ResolveSurfaceLayout(900.0F, 916.0F);
+    const auto compactMax = duct::editor::project_manager::ResolveSurfaceLayout(1159.0F, 916.0F);
+    const auto wide = duct::editor::project_manager::ResolveSurfaceLayout(1160.0F, 916.0F);
 
     ASSERT_TRUE(narrow.IsOk());
     ASSERT_TRUE(compact.IsOk());
     ASSERT_TRUE(compactMax.IsOk());
     ASSERT_TRUE(wide.IsOk());
-    EXPECT_EQ(narrow.Unwrap().responsiveClass, ProjectManagerResponsiveClass::Narrow);
+    EXPECT_EQ(narrow.Unwrap().responsiveClass,
+              duct::editor::project_manager::ResponsiveClass::Narrow);
     EXPECT_TRUE(narrow.Unwrap().detailIsDrawer);
     EXPECT_FLOAT_EQ(narrow.Unwrap().detailPanel.width, 320.0F);
-    EXPECT_EQ(compact.Unwrap().responsiveClass, ProjectManagerResponsiveClass::Compact);
-    EXPECT_EQ(compactMax.Unwrap().responsiveClass, ProjectManagerResponsiveClass::Compact);
-    EXPECT_EQ(wide.Unwrap().responsiveClass, ProjectManagerResponsiveClass::Wide);
+    EXPECT_EQ(compact.Unwrap().responsiveClass,
+              duct::editor::project_manager::ResponsiveClass::Compact);
+    EXPECT_EQ(compactMax.Unwrap().responsiveClass,
+              duct::editor::project_manager::ResponsiveClass::Compact);
+    EXPECT_EQ(wide.Unwrap().responsiveClass, duct::editor::project_manager::ResponsiveClass::Wide);
     EXPECT_FALSE(wide.Unwrap().detailIsDrawer);
 }
 
 TEST(ProjectManagerSurfaceLayout, CompactUsesTwoRowToolbarAndReducedCards) {
-    auto result = duct::editor::ResolveProjectManagerSurfaceLayout(1000.0F, 916.0F);
+    auto result = duct::editor::project_manager::ResolveSurfaceLayout(1000.0F, 916.0F);
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_FLOAT_EQ(result.Unwrap().toolbar.height, 124.0F);
     EXPECT_FLOAT_EQ(result.Unwrap().detailPanel.width, 300.0F);
@@ -55,7 +58,7 @@ TEST(ProjectManagerSurfaceLayout, CompactUsesTwoRowToolbarAndReducedCards) {
 }
 
 TEST(ProjectManagerSurfaceLayout, KeepsStatusAnchoredWhenHeightGrows) {
-    auto result = duct::editor::ResolveProjectManagerSurfaceLayout(1360.0F, 1000.0F);
+    auto result = duct::editor::project_manager::ResolveSurfaceLayout(1360.0F, 1000.0F);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto layout = result.Unwrap();
@@ -64,9 +67,9 @@ TEST(ProjectManagerSurfaceLayout, KeepsStatusAnchoredWhenHeightGrows) {
 }
 
 TEST(ProjectManagerSurfaceLayout, PlacesWideTemplateSearchAgainstRightMargin) {
-    using duct::editor::ui::ProjectManagerResponsiveClass;
-    auto result = duct::editor::ResolveProjectManagerTemplateToolbarLayout(
-        1360.0F, ProjectManagerResponsiveClass::Wide);
+    using duct::editor::project_manager::ResponsiveClass;
+    auto result = duct::editor::project_manager::ResolveTemplateToolbarLayout(
+        1360.0F, duct::editor::project_manager::ResponsiveClass::Wide);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_FLOAT_EQ(result.Unwrap().search.x, 1002.0F);
@@ -77,9 +80,9 @@ TEST(ProjectManagerSurfaceLayout, PlacesWideTemplateSearchAgainstRightMargin) {
 }
 
 TEST(ProjectManagerSurfaceLayout, MovesTemplateSearchToFullSecondRowWhenNarrow) {
-    using duct::editor::ui::ProjectManagerResponsiveClass;
-    auto result = duct::editor::ResolveProjectManagerTemplateToolbarLayout(
-        760.0F, ProjectManagerResponsiveClass::Narrow);
+    using duct::editor::project_manager::ResponsiveClass;
+    auto result = duct::editor::project_manager::ResolveTemplateToolbarLayout(
+        760.0F, duct::editor::project_manager::ResponsiveClass::Narrow);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_FLOAT_EQ(result.Unwrap().search.x, 16.0F);
@@ -88,7 +91,7 @@ TEST(ProjectManagerSurfaceLayout, MovesTemplateSearchToFullSecondRowWhenNarrow) 
 }
 
 TEST(ProjectManagerSurfaceLayout, CentersSettingsModalAtPreferredSize) {
-    auto result = duct::editor::ResolveProjectManagerSettingsModalLayout(1360.0F, 916.0F);
+    auto result = duct::editor::project_manager::ResolveSettingsModalLayout(1360.0F, 916.0F);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto layout = result.Unwrap();
@@ -104,7 +107,7 @@ TEST(ProjectManagerSurfaceLayout, CentersSettingsModalAtPreferredSize) {
 }
 
 TEST(ProjectManagerSurfaceLayout, KeepsSettingsModalInsideMinimumCanvas) {
-    auto result = duct::editor::ResolveProjectManagerSettingsModalLayout(760.0F, 560.0F);
+    auto result = duct::editor::project_manager::ResolveSettingsModalLayout(760.0F, 560.0F);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto layout = result.Unwrap();
@@ -117,14 +120,14 @@ TEST(ProjectManagerSurfaceLayout, KeepsSettingsModalInsideMinimumCanvas) {
 }
 
 TEST(ProjectManagerSurfaceLayout, RejectsSettingsModalCanvasBelowProductMinimum) {
-    auto result = duct::editor::ResolveProjectManagerSettingsModalLayout(759.0F, 560.0F);
+    auto result = duct::editor::project_manager::ResolveSettingsModalLayout(759.0F, 560.0F);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(ProjectManagerSurfaceLayout, CentersNewProjectModalAtPreferredSize) {
-    auto result = duct::editor::ResolveProjectManagerNewProjectModalLayout(1360.0F, 916.0F);
+    auto result = duct::editor::project_manager::ResolveNewProjectModalLayout(1360.0F, 916.0F);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto layout = result.Unwrap();
@@ -142,7 +145,7 @@ TEST(ProjectManagerSurfaceLayout, CentersNewProjectModalAtPreferredSize) {
 }
 
 TEST(ProjectManagerSurfaceLayout, KeepsNewProjectModalInsideMinimumCanvas) {
-    auto result = duct::editor::ResolveProjectManagerNewProjectModalLayout(760.0F, 560.0F);
+    auto result = duct::editor::project_manager::ResolveNewProjectModalLayout(760.0F, 560.0F);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto layout = result.Unwrap();
@@ -156,7 +159,7 @@ TEST(ProjectManagerSurfaceLayout, KeepsNewProjectModalInsideMinimumCanvas) {
 }
 
 TEST(ProjectManagerSurfaceLayout, NewProjectModalRegionsAreContinuous) {
-    auto result = duct::editor::ResolveProjectManagerNewProjectModalLayout(1360.0F, 916.0F);
+    auto result = duct::editor::project_manager::ResolveNewProjectModalLayout(1360.0F, 916.0F);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto layout = result.Unwrap();
@@ -166,14 +169,14 @@ TEST(ProjectManagerSurfaceLayout, NewProjectModalRegionsAreContinuous) {
 }
 
 TEST(ProjectManagerSurfaceLayout, RejectsNewProjectModalCanvasBelowProductMinimum) {
-    auto result = duct::editor::ResolveProjectManagerNewProjectModalLayout(759.0F, 560.0F);
+    auto result = duct::editor::project_manager::ResolveNewProjectModalLayout(759.0F, 560.0F);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(ProjectManagerSurfaceLayout, CentersSaveTemplateModalAtPreferredSize) {
-    auto result = duct::editor::ResolveProjectManagerSaveTemplateModalLayout(1360.0F, 916.0F);
+    auto result = duct::editor::project_manager::ResolveSaveTemplateModalLayout(1360.0F, 916.0F);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto layout = result.Unwrap();
@@ -189,7 +192,7 @@ TEST(ProjectManagerSurfaceLayout, CentersSaveTemplateModalAtPreferredSize) {
 }
 
 TEST(ProjectManagerSurfaceLayout, KeepsSaveTemplateModalInsideMinimumCanvas) {
-    auto result = duct::editor::ResolveProjectManagerSaveTemplateModalLayout(760.0F, 560.0F);
+    auto result = duct::editor::project_manager::ResolveSaveTemplateModalLayout(760.0F, 560.0F);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto layout = result.Unwrap();
@@ -202,7 +205,7 @@ TEST(ProjectManagerSurfaceLayout, KeepsSaveTemplateModalInsideMinimumCanvas) {
 }
 
 TEST(ProjectManagerSurfaceLayout, SaveTemplateModalRegionsAreContinuous) {
-    auto result = duct::editor::ResolveProjectManagerSaveTemplateModalLayout(1360.0F, 916.0F);
+    auto result = duct::editor::project_manager::ResolveSaveTemplateModalLayout(1360.0F, 916.0F);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto layout = result.Unwrap();
@@ -212,14 +215,14 @@ TEST(ProjectManagerSurfaceLayout, SaveTemplateModalRegionsAreContinuous) {
 }
 
 TEST(ProjectManagerSurfaceLayout, RejectsSaveTemplateModalCanvasBelowProductMinimum) {
-    auto result = duct::editor::ResolveProjectManagerSaveTemplateModalLayout(759.0F, 560.0F);
+    auto result = duct::editor::project_manager::ResolveSaveTemplateModalLayout(759.0F, 560.0F);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(ProjectManagerSurfaceLayout, CentersConfirmationModalAtPreferredSize) {
-    auto result = duct::editor::ResolveProjectManagerConfirmationModalLayout(1360.0F, 916.0F);
+    auto result = duct::editor::project_manager::ResolveConfirmationModalLayout(1360.0F, 916.0F);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto layout = result.Unwrap();
@@ -231,7 +234,7 @@ TEST(ProjectManagerSurfaceLayout, CentersConfirmationModalAtPreferredSize) {
 }
 
 TEST(ProjectManagerSurfaceLayout, KeepsConfirmationModalInsideMinimumCanvas) {
-    auto result = duct::editor::ResolveProjectManagerConfirmationModalLayout(760.0F, 560.0F);
+    auto result = duct::editor::project_manager::ResolveConfirmationModalLayout(760.0F, 560.0F);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto layout = result.Unwrap();
@@ -242,7 +245,7 @@ TEST(ProjectManagerSurfaceLayout, KeepsConfirmationModalInsideMinimumCanvas) {
 
 TEST(ProjectManagerSurfaceLayout, ExpandsConfirmationModalForMeasuredSummary) {
     auto result =
-        duct::editor::ResolveProjectManagerConfirmationModalLayout(1360.0F, 916.0F, 620.0F);
+        duct::editor::project_manager::ResolveConfirmationModalLayout(1360.0F, 916.0F, 620.0F);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto layout = result.Unwrap();
@@ -253,7 +256,7 @@ TEST(ProjectManagerSurfaceLayout, ExpandsConfirmationModalForMeasuredSummary) {
 
 TEST(ProjectManagerSurfaceLayout, ConstrainsMeasuredConfirmationWidthToCanvas) {
     auto result =
-        duct::editor::ResolveProjectManagerConfirmationModalLayout(760.0F, 560.0F, 900.0F);
+        duct::editor::project_manager::ResolveConfirmationModalLayout(760.0F, 560.0F, 900.0F);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto layout = result.Unwrap();
@@ -262,7 +265,7 @@ TEST(ProjectManagerSurfaceLayout, ConstrainsMeasuredConfirmationWidthToCanvas) {
 }
 
 TEST(ProjectManagerSurfaceLayout, ConfirmationModalRegionsAreContinuous) {
-    auto result = duct::editor::ResolveProjectManagerConfirmationModalLayout(1360.0F, 916.0F);
+    auto result = duct::editor::project_manager::ResolveConfirmationModalLayout(1360.0F, 916.0F);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto layout = result.Unwrap();
@@ -271,14 +274,14 @@ TEST(ProjectManagerSurfaceLayout, ConfirmationModalRegionsAreContinuous) {
 }
 
 TEST(ProjectManagerSurfaceLayout, RejectsConfirmationModalCanvasBelowProductMinimum) {
-    auto result = duct::editor::ResolveProjectManagerConfirmationModalLayout(759.0F, 560.0F);
+    auto result = duct::editor::project_manager::ResolveConfirmationModalLayout(759.0F, 560.0F);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(ProjectManagerSurfaceLayout, CentersStartupErrorModalAtCompactSize) {
-    auto result = duct::editor::ResolveProjectManagerFeedbackModalLayout(1360.0F, 916.0F);
+    auto result = duct::editor::project_manager::ResolveFeedbackModalLayout(1360.0F, 916.0F);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto layout = result.Unwrap();
@@ -300,7 +303,7 @@ TEST(ProjectManagerSurfaceLayout, CentersStartupErrorModalAtCompactSize) {
 }
 
 TEST(ProjectManagerSurfaceLayout, KeepsStartupErrorModalInsideMinimumCanvas) {
-    auto result = duct::editor::ResolveProjectManagerFeedbackModalLayout(760.0F, 560.0F);
+    auto result = duct::editor::project_manager::ResolveFeedbackModalLayout(760.0F, 560.0F);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto layout = result.Unwrap();
@@ -316,14 +319,15 @@ TEST(ProjectManagerSurfaceLayout, KeepsStartupErrorModalInsideMinimumCanvas) {
 }
 
 TEST(ProjectManagerSurfaceLayout, RejectsStartupErrorModalCanvasBelowProductMinimum) {
-    auto result = duct::editor::ResolveProjectManagerFeedbackModalLayout(759.0F, 560.0F);
+    auto result = duct::editor::project_manager::ResolveFeedbackModalLayout(759.0F, 560.0F);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(ProjectManagerSurfaceLayout, ExpandsNewProjectRightColumnForMeasuredContent) {
-    auto result = duct::editor::ResolveProjectManagerNewProjectModalLayout(1360.0F, 916.0F, 380.0F);
+    auto result =
+        duct::editor::project_manager::ResolveNewProjectModalLayout(1360.0F, 916.0F, 380.0F);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto layout = result.Unwrap();
@@ -333,7 +337,8 @@ TEST(ProjectManagerSurfaceLayout, ExpandsNewProjectRightColumnForMeasuredContent
 }
 
 TEST(ProjectManagerSurfaceLayout, ConstrainsMeasuredNewProjectColumnsAtMinimumCanvas) {
-    auto result = duct::editor::ResolveProjectManagerNewProjectModalLayout(760.0F, 560.0F, 380.0F);
+    auto result =
+        duct::editor::project_manager::ResolveNewProjectModalLayout(760.0F, 560.0F, 380.0F);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto layout = result.Unwrap();
@@ -343,14 +348,14 @@ TEST(ProjectManagerSurfaceLayout, ConstrainsMeasuredNewProjectColumnsAtMinimumCa
 }
 
 TEST(ProjectManagerSurfaceLayout, TextButtonWidthPreservesDpiScaledLabelPadding) {
-    auto result = duct::editor::ResolveProjectManagerTextButtonWidth(184.0F, 176.0F, 12.0F);
+    auto result = duct::editor::project_manager::ResolveTextButtonWidth(184.0F, 176.0F, 12.0F);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_FLOAT_EQ(result.Unwrap(), 200.0F);
 }
 
 TEST(ProjectManagerSurfaceLayout, TextButtonWidthKeepsDeclaredMinimum) {
-    auto result = duct::editor::ResolveProjectManagerTextButtonWidth(184.0F, 120.0F, 12.0F);
+    auto result = duct::editor::project_manager::ResolveTextButtonWidth(184.0F, 120.0F, 12.0F);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_FLOAT_EQ(result.Unwrap(), 184.0F);
@@ -358,7 +363,7 @@ TEST(ProjectManagerSurfaceLayout, TextButtonWidthKeepsDeclaredMinimum) {
 
 TEST(ProjectManagerSurfaceLayout, BuiltInTemplateActionsDoNotExposeDelete) {
     auto result =
-        duct::editor::ResolveProjectManagerTemplateDetailActionsLayout(328.0F, 716.0F, false);
+        duct::editor::project_manager::ResolveTemplateDetailActionsLayout(328.0F, 716.0F, false);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto layout = result.Unwrap();
@@ -370,7 +375,7 @@ TEST(ProjectManagerSurfaceLayout, BuiltInTemplateActionsDoNotExposeDelete) {
 
 TEST(ProjectManagerSurfaceLayout, CustomTemplateActionsKeepDangerSectionInsidePanel) {
     auto result =
-        duct::editor::ResolveProjectManagerTemplateDetailActionsLayout(328.0F, 716.0F, true);
+        duct::editor::project_manager::ResolveTemplateDetailActionsLayout(328.0F, 716.0F, true);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto layout = result.Unwrap();
@@ -384,7 +389,7 @@ TEST(ProjectManagerSurfaceLayout, CustomTemplateActionsKeepDangerSectionInsidePa
 
 TEST(ProjectManagerSurfaceLayout, CompactCustomTemplateActionsRemainSeparated) {
     auto result =
-        duct::editor::ResolveProjectManagerTemplateDetailActionsLayout(320.0F, 312.0F, true);
+        duct::editor::project_manager::ResolveTemplateDetailActionsLayout(320.0F, 312.0F, true);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto layout = result.Unwrap();
@@ -396,8 +401,8 @@ TEST(ProjectManagerSurfaceLayout, CompactCustomTemplateActionsRemainSeparated) {
 }
 
 TEST(ProjectManagerSurfaceLayout, KeepsTemplatePreviewsAtSixteenByNine) {
-    auto card = duct::editor::ResolveProjectManagerTemplatePreviewHeight(320.0F);
-    auto detail = duct::editor::ResolveProjectManagerTemplatePreviewHeight(480.0F);
+    auto card = duct::editor::project_manager::ResolveTemplatePreviewHeight(320.0F);
+    auto detail = duct::editor::project_manager::ResolveTemplatePreviewHeight(480.0F);
 
     ASSERT_TRUE(card.IsOk()) << card.GetError().Message();
     ASSERT_TRUE(detail.IsOk()) << detail.GetError().Message();
@@ -406,25 +411,25 @@ TEST(ProjectManagerSurfaceLayout, KeepsTemplatePreviewsAtSixteenByNine) {
 }
 
 TEST(ProjectManagerSurfaceLayout, RejectsInvalidTemplatePreviewWidth) {
-    auto result = duct::editor::ResolveProjectManagerTemplatePreviewHeight(0.0F);
+    auto result = duct::editor::project_manager::ResolveTemplatePreviewHeight(0.0F);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(ProjectManagerSurfaceLayout, KeepsThreeTemplateColumnsAtRestoredWideWidth) {
-    auto result = duct::editor::ResolveProjectManagerTemplateColumnCount(
-        960.0F, duct::editor::ui::ProjectManagerResponsiveClass::Wide);
+    auto result = duct::editor::project_manager::ResolveTemplateColumnCount(
+        960.0F, duct::editor::project_manager::ResponsiveClass::Wide);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_EQ(result.Unwrap(), 3);
 }
 
 TEST(ProjectManagerSurfaceLayout, AddsTemplateColumnsInsteadOfStretchingCardsAtWideWidths) {
-    auto fullHd = duct::editor::ResolveProjectManagerTemplateColumnCount(
-        1700.0F, duct::editor::ui::ProjectManagerResponsiveClass::Wide);
-    auto larger = duct::editor::ResolveProjectManagerTemplateColumnCount(
-        2120.0F, duct::editor::ui::ProjectManagerResponsiveClass::Wide);
+    auto fullHd = duct::editor::project_manager::ResolveTemplateColumnCount(
+        1700.0F, duct::editor::project_manager::ResponsiveClass::Wide);
+    auto larger = duct::editor::project_manager::ResolveTemplateColumnCount(
+        2120.0F, duct::editor::project_manager::ResponsiveClass::Wide);
 
     ASSERT_TRUE(fullHd.IsOk()) << fullHd.GetError().Message();
     ASSERT_TRUE(larger.IsOk()) << larger.GetError().Message();
@@ -433,23 +438,23 @@ TEST(ProjectManagerSurfaceLayout, AddsTemplateColumnsInsteadOfStretchingCardsAtW
 }
 
 TEST(ProjectManagerSurfaceLayout, KeepsCompactTemplateGridAtTwoColumns) {
-    auto result = duct::editor::ResolveProjectManagerTemplateColumnCount(
-        900.0F, duct::editor::ui::ProjectManagerResponsiveClass::Compact);
+    auto result = duct::editor::project_manager::ResolveTemplateColumnCount(
+        900.0F, duct::editor::project_manager::ResponsiveClass::Compact);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_EQ(result.Unwrap(), 2);
 }
 
 TEST(ProjectManagerSurfaceLayout, RejectsInvalidTemplateGridWidth) {
-    auto result = duct::editor::ResolveProjectManagerTemplateColumnCount(
-        0.0F, duct::editor::ui::ProjectManagerResponsiveClass::Wide);
+    auto result = duct::editor::project_manager::ResolveTemplateColumnCount(
+        0.0F, duct::editor::project_manager::ResponsiveClass::Wide);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(ProjectManagerSurfaceLayout, AlignsDetailActionsToOneIconAndTextColumn) {
-    auto result = duct::editor::ResolveProjectManagerActionContentLayout(288.0F);
+    auto result = duct::editor::project_manager::ResolveActionContentLayout(288.0F);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_FLOAT_EQ(result.Unwrap().iconX, 80.64F);
@@ -457,7 +462,7 @@ TEST(ProjectManagerSurfaceLayout, AlignsDetailActionsToOneIconAndTextColumn) {
 }
 
 TEST(ProjectManagerSurfaceLayout, KeepsDetailActionColumnsWhenMeasuredTextFits) {
-    auto result = duct::editor::ResolveProjectManagerAdaptiveActionContentLayout(
+    auto result = duct::editor::project_manager::ResolveAdaptiveActionContentLayout(
         288.0F, 24.0F, 10.0F, 140.0F, 8.0F);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
@@ -466,7 +471,7 @@ TEST(ProjectManagerSurfaceLayout, KeepsDetailActionColumnsWhenMeasuredTextFits) 
 }
 
 TEST(ProjectManagerSurfaceLayout, CentersDetailActionGroupWhenDpiScaledTextWouldOverflow) {
-    auto result = duct::editor::ResolveProjectManagerAdaptiveActionContentLayout(
+    auto result = duct::editor::project_manager::ResolveAdaptiveActionContentLayout(
         288.0F, 24.0F, 10.0F, 190.0F, 8.0F);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
@@ -477,7 +482,7 @@ TEST(ProjectManagerSurfaceLayout, CentersDetailActionGroupWhenDpiScaledTextWould
 
 TEST(ProjectManagerSurfaceLayout, CentersIconAndTextGroupInsideNavigationAction) {
     auto result =
-        duct::editor::ResolveProjectManagerCenteredContentLayout(142.0F, 20.0F, 10.0F, 56.0F);
+        duct::editor::project_manager::ResolveCenteredContentLayout(142.0F, 20.0F, 10.0F, 56.0F);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_FLOAT_EQ(result.Unwrap().iconX, 28.0F);
@@ -485,7 +490,7 @@ TEST(ProjectManagerSurfaceLayout, CentersIconAndTextGroupInsideNavigationAction)
 }
 
 TEST(ProjectManagerSurfaceLayout, CentersButtonIconAndTextOnOneVerticalAxis) {
-    auto result = duct::editor::ResolveProjectManagerButtonVerticalLayout(48.0F, 20.0F, 16.0F);
+    auto result = duct::editor::project_manager::ResolveButtonVerticalLayout(48.0F, 20.0F, 16.0F);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto layout = result.Unwrap();

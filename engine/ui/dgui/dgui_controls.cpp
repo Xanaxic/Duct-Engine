@@ -73,7 +73,7 @@ struct ResolvedControlFont {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ValidateDguiId(Id id, std::string_view owner) -> Result<void> {
+[[nodiscard]] auto ValidateId(Id id, std::string_view owner) -> Result<void> {
     if (!id.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData, std::string(owner) + " requires an ID",
                                  duct::ErrorSubsystem::Editor);
@@ -105,7 +105,7 @@ struct ResolvedControlFont {
 }
 
 [[nodiscard]] auto ValidateTextInputDesc(const TextInputDesc& desc) -> Result<void> {
-    auto id = ValidateDguiId(desc.id, "DGUI text input");
+    auto id = ValidateId(desc.id, "DGUI text input");
     if (id.IsErr()) {
         return id;
     }
@@ -129,7 +129,7 @@ struct ResolvedControlFont {
 }
 
 [[nodiscard]] auto ValidateTextInputDesc(const DynamicTextInputDesc& desc) -> Result<void> {
-    auto id = ValidateDguiId(desc.id, "DGUI dynamic text input");
+    auto id = ValidateId(desc.id, "DGUI dynamic text input");
     if (id.IsErr()) {
         return id;
     }
@@ -278,7 +278,7 @@ class ScopedControlFont final {
 
 [[nodiscard]] auto ValidateEditIdentity(Id id, std::string_view label, std::string_view owner)
     -> Result<void> {
-    auto validId = ValidateDguiId(id, owner);
+    auto validId = ValidateId(id, owner);
     if (validId.IsErr()) {
         return validId;
     }
@@ -1344,7 +1344,7 @@ auto TextInput(const Context& context, const DynamicTextInputDesc& desc)
 
 auto SelectOption(const Context& context, const SelectOptionDesc& desc)
     -> Result<SelectOptionResult> {
-    DUCT_TRY(ValidateDguiId(desc.id, "DGUI select option"));
+    DUCT_TRY(ValidateId(desc.id, "DGUI select option"));
     if (desc.label.empty()) {
         return Result<SelectOptionResult>::Err(ErrorCode::InvalidData,
                                                    "DGUI select option requires a display label",

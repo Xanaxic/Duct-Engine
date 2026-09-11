@@ -26,7 +26,7 @@ using duct::editor_framework::CommandStack;
 
 TEST(CreateEntityCommand, ExecuteUndoRedoPreservesPersistentIdentity) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     SceneCommandContext context{sceneWorld};
     CommandStack stack;
 
@@ -50,7 +50,7 @@ TEST(CreateEntityCommand, ExecuteUndoRedoPreservesPersistentIdentity) {
 
 TEST(CreateEntityCommand, UndoRedoComposesWithSetTransformCommand) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     SceneCommandContext context{sceneWorld};
     CommandStack stack;
 
@@ -90,7 +90,7 @@ TEST(CreateEntityCommand, UndoRedoComposesWithSetTransformCommand) {
 
 TEST(CreateEntityCommand, ParentAndNameSurviveUndoRedo) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     SceneCommandContext context{sceneWorld};
     CommandStack stack;
     const auto parent = sceneWorld.CreateEntity().Unwrap();
@@ -117,7 +117,7 @@ TEST(CreateEntityCommand, ParentAndNameSurviveUndoRedo) {
 
 TEST(CreateEntityCommand, MissingParentFailsWithoutLeakingEntityOrHistory) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     SceneCommandContext context{sceneWorld};
     CommandStack stack;
 
@@ -136,7 +136,7 @@ TEST(CreateEntityCommand, MissingParentFailsWithoutLeakingEntityOrHistory) {
 
 TEST(CreateEntityCommand, MissingCreatedEntityMakesUndoFailWithoutAdvancingHistory) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     SceneCommandContext context{sceneWorld};
     CommandStack stack;
 
@@ -157,7 +157,7 @@ TEST(CreateEntityCommand, MissingCreatedEntityMakesUndoFailWithoutAdvancingHisto
 
 TEST(CreateEntityCommand, IdentityCollisionFailsWithoutMutatingCommandHistory) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     SceneCommandContext context{sceneWorld};
     CommandStack stack;
 
@@ -176,7 +176,7 @@ TEST(CreateEntityCommand, IdentityCollisionFailsWithoutMutatingCommandHistory) {
 
 TEST(CreateEntityCommand, SceneDocumentDirtyAndPersistenceFollowCommandHistory) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     auto reflection = duct::editor_framework::ReflectionContext::Create().Unwrap();
     duct::scene::Serializer serializer{reflection.Types()};
     CommandStack stack;
@@ -196,7 +196,7 @@ TEST(CreateEntityCommand, SceneDocumentDirtyAndPersistenceFollowCommandHistory) 
     EXPECT_FALSE(document->IsDirty());
 
     duct::ecs::World loadedWorld;
-    duct::scene::SceneWorld loadedScene{loadedWorld};
+    duct::scene::World loadedScene{loadedWorld};
     const auto bytes = serializer.Save(sceneWorld);
     ASSERT_TRUE(bytes.IsOk());
     ASSERT_TRUE(serializer.Load(loadedScene, bytes.Unwrap()).IsOk());

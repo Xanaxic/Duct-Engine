@@ -19,9 +19,9 @@ using duct::rhi::ShaderBytecodeFormat;
 using duct::rhi::ShaderModuleDesc;
 using duct::rhi::ShaderStage;
 using duct::rhi::ShaderStageMask;
-using duct::rhi::d3d12::D3D12ShaderModule;
-using duct::rhi::d3d12::D3D12ShaderResourceBinding;
-using duct::rhi::d3d12::D3D12ShaderResourceKind;
+using duct::rhi::d3d12::ShaderModule;
+using duct::rhi::d3d12::ShaderResourceBinding;
+using duct::rhi::d3d12::ShaderResourceKind;
 
 [[nodiscard]] auto FixturePath(const char* name) -> std::filesystem::path {
     return std::filesystem::path(DUCT_D3D12_FIXTURE_DIR) / name;
@@ -72,18 +72,17 @@ using duct::rhi::d3d12::D3D12ShaderResourceKind;
     return desc;
 }
 
-[[nodiscard]] auto FindResource(const D3D12ShaderModule& shader, std::string_view name)
-    -> const D3D12ShaderResourceBinding* {
+[[nodiscard]] auto FindResource(const ShaderModule& shader, std::string_view name)
+    -> const ShaderResourceBinding* {
     const auto& resources = shader.Reflection().resources;
     const auto it = std::find_if(resources.begin(), resources.end(),
                                  [name](const auto& binding) { return binding.name == name; });
     return it == resources.end() ? nullptr : &(*it);
 }
 
-void ExpectResource(const D3D12ShaderModule& shader, std::string_view name,
-                    D3D12ShaderResourceKind kind, std::uint32_t bindPoint,
-                    std::uint32_t space = 0u) {
-    const D3D12ShaderResourceBinding* resource = FindResource(shader, name);
+void ExpectResource(const ShaderModule& shader, std::string_view name, ShaderResourceKind kind,
+                    std::uint32_t bindPoint, std::uint32_t space = 0u) {
+    const ShaderResourceBinding* resource = FindResource(shader, name);
     ASSERT_NE(resource, nullptr) << "Missing reflected resource: " << name;
     EXPECT_EQ(resource->kind, kind);
     EXPECT_EQ(resource->bindPoint, bindPoint);
@@ -108,7 +107,7 @@ TEST(D3D12Shader, RejectsSpirvBytecode) {
     desc.bytecode = std::span<const std::byte>(bytecode);
     desc.entryPoint = "main";
 
-    const auto result = D3D12ShaderModule::Create(desc);
+    const auto result = ShaderModule::Create(desc);
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
     EXPECT_NE(result.GetError().Message().find("only accepts DXIL"), std::string_view::npos);
@@ -122,8 +121,7 @@ TEST(D3D12Shader, RejectsDxilWithoutDxbcContainerMagic) {
         std::byte{'E'},
     };
 
-    const auto result =
-        D3D12ShaderModule::Create(MakeDesc(bytecode, ShaderStage::Fragment, "PSMain"));
+    const auto result = ShaderModule::Create(MakeDesc(bytecode, ShaderStage::Fragment, "PSMain"));
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
     EXPECT_NE(result.GetError().Message().find("DXBC container magic"), std::string_view::npos);
@@ -133,35 +131,35 @@ TEST(D3D12Shader, ReflectsPixelShaderResourcesFromDxilFixture) {
     const std::vector<std::byte> bytecode = ReadFixture("d1_shader_reflection.ps.dxil");
     ASSERT_FALSE(bytecode.empty());
 
-    auto result = D3D12ShaderModule::Create(MakeDesc(bytecode, ShaderStage::Fragment, "PSMain"));
+    auto result = ShaderModule::Create(MakeDesc(bytecode, ShaderStage::Fragment, "PSMain"));
     if (result.IsErr() && IsMissingDxCompiler(result.GetError().Message())) {
         GTEST_SKIP() << result.GetError().Message();
     }
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
-    const D3D12ShaderModule shader = std::move(result).Unwrap();
+    const ShaderModule shader = std::move(result).Unwrap();
     EXPECT_TRUE(shader.IsValid());
     EXPECT_EQ(shader.Stage(), ShaderStage::Fragment);
     EXPECT_STREQ(shader.EntryPoint(), "PSMain");
     EXPECT_EQ(shader.Bytecode().size(), bytecode.size());
     EXPECT_EQ(shader.Reflection().resources.size(), 3u);
 
-    ExpectResource(shader, "FrameConstants", D3D12ShaderResourceKind::ConstantBuffer, 0);
-    ExpectResource(shader, "baseColorTexture", D3D12ShaderResourceKind::TextureSrv, 1);
-    ExpectResource(shader, "baseColorSampler", D3D12ShaderResourceKind::Sampler, 1);
+    ExpectResource(shader, "FrameConstants", ShaderResourceKind::ConstantBuffer, 0);
+    ExpectResource(shader, "baseColorTexture", ShaderResourceKind::TextureSrv, 1);
+    ExpectResource(shader, "baseColorSampler", ShaderResourceKind::Sampler, 1);
 }
 
 TEST(D3D12Shader, ReflectsVertexShaderEntryWithoutResources) {
     const std::vector<std::byte> bytecode = ReadFixture("d1_shader_reflection.vs.dxil");
     ASSERT_FALSE(bytecode.empty());
 
-    auto result = D3D12ShaderModule::Create(MakeDesc(bytecode, ShaderStage::Vertex, "VSMain"));
+    auto result = ShaderModule::Create(MakeDesc(bytecode, ShaderStage::Vertex, "VSMain"));
     if (result.IsErr() && IsMissingDxCompiler(result.GetError().Message())) {
         GTEST_SKIP() << result.GetError().Message();
     }
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
-    const D3D12ShaderModule shader = std::move(result).Unwrap();
+    const ShaderModule shader = std::move(result).Unwrap();
     EXPECT_EQ(shader.Stage(), ShaderStage::Vertex);
     EXPECT_STREQ(shader.EntryPoint(), "VSMain");
     EXPECT_TRUE(shader.Reflection().resources.empty());
@@ -180,20 +178,20 @@ TEST(D3D12Shader, ReflectsCheckedInTonemapPixelShaderPackage) {
     const std::vector<std::byte> bytecode = ReadShaderPackage("postprocess/tonemap.ps.dxil");
     ASSERT_FALSE(bytecode.empty());
 
-    auto result = D3D12ShaderModule::Create(MakeDesc(bytecode, ShaderStage::Fragment, "main"));
+    auto result = ShaderModule::Create(MakeDesc(bytecode, ShaderStage::Fragment, "main"));
     if (result.IsErr() && IsMissingDxCompiler(result.GetError().Message())) {
         GTEST_SKIP() << result.GetError().Message();
     }
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
-    const D3D12ShaderModule shader = std::move(result).Unwrap();
+    const ShaderModule shader = std::move(result).Unwrap();
     EXPECT_TRUE(shader.IsValid());
     EXPECT_EQ(shader.Stage(), ShaderStage::Fragment);
     EXPECT_STREQ(shader.EntryPoint(), "main");
     EXPECT_EQ(shader.Bytecode().size(), bytecode.size());
     EXPECT_EQ(shader.Reflection().resources.size(), 3u);
 
-    ExpectResource(shader, "sceneColor", D3D12ShaderResourceKind::TextureSrv, 0);
-    ExpectResource(shader, "sceneColorSampler", D3D12ShaderResourceKind::Sampler, 0);
-    ExpectResource(shader, "TonemapParams", D3D12ShaderResourceKind::ConstantBuffer, 0, 1);
+    ExpectResource(shader, "sceneColor", ShaderResourceKind::TextureSrv, 0);
+    ExpectResource(shader, "sceneColorSampler", ShaderResourceKind::Sampler, 0);
+    ExpectResource(shader, "TonemapParams", ShaderResourceKind::ConstantBuffer, 0, 1);
 }

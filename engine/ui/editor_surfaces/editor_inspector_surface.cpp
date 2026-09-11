@@ -27,7 +27,7 @@
 #include <variant>
 #include <vector>
 
-namespace duct::editor {
+namespace duct::editor::inspector {
 
 namespace {
 
@@ -41,8 +41,8 @@ struct Rect {
 struct DrawContext {
     dgui::Canvas& canvas;
     const dgui::Context& dguiContext;
-    const InspectorDesc& desc;
-    InspectorResult result;
+    const Desc& desc;
+    DrawResult result;
     ui_runtime::LayoutScale scale;
     bool continuousCancelEmitted = false;
     bool continuousCommitEmitted = false;
@@ -115,14 +115,13 @@ constexpr float kScrollbarGutterWidth = 11.0F;
         });
 }
 
-void AppendDiscretePropertyEdit(DrawContext& context, UiKey key,
-                                InspectorPropertyValue value) {
+void AppendDiscretePropertyEdit(DrawContext& context, UiKey key, PropertyValue value) {
     context.result.intents.emplace_back(
-        EditInspectorPropertyIntent{.key = key, .phase = PropertyEditPhase::Begin});
-    context.result.intents.emplace_back(EditInspectorPropertyIntent{
+        EditPropertyIntent{.key = key, .phase = PropertyEditPhase::Begin});
+    context.result.intents.emplace_back(EditPropertyIntent{
         .key = key, .phase = PropertyEditPhase::Update, .value = std::move(value)});
     context.result.intents.emplace_back(
-        EditInspectorPropertyIntent{.key = key, .phase = PropertyEditPhase::Commit});
+        EditPropertyIntent{.key = key, .phase = PropertyEditPhase::Commit});
 }
 
 void NoteContinuousOwner(DrawContext& context, UiKey key, const Rect& ownerRect,
@@ -137,8 +136,8 @@ void NoteContinuousOwner(DrawContext& context, UiKey key, const Rect& ownerRect,
 
 [[nodiscard]] auto HasPropertyPhase(const DrawContext& context, UiKey key,
                                     PropertyEditPhase phase) -> bool {
-    for (const InspectorIntent& intent : context.result.intents) {
-        const auto* edit = std::get_if<EditInspectorPropertyIntent>(&intent);
+    for (const Intent& intent : context.result.intents) {
+        const auto* edit = std::get_if<EditPropertyIntent>(&intent);
         if (edit != nullptr && edit->key == key && edit->phase == phase) {
             return true;
         }
@@ -148,7 +147,7 @@ void NoteContinuousOwner(DrawContext& context, UiKey key, const Rect& ownerRect,
 
 void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& hitRect,
                                   const Rect& ownerRect, const PropertyInteraction& interaction,
-                                  InspectorPropertyValue value, bool changed, bool editing) {
+                                  PropertyValue value, bool changed, bool editing) {
     NoteContinuousOwner(context, key, ownerRect, editing);
     const bool insideHit = Contains(hitRect, context.desc.input.pointerPosition);
     const bool insideOwner = Contains(ownerRect, context.desc.input.pointerPosition);
@@ -156,25 +155,25 @@ void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& h
         (context.desc.input.primaryPointerDown || context.desc.input.primaryPointerReleased) &&
         !context.continuousCancelEmitted) {
         context.result.intents.emplace_back(
-            EditInspectorPropertyIntent{.key = key, .phase = PropertyEditPhase::Cancel});
+            EditPropertyIntent{.key = key, .phase = PropertyEditPhase::Cancel});
         context.continuousCancelEmitted = true;
         return;
     }
     if (context.desc.input.primaryPointerPressed && insideHit) {
         context.result.intents.emplace_back(
-            EditInspectorPropertyIntent{.key = key, .phase = PropertyEditPhase::Begin});
+            EditPropertyIntent{.key = key, .phase = PropertyEditPhase::Begin});
     }
     const bool gestureOwned =
         editing || HasPropertyPhase(context, key, PropertyEditPhase::Begin);
     if (gestureOwned && interaction.active && context.desc.input.primaryPointerDown && insideHit &&
         changed) {
-        context.result.intents.emplace_back(EditInspectorPropertyIntent{
+        context.result.intents.emplace_back(EditPropertyIntent{
             .key = key, .phase = PropertyEditPhase::Update, .value = std::move(value)});
     }
     if (gestureOwned && context.desc.input.primaryPointerReleased && insideOwner &&
         !context.continuousCancelEmitted && !context.continuousCommitEmitted) {
-        context.result.intents.emplace_back(EditInspectorPropertyIntent{
-            .key = key, .phase = PropertyEditPhase::Commit});
+        context.result.intents.emplace_back(
+            EditPropertyIntent{.key = key, .phase = PropertyEditPhase::Commit});
         context.continuousCommitEmitted = true;
     }
 }
@@ -379,7 +378,7 @@ void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& h
 }
 
 [[nodiscard]] auto DrawAxisRow(DrawContext& context, const Rect& section, float y,
-                               const InspectorAxisRowModel& row) -> Result<void> {
+                               const AxisRowModel& row) -> Result<void> {
     auto label = TextVerticalCenter(context, context.desc.fonts.body,
                                     {.x = section.x,
                                      .y = y,
@@ -421,7 +420,7 @@ void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& h
 }
 
 [[nodiscard]] auto DrawAssetRow(DrawContext& context, const Rect& section, float y,
-                                const InspectorAssetRowModel& row) -> Result<void> {
+                                const AssetRowModel& row) -> Result<void> {
     const float bodyHeight = Scaled(context, 82.0F);
     auto label = TextVerticalCenter(
         context, context.desc.fonts.body,
@@ -435,7 +434,7 @@ void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& h
                          .y = y + Scaled(context, 8.0F),
                          .width = Scaled(context, 55.0F),
                          .height = Scaled(context, 62.0F)};
-    auto thumbnailDrawn = row.thumbnail == InspectorThumbnailKind::Mesh
+    auto thumbnailDrawn = row.thumbnail == ThumbnailKind::Mesh
                               ? DrawMeshThumbnail(context, thumbnail)
                               : DrawMaterialThumbnail(context, thumbnail);
     if (thumbnailDrawn.IsErr()) {
@@ -478,7 +477,7 @@ void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& h
 }
 
 [[nodiscard]] auto DrawSegmentedRow(DrawContext& context, const Rect& section, float y,
-                                    const InspectorSegmentedRowModel& row) -> Result<void> {
+                                    const SegmentedRowModel& row) -> Result<void> {
     auto label = DrawPropertyLabel(context, section, y, row.label);
     if (label.IsErr()) {
         return label;
@@ -518,7 +517,7 @@ void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& h
 }
 
 [[nodiscard]] auto DrawBoolRow(DrawContext& context, const Rect& section, float y,
-                               const InspectorBoolRowModel& row) -> Result<void> {
+                               const BoolRowModel& row) -> Result<void> {
     auto label = DrawPropertyLabel(context, section, y, row.label);
     if (label.IsErr()) {
         return label;
@@ -539,7 +538,7 @@ void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& h
                                          {.rect = {.min = Min(checkbox), .max = Max(checkbox)},
                                           .state = state,
                                           .scale = context.scale});
-    if (drawn.IsErr() || row.access != InspectorPropertyAccess::Editable) {
+    if (drawn.IsErr() || row.access != PropertyAccess::Editable) {
         return drawn;
     }
     const std::string id = PropertyId("editor.inspector.bool.", row.key);
@@ -556,7 +555,7 @@ void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& h
 }
 
 [[nodiscard]] auto DrawTextRow(DrawContext& context, const Rect& section, float y,
-                               const InspectorTextRowModel& row) -> Result<void> {
+                               const TextRowModel& row) -> Result<void> {
     auto label = DrawPropertyLabel(context, section, y, row.label);
     if (label.IsErr()) {
         return label;
@@ -573,8 +572,8 @@ void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& h
 
 template <typename Row>
 [[nodiscard]] auto DrawScalarRow(DrawContext& context, const Rect& section, float y, const Row& row,
-                                 std::string valueText, InspectorPropertyValue nextValue,
-                                 bool changed, std::string_view idPrefix) -> Result<void> {
+                                 std::string valueText, PropertyValue nextValue, bool changed,
+                                 std::string_view idPrefix) -> Result<void> {
     auto label = DrawPropertyLabel(context, section, y, row.label);
     if (label.IsErr()) {
         return label;
@@ -586,7 +585,7 @@ template <typename Row>
                      .width = contentWidth * 0.58F,
                      .height = Scaled(context, 22.0F)};
     auto fieldDrawn = DrawField(context, field, valueText);
-    if (fieldDrawn.IsErr() || row.access != InspectorPropertyAccess::Editable) {
+    if (fieldDrawn.IsErr() || row.access != PropertyAccess::Editable) {
         return fieldDrawn;
     }
     const std::string id = PropertyId(idPrefix, row.key);
@@ -602,7 +601,7 @@ template <typename Row>
 }
 
 [[nodiscard]] auto DrawIntegerRow(DrawContext& context, const Rect& section, float y,
-                                  const InspectorIntegerRowModel& row) -> Result<void> {
+                                  const IntegerRowModel& row) -> Result<void> {
     const auto delta = static_cast<std::int32_t>(
         std::round(context.desc.input.pointerDelta.x * static_cast<float>(row.step)));
     const bool overflow =
@@ -614,7 +613,7 @@ template <typename Row>
 }
 
 [[nodiscard]] auto DrawFloatRow(DrawContext& context, const Rect& section, float y,
-                                const InspectorFloatRowModel& row) -> Result<void> {
+                                const FloatRowModel& row) -> Result<void> {
     const float delta = context.desc.input.pointerDelta.x * row.step;
     const float next = row.value + delta;
     return DrawScalarRow(context, section, y, row, FormatFloat(row.value), next,
@@ -622,7 +621,7 @@ template <typename Row>
 }
 
 [[nodiscard]] auto DrawFloat3Row(DrawContext& context, const Rect& section, float y,
-                                 const InspectorFloat3RowModel& row) -> Result<void> {
+                                 const Float3RowModel& row) -> Result<void> {
     auto label = DrawPropertyLabel(context, section, y, row.label);
     if (label.IsErr()) {
         return label;
@@ -653,7 +652,7 @@ template <typename Row>
         auto value =
             TextVerticalCenter(context, context.desc.fonts.body, field, FormatFloat(values[axis]),
                                context.desc.style.text, 10.0F, kFontBody);
-        if (value.IsErr() || row.access != InspectorPropertyAccess::Editable) {
+        if (value.IsErr() || row.access != PropertyAccess::Editable) {
             if (value.IsErr()) {
                 return value;
             }
@@ -684,9 +683,8 @@ template <typename Row>
 }
 
 [[nodiscard]] auto DrawEnumRow(DrawContext& context, const Rect& section, float y,
-                               const InspectorEnumRowModel& row) -> Result<void> {
-    const auto selected =
-        std::ranges::find(row.options, row.rawValue, &InspectorEnumOptionModel::rawValue);
+                               const EnumRowModel& row) -> Result<void> {
+    const auto selected = std::ranges::find(row.options, row.rawValue, &EnumOptionModel::rawValue);
     auto propertyLabel = DrawPropertyLabel(context, section, y, row.label);
     if (propertyLabel.IsErr()) {
         return propertyLabel;
@@ -715,8 +713,7 @@ template <typename Row>
          .options = options,
          .selectedOption = options[selectedIndex].id,
          .fontRole = ui_theme::FontRole::Body,
-         .disabled = !context.desc.interactionEnabled ||
-                     row.access != InspectorPropertyAccess::Editable});
+         .disabled = !context.desc.interactionEnabled || row.access != PropertyAccess::Editable});
     if (selection.IsErr()) {
         return Result<void>::Err(std::move(selection).TakeError());
     }
@@ -735,8 +732,7 @@ template <typename Row>
 }
 
 [[nodiscard]] auto DrawUnsupportedRow(DrawContext& context, const Rect& section, float y,
-                                      const InspectorUnsupportedRowModel& row)
-    -> Result<void> {
+                                      const UnsupportedRowModel& row) -> Result<void> {
     auto label = DrawPropertyLabel(context, section, y, row.label);
     if (label.IsErr()) {
         return label;
@@ -752,14 +748,14 @@ template <typename Row>
 }
 
 [[nodiscard]] auto DrawTagsRow(DrawContext& context, const Rect& section, float y,
-                               const InspectorTagsRowModel& row) -> Result<void> {
+                               const TagsRowModel& row) -> Result<void> {
     auto label = DrawPropertyLabel(context, section, y + Scaled(context, 12.0F), row.label);
     if (label.IsErr()) {
         return label;
     }
     float x = section.x + Scaled(context, kLabelColumnWidth + 9.0F);
     const float chipY = y + Scaled(context, 14.0F);
-    for (const InspectorTagModel& tag : row.tags) {
+    for (const TagModel& tag : row.tags) {
         const Rect chip{.x = x,
                         .y = chipY,
                         .width = Scaled(context, tag.width),
@@ -787,69 +783,67 @@ template <typename Row>
                         context.desc.style.textSecondary, kFontBody);
 }
 
-[[nodiscard]] auto RowAdvance(const InspectorRowModel& row) noexcept -> float {
-    if (const auto* axis = std::get_if<InspectorAxisRowModel>(&row)) {
+[[nodiscard]] auto RowAdvance(const RowModel& row) noexcept -> float {
+    if (const auto* axis = std::get_if<AxisRowModel>(&row)) {
         return axis->advance;
     }
-    if (std::holds_alternative<InspectorAssetRowModel>(row)) {
+    if (std::holds_alternative<AssetRowModel>(row)) {
         return 82.0F;
     }
-    if (std::holds_alternative<InspectorSegmentedRowModel>(row) ||
-        std::holds_alternative<InspectorBoolRowModel>(row) ||
-        std::holds_alternative<InspectorIntegerRowModel>(row) ||
-        std::holds_alternative<InspectorFloatRowModel>(row) ||
-        std::holds_alternative<InspectorFloat3RowModel>(row) ||
-        std::holds_alternative<InspectorEnumRowModel>(row) ||
-        std::holds_alternative<InspectorUnsupportedRowModel>(row)) {
+    if (std::holds_alternative<SegmentedRowModel>(row) ||
+        std::holds_alternative<BoolRowModel>(row) || std::holds_alternative<IntegerRowModel>(row) ||
+        std::holds_alternative<FloatRowModel>(row) || std::holds_alternative<Float3RowModel>(row) ||
+        std::holds_alternative<EnumRowModel>(row) ||
+        std::holds_alternative<UnsupportedRowModel>(row)) {
         return 23.0F;
     }
-    if (const auto* text = std::get_if<InspectorTextRowModel>(&row)) {
+    if (const auto* text = std::get_if<TextRowModel>(&row)) {
         return text->advance;
     }
     return 52.0F;
 }
 
-[[nodiscard]] auto DrawRow(DrawContext& context, const Rect& section, float y,
-                           const InspectorRowModel& row) -> Result<void> {
-    if (const auto* axis = std::get_if<InspectorAxisRowModel>(&row)) {
+[[nodiscard]] auto DrawRow(DrawContext& context, const Rect& section, float y, const RowModel& row)
+    -> Result<void> {
+    if (const auto* axis = std::get_if<AxisRowModel>(&row)) {
         return DrawAxisRow(context, section, y, *axis);
     }
-    if (const auto* asset = std::get_if<InspectorAssetRowModel>(&row)) {
+    if (const auto* asset = std::get_if<AssetRowModel>(&row)) {
         return DrawAssetRow(context, section, y, *asset);
     }
-    if (const auto* segmented = std::get_if<InspectorSegmentedRowModel>(&row)) {
+    if (const auto* segmented = std::get_if<SegmentedRowModel>(&row)) {
         return DrawSegmentedRow(context, section, y, *segmented);
     }
-    if (const auto* boolean = std::get_if<InspectorBoolRowModel>(&row)) {
+    if (const auto* boolean = std::get_if<BoolRowModel>(&row)) {
         return DrawBoolRow(context, section, y, *boolean);
     }
-    if (const auto* text = std::get_if<InspectorTextRowModel>(&row)) {
+    if (const auto* text = std::get_if<TextRowModel>(&row)) {
         return DrawTextRow(context, section, y, *text);
     }
-    if (const auto* integer = std::get_if<InspectorIntegerRowModel>(&row)) {
+    if (const auto* integer = std::get_if<IntegerRowModel>(&row)) {
         return DrawIntegerRow(context, section, y, *integer);
     }
-    if (const auto* scalar = std::get_if<InspectorFloatRowModel>(&row)) {
+    if (const auto* scalar = std::get_if<FloatRowModel>(&row)) {
         return DrawFloatRow(context, section, y, *scalar);
     }
-    if (const auto* vector = std::get_if<InspectorFloat3RowModel>(&row)) {
+    if (const auto* vector = std::get_if<Float3RowModel>(&row)) {
         return DrawFloat3Row(context, section, y, *vector);
     }
-    if (const auto* enumeration = std::get_if<InspectorEnumRowModel>(&row)) {
+    if (const auto* enumeration = std::get_if<EnumRowModel>(&row)) {
         return DrawEnumRow(context, section, y, *enumeration);
     }
-    if (const auto* unsupported = std::get_if<InspectorUnsupportedRowModel>(&row)) {
+    if (const auto* unsupported = std::get_if<UnsupportedRowModel>(&row)) {
         return DrawUnsupportedRow(context, section, y, *unsupported);
     }
-    return DrawTagsRow(context, section, y, std::get<InspectorTagsRowModel>(row));
+    return DrawTagsRow(context, section, y, std::get<TagsRowModel>(row));
 }
 
-[[nodiscard]] auto SectionAdvance(const InspectorSectionModel& section) noexcept -> float {
+[[nodiscard]] auto SectionAdvance(const SectionModel& section) noexcept -> float {
     float result = kSectionHeaderHeight;
     if (!section.expanded) {
         return result;
     }
-    for (const InspectorRowModel& row : section.rows) {
+    for (const RowModel& row : section.rows) {
         result += RowAdvance(row);
     }
     return result;
@@ -935,8 +929,8 @@ template <typename Row>
         context.desc.style.textMuted);
 }
 
-[[nodiscard]] auto ValidateRow(const InspectorRowModel& row) -> Result<void> {
-    if (const auto* axis = std::get_if<InspectorAxisRowModel>(&row)) {
+[[nodiscard]] auto ValidateRow(const RowModel& row) -> Result<void> {
+    if (const auto* axis = std::get_if<AxisRowModel>(&row)) {
         if (axis->label.empty() || !std::isfinite(axis->advance) || axis->advance <= 0.0F ||
             std::ranges::any_of(axis->values,
                                 [](std::string_view value) { return value.empty(); })) {
@@ -947,10 +941,10 @@ template <typename Row>
         }
         return Result<void>::Ok();
     }
-    if (const auto* asset = std::get_if<InspectorAssetRowModel>(&row)) {
+    if (const auto* asset = std::get_if<AssetRowModel>(&row)) {
         if (asset->label.empty() || asset->value.empty() || asset->utilityGlyphs.size() > 3 ||
-            (asset->thumbnail != InspectorThumbnailKind::Mesh &&
-             asset->thumbnail != InspectorThumbnailKind::Material)) {
+            (asset->thumbnail != ThumbnailKind::Mesh &&
+             asset->thumbnail != ThumbnailKind::Material)) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "Editor Inspector asset rows require valid labels, thumbnails, and at most three "
@@ -959,7 +953,7 @@ template <typename Row>
         }
         return Result<void>::Ok();
     }
-    if (const auto* segmented = std::get_if<InspectorSegmentedRowModel>(&row)) {
+    if (const auto* segmented = std::get_if<SegmentedRowModel>(&row)) {
         if (segmented->label.empty() || segmented->options.empty() ||
             segmented->selectedIndex >= segmented->options.size() ||
             std::ranges::any_of(segmented->options,
@@ -971,10 +965,9 @@ template <typename Row>
         }
         return Result<void>::Ok();
     }
-    if (const auto* boolean = std::get_if<InspectorBoolRowModel>(&row)) {
+    if (const auto* boolean = std::get_if<BoolRowModel>(&row)) {
         if (boolean->label.empty() || (boolean->checked && boolean->indeterminate) ||
-            (boolean->access != InspectorPropertyAccess::PresentationOnly &&
-             !boolean->key.IsValid())) {
+            (boolean->access != PropertyAccess::PresentationOnly && !boolean->key.IsValid())) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "Editor Inspector bool rows require a label and one unambiguous value state",
@@ -982,12 +975,11 @@ template <typename Row>
         }
         return Result<void>::Ok();
     }
-    if (const auto* text = std::get_if<InspectorTextRowModel>(&row)) {
+    if (const auto* text = std::get_if<TextRowModel>(&row)) {
         if (text->label.empty() || text->value.empty() || !std::isfinite(text->advance) ||
             text->advance <= 0.0F ||
-            (text->access != InspectorPropertyAccess::PresentationOnly &&
-             !text->key.IsValid()) ||
-            text->access == InspectorPropertyAccess::Editable) {
+            (text->access != PropertyAccess::PresentationOnly && !text->key.IsValid()) ||
+            text->access == PropertyAccess::Editable) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "Editor Inspector text rows require a label, value, and positive advance",
@@ -995,9 +987,9 @@ template <typename Row>
         }
         return Result<void>::Ok();
     }
-    if (const auto* integer = std::get_if<InspectorIntegerRowModel>(&row)) {
+    if (const auto* integer = std::get_if<IntegerRowModel>(&row)) {
         if (!integer->key.IsValid() || integer->label.empty() || integer->step <= 0 ||
-            integer->access == InspectorPropertyAccess::PresentationOnly) {
+            integer->access == PropertyAccess::PresentationOnly) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "Editor Inspector integer rows require a property key, label, access, and step",
@@ -1005,10 +997,10 @@ template <typename Row>
         }
         return Result<void>::Ok();
     }
-    if (const auto* scalar = std::get_if<InspectorFloatRowModel>(&row)) {
+    if (const auto* scalar = std::get_if<FloatRowModel>(&row)) {
         if (!scalar->key.IsValid() || scalar->label.empty() || !std::isfinite(scalar->value) ||
             !std::isfinite(scalar->step) || scalar->step <= 0.0F ||
-            scalar->access == InspectorPropertyAccess::PresentationOnly) {
+            scalar->access == PropertyAccess::PresentationOnly) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "Editor Inspector float rows require finite keyed values, access, and step",
@@ -1016,10 +1008,10 @@ template <typename Row>
         }
         return Result<void>::Ok();
     }
-    if (const auto* vector = std::get_if<InspectorFloat3RowModel>(&row)) {
+    if (const auto* vector = std::get_if<Float3RowModel>(&row)) {
         if (!vector->key.IsValid() || vector->label.empty() || !math::IsFinite(vector->value) ||
             !std::isfinite(vector->step) || vector->step <= 0.0F ||
-            vector->access == InspectorPropertyAccess::PresentationOnly) {
+            vector->access == PropertyAccess::PresentationOnly) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "Editor Inspector float3 rows require finite keyed values, access, and step",
@@ -1027,13 +1019,13 @@ template <typename Row>
         }
         return Result<void>::Ok();
     }
-    if (const auto* enumeration = std::get_if<InspectorEnumRowModel>(&row)) {
+    if (const auto* enumeration = std::get_if<EnumRowModel>(&row)) {
         const auto selected = std::ranges::find(enumeration->options, enumeration->rawValue,
-                                                &InspectorEnumOptionModel::rawValue);
+                                                &EnumOptionModel::rawValue);
         std::unordered_set<std::uint64_t> rawValues;
         if (!enumeration->key.IsValid() || enumeration->label.empty() ||
             enumeration->options.empty() || selected == enumeration->options.end() ||
-            enumeration->access == InspectorPropertyAccess::PresentationOnly ||
+            enumeration->access == PropertyAccess::PresentationOnly ||
             std::ranges::any_of(enumeration->options, [&](const auto& option) {
                 return option.label.empty() || !rawValues.insert(option.rawValue).second;
             })) {
@@ -1044,7 +1036,7 @@ template <typename Row>
         }
         return Result<void>::Ok();
     }
-    if (const auto* unsupported = std::get_if<InspectorUnsupportedRowModel>(&row)) {
+    if (const auto* unsupported = std::get_if<UnsupportedRowModel>(&row)) {
         if (!unsupported->key.IsValid() || unsupported->label.empty() ||
             unsupported->typeLabel.empty()) {
             return Result<void>::Err(
@@ -1054,9 +1046,9 @@ template <typename Row>
         }
         return Result<void>::Ok();
     }
-    const auto& tags = std::get<InspectorTagsRowModel>(row);
+    const auto& tags = std::get<TagsRowModel>(row);
     if (tags.label.empty() || tags.tags.empty() ||
-        std::ranges::any_of(tags.tags, [](const InspectorTagModel& tag) {
+        std::ranges::any_of(tags.tags, [](const TagModel& tag) {
             return tag.label.empty() || !std::isfinite(tag.width) || tag.width <= 0.0F;
         })) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -1068,7 +1060,7 @@ template <typename Row>
 
 } // namespace
 
-auto ValidateInspectorModel(const InspectorModel& model) -> Result<void> {
+auto ValidateModel(const Model& model) -> Result<void> {
     if (!std::isfinite(model.scrollOffset) || model.scrollOffset < 0.0F ||
         (model.sections.empty() && model.emptyMessage.empty()) ||
         (!model.sections.empty() &&
@@ -1081,7 +1073,7 @@ auto ValidateInspectorModel(const InspectorModel& model) -> Result<void> {
     }
     std::unordered_set<UiKey> keys;
     keys.reserve(model.sections.size() * 4);
-    for (const InspectorSectionModel& section : model.sections) {
+    for (const SectionModel& section : model.sections) {
         if (!section.key.IsValid() || section.title.empty() || section.rows.empty() ||
             !std::isfinite(section.bodySurfaceHeight) || section.bodySurfaceHeight <= 0.0F ||
             !keys.insert(section.key).second) {
@@ -1091,7 +1083,7 @@ auto ValidateInspectorModel(const InspectorModel& model) -> Result<void> {
                 "height",
                 ErrorSubsystem::Editor);
         }
-        for (const InspectorRowModel& row : section.rows) {
+        for (const RowModel& row : section.rows) {
             auto valid = ValidateRow(row);
             if (valid.IsErr()) {
                 return valid;
@@ -1115,20 +1107,20 @@ auto ValidateInspectorModel(const InspectorModel& model) -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto DrawInspector(dgui::Canvas& canvas, const dgui::Context& dguiContext,
-                         const InspectorDesc& desc) -> Result<InspectorResult> {
+auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& desc)
+    -> Result<DrawResult> {
     DUCT_TRY_ASSIGN(auto layoutScale, dguiContext.LayoutScale());
     const float scale = layoutScale.Value();
-    DUCT_TRY(ValidateInspectorModel(desc.model));
+    DUCT_TRY(ValidateModel(desc.model));
     if (!dgui::IsFiniteRect(desc.rect) || desc.rect.Width() < 0.0F || desc.rect.Height() < 0.0F ||
         !IsValidFont(desc.fonts.body) || !IsValidFont(desc.fonts.panelTitle)) {
-        return Result<InspectorResult>::Err(
+        return Result<DrawResult>::Err(
             ErrorCode::InvalidData,
             "Editor Inspector requires finite geometry, scale, and valid font bindings",
             ErrorSubsystem::Editor);
     }
     if (desc.rect.Width() <= 48.0F * scale || desc.rect.Height() <= 59.0F * scale) {
-        return Result<InspectorResult>::Ok({.owner = {.paneDrawn = true}});
+        return Result<DrawResult>::Ok({.owner = {.paneDrawn = true}});
     }
 
     DrawContext context{.canvas = canvas,
@@ -1148,9 +1140,9 @@ auto DrawInspector(dgui::Canvas& canvas, const dgui::Context& dguiContext,
              .height = std::max(Scaled(context, 42.0F), panel.height - (y - panel.y))},
             desc.model.emptyMessage, desc.style.textMuted, 16.0F, kFontBody);
         if (empty.IsErr()) {
-            return Result<InspectorResult>::Err(std::move(empty).TakeError());
+            return Result<DrawResult>::Err(std::move(empty).TakeError());
         }
-        return Result<InspectorResult>::Ok(std::move(context.result));
+        return Result<DrawResult>::Ok(std::move(context.result));
     }
     DUCT_TRY(DrawIdentity(context, panel, y));
     y += Scaled(context, kIdentityHeight);
@@ -1162,7 +1154,7 @@ auto DrawInspector(dgui::Canvas& canvas, const dgui::Context& dguiContext,
     std::vector<bool> expanded;
     expanded.reserve(desc.model.sections.size());
     float logicalContentHeight = 0.0F;
-    for (const InspectorSectionModel& section : desc.model.sections) {
+    for (const SectionModel& section : desc.model.sections) {
         expanded.push_back(section.expanded);
         logicalContentHeight += SectionAdvance(section);
     }
@@ -1180,17 +1172,17 @@ auto DrawInspector(dgui::Canvas& canvas, const dgui::Context& dguiContext,
     const Rect contentViewport{
         .x = viewport.x, .y = viewport.y, .width = sectionWidth, .height = viewport.height};
     if (contentViewport.width <= 0.0F || contentViewport.height <= 0.0F) {
-        return Result<InspectorResult>::Ok(std::move(context.result));
+        return Result<DrawResult>::Ok(std::move(context.result));
     }
     auto clip = canvas.BeginClipScope(
         {.min = Min(contentViewport), .max = Max(contentViewport), .intersect = true});
     if (clip.IsErr()) {
-        return Result<InspectorResult>::Err(std::move(clip).TakeError());
+        return Result<DrawResult>::Err(std::move(clip).TakeError());
     }
     auto activeClip = std::move(clip).Unwrap();
     y = viewport.y - Scaled(context, scrollOffset);
     for (std::size_t index = 0; index < desc.model.sections.size(); ++index) {
-        const InspectorSectionModel& section = desc.model.sections[index];
+        const SectionModel& section = desc.model.sections[index];
         const Rect header{.x = panel.x,
                           .y = y,
                           .width = sectionWidth,
@@ -1215,12 +1207,12 @@ auto DrawInspector(dgui::Canvas& canvas, const dgui::Context& dguiContext,
                      .expanded = expanded[index],
                      .interactionEnabled = desc.interactionEnabled});
         if (headerDrawn.IsErr()) {
-            return Result<InspectorResult>::Err(std::move(headerDrawn).TakeError());
+            return Result<DrawResult>::Err(std::move(headerDrawn).TakeError());
         }
         if (headerDrawn.Unwrap().toggleRequested) {
             expanded[index] = !expanded[index];
-            context.result.intents.emplace_back(SetInspectorSectionExpandedIntent{
-                .key = section.key, .expanded = expanded[index]});
+            context.result.intents.emplace_back(
+                SetSectionExpandedIntent{.key = section.key, .expanded = expanded[index]});
         }
         y += Scaled(context, kSectionHeaderHeight);
         if (!expanded[index]) {
@@ -1231,7 +1223,7 @@ auto DrawInspector(dgui::Canvas& canvas, const dgui::Context& dguiContext,
                         .width = sectionWidth,
                         .height = Scaled(context, section.bodySurfaceHeight)};
         DUCT_TRY(DrawSectionBody(context, body));
-        for (const InspectorRowModel& row : section.rows) {
+        for (const RowModel& row : section.rows) {
             DUCT_TRY(DrawRow(context, body, y, row));
             y += Scaled(context, RowAdvance(row));
         }
@@ -1243,7 +1235,7 @@ auto DrawInspector(dgui::Canvas& canvas, const dgui::Context& dguiContext,
         const auto& section = desc.model.sections[index];
         logicalContentHeight += kSectionHeaderHeight;
         if (expanded[index]) {
-            for (const InspectorRowModel& row : section.rows) {
+            for (const RowModel& row : section.rows) {
                 logicalContentHeight += RowAdvance(row);
             }
         }
@@ -1264,16 +1256,16 @@ auto DrawInspector(dgui::Canvas& canvas, const dgui::Context& dguiContext,
              .scale = context.scale,
              .interactionEnabled = context.desc.interactionEnabled});
         if (scrollbar.IsErr()) {
-            return Result<InspectorResult>::Err(std::move(scrollbar).TakeError());
+            return Result<DrawResult>::Err(std::move(scrollbar).TakeError());
         }
         scrollOffset = scrollbar.Unwrap().offset / context.scale.Value();
     } else {
         scrollOffset = 0.0F;
     }
     if (std::fabs(scrollOffset - desc.model.scrollOffset) > 0.001F) {
-        context.result.intents.emplace_back(SetInspectorScrollIntent{.offset = scrollOffset});
+        context.result.intents.emplace_back(SetScrollIntent{.offset = scrollOffset});
     }
-    return Result<InspectorResult>::Ok(std::move(context.result));
+    return Result<DrawResult>::Ok(std::move(context.result));
 }
 
-} // namespace duct::editor
+} // namespace duct::editor::inspector

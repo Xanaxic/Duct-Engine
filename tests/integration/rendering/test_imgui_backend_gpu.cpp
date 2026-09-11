@@ -123,7 +123,7 @@ struct ActiveFrameGuard {
     duct::rhi::PresentationBatch* batch = nullptr;
 };
 
-auto CreateUploadedTexture(duct::rhi::Device& device, duct::gpu_runtime::GpuRuntime& gpuRuntime,
+auto CreateUploadedTexture(duct::rhi::Device& device, duct::gpu_runtime::Runtime& gpuRuntime,
                            const char* debugName, std::span<const std::byte> pixels)
     -> duct::Result<UploadedTexture> {
     constexpr std::uint32_t kWidth = 2;
@@ -143,7 +143,7 @@ auto CreateUploadedTexture(duct::rhi::Device& device, duct::gpu_runtime::GpuRunt
     }
     const duct::rhi::TextureHandle texture = textureResult.Unwrap();
 
-    duct::gpu_runtime::GpuTextureUploadRequest upload{};
+    duct::gpu_runtime::TextureUploadRequest upload{};
     upload.dst = texture;
     upload.width = kWidth;
     upload.height = kHeight;
@@ -364,7 +364,7 @@ TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
         FAIL() << "Command list begin failed.";
     }
 
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto presentationResource = graph.GetBuilder().ImportPresentationTarget(
         "imgui_primary_presentation", acquired.target, acquired.info, active.frame);
     ASSERT_TRUE(presentationResource.IsOk()) << presentationResource.GetError().Message();

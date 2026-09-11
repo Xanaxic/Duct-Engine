@@ -41,7 +41,7 @@ namespace {
 struct ControllerHarness {
     duct::core::TypeRegistry typeRegistry;
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     duct::scene::Serializer serializer{typeRegistry};
     duct::editor_framework::CommandStack commandStack;
     duct::editor_framework::EditContext editContext{.sceneWorld = &sceneWorld};
@@ -126,7 +126,7 @@ struct ControllerHarness {
                                         const std::filesystem::path& path, std::size_t entityCount)
     -> duct::Result<void> {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     for (std::size_t i = 0; i < entityCount; ++i) {
         auto entity = sceneWorld.CreateEntity();
         if (entity.IsErr()) {
@@ -199,7 +199,7 @@ void AppendUnknownRecord(std::vector<std::byte>& data, duct::core::SceneEntityId
 auto MakeUnknownRecordSceneBytes(duct::scene::Serializer& serializer,
                                  duct::core::SceneEntityId& outEntityId) -> std::vector<std::byte> {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     auto entity = sceneWorld.CreateEntity().Unwrap();
     outEntityId = sceneWorld.GetSceneId(entity).value();
 

@@ -17,7 +17,7 @@ class ReflectionContext;
 } // namespace duct::editor_framework
 
 namespace duct::scene {
-class SceneWorld;
+class World;
 } // namespace duct::scene
 
 namespace duct::editor {
@@ -44,7 +44,7 @@ struct InspectorUiState {
 };
 
 struct InspectorProjectorInput {
-    const scene::SceneWorld* sceneWorld = nullptr;
+    const scene::World* sceneWorld = nullptr;
     const editor_framework::ReflectionContext* reflection = nullptr;
     ProductFrameView frame{};
     const InspectorUiState* uiState = nullptr;
@@ -61,7 +61,7 @@ class InspectorProjection final {
     InspectorProjection(InspectorProjection&& other) noexcept;
     auto operator=(InspectorProjection&& other) noexcept -> InspectorProjection&;
 
-    [[nodiscard]] auto Model() const noexcept -> const InspectorModel&;
+    [[nodiscard]] auto Model() const noexcept -> const inspector::Model&;
     [[nodiscard]] auto ResolveProperty(UiKey key) const
         -> Result<InspectorPropertyAddress>;
     [[nodiscard]] auto ResolveSection(UiKey key) const
@@ -89,12 +89,12 @@ class InspectorProjection final {
         std::string label{};
         std::string typeLabel{};
         StoredRowKind kind = StoredRowKind::Unsupported;
-        InspectorPropertyAccess access = InspectorPropertyAccess::ReadOnly;
-        InspectorPropertyValue value{};
+        inspector::PropertyAccess access = inspector::PropertyAccess::ReadOnly;
+        inspector::PropertyValue value{};
         bool editing = false;
         std::string textValue{};
         std::vector<EnumOptionStorage> enumOptions{};
-        std::vector<InspectorEnumOptionModel> enumOptionViews{};
+        std::vector<inspector::EnumOptionModel> enumOptionViews{};
     };
 
     struct SectionStorage {
@@ -103,7 +103,7 @@ class InspectorProjection final {
         std::string title{};
         bool expanded = true;
         std::vector<PropertyStorage> properties{};
-        std::vector<InspectorRowModel> rowViews{};
+        std::vector<inspector::RowModel> rowViews{};
     };
 
     InspectorProjection() = default;
@@ -115,8 +115,8 @@ class InspectorProjection final {
     std::string emptyMessage_{};
     float scrollOffset_ = 0.0F;
     std::vector<SectionStorage> sections_{};
-    std::vector<InspectorSectionModel> sectionViews_{};
-    InspectorModel model_{};
+    std::vector<inspector::SectionModel> sectionViews_{};
+    inspector::Model model_{};
 };
 
 [[nodiscard]] auto ValidateInspectorUiState(const InspectorUiState& state)

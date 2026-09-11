@@ -18,24 +18,24 @@ namespace duct::rhi {
 
 namespace {
 
-[[nodiscard]] auto CreateAdapterEnumerationInstance() -> Result<vulkan::VulkanInstance> {
+[[nodiscard]] auto CreateAdapterEnumerationInstance() -> Result<vulkan::Instance> {
     const std::vector<const char*> extensions;
-    return vulkan::VulkanInstance::Create("Duct Engine Adapter Enumeration",
-                                          ValidationPolicy::Disabled, false, extensions);
+    return vulkan::Instance::Create("Duct Engine Adapter Enumeration", ValidationPolicy::Disabled,
+                                    false, extensions);
 }
 
 [[nodiscard]] auto CreatePresentationQueryInstance(const platform::Window& window)
-    -> Result<vulkan::VulkanInstance> {
+    -> Result<vulkan::Instance> {
     const auto extensions = platform::GetRequiredVulkanInstanceExtensions(window);
-    return vulkan::VulkanInstance::Create("Duct Engine Presentation Query",
-                                          ValidationPolicy::Disabled, false, extensions);
+    return vulkan::Instance::Create("Duct Engine Presentation Query", ValidationPolicy::Disabled,
+                                    false, extensions);
 }
 
 } // namespace
 
 auto CreateVulkanDevice(const Config& config, const AdapterInfo& adapter,
                         const platform::Window& window) -> Result<DeviceCreateResult> {
-    auto deviceResult = vulkan::VulkanDevice::Create(config, adapter, window);
+    auto deviceResult = vulkan::Device::Create(config, adapter, window);
     if (deviceResult.IsErr()) {
         return Result<DeviceCreateResult>::Err(std::move(deviceResult).TakeError());
     }

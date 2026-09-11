@@ -12,18 +12,18 @@ namespace duct::editor_documents {
 namespace {
 
 [[nodiscard]] auto ResolveSceneWorld(editor_framework::ICommandContext& ctx,
-                                     std::string_view commandName) -> Result<scene::SceneWorld*> {
+                                     std::string_view commandName) -> Result<scene::World*> {
     auto* sceneContext = dynamic_cast<SceneCommandContext*>(&ctx);
     if (sceneContext == nullptr) {
-        return Result<scene::SceneWorld*>::Err(ErrorCode::ComponentTypeMismatch,
-                                               std::string(commandName) +
-                                                   ": expected SceneCommandContext",
-                                               duct::ErrorSubsystem::Editor);
+        return Result<scene::World*>::Err(ErrorCode::ComponentTypeMismatch,
+                                          std::string(commandName) +
+                                              ": expected SceneCommandContext",
+                                          duct::ErrorSubsystem::Editor);
     }
-    return Result<scene::SceneWorld*>::Ok(&sceneContext->World());
+    return Result<scene::World*>::Ok(&sceneContext->World());
 }
 
-[[nodiscard]] auto ResolveRoot(scene::SceneWorld& world, core::SceneEntityId rootId,
+[[nodiscard]] auto ResolveRoot(scene::World& world, core::SceneEntityId rootId,
                                std::string_view commandName) -> Result<ecs::EntityHandle> {
     const auto root = world.FindBySceneId(rootId);
     if (!root.has_value()) {
@@ -37,7 +37,7 @@ namespace {
 
 } // namespace
 
-auto DeleteEntityCommand::Create(scene::SceneWorld& world, core::SceneEntityId rootId)
+auto DeleteEntityCommand::Create(scene::World& world, core::SceneEntityId rootId)
     -> Result<std::unique_ptr<DeleteEntityCommand>> {
     auto root = ResolveRoot(world, rootId, "DeleteEntityCommand::Create");
     if (root.IsErr()) {
@@ -54,7 +54,7 @@ auto DeleteEntityCommand::Apply(editor_framework::ICommandContext& ctx) -> Resul
     if (worldResult.IsErr()) {
         return Result<void>::Err(std::move(worldResult).TakeError());
     }
-    scene::SceneWorld& world = *worldResult.Unwrap();
+    scene::World& world = *worldResult.Unwrap();
 
     auto rootResult = ResolveRoot(world, rootId_, "DeleteEntityCommand");
     if (rootResult.IsErr()) {

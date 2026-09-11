@@ -6,75 +6,74 @@
 
 #include <cstdint>
 
-namespace duct::editor {
+namespace duct::editor::project_manager {
 
-using ProjectManagerColor = std::uint32_t;
+using Color = std::uint32_t;
 
-struct ProjectManagerSurfaceColors {
-    ProjectManagerColor chrome = 0;
-    ProjectManagerColor canvas = 0;
-    ProjectManagerColor navigation = 0;
-    ProjectManagerColor toolbar = 0;
-    ProjectManagerColor panel = 0;
-    ProjectManagerColor inset = 0;
-    ProjectManagerColor cardHover = 0;
-    ProjectManagerColor control = 0;
-    ProjectManagerColor controlHover = 0;
-    ProjectManagerColor border = 0;
-    ProjectManagerColor borderStrong = 0;
-    ProjectManagerColor text = 0;
-    ProjectManagerColor secondary = 0;
-    ProjectManagerColor muted = 0;
-    ProjectManagerColor textOnAccent = 0;
-    ProjectManagerColor accent = 0;
-    ProjectManagerColor accentHover = 0;
-    ProjectManagerColor error = 0;
-    ProjectManagerColor danger = 0;
-    ProjectManagerColor dangerHover = 0;
-    ProjectManagerColor surfaceActive = 0;
-    ProjectManagerColor surfaceSelected = 0;
-    ProjectManagerColor popup = 0;
-    ProjectManagerColor popupBorder = 0;
-    ProjectManagerColor search = 0;
-    ProjectManagerColor pathField = 0;
-    ProjectManagerColor metadata = 0;
-    ProjectManagerColor thumbnail = 0;
-    ProjectManagerColor modal = 0;
-    ProjectManagerColor modalSidebar = 0;
-    ProjectManagerColor modalSidebarInset = 0;
-    ProjectManagerColor modalAccent = 0;
-    ProjectManagerColor modalAccentHover = 0;
-    ProjectManagerColor statusBar = 0;
-    ProjectManagerColor navigationShadow = 0;
-    ProjectManagerColor divider = 0;
-    ProjectManagerColor transparentOverlay = 0;
-    ProjectManagerColor dimOverlay = 0;
-    ProjectManagerColor tabInactive = 0;
-    ProjectManagerColor settingsButton = 0;
-    ProjectManagerColor scrollbarTrack = 0;
-    ProjectManagerColor scrollbarGrab = 0;
-    ProjectManagerColor tagNeutralFill = 0;
-    ProjectManagerColor tagNeutralBorder = 0;
-    ProjectManagerColor tagNeutralText = 0;
-    ProjectManagerColor tagInfoFill = 0;
-    ProjectManagerColor tagInfoBorder = 0;
-    ProjectManagerColor tagInfoText = 0;
-    ProjectManagerColor tagSuccessFill = 0;
-    ProjectManagerColor tagSuccessBorder = 0;
-    ProjectManagerColor tagSuccessText = 0;
-    ProjectManagerColor tagWarningFill = 0;
-    ProjectManagerColor tagWarningBorder = 0;
-    ProjectManagerColor tagWarningText = 0;
-    ProjectManagerColor tagErrorFill = 0;
-    ProjectManagerColor tagErrorBorder = 0;
-    ProjectManagerColor tagErrorText = 0;
-    ProjectManagerColor toggleOnFill = 0;
-    ProjectManagerColor toggleOffFill = 0;
+struct SurfaceColors {
+    Color chrome = 0;
+    Color canvas = 0;
+    Color navigation = 0;
+    Color toolbar = 0;
+    Color panel = 0;
+    Color inset = 0;
+    Color cardHover = 0;
+    Color control = 0;
+    Color controlHover = 0;
+    Color border = 0;
+    Color borderStrong = 0;
+    Color text = 0;
+    Color secondary = 0;
+    Color muted = 0;
+    Color textOnAccent = 0;
+    Color accent = 0;
+    Color accentHover = 0;
+    Color error = 0;
+    Color danger = 0;
+    Color dangerHover = 0;
+    Color surfaceActive = 0;
+    Color surfaceSelected = 0;
+    Color popup = 0;
+    Color popupBorder = 0;
+    Color search = 0;
+    Color pathField = 0;
+    Color metadata = 0;
+    Color thumbnail = 0;
+    Color modal = 0;
+    Color modalSidebar = 0;
+    Color modalSidebarInset = 0;
+    Color modalAccent = 0;
+    Color modalAccentHover = 0;
+    Color statusBar = 0;
+    Color navigationShadow = 0;
+    Color divider = 0;
+    Color transparentOverlay = 0;
+    Color dimOverlay = 0;
+    Color tabInactive = 0;
+    Color settingsButton = 0;
+    Color scrollbarTrack = 0;
+    Color scrollbarGrab = 0;
+    Color tagNeutralFill = 0;
+    Color tagNeutralBorder = 0;
+    Color tagNeutralText = 0;
+    Color tagInfoFill = 0;
+    Color tagInfoBorder = 0;
+    Color tagInfoText = 0;
+    Color tagSuccessFill = 0;
+    Color tagSuccessBorder = 0;
+    Color tagSuccessText = 0;
+    Color tagWarningFill = 0;
+    Color tagWarningBorder = 0;
+    Color tagWarningText = 0;
+    Color tagErrorFill = 0;
+    Color tagErrorBorder = 0;
+    Color tagErrorText = 0;
+    Color toggleOnFill = 0;
+    Color toggleOffFill = 0;
 };
 
-[[nodiscard]] auto ResolveProjectManagerSurfaceColors(const ui_theme::RuntimeStore& theme)
-    -> Result<ProjectManagerSurfaceColors>;
-[[nodiscard]] auto ResolveProjectManagerSurfaceColors(const dgui::Context& context)
-    -> Result<ProjectManagerSurfaceColors>;
+[[nodiscard]] auto ResolveSurfaceColors(const ui_theme::RuntimeStore& theme)
+    -> Result<SurfaceColors>;
+[[nodiscard]] auto ResolveSurfaceColors(const dgui::Context& context) -> Result<SurfaceColors>;
 
-} // namespace duct::editor
+} // namespace duct::editor::project_manager

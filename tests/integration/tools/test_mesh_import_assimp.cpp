@@ -400,8 +400,8 @@ void TestImportGlbTriangle() {
     // Full chain
     auto writeResult = duct::resource::WriteMeshToBytes(importData.mesh);
     ASSERT_TRUE(writeResult.IsOk());
-    auto loadResult = duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(
-        writeResult.Unwrap());
+    auto loadResult =
+        duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(writeResult.Unwrap());
     EXPECT_TRUE(loadResult.IsOk());
 
     RemoveTempDir(tempDir);
@@ -456,8 +456,8 @@ void TestImportMultipleSourceMeshes() {
     // Full chain verification
     auto writeResult = duct::resource::WriteMeshToBytes(importData.mesh);
     ASSERT_TRUE(writeResult.IsOk());
-    auto loadResult = duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(
-        writeResult.Unwrap());
+    auto loadResult =
+        duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(writeResult.Unwrap());
     EXPECT_TRUE(loadResult.IsOk());
 
     RemoveTempDir(tempDir);

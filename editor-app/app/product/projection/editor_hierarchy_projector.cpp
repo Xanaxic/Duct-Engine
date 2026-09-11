@@ -35,7 +35,7 @@ struct EntityRecord {
 } // namespace
 
 auto ValidateHierarchyUiState(const HierarchyUiState& state) -> Result<void> {
-    if (state.activeTab != SceneHierarchyTab::Scene || !std::isfinite(state.scrollOffset) ||
+    if (state.activeTab != hierarchy::Tab::Scene || !std::isfinite(state.scrollOffset) ||
         state.scrollOffset < 0.0F) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
@@ -101,7 +101,7 @@ auto HierarchyProjection::Project(const HierarchyProjectorInput& input)
         .key = UiKey{1},
         .address = {.kind = HierarchyAddressKind::SceneRoot},
         .label = std::string(input.frame.activeDocumentName),
-        .kind = SceneHierarchyRowKind::SceneRoot,
+        .kind = hierarchy::RowKind::SceneRoot,
         .expandable = !entities.empty(),
         .expanded = !entities.empty() && input.uiState->sceneRootExpanded,
         .selectable = false,
@@ -156,7 +156,7 @@ auto HierarchyProjection::Project(const HierarchyProjectorInput& input)
             .address = {.kind = HierarchyAddressKind::Entity, .entity = record.id},
             .label = std::move(label),
             .depth = depth,
-            .kind = SceneHierarchyRowKind::Object,
+            .kind = hierarchy::RowKind::Object,
             .expandable = !children.empty(),
             .expanded = !children.empty() && !input.uiState->collapsedEntities.contains(record.id),
             .selected =
@@ -183,7 +183,7 @@ auto HierarchyProjection::Project(const HierarchyProjectorInput& input)
     }
 
     projection.RebuildViews();
-    DUCT_TRY(ValidateSceneHierarchyModel(projection.model_));
+    DUCT_TRY(hierarchy::ValidateModel(projection.model_));
     return Result<HierarchyProjection>::Ok(std::move(projection));
 }
 
@@ -234,7 +234,7 @@ void HierarchyProjection::RebuildViews() {
               .scrollOffset = scrollOffset_};
 }
 
-auto HierarchyProjection::Model() const noexcept -> const SceneHierarchyModel& {
+auto HierarchyProjection::Model() const noexcept -> const hierarchy::Model& {
     return model_;
 }
 

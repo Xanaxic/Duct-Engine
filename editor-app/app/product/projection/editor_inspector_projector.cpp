@@ -149,7 +149,7 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
     if (!input.frame.primarySelection.has_value()) {
         projection.emptyMessage_ = "Select an object to inspect";
         projection.RebuildViews();
-        DUCT_TRY(ValidateInspectorModel(projection.model_));
+        DUCT_TRY(inspector::ValidateModel(projection.model_));
         return Result<InspectorProjection>::Ok(std::move(projection));
     }
 
@@ -221,8 +221,8 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                                 ReadProperty<bool>(property, instance.Unwrap().instance));
                 stored.kind = StoredRowKind::Bool;
                 stored.value = value;
-                stored.access = writable ? InspectorPropertyAccess::Editable
-                                         : InspectorPropertyAccess::ReadOnly;
+                stored.access = writable ? inspector::PropertyAccess::Editable
+                                         : inspector::PropertyAccess::ReadOnly;
                 break;
             }
             case core::PropertyType::Int32: {
@@ -230,8 +230,8 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                                 ReadProperty<std::int32_t>(property, instance.Unwrap().instance));
                 stored.kind = StoredRowKind::Integer;
                 stored.value = value;
-                stored.access = writable ? InspectorPropertyAccess::Editable
-                                         : InspectorPropertyAccess::ReadOnly;
+                stored.access = writable ? inspector::PropertyAccess::Editable
+                                         : inspector::PropertyAccess::ReadOnly;
                 break;
             }
             case core::PropertyType::Float32: {
@@ -239,8 +239,8 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                                 ReadProperty<float>(property, instance.Unwrap().instance));
                 stored.kind = StoredRowKind::Float;
                 stored.value = value;
-                stored.access = writable ? InspectorPropertyAccess::Editable
-                                         : InspectorPropertyAccess::ReadOnly;
+                stored.access = writable ? inspector::PropertyAccess::Editable
+                                         : inspector::PropertyAccess::ReadOnly;
                 break;
             }
             case core::PropertyType::Float3: {
@@ -248,8 +248,8 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                                 ReadProperty<math::float3>(property, instance.Unwrap().instance));
                 stored.kind = StoredRowKind::Float3;
                 stored.value = value;
-                stored.access = writable ? InspectorPropertyAccess::Editable
-                                         : InspectorPropertyAccess::ReadOnly;
+                stored.access = writable ? inspector::PropertyAccess::Editable
+                                         : inspector::PropertyAccess::ReadOnly;
                 break;
             }
             case core::PropertyType::Enum: {
@@ -261,8 +261,8 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 }
                 stored.kind = StoredRowKind::Enum;
                 stored.value = value;
-                stored.access = writable ? InspectorPropertyAccess::Editable
-                                         : InspectorPropertyAccess::ReadOnly;
+                stored.access = writable ? inspector::PropertyAccess::Editable
+                                         : inspector::PropertyAccess::ReadOnly;
                 for (const core::EnumValueInfo& option : enumType.Unwrap().get().values) {
                     stored.enumOptions.push_back(
                         {.label = HumanizeIdentifier(option.name), .rawValue = option.rawValue});
@@ -274,12 +274,12 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                                 ReadProperty<std::string>(property, instance.Unwrap().instance));
                 stored.kind = StoredRowKind::Text;
                 stored.textValue = value.empty() ? "—" : std::move(value);
-                stored.access = InspectorPropertyAccess::ReadOnly;
+                stored.access = inspector::PropertyAccess::ReadOnly;
                 break;
             }
             default:
                 stored.kind = StoredRowKind::Unsupported;
-                stored.access = InspectorPropertyAccess::ReadOnly;
+                stored.access = inspector::PropertyAccess::ReadOnly;
                 break;
             }
             section.properties.push_back(std::move(stored));
@@ -290,7 +290,7 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
     }
 
     projection.RebuildViews();
-    DUCT_TRY(ValidateInspectorModel(projection.model_));
+    DUCT_TRY(inspector::ValidateModel(projection.model_));
     return Result<InspectorProjection>::Ok(std::move(projection));
 }
 
@@ -332,7 +332,7 @@ void InspectorProjection::RebuildViews() {
             }
             switch (property.kind) {
             case StoredRowKind::Bool:
-                section.rowViews.emplace_back(InspectorBoolRowModel{
+                section.rowViews.emplace_back(inspector::BoolRowModel{
                     .key = property.key,
                     .label = property.label,
                     .checked = std::get<bool>(property.value),
@@ -340,7 +340,7 @@ void InspectorProjection::RebuildViews() {
                 });
                 break;
             case StoredRowKind::Integer:
-                section.rowViews.emplace_back(InspectorIntegerRowModel{
+                section.rowViews.emplace_back(inspector::IntegerRowModel{
                     .key = property.key,
                     .label = property.label,
                     .value = std::get<std::int32_t>(property.value),
@@ -349,7 +349,7 @@ void InspectorProjection::RebuildViews() {
                 });
                 break;
             case StoredRowKind::Float:
-                section.rowViews.emplace_back(InspectorFloatRowModel{
+                section.rowViews.emplace_back(inspector::FloatRowModel{
                     .key = property.key,
                     .label = property.label,
                     .value = std::get<float>(property.value),
@@ -358,7 +358,7 @@ void InspectorProjection::RebuildViews() {
                 });
                 break;
             case StoredRowKind::Float3:
-                section.rowViews.emplace_back(InspectorFloat3RowModel{
+                section.rowViews.emplace_back(inspector::Float3RowModel{
                     .key = property.key,
                     .label = property.label,
                     .value = std::get<math::float3>(property.value),
@@ -367,7 +367,7 @@ void InspectorProjection::RebuildViews() {
                 });
                 break;
             case StoredRowKind::Enum:
-                section.rowViews.emplace_back(InspectorEnumRowModel{
+                section.rowViews.emplace_back(inspector::EnumRowModel{
                     .key = property.key,
                     .label = property.label,
                     .options = property.enumOptionViews,
@@ -376,7 +376,7 @@ void InspectorProjection::RebuildViews() {
                 });
                 break;
             case StoredRowKind::Text:
-                section.rowViews.emplace_back(InspectorTextRowModel{
+                section.rowViews.emplace_back(inspector::TextRowModel{
                     .key = property.key,
                     .label = property.label,
                     .value = property.textValue,
@@ -384,7 +384,7 @@ void InspectorProjection::RebuildViews() {
                 });
                 break;
             case StoredRowKind::Unsupported:
-                section.rowViews.emplace_back(InspectorUnsupportedRowModel{
+                section.rowViews.emplace_back(inspector::UnsupportedRowModel{
                     .key = property.key,
                     .label = property.label,
                     .typeLabel = property.typeLabel,
@@ -415,7 +415,7 @@ void InspectorProjection::RebuildViews() {
     };
 }
 
-auto InspectorProjection::Model() const noexcept -> const InspectorModel& {
+auto InspectorProjection::Model() const noexcept -> const inspector::Model& {
     return model_;
 }
 

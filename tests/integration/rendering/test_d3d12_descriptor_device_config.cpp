@@ -22,7 +22,7 @@ using duct::ErrorCode;
 using duct::Result;
 using duct::rhi::Config;
 using duct::rhi::DescriptorHeapBudget;
-using duct::rhi::d3d12::D3D12Device;
+using duct::rhi::d3d12::Device;
 
 struct D3D12DeviceTestSetup {
     duct::platform::Platform platform;
@@ -43,7 +43,7 @@ struct D3D12DeviceTestSetup {
         return Result<D3D12DeviceTestSetup>::Err(std::move(adapterResult).TakeError());
     }
 
-    auto platformResult = duct::platform::Platform::Create(duct::platform::PlatformInitDesc{
+    auto platformResult = duct::platform::Platform::Create(duct::platform::InitDesc{
         .appName = "Duct Test - D3D12 Descriptor Config",
     });
     if (platformResult.IsErr()) {
@@ -86,7 +86,7 @@ TEST(D3D12DescriptorDeviceConfig, CustomDescriptorHeapBudgetIsReportedByRhiDiagn
     D3D12DeviceTestSetup setup = std::move(setupResult).Unwrap();
 
     duct::tests::rendering::RequiredValidationDiagnosticsGuard validationDiagnostics;
-    auto deviceResult = D3D12Device::Create(
+    auto deviceResult = Device::Create(
         MakeD3D12Config(DescriptorHeapBudget{.viewDescriptors = 3, .samplerDescriptors = 2}),
         setup.adapter, setup.window);
     if (deviceResult.IsErr()) {
@@ -114,7 +114,7 @@ TEST(D3D12DescriptorDeviceConfig, ZeroDescriptorHeapBudgetFailsDeviceCreation) {
     D3D12DeviceTestSetup setup = std::move(setupResult).Unwrap();
 
     duct::tests::rendering::RequiredValidationDiagnosticsGuard validationDiagnostics;
-    auto controlDevice = D3D12Device::Create(
+    auto controlDevice = Device::Create(
         MakeD3D12Config(DescriptorHeapBudget{.viewDescriptors = 1, .samplerDescriptors = 1}),
         setup.adapter, setup.window);
     if (controlDevice.IsErr()) {
@@ -124,7 +124,7 @@ TEST(D3D12DescriptorDeviceConfig, ZeroDescriptorHeapBudgetFailsDeviceCreation) {
     validationDiagnostics.Arm(*controlCreated.device, duct::rhi::Backend::D3D12);
     controlCreated.device.reset();
 
-    auto zeroView = D3D12Device::Create(
+    auto zeroView = Device::Create(
         MakeD3D12Config(DescriptorHeapBudget{.viewDescriptors = 0, .samplerDescriptors = 1}),
         setup.adapter, setup.window);
     ASSERT_TRUE(zeroView.IsErr());

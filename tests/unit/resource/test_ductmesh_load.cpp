@@ -98,7 +98,7 @@ TEST(DuctMeshLoad, LoadFromVfsThenValidateForUpload) {
     SetupVFS(vfs, tempDir);
 
     // 4. ResourceRegistry::Load<MeshResource>
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
     auto loadResult = registry.Load<duct::resource::MeshResource>("/test/mesh.ductmesh");
     ASSERT_TRUE(loadResult.IsOk());
     auto handle = std::move(loadResult).Unwrap();

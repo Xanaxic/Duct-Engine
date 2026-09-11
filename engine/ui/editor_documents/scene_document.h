@@ -16,7 +16,7 @@ class TypeRegistry;
 
 namespace duct::scene {
 class Serializer;
-class SceneWorld;
+class World;
 } // namespace duct::scene
 
 namespace duct::editor_documents {
@@ -51,30 +51,26 @@ public:
     ///     Pass the EditContext's command stack so Undo/Redo panels stay in sync.
     /// @param requiresInitialSave  True when the scene was created in-memory
     ///     and not yet written to disk.
-    [[nodiscard]] static auto Create(std::string projectRelativePath,
-                                     std::filesystem::path absoluteSavePath,
-                                     scene::SceneWorld& world,
-                                     const scene::Serializer& serializer,
-                                     editor_framework::CommandStack& commandStack,
-                                     bool requiresInitialSave = false)
-        -> Result<std::unique_ptr<SceneDocument>>;
+  [[nodiscard]] static auto
+  Create(std::string projectRelativePath, std::filesystem::path absoluteSavePath,
+         scene::World& world, const scene::Serializer& serializer,
+         editor_framework::CommandStack& commandStack, bool requiresInitialSave = false)
+      -> Result<std::unique_ptr<SceneDocument>>;
 
-    ~SceneDocument() override = default;
-    SceneDocument(const SceneDocument&) = delete;
-    auto operator=(const SceneDocument&) -> SceneDocument& = delete;
-    SceneDocument(SceneDocument&&) noexcept = default;
-    auto operator=(SceneDocument&&) noexcept -> SceneDocument& = default;
+  ~SceneDocument() override = default;
+  SceneDocument(const SceneDocument&) = delete;
+  auto operator=(const SceneDocument&) -> SceneDocument& = delete;
+  SceneDocument(SceneDocument&&) noexcept = default;
+  auto operator=(SceneDocument&&) noexcept -> SceneDocument& = default;
 
-    // -----------------------------------------------------------------------
-    // IDocument
-    // -----------------------------------------------------------------------
+  // -----------------------------------------------------------------------
+  // IDocument
+  // -----------------------------------------------------------------------
 
-    [[nodiscard]] auto Id() const noexcept -> editor_framework::DocumentId override {
-        return id_;
-    }
-    [[nodiscard]] auto Type() const noexcept -> editor_framework::DocumentType override {
-        return editor_framework::DocumentType::Scene;
-    }
+  [[nodiscard]] auto Id() const noexcept -> editor_framework::DocumentId override { return id_; }
+  [[nodiscard]] auto Type() const noexcept -> editor_framework::DocumentType override {
+      return editor_framework::DocumentType::Scene;
+  }
     [[nodiscard]] auto DisplayName() const noexcept -> std::string_view override {
         return displayName_;
     }
@@ -98,23 +94,23 @@ public:
     }
 
 private:
-    SceneDocument(editor_framework::DocumentId id, std::string displayName,
-                  std::filesystem::path absoluteSavePath, scene::SceneWorld& world,
-                  const scene::Serializer& serializer,
-                  editor_framework::CommandStack& commandStack, bool requiresInitialSave);
+  SceneDocument(editor_framework::DocumentId id, std::string displayName,
+                std::filesystem::path absoluteSavePath, scene::World& world,
+                const scene::Serializer& serializer, editor_framework::CommandStack& commandStack,
+                bool requiresInitialSave);
 
-    editor_framework::DocumentId id_;
-    std::string displayName_;
-    std::filesystem::path absoluteSavePath_;
+  editor_framework::DocumentId id_;
+  std::string displayName_;
+  std::filesystem::path absoluteSavePath_;
 
-    // Borrowed references — outlive the document.
-    scene::SceneWorld* world_ = nullptr;
-    const scene::Serializer* serializer_ = nullptr;
-    editor_framework::CommandStack* commandStack_ = nullptr;  // borrowed; owns NOT
+  // Borrowed references — outlive the document.
+  scene::World* world_ = nullptr;
+  const scene::Serializer* serializer_ = nullptr;
+  editor_framework::CommandStack* commandStack_ = nullptr; // borrowed; owns NOT
 
-    SceneCommandContext commandContext_;
+  SceneCommandContext commandContext_;
 
-    bool requiresInitialSave_ = false;
+  bool requiresInitialSave_ = false;
 };
 
 } // namespace duct::editor_documents

@@ -55,7 +55,7 @@ prepare/build/retire：
 - `PostChain` 接收显式 SceneColor（scene-linear HDR）与 display 输出（ViewportTexture ACES
   UNORM 或 swapchain sRGB），以及固定顺序；当前唯一成员是 Tonemap。资源访问仍通过
   FrameGraph。它不提供 Bloom API、后处理 registry 或任意 callback。
-- Forward `BuildGraph` 调用 `PostChain::Build`；`ForwardFrameTargets` 不再接收 Tonemap
+- Forward `BuildGraph` 调用 `PostChain::Build`；`render_pipeline_forward::FrameTargets` 不再接收 Tonemap
   bytecode，也不再拥有 Tonemap 状态。`duct_postprocess` 不 include Forward pipeline headers.
 
 - 输入 `Image` 必须包含有效 `rhi::TextureHandle`、非零尺寸、已定义 HDR format 和
@@ -63,7 +63,7 @@ prepare/build/retire：
   重置调用方拥有的资源状态。
 - 输出 `Image` 描述目标尺寸与格式；tonemap pass 通过 graphics pipeline
   采样 HDR SceneColor，并以 fullscreen triangle 写出 LDR 结果。
-- `CreateTonemapPassResources()` / `BindTonemapPassInput()` 接收 `GpuRuntime&`。tonemap 的
+- `CreateTonemapPassResources()` / `BindTonemapPassInput()` 接收 `gpu_runtime::Runtime&`。tonemap 的
   bind group、descriptor slot 和 sampler cache lifetime 全部由 GPU Runtime 管理；postprocess
   只保留 shader/pipeline handles 和 FrameGraph pass 描述。
 - tonemap pass 支持两种输出目标（`AddTonemapPass`）：

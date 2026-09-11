@@ -20,7 +20,7 @@ namespace {
            resources.pipeline.IsValid();
 }
 
-[[nodiscard]] auto IssueCompletedRetirementToken(gpu_runtime::GpuRuntime* gpuRuntime,
+[[nodiscard]] auto IssueCompletedRetirementToken(gpu_runtime::Runtime* gpuRuntime,
                                                  const char* debugName)
     -> Result<rhi::GpuRetirementToken> {
     if (gpuRuntime == nullptr) {
@@ -32,7 +32,7 @@ namespace {
         rhi::GpuQueueClass::Graphics, debugName);
 }
 
-[[nodiscard]] auto RetireTonemapResources(gpu_runtime::GpuRuntime* gpuRuntime,
+[[nodiscard]] auto RetireTonemapResources(gpu_runtime::Runtime* gpuRuntime,
                                           TonemapPassResources& resources, const char* debugName)
     -> Result<void> {
     if (!HasTonemapResources(resources)) {
@@ -170,10 +170,8 @@ auto PostChain::BindSceneColor(rhi::TextureHandle physicalizedSceneColor) -> Res
     return Result<void>::Ok();
 }
 
-auto PostChain::Build(frame_graph::FrameGraph& frameGraph,
-                      const render::ColorGraphBinding& sceneColor,
-                      const render::ColorGraphBinding& displayColor)
-    -> Result<Image> {
+auto PostChain::Build(frame_graph::Graph& frameGraph, const render::ColorGraphBinding& sceneColor,
+                      const render::ColorGraphBinding& displayColor) -> Result<Image> {
     auto scene = render::RequireColorBinding(sceneColor, sceneColor.texture.identity,
                                              render::ColorDomain::SceneLinearHdr,
                                              "PostChain SceneColor");

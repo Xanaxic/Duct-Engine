@@ -12,20 +12,19 @@
 #include <string>
 #include <utility>
 
-namespace duct::editor {
+namespace duct::editor::project_manager {
 
 using namespace detail::controls;
 
-auto DrawProjectManagerNavigation(const ProjectManagerCanvasContext& context,
-                                  const ProjectManagerNavigationDesc& desc)
-    -> Result<ProjectManagerNavigationResult> {
+auto DrawNavigation(const CanvasContext& context, const NavigationDesc& desc)
+    -> Result<NavigationResult> {
     if (desc.tabs.empty()) {
-        return Result<ProjectManagerNavigationResult>::Err(
-            ErrorCode::InvalidData, "ProjectManager surface navigation requires tabs",
-            duct::ErrorSubsystem::Editor);
+        return Result<NavigationResult>::Err(ErrorCode::InvalidData,
+                                             "ProjectManager surface navigation requires tabs",
+                                             duct::ErrorSubsystem::Editor);
     }
 
-    ProjectManagerNavigationResult result{.activeTab = desc.activeTab};
+    NavigationResult result{.activeTab = desc.activeTab};
     context.canvas.AddRectFilled(desc.min, desc.max, context.colors.navigation).Unwrap();
     context.canvas
         .AddLine(dgui::Vec2{desc.min.x, desc.max.y - Scaled(context, 1.0F)}, desc.max,
@@ -33,9 +32,9 @@ auto DrawProjectManagerNavigation(const ProjectManagerCanvasContext& context,
         .Unwrap();
 
     float x = desc.min.x;
-    for (const ProjectManagerNavigationTabDesc& tab : desc.tabs) {
+    for (const NavigationTabDesc& tab : desc.tabs) {
         if (tab.width <= 0.0F) {
-            return Result<ProjectManagerNavigationResult>::Err(
+            return Result<NavigationResult>::Err(
                 ErrorCode::InvalidData, "ProjectManager surface navigation tab width is invalid",
                 duct::ErrorSubsystem::Editor);
         }
@@ -46,7 +45,7 @@ auto DrawProjectManagerNavigation(const ProjectManagerCanvasContext& context,
             .rect = dgui::Rect{.min = tabMin, .max = tabMax},
         });
         if (hit.IsErr()) {
-            return Result<ProjectManagerNavigationResult>::Err(std::move(hit).TakeError());
+            return Result<NavigationResult>::Err(std::move(hit).TakeError());
         }
         if (hit.Unwrap().pressed) {
             result.activeTab = tab.index;
@@ -82,7 +81,7 @@ auto DrawProjectManagerNavigation(const ProjectManagerCanvasContext& context,
         .rect = dgui::Rect{.min = settingsMin, .max = settingsMax},
     });
     if (settings.IsErr()) {
-        return Result<ProjectManagerNavigationResult>::Err(std::move(settings).TakeError());
+        return Result<NavigationResult>::Err(std::move(settings).TakeError());
     }
     result.settingsClicked = settings.Unwrap().pressed;
     const bool settingsHovered = settings.Unwrap().hovered;
@@ -95,12 +94,12 @@ auto DrawProjectManagerNavigation(const ProjectManagerCanvasContext& context,
     const float settingsIconTextGap = Scaled(context, 10.0F);
     constexpr std::string_view kSettingsLabel = "Settings";
     const dgui::Vec2 settingsLabelSize = TextSize(context.fonts.ui, kSettingsLabel);
-    auto horizontal = ResolveProjectManagerCenteredContentLayout(
-        settingsWidth, settingsIconSize, settingsIconTextGap, settingsLabelSize.x);
-    auto vertical = ResolveProjectManagerButtonVerticalLayout(
-        settingsMax.y - settingsMin.y, settingsIconSize, settingsLabelSize.y);
+    auto horizontal = ResolveCenteredContentLayout(settingsWidth, settingsIconSize,
+                                                   settingsIconTextGap, settingsLabelSize.x);
+    auto vertical = ResolveButtonVerticalLayout(settingsMax.y - settingsMin.y, settingsIconSize,
+                                                settingsLabelSize.y);
     if (horizontal.IsErr() || vertical.IsErr()) {
-        return Result<ProjectManagerNavigationResult>::Err(
+        return Result<NavigationResult>::Err(
             ErrorCode::InvalidData, "ProjectManager surface navigation settings content is invalid",
             duct::ErrorSubsystem::Editor);
     }
@@ -110,19 +109,18 @@ auto DrawProjectManagerNavigation(const ProjectManagerCanvasContext& context,
                          dgui::Vec2{iconMin.x + settingsIconSize, iconMin.y + settingsIconSize},
                          settingsHovered ? context.colors.text : context.colors.secondary);
     if (icon.IsErr()) {
-        return Result<ProjectManagerNavigationResult>::Err(std::move(icon).TakeError());
+        return Result<NavigationResult>::Err(std::move(icon).TakeError());
     }
     DrawText(context.canvas, context.fonts.ui,
              dgui::Vec2{settingsMin.x + horizontal.Unwrap().textX,
                             settingsMin.y + vertical.Unwrap().textY},
              settingsHovered ? context.colors.text : context.colors.secondary, kSettingsLabel);
-    return Result<ProjectManagerNavigationResult>::Ok(result);
+    return Result<NavigationResult>::Ok(result);
 }
 
-auto DrawProjectManagerStatusBar(const ProjectManagerCanvasContext& context,
-                                 const ProjectManagerStatusBarDesc& desc)
-    -> Result<ProjectManagerStatusBarResult> {
-    ProjectManagerStatusBarResult result{};
+auto DrawStatusBar(const CanvasContext& context, const StatusBarDesc& desc)
+    -> Result<StatusBarResult> {
+    StatusBarResult result{};
     context.canvas.AddRectFilled(desc.min, desc.max, context.colors.statusBar).Unwrap();
     context.canvas.AddLine(desc.min, dgui::Vec2{desc.max.x, desc.min.y}, context.colors.border)
         .Unwrap();
@@ -139,7 +137,7 @@ auto DrawProjectManagerStatusBar(const ProjectManagerCanvasContext& context,
                                 desc.min.y + (desc.max.y - desc.min.y - countSize.y) * 0.5F -
                                     Scaled(context, 1.0F)},
                  context.colors.secondary, desc.templateCountText);
-        return Result<ProjectManagerStatusBarResult>::Ok(result);
+        return Result<StatusBarResult>::Ok(result);
     }
 
     const std::array<std::string_view, 3> statuses{
@@ -149,9 +147,9 @@ auto DrawProjectManagerStatusBar(const ProjectManagerCanvasContext& context,
     };
     float x = desc.min.x + Scaled(context, 24.0F);
     const std::size_t statusCount =
-        desc.responsiveClass == ui::ProjectManagerResponsiveClass::Wide
+        desc.responsiveClass == ResponsiveClass::Wide
             ? statuses.size()
-            : (desc.responsiveClass == ui::ProjectManagerResponsiveClass::Compact ? 2U : 1U);
+            : (desc.responsiveClass == ResponsiveClass::Compact ? 2U : 1U);
     for (std::size_t index = 0; index < statusCount; ++index) {
         const dgui::Vec2 size = TextSize(context.fonts.small, statuses[index]);
         DrawText(context.canvas, context.fonts.small,
@@ -183,7 +181,7 @@ auto DrawProjectManagerStatusBar(const ProjectManagerCanvasContext& context,
         .disabled = !desc.updateActionEnabled,
     });
     if (updateHit.IsErr()) {
-        return Result<ProjectManagerStatusBarResult>::Err(std::move(updateHit).TakeError());
+        return Result<StatusBarResult>::Err(std::move(updateHit).TakeError());
     }
     result.updateClicked = updateHit.Unwrap().pressed;
     const bool hovered = updateHit.Unwrap().hovered;
@@ -195,14 +193,14 @@ auto DrawProjectManagerStatusBar(const ProjectManagerCanvasContext& context,
     auto icon = DrawIcon(context, ui_theme::EditorIconRole::ProjectManagerUpdate, iconMin,
                          dgui::Vec2{iconMin.x + iconSize, iconMin.y + iconSize}, foreground);
     if (icon.IsErr()) {
-        return Result<ProjectManagerStatusBarResult>::Err(std::move(icon).TakeError());
+        return Result<StatusBarResult>::Err(std::move(icon).TakeError());
     }
     DrawText(context.canvas, context.fonts.ui,
              dgui::Vec2{iconMin.x + iconSize + Scaled(context, 10.0F),
                             desc.min.y + (desc.max.y - desc.min.y - updateSize.y) * 0.5F -
                                 Scaled(context, 1.0F)},
              foreground, desc.updateActionLabel);
-    return Result<ProjectManagerStatusBarResult>::Ok(result);
+    return Result<StatusBarResult>::Ok(result);
 }
 
-} // namespace duct::editor
+} // namespace duct::editor::project_manager

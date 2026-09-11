@@ -14,41 +14,41 @@
 
 namespace duct::rhi::vulkan {
 
-class VulkanBuffer;
-class VulkanTexture;
+class Buffer;
+class Texture;
 
-struct VulkanCopyServiceCallbacks {
+struct CopyServiceCallbacks {
     std::function<bool()> isDeviceLost;
     std::function<std::string(const char*)> deviceLostMessage;
     std::function<void(const char*, VkResult)> recordVkFailure;
     std::function<bool()> isFrameInProgress;
     std::function<void()> markDeviceIdleAfterExternalWait;
-    std::function<Result<std::reference_wrapper<VulkanBuffer>>(BufferHandle)> getBuffer;
+    std::function<Result<std::reference_wrapper<Buffer>>(BufferHandle)> getBuffer;
     std::function<Result<BufferInfo>(BufferHandle)> getBufferInfo;
-    std::function<Result<std::reference_wrapper<VulkanTexture>>(TextureHandle)> getTexture;
+    std::function<Result<std::reference_wrapper<Texture>>(TextureHandle)> getTexture;
     std::function<Result<TextureInfo>(TextureHandle)> getTextureInfo;
     std::function<Result<VkImageLayout>(TextureHandle)> getTextureLayout;
     std::function<void(TextureHandle, VkImageLayout)> setTextureLayout;
 };
 
-struct VulkanCopyServiceInitInfo {
+struct CopyServiceInitInfo {
     VkDevice device = VK_NULL_HANDLE;
     VkQueue graphicsQueue = VK_NULL_HANDLE;
     std::uint32_t graphicsQueueFamily = 0;
-    VulkanCopyServiceCallbacks callbacks;
+    CopyServiceCallbacks callbacks;
 };
 
-class VulkanCopyService {
+class CopyService {
   public:
-    VulkanCopyService() noexcept = default;
-    ~VulkanCopyService();
+    CopyService() noexcept = default;
+    ~CopyService();
 
-    VulkanCopyService(const VulkanCopyService&) = delete;
-    auto operator=(const VulkanCopyService&) -> VulkanCopyService& = delete;
-    VulkanCopyService(VulkanCopyService&& other) noexcept = delete;
-    auto operator=(VulkanCopyService&& other) noexcept -> VulkanCopyService& = delete;
+    CopyService(const CopyService&) = delete;
+    auto operator=(const CopyService&) -> CopyService& = delete;
+    CopyService(CopyService&& other) noexcept = delete;
+    auto operator=(CopyService&& other) noexcept -> CopyService& = delete;
 
-    [[nodiscard]] auto Init(VulkanCopyServiceInitInfo info) -> Result<void>;
+    [[nodiscard]] auto Init(CopyServiceInitInfo info) -> Result<void>;
     void Shutdown() noexcept;
 
     [[nodiscard]] auto CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t srcOffset,
@@ -82,7 +82,7 @@ class VulkanCopyService {
     std::uint32_t graphicsQueueFamily_ = 0;
     VkCommandPool transientCommandPool_ = VK_NULL_HANDLE;
     VkFence transientFence_ = VK_NULL_HANDLE;
-    VulkanCopyServiceCallbacks callbacks_{};
+    CopyServiceCallbacks callbacks_{};
 };
 
 } // namespace duct::rhi::vulkan

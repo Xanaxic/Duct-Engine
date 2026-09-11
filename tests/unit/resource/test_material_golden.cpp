@@ -26,7 +26,7 @@ TEST(MaterialGolden, CurrentSchemaRoundTripsDefaultPolicy) {
     auto bytes = std::move(bytesResult).Unwrap();
 
     auto loadResult =
-        duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(bytes);
+        duct::resource::Traits<duct::resource::MaterialResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(loadResult.IsOk()) << loadResult.GetError().Message();
     const auto& material = loadResult.Unwrap();
     EXPECT_TRUE(material.GetSchemaVersion() == duct::resource::MaterialSchemaVersion::Current);

@@ -20,7 +20,7 @@ auto CreateD3D12Device(const Config& config, const AdapterInfo& adapter,
         return Result<DeviceCreateResult>::Err(std::move(hwndResult).TakeError());
     }
 
-    auto deviceResult = d3d12::D3D12Device::Create(config, adapter, window);
+    auto deviceResult = d3d12::Device::Create(config, adapter, window);
     if (deviceResult.IsErr()) {
         return Result<DeviceCreateResult>::Err(std::move(deviceResult).TakeError());
     }

@@ -20,9 +20,9 @@
 
 namespace duct::render_pipeline_forward {
 
-auto MakeForwardDrawQueuePipelineState(scene_renderer::RenderQueue queue, rhi::Format depthFormat)
-    -> Result<ForwardDrawQueuePipelineState> {
-    ForwardDrawQueuePipelineState state;
+auto MakeDrawQueuePipelineState(scene_renderer::RenderQueue queue, rhi::Format depthFormat)
+    -> Result<DrawQueuePipelineState> {
+    DrawQueuePipelineState state;
     state.depthStencil.depthTestEnable = true;
     state.depthStencil.depthCompareOp = rhi::CompareOp::Less;
     state.depthStencil.depthAttachmentFormat = depthFormat;
@@ -31,16 +31,16 @@ auto MakeForwardDrawQueuePipelineState(scene_renderer::RenderQueue queue, rhi::F
     case scene_renderer::RenderQueue::Opaque:
     case scene_renderer::RenderQueue::AlphaTest:
         state.depthStencil.depthWriteEnable = true;
-        return Result<ForwardDrawQueuePipelineState>::Ok(state);
+        return Result<DrawQueuePipelineState>::Ok(state);
     case scene_renderer::RenderQueue::Transparent:
         state.depthStencil.depthWriteEnable = false;
         state.colorBlend = rhi::ColorBlendState::AlphaBlend();
-        return Result<ForwardDrawQueuePipelineState>::Ok(state);
+        return Result<DrawQueuePipelineState>::Ok(state);
     case scene_renderer::RenderQueue::ShadowCaster:
         break;
     }
 
-    return Result<ForwardDrawQueuePipelineState>::Err(
+    return Result<DrawQueuePipelineState>::Err(
         ErrorCode::InvalidData, "Forward geometry pass unsupported render queue for scene color",
         duct::ErrorSubsystem::Rendering);
 }
@@ -117,9 +117,8 @@ namespace {
 
 } // namespace
 
-auto ForwardGeometryPass::DrawCommands(rhi::CommandList& commandList,
-                                       rhi::PipelineHandle pipelineLayout,
-                                       std::span<const DrawCommand> draws) -> Result<void> {
+auto GeometryPass::DrawCommands(rhi::CommandList& commandList, rhi::PipelineHandle pipelineLayout,
+                                std::span<const DrawCommand> draws) -> Result<void> {
     for (const auto& draw : draws) {
         auto vbSet = commandList.SetVertexBuffer(draw.vertexBuffer);
         if (vbSet.IsErr()) {
@@ -148,8 +147,8 @@ auto ForwardGeometryPass::DrawCommands(rhi::CommandList& commandList,
     return Result<void>::Ok();
 }
 
-auto SortForwardTransparentRenderItems(std::span<const scene_renderer::RenderItem> items,
-                                       const math::float4x4& viewMatrix)
+auto SortTransparentRenderItems(std::span<const scene_renderer::RenderItem> items,
+                                const math::float4x4& viewMatrix)
     -> Result<std::vector<std::size_t>> {
     std::vector<float> depths;
     depths.reserve(items.size());
@@ -181,21 +180,21 @@ auto SortForwardTransparentRenderItems(std::span<const scene_renderer::RenderIte
     return Result<std::vector<std::size_t>>::Ok(std::move(order));
 }
 
-auto ForwardGeometryPass::Create(rhi::Device& device, const shader::ShaderPackage& vertexPackage,
-                                 const shader::ShaderPackage& fragmentPackage,
-                                 rhi::BindGroupLayoutHandle frameLayout,
-                                 rhi::BindGroupLayoutHandle materialLayout,
-                                 rhi::BindGroupLayoutHandle environmentLayout,
-                                 rhi::Format colorFormat, rhi::Format depthFormat,
-                                 std::span<const shader::ShaderPushConstantRange> pushConstants)
-    -> Result<std::unique_ptr<ForwardGeometryPass>> {
-    auto pass = std::unique_ptr<ForwardGeometryPass>(new ForwardGeometryPass());
+auto GeometryPass::Create(rhi::Device& device, const shader::Package& vertexPackage,
+                          const shader::Package& fragmentPackage,
+                          rhi::BindGroupLayoutHandle frameLayout,
+                          rhi::BindGroupLayoutHandle materialLayout,
+                          rhi::BindGroupLayoutHandle environmentLayout, rhi::Format colorFormat,
+                          rhi::Format depthFormat,
+                          std::span<const shader::PushConstantRange> pushConstants)
+    -> Result<std::unique_ptr<GeometryPass>> {
+    auto pass = std::unique_ptr<GeometryPass>(new GeometryPass());
     pass->device_ = &device;
 
-    auto failError = [&device, &pass](Error error) -> Result<std::unique_ptr<ForwardGeometryPass>> {
+    auto failError = [&device, &pass](Error error) -> Result<std::unique_ptr<GeometryPass>> {
         device.WaitIdle();
         pass.reset();
-        return Result<std::unique_ptr<ForwardGeometryPass>>::Err(std::move(error));
+        return Result<std::unique_ptr<GeometryPass>>::Err(std::move(error));
     };
 
     auto vertexResult = LoadShaderModule(device, vertexPackage, "scene_vert");
@@ -213,7 +212,7 @@ auto ForwardGeometryPass::Create(rhi::Device& device, const shader::ShaderPackag
                                                                environmentLayout};
     std::vector<rhi::PushConstantRange> pushConstantRanges;
     pushConstantRanges.reserve(pushConstants.size());
-    for (const shader::ShaderPushConstantRange& range : pushConstants) {
+    for (const shader::PushConstantRange& range : pushConstants) {
         pushConstantRanges.push_back(rhi::PushConstantRange{
             .stages = range.stages,
             .offset = range.offset,
@@ -250,7 +249,7 @@ auto ForwardGeometryPass::Create(rhi::Device& device, const shader::ShaderPackag
     pipelineDesc.topology = rhi::PrimitiveTopology::TriangleList;
     pipelineDesc.vertexBuffers = std::span<const rhi::VertexBufferLayoutDesc>(&vbLayout, 1);
     auto opaquePipelineState =
-        MakeForwardDrawQueuePipelineState(scene_renderer::RenderQueue::Opaque, depthFormat);
+        MakeDrawQueuePipelineState(scene_renderer::RenderQueue::Opaque, depthFormat);
     if (opaquePipelineState.IsErr()) {
         return failError(std::move(opaquePipelineState).TakeError());
     }
@@ -266,7 +265,7 @@ auto ForwardGeometryPass::Create(rhi::Device& device, const shader::ShaderPackag
 
     rhi::GraphicsPipelineDesc transparentPipelineDesc = pipelineDesc;
     auto transparentPipelineState =
-        MakeForwardDrawQueuePipelineState(scene_renderer::RenderQueue::Transparent, depthFormat);
+        MakeDrawQueuePipelineState(scene_renderer::RenderQueue::Transparent, depthFormat);
     if (transparentPipelineState.IsErr()) {
         return failError(std::move(transparentPipelineState).TakeError());
     }
@@ -279,14 +278,14 @@ auto ForwardGeometryPass::Create(rhi::Device& device, const shader::ShaderPackag
         return failError(std::move(transparentPipelineResult).TakeError());
     }
     pass->transparentPipeline_ = transparentPipelineResult.Unwrap();
-    return Result<std::unique_ptr<ForwardGeometryPass>>::Ok(std::move(pass));
+    return Result<std::unique_ptr<GeometryPass>>::Ok(std::move(pass));
 }
 
-ForwardGeometryPass::~ForwardGeometryPass() {
+GeometryPass::~GeometryPass() {
     Destroy();
 }
 
-void ForwardGeometryPass::Destroy() noexcept {
+void GeometryPass::Destroy() noexcept {
     if (device_ == nullptr) {
         return;
     }
@@ -303,20 +302,18 @@ void ForwardGeometryPass::Destroy() noexcept {
     device_ = nullptr;
 }
 
-void ForwardGeometryPass::InvalidatePreparedDraws() noexcept {
+void GeometryPass::InvalidatePreparedDraws() noexcept {
     opaqueDrawCommands_.clear();
     alphaTestDrawCommands_.clear();
     transparentDrawCommands_.clear();
     preparedGeometry_.clear();
 }
 
-auto ForwardGeometryPass::Prepare(std::span<const scene_renderer::RenderItem> items,
-                                  const math::float4x4& viewMatrix, resource::AssetRegistry& assets,
-                                  resource::ResourceRegistry& resources,
-                                  render_residency::RenderResidencyManager& residency,
-                                  ForwardPipelineFrameDiagnostics& diagnostics,
-                                  render_residency::UploadTransaction* upload)
-    -> Result<void> {
+auto GeometryPass::Prepare(std::span<const scene_renderer::RenderItem> items,
+                           const math::float4x4& viewMatrix, resource::AssetRegistry& assets,
+                           resource::Registry& resources, render_residency::Manager& residency,
+                           PipelineFrameDiagnostics& diagnostics,
+                           render_residency::UploadTransaction* upload) -> Result<void> {
     InvalidatePreparedDraws();
     if (items.empty()) {
         return Result<void>::Ok();
@@ -433,7 +430,7 @@ auto ForwardGeometryPass::Prepare(std::span<const scene_renderer::RenderItem> it
     }
 
     if (!transparentItems.empty()) {
-        auto sortOrder = SortForwardTransparentRenderItems(transparentItems, viewMatrix);
+        auto sortOrder = SortTransparentRenderItems(transparentItems, viewMatrix);
         if (sortOrder.IsErr()) {
             return Result<void>::Err(std::move(sortOrder).TakeError());
         }
@@ -448,9 +445,9 @@ auto ForwardGeometryPass::Prepare(std::span<const scene_renderer::RenderItem> it
     return Result<void>::Ok();
 }
 
-auto ForwardGeometryPass::RecordOpaqueAndAlphaTest(rhi::CommandList& commandList,
-                                                   rhi::BindGroupHandle frameBindGroup,
-                                                   rhi::BindGroupHandle environmentBindGroup)
+auto GeometryPass::RecordOpaqueAndAlphaTest(rhi::CommandList& commandList,
+                                            rhi::BindGroupHandle frameBindGroup,
+                                            rhi::BindGroupHandle environmentBindGroup)
     -> Result<void> {
     auto frameBind = commandList.SetBindGroup(0, pipelineLayout_, frameBindGroup);
     if (frameBind.IsErr()) {
@@ -471,10 +468,9 @@ auto ForwardGeometryPass::RecordOpaqueAndAlphaTest(rhi::CommandList& commandList
     return DrawCommands(commandList, pipelineLayout_, alphaTestDrawCommands_);
 }
 
-auto ForwardGeometryPass::RecordTransparent(rhi::CommandList& commandList,
-                                            rhi::BindGroupHandle frameBindGroup,
-                                            rhi::BindGroupHandle environmentBindGroup)
-    -> Result<void> {
+auto GeometryPass::RecordTransparent(rhi::CommandList& commandList,
+                                     rhi::BindGroupHandle frameBindGroup,
+                                     rhi::BindGroupHandle environmentBindGroup) -> Result<void> {
     auto frameBind = commandList.SetBindGroup(0, pipelineLayout_, frameBindGroup);
     if (frameBind.IsErr()) {
         return frameBind;

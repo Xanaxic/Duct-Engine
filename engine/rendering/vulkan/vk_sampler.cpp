@@ -51,20 +51,18 @@ namespace duct::rhi::vulkan {
 
 // ── VulkanSampler ─────────────────────────────────────────────────
 
-VulkanSampler::VulkanSampler(VkDevice device, VkSampler sampler)
-    : device_(device), sampler_(sampler) {}
+Sampler::Sampler(VkDevice device, VkSampler sampler) : device_(device), sampler_(sampler) {}
 
-VulkanSampler::~VulkanSampler() {
+Sampler::~Sampler() {
     Destroy();
 }
 
-VulkanSampler::VulkanSampler(VulkanSampler&& other) noexcept
-    : device_(other.device_), sampler_(other.sampler_) {
+Sampler::Sampler(Sampler&& other) noexcept : device_(other.device_), sampler_(other.sampler_) {
     other.device_ = VK_NULL_HANDLE;
     other.sampler_ = VK_NULL_HANDLE;
 }
 
-auto VulkanSampler::operator=(VulkanSampler&& other) noexcept -> VulkanSampler& {
+auto Sampler::operator=(Sampler&& other) noexcept -> Sampler& {
     if (this != &other) {
         Destroy();
         device_ = other.device_;
@@ -77,12 +75,12 @@ auto VulkanSampler::operator=(VulkanSampler&& other) noexcept -> VulkanSampler& 
 
 // ── Create ───────────────────────────────────────────────────────
 
-auto VulkanSampler::Create(VkPhysicalDevice physicalDevice, VkDevice device,
-                           const SamplerDesc& desc) -> Result<VulkanSampler> {
+auto Sampler::Create(VkPhysicalDevice physicalDevice, VkDevice device, const SamplerDesc& desc)
+    -> Result<Sampler> {
     // 1. Validate descriptor
     auto validateResult = rhi::Validate(desc);
     if (validateResult.IsErr()) {
-        return Result<VulkanSampler>::Err(std::move(validateResult).TakeError());
+        return Result<Sampler>::Err(std::move(validateResult).TakeError());
     }
 
     // 2. Check anisotropy support if requested
@@ -91,9 +89,9 @@ auto VulkanSampler::Create(VkPhysicalDevice physicalDevice, VkDevice device,
         VkPhysicalDeviceFeatures features{};
         vkGetPhysicalDeviceFeatures(physicalDevice, &features);
         if (!features.samplerAnisotropy) {
-            return Result<VulkanSampler>::Err(ErrorCode::InvalidData,
-                                              "VulkanSampler: samplerAnisotropy not supported",
-                                              duct::ErrorSubsystem::Rendering);
+            return Result<Sampler>::Err(ErrorCode::InvalidData,
+                                        "VulkanSampler: samplerAnisotropy not supported",
+                                        duct::ErrorSubsystem::Rendering);
         }
     }
 
@@ -118,7 +116,7 @@ auto VulkanSampler::Create(VkPhysicalDevice physicalDevice, VkDevice device,
     samplerInfo.unnormalizedCoordinates = VK_FALSE;
 
     VkSampler sampler = VK_NULL_HANDLE;
-    DUCT_VK_CHECK_RET(vkCreateSampler(device, &samplerInfo, nullptr, &sampler), VulkanSampler);
+    DUCT_VK_CHECK_RET(vkCreateSampler(device, &samplerInfo, nullptr, &sampler), Sampler);
 
     // 4. Debug naming (best-effort)
     if (desc.debugName) {
@@ -130,12 +128,12 @@ auto VulkanSampler::Create(VkPhysicalDevice physicalDevice, VkDevice device,
                    anisotropyEnable ? 1 : 0, desc.enableCompare ? 1 : 0,
                    desc.debugName ? desc.debugName : "(unnamed)");
 
-    return Result<VulkanSampler>::Ok(VulkanSampler(device, sampler));
+    return Result<Sampler>::Ok(Sampler(device, sampler));
 }
 
 // ── Destroy ──────────────────────────────────────────────────────
 
-void VulkanSampler::Destroy() noexcept {
+void Sampler::Destroy() noexcept {
     if (sampler_ != VK_NULL_HANDLE && device_ != VK_NULL_HANDLE) {
         vkDestroySampler(device_, sampler_, nullptr);
     }

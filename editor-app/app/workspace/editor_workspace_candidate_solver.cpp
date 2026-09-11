@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace duct::editor {
+namespace duct::editor::workspace {
 
 namespace {
 
@@ -20,16 +20,14 @@ template <typename Value> [[nodiscard]] auto CandidateError(std::string message)
     return Result<Value>::Err(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto FindNode(const WorkspaceLayout& layout, WorkspaceNodeId nodeId)
-    -> const WorkspaceNode* {
-    const auto found = std::ranges::find(layout.nodes.Nodes(), nodeId, &WorkspaceNode::id);
+[[nodiscard]] auto FindNode(const Layout& layout, NodeId nodeId) -> const Node* {
+    const auto found = std::ranges::find(layout.nodes.Nodes(), nodeId, &Node::id);
     return found == layout.nodes.Nodes().end() ? nullptr : &*found;
 }
 
-[[nodiscard]] auto FindParentSplit(const WorkspaceLayout& layout, WorkspaceNodeId child)
-    -> std::optional<WorkspaceNodeId> {
+[[nodiscard]] auto FindParentSplit(const Layout& layout, NodeId child) -> std::optional<NodeId> {
     for (const auto& node : layout.nodes.Nodes()) {
-        const auto* split = std::get_if<WorkspaceBinarySplit>(&node.content);
+        const auto* split = std::get_if<BinarySplit>(&node.content);
         if (split != nullptr && (split->first == child || split->second == child)) {
             return node.id;
         }
@@ -37,63 +35,55 @@ template <typename Value> [[nodiscard]] auto CandidateError(std::string message)
     return std::nullopt;
 }
 
-[[nodiscard]] auto FindNodeRect(const WorkspaceGeometry& geometry,
-                                WorkspaceNodeId nodeId)
-    -> Result<WorkspaceLogicalRect> {
-    const auto found =
-        std::ranges::find(geometry.tree.nodes, nodeId, &WorkspaceNodeGeometry::nodeId);
+[[nodiscard]] auto FindNodeRect(const Geometry& geometry, NodeId nodeId) -> Result<LogicalRect> {
+    const auto found = std::ranges::find(geometry.tree.nodes, nodeId, &NodeGeometry::nodeId);
     if (found == geometry.tree.nodes.end()) {
-        return CandidateError<WorkspaceLogicalRect>(
+        return CandidateError<LogicalRect>(
             "Dock candidate geometry is missing a required node rectangle");
     }
-    return Result<WorkspaceLogicalRect>::Ok(found->rect);
+    return Result<LogicalRect>::Ok(found->rect);
 }
 
-[[nodiscard]] auto FindNodeContract(const WorkspaceGeometry& geometry,
-                                    WorkspaceNodeId nodeId)
-    -> Result<WorkspaceSizeContract> {
-    const auto found = std::ranges::find(geometry.nodeSizeContracts, nodeId,
-                                         &WorkspaceNodeSizeContract::nodeId);
+[[nodiscard]] auto FindNodeContract(const Geometry& geometry, NodeId nodeId)
+    -> Result<SizeContract> {
+    const auto found =
+        std::ranges::find(geometry.nodeSizeContracts, nodeId, &NodeSizeContract::nodeId);
     if (found == geometry.nodeSizeContracts.end()) {
-        return CandidateError<WorkspaceSizeContract>(
+        return CandidateError<SizeContract>(
             "Dock candidate geometry is missing a required size contract");
     }
-    return Result<WorkspaceSizeContract>::Ok(found->contract);
+    return Result<SizeContract>::Ok(found->contract);
 }
 
-[[nodiscard]] auto FindPaneGroup(const WorkspaceLayout& layout,
-                                 const PaneStableKey& pane) -> Result<WorkspaceNodeId> {
+[[nodiscard]] auto FindPaneGroup(const Layout& layout, const PaneStableKey& pane)
+    -> Result<NodeId> {
     for (const auto& node : layout.nodes.Nodes()) {
-        const auto* group = std::get_if<WorkspacePaneGroup>(&node.content);
+        const auto* group = std::get_if<PaneGroup>(&node.content);
         if (group != nullptr && std::ranges::find(group->tabs, pane) != group->tabs.end()) {
-            return Result<WorkspaceNodeId>::Ok(node.id);
+            return Result<NodeId>::Ok(node.id);
         }
     }
-    return CandidateError<WorkspaceNodeId>(
-        "Dock candidate lost the moving Pane after normalization");
+    return CandidateError<NodeId>("Dock candidate lost the moving Pane after normalization");
 }
 
-[[nodiscard]] auto AxisLength(const WorkspaceLogicalRect& rect,
-                              WorkspaceSplitAxis axis) noexcept -> float {
-    return axis == WorkspaceSplitAxis::LeftRight ? rect.width : rect.height;
+[[nodiscard]] auto AxisLength(const LogicalRect& rect, SplitAxis axis) noexcept -> float {
+    return axis == SplitAxis::LeftRight ? rect.width : rect.height;
 }
 
-[[nodiscard]] auto AxisMinimum(const WorkspaceSizeContract& contract,
-                               WorkspaceSplitAxis axis,
-                               WorkspaceSizeTier sizeTier) noexcept -> float {
-    const auto& minimum = sizeTier == WorkspaceSizeTier::UsableMinimum
-                              ? contract.usableMinimum
-                              : contract.emergencyMinimum;
-    return axis == WorkspaceSplitAxis::LeftRight ? minimum.width : minimum.height;
+[[nodiscard]] auto AxisMinimum(const SizeContract& contract, SplitAxis axis,
+                               SizeTier sizeTier) noexcept -> float {
+    const auto& minimum =
+        sizeTier == SizeTier::UsableMinimum ? contract.usableMinimum : contract.emergencyMinimum;
+    return axis == SplitAxis::LeftRight ? minimum.width : minimum.height;
 }
 
 struct SideColumn {
     SceneDockEdge edge = SceneDockEdge::Left;
-    WorkspaceNodeId root{};
-    std::optional<WorkspaceNodeId> localSplit{};
+    NodeId root{};
+    std::optional<NodeId> localSplit{};
 };
 
-[[nodiscard]] auto CollectLocalSideColumns(const WorkspaceAcceptedState& state)
+[[nodiscard]] auto CollectLocalSideColumns(const AcceptedState& state)
     -> Result<std::vector<SideColumn>> {
     std::vector<SideColumn> columns;
     auto viewportBranch = state.anchors.viewportLeaf;
@@ -104,9 +94,8 @@ struct SideColumn {
                 "Dock candidate lost the Viewport ancestor chain");
         }
         const auto* parentNode = FindNode(state.layout, *parentId);
-        const auto* split = parentNode == nullptr
-                                ? nullptr
-                                : std::get_if<WorkspaceBinarySplit>(&parentNode->content);
+        const auto* split =
+            parentNode == nullptr ? nullptr : std::get_if<BinarySplit>(&parentNode->content);
         if (split == nullptr) {
             return CandidateError<std::vector<SideColumn>>(
                 "Dock candidate Viewport ancestor is not a split");
@@ -116,7 +105,7 @@ struct SideColumn {
             return CandidateError<std::vector<SideColumn>>(
                 "Dock candidate split lost its Viewport branch");
         }
-        if (split->axis == WorkspaceSplitAxis::LeftRight) {
+        if (split->axis == SplitAxis::LeftRight) {
             columns.push_back({
                 .edge = viewportIsFirst ? SceneDockEdge::Right : SceneDockEdge::Left,
                 .root = viewportIsFirst ? split->second : split->first,
@@ -128,8 +117,7 @@ struct SideColumn {
     return Result<std::vector<SideColumn>>::Ok(std::move(columns));
 }
 
-[[nodiscard]] auto FindSideColumn(const WorkspaceAcceptedState& candidate,
-                                  WorkspaceNodeId paneGroup)
+[[nodiscard]] auto FindSideColumn(const AcceptedState& candidate, NodeId paneGroup)
     -> Result<std::optional<SideColumn>> {
     const std::array outerSides{
         std::pair{SceneDockEdge::Left, candidate.anchors.leftSideRoot},
@@ -140,7 +128,7 @@ struct SideColumn {
             continue;
         }
         DUCT_TRY_ASSIGN(const bool contains,
-                        WorkspaceSubtreeContainsNode(candidate.layout, *root, paneGroup));
+                        SubtreeContainsNode(candidate.layout, *root, paneGroup));
         if (contains) {
             return Result<std::optional<SideColumn>>::Ok(SideColumn{.edge = edge, .root = *root});
         }
@@ -148,8 +136,8 @@ struct SideColumn {
 
     DUCT_TRY_ASSIGN(const auto localColumns, CollectLocalSideColumns(candidate));
     for (const auto& column : localColumns) {
-        DUCT_TRY_ASSIGN(const bool contains, WorkspaceSubtreeContainsNode(
-                                                 candidate.layout, column.root, paneGroup));
+        DUCT_TRY_ASSIGN(const bool contains,
+                        SubtreeContainsNode(candidate.layout, column.root, paneGroup));
         if (contains) {
             return Result<std::optional<SideColumn>>::Ok(column);
         }
@@ -157,11 +145,11 @@ struct SideColumn {
     return Result<std::optional<SideColumn>>::Ok(std::nullopt);
 }
 
-[[nodiscard]] auto TrySolveGeometry(const WorkspaceAcceptedState& candidate,
+[[nodiscard]] auto TrySolveGeometry(const AcceptedState& candidate,
                                     const FrozenPaneRegistry& paneRegistry,
-                                    const WorkspaceGeometry& currentGeometry)
-    -> Result<std::optional<WorkspaceGeometry>> {
-    DUCT_TRY_ASSIGN(auto outcome, SolveWorkspaceCandidateGeometry({
+                                    const Geometry& currentGeometry)
+    -> Result<std::optional<Geometry>> {
+    DUCT_TRY_ASSIGN(auto outcome, SolveCandidateGeometry({
                                       .layout = candidate.layout,
                                       .paneRegistry = paneRegistry,
                                       .anchors = candidate.anchors,
@@ -173,17 +161,14 @@ struct SideColumn {
                                       .sizeTier = currentGeometry.sizeTier,
                                       .paneTabHeight = currentGeometry.paneTabHeight,
                                   }));
-    if (std::holds_alternative<WorkspaceCandidateUnavailable>(outcome)) {
-        return Result<std::optional<WorkspaceGeometry>>::Ok(std::nullopt);
+    if (std::holds_alternative<CandidateUnavailable>(outcome)) {
+        return Result<std::optional<Geometry>>::Ok(std::nullopt);
     }
-    return Result<std::optional<WorkspaceGeometry>>::Ok(
-        std::move(std::get<WorkspaceGeometry>(outcome)));
+    return Result<std::optional<Geometry>>::Ok(std::move(std::get<Geometry>(outcome)));
 }
 
-[[nodiscard]] auto FitAlignedAncestors(WorkspaceAcceptedState& candidate,
-                                       const WorkspaceGeometry& solvedGeometry,
-                                       WorkspaceNodeId localSplit,
-                                       WorkspaceSplitAxis axis, float requiredAxisLength)
+[[nodiscard]] auto FitAlignedAncestors(AcceptedState& candidate, const Geometry& solvedGeometry,
+                                       NodeId localSplit, SplitAxis axis, float requiredAxisLength)
     -> Result<void> {
     if (!std::isfinite(requiredAxisLength) || requiredAxisLength <= 0.0F) {
         return CandidateError<void>("Dock candidate reflow requires a finite positive axis length");
@@ -192,9 +177,8 @@ struct SideColumn {
     auto current = localSplit;
     while (const auto parentId = FindParentSplit(candidate.layout, current)) {
         const auto* parentNode = FindNode(candidate.layout, *parentId);
-        const auto* parent = parentNode == nullptr
-                                 ? nullptr
-                                 : std::get_if<WorkspaceBinarySplit>(&parentNode->content);
+        const auto* parent =
+            parentNode == nullptr ? nullptr : std::get_if<BinarySplit>(&parentNode->content);
         if (parent == nullptr) {
             return CandidateError<void>("Dock candidate reflow found an invalid ancestor");
         }
@@ -223,7 +207,7 @@ struct SideColumn {
         if (!std::isfinite(ratio) || ratio <= 0.0F || ratio >= 1.0F) {
             return CandidateError<void>("Dock candidate reflow produced an invalid ratio");
         }
-        DUCT_TRY(SetWorkspaceSplitRatio(candidate.layout, *parentId, ratio));
+        DUCT_TRY(SetSplitRatio(candidate.layout, *parentId, ratio));
         branchRequirement = available + solvedGeometry.splitterThickness;
         current = *parentId;
     }
@@ -232,16 +216,13 @@ struct SideColumn {
 
 } // namespace
 
-auto SolveWorkspaceDockCandidate(WorkspaceAcceptedState candidate,
-                                 const FrozenPaneRegistry& paneRegistry,
-                                 const WorkspaceGeometry& currentGeometry,
-                                 const PaneStableKey& anchorPane, bool alignSideColumn,
-                                 const WorkspaceEqualPaneSplit* equalSplit)
-    -> Result<WorkspaceDockCandidateOutcome> {
+auto SolveDockCandidate(AcceptedState candidate, const FrozenPaneRegistry& paneRegistry,
+                        const Geometry& currentGeometry, const PaneStableKey& anchorPane,
+                        bool alignSideColumn, const EqualPaneSplit* equalSplit)
+    -> Result<DockCandidateOutcome> {
     DUCT_TRY_ASSIGN(auto geometry, TrySolveGeometry(candidate, paneRegistry, currentGeometry));
     if (!geometry.has_value()) {
-        return Result<WorkspaceDockCandidateOutcome>::Ok(
-            WorkspaceCandidateUnavailable{});
+        return Result<DockCandidateOutcome>::Ok(CandidateUnavailable{});
     }
 
     DUCT_TRY_ASSIGN(const auto incomingGroup, FindPaneGroup(candidate.layout, anchorPane));
@@ -249,11 +230,11 @@ auto SolveWorkspaceDockCandidate(WorkspaceAcceptedState candidate,
     if (sideColumn.has_value()) {
         DUCT_TRY_ASSIGN(const auto columnContract, FindNodeContract(*geometry, sideColumn->root));
         DUCT_TRY_ASSIGN(const float preferredWidth,
-                        ResolveWorkspaceSidePreferredWidth(candidate.anchors, *geometry,
-                                                           sideColumn->edge, columnContract));
+                        ResolveSidePreferredWidth(candidate.anchors, *geometry, sideColumn->edge,
+                                                  columnContract));
         const float scale = geometry->uiScale.Value();
         const float columnMinimum =
-            AxisMinimum(columnContract, WorkspaceSplitAxis::LeftRight, geometry->sizeTier);
+            AxisMinimum(columnContract, SplitAxis::LeftRight, geometry->sizeTier);
         float& rememberedWidth = sideColumn->edge == SceneDockEdge::Left
                                      ? candidate.anchors.leftSideRememberedWidth
                                      : candidate.anchors.rightSideRememberedWidth;
@@ -261,24 +242,21 @@ auto SolveWorkspaceDockCandidate(WorkspaceAcceptedState candidate,
 
         DUCT_TRY_ASSIGN(geometry, TrySolveGeometry(candidate, paneRegistry, currentGeometry));
         if (!geometry.has_value()) {
-            return Result<WorkspaceDockCandidateOutcome>::Ok(
-                WorkspaceCandidateUnavailable{});
+            return Result<DockCandidateOutcome>::Ok(CandidateUnavailable{});
         }
 
         if (alignSideColumn) {
             if (sideColumn->localSplit.has_value()) {
                 const auto* splitNode = FindNode(candidate.layout, *sideColumn->localSplit);
                 const auto* split =
-                    splitNode == nullptr
-                        ? nullptr
-                        : std::get_if<WorkspaceBinarySplit>(&splitNode->content);
-                if (split == nullptr || split->axis != WorkspaceSplitAxis::LeftRight) {
-                    return CandidateError<WorkspaceDockCandidateOutcome>(
+                    splitNode == nullptr ? nullptr : std::get_if<BinarySplit>(&splitNode->content);
+                if (split == nullptr || split->axis != SplitAxis::LeftRight) {
+                    return CandidateError<DockCandidateOutcome>(
                         "Local Side candidate requires a horizontal split");
                 }
                 const bool columnIsFirst = split->first == sideColumn->root;
                 if (!columnIsFirst && split->second != sideColumn->root) {
-                    return CandidateError<WorkspaceDockCandidateOutcome>(
+                    return CandidateError<DockCandidateOutcome>(
                         "Local Side candidate lost its Side column");
                 }
                 const auto sibling = columnIsFirst ? split->second : split->first;
@@ -286,29 +264,26 @@ auto SolveWorkspaceDockCandidate(WorkspaceAcceptedState candidate,
                                 FindNodeRect(*geometry, *sideColumn->localSplit));
                 DUCT_TRY_ASSIGN(const auto siblingContract, FindNodeContract(*geometry, sibling));
                 const float available = splitRect.width - geometry->splitterThickness;
-                const float siblingMinimum = AxisMinimum(
-                    siblingContract, WorkspaceSplitAxis::LeftRight, geometry->sizeTier);
+                const float siblingMinimum =
+                    AxisMinimum(siblingContract, SplitAxis::LeftRight, geometry->sizeTier);
                 const float maximumWidth = available - siblingMinimum;
                 if (!std::isfinite(maximumWidth) || maximumWidth < columnMinimum) {
-                    return Result<WorkspaceDockCandidateOutcome>::Ok(
-                        WorkspaceCandidateUnavailable{});
+                    return Result<DockCandidateOutcome>::Ok(CandidateUnavailable{});
                 }
                 const float resolvedWidth = std::min(preferredWidth, maximumWidth);
                 const float firstLength = columnIsFirst ? resolvedWidth : available - resolvedWidth;
-                DUCT_TRY(SetWorkspaceSplitRatio(candidate.layout, *sideColumn->localSplit,
-                                                      firstLength / available));
+                DUCT_TRY(SetSplitRatio(candidate.layout, *sideColumn->localSplit,
+                                       firstLength / available));
             } else {
                 DUCT_TRY_ASSIGN(const auto columnRect, FindNodeRect(*geometry, sideColumn->root));
                 if (!std::isfinite(columnRect.width) || columnRect.width < columnMinimum) {
-                    return Result<WorkspaceDockCandidateOutcome>::Ok(
-                        WorkspaceCandidateUnavailable{});
+                    return Result<DockCandidateOutcome>::Ok(CandidateUnavailable{});
                 }
             }
 
             DUCT_TRY_ASSIGN(geometry, TrySolveGeometry(candidate, paneRegistry, currentGeometry));
             if (!geometry.has_value()) {
-                return Result<WorkspaceDockCandidateOutcome>::Ok(
-                    WorkspaceCandidateUnavailable{});
+                return Result<DockCandidateOutcome>::Ok(CandidateUnavailable{});
             }
         }
     }
@@ -316,28 +291,26 @@ auto SolveWorkspaceDockCandidate(WorkspaceAcceptedState candidate,
     if (equalSplit != nullptr && equalSplit->requiresAlignedAncestorReflow) {
         const auto localSplit = FindParentSplit(candidate.layout, incomingGroup);
         if (!localSplit.has_value()) {
-            return CandidateError<WorkspaceDockCandidateOutcome>(
+            return CandidateError<DockCandidateOutcome>(
                 "Equal Pane candidate lost its committed split node");
         }
         DUCT_TRY(FitAlignedAncestors(candidate, *geometry, *localSplit, equalSplit->axis,
                                      equalSplit->requiredAxisLength));
         DUCT_TRY_ASSIGN(geometry, TrySolveGeometry(candidate, paneRegistry, currentGeometry));
         if (!geometry.has_value()) {
-            return Result<WorkspaceDockCandidateOutcome>::Ok(
-                WorkspaceCandidateUnavailable{});
+            return Result<DockCandidateOutcome>::Ok(CandidateUnavailable{});
         }
         DUCT_TRY_ASSIGN(const auto splitRect, FindNodeRect(*geometry, *localSplit));
         if (AxisLength(splitRect, equalSplit->axis) + 0.01F < equalSplit->requiredAxisLength) {
-            return Result<WorkspaceDockCandidateOutcome>::Ok(
-                WorkspaceCandidateUnavailable{});
+            return Result<DockCandidateOutcome>::Ok(CandidateUnavailable{});
         }
     }
 
-    return Result<WorkspaceDockCandidateOutcome>::Ok(WorkspaceDockCandidate{
+    return Result<DockCandidateOutcome>::Ok(DockCandidate{
         .accepted = std::move(candidate),
         .geometry = std::move(*geometry),
         .incomingGroup = incomingGroup,
     });
 }
 
-} // namespace duct::editor
+} // namespace duct::editor::workspace

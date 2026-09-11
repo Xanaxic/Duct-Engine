@@ -107,7 +107,7 @@ TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
     ASSERT_TRUE(logResult.IsOk()) << logResult.GetError().Message();
     logScope.active = true;
 
-    duct::platform::PlatformInitDesc platformDesc;
+    duct::platform::InitDesc platformDesc;
     platformDesc.appName = "Duct Test - Vulkan Rendering Golden";
 
     auto platformResult = duct::platform::Platform::Create(platformDesc);
@@ -226,7 +226,7 @@ TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
     auto recBegin = cmdList->Begin();
     ASSERT_TRUE(recBegin.IsOk()) << recBegin.GetError().Message();
 
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto passResult = graph.GetBuilder().BeginPass(
         "golden_clear", duct::frame_graph::PassType::Graphics,
         [&](duct::frame_graph::ExecuteContext& ctx) -> duct::Result<void> {

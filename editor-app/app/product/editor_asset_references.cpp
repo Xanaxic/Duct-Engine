@@ -123,7 +123,7 @@ auto InspectSceneAssetReferences(std::span<const std::byte> bytes)
     core::TypeRegistry registry;
     scene::Serializer serializer(registry);
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     DUCT_TRY_ASSIGN(auto loaded, serializer.Load(sceneWorld, bytes));
     if (loaded.HasUnknownComponents())
         return Result<std::vector<core::AssetId>>::Err(ReferenceError(

@@ -6,7 +6,7 @@
 #include <sstream>
 #include <utility>
 
-namespace duct::editor {
+namespace duct::editor::project_manager {
 
 namespace {
 
@@ -14,44 +14,42 @@ constexpr log::Category kLogCategory{"ProjectManager"};
 
 } // namespace
 
-auto ProjectManagerProductSession::HandleIntent(ProjectManagerRequestCancelScan,
-                                                const ProjectManagerActionContext&)
-    -> Result<ProjectManagerProductEffect> {
+auto ProductSession::HandleIntent(RequestCancelScan, const ActionContext&)
+    -> Result<ProductEffect> {
     return CancelProjectScan();
 }
 
-bool ProjectManagerProductSession::HasActiveProjectScan() const noexcept {
-    return scanPhase_ == ProjectManagerScanPhase::Scanning;
+bool ProductSession::HasActiveProjectScan() const noexcept {
+    return scanPhase_ == ScanPhase::Scanning;
 }
 
-auto ProjectManagerProductSession::CancelProjectScan() -> Result<ProjectManagerProductEffect> {
+auto ProductSession::CancelProjectScan() -> Result<ProductEffect> {
     if (!HasActiveProjectScan()) {
-        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+        return Result<ProductEffect>::Ok(std::monostate{});
     }
     InvalidateProjectScan();
     content_.SetLastScanSummary("Folder scan cancelled.");
     ClearFeedback();
-    return Result<ProjectManagerProductEffect>::Ok(ProjectManagerContentChanged{});
+    return Result<ProductEffect>::Ok(ContentChanged{});
 }
 
-void ProjectManagerProductSession::RequestProjectScanCancellation() noexcept {
+void ProductSession::RequestProjectScanCancellation() noexcept {
     if (HasActiveProjectScan()) {
         InvalidateProjectScan();
     }
 }
 
-auto ProjectManagerProductSession::AdvanceProjectScan(jobs::JobSystem& jobs)
-    -> Result<ProjectManagerProductEffect> {
-    ProjectManagerProductEffect effect = std::monostate{};
+auto ProductSession::AdvanceProjectScan(jobs::JobSystem& jobs) -> Result<ProductEffect> {
+    ProductEffect effect = std::monostate{};
     if (scanOperation_.IsRunning()) {
         const auto completedGeneration = runningScanGeneration_;
         auto completed = scanOperation_.Poll(jobs);
         if (completed.IsErr()) {
             runningScanGeneration_ = 0;
             if (completedGeneration == currentScanGeneration_) {
-                scanPhase_ = ProjectManagerScanPhase::Failed;
+                scanPhase_ = ScanPhase::Failed;
                 RecordFailure("Folder Scan Failed", completed.GetError());
-                effect = ProjectManagerContentChanged{};
+                effect = ContentChanged{};
             } else {
                 DUCT_LOG_ERROR_OBJECT(kLogCategory, completed.GetError());
             }
@@ -77,25 +75,23 @@ auto ProjectManagerProductSession::AdvanceProjectScan(jobs::JobSystem& jobs)
             effect = std::move(started).Unwrap();
         }
     }
-    return Result<ProjectManagerProductEffect>::Ok(std::move(effect));
+    return Result<ProductEffect>::Ok(std::move(effect));
 }
 
-auto ProjectManagerProductSession::QueueProjectScan(std::filesystem::path path)
-    -> Result<ProjectManagerProductEffect> {
+auto ProductSession::QueueProjectScan(std::filesystem::path path) -> Result<ProductEffect> {
     scanOperation_.Cancel();
     const auto generation = NextScanGeneration();
     currentScanGeneration_ = generation;
     pendingScan_ = PendingScan{.generation = generation, .rootFolder = std::move(path)};
-    scanPhase_ = ProjectManagerScanPhase::Scanning;
+    scanPhase_ = ScanPhase::Scanning;
     content_.SetLastScanSummary("Scanning project folders...");
     ClearFeedback();
-    return Result<ProjectManagerProductEffect>::Ok(ProjectManagerContentChanged{});
+    return Result<ProductEffect>::Ok(ContentChanged{});
 }
 
-auto ProjectManagerProductSession::StartQueuedProjectScan(jobs::JobSystem& jobs)
-    -> Result<ProjectManagerProductEffect> {
+auto ProductSession::StartQueuedProjectScan(jobs::JobSystem& jobs) -> Result<ProductEffect> {
     if (!pendingScan_.has_value() || scanOperation_.IsRunning()) {
-        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+        return Result<ProductEffect>::Ok(std::monostate{});
     }
     auto pending = std::move(*pendingScan_);
     pendingScan_.reset();
@@ -103,43 +99,42 @@ auto ProjectManagerProductSession::StartQueuedProjectScan(jobs::JobSystem& jobs)
         controller_.PrepareProjectFolderScan(std::move(pending.rootFolder), pending.generation);
     if (request.IsErr()) {
         if (pending.generation == currentScanGeneration_) {
-            scanPhase_ = ProjectManagerScanPhase::Failed;
+            scanPhase_ = ScanPhase::Failed;
             RecordFailure("Folder Scan Failed", request.GetError());
-            return Result<ProjectManagerProductEffect>::Ok(ProjectManagerContentChanged{});
+            return Result<ProductEffect>::Ok(ContentChanged{});
         }
-        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+        return Result<ProductEffect>::Ok(std::monostate{});
     }
     auto started = scanOperation_.Start(jobs, std::move(request).Unwrap());
     if (started.IsErr()) {
         if (pending.generation == currentScanGeneration_) {
-            scanPhase_ = ProjectManagerScanPhase::Failed;
+            scanPhase_ = ScanPhase::Failed;
             RecordFailure("Folder Scan Failed", started.GetError());
-            return Result<ProjectManagerProductEffect>::Ok(ProjectManagerContentChanged{});
+            return Result<ProductEffect>::Ok(ContentChanged{});
         }
-        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+        return Result<ProductEffect>::Ok(std::monostate{});
     }
     runningScanGeneration_ = pending.generation;
-    return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+    return Result<ProductEffect>::Ok(std::monostate{});
 }
 
-auto ProjectManagerProductSession::CompleteProjectScan(ProjectManagerScanWorkerResult result)
-    -> Result<ProjectManagerProductEffect> {
+auto ProductSession::CompleteProjectScan(ScanWorkerResult result) -> Result<ProductEffect> {
     if (result.cancelled) {
-        scanPhase_ = ProjectManagerScanPhase::Cancelled;
+        scanPhase_ = ScanPhase::Cancelled;
         content_.SetLastScanSummary("Folder scan cancelled.");
         ClearFeedback();
-        return Result<ProjectManagerProductEffect>::Ok(ProjectManagerContentChanged{});
+        return Result<ProductEffect>::Ok(ContentChanged{});
     }
     auto committed = controller_.CommitProjectFolderScan(std::move(result));
     if (committed.IsErr()) {
-        scanPhase_ = ProjectManagerScanPhase::Failed;
+        scanPhase_ = ScanPhase::Failed;
         RecordFailure("Folder Scan Failed", committed.GetError());
-        return Result<ProjectManagerProductEffect>::Ok(ProjectManagerContentChanged{});
+        return Result<ProductEffect>::Ok(ContentChanged{});
     }
 
-    scanPhase_ = ProjectManagerScanPhase::Completed;
+    scanPhase_ = ScanPhase::Completed;
     const auto report = std::move(committed).Unwrap();
-    LogProjectManagerIndexWarning("Scan project folder", report.indexWarning);
+    LogIndexWarning("Scan project folder", report.indexWarning);
     std::ostringstream summary;
     summary << report.importedProjects << " imported, " << report.failedProjects << " failed from "
             << report.scannedProjectFiles << " project files.";
@@ -162,14 +157,14 @@ auto ProjectManagerProductSession::CompleteProjectScan(ProjectManagerScanWorkerR
     return RebuildContent();
 }
 
-void ProjectManagerProductSession::InvalidateProjectScan() noexcept {
+void ProductSession::InvalidateProjectScan() noexcept {
     scanOperation_.Cancel();
     pendingScan_.reset();
     currentScanGeneration_ = NextScanGeneration();
-    scanPhase_ = ProjectManagerScanPhase::Cancelled;
+    scanPhase_ = ScanPhase::Cancelled;
 }
 
-auto ProjectManagerProductSession::NextScanGeneration() noexcept -> std::uint64_t {
+auto ProductSession::NextScanGeneration() noexcept -> std::uint64_t {
     const auto generation = nextScanGeneration_;
     ++nextScanGeneration_;
     if (nextScanGeneration_ == 0) {
@@ -178,4 +173,4 @@ auto ProjectManagerProductSession::NextScanGeneration() noexcept -> std::uint64_
     return generation == 0 ? NextScanGeneration() : generation;
 }
 
-} // namespace duct::editor
+} // namespace duct::editor::project_manager

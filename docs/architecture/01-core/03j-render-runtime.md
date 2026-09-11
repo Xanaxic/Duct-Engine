@@ -42,7 +42,7 @@ compatibility or hidden material/texture fallback.
 
 RF-08 shader closure: `CreateDesc` does not expose raw shader directory strings as the
 renderer public contract. Application/editor may resolve a configured shader package root, but before
-entering render runtime they must load it into `shader::ShaderLibrary` or an equivalent shader
+entering render runtime they must load it into `shader::Library` or an equivalent shader
 package service. The create desc takes the shader library as a required non-null create-only borrow;
 missing package/layout data remains an explicit creation error.
 
@@ -76,7 +76,7 @@ beyond Create.
 Application / Editor adapter
   -> RenderSetup / FrameLifecycle
   -> Register product PipelineProvider(s)
-  -> Instance::Create(PipelineId, PipelineRegistry, ShaderLibrary, capabilities)
+  -> Instance::Create(PipelineId, PipelineRegistry, shader::Library, capabilities)
   -> Instance::BeginFrame(FrameSnapshot, FrameToken)
   -> Instance::Extract(FrameSnapshot, FrameContext, ViewRequest)
        -> validate token/input state, then RenderSceneSource::Capture

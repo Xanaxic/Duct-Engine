@@ -313,7 +313,7 @@ TEST(VulkanClearIntegration, ClearsMultipleFramesAndHandlesResize) {
     DUCT_LOG_INFO(duct::log::Category{"Test"}, "Vulkan GPU detected. Starting integration test...");
 
     // ── Create platform and window ──────────────────────────────────
-    duct::platform::PlatformInitDesc platformDesc;
+    duct::platform::InitDesc platformDesc;
     platformDesc.appName = "Duct Test - Vulkan Clear";
 
     auto platformResult = duct::platform::Platform::Create(platformDesc);

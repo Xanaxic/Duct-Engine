@@ -10,7 +10,7 @@ namespace duct::scene {
 #pragma warning(push)
 #pragma warning(disable : 4324)
 #endif
-struct SceneCameraView {
+struct CameraView {
     bool hasActiveCamera = false;
     duct::math::float4x4 viewMatrix = duct::math::float4x4::Identity();
     duct::math::float4x4 projectionMatrix = duct::math::float4x4::Identity();

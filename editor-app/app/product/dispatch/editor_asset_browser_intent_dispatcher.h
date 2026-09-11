@@ -29,7 +29,7 @@ enum class AssetBrowserCompositionKind : std::uint8_t {
 
 struct AssetBrowserCompositionAction {
     AssetBrowserCompositionKind kind = AssetBrowserCompositionKind::CreateFolder;
-    AssetBrowserAction action = AssetBrowserAction::Rename;
+    asset_browser::Action action = asset_browser::Action::Rename;
     std::string folderId{};
     std::string name{};
 };
@@ -40,7 +40,7 @@ struct AssetBrowserDispatchResult {
 
 [[nodiscard]] auto DispatchAssetBrowserIntents(
     AssetBrowserProductState& state, const AssetBrowserProjection& projection,
-    std::span<const AssetBrowserIntent> intents, AssetBrowserCapabilities capabilities,
+    std::span<const asset_browser::Intent> intents, asset_browser::Capabilities capabilities,
     ProjectAssets* projectAssets = nullptr, platform::Window* dialogOwner = nullptr,
     AssetBrowserDispatchResult* dispatched = nullptr) -> Result<void>;
 

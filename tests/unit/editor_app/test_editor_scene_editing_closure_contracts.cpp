@@ -95,7 +95,7 @@ class SupplementalWindowOwner final : public app::ISupplementalPresentationPath 
 
 TEST(EditorSceneEditingClosure, ViewportToolShortcutsDoNotShareNavigationCapture) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     app::EngineContext engine{.world = &world, .sceneWorld = &sceneWorld};
     test_support::BoxResourceHarness editorBox;
     ASSERT_TRUE(editorBox.Initialize().IsOk());
@@ -143,7 +143,7 @@ TEST(EditorSceneEditingClosure, ViewportToolShortcutsDoNotShareNavigationCapture
 
 TEST(EditorSceneEditingClosure, TextInputBlocksToolKeysBeforePlatformInput) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     app::EngineContext engine{.world = &world, .sceneWorld = &sceneWorld};
     test_support::BoxResourceHarness editorBox;
     ASSERT_TRUE(editorBox.Initialize().IsOk());
@@ -177,7 +177,7 @@ TEST(EditorSceneEditingClosure, TextInputBlocksToolKeysBeforePlatformInput) {
 
 TEST(EditorSceneEditingClosure, IdleEscapeIsConsumedInPrimaryAndSupplementalWindows) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     app::EngineContext engine{
         .primaryWindowId = {1, 1}, .world = &world, .sceneWorld = &sceneWorld};
     test_support::BoxResourceHarness editorBox;

@@ -16,7 +16,7 @@ class Builder;
 } // namespace duct::frame_graph
 
 namespace duct::gpu_runtime {
-class GpuRuntime;
+class Runtime;
 } // namespace duct::gpu_runtime
 
 namespace duct::rhi {
@@ -27,28 +27,28 @@ namespace duct::render_pipeline_forward {
 
 enum class ViewportOutput : std::uint8_t;
 
-inline constexpr rhi::Format kForwardSceneColorFormat = rhi::Format::R16G16B16A16_SFloat;
-inline constexpr rhi::Format kForwardViewportColorFormat = rhi::Format::R8G8B8A8_UNorm;
+inline constexpr rhi::Format kSceneColorFormat = rhi::Format::R16G16B16A16_SFloat;
+inline constexpr rhi::Format kViewportColorFormat = rhi::Format::R8G8B8A8_UNorm;
 
-struct ForwardFrameTargetsConfig {
+struct FrameTargetsConfig {
     rhi::Device* device = nullptr;
-    gpu_runtime::GpuRuntime* gpuRuntime = nullptr;
+    gpu_runtime::Runtime* gpuRuntime = nullptr;
     ViewportOutput output{};
-    rhi::Format sceneColorFormat = kForwardSceneColorFormat;
+    rhi::Format sceneColorFormat = kSceneColorFormat;
     rhi::Format sceneDepthFormat = rhi::Format::Undefined;
-    rhi::Format viewportColorFormat = kForwardViewportColorFormat;
+    rhi::Format viewportColorFormat = kViewportColorFormat;
     rhi::ClearColor sceneColorClearValue{};
 };
 
-class ForwardFrameTargets final {
+class FrameTargets final {
   public:
-    ForwardFrameTargets() = default;
-    ForwardFrameTargets(const ForwardFrameTargets&) = delete;
-    auto operator=(const ForwardFrameTargets&) -> ForwardFrameTargets& = delete;
-    ForwardFrameTargets(ForwardFrameTargets&&) = delete;
-    auto operator=(ForwardFrameTargets&&) -> ForwardFrameTargets& = delete;
+    FrameTargets() = default;
+    FrameTargets(const FrameTargets&) = delete;
+    auto operator=(const FrameTargets&) -> FrameTargets& = delete;
+    FrameTargets(FrameTargets&&) = delete;
+    auto operator=(FrameTargets&&) -> FrameTargets& = delete;
 
-    [[nodiscard]] auto Configure(const ForwardFrameTargetsConfig& config) -> Result<void>;
+    [[nodiscard]] auto Configure(const FrameTargetsConfig& config) -> Result<void>;
 
     [[nodiscard]] auto UpdateRenderTargets(std::uint32_t offscreenWidth,
                                            std::uint32_t offscreenHeight,
@@ -102,7 +102,7 @@ class ForwardFrameTargets final {
     void DestroyViewportColor() noexcept;
 
     rhi::Device* device_ = nullptr;
-    gpu_runtime::GpuRuntime* gpuRuntime_ = nullptr;
+    gpu_runtime::Runtime* gpuRuntime_ = nullptr;
     ViewportOutput output_{};
 
     rhi::TextureHandle viewportColor_;
@@ -117,9 +117,9 @@ class ForwardFrameTargets final {
     std::uint32_t swapchainWidth_ = 0;
     std::uint32_t swapchainHeight_ = 0;
     rhi::Format swapchainFormat_ = rhi::Format::Undefined;
-    rhi::Format sceneColorFormat_ = kForwardSceneColorFormat;
+    rhi::Format sceneColorFormat_ = kSceneColorFormat;
     rhi::Format sceneDepthFormat_ = rhi::Format::Undefined;
-    rhi::Format viewportColorFormat_ = kForwardViewportColorFormat;
+    rhi::Format viewportColorFormat_ = kViewportColorFormat;
     rhi::ClearColor sceneColorClearValue_{};
 
     std::uint32_t viewportColorWidth_ = 0;

@@ -526,7 +526,7 @@ TEST(EditorBootstrap, CaptureSyncRequiresProtectedVisualPreview) {
 TEST(EditorBootstrap, VisualTargetRequiresCaptureSync) {
     duct::editor::BootstrapDesc desc;
     desc.pmVisualPreview = true;
-    desc.pmVisualPreviewTarget = duct::editor::ProjectManagerVisualTarget::ChromeMaximize;
+    desc.pmVisualPreviewTarget = duct::editor::project_manager::VisualTarget::ChromeMaximize;
 
     auto result = duct::editor::ResolveBootstrap(desc);
 

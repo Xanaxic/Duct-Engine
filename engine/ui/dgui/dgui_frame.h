@@ -150,8 +150,8 @@ class Runtime final {
 
     friend class Frame;
     friend class Context;
-    friend auto detail::BuildDguiContext(Runtime&, ui_runtime::HostFrameToken,
-                                         const ui_runtime::UiDrawContext&) -> Result<Context>;
+    friend auto detail::BuildContext(Runtime&, ui_runtime::HostFrameToken,
+                                     const ui_runtime::UiDrawContext&) -> Result<Context>;
 };
 
 enum class WindowKind : std::uint8_t {

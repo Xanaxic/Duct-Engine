@@ -14,11 +14,11 @@
 
 namespace duct::rhi::vulkan {
 
-VulkanFrameExecutor::~VulkanFrameExecutor() {
+FrameExecutor::~FrameExecutor() {
     Shutdown();
 }
 
-auto VulkanFrameExecutor::Init(VulkanFrameExecutorInitInfo info) -> Result<void> {
+auto FrameExecutor::Init(FrameExecutorInitInfo info) -> Result<void> {
     Shutdown();
 
     device_ = info.device;
@@ -57,7 +57,7 @@ auto VulkanFrameExecutor::Init(VulkanFrameExecutorInitInfo info) -> Result<void>
     return Result<void>::Ok();
 }
 
-void VulkanFrameExecutor::Shutdown() noexcept {
+void FrameExecutor::Shutdown() noexcept {
     currentCommandList_.reset();
     frameInProgress_ = false;
     frameSlotPrepared_ = false;
@@ -81,20 +81,20 @@ void VulkanFrameExecutor::Shutdown() noexcept {
     gpuIdle_ = true;
 }
 
-auto VulkanFrameExecutor::IsInitialized() const noexcept -> bool {
+auto FrameExecutor::IsInitialized() const noexcept -> bool {
     return device_ != VK_NULL_HANDLE && ownerDevice_ != nullptr && !deviceFrames_.empty() &&
            deviceFrames_.size() == maxFramesInFlight_;
 }
 
-auto VulkanFrameExecutor::IsFrameInProgress() const noexcept -> bool {
+auto FrameExecutor::IsFrameInProgress() const noexcept -> bool {
     return frameInProgress_;
 }
 
-auto VulkanFrameExecutor::CanDestroyImmediately() const noexcept -> bool {
+auto FrameExecutor::CanDestroyImmediately() const noexcept -> bool {
     return gpuIdle_ && !frameInProgress_;
 }
 
-auto VulkanFrameExecutor::GetRetirementSlot(std::uint32_t retirementBucketCount) const noexcept
+auto FrameExecutor::GetRetirementSlot(std::uint32_t retirementBucketCount) const noexcept
     -> std::uint32_t {
     if (retirementBucketCount == 0) {
         return 0;
@@ -103,24 +103,24 @@ auto VulkanFrameExecutor::GetRetirementSlot(std::uint32_t retirementBucketCount)
     return slot % retirementBucketCount;
 }
 
-auto VulkanFrameExecutor::GetFramesInFlight() const noexcept -> std::uint32_t {
+auto FrameExecutor::GetFramesInFlight() const noexcept -> std::uint32_t {
     return maxFramesInFlight_;
 }
 
-auto VulkanFrameExecutor::GetLastSubmittedFrameSlot() const noexcept -> std::uint32_t {
+auto FrameExecutor::GetLastSubmittedFrameSlot() const noexcept -> std::uint32_t {
     return lastSubmittedFrameSlot_;
 }
 
-auto VulkanFrameExecutor::GetCurrentFrameSlot() const noexcept -> std::uint32_t {
+auto FrameExecutor::GetCurrentFrameSlot() const noexcept -> std::uint32_t {
     return currentFrameSlot_;
 }
 
-auto VulkanFrameExecutor::IsCurrentCommandList(const CommandList& commandList) const noexcept
+auto FrameExecutor::IsCurrentCommandList(const rhi::CommandList& commandList) const noexcept
     -> bool {
     return currentCommandList_ != nullptr && currentCommandList_.get() == &commandList;
 }
 
-auto VulkanFrameExecutor::PrepareFrameSlot() -> Result<void> {
+auto FrameExecutor::PrepareFrameSlot() -> Result<void> {
     if (!IsInitialized()) {
         return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                  duct::ErrorSubsystem::Rendering);
@@ -159,11 +159,11 @@ auto VulkanFrameExecutor::PrepareFrameSlot() -> Result<void> {
     return Result<void>::Ok();
 }
 
-void VulkanFrameExecutor::CancelFrameSlotPreparation() noexcept {
+void FrameExecutor::CancelFrameSlotPreparation() noexcept {
     frameSlotPrepared_ = false;
 }
 
-auto VulkanFrameExecutor::ActivatePreparedFrame() -> Result<FrameResourceContext> {
+auto FrameExecutor::ActivatePreparedFrame() -> Result<FrameResourceContext> {
     if (!IsInitialized() || !frameSlotPrepared_ || frameInProgress_) {
         return Result<FrameResourceContext>::Err(
             ErrorCode::InvalidState, "ActivatePreparedFrame requires one prepared frame slot",
@@ -186,9 +186,9 @@ auto VulkanFrameExecutor::ActivatePreparedFrame() -> Result<FrameResourceContext
     });
 }
 
-auto VulkanFrameExecutor::AbortFrame(std::span<const VulkanAbortPresentationImage> images,
-                                     std::span<const VkSemaphore> waitSemaphores,
-                                     std::span<const VkSemaphore> signalSemaphores)
+auto FrameExecutor::AbortFrame(std::span<const AbortPresentationImage> images,
+                               std::span<const VkSemaphore> waitSemaphores,
+                               std::span<const VkSemaphore> signalSemaphores)
     -> Result<GpuProgressValue> {
     if (!IsInitialized() || !frameInProgress_) {
         return Result<GpuProgressValue>::Err(ErrorCode::InvalidState,
@@ -221,7 +221,7 @@ auto VulkanFrameExecutor::AbortFrame(std::span<const VulkanAbortPresentationImag
         return RecoverFrameAfterFailedSubmission(
             MakeVkError("vkBeginCommandBuffer (AbortFrame)", result));
     }
-    for (const VulkanAbortPresentationImage& image : images) {
+    for (const AbortPresentationImage& image : images) {
         if (image.image == VK_NULL_HANDLE) {
             return RecoverFrameAfterFailedSubmission(
                 Error(ErrorCode::InvalidData, "AbortFrame received a null acquired image",
@@ -244,7 +244,7 @@ auto VulkanFrameExecutor::AbortFrame(std::span<const VulkanAbortPresentationImag
     return SubmitCommandBuffer(frameData.commandBuffer, waitSemaphores, signalSemaphores);
 }
 
-void VulkanFrameExecutor::WaitIdle() noexcept {
+void FrameExecutor::WaitIdle() noexcept {
     if (device_ == VK_NULL_HANDLE) {
         return;
     }
@@ -258,7 +258,7 @@ void VulkanFrameExecutor::WaitIdle() noexcept {
     MarkDeviceIdleAfterExternalWait();
 }
 
-void VulkanFrameExecutor::MarkDeviceIdleAfterExternalWait() noexcept {
+void FrameExecutor::MarkDeviceIdleAfterExternalWait() noexcept {
     gpuIdle_ = true;
     completedGpuProgress_ = lastSubmittedGpuProgress_;
     std::fill(submittedFrameSerials_.begin(), submittedFrameSerials_.end(), 0);
@@ -266,7 +266,7 @@ void VulkanFrameExecutor::MarkDeviceIdleAfterExternalWait() noexcept {
     callbacks_.flushAllRetiredObjects();
 }
 
-auto VulkanFrameExecutor::WaitForFrameCompletion(FrameResourceContext context) -> Result<void> {
+auto FrameExecutor::WaitForFrameCompletion(FrameResourceContext context) -> Result<void> {
     if (!IsInitialized()) {
         return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                  duct::ErrorSubsystem::Rendering);
@@ -336,15 +336,15 @@ auto VulkanFrameExecutor::WaitForFrameCompletion(FrameResourceContext context) -
     return Result<void>::Ok();
 }
 
-auto VulkanFrameExecutor::GetLastSubmittedGpuProgress() const noexcept -> GpuProgressValue {
+auto FrameExecutor::GetLastSubmittedGpuProgress() const noexcept -> GpuProgressValue {
     return lastSubmittedGpuProgress_;
 }
 
-auto VulkanFrameExecutor::GetCompletedGpuProgress() const noexcept -> GpuProgressValue {
+auto FrameExecutor::GetCompletedGpuProgress() const noexcept -> GpuProgressValue {
     return completedGpuProgress_;
 }
 
-auto VulkanFrameExecutor::PollCompletedGpuProgress() -> Result<GpuProgressValue> {
+auto FrameExecutor::PollCompletedGpuProgress() -> Result<GpuProgressValue> {
     if (!IsInitialized()) {
         return Result<GpuProgressValue>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                              duct::ErrorSubsystem::Rendering);
@@ -391,12 +391,12 @@ auto VulkanFrameExecutor::PollCompletedGpuProgress() -> Result<GpuProgressValue>
     return Result<GpuProgressValue>::Ok(completedGpuProgress_);
 }
 
-auto VulkanFrameExecutor::IsGpuProgressRetired(GpuProgressValue value) const noexcept -> bool {
+auto FrameExecutor::IsGpuProgressRetired(GpuProgressValue value) const noexcept -> bool {
     return value.value <= completedGpuProgress_.value;
 }
 
-auto VulkanFrameExecutor::IssueCompletedRetirementToken(
-    GpuQueueClass queue, const char* debugName) -> Result<GpuRetirementToken> {
+auto FrameExecutor::IssueCompletedRetirementToken(GpuQueueClass queue, const char* debugName)
+    -> Result<GpuRetirementToken> {
     if (device_ == VK_NULL_HANDLE) {
         return Result<GpuRetirementToken>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                                duct::ErrorSubsystem::Rendering);
@@ -469,7 +469,7 @@ auto VulkanFrameExecutor::IssueCompletedRetirementToken(
     });
 }
 
-auto VulkanFrameExecutor::GetFrameResourceContext() const -> Result<FrameResourceContext> {
+auto FrameExecutor::GetFrameResourceContext() const -> Result<FrameResourceContext> {
     if (!IsInitialized()) {
         return Result<FrameResourceContext>::Err(
             ErrorCode::NotInitialized, "Device not initialized", duct::ErrorSubsystem::Rendering);
@@ -493,15 +493,15 @@ auto VulkanFrameExecutor::GetFrameResourceContext() const -> Result<FrameResourc
     });
 }
 
-auto VulkanFrameExecutor::BeginCommandList() -> Result<CommandList*> {
+auto FrameExecutor::BeginCommandList() -> Result<rhi::CommandList*> {
     if (!IsInitialized()) {
-        return Result<CommandList*>::Err(ErrorCode::NotInitialized, "Device not initialized",
-                                            duct::ErrorSubsystem::Rendering);
+        return Result<rhi::CommandList*>::Err(ErrorCode::NotInitialized, "Device not initialized",
+                                              duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
-        return Result<CommandList*>::Err(ErrorCode::DeviceLost,
-                                            DeviceLostMessage("BeginCommandList"),
-                                            duct::ErrorSubsystem::Rendering);
+        return Result<rhi::CommandList*>::Err(ErrorCode::DeviceLost,
+                                              DeviceLostMessage("BeginCommandList"),
+                                              duct::ErrorSubsystem::Rendering);
     }
 
     auto& frameData = GetCurrentDeviceFrame();
@@ -509,18 +509,16 @@ auto VulkanFrameExecutor::BeginCommandList() -> Result<CommandList*> {
     VkResult result = vkResetCommandPool(device_, frameData.commandPool, 0);
     if (result != VK_SUCCESS) {
         RecordVkFailure("vkResetCommandPool", result);
-        return Result<CommandList*>::Err(MakeVkError("vkResetCommandPool", result));
+        return Result<rhi::CommandList*>::Err(MakeVkError("vkResetCommandPool", result));
     }
 
-    currentCommandList_ =
-        std::make_unique<VulkanCommandList>(*ownerDevice_, frameData.commandBuffer);
+    currentCommandList_ = std::make_unique<CommandList>(*ownerDevice_, frameData.commandBuffer);
 
-    return Result<CommandList*>::Ok(currentCommandList_.get());
+    return Result<rhi::CommandList*>::Ok(currentCommandList_.get());
 }
 
-auto VulkanFrameExecutor::Submit(CommandList& cmdList,
-                                 std::span<const VkSemaphore> waitSemaphores,
-                                 std::span<const VkSemaphore> signalSemaphores)
+auto FrameExecutor::Submit(rhi::CommandList& cmdList, std::span<const VkSemaphore> waitSemaphores,
+                           std::span<const VkSemaphore> signalSemaphores)
     -> Result<GpuProgressValue> {
     if (!IsInitialized()) {
         return Result<GpuProgressValue>::Err(ErrorCode::NotInitialized, "Device not initialized",
@@ -557,7 +555,7 @@ auto VulkanFrameExecutor::Submit(CommandList& cmdList,
     return submitted;
 }
 
-auto VulkanFrameExecutor::ValidateCallbacks() const -> Result<void> {
+auto FrameExecutor::ValidateCallbacks() const -> Result<void> {
     if (!callbacks_.isDeviceLost || !callbacks_.deviceLostMessage || !callbacks_.recordDeviceLost ||
         !callbacks_.recordVkFailure || !callbacks_.flushRetirementBucket ||
         !callbacks_.flushAllRetiredObjects || !callbacks_.resizeRetirementBuckets ||
@@ -569,9 +567,9 @@ auto VulkanFrameExecutor::ValidateCallbacks() const -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto VulkanFrameExecutor::SubmitCommandBuffer(VkCommandBuffer commandBuffer,
-                                              std::span<const VkSemaphore> waitSemaphores,
-                                              std::span<const VkSemaphore> signalSemaphores)
+auto FrameExecutor::SubmitCommandBuffer(VkCommandBuffer commandBuffer,
+                                        std::span<const VkSemaphore> waitSemaphores,
+                                        std::span<const VkSemaphore> signalSemaphores)
     -> Result<GpuProgressValue> {
     if (!frameInProgress_ || commandBuffer == VK_NULL_HANDLE || waitSemaphores.empty() ||
         waitSemaphores.size() != signalSemaphores.size()) {
@@ -647,8 +645,7 @@ auto VulkanFrameExecutor::SubmitCommandBuffer(VkCommandBuffer commandBuffer,
     return Result<GpuProgressValue>::Ok(submittedProgress);
 }
 
-auto VulkanFrameExecutor::RecoverFrameAfterFailedSubmission(Error failure)
-    -> Result<GpuProgressValue> {
+auto FrameExecutor::RecoverFrameAfterFailedSubmission(Error failure) -> Result<GpuProgressValue> {
     auto& frameData = GetCurrentDeviceFrame();
     frameInProgress_ = false;
     frameSlotPrepared_ = false;
@@ -662,7 +659,7 @@ auto VulkanFrameExecutor::RecoverFrameAfterFailedSubmission(Error failure)
     return Result<GpuProgressValue>::Err(std::move(failure));
 }
 
-void VulkanFrameExecutor::ResetFrameTracking(std::uint32_t framesInFlight) {
+void FrameExecutor::ResetFrameTracking(std::uint32_t framesInFlight) {
     DUCT_ASSERT(framesInFlight != 0, "Vulkan device frame ring must contain at least one slot");
     maxFramesInFlight_ = framesInFlight == 0 ? 1 : framesInFlight;
     submittedFrameSerials_.assign(maxFramesInFlight_, 0);
@@ -671,40 +668,39 @@ void VulkanFrameExecutor::ResetFrameTracking(std::uint32_t framesInFlight) {
     lastSubmittedFrameSlot_ = 0;
 }
 
-auto VulkanFrameExecutor::GetDeviceFrame(std::uint32_t frameSlot) noexcept
-    -> VulkanDeviceFrameData* {
+auto FrameExecutor::GetDeviceFrame(std::uint32_t frameSlot) noexcept -> DeviceFrameData* {
     return frameSlot < deviceFrames_.size() ? &deviceFrames_[frameSlot] : nullptr;
 }
 
-auto VulkanFrameExecutor::GetDeviceFrame(std::uint32_t frameSlot) const noexcept
-    -> const VulkanDeviceFrameData* {
+auto FrameExecutor::GetDeviceFrame(std::uint32_t frameSlot) const noexcept
+    -> const DeviceFrameData* {
     return frameSlot < deviceFrames_.size() ? &deviceFrames_[frameSlot] : nullptr;
 }
 
-auto VulkanFrameExecutor::GetCurrentDeviceFrame() noexcept -> VulkanDeviceFrameData& {
-    VulkanDeviceFrameData* frame = GetDeviceFrame(currentFrameSlot_);
+auto FrameExecutor::GetCurrentDeviceFrame() noexcept -> DeviceFrameData& {
+    DeviceFrameData* frame = GetDeviceFrame(currentFrameSlot_);
     DUCT_ASSERT(frame != nullptr, "Current Vulkan device frame slot must be valid");
     return *frame;
 }
 
-auto VulkanFrameExecutor::GetCurrentDeviceFrame() const noexcept -> const VulkanDeviceFrameData& {
-    const VulkanDeviceFrameData* frame = GetDeviceFrame(currentFrameSlot_);
+auto FrameExecutor::GetCurrentDeviceFrame() const noexcept -> const DeviceFrameData& {
+    const DeviceFrameData* frame = GetDeviceFrame(currentFrameSlot_);
     DUCT_ASSERT(frame != nullptr, "Current Vulkan device frame slot must be valid");
     return *frame;
 }
 
-void VulkanFrameExecutor::FinishSubmittedFrame() noexcept {
+void FrameExecutor::FinishSubmittedFrame() noexcept {
     currentCommandList_.reset();
     AdvanceFrameSlot();
 }
 
-void VulkanFrameExecutor::UpdateGpuIdleFromSubmittedFrames() noexcept {
+void FrameExecutor::UpdateGpuIdleFromSubmittedFrames() noexcept {
     gpuIdle_ = !frameInProgress_ &&
                std::all_of(submittedFrameSerials_.begin(), submittedFrameSerials_.end(),
                            [](std::uint64_t serial) { return serial == 0; });
 }
 
-void VulkanFrameExecutor::AdvanceFrameSlot() noexcept {
+void FrameExecutor::AdvanceFrameSlot() noexcept {
     if (maxFramesInFlight_ == 0) {
         currentFrameSlot_ = 0;
         return;
@@ -712,19 +708,19 @@ void VulkanFrameExecutor::AdvanceFrameSlot() noexcept {
     currentFrameSlot_ = (currentFrameSlot_ + 1U) % maxFramesInFlight_;
 }
 
-void VulkanFrameExecutor::RecordVkFailure(const char* operation, VkResult result) {
+void FrameExecutor::RecordVkFailure(const char* operation, VkResult result) {
     callbacks_.recordVkFailure(operation, result);
 }
 
-void VulkanFrameExecutor::RecordDeviceLost(std::string message) {
+void FrameExecutor::RecordDeviceLost(std::string message) {
     callbacks_.recordDeviceLost(std::move(message));
 }
 
-auto VulkanFrameExecutor::DeviceLostMessage(const char* operation) const -> std::string {
+auto FrameExecutor::DeviceLostMessage(const char* operation) const -> std::string {
     return callbacks_.deviceLostMessage(operation);
 }
 
-auto VulkanFrameExecutor::IsDeviceLost() const noexcept -> bool {
+auto FrameExecutor::IsDeviceLost() const noexcept -> bool {
     return callbacks_.isDeviceLost();
 }
 

@@ -14,7 +14,7 @@ namespace duct::rhi::d3d12 {
 
 using namespace device_detail;
 
-void D3D12Device::Impl::ReleaseRetiredDescriptors() noexcept {
+void Device::Impl::ReleaseRetiredDescriptors() noexcept {
     const GpuProgressValue completed = RefreshCompletedGpuProgress();
     if (!completed.IsValid()) {
         return;
@@ -23,9 +23,9 @@ void D3D12Device::Impl::ReleaseRetiredDescriptors() noexcept {
     registries_.bindGroups.ReleaseRetired(completed);
 }
 
-[[nodiscard]] auto D3D12Device::Impl::ReleaseDescriptor(D3D12DescriptorAllocation allocation,
-                                                        GpuProgressValue lastUseProgress,
-                                                        const char* operation) -> Result<void> {
+[[nodiscard]] auto Device::Impl::ReleaseDescriptor(DescriptorAllocation allocation,
+                                                   GpuProgressValue lastUseProgress,
+                                                   const char* operation) -> Result<void> {
     auto release = lastUseProgress.IsValid()
                        ? descriptorStorage_.Retire(allocation, lastUseProgress.value)
                        : descriptorStorage_.ReleaseUnreferenced(allocation);
@@ -37,8 +37,8 @@ void D3D12Device::Impl::ReleaseRetiredDescriptors() noexcept {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto D3D12Device::Impl::ReleaseBindGroupDescriptors(D3D12BindGroupRecord& record,
-                                                                  const char* operation)
+[[nodiscard]] auto Device::Impl::ReleaseBindGroupDescriptors(BindGroupRecord& record,
+                                                             const char* operation)
     -> Result<void> {
     for (auto& descriptor : record.descriptors) {
         if (descriptor.hasView) {
@@ -63,7 +63,7 @@ void D3D12Device::Impl::ReleaseRetiredDescriptors() noexcept {
     return Result<void>::Ok();
 }
 
-auto D3D12Device::CreateShaderModule(const ShaderModuleDesc& desc) -> Result<ShaderHandle> {
+auto Device::CreateShaderModule(const ShaderModuleDesc& desc) -> Result<ShaderHandle> {
     if (!impl_ || !impl_->device_) {
         return Result<ShaderHandle>::Err(ErrorCode::NotInitialized,
                                          "D3D12 CreateShaderModule requires an initialized device",
@@ -75,7 +75,7 @@ auto D3D12Device::CreateShaderModule(const ShaderModuleDesc& desc) -> Result<Sha
                                          duct::ErrorSubsystem::Rendering);
     }
 
-    auto moduleResult = D3D12ShaderModule::Create(desc);
+    auto moduleResult = ShaderModule::Create(desc);
     if (moduleResult.IsErr()) {
         return duct::PropagateError(std::move(moduleResult).TakeError(),
                                     "D3D12Device::CreateShaderModule");
@@ -88,8 +88,8 @@ auto D3D12Device::CreateShaderModule(const ShaderModuleDesc& desc) -> Result<Sha
         return Result<ShaderHandle>::Err(std::move(recordResult).TakeError());
     }
 
-    D3D12ShaderModuleRecord& record = recordResult.Unwrap().get();
-    record.debugName = D3D12DebugName(desc.debugName);
+    ShaderModuleRecord& record = recordResult.Unwrap().get();
+    record.debugName = DebugName(desc.debugName);
     record.stage = desc.stage;
     record.format = desc.format;
     record.module = std::move(moduleResult).Unwrap();
@@ -97,19 +97,19 @@ auto D3D12Device::CreateShaderModule(const ShaderModuleDesc& desc) -> Result<Sha
     return Result<ShaderHandle>::Ok(handle);
 }
 
-void D3D12Device::DestroyShaderModule(ShaderHandle handle) noexcept {
+void Device::DestroyShaderModule(ShaderHandle handle) noexcept {
     if (!impl_) {
         return;
     }
     auto recordResult = impl_->registries_.shaderModules.Lookup(handle, "DestroyShaderModule");
     if (recordResult.IsOk()) {
-        D3D12ShaderModuleRecord& record = recordResult.Unwrap().get();
-        record.module = D3D12ShaderModule{};
+        ShaderModuleRecord& record = recordResult.Unwrap().get();
+        record.module = ShaderModule{};
     }
     impl_->registries_.shaderModules.Destroy(handle);
 }
 
-auto D3D12Device::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Result<PipelineHandle> {
+auto Device::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Result<PipelineHandle> {
     if (!impl_ || !impl_->device_) {
         return Result<PipelineHandle>::Err(
             ErrorCode::NotInitialized, "D3D12 CreatePipelineLayout requires an initialized device",
@@ -135,7 +135,7 @@ auto D3D12Device::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Result
         if (layoutRecord.IsErr()) {
             return Result<PipelineHandle>::Err(std::move(layoutRecord).TakeError());
         }
-        const D3D12BindGroupLayoutRecord& layoutData = layoutRecord.Unwrap().get();
+        const BindGroupLayoutRecord& layoutData = layoutRecord.Unwrap().get();
         bindGroupLayoutHandles.push_back(layout);
         std::vector<BindGroupLayoutEntry>& bindingCopy =
             layoutBindingCopies.emplace_back(layoutData.bindings);
@@ -169,8 +169,8 @@ auto D3D12Device::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Result
         return Result<PipelineHandle>::Err(std::move(recordResult).TakeError());
     }
 
-    D3D12PipelineLayoutRecord& record = recordResult.Unwrap().get();
-    record.debugName = D3D12DebugName(desc.debugName);
+    PipelineLayoutRecord& record = recordResult.Unwrap().get();
+    record.debugName = DebugName(desc.debugName);
     record.bindGroupLayouts = std::move(bindGroupLayoutHandles);
     record.pushConstantRanges = std::move(pushConstantRanges);
     record.rootSignature = std::move(rootSignature);
@@ -179,7 +179,7 @@ auto D3D12Device::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Result
     return Result<PipelineHandle>::Ok(handle);
 }
 
-void D3D12Device::DestroyPipelineLayout(PipelineHandle handle) noexcept {
+void Device::DestroyPipelineLayout(PipelineHandle handle) noexcept {
     if (!impl_) {
         return;
     }
@@ -192,7 +192,7 @@ void D3D12Device::DestroyPipelineLayout(PipelineHandle handle) noexcept {
     if (recordResult.IsErr()) {
         return;
     }
-    D3D12PipelineLayoutRecord& record = recordResult.Unwrap().get();
+    PipelineLayoutRecord& record = recordResult.Unwrap().get();
     if (record.lastUseProgress.IsValid()) {
         auto retire = impl_->registries_.pipelineLayouts.Retire(handle, record.lastUseProgress,
                                                                 "DestroyPipelineLayout");
@@ -209,7 +209,7 @@ void D3D12Device::DestroyPipelineLayout(PipelineHandle handle) noexcept {
     impl_->registries_.pipelineLayouts.Destroy(handle);
 }
 
-auto D3D12Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
+auto Device::CreateGraphicsPipeline(const rhi::GraphicsPipelineDesc& desc)
     -> Result<PipelineHandle> {
     if (!impl_ || !impl_->device_) {
         return Result<PipelineHandle>::Err(
@@ -251,9 +251,9 @@ auto D3D12Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
         return Result<PipelineHandle>::Err(std::move(fragmentShaderRecord).TakeError());
     }
 
-    const D3D12PipelineLayoutRecord& layoutData = layoutRecord.Unwrap().get();
-    const D3D12ShaderModuleRecord& vertexShaderData = vertexShaderRecord.Unwrap().get();
-    const D3D12ShaderModuleRecord& fragmentShaderData = fragmentShaderRecord.Unwrap().get();
+    const PipelineLayoutRecord& layoutData = layoutRecord.Unwrap().get();
+    const ShaderModuleRecord& vertexShaderData = vertexShaderRecord.Unwrap().get();
+    const ShaderModuleRecord& fragmentShaderData = fragmentShaderRecord.Unwrap().get();
     if (vertexShaderData.format != ShaderBytecodeFormat::Dxil ||
         !vertexShaderData.module.IsValid()) {
         return Result<PipelineHandle>::Err(
@@ -269,7 +269,7 @@ auto D3D12Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
             duct::ErrorSubsystem::Rendering);
     }
 
-    D3D12GraphicsPipelineDesc pipelineDesc;
+    GraphicsPipelineDesc pipelineDesc;
     pipelineDesc.vertexShader = &vertexShaderData.module;
     pipelineDesc.fragmentShader = &fragmentShaderData.module;
     pipelineDesc.rootSignature = &layoutData.rootSignature;
@@ -281,7 +281,7 @@ auto D3D12Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
     pipelineDesc.debugName = desc.debugName;
     pipelineDesc.enableDebugLabels = impl_->enableDebugLabels_;
 
-    auto pipelineResult = D3D12GraphicsPipeline::Create(*impl_->device_.Get(), pipelineDesc);
+    auto pipelineResult = GraphicsPipeline::Create(*impl_->device_.Get(), pipelineDesc);
     if (pipelineResult.IsErr()) {
         return duct::PropagateError(std::move(pipelineResult).TakeError(),
                                     "D3D12Device::CreateGraphicsPipeline");
@@ -295,8 +295,8 @@ auto D3D12Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
         return Result<PipelineHandle>::Err(std::move(recordResult).TakeError());
     }
 
-    D3D12GraphicsPipelineRecord& record = recordResult.Unwrap().get();
-    record.debugName = D3D12DebugName(desc.debugName);
+    GraphicsPipelineRecord& record = recordResult.Unwrap().get();
+    record.debugName = DebugName(desc.debugName);
     record.vertexShader = desc.vertexShader;
     record.fragmentShader = desc.fragmentShader;
     record.pipelineLayout = desc.pipelineLayout;
@@ -310,7 +310,7 @@ auto D3D12Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
     return Result<PipelineHandle>::Ok(handle);
 }
 
-void D3D12Device::DestroyGraphicsPipeline(PipelineHandle handle) noexcept {
+void Device::DestroyGraphicsPipeline(PipelineHandle handle) noexcept {
     if (!impl_) {
         return;
     }
@@ -324,7 +324,7 @@ void D3D12Device::DestroyGraphicsPipeline(PipelineHandle handle) noexcept {
     if (recordResult.IsErr()) {
         return;
     }
-    D3D12GraphicsPipelineRecord& record = recordResult.Unwrap().get();
+    GraphicsPipelineRecord& record = recordResult.Unwrap().get();
     if (record.lastUseProgress.IsValid()) {
         auto retire = impl_->registries_.graphicsPipelines.Retire(handle, record.lastUseProgress,
                                                                   "DestroyGraphicsPipeline");
@@ -334,18 +334,18 @@ void D3D12Device::DestroyGraphicsPipeline(PipelineHandle handle) noexcept {
         impl_->ReleaseRetired();
         return;
     }
-    record.pipeline = D3D12GraphicsPipeline{};
+    record.pipeline = GraphicsPipeline{};
     impl_->registries_.graphicsPipelines.Destroy(handle);
 }
 
-auto D3D12Device::CreateSampler(const SamplerDesc& desc) -> Result<SamplerHandle> {
+auto Device::CreateSampler(const SamplerDesc& desc) -> Result<SamplerHandle> {
     if (!impl_) {
         return Result<SamplerHandle>::Err(ErrorCode::NotInitialized,
                                           "D3D12 CreateSampler requires an initialized device",
                                           duct::ErrorSubsystem::Rendering);
     }
     DUCT_TRY(Validate(desc));
-    auto nativeDesc = BuildD3D12SamplerDesc(desc);
+    auto nativeDesc = BuildSamplerDesc(desc);
     if (nativeDesc.IsErr()) {
         return Result<SamplerHandle>::Err(std::move(nativeDesc).TakeError());
     }
@@ -355,19 +355,19 @@ auto D3D12Device::CreateSampler(const SamplerDesc& desc) -> Result<SamplerHandle
     if (recordResult.IsErr()) {
         return Result<SamplerHandle>::Err(std::move(recordResult).TakeError());
     }
-    D3D12SamplerRecord& record = recordResult.Unwrap().get();
+    SamplerRecord& record = recordResult.Unwrap().get();
     record.desc = desc;
-    record.debugName = D3D12DebugName(desc.debugName);
+    record.debugName = DebugName(desc.debugName);
     return Result<SamplerHandle>::Ok(handle);
 }
 
-void D3D12Device::DestroySampler(SamplerHandle handle) noexcept {
+void Device::DestroySampler(SamplerHandle handle) noexcept {
     if (impl_) {
         impl_->registries_.samplers.Destroy(handle);
     }
 }
 
-auto D3D12Device::CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
+auto Device::CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
     -> Result<BindGroupLayoutHandle> {
     if (!impl_ || !impl_->device_) {
         return Result<BindGroupLayoutHandle>::Err(
@@ -384,18 +384,18 @@ auto D3D12Device::CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
         return Result<BindGroupLayoutHandle>::Err(std::move(recordResult).TakeError());
     }
 
-    D3D12BindGroupLayoutRecord& record = recordResult.Unwrap().get();
+    BindGroupLayoutRecord& record = recordResult.Unwrap().get();
     record.bindings.assign(desc.bindings.begin(), desc.bindings.end());
     return Result<BindGroupLayoutHandle>::Ok(handle);
 }
 
-void D3D12Device::DestroyBindGroupLayout(BindGroupLayoutHandle handle) noexcept {
+void Device::DestroyBindGroupLayout(BindGroupLayoutHandle handle) noexcept {
     if (impl_) {
         impl_->registries_.bindGroupLayouts.Destroy(handle);
     }
 }
 
-auto D3D12Device::AllocateBindGroup(BindGroupLayoutHandle layout) -> Result<BindGroupHandle> {
+auto Device::AllocateBindGroup(BindGroupLayoutHandle layout) -> Result<BindGroupHandle> {
     if (!impl_) {
         return Result<BindGroupHandle>::Err(
             ErrorCode::NotInitialized, "D3D12 AllocateBindGroup requires an initialized device",
@@ -410,7 +410,7 @@ auto D3D12Device::AllocateBindGroup(BindGroupLayoutHandle layout) -> Result<Bind
     if (layoutRecord.IsErr()) {
         return Result<BindGroupHandle>::Err(std::move(layoutRecord).TakeError());
     }
-    const D3D12BindGroupLayoutRecord& layoutData = layoutRecord.Unwrap().get();
+    const BindGroupLayoutRecord& layoutData = layoutRecord.Unwrap().get();
     const BindGroupHandle handle =
         impl_->registries_.bindGroups.Allocate(layoutData.debugName.c_str());
     auto bindGroupRecord = impl_->registries_.bindGroups.Lookup(handle, "AllocateBindGroup");
@@ -419,7 +419,7 @@ auto D3D12Device::AllocateBindGroup(BindGroupLayoutHandle layout) -> Result<Bind
         return Result<BindGroupHandle>::Err(std::move(bindGroupRecord).TakeError());
     }
 
-    D3D12BindGroupRecord& record = bindGroupRecord.Unwrap().get();
+    BindGroupRecord& record = bindGroupRecord.Unwrap().get();
     record.layout = layout;
     record.descriptors.reserve(layoutData.bindings.size());
 
@@ -434,12 +434,12 @@ auto D3D12Device::AllocateBindGroup(BindGroupLayoutHandle layout) -> Result<Bind
     };
 
     for (const BindGroupLayoutEntry& binding : layoutData.bindings) {
-        D3D12BindGroupRecord::DescriptorSlot slot;
+        BindGroupRecord::DescriptorSlot slot;
         slot.binding = binding.binding;
         slot.type = binding.type;
 
         auto allocateView = [&]() -> Result<void> {
-            auto allocation = impl_->descriptorStorage_.Allocate(D3D12DescriptorHeapKind::View);
+            auto allocation = impl_->descriptorStorage_.Allocate(DescriptorHeapKind::View);
             if (allocation.IsErr()) {
                 return Result<void>::Err(std::move(allocation)
                                              .TakeError()
@@ -453,7 +453,7 @@ auto D3D12Device::AllocateBindGroup(BindGroupLayoutHandle layout) -> Result<Bind
         };
 
         auto allocateSampler = [&]() -> Result<void> {
-            auto allocation = impl_->descriptorStorage_.Allocate(D3D12DescriptorHeapKind::Sampler);
+            auto allocation = impl_->descriptorStorage_.Allocate(DescriptorHeapKind::Sampler);
             if (allocation.IsErr()) {
                 return Result<void>::Err(std::move(allocation)
                                              .TakeError()
@@ -505,7 +505,7 @@ auto D3D12Device::AllocateBindGroup(BindGroupLayoutHandle layout) -> Result<Bind
     return Result<BindGroupHandle>::Ok(handle);
 }
 
-void D3D12Device::FreeBindGroup(BindGroupHandle set) noexcept {
+void Device::FreeBindGroup(BindGroupHandle set) noexcept {
     if (!impl_) {
         return;
     }
@@ -514,7 +514,7 @@ void D3D12Device::FreeBindGroup(BindGroupHandle set) noexcept {
         return;
     }
 
-    D3D12BindGroupRecord& record = recordResult.Unwrap().get();
+    BindGroupRecord& record = recordResult.Unwrap().get();
     if (impl_->IsFrameInProgress()) {
         DUCT_LOG_ERROR(log::Category{"D3D12"},
                        "FreeBindGroup rejected while a D3D12 frame is active; retire bind groups "
@@ -541,7 +541,7 @@ void D3D12Device::FreeBindGroup(BindGroupHandle set) noexcept {
     impl_->registries_.bindGroups.Destroy(set);
 }
 
-auto D3D12Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<void> {
+auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<void> {
     if (!impl_ || !impl_->device_) {
         return Result<void>::Err(ErrorCode::NotInitialized,
                                  "D3D12 UpdateBindGroup requires an initialized device",
@@ -563,7 +563,7 @@ auto D3D12Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Res
         if (bindGroupRecord.IsErr()) {
             return Result<void>::Err(std::move(bindGroupRecord).TakeError());
         }
-        D3D12BindGroupRecord& bindGroup = bindGroupRecord.Unwrap().get();
+        BindGroupRecord& bindGroup = bindGroupRecord.Unwrap().get();
         if (impl_->currentCommandList_ != nullptr) {
             const auto usedBindGroups = impl_->currentCommandList_->UsedBindGroups();
             if (std::find(usedBindGroups.begin(), usedBindGroups.end(), write.bindGroup) !=
@@ -592,7 +592,7 @@ auto D3D12Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Res
         if (layoutRecord.IsErr()) {
             return Result<void>::Err(std::move(layoutRecord).TakeError());
         }
-        const D3D12BindGroupLayoutRecord& layout = layoutRecord.Unwrap().get();
+        const BindGroupLayoutRecord& layout = layoutRecord.Unwrap().get();
         const BindGroupLayoutEntry* binding = FindBindingEntry(layout.bindings, write.binding);
         if (binding == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData,
@@ -612,7 +612,7 @@ auto D3D12Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Res
                                      duct::ErrorSubsystem::Rendering);
         }
 
-        D3D12BindGroupRecord::DescriptorSlot* descriptor =
+        BindGroupRecord::DescriptorSlot* descriptor =
             FindDescriptorSlot(bindGroup.descriptors, write.binding);
         if (descriptor == nullptr) {
             return Result<void>::Err(
@@ -634,7 +634,7 @@ auto D3D12Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Res
             if (bufferRecord.IsErr()) {
                 return Result<void>::Err(std::move(bufferRecord).TakeError());
             }
-            const D3D12BufferRecord& buffer = bufferRecord.Unwrap().get();
+            const BufferRecord& buffer = bufferRecord.Unwrap().get();
             if (!HasAnyFlag(buffer.info.usage, BufferUsage::Uniform)) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
@@ -689,7 +689,7 @@ auto D3D12Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Res
             if (textureRecord.IsErr()) {
                 return Result<void>::Err(std::move(textureRecord).TakeError());
             }
-            const D3D12TextureRecord& texture = textureRecord.Unwrap().get();
+            const TextureRecord& texture = textureRecord.Unwrap().get();
             if (!HasAnyFlag(texture.info.usage, TextureUsage::Sampled)) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
@@ -717,7 +717,7 @@ auto D3D12Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Res
             if (samplerRecord.IsErr()) {
                 return Result<void>::Err(std::move(samplerRecord).TakeError());
             }
-            auto samplerDesc = BuildD3D12SamplerDesc(samplerRecord.Unwrap().get().desc);
+            auto samplerDesc = BuildSamplerDesc(samplerRecord.Unwrap().get().desc);
             if (samplerDesc.IsErr()) {
                 return Result<void>::Err(std::move(samplerDesc).TakeError());
             }

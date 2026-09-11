@@ -30,7 +30,7 @@ Floating Tool Window
     or recursive Binary Split
 ```
 
-浮窗不是第二套 Workspace，也不是独立 Dock 系统。`WorkspaceSession` 继续拥有唯一
+浮窗不是第二套 Workspace，也不是独立 Dock 系统。`editor::workspace::Session` 继续拥有唯一
 Accepted State；`floatingRoots` 只是同一 `NodeArena` 中若干 Pane tree 的宿主归属。Primary 与浮窗之间、
 浮窗与浮窗之间的移动都走同一个 Pane Tab / Pane Group 手势、Candidate、Normalize、Validate 和原子提交
 路径。
@@ -41,7 +41,7 @@ Accepted State；`floatingRoots` 只是同一 `NodeArena` 中若干 Pane tree �
 
 ```text
 Workbench
-  owns WorkspaceSession
+  owns editor::workspace::Session
         |
         v
 ProductSurface
@@ -78,9 +78,9 @@ Application / platform / RHI
 
 | 身份 | owner | 生命周期 | 是否持久化 |
 |------|-------|----------|------------|
-| Pane / Node identity | `WorkspaceSession` | Workspace topology | 是 |
-| Floating root + logical rect | `WorkspaceSession` | Workspace topology | 是 |
-| `FloatingWindowId` | `WorkspaceSession` | 当前进程的 materialization | 否，加载时重新分配 |
+| Pane / Node identity | `editor::workspace::Session` | Workspace topology | 是 |
+| Floating root + logical rect | `editor::workspace::Session` | Workspace topology | 是 |
+| `editor::workspace::FloatingWindowId` | `editor::workspace::Session` | 当前进程的 materialization | 否，加载时重新分配 |
 | DGUI platform viewport id | DGUI / ImGui backend | native host | 否 |
 | `platform::WindowId` | Platform / backend | native Window | 否 |
 | presentation target | RHI / Application / backend | GPU presentation | 否 |
@@ -182,7 +182,7 @@ Windows owned Tool Window 使用真实 Primary Window 作为 native owner：它�
 
 点击浮窗 X 或收到该 Window 的 native close：
 
-1. 产生带 `baseRevision` 的 `CloseFloatingWindowIntent`；
+1. 产生带 `baseRevision` 的 `editor::workspace::CloseFloatingWindowIntent`；
 2. Session 原子移除完整 floating root，并把其中 Pane 写入既有 hidden/recovery 状态；
 3. runtime mapping 注销，backend 安全退休原生资源；
 4. Pane 通过 Window 菜单的既有 Show 路径逐个恢复。

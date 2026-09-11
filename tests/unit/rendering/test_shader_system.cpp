@@ -30,13 +30,13 @@ using namespace duct::shader;
 }
 
 TEST(ShaderLibrary, RejectsAmbiguousVariantLookupWithoutStage) {
-    auto library = ShaderLibrary::LoadFromPackageRoot(RepoShaderRoot());
+    auto library = Library::LoadFromPackageRoot(RepoShaderRoot());
     ASSERT_TRUE(library.IsOk()) << library.GetError().Message();
 
-    ShaderVariantKey key;
-    key.shader = ShaderId{"scene_renderer.forward"};
+    VariantKey key;
+    key.shader = Id{"scene_renderer.forward"};
     key.variant = "standard_pbr";
-    key.entryPoint = ShaderEntryPointId{"main"};
+    key.entryPoint = EntryPointId{"main"};
 
     auto package = library.Unwrap().FindVariant(key, rhi::Backend::Vulkan);
     ASSERT_TRUE(package.IsErr());
@@ -44,18 +44,18 @@ TEST(ShaderLibrary, RejectsAmbiguousVariantLookupWithoutStage) {
 }
 
 TEST(ShaderLibrary, LooksUpSpecificStageWithoutPathContract) {
-    auto library = ShaderLibrary::LoadFromPackageRoot(RepoShaderRoot());
+    auto library = Library::LoadFromPackageRoot(RepoShaderRoot());
     ASSERT_TRUE(library.IsOk()) << library.GetError().Message();
 
-    ShaderVariantKey key;
-    key.shader = ShaderId{"scene_renderer.forward"};
+    VariantKey key;
+    key.shader = Id{"scene_renderer.forward"};
     key.variant = "standard_pbr";
-    key.entryPoint = ShaderEntryPointId{"main"};
+    key.entryPoint = EntryPointId{"main"};
 
     auto vertexPackage =
-        library.Unwrap().FindVariantStage(key, ShaderStage::Vertex, rhi::Backend::Vulkan);
+        library.Unwrap().FindVariantStage(key, Stage::Vertex, rhi::Backend::Vulkan);
     ASSERT_TRUE(vertexPackage.IsOk()) << vertexPackage.GetError().Message();
-    EXPECT_EQ(vertexPackage.Unwrap().stage, ShaderStage::Vertex);
+    EXPECT_EQ(vertexPackage.Unwrap().stage, Stage::Vertex);
     EXPECT_EQ(vertexPackage.Unwrap().packageVersion.major, 1U);
     EXPECT_EQ(vertexPackage.Unwrap().bytecode.format, rhi::ShaderBytecodeFormat::Spirv);
     EXPECT_FALSE(vertexPackage.Unwrap().bytecode.bytes.empty());
@@ -63,9 +63,9 @@ TEST(ShaderLibrary, LooksUpSpecificStageWithoutPathContract) {
     EXPECT_FALSE(vertexPackage.Unwrap().compilerVersion.empty());
 
     auto fragmentPackage =
-        library.Unwrap().FindVariantStage(key, ShaderStage::Fragment, rhi::Backend::Vulkan);
+        library.Unwrap().FindVariantStage(key, Stage::Fragment, rhi::Backend::Vulkan);
     ASSERT_TRUE(fragmentPackage.IsOk()) << fragmentPackage.GetError().Message();
-    EXPECT_EQ(fragmentPackage.Unwrap().stage, ShaderStage::Fragment);
+    EXPECT_EQ(fragmentPackage.Unwrap().stage, Stage::Fragment);
     EXPECT_NE(vertexPackage.Unwrap().bytecode.contentHash,
               fragmentPackage.Unwrap().bytecode.contentHash);
 }
@@ -97,16 +97,15 @@ TEST(ShaderLibrary, LoadsD3D12DxilPackageWithoutVulkanFallback) {
                     "d3d12_forward.vs.dxil|dxc-test-dxil-v1\n";
     }
 
-    auto library = ShaderLibrary::LoadFromPackageRoot(packageRoot);
+    auto library = Library::LoadFromPackageRoot(packageRoot);
     ASSERT_TRUE(library.IsOk()) << library.GetError().Message();
 
-    ShaderVariantKey key;
-    key.shader = ShaderId{"d3d12.forward"};
+    VariantKey key;
+    key.shader = Id{"d3d12.forward"};
     key.variant = "standard_pbr";
-    key.entryPoint = ShaderEntryPointId{"main"};
+    key.entryPoint = EntryPointId{"main"};
 
-    auto d3d12Package =
-        library.Unwrap().FindVariantStage(key, ShaderStage::Vertex, rhi::Backend::D3D12);
+    auto d3d12Package = library.Unwrap().FindVariantStage(key, Stage::Vertex, rhi::Backend::D3D12);
     ASSERT_TRUE(d3d12Package.IsOk()) << d3d12Package.GetError().Message();
     EXPECT_EQ(d3d12Package.Unwrap().bytecode.format, rhi::ShaderBytecodeFormat::Dxil);
     EXPECT_EQ(d3d12Package.Unwrap().compilerVersion, "dxc-test-dxil-v1");
@@ -114,7 +113,7 @@ TEST(ShaderLibrary, LoadsD3D12DxilPackageWithoutVulkanFallback) {
     EXPECT_FALSE(d3d12Package.Unwrap().reflection.vertexInput.attributes.empty());
 
     auto vulkanPackage =
-        library.Unwrap().FindVariantStage(key, ShaderStage::Vertex, rhi::Backend::Vulkan);
+        library.Unwrap().FindVariantStage(key, Stage::Vertex, rhi::Backend::Vulkan);
     ASSERT_TRUE(vulkanPackage.IsOk()) << vulkanPackage.GetError().Message();
     EXPECT_EQ(vulkanPackage.Unwrap().bytecode.format, rhi::ShaderBytecodeFormat::Spirv);
     EXPECT_EQ(vulkanPackage.Unwrap().compilerVersion, "glslang-test-spirv-v1");
@@ -141,15 +140,14 @@ TEST(ShaderLibrary, LoadsCrLfManifestWithoutPollutingPackageFields) {
                     "glslang-test-crlf-v1\r\n";
     }
 
-    auto library = ShaderLibrary::LoadFromPackageRoot(packageRoot);
+    auto library = Library::LoadFromPackageRoot(packageRoot);
     ASSERT_TRUE(library.IsOk()) << library.GetError().Message();
 
-    ShaderVariantKey key;
-    key.shader = ShaderId{"crlf.shader"};
+    VariantKey key;
+    key.shader = Id{"crlf.shader"};
     key.variant = "standard";
-    key.entryPoint = ShaderEntryPointId{"main"};
-    auto package =
-        library.Unwrap().FindVariantStage(key, ShaderStage::Vertex, rhi::Backend::Vulkan);
+    key.entryPoint = EntryPointId{"main"};
+    auto package = library.Unwrap().FindVariantStage(key, Stage::Vertex, rhi::Backend::Vulkan);
     ASSERT_TRUE(package.IsOk()) << package.GetError().Message();
     EXPECT_EQ(package.Unwrap().compilerVersion, "glslang-test-crlf-v1");
 
@@ -157,22 +155,22 @@ TEST(ShaderLibrary, LoadsCrLfManifestWithoutPollutingPackageFields) {
 }
 
 TEST(ShaderLibrary, MissingPackageAndVariantAreDiagnosticErrors) {
-    auto library = ShaderLibrary::LoadFromPackageRoot(RepoShaderRoot());
+    auto library = Library::LoadFromPackageRoot(RepoShaderRoot());
     ASSERT_TRUE(library.IsOk()) << library.GetError().Message();
 
-    ShaderVariantKey missingPackage;
-    missingPackage.shader = ShaderId{"missing.package"};
+    VariantKey missingPackage;
+    missingPackage.shader = Id{"missing.package"};
     missingPackage.variant = "standard_pbr";
-    missingPackage.entryPoint = ShaderEntryPointId{"main"};
+    missingPackage.entryPoint = EntryPointId{"main"};
     auto missingPackageResult = library.Unwrap().FindVariant(missingPackage, rhi::Backend::Vulkan);
     EXPECT_TRUE(missingPackageResult.IsErr());
     EXPECT_NE(std::string(missingPackageResult.GetError().Message()).find("missing shader package"),
               std::string::npos);
 
-    ShaderVariantKey missingVariant;
-    missingVariant.shader = ShaderId{"scene_renderer.forward"};
+    VariantKey missingVariant;
+    missingVariant.shader = Id{"scene_renderer.forward"};
     missingVariant.variant = "not_a_variant";
-    missingVariant.entryPoint = ShaderEntryPointId{"main"};
+    missingVariant.entryPoint = EntryPointId{"main"};
     auto missingVariantResult = library.Unwrap().FindVariant(missingVariant, rhi::Backend::Vulkan);
     EXPECT_TRUE(missingVariantResult.IsErr());
     EXPECT_NE(std::string(missingVariantResult.GetError().Message()).find("missing shader variant"),
@@ -180,12 +178,12 @@ TEST(ShaderLibrary, MissingPackageAndVariantAreDiagnosticErrors) {
 }
 
 TEST(ShaderLibrary, BackendBytecodeFormatMismatchFailsWithoutFallback) {
-    ShaderPackage dxilPackage;
-    dxilPackage.id = ShaderId{"d3d12.forward"};
-    dxilPackage.packageVersion = ShaderPackageVersion{1, 0};
+    Package dxilPackage;
+    dxilPackage.id = Id{"d3d12.forward"};
+    dxilPackage.packageVersion = PackageVersion{1, 0};
     dxilPackage.variant = "standard_pbr";
-    dxilPackage.entryPoint = ShaderEntryPointId{"main"};
-    dxilPackage.stage = ShaderStage::Vertex;
+    dxilPackage.entryPoint = EntryPointId{"main"};
+    dxilPackage.stage = Stage::Vertex;
     dxilPackage.bytecode.format = rhi::ShaderBytecodeFormat::Dxil;
     dxilPackage.bytecode.bytes = {std::byte{'D'}, std::byte{'X'}, std::byte{'B'}, std::byte{'C'}};
 
@@ -197,7 +195,7 @@ TEST(ShaderLibrary, BackendBytecodeFormatMismatchFailsWithoutFallback) {
     auto d3d12Result = ValidatePackageForBackend(dxilPackage, rhi::Backend::D3D12);
     EXPECT_TRUE(d3d12Result.IsOk()) << d3d12Result.GetError().Message();
 
-    ShaderPackage spirvPackage = dxilPackage;
+    Package spirvPackage = dxilPackage;
     spirvPackage.bytecode.format = rhi::ShaderBytecodeFormat::Spirv;
     const auto spirvBytes = MakeTestSpirvBytes();
     spirvPackage.bytecode.bytes.assign(spirvBytes.begin(), spirvBytes.end());
@@ -218,8 +216,8 @@ TEST(ShaderLibrary, BackendBytecodeFormatMismatchFailsWithoutFallback) {
 }
 
 TEST(ShaderReflection, RejectsPipelineLayoutMismatch) {
-    ShaderReflection reflection;
-    reflection.resources.push_back(ShaderResourceBinding{
+    Reflection reflection;
+    reflection.resources.push_back(ResourceBinding{
         .group = BindingGroupId{"Frame"},
         .name = "PerFrame",
         .slot = 0,
@@ -231,7 +229,7 @@ TEST(ShaderReflection, RejectsPipelineLayoutMismatch) {
     PipelineLayoutDescriptor layout;
     layout.groups.push_back(PipelineLayoutGroup{
         .group = BindingGroupId{"Frame"},
-        .resources = {ShaderResourceBinding{
+        .resources = {ResourceBinding{
             .group = BindingGroupId{"Frame"},
             .name = "PerFrame",
             .slot = 0,
@@ -251,7 +249,7 @@ TEST(ShaderReflection, ValidatesNamedBindlessLayoutRolesAndNumbering) {
     PipelineLayoutDescriptor layout;
     layout.groups.push_back(PipelineLayoutGroup{
         .group = BindingGroupId{"GlobalFrame"},
-        .resources = {ShaderResourceBinding{
+        .resources = {ResourceBinding{
             .group = BindingGroupId{"GlobalFrame"},
             .name = "PerFrame",
             .slot = 0,
@@ -262,7 +260,7 @@ TEST(ShaderReflection, ValidatesNamedBindlessLayoutRolesAndNumbering) {
     });
     layout.groups.push_back(PipelineLayoutGroup{
         .group = BindingGroupId{"BindlessSampledTextures"},
-        .resources = {ShaderResourceBinding{
+        .resources = {ResourceBinding{
             .group = BindingGroupId{"BindlessSampledTextures"},
             .name = "MaterialTextures",
             .slot = 0,
@@ -294,7 +292,7 @@ TEST(ShaderReflection, RejectsMaterialSceneConventionalFallbackRoles) {
     PipelineLayoutDescriptor layout;
     layout.groups.push_back(PipelineLayoutGroup{
         .group = BindingGroupId{"Material"},
-        .resources = {ShaderResourceBinding{
+        .resources = {ResourceBinding{
             .group = BindingGroupId{"Material"},
             .name = "Albedo",
             .slot = 1,
@@ -316,18 +314,18 @@ TEST(RayTracingShaderSchema, ValidatesStageAndUnsupportedBackendDiagnostics) {
     RayTracingPipelineDescriptor desc;
     desc.pipelineName = "rt_probe";
     desc.stages.push_back(RayTracingShaderStage{
-        .package = ShaderId{"rt.probe"},
-        .entryPoint = ShaderEntryPointId{"main"},
+        .package = Id{"rt.probe"},
+        .entryPoint = EntryPointId{"main"},
         .stage = RayTracingStageKind::RayGeneration,
     });
     desc.stages.push_back(RayTracingShaderStage{
-        .package = ShaderId{"rt.probe"},
-        .entryPoint = ShaderEntryPointId{"main"},
+        .package = Id{"rt.probe"},
+        .entryPoint = EntryPointId{"main"},
         .stage = RayTracingStageKind::Miss,
     });
     desc.stages.push_back(RayTracingShaderStage{
-        .package = ShaderId{"rt.probe"},
-        .entryPoint = ShaderEntryPointId{"main"},
+        .package = Id{"rt.probe"},
+        .entryPoint = EntryPointId{"main"},
         .stage = RayTracingStageKind::ClosestHit,
     });
     desc.sbt = ShaderBindingTableLayout{
@@ -337,12 +335,12 @@ TEST(RayTracingShaderSchema, ValidatesStageAndUnsupportedBackendDiagnostics) {
     };
 
     auto setup = ValidateRayTracingPipelineSetup(desc, rhi::Backend::Vulkan,
-                                                 ShaderFeatureSet{.rayTracing = false});
+                                                 FeatureSet{.rayTracing = false});
     EXPECT_TRUE(setup.IsErr());
     EXPECT_NE(std::string(setup.GetError().Message()).find("ray tracing unsupported"), std::string::npos);
 
-    auto supported = ValidateRayTracingPipelineSetup(desc, rhi::Backend::D3D12,
-                                                     ShaderFeatureSet{.rayTracing = true});
+    auto supported =
+        ValidateRayTracingPipelineSetup(desc, rhi::Backend::D3D12, FeatureSet{.rayTracing = true});
     EXPECT_TRUE(supported.IsOk()) << supported.GetError().Message();
 }
 

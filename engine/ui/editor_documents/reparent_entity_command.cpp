@@ -14,17 +14,17 @@ namespace duct::editor_documents {
 namespace {
 
 [[nodiscard]] auto ResolveSceneWorld(editor_framework::ICommandContext& ctx)
-    -> Result<scene::SceneWorld*> {
+    -> Result<scene::World*> {
     auto* sceneContext = dynamic_cast<SceneCommandContext*>(&ctx);
     if (sceneContext == nullptr) {
-        return Result<scene::SceneWorld*>::Err(
-            ErrorCode::ComponentTypeMismatch, "ReparentEntityCommand: expected SceneCommandContext",
-            duct::ErrorSubsystem::Editor);
+        return Result<scene::World*>::Err(ErrorCode::ComponentTypeMismatch,
+                                          "ReparentEntityCommand: expected SceneCommandContext",
+                                          duct::ErrorSubsystem::Editor);
     }
-    return Result<scene::SceneWorld*>::Ok(&sceneContext->World());
+    return Result<scene::World*>::Ok(&sceneContext->World());
 }
 
-[[nodiscard]] auto FindSiblingIndex(const scene::SceneWorld& world, ecs::EntityHandle parent,
+[[nodiscard]] auto FindSiblingIndex(const scene::World& world, ecs::EntityHandle parent,
                                     ecs::EntityHandle child) -> Result<std::size_t> {
     const auto children = world.GetChildren(parent);
     const auto found = std::find(children.begin(), children.end(), child);
@@ -48,7 +48,7 @@ ReparentEntityCommand::ReparentEntityCommand(ConstructionToken, core::SceneEntit
     : childId_(childId), beforeParentId_(beforeParentId), afterParentId_(afterParentId),
       beforeSiblingIndex_(beforeSiblingIndex), afterSiblingIndex_(afterSiblingIndex) {}
 
-auto ReparentEntityCommand::Create(scene::SceneWorld& world, core::SceneEntityId childId,
+auto ReparentEntityCommand::Create(scene::World& world, core::SceneEntityId childId,
                                    std::optional<core::SceneEntityId> afterParentId)
     -> Result<std::unique_ptr<ReparentEntityCommand>> {
     auto child = world.FindBySceneId(childId);
@@ -110,7 +110,7 @@ auto ReparentEntityCommand::WriteParent(editor_framework::ICommandContext& ctx,
     if (worldResult.IsErr()) {
         return Result<void>::Err(std::move(worldResult).TakeError());
     }
-    scene::SceneWorld& world = *worldResult.Unwrap();
+    scene::World& world = *worldResult.Unwrap();
 
     auto child = world.FindBySceneId(childId_);
     if (!child.has_value()) {

@@ -14,34 +14,31 @@
 #include <utility>
 #include <vector>
 
-namespace duct::editor::detail {
+namespace duct::editor::project_manager {
 
-[[nodiscard]] auto DrawTemplateCard(const DrawContext& context,
-                                    const ProjectManagerSurfaceLayout& layout,
-                                    const dgui::Vec2& min, const dgui::Vec2& max,
-                                    float previewHeight, const ProjectManagerTemplateView& item,
-                                    std::size_t index, ProjectManagerSurfaceState& state)
-    -> Result<void> {
-    std::array<ProjectManagerTagDesc, 2> tags{};
+[[nodiscard]] auto ComposeTemplateCard(const DrawContext& context, const SurfaceLayout& layout,
+                                       const dgui::Vec2& min, const dgui::Vec2& max,
+                                       float previewHeight, const TemplateView& item,
+                                       std::size_t index, SurfaceState& state) -> Result<void> {
+    std::array<TagDesc, 2> tags{};
     for (std::size_t tagIndex = 0; tagIndex < item.tags.size(); ++tagIndex) {
-        tags[tagIndex] = ProjectManagerTagDesc{
+        tags[tagIndex] = TagDesc{
             .label = item.tags[tagIndex].label,
             .tone = item.tags[tagIndex].tone,
         };
     }
-    auto card = DrawProjectManagerTemplateCard(
-        Controls(context),
-        ProjectManagerTemplateCardDesc{
-            .stableId = item.stableId.data(),
-            .name = item.name,
-            .descriptionLine1 = item.descriptionLine1,
-            .descriptionLine2 = item.descriptionLine2,
-            .tags = std::span<const ProjectManagerTagDesc>{tags.data(), item.tags.size()},
-            .min = min,
-            .max = max,
-            .previewHeight = previewHeight,
-            .selected = state.selectedTemplateIndex == static_cast<int>(index),
-        });
+    auto card = DrawTemplateCard(
+        Controls(context), TemplateCardDesc{
+                               .stableId = item.stableId.data(),
+                               .name = item.name,
+                               .descriptionLine1 = item.descriptionLine1,
+                               .descriptionLine2 = item.descriptionLine2,
+                               .tags = std::span<const TagDesc>{tags.data(), item.tags.size()},
+                               .min = min,
+                               .max = max,
+                               .previewHeight = previewHeight,
+                               .selected = state.selectedTemplateIndex == static_cast<int>(index),
+                           });
     if (card.IsErr()) {
         return Result<void>::Err(std::move(card).TakeError());
     }
@@ -55,13 +52,12 @@ namespace duct::editor::detail {
 }
 
 [[nodiscard]] auto DrawTemplateList(const DrawContext& context, const dgui::Vec2& origin,
-                                    const ProjectManagerSurfaceLayout& layout,
-                                    const ProjectManagerContentView& content,
-                                    ProjectManagerSurfaceState& state,
-                                    std::span<const std::size_t> visible) -> Result<void> {
+                                    const SurfaceLayout& layout, const ContentView& content,
+                                    SurfaceState& state, std::span<const std::size_t> visible)
+    -> Result<void> {
     const dgui::Vec2 min = Min(origin, layout.projectList);
     const dgui::Vec2 max = Max(origin, layout.projectList);
-    DrawProjectManagerPanelFrame(Controls(context), min, max);
+    DrawPanelFrame(Controls(context), min, max);
 
     auto cursor = SetCanvasCursor(context, min);
     if (cursor.IsErr()) {
@@ -101,18 +97,18 @@ namespace duct::editor::detail {
 
             const dgui::Vec2 gridOrigin = child.canvas.CursorScreenPosition();
             const float availableWidth = child.canvas.ContentRegionAvailable().x;
-            auto columnCount = ResolveProjectManagerTemplateColumnCount(
-                availableWidth / context.uiScale.Value(), layout.responsiveClass);
+            auto columnCount = ResolveTemplateColumnCount(availableWidth / context.uiScale.Value(),
+                                                          layout.responsiveClass);
             if (columnCount.IsErr()) {
                 result = Result<void>::Err(std::move(columnCount).TakeError());
             } else {
                 const int columns = columnCount.Unwrap();
-                const float cardGap = Scaled(context, kProjectManagerTemplateCardGap);
+                const float cardGap = Scaled(context, kTemplateCardGap);
                 const float cardWidth =
                     (availableWidth - cardGap * static_cast<float>(columns - 1)) /
                     static_cast<float>(columns);
                 auto previewHeight =
-                    ResolveProjectManagerTemplatePreviewHeight(cardWidth - Scaled(context, 20.0F));
+                    ResolveTemplatePreviewHeight(cardWidth - Scaled(context, 20.0F));
                 if (previewHeight.IsErr()) {
                     result = Result<void>::Err(std::move(previewHeight).TakeError());
                 } else {
@@ -128,7 +124,7 @@ namespace duct::editor::detail {
                             gridOrigin.y + static_cast<float>(row) * (cardHeight + cardGap)};
                         const dgui::Vec2 cardMax{cardMin.x + cardWidth, cardMin.y + cardHeight};
                         const std::size_t itemIndex = visible[visibleIndex];
-                        auto card = DrawTemplateCard(
+                        auto card = ComposeTemplateCard(
                             child, layout, cardMin, cardMax, previewHeight.Unwrap(),
                             content.templates[itemIndex], itemIndex, state);
                         if (card.IsErr()) {
@@ -137,11 +133,11 @@ namespace duct::editor::detail {
                         }
                     }
                     if (visible.empty()) {
-                        DrawProjectManagerCenteredMessage(
+                        DrawCenteredMessage(
                             Controls(child), "No matching templates",
                             dgui::Vec2{gridOrigin.x, gridOrigin.y + Scaled(context, 48.0F)},
                             dgui::Vec2{gridOrigin.x + availableWidth,
-                                           gridOrigin.y + Scaled(context, 48.0F)});
+                                       gridOrigin.y + Scaled(context, 48.0F)});
                     }
                     const std::size_t rowCount =
                         (visible.size() + static_cast<std::size_t>(columns) - 1U) /
@@ -167,20 +163,17 @@ namespace duct::editor::detail {
 }
 
 [[nodiscard]] auto DrawTemplateDetailPanel(const DrawContext& context, const dgui::Vec2& origin,
-                                           const ProjectManagerSurfaceLayout& layout,
-                                           const ProjectManagerContentView& content,
-                                           ProjectManagerSurfaceState& state,
-                                           const ProjectManagerTemplateView* item,
-                                           ProjectManagerSurfaceResult& surfaceResult)
-    -> Result<void> {
+                                           const SurfaceLayout& layout, const ContentView& content,
+                                           SurfaceState& state, const TemplateView* item,
+                                           SurfaceResult& surfaceResult) -> Result<void> {
     if (layout.detailIsDrawer && !state.detailDrawerOpen) {
         return Result<void>::Ok();
     }
     const dgui::Vec2 min = Min(origin, layout.detailPanel);
     const dgui::Vec2 max = Max(origin, layout.detailPanel);
-    auto detail = DrawProjectManagerTemplateDetail(
+    auto detail = DrawTemplateDetail(
         Controls(context),
-        ProjectManagerTemplateDetailDesc{
+        TemplateDetailDesc{
             .name = item == nullptr ? std::string_view{} : item->name,
             .category = item == nullptr ? std::string_view{} : item->category,
             .descriptionLine1 = item == nullptr ? std::string_view{} : item->descriptionLine1,
@@ -192,8 +185,7 @@ namespace duct::editor::detail {
             .drawerMaskMin = dgui::Vec2{origin.x, min.y},
             .drawerMaskMax = dgui::Vec2{min.x, max.y},
             .hasTemplate = item != nullptr,
-            .customTemplate =
-                item != nullptr && item->source == ProjectManagerTemplateSource::Custom,
+            .customTemplate = item != nullptr && item->source == TemplateSource::Custom,
             .drawer = layout.detailIsDrawer,
             .createProjectEnabled = content.capabilities.createProject,
             .openTemplateFolderEnabled = content.capabilities.openTemplateFolder,
@@ -212,23 +204,22 @@ namespace duct::editor::detail {
                 "ProjectManager surface template folder action requires a selected template",
                 duct::ErrorSubsystem::Editor);
         }
-        AppendProjectManagerTemplateDetailIntents(detail.Unwrap(), item->stableId, surfaceResult);
+        AppendTemplateDetailIntents(detail.Unwrap(), item->stableId, surfaceResult);
     }
     if (detail.Unwrap().createProjectClicked) {
         OpenNewProjectModal(content, state, state.selectedTemplateIndex);
     }
     if (detail.Unwrap().deleteTemplateClicked) {
-        OpenConfirmationModal(state, ProjectManagerConfirmation::DeleteCustomTemplate,
+        OpenConfirmationModal(state, Confirmation::DeleteCustomTemplate,
                               state.selectedTemplateIndex);
     }
     return Result<void>::Ok();
 }
 
 [[nodiscard]] auto DrawTemplates(const DrawContext& context, const dgui::Vec2& origin,
-                                 const ProjectManagerSurfaceLayout& layout,
-                                 const ProjectManagerContentView& content,
-                                 ProjectManagerSurfaceState& state,
-                                 ProjectManagerSurfaceResult& surfaceResult) -> Result<void> {
+                                 const SurfaceLayout& layout, const ContentView& content,
+                                 SurfaceState& state, SurfaceResult& surfaceResult)
+    -> Result<void> {
     state.selectedTemplateIndex =
         std::clamp(state.selectedTemplateIndex, 0, static_cast<int>(content.templates.size()) - 1);
     std::vector<std::size_t> visible;
@@ -246,7 +237,7 @@ namespace duct::editor::detail {
     if (!selectedVisible && !visible.empty()) {
         state.selectedTemplateIndex = static_cast<int>(visible.front());
     }
-    const ProjectManagerTemplateView* detail =
+    const TemplateView* detail =
         visible.empty() ? nullptr
                         : &content.templates[static_cast<std::size_t>(state.selectedTemplateIndex)];
 
@@ -257,4 +248,4 @@ namespace duct::editor::detail {
     return DrawTemplateDetailPanel(context, origin, layout, content, state, detail, surfaceResult);
 }
 
-} // namespace duct::editor::detail
+} // namespace duct::editor::project_manager

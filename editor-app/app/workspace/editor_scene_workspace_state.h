@@ -32,25 +32,25 @@ inline constexpr std::array kBottomStripCoverages{
 }
 
 struct SceneWorkspaceBottomStrip {
-    std::optional<WorkspaceNodeId> root{};
+    std::optional<workspace::NodeId> root{};
     BottomStripCoverage coverage = BottomStripCoverage::LeftAndMain;
     bool collapsed = false;
     float rememberedHeight = 0.0F;
 };
 
 struct SceneWorkspaceAnchors {
-    WorkspaceNodeId viewportLeaf{};
-    WorkspaceNodeId mainWorkAreaRoot{};
-    std::optional<WorkspaceNodeId> leftSideRoot{};
-    std::optional<WorkspaceNodeId> rightSideRoot{};
+    workspace::NodeId viewportLeaf{};
+    workspace::NodeId mainWorkAreaRoot{};
+    std::optional<workspace::NodeId> leftSideRoot{};
+    std::optional<workspace::NodeId> rightSideRoot{};
     float leftSideRememberedWidth = 0.0F;
     float rightSideRememberedWidth = 0.0F;
     SceneWorkspaceBottomStrip bottomStrip{};
 };
 
 [[nodiscard]] inline auto SceneWorkspaceProductRoots(const SceneWorkspaceAnchors& anchors)
-    -> std::vector<WorkspaceNodeId> {
-    std::vector<WorkspaceNodeId> roots{anchors.mainWorkAreaRoot};
+    -> std::vector<workspace::NodeId> {
+    std::vector<workspace::NodeId> roots{anchors.mainWorkAreaRoot};
     if (anchors.leftSideRoot.has_value()) {
         roots.push_back(*anchors.leftSideRoot);
     }

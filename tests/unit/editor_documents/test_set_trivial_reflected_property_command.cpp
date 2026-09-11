@@ -108,7 +108,7 @@ class NonSceneCommandContext final : public duct::editor_framework::ICommandCont
 
 TEST(SetTrivialReflectedPropertyCommand, ExecuteUndoRedoRoundTripsTransformValue) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     auto context = duct::editor_framework::ReflectionContext::Create().Unwrap();
     auto entity = sceneWorld.CreateEntity().Unwrap();
     const auto sceneId = sceneWorld.GetSceneId(entity);
@@ -141,7 +141,7 @@ TEST(SetTrivialReflectedPropertyCommand, ExecuteUndoRedoRoundTripsTransformValue
 
 TEST(SetTrivialReflectedPropertyCommand, SamePropertySameGestureMergesIntoOneUndoStep) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     auto context = duct::editor_framework::ReflectionContext::Create().Unwrap();
     auto entity = sceneWorld.CreateEntity().Unwrap();
     const auto sceneId = sceneWorld.GetSceneId(entity);
@@ -178,7 +178,7 @@ TEST(SetTrivialReflectedPropertyCommand, SamePropertySameGestureMergesIntoOneUnd
 
 TEST(SetTrivialReflectedPropertyCommand, SamePropertyDifferentGesturesProduceTwoUndoSteps) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     auto context = duct::editor_framework::ReflectionContext::Create().Unwrap();
     auto entity = sceneWorld.CreateEntity().Unwrap();
     const auto sceneId = sceneWorld.GetSceneId(entity);
@@ -220,7 +220,7 @@ TEST(SetTrivialReflectedPropertyCommand, SamePropertyDifferentGesturesProduceTwo
 
 TEST(SetTrivialReflectedPropertyCommand, DiscreteCheckboxTogglesUndoOneStepAtATime) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     duct::ecs::ComponentEditorRegistry editors;
     ASSERT_TRUE(editors.RegisterComponent<BoolComponent>(kBoolComponentTypeHash).IsOk());
 
@@ -254,7 +254,7 @@ TEST(SetTrivialReflectedPropertyCommand, DiscreteCheckboxTogglesUndoOneStepAtATi
 
 TEST(SetTrivialReflectedPropertyCommand, UnsupportedStringPropertyReturnsErrBeforeCopying) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     duct::ecs::ComponentEditorRegistry editors;
     ASSERT_TRUE(editors.RegisterComponent<NameComponent>(kNameComponentTypeHash).IsOk());
 
@@ -276,7 +276,7 @@ TEST(SetTrivialReflectedPropertyCommand, UnsupportedStringPropertyReturnsErrBefo
 
 TEST(SetTrivialReflectedPropertyCommand, ApplyFailureLeavesTransformValueAndStackClean) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     auto context = duct::editor_framework::ReflectionContext::Create().Unwrap();
     auto entity = sceneWorld.CreateEntity().Unwrap();
     const auto sceneId = sceneWorld.GetSceneId(entity);
@@ -306,7 +306,7 @@ TEST(SetTrivialReflectedPropertyCommand, ApplyFailureLeavesTransformValueAndStac
 
 TEST(SetTrivialReflectedPropertyCommand, ApplyReturnsErrWhenSceneEntityIdCannotResolve) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     auto context = duct::editor_framework::ReflectionContext::Create().Unwrap();
     auto entity = sceneWorld.CreateEntity().Unwrap();
     const auto sceneId = sceneWorld.GetSceneId(entity);
@@ -330,7 +330,7 @@ TEST(SetTrivialReflectedPropertyCommand, ApplyReturnsErrWhenSceneEntityIdCannotR
 
 TEST(SetTrivialReflectedPropertyCommand, NonSceneContextReturnsErr) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     auto context = duct::editor_framework::ReflectionContext::Create().Unwrap();
     auto entity = sceneWorld.CreateEntity().Unwrap();
     const auto sceneId = sceneWorld.GetSceneId(entity);
@@ -353,7 +353,7 @@ TEST(SetTrivialReflectedPropertyCommand, NonSceneContextReturnsErr) {
 
 TEST(SetTrivialReflectedPropertyCommand, RevertNonSceneContextReturnsErr) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     auto context = duct::editor_framework::ReflectionContext::Create().Unwrap();
     auto entity = sceneWorld.CreateEntity().Unwrap();
     const auto sceneId = sceneWorld.GetSceneId(entity);

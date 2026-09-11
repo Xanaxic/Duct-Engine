@@ -7,7 +7,7 @@ namespace {
 
 using duct::ecs::EntityHandle;
 
-void ExpectChildren(const duct::scene::SceneWorld& sceneWorld, EntityHandle parent,
+void ExpectChildren(const duct::scene::World& sceneWorld, EntityHandle parent,
                     std::initializer_list<EntityHandle> expected) {
     const auto children = sceneWorld.GetChildren(parent);
     ASSERT_EQ(children.size(), expected.size());
@@ -20,7 +20,7 @@ void ExpectChildren(const duct::scene::SceneWorld& sceneWorld, EntityHandle pare
 
 TEST(SceneHierarchyOrder, SetParentAtInsertsAtRequestedSiblingIndex) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     const auto parent = sceneWorld.CreateEntity().Unwrap();
     const auto first = sceneWorld.CreateEntity().Unwrap();
     const auto second = sceneWorld.CreateEntity().Unwrap();
@@ -35,7 +35,7 @@ TEST(SceneHierarchyOrder, SetParentAtInsertsAtRequestedSiblingIndex) {
 
 TEST(SceneHierarchyOrder, SetParentAtReordersWithinSameParent) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     const auto parent = sceneWorld.CreateEntity().Unwrap();
     const auto first = sceneWorld.CreateEntity().Unwrap();
     const auto second = sceneWorld.CreateEntity().Unwrap();
@@ -51,7 +51,7 @@ TEST(SceneHierarchyOrder, SetParentAtReordersWithinSameParent) {
 
 TEST(SceneHierarchyOrder, OutOfRangeInsertionLeavesHierarchyUnchanged) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     const auto oldParent = sceneWorld.CreateEntity().Unwrap();
     const auto newParent = sceneWorld.CreateEntity().Unwrap();
     const auto child = sceneWorld.CreateEntity().Unwrap();

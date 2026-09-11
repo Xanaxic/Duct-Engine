@@ -21,7 +21,7 @@
 
 namespace duct::rhi::d3d12 {
 
-struct ResolvedD3D12Adapter {
+struct ResolvedAdapter {
     Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
     AdapterInfo info;
 };
@@ -30,7 +30,7 @@ struct ResolvedD3D12Adapter {
     -> Result<std::vector<AdapterInfo>>;
 [[nodiscard]] auto AdapterSupportsPresentation(const AdapterInfo& adapter) -> Result<bool>;
 [[nodiscard]] auto ValidateSelectedAdapter(const AdapterInfo& adapter) -> Result<void>;
-[[nodiscard]] auto FindAdapterWithInfo(const AdapterInfo& adapter) -> Result<ResolvedD3D12Adapter>;
+[[nodiscard]] auto FindAdapterWithInfo(const AdapterInfo& adapter) -> Result<ResolvedAdapter>;
 [[nodiscard]] auto FindAdapter(const AdapterInfo& adapter)
     -> Result<Microsoft::WRL::ComPtr<IDXGIAdapter1>>;
 

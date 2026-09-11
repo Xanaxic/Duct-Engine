@@ -3,7 +3,7 @@
 #include "engine/ui/editor_framework/editor_command_context.h"
 
 namespace duct::scene {
-class SceneWorld;
+class World;
 } // namespace duct::scene
 
 namespace duct::editor_documents {
@@ -16,17 +16,17 @@ namespace duct::editor_documents {
 /// runtime handles in the command itself.
 class SceneCommandContext final : public editor_framework::ICommandContext {
 public:
-    explicit SceneCommandContext(scene::SceneWorld& world) noexcept : world_(&world) {}
+  explicit SceneCommandContext(scene::World& world) noexcept : world_(&world) {}
 
-    auto DocumentType() const noexcept -> editor_framework::DocumentType override {
-        return editor_framework::DocumentType::Scene;
-    }
+  auto DocumentType() const noexcept -> editor_framework::DocumentType override {
+      return editor_framework::DocumentType::Scene;
+  }
 
-    [[nodiscard]] auto World() noexcept -> scene::SceneWorld& { return *world_; }
-    [[nodiscard]] auto World() const noexcept -> const scene::SceneWorld& { return *world_; }
+  [[nodiscard]] auto World() noexcept -> scene::World& { return *world_; }
+  [[nodiscard]] auto World() const noexcept -> const scene::World& { return *world_; }
 
 private:
-    scene::SceneWorld* world_ = nullptr;
+  scene::World* world_ = nullptr;
 };
 
 } // namespace duct::editor_documents

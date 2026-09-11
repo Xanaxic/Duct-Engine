@@ -13,10 +13,10 @@ class Device;
 
 namespace duct::render_pipeline_forward {
 
-[[nodiscard]] auto LoadShaderModule(rhi::Device& device, const shader::ShaderPackage& package,
+[[nodiscard]] auto LoadShaderModule(rhi::Device& device, const shader::Package& package,
                                     const char* debugName) -> Result<rhi::ShaderHandle>;
 
-void MergeShaderReflection(shader::ShaderReflection& merged, const shader::ShaderReflection& next);
+void MergeShaderReflection(shader::Reflection& merged, const shader::Reflection& next);
 
 [[nodiscard]] auto AlignUniformBindingRange(rhi::Device& device, std::uint64_t byteSize) noexcept
     -> std::uint64_t;

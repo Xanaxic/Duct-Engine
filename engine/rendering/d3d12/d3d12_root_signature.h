@@ -62,7 +62,7 @@ struct RootSignaturePlan {
 struct RootSignatureDesc {
     std::span<const BindGroupLayoutDesc> bindGroupLayouts;
     std::span<const PushConstantRange> pushConstantRanges;
-    std::span<const D3D12ShaderReflection> shaderReflections;
+    std::span<const ShaderReflection> shaderReflections;
     const char* debugName = nullptr;
     bool enableDebugLabels = true;
 };
@@ -70,7 +70,7 @@ struct RootSignatureDesc {
 [[nodiscard]] auto BuildRootSignaturePlan(const RootSignatureDesc& desc)
     -> Result<RootSignaturePlan>;
 [[nodiscard]] auto ValidateRootSignatureCompatibility(const RootSignaturePlan& plan,
-                                                      const D3D12ShaderReflection& reflection)
+                                                      const ShaderReflection& reflection)
     -> Result<void>;
 
 class RootSignature {

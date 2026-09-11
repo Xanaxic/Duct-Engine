@@ -13,24 +13,24 @@ namespace duct::rhi::vulkan {
 
 // ── VulkanInstance::Impl ─────────────────────────────────────────
 
-struct VulkanInstance::Impl {
+struct Instance::Impl {
     std::shared_ptr<detail::ValidationDiagnosticsCollector> validationDiagnostics_;
-    std::unique_ptr<VulkanDebugMessenger> debugMessenger_;
+    std::unique_ptr<DebugMessenger> debugMessenger_;
 };
 
 // ── VulkanInstance ───────────────────────────────────────────────
 
-VulkanInstance::VulkanInstance() noexcept = default;
+Instance::Instance() noexcept = default;
 
-VulkanInstance::VulkanInstance(VkInstance instance, std::unique_ptr<Impl> impl)
+Instance::Instance(VkInstance instance, std::unique_ptr<Impl> impl)
     : impl_(std::move(impl)), instance_(instance) {}
 
-VulkanInstance::VulkanInstance(VulkanInstance&& other) noexcept
+Instance::Instance(Instance&& other) noexcept
     : impl_(std::move(other.impl_)), instance_(other.instance_) {
     other.instance_ = VK_NULL_HANDLE;
 }
 
-auto VulkanInstance::operator=(VulkanInstance&& other) noexcept -> VulkanInstance& {
+auto Instance::operator=(Instance&& other) noexcept -> Instance& {
     if (this != &other) {
         Reset();
         impl_ = std::move(other.impl_);
@@ -40,11 +40,11 @@ auto VulkanInstance::operator=(VulkanInstance&& other) noexcept -> VulkanInstanc
     return *this;
 }
 
-VulkanInstance::~VulkanInstance() {
+Instance::~Instance() {
     Reset();
 }
 
-void VulkanInstance::Reset() noexcept {
+void Instance::Reset() noexcept {
     if (instance_ != VK_NULL_HANDLE) {
         // Destroy debug messenger before instance.
         if (impl_) {
@@ -108,9 +108,9 @@ static auto CheckInstanceExtensionSupport(std::string_view extensionName) -> Res
 
 // ── VulkanInstance::Create ───────────────────────────────────────
 
-auto VulkanInstance::Create(const char* appName, ValidationPolicy validationPolicy,
-                            bool enableDebugLabels, const std::vector<const char*>& extraExtensions)
-    -> Result<VulkanInstance> {
+auto Instance::Create(const char* appName, ValidationPolicy validationPolicy,
+                      bool enableDebugLabels, const std::vector<const char*>& extraExtensions)
+    -> Result<Instance> {
     auto diagnostics = std::make_shared<detail::ValidationDiagnosticsCollector>(
         Backend::Vulkan, validationPolicy);
 
@@ -129,7 +129,7 @@ auto VulkanInstance::Create(const char* appName, ValidationPolicy validationPoli
     if (validationPolicy != ValidationPolicy::Disabled) {
         auto validationLayerSupport = CheckValidationLayerSupport();
         if (validationLayerSupport.IsErr()) {
-            return Result<VulkanInstance>::Err(std::move(validationLayerSupport).TakeError());
+            return Result<Instance>::Err(std::move(validationLayerSupport).TakeError());
         }
         validationLayerAvailable = validationLayerSupport.Unwrap();
     }
@@ -138,19 +138,19 @@ auto VulkanInstance::Create(const char* appName, ValidationPolicy validationPoli
     if (validationPolicy != ValidationPolicy::Disabled || enableDebugLabels) {
         auto debugUtilsSupport = CheckInstanceExtensionSupport(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
         if (debugUtilsSupport.IsErr()) {
-            return Result<VulkanInstance>::Err(std::move(debugUtilsSupport).TakeError());
+            return Result<Instance>::Err(std::move(debugUtilsSupport).TakeError());
         }
         debugUtilsAvailable = debugUtilsSupport.Unwrap();
     }
-    auto activationResult = ResolveVulkanValidationActivation(
-        validationPolicy, VulkanValidationAvailability{
+    auto activationResult = ResolveValidationActivation(
+        validationPolicy, ValidationAvailability{
                               .validationLayer = validationLayerAvailable,
                               .debugUtils = debugUtilsAvailable,
                           });
     if (activationResult.IsErr()) {
-        return Result<VulkanInstance>::Err(std::move(activationResult).TakeError());
+        return Result<Instance>::Err(std::move(activationResult).TakeError());
     }
-    const VulkanValidationActivation activation = activationResult.Unwrap();
+    const ValidationActivation activation = activationResult.Unwrap();
 
     if (activation.validationLayer) {
         layers.push_back("VK_LAYER_KHRONOS_validation");
@@ -177,7 +177,7 @@ auto VulkanInstance::Create(const char* appName, ValidationPolicy validationPoli
     };
 
     if (enableDebugLabels && !debugUtilsAvailable) {
-        return Result<VulkanInstance>::Err(
+        return Result<Instance>::Err(
             ErrorCode::BackendFailure,
             "Vulkan debug labels requested but VK_EXT_debug_utils is unavailable",
             ErrorSubsystem::Rendering);
@@ -207,7 +207,7 @@ auto VulkanInstance::Create(const char* appName, ValidationPolicy validationPoli
         debugCreateInfo.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT |
                                       VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
                                       VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
-        debugCreateInfo.pfnUserCallback = VulkanDebugMessenger::DebugCallback;
+        debugCreateInfo.pfnUserCallback = DebugMessenger::DebugCallback;
         debugCreateInfo.pUserData = diagnostics.get();
 
         createInfo.pNext = &debugCreateInfo;
@@ -221,7 +221,7 @@ auto VulkanInstance::Create(const char* appName, ValidationPolicy validationPoli
     VkInstance instance = VK_NULL_HANDLE;
     const VkResult result = vkCreateInstance(&createInfo, nullptr, &instance);
     if (result != VK_SUCCESS) {
-        return Result<VulkanInstance>::Err(MakeVkError("vkCreateInstance", result));
+        return Result<Instance>::Err(MakeVkError("vkCreateInstance", result));
     }
 
     // ── Create debug messenger ───────────────────────────────────
@@ -235,13 +235,13 @@ auto VulkanInstance::Create(const char* appName, ValidationPolicy validationPoli
     }
     if (activation.persistentMessenger) {
         auto debugMessenger =
-            VulkanDebugMessenger::Create(instance,
-                                         VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT |
-                                             VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT,
-                                         VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT |
-                                             VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
-                                             VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT,
-                                         diagnostics);
+            DebugMessenger::Create(instance,
+                                   VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT |
+                                       VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT,
+                                   VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT |
+                                       VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
+                                       VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT,
+                                   diagnostics);
         if (debugMessenger.IsOk()) {
             impl->debugMessenger_ = std::move(debugMessenger).Unwrap();
             diagnostics->SetFacilityActive(ValidationFacility::VulkanDebugMessenger);
@@ -249,7 +249,7 @@ auto VulkanInstance::Create(const char* appName, ValidationPolicy validationPoli
             Error error = std::move(debugMessenger).TakeError();
             vkDestroyInstance(instance, nullptr);
             diagnostics->Finalize();
-            return Result<VulkanInstance>::Err(std::move(error));
+            return Result<Instance>::Err(std::move(error));
         } else {
             DUCT_LOG_WARN(log::Category{"Vulkan"}, "Debug messenger disabled: %.*s",
                           static_cast<int>(debugMessenger.GetError().Message().size()),
@@ -258,10 +258,10 @@ auto VulkanInstance::Create(const char* appName, ValidationPolicy validationPoli
     }
 
     DUCT_LOG_INFO(log::Category{"Vulkan"}, "Vulkan 1.3 instance created");
-    return Result<VulkanInstance>::Ok(VulkanInstance(instance, std::move(impl)));
+    return Result<Instance>::Ok(Instance(instance, std::move(impl)));
 }
 
-auto VulkanInstance::GetValidationDiagnostics() const noexcept -> ValidationDiagnosticsHandle {
+auto Instance::GetValidationDiagnostics() const noexcept -> ValidationDiagnosticsHandle {
     return impl_ ? impl_->validationDiagnostics_ : ValidationDiagnosticsHandle{};
 }
 

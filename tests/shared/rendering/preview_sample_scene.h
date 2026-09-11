@@ -24,7 +24,7 @@
 namespace duct::tests::rendering {
 
 inline auto LoadPreviewSampleResources(resource::AssetRegistry& assets,
-                                       resource::ResourceRegistry& resources) -> Result<void> {
+                                       resource::Registry& resources) -> Result<void> {
     auto loadMesh = [&](core::AssetId assetId, std::string_view label) -> Result<void> {
         auto typeResult = assets.GetRegisteredTypeHash(assetId);
         if (typeResult.IsErr()) {
@@ -66,9 +66,9 @@ inline auto LoadPreviewSampleResources(resource::AssetRegistry& assets,
     return loadMesh(scene_renderer::kPreviewMaterialAssetId, "material");
 }
 
-inline auto BootstrapPreviewSampleScene(ecs::World& world, scene::SceneWorld& sceneWorld,
+inline auto BootstrapPreviewSampleScene(ecs::World& world, scene::World& sceneWorld,
                                         resource::AssetRegistry& assets,
-                                        resource::ResourceRegistry& resources) -> Result<void> {
+                                        resource::Registry& resources) -> Result<void> {
     auto loaded = LoadPreviewSampleResources(assets, resources);
     if (loaded.IsErr()) {
         return loaded;

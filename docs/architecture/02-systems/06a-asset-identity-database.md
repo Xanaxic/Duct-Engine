@@ -124,7 +124,7 @@ Editor、import 和 cook 工具必须共享这一个项目所属位置，不得�
 |---|---|---|---|
 | Source `AssetId` | `.ductmeta` + 项目数据库索引 | 随源资产保留，move/rename 不变 | 是 |
 | `ArtifactId` | import/cook 输出 | 随输出格式、platform/profile/settings/source hash 变化 | 只限 manifest/bundle 内部 |
-| Runtime `ResourceHandle<T>` | `ResourceRegistry` | 进程内、generation/index 有效期 | 否 |
+| Runtime `ResourceHandle<T>` | `resource::Registry` | 进程内、generation/index 有效期 | 否 |
 
 组件、场景、prefab、save 和 editor 选择状态最终必须引用 source `AssetId` 或专用持久
 ID，不得引用 artifact 文件名、VFS path、record index、`ArtifactId` 或 runtime handle。v0

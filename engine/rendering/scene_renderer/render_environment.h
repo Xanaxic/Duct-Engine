@@ -21,7 +21,7 @@ struct RenderEnvironmentData {
     bool hasEnvironment = false;
     RenderEnvironmentStatus status = RenderEnvironmentStatus::NoEnvironment;
     std::uint32_t activeEnvironmentCount = 0;
-    duct::resource::ResourceRef<duct::resource::EnvironmentResource> environment{};
+    duct::resource::Ref<duct::resource::EnvironmentResource> environment{};
 };
 
 } // namespace duct::scene_renderer

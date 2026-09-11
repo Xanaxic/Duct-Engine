@@ -11,7 +11,7 @@ struct ContextAccess final {
         -> const ui_runtime::UiDrawContext*;
 };
 
-[[nodiscard]] auto BuildDguiContext(Runtime& runtime, ui_runtime::HostFrameToken hostToken,
-                                    const ui_runtime::UiDrawContext& ui) -> Result<Context>;
+[[nodiscard]] auto BuildContext(Runtime& runtime, ui_runtime::HostFrameToken hostToken,
+                                const ui_runtime::UiDrawContext& ui) -> Result<Context>;
 
 } // namespace duct::dgui::detail

@@ -5,60 +5,58 @@
 #include <optional>
 #include <vector>
 
-namespace duct::editor {
+namespace duct::editor::workspace {
 
-enum class WorkspaceGestureState : std::uint8_t {
+enum class GestureState : std::uint8_t {
     Pressed,
     Dragging,
 };
 
 struct PaneTabGestureFeedback {
-    WorkspaceGestureState state = WorkspaceGestureState::Pressed;
+    GestureState state = GestureState::Pressed;
     PaneStableKey pane{};
-    WorkspaceNodeId sourcePaneGroup{};
-    WorkspaceLogicalPoint pointer{};
+    NodeId sourcePaneGroup{};
+    LogicalPoint pointer{};
     std::optional<std::size_t> destinationIndex{};
-    std::optional<WorkspaceNodeId> destinationPaneGroup{};
-    std::vector<WorkspaceDockTargetGeometry> dockTargets{};
+    std::optional<NodeId> destinationPaneGroup{};
+    std::vector<DockTargetGeometry> dockTargets{};
     std::optional<SceneDockTarget> highlightedTarget{};
-    std::optional<WorkspaceDockPreviewGeometry> preview{};
+    std::optional<DockPreviewGeometry> preview{};
 };
 
 struct BottomStripSpanGestureFeedback {
-    WorkspaceGestureState state = WorkspaceGestureState::Pressed;
-    WorkspaceLogicalPoint pointer{};
+    GestureState state = GestureState::Pressed;
+    LogicalPoint pointer{};
     std::vector<BottomStripCoverageTargetGeometry> targets{};
     std::optional<BottomStripCoverage> highlightedCoverage{};
-    std::optional<WorkspaceDockPreviewGeometry> preview{};
+    std::optional<DockPreviewGeometry> preview{};
 };
 
 struct PaneGroupDragGestureFeedback {
-    WorkspaceGestureState state = WorkspaceGestureState::Pressed;
-    WorkspaceNodeId sourcePaneGroup{};
-    WorkspaceLogicalPoint pointer{};
+    GestureState state = GestureState::Pressed;
+    NodeId sourcePaneGroup{};
+    LogicalPoint pointer{};
     std::optional<std::size_t> destinationIndex{};
-    std::optional<WorkspaceNodeId> destinationPaneGroup{};
-    std::vector<WorkspaceDockTargetGeometry> dockTargets{};
+    std::optional<NodeId> destinationPaneGroup{};
+    std::vector<DockTargetGeometry> dockTargets{};
     std::optional<SceneDockTarget> highlightedTarget{};
-    std::optional<WorkspaceDockPreviewGeometry> preview{};
+    std::optional<DockPreviewGeometry> preview{};
 };
 
-struct WorkspaceResizeFeedback {
-    WorkspaceResizeTarget target;
+struct ResizeFeedback {
+    ResizeTarget target;
 };
 
-class WorkspaceFeedbackView final {
+class FeedbackView final {
   public:
     [[nodiscard]] auto IsPaneTabGestureActive() const noexcept -> bool {
         return paneTabGesture_ != nullptr;
     }
     [[nodiscard]] auto IsPaneTabPressed() const noexcept -> bool {
-        return IsPaneTabGestureActive() &&
-               paneTabGesture_->state == WorkspaceGestureState::Pressed;
+        return IsPaneTabGestureActive() && paneTabGesture_->state == GestureState::Pressed;
     }
     [[nodiscard]] auto IsPaneTabDragging() const noexcept -> bool {
-        return IsPaneTabGestureActive() &&
-               paneTabGesture_->state == WorkspaceGestureState::Dragging;
+        return IsPaneTabGestureActive() && paneTabGesture_->state == GestureState::Dragging;
     }
     [[nodiscard]] auto PaneTabGesture() const noexcept -> const PaneTabGestureFeedback* {
         return paneTabGesture_;
@@ -79,9 +77,9 @@ class WorkspaceFeedbackView final {
     }
     [[nodiscard]] auto IsPaneGroupDragDragging() const noexcept -> bool {
         return IsPaneGroupDragGestureActive() &&
-               paneGroupDragGesture_->state == WorkspaceGestureState::Dragging;
+               paneGroupDragGesture_->state == GestureState::Dragging;
     }
-    [[nodiscard]] auto ResizeGesture() const noexcept -> const WorkspaceResizeFeedback* {
+    [[nodiscard]] auto ResizeGesture() const noexcept -> const ResizeFeedback* {
         return resizeGesture_;
     }
     [[nodiscard]] auto IsResizeGestureActive() const noexcept -> bool {
@@ -93,20 +91,19 @@ class WorkspaceFeedbackView final {
     }
 
   private:
-    friend class WorkspaceSession;
+    friend class Session;
 
-    explicit WorkspaceFeedbackView(
-        const PaneTabGestureFeedback* paneTabGesture,
-        const BottomStripSpanGestureFeedback* bottomStripSpanGesture,
-        const PaneGroupDragGestureFeedback* paneGroupDragGesture,
-        const WorkspaceResizeFeedback* resizeGesture) noexcept
+    explicit FeedbackView(const PaneTabGestureFeedback* paneTabGesture,
+                          const BottomStripSpanGestureFeedback* bottomStripSpanGesture,
+                          const PaneGroupDragGestureFeedback* paneGroupDragGesture,
+                          const ResizeFeedback* resizeGesture) noexcept
         : paneTabGesture_(paneTabGesture), bottomStripSpanGesture_(bottomStripSpanGesture),
           paneGroupDragGesture_(paneGroupDragGesture), resizeGesture_(resizeGesture) {}
 
     const PaneTabGestureFeedback* paneTabGesture_ = nullptr;
     const BottomStripSpanGestureFeedback* bottomStripSpanGesture_ = nullptr;
     const PaneGroupDragGestureFeedback* paneGroupDragGesture_ = nullptr;
-    const WorkspaceResizeFeedback* resizeGesture_ = nullptr;
+    const ResizeFeedback* resizeGesture_ = nullptr;
 };
 
-} // namespace duct::editor
+} // namespace duct::editor::workspace

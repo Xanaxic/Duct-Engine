@@ -186,7 +186,8 @@ auto ParseLaunchArgs(int argc, NativeArgChar** argv, duct::editor::BootstrapDesc
                 std::cerr << scenarioText.GetError().Message() << '\n';
                 return false;
             }
-            auto scenario = duct::editor::ParseProjectManagerPreviewScenario(scenarioText.Unwrap());
+            auto scenario =
+                duct::editor::project_manager::ParsePreviewScenario(scenarioText.Unwrap());
             if (scenario.IsErr()) {
                 std::cerr << scenario.GetError().Message() << '\n';
                 return false;
@@ -205,7 +206,7 @@ auto ParseLaunchArgs(int argc, NativeArgChar** argv, duct::editor::BootstrapDesc
                 std::cerr << targetText.GetError().Message() << '\n';
                 return false;
             }
-            auto target = duct::editor::ParseProjectManagerVisualTarget(targetText.Unwrap());
+            auto target = duct::editor::project_manager::ParseVisualTarget(targetText.Unwrap());
             if (target.IsErr()) {
                 std::cerr << target.GetError().Message() << '\n';
                 return false;

@@ -10,36 +10,36 @@ class MaterialResource;
 } // namespace duct::resource
 
 TEST(ResourceRef, ResourceRefDefault) {
-    duct::resource::ResourceRef<duct::resource::MeshResource> ref;
+    duct::resource::Ref<duct::resource::MeshResource> ref;
     EXPECT_TRUE(ref.IsNull());
     EXPECT_TRUE(ref.assetId.IsNull());
     EXPECT_TRUE(ref.GetCachedHandle().IsNull());
 }
 
 TEST(ResourceRef, ResourceRefNull) {
-    auto null = duct::resource::ResourceRef<duct::resource::MeshResource>::Null();
+    auto null = duct::resource::Ref<duct::resource::MeshResource>::Null();
     EXPECT_TRUE(null.IsNull());
 }
 
 TEST(ResourceRef, ResourceRefEqualityOnlyComparesAssetId) {
-    duct::resource::ResourceRef<duct::resource::MeshResource> a;
+    duct::resource::Ref<duct::resource::MeshResource> a;
     a.assetId = duct::core::AssetId{1, 2};
 
-    duct::resource::ResourceRef<duct::resource::MeshResource> b;
+    duct::resource::Ref<duct::resource::MeshResource> b;
     b.assetId = duct::core::AssetId{1, 2};
     b.CacheHandle({42, 1}); // different cache
 
-    duct::resource::ResourceRef<duct::resource::MeshResource> c;
+    duct::resource::Ref<duct::resource::MeshResource> c;
     c.assetId = duct::core::AssetId{3, 4};
 
     EXPECT_TRUE(a == b);    // same AssetId
     EXPECT_TRUE(!(a == c)); // different AssetId
-    EXPECT_TRUE(!(a == duct::resource::ResourceRef<duct::resource::MeshResource>::Null()));
+    EXPECT_TRUE(!(a == duct::resource::Ref<duct::resource::MeshResource>::Null()));
 }
 
 TEST(ResourceRef, ResourceRefCacheHandle) {
-    duct::resource::ResourceRef<duct::resource::MeshResource> ref;
-    duct::resource::ResourceHandle<duct::resource::MeshResource> h;
+    duct::resource::Ref<duct::resource::MeshResource> ref;
+    duct::resource::Handle<duct::resource::MeshResource> h;
     h.index = 5;
     h.generation = 3;
 
@@ -50,7 +50,7 @@ TEST(ResourceRef, ResourceRefCacheHandle) {
 }
 
 TEST(ResourceRef, ResourceRefInvalidateCache) {
-    duct::resource::ResourceRef<duct::resource::MeshResource> ref;
+    duct::resource::Ref<duct::resource::MeshResource> ref;
     ref.CacheHandle({10, 2});
     EXPECT_TRUE(!ref.GetCachedHandle().IsNull());
 

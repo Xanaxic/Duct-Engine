@@ -6,7 +6,7 @@
 
 namespace duct::render_pipeline_forward {
 
-enum class ForwardPipelineFrameState : std::uint8_t {
+enum class PipelineFrameState : std::uint8_t {
     Ready = 0,
     FrameBegun,
     Extracted,
@@ -14,9 +14,9 @@ enum class ForwardPipelineFrameState : std::uint8_t {
     ShutDown,
 };
 
-class ForwardPipelineFrameStateMachine final {
+class PipelineFrameStateMachine final {
   public:
-    [[nodiscard]] auto State() const noexcept -> ForwardPipelineFrameState { return state_; }
+    [[nodiscard]] auto State() const noexcept -> PipelineFrameState { return state_; }
 
     [[nodiscard]] auto BeginFrame() -> Result<void>;
     [[nodiscard]] auto BeginExtract() const -> Result<void>;
@@ -27,7 +27,7 @@ class ForwardPipelineFrameStateMachine final {
     void Shutdown() noexcept;
 
   private:
-    ForwardPipelineFrameState state_ = ForwardPipelineFrameState::Ready;
+    PipelineFrameState state_ = PipelineFrameState::Ready;
 };
 
 } // namespace duct::render_pipeline_forward

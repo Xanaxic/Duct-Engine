@@ -25,16 +25,15 @@ namespace {
 
 } // namespace
 
-auto BuildSceneCameraView(const ViewportCameraState& camera,
-                                std::uint32_t viewportWidth, std::uint32_t viewportHeight)
-    -> Result<scene::SceneCameraView> {
+auto BuildSceneCameraView(const ViewportCameraState& camera, std::uint32_t viewportWidth,
+                          std::uint32_t viewportHeight) -> Result<scene::CameraView> {
     if (viewportWidth == 0 || viewportHeight == 0) {
-        return Result<scene::SceneCameraView>::Err(
+        return Result<scene::CameraView>::Err(
             ErrorCode::InvalidData, "Editor viewport camera requires non-zero viewport size",
             duct::ErrorSubsystem::Editor);
     }
     if (auto validate = ValidateCameraState(camera); validate.IsErr()) {
-        return Result<scene::SceneCameraView>::Err(std::move(validate).TakeError());
+        return Result<scene::CameraView>::Err(std::move(validate).TakeError());
     }
 
     const auto rotation = duct::math::Quat::FromEuler(camera.pitchRadians, camera.yawRadians, 0.0F);
@@ -44,7 +43,7 @@ auto BuildSceneCameraView(const ViewportCameraState& camera,
     auto viewResult =
         duct::math::float4x4::TryLookAt(camera.position, camera.position + forward, up);
     if (viewResult.IsErr()) {
-        return Result<scene::SceneCameraView>::Err(std::move(viewResult).TakeError());
+        return Result<scene::CameraView>::Err(std::move(viewResult).TakeError());
     }
 
     const float aspectRatio =
@@ -54,19 +53,19 @@ auto BuildSceneCameraView(const ViewportCameraState& camera,
     auto projectionResult = duct::math::float4x4::TryPerspective(
         verticalFovRadians, aspectRatio, camera.nearPlane, camera.farPlane);
     if (projectionResult.IsErr()) {
-        return Result<scene::SceneCameraView>::Err(std::move(projectionResult).TakeError());
+        return Result<scene::CameraView>::Err(std::move(projectionResult).TakeError());
     }
 
     const auto viewMatrix = viewResult.Unwrap();
     const auto projectionMatrix = projectionResult.Unwrap();
 
-    scene::SceneCameraView view;
+    scene::CameraView view;
     view.hasActiveCamera = true;
     view.viewMatrix = viewMatrix;
     view.projectionMatrix = projectionMatrix;
     view.viewProjectionMatrix = projectionMatrix * viewMatrix;
     view.cameraPosition = camera.position;
-    return Result<scene::SceneCameraView>::Ok(view);
+    return Result<scene::CameraView>::Ok(view);
 }
 
 } // namespace duct::editor

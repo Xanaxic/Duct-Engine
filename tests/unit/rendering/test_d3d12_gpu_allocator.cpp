@@ -24,7 +24,7 @@ using duct::rhi::TextureDesc;
 using duct::rhi::TextureDimension;
 using duct::rhi::TextureUsage;
 using duct::rhi::d3d12::BuildGpuAllocationPolicy;
-using duct::rhi::d3d12::D3D12Device;
+using duct::rhi::d3d12::Device;
 using duct::rhi::d3d12::GpuAllocation;
 using duct::rhi::d3d12::GpuAllocationCreateInfo;
 using duct::rhi::d3d12::GpuAllocationDomain;
@@ -286,7 +286,7 @@ TEST(D3D12GpuAllocator, ResidencyRiskPlacementEmitsPressureDiagnostic) {
 }
 
 TEST(D3D12Device, DefaultConstructedDeviceRejectsPublicResourceCreation) {
-    D3D12Device device;
+    Device device;
     const BufferDesc desc{
         .size = 256,
         .usage = BufferUsage::Vertex,
@@ -304,7 +304,7 @@ TEST(D3D12Device, DefaultConstructedDeviceRejectsPublicResourceCreation) {
 }
 
 TEST(D3D12Device, DefaultConstructedDeviceRejectsPlacedRequirementQueries) {
-    D3D12Device device;
+    Device device;
     const BufferDesc buffer{
         .size = 256,
         .usage = BufferUsage::Vertex,
@@ -340,7 +340,7 @@ TEST(D3D12Device, DefaultConstructedDeviceRejectsPlacedRequirementQueries) {
 }
 
 TEST(D3D12Device, DefaultConstructedDeviceRejectsCreateBindGroupLayout) {
-    D3D12Device device;
+    Device device;
     const BindGroupLayoutEntry entry{
         .binding = 0,
         .type = BindingType::UniformBuffer,

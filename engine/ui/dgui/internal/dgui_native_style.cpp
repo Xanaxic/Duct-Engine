@@ -154,32 +154,32 @@ auto PushNativeModalPopupStyle(const Context& context) -> Result<NativeStyleToke
 auto PushNativeDockHostStyle(const Context& context,
                              std::optional<ui_theme::FontBinding> fontOverride,
                              const std::optional<DockSplitResizePolicy>& splitResize)
-    -> Result<DguiNativeDockStyleToken> {
+    -> Result<NativeDockStyleToken> {
     auto themeResult = ResolvedTheme(context, "DGUI dock host style");
     if (themeResult.IsErr()) {
-        return Result<DguiNativeDockStyleToken>::Err(std::move(themeResult).TakeError());
+        return Result<NativeDockStyleToken>::Err(std::move(themeResult).TakeError());
     }
     const auto& theme = *themeResult.Unwrap();
     const auto fontBinding =
         fontOverride.value_or(theme.fonts[static_cast<std::size_t>(ui_theme::FontRole::Ui)]);
     if (!fontBinding.handle.IsValid() || !std::isfinite(fontBinding.sizePx) ||
         fontBinding.sizePx <= 0.0F) {
-        return Result<DguiNativeDockStyleToken>::Err(
+        return Result<NativeDockStyleToken>::Err(
             ErrorCode::InvalidData, "DGUI dock host style requires a resolved Duct UI font",
             ErrorSubsystem::Editor);
     }
     auto nativeFont = ResolveNativeFont(fontBinding.handle, "DGUI dock host style");
     if (nativeFont.IsErr()) {
-        return Result<DguiNativeDockStyleToken>::Err(std::move(nativeFont).TakeError());
+        return Result<NativeDockStyleToken>::Err(std::move(nativeFont).TakeError());
     }
     const float padding =
         theme.metrics[static_cast<std::size_t>(ui_theme::MetricRole::DockTabPadding)];
     const float rounding =
         theme.metrics[static_cast<std::size_t>(ui_theme::MetricRole::BorderRadius)];
     if (!std::isfinite(padding) || padding < 0.0F || !std::isfinite(rounding) || rounding < 0.0F) {
-        return Result<DguiNativeDockStyleToken>::Err(ErrorCode::InvalidData,
-                                                     "DGUI dock host style metrics are invalid",
-                                                     ErrorSubsystem::Editor);
+        return Result<NativeDockStyleToken>::Err(ErrorCode::InvalidData,
+                                                 "DGUI dock host style metrics are invalid",
+                                                 ErrorSubsystem::Editor);
     }
     const float verticalPadding = std::max(2.0F, padding * 0.5F);
     const float tabBarHeight = fontBinding.sizePx + verticalPadding * 2.0F;
@@ -192,7 +192,7 @@ auto PushNativeDockHostStyle(const Context& context,
     if (splitResize.has_value()) {
         const auto* ui = detail::ContextAccess::DrawContext(context);
         if (ui == nullptr) {
-            return Result<DguiNativeDockStyleToken>::Err(
+            return Result<NativeDockStyleToken>::Err(
                 ErrorCode::InvalidState,
                 "DGUI dock split resize policy requires an active UI scale environment",
                 ErrorSubsystem::Editor);
@@ -230,33 +230,32 @@ auto PushNativeDockHostStyle(const Context& context,
     ImGui::PushStyleColor(ImGuiCol_Text, ThemeColor(theme, ui_theme::ColorRole::TextPrimary));
     ImGui::PushFont(nativeFont.Unwrap(), fontBinding.sizePx);
 
-    DguiNativeDockStyleToken token{.style = EncodeStyleDepth(15, 8), .fontPushed = true};
+    NativeDockStyleToken token{.style = EncodeStyleDepth(15, 8), .fontPushed = true};
     token.restoreNativeWindowBorderHoverPadding = true;
     token.previousNativeWindowBorderHoverPadding = GImGui->WindowsBorderHoverPadding;
     GImGui->WindowsBorderHoverPadding = 4.0F;
-    return Result<DguiNativeDockStyleToken>::Ok(token);
+    return Result<NativeDockStyleToken>::Ok(token);
 }
 
 auto PushNativeDockPaneStyle(const Context& context,
                              std::optional<ui_theme::FontBinding> fontOverride,
-                             DguiNativeDockPaneChromeMode chromeMode)
-    -> Result<DguiNativeDockStyleToken> {
+                             NativeDockPaneChromeMode chromeMode) -> Result<NativeDockStyleToken> {
     auto themeResult = ResolvedTheme(context, "DGUI dock pane style");
     if (themeResult.IsErr()) {
-        return Result<DguiNativeDockStyleToken>::Err(std::move(themeResult).TakeError());
+        return Result<NativeDockStyleToken>::Err(std::move(themeResult).TakeError());
     }
     const auto& theme = *themeResult.Unwrap();
     const auto fontBinding =
         fontOverride.value_or(theme.fonts[static_cast<std::size_t>(ui_theme::FontRole::Ui)]);
     if (!fontBinding.handle.IsValid() || !std::isfinite(fontBinding.sizePx) ||
         fontBinding.sizePx <= 0.0F) {
-        return Result<DguiNativeDockStyleToken>::Err(
+        return Result<NativeDockStyleToken>::Err(
             ErrorCode::InvalidData, "DGUI dock pane style requires the resolved Duct UI font",
             ErrorSubsystem::Editor);
     }
     auto nativeFont = ResolveNativeFont(fontBinding.handle, "DGUI dock pane style");
     if (nativeFont.IsErr()) {
-        return Result<DguiNativeDockStyleToken>::Err(std::move(nativeFont).TakeError());
+        return Result<NativeDockStyleToken>::Err(std::move(nativeFont).TakeError());
     }
 
     const float padding =
@@ -264,17 +263,17 @@ auto PushNativeDockPaneStyle(const Context& context,
     const float rounding =
         theme.metrics[static_cast<std::size_t>(ui_theme::MetricRole::BorderRadius)];
     if (!std::isfinite(padding) || padding < 0.0F || !std::isfinite(rounding) || rounding < 0.0F) {
-        return Result<DguiNativeDockStyleToken>::Err(ErrorCode::InvalidData,
-                                                     "DGUI dock pane style metrics are invalid",
-                                                     ErrorSubsystem::Editor);
+        return Result<NativeDockStyleToken>::Err(ErrorCode::InvalidData,
+                                                 "DGUI dock pane style metrics are invalid",
+                                                 ErrorSubsystem::Editor);
     }
-    if (chromeMode != DguiNativeDockPaneChromeMode::Docked &&
-        chromeMode != DguiNativeDockPaneChromeMode::Floating) {
-        return Result<DguiNativeDockStyleToken>::Err(ErrorCode::InvalidData,
-                                                     "DGUI dock pane chrome mode is invalid",
-                                                     ErrorSubsystem::Editor);
+    if (chromeMode != NativeDockPaneChromeMode::Docked &&
+        chromeMode != NativeDockPaneChromeMode::Floating) {
+        return Result<NativeDockStyleToken>::Err(ErrorCode::InvalidData,
+                                                 "DGUI dock pane chrome mode is invalid",
+                                                 ErrorSubsystem::Editor);
     }
-    const bool floating = chromeMode == DguiNativeDockPaneChromeMode::Floating;
+    const bool floating = chromeMode == NativeDockPaneChromeMode::Floating;
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{0.0F, 0.0F});
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, floating ? 1.0F : 0.0F);
@@ -312,7 +311,7 @@ auto PushNativeDockPaneStyle(const Context& context,
     ImGui::PushStyleColor(ImGuiCol_TextDisabled,
                           ThemeColor(theme, ui_theme::ColorRole::TextSecondary));
     ImGui::PushFont(nativeFont.Unwrap(), fontBinding.sizePx);
-    return Result<DguiNativeDockStyleToken>::Ok(DguiNativeDockStyleToken{
+    return Result<NativeDockStyleToken>::Ok(NativeDockStyleToken{
         .style = EncodeStyleDepth(15, 8),
         .fontPushed = true,
     });
@@ -384,7 +383,7 @@ void PopNativeStyle(NativeStyleToken token) noexcept {
     }
 }
 
-void PopNativeDockStyle(DguiNativeDockStyleToken token) noexcept {
+void PopNativeDockStyle(NativeDockStyleToken token) noexcept {
     if (token.fontPushed) {
         ImGui::PopFont();
     }

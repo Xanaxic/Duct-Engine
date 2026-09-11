@@ -236,7 +236,7 @@ namespace {
     return desc;
 }
 
-[[nodiscard]] auto MakeShaderBytecode(const D3D12ShaderModule& shader) noexcept
+[[nodiscard]] auto MakeShaderBytecode(const ShaderModule& shader) noexcept
     -> D3D12_SHADER_BYTECODE {
     const std::span<const std::byte> bytecode = shader.Bytecode();
     D3D12_SHADER_BYTECODE result{};
@@ -245,9 +245,9 @@ namespace {
     return result;
 }
 
-[[nodiscard]] auto FindInputParameter(const D3D12ShaderReflection& reflection,
+[[nodiscard]] auto FindInputParameter(const ShaderReflection& reflection,
                                       std::uint32_t registerIndex)
-    -> const D3D12ShaderReflection::InputParameter* {
+    -> const ShaderReflection::InputParameter* {
     const auto it = std::find_if(
         reflection.inputs.begin(), reflection.inputs.end(), [registerIndex](auto& input) {
             return !input.isSystemValue && input.registerIndex == registerIndex;
@@ -256,7 +256,7 @@ namespace {
 }
 
 [[nodiscard]] auto BuildInputLayout(std::span<const VertexBufferLayoutDesc> vertexBuffers,
-                                    const D3D12ShaderReflection& vertexReflection)
+                                    const ShaderReflection& vertexReflection)
     -> Result<std::vector<D3D12_INPUT_ELEMENT_DESC>> {
     std::vector<D3D12_INPUT_ELEMENT_DESC> elements;
     std::vector<std::uint32_t> usedLocations;
@@ -283,7 +283,7 @@ namespace {
             }
             usedLocations.push_back(attribute.location);
 
-            const D3D12ShaderReflection::InputParameter* input =
+            const ShaderReflection::InputParameter* input =
                 FindInputParameter(vertexReflection, attribute.location);
             if (input == nullptr || input->semanticName.empty()) {
                 return Result<std::vector<D3D12_INPUT_ELEMENT_DESC>>::Err(
@@ -311,7 +311,7 @@ namespace {
         }
     }
 
-    for (const D3D12ShaderReflection::InputParameter& input : vertexReflection.inputs) {
+    for (const ShaderReflection::InputParameter& input : vertexReflection.inputs) {
         if (input.isSystemValue) {
             continue;
         }
@@ -332,7 +332,7 @@ namespace {
     return Result<std::vector<D3D12_INPUT_ELEMENT_DESC>>::Ok(std::move(elements));
 }
 
-[[nodiscard]] auto ValidatePipelineDesc(const D3D12GraphicsPipelineDesc& desc) -> Result<void> {
+[[nodiscard]] auto ValidatePipelineDesc(const GraphicsPipelineDesc& desc) -> Result<void> {
     if (desc.vertexShader == nullptr || !desc.vertexShader->IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "D3D12 graphics pipeline requires a vertex shader",
@@ -412,17 +412,16 @@ namespace {
 
 } // namespace
 
-D3D12GraphicsPipeline::D3D12GraphicsPipeline(
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> pipelineState)
+GraphicsPipeline::GraphicsPipeline(Microsoft::WRL::ComPtr<ID3D12PipelineState> pipelineState)
     : pipelineState_(std::move(pipelineState)) {}
 
-auto D3D12GraphicsPipeline::Create(ID3D12Device& device, const D3D12GraphicsPipelineDesc& desc)
-    -> Result<D3D12GraphicsPipeline> {
+auto GraphicsPipeline::Create(ID3D12Device& device, const GraphicsPipelineDesc& desc)
+    -> Result<GraphicsPipeline> {
     DUCT_TRY(ValidatePipelineDesc(desc));
 
     auto inputLayoutResult = BuildInputLayout(desc.vertexBuffers, desc.vertexShader->Reflection());
     if (inputLayoutResult.IsErr()) {
-        return Result<D3D12GraphicsPipeline>::Err(std::move(inputLayoutResult).TakeError());
+        return Result<GraphicsPipeline>::Err(std::move(inputLayoutResult).TakeError());
     }
     std::vector<D3D12_INPUT_ELEMENT_DESC> inputElements = std::move(inputLayoutResult).Unwrap();
 
@@ -450,14 +449,14 @@ auto D3D12GraphicsPipeline::Create(ID3D12Device& device, const D3D12GraphicsPipe
     if (FAILED(result)) {
         const std::string debugName =
             desc.debugName == nullptr ? std::string{"<unnamed>"} : std::string{desc.debugName};
-        return Result<D3D12GraphicsPipeline>::Err(
-            MakeD3D12Error("ID3D12Device::CreateGraphicsPipelineState", result,
-                           ErrorCode::PipelineCreationFailed)
+        return Result<GraphicsPipeline>::Err(
+            MakeError("ID3D12Device::CreateGraphicsPipelineState", result,
+                      ErrorCode::PipelineCreationFailed)
                 .WithContext("creating D3D12 graphics pipeline '" + debugName + "'"));
     }
-    SetD3D12ObjectName(*pipelineState.Get(), desc.debugName, desc.enableDebugLabels);
+    SetObjectName(*pipelineState.Get(), desc.debugName, desc.enableDebugLabels);
 
-    return Result<D3D12GraphicsPipeline>::Ok(D3D12GraphicsPipeline(std::move(pipelineState)));
+    return Result<GraphicsPipeline>::Ok(GraphicsPipeline(std::move(pipelineState)));
 }
 
 } // namespace duct::rhi::d3d12

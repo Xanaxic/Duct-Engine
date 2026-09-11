@@ -4,7 +4,7 @@
 
 namespace duct::render_pipeline_forward {
 
-struct ForwardEnvironmentOverride {
+struct EnvironmentOverride {
     core::AssetId environmentAssetId{};
     bool drawSkybox = false;
 };

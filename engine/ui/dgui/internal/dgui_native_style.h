@@ -16,14 +16,14 @@ namespace detail {
 
 using NativeStyleToken = std::uint8_t;
 
-struct DguiNativeDockStyleToken {
+struct NativeDockStyleToken {
     NativeStyleToken style = 0;
     bool fontPushed = false;
     bool restoreNativeWindowBorderHoverPadding = false;
     float previousNativeWindowBorderHoverPadding = 0.0F;
 };
 
-enum class DguiNativeDockPaneChromeMode : std::uint8_t {
+enum class NativeDockPaneChromeMode : std::uint8_t {
     Docked,
     Floating,
 };
@@ -36,11 +36,12 @@ enum class DguiNativeDockPaneChromeMode : std::uint8_t {
 PushNativeDockHostStyle(const Context& context,
                         std::optional<ui_theme::FontBinding> fontOverride = std::nullopt,
                         const std::optional<DockSplitResizePolicy>& splitResize = std::nullopt)
-    -> Result<DguiNativeDockStyleToken>;
-[[nodiscard]] auto PushNativeDockPaneStyle(
-    const Context& context, std::optional<ui_theme::FontBinding> fontOverride = std::nullopt,
-    DguiNativeDockPaneChromeMode chromeMode = DguiNativeDockPaneChromeMode::Docked)
-    -> Result<DguiNativeDockStyleToken>;
+    -> Result<NativeDockStyleToken>;
+[[nodiscard]] auto
+PushNativeDockPaneStyle(const Context& context,
+                        std::optional<ui_theme::FontBinding> fontOverride = std::nullopt,
+                        NativeDockPaneChromeMode chromeMode = NativeDockPaneChromeMode::Docked)
+    -> Result<NativeDockStyleToken>;
 [[nodiscard]] auto PushNativeAuxiliaryHostStyle() noexcept -> NativeStyleToken;
 [[nodiscard]] auto PushNativePointerPreviewStyle() noexcept -> NativeStyleToken;
 [[nodiscard]] auto PushNativeWindowStyle(bool noWindowPadding, bool noWindowBorder) noexcept
@@ -50,7 +51,7 @@ PushNativeDockHostStyle(const Context& context,
     -> Result<NativeStyleToken>;
 
 void PopNativeStyle(NativeStyleToken token) noexcept;
-void PopNativeDockStyle(DguiNativeDockStyleToken token) noexcept;
+void PopNativeDockStyle(NativeDockStyleToken token) noexcept;
 
 } // namespace detail
 } // namespace duct::dgui

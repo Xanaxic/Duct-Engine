@@ -2,23 +2,23 @@
 
 namespace duct::render_residency {
 
-auto ToString(RenderResidencyState state) noexcept -> const char* {
+auto ToString(State state) noexcept -> const char* {
     switch (state) {
-    case RenderResidencyState::Missing:
+    case State::Missing:
         return "Missing";
-    case RenderResidencyState::Requested:
+    case State::Requested:
         return "Requested";
-    case RenderResidencyState::Uploading:
+    case State::Uploading:
         return "Uploading";
-    case RenderResidencyState::Resident:
+    case State::Resident:
         return "Resident";
-    case RenderResidencyState::EvictionRequested:
+    case State::EvictionRequested:
         return "EvictionRequested";
-    case RenderResidencyState::Retiring:
+    case State::Retiring:
         return "Retiring";
-    case RenderResidencyState::Failed:
+    case State::Failed:
         return "Failed";
-    case RenderResidencyState::DeviceLost:
+    case State::DeviceLost:
         return "DeviceLost";
     }
     return "Unknown";

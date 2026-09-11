@@ -15,14 +15,14 @@
 #include <variant>
 #include <vector>
 
-namespace duct::editor {
+namespace duct::editor::animation {
 
-enum class AnimationWorkspaceView : std::uint8_t {
+enum class WorkspaceView : std::uint8_t {
     DopeSheet,
     CurveEditor,
 };
 
-enum class AnimationWorkspaceTool : std::uint8_t {
+enum class WorkspaceTool : std::uint8_t {
     Select,
     Move,
     Rotate,
@@ -31,50 +31,50 @@ enum class AnimationWorkspaceTool : std::uint8_t {
     Curve,
 };
 
-inline constexpr std::size_t kAnimationWorkspaceToolCount = 6;
+inline constexpr std::size_t kWorkspaceToolCount = 6;
 
-enum class AnimationTransportState : std::uint8_t {
+enum class TransportState : std::uint8_t {
     Stopped,
     Playing,
     Paused,
 };
 
-enum class AnimationTransportAction : std::uint8_t {
+enum class TransportAction : std::uint8_t {
     Play,
     Pause,
     Stop,
 };
 
-enum class AnimationWorkspaceOption : std::uint8_t {
+enum class WorkspaceOption : std::uint8_t {
     AutoKey,
     FrameSnap,
 };
 
-struct AnimationTrackModel {
+struct TrackModel {
     std::string_view stableId{};
     std::string_view label{};
     std::string_view type{};
     std::span<const std::uint32_t> keyframes{};
 };
 
-struct AnimationWorkspaceModel {
+struct WorkspaceModel {
     std::string_view clipName{};
     std::string_view rigName{};
     std::string_view interpolation{};
-    AnimationWorkspaceView view = AnimationWorkspaceView::DopeSheet;
-    AnimationWorkspaceTool tool = AnimationWorkspaceTool::Select;
-    AnimationTransportState transport = AnimationTransportState::Stopped;
+    WorkspaceView view = WorkspaceView::DopeSheet;
+    WorkspaceTool tool = WorkspaceTool::Select;
+    TransportState transport = TransportState::Stopped;
     std::uint32_t framesPerSecond = 30;
     std::uint32_t firstFrame = 0;
     std::uint32_t lastFrame = 0;
     std::uint32_t currentFrame = 0;
     std::string_view selectedTrackId{};
-    std::span<const AnimationTrackModel> tracks{};
+    std::span<const TrackModel> tracks{};
     bool autoKey = true;
     bool frameSnap = true;
 };
 
-struct AnimationWorkspaceLayout {
+struct WorkspaceLayout {
     dgui::Rect contextToolbar{};
     dgui::Rect toolRail{};
     dgui::Rect contextDeck{};
@@ -84,13 +84,13 @@ struct AnimationWorkspaceLayout {
     dgui::Rect inspector{};
 };
 
-struct AnimationWorkspaceFonts {
+struct WorkspaceFonts {
     ui_theme::FontBinding panelTitle{};
     ui_theme::FontBinding body{};
     ui_theme::FontBinding annotation{};
 };
 
-struct AnimationWorkspaceStyle {
+struct WorkspaceStyle {
     dgui::Color canvas = 0;
     dgui::Color panel = 0;
     dgui::Color chrome = 0;
@@ -122,109 +122,88 @@ struct AnimationWorkspaceStyle {
     dgui::Color curveZ = 0;
 };
 
-struct AnimationWorkspaceDesc {
-    AnimationWorkspaceLayout layout{};
-    AnimationWorkspaceModel model{};
-    AnimationWorkspaceFonts fonts{};
-    AnimationWorkspaceStyle style{};
+struct WorkspaceDesc {
+    WorkspaceLayout layout{};
+    WorkspaceModel model{};
+    WorkspaceFonts fonts{};
+    WorkspaceStyle style{};
     SurfaceAvailability availability{};
     ui_runtime::LayoutScale uiScale;
     bool interactionEnabled = true;
 };
 
-struct SetAnimationWorkspaceViewIntent {
-    AnimationWorkspaceView view = AnimationWorkspaceView::DopeSheet;
+struct SetWorkspaceViewIntent {
+    WorkspaceView view = WorkspaceView::DopeSheet;
 };
 
-struct SetAnimationWorkspaceToolIntent {
-    AnimationWorkspaceTool tool = AnimationWorkspaceTool::Select;
+struct SetWorkspaceToolIntent {
+    WorkspaceTool tool = WorkspaceTool::Select;
 };
 
-struct SelectAnimationTrackIntent {
+struct SelectTrackIntent {
     std::string stableId;
 };
 
-struct SelectAnimationKeyIntent {
+struct SelectKeyIntent {
     std::string trackId;
     std::uint32_t frame = 0;
 };
 
-struct RequestAnimationTransportIntent {
-    AnimationTransportAction action = AnimationTransportAction::Play;
+struct RequestTransportIntent {
+    TransportAction action = TransportAction::Play;
 };
 
-struct SetAnimationWorkspaceOptionIntent {
-    AnimationWorkspaceOption option = AnimationWorkspaceOption::AutoKey;
+struct SetWorkspaceOptionIntent {
+    WorkspaceOption option = WorkspaceOption::AutoKey;
     bool enabled = false;
 };
 
-using AnimationWorkspaceIntent =
-    std::variant<SetAnimationWorkspaceViewIntent, SetAnimationWorkspaceToolIntent,
-                 SelectAnimationTrackIntent, SelectAnimationKeyIntent,
-                 RequestAnimationTransportIntent, SetAnimationWorkspaceOptionIntent>;
+using WorkspaceIntent =
+    std::variant<SetWorkspaceViewIntent, SetWorkspaceToolIntent, SelectTrackIntent, SelectKeyIntent,
+                 RequestTransportIntent, SetWorkspaceOptionIntent>;
 
-struct AnimationWorkspaceResult {
-    std::vector<AnimationWorkspaceIntent> intents;
+struct WorkspaceResult {
+    std::vector<WorkspaceIntent> intents;
 };
 
-struct AnimationPaneSurfaceMetrics {
+struct PaneSurfaceMetrics {
     float toolRailWidth = 33.0F;
     float paneGap = 4.0F;
     float documentToolbarHeight = 28.0F;
 };
 
-struct AnimationPaneSurfaceDesc {
+struct PaneSurfaceDesc {
     dgui::Rect contentRect{};
-    AnimationWorkspaceModel model{};
-    AnimationWorkspaceFonts fonts{};
-    AnimationWorkspaceStyle style{};
+    WorkspaceModel model{};
+    WorkspaceFonts fonts{};
+    WorkspaceStyle style{};
     SurfaceAvailability availability{};
-    AnimationPaneSurfaceMetrics metrics{};
+    PaneSurfaceMetrics metrics{};
     ui_runtime::LayoutScale uiScale;
     bool interactionEnabled = true;
 };
 
-[[nodiscard]] auto IsValidAnimationWorkspaceView(AnimationWorkspaceView view) noexcept
-    -> bool;
-[[nodiscard]] auto IsValidAnimationWorkspaceTool(AnimationWorkspaceTool tool) noexcept
-    -> bool;
-[[nodiscard]] auto
-IsValidAnimationTransportState(AnimationTransportState state) noexcept -> bool;
-[[nodiscard]] auto ValidateAnimationWorkspaceModel(const AnimationWorkspaceModel& model)
-    -> Result<void>;
-[[nodiscard]] auto DrawAnimationContextBar(dgui::Canvas& canvas,
-                                                 const dgui::Context& dguiContext,
-                                                 const AnimationPaneSurfaceDesc& desc)
-    -> Result<AnimationWorkspaceResult>;
-[[nodiscard]] auto DrawAnimationToolboxPane(dgui::Canvas& canvas,
-                                                  dgui::Canvas& foregroundCanvas,
-                                                  const dgui::Context& dguiContext,
-                                                  const AnimationPaneSurfaceDesc& desc)
-    -> Result<AnimationWorkspaceResult>;
-[[nodiscard]] auto DrawAnimationRigPreviewPane(dgui::Canvas& canvas,
-                                                     const dgui::Context& dguiContext,
-                                                     const AnimationPaneSurfaceDesc& desc)
-    -> Result<AnimationWorkspaceResult>;
-[[nodiscard]] auto DrawAnimationTrackListPane(dgui::Canvas& canvas,
-                                                    const dgui::Context& dguiContext,
-                                                    const AnimationPaneSurfaceDesc& desc)
-    -> Result<AnimationWorkspaceResult>;
-[[nodiscard]] auto DrawAnimationTimelinePane(dgui::Canvas& canvas,
-                                                   const dgui::Context& dguiContext,
-                                                   const AnimationPaneSurfaceDesc& desc)
-    -> Result<AnimationWorkspaceResult>;
-[[nodiscard]] auto DrawAnimationCurveEditorPane(dgui::Canvas& canvas,
-                                                      const dgui::Context& dguiContext,
-                                                      const AnimationPaneSurfaceDesc& desc)
-    -> Result<AnimationWorkspaceResult>;
-[[nodiscard]] auto DrawAnimationKeyInspectorPane(dgui::Canvas& canvas,
-                                                       const dgui::Context& dguiContext,
-                                                       const AnimationPaneSurfaceDesc& desc)
-    -> Result<AnimationWorkspaceResult>;
-[[nodiscard]] auto DrawAnimationWorkspace(dgui::Canvas& canvas,
-                                                dgui::Canvas& foregroundCanvas,
-                                                const dgui::Context& dguiContext,
-                                                const AnimationWorkspaceDesc& desc)
-    -> Result<AnimationWorkspaceResult>;
+[[nodiscard]] auto IsValidWorkspaceView(WorkspaceView view) noexcept -> bool;
+[[nodiscard]] auto IsValidWorkspaceTool(WorkspaceTool tool) noexcept -> bool;
+[[nodiscard]] auto IsValidTransportState(TransportState state) noexcept -> bool;
+[[nodiscard]] auto ValidateWorkspaceModel(const WorkspaceModel& model) -> Result<void>;
+[[nodiscard]] auto DrawContextBar(dgui::Canvas& canvas, const dgui::Context& dguiContext,
+                                  const PaneSurfaceDesc& desc) -> Result<WorkspaceResult>;
+[[nodiscard]] auto DrawToolboxPane(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
+                                   const dgui::Context& dguiContext, const PaneSurfaceDesc& desc)
+    -> Result<WorkspaceResult>;
+[[nodiscard]] auto DrawRigPreviewPane(dgui::Canvas& canvas, const dgui::Context& dguiContext,
+                                      const PaneSurfaceDesc& desc) -> Result<WorkspaceResult>;
+[[nodiscard]] auto DrawTrackListPane(dgui::Canvas& canvas, const dgui::Context& dguiContext,
+                                     const PaneSurfaceDesc& desc) -> Result<WorkspaceResult>;
+[[nodiscard]] auto DrawTimelinePane(dgui::Canvas& canvas, const dgui::Context& dguiContext,
+                                    const PaneSurfaceDesc& desc) -> Result<WorkspaceResult>;
+[[nodiscard]] auto DrawCurveEditorPane(dgui::Canvas& canvas, const dgui::Context& dguiContext,
+                                       const PaneSurfaceDesc& desc) -> Result<WorkspaceResult>;
+[[nodiscard]] auto DrawKeyInspectorPane(dgui::Canvas& canvas, const dgui::Context& dguiContext,
+                                        const PaneSurfaceDesc& desc) -> Result<WorkspaceResult>;
+[[nodiscard]] auto DrawWorkspace(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
+                                 const dgui::Context& dguiContext, const WorkspaceDesc& desc)
+    -> Result<WorkspaceResult>;
 
-} // namespace duct::editor
+} // namespace duct::editor::animation

@@ -18,7 +18,7 @@
 
 namespace {
 
-using duct::frame_graph::FrameGraph;
+using duct::frame_graph::Graph;
 using duct::frame_graph::UseKind;
 using duct::frame_graph::FrameResourceState;
 using duct::frame_graph::ResourceHandle;
@@ -87,7 +87,7 @@ using duct::tests::rendering::MockDevice;
     };
 }
 
-void AddScenePass(FrameGraph& graph, ResourceHandle color, ResourceHandle depth) {
+void AddScenePass(Graph& graph, ResourceHandle color, ResourceHandle depth) {
     auto& builder = graph.GetBuilder();
     auto pass = builder.BeginPass("scene_color", duct::frame_graph::PassType::Graphics,
                                   [](duct::frame_graph::ExecuteContext&) -> duct::Result<void> {
@@ -123,8 +123,7 @@ TEST(AnalyticGridOverlay, RejectsInvalidConfig) {
 
 TEST(AnalyticGridOverlay, RejectsPostTonemapPhase) {
     MockDevice device;
-    auto shaderLibraryResult =
-        duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    auto shaderLibraryResult = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibraryResult.IsOk()) << shaderLibraryResult.GetError().Message();
     auto shaderLibrary = std::move(shaderLibraryResult).Unwrap();
     auto pass =
@@ -133,7 +132,7 @@ TEST(AnalyticGridOverlay, RejectsPostTonemapPhase) {
             .shaderLibrary = &shaderLibrary,
         });
     ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
-    FrameGraph graph;
+    Graph graph;
     duct::render::OverlayFrameContext context{.frameGraph = graph};
 
     auto build =
@@ -146,8 +145,7 @@ TEST(AnalyticGridOverlay, RejectsPostTonemapPhase) {
 
 TEST(AnalyticGridOverlay, DeclaresSceneColorAndDepthReadAttachments) {
     MockDevice device;
-    auto shaderLibraryResult =
-        duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    auto shaderLibraryResult = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibraryResult.IsOk()) << shaderLibraryResult.GetError().Message();
     auto shaderLibrary = std::move(shaderLibraryResult).Unwrap();
     auto pass =
@@ -157,7 +155,7 @@ TEST(AnalyticGridOverlay, DeclaresSceneColorAndDepthReadAttachments) {
         });
     ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
 
-    FrameGraph graph;
+    Graph graph;
     auto& builder = graph.GetBuilder();
     auto color = builder.CreateTexture(MakeSceneColorDesc());
     ASSERT_TRUE(color.IsOk()) << color.GetError().Message();
@@ -205,8 +203,7 @@ TEST(AnalyticGridOverlay, DeclaresSceneColorAndDepthReadAttachments) {
 
 TEST(AnalyticGridOverlay, RejectsDisplayColorBoundAsSceneColor) {
     MockDevice device;
-    auto shaderLibraryResult =
-        duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    auto shaderLibraryResult = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibraryResult.IsOk()) << shaderLibraryResult.GetError().Message();
     auto shaderLibrary = std::move(shaderLibraryResult).Unwrap();
     auto pass =
@@ -216,7 +213,7 @@ TEST(AnalyticGridOverlay, RejectsDisplayColorBoundAsSceneColor) {
         });
     ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
 
-    FrameGraph graph;
+    Graph graph;
     auto& builder = graph.GetBuilder();
     auto color = builder.CreateTexture(MakeSceneColorDesc());
     ASSERT_TRUE(color.IsOk()) << color.GetError().Message();
@@ -243,8 +240,7 @@ TEST(AnalyticGridOverlay, RejectsDisplayColorBoundAsSceneColor) {
 
 TEST(AnalyticGridOverlay, RequiresMatchingFrameGraphResourceFormats) {
     MockDevice device;
-    auto shaderLibraryResult =
-        duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    auto shaderLibraryResult = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibraryResult.IsOk()) << shaderLibraryResult.GetError().Message();
     auto shaderLibrary = std::move(shaderLibraryResult).Unwrap();
     auto pass =
@@ -254,7 +250,7 @@ TEST(AnalyticGridOverlay, RequiresMatchingFrameGraphResourceFormats) {
         });
     ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
 
-    FrameGraph graph;
+    Graph graph;
     auto& builder = graph.GetBuilder();
     auto color = builder.CreateTexture(MakeSceneColorDesc());
     ASSERT_TRUE(color.IsOk()) << color.GetError().Message();

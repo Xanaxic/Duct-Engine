@@ -22,7 +22,7 @@ namespace {
 struct SceneSaveHarness {
     duct::core::TypeRegistry typeRegistry;
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     duct::scene::Serializer serializer{typeRegistry};
 
     [[nodiscard]] auto Context(std::optional<std::filesystem::path> projectContentRoot = {})
@@ -96,7 +96,7 @@ TEST(EditorSceneDocumentSource, SaveAsInsideProjectContentWritesProjectSceneFile
               std::filesystem::weakly_canonical(target));
     ASSERT_TRUE(std::filesystem::exists(target));
     duct::ecs::World loadedWorld;
-    duct::scene::SceneWorld loadedSceneWorld(loadedWorld);
+    duct::scene::World loadedSceneWorld(loadedWorld);
     auto loaded = harness.serializer.Load(loadedSceneWorld, ReadBinaryFile(target));
     ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
     EXPECT_EQ(loadedWorld.GetEntityCount(), 0u);

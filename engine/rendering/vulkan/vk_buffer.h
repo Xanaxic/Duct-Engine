@@ -11,26 +11,26 @@
 
 namespace duct::rhi::vulkan {
 
-[[nodiscard]] auto MakeVulkanBufferCreateInfo(const BufferDesc& desc) -> Result<VkBufferCreateInfo>;
+[[nodiscard]] auto MakeBufferCreateInfo(const BufferDesc& desc) -> Result<VkBufferCreateInfo>;
 
 // Vulkan buffer wrapper; memory allocation policy is owned by GpuAllocator.
 // Move-only. Destructor releases Vulkan resources.
-class VulkanBuffer {
+class Buffer {
   public:
-    VulkanBuffer() noexcept = default;
-    ~VulkanBuffer();
+    Buffer() noexcept = default;
+    ~Buffer();
 
-    VulkanBuffer(const VulkanBuffer&) = delete;
-    auto operator=(const VulkanBuffer&) -> VulkanBuffer& = delete;
-    VulkanBuffer(VulkanBuffer&& other) noexcept;
-    auto operator=(VulkanBuffer&& other) noexcept -> VulkanBuffer&;
+    Buffer(const Buffer&) = delete;
+    auto operator=(const Buffer&) -> Buffer& = delete;
+    Buffer(Buffer&& other) noexcept;
+    auto operator=(Buffer&& other) noexcept -> Buffer&;
 
     // Create buffer from RHI descriptor.
     static auto Create(GpuAllocator& allocator, VkDevice device, const BufferDesc& desc)
-        -> Result<VulkanBuffer>;
+        -> Result<Buffer>;
     static auto CreatePlaced(GpuAllocator& allocator, VkDevice device,
                              GpuAllocation& backingAllocation, VkDeviceSize offset,
-                             const BufferDesc& desc) -> Result<VulkanBuffer>;
+                             const BufferDesc& desc) -> Result<Buffer>;
 
     // Map CPU-visible memory. Returns pointer valid until Unmap().
     auto Map() -> Result<void*>;
@@ -45,8 +45,8 @@ class VulkanBuffer {
     [[nodiscard]] bool IsValid() const noexcept { return buffer_ != VK_NULL_HANDLE; }
 
   private:
-    VulkanBuffer(VkDevice device, GpuAllocator* allocator, VkBuffer buffer,
-                 GpuAllocation allocation, VkDeviceSize size);
+    Buffer(VkDevice device, GpuAllocator* allocator, VkBuffer buffer, GpuAllocation allocation,
+           VkDeviceSize size);
 
     void Destroy() noexcept;
 

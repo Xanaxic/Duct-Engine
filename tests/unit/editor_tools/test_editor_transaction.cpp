@@ -39,7 +39,7 @@ class TransactionFixture : public ::testing::Test {
   protected:
     void SetUp() override {
         world_ = std::make_unique<ecs::World>();
-        sceneWorld_ = std::make_unique<scene::SceneWorld>(*world_);
+        sceneWorld_ = std::make_unique<scene::World>(*world_);
 
         auto reflResult = ReflectionContext::Create();
         ASSERT_TRUE(reflResult.IsOk()) << reflResult.GetError().Message();
@@ -63,7 +63,7 @@ class TransactionFixture : public ::testing::Test {
 
     IDocument& Document() { return *document_; }
     ::duct::editor_framework::CommandStack& CommandStack() { return commandStack_; }
-    scene::SceneWorld& SceneWorld() { return *sceneWorld_; }
+    scene::World& SceneWorld() { return *sceneWorld_; }
     ecs::World& World() { return *world_; }
     ecs::EntityHandle Entity() { return entity_; }
     core::SceneEntityId SceneId() { return sceneId_; }
@@ -79,7 +79,7 @@ class TransactionFixture : public ::testing::Test {
 
   private:
     std::unique_ptr<ecs::World> world_;
-    std::unique_ptr<scene::SceneWorld> sceneWorld_;
+    std::unique_ptr<scene::World> sceneWorld_;
     std::unique_ptr<ReflectionContext> reflection_;
     std::unique_ptr<scene::Serializer> serializer_;
     ::duct::editor_framework::CommandStack commandStack_{};
@@ -92,8 +92,8 @@ class TransactionFixture : public ::testing::Test {
 
 class DirectTransformMutation final : public IPreviewMutation {
   public:
-    DirectTransformMutation(scene::SceneWorld& world, ecs::EntityHandle entity,
-                            scene::Transform before, scene::Transform preview)
+    DirectTransformMutation(scene::World& world, ecs::EntityHandle entity, scene::Transform before,
+                            scene::Transform preview)
         : world_(&world), entity_(entity), before_(before), preview_(preview) {}
 
     [[nodiscard]] auto Apply() -> Result<void> override {
@@ -104,7 +104,7 @@ class DirectTransformMutation final : public IPreviewMutation {
     }
 
   private:
-    scene::SceneWorld* world_;
+    scene::World* world_;
     ecs::EntityHandle entity_;
     scene::Transform before_;
     scene::Transform preview_;

@@ -16,7 +16,7 @@ namespace duct::render_runtime {
 struct ViewEcsCamera {};
 
 struct ViewExternalCamera {
-    scene::SceneCameraView view{};
+    scene::CameraView view{};
 };
 
 using ViewCamera = std::variant<ViewEcsCamera, ViewExternalCamera>;

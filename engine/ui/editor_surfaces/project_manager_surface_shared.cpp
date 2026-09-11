@@ -13,10 +13,10 @@
 #include <string_view>
 #include <utility>
 
-namespace duct::editor::detail {
+namespace duct::editor::project_manager {
 
-[[nodiscard]] auto Controls(const DrawContext& context) noexcept -> ProjectManagerCanvasContext {
-    return ProjectManagerCanvasContext{
+[[nodiscard]] auto Controls(const DrawContext& context) noexcept -> CanvasContext {
+    return CanvasContext{
         .dgui = context.dgui,
         .canvas = context.canvas,
         .colors = context.colors,
@@ -25,7 +25,7 @@ namespace duct::editor::detail {
     };
 }
 
-[[nodiscard]] auto MakeDrawContext(dgui::Frame& frame, const ProjectManagerSurfaceFonts& fonts)
+[[nodiscard]] auto MakeDrawContext(dgui::Frame& frame, const SurfaceFonts& fonts)
     -> Result<DrawContext> {
     const dgui::Context& context = frame.Context();
     if (!dgui::HasActiveWindow(context)) {
@@ -33,7 +33,7 @@ namespace duct::editor::detail {
                                         "ProjectManager surface requires a DGUI window",
                                         duct::ErrorSubsystem::Editor);
     }
-    auto colors = ResolveProjectManagerSurfaceColors(context);
+    auto colors = ResolveSurfaceColors(context);
     if (colors.IsErr()) {
         return Result<DrawContext>::Err(std::move(colors).TakeError());
     }
@@ -81,13 +81,11 @@ namespace duct::editor::detail {
     });
 }
 
-[[nodiscard]] auto Min(const dgui::Vec2& origin, const ProjectManagerRect& rect) noexcept
-    -> dgui::Vec2 {
+[[nodiscard]] auto Min(const dgui::Vec2& origin, const Rect& rect) noexcept -> dgui::Vec2 {
     return dgui::Vec2{origin.x + rect.x, origin.y + rect.y};
 }
 
-[[nodiscard]] auto Max(const dgui::Vec2& origin, const ProjectManagerRect& rect) noexcept
-    -> dgui::Vec2 {
+[[nodiscard]] auto Max(const dgui::Vec2& origin, const Rect& rect) noexcept -> dgui::Vec2 {
     return dgui::Vec2{origin.x + rect.x + rect.width, origin.y + rect.y + rect.height};
 }
 
@@ -144,15 +142,14 @@ auto ClippedText(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
     return dgui::Dummy(*context.dgui, size);
 }
 
-[[nodiscard]] auto ValidateChromeDesc(const ProjectManagerChromeDesc& desc,
-                                      dgui::Vec2 windowSize) -> Result<void> {
+[[nodiscard]] auto ValidateChromeDesc(const ChromeDesc& desc, dgui::Vec2 windowSize)
+    -> Result<void> {
     if (!std::isfinite(desc.height) || desc.height <= 0.0F || desc.height > windowSize.y) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ProjectManager surface chrome height must fit the window",
                                  duct::ErrorSubsystem::Editor);
     }
-    const float buttonWidth =
-        desc.height * (kProjectManagerChromeButtonWidth / kProjectManagerChromeHeight);
+    const float buttonWidth = desc.height * (kChromeButtonWidth / kChromeHeight);
     if (windowSize.x <= buttonWidth * 3.0F || windowSize.y <= desc.height) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ProjectManager surface chrome requires a non-empty window",
@@ -206,30 +203,30 @@ DrawStructuredModalShell(const DrawContext& context, const char* closeStableId,
                                 const dgui::Vec2& max,
                                 editor_widgets::ActionSemantics semantics,
                                 ButtonContentLayout contentLayout, bool drawIcon) -> Result<bool> {
-    return DrawProjectManagerActionButton(Controls(context), ProjectManagerActionButtonDesc{
-                                                                 .stableId = id,
-                                                                 .label = label,
-                                                                 .iconRole = role,
-                                                                 .min = min,
-                                                                 .max = max,
-                                                                 .semantics = semantics,
-                                                                 .contentLayout = contentLayout,
-                                                                 .drawIcon = drawIcon,
-                                                             });
+    return DrawActionButton(Controls(context), ActionButtonDesc{
+                                                   .stableId = id,
+                                                   .label = label,
+                                                   .iconRole = role,
+                                                   .min = min,
+                                                   .max = max,
+                                                   .semantics = semantics,
+                                                   .contentLayout = contentLayout,
+                                                   .drawIcon = drawIcon,
+                                               });
 }
 
 [[nodiscard]] auto TextAction(const DrawContext& context, const char* id, std::string_view label,
                               const dgui::Vec2& min, const dgui::Vec2& max,
                               editor_widgets::ActionSemantics semantics, bool enabled)
     -> Result<bool> {
-    return DrawProjectManagerTextAction(Controls(context), ProjectManagerTextActionDesc{
-                                                               .stableId = id,
-                                                               .label = label,
-                                                               .min = min,
-                                                               .max = max,
-                                                               .semantics = semantics,
-                                                               .enabled = enabled,
-                                                           });
+    return DrawTextAction(Controls(context), TextActionDesc{
+                                                 .stableId = id,
+                                                 .label = label,
+                                                 .min = min,
+                                                 .max = max,
+                                                 .semantics = semantics,
+                                                 .enabled = enabled,
+                                             });
 }
 
 void CopyPreviewBuffer(char* destination, std::size_t capacity, std::string_view source) {
@@ -270,8 +267,7 @@ void DrawEmptyState(const DrawContext& context, std::string_view title,
     }
 }
 
-void OpenNewProjectModal(const ProjectManagerContentView& content,
-                         ProjectManagerSurfaceState& state, int templateIndex) {
+void OpenNewProjectModal(const ContentView& content, SurfaceState& state, int templateIndex) {
     if (!state.newProjectInitialized) {
         state.newProjectLocation = state.settingsProjectLocation;
         state.newProjectInitialized = true;
@@ -281,11 +277,11 @@ void OpenNewProjectModal(const ProjectManagerContentView& content,
     state.newProjectOpen = true;
 }
 
-void OpenSaveTemplateModal(const ProjectManagerContentView& content,
-                           ProjectManagerSurfaceState& state, int sourceProjectIndex) {
+void OpenSaveTemplateModal(const ContentView& content, SurfaceState& state,
+                           int sourceProjectIndex) {
     state.saveTemplateSourceProjectIndex =
         std::clamp(sourceProjectIndex, 0, static_cast<int>(content.projects.size()) - 1);
-    const ProjectManagerProjectView& source =
+    const ProjectView& source =
         content.projects[static_cast<std::size_t>(state.saveTemplateSourceProjectIndex)];
     const std::string defaultName = std::string(source.name) + " Template";
     CopyPreviewBuffer(state.saveTemplateName, sizeof(state.saveTemplateName), defaultName);
@@ -296,15 +292,14 @@ void OpenSaveTemplateModal(const ProjectManagerContentView& content,
     state.saveTemplateOpen = true;
 }
 
-void OpenConfirmationModal(ProjectManagerSurfaceState& state,
-                           ProjectManagerConfirmation confirmation, int index) {
+void OpenConfirmationModal(SurfaceState& state, Confirmation confirmation, int index) {
     state.pendingConfirmation = confirmation;
     state.pendingConfirmationIndex = index;
     state.confirmationOpen = true;
 }
 
-void ClearConfirmation(ProjectManagerSurfaceState& state) {
-    state.pendingConfirmation = ProjectManagerConfirmation::None;
+void ClearConfirmation(SurfaceState& state) {
+    state.pendingConfirmation = Confirmation::None;
     state.pendingConfirmationIndex = 0;
     state.confirmationOpen = false;
 }
@@ -335,61 +330,60 @@ void ClearConfirmation(ProjectManagerSurfaceState& state) {
                        }) != text.end();
 }
 
-[[nodiscard]] auto TemplateMatches(const ProjectManagerTemplateView& item, int filter,
+[[nodiscard]] auto TemplateMatches(const TemplateView& item, int filter,
                                    std::string_view query) noexcept -> bool {
-    const bool sourceMatches =
-        filter == 0 || (filter == 1 && item.source == ProjectManagerTemplateSource::BuiltIn) ||
-        (filter == 2 && item.source == ProjectManagerTemplateSource::Custom);
+    const bool sourceMatches = filter == 0 ||
+                               (filter == 1 && item.source == TemplateSource::BuiltIn) ||
+                               (filter == 2 && item.source == TemplateSource::Custom);
     return sourceMatches && (ContainsAsciiCaseInsensitive(item.name, query) ||
                              ContainsAsciiCaseInsensitive(item.category, query));
 }
 
 void DrawSettingsSectionHeader(const DrawContext& context, std::string_view label,
                                const dgui::Vec2& min, float width) {
-    DrawProjectManagerSectionHeader(Controls(context), label, min, width);
+    DrawSectionHeader(Controls(context), label, min, width);
 }
 
 void DrawSettingsRowLabel(const DrawContext& context, std::string_view label,
                           const dgui::Vec2& min, const dgui::Vec2& max, float controlLeft) {
-    DrawProjectManagerRowLabel(Controls(context), label, min, max, controlLeft);
+    DrawRowLabel(Controls(context), label, min, max, controlLeft);
 }
 
 [[nodiscard]] auto DrawSettingsSelect(const DrawContext& context, const char* id,
                                       std::span<const char* const> items, int& selectedIndex,
                                       const dgui::Vec2& min, const dgui::Vec2& max)
     -> Result<void> {
-    return DrawProjectManagerSelect(Controls(context), id, items, selectedIndex, min, max);
+    return DrawSelect(Controls(context), id, items, selectedIndex, min, max);
 }
 
 [[nodiscard]] auto DrawProjectLocationControl(const DrawContext& context, const char* id,
                                               std::string& value, const dgui::Vec2& min,
-                                              const dgui::Vec2& max)
-    -> Result<ProjectManagerPathFieldResult> {
-    return DrawProjectManagerPathField(Controls(context), id, value, min, max);
+                                              const dgui::Vec2& max) -> Result<PathFieldResult> {
+    return DrawPathField(Controls(context), id, value, min, max);
 }
 
 [[nodiscard]] auto DrawNewProjectInput(const DrawContext& context, const char* id, char* buffer,
                                        std::size_t bufferSize, const dgui::Vec2& min,
                                        const dgui::Vec2& max) -> Result<void> {
-    return DrawProjectManagerTextField(Controls(context), id, buffer, bufferSize, min, max);
+    return DrawTextField(Controls(context), id, buffer, bufferSize, min, max);
 }
 
 [[nodiscard]] auto DrawPreviewMultilineInput(const DrawContext& context, const char* id,
                                              char* buffer, std::size_t bufferSize,
                                              const dgui::Vec2& min, const dgui::Vec2& max)
     -> Result<void> {
-    return DrawProjectManagerMultilineField(Controls(context), id, buffer, bufferSize, min, max);
+    return DrawMultilineField(Controls(context), id, buffer, bufferSize, min, max);
 }
 
 auto DrawTemplateContentToggle(const DrawContext& context, const char* id, std::string_view label,
                                bool& value, bool required, const dgui::Vec2& min,
                                const dgui::Vec2& max) -> Result<void> {
-    return DrawProjectManagerCheckboxRow(Controls(context), id, label, value, required, min, max);
+    return DrawCheckboxRow(Controls(context), id, label, value, required, min, max);
 }
 
 auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                         const dgui::Vec2& min, const dgui::Vec2& max) -> Result<void> {
-    return DrawProjectManagerToggle(Controls(context), id, value, min, max);
+    return DrawToggle(Controls(context), id, value, min, max);
 }
 
-} // namespace duct::editor::detail
+} // namespace duct::editor::project_manager

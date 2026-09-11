@@ -4,7 +4,7 @@
 
 #include <utility>
 
-namespace duct::editor {
+namespace duct::editor::project_manager {
 
 namespace {
 
@@ -14,7 +14,7 @@ namespace {
 
 } // namespace
 
-auto ProjectManagerFinalizedActionQueue::BeginFrame() -> Result<void> {
+auto FinalizedActionQueue::BeginFrame() -> Result<void> {
     if (state_ != State::Idle) {
         return InvalidTransition("ProjectManager action frame can only begin from idle");
     }
@@ -23,8 +23,7 @@ auto ProjectManagerFinalizedActionQueue::BeginFrame() -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto ProjectManagerFinalizedActionQueue::Stage(ProjectManagerExternalIntent intent)
-    -> Result<void> {
+auto FinalizedActionQueue::Stage(ExternalIntent intent) -> Result<void> {
     if (state_ != State::Collecting) {
         return InvalidTransition("ProjectManager actions can only be staged while collecting");
     }
@@ -32,7 +31,7 @@ auto ProjectManagerFinalizedActionQueue::Stage(ProjectManagerExternalIntent inte
     return Result<void>::Ok();
 }
 
-auto ProjectManagerFinalizedActionQueue::AbortFrame() -> Result<void> {
+auto FinalizedActionQueue::AbortFrame() -> Result<void> {
     if (state_ != State::Collecting) {
         return InvalidTransition("ProjectManager action frame can only abort while collecting");
     }
@@ -41,7 +40,7 @@ auto ProjectManagerFinalizedActionQueue::AbortFrame() -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto ProjectManagerFinalizedActionQueue::FinalizeFrame() -> Result<void> {
+auto FinalizedActionQueue::FinalizeFrame() -> Result<void> {
     if (state_ != State::Collecting) {
         return InvalidTransition("ProjectManager action frame can only finalize while collecting");
     }
@@ -49,10 +48,9 @@ auto ProjectManagerFinalizedActionQueue::FinalizeFrame() -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto ProjectManagerFinalizedActionQueue::ConsumeFinalized()
-    -> Result<std::vector<ProjectManagerExternalIntent>> {
+auto FinalizedActionQueue::ConsumeFinalized() -> Result<std::vector<ExternalIntent>> {
     if (state_ != State::Finalized) {
-        return Result<std::vector<ProjectManagerExternalIntent>>::Err(
+        return Result<std::vector<ExternalIntent>>::Err(
             ErrorCode::InvalidData,
             "ProjectManager actions can only be consumed after frame finalization",
             ErrorSubsystem::Editor);
@@ -60,7 +58,7 @@ auto ProjectManagerFinalizedActionQueue::ConsumeFinalized()
     auto intents = std::move(intents_);
     intents_.clear();
     state_ = State::Idle;
-    return Result<std::vector<ProjectManagerExternalIntent>>::Ok(std::move(intents));
+    return Result<std::vector<ExternalIntent>>::Ok(std::move(intents));
 }
 
-} // namespace duct::editor
+} // namespace duct::editor::project_manager

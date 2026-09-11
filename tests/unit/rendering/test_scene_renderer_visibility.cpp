@@ -28,7 +28,7 @@ namespace {
 
 using duct::math::float3;
 using duct::resource::MeshResource;
-using duct::resource::ResourceTraits;
+using duct::resource::Traits;
 using duct::resource::StaticMeshVertex;
 using duct::tests::scene::AddTransformDirty;
 
@@ -45,7 +45,7 @@ using duct::tests::scene::AddTransformDirty;
 struct SceneRendererVisFixture {
     duct::ecs::World world;
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry resources{vfs};
+    duct::resource::Registry resources{vfs};
     duct::resource::AssetRegistry assets;
     duct::ecs::EntityHandle entity;
 
@@ -53,7 +53,7 @@ struct SceneRendererVisFixture {
         const std::string path = "/meshes/vis_test";
         (void)resources.RegisterLoaded<MeshResource>(path, MakeSingleSubmeshMesh());
         duct::core::AssetId id{42, 0};
-        (void)assets.RegisterAsset(id, path, ResourceTraits<MeshResource>::GetTypeHash());
+        (void)assets.RegisterAsset(id, path, Traits<MeshResource>::GetTypeHash());
         const std::string materialPath = "/materials/vis_default";
         duct::core::AssetId materialId{43, 0};
         duct::resource::MaterialTextureSlots slots;
@@ -63,7 +63,7 @@ struct SceneRendererVisFixture {
         (void)resources.RegisterLoaded<duct::resource::MaterialResource>(materialPath,
                                                                          std::move(material));
         (void)assets.RegisterAsset(materialId, materialPath,
-                                   ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
+                                   Traits<duct::resource::MaterialResource>::GetTypeHash());
 
         entity = world.CreateEntity();
         world.AddComponent<duct::scene::Transform>(entity).Unwrap().get().position =

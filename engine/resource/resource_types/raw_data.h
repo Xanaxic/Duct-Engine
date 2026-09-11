@@ -9,16 +9,16 @@
 
 namespace duct::resource {
 
-class RawData : public ResourceBase {
-public:
+class RawData : public Resource {
+  public:
     // Constructors use ResourceTypeHash directly so they can be inline —
     // the trait specialization (DUCT_RESOURCE_TRAITS below) is not yet visible.
     // ResourceTypeHash("duct.resource.RawData") produces the same hash as
     // ResourceTraits<RawData>::GetTypeHash(), computed at compile time.
-    RawData() : ResourceBase(ResourceTypeHash("duct.resource.RawData")) {}
+    RawData() : Resource(TypeHash("duct.resource.RawData")) {}
 
     explicit RawData(std::vector<std::byte> data)
-        : ResourceBase(ResourceTypeHash("duct.resource.RawData")), data_(std::move(data)) {}
+        : Resource(TypeHash("duct.resource.RawData")), data_(std::move(data)) {}
 
     [[nodiscard]] auto GetData() const noexcept -> const std::vector<std::byte>&;
     [[nodiscard]] auto GetSize() const noexcept -> std::size_t;

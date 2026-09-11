@@ -11,7 +11,7 @@
 #include <system_error>
 #include <utility>
 
-namespace duct::editor {
+namespace duct::editor::project_manager {
 
 namespace {
 
@@ -38,14 +38,13 @@ namespace {
 
 } // namespace
 
-struct ProjectManagerScanOperation::SharedState {
+struct ScanOperation::SharedState {
     std::atomic_bool cancelRequested = false;
     std::mutex resultMutex;
-    std::optional<Result<ProjectManagerScanWorkerResult>> result;
+    std::optional<Result<ScanWorkerResult>> result;
 };
 
-auto MakeProjectManagerIndexEntry(const config::Project& project)
-    -> editor_project::ProjectIndexEntry {
+auto MakeIndexEntry(const config::Project& project) -> editor_project::ProjectIndexEntry {
     const auto now = NowUnixSeconds();
     return editor_project::ProjectIndexEntry{
         .projectId = project.id,
@@ -60,9 +59,9 @@ auto MakeProjectManagerIndexEntry(const config::Project& project)
     };
 }
 
-auto UpsertProjectManagerIndexDraft(editor_project::ProjectIndex& draft,
-                                    const config::Project& project) -> Result<void> {
-    auto entry = MakeProjectManagerIndexEntry(project);
+auto UpsertIndexDraft(editor_project::ProjectIndex& draft, const config::Project& project)
+    -> Result<void> {
+    auto entry = MakeIndexEntry(project);
     const auto existing =
         std::find_if(draft.entries.begin(), draft.entries.end(),
                      [&project](const editor_project::ProjectIndexEntry& candidate) {
@@ -74,10 +73,9 @@ auto UpsertProjectManagerIndexDraft(editor_project::ProjectIndex& draft,
     return editor_project::UpsertProjectIndexEntry(draft, std::move(entry));
 }
 
-auto ExecuteProjectManagerScan(ProjectManagerScanRequest request,
-                               const std::atomic_bool& cancelRequested)
-    -> Result<ProjectManagerScanWorkerResult> {
-    ProjectManagerScanWorkerResult result{
+auto ExecuteScan(ScanRequest request, const std::atomic_bool& cancelRequested)
+    -> Result<ScanWorkerResult> {
+    ScanWorkerResult result{
         .generation = request.generation,
         .baseIndexRevision = request.baseIndexRevision,
         .cancelled = false,
@@ -86,18 +84,18 @@ auto ExecuteProjectManagerScan(ProjectManagerScanRequest request,
     };
     if (WasCancelled(cancelRequested)) {
         result.cancelled = true;
-        return Result<ProjectManagerScanWorkerResult>::Ok(std::move(result));
+        return Result<ScanWorkerResult>::Ok(std::move(result));
     }
     if (request.rootFolder.empty()) {
-        return Result<ProjectManagerScanWorkerResult>::Err(
-            ErrorCode::InvalidPath, "Scan project folder failed: folder path is empty",
-            ErrorSubsystem::Editor);
+        return Result<ScanWorkerResult>::Err(ErrorCode::InvalidPath,
+                                             "Scan project folder failed: folder path is empty",
+                                             ErrorSubsystem::Editor);
     }
 
     std::error_code ec;
     auto root = std::filesystem::weakly_canonical(request.rootFolder, ec);
     if (ec) {
-        return Result<ProjectManagerScanWorkerResult>::Err(
+        return Result<ScanWorkerResult>::Err(
             ErrorCode::FileNotFound,
             "Scan project folder failed: folder does not exist or cannot be resolved: " +
                 request.rootFolder.string(),
@@ -105,7 +103,7 @@ auto ExecuteProjectManagerScan(ProjectManagerScanRequest request,
     }
     const auto status = std::filesystem::status(root, ec);
     if (ec || !std::filesystem::exists(status) || !std::filesystem::is_directory(status)) {
-        return Result<ProjectManagerScanWorkerResult>::Err(
+        return Result<ScanWorkerResult>::Err(
             ErrorCode::InvalidPath,
             "Scan project folder failed: path is not a directory: " + root.string(),
             ErrorSubsystem::Editor);
@@ -114,7 +112,7 @@ auto ExecuteProjectManagerScan(ProjectManagerScanRequest request,
     const auto options = std::filesystem::directory_options::skip_permission_denied;
     std::filesystem::recursive_directory_iterator it{root, options, ec};
     if (ec) {
-        return Result<ProjectManagerScanWorkerResult>::Err(
+        return Result<ScanWorkerResult>::Err(
             ErrorCode::PermissionDenied,
             "Scan project folder failed: cannot enumerate folder: " + ec.message(),
             ErrorSubsystem::Editor);
@@ -123,10 +121,10 @@ auto ExecuteProjectManagerScan(ProjectManagerScanRequest request,
     for (; it != end; it.increment(ec)) {
         if (WasCancelled(cancelRequested)) {
             result.cancelled = true;
-            return Result<ProjectManagerScanWorkerResult>::Ok(std::move(result));
+            return Result<ScanWorkerResult>::Ok(std::move(result));
         }
         if (ec) {
-            result.report.diagnostics.push_back(ProjectManagerScanDiagnostic{
+            result.report.diagnostics.push_back(ScanDiagnostic{
                 .projectPath = root,
                 .error = Error(ErrorCode::PermissionDenied, "Scan skipped a path: " + ec.message(),
                                ErrorSubsystem::Editor),
@@ -143,12 +141,12 @@ auto ExecuteProjectManagerScan(ProjectManagerScanRequest request,
         ++result.report.scannedProjectFiles;
         if (WasCancelled(cancelRequested)) {
             result.cancelled = true;
-            return Result<ProjectManagerScanWorkerResult>::Ok(std::move(result));
+            return Result<ScanWorkerResult>::Ok(std::move(result));
         }
         auto project = config::LoadProject(entry.path());
         if (project.IsErr()) {
             ++result.report.failedProjects;
-            result.report.diagnostics.push_back(ProjectManagerScanDiagnostic{
+            result.report.diagnostics.push_back(ScanDiagnostic{
                 .projectPath = entry.path(),
                 .error = project.GetError(),
             });
@@ -156,12 +154,12 @@ auto ExecuteProjectManagerScan(ProjectManagerScanRequest request,
         }
         if (WasCancelled(cancelRequested)) {
             result.cancelled = true;
-            return Result<ProjectManagerScanWorkerResult>::Ok(std::move(result));
+            return Result<ScanWorkerResult>::Ok(std::move(result));
         }
-        auto upsert = UpsertProjectManagerIndexDraft(result.indexDraft, project.Unwrap());
+        auto upsert = UpsertIndexDraft(result.indexDraft, project.Unwrap());
         if (upsert.IsErr()) {
             ++result.report.failedProjects;
-            result.report.diagnostics.push_back(ProjectManagerScanDiagnostic{
+            result.report.diagnostics.push_back(ScanDiagnostic{
                 .projectPath = entry.path(),
                 .error = upsert.GetError(),
             });
@@ -173,15 +171,14 @@ auto ExecuteProjectManagerScan(ProjectManagerScanRequest request,
     if (WasCancelled(cancelRequested)) {
         result.cancelled = true;
     }
-    return Result<ProjectManagerScanWorkerResult>::Ok(std::move(result));
+    return Result<ScanWorkerResult>::Ok(std::move(result));
 }
 
-ProjectManagerScanOperation::~ProjectManagerScanOperation() {
+ScanOperation::~ScanOperation() {
     Cancel();
 }
 
-auto ProjectManagerScanOperation::Start(jobs::JobSystem& jobs, ProjectManagerScanRequest request)
-    -> Result<void> {
+auto ScanOperation::Start(jobs::JobSystem& jobs, ScanRequest request) -> Result<void> {
     if (running_) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "ProjectManager scan operation is already running",
@@ -191,8 +188,7 @@ auto ProjectManagerScanOperation::Start(jobs::JobSystem& jobs, ProjectManagerSca
     auto submitted = jobs.Submit(jobs::JobDesc{
         .body =
             [sharedState, request = std::move(request)](jobs::JobContext&) mutable {
-                auto result =
-                    ExecuteProjectManagerScan(std::move(request), sharedState->cancelRequested);
+                auto result = ExecuteScan(std::move(request), sharedState->cancelRequested);
                 std::scoped_lock lock(sharedState->resultMutex);
                 sharedState->result.emplace(std::move(result));
             },
@@ -207,31 +203,29 @@ auto ProjectManagerScanOperation::Start(jobs::JobSystem& jobs, ProjectManagerSca
     return Result<void>::Ok();
 }
 
-void ProjectManagerScanOperation::Cancel() noexcept {
+void ScanOperation::Cancel() noexcept {
     if (sharedState_ != nullptr) {
         sharedState_->cancelRequested.store(true, std::memory_order_release);
     }
 }
 
-bool ProjectManagerScanOperation::IsRunning() const noexcept {
+bool ScanOperation::IsRunning() const noexcept {
     return running_;
 }
 
-auto ProjectManagerScanOperation::Poll(jobs::JobSystem& jobs)
-    -> Result<std::optional<ProjectManagerScanWorkerResult>> {
+auto ScanOperation::Poll(jobs::JobSystem& jobs) -> Result<std::optional<ScanWorkerResult>> {
     if (!running_ || !jobs.IsComplete(counter_)) {
-        return Result<std::optional<ProjectManagerScanWorkerResult>>::Ok(std::nullopt);
+        return Result<std::optional<ScanWorkerResult>>::Ok(std::nullopt);
     }
     auto waited = jobs.Wait(counter_);
     if (waited.IsErr()) {
         running_ = false;
         sharedState_.reset();
         counter_ = {};
-        return Result<std::optional<ProjectManagerScanWorkerResult>>::Err(
-            std::move(waited).TakeError());
+        return Result<std::optional<ScanWorkerResult>>::Err(std::move(waited).TakeError());
     }
 
-    std::optional<Result<ProjectManagerScanWorkerResult>> published;
+    std::optional<Result<ScanWorkerResult>> published;
     {
         std::scoped_lock lock(sharedState_->resultMutex);
         published = std::move(sharedState_->result);
@@ -240,17 +234,16 @@ auto ProjectManagerScanOperation::Poll(jobs::JobSystem& jobs)
     sharedState_.reset();
     counter_ = {};
     if (!published.has_value()) {
-        return Result<std::optional<ProjectManagerScanWorkerResult>>::Err(
+        return Result<std::optional<ScanWorkerResult>>::Err(
             ErrorCode::InvalidState,
             "ProjectManager scan job completed without publishing a result",
             ErrorSubsystem::Editor);
     }
     if (published->IsErr()) {
-        return Result<std::optional<ProjectManagerScanWorkerResult>>::Err(
-            std::move(*published).TakeError());
+        return Result<std::optional<ScanWorkerResult>>::Err(std::move(*published).TakeError());
     }
-    return Result<std::optional<ProjectManagerScanWorkerResult>>::Ok(
-        std::optional<ProjectManagerScanWorkerResult>{std::move(*published).Unwrap()});
+    return Result<std::optional<ScanWorkerResult>>::Ok(
+        std::optional<ScanWorkerResult>{std::move(*published).Unwrap()});
 }
 
-} // namespace duct::editor
+} // namespace duct::editor::project_manager

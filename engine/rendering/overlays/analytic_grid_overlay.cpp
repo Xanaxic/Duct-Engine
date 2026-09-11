@@ -92,13 +92,12 @@ static_assert(sizeof(AnalyticGridPushConstants) == 128);
     return rhi::ShaderBytecodeFormat::Undefined;
 }
 
-[[nodiscard]] auto FindAnalyticGridPackage(const shader::ShaderLibrary& library,
-                                           shader::ShaderStage stage, rhi::Backend backend)
-    -> Result<shader::ShaderPackage> {
-    shader::ShaderVariantKey key;
-    key.shader = shader::ShaderId{kAnalyticGridShaderId};
+[[nodiscard]] auto FindAnalyticGridPackage(const shader::Library& library, shader::Stage stage,
+                                           rhi::Backend backend) -> Result<shader::Package> {
+    shader::VariantKey key;
+    key.shader = shader::Id{kAnalyticGridShaderId};
     key.variant = kAnalyticGridShaderVariant;
-    key.entryPoint = shader::ShaderEntryPointId{kAnalyticGridShaderEntryPoint};
+    key.entryPoint = shader::EntryPointId{kAnalyticGridShaderEntryPoint};
     auto package = library.FindVariantStage(key, stage, backend);
     if (package.IsErr()) {
         return duct::PropagateError(std::move(package).TakeError(),
@@ -107,8 +106,7 @@ static_assert(sizeof(AnalyticGridPushConstants) == 128);
     return package;
 }
 
-[[nodiscard]] auto ValidateAnalyticGridReflection(const shader::ShaderPackage& package)
-    -> Result<void> {
+[[nodiscard]] auto ValidateAnalyticGridReflection(const shader::Package& package) -> Result<void> {
     if (!package.reflection.resources.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Analytic grid shader must not declare resource bindings",
@@ -122,7 +120,7 @@ static_assert(sizeof(AnalyticGridPushConstants) == 128);
     const auto expectedStages = rhi::ShaderStageMask::Vertex | rhi::ShaderStageMask::Fragment;
     const auto it = std::find_if(package.reflection.pushConstants.begin(),
                                  package.reflection.pushConstants.end(),
-                                 [](const shader::ShaderPushConstantRange& range) {
+                                 [](const shader::PushConstantRange& range) {
                                      return range.name == kPushConstantName && range.offset == 0 &&
                                             range.size == sizeof(AnalyticGridPushConstants);
                                  });
@@ -140,7 +138,7 @@ static_assert(sizeof(AnalyticGridPushConstants) == 128);
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto MakeShaderModuleDesc(const shader::ShaderPackage& package, const char* debugName)
+[[nodiscard]] auto MakeShaderModuleDesc(const shader::Package& package, const char* debugName)
     -> Result<rhi::ShaderModuleDesc> {
     auto stage = shader::ToRhiShaderStage(package.stage);
     if (stage.IsErr()) {
@@ -317,12 +315,12 @@ auto AnalyticGridPass::Initialize(const AnalyticGridPassCreateDesc& desc)
     }
 
     auto vertexPackage =
-        FindAnalyticGridPackage(*desc.shaderLibrary, shader::ShaderStage::Vertex, backend);
+        FindAnalyticGridPackage(*desc.shaderLibrary, shader::Stage::Vertex, backend);
     if (vertexPackage.IsErr()) {
         return Result<void>::Err(std::move(vertexPackage).TakeError());
     }
     auto fragmentPackage =
-        FindAnalyticGridPackage(*desc.shaderLibrary, shader::ShaderStage::Fragment, backend);
+        FindAnalyticGridPackage(*desc.shaderLibrary, shader::Stage::Fragment, backend);
     if (fragmentPackage.IsErr()) {
         return Result<void>::Err(std::move(fragmentPackage).TakeError());
     }

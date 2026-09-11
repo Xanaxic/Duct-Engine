@@ -198,7 +198,7 @@ constexpr std::uint32_t kPlacedResourceFamilyCount = 4;
            domain == GpuAllocationDomain::BackendPrivate;
 }
 
-[[nodiscard]] auto ValidateD3D12TextureDesc(const TextureDesc& desc) -> Result<void> {
+[[nodiscard]] auto ValidateTextureDesc(const TextureDesc& desc) -> Result<void> {
     DUCT_TRY(Validate(desc));
     if (HasAnyFlag(desc.usage, TextureUsage::Storage)) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -355,7 +355,7 @@ auto MakeBufferAllocationCreateInfo(const BufferDesc& desc) -> Result<GpuAllocat
 }
 
 auto MakeTextureAllocationCreateInfo(const TextureDesc& desc) -> Result<GpuAllocationCreateInfo> {
-    DUCT_TRY(ValidateD3D12TextureDesc(desc));
+    DUCT_TRY(ValidateTextureDesc(desc));
 
     return Result<GpuAllocationCreateInfo>::Ok(GpuAllocationCreateInfo{
         .size = ApproxTextureBytes(desc),
@@ -387,7 +387,7 @@ auto MakeBufferResourceDesc(const BufferDesc& desc) -> Result<D3D12_RESOURCE_DES
 }
 
 auto MakeTextureResourceDesc(const TextureDesc& desc) -> Result<D3D12_RESOURCE_DESC> {
-    DUCT_TRY(ValidateD3D12TextureDesc(desc));
+    DUCT_TRY(ValidateTextureDesc(desc));
 
     const DXGI_FORMAT format = ToD3D12TextureResourceFormat(desc.format, desc.usage);
 
@@ -407,7 +407,7 @@ auto MakeTextureResourceDesc(const TextureDesc& desc) -> Result<D3D12_RESOURCE_D
 }
 
 auto MakeOptimizedClearValue(const TextureDesc& desc) -> Result<std::optional<D3D12_CLEAR_VALUE>> {
-    DUCT_TRY(ValidateD3D12TextureDesc(desc));
+    DUCT_TRY(ValidateTextureDesc(desc));
     if (!desc.optimizedClearValue.has_value()) {
         return Result<std::optional<D3D12_CLEAR_VALUE>>::Ok(std::nullopt);
     }
@@ -663,7 +663,7 @@ auto GpuAllocator::Init(const GpuAllocatorInitInfo& initInfo) -> Result<void> {
     const HRESULT result = D3D12MA::CreateAllocator(&allocatorDesc, &allocator);
     if (FAILED(result)) {
         return Result<void>::Err(
-            MakeD3D12Error("D3D12MA::CreateAllocator", result, D3D12MAResultToErrorCode(result)));
+            MakeError("D3D12MA::CreateAllocator", result, D3D12MAResultToErrorCode(result)));
     }
 
     allocator_ = allocator;
@@ -748,8 +748,8 @@ auto GpuAllocator::AllocateBackingBlock(const BackingBlockDesc& desc) -> Result<
         allocator_->AllocateMemory(&allocationDesc, &allocationInfo, &allocation);
     if (FAILED(result)) {
         return Result<GpuAllocation>::Err(
-            MakeD3D12Error("D3D12MA::Allocator::AllocateMemory", result,
-                           D3D12MAResultToErrorCode(result))
+            MakeError("D3D12MA::Allocator::AllocateMemory", result,
+                      D3D12MAResultToErrorCode(result))
                 .WithContext("allocating " + BuildAllocationContext(createInfo)));
     }
 
@@ -809,8 +809,8 @@ auto GpuAllocator::CreateCommittedResource(const GpuAllocationCreateInfo& create
                                                       IID_PPV_ARGS(resource.GetAddressOf()));
     if (FAILED(result)) {
         return Result<GpuResourceAllocation>::Err(
-            MakeD3D12Error("D3D12MA::Allocator::CreateResource", result,
-                           D3D12MAResultToErrorCode(result))
+            MakeError("D3D12MA::Allocator::CreateResource", result,
+                      D3D12MAResultToErrorCode(result))
                 .WithContext("allocating " + BuildAllocationContext(createInfo)));
     }
     if (allocation == nullptr || resource == nullptr) {
@@ -883,8 +883,8 @@ auto GpuAllocator::CreatePlacedResource(GpuAllocation& backingAllocation, std::u
         context.resourceKind = backingAllocation.GetResourceKind();
         context.debugName = backingAllocation.GetDebugName().c_str();
         return Result<Microsoft::WRL::ComPtr<ID3D12Resource>>::Err(
-            MakeD3D12Error("D3D12MA::Allocator::CreateAliasingResource", result,
-                           D3D12MAResultToErrorCode(result))
+            MakeError("D3D12MA::Allocator::CreateAliasingResource", result,
+                      D3D12MAResultToErrorCode(result))
                 .WithContext("allocating " + BuildAllocationContext(context)));
     }
     if (resource == nullptr) {

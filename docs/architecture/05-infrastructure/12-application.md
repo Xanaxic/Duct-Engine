@@ -53,11 +53,11 @@ Application
 ├── duct_rhi_dispatch -> config-selected Vulkan / D3D12 device factory
 ├── duct_render_core -> RF-01 RenderSetup / FrameLifecycle product entry contract
 ├── duct_frame_graph -> product frame driver graph build/compile/execute
-├── duct_gpu_runtime  -> app-owned GpuRuntime
+├── duct_gpu_runtime  -> app-owned gpu_runtime::Runtime
 ├── duct_jobs        -> app-owned JobSystem for renderer CPU parallel work
-├── duct_resource    -> VFS, AssetRegistry, ResourceRegistry
+├── duct_resource    -> VFS, AssetRegistry, resource::Registry
 ├── duct_ecs         -> app-owned World
-├── duct_scene       -> SceneWorld, ComputeWorldTransforms, SceneCameraView
+├── duct_scene       -> SceneWorld, ComputeWorldTransforms, scene::CameraView
 ├── duct_camera      -> CameraSystem
 ├── duct_render_runtime -> RF-05 product scene runtime composition
 ├── duct_render_pipeline_forward_runtime_provider -> explicit built-in Forward provider registration
@@ -293,7 +293,7 @@ failure itself is an invariant/cleanup failure and propagates only after the tra
 the required no-submit cleanup or post-submit tracking.
 
 Each safe frame boundary services presentation retirement in `PollOnly` mode.
-`RunFrame()` first polls Application-owned `GpuRuntime::CollectRetired()` before beginning
+`RunFrame()` first polls Application-owned `gpu_runtime::Runtime::CollectRetired()` before beginning
 its transaction, provided the device has not been lost. This services completed runtime records even
 when the frame subsequently fails or has no eligible presentation target. Pending GPU work remains
 retiring; this poll introduces no device-wide wait. Device loss keeps its explicit shutdown policy.
@@ -346,8 +346,8 @@ lifecycle observes GPU completion.
 
 `render_runtime::Instance::Create` is the RF-05 product scene rendering entry. Runtime
 `"scene"` no longer creates or owns renderer technique details directly; `SceneRenderPathAdapter`
-loads the configured shader package root into `ShaderLibrary`, creates a runtime pipeline registry,
-registers the built-in Forward provider, selects `kForwardRenderPipelineId`, and creates the
+loads the configured shader package root into `shader::Library`, creates a runtime pipeline registry,
+registers the built-in Forward provider, selects `render_pipeline_forward::kRenderPipelineId`, and creates the
 render-runtime owner after RenderSetup validation. Forward PBR / sky / IBL / tonemap composition
 then runs behind the render-runtime neutral pipeline instance/control path. Runtime `"scene"` uses the default `EcsWorldCamera` source,
 `bootstrapSampleScene=false`, and product `RequireActiveEnvironment` policy. Because `"scene"` declares `/engine` as required,
@@ -362,7 +362,7 @@ Real-content IBL validation lives in the DamagedHelmet GPU E2E path.
 Editor preview declares the same requirement through `ApplicationDesc::renderPathRequiresEngineResources`
 and uses `ExternalSceneCameraView` plus
 `bootstrapSampleScene=false`. External camera mode is an explicit per-frame input contract: callers must
-submit `SceneCameraView` via `SetExternalCameraView` before extraction; if they do not, extraction returns
+submit `scene::CameraView` via `SetExternalCameraView` before extraction; if they do not, extraction returns
 `Err` instead of writing an inactive camera view or letting `RenderCameraSystem` synthesize an identity fallback.
 
 ### IRenderPath and EventDisposition
@@ -469,16 +469,16 @@ struct ApplicationRuntimeState {
 
     io::VFS vfs;
     resource::AssetRegistry assetRegistry;
-    std::unique_ptr<resource::ResourceRegistry> resourceRegistry;
+    std::unique_ptr<resource::Registry> resourceRegistry;
 
     ecs::World world;
-    std::unique_ptr<scene::SceneWorld> sceneWorld;
+    std::unique_ptr<scene::World> sceneWorld;
     std::unique_ptr<scene::ComputeWorldTransforms> computeWorldTransforms;
     std::unique_ptr<camera::CameraSystem> cameraSystem;
     std::unique_ptr<scene::VelocityIntegrator> velocityIntegrator;
     std::unique_ptr<ecs::SimulationDomain> simulationDomain;
 
-    std::unique_ptr<gpu_runtime::GpuRuntime> gpuRuntime;
+    std::unique_ptr<gpu_runtime::Runtime> gpuRuntime;
 };
 ```
 
@@ -536,13 +536,13 @@ Application::Create(desc)
  14. Create runtime services
      - VFS
      - AssetRegistry
-     - ResourceRegistry
+     - resource::Registry
      - World
      - SceneWorld
      - ComputeWorldTransforms
      - CameraSystem
  15. Create SimulationDomain, register built-in fixed-step simulation systems, and build it
- 16. Create GpuRuntime when RHI exists
+ 16. Create gpu_runtime::Runtime when RHI exists
  17. Build temporary EngineContext, move the render-path gate writer through
      RenderPathCreateContext, create configured render path, and require that segment exhausted
  18. Claim/begin the single cross-frame workspace.complete_startup_handoff gate when present
@@ -562,7 +562,7 @@ Application::~Application()
      - build borrowed EngineContext
      - `renderPath->Shutdown(RenderPathShutdownContext{context, disposition})`
      - reset renderPath
-     - reset GpuRuntime
+     - reset gpu_runtime::Runtime
      - release primary presentation target
      - service its retirement at the explicit no-active-batch queue-drain safe point and verify ticket
      - reset Device
@@ -665,7 +665,7 @@ while (!shouldQuit) {
   // Instance drives the forward pipeline extraction after transforms
   // before render extraction so render systems read up-to-date LocalToWorld.
   // Runtime scene mode then runs CameraSystem; editor external-camera mode
-  // consumes the SceneCameraView submitted by the editor app instead.
+  // consumes the scene::CameraView submitted by the editor app instead.
 
   if window minimized:
     sleep 16 ms

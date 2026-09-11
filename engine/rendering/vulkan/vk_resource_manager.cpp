@@ -55,11 +55,11 @@ constexpr std::size_t kPlacedRequirementCacheLimit = 256;
 
 } // namespace
 
-VulkanResourceManager::~VulkanResourceManager() {
+ResourceManager::~ResourceManager() {
     Shutdown();
 }
 
-auto VulkanResourceManager::Init(VulkanResourceManagerInitInfo info) -> Result<void> {
+auto ResourceManager::Init(ResourceManagerInitInfo info) -> Result<void> {
     Shutdown();
 
     device_ = info.device;
@@ -102,7 +102,7 @@ auto VulkanResourceManager::Init(VulkanResourceManagerInitInfo info) -> Result<v
     return Result<void>::Ok();
 }
 
-void VulkanResourceManager::Shutdown() noexcept {
+void ResourceManager::Shutdown() noexcept {
     FlushAllRetiredObjects();
 
     for (std::uint32_t index = 0; index < buffers_.size(); ++index) {
@@ -150,12 +150,12 @@ void VulkanResourceManager::Shutdown() noexcept {
     device_ = VK_NULL_HANDLE;
 }
 
-auto VulkanResourceManager::SupportsDeviceLocalHostVisible() const noexcept -> bool {
+auto ResourceManager::SupportsDeviceLocalHostVisible() const noexcept -> bool {
     return gpuAllocator_.SupportsDeviceLocalHostVisible();
 }
 
-auto VulkanResourceManager::MakeBufferRequirementsCacheKey(const BufferDesc& desc,
-                                                           GpuMemoryDomain domain) noexcept
+auto ResourceManager::MakeBufferRequirementsCacheKey(const BufferDesc& desc,
+                                                     GpuMemoryDomain domain) noexcept
     -> BufferRequirementsCacheKey {
     return BufferRequirementsCacheKey{
         .size = desc.size,
@@ -165,8 +165,8 @@ auto VulkanResourceManager::MakeBufferRequirementsCacheKey(const BufferDesc& des
     };
 }
 
-auto VulkanResourceManager::MakeTextureRequirementsCacheKey(const TextureDesc& desc,
-                                                            GpuMemoryDomain domain) noexcept
+auto ResourceManager::MakeTextureRequirementsCacheKey(const TextureDesc& desc,
+                                                      GpuMemoryDomain domain) noexcept
     -> TextureRequirementsCacheKey {
     return TextureRequirementsCacheKey{
         .width = desc.width,
@@ -182,8 +182,8 @@ auto VulkanResourceManager::MakeTextureRequirementsCacheKey(const TextureDesc& d
     };
 }
 
-auto VulkanResourceManager::FindCachedPlacedBufferRequirements(
-    const BufferDesc& desc, GpuMemoryDomain domain) const noexcept
+auto ResourceManager::FindCachedPlacedBufferRequirements(const BufferDesc& desc,
+                                                         GpuMemoryDomain domain) const noexcept
     -> const PlacedResourceRequirements* {
     const BufferRequirementsCacheKey key = MakeBufferRequirementsCacheKey(desc, domain);
     for (const auto& entry : bufferRequirementsCache_) {
@@ -195,8 +195,8 @@ auto VulkanResourceManager::FindCachedPlacedBufferRequirements(
     return nullptr;
 }
 
-auto VulkanResourceManager::FindCachedPlacedTextureRequirements(
-    const TextureDesc& desc, GpuMemoryDomain domain) const noexcept
+auto ResourceManager::FindCachedPlacedTextureRequirements(const TextureDesc& desc,
+                                                          GpuMemoryDomain domain) const noexcept
     -> const PlacedResourceRequirements* {
     const TextureRequirementsCacheKey key = MakeTextureRequirementsCacheKey(desc, domain);
     for (const auto& entry : textureRequirementsCache_) {
@@ -211,7 +211,7 @@ auto VulkanResourceManager::FindCachedPlacedTextureRequirements(
     return nullptr;
 }
 
-void VulkanResourceManager::CachePlacedBufferRequirements(
+void ResourceManager::CachePlacedBufferRequirements(
     const BufferDesc& desc, GpuMemoryDomain domain,
     const PlacedResourceRequirements& requirements) const {
     const BufferRequirementsCacheKey key = MakeBufferRequirementsCacheKey(desc, domain);
@@ -229,7 +229,7 @@ void VulkanResourceManager::CachePlacedBufferRequirements(
         BufferRequirementsCacheEntry{.key = key, .requirements = requirements});
 }
 
-void VulkanResourceManager::CachePlacedTextureRequirements(
+void ResourceManager::CachePlacedTextureRequirements(
     const TextureDesc& desc, GpuMemoryDomain domain,
     const PlacedResourceRequirements& requirements) const {
     const TextureRequirementsCacheKey key = MakeTextureRequirementsCacheKey(desc, domain);
@@ -250,11 +250,11 @@ void VulkanResourceManager::CachePlacedTextureRequirements(
         TextureRequirementsCacheEntry{.key = key, .requirements = requirements});
 }
 
-void VulkanResourceManager::ResizeRetirementBuckets(std::uint32_t frameCount) {
+void ResourceManager::ResizeRetirementBuckets(std::uint32_t frameCount) {
     retirementBuckets_.assign(frameCount, {});
 }
 
-void VulkanResourceManager::FlushRetirementBucket(std::uint32_t slot) {
+void ResourceManager::FlushRetirementBucket(std::uint32_t slot) {
     if (slot >= retirementBuckets_.size() || retirementBuckets_[slot].empty()) {
         return;
     }
@@ -277,13 +277,13 @@ void VulkanResourceManager::FlushRetirementBucket(std::uint32_t slot) {
     }
 }
 
-void VulkanResourceManager::FlushAllRetiredObjects() {
+void ResourceManager::FlushAllRetiredObjects() {
     for (std::uint32_t slot = 0; slot < retirementBuckets_.size(); ++slot) {
         FlushRetirementBucket(slot);
     }
 }
 
-auto VulkanResourceManager::CaptureResourceLeakReport() const -> ResourceLeakReport {
+auto ResourceManager::CaptureResourceLeakReport() const -> ResourceLeakReport {
     ResourceLeakReport report;
     for (std::uint32_t index = 0; index < buffers_.size(); ++index) {
         const auto& entry = buffers_[index];
@@ -333,7 +333,7 @@ auto VulkanResourceManager::CaptureResourceLeakReport() const -> ResourceLeakRep
     return report;
 }
 
-auto VulkanResourceManager::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> {
+auto ResourceManager::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> {
     if (device_ == VK_NULL_HANDLE) {
         return Result<BufferHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                          duct::ErrorSubsystem::Rendering);
@@ -343,7 +343,7 @@ auto VulkanResourceManager::CreateBuffer(const BufferDesc& desc) -> Result<Buffe
                                          duct::ErrorSubsystem::Rendering);
     }
 
-    DUCT_TRY_ASSIGN(auto buffer, VulkanBuffer::Create(gpuAllocator_, device_, desc));
+    DUCT_TRY_ASSIGN(auto buffer, Buffer::Create(gpuAllocator_, device_, desc));
     const std::string debugName = desc.debugName != nullptr ? desc.debugName : "";
 
     std::uint32_t index = 0;
@@ -367,7 +367,7 @@ auto VulkanResourceManager::CreateBuffer(const BufferDesc& desc) -> Result<Buffe
     return Result<BufferHandle>::Ok(BufferHandle(index, generation));
 }
 
-void VulkanResourceManager::DestroyBuffer(BufferHandle handle) noexcept {
+void ResourceManager::DestroyBuffer(BufferHandle handle) noexcept {
     if (!handle.IsValid() || handle.index >= buffers_.size()) {
         return;
     }
@@ -388,8 +388,8 @@ void VulkanResourceManager::DestroyBuffer(BufferHandle handle) noexcept {
     QueueRetiredObject(RetiredObjectKind::Buffer, handle.index);
 }
 
-auto VulkanResourceManager::GetPlacedBufferRequirements(const BufferDesc& desc,
-                                                        GpuMemoryDomain domain) const
+auto ResourceManager::GetPlacedBufferRequirements(const BufferDesc& desc,
+                                                  GpuMemoryDomain domain) const
     -> Result<PlacedResourceRequirements> {
     if (device_ == VK_NULL_HANDLE) {
         return Result<PlacedResourceRequirements>::Err(
@@ -409,7 +409,7 @@ auto VulkanResourceManager::GetPlacedBufferRequirements(const BufferDesc& desc,
             duct::ErrorSubsystem::Rendering);
     }
 
-    auto createInfo = MakeVulkanBufferCreateInfo(desc);
+    auto createInfo = MakeBufferCreateInfo(desc);
     if (createInfo.IsErr()) {
         return Result<PlacedResourceRequirements>::Err(std::move(createInfo).TakeError());
     }
@@ -450,8 +450,8 @@ auto VulkanResourceManager::GetPlacedBufferRequirements(const BufferDesc& desc,
     return Result<PlacedResourceRequirements>::Ok(requirements);
 }
 
-auto VulkanResourceManager::GetPlacedTextureRequirements(const TextureDesc& desc,
-                                                         GpuMemoryDomain domain) const
+auto ResourceManager::GetPlacedTextureRequirements(const TextureDesc& desc,
+                                                   GpuMemoryDomain domain) const
     -> Result<PlacedResourceRequirements> {
     if (device_ == VK_NULL_HANDLE) {
         return Result<PlacedResourceRequirements>::Err(
@@ -463,7 +463,7 @@ auto VulkanResourceManager::GetPlacedTextureRequirements(const TextureDesc& desc
             duct::ErrorSubsystem::Rendering);
     }
 
-    auto createInfo = MakeVulkanImageCreateInfo(desc);
+    auto createInfo = MakeImageCreateInfo(desc);
     if (createInfo.IsErr()) {
         return Result<PlacedResourceRequirements>::Err(std::move(createInfo).TakeError());
     }
@@ -504,7 +504,7 @@ auto VulkanResourceManager::GetPlacedTextureRequirements(const TextureDesc& desc
     return Result<PlacedResourceRequirements>::Ok(requirements);
 }
 
-auto VulkanResourceManager::MergePlacedRequirements(
+auto ResourceManager::MergePlacedRequirements(
     std::span<const PlacedResourceRequirements> requirements) const
     -> Result<MergedBackingRequirement> {
     if (device_ == VK_NULL_HANDLE) {
@@ -597,7 +597,7 @@ auto VulkanResourceManager::MergePlacedRequirements(
     return Result<MergedBackingRequirement>::Ok(merged);
 }
 
-auto VulkanResourceManager::AllocateBackingBlock(const BackingBlockDesc& desc)
+auto ResourceManager::AllocateBackingBlock(const BackingBlockDesc& desc)
     -> Result<BackingBlockHandle> {
     if (device_ == VK_NULL_HANDLE) {
         return Result<BackingBlockHandle>::Err(
@@ -636,7 +636,7 @@ auto VulkanResourceManager::AllocateBackingBlock(const BackingBlockDesc& desc)
     return Result<BackingBlockHandle>::Ok(BackingBlockHandle(index, generation));
 }
 
-void VulkanResourceManager::ReleaseBackingBlock(BackingBlockHandle handle) noexcept {
+void ResourceManager::ReleaseBackingBlock(BackingBlockHandle handle) noexcept {
     if (!handle.IsValid() || handle.index >= backingBlocks_.size()) {
         return;
     }
@@ -651,8 +651,7 @@ void VulkanResourceManager::ReleaseBackingBlock(BackingBlockHandle handle) noexc
     ReleaseBackingBlockNow(handle.index);
 }
 
-auto VulkanResourceManager::CreatePlacedBuffer(const PlacedBufferDesc& desc)
-    -> Result<BufferHandle> {
+auto ResourceManager::CreatePlacedBuffer(const PlacedBufferDesc& desc) -> Result<BufferHandle> {
     if (device_ == VK_NULL_HANDLE) {
         return Result<BufferHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                          duct::ErrorSubsystem::Rendering);
@@ -686,8 +685,8 @@ auto VulkanResourceManager::CreatePlacedBuffer(const PlacedBufferDesc& desc)
         return Result<BufferHandle>::Err(std::move(requirementValidation).TakeError());
     }
 
-    auto bufferResult = VulkanBuffer::CreatePlaced(gpuAllocator_, device_, backing.allocation,
-                                                   desc.offset, desc.buffer);
+    auto bufferResult =
+        Buffer::CreatePlaced(gpuAllocator_, device_, backing.allocation, desc.offset, desc.buffer);
     if (bufferResult.IsErr()) {
         return Result<BufferHandle>::Err(std::move(bufferResult).TakeError());
     }
@@ -715,8 +714,7 @@ auto VulkanResourceManager::CreatePlacedBuffer(const PlacedBufferDesc& desc)
     return Result<BufferHandle>::Ok(BufferHandle(index, generation));
 }
 
-auto VulkanResourceManager::CreatePlacedTexture(const PlacedTextureDesc& desc)
-    -> Result<TextureHandle> {
+auto ResourceManager::CreatePlacedTexture(const PlacedTextureDesc& desc) -> Result<TextureHandle> {
     if (device_ == VK_NULL_HANDLE) {
         return Result<TextureHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                           duct::ErrorSubsystem::Rendering);
@@ -750,8 +748,8 @@ auto VulkanResourceManager::CreatePlacedTexture(const PlacedTextureDesc& desc)
         return Result<TextureHandle>::Err(std::move(requirementValidation).TakeError());
     }
 
-    auto textureResult = VulkanTexture::CreatePlaced(gpuAllocator_, device_, backing.allocation,
-                                                     desc.offset, desc.texture);
+    auto textureResult = Texture::CreatePlaced(gpuAllocator_, device_, backing.allocation,
+                                               desc.offset, desc.texture);
     if (textureResult.IsErr()) {
         return Result<TextureHandle>::Err(std::move(textureResult).TakeError());
     }
@@ -790,36 +788,35 @@ auto VulkanResourceManager::CreatePlacedTexture(const PlacedTextureDesc& desc)
     return Result<TextureHandle>::Ok(TextureHandle(index, generation));
 }
 
-auto VulkanResourceManager::GetBuffer(BufferHandle handle)
-    -> Result<std::reference_wrapper<VulkanBuffer>> {
+auto ResourceManager::GetBuffer(BufferHandle handle) -> Result<std::reference_wrapper<Buffer>> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<std::reference_wrapper<VulkanBuffer>>::Err(
+        return Result<std::reference_wrapper<Buffer>>::Err(
             ErrorCode::NotInitialized, "Device not initialized", duct::ErrorSubsystem::Rendering);
     }
     if (!handle.IsValid()) {
-        return Result<std::reference_wrapper<VulkanBuffer>>::Err(
+        return Result<std::reference_wrapper<Buffer>>::Err(
             ErrorCode::InvalidData, "Invalid buffer handle", duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
-        return Result<std::reference_wrapper<VulkanBuffer>>::Err(
+        return Result<std::reference_wrapper<Buffer>>::Err(
             ErrorCode::DeviceLost, DeviceLostMessage("GetBuffer"), duct::ErrorSubsystem::Rendering);
     }
     if (handle.index >= buffers_.size()) {
-        return Result<std::reference_wrapper<VulkanBuffer>>::Err(
-            ErrorCode::InvalidData, "Buffer handle index is out of range",
-            duct::ErrorSubsystem::Rendering);
+        return Result<std::reference_wrapper<Buffer>>::Err(ErrorCode::InvalidData,
+                                                           "Buffer handle index is out of range",
+                                                           duct::ErrorSubsystem::Rendering);
     }
     auto& entry = buffers_[handle.index];
     if (entry.generation != handle.generation || !entry.inUse || entry.retiring ||
         !entry.buffer.IsValid()) {
-        return Result<std::reference_wrapper<VulkanBuffer>>::Err(
-            ErrorCode::InvalidData, "Buffer handle is stale or destroyed",
-            duct::ErrorSubsystem::Rendering);
+        return Result<std::reference_wrapper<Buffer>>::Err(ErrorCode::InvalidData,
+                                                           "Buffer handle is stale or destroyed",
+                                                           duct::ErrorSubsystem::Rendering);
     }
-    return Result<std::reference_wrapper<VulkanBuffer>>::Ok(std::ref(entry.buffer));
+    return Result<std::reference_wrapper<Buffer>>::Ok(std::ref(entry.buffer));
 }
 
-auto VulkanResourceManager::GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo> {
+auto ResourceManager::GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo> {
     if (device_ == VK_NULL_HANDLE) {
         return Result<BufferInfo>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                        duct::ErrorSubsystem::Rendering);
@@ -850,8 +847,8 @@ auto VulkanResourceManager::GetBufferInfo(BufferHandle handle) const -> Result<B
     });
 }
 
-auto VulkanResourceManager::WriteBuffer(BufferHandle handle, std::uint64_t offset,
-                                        std::span<const std::byte> data) -> Result<void> {
+auto ResourceManager::WriteBuffer(BufferHandle handle, std::uint64_t offset,
+                                  std::span<const std::byte> data) -> Result<void> {
     if (device_ == VK_NULL_HANDLE) {
         return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                  duct::ErrorSubsystem::Rendering);
@@ -903,7 +900,7 @@ auto VulkanResourceManager::WriteBuffer(BufferHandle handle, std::uint64_t offse
     return Result<void>::Ok();
 }
 
-auto VulkanResourceManager::CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> {
+auto ResourceManager::CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> {
     if (device_ == VK_NULL_HANDLE) {
         return Result<TextureHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                           duct::ErrorSubsystem::Rendering);
@@ -913,7 +910,7 @@ auto VulkanResourceManager::CreateTexture(const TextureDesc& desc) -> Result<Tex
                                           duct::ErrorSubsystem::Rendering);
     }
 
-    DUCT_TRY_ASSIGN(auto texture, VulkanTexture::Create(gpuAllocator_, device_, desc));
+    DUCT_TRY_ASSIGN(auto texture, Texture::Create(gpuAllocator_, device_, desc));
 
     TextureDesc storedDesc = desc;
     storedDesc.debugName = nullptr;
@@ -947,7 +944,7 @@ auto VulkanResourceManager::CreateTexture(const TextureDesc& desc) -> Result<Tex
     return Result<TextureHandle>::Ok(TextureHandle(index, generation));
 }
 
-void VulkanResourceManager::DestroyTexture(TextureHandle handle) noexcept {
+void ResourceManager::DestroyTexture(TextureHandle handle) noexcept {
     if (!handle.IsValid() || handle.index >= textures_.size()) {
         return;
     }
@@ -968,37 +965,36 @@ void VulkanResourceManager::DestroyTexture(TextureHandle handle) noexcept {
     QueueRetiredObject(RetiredObjectKind::Texture, handle.index);
 }
 
-auto VulkanResourceManager::GetTexture(TextureHandle handle)
-    -> Result<std::reference_wrapper<VulkanTexture>> {
+auto ResourceManager::GetTexture(TextureHandle handle) -> Result<std::reference_wrapper<Texture>> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<std::reference_wrapper<VulkanTexture>>::Err(
+        return Result<std::reference_wrapper<Texture>>::Err(
             ErrorCode::NotInitialized, "Device not initialized", duct::ErrorSubsystem::Rendering);
     }
     if (!handle.IsValid()) {
-        return Result<std::reference_wrapper<VulkanTexture>>::Err(
+        return Result<std::reference_wrapper<Texture>>::Err(
             ErrorCode::InvalidData, "Invalid texture handle", duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
-        return Result<std::reference_wrapper<VulkanTexture>>::Err(ErrorCode::DeviceLost,
-                                                                  DeviceLostMessage("GetTexture"),
-                                                                  duct::ErrorSubsystem::Rendering);
+        return Result<std::reference_wrapper<Texture>>::Err(ErrorCode::DeviceLost,
+                                                            DeviceLostMessage("GetTexture"),
+                                                            duct::ErrorSubsystem::Rendering);
     }
     if (handle.index >= textures_.size()) {
-        return Result<std::reference_wrapper<VulkanTexture>>::Err(
-            ErrorCode::InvalidData, "Texture handle index is out of range",
-            duct::ErrorSubsystem::Rendering);
+        return Result<std::reference_wrapper<Texture>>::Err(ErrorCode::InvalidData,
+                                                            "Texture handle index is out of range",
+                                                            duct::ErrorSubsystem::Rendering);
     }
     auto& entry = textures_[handle.index];
     if (entry.generation != handle.generation || !entry.inUse || entry.retiring ||
         !entry.texture.IsValid()) {
-        return Result<std::reference_wrapper<VulkanTexture>>::Err(
-            ErrorCode::InvalidData, "Texture handle is stale or destroyed",
-            duct::ErrorSubsystem::Rendering);
+        return Result<std::reference_wrapper<Texture>>::Err(ErrorCode::InvalidData,
+                                                            "Texture handle is stale or destroyed",
+                                                            duct::ErrorSubsystem::Rendering);
     }
-    return Result<std::reference_wrapper<VulkanTexture>>::Ok(std::ref(entry.texture));
+    return Result<std::reference_wrapper<Texture>>::Ok(std::ref(entry.texture));
 }
 
-auto VulkanResourceManager::GetTextureInfo(TextureHandle handle) const -> Result<TextureInfo> {
+auto ResourceManager::GetTextureInfo(TextureHandle handle) const -> Result<TextureInfo> {
     if (device_ == VK_NULL_HANDLE) {
         return Result<TextureInfo>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                         duct::ErrorSubsystem::Rendering);
@@ -1036,7 +1032,7 @@ auto VulkanResourceManager::GetTextureInfo(TextureHandle handle) const -> Result
     });
 }
 
-auto VulkanResourceManager::GetTextureLayout(TextureHandle handle) const -> Result<VkImageLayout> {
+auto ResourceManager::GetTextureLayout(TextureHandle handle) const -> Result<VkImageLayout> {
     if (device_ == VK_NULL_HANDLE) {
         return Result<VkImageLayout>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                           duct::ErrorSubsystem::Rendering);
@@ -1066,7 +1062,7 @@ auto VulkanResourceManager::GetTextureLayout(TextureHandle handle) const -> Resu
     return Result<VkImageLayout>::Ok(entry.layout);
 }
 
-void VulkanResourceManager::SetTextureLayout(TextureHandle handle, VkImageLayout layout) noexcept {
+void ResourceManager::SetTextureLayout(TextureHandle handle, VkImageLayout layout) noexcept {
     if (device_ == VK_NULL_HANDLE) {
         DUCT_LOG_ERROR(log::Category{"Vulkan"},
                        "SetTextureLayout called before resource manager initialization");
@@ -1091,7 +1087,7 @@ void VulkanResourceManager::SetTextureLayout(TextureHandle handle, VkImageLayout
     entry.layout = layout;
 }
 
-auto VulkanResourceManager::CreateSampler(const SamplerDesc& desc) -> Result<SamplerHandle> {
+auto ResourceManager::CreateSampler(const SamplerDesc& desc) -> Result<SamplerHandle> {
     if (device_ == VK_NULL_HANDLE) {
         return Result<SamplerHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                           duct::ErrorSubsystem::Rendering);
@@ -1101,7 +1097,7 @@ auto VulkanResourceManager::CreateSampler(const SamplerDesc& desc) -> Result<Sam
                                           duct::ErrorSubsystem::Rendering);
     }
 
-    DUCT_TRY_ASSIGN(auto sampler, VulkanSampler::Create(physicalDevice_, device_, desc));
+    DUCT_TRY_ASSIGN(auto sampler, Sampler::Create(physicalDevice_, device_, desc));
 
     std::uint32_t index = 0;
     std::uint32_t generation = 0;
@@ -1120,7 +1116,7 @@ auto VulkanResourceManager::CreateSampler(const SamplerDesc& desc) -> Result<Sam
     return Result<SamplerHandle>::Ok(SamplerHandle(index, generation));
 }
 
-void VulkanResourceManager::DestroySampler(SamplerHandle handle) noexcept {
+void ResourceManager::DestroySampler(SamplerHandle handle) noexcept {
     if (!handle.IsValid() || handle.index >= samplers_.size()) {
         return;
     }
@@ -1141,36 +1137,35 @@ void VulkanResourceManager::DestroySampler(SamplerHandle handle) noexcept {
     QueueRetiredObject(RetiredObjectKind::Sampler, handle.index);
 }
 
-auto VulkanResourceManager::GetSampler(SamplerHandle handle)
-    -> Result<std::reference_wrapper<VulkanSampler>> {
+auto ResourceManager::GetSampler(SamplerHandle handle) -> Result<std::reference_wrapper<Sampler>> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<std::reference_wrapper<VulkanSampler>>::Err(
+        return Result<std::reference_wrapper<Sampler>>::Err(
             ErrorCode::NotInitialized, "Device not initialized", duct::ErrorSubsystem::Rendering);
     }
     if (!handle.IsValid()) {
-        return Result<std::reference_wrapper<VulkanSampler>>::Err(
+        return Result<std::reference_wrapper<Sampler>>::Err(
             ErrorCode::InvalidData, "Invalid sampler handle", duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
-        return Result<std::reference_wrapper<VulkanSampler>>::Err(ErrorCode::DeviceLost,
-                                                                  DeviceLostMessage("GetSampler"),
-                                                                  duct::ErrorSubsystem::Rendering);
+        return Result<std::reference_wrapper<Sampler>>::Err(ErrorCode::DeviceLost,
+                                                            DeviceLostMessage("GetSampler"),
+                                                            duct::ErrorSubsystem::Rendering);
     }
     if (handle.index >= samplers_.size()) {
-        return Result<std::reference_wrapper<VulkanSampler>>::Err(
-            ErrorCode::InvalidData, "Sampler handle index is out of range",
-            duct::ErrorSubsystem::Rendering);
+        return Result<std::reference_wrapper<Sampler>>::Err(ErrorCode::InvalidData,
+                                                            "Sampler handle index is out of range",
+                                                            duct::ErrorSubsystem::Rendering);
     }
     auto& entry = samplers_[handle.index];
     if (entry.generation != handle.generation || !entry.inUse || entry.retiring) {
-        return Result<std::reference_wrapper<VulkanSampler>>::Err(
-            ErrorCode::InvalidData, "Sampler handle is stale or destroyed",
-            duct::ErrorSubsystem::Rendering);
+        return Result<std::reference_wrapper<Sampler>>::Err(ErrorCode::InvalidData,
+                                                            "Sampler handle is stale or destroyed",
+                                                            duct::ErrorSubsystem::Rendering);
     }
-    return Result<std::reference_wrapper<VulkanSampler>>::Ok(std::ref(entry.sampler));
+    return Result<std::reference_wrapper<Sampler>>::Ok(std::ref(entry.sampler));
 }
 
-auto VulkanResourceManager::ValidateCallbacks() const -> Result<void> {
+auto ResourceManager::ValidateCallbacks() const -> Result<void> {
     if (!callbacks_.isDeviceLost || !callbacks_.deviceLostMessage ||
         !callbacks_.canDestroyImmediately || !callbacks_.getRetirementSlot) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -1180,23 +1175,23 @@ auto VulkanResourceManager::ValidateCallbacks() const -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto VulkanResourceManager::IsDeviceLost() const noexcept -> bool {
+auto ResourceManager::IsDeviceLost() const noexcept -> bool {
     return callbacks_.isDeviceLost();
 }
 
-auto VulkanResourceManager::DeviceLostMessage(const char* operation) const -> std::string {
+auto ResourceManager::DeviceLostMessage(const char* operation) const -> std::string {
     return callbacks_.deviceLostMessage(operation);
 }
 
-auto VulkanResourceManager::CanDestroyImmediately() const noexcept -> bool {
+auto ResourceManager::CanDestroyImmediately() const noexcept -> bool {
     return callbacks_.canDestroyImmediately();
 }
 
-auto VulkanResourceManager::GetRetirementSlot() const noexcept -> std::uint32_t {
+auto ResourceManager::GetRetirementSlot() const noexcept -> std::uint32_t {
     return callbacks_.getRetirementSlot(static_cast<std::uint32_t>(retirementBuckets_.size()));
 }
 
-void VulkanResourceManager::DestroyBufferNow(std::uint32_t index) noexcept {
+void ResourceManager::DestroyBufferNow(std::uint32_t index) noexcept {
     if (index >= buffers_.size()) {
         return;
     }
@@ -1206,7 +1201,7 @@ void VulkanResourceManager::DestroyBufferNow(std::uint32_t index) noexcept {
         return;
     }
 
-    entry.buffer = VulkanBuffer{};
+    entry.buffer = Buffer{};
     entry.desc = BufferDesc{};
     entry.debugName.clear();
     ReleasePlacedBackingReference(entry.backingBlock, "DestroyBuffer");
@@ -1216,7 +1211,7 @@ void VulkanResourceManager::DestroyBufferNow(std::uint32_t index) noexcept {
     freeBufferIndices_.push_back(index);
 }
 
-void VulkanResourceManager::DestroyTextureNow(std::uint32_t index) noexcept {
+void ResourceManager::DestroyTextureNow(std::uint32_t index) noexcept {
     if (index >= textures_.size()) {
         return;
     }
@@ -1226,7 +1221,7 @@ void VulkanResourceManager::DestroyTextureNow(std::uint32_t index) noexcept {
         return;
     }
 
-    entry.texture = VulkanTexture{};
+    entry.texture = Texture{};
     entry.desc = TextureDesc{};
     entry.debugName.clear();
     ReleasePlacedBackingReference(entry.backingBlock, "DestroyTexture");
@@ -1237,7 +1232,7 @@ void VulkanResourceManager::DestroyTextureNow(std::uint32_t index) noexcept {
     freeTextureIndices_.push_back(index);
 }
 
-void VulkanResourceManager::DestroySamplerNow(std::uint32_t index) noexcept {
+void ResourceManager::DestroySamplerNow(std::uint32_t index) noexcept {
     if (index >= samplers_.size()) {
         return;
     }
@@ -1247,13 +1242,13 @@ void VulkanResourceManager::DestroySamplerNow(std::uint32_t index) noexcept {
         return;
     }
 
-    entry.sampler = VulkanSampler{};
+    entry.sampler = Sampler{};
     entry.inUse = false;
     entry.retiring = false;
     freeSamplerIndices_.push_back(index);
 }
 
-void VulkanResourceManager::ReleaseBackingBlockNow(std::uint32_t index) noexcept {
+void ResourceManager::ReleaseBackingBlockNow(std::uint32_t index) noexcept {
     if (index >= backingBlocks_.size()) {
         return;
     }
@@ -1270,7 +1265,7 @@ void VulkanResourceManager::ReleaseBackingBlockNow(std::uint32_t index) noexcept
     freeBackingBlockIndices_.push_back(index);
 }
 
-void VulkanResourceManager::QueueRetiredObject(RetiredObjectKind kind, std::uint32_t index) {
+void ResourceManager::QueueRetiredObject(RetiredObjectKind kind, std::uint32_t index) {
     if (retirementBuckets_.empty()) {
         DUCT_LOG_ERROR(log::Category{"Vulkan"},
                        "Resource retirement bucket list is empty while queuing a retired object");
@@ -1292,8 +1287,8 @@ void VulkanResourceManager::QueueRetiredObject(RetiredObjectKind kind, std::uint
     retirementBuckets_[GetRetirementSlot()].push_back({kind, index});
 }
 
-void VulkanResourceManager::ReleasePlacedBackingReference(BackingBlockHandle backingBlock,
-                                                          const char* operation) noexcept {
+void ResourceManager::ReleasePlacedBackingReference(BackingBlockHandle backingBlock,
+                                                    const char* operation) noexcept {
     if (!backingBlock.IsValid()) {
         return;
     }

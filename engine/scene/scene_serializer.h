@@ -39,15 +39,14 @@ struct LoadReport {
     }
 };
 
-class SceneWorld;
+class World;
 
 class Serializer {
   public:
     explicit Serializer(duct::core::TypeRegistry& registry);
 
-    [[nodiscard]] auto Save(const SceneWorld& sceneWorld) const
-        -> duct::Result<std::vector<std::byte>>;
-    [[nodiscard]] auto Load(SceneWorld& sceneWorld, std::span<const std::byte> data) const
+    [[nodiscard]] auto Save(const World& sceneWorld) const -> duct::Result<std::vector<std::byte>>;
+    [[nodiscard]] auto Load(World& sceneWorld, std::span<const std::byte> data) const
         -> duct::Result<LoadReport>;
 
   private:

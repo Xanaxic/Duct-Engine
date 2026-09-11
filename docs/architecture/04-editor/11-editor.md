@@ -59,7 +59,7 @@ and app-private UI dispatchers.
   text field、toggle、form label、project row、template card、modal shell、navigation、
   project/template toolbar、status bar、project/template detail panel、panel frame、empty
   message 等可复用绘制控件
-  位于 `duct_editor_surfaces`；`editor-app` 的 app-private `ProjectManagerSurfaceRoute` 拥有 transient
+  位于 `duct_editor_surfaces`；`editor-app` 的 app-private `editor::project_manager::SurfaceRoute` 拥有 transient
   surface state、自绘 chrome 和 formal/preview 装配。正式 route 使用真实 ProjectIndex-backed product
   session，在 finalized frame 后执行 project IO、owner-window async dialog 和 recovery action；dev-only
   preview route 才使用 deterministic mock catalog/handler。Open/Create 经 Manager 完整 teardown 和
@@ -173,7 +173,7 @@ button release 由 app-private 纯状态机 `ViewportInputRouter` 单独拥有�
 
 ## Workspace / Window Host 现行路径
 
-正式 Editor 使用一个 `WorkspaceSession` 管理 Primary 与 Floating Tool Window 共用的 Pane topology。
+正式 Editor 使用一个 `editor::workspace::Session` 管理 Primary 与 Floating Tool Window 共用的 Pane topology。
 最终帧路径为 `ProductSurface -> owning frame snapshot -> Primary/floating materialization ->
 pane-local surface -> finalized intent commit`。
 
@@ -183,13 +183,13 @@ pane-local surface -> finalized intent commit`。
 - Floating Tool Window kind 唯一，只承载同一 NodeArena 中的一棵 Pane tree；
 - caption 只移动 OS Window，Pane Tab/Group Grip 才能 detach/redock；
 - domain、product UI、DGUI native host 和 platform/GPU state 各有唯一 owner；
-- 旧 `EditorWorkspaceSurface`、`EditorSceneWorkspaceSurface`、`WorkspaceLayout`、
+- 旧 `EditorWorkspaceSurface`、`EditorSceneWorkspaceSurface`、`editor::workspace::Layout`、
   `EditorWorkTrayRegionSurface` 及其 orphan shell 已删除；pane 内 typed surface 继续复用，视觉只读
   `EditorGraphite`，禁止按旧 Editor/preview 截图重画；
 - 正式路径缺少 real service 时显式 disabled/error，不接 Preview fixture。
 
 当前 Scene workspace 走
-`Workbench -> ProductSurface -> ComposeWorkspaceFrame`；每个 floating root 再经
+`Workbench -> ProductSurface -> editor::workspace::ComposeFrame`；每个 floating root 再经
 `AuxiliaryHostWindowScope -> ProductUiHost -> ImGui supplemental presentation` 成为原生窗口。
 目标布局见 `editor-workspace-runtime.md`，窗口合同见 `editor-window-hosts.md`。正式 Editor 显式使用
 `MultiViewportPolicy::Required`，Project Manager 保持 Disabled。

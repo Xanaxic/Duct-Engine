@@ -14,53 +14,53 @@
 #include <variant>
 #include <vector>
 
-namespace duct::editor {
+namespace duct::editor::scene_viewport {
 
-enum class SceneViewportLayoutMode : std::uint8_t {
+enum class LayoutMode : std::uint8_t {
     Single,
     Quad,
 };
 
-enum class SceneViewportTransportState : std::uint8_t {
+enum class TransportState : std::uint8_t {
     Stopped,
     Playing,
     Paused,
 };
 
-enum class SceneViewportTransportAction : std::uint8_t {
+enum class TransportAction : std::uint8_t {
     Play,
     Pause,
     Stop,
 };
 
-struct SceneViewportCellModel {
+struct CellModel {
     std::string_view stableId;
     std::string_view viewLabel;
 };
 
-struct SceneViewportModel {
-    std::span<const SceneViewportCellModel> cells;
+struct Model {
+    std::span<const CellModel> cells;
     std::string_view activeCellId;
     std::span<const std::string_view> stats;
     std::string_view toolLabel;
     std::string_view coordinateSummary;
-    SceneViewportLayoutMode layoutMode = SceneViewportLayoutMode::Single;
-    SceneViewportTransportState transport = SceneViewportTransportState::Stopped;
+    LayoutMode layoutMode = LayoutMode::Single;
+    TransportState transport = TransportState::Stopped;
     bool layoutControlEnabled = true;
     bool transportControlsEnabled = true;
 };
 
-struct SceneViewportLayout {
+struct Layout {
     dgui::Rect viewport{};
     std::array<dgui::Rect, 4> cells{};
     float occludedBottom = 0.0F;
 };
 
-struct SceneViewportFonts {
+struct Fonts {
     ui_theme::FontBinding body{};
 };
 
-struct SceneViewportStyle {
+struct Style {
     dgui::Color canvas = 0;
     dgui::Color borderStrong = 0;
     dgui::Color text = 0;
@@ -74,16 +74,16 @@ struct SceneViewportStyle {
     dgui::Color error = 0;
 };
 
-struct SetSceneViewportLayoutIntent {
-    SceneViewportLayoutMode mode = SceneViewportLayoutMode::Single;
+struct SetLayoutIntent {
+    LayoutMode mode = LayoutMode::Single;
 };
 
-struct SelectSceneViewportCellIntent {
+struct SelectCellIntent {
     std::string stableId;
 };
 
-struct RequestSceneViewportTransportIntent {
-    SceneViewportTransportAction action = SceneViewportTransportAction::Play;
+struct RequestTransportIntent {
+    TransportAction action = TransportAction::Play;
 };
 
 struct DropAssetIntoSceneIntent {
@@ -93,38 +93,29 @@ struct DropAssetIntoSceneIntent {
     float dpiScale = 1.0F;
 };
 
-using SceneViewportIntent =
-    std::variant<SetSceneViewportLayoutIntent, SelectSceneViewportCellIntent,
-                 RequestSceneViewportTransportIntent, DropAssetIntoSceneIntent>;
+using Intent = std::variant<SetLayoutIntent, SelectCellIntent, RequestTransportIntent,
+                            DropAssetIntoSceneIntent>;
 
-struct SceneViewportDesc {
-    SceneViewportLayout layout{};
-    SceneViewportModel model{};
-    SceneViewportFonts fonts{};
-    SceneViewportStyle style{};
+struct Desc {
+    Layout layout{};
+    Model model{};
+    Fonts fonts{};
+    Style style{};
     ui_runtime::LayoutScale uiScale;
     bool interactionEnabled = true;
 };
 
-struct SceneViewportResult {
-    std::vector<SceneViewportIntent> intents;
+struct DrawResult {
+    std::vector<Intent> intents;
 };
 
-[[nodiscard]] auto IsValidSceneViewportLayoutMode(SceneViewportLayoutMode mode) noexcept
-    -> bool;
-[[nodiscard]] auto
-IsValidSceneViewportTransportState(SceneViewportTransportState state) noexcept -> bool;
-[[nodiscard]] auto ValidateSceneViewportModel(const SceneViewportModel& model)
-    -> Result<void>;
-[[nodiscard]] auto ValidateSceneViewportLayout(const SceneViewportLayout& layout)
-    -> Result<void>;
-[[nodiscard]] auto DrawSceneViewport(dgui::Canvas& canvas,
-                                           const SceneViewportDesc& desc)
-    -> Result<SceneViewportResult>;
-[[nodiscard]] auto SceneViewportChromeContainsPointer(const SceneViewportLayout& layout,
-                                                            const SceneViewportModel& model,
-                                                            ui_runtime::LayoutScale uiScale,
-                                                            dgui::Vec2 pointer) noexcept
-    -> bool;
+[[nodiscard]] auto IsValidLayoutMode(LayoutMode mode) noexcept -> bool;
+[[nodiscard]] auto IsValidTransportState(TransportState state) noexcept -> bool;
+[[nodiscard]] auto ValidateModel(const Model& model) -> Result<void>;
+[[nodiscard]] auto ValidateLayout(const Layout& layout) -> Result<void>;
+[[nodiscard]] auto Draw(dgui::Canvas& canvas, const Desc& desc) -> Result<DrawResult>;
+[[nodiscard]] auto ChromeContainsPointer(const Layout& layout, const Model& model,
+                                         ui_runtime::LayoutScale uiScale,
+                                         dgui::Vec2 pointer) noexcept -> bool;
 
-} // namespace duct::editor
+} // namespace duct::editor::scene_viewport

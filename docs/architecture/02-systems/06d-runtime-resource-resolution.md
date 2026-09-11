@@ -25,14 +25,14 @@ hot reload 和 tool/runtime 边界。
 
 ## Current v0
 
-- `ResourceRef<T>` 保存持久 `AssetId` 和弱缓存 `ResourceHandle<T>`；序列化只应保存
+- `resource::Ref<T>` 保存持久 `AssetId` 和弱缓存 `resource::Handle<T>`；序列化只应保存
   `AssetId`。
 - `AssetRegistry` 保存 `AssetId -> VFS path/typeHash`，拒绝不同 `AssetId` 复用同一 VFS path。
 - `MountAssetManifest()` 消费已解析 `AssetManifest`，预检冲突后注册 manifest assets；
   不读取 JSON，不加载资源。
-- `LoadResourceNow<T>()` 验证 request typeHash、registry typeHash，再通过 `ResourceRegistry::Load<T>()`
+- `LoadResourceNow<T>()` 验证 request typeHash、registry typeHash，再通过 `resource::Registry::Load<T>()`
   同步加载。
-- `ResourceLoadQueue` 是 owner-thread v0 队列；当前仍同步 drain，且状态不和后续 registry unload
+- `resource::LoadQueue` 是 owner-thread v0 队列；当前仍同步 drain，且状态不和后续 registry unload
   完全同步。
 - `LoadAndMountManifest()` 位于 `duct_asset_manifest_io`，是 editor/tool/dev 便利函数，不是
   shipping runtime 依赖。
@@ -43,9 +43,9 @@ hot reload 和 tool/runtime 边界。
 Persistent AssetId
   -> mounted pack/dev manifest lookup
   -> resource type + payload locator
-  -> ResourceRegistry load/cache
+  -> resource::Registry load/cache
   -> optional GPU upload/residency
-  -> ResourceHandle<T> for frame/runtime use
+  -> resource::Handle<T> for frame/runtime use
 ```
 
 Runtime resolution 必须显式失败并返回 `Result<T>`；editor 可在上层选择显示 error/default
@@ -66,10 +66,10 @@ Planned hot reload 必须按 transaction 执行：
 
 ## Dependency and Lifetime Rules
 
-- `AssetId` 是持久引用；`ResourceHandle<T>` 是进程内访问令牌。
+- `AssetId` 是持久引用；`resource::Handle<T>` 是进程内访问令牌。
 - Runtime dependency table 来自 pack manifest 或 dev import manifest，不从源格式重新推导。
 - hard dependency 必须在 resource ready 前解析；soft dependency 可延迟，但缺失必须可诊断。
-- unload/eviction 由 `ResourceRegistry`、residency manager 和 GPU lifetime contract 共同决定。
+- unload/eviction 由 `resource::Registry`、residency manager 和 GPU lifetime contract 共同决定。
 
 ## Runtime/Tooling Boundary
 
@@ -82,7 +82,7 @@ Planned hot reload 必须按 transaction 执行：
 
 ## Anti-Shortcut Constraints
 
-- 不得序列化 `ResourceHandle<T>` 或 cached handle。
+- 不得序列化 `resource::Handle<T>` 或 cached handle。
 - 不得让 runtime 通过源路径 hash、source file scan 或 importer metadata 解析 shipping asset。
 - 不得把 dev-only `.ductmanifest` mount 当成最终 pack/bundle mount 合同。
 - 不得把 failed hot reload 变成 silent fallback 或永久覆盖旧资源。

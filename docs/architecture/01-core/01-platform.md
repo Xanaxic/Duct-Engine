@@ -145,7 +145,7 @@ titlebar/resize fallback，产品层不直接判断 X11、Wayland 或 Win32 nati
 video backend；最大化状态下 resize region 降为普通 client region。该路径不直接依赖 X11/Wayland API，
 实际 backend 名由 `WindowChromeCapabilities::videoDriver` 暴露用于诊断。
 
-`PlatformInitDesc::windowSystemPreference` 是产品入口在 `SDL_Init()` 前声明 video backend 偏好的
+`platform::InitDesc::windowSystemPreference` 是产品入口在 `SDL_Init()` 前声明 video backend 偏好的
 唯一合同。Linux Project Manager 使用 `PreferWayland`，映射为 SDL 的 `wayland,x11` 有序候选，
 避免 WSLg 下 SDL 自动选择 XWayland 后出现 client geometry 与 input coordinate 偏移；Wayland 不可用时
 仍允许 SDL 显式回退 X11。环境变量 `SDL_VIDEO_DRIVER` 保持更高优先级，供诊断和恢复使用。`Automatic`
@@ -252,7 +252,7 @@ capability 表示 backend operation 已闭合，不代表当前 Platform lifetim
 
 #### Pointer routing、capture 与 passthrough
 
-`PlatformInitDesc::pointerRouting` 是 immutable creation-time policy，默认
+`platform::InitDesc::pointerRouting` 是 immutable creation-time policy，默认
 `PointerRoutingPolicy::SingleWindowDefault`。默认策略在 live Platform lifetime 内不改变
 `SDL_HINT_MOUSE_AUTO_CAPTURE` 或 `SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH`；backend 仍会在 SDL shutdown 后恢复进入
 Platform 前的精确 hint 状态，抵消 `SDL_Quit()` 自身对全局 hint 的重置。`CrossWindowDrag` 在 SDL init 前把
@@ -326,7 +326,7 @@ focus 时为零；这类 unowned pointer event 没有合法 Duct target，Platfo
 `WindowPointerEnter` / `WindowPointerLeave`、`WindowMinimized` / `WindowRestored` 携 typed target。它们从
 SDL window event 一次转换进入同一 ordered event stream，不通过每帧 window-flag 猜测替代。
 
-每次 `Platform::PollEvents()` 开始时清空上一 epoch 的内部 queue；`PlatformInitDesc::eventQueueCapacity`
+每次 `Platform::PollEvents()` 开始时清空上一 epoch 的内部 queue；`platform::InitDesc::eventQueueCapacity`
 提供正数 fixed budget，默认 256，创建时一次分配，帧内不增长。`EventQueue::kCoalescibleTypeCount` 是每个
 有效 `WindowId` 在同一 epoch 最多保留的可合并类型数（Moved / logical resize / framebuffer resize /
 display-scale / MouseMove）。紧 budget 必须按「窗口数 × 该常量 + 不可合并事件」预留，不能假设 queue 里
@@ -912,7 +912,7 @@ button-only legacy event 保持两项 validity 为 false，consumer 只更新按
 
 ```
 EventQueue (固定大小 ring buffer):
-  capacity: PlatformInitDesc.eventQueueCapacity  // default 256
+  capacity: platform::InitDesc.eventQueueCapacity  // default 256
   events: Event[capacity]
   head/tail/count: size_t      // Platform owner thread only
 
@@ -1173,8 +1173,8 @@ Result<void> PollEvents();
 // 只有 process Quit 设置 Platform::ShouldQuit()；WindowClose 只产生 targeted event。
 // unknown/stale/retired SDL window target 做有界 diagnostic 后丢弃，不广播、不退出。
 
-enum class PlatformEventWaitOutcome : uint8_t { EventAvailable, TimedOut };
-Result<PlatformEventWaitOutcome> WaitForEvents(std::chrono::milliseconds timeout);
+enum class platform::EventWaitOutcome : uint8_t { EventAvailable, TimedOut };
+Result<platform::EventWaitOutcome> WaitForEvents(std::chrono::milliseconds timeout);
 // owner-thread-only、不可与 PollEvents 重入；不移除 queued product event；拒绝负值和 native narrowing。
 
 // ── M1-A typed window identity（window_id.h / window.h）────────────
@@ -1261,8 +1261,8 @@ Input::GetModifiers() -> KeyModifierFlags;
 // 生命周期
 // ═══════════════════════════════════════════
 
-Platform::Create(desc: PlatformInitDesc) → Result<Platform>
-  PlatformInitDesc:
+Platform::Create(desc: platform::InitDesc) → Result<Platform>
+  platform::InitDesc:
     appName: const char* = "Duct Engine"
     enableGamepad: bool = false
     windowSystemPreference: WindowSystemPreference = Automatic

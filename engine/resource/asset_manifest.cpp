@@ -168,7 +168,7 @@ auto ValidateAssetManifest(const AssetManifest& manifest) -> Result<void> {
                                      "rootMeshAssetId must reference a mesh asset",
                                      duct::ErrorSubsystem::Asset);
         }
-        if (rootEntry.typeName != ResourceTraits<MeshResource>::GetTypeName()) {
+        if (rootEntry.typeName != Traits<MeshResource>::GetTypeName()) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "rootMeshAssetId typeName does not match MeshResource: " +
                                          rootEntry.typeName,

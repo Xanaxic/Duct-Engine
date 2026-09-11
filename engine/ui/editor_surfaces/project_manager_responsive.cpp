@@ -4,20 +4,20 @@
 
 #include <cmath>
 
-namespace duct::editor::ui {
+namespace duct::editor::project_manager {
 
-auto ResolveProjectManagerResponsiveLayout(float width) -> Result<ProjectManagerResponsiveLayout> {
+auto ResolveResponsiveLayout(float width) -> Result<ResponsiveLayout> {
     if (!std::isfinite(width) || width < 760.0F) {
-        return Result<ProjectManagerResponsiveLayout>::Err(
+        return Result<ResponsiveLayout>::Err(
             ErrorCode::InvalidData, "Project Manager width must be at least 760 logical pixels",
             duct::ErrorSubsystem::Editor);
     }
     if (width >= 1160.0F) {
-        return Result<ProjectManagerResponsiveLayout>::Ok(ProjectManagerResponsiveLayout{});
+        return Result<ResponsiveLayout>::Ok(ResponsiveLayout{});
     }
     if (width >= 900.0F) {
-        return Result<ProjectManagerResponsiveLayout>::Ok(ProjectManagerResponsiveLayout{
-            .layoutClass = ProjectManagerResponsiveClass::Compact,
+        return Result<ResponsiveLayout>::Ok(ResponsiveLayout{
+            .layoutClass = ResponsiveClass::Compact,
             .detailWidth = 300.0F,
             .thumbnailSize = 80.0F,
             .projectRowHeight = 112.0F,
@@ -25,8 +25,8 @@ auto ResolveProjectManagerResponsiveLayout(float width) -> Result<ProjectManager
             .showLowPriorityMeta = false,
         });
     }
-    return Result<ProjectManagerResponsiveLayout>::Ok(ProjectManagerResponsiveLayout{
-        .layoutClass = ProjectManagerResponsiveClass::Narrow,
+    return Result<ResponsiveLayout>::Ok(ResponsiveLayout{
+        .layoutClass = ResponsiveClass::Narrow,
         .detailWidth = 320.0F,
         .thumbnailSize = 80.0F,
         .projectRowHeight = 112.0F,
@@ -36,4 +36,4 @@ auto ResolveProjectManagerResponsiveLayout(float width) -> Result<ProjectManager
     });
 }
 
-} // namespace duct::editor::ui
+} // namespace duct::editor::project_manager

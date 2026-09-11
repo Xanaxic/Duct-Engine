@@ -16,31 +16,33 @@ namespace {
 
 using namespace duct::editor;
 
-using ProjectManagerDrawResult = decltype(DrawProjectManagerSurface(
-    std::declval<duct::dgui::Frame&>(), std::declval<const ProjectManagerSurfaceFonts&>(),
-    std::declval<const ProjectManagerContentView&>(), std::declval<ProjectManagerSurfaceState&>(),
-    std::declval<std::optional<ProjectManagerStartupErrorView>>(), 0.0F));
+using ProjectManagerDrawResult = decltype(project_manager::DrawSurface(
+    std::declval<duct::dgui::Frame&>(), std::declval<const project_manager::SurfaceFonts&>(),
+    std::declval<const project_manager::ContentView&>(),
+    std::declval<project_manager::SurfaceState&>(),
+    std::declval<std::optional<project_manager::StartupErrorView>>(), 0.0F));
 
-static_assert(std::is_same_v<ProjectManagerDrawResult, duct::Result<ProjectManagerSurfaceResult>>);
+static_assert(
+    std::is_same_v<ProjectManagerDrawResult, duct::Result<project_manager::SurfaceResult>>);
 
 TEST(ProjectManagerStartupError, IsClosedByDefault) {
-    ProjectManagerSurfaceState state{};
+    project_manager::SurfaceState state{};
 
     EXPECT_FALSE(state.startupErrorOpen);
 }
 
-constexpr std::array<ProjectManagerProjectView, 2> kModalProjects{{
-    ProjectManagerProjectView{.stableId = "preview.project.alpha"},
-    ProjectManagerProjectView{.stableId = "preview.project.beta"},
+constexpr std::array<project_manager::ProjectView, 2> kModalProjects{{
+    project_manager::ProjectView{.stableId = "preview.project.alpha"},
+    project_manager::ProjectView{.stableId = "preview.project.beta"},
 }};
 
-constexpr std::array<ProjectManagerTemplateView, 2> kModalTemplates{{
-    ProjectManagerTemplateView{.stableId = "preview.template.empty-3d"},
-    ProjectManagerTemplateView{.stableId = "preview.template.custom"},
+constexpr std::array<project_manager::TemplateView, 2> kModalTemplates{{
+    project_manager::TemplateView{.stableId = "preview.template.empty-3d"},
+    project_manager::TemplateView{.stableId = "preview.template.custom"},
 }};
 
-[[nodiscard]] constexpr auto ModalContent() -> ProjectManagerContentView {
-    return ProjectManagerContentView{
+[[nodiscard]] constexpr auto ModalContent() -> project_manager::ContentView {
+    return project_manager::ContentView{
         .projects = kModalProjects,
         .templates = kModalTemplates,
     };
@@ -53,123 +55,127 @@ void CopyStateText(char (&destination)[Capacity], std::string_view source) {
 }
 
 TEST(ProjectManagerExternalIntent, StoresEveryNonModalIntentAlternative) {
-    ProjectManagerSurfaceResult result{};
-    result.intents.emplace_back(ProjectManagerRequestImportProject{});
-    result.intents.emplace_back(ProjectManagerRequestScanFolder{});
-    result.intents.emplace_back(ProjectManagerRequestCancelScan{});
-    result.intents.emplace_back(ProjectManagerOpenProject{.projectId = "project.alpha"});
-    result.intents.emplace_back(ProjectManagerOpenProjectFolder{.projectId = "project.alpha"});
+    project_manager::SurfaceResult result{};
+    result.intents.emplace_back(project_manager::RequestImportProject{});
+    result.intents.emplace_back(project_manager::RequestScanFolder{});
+    result.intents.emplace_back(project_manager::RequestCancelScan{});
+    result.intents.emplace_back(project_manager::OpenProject{.projectId = "project.alpha"});
+    result.intents.emplace_back(project_manager::OpenProjectFolder{.projectId = "project.alpha"});
     result.intents.emplace_back(
-        ProjectManagerRequestDuplicateProject{.projectId = "project.alpha"});
-    result.intents.emplace_back(ProjectManagerRequestRenameProject{.projectId = "project.alpha"});
+        project_manager::RequestDuplicateProject{.projectId = "project.alpha"});
     result.intents.emplace_back(
-        ProjectManagerOpenTemplateFolder{.templateId = "template.empty-3d"});
-    result.intents.emplace_back(ProjectManagerCheckForUpdates{});
-    result.intents.emplace_back(ProjectManagerBrowseProjectLocation{
-        .target = ProjectManagerBrowseTarget::DefaultLocation,
+        project_manager::RequestRenameProject{.projectId = "project.alpha"});
+    result.intents.emplace_back(
+        project_manager::OpenTemplateFolder{.templateId = "template.empty-3d"});
+    result.intents.emplace_back(project_manager::CheckForUpdates{});
+    result.intents.emplace_back(project_manager::BrowseProjectLocation{
+        .target = project_manager::BrowseTarget::DefaultLocation,
     });
-    result.intents.emplace_back(ProjectManagerBrowseProjectLocation{
-        .target = ProjectManagerBrowseTarget::NewProjectLocation,
+    result.intents.emplace_back(project_manager::BrowseProjectLocation{
+        .target = project_manager::BrowseTarget::NewProjectLocation,
     });
-    result.intents.emplace_back(ProjectManagerRequestResetRecentIndex{});
-    result.intents.emplace_back(ProjectManagerDismissOperationFeedback{});
-    result.intents.emplace_back(ProjectManagerSelectUiScale{
+    result.intents.emplace_back(project_manager::RequestResetRecentIndex{});
+    result.intents.emplace_back(project_manager::DismissOperationFeedback{});
+    result.intents.emplace_back(project_manager::SelectUiScale{
         .scale = duct::ui_runtime::UserScale::Percent150,
     });
 
     ASSERT_EQ(result.intents.size(), 14U);
-    EXPECT_TRUE(std::holds_alternative<ProjectManagerRequestImportProject>(result.intents[0]));
-    EXPECT_TRUE(std::holds_alternative<ProjectManagerRequestScanFolder>(result.intents[1]));
-    EXPECT_TRUE(std::holds_alternative<ProjectManagerRequestCancelScan>(result.intents[2]));
-    EXPECT_TRUE(std::holds_alternative<ProjectManagerOpenProject>(result.intents[3]));
-    EXPECT_TRUE(std::holds_alternative<ProjectManagerOpenProjectFolder>(result.intents[4]));
-    EXPECT_TRUE(std::holds_alternative<ProjectManagerRequestDuplicateProject>(result.intents[5]));
-    EXPECT_TRUE(std::holds_alternative<ProjectManagerRequestRenameProject>(result.intents[6]));
-    EXPECT_TRUE(std::holds_alternative<ProjectManagerOpenTemplateFolder>(result.intents[7]));
-    EXPECT_TRUE(std::holds_alternative<ProjectManagerCheckForUpdates>(result.intents[8]));
-    EXPECT_EQ(std::get<ProjectManagerBrowseProjectLocation>(result.intents[9]).target,
-              ProjectManagerBrowseTarget::DefaultLocation);
-    EXPECT_EQ(std::get<ProjectManagerBrowseProjectLocation>(result.intents[10]).target,
-              ProjectManagerBrowseTarget::NewProjectLocation);
-    EXPECT_TRUE(std::holds_alternative<ProjectManagerRequestResetRecentIndex>(result.intents[11]));
-    EXPECT_TRUE(std::holds_alternative<ProjectManagerDismissOperationFeedback>(result.intents[12]));
-    EXPECT_EQ(std::get<ProjectManagerSelectUiScale>(result.intents[13]).scale,
+    EXPECT_TRUE(std::holds_alternative<project_manager::RequestImportProject>(result.intents[0]));
+    EXPECT_TRUE(std::holds_alternative<project_manager::RequestScanFolder>(result.intents[1]));
+    EXPECT_TRUE(std::holds_alternative<project_manager::RequestCancelScan>(result.intents[2]));
+    EXPECT_TRUE(std::holds_alternative<project_manager::OpenProject>(result.intents[3]));
+    EXPECT_TRUE(std::holds_alternative<project_manager::OpenProjectFolder>(result.intents[4]));
+    EXPECT_TRUE(
+        std::holds_alternative<project_manager::RequestDuplicateProject>(result.intents[5]));
+    EXPECT_TRUE(std::holds_alternative<project_manager::RequestRenameProject>(result.intents[6]));
+    EXPECT_TRUE(std::holds_alternative<project_manager::OpenTemplateFolder>(result.intents[7]));
+    EXPECT_TRUE(std::holds_alternative<project_manager::CheckForUpdates>(result.intents[8]));
+    EXPECT_EQ(std::get<project_manager::BrowseProjectLocation>(result.intents[9]).target,
+              project_manager::BrowseTarget::DefaultLocation);
+    EXPECT_EQ(std::get<project_manager::BrowseProjectLocation>(result.intents[10]).target,
+              project_manager::BrowseTarget::NewProjectLocation);
+    EXPECT_TRUE(
+        std::holds_alternative<project_manager::RequestResetRecentIndex>(result.intents[11]));
+    EXPECT_TRUE(
+        std::holds_alternative<project_manager::DismissOperationFeedback>(result.intents[12]));
+    EXPECT_EQ(std::get<project_manager::SelectUiScale>(result.intents[13]).scale,
               duct::ui_runtime::UserScale::Percent150);
 }
 
 TEST(ProjectManagerExternalIntent, OwnsStableIdsAfterSourceStorageChanges) {
     std::string projectId = "project.alpha";
     std::string templateId = "template.empty-3d";
-    ProjectManagerExternalIntent projectIntent = ProjectManagerOpenProject{.projectId = projectId};
-    ProjectManagerExternalIntent templateIntent =
-        ProjectManagerOpenTemplateFolder{.templateId = templateId};
+    project_manager::ExternalIntent projectIntent =
+        project_manager::OpenProject{.projectId = projectId};
+    project_manager::ExternalIntent templateIntent =
+        project_manager::OpenTemplateFolder{.templateId = templateId};
 
     projectId.assign("changed");
     templateId.assign("changed");
 
-    EXPECT_EQ(std::get<ProjectManagerOpenProject>(projectIntent).projectId, "project.alpha");
-    EXPECT_EQ(std::get<ProjectManagerOpenTemplateFolder>(templateIntent).templateId,
+    EXPECT_EQ(std::get<project_manager::OpenProject>(projectIntent).projectId, "project.alpha");
+    EXPECT_EQ(std::get<project_manager::OpenTemplateFolder>(templateIntent).templateId,
               "template.empty-3d");
 }
 
 TEST(ProjectManagerExternalIntent, ConvertsOnlyNonModalControlResultsInDrawOrder) {
-    ProjectManagerSurfaceResult result{};
-    detail::AppendProjectManagerToolbarIntents(
-        ProjectManagerProjectToolbarResult{
+    project_manager::SurfaceResult result{};
+    project_manager::AppendToolbarIntents(
+        project_manager::ProjectToolbarResult{
             .importProjectClicked = true,
             .scanFolderClicked = true,
         },
         false, result);
-    detail::AppendProjectManagerProjectDetailIntents(
-        ProjectManagerProjectDetailResult{
+    project_manager::AppendProjectDetailIntents(
+        project_manager::ProjectDetailResult{
             .openProjectClicked = true,
             .openProjectFolderClicked = true,
             .duplicateProjectClicked = true,
             .renameProjectClicked = true,
         },
         "project.alpha", result);
-    detail::AppendProjectManagerTemplateDetailIntents(
-        ProjectManagerTemplateDetailResult{.openTemplateFolderClicked = true}, "template.empty-3d",
-        result);
-    detail::AppendProjectManagerStatusBarIntents(
-        ProjectManagerStatusBarResult{.updateClicked = true}, result);
-    detail::AppendProjectManagerBrowseIntent(ProjectManagerPathFieldResult{.browseClicked = true},
-                                             ProjectManagerBrowseTarget::DefaultLocation, result);
-    detail::AppendProjectManagerBrowseIntent(ProjectManagerPathFieldResult{.browseClicked = true},
-                                             ProjectManagerBrowseTarget::NewProjectLocation,
-                                             result);
+    project_manager::AppendTemplateDetailIntents(
+        project_manager::TemplateDetailResult{.openTemplateFolderClicked = true},
+        "template.empty-3d", result);
+    project_manager::AppendStatusBarIntents(project_manager::StatusBarResult{.updateClicked = true},
+                                            result);
+    project_manager::AppendBrowseIntent(project_manager::PathFieldResult{.browseClicked = true},
+                                        project_manager::BrowseTarget::DefaultLocation, result);
+    project_manager::AppendBrowseIntent(project_manager::PathFieldResult{.browseClicked = true},
+                                        project_manager::BrowseTarget::NewProjectLocation, result);
 
     ASSERT_EQ(result.intents.size(), 10U);
-    EXPECT_TRUE(std::holds_alternative<ProjectManagerRequestImportProject>(result.intents[0]));
-    EXPECT_TRUE(std::holds_alternative<ProjectManagerRequestScanFolder>(result.intents[1]));
-    EXPECT_EQ(std::get<ProjectManagerOpenProject>(result.intents[2]).projectId, "project.alpha");
-    EXPECT_EQ(std::get<ProjectManagerOpenProjectFolder>(result.intents[3]).projectId,
+    EXPECT_TRUE(std::holds_alternative<project_manager::RequestImportProject>(result.intents[0]));
+    EXPECT_TRUE(std::holds_alternative<project_manager::RequestScanFolder>(result.intents[1]));
+    EXPECT_EQ(std::get<project_manager::OpenProject>(result.intents[2]).projectId, "project.alpha");
+    EXPECT_EQ(std::get<project_manager::OpenProjectFolder>(result.intents[3]).projectId,
               "project.alpha");
-    EXPECT_EQ(std::get<ProjectManagerRequestDuplicateProject>(result.intents[4]).projectId,
+    EXPECT_EQ(std::get<project_manager::RequestDuplicateProject>(result.intents[4]).projectId,
               "project.alpha");
-    EXPECT_EQ(std::get<ProjectManagerRequestRenameProject>(result.intents[5]).projectId,
+    EXPECT_EQ(std::get<project_manager::RequestRenameProject>(result.intents[5]).projectId,
               "project.alpha");
-    EXPECT_EQ(std::get<ProjectManagerOpenTemplateFolder>(result.intents[6]).templateId,
+    EXPECT_EQ(std::get<project_manager::OpenTemplateFolder>(result.intents[6]).templateId,
               "template.empty-3d");
-    EXPECT_TRUE(std::holds_alternative<ProjectManagerCheckForUpdates>(result.intents[7]));
-    EXPECT_EQ(std::get<ProjectManagerBrowseProjectLocation>(result.intents[8]).target,
-              ProjectManagerBrowseTarget::DefaultLocation);
-    EXPECT_EQ(std::get<ProjectManagerBrowseProjectLocation>(result.intents[9]).target,
-              ProjectManagerBrowseTarget::NewProjectLocation);
+    EXPECT_TRUE(std::holds_alternative<project_manager::CheckForUpdates>(result.intents[7]));
+    EXPECT_EQ(std::get<project_manager::BrowseProjectLocation>(result.intents[8]).target,
+              project_manager::BrowseTarget::DefaultLocation);
+    EXPECT_EQ(std::get<project_manager::BrowseProjectLocation>(result.intents[9]).target,
+              project_manager::BrowseTarget::NewProjectLocation);
 }
 
 TEST(ProjectManagerExternalIntent, KeepsModalEntryActionsLocal) {
-    ProjectManagerSurfaceResult result{};
-    detail::AppendProjectManagerToolbarIntents(
-        ProjectManagerProjectToolbarResult{.firstActionClicked = true}, false, result);
-    detail::AppendProjectManagerProjectDetailIntents(
-        ProjectManagerProjectDetailResult{
+    project_manager::SurfaceResult result{};
+    project_manager::AppendToolbarIntents(
+        project_manager::ProjectToolbarResult{.firstActionClicked = true}, false, result);
+    project_manager::AppendProjectDetailIntents(
+        project_manager::ProjectDetailResult{
             .saveTemplateClicked = true,
             .removeProjectClicked = true,
         },
         "project.alpha", result);
-    detail::AppendProjectManagerTemplateDetailIntents(
-        ProjectManagerTemplateDetailResult{
+    project_manager::AppendTemplateDetailIntents(
+        project_manager::TemplateDetailResult{
             .createProjectClicked = true,
             .deleteTemplateClicked = true,
         },
@@ -179,22 +185,22 @@ TEST(ProjectManagerExternalIntent, KeepsModalEntryActionsLocal) {
 }
 
 TEST(ProjectManagerExternalIntent, ScanToolbarEmitsExplicitCancelIntentWhileScanning) {
-    ProjectManagerSurfaceResult result{};
-    detail::AppendProjectManagerToolbarIntents(
-        ProjectManagerProjectToolbarResult{.scanFolderClicked = true}, true, result);
+    project_manager::SurfaceResult result{};
+    project_manager::AppendToolbarIntents(
+        project_manager::ProjectToolbarResult{.scanFolderClicked = true}, true, result);
 
     ASSERT_EQ(result.intents.size(), 1U);
-    EXPECT_TRUE(std::holds_alternative<ProjectManagerRequestCancelScan>(result.intents.front()));
+    EXPECT_TRUE(std::holds_alternative<project_manager::RequestCancelScan>(result.intents.front()));
 }
 
 TEST(ProjectManagerExternalIntent, StoresEveryModalIntentAlternative) {
-    ProjectManagerSurfaceResult result{};
-    result.intents.emplace_back(ProjectManagerCreateProject{
+    project_manager::SurfaceResult result{};
+    result.intents.emplace_back(project_manager::CreateProject{
         .templateId = "preview.template.empty-3d",
         .projectName = "New Project",
         .parentLocation = R"(D:\Projects)",
     });
-    result.intents.emplace_back(ProjectManagerSaveProjectAsTemplate{
+    result.intents.emplace_back(project_manager::SaveProjectAsTemplate{
         .sourceProjectId = "preview.project.alpha",
         .name = "Alpha Template",
         .description = "Reusable setup",
@@ -202,15 +208,16 @@ TEST(ProjectManagerExternalIntent, StoresEveryModalIntentAlternative) {
         .includeConfig = false,
         .includeDefaultScene = true,
     });
-    result.intents.emplace_back(ProjectManagerRemoveProject{.projectId = "preview.project.alpha"});
     result.intents.emplace_back(
-        ProjectManagerDeleteTemplate{.templateId = "preview.template.custom"});
+        project_manager::RemoveProject{.projectId = "preview.project.alpha"});
+    result.intents.emplace_back(
+        project_manager::DeleteTemplate{.templateId = "preview.template.custom"});
 
     ASSERT_EQ(result.intents.size(), 4U);
-    EXPECT_TRUE(std::holds_alternative<ProjectManagerCreateProject>(result.intents[0]));
-    EXPECT_TRUE(std::holds_alternative<ProjectManagerSaveProjectAsTemplate>(result.intents[1]));
-    EXPECT_TRUE(std::holds_alternative<ProjectManagerRemoveProject>(result.intents[2]));
-    EXPECT_TRUE(std::holds_alternative<ProjectManagerDeleteTemplate>(result.intents[3]));
+    EXPECT_TRUE(std::holds_alternative<project_manager::CreateProject>(result.intents[0]));
+    EXPECT_TRUE(std::holds_alternative<project_manager::SaveProjectAsTemplate>(result.intents[1]));
+    EXPECT_TRUE(std::holds_alternative<project_manager::RemoveProject>(result.intents[2]));
+    EXPECT_TRUE(std::holds_alternative<project_manager::DeleteTemplate>(result.intents[3]));
 }
 
 TEST(ProjectManagerExternalIntent, OwnsModalPayloadAfterDraftStorageChanges) {
@@ -219,12 +226,12 @@ TEST(ProjectManagerExternalIntent, OwnsModalPayloadAfterDraftStorageChanges) {
     std::string templateName = "Alpha Template";
     std::string description = "Reusable setup";
 
-    ProjectManagerExternalIntent create = ProjectManagerCreateProject{
+    project_manager::ExternalIntent create = project_manager::CreateProject{
         .templateId = "preview.template.empty-3d",
         .projectName = projectName,
         .parentLocation = parentLocation,
     };
-    ProjectManagerExternalIntent save = ProjectManagerSaveProjectAsTemplate{
+    project_manager::ExternalIntent save = project_manager::SaveProjectAsTemplate{
         .sourceProjectId = "preview.project.alpha",
         .name = templateName,
         .description = description,
@@ -238,17 +245,17 @@ TEST(ProjectManagerExternalIntent, OwnsModalPayloadAfterDraftStorageChanges) {
     templateName.assign("changed");
     description.assign("changed");
 
-    const auto& createPayload = std::get<ProjectManagerCreateProject>(create);
+    const auto& createPayload = std::get<project_manager::CreateProject>(create);
     EXPECT_EQ(createPayload.projectName, "New Project");
     EXPECT_EQ(createPayload.parentLocation, R"(D:\Projects)");
-    const auto& savePayload = std::get<ProjectManagerSaveProjectAsTemplate>(save);
+    const auto& savePayload = std::get<project_manager::SaveProjectAsTemplate>(save);
     EXPECT_EQ(savePayload.name, "Alpha Template");
     EXPECT_EQ(savePayload.description, "Reusable setup");
 }
 
 TEST(ProjectManagerExternalIntent, AssemblesCreateAndSaveModalCommits) {
     auto content = ModalContent();
-    ProjectManagerSurfaceState state{};
+    project_manager::SurfaceState state{};
     state.newProjectTemplateIndex = 1;
     CopyStateText(state.newProjectName, "Ocean Project");
     const std::string longLocation =
@@ -260,27 +267,27 @@ TEST(ProjectManagerExternalIntent, AssemblesCreateAndSaveModalCommits) {
     state.saveTemplateIncludeContent = false;
     state.saveTemplateIncludeConfig = true;
     state.saveTemplateIncludeDefaultScene = false;
-    content.createDraft = ProjectManagerCreateDraftView{
+    content.createDraft = project_manager::CreateDraftView{
         .sourceProjectName = state.newProjectName,
         .sourceParentLocation = state.newProjectLocation,
-        .projectNameState = ProjectManagerDraftFieldState::Valid,
-        .parentLocationState = ProjectManagerDraftFieldState::Valid,
+        .projectNameState = project_manager::DraftFieldState::Valid,
+        .parentLocationState = project_manager::DraftFieldState::Valid,
         .displayPath = "E:/Work/Ocean Project",
         .canCreate = true,
     };
-    ProjectManagerSurfaceResult result{};
+    project_manager::SurfaceResult result{};
 
-    auto create = detail::AppendProjectManagerCreateProjectIntent(true, content, state, result);
+    auto create = project_manager::AppendCreateProjectIntent(true, content, state, result);
     ASSERT_TRUE(create.IsOk());
-    auto save = detail::AppendProjectManagerSaveTemplateIntent(true, content, state, result);
+    auto save = project_manager::AppendSaveTemplateIntent(true, content, state, result);
     ASSERT_TRUE(save.IsOk());
 
     ASSERT_EQ(result.intents.size(), 2U);
-    const auto& createPayload = std::get<ProjectManagerCreateProject>(result.intents[0]);
+    const auto& createPayload = std::get<project_manager::CreateProject>(result.intents[0]);
     EXPECT_EQ(createPayload.templateId, "preview.template.custom");
     EXPECT_EQ(createPayload.projectName, "Ocean Project");
     EXPECT_EQ(createPayload.parentLocation, longLocation);
-    const auto& savePayload = std::get<ProjectManagerSaveProjectAsTemplate>(result.intents[1]);
+    const auto& savePayload = std::get<project_manager::SaveProjectAsTemplate>(result.intents[1]);
     EXPECT_EQ(savePayload.sourceProjectId, "preview.project.beta");
     EXPECT_EQ(savePayload.name, "Ocean Template");
     EXPECT_EQ(savePayload.description, "Water defaults");
@@ -290,115 +297,106 @@ TEST(ProjectManagerExternalIntent, AssemblesCreateAndSaveModalCommits) {
 }
 
 TEST(ProjectManagerExternalIntent, RejectsInvalidOrStaleCreateDraftProjection) {
-    ProjectManagerSurfaceState state{};
+    project_manager::SurfaceState state{};
     CopyStateText(state.newProjectName, "CON");
     state.newProjectLocation = "D:/Projects";
-    ProjectManagerSurfaceResult result{};
+    project_manager::SurfaceResult result{};
 
     auto content = ModalContent();
-    content.createDraft = ProjectManagerCreateDraftView{
+    content.createDraft = project_manager::CreateDraftView{
         .sourceProjectName = state.newProjectName,
         .sourceParentLocation = state.newProjectLocation,
-        .projectNameState = ProjectManagerDraftFieldState::Invalid,
-        .parentLocationState = ProjectManagerDraftFieldState::Valid,
+        .projectNameState = project_manager::DraftFieldState::Invalid,
+        .parentLocationState = project_manager::DraftFieldState::Valid,
     };
-    auto invalid = detail::AppendProjectManagerCreateProjectIntent(true, content, state, result);
+    auto invalid = project_manager::AppendCreateProjectIntent(true, content, state, result);
     EXPECT_TRUE(invalid.IsErr());
     EXPECT_TRUE(result.intents.empty());
 
-    content.createDraft = ProjectManagerCreateDraftView{
+    content.createDraft = project_manager::CreateDraftView{
         .sourceProjectName = "Previous Name",
         .sourceParentLocation = state.newProjectLocation,
-        .projectNameState = ProjectManagerDraftFieldState::Valid,
-        .parentLocationState = ProjectManagerDraftFieldState::Valid,
+        .projectNameState = project_manager::DraftFieldState::Valid,
+        .parentLocationState = project_manager::DraftFieldState::Valid,
         .displayPath = "D:/Projects/Previous Name",
         .canCreate = true,
     };
-    auto stale = detail::AppendProjectManagerCreateProjectIntent(true, content, state, result);
+    auto stale = project_manager::AppendCreateProjectIntent(true, content, state, result);
     EXPECT_TRUE(stale.IsErr());
     EXPECT_TRUE(result.intents.empty());
 }
 
 TEST(ProjectManagerExternalIntent, AssemblesRemoveAndDeleteConfirmations) {
     const auto content = ModalContent();
-    ProjectManagerSurfaceState state{};
-    ProjectManagerSurfaceResult result{};
+    project_manager::SurfaceState state{};
+    project_manager::SurfaceResult result{};
 
-    state.pendingConfirmation = ProjectManagerConfirmation::RemoveProject;
+    state.pendingConfirmation = project_manager::Confirmation::RemoveProject;
     state.pendingConfirmationIndex = 1;
-    auto remove = detail::AppendProjectManagerConfirmationIntent(true, content, state, result);
+    auto remove = project_manager::AppendConfirmationIntent(true, content, state, result);
     ASSERT_TRUE(remove.IsOk());
 
-    state.pendingConfirmation = ProjectManagerConfirmation::DeleteCustomTemplate;
+    state.pendingConfirmation = project_manager::Confirmation::DeleteCustomTemplate;
     state.pendingConfirmationIndex = 1;
-    auto removeTemplate =
-        detail::AppendProjectManagerConfirmationIntent(true, content, state, result);
+    auto removeTemplate = project_manager::AppendConfirmationIntent(true, content, state, result);
     ASSERT_TRUE(removeTemplate.IsOk());
 
     ASSERT_EQ(result.intents.size(), 2U);
-    EXPECT_EQ(std::get<ProjectManagerRemoveProject>(result.intents[0]).projectId,
+    EXPECT_EQ(std::get<project_manager::RemoveProject>(result.intents[0]).projectId,
               "preview.project.beta");
-    EXPECT_EQ(std::get<ProjectManagerDeleteTemplate>(result.intents[1]).templateId,
+    EXPECT_EQ(std::get<project_manager::DeleteTemplate>(result.intents[1]).templateId,
               "preview.template.custom");
 }
 
 TEST(ProjectManagerExternalIntent, ResetConfirmationDoesNotRequireProjectIdentity) {
-    ProjectManagerContentView content{};
-    ProjectManagerSurfaceState state{};
-    ProjectManagerSurfaceResult result{};
-    state.pendingConfirmation = ProjectManagerConfirmation::ResetRecentProjects;
+    project_manager::ContentView content{};
+    project_manager::SurfaceState state{};
+    project_manager::SurfaceResult result{};
+    state.pendingConfirmation = project_manager::Confirmation::ResetRecentProjects;
     state.pendingConfirmationIndex = -1;
 
-    auto reset = detail::AppendProjectManagerConfirmationIntent(true, content, state, result);
+    auto reset = project_manager::AppendConfirmationIntent(true, content, state, result);
 
     ASSERT_TRUE(reset.IsOk()) << reset.GetError().Message();
     ASSERT_EQ(result.intents.size(), 1U);
     EXPECT_TRUE(
-        std::holds_alternative<ProjectManagerRequestResetRecentIndex>(result.intents.front()));
+        std::holds_alternative<project_manager::RequestResetRecentIndex>(result.intents.front()));
 }
 
 TEST(ProjectManagerExternalIntent, RejectsInvalidModalIdentityWithoutEmittingIntent) {
     const auto content = ModalContent();
-    ProjectManagerSurfaceState state{};
-    ProjectManagerSurfaceResult result{};
+    project_manager::SurfaceState state{};
+    project_manager::SurfaceResult result{};
 
     state.newProjectTemplateIndex = -1;
-    EXPECT_TRUE(
-        detail::AppendProjectManagerCreateProjectIntent(true, content, state, result).IsErr());
+    EXPECT_TRUE(project_manager::AppendCreateProjectIntent(true, content, state, result).IsErr());
     state.saveTemplateSourceProjectIndex = static_cast<int>(content.projects.size());
-    EXPECT_TRUE(
-        detail::AppendProjectManagerSaveTemplateIntent(true, content, state, result).IsErr());
-    state.pendingConfirmation = ProjectManagerConfirmation::RemoveProject;
+    EXPECT_TRUE(project_manager::AppendSaveTemplateIntent(true, content, state, result).IsErr());
+    state.pendingConfirmation = project_manager::Confirmation::RemoveProject;
     state.pendingConfirmationIndex = static_cast<int>(content.projects.size());
-    EXPECT_TRUE(
-        detail::AppendProjectManagerConfirmationIntent(true, content, state, result).IsErr());
-    state.pendingConfirmation = ProjectManagerConfirmation::DeleteCustomTemplate;
+    EXPECT_TRUE(project_manager::AppendConfirmationIntent(true, content, state, result).IsErr());
+    state.pendingConfirmation = project_manager::Confirmation::DeleteCustomTemplate;
     state.pendingConfirmationIndex = -1;
-    EXPECT_TRUE(
-        detail::AppendProjectManagerConfirmationIntent(true, content, state, result).IsErr());
-    state.pendingConfirmation = ProjectManagerConfirmation::None;
+    EXPECT_TRUE(project_manager::AppendConfirmationIntent(true, content, state, result).IsErr());
+    state.pendingConfirmation = project_manager::Confirmation::None;
     state.pendingConfirmationIndex = 0;
-    EXPECT_TRUE(
-        detail::AppendProjectManagerConfirmationIntent(true, content, state, result).IsErr());
+    EXPECT_TRUE(project_manager::AppendConfirmationIntent(true, content, state, result).IsErr());
 
     EXPECT_TRUE(result.intents.empty());
 }
 
 TEST(ProjectManagerExternalIntent, IgnoresModalActionsThatWereNotCommitted) {
     const auto content = ModalContent();
-    ProjectManagerSurfaceState state{};
+    project_manager::SurfaceState state{};
     state.newProjectTemplateIndex = -1;
     state.saveTemplateSourceProjectIndex = -1;
-    state.pendingConfirmation = ProjectManagerConfirmation::None;
+    state.pendingConfirmation = project_manager::Confirmation::None;
     state.pendingConfirmationIndex = -1;
-    ProjectManagerSurfaceResult result{};
+    project_manager::SurfaceResult result{};
 
-    EXPECT_TRUE(
-        detail::AppendProjectManagerCreateProjectIntent(false, content, state, result).IsOk());
-    EXPECT_TRUE(
-        detail::AppendProjectManagerSaveTemplateIntent(false, content, state, result).IsOk());
-    EXPECT_TRUE(
-        detail::AppendProjectManagerConfirmationIntent(false, content, state, result).IsOk());
+    EXPECT_TRUE(project_manager::AppendCreateProjectIntent(false, content, state, result).IsOk());
+    EXPECT_TRUE(project_manager::AppendSaveTemplateIntent(false, content, state, result).IsOk());
+    EXPECT_TRUE(project_manager::AppendConfirmationIntent(false, content, state, result).IsOk());
 
     EXPECT_TRUE(result.intents.empty());
 }

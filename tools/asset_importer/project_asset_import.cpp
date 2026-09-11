@@ -130,10 +130,9 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
     DUCT_TRY_ASSIGN(auto database, LoadOrCreateDatabase(root));
     DUCT_TRY_ASSIGN(
         auto meshId,
-        database.PrepareAsset(
-            identityPath, resource::ManifestAssetKind::Mesh, 0,
-            std::string(resource::ResourceTraits<resource::MeshResource>::GetTypeName()), output,
-            sourceMetadata ? &*sourceMetadata : nullptr));
+        database.PrepareAsset(identityPath, resource::ManifestAssetKind::Mesh, 0,
+                              std::string(resource::Traits<resource::MeshResource>::GetTypeName()),
+                              output, sourceMetadata ? &*sourceMetadata : nullptr));
     if (request.useArtifactCache) {
         // The published directory is the mesh ArtifactId. That identity hashes the complete
         // source-package digest (every captured buffer/image, not only the root glTF), the

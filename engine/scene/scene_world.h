@@ -27,9 +27,9 @@ namespace detail {
 class SceneSnapshotOperations;
 } // namespace detail
 
-class SceneWorld {
+class World {
   public:
-    explicit SceneWorld(duct::ecs::World& world);
+    explicit World(duct::ecs::World& world);
 
     [[nodiscard]] auto InitializeSnapshotCodecs() -> duct::Result<void>;
 
@@ -130,8 +130,8 @@ class SceneWorld {
 };
 
 template <typename T, typename SnapshotT, typename CaptureFn, typename RestoreFn>
-auto SceneWorld::RegisterSnapshotCodec(std::string_view diagnosticName, CaptureFn&& capture,
-                                       RestoreFn&& restore) -> duct::Result<void> {
+auto World::RegisterSnapshotCodec(std::string_view diagnosticName, CaptureFn&& capture,
+                                  RestoreFn&& restore) -> duct::Result<void> {
     if (!snapshotCodecsInitialized_) {
         return duct::Result<void>::Err(
             duct::ErrorCode::NotInitialized,

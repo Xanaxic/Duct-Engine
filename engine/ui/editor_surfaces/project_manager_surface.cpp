@@ -11,16 +11,15 @@
 #include <cmath>
 #include <utility>
 
-namespace duct::editor {
+namespace duct::editor::project_manager {
 
 using namespace detail;
 
-auto DrawProjectManagerChrome(dgui::Frame& frame, const ProjectManagerSurfaceFonts& fonts,
-                              const ProjectManagerChromeDesc& desc)
-    -> Result<ProjectManagerChromeResult> {
+auto DrawChrome(dgui::Frame& frame, const SurfaceFonts& fonts, const ChromeDesc& desc)
+    -> Result<ChromeResult> {
     auto contextResult = MakeDrawContext(frame, fonts);
     if (contextResult.IsErr()) {
-        return Result<ProjectManagerChromeResult>::Err(std::move(contextResult).TakeError());
+        return Result<ChromeResult>::Err(std::move(contextResult).TakeError());
     }
     const DrawContext context = std::move(contextResult).Unwrap();
     const dgui::Vec2 windowOrigin = context.canvas.WindowPosition();
@@ -34,30 +33,29 @@ auto DrawProjectManagerChrome(dgui::Frame& frame, const ProjectManagerSurfaceFon
                  dgui::Vec2{chromeMax.x, chromeMax.y}, context.colors.border)
         .Unwrap();
 
-    const float brandX = windowOrigin.x + Scaled(context, kProjectManagerChromeBrandInset);
-    const float logoSize = Scaled(context, kProjectManagerChromeLogoSize);
+    const float brandX = windowOrigin.x + Scaled(context, kChromeBrandInset);
+    const float logoSize = Scaled(context, kChromeLogoSize);
     const float logoTop = windowOrigin.y + Scaled(context, 8.0F);
     auto logo = Icon(context, ui_theme::EditorIconRole::DuctLogo, dgui::Vec2{brandX, logoTop},
                      dgui::Vec2{brandX + logoSize, logoTop + logoSize}, 0xFFFFFFFFU);
     if (logo.IsErr()) {
-        return Result<ProjectManagerChromeResult>::Err(std::move(logo).TakeError());
+        return Result<ChromeResult>::Err(std::move(logo).TakeError());
     }
     const dgui::Vec2 wordmarkMin{brandX + Scaled(context, 58.0F),
                                      windowOrigin.y + Scaled(context, 22.0F)};
-    auto wordmark =
-        Icon(context, ui_theme::EditorIconRole::DuctWordmark, wordmarkMin,
-             dgui::Vec2{wordmarkMin.x + Scaled(context, kProjectManagerChromeWordmarkWidth),
-                            wordmarkMin.y + Scaled(context, kProjectManagerChromeWordmarkHeight)},
-             0xFFFFFFFFU);
+    auto wordmark = Icon(context, ui_theme::EditorIconRole::DuctWordmark, wordmarkMin,
+                         dgui::Vec2{wordmarkMin.x + Scaled(context, kChromeWordmarkWidth),
+                                    wordmarkMin.y + Scaled(context, kChromeWordmarkHeight)},
+                         0xFFFFFFFFU);
     if (wordmark.IsErr()) {
-        return Result<ProjectManagerChromeResult>::Err(std::move(wordmark).TakeError());
+        return Result<ChromeResult>::Err(std::move(wordmark).TakeError());
     }
     Text(context.canvas, context.fonts.ui,
          dgui::Vec2{brandX + Scaled(context, 192.0F), windowOrigin.y + Scaled(context, 22.0F)},
          context.colors.secondary, "Project Manager");
 
     const float buttonY = windowOrigin.y;
-    const float buttonWidth = Scaled(context, kProjectManagerChromeButtonWidth);
+    const float buttonWidth = Scaled(context, kChromeButtonWidth);
     const float closeX = windowOrigin.x + windowSize.x - buttonWidth;
     const float maximizeX = closeX - buttonWidth;
     const float minimizeX = maximizeX - buttonWidth;
@@ -93,43 +91,40 @@ auto DrawProjectManagerChrome(dgui::Frame& frame, const ProjectManagerSurfaceFon
     DUCT_TRY_ASSIGN(
         const bool close,
         drawButton("pm.chrome.close", editor_widgets::WindowChromeButtonRole::Close, closeX));
-    const ProjectManagerChromeResult result{
+    const ChromeResult result{
         .minimize = minimize,
         .maximizeOrRestore = maximize,
         .close = close,
     };
-    return Result<ProjectManagerChromeResult>::Ok(result);
+    return Result<ChromeResult>::Ok(result);
 }
 
-auto DrawProjectManagerSurface(dgui::Frame& frame, const ProjectManagerSurfaceFonts& fonts,
-                               const ProjectManagerContentView& content,
-                               ProjectManagerSurfaceState& state,
-                               std::optional<ProjectManagerStartupErrorView> startupError,
-                               float contentTopInset,
-                               std::optional<ProjectManagerOperationFeedbackView> operationFeedback)
-    -> Result<ProjectManagerSurfaceResult> {
-    if (auto validation = ValidateProjectManagerContentView(content); validation.IsErr()) {
-        return Result<ProjectManagerSurfaceResult>::Err(std::move(validation).TakeError());
+auto DrawSurface(dgui::Frame& frame, const SurfaceFonts& fonts, const ContentView& content,
+                 SurfaceState& state, std::optional<StartupErrorView> startupError,
+                 float contentTopInset, std::optional<OperationFeedbackView> operationFeedback)
+    -> Result<SurfaceResult> {
+    if (auto validation = ValidateContentView(content); validation.IsErr()) {
+        return Result<SurfaceResult>::Err(std::move(validation).TakeError());
     }
     auto contextResult = MakeDrawContext(frame, fonts);
     if (contextResult.IsErr()) {
-        return Result<ProjectManagerSurfaceResult>::Err(std::move(contextResult).TakeError());
+        return Result<SurfaceResult>::Err(std::move(contextResult).TakeError());
     }
     const DrawContext context = std::move(contextResult).Unwrap();
     const dgui::Vec2 windowOrigin = context.canvas.WindowPosition();
     const dgui::Vec2 windowSize = context.canvas.WindowSize();
     if (!std::isfinite(contentTopInset) || contentTopInset < 0.0F ||
         contentTopInset >= windowSize.y) {
-        return Result<ProjectManagerSurfaceResult>::Err(
-            ErrorCode::InvalidData, "ProjectManager surface content inset is invalid",
-            duct::ErrorSubsystem::Editor);
+        return Result<SurfaceResult>::Err(ErrorCode::InvalidData,
+                                          "ProjectManager surface content inset is invalid",
+                                          duct::ErrorSubsystem::Editor);
     }
     const dgui::Vec2 origin{windowOrigin.x, windowOrigin.y + contentTopInset};
     const dgui::Vec2 size{windowSize.x, windowSize.y - contentTopInset};
-    auto layoutResult = ResolveProjectManagerSurfaceLayout(size.x / context.uiScale.Value(),
-                                                           size.y / context.uiScale.Value());
+    auto layoutResult =
+        ResolveSurfaceLayout(size.x / context.uiScale.Value(), size.y / context.uiScale.Value());
     if (layoutResult.IsErr()) {
-        return Result<ProjectManagerSurfaceResult>::Err(std::move(layoutResult).TakeError());
+        return Result<SurfaceResult>::Err(std::move(layoutResult).TakeError());
     }
     const auto layout = ScaleLayout(layoutResult.Unwrap(), context.uiScale);
     state.activeTab = std::clamp(state.activeTab, 0, 1);
@@ -140,39 +135,39 @@ auto DrawProjectManagerSurface(dgui::Frame& frame, const ProjectManagerSurfaceFo
         state.selectedIndex =
             std::clamp(state.selectedIndex, 0, static_cast<int>(content.projects.size()) - 1);
     }
-    ProjectManagerSurfaceResult surfaceResult{};
+    SurfaceResult surfaceResult{};
 
     context.canvas
         .AddRectFilled(origin, dgui::Vec2{origin.x + size.x, origin.y + size.y},
                        context.colors.canvas)
         .Unwrap();
-    DUCT_TRY(DrawNavigation(context, origin, layout, state));
-    auto toolbar = state.activeTab == 0
-                       ? DrawProjectToolbar(context, origin, layout, content, state, surfaceResult)
-                       : DrawTemplateToolbar(context, origin, layout, state);
+    DUCT_TRY(ComposeNavigation(context, origin, layout, state));
+    auto toolbar = state.activeTab == 0 ? ComposeProjectToolbar(context, origin, layout, content,
+                                                                state, surfaceResult)
+                                        : ComposeTemplateToolbar(context, origin, layout, state);
     if (toolbar.IsErr()) {
-        return Result<ProjectManagerSurfaceResult>::Err(std::move(toolbar).TakeError());
+        return Result<SurfaceResult>::Err(std::move(toolbar).TakeError());
     }
     if (state.activeTab == 0) {
-        auto projection = ResolveProjectManagerProjectProjection(
-            content.projects, state.searchBuffer, state.sortPreset, state.selectedIndex);
+        auto projection = ResolveProjectListProjection(content.projects, state.searchBuffer,
+                                                       state.sortPreset, state.selectedIndex);
         if (projection.IsErr()) {
-            return Result<ProjectManagerSurfaceResult>::Err(std::move(projection).TakeError());
+            return Result<SurfaceResult>::Err(std::move(projection).TakeError());
         }
         state.selectedIndex = projection.Unwrap().selectedSourceIndex;
         auto list = DrawProjectList(context, origin, layout, content,
                                     projection.Unwrap().visibleSourceIndices, state);
         if (list.IsErr()) {
-            return Result<ProjectManagerSurfaceResult>::Err(std::move(list).TakeError());
+            return Result<SurfaceResult>::Err(std::move(list).TakeError());
         }
         DUCT_TRY(DrawDetailPanel(context, origin, layout, content, state, surfaceResult));
     } else {
         DUCT_TRY(DrawTemplates(context, origin, layout, content, state, surfaceResult));
     }
-    auto status = DrawStatusBar(context, origin, layout, content.summary, content.capabilities,
-                                state, surfaceResult);
+    auto status = ComposeStatusBar(context, origin, layout, content.summary, content.capabilities,
+                                   state, surfaceResult);
     if (status.IsErr()) {
-        return Result<ProjectManagerSurfaceResult>::Err(std::move(status).TakeError());
+        return Result<SurfaceResult>::Err(std::move(status).TakeError());
     }
     // The DGUI modal contract deliberately allows one active modal at a time.
     // Do not probe inactive modal IDs while another one is visible: that would
@@ -181,24 +176,24 @@ auto DrawProjectManagerSurface(dgui::Frame& frame, const ProjectManagerSurfaceFo
     const bool feedbackOpenAtDispatch = state.startupErrorOpen || state.operationFeedbackOpen;
     if (state.startupErrorOpen) {
         if (!startupError.has_value()) {
-            return Result<ProjectManagerSurfaceResult>::Err(
+            return Result<SurfaceResult>::Err(
                 ErrorCode::InvalidData,
                 "ProjectManager startup error state requires presentation data",
                 duct::ErrorSubsystem::Editor);
         }
         auto startup = DrawFeedbackModal(context, origin, size,
-                                         ProjectManagerOperationFeedbackView{
+                                         OperationFeedbackView{
                                              .title = "Project Couldn't Open",
                                              .summary = startupError->summary,
                                              .detail = startupError->detail,
                                          },
                                          true, state, surfaceResult);
         if (startup.IsErr()) {
-            return Result<ProjectManagerSurfaceResult>::Err(std::move(startup).TakeError());
+            return Result<SurfaceResult>::Err(std::move(startup).TakeError());
         }
     } else if (state.operationFeedbackOpen) {
         if (!operationFeedback.has_value()) {
-            return Result<ProjectManagerSurfaceResult>::Err(
+            return Result<SurfaceResult>::Err(
                 ErrorCode::InvalidData,
                 "ProjectManager operation feedback state requires presentation data",
                 duct::ErrorSubsystem::Editor);
@@ -206,7 +201,7 @@ auto DrawProjectManagerSurface(dgui::Frame& frame, const ProjectManagerSurfaceFo
         auto feedback = DrawFeedbackModal(context, origin, size, *operationFeedback, false, state,
                                           surfaceResult);
         if (feedback.IsErr()) {
-            return Result<ProjectManagerSurfaceResult>::Err(std::move(feedback).TakeError());
+            return Result<SurfaceResult>::Err(std::move(feedback).TakeError());
         }
     } else if (state.settingsOpen) {
         DUCT_TRY(DrawSettingsModal(context, origin, size, state, surfaceResult));
@@ -218,17 +213,17 @@ auto DrawProjectManagerSurface(dgui::Frame& frame, const ProjectManagerSurfaceFo
         auto saveTemplate =
             DrawSaveTemplateModal(context, origin, size, content, state, surfaceResult);
         if (saveTemplate.IsErr()) {
-            return Result<ProjectManagerSurfaceResult>::Err(std::move(saveTemplate).TakeError());
+            return Result<SurfaceResult>::Err(std::move(saveTemplate).TakeError());
         }
     }
     if (!feedbackOpenAtDispatch && state.confirmationOpen) {
         auto confirmation =
             DrawConfirmationModal(context, origin, size, content, state, surfaceResult);
         if (confirmation.IsErr()) {
-            return Result<ProjectManagerSurfaceResult>::Err(std::move(confirmation).TakeError());
+            return Result<SurfaceResult>::Err(std::move(confirmation).TakeError());
         }
     }
-    return Result<ProjectManagerSurfaceResult>::Ok(std::move(surfaceResult));
+    return Result<SurfaceResult>::Ok(std::move(surfaceResult));
 }
 
-} // namespace duct::editor
+} // namespace duct::editor::project_manager

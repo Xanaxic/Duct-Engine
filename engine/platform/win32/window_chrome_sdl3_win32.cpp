@@ -431,10 +431,10 @@ LRESULT CALLBACK Window::Impl::WindowSubclassProc(HWND hwnd, UINT message, WPARA
         return 0;
     }
 
-    const win32::Win32MaximizeMessageDecision maximizeMessage =
+    const win32::MaximizeMessageDecision maximizeMessage =
         win32::ResolveClientDrawnMaximizeMessage(impl->hitTestProvider_, message, wParam);
     switch (maximizeMessage.action) {
-    case win32::Win32MaximizeMessageAction::Hover: {
+    case win32::MaximizeMessageAction::Hover: {
         TRACKMOUSEEVENT tracking{};
         tracking.cbSize = sizeof(tracking);
         tracking.dwFlags = TME_LEAVE | TME_NONCLIENT;
@@ -443,10 +443,10 @@ LRESULT CALLBACK Window::Impl::WindowSubclassProc(HWND hwnd, UINT message, WPARA
         (void)TrackMouseEvent(&tracking);
         return 0;
     }
-    case win32::Win32MaximizeMessageAction::Press:
+    case win32::MaximizeMessageAction::Press:
         impl->clientDrawnMaximizeButtonDown_ = true;
         return 0;
-    case win32::Win32MaximizeMessageAction::Release: {
+    case win32::MaximizeMessageAction::Release: {
         const bool wasPressed = impl->clientDrawnMaximizeButtonDown_;
         impl->clientDrawnMaximizeButtonDown_ = false;
         if (!wasPressed) {
@@ -454,10 +454,10 @@ LRESULT CALLBACK Window::Impl::WindowSubclassProc(HWND hwnd, UINT message, WPARA
         }
         break;
     }
-    case win32::Win32MaximizeMessageAction::Leave:
+    case win32::MaximizeMessageAction::Leave:
         impl->clientDrawnMaximizeButtonDown_ = false;
         return 0;
-    case win32::Win32MaximizeMessageAction::Forward:
+    case win32::MaximizeMessageAction::Forward:
         break;
     }
 
@@ -540,16 +540,16 @@ LRESULT CALLBACK Window::Impl::WindowSubclassProc(HWND hwnd, UINT message, WPARA
         break;
     case WM_NCLBUTTONUP:
         switch (win32::ResolveCaptionButtonCommand(wParam)) {
-        case win32::Win32CaptionButtonCommand::Minimize:
+        case win32::CaptionButtonCommand::Minimize:
             ShowWindow(hwnd, SW_MINIMIZE);
             return 0;
-        case win32::Win32CaptionButtonCommand::ToggleMaximize:
+        case win32::CaptionButtonCommand::ToggleMaximize:
             return DefSubclassProc(hwnd, WM_SYSCOMMAND, IsZoomed(hwnd) ? SC_RESTORE : SC_MAXIMIZE,
                                    lParam);
-        case win32::Win32CaptionButtonCommand::Close:
+        case win32::CaptionButtonCommand::Close:
             PostMessageW(hwnd, WM_CLOSE, 0, 0);
             return 0;
-        case win32::Win32CaptionButtonCommand::None:
+        case win32::CaptionButtonCommand::None:
             break;
         }
         break;

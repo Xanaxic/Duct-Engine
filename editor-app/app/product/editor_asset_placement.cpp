@@ -18,7 +18,7 @@ auto PlacementError(std::string message) -> Error {
 }
 } // namespace
 auto ProjectAssets::PrepareMeshPlacement(const AssetDragPayload& payload,
-                                               resource::ResourceRegistry& resources)
+                                         resource::Registry& resources)
     -> Result<MeshPlacementAssets> {
     using namespace asset_database;
     if (!CanImport() || !snapshot_ || payload.projectId != project_->id ||

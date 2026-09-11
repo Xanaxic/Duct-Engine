@@ -18,7 +18,7 @@ enum class SceneDockPlacement : std::uint8_t {
 };
 
 struct SceneDockPaneTarget {
-    WorkspaceNodeId paneGroup;
+    workspace::NodeId paneGroup;
     SceneDockPlacement placement = SceneDockPlacement::Tab;
 
     friend auto operator==(const SceneDockPaneTarget&, const SceneDockPaneTarget&)
@@ -61,7 +61,7 @@ using SceneDockTarget = std::variant<SceneDockPaneTarget, SceneDockEdgeTarget>;
 }
 
 [[nodiscard]] inline auto DockOuterRoot(SceneWorkspaceAnchors& anchors, SceneDockEdge edge) noexcept
-    -> std::optional<WorkspaceNodeId>* {
+    -> std::optional<workspace::NodeId>* {
     switch (edge) {
     case SceneDockEdge::Left:
         return &anchors.leftSideRoot;
@@ -75,7 +75,7 @@ using SceneDockTarget = std::variant<SceneDockPaneTarget, SceneDockEdgeTarget>;
 
 [[nodiscard]] inline auto DockOuterRoot(const SceneWorkspaceAnchors& anchors,
                                         SceneDockEdge edge) noexcept
-    -> const std::optional<WorkspaceNodeId>* {
+    -> const std::optional<workspace::NodeId>* {
     switch (edge) {
     case SceneDockEdge::Left:
         return &anchors.leftSideRoot;
@@ -125,12 +125,12 @@ struct SceneDockPolicyProposal {
     SceneDockTarget target;
 };
 
-[[nodiscard]] auto ValidateSceneWorkspacePolicy(const WorkspaceLayout& candidate,
+[[nodiscard]] auto ValidateSceneWorkspacePolicy(const workspace::Layout& candidate,
                                                 const SceneWorkspaceAnchors& anchors,
                                                 const FrozenPaneRegistry& paneRegistry)
     -> Result<void>;
 
-[[nodiscard]] auto EvaluateSceneDockPolicy(const WorkspaceLayout& candidate,
+[[nodiscard]] auto EvaluateSceneDockPolicy(const workspace::Layout& candidate,
                                            const SceneWorkspaceAnchors& anchors,
                                            const FrozenPaneRegistry& paneRegistry,
                                            const SceneDockPolicyProposal& proposal)

@@ -56,28 +56,27 @@ namespace {
 } // namespace
 
 auto DispatchSceneViewportIntents(SceneViewportUiState& state,
-                                        std::span<const SceneViewportIntent> intents,
-                                        const SceneViewportIntentDispatchDesc& desc)
-    -> Result<void> {
+                                  std::span<const scene_viewport::Intent> intents,
+                                  const SceneViewportIntentDispatchDesc& desc) -> Result<void> {
     auto next = state;
     for (const auto& intent : intents) {
-        if (const auto* layout = std::get_if<SetSceneViewportLayoutIntent>(&intent)) {
+        if (const auto* layout = std::get_if<scene_viewport::SetLayoutIntent>(&intent)) {
             if (!desc.capabilities.layoutControl ||
-                !IsValidSceneViewportLayoutMode(layout->mode)) {
+                !scene_viewport::IsValidLayoutMode(layout->mode)) {
                 return Result<void>::Err(
                     ErrorCode::InvalidState,
                     "Scene viewport layout control is unavailable on the product render path",
                     ErrorSubsystem::Editor);
             }
             next.layoutMode = layout->mode;
-            if (layout->mode == SceneViewportLayoutMode::Single) {
+            if (layout->mode == scene_viewport::LayoutMode::Single) {
                 next.activeView = SceneViewportView::Perspective;
             }
             continue;
         }
-        if (const auto* selected = std::get_if<SelectSceneViewportCellIntent>(&intent)) {
+        if (const auto* selected = std::get_if<scene_viewport::SelectCellIntent>(&intent)) {
             if (!desc.capabilities.layoutControl ||
-                next.layoutMode != SceneViewportLayoutMode::Quad) {
+                next.layoutMode != scene_viewport::LayoutMode::Quad) {
                 return Result<void>::Err(
                     ErrorCode::InvalidState,
                     "Scene viewport cell selection requires an enabled quad layout",
@@ -90,11 +89,11 @@ auto DispatchSceneViewportIntents(SceneViewportUiState& state,
             next.activeView = view.Unwrap();
             continue;
         }
-        if (std::holds_alternative<DropAssetIntoSceneIntent>(intent))
+        if (std::holds_alternative<scene_viewport::DropAssetIntoSceneIntent>(intent))
             return Result<void>::Err(ErrorCode::InvalidState,
                                      "Asset drop requires the Scene placement owner",
                                      ErrorSubsystem::Editor);
-        if (std::holds_alternative<RequestSceneViewportTransportIntent>(intent)) {
+        if (std::holds_alternative<scene_viewport::RequestTransportIntent>(intent)) {
             return Result<void>::Err(
                 ErrorCode::InvalidState,
                 desc.capabilities.transportControls

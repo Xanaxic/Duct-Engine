@@ -619,8 +619,8 @@ auto ProjectAssets::Move(std::string_view stableId,
     return submitted;
 }
 
-auto ProjectAssets::Trash(std::string_view stableId, const scene::SceneWorld& sceneWorld,
-                                core::TypeRegistry& types) -> Result<void> {
+auto ProjectAssets::Trash(std::string_view stableId, const scene::World& sceneWorld,
+                          core::TypeRegistry& types) -> Result<void> {
     DUCT_TRY_ASSIGN(auto source, ResolveSource(stableId));
     DUCT_TRY_ASSIGN(auto path, io::PathFromUtf8(source.sourcePath));
     const auto contentRelativeSource =
@@ -650,9 +650,8 @@ auto ProjectAssets::Trash(std::string_view stableId, const scene::SceneWorld& sc
 }
 
 auto ProjectAssets::PreviewTrashFolder(const std::filesystem::path& contentRelativeFolder,
-                                             const scene::SceneWorld& sceneWorld,
-                                             core::TypeRegistry& types,
-                                             const std::filesystem::path& activeSceneSource)
+                                       const scene::World& sceneWorld, core::TypeRegistry& types,
+                                       const std::filesystem::path& activeSceneSource)
     -> Result<std::uint64_t> {
     if (!project_ || IsScanning())
         return Result<std::uint64_t>::Err(
@@ -722,10 +721,8 @@ void ProjectAssets::CancelTrashPreview(std::uint64_t requestId) noexcept {
 }
 
 auto ProjectAssets::TrashFolder(const std::filesystem::path& contentRelativeFolder,
-                                      const scene::SceneWorld& sceneWorld,
-                                      core::TypeRegistry& types,
-                                      const std::filesystem::path& activeSceneSource)
-    -> Result<void> {
+                                const scene::World& sceneWorld, core::TypeRegistry& types,
+                                const std::filesystem::path& activeSceneSource) -> Result<void> {
     if (!project_ || IsScanning())
         return Result<void>::Err(ErrorCode::InvalidState, "Folder trash requires an idle project",
                                  ErrorSubsystem::Editor);

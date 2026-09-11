@@ -25,16 +25,16 @@ class AssetBrowserVisualReview final {
     auto operator=(AssetBrowserVisualReview&& other) noexcept
         -> AssetBrowserVisualReview&;
 
-    [[nodiscard]] auto Model() const noexcept -> const AssetBrowserModel&;
-    [[nodiscard]] auto UiState() const noexcept -> const AssetBrowserUiState&;
-    [[nodiscard]] auto Capabilities() const noexcept -> AssetBrowserCapabilities;
-    [[nodiscard]] auto Apply(std::span<const AssetBrowserIntent> intents) -> Result<void>;
+    [[nodiscard]] auto Model() const noexcept -> const asset_browser::Model&;
+    [[nodiscard]] auto UiState() const noexcept -> const asset_browser::UiState&;
+    [[nodiscard]] auto Capabilities() const noexcept -> asset_browser::Capabilities;
+    [[nodiscard]] auto Apply(std::span<const asset_browser::Intent> intents) -> Result<void>;
 
   private:
     struct FolderRecord {
         std::string stableId{};
         std::string label{};
-        std::size_t parentIndex = kAssetBrowserNoFolder;
+        std::size_t parentIndex = asset_browser::kNoFolder;
         std::size_t depth = 0;
         bool expandable = false;
     };
@@ -52,10 +52,10 @@ class AssetBrowserVisualReview final {
         std::size_t childCount = 0;
         bool expanded = false;
         ui_theme::EditorIconRole icon = ui_theme::EditorIconRole::EditorMesh;
-        AssetBrowserPreviewKind preview = AssetBrowserPreviewKind::Mesh;
+        asset_browser::PreviewKind preview = asset_browser::PreviewKind::Mesh;
     };
 
-    [[nodiscard]] auto ApplyOne(const AssetBrowserIntent& intent) -> Result<void>;
+    [[nodiscard]] auto ApplyOne(const asset_browser::Intent& intent) -> Result<void>;
     [[nodiscard]] auto HasFolder(std::string_view stableId) const noexcept -> bool;
     [[nodiscard]] auto FolderExpandable(std::string_view stableId) const noexcept -> bool;
     [[nodiscard]] auto HasCurrentFolderAsset(std::string_view stableId) const noexcept -> bool;
@@ -64,9 +64,9 @@ class AssetBrowserVisualReview final {
     AssetBrowserProductState state_{};
     std::vector<FolderRecord> folderStorage_{};
     std::vector<AssetRecord> assetStorage_{};
-    std::vector<AssetBrowserFolderModel> folders_{};
-    std::vector<AssetBrowserAssetModel> assets_{};
-    AssetBrowserModel model_{};
+    std::vector<asset_browser::FolderModel> folders_{};
+    std::vector<asset_browser::AssetModel> assets_{};
+    asset_browser::Model model_{};
 };
 
 } // namespace duct::editor

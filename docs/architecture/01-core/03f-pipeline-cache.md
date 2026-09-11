@@ -41,7 +41,7 @@ Pipeline cache 是 backend/runtime 内部性能缓存，不是资产数据库、
 | Pipeline API | RHI 支持 shader module、pipeline layout、graphics pipeline handle。 |
 | Graphics pipeline | Vulkan backend 使用 dynamic rendering；当前状态较小：vertex/fragment shader、单 color attachment、可选 depth attachment、动态 viewport/scissor、无 blending 配置。 |
 | Pipeline cache | `duct_shader_system` 已提供 deterministic `PipelineCacheKey`、schema/backend/device/driver compatibility report 与 hash/equality；尚未写 driver blob 或磁盘 payload。 |
-| Shader package | `shaders/shader_packages.ductshader` 是当前 checked-in package manifest；`ShaderLibrary::LoadFromPackageRoot()` 读取 versioned package、bytecode artifact、variant、entry point 和 reflection。 |
+| Shader package | `shaders/shader_packages.ductshader` 是当前 checked-in package manifest；`shader::Library::LoadFromPackageRoot()` 读取 versioned package、bytecode artifact、variant、entry point 和 reflection。 |
 | Shader module | Package artifact 显式声明 SPIR-V / DXIL；Vulkan 只接受 SPIR-V，D3D12 seam 只接受 DXIL，格式 mismatch 返回 `Result` 诊断，不 fallback。 |
 | Reflection | `ShaderReflection` / `PipelineLayoutDescriptor` 使用 semantic binding group + slot，不把 Vulkan descriptor set 编号作为 public contract。Forward pipeline 已从 package reflection 派生 bind group layout 与 push constants；test/sample 直读仍是 migration bridge。 |
 | Runtime shader compiler | 不存在；运行时消费已提交 `.spv`。 |

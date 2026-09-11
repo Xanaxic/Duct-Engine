@@ -15,7 +15,7 @@ namespace {
 
 TEST(ReflectedPropertyWriteback, WritesValueAndMarksTransformDirty) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     auto ctxResult = duct::editor_framework::ReflectionContext::Create();
     ASSERT_TRUE(ctxResult.IsOk()) << ctxResult.GetError().Message();
     auto context = std::move(ctxResult).Unwrap();
@@ -48,7 +48,7 @@ TEST(ReflectedPropertyWriteback, WritesValueAndMarksTransformDirty) {
 
 TEST(ReflectedPropertyWriteback, TransformScaleWriteAlsoMarksDirty) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     auto ctxResult = duct::editor_framework::ReflectionContext::Create();
     ASSERT_TRUE(ctxResult.IsOk()) << ctxResult.GetError().Message();
     auto context = std::move(ctxResult).Unwrap();
@@ -80,7 +80,7 @@ TEST(ReflectedPropertyWriteback, TransformScaleWriteAlsoMarksDirty) {
 
 TEST(ReflectedPropertyWriteback, TransformWritePreflightFailureDoesNotMutateValue) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     auto ctxResult = duct::editor_framework::ReflectionContext::Create();
     ASSERT_TRUE(ctxResult.IsOk()) << ctxResult.GetError().Message();
     auto context = std::move(ctxResult).Unwrap();
@@ -114,7 +114,7 @@ TEST(ReflectedPropertyWriteback, TransformWritePreflightFailureDoesNotMutateValu
 
 TEST(ReflectedPropertyWriteback, NonTransformWriteDoesNotMarkTransformDirty) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     auto ctxResult = duct::editor_framework::ReflectionContext::Create();
     ASSERT_TRUE(ctxResult.IsOk()) << ctxResult.GetError().Message();
     auto context = std::move(ctxResult).Unwrap();

@@ -46,7 +46,7 @@ constexpr WindowId kConvertedWindowId{.index = 17U, .generation = 3U};
 ConvertForTest(const SDL_Event& sdlEvent, std::vector<Event>& outEvents,
                std::optional<WindowLogicalPosition> desktopLogicalOrigin = std::nullopt)
     -> duct::Result<void> {
-    SdlEventWindowContext context{};
+    EventWindowContext context{};
     context.nativeId = NativeWindowIdForEvent(sdlEvent);
     if (context.nativeId != 0) {
         context.id = kConvertedWindowId;
@@ -91,7 +91,7 @@ TEST(Sdl3EventConverter, RelativePointerModeReportsMotionDeltasWithoutAnyPositio
 
     std::vector<Event> out;
     ASSERT_TRUE(ConvertEvent(sdl,
-                             SdlEventWindowContext{
+                             EventWindowContext{
                                  .id = kConvertedWindowId,
                                  .nativeId = 7U,
                                  .desktopLogicalOrigin = WindowLogicalPosition{.x = 100, .y = 40},
@@ -399,7 +399,7 @@ TEST(Sdl3EventConverter, TargetedEventWithoutNativeOrTypedIdentityReturnsErr) {
     sdl.type = SDL_EVENT_WINDOW_RESIZED;
 
     std::vector<Event> out;
-    auto result = ConvertEvent(sdl, SdlEventWindowContext{}, out);
+    auto result = ConvertEvent(sdl, EventWindowContext{}, out);
 
     EXPECT_TRUE(result.IsErr());
     EXPECT_TRUE(out.empty());
@@ -412,7 +412,7 @@ TEST(Sdl3EventConverter, TargetedEventRejectsMismatchedResolvedNativeIdentity) {
 
     std::vector<Event> out;
     auto result = ConvertEvent(sdl,
-                               SdlEventWindowContext{
+                               EventWindowContext{
                                    .id = kConvertedWindowId,
                                    .nativeId = 8U,
                                },
@@ -672,7 +672,7 @@ namespace {
 // it is only ever move-constructed out of Platform::Create.
 [[nodiscard]] static bool TryCreateLiveWindow(std::optional<duct::platform::Platform>& outPlatform,
                                               std::optional<duct::platform::Window>& outWindow) {
-    auto platformResult = duct::platform::Platform::Create(duct::platform::PlatformInitDesc{});
+    auto platformResult = duct::platform::Platform::Create(duct::platform::InitDesc{});
     if (platformResult.IsErr())
         return false; // headless: no display server
 

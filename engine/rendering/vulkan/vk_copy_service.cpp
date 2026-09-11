@@ -69,8 +69,7 @@ namespace {
     return std::max(1u, baseExtent >> mipLevel);
 }
 
-[[nodiscard]] auto VulkanCallLabel(const char* operation, const char* copyOperation)
-    -> std::string {
+[[nodiscard]] auto CallLabel(const char* operation, const char* copyOperation) -> std::string {
     std::string label = operation;
     label += " (";
     label += copyOperation;
@@ -80,11 +79,11 @@ namespace {
 
 } // namespace
 
-VulkanCopyService::~VulkanCopyService() {
+CopyService::~CopyService() {
     Shutdown();
 }
 
-auto VulkanCopyService::Init(VulkanCopyServiceInitInfo info) -> Result<void> {
+auto CopyService::Init(CopyServiceInitInfo info) -> Result<void> {
     Shutdown();
 
     device_ = info.device;
@@ -111,7 +110,7 @@ auto VulkanCopyService::Init(VulkanCopyServiceInitInfo info) -> Result<void> {
     return Result<void>::Ok();
 }
 
-void VulkanCopyService::Shutdown() noexcept {
+void CopyService::Shutdown() noexcept {
     DestroyTransientResources();
     callbacks_ = {};
     graphicsQueueFamily_ = 0;
@@ -119,8 +118,8 @@ void VulkanCopyService::Shutdown() noexcept {
     device_ = VK_NULL_HANDLE;
 }
 
-auto VulkanCopyService::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t srcOffset,
-                                   std::uint64_t dstOffset, std::uint64_t size) -> Result<void> {
+auto CopyService::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t srcOffset,
+                             std::uint64_t dstOffset, std::uint64_t size) -> Result<void> {
     auto ready = ValidateReady("CopyBuffer");
     if (ready.IsErr()) {
         return ready;
@@ -188,7 +187,7 @@ auto VulkanCopyService::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint
     if (result != VK_SUCCESS) {
         RecordVkFailure("vkBeginCommandBuffer", result);
         FreeTransientCommandBuffer(cmdBuf);
-        const auto label = VulkanCallLabel("vkBeginCommandBuffer", "CopyBuffer");
+        const auto label = CallLabel("vkBeginCommandBuffer", "CopyBuffer");
         return Result<void>::Err(MakeVkError(label.c_str(), result));
     }
 
@@ -202,7 +201,7 @@ auto VulkanCopyService::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint
     if (result != VK_SUCCESS) {
         RecordVkFailure("vkEndCommandBuffer", result);
         FreeTransientCommandBuffer(cmdBuf);
-        const auto label = VulkanCallLabel("vkEndCommandBuffer", "CopyBuffer");
+        const auto label = CallLabel("vkEndCommandBuffer", "CopyBuffer");
         return Result<void>::Err(MakeVkError(label.c_str(), result));
     }
 
@@ -211,8 +210,8 @@ auto VulkanCopyService::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint
     return submitResult;
 }
 
-auto VulkanCopyService::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
-                                            const BufferTextureCopyRegion& region) -> Result<void> {
+auto CopyService::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
+                                      const BufferTextureCopyRegion& region) -> Result<void> {
     auto ready = ValidateReady("CopyBufferToTexture");
     if (ready.IsErr()) {
         return ready;
@@ -321,7 +320,7 @@ auto VulkanCopyService::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
     if (result != VK_SUCCESS) {
         RecordVkFailure("vkBeginCommandBuffer", result);
         FreeTransientCommandBuffer(cmdBuf);
-        const auto label = VulkanCallLabel("vkBeginCommandBuffer", "CopyBufferToTexture");
+        const auto label = CallLabel("vkBeginCommandBuffer", "CopyBufferToTexture");
         return Result<void>::Err(MakeVkError(label.c_str(), result));
     }
 
@@ -373,7 +372,7 @@ auto VulkanCopyService::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
     if (result != VK_SUCCESS) {
         RecordVkFailure("vkEndCommandBuffer", result);
         FreeTransientCommandBuffer(cmdBuf);
-        const auto label = VulkanCallLabel("vkEndCommandBuffer", "CopyBufferToTexture");
+        const auto label = CallLabel("vkEndCommandBuffer", "CopyBufferToTexture");
         return Result<void>::Err(MakeVkError(label.c_str(), result));
     }
 
@@ -388,7 +387,7 @@ auto VulkanCopyService::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
     return Result<void>::Ok();
 }
 
-auto VulkanCopyService::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> commands)
+auto CopyService::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> commands)
     -> Result<BlockingCopyBatchCompletion> {
     DUCT_TRY(ValidateReady("ExecuteBlockingCopyBatch"));
     if (commands.empty()) {
@@ -396,18 +395,18 @@ auto VulkanCopyService::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCom
     }
 
     struct PreparedBufferCopy {
-        VulkanBuffer* src = nullptr;
-        VulkanBuffer* dst = nullptr;
+        Buffer* src = nullptr;
+        Buffer* dst = nullptr;
         VkBufferCopy region{};
     };
     struct PreparedTextureCopy {
-        VulkanBuffer* src = nullptr;
+        Buffer* src = nullptr;
         std::size_t textureIndex = 0;
         BufferTextureCopyRegion region{};
     };
     struct PreparedTexture {
         TextureHandle handle{};
-        VulkanTexture* texture = nullptr;
+        Texture* texture = nullptr;
         TextureInfo info{};
         VkImageLayout oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     };
@@ -731,8 +730,8 @@ auto VulkanCopyService::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCom
         {.copyOperationCount = static_cast<std::uint64_t>(commands.size())});
 }
 
-auto VulkanCopyService::ReadBuffer(BufferHandle handle, std::uint64_t offset,
-                                   std::span<std::byte> dst) -> Result<void> {
+auto CopyService::ReadBuffer(BufferHandle handle, std::uint64_t offset, std::span<std::byte> dst)
+    -> Result<void> {
     auto ready = ValidateReady("ReadBuffer");
     if (ready.IsErr()) {
         return ready;
@@ -788,8 +787,8 @@ auto VulkanCopyService::ReadBuffer(BufferHandle handle, std::uint64_t offset,
     return Result<void>::Ok();
 }
 
-auto VulkanCopyService::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
-                                            const BufferTextureCopyRegion& region) -> Result<void> {
+auto CopyService::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
+                                      const BufferTextureCopyRegion& region) -> Result<void> {
     auto ready = ValidateReady("CopyTextureToBuffer");
     if (ready.IsErr()) {
         return ready;
@@ -916,7 +915,7 @@ auto VulkanCopyService::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
     if (result != VK_SUCCESS) {
         RecordVkFailure("vkBeginCommandBuffer", result);
         FreeTransientCommandBuffer(cmdBuf);
-        const auto label = VulkanCallLabel("vkBeginCommandBuffer", "CopyTextureToBuffer");
+        const auto label = CallLabel("vkBeginCommandBuffer", "CopyTextureToBuffer");
         return Result<void>::Err(MakeVkError(label.c_str(), result));
     }
 
@@ -964,7 +963,7 @@ auto VulkanCopyService::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
     if (result != VK_SUCCESS) {
         RecordVkFailure("vkEndCommandBuffer", result);
         FreeTransientCommandBuffer(cmdBuf);
-        const auto label = VulkanCallLabel("vkEndCommandBuffer", "CopyTextureToBuffer");
+        const auto label = CallLabel("vkEndCommandBuffer", "CopyTextureToBuffer");
         return Result<void>::Err(MakeVkError(label.c_str(), result));
     }
 
@@ -973,7 +972,7 @@ auto VulkanCopyService::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
     return submitResult;
 }
 
-auto VulkanCopyService::ValidateCallbacks() const -> Result<void> {
+auto CopyService::ValidateCallbacks() const -> Result<void> {
     if (!callbacks_.isDeviceLost || !callbacks_.deviceLostMessage || !callbacks_.recordVkFailure ||
         !callbacks_.isFrameInProgress || !callbacks_.markDeviceIdleAfterExternalWait ||
         !callbacks_.getBuffer || !callbacks_.getBufferInfo || !callbacks_.getTexture ||
@@ -986,7 +985,7 @@ auto VulkanCopyService::ValidateCallbacks() const -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto VulkanCopyService::ValidateReady(const char* operation) const -> Result<void> {
+auto CopyService::ValidateReady(const char* operation) const -> Result<void> {
     if (device_ == VK_NULL_HANDLE) {
         return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                  duct::ErrorSubsystem::Rendering);
@@ -1004,7 +1003,7 @@ auto VulkanCopyService::ValidateReady(const char* operation) const -> Result<voi
     return Result<void>::Ok();
 }
 
-auto VulkanCopyService::EnsureTransientResources() -> Result<void> {
+auto CopyService::EnsureTransientResources() -> Result<void> {
     if (transientCommandPool_ != VK_NULL_HANDLE && transientFence_ != VK_NULL_HANDLE) {
         return Result<void>::Ok();
     }
@@ -1033,7 +1032,7 @@ auto VulkanCopyService::EnsureTransientResources() -> Result<void> {
     return Result<void>::Ok();
 }
 
-void VulkanCopyService::DestroyTransientResources() noexcept {
+void CopyService::DestroyTransientResources() noexcept {
     if (transientFence_ != VK_NULL_HANDLE) {
         vkDestroyFence(device_, transientFence_, nullptr);
         transientFence_ = VK_NULL_HANDLE;
@@ -1044,8 +1043,7 @@ void VulkanCopyService::DestroyTransientResources() noexcept {
     }
 }
 
-auto VulkanCopyService::AllocateTransientCommandBuffer(const char* operation)
-    -> Result<VkCommandBuffer> {
+auto CopyService::AllocateTransientCommandBuffer(const char* operation) -> Result<VkCommandBuffer> {
     DUCT_TRY(EnsureTransientResources());
 
     VkCommandBufferAllocateInfo allocInfo{};
@@ -1058,20 +1056,20 @@ auto VulkanCopyService::AllocateTransientCommandBuffer(const char* operation)
     const VkResult result = vkAllocateCommandBuffers(device_, &allocInfo, &cmdBuf);
     if (result != VK_SUCCESS) {
         RecordVkFailure("vkAllocateCommandBuffers", result);
-        const auto label = VulkanCallLabel("vkAllocateCommandBuffers", operation);
+        const auto label = CallLabel("vkAllocateCommandBuffers", operation);
         return Result<VkCommandBuffer>::Err(MakeVkError(label.c_str(), result));
     }
     return Result<VkCommandBuffer>::Ok(cmdBuf);
 }
 
-void VulkanCopyService::FreeTransientCommandBuffer(VkCommandBuffer& commandBuffer) noexcept {
+void CopyService::FreeTransientCommandBuffer(VkCommandBuffer& commandBuffer) noexcept {
     if (commandBuffer != VK_NULL_HANDLE) {
         vkFreeCommandBuffers(device_, transientCommandPool_, 1, &commandBuffer);
         commandBuffer = VK_NULL_HANDLE;
     }
 }
 
-auto VulkanCopyService::SubmitAndWait(VkCommandBuffer commandBuffer, const char* operation)
+auto CopyService::SubmitAndWait(VkCommandBuffer commandBuffer, const char* operation)
     -> Result<void> {
     VkCommandBufferSubmitInfo cmdBufInfo{};
     cmdBufInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
@@ -1085,39 +1083,39 @@ auto VulkanCopyService::SubmitAndWait(VkCommandBuffer commandBuffer, const char*
     VkResult result = vkResetFences(device_, 1, &transientFence_);
     if (result != VK_SUCCESS) {
         RecordVkFailure("vkResetFences", result);
-        const auto label = VulkanCallLabel("vkResetFences", operation);
+        const auto label = CallLabel("vkResetFences", operation);
         return Result<void>::Err(MakeVkError(label.c_str(), result));
     }
 
     result = vkQueueSubmit2(graphicsQueue_, 1, &submitInfo2, transientFence_);
     if (result != VK_SUCCESS) {
         RecordVkFailure("vkQueueSubmit2", result);
-        const auto label = VulkanCallLabel("vkQueueSubmit2", operation);
+        const auto label = CallLabel("vkQueueSubmit2", operation);
         return Result<void>::Err(MakeVkError(label.c_str(), result));
     }
 
     result = vkWaitForFences(device_, 1, &transientFence_, VK_TRUE, UINT64_MAX);
     if (result != VK_SUCCESS) {
         RecordVkFailure("vkWaitForFences", result);
-        const auto label = VulkanCallLabel("vkWaitForFences", operation);
+        const auto label = CallLabel("vkWaitForFences", operation);
         return Result<void>::Err(MakeVkError(label.c_str(), result));
     }
     return Result<void>::Ok();
 }
 
-void VulkanCopyService::RecordVkFailure(const char* operation, VkResult result) const {
+void CopyService::RecordVkFailure(const char* operation, VkResult result) const {
     callbacks_.recordVkFailure(operation, result);
 }
 
-auto VulkanCopyService::IsDeviceLost() const noexcept -> bool {
+auto CopyService::IsDeviceLost() const noexcept -> bool {
     return callbacks_.isDeviceLost();
 }
 
-auto VulkanCopyService::DeviceLostMessage(const char* operation) const -> std::string {
+auto CopyService::DeviceLostMessage(const char* operation) const -> std::string {
     return callbacks_.deviceLostMessage(operation);
 }
 
-auto VulkanCopyService::IsFrameInProgress() const noexcept -> bool {
+auto CopyService::IsFrameInProgress() const noexcept -> bool {
     return callbacks_.isFrameInProgress();
 }
 

@@ -30,29 +30,27 @@ namespace duct::resource {
 // runtime cache, but is deferred until a serialization migration path is
 // defined.
 
-template <typename T> struct ResourceRef {
+template <typename T> struct Ref {
     duct::core::AssetId assetId{};
-    mutable ResourceHandle<T> cachedHandle{};
+    mutable Handle<T> cachedHandle{};
 
-    static constexpr auto Null() noexcept -> ResourceRef { return {}; }
+    static constexpr auto Null() noexcept -> Ref { return {}; }
 
     [[nodiscard]] constexpr bool IsNull() const noexcept { return assetId.IsNull(); }
 
-    [[nodiscard]] constexpr bool operator==(const ResourceRef& rhs) const noexcept {
+    [[nodiscard]] constexpr bool operator==(const Ref& rhs) const noexcept {
         return assetId == rhs.assetId;
     }
 
-    [[nodiscard]] auto GetCachedHandle() const noexcept -> ResourceHandle<T> {
-        return cachedHandle;
-    }
-    void CacheHandle(ResourceHandle<T> h) const noexcept { cachedHandle = h; }
-    void InvalidateCache() const noexcept { cachedHandle = ResourceHandle<T>::Null(); }
+    [[nodiscard]] auto GetCachedHandle() const noexcept -> Handle<T> { return cachedHandle; }
+    void CacheHandle(Handle<T> h) const noexcept { cachedHandle = h; }
+    void InvalidateCache() const noexcept { cachedHandle = Handle<T>::Null(); }
 };
 
 // Layout guard: AssetId must be first member for serialization compatibility.
 template <typename T>
 inline constexpr bool kResourceRefSerializableLayout =
-    std::is_standard_layout_v<ResourceRef<T>> && std::is_trivially_copyable_v<ResourceRef<T>> &&
-    offsetof(ResourceRef<T>, assetId) == 0;
+    std::is_standard_layout_v<Ref<T>> && std::is_trivially_copyable_v<Ref<T>> &&
+    offsetof(Ref<T>, assetId) == 0;
 
 } // namespace duct::resource

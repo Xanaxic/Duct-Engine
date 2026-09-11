@@ -307,7 +307,7 @@ auto RunTexturedQuadIntegration() -> GpuTestOutcome {
     DUCT_LOG_INFO(duct::log::Category{"Test"}, "Textured quad integration test starting...");
 
     // ── Create platform and window ──────────────────────────────────
-    duct::platform::PlatformInitDesc platformDesc;
+    duct::platform::InitDesc platformDesc;
     platformDesc.appName = "Duct Test - Textured Quad";
 
     auto platformResult = duct::platform::Platform::Create(platformDesc);
@@ -423,8 +423,8 @@ auto RunTexturedQuadIntegration() -> GpuTestOutcome {
     std::printf("[INFO] Shader modules created via RHI API.\n");
 
     // ── Create GPU Runtime ──────────────────────────────────────────
-    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
-        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = device.get()});
+    auto runtimeResult =
+        duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{.device = device.get()});
     if (runtimeResult.IsErr()) {
         PrintResultError("GpuRuntime::Create", runtimeResult);
         (void)duct::log::Shutdown();
@@ -471,7 +471,7 @@ auto RunTexturedQuadIntegration() -> GpuTestOutcome {
     std::printf("[INFO] Texture created: %ux%u RGBA8\n", kTexWidth, kTexHeight);
 
     // ── Upload texture via GpuRuntime ───────────────────────────────
-    duct::gpu_runtime::GpuTextureUploadRequest uploadReq{};
+    duct::gpu_runtime::TextureUploadRequest uploadReq{};
     uploadReq.dst = textureHandle;
     uploadReq.width = kTexWidth;
     uploadReq.height = kTexHeight;
@@ -717,7 +717,7 @@ auto RunTexturedQuadIntegration() -> GpuTestOutcome {
             return GpuTestOutcome::Failed("Command list recording could not begin");
         }
 
-        duct::frame_graph::FrameGraph graph;
+        duct::frame_graph::Graph graph;
         auto presentationResource = graph.GetBuilder().ImportPresentationTarget(
             "textured_quad_primary_presentation", acquired.target, acquired.info, active.frame);
         if (presentationResource.IsErr()) {
@@ -901,7 +901,7 @@ auto RunGpuRetirementIntegration() -> GpuTestOutcome {
     }
     duct::log::SetLevel(duct::log::Level::Info);
 
-    duct::platform::PlatformInitDesc platformDesc;
+    duct::platform::InitDesc platformDesc;
     platformDesc.appName = "Duct Test - GPU Retirement";
 
     auto platformResult = duct::platform::Platform::Create(platformDesc);
@@ -986,8 +986,8 @@ auto RunGpuRetirementIntegration() -> GpuTestOutcome {
     }
     auto fragShader = fragShaderResult.Unwrap();
 
-    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
-        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = device.get()});
+    auto runtimeResult =
+        duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{.device = device.get()});
     if (runtimeResult.IsErr()) {
         PrintResultError("GpuRuntime::Create", runtimeResult);
         (void)duct::log::Shutdown();
@@ -1025,7 +1025,7 @@ auto RunGpuRetirementIntegration() -> GpuTestOutcome {
     }
     auto textureA = textureAResult.Unwrap();
 
-    duct::gpu_runtime::GpuTextureUploadRequest uploadReq{};
+    duct::gpu_runtime::TextureUploadRequest uploadReq{};
     uploadReq.dst = textureA;
     uploadReq.width = kTexWidth;
     uploadReq.height = kTexHeight;
@@ -1205,7 +1205,7 @@ auto RunGpuRetirementIntegration() -> GpuTestOutcome {
             return recBegin;
         }
 
-        duct::frame_graph::FrameGraph graph;
+        duct::frame_graph::Graph graph;
         auto presentationResource = graph.GetBuilder().ImportPresentationTarget(
             "retirement_primary_presentation", acquired.target, acquired.info, active.frame);
         if (presentationResource.IsErr()) {

@@ -53,30 +53,30 @@ struct PresentationTargetHandleHasher {
 
 } // namespace
 
-struct D3D12PresentationOwner::Record {
-    std::unique_ptr<D3D12PresentationTarget> target;
+struct PresentationOwner::Record {
+    std::unique_ptr<PresentationTarget> target;
     GpuProgressValue lastGpuProgress{};
-    detail::D3D12PresentationRetirementState retirementState;
+    detail::PresentationRetirementState retirementState;
     bool transferSource = false;
 };
 
-struct D3D12PresentationOwner::RetirementRecord {
+struct PresentationOwner::RetirementRecord {
     ::duct::rhi::detail::PresentationTargetRetirementKey key{};
     ::duct::rhi::detail::PresentationRetirementId retirementId{};
     bool retired = false;
 };
 
-struct D3D12PresentationOwner::Initialization {
+struct PresentationOwner::Initialization {
     IDXGIFactory6* factory = nullptr;
     ID3D12Device* device = nullptr;
     ID3D12CommandQueue* commandQueue = nullptr;
-    D3D12DeviceLostTracker* deviceLostTracker = nullptr;
+    DeviceLostTracker* deviceLostTracker = nullptr;
     ::duct::rhi::detail::PresentationRetirementTracker retirementTracker;
     std::uint32_t bufferCount = 0;
     bool enableDebugLabels = true;
 };
 
-D3D12PresentationOwner::D3D12PresentationOwner(Initialization initialization)
+PresentationOwner::PresentationOwner(Initialization initialization)
     : factory_(initialization.factory), device_(initialization.device),
       commandQueue_(initialization.commandQueue),
       deviceLostTracker_(initialization.deviceLostTracker),
@@ -84,12 +84,12 @@ D3D12PresentationOwner::D3D12PresentationOwner(Initialization initialization)
       enableDebugLabels_(initialization.enableDebugLabels),
       retirementTracker_(std::move(initialization.retirementTracker)) {}
 
-D3D12PresentationOwner::~D3D12PresentationOwner() = default;
+PresentationOwner::~PresentationOwner() = default;
 
-auto D3D12PresentationOwner::Create(D3D12PresentationOwnerCreateInfo info)
-    -> Result<std::unique_ptr<D3D12PresentationOwner>> {
+auto PresentationOwner::Create(PresentationOwnerCreateInfo info)
+    -> Result<std::unique_ptr<PresentationOwner>> {
     if (info.bufferCount == 0) {
-        return Result<std::unique_ptr<D3D12PresentationOwner>>::Err(
+        return Result<std::unique_ptr<PresentationOwner>>::Err(
             ErrorCode::InvalidData, "D3D12 presentation owner requires a non-zero buffer count",
             ErrorSubsystem::Rendering);
     }
@@ -97,13 +97,13 @@ auto D3D12PresentationOwner::Create(D3D12PresentationOwnerCreateInfo info)
         ::duct::rhi::detail::PresentationRetirementTracker::Create(
             kMaxOutstandingPresentationRetirements);
     if (retirementTracker.IsErr()) {
-        return Result<std::unique_ptr<D3D12PresentationOwner>>::Err(
+        return Result<std::unique_ptr<PresentationOwner>>::Err(
             std::move(retirementTracker).TakeError());
     }
 
-    std::unique_ptr<D3D12PresentationOwner> owner;
+    std::unique_ptr<PresentationOwner> owner;
     try {
-        owner.reset(new D3D12PresentationOwner(Initialization{
+        owner.reset(new PresentationOwner(Initialization{
             .factory = &info.factory,
             .device = &info.device,
             .commandQueue = &info.commandQueue,
@@ -114,15 +114,15 @@ auto D3D12PresentationOwner::Create(D3D12PresentationOwnerCreateInfo info)
         }));
         owner->retirementRecords_.reserve(kMaxOutstandingPresentationRetirements);
     } catch (const std::bad_alloc&) {
-        return Result<std::unique_ptr<D3D12PresentationOwner>>::Err(
+        return Result<std::unique_ptr<PresentationOwner>>::Err(
             ErrorCode::PoolExhausted, "D3D12 retirement payload storage allocation failed",
             ErrorSubsystem::Rendering);
     }
-    return Result<std::unique_ptr<D3D12PresentationOwner>>::Ok(std::move(owner));
+    return Result<std::unique_ptr<PresentationOwner>>::Ok(std::move(owner));
 }
 
-auto D3D12PresentationOwner::CreatePrimaryTarget(const platform::Window& window,
-                                                 const PresentationTargetDesc& desc)
+auto PresentationOwner::CreatePrimaryTarget(const platform::Window& window,
+                                            const PresentationTargetDesc& desc)
     -> Result<PresentationTargetHandle> {
     if (desc.pacingRole != PresentationPacingRole::PrimaryFramePacer) {
         return Result<PresentationTargetHandle>::Err(
@@ -132,15 +132,14 @@ auto D3D12PresentationOwner::CreatePrimaryTarget(const platform::Window& window,
     return CreateTargetRecord(window, desc, true);
 }
 
-auto D3D12PresentationOwner::CreateFollowerTarget(const platform::Window& window,
-                                                  const PresentationTargetDesc& desc)
+auto PresentationOwner::CreateFollowerTarget(const platform::Window& window,
+                                             const PresentationTargetDesc& desc)
     -> Result<PresentationTargetHandle> {
     return CreateTargetRecord(window, desc, false);
 }
 
-auto D3D12PresentationOwner::CreateTargetRecord(const platform::Window& window,
-                                                const PresentationTargetDesc& desc,
-                                                bool allowPrimary)
+auto PresentationOwner::CreateTargetRecord(const platform::Window& window,
+                                           const PresentationTargetDesc& desc, bool allowPrimary)
     -> Result<PresentationTargetHandle> {
     if (desc.pacingRole == PresentationPacingRole::PrimaryFramePacer && !allowPrimary) {
         return Result<PresentationTargetHandle>::Err(
@@ -185,7 +184,7 @@ auto D3D12PresentationOwner::CreateTargetRecord(const platform::Window& window,
     if (transparent.IsErr()) {
         return rollback(std::move(transparent).TakeError());
     }
-    auto nativeTarget = D3D12PresentationTarget::Create({
+    auto nativeTarget = PresentationTarget::Create({
         .factory = factory_,
         .device = device_,
         .commandQueue = commandQueue_,
@@ -221,7 +220,7 @@ auto D3D12PresentationOwner::CreateTargetRecord(const platform::Window& window,
     return Result<PresentationTargetHandle>::Ok(publicHandle);
 }
 
-auto D3D12PresentationOwner::ResolveRecord(PresentationTargetHandle handle, const char* operation)
+auto PresentationOwner::ResolveRecord(PresentationTargetHandle handle, const char* operation)
     -> Result<std::reference_wrapper<Record>> {
     auto identity = targetRegistry_.ResolveLive(ToRegistryHandle(handle), operation);
     if (identity.IsErr()) {
@@ -236,8 +235,7 @@ auto D3D12PresentationOwner::ResolveRecord(PresentationTargetHandle handle, cons
     return Result<std::reference_wrapper<Record>>::Ok(std::ref(targets_[handle.index]));
 }
 
-auto D3D12PresentationOwner::ResolveRecord(PresentationTargetHandle handle,
-                                           const char* operation) const
+auto PresentationOwner::ResolveRecord(PresentationTargetHandle handle, const char* operation) const
     -> Result<std::reference_wrapper<const Record>> {
     auto identity = targetRegistry_.ResolveLive(ToRegistryHandle(handle), operation);
     if (identity.IsErr()) {
@@ -252,7 +250,7 @@ auto D3D12PresentationOwner::ResolveRecord(PresentationTargetHandle handle,
     return Result<std::reference_wrapper<const Record>>::Ok(std::cref(targets_[handle.index]));
 }
 
-auto D3D12PresentationOwner::GetTargetInfo(PresentationTargetHandle target) const
+auto PresentationOwner::GetTargetInfo(PresentationTargetHandle target) const
     -> Result<PresentationTargetInfo> {
     auto identity =
         targetRegistry_.ResolveLive(ToRegistryHandle(target), "GetPresentationTargetInfo");
@@ -275,8 +273,8 @@ auto D3D12PresentationOwner::GetTargetInfo(PresentationTargetHandle target) cons
     });
 }
 
-auto D3D12PresentationOwner::NotifyTargetExtentChanged(PresentationTargetHandle target,
-                                                       std::uint32_t width, std::uint32_t height)
+auto PresentationOwner::NotifyTargetExtentChanged(PresentationTargetHandle target,
+                                                  std::uint32_t width, std::uint32_t height)
     -> Result<void> {
     auto record = ResolveRecord(target, "NotifyPresentationTargetExtentChanged");
     if (record.IsErr()) {
@@ -286,16 +284,16 @@ auto D3D12PresentationOwner::NotifyTargetExtentChanged(PresentationTargetHandle 
     return Result<void>::Ok();
 }
 
-auto D3D12PresentationOwner::PrepareBatch(std::span<const PresentationTargetRequest> requests,
-                                          GpuProgressValue completedGpuProgress)
-    -> Result<D3D12PreparedPresentationBatch> {
+auto PresentationOwner::PrepareBatch(std::span<const PresentationTargetRequest> requests,
+                                     GpuProgressValue completedGpuProgress)
+    -> Result<PreparedPresentationBatch> {
     if (requests.empty()) {
-        return Result<D3D12PreparedPresentationBatch>::Err(
+        return Result<PreparedPresentationBatch>::Err(
             ErrorCode::InvalidData, "BeginPresentationBatch requires at least one target",
             ErrorSubsystem::Rendering);
     }
     if (HasActiveBatch()) {
-        return Result<D3D12PreparedPresentationBatch>::Err(
+        return Result<PreparedPresentationBatch>::Err(
             ErrorCode::InvalidState, "D3D12 presentation owner already owns an active batch",
             ErrorSubsystem::Rendering);
     }
@@ -305,25 +303,25 @@ auto D3D12PresentationOwner::PrepareBatch(std::span<const PresentationTargetRequ
     bool includesPrimary = false;
     for (const PresentationTargetRequest& request : requests) {
         if (!request.target.IsValid() || !uniqueTargets.insert(request.target).second) {
-            return Result<D3D12PreparedPresentationBatch>::Err(
+            return Result<PreparedPresentationBatch>::Err(
                 ErrorCode::InvalidData,
                 "BeginPresentationBatch target requests are invalid or duplicated",
                 ErrorSubsystem::Rendering);
         }
         auto record = ResolveRecord(request.target, "BeginPresentationBatch prevalidation");
         if (record.IsErr()) {
-            return Result<D3D12PreparedPresentationBatch>::Err(std::move(record).TakeError());
+            return Result<PreparedPresentationBatch>::Err(std::move(record).TakeError());
         }
         includesPrimary = includesPrimary || request.target == primaryTarget_;
     }
     if (!includesPrimary) {
-        return Result<D3D12PreparedPresentationBatch>::Err(
+        return Result<PreparedPresentationBatch>::Err(
             ErrorCode::InvalidData,
             "BeginPresentationBatch normal-running request set must include the primary target",
             ErrorSubsystem::Rendering);
     }
 
-    D3D12PreparedPresentationBatch prepared;
+    PreparedPresentationBatch prepared;
     prepared.acquired.reserve(requests.size());
     prepared.unavailable.reserve(requests.size());
     prepared.failed.reserve(requests.size());
@@ -352,8 +350,7 @@ auto D3D12PresentationOwner::PrepareBatch(std::span<const PresentationTargetRequ
             auto resize = target.ApplyPendingResizeAfterGpuCompletion();
             if (resize.IsErr()) {
                 if (resize.GetError().Code() == ErrorCode::DeviceLost) {
-                    return Result<D3D12PreparedPresentationBatch>::Err(
-                        std::move(resize).TakeError());
+                    return Result<PreparedPresentationBatch>::Err(std::move(resize).TakeError());
                 }
                 prepared.failed.push_back(FailedPresentationTargetAcquire{
                     .target = request.target,
@@ -372,11 +369,11 @@ auto D3D12PresentationOwner::PrepareBatch(std::span<const PresentationTargetRequ
         prepared.acquiredTargets.push_back(request.target);
     }
 
-    return Result<D3D12PreparedPresentationBatch>::Ok(std::move(prepared));
+    return Result<PreparedPresentationBatch>::Ok(std::move(prepared));
 }
 
-auto D3D12PresentationOwner::ActivatePreparedBatch(
-    std::vector<PresentationTargetHandle> acquiredTargets) -> Result<std::uint64_t> {
+auto PresentationOwner::ActivatePreparedBatch(std::vector<PresentationTargetHandle> acquiredTargets)
+    -> Result<std::uint64_t> {
     if (HasActiveBatch()) {
         return Result<std::uint64_t>::Err(ErrorCode::InvalidState,
                                           "D3D12 presentation owner already owns an active batch",
@@ -398,51 +395,49 @@ auto D3D12PresentationOwner::ActivatePreparedBatch(
     return Result<std::uint64_t>::Ok(serial);
 }
 
-auto D3D12PresentationOwner::ActiveBatchSerial() const noexcept -> std::uint64_t {
+auto PresentationOwner::ActiveBatchSerial() const noexcept -> std::uint64_t {
     return activeBatchSerial_;
 }
 
-bool D3D12PresentationOwner::HasActiveBatch() const noexcept {
+bool PresentationOwner::HasActiveBatch() const noexcept {
     return activeBatchSerial_ != 0;
 }
 
-auto D3D12PresentationOwner::ActiveTargets() const noexcept
+auto PresentationOwner::ActiveTargets() const noexcept
     -> std::span<const PresentationTargetHandle> {
     return activeTargets_;
 }
 
-void D3D12PresentationOwner::ClearActiveBatch() noexcept {
+void PresentationOwner::ClearActiveBatch() noexcept {
     activeTargets_.clear();
     activeBatchSerial_ = 0;
 }
 
-bool D3D12PresentationOwner::IsAcquiredInActiveBatch(
-    PresentationTargetHandle handle) const noexcept {
+bool PresentationOwner::IsAcquiredInActiveBatch(PresentationTargetHandle handle) const noexcept {
     return HasActiveBatch() &&
            std::find(activeTargets_.begin(), activeTargets_.end(), handle) != activeTargets_.end();
 }
 
-auto D3D12PresentationOwner::ResolveActiveTarget(PresentationTargetHandle target,
-                                                 const char* operation)
-    -> Result<D3D12ActivePresentationTargetView> {
+auto PresentationOwner::ResolveActiveTarget(PresentationTargetHandle target, const char* operation)
+    -> Result<ActivePresentationTargetView> {
     if (!IsAcquiredInActiveBatch(target)) {
-        return Result<D3D12ActivePresentationTargetView>::Err(
+        return Result<ActivePresentationTargetView>::Err(
             ErrorCode::InvalidState,
             std::string(operation) + ": target was not acquired by the active batch",
             ErrorSubsystem::Rendering);
     }
     auto record = ResolveRecord(target, operation);
     if (record.IsErr()) {
-        return Result<D3D12ActivePresentationTargetView>::Err(std::move(record).TakeError());
+        return Result<ActivePresentationTargetView>::Err(std::move(record).TakeError());
     }
     auto& native = record.Unwrap().get();
-    return Result<D3D12ActivePresentationTargetView>::Ok({
+    return Result<ActivePresentationTargetView>::Ok({
         .target = native.target.get(),
         .transferSource = native.transferSource,
     });
 }
 
-auto D3D12PresentationOwner::PresentActiveTargets()
+auto PresentationOwner::PresentActiveTargets()
     -> Result<std::vector<PresentationTargetSubmitOutcome>> {
     if (!HasActiveBatch()) {
         return Result<std::vector<PresentationTargetSubmitOutcome>>::Err(
@@ -468,12 +463,12 @@ auto D3D12PresentationOwner::PresentActiveTargets()
         auto& record = recordResult.Unwrap().get();
         const auto pacingRole = ToPublicPacingRole(identity.Unwrap().get().pacingRole);
         const HRESULT nativeResult = record.target->Present(pacingRole);
-        const auto status = detail::ClassifyD3D12PresentResult(nativeResult);
+        const auto status = detail::ClassifyPresentResult(nativeResult);
         if (status.RequiresWsiRetirement()) {
             record.retirementState.RequireWsiRetirement();
         }
         switch (status.disposition) {
-        case detail::D3D12PresentDisposition::Presented:
+        case detail::PresentDisposition::Presented:
             record.target->RefreshCurrentBackBufferIndex();
             outcomes.emplace_back(PresentedTarget{
                 .target = handle,
@@ -482,19 +477,19 @@ auto D3D12PresentationOwner::PresentActiveTargets()
                 .suboptimal = false,
             });
             break;
-        case detail::D3D12PresentDisposition::Occluded:
+        case detail::PresentDisposition::Occluded:
             outcomes.emplace_back(NotPresentedTarget{
                 .target = handle,
                 .reason = NotPresentedReason::Occluded,
             });
             break;
-        case detail::D3D12PresentDisposition::StillDrawing:
+        case detail::PresentDisposition::StillDrawing:
             outcomes.emplace_back(NotPresentedTarget{
                 .target = handle,
                 .reason = NotPresentedReason::StillDrawing,
             });
             break;
-        case detail::D3D12PresentDisposition::UnknownSuccess:
+        case detail::PresentDisposition::UnknownSuccess:
             outcomes.emplace_back(FailedPresentationTarget{
                 .target = handle,
                 .failure = Error(ErrorCode::BackendFailure,
@@ -503,9 +498,9 @@ auto D3D12PresentationOwner::PresentActiveTargets()
                                  NativeErrorCode{NativeErrorDomain::HResult, nativeResult}),
             });
             break;
-        case detail::D3D12PresentDisposition::Failed: {
-            auto presentError = MakeD3D12Error(*deviceLostTracker_, "IDXGISwapChain::Present",
-                                               nativeResult, device_);
+        case detail::PresentDisposition::Failed: {
+            auto presentError =
+                MakeError(*deviceLostTracker_, "IDXGISwapChain::Present", nativeResult, device_);
             if (presentError.Code() == ErrorCode::DeviceLost) {
                 return Result<std::vector<PresentationTargetSubmitOutcome>>::Err(
                     std::move(presentError));
@@ -521,7 +516,7 @@ auto D3D12PresentationOwner::PresentActiveTargets()
     return Result<std::vector<PresentationTargetSubmitOutcome>>::Ok(std::move(outcomes));
 }
 
-auto D3D12PresentationOwner::MarkActiveTargetsSubmitted(GpuProgressValue progress) -> Result<void> {
+auto PresentationOwner::MarkActiveTargetsSubmitted(GpuProgressValue progress) -> Result<void> {
     if (!progress.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "D3D12 presentation progress must be valid",
@@ -537,7 +532,7 @@ auto D3D12PresentationOwner::MarkActiveTargetsSubmitted(GpuProgressValue progres
     return Result<void>::Ok();
 }
 
-auto D3D12PresentationOwner::ReleaseTarget(PresentationTargetHandle target)
+auto PresentationOwner::ReleaseTarget(PresentationTargetHandle target)
     -> Result<PresentationTargetRetirementTicket> {
     if (retirementTracker_.OutstandingRetirementCount() >= kMaxOutstandingPresentationRetirements) {
         return Result<PresentationTargetRetirementTicket>::Err(
@@ -586,7 +581,7 @@ auto D3D12PresentationOwner::ReleaseTarget(PresentationTargetHandle target)
         PresentationTargetRetirementTicket{.serial = key.serial});
 }
 
-auto D3D12PresentationOwner::PollRetirements(GpuProgressValue completedGpuProgress)
+auto PresentationOwner::PollRetirements(GpuProgressValue completedGpuProgress)
     -> Result<PresentationRetirementServiceResult> {
     return retirementTracker_
         .Service(::duct::rhi::detail::PresentationRetirementMode::PollOnly,
@@ -596,7 +591,7 @@ auto D3D12PresentationOwner::PollRetirements(GpuProgressValue completedGpuProgre
         .AndThen([&](auto service) { return FinalizeRetirementService(std::move(service)); });
 }
 
-auto D3D12PresentationOwner::ObserveSharedPresentQueueDrainReadiness() -> Result<bool> {
+auto PresentationOwner::ObserveSharedPresentQueueDrainReadiness() -> Result<bool> {
     bool completionsObserved = true;
     for (auto& retirement : retirementRecords_) {
         if (retirement.retired) {
@@ -626,7 +621,7 @@ auto D3D12PresentationOwner::ObserveSharedPresentQueueDrainReadiness() -> Result
     return Result<bool>::Ok(completionsObserved);
 }
 
-auto D3D12PresentationOwner::CompleteSharedPresentQueueDrain(GpuProgressValue completedGpuProgress)
+auto PresentationOwner::CompleteSharedPresentQueueDrain(GpuProgressValue completedGpuProgress)
     -> Result<PresentationRetirementServiceResult> {
     const HRESULT flushResult = DwmFlush();
     if (FAILED(flushResult)) {
@@ -643,7 +638,7 @@ auto D3D12PresentationOwner::CompleteSharedPresentQueueDrain(GpuProgressValue co
         .AndThen([&](auto drained) { return FinalizeRetirementService(std::move(drained)); });
 }
 
-auto D3D12PresentationOwner::FinalizeRetirementService(
+auto PresentationOwner::FinalizeRetirementService(
     ::duct::rhi::detail::PresentationRetirementStatus backendResult)
     -> Result<PresentationRetirementServiceResult> {
     std::uint32_t retiredCount = 0;
@@ -686,7 +681,7 @@ auto D3D12PresentationOwner::FinalizeRetirementService(
     });
 }
 
-auto D3D12PresentationOwner::IsTargetRetired(PresentationTargetRetirementTicket ticket) const
+auto PresentationOwner::IsTargetRetired(PresentationTargetRetirementTicket ticket) const
     -> Result<bool> {
     if (!ticket.IsValid()) {
         return Result<bool>::Err(ErrorCode::InvalidData,

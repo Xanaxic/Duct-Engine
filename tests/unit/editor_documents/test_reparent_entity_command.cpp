@@ -22,7 +22,7 @@ using duct::editor_documents::SceneCommandContext;
 using duct::editor_documents::SceneDocument;
 using duct::editor_framework::CommandStack;
 
-void ExpectChildren(const duct::scene::SceneWorld& world, EntityHandle parent,
+void ExpectChildren(const duct::scene::World& world, EntityHandle parent,
                     std::initializer_list<EntityHandle> expected) {
     const auto children = world.GetChildren(parent);
     ASSERT_EQ(children.size(), expected.size());
@@ -35,7 +35,7 @@ void ExpectChildren(const duct::scene::SceneWorld& world, EntityHandle parent,
 
 TEST(ReparentEntityCommand, UndoRedoRestoresParentAndSiblingOrder) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     SceneCommandContext context{sceneWorld};
     CommandStack stack;
     const auto oldParent = sceneWorld.CreateEntity().Unwrap();
@@ -69,7 +69,7 @@ TEST(ReparentEntityCommand, UndoRedoRestoresParentAndSiblingOrder) {
 
 TEST(ReparentEntityCommand, ClearParentUndoRestoresOriginalSiblingIndex) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     SceneCommandContext context{sceneWorld};
     CommandStack stack;
     const auto parent = sceneWorld.CreateEntity().Unwrap();
@@ -99,7 +99,7 @@ TEST(ReparentEntityCommand, ClearParentUndoRestoresOriginalSiblingIndex) {
 
 TEST(ReparentEntityCommand, CycleFailureLeavesWorldAndHistoryUnchanged) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     SceneCommandContext context{sceneWorld};
     CommandStack stack;
     const auto grandparent = sceneWorld.CreateEntity().Unwrap();
@@ -127,7 +127,7 @@ TEST(ReparentEntityCommand, CycleFailureLeavesWorldAndHistoryUnchanged) {
 
 TEST(ReparentEntityCommand, StaleDestinationFailsBeforeMutation) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     SceneCommandContext context{sceneWorld};
     CommandStack stack;
     const auto oldParent = sceneWorld.CreateEntity().Unwrap();
@@ -150,7 +150,7 @@ TEST(ReparentEntityCommand, StaleDestinationFailsBeforeMutation) {
 
 TEST(ReparentEntityCommand, StaleChildFailsWithoutMutatingDestinationOrHistory) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     SceneCommandContext context{sceneWorld};
     CommandStack stack;
     const auto oldParent = sceneWorld.CreateEntity().Unwrap();
@@ -173,7 +173,7 @@ TEST(ReparentEntityCommand, StaleChildFailsWithoutMutatingDestinationOrHistory) 
 
 TEST(ReparentEntityCommand, CreatingNoOpCommandReturnsExplicitError) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     const auto parent = sceneWorld.CreateEntity().Unwrap();
     const auto child = sceneWorld.CreateEntity().Unwrap();
     ASSERT_TRUE(sceneWorld.SetParent(child, parent).IsOk());
@@ -187,7 +187,7 @@ TEST(ReparentEntityCommand, CreatingNoOpCommandReturnsExplicitError) {
 
 TEST(ReparentEntityCommand, SceneDocumentDirtyAndPersistenceFollowCommandHistory) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     auto reflection = duct::editor_framework::ReflectionContext::Create().Unwrap();
     duct::scene::Serializer serializer{reflection.Types()};
     CommandStack stack;
@@ -212,7 +212,7 @@ TEST(ReparentEntityCommand, SceneDocumentDirtyAndPersistenceFollowCommandHistory
     const auto bytes = serializer.Save(sceneWorld);
     ASSERT_TRUE(bytes.IsOk());
     duct::ecs::World loadedWorld;
-    duct::scene::SceneWorld loadedScene{loadedWorld};
+    duct::scene::World loadedScene{loadedWorld};
     ASSERT_TRUE(serializer.Load(loadedScene, bytes.Unwrap()).IsOk());
     const auto loadedChild = loadedScene.FindBySceneId(sceneWorld.GetSceneId(child).value());
     const auto loadedParent = loadedScene.FindBySceneId(sceneWorld.GetSceneId(parent).value());

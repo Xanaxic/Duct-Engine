@@ -2,21 +2,19 @@
 
 #include <utility>
 
-namespace duct::editor {
+namespace duct::editor::project_manager {
 
-auto ProjectManagerMockIntentHandler::Handle(ProjectManagerExternalIntent intent)
-    -> ProjectManagerMockIntentStatus {
-    constexpr auto status = ProjectManagerMockIntentStatus::Unavailable;
-    lastOutcome_ = ProjectManagerMockIntentOutcome{
+auto MockIntentHandler::Handle(ExternalIntent intent) -> MockIntentStatus {
+    constexpr auto status = MockIntentStatus::Unavailable;
+    lastOutcome_ = MockIntentOutcome{
         .intent = std::move(intent),
         .status = status,
     };
     return status;
 }
 
-auto ProjectManagerMockIntentHandler::LastOutcome() const noexcept
-    -> const std::optional<ProjectManagerMockIntentOutcome>& {
+auto MockIntentHandler::LastOutcome() const noexcept -> const std::optional<MockIntentOutcome>& {
     return lastOutcome_;
 }
 
-} // namespace duct::editor
+} // namespace duct::editor::project_manager

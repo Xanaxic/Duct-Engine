@@ -47,7 +47,7 @@ namespace duct::editor {
 namespace {
 
 using resource::MeshResource;
-using resource::ResourceTraits;
+using resource::Traits;
 using resource::StaticMeshVertex;
 
 [[nodiscard]] auto MakeUnitCubeMesh() -> MeshResource {
@@ -76,10 +76,10 @@ using resource::StaticMeshVertex;
 
 struct PickerScene {
     io::VFS vfs;
-    resource::ResourceRegistry resources{vfs};
+    resource::Registry resources{vfs};
     resource::AssetRegistry assets;
     ecs::World world;
-    scene::SceneWorld sceneWorld{world};
+    scene::World sceneWorld{world};
     ViewportPicker picker;
     ViewportCameraState camera{};
     dgui::Rect imageRect{.min = {}, .max = {.x = 640.0F, .y = 480.0F}};
@@ -89,8 +89,8 @@ struct PickerScene {
         camera.position = {0.0F, 0.0F, 4.0F};
         auto loaded = resources.RegisterLoaded<MeshResource>("/meshes/cube", MakeUnitCubeMesh());
         EXPECT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
-        auto registered = assets.RegisterAsset(cubeAsset, "/meshes/cube",
-                                               ResourceTraits<MeshResource>::GetTypeHash());
+        auto registered =
+            assets.RegisterAsset(cubeAsset, "/meshes/cube", Traits<MeshResource>::GetTypeHash());
         EXPECT_TRUE(registered.IsOk()) << registered.GetError().Message();
     }
 
@@ -114,7 +114,7 @@ struct PickerScene {
         return handle;
     }
 
-    [[nodiscard]] auto CameraView() const -> scene::SceneCameraView {
+    [[nodiscard]] auto CameraView() const -> scene::CameraView {
         auto view = BuildSceneCameraView(camera, 640, 480);
         EXPECT_TRUE(view.IsOk()) << view.GetError().Message();
         return view.Unwrap();
@@ -299,8 +299,8 @@ TEST(EditorViewportPicker, InvisibleMeshIsNotAHit) {
 TEST(EditorViewportPicker, UnresolvedMeshIsNotAHitAndReportsOneError) {
     PickerScene scene;
     const core::AssetId missing{9, 0};
-    auto registered = scene.assets.RegisterAsset(missing, "/meshes/missing",
-                                                 ResourceTraits<MeshResource>::GetTypeHash());
+    auto registered =
+        scene.assets.RegisterAsset(missing, "/meshes/missing", Traits<MeshResource>::GetTypeHash());
     ASSERT_TRUE(registered.IsOk()) << registered.GetError().Message();
     const auto entity = scene.SpawnCube({});
     auto* renderer = scene.world.TryGetComponent<scene::MeshRenderer>(entity);
@@ -392,8 +392,8 @@ class EditorViewportPointerSelectionTest : public ::testing::Test {
         ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
         auto loaded = resources_.RegisterLoaded<MeshResource>("/meshes/cube", MakeUnitCubeMesh());
         ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
-        auto registered = assets_.RegisterAsset(cubeAsset_, "/meshes/cube",
-                                                ResourceTraits<MeshResource>::GetTypeHash());
+        auto registered =
+            assets_.RegisterAsset(cubeAsset_, "/meshes/cube", Traits<MeshResource>::GetTypeHash());
         ASSERT_TRUE(registered.IsOk()) << registered.GetError().Message();
     }
 
@@ -442,10 +442,10 @@ class EditorViewportPointerSelectionTest : public ::testing::Test {
     }
 
     io::VFS vfs_{};
-    resource::ResourceRegistry resources_{vfs_};
+    resource::Registry resources_{vfs_};
     resource::AssetRegistry assets_{};
     ecs::World world_{};
-    scene::SceneWorld sceneWorld_{world_};
+    scene::World sceneWorld_{world_};
     app::EngineContext engine_{};
     DomainSession session_{};
     core::AssetId cubeAsset_{1, 0};

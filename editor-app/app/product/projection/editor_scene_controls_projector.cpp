@@ -66,10 +66,8 @@ auto ValidateSceneControlsUiState(const SceneControlsUiState& state)
     return Result<void>::Ok();
 }
 
-auto ProjectSceneControls(ProductFrameView frame,
-                                const WorkspaceToolStationState& toolStation,
-                                const SceneControlsUiState& uiState)
-    -> Result<SceneControlsProjection> {
+auto ProjectSceneControls(ProductFrameView frame, const workspace::ToolStationState& toolStation,
+                          const SceneControlsUiState& uiState) -> Result<SceneControlsProjection> {
     if (frame.frameSerial == 0 || frame.activeToolName.empty()) {
         return Result<SceneControlsProjection>::Err(
             ErrorCode::InvalidData, "Scene controls require a live product frame and tool",

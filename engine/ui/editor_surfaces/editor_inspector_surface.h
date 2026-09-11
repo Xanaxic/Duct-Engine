@@ -18,14 +18,14 @@
 #include <variant>
 #include <vector>
 
-namespace duct::editor {
+namespace duct::editor::inspector {
 
-enum class InspectorThumbnailKind : std::uint8_t {
+enum class ThumbnailKind : std::uint8_t {
     Mesh,
     Material,
 };
 
-enum class InspectorPropertyAccess : std::uint8_t {
+enum class PropertyAccess : std::uint8_t {
     PresentationOnly,
     Editable,
     ReadOnly,
@@ -38,107 +38,105 @@ enum class PropertyEditPhase : std::uint8_t {
     Cancel,
 };
 
-using InspectorPropertyValue =
+using PropertyValue =
     std::variant<std::monostate, bool, std::int32_t, float, math::float3, std::uint64_t>;
 
-struct InspectorAxisRowModel {
+struct AxisRowModel {
     std::string_view label{};
     std::array<std::string_view, 3> values{};
     float advance = 27.0F;
 };
 
-struct InspectorAssetRowModel {
+struct AssetRowModel {
     std::string_view label{};
     std::string_view value{};
-    InspectorThumbnailKind thumbnail = InspectorThumbnailKind::Mesh;
+    ThumbnailKind thumbnail = ThumbnailKind::Mesh;
     std::span<const std::string_view> utilityGlyphs{};
 };
 
-struct InspectorSegmentedRowModel {
+struct SegmentedRowModel {
     std::string_view label{};
     std::span<const std::string_view> options{};
     std::size_t selectedIndex = 0;
 };
 
-struct InspectorBoolRowModel {
+struct BoolRowModel {
     UiKey key{};
     std::string_view label{};
     bool checked = false;
     bool indeterminate = false;
-    InspectorPropertyAccess access = InspectorPropertyAccess::PresentationOnly;
+    PropertyAccess access = PropertyAccess::PresentationOnly;
 };
 
-struct InspectorTextRowModel {
+struct TextRowModel {
     UiKey key{};
     std::string_view label{};
     std::string_view value{};
     float advance = 27.0F;
-    InspectorPropertyAccess access = InspectorPropertyAccess::PresentationOnly;
+    PropertyAccess access = PropertyAccess::PresentationOnly;
 };
 
-struct InspectorIntegerRowModel {
+struct IntegerRowModel {
     UiKey key{};
     std::string_view label{};
     std::int32_t value = 0;
     std::int32_t step = 1;
     bool editing = false;
-    InspectorPropertyAccess access = InspectorPropertyAccess::Editable;
+    PropertyAccess access = PropertyAccess::Editable;
 };
 
-struct InspectorFloatRowModel {
+struct FloatRowModel {
     UiKey key{};
     std::string_view label{};
     float value = 0.0F;
     float step = 0.1F;
     bool editing = false;
-    InspectorPropertyAccess access = InspectorPropertyAccess::Editable;
+    PropertyAccess access = PropertyAccess::Editable;
 };
 
-struct InspectorFloat3RowModel {
+struct Float3RowModel {
     UiKey key{};
     std::string_view label{};
     math::float3 value{};
     float step = 0.1F;
     bool editing = false;
-    InspectorPropertyAccess access = InspectorPropertyAccess::Editable;
+    PropertyAccess access = PropertyAccess::Editable;
 };
 
-struct InspectorEnumOptionModel {
+struct EnumOptionModel {
     std::string_view label{};
     std::uint64_t rawValue = 0;
 };
 
-struct InspectorEnumRowModel {
+struct EnumRowModel {
     UiKey key{};
     std::string_view label{};
-    std::span<const InspectorEnumOptionModel> options{};
+    std::span<const EnumOptionModel> options{};
     std::uint64_t rawValue = 0;
-    InspectorPropertyAccess access = InspectorPropertyAccess::Editable;
+    PropertyAccess access = PropertyAccess::Editable;
 };
 
-struct InspectorUnsupportedRowModel {
+struct UnsupportedRowModel {
     UiKey key{};
     std::string_view label{};
     std::string_view typeLabel{};
 };
 
-struct InspectorTagModel {
+struct TagModel {
     std::string_view label{};
     float width = 0.0F;
 };
 
-struct InspectorTagsRowModel {
+struct TagsRowModel {
     std::string_view label{};
-    std::span<const InspectorTagModel> tags{};
+    std::span<const TagModel> tags{};
 };
 
-using InspectorRowModel = std::variant<
-    InspectorAxisRowModel, InspectorAssetRowModel, InspectorSegmentedRowModel,
-    InspectorBoolRowModel, InspectorTextRowModel, InspectorIntegerRowModel,
-    InspectorFloatRowModel, InspectorFloat3RowModel, InspectorEnumRowModel,
-    InspectorUnsupportedRowModel, InspectorTagsRowModel>;
+using RowModel = std::variant<AxisRowModel, AssetRowModel, SegmentedRowModel, BoolRowModel,
+                              TextRowModel, IntegerRowModel, FloatRowModel, Float3RowModel,
+                              EnumRowModel, UnsupportedRowModel, TagsRowModel>;
 
-struct InspectorSectionModel {
+struct SectionModel {
     UiKey key{};
     std::string_view title{};
     bool expanded = true;
@@ -147,10 +145,10 @@ struct InspectorSectionModel {
     // row advance in Transform and Lighting. Preserve that visual contract independently from
     // content layout instead of silently normalizing it during graduation.
     float bodySurfaceHeight = 0.0F;
-    std::span<const InspectorRowModel> rows{};
+    std::span<const RowModel> rows{};
 };
 
-struct InspectorIdentityModel {
+struct IdentityModel {
     std::string_view name{};
     std::string_view typeLabel{};
     std::string_view status{};
@@ -158,19 +156,19 @@ struct InspectorIdentityModel {
     bool locked = false;
 };
 
-struct InspectorModel {
-    InspectorIdentityModel identity{};
-    std::span<const InspectorSectionModel> sections{};
+struct Model {
+    IdentityModel identity{};
+    std::span<const SectionModel> sections{};
     std::string_view emptyMessage{};
     float scrollOffset = 0.0F;
 };
 
-struct InspectorFonts {
+struct Fonts {
     ui_theme::FontBinding body{};
     ui_theme::FontBinding panelTitle{};
 };
 
-struct InspectorStyle {
+struct Style {
     dgui::Color panel = 0;
     dgui::Color toolbar = 0;
     dgui::Color border = 0;
@@ -192,49 +190,45 @@ struct InspectorStyle {
     dgui::Color materialOutline = 0;
 };
 
-struct InspectorDesc {
+struct Desc {
     dgui::Rect rect{};
-    InspectorModel model{};
-    InspectorFonts fonts{};
-    InspectorStyle style{};
+    Model model{};
+    Fonts fonts{};
+    Style style{};
     dgui::InputState input{};
     bool interactionEnabled = true;
 };
 
-struct SetInspectorSectionExpandedIntent {
+struct SetSectionExpandedIntent {
     UiKey key{};
     bool expanded = false;
 };
 
-struct EditInspectorPropertyIntent {
+struct EditPropertyIntent {
     UiKey key{};
     PropertyEditPhase phase = PropertyEditPhase::Begin;
-    InspectorPropertyValue value{};
+    PropertyValue value{};
 };
 
-struct SetInspectorScrollIntent {
+struct SetScrollIntent {
     float offset = 0.0F;
 };
 
-using InspectorIntent =
-    std::variant<SetInspectorSectionExpandedIntent, EditInspectorPropertyIntent,
-                 SetInspectorScrollIntent>;
+using Intent = std::variant<SetSectionExpandedIntent, EditPropertyIntent, SetScrollIntent>;
 
-struct InspectorOwnerObservation {
+struct OwnerObservation {
     bool paneDrawn = false;
     UiKey observedKey{};
     bool pointerInsideControl = false;
 };
 
-struct InspectorResult {
-    std::vector<InspectorIntent> intents{};
-    InspectorOwnerObservation owner{};
+struct DrawResult {
+    std::vector<Intent> intents{};
+    OwnerObservation owner{};
 };
 
-[[nodiscard]] auto ValidateInspectorModel(const InspectorModel& model) -> Result<void>;
-[[nodiscard]] auto DrawInspector(dgui::Canvas& canvas,
-                                       const dgui::Context& dguiContext,
-                                       const InspectorDesc& desc)
-    -> Result<InspectorResult>;
+[[nodiscard]] auto ValidateModel(const Model& model) -> Result<void>;
+[[nodiscard]] auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& desc)
+    -> Result<DrawResult>;
 
-} // namespace duct::editor
+} // namespace duct::editor::inspector

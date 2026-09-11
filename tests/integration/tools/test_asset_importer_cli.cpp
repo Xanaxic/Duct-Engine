@@ -229,8 +229,7 @@ TEST_F(AssetImporterCli, CliImportThenWriteLoadRoundtrip) {
     ASSERT_TRUE(std::filesystem::exists(tempDir / ".duct" / "assets.json"));
 
     auto bytes = ReadBinaryFile(outputPath);
-    auto loadResult =
-        duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(bytes);
+    auto loadResult = duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(loadResult.IsOk());
 
     RemoveTempDir(tempDir);
@@ -291,8 +290,7 @@ TEST_F(AssetImporterCli, ForcePublishesAnotherGeneration) {
     ASSERT_FALSE(publishedPath.empty());
     EXPECT_NE(outputPath, publishedPath);
     auto bytes = ReadBinaryFile(publishedPath);
-    auto loadResult =
-        duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(bytes);
+    auto loadResult = duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(loadResult.IsOk());
 
     RemoveTempDir(tempDir);
@@ -427,7 +425,7 @@ TEST_F(AssetImporterCli, CliImportedDuctMeshLoadsThroughResourceRegistry) {
     }
 
     // 3. ResourceRegistry::Load<MeshResource>
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
     auto loadResult = registry.Load<duct::resource::MeshResource>("/test/out.ductmesh");
     ASSERT_TRUE(loadResult.IsOk());
     auto handle = std::move(loadResult).Unwrap();
@@ -471,7 +469,7 @@ TEST_F(AssetImporterCli, CliImportedMeshPassesValidateForUpload) {
     }
 
     // 3. ResourceRegistry::Load<MeshResource>
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
     auto loadResult = registry.Load<duct::resource::MeshResource>("/test/out.ductmesh");
     ASSERT_TRUE(loadResult.IsOk());
     auto handle = std::move(loadResult).Unwrap();

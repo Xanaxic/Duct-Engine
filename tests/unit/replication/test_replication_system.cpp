@@ -31,7 +31,6 @@ using duct::replication::ComponentSet;
 using duct::replication::IdMap;
 using duct::replication::ReplicatedComponentSchema;
 using duct::replication::Schema;
-using duct::scene::SceneWorld;
 using duct::scene::Transform;
 using duct::serial::ReflectionRegistry;
 
@@ -73,7 +72,7 @@ auto MakeUnsupportedSchema() -> Schema {
 TEST(ReplicationSystem, DeclareAccessDescribesEcsStateOnly) {
     SystemFixture fixture;
     World world;
-    SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     IdMap ids;
     LoopbackTransport transport;
 
@@ -110,7 +109,7 @@ TEST(ReplicationSystem, CaptureRequiresSimulationStepSingleton) {
 TEST(ReplicationSystem, CaptureReadsTickFromSimulationStep) {
     SystemFixture fixture;
     World world;
-    SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     auto entity = sceneWorld.CreateEntityWithId(SceneEntityId{1, 2});
     ASSERT_TRUE(entity.IsOk()) << entity.GetError().Message();
     IdMap ids;
@@ -134,7 +133,7 @@ TEST(ReplicationSystem, CaptureReadsTickFromSimulationStep) {
 TEST(ReplicationSystem, ApplyEmptyQueueIsOk) {
     SystemFixture fixture;
     World world;
-    SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     IdMap ids;
     LoopbackTransport transport;
     ApplySystem apply(world, fixture.schema, fixture.componentSet, ids, transport);
@@ -164,7 +163,7 @@ TEST(ReplicationSystem, CaptureSystemRejectsNonTransformSchemaBeforeEcsAccess) {
 
 TEST(ReplicationSystem, ApplySystemRejectsNonTransformSchemaBeforePollingTransport) {
     World world;
-    SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     auto unsupportedSchema = MakeUnsupportedSchema();
     ComponentSet componentSet;
     IdMap ids;
@@ -197,7 +196,7 @@ TEST(ReplicationSystem, CaptureSystemRejectsEmptySchemaBeforeEcsAccess) {
 
 TEST(ReplicationSystem, ApplySystemRejectsEmptySchemaBeforePollingTransport) {
     World world;
-    SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     Schema emptySchema;
     ComponentSet componentSet;
     IdMap ids;

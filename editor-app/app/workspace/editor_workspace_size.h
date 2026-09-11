@@ -1,22 +1,20 @@
 #pragma once
 
-namespace duct::editor {
+namespace duct::editor::workspace {
 
-struct WorkspaceLogicalExtent {
+struct LogicalExtent {
     float width = 0.0F;
     float height = 0.0F;
 };
 
-struct WorkspaceSizeContract {
-    WorkspaceLogicalExtent ideal;
-    WorkspaceLogicalExtent usableMinimum;
-    WorkspaceLogicalExtent emergencyMinimum;
+struct SizeContract {
+    LogicalExtent ideal;
+    LogicalExtent usableMinimum;
+    LogicalExtent emergencyMinimum;
 };
 
-[[nodiscard]] auto
-IsValidWorkspaceLogicalExtent(const WorkspaceLogicalExtent& extent) noexcept -> bool;
+[[nodiscard]] auto IsValidLogicalExtent(const LogicalExtent& extent) noexcept -> bool;
 
-[[nodiscard]] auto
-IsValidWorkspaceSizeContract(const WorkspaceSizeContract& contract) noexcept -> bool;
+[[nodiscard]] auto IsValidSizeContract(const SizeContract& contract) noexcept -> bool;
 
-} // namespace duct::editor
+} // namespace duct::editor::workspace

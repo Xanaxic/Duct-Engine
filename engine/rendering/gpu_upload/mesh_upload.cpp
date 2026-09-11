@@ -16,7 +16,7 @@ namespace duct::gpu_upload {
 
 namespace {
 
-void RetireBufferOrFatal(duct::gpu_runtime::GpuRuntime& gpuRuntime, duct::rhi::BufferHandle handle,
+void RetireBufferOrFatal(duct::gpu_runtime::Runtime& gpuRuntime, duct::rhi::BufferHandle handle,
                          const char* debugName) noexcept {
     auto retireResult =
         duct::gpu_runtime::RetireAfterCompletedWork(gpuRuntime, handle, debugName);
@@ -49,8 +49,7 @@ MeshBuffers::MeshBuffers(MeshBuffers&& other) noexcept
 // DestroyMeshBuffers
 // ---------------------------------------------------------------------------
 
-void DestroyMeshBuffers(duct::gpu_runtime::GpuRuntime& gpuRuntime,
-                        MeshBuffers& buffers) noexcept {
+void DestroyMeshBuffers(duct::gpu_runtime::Runtime& gpuRuntime, MeshBuffers& buffers) noexcept {
     const auto vertexBuffer = buffers.vertexBuffer;
     const auto indexBuffer = buffers.indexBuffer;
 
@@ -158,9 +157,9 @@ void DestroyMeshBuffers(duct::gpu_runtime::GpuRuntime& gpuRuntime,
 // UploadMeshBuffers
 // ---------------------------------------------------------------------------
 
-[[nodiscard]] auto UploadMeshBuffers(duct::gpu_runtime::GpuRuntime& gpuRuntime,
+[[nodiscard]] auto UploadMeshBuffers(duct::gpu_runtime::Runtime& gpuRuntime,
                                      const duct::resource::MeshResource& mesh,
-                                     duct::gpu_runtime::GpuUploadBatch* batch)
+                                     duct::gpu_runtime::UploadBatch* batch)
     -> duct::Result<MeshBuffers> {
     // 1. Validate
     auto validation = ValidateMeshForUpload(mesh);
@@ -203,14 +202,14 @@ void DestroyMeshBuffers(duct::gpu_runtime::GpuRuntime& gpuRuntime,
     auto ib = std::move(ibResult).Unwrap();
 
     const auto queueOrUpload =
-        [&](const duct::gpu_runtime::GpuBufferUploadRequest& request) -> duct::Result<void> {
+        [&](const duct::gpu_runtime::BufferUploadRequest& request) -> duct::Result<void> {
         if (batch != nullptr) {
             return gpuRuntime.QueueUpload(*batch, request);
         }
         return gpuRuntime.UploadBuffer(request).AndThen(
             [&](auto token) { return gpuRuntime.ConsumeUpload(token); });
     };
-    auto uploadVbResult = queueOrUpload(duct::gpu_runtime::GpuBufferUploadRequest{
+    auto uploadVbResult = queueOrUpload(duct::gpu_runtime::BufferUploadRequest{
         .dst = vb,
         .dstOffset = 0,
         .data = vertexBytes,
@@ -229,7 +228,7 @@ void DestroyMeshBuffers(duct::gpu_runtime::GpuRuntime& gpuRuntime,
         }
         return duct::Result<MeshBuffers>::Err(std::move(uploadVbResult).TakeError());
     }
-    auto uploadIbResult = queueOrUpload(duct::gpu_runtime::GpuBufferUploadRequest{
+    auto uploadIbResult = queueOrUpload(duct::gpu_runtime::BufferUploadRequest{
         .dst = ib,
         .dstOffset = 0,
         .data = indexBytes,

@@ -189,7 +189,7 @@ class Canvas final {
     friend class CanvasClipScope;
     friend struct detail::CanvasAccess;
 
-    [[nodiscard]] auto ValidateActiveCanvas(std::string_view operation) const -> Result<void>;
+    [[nodiscard]] auto ValidateActive(std::string_view operation) const -> Result<void>;
     void PushClipRectNative(Vec2 min, Vec2 max, bool intersect);
 
     Frame* frame_ = nullptr;

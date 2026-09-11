@@ -10,31 +10,31 @@
 #include <cstdint>
 #include <string_view>
 
-namespace duct::editor {
+namespace duct::editor::scene_viewport {
 
-enum class SceneViewportPaneMode : std::uint8_t {
+enum class PaneMode : std::uint8_t {
     VisualHarness,
     Product,
 };
 
-enum class SceneViewportTextureState : std::uint8_t {
+enum class TextureState : std::uint8_t {
     Unavailable,
     Valid,
 };
 
-struct SceneViewportTextureSlot {
-    SceneViewportTextureState state = SceneViewportTextureState::Unavailable;
+struct TextureSlot {
+    TextureState state = TextureState::Unavailable;
     ui_runtime::UiTextureHandle texture{};
     dgui::UvRect uv{};
     dgui::Color tint = 0xFFFFFFFFU;
     std::string_view unavailableReason{};
 };
 
-struct SceneViewportPaneMetrics {
+struct PaneMetrics {
     float quadCellGap = 2.0F;
 };
 
-struct SceneViewportOverlayFrame {
+struct OverlayFrame {
     dgui::Rect imageRect{};
     float dpiScale = 1.0F;
     dgui::InputState input{};
@@ -47,28 +47,26 @@ struct SceneViewportOverlayFrame {
     bool activationAllowed = false;
 };
 
-struct SceneViewportOverlayResult {
+struct OverlayResult {
     bool pointerHovered = false;
     bool pointerActive = false;
 };
 
-class ISceneViewportOverlay {
+class IOverlay {
   public:
-    virtual ~ISceneViewportOverlay() = default;
-    [[nodiscard]] virtual auto Draw(dgui::Canvas& viewportCanvas,
-                                    const dgui::Context& context,
-                                    const SceneViewportOverlayFrame& frame)
-        -> Result<SceneViewportOverlayResult> = 0;
+    virtual ~IOverlay() = default;
+    [[nodiscard]] virtual auto Draw(dgui::Canvas& viewportCanvas, const dgui::Context& context,
+                                    const OverlayFrame& frame) -> Result<OverlayResult> = 0;
 };
 
-struct SceneViewportPaneDesc {
+struct PaneDesc {
     dgui::Rect contentRect{};
-    SceneViewportPaneMode mode = SceneViewportPaneMode::VisualHarness;
-    SceneViewportPaneMetrics metrics{};
-    SceneViewportModel model{};
-    SceneViewportFonts fonts{};
-    SceneViewportStyle style{};
-    SceneViewportTextureSlot texture{};
+    PaneMode mode = PaneMode::VisualHarness;
+    PaneMetrics metrics{};
+    Model model{};
+    Fonts fonts{};
+    Style style{};
+    TextureSlot texture{};
     ui_runtime::LayoutScale uiScale;
     // Screen-space pointer facts used to report pane hover. The pane reads this geometrically and
     // never registers a hit target for it, so reporting hover cannot steal input from the image.
@@ -78,10 +76,10 @@ struct SceneViewportPaneDesc {
     // This is the single focus fact; no draw-time ImGui focus is used.
     bool viewportKeyboardOwned = false;
     const dgui::Context* context = nullptr;
-    ISceneViewportOverlay* overlay = nullptr;
+    IOverlay* overlay = nullptr;
 };
 
-struct SceneViewportPaneGeometry {
+struct PaneGeometry {
     dgui::Rect paneRect{};
     dgui::Rect imageRect{};
     float dpiScale = 1.0F;
@@ -92,22 +90,17 @@ struct SceneViewportPaneGeometry {
     bool imageHovered = false;
 };
 
-struct SceneViewportPaneResult {
-    SceneViewportPaneGeometry geometry{};
-    std::vector<SceneViewportIntent> intents;
+struct PaneResult {
+    PaneGeometry geometry{};
+    std::vector<Intent> intents;
     bool chromePointerClaimed = false;
     bool scenePreviewAvailable = false;
     // Surface-local overlay claim from this frame's overlay pass.
-    SceneViewportOverlayResult overlayClaim{};
+    OverlayResult overlayClaim{};
 };
 
-[[nodiscard]] auto ValidateSceneViewportPane(const SceneViewportPaneDesc& desc)
-    -> Result<void>;
-[[nodiscard]] auto
-BuildSceneViewportPaneGeometry(const SceneViewportPaneDesc& desc)
-    -> Result<SceneViewportPaneGeometry>;
-[[nodiscard]] auto DrawSceneViewportPane(dgui::Canvas& canvas,
-                                               const SceneViewportPaneDesc& desc)
-    -> Result<SceneViewportPaneResult>;
+[[nodiscard]] auto ValidatePane(const PaneDesc& desc) -> Result<void>;
+[[nodiscard]] auto BuildPaneGeometry(const PaneDesc& desc) -> Result<PaneGeometry>;
+[[nodiscard]] auto DrawPane(dgui::Canvas& canvas, const PaneDesc& desc) -> Result<PaneResult>;
 
-} // namespace duct::editor
+} // namespace duct::editor::scene_viewport

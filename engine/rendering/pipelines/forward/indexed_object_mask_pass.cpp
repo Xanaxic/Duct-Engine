@@ -45,12 +45,12 @@ static_assert(sizeof(IndexedObjectMaskPushConstants) == 128);
     return rhi::ShaderBytecodeFormat::Undefined;
 }
 
-[[nodiscard]] auto FindPackage(const shader::ShaderLibrary& library, shader::ShaderStage stage,
-                               rhi::Backend backend) -> Result<shader::ShaderPackage> {
-    shader::ShaderVariantKey key;
-    key.shader = shader::ShaderId{kIndexedObjectMaskShaderId};
+[[nodiscard]] auto FindPackage(const shader::Library& library, shader::Stage stage,
+                               rhi::Backend backend) -> Result<shader::Package> {
+    shader::VariantKey key;
+    key.shader = shader::Id{kIndexedObjectMaskShaderId};
     key.variant = kIndexedObjectMaskShaderVariant;
-    key.entryPoint = shader::ShaderEntryPointId{kIndexedObjectMaskShaderEntryPoint};
+    key.entryPoint = shader::EntryPointId{kIndexedObjectMaskShaderEntryPoint};
     auto package = library.FindVariantStage(key, stage, backend);
     if (package.IsErr()) {
         return duct::PropagateError(std::move(package).TakeError(),
@@ -59,7 +59,7 @@ static_assert(sizeof(IndexedObjectMaskPushConstants) == 128);
     return package;
 }
 
-[[nodiscard]] auto MakeShaderModuleDesc(const shader::ShaderPackage& package, const char* debugName)
+[[nodiscard]] auto MakeShaderModuleDesc(const shader::Package& package, const char* debugName)
     -> Result<rhi::ShaderModuleDesc> {
     auto stage = shader::ToRhiShaderStage(package.stage);
     if (stage.IsErr()) {
@@ -142,7 +142,7 @@ auto IndexedObjectMaskPass::Initialize(const IndexedObjectMaskPassCreateDesc& de
                                  duct::ErrorSubsystem::Rendering);
     }
 
-    auto createShader = [&](shader::ShaderStage stage, const char* debugName,
+    auto createShader = [&](shader::Stage stage, const char* debugName,
                             rhi::ShaderHandle& destination) -> Result<void> {
         auto package = FindPackage(*desc.shaderLibrary, stage, backend);
         if (package.IsErr()) {
@@ -170,13 +170,11 @@ auto IndexedObjectMaskPass::Initialize(const IndexedObjectMaskPassCreateDesc& de
         DestroyResources();
         return Result<void>::Err(std::move(error));
     };
-    auto created =
-        createShader(shader::ShaderStage::Vertex, "indexed_object_mask_vs", vertexShader_);
+    auto created = createShader(shader::Stage::Vertex, "indexed_object_mask_vs", vertexShader_);
     if (created.IsErr()) {
         return fail(std::move(created).TakeError());
     }
-    created =
-        createShader(shader::ShaderStage::Fragment, "indexed_object_mask_fs", fragmentShader_);
+    created = createShader(shader::Stage::Fragment, "indexed_object_mask_fs", fragmentShader_);
     if (created.IsErr()) {
         return fail(std::move(created).TakeError());
     }

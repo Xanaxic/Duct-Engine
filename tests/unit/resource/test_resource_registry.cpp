@@ -16,55 +16,58 @@
 
 // --- Test helper types (file scope for DUCT_RESOURCE_TRAITS) ---
 
-struct OtherRawData : public duct::resource::ResourceBase {
-    OtherRawData() : ResourceBase(duct::resource::ResourceTypeHash("test.resource.OtherRawData")) {}
+struct OtherRawData : public duct::resource::Resource {
+    OtherRawData()
+        : duct::resource::Resource(duct::resource::TypeHash("test.resource.OtherRawData")) {}
     explicit OtherRawData(int v)
-        : ResourceBase(duct::resource::ResourceTypeHash("test.resource.OtherRawData")), value(v) {}
+        : duct::resource::Resource(duct::resource::TypeHash("test.resource.OtherRawData")),
+          value(v) {}
     int value = 0;
 };
 
 DUCT_RESOURCE_TRAITS(OtherRawData, "test.resource.OtherRawData")
 
-auto duct::resource::ResourceTraits<OtherRawData>::LoadFromBytes(
-    std::span<const std::byte> /*data*/) -> duct::Result<OtherRawData> {
+auto duct::resource::Traits<OtherRawData>::LoadFromBytes(std::span<const std::byte> /*data*/)
+    -> duct::Result<OtherRawData> {
     return duct::Result<OtherRawData>::Ok(OtherRawData(42));
 }
 
-struct UnrelatedType : public duct::resource::ResourceBase {
+struct UnrelatedType : public duct::resource::Resource {
     UnrelatedType()
-        : ResourceBase(duct::resource::ResourceTypeHash("test.resource.UnrelatedType")) {}
+        : duct::resource::Resource(duct::resource::TypeHash("test.resource.UnrelatedType")) {}
 };
 
 DUCT_RESOURCE_TRAITS(UnrelatedType, "test.resource.UnrelatedType")
 
-auto duct::resource::ResourceTraits<UnrelatedType>::LoadFromBytes(
-    std::span<const std::byte> /*data*/) -> duct::Result<UnrelatedType> {
+auto duct::resource::Traits<UnrelatedType>::LoadFromBytes(std::span<const std::byte> /*data*/)
+    -> duct::Result<UnrelatedType> {
     return duct::Result<UnrelatedType>::Ok(UnrelatedType());
 }
 
 // Test-only type with deliberately mismatched type hash.
 // ResourceBase constructor uses one hash, ResourceTraits computes a different one.
-struct WrongHashTestResource : public duct::resource::ResourceBase {
+struct WrongHashTestResource : public duct::resource::Resource {
     WrongHashTestResource()
-        : ResourceBase(duct::resource::ResourceTypeHash("test.resource.WrongHashA")) {}
+        : duct::resource::Resource(duct::resource::TypeHash("test.resource.WrongHashA")) {}
 };
 DUCT_RESOURCE_TRAITS(WrongHashTestResource, "test.resource.WrongHashB")
-auto duct::resource::ResourceTraits<WrongHashTestResource>::LoadFromBytes(
+auto duct::resource::Traits<WrongHashTestResource>::LoadFromBytes(
     std::span<const std::byte> /*data*/) -> duct::Result<WrongHashTestResource> {
     return duct::Result<WrongHashTestResource>::Ok(WrongHashTestResource());
 }
 
-duct::resource::ResourceRegistry* gReentrantRegistry = nullptr;
+duct::resource::Registry* gReentrantRegistry = nullptr;
 std::string gReentrantPath;
 
-struct ReentrantLoadResource : public duct::resource::ResourceBase {
+struct ReentrantLoadResource : public duct::resource::Resource {
     ReentrantLoadResource()
-        : ResourceBase(duct::resource::ResourceTypeHash("test.resource.ReentrantLoadResource")) {}
+        : duct::resource::Resource(
+              duct::resource::TypeHash("test.resource.ReentrantLoadResource")) {}
 };
 
 DUCT_RESOURCE_TRAITS(ReentrantLoadResource, "test.resource.ReentrantLoadResource")
 
-auto duct::resource::ResourceTraits<ReentrantLoadResource>::LoadFromBytes(
+auto duct::resource::Traits<ReentrantLoadResource>::LoadFromBytes(
     std::span<const std::byte> /*data*/) -> duct::Result<ReentrantLoadResource> {
     if (gReentrantRegistry != nullptr && !gReentrantPath.empty()) {
         auto nestedLoad = gReentrantRegistry->Load<ReentrantLoadResource>(gReentrantPath);
@@ -126,7 +129,7 @@ TEST(ResourceRegistry, RegistryLoadAndGet) {
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
 
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
     auto result = registry.Load<duct::resource::RawData>("/test/test_data.bin");
     ASSERT_TRUE(result.IsOk());
     auto handle = std::move(result).Unwrap();
@@ -150,7 +153,7 @@ TEST(ResourceRegistry, RegistryLoadSamePathReturnsSameHandle) {
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
 
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
     auto r1 = registry.Load<duct::resource::RawData>("/test/test_data.bin");
     ASSERT_TRUE(r1.IsOk());
     auto h1 = std::move(r1).Unwrap();
@@ -171,7 +174,7 @@ TEST(ResourceRegistry, RegistryLoadSamePathDifferentType) {
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
 
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
     auto r1 = registry.Load<duct::resource::RawData>("/test/test.bin");
     EXPECT_TRUE(r1.IsOk());
 
@@ -184,10 +187,10 @@ TEST(ResourceRegistry, RegistryLoadSamePathDifferentType) {
 
 TEST(ResourceRegistry, RegistryGetNullHandle) {
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
 
     auto result = registry.Get<duct::resource::RawData>(
-        duct::resource::ResourceHandle<duct::resource::RawData>::Null());
+        duct::resource::Handle<duct::resource::RawData>::Null());
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::ResourceNotFound);
 }
@@ -199,7 +202,7 @@ TEST(ResourceRegistry, RegistryGetStaleHandle) {
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
 
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
     auto loadResult = registry.Load<duct::resource::RawData>("/test/stale.bin");
     ASSERT_TRUE(loadResult.IsOk());
     auto handle = std::move(loadResult).Unwrap();
@@ -221,7 +224,7 @@ TEST(ResourceRegistry, RegistryUnloadDecRefThenDestroy) {
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
 
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
     auto r1 = registry.Load<duct::resource::RawData>("/test/ref_test.bin");
     ASSERT_TRUE(r1.IsOk());
     auto h1 = std::move(r1).Unwrap();
@@ -250,7 +253,7 @@ TEST(ResourceRegistry, RegistryGetLoadedCount) {
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
 
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
     EXPECT_TRUE(registry.GetLoadedCount() == 0);
     EXPECT_TRUE(registry.GetSlotCount() == 0);
 
@@ -277,13 +280,13 @@ TEST(ResourceRegistry, RegistryMoveConstruction) {
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
 
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
     auto loadResult = registry.Load<duct::resource::RawData>("/test/move_test.bin");
     ASSERT_TRUE(loadResult.IsOk());
     auto handle = std::move(loadResult).Unwrap();
     EXPECT_TRUE(registry.GetLoadedCount() == 1);
 
-    duct::resource::ResourceRegistry moved(std::move(registry));
+    duct::resource::Registry moved(std::move(registry));
     EXPECT_TRUE(moved.GetLoadedCount() == 1);
     EXPECT_TRUE(registry.GetLoadedCount() == 0);
 
@@ -300,13 +303,13 @@ TEST(ResourceRegistry, RegistryMoveAssignment) {
     duct::io::VFS vfs1;
     SetupVFS(vfs1, tempDir);
 
-    duct::resource::ResourceRegistry registry1(vfs1);
+    duct::resource::Registry registry1(vfs1);
     auto loadResult = registry1.Load<duct::resource::RawData>("/test/move_assign.bin");
     ASSERT_TRUE(loadResult.IsOk());
     auto h1 = std::move(loadResult).Unwrap();
 
     duct::io::VFS vfs2;
-    duct::resource::ResourceRegistry registry2(vfs2);
+    duct::resource::Registry registry2(vfs2);
 
     registry2 = std::move(registry1);
     EXPECT_TRUE(registry2.GetLoadedCount() == 1);
@@ -322,7 +325,7 @@ TEST(ResourceRegistry, RegistryMoveAssignment) {
 
 TEST(ResourceRegistry, RegisterLoadedRawDataSuccess) {
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
     std::vector<std::byte> data{std::byte{'h'}, std::byte{'e'}, std::byte{'l'}, std::byte{'l'},
                                 std::byte{'o'}};
     duct::resource::RawData rawData(data);
@@ -340,7 +343,7 @@ TEST(ResourceRegistry, RegisterLoadedRawDataSuccess) {
 
 TEST(ResourceRegistry, RegisterLoadedMeshResourceSuccess) {
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
     duct::resource::MeshResource mesh;
     auto result =
         registry.RegisterLoaded<duct::resource::MeshResource>("/test/mesh.mesh", std::move(mesh));
@@ -356,7 +359,7 @@ TEST(ResourceRegistry, RegisterLoadedMeshResourceSuccess) {
 
 TEST(ResourceRegistry, RegisterLoadedDuplicateSameType) {
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
     duct::resource::RawData rawData1(std::vector<std::byte>{std::byte{'a'}});
     auto r1 =
         registry.RegisterLoaded<duct::resource::RawData>("/test/dup.bin", std::move(rawData1));
@@ -371,7 +374,7 @@ TEST(ResourceRegistry, RegisterLoadedDuplicateSameType) {
 
 TEST(ResourceRegistry, RegisterLoadedDuplicateDifferentType) {
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
     duct::resource::RawData rawData(std::vector<std::byte>{std::byte{'a'}});
     auto r1 =
         registry.RegisterLoaded<duct::resource::RawData>("/test/dup2.bin", std::move(rawData));
@@ -385,7 +388,7 @@ TEST(ResourceRegistry, RegisterLoadedDuplicateDifferentType) {
 
 TEST(ResourceRegistry, RegisterLoadedInvalidPath) {
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
     duct::resource::RawData rawData;
     auto result = registry.RegisterLoaded<duct::resource::RawData>("", std::move(rawData));
     ASSERT_TRUE(result.IsErr());
@@ -394,7 +397,7 @@ TEST(ResourceRegistry, RegisterLoadedInvalidPath) {
 
 TEST(ResourceRegistry, RegisterLoadedWrongTypeHash) {
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
     WrongHashTestResource resource;
     auto result =
         registry.RegisterLoaded<WrongHashTestResource>("/test/hash_mismatch", std::move(resource));
@@ -404,7 +407,7 @@ TEST(ResourceRegistry, RegisterLoadedWrongTypeHash) {
 
 TEST(ResourceRegistry, RegisterLoadedThenFindLoadedNoAddRef) {
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
     std::vector<std::byte> data{std::byte{'x'}};
     duct::resource::RawData rawData(data);
     auto loadResult = registry.RegisterLoaded<duct::resource::RawData>("/test/find_loaded.bin",
@@ -428,7 +431,7 @@ TEST(ResourceRegistry, RegisterLoadedThenFindLoadedNoAddRef) {
 
 TEST(ResourceRegistry, FindLoadedSuccess) {
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
     std::vector<std::byte> data{std::byte{'z'}};
     duct::resource::RawData rawData(data);
     auto loadResult =
@@ -444,7 +447,7 @@ TEST(ResourceRegistry, FindLoadedSuccess) {
 
 TEST(ResourceRegistry, FindLoadedMissing) {
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
     auto result = registry.FindLoaded<duct::resource::RawData>("/test/nonexistent.bin");
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::ResourceNotFound);
@@ -452,7 +455,7 @@ TEST(ResourceRegistry, FindLoadedMissing) {
 
 TEST(ResourceRegistry, FindLoadedWrongType) {
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
     std::vector<std::byte> data{std::byte{'y'}};
     duct::resource::RawData rawData(data);
     auto loadResult = registry.RegisterLoaded<duct::resource::RawData>("/test/wrong_type.bin",
@@ -469,7 +472,7 @@ TEST(ResourceRegistry, FindLoadedNoRefCount) {
     WriteTestFile(tempDir, "count_test.bin", "ref count test data");
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
 
     auto loadResult = registry.Load<duct::resource::RawData>("/test/count_test.bin");
     ASSERT_TRUE(loadResult.IsOk());
@@ -490,7 +493,7 @@ TEST(ResourceRegistry, FindLoadedNoRefCount) {
 
 TEST(ResourceRegistry, RegistryLoadMissingFile) {
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
 
     auto result = registry.Load<duct::resource::RawData>("/nonexistent/file.bin");
     ASSERT_TRUE(result.IsErr());
@@ -504,14 +507,14 @@ TEST(ResourceRegistry, RegistryIsValid) {
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
 
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
     auto loadResult = registry.Load<duct::resource::RawData>("/test/valid_test.bin");
     ASSERT_TRUE(loadResult.IsOk());
     auto handle = std::move(loadResult).Unwrap();
 
     EXPECT_TRUE(registry.IsValid<duct::resource::RawData>(handle));
     EXPECT_TRUE(!registry.IsValid<duct::resource::RawData>(
-        duct::resource::ResourceHandle<duct::resource::RawData>::Null()));
+        duct::resource::Handle<duct::resource::RawData>::Null()));
 
     auto unloadResult = registry.Unload<duct::resource::RawData>(handle);
     EXPECT_TRUE(unloadResult.IsOk());
@@ -527,7 +530,7 @@ TEST(ResourceRegistry, RegistryUnloadStaleHandleFails) {
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
 
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
     auto loadResult = registry.Load<duct::resource::RawData>("/test/unload_stale.bin");
     ASSERT_TRUE(loadResult.IsOk());
     auto handle = std::move(loadResult).Unwrap();
@@ -549,7 +552,7 @@ TEST(ResourceRegistry, RegistryNormalizedPathCache) {
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
 
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
 
     auto r1 = registry.Load<duct::resource::RawData>("/test/path_test.bin");
     ASSERT_TRUE(r1.IsOk());
@@ -573,7 +576,7 @@ TEST(ResourceRegistry, RegistryNormalizedPathCache) {
 
 TEST(ResourceRegistry, RegistryLoadInvalidPaths) {
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
 
     auto r1 = registry.Load<duct::resource::RawData>("");
     ASSERT_TRUE(r1.IsErr());
@@ -593,7 +596,7 @@ TEST(ResourceRegistry, CrossThreadAccessAsserts) {
     ::testing::FLAGS_gtest_death_test_style = "threadsafe";
 
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
 
     EXPECT_DEATH(
         {
@@ -611,7 +614,7 @@ TEST(ResourceRegistry, ReentrantSamePathLoadReturnsInvalidState) {
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
 
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
     gReentrantRegistry = &registry;
     gReentrantPath = "/test/reentrant.bin";
 

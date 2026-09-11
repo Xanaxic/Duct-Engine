@@ -55,7 +55,7 @@ TEST(EditorSceneWorkspaceLayoutDefaults, PersistsIdealShellExtentsWithoutEmbeddi
     EXPECT_NEAR(state.anchors.bottomStrip.rememberedHeight, 280.0F, 0.001F);
     const auto* main = FindNode(state.layout, state.anchors.mainWorkAreaRoot);
     ASSERT_NE(main, nullptr);
-    EXPECT_TRUE(std::holds_alternative<WorkspaceViewportLeaf>(main->content));
+    EXPECT_TRUE(std::holds_alternative<::duct::editor::workspace::ViewportLeaf>(main->content));
 }
 
 } // namespace

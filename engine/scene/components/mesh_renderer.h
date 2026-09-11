@@ -11,8 +11,8 @@ class MaterialResource;
 namespace duct::scene {
 
 struct MeshRenderer {
-    duct::resource::ResourceRef<duct::resource::MeshResource> meshRef;
-    duct::resource::ResourceRef<duct::resource::MaterialResource> materialRef;
+    duct::resource::Ref<duct::resource::MeshResource> meshRef;
+    duct::resource::Ref<duct::resource::MaterialResource> materialRef;
     bool visible = true;
     DUCT_REFLECT()
 };

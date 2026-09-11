@@ -171,9 +171,8 @@ auto FindProducedAssetInfo(const std::vector<duct::asset_importer::ProducedAsset
 
 template <typename ResourceT>
 auto LoadRegisteredAsset(const duct::resource::AssetRegistry& assetRegistry,
-                         duct::resource::ResourceRegistry& resourceRegistry,
-                         duct::core::AssetId assetId)
-    -> duct::Result<duct::resource::ResourceHandle<ResourceT>> {
+                         duct::resource::Registry& resourceRegistry, duct::core::AssetId assetId)
+    -> duct::Result<duct::resource::Handle<ResourceT>> {
     return assetRegistry.GetPath(assetId).AndThen(
         [&](auto path) { return resourceRegistry.Load<ResourceT>(path); });
 }
@@ -420,7 +419,7 @@ auto FindForwardPass(const duct::frame_graph::CompilePlan& plan, std::string_vie
 }
 
 [[nodiscard]] auto
-AppendForwardGoldenPresentationPass(duct::frame_graph::FrameGraph& graph,
+AppendForwardGoldenPresentationPass(duct::frame_graph::Graph& graph,
                                     const duct::rhi::PresentationBatchActive& active)
     -> duct::Result<void> {
     if (active.acquired.size() != 1U) {
@@ -773,16 +772,16 @@ auto PrefixError(std::string_view step, duct::Result<T>&& result) -> duct::Resul
     return duct::PropagateError(std::move(result).TakeError(), std::string(step));
 }
 
-[[maybe_unused]] auto BuildRealModelDrawPayloads(
-    const duct::scene_renderer::SceneRenderer& sceneRenderer,
-    duct::resource::ResourceRegistry& registry,
-    duct::render_residency::RenderResidencyManager& residency,
-    duct::resource::ResourceHandle<duct::resource::MaterialResource> materialHandle,
-    const duct::resource::MaterialResource& material,
-    const duct::render_residency::TextureResidencyRecord& albedoTexture,
-    const duct::render_residency::TextureResidencyRecord& normalTexture,
-    const duct::render_residency::TextureResidencyRecord& metallicRoughnessTexture,
-    const duct::render_residency::TextureResidencyRecord& emissiveTexture)
+[[maybe_unused]] auto
+BuildRealModelDrawPayloads(const duct::scene_renderer::SceneRenderer& sceneRenderer,
+                           duct::resource::Registry& registry,
+                           duct::render_residency::Manager& residency,
+                           duct::resource::Handle<duct::resource::MaterialResource> materialHandle,
+                           const duct::resource::MaterialResource& material,
+                           const duct::render_residency::TextureRecord& albedoTexture,
+                           const duct::render_residency::TextureRecord& normalTexture,
+                           const duct::render_residency::TextureRecord& metallicRoughnessTexture,
+                           const duct::render_residency::TextureRecord& emissiveTexture)
     -> duct::Result<std::vector<RealModelDrawPayload>> {
     const auto& renderItems = sceneRenderer.GetRenderItemBatch().GetItems();
     std::vector<RealModelDrawPayload> drawPayloads;
@@ -1047,13 +1046,13 @@ auto PrefixError(std::string_view step, duct::Result<T>&& result) -> duct::Resul
 }
 
 [[nodiscard, maybe_unused]] auto CreateRealModelMaterialOverride(
-    duct::rhi::Device& device, duct::gpu_runtime::GpuRuntime& gpuRuntime,
+    duct::rhi::Device& device, duct::gpu_runtime::Runtime& gpuRuntime,
     duct::rhi::BindGroupLayoutHandle materialBindGroupLayout,
     const duct::resource::MaterialResource& material,
-    const duct::render_residency::TextureResidencyRecord& albedoTexture,
-    const duct::render_residency::TextureResidencyRecord& normalTexture,
-    const duct::render_residency::TextureResidencyRecord& metallicRoughnessTexture,
-    const duct::render_residency::TextureResidencyRecord& emissiveTexture, float roughnessFactor,
+    const duct::render_residency::TextureRecord& albedoTexture,
+    const duct::render_residency::TextureRecord& normalTexture,
+    const duct::render_residency::TextureRecord& metallicRoughnessTexture,
+    const duct::render_residency::TextureRecord& emissiveTexture, float roughnessFactor,
     const char* debugName) -> duct::Result<RealModelMaterialOverride> {
     RealModelMaterialOverride materialOverride(device);
 
@@ -1076,7 +1075,7 @@ auto PrefixError(std::string_view step, duct::Result<T>&& result) -> duct::Resul
     }
     materialOverride.materialUBO = uboResult.Unwrap();
 
-    duct::gpu_runtime::GpuBufferUploadRequest upload;
+    duct::gpu_runtime::BufferUploadRequest upload;
     upload.dst = materialOverride.materialUBO;
     upload.data = std::as_bytes(std::span{&uniforms, 1});
     auto uploadResult = gpuRuntime.UploadBuffer(upload);
@@ -1178,9 +1177,9 @@ auto ValidateRealModelEnvironmentData(const duct::scene_renderer::RenderEnvironm
 
 [[maybe_unused]] auto ResolveRealModelEnvironmentBinding(
     const duct::scene_renderer::RenderEnvironmentData& environmentData,
-    const duct::resource::AssetRegistry& assetRegistry, duct::resource::ResourceRegistry& registry,
-    duct::render_residency::RenderResidencyManager& residency,
-    ScenePresentationRenderResources& resources) -> duct::Result<void> {
+    const duct::resource::AssetRegistry& assetRegistry, duct::resource::Registry& registry,
+    duct::render_residency::Manager& residency, ScenePresentationRenderResources& resources)
+    -> duct::Result<void> {
     auto statusResult = ValidateRealModelEnvironmentData(environmentData);
     if (statusResult.IsErr()) {
         return statusResult;
@@ -1212,7 +1211,7 @@ auto ValidateRealModelEnvironmentData(const duct::scene_renderer::RenderEnvironm
             duct::ErrorSubsystem::Rendering);
     }
 
-    duct::resource::ResourceRef<duct::resource::TextureResource> brdfLutRef;
+    duct::resource::Ref<duct::resource::TextureResource> brdfLutRef;
     brdfLutRef.assetId = duct::scene_renderer::kBrdfLutAssetId;
     auto brdfHandleResult =
         duct::scene_renderer::FindLoadedResourceRef<duct::resource::TextureResource>(
@@ -1230,7 +1229,7 @@ auto ValidateRealModelEnvironmentData(const duct::scene_renderer::RenderEnvironm
 
     auto brdfGpuResult = residency.GetOrUploadTexture(
         brdfHandle, brdfResult.Unwrap(),
-        duct::render_residency::TextureResidencyPolicy{
+        duct::render_residency::TexturePolicy{
             .slot = duct::resource::MaterialTextureSlot::MetallicRoughness,
             .colorSpace = duct::resource::MaterialColorSpace::Data,
         });
@@ -1355,8 +1354,7 @@ CreateRealModelRenderResources(duct::rhi::Device& device,
 
     {
         auto layoutResult =
-            duct::render_residency::RenderResidencyManager::CreateEnvironmentBindGroupLayout(
-                device);
+            duct::render_residency::Manager::CreateEnvironmentBindGroupLayout(device);
         if (layoutResult.IsErr()) {
             return duct::Result<void>::Err(std::move(layoutResult).TakeError());
         }
@@ -1681,7 +1679,7 @@ auto UpdateRealModelFrameState(
     }
 
     const float aspect = static_cast<float>(renderWidth) / static_cast<float>(renderHeight);
-    world.SetSingleton<duct::scene::SceneViewport>(duct::scene::SceneViewport{aspect});
+    world.SetSingleton<duct::scene::Viewport>(duct::scene::Viewport{aspect});
     cameraSystem.OnUpdate();
     renderCameraSystem.OnUpdate();
     renderLightingSystem.OnUpdate();
@@ -2210,15 +2208,15 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
 }
 
 [[maybe_unused]] auto RenderForwardRealModelGoldenFrames(
-    duct::platform::Platform& platform, duct::platform::Window& window,
-    duct::rhi::Device& device, duct::rhi::PresentationTargetHandle primaryTarget,
-    duct::gpu_runtime::GpuRuntime& gpuRuntime, duct::io::VFS& vfs,
-    duct::resource::AssetRegistry& assetRegistry, duct::resource::ResourceRegistry& registry,
-    duct::ecs::World& world, duct::scene::ComputeWorldTransforms& computeWorldTransforms,
+    duct::platform::Platform& platform, duct::platform::Window& window, duct::rhi::Device& device,
+    duct::rhi::PresentationTargetHandle primaryTarget, duct::gpu_runtime::Runtime& gpuRuntime,
+    duct::io::VFS& vfs, duct::resource::AssetRegistry& assetRegistry,
+    duct::resource::Registry& registry, duct::ecs::World& world,
+    duct::scene::ComputeWorldTransforms& computeWorldTransforms,
     duct::camera::CameraSystem& cameraSystem, std::uint32_t expectedVisibleEntities,
     RealModelCaptureImage& capturedImage) -> duct::Result<void> {
     (void)window;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     duct::jobs::JobSystem jobSystem;
     auto jobInit = jobSystem.Initialize(duct::jobs::JobSystemDesc{});
     if (jobInit.IsErr()) {
@@ -2243,7 +2241,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
     options.output = duct::render_runtime::ViewportOutput::ViewportTexture;
     options.cameraSource = duct::render_runtime::CameraSource::EcsWorldCamera;
 
-    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_DIR);
+    auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_DIR);
     if (shaderLibrary.IsErr()) {
         auto shutdown = jobSystem.Shutdown();
         (void)shutdown;
@@ -2262,14 +2260,13 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
                                     "Forward golden provider registration failed");
     }
 
-    auto runtimeResult = duct::render_runtime::Instance::Create(
-        duct::render_runtime::CreateDesc{
-            .context = runtimeContext,
-            .shaderLibrary = shaderService,
-            .options = options,
-            .pipelineId = duct::render_pipeline_forward::kForwardRenderPipelineId,
-            .pipelineRegistry = &pipelineRegistry,
-        });
+    auto runtimeResult = duct::render_runtime::Instance::Create(duct::render_runtime::CreateDesc{
+        .context = runtimeContext,
+        .shaderLibrary = shaderService,
+        .options = options,
+        .pipelineId = duct::render_pipeline_forward::kRenderPipelineId,
+        .pipelineRegistry = &pipelineRegistry,
+    });
     if (runtimeResult.IsErr()) {
         auto shutdown = jobSystem.Shutdown();
         (void)shutdown;
@@ -2441,7 +2438,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
                                         "Forward golden RHICommandList::Begin failed");
         }
 
-        duct::frame_graph::FrameGraph graph;
+        duct::frame_graph::Graph graph;
         auto graphBegin = BeginForwardGoldenFrameGraph(runtimeFrame);
         if (graphBegin.IsErr()) {
             abortRhiAndRuntimeFrame();
@@ -2689,7 +2686,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
     return duct::Result<void>::Ok();
 }
 
-void PrintUploadSubmissionDiagnostics(const duct::gpu_runtime::GpuRuntime& gpuRuntime) {
+void PrintUploadSubmissionDiagnostics(const duct::gpu_runtime::Runtime& gpuRuntime) {
     const auto diagnostics = gpuRuntime.CaptureUploadSubmissionDiagnostics();
     std::printf("[UPLOAD_DIAGNOSTICS] directWrites=%llu directWriteBytes=%llu stagingCopies=%llu "
                 "stagingBytes=%llu blockingSubmissions=%llu blockingSubmissionNs=%llu "
@@ -2708,7 +2705,7 @@ void PrintUploadSubmissionDiagnostics(const duct::gpu_runtime::GpuRuntime& gpuRu
 void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform::Window& window,
                              duct::rhi::Device& device,
                              duct::rhi::PresentationTargetHandle primaryTarget,
-                             duct::gpu_runtime::GpuRuntime& gpuRuntime,
+                             duct::gpu_runtime::Runtime& gpuRuntime,
                              const std::filesystem::path& modelPath,
                              duct::tests::rendering::GpuFailureEvidence* failureEvidence) {
 #if !defined(DUCT_FORWARD_REAL_MODEL_GOLDEN)
@@ -2761,7 +2758,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
 
     auto meshAssetIdResult = assetDatabase.PrepareAsset(
         sourcePath, duct::resource::ManifestAssetKind::Mesh, 0,
-        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName()),
+        std::string(duct::resource::Traits<duct::resource::MeshResource>::GetTypeName()),
         meshOutputPath);
     ASSERT_TRUE(meshAssetIdResult.IsOk()) << meshAssetIdResult.GetError().Message();
     const auto meshAssetId = meshAssetIdResult.Unwrap();
@@ -2832,7 +2829,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
         assetRegistry, vfs, engineResourceRootResult.Unwrap());
     ASSERT_TRUE(engineMountResult.IsOk()) << engineMountResult.GetError().Message();
 
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
     duct::resource::ManifestMountDesc manifestMount;
     manifestMount.virtualRoot = "/sample";
     auto manifestMountResult =
@@ -3004,7 +3001,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     // Resolve transforms and camera view.
     duct::scene::ComputeWorldTransforms cwt(world);
     cwt.OnUpdate();
-    world.SetSingleton<duct::scene::SceneViewport>(duct::scene::SceneViewport{16.0f / 9.0f});
+    world.SetSingleton<duct::scene::Viewport>(duct::scene::Viewport{16.0f / 9.0f});
     duct::camera::CameraSystem camSys(world);
     camSys.OnUpdate();
     duct::scene_renderer::RenderCameraSystem renderCamSys(world);
@@ -3130,9 +3127,9 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     ASSERT_TRUE(renderResourcesResult.IsOk()) << renderResourcesResult.GetError().Message();
     EXPECT_TRUE(renderResources.skyboxPipeline.IsValid());
 
-    duct::render_residency::RenderResidencyManager residency(
-        device, gpuRuntime, renderResources.materialBindGroupLayout,
-        renderResources.environmentBindGroupLayout);
+    duct::render_residency::Manager residency(device, gpuRuntime,
+                                              renderResources.materialBindGroupLayout,
+                                              renderResources.environmentBindGroupLayout);
     auto environmentBindingResult = ResolveRealModelEnvironmentBinding(
         environmentData, assetRegistry, registry, residency, renderResources);
     ASSERT_TRUE(environmentBindingResult.IsOk()) << environmentBindingResult.GetError().Message();
@@ -3164,15 +3161,14 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     EXPECT_EQ(extractedIndices, importedIndices);
 
     auto uploadTextureEntry = [&](const duct::core::AssetId& assetId, std::string_view label,
-                                  duct::render_residency::TextureResidencyPolicy policy)
-        -> duct::Result<
-            std::reference_wrapper<const duct::render_residency::TextureResidencyRecord>> {
+                                  duct::render_residency::TexturePolicy policy)
+        -> duct::Result<std::reference_wrapper<const duct::render_residency::TextureRecord>> {
         auto textureLoad =
             LoadRegisteredAsset<duct::resource::TextureResource>(assetRegistry, registry, assetId);
         if (textureLoad.IsErr()) {
-            return duct::Result<
-                std::reference_wrapper<const duct::render_residency::TextureResidencyRecord>>::
-                Err(std::move(textureLoad).TakeError().Code(),
+            return duct::
+                Result<std::reference_wrapper<const duct::render_residency::TextureRecord>>::Err(
+                    std::move(textureLoad).TakeError().Code(),
                     std::string(label) + ": " +
                         std::string(std::move(textureLoad).TakeError().Message()),
                     duct::ErrorSubsystem::Rendering);
@@ -3180,9 +3176,9 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
         const auto textureHandle = textureLoad.Unwrap();
         auto textureGet = registry.Get<duct::resource::TextureResource>(textureHandle);
         if (textureGet.IsErr()) {
-            return duct::Result<
-                std::reference_wrapper<const duct::render_residency::TextureResidencyRecord>>::
-                Err(std::move(textureGet).TakeError().Code(),
+            return duct::
+                Result<std::reference_wrapper<const duct::render_residency::TextureRecord>>::Err(
+                    std::move(textureGet).TakeError().Code(),
                     std::string(label) + ": " +
                         std::string(std::move(textureGet).TakeError().Message()),
                     duct::ErrorSubsystem::Rendering);
@@ -3190,9 +3186,9 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
         auto textureGpuResult =
             residency.GetOrUploadTexture(textureHandle, textureGet.Unwrap(), policy);
         if (textureGpuResult.IsErr()) {
-            return duct::Result<
-                std::reference_wrapper<const duct::render_residency::TextureResidencyRecord>>::
-                Err(std::move(textureGpuResult).TakeError().Code(),
+            return duct::
+                Result<std::reference_wrapper<const duct::render_residency::TextureRecord>>::Err(
+                    std::move(textureGpuResult).TakeError().Code(),
                     std::string(label) + ": " +
                         std::string(std::move(textureGpuResult).TakeError().Message()),
                     duct::ErrorSubsystem::Rendering);
@@ -3202,21 +3198,21 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
 
     auto albedoGpuResult =
         uploadTextureEntry(albedoInfo->assetId, "albedo",
-                           duct::render_residency::TextureResidencyPolicy{
+                           duct::render_residency::TexturePolicy{
                                .slot = duct::resource::MaterialTextureSlot::BaseColor,
                                .colorSpace = duct::resource::MaterialColorSpace::SRGB,
                            });
     ASSERT_TRUE(albedoGpuResult.IsOk()) << albedoGpuResult.GetError().Message();
     auto normalGpuResult =
         uploadTextureEntry(normalInfo->assetId, "normal",
-                           duct::render_residency::TextureResidencyPolicy{
+                           duct::render_residency::TexturePolicy{
                                .slot = duct::resource::MaterialTextureSlot::Normal,
                                .colorSpace = duct::resource::MaterialColorSpace::Normal,
                            });
     ASSERT_TRUE(normalGpuResult.IsOk()) << normalGpuResult.GetError().Message();
     auto metallicRoughnessGpuResult =
         uploadTextureEntry(mrInfo->assetId, "metallic-roughness",
-                           duct::render_residency::TextureResidencyPolicy{
+                           duct::render_residency::TexturePolicy{
                                .slot = duct::resource::MaterialTextureSlot::MetallicRoughness,
                                .colorSpace = duct::resource::MaterialColorSpace::Data,
                            });
@@ -3224,7 +3220,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
         << metallicRoughnessGpuResult.GetError().Message();
     auto emissiveGpuResult =
         uploadTextureEntry(emissiveInfo->assetId, "emissive",
-                           duct::render_residency::TextureResidencyPolicy{
+                           duct::render_residency::TexturePolicy{
                                .slot = duct::resource::MaterialTextureSlot::Emissive,
                                .colorSpace = duct::resource::MaterialColorSpace::SRGB,
                            });

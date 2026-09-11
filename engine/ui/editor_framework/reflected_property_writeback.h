@@ -10,7 +10,7 @@ struct PropertyInfo;
 } // namespace duct::core
 
 namespace duct::scene {
-class SceneWorld;
+class World;
 } // namespace duct::scene
 
 namespace duct::editor {
@@ -22,7 +22,7 @@ namespace duct::editor {
 /// Transform edits. Failures are returned to the caller; there is no fallback
 /// write path.
 [[nodiscard]] auto WriteReflectedProperty(const core::PropertyInfo& prop, void* instance,
-                                          const void* newValue, scene::SceneWorld& sceneWorld,
+                                          const void* newValue, scene::World& sceneWorld,
                                           ecs::EntityHandle entity, std::uint64_t componentTypeHash)
     -> Result<void>;
 

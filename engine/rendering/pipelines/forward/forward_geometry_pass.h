@@ -17,13 +17,13 @@
 #include <vector>
 
 namespace duct::render_residency {
-class RenderResidencyManager;
+class Manager;
 class UploadTransaction;
 } // namespace duct::render_residency
 
 namespace duct::resource {
 class AssetRegistry;
-class ResourceRegistry;
+class Registry;
 } // namespace duct::resource
 
 namespace duct::rhi {
@@ -33,37 +33,35 @@ class Device;
 
 namespace duct::render_pipeline_forward {
 
-struct ForwardDrawQueuePipelineState {
+struct DrawQueuePipelineState {
     rhi::DepthStencilState depthStencil{};
     rhi::ColorBlendState colorBlend{};
 };
 
-[[nodiscard]] auto MakeForwardDrawQueuePipelineState(scene_renderer::RenderQueue queue,
-                                                     rhi::Format depthFormat)
-    -> Result<ForwardDrawQueuePipelineState>;
+[[nodiscard]] auto MakeDrawQueuePipelineState(scene_renderer::RenderQueue queue,
+                                              rhi::Format depthFormat)
+    -> Result<DrawQueuePipelineState>;
 
-[[nodiscard]] auto
-SortForwardTransparentRenderItems(std::span<const scene_renderer::RenderItem> items,
-                                  const math::float4x4& viewMatrix)
+[[nodiscard]] auto SortTransparentRenderItems(std::span<const scene_renderer::RenderItem> items,
+                                              const math::float4x4& viewMatrix)
     -> Result<std::vector<std::size_t>>;
 
-class ForwardGeometryPass final {
+class GeometryPass final {
   public:
-    static auto Create(rhi::Device& device, const shader::ShaderPackage& vertexPackage,
-                       const shader::ShaderPackage& fragmentPackage,
-                       rhi::BindGroupLayoutHandle frameLayout,
-                       rhi::BindGroupLayoutHandle materialLayout,
-                       rhi::BindGroupLayoutHandle environmentLayout, rhi::Format colorFormat,
-                       rhi::Format depthFormat,
-                       std::span<const shader::ShaderPushConstantRange> pushConstants)
-        -> Result<std::unique_ptr<ForwardGeometryPass>>;
+    static auto
+    Create(rhi::Device& device, const shader::Package& vertexPackage,
+           const shader::Package& fragmentPackage, rhi::BindGroupLayoutHandle frameLayout,
+           rhi::BindGroupLayoutHandle materialLayout, rhi::BindGroupLayoutHandle environmentLayout,
+           rhi::Format colorFormat, rhi::Format depthFormat,
+           std::span<const shader::PushConstantRange> pushConstants)
+        -> Result<std::unique_ptr<GeometryPass>>;
 
-    ~ForwardGeometryPass();
+    ~GeometryPass();
 
-    ForwardGeometryPass(const ForwardGeometryPass&) = delete;
-    auto operator=(const ForwardGeometryPass&) -> ForwardGeometryPass& = delete;
-    ForwardGeometryPass(ForwardGeometryPass&&) = delete;
-    auto operator=(ForwardGeometryPass&&) -> ForwardGeometryPass& = delete;
+    GeometryPass(const GeometryPass&) = delete;
+    auto operator=(const GeometryPass&) -> GeometryPass& = delete;
+    GeometryPass(GeometryPass&&) = delete;
+    auto operator=(GeometryPass&&) -> GeometryPass& = delete;
 
     [[nodiscard]] auto PipelineLayout() const noexcept -> rhi::PipelineHandle {
         return pipelineLayout_;
@@ -76,12 +74,11 @@ class ForwardGeometryPass final {
         return preparedGeometry_;
     }
 
-    [[nodiscard]] auto Prepare(
-        std::span<const scene_renderer::RenderItem> items, const math::float4x4& viewMatrix,
-        resource::AssetRegistry& assets, resource::ResourceRegistry& resources,
-        render_residency::RenderResidencyManager& residency,
-        ForwardPipelineFrameDiagnostics& diagnostics,
-        render_residency::UploadTransaction* upload) -> Result<void>;
+    [[nodiscard]] auto Prepare(std::span<const scene_renderer::RenderItem> items,
+                               const math::float4x4& viewMatrix, resource::AssetRegistry& assets,
+                               resource::Registry& resources, render_residency::Manager& residency,
+                               PipelineFrameDiagnostics& diagnostics,
+                               render_residency::UploadTransaction* upload) -> Result<void>;
 
     [[nodiscard]] auto RecordOpaqueAndAlphaTest(rhi::CommandList& commandList,
                                                 rhi::BindGroupHandle frameBindGroup,
@@ -94,7 +91,7 @@ class ForwardGeometryPass final {
     void InvalidatePreparedDraws() noexcept;
 
   private:
-    ForwardGeometryPass() noexcept = default;
+    GeometryPass() noexcept = default;
     void Destroy() noexcept;
 
 #if defined(_MSC_VER)

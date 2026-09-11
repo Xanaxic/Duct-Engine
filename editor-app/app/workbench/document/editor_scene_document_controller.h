@@ -18,7 +18,7 @@ struct DocumentId;
 
 namespace duct::scene {
 class Serializer;
-class SceneWorld;
+class World;
 } // namespace duct::scene
 
 namespace duct::editor {
@@ -48,7 +48,7 @@ struct OpenSceneDocumentResult {
 
 struct SceneDocumentControllerDesc {
     editor_framework::DocumentRegistry* documents = nullptr;
-    scene::SceneWorld* sceneWorld = nullptr;
+    scene::World* sceneWorld = nullptr;
     const scene::Serializer* serializer = nullptr;
     editor_framework::CommandStack* commandStack = nullptr;
     SceneEditCoordinator* sceneEdit = nullptr;

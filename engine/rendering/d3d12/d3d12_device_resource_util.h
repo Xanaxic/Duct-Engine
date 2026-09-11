@@ -183,8 +183,7 @@ MakePlacedRequirements(const D3D12_RESOURCE_ALLOCATION_INFO& info, PlacedResourc
         ToD3D12FilterType(desc.mipFilter), reduction)));
 }
 
-[[nodiscard]] inline auto BuildD3D12SamplerDesc(const SamplerDesc& desc)
-    -> Result<D3D12_SAMPLER_DESC> {
+[[nodiscard]] inline auto BuildSamplerDesc(const SamplerDesc& desc) -> Result<D3D12_SAMPLER_DESC> {
     auto validation = Validate(desc);
     if (validation.IsErr()) {
         return Result<D3D12_SAMPLER_DESC>::Err(std::move(validation).TakeError());
@@ -238,9 +237,9 @@ MakePlacedRequirements(const D3D12_RESOURCE_ALLOCATION_INFO& info, PlacedResourc
     return nullptr;
 }
 
-[[nodiscard]] inline auto
-FindDescriptorSlot(std::vector<D3D12BindGroupRecord::DescriptorSlot>& slots,
-                   std::uint32_t binding) noexcept -> D3D12BindGroupRecord::DescriptorSlot* {
+[[nodiscard]] inline auto FindDescriptorSlot(std::vector<BindGroupRecord::DescriptorSlot>& slots,
+                                             std::uint32_t binding) noexcept
+    -> BindGroupRecord::DescriptorSlot* {
     for (auto& slot : slots) {
         if (slot.binding == binding) {
             return &slot;
@@ -285,36 +284,36 @@ FindDescriptorSlot(std::vector<D3D12BindGroupRecord::DescriptorSlot>& slots,
         duct::ErrorSubsystem::Rendering);
 }
 
-struct D3D12CopyFootprint {
+struct CopyFootprint {
     D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
     std::uint64_t requiredBytes = 0;
 };
 
-[[nodiscard]] inline auto
-BuildD3D12CopyFootprint(Format format, std::uint32_t width, std::uint32_t height,
-                        std::uint32_t bufferRowLength, std::uint64_t bufferOffset,
-                        std::uint32_t bytesPerPixel, const char* operation)
-    -> Result<D3D12CopyFootprint> {
+[[nodiscard]] inline auto BuildCopyFootprint(Format format, std::uint32_t width,
+                                             std::uint32_t height, std::uint32_t bufferRowLength,
+                                             std::uint64_t bufferOffset,
+                                             std::uint32_t bytesPerPixel, const char* operation)
+    -> Result<CopyFootprint> {
     const DXGI_FORMAT nativeFormat = ToD3D12CopyFormat(format);
     if (nativeFormat == DXGI_FORMAT_UNKNOWN) {
-        return Result<D3D12CopyFootprint>::Err(
+        return Result<CopyFootprint>::Err(
             ErrorCode::InvalidData, std::string(operation) + ": D3D12 copy format is unsupported",
             duct::ErrorSubsystem::Rendering);
     }
     const std::uint64_t rowTexels = bufferRowLength == 0 ? width : bufferRowLength;
     if (rowTexels > (std::numeric_limits<std::uint64_t>::max)() / bytesPerPixel) {
-        return Result<D3D12CopyFootprint>::Err(ErrorCode::InvalidData,
-                                               std::string(operation) + ": row pitch overflow",
-                                               duct::ErrorSubsystem::Rendering);
+        return Result<CopyFootprint>::Err(ErrorCode::InvalidData,
+                                          std::string(operation) + ": row pitch overflow",
+                                          duct::ErrorSubsystem::Rendering);
     }
     const std::uint64_t rowPitch = rowTexels * bytesPerPixel;
     if (rowPitch > (std::numeric_limits<UINT>::max)()) {
-        return Result<D3D12CopyFootprint>::Err(
+        return Result<CopyFootprint>::Err(
             ErrorCode::InvalidData, std::string(operation) + ": row pitch exceeds D3D12 UINT range",
             duct::ErrorSubsystem::Rendering);
     }
     if (rowPitch % D3D12_TEXTURE_DATA_PITCH_ALIGNMENT != 0) {
-        return Result<D3D12CopyFootprint>::Err(
+        return Result<CopyFootprint>::Err(
             ErrorCode::InvalidData,
             std::string(operation) +
                 ": row pitch must be 256-byte aligned for D3D12; provide bufferRowLength "
@@ -322,12 +321,12 @@ BuildD3D12CopyFootprint(Format format, std::uint32_t width, std::uint32_t height
             duct::ErrorSubsystem::Rendering);
     }
     if (rowPitch > (std::numeric_limits<std::uint64_t>::max)() / height) {
-        return Result<D3D12CopyFootprint>::Err(
+        return Result<CopyFootprint>::Err(
             ErrorCode::InvalidData, std::string(operation) + ": copy footprint byte size overflow",
             duct::ErrorSubsystem::Rendering);
     }
 
-    D3D12CopyFootprint result{};
+    CopyFootprint result{};
     result.footprint.Offset = bufferOffset;
     result.footprint.Footprint.Format = nativeFormat;
     result.footprint.Footprint.Width = width;
@@ -335,7 +334,7 @@ BuildD3D12CopyFootprint(Format format, std::uint32_t width, std::uint32_t height
     result.footprint.Footprint.Depth = 1;
     result.footprint.Footprint.RowPitch = static_cast<UINT>(rowPitch);
     result.requiredBytes = rowPitch * height;
-    return Result<D3D12CopyFootprint>::Ok(result);
+    return Result<CopyFootprint>::Ok(result);
 }
 
 [[nodiscard]] inline auto InitialBufferState(const BufferDesc& desc) noexcept
@@ -373,7 +372,7 @@ BuildD3D12CopyFootprint(Format format, std::uint32_t width, std::uint32_t height
     };
 }
 
-[[nodiscard]] inline auto D3D12DebugName(const char* debugName) -> std::string {
+[[nodiscard]] inline auto DebugName(const char* debugName) -> std::string {
     return debugName != nullptr ? std::string(debugName) : std::string{};
 }
 

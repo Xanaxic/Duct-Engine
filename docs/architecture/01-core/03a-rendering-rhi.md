@@ -59,7 +59,7 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
 > `ReleasePresentationTarget()` 返回 retirement ticket；`ServicePresentationRetirements(PollOnly)` 只轮询
 > GPU + WSI 双完成，不能伪造 shared-present-queue drain。只有显式 safe point 可使用
 > `AllowPresentQueueDrain`，ready ticket 仍须由 backend 完成本地 target 销毁后才退休。Vulkan device-global
-> command pool/command buffer/fence ring 位于 `VulkanFrameExecutor`，target 只拥有 surface/swapchain 与
+> command pool/command buffer/fence ring 位于 `rhi::vulkan::FrameExecutor`，target 只拥有 surface/swapchain 与
 > target-local acquire/render-finished sync。启用 swapchain-maintenance present fence 时，每个 Vulkan target
 > 另拥有 target-local present-operation fence pool：初始按 swapchain image count 建立；全部 fence 仍 pending
 > 时可在显式 64-fence budget 内增长；达到 budget 后该 target 本帧返回 `NotReady`，不得在提交后升级成
@@ -82,12 +82,12 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
 > Backend 实现按私有 owner 和职责域拆分，公共 RHI、具名 factory 与 CMake target 均未改变。
 > Vulkan 的 `vk_device.cpp` 负责 device bootstrap/lifecycle/frame/resource delegation，
 > `vk_device_presentation.cpp` 只保留 Device frame/public batch token 的窄编排；
-> `VulkanPresentationOwner` 独占 surface/swapchain generations、active target facts、
+> `rhi::vulkan::PresentationOwner` 独占 surface/swapchain generations、active target facts、
 > present-fence pool、registry 和 retirement state。D3D12 的 `d3d12_device.cpp` 负责
 > bootstrap/lifecycle/frame，command recording、memory/resource/copy、binding/pipeline/descriptor
 > 分别由 `d3d12_command_list.cpp`、`d3d12_device_memory.cpp` 和
 > `d3d12_device_binding.cpp` 实现；`d3d12_device_presentation.cpp` 只保留 Device 与 frame
-> execution 的窄编排，`D3D12PresentationOwner` 独占 DXGI target/native payload、active batch、
+> execution 的窄编排，`rhi::d3d12::PresentationOwner` 独占 DXGI target/native payload、active batch、
 > registry 和 retirement state。两个 owner 只接收具名 native dependencies，不接收整个 Device
 > Impl；backend-private `*_device_internal.h` 只借由 `unique_ptr` 持有 owner，不再重复拥有
 > presentation containers。上层不得 include 这些 internal header，也不得按源文件边界推导新的
@@ -133,7 +133,7 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
 | Bind group | 当前是小规模显式 bind group layout/group API；Vulkan backend 保存 layout binding 合同并映射到有上限的 growable descriptor set pools；D3D12 backend 已将 bounded CBV/SRV/UAV + SAMPLER descriptor storage 接入 public bind group layout/group/update/free 和 command-list `SetBindGroup`，root signature table 映射将 `UniformBuffer` 映射为 CBV table、`CombinedImageSampler` 拆成 SRV table + sampler table，未写 descriptor 在 bind 时显式失败；`duct_gpu_runtime` 已定义 backend-neutral descriptor/bindless runtime handle、固定容量记录、stale-safety、write-token 和 retirement data model；shader-visible bindless table、per-frame backend pool reset 和 reflection-owned layout 尚未接入。 | `03e-descriptor-bindless.md` |
 | Pipeline cache | 当前可创建 shader module、pipeline layout、graphics pipeline；无 runtime/disk cache、prewarm 或 key schema。 | `03f-pipeline-cache.md` |
 | GPU memory | 公共 RHI 已有 backend-neutral `GpuProgressValue` 查询、`GpuRetirementToken`、`DeviceLimits` alignment contract、`BackingBlockHandle`、backing block desc、placed buffer/texture desc seam，以及 `Device::GetPlacedBufferRequirements` / `GetPlacedTextureRequirements` backend-neutral preflight query；该 seam 不暴露 VMA、D3D12MA、`VkDeviceMemory`、`ID3D12Heap` 或 native allocation object。`duct_gpu_runtime` 已定义 runtime-only allocation tracking、usage/domain vocabulary、ledger snapshots、staging ring/readback queue occupancy、upload/readback retirement contracts、direct-write last-use gates 和 non-coherent flush/invalidate layout contracts，但不 mirror committed RHI resources。Vulkan backend 已通过 backend-private `vulkan::GpuAllocator` 接入 VMA-backed production allocation、VMA budget sampling diagnostic、非首选 heap placement diagnostic、DeviceLocalHostVisible heap capability 和 buffer-device-address feature gate，并支持 backing/placed buffer/texture seam 与真实 Vulkan memory requirements query；required/optional device-extension probe 使用结构化 `Result`，两阶段枚举任一 Vulkan failure（包括 `VK_INCOMPLETE`）都会终止 adapter/device probe，只有成功枚举后缺失扩展才是 unsupported。D3D12 backend 已通过 backend-private D3D12MA allocator wrapper 接入 committed/backing/placed buffer/texture/sampler public resource path，记录 allocation metadata/capability/budget diagnostics，并通过 D3D12 allocation info 暴露 placed-resource requirements；不支持的资源/heap 合同必须显式报错。完整 timeline semaphore precision、backend-executed async upload/readback queue、typed residency 和跨后端 alias allocator 仍属后续批次。 | `03g-gpu-memory.md` |
-| Shader system | 公共 `ShaderModuleDesc` 显式声明 `ShaderBytecodeFormat`、`bytecode` 和 `entryPoint`；`format` 默认 `Undefined` 且创建前必须显式填充。Vulkan backend 当前只接受 SPIR-V；D3D12 public shader module path 当前只接受 DXIL，会校验 `DXBC` 容器，把 bytecode 复制进 backend-owned `IDxcBlob`，并用动态加载的 `dxcompiler.dll` 提取 CBV/SRV/Sampler/resource metadata 与 VS input signature，用于 root signature / PSO validation。`shaders/shader_packages.ductshader` 已为 Forward scene、skybox 和 tonemap 同时声明 SPIR-V 与 D3D12 DXIL artifacts，`ShaderLibrary` lookup 按目标 backend 选择匹配格式，不按 manifest 顺序 fallback。完整 driver pipeline blob、热重载和 variant 编译仍是计划目标。 | `03e-descriptor-bindless.md`, `03f-pipeline-cache.md` |
+| Shader system | 公共 `ShaderModuleDesc` 显式声明 `ShaderBytecodeFormat`、`bytecode` 和 `entryPoint`；`format` 默认 `Undefined` 且创建前必须显式填充。Vulkan backend 当前只接受 SPIR-V；D3D12 public shader module path 当前只接受 DXIL，会校验 `DXBC` 容器，把 bytecode 复制进 backend-owned `IDxcBlob`，并用动态加载的 `dxcompiler.dll` 提取 CBV/SRV/Sampler/resource metadata 与 VS input signature，用于 root signature / PSO validation。`shaders/shader_packages.ductshader` 已为 Forward scene、skybox 和 tonemap 同时声明 SPIR-V 与 D3D12 DXIL artifacts，`shader::Library` lookup 按目标 backend 选择匹配格式，不按 manifest 顺序 fallback。完整 driver pipeline blob、热重载和 variant 编译仍是计划目标。 | `03e-descriptor-bindless.md`, `03f-pipeline-cache.md` |
 
 ### 1. RHI (Rendering Hardware Interface)
 
@@ -296,7 +296,7 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
       snapshot 通知，每个 observer 只通知一次；lost 后注册会立即收到保存的 `DeviceLostInfo`。
     - Vulkan backend 在 acquire/present/submit/fence reset/wait 等 Vulkan 失败路径记录
       `VK_ERROR_DEVICE_LOST` 并通过该 seam 通知；D3D12 backend-private
-      `D3D12DeviceLostTracker` 可将 D3D12/DXGI device-removed HRESULT 和
+      `rhi::d3d12::DeviceLostTracker` 可将 D3D12/DXGI device-removed HRESULT 和
       `ID3D12Device::GetDeviceRemovedReason()` 收敛为一次性 `DeviceLostInfo` 通知，并已接入
       command-list close/reset、queue/fence/swapchain present、submitted lifetime tracking 与 copy
       helper failure path。
@@ -521,7 +521,7 @@ struct ColorBlendState {
     - alias group 成员共享 offset=0 的 backing range（aliasing 语义，不是 sub-allocation）。
     - initialization proof 要求：color/depth attachment 的 `LoadOp::Clear` → `Clear`，`LoadOp::DontCare` → `Discard`；`LoadOp::Load` 或 generic `Write` 无法证明完全覆盖 → 拒绝 aliasing。depth-stencil dual-aspect 规则已就位（当前 RHI 只有 depth-only 格式，规则为前瞻性）。
     - aliasing barrier 在 `Execute` 中于 after-resource 首次使用前发出（`ResourceBarrierKind::Aliasing`）。
-    - 持久化 `TransientResourcePool` 由 concrete render pipeline 持有；当前 Forward pipeline 在 `ForwardPipelineInstance` 内拥有 pool 和 GPU Runtime ledger sink，并通过 render-runtime neutral controls 订阅 `FrameLifecycle` retirement。Application adapter 只传递 frame-resource context 与 GPU retirement token，不拥有 pool。
+    - 持久化 `TransientResourcePool` 由 concrete render pipeline 持有；当前 Forward pipeline 在 `render_pipeline_forward::PipelineInstance` 内拥有 pool 和 GPU Runtime ledger sink，并通过 render-runtime neutral controls 订阅 `FrameLifecycle` retirement。Application adapter 只传递 frame-resource context 与 GPU retirement token，不拥有 pool。
 
 #### 2.2 资源句柄 (Resource Handles)
 - **虚拟资源 (Virtual Resources)**：

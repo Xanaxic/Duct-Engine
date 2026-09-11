@@ -8,8 +8,8 @@
 
 namespace duct::rhi::vulkan {
 
-auto VulkanDevice::CreatePresentationTarget(const platform::Window& window,
-                                            const PresentationTargetDesc& desc)
+auto Device::CreatePresentationTarget(const platform::Window& window,
+                                      const PresentationTargetDesc& desc)
     -> Result<PresentationTargetHandle> {
     if (!impl_ || impl_->device_ == VK_NULL_HANDLE || impl_->presentationOwner_ == nullptr) {
         return Result<PresentationTargetHandle>::Err(ErrorCode::NotInitialized,
@@ -30,7 +30,7 @@ auto VulkanDevice::CreatePresentationTarget(const platform::Window& window,
     return impl_->presentationOwner_->CreateFollowerTarget(window, desc);
 }
 
-auto VulkanDevice::GetPresentationTargetInfo(PresentationTargetHandle target) const
+auto Device::GetPresentationTargetInfo(PresentationTargetHandle target) const
     -> Result<PresentationTargetInfo> {
     if (!impl_ || impl_->presentationOwner_ == nullptr) {
         return Result<PresentationTargetInfo>::Err(ErrorCode::NotInitialized,
@@ -40,8 +40,8 @@ auto VulkanDevice::GetPresentationTargetInfo(PresentationTargetHandle target) co
     return impl_->presentationOwner_->GetTargetInfo(target);
 }
 
-auto VulkanDevice::NotifyPresentationTargetExtentChanged(PresentationTargetHandle target,
-                                                         std::uint32_t width, std::uint32_t height)
+auto Device::NotifyPresentationTargetExtentChanged(PresentationTargetHandle target,
+                                                   std::uint32_t width, std::uint32_t height)
     -> Result<void> {
     if (!impl_ || impl_->presentationOwner_ == nullptr) {
         return Result<void>::Err(ErrorCode::NotInitialized, "Vulkan device is not initialized",
@@ -56,7 +56,7 @@ auto VulkanDevice::NotifyPresentationTargetExtentChanged(PresentationTargetHandl
     return impl_->presentationOwner_->NotifyTargetExtentChanged(target, width, height);
 }
 
-auto VulkanDevice::BeginPresentationBatch(std::span<const PresentationTargetRequest> requests)
+auto Device::BeginPresentationBatch(std::span<const PresentationTargetRequest> requests)
     -> Result<BeginPresentationBatchOutcome> {
     if (!impl_ || impl_->device_ == VK_NULL_HANDLE || impl_->presentationOwner_ == nullptr) {
         return Result<BeginPresentationBatchOutcome>::Err(ErrorCode::NotInitialized,
@@ -114,7 +114,7 @@ auto VulkanDevice::BeginPresentationBatch(std::span<const PresentationTargetRequ
     });
 }
 
-auto VulkanDevice::AbortPresentationBatch(PresentationBatch&& batch) -> Result<void> {
+auto Device::AbortPresentationBatch(PresentationBatch&& batch) -> Result<void> {
     if (!impl_ || impl_->presentationOwner_ == nullptr ||
         !impl_->presentationOwner_->HasActiveBatch()) {
         return Result<void>::Err(ErrorCode::InvalidState,
@@ -158,7 +158,7 @@ auto VulkanDevice::AbortPresentationBatch(PresentationBatch&& batch) -> Result<v
     return Result<void>::Ok();
 }
 
-auto VulkanDevice::SubmitAndPresent(PresentationBatch&& batch, CommandList& cmdList)
+auto Device::SubmitAndPresent(PresentationBatch&& batch, rhi::CommandList& cmdList)
     -> Result<SubmitPresentationBatchOutcome> {
     if (!impl_ || impl_->device_ == VK_NULL_HANDLE || impl_->presentationOwner_ == nullptr) {
         return Result<SubmitPresentationBatchOutcome>::Err(
@@ -222,7 +222,7 @@ auto VulkanDevice::SubmitAndPresent(PresentationBatch&& batch, CommandList& cmdL
                   "SubmitAndPresent: command list not from the active Vulkan frame",
                   ErrorSubsystem::Rendering));
     }
-    auto& vulkanCommandList = static_cast<VulkanCommandList&>(cmdList);
+    auto& vulkanCommandList = static_cast<CommandList&>(cmdList);
     if (!vulkanCommandList.IsExecutable()) {
         return failBeforeSubmission(Error(ErrorCode::InvalidState,
                                           "SubmitAndPresent: command list is not executable",
@@ -281,7 +281,7 @@ auto VulkanDevice::SubmitAndPresent(PresentationBatch&& batch, CommandList& cmdL
     return Result<SubmitPresentationBatchOutcome>::Ok(std::move(validated).Unwrap());
 }
 
-auto VulkanDevice::ReleasePresentationTarget(PresentationTargetHandle target)
+auto Device::ReleasePresentationTarget(PresentationTargetHandle target)
     -> Result<PresentationTargetRetirementTicket> {
     if (!impl_ || impl_->presentationOwner_ == nullptr) {
         return Result<PresentationTargetRetirementTicket>::Err(ErrorCode::NotInitialized,
@@ -297,7 +297,7 @@ auto VulkanDevice::ReleasePresentationTarget(PresentationTargetHandle target)
     return impl_->presentationOwner_->ReleaseTarget(target);
 }
 
-auto VulkanDevice::ServicePresentationRetirements(PresentationRetirementServiceMode mode)
+auto Device::ServicePresentationRetirements(PresentationRetirementServiceMode mode)
     -> Result<PresentationRetirementServiceResult> {
     if (!impl_ || impl_->presentationOwner_ == nullptr) {
         return Result<PresentationRetirementServiceResult>::Err(ErrorCode::NotInitialized,
@@ -340,7 +340,7 @@ auto VulkanDevice::ServicePresentationRetirements(PresentationRetirementServiceM
     return impl_->presentationOwner_->FinalizeRetirements(std::move(retirementPoll));
 }
 
-auto VulkanDevice::IsPresentationTargetRetired(PresentationTargetRetirementTicket ticket) const
+auto Device::IsPresentationTargetRetired(PresentationTargetRetirementTicket ticket) const
     -> Result<bool> {
     if (!impl_ || impl_->presentationOwner_ == nullptr || !ticket.IsValid()) {
         return Result<bool>::Err(ErrorCode::InvalidData,
@@ -350,18 +350,18 @@ auto VulkanDevice::IsPresentationTargetRetired(PresentationTargetRetirementTicke
     return impl_->presentationOwner_->IsTargetRetired(ticket);
 }
 
-auto VulkanDevice::ResolveActivePresentationImage(PresentationTargetHandle target) const
-    -> Result<VulkanPresentationImageBinding> {
+auto Device::ResolveActivePresentationImage(PresentationTargetHandle target) const
+    -> Result<PresentationImageBinding> {
     if (!impl_ || impl_->presentationOwner_ == nullptr) {
-        return Result<VulkanPresentationImageBinding>::Err(ErrorCode::NotInitialized,
-                                                           "Vulkan device is not initialized",
-                                                           ErrorSubsystem::Rendering);
+        return Result<PresentationImageBinding>::Err(ErrorCode::NotInitialized,
+                                                     "Vulkan device is not initialized",
+                                                     ErrorSubsystem::Rendering);
     }
     return impl_->presentationOwner_->ResolveActiveImage(target);
 }
 
-auto VulkanDevice::CommitActivePresentationImageLayout(PresentationTargetHandle target,
-                                                       VkImageLayout layout) -> Result<void> {
+auto Device::CommitActivePresentationImageLayout(PresentationTargetHandle target,
+                                                 VkImageLayout layout) -> Result<void> {
     if (!impl_ || impl_->presentationOwner_ == nullptr) {
         return Result<void>::Err(ErrorCode::NotInitialized, "Vulkan device is not initialized",
                                  ErrorSubsystem::Rendering);

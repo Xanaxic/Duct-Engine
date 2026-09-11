@@ -11,7 +11,7 @@ namespace duct::editor {
 
 struct SceneViewportInputBinding {
     platform::WindowId window;
-    SceneViewportPaneGeometry geometry{};
+    scene_viewport::PaneGeometry geometry{};
 };
 
 enum class SceneViewportEventTarget : std::uint8_t {
@@ -24,9 +24,10 @@ struct SceneViewportIntentDispatchDesc {
     SceneViewportCapabilities capabilities{};
 };
 
-[[nodiscard]] auto DispatchSceneViewportIntents(
-    SceneViewportUiState& state, std::span<const SceneViewportIntent> intents,
-    const SceneViewportIntentDispatchDesc& desc) -> Result<void>;
+[[nodiscard]] auto DispatchSceneViewportIntents(SceneViewportUiState& state,
+                                                std::span<const scene_viewport::Intent> intents,
+                                                const SceneViewportIntentDispatchDesc& desc)
+    -> Result<void>;
 
 [[nodiscard]] auto
 ResolveSceneViewportEventTarget(const SceneViewportInputBinding& binding,

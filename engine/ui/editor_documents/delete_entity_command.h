@@ -9,7 +9,7 @@
 #include <utility>
 
 namespace duct::scene {
-class SceneWorld;
+class World;
 } // namespace duct::scene
 
 namespace duct::editor_documents {
@@ -18,7 +18,7 @@ namespace duct::editor_documents {
 /// stores persistent identity, never a runtime EntityHandle or editor selection.
 class DeleteEntityCommand final : public editor_framework::ICommand {
   public:
-    [[nodiscard]] static auto Create(scene::SceneWorld& world, core::SceneEntityId rootId)
+    [[nodiscard]] static auto Create(scene::World& world, core::SceneEntityId rootId)
         -> Result<std::unique_ptr<DeleteEntityCommand>>;
 
     [[nodiscard]] auto RootId() const noexcept -> core::SceneEntityId { return rootId_; }

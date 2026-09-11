@@ -197,7 +197,7 @@ class RhiHiddenMultiTargetPresentationTest : public testing::Test {
         }
 
         auto platform = duct::platform::Platform::Create(
-            duct::platform::PlatformInitDesc{.appName = "Duct RHI Hidden Certification"});
+            duct::platform::InitDesc{.appName = "Duct RHI Hidden Certification"});
         if (platform.IsErr()) {
             return duct::Result<void>::Err(std::move(platform).TakeError());
         }

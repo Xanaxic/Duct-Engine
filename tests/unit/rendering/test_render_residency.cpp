@@ -26,15 +26,15 @@
 namespace {
 
 using duct::ErrorCode;
-using duct::render_residency::EnvironmentResidencyPolicy;
-using duct::render_residency::RenderResidencyManager;
-using duct::render_residency::RenderResidencyState;
+using duct::render_residency::EnvironmentPolicy;
+using duct::render_residency::Manager;
+using duct::render_residency::State;
 using duct::render_residency::UploadTransaction;
 using duct::render_residency::UploadTransactionState;
 using duct::resource::EnvironmentResource;
 using duct::resource::MaterialResource;
 using duct::resource::MeshResource;
-using duct::resource::ResourceHandle;
+using duct::resource::Handle;
 using duct::resource::StaticMeshVertex;
 using duct::resource::TextureResource;
 using duct::rhi::GpuMemoryHeapBudget;
@@ -97,28 +97,28 @@ MakeTexture(std::uint32_t width, std::uint32_t height,
 
 struct ResidencyHarness {
     MockDevice device;
-    std::unique_ptr<duct::gpu_runtime::GpuRuntime> gpuRuntime;
-    std::unique_ptr<RenderResidencyManager> manager;
+    std::unique_ptr<duct::gpu_runtime::Runtime> gpuRuntime;
+    std::unique_ptr<Manager> manager;
 
     ResidencyHarness() {
         device.SetPrimaryPresentationTarget(64, 64, duct::rhi::Format::R8G8B8A8_UNorm);
-        auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
-            duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
+        auto runtimeResult =
+            duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{.device = &device});
         EXPECT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
         gpuRuntime =
-            std::make_unique<duct::gpu_runtime::GpuRuntime>(std::move(runtimeResult).Unwrap());
+            std::make_unique<duct::gpu_runtime::Runtime>(std::move(runtimeResult).Unwrap());
         auto materialLayout = duct::tests::rendering::CreateMockMaterialBindGroupLayout(device);
-        auto environmentLayout = RenderResidencyManager::CreateEnvironmentBindGroupLayout(device);
-        manager = std::make_unique<RenderResidencyManager>(device, *gpuRuntime, materialLayout,
-                                                           environmentLayout.Unwrap());
+        auto environmentLayout = Manager::CreateEnvironmentBindGroupLayout(device);
+        manager = std::make_unique<Manager>(device, *gpuRuntime, materialLayout,
+                                            environmentLayout.Unwrap());
     }
 };
 
 struct SlottedFallbackTextures {
-    duct::render_residency::TextureResidencyRecord albedo;
-    duct::render_residency::TextureResidencyRecord normal;
-    duct::render_residency::TextureResidencyRecord metallicRoughness;
-    duct::render_residency::TextureResidencyRecord emissive;
+    duct::render_residency::TextureRecord albedo;
+    duct::render_residency::TextureRecord normal;
+    duct::render_residency::TextureRecord metallicRoughness;
+    duct::render_residency::TextureRecord emissive;
 };
 
 [[nodiscard]] auto MakeSlottedFallbackTextures(ResidencyHarness& harness, std::string_view prefix)
@@ -145,13 +145,13 @@ struct SlottedFallbackTextures {
 TEST(RenderResidencyManager, MeshResidencyOwnsBuffersSubmeshesBoundsAndMetrics) {
     ResidencyHarness harness;
     auto mesh = MakeTriangleMesh();
-    auto handle = ResourceHandle<MeshResource>{1, 1};
+    auto handle = Handle<MeshResource>{1, 1};
 
     auto result = harness.manager->GetOrUploadMesh(handle, mesh);
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& record = result.Unwrap().get();
 
-    EXPECT_EQ(record.state, RenderResidencyState::Resident);
+    EXPECT_EQ(record.state, State::Resident);
     EXPECT_EQ(record.resourceHandle, handle);
     EXPECT_TRUE(record.vertexBuffer.IsValid());
     EXPECT_TRUE(record.indexBuffer.IsValid());
@@ -176,8 +176,8 @@ TEST(RenderResidencyManager, MeshResidencyOwnsBuffersSubmeshesBoundsAndMetrics) 
 TEST(RenderResidencyManager, RepeatedMeshReuseKeepsBuffersStableAndShutdownReleasesThem) {
     ResidencyHarness harness;
     auto mesh = MakeTriangleMesh();
-    auto first = harness.manager->GetOrUploadMesh(ResourceHandle<MeshResource>{1, 1}, mesh);
-    auto second = harness.manager->GetOrUploadMesh(ResourceHandle<MeshResource>{2, 1}, mesh);
+    auto first = harness.manager->GetOrUploadMesh(Handle<MeshResource>{1, 1}, mesh);
+    auto second = harness.manager->GetOrUploadMesh(Handle<MeshResource>{2, 1}, mesh);
     ASSERT_TRUE(first.IsOk());
     ASSERT_TRUE(second.IsOk());
     const auto firstVertex = first.Unwrap().get().vertexBuffer;
@@ -186,8 +186,8 @@ TEST(RenderResidencyManager, RepeatedMeshReuseKeepsBuffersStableAndShutdownRelea
     const auto secondIndex = second.Unwrap().get().indexBuffer;
     for (int request = 0; request < 1000; ++request) {
         const bool useFirst = request % 2 == 0;
-        auto reused = harness.manager->GetOrUploadMesh(
-            ResourceHandle<MeshResource>{useFirst ? 1U : 2U, 1}, mesh);
+        auto reused =
+            harness.manager->GetOrUploadMesh(Handle<MeshResource>{useFirst ? 1U : 2U, 1}, mesh);
         ASSERT_TRUE(reused.IsOk());
         EXPECT_EQ(reused.Unwrap().get().vertexBuffer, useFirst ? firstVertex : secondVertex);
         EXPECT_EQ(reused.Unwrap().get().indexBuffer, useFirst ? firstIndex : secondIndex);
@@ -204,8 +204,8 @@ TEST(RenderResidencyManager, RepeatedMeshReuseKeepsBuffersStableAndShutdownRelea
 TEST(RenderResidencyManager, TextureResidencyTracksColorSpaceMipLayerReadinessAndFailedUploads) {
     ResidencyHarness harness;
     auto texture = MakeTexture(2, 2);
-    auto handle = ResourceHandle<TextureResource>{2, 1};
-    const duct::render_residency::TextureResidencyPolicy baseColorPolicy{
+    auto handle = Handle<TextureResource>{2, 1};
+    const duct::render_residency::TexturePolicy baseColorPolicy{
         .slot = duct::resource::MaterialTextureSlot::BaseColor,
         .colorSpace = duct::resource::MaterialColorSpace::SRGB,
     };
@@ -215,7 +215,7 @@ TEST(RenderResidencyManager, TextureResidencyTracksColorSpaceMipLayerReadinessAn
     const auto& record = uploaded.Unwrap().get();
     const auto uploadedResidencyHandle = record.handle;
 
-    EXPECT_EQ(record.state, RenderResidencyState::Resident);
+    EXPECT_EQ(record.state, State::Resident);
     EXPECT_EQ(record.colorSpace, duct::resource::MaterialColorSpace::SRGB);
     EXPECT_EQ(record.mipReadiness.size(), 1U);
     EXPECT_TRUE(record.mipReadiness[0].resident);
@@ -231,7 +231,7 @@ TEST(RenderResidencyManager, TextureResidencyTracksColorSpaceMipLayerReadinessAn
 
     auto normalPolicyUpload = harness.manager->GetOrUploadTexture(
         handle, texture,
-        duct::render_residency::TextureResidencyPolicy{
+        duct::render_residency::TexturePolicy{
             .slot = duct::resource::MaterialTextureSlot::Normal,
             .colorSpace = duct::resource::MaterialColorSpace::Normal,
         });
@@ -246,8 +246,8 @@ TEST(RenderResidencyManager, TextureResidencyTracksColorSpaceMipLayerReadinessAn
     harness.device.SetFailNextCopyBufferToTexture(true);
     auto failedTexture = MakeTexture(2, 2);
     auto failed = harness.manager->GetOrUploadTexture(
-        ResourceHandle<TextureResource>{3, 1}, failedTexture,
-        duct::render_residency::TextureResidencyPolicy{
+        Handle<TextureResource>{3, 1}, failedTexture,
+        duct::render_residency::TexturePolicy{
             .slot = duct::resource::MaterialTextureSlot::Normal,
             .colorSpace = duct::resource::MaterialColorSpace::Normal,
         });
@@ -265,9 +265,9 @@ TEST(RenderResidencyUploadTransaction, PublishesMultipleTexturesWithOneBlockingS
     ResidencyHarness harness;
     auto firstTexture = MakeTexture(2, 2);
     auto secondTexture = MakeTexture(1, 1);
-    const auto firstHandle = ResourceHandle<TextureResource>{30, 1};
-    const auto secondHandle = ResourceHandle<TextureResource>{31, 1};
-    const duct::render_residency::TextureResidencyPolicy policy{
+    const auto firstHandle = Handle<TextureResource>{30, 1};
+    const auto secondHandle = Handle<TextureResource>{31, 1};
+    const duct::render_residency::TexturePolicy policy{
         .slot = duct::resource::MaterialTextureSlot::BaseColor,
         .colorSpace = duct::resource::MaterialColorSpace::SRGB,
     };
@@ -282,14 +282,13 @@ TEST(RenderResidencyUploadTransaction, PublishesMultipleTexturesWithOneBlockingS
         harness.manager->GetOrUploadTexture(secondHandle, secondTexture, policy, &transaction);
     ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
 
-    EXPECT_EQ(first.Unwrap().get().state, RenderResidencyState::Uploading);
-    EXPECT_EQ(second.Unwrap().get().state, RenderResidencyState::Uploading);
+    EXPECT_EQ(first.Unwrap().get().state, State::Uploading);
+    EXPECT_EQ(second.Unwrap().get().state, State::Uploading);
     EXPECT_EQ(harness.manager->Metrics().residentTextureCount, 0U);
     EXPECT_EQ(harness.device.GetCopyBatchSubmissionCount(), 0U);
     EXPECT_TRUE(harness.manager->BeginUploadTransaction().IsErr());
     EXPECT_TRUE(
-        harness.manager
-            ->GetOrUploadTexture(ResourceHandle<TextureResource>{34, 1}, secondTexture, policy)
+        harness.manager->GetOrUploadTexture(Handle<TextureResource>{34, 1}, secondTexture, policy)
             .IsErr());
 
     auto submit = harness.manager->SubmitUploadTransaction(transaction);
@@ -300,10 +299,8 @@ TEST(RenderResidencyUploadTransaction, PublishesMultipleTexturesWithOneBlockingS
     EXPECT_EQ(transaction.GetState(), UploadTransactionState::Submitted);
     ASSERT_NE(harness.manager->GetTexture(firstHandle, policy), nullptr);
     ASSERT_NE(harness.manager->GetTexture(secondHandle, policy), nullptr);
-    EXPECT_EQ(harness.manager->GetTexture(firstHandle, policy)->state,
-              RenderResidencyState::Resident);
-    EXPECT_EQ(harness.manager->GetTexture(secondHandle, policy)->state,
-              RenderResidencyState::Resident);
+    EXPECT_EQ(harness.manager->GetTexture(firstHandle, policy)->state, State::Resident);
+    EXPECT_EQ(harness.manager->GetTexture(secondHandle, policy)->state, State::Resident);
     EXPECT_EQ(harness.manager->Metrics().residentTextureCount, 2U);
     EXPECT_EQ(harness.device.GetCopyBatchSubmissionCount(), 1U);
     EXPECT_TRUE(harness.manager->SubmitUploadTransaction(transaction).IsErr());
@@ -312,8 +309,8 @@ TEST(RenderResidencyUploadTransaction, PublishesMultipleTexturesWithOneBlockingS
 TEST(RenderResidencyUploadTransaction, SubmissionFailureRollsBackAllPublishedRecords) {
     ResidencyHarness harness;
     auto texture = MakeTexture(2, 2);
-    const auto handle = ResourceHandle<TextureResource>{32, 1};
-    const duct::render_residency::TextureResidencyPolicy policy{
+    const auto handle = Handle<TextureResource>{32, 1};
+    const duct::render_residency::TexturePolicy policy{
         .slot = duct::resource::MaterialTextureSlot::Normal,
         .colorSpace = duct::resource::MaterialColorSpace::Normal,
     };
@@ -340,8 +337,8 @@ TEST(RenderResidencyUploadTransaction, SubmissionFailureRollsBackAllPublishedRec
 TEST(RenderResidencyUploadTransaction, DestructionAbortsAndRollsBackWithoutSubmitting) {
     ResidencyHarness harness;
     auto texture = MakeTexture(2, 2);
-    const auto handle = ResourceHandle<TextureResource>{33, 1};
-    const duct::render_residency::TextureResidencyPolicy policy{
+    const auto handle = Handle<TextureResource>{33, 1};
+    const duct::render_residency::TexturePolicy policy{
         .slot = duct::resource::MaterialTextureSlot::Emissive,
         .colorSpace = duct::resource::MaterialColorSpace::SRGB,
     };
@@ -351,7 +348,7 @@ TEST(RenderResidencyUploadTransaction, DestructionAbortsAndRollsBackWithoutSubmi
         auto transaction = std::move(transactionResult).Unwrap();
         auto pending = harness.manager->GetOrUploadTexture(handle, texture, policy, &transaction);
         ASSERT_TRUE(pending.IsOk()) << pending.GetError().Message();
-        EXPECT_EQ(pending.Unwrap().get().state, RenderResidencyState::Uploading);
+        EXPECT_EQ(pending.Unwrap().get().state, State::Uploading);
     }
 
     EXPECT_EQ(harness.manager->GetTexture(handle, policy), nullptr);
@@ -367,27 +364,27 @@ TEST(RenderResidencyManager, MaterialResidencyKeyIncludesMaterialAndSelectedText
 
     auto uploadedTexture = MakeTexture(1, 1);
     auto uploaded = harness.manager->GetOrUploadTexture(
-        ResourceHandle<TextureResource>{9, 1}, uploadedTexture,
-        duct::render_residency::TextureResidencyPolicy{
+        Handle<TextureResource>{9, 1}, uploadedTexture,
+        duct::render_residency::TexturePolicy{
             .slot = duct::resource::MaterialTextureSlot::BaseColor,
             .colorSpace = duct::resource::MaterialColorSpace::SRGB,
         });
     ASSERT_TRUE(uploaded.IsOk()) << uploaded.GetError().Message();
-    const duct::render_residency::TextureResidencyPolicy baseColorPolicy{
+    const duct::render_residency::TexturePolicy baseColorPolicy{
         .slot = duct::resource::MaterialTextureSlot::BaseColor,
         .colorSpace = duct::resource::MaterialColorSpace::SRGB,
     };
-    const duct::render_residency::TextureResidencyPolicy normalPolicy{
+    const duct::render_residency::TexturePolicy normalPolicy{
         .slot = duct::resource::MaterialTextureSlot::Normal,
         .colorSpace = duct::resource::MaterialColorSpace::Normal,
     };
-    auto uploadedAsNormal = harness.manager->GetOrUploadTexture(
-        ResourceHandle<TextureResource>{9, 1}, uploadedTexture, normalPolicy);
+    auto uploadedAsNormal = harness.manager->GetOrUploadTexture(Handle<TextureResource>{9, 1},
+                                                                uploadedTexture, normalPolicy);
     ASSERT_TRUE(uploadedAsNormal.IsOk()) << uploadedAsNormal.GetError().Message();
     const auto* uploadedRecord =
-        harness.manager->GetTexture(ResourceHandle<TextureResource>{9, 1}, baseColorPolicy);
+        harness.manager->GetTexture(Handle<TextureResource>{9, 1}, baseColorPolicy);
     const auto* uploadedNormalRecord =
-        harness.manager->GetTexture(ResourceHandle<TextureResource>{9, 1}, normalPolicy);
+        harness.manager->GetTexture(Handle<TextureResource>{9, 1}, normalPolicy);
     ASSERT_NE(uploadedRecord, nullptr);
     ASSERT_NE(uploadedNormalRecord, nullptr);
     const auto uploadedSnapshot = *uploadedRecord;
@@ -396,7 +393,7 @@ TEST(RenderResidencyManager, MaterialResidencyKeyIncludesMaterialAndSelectedText
     ASSERT_NE(uploadedSnapshot.handle, uploadedNormalSnapshot.handle);
 
     MaterialResource material({0.3f, 0.4f, 0.5f, 1.0f}, 0.0f, 0.5f);
-    auto materialHandle = ResourceHandle<MaterialResource>{4, 1};
+    auto materialHandle = Handle<MaterialResource>{4, 1};
 
     auto first = harness.manager->GetOrUploadMaterial(materialHandle, material, fallbacks.albedo,
                                                       fallbacks.normal, fallbacks.metallicRoughness,
@@ -457,7 +454,7 @@ TEST(RenderResidencyManager, MaterialGpuLayoutRejectsMismatchedSlots) {
     const auto fallbacks = MakeSlottedFallbackTextures(harness, "slot_mismatch");
     MaterialResource material = duct::render_assets::material::MakeStandardPBRFallbackMaterial();
     auto mismatch = harness.manager->GetOrUploadMaterial(
-        ResourceHandle<MaterialResource>{5, 1}, material, fallbacks.albedo, fallbacks.albedo,
+        Handle<MaterialResource>{5, 1}, material, fallbacks.albedo, fallbacks.albedo,
         fallbacks.metallicRoughness, fallbacks.emissive);
     ASSERT_TRUE(mismatch.IsErr());
     EXPECT_EQ(mismatch.GetError().Code(), ErrorCode::InvalidData);
@@ -470,7 +467,7 @@ TEST(RenderResidencyManager, DoubleSidedStandardPBRUploadsWhenGpuLayoutIsValid) 
                                  duct::math::float3{0.0f, 0.0f, 0.0f}, {},
                                  duct::resource::MaterialAlphaMode::Opaque, 0.5f, true);
     ASSERT_TRUE(duct::resource::ValidateMaterial(doubleSided).IsOk());
-    auto materialHandle = ResourceHandle<MaterialResource>{6, 1};
+    auto materialHandle = Handle<MaterialResource>{6, 1};
 
     auto first = harness.manager->GetOrUploadMaterial(materialHandle, doubleSided, fallbacks.albedo,
                                                       fallbacks.normal, fallbacks.metallicRoughness,
@@ -488,14 +485,12 @@ TEST(RenderResidencyManager, DoubleSidedStandardPBRUploadsWhenGpuLayoutIsValid) 
 TEST(RenderResidencyManager, EnvironmentResidencyRequiresExplicitInertPolicy) {
     ResidencyHarness harness;
 
-    auto denied =
-        harness.manager->GetInertEnvironment(EnvironmentResidencyPolicy::RequireActiveEnvironment);
+    auto denied = harness.manager->GetInertEnvironment(EnvironmentPolicy::RequireActiveEnvironment);
     EXPECT_TRUE(denied.IsErr());
 
-    auto allowed =
-        harness.manager->GetInertEnvironment(EnvironmentResidencyPolicy::AllowNoEnvironment);
+    auto allowed = harness.manager->GetInertEnvironment(EnvironmentPolicy::AllowNoEnvironment);
     ASSERT_TRUE(allowed.IsOk()) << allowed.GetError().Message();
-    EXPECT_EQ(allowed.Unwrap().get().state, RenderResidencyState::Resident);
+    EXPECT_EQ(allowed.Unwrap().get().state, State::Resident);
     EXPECT_TRUE(allowed.Unwrap().get().inert);
     EXPECT_EQ(harness.manager->Metrics().residentEnvironmentCount, 1U);
 }
@@ -505,8 +500,7 @@ TEST(RenderResidencyManager, FailedCubemapUploadRetiresTextureWithoutPublishingE
     const auto textureCreates = harness.device.GetTextureCreateCount();
     harness.device.SetFailNextCopyBufferToTexture(true);
 
-    auto failed =
-        harness.manager->GetInertEnvironment(EnvironmentResidencyPolicy::AllowNoEnvironment);
+    auto failed = harness.manager->GetInertEnvironment(EnvironmentPolicy::AllowNoEnvironment);
 
     ASSERT_TRUE(failed.IsErr());
     EXPECT_EQ(failed.GetError().Code(), ErrorCode::InvalidData);
@@ -520,8 +514,7 @@ TEST(RenderResidencyManager, FailedCubemapUploadRetiresTextureWithoutPublishingE
             << resource.debugName;
     }
 
-    auto retry =
-        harness.manager->GetInertEnvironment(EnvironmentResidencyPolicy::AllowNoEnvironment);
+    auto retry = harness.manager->GetInertEnvironment(EnvironmentPolicy::AllowNoEnvironment);
     ASSERT_TRUE(retry.IsOk()) << retry.GetError().Message();
     EXPECT_EQ(harness.manager->Metrics().residentEnvironmentCount, 1U);
 }
@@ -534,8 +527,7 @@ TEST(RenderResidencyManager, FailedBrdfUploadRetiresAllEnvironmentTexturesAndAll
     constexpr std::size_t kCubeUploads = 3U * 6U;
     harness.device.SetFailWriteOnCall(harness.device.GetWriteBufferCount() + kCubeUploads + 1U);
 
-    auto failed =
-        harness.manager->GetInertEnvironment(EnvironmentResidencyPolicy::AllowNoEnvironment);
+    auto failed = harness.manager->GetInertEnvironment(EnvironmentPolicy::AllowNoEnvironment);
 
     ASSERT_TRUE(failed.IsErr());
     EXPECT_EQ(failed.GetError().Code(), ErrorCode::InvalidData);
@@ -549,8 +541,7 @@ TEST(RenderResidencyManager, FailedBrdfUploadRetiresAllEnvironmentTexturesAndAll
             << resource.debugName;
     }
 
-    auto retry =
-        harness.manager->GetInertEnvironment(EnvironmentResidencyPolicy::AllowNoEnvironment);
+    auto retry = harness.manager->GetInertEnvironment(EnvironmentPolicy::AllowNoEnvironment);
     ASSERT_TRUE(retry.IsOk()) << retry.GetError().Message();
     EXPECT_EQ(harness.manager->Metrics().residentEnvironmentCount, 1U);
 }
@@ -559,8 +550,8 @@ TEST(RenderResidencyManager, EnvironmentResidencyOwnsCubemapIrradiancePrefilterA
     ResidencyHarness harness;
     auto brdfTexture = MakeTexture(1, 1, duct::resource::TextureFormat::R16G16_SFloat);
     auto brdf = harness.manager->GetOrUploadTexture(
-        ResourceHandle<TextureResource>{6, 1}, brdfTexture,
-        duct::render_residency::TextureResidencyPolicy{
+        Handle<TextureResource>{6, 1}, brdfTexture,
+        duct::render_residency::TexturePolicy{
             .slot = duct::resource::MaterialTextureSlot::MetallicRoughness,
             .colorSpace = duct::resource::MaterialColorSpace::Data,
         });
@@ -568,7 +559,7 @@ TEST(RenderResidencyManager, EnvironmentResidencyOwnsCubemapIrradiancePrefilterA
     const auto brdfSnapshot = brdf.Unwrap().get();
     auto environment = MakeEnvironment();
 
-    auto result = harness.manager->GetOrUploadEnvironment(ResourceHandle<EnvironmentResource>{7, 1},
+    auto result = harness.manager->GetOrUploadEnvironment(Handle<EnvironmentResource>{7, 1},
                                                           environment, brdfSnapshot);
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& record = result.Unwrap().get();
@@ -585,15 +576,15 @@ TEST(RenderResidencyManager, EnvironmentResidencyOwnsCubemapIrradiancePrefilterA
 TEST(RenderResidencyManager, PressureSignalRequestsEvictionWithoutDestroyingResidencyRecords) {
     ResidencyHarness harness;
     auto mesh = MakeTriangleMesh();
-    const auto meshHandle = ResourceHandle<MeshResource>{30, 1};
+    const auto meshHandle = Handle<MeshResource>{30, 1};
     auto meshRecord = harness.manager->GetOrUploadMesh(meshHandle, mesh);
     ASSERT_TRUE(meshRecord.IsOk()) << meshRecord.GetError().Message();
 
     auto texture = MakeTexture(2, 2);
-    const auto textureHandle = ResourceHandle<TextureResource>{31, 1};
+    const auto textureHandle = Handle<TextureResource>{31, 1};
     auto textureRecord = harness.manager->GetOrUploadTexture(
         textureHandle, texture,
-        duct::render_residency::TextureResidencyPolicy{
+        duct::render_residency::TexturePolicy{
             .slot = duct::resource::MaterialTextureSlot::BaseColor,
             .colorSpace = duct::resource::MaterialColorSpace::SRGB,
         });
@@ -617,23 +608,22 @@ TEST(RenderResidencyManager, PressureSignalRequestsEvictionWithoutDestroyingResi
     EXPECT_EQ(signal.budgetSampleSerial, 7u);
     EXPECT_GE(signal.candidates.size(), 2U);
     EXPECT_EQ(harness.manager->Metrics().evictionRequests, 1U);
-    EXPECT_EQ(harness.manager->GetMesh(meshHandle)->state, RenderResidencyState::Resident);
+    EXPECT_EQ(harness.manager->GetMesh(meshHandle)->state, State::Resident);
     EXPECT_EQ(harness.manager
                   ->GetTexture(textureHandle,
-                               duct::render_residency::TextureResidencyPolicy{
+                               duct::render_residency::TexturePolicy{
                                    .slot = duct::resource::MaterialTextureSlot::BaseColor,
                                    .colorSpace = duct::resource::MaterialColorSpace::SRGB,
                                })
                   ->state,
-              RenderResidencyState::Resident);
+              State::Resident);
 }
 
 TEST(RenderResidencyFutureSeams, AccelerationStructureRecordsCarryScratchAndCompactionMetadata) {
-    duct::render_residency::AccelerationStructureResidencyRecord blas;
-    blas.handle =
-        duct::render_residency::AccelerationStructureResidencyHandle{.index = 1, .generation = 3};
-    blas.kind = duct::render_residency::AccelerationStructureResidencyKind::BottomLevel;
-    blas.state = RenderResidencyState::Resident;
+    duct::render_residency::AccelerationStructureRecord blas;
+    blas.handle = duct::render_residency::AccelerationStructureHandle{.index = 1, .generation = 3};
+    blas.kind = duct::render_residency::AccelerationStructureKind::BottomLevel;
+    blas.state = State::Resident;
     blas.memoryDomain = duct::rhi::GpuMemoryDomain::AccelerationStructure;
     blas.scratch.domain = duct::rhi::GpuMemoryDomain::AccelerationStructureScratch;
     blas.scratch.sizeBytes = 4096;
@@ -645,15 +635,14 @@ TEST(RenderResidencyFutureSeams, AccelerationStructureRecordsCarryScratchAndComp
     blas.compaction.uncompactedSizeBytes = 8192;
     blas.compaction.compactedSizeBytes = 4096;
 
-    duct::render_residency::AccelerationStructureResidencyRecord tlas;
-    tlas.handle =
-        duct::render_residency::AccelerationStructureResidencyHandle{.index = 2, .generation = 1};
-    tlas.kind = duct::render_residency::AccelerationStructureResidencyKind::TopLevel;
+    duct::render_residency::AccelerationStructureRecord tlas;
+    tlas.handle = duct::render_residency::AccelerationStructureHandle{.index = 2, .generation = 1};
+    tlas.kind = duct::render_residency::AccelerationStructureKind::TopLevel;
     tlas.memoryDomain = duct::rhi::GpuMemoryDomain::AccelerationStructure;
 
     EXPECT_TRUE(blas.handle.IsValid());
-    EXPECT_EQ(blas.kind, duct::render_residency::AccelerationStructureResidencyKind::BottomLevel);
-    EXPECT_EQ(tlas.kind, duct::render_residency::AccelerationStructureResidencyKind::TopLevel);
+    EXPECT_EQ(blas.kind, duct::render_residency::AccelerationStructureKind::BottomLevel);
+    EXPECT_EQ(tlas.kind, duct::render_residency::AccelerationStructureKind::TopLevel);
     EXPECT_EQ(blas.scratch.domain, duct::rhi::GpuMemoryDomain::AccelerationStructureScratch);
     EXPECT_TRUE(blas.scratch.buffer.IsValid());
     EXPECT_EQ(blas.gpuVirtualAddress.value, 0x100000u);
@@ -663,8 +652,8 @@ TEST(RenderResidencyFutureSeams, AccelerationStructureRecordsCarryScratchAndComp
 }
 
 TEST(RenderResidencyFutureSeams, TextureCompressionStreamingAndVirtualTextureShapesAreDistinct) {
-    duct::render_residency::TextureResidencyRecord record;
-    record.handle = duct::render_residency::TextureResidencyHandle{.index = 4, .generation = 1};
+    duct::render_residency::TextureRecord record;
+    record.handle = duct::render_residency::TextureHandle{.index = 4, .generation = 1};
     record.compression.profile = duct::rhi::TextureCompressionProfile::BC;
     record.compression.blockLayout = duct::rhi::TextureBlockLayout{
         .compressed = true,
@@ -679,16 +668,16 @@ TEST(RenderResidencyFutureSeams, TextureCompressionStreamingAndVirtualTextureSha
         .requestedBaseMip = 1,
         .requestedMipCount = 5,
     };
-    record.virtualTexture = duct::render_residency::VirtualTextureResidencyHandle{
+    record.virtualTexture = duct::render_residency::VirtualTextureHandle{
         .index = 9,
         .generation = 2,
     };
-    record.tiledTexture = duct::render_residency::TiledTextureResidencyHandle{
+    record.tiledTexture = duct::render_residency::TiledTextureHandle{
         .index = 10,
         .generation = 2,
     };
     record.sparseBinding = duct::render_residency::SparseTiledTextureBindingRecord{
-        .strategy = duct::gpu_runtime::GpuAllocationStrategy::SparseTiledBinding,
+        .strategy = duct::gpu_runtime::AllocationStrategy::SparseTiledBinding,
         .pageWidth = 128,
         .pageHeight = 128,
         .pageDepth = 1,
@@ -704,7 +693,7 @@ TEST(RenderResidencyFutureSeams, TextureCompressionStreamingAndVirtualTextureSha
     EXPECT_TRUE(record.tiledTexture.IsValid());
     EXPECT_NE(record.virtualTexture.index, record.tiledTexture.index);
     EXPECT_EQ(record.sparseBinding.strategy,
-              duct::gpu_runtime::GpuAllocationStrategy::SparseTiledBinding);
+              duct::gpu_runtime::AllocationStrategy::SparseTiledBinding);
     EXPECT_EQ(record.sparseBinding.residentPageCount, 3u);
 }
 
@@ -732,12 +721,12 @@ TEST(RenderResidencyManager, DeviceLostInvalidatesRecordsAndShutdownDestroysInEx
     ResidencyHarness harness;
 
     auto mesh = MakeTriangleMesh();
-    auto meshResult = harness.manager->GetOrUploadMesh(ResourceHandle<MeshResource>{8, 1}, mesh);
+    auto meshResult = harness.manager->GetOrUploadMesh(Handle<MeshResource>{8, 1}, mesh);
     ASSERT_TRUE(meshResult.IsOk()) << meshResult.GetError().Message();
     auto texture = MakeTexture(1, 1);
     auto textureResult = harness.manager->GetOrUploadTexture(
-        ResourceHandle<TextureResource>{9, 1}, texture,
-        duct::render_residency::TextureResidencyPolicy{
+        Handle<TextureResource>{9, 1}, texture,
+        duct::render_residency::TexturePolicy{
             .slot = duct::resource::MaterialTextureSlot::BaseColor,
             .colorSpace = duct::resource::MaterialColorSpace::SRGB,
         });
@@ -745,17 +734,14 @@ TEST(RenderResidencyManager, DeviceLostInvalidatesRecordsAndShutdownDestroysInEx
 
     harness.manager->InvalidateForDeviceLost();
     EXPECT_EQ(harness.manager->Metrics().deviceLostInvalidationCount, 1U);
-    EXPECT_EQ(harness.manager->GetMesh(ResourceHandle<MeshResource>{8, 1})->state,
-              RenderResidencyState::DeviceLost);
-    const duct::render_residency::TextureResidencyPolicy texturePolicy{
+    EXPECT_EQ(harness.manager->GetMesh(Handle<MeshResource>{8, 1})->state, State::DeviceLost);
+    const duct::render_residency::TexturePolicy texturePolicy{
         .slot = duct::resource::MaterialTextureSlot::BaseColor,
         .colorSpace = duct::resource::MaterialColorSpace::SRGB,
     };
-    EXPECT_EQ(
-        harness.manager->GetTexture(ResourceHandle<TextureResource>{9, 1}, texturePolicy)->state,
-        RenderResidencyState::DeviceLost);
-    EXPECT_TRUE(
-        harness.manager->GetOrUploadMesh(ResourceHandle<MeshResource>{10, 1}, mesh).IsErr());
+    EXPECT_EQ(harness.manager->GetTexture(Handle<TextureResource>{9, 1}, texturePolicy)->state,
+              State::DeviceLost);
+    EXPECT_TRUE(harness.manager->GetOrUploadMesh(Handle<MeshResource>{10, 1}, mesh).IsErr());
 
     harness.manager->Shutdown();
     const auto& order = harness.manager->LastShutdownDestroyOrder();
@@ -768,8 +754,8 @@ TEST(RenderResidencyManager, DeviceLostInvalidatesRecordsAndShutdownDestroysInEx
 }
 
 TEST(RenderResidencyManager, NonCopyableNonMovable) {
-    static_assert(!std::is_copy_constructible_v<RenderResidencyManager>);
-    static_assert(!std::is_copy_assignable_v<RenderResidencyManager>);
-    static_assert(!std::is_move_constructible_v<RenderResidencyManager>);
-    static_assert(!std::is_move_assignable_v<RenderResidencyManager>);
+    static_assert(!std::is_copy_constructible_v<Manager>);
+    static_assert(!std::is_copy_assignable_v<Manager>);
+    static_assert(!std::is_move_constructible_v<Manager>);
+    static_assert(!std::is_move_assignable_v<Manager>);
 }

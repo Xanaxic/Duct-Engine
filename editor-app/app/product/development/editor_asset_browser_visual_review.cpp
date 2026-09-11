@@ -21,29 +21,28 @@ constexpr std::size_t kReviewNestedAssetCount = 4;
 constexpr std::size_t kMaximumSearchLength = 1024;
 constexpr std::string_view kReviewRootFolderId = "content:/";
 
-[[nodiscard]] auto IsValidFilter(AssetBrowserFilter value) noexcept -> bool {
+[[nodiscard]] auto IsValidFilter(asset_browser::Filter value) noexcept -> bool {
     return static_cast<std::uint8_t>(value) <=
-           static_cast<std::uint8_t>(AssetBrowserFilter::Texture);
+           static_cast<std::uint8_t>(asset_browser::Filter::Texture);
 }
 
-[[nodiscard]] auto IsValidSort(AssetBrowserSort value) noexcept -> bool {
-    return static_cast<std::uint8_t>(value) <=
-           static_cast<std::uint8_t>(AssetBrowserSort::Type);
+[[nodiscard]] auto IsValidSort(asset_browser::Sort value) noexcept -> bool {
+    return static_cast<std::uint8_t>(value) <= static_cast<std::uint8_t>(asset_browser::Sort::Type);
 }
 
-[[nodiscard]] auto IsValidView(AssetBrowserViewMode value) noexcept -> bool {
+[[nodiscard]] auto IsValidView(asset_browser::ViewMode value) noexcept -> bool {
     return static_cast<std::uint8_t>(value) <=
-           static_cast<std::uint8_t>(AssetBrowserViewMode::List);
+           static_cast<std::uint8_t>(asset_browser::ViewMode::List);
 }
 
-[[nodiscard]] auto IsValidThumbnail(AssetBrowserThumbnailSize value) noexcept -> bool {
+[[nodiscard]] auto IsValidThumbnail(asset_browser::ThumbnailSize value) noexcept -> bool {
     return static_cast<std::uint8_t>(value) <=
-           static_cast<std::uint8_t>(AssetBrowserThumbnailSize::Large);
+           static_cast<std::uint8_t>(asset_browser::ThumbnailSize::Large);
 }
 
-[[nodiscard]] auto IsValidMenu(AssetBrowserMenu value) noexcept -> bool {
+[[nodiscard]] auto IsValidMenu(asset_browser::Menu value) noexcept -> bool {
     return static_cast<std::uint8_t>(value) <=
-           static_cast<std::uint8_t>(AssetBrowserMenu::Filter);
+           static_cast<std::uint8_t>(asset_browser::Menu::Filter);
 }
 
 [[nodiscard]] auto InvalidIntent(std::string message) -> Result<void> {
@@ -57,7 +56,7 @@ auto AssetBrowserVisualReview::Create() -> Result<AssetBrowserVisualReview> {
     review.folderStorage_.reserve(kReviewFolderCount + 1);
     review.folderStorage_.push_back({.stableId = std::string(kReviewRootFolderId),
                                      .label = "Review Content",
-                                     .parentIndex = kAssetBrowserNoFolder,
+                                     .parentIndex = asset_browser::kNoFolder,
                                      .depth = 0,
                                      .expandable = true});
     for (std::size_t index = 0; index < kReviewFolderCount; ++index) {
@@ -81,7 +80,7 @@ auto AssetBrowserVisualReview::Create() -> Result<AssetBrowserVisualReview> {
                                         .size = "1 MB",
                                         .modified = "Visual Review",
                                         .icon = ui_theme::EditorIconRole::EditorMesh,
-                                        .preview = AssetBrowserPreviewKind::Mesh});
+                                        .preview = asset_browser::PreviewKind::Mesh});
     }
     for (std::size_t folder = 0; folder < kReviewFolderCount; ++folder) {
         const auto folderNumber = std::to_string(folder + 1);
@@ -97,22 +96,22 @@ auto AssetBrowserVisualReview::Create() -> Result<AssetBrowserVisualReview> {
                  .size = "256 KB",
                  .modified = "Visual Review",
                  .icon = ui_theme::EditorIconRole::EditorMaterialTool,
-                 .preview = AssetBrowserPreviewKind::Material});
+                 .preview = asset_browser::PreviewKind::Material});
         }
     }
 
     review.state_.currentFolderId = std::string(kReviewRootFolderId);
     review.state_.history = {review.state_.currentFolderId};
     review.state_.historyIndex = 0;
-    review.state_.viewMode = AssetBrowserViewMode::List;
-    review.state_.thumbnailSize = AssetBrowserThumbnailSize::Medium;
+    review.state_.viewMode = asset_browser::ViewMode::List;
+    review.state_.thumbnailSize = asset_browser::ThumbnailSize::Medium;
     review.state_.surface = {.preferredSourcesWidth = 232.0F,
                              .sourceScroll = 0.0F,
                              .contentScroll = 0.0F,
                              .sourcesOpen = true,
-                             .openMenu = AssetBrowserMenu::None};
+                             .openMenu = asset_browser::Menu::None};
     review.RebuildModel();
-    DUCT_TRY(ValidateAssetBrowserModel(review.model_));
+    DUCT_TRY(asset_browser::ValidateModel(review.model_));
     return Result<AssetBrowserVisualReview>::Ok(std::move(review));
 }
 
@@ -152,16 +151,15 @@ auto AssetBrowserVisualReview::operator=(AssetBrowserVisualReview&& other) noexc
     return *this;
 }
 
-auto AssetBrowserVisualReview::Model() const noexcept -> const AssetBrowserModel& {
+auto AssetBrowserVisualReview::Model() const noexcept -> const asset_browser::Model& {
     return model_;
 }
 
-auto AssetBrowserVisualReview::UiState() const noexcept -> const AssetBrowserUiState& {
+auto AssetBrowserVisualReview::UiState() const noexcept -> const asset_browser::UiState& {
     return state_.surface;
 }
 
-auto AssetBrowserVisualReview::Capabilities() const noexcept
-    -> AssetBrowserCapabilities {
+auto AssetBrowserVisualReview::Capabilities() const noexcept -> asset_browser::Capabilities {
     return {.importAssets = false,
             .createFolder = false,
             .createMaterial = false,
@@ -193,25 +191,24 @@ auto AssetBrowserVisualReview::HasCurrentFolderAsset(std::string_view stableId) 
     });
 }
 
-auto AssetBrowserVisualReview::Apply(std::span<const AssetBrowserIntent> intents)
+auto AssetBrowserVisualReview::Apply(std::span<const asset_browser::Intent> intents)
     -> Result<void> {
     auto next = *this;
     for (const auto& intent : intents) {
         DUCT_TRY(next.ApplyOne(intent));
     }
     next.RebuildModel();
-    DUCT_TRY(ValidateAssetBrowserModel(next.model_));
+    DUCT_TRY(asset_browser::ValidateModel(next.model_));
     *this = std::move(next);
     return Result<void>::Ok();
 }
 
-auto AssetBrowserVisualReview::ApplyOne(const AssetBrowserIntent& intent)
-    -> Result<void> {
+auto AssetBrowserVisualReview::ApplyOne(const asset_browser::Intent& intent) -> Result<void> {
     return std::visit(
         [this](const auto& value) -> Result<void> {
             using Intent = std::decay_t<decltype(value)>;
             auto outcome = Result<void>::Ok();
-            if constexpr (std::is_same_v<Intent, NavigateAssetBrowserBackIntent>) {
+            if constexpr (std::is_same_v<Intent, asset_browser::NavigateBackIntent>) {
                 if (state_.historyIndex == 0) {
                     return Result<void>::Err(ErrorCode::InvalidState,
                                              "Asset Browser visual review cannot navigate back",
@@ -222,7 +219,7 @@ auto AssetBrowserVisualReview::ApplyOne(const AssetBrowserIntent& intent)
                 state_.selectedAssetId.clear();
                 state_.selectedFolderId = state_.currentFolderId;
                 state_.surface.contentScroll = 0.0F;
-            } else if constexpr (std::is_same_v<Intent, NavigateAssetBrowserForwardIntent>) {
+            } else if constexpr (std::is_same_v<Intent, asset_browser::NavigateForwardIntent>) {
                 if (state_.historyIndex + 1 >= state_.history.size()) {
                     return Result<void>::Err(ErrorCode::InvalidState,
                                              "Asset Browser visual review cannot navigate forward",
@@ -233,7 +230,7 @@ auto AssetBrowserVisualReview::ApplyOne(const AssetBrowserIntent& intent)
                 state_.selectedAssetId.clear();
                 state_.selectedFolderId = state_.currentFolderId;
                 state_.surface.contentScroll = 0.0F;
-            } else if constexpr (std::is_same_v<Intent, NavigateAssetBrowserFolderIntent>) {
+            } else if constexpr (std::is_same_v<Intent, asset_browser::NavigateFolderIntent>) {
                 if (!HasFolder(value.stableId)) {
                     return Result<void>::Err(ErrorCode::FileNotFound,
                                              "Asset Browser visual review folder is unknown",
@@ -245,42 +242,41 @@ auto AssetBrowserVisualReview::ApplyOne(const AssetBrowserIntent& intent)
                     ++state_.historyIndex;
                     state_.currentFolderId = value.stableId;
                     state_.surface.contentScroll = 0.0F;
-                    state_.surface.openMenu = AssetBrowserMenu::None;
+                    state_.surface.openMenu = asset_browser::Menu::None;
                 }
                 state_.selectedAssetId.clear();
                 state_.selectedFolderId = state_.currentFolderId;
-            } else if constexpr (std::is_same_v<Intent, SetAssetBrowserSearchIntent>) {
+            } else if constexpr (std::is_same_v<Intent, asset_browser::SetSearchIntent>) {
                 if (value.search.size() > kMaximumSearchLength) {
                     return InvalidIntent("Asset Browser visual review search is too long");
                 }
                 state_.search = value.search;
                 state_.surface.contentScroll = 0.0F;
-            } else if constexpr (std::is_same_v<Intent, SetAssetBrowserFilterIntent>) {
+            } else if constexpr (std::is_same_v<Intent, asset_browser::SetFilterIntent>) {
                 if (!IsValidFilter(value.filter)) {
                     return InvalidIntent("Asset Browser visual review filter is invalid");
                 }
                 state_.filter = value.filter;
                 state_.surface.contentScroll = 0.0F;
-            } else if constexpr (std::is_same_v<Intent, SetAssetBrowserSortIntent>) {
+            } else if constexpr (std::is_same_v<Intent, asset_browser::SetSortIntent>) {
                 if (!IsValidSort(value.sort)) {
                     return InvalidIntent("Asset Browser visual review sort is invalid");
                 }
                 state_.sort = value.sort;
-            } else if constexpr (std::is_same_v<Intent, SetAssetBrowserViewModeIntent>) {
+            } else if constexpr (std::is_same_v<Intent, asset_browser::SetViewModeIntent>) {
                 if (!IsValidView(value.viewMode)) {
                     return InvalidIntent("Asset Browser visual review view is invalid");
                 }
                 state_.viewMode = value.viewMode;
                 state_.surface.contentScroll = 0.0F;
-            } else if constexpr (std::is_same_v<Intent, SetAssetBrowserThumbnailSizeIntent>) {
+            } else if constexpr (std::is_same_v<Intent, asset_browser::SetThumbnailSizeIntent>) {
                 if (!IsValidThumbnail(value.thumbnailSize)) {
                     return InvalidIntent("Asset Browser visual review thumbnail size is invalid");
                 }
                 state_.thumbnailSize = value.thumbnailSize;
-            } else if constexpr (std::is_same_v<Intent, SetAssetBrowserSourcesOpenIntent>) {
+            } else if constexpr (std::is_same_v<Intent, asset_browser::SetSourcesOpenIntent>) {
                 state_.surface.sourcesOpen = value.open;
-            } else if constexpr (std::is_same_v<Intent,
-                                                SetAssetBrowserFolderExpandedIntent>) {
+            } else if constexpr (std::is_same_v<Intent, asset_browser::SetFolderExpandedIntent>) {
                 if (!FolderExpandable(value.stableId)) {
                     return Result<void>::Err(
                         ErrorCode::InvalidState,
@@ -292,7 +288,7 @@ auto AssetBrowserVisualReview::ApplyOne(const AssetBrowserIntent& intent)
                 } else {
                     state_.collapsedFolderIds.insert(value.stableId);
                 }
-            } else if constexpr (std::is_same_v<Intent, SetAssetBrowserAssetExpandedIntent>) {
+            } else if constexpr (std::is_same_v<Intent, asset_browser::SetAssetExpandedIntent>) {
                 if (!value.stableId.empty() && !HasCurrentFolderAsset(value.stableId)) {
                     return Result<void>::Err(
                         ErrorCode::AssetNotFound,
@@ -304,7 +300,7 @@ auto AssetBrowserVisualReview::ApplyOne(const AssetBrowserIntent& intent)
                 } else {
                     state_.expandedAssetIds.erase(value.stableId);
                 }
-            } else if constexpr (std::is_same_v<Intent, SelectAssetBrowserAssetIntent>) {
+            } else if constexpr (std::is_same_v<Intent, asset_browser::SelectAssetIntent>) {
                 if (!value.stableId.empty() && !HasCurrentFolderAsset(value.stableId)) {
                     return Result<void>::Err(
                         ErrorCode::AssetNotFound,
@@ -313,7 +309,7 @@ auto AssetBrowserVisualReview::ApplyOne(const AssetBrowserIntent& intent)
                 }
                 state_.selectedAssetId = value.stableId;
                 state_.selectedFolderId.clear();
-            } else if constexpr (std::is_same_v<Intent, SelectAssetBrowserFolderIntent>) {
+            } else if constexpr (std::is_same_v<Intent, asset_browser::SelectFolderIntent>) {
                 if (!HasFolder(value.stableId)) {
                     return Result<void>::Err(
                         ErrorCode::FileNotFound,
@@ -322,35 +318,35 @@ auto AssetBrowserVisualReview::ApplyOne(const AssetBrowserIntent& intent)
                 }
                 state_.selectedFolderId = value.stableId;
                 state_.selectedAssetId.clear();
-            } else if constexpr (std::is_same_v<Intent, NewAssetBrowserFolderIntent> ||
-                                 std::is_same_v<Intent, BeginAssetBrowserFolderRenameIntent> ||
+            } else if constexpr (std::is_same_v<Intent, asset_browser::NewFolderIntent> ||
+                                 std::is_same_v<Intent, asset_browser::BeginFolderRenameIntent> ||
                                  std::is_same_v<Intent,
-                                                SetAssetBrowserFolderRenameDraftIntent> ||
-                                 std::is_same_v<Intent, CommitAssetBrowserFolderRenameIntent> ||
-                                 std::is_same_v<Intent, CancelAssetBrowserFolderRenameIntent> ||
-                                 std::is_same_v<Intent, TrashAssetBrowserFolderIntent>) {
+                                                asset_browser::SetFolderRenameDraftIntent> ||
+                                 std::is_same_v<Intent, asset_browser::CommitFolderRenameIntent> ||
+                                 std::is_same_v<Intent, asset_browser::CancelFolderRenameIntent> ||
+                                 std::is_same_v<Intent, asset_browser::TrashFolderIntent>) {
                 outcome = InvalidIntent("Asset Browser visual review rejects folder edit actions");
-            } else if constexpr (std::is_same_v<Intent, SetAssetBrowserSourceScrollIntent>) {
+            } else if constexpr (std::is_same_v<Intent, asset_browser::SetSourceScrollIntent>) {
                 if (!std::isfinite(value.offset) || value.offset < 0.0F) {
                     return InvalidIntent("Asset Browser visual review source scroll is invalid");
                 }
                 state_.surface.sourceScroll = value.offset;
-            } else if constexpr (std::is_same_v<Intent, SetAssetBrowserContentScrollIntent>) {
+            } else if constexpr (std::is_same_v<Intent, asset_browser::SetContentScrollIntent>) {
                 if (!std::isfinite(value.offset) || value.offset < 0.0F) {
                     return InvalidIntent("Asset Browser visual review content scroll is invalid");
                 }
                 state_.surface.contentScroll = value.offset;
-            } else if constexpr (std::is_same_v<Intent, SetAssetBrowserSourcesWidthIntent>) {
+            } else if constexpr (std::is_same_v<Intent, asset_browser::SetSourcesWidthIntent>) {
                 if (!std::isfinite(value.width) || value.width < 0.0F) {
                     return InvalidIntent("Asset Browser visual review sources width is invalid");
                 }
                 state_.surface.preferredSourcesWidth = value.width;
-            } else if constexpr (std::is_same_v<Intent, SetAssetBrowserOpenMenuIntent>) {
+            } else if constexpr (std::is_same_v<Intent, asset_browser::SetOpenMenuIntent>) {
                 if (!IsValidMenu(value.menu)) {
                     return InvalidIntent("Asset Browser visual review menu is invalid");
                 }
                 state_.surface.openMenu = value.menu;
-            } else if constexpr (std::is_same_v<Intent, RequestAssetBrowserActionIntent>) {
+            } else if constexpr (std::is_same_v<Intent, asset_browser::RequestActionIntent>) {
                 outcome = InvalidIntent("Asset Browser visual review rejects IO actions");
             }
             return outcome;

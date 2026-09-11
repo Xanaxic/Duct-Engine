@@ -9,15 +9,13 @@
 // This bridge lives in Scene (L5) because it depends on both Serialization (L3) and Resource (L4).
 #define DUCT_ASSET_REF_REFLECT(ConcreteResourceType)                                               \
     template <>                                                                                    \
-    constexpr auto                                                                                 \
-    duct::serial::DeducePropertyType<duct::resource::ResourceRef<ConcreteResourceType>>()          \
+    constexpr auto duct::serial::DeducePropertyType<duct::resource::Ref<ConcreteResourceType>>()   \
         -> duct::core::PropertyType {                                                              \
         return duct::core::PropertyType::AssetId;                                                  \
     }                                                                                              \
     namespace duct::serial {                                                                       \
-    template <>                                                                                    \
-    struct PropertyReflectionTraits<duct::resource::ResourceRef<ConcreteResourceType>> {           \
-        using Field = duct::resource::ResourceRef<ConcreteResourceType>;                           \
+    template <> struct PropertyReflectionTraits<duct::resource::Ref<ConcreteResourceType>> {       \
+        using Field = duct::resource::Ref<ConcreteResourceType>;                                   \
         [[nodiscard]] static constexpr auto Type() -> duct::core::PropertyType {                   \
             return duct::core::PropertyType::AssetId;                                              \
         }                                                                                          \

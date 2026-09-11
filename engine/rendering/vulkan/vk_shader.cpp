@@ -36,15 +36,15 @@ static constexpr std::uint32_t kSpirvMagicNumber = 0x07230203;
 
 // ── VulkanShaderModule ───────────────────────────────────────────
 
-VulkanShaderModule::VulkanShaderModule(VkDevice device, VkShaderModule module,
-                                       VkShaderStageFlagBits stage, std::string entryPoint)
+ShaderModule::ShaderModule(VkDevice device, VkShaderModule module, VkShaderStageFlagBits stage,
+                           std::string entryPoint)
     : device_(device), module_(module), stage_(stage), entryPoint_(std::move(entryPoint)) {}
 
-VulkanShaderModule::~VulkanShaderModule() {
+ShaderModule::~ShaderModule() {
     Destroy();
 }
 
-VulkanShaderModule::VulkanShaderModule(VulkanShaderModule&& other) noexcept
+ShaderModule::ShaderModule(ShaderModule&& other) noexcept
     : device_(other.device_), module_(other.module_), stage_(other.stage_),
       entryPoint_(std::move(other.entryPoint_)) {
     other.device_ = VK_NULL_HANDLE;
@@ -53,7 +53,7 @@ VulkanShaderModule::VulkanShaderModule(VulkanShaderModule&& other) noexcept
     other.entryPoint_ = "main";
 }
 
-auto VulkanShaderModule::operator=(VulkanShaderModule&& other) noexcept -> VulkanShaderModule& {
+auto ShaderModule::operator=(ShaderModule&& other) noexcept -> ShaderModule& {
     if (this != &other) {
         Destroy();
         device_ = other.device_;
@@ -70,18 +70,18 @@ auto VulkanShaderModule::operator=(VulkanShaderModule&& other) noexcept -> Vulka
 
 // ── Create ───────────────────────────────────────────────────────
 
-auto VulkanShaderModule::Create(VkDevice device, VkShaderStageFlagBits stage,
-                                std::span<const std::byte> spirvBytes, const char* entryPoint,
-                                const char* debugName) -> Result<VulkanShaderModule> {
+auto ShaderModule::Create(VkDevice device, VkShaderStageFlagBits stage,
+                          std::span<const std::byte> spirvBytes, const char* entryPoint,
+                          const char* debugName) -> Result<ShaderModule> {
     if (entryPoint == nullptr || entryPoint[0] == '\0') {
-        return Result<VulkanShaderModule>::Err(
-            ErrorCode::InvalidData, "VulkanShaderModule::Create: entryPoint must not be empty",
-            duct::ErrorSubsystem::Rendering);
+        return Result<ShaderModule>::Err(ErrorCode::InvalidData,
+                                         "VulkanShaderModule::Create: entryPoint must not be empty",
+                                         duct::ErrorSubsystem::Rendering);
     }
     // 1. Validate SPIR-V
     auto validateResult = ValidateSpirv(spirvBytes);
     if (validateResult.IsErr()) {
-        return Result<VulkanShaderModule>::Err(std::move(validateResult).TakeError());
+        return Result<ShaderModule>::Err(std::move(validateResult).TakeError());
     }
 
     // 2. Create VkShaderModule
@@ -93,7 +93,7 @@ auto VulkanShaderModule::Create(VkDevice device, VkShaderStageFlagBits stage,
     VkShaderModule module = VK_NULL_HANDLE;
     const VkResult result = vkCreateShaderModule(device, &createInfo, nullptr, &module);
     if (result != VK_SUCCESS) {
-        return Result<VulkanShaderModule>::Err(MakeVkError("vkCreateShaderModule", result));
+        return Result<ShaderModule>::Err(MakeVkError("vkCreateShaderModule", result));
     }
 
     // 3. Debug naming (best-effort)
@@ -106,12 +106,12 @@ auto VulkanShaderModule::Create(VkDevice device, VkShaderStageFlagBits stage,
                    static_cast<std::uint32_t>(stage), entryPoint,
                    debugName ? debugName : "(unnamed)");
 
-    return Result<VulkanShaderModule>::Ok(VulkanShaderModule(device, module, stage, entryPoint));
+    return Result<ShaderModule>::Ok(ShaderModule(device, module, stage, entryPoint));
 }
 
 // ── Destroy ──────────────────────────────────────────────────────
 
-void VulkanShaderModule::Destroy() noexcept {
+void ShaderModule::Destroy() noexcept {
     if (module_ != VK_NULL_HANDLE && device_ != VK_NULL_HANDLE) {
         vkDestroyShaderModule(device_, module_, nullptr);
     }

@@ -2,10 +2,10 @@
 
 namespace duct::gpu_runtime {
 
-auto GpuRuntime::CaptureLedgerSnapshot() const -> GpuRuntimeLedgerSnapshot {
+auto Runtime::CaptureLedgerSnapshot() const -> LedgerSnapshot {
     assert(state_ && state_->device != nullptr);
     std::lock_guard lock(state_->mutex);
-    GpuRuntimeLedgerSnapshot snapshot;
+    LedgerSnapshot snapshot;
     snapshot.descriptorCapacities = state_->descriptorCapacities;
     snapshot.descriptorHighWaterMarks = state_->descriptorHighWaterMarks;
     snapshot.bindlessCapacities = state_->bindlessCapacities;
@@ -46,28 +46,28 @@ auto GpuRuntime::CaptureLedgerSnapshot() const -> GpuRuntimeLedgerSnapshot {
         }
     }
     for (const auto& record : state_->uploads) {
-        if (record.state != GpuTicketState::Consumed && record.state != GpuTicketState::Failed) {
+        if (record.state != TicketState::Consumed && record.state != TicketState::Failed) {
             ++snapshot.uploadTicketCount;
         }
     }
     for (const auto& record : state_->readbacks) {
-        if (record.state != GpuTicketState::Consumed && record.state != GpuTicketState::Failed) {
+        if (record.state != TicketState::Consumed && record.state != TicketState::Failed) {
             ++snapshot.readbackTicketCount;
         }
     }
     return snapshot;
 }
 
-auto GpuRuntime::CaptureUploadSubmissionDiagnostics() const -> GpuUploadSubmissionDiagnostics {
+auto Runtime::CaptureUploadSubmissionDiagnostics() const -> UploadSubmissionDiagnostics {
     assert(state_ && state_->device != nullptr);
     std::lock_guard lock(state_->mutex);
     return state_->uploadSubmissionDiagnostics;
 }
 
-auto GpuRuntime::CaptureMemoryBudgetSnapshot() const -> rhi::GpuMemoryBudgetSnapshot {
+auto Runtime::CaptureMemoryBudgetSnapshot() const -> rhi::GpuMemoryBudgetSnapshot {
     assert(state_ && state_->device != nullptr);
     std::function<rhi::GpuMemoryBudgetSnapshot()> provider;
-    GpuMemoryPressureLevel deterministicPressure = GpuMemoryPressureLevel::Normal;
+    MemoryPressureLevel deterministicPressure = MemoryPressureLevel::Normal;
     {
         std::lock_guard lock(state_->mutex);
         provider = state_->budgetProvider;
@@ -82,7 +82,7 @@ auto GpuRuntime::CaptureMemoryBudgetSnapshot() const -> rhi::GpuMemoryBudgetSnap
 
     rhi::GpuMemoryBudgetSnapshot snapshot;
     snapshot.pressureLevel = deterministicPressure;
-    if (deterministicPressure != GpuMemoryPressureLevel::Normal) {
+    if (deterministicPressure != MemoryPressureLevel::Normal) {
         snapshot.diagnostics.push_back(rhi::GpuPressureDiagnostic{
             .kind = rhi::GpuPressureDiagnosticKind::Budget,
             .severity = IsCriticalPressure(deterministicPressure)
@@ -97,9 +97,9 @@ auto GpuRuntime::CaptureMemoryBudgetSnapshot() const -> rhi::GpuMemoryBudgetSnap
     return snapshot;
 }
 
-auto GpuRuntime::CapturePressureDiagnostics() const -> GpuRuntimePressureDiagnostics {
+auto Runtime::CapturePressureDiagnostics() const -> PressureDiagnostics {
     assert(state_ && state_->device != nullptr);
-    GpuRuntimePressureDiagnostics diagnostics;
+    PressureDiagnostics diagnostics;
     diagnostics.memoryBudget = CaptureMemoryBudgetSnapshot();
 
     std::lock_guard lock(state_->mutex);
@@ -114,7 +114,7 @@ auto GpuRuntime::CapturePressureDiagnostics() const -> GpuRuntimePressureDiagnos
             .severity =
                 critical ? rhi::GpuDiagnosticSeverity::Error : rhi::GpuDiagnosticSeverity::Warning,
             .pressureLevel =
-                critical ? GpuMemoryPressureLevel::Critical : GpuMemoryPressureLevel::Warning,
+                critical ? MemoryPressureLevel::Critical : MemoryPressureLevel::Warning,
             .owner = "GpuRuntime",
             .handleKind = "DescriptorPool",
             .debugName = DescriptorScopeName(scope),
@@ -167,7 +167,7 @@ auto GpuRuntime::CapturePressureDiagnostics() const -> GpuRuntimePressureDiagnos
             .severity =
                 critical ? rhi::GpuDiagnosticSeverity::Error : rhi::GpuDiagnosticSeverity::Warning,
             .pressureLevel =
-                critical ? GpuMemoryPressureLevel::Critical : GpuMemoryPressureLevel::Warning,
+                critical ? MemoryPressureLevel::Critical : MemoryPressureLevel::Warning,
             .owner = "GpuRuntime",
             .handleKind = "StagingRing",
             .debugName = "upload staging ring",
@@ -178,39 +178,38 @@ auto GpuRuntime::CapturePressureDiagnostics() const -> GpuRuntimePressureDiagnos
     return diagnostics;
 }
 
-auto GpuRuntime::CaptureSetupDiagnostics() const -> std::vector<GpuRuntimeSetupDiagnostic> {
+auto Runtime::CaptureSetupDiagnostics() const -> std::vector<SetupDiagnostic> {
     assert(state_ && state_->device != nullptr);
     const auto& profile = state_->device->GetFeatureProfile();
     const std::string owner = std::string("GpuRuntime/") + rhi::BackendName(profile.backend);
 
-    std::vector<GpuRuntimeSetupDiagnostic> diagnostics;
+    std::vector<SetupDiagnostic> diagnostics;
     diagnostics.push_back(MakeSetupDiagnostic(
-        GpuRuntimeSetupFeature::BufferDeviceAddress, profile.supportsBufferDeviceAddress, owner,
+        SetupFeature::BufferDeviceAddress, profile.supportsBufferDeviceAddress, owner,
         profile.supportsBufferDeviceAddress
             ? "buffer-device-address / GPU virtual address capability is available"
             : "DeviceAddressable buffers require buffer-device-address / GPU virtual address "
               "capability; current backend setup reports unsupported"));
     diagnostics.push_back(MakeSetupDiagnostic(
-        GpuRuntimeSetupFeature::AccelerationStructure, profile.supportsAccelerationStructures,
-        owner,
+        SetupFeature::AccelerationStructure, profile.supportsAccelerationStructures, owner,
         profile.supportsAccelerationStructures
             ? "acceleration-structure allocation domains are available"
             : "acceleration-structure BLAS/TLAS and scratch paths are unsupported by current "
               "backend setup"));
     diagnostics.push_back(MakeSetupDiagnostic(
-        GpuRuntimeSetupFeature::SparseTiledBinding, profile.supportsSparseTiledResources, owner,
+        SetupFeature::SparseTiledBinding, profile.supportsSparseTiledResources, owner,
         profile.supportsSparseTiledResources
             ? "sparse/tiled texture binding is available as an independent allocation strategy"
             : "sparse/tiled binding remains an independent allocation strategy and is unsupported "
               "by current backend setup"));
     diagnostics.push_back(MakeSetupDiagnostic(
-        GpuRuntimeSetupFeature::TextureCompression, profile.supportsTextureCompression, owner,
+        SetupFeature::TextureCompression, profile.supportsTextureCompression, owner,
         profile.supportsTextureCompression
             ? "texture compression profile/block layout capability is available"
             : "compressed texture residency requires explicit texture compression profile and "
               "block layout support; current backend setup reports unsupported"));
     diagnostics.push_back(MakeSetupDiagnostic(
-        GpuRuntimeSetupFeature::DefragRelocation, profile.supportsDefragRelocation, owner,
+        SetupFeature::DefragRelocation, profile.supportsDefragRelocation, owner,
         profile.supportsDefragRelocation
             ? "backing-block defrag relocation with descriptor rebind is available"
             : "backing-block relocation/descriptor-rebind defrag seam is defined but unsupported "
@@ -218,13 +217,13 @@ auto GpuRuntime::CaptureSetupDiagnostics() const -> std::vector<GpuRuntimeSetupD
     return diagnostics;
 }
 
-auto GpuRuntime::CaptureLeakReport() const -> GpuRuntimeLeakReport {
+auto Runtime::CaptureLeakReport() const -> LeakReport {
     assert(state_ && state_->device != nullptr);
     std::lock_guard lock(state_->mutex);
-    GpuRuntimeLeakReport report;
+    LeakReport report;
 
     for (const auto& record : state_->buffers) {
-        report.poolAllocations.push_back(GpuRuntimeLiveRecord{
+        report.poolAllocations.push_back(LiveRecord{
             .owner = "GpuRuntime",
             .handleKind = "Buffer",
             .debugName = DebugNameOrEmpty(record.desc.debugName),
@@ -234,7 +233,7 @@ auto GpuRuntime::CaptureLeakReport() const -> GpuRuntimeLeakReport {
         });
     }
     for (const auto& record : state_->textures) {
-        report.poolAllocations.push_back(GpuRuntimeLiveRecord{
+        report.poolAllocations.push_back(LiveRecord{
             .owner = "GpuRuntime",
             .handleKind = "Texture",
             .debugName = DebugNameOrEmpty(record.desc.debugName),
@@ -248,7 +247,7 @@ auto GpuRuntime::CaptureLeakReport() const -> GpuRuntimeLeakReport {
         if (record.state == AllocationRecordState::Free) {
             continue;
         }
-        GpuRuntimeLiveRecord live{
+        LiveRecord live{
             .owner = "GpuRuntime",
             .handleKind = AllocationResourceKindName(record.handle.kind),
             .debugName = DebugNameOrEmpty(record.desc.debugName),
@@ -267,7 +266,7 @@ auto GpuRuntime::CaptureLeakReport() const -> GpuRuntimeLeakReport {
         if (record.state == DescriptorRecordState::Free) {
             continue;
         }
-        report.descriptorAllocations.push_back(GpuRuntimeLiveRecord{
+        report.descriptorAllocations.push_back(LiveRecord{
             .owner = "GpuRuntime",
             .handleKind = "Descriptor",
             .debugName = DebugNameOrEmpty(record.debugName),
@@ -279,7 +278,7 @@ auto GpuRuntime::CaptureLeakReport() const -> GpuRuntimeLeakReport {
         if (record.state == BindlessRecordState::Free) {
             continue;
         }
-        report.bindlessSlots.push_back(GpuRuntimeLiveRecord{
+        report.bindlessSlots.push_back(LiveRecord{
             .owner = "GpuRuntime",
             .handleKind = BindlessKindName(record.handle.kind),
             .debugName = DebugNameOrEmpty(record.debugName),
@@ -288,10 +287,10 @@ auto GpuRuntime::CaptureLeakReport() const -> GpuRuntimeLeakReport {
         });
     }
     for (const auto& record : state_->uploads) {
-        if (record.state == GpuTicketState::Consumed || record.state == GpuTicketState::Failed) {
+        if (record.state == TicketState::Consumed || record.state == TicketState::Failed) {
             continue;
         }
-        report.uploadTickets.push_back(GpuRuntimeLiveRecord{
+        report.uploadTickets.push_back(LiveRecord{
             .owner = "GpuRuntime",
             .handleKind = "UploadTicket",
             .debugName = DebugNameOrEmpty(record.debugName),
@@ -301,10 +300,10 @@ auto GpuRuntime::CaptureLeakReport() const -> GpuRuntimeLeakReport {
         });
     }
     for (const auto& record : state_->readbacks) {
-        if (record.state == GpuTicketState::Consumed || record.state == GpuTicketState::Failed) {
+        if (record.state == TicketState::Consumed || record.state == TicketState::Failed) {
             continue;
         }
-        report.readbackTickets.push_back(GpuRuntimeLiveRecord{
+        report.readbackTickets.push_back(LiveRecord{
             .owner = "GpuRuntime",
             .handleKind = "ReadbackTicket",
             .debugName = DebugNameOrEmpty(record.debugName),

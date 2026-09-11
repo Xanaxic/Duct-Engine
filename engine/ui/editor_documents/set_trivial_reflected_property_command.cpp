@@ -61,7 +61,7 @@ struct MutableInstance {
 }
 
 [[nodiscard]] auto
-ResolveMutableInstance(scene::SceneWorld& sceneWorld, const ecs::ComponentEditorRegistry& editors,
+ResolveMutableInstance(scene::World& sceneWorld, const ecs::ComponentEditorRegistry& editors,
                        core::SceneEntityId sceneId, std::uint64_t componentTypeHash)
     -> Result<MutableInstance> {
     auto entity = sceneWorld.FindBySceneId(sceneId);
@@ -198,7 +198,7 @@ template <typename T>
 
 [[nodiscard]] auto ApplyStoredValue(const core::PropertyInfo& property,
                                     const SetTrivialReflectedPropertyCommand::PropertyValue& value,
-                                    void* instance, scene::SceneWorld& sceneWorld,
+                                    void* instance, scene::World& sceneWorld,
                                     ecs::EntityHandle entity, std::uint64_t componentTypeHash)
     -> Result<void> {
     using PT = core::PropertyType;
@@ -291,7 +291,7 @@ SetTrivialReflectedPropertyCommand::SetTrivialReflectedPropertyCommand(
       property_(std::move(property)), oldValue_(std::move(oldValue)),
       newValue_(std::move(newValue)) {}
 
-auto SetTrivialReflectedPropertyCommand::Create(scene::SceneWorld& sceneWorld,
+auto SetTrivialReflectedPropertyCommand::Create(scene::World& sceneWorld,
                                                 const ecs::ComponentEditorRegistry& editors,
                                                 core::SceneEntityId sceneId,
                                                 std::uint64_t componentTypeHash,

@@ -88,9 +88,10 @@ ResolveInspectorProperty(const InspectorPropertyAddress& address,
     return Result<core::PropertyInfo>::Ok(*found);
 }
 
-[[nodiscard]] auto ValidateInspectorValue(
-    const core::PropertyInfo& property, const InspectorPropertyValue& value,
-    const editor_framework::ReflectionContext& reflection) -> Result<const void*> {
+[[nodiscard]] auto ValidateInspectorValue(const core::PropertyInfo& property,
+                                          const inspector::PropertyValue& value,
+                                          const editor_framework::ReflectionContext& reflection)
+    -> Result<const void*> {
     switch (property.type) {
     case core::PropertyType::Bool:
         if (const auto* typed = std::get_if<bool>(&value)) {
@@ -140,9 +141,9 @@ ResolveInspectorProperty(const InspectorPropertyAddress& address,
                                     ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto AsPropertyEdit(const InspectorIntent& intent)
-    -> const EditInspectorPropertyIntent* {
-    return std::get_if<EditInspectorPropertyIntent>(&intent);
+[[nodiscard]] auto AsPropertyEdit(const inspector::Intent& intent)
+    -> const inspector::EditPropertyIntent* {
+    return std::get_if<inspector::EditPropertyIntent>(&intent);
 }
 
 } // namespace
@@ -442,16 +443,17 @@ auto SceneEditCoordinator::ActiveInspectorKey() const noexcept -> const UiKey* {
     return interaction_->InspectorKey();
 }
 
-auto SceneEditCoordinator::DispatchInspector(
-    std::span<const InspectorIntent> intents,
-    const InspectorOwnerObservation& observation, const InspectorProjection& projection,
-    const editor_framework::ReflectionContext& reflection) -> Result<void> {
+auto SceneEditCoordinator::DispatchInspector(std::span<const inspector::Intent> intents,
+                                             const inspector::OwnerObservation& observation,
+                                             const InspectorProjection& projection,
+                                             const editor_framework::ReflectionContext& reflection)
+    -> Result<void> {
     if (interaction_->Kind() == InteractionKind::GizmoTransform) {
         return Result<void>::Ok();
     }
 
     const auto makeCommand = [&](const InspectorPropertyAddress& address,
-                                 const InspectorPropertyValue& value)
+                                 const inspector::PropertyValue& value)
         -> Result<std::unique_ptr<editor_documents::SetTrivialReflectedPropertyCommand>> {
         if (editContext_->sceneWorld == nullptr) {
             return Result<std::unique_ptr<editor_documents::SetTrivialReflectedPropertyCommand>>::
@@ -510,7 +512,7 @@ auto SceneEditCoordinator::DispatchInspector(
         };
 
         switch (edit->phase) {
-        case PropertyEditPhase::Begin: {
+        case inspector::PropertyEditPhase::Begin: {
             std::size_t updateIndex = intents.size();
             std::size_t commitIndex = intents.size();
             for (std::size_t look = index + 1; look < intents.size(); ++look) {
@@ -518,15 +520,15 @@ auto SceneEditCoordinator::DispatchInspector(
                 if (next == nullptr || next->key != edit->key) {
                     continue;
                 }
-                if (next->phase == PropertyEditPhase::Begin ||
-                    next->phase == PropertyEditPhase::Cancel) {
+                if (next->phase == inspector::PropertyEditPhase::Begin ||
+                    next->phase == inspector::PropertyEditPhase::Cancel) {
                     break;
                 }
-                if (next->phase == PropertyEditPhase::Update &&
+                if (next->phase == inspector::PropertyEditPhase::Update &&
                     updateIndex == intents.size()) {
                     updateIndex = look;
                 }
-                if (next->phase == PropertyEditPhase::Commit) {
+                if (next->phase == inspector::PropertyEditPhase::Commit) {
                     commitIndex = look;
                     break;
                 }
@@ -572,7 +574,7 @@ auto SceneEditCoordinator::DispatchInspector(
             }
             break;
         }
-        case PropertyEditPhase::Update: {
+        case inspector::PropertyEditPhase::Update: {
             if (interaction_->Kind() != InteractionKind::InspectorProperty ||
                 interaction_->InspectorKey() == nullptr ||
                 *interaction_->InspectorKey() != edit->key) {
@@ -615,7 +617,7 @@ auto SceneEditCoordinator::DispatchInspector(
             }
             break;
         }
-        case PropertyEditPhase::Commit: {
+        case inspector::PropertyEditPhase::Commit: {
             if (interaction_->Kind() != InteractionKind::InspectorProperty ||
                 interaction_->InspectorKey() == nullptr ||
                 *interaction_->InspectorKey() != edit->key) {
@@ -634,7 +636,7 @@ auto SceneEditCoordinator::DispatchInspector(
             }
             break;
         }
-        case PropertyEditPhase::Cancel: {
+        case inspector::PropertyEditPhase::Cancel: {
             if (interaction_->Kind() != InteractionKind::InspectorProperty) {
                 break;
             }

@@ -13,14 +13,14 @@
 #include <variant>
 #include <vector>
 
-namespace duct::editor {
+namespace duct::editor::asset_browser {
 
-enum class AssetBrowserMenu : std::uint8_t {
+enum class Menu : std::uint8_t {
     None,
     Filter,
 };
 
-enum class AssetBrowserAction : std::uint8_t {
+enum class Action : std::uint8_t {
     Import,
     Refresh,
     Reimport,
@@ -33,15 +33,15 @@ enum class AssetBrowserAction : std::uint8_t {
     NewPrefab,
 };
 
-struct AssetBrowserUiState {
+struct UiState {
     float preferredSourcesWidth = 232.0F;
     float sourceScroll = 0.0F;
     float contentScroll = 0.0F;
     bool sourcesOpen = true;
-    AssetBrowserMenu openMenu = AssetBrowserMenu::None;
+    Menu openMenu = Menu::None;
 };
 
-struct AssetBrowserCapabilities {
+struct Capabilities {
     bool refresh = false;
     bool reimport = false;
     bool renameAssets = false;
@@ -56,12 +56,12 @@ struct AssetBrowserCapabilities {
     bool completeFolderRename = false;
 };
 
-struct AssetBrowserFonts {
+struct Fonts {
     ui_theme::FontBinding body{};
     ui_theme::FontBinding annotation{};
 };
 
-struct AssetBrowserStyle {
+struct Style {
     dgui::Color canvas = 0;
     dgui::Color browser = 0;
     dgui::Color toolbar = 0;
@@ -88,131 +88,122 @@ struct AssetBrowserStyle {
     dgui::Color textureNeutral = 0;
 };
 
-struct AssetBrowserDesc {
+struct Desc {
     dgui::Rect rect{};
-    AssetBrowserModel model{};
-    AssetBrowserUiState uiState{};
-    AssetBrowserFonts fonts{};
-    AssetBrowserStyle style{};
+    Model model{};
+    UiState uiState{};
+    Fonts fonts{};
+    Style style{};
     SurfaceAvailability availability{};
     std::string_view feedback{};
-    AssetBrowserCapabilities capabilities{};
+    Capabilities capabilities{};
     dgui::InputState input{};
     bool interactionEnabled = true;
 };
 
-struct NavigateAssetBrowserBackIntent {};
-struct NavigateAssetBrowserForwardIntent {};
+struct NavigateBackIntent {};
+struct NavigateForwardIntent {};
 
-struct NavigateAssetBrowserFolderIntent {
+struct NavigateFolderIntent {
     std::string stableId;
 };
 
-struct SetAssetBrowserSearchIntent {
+struct SetSearchIntent {
     std::string search;
 };
 
-struct SetAssetBrowserFilterIntent {
-    AssetBrowserFilter filter = AssetBrowserFilter::All;
+struct SetFilterIntent {
+    Filter filter = Filter::All;
 };
 
-struct SetAssetBrowserSortIntent {
-    AssetBrowserSort sort = AssetBrowserSort::Name;
+struct SetSortIntent {
+    Sort sort = Sort::Name;
 };
 
-struct SetAssetBrowserViewModeIntent {
-    AssetBrowserViewMode viewMode = AssetBrowserViewMode::Grid;
+struct SetViewModeIntent {
+    ViewMode viewMode = ViewMode::Grid;
 };
 
-struct SetAssetBrowserThumbnailSizeIntent {
-    AssetBrowserThumbnailSize thumbnailSize = AssetBrowserThumbnailSize::Medium;
+struct SetThumbnailSizeIntent {
+    ThumbnailSize thumbnailSize = ThumbnailSize::Medium;
 };
 
-struct SetAssetBrowserSourcesOpenIntent {
+struct SetSourcesOpenIntent {
     bool open = true;
 };
 
-struct SetAssetBrowserFolderExpandedIntent {
+struct SetFolderExpandedIntent {
     std::string stableId;
     bool expanded = false;
 };
 
-struct SetAssetBrowserAssetExpandedIntent {
+struct SetAssetExpandedIntent {
     std::string stableId;
     bool expanded = false;
 };
 
-struct SelectAssetBrowserAssetIntent {
+struct SelectAssetIntent {
     std::string stableId;
 };
 
-struct SelectAssetBrowserFolderIntent {
+struct SelectFolderIntent {
     std::string stableId;
 };
 
-struct NewAssetBrowserFolderIntent {
+struct NewFolderIntent {
     std::string parentFolderId;
 };
 
-struct BeginAssetBrowserFolderRenameIntent {
+struct BeginFolderRenameIntent {
     std::string stableId;
 };
 
-struct SetAssetBrowserFolderRenameDraftIntent {
+struct SetFolderRenameDraftIntent {
     std::string name;
 };
 
-struct CommitAssetBrowserFolderRenameIntent {};
+struct CommitFolderRenameIntent {};
 
-struct CancelAssetBrowserFolderRenameIntent {};
+struct CancelFolderRenameIntent {};
 
-struct TrashAssetBrowserFolderIntent {
+struct TrashFolderIntent {
     std::string stableId;
 };
 
-struct SetAssetBrowserSourceScrollIntent {
+struct SetSourceScrollIntent {
     float offset = 0.0F;
 };
 
-struct SetAssetBrowserContentScrollIntent {
+struct SetContentScrollIntent {
     float offset = 0.0F;
 };
 
-struct SetAssetBrowserSourcesWidthIntent {
+struct SetSourcesWidthIntent {
     float width = 0.0F;
 };
 
-struct SetAssetBrowserOpenMenuIntent {
-    AssetBrowserMenu menu = AssetBrowserMenu::None;
+struct SetOpenMenuIntent {
+    Menu menu = Menu::None;
 };
 
-struct RequestAssetBrowserActionIntent {
-    AssetBrowserAction action = AssetBrowserAction::Import;
+struct RequestActionIntent {
+    Action action = Action::Import;
 };
 
-using AssetBrowserIntent =
-    std::variant<NavigateAssetBrowserBackIntent, NavigateAssetBrowserForwardIntent,
-                 NavigateAssetBrowserFolderIntent, SetAssetBrowserSearchIntent,
-                 SetAssetBrowserFilterIntent, SetAssetBrowserSortIntent,
-                 SetAssetBrowserViewModeIntent, SetAssetBrowserThumbnailSizeIntent,
-                 SetAssetBrowserSourcesOpenIntent, SetAssetBrowserFolderExpandedIntent,
-                 SetAssetBrowserAssetExpandedIntent, SelectAssetBrowserAssetIntent,
-                 SelectAssetBrowserFolderIntent, NewAssetBrowserFolderIntent,
-                 BeginAssetBrowserFolderRenameIntent,
-                 SetAssetBrowserFolderRenameDraftIntent,
-                 CommitAssetBrowserFolderRenameIntent,
-                 CancelAssetBrowserFolderRenameIntent, TrashAssetBrowserFolderIntent,
-                 SetAssetBrowserSourceScrollIntent,
-                 SetAssetBrowserContentScrollIntent, SetAssetBrowserSourcesWidthIntent,
-                 SetAssetBrowserOpenMenuIntent, RequestAssetBrowserActionIntent>;
+using Intent =
+    std::variant<NavigateBackIntent, NavigateForwardIntent, NavigateFolderIntent, SetSearchIntent,
+                 SetFilterIntent, SetSortIntent, SetViewModeIntent, SetThumbnailSizeIntent,
+                 SetSourcesOpenIntent, SetFolderExpandedIntent, SetAssetExpandedIntent,
+                 SelectAssetIntent, SelectFolderIntent, NewFolderIntent, BeginFolderRenameIntent,
+                 SetFolderRenameDraftIntent, CommitFolderRenameIntent, CancelFolderRenameIntent,
+                 TrashFolderIntent, SetSourceScrollIntent, SetContentScrollIntent,
+                 SetSourcesWidthIntent, SetOpenMenuIntent, RequestActionIntent>;
 
-struct AssetBrowserResult {
-    std::vector<AssetBrowserIntent> intents;
+struct DrawResult {
+    std::vector<Intent> intents;
 };
 
-[[nodiscard]] auto DrawAssetBrowser(dgui::Canvas& canvas,
-                                          const dgui::Context& dguiContext,
-                                          const AssetBrowserDesc& desc)
-    -> Result<AssetBrowserResult>;
+[[nodiscard]] auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& desc)
+    -> Result<DrawResult>;
 
-} // namespace duct::editor
+} // namespace duct::editor::asset_browser

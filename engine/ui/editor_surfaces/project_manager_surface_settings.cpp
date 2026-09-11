@@ -14,14 +14,13 @@
 #include <utility>
 #include <vector>
 
-namespace duct::editor::detail {
+namespace duct::editor::project_manager {
 
 [[nodiscard]] auto DrawSettingsModal(const DrawContext& context, const dgui::Vec2& origin,
-                                     const dgui::Vec2& canvasSize,
-                                     ProjectManagerSurfaceState& state,
-                                     ProjectManagerSurfaceResult& surfaceResult) -> Result<void> {
-    auto layoutResult = ResolveProjectManagerSettingsModalLayout(
-        canvasSize.x / context.uiScale.Value(), canvasSize.y / context.uiScale.Value());
+                                     const dgui::Vec2& canvasSize, SurfaceState& state,
+                                     SurfaceResult& surfaceResult) -> Result<void> {
+    auto layoutResult = ResolveSettingsModalLayout(canvasSize.x / context.uiScale.Value(),
+                                                   canvasSize.y / context.uiScale.Value());
     if (layoutResult.IsErr()) {
         return Result<void>::Err(std::move(layoutResult).TakeError());
     }
@@ -172,7 +171,7 @@ namespace duct::editor::detail {
                     result = Result<void>::Err(std::move(scale).TakeError());
                 } else if (scale.IsOk() &&
                            selectedScale != static_cast<int>(state.settingsDisplayScale)) {
-                    surfaceResult.intents.emplace_back(ProjectManagerSelectUiScale{
+                    surfaceResult.intents.emplace_back(SelectUiScale{
                         .scale = static_cast<ui_runtime::UserScale>(selectedScale),
                     });
                 }
@@ -188,9 +187,8 @@ namespace duct::editor::detail {
                 if (result.IsOk() && location.IsErr()) {
                     result = Result<void>::Err(std::move(location).TakeError());
                 } else if (result.IsOk()) {
-                    AppendProjectManagerBrowseIntent(location.Unwrap(),
-                                                     ProjectManagerBrowseTarget::DefaultLocation,
-                                                     surfaceResult);
+                    AppendBrowseIntent(location.Unwrap(), BrowseTarget::DefaultLocation,
+                                       surfaceResult);
                 }
                 y += layout.rowHeight;
                 auto startupRect = drawSettingsRow("On Launch");
@@ -264,4 +262,4 @@ namespace duct::editor::detail {
     return result;
 }
 
-} // namespace duct::editor::detail
+} // namespace duct::editor::project_manager

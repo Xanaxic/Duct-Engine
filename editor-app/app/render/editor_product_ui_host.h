@@ -27,7 +27,7 @@
 #include <vector>
 
 namespace duct::frame_graph {
-class FrameGraph;
+class Graph;
 }
 
 namespace duct::platform {
@@ -108,7 +108,7 @@ class ProductUiHost final : public render::IFrameRetirementSubscriber,
                                             std::uint32_t frameSlot,
                                             render::FrameSerial renderSerial) -> Result<void>;
     [[nodiscard]] auto
-    BuildMultiViewportFrameGraph(frame_graph::FrameGraph& frameGraph,
+    BuildMultiViewportFrameGraph(frame_graph::Graph& frameGraph,
                                  std::span<const rhi::AcquiredPresentationTarget> acquiredTargets,
                                  rhi::FrameResourceContext frameResource,
                                  render::FrameSerial renderSerial, rhi::ClearColor clearColor,

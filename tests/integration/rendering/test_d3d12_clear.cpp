@@ -56,7 +56,7 @@ TEST(D3D12ClearIntegration, ClearsMultipleFramesAndHandlesResize) {
     auto logResult = duct::log::Init();
     ASSERT_TRUE(logResult.IsOk()) << logResult.GetError().Message();
 
-    duct::platform::PlatformInitDesc platformDesc;
+    duct::platform::InitDesc platformDesc;
     platformDesc.appName = "Duct Test - D3D12 Clear";
 
     auto platformResult = duct::platform::Platform::Create(platformDesc);

@@ -224,7 +224,7 @@ TEST(EditorProductUiHost, CleanColdHostCanShutdownAndDestructWithoutGpuServices)
 
 TEST(EditorWorkbenchInitialization, DoesNotRequireFrameScopedTheme) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     duct::app::EngineContext engine{
         .world = &world,
         .sceneWorld = &sceneWorld,
@@ -275,7 +275,7 @@ TEST(EditorWorkbenchInitialization, ConsumesDocumentSceneAndWorkspaceStartupGate
     }
 
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     duct::app::EngineContext engine{
         .world = &world,
         .sceneWorld = &sceneWorld,

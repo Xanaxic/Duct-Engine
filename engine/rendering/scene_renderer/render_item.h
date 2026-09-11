@@ -59,8 +59,8 @@ struct RenderItem {
 
     duct::core::AssetId meshAssetId{};
     duct::core::AssetId materialAssetId{};
-    duct::resource::ResourceHandle<duct::resource::MeshResource> resolvedMesh{};
-    duct::resource::ResourceHandle<duct::resource::MaterialResource> resolvedMaterial{};
+    duct::resource::Handle<duct::resource::MeshResource> resolvedMesh{};
+    duct::resource::Handle<duct::resource::MaterialResource> resolvedMaterial{};
 
     duct::math::float4x4 worldFromLocal = duct::math::float4x4::Identity();
     duct::math::float4x4 previousWorldFromLocal = duct::math::float4x4::Identity();

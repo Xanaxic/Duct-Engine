@@ -28,7 +28,7 @@ namespace {
 
 class SceneEditDocument final : public editor_framework::IDocument {
   public:
-    explicit SceneEditDocument(scene::SceneWorld& world) : context_(world) {}
+    explicit SceneEditDocument(scene::World& world) : context_(world) {}
 
     [[nodiscard]] auto Id() const noexcept -> editor_framework::DocumentId override {
         return editor_framework::DocumentId::FromTransient(
@@ -59,7 +59,7 @@ class SceneEditDocument final : public editor_framework::IDocument {
 
 struct BoxPlacementHarness {
     ecs::World world{};
-    scene::SceneWorld sceneWorld{world};
+    scene::World sceneWorld{world};
     editor_framework::EditContext editContext{};
     SceneInteractionSession interaction{};
     SelectionController selection{};

@@ -13,7 +13,6 @@ using duct::networking::NetworkEntityId;
 using duct::networking::PacketWriter;
 using duct::replication::AnnounceEntry;
 using duct::replication::IdMap;
-using duct::scene::SceneWorld;
 
 TEST(ReplicationAnnounce, EncodeDecodeRoundTripAndGoldenBytes) {
     const AnnounceEntry entry{.networkId = NetworkEntityId{0x11223344U},
@@ -39,7 +38,7 @@ TEST(ReplicationAnnounce, EncodeDecodeRoundTripAndGoldenBytes) {
 
 TEST(ReplicationAnnounce, ApplyResolvesSceneIdThroughSceneWorld) {
     World world;
-    SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     const SceneEntityId id{0x1234ULL, 0x5678ULL};
     auto entity = sceneWorld.CreateEntityWithId(id);
     ASSERT_TRUE(entity.IsOk()) << entity.GetError().Message();
@@ -55,7 +54,7 @@ TEST(ReplicationAnnounce, ApplyResolvesSceneIdThroughSceneWorld) {
 
 TEST(ReplicationAnnounce, UnknownSceneIdFailsEntityNotFound) {
     World world;
-    SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     const AnnounceEntry entry{.networkId = NetworkEntityId{9},
                               .sceneId = SceneEntityId{0x1ULL, 0x2ULL}};
     auto bytes = duct::replication::EncodeAnnounce(std::span<const AnnounceEntry>{&entry, 1});
@@ -69,7 +68,7 @@ TEST(ReplicationAnnounce, UnknownSceneIdFailsEntityNotFound) {
 
 TEST(ReplicationAnnounce, ApplyIsAtomicWhenLaterEntryFails) {
     World world;
-    SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     const SceneEntityId knownId{0x1234ULL, 0x5678ULL};
     auto entity = sceneWorld.CreateEntityWithId(knownId);
     ASSERT_TRUE(entity.IsOk()) << entity.GetError().Message();

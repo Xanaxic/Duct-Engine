@@ -12,7 +12,7 @@ using namespace duct;
 
 TEST(SceneWorld, ConstructorCreatesDirtyQueue) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
 
     auto queueResult = world.GetSingleton<scene::TransformDirtyQueue>();
     ASSERT_TRUE(queueResult.IsOk());
@@ -27,7 +27,7 @@ TEST(SceneWorld, ConstructorPreservesExistingDirtyQueue) {
     queue.entities.push_back(sentinel);
     queue.queued.insert(sentinel);
 
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
 
     auto& preserved = world.GetSingleton<scene::TransformDirtyQueue>().Unwrap().get();
     ASSERT_EQ(preserved.entities.size(), 1u);
@@ -37,7 +37,7 @@ TEST(SceneWorld, ConstructorPreservesExistingDirtyQueue) {
 
 TEST(SceneWorld, CreateEntityAddsSceneComponents) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
 
     auto entity = sceneWorld.CreateEntity().Unwrap();
     ASSERT_TRUE(world.IsEntityValid(entity));
@@ -62,7 +62,7 @@ TEST(SceneWorld, CreateEntityAddsSceneComponents) {
 
 TEST(SceneWorld, CreateEntityMintsUniqueIds) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
 
     auto a = sceneWorld.CreateEntity().Unwrap();
     auto b = sceneWorld.CreateEntity().Unwrap();
@@ -71,7 +71,7 @@ TEST(SceneWorld, CreateEntityMintsUniqueIds) {
 
 TEST(SceneWorld, CreateEntityWithIdRejectsNullAndDuplicate) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
 
     auto nullRes = sceneWorld.CreateEntityWithId(core::SceneEntityId::Null());
     ASSERT_TRUE(nullRes.IsErr());
@@ -87,7 +87,7 @@ TEST(SceneWorld, CreateEntityWithIdRejectsNullAndDuplicate) {
 
 TEST(SceneWorld, DestroyEntityRemovesFromIdIndex) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
 
     auto entity = sceneWorld.CreateEntity().Unwrap();
     auto id = sceneWorld.GetSceneId(entity).value();
@@ -97,7 +97,7 @@ TEST(SceneWorld, DestroyEntityRemovesFromIdIndex) {
 
 TEST(SceneWorld, StaleSceneIdIndexAfterDirectRemove) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
 
     auto entity = sceneWorld.CreateEntity().Unwrap();
     auto id = sceneWorld.GetSceneId(entity).value();
@@ -111,7 +111,7 @@ TEST(SceneWorld, StaleSceneIdIndexAfterDirectRemove) {
 
 TEST(SceneWorld, StaleSceneIdIndexAfterDirectMutation) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
 
     auto entity = sceneWorld.CreateEntity().Unwrap();
     auto oldId = sceneWorld.GetSceneId(entity).value();
@@ -126,7 +126,7 @@ TEST(SceneWorld, StaleSceneIdIndexAfterDirectMutation) {
 
 TEST(SceneWorld, SetParentAndGetParent) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
 
     auto parent = sceneWorld.CreateEntity().Unwrap();
     auto child = sceneWorld.CreateEntity().Unwrap();
@@ -145,7 +145,7 @@ TEST(SceneWorld, SetParentAndGetParent) {
 
 TEST(SceneWorld, ClearParent) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
 
     auto parent = sceneWorld.CreateEntity().Unwrap();
     auto child = sceneWorld.CreateEntity().Unwrap();
@@ -162,7 +162,7 @@ TEST(SceneWorld, ClearParent) {
 
 TEST(SceneWorld, ClearParentMarksChildDirty) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
 
     auto parent = sceneWorld.CreateEntity().Unwrap();
     auto child = sceneWorld.CreateEntity().Unwrap();
@@ -179,7 +179,7 @@ TEST(SceneWorld, ClearParentMarksChildDirty) {
 
 TEST(SceneWorld, DirtyQueueDeduplicatesRepeatedMarks) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
 
     auto parent = sceneWorld.CreateEntity().Unwrap();
     auto child = sceneWorld.CreateEntity().Unwrap();
@@ -201,7 +201,7 @@ TEST(SceneWorld, DirtyQueueDeduplicatesRepeatedMarks) {
 
 TEST(SceneWorld, MarkTransformDirtyQueuesAndDeduplicates) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
 
     auto entity = sceneWorld.CreateEntity().Unwrap();
     auto& queue = world.GetSingleton<scene::TransformDirtyQueue>().Unwrap().get();
@@ -222,7 +222,7 @@ TEST(SceneWorld, MarkTransformDirtyQueuesAndDeduplicates) {
 
 TEST(SceneWorld, SetTransformWritesValueAndMarksDirty) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
 
     auto entity = sceneWorld.CreateEntity().Unwrap();
     auto& queue = world.GetSingleton<scene::TransformDirtyQueue>().Unwrap().get();
@@ -246,7 +246,7 @@ TEST(SceneWorld, SetTransformWritesValueAndMarksDirty) {
 
 TEST(SceneWorld, TransformDirtyApiRejectsInvalidAndIncompleteEntities) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
 
     auto invalid = ecs::EntityHandle::Null();
     auto markInvalid = sceneWorld.MarkTransformDirty(invalid);
@@ -274,7 +274,7 @@ TEST(SceneWorld, TransformDirtyApiRejectsInvalidAndIncompleteEntities) {
 
 TEST(SceneWorld, SetParentRejectsMissingTransformDirtyWithoutMutation) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
 
     auto parent = sceneWorld.CreateEntity().Unwrap();
     auto child = world.CreateEntity();
@@ -289,7 +289,7 @@ TEST(SceneWorld, SetParentRejectsMissingTransformDirtyWithoutMutation) {
 
 TEST(SceneWorld, SelfParentRejected) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
 
     auto e = sceneWorld.CreateEntity().Unwrap();
     auto result = sceneWorld.SetParent(e, e);
@@ -298,7 +298,7 @@ TEST(SceneWorld, SelfParentRejected) {
 
 TEST(SceneWorld, AncestorCycleRejected) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
 
     auto grandparent = sceneWorld.CreateEntity().Unwrap();
     auto parent = sceneWorld.CreateEntity().Unwrap();
@@ -314,7 +314,7 @@ TEST(SceneWorld, AncestorCycleRejected) {
 
 TEST(SceneWorld, DestroyCascadesChildren) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
 
     auto parent = sceneWorld.CreateEntity().Unwrap();
     auto child = sceneWorld.CreateEntity().Unwrap();
@@ -327,7 +327,7 @@ TEST(SceneWorld, DestroyCascadesChildren) {
 
 TEST(SceneWorld, DestroyRemovesChildFromParent) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
 
     auto parent = sceneWorld.CreateEntity().Unwrap();
     auto child = sceneWorld.CreateEntity().Unwrap();
@@ -343,7 +343,7 @@ TEST(SceneWorld, DestroyRemovesChildFromParent) {
 
 TEST(SceneWorld, SetNameAndGetName) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
 
     auto e = sceneWorld.CreateEntity().Unwrap();
     ASSERT_TRUE(sceneWorld.SetName(e, "TestEntity").IsOk());
@@ -356,7 +356,7 @@ TEST(SceneWorld, SetNameAndGetName) {
 
 TEST(SceneWorld, FindByName) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
 
     auto e1 = sceneWorld.CreateEntity().Unwrap();
     auto e2 = sceneWorld.CreateEntity().Unwrap();
@@ -379,7 +379,7 @@ TEST(SceneWorld, FindByName) {
 
 TEST(SceneWorld, TagSetAndFind) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
 
     auto e = sceneWorld.CreateEntity().Unwrap();
     ASSERT_TRUE(sceneWorld.SetTag(e, "Player").IsOk());
@@ -391,7 +391,7 @@ TEST(SceneWorld, TagSetAndFind) {
 
 TEST(SceneWorld, TagDuplicateRejected) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
 
     auto e1 = sceneWorld.CreateEntity().Unwrap();
     auto e2 = sceneWorld.CreateEntity().Unwrap();
@@ -404,7 +404,7 @@ TEST(SceneWorld, TagDuplicateRejected) {
 
 TEST(SceneWorld, StaleTagIndexAfterDirectRemove) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
 
     auto oldEntity = sceneWorld.CreateEntity().Unwrap();
     auto newEntity = sceneWorld.CreateEntity().Unwrap();
@@ -422,7 +422,7 @@ TEST(SceneWorld, StaleTagIndexAfterDirectRemove) {
 
 TEST(SceneWorld, StaleTagIndexAfterDirectMutation) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
 
     auto oldEntity = sceneWorld.CreateEntity().Unwrap();
     auto newEntity = sceneWorld.CreateEntity().Unwrap();
@@ -437,7 +437,7 @@ TEST(SceneWorld, StaleTagIndexAfterDirectMutation) {
 
 TEST(SceneWorld, TagEmptyStringRemovesTag) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
 
     auto e = sceneWorld.CreateEntity().Unwrap();
     ASSERT_TRUE(sceneWorld.SetTag(e, "TempTag").IsOk());
@@ -449,7 +449,7 @@ TEST(SceneWorld, TagEmptyStringRemovesTag) {
 
 TEST(SceneWorld, RebuildIndicesDetectsDuplicates) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
 
     auto e1 = sceneWorld.CreateEntity().Unwrap();
     auto e2 = sceneWorld.CreateEntity().Unwrap();
@@ -470,7 +470,7 @@ TEST(SceneWorld, RebuildIndicesDetectsDuplicates) {
 
 TEST(SceneWorld, InvalidHandleReturnsError) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
 
     auto nullH = ecs::EntityHandle::Null();
     ASSERT_TRUE(sceneWorld.DestroyEntity(nullH).IsErr());

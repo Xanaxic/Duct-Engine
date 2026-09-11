@@ -34,7 +34,7 @@ using duct::imgui_backend::MultiViewportBudgetDesc;
 using duct::imgui_backend::MultiViewportPolicy;
 using duct::imgui_backend::detail::ImGuiViewportPointerStateAccess;
 using duct::platform::Platform;
-using duct::platform::PlatformInitDesc;
+using duct::platform::InitDesc;
 using duct::platform::PointerRoutingPolicy;
 using duct::platform::Window;
 using duct::platform::WindowDesc;
@@ -50,7 +50,7 @@ struct RequiredHarness {
     ImGuiViewportBackend viewports;
 
     [[nodiscard]] auto Initialize(PointerRoutingPolicy pointerPolicy) -> duct::Result<void> {
-        auto platformResult = Platform::Create(PlatformInitDesc{
+        auto platformResult = Platform::Create(InitDesc{
             .appName = "ImGui Viewport Backend Test",
             .pointerRouting = pointerPolicy,
         });
@@ -1457,7 +1457,7 @@ TEST(ImGuiViewportBackend, TargetCreateFailureRollsBackHiddenAuxiliaryAndQueuesT
 }
 
 TEST(ImGuiViewportBackend, RequiredFrameGraphConsumesFinalizedPacketInOnePreparedBatch) {
-    auto platformResult = Platform::Create(PlatformInitDesc{
+    auto platformResult = Platform::Create(InitDesc{
         .appName = "ImGui Required FrameGraph Test",
         .pointerRouting = PointerRoutingPolicy::CrossWindowDrag,
     });
@@ -1517,7 +1517,7 @@ TEST(ImGuiViewportBackend, RequiredFrameGraphConsumesFinalizedPacketInOnePrepare
         .target = device.PrimaryPresentationTarget(),
         .info = targetInfo.Unwrap(),
     };
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     const std::size_t writesBefore = device.GetWriteBufferCount();
     auto built =
         backend.BuildMultiViewportFrameGraph(graph, std::span{&acquired, 1U},

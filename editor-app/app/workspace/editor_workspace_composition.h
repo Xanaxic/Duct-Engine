@@ -14,31 +14,30 @@ namespace duct::dgui {
 class Frame;
 } // namespace duct::dgui
 
-namespace duct::editor {
+namespace duct::editor::workspace {
 
-struct WorkspaceFrameDesc {
+struct FrameDesc {
     const FrozenPaneRegistry& paneRegistry;
-    const WorkspaceAcceptedState& acceptedState;
-    const WorkspaceGeometry& geometry;
-    std::span<const WorkspaceNodeId> roots;
+    const AcceptedState& acceptedState;
+    const Geometry& geometry;
+    std::span<const NodeId> roots;
     dgui::Frame& frame;
-    WorkspaceFeedbackView feedback;
-    WorkspaceHostId host = WorkspaceHostId::Primary();
-    WorkspaceHostId pointerHost = WorkspaceHostId::Primary();
+    FeedbackView feedback;
+    HostId host = HostId::Primary();
+    HostId pointerHost = HostId::Primary();
     std::uint64_t revision = 0;
     std::uint64_t geometryGeneration = 0;
     float frameDeltaSeconds = 0.0F;
-    WorkspaceSizeTier sizeTier = WorkspaceSizeTier::UsableMinimum;
+    SizeTier sizeTier = SizeTier::UsableMinimum;
     ui_runtime::LayoutScale uiScale;
     bool interactionEnabled = true;
     bool productShell = false;
 };
 
-struct WorkspaceFrameResult {
-    std::vector<WorkspaceIntent> intents;
+struct FrameResult {
+    std::vector<Intent> intents;
 };
 
-[[nodiscard]] auto ComposeWorkspaceFrame(const WorkspaceFrameDesc& desc)
-    -> Result<WorkspaceFrameResult>;
+[[nodiscard]] auto ComposeFrame(const FrameDesc& desc) -> Result<FrameResult>;
 
-} // namespace duct::editor
+} // namespace duct::editor::workspace

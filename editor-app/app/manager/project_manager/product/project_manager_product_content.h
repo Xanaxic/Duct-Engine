@@ -10,12 +10,12 @@
 #include <string>
 #include <vector>
 
-namespace duct::editor {
+namespace duct::editor::project_manager {
 
-class ProjectManagerProductContent {
+class ProductContent {
   public:
-    [[nodiscard]] auto Rebuild(const ProjectManagerController& controller) -> Result<void>;
-    [[nodiscard]] auto View() -> ProjectManagerContentView;
+    [[nodiscard]] auto Rebuild(const Controller& controller) -> Result<void>;
+    [[nodiscard]] auto View() -> ContentView;
     void SetLastScanSummary(std::string summary);
 
   private:
@@ -27,7 +27,7 @@ class ProjectManagerProductContent {
         std::string diagnostic;
         std::string meta;
         std::string status;
-        ProjectManagerTagTone statusTone = ProjectManagerTagTone::Neutral;
+        TagTone statusTone = TagTone::Neutral;
         bool favorite = false;
         bool missingPath = false;
         std::uint64_t lastOpenedUnixSeconds = 0;
@@ -44,14 +44,14 @@ class ProjectManagerProductContent {
         std::string descriptionLine1;
         std::string descriptionLine2;
         std::string engineVersion;
-        ProjectManagerTemplateSource source = ProjectManagerTemplateSource::BuiltIn;
+        TemplateSource source = TemplateSource::BuiltIn;
         std::vector<std::string> includes;
     };
 
     std::vector<OwnedProject> projects_;
     std::vector<OwnedTemplate> templates_;
-    std::vector<ProjectManagerProjectView> projectViews_;
-    std::vector<ProjectManagerTemplateView> templateViews_;
+    std::vector<ProjectView> projectViews_;
+    std::vector<TemplateView> templateViews_;
     std::vector<std::vector<std::string_view>> templateIncludeViews_;
     std::string statusEngineText_;
     std::string projectCountText_;
@@ -60,9 +60,9 @@ class ProjectManagerProductContent {
     std::string templateCountText_;
     std::string newProjectEngineText_;
     std::string customTemplateEngineText_;
-    ProjectManagerIndexState controllerIndexState_ = ProjectManagerIndexState::ReadyEmpty;
+    IndexState controllerIndexState_ = IndexState::ReadyEmpty;
     std::array<std::string, 3> projectSortItems_{};
     std::array<const char*, 3> projectSortItemViews_{};
 };
 
-} // namespace duct::editor
+} // namespace duct::editor::project_manager

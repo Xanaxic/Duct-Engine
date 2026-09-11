@@ -13,7 +13,7 @@
 #include <optional>
 
 namespace duct::frame_graph {
-class FrameGraph;
+class Graph;
 struct Physicalization;
 } // namespace duct::frame_graph
 
@@ -25,9 +25,9 @@ namespace duct::render_pipeline_forward {
 
 // Typed Forward controls. Product code consumes PipelineControls; this type is
 // Forward-internal and is adapted by ForwardRuntimeControlAdapter in the provider.
-class ForwardRuntimeControls {
+class RuntimeControls {
   public:
-    virtual ~ForwardRuntimeControls() = default;
+    virtual ~RuntimeControls() = default;
 
     virtual void
     SetFrameResourceContext(std::optional<rhi::FrameResourceContext> context) noexcept = 0;
@@ -43,18 +43,16 @@ class ForwardRuntimeControls {
         -> std::optional<render::DepthGraphBinding> = 0;
     [[nodiscard]] virtual auto GetPublishedDisplayColor() const noexcept
         -> std::optional<render::ColorGraphBinding> = 0;
-    [[nodiscard]] virtual auto GetFrameDiagnostics() const noexcept
-        -> ForwardPipelineFrameDiagnostics = 0;
+    [[nodiscard]] virtual auto GetFrameDiagnostics() const noexcept -> PipelineFrameDiagnostics = 0;
 
-    [[nodiscard]] virtual auto SetFrameSettings(ForwardPipelineFrameSettings settings)
-        -> Result<void> = 0;
+    [[nodiscard]] virtual auto SetFrameSettings(PipelineFrameSettings settings) -> Result<void> = 0;
     [[nodiscard]] virtual auto ConfigureOverlayPasses(render::OverlaySetDesc overlaySet)
         -> Result<void> = 0;
     [[nodiscard]] virtual auto ClearOverlayPasses() -> Result<void> = 0;
 
     [[nodiscard]] virtual auto BindFrameLifecycle(render::FrameLifecycle& lifecycle)
         -> Result<void> = 0;
-    [[nodiscard]] virtual auto PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
+    [[nodiscard]] virtual auto PhysicalizeFrameGraph(frame_graph::Graph& graph,
                                                      rhi::FrameResourceContext frameResource,
                                                      rhi::GpuRetirementToken rollbackToken)
         -> Result<frame_graph::Physicalization> = 0;

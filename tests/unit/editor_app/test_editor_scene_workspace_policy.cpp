@@ -94,9 +94,9 @@ TEST(EditorSceneWorkspacePolicy, EdgeDockRequiresSplitCapability) {
          .category = PaneCategory::Panel,
          .capabilities = PaneCapabilities::Close | PaneCapabilities::Tab},
     });
-    WorkspaceNodeArena nodes;
-    const auto viewport = AddNode(nodes, WorkspaceViewportLeaf{});
-    const WorkspaceLayout layout{.nodes = std::move(nodes)};
+    ::duct::editor::workspace::NodeArena nodes;
+    const auto viewport = AddNode(nodes, ::duct::editor::workspace::ViewportLeaf{});
+    const ::duct::editor::workspace::Layout layout{.nodes = std::move(nodes)};
     const SceneWorkspaceAnchors anchors{
         .viewportLeaf = viewport,
         .mainWorkAreaRoot = viewport,
@@ -116,39 +116,42 @@ TEST(EditorSceneWorkspacePolicy, EdgeDockRequiresSplitCapability) {
 
 TEST(EditorSceneWorkspacePolicy, RejectsSecondLocalBottomAfterSideSplit) {
     auto registry = MakeScenePaneRegistry();
-    WorkspaceNodeArena nodes;
-    const auto viewport = AddNode(nodes, WorkspaceViewportLeaf{});
+    ::duct::editor::workspace::NodeArena nodes;
+    const auto viewport = AddNode(nodes, ::duct::editor::workspace::ViewportLeaf{});
     const auto sideUtility =
-        AddNode(nodes, WorkspacePaneGroup{.tabs = {ScenePaneKeys().console},
-                                                .activePane = ScenePaneKeys().console});
+        AddNode(nodes, ::duct::editor::workspace::PaneGroup{.tabs = {ScenePaneKeys().console},
+                                                            .activePane = ScenePaneKeys().console});
     const auto viewportRow =
-        AddNode(nodes, WorkspaceBinarySplit{.axis = WorkspaceSplitAxis::LeftRight,
-                                                  .first = sideUtility,
-                                                  .second = viewport,
-                                                  .ratio = 0.3F});
+        AddNode(nodes, ::duct::editor::workspace::BinarySplit{
+                           .axis = ::duct::editor::workspace::SplitAxis::LeftRight,
+                           .first = sideUtility,
+                           .second = viewport,
+                           .ratio = 0.3F});
     const auto ownedBottom =
-        AddNode(nodes, WorkspacePaneGroup{.tabs = {ScenePaneKeys().output},
-                                                .activePane = ScenePaneKeys().output});
+        AddNode(nodes, ::duct::editor::workspace::PaneGroup{.tabs = {ScenePaneKeys().output},
+                                                            .activePane = ScenePaneKeys().output});
     const auto mainRoot =
-        AddNode(nodes, WorkspaceBinarySplit{.axis = WorkspaceSplitAxis::TopBottom,
-                                                  .first = viewportRow,
-                                                  .second = ownedBottom,
-                                                  .ratio = 0.7F});
-    const auto bottomRoot =
-        AddNode(nodes, WorkspacePaneGroup{.tabs = {ScenePaneKeys().assetBrowser},
-                                                .activePane = ScenePaneKeys().assetBrowser});
-    const auto hierarchy =
-        AddNode(nodes, WorkspacePaneGroup{.tabs = {ScenePaneKeys().hierarchy},
-                                                .activePane = ScenePaneKeys().hierarchy});
-    const auto inspector =
-        AddNode(nodes, WorkspacePaneGroup{.tabs = {ScenePaneKeys().inspector},
-                                                .activePane = ScenePaneKeys().inspector});
+        AddNode(nodes, ::duct::editor::workspace::BinarySplit{
+                           .axis = ::duct::editor::workspace::SplitAxis::TopBottom,
+                           .first = viewportRow,
+                           .second = ownedBottom,
+                           .ratio = 0.7F});
+    const auto bottomRoot = AddNode(
+        nodes, ::duct::editor::workspace::PaneGroup{.tabs = {ScenePaneKeys().assetBrowser},
+                                                    .activePane = ScenePaneKeys().assetBrowser});
+    const auto hierarchy = AddNode(
+        nodes, ::duct::editor::workspace::PaneGroup{.tabs = {ScenePaneKeys().hierarchy},
+                                                    .activePane = ScenePaneKeys().hierarchy});
+    const auto inspector = AddNode(
+        nodes, ::duct::editor::workspace::PaneGroup{.tabs = {ScenePaneKeys().inspector},
+                                                    .activePane = ScenePaneKeys().inspector});
     const auto rightRoot =
-        AddNode(nodes, WorkspaceBinarySplit{.axis = WorkspaceSplitAxis::TopBottom,
-                                                  .first = hierarchy,
-                                                  .second = inspector,
-                                                  .ratio = 0.5F});
-    const WorkspaceLayout layout{.nodes = std::move(nodes)};
+        AddNode(nodes, ::duct::editor::workspace::BinarySplit{
+                           .axis = ::duct::editor::workspace::SplitAxis::TopBottom,
+                           .first = hierarchy,
+                           .second = inspector,
+                           .ratio = 0.5F});
+    const ::duct::editor::workspace::Layout layout{.nodes = std::move(nodes)};
     const SceneWorkspaceAnchors anchors{
         .viewportLeaf = viewport,
         .mainWorkAreaRoot = mainRoot,

@@ -62,9 +62,9 @@ static void SetupVFS(duct::io::VFS& vfs, const std::filesystem::path& tempDir) {
 TEST(ResourceRefResolve, ResolveRefNullRef) {
     duct::resource::AssetRegistry assets;
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
 
-    auto ref = duct::resource::ResourceRef<duct::resource::RawData>::Null();
+    auto ref = duct::resource::Ref<duct::resource::RawData>::Null();
     auto result = duct::resource::ResolveRef(ref, assets, resources);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
@@ -73,9 +73,9 @@ TEST(ResourceRefResolve, ResolveRefNullRef) {
 TEST(ResourceRefResolve, ResolveRefMissingAssetId) {
     duct::resource::AssetRegistry assets;
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
 
-    duct::resource::ResourceRef<duct::resource::RawData> ref;
+    duct::resource::Ref<duct::resource::RawData> ref;
     ref.assetId = duct::core::AssetId{42, 42};
 
     auto result = duct::resource::ResolveRef(ref, assets, resources);
@@ -87,12 +87,12 @@ TEST(ResourceRefResolve, ResolveRefTypeMismatch) {
     duct::resource::AssetRegistry assets;
     EXPECT_TRUE(assets
                     .RegisterAsset(duct::core::AssetId{1, 1}, "/test/data.bin",
-                                   duct::resource::ResourceTypeHash("duct.resource.RawData"))
+                                   duct::resource::TypeHash("duct.resource.RawData"))
                     .IsOk());
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
 
-    duct::resource::ResourceRef<duct::resource::MeshResource> ref;
+    duct::resource::Ref<duct::resource::MeshResource> ref;
     ref.assetId = duct::core::AssetId{1, 1};
 
     auto result = duct::resource::ResolveRef(ref, assets, resources);
@@ -105,15 +105,15 @@ TEST(ResourceRefResolve, ResolveRefRawDataFromVFS) {
     WriteTestFile(tempDir, "res_data.bin", "resolve me!");
 
     duct::resource::AssetRegistry assets;
-    auto rawHash = duct::resource::ResourceTraits<duct::resource::RawData>::GetTypeHash();
+    auto rawHash = duct::resource::Traits<duct::resource::RawData>::GetTypeHash();
     EXPECT_TRUE(
         assets.RegisterAsset(duct::core::AssetId{10, 20}, "/test/res_data.bin", rawHash).IsOk());
 
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
 
-    duct::resource::ResourceRef<duct::resource::RawData> ref;
+    duct::resource::Ref<duct::resource::RawData> ref;
     ref.assetId = duct::core::AssetId{10, 20};
 
     auto result = duct::resource::ResolveRef(ref, assets, resources);
@@ -132,12 +132,12 @@ TEST(ResourceRefResolve, ResolveRefRawDataFromVFS) {
 
 TEST(ResourceRefResolve, ResolveRefMeshResourceViaRegisterLoaded) {
     duct::resource::AssetRegistry assets;
-    auto meshHash = duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash();
+    auto meshHash = duct::resource::Traits<duct::resource::MeshResource>::GetTypeHash();
     EXPECT_TRUE(
         assets.RegisterAsset(duct::core::AssetId{30, 40}, "/test/preg_mesh.mesh", meshHash).IsOk());
 
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
 
     duct::resource::MeshResource mesh;
     auto regResult = resources.RegisterLoaded<duct::resource::MeshResource>("/test/preg_mesh.mesh",
@@ -145,7 +145,7 @@ TEST(ResourceRefResolve, ResolveRefMeshResourceViaRegisterLoaded) {
     ASSERT_TRUE(regResult.IsOk());
     auto regHandle = std::move(regResult).Unwrap();
 
-    duct::resource::ResourceRef<duct::resource::MeshResource> ref;
+    duct::resource::Ref<duct::resource::MeshResource> ref;
     ref.assetId = duct::core::AssetId{30, 40};
 
     auto result = duct::resource::ResolveRef(ref, assets, resources);
@@ -160,15 +160,15 @@ TEST(ResourceRefResolve, ResolveRefRepeatHitsCache) {
     WriteTestFile(tempDir, "repeat.bin", "repeat test");
 
     duct::resource::AssetRegistry assets;
-    auto rawHash = duct::resource::ResourceTraits<duct::resource::RawData>::GetTypeHash();
+    auto rawHash = duct::resource::Traits<duct::resource::RawData>::GetTypeHash();
     EXPECT_TRUE(
         assets.RegisterAsset(duct::core::AssetId{50, 60}, "/test/repeat.bin", rawHash).IsOk());
 
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
 
-    duct::resource::ResourceRef<duct::resource::RawData> ref;
+    duct::resource::Ref<duct::resource::RawData> ref;
     ref.assetId = duct::core::AssetId{50, 60};
 
     auto r1 = duct::resource::ResolveRef(ref, assets, resources);
@@ -194,17 +194,17 @@ TEST(ResourceRefResolve, ResolveRefTwoRefsSameNoMultiply) {
     WriteTestFile(tempDir, "two_refs.bin", "two refs test");
 
     duct::resource::AssetRegistry assets;
-    auto rawHash = duct::resource::ResourceTraits<duct::resource::RawData>::GetTypeHash();
+    auto rawHash = duct::resource::Traits<duct::resource::RawData>::GetTypeHash();
     EXPECT_TRUE(
         assets.RegisterAsset(duct::core::AssetId{70, 80}, "/test/two_refs.bin", rawHash).IsOk());
 
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
 
-    duct::resource::ResourceRef<duct::resource::RawData> ref1;
+    duct::resource::Ref<duct::resource::RawData> ref1;
     ref1.assetId = duct::core::AssetId{70, 80};
-    duct::resource::ResourceRef<duct::resource::RawData> ref2;
+    duct::resource::Ref<duct::resource::RawData> ref2;
     ref2.assetId = duct::core::AssetId{70, 80};
 
     auto r1 = duct::resource::ResolveRef(ref1, assets, resources);
@@ -230,15 +230,15 @@ TEST(ResourceRefResolve, ResolveRefCopiedCacheInvalidates) {
     WriteTestFile(tempDir, "copy_test.bin", "copy cache test");
 
     duct::resource::AssetRegistry assets;
-    auto rawHash = duct::resource::ResourceTraits<duct::resource::RawData>::GetTypeHash();
+    auto rawHash = duct::resource::Traits<duct::resource::RawData>::GetTypeHash();
     EXPECT_TRUE(
         assets.RegisterAsset(duct::core::AssetId{90, 100}, "/test/copy_test.bin", rawHash).IsOk());
 
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
 
-    duct::resource::ResourceRef<duct::resource::RawData> ref;
+    duct::resource::Ref<duct::resource::RawData> ref;
     ref.assetId = duct::core::AssetId{90, 100};
 
     auto r1 = duct::resource::ResolveRef(ref, assets, resources);
@@ -270,15 +270,15 @@ TEST(ResourceRefResolve, ResolveRefStaleCacheReResolves) {
     WriteTestFile(tempDir, "stale_ref.bin", "stale cache re-resolve");
 
     duct::resource::AssetRegistry assets;
-    auto rawHash = duct::resource::ResourceTraits<duct::resource::RawData>::GetTypeHash();
+    auto rawHash = duct::resource::Traits<duct::resource::RawData>::GetTypeHash();
     EXPECT_TRUE(
         assets.RegisterAsset(duct::core::AssetId{110, 120}, "/test/stale_ref.bin", rawHash).IsOk());
 
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
 
-    duct::resource::ResourceRef<duct::resource::RawData> ref;
+    duct::resource::Ref<duct::resource::RawData> ref;
     ref.assetId = duct::core::AssetId{110, 120};
 
     auto r1 = duct::resource::ResolveRef(ref, assets, resources);
@@ -309,16 +309,16 @@ TEST(ResourceRefResolve, ResolveRefMeshResourceLoadFails) {
     WriteTestFile(tempDir, "mesh_fail.mesh", "not a real mesh");
 
     duct::resource::AssetRegistry assets;
-    auto meshHash = duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash();
+    auto meshHash = duct::resource::Traits<duct::resource::MeshResource>::GetTypeHash();
     EXPECT_TRUE(
         assets.RegisterAsset(duct::core::AssetId{130, 140}, "/test/mesh_fail.mesh", meshHash)
             .IsOk());
 
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
 
-    duct::resource::ResourceRef<duct::resource::MeshResource> ref;
+    duct::resource::Ref<duct::resource::MeshResource> ref;
     ref.assetId = duct::core::AssetId{130, 140};
 
     auto result = duct::resource::ResolveRef(ref, assets, resources);

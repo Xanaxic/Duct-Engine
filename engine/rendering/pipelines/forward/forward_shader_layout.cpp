@@ -11,8 +11,8 @@
 
 namespace duct::render_pipeline_forward {
 
-auto LoadShaderModule(rhi::Device& device, const shader::ShaderPackage& package,
-                      const char* debugName) -> Result<rhi::ShaderHandle> {
+auto LoadShaderModule(rhi::Device& device, const shader::Package& package, const char* debugName)
+    -> Result<rhi::ShaderHandle> {
     auto stage = shader::ToRhiShaderStage(package.stage);
     if (stage.IsErr()) {
         return Result<rhi::ShaderHandle>::Err(std::move(stage).TakeError());
@@ -26,10 +26,10 @@ auto LoadShaderModule(rhi::Device& device, const shader::ShaderPackage& package,
     return device.CreateShaderModule(desc);
 }
 
-void MergeShaderReflection(shader::ShaderReflection& merged, const shader::ShaderReflection& next) {
-    for (const shader::ShaderResourceBinding& resource : next.resources) {
+void MergeShaderReflection(shader::Reflection& merged, const shader::Reflection& next) {
+    for (const shader::ResourceBinding& resource : next.resources) {
         auto existing = std::find_if(merged.resources.begin(), merged.resources.end(),
-                                     [&resource](const shader::ShaderResourceBinding& candidate) {
+                                     [&resource](const shader::ResourceBinding& candidate) {
                                          return candidate.group == resource.group &&
                                                 candidate.slot == resource.slot &&
                                                 candidate.name == resource.name &&
@@ -42,9 +42,9 @@ void MergeShaderReflection(shader::ShaderReflection& merged, const shader::Shade
             existing->stages = existing->stages | resource.stages;
         }
     }
-    for (const shader::ShaderPushConstantRange& range : next.pushConstants) {
+    for (const shader::PushConstantRange& range : next.pushConstants) {
         auto existing = std::find_if(merged.pushConstants.begin(), merged.pushConstants.end(),
-                                     [&range](const shader::ShaderPushConstantRange& candidate) {
+                                     [&range](const shader::PushConstantRange& candidate) {
                                          return candidate.name == range.name &&
                                                 candidate.offset == range.offset &&
                                                 candidate.size == range.size;
@@ -89,7 +89,7 @@ auto CreateBindGroupLayout(rhi::Device& device, const shader::PipelineLayoutGrou
                            const char* debugName) -> Result<rhi::BindGroupLayoutHandle> {
     std::vector<rhi::BindGroupLayoutEntry> entries;
     entries.reserve(group.resources.size());
-    for (const shader::ShaderResourceBinding& resource : group.resources) {
+    for (const shader::ResourceBinding& resource : group.resources) {
         entries.push_back(rhi::BindGroupLayoutEntry{
             .binding = resource.slot,
             .type = resource.type,

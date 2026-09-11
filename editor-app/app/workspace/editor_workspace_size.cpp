@@ -2,31 +2,27 @@
 
 #include <cmath>
 
-namespace duct::editor {
+namespace duct::editor::workspace {
 
 namespace {
 
-[[nodiscard]] constexpr auto ExtentFitsWithin(const WorkspaceLogicalExtent& inner,
-                                              const WorkspaceLogicalExtent& outer) noexcept
-    -> bool {
+[[nodiscard]] constexpr auto ExtentFitsWithin(const LogicalExtent& inner,
+                                              const LogicalExtent& outer) noexcept -> bool {
     return inner.width <= outer.width && inner.height <= outer.height;
 }
 
 } // namespace
 
-auto IsValidWorkspaceLogicalExtent(const WorkspaceLogicalExtent& extent) noexcept
-    -> bool {
+auto IsValidLogicalExtent(const LogicalExtent& extent) noexcept -> bool {
     return std::isfinite(extent.width) && std::isfinite(extent.height) && extent.width > 0.0F &&
            extent.height > 0.0F;
 }
 
-auto IsValidWorkspaceSizeContract(const WorkspaceSizeContract& contract) noexcept
-    -> bool {
-    return IsValidWorkspaceLogicalExtent(contract.ideal) &&
-           IsValidWorkspaceLogicalExtent(contract.usableMinimum) &&
-           IsValidWorkspaceLogicalExtent(contract.emergencyMinimum) &&
+auto IsValidSizeContract(const SizeContract& contract) noexcept -> bool {
+    return IsValidLogicalExtent(contract.ideal) && IsValidLogicalExtent(contract.usableMinimum) &&
+           IsValidLogicalExtent(contract.emergencyMinimum) &&
            ExtentFitsWithin(contract.emergencyMinimum, contract.usableMinimum) &&
            ExtentFitsWithin(contract.usableMinimum, contract.ideal);
 }
 
-} // namespace duct::editor
+} // namespace duct::editor::workspace

@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace duct::editor {
+namespace duct::editor::workspace {
 
 namespace {
 
@@ -25,16 +25,14 @@ template <typename Value> [[nodiscard]] auto InvalidLayout(std::string message) 
     return std::isfinite(ratio) && ratio > 0.0F && ratio < 1.0F;
 }
 
-[[nodiscard]] auto ResolveNodeIndex(WorkspaceNodeId id, std::size_t nodeCount)
-    -> Result<std::size_t> {
+[[nodiscard]] auto ResolveNodeIndex(NodeId id, std::size_t nodeCount) -> Result<std::size_t> {
     if (!id.IsValid() || static_cast<std::size_t>(id.Value()) > nodeCount) {
         return InvalidLayout<std::size_t>("Workspace layout references an unknown node");
     }
     return Result<std::size_t>::Ok(static_cast<std::size_t>(id.Value() - 1U));
 }
 
-[[nodiscard]] auto ValidatePaneGroup(const WorkspacePaneGroup& group,
-                                     const FrozenPaneRegistry& paneRegistry,
+[[nodiscard]] auto ValidatePaneGroup(const PaneGroup& group, const FrozenPaneRegistry& paneRegistry,
                                      std::unordered_set<std::string>& layoutPaneKeys)
     -> Result<void> {
     if (group.tabs.empty()) {
@@ -71,10 +69,9 @@ template <typename Value> [[nodiscard]] auto InvalidLayout(std::string message) 
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto CountViewportsFromRoot(WorkspaceNodeId root,
-                                          std::span<const WorkspaceNode> nodes,
+[[nodiscard]] auto CountViewportsFromRoot(NodeId root, std::span<const Node> nodes,
                                           std::vector<bool>& reachedNodes) -> Result<std::size_t> {
-    std::vector<WorkspaceNodeId> pending{root};
+    std::vector<NodeId> pending{root};
     std::size_t viewportCount = 0;
     while (!pending.empty()) {
         const auto current = pending.back();
@@ -91,9 +88,9 @@ template <typename Value> [[nodiscard]] auto InvalidLayout(std::string message) 
         reachedNodes[index] = true;
 
         const auto& content = nodes[index].content;
-        if (std::holds_alternative<WorkspaceViewportLeaf>(content)) {
+        if (std::holds_alternative<ViewportLeaf>(content)) {
             ++viewportCount;
-        } else if (const auto* split = std::get_if<WorkspaceBinarySplit>(&content)) {
+        } else if (const auto* split = std::get_if<BinarySplit>(&content)) {
             pending.push_back(split->second);
             pending.push_back(split->first);
         }
@@ -103,22 +100,20 @@ template <typename Value> [[nodiscard]] auto InvalidLayout(std::string message) 
 
 } // namespace
 
-auto WorkspaceNodeArena::AddNode(WorkspaceNodeContent content)
-    -> Result<WorkspaceNodeId> {
+auto NodeArena::AddNode(NodeContent content) -> Result<NodeId> {
     constexpr auto maximumNodeId = (std::numeric_limits<std::uint32_t>::max)();
     if (nodes_.size() >= static_cast<std::size_t>(maximumNodeId)) {
-        return Result<WorkspaceNodeId>::Err(ErrorCode::PoolExhausted,
-                                                  "Workspace node identity space is exhausted",
-                                                  ErrorSubsystem::Editor);
+        return Result<NodeId>::Err(ErrorCode::PoolExhausted,
+                                   "Workspace node identity space is exhausted",
+                                   ErrorSubsystem::Editor);
     }
-    const WorkspaceNodeId id{static_cast<std::uint32_t>(nodes_.size() + 1U)};
-    nodes_.push_back(WorkspaceNode{.id = id, .content = std::move(content)});
-    return Result<WorkspaceNodeId>::Ok(id);
+    const NodeId id{static_cast<std::uint32_t>(nodes_.size() + 1U)};
+    nodes_.push_back(Node{.id = id, .content = std::move(content)});
+    return Result<NodeId>::Ok(id);
 }
 
-auto ValidateWorkspaceLayout(const WorkspaceLayout& layout,
-                                   std::span<const WorkspaceNodeId> productRoots,
-                                   const FrozenPaneRegistry& paneRegistry) -> Result<void> {
+auto ValidateLayout(const Layout& layout, std::span<const NodeId> productRoots,
+                    const FrozenPaneRegistry& paneRegistry) -> Result<void> {
     const auto nodes = layout.nodes.Nodes();
     const auto nodeCount = nodes.size();
 
@@ -127,7 +122,7 @@ auto ValidateWorkspaceLayout(const WorkspaceLayout& layout,
     }
 
     std::vector<bool> rootNodes(nodeCount, false);
-    const auto markRoot = [&](WorkspaceNodeId root) -> Result<void> {
+    const auto markRoot = [&](NodeId root) -> Result<void> {
         auto indexResult = ResolveNodeIndex(root, nodeCount);
         if (indexResult.IsErr()) {
             return Result<void>::Err(std::move(indexResult).TakeError());
@@ -169,14 +164,14 @@ auto ValidateWorkspaceLayout(const WorkspaceLayout& layout,
     std::vector<std::size_t> parentCounts(nodeCount, 0);
     std::unordered_set<std::string> layoutPaneKeys;
     for (const auto& node : nodes) {
-        if (const auto* group = std::get_if<WorkspacePaneGroup>(&node.content)) {
+        if (const auto* group = std::get_if<PaneGroup>(&node.content)) {
             auto validGroup = ValidatePaneGroup(*group, paneRegistry, layoutPaneKeys);
             if (validGroup.IsErr()) {
                 return validGroup;
             }
             continue;
         }
-        const auto* split = std::get_if<WorkspaceBinarySplit>(&node.content);
+        const auto* split = std::get_if<BinarySplit>(&node.content);
         if (split == nullptr) {
             continue;
         }
@@ -246,4 +241,4 @@ auto ValidateWorkspaceLayout(const WorkspaceLayout& layout,
     return Result<void>::Ok();
 }
 
-} // namespace duct::editor
+} // namespace duct::editor::workspace

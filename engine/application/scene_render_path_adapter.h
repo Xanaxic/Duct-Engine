@@ -54,7 +54,7 @@ class SceneRenderPathAdapter final : public IRenderPath,
     [[nodiscard]] auto CurrentFrameSlot() const -> Result<std::uint32_t> override;
 
     // IFramePhysicalizationPath
-    [[nodiscard]] auto PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
+    [[nodiscard]] auto PhysicalizeFrameGraph(frame_graph::Graph& graph,
                                              FrameResourceContext frameResource,
                                              rhi::GpuRetirementToken rollbackToken)
         -> Result<frame_graph::Physicalization> override;

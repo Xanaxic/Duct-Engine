@@ -8,7 +8,7 @@
 #include <vector>
 
 namespace duct::scene {
-class SceneWorld;
+class World;
 } // namespace duct::scene
 
 namespace duct::editor_framework {
@@ -98,7 +98,7 @@ struct Selection {
 /// command stack. Keeping this state out of scene World prevents editor-only UI
 /// state from becoming serialized scene data.
 struct EditContext {
-    scene::SceneWorld* sceneWorld = nullptr;
+    scene::World* sceneWorld = nullptr;
     CommandStack commandStack{};
     Selection selection{};
 };

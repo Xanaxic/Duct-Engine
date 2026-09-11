@@ -23,27 +23,27 @@ using duct::gpu_runtime::DescriptorKind;
 using duct::gpu_runtime::DescriptorPoolCapacities;
 using duct::gpu_runtime::DescriptorScope;
 using duct::gpu_runtime::DescriptorSlotDesc;
-using duct::gpu_runtime::GpuAllocationDesc;
-using duct::gpu_runtime::GpuAllocationResourceKind;
-using duct::gpu_runtime::GpuAllocationStrategy;
-using duct::gpu_runtime::GpuAllocationUsage;
-using duct::gpu_runtime::GpuBufferUploadRequest;
-using duct::gpu_runtime::GpuReadbackDesc;
-using duct::gpu_runtime::GpuResourceSubrange;
-using duct::gpu_runtime::GpuRuntime;
-using duct::gpu_runtime::GpuRuntimeCreateDesc;
-using duct::gpu_runtime::GpuRuntimeSetupDiagnostic;
-using duct::gpu_runtime::GpuRuntimeSetupFeature;
-using duct::gpu_runtime::GpuTextureUploadLayoutDesc;
-using duct::gpu_runtime::GpuTextureUploadRequest;
-using duct::gpu_runtime::GpuTicketState;
-using duct::gpu_runtime::GpuUploadBatch;
-using duct::gpu_runtime::GpuUploadBatchState;
-using duct::gpu_runtime::GpuUploadDesc;
-using duct::gpu_runtime::GpuUploadResourceKind;
-using duct::gpu_runtime::GpuUploadVisibilityProof;
+using duct::gpu_runtime::AllocationDesc;
+using duct::gpu_runtime::AllocationResourceKind;
+using duct::gpu_runtime::AllocationStrategy;
+using duct::gpu_runtime::AllocationUsage;
+using duct::gpu_runtime::BufferUploadRequest;
+using duct::gpu_runtime::ReadbackDesc;
+using duct::gpu_runtime::ResourceSubrange;
+using duct::gpu_runtime::Runtime;
+using duct::gpu_runtime::CreateDesc;
+using duct::gpu_runtime::SetupDiagnostic;
+using duct::gpu_runtime::SetupFeature;
+using duct::gpu_runtime::TextureUploadLayoutDesc;
+using duct::gpu_runtime::TextureUploadRequest;
+using duct::gpu_runtime::TicketState;
+using duct::gpu_runtime::UploadBatch;
+using duct::gpu_runtime::UploadBatchState;
+using duct::gpu_runtime::UploadDesc;
+using duct::gpu_runtime::UploadResourceKind;
+using duct::gpu_runtime::UploadVisibilityProof;
 using duct::gpu_runtime::QueueOwnershipTransfer;
-using duct::gpu_runtime::RuntimeBindGroupDesc;
+using duct::gpu_runtime::BindGroupDesc;
 using duct::gpu_runtime::UploadPath;
 using duct::rhi::GpuMemoryDomain;
 using duct::rhi::GpuMemoryHeapBudget;
@@ -56,12 +56,12 @@ using duct::tests::rendering::MockDevice;
 
 TEST(GpuRuntimeTargets, RuntimeSkeletonCompilesAgainstRhiOnlyCreateDesc) {
     MockDevice device;
-    GpuRuntimeCreateDesc desc{
+    CreateDesc desc{
         .device = &device,
         .debugName = "unit gpu runtime",
     };
 
-    auto runtimeResult = GpuRuntime::Create(desc);
+    auto runtimeResult = Runtime::Create(desc);
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     EXPECT_EQ(runtimeResult.Unwrap().GetDevice().GetBackend(), duct::rhi::Backend::Vulkan);
 }
@@ -69,25 +69,25 @@ TEST(GpuRuntimeTargets, RuntimeSkeletonCompilesAgainstRhiOnlyCreateDesc) {
 TEST(GpuRuntimeTargets, RenderResidencySkeletonExposesTypedRuntimeState) {
     duct::render_residency::Metrics metrics;
     EXPECT_EQ(metrics.residentMeshCount, 0u);
-    EXPECT_EQ(std::string_view(duct::render_residency::ToString(
-                  duct::render_residency::RenderResidencyState::Missing)),
-              std::string_view("Missing"));
+    EXPECT_EQ(
+        std::string_view(duct::render_residency::ToString(duct::render_residency::State::Missing)),
+        std::string_view("Missing"));
 }
 
 TEST(GpuRuntimeContracts, AllocationHandlesAreGenerationSafeAndLedgerDoesNotMirrorCommittedRhi) {
     MockDevice device;
     device.SetBufferDeviceAddressSupport(true);
     device.SetAccelerationStructureSupport(true);
-    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult = Runtime::Create(CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto& runtime = runtimeResult.Unwrap();
 
-    auto first = runtime.TrackAllocation(GpuAllocationDesc{
+    auto first = runtime.TrackAllocation(AllocationDesc{
         .size = 4096,
         .alignment = 256,
         .domain = GpuMemoryDomain::DeviceLocalHostVisible,
-        .usage = GpuAllocationUsage::ShaderRead | GpuAllocationUsage::DeviceAddressable,
-        .resourceKind = GpuAllocationResourceKind::PlacedTransientBuffer,
+        .usage = AllocationUsage::ShaderRead | AllocationUsage::DeviceAddressable,
+        .resourceKind = AllocationResourceKind::PlacedTransientBuffer,
         .debugName = "placed transient",
     });
     ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
@@ -112,12 +112,12 @@ TEST(GpuRuntimeContracts, AllocationHandlesAreGenerationSafeAndLedgerDoesNotMirr
                                                              });
     EXPECT_TRUE(release.IsOk()) << release.GetError().Message();
 
-    auto second = runtime.TrackAllocation(GpuAllocationDesc{
+    auto second = runtime.TrackAllocation(AllocationDesc{
         .size = 1024,
         .alignment = 64,
         .domain = GpuMemoryDomain::AccelerationStructureScratch,
-        .usage = GpuAllocationUsage::AccelerationStructureScratch,
-        .resourceKind = GpuAllocationResourceKind::AccelerationStructureScratch,
+        .usage = AllocationUsage::AccelerationStructureScratch,
+        .resourceKind = AllocationResourceKind::AccelerationStructureScratch,
         .debugName = "scratch",
     });
     ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
@@ -133,12 +133,12 @@ TEST(GpuRuntimeContracts, AllocationHandlesAreGenerationSafeAndLedgerDoesNotMirr
 
     device.MarkCompletedGpuProgressForTest(GpuProgressValue{21});
     runtime.CollectRetired();
-    auto third = runtime.TrackAllocation(GpuAllocationDesc{
+    auto third = runtime.TrackAllocation(AllocationDesc{
         .size = 512,
         .alignment = 64,
         .domain = GpuMemoryDomain::Upload,
-        .usage = GpuAllocationUsage::Staging,
-        .resourceKind = GpuAllocationResourceKind::StagingChunk,
+        .usage = AllocationUsage::Staging,
+        .resourceKind = AllocationResourceKind::StagingChunk,
         .debugName = "recycled staging",
     });
     ASSERT_TRUE(third.IsOk()) << third.GetError().Message();
@@ -148,7 +148,7 @@ TEST(GpuRuntimeContracts, AllocationHandlesAreGenerationSafeAndLedgerDoesNotMirr
 
 TEST(GpuRuntimeContracts, RetireAfterAlreadyCompletedWorkCoversRuntimeOwnedRhiHandles) {
     MockDevice device;
-    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult = Runtime::Create(CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto& runtime = runtimeResult.Unwrap();
 
@@ -179,7 +179,7 @@ TEST(GpuRuntimeContracts, RetireAfterAlreadyCompletedWorkCoversRuntimeOwnedRhiHa
     EXPECT_TRUE(device.GetTextureDestroyed(textureHandle.index));
 
     const auto layout = duct::tests::rendering::CreateMockMaterialBindGroupLayout(device);
-    auto bindGroup = runtime.AllocateBindGroup(RuntimeBindGroupDesc{
+    auto bindGroup = runtime.AllocateBindGroup(BindGroupDesc{
         .layout = layout,
         .scope = DescriptorScope::Global,
         .kind = DescriptorKind::SampledTexture,
@@ -205,7 +205,7 @@ TEST(GpuRuntimeContracts, RetireAfterAlreadyCompletedWorkCoversRuntimeOwnedRhiHa
 
 TEST(GpuRuntimeContracts, RetireAfterAlreadyCompletedWorkRejectsCurrentFrameHazard) {
     MockDevice device;
-    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult = Runtime::Create(CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto& runtime = runtimeResult.Unwrap();
 
@@ -234,16 +234,16 @@ TEST(GpuRuntimeContracts, RetireAfterAlreadyCompletedWorkRejectsCurrentFrameHaza
 
 TEST(GpuRuntimeContracts, DeviceAddressableAllocationsRequireNamedGpuVaCapability) {
     MockDevice device;
-    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult = Runtime::Create(CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto& runtime = runtimeResult.Unwrap();
 
-    const auto unsupported = runtime.TrackAllocation(GpuAllocationDesc{
+    const auto unsupported = runtime.TrackAllocation(AllocationDesc{
         .size = 256,
         .alignment = 64,
         .domain = GpuMemoryDomain::DeviceLocal,
-        .usage = GpuAllocationUsage::ShaderRead | GpuAllocationUsage::DeviceAddressable,
-        .resourceKind = GpuAllocationResourceKind::PlacedTransientBuffer,
+        .usage = AllocationUsage::ShaderRead | AllocationUsage::DeviceAddressable,
+        .resourceKind = AllocationResourceKind::PlacedTransientBuffer,
         .debugName = "gpu-va-required",
     });
     ASSERT_TRUE(unsupported.IsErr());
@@ -253,24 +253,23 @@ TEST(GpuRuntimeContracts, DeviceAddressableAllocationsRequireNamedGpuVaCapabilit
     const auto setupDiagnostics = runtime.CaptureSetupDiagnostics();
     const auto bdaDiagnostic =
         std::find_if(setupDiagnostics.begin(), setupDiagnostics.end(), [](const auto& diagnostic) {
-            return diagnostic.feature == GpuRuntimeSetupFeature::BufferDeviceAddress &&
-                   !diagnostic.supported;
+            return diagnostic.feature == SetupFeature::BufferDeviceAddress && !diagnostic.supported;
         });
     ASSERT_NE(bdaDiagnostic, setupDiagnostics.end());
     EXPECT_NE(bdaDiagnostic->message.find("GPU virtual address"), std::string::npos);
 
     MockDevice supportedDevice;
     supportedDevice.SetBufferDeviceAddressSupport(true);
-    auto supportedRuntimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{
+    auto supportedRuntimeResult = Runtime::Create(CreateDesc{
         .device = &supportedDevice,
     });
     ASSERT_TRUE(supportedRuntimeResult.IsOk()) << supportedRuntimeResult.GetError().Message();
-    auto supported = supportedRuntimeResult.Unwrap().TrackAllocation(GpuAllocationDesc{
+    auto supported = supportedRuntimeResult.Unwrap().TrackAllocation(AllocationDesc{
         .size = 256,
         .alignment = 64,
         .domain = GpuMemoryDomain::DeviceLocal,
-        .usage = GpuAllocationUsage::ShaderRead | GpuAllocationUsage::DeviceAddressable,
-        .resourceKind = GpuAllocationResourceKind::PlacedTransientBuffer,
+        .usage = AllocationUsage::ShaderRead | AllocationUsage::DeviceAddressable,
+        .resourceKind = AllocationResourceKind::PlacedTransientBuffer,
         .debugName = "gpu-va-supported",
     });
     EXPECT_TRUE(supported.IsOk()) << supported.GetError().Message();
@@ -278,20 +277,19 @@ TEST(GpuRuntimeContracts, DeviceAddressableAllocationsRequireNamedGpuVaCapabilit
 
 TEST(GpuRuntimeContracts, SparseTiledBindingIsIndependentUnsupportedFutureStrategy) {
     MockDevice device;
-    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult = Runtime::Create(CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto& runtime = runtimeResult.Unwrap();
 
-    static_assert(GpuAllocationStrategy::SparseTiledBinding !=
-                  GpuAllocationStrategy::BackingBlockPlaced);
+    static_assert(AllocationStrategy::SparseTiledBinding != AllocationStrategy::BackingBlockPlaced);
 
-    auto unsupported = runtime.TrackAllocation(GpuAllocationDesc{
+    auto unsupported = runtime.TrackAllocation(AllocationDesc{
         .size = 64ULL * 1024ULL,
         .alignment = 4096,
         .domain = GpuMemoryDomain::DeviceLocal,
-        .usage = GpuAllocationUsage::ShaderRead,
-        .resourceKind = GpuAllocationResourceKind::TiledTexture,
-        .allocationStrategy = GpuAllocationStrategy::SparseTiledBinding,
+        .usage = AllocationUsage::ShaderRead,
+        .resourceKind = AllocationResourceKind::TiledTexture,
+        .allocationStrategy = AllocationStrategy::SparseTiledBinding,
         .debugName = "future tiled texture pages",
     });
     ASSERT_TRUE(unsupported.IsErr());
@@ -301,8 +299,7 @@ TEST(GpuRuntimeContracts, SparseTiledBindingIsIndependentUnsupportedFutureStrate
     const auto setupDiagnostics = runtime.CaptureSetupDiagnostics();
     const auto sparseDiagnostic =
         std::find_if(setupDiagnostics.begin(), setupDiagnostics.end(), [](const auto& diagnostic) {
-            return diagnostic.feature == GpuRuntimeSetupFeature::SparseTiledBinding &&
-                   !diagnostic.supported;
+            return diagnostic.feature == SetupFeature::SparseTiledBinding && !diagnostic.supported;
         });
     ASSERT_NE(sparseDiagnostic, setupDiagnostics.end());
     EXPECT_NE(sparseDiagnostic->message.find("independent allocation strategy"), std::string::npos);
@@ -310,16 +307,16 @@ TEST(GpuRuntimeContracts, SparseTiledBindingIsIndependentUnsupportedFutureStrate
 
 TEST(GpuRuntimeContracts, SetupDiagnosticsExposeFutureUnsupportedFeatureTiers) {
     MockDevice device;
-    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult = Runtime::Create(CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto& runtime = runtimeResult.Unwrap();
 
-    auto unsupportedAs = runtime.TrackAllocation(GpuAllocationDesc{
+    auto unsupportedAs = runtime.TrackAllocation(AllocationDesc{
         .size = 4096,
         .alignment = 256,
         .domain = GpuMemoryDomain::AccelerationStructure,
-        .usage = GpuAllocationUsage::AccelerationStructureOutput,
-        .resourceKind = GpuAllocationResourceKind::AccelerationStructure,
+        .usage = AllocationUsage::AccelerationStructureOutput,
+        .resourceKind = AllocationResourceKind::AccelerationStructure,
         .debugName = "future blas",
     });
     ASSERT_TRUE(unsupportedAs.IsErr());
@@ -327,23 +324,22 @@ TEST(GpuRuntimeContracts, SetupDiagnosticsExposeFutureUnsupportedFeatureTiers) {
               std::string::npos);
 
     const auto diagnostics = runtime.CaptureSetupDiagnostics();
-    const auto unsupportedFeature = [&diagnostics](GpuRuntimeSetupFeature feature) {
+    const auto unsupportedFeature = [&diagnostics](SetupFeature feature) {
         return std::find_if(diagnostics.begin(), diagnostics.end(),
-                            [feature](const GpuRuntimeSetupDiagnostic& diagnostic) {
+                            [feature](const SetupDiagnostic& diagnostic) {
                                 return diagnostic.feature == feature && !diagnostic.supported;
                             });
     };
 
-    const auto asDiagnostic = unsupportedFeature(GpuRuntimeSetupFeature::AccelerationStructure);
+    const auto asDiagnostic = unsupportedFeature(SetupFeature::AccelerationStructure);
     ASSERT_NE(asDiagnostic, diagnostics.end());
     EXPECT_NE(asDiagnostic->message.find("BLAS/TLAS"), std::string::npos);
 
-    const auto compressionDiagnostic =
-        unsupportedFeature(GpuRuntimeSetupFeature::TextureCompression);
+    const auto compressionDiagnostic = unsupportedFeature(SetupFeature::TextureCompression);
     ASSERT_NE(compressionDiagnostic, diagnostics.end());
     EXPECT_NE(compressionDiagnostic->message.find("block layout"), std::string::npos);
 
-    const auto defragDiagnostic = unsupportedFeature(GpuRuntimeSetupFeature::DefragRelocation);
+    const auto defragDiagnostic = unsupportedFeature(SetupFeature::DefragRelocation);
     ASSERT_NE(defragDiagnostic, diagnostics.end());
     EXPECT_NE(defragDiagnostic->message.find("descriptor-rebind"), std::string::npos);
 }
@@ -362,7 +358,7 @@ TEST(GpuRuntimeContracts, MemoryBudgetProviderEvaluatesPressureWithoutAssetEvict
         .debugName = "fake device-local heap",
     });
 
-    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{
+    auto runtimeResult = Runtime::Create(CreateDesc{
         .device = &device,
         .budgetProvider = [&deterministicBudget] { return deterministicBudget; },
     });
@@ -384,27 +380,27 @@ TEST(GpuRuntimeContracts, MemoryBudgetProviderEvaluatesPressureWithoutAssetEvict
 
 TEST(GpuRuntimeContracts, SplitLeakReportNamesPoolDescriptorAndTicketRecords) {
     MockDevice device;
-    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult = Runtime::Create(CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto& runtime = runtimeResult.Unwrap();
 
     ASSERT_TRUE(runtime
-                    .TrackAllocation(GpuAllocationDesc{
+                    .TrackAllocation(AllocationDesc{
                         .size = 2048,
                         .alignment = 256,
                         .domain = GpuMemoryDomain::Upload,
-                        .usage = GpuAllocationUsage::Staging,
-                        .resourceKind = GpuAllocationResourceKind::StagingChunk,
+                        .usage = AllocationUsage::Staging,
+                        .resourceKind = AllocationResourceKind::StagingChunk,
                         .debugName = "staging pool chunk",
                     })
                     .IsOk());
     ASSERT_TRUE(runtime
-                    .TrackAllocation(GpuAllocationDesc{
+                    .TrackAllocation(AllocationDesc{
                         .size = 4096,
                         .alignment = 256,
                         .domain = GpuMemoryDomain::TransientFrame,
-                        .usage = GpuAllocationUsage::TransientAliasable,
-                        .resourceKind = GpuAllocationResourceKind::PlacedTransientBuffer,
+                        .usage = AllocationUsage::TransientAliasable,
+                        .resourceKind = AllocationResourceKind::PlacedTransientBuffer,
                         .debugName = "transient alias slot",
                     })
                     .IsOk());
@@ -478,7 +474,7 @@ TEST(RhiDiagnostics, CommittedAndBackingResourceLeaksAreReportedSeparately) {
 
 TEST(GpuRuntimeContracts, DescriptorAndBindlessStateRejectStaleAndExhaustedHandles) {
     MockDevice device;
-    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{
+    auto runtimeResult = Runtime::Create(CreateDesc{
         .device = &device,
         .descriptorPools =
             DescriptorPoolCapacities{
@@ -576,7 +572,7 @@ TEST(GpuRuntimeContracts, DescriptorAndBindlessStateRejectStaleAndExhaustedHandl
 
 TEST(GpuRuntimeContracts, BindGroupWritesBlockConcurrentRetirementUntilCommit) {
     MockDevice device;
-    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult = Runtime::Create(CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto& runtime = runtimeResult.Unwrap();
 
@@ -600,7 +596,7 @@ TEST(GpuRuntimeContracts, BindGroupWritesBlockConcurrentRetirementUntilCommit) {
     });
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
 
-    auto bindGroup = runtime.AllocateBindGroup(RuntimeBindGroupDesc{
+    auto bindGroup = runtime.AllocateBindGroup(BindGroupDesc{
         .layout = layout.Unwrap(),
         .scope = DescriptorScope::Global,
         .kind = DescriptorKind::UniformBuffer,
@@ -666,7 +662,7 @@ TEST(GpuRuntimeContracts, BindGroupWritesBlockConcurrentRetirementUntilCommit) {
 
 TEST(GpuRuntimeContracts, DescriptorAndBindlessExhaustionDiagnosticsNameScopeTypeAndHighWater) {
     MockDevice device;
-    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{
+    auto runtimeResult = Runtime::Create(CreateDesc{
         .device = &device,
         .descriptorPools =
             DescriptorPoolCapacities{
@@ -722,7 +718,7 @@ TEST(GpuRuntimeContracts, DescriptorAndBindlessExhaustionDiagnosticsNameScopeTyp
 
 TEST(GpuRuntimeContracts, SamplerCacheReusesDescriptorsAndDestroysAfterRetirement) {
     MockDevice device;
-    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult = Runtime::Create(CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto& runtime = runtimeResult.Unwrap();
 
@@ -765,7 +761,7 @@ TEST(GpuRuntimeContracts, SamplerCacheReusesDescriptorsAndDestroysAfterRetiremen
 
 TEST(GpuRuntimeContracts, SamplerPendingRetireReacquireCreatesDistinctHandle) {
     MockDevice device;
-    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult = Runtime::Create(CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto& runtime = runtimeResult.Unwrap();
 
@@ -798,25 +794,24 @@ TEST(GpuRuntimeContracts, SamplerPendingRetireReacquireCreatesDistinctHandle) {
 
 TEST(GpuRuntimeContracts, UploadReadbackAndRetirementStateMachinesRejectIllegalTransitions) {
     MockDevice device;
-    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult = Runtime::Create(CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto& runtime = runtimeResult.Unwrap();
 
     auto upload = runtime.StageUpload(UploadPath::StagingCopy, 512, "mesh upload");
     ASSERT_TRUE(upload.IsOk()) << upload.GetError().Message();
-    EXPECT_EQ(runtime.GetUploadState(upload.Unwrap()).Unwrap(), GpuTicketState::Staged);
+    EXPECT_EQ(runtime.GetUploadState(upload.Unwrap()).Unwrap(), TicketState::Staged);
     EXPECT_TRUE(runtime.MarkUploadResident(upload.Unwrap(), {}).IsErr());
 
     auto synchronousUpload = runtime.StageUpload(UploadPath::StagingCopy, 64, "sync mesh upload");
     ASSERT_TRUE(synchronousUpload.IsOk()) << synchronousUpload.GetError().Message();
     EXPECT_TRUE(runtime
                     .MarkUploadResident(synchronousUpload.Unwrap(),
-                                        GpuUploadVisibilityProof{
+                                        UploadVisibilityProof{
                                             .synchronousCopyComplete = true,
                                         })
                     .IsOk());
-    EXPECT_EQ(runtime.GetUploadState(synchronousUpload.Unwrap()).Unwrap(),
-              GpuTicketState::Resident);
+    EXPECT_EQ(runtime.GetUploadState(synchronousUpload.Unwrap()).Unwrap(), TicketState::Resident);
     EXPECT_TRUE(runtime.ConsumeUpload(synchronousUpload.Unwrap()).IsOk());
 
     EXPECT_TRUE(runtime
@@ -835,14 +830,14 @@ TEST(GpuRuntimeContracts, UploadReadbackAndRetirementStateMachinesRejectIllegalT
                                                              .frameSerial = 1,
                                                          })
                     .IsOk());
-    EXPECT_EQ(runtime.GetUploadState(upload.Unwrap()).Unwrap(), GpuTicketState::Submitted);
+    EXPECT_EQ(runtime.GetUploadState(upload.Unwrap()).Unwrap(), TicketState::Submitted);
     runtime.CollectRetired();
-    EXPECT_EQ(runtime.GetUploadState(upload.Unwrap()).Unwrap(), GpuTicketState::WaitingForGpu);
+    EXPECT_EQ(runtime.GetUploadState(upload.Unwrap()).Unwrap(), TicketState::WaitingForGpu);
     runtime.CollectRetired();
-    EXPECT_EQ(runtime.GetUploadState(upload.Unwrap()).Unwrap(), GpuTicketState::WaitingForGpu);
+    EXPECT_EQ(runtime.GetUploadState(upload.Unwrap()).Unwrap(), TicketState::WaitingForGpu);
     device.MarkCompletedGpuProgressForTest(GpuProgressValue{3});
     runtime.CollectRetired();
-    EXPECT_EQ(runtime.GetUploadState(upload.Unwrap()).Unwrap(), GpuTicketState::Resident);
+    EXPECT_EQ(runtime.GetUploadState(upload.Unwrap()).Unwrap(), TicketState::Resident);
 
     auto readback = runtime.EnqueueReadback(128, "readback");
     ASSERT_TRUE(readback.IsOk()) << readback.GetError().Message();
@@ -863,7 +858,7 @@ TEST(GpuRuntimeContracts, UploadReadbackAndRetirementStateMachinesRejectIllegalT
 
 TEST(GpuRuntimeContracts, StagingRingFullReturnsRetryDiagnosticAndReusesAfterRetirement) {
     MockDevice device;
-    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{
+    auto runtimeResult = Runtime::Create(CreateDesc{
         .device = &device,
         .stagingRingCapacityBytes = 64,
         .stagingRingAlignment = 16,
@@ -871,9 +866,9 @@ TEST(GpuRuntimeContracts, StagingRingFullReturnsRetryDiagnosticAndReusesAfterRet
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto& runtime = runtimeResult.Unwrap();
 
-    auto first = runtime.StageUpload(GpuUploadDesc{
+    auto first = runtime.StageUpload(UploadDesc{
         .path = UploadPath::StagingCopy,
-        .target = GpuResourceSubrange{.kind = GpuUploadResourceKind::Buffer, .byteSize = 32},
+        .target = ResourceSubrange{.kind = UploadResourceKind::Buffer, .byteSize = 32},
         .size = 32,
         .debugName = "first staging chunk",
     });
@@ -892,9 +887,9 @@ TEST(GpuRuntimeContracts, StagingRingFullReturnsRetryDiagnosticAndReusesAfterRet
                                                          })
                     .IsOk());
 
-    auto second = runtime.StageUpload(GpuUploadDesc{
+    auto second = runtime.StageUpload(UploadDesc{
         .path = UploadPath::StagingCopy,
-        .target = GpuResourceSubrange{.kind = GpuUploadResourceKind::Buffer, .byteSize = 48},
+        .target = ResourceSubrange{.kind = UploadResourceKind::Buffer, .byteSize = 48},
         .size = 48,
         .debugName = "second staging chunk",
     });
@@ -908,9 +903,9 @@ TEST(GpuRuntimeContracts, StagingRingFullReturnsRetryDiagnosticAndReusesAfterRet
 
     device.MarkCompletedGpuProgressForTest(GpuProgressValue{10});
     runtime.CollectRetired();
-    second = runtime.StageUpload(GpuUploadDesc{
+    second = runtime.StageUpload(UploadDesc{
         .path = UploadPath::StagingCopy,
-        .target = GpuResourceSubrange{.kind = GpuUploadResourceKind::Buffer, .byteSize = 48},
+        .target = ResourceSubrange{.kind = UploadResourceKind::Buffer, .byteSize = 48},
         .size = 48,
         .debugName = "second staging chunk after retire",
     });
@@ -919,24 +914,24 @@ TEST(GpuRuntimeContracts, StagingRingFullReturnsRetryDiagnosticAndReusesAfterRet
     EXPECT_EQ(snapshot.stagingRingCapacityBytes, 64u);
     EXPECT_EQ(snapshot.stagingRingInFlightBytes, 48u);
 
-    auto alignedRuntimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{
+    auto alignedRuntimeResult = Runtime::Create(CreateDesc{
         .device = &device,
         .stagingRingCapacityBytes = 128,
         .stagingRingAlignment = 16,
     });
     ASSERT_TRUE(alignedRuntimeResult.IsOk()) << alignedRuntimeResult.GetError().Message();
     auto& alignedRuntime = alignedRuntimeResult.Unwrap();
-    auto small = alignedRuntime.StageUpload(GpuUploadDesc{
+    auto small = alignedRuntime.StageUpload(UploadDesc{
         .path = UploadPath::StagingCopy,
-        .target = GpuResourceSubrange{.kind = GpuUploadResourceKind::Buffer, .byteSize = 16},
+        .target = ResourceSubrange{.kind = UploadResourceKind::Buffer, .byteSize = 16},
         .size = 16,
         .alignment = 16,
         .debugName = "small staging chunk",
     });
     ASSERT_TRUE(small.IsOk()) << small.GetError().Message();
-    auto aligned = alignedRuntime.StageUpload(GpuUploadDesc{
+    auto aligned = alignedRuntime.StageUpload(UploadDesc{
         .path = UploadPath::StagingCopy,
-        .target = GpuResourceSubrange{.kind = GpuUploadResourceKind::Buffer, .byteSize = 16},
+        .target = ResourceSubrange{.kind = UploadResourceKind::Buffer, .byteSize = 16},
         .size = 16,
         .alignment = 64,
         .debugName = "aligned staging chunk",
@@ -954,15 +949,15 @@ TEST(GpuRuntimeContracts, DirectWriteRequiresRetiredLastUseAndComputesNonCoheren
         .bufferCopyOffsetAlignment = 4,
         .bufferCopyRowPitchAlignment = 16,
     });
-    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult = Runtime::Create(CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto& runtime = runtimeResult.Unwrap();
 
-    auto directWithoutLastUse = runtime.StageUpload(GpuUploadDesc{
+    auto directWithoutLastUse = runtime.StageUpload(UploadDesc{
         .path = UploadPath::DirectWriteDeviceLocalHostVisible,
         .target =
-            GpuResourceSubrange{
-                .kind = GpuUploadResourceKind::Buffer,
+            ResourceSubrange{
+                .kind = UploadResourceKind::Buffer,
                 .byteOffset = 3,
                 .byteSize = 17,
                 .resident = true,
@@ -976,11 +971,11 @@ TEST(GpuRuntimeContracts, DirectWriteRequiresRetiredLastUseAndComputesNonCoheren
         std::string{directWithoutLastUse.GetError().Message()}.find("explicit last-use progress"),
         std::string::npos);
 
-    auto directBlocked = runtime.StageUpload(GpuUploadDesc{
+    auto directBlocked = runtime.StageUpload(UploadDesc{
         .path = UploadPath::DirectWriteDeviceLocalHostVisible,
         .target =
-            GpuResourceSubrange{
-                .kind = GpuUploadResourceKind::Buffer,
+            ResourceSubrange{
+                .kind = UploadResourceKind::Buffer,
                 .byteOffset = 3,
                 .byteSize = 17,
                 .lastUseProgress = GpuProgressValue{12},
@@ -995,11 +990,11 @@ TEST(GpuRuntimeContracts, DirectWriteRequiresRetiredLastUseAndComputesNonCoheren
                   "direct-write update requires retired"),
               std::string::npos);
 
-    auto stagingFallback = runtime.StageUpload(GpuUploadDesc{
+    auto stagingFallback = runtime.StageUpload(UploadDesc{
         .path = UploadPath::StagingCopy,
         .target =
-            GpuResourceSubrange{
-                .kind = GpuUploadResourceKind::Buffer,
+            ResourceSubrange{
+                .kind = UploadResourceKind::Buffer,
                 .byteOffset = 3,
                 .byteSize = 17,
                 .lastUseProgress = GpuProgressValue{12},
@@ -1011,11 +1006,11 @@ TEST(GpuRuntimeContracts, DirectWriteRequiresRetiredLastUseAndComputesNonCoheren
     EXPECT_TRUE(stagingFallback.IsOk()) << stagingFallback.GetError().Message();
 
     device.MarkCompletedGpuProgressForTest(GpuProgressValue{12});
-    auto direct = runtime.StageUpload(GpuUploadDesc{
+    auto direct = runtime.StageUpload(UploadDesc{
         .path = UploadPath::DirectWriteDeviceLocalHostVisible,
         .target =
-            GpuResourceSubrange{
-                .kind = GpuUploadResourceKind::Buffer,
+            ResourceSubrange{
+                .kind = UploadResourceKind::Buffer,
                 .byteOffset = 3,
                 .byteSize = 17,
                 .lastUseProgress = GpuProgressValue{12},
@@ -1034,14 +1029,14 @@ TEST(GpuRuntimeContracts, DirectWriteRequiresRetiredLastUseAndComputesNonCoheren
     EXPECT_TRUE(runtime.MarkUploadResident(direct.Unwrap(), {}).IsErr());
     EXPECT_TRUE(runtime
                     .MarkUploadResident(direct.Unwrap(),
-                                        GpuUploadVisibilityProof{
+                                        UploadVisibilityProof{
                                             .directWriteVisible = true,
                                             .nonCoherentRangeFlushed = true,
                                             .flushOffset = 64,
                                             .flushSize = 64,
                                         })
                     .IsErr());
-    auto resident = runtime.MarkUploadResident(direct.Unwrap(), GpuUploadVisibilityProof{
+    auto resident = runtime.MarkUploadResident(direct.Unwrap(), UploadVisibilityProof{
                                                                     .directWriteVisible = true,
                                                                     .nonCoherentRangeFlushed = true,
                                                                     .flushOffset = 0,
@@ -1054,11 +1049,11 @@ TEST(GpuRuntimeContracts, DirectWriteRequiresRetiredLastUseAndComputesNonCoheren
 TEST(GpuRuntimeContracts, ReadbackLeaseOwnsMappedLifetimeAndInvalidatesNonCoherentRange) {
     MockDevice device;
     device.SetDeviceLimits(duct::rhi::DeviceLimits{.nonCoherentAtomSize = 128});
-    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult = Runtime::Create(CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto& runtime = runtimeResult.Unwrap();
 
-    auto readback = runtime.EnqueueReadback(GpuReadbackDesc{
+    auto readback = runtime.EnqueueReadback(ReadbackDesc{
         .size = 96,
         .mappingCoherency = duct::rhi::GpuMappingCoherency::ExplicitInvalidateRequired,
         .debugName = "readback",
@@ -1093,11 +1088,11 @@ TEST(GpuRuntimeContracts, TextureUploadLayoutAndOwnershipTransferContractsAreExp
         .bufferCopyOffsetAlignment = 4,
         .bufferCopyRowPitchAlignment = 16,
     });
-    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult = Runtime::Create(CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto& runtime = runtimeResult.Unwrap();
 
-    auto padded = runtime.ValidateTextureUploadLayout(GpuTextureUploadLayoutDesc{
+    auto padded = runtime.ValidateTextureUploadLayout(TextureUploadLayoutDesc{
         .format = duct::rhi::Format::R8G8B8A8_UNorm,
         .width = 3,
         .height = 2,
@@ -1111,7 +1106,7 @@ TEST(GpuRuntimeContracts, TextureUploadLayoutAndOwnershipTransferContractsAreExp
     EXPECT_EQ(padded.Unwrap().copySlicePitch, 32u);
     EXPECT_FALSE(padded.Unwrap().requiresStagingRepack);
 
-    auto tightSource = runtime.ValidateTextureUploadLayout(GpuTextureUploadLayoutDesc{
+    auto tightSource = runtime.ValidateTextureUploadLayout(TextureUploadLayoutDesc{
         .format = duct::rhi::Format::R8G8B8A8_UNorm,
         .width = 3,
         .height = 2,
@@ -1125,7 +1120,7 @@ TEST(GpuRuntimeContracts, TextureUploadLayoutAndOwnershipTransferContractsAreExp
     EXPECT_EQ(tightSource.Unwrap().copyRequiredBytes, 32u);
     EXPECT_TRUE(tightSource.Unwrap().requiresStagingRepack);
 
-    auto depth = runtime.ValidateTextureUploadLayout(GpuTextureUploadLayoutDesc{
+    auto depth = runtime.ValidateTextureUploadLayout(TextureUploadLayoutDesc{
         .format = duct::rhi::Format::D32_SFloat,
         .width = 1,
         .height = 1,
@@ -1133,7 +1128,7 @@ TEST(GpuRuntimeContracts, TextureUploadLayoutAndOwnershipTransferContractsAreExp
     ASSERT_TRUE(depth.IsErr());
     EXPECT_NE(std::string{depth.GetError().Message()}.find("depth/stencil"), std::string::npos);
 
-    auto compressed = runtime.ValidateTextureUploadLayout(GpuTextureUploadLayoutDesc{
+    auto compressed = runtime.ValidateTextureUploadLayout(TextureUploadLayoutDesc{
         .format = duct::rhi::Format::R8G8B8A8_UNorm,
         .width = 4,
         .height = 4,
@@ -1146,11 +1141,11 @@ TEST(GpuRuntimeContracts, TextureUploadLayoutAndOwnershipTransferContractsAreExp
     EXPECT_NE(std::string{compressed.GetError().Message()}.find("block-compressed"),
               std::string::npos);
 
-    auto textureUpload = runtime.StageUpload(GpuUploadDesc{
+    auto textureUpload = runtime.StageUpload(UploadDesc{
         .path = UploadPath::StagingCopy,
         .target =
-            GpuResourceSubrange{
-                .kind = GpuUploadResourceKind::Texture,
+            ResourceSubrange{
+                .kind = UploadResourceKind::Texture,
                 .textureDesc =
                     duct::rhi::TextureDesc{
                         .width = 8,
@@ -1190,7 +1185,7 @@ TEST(GpuRuntimeContracts, RuntimeTextureUploadSupportsPaddedRowsAndConsumedTicke
         .bufferCopyOffsetAlignment = 4,
         .bufferCopyRowPitchAlignment = 16,
     });
-    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult = Runtime::Create(CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto& runtime = runtimeResult.Unwrap();
 
@@ -1204,7 +1199,7 @@ TEST(GpuRuntimeContracts, RuntimeTextureUploadSupportsPaddedRowsAndConsumedTicke
     ASSERT_TRUE(texture.IsOk()) << texture.GetError().Message();
     std::vector<std::byte> pixels(32, std::byte{0x5a});
 
-    auto upload = runtime.UploadTexture2D(GpuTextureUploadRequest{
+    auto upload = runtime.UploadTexture2D(TextureUploadRequest{
         .dst = texture.Unwrap(),
         .width = 3,
         .height = 2,
@@ -1214,7 +1209,7 @@ TEST(GpuRuntimeContracts, RuntimeTextureUploadSupportsPaddedRowsAndConsumedTicke
         .debugName = "padded texture upload",
     });
     ASSERT_TRUE(upload.IsOk()) << upload.GetError().Message();
-    EXPECT_EQ(runtime.GetUploadState(upload.Unwrap()).Unwrap(), GpuTicketState::Resident);
+    EXPECT_EQ(runtime.GetUploadState(upload.Unwrap()).Unwrap(), TicketState::Resident);
     ASSERT_TRUE(runtime.ConsumeUpload(upload.Unwrap()).IsOk());
     EXPECT_TRUE(runtime.CaptureLeakReport().uploadTickets.empty());
 }
@@ -1225,7 +1220,7 @@ TEST(GpuRuntimeContracts, RuntimeTextureUploadRepacksTightSourceRowsForAlignedCo
         .bufferCopyOffsetAlignment = 4,
         .bufferCopyRowPitchAlignment = 16,
     });
-    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult = Runtime::Create(CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto& runtime = runtimeResult.Unwrap();
 
@@ -1242,7 +1237,7 @@ TEST(GpuRuntimeContracts, RuntimeTextureUploadRepacksTightSourceRowsForAlignedCo
         pixels[index] = static_cast<std::byte>(index + 1U);
     }
 
-    auto upload = runtime.UploadTexture2D(GpuTextureUploadRequest{
+    auto upload = runtime.UploadTexture2D(TextureUploadRequest{
         .dst = texture.Unwrap(),
         .width = 3,
         .height = 2,
@@ -1254,7 +1249,7 @@ TEST(GpuRuntimeContracts, RuntimeTextureUploadRepacksTightSourceRowsForAlignedCo
     auto info = runtime.GetUploadInfo(upload.Unwrap());
     ASSERT_TRUE(info.IsOk()) << info.GetError().Message();
     EXPECT_EQ(info.Unwrap().size, 32u);
-    EXPECT_EQ(runtime.GetUploadState(upload.Unwrap()).Unwrap(), GpuTicketState::Resident);
+    EXPECT_EQ(runtime.GetUploadState(upload.Unwrap()).Unwrap(), TicketState::Resident);
     ASSERT_TRUE(runtime.ConsumeUpload(upload.Unwrap()).IsOk());
 
     const auto& storage = device.GetTextureStorage(texture.Unwrap());
@@ -1264,7 +1259,7 @@ TEST(GpuRuntimeContracts, RuntimeTextureUploadRepacksTightSourceRowsForAlignedCo
 
 TEST(GpuRuntimeContracts, UploadSubmissionDiagnosticsSeparateDirectWritesFromBlockingCopies) {
     MockDevice device;
-    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult = Runtime::Create(CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto& runtime = runtimeResult.Unwrap();
 
@@ -1282,14 +1277,14 @@ TEST(GpuRuntimeContracts, UploadSubmissionDiagnosticsSeparateDirectWritesFromBlo
     ASSERT_TRUE(gpuBuffer.IsOk()) << gpuBuffer.GetError().Message();
 
     std::array<std::byte, 16> bytes{};
-    auto directUpload = runtime.UploadBuffer(GpuBufferUploadRequest{
+    auto directUpload = runtime.UploadBuffer(BufferUploadRequest{
         .dst = directBuffer.Unwrap(),
         .data = bytes,
     });
     ASSERT_TRUE(directUpload.IsOk()) << directUpload.GetError().Message();
     ASSERT_TRUE(runtime.ConsumeUpload(directUpload.Unwrap()).IsOk());
 
-    auto stagingUpload = runtime.UploadBuffer(GpuBufferUploadRequest{
+    auto stagingUpload = runtime.UploadBuffer(BufferUploadRequest{
         .dst = gpuBuffer.Unwrap(),
         .data = bytes,
     });
@@ -1306,14 +1301,14 @@ TEST(GpuRuntimeContracts, UploadSubmissionDiagnosticsSeparateDirectWritesFromBlo
     EXPECT_EQ(diagnostics.maxCopyOperationsPerSubmission, 1U);
 }
 
-static_assert(!std::is_copy_constructible_v<GpuUploadBatch>);
-static_assert(!std::is_copy_assignable_v<GpuUploadBatch>);
-static_assert(std::is_move_constructible_v<GpuUploadBatch>);
-static_assert(std::is_move_assignable_v<GpuUploadBatch>);
+static_assert(!std::is_copy_constructible_v<UploadBatch>);
+static_assert(!std::is_copy_assignable_v<UploadBatch>);
+static_assert(std::is_move_constructible_v<UploadBatch>);
+static_assert(std::is_move_assignable_v<UploadBatch>);
 
 TEST(GpuRuntimeUploadBatch, EmptySubmitIsTerminalWithoutRhiSubmission) {
     MockDevice device;
-    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult = Runtime::Create(CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto& runtime = runtimeResult.Unwrap();
     auto batchResult = runtime.BeginUploadBatch("empty");
@@ -1324,7 +1319,7 @@ TEST(GpuRuntimeUploadBatch, EmptySubmitIsTerminalWithoutRhiSubmission) {
 
     ASSERT_TRUE(submit.IsOk()) << submit.GetError().Message();
     EXPECT_EQ(submit.Unwrap().copyOperationCount, 0u);
-    EXPECT_EQ(batch.GetState(), GpuUploadBatchState::Submitted);
+    EXPECT_EQ(batch.GetState(), UploadBatchState::Submitted);
     EXPECT_EQ(device.GetCopyBatchSubmissionCount(), 0u);
     EXPECT_TRUE(runtime.SubmitUploadBatch(batch).IsErr());
     EXPECT_TRUE(runtime.AbortUploadBatch(batch).IsErr());
@@ -1332,7 +1327,7 @@ TEST(GpuRuntimeUploadBatch, EmptySubmitIsTerminalWithoutRhiSubmission) {
 
 TEST(GpuRuntimeUploadBatch, OwnsQueuedDataAndSubmitsMixedCopiesOnce) {
     MockDevice device;
-    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult = Runtime::Create(CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto& runtime = runtimeResult.Unwrap();
 
@@ -1361,14 +1356,14 @@ TEST(GpuRuntimeUploadBatch, OwnsQueuedDataAndSubmitsMixedCopiesOnce) {
                                           std::byte{0x14}};
     ASSERT_TRUE(runtime
                     .QueueUpload(batch,
-                                 GpuBufferUploadRequest{
+                                 BufferUploadRequest{
                                      .dst = buffer,
                                      .data = bufferBytes,
                                  })
                     .IsOk());
     ASSERT_TRUE(runtime
                     .QueueUpload(batch,
-                                 GpuTextureUploadRequest{
+                                 TextureUploadRequest{
                                      .dst = texture,
                                      .width = 1,
                                      .height = 1,
@@ -1389,16 +1384,16 @@ TEST(GpuRuntimeUploadBatch, OwnsQueuedDataAndSubmitsMixedCopiesOnce) {
     for (const auto ticket : submit.Unwrap().tickets) {
         auto state = runtime.GetUploadState(ticket);
         ASSERT_TRUE(state.IsOk()) << state.GetError().Message();
-        EXPECT_EQ(state.Unwrap(), GpuTicketState::Resident);
+        EXPECT_EQ(state.Unwrap(), TicketState::Resident);
     }
     ASSERT_TRUE(runtime.ConsumeUploadBatch(batch).IsOk());
     EXPECT_TRUE(runtime.ConsumeUploadBatch(batch).IsErr());
     for (const auto ticket : submit.Unwrap().tickets) {
         auto state = runtime.GetUploadState(ticket);
         ASSERT_TRUE(state.IsOk()) << state.GetError().Message();
-        EXPECT_EQ(state.Unwrap(), GpuTicketState::Consumed);
+        EXPECT_EQ(state.Unwrap(), TicketState::Consumed);
     }
-    EXPECT_EQ(batch.GetState(), GpuUploadBatchState::Submitted);
+    EXPECT_EQ(batch.GetState(), UploadBatchState::Submitted);
     EXPECT_EQ(device.GetCopyBatchSubmissionCount(), 1u);
     const auto& textureStorage = device.GetTextureStorage(texture);
     ASSERT_GE(textureStorage.size(), 4u);
@@ -1428,7 +1423,7 @@ TEST(GpuRuntimeUploadBatch, OwnsQueuedDataAndSubmitsMixedCopiesOnce) {
 
 TEST(GpuRuntimeUploadBatch, AbortAndSubmissionFailureAreExactlyOnceTerminalStates) {
     MockDevice device;
-    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult = Runtime::Create(CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto& runtime = runtimeResult.Unwrap();
     auto bufferResult = device.CreateBuffer(duct::rhi::BufferDesc{
@@ -1444,9 +1439,9 @@ TEST(GpuRuntimeUploadBatch, AbortAndSubmissionFailureAreExactlyOnceTerminalState
     ASSERT_TRUE(abortedResult.IsOk()) << abortedResult.GetError().Message();
     auto aborted = std::move(abortedResult).Unwrap();
     ASSERT_TRUE(
-        runtime.QueueUpload(aborted, GpuBufferUploadRequest{.dst = buffer, .data = bytes}).IsOk());
+        runtime.QueueUpload(aborted, BufferUploadRequest{.dst = buffer, .data = bytes}).IsOk());
     ASSERT_TRUE(runtime.AbortUploadBatch(aborted).IsOk());
-    EXPECT_EQ(aborted.GetState(), GpuUploadBatchState::Aborted);
+    EXPECT_EQ(aborted.GetState(), UploadBatchState::Aborted);
     EXPECT_TRUE(runtime.AbortUploadBatch(aborted).IsErr());
     EXPECT_TRUE(runtime.SubmitUploadBatch(aborted).IsErr());
     EXPECT_EQ(device.GetCopyBatchSubmissionCount(), 0u);
@@ -1455,14 +1450,14 @@ TEST(GpuRuntimeUploadBatch, AbortAndSubmissionFailureAreExactlyOnceTerminalState
     ASSERT_TRUE(failedResult.IsOk()) << failedResult.GetError().Message();
     auto failed = std::move(failedResult).Unwrap();
     ASSERT_TRUE(
-        runtime.QueueUpload(failed, GpuBufferUploadRequest{.dst = buffer, .data = bytes}).IsOk());
+        runtime.QueueUpload(failed, BufferUploadRequest{.dst = buffer, .data = bytes}).IsOk());
     device.SetFailNextCopyBatch(true);
     EXPECT_TRUE(runtime.SubmitUploadBatch(failed).IsErr());
-    EXPECT_EQ(failed.GetState(), GpuUploadBatchState::Failed);
+    EXPECT_EQ(failed.GetState(), UploadBatchState::Failed);
     ASSERT_EQ(failed.GetTickets().size(), 1u);
     auto failedTicketState = runtime.GetUploadState(failed.GetTickets().front());
     ASSERT_TRUE(failedTicketState.IsOk()) << failedTicketState.GetError().Message();
-    EXPECT_EQ(failedTicketState.Unwrap(), GpuTicketState::Failed);
+    EXPECT_EQ(failedTicketState.Unwrap(), TicketState::Failed);
     EXPECT_TRUE(runtime.SubmitUploadBatch(failed).IsErr());
     EXPECT_TRUE(runtime.AbortUploadBatch(failed).IsErr());
     EXPECT_EQ(device.GetCopyBatchSubmissionCount(), 1u);
@@ -1470,7 +1465,7 @@ TEST(GpuRuntimeUploadBatch, AbortAndSubmissionFailureAreExactlyOnceTerminalState
 
 TEST(GpuRuntimeUploadBatch, MoveInvalidatesSourceAndPreservesOpenBatch) {
     MockDevice device;
-    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult = Runtime::Create(CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto& runtime = runtimeResult.Unwrap();
     auto batchResult = runtime.BeginUploadBatch("move");
@@ -1479,15 +1474,15 @@ TEST(GpuRuntimeUploadBatch, MoveInvalidatesSourceAndPreservesOpenBatch) {
 
     auto destination = std::move(source);
 
-    EXPECT_EQ(source.GetState(), GpuUploadBatchState::Invalid);
-    EXPECT_EQ(destination.GetState(), GpuUploadBatchState::Open);
+    EXPECT_EQ(source.GetState(), UploadBatchState::Invalid);
+    EXPECT_EQ(destination.GetState(), UploadBatchState::Open);
     EXPECT_TRUE(runtime.SubmitUploadBatch(source).IsErr());
     EXPECT_TRUE(runtime.AbortUploadBatch(destination).IsOk());
 }
 
 TEST(GpuRuntimeUploadBatch, OversizedSingleUploadFailsWithoutSilentBatchSplitting) {
     MockDevice device;
-    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{
+    auto runtimeResult = Runtime::Create(CreateDesc{
         .device = &device,
         .stagingRingCapacityBytes = 64,
         .stagingRingAlignment = 16,
@@ -1506,18 +1501,18 @@ TEST(GpuRuntimeUploadBatch, OversizedSingleUploadFailsWithoutSilentBatchSplittin
     const std::array<std::byte, 65> bytes{};
 
     auto queue = runtime.QueueUpload(
-        batch, GpuBufferUploadRequest{.dst = bufferResult.Unwrap(), .data = bytes});
+        batch, BufferUploadRequest{.dst = bufferResult.Unwrap(), .data = bytes});
 
     ASSERT_TRUE(queue.IsErr());
     EXPECT_EQ(queue.GetError().Code(), duct::ErrorCode::OutOfMemory);
-    EXPECT_EQ(batch.GetState(), GpuUploadBatchState::Open);
+    EXPECT_EQ(batch.GetState(), UploadBatchState::Open);
     EXPECT_TRUE(runtime.AbortUploadBatch(batch).IsOk());
     EXPECT_EQ(device.GetCopyBatchSubmissionCount(), 0U);
 }
 
 TEST(GpuRuntimeContracts, FailedUploadDoesNotPublishTargetResidencyAndReleasesStagingRecord) {
     MockDevice device;
-    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{
+    auto runtimeResult = Runtime::Create(CreateDesc{
         .device = &device,
         .descriptorPools =
             DescriptorPoolCapacities{
@@ -1538,9 +1533,9 @@ TEST(GpuRuntimeContracts, FailedUploadDoesNotPublishTargetResidencyAndReleasesSt
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto& runtime = runtimeResult.Unwrap();
 
-    auto upload = runtime.StageUpload(GpuUploadDesc{
+    auto upload = runtime.StageUpload(UploadDesc{
         .path = UploadPath::StagingCopy,
-        .target = GpuResourceSubrange{.kind = GpuUploadResourceKind::Buffer, .byteSize = 32},
+        .target = ResourceSubrange{.kind = UploadResourceKind::Buffer, .byteSize = 32},
         .size = 32,
         .debugName = "rollback",
     });
@@ -1550,14 +1545,14 @@ TEST(GpuRuntimeContracts, FailedUploadDoesNotPublishTargetResidencyAndReleasesSt
     ASSERT_TRUE(runtime.FailUpload(upload.Unwrap()).IsOk());
     auto info = runtime.GetUploadInfo(upload.Unwrap());
     ASSERT_TRUE(info.IsOk()) << info.GetError().Message();
-    EXPECT_EQ(info.Unwrap().state, GpuTicketState::Failed);
+    EXPECT_EQ(info.Unwrap().state, TicketState::Failed);
     EXPECT_FALSE(info.Unwrap().targetResidencyPublished);
     EXPECT_EQ(runtime.CaptureLedgerSnapshot().stagingRingInFlightBytes, 0u);
     EXPECT_TRUE(runtime.MarkUploadResident(upload.Unwrap(), {}).IsErr());
 
-    auto submitted = runtime.StageUpload(GpuUploadDesc{
+    auto submitted = runtime.StageUpload(UploadDesc{
         .path = UploadPath::StagingCopy,
-        .target = GpuResourceSubrange{.kind = GpuUploadResourceKind::Buffer, .byteSize = 32},
+        .target = ResourceSubrange{.kind = UploadResourceKind::Buffer, .byteSize = 32},
         .size = 32,
         .debugName = "submitted rollback",
     });
@@ -1580,7 +1575,7 @@ TEST(GpuRuntimeContracts, FailedUploadDoesNotPublishTargetResidencyAndReleasesSt
 
 TEST(GpuRuntimeContracts, PublicEntryPointsAreThreadSafe) {
     MockDevice device;
-    auto runtimeResult = GpuRuntime::Create(GpuRuntimeCreateDesc{
+    auto runtimeResult = Runtime::Create(CreateDesc{
         .device = &device,
         .descriptorPools =
             DescriptorPoolCapacities{
@@ -1608,12 +1603,12 @@ TEST(GpuRuntimeContracts, PublicEntryPointsAreThreadSafe) {
     for (std::uint32_t worker = 0; worker < kWorkers; ++worker) {
         workers.push_back(std::async(std::launch::async, [&runtime, &successCount] {
             for (std::uint32_t i = 0; i < kIterations; ++i) {
-                auto allocation = runtime.TrackAllocation(GpuAllocationDesc{
+                auto allocation = runtime.TrackAllocation(AllocationDesc{
                     .size = 64,
                     .alignment = 16,
                     .domain = GpuMemoryDomain::Upload,
-                    .usage = GpuAllocationUsage::Staging,
-                    .resourceKind = GpuAllocationResourceKind::StagingChunk,
+                    .usage = AllocationUsage::Staging,
+                    .resourceKind = AllocationResourceKind::StagingChunk,
                 });
                 if (allocation.IsOk()) {
                     successCount.fetch_add(1, std::memory_order_relaxed);

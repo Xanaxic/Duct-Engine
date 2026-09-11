@@ -21,7 +21,7 @@ struct SdlEventWaitOperations {
 /// Waits without removing the available SDL event from the queue.
 [[nodiscard]] auto WaitForSdlEvent(std::chrono::milliseconds timeout,
                                    SdlEventWaitOperations operations = {})
-    -> Result<PlatformEventWaitOutcome>;
+    -> Result<EventWaitOutcome>;
 
 /// Enforces exclusive, non-reentrant access to SDL event pumping and waiting.
 class SdlEventPumpGuard final {

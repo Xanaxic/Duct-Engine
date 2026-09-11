@@ -11,7 +11,7 @@
 
 namespace {
 
-using duct::platform::PlatformEventWaitOutcome;
+using duct::platform::EventWaitOutcome;
 using duct::platform::detail::SdlEventPumpGuard;
 using duct::platform::detail::SdlEventWaitOperations;
 using duct::platform::detail::WaitForSdlEvent;
@@ -87,7 +87,7 @@ TEST(SdlEventWait, ReportsAvailableWithoutSupplyingAConsumerBuffer) {
     auto result = WaitForSdlEvent(std::chrono::milliseconds(37), FakeOperations());
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
-    EXPECT_EQ(result.Unwrap(), PlatformEventWaitOutcome::EventAvailable);
+    EXPECT_EQ(result.Unwrap(), EventWaitOutcome::EventAvailable);
     EXPECT_TRUE(state.clearCalled);
     EXPECT_EQ(state.waitCalls, 1);
     EXPECT_EQ(state.receivedEvent, nullptr);
@@ -102,7 +102,7 @@ TEST(SdlEventWait, DistinguishesTimeoutFromNativeFailure) {
 
     auto timedOut = WaitForSdlEvent(std::chrono::milliseconds(0), FakeOperations());
     ASSERT_TRUE(timedOut.IsOk()) << timedOut.GetError().Message();
-    EXPECT_EQ(timedOut.Unwrap(), PlatformEventWaitOutcome::TimedOut);
+    EXPECT_EQ(timedOut.Unwrap(), EventWaitOutcome::TimedOut);
 
     state.errorAfterWait = "injected event wait failure";
     auto failed = WaitForSdlEvent(std::chrono::milliseconds(1), FakeOperations());

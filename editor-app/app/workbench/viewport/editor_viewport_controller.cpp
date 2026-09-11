@@ -86,13 +86,13 @@ auto ViewportController::MakeRenderSize(float logicalWidth, float logicalHeight,
 }
 
 auto ViewportController::BuildCameraView(const ViewportSize& renderSize) const
-    -> Result<scene::SceneCameraView> {
+    -> Result<scene::CameraView> {
     return BuildSceneCameraView(camera_, renderSize.width, renderSize.height);
 }
 
-auto ViewportController::SubmitSceneCameraView() -> Result<scene::SceneCameraView> {
+auto ViewportController::SubmitSceneCameraView() -> Result<scene::CameraView> {
     if (!lastValidCameraSize_.has_value()) {
-        return Result<scene::SceneCameraView>::Ok(scene::SceneCameraView{});
+        return Result<scene::CameraView>::Ok(scene::CameraView{});
     }
 
     return BuildCameraView(*lastValidCameraSize_);
@@ -121,7 +121,7 @@ auto ViewportController::LastPaneHovered() const noexcept -> bool {
 }
 
 auto ViewportController::ObserveViewportPane(platform::WindowId window,
-                                                   const SceneViewportPaneGeometry& geometry)
+                                             const scene_viewport::PaneGeometry& geometry)
     -> Result<void> {
     if (!window.IsValid() || !geometry.visible || !dgui::IsFiniteNonEmptyRect(geometry.imageRect) ||
         !std::isfinite(geometry.dpiScale) || geometry.dpiScale <= 0.0F) {
@@ -163,11 +163,11 @@ auto ViewportController::ApplyViewportRenderSize(std::uint32_t fallbackWidth,
     return Result<ViewportSize>::Ok(target);
 }
 
-auto ViewportController::BuildCurrentCameraView() const -> Result<scene::SceneCameraView> {
+auto ViewportController::BuildCurrentCameraView() const -> Result<scene::CameraView> {
     if (!lastValidCameraSize_.has_value()) {
-        return Result<scene::SceneCameraView>::Err(ErrorCode::InvalidData,
-                                                   "Editor viewport camera size is not available",
-                                                   duct::ErrorSubsystem::Editor);
+        return Result<scene::CameraView>::Err(ErrorCode::InvalidData,
+                                              "Editor viewport camera size is not available",
+                                              duct::ErrorSubsystem::Editor);
     }
     return BuildCameraView(*lastValidCameraSize_);
 }

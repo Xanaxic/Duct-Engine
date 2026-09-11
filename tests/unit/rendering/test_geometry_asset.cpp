@@ -118,8 +118,7 @@ TEST(GeometryAsset, ForwardTraditionalRejectsMeshletExecutionExplicitly) {
     WriteU32LE(bytes, kOptionalBlockOffset + 16U, 64U);
     WriteU32LE(bytes, kOptionalBlockOffset + 20U, 126U);
 
-    auto loadResult =
-        duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(bytes);
+    auto loadResult = duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(loadResult.IsOk()) << loadResult.GetError().Message();
     auto mesh = std::move(loadResult).Unwrap();
     auto result = duct::render_assets::geometry::ValidateGeometryBackendCompatibility(mesh);

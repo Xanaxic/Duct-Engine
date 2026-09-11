@@ -46,19 +46,19 @@ namespace {
     };
 }
 
-[[nodiscard]] auto FindHierarchyKey(const SceneHierarchyModel& model, std::string_view label)
+[[nodiscard]] auto FindHierarchyKey(const hierarchy::Model& model, std::string_view label)
     -> UiKey {
-    const auto found = std::find_if(
-        model.rows.begin(), model.rows.end(),
-        [label](const SceneHierarchyRowModel& row) { return row.label == label; });
+    const auto found =
+        std::find_if(model.rows.begin(), model.rows.end(),
+                     [label](const hierarchy::RowModel& row) { return row.label == label; });
     return found == model.rows.end() ? UiKey{} : found->key;
 }
 
-[[nodiscard]] auto FindInspectorRow(const InspectorModel& model, std::string_view label)
-    -> const InspectorRowModel* {
-    for (const InspectorSectionModel& section : model.sections) {
+[[nodiscard]] auto FindInspectorRow(const inspector::Model& model, std::string_view label)
+    -> const inspector::RowModel* {
+    for (const inspector::SectionModel& section : model.sections) {
         const auto found = std::find_if(
-            section.rows.begin(), section.rows.end(), [label](const InspectorRowModel& row) {
+            section.rows.begin(), section.rows.end(), [label](const inspector::RowModel& row) {
                 return std::visit([label](const auto& typed) { return typed.label == label; }, row);
             });
         if (found != section.rows.end()) {
@@ -92,21 +92,21 @@ class EditorScenePanelIntegration : public ::testing::Test {
 
 TEST_F(EditorScenePanelIntegration, EmptySceneProjectsANonExpandedHierarchyLeaf) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     HierarchyUiState state;
 
     auto projected = HierarchyProjection::Project(
         {.sceneWorld = &sceneWorld, .frame = MakeFrame({}, std::nullopt), .uiState = &state});
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     ASSERT_EQ(projected.Unwrap().Model().rows.size(), 1U);
-    EXPECT_EQ(projected.Unwrap().Model().rows.front().kind, SceneHierarchyRowKind::SceneRoot);
+    EXPECT_EQ(projected.Unwrap().Model().rows.front().kind, hierarchy::RowKind::SceneRoot);
     EXPECT_FALSE(projected.Unwrap().Model().rows.front().expandable);
     EXPECT_FALSE(projected.Unwrap().Model().rows.front().expanded);
 }
 
 TEST_F(EditorScenePanelIntegration, HierarchyProjectsDurableTreeAndDispatchesRealSelection) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     auto parent = sceneWorld.CreateEntity();
     auto child = sceneWorld.CreateEntity();
     ASSERT_TRUE(parent.IsOk()) << parent.GetError().Message();
@@ -125,7 +125,7 @@ TEST_F(EditorScenePanelIntegration, HierarchyProjectsDurableTreeAndDispatchesRea
     auto projection = std::move(projected).Unwrap();
 
     ASSERT_EQ(projection.Model().rows.size(), 3U);
-    EXPECT_EQ(projection.Model().rows[0].kind, SceneHierarchyRowKind::SceneRoot);
+    EXPECT_EQ(projection.Model().rows[0].kind, hierarchy::RowKind::SceneRoot);
     EXPECT_FALSE(projection.Model().rows[0].selectable);
     EXPECT_TRUE(projection.Model().rows[1].selected);
     EXPECT_FALSE(projection.Model().rows[1].visibilityActionEnabled);
@@ -137,34 +137,34 @@ TEST_F(EditorScenePanelIntegration, HierarchyProjectsDurableTreeAndDispatchesRea
     SceneEditCoordinator sceneEdit(editContext, interaction, selection);
     const UiKey childKey = FindHierarchyKey(projection.Model(), "Loading Platform");
     ASSERT_TRUE(childKey.IsValid());
-    const std::array<SceneHierarchyIntent, 1> selectIntent{
-        SelectSceneHierarchyRowIntent{.key = childKey}};
+    const std::array<hierarchy::Intent, 1> selectIntent{
+        hierarchy::SelectRowIntent{.key = childKey}};
     ASSERT_TRUE(DispatchHierarchyIntents(state, projection, selectIntent, sceneEdit).IsOk());
     ASSERT_TRUE(editContext.selection.primary.has_value());
     EXPECT_EQ(*editContext.selection.primary, child.Unwrap());
 
     const UiKey parentKey = FindHierarchyKey(projection.Model(), "Architecture");
-    const std::array<SceneHierarchyIntent, 1> collapseIntent{
-        SetSceneHierarchyRowExpandedIntent{.key = parentKey, .expanded = false}};
+    const std::array<hierarchy::Intent, 1> collapseIntent{
+        hierarchy::SetRowExpandedIntent{.key = parentKey, .expanded = false}};
     ASSERT_TRUE(
         DispatchHierarchyIntents(state, projection, collapseIntent, sceneEdit).IsOk());
     const std::array selectedChild{childId};
     auto collapsed = HierarchyProjection::Project(
         {.sceneWorld = &sceneWorld, .frame = MakeFrame(selectedChild, childId), .uiState = &state});
     ASSERT_TRUE(collapsed.IsOk()) << collapsed.GetError().Message();
-    auto visibleRows = ProjectSceneHierarchyRows(collapsed.Unwrap().Model());
+    auto visibleRows = hierarchy::ProjectRows(collapsed.Unwrap().Model());
     ASSERT_TRUE(visibleRows.IsOk()) << visibleRows.GetError().Message();
     EXPECT_EQ(visibleRows.Unwrap().size(), 2U);
 
-    const std::array<SceneHierarchyIntent, 1> unsupportedVisibility{
-        SetSceneHierarchyRowVisibleIntent{.key = parentKey, .visible = false}};
+    const std::array<hierarchy::Intent, 1> unsupportedVisibility{
+        hierarchy::SetRowVisibleIntent{.key = parentKey, .visible = false}};
     EXPECT_TRUE(DispatchHierarchyIntents(state, projection, unsupportedVisibility, sceneEdit)
                     .IsErr());
 }
 
 TEST_F(EditorScenePanelIntegration, InspectorProjectsTypedReflectionAndCommitsOrCancelsEdits) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     auto entity = sceneWorld.CreateEntity();
     ASSERT_TRUE(entity.IsOk()) << entity.GetError().Message();
     ASSERT_TRUE(sceneWorld.SetName(entity.Unwrap(), "Camera Rig").IsOk());
@@ -183,19 +183,19 @@ TEST_F(EditorScenePanelIntegration, InspectorProjectsTypedReflectionAndCommitsOr
     auto projection = std::move(projected).Unwrap();
 
     ASSERT_NE(FindInspectorRow(projection.Model(), "Position"), nullptr);
-    EXPECT_TRUE(std::holds_alternative<InspectorFloat3RowModel>(
+    EXPECT_TRUE(std::holds_alternative<inspector::Float3RowModel>(
         *FindInspectorRow(projection.Model(), "Position")));
-    EXPECT_TRUE(std::holds_alternative<InspectorBoolRowModel>(
+    EXPECT_TRUE(std::holds_alternative<inspector::BoolRowModel>(
         *FindInspectorRow(projection.Model(), "Active")));
-    EXPECT_TRUE(std::holds_alternative<InspectorIntegerRowModel>(
+    EXPECT_TRUE(std::holds_alternative<inspector::IntegerRowModel>(
         *FindInspectorRow(projection.Model(), "Priority")));
-    EXPECT_TRUE(std::holds_alternative<InspectorFloatRowModel>(
+    EXPECT_TRUE(std::holds_alternative<inspector::FloatRowModel>(
         *FindInspectorRow(projection.Model(), "Fov Y")));
-    EXPECT_TRUE(std::holds_alternative<InspectorEnumRowModel>(
+    EXPECT_TRUE(std::holds_alternative<inspector::EnumRowModel>(
         *FindInspectorRow(projection.Model(), "Projection")));
 
     const auto& positionRow =
-        std::get<InspectorFloat3RowModel>(*FindInspectorRow(projection.Model(), "Position"));
+        std::get<inspector::Float3RowModel>(*FindInspectorRow(projection.Model(), "Position"));
     editor_framework::EditContext editContext{.sceneWorld = &sceneWorld};
     SceneInteractionSession interaction;
     SelectionController selection;
@@ -206,17 +206,16 @@ TEST_F(EditorScenePanelIntegration, InspectorProjectsTypedReflectionAndCommitsOr
     ASSERT_TRUE(document.IsOk()) << document.GetError().Message();
     auto ownedDocument = std::move(document).Unwrap();
     coordinator.SetActiveDocument(ownedDocument.get());
-    const InspectorOwnerObservation owner{.paneDrawn = true,
-                                                .observedKey = positionRow.key,
-                                                .pointerInsideControl = true};
-    const std::array<InspectorIntent, 3> commitEdit{
-        EditInspectorPropertyIntent{.key = positionRow.key,
-                                          .phase = PropertyEditPhase::Begin},
-        EditInspectorPropertyIntent{.key = positionRow.key,
-                                          .phase = PropertyEditPhase::Update,
-                                          .value = math::float3{4.0F, 5.0F, 6.0F}},
-        EditInspectorPropertyIntent{.key = positionRow.key,
-                                          .phase = PropertyEditPhase::Commit},
+    const inspector::OwnerObservation owner{
+        .paneDrawn = true, .observedKey = positionRow.key, .pointerInsideControl = true};
+    const std::array<inspector::Intent, 3> commitEdit{
+        inspector::EditPropertyIntent{.key = positionRow.key,
+                                      .phase = inspector::PropertyEditPhase::Begin},
+        inspector::EditPropertyIntent{.key = positionRow.key,
+                                      .phase = inspector::PropertyEditPhase::Update,
+                                      .value = math::float3{4.0F, 5.0F, 6.0F}},
+        inspector::EditPropertyIntent{.key = positionRow.key,
+                                      .phase = inspector::PropertyEditPhase::Commit},
     };
     ASSERT_TRUE(coordinator
                     .DispatchInspector(commitEdit, owner, projection, reflection.Unwrap())
@@ -228,19 +227,19 @@ TEST_F(EditorScenePanelIntegration, InspectorProjectsTypedReflectionAndCommitsOr
     EXPECT_EQ(world.GetComponent<scene::Transform>(entity.Unwrap()).Unwrap().get().position,
               math::float3{});
 
-    const std::array<InspectorIntent, 2> beginAndUpdate{
-        EditInspectorPropertyIntent{.key = positionRow.key,
-                                          .phase = PropertyEditPhase::Begin},
-        EditInspectorPropertyIntent{.key = positionRow.key,
-                                          .phase = PropertyEditPhase::Update,
-                                          .value = math::float3{9.0F, 8.0F, 7.0F}},
+    const std::array<inspector::Intent, 2> beginAndUpdate{
+        inspector::EditPropertyIntent{.key = positionRow.key,
+                                      .phase = inspector::PropertyEditPhase::Begin},
+        inspector::EditPropertyIntent{.key = positionRow.key,
+                                      .phase = inspector::PropertyEditPhase::Update,
+                                      .value = math::float3{9.0F, 8.0F, 7.0F}},
     };
     ASSERT_TRUE(
         coordinator
             .DispatchInspector(beginAndUpdate, owner, projection, reflection.Unwrap())
             .IsOk());
-    const std::array<InspectorIntent, 1> cancelEdit{EditInspectorPropertyIntent{
-        .key = positionRow.key, .phase = PropertyEditPhase::Cancel}};
+    const std::array<inspector::Intent, 1> cancelEdit{inspector::EditPropertyIntent{
+        .key = positionRow.key, .phase = inspector::PropertyEditPhase::Cancel}};
     ASSERT_TRUE(
         coordinator.DispatchInspector(cancelEdit, owner, projection, reflection.Unwrap())
             .IsOk());
@@ -251,7 +250,7 @@ TEST_F(EditorScenePanelIntegration, InspectorProjectsTypedReflectionAndCommitsOr
 
 TEST_F(EditorScenePanelIntegration, InspectorMarksUnknownComponentsInIdentityStatus) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     auto entity = sceneWorld.CreateEntity();
     ASSERT_TRUE(entity.IsOk()) << entity.GetError().Message();
     const core::SceneEntityId id = *sceneWorld.GetSceneId(entity.Unwrap());
@@ -294,7 +293,7 @@ TEST_F(EditorScenePanelIntegration, InspectorProjectsAfterSerializerLoadAndSave)
     scene::Serializer serializer(reflection.Unwrap().Types());
 
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     auto entity = sceneWorld.CreateEntity();
     ASSERT_TRUE(entity.IsOk()) << entity.GetError().Message();
     ASSERT_TRUE(world.AddComponent<scene::MeshRenderer>(entity.Unwrap()).IsOk());
@@ -304,7 +303,7 @@ TEST_F(EditorScenePanelIntegration, InspectorProjectsAfterSerializerLoadAndSave)
     ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
 
     ecs::World loadedWorld;
-    scene::SceneWorld loadedScene(loadedWorld);
+    scene::World loadedScene(loadedWorld);
     auto loaded = serializer.Load(loadedScene, saved.Unwrap());
     ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
     EXPECT_FALSE(loaded.Unwrap().HasUnknownComponents());

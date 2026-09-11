@@ -21,60 +21,60 @@
 
 namespace duct::rhi::d3d12 {
 
-enum class D3D12DescriptorHeapKind : std::uint8_t {
+enum class DescriptorHeapKind : std::uint8_t {
     View,
     Sampler,
 };
 
-struct D3D12DescriptorStorageBudget {
+struct DescriptorStorageBudget {
     std::uint32_t viewDescriptors = 4096;
     std::uint32_t samplerDescriptors = 1024;
 };
 
-struct D3D12DescriptorAllocation {
-    D3D12DescriptorHeapKind kind = D3D12DescriptorHeapKind::View;
+struct DescriptorAllocation {
+    DescriptorHeapKind kind = DescriptorHeapKind::View;
     std::uint32_t index = 0;
     std::uint32_t generation = 0;
     D3D12_CPU_DESCRIPTOR_HANDLE cpu{};
     D3D12_GPU_DESCRIPTOR_HANDLE gpu{};
 };
 
-[[nodiscard]] auto ValidateD3D12BindlessTier(D3D12_RESOURCE_BINDING_TIER tier,
-                                             const char* tableRole) -> Result<void>;
+[[nodiscard]] auto ValidateBindlessTier(D3D12_RESOURCE_BINDING_TIER tier, const char* tableRole)
+    -> Result<void>;
 
 // Backend-private D3D12 descriptor storage for fixed-budget shader-visible heaps.
 // Allocations carry generation numbers for stale-handle rejection. Descriptors
 // referenced by submitted GPU work must be retired with a non-zero fence and are
 // recycled only after ReleaseCompleted observes that fence.
-class D3D12DescriptorStorage {
+class DescriptorStorage {
   public:
-    D3D12DescriptorStorage() noexcept = default;
+    DescriptorStorage() noexcept = default;
 
-    D3D12DescriptorStorage(const D3D12DescriptorStorage&) = delete;
-    auto operator=(const D3D12DescriptorStorage&) -> D3D12DescriptorStorage& = delete;
-    D3D12DescriptorStorage(D3D12DescriptorStorage&&) noexcept = default;
-    auto operator=(D3D12DescriptorStorage&&) noexcept -> D3D12DescriptorStorage& = default;
+    DescriptorStorage(const DescriptorStorage&) = delete;
+    auto operator=(const DescriptorStorage&) -> DescriptorStorage& = delete;
+    DescriptorStorage(DescriptorStorage&&) noexcept = default;
+    auto operator=(DescriptorStorage&&) noexcept -> DescriptorStorage& = default;
 
-    [[nodiscard]] static auto Create(ID3D12Device& device, D3D12DescriptorStorageBudget budget = {})
-        -> Result<D3D12DescriptorStorage>;
+    [[nodiscard]] static auto Create(ID3D12Device& device, DescriptorStorageBudget budget = {})
+        -> Result<DescriptorStorage>;
 
-    [[nodiscard]] auto Allocate(D3D12DescriptorHeapKind kind) -> Result<D3D12DescriptorAllocation>;
+    [[nodiscard]] auto Allocate(DescriptorHeapKind kind) -> Result<DescriptorAllocation>;
     // Releases a live allocation only when the caller has proven no submitted GPU work can
     // reference it. Descriptors that may have been referenced by submitted work must use
     // Retire(non-zero fenceValue) followed by ReleaseCompleted.
-    [[nodiscard]] auto ReleaseUnreferenced(D3D12DescriptorAllocation allocation) -> Result<void>;
-    [[nodiscard]] auto Retire(D3D12DescriptorAllocation allocation, std::uint64_t fenceValue)
+    [[nodiscard]] auto ReleaseUnreferenced(DescriptorAllocation allocation) -> Result<void>;
+    [[nodiscard]] auto Retire(DescriptorAllocation allocation, std::uint64_t fenceValue)
         -> Result<void>;
     void ReleaseCompleted(std::uint64_t completedFenceValue) noexcept;
 
-    [[nodiscard]] auto IsLive(D3D12DescriptorAllocation allocation) const noexcept -> bool;
-    [[nodiscard]] auto LiveCount(D3D12DescriptorHeapKind kind) const noexcept -> std::uint32_t;
-    [[nodiscard]] auto Capacity(D3D12DescriptorHeapKind kind) const noexcept -> std::uint32_t;
-    [[nodiscard]] auto HighWaterMark(D3D12DescriptorHeapKind kind) const noexcept -> std::uint32_t;
-    [[nodiscard]] auto FreeCount(D3D12DescriptorHeapKind kind) const noexcept -> std::uint32_t;
+    [[nodiscard]] auto IsLive(DescriptorAllocation allocation) const noexcept -> bool;
+    [[nodiscard]] auto LiveCount(DescriptorHeapKind kind) const noexcept -> std::uint32_t;
+    [[nodiscard]] auto Capacity(DescriptorHeapKind kind) const noexcept -> std::uint32_t;
+    [[nodiscard]] auto HighWaterMark(DescriptorHeapKind kind) const noexcept -> std::uint32_t;
+    [[nodiscard]] auto FreeCount(DescriptorHeapKind kind) const noexcept -> std::uint32_t;
     [[nodiscard]] auto CaptureDescriptorHeapDiagnostics() const noexcept
         -> DescriptorHeapDiagnostics;
-    [[nodiscard]] const D3D12DescriptorStorageBudget& Budget() const noexcept { return budget_; }
+    [[nodiscard]] const DescriptorStorageBudget& Budget() const noexcept { return budget_; }
 
     [[nodiscard]] auto ViewHeap() const noexcept -> ID3D12DescriptorHeap* {
         return viewHeap_.heap.Get();
@@ -105,19 +105,18 @@ class D3D12DescriptorStorage {
         std::vector<std::uint32_t> freeList;
     };
 
-    D3D12DescriptorStorage(D3D12DescriptorStorageBudget budget, HeapState viewHeap,
-                           HeapState samplerHeap);
+    DescriptorStorage(DescriptorStorageBudget budget, HeapState viewHeap, HeapState samplerHeap);
 
-    [[nodiscard]] static auto CreateHeap(ID3D12Device& device, D3D12DescriptorHeapKind kind,
+    [[nodiscard]] static auto CreateHeap(ID3D12Device& device, DescriptorHeapKind kind,
                                          std::uint32_t capacity) -> Result<HeapState>;
 
-    [[nodiscard]] auto Heap(D3D12DescriptorHeapKind kind) noexcept -> HeapState&;
-    [[nodiscard]] auto Heap(D3D12DescriptorHeapKind kind) const noexcept -> const HeapState&;
-    [[nodiscard]] auto HandleFor(D3D12DescriptorHeapKind kind, std::uint32_t index) const
-        -> D3D12DescriptorAllocation;
+    [[nodiscard]] auto Heap(DescriptorHeapKind kind) noexcept -> HeapState&;
+    [[nodiscard]] auto Heap(DescriptorHeapKind kind) const noexcept -> const HeapState&;
+    [[nodiscard]] auto HandleFor(DescriptorHeapKind kind, std::uint32_t index) const
+        -> DescriptorAllocation;
     static void AdvanceGeneration(Slot& slot) noexcept;
 
-    D3D12DescriptorStorageBudget budget_{};
+    DescriptorStorageBudget budget_{};
     HeapState viewHeap_;
     HeapState samplerHeap_;
 };

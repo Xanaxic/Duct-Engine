@@ -73,20 +73,20 @@ auto IsAncestor(duct::ecs::World& world, duct::ecs::EntityHandle entity,
 
 } // namespace
 
-SceneWorld::SceneWorld(duct::ecs::World& world) : world_(&world) {
+World::World(duct::ecs::World& world) : world_(&world) {
     (void)EnsureTransformDirtyQueue(world);
     (void)EnsureUnknownComponentStore(world);
 }
 
-auto SceneWorld::GetWorld() noexcept -> duct::ecs::World& {
+auto World::GetWorld() noexcept -> duct::ecs::World& {
     return *world_;
 }
 
-auto SceneWorld::GetWorld() const noexcept -> const duct::ecs::World& {
+auto World::GetWorld() const noexcept -> const duct::ecs::World& {
     return *world_;
 }
 
-auto SceneWorld::CreateEntity() -> duct::Result<duct::ecs::EntityHandle> {
+auto World::CreateEntity() -> duct::Result<duct::ecs::EntityHandle> {
     auto entity = world_->CreateEntity();
 
     // These adds cannot collide on today's fresh-entity path, but construction
@@ -130,7 +130,7 @@ auto SceneWorld::CreateEntity() -> duct::Result<duct::ecs::EntityHandle> {
     return duct::Result<duct::ecs::EntityHandle>::Ok(entity);
 }
 
-auto SceneWorld::CreateEntityWithId(duct::core::SceneEntityId id)
+auto World::CreateEntityWithId(duct::core::SceneEntityId id)
     -> duct::Result<duct::ecs::EntityHandle> {
     if (id.IsNull()) {
         return duct::Result<duct::ecs::EntityHandle>::Err(duct::ErrorCode::InvalidData,
@@ -180,12 +180,11 @@ auto SceneWorld::CreateEntityWithId(duct::core::SceneEntityId id)
     return duct::Result<duct::ecs::EntityHandle>::Ok(entity);
 }
 
-auto SceneWorld::MarkTransformDirty(duct::ecs::EntityHandle entity) -> duct::Result<void> {
+auto World::MarkTransformDirty(duct::ecs::EntityHandle entity) -> duct::Result<void> {
     return duct::scene::MarkTransformDirty(*world_, entity);
 }
 
-auto SceneWorld::SetTransform(duct::ecs::EntityHandle entity, Transform value)
-    -> duct::Result<void> {
+auto World::SetTransform(duct::ecs::EntityHandle entity, Transform value) -> duct::Result<void> {
     if (!world_->IsEntityValid(entity)) {
         return duct::Result<void>::Err(duct::ErrorCode::EntityNotFound,
                                        "Entity not found or invalid",
@@ -208,7 +207,7 @@ auto SceneWorld::SetTransform(duct::ecs::EntityHandle entity, Transform value)
     return MarkTransformDirty(entity);
 }
 
-auto SceneWorld::GetSceneId(duct::ecs::EntityHandle entity) const
+auto World::GetSceneId(duct::ecs::EntityHandle entity) const
     -> std::optional<duct::core::SceneEntityId> {
     auto* sceneId = world_->TryGetComponent<SceneId>(entity);
     if (sceneId == nullptr || sceneId->value.IsNull()) {
@@ -217,7 +216,7 @@ auto SceneWorld::GetSceneId(duct::ecs::EntityHandle entity) const
     return sceneId->value;
 }
 
-auto SceneWorld::FindBySceneId(duct::core::SceneEntityId id) const
+auto World::FindBySceneId(duct::core::SceneEntityId id) const
     -> std::optional<duct::ecs::EntityHandle> {
     if (id.IsNull()) {
         return std::nullopt;
@@ -236,13 +235,13 @@ auto SceneWorld::FindBySceneId(duct::core::SceneEntityId id) const
     return it->second;
 }
 
-auto SceneWorld::SetParent(duct::ecs::EntityHandle child, duct::ecs::EntityHandle parent)
+auto World::SetParent(duct::ecs::EntityHandle child, duct::ecs::EntityHandle parent)
     -> duct::Result<void> {
     return SetParentInternal(child, parent, std::nullopt);
 }
 
-auto SceneWorld::SetParentAt(duct::ecs::EntityHandle child, duct::ecs::EntityHandle parent,
-                             std::size_t siblingIndex) -> duct::Result<void> {
+auto World::SetParentAt(duct::ecs::EntityHandle child, duct::ecs::EntityHandle parent,
+                        std::size_t siblingIndex) -> duct::Result<void> {
     if (parent.IsNull()) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                        "SetParentAt requires a non-null parent",
@@ -251,8 +250,8 @@ auto SceneWorld::SetParentAt(duct::ecs::EntityHandle child, duct::ecs::EntityHan
     return SetParentInternal(child, parent, siblingIndex);
 }
 
-auto SceneWorld::SetParentInternal(duct::ecs::EntityHandle child, duct::ecs::EntityHandle parent,
-                                   std::optional<std::size_t> siblingIndex) -> duct::Result<void> {
+auto World::SetParentInternal(duct::ecs::EntityHandle child, duct::ecs::EntityHandle parent,
+                              std::optional<std::size_t> siblingIndex) -> duct::Result<void> {
     if (!world_->IsEntityValid(child)) {
         return duct::Result<void>::Err(duct::ErrorCode::EntityNotFound, "Child entity not found",
                                        duct::ErrorSubsystem::Application);
@@ -372,7 +371,7 @@ auto SceneWorld::SetParentInternal(duct::ecs::EntityHandle child, duct::ecs::Ent
     return MarkTransformDirty(child);
 }
 
-auto SceneWorld::ClearParent(duct::ecs::EntityHandle child) -> duct::Result<void> {
+auto World::ClearParent(duct::ecs::EntityHandle child) -> duct::Result<void> {
     if (!world_->IsEntityValid(child)) {
         return duct::Result<void>::Err(duct::ErrorCode::EntityNotFound, "Child entity not found",
                                        duct::ErrorSubsystem::Application);
@@ -397,7 +396,7 @@ auto SceneWorld::ClearParent(duct::ecs::EntityHandle child) -> duct::Result<void
     return duct::Result<void>::Ok();
 }
 
-auto SceneWorld::GetParent(duct::ecs::EntityHandle entity) const
+auto World::GetParent(duct::ecs::EntityHandle entity) const
     -> std::optional<duct::ecs::EntityHandle> {
     if (!world_->IsEntityValid(entity)) {
         return std::nullopt;
@@ -409,7 +408,7 @@ auto SceneWorld::GetParent(duct::ecs::EntityHandle entity) const
     return parent->entity;
 }
 
-auto SceneWorld::GetChildren(duct::ecs::EntityHandle entity) const
+auto World::GetChildren(duct::ecs::EntityHandle entity) const
     -> std::vector<duct::ecs::EntityHandle> {
     std::vector<duct::ecs::EntityHandle> result;
     if (!world_->IsEntityValid(entity)) {
@@ -427,7 +426,7 @@ auto SceneWorld::GetChildren(duct::ecs::EntityHandle entity) const
     return result;
 }
 
-auto SceneWorld::SetName(duct::ecs::EntityHandle entity, std::string name) -> duct::Result<void> {
+auto World::SetName(duct::ecs::EntityHandle entity, std::string name) -> duct::Result<void> {
     if (!world_->IsEntityValid(entity)) {
         return duct::Result<void>::Err(duct::ErrorCode::EntityNotFound, "Entity not found",
                                        duct::ErrorSubsystem::Application);
@@ -445,7 +444,7 @@ auto SceneWorld::SetName(duct::ecs::EntityHandle entity, std::string name) -> du
     return duct::Result<void>::Ok();
 }
 
-auto SceneWorld::GetName(duct::ecs::EntityHandle entity) const -> std::string {
+auto World::GetName(duct::ecs::EntityHandle entity) const -> std::string {
     auto* name = world_->TryGetComponent<Name>(entity);
     if (name == nullptr) {
         return {};
@@ -453,7 +452,7 @@ auto SceneWorld::GetName(duct::ecs::EntityHandle entity) const -> std::string {
     return name->value;
 }
 
-auto SceneWorld::FindByName(std::string_view name) const -> std::vector<duct::ecs::EntityHandle> {
+auto World::FindByName(std::string_view name) const -> std::vector<duct::ecs::EntityHandle> {
     std::vector<duct::ecs::EntityHandle> result;
     world_->ForEachEntityWith<const Name>([&](duct::ecs::EntityHandle entity, const Name& n) {
         if (n.value == name) {
@@ -463,7 +462,7 @@ auto SceneWorld::FindByName(std::string_view name) const -> std::vector<duct::ec
     return result;
 }
 
-auto SceneWorld::SetTag(duct::ecs::EntityHandle entity, std::string tag) -> duct::Result<void> {
+auto World::SetTag(duct::ecs::EntityHandle entity, std::string tag) -> duct::Result<void> {
     if (!world_->IsEntityValid(entity)) {
         return duct::Result<void>::Err(duct::ErrorCode::EntityNotFound, "Entity not found",
                                        duct::ErrorSubsystem::Application);
@@ -504,7 +503,7 @@ auto SceneWorld::SetTag(duct::ecs::EntityHandle entity, std::string tag) -> duct
     return duct::Result<void>::Ok();
 }
 
-auto SceneWorld::RemoveTag(duct::ecs::EntityHandle entity) -> duct::Result<void> {
+auto World::RemoveTag(duct::ecs::EntityHandle entity) -> duct::Result<void> {
     if (!world_->IsEntityValid(entity)) {
         return duct::Result<void>::Err(duct::ErrorCode::EntityNotFound, "Entity not found",
                                        duct::ErrorSubsystem::Application);
@@ -520,7 +519,7 @@ auto SceneWorld::RemoveTag(duct::ecs::EntityHandle entity) -> duct::Result<void>
     return duct::Result<void>::Ok();
 }
 
-auto SceneWorld::FindByTag(std::string_view tag) const -> std::optional<duct::ecs::EntityHandle> {
+auto World::FindByTag(std::string_view tag) const -> std::optional<duct::ecs::EntityHandle> {
     auto it = tagIndex_.find(std::string(tag));
     if (it == tagIndex_.end()) {
         return std::nullopt;
@@ -536,7 +535,7 @@ auto SceneWorld::FindByTag(std::string_view tag) const -> std::optional<duct::ec
     return it->second;
 }
 
-auto SceneWorld::RebuildIndices() -> duct::Result<void> {
+auto World::RebuildIndices() -> duct::Result<void> {
     tagIndex_.clear();
     idToEntity_.clear();
 
@@ -588,14 +587,14 @@ auto SceneWorld::RebuildIndices() -> duct::Result<void> {
     return duct::Result<void>::Ok();
 }
 
-auto SceneWorld::EntityCount() const -> std::size_t {
+auto World::EntityCount() const -> std::size_t {
     std::size_t count = 0;
     world_->ForEachEntityWith<const Transform>(
         [&count](duct::ecs::EntityHandle /*entity*/, const Transform& /*t*/) { ++count; });
     return count;
 }
 
-auto SceneWorld::HasUnknownComponents(duct::core::SceneEntityId id) const -> bool {
+auto World::HasUnknownComponents(duct::core::SceneEntityId id) const -> bool {
     auto storeResult = world_->GetSingleton<UnknownComponentStore>();
     if (storeResult.IsErr()) {
         DUCT_ASSERT(false, "SceneUnknownComponentStore singleton required");
@@ -605,7 +604,7 @@ auto SceneWorld::HasUnknownComponents(duct::core::SceneEntityId id) const -> boo
     return byEntity.find(id) != byEntity.end();
 }
 
-auto SceneWorld::GetUnknownComponents(duct::core::SceneEntityId id) const
+auto World::GetUnknownComponents(duct::core::SceneEntityId id) const
     -> std::vector<UnknownComponentRecord> {
     auto storeResult = world_->GetSingleton<UnknownComponentStore>();
     if (storeResult.IsErr()) {

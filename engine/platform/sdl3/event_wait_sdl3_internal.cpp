@@ -7,19 +7,19 @@
 namespace duct::platform::detail {
 
 auto WaitForSdlEvent(std::chrono::milliseconds timeout, SdlEventWaitOperations operations)
-    -> Result<PlatformEventWaitOutcome> {
+    -> Result<EventWaitOutcome> {
     if (timeout.count() < 0 || timeout.count() > static_cast<std::chrono::milliseconds::rep>(
                                                      std::numeric_limits<Sint32>::max())) {
-        return Result<PlatformEventWaitOutcome>::Err(
+        return Result<EventWaitOutcome>::Err(
             ErrorCode::InvalidData,
             "Event wait timeout must fit a non-negative SDL millisecond timeout",
             ErrorSubsystem::Platform);
     }
     if (operations.waitEventTimeout == nullptr || operations.flushEvent == nullptr ||
         operations.clearError == nullptr || operations.getError == nullptr) {
-        return Result<PlatformEventWaitOutcome>::Err(ErrorCode::InvalidState,
-                                                     "SDL event-wait operations are incomplete",
-                                                     ErrorSubsystem::Platform);
+        return Result<EventWaitOutcome>::Err(ErrorCode::InvalidState,
+                                             "SDL event-wait operations are incomplete",
+                                             ErrorSubsystem::Platform);
     }
 
     operations.clearError();
@@ -40,15 +40,15 @@ auto WaitForSdlEvent(std::chrono::milliseconds timeout, SdlEventWaitOperations o
     operations.flushEvent(SDL_EVENT_POLL_SENTINEL);
 
     if (eventAvailable) {
-        return Result<PlatformEventWaitOutcome>::Ok(PlatformEventWaitOutcome::EventAvailable);
+        return Result<EventWaitOutcome>::Ok(EventWaitOutcome::EventAvailable);
     }
 
     if (!nativeError.empty()) {
-        return Result<PlatformEventWaitOutcome>::Err(ErrorCode::PlatformFailure,
-                                                     "SDL_WaitEventTimeout failed: " + nativeError,
-                                                     ErrorSubsystem::Platform);
+        return Result<EventWaitOutcome>::Err(ErrorCode::PlatformFailure,
+                                             "SDL_WaitEventTimeout failed: " + nativeError,
+                                             ErrorSubsystem::Platform);
     }
-    return Result<PlatformEventWaitOutcome>::Ok(PlatformEventWaitOutcome::TimedOut);
+    return Result<EventWaitOutcome>::Ok(EventWaitOutcome::TimedOut);
 }
 
 auto SdlEventPumpGuard::Acquire(bool& active, std::string_view operation)

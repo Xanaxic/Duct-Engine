@@ -4,16 +4,16 @@
 
 #include <cstdint>
 
-namespace duct::editor::ui {
+namespace duct::editor::project_manager {
 
-enum class ProjectManagerResponsiveClass : std::uint8_t {
+enum class ResponsiveClass : std::uint8_t {
     Narrow,
     Compact,
     Wide,
 };
 
-struct ProjectManagerResponsiveLayout {
-    ProjectManagerResponsiveClass layoutClass = ProjectManagerResponsiveClass::Wide;
+struct ResponsiveLayout {
+    ResponsiveClass layoutClass = ResponsiveClass::Wide;
     float detailWidth = 300.0F;
     float thumbnailSize = 112.0F;
     float projectRowHeight = 136.0F;
@@ -22,7 +22,6 @@ struct ProjectManagerResponsiveLayout {
     bool showLowPriorityMeta = true;
 };
 
-[[nodiscard]] auto ResolveProjectManagerResponsiveLayout(float width)
-    -> Result<ProjectManagerResponsiveLayout>;
+[[nodiscard]] auto ResolveResponsiveLayout(float width) -> Result<ResponsiveLayout>;
 
-} // namespace duct::editor::ui
+} // namespace duct::editor::project_manager

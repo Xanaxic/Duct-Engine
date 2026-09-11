@@ -58,7 +58,7 @@ namespace {
 struct ClassifiedAsset {
     std::string type{"File"};
     ui_theme::EditorIconRole icon = ui_theme::EditorIconRole::EditorObject;
-    AssetBrowserPreviewKind preview = AssetBrowserPreviewKind::Generic;
+    asset_browser::PreviewKind preview = asset_browser::PreviewKind::Generic;
 };
 
 [[nodiscard]] auto Classify(std::string extension) -> ClassifiedAsset {
@@ -68,29 +68,29 @@ struct ClassifiedAsset {
     if (extension == duct::resource::kMeshFileExtension) {
         return {.type = "Static Mesh",
                 .icon = ui_theme::EditorIconRole::EditorMesh,
-                .preview = AssetBrowserPreviewKind::Mesh};
+                .preview = asset_browser::PreviewKind::Mesh};
     }
     if (extension == duct::resource::kMaterialFileExtension) {
         return {.type = "Material",
                 .icon = ui_theme::EditorIconRole::EditorMaterialTool,
-                .preview = AssetBrowserPreviewKind::Material};
+                .preview = asset_browser::PreviewKind::Material};
     }
     if (extension == duct::resource::kTextureFileExtension ||
         extension == duct::resource::kEnvironmentFileExtension || extension == ".png" ||
         extension == ".jpg" || extension == ".jpeg" || extension == ".tga" || extension == ".hdr") {
         return {.type = "Texture",
                 .icon = ui_theme::EditorIconRole::EditorTexture,
-                .preview = AssetBrowserPreviewKind::Texture};
+                .preview = asset_browser::PreviewKind::Texture};
     }
     if (extension == ".glb" || extension == ".gltf") {
         return {.type = "Static Mesh",
                 .icon = ui_theme::EditorIconRole::EditorMesh,
-                .preview = AssetBrowserPreviewKind::Mesh};
+                .preview = asset_browser::PreviewKind::Mesh};
     }
     if (extension == ".ductscene") {
         return {.type = "Scene",
                 .icon = ui_theme::EditorIconRole::EditorScene,
-                .preview = AssetBrowserPreviewKind::Scene};
+                .preview = asset_browser::PreviewKind::Scene};
     }
     return {};
 }
@@ -189,8 +189,7 @@ auto AssetBrowserCatalog::FromCatalog(const asset_database::Catalog& source,
                 "Asset catalog folders must have unique paths and precede their children",
                 ErrorSubsystem::Editor);
         }
-        const auto parentIndex =
-            path.empty() ? kAssetBrowserNoFolder : folderIndices.at(parent);
+        const auto parentIndex = path.empty() ? asset_browser::kNoFolder : folderIndices.at(parent);
         catalog.folders_.push_back(
             {.stableId = FolderId(path),
              .label = path.empty() ? "Content" : std::move(label),
@@ -199,7 +198,7 @@ auto AssetBrowserCatalog::FromCatalog(const asset_database::Catalog& source,
              .depth = path.empty() ? 0 : catalog.folders_[parentIndex].depth + 1,
              .contentFolder = true});
         folderIndices.emplace(path, index);
-        if (parentIndex != kAssetBrowserNoFolder) {
+        if (parentIndex != asset_browser::kNoFolder) {
             catalog.folders_[parentIndex].expandable = true;
         }
     }
@@ -210,7 +209,7 @@ auto AssetBrowserCatalog::FromCatalog(const asset_database::Catalog& source,
     }
     catalog.folders_.push_back({.stableId = std::string(kProjectTrashRootId),
                                 .label = "Trash",
-                                .parentIndex = kAssetBrowserNoFolder,
+                                .parentIndex = asset_browser::kNoFolder,
                                 .depth = 0,
                                 .contentFolder = false});
     std::unordered_map<std::string, std::vector<std::size_t>> sourceGroups;
@@ -249,8 +248,7 @@ auto AssetBrowserCatalog::FromCatalog(const asset_database::Catalog& source,
                 break;
             }
         }
-        if (!asset.subassetKey.empty() &&
-            classified.preview == AssetBrowserPreviewKind::Mesh) {
+        if (!asset.subassetKey.empty() && classified.preview == asset_browser::PreviewKind::Mesh) {
             continue;
         }
         const auto label =
@@ -384,8 +382,8 @@ auto AssetBrowserCatalog::FromCatalog(const asset_database::Catalog& source,
         std::vector<std::size_t> children;
         for (const auto index : indices) {
             const auto preview = catalog.assets_[index].preview;
-            if (preview == AssetBrowserPreviewKind::Material ||
-                preview == AssetBrowserPreviewKind::Texture) {
+            if (preview == asset_browser::PreviewKind::Material ||
+                preview == asset_browser::PreviewKind::Texture) {
                 children.push_back(index);
             } else if (!parentIndex) {
                 parentIndex = index;
@@ -424,7 +422,7 @@ void ReconcileAssetBrowserState(const AssetBrowserCatalog& catalog,
     } else if (selected->trashed && state.currentFolderId != kProjectTrashRootId) {
         state.selectedAssetId.clear();
     } else if (selected->parentFolderId != state.currentFolderId) {
-        const bool idle = state.filter == AssetBrowserFilter::All && state.search.empty();
+        const bool idle = state.filter == asset_browser::Filter::All && state.search.empty();
         if (idle || !FolderIsCurrentOrDescendant(selected->parentFolderId, state.currentFolderId)) {
             state.currentFolderId = selected->parentFolderId;
         }
@@ -462,7 +460,7 @@ void ReconcileAssetBrowserState(const AssetBrowserCatalog& catalog,
     });
     state.surface.contentScroll = 0.0F;
     state.surface.sourceScroll = 0.0F;
-    state.surface.openMenu = AssetBrowserMenu::None;
+    state.surface.openMenu = asset_browser::Menu::None;
 }
 
 auto AssetBrowserCatalog::Folders() const noexcept
@@ -490,7 +488,7 @@ auto ValidateAssetBrowserProductState(const AssetBrowserCatalog& catalog,
         !IsFiniteNonNegative(state.surface.sourceScroll) ||
         !IsFiniteNonNegative(state.surface.contentScroll) ||
         static_cast<std::size_t>(state.surface.openMenu) >
-            static_cast<std::size_t>(AssetBrowserMenu::Filter)) {
+            static_cast<std::size_t>(asset_browser::Menu::Filter)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Asset Browser product state is inconsistent with its catalog",
                                  ErrorSubsystem::Editor);
@@ -562,7 +560,7 @@ auto AssetBrowserProjection::Project(const AssetBrowserCatalog& catalog,
         projection.assetStorage_.push_back(std::move(projected));
     }
     projection.RebuildModel();
-    DUCT_TRY(ValidateAssetBrowserModel(projection.model_));
+    DUCT_TRY(asset_browser::ValidateModel(projection.model_));
     return Result<AssetBrowserProjection>::Ok(std::move(projection));
 }
 
@@ -646,15 +644,15 @@ void AssetBrowserProjection::RebuildModel() {
               .canNavigateForward = canNavigateForward_};
 }
 
-auto AssetBrowserProjection::Model() const noexcept -> const AssetBrowserModel& {
+auto AssetBrowserProjection::Model() const noexcept -> const asset_browser::Model& {
     return model_;
 }
-auto AssetBrowserProjection::Capabilities() const noexcept -> AssetBrowserCapabilities {
+auto AssetBrowserProjection::Capabilities() const noexcept -> asset_browser::Capabilities {
     const auto current =
-        std::ranges::find(folders_, currentFolderId_, &AssetBrowserFolderModel::stableId);
+        std::ranges::find(folders_, currentFolderId_, &asset_browser::FolderModel::stableId);
     const bool inContent = current != folders_.end() && current->contentFolder;
     const auto selected =
-        std::ranges::find(assets_, selectedAssetId_, &AssetBrowserAssetModel::stableId);
+        std::ranges::find(assets_, selectedAssetId_, &asset_browser::AssetModel::stableId);
     const bool hasSelection = !selectedAssetId_.empty() && selected != assets_.end();
     const bool registeredPresent =
         hasSelection && selected->sourceAvailable && !selected->trashed;
@@ -675,10 +673,9 @@ auto AssetBrowserProjection::Capabilities() const noexcept -> AssetBrowserCapabi
             .completeFolderRename = false};
 }
 
-auto OverlayAssetBrowserSessionCapabilities(AssetBrowserCapabilities catalog,
-                                                  bool sessionIdle, bool canImport,
-                                                  bool folderEditActive) noexcept
-    -> AssetBrowserCapabilities {
+auto OverlayAssetBrowserSessionCapabilities(asset_browser::Capabilities catalog, bool sessionIdle,
+                                            bool canImport, bool folderEditActive) noexcept
+    -> asset_browser::Capabilities {
     catalog.refresh = catalog.refresh && sessionIdle;
     catalog.importAssets = catalog.importAssets && canImport;
     const bool canStartFolderOperation = catalog.createFolder && sessionIdle && !folderEditActive;
@@ -706,7 +703,7 @@ auto AssetBrowserProjection::HasCurrentFolderAsset(std::string_view stableId) co
 auto AssetBrowserProjection::FolderExpandable(std::string_view stableId) const
     -> Result<bool> {
     const auto folder =
-        std::ranges::find(folders_, stableId, &AssetBrowserFolderModel::stableId);
+        std::ranges::find(folders_, stableId, &asset_browser::FolderModel::stableId);
     if (folder == folders_.end()) {
         return Result<bool>::Err(ErrorCode::FileNotFound, "Asset Browser folder does not exist",
                                  ErrorSubsystem::Editor);

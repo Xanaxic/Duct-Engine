@@ -13,13 +13,12 @@
 #include <string>
 #include <utility>
 
-namespace duct::editor {
+namespace duct::editor::project_manager {
 
 using namespace detail::controls;
 
-auto DrawProjectManagerTemplateCard(const ProjectManagerCanvasContext& context,
-                                    const ProjectManagerTemplateCardDesc& desc)
-    -> Result<ProjectManagerTemplateCardResult> {
+auto DrawTemplateCard(const CanvasContext& context, const TemplateCardDesc& desc)
+    -> Result<TemplateCardResult> {
     auto card =
         editor_widgets::Card(*context.dgui, context.canvas,
                                  editor_widgets::CardDesc{
@@ -30,7 +29,7 @@ auto DrawProjectManagerTemplateCard(const ProjectManagerCanvasContext& context,
                                      .scale = context.uiScale,
                                  });
     if (card.IsErr()) {
-        return Result<ProjectManagerTemplateCardResult>::Err(std::move(card).TakeError());
+        return Result<TemplateCardResult>::Err(std::move(card).TakeError());
     }
     const bool clicked = card.Unwrap().interaction.pressed;
 
@@ -60,36 +59,34 @@ auto DrawProjectManagerTemplateCard(const ProjectManagerCanvasContext& context,
                     dgui::Vec2{textLeft, desc.min.y}, dgui::Vec2{textRight, desc.max.y});
 
     float tagX = textLeft;
-    for (const ProjectManagerTagDesc& tag : desc.tags) {
-        DrawProjectManagerBadge(context, tag.label, tag.tone,
-                                dgui::Vec2{tagX, desc.max.y - Scaled(context, 38.0F)});
-        tagX += ProjectManagerBadgeWidth(context, tag.label) + Scaled(context, 8.0F);
+    for (const TagDesc& tag : desc.tags) {
+        DrawBadge(context, tag.label, tag.tone,
+                  dgui::Vec2{tagX, desc.max.y - Scaled(context, 38.0F)});
+        tagX += BadgeWidth(context, tag.label) + Scaled(context, 8.0F);
     }
 
-    return Result<ProjectManagerTemplateCardResult>::Ok(
-        ProjectManagerTemplateCardResult{.clicked = clicked});
+    return Result<TemplateCardResult>::Ok(TemplateCardResult{.clicked = clicked});
 }
 
-auto DrawProjectManagerTemplateToolbar(const ProjectManagerCanvasContext& context,
-                                       const ProjectManagerTemplateToolbarDesc& desc)
-    -> Result<ProjectManagerTemplateToolbarResult> {
-    ProjectManagerTemplateToolbarResult result{.filter = std::clamp(desc.filter, 0, 2)};
+auto DrawTemplateToolbar(const CanvasContext& context, const TemplateToolbarDesc& desc)
+    -> Result<TemplateToolbarResult> {
+    TemplateToolbarResult result{.filter = std::clamp(desc.filter, 0, 2)};
     context.canvas.AddRectFilled(desc.min, desc.max, context.colors.toolbar).Unwrap();
 
-    auto toolbar = ResolveProjectManagerTemplateToolbarLayout(
-        (desc.max.x - desc.min.x) / context.uiScale.Value(), desc.responsiveClass);
+    auto toolbar = ResolveTemplateToolbarLayout((desc.max.x - desc.min.x) / context.uiScale.Value(),
+                                                desc.responsiveClass);
     if (toolbar.IsErr()) {
-        return Result<ProjectManagerTemplateToolbarResult>::Err(std::move(toolbar).TakeError());
+        return Result<TemplateToolbarResult>::Err(std::move(toolbar).TakeError());
     }
     auto controls = toolbar.Unwrap();
-    controls.allFilter = ScaleProjectManagerRect(controls.allFilter, context.uiScale);
-    controls.builtInFilter = ScaleProjectManagerRect(controls.builtInFilter, context.uiScale);
-    controls.customFilter = ScaleProjectManagerRect(controls.customFilter, context.uiScale);
-    controls.search = ScaleProjectManagerRect(controls.search, context.uiScale);
-    const auto controlMin = [desc](const ProjectManagerRect& rect) {
+    controls.allFilter = ScaleRect(controls.allFilter, context.uiScale);
+    controls.builtInFilter = ScaleRect(controls.builtInFilter, context.uiScale);
+    controls.customFilter = ScaleRect(controls.customFilter, context.uiScale);
+    controls.search = ScaleRect(controls.search, context.uiScale);
+    const auto controlMin = [desc](const Rect& rect) {
         return dgui::Vec2{desc.min.x + rect.x, desc.min.y + rect.y};
     };
-    const auto controlMax = [desc](const ProjectManagerRect& rect) {
+    const auto controlMax = [desc](const Rect& rect) {
         return dgui::Vec2{desc.min.x + rect.x + rect.width, desc.min.y + rect.y + rect.height};
     };
 
@@ -97,7 +94,7 @@ auto DrawProjectManagerTemplateToolbar(const ProjectManagerCanvasContext& contex
         const char* stableId;
         const char* label;
         int value;
-        ProjectManagerRect rect;
+        Rect rect;
     };
     const Filter filters[] = {
         {"pm_template_filter_all", "All", 0, controls.allFilter},
@@ -105,8 +102,8 @@ auto DrawProjectManagerTemplateToolbar(const ProjectManagerCanvasContext& contex
         {"pm_template_filter_custom", "Custom", 2, controls.customFilter},
     };
     for (const Filter& filter : filters) {
-        auto clicked = DrawProjectManagerFilterAction(
-            context, ProjectManagerFilterActionDesc{
+        auto clicked = DrawFilterAction(
+            context, FilterActionDesc{
                          .stableId = filter.stableId,
                          .label = filter.label,
                          .selected = result.filter == filter.value,
@@ -115,26 +112,25 @@ auto DrawProjectManagerTemplateToolbar(const ProjectManagerCanvasContext& contex
                          .semantics = {.role = editor_widgets::ActionRole::Utility},
                      });
         if (clicked.IsErr()) {
-            return Result<ProjectManagerTemplateToolbarResult>::Err(std::move(clicked).TakeError());
+            return Result<TemplateToolbarResult>::Err(std::move(clicked).TakeError());
         }
         if (clicked.Unwrap()) {
             result.filter = filter.value;
         }
     }
 
-    auto search = DrawProjectManagerSearchField(
-        context, "pm.templates.search", "Search templates...", desc.searchBuffer,
-        desc.searchBufferSize, controlMin(controls.search), controlMax(controls.search));
+    auto search = DrawSearchField(context, "pm.templates.search", "Search templates...",
+                                  desc.searchBuffer, desc.searchBufferSize,
+                                  controlMin(controls.search), controlMax(controls.search));
     if (search.IsErr()) {
-        return Result<ProjectManagerTemplateToolbarResult>::Err(std::move(search).TakeError());
+        return Result<TemplateToolbarResult>::Err(std::move(search).TakeError());
     }
-    return Result<ProjectManagerTemplateToolbarResult>::Ok(result);
+    return Result<TemplateToolbarResult>::Ok(result);
 }
 
-auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context,
-                                      const ProjectManagerTemplateDetailDesc& desc)
-    -> Result<ProjectManagerTemplateDetailResult> {
-    ProjectManagerTemplateDetailResult result{};
+auto DrawTemplateDetail(const CanvasContext& context, const TemplateDetailDesc& desc)
+    -> Result<TemplateDetailResult> {
+    TemplateDetailResult result{};
     if (desc.drawer) {
         context.canvas
             .AddRectFilled(desc.drawerMaskMin, desc.drawerMaskMax, context.colors.dimOverlay)
@@ -144,11 +140,11 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
             .rect = dgui::Rect{.min = desc.drawerMaskMin, .max = desc.drawerMaskMax},
         });
         if (maskHit.IsErr()) {
-            return Result<ProjectManagerTemplateDetailResult>::Err(std::move(maskHit).TakeError());
+            return Result<TemplateDetailResult>::Err(std::move(maskHit).TakeError());
         }
         if (maskHit.Unwrap().pressed) {
             result.closeDrawer = true;
-            return Result<ProjectManagerTemplateDetailResult>::Ok(result);
+            return Result<TemplateDetailResult>::Ok(result);
         }
     }
     context.canvas.AddRectFilled(desc.min, desc.max, context.colors.panel, Scaled(context, 5.0F))
@@ -165,7 +161,7 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
             .rect = dgui::Rect{.min = closeMin, .max = closeMax},
         });
         if (closeHit.IsErr()) {
-            return Result<ProjectManagerTemplateDetailResult>::Err(std::move(closeHit).TakeError());
+            return Result<TemplateDetailResult>::Err(std::move(closeHit).TakeError());
         }
         if (closeHit.Unwrap().hovered) {
             context.canvas
@@ -179,12 +175,11 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
             dgui::Vec2{closeMax.x - Scaled(context, 4.0F), closeMax.y - Scaled(context, 4.0F)},
             closeHit.Unwrap().hovered ? context.colors.text : context.colors.secondary);
         if (closeIcon.IsErr()) {
-            return Result<ProjectManagerTemplateDetailResult>::Err(
-                std::move(closeIcon).TakeError());
+            return Result<TemplateDetailResult>::Err(std::move(closeIcon).TakeError());
         }
         if (closeHit.Unwrap().pressed) {
             result.closeDrawer = true;
-            return Result<ProjectManagerTemplateDetailResult>::Ok(result);
+            return Result<TemplateDetailResult>::Ok(result);
         }
     }
     if (!desc.hasTemplate) {
@@ -192,25 +187,24 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
                  dgui::Vec2{desc.min.x + Scaled(context, 20.0F),
                                 desc.min.y + Scaled(context, 24.0F)},
                  context.colors.secondary, "No template selected");
-        return Result<ProjectManagerTemplateDetailResult>::Ok(result);
+        return Result<TemplateDetailResult>::Ok(result);
     }
 
-    auto actionsResult = ResolveProjectManagerTemplateDetailActionsLayout(
+    auto actionsResult = ResolveTemplateDetailActionsLayout(
         (desc.max.x - desc.min.x) / context.uiScale.Value(),
         (desc.max.y - desc.min.y) / context.uiScale.Value(), desc.customTemplate);
     if (actionsResult.IsErr()) {
-        return Result<ProjectManagerTemplateDetailResult>::Err(
-            std::move(actionsResult).TakeError());
+        return Result<TemplateDetailResult>::Err(std::move(actionsResult).TakeError());
     }
     auto actions = actionsResult.Unwrap();
-    actions.create = ScaleProjectManagerRect(actions.create, context.uiScale);
-    actions.openFolder = ScaleProjectManagerRect(actions.openFolder, context.uiScale);
-    actions.deleteTemplate = ScaleProjectManagerRect(actions.deleteTemplate, context.uiScale);
+    actions.create = ScaleRect(actions.create, context.uiScale);
+    actions.openFolder = ScaleRect(actions.openFolder, context.uiScale);
+    actions.deleteTemplate = ScaleRect(actions.deleteTemplate, context.uiScale);
     actions.compatibleEngineY *= context.uiScale.Value();
-    const auto actionMin = [desc](const ProjectManagerRect& rect) {
+    const auto actionMin = [desc](const Rect& rect) {
         return dgui::Vec2{desc.min.x + rect.x, desc.min.y + rect.y};
     };
-    const auto actionMax = [desc](const ProjectManagerRect& rect) {
+    const auto actionMax = [desc](const Rect& rect) {
         return dgui::Vec2{desc.min.x + rect.x + rect.width, desc.min.y + rect.y + rect.height};
     };
 
@@ -253,8 +247,8 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
         DrawText(context.canvas, context.fonts.small,
                  dgui::Vec2{desc.max.x - Scaled(context, 20.0F) - versionSize.x, compatibleY},
                  context.colors.secondary, desc.engineVersion);
-        auto create = DrawProjectManagerActionButton(
-            context, ProjectManagerActionButtonDesc{
+        auto create = DrawActionButton(
+            context, ActionButtonDesc{
                          .stableId = "pm_template_create_compact",
                          .label = "Create Project",
                          .iconRole = ui_theme::EditorIconRole::ProjectManagerNewProject,
@@ -264,11 +258,11 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
                          .enabled = desc.createProjectEnabled,
                      });
         if (create.IsErr()) {
-            return Result<ProjectManagerTemplateDetailResult>::Err(std::move(create).TakeError());
+            return Result<TemplateDetailResult>::Err(std::move(create).TakeError());
         }
         result.createProjectClicked = create.Unwrap();
-        auto openFolder = DrawProjectManagerActionButton(
-            context, ProjectManagerActionButtonDesc{
+        auto openFolder = DrawActionButton(
+            context, ActionButtonDesc{
                          .stableId = "pm_template_open_folder_compact",
                          .label = "Open Template Folder",
                          .iconRole = ui_theme::EditorIconRole::ProjectManagerOpenFolder,
@@ -278,14 +272,13 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
                          .enabled = desc.openTemplateFolderEnabled,
                      });
         if (openFolder.IsErr()) {
-            return Result<ProjectManagerTemplateDetailResult>::Err(
-                std::move(openFolder).TakeError());
+            return Result<TemplateDetailResult>::Err(std::move(openFolder).TakeError());
         }
         result.openTemplateFolderClicked = openFolder.Unwrap();
         if (actions.showDelete) {
-            auto deleteTemplate = DrawProjectManagerActionButton(
+            auto deleteTemplate = DrawActionButton(
                 context,
-                ProjectManagerActionButtonDesc{
+                ActionButtonDesc{
                     .stableId = "pm_template_delete_compact",
                     .label = "Delete Template",
                     .iconRole = ui_theme::EditorIconRole::ProjectManagerRemove,
@@ -295,12 +288,11 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
                     .enabled = desc.deleteTemplateEnabled,
                 });
             if (deleteTemplate.IsErr()) {
-                return Result<ProjectManagerTemplateDetailResult>::Err(
-                    std::move(deleteTemplate).TakeError());
+                return Result<TemplateDetailResult>::Err(std::move(deleteTemplate).TakeError());
             }
             result.deleteTemplateClicked = deleteTemplate.Unwrap();
         }
-        return Result<ProjectManagerTemplateDetailResult>::Ok(result);
+        return Result<TemplateDetailResult>::Ok(result);
     }
 
     DrawClippedText(
@@ -319,10 +311,9 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
     const dgui::Vec2 previewMin{desc.min.x + Scaled(context, 20.0F),
                                     desc.min.y + Scaled(context, 88.0F)};
     const float previewWidth = desc.max.x - desc.min.x - Scaled(context, 40.0F);
-    auto previewHeight = ResolveProjectManagerTemplatePreviewHeight(previewWidth);
+    auto previewHeight = ResolveTemplatePreviewHeight(previewWidth);
     if (previewHeight.IsErr()) {
-        return Result<ProjectManagerTemplateDetailResult>::Err(
-            std::move(previewHeight).TakeError());
+        return Result<TemplateDetailResult>::Err(std::move(previewHeight).TakeError());
     }
     const dgui::Vec2 previewMax{desc.max.x - Scaled(context, 20.0F),
                                     previewMin.y + previewHeight.Unwrap()};
@@ -371,8 +362,7 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
             dgui::Vec2{rowMin.x + Scaled(context, 28.0F), rowMin.y + Scaled(context, 27.0F)},
             context.colors.secondary);
         if (includeIcon.IsErr()) {
-            return Result<ProjectManagerTemplateDetailResult>::Err(
-                std::move(includeIcon).TakeError());
+            return Result<TemplateDetailResult>::Err(std::move(includeIcon).TakeError());
         }
         DrawClippedText(
             context.canvas, context.fonts.small,
@@ -390,8 +380,8 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
     DrawText(context.canvas, context.fonts.small,
              dgui::Vec2{desc.max.x - Scaled(context, 20.0F) - versionSize.x, compatibleY},
              context.colors.secondary, desc.engineVersion);
-    auto create = DrawProjectManagerActionButton(
-        context, ProjectManagerActionButtonDesc{
+    auto create = DrawActionButton(
+        context, ActionButtonDesc{
                      .stableId = "pm_template_create",
                      .label = "Create Project",
                      .iconRole = ui_theme::EditorIconRole::ProjectManagerNewProject,
@@ -401,11 +391,11 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
                      .enabled = desc.createProjectEnabled,
                  });
     if (create.IsErr()) {
-        return Result<ProjectManagerTemplateDetailResult>::Err(std::move(create).TakeError());
+        return Result<TemplateDetailResult>::Err(std::move(create).TakeError());
     }
     result.createProjectClicked = create.Unwrap();
-    auto openFolder = DrawProjectManagerActionButton(
-        context, ProjectManagerActionButtonDesc{
+    auto openFolder = DrawActionButton(
+        context, ActionButtonDesc{
                      .stableId = "pm_template_open_folder",
                      .label = "Open Template Folder",
                      .iconRole = ui_theme::EditorIconRole::ProjectManagerOpenFolder,
@@ -415,28 +405,26 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
                      .enabled = desc.openTemplateFolderEnabled,
                  });
     if (openFolder.IsErr()) {
-        return Result<ProjectManagerTemplateDetailResult>::Err(std::move(openFolder).TakeError());
+        return Result<TemplateDetailResult>::Err(std::move(openFolder).TakeError());
     }
     result.openTemplateFolderClicked = openFolder.Unwrap();
     if (actions.showDelete) {
-        auto deleteTemplate = DrawProjectManagerActionButton(
-            context,
-            ProjectManagerActionButtonDesc{
-                .stableId = "pm_template_delete",
-                .label = "Delete Template",
-                .iconRole = ui_theme::EditorIconRole::ProjectManagerRemove,
-                .min = actionMin(actions.deleteTemplate),
-                .max = actionMax(actions.deleteTemplate),
-                .semantics = {.effect = editor_widgets::ActionEffect::DestructiveEntry},
-                .enabled = desc.deleteTemplateEnabled,
-            });
+        auto deleteTemplate = DrawActionButton(
+            context, ActionButtonDesc{
+                         .stableId = "pm_template_delete",
+                         .label = "Delete Template",
+                         .iconRole = ui_theme::EditorIconRole::ProjectManagerRemove,
+                         .min = actionMin(actions.deleteTemplate),
+                         .max = actionMax(actions.deleteTemplate),
+                         .semantics = {.effect = editor_widgets::ActionEffect::DestructiveEntry},
+                         .enabled = desc.deleteTemplateEnabled,
+                     });
         if (deleteTemplate.IsErr()) {
-            return Result<ProjectManagerTemplateDetailResult>::Err(
-                std::move(deleteTemplate).TakeError());
+            return Result<TemplateDetailResult>::Err(std::move(deleteTemplate).TakeError());
         }
         result.deleteTemplateClicked = deleteTemplate.Unwrap();
     }
-    return Result<ProjectManagerTemplateDetailResult>::Ok(result);
+    return Result<TemplateDetailResult>::Ok(result);
 }
 
-} // namespace duct::editor
+} // namespace duct::editor::project_manager

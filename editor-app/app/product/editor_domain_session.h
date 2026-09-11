@@ -35,7 +35,7 @@ class Input;
 } // namespace duct::platform
 
 namespace duct::scene {
-class SceneWorld;
+class World;
 } // namespace duct::scene
 
 namespace duct::editor {
@@ -68,7 +68,7 @@ class DomainSession final {
     [[nodiscard]] auto Validate() const -> Result<void>;
     void Shutdown() noexcept;
 
-    [[nodiscard]] auto BeginFrame(scene::SceneWorld& sceneWorld) -> Result<std::uint64_t>;
+    [[nodiscard]] auto BeginFrame(scene::World& sceneWorld) -> Result<std::uint64_t>;
     [[nodiscard]] auto EndFrame() -> Result<void>;
     [[nodiscard]] auto AbortFrame() -> Result<void>;
     [[nodiscard]] auto FrameSerial() const noexcept -> std::uint64_t;
@@ -91,7 +91,7 @@ class DomainSession final {
 
     [[nodiscard]] auto PlaceAsset(const AssetDragPayload& payload, math::float3 worldPosition)
         -> Result<void>;
-    [[nodiscard]] auto PlaceAssetAtViewport(const DropAssetIntoSceneIntent& drop)
+    [[nodiscard]] auto PlaceAssetAtViewport(const scene_viewport::DropAssetIntoSceneIntent& drop)
         -> Result<void>;
 
     [[nodiscard]] auto Reflection() noexcept -> editor_framework::ReflectionContext*;
@@ -121,8 +121,8 @@ class DomainSession final {
     [[nodiscard]] auto Viewport() const noexcept -> const ViewportController&;
     [[nodiscard]] auto CameraTuning() noexcept -> ViewportCameraTuning&;
     [[nodiscard]] auto CameraTuning() const noexcept -> const ViewportCameraTuning&;
-    [[nodiscard]] auto SceneWorld() noexcept -> scene::SceneWorld*;
-    [[nodiscard]] auto SceneWorld() const noexcept -> const scene::SceneWorld*;
+    [[nodiscard]] auto SceneWorld() noexcept -> scene::World*;
+    [[nodiscard]] auto SceneWorld() const noexcept -> const scene::World*;
 
   private:
     struct Impl;

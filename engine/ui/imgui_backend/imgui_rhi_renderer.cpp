@@ -34,13 +34,12 @@ constexpr std::string_view kImGuiShaderVariant = "default";
 constexpr std::string_view kImGuiShaderEntryPoint = "main";
 constexpr std::string_view kTransformPushConstant = "Transform";
 
-[[nodiscard]] auto FindImGuiShaderPackage(const shader::ShaderLibrary& library,
-                                          shader::ShaderStage stage, rhi::Backend backend)
-    -> Result<shader::ShaderPackage> {
-    shader::ShaderVariantKey key;
-    key.shader = shader::ShaderId{std::string{kImGuiShaderId}};
+[[nodiscard]] auto FindImGuiShaderPackage(const shader::Library& library, shader::Stage stage,
+                                          rhi::Backend backend) -> Result<shader::Package> {
+    shader::VariantKey key;
+    key.shader = shader::Id{std::string{kImGuiShaderId}};
     key.variant = kImGuiShaderVariant;
-    key.entryPoint = shader::ShaderEntryPointId{std::string{kImGuiShaderEntryPoint}};
+    key.entryPoint = shader::EntryPointId{std::string{kImGuiShaderEntryPoint}};
     auto package = library.FindVariantStage(key, stage, backend);
     if (package.IsErr()) {
         return duct::PropagateError(std::move(package).TakeError(),
@@ -49,15 +48,14 @@ constexpr std::string_view kTransformPushConstant = "Transform";
     return package;
 }
 
-[[nodiscard]] auto ValidateImGuiVertexPackage(const shader::ShaderPackage& package)
-    -> Result<void> {
+[[nodiscard]] auto ValidateImGuiVertexPackage(const shader::Package& package) -> Result<void> {
     if (!package.reflection.resources.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ImGui vertex shader must not declare resource bindings",
                                  duct::ErrorSubsystem::Rendering);
     }
     const auto& vertexInput = package.reflection.vertexInput;
-    const std::array<shader::ShaderVertexAttribute, 3> expectedAttributes{{
+    const std::array<shader::VertexAttribute, 3> expectedAttributes{{
         {.semantic = "POSITION",
          .location = 0,
          .format = rhi::VertexFormat::Float32x2,
@@ -82,7 +80,7 @@ constexpr std::string_view kTransformPushConstant = "Transform";
             "ImGui vertex shader package must declare one Transform push constant range",
             duct::ErrorSubsystem::Rendering);
     }
-    const shader::ShaderPushConstantRange& push = package.reflection.pushConstants.front();
+    const shader::PushConstantRange& push = package.reflection.pushConstants.front();
     if (push.name != kTransformPushConstant || push.stages != rhi::ShaderStageMask::Vertex ||
         push.offset != 0 || push.size != sizeof(ImGuiRhiRenderer::PushConstantBlock)) {
         return Result<void>::Err(
@@ -93,8 +91,7 @@ constexpr std::string_view kTransformPushConstant = "Transform";
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ValidateImGuiFragmentPackage(const shader::ShaderPackage& package)
-    -> Result<void> {
+[[nodiscard]] auto ValidateImGuiFragmentPackage(const shader::Package& package) -> Result<void> {
     if (!package.reflection.vertexInput.attributes.empty() ||
         !package.reflection.pushConstants.empty() || package.reflection.resources.size() != 1) {
         return Result<void>::Err(
@@ -102,7 +99,7 @@ constexpr std::string_view kTransformPushConstant = "Transform";
             "ImGui fragment shader package has an incompatible reflection shape",
             duct::ErrorSubsystem::Rendering);
     }
-    const shader::ShaderResourceBinding& texture = package.reflection.resources.front();
+    const shader::ResourceBinding& texture = package.reflection.resources.front();
     if (texture.group.value != "UiTexture" || texture.name != "Texture" || texture.slot != 0 ||
         texture.type != rhi::BindingType::CombinedImageSampler ||
         texture.stages != rhi::ShaderStageMask::Fragment || texture.count != 1) {
@@ -113,7 +110,7 @@ constexpr std::string_view kTransformPushConstant = "Transform";
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto CreateShaderModule(rhi::Device& device, const shader::ShaderPackage& package,
+[[nodiscard]] auto CreateShaderModule(rhi::Device& device, const shader::Package& package,
                                       const char* debugName) -> Result<rhi::ShaderHandle> {
     DUCT_TRY(shader::ValidatePackageForBackend(package, device.GetBackend()));
     auto stage = shader::ToRhiShaderStage(package.stage);
@@ -162,18 +159,18 @@ auto ImGuiRhiRenderer::Initialize(rhi::Device& device, ImGuiTextureRegistry& reg
                                  duct::ErrorSubsystem::Editor);
     }
 
-    auto shaderLibrary = shader::ShaderLibrary::LoadFromPackageRoot(shaderDir);
+    auto shaderLibrary = shader::Library::LoadFromPackageRoot(shaderDir);
     if (shaderLibrary.IsErr()) {
         return duct::PropagateError(std::move(shaderLibrary).TakeError(),
                                     "ImGuiRhiRenderer::Initialize shader library");
     }
-    auto vertexPackage = FindImGuiShaderPackage(shaderLibrary.Unwrap(), shader::ShaderStage::Vertex,
-                                                device.GetBackend());
+    auto vertexPackage =
+        FindImGuiShaderPackage(shaderLibrary.Unwrap(), shader::Stage::Vertex, device.GetBackend());
     if (vertexPackage.IsErr()) {
         return Result<void>::Err(std::move(vertexPackage).TakeError());
     }
-    auto fragmentPackage = FindImGuiShaderPackage(
-        shaderLibrary.Unwrap(), shader::ShaderStage::Fragment, device.GetBackend());
+    auto fragmentPackage = FindImGuiShaderPackage(shaderLibrary.Unwrap(), shader::Stage::Fragment,
+                                                  device.GetBackend());
     if (fragmentPackage.IsErr()) {
         return Result<void>::Err(std::move(fragmentPackage).TakeError());
     }

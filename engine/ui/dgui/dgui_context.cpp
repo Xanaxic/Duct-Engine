@@ -144,8 +144,8 @@ auto ContextAccess::DrawContext(const Context& context) noexcept
     return context.IsActive() ? &context.ui_ : nullptr;
 }
 
-auto BuildDguiContext(Runtime& runtime, ui_runtime::HostFrameToken hostToken,
-                      const ui_runtime::UiDrawContext& ui) -> Result<Context> {
+auto BuildContext(Runtime& runtime, ui_runtime::HostFrameToken hostToken,
+                  const ui_runtime::UiDrawContext& ui) -> Result<Context> {
     if (!hostToken.IsValid()) {
         return Result<Context>::Err(ErrorCode::InvalidData,
                                         "DGUI context requires a valid host frame token",

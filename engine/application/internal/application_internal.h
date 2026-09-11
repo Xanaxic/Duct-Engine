@@ -39,10 +39,10 @@ struct ApplicationRuntimeState {
 
     io::VFS vfs;
     resource::AssetRegistry assetRegistry;
-    std::unique_ptr<resource::ResourceRegistry> resourceRegistry;
+    std::unique_ptr<resource::Registry> resourceRegistry;
 
     ecs::World world;
-    std::unique_ptr<scene::SceneWorld> sceneWorld;
+    std::unique_ptr<scene::World> sceneWorld;
     std::unique_ptr<scene::ComputeWorldTransforms> computeWorldTransforms;
     std::unique_ptr<camera::CameraSystem> cameraSystem;
 
@@ -53,7 +53,7 @@ struct ApplicationRuntimeState {
     std::unique_ptr<scene::VelocityIntegrator> velocityIntegrator;
     std::unique_ptr<ecs::SimulationDomain> simulationDomain;
 
-    std::unique_ptr<gpu_runtime::GpuRuntime> gpuRuntime;
+    std::unique_ptr<gpu_runtime::Runtime> gpuRuntime;
 };
 
 struct Application::Impl final : IApplicationControl {

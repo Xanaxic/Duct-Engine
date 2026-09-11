@@ -20,11 +20,11 @@ using duct::rhi::BufferInfo;
 using duct::rhi::BufferTextureCopyRegion;
 using duct::rhi::TextureHandle;
 using duct::rhi::TextureInfo;
-using duct::rhi::vulkan::VulkanBuffer;
-using duct::rhi::vulkan::VulkanCopyService;
-using duct::rhi::vulkan::VulkanCopyServiceCallbacks;
-using duct::rhi::vulkan::VulkanCopyServiceInitInfo;
-using duct::rhi::vulkan::VulkanTexture;
+using duct::rhi::vulkan::Buffer;
+using duct::rhi::vulkan::CopyService;
+using duct::rhi::vulkan::CopyServiceCallbacks;
+using duct::rhi::vulkan::CopyServiceInitInfo;
+using duct::rhi::vulkan::Texture;
 
 struct CopyServiceProbe {
     bool frameInProgress = true;
@@ -40,8 +40,8 @@ struct CopyServiceProbe {
     return reinterpret_cast<VkQueue>(1);
 }
 
-[[nodiscard]] auto MakeCallbacks(CopyServiceProbe& probe) -> VulkanCopyServiceCallbacks {
-    return VulkanCopyServiceCallbacks{
+[[nodiscard]] auto MakeCallbacks(CopyServiceProbe& probe) -> CopyServiceCallbacks {
+    return CopyServiceCallbacks{
         .isDeviceLost = []() -> bool { return false; },
         .deviceLostMessage = [](const char* operation) -> std::string {
             std::string message = operation;
@@ -51,20 +51,20 @@ struct CopyServiceProbe {
         .recordVkFailure = [](const char*, VkResult) {},
         .isFrameInProgress = [&probe]() -> bool { return probe.frameInProgress; },
         .markDeviceIdleAfterExternalWait = [&probe]() { probe.markedIdle = true; },
-        .getBuffer = [&probe](BufferHandle) -> Result<std::reference_wrapper<VulkanBuffer>> {
+        .getBuffer = [&probe](BufferHandle) -> Result<std::reference_wrapper<Buffer>> {
             probe.resourceLookupCalled = true;
-            static VulkanBuffer buffer;
-            return Result<std::reference_wrapper<VulkanBuffer>>::Ok(std::ref(buffer));
+            static Buffer buffer;
+            return Result<std::reference_wrapper<Buffer>>::Ok(std::ref(buffer));
         },
         .getBufferInfo = [&probe](BufferHandle) -> Result<BufferInfo> {
             probe.resourceLookupCalled = true;
             return Result<BufferInfo>::Err(ErrorCode::InvalidData, "unexpected buffer lookup",
                                            duct::ErrorSubsystem::Rendering);
         },
-        .getTexture = [&probe](TextureHandle) -> Result<std::reference_wrapper<VulkanTexture>> {
+        .getTexture = [&probe](TextureHandle) -> Result<std::reference_wrapper<Texture>> {
             probe.resourceLookupCalled = true;
-            static VulkanTexture texture;
-            return Result<std::reference_wrapper<VulkanTexture>>::Ok(std::ref(texture));
+            static Texture texture;
+            return Result<std::reference_wrapper<Texture>>::Ok(std::ref(texture));
         },
         .getTextureInfo = [&probe](TextureHandle) -> Result<TextureInfo> {
             probe.resourceLookupCalled = true;
@@ -81,8 +81,8 @@ struct CopyServiceProbe {
     };
 }
 
-void InitActiveFrameService(VulkanCopyService& service, CopyServiceProbe& probe) {
-    auto init = service.Init(VulkanCopyServiceInitInfo{
+void InitActiveFrameService(CopyService& service, CopyServiceProbe& probe) {
+    auto init = service.Init(CopyServiceInitInfo{
         .device = FakeDevice(),
         .graphicsQueue = FakeQueue(),
         .graphicsQueueFamily = 0,
@@ -102,7 +102,7 @@ void ExpectActiveFrameError(const Result<void>& result) {
 
 TEST(VulkanCopyService, CopyBufferRejectsActiveFrameBeforeResourceLookup) {
     CopyServiceProbe probe;
-    VulkanCopyService service;
+    CopyService service;
     InitActiveFrameService(service, probe);
 
     auto result = service.CopyBuffer(BufferHandle{1, 1}, BufferHandle{2, 1}, 0, 0, 16);
@@ -114,7 +114,7 @@ TEST(VulkanCopyService, CopyBufferRejectsActiveFrameBeforeResourceLookup) {
 
 TEST(VulkanCopyService, CopyBufferToTextureRejectsActiveFrameBeforeResourceLookup) {
     CopyServiceProbe probe;
-    VulkanCopyService service;
+    CopyService service;
     InitActiveFrameService(service, probe);
 
     auto result = service.CopyBufferToTexture(BufferHandle{1, 1}, TextureHandle{2, 1}, {});
@@ -126,7 +126,7 @@ TEST(VulkanCopyService, CopyBufferToTextureRejectsActiveFrameBeforeResourceLooku
 
 TEST(VulkanCopyService, ReadBufferRejectsActiveFrameBeforeResourceLookup) {
     CopyServiceProbe probe;
-    VulkanCopyService service;
+    CopyService service;
     InitActiveFrameService(service, probe);
     std::array<std::byte, 4> bytes{};
 
@@ -139,7 +139,7 @@ TEST(VulkanCopyService, ReadBufferRejectsActiveFrameBeforeResourceLookup) {
 
 TEST(VulkanCopyService, CopyTextureToBufferRejectsActiveFrameBeforeResourceLookup) {
     CopyServiceProbe probe;
-    VulkanCopyService service;
+    CopyService service;
     InitActiveFrameService(service, probe);
 
     auto result = service.CopyTextureToBuffer(TextureHandle{1, 1}, BufferHandle{2, 1}, {});
@@ -151,7 +151,7 @@ TEST(VulkanCopyService, CopyTextureToBufferRejectsActiveFrameBeforeResourceLooku
 
 TEST(VulkanCopyService, BlockingCopyBatchRejectsActiveFrameBeforeResourceLookup) {
     CopyServiceProbe probe;
-    VulkanCopyService service;
+    CopyService service;
     InitActiveFrameService(service, probe);
     const std::array<BlockingCopyCommand, 1> commands{
         BlockingBufferCopy{

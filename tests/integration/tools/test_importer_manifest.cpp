@@ -462,19 +462,16 @@ static void TestManifestContainsCorrectEntries() {
         if (entry.kind == duct::resource::ManifestAssetKind::Mesh) {
             hasMesh = true;
             EXPECT_TRUE(entry.slot == 0);
-            EXPECT_TRUE(
-                entry.typeName ==
-                duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+            EXPECT_TRUE(entry.typeName ==
+                        duct::resource::Traits<duct::resource::MeshResource>::GetTypeName());
         } else if (entry.kind == duct::resource::ManifestAssetKind::BaseColorTexture) {
             hasTexture = true;
             EXPECT_TRUE(entry.slot == 0);
-            EXPECT_TRUE(
-                entry.typeName ==
-                duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
+            EXPECT_TRUE(entry.typeName ==
+                        duct::resource::Traits<duct::resource::TextureResource>::GetTypeName());
         } else if (entry.kind == duct::resource::ManifestAssetKind::Material) {
-            EXPECT_TRUE(
-                entry.typeName ==
-                duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
+            EXPECT_TRUE(entry.typeName ==
+                        duct::resource::Traits<duct::resource::MaterialResource>::GetTypeName());
             if (entry.slot == 0) {
                 hasMaterialSlot0 = true;
             }
@@ -721,7 +718,7 @@ static void TestManifestDepMatchesMaterialSidecar() {
     auto matPath = RequireSidecarOutputPath(meshPath, 0, "material");
     auto matBytes = ReadBinaryFile(matPath);
     auto loadResult =
-        duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(matBytes);
+        duct::resource::Traits<duct::resource::MaterialResource>::LoadFromBytes(matBytes);
     ASSERT_TRUE(loadResult.IsOk());
     auto material = std::move(loadResult).Unwrap();
 
@@ -787,7 +784,7 @@ static void TestFullChainManifestRegisterLoad() {
         EXPECT_TRUE(mountResult.IsOk());
     }
 
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
 
     // Load MeshResource via registered path
     for (const auto& entry : manifest.assets) {
@@ -850,9 +847,8 @@ static void TestNoTextureMaterialNoDependency() {
             hasMesh = true;
         } else if (entry.kind == duct::resource::ManifestAssetKind::Material) {
             hasMaterial = true;
-            EXPECT_TRUE(
-                entry.typeName ==
-                duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
+            EXPECT_TRUE(entry.typeName ==
+                        duct::resource::Traits<duct::resource::MaterialResource>::GetTypeName());
         } else if (entry.kind == duct::resource::ManifestAssetKind::BaseColorTexture) {
             hasTexture = true;
         }
@@ -868,7 +864,7 @@ static void TestNoTextureMaterialNoDependency() {
     auto matPath = RequireSidecarOutputPath(meshPath, 0, "material");
     auto matBytes = ReadBinaryFile(matPath);
     auto loadResult =
-        duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(matBytes);
+        duct::resource::Traits<duct::resource::MaterialResource>::LoadFromBytes(matBytes);
     ASSERT_TRUE(loadResult.IsOk());
     auto material = std::move(loadResult).Unwrap();
     EXPECT_TRUE(material.GetBaseColorMap().IsNull());
@@ -943,22 +939,20 @@ static void TestForcePublishesAnotherManifest() {
     // All sidecars should also be valid
     {
         auto bytes = ReadBinaryFile(meshPath);
-        auto result =
-            duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(bytes);
+        auto result = duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(bytes);
         EXPECT_TRUE(result.IsOk());
     }
     {
         auto texPath = RequireSidecarOutputPath(meshPath, 0, "albedo_texture");
         auto bytes = ReadBinaryFile(texPath);
-        auto result =
-            duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(bytes);
+        auto result = duct::resource::Traits<duct::resource::TextureResource>::LoadFromBytes(bytes);
         EXPECT_TRUE(result.IsOk());
     }
     {
         auto matPath = RequireSidecarOutputPath(meshPath, 0, "material");
         auto bytes = ReadBinaryFile(matPath);
         auto result =
-            duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(bytes);
+            duct::resource::Traits<duct::resource::MaterialResource>::LoadFromBytes(bytes);
         EXPECT_TRUE(result.IsOk());
     }
 }

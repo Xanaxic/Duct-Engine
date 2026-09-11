@@ -19,7 +19,7 @@ namespace duct::rhi::d3d12::detail {
 // Backend-private classification of IDXGISwapChain::Present results. Only S_OK proves that DXGI
 // accepted the presentation. In particular, DXGI_STATUS_OCCLUDED is a successful HRESULT but is
 // not a Presented fact.
-enum class D3D12PresentDisposition : std::uint8_t {
+enum class PresentDisposition : std::uint8_t {
     Presented,
     Occluded,
     StillDrawing,
@@ -27,12 +27,12 @@ enum class D3D12PresentDisposition : std::uint8_t {
     Failed,
 };
 
-struct D3D12PresentStatus {
-    D3D12PresentDisposition disposition = D3D12PresentDisposition::Failed;
+struct PresentStatus {
+    PresentDisposition disposition = PresentDisposition::Failed;
     HRESULT nativeResult = E_FAIL;
 
     [[nodiscard]] constexpr auto IsPresented() const noexcept -> bool {
-        return disposition == D3D12PresentDisposition::Presented;
+        return disposition == PresentDisposition::Presented;
     }
 
     // The current back-buffer index may advance only after the one native result that proves an
@@ -46,15 +46,15 @@ struct D3D12PresentStatus {
     // work. Retirement therefore conservatively requires the explicit WSI drain used by this
     // backend instead of treating the target as never presented.
     [[nodiscard]] constexpr auto RequiresWsiRetirement() const noexcept -> bool {
-        return disposition == D3D12PresentDisposition::Presented ||
-               disposition == D3D12PresentDisposition::UnknownSuccess;
+        return disposition == PresentDisposition::Presented ||
+               disposition == PresentDisposition::UnknownSuccess;
     }
 };
 
 // Per-target proof used before the backend performs its final shared DXGI/DWM queue drain.
 // Polling the frame-latency object is deliberately non-blocking. Once observed, the proof is
 // latched because waiting on a native synchronization object may consume its signaled state.
-class D3D12PresentationRetirementState final {
+class PresentationRetirementState final {
   public:
     constexpr void RequireWsiRetirement() noexcept { requiresWsiRetirement_ = true; }
 
@@ -75,34 +75,33 @@ class D3D12PresentationRetirementState final {
     bool frameLatencyCompletionObserved_ = false;
 };
 
-[[nodiscard]] constexpr auto ClassifyD3D12PresentResult(HRESULT result) noexcept
-    -> D3D12PresentStatus {
+[[nodiscard]] constexpr auto ClassifyPresentResult(HRESULT result) noexcept -> PresentStatus {
     if (result == S_OK) {
-        return D3D12PresentStatus{
-            .disposition = D3D12PresentDisposition::Presented,
+        return PresentStatus{
+            .disposition = PresentDisposition::Presented,
             .nativeResult = result,
         };
     }
     if (result == DXGI_STATUS_OCCLUDED) {
-        return D3D12PresentStatus{
-            .disposition = D3D12PresentDisposition::Occluded,
+        return PresentStatus{
+            .disposition = PresentDisposition::Occluded,
             .nativeResult = result,
         };
     }
     if (result == DXGI_ERROR_WAS_STILL_DRAWING) {
-        return D3D12PresentStatus{
-            .disposition = D3D12PresentDisposition::StillDrawing,
+        return PresentStatus{
+            .disposition = PresentDisposition::StillDrawing,
             .nativeResult = result,
         };
     }
     if (result >= 0) {
-        return D3D12PresentStatus{
-            .disposition = D3D12PresentDisposition::UnknownSuccess,
+        return PresentStatus{
+            .disposition = PresentDisposition::UnknownSuccess,
             .nativeResult = result,
         };
     }
-    return D3D12PresentStatus{
-        .disposition = D3D12PresentDisposition::Failed,
+    return PresentStatus{
+        .disposition = PresentDisposition::Failed,
         .nativeResult = result,
     };
 }

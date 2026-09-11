@@ -122,41 +122,41 @@ auto ManifestDependencyUsageName(ManifestDependencyUsage usage) noexcept -> std:
 auto ResolveManifestAssetTypeHash(ManifestAssetKind kind, std::string_view typeName)
     -> Result<std::uint64_t> {
     if (kind == ManifestAssetKind::Mesh) {
-        if (typeName != ResourceTraits<MeshResource>::GetTypeName()) {
+        if (typeName != Traits<MeshResource>::GetTypeName()) {
             return Result<std::uint64_t>::Err(ErrorCode::InvalidData,
                                               "typeName does not match kind 'mesh': " +
                                                   std::string(typeName),
                                               duct::ErrorSubsystem::Asset);
         }
-        return Result<std::uint64_t>::Ok(ResourceTraits<MeshResource>::GetTypeHash());
+        return Result<std::uint64_t>::Ok(Traits<MeshResource>::GetTypeHash());
     }
     if (kind == ManifestAssetKind::Material) {
-        if (typeName != ResourceTraits<MaterialResource>::GetTypeName()) {
+        if (typeName != Traits<MaterialResource>::GetTypeName()) {
             return Result<std::uint64_t>::Err(ErrorCode::InvalidData,
                                               "typeName does not match kind 'material': " +
                                                   std::string(typeName),
                                               duct::ErrorSubsystem::Asset);
         }
-        return Result<std::uint64_t>::Ok(ResourceTraits<MaterialResource>::GetTypeHash());
+        return Result<std::uint64_t>::Ok(Traits<MaterialResource>::GetTypeHash());
     }
     if (IsTextureKind(kind)) {
-        if (typeName != ResourceTraits<TextureResource>::GetTypeName()) {
+        if (typeName != Traits<TextureResource>::GetTypeName()) {
             return Result<std::uint64_t>::Err(ErrorCode::InvalidData,
                                               "typeName does not match kind '" +
                                                   std::string(ManifestAssetKindName(kind)) +
                                                   "': " + std::string(typeName),
                                               duct::ErrorSubsystem::Asset);
         }
-        return Result<std::uint64_t>::Ok(ResourceTraits<TextureResource>::GetTypeHash());
+        return Result<std::uint64_t>::Ok(Traits<TextureResource>::GetTypeHash());
     }
     if (kind == ManifestAssetKind::EnvironmentMap) {
-        if (typeName != ResourceTraits<EnvironmentResource>::GetTypeName()) {
+        if (typeName != Traits<EnvironmentResource>::GetTypeName()) {
             return Result<std::uint64_t>::Err(ErrorCode::InvalidData,
                                               "typeName does not match kind 'environment_map': " +
                                                   std::string(typeName),
                                               duct::ErrorSubsystem::Asset);
         }
-        return Result<std::uint64_t>::Ok(ResourceTraits<EnvironmentResource>::GetTypeHash());
+        return Result<std::uint64_t>::Ok(Traits<EnvironmentResource>::GetTypeHash());
     }
     return Result<std::uint64_t>::Err(
         ErrorCode::InvalidData, "unknown kind '" + std::string(ManifestAssetKindName(kind)) + "'",

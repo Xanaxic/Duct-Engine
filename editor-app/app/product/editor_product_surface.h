@@ -28,7 +28,9 @@ class ChromeController;
 class DomainSession;
 class ScenePaneFrameContext;
 class SettingsSession;
-class WorkspaceSession;
+namespace workspace {
+class Session;
+}
 class FrozenPaneRegistry;
 class IManagedWindowPlatform;
 
@@ -38,7 +40,7 @@ struct ProductSurfaceCreateDesc {
     bool assetBrowserVisualReview = false;
     ui_runtime::UserScale initialUiScale = ui_runtime::UserScale::Percent100;
     const FrozenPaneRegistry* paneRegistry = nullptr;
-    WorkspaceSession* workspaceSession = nullptr;
+    workspace::Session* workspaceSession = nullptr;
     ScenePaneFrameContext* paneFrameContext = nullptr;
     SceneWorkspacePaneKeys paneKeys{};
 };

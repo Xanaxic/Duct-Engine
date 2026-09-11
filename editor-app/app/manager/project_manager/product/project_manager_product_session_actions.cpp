@@ -7,38 +7,36 @@
 #include <algorithm>
 #include <utility>
 
-namespace duct::editor {
+namespace duct::editor::project_manager {
 
-auto ProjectManagerProductSession::HandleIntent(ProjectManagerRequestResetRecentIndex,
-                                                const ProjectManagerActionContext&)
-    -> Result<ProjectManagerProductEffect> {
+auto ProductSession::HandleIntent(RequestResetRecentIndex, const ActionContext&)
+    -> Result<ProductEffect> {
     InvalidateProjectScan();
     auto reset = controller_.ResetRecentIndex();
     if (reset.IsErr()) {
         RecordFailure("Reset Recent List Failed", reset.GetError());
-        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+        return Result<ProductEffect>::Ok(std::monostate{});
     }
     ClearFeedback();
     return RebuildContent();
 }
 
-auto ProjectManagerProductSession::HandleIntent(ProjectManagerOpenProject action,
-                                                const ProjectManagerActionContext& context)
-    -> Result<ProjectManagerProductEffect> {
+auto ProductSession::HandleIntent(OpenProject action, const ActionContext& context)
+    -> Result<ProductEffect> {
     if (context.workspaceTransition == nullptr) {
-        return Result<ProjectManagerProductEffect>::Err(
-            ErrorCode::InvalidData, "Open project requires a validated workspace transition",
-            ErrorSubsystem::Editor);
+        return Result<ProductEffect>::Err(ErrorCode::InvalidData,
+                                          "Open project requires a validated workspace transition",
+                                          ErrorSubsystem::Editor);
     }
     InvalidateProjectScan();
-    if (controller_.IndexState() == ProjectManagerIndexState::IndexError) {
+    if (controller_.IndexState() == IndexState::IndexError) {
         RecordIndexRecoveryRequired();
-        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+        return Result<ProductEffect>::Ok(std::monostate{});
     }
     auto projectId = core::ParseProjectId(action.projectId);
     if (projectId.IsErr()) {
         RecordFailure("Open Project Failed", projectId.GetError());
-        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+        return Result<ProductEffect>::Ok(std::monostate{});
     }
     const auto& entries = controller_.Index().entries;
     const auto entry = std::find_if(entries.begin(), entries.end(), [&](const auto& item) {
@@ -48,7 +46,7 @@ auto ProjectManagerProductSession::HandleIntent(ProjectManagerOpenProject action
         RecordFailure("Open Project Failed",
                       Error(ErrorCode::FileNotFound, "ProjectId is not present in Recent Projects",
                             ErrorSubsystem::Editor));
-        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+        return Result<ProductEffect>::Ok(std::monostate{});
     }
     const auto projectPath = entry->projectFilePath;
     auto opened = controller_.OpenProjectPath(projectPath);
@@ -64,7 +62,7 @@ auto ProjectManagerProductSession::HandleIntent(ProjectManagerOpenProject action
         return RebuildContent();
     }
     auto result = std::move(opened).Unwrap();
-    LogProjectManagerIndexWarning("Open project", result.indexWarning);
+    LogIndexWarning("Open project", result.indexWarning);
     auto requested =
         context.workspaceTransition->RequestWorkspace(ProjectManagerWorkspaceLaunchRequest{
             .projectId = result.project.id,
@@ -72,33 +70,32 @@ auto ProjectManagerProductSession::HandleIntent(ProjectManagerOpenProject action
             .origin = ProjectManagerWorkspaceLaunchOrigin::RecentProjectOpen,
         });
     if (requested.IsErr()) {
-        return Result<ProjectManagerProductEffect>::Err(std::move(requested).TakeError());
+        return Result<ProductEffect>::Err(std::move(requested).TakeError());
     }
     ClearFeedback();
-    return Result<ProjectManagerProductEffect>::Ok(ProjectManagerWorkspaceLaunchRequested{});
+    return Result<ProductEffect>::Ok(WorkspaceLaunchRequested{});
 }
 
-auto ProjectManagerProductSession::HandleIntent(ProjectManagerCreateProject action,
-                                                const ProjectManagerActionContext& context)
-    -> Result<ProjectManagerProductEffect> {
+auto ProductSession::HandleIntent(CreateProject action, const ActionContext& context)
+    -> Result<ProductEffect> {
     if (context.workspaceTransition == nullptr) {
-        return Result<ProjectManagerProductEffect>::Err(
+        return Result<ProductEffect>::Err(
             ErrorCode::InvalidData, "Create project requires a validated workspace transition",
             ErrorSubsystem::Editor);
     }
     InvalidateProjectScan();
-    if (controller_.IndexState() == ProjectManagerIndexState::IndexError) {
+    if (controller_.IndexState() == IndexState::IndexError) {
         RecordIndexRecoveryRequired();
-        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+        return Result<ProductEffect>::Ok(std::monostate{});
     }
     if (action.templateId != "empty-project") {
         RecordUnavailable();
-        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+        return Result<ProductEffect>::Ok(std::monostate{});
     }
     auto parentLocation = io::PathFromUtf8(action.parentLocation);
     if (parentLocation.IsErr()) {
         RecordFailure("Create Project Failed", parentLocation.GetError());
-        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+        return Result<ProductEffect>::Ok(std::monostate{});
     }
     auto created = controller_.CreateProject(std::move(action.projectName),
                                              std::move(parentLocation).Unwrap());
@@ -111,10 +108,10 @@ auto ProjectManagerProductSession::HandleIntent(ProjectManagerCreateProject acti
         } else {
             RecordFailure("Create Project Failed", error);
         }
-        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+        return Result<ProductEffect>::Ok(std::monostate{});
     }
     auto result = std::move(created).Unwrap();
-    LogProjectManagerIndexWarning("Create project", result.indexWarning);
+    LogIndexWarning("Create project", result.indexWarning);
     auto requested =
         context.workspaceTransition->RequestWorkspace(ProjectManagerWorkspaceLaunchRequest{
             .projectId = result.project.id,
@@ -122,54 +119,52 @@ auto ProjectManagerProductSession::HandleIntent(ProjectManagerCreateProject acti
             .origin = ProjectManagerWorkspaceLaunchOrigin::ProjectCreation,
         });
     if (requested.IsErr()) {
-        return Result<ProjectManagerProductEffect>::Err(std::move(requested).TakeError());
+        return Result<ProductEffect>::Err(std::move(requested).TakeError());
     }
     ClearFeedback();
-    return Result<ProjectManagerProductEffect>::Ok(ProjectManagerWorkspaceLaunchRequested{});
+    return Result<ProductEffect>::Ok(WorkspaceLaunchRequested{});
 }
 
-auto ProjectManagerProductSession::HandleIntent(ProjectManagerOpenProjectFolder action,
-                                                const ProjectManagerActionContext&)
-    -> Result<ProjectManagerProductEffect> {
+auto ProductSession::HandleIntent(OpenProjectFolder action, const ActionContext&)
+    -> Result<ProductEffect> {
     auto projectId = core::ParseProjectId(action.projectId);
     if (projectId.IsErr()) {
         RecordFailure("Reveal Project Folder Failed", projectId.GetError());
-        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+        return Result<ProductEffect>::Ok(std::monostate{});
     }
     auto projectRoot = controller_.ProjectRootForReveal(projectId.Unwrap());
     if (projectRoot.IsErr()) {
         RecordFailure("Reveal Project Folder Failed", projectRoot.GetError());
-        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+        return Result<ProductEffect>::Ok(std::monostate{});
     }
     auto revealed = platform::RevealPathInFileManager(projectRoot.Unwrap());
     if (revealed.IsErr()) {
         RecordFailure("Reveal Project Folder Failed", revealed.GetError());
-        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+        return Result<ProductEffect>::Ok(std::monostate{});
     }
     ClearFeedback();
-    return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+    return Result<ProductEffect>::Ok(std::monostate{});
 }
 
-auto ProjectManagerProductSession::HandleIntent(ProjectManagerRemoveProject action,
-                                                const ProjectManagerActionContext&)
-    -> Result<ProjectManagerProductEffect> {
+auto ProductSession::HandleIntent(RemoveProject action, const ActionContext&)
+    -> Result<ProductEffect> {
     InvalidateProjectScan();
-    if (controller_.IndexState() == ProjectManagerIndexState::IndexError) {
+    if (controller_.IndexState() == IndexState::IndexError) {
         RecordIndexRecoveryRequired();
-        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+        return Result<ProductEffect>::Ok(std::monostate{});
     }
     auto projectId = core::ParseProjectId(action.projectId);
     if (projectId.IsErr()) {
         RecordFailure("Remove Project Failed", projectId.GetError());
-        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+        return Result<ProductEffect>::Ok(std::monostate{});
     }
     auto removed = controller_.RemoveRecent(projectId.Unwrap());
     if (removed.IsErr()) {
         RecordFailure("Remove Project Failed", removed.GetError());
-        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+        return Result<ProductEffect>::Ok(std::monostate{});
     }
     ClearFeedback();
     return RebuildContent();
 }
 
-} // namespace duct::editor
+} // namespace duct::editor::project_manager

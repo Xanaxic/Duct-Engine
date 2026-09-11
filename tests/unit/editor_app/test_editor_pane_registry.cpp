@@ -24,8 +24,8 @@ using duct::editor::PaneRegistry;
 using duct::editor::PaneStableKey;
 using duct::editor::SurfaceAvailability;
 using duct::editor::SurfaceAvailabilityState;
-using duct::editor::WorkspaceLogicalExtent;
-using duct::editor::WorkspaceSizeContract;
+using duct::editor::workspace::LogicalExtent;
+using duct::editor::workspace::SizeContract;
 using duct::editor::IPaneProvider;
 
 class StubPaneProvider final : public IPaneProvider {
@@ -47,13 +47,15 @@ class StubPaneProvider final : public IPaneProvider {
         .title = "Pane",
         .icon = duct::ui_theme::EditorIconRole::EditorPanel,
         .category = PaneCategory::Panel,
-        .capabilities = PaneCapabilities::Close | PaneCapabilities::Tab |
-                        PaneCapabilities::Split,
+        .capabilities = PaneCapabilities::Close | PaneCapabilities::Tab | PaneCapabilities::Split,
         .sizeContract =
-            WorkspaceSizeContract{
-                .ideal = WorkspaceLogicalExtent{.width = 320.0F, .height = 320.0F},
-                .usableMinimum = WorkspaceLogicalExtent{.width = 240.0F, .height = 180.0F},
-                .emergencyMinimum = WorkspaceLogicalExtent{.width = 180.0F, .height = 100.0F},
+            ::duct::editor::workspace::SizeContract{
+                .ideal =
+                    ::duct::editor::workspace::LogicalExtent{.width = 320.0F, .height = 320.0F},
+                .usableMinimum =
+                    ::duct::editor::workspace::LogicalExtent{.width = 240.0F, .height = 180.0F},
+                .emergencyMinimum =
+                    ::duct::editor::workspace::LogicalExtent{.width = 180.0F, .height = 100.0F},
             },
         .provider = std::make_unique<StubPaneProvider>(),
     };
@@ -136,7 +138,7 @@ TEST(EditorPaneRegistry, RejectsUnknownCapabilityBits) {
 
 TEST(EditorPaneRegistry, RejectsInvalidSizeContract) {
     const float infinity = (std::numeric_limits<float>::infinity)();
-    const std::array<WorkspaceSizeContract, 4> invalidContracts{{
+    const std::array<::duct::editor::workspace::SizeContract, 4> invalidContracts{{
         {.ideal = {.width = infinity, .height = 320.0F},
          .usableMinimum = {.width = 240.0F, .height = 180.0F},
          .emergencyMinimum = {.width = 180.0F, .height = 100.0F}},

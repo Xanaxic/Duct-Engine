@@ -10,37 +10,36 @@
 
 namespace duct::rhi::vulkan {
 
-struct VulkanValidationAvailability {
+struct ValidationAvailability {
     bool validationLayer = false;
     bool debugUtils = false;
 };
 
-struct VulkanValidationActivation {
+struct ValidationActivation {
     bool validationLayer = false;
     bool debugUtils = false;
     bool persistentMessenger = false;
 };
 
-[[nodiscard]] auto ResolveVulkanValidationActivation(ValidationPolicy policy,
-                                                     VulkanValidationAvailability availability)
-    -> Result<VulkanValidationActivation>;
+[[nodiscard]] auto ResolveValidationActivation(ValidationPolicy policy,
+                                               ValidationAvailability availability)
+    -> Result<ValidationActivation>;
 
 // Debug messenger — registers a VK_EXT_debug_utils callback.
 // Creates/destroys the VkDebugUtilsMessengerEXT.
-class VulkanDebugMessenger {
+class DebugMessenger {
   public:
     static auto Create(VkInstance instance, VkDebugUtilsMessageSeverityFlagsEXT severityFlags,
                        VkDebugUtilsMessageTypeFlagsEXT typeFlags,
                        std::shared_ptr<detail::ValidationDiagnosticsCollector> diagnostics)
-        -> Result<std::unique_ptr<VulkanDebugMessenger>>;
+        -> Result<std::unique_ptr<DebugMessenger>>;
 
-    VulkanDebugMessenger(
-        VkInstance instance, VkDebugUtilsMessengerEXT messenger,
-        std::shared_ptr<detail::ValidationDiagnosticsCollector> diagnostics) noexcept;
-    ~VulkanDebugMessenger();
+    DebugMessenger(VkInstance instance, VkDebugUtilsMessengerEXT messenger,
+                   std::shared_ptr<detail::ValidationDiagnosticsCollector> diagnostics) noexcept;
+    ~DebugMessenger();
 
-    VulkanDebugMessenger(const VulkanDebugMessenger&) = delete;
-    auto operator=(const VulkanDebugMessenger&) -> VulkanDebugMessenger& = delete;
+    DebugMessenger(const DebugMessenger&) = delete;
+    auto operator=(const DebugMessenger&) -> DebugMessenger& = delete;
 
     // The Vulkan debug callback — logs validation/diagnostic messages to duct::log.
     static auto VKAPI_CALL DebugCallback(VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity,

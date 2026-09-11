@@ -25,14 +25,14 @@ namespace duct::platform::win32 {
 inline constexpr int kDefaultCustomChromeTitleBarHeight = 32;
 inline constexpr int kDefaultCustomChromeResizeBorder = 6;
 
-enum class Win32CaptionButtonCommand : std::uint8_t {
+enum class CaptionButtonCommand : std::uint8_t {
     None = 0,
     Minimize,
     ToggleMaximize,
     Close,
 };
 
-enum class Win32MaximizeMessageAction : std::uint8_t {
+enum class MaximizeMessageAction : std::uint8_t {
     Forward = 0,
     Hover,
     Press,
@@ -40,10 +40,10 @@ enum class Win32MaximizeMessageAction : std::uint8_t {
     Leave,
 };
 
-struct Win32MaximizeMessageDecision {
-    Win32MaximizeMessageAction action = Win32MaximizeMessageAction::Forward;
+struct MaximizeMessageDecision {
+    MaximizeMessageAction action = MaximizeMessageAction::Forward;
 
-    [[nodiscard]] auto operator==(const Win32MaximizeMessageDecision&) const -> bool = default;
+    [[nodiscard]] auto operator==(const MaximizeMessageDecision&) const -> bool = default;
 };
 
 [[nodiscard]] auto MakeWin32Error(std::string_view operation, DWORD nativeCode,
@@ -67,13 +67,11 @@ void ApplyMaximizedWorkArea(const RECT& monitorRect, const RECT& workRect,
                             MINMAXINFO& minMax) noexcept;
 void RefreshChromeMetrics(HWND hwnd, WindowChromeCapabilities& capabilities) noexcept;
 
-[[nodiscard]] auto ResolveCaptionButtonCommand(WPARAM hitTest) noexcept
-    -> Win32CaptionButtonCommand;
+[[nodiscard]] auto ResolveCaptionButtonCommand(WPARAM hitTest) noexcept -> CaptionButtonCommand;
 
 [[nodiscard]] auto
 ResolveClientDrawnMaximizeMessage(const std::optional<WindowHitTestProvider>& provider,
-                                  UINT message, WPARAM hitTest) noexcept
-    -> Win32MaximizeMessageDecision;
+                                  UINT message, WPARAM hitTest) noexcept -> MaximizeMessageDecision;
 
 [[nodiscard]] auto ApplyDwmCustomFrame(HWND hwnd,
                                        const std::optional<WindowHitTestProvider>& provider,

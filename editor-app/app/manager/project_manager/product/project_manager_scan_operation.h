@@ -18,9 +18,9 @@ namespace duct::jobs {
 class JobSystem;
 }
 
-namespace duct::editor {
+namespace duct::editor::project_manager {
 
-enum class ProjectManagerScanPhase : std::uint8_t {
+enum class ScanPhase : std::uint8_t {
     Idle,
     Scanning,
     Completed,
@@ -28,60 +28,56 @@ enum class ProjectManagerScanPhase : std::uint8_t {
     Cancelled,
 };
 
-struct ProjectManagerScanDiagnostic {
+struct ScanDiagnostic {
     std::filesystem::path projectPath;
     Error error;
 };
 
-struct ProjectManagerScanResult {
+struct ScanResult {
     std::uint32_t scannedProjectFiles = 0;
     std::uint32_t importedProjects = 0;
     std::uint32_t failedProjects = 0;
     std::string indexWarning;
-    std::vector<ProjectManagerScanDiagnostic> diagnostics;
+    std::vector<ScanDiagnostic> diagnostics;
 };
 
-struct ProjectManagerScanRequest {
+struct ScanRequest {
     std::uint64_t generation = 0;
     std::uint64_t baseIndexRevision = 0;
     std::filesystem::path rootFolder;
     editor_project::ProjectIndex indexDraft;
 };
 
-struct ProjectManagerScanWorkerResult {
+struct ScanWorkerResult {
     std::uint64_t generation = 0;
     std::uint64_t baseIndexRevision = 0;
     bool cancelled = false;
-    ProjectManagerScanResult report;
+    ScanResult report;
     editor_project::ProjectIndex indexDraft;
 };
 
-[[nodiscard]] auto MakeProjectManagerIndexEntry(const config::Project& project)
+[[nodiscard]] auto MakeIndexEntry(const config::Project& project)
     -> editor_project::ProjectIndexEntry;
-[[nodiscard]] auto UpsertProjectManagerIndexDraft(editor_project::ProjectIndex& draft,
-                                                  const config::Project& project) -> Result<void>;
+[[nodiscard]] auto UpsertIndexDraft(editor_project::ProjectIndex& draft,
+                                    const config::Project& project) -> Result<void>;
 
-[[nodiscard]] auto ExecuteProjectManagerScan(ProjectManagerScanRequest request,
-                                             const std::atomic_bool& cancelRequested)
-    -> Result<ProjectManagerScanWorkerResult>;
+[[nodiscard]] auto ExecuteScan(ScanRequest request, const std::atomic_bool& cancelRequested)
+    -> Result<ScanWorkerResult>;
 
-class ProjectManagerScanOperation {
+class ScanOperation {
   public:
-    ProjectManagerScanOperation() = default;
-    ~ProjectManagerScanOperation();
+    ScanOperation() = default;
+    ~ScanOperation();
 
-    ProjectManagerScanOperation(const ProjectManagerScanOperation&) = delete;
-    auto operator=(const ProjectManagerScanOperation&) -> ProjectManagerScanOperation& = delete;
-    ProjectManagerScanOperation(ProjectManagerScanOperation&&) noexcept = default;
-    auto operator=(ProjectManagerScanOperation&&) noexcept
-        -> ProjectManagerScanOperation& = default;
+    ScanOperation(const ScanOperation&) = delete;
+    auto operator=(const ScanOperation&) -> ScanOperation& = delete;
+    ScanOperation(ScanOperation&&) noexcept = default;
+    auto operator=(ScanOperation&&) noexcept -> ScanOperation& = default;
 
-    [[nodiscard]] auto Start(jobs::JobSystem& jobs, ProjectManagerScanRequest request)
-        -> Result<void>;
+    [[nodiscard]] auto Start(jobs::JobSystem& jobs, ScanRequest request) -> Result<void>;
     void Cancel() noexcept;
     [[nodiscard]] bool IsRunning() const noexcept;
-    [[nodiscard]] auto Poll(jobs::JobSystem& jobs)
-        -> Result<std::optional<ProjectManagerScanWorkerResult>>;
+    [[nodiscard]] auto Poll(jobs::JobSystem& jobs) -> Result<std::optional<ScanWorkerResult>>;
 
   private:
     struct SharedState;
@@ -91,4 +87,4 @@ class ProjectManagerScanOperation {
     bool running_ = false;
 };
 
-} // namespace duct::editor
+} // namespace duct::editor::project_manager

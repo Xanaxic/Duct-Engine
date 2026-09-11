@@ -21,7 +21,7 @@ struct ProjectContentFolder {
     std::string stableId{};
     std::string label{};
     std::string relativePath{};
-    std::size_t parentIndex = kAssetBrowserNoFolder;
+    std::size_t parentIndex = asset_browser::kNoFolder;
     std::size_t depth = 0;
     bool expandable = false;
     bool expanded = false;
@@ -47,7 +47,7 @@ struct ProjectContentAsset {
     bool trashed = false;
     std::optional<AssetDragPayload> dragPayload;
     ui_theme::EditorIconRole icon = ui_theme::EditorIconRole::EditorObject;
-    AssetBrowserPreviewKind preview = AssetBrowserPreviewKind::Generic;
+    asset_browser::PreviewKind preview = asset_browser::PreviewKind::Generic;
 };
 
 class AssetBrowserCatalog final {
@@ -71,15 +71,15 @@ struct AssetBrowserProductState {
     std::string selectedAssetId{};
     std::string selectedFolderId{};
     std::string search{};
-    AssetBrowserViewMode viewMode = AssetBrowserViewMode::Grid;
-    AssetBrowserFilter filter = AssetBrowserFilter::All;
-    AssetBrowserSort sort = AssetBrowserSort::Name;
-    AssetBrowserThumbnailSize thumbnailSize = AssetBrowserThumbnailSize::Medium;
+    asset_browser::ViewMode viewMode = asset_browser::ViewMode::Grid;
+    asset_browser::Filter filter = asset_browser::Filter::All;
+    asset_browser::Sort sort = asset_browser::Sort::Name;
+    asset_browser::ThumbnailSize thumbnailSize = asset_browser::ThumbnailSize::Medium;
     std::unordered_set<std::string> collapsedFolderIds{};
     std::unordered_set<std::string> expandedAssetIds{};
     std::vector<std::string> history{std::string(kProjectContentRootId)};
     std::size_t historyIndex = 0;
-    AssetBrowserUiState surface{};
+    asset_browser::UiState surface{};
 };
 
 class AssetBrowserProjection final {
@@ -93,8 +93,8 @@ class AssetBrowserProjection final {
     AssetBrowserProjection(AssetBrowserProjection&& other) noexcept;
     auto operator=(AssetBrowserProjection&& other) noexcept -> AssetBrowserProjection&;
 
-    [[nodiscard]] auto Model() const noexcept -> const AssetBrowserModel&;
-    [[nodiscard]] auto Capabilities() const noexcept -> AssetBrowserCapabilities;
+    [[nodiscard]] auto Model() const noexcept -> const asset_browser::Model&;
+    [[nodiscard]] auto Capabilities() const noexcept -> asset_browser::Capabilities;
     [[nodiscard]] auto HasFolder(std::string_view stableId) const noexcept -> bool;
     [[nodiscard]] auto HasCurrentFolderAsset(std::string_view stableId) const noexcept -> bool;
     [[nodiscard]] auto FolderExpandable(std::string_view stableId) const -> Result<bool>;
@@ -105,24 +105,25 @@ class AssetBrowserProjection final {
 
     std::vector<ProjectContentFolder> folderStorage_{};
     std::vector<ProjectContentAsset> assetStorage_{};
-    std::vector<AssetBrowserFolderModel> folders_{};
-    std::vector<AssetBrowserAssetModel> assets_{};
+    std::vector<asset_browser::FolderModel> folders_{};
+    std::vector<asset_browser::AssetModel> assets_{};
     std::string currentFolderId_{};
     std::string selectedAssetId_{};
     std::string selectedFolderId_{};
     std::string search_{};
-    AssetBrowserViewMode viewMode_ = AssetBrowserViewMode::Grid;
-    AssetBrowserFilter filter_ = AssetBrowserFilter::All;
-    AssetBrowserSort sort_ = AssetBrowserSort::Name;
-    AssetBrowserThumbnailSize thumbnailSize_ = AssetBrowserThumbnailSize::Medium;
+    asset_browser::ViewMode viewMode_ = asset_browser::ViewMode::Grid;
+    asset_browser::Filter filter_ = asset_browser::Filter::All;
+    asset_browser::Sort sort_ = asset_browser::Sort::Name;
+    asset_browser::ThumbnailSize thumbnailSize_ = asset_browser::ThumbnailSize::Medium;
     bool canNavigateBack_ = false;
     bool canNavigateForward_ = false;
-    AssetBrowserModel model_{};
+    asset_browser::Model model_{};
 };
 
-[[nodiscard]] auto OverlayAssetBrowserSessionCapabilities(
-    AssetBrowserCapabilities catalog, bool sessionIdle, bool canImport,
-    bool folderEditActive) noexcept -> AssetBrowserCapabilities;
+[[nodiscard]] auto OverlayAssetBrowserSessionCapabilities(asset_browser::Capabilities catalog,
+                                                          bool sessionIdle, bool canImport,
+                                                          bool folderEditActive) noexcept
+    -> asset_browser::Capabilities;
 
 void ReconcileAssetBrowserState(const AssetBrowserCatalog& catalog,
                                       AssetBrowserProductState& state);

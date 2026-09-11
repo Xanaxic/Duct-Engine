@@ -88,7 +88,7 @@ struct TransientResourceFinalState {
 
 struct TransientLedgerRecord {
     frame_graph::ResourceHandle resource = frame_graph::kInvalidResourceHandle;
-    gpu_runtime::GpuAllocationHandle allocation{};
+    gpu_runtime::AllocationHandle allocation{};
 };
 
 enum class TransientSlotState : std::uint8_t {

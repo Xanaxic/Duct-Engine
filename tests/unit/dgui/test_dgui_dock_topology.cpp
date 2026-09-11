@@ -151,7 +151,7 @@ TEST(DguiDockTopology, CanonicalizationDeletesNonPersistentEmptyRootLeaf) {
         .nodes = {Leaf(10, {}, std::nullopt)},
     };
 
-    auto canonical = CanonicalizeDguiDockTopology(snapshot);
+    auto canonical = CanonicalizeDockTopology(snapshot);
 
     ASSERT_TRUE(canonical.IsOk()) << canonical.GetError().Message();
     EXPECT_FALSE(canonical.Unwrap().root.has_value());
@@ -167,7 +167,7 @@ TEST(DguiDockTopology, CanonicalizationRecursivelyCollapsesSingleChildSplits) {
         .panes = {Pane(101, 14)},
     };
 
-    auto canonical = CanonicalizeDguiDockTopology(snapshot);
+    auto canonical = CanonicalizeDockTopology(snapshot);
 
     ASSERT_TRUE(canonical.IsOk()) << canonical.GetError().Message();
     ASSERT_EQ(canonical.Unwrap().root, NodeId(14));
@@ -185,7 +185,7 @@ TEST(DguiDockTopology, CanonicalizationPreservesPersistentEmptyCentralLeaf) {
         .nodes = {Split(10, 11, 12), Leaf(11, {}, std::nullopt), Leaf(12, {}, std::nullopt, true)},
     };
 
-    auto canonical = CanonicalizeDguiDockTopology(snapshot);
+    auto canonical = CanonicalizeDockTopology(snapshot);
 
     ASSERT_TRUE(canonical.IsOk()) << canonical.GetError().Message();
     ASSERT_EQ(canonical.Unwrap().root, NodeId(12));
@@ -204,7 +204,7 @@ TEST(DguiDockTopology, DeletesNormalEmptyRootLeaf) {
         .panes = {Pane(101, 10)},
     };
 
-    auto removed = RemoveDguiDockPane(snapshot, PaneId(101));
+    auto removed = RemoveDockPane(snapshot, PaneId(101));
 
     ASSERT_TRUE(removed.IsOk()) << removed.GetError().Message();
     EXPECT_FALSE(removed.Unwrap().next.root.has_value());
@@ -219,7 +219,7 @@ TEST(DguiDockTopology, CollapsesSplitWithOneRemainingChild) {
         .panes = {Pane(101, 11), Pane(102, 12)},
     };
 
-    auto removed = RemoveDguiDockPane(snapshot, PaneId(101));
+    auto removed = RemoveDockPane(snapshot, PaneId(101));
 
     ASSERT_TRUE(removed.IsOk()) << removed.GetError().Message();
     const auto& next = removed.Unwrap().next;
@@ -238,7 +238,7 @@ TEST(DguiDockTopology, PreservesPersistentCentralLeafWhenEmpty) {
         .panes = {Pane(101, 11), Pane(102, 12)},
     };
 
-    auto removed = RemoveDguiDockPane(snapshot, PaneId(102));
+    auto removed = RemoveDockPane(snapshot, PaneId(102));
 
     ASSERT_TRUE(removed.IsOk()) << removed.GetError().Message();
     const auto& next = removed.Unwrap().next;
@@ -260,7 +260,7 @@ TEST(DguiDockTopology, RemovingOneTabDoesNotDeleteItsLeaf) {
         .panes = {Pane(101, 10), Pane(102, 10)},
     };
 
-    auto removed = RemoveDguiDockPane(snapshot, PaneId(101));
+    auto removed = RemoveDockPane(snapshot, PaneId(101));
 
     ASSERT_TRUE(removed.IsOk()) << removed.GetError().Message();
     const auto* node = FindNode(removed.Unwrap().next, NodeId(10));
@@ -280,9 +280,9 @@ TEST(DguiDockTopology, InsertsPaneAsActiveTabBesideStableSibling) {
     };
 
     auto inserted =
-        InsertDguiDockPaneRelative(snapshot, {.pane = PaneId(103),
-                                              .sibling = PaneId(102),
-                                              .placement = DockTabInsertion{.tabIndex = 1}});
+        InsertDockPaneRelative(snapshot, {.pane = PaneId(103),
+                                          .sibling = PaneId(102),
+                                          .placement = DockTabInsertion{.tabIndex = 1}});
 
     ASSERT_TRUE(inserted.IsOk()) << inserted.GetError().Message();
     const auto* node = FindNode(inserted.Unwrap().next, NodeId(10));
@@ -301,14 +301,14 @@ TEST(DguiDockTopology, WrapsSiblingLeafWithRelativeSplit) {
         .panes = {Pane(102, 12)},
     };
 
-    auto inserted = InsertDguiDockPaneRelative(
+    auto inserted = InsertDockPaneRelative(
         snapshot, {.pane = PaneId(101),
                    .sibling = PaneId(102),
                    .placement = DockSplitInsertion{.paneNode = NodeId(11),
-                                                       .splitNode = NodeId(10),
-                                                       .axis = DockSplitAxis::Vertical,
-                                                       .placement = DockSplitPlacement::Before,
-                                                       .paneRatio = 0.63F}});
+                                                   .splitNode = NodeId(10),
+                                                   .axis = DockSplitAxis::Vertical,
+                                                   .placement = DockSplitPlacement::Before,
+                                                   .paneRatio = 0.63F}});
 
     ASSERT_TRUE(inserted.IsOk()) << inserted.GetError().Message();
     EXPECT_EQ(inserted.Unwrap().next.root, NodeId(10));
@@ -329,7 +329,7 @@ TEST(DguiDockTopology, ClassifiesHostWithoutPanesAsEmpty) {
         .nodes = {Leaf(10, {}, std::nullopt, true)},
     };
 
-    EXPECT_EQ(ClassifyDguiDockHost(snapshot), DockHostClassification::Empty);
+    EXPECT_EQ(ClassifyDockHost(snapshot), DockHostClassification::Empty);
 }
 
 } // namespace

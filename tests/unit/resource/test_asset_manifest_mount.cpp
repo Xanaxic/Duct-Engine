@@ -35,7 +35,7 @@ static auto MakeMeshEntry(AssetId id, std::uint32_t slot) -> ManifestEntry {
     entry.assetId = id;
     entry.artifactId = MakeTestArtifactId(0x3000000000000000ULL, slot + 1ULL);
     entry.typeName =
-        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+        std::string(duct::resource::Traits<duct::resource::MeshResource>::GetTypeName());
     entry.path = "model" + std::to_string(slot) + ".ductmesh";
     entry.kind = ManifestAssetKind::Mesh;
     entry.slot = slot;
@@ -47,7 +47,7 @@ static auto MakeTextureEntry(AssetId id, std::uint32_t slot) -> ManifestEntry {
     entry.assetId = id;
     entry.artifactId = MakeTestArtifactId(0x3000000000000001ULL, slot + 1ULL);
     entry.typeName =
-        std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
+        std::string(duct::resource::Traits<duct::resource::TextureResource>::GetTypeName());
     entry.path = "model_" + std::to_string(slot) + ".ducttex";
     entry.kind = ManifestAssetKind::BaseColorTexture;
     entry.slot = slot;
@@ -58,8 +58,8 @@ static auto MakeMaterialEntry(AssetId id, std::uint32_t slot) -> ManifestEntry {
     ManifestEntry entry;
     entry.assetId = id;
     entry.artifactId = MakeTestArtifactId(0x3000000000000002ULL, slot + 1ULL);
-    entry.typeName = std::string(
-        duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
+    entry.typeName =
+        std::string(duct::resource::Traits<duct::resource::MaterialResource>::GetTypeName());
     entry.path = "model_" + std::to_string(slot) + ".ductmat";
     entry.kind = ManifestAssetKind::Material;
     entry.slot = slot;
@@ -165,9 +165,9 @@ TEST(AssetManifestMount, ConflictDifferentPath) {
 
     // Register manually with one path
     AssetRegistry registry;
-    auto regResult = registry.RegisterAsset(
-        meshId, "/a/model.ductmesh",
-        duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash());
+    auto regResult =
+        registry.RegisterAsset(meshId, "/a/model.ductmesh",
+                               duct::resource::Traits<duct::resource::MeshResource>::GetTypeHash());
     EXPECT_TRUE(regResult.IsOk());
 
     // Build manifest that would map to a different path
@@ -192,9 +192,9 @@ TEST(AssetManifestMount, ConflictDifferentTypeHash) {
 
     // Register manually with MeshResource typeHash
     AssetRegistry registry;
-    auto regResult = registry.RegisterAsset(
-        assetId, "/a/model.ductmesh",
-        duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash());
+    auto regResult =
+        registry.RegisterAsset(assetId, "/a/model.ductmesh",
+                               duct::resource::Traits<duct::resource::MeshResource>::GetTypeHash());
     EXPECT_TRUE(regResult.IsOk());
 
     // Build manifest using MaterialResource typeHash for the same AssetId
@@ -484,9 +484,9 @@ TEST(AssetManifestMount, DifferentAssetIdSamePathRejected) {
     auto newMeshId = MakeTestAssetId(2, 2);
 
     AssetRegistry registry;
-    auto regResult = registry.RegisterAsset(
-        existingMeshId, "/models/model0.ductmesh",
-        duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash());
+    auto regResult =
+        registry.RegisterAsset(existingMeshId, "/models/model0.ductmesh",
+                               duct::resource::Traits<duct::resource::MeshResource>::GetTypeHash());
     EXPECT_TRUE(regResult.IsOk());
 
     AssetManifest manifest;

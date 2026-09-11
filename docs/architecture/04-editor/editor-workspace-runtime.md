@@ -27,14 +27,14 @@ root 组成。所有宿主共享同一 `NodeArena`、手势状态机和 persiste
 FrozenPaneRegistry
           |
           v
-Workbench owns WorkspaceSession
+Workbench owns editor::workspace::Session
           |
           v
 ProductSurface
   snapshot -> geometry -> draw -> typed intents
           |
           v
-WorkspaceSession
+editor::workspace::Session
   clone -> apply -> normalize -> validate -> policy -> geometry
   -> Prepared Proposal -> preview / atomic commit
           |
@@ -42,7 +42,7 @@ WorkspaceSession
 editor_workspace.json
 ```
 
-`WorkspaceSession` 是 Accepted State、手势、Candidate、revision 和 persistence dirty 的唯一可变
+`editor::workspace::Session` 是 Accepted State、手势、Candidate、revision 和 persistence dirty 的唯一可变
 owner。Geometry、Composition、Pane Provider 与 Codec 不持有第二份产品状态。
 
 配套总图：
@@ -51,7 +51,7 @@ owner。Geometry、Composition、Pane Provider 与 Codec 不持有第二份产�
 ## 2. Accepted State
 
 ```text
-WorkspaceAcceptedState
+editor::workspace::AcceptedState
 ├─ layout
 │  ├─ NodeArena
 │  └─ floatingRoots[]
@@ -94,9 +94,9 @@ State。Accepted State 只保存其显示和 Context Deck 产品状态。
 
 Pane tree 只有三种节点：
 
-- `WorkspacePaneGroup`：同类别 Tab 组；
-- `WorkspaceBinarySplit`：左右或上下二叉切分；
-- `WorkspaceViewportLeaf`：Main 中唯一 Viewport 叶子。
+- `editor::workspace::PaneGroup`：同类别 Tab 组；
+- `editor::workspace::BinarySplit`：左右或上下二叉切分；
+- `editor::workspace::ViewportLeaf`：Main 中唯一 Viewport 叶子。
 
 Pane Group 内类别必须一致。Left/Right Side 可以包含多个组，但 Bottom Strip 整棵 tree 只能包含
 Utility。Viewport 不参与 Tab 合并。
@@ -107,7 +107,7 @@ Pane Tab 与 Pane Group 的指针 Ghost 由 `PaneTabStrip` 通过 DGUI 的 frame
 preview window 绘制。它跟随 screen-space pointer，跨出来源原生窗口后仍显示；不属于 Accepted
 State、Floating Tool Window tree 或 Dock target，不接收输入，也不改变 Workspace 手势 owner。
 
-`WorkspaceHostId` 只表达当前手势直接命中的宿主：Primary、某个 Floating Tool Window 或
+`editor::workspace::HostId` 只表达当前手势直接命中的宿主：Primary、某个 Floating Tool Window 或
 Outside。它不创建第二份布局状态。
 
 - Primary 拥有 Tool Station 与 Main / Left / Right / Bottom roots；
@@ -320,7 +320,7 @@ v4 精确保存：
 - Viewport anchor 与 Side remembered widths；
 - Bottom Strip `root? / coverage / collapsed / rememberedHeight`；
 - Tool Station visibility 与 Context Deck 状态，不保存左右 placement；
-- 不保存 process-local `FloatingWindowId`、DGUI viewport id、platform WindowId 或 native monitor
+- 不保存 process-local `editor::workspace::FloatingWindowId`、DGUI viewport id、platform WindowId 或 native monitor
   identity；加载时为每个 restored floating tree 重新分配 runtime id。
 
 Decoder 要求 schema、version、字段集合、类型和全部布局不变量精确成立。任何不匹配返回显式错误。

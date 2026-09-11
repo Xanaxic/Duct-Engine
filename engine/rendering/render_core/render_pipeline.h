@@ -32,7 +32,7 @@ struct ExtractContext {
 
 struct GraphBuildContext {
     const FrameSnapshot& snapshot;
-    frame_graph::FrameGraph& frameGraph;
+    frame_graph::Graph& frameGraph;
     FrameContext& frameContext;
     std::span<const rhi::AcquiredPresentationTarget> acquiredPresentationTargets{};
     std::span<const rhi::UnavailablePresentationTarget> unavailablePresentationTargets{};

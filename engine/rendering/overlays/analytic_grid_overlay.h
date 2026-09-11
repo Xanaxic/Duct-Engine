@@ -14,7 +14,7 @@ class Device;
 } // namespace duct::rhi
 
 namespace duct::shader {
-class ShaderLibrary;
+class Library;
 } // namespace duct::shader
 
 namespace duct::render_overlays {
@@ -51,7 +51,7 @@ struct AnalyticGridConfig {
 
 struct AnalyticGridPassCreateDesc {
     rhi::Device* device = nullptr;
-    const shader::ShaderLibrary* shaderLibrary = nullptr;
+    const shader::Library* shaderLibrary = nullptr;
 };
 
 [[nodiscard]] auto ValidateAnalyticGridConfig(const AnalyticGridConfig& config)

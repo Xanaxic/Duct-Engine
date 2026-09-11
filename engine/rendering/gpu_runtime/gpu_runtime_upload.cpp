@@ -15,7 +15,7 @@ namespace duct::gpu_runtime {
 
 namespace {
 
-[[nodiscard]] auto BuildTextureUploadStagingData(const GpuTextureUploadLayoutInfo& layout,
+[[nodiscard]] auto BuildTextureUploadStagingData(const TextureUploadLayoutInfo& layout,
                                                  std::uint64_t rowCopyBytes, std::uint32_t height,
                                                  std::uint32_t depth,
                                                  std::span<const std::byte> source)
@@ -51,74 +51,72 @@ namespace {
 
 } // namespace
 
-struct GpuUploadBatch::Impl {
+struct UploadBatch::Impl {
     struct PendingBuffer {
         rhi::BufferHandle dst{};
         std::uint64_t dstOffset = 0;
         std::vector<std::byte> bytes{};
-        GpuResourceSubrange target{};
+        ResourceSubrange target{};
     };
 
     struct PendingTexture {
         rhi::TextureHandle dst{};
         rhi::BufferTextureCopyRegion region{};
         std::vector<std::byte> bytes{};
-        GpuResourceSubrange target{};
+        ResourceSubrange target{};
     };
 
     using PendingCopy = std::variant<PendingBuffer, PendingTexture>;
 
-    GpuUploadBatchState state = GpuUploadBatchState::Open;
+    UploadBatchState state = UploadBatchState::Open;
     const void* ownerIdentity = nullptr;
     std::string debugName{};
     std::vector<PendingCopy> copies{};
-    std::vector<GpuUploadTicket> tickets{};
+    std::vector<UploadTicket> tickets{};
 };
 
-GpuUploadBatch::GpuUploadBatch(std::unique_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
+UploadBatch::UploadBatch(std::unique_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
 
-GpuUploadBatch::~GpuUploadBatch() {
-    if (impl_ && impl_->state == GpuUploadBatchState::Open) {
-        impl_->state = GpuUploadBatchState::Aborted;
+UploadBatch::~UploadBatch() {
+    if (impl_ && impl_->state == UploadBatchState::Open) {
+        impl_->state = UploadBatchState::Aborted;
     }
 }
 
-GpuUploadBatch::GpuUploadBatch(GpuUploadBatch&&) noexcept = default;
+UploadBatch::UploadBatch(UploadBatch&&) noexcept = default;
 
-auto GpuUploadBatch::operator=(GpuUploadBatch&& other) noexcept -> GpuUploadBatch& {
+auto UploadBatch::operator=(UploadBatch&& other) noexcept -> UploadBatch& {
     if (this != &other) {
-        if (impl_ && impl_->state == GpuUploadBatchState::Open) {
-            impl_->state = GpuUploadBatchState::Aborted;
+        if (impl_ && impl_->state == UploadBatchState::Open) {
+            impl_->state = UploadBatchState::Aborted;
         }
         impl_ = std::move(other.impl_);
     }
     return *this;
 }
 
-auto GpuUploadBatch::GetState() const noexcept -> GpuUploadBatchState {
-    return impl_ ? impl_->state : GpuUploadBatchState::Invalid;
+auto UploadBatch::GetState() const noexcept -> UploadBatchState {
+    return impl_ ? impl_->state : UploadBatchState::Invalid;
 }
 
-auto GpuUploadBatch::GetTickets() const noexcept -> std::span<const GpuUploadTicket> {
-    return impl_ ? std::span<const GpuUploadTicket>(impl_->tickets)
-                 : std::span<const GpuUploadTicket>{};
+auto UploadBatch::GetTickets() const noexcept -> std::span<const UploadTicket> {
+    return impl_ ? std::span<const UploadTicket>(impl_->tickets) : std::span<const UploadTicket>{};
 }
 
-auto GpuRuntime::BeginUploadBatch(const char* debugName) -> Result<GpuUploadBatch> {
+auto Runtime::BeginUploadBatch(const char* debugName) -> Result<UploadBatch> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::BeginUploadBatch");
     if (stateValidation.IsErr()) {
-        return RuntimeStateError<GpuUploadBatch>(std::move(stateValidation));
+        return StateError<UploadBatch>(std::move(stateValidation));
     }
-    auto impl = std::make_unique<GpuUploadBatch::Impl>();
+    auto impl = std::make_unique<UploadBatch::Impl>();
     impl->ownerIdentity = state_.get();
     if (debugName != nullptr) {
         impl->debugName = debugName;
     }
-    return Result<GpuUploadBatch>::Ok(GpuUploadBatch(std::move(impl)));
+    return Result<UploadBatch>::Ok(UploadBatch(std::move(impl)));
 }
 
-auto GpuRuntime::QueueUpload(GpuUploadBatch& batch, const GpuBufferUploadRequest& request)
-    -> Result<void> {
+auto Runtime::QueueUpload(UploadBatch& batch, const BufferUploadRequest& request) -> Result<void> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::QueueUpload(buffer)");
     if (stateValidation.IsErr()) {
         return stateValidation;
@@ -126,7 +124,7 @@ auto GpuRuntime::QueueUpload(GpuUploadBatch& batch, const GpuBufferUploadRequest
     if (!batch.impl_ || batch.impl_->ownerIdentity != state_.get()) {
         return MakeInvalidData("GpuRuntime::QueueUpload: batch belongs to another runtime");
     }
-    if (batch.impl_->state != GpuUploadBatchState::Open) {
+    if (batch.impl_->state != UploadBatchState::Open) {
         return MakeInvalidData("GpuRuntime::QueueUpload: batch is not open");
     }
     if (!request.dst.IsValid() || request.data.empty()) {
@@ -161,13 +159,13 @@ auto GpuRuntime::QueueUpload(GpuUploadBatch& batch, const GpuBufferUploadRequest
         return MakeInvalidData("GpuRuntime::QueueUpload: upload exceeds buffer size");
     }
 
-    GpuUploadBatch::Impl::PendingBuffer pending{
+    UploadBatch::Impl::PendingBuffer pending{
         .dst = request.dst,
         .dstOffset = request.dstOffset,
         .bytes = std::vector<std::byte>(request.data.begin(), request.data.end()),
         .target =
-            GpuResourceSubrange{
-                .kind = GpuUploadResourceKind::Buffer,
+            ResourceSubrange{
+                .kind = UploadResourceKind::Buffer,
                 .buffer = request.dst,
                 .byteOffset = request.dstOffset,
                 .byteSize = static_cast<std::uint64_t>(request.data.size()),
@@ -177,8 +175,7 @@ auto GpuRuntime::QueueUpload(GpuUploadBatch& batch, const GpuBufferUploadRequest
     return Result<void>::Ok();
 }
 
-auto GpuRuntime::QueueUpload(GpuUploadBatch& batch, const GpuTextureUploadRequest& request)
-    -> Result<void> {
+auto Runtime::QueueUpload(UploadBatch& batch, const TextureUploadRequest& request) -> Result<void> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::QueueUpload(texture)");
     if (stateValidation.IsErr()) {
         return stateValidation;
@@ -186,7 +183,7 @@ auto GpuRuntime::QueueUpload(GpuUploadBatch& batch, const GpuTextureUploadReques
     if (!batch.impl_ || batch.impl_->ownerIdentity != state_.get()) {
         return MakeInvalidData("GpuRuntime::QueueUpload: batch belongs to another runtime");
     }
-    if (batch.impl_->state != GpuUploadBatchState::Open) {
+    if (batch.impl_->state != UploadBatchState::Open) {
         return MakeInvalidData("GpuRuntime::QueueUpload: batch is not open");
     }
     if (!request.dst.IsValid() || request.data.empty()) {
@@ -213,7 +210,7 @@ auto GpuRuntime::QueueUpload(GpuUploadBatch& batch, const GpuTextureUploadReques
         return MakeInvalidData("GpuRuntime::QueueUpload: texture upload region is invalid");
     }
 
-    auto layoutResult = ValidateTextureUploadLayout(GpuTextureUploadLayoutDesc{
+    auto layoutResult = ValidateTextureUploadLayout(TextureUploadLayoutDesc{
         .format = request.format,
         .width = request.width,
         .height = request.height,
@@ -270,13 +267,13 @@ auto GpuRuntime::QueueUpload(GpuUploadBatch& batch, const GpuTextureUploadReques
     region.width = request.width;
     region.height = request.height;
     region.depth = 1;
-    batch.impl_->copies.emplace_back(GpuUploadBatch::Impl::PendingTexture{
+    batch.impl_->copies.emplace_back(UploadBatch::Impl::PendingTexture{
         .dst = request.dst,
         .region = region,
         .bytes = std::move(bytes),
         .target =
-            GpuResourceSubrange{
-                .kind = GpuUploadResourceKind::Texture,
+            ResourceSubrange{
+                .kind = UploadResourceKind::Texture,
                 .texture = request.dst,
                 .textureDesc =
                     rhi::TextureDesc{
@@ -301,7 +298,7 @@ auto GpuRuntime::QueueUpload(GpuUploadBatch& batch, const GpuTextureUploadReques
     return Result<void>::Ok();
 }
 
-auto GpuRuntime::StageBatchUpload(const GpuUploadDesc& desc) -> Result<GpuUploadTicket> {
+auto Runtime::StageBatchUpload(const UploadDesc& desc) -> Result<UploadTicket> {
     DUCT_TRY(ValidateUploadTarget(desc));
 
     std::lock_guard lock(state_->mutex);
@@ -315,9 +312,9 @@ auto GpuRuntime::StageBatchUpload(const GpuUploadDesc& desc) -> Result<GpuUpload
         index = static_cast<std::uint32_t>(state_->uploads.size());
     }
     State::UploadRecord record;
-    record.ticket = GpuUploadTicket{.index = index, .generation = generation};
+    record.ticket = UploadTicket{.index = index, .generation = generation};
     record.path = UploadPath::StagingCopy;
-    record.state = GpuTicketState::Staged;
+    record.state = TicketState::Staged;
     record.target = desc.target;
     record.size = desc.size;
     record.debugName = desc.debugName;
@@ -326,11 +323,10 @@ auto GpuRuntime::StageBatchUpload(const GpuUploadDesc& desc) -> Result<GpuUpload
     } else {
         state_->uploads[index] = std::move(record);
     }
-    return Result<GpuUploadTicket>::Ok(state_->uploads[index].ticket);
+    return Result<UploadTicket>::Ok(state_->uploads[index].ticket);
 }
 
-auto GpuRuntime::MarkBatchUploadsResident(std::span<const GpuUploadTicket> tickets)
-    -> Result<void> {
+auto Runtime::MarkBatchUploadsResident(std::span<const UploadTicket> tickets) -> Result<void> {
     std::lock_guard lock(state_->mutex);
     for (const auto ticket : tickets) {
         if (!ticket.IsValid() || ticket.index >= state_->uploads.size()) {
@@ -338,59 +334,59 @@ auto GpuRuntime::MarkBatchUploadsResident(std::span<const GpuUploadTicket> ticke
         }
         const auto& record = state_->uploads[ticket.index];
         if (!(record.ticket == ticket) || record.path != UploadPath::StagingCopy ||
-            record.state != GpuTicketState::Staged || record.targetResidencyPublished) {
+            record.state != TicketState::Staged || record.targetResidencyPublished) {
             return MakeInvalidData(
                 "GpuRuntime::MarkBatchUploadsResident: ticket is not batch-staged");
         }
     }
     for (const auto ticket : tickets) {
         auto& record = state_->uploads[ticket.index];
-        record.state = GpuTicketState::Resident;
+        record.state = TicketState::Resident;
         record.targetResidencyPublished = true;
     }
     return Result<void>::Ok();
 }
 
-auto GpuRuntime::FailBatchUploads(std::span<const GpuUploadTicket> tickets) -> Result<void> {
+auto Runtime::FailBatchUploads(std::span<const UploadTicket> tickets) -> Result<void> {
     std::lock_guard lock(state_->mutex);
     for (const auto ticket : tickets) {
         if (!ticket.IsValid() || ticket.index >= state_->uploads.size()) {
             return MakeInvalidDataHandle("GpuUploadTicket");
         }
         const auto& record = state_->uploads[ticket.index];
-        if (!(record.ticket == ticket) || record.state != GpuTicketState::Staged ||
+        if (!(record.ticket == ticket) || record.state != TicketState::Staged ||
             record.targetResidencyPublished) {
             return MakeInvalidData("GpuRuntime::FailBatchUploads: ticket is not batch-staged");
         }
     }
     for (const auto ticket : tickets) {
         auto& record = state_->uploads[ticket.index];
-        record.state = GpuTicketState::Failed;
+        record.state = TicketState::Failed;
         record.targetResidencyPublished = false;
         QueueReusableUpload(*state_, record);
     }
     return Result<void>::Ok();
 }
 
-auto GpuRuntime::SubmitUploadBatch(GpuUploadBatch& batch) -> Result<GpuUploadBatchCompletion> {
+auto Runtime::SubmitUploadBatch(UploadBatch& batch) -> Result<UploadBatchCompletion> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::SubmitUploadBatch");
     if (stateValidation.IsErr()) {
-        return RuntimeStateError<GpuUploadBatchCompletion>(std::move(stateValidation));
+        return StateError<UploadBatchCompletion>(std::move(stateValidation));
     }
     if (!batch.impl_ || batch.impl_->ownerIdentity != state_.get()) {
-        return Result<GpuUploadBatchCompletion>::Err(
+        return Result<UploadBatchCompletion>::Err(
             ErrorCode::InvalidData,
             "GpuRuntime::SubmitUploadBatch: batch belongs to another runtime",
             duct::ErrorSubsystem::Rendering);
     }
-    if (batch.impl_->state != GpuUploadBatchState::Open) {
-        return Result<GpuUploadBatchCompletion>::Err(
+    if (batch.impl_->state != UploadBatchState::Open) {
+        return Result<UploadBatchCompletion>::Err(
             ErrorCode::InvalidData, "GpuRuntime::SubmitUploadBatch: batch is not open",
             duct::ErrorSubsystem::Rendering);
     }
     if (batch.impl_->copies.empty()) {
-        batch.impl_->state = GpuUploadBatchState::Submitted;
-        return Result<GpuUploadBatchCompletion>::Ok({});
+        batch.impl_->state = UploadBatchState::Submitted;
+        return Result<UploadBatchCompletion>::Ok({});
     }
 
     const auto alignment = (std::max)(
@@ -404,16 +400,16 @@ auto GpuRuntime::SubmitUploadBatch(GpuUploadBatch& batch) -> Result<GpuUploadBat
             [](const auto& typed) { return static_cast<std::uint64_t>(typed.bytes.size()); },
             pending);
         if (stagingSize > (std::numeric_limits<std::uint64_t>::max)() - (alignment - 1U)) {
-            batch.impl_->state = GpuUploadBatchState::Failed;
-            return Result<GpuUploadBatchCompletion>::Err(
+            batch.impl_->state = UploadBatchState::Failed;
+            return Result<UploadBatchCompletion>::Err(
                 ErrorCode::InvalidData, "GpuRuntime::SubmitUploadBatch: staging offset overflows",
                 duct::ErrorSubsystem::Rendering);
         }
         const auto offset = AlignUp(stagingSize, alignment);
         if (offset > (std::numeric_limits<std::uint64_t>::max)() - byteCount ||
             uploadedBytes > (std::numeric_limits<std::uint64_t>::max)() - byteCount) {
-            batch.impl_->state = GpuUploadBatchState::Failed;
-            return Result<GpuUploadBatchCompletion>::Err(
+            batch.impl_->state = UploadBatchState::Failed;
+            return Result<UploadBatchCompletion>::Err(
                 ErrorCode::InvalidData, "GpuRuntime::SubmitUploadBatch: staging size overflows",
                 duct::ErrorSubsystem::Rendering);
         }
@@ -422,8 +418,8 @@ auto GpuRuntime::SubmitUploadBatch(GpuUploadBatch& batch) -> Result<GpuUploadBat
         uploadedBytes += byteCount;
     }
     if (stagingSize > static_cast<std::uint64_t>((std::numeric_limits<std::size_t>::max)())) {
-        batch.impl_->state = GpuUploadBatchState::Failed;
-        return Result<GpuUploadBatchCompletion>::Err(
+        batch.impl_->state = UploadBatchState::Failed;
+        return Result<UploadBatchCompletion>::Err(
             ErrorCode::InvalidData,
             "GpuRuntime::SubmitUploadBatch: staging data exceeds addressable memory",
             duct::ErrorSubsystem::Rendering);
@@ -444,7 +440,7 @@ auto GpuRuntime::SubmitUploadBatch(GpuUploadBatch& batch) -> Result<GpuUploadBat
     for (const auto& pending : batch.impl_->copies) {
         auto ticketResult = std::visit(
             [&](const auto& typed) {
-                return StageBatchUpload(GpuUploadDesc{
+                return StageBatchUpload(UploadDesc{
                     .path = UploadPath::StagingCopy,
                     .target = typed.target,
                     .size = static_cast<std::uint64_t>(typed.bytes.size()),
@@ -454,8 +450,8 @@ auto GpuRuntime::SubmitUploadBatch(GpuUploadBatch& batch) -> Result<GpuUploadBat
             pending);
         if (ticketResult.IsErr()) {
             (void)FailBatchUploads(batch.impl_->tickets);
-            batch.impl_->state = GpuUploadBatchState::Failed;
-            return Result<GpuUploadBatchCompletion>::Err(std::move(ticketResult).TakeError());
+            batch.impl_->state = UploadBatchState::Failed;
+            return Result<UploadBatchCompletion>::Err(std::move(ticketResult).TakeError());
         }
         batch.impl_->tickets.push_back(ticketResult.Unwrap());
     }
@@ -469,7 +465,7 @@ auto GpuRuntime::SubmitUploadBatch(GpuUploadBatch& batch) -> Result<GpuUploadBat
     });
     if (stagingResult.IsErr()) {
         (void)FailBatchUploads(batch.impl_->tickets);
-        batch.impl_->state = GpuUploadBatchState::Failed;
+        batch.impl_->state = UploadBatchState::Failed;
         return duct::PropagateError(std::move(stagingResult).TakeError(),
                                     "GpuRuntime::SubmitUploadBatch: staging creation failed");
     }
@@ -481,7 +477,7 @@ auto GpuRuntime::SubmitUploadBatch(GpuUploadBatch& batch) -> Result<GpuUploadBat
         std::visit(
             [&](const auto& typed) {
                 using T = std::decay_t<decltype(typed)>;
-                if constexpr (std::is_same_v<T, GpuUploadBatch::Impl::PendingBuffer>) {
+                if constexpr (std::is_same_v<T, UploadBatch::Impl::PendingBuffer>) {
                     commands.emplace_back(rhi::BlockingBufferCopy{
                         .src = staging,
                         .dst = typed.dst,
@@ -505,7 +501,7 @@ auto GpuRuntime::SubmitUploadBatch(GpuUploadBatch& batch) -> Result<GpuUploadBat
     if (writeResult.IsErr()) {
         state_->device->DestroyBuffer(staging);
         (void)FailBatchUploads(batch.impl_->tickets);
-        batch.impl_->state = GpuUploadBatchState::Failed;
+        batch.impl_->state = UploadBatchState::Failed;
         return duct::PropagateError(std::move(writeResult).TakeError(),
                                     "GpuRuntime::SubmitUploadBatch: staging write failed");
     }
@@ -516,7 +512,7 @@ auto GpuRuntime::SubmitUploadBatch(GpuUploadBatch& batch) -> Result<GpuUploadBat
     state_->device->DestroyBuffer(staging);
     if (copyResult.IsErr()) {
         (void)FailBatchUploads(batch.impl_->tickets);
-        batch.impl_->state = GpuUploadBatchState::Failed;
+        batch.impl_->state = UploadBatchState::Failed;
         return duct::PropagateError(std::move(copyResult).TakeError(),
                                     "GpuRuntime::SubmitUploadBatch: copy failed");
     }
@@ -536,19 +532,19 @@ auto GpuRuntime::SubmitUploadBatch(GpuUploadBatch& batch) -> Result<GpuUploadBat
     auto residentResult = MarkBatchUploadsResident(batch.impl_->tickets);
     if (residentResult.IsErr()) {
         (void)FailBatchUploads(batch.impl_->tickets);
-        batch.impl_->state = GpuUploadBatchState::Failed;
-        return Result<GpuUploadBatchCompletion>::Err(std::move(residentResult).TakeError());
+        batch.impl_->state = UploadBatchState::Failed;
+        return Result<UploadBatchCompletion>::Err(std::move(residentResult).TakeError());
     }
-    batch.impl_->state = GpuUploadBatchState::Submitted;
+    batch.impl_->state = UploadBatchState::Submitted;
     batch.impl_->copies.clear();
-    return Result<GpuUploadBatchCompletion>::Ok({
+    return Result<UploadBatchCompletion>::Ok({
         .copyOperationCount = copyResult.Unwrap().copyOperationCount,
         .uploadedBytes = uploadedBytes,
         .tickets = batch.impl_->tickets,
     });
 }
 
-auto GpuRuntime::AbortUploadBatch(GpuUploadBatch& batch) -> Result<void> {
+auto Runtime::AbortUploadBatch(UploadBatch& batch) -> Result<void> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::AbortUploadBatch");
     if (stateValidation.IsErr()) {
         return stateValidation;
@@ -556,15 +552,15 @@ auto GpuRuntime::AbortUploadBatch(GpuUploadBatch& batch) -> Result<void> {
     if (!batch.impl_ || batch.impl_->ownerIdentity != state_.get()) {
         return MakeInvalidData("GpuRuntime::AbortUploadBatch: batch belongs to another runtime");
     }
-    if (batch.impl_->state != GpuUploadBatchState::Open) {
+    if (batch.impl_->state != UploadBatchState::Open) {
         return MakeInvalidData("GpuRuntime::AbortUploadBatch: batch is not open");
     }
     batch.impl_->copies.clear();
-    batch.impl_->state = GpuUploadBatchState::Aborted;
+    batch.impl_->state = UploadBatchState::Aborted;
     return Result<void>::Ok();
 }
 
-auto GpuRuntime::ConsumeUploadBatch(GpuUploadBatch& batch) -> Result<void> {
+auto Runtime::ConsumeUploadBatch(UploadBatch& batch) -> Result<void> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::ConsumeUploadBatch");
     if (stateValidation.IsErr()) {
         return stateValidation;
@@ -572,7 +568,7 @@ auto GpuRuntime::ConsumeUploadBatch(GpuUploadBatch& batch) -> Result<void> {
     if (!batch.impl_ || batch.impl_->ownerIdentity != state_.get()) {
         return MakeInvalidData("GpuRuntime::ConsumeUploadBatch: batch belongs to another runtime");
     }
-    if (batch.impl_->state != GpuUploadBatchState::Submitted) {
+    if (batch.impl_->state != UploadBatchState::Submitted) {
         return MakeInvalidData("GpuRuntime::ConsumeUploadBatch: batch is not submitted");
     }
     std::lock_guard lock(state_->mutex);
@@ -581,7 +577,7 @@ auto GpuRuntime::ConsumeUploadBatch(GpuUploadBatch& batch) -> Result<void> {
             return MakeInvalidDataHandle("GpuUploadTicket");
         }
         const auto& record = state_->uploads[ticket.index];
-        if (!(record.ticket == ticket) || record.state != GpuTicketState::Resident ||
+        if (!(record.ticket == ticket) || record.state != TicketState::Resident ||
             !record.targetResidencyPublished) {
             return MakeInvalidData(
                 "GpuRuntime::ConsumeUploadBatch: ticket is not resident and published");
@@ -589,30 +585,30 @@ auto GpuRuntime::ConsumeUploadBatch(GpuUploadBatch& batch) -> Result<void> {
     }
     for (const auto ticket : batch.impl_->tickets) {
         auto& record = state_->uploads[ticket.index];
-        record.state = GpuTicketState::Consumed;
+        record.state = TicketState::Consumed;
         QueueReusableUpload(*state_, record);
     }
     return Result<void>::Ok();
 }
 
-auto GpuRuntime::StageUpload(const GpuUploadDesc& desc) -> Result<GpuUploadTicket> {
+auto Runtime::StageUpload(const UploadDesc& desc) -> Result<UploadTicket> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::StageUpload");
     if (stateValidation.IsErr()) {
-        return RuntimeStateError<GpuUploadTicket>(std::move(stateValidation));
+        return StateError<UploadTicket>(std::move(stateValidation));
     }
     DUCT_TRY(ValidateUploadTarget(desc));
 
     std::lock_guard lock(state_->mutex);
     if (desc.path == UploadPath::DirectWriteDeviceLocalHostVisible && desc.target.resident) {
         if (!desc.target.lastUseProgress.IsValid()) {
-            return Result<GpuUploadTicket>::Err(
+            return Result<UploadTicket>::Err(
                 ErrorCode::InvalidData,
                 "GpuUploadTicket: direct-write update requires explicit last-use progress; use "
                 "StagingCopy or a per-frame/ring-buffered update path",
                 duct::ErrorSubsystem::Rendering);
         }
         if (!state_->device->IsGpuProgressRetired(desc.target.lastUseProgress)) {
-            return Result<GpuUploadTicket>::Err(
+            return Result<UploadTicket>::Err(
                 ErrorCode::InvalidData,
                 "GpuUploadTicket: direct-write update requires retired last-use progress; use "
                 "StagingCopy or a per-frame/ring-buffered update path",
@@ -628,7 +624,7 @@ auto GpuRuntime::StageUpload(const GpuUploadDesc& desc) -> Result<GpuUploadTicke
         stagingAllocatedBytes = AlignUp(desc.size, alignment);
         auto offsetResult = TryAllocateStagingRingRange(*state_, stagingAllocatedBytes, alignment);
         if (offsetResult.IsErr()) {
-            return Result<GpuUploadTicket>::Err(std::move(offsetResult).TakeError());
+            return Result<UploadTicket>::Err(std::move(offsetResult).TakeError());
         }
         stagingOffset = offsetResult.Unwrap();
         ownsStagingBytes = true;
@@ -644,9 +640,9 @@ auto GpuRuntime::StageUpload(const GpuUploadDesc& desc) -> Result<GpuUploadTicke
         index = static_cast<std::uint32_t>(state_->uploads.size());
     }
     State::UploadRecord record;
-    record.ticket = GpuUploadTicket{.index = index, .generation = generation};
+    record.ticket = UploadTicket{.index = index, .generation = generation};
     record.path = desc.path;
-    record.state = GpuTicketState::Staged;
+    record.state = TicketState::Staged;
     record.target = desc.target;
     record.size = desc.size;
     record.stagingOffset = stagingOffset;
@@ -678,42 +674,42 @@ auto GpuRuntime::StageUpload(const GpuUploadDesc& desc) -> Result<GpuUploadTicke
         ringRecord.active = true;
         state_->stagingRingRecords.push_back(ringRecord);
     }
-    return Result<GpuUploadTicket>::Ok(record.ticket);
+    return Result<UploadTicket>::Ok(record.ticket);
 }
 
-auto GpuRuntime::StageUpload(UploadPath path, std::uint64_t size, const char* debugName)
-    -> Result<GpuUploadTicket> {
+auto Runtime::StageUpload(UploadPath path, std::uint64_t size, const char* debugName)
+    -> Result<UploadTicket> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::StageUpload");
     if (stateValidation.IsErr()) {
-        return RuntimeStateError<GpuUploadTicket>(std::move(stateValidation));
+        return StateError<UploadTicket>(std::move(stateValidation));
     }
-    return StageUpload(GpuUploadDesc{
+    return StageUpload(UploadDesc{
         .path = path,
-        .target = GpuResourceSubrange{.kind = GpuUploadResourceKind::Buffer, .byteSize = size},
+        .target = ResourceSubrange{.kind = UploadResourceKind::Buffer, .byteSize = size},
         .size = size,
         .debugName = debugName,
     });
 }
 
-auto GpuRuntime::UploadBuffer(const GpuBufferUploadRequest& request) -> Result<GpuUploadTicket> {
+auto Runtime::UploadBuffer(const BufferUploadRequest& request) -> Result<UploadTicket> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::UploadBuffer");
     if (stateValidation.IsErr()) {
-        return RuntimeStateError<GpuUploadTicket>(std::move(stateValidation));
+        return StateError<UploadTicket>(std::move(stateValidation));
     }
     if (!request.dst.IsValid()) {
-        return Result<GpuUploadTicket>::Err(ErrorCode::InvalidData,
-                                            "GpuRuntime::UploadBuffer: invalid buffer handle",
-                                            duct::ErrorSubsystem::Rendering);
+        return Result<UploadTicket>::Err(ErrorCode::InvalidData,
+                                         "GpuRuntime::UploadBuffer: invalid buffer handle",
+                                         duct::ErrorSubsystem::Rendering);
     }
     if (request.data.empty()) {
-        return Result<GpuUploadTicket>::Err(ErrorCode::InvalidData,
-                                            "GpuRuntime::UploadBuffer: data must not be empty",
-                                            duct::ErrorSubsystem::Rendering);
+        return Result<UploadTicket>::Err(ErrorCode::InvalidData,
+                                         "GpuRuntime::UploadBuffer: data must not be empty",
+                                         duct::ErrorSubsystem::Rendering);
     }
     if (request.dstOffset + request.data.size() < request.dstOffset) {
-        return Result<GpuUploadTicket>::Err(ErrorCode::InvalidData,
-                                            "GpuRuntime::UploadBuffer: offset + size overflow",
-                                            duct::ErrorSubsystem::Rendering);
+        return Result<UploadTicket>::Err(ErrorCode::InvalidData,
+                                         "GpuRuntime::UploadBuffer: offset + size overflow",
+                                         duct::ErrorSubsystem::Rendering);
     }
 
     auto infoResult = state_->device->GetBufferInfo(request.dst);
@@ -723,21 +719,21 @@ auto GpuRuntime::UploadBuffer(const GpuBufferUploadRequest& request) -> Result<G
     }
     const auto info = infoResult.Unwrap();
     if (request.dstOffset + request.data.size() > info.size) {
-        return Result<GpuUploadTicket>::Err(ErrorCode::InvalidData,
-                                            "GpuRuntime::UploadBuffer: upload exceeds buffer size",
-                                            duct::ErrorSubsystem::Rendering);
+        return Result<UploadTicket>::Err(ErrorCode::InvalidData,
+                                         "GpuRuntime::UploadBuffer: upload exceeds buffer size",
+                                         duct::ErrorSubsystem::Rendering);
     }
 
     const auto uploadSize = static_cast<std::uint64_t>(request.data.size());
-    const GpuResourceSubrange target{
-        .kind = GpuUploadResourceKind::Buffer,
+    const ResourceSubrange target{
+        .kind = UploadResourceKind::Buffer,
         .buffer = request.dst,
         .byteOffset = request.dstOffset,
         .byteSize = uploadSize,
     };
 
     if (info.memoryUsage == rhi::MemoryUsage::CpuToGpu) {
-        auto ticketResult = StageUpload(GpuUploadDesc{
+        auto ticketResult = StageUpload(UploadDesc{
             .path = UploadPath::DirectWriteDeviceLocalHostVisible,
             .target = target,
             .size = uploadSize,
@@ -755,27 +751,27 @@ auto GpuRuntime::UploadBuffer(const GpuBufferUploadRequest& request) -> Result<G
                                         "GpuRuntime::UploadBuffer: direct write failed");
         }
         auto residentResult =
-            MarkUploadResident(ticket, GpuUploadVisibilityProof{.directWriteVisible = true});
+            MarkUploadResident(ticket, UploadVisibilityProof{.directWriteVisible = true});
         if (residentResult.IsErr()) {
             (void)FailUpload(ticket);
-            return Result<GpuUploadTicket>::Err(std::move(residentResult).TakeError());
+            return Result<UploadTicket>::Err(std::move(residentResult).TakeError());
         }
         {
             std::lock_guard lock(state_->mutex);
             ++state_->uploadSubmissionDiagnostics.directWriteOperationCount;
             state_->uploadSubmissionDiagnostics.directWriteBytes += uploadSize;
         }
-        return Result<GpuUploadTicket>::Ok(ticket);
+        return Result<UploadTicket>::Ok(ticket);
     }
 
     if (info.memoryUsage != rhi::MemoryUsage::GpuOnly) {
-        return Result<GpuUploadTicket>::Err(
+        return Result<UploadTicket>::Err(
             ErrorCode::InvalidData,
             "GpuRuntime::UploadBuffer: destination memory usage is not uploadable",
             duct::ErrorSubsystem::Rendering);
     }
 
-    auto ticketResult = StageUpload(GpuUploadDesc{
+    auto ticketResult = StageUpload(UploadDesc{
         .path = UploadPath::StagingCopy,
         .target = target,
         .size = uploadSize,
@@ -830,29 +826,28 @@ auto GpuRuntime::UploadBuffer(const GpuBufferUploadRequest& request) -> Result<G
     }
 
     auto residentResult =
-        MarkUploadResident(ticket, GpuUploadVisibilityProof{.synchronousCopyComplete = true});
+        MarkUploadResident(ticket, UploadVisibilityProof{.synchronousCopyComplete = true});
     if (residentResult.IsErr()) {
         (void)FailUpload(ticket);
-        return Result<GpuUploadTicket>::Err(std::move(residentResult).TakeError());
+        return Result<UploadTicket>::Err(std::move(residentResult).TakeError());
     }
-    return Result<GpuUploadTicket>::Ok(ticket);
+    return Result<UploadTicket>::Ok(ticket);
 }
 
-auto GpuRuntime::UploadTexture2D(const GpuTextureUploadRequest& request)
-    -> Result<GpuUploadTicket> {
+auto Runtime::UploadTexture2D(const TextureUploadRequest& request) -> Result<UploadTicket> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::UploadTexture2D");
     if (stateValidation.IsErr()) {
-        return RuntimeStateError<GpuUploadTicket>(std::move(stateValidation));
+        return StateError<UploadTicket>(std::move(stateValidation));
     }
     if (!request.dst.IsValid()) {
-        return Result<GpuUploadTicket>::Err(ErrorCode::InvalidData,
-                                            "GpuRuntime::UploadTexture2D: invalid texture handle",
-                                            duct::ErrorSubsystem::Rendering);
+        return Result<UploadTicket>::Err(ErrorCode::InvalidData,
+                                         "GpuRuntime::UploadTexture2D: invalid texture handle",
+                                         duct::ErrorSubsystem::Rendering);
     }
     if (request.data.empty()) {
-        return Result<GpuUploadTicket>::Err(ErrorCode::InvalidData,
-                                            "GpuRuntime::UploadTexture2D: data must not be empty",
-                                            duct::ErrorSubsystem::Rendering);
+        return Result<UploadTicket>::Err(ErrorCode::InvalidData,
+                                         "GpuRuntime::UploadTexture2D: data must not be empty",
+                                         duct::ErrorSubsystem::Rendering);
     }
 
     auto textureInfoResult = state_->device->GetTextureInfo(request.dst);
@@ -862,21 +857,21 @@ auto GpuRuntime::UploadTexture2D(const GpuTextureUploadRequest& request)
     }
     const auto textureInfo = textureInfoResult.Unwrap();
     if (request.format != textureInfo.format) {
-        return Result<GpuUploadTicket>::Err(ErrorCode::InvalidData,
-                                            "GpuRuntime::UploadTexture2D: source format mismatch",
-                                            duct::ErrorSubsystem::Rendering);
+        return Result<UploadTicket>::Err(ErrorCode::InvalidData,
+                                         "GpuRuntime::UploadTexture2D: source format mismatch",
+                                         duct::ErrorSubsystem::Rendering);
     }
     if (request.width == 0 || request.height == 0 ||
         request.offsetX + request.width > textureInfo.width ||
         request.offsetY + request.height > textureInfo.height ||
         request.mipLevel >= textureInfo.mipLevels ||
         request.arrayLayer >= textureInfo.arrayLayers) {
-        return Result<GpuUploadTicket>::Err(ErrorCode::InvalidData,
-                                            "GpuRuntime::UploadTexture2D: upload region is invalid",
-                                            duct::ErrorSubsystem::Rendering);
+        return Result<UploadTicket>::Err(ErrorCode::InvalidData,
+                                         "GpuRuntime::UploadTexture2D: upload region is invalid",
+                                         duct::ErrorSubsystem::Rendering);
     }
 
-    auto layoutResult = ValidateTextureUploadLayout(GpuTextureUploadLayoutDesc{
+    auto layoutResult = ValidateTextureUploadLayout(TextureUploadLayoutDesc{
         .format = request.format,
         .width = request.width,
         .height = request.height,
@@ -884,17 +879,17 @@ auto GpuRuntime::UploadTexture2D(const GpuTextureUploadRequest& request)
         .slicePitch = request.slicePitch,
     });
     if (layoutResult.IsErr()) {
-        return Result<GpuUploadTicket>::Err(std::move(layoutResult).TakeError());
+        return Result<UploadTicket>::Err(std::move(layoutResult).TakeError());
     }
     const auto layout = layoutResult.Unwrap();
     if (request.data.size() < layout.requiredBytes) {
-        return Result<GpuUploadTicket>::Err(ErrorCode::InvalidData,
-                                            "GpuRuntime::UploadTexture2D: data span is too small",
-                                            duct::ErrorSubsystem::Rendering);
+        return Result<UploadTicket>::Err(ErrorCode::InvalidData,
+                                         "GpuRuntime::UploadTexture2D: data span is too small",
+                                         duct::ErrorSubsystem::Rendering);
     }
 
-    const GpuResourceSubrange target{
-        .kind = GpuUploadResourceKind::Texture,
+    const ResourceSubrange target{
+        .kind = UploadResourceKind::Texture,
         .texture = request.dst,
         .textureDesc =
             rhi::TextureDesc{
@@ -913,7 +908,7 @@ auto GpuRuntime::UploadTexture2D(const GpuTextureUploadRequest& request)
         .byteSize = layout.copyRequiredBytes,
     };
 
-    auto ticketResult = StageUpload(GpuUploadDesc{
+    auto ticketResult = StageUpload(UploadDesc{
         .path = UploadPath::StagingCopy,
         .target = target,
         .size = layout.copyRequiredBytes,
@@ -941,7 +936,7 @@ auto GpuRuntime::UploadTexture2D(const GpuTextureUploadRequest& request)
     if (bppResult.IsErr()) {
         state_->device->DestroyBuffer(staging);
         (void)FailUpload(ticket);
-        return Result<GpuUploadTicket>::Err(std::move(bppResult).TakeError());
+        return Result<UploadTicket>::Err(std::move(bppResult).TakeError());
     }
     const std::uint32_t bytesPerPixel = bppResult.Unwrap();
     const std::uint64_t rowCopyBytes = static_cast<std::uint64_t>(request.width) * bytesPerPixel;
@@ -950,7 +945,7 @@ auto GpuRuntime::UploadTexture2D(const GpuTextureUploadRequest& request)
     if (repacked.IsErr()) {
         state_->device->DestroyBuffer(staging);
         (void)FailUpload(ticket);
-        return Result<GpuUploadTicket>::Err(std::move(repacked).TakeError());
+        return Result<UploadTicket>::Err(std::move(repacked).TakeError());
     }
     auto repackedBytes = std::move(repacked).Unwrap();
     const auto stagingBytes =
@@ -1005,17 +1000,16 @@ auto GpuRuntime::UploadTexture2D(const GpuTextureUploadRequest& request)
     }
 
     auto residentResult =
-        MarkUploadResident(ticket, GpuUploadVisibilityProof{.synchronousCopyComplete = true});
+        MarkUploadResident(ticket, UploadVisibilityProof{.synchronousCopyComplete = true});
     if (residentResult.IsErr()) {
         (void)FailUpload(ticket);
-        return Result<GpuUploadTicket>::Err(std::move(residentResult).TakeError());
+        return Result<UploadTicket>::Err(std::move(residentResult).TakeError());
     }
-    return Result<GpuUploadTicket>::Ok(ticket);
+    return Result<UploadTicket>::Ok(ticket);
 }
 
-auto GpuRuntime::AdvanceUploadSubmittedFromWorker(GpuUploadTicket /*ticket*/,
-                                                  rhi::GpuRetirementToken /*token*/)
-    -> Result<void> {
+auto Runtime::AdvanceUploadSubmittedFromWorker(UploadTicket /*ticket*/,
+                                               rhi::GpuRetirementToken /*token*/) -> Result<void> {
     auto stateValidation =
         ValidateRuntimeState(state_, "GpuRuntime::AdvanceUploadSubmittedFromWorker");
     if (stateValidation.IsErr()) {
@@ -1026,9 +1020,8 @@ auto GpuRuntime::AdvanceUploadSubmittedFromWorker(GpuUploadTicket /*ticket*/,
                              duct::ErrorSubsystem::Rendering);
 }
 
-auto GpuRuntime::AdvanceUploadSubmittedByRenderOwner(GpuUploadTicket ticket,
-                                                     rhi::GpuRetirementToken token)
-    -> Result<void> {
+auto Runtime::AdvanceUploadSubmittedByRenderOwner(UploadTicket ticket,
+                                                  rhi::GpuRetirementToken token) -> Result<void> {
     auto stateValidation =
         ValidateRuntimeState(state_, "GpuRuntime::AdvanceUploadSubmittedByRenderOwner");
     if (stateValidation.IsErr()) {
@@ -1043,12 +1036,12 @@ auto GpuRuntime::AdvanceUploadSubmittedByRenderOwner(GpuUploadTicket ticket,
         return MakeInvalidDataHandle("GpuUploadTicket");
     }
     auto& record = state_->uploads[ticket.index];
-    if (!(record.ticket == ticket) || record.state != GpuTicketState::Staged) {
+    if (!(record.ticket == ticket) || record.state != TicketState::Staged) {
         return MakeInvalidData("GpuUploadTicket: upload must be Staged before submit");
     }
 
     record.retireToken = token;
-    record.state = GpuTicketState::Submitted;
+    record.state = TicketState::Submitted;
     for (auto& ringRecord : state_->stagingRingRecords) {
         if (ringRecord.active && ringRecord.ticket == ticket) {
             ringRecord.retireToken = token;
@@ -1059,7 +1052,7 @@ auto GpuRuntime::AdvanceUploadSubmittedByRenderOwner(GpuUploadTicket ticket,
     return Result<void>::Ok();
 }
 
-auto GpuRuntime::MarkUploadResident(GpuUploadTicket ticket, const GpuUploadVisibilityProof& proof)
+auto Runtime::MarkUploadResident(UploadTicket ticket, const UploadVisibilityProof& proof)
     -> Result<void> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::MarkUploadResident");
     if (stateValidation.IsErr()) {
@@ -1074,7 +1067,7 @@ auto GpuRuntime::MarkUploadResident(GpuUploadTicket ticket, const GpuUploadVisib
         return MakeInvalidDataHandle("GpuUploadTicket");
     }
     if (record.path == UploadPath::DirectWriteDeviceLocalHostVisible &&
-        record.state == GpuTicketState::Staged) {
+        record.state == TicketState::Staged) {
         if (!proof.directWriteVisible) {
             return MakeInvalidData(
                 "GpuUploadTicket: direct-write upload requires visibility proof");
@@ -1088,17 +1081,17 @@ auto GpuRuntime::MarkUploadResident(GpuUploadTicket ticket, const GpuUploadVisib
                     "GpuUploadTicket: direct-write flush proof does not cover required range");
             }
         }
-        record.state = GpuTicketState::Resident;
+        record.state = TicketState::Resident;
         record.targetResidencyPublished = true;
         return Result<void>::Ok();
     }
-    if (record.path == UploadPath::StagingCopy && record.state == GpuTicketState::Staged) {
+    if (record.path == UploadPath::StagingCopy && record.state == TicketState::Staged) {
         if (!proof.synchronousCopyComplete) {
             return MakeInvalidData(
                 "GpuUploadTicket: staging upload requires synchronous copy completion or GPU "
                 "retirement proof");
         }
-        record.state = GpuTicketState::Resident;
+        record.state = TicketState::Resident;
         record.targetResidencyPublished = true;
         for (auto& ringRecord : state_->stagingRingRecords) {
             if (ringRecord.active && ringRecord.ticket == ticket) {
@@ -1108,13 +1101,12 @@ auto GpuRuntime::MarkUploadResident(GpuUploadTicket ticket, const GpuUploadVisib
         }
         return Result<void>::Ok();
     }
-    if (record.state != GpuTicketState::Submitted &&
-        record.state != GpuTicketState::WaitingForGpu) {
+    if (record.state != TicketState::Submitted && record.state != TicketState::WaitingForGpu) {
         return MakeInvalidData("GpuUploadTicket: upload is not waiting for GPU progress");
     }
     if (!state_->device->IsGpuProgressRetired(record.retireToken.progress)) {
-        if (record.state == GpuTicketState::Submitted) {
-            record.state = GpuTicketState::WaitingForGpu;
+        if (record.state == TicketState::Submitted) {
+            record.state = TicketState::WaitingForGpu;
         }
         return MakeInvalidData("GpuUploadTicket: upload is not retired by GPU progress");
     }
@@ -1122,7 +1114,7 @@ auto GpuRuntime::MarkUploadResident(GpuUploadTicket ticket, const GpuUploadVisib
         return MakeInvalidData("GpuUploadTicket: staging upload requires retired GPU proof");
     }
 
-    record.state = GpuTicketState::Resident;
+    record.state = TicketState::Resident;
     record.targetResidencyPublished = true;
     for (auto& ringRecord : state_->stagingRingRecords) {
         if (ringRecord.active && ringRecord.ticket == ticket) {
@@ -1133,44 +1125,44 @@ auto GpuRuntime::MarkUploadResident(GpuUploadTicket ticket, const GpuUploadVisib
     return Result<void>::Ok();
 }
 
-auto GpuRuntime::GetUploadState(GpuUploadTicket ticket) const -> Result<GpuTicketState> {
+auto Runtime::GetUploadState(UploadTicket ticket) const -> Result<TicketState> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::GetUploadState");
     if (stateValidation.IsErr()) {
-        return RuntimeStateError<GpuTicketState>(std::move(stateValidation));
+        return StateError<TicketState>(std::move(stateValidation));
     }
     std::lock_guard lock(state_->mutex);
     if (!ticket.IsValid() || ticket.index >= state_->uploads.size()) {
-        return Result<GpuTicketState>::Err(ErrorCode::InvalidData,
-                                           "GpuUploadTicket: stale or invalid handle",
-                                           duct::ErrorSubsystem::Rendering);
+        return Result<TicketState>::Err(ErrorCode::InvalidData,
+                                        "GpuUploadTicket: stale or invalid handle",
+                                        duct::ErrorSubsystem::Rendering);
     }
     const auto& record = state_->uploads[ticket.index];
     if (!(record.ticket == ticket)) {
-        return Result<GpuTicketState>::Err(ErrorCode::InvalidData,
-                                           "GpuUploadTicket: stale or invalid handle",
-                                           duct::ErrorSubsystem::Rendering);
+        return Result<TicketState>::Err(ErrorCode::InvalidData,
+                                        "GpuUploadTicket: stale or invalid handle",
+                                        duct::ErrorSubsystem::Rendering);
     }
-    return Result<GpuTicketState>::Ok(record.state);
+    return Result<TicketState>::Ok(record.state);
 }
 
-auto GpuRuntime::GetUploadInfo(GpuUploadTicket ticket) const -> Result<GpuUploadTicketInfo> {
+auto Runtime::GetUploadInfo(UploadTicket ticket) const -> Result<UploadTicketInfo> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::GetUploadInfo");
     if (stateValidation.IsErr()) {
-        return RuntimeStateError<GpuUploadTicketInfo>(std::move(stateValidation));
+        return StateError<UploadTicketInfo>(std::move(stateValidation));
     }
     std::lock_guard lock(state_->mutex);
     if (!ticket.IsValid() || ticket.index >= state_->uploads.size()) {
-        return Result<GpuUploadTicketInfo>::Err(ErrorCode::InvalidData,
-                                                "GpuUploadTicket: stale or invalid handle",
-                                                duct::ErrorSubsystem::Rendering);
+        return Result<UploadTicketInfo>::Err(ErrorCode::InvalidData,
+                                             "GpuUploadTicket: stale or invalid handle",
+                                             duct::ErrorSubsystem::Rendering);
     }
     const auto& record = state_->uploads[ticket.index];
     if (!(record.ticket == ticket)) {
-        return Result<GpuUploadTicketInfo>::Err(ErrorCode::InvalidData,
-                                                "GpuUploadTicket: stale or invalid handle",
-                                                duct::ErrorSubsystem::Rendering);
+        return Result<UploadTicketInfo>::Err(ErrorCode::InvalidData,
+                                             "GpuUploadTicket: stale or invalid handle",
+                                             duct::ErrorSubsystem::Rendering);
     }
-    return Result<GpuUploadTicketInfo>::Ok(GpuUploadTicketInfo{
+    return Result<UploadTicketInfo>::Ok(UploadTicketInfo{
         .ticket = record.ticket,
         .path = record.path,
         .state = record.state,
@@ -1186,7 +1178,7 @@ auto GpuRuntime::GetUploadInfo(GpuUploadTicket ticket) const -> Result<GpuUpload
     });
 }
 
-auto GpuRuntime::ConsumeUpload(GpuUploadTicket ticket) -> Result<void> {
+auto Runtime::ConsumeUpload(UploadTicket ticket) -> Result<void> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::ConsumeUpload");
     if (stateValidation.IsErr()) {
         return stateValidation;
@@ -1199,15 +1191,15 @@ auto GpuRuntime::ConsumeUpload(GpuUploadTicket ticket) -> Result<void> {
     if (!(record.ticket == ticket)) {
         return MakeInvalidDataHandle("GpuUploadTicket");
     }
-    if (record.state != GpuTicketState::Resident) {
+    if (record.state != TicketState::Resident) {
         return MakeInvalidData("GpuUploadTicket: upload must be Resident before consume");
     }
-    record.state = GpuTicketState::Consumed;
+    record.state = TicketState::Consumed;
     QueueReusableUpload(*state_, record);
     return Result<void>::Ok();
 }
 
-auto GpuRuntime::FailUpload(GpuUploadTicket ticket) -> Result<void> {
+auto Runtime::FailUpload(UploadTicket ticket) -> Result<void> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::FailUpload");
     if (stateValidation.IsErr()) {
         return stateValidation;
@@ -1220,10 +1212,10 @@ auto GpuRuntime::FailUpload(GpuUploadTicket ticket) -> Result<void> {
     if (!(record.ticket == ticket)) {
         return MakeInvalidDataHandle("GpuUploadTicket");
     }
-    if (record.state == GpuTicketState::Resident || record.targetResidencyPublished) {
+    if (record.state == TicketState::Resident || record.targetResidencyPublished) {
         return MakeInvalidData("GpuUploadTicket: resident upload cannot be failed");
     }
-    record.state = GpuTicketState::Failed;
+    record.state = TicketState::Failed;
     record.targetResidencyPublished = false;
     for (auto& ringRecord : state_->stagingRingRecords) {
         if (ringRecord.active && ringRecord.ticket == ticket) {
@@ -1237,25 +1229,25 @@ auto GpuRuntime::FailUpload(GpuUploadTicket ticket) -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto GpuRuntime::ValidateTextureUploadLayout(const GpuTextureUploadLayoutDesc& desc) const
-    -> Result<GpuTextureUploadLayoutInfo> {
+auto Runtime::ValidateTextureUploadLayout(const TextureUploadLayoutDesc& desc) const
+    -> Result<TextureUploadLayoutInfo> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::ValidateTextureUploadLayout");
     if (stateValidation.IsErr()) {
-        return RuntimeStateError<GpuTextureUploadLayoutInfo>(std::move(stateValidation));
+        return StateError<TextureUploadLayoutInfo>(std::move(stateValidation));
     }
     if (desc.width == 0 || desc.height == 0 || desc.depth == 0) {
-        return Result<GpuTextureUploadLayoutInfo>::Err(
+        return Result<TextureUploadLayoutInfo>::Err(
             ErrorCode::InvalidData, "GpuTextureUploadLayout: width/height/depth must be > 0",
             duct::ErrorSubsystem::Rendering);
     }
     if (desc.blockCompressed) {
         if (desc.blockWidth == 0 || desc.blockHeight == 0 || desc.bytesPerBlock == 0) {
-            return Result<GpuTextureUploadLayoutInfo>::Err(
+            return Result<TextureUploadLayoutInfo>::Err(
                 ErrorCode::InvalidData,
                 "GpuTextureUploadLayout: block-compressed metadata is incomplete",
                 duct::ErrorSubsystem::Rendering);
         }
-        return Result<GpuTextureUploadLayoutInfo>::Err(
+        return Result<TextureUploadLayoutInfo>::Err(
             ErrorCode::InvalidData,
             "GpuTextureUploadLayout: block-compressed uploads are unsupported",
             duct::ErrorSubsystem::Rendering);
@@ -1263,37 +1255,37 @@ auto GpuRuntime::ValidateTextureUploadLayout(const GpuTextureUploadLayoutDesc& d
 
     auto bppResult = UploadBytesPerPixel(desc.format);
     if (bppResult.IsErr()) {
-        return Result<GpuTextureUploadLayoutInfo>::Err(std::move(bppResult).TakeError());
+        return Result<TextureUploadLayoutInfo>::Err(std::move(bppResult).TakeError());
     }
     const std::uint64_t bytesPerPixel = bppResult.Unwrap();
     if (desc.width > (std::numeric_limits<std::uint64_t>::max)() / bytesPerPixel) {
-        return Result<GpuTextureUploadLayoutInfo>::Err(ErrorCode::InvalidData,
-                                                       "GpuTextureUploadLayout: row pitch overflow",
-                                                       duct::ErrorSubsystem::Rendering);
+        return Result<TextureUploadLayoutInfo>::Err(ErrorCode::InvalidData,
+                                                    "GpuTextureUploadLayout: row pitch overflow",
+                                                    duct::ErrorSubsystem::Rendering);
     }
 
     const auto& limits = state_->device->GetFeatureProfile().limits;
     const std::uint64_t tightRowPitch = static_cast<std::uint64_t>(desc.width) * bytesPerPixel;
     const std::uint64_t rowPitch = desc.rowPitch == 0 ? tightRowPitch : desc.rowPitch;
     if (rowPitch < tightRowPitch) {
-        return Result<GpuTextureUploadLayoutInfo>::Err(
+        return Result<TextureUploadLayoutInfo>::Err(
             ErrorCode::InvalidData, "GpuTextureUploadLayout: rowPitch is smaller than tight row",
             duct::ErrorSubsystem::Rendering);
     }
     if (rowPitch > (std::numeric_limits<std::uint64_t>::max)() / desc.height) {
-        return Result<GpuTextureUploadLayoutInfo>::Err(
-            ErrorCode::InvalidData, "GpuTextureUploadLayout: slice pitch overflow",
-            duct::ErrorSubsystem::Rendering);
+        return Result<TextureUploadLayoutInfo>::Err(ErrorCode::InvalidData,
+                                                    "GpuTextureUploadLayout: slice pitch overflow",
+                                                    duct::ErrorSubsystem::Rendering);
     }
     const std::uint64_t minSlicePitch = rowPitch * desc.height;
     const std::uint64_t slicePitch = desc.slicePitch == 0 ? minSlicePitch : desc.slicePitch;
     if (slicePitch < minSlicePitch) {
-        return Result<GpuTextureUploadLayoutInfo>::Err(
+        return Result<TextureUploadLayoutInfo>::Err(
             ErrorCode::InvalidData, "GpuTextureUploadLayout: slicePitch is smaller than rows",
             duct::ErrorSubsystem::Rendering);
     }
     if (slicePitch > (std::numeric_limits<std::uint64_t>::max)() / desc.depth) {
-        return Result<GpuTextureUploadLayoutInfo>::Err(
+        return Result<TextureUploadLayoutInfo>::Err(
             ErrorCode::InvalidData, "GpuTextureUploadLayout: required size overflow",
             duct::ErrorSubsystem::Rendering);
     }
@@ -1301,23 +1293,23 @@ auto GpuRuntime::ValidateTextureUploadLayout(const GpuTextureUploadLayoutDesc& d
         limits.bufferCopyRowPitchAlignment == 0 ? 1 : limits.bufferCopyRowPitchAlignment;
     if (rowAlignment > 1 &&
         tightRowPitch > (std::numeric_limits<std::uint64_t>::max)() - (rowAlignment - 1U)) {
-        return Result<GpuTextureUploadLayoutInfo>::Err(
+        return Result<TextureUploadLayoutInfo>::Err(
             ErrorCode::InvalidData, "GpuTextureUploadLayout: copy row pitch overflow",
             duct::ErrorSubsystem::Rendering);
     }
     const std::uint64_t copyRowPitch = AlignUp(tightRowPitch, rowAlignment);
     if (copyRowPitch > (std::numeric_limits<std::uint64_t>::max)() / desc.height) {
-        return Result<GpuTextureUploadLayoutInfo>::Err(
+        return Result<TextureUploadLayoutInfo>::Err(
             ErrorCode::InvalidData, "GpuTextureUploadLayout: copy slice pitch overflow",
             duct::ErrorSubsystem::Rendering);
     }
     const std::uint64_t copySlicePitch = copyRowPitch * desc.height;
     if (copySlicePitch > (std::numeric_limits<std::uint64_t>::max)() / desc.depth) {
-        return Result<GpuTextureUploadLayoutInfo>::Err(
+        return Result<TextureUploadLayoutInfo>::Err(
             ErrorCode::InvalidData, "GpuTextureUploadLayout: copy required size overflow",
             duct::ErrorSubsystem::Rendering);
     }
-    return Result<GpuTextureUploadLayoutInfo>::Ok(GpuTextureUploadLayoutInfo{
+    return Result<TextureUploadLayoutInfo>::Ok(TextureUploadLayoutInfo{
         .rowPitch = rowPitch,
         .slicePitch = slicePitch,
         .requiredBytes = slicePitch * desc.depth,

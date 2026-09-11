@@ -13,7 +13,7 @@
 #include <string_view>
 
 namespace duct::frame_graph {
-class FrameGraph;
+class Graph;
 struct Physicalization;
 } // namespace duct::frame_graph
 
@@ -27,7 +27,7 @@ struct FrameResourceContext {
 
 struct RenderPathFrameContext {
     EngineContext& engine;
-    frame_graph::FrameGraph& frameGraph;
+    frame_graph::Graph& frameGraph;
     // Injected by the game loop from the active RHI frame so app/editor passes
     // never query Device::GetFrameResourceContext().
     std::optional<FrameResourceContext> renderFrameResource;
@@ -163,7 +163,7 @@ class IFramePhysicalizationPath {
     // Physicalize the compiled FrameGraph's transient resources for this frame. Called after
     // FrameGraph::Compile() and before FrameGraph::Execute(). The returned physicalization is
     // passed to Execute by the driver.
-    [[nodiscard]] virtual auto PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
+    [[nodiscard]] virtual auto PhysicalizeFrameGraph(frame_graph::Graph& graph,
                                                      FrameResourceContext frameResource,
                                                      rhi::GpuRetirementToken rollbackToken)
         -> Result<frame_graph::Physicalization> = 0;

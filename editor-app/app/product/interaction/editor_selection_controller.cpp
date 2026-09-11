@@ -13,10 +13,9 @@
 
 namespace duct::editor {
 
-auto SelectionController::Apply(const SelectionRequest& request,
-                                      scene::SceneWorld* world,
-                                      editor_framework::EditContext& editContext,
-                                      SceneInteractionSession& interaction) -> Result<void> {
+auto SelectionController::Apply(const SelectionRequest& request, scene::World* world,
+                                editor_framework::EditContext& editContext,
+                                SceneInteractionSession& interaction) -> Result<void> {
     if (!request.target.has_value()) {
         const bool alreadyEmpty = !editContext.selection.HasSelection();
         if (alreadyEmpty && request.source != SelectionSource::DocumentLifecycle) {
@@ -56,10 +55,8 @@ auto SelectionController::Apply(const SelectionRequest& request,
     return Result<void>::Ok();
 }
 
-auto SelectionController::Reconcile(scene::SceneWorld& world,
-                                          editor_framework::EditContext& editContext,
-                                          SceneInteractionSession& interaction)
-    -> Result<void> {
+auto SelectionController::Reconcile(scene::World& world, editor_framework::EditContext& editContext,
+                                    SceneInteractionSession& interaction) -> Result<void> {
     std::vector<ecs::EntityHandle> kept;
     kept.reserve(editContext.selection.selected.size());
     bool changed = false;

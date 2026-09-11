@@ -161,15 +161,15 @@ struct ProductUiState {
 };
 
 struct PendingWorkspaceGeometry {
-    std::optional<WorkspaceGeometry> geometry{};
+    std::optional<workspace::Geometry> geometry{};
     std::uint64_t generation = 0;
 };
 
 struct FloatingToolWindowRuntime {
-    FloatingWindowId window{};
+    workspace::FloatingWindowId window{};
     dgui::PlatformViewportId viewport{};
     std::optional<platform::WindowId> platformWindow{};
-    std::optional<WorkspaceLogicalRect> contentRect{};
+    std::optional<workspace::LogicalRect> contentRect{};
 };
 
 struct PendingProductFrame {
@@ -185,8 +185,8 @@ struct PendingProductFrame {
     std::vector<ContextToolbarIntent> contextIntents{};
     std::optional<SceneProductUnitsResult> sceneUnits{};
     ScenePaneIntentCollector paneIntents{};
-    std::vector<WorkspaceIntent> workspaceIntents{};
-    std::vector<FloatingWindowPlacement> floatingWindowPlacements{};
+    std::vector<workspace::Intent> workspaceIntents{};
+    std::vector<workspace::FloatingWindowPlacement> floatingWindowPlacements{};
     std::vector<dgui::PlatformViewportId> floatingWindowMaximizeRequests{};
     PendingWorkspaceGeometry workspaceGeometry{};
     ProductLayout productLayout{};
@@ -201,10 +201,10 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
     return Result<T>::Err(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto LayoutContainsPane(const WorkspaceLayout& layout,
-                                      const PaneStableKey& pane) -> bool {
+[[nodiscard]] auto LayoutContainsPane(const workspace::Layout& layout, const PaneStableKey& pane)
+    -> bool {
     for (const auto& node : layout.nodes.Nodes()) {
-        const auto* group = std::get_if<WorkspacePaneGroup>(&node.content);
+        const auto* group = std::get_if<workspace::PaneGroup>(&node.content);
         if (group == nullptr) {
             continue;
         }
@@ -216,7 +216,7 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
 }
 
 [[nodiscard]] auto FindFloatingToolWindow(std::vector<FloatingToolWindowRuntime>& runtimes,
-                                          FloatingWindowId window)
+                                          workspace::FloatingWindowId window)
     -> FloatingToolWindowRuntime* {
     const auto found = std::ranges::find(runtimes, window, &FloatingToolWindowRuntime::window);
     return found == runtimes.end() ? nullptr : &*found;
@@ -224,17 +224,17 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
 
 [[nodiscard]] auto ResolvePointerHost(const dgui::InputState& input,
                                       std::span<const FloatingToolWindowRuntime> runtimes)
-    -> WorkspaceHostId {
+    -> workspace::HostId {
     if (!input.pointerViewport.IsValid()) {
-        return WorkspaceHostId::Outside();
+        return workspace::HostId::Outside();
     }
     const auto floating =
         std::ranges::find(runtimes, input.pointerViewport, &FloatingToolWindowRuntime::viewport);
-    return floating == runtimes.end() ? WorkspaceHostId::Primary()
-                                      : WorkspaceHostId::Floating(floating->window);
+    return floating == runtimes.end() ? workspace::HostId::Primary()
+                                      : workspace::HostId::Floating(floating->window);
 }
 
-void ApplyFloatingRuntimeGeometry(WorkspaceAcceptedState& state,
+void ApplyFloatingRuntimeGeometry(workspace::AcceptedState& state,
                                   std::span<const FloatingToolWindowRuntime> runtimes) {
     for (auto& floatingRoot : state.layout.floatingRoots) {
         const auto runtime =
@@ -245,29 +245,29 @@ void ApplyFloatingRuntimeGeometry(WorkspaceAcceptedState& state,
     }
 }
 
-[[nodiscard]] auto ResolveFloatingTitle(const WorkspaceLayout& layout,
-                                        const FrozenPaneRegistry& registry,
-                                        WorkspaceNodeId root) -> Result<std::string> {
-    const auto node = std::ranges::find(layout.nodes.Nodes(), root, &WorkspaceNode::id);
+[[nodiscard]] auto ResolveFloatingTitle(const workspace::Layout& layout,
+                                        const FrozenPaneRegistry& registry, workspace::NodeId root)
+    -> Result<std::string> {
+    const auto node = std::ranges::find(layout.nodes.Nodes(), root, &workspace::Node::id);
     if (node == layout.nodes.Nodes().end()) {
         return InvalidState<std::string>("Floating Tool Window root is missing");
     }
-    if (const auto* group = std::get_if<WorkspacePaneGroup>(&node->content)) {
+    if (const auto* group = std::get_if<workspace::PaneGroup>(&node->content)) {
         DUCT_TRY_ASSIGN(auto descriptor, registry.Find(group->activePane));
         return Result<std::string>::Ok(descriptor.get().title);
     }
-    const auto* split = std::get_if<WorkspaceBinarySplit>(&node->content);
+    const auto* split = std::get_if<workspace::BinarySplit>(&node->content);
     if (split == nullptr) {
         return InvalidState<std::string>("Floating Tool Window cannot contain a Viewport");
     }
     return ResolveFloatingTitle(layout, registry, split->first);
 }
 
-[[nodiscard]] auto ResolveFloatingHostMinimumSize(const WorkspaceGeometry& geometry,
-                                                  WorkspaceNodeId root, float chromeHeight)
+[[nodiscard]] auto ResolveFloatingHostMinimumSize(const workspace::Geometry& geometry,
+                                                  workspace::NodeId root, float chromeHeight)
     -> Result<dgui::Vec2> {
-    const auto found = std::ranges::find(geometry.nodeSizeContracts, root,
-                                         &WorkspaceNodeSizeContract::nodeId);
+    const auto found =
+        std::ranges::find(geometry.nodeSizeContracts, root, &workspace::NodeSizeContract::nodeId);
     if (found == geometry.nodeSizeContracts.end()) {
         return InvalidState<dgui::Vec2>("Floating Tool Window size contract is missing");
     }
@@ -278,11 +278,11 @@ void ApplyFloatingRuntimeGeometry(WorkspaceAcceptedState& state,
 }
 
 struct WorkspaceIntentAccumulator {
-    std::vector<WorkspaceIntent> intents;
-    std::optional<MovePaneTabIntent> paneTabMove;
-    std::optional<ReleasePaneTabIntent> paneTabRelease;
-    std::optional<MovePaneGroupDragIntent> paneGroupMove;
-    std::optional<ReleasePaneGroupDragIntent> paneGroupRelease;
+    std::vector<workspace::Intent> intents;
+    std::optional<workspace::MovePaneTabIntent> paneTabMove;
+    std::optional<workspace::ReleasePaneTabIntent> paneTabRelease;
+    std::optional<workspace::MovePaneGroupDragIntent> paneGroupMove;
+    std::optional<workspace::ReleasePaneGroupDragIntent> paneGroupRelease;
 
     template <typename MoveIntent>
     static void KeepTargetedMove(std::optional<MoveIntent>& retained, MoveIntent incoming) {
@@ -293,16 +293,16 @@ struct WorkspaceIntentAccumulator {
         }
     }
 
-    void Absorb(WorkspaceFrameResult result) {
+    void Absorb(workspace::FrameResult result) {
         for (auto& intent : result.intents) {
-            if (auto* tabMove = std::get_if<MovePaneTabIntent>(&intent)) {
+            if (auto* tabMove = std::get_if<workspace::MovePaneTabIntent>(&intent)) {
                 KeepTargetedMove(paneTabMove, std::move(*tabMove));
-            } else if (auto* tabRelease = std::get_if<ReleasePaneTabIntent>(&intent)) {
+            } else if (auto* tabRelease = std::get_if<workspace::ReleasePaneTabIntent>(&intent)) {
                 paneTabRelease = std::move(*tabRelease);
-            } else if (auto* groupMove = std::get_if<MovePaneGroupDragIntent>(&intent)) {
+            } else if (auto* groupMove = std::get_if<workspace::MovePaneGroupDragIntent>(&intent)) {
                 KeepTargetedMove(paneGroupMove, std::move(*groupMove));
             } else if (auto* groupRelease =
-                           std::get_if<ReleasePaneGroupDragIntent>(&intent)) {
+                           std::get_if<workspace::ReleasePaneGroupDragIntent>(&intent)) {
                 paneGroupRelease = std::move(*groupRelease);
             } else {
                 intents.push_back(std::move(intent));
@@ -310,7 +310,7 @@ struct WorkspaceIntentAccumulator {
         }
     }
 
-    [[nodiscard]] auto Finish() -> std::vector<WorkspaceIntent> {
+    [[nodiscard]] auto Finish() -> std::vector<workspace::Intent> {
         if (paneTabMove.has_value()) {
             intents.emplace_back(std::move(*paneTabMove));
         }
@@ -329,12 +329,12 @@ struct WorkspaceIntentAccumulator {
 
 [[nodiscard]] auto
 ReconcileFloatingToolWindows(std::vector<FloatingToolWindowRuntime>& runtimes,
-                             std::span<const WorkspaceFloatingRoot> acceptedRoots,
+                             std::span<const workspace::FloatingRoot> acceptedRoots,
                              ChromeController& chrome) -> Result<void> {
     for (auto runtime = runtimes.begin(); runtime != runtimes.end();) {
         const bool stillVisible =
-            std::ranges::find(acceptedRoots, runtime->window,
-                              &WorkspaceFloatingRoot::windowId) != acceptedRoots.end();
+            std::ranges::find(acceptedRoots, runtime->window, &workspace::FloatingRoot::windowId) !=
+            acceptedRoots.end();
         if (stillVisible) {
             ++runtime;
             continue;
@@ -352,13 +352,13 @@ ReconcileFloatingToolWindows(std::vector<FloatingToolWindowRuntime>& runtimes,
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto SolvePresentationGeometry(const WorkspaceAcceptedState& state,
+[[nodiscard]] auto SolvePresentationGeometry(const workspace::AcceptedState& state,
                                              const FrozenPaneRegistry& paneRegistry,
                                              const ProductLayout& productLayout,
                                              ui_runtime::LayoutScale uiScale, float paneTabHeight)
-    -> Result<WorkspaceGeometry> {
-    const auto solve = [&](WorkspaceSizeTier sizeTier) {
-        return SolveWorkspaceGeometry({
+    -> Result<workspace::Geometry> {
+    const auto solve = [&](workspace::SizeTier sizeTier) {
+        return workspace::SolveGeometry({
             .layout = state.layout,
             .paneRegistry = paneRegistry,
             .anchors = state.anchors,
@@ -371,9 +371,9 @@ ReconcileFloatingToolWindows(std::vector<FloatingToolWindowRuntime>& runtimes,
             .paneTabHeight = paneTabHeight,
         });
     };
-    auto geometry = solve(WorkspaceSizeTier::UsableMinimum);
+    auto geometry = solve(workspace::SizeTier::UsableMinimum);
     if (geometry.IsErr()) {
-        geometry = solve(WorkspaceSizeTier::EmergencyMinimum);
+        geometry = solve(workspace::SizeTier::EmergencyMinimum);
     }
     return geometry;
 }
@@ -387,7 +387,7 @@ struct FloatingToolWindowChromeFrame {
     FloatingToolWindowRuntime& runtime;
     PendingProductFrame& pending;
     WorkspaceIntentAccumulator& workspaceIntents;
-    FloatingWindowId window;
+    workspace::FloatingWindowId window;
     std::uint64_t revision = 0;
     std::string_view stableId;
     std::string_view title;
@@ -439,7 +439,7 @@ struct FloatingToolWindowChromeFrame {
     DUCT_TRY(frame.managedWindows.SubmitHitTestProvider(frame.host.platformViewport,
                                                         std::move(hitTest)));
     if (toolChrome.action == editor_widgets::ToolWindowChromeAction::Close) {
-        frame.workspaceIntents.intents.emplace_back(CloseFloatingWindowIntent{
+        frame.workspaceIntents.intents.emplace_back(workspace::CloseFloatingWindowIntent{
             .window = frame.window,
             .baseRevision = frame.revision,
         });
@@ -454,7 +454,7 @@ struct FloatingToolWindowFrame {
     ChromeController& chrome;
     IManagedWindowPlatform& managedWindows;
     const FrozenPaneRegistry& paneRegistry;
-    WorkspaceSession& workspaceSession;
+    workspace::Session& workspaceSession;
     const ProductLayout& productLayout;
     const dgui::InputState& input;
     ui_runtime::LayoutScale uiScale;
@@ -462,25 +462,25 @@ struct FloatingToolWindowFrame {
     float frameDeltaSeconds = 0.0F;
     bool interactionEnabled = false;
     std::uint64_t geometryGeneration = 0;
-    WorkspaceAcceptedState& presentation;
-    WorkspaceGeometry& geometry;
+    workspace::AcceptedState& presentation;
+    workspace::Geometry& geometry;
     PendingProductFrame& pending;
     WorkspaceIntentAccumulator& workspaceIntents;
-    WorkspaceHostId& pointerHost;
+    workspace::HostId& pointerHost;
 };
 
 [[nodiscard]] auto ComposeFloatingToolWindowContent(FloatingToolWindowFrame& frame,
-                                                    FloatingWindowId window,
-                                                    WorkspaceNodeId root) -> Result<void> {
+                                                    workspace::FloatingWindowId window,
+                                                    workspace::NodeId root) -> Result<void> {
     const std::array floatingRoots{root};
-    DUCT_TRY_ASSIGN(auto floatingWorkspace, ComposeWorkspaceFrame({
+    DUCT_TRY_ASSIGN(auto floatingWorkspace, workspace::ComposeFrame({
                                                 .paneRegistry = frame.paneRegistry,
                                                 .acceptedState = frame.presentation,
                                                 .geometry = frame.geometry,
                                                 .roots = floatingRoots,
                                                 .frame = frame.frame,
                                                 .feedback = frame.workspaceSession.Feedback(),
-                                                .host = WorkspaceHostId::Floating(window),
+                                                .host = workspace::HostId::Floating(window),
                                                 .pointerHost = frame.pointerHost,
                                                 .revision = frame.workspaceSession.Revision(),
                                                 .geometryGeneration = frame.geometryGeneration,
@@ -493,12 +493,12 @@ struct FloatingToolWindowFrame {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ComposeFloatingToolWindow(const WorkspaceFloatingRoot& acceptedRoot,
+[[nodiscard]] auto ComposeFloatingToolWindow(const workspace::FloatingRoot& acceptedRoot,
                                              FloatingToolWindowRuntime& runtime,
                                              FloatingToolWindowFrame& frame) -> Result<void> {
     auto presentationRoot =
         std::ranges::find(frame.presentation.layout.floatingRoots, acceptedRoot.windowId,
-                          &WorkspaceFloatingRoot::windowId);
+                          &workspace::FloatingRoot::windowId);
     if (presentationRoot == frame.presentation.layout.floatingRoots.end()) {
         return InvalidState<void>("Floating Tool Window presentation root is missing");
     }
@@ -523,7 +523,7 @@ struct FloatingToolWindowFrame {
                          .chromeInset = chromeHeight}));
     const auto hostFrame = host.FrameResult();
     runtime.viewport = hostFrame.platformViewport;
-    runtime.contentRect = WorkspaceLogicalRect{
+    runtime.contentRect = workspace::LogicalRect{
         .x = hostFrame.contentRect.min.x,
         .y = hostFrame.contentRect.min.y,
         .width = hostFrame.contentRect.Width(),
@@ -533,7 +533,7 @@ struct FloatingToolWindowFrame {
         {.window = acceptedRoot.windowId, .logicalRect = *runtime.contentRect});
     presentationRoot->logicalRect = *runtime.contentRect;
     if (frame.input.pointerViewport == hostFrame.platformViewport) {
-        frame.pointerHost = WorkspaceHostId::Floating(acceptedRoot.windowId);
+        frame.pointerHost = workspace::HostId::Floating(acceptedRoot.windowId);
     }
 
     DUCT_TRY_ASSIGN(frame.geometry, SolvePresentationGeometry(
@@ -557,12 +557,12 @@ struct FloatingToolWindowFrame {
     }));
     if (hostFrame.closeRequested) {
         const bool alreadyQueued = std::ranges::any_of(
-            frame.workspaceIntents.intents, [&](const WorkspaceIntent& intent) {
-                const auto* close = std::get_if<CloseFloatingWindowIntent>(&intent);
+            frame.workspaceIntents.intents, [&](const workspace::Intent& intent) {
+                const auto* close = std::get_if<workspace::CloseFloatingWindowIntent>(&intent);
                 return close != nullptr && close->window == acceptedRoot.windowId;
             });
         if (!alreadyQueued) {
-            frame.workspaceIntents.intents.emplace_back(CloseFloatingWindowIntent{
+            frame.workspaceIntents.intents.emplace_back(workspace::CloseFloatingWindowIntent{
                 .window = acceptedRoot.windowId,
                 .baseRevision = frame.workspaceSession.Revision(),
             });
@@ -634,7 +634,7 @@ struct FloatingToolWindowFrame {
     return Result<ProductPalette>::Ok(palette);
 }
 
-[[nodiscard]] auto ToDguiRect(const WorkspaceLogicalRect& rect) noexcept -> dgui::Rect {
+[[nodiscard]] auto ToDguiRect(const workspace::LogicalRect& rect) noexcept -> dgui::Rect {
     return {
         .min = {.x = rect.x, .y = rect.y},
         .max = {.x = rect.x + rect.width, .y = rect.y + rect.height},
@@ -688,7 +688,7 @@ struct FloatingToolWindowFrame {
 }
 
 [[nodiscard]] auto BuildViewportStyle(const ProductPalette& palette) noexcept
-    -> SceneViewportStyle {
+    -> scene_viewport::Style {
     return {.canvas = palette.canvas,
             .borderStrong = palette.borderStrong,
             .text = palette.text,
@@ -702,8 +702,7 @@ struct FloatingToolWindowFrame {
             .error = palette.error};
 }
 
-[[nodiscard]] auto BuildHierarchyStyle(const ProductPalette& palette) noexcept
-    -> SceneHierarchyStyle {
+[[nodiscard]] auto BuildHierarchyStyle(const ProductPalette& palette) noexcept -> hierarchy::Style {
     return {.panel = palette.browser,
             .header = palette.toolbar,
             .headerShadow = palette.shadow,
@@ -717,8 +716,7 @@ struct FloatingToolWindowFrame {
             .textMuted = palette.textMuted};
 }
 
-[[nodiscard]] auto BuildInspectorStyle(const ProductPalette& palette) noexcept
-    -> InspectorStyle {
+[[nodiscard]] auto BuildInspectorStyle(const ProductPalette& palette) noexcept -> inspector::Style {
     return {
         .panel = palette.panel,
         .toolbar = palette.toolbar,
@@ -742,7 +740,7 @@ struct FloatingToolWindowFrame {
 }
 
 [[nodiscard]] auto BuildAssetBrowserStyle(const ProductPalette& palette) noexcept
-    -> AssetBrowserStyle {
+    -> asset_browser::Style {
     return {.canvas = palette.canvas,
             .browser = palette.browser,
             .toolbar = palette.toolbar,
@@ -1168,7 +1166,7 @@ ResolveChromeInteractions(dgui::Canvas& canvas, const ProductChromeGeometry& geo
 }
 
 struct AssetPathForm {
-    AssetBrowserAction action = AssetBrowserAction::Rename;
+    asset_browser::Action action = asset_browser::Action::Rename;
     std::string assetId{};
     std::string value{};
     std::string parentFolderId{};
@@ -1187,14 +1185,13 @@ struct AssetPathFormResult {
                                      const ProductPalette& palette, ui_runtime::LayoutScale scale)
     -> Result<AssetPathFormResult> {
     constexpr std::string_view id = "editor.asset_browser.path_form";
-    const std::string_view title =
-        form.folderTrash                               ? "Delete Folder"
-        : form.action == AssetBrowserAction::Rename  ? "Rename Asset"
-        : form.action == AssetBrowserAction::Trash   ? "Delete Asset"
-        : form.action == AssetBrowserAction::Restore ? "Restore Asset"
-                                                           : "Move Asset";
-    const bool confirmation = form.action == AssetBrowserAction::Trash ||
-                              form.action == AssetBrowserAction::Restore;
+    const std::string_view title = form.folderTrash                                ? "Delete Folder"
+                                   : form.action == asset_browser::Action::Rename  ? "Rename Asset"
+                                   : form.action == asset_browser::Action::Trash   ? "Delete Asset"
+                                   : form.action == asset_browser::Action::Restore ? "Restore Asset"
+                                                                                   : "Move Asset";
+    const bool confirmation = form.action == asset_browser::Action::Trash ||
+                              form.action == asset_browser::Action::Restore;
     const float modalHeight = form.folderTrash ? 360.0F : 260.0F;
     DUCT_TRY(dgui::OpenPopup(frame.Context(), id));
     DUCT_TRY_ASSIGN(auto popup, dgui::PopupScope::BeginModal(
@@ -1256,9 +1253,9 @@ struct AssetPathFormResult {
     } else {
         DUCT_TRY(canvas.AddText(
             typography.body, {origin.x + 20.0F * unit, origin.y + 68.0F * unit}, palette.text,
-            form.action == AssetBrowserAction::Move ? "Destination path relative to Content"
-            : confirmation                                ? std::string_view{form.value}
-                                                          : std::string_view{"Name"}));
+            form.action == asset_browser::Action::Move ? "Destination path relative to Content"
+            : confirmation                             ? std::string_view{form.value}
+                                                       : std::string_view{"Name"}));
         DUCT_TRY(dgui::SetCursorScreenPosition(frame.Context(),
                                                {origin.x + 20.0F * unit, origin.y + 96.0F * unit}));
         if (!busy && !confirmation) {
@@ -1275,7 +1272,7 @@ struct AssetPathFormResult {
             DUCT_TRY(canvas.AddText(typography.body,
                                     {origin.x + 20.0F * unit, origin.y + 102.0F * unit},
                                     palette.textSecondary,
-                                    form.action == AssetBrowserAction::Trash
+                                    form.action == asset_browser::Action::Trash
                                         ? "Check references and move this source to Trash?"
                                         : "Restore this source to its original location?"));
         DUCT_TRY_ASSIGN(auto clip, canvas.BeginClipScope(
@@ -1293,9 +1290,8 @@ struct AssetPathFormResult {
     }
     const float buttonTop = modalHeight - 46.0F;
     const float buttonBottom = modalHeight - 14.0F;
-    auto button =
-        [&](std::string_view buttonId, std::string_view label, float x,
-            editor_widgets::ActionRole role) -> Result<editor_widgets::ButtonResult> {
+    auto button = [&](std::string_view buttonId, std::string_view label, float x,
+                      editor_widgets::ActionRole role) -> Result<editor_widgets::ButtonResult> {
         return editor_widgets::Button(
             frame.Context(), canvas,
             {.id = {.value = buttonId},
@@ -1303,17 +1299,17 @@ struct AssetPathFormResult {
                       {origin.x + (x + 88.0F) * unit, origin.y + buttonBottom * unit}},
              .kind = editor_widgets::ButtonKind::Dialog,
              .semantics = {.role = role,
-                           .effect = form.action == AssetBrowserAction::Trash &&
+                           .effect = form.action == asset_browser::Action::Trash &&
                                              role == editor_widgets::ActionRole::Primary &&
                                              !dialog.refreshOnly
                                          ? editor_widgets::ActionEffect::DestructiveCommit
                                          : editor_widgets::ActionEffect::Normal},
              .label = label,
              .fontRole = ui_theme::FontRole::Body,
-             .disabled = (role == editor_widgets::ActionRole::Primary &&
-                          (busy || !dialog.canCommit)) ||
-                         (role == editor_widgets::ActionRole::Secondary &&
-                          dialog.phase == AssetPathDialogPhase::Executing),
+             .disabled =
+                 (role == editor_widgets::ActionRole::Primary && (busy || !dialog.canCommit)) ||
+                 (role == editor_widgets::ActionRole::Secondary &&
+                  dialog.phase == AssetPathDialogPhase::Executing),
              .scale = scale});
     };
     DUCT_TRY_ASSIGN(auto cancel, button("editor.asset_browser.folder_cancel", "Cancel", 276.0F,
@@ -1451,7 +1447,7 @@ DrawResetConfirmation(dgui::Frame& frame, const ProductTypography& typography,
 struct ProductSurface::Impl {
     ProductUiState state{};
     const FrozenPaneRegistry* paneRegistry = nullptr;
-    WorkspaceSession* workspaceSession = nullptr;
+    workspace::Session* workspaceSession = nullptr;
     ScenePaneFrameContext* paneFrameContext = nullptr;
     SceneWorkspacePaneKeys paneKeys{};
     std::optional<AssetBrowserCatalog> assetCatalog{};
@@ -1467,8 +1463,7 @@ struct ProductSurface::Impl {
     std::optional<AssetPathForm> assetPathForm;
     std::optional<AssetBrowserFolderEdit> folderEdit;
 
-    Impl(const FrozenPaneRegistry& paneRegistryValue,
-         WorkspaceSession& workspaceSessionValue,
+    Impl(const FrozenPaneRegistry& paneRegistryValue, workspace::Session& workspaceSessionValue,
          ScenePaneFrameContext& paneFrameContextValue, SceneWorkspacePaneKeys paneKeysValue)
         : paneRegistry(&paneRegistryValue), workspaceSession(&workspaceSessionValue),
           paneFrameContext(&paneFrameContextValue), paneKeys(std::move(paneKeysValue)) {}
@@ -1477,12 +1472,12 @@ struct ProductSurface::Impl {
         -> Result<std::pair<PendingProductFrame, SceneControlsProjection>> {
         PendingProductFrame next;
         next.sceneDocumentGeneration = desc.domain->SceneEdit().DocumentGeneration();
-        SceneViewportTextureSlot texture;
+        scene_viewport::TextureSlot texture;
         if (desc.viewportTextureAvailable && desc.viewportTexture.IsValid()) {
-            texture.state = SceneViewportTextureState::Valid;
+            texture.state = scene_viewport::TextureState::Valid;
             texture.texture = desc.viewportTexture;
         } else {
-            texture.state = SceneViewportTextureState::Unavailable;
+            texture.state = scene_viewport::TextureState::Unavailable;
             texture.unavailableReason = "Scene preview texture is not ready.";
         }
         DUCT_TRY_ASSIGN(auto scene, SceneProjection::Project({.frame = desc.frame,
@@ -1568,8 +1563,8 @@ auto ProductSurface::Create(const ProductSurfaceCreateDesc& desc)
     DUCT_TRY_ASSIGN(const float initialScale,
                     ui_runtime::ResolveUserScaleMultiplier(desc.initialUiScale));
     static_cast<void>(initialScale);
-    DUCT_TRY(ValidateWorkspaceAcceptedState(desc.workspaceSession->AcceptedState(),
-                                                  *desc.paneRegistry));
+    DUCT_TRY(workspace::ValidateAcceptedState(desc.workspaceSession->AcceptedState(),
+                                              *desc.paneRegistry));
     auto impl = std::make_unique<Impl>(*desc.paneRegistry, *desc.workspaceSession,
                                        *desc.paneFrameContext, desc.paneKeys);
     impl->state.uiScale = desc.initialUiScale;
@@ -1836,7 +1831,7 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
         }
         DUCT_TRY(ReconcileFloatingToolWindows(impl_->floatingToolWindows,
                                               accepted.layout.floatingRoots, *desc.chrome));
-        WorkspaceAcceptedState presentation = accepted;
+        workspace::AcceptedState presentation = accepted;
         ApplyFloatingRuntimeGeometry(presentation, impl_->floatingToolWindows);
         DUCT_TRY_ASSIGN(auto tabStyle,
                         editor_widgets::ResolvePaneTabStyle(desc.dguiFrame->Context()));
@@ -1852,7 +1847,7 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
             ++impl_->geometryGeneration;
         }
         next.workspaceGeometry.generation = impl_->geometryGeneration;
-        WorkspaceHostId pointerHost = ResolvePointerHost(input, impl_->floatingToolWindows);
+        workspace::HostId pointerHost = ResolvePointerHost(input, impl_->floatingToolWindows);
         WorkspaceIntentAccumulator workspaceIntents;
 
         const auto productUnitsStyle = BuildSceneProductUnitsStyle(palette);
@@ -1968,23 +1963,23 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
         std::optional<SceneProductUnitsResult> composedUnits;
         auto composeScene = [&]() -> Result<void> {
             const auto primaryRoots = SceneWorkspaceProductRoots(presentation.anchors);
-            DUCT_TRY_ASSIGN(auto primaryWorkspace,
-                            ComposeWorkspaceFrame(
-                                {.paneRegistry = *impl_->paneRegistry,
-                                 .acceptedState = presentation,
-                                 .geometry = workspaceGeometry,
-                                 .roots = primaryRoots,
-                                 .frame = *desc.dguiFrame,
-                                 .feedback = impl_->workspaceSession->Feedback(),
-                                 .host = WorkspaceHostId::Primary(),
-                                 .pointerHost = pointerHost,
-                                 .revision = impl_->workspaceSession->Revision(),
-                                 .geometryGeneration = next.workspaceGeometry.generation,
-                                 .frameDeltaSeconds = desc.frameDeltaSeconds,
-                                 .sizeTier = workspaceGeometry.sizeTier,
-                                 .uiScale = layoutScale,
-                                 .interactionEnabled = productInteractionEnabled,
-                                 .productShell = true}));
+            DUCT_TRY_ASSIGN(
+                auto primaryWorkspace,
+                workspace::ComposeFrame({.paneRegistry = *impl_->paneRegistry,
+                                         .acceptedState = presentation,
+                                         .geometry = workspaceGeometry,
+                                         .roots = primaryRoots,
+                                         .frame = *desc.dguiFrame,
+                                         .feedback = impl_->workspaceSession->Feedback(),
+                                         .host = workspace::HostId::Primary(),
+                                         .pointerHost = pointerHost,
+                                         .revision = impl_->workspaceSession->Revision(),
+                                         .geometryGeneration = next.workspaceGeometry.generation,
+                                         .frameDeltaSeconds = desc.frameDeltaSeconds,
+                                         .sizeTier = workspaceGeometry.sizeTier,
+                                         .uiScale = layoutScale,
+                                         .interactionEnabled = productInteractionEnabled,
+                                         .productShell = true}));
             workspaceIntents.Absorb(std::move(primaryWorkspace));
 
             if (!accepted.layout.floatingRoots.empty()) {
@@ -2046,7 +2041,7 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
         remainingToolboxIntents.reserve(unitsResult.toolboxIntents.size());
         for (auto& intent : unitsResult.toolboxIntents) {
             if (const auto expanded = RequestedContextDeckExpansion(intent); expanded.has_value()) {
-                workspaceIntents.intents.push_back(SetContextDeckExpandedIntent{
+                workspaceIntents.intents.push_back(workspace::SetContextDeckExpandedIntent{
                     .expanded = *expanded,
                     .baseRevision = impl_->workspaceSession->Revision(),
                     .geometryGeneration = next.workspaceGeometry.generation,
@@ -2118,7 +2113,7 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                 return InvalidState<void>("Asset project session changed");
             if (form.dialog.refreshOnly)
                 return desc.domain->ProjectAssets().Refresh();
-            if (form.action == AssetBrowserAction::Trash) {
+            if (form.action == asset_browser::Action::Trash) {
                 if (form.folderTrash) {
                     if (!form.dialog.canCommit)
                         return InvalidState<void>("Folder cannot be moved to Trash");
@@ -2135,11 +2130,11 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                 return desc.domain->ProjectAssets().Trash(form.assetId, *desc.engine->sceneWorld,
                                                           desc.domain->Reflection()->Types());
             }
-            if (form.action == AssetBrowserAction::Restore)
+            if (form.action == asset_browser::Action::Restore)
                 return desc.domain->ProjectAssets().Restore(form.assetId);
             DUCT_TRY_ASSIGN(auto name, io::PathFromUtf8(form.value));
             if (name.empty() ||
-                (form.action != AssetBrowserAction::Move && name.has_parent_path()) ||
+                (form.action != asset_browser::Action::Move && name.has_parent_path()) ||
                 name == "." || name == "..")
                 return InvalidState<void>("Enter one folder name");
             if (!form.parentFolderId.starts_with(kProjectContentRootId))
@@ -2147,11 +2142,10 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
             DUCT_TRY_ASSIGN(auto parent,
                             io::PathFromUtf8(std::string_view(form.parentFolderId)
                                                  .substr(kProjectContentRootId.size())));
-            if (form.action == AssetBrowserAction::NewFolder)
+            if (form.action == asset_browser::Action::NewFolder)
                 return InvalidState<void>("Asset dialog does not create folders");
             return desc.domain->ProjectAssets().Move(
-                form.assetId,
-                form.action == AssetBrowserAction::Rename ? parent / name : name);
+                form.assetId, form.action == asset_browser::Action::Rename ? parent / name : name);
         }();
         if (created.IsErr())
             ApplyAssetOperationFailure(form.dialog, created.GetError());
@@ -2202,7 +2196,7 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
         next.sceneControls.toolRailScrollOffset = units.nextToolRailScrollOffset;
         auto viewportIntents = units.viewportIntents;
         std::erase_if(viewportIntents, [&](const auto& intent) {
-            const auto* drop = std::get_if<DropAssetIntoSceneIntent>(&intent);
+            const auto* drop = std::get_if<scene_viewport::DropAssetIntoSceneIntent>(&intent);
             if (!drop)
                 return false;
             auto placed =
@@ -2259,7 +2253,7 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                     next.assetBrowser, *pending.assetBrowser, pending.paneIntents.assetBrowser,
                     assetCapabilities, &desc.domain->ProjectAssets(), desc.engine->window,
                     &dispatchedBrowser));
-                std::optional<AssetBrowserAction> pathAction;
+                std::optional<asset_browser::Action> pathAction;
                 std::optional<std::string> newFolderParent;
                 std::optional<std::string> beginRenameId;
                 std::optional<std::string> trashFolderId;
@@ -2365,7 +2359,7 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                         const auto folder = std::ranges::find(impl_->assetCatalog->Folders(),
                                                               *beginRenameId,
                                                               &ProjectContentFolder::stableId);
-                        if (folder->parentIndex == kAssetBrowserNoFolder)
+                        if (folder->parentIndex == asset_browser::kNoFolder)
                             DUCT_TRY(rejectFolderCommand("Content root cannot be renamed"));
                         else {
                             impl_->folderEdit = AssetBrowserFolderEdit{
@@ -2429,7 +2423,7 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                                                               *trashFolderId,
                                                               &ProjectContentFolder::stableId);
                         if (!folder->contentFolder ||
-                            folder->parentIndex == kAssetBrowserNoFolder)
+                            folder->parentIndex == asset_browser::kNoFolder)
                             DUCT_TRY(rejectFolderCommand("Content root cannot be deleted"));
                         else {
                             std::filesystem::path activeSceneSource;
@@ -2454,7 +2448,7 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                                     auto confirmation = std::move(prepared).Unwrap();
                                     confirmation.dialog.sessionEpoch = snapshot->sessionEpoch;
                                     impl_->assetPathForm = AssetPathForm{
-                                        .action = AssetBrowserAction::Trash,
+                                        .action = asset_browser::Action::Trash,
                                         .value = confirmation.dialog.listing,
                                         .parentFolderId = std::move(confirmation.folderId),
                                         .dialog = std::move(confirmation.dialog),
@@ -2477,7 +2471,7 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                                       .parentFolderId = next.assetBrowser.currentFolderId,
                                       .dialog = {.sessionEpoch = snapshot->sessionEpoch},
                                       .revision = snapshot->revision};
-                    if (*pathAction != AssetBrowserAction::NewFolder) {
+                    if (*pathAction != asset_browser::Action::NewFolder) {
                         const auto selected =
                             std::ranges::find_if(snapshot->catalog.assets, [&](const auto& record) {
                                 return record.assetId &&
@@ -2490,7 +2484,7 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                         DUCT_TRY_ASSIGN(
                             impl_->assetPathForm->value,
                             io::PathToGenericUtf8(
-                                *pathAction == AssetBrowserAction::Rename
+                                *pathAction == asset_browser::Action::Rename
                                     ? sourcePath.filename()
                                     : (snapshot->catalog.projectRoot / sourcePath)
                                           .lexically_relative(snapshot->catalog.contentRoot)));
@@ -2517,70 +2511,72 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
     }
 
     for (const auto& intent : pending.workspaceIntents) {
-        if (const auto* activate = std::get_if<ActivatePaneTabIntent>(&intent)) {
+        if (const auto* activate = std::get_if<workspace::ActivatePaneTabIntent>(&intent)) {
             DUCT_TRY(impl_->workspaceSession->ActivatePaneTab(*activate));
-        } else if (const auto* close = std::get_if<ClosePaneIntent>(&intent)) {
+        } else if (const auto* close = std::get_if<workspace::ClosePaneIntent>(&intent)) {
             DUCT_TRY(
                 impl_->workspaceSession->ClosePane(*close, *pending.workspaceGeometry.geometry));
-        } else if (const auto* show = std::get_if<ShowPaneIntent>(&intent)) {
+        } else if (const auto* show = std::get_if<workspace::ShowPaneIntent>(&intent)) {
             DUCT_TRY(impl_->workspaceSession->ShowPane(*show, *pending.workspaceGeometry.geometry,
                                                        impl_->paneKeys));
-        } else if (const auto* reset = std::get_if<ResetWorkspaceLayoutIntent>(&intent)) {
+        } else if (const auto* reset = std::get_if<workspace::ResetLayoutIntent>(&intent)) {
             DUCT_TRY(impl_->workspaceSession->ResetWorkspace(
                 *reset, *pending.workspaceGeometry.geometry, impl_->paneKeys,
                 pending.productLayout.workspaceMetrics));
-        } else if (const auto* resizePress =
-                       std::get_if<PressWorkspaceResizeIntent>(&intent)) {
+        } else if (const auto* resizePress = std::get_if<workspace::PressResizeIntent>(&intent)) {
             DUCT_TRY(impl_->workspaceSession->PressResize(*resizePress,
                                                           *pending.workspaceGeometry.geometry));
-        } else if (const auto* resizeMove = std::get_if<MoveWorkspaceResizeIntent>(&intent)) {
+        } else if (const auto* resizeMove = std::get_if<workspace::MoveResizeIntent>(&intent)) {
             DUCT_TRY(impl_->workspaceSession->MoveResize(*resizeMove));
         } else if (const auto* resizeRelease =
-                       std::get_if<ReleaseWorkspaceResizeIntent>(&intent)) {
+                       std::get_if<workspace::ReleaseResizeIntent>(&intent)) {
             DUCT_TRY(impl_->workspaceSession->ReleaseResize(*resizeRelease));
-        } else if (const auto* press = std::get_if<PressPaneTabIntent>(&intent)) {
+        } else if (const auto* press = std::get_if<workspace::PressPaneTabIntent>(&intent)) {
             DUCT_TRY(impl_->workspaceSession->PressPaneTab(*press));
-        } else if (const auto* move = std::get_if<MovePaneTabIntent>(&intent)) {
-            const WorkspaceGeometry* geometry = pending.workspaceGeometry.geometry.has_value()
-                                                          ? &*pending.workspaceGeometry.geometry
-                                                          : nullptr;
+        } else if (const auto* move = std::get_if<workspace::MovePaneTabIntent>(&intent)) {
+            const workspace::Geometry* geometry = pending.workspaceGeometry.geometry.has_value()
+                                                      ? &*pending.workspaceGeometry.geometry
+                                                      : nullptr;
             DUCT_TRY(impl_->workspaceSession->MovePaneTab(*move, geometry));
-        } else if (const auto* release = std::get_if<ReleasePaneTabIntent>(&intent)) {
-            const WorkspaceGeometry* geometry = pending.workspaceGeometry.geometry.has_value()
-                                                          ? &*pending.workspaceGeometry.geometry
-                                                          : nullptr;
+        } else if (const auto* release = std::get_if<workspace::ReleasePaneTabIntent>(&intent)) {
+            const workspace::Geometry* geometry = pending.workspaceGeometry.geometry.has_value()
+                                                      ? &*pending.workspaceGeometry.geometry
+                                                      : nullptr;
             DUCT_TRY(impl_->workspaceSession->ReleasePaneTab(*release, geometry));
         } else if (const auto* spanPress =
-                       std::get_if<PressBottomStripSpanGripIntent>(&intent)) {
+                       std::get_if<workspace::PressBottomStripSpanGripIntent>(&intent)) {
             DUCT_TRY(impl_->workspaceSession->PressBottomStripSpanGrip(*spanPress));
         } else if (const auto* spanMove =
-                       std::get_if<MoveBottomStripSpanGripIntent>(&intent)) {
+                       std::get_if<workspace::MoveBottomStripSpanGripIntent>(&intent)) {
             DUCT_TRY(impl_->workspaceSession->MoveBottomStripSpanGrip(
                 *spanMove, *pending.workspaceGeometry.geometry));
         } else if (const auto* spanRelease =
-                       std::get_if<ReleaseBottomStripSpanGripIntent>(&intent)) {
+                       std::get_if<workspace::ReleaseBottomStripSpanGripIntent>(&intent)) {
             DUCT_TRY(impl_->workspaceSession->ReleaseBottomStripSpanGrip(*spanRelease));
-        } else if (const auto* groupPress = std::get_if<PressPaneGroupDragIntent>(&intent)) {
+        } else if (const auto* groupPress =
+                       std::get_if<workspace::PressPaneGroupDragIntent>(&intent)) {
             DUCT_TRY(impl_->workspaceSession->PressPaneGroupDrag(*groupPress));
-        } else if (const auto* groupMove = std::get_if<MovePaneGroupDragIntent>(&intent)) {
-            const WorkspaceGeometry* geometry = pending.workspaceGeometry.geometry.has_value()
-                                                          ? &*pending.workspaceGeometry.geometry
-                                                          : nullptr;
+        } else if (const auto* groupMove =
+                       std::get_if<workspace::MovePaneGroupDragIntent>(&intent)) {
+            const workspace::Geometry* geometry = pending.workspaceGeometry.geometry.has_value()
+                                                      ? &*pending.workspaceGeometry.geometry
+                                                      : nullptr;
             DUCT_TRY(impl_->workspaceSession->MovePaneGroupDrag(*groupMove, geometry));
         } else if (const auto* groupRelease =
-                       std::get_if<ReleasePaneGroupDragIntent>(&intent)) {
-            const WorkspaceGeometry* geometry = pending.workspaceGeometry.geometry.has_value()
-                                                          ? &*pending.workspaceGeometry.geometry
-                                                          : nullptr;
+                       std::get_if<workspace::ReleasePaneGroupDragIntent>(&intent)) {
+            const workspace::Geometry* geometry = pending.workspaceGeometry.geometry.has_value()
+                                                      ? &*pending.workspaceGeometry.geometry
+                                                      : nullptr;
             DUCT_TRY(impl_->workspaceSession->ReleasePaneGroupDrag(*groupRelease, geometry));
         } else if (const auto* closeFloating =
-                       std::get_if<CloseFloatingWindowIntent>(&intent)) {
+                       std::get_if<workspace::CloseFloatingWindowIntent>(&intent)) {
             DUCT_TRY(impl_->workspaceSession->CloseFloatingWindow(*closeFloating));
-        } else if (const auto* deck = std::get_if<SetContextDeckExpandedIntent>(&intent)) {
+        } else if (const auto* deck =
+                       std::get_if<workspace::SetContextDeckExpandedIntent>(&intent)) {
             DUCT_TRY(impl_->workspaceSession->SetContextDeckExpanded(
                 *deck, *pending.workspaceGeometry.geometry));
         } else if (const auto* collapse =
-                       std::get_if<SetBottomStripCollapsedIntent>(&intent)) {
+                       std::get_if<workspace::SetBottomStripCollapsedIntent>(&intent)) {
             DUCT_TRY(impl_->workspaceSession->SetBottomStripCollapsed(
                 *collapse, *pending.workspaceGeometry.geometry));
         }
@@ -2594,12 +2590,12 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
     }
 
     if (!impl_->workspaceSession->Feedback().IsWorkspaceGestureActive()) {
-        std::vector<FloatingWindowPlacement> livePlacements;
+        std::vector<workspace::FloatingWindowPlacement> livePlacements;
         livePlacements.reserve(pending.floatingWindowPlacements.size());
         const auto& floatingRoots = impl_->workspaceSession->AcceptedState().layout.floatingRoots;
         for (const auto& placement : pending.floatingWindowPlacements) {
             if (std::ranges::find(floatingRoots, placement.window,
-                                  &WorkspaceFloatingRoot::windowId) != floatingRoots.end()) {
+                                  &workspace::FloatingRoot::windowId) != floatingRoots.end()) {
                 livePlacements.push_back(placement);
             }
         }

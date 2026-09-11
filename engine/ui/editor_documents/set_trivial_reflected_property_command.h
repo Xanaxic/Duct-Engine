@@ -12,7 +12,7 @@
 #include <variant>
 
 namespace duct::scene {
-class SceneWorld;
+class World;
 } // namespace duct::scene
 
 namespace duct::editor_documents {
@@ -42,7 +42,7 @@ class SetTrivialReflectedPropertyCommand final : public editor_framework::IComma
                                        core::PropertyInfo property, PropertyValue oldValue,
                                        PropertyValue newValue);
 
-    [[nodiscard]] static auto Create(scene::SceneWorld& sceneWorld,
+    [[nodiscard]] static auto Create(scene::World& sceneWorld,
                                      const ecs::ComponentEditorRegistry& editors,
                                      core::SceneEntityId sceneId, std::uint64_t componentTypeHash,
                                      core::PropertyInfo property, const void* newValue)

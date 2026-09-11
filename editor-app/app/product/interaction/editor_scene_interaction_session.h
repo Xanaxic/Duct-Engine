@@ -20,7 +20,7 @@ class IDocument;
 } // namespace duct::editor_framework
 
 namespace duct::scene {
-class SceneWorld;
+class World;
 } // namespace duct::scene
 
 namespace duct::editor {
@@ -102,7 +102,7 @@ class SceneInteractionSession final {
                                   editor_widgets::GizmoOperation operation,
                                   scene::Transform before,
                                   editor_framework::IDocument& document) -> Result<void>;
-    [[nodiscard]] auto PreviewGizmo(scene::SceneWorld& world, const scene::Transform& candidate)
+    [[nodiscard]] auto PreviewGizmo(scene::World& world, const scene::Transform& candidate)
         -> Result<void>;
     [[nodiscard]] auto CommitGizmo(const scene::Transform& after) -> Result<void>;
     [[nodiscard]] auto FinishWithoutCommand() -> Result<void>;

@@ -86,7 +86,7 @@ auto RunGpuMeshUploadIntegration() -> duct::tests::rendering::GpuTestOutcome {
     duct::log::SetLevel(duct::log::Level::Info);
 
     // ── Create platform and window ──────────────────────────────────
-    duct::platform::PlatformInitDesc platformDesc;
+    duct::platform::InitDesc platformDesc;
     platformDesc.appName = "Duct Test - GPU Mesh Upload";
 
     auto platformResult = duct::platform::Platform::Create(platformDesc);
@@ -152,8 +152,8 @@ auto RunGpuMeshUploadIntegration() -> duct::tests::rendering::GpuTestOutcome {
     std::printf("[INFO] RHI device created (backend=Vulkan).\n");
 
     // ── Create GpuRuntime ──────────────────────────────────────────
-    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
-        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = device.get()});
+    auto runtimeResult =
+        duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{.device = device.get()});
     if (runtimeResult.IsErr()) {
         PrintResultError("GpuRuntime::Create", runtimeResult);
         std::printf("[FAIL] Failed to create GpuRuntime.\n");

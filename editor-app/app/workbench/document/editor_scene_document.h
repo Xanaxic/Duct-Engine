@@ -15,7 +15,7 @@
 
 namespace duct::scene {
 class Serializer;
-class SceneWorld;
+class World;
 } // namespace duct::scene
 
 namespace duct::editor {
@@ -24,14 +24,12 @@ class ProjectAssets;
 
 class SceneDocument final : public editor_framework::IDocument {
   public:
-    [[nodiscard]] static auto Create(SceneDocumentSource source, scene::SceneWorld& world,
-                                     const scene::Serializer& serializer,
-                                     editor_framework::CommandStack& commandStack,
-                                     std::optional<std::filesystem::path> projectContentRoot,
-                                     std::uint64_t transientHandle, bool requiresInitialSave,
-                                     std::optional<std::filesystem::path> projectRoot = {},
-                                     ProjectAssets* projectAssets = nullptr)
-        -> Result<std::unique_ptr<SceneDocument>>;
+    [[nodiscard]] static auto
+    Create(SceneDocumentSource source, scene::World& world, const scene::Serializer& serializer,
+           editor_framework::CommandStack& commandStack,
+           std::optional<std::filesystem::path> projectContentRoot, std::uint64_t transientHandle,
+           bool requiresInitialSave, std::optional<std::filesystem::path> projectRoot = {},
+           ProjectAssets* projectAssets = nullptr) -> Result<std::unique_ptr<SceneDocument>>;
 
     [[nodiscard]] static auto BuildDocumentIdForSource(const SceneDocumentSource& source,
                                                        std::uint64_t transientHandle)
@@ -92,11 +90,10 @@ class SceneDocument final : public editor_framework::IDocument {
 
   private:
     SceneDocument(editor_framework::DocumentId id, SceneDocumentSource source,
-                        std::string displayName, scene::SceneWorld& world,
-                        const scene::Serializer& serializer,
-                        editor_framework::CommandStack& commandStack,
-                        std::optional<std::filesystem::path> projectContentRoot,
-                        bool requiresInitialSave);
+                  std::string displayName, scene::World& world, const scene::Serializer& serializer,
+                  editor_framework::CommandStack& commandStack,
+                  std::optional<std::filesystem::path> projectContentRoot,
+                  bool requiresInitialSave);
 
     [[nodiscard]] auto BuildSaveContext() const -> SceneDocumentSaveContext;
     [[nodiscard]] auto AdmitWrite() const -> Result<void>;
@@ -107,7 +104,7 @@ class SceneDocument final : public editor_framework::IDocument {
     editor_framework::DocumentId id_;
     SceneDocumentSource source_;
     std::string displayName_;
-    scene::SceneWorld* world_ = nullptr;
+    scene::World* world_ = nullptr;
     const scene::Serializer* serializer_ = nullptr;
     editor_framework::CommandStack* commandStack_ = nullptr;
     std::optional<std::filesystem::path> projectContentRoot_;

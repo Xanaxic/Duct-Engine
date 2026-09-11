@@ -22,9 +22,9 @@
 
 namespace duct::rhi::d3d12 {
 
-struct D3D12GraphicsPipelineDesc {
-    const D3D12ShaderModule* vertexShader = nullptr;
-    const D3D12ShaderModule* fragmentShader = nullptr;
+struct GraphicsPipelineDesc {
+    const ShaderModule* vertexShader = nullptr;
+    const ShaderModule* fragmentShader = nullptr;
     const RootSignature* rootSignature = nullptr;
     Format colorAttachmentFormat = Format::Undefined;
     PrimitiveTopology topology = PrimitiveTopology::TriangleList;
@@ -35,17 +35,17 @@ struct D3D12GraphicsPipelineDesc {
     bool enableDebugLabels = true;
 };
 
-class D3D12GraphicsPipeline {
+class GraphicsPipeline {
   public:
-    D3D12GraphicsPipeline() noexcept = default;
+    GraphicsPipeline() noexcept = default;
 
-    D3D12GraphicsPipeline(const D3D12GraphicsPipeline&) = delete;
-    auto operator=(const D3D12GraphicsPipeline&) -> D3D12GraphicsPipeline& = delete;
-    D3D12GraphicsPipeline(D3D12GraphicsPipeline&&) noexcept = default;
-    auto operator=(D3D12GraphicsPipeline&&) noexcept -> D3D12GraphicsPipeline& = default;
+    GraphicsPipeline(const GraphicsPipeline&) = delete;
+    auto operator=(const GraphicsPipeline&) -> GraphicsPipeline& = delete;
+    GraphicsPipeline(GraphicsPipeline&&) noexcept = default;
+    auto operator=(GraphicsPipeline&&) noexcept -> GraphicsPipeline& = default;
 
-    [[nodiscard]] static auto Create(ID3D12Device& device, const D3D12GraphicsPipelineDesc& desc)
-        -> Result<D3D12GraphicsPipeline>;
+    [[nodiscard]] static auto Create(ID3D12Device& device, const GraphicsPipelineDesc& desc)
+        -> Result<GraphicsPipeline>;
 
     [[nodiscard]] auto Native() const noexcept -> ID3D12PipelineState* {
         return pipelineState_.Get();
@@ -54,7 +54,7 @@ class D3D12GraphicsPipeline {
     [[nodiscard]] auto IsValid() const noexcept -> bool { return pipelineState_ != nullptr; }
 
   private:
-    explicit D3D12GraphicsPipeline(Microsoft::WRL::ComPtr<ID3D12PipelineState> pipelineState);
+    explicit GraphicsPipeline(Microsoft::WRL::ComPtr<ID3D12PipelineState> pipelineState);
 
     Microsoft::WRL::ComPtr<ID3D12PipelineState> pipelineState_;
 };

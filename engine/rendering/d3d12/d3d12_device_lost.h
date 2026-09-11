@@ -23,27 +23,26 @@
 
 namespace duct::rhi::d3d12 {
 
-[[nodiscard]] auto D3D12HResultMessage(const char* operation, HRESULT result) -> std::string;
-[[nodiscard]] auto IsD3D12DeviceRemovedResult(HRESULT result) noexcept -> bool;
-[[nodiscard]] auto FormatD3D12DredAutoBreadcrumbs(const D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT& output)
+[[nodiscard]] auto HResultMessage(const char* operation, HRESULT result) -> std::string;
+[[nodiscard]] auto IsDeviceRemovedResult(HRESULT result) noexcept -> bool;
+[[nodiscard]] auto FormatDredAutoBreadcrumbs(const D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT& output)
     -> std::string;
-[[nodiscard]] auto FormatD3D12DredPageFault(const D3D12_DRED_PAGE_FAULT_OUTPUT& output)
-    -> std::string;
-[[nodiscard]] auto CaptureD3D12DredDiagnostics(ID3D12Device& device) -> std::string;
+[[nodiscard]] auto FormatDredPageFault(const D3D12_DRED_PAGE_FAULT_OUTPUT& output) -> std::string;
+[[nodiscard]] auto CaptureDredDiagnostics(ID3D12Device& device) -> std::string;
 
-[[nodiscard]] auto MakeD3D12Error(const char* operation, HRESULT operationResult,
-                                  ErrorCode fallbackCode = ErrorCode::BackendFailure,
+[[nodiscard]] auto MakeError(const char* operation, HRESULT operationResult,
+                             ErrorCode fallbackCode = ErrorCode::BackendFailure,
+                             std::source_location location = std::source_location::current())
+    -> Error;
+
+[[nodiscard]] auto MakeWin32Error(const char* operation, DWORD nativeError,
+                                  ErrorCode fallbackCode = ErrorCode::PlatformFailure,
                                   std::source_location location = std::source_location::current())
     -> Error;
 
-[[nodiscard]] auto
-MakeD3D12Win32Error(const char* operation, DWORD nativeError,
-                    ErrorCode fallbackCode = ErrorCode::PlatformFailure,
-                    std::source_location location = std::source_location::current()) -> Error;
-
 // Backend-private helper that mirrors the public Device device-lost observer seam.
 // Future present/fence paths call RecordIfDeviceRemoved after any terminal D3D12/DXGI failure.
-class D3D12DeviceLostTracker {
+class DeviceLostTracker {
   public:
     [[nodiscard]] auto IsDeviceLost() const noexcept -> bool;
     [[nodiscard]] auto LostInfo() const noexcept -> const DeviceLostInfo&;
@@ -60,23 +59,24 @@ class D3D12DeviceLostTracker {
     DeviceLostObserverRegistry observers_;
 };
 
-[[nodiscard]] auto ClassifyD3D12Failure(D3D12DeviceLostTracker& tracker, const char* operation,
-                                        HRESULT operationResult, ID3D12Device* device) -> ErrorCode;
+[[nodiscard]] auto ClassifyFailure(DeviceLostTracker& tracker, const char* operation,
+                                   HRESULT operationResult, ID3D12Device* device) -> ErrorCode;
 
-[[nodiscard]] auto MakeD3D12Error(D3D12DeviceLostTracker& tracker, const char* operation,
-                                  HRESULT operationResult, ID3D12Device* device,
-                                  ErrorCode fallbackCode = ErrorCode::BackendFailure,
-                                  std::source_location location = std::source_location::current())
+[[nodiscard]] auto MakeError(DeviceLostTracker& tracker, const char* operation,
+                             HRESULT operationResult, ID3D12Device* device,
+                             ErrorCode fallbackCode = ErrorCode::BackendFailure,
+                             std::source_location location = std::source_location::current())
     -> Error;
 
-[[nodiscard]] auto HandleCommandListCloseFailure(
-    D3D12DeviceLostTracker& tracker, HRESULT closeResult, ID3D12Device* device,
-    const std::function<Result<void>()>& recreateClosedCommandList) -> Result<void>;
+[[nodiscard]] auto
+HandleCommandListCloseFailure(DeviceLostTracker& tracker, HRESULT closeResult, ID3D12Device* device,
+                              const std::function<Result<void>()>& recreateClosedCommandList)
+    -> Result<void>;
 
-[[nodiscard]] auto MakeUntrackableSubmissionError(D3D12DeviceLostTracker& tracker,
-                                                      std::string message, Error&& cause) -> Error;
+[[nodiscard]] auto MakeUntrackableSubmissionError(DeviceLostTracker& tracker, std::string message,
+                                                  Error&& cause) -> Error;
 
-[[nodiscard]] auto RecordSubmittedFenceSignalFailure(D3D12DeviceLostTracker& tracker,
-                                                          Error&& signalFailure) -> Error;
+[[nodiscard]] auto RecordSubmittedFenceSignalFailure(DeviceLostTracker& tracker,
+                                                     Error&& signalFailure) -> Error;
 
 } // namespace duct::rhi::d3d12

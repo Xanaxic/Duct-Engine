@@ -8,28 +8,27 @@
 namespace duct::editor {
 
 struct ProductLayout {
-    WorkspaceLogicalRect titleBar;
-    WorkspaceLogicalRect globalToolbar;
-    WorkspaceLogicalRect workspaceBackground;
-    WorkspaceLogicalRect contextToolbar;
-    WorkspaceLogicalRect workspace;
-    WorkspaceLogicalRect statusBar;
-    WorkspaceSizeContract viewportSizeContract;
+    workspace::LogicalRect titleBar;
+    workspace::LogicalRect globalToolbar;
+    workspace::LogicalRect workspaceBackground;
+    workspace::LogicalRect contextToolbar;
+    workspace::LogicalRect workspace;
+    workspace::LogicalRect statusBar;
+    workspace::SizeContract viewportSizeContract;
     SceneWorkspaceLayoutMetrics workspaceMetrics;
 };
 
 struct ResetConfirmationLayout {
-    WorkspaceLogicalRect modal;
-    WorkspaceLogicalRect header;
-    WorkspaceLogicalRect body;
-    WorkspaceLogicalRect footer;
+    workspace::LogicalRect modal;
+    workspace::LogicalRect header;
+    workspace::LogicalRect body;
+    workspace::LogicalRect footer;
 };
 
 [[nodiscard]] auto ResolveProductLayout(float width, float height,
                                               ui_runtime::LayoutScale uiScale)
     -> Result<ProductLayout>;
-[[nodiscard]] auto PlaceProductLayout(ProductLayout layout,
-                                            WorkspaceLogicalPoint origin)
+[[nodiscard]] auto PlaceProductLayout(ProductLayout layout, workspace::LogicalPoint origin)
     -> Result<ProductLayout>;
 [[nodiscard]] auto ResolveResetConfirmationLayout(float originX, float originY,
                                                         ui_runtime::LayoutScale uiScale)

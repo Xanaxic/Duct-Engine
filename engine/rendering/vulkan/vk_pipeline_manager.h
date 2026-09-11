@@ -17,43 +17,43 @@
 
 namespace duct::rhi::vulkan {
 
-struct VulkanPipelineManagerCallbacks {
+struct PipelineManagerCallbacks {
     std::function<bool()> isDeviceLost;
     std::function<std::string(const char*)> deviceLostMessage;
-    std::function<Result<std::reference_wrapper<VulkanDescriptorLayout>>(BindGroupLayoutHandle)>
+    std::function<Result<std::reference_wrapper<DescriptorLayout>>(BindGroupLayoutHandle)>
         getDescriptorLayout;
 };
 
-struct VulkanPipelineManagerInitInfo {
+struct PipelineManagerInitInfo {
     VkDevice device = VK_NULL_HANDLE;
     std::uint32_t maxBindGroups = 0;
     std::uint32_t maxPushConstantBytes = 0;
-    VulkanPipelineManagerCallbacks callbacks;
+    PipelineManagerCallbacks callbacks;
 };
 
-class VulkanPipelineManager {
+class PipelineManager {
   public:
-    VulkanPipelineManager() noexcept = default;
-    ~VulkanPipelineManager();
+    PipelineManager() noexcept = default;
+    ~PipelineManager();
 
-    VulkanPipelineManager(const VulkanPipelineManager&) = delete;
-    auto operator=(const VulkanPipelineManager&) -> VulkanPipelineManager& = delete;
-    VulkanPipelineManager(VulkanPipelineManager&& other) noexcept = delete;
-    auto operator=(VulkanPipelineManager&& other) noexcept -> VulkanPipelineManager& = delete;
+    PipelineManager(const PipelineManager&) = delete;
+    auto operator=(const PipelineManager&) -> PipelineManager& = delete;
+    PipelineManager(PipelineManager&& other) noexcept = delete;
+    auto operator=(PipelineManager&& other) noexcept -> PipelineManager& = delete;
 
-    [[nodiscard]] auto Init(VulkanPipelineManagerInitInfo info) -> Result<void>;
+    [[nodiscard]] auto Init(PipelineManagerInitInfo info) -> Result<void>;
     void Shutdown() noexcept;
 
     [[nodiscard]] auto CreateShaderModule(const ShaderModuleDesc& desc) -> Result<ShaderHandle>;
     void DestroyShaderModule(ShaderHandle handle) noexcept;
     [[nodiscard]] auto GetShaderModule(ShaderHandle handle)
-        -> Result<std::reference_wrapper<VulkanShaderModule>>;
+        -> Result<std::reference_wrapper<ShaderModule>>;
 
     [[nodiscard]] auto CreatePipelineLayout(const PipelineLayoutDesc& desc)
         -> Result<PipelineHandle>;
     void DestroyPipelineLayout(PipelineHandle handle) noexcept;
     [[nodiscard]] auto GetPipelineLayout(PipelineHandle handle)
-        -> Result<std::reference_wrapper<VulkanPipelineLayout>>;
+        -> Result<std::reference_wrapper<PipelineLayout>>;
     [[nodiscard]] auto GetPipelineLayoutBindGroupLayouts(PipelineHandle handle) const
         -> Result<std::reference_wrapper<const std::vector<BindGroupLayoutHandle>>>;
 
@@ -61,22 +61,22 @@ class VulkanPipelineManager {
         -> Result<PipelineHandle>;
     void DestroyGraphicsPipeline(PipelineHandle handle) noexcept;
     [[nodiscard]] auto GetGraphicsPipeline(PipelineHandle handle)
-        -> Result<std::reference_wrapper<VulkanGraphicsPipeline>>;
+        -> Result<std::reference_wrapper<GraphicsPipeline>>;
 
   private:
     struct ShaderEntry {
-        VulkanShaderModule shader;
+        ShaderModule shader;
         std::uint32_t generation = 0;
     };
 
     struct PipelineLayoutEntry {
-        VulkanPipelineLayout layout;
+        PipelineLayout layout;
         std::vector<BindGroupLayoutHandle> bindGroupLayouts;
         std::uint32_t generation = 0;
     };
 
     struct PipelineEntry {
-        VulkanGraphicsPipeline pipeline;
+        GraphicsPipeline pipeline;
         std::uint32_t generation = 0;
     };
 
@@ -87,7 +87,7 @@ class VulkanPipelineManager {
     VkDevice device_ = VK_NULL_HANDLE;
     std::uint32_t maxBindGroups_ = 0;
     std::uint32_t maxPushConstantBytes_ = 0;
-    VulkanPipelineManagerCallbacks callbacks_{};
+    PipelineManagerCallbacks callbacks_{};
     std::vector<ShaderEntry> shaders_;
     std::vector<std::uint32_t> freeShaderIndices_;
     std::vector<PipelineLayoutEntry> pipelineLayouts_;

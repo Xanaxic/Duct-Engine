@@ -3,31 +3,31 @@
 #include <array>
 #include <string_view>
 
-namespace duct::editor {
+namespace duct::editor::project_manager {
 namespace {
 
-using TagTone = ProjectManagerTagTone;
-using TemplateSource = ProjectManagerTemplateSource;
+using TagTone = TagTone;
+using TemplateSource = TemplateSource;
 
 constexpr std::array kFftOceanTags{
-    ProjectManagerTagView{"C++"},
-    ProjectManagerTagView{"Vulkan"},
-    ProjectManagerTagView{"WIP", TagTone::Warning},
+    TagView{"C++"},
+    TagView{"Vulkan"},
+    TagView{"WIP", TagTone::Warning},
 };
 constexpr std::array kMaterialLabProjectTags{
-    ProjectManagerTagView{"C++"},
-    ProjectManagerTagView{"Vulkan"},
-    ProjectManagerTagView{"Sample", TagTone::Info},
+    TagView{"C++"},
+    TagView{"Vulkan"},
+    TagView{"Sample", TagTone::Info},
 };
 constexpr std::array kDuctSandboxTags{
-    ProjectManagerTagView{"C++"},
-    ProjectManagerTagView{"Vulkan"},
-    ProjectManagerTagView{"Jolt"},
-    ProjectManagerTagView{"WIP", TagTone::Warning},
+    TagView{"C++"},
+    TagView{"Vulkan"},
+    TagView{"Jolt"},
+    TagView{"WIP", TagTone::Warning},
 };
 
 const std::array kProjects{
-    ProjectManagerProjectView{
+    ProjectView{
         .stableId = "preview.project.fft_ocean",
         .name = "FFT Ocean",
         .path = R"(D:\project\FFT OCEAN)",
@@ -39,7 +39,7 @@ const std::array kProjects{
         .lastEdited = "2026-07-02",
         .projectType = "C++ Project",
     },
-    ProjectManagerProjectView{
+    ProjectView{
         .stableId = "preview.project.material_lab",
         .name = "Material Lab",
         .path = R"(D:\duct\samples\material_lab)",
@@ -50,7 +50,7 @@ const std::array kProjects{
         .lastEdited = "2026-07-01",
         .projectType = "C++ Project",
     },
-    ProjectManagerProjectView{
+    ProjectView{
         .stableId = "preview.project.duct_sandbox",
         .name = "Duct Sandbox",
         .path = R"(D:\duct\sandbox)",
@@ -61,7 +61,7 @@ const std::array kProjects{
         .lastEdited = "2026-06-29",
         .projectType = "C++ Project",
     },
-    ProjectManagerProjectView{
+    ProjectView{
         .stableId = "preview.project.desert_test",
         .name = "Desert Test",
         .path = R"(D:\project\Desert Test)",
@@ -73,7 +73,7 @@ const std::array kProjects{
         .lastEdited = "2026-06-20",
         .projectType = "C++ Project",
     },
-    ProjectManagerProjectView{
+    ProjectView{
         .stableId = "preview.project.old_prototype",
         .name = "Old Prototype",
         .path = R"(D:\backup\old_prototype)",
@@ -89,24 +89,24 @@ const std::array kProjects{
 };
 
 constexpr std::array kEmptyProjectTags{
-    ProjectManagerTagView{"Built-in", TagTone::Warning},
-    ProjectManagerTagView{"Duct 0.1+"},
+    TagView{"Built-in", TagTone::Warning},
+    TagView{"Duct 0.1+"},
 };
 constexpr std::array kBasic3dTags{
-    ProjectManagerTagView{"Built-in", TagTone::Warning},
-    ProjectManagerTagView{"Duct 0.1+"},
+    TagView{"Built-in", TagTone::Warning},
+    TagView{"Duct 0.1+"},
 };
 constexpr std::array kMaterialLabTemplateTags{
-    ProjectManagerTagView{"Built-in", TagTone::Warning},
-    ProjectManagerTagView{"Rendering", TagTone::Info},
+    TagView{"Built-in", TagTone::Warning},
+    TagView{"Rendering", TagTone::Info},
 };
 constexpr std::array kFirstPersonTags{
-    ProjectManagerTagView{"Custom"},
-    ProjectManagerTagView{"Gameplay", TagTone::Success},
+    TagView{"Custom"},
+    TagView{"Gameplay", TagTone::Success},
 };
 constexpr std::array kPhysicsSandboxTags{
-    ProjectManagerTagView{"Custom"},
-    ProjectManagerTagView{"Jolt", TagTone::Success},
+    TagView{"Custom"},
+    TagView{"Jolt", TagTone::Success},
 };
 
 constexpr std::array<std::string_view, 4> kEmptyProjectIncludes{
@@ -141,7 +141,7 @@ constexpr std::array<std::string_view, 4> kPhysicsSandboxIncludes{
 };
 
 const std::array kTemplates{
-    ProjectManagerTemplateView{
+    TemplateView{
         .stableId = "preview.template.empty_project",
         .name = "Empty Project",
         .category = "Built-in Template",
@@ -152,7 +152,7 @@ const std::array kTemplates{
         .tags = kEmptyProjectTags,
         .includes = kEmptyProjectIncludes,
     },
-    ProjectManagerTemplateView{
+    TemplateView{
         .stableId = "preview.template.basic_3d",
         .name = "Basic 3D",
         .category = "Built-in Template",
@@ -163,7 +163,7 @@ const std::array kTemplates{
         .tags = kBasic3dTags,
         .includes = kBasic3dIncludes,
     },
-    ProjectManagerTemplateView{
+    TemplateView{
         .stableId = "preview.template.material_lab",
         .name = "Material Lab",
         .category = "Built-in Template",
@@ -174,7 +174,7 @@ const std::array kTemplates{
         .tags = kMaterialLabTemplateTags,
         .includes = kMaterialLabIncludes,
     },
-    ProjectManagerTemplateView{
+    TemplateView{
         .stableId = "preview.template.first_person",
         .name = "First Person",
         .category = "Custom Template",
@@ -185,7 +185,7 @@ const std::array kTemplates{
         .tags = kFirstPersonTags,
         .includes = kFirstPersonIncludes,
     },
-    ProjectManagerTemplateView{
+    TemplateView{
         .stableId = "preview.template.physics_sandbox",
         .name = "Physics Sandbox",
         .category = "Custom Template",
@@ -198,7 +198,7 @@ const std::array kTemplates{
     },
 };
 
-constexpr ProjectManagerSummaryView kSummary{
+constexpr SummaryView kSummary{
     .statusEngineText = "Duct Engine 0.1.0-dev",
     .projectCountText = "4 projects indexed",
     .lastScanText = "Last scan: 14:32",
@@ -208,7 +208,7 @@ constexpr ProjectManagerSummaryView kSummary{
     .customTemplateEngineText = "Duct 0.1+",
 };
 
-constexpr ProjectManagerSummaryView kEmptySummary{
+constexpr SummaryView kEmptySummary{
     .statusEngineText = "Duct Engine 0.1.0-dev",
     .projectCountText = "0 projects indexed",
     .lastScanText = "Recent projects index",
@@ -218,7 +218,7 @@ constexpr ProjectManagerSummaryView kEmptySummary{
     .customTemplateEngineText = "Duct 0.1+",
 };
 
-constexpr ProjectManagerCapabilityView kPreviewCapabilities{
+constexpr CapabilityView kPreviewCapabilities{
     .newProject = true,
     .importProject = true,
     .scanFolder = true,
@@ -236,8 +236,8 @@ constexpr ProjectManagerCapabilityView kPreviewCapabilities{
 
 } // namespace
 
-auto ProjectManagerMockContentView() noexcept -> ProjectManagerContentView {
-    return ProjectManagerContentView{
+auto MockContentView() noexcept -> ContentView {
+    return ContentView{
         .projects = kProjects,
         .templates = kTemplates,
         .summary = kSummary,
@@ -245,31 +245,30 @@ auto ProjectManagerMockContentView() noexcept -> ProjectManagerContentView {
     };
 }
 
-auto ProjectManagerPreviewContentView(ProjectManagerPreviewScenario scenario)
-    -> Result<ProjectManagerContentView> {
+auto PreviewContentView(PreviewScenario scenario) -> Result<ContentView> {
     switch (scenario) {
-    case ProjectManagerPreviewScenario::ProjectsEmpty:
-    case ProjectManagerPreviewScenario::RecentIndexError:
-        return Result<ProjectManagerContentView>::Ok(ProjectManagerContentView{
+    case PreviewScenario::ProjectsEmpty:
+    case PreviewScenario::RecentIndexError:
+        return Result<ContentView>::Ok(ContentView{
             .projects = {},
             .templates = kTemplates,
             .summary = kEmptySummary,
             .capabilities = kPreviewCapabilities,
         });
-    case ProjectManagerPreviewScenario::Projects:
-    case ProjectManagerPreviewScenario::TemplatesAll:
-    case ProjectManagerPreviewScenario::TemplatesBuiltIn:
-    case ProjectManagerPreviewScenario::TemplatesCustom:
-    case ProjectManagerPreviewScenario::Settings:
-    case ProjectManagerPreviewScenario::NewProject:
-    case ProjectManagerPreviewScenario::SaveTemplate:
-    case ProjectManagerPreviewScenario::RemoveProjectConfirmation:
-    case ProjectManagerPreviewScenario::DeleteTemplateConfirmation:
-        return Result<ProjectManagerContentView>::Ok(ProjectManagerMockContentView());
+    case PreviewScenario::Projects:
+    case PreviewScenario::TemplatesAll:
+    case PreviewScenario::TemplatesBuiltIn:
+    case PreviewScenario::TemplatesCustom:
+    case PreviewScenario::Settings:
+    case PreviewScenario::NewProject:
+    case PreviewScenario::SaveTemplate:
+    case PreviewScenario::RemoveProjectConfirmation:
+    case PreviewScenario::DeleteTemplateConfirmation:
+        return Result<ContentView>::Ok(MockContentView());
     }
-    return Result<ProjectManagerContentView>::Err(
-        ErrorCode::InvalidData, "Unknown Project Manager preview content scenario",
-        duct::ErrorSubsystem::Editor);
+    return Result<ContentView>::Err(ErrorCode::InvalidData,
+                                    "Unknown Project Manager preview content scenario",
+                                    duct::ErrorSubsystem::Editor);
 }
 
-} // namespace duct::editor
+} // namespace duct::editor::project_manager

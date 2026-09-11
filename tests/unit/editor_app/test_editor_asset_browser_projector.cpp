@@ -74,7 +74,7 @@ namespace {
     return source;
 }
 
-[[nodiscard]] auto Labels(const AssetBrowserModel& model,
+[[nodiscard]] auto Labels(const asset_browser::Model& model,
                           const std::vector<std::size_t>& indices) -> std::vector<std::string> {
     std::vector<std::string> labels;
     labels.reserve(indices.size());
@@ -94,12 +94,12 @@ TEST(EditorAssetBrowserProjector, GroupsOneParentCardAndHidesSuccessfulImportSta
     auto projected = AssetBrowserProjection::Project(catalog.Unwrap(), state);
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     const auto& model = projected.Unwrap().Model();
-    auto visible = ProjectAssetBrowserAssets(model);
+    auto visible = asset_browser::ProjectAssets(model);
     ASSERT_TRUE(visible.IsOk()) << visible.GetError().Message();
     EXPECT_EQ(Labels(model, visible.Unwrap()), (std::vector<std::string>{"DamagedHelmet", "Main"}));
     std::size_t parentCount = 0;
     std::size_t childCount = 0;
-    const AssetBrowserAssetModel* helmet = nullptr;
+    const asset_browser::AssetModel* helmet = nullptr;
     for (const auto& asset : model.assets) {
         EXPECT_EQ(asset.label.find(" / "), std::string_view::npos);
         EXPECT_EQ(asset.label.find("material:"), std::string_view::npos);
@@ -138,15 +138,13 @@ TEST(EditorAssetBrowserProjector, SceneStatusStaysBlankAndLooseGlbIsUntracked) {
     auto projected = AssetBrowserProjection::Project(catalog.Unwrap(), {});
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     const auto& model = projected.Unwrap().Model();
-    const auto scene =
-        std::ranges::find(model.assets, "Main", &AssetBrowserAssetModel::label);
+    const auto scene = std::ranges::find(model.assets, "Main", &asset_browser::AssetModel::label);
     ASSERT_NE(scene, model.assets.end());
     EXPECT_EQ(scene->type, "Scene");
     EXPECT_TRUE(scene->status.empty());
     EXPECT_EQ(scene->status.find("Untracked"), std::string_view::npos);
     EXPECT_EQ(scene->status.find("Not imported"), std::string_view::npos);
-    const auto loose =
-        std::ranges::find(model.assets, "loose", &AssetBrowserAssetModel::label);
+    const auto loose = std::ranges::find(model.assets, "loose", &asset_browser::AssetModel::label);
     ASSERT_NE(loose, model.assets.end());
     EXPECT_EQ(loose->status, "Untracked");
 }
@@ -166,7 +164,7 @@ TEST(EditorAssetBrowserProjector, RegisteredNativeSceneStatusIsBlank) {
     auto projected = AssetBrowserProjection::Project(catalog.Unwrap(), {});
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     const auto& model = projected.Unwrap().Model();
-    const auto row = std::ranges::find(model.assets, "Main", &AssetBrowserAssetModel::label);
+    const auto row = std::ranges::find(model.assets, "Main", &asset_browser::AssetModel::label);
     ASSERT_NE(row, model.assets.end());
     EXPECT_EQ(row->type, "Scene");
     EXPECT_TRUE(row->status.empty());
@@ -181,14 +179,14 @@ TEST(EditorAssetBrowserProjector, IdleAllHidesDescendantsAndMaterialFilterFlatte
     AssetBrowserProductState state;
     auto root = AssetBrowserProjection::Project(catalog.Unwrap(), state);
     ASSERT_TRUE(root.IsOk()) << root.GetError().Message();
-    auto idle = ProjectAssetBrowserAssets(root.Unwrap().Model());
+    auto idle = asset_browser::ProjectAssets(root.Unwrap().Model());
     ASSERT_TRUE(idle.IsOk());
     EXPECT_EQ(Labels(root.Unwrap().Model(), idle.Unwrap()), (std::vector<std::string>{"loose"}));
 
-    state.filter = AssetBrowserFilter::Material;
+    state.filter = asset_browser::Filter::Material;
     auto filtered = AssetBrowserProjection::Project(catalog.Unwrap(), state);
     ASSERT_TRUE(filtered.IsOk()) << filtered.GetError().Message();
-    auto materials = ProjectAssetBrowserAssets(filtered.Unwrap().Model());
+    auto materials = asset_browser::ProjectAssets(filtered.Unwrap().Model());
     ASSERT_TRUE(materials.IsOk());
     ASSERT_EQ(materials.Unwrap().size(), 1U);
     const auto& material = filtered.Unwrap().Model().assets[materials.Unwrap().front()];
@@ -196,11 +194,11 @@ TEST(EditorAssetBrowserProjector, IdleAllHidesDescendantsAndMaterialFilterFlatte
     EXPECT_EQ(material.folderRelativePath, "Scenes");
     EXPECT_FALSE(material.parentStableId.empty());
 
-    state.filter = AssetBrowserFilter::All;
+    state.filter = asset_browser::Filter::All;
     state.search = "Helmet";
     auto searched = AssetBrowserProjection::Project(catalog.Unwrap(), state);
     ASSERT_TRUE(searched.IsOk()) << searched.GetError().Message();
-    auto hits = ProjectAssetBrowserAssets(searched.Unwrap().Model());
+    auto hits = asset_browser::ProjectAssets(searched.Unwrap().Model());
     ASSERT_TRUE(hits.IsOk());
     ASSERT_EQ(hits.Unwrap().size(), 1U);
     const auto& helmet = searched.Unwrap().Model().assets[hits.Unwrap().front()];
@@ -215,7 +213,7 @@ TEST(EditorAssetBrowserProjector, SearchHitKeepsCurrentFolder) {
     state.search = "Helmet";
     auto projected = AssetBrowserProjection::Project(catalog.Unwrap(), state);
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
-    auto hits = ProjectAssetBrowserAssets(projected.Unwrap().Model());
+    auto hits = asset_browser::ProjectAssets(projected.Unwrap().Model());
     ASSERT_TRUE(hits.IsOk());
     ASSERT_EQ(hits.Unwrap().size(), 1U);
     state.selectedAssetId =
@@ -227,11 +225,11 @@ TEST(EditorAssetBrowserProjector, SearchHitKeepsCurrentFolder) {
 }
 
 TEST(EditorAssetBrowserProjector, FilterEnumHasSceneAndNoPrefab) {
-    EXPECT_EQ(static_cast<std::uint8_t>(AssetBrowserFilter::All), 0);
-    EXPECT_EQ(static_cast<std::uint8_t>(AssetBrowserFilter::StaticMesh), 1);
-    EXPECT_EQ(static_cast<std::uint8_t>(AssetBrowserFilter::Scene), 2);
-    EXPECT_EQ(static_cast<std::uint8_t>(AssetBrowserFilter::Material), 3);
-    EXPECT_EQ(static_cast<std::uint8_t>(AssetBrowserFilter::Texture), 4);
+    EXPECT_EQ(static_cast<std::uint8_t>(asset_browser::Filter::All), 0);
+    EXPECT_EQ(static_cast<std::uint8_t>(asset_browser::Filter::StaticMesh), 1);
+    EXPECT_EQ(static_cast<std::uint8_t>(asset_browser::Filter::Scene), 2);
+    EXPECT_EQ(static_cast<std::uint8_t>(asset_browser::Filter::Material), 3);
+    EXPECT_EQ(static_cast<std::uint8_t>(asset_browser::Filter::Texture), 4);
 }
 
 TEST(EditorAssetBrowserProjector, TrashedRowsLeaveLiveFoldersAndFillTrashView) {
@@ -252,7 +250,7 @@ TEST(EditorAssetBrowserProjector, TrashedRowsLeaveLiveFoldersAndFillTrashView) {
     ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
     EXPECT_TRUE(std::ranges::any_of(catalog.Unwrap().Folders(), [](const auto& folder) {
         return folder.stableId == kProjectTrashRootId && folder.label == "Trash" &&
-               !folder.contentFolder && folder.parentIndex == kAssetBrowserNoFolder;
+               !folder.contentFolder && folder.parentIndex == asset_browser::kNoFolder;
     }));
 
     AssetBrowserProductState scenes;
@@ -275,7 +273,7 @@ TEST(EditorAssetBrowserProjector, TrashedRowsLeaveLiveFoldersAndFillTrashView) {
     auto trashed = AssetBrowserProjection::Project(catalog.Unwrap(), trash);
     ASSERT_TRUE(trashed.IsOk()) << trashed.GetError().Message();
     const auto oldHelmet = std::ranges::find(trashed.Unwrap().Model().assets, "OldHelmet",
-                                             &AssetBrowserAssetModel::label);
+                                             &asset_browser::AssetModel::label);
     ASSERT_NE(oldHelmet, trashed.Unwrap().Model().assets.end());
     EXPECT_TRUE(oldHelmet->trashed);
     EXPECT_EQ(oldHelmet->type, "Static Mesh");
@@ -396,7 +394,7 @@ TEST(EditorAssetBrowserProjector, SameLocatorDifferentIdentitiesKeepIndependentC
 }
 
 [[nodiscard]] auto OverlayIdle(const AssetBrowserProjection& projection, bool canImport = true)
-    -> AssetBrowserCapabilities {
+    -> asset_browser::Capabilities {
     return OverlayAssetBrowserSessionCapabilities(projection.Capabilities(), true, canImport,
                                                         false);
 }
@@ -408,7 +406,7 @@ TEST(EditorAssetBrowserProjector, IdleUntrackedCannotReimportOrTrash) {
     auto root = AssetBrowserProjection::Project(catalog.Unwrap(), state);
     ASSERT_TRUE(root.IsOk()) << root.GetError().Message();
     const auto loose =
-        std::ranges::find(root.Unwrap().Model().assets, "loose", &AssetBrowserAssetModel::label);
+        std::ranges::find(root.Unwrap().Model().assets, "loose", &asset_browser::AssetModel::label);
     ASSERT_NE(loose, root.Unwrap().Model().assets.end());
     state.selectedAssetId = std::string(loose->stableId);
     auto selected = AssetBrowserProjection::Project(catalog.Unwrap(), state);
@@ -451,7 +449,7 @@ TEST(EditorAssetBrowserProjector, TrashedRowCanOnlyRestore) {
     auto projected = AssetBrowserProjection::Project(catalog.Unwrap(), trash);
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     const auto oldHelmet = std::ranges::find(projected.Unwrap().Model().assets, "OldHelmet",
-                                             &AssetBrowserAssetModel::label);
+                                             &asset_browser::AssetModel::label);
     ASSERT_NE(oldHelmet, projected.Unwrap().Model().assets.end());
     trash.selectedAssetId = std::string(oldHelmet->stableId);
     auto selected = AssetBrowserProjection::Project(catalog.Unwrap(), trash);
@@ -481,7 +479,7 @@ TEST(EditorAssetBrowserProjector, ScanningTurnsOffWriterActions) {
     auto projected = AssetBrowserProjection::Project(catalog.Unwrap(), scenes);
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     const auto helmet = std::ranges::find(projected.Unwrap().Model().assets, "DamagedHelmet",
-                                          &AssetBrowserAssetModel::label);
+                                          &asset_browser::AssetModel::label);
     ASSERT_NE(helmet, projected.Unwrap().Model().assets.end());
     scenes.selectedAssetId = std::string(helmet->stableId);
     auto selected = AssetBrowserProjection::Project(catalog.Unwrap(), scenes);
@@ -532,7 +530,7 @@ TEST(EditorAssetBrowserProjector, RegisteredNativeSceneCannotReimportWhileGltfCa
     auto projected = AssetBrowserProjection::Project(catalog.Unwrap(), scenes);
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     const auto level = std::ranges::find(projected.Unwrap().Model().assets, "Level",
-                                         &AssetBrowserAssetModel::label);
+                                         &asset_browser::AssetModel::label);
     ASSERT_NE(level, projected.Unwrap().Model().assets.end());
     scenes.selectedAssetId = std::string(level->stableId);
     auto selectedScene = AssetBrowserProjection::Project(catalog.Unwrap(), scenes);
@@ -544,7 +542,7 @@ TEST(EditorAssetBrowserProjector, RegisteredNativeSceneCannotReimportWhileGltfCa
     EXPECT_FALSE(sceneCaps.reimport);
 
     const auto helmet = std::ranges::find(projected.Unwrap().Model().assets, "DamagedHelmet",
-                                          &AssetBrowserAssetModel::label);
+                                          &asset_browser::AssetModel::label);
     ASSERT_NE(helmet, projected.Unwrap().Model().assets.end());
     scenes.selectedAssetId = std::string(helmet->stableId);
     auto selectedGltf = AssetBrowserProjection::Project(catalog.Unwrap(), scenes);

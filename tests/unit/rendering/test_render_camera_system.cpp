@@ -22,10 +22,10 @@ TEST(RenderCameraSystem, ActiveCameraConvertsToRenderViewData) {
     duct::ecs::World world;
 
     // Set SceneCameraView with active camera data.
-    duct::scene::SceneCameraView sceneView;
+    duct::scene::CameraView sceneView;
     sceneView.hasActiveCamera = true;
     sceneView.cameraPosition = float3{1.0F, 2.0F, 3.0F};
-    world.SetSingleton<duct::scene::SceneCameraView>(sceneView);
+    world.SetSingleton<duct::scene::CameraView>(sceneView);
 
     // Run RenderCameraSystem.
     duct::scene_renderer::RenderCameraSystem rcs(world);
@@ -50,9 +50,9 @@ TEST(RenderCameraSystem, InactiveCameraPropagatesToRenderViewData) {
     duct::ecs::World world;
 
     // Set SceneCameraView with no active camera.
-    duct::scene::SceneCameraView sceneView;
+    duct::scene::CameraView sceneView;
     sceneView.hasActiveCamera = false;
-    world.SetSingleton<duct::scene::SceneCameraView>(sceneView);
+    world.SetSingleton<duct::scene::CameraView>(sceneView);
 
     duct::scene_renderer::RenderCameraSystem rcs(world);
     rcs.OnUpdate();
@@ -100,13 +100,13 @@ TEST(RenderCameraSystem, SceneCameraViewMatricesCopiedToRenderViewData) {
     ASSERT_TRUE(projResult.IsOk());
     auto projMatrix = std::move(projResult).Unwrap();
 
-    duct::scene::SceneCameraView sceneView;
+    duct::scene::CameraView sceneView;
     sceneView.hasActiveCamera = true;
     sceneView.viewMatrix = viewMatrix;
     sceneView.projectionMatrix = projMatrix;
     sceneView.viewProjectionMatrix = projMatrix * viewMatrix;
     sceneView.cameraPosition = float3{0.0F, 0.0F, 5.0F};
-    world.SetSingleton<duct::scene::SceneCameraView>(sceneView);
+    world.SetSingleton<duct::scene::CameraView>(sceneView);
 
     duct::scene_renderer::RenderCameraSystem rcs(world);
     rcs.OnUpdate();

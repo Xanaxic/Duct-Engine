@@ -19,11 +19,10 @@
 #include <string>
 #include <utility>
 
-namespace duct::editor {
+namespace duct::editor::project_manager {
 
-auto detail::ProjectManagerCreateDraftProjection::View() const noexcept
-    -> ProjectManagerCreateDraftView {
-    return ProjectManagerCreateDraftView{
+auto CreateDraftProjection::View() const noexcept -> CreateDraftView {
+    return CreateDraftView{
         .sourceProjectName = sourceProjectName,
         .sourceParentLocation = sourceParentLocation,
         .projectNameState = projectNameState,
@@ -33,39 +32,37 @@ auto detail::ProjectManagerCreateDraftProjection::View() const noexcept
     };
 }
 
-auto detail::BuildProjectManagerCreateDraftProjection(std::string_view projectName,
-                                                      std::string_view parentLocation,
-                                                      bool createCapability)
-    -> Result<ProjectManagerCreateDraftProjection> {
-    ProjectManagerCreateDraftProjection projection{
+auto BuildCreateDraftProjection(std::string_view projectName, std::string_view parentLocation,
+                                bool createCapability) -> Result<CreateDraftProjection> {
+    CreateDraftProjection projection{
         .sourceProjectName = std::string{projectName},
         .sourceParentLocation = std::string{parentLocation},
         .displayPath = {},
-        .projectNameState = ProjectManagerDraftFieldState::Missing,
-        .parentLocationState = ProjectManagerDraftFieldState::Missing,
+        .projectNameState = DraftFieldState::Missing,
+        .parentLocationState = DraftFieldState::Missing,
         .canCreate = false,
     };
 
     auto validName = editor_project::ValidateProjectName(projectName);
     if (projectName.empty()) {
-        projection.projectNameState = ProjectManagerDraftFieldState::Missing;
+        projection.projectNameState = DraftFieldState::Missing;
     } else if (validName.IsErr()) {
-        projection.projectNameState = ProjectManagerDraftFieldState::Invalid;
+        projection.projectNameState = DraftFieldState::Invalid;
     } else {
-        projection.projectNameState = ProjectManagerDraftFieldState::Valid;
+        projection.projectNameState = DraftFieldState::Valid;
     }
 
     auto parentPath = io::PathFromUtf8(parentLocation);
     if (parentLocation.empty()) {
-        projection.parentLocationState = ProjectManagerDraftFieldState::Missing;
+        projection.parentLocationState = DraftFieldState::Missing;
     } else if (parentPath.IsErr() || parentPath.Unwrap().empty()) {
-        projection.parentLocationState = ProjectManagerDraftFieldState::Invalid;
+        projection.parentLocationState = DraftFieldState::Invalid;
     } else {
-        projection.parentLocationState = ProjectManagerDraftFieldState::Valid;
+        projection.parentLocationState = DraftFieldState::Valid;
     }
 
-    const bool fieldsValid = projection.projectNameState == ProjectManagerDraftFieldState::Valid &&
-                             projection.parentLocationState == ProjectManagerDraftFieldState::Valid;
+    const bool fieldsValid = projection.projectNameState == DraftFieldState::Valid &&
+                             projection.parentLocationState == DraftFieldState::Valid;
     if (fieldsValid) {
         auto namePath = io::PathFromUtf8(projectName);
         if (namePath.IsErr()) {
@@ -80,40 +77,39 @@ auto detail::BuildProjectManagerCreateDraftProjection(std::string_view projectNa
         projection.displayPath = std::move(displayPath).Unwrap();
     }
     projection.canCreate = createCapability && fieldsValid;
-    return Result<ProjectManagerCreateDraftProjection>::Ok(std::move(projection));
+    return Result<CreateDraftProjection>::Ok(std::move(projection));
 }
 
-void detail::ConfigureProjectManagerMaximizeButton(
-    platform::WindowHitTestProvider& provider) noexcept {
+void ConfigureMaximizeButton(platform::WindowHitTestProvider& provider) noexcept {
     provider.maximizeButtonPaintPolicy = platform::WindowMaximizeButtonPaintPolicy::ClientDrawn;
 }
 
-auto detail::ShouldExecuteProjectManagerMaximizeAction(
-    const platform::WindowChromeCapabilities& capabilities) noexcept -> bool {
+auto ShouldExecuteMaximizeAction(const platform::WindowChromeCapabilities& capabilities) noexcept
+    -> bool {
     return capabilities.maximizeButtonActionOwner ==
            platform::WindowMaximizeButtonActionOwner::Client;
 }
 
-auto detail::CaptureProjectManagerChromeVisualTarget(
-    ProjectManagerVisualTarget target,
-    const editor_widgets::WindowChromeButtonStripResult& strip,
-    const platform::WindowHitTestProvider& provider) -> Result<ProjectManagerVisualTargetSnapshot> {
+auto CaptureChromeVisualTarget(VisualTarget target,
+                               const editor_widgets::WindowChromeButtonStripResult& strip,
+                               const platform::WindowHitTestProvider& provider)
+    -> Result<VisualTargetSnapshot> {
     const editor_widgets::WindowChromeRect* visualRect = nullptr;
     platform::WindowHitTestRegion expectedRegion = platform::WindowHitTestRegion::Client;
     switch (target) {
-    case ProjectManagerVisualTarget::ChromeMinimize:
+    case VisualTarget::ChromeMinimize:
         visualRect = &strip.minimizeButtonRect;
         break;
-    case ProjectManagerVisualTarget::ChromeMaximize:
+    case VisualTarget::ChromeMaximize:
         visualRect = &strip.maximizeButtonRect;
         expectedRegion = platform::WindowHitTestRegion::MaximizeButton;
         break;
-    case ProjectManagerVisualTarget::ChromeClose:
+    case VisualTarget::ChromeClose:
         visualRect = &strip.closeButtonRect;
         break;
-    case ProjectManagerVisualTarget::SettingsLanguage:
-    case ProjectManagerVisualTarget::ProjectListScrollbarThumb:
-        return Result<ProjectManagerVisualTargetSnapshot>::Err(
+    case VisualTarget::SettingsLanguage:
+    case VisualTarget::ProjectListScrollbarThumb:
+        return Result<VisualTargetSnapshot>::Err(
             ErrorCode::InvalidData, "Project Manager visual target is not a chrome hit-test target",
             ErrorSubsystem::Editor);
     }
@@ -129,27 +125,26 @@ auto detail::CaptureProjectManagerChromeVisualTarget(
                    centerY < static_cast<float>(rect.y + rect.height);
         });
     if (region == provider.regions.end()) {
-        return Result<ProjectManagerVisualTargetSnapshot>::Err(
+        return Result<VisualTargetSnapshot>::Err(
             ErrorCode::InvalidState,
             "Project Manager chrome visual target does not match submitted hit-test semantics",
             ErrorSubsystem::Editor);
     }
-    return Result<ProjectManagerVisualTargetSnapshot>::Ok(ProjectManagerVisualTargetSnapshot{
+    return Result<VisualTargetSnapshot>::Ok(VisualTargetSnapshot{
         .target = target,
-        .kind = ProjectManagerVisualTargetGeometryKind::WindowHitTest,
+        .kind = VisualTargetGeometryKind::WindowHitTest,
         .clientRect =
             dgui::Rect{
                 .min = dgui::Vec2{static_cast<float>(region->rect.x),
-                                      static_cast<float>(region->rect.y)},
+                                  static_cast<float>(region->rect.y)},
                 .max = dgui::Vec2{static_cast<float>(region->rect.x + region->rect.width),
-                                      static_cast<float>(region->rect.y + region->rect.height)},
+                                  static_cast<float>(region->rect.y + region->rect.height)},
             },
     });
 }
 
-void detail::RemapProjectManagerSelection(ProjectManagerSurfaceState& state,
-                                          std::span<const ProjectManagerProjectView> projects,
-                                          std::string_view previousProjectId) noexcept {
+void RemapSelection(SurfaceState& state, std::span<const ProjectView> projects,
+                    std::string_view previousProjectId) noexcept {
     if (projects.empty()) {
         state.selectedIndex = -1;
         return;
@@ -163,8 +158,7 @@ void detail::RemapProjectManagerSelection(ProjectManagerSurfaceState& state,
                               : static_cast<int>(std::distance(projects.begin(), selected));
 }
 
-void detail::SyncProjectManagerOperationFeedback(ProjectManagerSurfaceState& state,
-                                                             bool hasFeedback) noexcept {
+void SyncOperationFeedback(SurfaceState& state, bool hasFeedback) noexcept {
     const bool opening = hasFeedback && !state.operationFeedbackOpen;
     state.operationFeedbackOpen = hasFeedback;
     if (!hasFeedback) {
@@ -174,14 +168,14 @@ void detail::SyncProjectManagerOperationFeedback(ProjectManagerSurfaceState& sta
     }
 }
 
-auto detail::ApplyProjectManagerLocationSelection(ProjectManagerSurfaceState& state,
-                                                  const ProjectManagerLocationSelected& selection)
+auto project_manager::ApplyProjectManagerLocationSelection(SurfaceState& state,
+                                                           const LocationSelected& selection)
     -> Result<void> {
     auto text = io::PathToUtf8(selection.path);
     if (text.IsErr()) {
         return Result<void>::Err(std::move(text).TakeError());
     }
-    std::string& destination = selection.target == ProjectManagerBrowseTarget::NewProjectLocation
+    std::string& destination = selection.target == BrowseTarget::NewProjectLocation
                                    ? state.newProjectLocation
                                    : state.settingsProjectLocation;
     destination = std::move(text).Unwrap();
@@ -190,8 +184,7 @@ auto detail::ApplyProjectManagerLocationSelection(ProjectManagerSurfaceState& st
 
 namespace {
 
-[[nodiscard]] auto
-ValidateStartupError(const std::optional<ProjectManagerStartupError>& startupError)
+[[nodiscard]] auto ValidateStartupError(const std::optional<StartupError>& startupError)
     -> Result<void> {
     if (startupError.has_value() && startupError->summary.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -204,38 +197,36 @@ ValidateStartupError(const std::optional<ProjectManagerStartupError>& startupErr
 constexpr std::string_view kSettingsLanguageSemanticTarget = "pm_settings_language";
 constexpr std::string_view kProjectListScrollbarSemanticTarget = "pm.project_list.scrollbar.thumb";
 
-[[nodiscard]] auto IsCompatibleVisualTarget(ProjectManagerPreviewScenario scenario,
-                                            ProjectManagerVisualTarget target) noexcept -> bool {
+[[nodiscard]] auto IsCompatibleVisualTarget(PreviewScenario scenario, VisualTarget target) noexcept
+    -> bool {
     switch (target) {
-    case ProjectManagerVisualTarget::ChromeMinimize:
-    case ProjectManagerVisualTarget::ChromeMaximize:
-    case ProjectManagerVisualTarget::ChromeClose:
+    case VisualTarget::ChromeMinimize:
+    case VisualTarget::ChromeMaximize:
+    case VisualTarget::ChromeClose:
         return true;
-    case ProjectManagerVisualTarget::SettingsLanguage:
-        return scenario == ProjectManagerPreviewScenario::Settings;
-    case ProjectManagerVisualTarget::ProjectListScrollbarThumb:
-        return scenario == ProjectManagerPreviewScenario::Projects;
+    case VisualTarget::SettingsLanguage:
+        return scenario == PreviewScenario::Settings;
+    case VisualTarget::ProjectListScrollbarThumb:
+        return scenario == PreviewScenario::Projects;
     }
     return false;
 }
 
-[[nodiscard]] auto DguiSemanticTargetId(ProjectManagerVisualTarget target) noexcept
-    -> std::string_view {
+[[nodiscard]] auto DguiSemanticTargetId(VisualTarget target) noexcept -> std::string_view {
     switch (target) {
-    case ProjectManagerVisualTarget::SettingsLanguage:
+    case VisualTarget::SettingsLanguage:
         return kSettingsLanguageSemanticTarget;
-    case ProjectManagerVisualTarget::ProjectListScrollbarThumb:
+    case VisualTarget::ProjectListScrollbarThumb:
         return kProjectListScrollbarSemanticTarget;
-    case ProjectManagerVisualTarget::ChromeMinimize:
-    case ProjectManagerVisualTarget::ChromeMaximize:
-    case ProjectManagerVisualTarget::ChromeClose:
+    case VisualTarget::ChromeMinimize:
+    case VisualTarget::ChromeMaximize:
+    case VisualTarget::ChromeClose:
         return {};
     }
     return {};
 }
 
-[[nodiscard]] auto SelectedProjectId(ProjectManagerSurfaceState& state,
-                                     ProjectManagerProductSession& session) -> std::string {
+[[nodiscard]] auto SelectedProjectId(SurfaceState& state, ProductSession& session) -> std::string {
     const auto content = session.ContentView();
     if (state.selectedIndex < 0 ||
         state.selectedIndex >= static_cast<int>(content.projects.size())) {
@@ -244,11 +235,10 @@ constexpr std::string_view kProjectListScrollbarSemanticTarget = "pm.project_lis
     return std::string(content.projects[static_cast<std::size_t>(state.selectedIndex)].stableId);
 }
 
-class ProjectManagerWorkspaceTransition final
-    : public IProjectManagerWorkspaceTransition {
+class WorkspaceTransition final : public IWorkspaceTransition {
   public:
-    ProjectManagerWorkspaceTransition(ProjectManagerLaunchRequestSink& launchRequestSink,
-                                                 app::IApplicationControl& applicationControl)
+    WorkspaceTransition(ProjectManagerLaunchRequestSink& launchRequestSink,
+                        app::IApplicationControl& applicationControl)
         : launchRequestSink_(launchRequestSink), applicationControl_(applicationControl) {}
 
     [[nodiscard]] auto RequestWorkspace(ProjectManagerWorkspaceLaunchRequest request)
@@ -272,26 +262,23 @@ class ProjectManagerWorkspaceTransition final
            launchRequestSink.ValidateWorkspaceRequestAvailability().IsOk();
 }
 
-[[nodiscard]] auto RequiresWorkspaceTransition(const ProjectManagerExternalIntent& intent) noexcept
-    -> bool {
-    return std::holds_alternative<ProjectManagerOpenProject>(intent) ||
-           std::holds_alternative<ProjectManagerCreateProject>(intent);
+[[nodiscard]] auto RequiresWorkspaceTransition(const ExternalIntent& intent) noexcept -> bool {
+    return std::holds_alternative<OpenProject>(intent) ||
+           std::holds_alternative<CreateProject>(intent);
 }
 
-[[nodiscard]] auto ApplyProductEffect(ProjectManagerSurfaceState& state,
-                                      ProjectManagerProductSession& session,
-                                      const ProjectManagerProductEffect& effect,
+[[nodiscard]] auto ApplyProductEffect(SurfaceState& state, ProductSession& session,
+                                      const ProductEffect& effect,
                                       std::string_view previousProjectId) -> Result<void> {
-    if (std::holds_alternative<ProjectManagerContentChanged>(effect)) {
-        detail::RemapProjectManagerSelection(state, session.ContentView().projects,
-                                             previousProjectId);
+    if (std::holds_alternative<ContentChanged>(effect)) {
+        RemapSelection(state, session.ContentView().projects, previousProjectId);
         return Result<void>::Ok();
     }
-    const auto* location = std::get_if<ProjectManagerLocationSelected>(&effect);
+    const auto* location = std::get_if<LocationSelected>(&effect);
     if (location == nullptr) {
         return Result<void>::Ok();
     }
-    auto applied = detail::ApplyProjectManagerLocationSelection(state, *location);
+    auto applied = project_manager::ApplyProjectManagerLocationSelection(state, *location);
     if (applied.IsErr()) {
         session.RecordOperationFailure("Project Location Not Updated", applied.GetError());
     }
@@ -300,13 +287,12 @@ class ProjectManagerWorkspaceTransition final
 
 } // namespace
 
-auto detail::CommitProjectManagerProductActions(ProjectManagerSurfaceState& state,
-                                                ProjectManagerProductSession& session,
-                                                ProjectManagerLaunchRequestSink& launchRequestSink,
-                                                std::vector<ProjectManagerExternalIntent> actions,
-                                                app::EngineContext& engine) -> Result<void> {
+auto CommitProductActions(SurfaceState& state, ProductSession& session,
+                          ProjectManagerLaunchRequestSink& launchRequestSink,
+                          std::vector<ExternalIntent> actions, app::EngineContext& engine)
+    -> Result<void> {
     for (auto& intent : actions) {
-        std::optional<ProjectManagerWorkspaceTransition> workspaceTransition;
+        std::optional<WorkspaceTransition> workspaceTransition;
         if (RequiresWorkspaceTransition(intent)) {
             if (engine.applicationControl == nullptr) {
                 return Result<void>::Err(
@@ -323,7 +309,7 @@ auto detail::CommitProjectManagerProductActions(ProjectManagerSurfaceState& stat
         const auto previousProjectId = SelectedProjectId(state, session);
         auto effect = session.HandleFinalizedIntent(
             std::move(intent),
-            ProjectManagerActionContext{
+            ActionContext{
                 .ownerWindow = engine.window,
                 .workspaceTransition =
                     workspaceTransition.has_value() ? &*workspaceTransition : nullptr,
@@ -333,52 +319,49 @@ auto detail::CommitProjectManagerProductActions(ProjectManagerSurfaceState& stat
         if (effect.IsErr()) {
             return Result<void>::Err(std::move(effect).TakeError());
         }
-        if (std::holds_alternative<ProjectManagerWorkspaceLaunchRequested>(effect.Unwrap())) {
-            SyncProjectManagerOperationFeedback(
-                state, session.OperationFeedbackView().has_value());
+        if (std::holds_alternative<WorkspaceLaunchRequested>(effect.Unwrap())) {
+            SyncOperationFeedback(state, session.OperationFeedbackView().has_value());
             return Result<void>::Ok();
         }
         auto applied = ApplyProductEffect(state, session, effect.Unwrap(), previousProjectId);
         if (applied.IsErr()) {
             return applied;
         }
-        SyncProjectManagerOperationFeedback(
-            state, session.OperationFeedbackView().has_value());
+        SyncOperationFeedback(state, session.OperationFeedbackView().has_value());
     }
     return Result<void>::Ok();
 }
 
-auto ProjectManagerSurfaceRoute::CreatePreview(
-    ProjectManagerPreviewScenario scenario, std::optional<ProjectManagerStartupError> startupError,
-    std::optional<ProjectManagerVisualTarget> visualTarget) -> Result<ProjectManagerSurfaceRoute> {
+auto SurfaceRoute::CreatePreview(PreviewScenario scenario, std::optional<StartupError> startupError,
+                                 std::optional<VisualTarget> visualTarget) -> Result<SurfaceRoute> {
     if (auto valid = ValidateStartupError(startupError); valid.IsErr()) {
-        return Result<ProjectManagerSurfaceRoute>::Err(std::move(valid).TakeError());
+        return Result<SurfaceRoute>::Err(std::move(valid).TakeError());
     }
     if (visualTarget.has_value() && !IsCompatibleVisualTarget(scenario, *visualTarget)) {
-        return Result<ProjectManagerSurfaceRoute>::Err(
+        return Result<SurfaceRoute>::Err(
             ErrorCode::InvalidData,
             "Project Manager visual target is incompatible with the preview scenario",
             ErrorSubsystem::Editor);
     }
 
-    ProjectManagerSurfaceRoute route;
-    DUCT_TRY(InitializeProjectManagerPreviewScenario(scenario, route.state_));
+    SurfaceRoute route;
+    DUCT_TRY(InitializePreviewScenario(scenario, route.state_));
     route.mode_ = PreviewMode{.scenario = scenario, .visualTarget = visualTarget};
     route.startupError_ = std::move(startupError);
     route.state_.startupErrorOpen = route.startupError_.has_value();
-    return Result<ProjectManagerSurfaceRoute>::Ok(std::move(route));
+    return Result<SurfaceRoute>::Ok(std::move(route));
 }
 
-auto ProjectManagerSurfaceRoute::CreateFormal(
+auto SurfaceRoute::CreateFormal(
     std::filesystem::path indexPath, ProjectManagerLaunchRequestSink& launchRequestSink,
-    std::optional<ProjectManagerStartupError> startupError,
+    std::optional<StartupError> startupError,
     std::optional<ProjectManagerWorkspaceLaunchRecovery> workspaceRecovery)
-    -> Result<ProjectManagerSurfaceRoute> {
+    -> Result<SurfaceRoute> {
     if (auto valid = ValidateStartupError(startupError); valid.IsErr()) {
-        return Result<ProjectManagerSurfaceRoute>::Err(std::move(valid).TakeError());
+        return Result<SurfaceRoute>::Err(std::move(valid).TakeError());
     }
     if (workspaceRecovery.has_value() && !startupError.has_value()) {
-        return Result<ProjectManagerSurfaceRoute>::Err(
+        return Result<SurfaceRoute>::Err(
             ErrorCode::InvalidData,
             "Project Manager workspace recovery requires a startup error presentation",
             ErrorSubsystem::Editor);
@@ -387,37 +370,35 @@ auto ProjectManagerSurfaceRoute::CreateFormal(
         DUCT_TRY(ValidateProjectManagerWorkspaceLaunchRecovery(*workspaceRecovery));
     }
     DUCT_TRY(launchRequestSink.ValidateWorkspaceRequestAvailability());
-    auto session =
-        ProjectManagerProductSession::Create(std::move(indexPath), std::move(workspaceRecovery));
+    auto session = ProductSession::Create(std::move(indexPath), std::move(workspaceRecovery));
     if (session.IsErr()) {
-        return Result<ProjectManagerSurfaceRoute>::Err(std::move(session).TakeError());
+        return Result<SurfaceRoute>::Err(std::move(session).TakeError());
     }
 
-    ProjectManagerSurfaceRoute route;
+    SurfaceRoute route;
     route.state_.settingsProjectLocation.clear();
     route.state_.newProjectLocation.clear();
     auto productSession = std::move(session).Unwrap();
-    detail::SyncProjectManagerOperationFeedback(
-        route.state_, productSession.OperationFeedbackView().has_value());
+    SyncOperationFeedback(route.state_, productSession.OperationFeedbackView().has_value());
     route.mode_ = FormalMode{
         .session = std::move(productSession),
         .launchRequestSink = launchRequestSink,
     };
     route.startupError_ = std::move(startupError);
     route.state_.startupErrorOpen = route.startupError_.has_value();
-    return Result<ProjectManagerSurfaceRoute>::Ok(std::move(route));
+    return Result<SurfaceRoute>::Ok(std::move(route));
 }
 
-auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::Frame& frame,
-                                      ChromeController& chromeController, float chromeHeight,
-                                      bool executeWindowChromeCommands) -> Result<void> {
+auto SurfaceRoute::Draw(app::EngineContext& engine, dgui::Frame& frame,
+                        ChromeController& chromeController, float chromeHeight,
+                        bool executeWindowChromeCommands) -> Result<void> {
     const auto& dguiContext = frame.Context();
     if (!dguiContext.IsActive()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ProjectManager surface route requires an active DGUI context",
                                  duct::ErrorSubsystem::Editor);
     }
-    auto fontsResult = ResolveProjectManagerSurfaceFonts(dguiContext);
+    auto fontsResult = ResolveSurfaceFonts(dguiContext);
     if (fontsResult.IsErr()) {
         return duct::PropagateError(std::move(fontsResult).TakeError(),
                                     "ProjectManager surface route fonts");
@@ -472,11 +453,11 @@ auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::Frame& f
                                         "ProjectManager surface chrome hit testing");
         }
         auto hitTestProvider = std::move(provider).Unwrap();
-        detail::ConfigureProjectManagerMaximizeButton(hitTestProvider);
+        ConfigureMaximizeButton(hitTestProvider);
         if (preview != nullptr && preview->visualTarget.has_value() &&
             DguiSemanticTargetId(*preview->visualTarget).empty()) {
-            auto captured = detail::CaptureProjectManagerChromeVisualTarget(
-                *preview->visualTarget, strip.Unwrap(), hitTestProvider);
+            auto captured =
+                CaptureChromeVisualTarget(*preview->visualTarget, strip.Unwrap(), hitTestProvider);
             if (captured.IsErr()) {
                 return Result<void>::Err(std::move(captured).TakeError());
             }
@@ -488,9 +469,8 @@ auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::Frame& f
             return submitted;
         }
 
-        auto chrome = DrawProjectManagerChrome(
-            frame, fonts,
-            ProjectManagerChromeDesc{.height = chromeHeight, .maximized = maximized.Unwrap()});
+        auto chrome = DrawChrome(
+            frame, fonts, ChromeDesc{.height = chromeHeight, .maximized = maximized.Unwrap()});
         if (chrome.IsErr()) {
             return Result<void>::Err(std::move(chrome).TakeError());
         }
@@ -505,7 +485,7 @@ auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::Frame& f
                     return duct::PropagateError(std::move(capabilities).TakeError(),
                                                 "ProjectManager chrome capabilities");
                 }
-                if (detail::ShouldExecuteProjectManagerMaximizeAction(capabilities.Unwrap())) {
+                if (ShouldExecuteMaximizeAction(capabilities.Unwrap())) {
                     chromeAction = chromeController.ToggleMaximize(*engine.window);
                 }
             } else if (actions.close) {
@@ -518,9 +498,9 @@ auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::Frame& f
     }
 
     auto* formal = std::get_if<FormalMode>(&mode_);
-    ProjectManagerContentView content;
+    ContentView content;
     if (preview != nullptr) {
-        auto previewContent = ProjectManagerPreviewContentView(preview->scenario);
+        auto previewContent = PreviewContentView(preview->scenario);
         if (previewContent.IsErr()) {
             return Result<void>::Err(std::move(previewContent).TakeError());
         }
@@ -532,7 +512,7 @@ auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::Frame& f
         content.capabilities.openProject &= workspaceTransitionAvailable;
         content.capabilities.createProject &= workspaceTransitionAvailable;
     }
-    auto projectedDraft = detail::BuildProjectManagerCreateDraftProjection(
+    auto projectedDraft = BuildCreateDraftProjection(
         state_.newProjectName, state_.newProjectLocation, content.capabilities.createProject);
     if (projectedDraft.IsErr()) {
         return duct::PropagateError(std::move(projectedDraft).TakeError(),
@@ -540,27 +520,26 @@ auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::Frame& f
     }
     auto createDraftProjection = std::move(projectedDraft).Unwrap();
     content.createDraft = createDraftProjection.View();
-    std::optional<ProjectManagerStartupErrorView> startupErrorView;
+    std::optional<StartupErrorView> startupErrorView;
     if (startupError_.has_value()) {
-        startupErrorView = ProjectManagerStartupErrorView{
+        startupErrorView = StartupErrorView{
             .summary = startupError_->summary,
             .detail = startupError_->detail,
         };
     }
-    std::optional<ProjectManagerOperationFeedbackView> operationFeedbackView;
-    if (preview != nullptr &&
-        preview->scenario == ProjectManagerPreviewScenario::RecentIndexError) {
-        operationFeedbackView = ProjectManagerOperationFeedbackView{
+    std::optional<OperationFeedbackView> operationFeedbackView;
+    if (preview != nullptr && preview->scenario == PreviewScenario::RecentIndexError) {
+        operationFeedbackView = OperationFeedbackView{
             .title = "Recent Projects List Is Unavailable",
             .summary = "Duct couldn't read the recent projects list.",
             .detail = "recent_projects.toml\nThe file contains invalid data.",
-            .recovery = ProjectManagerRecoveryAction::ResetRecentProjects,
+            .recovery = RecoveryAction::ResetRecentProjects,
         };
     } else if (formal != nullptr) {
         operationFeedbackView = formal->session.OperationFeedbackView();
     }
-    auto surface = DrawProjectManagerSurface(frame, fonts, content, state_, startupErrorView,
-                                             chromeHeight, operationFeedbackView);
+    auto surface = DrawSurface(frame, fonts, content, state_, startupErrorView, chromeHeight,
+                               operationFeedbackView);
     if (surface.IsErr()) {
         return Result<void>::Err(std::move(surface).TakeError());
     }
@@ -569,21 +548,20 @@ auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::Frame& f
         auto observed = frame.ObservedSemanticTarget();
         if (observed.IsOk()) {
             const auto& semanticTarget = observed.Unwrap();
-            const auto expectedKind =
-                *preview->visualTarget == ProjectManagerVisualTarget::SettingsLanguage
-                    ? dgui::SemanticTargetKind::HitTarget
-                    : dgui::SemanticTargetKind::VerticalScrollbarThumb;
+            const auto expectedKind = *preview->visualTarget == VisualTarget::SettingsLanguage
+                                          ? dgui::SemanticTargetKind::HitTarget
+                                          : dgui::SemanticTargetKind::VerticalScrollbarThumb;
             if (semanticTarget.kind != expectedKind) {
                 return Result<void>::Err(
                     ErrorCode::InvalidState,
                     "Project Manager visual target resolved to an unexpected DGUI target kind",
                     ErrorSubsystem::Editor);
             }
-            currentVisualTargetSnapshot_ = ProjectManagerVisualTargetSnapshot{
+            currentVisualTargetSnapshot_ = VisualTargetSnapshot{
                 .target = *preview->visualTarget,
                 .kind = expectedKind == dgui::SemanticTargetKind::HitTarget
-                            ? ProjectManagerVisualTargetGeometryKind::DguiHitTarget
-                            : ProjectManagerVisualTargetGeometryKind::DguiVerticalScrollbarThumb,
+                            ? VisualTargetGeometryKind::DguiHitTarget
+                            : VisualTargetGeometryKind::DguiVerticalScrollbarThumb,
                 .clientRect = semanticTarget.logicalRect,
             };
         }
@@ -598,14 +576,12 @@ auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::Frame& f
     return Result<void>::Ok();
 }
 
-auto ProjectManagerSurfaceRoute::RequestedVisualTarget() const noexcept
-    -> std::optional<ProjectManagerVisualTarget> {
+auto SurfaceRoute::RequestedVisualTarget() const noexcept -> std::optional<VisualTarget> {
     const auto* preview = std::get_if<PreviewMode>(&mode_);
     return preview != nullptr ? preview->visualTarget : std::nullopt;
 }
 
-auto ProjectManagerSurfaceRoute::AdvancePendingOperations(app::EngineContext& engine)
-    -> Result<void> {
+auto SurfaceRoute::AdvancePendingOperations(app::EngineContext& engine) -> Result<void> {
     auto* formal = std::get_if<FormalMode>(&mode_);
     if (formal == nullptr) {
         return Result<void>::Ok();
@@ -623,8 +599,7 @@ auto ProjectManagerSurfaceRoute::AdvancePendingOperations(app::EngineContext& en
             return applied;
         }
         if (!formal->session.HasPendingNativeDialog()) {
-            detail::SyncProjectManagerOperationFeedback(
-                state_, formal->session.OperationFeedbackView().has_value());
+            SyncOperationFeedback(state_, formal->session.OperationFeedbackView().has_value());
         }
     }
 
@@ -642,48 +617,46 @@ auto ProjectManagerSurfaceRoute::AdvancePendingOperations(app::EngineContext& en
     if (applied.IsErr()) {
         return applied;
     }
-    detail::SyncProjectManagerOperationFeedback(
-        state_, formal->session.OperationFeedbackView().has_value());
+    SyncOperationFeedback(state_, formal->session.OperationFeedbackView().has_value());
     return Result<void>::Ok();
 }
 
-auto ProjectManagerSurfaceRoute::HasPendingNativeDialog() const noexcept -> bool {
+auto SurfaceRoute::HasPendingNativeDialog() const noexcept -> bool {
     const auto* formal = std::get_if<FormalMode>(&mode_);
     return formal != nullptr && formal->session.HasPendingNativeDialog();
 }
 
-void ProjectManagerSurfaceRoute::CancelActiveProjectScan() noexcept {
+void SurfaceRoute::CancelActiveProjectScan() noexcept {
     auto* formal = std::get_if<FormalMode>(&mode_);
     if (formal != nullptr) {
         formal->session.RequestProjectScanCancellation();
     }
 }
 
-auto ProjectManagerSurfaceRoute::BeginActionFrame() -> Result<void> {
+auto SurfaceRoute::BeginActionFrame() -> Result<void> {
     return actionQueue_.BeginFrame();
 }
 
-auto ProjectManagerSurfaceRoute::AbortActionFrame() -> Result<void> {
+auto SurfaceRoute::AbortActionFrame() -> Result<void> {
     return actionQueue_.AbortFrame();
 }
 
-auto ProjectManagerSurfaceRoute::FinalizeActionFrame() -> Result<void> {
+auto SurfaceRoute::FinalizeActionFrame() -> Result<void> {
     return actionQueue_.FinalizeFrame();
 }
 
-auto ProjectManagerSurfaceRoute::CommitFinalizedFrameActions(app::EngineContext& engine,
-                                                             SettingsSession& settings)
-    -> Result<void> {
+auto SurfaceRoute::CommitFinalizedFrameActions(app::EngineContext& engine,
+                                               SettingsSession& settings) -> Result<void> {
     auto actions = actionQueue_.ConsumeFinalized();
     if (actions.IsErr()) {
         return Result<void>::Err(std::move(actions).TakeError());
     }
     auto* preview = std::get_if<PreviewMode>(&mode_);
     auto finalizedActions = std::move(actions).Unwrap();
-    std::vector<ProjectManagerExternalIntent> productActions;
+    std::vector<ExternalIntent> productActions;
     productActions.reserve(finalizedActions.size());
     for (auto& intent : finalizedActions) {
-        if (const auto* scale = std::get_if<ProjectManagerSelectUiScale>(&intent)) {
+        if (const auto* scale = std::get_if<SelectUiScale>(&intent)) {
             auto validScale = ui_runtime::ResolveUserScaleMultiplier(scale->scale);
             if (validScale.IsErr()) {
                 return Result<void>::Err(std::move(validScale).TakeError());
@@ -702,8 +675,8 @@ auto ProjectManagerSurfaceRoute::CommitFinalizedFrameActions(app::EngineContext&
     }
 
     auto& formal = std::get<FormalMode>(mode_);
-    return detail::CommitProjectManagerProductActions(
-        state_, formal.session, formal.launchRequestSink.get(), std::move(productActions), engine);
+    return CommitProductActions(state_, formal.session, formal.launchRequestSink.get(),
+                                std::move(productActions), engine);
 }
 
-} // namespace duct::editor
+} // namespace duct::editor::project_manager

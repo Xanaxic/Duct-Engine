@@ -18,7 +18,7 @@
 #include <string_view>
 #include <utility>
 
-namespace duct::editor {
+namespace duct::editor::profiler {
 
 namespace {
 
@@ -39,8 +39,8 @@ struct DrawContext {
     dgui::Canvas& canvas;
     dgui::Canvas& foregroundCanvas;
     const dgui::Context& dguiContext;
-    const ProfilerWorkspaceDesc& desc;
-    ProfilerWorkspaceResult result{};
+    const WorkspaceDesc& desc;
+    WorkspaceResult result{};
     ui_runtime::LayoutScale scale;
 };
 
@@ -50,37 +50,37 @@ constexpr float kFontAnnotation = 10.0F;
 constexpr float kPanelRounding = 4.0F;
 constexpr float kContextDeckMinimumWidth = 112.0F;
 
-constexpr std::array kProfilerTools{
+constexpr std::array kTools{
     editor_widgets::ToolRailItemDesc{.id = {.value = "profiler-tool-frame"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorView,
-                                         .label = "Frame"},
+                                     .iconRole = ui_theme::EditorIconRole::EditorView,
+                                     .label = "Frame"},
     editor_widgets::ToolRailItemDesc{.id = {.value = "profiler-tool-cpu"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorProfiler,
-                                         .label = "CPU"},
+                                     .iconRole = ui_theme::EditorIconRole::EditorProfiler,
+                                     .label = "CPU"},
     editor_widgets::ToolRailItemDesc{.id = {.value = "profiler-tool-gpu"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorShading,
-                                         .label = "GPU"},
+                                     .iconRole = ui_theme::EditorIconRole::EditorShading,
+                                     .label = "GPU"},
     editor_widgets::ToolRailItemDesc{.id = {.value = "profiler-tool-draw-calls"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorMesh,
-                                         .label = "Draw Calls"},
+                                     .iconRole = ui_theme::EditorIconRole::EditorMesh,
+                                     .label = "Draw Calls"},
     editor_widgets::ToolRailItemDesc{.id = {.value = "profiler-tool-memory"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorMaterialTool,
-                                         .label = "Memory",
-                                         .separatorBefore = true},
+                                     .iconRole = ui_theme::EditorIconRole::EditorMaterialTool,
+                                     .label = "Memory",
+                                     .separatorBefore = true},
     editor_widgets::ToolRailItemDesc{.id = {.value = "profiler-tool-events"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorConsole,
-                                         .label = "Events"},
+                                     .iconRole = ui_theme::EditorIconRole::EditorConsole,
+                                     .label = "Events"},
 };
 
-[[nodiscard]] constexpr auto ToolIndex(ProfilerWorkspaceTool tool) noexcept -> std::size_t {
+[[nodiscard]] constexpr auto ToolIndex(WorkspaceTool tool) noexcept -> std::size_t {
     return static_cast<std::size_t>(tool);
 }
 
-[[nodiscard]] auto ToolFromIndex(std::size_t index) -> std::optional<ProfilerWorkspaceTool> {
-    if (index >= kProfilerWorkspaceToolCount) {
+[[nodiscard]] auto ToolFromIndex(std::size_t index) -> std::optional<WorkspaceTool> {
+    if (index >= kWorkspaceToolCount) {
         return std::nullopt;
     }
-    return static_cast<ProfilerWorkspaceTool>(index);
+    return static_cast<WorkspaceTool>(index);
 }
 
 [[nodiscard]] auto Min(const Rect& rect) noexcept -> dgui::Vec2 {
@@ -319,9 +319,8 @@ constexpr std::array kProfilerTools{
         return text;
     }
     if (interaction.Unwrap().clicked) {
-        context.result.intents.emplace_back(RequestProfilerCaptureIntent{
-            .action =
-                active ? ProfilerCaptureAction::Stop : ProfilerCaptureAction::Start});
+        context.result.intents.emplace_back(
+            RequestCaptureIntent{.action = active ? CaptureAction::Stop : CaptureAction::Start});
     }
     return Result<void>::Ok();
 }
@@ -363,7 +362,7 @@ constexpr std::array kProfilerTools{
     if (iconSurface.IsErr()) {
         return iconSurface;
     }
-    const auto& tool = kProfilerTools[ToolIndex(context.desc.model.tool)];
+    const auto& tool = kTools[ToolIndex(context.desc.model.tool)];
     auto icon =
         Icon(context, tool.iconRole,
              {identityIcon.x + Scaled(context, 5.0F), identityIcon.y + Scaled(context, 5.0F),
@@ -377,10 +376,9 @@ constexpr std::array kProfilerTools{
     if (label.IsErr()) {
         return label;
     }
-    const std::string_view hint =
-        context.desc.model.captureState == ProfilerCaptureState::Capturing
-            ? "Recording live frame data"
-            : "Inspecting captured frame data";
+    const std::string_view hint = context.desc.model.captureState == CaptureState::Capturing
+                                      ? "Recording live frame data"
+                                      : "Inspecting captured frame data";
     auto hintText = Text(context, context.desc.fonts.annotation,
                          {.x = deck.x + Scaled(context, 58.0F), .y = y + Scaled(context, 31.0F)},
                          hint, context.desc.style.textMuted, kFontAnnotation);
@@ -400,7 +398,7 @@ constexpr std::array kProfilerTools{
         return session;
     }
     y += Scaled(context, 30.0F);
-    const bool capturing = context.desc.model.captureState == ProfilerCaptureState::Capturing;
+    const bool capturing = context.desc.model.captureState == CaptureState::Capturing;
     auto capture = DrawTextButton(context, "profiler-capture",
                                   {deck.x + Scaled(context, 9.0F), y,
                                    deck.width - Scaled(context, 18.0F), Scaled(context, 28.0F)},
@@ -486,11 +484,11 @@ constexpr std::array kProfilerTools{
 
 [[nodiscard]] auto FrameBarColor(const DrawContext& context) noexcept -> dgui::Color {
     switch (context.desc.model.domain) {
-    case ProfilerDomain::Cpu:
+    case Domain::Cpu:
         return context.desc.style.cpuBar;
-    case ProfilerDomain::Gpu:
+    case Domain::Gpu:
         return context.desc.style.gpuBar;
-    case ProfilerDomain::Memory:
+    case Domain::Memory:
         return context.desc.style.memoryBar;
     }
     return context.desc.style.cpuBar;
@@ -554,8 +552,7 @@ constexpr std::array kProfilerTools{
             return Result<void>::Err(std::move(interaction).TakeError());
         }
         if (interaction.Unwrap().clicked) {
-            context.result.intents.emplace_back(
-                SelectProfilerFrameIntent{.frameId = sample.frameId});
+            context.result.intents.emplace_back(SelectFrameIntent{.frameId = sample.frameId});
         }
         const bool selected = context.desc.model.selectedFrameId == sample.frameId;
         auto bar = Fill(context,
@@ -660,7 +657,7 @@ constexpr std::array kProfilerTools{
     const std::string captureTitle = "FRAME CAPTURE · " + std::string(context.desc.model.target);
     DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, viewportToolbar, captureTitle,
                                 context.desc.style.text, 10.0F, kFontBody));
-    const bool capturing = context.desc.model.captureState == ProfilerCaptureState::Capturing;
+    const bool capturing = context.desc.model.captureState == CaptureState::Capturing;
     DUCT_TRY(TextVerticalCenter(
         context, context.desc.fonts.body,
         {viewportToolbar.x + Scaled(context, 174.0F), viewportToolbar.y, Scaled(context, 112.0F),
@@ -801,10 +798,9 @@ constexpr std::array kProfilerTools{
 }
 
 [[nodiscard]] auto DrawToolbar(DrawContext& context) -> Result<void> {
-    const std::string_view status =
-        context.desc.model.captureState == ProfilerCaptureState::Capturing
-            ? "CAPTURING · LIVE"
-            : "CAPTURE PAUSED";
+    const std::string_view status = context.desc.model.captureState == CaptureState::Capturing
+                                        ? "CAPTURING · LIVE"
+                                        : "CAPTURE PAUSED";
     const ContextToolbarStyle toolbarStyle{
         .background = context.desc.style.contextToolbar,
         .dividerBase = context.desc.style.toolbar,
@@ -834,14 +830,14 @@ constexpr std::array kProfilerTools{
     for (const ContextToolbarIntent& intent : drawn.Unwrap().intents) {
         const auto* selected = std::get_if<SelectPageModeIntent>(&intent);
         if (selected == nullptr || selected->page != WorkspacePage::Profiler ||
-            selected->index > static_cast<std::size_t>(ProfilerDomain::Memory)) {
+            selected->index > static_cast<std::size_t>(Domain::Memory)) {
             return Result<void>::Err(
                 ErrorCode::InvalidState,
                 "Profiler context toolbar returned an invalid or scene-only intent",
                 ErrorSubsystem::Editor);
         }
-        context.result.intents.emplace_back(SetProfilerDomainIntent{
-            .domain = static_cast<ProfilerDomain>(selected->index)});
+        context.result.intents.emplace_back(
+            SetDomainIntent{.domain = static_cast<Domain>(selected->index)});
     }
     return Result<void>::Ok();
 }
@@ -862,13 +858,13 @@ constexpr std::array kProfilerTools{
     };
     auto drawn =
         editor_widgets::ToolRail(context.dguiContext, context.canvas, context.foregroundCanvas,
-                                     {.id = {.value = "profiler-tools"},
-                                      .rect = context.desc.layout.toolRail,
-                                      .items = kProfilerTools,
-                                      .selectedIndex = ToolIndex(context.desc.model.tool),
-                                      .interactionEnabled = context.desc.interactionEnabled,
-                                      .scale = context.scale,
-                                      .style = style});
+                                 {.id = {.value = "profiler-tools"},
+                                  .rect = context.desc.layout.toolRail,
+                                  .items = kTools,
+                                  .selectedIndex = ToolIndex(context.desc.model.tool),
+                                  .interactionEnabled = context.desc.interactionEnabled,
+                                  .scale = context.scale,
+                                  .style = style});
     if (drawn.IsErr()) {
         return Result<void>::Err(std::move(drawn).TakeError());
     }
@@ -879,12 +875,12 @@ constexpr std::array kProfilerTools{
                                      "Profiler tool rail returned an invalid tool index",
                                      ErrorSubsystem::Editor);
         }
-        context.result.intents.emplace_back(SetProfilerWorkspaceToolIntent{.tool = *tool});
+        context.result.intents.emplace_back(SetWorkspaceToolIntent{.tool = *tool});
     }
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ValidateMetricRows(std::span<const ProfilerMetricRowModel> rows,
+[[nodiscard]] auto ValidateMetricRows(std::span<const MetricRowModel> rows,
                                       std::string_view collectionName) -> Result<void> {
     if (rows.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -909,8 +905,7 @@ constexpr std::array kProfilerTools{
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ValidatePaneSurfaceDesc(const ProfilerPaneSurfaceDesc& desc)
-    -> Result<void> {
+[[nodiscard]] auto ValidatePaneSurfaceDesc(const PaneSurfaceDesc& desc) -> Result<void> {
     DUCT_TRY(ValidateSurfaceAvailability(desc.availability));
     if (!dgui::IsFiniteNonEmptyRect(desc.contentRect) || !std::isfinite(desc.uiScale.Value()) ||
         desc.uiScale.Value() <= 0.0F || !std::isfinite(desc.metrics.toolRailWidth) ||
@@ -922,12 +917,12 @@ constexpr std::array kProfilerTools{
                                  ErrorSubsystem::Editor);
     }
     return desc.availability.state == SurfaceAvailabilityState::Ready
-               ? ValidateProfilerWorkspaceModel(desc.model)
+               ? ValidateWorkspaceModel(desc.model)
                : Result<void>::Ok();
 }
 
-[[nodiscard]] auto DrawUnavailablePane(dgui::Canvas& canvas,
-                                       const ProfilerPaneSurfaceDesc& desc) -> Result<bool> {
+[[nodiscard]] auto DrawUnavailablePane(dgui::Canvas& canvas, const PaneSurfaceDesc& desc)
+    -> Result<bool> {
     if (desc.availability.state == SurfaceAvailabilityState::Ready) {
         return Result<bool>::Ok(false);
     }
@@ -942,8 +937,7 @@ constexpr std::array kProfilerTools{
     return Result<bool>::Ok(true);
 }
 
-[[nodiscard]] auto BuildPaneWorkspaceDesc(const ProfilerPaneSurfaceDesc& desc)
-    -> ProfilerWorkspaceDesc {
+[[nodiscard]] auto BuildPaneWorkspaceDesc(const PaneSurfaceDesc& desc) -> WorkspaceDesc {
     return {
         .layout = {.contextToolbar = desc.contentRect,
                    .toolRail = desc.contentRect,
@@ -963,25 +957,21 @@ constexpr std::array kProfilerTools{
 
 } // namespace
 
-auto IsValidProfilerDomain(ProfilerDomain domain) noexcept -> bool {
-    return domain == ProfilerDomain::Cpu || domain == ProfilerDomain::Gpu ||
-           domain == ProfilerDomain::Memory;
+auto IsValidDomain(Domain domain) noexcept -> bool {
+    return domain == Domain::Cpu || domain == Domain::Gpu || domain == Domain::Memory;
 }
 
-auto IsValidProfilerWorkspaceTool(ProfilerWorkspaceTool tool) noexcept -> bool {
-    return ToolIndex(tool) < kProfilerWorkspaceToolCount;
+auto IsValidWorkspaceTool(WorkspaceTool tool) noexcept -> bool {
+    return ToolIndex(tool) < kWorkspaceToolCount;
 }
 
-auto IsValidProfilerCaptureState(ProfilerCaptureState state) noexcept -> bool {
-    return state == ProfilerCaptureState::Captured ||
-           state == ProfilerCaptureState::Capturing;
+auto IsValidCaptureState(CaptureState state) noexcept -> bool {
+    return state == CaptureState::Captured || state == CaptureState::Capturing;
 }
 
-auto ValidateProfilerWorkspaceModel(const ProfilerWorkspaceModel& model)
-    -> Result<void> {
-    if (!IsValidProfilerDomain(model.domain) ||
-        !IsValidProfilerWorkspaceTool(model.tool) ||
-        !IsValidProfilerCaptureState(model.captureState)) {
+auto ValidateWorkspaceModel(const WorkspaceModel& model) -> Result<void> {
+    if (!IsValidDomain(model.domain) || !IsValidWorkspaceTool(model.tool) ||
+        !IsValidCaptureState(model.captureState)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Profiler workspace domain, tool, or capture state is invalid",
                                  ErrorSubsystem::Editor);
@@ -1056,13 +1046,12 @@ auto ValidateProfilerWorkspaceModel(const ProfilerWorkspaceModel& model)
     return ValidateMetricRows(model.frameTotals, "Profiler frame totals");
 }
 
-auto DrawProfilerContextBar(dgui::Canvas& canvas, const dgui::Context& dguiContext,
-                                  const ProfilerPaneSurfaceDesc& desc)
-    -> Result<ProfilerWorkspaceResult> {
+auto DrawContextBar(dgui::Canvas& canvas, const dgui::Context& dguiContext,
+                    const PaneSurfaceDesc& desc) -> Result<WorkspaceResult> {
     DUCT_TRY(ValidatePaneSurfaceDesc(desc));
     DUCT_TRY_ASSIGN(const bool unavailable, DrawUnavailablePane(canvas, desc));
     if (unavailable) {
-        return Result<ProfilerWorkspaceResult>::Ok(ProfilerWorkspaceResult{});
+        return Result<WorkspaceResult>::Ok(WorkspaceResult{});
     }
     auto workspace = BuildPaneWorkspaceDesc(desc);
     DrawContext context{.canvas = canvas,
@@ -1071,22 +1060,21 @@ auto DrawProfilerContextBar(dgui::Canvas& canvas, const dgui::Context& dguiConte
                         .desc = workspace,
                         .scale = desc.uiScale};
     DUCT_TRY(DrawToolbar(context));
-    return Result<ProfilerWorkspaceResult>::Ok(std::move(context.result));
+    return Result<WorkspaceResult>::Ok(std::move(context.result));
 }
 
-auto DrawProfilerToolboxPane(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
-                                   const dgui::Context& dguiContext,
-                                   const ProfilerPaneSurfaceDesc& desc)
-    -> Result<ProfilerWorkspaceResult> {
+auto DrawToolboxPane(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
+                     const dgui::Context& dguiContext, const PaneSurfaceDesc& desc)
+    -> Result<WorkspaceResult> {
     DUCT_TRY(ValidatePaneSurfaceDesc(desc));
     DUCT_TRY_ASSIGN(const bool unavailable, DrawUnavailablePane(canvas, desc));
     if (unavailable) {
-        return Result<ProfilerWorkspaceResult>::Ok(ProfilerWorkspaceResult{});
+        return Result<WorkspaceResult>::Ok(WorkspaceResult{});
     }
     const float railWidth = desc.metrics.toolRailWidth * desc.uiScale.Value();
     const float gap = desc.metrics.paneGap * desc.uiScale.Value();
     if (desc.contentRect.Width() < railWidth) {
-        return Result<ProfilerWorkspaceResult>::Ok(ProfilerWorkspaceResult{});
+        return Result<WorkspaceResult>::Ok(WorkspaceResult{});
     }
     auto workspace = BuildPaneWorkspaceDesc(desc);
     workspace.layout.toolRail = {
@@ -1105,27 +1093,25 @@ auto DrawProfilerToolboxPane(dgui::Canvas& canvas, dgui::Canvas& foregroundCanva
     DUCT_TRY(DrawToolRail(context));
     const float deckWidth = desc.contentRect.Width() - railWidth - gap;
     if (deckWidth < kContextDeckMinimumWidth * desc.uiScale.Value()) {
-        return Result<ProfilerWorkspaceResult>::Ok(std::move(context.result));
+        return Result<WorkspaceResult>::Ok(std::move(context.result));
     }
     DUCT_TRY(DrawDeck(context));
-    return Result<ProfilerWorkspaceResult>::Ok(std::move(context.result));
+    return Result<WorkspaceResult>::Ok(std::move(context.result));
 }
 
-auto DrawProfilerFrameGraphPane(dgui::Canvas& canvas,
-                                      const dgui::Context& dguiContext,
-                                      const ProfilerPaneSurfaceDesc& desc)
-    -> Result<ProfilerWorkspaceResult> {
+auto DrawFrameGraphPane(dgui::Canvas& canvas, const dgui::Context& dguiContext,
+                        const PaneSurfaceDesc& desc) -> Result<WorkspaceResult> {
     DUCT_TRY(ValidatePaneSurfaceDesc(desc));
     DUCT_TRY_ASSIGN(const bool unavailable, DrawUnavailablePane(canvas, desc));
     if (unavailable) {
-        return Result<ProfilerWorkspaceResult>::Ok(ProfilerWorkspaceResult{});
+        return Result<WorkspaceResult>::Ok(WorkspaceResult{});
     }
     const float horizontalInset = 10.0F * desc.uiScale.Value();
     const float topInset = 14.0F * desc.uiScale.Value();
     const float bottomInset = 10.0F * desc.uiScale.Value();
     if (desc.contentRect.Width() <= horizontalInset * 2.0F ||
         desc.contentRect.Height() <= topInset + bottomInset + 48.0F * desc.uiScale.Value()) {
-        return Result<ProfilerWorkspaceResult>::Ok(ProfilerWorkspaceResult{});
+        return Result<WorkspaceResult>::Ok(WorkspaceResult{});
     }
     auto workspace = BuildPaneWorkspaceDesc(desc);
     DrawContext context{.canvas = canvas,
@@ -1138,22 +1124,20 @@ auto DrawProfilerFrameGraphPane(dgui::Canvas& canvas,
     DUCT_TRY(DrawFrameGraphContent(context, {content.x + horizontalInset, content.y + topInset,
                                              content.width - horizontalInset * 2.0F,
                                              content.height - topInset - bottomInset}));
-    return Result<ProfilerWorkspaceResult>::Ok(std::move(context.result));
+    return Result<WorkspaceResult>::Ok(std::move(context.result));
 }
 
-auto DrawProfilerThreadTimelinePane(dgui::Canvas& canvas,
-                                          const dgui::Context& dguiContext,
-                                          const ProfilerPaneSurfaceDesc& desc)
-    -> Result<ProfilerWorkspaceResult> {
+auto DrawThreadTimelinePane(dgui::Canvas& canvas, const dgui::Context& dguiContext,
+                            const PaneSurfaceDesc& desc) -> Result<WorkspaceResult> {
     DUCT_TRY(ValidatePaneSurfaceDesc(desc));
     DUCT_TRY_ASSIGN(const bool unavailable, DrawUnavailablePane(canvas, desc));
     if (unavailable) {
-        return Result<ProfilerWorkspaceResult>::Ok(ProfilerWorkspaceResult{});
+        return Result<WorkspaceResult>::Ok(WorkspaceResult{});
     }
     const float inset = 10.0F * desc.uiScale.Value();
     if (desc.contentRect.Width() <= inset * 2.0F ||
         desc.contentRect.Height() <= inset * 2.0F + 28.0F * desc.uiScale.Value()) {
-        return Result<ProfilerWorkspaceResult>::Ok(ProfilerWorkspaceResult{});
+        return Result<WorkspaceResult>::Ok(WorkspaceResult{});
     }
     auto workspace = BuildPaneWorkspaceDesc(desc);
     DrawContext context{.canvas = canvas,
@@ -1166,21 +1150,20 @@ auto DrawProfilerThreadTimelinePane(dgui::Canvas& canvas,
     DUCT_TRY(DrawThreadTimelineContent(context, {content.x + inset, content.y + inset,
                                                  content.width - inset * 2.0F,
                                                  content.height - inset * 2.0F}));
-    return Result<ProfilerWorkspaceResult>::Ok(std::move(context.result));
+    return Result<WorkspaceResult>::Ok(std::move(context.result));
 }
 
-auto DrawProfilerHotspotsPane(dgui::Canvas& canvas, const dgui::Context& dguiContext,
-                                    const ProfilerPaneSurfaceDesc& desc)
-    -> Result<ProfilerWorkspaceResult> {
+auto DrawHotspotsPane(dgui::Canvas& canvas, const dgui::Context& dguiContext,
+                      const PaneSurfaceDesc& desc) -> Result<WorkspaceResult> {
     DUCT_TRY(ValidatePaneSurfaceDesc(desc));
     DUCT_TRY_ASSIGN(const bool unavailable, DrawUnavailablePane(canvas, desc));
     if (unavailable) {
-        return Result<ProfilerWorkspaceResult>::Ok(ProfilerWorkspaceResult{});
+        return Result<WorkspaceResult>::Ok(WorkspaceResult{});
     }
     const float requiredHeight =
         desc.uiScale.Value() * (34.0F + 28.0F * static_cast<float>(desc.model.hotspots.size()));
     if (desc.contentRect.Height() < requiredHeight) {
-        return Result<ProfilerWorkspaceResult>::Ok(ProfilerWorkspaceResult{});
+        return Result<WorkspaceResult>::Ok(WorkspaceResult{});
     }
     auto workspace = BuildPaneWorkspaceDesc(desc);
     workspace.layout.hotspots = desc.contentRect;
@@ -1190,22 +1173,20 @@ auto DrawProfilerHotspotsPane(dgui::Canvas& canvas, const dgui::Context& dguiCon
                         .desc = workspace,
                         .scale = desc.uiScale};
     DUCT_TRY(DrawHotspotsPaneContent(context));
-    return Result<ProfilerWorkspaceResult>::Ok(std::move(context.result));
+    return Result<WorkspaceResult>::Ok(std::move(context.result));
 }
 
-auto DrawProfilerFrameInspectorPane(dgui::Canvas& canvas,
-                                          const dgui::Context& dguiContext,
-                                          const ProfilerPaneSurfaceDesc& desc)
-    -> Result<ProfilerWorkspaceResult> {
+auto DrawFrameInspectorPane(dgui::Canvas& canvas, const dgui::Context& dguiContext,
+                            const PaneSurfaceDesc& desc) -> Result<WorkspaceResult> {
     DUCT_TRY(ValidatePaneSurfaceDesc(desc));
     DUCT_TRY_ASSIGN(const bool unavailable, DrawUnavailablePane(canvas, desc));
     if (unavailable) {
-        return Result<ProfilerWorkspaceResult>::Ok(ProfilerWorkspaceResult{});
+        return Result<WorkspaceResult>::Ok(WorkspaceResult{});
     }
     const float requiredHeight =
         desc.uiScale.Value() * (116.0F + 29.0F * static_cast<float>(desc.model.frameTotals.size()));
     if (desc.contentRect.Height() < requiredHeight) {
-        return Result<ProfilerWorkspaceResult>::Ok(ProfilerWorkspaceResult{});
+        return Result<WorkspaceResult>::Ok(WorkspaceResult{});
     }
     auto workspace = BuildPaneWorkspaceDesc(desc);
     workspace.layout.inspector = desc.contentRect;
@@ -1215,13 +1196,12 @@ auto DrawProfilerFrameInspectorPane(dgui::Canvas& canvas,
                         .desc = workspace,
                         .scale = desc.uiScale};
     DUCT_TRY(DrawFrameInspectorPaneContent(context));
-    return Result<ProfilerWorkspaceResult>::Ok(std::move(context.result));
+    return Result<WorkspaceResult>::Ok(std::move(context.result));
 }
 
-auto DrawProfilerWorkspace(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
-                                 const dgui::Context& dguiContext,
-                                 const ProfilerWorkspaceDesc& desc)
-    -> Result<ProfilerWorkspaceResult> {
+auto DrawWorkspace(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
+                   const dgui::Context& dguiContext, const WorkspaceDesc& desc)
+    -> Result<WorkspaceResult> {
     DUCT_TRY(ValidateSurfaceAvailability(desc.availability));
     if (desc.availability.state == SurfaceAvailabilityState::Unavailable) {
         DUCT_TRY(DrawUnavailableSurface(canvas, {.rect = desc.layout.viewport,
@@ -1232,11 +1212,11 @@ auto DrawProfilerWorkspace(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
                                                        .titleColor = desc.style.text,
                                                        .reasonColor = desc.style.textMuted,
                                                        .uiScale = desc.uiScale}));
-        return Result<ProfilerWorkspaceResult>::Ok(ProfilerWorkspaceResult{});
+        return Result<WorkspaceResult>::Ok(WorkspaceResult{});
     }
-    auto model = ValidateProfilerWorkspaceModel(desc.model);
+    auto model = ValidateWorkspaceModel(desc.model);
     if (model.IsErr()) {
-        return Result<ProfilerWorkspaceResult>::Err(std::move(model).TakeError());
+        return Result<WorkspaceResult>::Err(std::move(model).TakeError());
     }
     if (!std::isfinite(desc.uiScale.Value()) || desc.uiScale.Value() <= 0.0F ||
         !dgui::IsFiniteNonEmptyRect(desc.layout.contextToolbar) ||
@@ -1246,7 +1226,7 @@ auto DrawProfilerWorkspace(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
         !dgui::IsFiniteNonEmptyRect(desc.layout.viewportToolbar) ||
         !dgui::IsFiniteNonEmptyRect(desc.layout.hotspots) ||
         !dgui::IsFiniteNonEmptyRect(desc.layout.inspector)) {
-        return Result<ProfilerWorkspaceResult>::Err(
+        return Result<WorkspaceResult>::Err(
             ErrorCode::InvalidData,
             "Profiler workspace requires positive scale and finite non-empty layout rectangles",
             ErrorSubsystem::Editor);
@@ -1255,7 +1235,7 @@ auto DrawProfilerWorkspace(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
         desc.layout.viewportToolbar.max.x != desc.layout.viewport.max.x ||
         desc.layout.viewportToolbar.min.y != desc.layout.viewport.min.y ||
         desc.layout.viewportToolbar.max.y >= desc.layout.viewport.max.y) {
-        return Result<ProfilerWorkspaceResult>::Err(
+        return Result<WorkspaceResult>::Err(
             ErrorCode::InvalidData,
             "Profiler viewport toolbar must be the full-width top band of the viewport",
             ErrorSubsystem::Editor);
@@ -1269,7 +1249,7 @@ auto DrawProfilerWorkspace(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
         desc.layout.inspector.Height() <
             desc.uiScale.Value() *
                 (116.0F + 29.0F * static_cast<float>(desc.model.frameTotals.size()))) {
-        return Result<ProfilerWorkspaceResult>::Ok(ProfilerWorkspaceResult{});
+        return Result<WorkspaceResult>::Ok(WorkspaceResult{});
     }
 
     DrawContext context{.canvas = canvas,
@@ -1279,16 +1259,16 @@ auto DrawProfilerWorkspace(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
                         .scale = desc.uiScale};
     auto toolbar = DrawToolbar(context);
     if (toolbar.IsErr()) {
-        return Result<ProfilerWorkspaceResult>::Err(std::move(toolbar).TakeError());
+        return Result<WorkspaceResult>::Err(std::move(toolbar).TakeError());
     }
     DUCT_TRY(DrawToolRail(context));
     DUCT_TRY(DrawDeck(context));
     auto workspace = DrawWorkspaceCanvas(context);
     if (workspace.IsErr()) {
-        return Result<ProfilerWorkspaceResult>::Err(std::move(workspace).TakeError());
+        return Result<WorkspaceResult>::Err(std::move(workspace).TakeError());
     }
     DUCT_TRY(DrawRightSide(context));
-    return Result<ProfilerWorkspaceResult>::Ok(std::move(context.result));
+    return Result<WorkspaceResult>::Ok(std::move(context.result));
 }
 
-} // namespace duct::editor
+} // namespace duct::editor::profiler

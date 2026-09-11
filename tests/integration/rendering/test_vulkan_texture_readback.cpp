@@ -83,7 +83,7 @@ class VulkanTextureReadbackIntegration : public ::testing::Test {
         ASSERT_TRUE(logResult.IsOk()) << logResult.GetError().Message();
         logScope_.active = true;
 
-        duct::platform::PlatformInitDesc platformDesc;
+        duct::platform::InitDesc platformDesc;
         platformDesc.appName = "Duct Test - Vulkan Texture Readback";
 
         auto platformResult = duct::platform::Platform::Create(platformDesc);

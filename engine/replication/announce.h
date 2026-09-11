@@ -27,8 +27,7 @@ struct AnnounceEntry {
 
 /// Apply an announce packet by resolving SceneEntityId to this peer's local
 /// EntityHandle and inserting NetworkEntityId -> EntityHandle mappings.
-[[nodiscard]] auto ApplyAnnounce(std::span<const std::byte> bytes,
-                                 scene::SceneWorld& clientSceneWorld,
+[[nodiscard]] auto ApplyAnnounce(std::span<const std::byte> bytes, scene::World& clientSceneWorld,
                                  IdMap& idMap) -> Result<void>;
 
 } // namespace duct::replication

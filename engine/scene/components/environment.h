@@ -10,7 +10,7 @@ class EnvironmentResource;
 namespace duct::scene {
 
 struct EnvironmentComponent {
-    duct::resource::ResourceRef<duct::resource::EnvironmentResource> environment;
+    duct::resource::Ref<duct::resource::EnvironmentResource> environment;
     bool isActive = true;
 
     DUCT_REFLECT()

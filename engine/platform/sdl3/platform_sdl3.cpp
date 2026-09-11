@@ -360,7 +360,7 @@ struct Platform::Impl {
     std::shared_ptr<detail::SdlPlatformLifetimeState> platformLifetime_;
 };
 
-auto Platform::Create(const PlatformInitDesc& desc) -> Result<Platform> {
+auto Platform::Create(const InitDesc& desc) -> Result<Platform> {
     auto sdlOwnership = SdlPlatformOwnership::TryAcquire();
     if (!sdlOwnership) {
         return Result<Platform>::Err(
@@ -948,19 +948,19 @@ auto Platform::PollEvents() -> Result<void> {
 
     const auto resolveWindowContext =
         [&](const SDL_Event& sourceEvent,
-            SDL_WindowID sdlId) -> Result<std::optional<sdl3::SdlEventWindowContext>> {
+            SDL_WindowID sdlId) -> Result<std::optional<sdl3::EventWindowContext>> {
         if (sdlId == 0) {
-            return Result<std::optional<sdl3::SdlEventWindowContext>>::Err(
+            return Result<std::optional<sdl3::EventWindowContext>>::Err(
                 ErrorCode::InvalidData,
                 "Targeted SDL event has a zero window ID: " +
-                    std::string(sdl3::SdlEventTypeName(sourceEvent.type)),
+                    std::string(sdl3::EventTypeName(sourceEvent.type)),
                 duct::ErrorSubsystem::Platform);
         }
 
         auto lookupResult =
             impl_->windowRegistry_.ClassifyEvent(sdlId, sourceEvent.common.timestamp);
         if (lookupResult.IsErr()) {
-            return Result<std::optional<sdl3::SdlEventWindowContext>>::Err(
+            return Result<std::optional<sdl3::EventWindowContext>>::Err(
                 std::move(lookupResult).TakeError());
         }
         const detail::SdlWindowEventLookup lookup = lookupResult.Unwrap();
@@ -973,17 +973,17 @@ auto Platform::PollEvents() -> Result<void> {
                 DUCT_LOG_WARN(kLogCategory,
                               "Further discarded targeted SDL events suppressed for this poll");
             }
-            return Result<std::optional<sdl3::SdlEventWindowContext>>::Ok(std::nullopt);
+            return Result<std::optional<sdl3::EventWindowContext>>::Ok(std::nullopt);
         }
 
         auto recordResult = impl_->windowRegistry_.ResolveLive(lookup.windowId);
         if (recordResult.IsErr()) {
-            return Result<std::optional<sdl3::SdlEventWindowContext>>::Err(
+            return Result<std::optional<sdl3::EventWindowContext>>::Err(
                 std::move(recordResult).TakeError());
         }
         detail::SdlWindowRegistryRecord& record = recordResult.Unwrap().get();
         if (record.window == nullptr) {
-            return Result<std::optional<sdl3::SdlEventWindowContext>>::Err(
+            return Result<std::optional<sdl3::EventWindowContext>>::Err(
                 ErrorCode::InvalidState, "Live SDL window registry record has no native window",
                 duct::ErrorSubsystem::Platform);
         }
@@ -1001,7 +1001,7 @@ auto Platform::PollEvents() -> Result<void> {
                 int x = 0;
                 int y = 0;
                 if (!SDL_GetWindowPosition(record.window, &x, &y)) {
-                    return Result<std::optional<sdl3::SdlEventWindowContext>>::Err(
+                    return Result<std::optional<sdl3::EventWindowContext>>::Err(
                         ErrorCode::PlatformFailure,
                         std::string(
                             "SDL_GetWindowPosition failed while resolving pointer event: ") +
@@ -1015,7 +1015,7 @@ auto Platform::PollEvents() -> Result<void> {
             }
             pointerDesktopOrigin = record.desktopLogicalOrigin;
         }
-        return Result<std::optional<sdl3::SdlEventWindowContext>>::Ok(sdl3::SdlEventWindowContext{
+        return Result<std::optional<sdl3::EventWindowContext>>::Ok(sdl3::EventWindowContext{
             .id = record.id,
             .nativeId = record.sdlId,
             .window = record.window,
@@ -1037,7 +1037,7 @@ auto Platform::PollEvents() -> Result<void> {
         }
         const SDL_WindowID nativeWindowId =
             customResizeEvent ? sdlEvent.user.windowID : sdl3::NativeWindowIdForEvent(sdlEvent);
-        sdl3::SdlEventWindowContext windowContext{};
+        sdl3::EventWindowContext windowContext{};
         if (nativeWindowId != 0) {
             auto contextResult = resolveWindowContext(sdlEvent, nativeWindowId);
             if (contextResult.IsErr()) {
@@ -1248,23 +1248,22 @@ auto Platform::PollEvents() -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto Platform::WaitForEvents(std::chrono::milliseconds timeout)
-    -> Result<PlatformEventWaitOutcome> {
+auto Platform::WaitForEvents(std::chrono::milliseconds timeout) -> Result<EventWaitOutcome> {
     if (!impl_ || !impl_->sdlInitialized_) {
-        return Result<PlatformEventWaitOutcome>::Err(
-            ErrorCode::NotInitialized, "Platform not initialized", ErrorSubsystem::Platform);
+        return Result<EventWaitOutcome>::Err(ErrorCode::NotInitialized, "Platform not initialized",
+                                             ErrorSubsystem::Platform);
     }
     if (!impl_->platformLifetime_ ||
         std::this_thread::get_id() != impl_->platformLifetime_->ownerThread) {
-        return Result<PlatformEventWaitOutcome>::Err(
-            ErrorCode::InvalidState, "WaitForEvents must run on the Platform owner thread",
-            ErrorSubsystem::Platform);
+        return Result<EventWaitOutcome>::Err(ErrorCode::InvalidState,
+                                             "WaitForEvents must run on the Platform owner thread",
+                                             ErrorSubsystem::Platform);
     }
 
     auto eventPumpGuardResult =
         detail::SdlEventPumpGuard::Acquire(impl_->eventPumpActive_, "WaitForEvents");
     if (eventPumpGuardResult.IsErr()) {
-        return Result<PlatformEventWaitOutcome>::Err(std::move(eventPumpGuardResult).TakeError());
+        return Result<EventWaitOutcome>::Err(std::move(eventPumpGuardResult).TakeError());
     }
     [[maybe_unused]] auto eventPumpGuard = std::move(eventPumpGuardResult).Unwrap();
     return detail::WaitForSdlEvent(timeout);

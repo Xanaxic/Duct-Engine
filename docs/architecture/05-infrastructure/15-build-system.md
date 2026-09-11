@@ -607,7 +607,7 @@ extracts the Win32 HWND from the SDL window inside backend-private code, creates
 device/graphics queue/fence, DXGI swapchain, RTV heap/backbuffers, supports `BeginFrame`,
 `BeginCommandList`, batched texture/buffer/swapchain barriers, render pass begin/end, pipeline and
 bind group binding, draw/DrawIndexed, push constants, `SubmitAndPresent`, resource last-use
-retirement, and framebuffer resize. `D3D12DeviceLostTracker` records D3D12/DXGI device-removed
+retirement, and framebuffer resize. `rhi::d3d12::DeviceLostTracker` records D3D12/DXGI device-removed
 failures once through the public observer registry and is used by command-list close/reset, frame
 fence signal/wait, present, lifetime tracking and copy helper paths. Fence completion classifies the
 documented device-removal sentinel before monotonic completion and bounded waits periodically query

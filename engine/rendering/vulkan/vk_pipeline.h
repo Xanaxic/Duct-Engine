@@ -13,21 +13,21 @@ namespace duct::rhi::vulkan {
 
 // Vulkan pipeline layout wrapper.
 // Move-only. Destructor releases VkPipelineLayout.
-class VulkanPipelineLayout {
+class PipelineLayout {
   public:
-    VulkanPipelineLayout() noexcept = default;
-    ~VulkanPipelineLayout();
+    PipelineLayout() noexcept = default;
+    ~PipelineLayout();
 
-    VulkanPipelineLayout(const VulkanPipelineLayout&) = delete;
-    auto operator=(const VulkanPipelineLayout&) -> VulkanPipelineLayout& = delete;
-    VulkanPipelineLayout(VulkanPipelineLayout&& other) noexcept;
-    auto operator=(VulkanPipelineLayout&& other) noexcept -> VulkanPipelineLayout&;
+    PipelineLayout(const PipelineLayout&) = delete;
+    auto operator=(const PipelineLayout&) -> PipelineLayout& = delete;
+    PipelineLayout(PipelineLayout&& other) noexcept;
+    auto operator=(PipelineLayout&& other) noexcept -> PipelineLayout&;
 
     // Create a pipeline layout with bind group layouts and push constant ranges.
     static auto Create(VkDevice device, std::span<const VkDescriptorSetLayout> descriptorSetLayouts,
                        std::span<const VkPushConstantRange> pushConstantRanges,
                        std::span<const rhi::PushConstantRange> rhiPushConstantRanges,
-                       const char* debugName = nullptr) -> Result<VulkanPipelineLayout>;
+                       const char* debugName = nullptr) -> Result<PipelineLayout>;
 
     [[nodiscard]] VkPipelineLayout GetVkPipelineLayout() const noexcept { return layout_; }
     [[nodiscard]] bool IsValid() const noexcept { return layout_ != VK_NULL_HANDLE; }
@@ -37,7 +37,7 @@ class VulkanPipelineLayout {
     }
 
   private:
-    VulkanPipelineLayout(VkDevice device, VkPipelineLayout layout);
+    PipelineLayout(VkDevice device, VkPipelineLayout layout);
     void Destroy() noexcept;
 
     VkDevice device_ = VK_NULL_HANDLE;
@@ -49,15 +49,15 @@ class VulkanPipelineLayout {
 // Uses dynamic rendering (Vulkan 1.3), dynamic viewport/scissor state.
 // v0: single color attachment, optional depth attachment. Color blending is
 // configurable per-pipeline via CreateInfo.colorBlendAttachment (default: disabled).
-class VulkanGraphicsPipeline {
+class GraphicsPipeline {
   public:
-    VulkanGraphicsPipeline() noexcept = default;
-    ~VulkanGraphicsPipeline();
+    GraphicsPipeline() noexcept = default;
+    ~GraphicsPipeline();
 
-    VulkanGraphicsPipeline(const VulkanGraphicsPipeline&) = delete;
-    auto operator=(const VulkanGraphicsPipeline&) -> VulkanGraphicsPipeline& = delete;
-    VulkanGraphicsPipeline(VulkanGraphicsPipeline&& other) noexcept;
-    auto operator=(VulkanGraphicsPipeline&& other) noexcept -> VulkanGraphicsPipeline&;
+    GraphicsPipeline(const GraphicsPipeline&) = delete;
+    auto operator=(const GraphicsPipeline&) -> GraphicsPipeline& = delete;
+    GraphicsPipeline(GraphicsPipeline&& other) noexcept;
+    auto operator=(GraphicsPipeline&& other) noexcept -> GraphicsPipeline&;
 
     struct CreateInfo {
         VkDevice device = VK_NULL_HANDLE;
@@ -82,7 +82,7 @@ class VulkanGraphicsPipeline {
         const char* debugName = nullptr;
     };
 
-    static auto Create(const CreateInfo& info) -> Result<VulkanGraphicsPipeline>;
+    static auto Create(const CreateInfo& info) -> Result<GraphicsPipeline>;
 
     [[nodiscard]] VkPipeline GetVkPipeline() const noexcept { return pipeline_; }
     [[nodiscard]] VkFormat GetColorAttachmentFormat() const noexcept {
@@ -95,8 +95,8 @@ class VulkanGraphicsPipeline {
     [[nodiscard]] bool IsValid() const noexcept { return pipeline_ != VK_NULL_HANDLE; }
 
   private:
-    VulkanGraphicsPipeline(VkDevice device, VkPipeline pipeline, VkFormat colorAttachmentFormat,
-                           VkFormat depthAttachmentFormat, bool depthWriteEnable);
+    GraphicsPipeline(VkDevice device, VkPipeline pipeline, VkFormat colorAttachmentFormat,
+                     VkFormat depthAttachmentFormat, bool depthWriteEnable);
     void Destroy() noexcept;
 
     VkDevice device_ = VK_NULL_HANDLE;

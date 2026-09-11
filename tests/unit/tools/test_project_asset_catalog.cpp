@@ -92,7 +92,7 @@ class ProjectAssetQueryTest : public testing::Test {
         }
         auto prepared = database.Unwrap().PrepareAsset(
             query.contentRoot / "box.gltf", resource::ManifestAssetKind::Mesh, 0,
-            std::string(resource::ResourceTraits<resource::MeshResource>::GetTypeName()), output);
+            std::string(resource::Traits<resource::MeshResource>::GetTypeName()), output);
         ASSERT_TRUE(prepared.IsOk()) << prepared.GetError().Message();
         id = prepared.Unwrap();
         SourceImportRecord imported;
@@ -290,7 +290,7 @@ TEST_F(ProjectAssetQueryTest, MissingArtifactRetainsRecordedVersion) {
     const auto output = directory->Subpath("Cooked/box.ductmesh");
     auto id = database.Unwrap().PrepareAsset(
         query.contentRoot / "box.gltf", resource::ManifestAssetKind::Mesh, 0,
-        std::string(resource::ResourceTraits<resource::MeshResource>::GetTypeName()), output);
+        std::string(resource::Traits<resource::MeshResource>::GetTypeName()), output);
     ASSERT_TRUE(id.IsOk()) << id.GetError().Message();
     auto artifact = database.Unwrap().RecordArtifact(
         id.Unwrap(), core::Sha256Digest{}, "gltf-default-v1", "pc", "ductmesh.v2", output);

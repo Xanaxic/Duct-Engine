@@ -47,7 +47,7 @@ path through the declared neutral service.
 |---|---|
 | `transient_resource_pool.h/.cpp` | Per-frame-slot pool state machine and cached RHI backing/placed resources. |
 | `frame_graph_physicalize.h/.cpp` | Transactional physicalization from plan to real RHI handles, with rollback on failure. |
-| `gpu_runtime_ledger_sink.h/.cpp` | Narrow ledger sink that records transient allocations in `GpuRuntime` and binds them to retirement tokens. |
+| `gpu_runtime_ledger_sink.h/.cpp` | Narrow ledger sink that records transient allocations in `gpu_runtime::Runtime` and binds them to retirement tokens. |
 
 ## 接口
 

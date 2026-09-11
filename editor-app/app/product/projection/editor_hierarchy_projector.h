@@ -11,7 +11,7 @@
 #include <vector>
 
 namespace duct::scene {
-class SceneWorld;
+class World;
 } // namespace duct::scene
 
 namespace duct::editor {
@@ -29,7 +29,7 @@ struct HierarchyAddress {
 };
 
 struct HierarchyUiState {
-    SceneHierarchyTab activeTab = SceneHierarchyTab::Scene;
+    hierarchy::Tab activeTab = hierarchy::Tab::Scene;
     std::string filter{};
     float scrollOffset = 0.0F;
     bool sceneRootExpanded = true;
@@ -44,7 +44,7 @@ struct HierarchyCapabilities {
 };
 
 struct HierarchyProjectorInput {
-    const scene::SceneWorld* sceneWorld = nullptr;
+    const scene::World* sceneWorld = nullptr;
     ProductFrameView frame{};
     const HierarchyUiState* uiState = nullptr;
     HierarchyCapabilities capabilities{};
@@ -60,7 +60,7 @@ class HierarchyProjection final {
     HierarchyProjection(HierarchyProjection&& other) noexcept;
     auto operator=(HierarchyProjection&& other) noexcept -> HierarchyProjection&;
 
-    [[nodiscard]] auto Model() const noexcept -> const SceneHierarchyModel&;
+    [[nodiscard]] auto Model() const noexcept -> const hierarchy::Model&;
     [[nodiscard]] auto Resolve(UiKey key) const -> Result<HierarchyAddress>;
 
   private:
@@ -69,7 +69,7 @@ class HierarchyProjection final {
         HierarchyAddress address{};
         std::string label{};
         std::size_t depth = 0;
-        SceneHierarchyRowKind kind = SceneHierarchyRowKind::Object;
+        hierarchy::RowKind kind = hierarchy::RowKind::Object;
         bool expandable = false;
         bool expanded = false;
         bool selected = false;
@@ -81,13 +81,13 @@ class HierarchyProjection final {
     HierarchyProjection() = default;
     void RebuildViews();
 
-    SceneHierarchyTab activeTab_ = SceneHierarchyTab::Scene;
+    hierarchy::Tab activeTab_ = hierarchy::Tab::Scene;
     std::array<bool, 3> tabEnabled_{true, false, false};
     std::string filter_{};
     float scrollOffset_ = 0.0F;
     std::vector<RowStorage> rowStorage_{};
-    std::vector<SceneHierarchyRowModel> rows_{};
-    SceneHierarchyModel model_{};
+    std::vector<hierarchy::RowModel> rows_{};
+    hierarchy::Model model_{};
 };
 
 [[nodiscard]] auto ValidateHierarchyUiState(const HierarchyUiState& state)

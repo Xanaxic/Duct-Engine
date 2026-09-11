@@ -8,7 +8,7 @@
 namespace duct::editor {
 
 auto WriteReflectedProperty(const core::PropertyInfo& prop, void* instance, const void* newValue,
-                            scene::SceneWorld& sceneWorld, ecs::EntityHandle entity,
+                            scene::World& sceneWorld, ecs::EntityHandle entity,
                             std::uint64_t componentTypeHash) -> Result<void> {
     const bool writesTransform = componentTypeHash == scene::Transform::StaticTypeHash();
     if (writesTransform) {

@@ -25,7 +25,7 @@ struct PaneDrawContext {
     dgui::Canvas& canvas;
     dgui::Canvas& foregroundCanvas;
     const dgui::Context& dguiContext;
-    WorkspaceLogicalRect contentRect;
+    workspace::LogicalRect contentRect;
     PanePresentationState presentation;
     ui_runtime::LayoutScale uiScale;
     bool interactionEnabled = true;

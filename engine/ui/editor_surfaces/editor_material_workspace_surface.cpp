@@ -17,7 +17,7 @@
 #include <string_view>
 #include <utility>
 
-namespace duct::editor {
+namespace duct::editor::material {
 
 namespace {
 
@@ -38,8 +38,8 @@ struct DrawContext {
     dgui::Canvas& canvas;
     dgui::Canvas& foregroundCanvas;
     const dgui::Context& dguiContext;
-    const MaterialWorkspaceDesc& desc;
-    MaterialWorkspaceResult result{};
+    const WorkspaceDesc& desc;
+    WorkspaceResult result{};
     ui_runtime::LayoutScale scale;
 };
 
@@ -49,37 +49,37 @@ constexpr float kFontAnnotation = 10.0F;
 constexpr float kPanelRounding = 4.0F;
 constexpr float kContextDeckMinimumWidth = 112.0F;
 
-constexpr std::array kMaterialTools{
+constexpr std::array kTools{
     editor_widgets::ToolRailItemDesc{.id = {.value = "material-tool-select"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorSelect,
-                                         .label = "Select"},
+                                     .iconRole = ui_theme::EditorIconRole::EditorSelect,
+                                     .label = "Select"},
     editor_widgets::ToolRailItemDesc{.id = {.value = "material-tool-connect"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorSpline,
-                                         .label = "Connect"},
+                                     .iconRole = ui_theme::EditorIconRole::EditorSpline,
+                                     .label = "Connect"},
     editor_widgets::ToolRailItemDesc{.id = {.value = "material-tool-parameter"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorMaterialTool,
-                                         .label = "Parameter"},
+                                     .iconRole = ui_theme::EditorIconRole::EditorMaterialTool,
+                                     .label = "Parameter"},
     editor_widgets::ToolRailItemDesc{.id = {.value = "material-tool-texture"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorShading,
-                                         .label = "Texture"},
+                                     .iconRole = ui_theme::EditorIconRole::EditorShading,
+                                     .label = "Texture"},
     editor_widgets::ToolRailItemDesc{.id = {.value = "material-tool-math"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorGeometry,
-                                         .label = "Math",
-                                         .separatorBefore = true},
+                                     .iconRole = ui_theme::EditorIconRole::EditorGeometry,
+                                     .label = "Math",
+                                     .separatorBefore = true},
     editor_widgets::ToolRailItemDesc{.id = {.value = "material-tool-comment"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorObject,
-                                         .label = "Comment"},
+                                     .iconRole = ui_theme::EditorIconRole::EditorObject,
+                                     .label = "Comment"},
 };
 
-[[nodiscard]] constexpr auto ToolIndex(MaterialWorkspaceTool tool) noexcept -> std::size_t {
+[[nodiscard]] constexpr auto ToolIndex(WorkspaceTool tool) noexcept -> std::size_t {
     return static_cast<std::size_t>(tool);
 }
 
-[[nodiscard]] auto ToolFromIndex(std::size_t index) -> std::optional<MaterialWorkspaceTool> {
-    if (index >= kMaterialWorkspaceToolCount) {
+[[nodiscard]] auto ToolFromIndex(std::size_t index) -> std::optional<WorkspaceTool> {
+    if (index >= kWorkspaceToolCount) {
         return std::nullopt;
     }
-    return static_cast<MaterialWorkspaceTool>(index);
+    return static_cast<WorkspaceTool>(index);
 }
 
 [[nodiscard]] auto Min(const Rect& rect) noexcept -> dgui::Vec2 {
@@ -321,7 +321,7 @@ constexpr std::array kMaterialTools{
     if (iconSurface.IsErr()) {
         return iconSurface;
     }
-    const auto& tool = kMaterialTools[ToolIndex(context.desc.model.tool)];
+    const auto& tool = kTools[ToolIndex(context.desc.model.tool)];
     auto icon =
         Icon(context, tool.iconRole,
              {identityIcon.x + Scaled(context, 5.0F), identityIcon.y + Scaled(context, 5.0F),
@@ -344,7 +344,7 @@ constexpr std::array kMaterialTools{
 
 [[nodiscard]] auto DrawToggleRow(DrawContext& context, const Rect& deck, float y,
                                  std::string_view label, std::string_view stableId,
-                                 MaterialWorkspaceOption option, bool value) -> Result<void> {
+                                 WorkspaceOption option, bool value) -> Result<void> {
     auto rowLabel = DrawDeckRowLabel(context, deck.x, y, label);
     if (rowLabel.IsErr()) {
         return rowLabel;
@@ -357,7 +357,7 @@ constexpr std::array kMaterialTools{
     }
     if (interaction.Unwrap().clicked) {
         context.result.intents.emplace_back(
-            SetMaterialWorkspaceOptionIntent{.option = option, .enabled = !value});
+            SetWorkspaceOptionIntent{.option = option, .enabled = !value});
     }
     return DrawSwitch(context, toggle, value);
 }
@@ -455,16 +455,14 @@ constexpr std::array kMaterialTools{
         return blend;
     }
     y += Scaled(context, 25.0F);
-    auto live =
-        DrawToggleRow(context, deck, y, "Live Preview", "material-live-preview",
-                      MaterialWorkspaceOption::LivePreview, context.desc.model.livePreview);
+    auto live = DrawToggleRow(context, deck, y, "Live Preview", "material-live-preview",
+                              WorkspaceOption::LivePreview, context.desc.model.livePreview);
     if (live.IsErr()) {
         return live;
     }
     y += Scaled(context, 25.0F);
-    auto sided =
-        DrawToggleRow(context, deck, y, "Two Sided", "material-two-sided",
-                      MaterialWorkspaceOption::TwoSided, context.desc.model.twoSided);
+    auto sided = DrawToggleRow(context, deck, y, "Two Sided", "material-two-sided",
+                               WorkspaceOption::TwoSided, context.desc.model.twoSided);
     if (sided.IsErr()) {
         return sided;
     }
@@ -490,9 +488,8 @@ constexpr std::array kMaterialTools{
                 kFontAnnotation);
 }
 
-[[nodiscard]] auto DrawMaterialNode(DrawContext& context, const Rect& rect,
-                                    const MaterialNodeModel& node, bool selected)
-    -> Result<void> {
+[[nodiscard]] auto DrawNode(DrawContext& context, const Rect& rect, const NodeModel& node,
+                            bool selected) -> Result<void> {
     auto surface = DrawFlatSurface(context, rect, context.desc.style.panel, 2.0F);
     if (surface.IsErr()) {
         return surface;
@@ -608,7 +605,7 @@ constexpr std::array kMaterialTools{
             return Result<void>::Err(std::move(interaction).TakeError());
         }
         if (interaction.Unwrap().clicked) {
-            context.result.intents.emplace_back(SelectMaterialNodeIntent{
+            context.result.intents.emplace_back(SelectNodeIntent{
                 .stableId = std::string(context.desc.model.nodes[index].stableId)});
         }
     }
@@ -633,9 +630,9 @@ constexpr std::array kMaterialTools{
         return secondLink;
     }
     for (std::size_t index = 0; index < nodes.size(); ++index) {
-        auto node = DrawMaterialNode(context, nodes[index], context.desc.model.nodes[index],
-                                     context.desc.model.nodes[index].stableId ==
-                                         context.desc.model.selectedNodeId);
+        auto node =
+            DrawNode(context, nodes[index], context.desc.model.nodes[index],
+                     context.desc.model.nodes[index].stableId == context.desc.model.selectedNodeId);
         if (node.IsErr()) {
             return node;
         }
@@ -673,11 +670,10 @@ constexpr std::array kMaterialTools{
     }
     const Rect viewLabel{toolbar.x + Scaled(context, 174.0F), toolbar.y, Scaled(context, 98.0F),
                          toolbar.height};
-    auto mode = TextVerticalCenter(context, context.desc.fonts.body, viewLabel,
-                                   context.desc.model.view == MaterialWorkspaceView::Graph
-                                       ? "Graph  ·  100%"
-                                       : "Preview  ·  Lit",
-                                   context.desc.style.textSecondary, 0.0F, kFontBody);
+    auto mode = TextVerticalCenter(
+        context, context.desc.fonts.body, viewLabel,
+        context.desc.model.view == WorkspaceView::Graph ? "Graph  ·  100%" : "Preview  ·  Lit",
+        context.desc.style.textSecondary, 0.0F, kFontBody);
     if (mode.IsErr()) {
         return mode;
     }
@@ -718,15 +714,12 @@ constexpr std::array kMaterialTools{
             return grid;
         }
     }
-    return context.desc.model.view == MaterialWorkspaceView::Preview
-               ? DrawPreviewSphere(context, canvas)
-               : DrawGraph(context, canvas);
+    return context.desc.model.view == WorkspaceView::Preview ? DrawPreviewSphere(context, canvas)
+                                                             : DrawGraph(context, canvas);
 }
 
-[[nodiscard]] auto SelectedNode(const MaterialWorkspaceModel& model)
-    -> const MaterialNodeModel* {
-    const auto found =
-        std::ranges::find(model.nodes, model.selectedNodeId, &MaterialNodeModel::stableId);
+[[nodiscard]] auto SelectedNode(const WorkspaceModel& model) -> const NodeModel* {
+    const auto found = std::ranges::find(model.nodes, model.selectedNodeId, &NodeModel::stableId);
     return found == model.nodes.end() ? nullptr : &*found;
 }
 
@@ -789,7 +782,7 @@ constexpr std::array kMaterialTools{
     if (inspectorHeaderSurface.IsErr()) {
         return inspectorHeaderSurface;
     }
-    const MaterialNodeModel* node = SelectedNode(context.desc.model);
+    const NodeModel* node = SelectedNode(context.desc.model);
     if (node == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "Material workspace selected node disappeared during drawing",
@@ -889,14 +882,14 @@ constexpr std::array kMaterialTools{
     for (const ContextToolbarIntent& intent : drawn.Unwrap().intents) {
         const auto* selected = std::get_if<SelectPageModeIntent>(&intent);
         if (selected == nullptr || selected->page != WorkspacePage::Materials ||
-            selected->index > static_cast<std::size_t>(MaterialWorkspaceView::Preview)) {
+            selected->index > static_cast<std::size_t>(WorkspaceView::Preview)) {
             return Result<void>::Err(
                 ErrorCode::InvalidState,
                 "Material context toolbar returned an invalid or scene-only intent",
                 ErrorSubsystem::Editor);
         }
-        context.result.intents.emplace_back(SetMaterialWorkspaceViewIntent{
-            .view = static_cast<MaterialWorkspaceView>(selected->index)});
+        context.result.intents.emplace_back(
+            SetWorkspaceViewIntent{.view = static_cast<WorkspaceView>(selected->index)});
     }
     return Result<void>::Ok();
 }
@@ -917,13 +910,13 @@ constexpr std::array kMaterialTools{
     };
     auto drawn =
         editor_widgets::ToolRail(context.dguiContext, context.canvas, context.foregroundCanvas,
-                                     {.id = {.value = "material-tools"},
-                                      .rect = context.desc.layout.toolRail,
-                                      .items = kMaterialTools,
-                                      .selectedIndex = ToolIndex(context.desc.model.tool),
-                                      .interactionEnabled = context.desc.interactionEnabled,
-                                      .scale = context.scale,
-                                      .style = style});
+                                 {.id = {.value = "material-tools"},
+                                  .rect = context.desc.layout.toolRail,
+                                  .items = kTools,
+                                  .selectedIndex = ToolIndex(context.desc.model.tool),
+                                  .interactionEnabled = context.desc.interactionEnabled,
+                                  .scale = context.scale,
+                                  .style = style});
     if (drawn.IsErr()) {
         return Result<void>::Err(std::move(drawn).TakeError());
     }
@@ -934,13 +927,12 @@ constexpr std::array kMaterialTools{
                                      "Material tool rail returned an invalid tool index",
                                      ErrorSubsystem::Editor);
         }
-        context.result.intents.emplace_back(SetMaterialWorkspaceToolIntent{.tool = *tool});
+        context.result.intents.emplace_back(SetWorkspaceToolIntent{.tool = *tool});
     }
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ValidatePaneSurfaceDesc(const MaterialPaneSurfaceDesc& desc)
-    -> Result<void> {
+[[nodiscard]] auto ValidatePaneSurfaceDesc(const PaneSurfaceDesc& desc) -> Result<void> {
     DUCT_TRY(ValidateSurfaceAvailability(desc.availability));
     if (!dgui::IsFiniteNonEmptyRect(desc.contentRect) || !std::isfinite(desc.uiScale.Value()) ||
         desc.uiScale.Value() <= 0.0F || !std::isfinite(desc.metrics.toolRailWidth) ||
@@ -952,12 +944,12 @@ constexpr std::array kMaterialTools{
                                  ErrorSubsystem::Editor);
     }
     return desc.availability.state == SurfaceAvailabilityState::Ready
-               ? ValidateMaterialWorkspaceModel(desc.model)
+               ? ValidateWorkspaceModel(desc.model)
                : Result<void>::Ok();
 }
 
-[[nodiscard]] auto DrawUnavailablePane(dgui::Canvas& canvas,
-                                       const MaterialPaneSurfaceDesc& desc) -> Result<bool> {
+[[nodiscard]] auto DrawUnavailablePane(dgui::Canvas& canvas, const PaneSurfaceDesc& desc)
+    -> Result<bool> {
     if (desc.availability.state == SurfaceAvailabilityState::Ready) {
         return Result<bool>::Ok(false);
     }
@@ -972,8 +964,7 @@ constexpr std::array kMaterialTools{
     return Result<bool>::Ok(true);
 }
 
-[[nodiscard]] auto BuildPaneWorkspaceDesc(const MaterialPaneSurfaceDesc& desc)
-    -> MaterialWorkspaceDesc {
+[[nodiscard]] auto BuildPaneWorkspaceDesc(const PaneSurfaceDesc& desc) -> WorkspaceDesc {
     return {
         .layout = {.contextToolbar = desc.contentRect,
                    .toolRail = desc.contentRect,
@@ -993,25 +984,22 @@ constexpr std::array kMaterialTools{
 
 } // namespace
 
-auto IsValidMaterialWorkspaceView(MaterialWorkspaceView view) noexcept -> bool {
-    return view == MaterialWorkspaceView::Graph ||
-           view == MaterialWorkspaceView::Preview;
+auto IsValidWorkspaceView(WorkspaceView view) noexcept -> bool {
+    return view == WorkspaceView::Graph || view == WorkspaceView::Preview;
 }
 
-auto IsValidMaterialWorkspaceTool(MaterialWorkspaceTool tool) noexcept -> bool {
-    return ToolIndex(tool) < kMaterialWorkspaceToolCount;
+auto IsValidWorkspaceTool(WorkspaceTool tool) noexcept -> bool {
+    return ToolIndex(tool) < kWorkspaceToolCount;
 }
 
-auto ValidateMaterialWorkspaceModel(const MaterialWorkspaceModel& model)
-    -> Result<void> {
+auto ValidateWorkspaceModel(const WorkspaceModel& model) -> Result<void> {
     if (model.materialName.empty() || model.toolbarStatus.empty() || model.compileStatus.empty() ||
         model.graphStats.empty() || model.domain.empty() || model.blendMode.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Material workspace requires non-empty display metadata",
                                  ErrorSubsystem::Editor);
     }
-    if (!IsValidMaterialWorkspaceView(model.view) ||
-        !IsValidMaterialWorkspaceTool(model.tool)) {
+    if (!IsValidWorkspaceView(model.view) || !IsValidWorkspaceTool(model.tool)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Material workspace view or tool is outside its domain",
                                  ErrorSubsystem::Editor);
@@ -1066,13 +1054,12 @@ auto ValidateMaterialWorkspaceModel(const MaterialWorkspaceModel& model)
     return Result<void>::Ok();
 }
 
-auto DrawMaterialContextBar(dgui::Canvas& canvas, const dgui::Context& dguiContext,
-                                  const MaterialPaneSurfaceDesc& desc)
-    -> Result<MaterialWorkspaceResult> {
+auto DrawContextBar(dgui::Canvas& canvas, const dgui::Context& dguiContext,
+                    const PaneSurfaceDesc& desc) -> Result<WorkspaceResult> {
     DUCT_TRY(ValidatePaneSurfaceDesc(desc));
     DUCT_TRY_ASSIGN(const bool unavailable, DrawUnavailablePane(canvas, desc));
     if (unavailable) {
-        return Result<MaterialWorkspaceResult>::Ok(MaterialWorkspaceResult{});
+        return Result<WorkspaceResult>::Ok(WorkspaceResult{});
     }
     auto workspace = BuildPaneWorkspaceDesc(desc);
     workspace.layout.contextToolbar = desc.contentRect;
@@ -1082,22 +1069,21 @@ auto DrawMaterialContextBar(dgui::Canvas& canvas, const dgui::Context& dguiConte
                         .desc = workspace,
                         .scale = desc.uiScale};
     DUCT_TRY(DrawToolbar(context));
-    return Result<MaterialWorkspaceResult>::Ok(std::move(context.result));
+    return Result<WorkspaceResult>::Ok(std::move(context.result));
 }
 
-auto DrawMaterialToolboxPane(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
-                                   const dgui::Context& dguiContext,
-                                   const MaterialPaneSurfaceDesc& desc)
-    -> Result<MaterialWorkspaceResult> {
+auto DrawToolboxPane(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
+                     const dgui::Context& dguiContext, const PaneSurfaceDesc& desc)
+    -> Result<WorkspaceResult> {
     DUCT_TRY(ValidatePaneSurfaceDesc(desc));
     DUCT_TRY_ASSIGN(const bool unavailable, DrawUnavailablePane(canvas, desc));
     if (unavailable) {
-        return Result<MaterialWorkspaceResult>::Ok(MaterialWorkspaceResult{});
+        return Result<WorkspaceResult>::Ok(WorkspaceResult{});
     }
     const float railWidth = desc.metrics.toolRailWidth * desc.uiScale.Value();
     const float gap = desc.metrics.paneGap * desc.uiScale.Value();
     if (desc.contentRect.Width() < railWidth) {
-        return Result<MaterialWorkspaceResult>::Ok(MaterialWorkspaceResult{});
+        return Result<WorkspaceResult>::Ok(WorkspaceResult{});
     }
     auto workspace = BuildPaneWorkspaceDesc(desc);
     workspace.layout.toolRail = {
@@ -1116,27 +1102,25 @@ auto DrawMaterialToolboxPane(dgui::Canvas& canvas, dgui::Canvas& foregroundCanva
     DUCT_TRY(DrawToolRail(context));
     const float deckWidth = desc.contentRect.Width() - railWidth - gap;
     if (deckWidth < kContextDeckMinimumWidth * desc.uiScale.Value()) {
-        return Result<MaterialWorkspaceResult>::Ok(std::move(context.result));
+        return Result<WorkspaceResult>::Ok(std::move(context.result));
     }
     DUCT_TRY(DrawDeck(context));
-    return Result<MaterialWorkspaceResult>::Ok(std::move(context.result));
+    return Result<WorkspaceResult>::Ok(std::move(context.result));
 }
 
 namespace {
 
-[[nodiscard]] auto DrawMaterialDocumentPane(dgui::Canvas& canvas,
-                                            const dgui::Context& dguiContext,
-                                            const MaterialPaneSurfaceDesc& desc,
-                                            MaterialWorkspaceView view)
-    -> Result<MaterialWorkspaceResult> {
+[[nodiscard]] auto DrawDocumentPane(dgui::Canvas& canvas, const dgui::Context& dguiContext,
+                                    const PaneSurfaceDesc& desc, WorkspaceView view)
+    -> Result<WorkspaceResult> {
     DUCT_TRY(ValidatePaneSurfaceDesc(desc));
     DUCT_TRY_ASSIGN(const bool unavailable, DrawUnavailablePane(canvas, desc));
     if (unavailable) {
-        return Result<MaterialWorkspaceResult>::Ok(MaterialWorkspaceResult{});
+        return Result<WorkspaceResult>::Ok(WorkspaceResult{});
     }
     const float toolbarHeight = desc.metrics.documentToolbarHeight * desc.uiScale.Value();
     if (desc.contentRect.Height() <= toolbarHeight) {
-        return Result<MaterialWorkspaceResult>::Ok(MaterialWorkspaceResult{});
+        return Result<WorkspaceResult>::Ok(WorkspaceResult{});
     }
     auto workspace = BuildPaneWorkspaceDesc(desc);
     workspace.model.view = view;
@@ -1151,32 +1135,27 @@ namespace {
                         .desc = workspace,
                         .scale = desc.uiScale};
     DUCT_TRY(DrawCanvas(context));
-    return Result<MaterialWorkspaceResult>::Ok(std::move(context.result));
+    return Result<WorkspaceResult>::Ok(std::move(context.result));
 }
 
 } // namespace
 
-auto DrawMaterialGraphPane(dgui::Canvas& canvas, const dgui::Context& dguiContext,
-                                 const MaterialPaneSurfaceDesc& desc)
-    -> Result<MaterialWorkspaceResult> {
-    return DrawMaterialDocumentPane(canvas, dguiContext, desc, MaterialWorkspaceView::Graph);
+auto DrawGraphPane(dgui::Canvas& canvas, const dgui::Context& dguiContext,
+                   const PaneSurfaceDesc& desc) -> Result<WorkspaceResult> {
+    return DrawDocumentPane(canvas, dguiContext, desc, WorkspaceView::Graph);
 }
 
-auto DrawMaterialPreviewPane(dgui::Canvas& canvas, const dgui::Context& dguiContext,
-                                   const MaterialPaneSurfaceDesc& desc)
-    -> Result<MaterialWorkspaceResult> {
-    return DrawMaterialDocumentPane(canvas, dguiContext, desc,
-                                    MaterialWorkspaceView::Preview);
+auto DrawPreviewPane(dgui::Canvas& canvas, const dgui::Context& dguiContext,
+                     const PaneSurfaceDesc& desc) -> Result<WorkspaceResult> {
+    return DrawDocumentPane(canvas, dguiContext, desc, WorkspaceView::Preview);
 }
 
-auto DrawMaterialParametersPane(dgui::Canvas& canvas,
-                                      const dgui::Context& dguiContext,
-                                      const MaterialPaneSurfaceDesc& desc)
-    -> Result<MaterialWorkspaceResult> {
+auto DrawParametersPane(dgui::Canvas& canvas, const dgui::Context& dguiContext,
+                        const PaneSurfaceDesc& desc) -> Result<WorkspaceResult> {
     DUCT_TRY(ValidatePaneSurfaceDesc(desc));
     DUCT_TRY_ASSIGN(const bool unavailable, DrawUnavailablePane(canvas, desc));
     if (unavailable) {
-        return Result<MaterialWorkspaceResult>::Ok(MaterialWorkspaceResult{});
+        return Result<WorkspaceResult>::Ok(WorkspaceResult{});
     }
     auto workspace = BuildPaneWorkspaceDesc(desc);
     workspace.layout.parameters = desc.contentRect;
@@ -1186,17 +1165,15 @@ auto DrawMaterialParametersPane(dgui::Canvas& canvas,
                         .desc = workspace,
                         .scale = desc.uiScale};
     DUCT_TRY(DrawParametersPaneContent(context));
-    return Result<MaterialWorkspaceResult>::Ok(std::move(context.result));
+    return Result<WorkspaceResult>::Ok(std::move(context.result));
 }
 
-auto DrawMaterialNodeInspectorPane(dgui::Canvas& canvas,
-                                         const dgui::Context& dguiContext,
-                                         const MaterialPaneSurfaceDesc& desc)
-    -> Result<MaterialWorkspaceResult> {
+auto DrawNodeInspectorPane(dgui::Canvas& canvas, const dgui::Context& dguiContext,
+                           const PaneSurfaceDesc& desc) -> Result<WorkspaceResult> {
     DUCT_TRY(ValidatePaneSurfaceDesc(desc));
     DUCT_TRY_ASSIGN(const bool unavailable, DrawUnavailablePane(canvas, desc));
     if (unavailable) {
-        return Result<MaterialWorkspaceResult>::Ok(MaterialWorkspaceResult{});
+        return Result<WorkspaceResult>::Ok(WorkspaceResult{});
     }
     auto workspace = BuildPaneWorkspaceDesc(desc);
     workspace.layout.inspector = desc.contentRect;
@@ -1206,13 +1183,12 @@ auto DrawMaterialNodeInspectorPane(dgui::Canvas& canvas,
                         .desc = workspace,
                         .scale = desc.uiScale};
     DUCT_TRY(DrawNodeInspectorPaneContent(context));
-    return Result<MaterialWorkspaceResult>::Ok(std::move(context.result));
+    return Result<WorkspaceResult>::Ok(std::move(context.result));
 }
 
-auto DrawMaterialWorkspace(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
-                                 const dgui::Context& dguiContext,
-                                 const MaterialWorkspaceDesc& desc)
-    -> Result<MaterialWorkspaceResult> {
+auto DrawWorkspace(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
+                   const dgui::Context& dguiContext, const WorkspaceDesc& desc)
+    -> Result<WorkspaceResult> {
     DUCT_TRY(ValidateSurfaceAvailability(desc.availability));
     if (desc.availability.state == SurfaceAvailabilityState::Unavailable) {
         DUCT_TRY(DrawUnavailableSurface(canvas, {.rect = desc.layout.viewport,
@@ -1223,9 +1199,9 @@ auto DrawMaterialWorkspace(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
                                                        .titleColor = desc.style.text,
                                                        .reasonColor = desc.style.textMuted,
                                                        .uiScale = desc.uiScale}));
-        return Result<MaterialWorkspaceResult>::Ok(MaterialWorkspaceResult{});
+        return Result<WorkspaceResult>::Ok(WorkspaceResult{});
     }
-    DUCT_TRY(ValidateMaterialWorkspaceModel(desc.model));
+    DUCT_TRY(ValidateWorkspaceModel(desc.model));
     if (!std::isfinite(desc.uiScale.Value()) || desc.uiScale.Value() <= 0.0F ||
         !dgui::IsFiniteNonEmptyRect(desc.layout.contextToolbar) ||
         !dgui::IsFiniteNonEmptyRect(desc.layout.toolRail) ||
@@ -1234,7 +1210,7 @@ auto DrawMaterialWorkspace(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
         !dgui::IsFiniteNonEmptyRect(desc.layout.viewportToolbar) ||
         !dgui::IsFiniteNonEmptyRect(desc.layout.parameters) ||
         !dgui::IsFiniteNonEmptyRect(desc.layout.inspector)) {
-        return Result<MaterialWorkspaceResult>::Err(
+        return Result<WorkspaceResult>::Err(
             ErrorCode::InvalidData,
             "Material workspace requires positive scale and finite non-empty layout rectangles",
             ErrorSubsystem::Editor);
@@ -1249,7 +1225,7 @@ auto DrawMaterialWorkspace(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
     DUCT_TRY(DrawDeck(context));
     DUCT_TRY(DrawCanvas(context));
     DUCT_TRY(DrawRightSide(context));
-    return Result<MaterialWorkspaceResult>::Ok(std::move(context.result));
+    return Result<WorkspaceResult>::Ok(std::move(context.result));
 }
 
-} // namespace duct::editor
+} // namespace duct::editor::material

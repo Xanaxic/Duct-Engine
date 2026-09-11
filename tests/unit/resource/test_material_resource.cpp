@@ -60,15 +60,15 @@ TEST(MaterialResource, MaterialResourceMove) {
     EXPECT_TRUE(a.z == 0.4f);
     EXPECT_TRUE(moved.GetMetallicFactor() == 0.5f);
     EXPECT_TRUE(moved.GetRoughnessFactor() == 0.6f);
-    EXPECT_TRUE(moved.GetState() == duct::resource::ResourceState::NotLoaded);
+    EXPECT_TRUE(moved.GetState() == duct::resource::State::NotLoaded);
     EXPECT_TRUE(moved.GetRefCount() == 0);
 }
 
 TEST(MaterialResource, MaterialResourceTraits) {
-    auto hash = duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeHash();
-    EXPECT_TRUE(hash == duct::resource::ResourceTypeHash("duct.resource.MaterialResource"));
+    auto hash = duct::resource::Traits<duct::resource::MaterialResource>::GetTypeHash();
+    EXPECT_TRUE(hash == duct::resource::TypeHash("duct.resource.MaterialResource"));
 
-    auto name = duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName();
+    auto name = duct::resource::Traits<duct::resource::MaterialResource>::GetTypeName();
     EXPECT_TRUE(name == "duct.resource.MaterialResource");
 }
 
@@ -99,8 +99,7 @@ TEST(MaterialResource, MaterialResourceTextureSlots) {
 
 TEST(MaterialResource, MaterialResourceLoadFromBytesError) {
     std::byte dummy[1] = {};
-    auto result =
-        duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(dummy);
+    auto result = duct::resource::Traits<duct::resource::MaterialResource>::LoadFromBytes(dummy);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }

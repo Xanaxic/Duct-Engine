@@ -27,7 +27,7 @@ namespace {
 
 using Microsoft::WRL::ComPtr;
 
-constexpr UINT64 kD3D12InfoQueueMessageLimit = 1024;
+constexpr UINT64 kInfoQueueMessageLimit = 1024;
 constexpr UINT64 kDxgiInfoQueueMessageLimit = 1024;
 constexpr std::size_t kDxgiProducerCount = 1;
 
@@ -39,12 +39,12 @@ constexpr std::size_t kDxgiProducerCount = 1;
     return producers;
 }
 
-struct D3D12DebugActivation {
+struct DebugActivation {
     bool debugLayer = false;
     bool gpuBasedValidation = false;
 };
 
-struct D3D12PreDeviceDiagnosticsState {
+struct PreDeviceDiagnostics {
     std::mutex mutex{};
     std::optional<ValidationPolicy> validationPolicy{};
     bool bootstrapComplete = false;
@@ -60,8 +60,8 @@ struct D3D12PreDeviceDiagnosticsState {
     std::uint64_t nextSessionId = 1;
 };
 
-[[nodiscard]] auto PreDeviceDiagnosticsState() -> D3D12PreDeviceDiagnosticsState& {
-    static D3D12PreDeviceDiagnosticsState state;
+[[nodiscard]] auto GetPreDeviceDiagnostics() -> PreDeviceDiagnostics& {
+    static PreDeviceDiagnostics state;
     return state;
 }
 
@@ -73,29 +73,28 @@ struct D3D12PreDeviceDiagnosticsState {
     return policy == ValidationPolicy::Required;
 }
 
-[[nodiscard]] auto ConfigureDebugLayer(ValidationPolicy policy) -> Result<D3D12DebugActivation> {
+[[nodiscard]] auto ConfigureDebugLayer(ValidationPolicy policy) -> Result<DebugActivation> {
     if (!ValidationEnabled(policy)) {
-        return Result<D3D12DebugActivation>::Ok({});
+        return Result<DebugActivation>::Ok({});
     }
 
     ComPtr<ID3D12Debug> debug;
     HRESULT result = D3D12GetDebugInterface(IID_PPV_ARGS(debug.GetAddressOf()));
     if (FAILED(result)) {
         if (IsRequired(policy)) {
-            return Result<D3D12DebugActivation>::Err(MakeD3D12Error(
-                "D3D12GetDebugInterface(ID3D12Debug)", result, ErrorCode::InvalidData));
+            return Result<DebugActivation>::Err(
+                MakeError("D3D12GetDebugInterface(ID3D12Debug)", result, ErrorCode::InvalidData));
         }
-        const std::string error =
-            D3D12HResultMessage("D3D12GetDebugInterface(ID3D12Debug)", result);
+        const std::string error = HResultMessage("D3D12GetDebugInterface(ID3D12Debug)", result);
         DUCT_LOG_WARN(log::Category{"D3D12"},
                       "Optional D3D12 validation unavailable; continuing without the debug "
                       "layer: %s",
                       error.c_str());
-        return Result<D3D12DebugActivation>::Ok({});
+        return Result<DebugActivation>::Ok({});
     }
 
     debug->EnableDebugLayer();
-    D3D12DebugActivation activation{.debugLayer = true};
+    DebugActivation activation{.debugLayer = true};
 
     ComPtr<ID3D12Debug1> debug1;
     result = debug.As(&debug1);
@@ -105,14 +104,14 @@ struct D3D12PreDeviceDiagnosticsState {
         DUCT_LOG_INFO(log::Category{"D3D12"}, "D3D12 GPU-based validation enabled");
     } else {
         const std::string error =
-            D3D12HResultMessage("ID3D12Debug::QueryInterface(ID3D12Debug1)", result);
+            HResultMessage("ID3D12Debug::QueryInterface(ID3D12Debug1)", result);
         DUCT_LOG_WARN(log::Category{"D3D12"},
                       "D3D12 GPU-based validation unavailable; CPU validation remains active: %s",
                       error.c_str());
     }
 
     DUCT_LOG_INFO(log::Category{"D3D12"}, "D3D12 debug layer enabled");
-    return Result<D3D12DebugActivation>::Ok(activation);
+    return Result<DebugActivation>::Ok(activation);
 }
 
 [[nodiscard]] auto ConfigureDred(ValidationPolicy policy) -> Result<bool> {
@@ -123,7 +122,7 @@ struct D3D12PreDeviceDiagnosticsState {
     ComPtr<ID3D12DeviceRemovedExtendedDataSettings> settings;
     const HRESULT result = D3D12GetDebugInterface(IID_PPV_ARGS(settings.GetAddressOf()));
     if (FAILED(result)) {
-        const std::string error = D3D12HResultMessage(
+        const std::string error = HResultMessage(
             "D3D12GetDebugInterface(ID3D12DeviceRemovedExtendedDataSettings)", result);
         DUCT_LOG_WARN(log::Category{"D3D12"},
                       "DRED diagnostics unavailable; device-loss reports will omit breadcrumbs "
@@ -154,11 +153,10 @@ struct DxgiDebugActivation {
     HRESULT result = DXGIGetDebugInterface1(0, IID_PPV_ARGS(activation.debug.GetAddressOf()));
     if (FAILED(result)) {
         if (IsRequired(policy)) {
-            return Result<DxgiDebugActivation>::Err(MakeD3D12Error(
-                "DXGIGetDebugInterface1(IDXGIDebug1)", result, ErrorCode::InvalidData));
+            return Result<DxgiDebugActivation>::Err(
+                MakeError("DXGIGetDebugInterface1(IDXGIDebug1)", result, ErrorCode::InvalidData));
         }
-        const std::string error =
-            D3D12HResultMessage("DXGIGetDebugInterface1(IDXGIDebug1)", result);
+        const std::string error = HResultMessage("DXGIGetDebugInterface1(IDXGIDebug1)", result);
         DUCT_LOG_WARN(log::Category{"D3D12"}, "Optional DXGI teardown diagnostics unavailable: %s",
                       error.c_str());
         return Result<DxgiDebugActivation>::Ok({});
@@ -167,11 +165,10 @@ struct DxgiDebugActivation {
     result = DXGIGetDebugInterface1(0, IID_PPV_ARGS(activation.infoQueue.GetAddressOf()));
     if (FAILED(result)) {
         if (IsRequired(policy)) {
-            return Result<DxgiDebugActivation>::Err(MakeD3D12Error(
+            return Result<DxgiDebugActivation>::Err(MakeError(
                 "DXGIGetDebugInterface1(IDXGIInfoQueue)", result, ErrorCode::InvalidData));
         }
-        const std::string error =
-            D3D12HResultMessage("DXGIGetDebugInterface1(IDXGIInfoQueue)", result);
+        const std::string error = HResultMessage("DXGIGetDebugInterface1(IDXGIInfoQueue)", result);
         DUCT_LOG_WARN(log::Category{"D3D12"},
                       "Optional DXGI InfoQueue unavailable; teardown diagnostics disabled: %s",
                       error.c_str());
@@ -200,7 +197,7 @@ struct DxgiDebugActivation {
     return std::string_view(description, bytes);
 }
 
-[[nodiscard]] auto MakeD3D12Message(const D3D12_MESSAGE& message) -> std::string {
+[[nodiscard]] auto MakeMessage(const D3D12_MESSAGE& message) -> std::string {
     std::string text = "D3D12 message id=";
     text += std::to_string(static_cast<std::uint32_t>(message.ID));
     text += ": ";
@@ -221,7 +218,7 @@ void RecordHResultFailureNoexcept(detail::ValidationDiagnosticsCollector& collec
                                   std::string_view fallback) noexcept {
     try {
         collector.RecordMessage(ValidationMessageSeverity::Error,
-                                D3D12HResultMessage(operation, result));
+                                HResultMessage(operation, result));
     } catch (...) {
         collector.RecordMessage(ValidationMessageSeverity::Error, fallback);
     }
@@ -233,7 +230,7 @@ void ReleaseSessionLease(
     if (sessionId == 0) {
         return;
     }
-    auto& state = PreDeviceDiagnosticsState();
+    auto& state = GetPreDeviceDiagnostics();
     std::scoped_lock lock(state.mutex);
     if (state.activeSessionId == sessionId) {
         if (state.dxgiMessageCollectionActive) {
@@ -246,7 +243,7 @@ void ReleaseSessionLease(
 } // namespace
 
 auto ConfigurePreDeviceDiagnostics(const Config& config) -> Result<void> {
-    auto& state = PreDeviceDiagnosticsState();
+    auto& state = GetPreDeviceDiagnostics();
     std::scoped_lock lock(state.mutex);
     if (state.validationPolicy.has_value()) {
         if (*state.validationPolicy != config.validationPolicy) {
@@ -291,7 +288,7 @@ auto ConfigurePreDeviceDiagnostics(const Config& config) -> Result<void> {
         return Result<void>::Err(std::move(error));
     }
 
-    const D3D12DebugActivation debugActivation = debug.Unwrap();
+    const DebugActivation debugActivation = debug.Unwrap();
     DxgiDebugActivation dxgiActivation = std::move(dxgi).Unwrap();
     state.debugLayerActive = debugActivation.debugLayer;
     state.gpuBasedValidationActive = debugActivation.gpuBasedValidation;
@@ -303,11 +300,11 @@ auto ConfigurePreDeviceDiagnostics(const Config& config) -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto CreateD3D12DxgiFactory() -> Result<ComPtr<IDXGIFactory6>> {
+auto CreateDxgiFactory() -> Result<ComPtr<IDXGIFactory6>> {
     ValidationPolicy policy = ValidationPolicy::Disabled;
     bool enableDebug = false;
     {
-        auto& state = PreDeviceDiagnosticsState();
+        auto& state = GetPreDeviceDiagnostics();
         std::scoped_lock lock(state.mutex);
         if (!state.validationPolicy.has_value() || !state.bootstrapComplete) {
             return Result<ComPtr<IDXGIFactory6>>::Err(
@@ -324,14 +321,14 @@ auto CreateD3D12DxgiFactory() -> Result<ComPtr<IDXGIFactory6>> {
     HRESULT result = CreateDXGIFactory2(flags, IID_PPV_ARGS(factory.GetAddressOf()));
     if (FAILED(result) && enableDebug && policy == ValidationPolicy::Optional) {
         const std::string warning =
-            D3D12HResultMessage("CreateDXGIFactory2(DXGI_CREATE_FACTORY_DEBUG)", result);
+            HResultMessage("CreateDXGIFactory2(DXGI_CREATE_FACTORY_DEBUG)", result);
         DUCT_LOG_WARN(log::Category{"D3D12"},
                       "Optional DXGI debug factory creation failed; retrying without the debug "
                       "factory flag: %s",
                       warning.c_str());
         factory.Reset();
         result = CreateDXGIFactory2(0, IID_PPV_ARGS(factory.GetAddressOf()));
-        auto& state = PreDeviceDiagnosticsState();
+        auto& state = GetPreDeviceDiagnostics();
         std::scoped_lock lock(state.mutex);
         state.dxgiInfoQueue.Reset();
         state.dxgiDebug.Reset();
@@ -339,11 +336,11 @@ auto CreateD3D12DxgiFactory() -> Result<ComPtr<IDXGIFactory6>> {
     }
     if (FAILED(result)) {
         return Result<ComPtr<IDXGIFactory6>>::Err(
-            MakeD3D12Error("CreateDXGIFactory2", result, ErrorCode::InvalidData));
+            MakeError("CreateDXGIFactory2", result, ErrorCode::InvalidData));
     }
 
     if (enableDebug) {
-        auto& state = PreDeviceDiagnosticsState();
+        auto& state = GetPreDeviceDiagnostics();
         std::scoped_lock lock(state.mutex);
         if (state.dxgiInfoQueue != nullptr && !state.dxgiMessageCollectionActive) {
             HRESULT limitResult = S_OK;
@@ -356,13 +353,13 @@ auto CreateD3D12DxgiFactory() -> Result<ComPtr<IDXGIFactory6>> {
             }
             if (FAILED(limitResult)) {
                 const std::string error =
-                    D3D12HResultMessage("IDXGIInfoQueue::SetMessageCountLimit", limitResult);
+                    HResultMessage("IDXGIInfoQueue::SetMessageCountLimit", limitResult);
                 if (policy == ValidationPolicy::Required) {
                     state.bootstrapComplete = false;
                     state.bootstrapFailure = error;
                     return Result<ComPtr<IDXGIFactory6>>::Err(
-                        MakeD3D12Error("IDXGIInfoQueue::SetMessageCountLimit", limitResult,
-                                       ErrorCode::InvalidData));
+                        MakeError("IDXGIInfoQueue::SetMessageCountLimit", limitResult,
+                                  ErrorCode::InvalidData));
                 }
                 DUCT_LOG_WARN(log::Category{"D3D12"},
                               "Optional DXGI diagnostics could not configure bounded storage: %s",
@@ -409,7 +406,7 @@ auto ToRhiValidationSeverity(DXGI_INFO_QUEUE_MESSAGE_SEVERITY severity) noexcept
     return std::nullopt;
 }
 
-struct D3D12ValidationDiagnosticsSession::Impl {
+struct ValidationDiagnosticsSession::Impl {
     std::shared_ptr<detail::ValidationDiagnosticsCollector> collector{};
     ComPtr<IDXGIDebug1> dxgiDebug{};
     ComPtr<IDXGIInfoQueue> dxgiInfoQueue{};
@@ -474,7 +471,7 @@ struct D3D12ValidationDiagnosticsSession::Impl {
 
                 const auto severity = ToRhiValidationSeverity(message->Severity);
                 if (severity.has_value()) {
-                    collector->RecordMessage(*severity, MakeD3D12Message(*message));
+                    collector->RecordMessage(*severity, MakeMessage(*message));
                 }
                 unobserved = stored - index - 1;
             }
@@ -562,8 +559,8 @@ struct D3D12ValidationDiagnosticsSession::Impl {
     }
 };
 
-auto D3D12ValidationDiagnosticsSession::Create(const Config& config)
-    -> Result<D3D12ValidationDiagnosticsSession> {
+auto ValidationDiagnosticsSession::Create(const Config& config)
+    -> Result<ValidationDiagnosticsSession> {
     DUCT_TRY(ConfigurePreDeviceDiagnostics(config));
 
     auto impl = std::make_unique<Impl>();
@@ -571,19 +568,19 @@ auto D3D12ValidationDiagnosticsSession::Create(const Config& config)
     impl->collector = std::make_shared<detail::ValidationDiagnosticsCollector>(
         Backend::D3D12, config.validationPolicy);
 
-    auto& state = PreDeviceDiagnosticsState();
+    auto& state = GetPreDeviceDiagnostics();
     {
         std::scoped_lock lock(state.mutex);
         if (!state.validationPolicy.has_value() ||
             *state.validationPolicy != config.validationPolicy || !state.bootstrapComplete) {
-            return Result<D3D12ValidationDiagnosticsSession>::Err(
+            return Result<ValidationDiagnosticsSession>::Err(
                 ErrorCode::InvalidState,
                 "D3D12 diagnostics session requires a successfully locked matching process "
                 "validation policy",
                 ErrorSubsystem::Rendering);
         }
         if (ValidationEnabled(config.validationPolicy) && state.activeSessionId != 0) {
-            return Result<D3D12ValidationDiagnosticsSession>::Err(
+            return Result<ValidationDiagnosticsSession>::Err(
                 ErrorCode::InvalidState,
                 "Concurrent D3D12 validation sessions cannot share the process-global DXGI "
                 "InfoQueue",
@@ -591,7 +588,7 @@ auto D3D12ValidationDiagnosticsSession::Create(const Config& config)
         }
         if (ValidationEnabled(config.validationPolicy)) {
             if (state.nextSessionId == std::numeric_limits<std::uint64_t>::max()) {
-                return Result<D3D12ValidationDiagnosticsSession>::Err(
+                return Result<ValidationDiagnosticsSession>::Err(
                     ErrorCode::InvalidState, "D3D12 diagnostics session identity exhausted",
                     ErrorSubsystem::Rendering);
             }
@@ -612,36 +609,32 @@ auto D3D12ValidationDiagnosticsSession::Create(const Config& config)
         }
     }
 
-    return Result<D3D12ValidationDiagnosticsSession>::Ok(
-        D3D12ValidationDiagnosticsSession(std::move(impl)));
+    return Result<ValidationDiagnosticsSession>::Ok(ValidationDiagnosticsSession(std::move(impl)));
 }
 
-D3D12ValidationDiagnosticsSession::D3D12ValidationDiagnosticsSession(
-    std::unique_ptr<Impl> impl) noexcept
+ValidationDiagnosticsSession::ValidationDiagnosticsSession(std::unique_ptr<Impl> impl) noexcept
     : impl_(std::move(impl)) {}
 
-D3D12ValidationDiagnosticsSession::D3D12ValidationDiagnosticsSession(
-    D3D12ValidationDiagnosticsSession&& other) noexcept = default;
+ValidationDiagnosticsSession::ValidationDiagnosticsSession(
+    ValidationDiagnosticsSession&& other) noexcept = default;
 
-auto D3D12ValidationDiagnosticsSession::operator=(
-    D3D12ValidationDiagnosticsSession&& other) noexcept
-    -> D3D12ValidationDiagnosticsSession& = default;
+auto ValidationDiagnosticsSession::operator=(ValidationDiagnosticsSession&& other) noexcept
+    -> ValidationDiagnosticsSession& = default;
 
-D3D12ValidationDiagnosticsSession::~D3D12ValidationDiagnosticsSession() = default;
+ValidationDiagnosticsSession::~ValidationDiagnosticsSession() = default;
 
-auto D3D12ValidationDiagnosticsSession::GetHandle() const noexcept
-    -> ValidationDiagnosticsHandle {
+auto ValidationDiagnosticsSession::GetHandle() const noexcept -> ValidationDiagnosticsHandle {
     return impl_ != nullptr ? impl_->collector : ValidationDiagnosticsHandle{};
 }
 
-auto D3D12ValidationDiagnosticsSession::ActivateDxgiMessageCollection() -> Result<void> {
+auto ValidationDiagnosticsSession::ActivateDxgiMessageCollection() -> Result<void> {
     if (impl_ == nullptr || !ValidationEnabled(impl_->policy)) {
         return Result<void>::Ok();
     }
 
     bool active = false;
     {
-        auto& state = PreDeviceDiagnosticsState();
+        auto& state = GetPreDeviceDiagnostics();
         std::scoped_lock lock(state.mutex);
         if (state.validationPolicy.has_value() && *state.validationPolicy == impl_->policy &&
             state.bootstrapComplete && state.dxgiMessageCollectionActive) {
@@ -667,7 +660,7 @@ auto D3D12ValidationDiagnosticsSession::ActivateDxgiMessageCollection() -> Resul
     return Result<void>::Ok();
 }
 
-auto D3D12ValidationDiagnosticsSession::AttachDevice(ID3D12Device& device) -> Result<void> {
+auto ValidationDiagnosticsSession::AttachDevice(ID3D12Device& device) -> Result<void> {
     if (impl_ == nullptr || !ValidationEnabled(impl_->policy)) {
         return Result<void>::Ok();
     }
@@ -675,11 +668,11 @@ auto D3D12ValidationDiagnosticsSession::AttachDevice(ID3D12Device& device) -> Re
     HRESULT result = device.QueryInterface(IID_PPV_ARGS(impl_->deviceInfoQueue.GetAddressOf()));
     if (FAILED(result)) {
         if (IsRequired(impl_->policy)) {
-            return Result<void>::Err(MakeD3D12Error("ID3D12Device::QueryInterface(ID3D12InfoQueue)",
-                                                    result, ErrorCode::InvalidData));
+            return Result<void>::Err(MakeError("ID3D12Device::QueryInterface(ID3D12InfoQueue)",
+                                               result, ErrorCode::InvalidData));
         }
         const std::string error =
-            D3D12HResultMessage("ID3D12Device::QueryInterface(ID3D12InfoQueue)", result);
+            HResultMessage("ID3D12Device::QueryInterface(ID3D12InfoQueue)", result);
         DUCT_LOG_WARN(log::Category{"D3D12"},
                       "Optional D3D12 InfoQueue unavailable; validation messages cannot be "
                       "collected: %s",
@@ -687,15 +680,14 @@ auto D3D12ValidationDiagnosticsSession::AttachDevice(ID3D12Device& device) -> Re
         return Result<void>::Ok();
     }
 
-    result = impl_->deviceInfoQueue->SetMessageCountLimit(kD3D12InfoQueueMessageLimit);
+    result = impl_->deviceInfoQueue->SetMessageCountLimit(kInfoQueueMessageLimit);
     if (FAILED(result)) {
         impl_->deviceInfoQueue.Reset();
         if (IsRequired(impl_->policy)) {
-            return Result<void>::Err(MakeD3D12Error("ID3D12InfoQueue::SetMessageCountLimit", result,
-                                                    ErrorCode::InvalidData));
+            return Result<void>::Err(
+                MakeError("ID3D12InfoQueue::SetMessageCountLimit", result, ErrorCode::InvalidData));
         }
-        const std::string error =
-            D3D12HResultMessage("ID3D12InfoQueue::SetMessageCountLimit", result);
+        const std::string error = HResultMessage("ID3D12InfoQueue::SetMessageCountLimit", result);
         DUCT_LOG_WARN(log::Category{"D3D12"},
                       "Optional D3D12 InfoQueue could not configure bounded storage: %s",
                       error.c_str());
@@ -708,20 +700,19 @@ auto D3D12ValidationDiagnosticsSession::AttachDevice(ID3D12Device& device) -> Re
     return Result<void>::Ok();
 }
 
-void D3D12ValidationDiagnosticsSession::RecordInfrastructureFailure(
-    std::string_view message) noexcept {
+void ValidationDiagnosticsSession::RecordInfrastructureFailure(std::string_view message) noexcept {
     if (impl_ != nullptr) {
         impl_->collector->RecordMessage(ValidationMessageSeverity::Error, message);
     }
 }
 
-void D3D12ValidationDiagnosticsSession::DrainAndReleaseDeviceMessages() noexcept {
+void ValidationDiagnosticsSession::DrainAndReleaseDeviceMessages() noexcept {
     if (impl_ != nullptr) {
         impl_->DrainDeviceMessages();
     }
 }
 
-void D3D12ValidationDiagnosticsSession::FinalizeAfterDeviceTeardown() noexcept {
+void ValidationDiagnosticsSession::FinalizeAfterDeviceTeardown() noexcept {
     if (impl_ == nullptr || impl_->finalized) {
         return;
     }

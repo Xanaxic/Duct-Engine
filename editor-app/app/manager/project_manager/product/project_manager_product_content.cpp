@@ -11,7 +11,7 @@
 #include <string>
 #include <utility>
 
-namespace duct::editor {
+namespace duct::editor::project_manager {
 
 namespace {
 
@@ -50,23 +50,21 @@ namespace {
     return "Unavailable";
 }
 
-[[nodiscard]] auto StatusTone(editor_project::ProjectIndexEntryState state) noexcept
-    -> ProjectManagerTagTone {
+[[nodiscard]] auto StatusTone(editor_project::ProjectIndexEntryState state) noexcept -> TagTone {
     switch (state) {
     case editor_project::ProjectIndexEntryState::Valid:
-        return ProjectManagerTagTone::Neutral;
+        return TagTone::Neutral;
     case editor_project::ProjectIndexEntryState::Missing:
-        return ProjectManagerTagTone::Warning;
+        return TagTone::Warning;
     case editor_project::ProjectIndexEntryState::Corrupt:
-        return ProjectManagerTagTone::Error;
+        return TagTone::Error;
     }
-    return ProjectManagerTagTone::Error;
+    return TagTone::Error;
 }
 
 } // namespace
 
-auto ProjectManagerProductContent::Rebuild(const ProjectManagerController& controller)
-    -> Result<void> {
+auto ProductContent::Rebuild(const Controller& controller) -> Result<void> {
     controllerIndexState_ = controller.IndexState();
     projects_.clear();
     projects_.reserve(controller.Index().entries.size());
@@ -117,7 +115,7 @@ auto ProjectManagerProductContent::Rebuild(const ProjectManagerController& contr
         .descriptionLine1 = "Default scene and project files.",
         .descriptionLine2 = "Ready to build with Duct Engine.",
         .engineVersion = core::VersionString(),
-        .source = ProjectManagerTemplateSource::BuiltIn,
+        .source = TemplateSource::BuiltIn,
         .includes = {"Project manifest", "Default scene", "Content and Config folders"},
     });
 
@@ -133,18 +131,18 @@ auto ProjectManagerProductContent::Rebuild(const ProjectManagerController& contr
     return Result<void>::Ok();
 }
 
-void ProjectManagerProductContent::SetLastScanSummary(std::string summary) {
+void ProductContent::SetLastScanSummary(std::string summary) {
     lastScanText_ = std::move(summary);
 }
 
-auto ProjectManagerProductContent::View() -> ProjectManagerContentView {
+auto ProductContent::View() -> ContentView {
     for (std::size_t index = 0; index < projectSortItems_.size(); ++index) {
         projectSortItemViews_[index] = projectSortItems_[index].c_str();
     }
     projectViews_.clear();
     projectViews_.reserve(projects_.size());
     for (const auto& project : projects_) {
-        projectViews_.push_back(ProjectManagerProjectView{
+        projectViews_.push_back(ProjectView{
             .stableId = project.stableId,
             .name = project.name,
             .path = project.path,
@@ -172,7 +170,7 @@ auto ProjectManagerProductContent::View() -> ProjectManagerContentView {
         for (const auto& include : item.includes) {
             includes.push_back(include);
         }
-        templateViews_.push_back(ProjectManagerTemplateView{
+        templateViews_.push_back(TemplateView{
             .stableId = item.stableId,
             .name = item.name,
             .category = item.category,
@@ -184,12 +182,12 @@ auto ProjectManagerProductContent::View() -> ProjectManagerContentView {
         });
     }
 
-    return ProjectManagerContentView{
+    return ContentView{
         .projects = projectViews_,
         .templates = templateViews_,
         .projectSortItems = projectSortItemViews_,
         .summary =
-            ProjectManagerSummaryView{
+            SummaryView{
                 .statusEngineText = statusEngineText_,
                 .projectCountText = projectCountText_,
                 .lastScanText = lastScanText_,
@@ -199,16 +197,16 @@ auto ProjectManagerProductContent::View() -> ProjectManagerContentView {
                 .customTemplateEngineText = customTemplateEngineText_,
             },
         .capabilities =
-            ProjectManagerCapabilityView{
-                .newProject = controllerIndexState_ != ProjectManagerIndexState::IndexError,
-                .importProject = controllerIndexState_ != ProjectManagerIndexState::IndexError,
-                .scanFolder = controllerIndexState_ != ProjectManagerIndexState::IndexError,
+            CapabilityView{
+                .newProject = controllerIndexState_ != IndexState::IndexError,
+                .importProject = controllerIndexState_ != IndexState::IndexError,
+                .scanFolder = controllerIndexState_ != IndexState::IndexError,
                 .openProject = false,
                 .openProjectFolder = true,
                 .duplicateProject = false,
                 .renameProject = false,
                 .saveProjectAsTemplate = false,
-                .removeProject = controllerIndexState_ != ProjectManagerIndexState::IndexError,
+                .removeProject = controllerIndexState_ != IndexState::IndexError,
                 .createProject = false,
                 .openTemplateFolder = false,
                 .deleteTemplate = false,
@@ -217,4 +215,4 @@ auto ProjectManagerProductContent::View() -> ProjectManagerContentView {
     };
 }
 
-} // namespace duct::editor
+} // namespace duct::editor::project_manager

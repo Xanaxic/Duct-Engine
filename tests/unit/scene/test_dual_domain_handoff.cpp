@@ -17,7 +17,6 @@ using duct::ecs::Stage;
 using duct::ecs::World;
 using duct::scene::ComputeWorldTransforms;
 using duct::scene::LocalToWorld;
-using duct::scene::SceneWorld;
 using duct::scene::Transform;
 using duct::scene::Velocity;
 using duct::scene::VelocityIntegrator;
@@ -26,7 +25,7 @@ using duct::scene::VelocityIntegrator;
 // Transform -> LocalToWorld. Proves the dual-domain handoff end to end.
 TEST(DualDomainHandoff, SimulationMovementReachesRenderWorldMatrix) {
     World world;
-    SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
 
     // Entity moving at +2 units/s on X, starting at origin, dirty so the first
     // render flush establishes its baseline LocalToWorld.

@@ -152,7 +152,7 @@ TEST(PlatformWindowChrome, ClientDrawnMaximizePreservesNativeHitTest) {
 }
 
 TEST(PlatformWindowChrome, ClientDrawnMaximizeConsumesNativeCaptionMouseMessages) {
-    using duct::platform::win32::Win32MaximizeMessageAction;
+    using duct::platform::win32::MaximizeMessageAction;
 
     duct::platform::WindowHitTestProvider provider;
     provider.maximizeButtonPaintPolicy =
@@ -160,31 +160,31 @@ TEST(PlatformWindowChrome, ClientDrawnMaximizeConsumesNativeCaptionMouseMessages
 
     EXPECT_EQ(duct::platform::win32::ResolveClientDrawnMaximizeMessage(provider, WM_NCMOUSEMOVE,
                                                                        HTMAXBUTTON),
-              (duct::platform::win32::Win32MaximizeMessageDecision{
-                  .action = Win32MaximizeMessageAction::Hover,
+              (duct::platform::win32::MaximizeMessageDecision{
+                  .action = MaximizeMessageAction::Hover,
               }));
     EXPECT_EQ(duct::platform::win32::ResolveClientDrawnMaximizeMessage(provider, WM_NCLBUTTONDOWN,
                                                                        HTMAXBUTTON),
-              (duct::platform::win32::Win32MaximizeMessageDecision{
-                  .action = Win32MaximizeMessageAction::Press,
+              (duct::platform::win32::MaximizeMessageDecision{
+                  .action = MaximizeMessageAction::Press,
               }));
     EXPECT_EQ(duct::platform::win32::ResolveClientDrawnMaximizeMessage(provider, WM_NCLBUTTONUP,
                                                                        HTMAXBUTTON),
-              (duct::platform::win32::Win32MaximizeMessageDecision{
-                  .action = Win32MaximizeMessageAction::Release,
+              (duct::platform::win32::MaximizeMessageDecision{
+                  .action = MaximizeMessageAction::Release,
               }));
     EXPECT_EQ(duct::platform::win32::ResolveClientDrawnMaximizeMessage(provider, WM_NCMOUSELEAVE,
                                                                        HTNOWHERE),
-              (duct::platform::win32::Win32MaximizeMessageDecision{
-                  .action = Win32MaximizeMessageAction::Leave,
+              (duct::platform::win32::MaximizeMessageDecision{
+                  .action = MaximizeMessageAction::Leave,
               }));
 
     EXPECT_EQ(duct::platform::win32::ResolveClientDrawnMaximizeMessage(provider, WM_NCMOUSEMOVE,
                                                                        HTMINBUTTON),
-              duct::platform::win32::Win32MaximizeMessageDecision{});
+              duct::platform::win32::MaximizeMessageDecision{});
     EXPECT_EQ(duct::platform::win32::ResolveClientDrawnMaximizeMessage(provider, WM_NCLBUTTONDOWN,
                                                                        HTCLOSE),
-              duct::platform::win32::Win32MaximizeMessageDecision{});
+              duct::platform::win32::MaximizeMessageDecision{});
 }
 
 TEST(PlatformWindowChrome, PlatformRenderedMaximizeMessagesContinueToNativeWindowProcedure) {
@@ -192,16 +192,16 @@ TEST(PlatformWindowChrome, PlatformRenderedMaximizeMessagesContinueToNativeWindo
 
     EXPECT_EQ(duct::platform::win32::ResolveClientDrawnMaximizeMessage(provider, WM_NCMOUSEMOVE,
                                                                        HTMAXBUTTON),
-              duct::platform::win32::Win32MaximizeMessageDecision{});
+              duct::platform::win32::MaximizeMessageDecision{});
 }
 
 TEST(PlatformWindowChrome, ResolvesNativeCaptionButtonCommandFromHitTest) {
-    using duct::platform::win32::Win32CaptionButtonCommand;
+    using duct::platform::win32::CaptionButtonCommand;
 
     EXPECT_EQ(duct::platform::win32::ResolveCaptionButtonCommand(HTMAXBUTTON),
-              Win32CaptionButtonCommand::ToggleMaximize);
+              CaptionButtonCommand::ToggleMaximize);
     EXPECT_EQ(duct::platform::win32::ResolveCaptionButtonCommand(HTCLIENT),
-              Win32CaptionButtonCommand::None);
+              CaptionButtonCommand::None);
 }
 #endif
 
@@ -295,7 +295,7 @@ TEST(PlatformTypes, MigratedCases) {
 
     // Test 3: PlatformInitDesc defaults
     {
-        duct::platform::PlatformInitDesc desc;
+        duct::platform::InitDesc desc;
         EXPECT_TRUE(desc.appName != nullptr);
         EXPECT_TRUE(std::string(desc.appName) == "Duct Engine");
         EXPECT_TRUE(desc.enableGamepad == false);

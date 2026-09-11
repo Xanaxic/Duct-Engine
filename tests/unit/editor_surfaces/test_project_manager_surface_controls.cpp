@@ -68,8 +68,8 @@ struct ControlsFixture {
     duct::ui_runtime::IconRegistry icons{};
     duct::ui_runtime::TexturePolicy texturePolicy{};
     duct::ui_runtime::UiDrawContext ui{};
-    duct::editor::ProjectManagerSurfaceColors colors{};
-    duct::editor::ProjectManagerSurfaceFonts fonts{};
+    duct::editor::project_manager::SurfaceColors colors{};
+    duct::editor::project_manager::SurfaceFonts fonts{};
 
     explicit ControlsFixture(float dpiScale = 1.0F) {
         FontResolver resolver;
@@ -97,10 +97,10 @@ struct ControlsFixture {
             .icons = &icons,
             .texturePolicy = &texturePolicy,
         };
-        auto resolvedColors = duct::editor::ResolveProjectManagerSurfaceColors(theme);
+        auto resolvedColors = duct::editor::project_manager::ResolveSurfaceColors(theme);
         EXPECT_TRUE(resolvedColors.IsOk()) << resolvedColors.GetError().Message();
         colors = resolvedColors.Unwrap();
-        auto resolvedFonts = duct::editor::ResolveProjectManagerSurfaceFonts(theme);
+        auto resolvedFonts = duct::editor::project_manager::ResolveSurfaceFonts(theme);
         EXPECT_TRUE(resolvedFonts.IsOk()) << resolvedFonts.GetError().Message();
         fonts = resolvedFonts.Unwrap();
     }
@@ -126,7 +126,7 @@ template <typename ResultType, typename Draw>
         static_cast<void>(frame.Abort());
         return duct::Result<ResultType>::Err(std::move(layoutScale).TakeError());
     }
-    const duct::editor::ProjectManagerCanvasContext context{
+    const duct::editor::project_manager::CanvasContext context{
         .dgui = &frame.Context(),
         .canvas = canvas,
         .colors = fixture.colors,
@@ -170,16 +170,16 @@ TEST(ProjectManagerControls, ProjectToolbarReturnsImportAndScanClicks) {
     duct::dgui::Runtime runtime;
     char search[128]{};
     constexpr std::array actions{
-        duct::editor::ProjectManagerToolbarActionDesc{
+        duct::editor::project_manager::ToolbarActionDesc{
             .stableId = "new", .label = "New", .width = 100.0F},
-        duct::editor::ProjectManagerToolbarActionDesc{
+        duct::editor::project_manager::ToolbarActionDesc{
             .stableId = "import", .label = "Import", .width = 100.0F},
-        duct::editor::ProjectManagerToolbarActionDesc{
+        duct::editor::project_manager::ToolbarActionDesc{
             .stableId = "scan", .label = "Scan", .width = 100.0F},
     };
-    const auto draw = [&](const duct::editor::ProjectManagerCanvasContext& context) {
-        return duct::editor::DrawProjectManagerProjectToolbar(
-            context, duct::editor::ProjectManagerProjectToolbarDesc{
+    const auto draw = [&](const duct::editor::project_manager::CanvasContext& context) {
+        return duct::editor::project_manager::DrawProjectToolbar(
+            context, duct::editor::project_manager::ProjectToolbarDesc{
                          .min = duct::dgui::Vec2{0.0F, 0.0F},
                          .max = duct::dgui::Vec2{700.0F, 100.0F},
                          .actions = actions,
@@ -189,13 +189,13 @@ TEST(ProjectManagerControls, ProjectToolbarReturnsImportAndScanClicks) {
                      });
     };
 
-    auto import = ClickControl<duct::editor::ProjectManagerProjectToolbarResult>(
+    auto import = ClickControl<duct::editor::project_manager::ProjectToolbarResult>(
         runtime, fixture, 168.0F, 38.0F, draw);
     ASSERT_TRUE(import.IsOk()) << import.GetError().Message();
     EXPECT_TRUE(import.Unwrap().importProjectClicked);
 
-    auto scan = ClickControl<duct::editor::ProjectManagerProjectToolbarResult>(runtime, fixture,
-                                                                               276.0F, 38.0F, draw);
+    auto scan = ClickControl<duct::editor::project_manager::ProjectToolbarResult>(
+        runtime, fixture, 276.0F, 38.0F, draw);
     ASSERT_TRUE(scan.IsOk()) << scan.GetError().Message();
     EXPECT_TRUE(scan.Unwrap().scanFolderClicked);
 }
@@ -206,12 +206,12 @@ TEST(ProjectManagerControls, ProjectToolbarExpandsMinimumWidthForDpiScaledLabel)
     duct::dgui::Runtime runtime;
     char search[128]{};
     constexpr std::array actions{
-        duct::editor::ProjectManagerToolbarActionDesc{
+        duct::editor::project_manager::ToolbarActionDesc{
             .stableId = "new", .label = "New Project", .width = 164.0F},
     };
-    const auto draw = [&](const duct::editor::ProjectManagerCanvasContext& context) {
-        return duct::editor::DrawProjectManagerProjectToolbar(
-            context, duct::editor::ProjectManagerProjectToolbarDesc{
+    const auto draw = [&](const duct::editor::project_manager::CanvasContext& context) {
+        return duct::editor::project_manager::DrawProjectToolbar(
+            context, duct::editor::project_manager::ProjectToolbarDesc{
                          .min = duct::dgui::Vec2{0.0F, 0.0F},
                          .max = duct::dgui::Vec2{1360.0F, 100.0F},
                          .actions = actions,
@@ -221,8 +221,8 @@ TEST(ProjectManagerControls, ProjectToolbarExpandsMinimumWidthForDpiScaledLabel)
                      });
     };
 
-    auto result =
-        DrawControlFrame<duct::editor::ProjectManagerProjectToolbarResult>(runtime, fixture, draw);
+    auto result = DrawControlFrame<duct::editor::project_manager::ProjectToolbarResult>(
+        runtime, fixture, draw);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
 }
@@ -231,9 +231,9 @@ TEST(ProjectManagerControls, ProjectDetailReturnsEveryNonModalActionClick) {
     duct::dgui::test::ImGuiContextGuard guard{800.0F, 760.0F};
     ControlsFixture fixture;
     duct::dgui::Runtime runtime;
-    const auto draw = [](const duct::editor::ProjectManagerCanvasContext& context) {
-        return duct::editor::DrawProjectManagerProjectDetail(
-            context, duct::editor::ProjectManagerProjectDetailDesc{
+    const auto draw = [](const duct::editor::project_manager::CanvasContext& context) {
+        return duct::editor::project_manager::DrawProjectDetail(
+            context, duct::editor::project_manager::ProjectDetailDesc{
                          .name = "Project",
                          .path = "D:/project",
                          .engineVersion = "Duct",
@@ -245,19 +245,19 @@ TEST(ProjectManagerControls, ProjectDetailReturnsEveryNonModalActionClick) {
                      });
     };
 
-    auto open = ClickControl<duct::editor::ProjectManagerProjectDetailResult>(runtime, fixture,
-                                                                              180.0F, 135.0F, draw);
+    auto open = ClickControl<duct::editor::project_manager::ProjectDetailResult>(
+        runtime, fixture, 180.0F, 135.0F, draw);
     ASSERT_TRUE(open.IsOk()) << open.GetError().Message();
     EXPECT_TRUE(open.Unwrap().openProjectClicked);
-    auto folder = ClickControl<duct::editor::ProjectManagerProjectDetailResult>(
+    auto folder = ClickControl<duct::editor::project_manager::ProjectDetailResult>(
         runtime, fixture, 180.0F, 195.0F, draw);
     ASSERT_TRUE(folder.IsOk()) << folder.GetError().Message();
     EXPECT_TRUE(folder.Unwrap().openProjectFolderClicked);
-    auto duplicate = ClickControl<duct::editor::ProjectManagerProjectDetailResult>(
+    auto duplicate = ClickControl<duct::editor::project_manager::ProjectDetailResult>(
         runtime, fixture, 180.0F, 255.0F, draw);
     ASSERT_TRUE(duplicate.IsOk()) << duplicate.GetError().Message();
     EXPECT_TRUE(duplicate.Unwrap().duplicateProjectClicked);
-    auto rename = ClickControl<duct::editor::ProjectManagerProjectDetailResult>(
+    auto rename = ClickControl<duct::editor::project_manager::ProjectDetailResult>(
         runtime, fixture, 180.0F, 375.0F, draw);
     ASSERT_TRUE(rename.IsOk()) << rename.GetError().Message();
     EXPECT_TRUE(rename.Unwrap().renameProjectClicked);
@@ -267,9 +267,9 @@ TEST(ProjectManagerControls, DisabledProjectDetailActionDoesNotReturnClick) {
     duct::dgui::test::ImGuiContextGuard guard{800.0F, 760.0F};
     ControlsFixture fixture;
     duct::dgui::Runtime runtime;
-    const auto draw = [](const duct::editor::ProjectManagerCanvasContext& context) {
-        return duct::editor::DrawProjectManagerProjectDetail(
-            context, duct::editor::ProjectManagerProjectDetailDesc{
+    const auto draw = [](const duct::editor::project_manager::CanvasContext& context) {
+        return duct::editor::project_manager::DrawProjectDetail(
+            context, duct::editor::project_manager::ProjectDetailDesc{
                          .name = "Project",
                          .path = "D:/project",
                          .engineVersion = "Duct",
@@ -282,7 +282,7 @@ TEST(ProjectManagerControls, DisabledProjectDetailActionDoesNotReturnClick) {
                      });
     };
 
-    auto duplicate = ClickControl<duct::editor::ProjectManagerProjectDetailResult>(
+    auto duplicate = ClickControl<duct::editor::project_manager::ProjectDetailResult>(
         runtime, fixture, 180.0F, 255.0F, draw);
 
     ASSERT_TRUE(duplicate.IsOk()) << duplicate.GetError().Message();
@@ -294,11 +294,11 @@ TEST(ProjectManagerControls, TemplateDetailReturnsOpenFolderClick) {
     ControlsFixture fixture;
     duct::dgui::Runtime runtime;
     auto layout =
-        duct::editor::ResolveProjectManagerTemplateDetailActionsLayout(360.0F, 600.0F, false);
+        duct::editor::project_manager::ResolveTemplateDetailActionsLayout(360.0F, 600.0F, false);
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
-    const auto draw = [](const duct::editor::ProjectManagerCanvasContext& context) {
-        return duct::editor::DrawProjectManagerTemplateDetail(
-            context, duct::editor::ProjectManagerTemplateDetailDesc{
+    const auto draw = [](const duct::editor::project_manager::CanvasContext& context) {
+        return duct::editor::project_manager::DrawTemplateDetail(
+            context, duct::editor::project_manager::TemplateDetailDesc{
                          .name = "Template",
                          .category = "Core",
                          .descriptionLine1 = "Description",
@@ -310,7 +310,7 @@ TEST(ProjectManagerControls, TemplateDetailReturnsOpenFolderClick) {
                      });
     };
     const auto& openFolder = layout.Unwrap().openFolder;
-    auto result = ClickControl<duct::editor::ProjectManagerTemplateDetailResult>(
+    auto result = ClickControl<duct::editor::project_manager::TemplateDetailResult>(
         runtime, fixture, openFolder.x + openFolder.width * 0.5F,
         openFolder.y + openFolder.height * 0.5F, draw);
 
@@ -325,14 +325,13 @@ TEST(ProjectManagerControls, PathFieldReturnsBrowseClickWithoutChangingText) {
     const std::string expected =
         "D:/Projects/\xE9\xA1\xB9\xE7\x9B\xAE/\xF0\x9F\x98\x80/" + std::string(300, 'x');
     std::string path = expected;
-    const auto draw = [&](const duct::editor::ProjectManagerCanvasContext& context) {
-        return duct::editor::DrawProjectManagerPathField(context, "path", path,
-                                                         duct::dgui::Vec2{10.0F, 10.0F},
-                                                         duct::dgui::Vec2{310.0F, 54.0F});
+    const auto draw = [&](const duct::editor::project_manager::CanvasContext& context) {
+        return duct::editor::project_manager::DrawPathField(
+            context, "path", path, duct::dgui::Vec2{10.0F, 10.0F}, duct::dgui::Vec2{310.0F, 54.0F});
     };
 
-    auto result = ClickControl<duct::editor::ProjectManagerPathFieldResult>(runtime, fixture,
-                                                                            288.0F, 32.0F, draw);
+    auto result = ClickControl<duct::editor::project_manager::PathFieldResult>(runtime, fixture,
+                                                                               288.0F, 32.0F, draw);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_TRUE(result.Unwrap().browseClicked);
@@ -349,8 +348,8 @@ TEST(ProjectManagerSurface, DrawsEmptyProjectCollectionWithoutInvalidSelection) 
     auto frame = std::move(frameResult).Unwrap();
 
     const std::array<std::string_view, 1> kIncludes{{"Default Scene"}};
-    const std::array<duct::editor::ProjectManagerTemplateView, 1> kTemplates{{
-        duct::editor::ProjectManagerTemplateView{
+    const std::array<duct::editor::project_manager::TemplateView, 1> kTemplates{{
+        duct::editor::project_manager::TemplateView{
             .stableId = "empty-project",
             .name = "Empty Project",
             .category = "Built-in",
@@ -360,11 +359,11 @@ TEST(ProjectManagerSurface, DrawsEmptyProjectCollectionWithoutInvalidSelection) 
             .includes = kIncludes,
         },
     }};
-    const duct::editor::ProjectManagerContentView content{
+    const duct::editor::project_manager::ContentView content{
         .projects = {},
         .templates = kTemplates,
         .summary =
-            duct::editor::ProjectManagerSummaryView{
+            duct::editor::project_manager::SummaryView{
                 .statusEngineText = "Duct 0.1.0-dev",
                 .projectCountText = "0 projects",
                 .lastScanText = "Recent projects index",
@@ -374,18 +373,18 @@ TEST(ProjectManagerSurface, DrawsEmptyProjectCollectionWithoutInvalidSelection) 
                 .customTemplateEngineText = "Duct 0.1.0-dev",
             },
     };
-    duct::editor::ProjectManagerSurfaceState state{};
+    duct::editor::project_manager::SurfaceState state{};
     state.operationFeedbackOpen = true;
     state.operationFeedbackDetailScrollResetPending = true;
-    const duct::editor::ProjectManagerOperationFeedbackView feedback{
+    const duct::editor::project_manager::OperationFeedbackView feedback{
         .title = "Recent Projects List Is Unavailable",
         .summary = "Duct couldn't read the recent projects list.",
         .detail = "D:/Config/recent_projects.toml",
-        .recovery = duct::editor::ProjectManagerRecoveryAction::ResetRecentProjects,
+        .recovery = duct::editor::project_manager::RecoveryAction::ResetRecentProjects,
     };
 
-    auto drawn = duct::editor::DrawProjectManagerSurface(frame, fixture.fonts, content, state,
-                                                         std::nullopt, 0.0F, feedback);
+    auto drawn = duct::editor::project_manager::DrawSurface(frame, fixture.fonts, content, state,
+                                                            std::nullopt, 0.0F, feedback);
 
     ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
     EXPECT_TRUE(drawn.Unwrap().intents.empty());
@@ -401,8 +400,8 @@ TEST(ProjectManagerSurface, OperationFeedbackDismissButtonEmitsTypedDismissInten
     duct::dgui::test::ImGuiContextGuard guard{kCanvasWidth, kCanvasHeight};
     ControlsFixture fixture;
     duct::dgui::Runtime runtime;
-    const std::array<duct::editor::ProjectManagerTemplateView, 1> templates{{
-        duct::editor::ProjectManagerTemplateView{
+    const std::array<duct::editor::project_manager::TemplateView, 1> templates{{
+        duct::editor::project_manager::TemplateView{
             .stableId = "empty-project",
             .name = "Empty Project",
             .category = "Built-in",
@@ -411,11 +410,11 @@ TEST(ProjectManagerSurface, OperationFeedbackDismissButtonEmitsTypedDismissInten
             .engineVersion = "Duct 0.1.0-dev",
         },
     }};
-    const duct::editor::ProjectManagerContentView content{
+    const duct::editor::project_manager::ContentView content{
         .projects = {},
         .templates = templates,
         .summary =
-            duct::editor::ProjectManagerSummaryView{
+            duct::editor::project_manager::SummaryView{
                 .statusEngineText = "Duct 0.1.0-dev",
                 .projectCountText = "0 projects",
                 .lastScanText = "Recent projects index",
@@ -425,15 +424,15 @@ TEST(ProjectManagerSurface, OperationFeedbackDismissButtonEmitsTypedDismissInten
                 .customTemplateEngineText = "Duct 0.1.0-dev",
             },
     };
-    duct::editor::ProjectManagerSurfaceState state{};
+    duct::editor::project_manager::SurfaceState state{};
     state.operationFeedbackOpen = true;
-    const duct::editor::ProjectManagerOperationFeedbackView feedback{
+    const duct::editor::project_manager::OperationFeedbackView feedback{
         .title = "Open Project Failed",
         .summary = "Project path does not exist.",
         .detail = "D:/Missing/Project.ductproj",
     };
     struct FrameOutcome {
-        duct::editor::ProjectManagerSurfaceResult surface;
+        duct::editor::project_manager::SurfaceResult surface;
         std::optional<duct::dgui::Rect> observedTarget{};
     };
     const auto drawFrame = [&](bool observeTarget) -> duct::Result<FrameOutcome> {
@@ -450,8 +449,8 @@ TEST(ProjectManagerSurface, OperationFeedbackDismissButtonEmitsTypedDismissInten
                 return duct::Result<FrameOutcome>::Err(std::move(observed).TakeError());
             }
         }
-        auto drawn = duct::editor::DrawProjectManagerSurface(frame, fixture.fonts, content, state,
-                                                             std::nullopt, 0.0F, feedback);
+        auto drawn = duct::editor::project_manager::DrawSurface(
+            frame, fixture.fonts, content, state, std::nullopt, 0.0F, feedback);
         if (drawn.IsErr()) {
             return duct::Result<FrameOutcome>::Err(std::move(drawn).TakeError());
         }
@@ -493,7 +492,7 @@ TEST(ProjectManagerSurface, OperationFeedbackDismissButtonEmitsTypedDismissInten
 
     ASSERT_TRUE(released.IsOk()) << released.GetError().Message();
     ASSERT_EQ(released.Unwrap().surface.intents.size(), 1U);
-    EXPECT_TRUE(std::holds_alternative<duct::editor::ProjectManagerDismissOperationFeedback>(
+    EXPECT_TRUE(std::holds_alternative<duct::editor::project_manager::DismissOperationFeedback>(
         released.Unwrap().surface.intents.front()));
     EXPECT_FALSE(state.operationFeedbackOpen);
 }
@@ -510,8 +509,8 @@ TEST(ProjectManagerSurface, LongOperationFeedbackSummaryIsClippedToSummaryRegion
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
 
-    const std::array<duct::editor::ProjectManagerTemplateView, 1> kTemplates{{
-        duct::editor::ProjectManagerTemplateView{
+    const std::array<duct::editor::project_manager::TemplateView, 1> kTemplates{{
+        duct::editor::project_manager::TemplateView{
             .stableId = "empty-project",
             .name = "Empty Project",
             .category = "Built-in",
@@ -520,11 +519,11 @@ TEST(ProjectManagerSurface, LongOperationFeedbackSummaryIsClippedToSummaryRegion
             .engineVersion = "Duct 0.1.0-dev",
         },
     }};
-    const duct::editor::ProjectManagerContentView content{
+    const duct::editor::project_manager::ContentView content{
         .projects = {},
         .templates = kTemplates,
         .summary =
-            duct::editor::ProjectManagerSummaryView{
+            duct::editor::project_manager::SummaryView{
                 .statusEngineText = "Duct 0.1.0-dev",
                 .projectCountText = "0 projects",
                 .lastScanText = "Recent projects index",
@@ -534,9 +533,9 @@ TEST(ProjectManagerSurface, LongOperationFeedbackSummaryIsClippedToSummaryRegion
                 .customTemplateEngineText = "Duct 0.1.0-dev",
             },
     };
-    duct::editor::ProjectManagerSurfaceState state{};
+    duct::editor::project_manager::SurfaceState state{};
     state.operationFeedbackOpen = true;
-    const duct::editor::ProjectManagerOperationFeedbackView feedback{
+    const duct::editor::project_manager::OperationFeedbackView feedback{
         .title = "Create Project Failed",
         .summary = "CreateProjectFromTemplate: target directory already exists: "
                    "C:/Users/Administrator/AppData/Local/Temp/duct-r02/R02ExistingEmpty",
@@ -544,12 +543,12 @@ TEST(ProjectManagerSurface, LongOperationFeedbackSummaryIsClippedToSummaryRegion
                   "exists",
     };
 
-    auto drawn = duct::editor::DrawProjectManagerSurface(frame, fixture.fonts, content, state,
-                                                         std::nullopt, 0.0F, feedback);
+    auto drawn = duct::editor::project_manager::DrawSurface(frame, fixture.fonts, content, state,
+                                                            std::nullopt, 0.0F, feedback);
 
     ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
     const auto layoutResult =
-        duct::editor::ResolveProjectManagerFeedbackModalLayout(kCanvasWidth, kCanvasHeight);
+        duct::editor::project_manager::ResolveFeedbackModalLayout(kCanvasWidth, kCanvasHeight);
     ASSERT_TRUE(layoutResult.IsOk()) << layoutResult.GetError().Message();
     const auto summary = layoutResult.Unwrap().summary;
     EXPECT_TRUE(duct::dgui::test::WindowDrawListContainsClipRect(
@@ -568,14 +567,14 @@ TEST(ProjectManagerSurface, ApprovedOneHundredPercentModalContentKeepsDeclaredGe
     auto saveLabel = duct::dgui::MeasureText(fixture.fonts.ui, "Save Template");
     ASSERT_TRUE(saveLabel.IsOk()) << saveLabel.GetError().Message();
     auto saveWidth =
-        duct::editor::ResolveProjectManagerTextButtonWidth(132.0F, saveLabel.Unwrap().x, 5.0F);
+        duct::editor::project_manager::ResolveTextButtonWidth(132.0F, saveLabel.Unwrap().x, 5.0F);
     ASSERT_TRUE(saveWidth.IsOk()) << saveWidth.GetError().Message();
     EXPECT_FLOAT_EQ(saveWidth.Unwrap(), 132.0F);
 
     auto deleteLabel = duct::dgui::MeasureText(fixture.fonts.ui, "Delete Template");
     ASSERT_TRUE(deleteLabel.IsOk()) << deleteLabel.GetError().Message();
     auto deleteWidth =
-        duct::editor::ResolveProjectManagerTextButtonWidth(132.0F, deleteLabel.Unwrap().x, 5.0F);
+        duct::editor::project_manager::ResolveTextButtonWidth(132.0F, deleteLabel.Unwrap().x, 5.0F);
     ASSERT_TRUE(deleteWidth.IsOk()) << deleteWidth.GetError().Message();
     EXPECT_FLOAT_EQ(deleteWidth.Unwrap(), 132.0F);
 
@@ -583,7 +582,7 @@ TEST(ProjectManagerSurface, ApprovedOneHundredPercentModalContentKeepsDeclaredGe
         fixture.fonts.small, "The source project and projects created from this template");
     ASSERT_TRUE(longestDescription.IsOk()) << longestDescription.GetError().Message();
     EXPECT_LE(longestDescription.Unwrap().x + 40.0F,
-              duct::editor::kProjectManagerConfirmationModalWidth);
+              duct::editor::project_manager::kConfirmationModalWidth);
 }
 
 TEST(ProjectManagerSurface,
@@ -600,8 +599,8 @@ TEST(ProjectManagerSurface,
     auto frame = std::move(frameResult).Unwrap();
     ASSERT_TRUE(frame.ObserveSemanticTarget("pm_save_template_save").IsOk());
 
-    const std::array<duct::editor::ProjectManagerProjectView, 1> projects{{
-        duct::editor::ProjectManagerProjectView{
+    const std::array<duct::editor::project_manager::ProjectView, 1> projects{{
+        duct::editor::project_manager::ProjectView{
             .stableId = "project.fft-ocean",
             .name = "FFT Ocean",
             .path = "D:/project/FFT OCEAN",
@@ -612,8 +611,8 @@ TEST(ProjectManagerSurface,
             .projectType = "C++",
         },
     }};
-    const std::array<duct::editor::ProjectManagerTemplateView, 1> templates{{
-        duct::editor::ProjectManagerTemplateView{
+    const std::array<duct::editor::project_manager::TemplateView, 1> templates{{
+        duct::editor::project_manager::TemplateView{
             .stableId = "template.empty-project",
             .name = "Empty Project",
             .category = "Built-in",
@@ -622,11 +621,11 @@ TEST(ProjectManagerSurface,
             .engineVersion = "Duct 0.1.0-dev",
         },
     }};
-    const duct::editor::ProjectManagerContentView content{
+    const duct::editor::project_manager::ContentView content{
         .projects = projects,
         .templates = templates,
         .summary =
-            duct::editor::ProjectManagerSummaryView{
+            duct::editor::project_manager::SummaryView{
                 .statusEngineText = "Duct 0.1.0-dev",
                 .projectCountText = "1 project",
                 .lastScanText = "Recent projects index",
@@ -636,13 +635,13 @@ TEST(ProjectManagerSurface,
                 .customTemplateEngineText = "Duct 0.1+",
             },
     };
-    duct::editor::ProjectManagerSurfaceState state{};
+    duct::editor::project_manager::SurfaceState state{};
     state.saveTemplateOpen = true;
     constexpr std::string_view kTemplateName = "FFT Ocean Template";
     kTemplateName.copy(state.saveTemplateName, kTemplateName.size());
 
-    auto drawn = duct::editor::DrawProjectManagerSurface(frame, fixture.fonts, content, state,
-                                                         std::nullopt, 0.0F);
+    auto drawn = duct::editor::project_manager::DrawSurface(frame, fixture.fonts, content, state,
+                                                            std::nullopt, 0.0F);
 
     ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
     auto target = frame.ObservedSemanticTarget();
@@ -664,8 +663,8 @@ TEST(ProjectManagerSurface, DpiScaledDeleteConfirmationMeasuresBodyAndActionCont
     auto frame = std::move(frameResult).Unwrap();
     ASSERT_TRUE(frame.ObserveSemanticTarget("pm_confirmation_confirm").IsOk());
 
-    const std::array<duct::editor::ProjectManagerTemplateView, 1> templates{{
-        duct::editor::ProjectManagerTemplateView{
+    const std::array<duct::editor::project_manager::TemplateView, 1> templates{{
+        duct::editor::project_manager::TemplateView{
             .stableId = "template.empty-project",
             .name = "Empty Project",
             .category = "Custom",
@@ -674,11 +673,11 @@ TEST(ProjectManagerSurface, DpiScaledDeleteConfirmationMeasuresBodyAndActionCont
             .engineVersion = "Duct 0.1.0-dev",
         },
     }};
-    const duct::editor::ProjectManagerContentView content{
+    const duct::editor::project_manager::ContentView content{
         .projects = {},
         .templates = templates,
         .summary =
-            duct::editor::ProjectManagerSummaryView{
+            duct::editor::project_manager::SummaryView{
                 .statusEngineText = "Duct 0.1.0-dev",
                 .projectCountText = "0 projects",
                 .lastScanText = "Recent projects index",
@@ -688,12 +687,12 @@ TEST(ProjectManagerSurface, DpiScaledDeleteConfirmationMeasuresBodyAndActionCont
                 .customTemplateEngineText = "Duct 0.1+",
             },
     };
-    duct::editor::ProjectManagerSurfaceState state{};
+    duct::editor::project_manager::SurfaceState state{};
     state.confirmationOpen = true;
-    state.pendingConfirmation = duct::editor::ProjectManagerConfirmation::DeleteCustomTemplate;
+    state.pendingConfirmation = duct::editor::project_manager::Confirmation::DeleteCustomTemplate;
 
-    auto drawn = duct::editor::DrawProjectManagerSurface(frame, fixture.fonts, content, state,
-                                                         std::nullopt, 0.0F);
+    auto drawn = duct::editor::project_manager::DrawSurface(frame, fixture.fonts, content, state,
+                                                            std::nullopt, 0.0F);
 
     ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
     auto target = frame.ObservedSemanticTarget();
@@ -701,7 +700,7 @@ TEST(ProjectManagerSurface, DpiScaledDeleteConfirmationMeasuresBodyAndActionCont
     const auto observed = target.Unwrap();
     EXPECT_GT(observed.logicalRect.max.x - observed.logicalRect.min.x, 132.0F);
     const float approvedModalRightEdge =
-        (kCanvasWidth + duct::editor::kProjectManagerConfirmationModalWidth) * 0.5F;
+        (kCanvasWidth + duct::editor::project_manager::kConfirmationModalWidth) * 0.5F;
     EXPECT_GT(observed.logicalRect.max.x, approvedModalRightEdge - 20.0F);
     EXPECT_TRUE(frame.End().IsOk());
 }
@@ -715,8 +714,8 @@ TEST(ProjectManagerSurface, NoSearchMatchClearsSourceSelectionWithoutEmittingInt
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
 
-    const std::array<duct::editor::ProjectManagerProjectView, 1> projects{{
-        duct::editor::ProjectManagerProjectView{
+    const std::array<duct::editor::project_manager::ProjectView, 1> projects{{
+        duct::editor::project_manager::ProjectView{
             .stableId = "project.alpha",
             .name = "Alpha",
             .path = "D:/Alpha",
@@ -727,8 +726,8 @@ TEST(ProjectManagerSurface, NoSearchMatchClearsSourceSelectionWithoutEmittingInt
             .projectType = "—",
         },
     }};
-    const std::array<duct::editor::ProjectManagerTemplateView, 1> templates{{
-        duct::editor::ProjectManagerTemplateView{
+    const std::array<duct::editor::project_manager::TemplateView, 1> templates{{
+        duct::editor::project_manager::TemplateView{
             .stableId = "empty-project",
             .name = "Empty Project",
             .category = "Built-in",
@@ -737,11 +736,11 @@ TEST(ProjectManagerSurface, NoSearchMatchClearsSourceSelectionWithoutEmittingInt
             .engineVersion = "Duct 0.1.0-dev",
         },
     }};
-    const duct::editor::ProjectManagerContentView content{
+    const duct::editor::project_manager::ContentView content{
         .projects = projects,
         .templates = templates,
         .summary =
-            duct::editor::ProjectManagerSummaryView{
+            duct::editor::project_manager::SummaryView{
                 .statusEngineText = "Duct 0.1.0-dev",
                 .projectCountText = "1 project",
                 .lastScanText = "Recent projects index",
@@ -751,12 +750,12 @@ TEST(ProjectManagerSurface, NoSearchMatchClearsSourceSelectionWithoutEmittingInt
                 .customTemplateEngineText = "Duct 0.1.0-dev",
             },
     };
-    duct::editor::ProjectManagerSurfaceState state{};
+    duct::editor::project_manager::SurfaceState state{};
     constexpr std::string_view kSearch = "not-present";
     kSearch.copy(state.searchBuffer, kSearch.size());
 
-    auto drawn = duct::editor::DrawProjectManagerSurface(frame, fixture.fonts, content, state,
-                                                         std::nullopt, 0.0F);
+    auto drawn = duct::editor::project_manager::DrawSurface(frame, fixture.fonts, content, state,
+                                                            std::nullopt, 0.0F);
 
     ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
     EXPECT_TRUE(drawn.Unwrap().intents.empty());

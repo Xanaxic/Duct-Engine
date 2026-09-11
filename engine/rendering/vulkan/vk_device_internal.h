@@ -56,8 +56,7 @@ namespace device_detail {
     };
 }
 
-[[nodiscard]] inline auto SupportsVulkanBindlessBaseline(const BindlessFeatureSupport& support)
-    -> bool {
+[[nodiscard]] inline auto SupportsBindlessBaseline(const BindlessFeatureSupport& support) -> bool {
     constexpr std::array<BindlessRequirement, 4> kBaselineRequirements = {{
         {.tableRole = "BindlessSampledTextures",
          .tableKind = BindlessTableKind::SampledImage,
@@ -77,8 +76,7 @@ namespace device_detail {
                        });
 }
 
-[[nodiscard]] inline auto VulkanInstanceExtensionSupported(const char* extensionName)
-    -> Result<bool> {
+[[nodiscard]] inline auto InstanceExtensionSupported(const char* extensionName) -> Result<bool> {
     std::uint32_t count = 0;
     VkResult result = vkEnumerateInstanceExtensionProperties(nullptr, &count, nullptr);
     if (result != VK_SUCCESS) {
@@ -99,12 +97,12 @@ namespace device_detail {
 
 } // namespace device_detail
 
-struct VulkanDevice::Impl {
+struct Device::Impl {
     ~Impl();
 
     void Destroy() noexcept;
 
-    VulkanInstance instance_;
+    Instance instance_;
     VkPhysicalDevice physicalDevice_ = VK_NULL_HANDLE;
     VkDevice device_ = VK_NULL_HANDLE;
     VkQueue graphicsQueue_ = VK_NULL_HANDLE;
@@ -118,12 +116,12 @@ struct VulkanDevice::Impl {
     FeatureProfile featureProfile_{};
     DeviceLostObserverRegistry deviceLostObservers_{};
 
-    VulkanFrameExecutor frameExecutor_;
-    VulkanResourceManager resourceManager_;
-    VulkanDescriptorBinder descriptorBinder_;
-    VulkanPipelineManager pipelineManager_;
-    VulkanCopyService copyService_;
-    std::unique_ptr<VulkanPresentationOwner> presentationOwner_;
+    FrameExecutor frameExecutor_;
+    ResourceManager resourceManager_;
+    DescriptorBinder descriptorBinder_;
+    PipelineManager pipelineManager_;
+    CopyService copyService_;
+    std::unique_ptr<PresentationOwner> presentationOwner_;
 
     void RecordDeviceLost(std::string message);
     void RecordVkFailure(const char* operation, VkResult result);

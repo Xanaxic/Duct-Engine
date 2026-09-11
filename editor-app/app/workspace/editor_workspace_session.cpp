@@ -20,7 +20,7 @@
 #include <utility>
 #include <vector>
 
-namespace duct::editor {
+namespace duct::editor::workspace {
 
 namespace {
 
@@ -41,37 +41,33 @@ template <typename Value> [[nodiscard]] auto SessionError(std::string message) -
     return Result<Value>::Err(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto PointIsFinite(WorkspaceLogicalPoint point) noexcept -> bool {
+[[nodiscard]] auto PointIsFinite(LogicalPoint point) noexcept -> bool {
     return std::isfinite(point.x) && std::isfinite(point.y);
 }
 
-[[nodiscard]] auto FindNodeRect(const WorkspaceGeometry& geometry,
-                                        WorkspaceNodeId nodeId)
-    -> Result<WorkspaceLogicalRect> {
-    const auto found =
-        std::ranges::find(geometry.tree.nodes, nodeId, &WorkspaceNodeGeometry::nodeId);
+[[nodiscard]] auto FindNodeRect(const Geometry& geometry, NodeId nodeId) -> Result<LogicalRect> {
+    const auto found = std::ranges::find(geometry.tree.nodes, nodeId, &NodeGeometry::nodeId);
     if (found == geometry.tree.nodes.end()) {
-        return SessionError<WorkspaceLogicalRect>(
-            "Workspace geometry is missing a required node rectangle");
+        return SessionError<LogicalRect>("Workspace geometry is missing a required node rectangle");
     }
-    return Result<WorkspaceLogicalRect>::Ok(found->rect);
+    return Result<LogicalRect>::Ok(found->rect);
 }
 
-[[nodiscard]] auto FindNodeContract(const WorkspaceGeometry& geometry,
-                                    WorkspaceNodeId nodeId)
-    -> Result<WorkspaceSizeContract> {
-    const auto found = std::ranges::find(geometry.nodeSizeContracts, nodeId,
-                                         &WorkspaceNodeSizeContract::nodeId);
+[[nodiscard]] auto FindNodeContract(const Geometry& geometry, NodeId nodeId)
+    -> Result<SizeContract> {
+    const auto found =
+        std::ranges::find(geometry.nodeSizeContracts, nodeId, &NodeSizeContract::nodeId);
     if (found == geometry.nodeSizeContracts.end()) {
-        return SessionError<WorkspaceSizeContract>(
+        return SessionError<SizeContract>(
             "Workspace geometry is missing a required node size contract");
     }
-    return Result<WorkspaceSizeContract>::Ok(found->contract);
+    return Result<SizeContract>::Ok(found->contract);
 }
 
-[[nodiscard]] auto ResolveDetachedFloatingWindowRect(
-    const WorkspaceLogicalRect& source, WorkspaceLogicalPoint pointer,
-    const WorkspaceSizeContract& sizeContract) -> WorkspaceLogicalRect {
+[[nodiscard]] auto ResolveDetachedFloatingWindowRect(const LogicalRect& source,
+                                                     LogicalPoint pointer,
+                                                     const SizeContract& sizeContract)
+    -> LogicalRect {
     const float width =
         std::clamp(source.width, sizeContract.emergencyMinimum.width, sizeContract.ideal.width);
     const float height =
@@ -85,35 +81,29 @@ template <typename Value> [[nodiscard]] auto SessionError(std::string message) -
     };
 }
 
-[[nodiscard]] auto SplitPlacement(SceneDockPlacement placement)
-    -> Result<WorkspaceSplitPlacement>;
+[[nodiscard]] auto ResolveSplitPlacement(SceneDockPlacement placement) -> Result<SplitPlacement>;
 
-[[nodiscard]] auto PointInRect(const WorkspaceLogicalRect& rect,
-                               WorkspaceLogicalPoint point) noexcept -> bool {
+[[nodiscard]] auto PointInRect(const LogicalRect& rect, LogicalPoint point) noexcept -> bool {
     return point.x >= rect.x && point.x <= rect.x + rect.width && point.y >= rect.y &&
            point.y <= rect.y + rect.height;
 }
 
-[[nodiscard]] auto FindDockTargetAtPoint(std::span<const WorkspaceDockTargetGeometry> targets,
-                                         WorkspaceLogicalPoint point) noexcept
-    -> const WorkspaceDockTargetGeometry* {
+[[nodiscard]] auto FindDockTargetAtPoint(std::span<const DockTargetGeometry> targets,
+                                         LogicalPoint point) noexcept -> const DockTargetGeometry* {
     const auto found = std::ranges::find_if(targets, [&](const auto& target) {
         return target.enabled && PointInRect(target.hitRect, point);
     });
     return found == targets.end() ? nullptr : &*found;
 }
 
-[[nodiscard]] auto FindNode(const WorkspaceLayout& layout, WorkspaceNodeId nodeId)
-    -> const WorkspaceNode* {
-    const auto found = std::ranges::find(layout.nodes.Nodes(), nodeId, &WorkspaceNode::id);
+[[nodiscard]] auto FindNode(const Layout& layout, NodeId nodeId) -> const Node* {
+    const auto found = std::ranges::find(layout.nodes.Nodes(), nodeId, &Node::id);
     return found == layout.nodes.Nodes().end() ? nullptr : &*found;
 }
 
-[[nodiscard]] auto FindParentSplit(const WorkspaceLayout& layout,
-                                       WorkspaceNodeId child)
-    -> std::optional<WorkspaceNodeId> {
+[[nodiscard]] auto FindParentSplit(const Layout& layout, NodeId child) -> std::optional<NodeId> {
     for (const auto& node : layout.nodes.Nodes()) {
-        const auto* split = std::get_if<WorkspaceBinarySplit>(&node.content);
+        const auto* split = std::get_if<BinarySplit>(&node.content);
         if (split != nullptr && (split->first == child || split->second == child)) {
             return node.id;
         }
@@ -123,11 +113,11 @@ template <typename Value> [[nodiscard]] auto SessionError(std::string message) -
 
 struct SideColumn {
     SceneDockEdge edge = SceneDockEdge::Left;
-    WorkspaceNodeId root;
-    std::optional<WorkspaceNodeId> localSplit;
+    NodeId root;
+    std::optional<NodeId> localSplit;
 };
 
-[[nodiscard]] auto CollectLocalSideColumns(const WorkspaceAcceptedState& state)
+[[nodiscard]] auto CollectLocalSideColumns(const AcceptedState& state)
     -> Result<std::vector<SideColumn>> {
     std::vector<SideColumn> columns;
     auto viewportBranch = state.anchors.viewportLeaf;
@@ -138,9 +128,8 @@ struct SideColumn {
                 "Main Work Area lost the Viewport ancestor chain");
         }
         const auto* parentNode = FindNode(state.layout, *parentId);
-        const auto* split = parentNode == nullptr
-                                ? nullptr
-                                : std::get_if<WorkspaceBinarySplit>(&parentNode->content);
+        const auto* split =
+            parentNode == nullptr ? nullptr : std::get_if<BinarySplit>(&parentNode->content);
         if (split == nullptr) {
             return SessionError<std::vector<SideColumn>>(
                 "Main Work Area Viewport ancestor is not a split");
@@ -150,7 +139,7 @@ struct SideColumn {
             return SessionError<std::vector<SideColumn>>(
                 "Main Work Area split lost its Viewport branch");
         }
-        if (split->axis == WorkspaceSplitAxis::LeftRight) {
+        if (split->axis == SplitAxis::LeftRight) {
             columns.push_back({
                 .edge = viewportIsFirst ? SceneDockEdge::Right : SceneDockEdge::Left,
                 .root = viewportIsFirst ? split->second : split->first,
@@ -162,8 +151,7 @@ struct SideColumn {
     return Result<std::vector<SideColumn>>::Ok(std::move(columns));
 }
 
-[[nodiscard]] auto FindLocalSideBoundary(const WorkspaceAcceptedState& state,
-                                         WorkspaceNodeId splitNode)
+[[nodiscard]] auto FindLocalSideBoundary(const AcceptedState& state, NodeId splitNode)
     -> Result<std::optional<SideColumn>> {
     DUCT_TRY_ASSIGN(const auto columns, CollectLocalSideColumns(state));
     const auto found = std::ranges::find_if(
@@ -190,17 +178,16 @@ struct SideColumn {
     return SessionError<void>("Workspace Side resize requires a horizontal edge");
 }
 
-[[nodiscard]] auto AdoptLocalSplit(WorkspaceAcceptedState& candidate,
-                                   WorkspaceNodeId split) -> Result<void> {
+[[nodiscard]] auto AdoptLocalSplit(AcceptedState& candidate, NodeId split) -> Result<void> {
     const auto currentRoot = candidate.anchors.mainWorkAreaRoot;
     DUCT_TRY_ASSIGN(const auto currentContainsSplit,
-                    WorkspaceSubtreeContainsNode(candidate.layout, currentRoot, split));
+                    SubtreeContainsNode(candidate.layout, currentRoot, split));
     if (currentContainsSplit) {
         return Result<void>::Ok();
     }
 
     DUCT_TRY_ASSIGN(const auto splitContainsCurrent,
-                    WorkspaceSubtreeContainsNode(candidate.layout, split, currentRoot));
+                    SubtreeContainsNode(candidate.layout, split, currentRoot));
     if (!splitContainsCurrent) {
         return SessionError<void>("Local dock must stay inside the main work area");
     }
@@ -208,17 +195,14 @@ struct SideColumn {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto AxisMinimum(const WorkspaceSizeContract& contract,
-                               WorkspaceSplitAxis axis,
-                               WorkspaceSizeTier sizeTier) noexcept -> float {
-    const auto& minimum = sizeTier == WorkspaceSizeTier::UsableMinimum
-                              ? contract.usableMinimum
-                              : contract.emergencyMinimum;
-    return axis == WorkspaceSplitAxis::LeftRight ? minimum.width : minimum.height;
+[[nodiscard]] auto AxisMinimum(const SizeContract& contract, SplitAxis axis,
+                               SizeTier sizeTier) noexcept -> float {
+    const auto& minimum =
+        sizeTier == SizeTier::UsableMinimum ? contract.usableMinimum : contract.emergencyMinimum;
+    return axis == SplitAxis::LeftRight ? minimum.width : minimum.height;
 }
 
-void ReplaceContainerRoot(SceneWorkspaceAnchors& anchors, WorkspaceNodeId oldRoot,
-                          WorkspaceNodeId newRoot) {
+void ReplaceContainerRoot(SceneWorkspaceAnchors& anchors, NodeId oldRoot, NodeId newRoot) {
     if (anchors.mainWorkAreaRoot == oldRoot) {
         anchors.mainWorkAreaRoot = newRoot;
     }
@@ -233,8 +217,8 @@ void ReplaceContainerRoot(SceneWorkspaceAnchors& anchors, WorkspaceNodeId oldRoo
     }
 }
 
-[[nodiscard]] auto ApplyProductRootChange(SceneWorkspaceAnchors& anchors,
-                                          const WorkspaceRootChange& change) -> Result<void> {
+[[nodiscard]] auto ApplyProductRootChange(SceneWorkspaceAnchors& anchors, const RootChange& change)
+    -> Result<void> {
     bool matched = false;
     if (anchors.mainWorkAreaRoot == change.previousRoot) {
         if (!change.replacementRoot.has_value()) {
@@ -261,8 +245,7 @@ void ReplaceContainerRoot(SceneWorkspaceAnchors& anchors, WorkspaceNodeId oldRoo
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ApplyPaneSplitRootChanges(SceneWorkspaceAnchors& anchors,
-                                             const WorkspacePaneSplit& split)
+[[nodiscard]] auto ApplyPaneSplitRootChanges(SceneWorkspaceAnchors& anchors, const PaneSplit& split)
     -> Result<void> {
     if (split.vacatedRoot.has_value()) {
         DUCT_TRY(ApplyProductRootChange(anchors, *split.vacatedRoot));
@@ -306,8 +289,8 @@ void ReplaceContainerRoot(SceneWorkspaceAnchors& anchors, WorkspaceNodeId oldRoo
         "Outer dock requires a valid edge and Bottom Strip coverage");
 }
 
-[[nodiscard]] auto ApplyOuterDock(WorkspaceAcceptedState& candidate, SceneDockEdge edge,
-                                  WorkspaceNodeId root) -> Result<void> {
+[[nodiscard]] auto ApplyOuterDock(AcceptedState& candidate, SceneDockEdge edge, NodeId root)
+    -> Result<void> {
     auto* destination = DockOuterRoot(candidate.anchors, edge);
     if (destination == nullptr) {
         return SessionError<void>("Outer dock edge is invalid");
@@ -318,13 +301,10 @@ void ReplaceContainerRoot(SceneWorkspaceAnchors& anchors, WorkspaceNodeId oldRoo
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto PaneGroupCategory(const WorkspaceLayout& layout,
-                                     const FrozenPaneRegistry& paneRegistry,
-                                     WorkspaceNodeId paneGroup)
-    -> Result<PaneCategory> {
+[[nodiscard]] auto PaneGroupCategory(const Layout& layout, const FrozenPaneRegistry& paneRegistry,
+                                     NodeId paneGroup) -> Result<PaneCategory> {
     const auto* node = FindNode(layout, paneGroup);
-    const auto* group =
-        node == nullptr ? nullptr : std::get_if<WorkspacePaneGroup>(&node->content);
+    const auto* group = node == nullptr ? nullptr : std::get_if<PaneGroup>(&node->content);
     if (group == nullptr || group->tabs.empty()) {
         return SessionError<PaneCategory>("Pane drag hover requires a non-empty Pane group");
     }
@@ -346,8 +326,7 @@ constexpr std::array kPaneLeafSplitPlacements{
     SceneDockPlacement::Bottom,
 };
 
-[[nodiscard]] auto PaneLeafTargets(WorkspaceNodeId paneGroup)
-    -> std::array<SceneDockTarget, 5> {
+[[nodiscard]] auto PaneLeafTargets(NodeId paneGroup) -> std::array<SceneDockTarget, 5> {
     return {
         SceneDockPaneTarget{.paneGroup = paneGroup, .placement = SceneDockPlacement::Tab},
         SceneDockPaneTarget{.paneGroup = paneGroup, .placement = SceneDockPlacement::Left},
@@ -358,12 +337,12 @@ constexpr std::array kPaneLeafSplitPlacements{
 }
 
 struct PreparedPaneDockSplit {
-    WorkspaceAcceptedState candidate;
+    AcceptedState candidate;
     SceneDockTarget target;
-    WorkspaceDockPreviewGeometry preview;
+    DockPreviewGeometry preview;
 };
 
-[[nodiscard]] auto DockCandidateAllowed(const WorkspaceAcceptedState& accepted,
+[[nodiscard]] auto DockCandidateAllowed(const AcceptedState& accepted,
                                         const FrozenPaneRegistry& paneRegistry,
                                         std::span<const PaneStableKey> movingPanes,
                                         const SceneDockTarget& target) -> Result<bool> {
@@ -374,16 +353,15 @@ struct PreparedPaneDockSplit {
 }
 
 struct DockTargetSelection {
-    std::vector<WorkspaceDockTargetGeometry> dockTargets{};
-    std::optional<WorkspaceDockTargetGeometry> hitTarget{};
+    std::vector<DockTargetGeometry> dockTargets{};
+    std::optional<DockTargetGeometry> hitTarget{};
 };
 
-[[nodiscard]] auto ResolveDockTargetSelection(const WorkspaceGeometry& geometry,
+[[nodiscard]] auto ResolveDockTargetSelection(const Geometry& geometry,
                                               std::span<const SceneDockTarget> publishedTargets,
                                               std::span<const SceneDockTarget> approvedTargets,
-                                              WorkspaceLogicalPoint pointer)
-    -> Result<DockTargetSelection> {
-    auto resolvedTargets = ResolveWorkspaceDockTargets(geometry, publishedTargets);
+                                              LogicalPoint pointer) -> Result<DockTargetSelection> {
+    auto resolvedTargets = ResolveDockTargets(geometry, publishedTargets);
     if (resolvedTargets.IsErr()) {
         return Result<DockTargetSelection>::Err(std::move(resolvedTargets).TakeError());
     }
@@ -412,15 +390,14 @@ struct DockTargetSelection {
     return Result<PreparedPaneDockSplit>::Ok(std::move(*prepared));
 }
 
-[[nodiscard]] auto FinalizeWorkspaceCommand(
-    WorkspaceAcceptedState& candidate, const FrozenPaneRegistry& paneRegistry,
-    std::span<const WorkspaceNodeId> discardedEmptyPaneTrees = {}) -> Result<void>;
+[[nodiscard]] auto FinalizeCommand(AcceptedState& candidate, const FrozenPaneRegistry& paneRegistry,
+                                   std::span<const NodeId> discardedEmptyPaneTrees = {})
+    -> Result<void>;
 
-[[nodiscard]] auto SolveCandidateGeometry(const WorkspaceAcceptedState& candidate,
+[[nodiscard]] auto SolveCandidateGeometry(const AcceptedState& candidate,
                                           const FrozenPaneRegistry& paneRegistry,
-                                          const WorkspaceGeometry& currentGeometry)
-    -> Result<WorkspaceGeometry> {
-    return SolveWorkspaceGeometry({
+                                          const Geometry& currentGeometry) -> Result<Geometry> {
+    return SolveGeometry({
         .layout = candidate.layout,
         .paneRegistry = paneRegistry,
         .anchors = candidate.anchors,
@@ -434,21 +411,19 @@ struct DockTargetSelection {
     });
 }
 
-[[nodiscard]] auto SetLocalSideWidth(WorkspaceAcceptedState& candidate,
+[[nodiscard]] auto SetLocalSideWidth(AcceptedState& candidate,
                                      const FrozenPaneRegistry& paneRegistry,
-                                     const WorkspaceGeometry& referenceGeometry,
-                                     const SideColumn& column, float desiredWidth)
-    -> Result<float> {
+                                     const Geometry& referenceGeometry, const SideColumn& column,
+                                     float desiredWidth) -> Result<float> {
     if (!column.localSplit.has_value() || !std::isfinite(desiredWidth) || desiredWidth <= 0.0F) {
         return SessionError<float>("Local Side resize requires a finite positive width");
     }
     DUCT_TRY_ASSIGN(auto geometry,
                     SolveCandidateGeometry(candidate, paneRegistry, referenceGeometry));
     const auto* splitNode = FindNode(candidate.layout, *column.localSplit);
-    const auto* split = splitNode == nullptr
-                            ? nullptr
-                            : std::get_if<WorkspaceBinarySplit>(&splitNode->content);
-    if (split == nullptr || split->axis != WorkspaceSplitAxis::LeftRight) {
+    const auto* split =
+        splitNode == nullptr ? nullptr : std::get_if<BinarySplit>(&splitNode->content);
+    if (split == nullptr || split->axis != SplitAxis::LeftRight) {
         return SessionError<float>("Local Side resize requires a horizontal boundary");
     }
     const bool columnIsFirst = split->first == column.root;
@@ -460,23 +435,21 @@ struct DockTargetSelection {
     DUCT_TRY_ASSIGN(const auto columnContract, FindNodeContract(geometry, column.root));
     DUCT_TRY_ASSIGN(const auto siblingContract, FindNodeContract(geometry, sibling));
     const float available = splitRect.width - geometry.splitterThickness;
-    const float minimum =
-        AxisMinimum(columnContract, WorkspaceSplitAxis::LeftRight, geometry.sizeTier);
+    const float minimum = AxisMinimum(columnContract, SplitAxis::LeftRight, geometry.sizeTier);
     const float siblingMinimum =
-        AxisMinimum(siblingContract, WorkspaceSplitAxis::LeftRight, geometry.sizeTier);
+        AxisMinimum(siblingContract, SplitAxis::LeftRight, geometry.sizeTier);
     const float maximum = available - siblingMinimum;
     if (!std::isfinite(available) || maximum < minimum) {
         return SessionError<float>("Local Side resize cannot satisfy adjacent minimum widths");
     }
     const float width = std::clamp(desiredWidth, minimum, maximum);
     const float firstWidth = columnIsFirst ? width : available - width;
-    DUCT_TRY(
-        SetWorkspaceSplitRatio(candidate.layout, *column.localSplit, firstWidth / available));
+    DUCT_TRY(SetSplitRatio(candidate.layout, *column.localSplit, firstWidth / available));
     return Result<float>::Ok(width);
 }
 
-[[nodiscard]] auto SideExtentRange(const WorkspaceGeometry& geometry, SceneDockEdge edge)
-    -> const WorkspaceShellExtentRange* {
+[[nodiscard]] auto SideExtentRange(const Geometry& geometry, SceneDockEdge edge)
+    -> const ShellExtentRange* {
     if (edge == SceneDockEdge::Left && geometry.shellExtentRanges.leftSideWidth.has_value()) {
         return &*geometry.shellExtentRanges.leftSideWidth;
     }
@@ -486,8 +459,7 @@ struct DockTargetSelection {
     return nullptr;
 }
 
-[[nodiscard]] auto OuterSideWidth(const WorkspaceGeometry& geometry, SceneDockEdge edge)
-    -> Result<float> {
+[[nodiscard]] auto OuterSideWidth(const Geometry& geometry, SceneDockEdge edge) -> Result<float> {
     const auto* rect =
         edge == SceneDockEdge::Left
             ? (geometry.scopes.leftSide.has_value() ? &*geometry.scopes.leftSide : nullptr)
@@ -511,24 +483,22 @@ struct DockTargetSelection {
     return SessionError<float>("Workspace Side resize requires a horizontal edge");
 }
 
-[[nodiscard]] auto FinalizeEdgeDock(WorkspaceAcceptedState candidate,
-                                    const FrozenPaneRegistry& paneRegistry,
-                                    const WorkspaceGeometry& currentGeometry,
-                                    const PaneStableKey& movingPane,
-                                    SceneDockEdgeTarget edgeTarget)
+[[nodiscard]] auto FinalizeEdgeDock(AcceptedState candidate, const FrozenPaneRegistry& paneRegistry,
+                                    const Geometry& currentGeometry,
+                                    const PaneStableKey& movingPane, SceneDockEdgeTarget edgeTarget)
     -> Result<std::optional<PreparedPaneDockSplit>> {
     const SceneDockTarget target{edgeTarget};
 
-    DUCT_TRY(FinalizeWorkspaceCommand(candidate, paneRegistry));
-    DUCT_TRY_ASSIGN(auto outcome, SolveWorkspaceDockCandidate(std::move(candidate), paneRegistry,
-                                                              currentGeometry, movingPane, true));
-    if (std::holds_alternative<WorkspaceCandidateUnavailable>(outcome)) {
+    DUCT_TRY(FinalizeCommand(candidate, paneRegistry));
+    DUCT_TRY_ASSIGN(auto outcome, SolveDockCandidate(std::move(candidate), paneRegistry,
+                                                     currentGeometry, movingPane, true));
+    if (std::holds_alternative<CandidateUnavailable>(outcome)) {
         return Result<std::optional<PreparedPaneDockSplit>>::Ok(std::nullopt);
     }
-    auto solved = std::move(std::get<WorkspaceDockCandidate>(outcome));
-    DUCT_TRY_ASSIGN(auto preview,
-                    ResolveWorkspaceDockPreviewGeometry(solved.accepted.layout, solved.geometry,
-                                                        solved.incomingGroup));
+    auto solved = std::move(std::get<DockCandidate>(outcome));
+    DUCT_TRY_ASSIGN(
+        auto preview,
+        ResolveDockPreviewGeometry(solved.accepted.layout, solved.geometry, solved.incomingGroup));
     if (edgeTarget.scope == SceneDockScope::Outer &&
         (edgeTarget.edge == SceneDockEdge::Left || edgeTarget.edge == SceneDockEdge::Right) &&
         solved.geometry.scopes.bottomStrip.has_value()) {
@@ -541,9 +511,8 @@ struct DockTargetSelection {
     });
 }
 
-[[nodiscard]] auto SourceIsInOuter(const WorkspaceAcceptedState& accepted,
-                                   WorkspaceNodeId sourceGroup, SceneDockEdge edge)
-    -> Result<bool> {
+[[nodiscard]] auto SourceIsInOuter(const AcceptedState& accepted, NodeId sourceGroup,
+                                   SceneDockEdge edge) -> Result<bool> {
     const auto* root = DockOuterRoot(accepted.anchors, edge);
     if (root == nullptr) {
         return SessionError<bool>("Outer dock edge is invalid");
@@ -551,7 +520,7 @@ struct DockTargetSelection {
     if (!root->has_value()) {
         return Result<bool>::Ok(false);
     }
-    return WorkspaceSubtreeContainsNode(accepted.layout, **root, sourceGroup);
+    return SubtreeContainsNode(accepted.layout, **root, sourceGroup);
 }
 
 enum class PaneDragKind : std::uint8_t {
@@ -561,7 +530,7 @@ enum class PaneDragKind : std::uint8_t {
 
 struct PaneDragPayload {
     PaneDragKind kind = PaneDragKind::Tab;
-    WorkspaceNodeId sourceGroup;
+    NodeId sourceGroup;
     std::span<const PaneStableKey> panes;
 };
 
@@ -575,10 +544,10 @@ struct PaneDragPayload {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto PreparePaneSplit(const WorkspaceAcceptedState& accepted,
+[[nodiscard]] auto PreparePaneSplit(const AcceptedState& accepted,
                                     const FrozenPaneRegistry& paneRegistry,
-                                    const WorkspaceGeometry& geometry,
-                                    const PaneDragPayload& payload, const SceneDockTarget& target)
+                                    const Geometry& geometry, const PaneDragPayload& payload,
+                                    const SceneDockTarget& target)
     -> Result<std::optional<PreparedPaneDockSplit>> {
     DUCT_TRY(ValidatePaneDrag(payload));
     const auto* paneTarget = std::get_if<SceneDockPaneTarget>(&target);
@@ -594,37 +563,35 @@ struct PaneDragPayload {
     const auto& anchorPane = payload.panes.front();
     const bool moveGroup = payload.kind == PaneDragKind::Group;
     DUCT_TRY_ASSIGN(auto planCandidate,
-                    ResolveWorkspaceEqualPaneSplit(accepted.layout, geometry, paneRegistry,
-                                                   anchorPane, paneTarget->paneGroup,
-                                                   paneTarget->placement, moveGroup));
-    if (std::holds_alternative<WorkspaceCandidateUnavailable>(planCandidate)) {
+                    ResolveEqualPaneSplit(accepted.layout, geometry, paneRegistry, anchorPane,
+                                          paneTarget->paneGroup, paneTarget->placement, moveGroup));
+    if (std::holds_alternative<CandidateUnavailable>(planCandidate)) {
         return Result<std::optional<PreparedPaneDockSplit>>::Ok(std::nullopt);
     }
-    const auto plan = std::get<WorkspaceEqualPaneSplit>(planCandidate);
+    const auto plan = std::get<EqualPaneSplit>(planCandidate);
 
-    WorkspaceAcceptedState candidate = accepted;
+    AcceptedState candidate = accepted;
     if (moveGroup) {
-        DUCT_TRY_ASSIGN(auto applied, SplitWorkspacePaneGroup(
-                                          candidate.layout, payload.sourceGroup, plan.leafTarget,
-                                          plan.axis, plan.leafPlacement, plan.firstChildRatio));
+        DUCT_TRY_ASSIGN(auto applied,
+                        SplitPaneGroup(candidate.layout, payload.sourceGroup, plan.leafTarget,
+                                       plan.axis, plan.leafPlacement, plan.firstChildRatio));
         DUCT_TRY(ApplyPaneSplitRootChanges(candidate.anchors, applied));
     } else {
-        DUCT_TRY_ASSIGN(auto applied,
-                        SplitWorkspacePaneTab(candidate.layout, payload.sourceGroup,
-                                                    anchorPane, plan.leafTarget, plan.axis,
-                                                    plan.leafPlacement, plan.firstChildRatio));
+        DUCT_TRY_ASSIGN(auto applied, SplitPaneTab(candidate.layout, payload.sourceGroup,
+                                                   anchorPane, plan.leafTarget, plan.axis,
+                                                   plan.leafPlacement, plan.firstChildRatio));
         ReplaceContainerRoot(candidate.anchors, paneTarget->paneGroup, applied.split);
     }
-    DUCT_TRY(FinalizeWorkspaceCommand(candidate, paneRegistry));
-    DUCT_TRY_ASSIGN(auto outcome, SolveWorkspaceDockCandidate(std::move(candidate), paneRegistry,
-                                                              geometry, anchorPane, false, &plan));
-    if (std::holds_alternative<WorkspaceCandidateUnavailable>(outcome)) {
+    DUCT_TRY(FinalizeCommand(candidate, paneRegistry));
+    DUCT_TRY_ASSIGN(auto outcome, SolveDockCandidate(std::move(candidate), paneRegistry, geometry,
+                                                     anchorPane, false, &plan));
+    if (std::holds_alternative<CandidateUnavailable>(outcome)) {
         return Result<std::optional<PreparedPaneDockSplit>>::Ok(std::nullopt);
     }
-    auto solved = std::move(std::get<WorkspaceDockCandidate>(outcome));
-    DUCT_TRY_ASSIGN(auto preview,
-                    ResolveWorkspaceDockPreviewGeometry(solved.accepted.layout, solved.geometry,
-                                                        solved.incomingGroup));
+    auto solved = std::move(std::get<DockCandidate>(outcome));
+    DUCT_TRY_ASSIGN(
+        auto preview,
+        ResolveDockPreviewGeometry(solved.accepted.layout, solved.geometry, solved.incomingGroup));
     return Result<std::optional<PreparedPaneDockSplit>>::Ok(PreparedPaneDockSplit{
         .candidate = std::move(solved.accepted),
         .target = target,
@@ -634,9 +601,8 @@ struct PaneDragPayload {
 
 // Dock target geometry has no measured tab rectangles, so this normalized center-slot rule is
 // deliberately separate from PaneTabStrip insertion resolution.
-[[nodiscard]] auto ResolveTabInsertIndex(const WorkspaceLogicalRect& hitRect,
-                                         WorkspaceLogicalPoint pointer, std::size_t tabCount)
-    -> std::size_t {
+[[nodiscard]] auto ResolveTabInsertIndex(const LogicalRect& hitRect, LogicalPoint pointer,
+                                         std::size_t tabCount) -> std::size_t {
     if (tabCount == 0U || hitRect.width <= 0.0F) {
         return 0U;
     }
@@ -650,16 +616,15 @@ struct PaneDragPayload {
 }
 
 struct PreparedPaneInsertState {
-    WorkspaceAcceptedState candidate;
-    WorkspaceNodeId destinationPaneGroup;
+    AcceptedState candidate;
+    NodeId destinationPaneGroup;
     std::size_t destinationIndex = 0;
 };
 
-[[nodiscard]] auto
-PreparePaneInsert(const WorkspaceAcceptedState& accepted,
-                  const FrozenPaneRegistry& paneRegistry,
-                  const WorkspaceGeometry& geometry, const PaneDragPayload& payload,
-                  WorkspaceNodeId destinationGroup, std::size_t destinationIndex)
+[[nodiscard]] auto PreparePaneInsert(const AcceptedState& accepted,
+                                     const FrozenPaneRegistry& paneRegistry,
+                                     const Geometry& geometry, const PaneDragPayload& payload,
+                                     NodeId destinationGroup, std::size_t destinationIndex)
     -> Result<std::optional<PreparedPaneInsertState>> {
     DUCT_TRY(ValidatePaneDrag(payload));
     if (payload.sourceGroup == destinationGroup) {
@@ -674,22 +639,21 @@ PreparePaneInsert(const WorkspaceAcceptedState& accepted,
     if (!allowed) {
         return Result<std::optional<PreparedPaneInsertState>>::Ok(std::nullopt);
     }
-    WorkspaceAcceptedState candidate = accepted;
+    AcceptedState candidate = accepted;
     if (payload.kind == PaneDragKind::Group) {
-        DUCT_TRY(MergeWorkspacePaneGroups(candidate.layout, payload.sourceGroup,
-                                                destinationGroup, destinationIndex));
+        DUCT_TRY(MergePaneGroups(candidate.layout, payload.sourceGroup, destinationGroup,
+                                 destinationIndex));
     } else {
-        DUCT_TRY(TransferWorkspacePaneTab(candidate.layout, payload.sourceGroup,
-                                                destinationGroup, payload.panes.front(),
-                                                destinationIndex));
+        DUCT_TRY(TransferPaneTab(candidate.layout, payload.sourceGroup, destinationGroup,
+                                 payload.panes.front(), destinationIndex));
     }
-    DUCT_TRY(FinalizeWorkspaceCommand(candidate, paneRegistry));
-    DUCT_TRY_ASSIGN(auto outcome, SolveWorkspaceDockCandidate(std::move(candidate), paneRegistry,
-                                                              geometry, payload.panes.front()));
-    if (std::holds_alternative<WorkspaceCandidateUnavailable>(outcome)) {
+    DUCT_TRY(FinalizeCommand(candidate, paneRegistry));
+    DUCT_TRY_ASSIGN(auto outcome, SolveDockCandidate(std::move(candidate), paneRegistry, geometry,
+                                                     payload.panes.front()));
+    if (std::holds_alternative<CandidateUnavailable>(outcome)) {
         return Result<std::optional<PreparedPaneInsertState>>::Ok(std::nullopt);
     }
-    auto solved = std::move(std::get<WorkspaceDockCandidate>(outcome));
+    auto solved = std::move(std::get<DockCandidate>(outcome));
     return Result<std::optional<PreparedPaneInsertState>>::Ok(PreparedPaneInsertState{
         .candidate = std::move(solved.accepted),
         .destinationPaneGroup = destinationGroup,
@@ -697,12 +661,10 @@ PreparePaneInsert(const WorkspaceAcceptedState& accepted,
     });
 }
 
-[[nodiscard]] auto CollectGroupTabs(const WorkspaceLayout& layout,
-                                    WorkspaceNodeId paneGroup)
+[[nodiscard]] auto CollectGroupTabs(const Layout& layout, NodeId paneGroup)
     -> Result<std::vector<PaneStableKey>> {
     const auto* node = FindNode(layout, paneGroup);
-    const auto* group =
-        node == nullptr ? nullptr : std::get_if<WorkspacePaneGroup>(&node->content);
+    const auto* group = node == nullptr ? nullptr : std::get_if<PaneGroup>(&node->content);
     if (group == nullptr || group->tabs.size() < 2U) {
         return SessionError<std::vector<PaneStableKey>>(
             "Pane group drag requires a group with two or more tabs");
@@ -710,10 +672,9 @@ PreparePaneInsert(const WorkspaceAcceptedState& accepted,
     return Result<std::vector<PaneStableKey>>::Ok(group->tabs);
 }
 
-[[nodiscard]] auto PreparePaneEdgeDock(const WorkspaceAcceptedState& accepted,
+[[nodiscard]] auto PreparePaneEdgeDock(const AcceptedState& accepted,
                                        const FrozenPaneRegistry& paneRegistry,
-                                       const WorkspaceGeometry& geometry,
-                                       const PaneDragPayload& payload,
+                                       const Geometry& geometry, const PaneDragPayload& payload,
                                        SceneDockEdgeTarget edgeTarget)
     -> Result<std::optional<PreparedPaneDockSplit>> {
     DUCT_TRY(ValidatePaneDrag(payload));
@@ -735,15 +696,13 @@ PreparePaneInsert(const WorkspaceAcceptedState& accepted,
             return SessionError<std::optional<PreparedPaneDockSplit>>("Outer dock edge is invalid");
         }
         if (!outerRoot->has_value()) {
-            WorkspaceAcceptedState candidate = accepted;
-            WorkspaceNodeId extracted;
+            AcceptedState candidate = accepted;
+            NodeId extracted;
             if (payload.kind == PaneDragKind::Group) {
-                DUCT_TRY_ASSIGN(extracted, ExtractWorkspacePaneGroup(candidate.layout,
-                                                                           payload.sourceGroup));
+                DUCT_TRY_ASSIGN(extracted, ExtractPaneGroup(candidate.layout, payload.sourceGroup));
             } else {
-                DUCT_TRY_ASSIGN(extracted,
-                                ExtractWorkspacePaneTab(candidate.layout, payload.sourceGroup,
-                                                              payload.panes.front()));
+                DUCT_TRY_ASSIGN(extracted, ExtractPaneTab(candidate.layout, payload.sourceGroup,
+                                                          payload.panes.front()));
             }
             DUCT_TRY(ApplyOuterDock(candidate, edgeTarget.edge, extracted));
             return FinalizeEdgeDock(std::move(candidate), paneRegistry, geometry,
@@ -751,7 +710,7 @@ PreparePaneInsert(const WorkspaceAcceptedState& accepted,
         }
     }
 
-    DUCT_TRY_ASSIGN(auto splitCandidate, ResolveWorkspaceEdgeSplit({
+    DUCT_TRY_ASSIGN(auto splitCandidate, ResolveEdgeSplit({
                                              .paneRegistry = paneRegistry,
                                              .anchors = accepted.anchors,
                                              .geometry = geometry,
@@ -760,28 +719,28 @@ PreparePaneInsert(const WorkspaceAcceptedState& accepted,
                                              .target = edgeTarget,
                                              .moveEntireGroup = payload.kind == PaneDragKind::Group,
                                          }));
-    if (std::holds_alternative<WorkspaceCandidateUnavailable>(splitCandidate)) {
+    if (std::holds_alternative<CandidateUnavailable>(splitCandidate)) {
         return Result<std::optional<PreparedPaneDockSplit>>::Ok(std::nullopt);
     }
-    const auto split = std::get<WorkspaceSplitPlan>(splitCandidate);
+    const auto split = std::get<SplitPlan>(splitCandidate);
     const auto placement = DockPlacement(target);
     if (!placement.has_value()) {
         return SessionError<std::optional<PreparedPaneDockSplit>>("Edge dock placement is invalid");
     }
-    DUCT_TRY_ASSIGN(auto splitPlacement, SplitPlacement(*placement));
-    WorkspaceAcceptedState candidate = accepted;
-    WorkspaceNodeId appliedSplit;
+    DUCT_TRY_ASSIGN(auto splitPlacement, ResolveSplitPlacement(*placement));
+    AcceptedState candidate = accepted;
+    NodeId appliedSplit;
     if (payload.kind == PaneDragKind::Group) {
-        DUCT_TRY_ASSIGN(auto applied, SplitWorkspacePaneGroup(
-                                          candidate.layout, payload.sourceGroup, split.targetNode,
-                                          split.axis, splitPlacement, split.firstChildRatio));
+        DUCT_TRY_ASSIGN(auto applied,
+                        SplitPaneGroup(candidate.layout, payload.sourceGroup, split.targetNode,
+                                       split.axis, splitPlacement, split.firstChildRatio));
         appliedSplit = applied.split;
         DUCT_TRY(ApplyPaneSplitRootChanges(candidate.anchors, applied));
     } else {
         DUCT_TRY_ASSIGN(auto applied,
-                        SplitWorkspacePaneTab(
-                            candidate.layout, payload.sourceGroup, payload.panes.front(),
-                            split.targetNode, split.axis, splitPlacement, split.firstChildRatio));
+                        SplitPaneTab(candidate.layout, payload.sourceGroup, payload.panes.front(),
+                                     split.targetNode, split.axis, splitPlacement,
+                                     split.firstChildRatio));
         appliedSplit = applied.split;
     }
     if (edgeTarget.scope == SceneDockScope::Local) {
@@ -793,20 +752,18 @@ PreparePaneInsert(const WorkspaceAcceptedState& accepted,
                             edgeTarget);
 }
 
-[[nodiscard]] auto RemapRequiredNode(const WorkspaceNodeRemap& remap,
-                                     WorkspaceNodeId source, std::string_view name)
-    -> Result<WorkspaceNodeId> {
+[[nodiscard]] auto RemapRequiredNode(const NodeRemap& remap, NodeId source, std::string_view name)
+    -> Result<NodeId> {
     auto resolved = remap.Resolve(source);
     if (resolved.IsErr()) {
-        return Result<WorkspaceNodeId>::Err(
-            ErrorCode::InvalidState, "Workspace transaction lost required " + std::string(name),
-            ErrorSubsystem::Editor);
+        return Result<NodeId>::Err(ErrorCode::InvalidState,
+                                   "Workspace transaction lost required " + std::string(name),
+                                   ErrorSubsystem::Editor);
     }
     return resolved;
 }
 
-void RemapOptionalRoot(std::optional<WorkspaceNodeId>& root,
-                       const WorkspaceNodeRemap& remap) {
+void RemapOptionalRoot(std::optional<NodeId>& root, const NodeRemap& remap) {
     if (!root.has_value()) {
         return;
     }
@@ -814,8 +771,8 @@ void RemapOptionalRoot(std::optional<WorkspaceNodeId>& root,
     root = resolved.IsOk() ? std::optional{resolved.Unwrap()} : std::nullopt;
 }
 
-[[nodiscard]] auto RemapAcceptedReferences(WorkspaceAcceptedState& candidate,
-                                           const WorkspaceNodeRemap& remap) -> Result<void> {
+[[nodiscard]] auto RemapAcceptedReferences(AcceptedState& candidate, const NodeRemap& remap)
+    -> Result<void> {
     DUCT_TRY_ASSIGN(candidate.anchors.viewportLeaf,
                     RemapRequiredNode(remap, candidate.anchors.viewportLeaf, "viewport anchor"));
     DUCT_TRY_ASSIGN(
@@ -826,17 +783,17 @@ void RemapOptionalRoot(std::optional<WorkspaceNodeId>& root,
     RemapOptionalRoot(candidate.anchors.rightSideRoot, remap);
 
     for (auto& hiddenPane : candidate.hidden.panes) {
-        auto* docked = std::get_if<WorkspaceDockedPaneRecovery>(&hiddenPane.recovery);
+        auto* docked = std::get_if<DockedPaneRecovery>(&hiddenPane.recovery);
         if (docked == nullptr) {
             continue;
         }
-        std::vector<WorkspaceRecoveryCandidate> retainedCandidates;
+        std::vector<RecoveryCandidate> retainedCandidates;
         retainedCandidates.reserve(docked->candidates.size());
         for (auto recoveryCandidate : docked->candidates) {
             bool retained = std::visit(
                 [&](auto& typedCandidate) {
                     using Candidate = std::decay_t<decltype(typedCandidate)>;
-                    if constexpr (std::is_same_v<Candidate, WorkspaceTabRecoveryCandidate>) {
+                    if constexpr (std::is_same_v<Candidate, TabRecoveryCandidate>) {
                         auto remapped = remap.Resolve(typedCandidate.paneGroup);
                         if (remapped.IsErr()) {
                             return false;
@@ -844,11 +801,9 @@ void RemapOptionalRoot(std::optional<WorkspaceNodeId>& root,
                         typedCandidate.paneGroup = remapped.Unwrap();
                         const auto* node = FindNode(candidate.layout, typedCandidate.paneGroup);
                         const auto* group =
-                            node == nullptr ? nullptr
-                                            : std::get_if<WorkspacePaneGroup>(&node->content);
+                            node == nullptr ? nullptr : std::get_if<PaneGroup>(&node->content);
                         return group != nullptr && typedCandidate.tabIndex <= group->tabs.size();
-                    } else if constexpr (std::is_same_v<Candidate,
-                                                        WorkspaceSplitRecoveryCandidate>) {
+                    } else if constexpr (std::is_same_v<Candidate, SplitRecoveryCandidate>) {
                         auto remapped = remap.Resolve(typedCandidate.targetNode);
                         if (remapped.IsErr()) {
                             return false;
@@ -868,8 +823,7 @@ void RemapOptionalRoot(std::optional<WorkspaceNodeId>& root,
     }
 
     for (auto& group : candidate.hidden.floatingGroups) {
-        auto* visible =
-            std::get_if<WorkspaceVisibleFloatingRecoveryPlacement>(&group.placement);
+        auto* visible = std::get_if<VisibleFloatingRecoveryPlacement>(&group.placement);
         if (visible == nullptr) {
             continue;
         }
@@ -879,26 +833,23 @@ void RemapOptionalRoot(std::optional<WorkspaceNodeId>& root,
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto FinalizeWorkspaceCommand(
-    WorkspaceAcceptedState& candidate, const FrozenPaneRegistry& paneRegistry,
-    std::span<const WorkspaceNodeId> discardedEmptyPaneTrees) -> Result<void> {
+[[nodiscard]] auto FinalizeCommand(AcceptedState& candidate, const FrozenPaneRegistry& paneRegistry,
+                                   std::span<const NodeId> discardedEmptyPaneTrees)
+    -> Result<void> {
     const auto roots = SceneWorkspaceProductRoots(candidate.anchors);
-    DUCT_TRY_ASSIGN(auto remap, NormalizeWorkspaceLayout(candidate.layout, roots,
-                                                               discardedEmptyPaneTrees));
+    DUCT_TRY_ASSIGN(auto remap, NormalizeLayout(candidate.layout, roots, discardedEmptyPaneTrees));
     DUCT_TRY(RemapAcceptedReferences(candidate, remap));
-    return ValidateWorkspaceAcceptedState(candidate, paneRegistry);
+    return ValidateAcceptedState(candidate, paneRegistry);
 }
 
-[[nodiscard]] auto SplitPlacement(SceneDockPlacement placement)
-    -> Result<WorkspaceSplitPlacement> {
+[[nodiscard]] auto ResolveSplitPlacement(SceneDockPlacement placement) -> Result<SplitPlacement> {
     if (placement == SceneDockPlacement::Left || placement == SceneDockPlacement::Top) {
-        return Result<WorkspaceSplitPlacement>::Ok(WorkspaceSplitPlacement::Before);
+        return Result<SplitPlacement>::Ok(SplitPlacement::Before);
     }
     if (placement == SceneDockPlacement::Right || placement == SceneDockPlacement::Bottom) {
-        return Result<WorkspaceSplitPlacement>::Ok(WorkspaceSplitPlacement::After);
+        return Result<SplitPlacement>::Ok(SplitPlacement::After);
     }
-    return SessionError<WorkspaceSplitPlacement>(
-        "Workspace split intent requires a directional placement");
+    return SessionError<SplitPlacement>("Workspace split intent requires a directional placement");
 }
 
 [[nodiscard]] constexpr auto HasCapability(PaneCapabilities capabilities,
@@ -907,46 +858,42 @@ void RemapOptionalRoot(std::optional<WorkspaceNodeId>& root,
 }
 
 struct VisiblePaneLocation {
-    WorkspaceNodeId paneGroup;
+    NodeId paneGroup;
     std::optional<std::size_t> floatingRootIndex;
 };
 
-[[nodiscard]] auto FindVisiblePaneLocation(const WorkspaceLayout& layout,
-                                           const PaneStableKey& pane)
+[[nodiscard]] auto FindVisiblePaneLocation(const Layout& layout, const PaneStableKey& pane)
     -> Result<VisiblePaneLocation>;
-[[nodiscard]] auto ValidateCommandGeometry(const WorkspaceAcceptedState& candidate,
+[[nodiscard]] auto ValidateCommandGeometry(const AcceptedState& candidate,
                                            const FrozenPaneRegistry& paneRegistry,
-                                           const WorkspaceGeometry& geometry,
-                                           WorkspaceSizeTier sizeTier) -> Result<void>;
+                                           const Geometry& geometry, SizeTier sizeTier)
+    -> Result<void>;
 
-[[nodiscard]] auto ApplyBottomStripCollapsed(WorkspaceAcceptedState candidate,
+[[nodiscard]] auto ApplyBottomStripCollapsed(AcceptedState candidate,
                                              const FrozenPaneRegistry& paneRegistry,
-                                             const WorkspaceGeometry& geometry,
-                                             bool collapsed,
+                                             const Geometry& geometry, bool collapsed,
                                              const std::optional<PaneStableKey>& activatePane,
-                                             WorkspaceSizeTier sizeTier)
-    -> Result<WorkspaceAcceptedState> {
+                                             SizeTier sizeTier) -> Result<AcceptedState> {
     if (!candidate.anchors.bottomStrip.root.has_value()) {
-        return SessionError<WorkspaceAcceptedState>(
-            "Bottom Strip collapse requires a visible Bottom Strip");
+        return SessionError<AcceptedState>("Bottom Strip collapse requires a visible Bottom Strip");
     }
     auto& strip = candidate.anchors.bottomStrip;
     const float scale = geometry.uiScale.Value();
     if (collapsed && !strip.collapsed) {
         if (!geometry.scopes.bottomStrip.has_value()) {
-            return SessionError<WorkspaceAcceptedState>(
+            return SessionError<AcceptedState>(
                 "Bottom Strip collapse requires solved Bottom Strip geometry");
         }
         const float remembered = geometry.scopes.bottomStrip->height / scale;
         if (!std::isfinite(remembered) || remembered <= 0.0F) {
-            return SessionError<WorkspaceAcceptedState>(
+            return SessionError<AcceptedState>(
                 "Bottom Strip collapse requires a positive remembered height");
         }
         strip.rememberedHeight = remembered;
         strip.collapsed = true;
     } else if (!collapsed && strip.collapsed) {
         if (!std::isfinite(strip.rememberedHeight) || strip.rememberedHeight <= 0.0F) {
-            return SessionError<WorkspaceAcceptedState>(
+            return SessionError<AcceptedState>(
                 "Bottom Strip expand requires a positive remembered height");
         }
         strip.collapsed = false;
@@ -954,27 +901,25 @@ struct VisiblePaneLocation {
 
     if (activatePane.has_value()) {
         DUCT_TRY_ASSIGN(auto location, FindVisiblePaneLocation(candidate.layout, *activatePane));
-        DUCT_TRY_ASSIGN(const auto inStrip, WorkspaceSubtreeContainsNode(
-                                                candidate.layout, *strip.root, location.paneGroup));
+        DUCT_TRY_ASSIGN(const auto inStrip,
+                        SubtreeContainsNode(candidate.layout, *strip.root, location.paneGroup));
         if (!inStrip) {
-            return SessionError<WorkspaceAcceptedState>(
+            return SessionError<AcceptedState>(
                 "Bottom Strip expand can only activate a Pane in the Bottom Strip");
         }
-        DUCT_TRY(
-            ActivateWorkspacePaneTab(candidate.layout, location.paneGroup, *activatePane));
+        DUCT_TRY(ActivatePaneTab(candidate.layout, location.paneGroup, *activatePane));
     }
 
-    DUCT_TRY(FinalizeWorkspaceCommand(candidate, paneRegistry));
+    DUCT_TRY(FinalizeCommand(candidate, paneRegistry));
     DUCT_TRY(ValidateCommandGeometry(candidate, paneRegistry, geometry, sizeTier));
-    return Result<WorkspaceAcceptedState>::Ok(std::move(candidate));
+    return Result<AcceptedState>::Ok(std::move(candidate));
 }
 
-[[nodiscard]] auto FindVisiblePaneLocation(const WorkspaceLayout& layout,
-                                           const PaneStableKey& pane)
+[[nodiscard]] auto FindVisiblePaneLocation(const Layout& layout, const PaneStableKey& pane)
     -> Result<VisiblePaneLocation> {
-    WorkspaceNodeId paneGroup;
+    NodeId paneGroup;
     for (const auto& node : layout.nodes.Nodes()) {
-        const auto* group = std::get_if<WorkspacePaneGroup>(&node.content);
+        const auto* group = std::get_if<PaneGroup>(&node.content);
         if (group == nullptr || std::ranges::find(group->tabs, pane) == group->tabs.end()) {
             continue;
         }
@@ -990,8 +935,8 @@ struct VisiblePaneLocation {
 
     std::optional<std::size_t> floatingRootIndex;
     for (std::size_t index = 0; index < layout.floatingRoots.size(); ++index) {
-        DUCT_TRY_ASSIGN(auto contains, WorkspaceSubtreeContainsNode(
-                                           layout, layout.floatingRoots[index].root, paneGroup));
+        DUCT_TRY_ASSIGN(auto contains,
+                        SubtreeContainsNode(layout, layout.floatingRoots[index].root, paneGroup));
         if (!contains) {
             continue;
         }
@@ -1005,11 +950,10 @@ struct VisiblePaneLocation {
         {.paneGroup = paneGroup, .floatingRootIndex = floatingRootIndex});
 }
 
-[[nodiscard]] auto CountPanesInTree(const WorkspaceLayout& layout, WorkspaceNodeId root)
-    -> Result<std::size_t> {
+[[nodiscard]] auto CountPanesInTree(const Layout& layout, NodeId root) -> Result<std::size_t> {
     std::size_t paneCount = 0;
     std::unordered_set<std::uint32_t> visited;
-    std::vector<WorkspaceNodeId> pending{root};
+    std::vector<NodeId> pending{root};
     while (!pending.empty()) {
         const auto current = pending.back();
         pending.pop_back();
@@ -1022,9 +966,9 @@ struct VisiblePaneLocation {
             return SessionError<std::size_t>(
                 "Workspace floating Pane count references an unknown node");
         }
-        if (const auto* group = std::get_if<WorkspacePaneGroup>(&node->content)) {
+        if (const auto* group = std::get_if<PaneGroup>(&node->content)) {
             paneCount += group->tabs.size();
-        } else if (const auto* split = std::get_if<WorkspaceBinarySplit>(&node->content)) {
+        } else if (const auto* split = std::get_if<BinarySplit>(&node->content)) {
             pending.push_back(split->second);
             pending.push_back(split->first);
         }
@@ -1032,100 +976,91 @@ struct VisiblePaneLocation {
     return Result<std::size_t>::Ok(paneCount);
 }
 
-[[nodiscard]] auto FindFirstPaneGroupInTree(const WorkspaceLayout& layout,
-                                            WorkspaceNodeId root)
-    -> Result<WorkspaceNodeId> {
+[[nodiscard]] auto FindFirstPaneGroupInTree(const Layout& layout, NodeId root) -> Result<NodeId> {
     std::unordered_set<std::uint32_t> visited;
-    std::vector<WorkspaceNodeId> pending{root};
+    std::vector<NodeId> pending{root};
     while (!pending.empty()) {
         const auto current = pending.back();
         pending.pop_back();
         if (!visited.insert(current.Value()).second) {
-            return SessionError<WorkspaceNodeId>(
+            return SessionError<NodeId>(
                 "Workspace Pane group lookup found an invalid product tree");
         }
         const auto* node = FindNode(layout, current);
         if (node == nullptr) {
-            return SessionError<WorkspaceNodeId>(
-                "Workspace Pane group lookup references an unknown node");
+            return SessionError<NodeId>("Workspace Pane group lookup references an unknown node");
         }
-        if (std::holds_alternative<WorkspacePaneGroup>(node->content)) {
-            return Result<WorkspaceNodeId>::Ok(current);
+        if (std::holds_alternative<PaneGroup>(node->content)) {
+            return Result<NodeId>::Ok(current);
         }
-        if (const auto* split = std::get_if<WorkspaceBinarySplit>(&node->content)) {
+        if (const auto* split = std::get_if<BinarySplit>(&node->content)) {
             pending.push_back(split->second);
             pending.push_back(split->first);
         }
     }
-    return SessionError<WorkspaceNodeId>(
-        "Workspace product subtree does not contain a Pane group");
+    return SessionError<NodeId>("Workspace product subtree does not contain a Pane group");
 }
 
-[[nodiscard]] auto
-CloneFloatingRecoveryNode(const WorkspaceLayout& layout, WorkspaceNodeId source,
-                          std::vector<WorkspaceNodeId>& clonedNodeIds,
-                          std::vector<bool>& visiting, WorkspaceNodeArena& clonedNodes)
-    -> Result<WorkspaceNodeId> {
+[[nodiscard]] auto CloneFloatingRecoveryNode(const Layout& layout, NodeId source,
+                                             std::vector<NodeId>& clonedNodeIds,
+                                             std::vector<bool>& visiting, NodeArena& clonedNodes)
+    -> Result<NodeId> {
     if (!source.IsValid() || static_cast<std::size_t>(source.Value()) > clonedNodeIds.size()) {
-        return SessionError<WorkspaceNodeId>(
+        return SessionError<NodeId>(
             "Workspace floating recovery references an unknown source node");
     }
     const auto index = static_cast<std::size_t>(source.Value() - 1U);
     if (clonedNodeIds[index].IsValid()) {
-        return Result<WorkspaceNodeId>::Ok(clonedNodeIds[index]);
+        return Result<NodeId>::Ok(clonedNodeIds[index]);
     }
     if (visiting[index]) {
-        return SessionError<WorkspaceNodeId>(
+        return SessionError<NodeId>(
             "Workspace floating recovery cannot clone a cyclic product tree");
     }
     const auto* sourceNode = FindNode(layout, source);
     if (sourceNode == nullptr) {
-        return SessionError<WorkspaceNodeId>(
-            "Workspace floating recovery source node does not exist");
+        return SessionError<NodeId>("Workspace floating recovery source node does not exist");
     }
 
     visiting[index] = true;
-    WorkspaceNodeContent content;
-    if (const auto* group = std::get_if<WorkspacePaneGroup>(&sourceNode->content)) {
+    NodeContent content;
+    if (const auto* group = std::get_if<PaneGroup>(&sourceNode->content)) {
         content = *group;
-    } else if (const auto* split = std::get_if<WorkspaceBinarySplit>(&sourceNode->content)) {
+    } else if (const auto* split = std::get_if<BinarySplit>(&sourceNode->content)) {
         DUCT_TRY_ASSIGN(auto first, CloneFloatingRecoveryNode(layout, split->first, clonedNodeIds,
                                                               visiting, clonedNodes));
         DUCT_TRY_ASSIGN(auto second, CloneFloatingRecoveryNode(layout, split->second, clonedNodeIds,
                                                                visiting, clonedNodes));
-        content = WorkspaceBinarySplit{
+        content = BinarySplit{
             .axis = split->axis,
             .first = first,
             .second = second,
             .ratio = split->ratio,
         };
     } else {
-        return SessionError<WorkspaceNodeId>(
-            "Workspace floating recovery cannot contain the Viewport");
+        return SessionError<NodeId>("Workspace floating recovery cannot contain the Viewport");
     }
     DUCT_TRY_ASSIGN(auto cloned, clonedNodes.AddNode(std::move(content)));
     visiting[index] = false;
     clonedNodeIds[index] = cloned;
-    return Result<WorkspaceNodeId>::Ok(cloned);
+    return Result<NodeId>::Ok(cloned);
 }
 
-[[nodiscard]] auto BuildFloatingRecoveryBlueprint(const WorkspaceLayout& layout,
-                                                  WorkspaceNodeId root)
-    -> Result<WorkspaceRecoveryTreeBlueprint> {
-    std::vector<WorkspaceNodeId> clonedNodeIds(layout.nodes.Nodes().size());
+[[nodiscard]] auto BuildFloatingRecoveryBlueprint(const Layout& layout, NodeId root)
+    -> Result<RecoveryTreeBlueprint> {
+    std::vector<NodeId> clonedNodeIds(layout.nodes.Nodes().size());
     std::vector<bool> visiting(layout.nodes.Nodes().size(), false);
-    WorkspaceNodeArena clonedNodes;
+    NodeArena clonedNodes;
     DUCT_TRY_ASSIGN(auto clonedRoot,
                     CloneFloatingRecoveryNode(layout, root, clonedNodeIds, visiting, clonedNodes));
-    return Result<WorkspaceRecoveryTreeBlueprint>::Ok(
-        {.root = clonedRoot, .nodes = std::move(clonedNodes)});
+    return Result<RecoveryTreeBlueprint>::Ok({.root = clonedRoot, .nodes = std::move(clonedNodes)});
 }
 
-[[nodiscard]] auto CollectRecoveryPanes(const WorkspaceRecoveryTreeBlueprint& blueprint)
+[[nodiscard]] auto CollectRecoveryPanes(const RecoveryTreeBlueprint& blueprint)
     -> Result<std::vector<PaneStableKey>> {
     std::vector<PaneStableKey> panes;
     for (const auto& node : blueprint.nodes.Nodes()) {
-        if (const auto* group = std::get_if<WorkspacePaneGroup>(&node.content)) {
+        if (const auto* group = std::get_if<PaneGroup>(&node.content)) {
             panes.insert(panes.end(), group->tabs.begin(), group->tabs.end());
         }
     }
@@ -1136,26 +1071,24 @@ CloneFloatingRecoveryNode(const WorkspaceLayout& layout, WorkspaceNodeId source,
     return Result<std::vector<PaneStableKey>>::Ok(std::move(panes));
 }
 
-[[nodiscard]] auto NextFloatingRecoveryGroupId(const WorkspaceHiddenState& hidden)
-    -> Result<WorkspaceRecoveryGroupId> {
+[[nodiscard]] auto NextFloatingRecoveryGroupId(const HiddenState& hidden)
+    -> Result<RecoveryGroupId> {
     std::uint32_t maximumId = 0;
     for (const auto& group : hidden.floatingGroups) {
         maximumId = std::max(maximumId, group.id.Value());
     }
     if (maximumId == std::numeric_limits<std::uint32_t>::max()) {
-        return SessionError<WorkspaceRecoveryGroupId>(
+        return SessionError<RecoveryGroupId>(
             "Workspace floating recovery group identity is exhausted");
     }
-    return Result<WorkspaceRecoveryGroupId>::Ok(
-        WorkspaceRecoveryGroupId{maximumId + 1U});
+    return Result<RecoveryGroupId>::Ok(RecoveryGroupId{maximumId + 1U});
 }
 
-[[nodiscard]] auto FindFloatingRecoveryGroup(WorkspaceHiddenState& hidden,
-                                             WorkspaceNodeId visibleRoot)
+[[nodiscard]] auto FindFloatingRecoveryGroup(HiddenState& hidden, NodeId visibleRoot)
     -> std::optional<std::size_t> {
     for (std::size_t index = 0; index < hidden.floatingGroups.size(); ++index) {
-        const auto* visible = std::get_if<WorkspaceVisibleFloatingRecoveryPlacement>(
-            &hidden.floatingGroups[index].placement);
+        const auto* visible =
+            std::get_if<VisibleFloatingRecoveryPlacement>(&hidden.floatingGroups[index].placement);
         if (visible != nullptr && visible->root == visibleRoot) {
             return index;
         }
@@ -1163,8 +1096,7 @@ CloneFloatingRecoveryNode(const WorkspaceLayout& layout, WorkspaceNodeId source,
     return std::nullopt;
 }
 
-[[nodiscard]] auto FindFloatingRecoveryGroup(const WorkspaceHiddenState& hidden,
-                                             WorkspaceRecoveryGroupId groupId)
+[[nodiscard]] auto FindFloatingRecoveryGroup(const HiddenState& hidden, RecoveryGroupId groupId)
     -> std::optional<std::size_t> {
     for (std::size_t index = 0; index < hidden.floatingGroups.size(); ++index) {
         if (hidden.floatingGroups[index].id == groupId) {
@@ -1174,36 +1106,35 @@ CloneFloatingRecoveryNode(const WorkspaceLayout& layout, WorkspaceNodeId source,
     return std::nullopt;
 }
 
-[[nodiscard]] auto FindHiddenPane(const WorkspaceHiddenState& hidden,
-                                  const PaneStableKey& pane) -> std::optional<std::size_t> {
-    const auto found = std::ranges::find(hidden.panes, pane, &WorkspaceHiddenPaneState::pane);
+[[nodiscard]] auto FindHiddenPane(const HiddenState& hidden, const PaneStableKey& pane)
+    -> std::optional<std::size_t> {
+    const auto found = std::ranges::find(hidden.panes, pane, &HiddenPaneState::pane);
     if (found == hidden.panes.end()) {
         return std::nullopt;
     }
     return static_cast<std::size_t>(found - hidden.panes.begin());
 }
 
-void RemoveHiddenPane(WorkspaceAcceptedState& candidate, std::size_t hiddenPaneIndex) {
+void RemoveHiddenPane(AcceptedState& candidate, std::size_t hiddenPaneIndex) {
     candidate.hidden.panes.erase(candidate.hidden.panes.begin() +
                                  static_cast<std::ptrdiff_t>(hiddenPaneIndex));
 }
 
-[[nodiscard]] constexpr auto RecoveryPlacement(WorkspaceSplitAxis axis,
-                                               WorkspaceSplitPlacement placement)
+[[nodiscard]] constexpr auto RecoveryPlacement(SplitAxis axis, SplitPlacement placement)
     -> std::optional<SceneDockPlacement> {
     if (!IsSplitAxis(axis) || !IsSplitPlacement(placement)) {
         return std::nullopt;
     }
-    if (axis == WorkspaceSplitAxis::LeftRight) {
-        return placement == WorkspaceSplitPlacement::Before ? SceneDockPlacement::Left
-                                                                  : SceneDockPlacement::Right;
+    if (axis == SplitAxis::LeftRight) {
+        return placement == SplitPlacement::Before ? SceneDockPlacement::Left
+                                                   : SceneDockPlacement::Right;
     }
-    return placement == WorkspaceSplitPlacement::Before ? SceneDockPlacement::Top
-                                                              : SceneDockPlacement::Bottom;
+    return placement == SplitPlacement::Before ? SceneDockPlacement::Top
+                                               : SceneDockPlacement::Bottom;
 }
 
-[[nodiscard]] auto ClassifyRecoveryTarget(const WorkspaceAcceptedState& accepted,
-                                          const WorkspaceSplitRecoveryCandidate& recovery)
+[[nodiscard]] auto ClassifyRecoveryTarget(const AcceptedState& accepted,
+                                          const SplitRecoveryCandidate& recovery)
     -> Result<SceneDockTarget> {
     const auto placement = RecoveryPlacement(recovery.axis, recovery.placement);
     if (!placement.has_value()) {
@@ -1213,7 +1144,7 @@ void RemoveHiddenPane(WorkspaceAcceptedState& candidate, std::size_t hiddenPaneI
     if (node == nullptr) {
         return SessionError<SceneDockTarget>("Workspace Split recovery target no longer exists");
     }
-    if (std::holds_alternative<WorkspacePaneGroup>(node->content)) {
+    if (std::holds_alternative<PaneGroup>(node->content)) {
         return Result<SceneDockTarget>::Ok(SceneDockPaneTarget{
             .paneGroup = recovery.targetNode,
             .placement = *placement,
@@ -1239,26 +1170,26 @@ void RemoveHiddenPane(WorkspaceAcceptedState& candidate, std::size_t hiddenPaneI
         "Workspace Split recovery target no longer identifies a product relationship");
 }
 
-[[nodiscard]] auto ProjectFloatingRecoveryNode(
-    const WorkspaceRecoveryTreeBlueprint& blueprint, WorkspaceNodeId source,
-    const std::unordered_set<std::string>& hiddenPaneKeys, const PaneStableKey& activatedPane,
-    std::unordered_set<std::uint32_t>& visiting, WorkspaceNodeArena& destination)
-    -> Result<std::optional<WorkspaceNodeId>> {
+[[nodiscard]] auto
+ProjectFloatingRecoveryNode(const RecoveryTreeBlueprint& blueprint, NodeId source,
+                            const std::unordered_set<std::string>& hiddenPaneKeys,
+                            const PaneStableKey& activatedPane,
+                            std::unordered_set<std::uint32_t>& visiting, NodeArena& destination)
+    -> Result<std::optional<NodeId>> {
     if (!visiting.insert(source.Value()).second) {
-        return SessionError<std::optional<WorkspaceNodeId>>(
+        return SessionError<std::optional<NodeId>>(
             "Workspace floating recovery blueprint contains a cycle");
     }
-    const auto sourceNodeIterator =
-        std::ranges::find(blueprint.nodes.Nodes(), source, &WorkspaceNode::id);
+    const auto sourceNodeIterator = std::ranges::find(blueprint.nodes.Nodes(), source, &Node::id);
     const auto* sourceNode =
         sourceNodeIterator == blueprint.nodes.Nodes().end() ? nullptr : &*sourceNodeIterator;
     if (sourceNode == nullptr) {
-        return SessionError<std::optional<WorkspaceNodeId>>(
+        return SessionError<std::optional<NodeId>>(
             "Workspace floating recovery blueprint references an unknown node");
     }
 
-    if (const auto* group = std::get_if<WorkspacePaneGroup>(&sourceNode->content)) {
-        WorkspacePaneGroup projected;
+    if (const auto* group = std::get_if<PaneGroup>(&sourceNode->content)) {
+        PaneGroup projected;
         for (const auto& pane : group->tabs) {
             if (!hiddenPaneKeys.contains(pane.value)) {
                 projected.tabs.push_back(pane);
@@ -1266,7 +1197,7 @@ void RemoveHiddenPane(WorkspaceAcceptedState& candidate, std::size_t hiddenPaneI
         }
         visiting.erase(source.Value());
         if (projected.tabs.empty()) {
-            return Result<std::optional<WorkspaceNodeId>>::Ok(std::nullopt);
+            return Result<std::optional<NodeId>>::Ok(std::nullopt);
         }
         const auto activated = std::ranges::find(projected.tabs, activatedPane);
         const auto originalActive = std::ranges::find(projected.tabs, group->activePane);
@@ -1278,12 +1209,12 @@ void RemoveHiddenPane(WorkspaceAcceptedState& candidate, std::size_t hiddenPaneI
             projected.activePane = projected.tabs.front();
         }
         DUCT_TRY_ASSIGN(auto projectedNode, destination.AddNode(std::move(projected)));
-        return Result<std::optional<WorkspaceNodeId>>::Ok(projectedNode);
+        return Result<std::optional<NodeId>>::Ok(projectedNode);
     }
 
-    const auto* split = std::get_if<WorkspaceBinarySplit>(&sourceNode->content);
+    const auto* split = std::get_if<BinarySplit>(&sourceNode->content);
     if (split == nullptr) {
-        return SessionError<std::optional<WorkspaceNodeId>>(
+        return SessionError<std::optional<NodeId>>(
             "Workspace floating recovery blueprint cannot contain the Viewport");
     }
     DUCT_TRY_ASSIGN(auto first, ProjectFloatingRecoveryNode(blueprint, split->first, hiddenPaneKeys,
@@ -1293,26 +1224,26 @@ void RemoveHiddenPane(WorkspaceAcceptedState& candidate, std::size_t hiddenPaneI
                                                 activatedPane, visiting, destination));
     visiting.erase(source.Value());
     if (!first.has_value()) {
-        return Result<std::optional<WorkspaceNodeId>>::Ok(second);
+        return Result<std::optional<NodeId>>::Ok(second);
     }
     if (!second.has_value()) {
-        return Result<std::optional<WorkspaceNodeId>>::Ok(first);
+        return Result<std::optional<NodeId>>::Ok(first);
     }
-    DUCT_TRY_ASSIGN(auto projectedNode, destination.AddNode(WorkspaceBinarySplit{
+    DUCT_TRY_ASSIGN(auto projectedNode, destination.AddNode(BinarySplit{
                                             .axis = split->axis,
                                             .first = *first,
                                             .second = *second,
                                             .ratio = split->ratio,
                                         }));
-    return Result<std::optional<WorkspaceNodeId>>::Ok(projectedNode);
+    return Result<std::optional<NodeId>>::Ok(projectedNode);
 }
 
-[[nodiscard]] auto ValidateCommandGeometry(const WorkspaceAcceptedState& candidate,
+[[nodiscard]] auto ValidateCommandGeometry(const AcceptedState& candidate,
                                            const FrozenPaneRegistry& paneRegistry,
-                                           const WorkspaceGeometry& geometry,
-                                           WorkspaceSizeTier sizeTier) -> Result<void> {
+                                           const Geometry& geometry, SizeTier sizeTier)
+    -> Result<void> {
     DUCT_TRY_ASSIGN(auto candidateGeometry,
-                    SolveWorkspaceGeometry({
+                    SolveGeometry({
                         .layout = candidate.layout,
                         .paneRegistry = paneRegistry,
                         .anchors = candidate.anchors,
@@ -1328,23 +1259,22 @@ void RemoveHiddenPane(WorkspaceAcceptedState& candidate, std::size_t hiddenPaneI
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto
-FinalizeShowCandidate(WorkspaceAcceptedState candidate,
-                      const FrozenPaneRegistry& paneRegistry,
-                      const WorkspaceGeometry& geometry, WorkspaceSizeTier sizeTier,
-                      std::span<const WorkspaceNodeId> discardedEmptyPaneTrees = {})
-    -> Result<WorkspaceAcceptedState> {
-    DUCT_TRY(FinalizeWorkspaceCommand(candidate, paneRegistry, discardedEmptyPaneTrees));
+[[nodiscard]] auto FinalizeShowCandidate(AcceptedState candidate,
+                                         const FrozenPaneRegistry& paneRegistry,
+                                         const Geometry& geometry, SizeTier sizeTier,
+                                         std::span<const NodeId> discardedEmptyPaneTrees = {})
+    -> Result<AcceptedState> {
+    DUCT_TRY(FinalizeCommand(candidate, paneRegistry, discardedEmptyPaneTrees));
     DUCT_TRY(ValidateCommandGeometry(candidate, paneRegistry, geometry, sizeTier));
-    return Result<WorkspaceAcceptedState>::Ok(std::move(candidate));
+    return Result<AcceptedState>::Ok(std::move(candidate));
 }
 
-[[nodiscard]] auto
-PrepareTabShowCandidate(const WorkspaceAcceptedState& accepted, std::size_t hiddenPaneIndex,
-                        const PaneStableKey& pane, WorkspaceNodeId paneGroup,
-                        std::size_t destinationIndex, const FrozenPaneRegistry& paneRegistry,
-                        const WorkspaceGeometry& geometry, WorkspaceSizeTier sizeTier)
-    -> Result<WorkspaceAcceptedState> {
+[[nodiscard]] auto PrepareTabShowCandidate(const AcceptedState& accepted,
+                                           std::size_t hiddenPaneIndex, const PaneStableKey& pane,
+                                           NodeId paneGroup, std::size_t destinationIndex,
+                                           const FrozenPaneRegistry& paneRegistry,
+                                           const Geometry& geometry, SizeTier sizeTier)
+    -> Result<AcceptedState> {
     const std::array movingPanes{pane};
     const SceneDockTarget target = SceneDockPaneTarget{
         .paneGroup = paneGroup,
@@ -1354,97 +1284,91 @@ PrepareTabShowCandidate(const WorkspaceAcceptedState& accepted, std::size_t hidd
                     EvaluateSceneDockPolicy(accepted.layout, accepted.anchors, paneRegistry,
                                             {.movingPanes = movingPanes, .target = target}));
     if (availability == SceneDockAvailability::Unavailable) {
-        return SessionError<WorkspaceAcceptedState>(
-            "Workspace recovery Tab target is unavailable");
+        return SessionError<AcceptedState>("Workspace recovery Tab target is unavailable");
     }
-    WorkspaceAcceptedState candidate = accepted;
+    AcceptedState candidate = accepted;
     RemoveHiddenPane(candidate, hiddenPaneIndex);
-    DUCT_TRY(InsertWorkspacePaneTab(candidate.layout, paneGroup, pane, destinationIndex));
+    DUCT_TRY(InsertPaneTab(candidate.layout, paneGroup, pane, destinationIndex));
     return FinalizeShowCandidate(std::move(candidate), paneRegistry, geometry, sizeTier);
 }
 
-[[nodiscard]] auto
-PrepareSplitShowCandidate(const WorkspaceAcceptedState& accepted, std::size_t hiddenPaneIndex,
-                          const PaneStableKey& pane, const SceneDockTarget& target,
-                          const FrozenPaneRegistry& paneRegistry,
-                          const WorkspaceGeometry& geometry, WorkspaceSizeTier sizeTier)
-    -> Result<WorkspaceAcceptedState> {
+[[nodiscard]] auto PrepareSplitShowCandidate(const AcceptedState& accepted,
+                                             std::size_t hiddenPaneIndex, const PaneStableKey& pane,
+                                             const SceneDockTarget& target,
+                                             const FrozenPaneRegistry& paneRegistry,
+                                             const Geometry& geometry, SizeTier sizeTier)
+    -> Result<AcceptedState> {
     const std::array movingPanes{pane};
     DUCT_TRY_ASSIGN(const auto availability,
                     EvaluateSceneDockPolicy(accepted.layout, accepted.anchors, paneRegistry,
                                             {.movingPanes = movingPanes, .target = target}));
     if (availability == SceneDockAvailability::Unavailable) {
-        return SessionError<WorkspaceAcceptedState>(
-            "Workspace recovery split target is unavailable");
+        return SessionError<AcceptedState>("Workspace recovery split target is unavailable");
     }
     const auto placement = DockPlacement(target);
     if (!placement.has_value()) {
-        return SessionError<WorkspaceAcceptedState>(
-            "Workspace recovery placement is invalid");
+        return SessionError<AcceptedState>("Workspace recovery placement is invalid");
     }
     const auto* paneTarget = std::get_if<SceneDockPaneTarget>(&target);
     if (paneTarget == nullptr) {
-        return SessionError<WorkspaceAcceptedState>(
-            "Workspace recovery split requires a Pane target");
+        return SessionError<AcceptedState>("Workspace recovery split requires a Pane target");
     }
-    DUCT_TRY_ASSIGN(auto split, ResolveWorkspaceDetachedSplit(geometry, paneRegistry, pane,
-                                                              paneTarget->paneGroup, *placement));
-    DUCT_TRY_ASSIGN(auto splitPlacement, SplitPlacement(*placement));
-    WorkspaceAcceptedState candidate = accepted;
+    DUCT_TRY_ASSIGN(auto split, ResolveDetachedSplit(geometry, paneRegistry, pane,
+                                                     paneTarget->paneGroup, *placement));
+    DUCT_TRY_ASSIGN(auto splitPlacement, ResolveSplitPlacement(*placement));
+    AcceptedState candidate = accepted;
     RemoveHiddenPane(candidate, hiddenPaneIndex);
-    DUCT_TRY_ASSIGN(auto applied,
-                    SplitWorkspacePane(candidate.layout, pane, split.targetNode, split.axis,
-                                             splitPlacement, split.firstChildRatio));
+    DUCT_TRY_ASSIGN(auto applied, SplitPane(candidate.layout, pane, split.targetNode, split.axis,
+                                            splitPlacement, split.firstChildRatio));
     ReplaceContainerRoot(candidate.anchors, split.targetNode, applied.split);
     return FinalizeShowCandidate(std::move(candidate), paneRegistry, geometry, sizeTier);
 }
 
-[[nodiscard]] auto PrepareContainerShowCandidate(
-    const WorkspaceAcceptedState& accepted, std::size_t hiddenPaneIndex,
-    const PaneStableKey& pane, WorkspaceContainer container,
-    const FrozenPaneRegistry& paneRegistry, const WorkspaceGeometry& geometry,
-    WorkspaceSizeTier sizeTier) -> Result<WorkspaceAcceptedState> {
+[[nodiscard]] auto PrepareContainerShowCandidate(const AcceptedState& accepted,
+                                                 std::size_t hiddenPaneIndex,
+                                                 const PaneStableKey& pane, Container container,
+                                                 const FrozenPaneRegistry& paneRegistry,
+                                                 const Geometry& geometry, SizeTier sizeTier)
+    -> Result<AcceptedState> {
     DUCT_TRY_ASSIGN(auto descriptor, paneRegistry.Find(pane));
-    if (!IsWorkspaceContainer(container)) {
-        return SessionError<WorkspaceAcceptedState>(
-            "Workspace Container recovery identity is invalid");
+    if (!IsContainer(container)) {
+        return SessionError<AcceptedState>("Workspace Container recovery identity is invalid");
     }
-    if ((container == WorkspaceContainer::BottomStrip &&
+    if ((container == Container::BottomStrip &&
          descriptor.get().category != PaneCategory::Utility) ||
-        container == WorkspaceContainer::MainWorkArea) {
-        return SessionError<WorkspaceAcceptedState>(
+        container == Container::MainWorkArea) {
+        return SessionError<AcceptedState>(
             "Workspace Container recovery does not accept this Pane category");
     }
-    WorkspaceAcceptedState candidate = accepted;
+    AcceptedState candidate = accepted;
     RemoveHiddenPane(candidate, hiddenPaneIndex);
-    DUCT_TRY_ASSIGN(auto root, candidate.layout.nodes.AddNode(
-                                   WorkspacePaneGroup{.tabs = {pane}, .activePane = pane}));
+    DUCT_TRY_ASSIGN(auto root,
+                    candidate.layout.nodes.AddNode(PaneGroup{.tabs = {pane}, .activePane = pane}));
     switch (container) {
-    case WorkspaceContainer::LeftSide:
+    case Container::LeftSide:
         if (candidate.anchors.leftSideRoot.has_value()) {
-            return SessionError<WorkspaceAcceptedState>(
+            return SessionError<AcceptedState>(
                 "Workspace left side recovery requires an absent container");
         }
         candidate.anchors.leftSideRoot = root;
         break;
-    case WorkspaceContainer::RightSide:
+    case Container::RightSide:
         if (candidate.anchors.rightSideRoot.has_value()) {
-            return SessionError<WorkspaceAcceptedState>(
+            return SessionError<AcceptedState>(
                 "Workspace right side recovery requires an absent container");
         }
         candidate.anchors.rightSideRoot = root;
         break;
-    case WorkspaceContainer::BottomStrip:
+    case Container::BottomStrip:
         if (candidate.anchors.bottomStrip.root.has_value()) {
-            return SessionError<WorkspaceAcceptedState>(
+            return SessionError<AcceptedState>(
                 "Bottom Strip recovery requires an absent container");
         }
         candidate.anchors.bottomStrip.root = root;
         break;
-    case WorkspaceContainer::MainWorkArea:
+    case Container::MainWorkArea:
     default:
-        return SessionError<WorkspaceAcceptedState>(
-            "Workspace Container recovery identity is invalid");
+        return SessionError<AcceptedState>("Workspace Container recovery identity is invalid");
     }
     return FinalizeShowCandidate(std::move(candidate), paneRegistry, geometry, sizeTier);
 }
@@ -1466,19 +1390,17 @@ PrepareSplitShowCandidate(const WorkspaceAcceptedState& accepted, std::size_t hi
 
 } // namespace
 
-WorkspaceSession::WorkspaceSession(WorkspaceAcceptedState accepted,
-                                               const FrozenPaneRegistry& paneRegistry)
+Session::Session(workspace::AcceptedState accepted, const FrozenPaneRegistry& paneRegistry)
     : paneRegistry_(&paneRegistry), accepted_(std::move(accepted)) {}
 
-auto WorkspaceSession::Create(WorkspaceAcceptedState accepted,
-                                    const FrozenPaneRegistry& paneRegistry)
-    -> Result<WorkspaceSession> {
-    DUCT_TRY(ValidateWorkspaceAcceptedState(accepted, paneRegistry));
-    WorkspaceSession session(std::move(accepted), paneRegistry);
+auto Session::Create(workspace::AcceptedState accepted, const FrozenPaneRegistry& paneRegistry)
+    -> Result<Session> {
+    DUCT_TRY(ValidateAcceptedState(accepted, paneRegistry));
+    Session session(std::move(accepted), paneRegistry);
     for (auto& floatingRoot : session.accepted_.layout.floatingRoots) {
         if (floatingRoot.windowId.IsValid()) {
             if (floatingRoot.windowId.Value() == std::numeric_limits<std::uint64_t>::max()) {
-                return SessionError<WorkspaceSession>(
+                return SessionError<Session>(
                     "Workspace floating Window identity exhausted the process-local range");
             }
             session.nextFloatingWindowId_ =
@@ -1487,11 +1409,11 @@ auto WorkspaceSession::Create(WorkspaceAcceptedState accepted,
         }
         DUCT_TRY_ASSIGN(floatingRoot.windowId, session.AllocateFloatingWindowId());
     }
-    DUCT_TRY(ValidateWorkspaceAcceptedState(session.accepted_, paneRegistry));
-    return Result<WorkspaceSession>::Ok(std::move(session));
+    DUCT_TRY(ValidateAcceptedState(session.accepted_, paneRegistry));
+    return Result<Session>::Ok(std::move(session));
 }
 
-auto WorkspaceSession::AllocateFloatingWindowId() -> Result<FloatingWindowId> {
+auto Session::AllocateFloatingWindowId() -> Result<FloatingWindowId> {
     if (nextFloatingWindowId_ == 0 ||
         nextFloatingWindowId_ == std::numeric_limits<std::uint64_t>::max()) {
         return SessionError<FloatingWindowId>(
@@ -1500,22 +1422,20 @@ auto WorkspaceSession::AllocateFloatingWindowId() -> Result<FloatingWindowId> {
     return Result<FloatingWindowId>::Ok(FloatingWindowId{nextFloatingWindowId_++});
 }
 
-auto WorkspaceSession::ActivatePaneTab(const ActivatePaneTabIntent& intent)
-    -> Result<void> {
+auto Session::ActivatePaneTab(const ActivatePaneTabIntent& intent) -> Result<void> {
     if (intent.baseRevision != revision_) {
         return SessionError<void>("Workspace Pane activation is based on a stale revision");
     }
     if (!std::holds_alternative<std::monostate>(gesture_) || paneRegistry_ == nullptr) {
         return SessionError<void>("Workspace Pane activation requires an idle initialized Session");
     }
-    WorkspaceAcceptedState candidate = accepted_;
-    DUCT_TRY(ActivateWorkspacePaneTab(candidate.layout, intent.paneGroup, intent.pane));
-    DUCT_TRY(FinalizeWorkspaceCommand(candidate, *paneRegistry_));
+    workspace::AcceptedState candidate = accepted_;
+    DUCT_TRY(workspace::ActivatePaneTab(candidate.layout, intent.paneGroup, intent.pane));
+    DUCT_TRY(FinalizeCommand(candidate, *paneRegistry_));
     return AcceptCandidate(std::move(candidate));
 }
 
-auto WorkspaceSession::ClosePane(const ClosePaneIntent& intent,
-                                       const WorkspaceGeometry& geometry) -> Result<void> {
+auto Session::ClosePane(const ClosePaneIntent& intent, const Geometry& geometry) -> Result<void> {
     if (intent.baseRevision != revision_ || intent.geometryGeneration == 0) {
         return SessionError<void>("Workspace Pane close is based on stale geometry");
     }
@@ -1528,15 +1448,14 @@ auto WorkspaceSession::ClosePane(const ClosePaneIntent& intent,
     }
     DUCT_TRY_ASSIGN(auto location, FindVisiblePaneLocation(accepted_.layout, intent.pane));
 
-    WorkspaceAcceptedState candidate = accepted_;
+    workspace::AcceptedState candidate = accepted_;
     bool closesBottomStrip = false;
     bool closesLeftSide = false;
     bool closesRightSide = false;
     if (candidate.anchors.bottomStrip.root.has_value()) {
         DUCT_TRY_ASSIGN(auto paneBelongsToBottomStrip,
-                        WorkspaceSubtreeContainsNode(candidate.layout,
-                                                           *candidate.anchors.bottomStrip.root,
-                                                           location.paneGroup));
+                        SubtreeContainsNode(candidate.layout, *candidate.anchors.bottomStrip.root,
+                                            location.paneGroup));
         if (paneBelongsToBottomStrip) {
             DUCT_TRY_ASSIGN(
                 auto bottomStripPaneCount,
@@ -1548,8 +1467,8 @@ auto WorkspaceSession::ClosePane(const ClosePaneIntent& intent,
     }
     if (candidate.anchors.leftSideRoot.has_value()) {
         DUCT_TRY_ASSIGN(auto paneBelongsToLeftSide,
-                        WorkspaceSubtreeContainsNode(
-                            candidate.layout, *candidate.anchors.leftSideRoot, location.paneGroup));
+                        SubtreeContainsNode(candidate.layout, *candidate.anchors.leftSideRoot,
+                                            location.paneGroup));
         if (paneBelongsToLeftSide) {
             DUCT_TRY_ASSIGN(auto paneCount,
                             CountPanesInTree(candidate.layout, *candidate.anchors.leftSideRoot));
@@ -1558,9 +1477,8 @@ auto WorkspaceSession::ClosePane(const ClosePaneIntent& intent,
     }
     if (candidate.anchors.rightSideRoot.has_value()) {
         DUCT_TRY_ASSIGN(auto paneBelongsToRightSide,
-                        WorkspaceSubtreeContainsNode(candidate.layout,
-                                                           *candidate.anchors.rightSideRoot,
-                                                           location.paneGroup));
+                        SubtreeContainsNode(candidate.layout, *candidate.anchors.rightSideRoot,
+                                            location.paneGroup));
         if (paneBelongsToRightSide) {
             DUCT_TRY_ASSIGN(auto paneCount,
                             CountPanesInTree(candidate.layout, *candidate.anchors.rightSideRoot));
@@ -1568,15 +1486,15 @@ auto WorkspaceSession::ClosePane(const ClosePaneIntent& intent,
         }
     }
     if (!location.floatingRootIndex.has_value()) {
-        DUCT_TRY_ASSIGN(auto removal, RemoveWorkspacePaneTab(
-                                          candidate.layout, location.paneGroup, intent.pane));
-        WorkspaceDockedPaneRecovery recovery;
-        recovery.candidates.emplace_back(WorkspaceTabRecoveryCandidate{
+        DUCT_TRY_ASSIGN(auto removal,
+                        RemovePaneTab(candidate.layout, location.paneGroup, intent.pane));
+        DockedPaneRecovery recovery;
+        recovery.candidates.emplace_back(TabRecoveryCandidate{
             .paneGroup = removal.sourceGroup,
             .tabIndex = removal.sourceIndex,
         });
         if (removal.parentSplit.has_value()) {
-            recovery.candidates.emplace_back(WorkspaceSplitRecoveryCandidate{
+            recovery.candidates.emplace_back(SplitRecoveryCandidate{
                 .targetNode = removal.parentSplit->siblingNode,
                 .axis = removal.parentSplit->axis,
                 .placement = removal.parentSplit->placement,
@@ -1584,14 +1502,14 @@ auto WorkspaceSession::ClosePane(const ClosePaneIntent& intent,
             });
         }
         if (closesBottomStrip) {
-            recovery.candidates.emplace_back(WorkspaceContainerRecoveryCandidate{
-                .container = WorkspaceContainer::BottomStrip});
+            recovery.candidates.emplace_back(
+                ContainerRecoveryCandidate{.container = Container::BottomStrip});
         } else if (closesLeftSide) {
-            recovery.candidates.emplace_back(WorkspaceContainerRecoveryCandidate{
-                .container = WorkspaceContainer::LeftSide});
+            recovery.candidates.emplace_back(
+                ContainerRecoveryCandidate{.container = Container::LeftSide});
         } else if (closesRightSide) {
-            recovery.candidates.emplace_back(WorkspaceContainerRecoveryCandidate{
-                .container = WorkspaceContainer::RightSide});
+            recovery.candidates.emplace_back(
+                ContainerRecoveryCandidate{.container = Container::RightSide});
         }
         candidate.hidden.panes.push_back({
             .pane = intent.pane,
@@ -1610,35 +1528,33 @@ auto WorkspaceSession::ClosePane(const ClosePaneIntent& intent,
             candidate.hidden.floatingGroups.push_back({
                 .id = recoveryGroupId,
                 .blueprint = std::move(blueprint),
-                .placement =
-                    WorkspaceVisibleFloatingRecoveryPlacement{.root = floatingRoot.root},
+                .placement = VisibleFloatingRecoveryPlacement{.root = floatingRoot.root},
             });
             recoveryGroupIndex = candidate.hidden.floatingGroups.size() - 1U;
         }
         const auto recoveryGroupId = candidate.hidden.floatingGroups[*recoveryGroupIndex].id;
-        DUCT_TRY_ASSIGN(auto removal, RemoveWorkspacePaneTab(
-                                          candidate.layout, location.paneGroup, intent.pane));
+        DUCT_TRY_ASSIGN(auto removal,
+                        RemovePaneTab(candidate.layout, location.paneGroup, intent.pane));
         (void)removal;
         candidate.hidden.panes.push_back({
             .pane = intent.pane,
-            .recovery = WorkspaceFloatingPaneRecovery{.group = recoveryGroupId},
+            .recovery = FloatingPaneRecovery{.group = recoveryGroupId},
         });
         if (visiblePaneCount == 1U) {
             candidate.hidden.floatingGroups[*recoveryGroupIndex].placement =
-                WorkspaceStoredFloatingRecoveryPlacement{
+                StoredFloatingRecoveryPlacement{
                     .logicalRect = floatingRoot.logicalRect,
                 };
         }
     }
 
-    DUCT_TRY(FinalizeWorkspaceCommand(candidate, *paneRegistry_));
+    DUCT_TRY(FinalizeCommand(candidate, *paneRegistry_));
     DUCT_TRY(ValidateCommandGeometry(candidate, *paneRegistry_, geometry, intent.sizeTier));
     return AcceptCandidate(std::move(candidate));
 }
 
-auto WorkspaceSession::ShowPane(const ShowPaneIntent& intent,
-                                      const WorkspaceGeometry& geometry,
-                                      const SceneWorkspacePaneKeys& paneKeys) -> Result<void> {
+auto Session::ShowPane(const ShowPaneIntent& intent, const Geometry& geometry,
+                       const SceneWorkspacePaneKeys& paneKeys) -> Result<void> {
     if (intent.baseRevision != revision_ || intent.geometryGeneration == 0) {
         return SessionError<void>("Workspace Pane show is based on stale geometry");
     }
@@ -1653,13 +1569,13 @@ auto WorkspaceSession::ShowPane(const ShowPaneIntent& intent,
     const auto recovery = accepted_.hidden.panes[*hiddenPaneIndex].recovery;
     const std::array movingPanes{intent.pane};
 
-    if (const auto* docked = std::get_if<WorkspaceDockedPaneRecovery>(&recovery)) {
+    if (const auto* docked = std::get_if<DockedPaneRecovery>(&recovery)) {
         for (const auto& recoveryCandidate : docked->candidates) {
             auto prepared = std::visit(
-                [&](const auto& typedRecovery) -> Result<WorkspaceAcceptedState> {
+                [&](const auto& typedRecovery) -> Result<workspace::AcceptedState> {
                     using Recovery = std::decay_t<decltype(typedRecovery)>;
-                    if constexpr (std::is_same_v<Recovery, WorkspaceTabRecoveryCandidate>) {
-                        WorkspaceAcceptedState candidate = accepted_;
+                    if constexpr (std::is_same_v<Recovery, TabRecoveryCandidate>) {
+                        workspace::AcceptedState candidate = accepted_;
                         RemoveHiddenPane(candidate, *hiddenPaneIndex);
                         const SceneDockTarget target = SceneDockPaneTarget{
                             .paneGroup = typedRecovery.paneGroup,
@@ -1670,17 +1586,15 @@ auto WorkspaceSession::ShowPane(const ShowPaneIntent& intent,
                                             accepted_.layout, accepted_.anchors, *paneRegistry_,
                                             {.movingPanes = movingPanes, .target = target}));
                         if (availability == SceneDockAvailability::Unavailable) {
-                            return SessionError<WorkspaceAcceptedState>(
+                            return SessionError<workspace::AcceptedState>(
                                 "Workspace recovery Tab target is unavailable");
                         }
-                        DUCT_TRY(InsertWorkspacePaneTab(candidate.layout,
-                                                              typedRecovery.paneGroup, intent.pane,
-                                                              typedRecovery.tabIndex));
+                        DUCT_TRY(InsertPaneTab(candidate.layout, typedRecovery.paneGroup,
+                                               intent.pane, typedRecovery.tabIndex));
                         return FinalizeShowCandidate(std::move(candidate), *paneRegistry_, geometry,
                                                      intent.sizeTier);
-                    } else if constexpr (std::is_same_v<Recovery,
-                                                        WorkspaceSplitRecoveryCandidate>) {
-                        WorkspaceAcceptedState candidate = accepted_;
+                    } else if constexpr (std::is_same_v<Recovery, SplitRecoveryCandidate>) {
+                        workspace::AcceptedState candidate = accepted_;
                         RemoveHiddenPane(candidate, *hiddenPaneIndex);
                         DUCT_TRY_ASSIGN(auto target,
                                         ClassifyRecoveryTarget(accepted_, typedRecovery));
@@ -1689,14 +1603,14 @@ auto WorkspaceSession::ShowPane(const ShowPaneIntent& intent,
                                             accepted_.layout, accepted_.anchors, *paneRegistry_,
                                             {.movingPanes = movingPanes, .target = target}));
                         if (availability == SceneDockAvailability::Unavailable) {
-                            return SessionError<WorkspaceAcceptedState>(
+                            return SessionError<workspace::AcceptedState>(
                                 "Workspace recovery split target is unavailable");
                         }
                         DUCT_TRY_ASSIGN(auto applied,
-                                        SplitWorkspacePane(
-                                            candidate.layout, intent.pane, typedRecovery.targetNode,
-                                            typedRecovery.axis, typedRecovery.placement,
-                                            typedRecovery.firstChildRatio));
+                                        SplitPane(candidate.layout, intent.pane,
+                                                  typedRecovery.targetNode, typedRecovery.axis,
+                                                  typedRecovery.placement,
+                                                  typedRecovery.firstChildRatio));
                         ReplaceContainerRoot(candidate.anchors, typedRecovery.targetNode,
                                              applied.split);
                         return FinalizeShowCandidate(std::move(candidate), *paneRegistry_, geometry,
@@ -1713,20 +1627,20 @@ auto WorkspaceSession::ShowPane(const ShowPaneIntent& intent,
             }
         }
     } else {
-        const auto& floating = std::get<WorkspaceFloatingPaneRecovery>(recovery);
+        const auto& floating = std::get<FloatingPaneRecovery>(recovery);
         if (HasCapability(descriptor.get().capabilities, PaneCapabilities::Float)) {
             const auto recoveryGroupIndex =
                 FindFloatingRecoveryGroup(accepted_.hidden, floating.group);
             if (recoveryGroupIndex.has_value()) {
-                WorkspaceAcceptedState candidate = accepted_;
+                workspace::AcceptedState candidate = accepted_;
                 RemoveHiddenPane(candidate, *hiddenPaneIndex);
-                std::array<WorkspaceNodeId, 1> discardedEmptyPaneTrees{};
-                std::span<const WorkspaceNodeId> discardedEmptyPaneTreeSpan;
+                std::array<NodeId, 1> discardedEmptyPaneTrees{};
+                std::span<const NodeId> discardedEmptyPaneTreeSpan;
                 auto& recoveryGroup = candidate.hidden.floatingGroups[*recoveryGroupIndex];
                 std::unordered_set<std::string> hiddenPaneKeys;
                 for (const auto& hiddenPane : candidate.hidden.panes) {
                     const auto* paneRecovery =
-                        std::get_if<WorkspaceFloatingPaneRecovery>(&hiddenPane.recovery);
+                        std::get_if<FloatingPaneRecovery>(&hiddenPane.recovery);
                     if (paneRecovery != nullptr && paneRecovery->group == floating.group) {
                         hiddenPaneKeys.insert(hiddenPane.pane.value);
                     }
@@ -1742,8 +1656,7 @@ auto WorkspaceSession::ShowPane(const ShowPaneIntent& intent,
                 }
 
                 if (const auto* stored =
-                        std::get_if<WorkspaceStoredFloatingRecoveryPlacement>(
-                            &recoveryGroup.placement)) {
+                        std::get_if<StoredFloatingRecoveryPlacement>(&recoveryGroup.placement)) {
                     DUCT_TRY_ASSIGN(auto windowId, AllocateFloatingWindowId());
                     candidate.layout.floatingRoots.push_back({
                         .windowId = windowId,
@@ -1752,19 +1665,17 @@ auto WorkspaceSession::ShowPane(const ShowPaneIntent& intent,
                     });
                 } else {
                     const auto* visible =
-                        std::get_if<WorkspaceVisibleFloatingRecoveryPlacement>(
-                            &recoveryGroup.placement);
+                        std::get_if<VisibleFloatingRecoveryPlacement>(&recoveryGroup.placement);
                     const auto floatingRoot =
-                        visible == nullptr
-                            ? candidate.layout.floatingRoots.end()
-                            : std::ranges::find(candidate.layout.floatingRoots, visible->root,
-                                                &WorkspaceFloatingRoot::root);
+                        visible == nullptr ? candidate.layout.floatingRoots.end()
+                                           : std::ranges::find(candidate.layout.floatingRoots,
+                                                               visible->root, &FloatingRoot::root);
                     if (floatingRoot == candidate.layout.floatingRoots.end()) {
                         return SessionError<void>(
                             "Workspace floating recovery visible root no longer exists");
                     }
                     const auto oldRoot = floatingRoot->root;
-                    DUCT_TRY(ClearWorkspacePaneTree(candidate.layout, oldRoot));
+                    DUCT_TRY(ClearPaneTree(candidate.layout, oldRoot));
                     floatingRoot->root = *projectedRoot;
                     discardedEmptyPaneTrees.front() = oldRoot;
                     discardedEmptyPaneTreeSpan = discardedEmptyPaneTrees;
@@ -1776,7 +1687,7 @@ auto WorkspaceSession::ShowPane(const ShowPaneIntent& intent,
                         static_cast<std::ptrdiff_t>(*recoveryGroupIndex));
                 } else {
                     recoveryGroup.placement =
-                        WorkspaceVisibleFloatingRecoveryPlacement{.root = *projectedRoot};
+                        VisibleFloatingRecoveryPlacement{.root = *projectedRoot};
                 }
                 auto prepared =
                     FinalizeShowCandidate(std::move(candidate), *paneRegistry_, geometry,
@@ -1813,7 +1724,7 @@ auto WorkspaceSession::ShowPane(const ShowPaneIntent& intent,
             FindFirstPaneGroupInTree(accepted_.layout, *accepted_.anchors.bottomStrip.root);
         if (targetGroup.IsOk()) {
             const auto* targetNode = FindNode(accepted_.layout, targetGroup.Unwrap());
-            const auto& target = std::get<WorkspacePaneGroup>(targetNode->content);
+            const auto& target = std::get<PaneGroup>(targetNode->content);
             const auto rank = UtilityPaneRank(intent.pane, paneKeys);
             const auto insertion = std::ranges::find_if(target.tabs, [&](const auto& pane) {
                 return UtilityPaneRank(pane, paneKeys) > rank;
@@ -1834,7 +1745,7 @@ auto WorkspaceSession::ShowPane(const ShowPaneIntent& intent,
             FindFirstPaneGroupInTree(accepted_.layout, *accepted_.anchors.rightSideRoot);
         if (targetGroup.IsOk()) {
             const auto* targetNode = FindNode(accepted_.layout, targetGroup.Unwrap());
-            const auto& target = std::get<WorkspacePaneGroup>(targetNode->content);
+            const auto& target = std::get<PaneGroup>(targetNode->content);
             auto prepared = PrepareTabShowCandidate(accepted_, *hiddenPaneIndex, intent.pane,
                                                     targetGroup.Unwrap(), target.tabs.size(),
                                                     *paneRegistry_, geometry, intent.sizeTier);
@@ -1845,18 +1756,16 @@ auto WorkspaceSession::ShowPane(const ShowPaneIntent& intent,
     }
 
     const auto container = descriptor.get().category == PaneCategory::Utility
-                               ? WorkspaceContainer::BottomStrip
-                               : WorkspaceContainer::RightSide;
+                               ? Container::BottomStrip
+                               : Container::RightSide;
     return PrepareContainerShowCandidate(accepted_, *hiddenPaneIndex, intent.pane, container,
                                          *paneRegistry_, geometry, intent.sizeTier)
         .AndThen([&](auto prepared) { return AcceptCandidate(std::move(prepared)); });
 }
 
-auto WorkspaceSession::ResetWorkspace(const ResetWorkspaceLayoutIntent& intent,
-                                            const WorkspaceGeometry& geometry,
-                                            const SceneWorkspacePaneKeys& paneKeys,
-                                            const SceneWorkspaceLayoutMetrics& metrics)
-    -> Result<void> {
+auto Session::ResetWorkspace(const ResetLayoutIntent& intent, const Geometry& geometry,
+                             const SceneWorkspacePaneKeys& paneKeys,
+                             const SceneWorkspaceLayoutMetrics& metrics) -> Result<void> {
     if (intent.baseRevision != revision_ || intent.geometryGeneration == 0) {
         return SessionError<void>("Workspace reset is based on stale geometry");
     }
@@ -1873,10 +1782,10 @@ auto WorkspaceSession::ResetWorkspace(const ResetWorkspaceLayoutIntent& intent,
 
     DUCT_TRY_ASSIGN(auto defaults,
                     BuildDefaultSceneWorkspaceLayout(*paneRegistry_, paneKeys, metrics));
-    WorkspaceAcceptedState candidate{
+    workspace::AcceptedState candidate{
         .layout = std::move(defaults.layout),
         .anchors = defaults.anchors,
-        .toolStation = WorkspaceToolStationState{},
+        .toolStation = ToolStationState{},
     };
     const auto isBuiltInPane = [&](const PaneStableKey& pane) {
         return pane == paneKeys.hierarchy || pane == paneKeys.inspector ||
@@ -1886,18 +1795,18 @@ auto WorkspaceSession::ResetWorkspace(const ResetWorkspaceLayoutIntent& intent,
         if (!isBuiltInPane(descriptor.stableKey)) {
             candidate.hidden.panes.push_back({
                 .pane = descriptor.stableKey,
-                .recovery = WorkspaceDockedPaneRecovery{},
+                .recovery = DockedPaneRecovery{},
             });
         }
     }
 
-    DUCT_TRY(FinalizeWorkspaceCommand(candidate, *paneRegistry_));
+    DUCT_TRY(FinalizeCommand(candidate, *paneRegistry_));
     DUCT_TRY(ValidateCommandGeometry(candidate, *paneRegistry_, geometry, intent.sizeTier));
     return AcceptCandidate(std::move(candidate));
 }
 
-auto WorkspaceSession::PressResize(const PressWorkspaceResizeIntent& intent,
-                                         const WorkspaceGeometry& geometry) -> Result<void> {
+auto Session::PressResize(const PressResizeIntent& intent, const Geometry& geometry)
+    -> Result<void> {
     if (intent.baseRevision != revision_ || intent.geometryGeneration == 0) {
         return SessionError<void>("Workspace resize press is based on stale geometry");
     }
@@ -1907,16 +1816,16 @@ auto WorkspaceSession::PressResize(const PressWorkspaceResizeIntent& intent,
     }
     if (const auto* tree = std::get_if<TreeSplitterTarget>(&intent.target)) {
         const auto splitter = std::ranges::find(geometry.tree.splitters, tree->splitNode,
-                                                &WorkspaceSplitterGeometry::splitNodeId);
+                                                &SplitterGeometry::splitNodeId);
         if (splitter == geometry.tree.splitters.end()) {
             return SessionError<void>("Workspace resize references an absent tree splitter");
         }
         if (accepted_.anchors.bottomStrip.root.has_value() &&
             accepted_.anchors.bottomStrip.collapsed) {
             DUCT_TRY_ASSIGN(const bool inStrip,
-                            WorkspaceSubtreeContainsNode(accepted_.layout,
-                                                               *accepted_.anchors.bottomStrip.root,
-                                                               tree->splitNode));
+                            SubtreeContainsNode(accepted_.layout,
+                                                *accepted_.anchors.bottomStrip.root,
+                                                tree->splitNode));
             if (inStrip) {
                 return SessionError<void>(
                     "Bottom Strip splitters are frozen while the strip is collapsed");
@@ -1925,11 +1834,10 @@ auto WorkspaceSession::PressResize(const PressWorkspaceResizeIntent& intent,
     } else if (const auto* shell = std::get_if<ShellSplitterTarget>(&intent.target)) {
         if (!IsShellSplitter(shell->splitter) ||
             std::ranges::find(geometry.shellSplitters, shell->splitter,
-                              &WorkspaceShellSplitterGeometry::splitter) ==
-                geometry.shellSplitters.end()) {
+                              &ShellSplitterGeometry::splitter) == geometry.shellSplitters.end()) {
             return SessionError<void>("Workspace resize references an absent shell splitter");
         }
-        if (shell->splitter == WorkspaceShellSplitter::BottomStrip &&
+        if (shell->splitter == ShellSplitter::BottomStrip &&
             accepted_.anchors.bottomStrip.collapsed) {
             return SessionError<void>("Collapsed Bottom Strip cannot be resized");
         }
@@ -1946,8 +1854,7 @@ auto WorkspaceSession::PressResize(const PressWorkspaceResizeIntent& intent,
     return Result<void>::Ok();
 }
 
-auto WorkspaceSession::MoveResize(const MoveWorkspaceResizeIntent& intent)
-    -> Result<void> {
+auto Session::MoveResize(const MoveResizeIntent& intent) -> Result<void> {
     auto* gesture = std::get_if<ResizeGesture>(&gesture_);
     if (gesture == nullptr || intent.acceptedRevision != revision_ ||
         intent.geometryGeneration == 0) {
@@ -1959,7 +1866,7 @@ auto WorkspaceSession::MoveResize(const MoveWorkspaceResizeIntent& intent)
         return SessionError<void>("Workspace resize move requires a finite pointer");
     }
 
-    WorkspaceAcceptedState candidate = gesture->baseAccepted;
+    workspace::AcceptedState candidate = gesture->baseAccepted;
     const auto& geometry = gesture->baseGeometry;
     const float deltaX = intent.pointer.x - gesture->pressPointer.x;
     const float deltaY = intent.pointer.y - gesture->pressPointer.y;
@@ -1967,14 +1874,14 @@ auto WorkspaceSession::MoveResize(const MoveWorkspaceResizeIntent& intent)
         DUCT_TRY_ASSIGN(const auto localSide,
                         FindLocalSideBoundary(gesture->baseAccepted, tree->splitNode));
         if (!localSide.has_value()) {
-            DUCT_TRY_ASSIGN(auto ratio, ResolveWorkspaceSplitRatio({
+            DUCT_TRY_ASSIGN(auto ratio, ResolveSplitRatio({
                                             .layout = gesture->baseAccepted.layout,
                                             .geometry = geometry,
                                             .splitNode = tree->splitNode,
                                             .pointer = intent.pointer,
                                             .sizeTier = gesture->sizeTier,
                                         }));
-            DUCT_TRY(SetWorkspaceSplitRatio(candidate.layout, tree->splitNode, ratio));
+            DUCT_TRY(SetSplitRatio(candidate.layout, tree->splitNode, ratio));
         } else {
             DUCT_TRY_ASSIGN(const auto localRect, FindNodeRect(geometry, localSide->root));
             DUCT_TRY_ASSIGN(const float sideDelta, SideDelta(localSide->edge, deltaX));
@@ -2001,7 +1908,7 @@ auto WorkspaceSession::MoveResize(const MoveWorkspaceResizeIntent& intent)
         }
     } else if (const auto* shell =
                    std::get_if<ShellSplitterTarget>(&gesture->feedback.target)) {
-        if (shell->splitter == WorkspaceShellSplitter::BottomStrip) {
+        if (shell->splitter == ShellSplitter::BottomStrip) {
             if (!geometry.scopes.bottomStrip.has_value()) {
                 return SessionError<void>("Workspace resize lost the Bottom Strip");
             }
@@ -2016,7 +1923,7 @@ auto WorkspaceSession::MoveResize(const MoveWorkspaceResizeIntent& intent)
             candidate.anchors.bottomStrip.rememberedHeight =
                 std::clamp(desiredHeight, range.minimum, range.maximum) / geometry.uiScale.Value();
         } else {
-            const SceneDockEdge edge = shell->splitter == WorkspaceShellSplitter::LeftSide
+            const SceneDockEdge edge = shell->splitter == ShellSplitter::LeftSide
                                            ? SceneDockEdge::Left
                                            : SceneDockEdge::Right;
             DUCT_TRY_ASSIGN(const float baseWidth, OuterSideWidth(geometry, edge));
@@ -2043,14 +1950,13 @@ auto WorkspaceSession::MoveResize(const MoveWorkspaceResizeIntent& intent)
         return SessionError<void>("Workspace resize target is invalid");
     }
 
-    DUCT_TRY(FinalizeWorkspaceCommand(candidate, *paneRegistry_));
+    DUCT_TRY(FinalizeCommand(candidate, *paneRegistry_));
     DUCT_TRY_ASSIGN([[maybe_unused]] auto solvedGeometry,
                     SolveCandidateGeometry(candidate, *paneRegistry_, geometry));
     return ApplyResizeCandidate(std::move(candidate));
 }
 
-auto WorkspaceSession::ReleaseResize(const ReleaseWorkspaceResizeIntent& intent)
-    -> Result<void> {
+auto Session::ReleaseResize(const ReleaseResizeIntent& intent) -> Result<void> {
     if (!std::holds_alternative<ResizeGesture>(gesture_) || intent.acceptedRevision != revision_) {
         CancelWorkspaceGesture();
         return Result<void>::Ok();
@@ -2059,46 +1965,44 @@ auto WorkspaceSession::ReleaseResize(const ReleaseWorkspaceResizeIntent& intent)
     return Result<void>::Ok();
 }
 
-auto WorkspaceSession::ResolveDockGestureHit(const WorkspaceLayout& layout,
-                                                   const WorkspaceGeometry& geometry,
-                                                   WorkspaceLogicalPoint pointer,
-                                                   WorkspaceHostId pointerHost,
-                                                   const FrozenPaneRegistry& paneRegistry,
-                                                   PaneCategory movingCategory)
+auto Session::ResolveDockGestureHit(const Layout& layout, const Geometry& geometry,
+                                    LogicalPoint pointer, HostId pointerHost,
+                                    const FrozenPaneRegistry& paneRegistry,
+                                    PaneCategory movingCategory)
     -> Result<std::optional<DockGestureHit>> {
-    if (pointerHost.kind == WorkspaceHostKind::Primary &&
+    if (pointerHost.kind == HostKind::Primary &&
         PointInRect(geometry.scopes.viewportDockHost, pointer)) {
         return Result<std::optional<DockGestureHit>>::Ok(DockGestureHit{ViewportDockGestureHit{}});
     }
-    if (pointerHost.kind == WorkspaceHostKind::Outside) {
+    if (pointerHost.kind == HostKind::Outside) {
         return Result<std::optional<DockGestureHit>>::Ok(std::nullopt);
     }
 
-    const auto belongsToHost = [&](WorkspaceNodeId node) -> Result<bool> {
+    const auto belongsToHost = [&](NodeId node) -> Result<bool> {
         std::optional<FloatingWindowId> floatingOwner;
         for (const auto& floatingRoot : layout.floatingRoots) {
             DUCT_TRY_ASSIGN(const auto contains,
-                            WorkspaceSubtreeContainsNode(layout, floatingRoot.root, node));
+                            SubtreeContainsNode(layout, floatingRoot.root, node));
             if (contains) {
                 floatingOwner = floatingRoot.windowId;
                 break;
             }
         }
-        if (pointerHost.kind == WorkspaceHostKind::Primary) {
+        if (pointerHost.kind == HostKind::Primary) {
             return Result<bool>::Ok(!floatingOwner.has_value());
         }
-        if (pointerHost.kind == WorkspaceHostKind::Floating) {
+        if (pointerHost.kind == HostKind::Floating) {
             return Result<bool>::Ok(pointerHost.floatingWindow.IsValid() &&
                                     floatingOwner == pointerHost.floatingWindow);
         }
         return Result<bool>::Ok(false);
     };
 
-    std::optional<WorkspaceNodeId> hovered;
+    std::optional<NodeId> hovered;
     float hoveredArea = 0.0F;
     for (const auto& nodeGeometry : geometry.tree.nodes) {
         const auto* node = FindNode(layout, nodeGeometry.nodeId);
-        if (node == nullptr || !std::holds_alternative<WorkspacePaneGroup>(node->content) ||
+        if (node == nullptr || !std::holds_alternative<PaneGroup>(node->content) ||
             !PointInRect(nodeGeometry.rect, pointer)) {
             continue;
         }
@@ -2123,7 +2027,7 @@ auto WorkspaceSession::ResolveDockGestureHit(const WorkspaceLayout& layout,
     return Result<std::optional<DockGestureHit>>::Ok(std::nullopt);
 }
 
-auto WorkspaceSession::PressPaneTab(const PressPaneTabIntent& intent) -> Result<void> {
+auto Session::PressPaneTab(const PressPaneTabIntent& intent) -> Result<void> {
     if (intent.baseRevision != revision_) {
         return SessionError<void>("Pane Tab press is based on a stale revision");
     }
@@ -2135,9 +2039,8 @@ auto WorkspaceSession::PressPaneTab(const PressPaneTabIntent& intent) -> Result<
         return SessionError<void>("Pane Tab press references an unregistered Pane");
     }
     const auto* sourceNode = FindNode(accepted_.layout, intent.sourcePaneGroup);
-    const auto* sourceGroup = sourceNode == nullptr
-                                  ? nullptr
-                                  : std::get_if<WorkspacePaneGroup>(&sourceNode->content);
+    const auto* sourceGroup =
+        sourceNode == nullptr ? nullptr : std::get_if<PaneGroup>(&sourceNode->content);
     if (sourceGroup == nullptr ||
         std::ranges::find(sourceGroup->tabs, intent.pane) == sourceGroup->tabs.end()) {
         return SessionError<void>("Pane Tab press Pane does not belong to its source group");
@@ -2147,7 +2050,7 @@ auto WorkspaceSession::PressPaneTab(const PressPaneTabIntent& intent) -> Result<
     gesture_ = PaneTabGesture{
         .feedback =
             {
-                .state = WorkspaceGestureState::Pressed,
+                .state = GestureState::Pressed,
                 .pane = intent.pane,
                 .sourcePaneGroup = intent.sourcePaneGroup,
                 .pointer = intent.pointer,
@@ -2159,12 +2062,9 @@ auto WorkspaceSession::PressPaneTab(const PressPaneTabIntent& intent) -> Result<
     return Result<void>::Ok();
 }
 
-auto WorkspaceSession::ResolveHostDock(const WorkspaceGeometry& geometry,
-                                             WorkspaceNodeId sourceGroup,
-                                             std::span<const PaneStableKey> movingPanes,
-                                             bool moveGroup,
-                                             WorkspaceLogicalPoint pointer) const
-    -> Result<PaneDragProposal> {
+auto Session::ResolveHostDock(const Geometry& geometry, NodeId sourceGroup,
+                              std::span<const PaneStableKey> movingPanes, bool moveGroup,
+                              LogicalPoint pointer) const -> Result<PaneDragProposal> {
     PaneDragProposal proposal{};
     const PaneDragPayload payload{
         .kind = moveGroup ? PaneDragKind::Group : PaneDragKind::Tab,
@@ -2204,11 +2104,9 @@ auto WorkspaceSession::ResolveHostDock(const WorkspaceGeometry& geometry,
     return Result<PaneDragProposal>::Ok(std::move(proposal));
 }
 
-auto WorkspaceSession::ResolvePaneDock(const WorkspaceGeometry& geometry,
-                                             WorkspaceNodeId sourceGroup,
-                                             std::span<const PaneStableKey> movingPanes,
-                                             bool moveGroup, WorkspaceNodeId hoveredGroup,
-                                             WorkspaceLogicalPoint pointer) const
+auto Session::ResolvePaneDock(const Geometry& geometry, NodeId sourceGroup,
+                              std::span<const PaneStableKey> movingPanes, bool moveGroup,
+                              NodeId hoveredGroup, LogicalPoint pointer) const
     -> Result<PaneDragProposal> {
     PaneDragProposal proposal{};
     const PaneDragPayload payload{
@@ -2218,9 +2116,8 @@ auto WorkspaceSession::ResolvePaneDock(const WorkspaceGeometry& geometry,
     };
     DUCT_TRY(ValidatePaneDrag(payload));
     const auto* hoveredNode = FindNode(accepted_.layout, hoveredGroup);
-    const auto* hovered = hoveredNode == nullptr
-                              ? nullptr
-                              : std::get_if<WorkspacePaneGroup>(&hoveredNode->content);
+    const auto* hovered =
+        hoveredNode == nullptr ? nullptr : std::get_if<PaneGroup>(&hoveredNode->content);
     if (hovered == nullptr ||
         (hoveredGroup == sourceGroup && (moveGroup || hovered->tabs.size() <= 1U))) {
         return Result<PaneDragProposal>::Ok(std::move(proposal));
@@ -2235,10 +2132,9 @@ auto WorkspaceSession::ResolvePaneDock(const WorkspaceGeometry& geometry,
             .paneGroup = hoveredGroup,
             .placement = SceneDockPlacement::Tab,
         }};
-        DUCT_TRY_ASSIGN(auto resolvedTabTarget,
-                        ResolveWorkspaceDockTargets(geometry, publishedTargets));
-        const auto targetGeometry = std::ranges::find(resolvedTabTarget, tabTarget,
-                                                      &WorkspaceDockTargetGeometry::target);
+        DUCT_TRY_ASSIGN(auto resolvedTabTarget, ResolveDockTargets(geometry, publishedTargets));
+        const auto targetGeometry =
+            std::ranges::find(resolvedTabTarget, tabTarget, &DockTargetGeometry::target);
         if (targetGeometry != resolvedTabTarget.end()) {
             const auto insertion =
                 ResolveTabInsertIndex(targetGeometry->hitRect, pointer, hovered->tabs.size());
@@ -2305,9 +2201,8 @@ auto WorkspaceSession::ResolvePaneDock(const WorkspaceGeometry& geometry,
     return Result<PaneDragProposal>::Ok(std::move(proposal));
 }
 
-auto WorkspaceSession::ResolvePaneTabProposal(const MovePaneTabIntent& intent,
-                                                    const WorkspaceGeometry* geometry,
-                                                    const PaneTabGesture& gesture) const
+auto Session::ResolvePaneTabProposal(const MovePaneTabIntent& intent, const Geometry* geometry,
+                                     const PaneTabGesture& gesture) const
     -> Result<PaneDragProposal> {
     PaneDragProposal proposal{.destinationIndex = intent.destinationIndex};
     const std::array movingPanes{gesture.feedback.pane};
@@ -2319,8 +2214,7 @@ auto WorkspaceSession::ResolvePaneTabProposal(const MovePaneTabIntent& intent,
 
     if (intent.destinationPaneGroup.has_value()) {
         if (!intent.destinationIndex.has_value() || paneRegistry_ == nullptr ||
-            geometry == nullptr ||
-            gesture.feedback.state != WorkspaceGestureState::Dragging) {
+            geometry == nullptr || gesture.feedback.state != GestureState::Dragging) {
             return Result<PaneDragProposal>::Ok(std::move(proposal));
         }
         DUCT_TRY_ASSIGN(auto prepared,
@@ -2342,7 +2236,7 @@ auto WorkspaceSession::ResolvePaneTabProposal(const MovePaneTabIntent& intent,
 
     if (!intent.destinationIndex.has_value()) {
         if (geometry == nullptr || paneRegistry_ == nullptr ||
-            gesture.feedback.state != WorkspaceGestureState::Dragging) {
+            gesture.feedback.state != GestureState::Dragging) {
             return Result<PaneDragProposal>::Ok(std::move(proposal));
         }
 
@@ -2365,9 +2259,8 @@ auto WorkspaceSession::ResolvePaneTabProposal(const MovePaneTabIntent& intent,
     }
 
     const auto* sourceNode = FindNode(accepted_.layout, gesture.feedback.sourcePaneGroup);
-    const auto* sourceGroup = sourceNode == nullptr
-                                  ? nullptr
-                                  : std::get_if<WorkspacePaneGroup>(&sourceNode->content);
+    const auto* sourceGroup =
+        sourceNode == nullptr ? nullptr : std::get_if<PaneGroup>(&sourceNode->content);
     if (sourceGroup == nullptr || *intent.destinationIndex >= sourceGroup->tabs.size()) {
         return SessionError<PaneDragProposal>("Pane Tab insertion is outside its source group");
     }
@@ -2380,13 +2273,13 @@ auto WorkspaceSession::ResolvePaneTabProposal(const MovePaneTabIntent& intent,
         return Result<PaneDragProposal>::Ok(std::move(proposal));
     }
 
-    WorkspaceAcceptedState candidate = accepted_;
-    auto moved = MoveWorkspacePaneTab(candidate.layout, gesture.feedback.sourcePaneGroup,
-                                            gesture.feedback.pane, *intent.destinationIndex);
+    workspace::AcceptedState candidate = accepted_;
+    auto moved = workspace::MovePaneTab(candidate.layout, gesture.feedback.sourcePaneGroup,
+                                        gesture.feedback.pane, *intent.destinationIndex);
     if (moved.IsErr()) {
         return Result<PaneDragProposal>::Err(std::move(moved).TakeError());
     }
-    DUCT_TRY(FinalizeWorkspaceCommand(candidate, *paneRegistry_));
+    DUCT_TRY(FinalizeCommand(candidate, *paneRegistry_));
     proposal.preparedAction = PreparedPaneAction{PreparedPaneTabReorder{
         .candidate = std::move(candidate),
         .destinationIndex = *intent.destinationIndex,
@@ -2394,8 +2287,8 @@ auto WorkspaceSession::ResolvePaneTabProposal(const MovePaneTabIntent& intent,
     return Result<PaneDragProposal>::Ok(std::move(proposal));
 }
 
-auto WorkspaceSession::MovePaneTab(const MovePaneTabIntent& intent,
-                                         const WorkspaceGeometry* geometry) -> Result<void> {
+auto Session::MovePaneTab(const MovePaneTabIntent& intent, const Geometry* geometry)
+    -> Result<void> {
     auto* paneTabGesture = std::get_if<PaneTabGesture>(&gesture_);
     if (paneTabGesture == nullptr || paneTabGesture->baseRevision != revision_ ||
         intent.acceptedRevision != revision_) {
@@ -2409,14 +2302,14 @@ auto WorkspaceSession::MovePaneTab(const MovePaneTabIntent& intent,
 
     auto& gesture = *paneTabGesture;
     gesture.feedback.pointer = intent.pointer;
-    if (gesture.feedback.state == WorkspaceGestureState::Pressed) {
+    if (gesture.feedback.state == GestureState::Pressed) {
         const float deltaX = intent.pointer.x - gesture.pressPointer.x;
         const float deltaY = intent.pointer.y - gesture.pressPointer.y;
         const float threshold = gesture.dragThreshold;
         if (deltaX * deltaX + deltaY * deltaY <= threshold * threshold) {
             return Result<void>::Ok();
         }
-        gesture.feedback.state = WorkspaceGestureState::Dragging;
+        gesture.feedback.state = GestureState::Dragging;
     }
 
     auto proposal = ResolvePaneTabProposal(intent, geometry, gesture);
@@ -2434,10 +2327,8 @@ auto WorkspaceSession::MovePaneTab(const MovePaneTabIntent& intent,
     return Result<void>::Ok();
 }
 
-auto WorkspaceSession::DetachPaneTab(const PaneTabGesture& gesture,
-                                           WorkspaceLogicalPoint pointer,
-                                           const WorkspaceGeometry& geometry)
-    -> Result<void> {
+auto Session::DetachPaneTab(const PaneTabGesture& gesture, LogicalPoint pointer,
+                            const Geometry& geometry) -> Result<void> {
     if (paneRegistry_ == nullptr) {
         return SessionError<void>("Pane Tab detach requires an initialized Pane registry");
     }
@@ -2453,9 +2344,8 @@ auto WorkspaceSession::DetachPaneTab(const PaneTabGesture& gesture,
         accepted_.layout.floatingRoots[*location.floatingRootIndex].root ==
             gesture.feedback.sourcePaneGroup) {
         const auto* sourceNode = FindNode(accepted_.layout, gesture.feedback.sourcePaneGroup);
-        const auto* sourceGroup = sourceNode == nullptr
-                                      ? nullptr
-                                      : std::get_if<WorkspacePaneGroup>(&sourceNode->content);
+        const auto* sourceGroup =
+            sourceNode == nullptr ? nullptr : std::get_if<PaneGroup>(&sourceNode->content);
         if (sourceGroup == nullptr) {
             return SessionError<void>("Pane Tab detach source group no longer exists");
         }
@@ -2470,23 +2360,22 @@ auto WorkspaceSession::DetachPaneTab(const PaneTabGesture& gesture,
     DUCT_TRY_ASSIGN(const auto sourceContract,
                     FindNodeContract(geometry, gesture.feedback.sourcePaneGroup));
     DUCT_TRY_ASSIGN(auto windowId, AllocateFloatingWindowId());
-    WorkspaceAcceptedState candidate = accepted_;
-    DUCT_TRY_ASSIGN(auto floatingRoot,
-                    ExtractWorkspacePaneTab(
-                        candidate.layout, gesture.feedback.sourcePaneGroup, gesture.feedback.pane));
+    workspace::AcceptedState candidate = accepted_;
+    DUCT_TRY_ASSIGN(
+        auto floatingRoot,
+        ExtractPaneTab(candidate.layout, gesture.feedback.sourcePaneGroup, gesture.feedback.pane));
     candidate.layout.floatingRoots.push_back({
         .windowId = windowId,
         .root = floatingRoot,
         .logicalRect = ResolveDetachedFloatingWindowRect(sourceRect, pointer, sourceContract),
     });
-    DUCT_TRY(FinalizeWorkspaceCommand(candidate, *paneRegistry_));
+    DUCT_TRY(FinalizeCommand(candidate, *paneRegistry_));
     DUCT_TRY_ASSIGN([[maybe_unused]] auto solved,
                     SolveCandidateGeometry(candidate, *paneRegistry_, geometry));
     return AcceptCandidate(std::move(candidate));
 }
 
-auto WorkspaceSession::ReleasePaneTab(const ReleasePaneTabIntent& intent,
-                                            const WorkspaceGeometry* geometry)
+auto Session::ReleasePaneTab(const ReleasePaneTabIntent& intent, const Geometry* geometry)
     -> Result<void> {
     auto* paneTabGesture = std::get_if<PaneTabGesture>(&gesture_);
     if (paneTabGesture == nullptr || intent.baseRevision != revision_ ||
@@ -2497,7 +2386,7 @@ auto WorkspaceSession::ReleasePaneTab(const ReleasePaneTabIntent& intent,
 
     auto& gesture = *paneTabGesture;
     const auto feedback = gesture.feedback;
-    if (feedback.state == WorkspaceGestureState::Pressed) {
+    if (feedback.state == GestureState::Pressed) {
         CancelWorkspaceGesture();
         if (!intent.releasedOverSourceTab) {
             return Result<void>::Ok();
@@ -2509,9 +2398,9 @@ auto WorkspaceSession::ReleasePaneTab(const ReleasePaneTabIntent& intent,
                     "Collapsed Bottom Strip Tab activation requires solved geometry");
             }
             DUCT_TRY_ASSIGN(const auto inStrip,
-                            WorkspaceSubtreeContainsNode(accepted_.layout,
-                                                               *accepted_.anchors.bottomStrip.root,
-                                                               feedback.sourcePaneGroup));
+                            SubtreeContainsNode(accepted_.layout,
+                                                *accepted_.anchors.bottomStrip.root,
+                                                feedback.sourcePaneGroup));
             if (inStrip) {
                 DUCT_TRY_ASSIGN(auto candidate, ApplyBottomStripCollapsed(
                                                     accepted_, *paneRegistry_, *geometry, false,
@@ -2520,9 +2409,8 @@ auto WorkspaceSession::ReleasePaneTab(const ReleasePaneTabIntent& intent,
             }
         }
         const auto* sourceNode = FindNode(accepted_.layout, feedback.sourcePaneGroup);
-        const auto* sourceGroup = sourceNode == nullptr
-                                      ? nullptr
-                                      : std::get_if<WorkspacePaneGroup>(&sourceNode->content);
+        const auto* sourceGroup =
+            sourceNode == nullptr ? nullptr : std::get_if<PaneGroup>(&sourceNode->content);
         if (sourceGroup != nullptr && sourceGroup->activePane == feedback.pane) {
             return Result<void>::Ok();
         }
@@ -2545,8 +2433,7 @@ auto WorkspaceSession::ReleasePaneTab(const ReleasePaneTabIntent& intent,
             return AcceptCandidate(std::move(split->candidate));
         }
     }
-    if (feedback.state == WorkspaceGestureState::Dragging &&
-        intent.pointerHost.kind == WorkspaceHostKind::Outside) {
+    if (feedback.state == GestureState::Dragging && intent.pointerHost.kind == HostKind::Outside) {
         if (geometry == nullptr) {
             CancelWorkspaceGesture();
             return Result<void>::Ok();
@@ -2564,18 +2451,18 @@ auto WorkspaceSession::ReleasePaneTab(const ReleasePaneTabIntent& intent,
     return AcceptCandidate(std::move(reorder->candidate));
 }
 
-auto WorkspaceSession::PrepareBottomStripCoverage(
-    BottomStripCoverage coverage, const WorkspaceGeometry& geometry) const
+auto Session::PrepareBottomStripCoverage(BottomStripCoverage coverage,
+                                         const Geometry& geometry) const
     -> Result<PreparedBottomStripCoverage> {
     if (paneRegistry_ == nullptr || !accepted_.anchors.bottomStrip.root.has_value()) {
         return SessionError<PreparedBottomStripCoverage>(
             "Bottom Strip coverage requires an initialized visible Bottom Strip");
     }
 
-    WorkspaceAcceptedState candidate = accepted_;
+    workspace::AcceptedState candidate = accepted_;
     auto& bottomStrip = candidate.anchors.bottomStrip;
     bottomStrip.coverage = coverage;
-    DUCT_TRY(FinalizeWorkspaceCommand(candidate, *paneRegistry_));
+    DUCT_TRY(FinalizeCommand(candidate, *paneRegistry_));
     DUCT_TRY_ASSIGN(auto candidateGeometry,
                     SolveCandidateGeometry(candidate, *paneRegistry_, geometry));
     if (!candidateGeometry.scopes.bottomStrip.has_value()) {
@@ -2583,7 +2470,7 @@ auto WorkspaceSession::PrepareBottomStripCoverage(
             "Bottom Strip coverage candidate requires solved container geometry");
     }
     const auto bottomStripRect = *candidateGeometry.scopes.bottomStrip;
-    WorkspaceDockPreviewGeometry preview{
+    DockPreviewGeometry preview{
         .affectedRect = bottomStripRect,
         .incomingRect = bottomStripRect,
     };
@@ -2594,8 +2481,8 @@ auto WorkspaceSession::PrepareBottomStripCoverage(
     });
 }
 
-auto WorkspaceSession::PressBottomStripSpanGrip(
-    const PressBottomStripSpanGripIntent& intent) -> Result<void> {
+auto Session::PressBottomStripSpanGrip(const PressBottomStripSpanGripIntent& intent)
+    -> Result<void> {
     if (intent.baseRevision != revision_) {
         return SessionError<void>("Bottom Strip Span Grip press is based on stale Workspace state");
     }
@@ -2606,7 +2493,7 @@ auto WorkspaceSession::PressBottomStripSpanGrip(
     }
     CancelWorkspaceGesture();
     gesture_ = BottomStripSpanGesture{
-        .feedback = {.state = WorkspaceGestureState::Pressed, .pointer = intent.pointer},
+        .feedback = {.state = GestureState::Pressed, .pointer = intent.pointer},
         .pressPointer = intent.pointer,
         .dragThreshold = intent.dragThreshold,
         .baseRevision = intent.baseRevision,
@@ -2614,9 +2501,8 @@ auto WorkspaceSession::PressBottomStripSpanGrip(
     return Result<void>::Ok();
 }
 
-auto WorkspaceSession::MoveBottomStripSpanGrip(
-    const MoveBottomStripSpanGripIntent& intent, const WorkspaceGeometry& geometry)
-    -> Result<void> {
+auto Session::MoveBottomStripSpanGrip(const MoveBottomStripSpanGripIntent& intent,
+                                      const Geometry& geometry) -> Result<void> {
     auto* gesture = std::get_if<BottomStripSpanGesture>(&gesture_);
     if (gesture == nullptr || gesture->baseRevision != revision_ ||
         intent.acceptedRevision != revision_) {
@@ -2631,7 +2517,7 @@ auto WorkspaceSession::MoveBottomStripSpanGrip(
 
     gesture->feedback.pointer = intent.pointer;
     gesture->holdDurationSeconds += intent.frameDeltaSeconds;
-    if (gesture->feedback.state == WorkspaceGestureState::Pressed) {
+    if (gesture->feedback.state == GestureState::Pressed) {
         const float deltaX = intent.pointer.x - gesture->pressPointer.x;
         const float deltaY = intent.pointer.y - gesture->pressPointer.y;
         const bool movedPastThreshold =
@@ -2641,7 +2527,7 @@ auto WorkspaceSession::MoveBottomStripSpanGrip(
         if (!movedPastThreshold && !heldLongEnough) {
             return Result<void>::Ok();
         }
-        gesture->feedback.state = WorkspaceGestureState::Dragging;
+        gesture->feedback.state = GestureState::Dragging;
     }
 
     std::vector<PreparedBottomStripCoverage> prepared;
@@ -2688,15 +2574,15 @@ auto WorkspaceSession::MoveBottomStripSpanGrip(
     return Result<void>::Ok();
 }
 
-auto WorkspaceSession::ReleaseBottomStripSpanGrip(
-    const ReleaseBottomStripSpanGripIntent& intent) -> Result<void> {
+auto Session::ReleaseBottomStripSpanGrip(const ReleaseBottomStripSpanGripIntent& intent)
+    -> Result<void> {
     auto* gesture = std::get_if<BottomStripSpanGesture>(&gesture_);
     if (gesture == nullptr || intent.baseRevision != revision_ ||
         gesture->baseRevision != revision_) {
         CancelWorkspaceGesture();
         return Result<void>::Ok();
     }
-    if (gesture->feedback.state != WorkspaceGestureState::Dragging ||
+    if (gesture->feedback.state != GestureState::Dragging ||
         !gesture->feedback.highlightedCoverage.has_value() ||
         !gesture->preparedCoverage.has_value() ||
         gesture->preparedCoverage->coverage != *gesture->feedback.highlightedCoverage) {
@@ -2706,8 +2592,7 @@ auto WorkspaceSession::ReleaseBottomStripSpanGrip(
     return AcceptCandidate(std::move(gesture->preparedCoverage->candidate));
 }
 
-auto WorkspaceSession::PressPaneGroupDrag(const PressPaneGroupDragIntent& intent)
-    -> Result<void> {
+auto Session::PressPaneGroupDrag(const PressPaneGroupDragIntent& intent) -> Result<void> {
     if (intent.baseRevision != revision_) {
         return SessionError<void>("Pane group drag press is based on a stale revision");
     }
@@ -2721,7 +2606,7 @@ auto WorkspaceSession::PressPaneGroupDrag(const PressPaneGroupDragIntent& intent
     gesture_ = PaneGroupDragGesture{
         .feedback =
             {
-                .state = WorkspaceGestureState::Pressed,
+                .state = GestureState::Pressed,
                 .sourcePaneGroup = intent.sourcePaneGroup,
                 .pointer = intent.pointer,
             },
@@ -2732,9 +2617,9 @@ auto WorkspaceSession::PressPaneGroupDrag(const PressPaneGroupDragIntent& intent
     return Result<void>::Ok();
 }
 
-auto WorkspaceSession::ResolvePaneGroupProposal(const MovePaneGroupDragIntent& intent,
-                                                      const WorkspaceGeometry* geometry,
-                                                      const PaneGroupDragGesture& gesture) const
+auto Session::ResolvePaneGroupProposal(const MovePaneGroupDragIntent& intent,
+                                       const Geometry* geometry,
+                                       const PaneGroupDragGesture& gesture) const
     -> Result<PaneDragProposal> {
     PaneDragProposal proposal{.destinationIndex = intent.destinationIndex};
     if (paneRegistry_ == nullptr) {
@@ -2751,7 +2636,7 @@ auto WorkspaceSession::ResolvePaneGroupProposal(const MovePaneGroupDragIntent& i
 
     if (intent.destinationPaneGroup.has_value()) {
         if (!intent.destinationIndex.has_value() ||
-            gesture.feedback.state != WorkspaceGestureState::Dragging ||
+            gesture.feedback.state != GestureState::Dragging ||
             *intent.destinationPaneGroup == gesture.feedback.sourcePaneGroup ||
             geometry == nullptr) {
             return Result<PaneDragProposal>::Ok(std::move(proposal));
@@ -2773,7 +2658,7 @@ auto WorkspaceSession::ResolvePaneGroupProposal(const MovePaneGroupDragIntent& i
         return Result<PaneDragProposal>::Ok(std::move(proposal));
     }
 
-    if (geometry == nullptr || gesture.feedback.state != WorkspaceGestureState::Dragging) {
+    if (geometry == nullptr || gesture.feedback.state != GestureState::Dragging) {
         return Result<PaneDragProposal>::Ok(std::move(proposal));
     }
 
@@ -2794,8 +2679,7 @@ auto WorkspaceSession::ResolvePaneGroupProposal(const MovePaneGroupDragIntent& i
                            std::get<PaneLeafDockGestureHit>(*gestureHit).paneGroup, intent.pointer);
 }
 
-auto WorkspaceSession::MovePaneGroupDrag(const MovePaneGroupDragIntent& intent,
-                                               const WorkspaceGeometry* geometry)
+auto Session::MovePaneGroupDrag(const MovePaneGroupDragIntent& intent, const Geometry* geometry)
     -> Result<void> {
     auto* groupGesture = std::get_if<PaneGroupDragGesture>(&gesture_);
     if (groupGesture == nullptr || groupGesture->baseRevision != revision_ ||
@@ -2810,14 +2694,14 @@ auto WorkspaceSession::MovePaneGroupDrag(const MovePaneGroupDragIntent& intent,
 
     auto& gesture = *groupGesture;
     gesture.feedback.pointer = intent.pointer;
-    if (gesture.feedback.state == WorkspaceGestureState::Pressed) {
+    if (gesture.feedback.state == GestureState::Pressed) {
         const float deltaX = intent.pointer.x - gesture.pressPointer.x;
         const float deltaY = intent.pointer.y - gesture.pressPointer.y;
         const float threshold = gesture.dragThreshold;
         if (deltaX * deltaX + deltaY * deltaY <= threshold * threshold) {
             return Result<void>::Ok();
         }
-        gesture.feedback.state = WorkspaceGestureState::Dragging;
+        gesture.feedback.state = GestureState::Dragging;
     }
 
     auto proposal = ResolvePaneGroupProposal(intent, geometry, gesture);
@@ -2835,10 +2719,8 @@ auto WorkspaceSession::MovePaneGroupDrag(const MovePaneGroupDragIntent& intent,
     return Result<void>::Ok();
 }
 
-auto WorkspaceSession::DetachPaneGroup(const PaneGroupDragGesture& gesture,
-                                             WorkspaceLogicalPoint pointer,
-                                             const WorkspaceGeometry& geometry)
-    -> Result<void> {
+auto Session::DetachPaneGroup(const PaneGroupDragGesture& gesture, LogicalPoint pointer,
+                              const Geometry& geometry) -> Result<void> {
     if (paneRegistry_ == nullptr) {
         return SessionError<void>("Pane group detach requires an initialized Pane registry");
     }
@@ -2866,23 +2748,22 @@ auto WorkspaceSession::DetachPaneGroup(const PaneGroupDragGesture& gesture,
     DUCT_TRY_ASSIGN(const auto sourceContract,
                     FindNodeContract(geometry, gesture.feedback.sourcePaneGroup));
     DUCT_TRY_ASSIGN(auto windowId, AllocateFloatingWindowId());
-    WorkspaceAcceptedState candidate = accepted_;
-    DUCT_TRY_ASSIGN(auto floatingRoot, ExtractWorkspacePaneGroup(
-                                           candidate.layout, gesture.feedback.sourcePaneGroup));
+    workspace::AcceptedState candidate = accepted_;
+    DUCT_TRY_ASSIGN(auto floatingRoot,
+                    ExtractPaneGroup(candidate.layout, gesture.feedback.sourcePaneGroup));
     candidate.layout.floatingRoots.push_back({
         .windowId = windowId,
         .root = floatingRoot,
         .logicalRect = ResolveDetachedFloatingWindowRect(sourceRect, pointer, sourceContract),
     });
-    DUCT_TRY(FinalizeWorkspaceCommand(candidate, *paneRegistry_));
+    DUCT_TRY(FinalizeCommand(candidate, *paneRegistry_));
     DUCT_TRY_ASSIGN([[maybe_unused]] auto solved,
                     SolveCandidateGeometry(candidate, *paneRegistry_, geometry));
     return AcceptCandidate(std::move(candidate));
 }
 
-auto WorkspaceSession::ReleasePaneGroupDrag(const ReleasePaneGroupDragIntent& intent,
-                                                  const WorkspaceGeometry* geometry)
-    -> Result<void> {
+auto Session::ReleasePaneGroupDrag(const ReleasePaneGroupDragIntent& intent,
+                                   const Geometry* geometry) -> Result<void> {
     auto* groupGesture = std::get_if<PaneGroupDragGesture>(&gesture_);
     if (groupGesture == nullptr || intent.baseRevision != revision_ ||
         intent.baseRevision != groupGesture->baseRevision) {
@@ -2891,7 +2772,7 @@ auto WorkspaceSession::ReleasePaneGroupDrag(const ReleasePaneGroupDragIntent& in
     }
 
     auto& gesture = *groupGesture;
-    if (gesture.feedback.state == WorkspaceGestureState::Pressed) {
+    if (gesture.feedback.state == GestureState::Pressed) {
         CancelWorkspaceGesture();
         return Result<void>::Ok();
     }
@@ -2909,7 +2790,7 @@ auto WorkspaceSession::ReleasePaneGroupDrag(const ReleasePaneGroupDragIntent& in
             return AcceptCandidate(std::move(split->candidate));
         }
     }
-    if (intent.pointerHost.kind == WorkspaceHostKind::Outside) {
+    if (intent.pointerHost.kind == HostKind::Outside) {
         if (geometry == nullptr) {
             CancelWorkspaceGesture();
             return Result<void>::Ok();
@@ -2920,8 +2801,7 @@ auto WorkspaceSession::ReleasePaneGroupDrag(const ReleasePaneGroupDragIntent& in
     return Result<void>::Ok();
 }
 
-auto WorkspaceSession::CloseFloatingWindow(const CloseFloatingWindowIntent& intent)
-    -> Result<void> {
+auto Session::CloseFloatingWindow(const CloseFloatingWindowIntent& intent) -> Result<void> {
     if (intent.baseRevision != revision_) {
         return SessionError<void>("Floating Window close is based on a stale revision");
     }
@@ -2930,8 +2810,8 @@ auto WorkspaceSession::CloseFloatingWindow(const CloseFloatingWindowIntent& inte
         return SessionError<void>(
             "Floating Window close requires an idle initialized Workspace Session");
     }
-    const auto root = std::ranges::find(accepted_.layout.floatingRoots, intent.window,
-                                        &WorkspaceFloatingRoot::windowId);
+    const auto root =
+        std::ranges::find(accepted_.layout.floatingRoots, intent.window, &FloatingRoot::windowId);
     if (root == accepted_.layout.floatingRoots.end()) {
         return SessionError<void>("Floating Window close references an unknown Window");
     }
@@ -2939,26 +2819,25 @@ auto WorkspaceSession::CloseFloatingWindow(const CloseFloatingWindowIntent& inte
     DUCT_TRY_ASSIGN(auto panes, CollectRecoveryPanes(blueprint));
     DUCT_TRY_ASSIGN(auto recoveryGroupId, NextFloatingRecoveryGroupId(accepted_.hidden));
 
-    WorkspaceAcceptedState candidate = accepted_;
+    workspace::AcceptedState candidate = accepted_;
     candidate.hidden.floatingGroups.push_back({
         .id = recoveryGroupId,
         .blueprint = std::move(blueprint),
-        .placement =
-            WorkspaceStoredFloatingRecoveryPlacement{.logicalRect = root->logicalRect},
+        .placement = StoredFloatingRecoveryPlacement{.logicalRect = root->logicalRect},
     });
     for (const auto& pane : panes) {
         candidate.hidden.panes.push_back({
             .pane = pane,
-            .recovery = WorkspaceFloatingPaneRecovery{.group = recoveryGroupId},
+            .recovery = FloatingPaneRecovery{.group = recoveryGroupId},
         });
     }
-    DUCT_TRY(ClearWorkspacePaneTree(candidate.layout, root->root));
-    DUCT_TRY(FinalizeWorkspaceCommand(candidate, *paneRegistry_));
+    DUCT_TRY(ClearPaneTree(candidate.layout, root->root));
+    DUCT_TRY(FinalizeCommand(candidate, *paneRegistry_));
     return AcceptCandidate(std::move(candidate));
 }
 
-auto WorkspaceSession::UpdateFloatingWindowPlacements(
-    std::span<const FloatingWindowPlacement> placements) -> Result<void> {
+auto Session::UpdateFloatingWindowPlacements(std::span<const FloatingWindowPlacement> placements)
+    -> Result<void> {
     if (placements.empty()) {
         return Result<void>::Ok();
     }
@@ -2968,7 +2847,7 @@ auto WorkspaceSession::UpdateFloatingWindowPlacements(
     }
 
     std::unordered_set<std::uint64_t> updatedWindows;
-    WorkspaceAcceptedState candidate = accepted_;
+    workspace::AcceptedState candidate = accepted_;
     bool changed = false;
     for (const auto& placement : placements) {
         const auto& rect = placement.logicalRect;
@@ -2979,7 +2858,7 @@ auto WorkspaceSession::UpdateFloatingWindowPlacements(
                 "Floating Window placement update requires unique valid windows and geometry");
         }
         auto root = std::ranges::find(candidate.layout.floatingRoots, placement.window,
-                                      &WorkspaceFloatingRoot::windowId);
+                                      &FloatingRoot::windowId);
         if (root == candidate.layout.floatingRoots.end()) {
             return SessionError<void>(
                 "Floating Window placement update references an unknown Window");
@@ -2998,17 +2877,16 @@ auto WorkspaceSession::UpdateFloatingWindowPlacements(
     if (!changed) {
         return Result<void>::Ok();
     }
-    DUCT_TRY(ValidateWorkspaceAcceptedState(candidate, *paneRegistry_));
+    DUCT_TRY(ValidateAcceptedState(candidate, *paneRegistry_));
     return AcceptCandidate(std::move(candidate));
 }
 
-void WorkspaceSession::CancelWorkspaceGesture() noexcept {
+void Session::CancelWorkspaceGesture() noexcept {
     gesture_ = std::monostate{};
 }
 
-auto WorkspaceSession::SetBottomStripCollapsed(
-    const SetBottomStripCollapsedIntent& intent, const WorkspaceGeometry& geometry)
-    -> Result<void> {
+auto Session::SetBottomStripCollapsed(const SetBottomStripCollapsedIntent& intent,
+                                      const Geometry& geometry) -> Result<void> {
     if (intent.baseRevision != revision_ || intent.geometryGeneration == 0) {
         return SessionError<void>("Bottom Strip collapse is based on stale geometry");
     }
@@ -3025,9 +2903,8 @@ auto WorkspaceSession::SetBottomStripCollapsed(
     return AcceptCandidate(std::move(candidate));
 }
 
-auto WorkspaceSession::SetContextDeckExpanded(
-    const SetContextDeckExpandedIntent& intent, const WorkspaceGeometry& geometry)
-    -> Result<void> {
+auto Session::SetContextDeckExpanded(const SetContextDeckExpandedIntent& intent,
+                                     const Geometry& geometry) -> Result<void> {
     if (intent.baseRevision != revision_ || intent.geometryGeneration == 0) {
         return SessionError<void>("Context Deck expand is based on stale geometry");
     }
@@ -3038,15 +2915,14 @@ auto WorkspaceSession::SetContextDeckExpanded(
         return Result<void>::Ok();
     }
 
-    WorkspaceAcceptedState candidate = accepted_;
+    workspace::AcceptedState candidate = accepted_;
     candidate.toolStation.contextDeckExpanded = intent.expanded;
-    DUCT_TRY(FinalizeWorkspaceCommand(candidate, *paneRegistry_));
+    DUCT_TRY(FinalizeCommand(candidate, *paneRegistry_));
     DUCT_TRY(ValidateCommandGeometry(candidate, *paneRegistry_, geometry, intent.sizeTier));
     return AcceptCandidate(std::move(candidate));
 }
 
-auto WorkspaceSession::AcceptCandidate(WorkspaceAcceptedState candidate)
-    -> Result<void> {
+auto Session::AcceptCandidate(workspace::AcceptedState candidate) -> Result<void> {
     if (revision_ == std::numeric_limits<std::uint64_t>::max()) {
         CancelWorkspaceGesture();
         return SessionError<void>("Workspace revision cannot advance past its maximum value");
@@ -3058,8 +2934,7 @@ auto WorkspaceSession::AcceptCandidate(WorkspaceAcceptedState candidate)
     return Result<void>::Ok();
 }
 
-auto WorkspaceSession::ApplyResizeCandidate(WorkspaceAcceptedState candidate)
-    -> Result<void> {
+auto Session::ApplyResizeCandidate(workspace::AcceptedState candidate) -> Result<void> {
     if (revision_ == std::numeric_limits<std::uint64_t>::max()) {
         CancelWorkspaceGesture();
         return SessionError<void>("Workspace revision cannot advance past its maximum value");
@@ -3070,13 +2945,11 @@ auto WorkspaceSession::ApplyResizeCandidate(WorkspaceAcceptedState candidate)
     return Result<void>::Ok();
 }
 
-auto WorkspaceSession::CreatePersistenceSnapshot() const
-    -> WorkspacePersistenceSnapshot {
+auto Session::CreatePersistenceSnapshot() const -> PersistenceSnapshot {
     return {.acceptedState = accepted_, .revision = revision_};
 }
 
-auto WorkspaceSession::AcknowledgePersistenceWrite(std::uint64_t persistedRevision)
-    -> Result<void> {
+auto Session::AcknowledgePersistenceWrite(std::uint64_t persistedRevision) -> Result<void> {
     if (persistedRevision > revision_) {
         return SessionError<void>(
             "Workspace persistence acknowledgement references a future revision");
@@ -3087,4 +2960,4 @@ auto WorkspaceSession::AcknowledgePersistenceWrite(std::uint64_t persistedRevisi
     return Result<void>::Ok();
 }
 
-} // namespace duct::editor
+} // namespace duct::editor::workspace

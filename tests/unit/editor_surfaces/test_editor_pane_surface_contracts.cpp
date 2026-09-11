@@ -12,10 +12,10 @@ namespace {
 using namespace duct::editor;
 
 constexpr std::array kViewportCells{
-    SceneViewportCellModel{"perspective", "Perspective"},
-    SceneViewportCellModel{"top", "Top"},
-    SceneViewportCellModel{"front", "Front"},
-    SceneViewportCellModel{"side", "Side"},
+    ::duct::editor::scene_viewport::CellModel{"perspective", "Perspective"},
+    ::duct::editor::scene_viewport::CellModel{"top", "Top"},
+    ::duct::editor::scene_viewport::CellModel{"front", "Front"},
+    ::duct::editor::scene_viewport::CellModel{"side", "Side"},
 };
 constexpr std::array<std::string_view, 3> kStats{"144 FPS", "2.84 M tris", "1,126 draws"};
 
@@ -74,7 +74,7 @@ TEST(EditorPaneSurfaceContracts, ToolboxRailColumnStaysPutWhenTheContextDeckOpen
 }
 
 TEST(EditorPaneSurfaceContracts, ViewportDerivesItsLayoutFromThePaneContentRect) {
-    SceneViewportPaneDesc desc{
+    ::duct::editor::scene_viewport::PaneDesc desc{
         .contentRect = {{100.0F, 80.0F}, {1100.0F, 700.0F}},
         .model = {.cells = kViewportCells,
                   .activeCellId = "perspective",
@@ -83,15 +83,15 @@ TEST(EditorPaneSurfaceContracts, ViewportDerivesItsLayoutFromThePaneContentRect)
                   .coordinateSummary = "OBJECT · WORLD"},
         .uiScale = duct::test::MakeLayoutScale(),
     };
-    EXPECT_TRUE(ValidateSceneViewportPane(desc).IsOk());
+    EXPECT_TRUE(::duct::editor::scene_viewport::ValidatePane(desc).IsOk());
 
-    desc.model.layoutMode = SceneViewportLayoutMode::Quad;
-    EXPECT_TRUE(ValidateSceneViewportPane(desc).IsOk());
+    desc.model.layoutMode = ::duct::editor::scene_viewport::LayoutMode::Quad;
+    EXPECT_TRUE(::duct::editor::scene_viewport::ValidatePane(desc).IsOk());
 
-    desc.texture = SceneViewportTextureSlot{
-        .state = SceneViewportTextureState::Valid,
+    desc.texture = ::duct::editor::scene_viewport::TextureSlot{
+        .state = ::duct::editor::scene_viewport::TextureState::Valid,
     };
-    EXPECT_TRUE(ValidateSceneViewportPane(desc).IsErr());
+    EXPECT_TRUE(::duct::editor::scene_viewport::ValidatePane(desc).IsErr());
 }
 
 } // namespace

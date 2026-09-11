@@ -195,7 +195,7 @@ struct GpuWindowTestContext {
     std::optional<duct::rhi::AdapterInfo> adapter;
     std::unique_ptr<duct::rhi::Device> device;
     duct::rhi::PresentationTargetHandle primaryPresentationTarget{};
-    std::unique_ptr<duct::gpu_runtime::GpuRuntime> gpuRuntime;
+    std::unique_ptr<duct::gpu_runtime::Runtime> gpuRuntime;
 };
 
 struct GpuWindowSetupResult {
@@ -279,7 +279,7 @@ struct GpuAdapterSelectionResult {
         return result;
     }
 
-    duct::platform::PlatformInitDesc platformDesc;
+    duct::platform::InitDesc platformDesc;
     platformDesc.appName = desc.appName;
     auto platformResult = duct::platform::Platform::Create(platformDesc);
     if (platformResult.IsErr()) {
@@ -343,8 +343,8 @@ struct GpuAdapterSelectionResult {
         return result;
     }
 
-    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
-        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = result.context.device.get()});
+    auto runtimeResult = duct::gpu_runtime::Runtime::Create(
+        duct::gpu_runtime::CreateDesc{.device = result.context.device.get()});
     if (runtimeResult.IsErr()) {
         result.status = GpuWindowSetupStatus::Fail;
         result.error = runtimeResult.GetError().Code();
@@ -353,7 +353,7 @@ struct GpuAdapterSelectionResult {
         return result;
     }
     result.context.gpuRuntime =
-        std::make_unique<duct::gpu_runtime::GpuRuntime>(std::move(runtimeResult).Unwrap());
+        std::make_unique<duct::gpu_runtime::Runtime>(std::move(runtimeResult).Unwrap());
     result.status = GpuWindowSetupStatus::Ready;
     result.step = "CreateGpuWindowTestContext";
     return result;

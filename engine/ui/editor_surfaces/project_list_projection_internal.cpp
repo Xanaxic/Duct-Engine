@@ -6,7 +6,7 @@
 #include <string_view>
 #include <utility>
 
-namespace duct::editor {
+namespace duct::editor::project_manager {
 
 namespace {
 
@@ -61,17 +61,16 @@ namespace {
 
 } // namespace
 
-auto ResolveProjectManagerProjectProjection(std::span<const ProjectManagerProjectView> projects,
-                                            std::string_view searchText, int sortPreset,
-                                            int selectedSourceIndex)
-    -> Result<ProjectManagerProjectProjection> {
+auto ResolveProjectListProjection(std::span<const ProjectView> projects,
+                                  std::string_view searchText, int sortPreset,
+                                  int selectedSourceIndex) -> Result<ProjectListProjection> {
     if (sortPreset < 0 || sortPreset > 2) {
-        return Result<ProjectManagerProjectProjection>::Err(
-            ErrorCode::InvalidData, "ProjectManager project sort preset is invalid",
-            duct::ErrorSubsystem::Editor);
+        return Result<ProjectListProjection>::Err(ErrorCode::InvalidData,
+                                                  "ProjectManager project sort preset is invalid",
+                                                  duct::ErrorSubsystem::Editor);
     }
 
-    ProjectManagerProjectProjection projection;
+    ProjectListProjection projection;
     projection.visibleSourceIndices.reserve(projects.size());
     for (std::size_t index = 0; index < projects.size(); ++index) {
         const auto& project = projects[index];
@@ -110,7 +109,7 @@ auto ResolveProjectManagerProjectProjection(std::span<const ProjectManagerProjec
     } else if (!projection.visibleSourceIndices.empty()) {
         projection.selectedSourceIndex = static_cast<int>(projection.visibleSourceIndices.front());
     }
-    return Result<ProjectManagerProjectProjection>::Ok(std::move(projection));
+    return Result<ProjectListProjection>::Ok(std::move(projection));
 }
 
-} // namespace duct::editor
+} // namespace duct::editor::project_manager

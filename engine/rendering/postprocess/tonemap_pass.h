@@ -11,7 +11,7 @@
 #include <span>
 
 namespace duct::gpu_runtime {
-class GpuRuntime;
+class Runtime;
 } // namespace duct::gpu_runtime
 
 namespace duct::postprocess {
@@ -47,20 +47,20 @@ struct TonemapPassDesc {
     float exposure = 1.0f;
 };
 
-[[nodiscard]] auto CreateTonemapPassResources(gpu_runtime::GpuRuntime& runtime,
+[[nodiscard]] auto CreateTonemapPassResources(gpu_runtime::Runtime& runtime,
                                               const TonemapPassCreateDesc& desc)
     -> Result<TonemapPassResources>;
 
-[[nodiscard]] auto BindTonemapPassInput(gpu_runtime::GpuRuntime& runtime,
+[[nodiscard]] auto BindTonemapPassInput(gpu_runtime::Runtime& runtime,
                                         TonemapPassResources& resources,
                                         rhi::TextureHandle sceneColor) -> Result<void>;
 
-[[nodiscard]] auto DestroyTonemapPassResources(gpu_runtime::GpuRuntime& runtime,
+[[nodiscard]] auto DestroyTonemapPassResources(gpu_runtime::Runtime& runtime,
                                                TonemapPassResources& resources,
                                                rhi::GpuRetirementToken completedToken)
     -> Result<void>;
 
-[[nodiscard]] auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resources,
+[[nodiscard]] auto AddTonemapPass(frame_graph::Graph& graph, TonemapPassResources& resources,
                                   const TonemapPassDesc& desc) -> Result<Image>;
 
 } // namespace duct::postprocess

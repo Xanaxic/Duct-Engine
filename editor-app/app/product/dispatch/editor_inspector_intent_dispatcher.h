@@ -9,9 +9,8 @@ namespace duct::editor {
 
 class InspectorIntentDispatcher final {
   public:
-    [[nodiscard]] auto Dispatch(InspectorUiState& state,
-                                const InspectorProjection& projection,
-                                std::span<const InspectorIntent> intents) -> Result<void>;
+    [[nodiscard]] auto Dispatch(InspectorUiState& state, const InspectorProjection& projection,
+                                std::span<const inspector::Intent> intents) -> Result<void>;
 };
 
 } // namespace duct::editor

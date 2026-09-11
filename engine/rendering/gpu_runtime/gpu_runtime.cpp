@@ -2,7 +2,7 @@
 
 namespace duct::gpu_runtime {
 
-GpuRuntime::GpuRuntime(const GpuRuntimeCreateDesc& desc) : state_(std::make_shared<State>()) {
+Runtime::Runtime(const CreateDesc& desc) : state_(std::make_shared<State>()) {
     state_->device = desc.device;
     state_->debugName = desc.debugName;
     state_->descriptorCapacities = desc.descriptorPools;
@@ -14,45 +14,45 @@ GpuRuntime::GpuRuntime(const GpuRuntimeCreateDesc& desc) : state_(std::make_shar
     state_->budgetProvider = desc.budgetProvider;
 }
 
-auto GpuRuntime::Create(const GpuRuntimeCreateDesc& desc) -> Result<GpuRuntime> {
+auto Runtime::Create(const CreateDesc& desc) -> Result<Runtime> {
     if (desc.device == nullptr) {
-        return Result<GpuRuntime>::Err(ErrorCode::InvalidData,
-                                       "GpuRuntimeCreateDesc: device must not be null",
-                                       duct::ErrorSubsystem::Rendering);
+        return Result<Runtime>::Err(ErrorCode::InvalidData,
+                                    "GpuRuntimeCreateDesc: device must not be null",
+                                    duct::ErrorSubsystem::Rendering);
     }
     if (desc.descriptorPools.global == 0 || desc.descriptorPools.frame == 0 ||
         desc.descriptorPools.transient == 0 || desc.descriptorPools.bindlessTable == 0 ||
         desc.descriptorPools.samplerCache == 0) {
-        return Result<GpuRuntime>::Err(
-            ErrorCode::InvalidData, "GpuRuntimeCreateDesc: descriptor pool capacities must be > 0",
-            duct::ErrorSubsystem::Rendering);
+        return Result<Runtime>::Err(ErrorCode::InvalidData,
+                                    "GpuRuntimeCreateDesc: descriptor pool capacities must be > 0",
+                                    duct::ErrorSubsystem::Rendering);
     }
     if (desc.bindlessTables.sampledTextures == 0 || desc.bindlessTables.storageTextures == 0 ||
         desc.bindlessTables.buffers == 0 || desc.bindlessTables.samplers == 0) {
-        return Result<GpuRuntime>::Err(
-            ErrorCode::InvalidData, "GpuRuntimeCreateDesc: bindless table capacities must be > 0",
-            duct::ErrorSubsystem::Rendering);
+        return Result<Runtime>::Err(ErrorCode::InvalidData,
+                                    "GpuRuntimeCreateDesc: bindless table capacities must be > 0",
+                                    duct::ErrorSubsystem::Rendering);
     }
     if (desc.stagingRingCapacityBytes == 0 || !IsPowerOfTwo(desc.stagingRingAlignment)) {
-        return Result<GpuRuntime>::Err(
+        return Result<Runtime>::Err(
             ErrorCode::InvalidData,
             "GpuRuntimeCreateDesc: staging ring capacity and alignment must be valid",
             duct::ErrorSubsystem::Rendering);
     }
     if (desc.readbackQueueCapacityBytes == 0) {
-        return Result<GpuRuntime>::Err(ErrorCode::InvalidData,
-                                       "GpuRuntimeCreateDesc: readback queue capacity must be > 0",
-                                       duct::ErrorSubsystem::Rendering);
+        return Result<Runtime>::Err(ErrorCode::InvalidData,
+                                    "GpuRuntimeCreateDesc: readback queue capacity must be > 0",
+                                    duct::ErrorSubsystem::Rendering);
     }
-    return Result<GpuRuntime>::Ok(GpuRuntime(desc));
+    return Result<Runtime>::Ok(Runtime(desc));
 }
 
-auto GpuRuntime::GetDevice() const noexcept -> rhi::Device& {
+auto Runtime::GetDevice() const noexcept -> rhi::Device& {
     assert(state_ && state_->device != nullptr);
     return *state_->device;
 }
 
-auto GpuRuntime::DebugName() const noexcept -> const char* {
+auto Runtime::DebugName() const noexcept -> const char* {
     assert(state_ && state_->device != nullptr);
     return state_->debugName;
 }

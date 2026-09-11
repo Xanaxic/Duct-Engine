@@ -12,31 +12,31 @@ namespace duct::rhi::d3d12 {
 
 namespace {
 
-[[nodiscard]] auto HeapName(D3D12DescriptorHeapKind kind) noexcept -> const char* {
+[[nodiscard]] auto HeapName(DescriptorHeapKind kind) noexcept -> const char* {
     switch (kind) {
-    case D3D12DescriptorHeapKind::View:
+    case DescriptorHeapKind::View:
         return "CBV/SRV/UAV";
-    case D3D12DescriptorHeapKind::Sampler:
+    case DescriptorHeapKind::Sampler:
         return "SAMPLER";
     }
     return "unknown";
 }
 
-[[nodiscard]] auto IsKnownHeapKind(D3D12DescriptorHeapKind kind) noexcept -> bool {
-    return kind == D3D12DescriptorHeapKind::View || kind == D3D12DescriptorHeapKind::Sampler;
+[[nodiscard]] auto IsKnownHeapKind(DescriptorHeapKind kind) noexcept -> bool {
+    return kind == DescriptorHeapKind::View || kind == DescriptorHeapKind::Sampler;
 }
 
-[[nodiscard]] auto HeapType(D3D12DescriptorHeapKind kind) noexcept -> D3D12_DESCRIPTOR_HEAP_TYPE {
+[[nodiscard]] auto HeapType(DescriptorHeapKind kind) noexcept -> D3D12_DESCRIPTOR_HEAP_TYPE {
     switch (kind) {
-    case D3D12DescriptorHeapKind::View:
+    case DescriptorHeapKind::View:
         return D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-    case D3D12DescriptorHeapKind::Sampler:
+    case DescriptorHeapKind::Sampler:
         return D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER;
     }
     ::duct::Fatal("D3D12DescriptorStorage", "unknown descriptor heap kind");
 }
 
-[[nodiscard]] auto ValidateBudget(const D3D12DescriptorStorageBudget& budget) -> Result<void> {
+[[nodiscard]] auto ValidateBudget(const DescriptorStorageBudget& budget) -> Result<void> {
     if (budget.viewDescriptors == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "D3D12DescriptorStorageBudget.viewDescriptors must be > 0",
@@ -50,7 +50,7 @@ namespace {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ExhaustedMessage(D3D12DescriptorHeapKind kind, std::uint32_t capacity,
+[[nodiscard]] auto ExhaustedMessage(DescriptorHeapKind kind, std::uint32_t capacity,
                                     std::uint32_t highWater) -> std::string {
     return std::string("D3D12 descriptor heap exhausted: type=") + HeapName(kind) +
            ", capacity=" + std::to_string(capacity) + ", highWater=" + std::to_string(highWater);
@@ -58,8 +58,7 @@ namespace {
 
 } // namespace
 
-auto ValidateD3D12BindlessTier(D3D12_RESOURCE_BINDING_TIER tier, const char* tableRole)
-    -> Result<void> {
+auto ValidateBindlessTier(D3D12_RESOURCE_BINDING_TIER tier, const char* tableRole) -> Result<void> {
     if (tier != D3D12_RESOURCE_BINDING_TIER_3) {
         std::string message =
             "D3D12 bindless material/scene table requires Resource Binding Tier 3";
@@ -71,12 +70,12 @@ auto ValidateD3D12BindlessTier(D3D12_RESOURCE_BINDING_TIER tier, const char* tab
     return Result<void>::Ok();
 }
 
-D3D12DescriptorStorage::D3D12DescriptorStorage(D3D12DescriptorStorageBudget budget,
-                                               HeapState viewHeap, HeapState samplerHeap)
+DescriptorStorage::DescriptorStorage(DescriptorStorageBudget budget, HeapState viewHeap,
+                                     HeapState samplerHeap)
     : budget_(budget), viewHeap_(std::move(viewHeap)), samplerHeap_(std::move(samplerHeap)) {}
 
-auto D3D12DescriptorStorage::CreateHeap(ID3D12Device& device, D3D12DescriptorHeapKind kind,
-                                        std::uint32_t capacity) -> Result<HeapState> {
+auto DescriptorStorage::CreateHeap(ID3D12Device& device, DescriptorHeapKind kind,
+                                   std::uint32_t capacity) -> Result<HeapState> {
     D3D12_DESCRIPTOR_HEAP_DESC desc{};
     desc.Type = HeapType(kind);
     desc.NumDescriptors = capacity;
@@ -85,8 +84,8 @@ auto D3D12DescriptorStorage::CreateHeap(ID3D12Device& device, D3D12DescriptorHea
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> heap;
     const HRESULT result = device.CreateDescriptorHeap(&desc, IID_PPV_ARGS(heap.GetAddressOf()));
     if (FAILED(result)) {
-        return Result<HeapState>::Err(MakeD3D12Error("ID3D12Device::CreateDescriptorHeap", result,
-                                                     ErrorCode::DescriptorPoolExhausted));
+        return Result<HeapState>::Err(MakeError("ID3D12Device::CreateDescriptorHeap", result,
+                                                ErrorCode::DescriptorPoolExhausted));
     }
 
     HeapState state;
@@ -100,26 +99,24 @@ auto D3D12DescriptorStorage::CreateHeap(ID3D12Device& device, D3D12DescriptorHea
     return Result<HeapState>::Ok(std::move(state));
 }
 
-auto D3D12DescriptorStorage::Create(ID3D12Device& device, D3D12DescriptorStorageBudget budget)
-    -> Result<D3D12DescriptorStorage> {
+auto DescriptorStorage::Create(ID3D12Device& device, DescriptorStorageBudget budget)
+    -> Result<DescriptorStorage> {
     DUCT_TRY(ValidateBudget(budget));
 
-    auto viewHeapResult = CreateHeap(device, D3D12DescriptorHeapKind::View, budget.viewDescriptors);
+    auto viewHeapResult = CreateHeap(device, DescriptorHeapKind::View, budget.viewDescriptors);
     if (viewHeapResult.IsErr()) {
-        return Result<D3D12DescriptorStorage>::Err(std::move(viewHeapResult).TakeError());
+        return Result<DescriptorStorage>::Err(std::move(viewHeapResult).TakeError());
     }
 
-    return CreateHeap(device, D3D12DescriptorHeapKind::Sampler, budget.samplerDescriptors)
+    return CreateHeap(device, DescriptorHeapKind::Sampler, budget.samplerDescriptors)
         .Map([&](auto heap) {
-            return D3D12DescriptorStorage(budget, std::move(viewHeapResult).Unwrap(),
-                                          std::move(heap));
+            return DescriptorStorage(budget, std::move(viewHeapResult).Unwrap(), std::move(heap));
         });
 }
 
-auto D3D12DescriptorStorage::Allocate(D3D12DescriptorHeapKind kind)
-    -> Result<D3D12DescriptorAllocation> {
+auto DescriptorStorage::Allocate(DescriptorHeapKind kind) -> Result<DescriptorAllocation> {
     if (!IsKnownHeapKind(kind)) {
-        return Result<D3D12DescriptorAllocation>::Err(
+        return Result<DescriptorAllocation>::Err(
             ErrorCode::InvalidData,
             "D3D12 descriptor allocation requested an unknown descriptor heap kind",
             duct::ErrorSubsystem::Rendering);
@@ -127,7 +124,7 @@ auto D3D12DescriptorStorage::Allocate(D3D12DescriptorHeapKind kind)
 
     HeapState& heap = Heap(kind);
     if (heap.freeList.empty()) {
-        return Result<D3D12DescriptorAllocation>::Err(
+        return Result<DescriptorAllocation>::Err(
             ErrorCode::DescriptorPoolExhausted,
             ExhaustedMessage(kind, static_cast<std::uint32_t>(heap.slots.size()),
                              heap.highWaterMark),
@@ -139,18 +136,17 @@ auto D3D12DescriptorStorage::Allocate(D3D12DescriptorHeapKind kind)
 
     Slot& slot = heap.slots[index];
     if (slot.state != SlotState::Free) {
-        return Result<D3D12DescriptorAllocation>::Err(
+        return Result<DescriptorAllocation>::Err(
             ErrorCode::InvalidData, "D3D12 descriptor free list referenced a non-free slot",
             duct::ErrorSubsystem::Rendering);
     }
     slot.state = SlotState::Live;
     slot.retireFenceValue = 0;
     heap.highWaterMark = (std::max)(heap.highWaterMark, LiveCount(kind));
-    return Result<D3D12DescriptorAllocation>::Ok(HandleFor(kind, index));
+    return Result<DescriptorAllocation>::Ok(HandleFor(kind, index));
 }
 
-auto D3D12DescriptorStorage::ReleaseUnreferenced(D3D12DescriptorAllocation allocation)
-    -> Result<void> {
+auto DescriptorStorage::ReleaseUnreferenced(DescriptorAllocation allocation) -> Result<void> {
     if (!IsKnownHeapKind(allocation.kind)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
@@ -188,7 +184,7 @@ auto D3D12DescriptorStorage::ReleaseUnreferenced(D3D12DescriptorAllocation alloc
     return Result<void>::Ok();
 }
 
-auto D3D12DescriptorStorage::Retire(D3D12DescriptorAllocation allocation, std::uint64_t fenceValue)
+auto DescriptorStorage::Retire(DescriptorAllocation allocation, std::uint64_t fenceValue)
     -> Result<void> {
     if (!IsKnownHeapKind(allocation.kind)) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -225,9 +221,8 @@ auto D3D12DescriptorStorage::Retire(D3D12DescriptorAllocation allocation, std::u
     return Result<void>::Ok();
 }
 
-void D3D12DescriptorStorage::ReleaseCompleted(std::uint64_t completedFenceValue) noexcept {
-    for (D3D12DescriptorHeapKind kind :
-         {D3D12DescriptorHeapKind::View, D3D12DescriptorHeapKind::Sampler}) {
+void DescriptorStorage::ReleaseCompleted(std::uint64_t completedFenceValue) noexcept {
+    for (DescriptorHeapKind kind : {DescriptorHeapKind::View, DescriptorHeapKind::Sampler}) {
         HeapState& heap = Heap(kind);
         for (std::uint32_t index = 0; index < heap.slots.size(); ++index) {
             Slot& slot = heap.slots[index];
@@ -241,7 +236,7 @@ void D3D12DescriptorStorage::ReleaseCompleted(std::uint64_t completedFenceValue)
     }
 }
 
-auto D3D12DescriptorStorage::IsLive(D3D12DescriptorAllocation allocation) const noexcept -> bool {
+auto DescriptorStorage::IsLive(DescriptorAllocation allocation) const noexcept -> bool {
     const HeapState& heap = Heap(allocation.kind);
     if (allocation.index >= heap.slots.size()) {
         return false;
@@ -250,8 +245,7 @@ auto D3D12DescriptorStorage::IsLive(D3D12DescriptorAllocation allocation) const 
     return slot.state == SlotState::Live && slot.generation == allocation.generation;
 }
 
-auto D3D12DescriptorStorage::LiveCount(D3D12DescriptorHeapKind kind) const noexcept
-    -> std::uint32_t {
+auto DescriptorStorage::LiveCount(DescriptorHeapKind kind) const noexcept -> std::uint32_t {
     const HeapState& heap = Heap(kind);
     std::uint32_t count = 0;
     for (const Slot& slot : heap.slots) {
@@ -262,24 +256,21 @@ auto D3D12DescriptorStorage::LiveCount(D3D12DescriptorHeapKind kind) const noexc
     return count;
 }
 
-auto D3D12DescriptorStorage::Capacity(D3D12DescriptorHeapKind kind) const noexcept
-    -> std::uint32_t {
+auto DescriptorStorage::Capacity(DescriptorHeapKind kind) const noexcept -> std::uint32_t {
     return static_cast<std::uint32_t>(Heap(kind).slots.size());
 }
 
-auto D3D12DescriptorStorage::HighWaterMark(D3D12DescriptorHeapKind kind) const noexcept
-    -> std::uint32_t {
+auto DescriptorStorage::HighWaterMark(DescriptorHeapKind kind) const noexcept -> std::uint32_t {
     return Heap(kind).highWaterMark;
 }
 
-auto D3D12DescriptorStorage::FreeCount(D3D12DescriptorHeapKind kind) const noexcept
-    -> std::uint32_t {
+auto DescriptorStorage::FreeCount(DescriptorHeapKind kind) const noexcept -> std::uint32_t {
     return static_cast<std::uint32_t>(Heap(kind).freeList.size());
 }
 
-auto D3D12DescriptorStorage::CaptureDescriptorHeapDiagnostics() const noexcept
+auto DescriptorStorage::CaptureDescriptorHeapDiagnostics() const noexcept
     -> DescriptorHeapDiagnostics {
-    auto captureHeap = [&](D3D12DescriptorHeapKind kind) {
+    auto captureHeap = [&](DescriptorHeapKind kind) {
         return DescriptorHeapUsage{
             .capacity = Capacity(kind),
             .liveCount = LiveCount(kind),
@@ -290,35 +281,35 @@ auto D3D12DescriptorStorage::CaptureDescriptorHeapDiagnostics() const noexcept
 
     return DescriptorHeapDiagnostics{
         .supported = true,
-        .viewDescriptors = captureHeap(D3D12DescriptorHeapKind::View),
-        .samplerDescriptors = captureHeap(D3D12DescriptorHeapKind::Sampler),
+        .viewDescriptors = captureHeap(DescriptorHeapKind::View),
+        .samplerDescriptors = captureHeap(DescriptorHeapKind::Sampler),
     };
 }
 
-auto D3D12DescriptorStorage::Heap(D3D12DescriptorHeapKind kind) noexcept -> HeapState& {
+auto DescriptorStorage::Heap(DescriptorHeapKind kind) noexcept -> HeapState& {
     switch (kind) {
-    case D3D12DescriptorHeapKind::View:
+    case DescriptorHeapKind::View:
         return viewHeap_;
-    case D3D12DescriptorHeapKind::Sampler:
+    case DescriptorHeapKind::Sampler:
         return samplerHeap_;
     }
     ::duct::Fatal("D3D12DescriptorStorage", "unknown descriptor heap kind");
 }
 
-auto D3D12DescriptorStorage::Heap(D3D12DescriptorHeapKind kind) const noexcept -> const HeapState& {
+auto DescriptorStorage::Heap(DescriptorHeapKind kind) const noexcept -> const HeapState& {
     switch (kind) {
-    case D3D12DescriptorHeapKind::View:
+    case DescriptorHeapKind::View:
         return viewHeap_;
-    case D3D12DescriptorHeapKind::Sampler:
+    case DescriptorHeapKind::Sampler:
         return samplerHeap_;
     }
     ::duct::Fatal("D3D12DescriptorStorage", "unknown descriptor heap kind");
 }
 
-auto D3D12DescriptorStorage::HandleFor(D3D12DescriptorHeapKind kind, std::uint32_t index) const
-    -> D3D12DescriptorAllocation {
+auto DescriptorStorage::HandleFor(DescriptorHeapKind kind, std::uint32_t index) const
+    -> DescriptorAllocation {
     const HeapState& heap = Heap(kind);
-    D3D12DescriptorAllocation allocation;
+    DescriptorAllocation allocation;
     allocation.kind = kind;
     allocation.index = index;
     allocation.generation = heap.slots[index].generation;
@@ -329,7 +320,7 @@ auto D3D12DescriptorStorage::HandleFor(D3D12DescriptorHeapKind kind, std::uint32
     return allocation;
 }
 
-void D3D12DescriptorStorage::AdvanceGeneration(Slot& slot) noexcept {
+void DescriptorStorage::AdvanceGeneration(Slot& slot) noexcept {
     ++slot.generation;
     if (slot.generation == 0) {
         ++slot.generation;

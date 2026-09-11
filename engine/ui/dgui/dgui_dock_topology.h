@@ -151,17 +151,17 @@ struct DockPaneInsertion {
 
 [[nodiscard]] auto ValidateDockTopology(const DockTopologySnapshot& snapshot)
     -> Result<void>;
-[[nodiscard]] auto ClassifyDguiDockHost(const DockTopologySnapshot& snapshot) noexcept
+[[nodiscard]] auto ClassifyDockHost(const DockTopologySnapshot& snapshot) noexcept
     -> DockHostClassification;
-[[nodiscard]] auto CanonicalizeDguiDockTopology(const DockTopologySnapshot& snapshot)
+[[nodiscard]] auto CanonicalizeDockTopology(const DockTopologySnapshot& snapshot)
     -> Result<DockTopologySnapshot>;
-[[nodiscard]] auto InsertDguiDockPaneRelative(const DockTopologySnapshot& snapshot,
-                                              const DockPaneInsertion& insertion)
+[[nodiscard]] auto InsertDockPaneRelative(const DockTopologySnapshot& snapshot,
+                                          const DockPaneInsertion& insertion)
     -> Result<DockTopologyMutation>;
-[[nodiscard]] auto RemoveDguiDockPane(const DockTopologySnapshot& snapshot, DockPaneId pane)
+[[nodiscard]] auto RemoveDockPane(const DockTopologySnapshot& snapshot, DockPaneId pane)
     -> Result<DockTopologyMutation>;
-[[nodiscard]] auto DiffDguiDockTopology(const DockTopologySnapshot& previous,
-                                        const DockTopologySnapshot& current)
+[[nodiscard]] auto DiffDockTopology(const DockTopologySnapshot& previous,
+                                    const DockTopologySnapshot& current)
     -> Result<std::vector<DockTopologyEvent>>;
 
 } // namespace duct::dgui

@@ -130,7 +130,7 @@ TEST_F(EditorProjectAssetsTest, CancelledFolderPreviewCannotPublishAndCreatesNoJ
     Complete();
     ASSERT_TRUE(std::filesystem::create_directory(project.contentRoot / "Empty"));
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     core::TypeRegistry types;
     auto preview = assets.PreviewTrashFolder("Empty", sceneWorld, types);
     ASSERT_TRUE(preview.IsOk());
@@ -214,8 +214,8 @@ TEST_F(EditorProjectAssetsTest, RefreshIntentStartsQueryAndPublishesNewSource) {
         std::ofstream source(project.contentRoot / "new.gltf");
         source << "source";
     }
-    const std::array<AssetBrowserIntent, 1> intents{
-        RequestAssetBrowserActionIntent{.action = AssetBrowserAction::Refresh}};
+    const std::array<asset_browser::Intent, 1> intents{
+        asset_browser::RequestActionIntent{.action = asset_browser::Action::Refresh}};
     auto dispatched = DispatchAssetBrowserIntents(
         state, projection.Unwrap(), intents, projection.Unwrap().Capabilities(), &assets);
     ASSERT_TRUE(dispatched.IsOk()) << dispatched.GetError().Message();
@@ -234,9 +234,9 @@ TEST_F(EditorProjectAssetsTest, InvalidIntentBatchDoesNotStartRefresh) {
     AssetBrowserProductState state;
     auto projection = AssetBrowserProjection::Project(catalog.Unwrap(), state);
     ASSERT_TRUE(projection.IsOk()) << projection.GetError().Message();
-    const std::array<AssetBrowserIntent, 2> intents{
-        RequestAssetBrowserActionIntent{.action = AssetBrowserAction::Refresh},
-        NavigateAssetBrowserFolderIntent{.stableId = "missing"}};
+    const std::array<asset_browser::Intent, 2> intents{
+        asset_browser::RequestActionIntent{.action = asset_browser::Action::Refresh},
+        asset_browser::NavigateFolderIntent{.stableId = "missing"}};
     auto dispatched = DispatchAssetBrowserIntents(
         state, projection.Unwrap(), intents, projection.Unwrap().Capabilities(), &assets);
     EXPECT_TRUE(dispatched.IsErr());
@@ -347,7 +347,7 @@ TEST_F(EditorProjectAssetsTest, DomainSnapshotSurvivesFrameCompletionAndAbort) {
     ASSERT_TRUE(mounted.IsOk()) << mounted.GetError().Message();
     ASSERT_TRUE(resources.vfs.Mount({"/project", project.contentRoot}).IsOk());
     ecs::World world;
-    scene::SceneWorld sceneWorld{world};
+    scene::World sceneWorld{world};
     app::EngineContext engine{};
     engine.project = &project;
     engine.jobSystem = &jobs;
@@ -545,7 +545,7 @@ TEST_F(EditorProjectAssetsTest, TrashAndRestorePublishIdentityStatesAndKeepArtif
     const auto stableId = "asset:" + core::FormatGuid(id);
     const auto artifactPath = std::string(registry.GetPath(id).Unwrap());
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     core::TypeRegistry types;
     ASSERT_TRUE(assets.Trash(stableId, sceneWorld, types).IsOk());
     EXPECT_TRUE(assets.IsSceneMutationBlocked());
@@ -577,7 +577,7 @@ TEST_F(EditorProjectAssetsTest, OpenAndSavedSceneReferencesPreventTrash) {
     const auto id = meta.Unwrap().assetId;
     const auto stableId = "asset:" + core::FormatGuid(id);
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     core::TypeRegistry types;
     auto entity = sceneWorld.CreateEntity();
     ASSERT_TRUE(entity.IsOk());
@@ -593,7 +593,7 @@ TEST_F(EditorProjectAssetsTest, OpenAndSavedSceneReferencesPreventTrash) {
     ASSERT_TRUE(
         io::WriteBinaryFileAtomic(project.contentRoot / "Saved.ductscene", bytes.Unwrap()).IsOk());
     ecs::World empty;
-    scene::SceneWorld emptyScene(empty);
+    scene::World emptyScene(empty);
     ASSERT_TRUE(assets.Trash(stableId, emptyScene, types).IsOk());
     Complete(true);
     EXPECT_TRUE(std::filesystem::exists(project.contentRoot / "mesh.gltf"));
@@ -609,7 +609,7 @@ TEST_F(EditorProjectAssetsTest, MeshPlacementValidatesSessionSourceAndRuntimeGen
     const auto id =
         asset_database::LoadSourceMeta(project.contentRoot / "mesh.gltf").Unwrap().assetId;
     const AssetDragPayload payload{project.id, assets.Snapshot()->sessionEpoch, id};
-    resource::ResourceRegistry resources(vfs);
+    resource::Registry resources(vfs);
     auto prepared = assets.PrepareMeshPlacement(payload, resources);
     ASSERT_TRUE(prepared.IsOk()) << prepared.GetError().Message();
     EXPECT_EQ(prepared.Unwrap().meshId, id);
@@ -661,7 +661,7 @@ TEST_F(EditorProjectAssetsTest, PlacedMeshUndoRedoSaveAndStartupReopenKeepPersis
     ASSERT_TRUE(resources.Initialize().IsOk());
     ASSERT_TRUE(resources.vfs.Mount({"/project", project.contentRoot}).IsOk());
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     app::EngineContext engine{};
     engine.project = &project;
     engine.jobSystem = &jobs;
@@ -697,7 +697,7 @@ TEST_F(EditorProjectAssetsTest, PlacedMeshUndoRedoSaveAndStartupReopenKeepPersis
     ASSERT_TRUE(domain.EndFrame().IsOk());
     domain.Shutdown();
     ecs::World reopenedWorld;
-    scene::SceneWorld reopenedScene(reopenedWorld);
+    scene::World reopenedScene(reopenedWorld);
     engine.world = &reopenedWorld;
     engine.sceneWorld = &reopenedScene;
     ASSERT_TRUE(domain.Initialize(engine).IsOk());
@@ -726,7 +726,7 @@ TEST_F(EditorProjectAssetsTest, UnknownContentBlocksTrashAndRestoreConflictPrese
         asset_database::LoadSourceMeta(project.contentRoot / "mesh.gltf").Unwrap().assetId;
     const auto stableId = "asset:" + core::FormatGuid(id);
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     core::TypeRegistry types;
     const auto unknown = project.contentRoot / "unknown.asset";
     ASSERT_TRUE(io::WriteTextFileAtomic(unknown, "unknown references").IsOk());
@@ -763,7 +763,7 @@ TEST_F(EditorProjectAssetsTest, PlacementRejectsMultipleSubmeshesAndMissingArtif
     ASSERT_TRUE(assets.ImportSource(source, {}).IsOk());
     Complete();
     const auto id = asset_database::LoadSourceMeta(source).Unwrap().assetId;
-    resource::ResourceRegistry resources(vfs);
+    resource::Registry resources(vfs);
     const AssetDragPayload payload{project.id, assets.Snapshot()->sessionEpoch, id};
     auto placed = assets.PrepareMeshPlacement(payload, resources);
     ASSERT_TRUE(placed.IsErr());
@@ -790,7 +790,7 @@ TEST_F(EditorProjectAssetsTest, MissingSourceKeepsPublishedRuntimeArtifactAvaila
     Complete();
     ASSERT_TRUE(registry.IsRegistered(id));
     EXPECT_EQ(registry.GetPath(id).Unwrap(), path);
-    resource::ResourceRegistry resources(vfs);
+    resource::Registry resources(vfs);
     const AssetDragPayload payload{project.id, assets.Snapshot()->sessionEpoch, id};
     EXPECT_TRUE(assets.PrepareMeshPlacement(payload, resources).IsErr());
 }
@@ -799,7 +799,7 @@ TEST_F(EditorProjectAssetsTest, RegisterAuthoredSourceWritesSidecarAndKeepsAsset
     core::TypeRegistry types;
     scene::Serializer serializer(types);
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     auto bytes = serializer.Save(sceneWorld);
     ASSERT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
     const auto scenePath = project.contentRoot / "Main.ductscene";
@@ -847,7 +847,7 @@ TEST_F(EditorProjectAssetsTest, RegisterAuthoredSourceScanningDoesNotCreateSidec
     core::TypeRegistry types;
     scene::Serializer serializer(types);
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     auto bytes = serializer.Save(sceneWorld);
     ASSERT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
     const auto scenePath = project.contentRoot / "Main.ductscene";
@@ -865,7 +865,7 @@ TEST_F(EditorProjectAssetsTest, ScanningProjectRejectsSceneSaveWithoutClearingDi
     core::TypeRegistry types;
     scene::Serializer serializer(types);
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     editor_framework::CommandStack commandStack;
     ASSERT_TRUE(assets.Open(project, jobs).IsOk());
     Complete();
@@ -887,7 +887,7 @@ TEST_F(EditorProjectAssetsTest, SaveActiveSceneRegistersNativeSource) {
     core::TypeRegistry types;
     scene::Serializer serializer(types);
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     editor_framework::EditContext editContext{.sceneWorld = &sceneWorld};
     SceneInteractionSession interaction;
     SelectionController selectionController;
@@ -937,7 +937,7 @@ TEST_F(EditorProjectAssetsTest, RegisteredSceneTrashRestoreAndRemovalValidation)
     core::TypeRegistry types;
     scene::Serializer serializer(types);
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     auto bytes = serializer.Save(sceneWorld);
     ASSERT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
     const auto scenePath = project.contentRoot / "Main.ductscene";
@@ -978,7 +978,7 @@ TEST_F(EditorProjectAssetsTest, TrashFolderInternalSceneReferencesDoNotBlock) {
     const auto id =
         asset_database::LoadSourceMeta(project.contentRoot / "Meshes/mesh.gltf").Unwrap().assetId;
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     core::TypeRegistry types;
     auto entity = sceneWorld.CreateEntity();
     ASSERT_TRUE(entity.IsOk());
@@ -994,7 +994,7 @@ TEST_F(EditorProjectAssetsTest, TrashFolderInternalSceneReferencesDoNotBlock) {
     Complete();
     const auto sceneId = asset_database::LoadSourceMeta(scenePath).Unwrap().assetId;
     ecs::World empty;
-    scene::SceneWorld emptyScene(empty);
+    scene::World emptyScene(empty);
     auto preview = assets.PreviewTrashFolder("Meshes", emptyScene, types);
     ASSERT_TRUE(preview.IsOk()) << preview.GetError().Message();
     EXPECT_TRUE(assets.IsScanning());
@@ -1021,7 +1021,7 @@ TEST_F(EditorProjectAssetsTest, TrashFolderExternalSceneReferenceLeavesDiskUncha
     const auto id =
         asset_database::LoadSourceMeta(project.contentRoot / "Meshes/mesh.gltf").Unwrap().assetId;
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     core::TypeRegistry types;
     auto entity = sceneWorld.CreateEntity();
     ASSERT_TRUE(entity.IsOk());
@@ -1034,7 +1034,7 @@ TEST_F(EditorProjectAssetsTest, TrashFolderExternalSceneReferenceLeavesDiskUncha
     ASSERT_TRUE(io::WriteBinaryFileAtomic(project.contentRoot / "Outside.ductscene", bytes.Unwrap())
                     .IsOk());
     ecs::World empty;
-    scene::SceneWorld emptyScene(empty);
+    scene::World emptyScene(empty);
     auto preview = assets.PreviewTrashFolder("Meshes", emptyScene, types);
     ASSERT_TRUE(preview.IsOk());
     Complete();
@@ -1056,7 +1056,7 @@ TEST_F(EditorProjectAssetsTest, TrashFolderUnregisteredLooseFileRefusesWholeFold
     Complete();
     ASSERT_TRUE(io::WriteTextFileAtomic(project.contentRoot / "Meshes/loose.glb", "{}").IsOk());
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     core::TypeRegistry types;
     auto preview = assets.PreviewTrashFolder("Meshes", sceneWorld, types);
     ASSERT_TRUE(preview.IsOk());
@@ -1073,7 +1073,7 @@ TEST_F(EditorProjectAssetsTest, TrashFolderDeletesEmptyDirectoryAndRejectsConten
     ASSERT_TRUE(assets.Open(project, jobs).IsOk());
     Complete();
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     core::TypeRegistry types;
     EXPECT_TRUE(assets.TrashFolder({}, sceneWorld, types).IsErr());
     ASSERT_TRUE(assets.CreateFolder("Empty").IsOk());
@@ -1091,7 +1091,7 @@ TEST_F(EditorProjectAssetsTest, TrashFolderDeletesEmptyDirectoryAndRejectsConten
 TEST_F(EditorProjectAssetsTest, TrashFolderOpenSceneDocumentRefusesAndKeepsBinding) {
     ASSERT_TRUE(std::filesystem::create_directories(project.contentRoot / "Meshes"));
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     core::TypeRegistry types;
     scene::Serializer serializer(types);
     auto bytes = serializer.Save(sceneWorld);
@@ -1123,7 +1123,7 @@ TEST_F(EditorProjectAssetsTest, TrashFolderOpenSceneDocumentRefusesAndKeepsBindi
 TEST_F(EditorProjectAssetsTest, TrashFolderDirtyOpenSceneCancelLeavesDiskUnchanged) {
     ASSERT_TRUE(std::filesystem::create_directories(project.contentRoot / "Scenes"));
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     core::TypeRegistry types;
     scene::Serializer serializer(types);
     auto bytes = serializer.Save(sceneWorld);
@@ -1155,7 +1155,7 @@ TEST_F(EditorProjectAssetsTest, TrashFolderDirtyOpenSceneCancelLeavesDiskUnchang
 TEST_F(EditorProjectAssetsTest, TrashFolderDirtyOpenSceneSaveThenCloseDeletesFolder) {
     ASSERT_TRUE(std::filesystem::create_directories(project.contentRoot / "Scenes"));
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     core::TypeRegistry types;
     scene::Serializer serializer(types);
     auto bytes = serializer.Save(sceneWorld);
@@ -1186,7 +1186,7 @@ TEST_F(EditorProjectAssetsTest, TrashFolderDirtyOpenSceneSaveThenCloseDeletesFol
 TEST_F(EditorProjectAssetsTest, TrashFolderDirtyOpenSceneDiscardThenCloseDeletesFolder) {
     ASSERT_TRUE(std::filesystem::create_directories(project.contentRoot / "Scenes"));
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     core::TypeRegistry types;
     scene::Serializer serializer(types);
     auto bytes = serializer.Save(sceneWorld);
@@ -1216,7 +1216,7 @@ TEST_F(EditorProjectAssetsTest, TrashFolderDirtyOpenSceneDiscardThenCloseDeletes
 TEST_F(EditorProjectAssetsTest, RenameFolderRelocatesDirtyOpenSceneThenSaveCloseReopen) {
     ASSERT_TRUE(std::filesystem::create_directories(project.contentRoot / "Scenes"));
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     core::TypeRegistry types;
     scene::Serializer serializer(types);
     auto bytes = serializer.Save(sceneWorld);
@@ -1262,7 +1262,7 @@ TEST_F(EditorProjectAssetsTest, RenameFolderRelocatesDirtyOpenSceneThenSaveClose
 TEST_F(EditorProjectAssetsTest, FolderRenameSyncsSceneBindingFromActiveDocument) {
     ASSERT_TRUE(std::filesystem::create_directories(project.contentRoot / "Scenes"));
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     core::TypeRegistry types;
     scene::Serializer serializer(types);
     auto bytes = serializer.Save(sceneWorld);
@@ -1322,7 +1322,7 @@ TEST_F(EditorProjectAssetsTest, BeginFrameSyncsSceneBindingAfterFolderRename) {
     ASSERT_TRUE(config::WriteProjectManifestAtomic(project, project.projectPath).IsOk());
     ASSERT_TRUE(std::filesystem::create_directories(project.contentRoot / "Scenes"));
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     core::TypeRegistry types;
     scene::Serializer serializer(types);
     auto bytes = serializer.Save(sceneWorld);
@@ -1365,7 +1365,7 @@ TEST_F(EditorProjectAssetsTest, RenameFolderRewritesDefaultSceneThenReload) {
     ASSERT_TRUE(config::WriteProjectManifestAtomic(project, project.projectPath).IsOk());
     ASSERT_TRUE(std::filesystem::create_directories(project.contentRoot / "Scenes"));
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     core::TypeRegistry types;
     scene::Serializer serializer(types);
     auto bytes = serializer.Save(sceneWorld);
@@ -1417,7 +1417,7 @@ TEST_F(EditorProjectAssetsTest, TrashFolderInterruptedJournalRecoversOnOpen) {
 TEST_F(EditorProjectAssetsTest, MoveRelocatesOpenSceneThenSaveCloseReopen) {
     ASSERT_TRUE(std::filesystem::create_directories(project.contentRoot / "Scenes"));
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     core::TypeRegistry types;
     scene::Serializer serializer(types);
     auto bytes = serializer.Save(sceneWorld);
@@ -1462,7 +1462,7 @@ TEST_F(EditorProjectAssetsTest, MoveRelocatesOpenSceneThenSaveCloseReopen) {
 TEST_F(EditorProjectAssetsTest, TrashOpenDirtySceneRefusesAndKeepsBinding) {
     ASSERT_TRUE(std::filesystem::create_directories(project.contentRoot / "Scenes"));
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     core::TypeRegistry types;
     scene::Serializer serializer(types);
     auto bytes = serializer.Save(sceneWorld);
@@ -1503,7 +1503,7 @@ TEST_F(EditorProjectAssetsTest, ClosedDefaultSceneMoveRewritesManifestAndTrashRe
     ASSERT_TRUE(config::WriteProjectManifestAtomic(project, project.projectPath).IsOk());
     ASSERT_TRUE(std::filesystem::create_directories(project.contentRoot / "Scenes"));
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     core::TypeRegistry types;
     scene::Serializer serializer(types);
     auto bytes = serializer.Save(sceneWorld);
@@ -1535,7 +1535,7 @@ TEST_F(EditorProjectAssetsTest, ClosedDefaultSceneMoveRewritesManifestAndTrashRe
 TEST_F(EditorProjectAssetsTest, OrdinaryClosedSceneMoveTrashAndRestore) {
     ASSERT_TRUE(std::filesystem::create_directories(project.contentRoot / "Scenes"));
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     core::TypeRegistry types;
     scene::Serializer serializer(types);
     auto bytes = serializer.Save(sceneWorld);
@@ -1565,7 +1565,7 @@ TEST_F(EditorProjectAssetsTest, OrdinaryClosedSceneMoveTrashAndRestore) {
 TEST_F(EditorProjectAssetsTest, NativeSceneReimportIsRejectedWhileGltfReimports) {
     ASSERT_TRUE(std::filesystem::create_directories(project.contentRoot / "Scenes"));
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     core::TypeRegistry types;
     scene::Serializer serializer(types);
     auto bytes = serializer.Save(sceneWorld);

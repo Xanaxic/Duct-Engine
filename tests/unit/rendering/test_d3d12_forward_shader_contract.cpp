@@ -61,16 +61,15 @@ TEST(D3D12ForwardShaderContract, RejectsSpirvOnlyPackageWithoutFallback) {
                  << "vertex|scene_renderer.forward|standard_pbr|vertex|POSITION|0|float3|0|12\n";
     }
 
-    auto library = ShaderLibrary::LoadFromPackageRoot(packageRoot);
+    auto library = Library::LoadFromPackageRoot(packageRoot);
     ASSERT_TRUE(library.IsOk()) << library.GetError().Message();
 
-    ShaderVariantKey key;
-    key.shader = ShaderId{"scene_renderer.forward"};
+    VariantKey key;
+    key.shader = Id{"scene_renderer.forward"};
     key.variant = "standard_pbr";
-    key.entryPoint = ShaderEntryPointId{"main"};
+    key.entryPoint = EntryPointId{"main"};
 
-    auto d3d12Package =
-        library.Unwrap().FindVariantStage(key, ShaderStage::Vertex, rhi::Backend::D3D12);
+    auto d3d12Package = library.Unwrap().FindVariantStage(key, Stage::Vertex, rhi::Backend::D3D12);
     ASSERT_TRUE(d3d12Package.IsErr());
     EXPECT_NE(std::string(d3d12Package.GetError().Message()).find("unsupported bytecode"),
               std::string::npos);
@@ -79,30 +78,30 @@ TEST(D3D12ForwardShaderContract, RejectsSpirvOnlyPackageWithoutFallback) {
 }
 
 TEST(D3D12ForwardShaderContract, AcceptsCheckedInDxilProductPackages) {
-    auto library = ShaderLibrary::LoadFromPackageRoot(RepoShaderRoot());
+    auto library = Library::LoadFromPackageRoot(RepoShaderRoot());
     ASSERT_TRUE(library.IsOk()) << library.GetError().Message();
 
     struct ExpectedPackage {
         const char* id;
         const char* variant;
-        ShaderStage stage;
+        Stage stage;
     };
     const std::array<ExpectedPackage, 8> expected{{
-        {"scene_renderer.forward", "standard_pbr", ShaderStage::Vertex},
-        {"scene_renderer.forward", "standard_pbr", ShaderStage::Fragment},
-        {"scene_renderer.skybox", "default", ShaderStage::Vertex},
-        {"scene_renderer.skybox", "default", ShaderStage::Fragment},
-        {"postprocess.tonemap", "default", ShaderStage::Vertex},
-        {"postprocess.tonemap", "default", ShaderStage::Fragment},
-        {"forward.indexed_object_mask", "default", ShaderStage::Vertex},
-        {"forward.indexed_object_mask", "default", ShaderStage::Fragment},
+        {"scene_renderer.forward", "standard_pbr", Stage::Vertex},
+        {"scene_renderer.forward", "standard_pbr", Stage::Fragment},
+        {"scene_renderer.skybox", "default", Stage::Vertex},
+        {"scene_renderer.skybox", "default", Stage::Fragment},
+        {"postprocess.tonemap", "default", Stage::Vertex},
+        {"postprocess.tonemap", "default", Stage::Fragment},
+        {"forward.indexed_object_mask", "default", Stage::Vertex},
+        {"forward.indexed_object_mask", "default", Stage::Fragment},
     }};
 
     for (const ExpectedPackage& expectedPackage : expected) {
-        ShaderVariantKey key;
-        key.shader = ShaderId{expectedPackage.id};
+        VariantKey key;
+        key.shader = Id{expectedPackage.id};
         key.variant = expectedPackage.variant;
-        key.entryPoint = ShaderEntryPointId{"main"};
+        key.entryPoint = EntryPointId{"main"};
 
         auto package =
             library.Unwrap().FindVariantStage(key, expectedPackage.stage, rhi::Backend::D3D12);

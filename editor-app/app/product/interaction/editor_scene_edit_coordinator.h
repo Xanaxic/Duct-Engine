@@ -68,11 +68,11 @@ class SceneEditCoordinator final {
     [[nodiscard]] auto ObserveGizmo(const GizmoObservation& observation,
                                     GizmoOwnerFacts ownerFacts = {}) -> Result<void>;
     [[nodiscard]] auto ActiveInspectorKey() const noexcept -> const UiKey*;
-    [[nodiscard]] auto
-    DispatchInspector(std::span<const InspectorIntent> intents,
-                      const InspectorOwnerObservation& observation,
-                      const InspectorProjection& projection,
-                      const editor_framework::ReflectionContext& reflection) -> Result<void>;
+    [[nodiscard]] auto DispatchInspector(std::span<const inspector::Intent> intents,
+                                         const inspector::OwnerObservation& observation,
+                                         const InspectorProjection& projection,
+                                         const editor_framework::ReflectionContext& reflection)
+        -> Result<void>;
     [[nodiscard]] auto CancelActive(InteractionCancelReason reason) -> Result<void>;
 
   private:

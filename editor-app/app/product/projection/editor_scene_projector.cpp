@@ -15,10 +15,10 @@ namespace duct::editor {
 namespace {
 
 constexpr std::array kCells{
-    SceneViewportCellModel{.stableId = "perspective", .viewLabel = "Perspective"},
-    SceneViewportCellModel{.stableId = "top", .viewLabel = "Top"},
-    SceneViewportCellModel{.stableId = "front", .viewLabel = "Front"},
-    SceneViewportCellModel{.stableId = "side", .viewLabel = "Side"},
+    scene_viewport::CellModel{.stableId = "perspective", .viewLabel = "Perspective"},
+    scene_viewport::CellModel{.stableId = "top", .viewLabel = "Top"},
+    scene_viewport::CellModel{.stableId = "front", .viewLabel = "Front"},
+    scene_viewport::CellModel{.stableId = "side", .viewLabel = "Side"},
 };
 
 [[nodiscard]] auto ActiveCellId(SceneViewportView view) noexcept -> std::string_view {
@@ -68,9 +68,9 @@ auto IsValidSceneViewportView(SceneViewportView view) noexcept -> bool {
 }
 
 auto ValidateSceneViewportUiState(const SceneViewportUiState& state) -> Result<void> {
-    if (!IsValidSceneViewportLayoutMode(state.layoutMode) ||
+    if (!scene_viewport::IsValidLayoutMode(state.layoutMode) ||
         !IsValidSceneViewportView(state.activeView) ||
-        (state.layoutMode == SceneViewportLayoutMode::Single &&
+        (state.layoutMode == scene_viewport::LayoutMode::Single &&
          state.activeView != SceneViewportView::Perspective)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
@@ -91,9 +91,9 @@ auto SceneProjection::Project(const SceneProjectorInput& input)
             ErrorSubsystem::Editor);
     }
 
-    const bool validTexture = input.texture.state == SceneViewportTextureState::Valid;
+    const bool validTexture = input.texture.state == scene_viewport::TextureState::Valid;
     const bool unavailableTexture =
-        input.texture.state == SceneViewportTextureState::Unavailable;
+        input.texture.state == scene_viewport::TextureState::Unavailable;
     const bool deviceLost =
         input.frame.viewportDiagnostic == ViewportPreviewDiagnosticState::DeviceLost;
     const std::string_view unavailableReason = !input.texture.unavailableReason.empty()
@@ -127,7 +127,7 @@ auto SceneProjection::Project(const SceneProjectorInput& input)
     projection.RebuildViews();
 
     auto model = projection.View().viewport;
-    DUCT_TRY(ValidateSceneViewportModel(model));
+    DUCT_TRY(scene_viewport::ValidateModel(model));
     return Result<SceneProjection>::Ok(std::move(projection));
 }
 

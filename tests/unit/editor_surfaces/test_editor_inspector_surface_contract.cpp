@@ -49,7 +49,7 @@ struct InspectorFixture {
     duct::ui_runtime::IconRegistry icons;
     duct::ui_runtime::TexturePolicy texturePolicy;
     duct::ui_runtime::UiDrawContext ui;
-    duct::editor::InspectorFonts fonts;
+    duct::editor::inspector::Fonts fonts;
 
     explicit InspectorFixture(float userScale = 1.0F) {
         TestFontResolver resolver;
@@ -82,7 +82,7 @@ struct InspectorFixture {
     }
 };
 
-[[nodiscard]] auto MakeStyle() -> duct::editor::InspectorStyle {
+[[nodiscard]] auto MakeStyle() -> duct::editor::inspector::Style {
     return {
         .panel = 0xFF181818U,
         .toolbar = 0xFF202020U,
@@ -106,50 +106,49 @@ struct InspectorFixture {
     };
 }
 
-[[nodiscard]] auto
-DrawInspector(duct::dgui::Runtime& runtime, InspectorFixture& fixture,
-              const duct::editor::InspectorModel& model,
-              duct::dgui::Rect rect = {.min = {.x = 10.0F, .y = 10.0F},
-                                           .max = {.x = 330.0F, .y = 240.0F}},
-              std::optional<duct::dgui::InputState> inputOverride = std::nullopt,
-              float uiScale = 1.0F) -> duct::Result<duct::editor::InspectorResult> {
+[[nodiscard]] auto DrawInspector(duct::dgui::Runtime& runtime, InspectorFixture& fixture,
+                                 const duct::editor::inspector::Model& model,
+                                 duct::dgui::Rect rect = {.min = {.x = 10.0F, .y = 10.0F},
+                                                          .max = {.x = 330.0F, .y = 240.0F}},
+                                 std::optional<duct::dgui::InputState> inputOverride = std::nullopt,
+                                 float uiScale = 1.0F)
+    -> duct::Result<duct::editor::inspector::DrawResult> {
     duct::dgui::test::ImGuiWindowScope window{"inspector", 360.0F, 280.0F};
     auto ui = fixture.ui;
     auto scaleEnvironment = duct::ui_runtime::MakeScaleEnvironment(1.0F, uiScale);
     if (scaleEnvironment.IsErr()) {
-        return duct::Result<duct::editor::InspectorResult>::Err(
+        return duct::Result<duct::editor::inspector::DrawResult>::Err(
             std::move(scaleEnvironment).TakeError());
     }
     ui.scale = scaleEnvironment.Unwrap();
     auto frameResult = duct::dgui::test::BeginFrame(runtime, ui);
     if (frameResult.IsErr()) {
-        return duct::Result<duct::editor::InspectorResult>::Err(
+        return duct::Result<duct::editor::inspector::DrawResult>::Err(
             std::move(frameResult).TakeError());
     }
     auto frame = std::move(frameResult).Unwrap();
     auto canvasResult = duct::dgui::Canvas::Create(frame);
     if (canvasResult.IsErr()) {
-        return duct::Result<duct::editor::InspectorResult>::Err(
+        return duct::Result<duct::editor::inspector::DrawResult>::Err(
             std::move(canvasResult).TakeError());
     }
     auto canvas = std::move(canvasResult).Unwrap();
     auto input = duct::dgui::QueryInputState(frame.Context());
     if (input.IsErr()) {
-        return duct::Result<duct::editor::InspectorResult>::Err(std::move(input).TakeError());
+        return duct::Result<duct::editor::inspector::DrawResult>::Err(std::move(input).TakeError());
     }
-    auto result =
-        duct::editor::DrawInspector(canvas, frame.Context(),
-                                          {.rect = rect,
-                                           .model = model,
-                                           .fonts = fixture.fonts,
-                                           .style = MakeStyle(),
-                                           .input = inputOverride.value_or(input.Unwrap())});
+    auto result = duct::editor::inspector::Draw(canvas, frame.Context(),
+                                                {.rect = rect,
+                                                 .model = model,
+                                                 .fonts = fixture.fonts,
+                                                 .style = MakeStyle(),
+                                                 .input = inputOverride.value_or(input.Unwrap())});
     auto ended = frame.End();
     if (result.IsErr()) {
         return result;
     }
     if (ended.IsErr()) {
-        return duct::Result<duct::editor::InspectorResult>::Err(std::move(ended).TakeError());
+        return duct::Result<duct::editor::inspector::DrawResult>::Err(std::move(ended).TakeError());
     }
     return result;
 }
@@ -160,16 +159,16 @@ namespace duct::editor::test {
 
 TEST(EditorInspectorContract, RejectsDuplicateSectionIds) {
     constexpr std::array rows{
-        InspectorRowModel{InspectorTextRowModel{.label = "Value", .value = "1"}},
+        inspector::RowModel{inspector::TextRowModel{.label = "Value", .value = "1"}},
     };
     const std::array sections{
-        InspectorSectionModel{
+        inspector::SectionModel{
             .key = UiKey{1}, .title = "FIRST", .bodySurfaceHeight = 27.0F, .rows = rows},
-        InspectorSectionModel{
+        inspector::SectionModel{
             .key = UiKey{1}, .title = "SECOND", .bodySurfaceHeight = 27.0F, .rows = rows},
     };
 
-    EXPECT_TRUE(ValidateInspectorModel(
+    EXPECT_TRUE(inspector::ValidateModel(
                     {.identity = {.name = "Entity", .typeLabel = "Actor", .status = "Static"},
                      .sections = sections})
                     .IsErr());
@@ -177,45 +176,45 @@ TEST(EditorInspectorContract, RejectsDuplicateSectionIds) {
 
 TEST(EditorInspectorContract, AcceptsTypedEditableReadOnlyAndUnsupportedRows) {
     constexpr std::array enumOptions{
-        InspectorEnumOptionModel{.label = "Perspective", .rawValue = 0},
-        InspectorEnumOptionModel{.label = "Orthographic", .rawValue = 1},
+        inspector::EnumOptionModel{.label = "Perspective", .rawValue = 0},
+        inspector::EnumOptionModel{.label = "Orthographic", .rawValue = 1},
     };
     const std::array rows{
-        InspectorRowModel{InspectorBoolRowModel{
+        inspector::RowModel{inspector::BoolRowModel{
             .key = UiKey{21},
             .label = "Active",
             .checked = true,
-            .access = InspectorPropertyAccess::Editable,
+            .access = inspector::PropertyAccess::Editable,
         }},
-        InspectorRowModel{InspectorIntegerRowModel{
-            .key = UiKey{22}, .label = "Priority", .value = 2}},
-        InspectorRowModel{
-            InspectorFloatRowModel{.key = UiKey{23}, .label = "Fov Y", .value = 1.2F}},
-        InspectorRowModel{InspectorFloat3RowModel{
+        inspector::RowModel{
+            inspector::IntegerRowModel{.key = UiKey{22}, .label = "Priority", .value = 2}},
+        inspector::RowModel{
+            inspector::FloatRowModel{.key = UiKey{23}, .label = "Fov Y", .value = 1.2F}},
+        inspector::RowModel{inspector::Float3RowModel{
             .key = UiKey{24}, .label = "Position", .value = {1.0F, 2.0F, 3.0F}}},
-        InspectorRowModel{InspectorEnumRowModel{
+        inspector::RowModel{inspector::EnumRowModel{
             .key = UiKey{25},
             .label = "Projection",
             .options = enumOptions,
             .rawValue = 0,
         }},
-        InspectorRowModel{InspectorTextRowModel{
+        inspector::RowModel{inspector::TextRowModel{
             .key = UiKey{26},
             .label = "Name",
             .value = "Camera Rig",
-            .access = InspectorPropertyAccess::ReadOnly,
+            .access = inspector::PropertyAccess::ReadOnly,
         }},
-        InspectorRowModel{InspectorUnsupportedRowModel{
+        inspector::RowModel{inspector::UnsupportedRowModel{
             .key = UiKey{27}, .label = "Rotation", .typeLabel = "Quaternion"}},
     };
-    const std::array sections{InspectorSectionModel{
+    const std::array sections{inspector::SectionModel{
         .key = UiKey{20},
         .title = "CAMERA",
         .bodySurfaceHeight = 165.0F,
         .rows = rows,
     }};
 
-    const auto valid = ValidateInspectorModel(
+    const auto valid = inspector::ValidateModel(
         {.identity = {.name = "Camera Rig", .typeLabel = "Scene Entity", .status = "Editable"},
          .sections = sections});
 
@@ -227,16 +226,16 @@ TEST(EditorInspectorContract, DrawsEditableFloat3WithinItsPropertyRow) {
     InspectorFixture fixture;
     dgui::Runtime runtime;
     constexpr std::array rows{
-        InspectorRowModel{InspectorFloat3RowModel{
+        inspector::RowModel{inspector::Float3RowModel{
             .key = UiKey{24}, .label = "Position", .value = {1.0F, 2.0F, 3.0F}}},
     };
-    const std::array sections{InspectorSectionModel{
+    const std::array sections{inspector::SectionModel{
         .key = UiKey{20},
         .title = "TRANSFORM",
         .bodySurfaceHeight = 23.0F,
         .rows = rows,
     }};
-    const InspectorModel model{
+    const inspector::Model model{
         .identity = {.name = "Delete Root", .typeLabel = "Scene Entity", .status = "Editable"},
         .sections = sections,
     };
@@ -248,21 +247,23 @@ TEST(EditorInspectorContract, DrawsEditableFloat3WithinItsPropertyRow) {
 
 TEST(EditorInspectorContract, StoresExplicitPropertyEditPhases) {
     const UiKey key{31};
-    InspectorResult result{
+    inspector::DrawResult result{
         .intents = {
-            EditInspectorPropertyIntent{.key = key, .phase = PropertyEditPhase::Begin},
-            EditInspectorPropertyIntent{
-                .key = key, .phase = PropertyEditPhase::Update, .value = 4.0F},
-            EditInspectorPropertyIntent{.key = key, .phase = PropertyEditPhase::Commit},
-            EditInspectorPropertyIntent{.key = key, .phase = PropertyEditPhase::Cancel},
+            inspector::EditPropertyIntent{.key = key, .phase = inspector::PropertyEditPhase::Begin},
+            inspector::EditPropertyIntent{
+                .key = key, .phase = inspector::PropertyEditPhase::Update, .value = 4.0F},
+            inspector::EditPropertyIntent{.key = key,
+                                          .phase = inspector::PropertyEditPhase::Commit},
+            inspector::EditPropertyIntent{.key = key,
+                                          .phase = inspector::PropertyEditPhase::Cancel},
         }};
 
     ASSERT_EQ(result.intents.size(), 4U);
     for (std::size_t index = 0; index < result.intents.size(); ++index) {
-        const auto* edit = std::get_if<EditInspectorPropertyIntent>(&result.intents[index]);
+        const auto* edit = std::get_if<inspector::EditPropertyIntent>(&result.intents[index]);
         ASSERT_NE(edit, nullptr);
         EXPECT_EQ(edit->key, key);
-        EXPECT_EQ(edit->phase, static_cast<PropertyEditPhase>(index));
+        EXPECT_EQ(edit->phase, static_cast<inspector::PropertyEditPhase>(index));
     }
 }
 
@@ -271,18 +272,18 @@ TEST(EditorInspectorContract, ContinuousLeaveEmitsCancelNotCommit) {
     InspectorFixture fixture;
     dgui::Runtime runtime;
     constexpr std::array rows{
-        InspectorRowModel{InspectorFloatRowModel{
+        inspector::RowModel{inspector::FloatRowModel{
             .key = UiKey{23}, .label = "Fov Y", .value = 1.2F, .editing = true}},
-        InspectorRowModel{InspectorIntegerRowModel{
+        inspector::RowModel{inspector::IntegerRowModel{
             .key = UiKey{22}, .label = "Priority", .value = 2, .editing = false}},
     };
-    const std::array sections{InspectorSectionModel{
+    const std::array sections{inspector::SectionModel{
         .key = UiKey{20},
         .title = "CAMERA",
         .bodySurfaceHeight = 46.0F,
         .rows = rows,
     }};
-    const InspectorModel model{
+    const inspector::Model model{
         .identity = {.name = "Camera Rig", .typeLabel = "Scene Entity", .status = "Editable"},
         .sections = sections,
     };
@@ -290,17 +291,17 @@ TEST(EditorInspectorContract, ContinuousLeaveEmitsCancelNotCommit) {
     input.primaryPointerDown = true;
     input.pointerPosition = {.x = 8000.0F, .y = 8000.0F};
 
-    auto drawn = DrawInspector(runtime, fixture, model,
-                               {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 330.0F, .y = 240.0F}},
-                               input);
+    auto drawn =
+        DrawInspector(runtime, fixture, model,
+                      {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 330.0F, .y = 240.0F}}, input);
 
     ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
     EXPECT_TRUE(drawn.Unwrap().owner.paneDrawn);
     ASSERT_EQ(drawn.Unwrap().intents.size(), 1U);
-    const auto* edit = std::get_if<EditInspectorPropertyIntent>(&drawn.Unwrap().intents[0]);
+    const auto* edit = std::get_if<inspector::EditPropertyIntent>(&drawn.Unwrap().intents[0]);
     ASSERT_NE(edit, nullptr);
     EXPECT_EQ(edit->key, UiKey{23});
-    EXPECT_EQ(edit->phase, PropertyEditPhase::Cancel);
+    EXPECT_EQ(edit->phase, inspector::PropertyEditPhase::Cancel);
 }
 
 TEST(EditorInspectorContract, ContinuousReleaseOutsideEmitsCancelNotCommit) {
@@ -308,16 +309,16 @@ TEST(EditorInspectorContract, ContinuousReleaseOutsideEmitsCancelNotCommit) {
     InspectorFixture fixture;
     dgui::Runtime runtime;
     constexpr std::array rows{
-        InspectorRowModel{InspectorFloatRowModel{
+        inspector::RowModel{inspector::FloatRowModel{
             .key = UiKey{23}, .label = "Fov Y", .value = 1.2F, .editing = true}},
     };
-    const std::array sections{InspectorSectionModel{
+    const std::array sections{inspector::SectionModel{
         .key = UiKey{20},
         .title = "CAMERA",
         .bodySurfaceHeight = 23.0F,
         .rows = rows,
     }};
-    const InspectorModel model{
+    const inspector::Model model{
         .identity = {.name = "Camera Rig", .typeLabel = "Scene Entity", .status = "Editable"},
         .sections = sections,
     };
@@ -325,15 +326,15 @@ TEST(EditorInspectorContract, ContinuousReleaseOutsideEmitsCancelNotCommit) {
     input.primaryPointerReleased = true;
     input.pointerPosition = {.x = 8000.0F, .y = 8000.0F};
 
-    auto drawn = DrawInspector(runtime, fixture, model,
-                               {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 330.0F, .y = 240.0F}},
-                               input);
+    auto drawn =
+        DrawInspector(runtime, fixture, model,
+                      {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 330.0F, .y = 240.0F}}, input);
 
     ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
     ASSERT_EQ(drawn.Unwrap().intents.size(), 1U);
-    const auto* edit = std::get_if<EditInspectorPropertyIntent>(&drawn.Unwrap().intents[0]);
+    const auto* edit = std::get_if<inspector::EditPropertyIntent>(&drawn.Unwrap().intents[0]);
     ASSERT_NE(edit, nullptr);
-    EXPECT_EQ(edit->phase, PropertyEditPhase::Cancel);
+    EXPECT_EQ(edit->phase, inspector::PropertyEditPhase::Cancel);
 }
 
 TEST(EditorInspectorContract, ContinuousFloat3ReleaseInsideEmitsSingleCommit) {
@@ -341,19 +342,16 @@ TEST(EditorInspectorContract, ContinuousFloat3ReleaseInsideEmitsSingleCommit) {
     InspectorFixture fixture;
     dgui::Runtime runtime;
     constexpr std::array rows{
-        InspectorRowModel{InspectorFloat3RowModel{
-            .key = UiKey{24},
-            .label = "Position",
-            .value = {1.0F, 2.0F, 3.0F},
-            .editing = true}},
+        inspector::RowModel{inspector::Float3RowModel{
+            .key = UiKey{24}, .label = "Position", .value = {1.0F, 2.0F, 3.0F}, .editing = true}},
     };
-    const std::array sections{InspectorSectionModel{
+    const std::array sections{inspector::SectionModel{
         .key = UiKey{20},
         .title = "TRANSFORM",
         .bodySurfaceHeight = 23.0F,
         .rows = rows,
     }};
-    const InspectorModel model{
+    const inspector::Model model{
         .identity = {.name = "Delete Root", .typeLabel = "Scene Entity", .status = "Editable"},
         .sections = sections,
     };
@@ -361,23 +359,23 @@ TEST(EditorInspectorContract, ContinuousFloat3ReleaseInsideEmitsSingleCommit) {
     input.primaryPointerReleased = true;
     input.pointerPosition = {.x = 180.0F, .y = 130.0F};
 
-    auto drawn = DrawInspector(runtime, fixture, model,
-                               {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 330.0F, .y = 240.0F}},
-                               input);
+    auto drawn =
+        DrawInspector(runtime, fixture, model,
+                      {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 330.0F, .y = 240.0F}}, input);
 
     ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
     EXPECT_TRUE(drawn.Unwrap().owner.pointerInsideControl);
     std::size_t commits = 0;
     std::size_t cancels = 0;
     for (const auto& intent : drawn.Unwrap().intents) {
-        const auto* edit = std::get_if<EditInspectorPropertyIntent>(&intent);
+        const auto* edit = std::get_if<inspector::EditPropertyIntent>(&intent);
         if (edit == nullptr) {
             continue;
         }
-        if (edit->phase == PropertyEditPhase::Commit) {
+        if (edit->phase == inspector::PropertyEditPhase::Commit) {
             ++commits;
         }
-        if (edit->phase == PropertyEditPhase::Cancel) {
+        if (edit->phase == inspector::PropertyEditPhase::Cancel) {
             ++cancels;
         }
     }
@@ -390,16 +388,16 @@ TEST(EditorInspectorContract, ContinuousReleaseWithoutEditingDoesNotCommit) {
     InspectorFixture fixture;
     dgui::Runtime runtime;
     constexpr std::array rows{
-        InspectorRowModel{InspectorFloat3RowModel{
+        inspector::RowModel{inspector::Float3RowModel{
             .key = UiKey{24}, .label = "Position", .value = {1.0F, 2.0F, 3.0F}}},
     };
-    const std::array sections{InspectorSectionModel{
+    const std::array sections{inspector::SectionModel{
         .key = UiKey{20},
         .title = "TRANSFORM",
         .bodySurfaceHeight = 23.0F,
         .rows = rows,
     }};
-    const InspectorModel model{
+    const inspector::Model model{
         .identity = {.name = "Delete Root", .typeLabel = "Scene Entity", .status = "Editable"},
         .sections = sections,
     };
@@ -407,16 +405,16 @@ TEST(EditorInspectorContract, ContinuousReleaseWithoutEditingDoesNotCommit) {
     input.primaryPointerReleased = true;
     input.pointerPosition = {.x = 180.0F, .y = 130.0F};
 
-    auto drawn = DrawInspector(runtime, fixture, model,
-                               {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 330.0F, .y = 240.0F}},
-                               input);
+    auto drawn =
+        DrawInspector(runtime, fixture, model,
+                      {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 330.0F, .y = 240.0F}}, input);
 
     ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
     for (const auto& intent : drawn.Unwrap().intents) {
-        const auto* edit = std::get_if<EditInspectorPropertyIntent>(&intent);
+        const auto* edit = std::get_if<inspector::EditPropertyIntent>(&intent);
         if (edit != nullptr) {
-            EXPECT_NE(edit->phase, PropertyEditPhase::Commit);
-            EXPECT_NE(edit->phase, PropertyEditPhase::Cancel);
+            EXPECT_NE(edit->phase, inspector::PropertyEditPhase::Commit);
+            EXPECT_NE(edit->phase, inspector::PropertyEditPhase::Cancel);
         }
     }
 }
@@ -426,11 +424,11 @@ TEST(EditorInspectorContract, SkipsTransientEmptySectionsViewportAtHighScale) {
     InspectorFixture fixture(1.5F);
     dgui::Runtime runtime;
     constexpr std::array rows{
-        InspectorRowModel{InspectorTextRowModel{.label = "Value", .value = "1"}},
+        inspector::RowModel{inspector::TextRowModel{.label = "Value", .value = "1"}},
     };
-    const std::array sections{InspectorSectionModel{
+    const std::array sections{inspector::SectionModel{
         .key = UiKey{10}, .title = "TRANSFORM", .bodySurfaceHeight = 27.0F, .rows = rows}};
-    const InspectorModel model{
+    const inspector::Model model{
         .identity = {.name = "Entity", .typeLabel = "Actor", .status = "Static"},
         .sections = sections,
     };
@@ -448,13 +446,13 @@ TEST(EditorInspectorInteraction, ReturnsOwningSectionIntentWithoutMutatingModel)
     InspectorFixture fixture;
     dgui::Runtime runtime;
     constexpr std::array rows{
-        InspectorRowModel{InspectorTextRowModel{.label = "Value", .value = "1"}},
+        inspector::RowModel{inspector::TextRowModel{.label = "Value", .value = "1"}},
     };
     const std::array sections{
-        InspectorSectionModel{
+        inspector::SectionModel{
             .key = UiKey{10}, .title = "TRANSFORM", .bodySurfaceHeight = 27.0F, .rows = rows},
     };
-    const InspectorModel model{
+    const inspector::Model model{
         .identity = {.name = "Entity", .typeLabel = "Actor", .status = "Static"},
         .sections = sections,
     };
@@ -470,7 +468,7 @@ TEST(EditorInspectorInteraction, ReturnsOwningSectionIntentWithoutMutatingModel)
     ASSERT_TRUE(released.IsOk()) << released.GetError().Message();
     ASSERT_EQ(released.Unwrap().intents.size(), 1U);
     const auto* expanded =
-        std::get_if<SetInspectorSectionExpandedIntent>(&released.Unwrap().intents[0]);
+        std::get_if<inspector::SetSectionExpandedIntent>(&released.Unwrap().intents[0]);
     ASSERT_NE(expanded, nullptr);
     EXPECT_EQ(expanded->key, UiKey{10});
     EXPECT_FALSE(expanded->expanded);
@@ -482,20 +480,18 @@ TEST(EditorInspectorInteraction, ReturnsClampedScrollIntentWithoutMutatingModel)
     InspectorFixture fixture;
     dgui::Runtime runtime;
     constexpr std::array rows{
-        InspectorRowModel{InspectorBoolRowModel{.label = "One"}},
-        InspectorRowModel{InspectorBoolRowModel{.label = "Two"}},
-        InspectorRowModel{InspectorBoolRowModel{.label = "Three"}},
-        InspectorRowModel{InspectorBoolRowModel{.label = "Four"}},
-        InspectorRowModel{InspectorBoolRowModel{.label = "Five"}},
-        InspectorRowModel{InspectorBoolRowModel{.label = "Six"}},
+        inspector::RowModel{inspector::BoolRowModel{.label = "One"}},
+        inspector::RowModel{inspector::BoolRowModel{.label = "Two"}},
+        inspector::RowModel{inspector::BoolRowModel{.label = "Three"}},
+        inspector::RowModel{inspector::BoolRowModel{.label = "Four"}},
+        inspector::RowModel{inspector::BoolRowModel{.label = "Five"}},
+        inspector::RowModel{inspector::BoolRowModel{.label = "Six"}},
     };
     const std::array sections{
-        InspectorSectionModel{.key = UiKey{11},
-                                    .title = "RENDERING",
-                                    .bodySurfaceHeight = 138.0F,
-                                    .rows = rows},
+        inspector::SectionModel{
+            .key = UiKey{11}, .title = "RENDERING", .bodySurfaceHeight = 138.0F, .rows = rows},
     };
-    const InspectorModel model{
+    const inspector::Model model{
         .identity = {.name = "Entity", .typeLabel = "Actor", .status = "Static"},
         .sections = sections,
     };
@@ -504,11 +500,11 @@ TEST(EditorInspectorInteraction, ReturnsClampedScrollIntentWithoutMutatingModel)
         DrawInspector(runtime, fixture, model,
                       {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 330.0F, .y = 150.0F}},
                       dgui::InputState{.pointerPosition = {.x = 100.0F, .y = 110.0F},
-                                           .scrollDelta = {.x = 0.0F, .y = -1.0F}});
+                                       .scrollDelta = {.x = 0.0F, .y = -1.0F}});
 
     ASSERT_TRUE(scrolled.IsOk()) << scrolled.GetError().Message();
     ASSERT_EQ(scrolled.Unwrap().intents.size(), 1U);
-    const auto* scroll = std::get_if<SetInspectorScrollIntent>(&scrolled.Unwrap().intents[0]);
+    const auto* scroll = std::get_if<inspector::SetScrollIntent>(&scrolled.Unwrap().intents[0]);
     ASSERT_NE(scroll, nullptr);
     EXPECT_FLOAT_EQ(scroll->offset, 34.0F);
     EXPECT_FLOAT_EQ(model.scrollOffset, 0.0F);

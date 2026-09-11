@@ -7,14 +7,14 @@
 namespace duct::editor {
 
 struct SceneWorkspaceLayoutMetrics {
-    WorkspaceLogicalExtent workspaceExtent;
-    WorkspaceLogicalExtent viewportUsableMinimum;
-    WorkspaceLogicalExtent toolStationUsableMinimum;
+    workspace::LogicalExtent workspaceExtent;
+    workspace::LogicalExtent viewportUsableMinimum;
+    workspace::LogicalExtent toolStationUsableMinimum;
     float splitterThickness = 0.0F;
 };
 
 struct SceneWorkspaceDefaultLayout {
-    WorkspaceLayout layout;
+    workspace::Layout layout;
     SceneWorkspaceAnchors anchors;
 };
 

@@ -24,21 +24,20 @@ namespace duct::rhi::vulkan {
 
 // ── VulkanDescriptorLayout ───────────────────────────────────────
 
-VulkanDescriptorLayout::VulkanDescriptorLayout(VkDevice device, VkDescriptorSetLayout layout)
+DescriptorLayout::DescriptorLayout(VkDevice device, VkDescriptorSetLayout layout)
     : device_(device), layout_(layout) {}
 
-VulkanDescriptorLayout::~VulkanDescriptorLayout() {
+DescriptorLayout::~DescriptorLayout() {
     Destroy();
 }
 
-VulkanDescriptorLayout::VulkanDescriptorLayout(VulkanDescriptorLayout&& other) noexcept
+DescriptorLayout::DescriptorLayout(DescriptorLayout&& other) noexcept
     : device_(other.device_), layout_(other.layout_) {
     other.device_ = VK_NULL_HANDLE;
     other.layout_ = VK_NULL_HANDLE;
 }
 
-auto VulkanDescriptorLayout::operator=(VulkanDescriptorLayout&& other) noexcept
-    -> VulkanDescriptorLayout& {
+auto DescriptorLayout::operator=(DescriptorLayout&& other) noexcept -> DescriptorLayout& {
     if (this != &other) {
         Destroy();
         device_ = other.device_;
@@ -49,12 +48,12 @@ auto VulkanDescriptorLayout::operator=(VulkanDescriptorLayout&& other) noexcept
     return *this;
 }
 
-auto VulkanDescriptorLayout::Create(VkDevice device, const BindGroupLayoutDesc& desc)
-    -> Result<VulkanDescriptorLayout> {
+auto DescriptorLayout::Create(VkDevice device, const BindGroupLayoutDesc& desc)
+    -> Result<DescriptorLayout> {
     // Validate descriptor.
     auto validationResult = rhi::Validate(desc);
     if (validationResult.IsErr()) {
-        return Result<VulkanDescriptorLayout>::Err(std::move(validationResult).TakeError());
+        return Result<DescriptorLayout>::Err(std::move(validationResult).TakeError());
     }
 
     // Convert bindings to Vulkan types.
@@ -78,7 +77,7 @@ auto VulkanDescriptorLayout::Create(VkDevice device, const BindGroupLayoutDesc& 
     VkDescriptorSetLayout layout = VK_NULL_HANDLE;
     const VkResult result = vkCreateDescriptorSetLayout(device, &createInfo, nullptr, &layout);
     if (result != VK_SUCCESS) {
-        return Result<VulkanDescriptorLayout>::Err(MakeVkError("vkCreateDescriptorSetLayout", result));
+        return Result<DescriptorLayout>::Err(MakeVkError("vkCreateDescriptorSetLayout", result));
     }
 
     // Debug naming (best-effort).
@@ -90,10 +89,10 @@ auto VulkanDescriptorLayout::Create(VkDevice device, const BindGroupLayoutDesc& 
     DUCT_LOG_DEBUG(log::Category{"Vulkan"}, "Bind group layout created: name=%s, bindings=%zu",
                    desc.debugName ? desc.debugName : "(unnamed)", vkBindings.size());
 
-    return Result<VulkanDescriptorLayout>::Ok(VulkanDescriptorLayout(device, layout));
+    return Result<DescriptorLayout>::Ok(DescriptorLayout(device, layout));
 }
 
-void VulkanDescriptorLayout::Destroy() noexcept {
+void DescriptorLayout::Destroy() noexcept {
     if (layout_ != VK_NULL_HANDLE && device_ != VK_NULL_HANDLE) {
         vkDestroyDescriptorSetLayout(device_, layout_, nullptr);
     }

@@ -37,7 +37,7 @@ struct ViewportPreviewDiagnostic {
 
 struct ViewportPaneObservation {
     platform::WindowId window;
-    SceneViewportPaneGeometry geometry{};
+    scene_viewport::PaneGeometry geometry{};
     ViewportSize renderSize{};
 };
 
@@ -62,9 +62,9 @@ class ViewportController {
     [[nodiscard]] static auto MakeRenderSize(float logicalWidth, float logicalHeight,
                                              float dpiScale) -> Result<ViewportSize>;
     [[nodiscard]] auto BuildCameraView(const ViewportSize& renderSize) const
-        -> Result<scene::SceneCameraView>;
+        -> Result<scene::CameraView>;
 
-    [[nodiscard]] auto SubmitSceneCameraView() -> Result<scene::SceneCameraView>;
+    [[nodiscard]] auto SubmitSceneCameraView() -> Result<scene::CameraView>;
 
     void BeginViewportLayoutFrame() noexcept;
     void ClearViewportInputOwnership() noexcept;
@@ -74,14 +74,14 @@ class ViewportController {
     [[nodiscard]] auto LastImageFocused() const noexcept -> bool;
     [[nodiscard]] auto LastPaneHovered() const noexcept -> bool;
     [[nodiscard]] auto ObserveViewportPane(platform::WindowId window,
-                                           const SceneViewportPaneGeometry& geometry)
+                                           const scene_viewport::PaneGeometry& geometry)
         -> Result<void>;
 
     [[nodiscard]] auto ApplyViewportRenderSize(std::uint32_t fallbackWidth,
                                                std::uint32_t fallbackHeight)
         -> Result<ViewportSize>;
 
-    [[nodiscard]] auto BuildCurrentCameraView() const -> Result<scene::SceneCameraView>;
+    [[nodiscard]] auto BuildCurrentCameraView() const -> Result<scene::CameraView>;
 
     [[nodiscard]] auto
     BuildAnalyticGridOverlayConfig(const ui_theme::RuntimeStore& theme) const

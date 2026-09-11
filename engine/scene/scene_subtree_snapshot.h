@@ -11,7 +11,7 @@
 
 namespace duct::scene {
 
-class SceneWorld;
+class World;
 namespace detail {
 class SceneSnapshotOperations;
 } // namespace detail
@@ -50,7 +50,7 @@ class SubtreeSnapshot final {
     duct::core::SceneEntityId rootId{};
     std::vector<EntitySnapshot> entities{};
 
-    friend class SceneWorld;
+    friend class World;
     friend class detail::SceneSnapshotOperations;
 };
 

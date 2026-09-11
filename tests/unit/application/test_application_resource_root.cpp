@@ -324,7 +324,7 @@ TEST(ApplicationCreateError, PreservesPlatformFailureOrigin) {
     constexpr auto invalidPreference =
         static_cast<duct::platform::WindowSystemPreference>(255);
 
-    auto baseline = duct::platform::Platform::Create(duct::platform::PlatformInitDesc{
+    auto baseline = duct::platform::Platform::Create(duct::platform::InitDesc{
         .windowSystemPreference = invalidPreference,
     });
     ASSERT_TRUE(baseline.IsErr());

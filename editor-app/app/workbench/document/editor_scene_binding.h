@@ -10,7 +10,7 @@ struct EngineContext;
 
 namespace duct::scene {
 class Serializer;
-class SceneWorld;
+class World;
 struct LoadReport;
 } // namespace duct::scene
 

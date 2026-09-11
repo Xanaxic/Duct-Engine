@@ -32,9 +32,9 @@ using duct::rhi::BufferUsage;
 using duct::rhi::MemoryUsage;
 using duct::tests::rendering::MockDevice;
 
-[[nodiscard]] auto CreateRuntime(MockDevice& device) -> duct::gpu_runtime::GpuRuntime {
-    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
-        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
+[[nodiscard]] auto CreateRuntime(MockDevice& device) -> duct::gpu_runtime::Runtime {
+    auto runtimeResult =
+        duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{.device = &device});
     EXPECT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     return std::move(runtimeResult).Unwrap();
 }

@@ -18,7 +18,7 @@ struct Event;
 
 namespace sdl3 {
 
-struct SdlEventWindowContext {
+struct EventWindowContext {
     WindowId id{};
     SDL_WindowID nativeId = 0;
     SDL_Window* window = nullptr;
@@ -40,7 +40,7 @@ struct SdlEventWindowContext {
 [[nodiscard]] auto IsUnownedPointerEvent(const SDL_Event& sdlEvent) noexcept -> bool;
 
 /// Stable backend-private name used in event-pump diagnostics.
-[[nodiscard]] auto SdlEventTypeName(Uint32 type) noexcept -> const char*;
+[[nodiscard]] auto EventTypeName(Uint32 type) noexcept -> const char*;
 
 // Convert a single SDL_Event into zero or more duct::platform::Events.
 //
@@ -54,8 +54,7 @@ struct SdlEventWindowContext {
 //   in half is never allowed; silent truncation is never allowed.
 // - Returns Err only if an internal conversion error occurs (e.g. a text payload cannot be
 //   represented at all).  Queue-push failures are the caller's responsibility.
-[[nodiscard]] auto ConvertEvent(const SDL_Event& sdlEvent,
-                                const SdlEventWindowContext& windowContext,
+[[nodiscard]] auto ConvertEvent(const SDL_Event& sdlEvent, const EventWindowContext& windowContext,
                                 std::vector<Event>& outEvents) -> Result<void>;
 
 } // namespace sdl3

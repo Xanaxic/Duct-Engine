@@ -22,12 +22,12 @@ class EngineBuiltinResourcesTest : public ::testing::Test {
         auto mountResult = duct::app::InitializeEngineResources(
             assetRegistry_, vfs_, DUCT_ENGINE_RESOURCE_DIR);
         EXPECT_TRUE(mountResult.IsOk()) << mountResult.GetError().Message();
-        registry_ = std::make_unique<duct::resource::ResourceRegistry>(vfs_);
+        registry_ = std::make_unique<duct::resource::Registry>(vfs_);
     }
 
     duct::io::VFS vfs_{};
     duct::resource::AssetRegistry assetRegistry_{};
-    std::unique_ptr<duct::resource::ResourceRegistry> registry_;
+    std::unique_ptr<duct::resource::Registry> registry_;
 };
 
 TEST_F(EngineBuiltinResourcesTest, PreviewSceneResourcesLoadFromEngineMount) {
@@ -115,5 +115,5 @@ TEST_F(EngineBuiltinResourcesTest, BrdfLutLoadsFromEngineMount) {
         assetRegistry_.GetRegisteredTypeHash(duct::scene_renderer::kBrdfLutAssetId);
     ASSERT_TRUE(registeredType.IsOk()) << registeredType.GetError().Message();
     EXPECT_EQ(registeredType.Unwrap(),
-              duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeHash());
+              duct::resource::Traits<duct::resource::TextureResource>::GetTypeHash());
 }

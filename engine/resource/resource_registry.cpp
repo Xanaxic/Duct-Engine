@@ -4,7 +4,7 @@
 
 namespace duct::resource {
 
-ResourceRegistry::ResourceRegistry(duct::io::VFS& vfs)
+Registry::Registry(duct::io::VFS& vfs)
     : vfs_(&vfs)
 #if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
       ,
@@ -13,9 +13,9 @@ ResourceRegistry::ResourceRegistry(duct::io::VFS& vfs)
 {
 }
 
-ResourceRegistry::~ResourceRegistry() = default;
+Registry::~Registry() = default;
 
-ResourceRegistry::ResourceRegistry(ResourceRegistry&& other) noexcept
+Registry::Registry(Registry&& other) noexcept
     : vfs_(other.vfs_), slots_(std::move(other.slots_)), freeList_(std::move(other.freeList_)),
       pathIndex_(std::move(other.pathIndex_)), loadedCount_(other.loadedCount_)
 #if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
@@ -30,7 +30,7 @@ ResourceRegistry::ResourceRegistry(ResourceRegistry&& other) noexcept
 #endif
 }
 
-ResourceRegistry& ResourceRegistry::operator=(ResourceRegistry&& other) noexcept {
+Registry& Registry::operator=(Registry&& other) noexcept {
     if (this != &other) {
         vfs_ = other.vfs_;
         slots_ = std::move(other.slots_);
@@ -50,23 +50,23 @@ ResourceRegistry& ResourceRegistry::operator=(ResourceRegistry&& other) noexcept
     return *this;
 }
 
-auto ResourceRegistry::GetLoadedCount() const noexcept -> std::size_t {
+auto Registry::GetLoadedCount() const noexcept -> std::size_t {
     CheckOwnerThread();
     return loadedCount_;
 }
 
-auto ResourceRegistry::GetSlotCount() const noexcept -> std::size_t {
+auto Registry::GetSlotCount() const noexcept -> std::size_t {
     CheckOwnerThread();
     return slots_.size();
 }
 
-auto ResourceRegistry::GetVFS() noexcept -> duct::io::VFS& {
+auto Registry::GetVFS() noexcept -> duct::io::VFS& {
     CheckOwnerThread();
     DUCT_ASSERT(vfs_ != nullptr, "ResourceRegistry::GetVFS called on moved-from registry");
     return *vfs_;
 }
 
-auto ResourceRegistry::NormalizeResourcePath(std::string_view path) -> Result<std::string> {
+auto Registry::NormalizeResourcePath(std::string_view path) -> Result<std::string> {
     if (path.empty()) {
         return Result<std::string>::Err(ErrorCode::InvalidPath, "Resource path is empty",
                                         duct::ErrorSubsystem::Resource);
@@ -116,15 +116,15 @@ auto ResourceRegistry::NormalizeResourcePath(std::string_view path) -> Result<st
     return Result<std::string>::Ok(std::move(result));
 }
 
-auto ResourceRegistry::ToSlotIndex(std::uint32_t handleIndex) noexcept -> std::uint32_t {
+auto Registry::ToSlotIndex(std::uint32_t handleIndex) noexcept -> std::uint32_t {
     return handleIndex - 1;
 }
 
-auto ResourceRegistry::ToHandleIndex(std::uint32_t slotIndex) noexcept -> std::uint32_t {
+auto Registry::ToHandleIndex(std::uint32_t slotIndex) noexcept -> std::uint32_t {
     return slotIndex + 1;
 }
 
-auto ResourceRegistry::ValidateHandle(std::uint32_t handleIndex, std::uint32_t generation) const
+auto Registry::ValidateHandle(std::uint32_t handleIndex, std::uint32_t generation) const
     -> Result<std::uint32_t> {
     if (handleIndex == 0) {
         return Result<std::uint32_t>::Err(ErrorCode::ResourceNotFound, "Handle index is zero",
@@ -147,7 +147,7 @@ auto ResourceRegistry::ValidateHandle(std::uint32_t handleIndex, std::uint32_t g
     return Result<std::uint32_t>::Ok(slotIdx);
 }
 
-void ResourceRegistry::CheckOwnerThread() const noexcept {
+void Registry::CheckOwnerThread() const noexcept {
 #if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
     DUCT_ASSERT(std::this_thread::get_id() == ownerThread_,
                 "ResourceRegistry: cross-thread access detected");

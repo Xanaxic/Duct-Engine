@@ -19,7 +19,7 @@ namespace duct::rhi::d3d12 {
 
 using namespace device_detail;
 
-void D3D12Device::Impl::ReleaseBufferResources(D3D12BufferRecord& record) noexcept {
+void Device::Impl::ReleaseBufferResources(BufferRecord& record) noexcept {
     record.resource.Reset();
     if (record.allocation.IsValid()) {
         gpuAllocator_.Release(record.allocation);
@@ -28,7 +28,7 @@ void D3D12Device::Impl::ReleaseBufferResources(D3D12BufferRecord& record) noexce
         const BackingBlockHandle backingHandle = record.backingBlock;
         auto backing = registries_.backingBlocks.Lookup(backingHandle, "ReleaseBuffer backing");
         if (backing.IsOk()) {
-            D3D12BackingBlockRecord& backingRecord = backing.Unwrap().get();
+            BackingBlockRecord& backingRecord = backing.Unwrap().get();
             auto release =
                 ReleasePlacedBackingReference(backingRecord, "ReleaseBuffer backing");
             if (release.IsErr()) {
@@ -45,7 +45,7 @@ void D3D12Device::Impl::ReleaseBufferResources(D3D12BufferRecord& record) noexce
     }
 }
 
-void D3D12Device::Impl::ReleaseTextureResources(D3D12TextureRecord& record) noexcept {
+void Device::Impl::ReleaseTextureResources(TextureRecord& record) noexcept {
     record.rtvHeap.Reset();
     record.dsvHeap.Reset();
     record.hasRtv = false;
@@ -58,7 +58,7 @@ void D3D12Device::Impl::ReleaseTextureResources(D3D12TextureRecord& record) noex
         const BackingBlockHandle backingHandle = record.backingBlock;
         auto backing = registries_.backingBlocks.Lookup(backingHandle, "ReleaseTexture backing");
         if (backing.IsOk()) {
-            D3D12BackingBlockRecord& backingRecord = backing.Unwrap().get();
+            BackingBlockRecord& backingRecord = backing.Unwrap().get();
             auto release =
                 ReleasePlacedBackingReference(backingRecord, "ReleaseTexture backing");
             if (release.IsErr()) {
@@ -75,8 +75,8 @@ void D3D12Device::Impl::ReleaseTextureResources(D3D12TextureRecord& record) noex
     }
 }
 
-void D3D12Device::Impl::FinalizeBackingBlockRelease(
-    BackingBlockHandle handle, D3D12BackingBlockRecord& record) noexcept {
+void Device::Impl::FinalizeBackingBlockRelease(BackingBlockHandle handle,
+                                               BackingBlockRecord& record) noexcept {
     if (!record.releaseRequested || record.livePlacedResourceCount != 0) {
         return;
     }
@@ -84,51 +84,46 @@ void D3D12Device::Impl::FinalizeBackingBlockRelease(
     registries_.backingBlocks.Destroy(handle);
 }
 
-void D3D12Device::Impl::ReleaseRetiredResources() noexcept {
+void Device::Impl::ReleaseRetiredResources() noexcept {
     const GpuProgressValue completed = RefreshCompletedGpuProgress();
     if (!completed.IsValid()) {
         return;
     }
-    registries_.buffers.ForEachRecord([this, completed](std::uint32_t, D3D12BufferRecord& record) {
-        if (record.state == D3D12RegistryRecordState::Retired &&
-            !(record.retireProgress > completed)) {
+    registries_.buffers.ForEachRecord([this, completed](std::uint32_t, BufferRecord& record) {
+        if (record.state == RegistryRecordState::Retired && !(record.retireProgress > completed)) {
             ReleaseBufferResources(record);
         }
     });
-    registries_.textures.ForEachRecord(
-        [this, completed](std::uint32_t, D3D12TextureRecord& record) {
-            if (record.state == D3D12RegistryRecordState::Retired &&
-                !(record.retireProgress > completed)) {
-                ReleaseTextureResources(record);
-            }
-        });
-    registries_.pipelineLayouts.ForEachRecord(
-        [completed](std::uint32_t, D3D12PipelineLayoutRecord& record) {
-            if (record.state == D3D12RegistryRecordState::Retired &&
-                !(record.retireProgress > completed)) {
-                record.bindGroupLayouts.clear();
-                record.pushConstantRanges.clear();
-                record.rootSignature = RootSignature{};
-                record.rootSignaturePlan = RootSignaturePlan{};
-            }
-        });
-    registries_.graphicsPipelines.ForEachRecord(
-        [completed](std::uint32_t, D3D12GraphicsPipelineRecord& record) {
-            if (record.state == D3D12RegistryRecordState::Retired &&
-                !(record.retireProgress > completed)) {
-                record.pipeline = D3D12GraphicsPipeline{};
-                record.vertexShader.Reset();
-                record.fragmentShader.Reset();
-                record.pipelineLayout.Reset();
-            }
-        });
+    registries_.textures.ForEachRecord([this, completed](std::uint32_t, TextureRecord& record) {
+        if (record.state == RegistryRecordState::Retired && !(record.retireProgress > completed)) {
+            ReleaseTextureResources(record);
+        }
+    });
+    registries_.pipelineLayouts.ForEachRecord([completed](std::uint32_t,
+                                                          PipelineLayoutRecord& record) {
+        if (record.state == RegistryRecordState::Retired && !(record.retireProgress > completed)) {
+            record.bindGroupLayouts.clear();
+            record.pushConstantRanges.clear();
+            record.rootSignature = RootSignature{};
+            record.rootSignaturePlan = RootSignaturePlan{};
+        }
+    });
+    registries_.graphicsPipelines.ForEachRecord([completed](std::uint32_t,
+                                                            GraphicsPipelineRecord& record) {
+        if (record.state == RegistryRecordState::Retired && !(record.retireProgress > completed)) {
+            record.pipeline = GraphicsPipeline{};
+            record.vertexShader.Reset();
+            record.fragmentShader.Reset();
+            record.pipelineLayout.Reset();
+        }
+    });
     registries_.buffers.ReleaseRetired(completed);
     registries_.textures.ReleaseRetired(completed);
     registries_.pipelineLayouts.ReleaseRetired(completed);
     registries_.graphicsPipelines.ReleaseRetired(completed);
 }
 
-[[nodiscard]] auto D3D12Device::Impl::CreateTextureAttachmentViews(D3D12TextureRecord& record)
+[[nodiscard]] auto Device::Impl::CreateTextureAttachmentViews(TextureRecord& record)
     -> Result<void> {
     if (HasAnyFlag(record.info.usage, TextureUsage::ColorAttachment)) {
         D3D12_DESCRIPTOR_HEAP_DESC heapDesc{};
@@ -137,9 +132,9 @@ void D3D12Device::Impl::ReleaseRetiredResources() noexcept {
         HRESULT result =
             device_->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(record.rtvHeap.GetAddressOf()));
         if (FAILED(result)) {
-            return Result<void>::Err(MakeD3D12Error(deviceLostTracker_,
-                                                    "ID3D12Device::CreateDescriptorHeap(RTV)",
-                                                    result, device_.Get()));
+            return Result<void>::Err(MakeError(deviceLostTracker_,
+                                               "ID3D12Device::CreateDescriptorHeap(RTV)", result,
+                                               device_.Get()));
         }
         record.rtv = record.rtvHeap->GetCPUDescriptorHandleForHeapStart();
         device_->CreateRenderTargetView(record.resource.Get(), nullptr, record.rtv);
@@ -153,9 +148,9 @@ void D3D12Device::Impl::ReleaseRetiredResources() noexcept {
         HRESULT result =
             device_->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(record.dsvHeap.GetAddressOf()));
         if (FAILED(result)) {
-            return Result<void>::Err(MakeD3D12Error(deviceLostTracker_,
-                                                    "ID3D12Device::CreateDescriptorHeap(DSV)",
-                                                    result, device_.Get()));
+            return Result<void>::Err(MakeError(deviceLostTracker_,
+                                               "ID3D12Device::CreateDescriptorHeap(DSV)", result,
+                                               device_.Get()));
         }
         record.dsv = record.dsvHeap->GetCPUDescriptorHandleForHeapStart();
         record.readOnlyDsv = record.dsv;
@@ -178,7 +173,7 @@ void D3D12Device::Impl::ReleaseRetiredResources() noexcept {
     return Result<void>::Ok();
 }
 
-auto D3D12Device::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> {
+auto Device::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> {
     if (!impl_ || !impl_->device_) {
         return Result<BufferHandle>::Err(ErrorCode::NotInitialized,
                                          "D3D12 CreateBuffer requires an initialized device",
@@ -215,18 +210,18 @@ auto D3D12Device::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> {
         impl_->registries_.buffers.Destroy(handle);
         return Result<BufferHandle>::Err(std::move(recordResult).TakeError());
     }
-    D3D12BufferRecord& record = recordResult.Unwrap().get();
+    BufferRecord& record = recordResult.Unwrap().get();
     record.resource = std::move(allocation.resource);
     record.allocation = std::move(allocation.allocation);
     record.desc = desc;
     record.info = MakeBufferInfo(desc);
-    record.debugName = D3D12DebugName(desc.debugName);
+    record.debugName = DebugName(desc.debugName);
     record.currentState = ResourceState::Common;
     record.nativeState = nativeInitialState;
     return Result<BufferHandle>::Ok(handle);
 }
 
-void D3D12Device::DestroyBuffer(BufferHandle handle) noexcept {
+void Device::DestroyBuffer(BufferHandle handle) noexcept {
     if (!impl_) {
         return;
     }
@@ -239,7 +234,7 @@ void D3D12Device::DestroyBuffer(BufferHandle handle) noexcept {
     if (recordResult.IsErr()) {
         return;
     }
-    D3D12BufferRecord& record = recordResult.Unwrap().get();
+    BufferRecord& record = recordResult.Unwrap().get();
     if (record.lastUseProgress.IsValid()) {
         auto retire =
             impl_->registries_.buffers.Retire(handle, record.lastUseProgress, "DestroyBuffer");
@@ -253,7 +248,7 @@ void D3D12Device::DestroyBuffer(BufferHandle handle) noexcept {
     impl_->registries_.buffers.Destroy(handle);
 }
 
-auto D3D12Device::GetPlacedBufferRequirements(const BufferDesc& desc, GpuMemoryDomain domain) const
+auto Device::GetPlacedBufferRequirements(const BufferDesc& desc, GpuMemoryDomain domain) const
     -> Result<PlacedResourceRequirements> {
     if (!impl_ || !impl_->device_) {
         return Result<PlacedResourceRequirements>::Err(
@@ -295,8 +290,7 @@ auto D3D12Device::GetPlacedBufferRequirements(const BufferDesc& desc, GpuMemoryD
         });
 }
 
-auto D3D12Device::GetPlacedTextureRequirements(const TextureDesc& desc,
-                                               GpuMemoryDomain domain) const
+auto Device::GetPlacedTextureRequirements(const TextureDesc& desc, GpuMemoryDomain domain) const
     -> Result<PlacedResourceRequirements> {
     if (!impl_ || !impl_->device_) {
         return Result<PlacedResourceRequirements>::Err(
@@ -330,8 +324,7 @@ auto D3D12Device::GetPlacedTextureRequirements(const TextureDesc& desc,
         });
 }
 
-auto D3D12Device::MergePlacedRequirements(
-    std::span<const PlacedResourceRequirements> requirements) const
+auto Device::MergePlacedRequirements(std::span<const PlacedResourceRequirements> requirements) const
     -> Result<MergedBackingRequirement> {
     if (!impl_ || !impl_->device_) {
         return Result<MergedBackingRequirement>::Err(
@@ -423,8 +416,7 @@ auto D3D12Device::MergePlacedRequirements(
     return Result<MergedBackingRequirement>::Ok(merged);
 }
 
-auto D3D12Device::AllocateBackingBlock(const BackingBlockDesc& desc)
-    -> Result<BackingBlockHandle> {
+auto Device::AllocateBackingBlock(const BackingBlockDesc& desc) -> Result<BackingBlockHandle> {
     DUCT_TRY(Validate(desc));
     if (!impl_ || !impl_->gpuAllocator_.IsInitialized()) {
         return Result<BackingBlockHandle>::Err(
@@ -450,15 +442,15 @@ auto D3D12Device::AllocateBackingBlock(const BackingBlockDesc& desc)
         impl_->registries_.backingBlocks.Destroy(handle);
         return Result<BackingBlockHandle>::Err(std::move(recordResult).TakeError());
     }
-    D3D12BackingBlockRecord& record = recordResult.Unwrap().get();
+    BackingBlockRecord& record = recordResult.Unwrap().get();
     record.allocation = std::move(backingAllocation);
     record.desc = desc;
-    record.debugName = D3D12DebugName(desc.debugName);
+    record.debugName = DebugName(desc.debugName);
     record.releaseRequested = false;
     return Result<BackingBlockHandle>::Ok(handle);
 }
 
-void D3D12Device::ReleaseBackingBlock(BackingBlockHandle handle) noexcept {
+void Device::ReleaseBackingBlock(BackingBlockHandle handle) noexcept {
     if (!impl_) {
         return;
     }
@@ -466,7 +458,7 @@ void D3D12Device::ReleaseBackingBlock(BackingBlockHandle handle) noexcept {
     if (recordResult.IsErr()) {
         return;
     }
-    D3D12BackingBlockRecord& record = recordResult.Unwrap().get();
+    BackingBlockRecord& record = recordResult.Unwrap().get();
     if (record.livePlacedResourceCount != 0) {
         record.releaseRequested = true;
         return;
@@ -475,7 +467,7 @@ void D3D12Device::ReleaseBackingBlock(BackingBlockHandle handle) noexcept {
     impl_->FinalizeBackingBlockRelease(handle, record);
 }
 
-auto D3D12Device::CreatePlacedBuffer(const PlacedBufferDesc& desc) -> Result<BufferHandle> {
+auto Device::CreatePlacedBuffer(const PlacedBufferDesc& desc) -> Result<BufferHandle> {
     if (!impl_ || !impl_->device_) {
         return Result<BufferHandle>::Err(ErrorCode::NotInitialized,
                                          "D3D12 CreatePlacedBuffer requires an initialized device",
@@ -491,7 +483,7 @@ auto D3D12Device::CreatePlacedBuffer(const PlacedBufferDesc& desc) -> Result<Buf
     if (backingResult.IsErr()) {
         return Result<BufferHandle>::Err(std::move(backingResult).TakeError());
     }
-    D3D12BackingBlockRecord& backing = backingResult.Unwrap().get();
+    BackingBlockRecord& backing = backingResult.Unwrap().get();
     if (backing.releaseRequested) {
         return Result<BufferHandle>::Err(
             ErrorCode::InvalidState,
@@ -531,11 +523,11 @@ auto D3D12Device::CreatePlacedBuffer(const PlacedBufferDesc& desc) -> Result<Buf
         impl_->registries_.buffers.Destroy(handle);
         return Result<BufferHandle>::Err(std::move(recordResult).TakeError());
     }
-    D3D12BufferRecord& record = recordResult.Unwrap().get();
+    BufferRecord& record = recordResult.Unwrap().get();
     record.resource = std::move(placed).Unwrap();
     record.desc = desc.buffer;
     record.info = MakeBufferInfo(desc.buffer);
-    record.debugName = D3D12DebugName(desc.buffer.debugName);
+    record.debugName = DebugName(desc.buffer.debugName);
     record.backingBlock = desc.backingBlock;
     record.currentState = desc.initialState;
     record.nativeState = nativeState;
@@ -543,7 +535,7 @@ auto D3D12Device::CreatePlacedBuffer(const PlacedBufferDesc& desc) -> Result<Buf
     return Result<BufferHandle>::Ok(handle);
 }
 
-auto D3D12Device::CreatePlacedTexture(const PlacedTextureDesc& desc) -> Result<TextureHandle> {
+auto Device::CreatePlacedTexture(const PlacedTextureDesc& desc) -> Result<TextureHandle> {
     if (!impl_ || !impl_->device_) {
         return Result<TextureHandle>::Err(
             ErrorCode::NotInitialized, "D3D12 CreatePlacedTexture requires an initialized device",
@@ -559,7 +551,7 @@ auto D3D12Device::CreatePlacedTexture(const PlacedTextureDesc& desc) -> Result<T
     if (backingResult.IsErr()) {
         return Result<TextureHandle>::Err(std::move(backingResult).TakeError());
     }
-    D3D12BackingBlockRecord& backing = backingResult.Unwrap().get();
+    BackingBlockRecord& backing = backingResult.Unwrap().get();
     if (backing.releaseRequested) {
         return Result<TextureHandle>::Err(
             ErrorCode::InvalidState,
@@ -605,11 +597,11 @@ auto D3D12Device::CreatePlacedTexture(const PlacedTextureDesc& desc) -> Result<T
         impl_->registries_.textures.Destroy(handle);
         return Result<TextureHandle>::Err(std::move(recordResult).TakeError());
     }
-    D3D12TextureRecord& record = recordResult.Unwrap().get();
+    TextureRecord& record = recordResult.Unwrap().get();
     record.resource = std::move(placed).Unwrap();
     record.desc = desc.texture;
     record.info = MakeTextureInfo(desc.texture);
-    record.debugName = D3D12DebugName(desc.texture.debugName);
+    record.debugName = DebugName(desc.texture.debugName);
     record.backingBlock = desc.backingBlock;
     record.currentState = desc.initialState;
     record.nativeState = nativeState;
@@ -623,7 +615,7 @@ auto D3D12Device::CreatePlacedTexture(const PlacedTextureDesc& desc) -> Result<T
     return Result<TextureHandle>::Ok(handle);
 }
 
-auto D3D12Device::GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo> {
+auto Device::GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo> {
     if (!impl_) {
         return Result<BufferInfo>::Err(ErrorCode::NotInitialized,
                                        "D3D12 GetBufferInfo requires an initialized device",
@@ -634,8 +626,8 @@ auto D3D12Device::GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo>
     });
 }
 
-auto D3D12Device::WriteBuffer(BufferHandle handle, std::uint64_t offset,
-                              std::span<const std::byte> data) -> Result<void> {
+auto Device::WriteBuffer(BufferHandle handle, std::uint64_t offset, std::span<const std::byte> data)
+    -> Result<void> {
     if (!impl_ || !impl_->device_) {
         return Result<void>::Err(ErrorCode::NotInitialized,
                                  "D3D12 WriteBuffer requires an initialized device",
@@ -654,7 +646,7 @@ auto D3D12Device::WriteBuffer(BufferHandle handle, std::uint64_t offset,
     if (recordResult.IsErr()) {
         return Result<void>::Err(std::move(recordResult).TakeError());
     }
-    D3D12BufferRecord& record = recordResult.Unwrap().get();
+    BufferRecord& record = recordResult.Unwrap().get();
     if (record.desc.memoryUsage != MemoryUsage::CpuToGpu &&
         record.desc.memoryUsage != MemoryUsage::GpuToCpu) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -670,9 +662,9 @@ auto D3D12Device::WriteBuffer(BufferHandle handle, std::uint64_t offset,
     void* mapped = nullptr;
     HRESULT result = record.resource->Map(0, &readRange, &mapped);
     if (FAILED(result)) {
-        return Result<void>::Err(MakeD3D12Error(impl_->deviceLostTracker_,
-                                                "ID3D12Resource::Map(WriteBuffer)", result,
-                                                impl_->device_.Get()));
+        return Result<void>::Err(MakeError(impl_->deviceLostTracker_,
+                                           "ID3D12Resource::Map(WriteBuffer)", result,
+                                           impl_->device_.Get()));
     }
 
     auto* mappedBytes = static_cast<std::byte*>(mapped) + offset;
@@ -688,8 +680,8 @@ auto D3D12Device::WriteBuffer(BufferHandle handle, std::uint64_t offset,
     return Result<void>::Ok();
 }
 
-auto D3D12Device::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t srcOffset,
-                             std::uint64_t dstOffset, std::uint64_t size) -> Result<void> {
+auto Device::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t srcOffset,
+                        std::uint64_t dstOffset, std::uint64_t size) -> Result<void> {
     if (!impl_ || !impl_->device_) {
         return Result<void>::Err(ErrorCode::NotInitialized,
                                  "D3D12 CopyBuffer requires an initialized device",
@@ -712,8 +704,8 @@ auto D3D12Device::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t s
     if (dstRecordResult.IsErr()) {
         return duct::PropagateError(std::move(dstRecordResult).TakeError(), "CopyBuffer");
     }
-    D3D12BufferRecord& srcRecord = srcRecordResult.Unwrap().get();
-    D3D12BufferRecord& dstRecord = dstRecordResult.Unwrap().get();
+    BufferRecord& srcRecord = srcRecordResult.Unwrap().get();
+    BufferRecord& dstRecord = dstRecordResult.Unwrap().get();
     if (!HasAnyFlag(srcRecord.desc.usage, BufferUsage::TransferSrc)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "CopyBuffer: src buffer must have TransferSrc usage",
@@ -777,8 +769,8 @@ auto D3D12Device::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t s
     return impl_->SubmitAndWaitInternalCopy(command, "CopyBuffer");
 }
 
-auto D3D12Device::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
-                                      const BufferTextureCopyRegion& region) -> Result<void> {
+auto Device::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
+                                 const BufferTextureCopyRegion& region) -> Result<void> {
     if (!impl_ || !impl_->device_) {
         return Result<void>::Err(ErrorCode::NotInitialized,
                                  "D3D12 CopyBufferToTexture requires an initialized device",
@@ -802,8 +794,8 @@ auto D3D12Device::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
     if (dstRecordResult.IsErr()) {
         return duct::PropagateError(std::move(dstRecordResult).TakeError(), "CopyBufferToTexture");
     }
-    D3D12BufferRecord& srcRecord = srcRecordResult.Unwrap().get();
-    D3D12TextureRecord& dstRecord = dstRecordResult.Unwrap().get();
+    BufferRecord& srcRecord = srcRecordResult.Unwrap().get();
+    TextureRecord& dstRecord = dstRecordResult.Unwrap().get();
     if (!HasAnyFlag(srcRecord.desc.usage, BufferUsage::TransferSrc)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "CopyBufferToTexture: src buffer must have TransferSrc usage",
@@ -825,13 +817,13 @@ auto D3D12Device::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
     if (bppResult.IsErr()) {
         return Result<void>::Err(std::move(bppResult).TakeError());
     }
-    auto footprintResult = BuildD3D12CopyFootprint(
-        dstRecord.desc.format, region.width, region.height, region.bufferRowLength,
-        region.bufferOffset, bppResult.Unwrap(), "CopyBufferToTexture");
+    auto footprintResult = BuildCopyFootprint(dstRecord.desc.format, region.width, region.height,
+                                              region.bufferRowLength, region.bufferOffset,
+                                              bppResult.Unwrap(), "CopyBufferToTexture");
     if (footprintResult.IsErr()) {
         return Result<void>::Err(std::move(footprintResult).TakeError());
     }
-    const D3D12CopyFootprint footprint = footprintResult.Unwrap();
+    const CopyFootprint footprint = footprintResult.Unwrap();
     auto srcRange = CheckedRange(region.bufferOffset, footprint.requiredBytes, srcRecord.desc.size,
                                  "CopyBufferToTexture", "source");
     if (srcRange.IsErr()) {
@@ -875,7 +867,7 @@ auto D3D12Device::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
     return impl_->SubmitAndWaitInternalCopy(command, "CopyBufferToTexture");
 }
 
-auto D3D12Device::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> commands)
+auto Device::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> commands)
     -> Result<BlockingCopyBatchCompletion> {
     if (!impl_ || !impl_->device_) {
         return Result<BlockingCopyBatchCompletion>::Err(
@@ -894,25 +886,25 @@ auto D3D12Device::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> 
     }
 
     struct PreparedBufferCopy {
-        D3D12BufferRecord* src = nullptr;
-        D3D12BufferRecord* dst = nullptr;
+        BufferRecord* src = nullptr;
+        BufferRecord* dst = nullptr;
         std::uint64_t srcOffset = 0;
         std::uint64_t dstOffset = 0;
         std::uint64_t size = 0;
     };
     struct PreparedTextureCopy {
-        D3D12BufferRecord* src = nullptr;
-        D3D12TextureRecord* dst = nullptr;
-        D3D12CopyFootprint footprint{};
+        BufferRecord* src = nullptr;
+        TextureRecord* dst = nullptr;
+        CopyFootprint footprint{};
         BufferTextureCopyRegion region{};
     };
     struct BufferUse {
         BufferHandle handle{};
-        D3D12BufferRecord* record = nullptr;
+        BufferRecord* record = nullptr;
     };
     struct TextureUse {
         TextureHandle handle{};
-        D3D12TextureRecord* record = nullptr;
+        TextureRecord* record = nullptr;
     };
     using PreparedCopy = std::variant<PreparedBufferCopy, PreparedTextureCopy>;
 
@@ -923,7 +915,7 @@ auto D3D12Device::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> 
     std::vector<TextureUse> destinationTextures;
 
     auto addUniqueBuffer = [](std::vector<BufferUse>& uses, BufferHandle handle,
-                              D3D12BufferRecord& record) {
+                              BufferRecord& record) {
         const auto found = std::find_if(uses.begin(), uses.end(), [&](const BufferUse& use) {
             return use.handle.index == handle.index && use.handle.generation == handle.generation;
         });
@@ -932,7 +924,7 @@ auto D3D12Device::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> 
         }
     };
     auto addUniqueTexture = [](std::vector<TextureUse>& uses, TextureHandle handle,
-                               D3D12TextureRecord& record) {
+                               TextureRecord& record) {
         const auto found = std::find_if(uses.begin(), uses.end(), [&](const TextureUse& use) {
             return use.handle.index == handle.index && use.handle.generation == handle.generation;
         });
@@ -1030,9 +1022,9 @@ auto D3D12Device::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> 
             return Result<void>::Err(std::move(bppResult).TakeError());
         }
         auto footprintResult =
-            BuildD3D12CopyFootprint(dstRecord.desc.format, copy.region.width, copy.region.height,
-                                    copy.region.bufferRowLength, copy.region.bufferOffset,
-                                    bppResult.Unwrap(), "ExecuteBlockingCopyBatch");
+            BuildCopyFootprint(dstRecord.desc.format, copy.region.width, copy.region.height,
+                               copy.region.bufferRowLength, copy.region.bufferOffset,
+                               bppResult.Unwrap(), "ExecuteBlockingCopyBatch");
         if (footprintResult.IsErr()) {
             return Result<void>::Err(std::move(footprintResult).TakeError());
         }
@@ -1150,7 +1142,7 @@ auto D3D12Device::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> 
         {.copyOperationCount = static_cast<std::uint64_t>(commands.size())});
 }
 
-auto D3D12Device::ReadBuffer(BufferHandle handle, std::uint64_t offset, std::span<std::byte> dst)
+auto Device::ReadBuffer(BufferHandle handle, std::uint64_t offset, std::span<std::byte> dst)
     -> Result<void> {
     if (!impl_ || !impl_->device_) {
         return Result<void>::Err(ErrorCode::NotInitialized,
@@ -1174,7 +1166,7 @@ auto D3D12Device::ReadBuffer(BufferHandle handle, std::uint64_t offset, std::spa
     if (recordResult.IsErr()) {
         return Result<void>::Err(std::move(recordResult).TakeError());
     }
-    D3D12BufferRecord& record = recordResult.Unwrap().get();
+    BufferRecord& record = recordResult.Unwrap().get();
     if (record.desc.memoryUsage != MemoryUsage::GpuToCpu) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ReadBuffer: buffer must be MemoryUsage::GpuToCpu",
@@ -1201,9 +1193,9 @@ auto D3D12Device::ReadBuffer(BufferHandle handle, std::uint64_t offset, std::spa
     void* mapped = nullptr;
     HRESULT result = record.resource->Map(0, &readRange, &mapped);
     if (FAILED(result)) {
-        return Result<void>::Err(MakeD3D12Error(impl_->deviceLostTracker_,
-                                                "ID3D12Resource::Map(ReadBuffer)", result,
-                                                impl_->device_.Get()));
+        return Result<void>::Err(MakeError(impl_->deviceLostTracker_,
+                                           "ID3D12Resource::Map(ReadBuffer)", result,
+                                           impl_->device_.Get()));
     }
     const auto* mappedBytes = static_cast<const std::byte*>(mapped) + offset;
     std::memcpy(dst.data(), mappedBytes, dst.size());
@@ -1212,8 +1204,8 @@ auto D3D12Device::ReadBuffer(BufferHandle handle, std::uint64_t offset, std::spa
     return Result<void>::Ok();
 }
 
-auto D3D12Device::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
-                                      const BufferTextureCopyRegion& region) -> Result<void> {
+auto Device::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
+                                 const BufferTextureCopyRegion& region) -> Result<void> {
     if (!impl_ || !impl_->device_) {
         return Result<void>::Err(ErrorCode::NotInitialized,
                                  "D3D12 CopyTextureToBuffer requires an initialized device",
@@ -1237,8 +1229,8 @@ auto D3D12Device::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
     if (dstRecordResult.IsErr()) {
         return duct::PropagateError(std::move(dstRecordResult).TakeError(), "CopyTextureToBuffer");
     }
-    D3D12TextureRecord& srcRecord = srcRecordResult.Unwrap().get();
-    D3D12BufferRecord& dstRecord = dstRecordResult.Unwrap().get();
+    TextureRecord& srcRecord = srcRecordResult.Unwrap().get();
+    BufferRecord& dstRecord = dstRecordResult.Unwrap().get();
     if (!HasAnyFlag(srcRecord.desc.usage, TextureUsage::TransferSrc)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "CopyTextureToBuffer: src texture must have TransferSrc usage",
@@ -1260,13 +1252,13 @@ auto D3D12Device::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
     if (bppResult.IsErr()) {
         return Result<void>::Err(std::move(bppResult).TakeError());
     }
-    auto footprintResult = BuildD3D12CopyFootprint(
-        srcRecord.desc.format, region.width, region.height, region.bufferRowLength,
-        region.bufferOffset, bppResult.Unwrap(), "CopyTextureToBuffer");
+    auto footprintResult = BuildCopyFootprint(srcRecord.desc.format, region.width, region.height,
+                                              region.bufferRowLength, region.bufferOffset,
+                                              bppResult.Unwrap(), "CopyTextureToBuffer");
     if (footprintResult.IsErr()) {
         return Result<void>::Err(std::move(footprintResult).TakeError());
     }
-    const D3D12CopyFootprint footprint = footprintResult.Unwrap();
+    const CopyFootprint footprint = footprintResult.Unwrap();
     auto dstRange = CheckedRange(region.bufferOffset, footprint.requiredBytes, dstRecord.desc.size,
                                  "CopyTextureToBuffer", "destination");
     if (dstRange.IsErr()) {
@@ -1317,7 +1309,7 @@ auto D3D12Device::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
     return impl_->SubmitAndWaitInternalCopy(command, "CopyTextureToBuffer");
 }
 
-auto D3D12Device::CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> {
+auto Device::CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> {
     if (!impl_ || !impl_->device_) {
         return Result<TextureHandle>::Err(ErrorCode::NotInitialized,
                                           "D3D12 CreateTexture requires an initialized device",
@@ -1359,12 +1351,12 @@ auto D3D12Device::CreateTexture(const TextureDesc& desc) -> Result<TextureHandle
         impl_->registries_.textures.Destroy(handle);
         return Result<TextureHandle>::Err(std::move(recordResult).TakeError());
     }
-    D3D12TextureRecord& record = recordResult.Unwrap().get();
+    TextureRecord& record = recordResult.Unwrap().get();
     record.resource = std::move(allocation.resource);
     record.allocation = std::move(allocation.allocation);
     record.desc = desc;
     record.info = MakeTextureInfo(desc);
-    record.debugName = D3D12DebugName(desc.debugName);
+    record.debugName = DebugName(desc.debugName);
     record.currentState = ResourceState::Common;
     record.nativeState = kNativeInitialState;
     auto views = impl_->CreateTextureAttachmentViews(record);
@@ -1377,7 +1369,7 @@ auto D3D12Device::CreateTexture(const TextureDesc& desc) -> Result<TextureHandle
     return Result<TextureHandle>::Ok(handle);
 }
 
-void D3D12Device::DestroyTexture(TextureHandle handle) noexcept {
+void Device::DestroyTexture(TextureHandle handle) noexcept {
     if (!impl_) {
         return;
     }
@@ -1390,7 +1382,7 @@ void D3D12Device::DestroyTexture(TextureHandle handle) noexcept {
     if (recordResult.IsErr()) {
         return;
     }
-    D3D12TextureRecord& record = recordResult.Unwrap().get();
+    TextureRecord& record = recordResult.Unwrap().get();
     if (record.lastUseProgress.IsValid()) {
         auto retire =
             impl_->registries_.textures.Retire(handle, record.lastUseProgress, "DestroyTexture");
@@ -1404,7 +1396,7 @@ void D3D12Device::DestroyTexture(TextureHandle handle) noexcept {
     impl_->registries_.textures.Destroy(handle);
 }
 
-auto D3D12Device::GetTextureInfo(TextureHandle handle) const -> Result<TextureInfo> {
+auto Device::GetTextureInfo(TextureHandle handle) const -> Result<TextureInfo> {
     if (!impl_) {
         return Result<TextureInfo>::Err(ErrorCode::NotInitialized,
                                         "D3D12 GetTextureInfo requires an initialized device",
@@ -1415,7 +1407,7 @@ auto D3D12Device::GetTextureInfo(TextureHandle handle) const -> Result<TextureIn
     });
 }
 
-auto D3D12Device::CreateAccelerationStructure(const AccelerationStructureDesc& desc)
+auto Device::CreateAccelerationStructure(const AccelerationStructureDesc& desc)
     -> Result<AccelerationStructureHandle> {
     DUCT_TRY(Validate(desc));
     return Result<AccelerationStructureHandle>::Err(
@@ -1425,13 +1417,13 @@ auto D3D12Device::CreateAccelerationStructure(const AccelerationStructureDesc& d
         duct::ErrorSubsystem::Rendering);
 }
 
-void D3D12Device::DestroyAccelerationStructure(AccelerationStructureHandle handle) noexcept {
+void Device::DestroyAccelerationStructure(AccelerationStructureHandle handle) noexcept {
     if (impl_) {
         impl_->registries_.accelerationStructures.Destroy(handle);
     }
 }
 
-auto D3D12Device::GetAccelerationStructureInfo(AccelerationStructureHandle handle) const
+auto Device::GetAccelerationStructureInfo(AccelerationStructureHandle handle) const
     -> Result<AccelerationStructureInfo> {
     if (!impl_) {
         return Result<AccelerationStructureInfo>::Err(

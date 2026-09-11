@@ -5,27 +5,25 @@
 #include <cstdint>
 #include <optional>
 
-namespace duct::editor {
+namespace duct::editor::project_manager {
 
-enum class ProjectManagerMockIntentStatus : std::uint8_t {
+enum class MockIntentStatus : std::uint8_t {
     Unavailable,
 };
 
-struct ProjectManagerMockIntentOutcome {
-    ProjectManagerExternalIntent intent;
-    ProjectManagerMockIntentStatus status = ProjectManagerMockIntentStatus::Unavailable;
+struct MockIntentOutcome {
+    ExternalIntent intent;
+    MockIntentStatus status = MockIntentStatus::Unavailable;
 };
 
-class ProjectManagerMockIntentHandler {
+class MockIntentHandler {
   public:
-    [[nodiscard]] auto Handle(ProjectManagerExternalIntent intent)
-        -> ProjectManagerMockIntentStatus;
+    [[nodiscard]] auto Handle(ExternalIntent intent) -> MockIntentStatus;
 
-    [[nodiscard]] auto LastOutcome() const noexcept
-        -> const std::optional<ProjectManagerMockIntentOutcome>&;
+    [[nodiscard]] auto LastOutcome() const noexcept -> const std::optional<MockIntentOutcome>&;
 
   private:
-    std::optional<ProjectManagerMockIntentOutcome> lastOutcome_;
+    std::optional<MockIntentOutcome> lastOutcome_;
 };
 
-} // namespace duct::editor
+} // namespace duct::editor::project_manager

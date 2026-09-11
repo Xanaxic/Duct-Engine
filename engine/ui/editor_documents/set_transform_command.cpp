@@ -24,7 +24,7 @@ auto SetTransformCommand::WriteTransform(editor_framework::ICommandContext& ctx,
                                  duct::ErrorSubsystem::Editor);
     }
 
-    scene::SceneWorld& world = sceneCtx->World();
+    scene::World& world = sceneCtx->World();
 
     // Resolve EntityHandle from persistent SceneEntityId.
     auto handleOpt = world.FindBySceneId(entityId_);

@@ -19,7 +19,7 @@
 namespace {
 
 using duct::ErrorCode;
-using duct::frame_graph::FrameGraph;
+using duct::frame_graph::Graph;
 using duct::frame_graph::FrameResourceState;
 using duct::frame_graph::kInvalidResourceHandle;
 using duct::postprocess::AddTonemapPass;
@@ -238,7 +238,7 @@ class RecordingCommandList final : public CommandList {
     };
 }
 
-void DeclarePresentationOutput(FrameGraph& graph, TonemapPassDesc& desc) {
+void DeclarePresentationOutput(Graph& graph, TonemapPassDesc& desc) {
     const duct::rhi::PresentationTargetHandle target{0, 1};
     const duct::rhi::PresentationTargetInfo info{
         .windowId = duct::platform::WindowId{0, 1},
@@ -260,15 +260,14 @@ void DeclarePresentationOutput(FrameGraph& graph, TonemapPassDesc& desc) {
 }
 
 [[nodiscard]] auto CreateTestGpuRuntime(MockDevice& device)
-    -> duct::Result<duct::gpu_runtime::GpuRuntime> {
-    return duct::gpu_runtime::GpuRuntime::Create(duct::gpu_runtime::GpuRuntimeCreateDesc{
+    -> duct::Result<duct::gpu_runtime::Runtime> {
+    return duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{
         .device = &device,
         .debugName = "postprocess_test_gpu_runtime",
     });
 }
 
-void DestroyResourcesForTest(duct::gpu_runtime::GpuRuntime& runtime,
-                             TonemapPassResources& resources) {
+void DestroyResourcesForTest(duct::gpu_runtime::Runtime& runtime, TonemapPassResources& resources) {
     auto token =
         runtime.GetDevice().IssueCompletedRetirementToken(
             duct::rhi::GpuQueueClass::Graphics, "postprocess_test_destroy");
@@ -278,7 +277,7 @@ void DestroyResourcesForTest(duct::gpu_runtime::GpuRuntime& runtime,
 }
 
 TEST(Postprocess, ValidDescAddsPass) {
-    FrameGraph graph;
+    Graph graph;
     auto resources = MakeResources();
     auto desc = MakeDesc();
     DeclarePresentationOutput(graph, desc);
@@ -294,7 +293,7 @@ TEST(Postprocess, ValidDescAddsPass) {
 }
 
 TEST(Postprocess, TonemapPassDeclaresFrameGraphReadAndOutputAttachment) {
-    FrameGraph graph;
+    Graph graph;
     auto& builder = graph.GetBuilder();
     auto resources = MakeResources();
     auto desc = MakeDesc();
@@ -340,7 +339,7 @@ TEST(Postprocess, DeclaredHdrInputBindsAfterGraphBuildAndBeforeExecution) {
     ASSERT_TRUE(resourceResult.IsOk()) << resourceResult.GetError().Message();
     auto resources = resourceResult.Unwrap();
 
-    FrameGraph graph;
+    Graph graph;
     auto& builder = graph.GetBuilder();
     auto desc = MakeDesc();
     desc.hdrInput.texture.Reset();
@@ -391,7 +390,7 @@ TEST(Postprocess, TonemapPassExecutesGraphicsCommands) {
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
     RecordingCommandList commandList;
-    FrameGraph graph;
+    Graph graph;
     const auto shaderBytes = MakeTestSpirvBytes();
     const auto createDesc = MakeTonemapCreateDesc(shaderBytes);
     auto resourceResult = CreateTonemapPassResources(runtime, createDesc);
@@ -437,7 +436,7 @@ TEST(Postprocess, TonemapPassExecutesGraphicsCommands) {
 }
 
 TEST(Postprocess, InvalidHdrTextureFails) {
-    FrameGraph graph;
+    Graph graph;
     auto resources = MakeResources();
     auto desc = MakeDesc(TextureHandle{});
 
@@ -447,7 +446,7 @@ TEST(Postprocess, InvalidHdrTextureFails) {
 }
 
 TEST(Postprocess, InvalidResourcesFail) {
-    FrameGraph graph;
+    Graph graph;
     TonemapPassResources resources;
     auto desc = MakeDesc();
     DeclarePresentationOutput(graph, desc);
@@ -458,7 +457,7 @@ TEST(Postprocess, InvalidResourcesFail) {
 }
 
 TEST(Postprocess, UnboundInputFails) {
-    FrameGraph graph;
+    Graph graph;
     auto resources = MakeResources(Format::B8G8R8A8_SRGB, TextureHandle{});
     auto desc = MakeDesc();
     DeclarePresentationOutput(graph, desc);
@@ -469,7 +468,7 @@ TEST(Postprocess, UnboundInputFails) {
 }
 
 TEST(Postprocess, OutputFormatMismatchFails) {
-    FrameGraph graph;
+    Graph graph;
     auto resources = MakeResources(Format::R8G8B8A8_UNorm);
     auto desc = MakeDesc(TextureHandle{1, 1}, Format::B8G8R8A8_SRGB);
     DeclarePresentationOutput(graph, desc);
@@ -480,7 +479,7 @@ TEST(Postprocess, OutputFormatMismatchFails) {
 }
 
 TEST(Postprocess, ZeroHdrInputWidthFails) {
-    FrameGraph graph;
+    Graph graph;
     auto resources = MakeResources();
     auto desc = MakeDesc();
     desc.hdrInput.width = 0;
@@ -491,7 +490,7 @@ TEST(Postprocess, ZeroHdrInputWidthFails) {
 }
 
 TEST(Postprocess, ZeroHdrInputHeightFails) {
-    FrameGraph graph;
+    Graph graph;
     auto resources = MakeResources();
     auto desc = MakeDesc();
     desc.hdrInput.height = 0;
@@ -502,7 +501,7 @@ TEST(Postprocess, ZeroHdrInputHeightFails) {
 }
 
 TEST(Postprocess, ZeroLdrOutputWidthFails) {
-    FrameGraph graph;
+    Graph graph;
     auto resources = MakeResources();
     auto desc = MakeDesc();
     desc.ldrOutput.width = 0;
@@ -513,7 +512,7 @@ TEST(Postprocess, ZeroLdrOutputWidthFails) {
 }
 
 TEST(Postprocess, ZeroLdrOutputHeightFails) {
-    FrameGraph graph;
+    Graph graph;
     auto resources = MakeResources();
     auto desc = MakeDesc();
     desc.ldrOutput.height = 0;
@@ -524,7 +523,7 @@ TEST(Postprocess, ZeroLdrOutputHeightFails) {
 }
 
 TEST(Postprocess, MismatchedDimensionsFail) {
-    FrameGraph graph;
+    Graph graph;
     auto resources = MakeResources();
     auto desc = MakeDesc();
     desc.ldrOutput.width = 1280;
@@ -535,7 +534,7 @@ TEST(Postprocess, MismatchedDimensionsFail) {
 }
 
 TEST(Postprocess, UndefinedHdrInputFormatFails) {
-    FrameGraph graph;
+    Graph graph;
     auto resources = MakeResources();
     auto desc = MakeDesc();
     desc.hdrInput.format = Format::Undefined;
@@ -546,7 +545,7 @@ TEST(Postprocess, UndefinedHdrInputFormatFails) {
 }
 
 TEST(Postprocess, UndefinedLdrOutputFormatFails) {
-    FrameGraph graph;
+    Graph graph;
     auto resources = MakeResources();
     auto desc = MakeDesc();
     desc.ldrOutput.format = Format::Undefined;
@@ -720,7 +719,7 @@ TEST(Postprocess, TonemapPassRendersToTextureTarget) {
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
     RecordingCommandList commandList;
-    FrameGraph graph;
+    Graph graph;
     const auto shaderBytes = MakeTestSpirvBytes();
     const auto createDesc = MakeTonemapCreateDesc(shaderBytes);
     auto resourceResult = CreateTonemapPassResources(runtime, createDesc);
@@ -754,7 +753,7 @@ TEST(Postprocess, TonemapPassPresentationPathUnchanged) {
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
     RecordingCommandList commandList;
-    FrameGraph graph;
+    Graph graph;
     const auto shaderBytes = MakeTestSpirvBytes();
     const auto createDesc = MakeTonemapCreateDesc(shaderBytes);
     auto resourceResult = CreateTonemapPassResources(runtime, createDesc);
@@ -779,7 +778,7 @@ TEST(Postprocess, TonemapPassPresentationPathUnchanged) {
 }
 
 TEST(Postprocess, TonemapPassRejectsImplicitPresentationImport) {
-    FrameGraph graph;
+    Graph graph;
     auto resources = MakeResources();
     auto desc = MakeDesc();
 
@@ -804,7 +803,7 @@ TEST(Postprocess, TonemapPassClosesRenderingScopeWhenSetPipelineFails) {
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
     RecordingCommandList commandList;
-    FrameGraph graph;
+    Graph graph;
     const auto shaderBytes = MakeTestSpirvBytes();
     const auto createDesc = MakeTonemapCreateDesc(shaderBytes);
     auto resourceResult = CreateTonemapPassResources(runtime, createDesc);
@@ -837,7 +836,7 @@ TEST(Postprocess, TonemapPassClosesRenderingScopeWhenDrawFails) {
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
     RecordingCommandList commandList;
-    FrameGraph graph;
+    Graph graph;
     const auto shaderBytes = MakeTestSpirvBytes();
     const auto createDesc = MakeTonemapCreateDesc(shaderBytes);
     auto resourceResult = CreateTonemapPassResources(runtime, createDesc);
@@ -923,7 +922,7 @@ TEST(Postprocess, PostChainRequiresTonemapBytecode) {
 }
 
 TEST(Postprocess, PostChainCannotBuildWithoutPreparedTonemap) {
-    FrameGraph graph;
+    Graph graph;
     auto& builder = graph.GetBuilder();
     auto scene = builder.CreateTexture(duct::frame_graph::TextureDesc{
         .width = 64,
@@ -990,7 +989,7 @@ TEST(Postprocess, PostChainAddsTonemapOnceAndRejectsSceneLinearDisplay) {
     auto prepared = chain.Prepare(Format::R8G8B8A8_UNorm);
     ASSERT_TRUE(prepared.IsOk()) << prepared.GetError().Message();
 
-    FrameGraph wrongDomainGraph;
+    Graph wrongDomainGraph;
     auto& wrongBuilder = wrongDomainGraph.GetBuilder();
     auto wrongScene = wrongBuilder.CreateTexture(duct::frame_graph::TextureDesc{
         .width = 64,
@@ -1031,7 +1030,7 @@ TEST(Postprocess, PostChainAddsTonemapOnceAndRejectsSceneLinearDisplay) {
     EXPECT_NE(std::string(rejected.GetError().Message()).find("display color domain"),
               std::string::npos);
 
-    FrameGraph graph;
+    Graph graph;
     auto& builder = graph.GetBuilder();
     auto scene = builder.CreateTexture(duct::frame_graph::TextureDesc{
         .width = 64,

@@ -8,7 +8,7 @@
 #include <optional>
 
 namespace duct::scene {
-class SceneWorld;
+class World;
 } // namespace duct::scene
 
 namespace duct::editor_documents {
@@ -27,7 +27,7 @@ class ReparentEntityCommand final : public editor_framework::ICommand {
                           std::optional<std::size_t> beforeSiblingIndex,
                           std::optional<std::size_t> afterSiblingIndex);
 
-    [[nodiscard]] static auto Create(scene::SceneWorld& world, core::SceneEntityId childId,
+    [[nodiscard]] static auto Create(scene::World& world, core::SceneEntityId childId,
                                      std::optional<core::SceneEntityId> afterParentId)
         -> Result<std::unique_ptr<ReparentEntityCommand>>;
 

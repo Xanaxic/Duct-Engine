@@ -13,19 +13,19 @@
 
 namespace duct::rhi::vulkan {
 
-class VulkanSwapchainReplacementOutcome;
+class SwapchainReplacementOutcome;
 
 // Manages one Vulkan presentation target: swapchain images/views plus target-local acquire/present
 // synchronization. Device command buffers and submission fences belong to VulkanFrameExecutor.
-class VulkanSwapchain {
+class Swapchain {
   public:
-    VulkanSwapchain() noexcept = default;
-    ~VulkanSwapchain();
+    Swapchain() noexcept = default;
+    ~Swapchain();
 
-    VulkanSwapchain(const VulkanSwapchain&) = delete;
-    auto operator=(const VulkanSwapchain&) -> VulkanSwapchain& = delete;
-    VulkanSwapchain(VulkanSwapchain&& other) noexcept;
-    auto operator=(VulkanSwapchain&& other) noexcept -> VulkanSwapchain&;
+    Swapchain(const Swapchain&) = delete;
+    auto operator=(const Swapchain&) -> Swapchain& = delete;
+    Swapchain(Swapchain&& other) noexcept;
+    auto operator=(Swapchain&& other) noexcept -> Swapchain&;
 
     // Create the initial swapchain generation for the given surface.
     static auto Create(VkPhysicalDevice physicalDevice, VkDevice device, VkSurfaceKHR surface,
@@ -34,12 +34,12 @@ class VulkanSwapchain {
                        std::uint32_t preferredWidth, std::uint32_t preferredHeight,
                        bool requireTransferSrc,
                        std::optional<std::uint32_t> frozenDeviceFrameSlotCount = std::nullopt,
-                       bool transparentFramebuffer = false) -> Result<VulkanSwapchain>;
+                       bool transparentFramebuffer = false) -> Result<Swapchain>;
 
     // Create the next generation while preserving whether vkCreateSwapchainKHR retired this
     // generation. The caller owns active/retired generation installation and destruction.
     [[nodiscard]] auto CreateReplacement(std::uint32_t width, std::uint32_t height) const
-        -> VulkanSwapchainReplacementOutcome;
+        -> SwapchainReplacementOutcome;
 
     // Acquire one image while preserving the native status for the typed batch classifier.
     [[nodiscard]] auto AcquireNextImage(VkSemaphore imageAvailableSemaphore, VkFence fence,
@@ -88,16 +88,14 @@ class VulkanSwapchain {
     [[nodiscard]] VkSemaphore GetCurrentRenderFinishedSemaphore() const noexcept;
 
   private:
-    VulkanSwapchain(VkSwapchainKHR swapchain, VkPhysicalDevice physicalDevice, VkDevice device,
-                    VkSurfaceKHR surface, std::uint32_t graphicsQueueFamily,
-                    std::uint32_t presentQueueFamily, VkFormat format, VkPresentModeKHR presentMode,
-                    VkExtent2D extent, std::vector<VkImage> images,
-                    std::vector<VkImageView> imageViews,
-                    std::vector<VkSemaphore> imageAvailableSemaphores,
-                    std::vector<VkSemaphore> renderFinishedSemaphores,
-                    std::uint32_t frameSyncSlotCount, std::uint32_t requestedMaxFramesInFlight,
-                    PresentMode preferredPresentMode, bool requireTransferSrc,
-                    bool transparentFramebuffer);
+    Swapchain(VkSwapchainKHR swapchain, VkPhysicalDevice physicalDevice, VkDevice device,
+              VkSurfaceKHR surface, std::uint32_t graphicsQueueFamily,
+              std::uint32_t presentQueueFamily, VkFormat format, VkPresentModeKHR presentMode,
+              VkExtent2D extent, std::vector<VkImage> images, std::vector<VkImageView> imageViews,
+              std::vector<VkSemaphore> imageAvailableSemaphores,
+              std::vector<VkSemaphore> renderFinishedSemaphores, std::uint32_t frameSyncSlotCount,
+              std::uint32_t requestedMaxFramesInFlight, PresentMode preferredPresentMode,
+              bool requireTransferSrc, bool transparentFramebuffer);
 
     static auto CreateTracked(VkPhysicalDevice physicalDevice, VkDevice device,
                               VkSurfaceKHR surface, std::uint32_t graphicsQueueFamily,
@@ -107,7 +105,7 @@ class VulkanSwapchain {
                               VkSwapchainKHR oldSwapchain,
                               std::optional<std::uint32_t> frozenDeviceFrameSlotCount,
                               bool& nativeCreateAttempted, bool transparentFramebuffer)
-        -> Result<VulkanSwapchain>;
+        -> Result<Swapchain>;
 
     void Destroy();
 
@@ -139,7 +137,7 @@ class VulkanSwapchain {
     std::uint32_t pendingHeight_ = 0;
 };
 
-enum class VulkanSwapchainReplacementDisposition : std::uint8_t {
+enum class SwapchainReplacementDisposition : std::uint8_t {
     DeferredZeroExtent,
     Created,
     FailedBeforeOldRetirement,
@@ -148,34 +146,30 @@ enum class VulkanSwapchainReplacementDisposition : std::uint8_t {
 
 // Exactly one of replacement/error is present according to disposition. The factory-only
 // construction keeps callers from inventing an impossible old-generation lifetime state.
-class VulkanSwapchainReplacementOutcome {
+class SwapchainReplacementOutcome {
   public:
-    [[nodiscard]] static auto DeferredZeroExtent() -> VulkanSwapchainReplacementOutcome;
-    [[nodiscard]] static auto Created(VulkanSwapchain replacement)
-        -> VulkanSwapchainReplacementOutcome;
-    [[nodiscard]] static auto FailedBeforeOldRetirement(Error error)
-        -> VulkanSwapchainReplacementOutcome;
-    [[nodiscard]] static auto FailedAfterOldRetirement(Error error)
-        -> VulkanSwapchainReplacementOutcome;
+    [[nodiscard]] static auto DeferredZeroExtent() -> SwapchainReplacementOutcome;
+    [[nodiscard]] static auto Created(Swapchain replacement) -> SwapchainReplacementOutcome;
+    [[nodiscard]] static auto FailedBeforeOldRetirement(Error error) -> SwapchainReplacementOutcome;
+    [[nodiscard]] static auto FailedAfterOldRetirement(Error error) -> SwapchainReplacementOutcome;
 
-    [[nodiscard]] auto GetDisposition() const noexcept -> VulkanSwapchainReplacementDisposition {
+    [[nodiscard]] auto GetDisposition() const noexcept -> SwapchainReplacementDisposition {
         return disposition_;
     }
     [[nodiscard]] auto HasReplacement() const noexcept -> bool { return replacement_.has_value(); }
     [[nodiscard]] auto HasError() const noexcept -> bool { return error_.has_value(); }
-    [[nodiscard]] auto TakeReplacement() && -> VulkanSwapchain;
+    [[nodiscard]] auto TakeReplacement() && -> Swapchain;
     [[nodiscard]] auto TakeError() && -> Error;
 
   private:
-    VulkanSwapchainReplacementOutcome(VulkanSwapchainReplacementDisposition disposition,
-                                      std::optional<VulkanSwapchain> replacement,
-                                      std::optional<Error> error)
+    SwapchainReplacementOutcome(SwapchainReplacementDisposition disposition,
+                                std::optional<Swapchain> replacement, std::optional<Error> error)
         : disposition_(disposition), replacement_(std::move(replacement)),
           error_(std::move(error)) {}
 
-    VulkanSwapchainReplacementDisposition disposition_ =
-        VulkanSwapchainReplacementDisposition::DeferredZeroExtent;
-    std::optional<VulkanSwapchain> replacement_;
+    SwapchainReplacementDisposition disposition_ =
+        SwapchainReplacementDisposition::DeferredZeroExtent;
+    std::optional<Swapchain> replacement_;
     std::optional<Error> error_;
 };
 

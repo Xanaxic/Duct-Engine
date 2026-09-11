@@ -11,12 +11,12 @@
 
 namespace duct::dgui::detail {
 
-struct DguiScopedDockNativeNodeBinding {
+struct ScopedDockNativeNodeBinding {
     std::uint32_t nativeNode = 0;
     DockSemanticNodeId semanticNode;
 };
 
-struct DguiScopedDockNativePaneBinding {
+struct ScopedDockNativePaneBinding {
     DockPaneId pane;
     std::string stableWindowId;
 };
@@ -24,24 +24,24 @@ struct DguiScopedDockNativePaneBinding {
 struct ScopedDockLayoutCaptureDesc {
     std::string_view hostStableId;
     std::uint32_t nativeRoot = 0;
-    std::span<const DguiScopedDockNativeNodeBinding> nodes;
-    std::span<const DguiScopedDockNativePaneBinding> panes;
+    std::span<const ScopedDockNativeNodeBinding> nodes;
+    std::span<const ScopedDockNativePaneBinding> panes;
 };
 
-struct DguiScopedDockLayoutRestoreState {
+struct ScopedDockLayoutRestoreState {
     std::uint32_t nativeRoot = 0;
-    std::vector<DguiScopedDockNativeNodeBinding> nodes;
-    std::vector<DguiScopedDockNativePaneBinding> panes;
+    std::vector<ScopedDockNativeNodeBinding> nodes;
+    std::vector<ScopedDockNativePaneBinding> panes;
     std::string nativeIni;
 };
 
-[[nodiscard]] auto CaptureDguiScopedDockLayout(const ScopedDockLayoutCaptureDesc& desc)
+[[nodiscard]] auto CaptureScopedDockLayout(const ScopedDockLayoutCaptureDesc& desc)
     -> Result<ScopedDockLayoutBlob>;
 
-[[nodiscard]] auto RestoreDguiScopedDockLayout(const ScopedDockLayoutBlob& blob)
-    -> Result<DguiScopedDockLayoutRestoreState>;
+[[nodiscard]] auto RestoreScopedDockLayout(const ScopedDockLayoutBlob& blob)
+    -> Result<ScopedDockLayoutRestoreState>;
 
-[[nodiscard]] auto ApplyDguiScopedDockLayouts(
-    std::span<const DguiScopedDockLayoutRestoreState* const> states) -> Result<void>;
+[[nodiscard]] auto
+ApplyScopedDockLayouts(std::span<const ScopedDockLayoutRestoreState* const> states) -> Result<void>;
 
 } // namespace duct::dgui::detail

@@ -72,16 +72,16 @@ void MountForwardPreviewResources(duct::io::VFS& vfs,
         ASSERT_TRUE(registered.IsOk()) << registered.GetError().Message();
     };
     registerAsset(duct::scene_renderer::kBrdfLutAssetId, duct::scene_renderer::kBrdfLutVfsPath,
-                  duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeHash());
+                  duct::resource::Traits<duct::resource::TextureResource>::GetTypeHash());
     registerAsset(duct::scene_renderer::kPreviewMeshAssetId,
                   duct::scene_renderer::kPreviewMeshVfsPath,
-                  duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash());
+                  duct::resource::Traits<duct::resource::MeshResource>::GetTypeHash());
     registerAsset(duct::scene_renderer::kPreviewTextureAssetId,
                   duct::scene_renderer::kPreviewTextureVfsPath,
-                  duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeHash());
+                  duct::resource::Traits<duct::resource::TextureResource>::GetTypeHash());
     registerAsset(duct::scene_renderer::kPreviewMaterialAssetId,
                   duct::scene_renderer::kPreviewMaterialVfsPath,
-                  duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
+                  duct::resource::Traits<duct::resource::MaterialResource>::GetTypeHash());
 }
 
 auto AllocationInstrumentationEnabled() -> bool {
@@ -147,12 +147,12 @@ TEST(SceneCaptureProfile, MeasuresCaptureCullingAndMockGpuPrepare) {
         duct::tests::rendering::MockDevice device;
         device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
         duct::io::VFS vfs;
-        duct::resource::ResourceRegistry resources(vfs);
+        duct::resource::Registry resources(vfs);
         duct::resource::AssetRegistry assets;
         MountForwardPreviewResources(vfs, assets);
         ASSERT_TRUE(duct::tests::rendering::LoadPreviewSampleResources(assets, resources).IsOk());
         duct::ecs::World world;
-        duct::scene::SceneWorld sceneWorld(world);
+        duct::scene::World sceneWorld(world);
         duct::scene::ComputeWorldTransforms transforms(world);
         duct::camera::CameraSystem cameraSystem(world);
         duct::jobs::JobSystem jobs;
@@ -185,23 +185,21 @@ TEST(SceneCaptureProfile, MeasuresCaptureCullingAndMockGpuPrepare) {
         });
         ASSERT_TRUE(sourceResult.IsOk()) << sourceResult.GetError().Message();
         auto source = std::move(sourceResult).Unwrap();
-        auto gpuResult = duct::gpu_runtime::GpuRuntime::Create({.device = &device});
+        auto gpuResult = duct::gpu_runtime::Runtime::Create({.device = &device});
         ASSERT_TRUE(gpuResult.IsOk());
         auto gpu = std::move(gpuResult).Unwrap();
-        auto libraryResult =
-            duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+        auto libraryResult = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
         ASSERT_TRUE(libraryResult.IsOk());
         auto library = std::move(libraryResult).Unwrap();
-        auto pipelineResult = duct::render_pipeline_forward::ForwardPipelineInstance::Create({
+        auto pipelineResult = duct::render_pipeline_forward::PipelineInstance::Create({
             .device = {.rhiDevice = &device,
                        .gpuRuntime = &gpu,
                        .assetRegistry = &assets,
                        .resourceRegistry = &resources,
                        .primaryPresentationTarget = device.PrimaryPresentationTarget()},
             .shaderLibrary = library,
-            .options =
-                {.environmentPolicy =
-                     duct::render_pipeline_forward::EnvironmentPolicy::AllowNoEnvironment},
+            .options = {.environmentPolicy =
+                            duct::render_pipeline_forward::EnvironmentPolicy::AllowNoEnvironment},
             .sceneSource = source.get(),
         });
         ASSERT_TRUE(pipelineResult.IsOk()) << pipelineResult.GetError().Message();

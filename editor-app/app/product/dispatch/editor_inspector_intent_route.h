@@ -23,8 +23,8 @@ struct InspectorIntentRouteDesc {
     InspectorUiState* state = nullptr;
     const InspectorProjection* projection = nullptr;
     SceneEditCoordinator* sceneEdit = nullptr;
-    std::span<const InspectorIntent> intents{};
-    const InspectorOwnerObservation* owner = nullptr;
+    std::span<const inspector::Intent> intents{};
+    const inspector::OwnerObservation* owner = nullptr;
     const editor_framework::ReflectionContext* reflection = nullptr;
 };
 

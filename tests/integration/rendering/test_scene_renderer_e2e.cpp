@@ -156,8 +156,8 @@ auto MakeTwoSubMeshMesh() -> MeshResource {
 struct LoadedMesh {
     std::optional<duct::tests::TempDir> tempDir;
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry registry;
-    duct::resource::ResourceHandle<duct::resource::MeshResource> handle;
+    duct::resource::Registry registry;
+    duct::resource::Handle<duct::resource::MeshResource> handle;
 
     LoadedMesh(const MeshResource& mesh, const std::string& filename) : registry(vfs) {
         auto tempDirResult = duct::tests::TempDir::Create("scene_renderer_e2e");
@@ -196,7 +196,7 @@ struct LoadedMesh {
     auto operator=(const LoadedMesh&) -> LoadedMesh& = delete;
 };
 
-void RegisterDefaultMaterial(duct::resource::ResourceRegistry& registry,
+void RegisterDefaultMaterial(duct::resource::Registry& registry,
                              duct::resource::AssetRegistry& assetRegistry,
                              const duct::core::AssetId& materialAssetId,
                              const std::string& materialPath) {
@@ -208,13 +208,13 @@ void RegisterDefaultMaterial(duct::resource::ResourceRegistry& registry,
     ASSERT_TRUE(materialResult.IsOk());
     auto assetResult = assetRegistry.RegisterAsset(
         materialAssetId, materialPath,
-        duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
+        duct::resource::Traits<duct::resource::MaterialResource>::GetTypeHash());
     ASSERT_TRUE(assetResult.IsOk());
 }
 
 // ── Test C1: UploadFromLoadedMesh ──────────────────────────────────
 
-void TestUploadFromLoadedMesh(duct::gpu_runtime::GpuRuntime& gpuRuntime) {
+void TestUploadFromLoadedMesh(duct::gpu_runtime::Runtime& gpuRuntime) {
     std::printf("[TEST] C1: UploadFromLoadedMesh\n");
 
     auto mesh = MakeMeshWithSubmesh();
@@ -252,7 +252,7 @@ void TestUploadFromLoadedMesh(duct::gpu_runtime::GpuRuntime& gpuRuntime) {
 // ── Test C2: SceneRendererFromLoadedMesh ───────────────────────────
 
 void TestSceneRendererFromLoadedMesh(duct::rhi::Device& device,
-                                     duct::gpu_runtime::GpuRuntime& gpuRuntime) {
+                                     duct::gpu_runtime::Runtime& gpuRuntime) {
     std::printf("[TEST] C2: SceneRendererFromLoadedMesh\n");
 
     auto mesh = MakeMeshWithSubmesh();
@@ -272,8 +272,7 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::Device& device,
     const duct::core::AssetId assetId{1, 0};
     const std::string vfsPath = "/test/c2_mesh.ductmesh";
     auto regResult = assetRegistry.RegisterAsset(
-        assetId, vfsPath,
-        duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash());
+        assetId, vfsPath, duct::resource::Traits<duct::resource::MeshResource>::GetTypeHash());
     EXPECT_TRUE(regResult.IsOk());
     const duct::core::AssetId materialAssetId{101, 0};
     RegisterDefaultMaterial(loaded.registry, assetRegistry, materialAssetId,
@@ -343,7 +342,7 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::Device& device,
     cwt.OnUpdate();
 
     // Write SceneViewport before camera update.
-    world.SetSingleton<duct::scene::SceneViewport>(duct::scene::SceneViewport{16.0f / 9.0f});
+    world.SetSingleton<duct::scene::Viewport>(duct::scene::Viewport{16.0f / 9.0f});
 
     // Run CameraSystem to populate SceneCameraView.
     duct::camera::CameraSystem camSys(world);
@@ -379,8 +378,7 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::Device& device,
 
 // ── Test C3: RenderItemMaterialSlot ────────────────────────────────
 
-void TestRenderItemMaterialSlot(duct::rhi::Device& device,
-                                duct::gpu_runtime::GpuRuntime& gpuRuntime) {
+void TestRenderItemMaterialSlot(duct::rhi::Device& device, duct::gpu_runtime::Runtime& gpuRuntime) {
     std::printf("[TEST] C3: RenderItemMaterialSlot\n");
 
     auto mesh = MakeTwoSubMeshMesh();
@@ -400,8 +398,7 @@ void TestRenderItemMaterialSlot(duct::rhi::Device& device,
     const duct::core::AssetId assetId{2, 0};
     const std::string vfsPath = "/test/c3_mesh.ductmesh";
     auto regResult = assetRegistry.RegisterAsset(
-        assetId, vfsPath,
-        duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash());
+        assetId, vfsPath, duct::resource::Traits<duct::resource::MeshResource>::GetTypeHash());
     EXPECT_TRUE(regResult.IsOk());
     const duct::core::AssetId materialAssetId{102, 0};
     RegisterDefaultMaterial(loaded.registry, assetRegistry, materialAssetId,
@@ -470,7 +467,7 @@ void TestRenderItemMaterialSlot(duct::rhi::Device& device,
     cwt.OnUpdate();
 
     // Write SceneViewport before camera update.
-    world.SetSingleton<duct::scene::SceneViewport>(duct::scene::SceneViewport{16.0f / 9.0f});
+    world.SetSingleton<duct::scene::Viewport>(duct::scene::Viewport{16.0f / 9.0f});
 
     // Run CameraSystem to populate SceneCameraView.
     duct::camera::CameraSystem camSys(world);

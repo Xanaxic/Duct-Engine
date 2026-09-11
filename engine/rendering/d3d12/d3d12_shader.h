@@ -13,25 +13,25 @@
 
 namespace duct::rhi::d3d12 {
 
-enum class D3D12ShaderResourceKind : std::uint8_t {
+enum class ShaderResourceKind : std::uint8_t {
     ConstantBuffer,
     TextureSrv,
     Sampler,
 };
 
-struct D3D12ShaderResourceBinding {
+struct ShaderResourceBinding {
     std::string name;
-    D3D12ShaderResourceKind kind = D3D12ShaderResourceKind::ConstantBuffer;
+    ShaderResourceKind kind = ShaderResourceKind::ConstantBuffer;
     std::uint32_t bindPoint = 0;
     std::uint32_t space = 0;
     std::uint32_t count = 0;
     ShaderStageMask stages = ShaderStageMask::None;
 };
 
-struct D3D12ShaderReflection {
+struct ShaderReflection {
     ShaderStage stage = ShaderStage::Vertex;
     std::string entryPoint;
-    std::vector<D3D12ShaderResourceBinding> resources;
+    std::vector<ShaderResourceBinding> resources;
 
     struct InputParameter {
         std::string semanticName;
@@ -44,19 +44,17 @@ struct D3D12ShaderReflection {
 
 // D3D12 consumes shader bytecode directly at PSO creation time. This wrapper owns
 // validated DXIL bytes plus the reflection data needed by root-signature and PSO validation.
-class D3D12ShaderModule {
+class ShaderModule {
   public:
-    D3D12ShaderModule() noexcept = default;
+    ShaderModule() noexcept = default;
 
-    [[nodiscard]] static auto Create(const ShaderModuleDesc& desc) -> Result<D3D12ShaderModule>;
+    [[nodiscard]] static auto Create(const ShaderModuleDesc& desc) -> Result<ShaderModule>;
 
     [[nodiscard]] auto Bytecode() const noexcept -> std::span<const std::byte> {
         return bytecode_;
     }
 
-    [[nodiscard]] const D3D12ShaderReflection& Reflection() const noexcept {
-        return reflection_;
-    }
+    [[nodiscard]] const ShaderReflection& Reflection() const noexcept { return reflection_; }
 
     [[nodiscard]] auto Stage() const noexcept -> ShaderStage {
         return reflection_.stage;
@@ -71,10 +69,10 @@ class D3D12ShaderModule {
     }
 
   private:
-    D3D12ShaderModule(std::vector<std::byte> bytecode, D3D12ShaderReflection reflection);
+    ShaderModule(std::vector<std::byte> bytecode, ShaderReflection reflection);
 
     std::vector<std::byte> bytecode_;
-    D3D12ShaderReflection reflection_;
+    ShaderReflection reflection_;
 };
 
 } // namespace duct::rhi::d3d12

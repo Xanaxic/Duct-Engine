@@ -6,9 +6,9 @@
 #include <cstdint>
 #include <string_view>
 
-namespace duct::editor {
+namespace duct::editor::project_manager {
 
-enum class ProjectManagerPreviewScenario : std::uint8_t {
+enum class PreviewScenario : std::uint8_t {
     Projects,
     TemplatesAll,
     TemplatesBuiltIn,
@@ -22,7 +22,7 @@ enum class ProjectManagerPreviewScenario : std::uint8_t {
     RecentIndexError,
 };
 
-enum class ProjectManagerVisualTarget : std::uint8_t {
+enum class VisualTarget : std::uint8_t {
     ChromeMinimize,
     ChromeMaximize,
     ChromeClose,
@@ -30,16 +30,11 @@ enum class ProjectManagerVisualTarget : std::uint8_t {
     ProjectListScrollbarThumb,
 };
 
-[[nodiscard]] auto ParseProjectManagerPreviewScenario(std::string_view id)
-    -> Result<ProjectManagerPreviewScenario>;
-[[nodiscard]] auto ProjectManagerPreviewScenarioId(ProjectManagerPreviewScenario scenario) noexcept
-    -> std::string_view;
-[[nodiscard]] auto ParseProjectManagerVisualTarget(std::string_view id)
-    -> Result<ProjectManagerVisualTarget>;
-[[nodiscard]] auto ProjectManagerVisualTargetId(ProjectManagerVisualTarget target) noexcept
-    -> std::string_view;
-[[nodiscard]] auto InitializeProjectManagerPreviewScenario(ProjectManagerPreviewScenario scenario,
-                                                           ProjectManagerSurfaceState& state)
+[[nodiscard]] auto ParsePreviewScenario(std::string_view id) -> Result<PreviewScenario>;
+[[nodiscard]] auto PreviewScenarioId(PreviewScenario scenario) noexcept -> std::string_view;
+[[nodiscard]] auto ParseVisualTarget(std::string_view id) -> Result<VisualTarget>;
+[[nodiscard]] auto VisualTargetId(VisualTarget target) noexcept -> std::string_view;
+[[nodiscard]] auto InitializePreviewScenario(PreviewScenario scenario, SurfaceState& state)
     -> Result<void>;
 
-} // namespace duct::editor
+} // namespace duct::editor::project_manager

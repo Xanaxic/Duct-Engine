@@ -33,7 +33,7 @@ TEST(ProjectManagerWindowTransition, MinimizedWindowDefersSurfaceWork) {
         .minimumHeight = 624,
     };
 
-    EXPECT_FALSE(detail::CanEnterProjectManagerSurfaceFrame(true, {1360, 980}, constraints));
+    EXPECT_FALSE(project_manager::CanEnterSurfaceFrame(true, {1360, 980}, constraints));
 }
 
 TEST(ProjectManagerWindowTransition, TransientRestoreExtentDefersSurfaceDraw) {
@@ -42,21 +42,21 @@ TEST(ProjectManagerWindowTransition, TransientRestoreExtentDefersSurfaceDraw) {
         .minimumHeight = 624,
     };
 
-    EXPECT_FALSE(detail::CanEnterProjectManagerSurfaceFrame(false, {160, 28}, constraints));
-    EXPECT_TRUE(detail::CanEnterProjectManagerSurfaceFrame(false, {1360, 980}, constraints));
+    EXPECT_FALSE(project_manager::CanEnterSurfaceFrame(false, {160, 28}, constraints));
+    EXPECT_TRUE(project_manager::CanEnterSurfaceFrame(false, {1360, 980}, constraints));
 }
 
 TEST(ProjectManagerSurfaceRoute, AcceptsStartupWithoutError) {
-    auto route = ProjectManagerSurfaceRoute::CreatePreview(ProjectManagerPreviewScenario::Projects,
-                                                           std::nullopt);
+    auto route = project_manager::SurfaceRoute::CreatePreview(
+        project_manager::PreviewScenario::Projects, std::nullopt);
 
     EXPECT_TRUE(route.IsOk()) << route.GetError().Message();
 }
 
 TEST(ProjectManagerSurfaceRoute, AcceptsStartupErrorWithSummary) {
-    auto route = ProjectManagerSurfaceRoute::CreatePreview(
-        ProjectManagerPreviewScenario::Projects,
-        ProjectManagerStartupError{
+    auto route = project_manager::SurfaceRoute::CreatePreview(
+        project_manager::PreviewScenario::Projects,
+        project_manager::StartupError{
             .summary = "The project file could not be found.",
             .detail = R"(D:\Projects\Missing\project.toml)",
         });
@@ -65,9 +65,9 @@ TEST(ProjectManagerSurfaceRoute, AcceptsStartupErrorWithSummary) {
 }
 
 TEST(ProjectManagerSurfaceRoute, RejectsStartupErrorWithoutSummary) {
-    auto route = ProjectManagerSurfaceRoute::CreatePreview(
-        ProjectManagerPreviewScenario::Projects,
-        ProjectManagerStartupError{
+    auto route = project_manager::SurfaceRoute::CreatePreview(
+        project_manager::PreviewScenario::Projects,
+        project_manager::StartupError{
             .summary = {},
             .detail = R"(D:\Projects\Missing\project.toml)",
         });
@@ -84,37 +84,37 @@ TEST(ProjectManagerSurfaceRoute, CreateDraftProjectionUsesDomainNameValidationFo
 #endif
     struct TestCase {
         std::string_view projectName;
-        ProjectManagerDraftFieldState expectedState;
+        project_manager::DraftFieldState expectedState;
         bool canCreate;
     };
     constexpr TestCase kCases[]{
         {.projectName = "Project",
-         .expectedState = ProjectManagerDraftFieldState::Valid,
+         .expectedState = project_manager::DraftFieldState::Valid,
          .canCreate = true},
         {.projectName = "",
-         .expectedState = ProjectManagerDraftFieldState::Missing,
+         .expectedState = project_manager::DraftFieldState::Missing,
          .canCreate = false},
         {.projectName = ".",
-         .expectedState = ProjectManagerDraftFieldState::Invalid,
+         .expectedState = project_manager::DraftFieldState::Invalid,
          .canCreate = false},
         {.projectName = "..",
-         .expectedState = ProjectManagerDraftFieldState::Invalid,
+         .expectedState = project_manager::DraftFieldState::Invalid,
          .canCreate = false},
         {.projectName = "Project ",
-         .expectedState = ProjectManagerDraftFieldState::Invalid,
+         .expectedState = project_manager::DraftFieldState::Invalid,
          .canCreate = false},
         {.projectName = "Project.",
-         .expectedState = ProjectManagerDraftFieldState::Invalid,
+         .expectedState = project_manager::DraftFieldState::Invalid,
          .canCreate = false},
         {.projectName = "CON",
-         .expectedState = ProjectManagerDraftFieldState::Invalid,
+         .expectedState = project_manager::DraftFieldState::Invalid,
          .canCreate = false},
     };
 
     for (const auto& testCase : kCases) {
         SCOPED_TRACE(testCase.projectName);
-        auto projection = detail::BuildProjectManagerCreateDraftProjection(testCase.projectName,
-                                                                           kParentLocation, true);
+        auto projection = project_manager::BuildCreateDraftProjection(testCase.projectName,
+                                                                      kParentLocation, true);
         ASSERT_TRUE(projection.IsOk()) << projection.GetError().Message();
         EXPECT_EQ(projection.Unwrap().projectNameState, testCase.expectedState);
         EXPECT_EQ(projection.Unwrap().canCreate, testCase.canCreate);
@@ -130,52 +130,51 @@ TEST(ProjectManagerSurfaceRoute, CreateDraftProjectionUsesNativeDisplayPath) {
     constexpr std::string_view kExpectedDisplayPath = "/home/duct/Projects/Ocean";
 #endif
 
-    auto projection =
-        detail::BuildProjectManagerCreateDraftProjection("Ocean", kParentLocation, true);
+    auto projection = project_manager::BuildCreateDraftProjection("Ocean", kParentLocation, true);
 
     ASSERT_TRUE(projection.IsOk()) << projection.GetError().Message();
     const auto view = projection.Unwrap().View();
     EXPECT_EQ(view.displayPath, kExpectedDisplayPath);
     EXPECT_TRUE(view.canCreate);
-    EXPECT_TRUE(IsProjectManagerCreateDraftReady(view, "Ocean", kParentLocation));
+    EXPECT_TRUE(project_manager::IsCreateDraftReady(view, "Ocean", kParentLocation));
 }
 
 TEST(ProjectManagerSurfaceRoute, CreateDraftProjectionRespectsBaseCapabilityAndInvalidLocation) {
-    auto unavailable = detail::BuildProjectManagerCreateDraftProjection("Ocean", "Projects", false);
+    auto unavailable = project_manager::BuildCreateDraftProjection("Ocean", "Projects", false);
     ASSERT_TRUE(unavailable.IsOk()) << unavailable.GetError().Message();
-    EXPECT_EQ(unavailable.Unwrap().projectNameState, ProjectManagerDraftFieldState::Valid);
-    EXPECT_EQ(unavailable.Unwrap().parentLocationState, ProjectManagerDraftFieldState::Valid);
+    EXPECT_EQ(unavailable.Unwrap().projectNameState, project_manager::DraftFieldState::Valid);
+    EXPECT_EQ(unavailable.Unwrap().parentLocationState, project_manager::DraftFieldState::Valid);
     EXPECT_FALSE(unavailable.Unwrap().canCreate);
 
     const std::string invalidUtf8{"\xC3\x28", 2};
-    auto invalidLocation =
-        detail::BuildProjectManagerCreateDraftProjection("Ocean", invalidUtf8, true);
+    auto invalidLocation = project_manager::BuildCreateDraftProjection("Ocean", invalidUtf8, true);
     ASSERT_TRUE(invalidLocation.IsOk()) << invalidLocation.GetError().Message();
-    EXPECT_EQ(invalidLocation.Unwrap().parentLocationState, ProjectManagerDraftFieldState::Invalid);
+    EXPECT_EQ(invalidLocation.Unwrap().parentLocationState,
+              project_manager::DraftFieldState::Invalid);
     EXPECT_FALSE(invalidLocation.Unwrap().canCreate);
     EXPECT_TRUE(invalidLocation.Unwrap().displayPath.empty());
 }
 
 TEST(ProjectManagerSurfaceRoute, PreviewOwnsRequestedVisualTarget) {
-    auto route = ProjectManagerSurfaceRoute::CreatePreview(
-        ProjectManagerPreviewScenario::Settings, std::nullopt,
-        ProjectManagerVisualTarget::SettingsLanguage);
+    auto route = project_manager::SurfaceRoute::CreatePreview(
+        project_manager::PreviewScenario::Settings, std::nullopt,
+        project_manager::VisualTarget::SettingsLanguage);
 
     ASSERT_TRUE(route.IsOk()) << route.GetError().Message();
     ASSERT_TRUE(route.Unwrap().RequestedVisualTarget().has_value());
     EXPECT_EQ(*route.Unwrap().RequestedVisualTarget(),
-              ProjectManagerVisualTarget::SettingsLanguage);
+              project_manager::VisualTarget::SettingsLanguage);
 }
 
 TEST(ProjectManagerSurfaceRoute, ProjectsOwnListScrollbarVisualTarget) {
-    auto route = ProjectManagerSurfaceRoute::CreatePreview(
-        ProjectManagerPreviewScenario::Projects, std::nullopt,
-        ProjectManagerVisualTarget::ProjectListScrollbarThumb);
+    auto route = project_manager::SurfaceRoute::CreatePreview(
+        project_manager::PreviewScenario::Projects, std::nullopt,
+        project_manager::VisualTarget::ProjectListScrollbarThumb);
 
     ASSERT_TRUE(route.IsOk()) << route.GetError().Message();
     ASSERT_TRUE(route.Unwrap().RequestedVisualTarget().has_value());
     EXPECT_EQ(*route.Unwrap().RequestedVisualTarget(),
-              ProjectManagerVisualTarget::ProjectListScrollbarThumb);
+              project_manager::VisualTarget::ProjectListScrollbarThumb);
 }
 
 TEST(ProjectManagerSurfaceRoute, ChromeVisualTargetsFollowSubmittedHitTestSemantics) {
@@ -195,16 +194,16 @@ TEST(ProjectManagerSurfaceRoute, ChromeVisualTargetsFollowSubmittedHitTestSemant
     ASSERT_TRUE(provider.IsOk()) << provider.GetError().Message();
 
     for (const auto target : {
-             ProjectManagerVisualTarget::ChromeMinimize,
-             ProjectManagerVisualTarget::ChromeMaximize,
-             ProjectManagerVisualTarget::ChromeClose,
+             project_manager::VisualTarget::ChromeMinimize,
+             project_manager::VisualTarget::ChromeMaximize,
+             project_manager::VisualTarget::ChromeClose,
          }) {
-        auto snapshot = detail::CaptureProjectManagerChromeVisualTarget(target, strip.Unwrap(),
-                                                                        provider.Unwrap());
+        auto snapshot =
+            project_manager::CaptureChromeVisualTarget(target, strip.Unwrap(), provider.Unwrap());
         ASSERT_TRUE(snapshot.IsOk())
-            << ProjectManagerVisualTargetId(target) << ": " << snapshot.GetError().Message();
+            << project_manager::VisualTargetId(target) << ": " << snapshot.GetError().Message();
         EXPECT_EQ(snapshot.Unwrap().target, target);
-        EXPECT_EQ(snapshot.Unwrap().kind, ProjectManagerVisualTargetGeometryKind::WindowHitTest);
+        EXPECT_EQ(snapshot.Unwrap().kind, project_manager::VisualTargetGeometryKind::WindowHitTest);
         EXPECT_GE(snapshot.Unwrap().clientRect.min.x, 0.0F);
         EXPECT_GT(snapshot.Unwrap().clientRect.max.x, snapshot.Unwrap().clientRect.min.x);
         EXPECT_LE(snapshot.Unwrap().clientRect.max.x, 1360.0F);
@@ -212,9 +211,9 @@ TEST(ProjectManagerSurfaceRoute, ChromeVisualTargetsFollowSubmittedHitTestSemant
 }
 
 TEST(ProjectManagerSurfaceRoute, RejectsVisualTargetForIncompatibleScenario) {
-    auto route = ProjectManagerSurfaceRoute::CreatePreview(
-        ProjectManagerPreviewScenario::Projects, std::nullopt,
-        ProjectManagerVisualTarget::SettingsLanguage);
+    auto route = project_manager::SurfaceRoute::CreatePreview(
+        project_manager::PreviewScenario::Projects, std::nullopt,
+        project_manager::VisualTarget::SettingsLanguage);
 
     ASSERT_TRUE(route.IsErr());
     EXPECT_EQ(route.GetError().Code(), duct::ErrorCode::InvalidData);
@@ -222,7 +221,7 @@ TEST(ProjectManagerSurfaceRoute, RejectsVisualTargetForIncompatibleScenario) {
 
 TEST(ProjectManagerSurfaceRoute, FormalRouteRejectsEmptyIndexPath) {
     ProjectManagerLaunchRequestSink launchSink;
-    auto route = ProjectManagerSurfaceRoute::CreateFormal({}, launchSink, std::nullopt);
+    auto route = project_manager::SurfaceRoute::CreateFormal({}, launchSink, std::nullopt);
 
     ASSERT_TRUE(route.IsErr());
     EXPECT_EQ(route.GetError().Code(), duct::ErrorCode::InvalidPath);
@@ -232,8 +231,8 @@ TEST(ProjectManagerSurfaceRoute, FormalRouteAcceptsMissingIndexAsEmptyProductSta
     auto temp = duct::tests::TempDir::Create("project_manager_formal_route_empty").Unwrap();
     ProjectManagerLaunchRequestSink launchSink;
 
-    auto route = ProjectManagerSurfaceRoute::CreateFormal(temp.Path() / "recent_projects.toml",
-                                                          launchSink, std::nullopt);
+    auto route = project_manager::SurfaceRoute::CreateFormal(temp.Path() / "recent_projects.toml",
+                                                             launchSink, std::nullopt);
 
     EXPECT_TRUE(route.IsOk()) << route.GetError().Message();
 }
@@ -249,8 +248,8 @@ TEST(ProjectManagerSurfaceRoute, FormalRouteRejectsAnOccupiedLaunchSink) {
                     })
                     .IsOk());
 
-    auto route = ProjectManagerSurfaceRoute::CreateFormal(temp.Path() / "recent_projects.toml",
-                                                          launchSink, std::nullopt);
+    auto route = project_manager::SurfaceRoute::CreateFormal(temp.Path() / "recent_projects.toml",
+                                                             launchSink, std::nullopt);
 
     ASSERT_TRUE(route.IsErr());
     EXPECT_EQ(route.GetError().Code(), duct::ErrorCode::InvalidState);
@@ -261,7 +260,7 @@ TEST(ProjectManagerSurfaceRoute, FormalRouteRejectsRecoveryWithoutStartupError) 
         duct::tests::TempDir::Create("project_manager_formal_route_recovery_guard").Unwrap();
     ProjectManagerLaunchRequestSink launchSink;
 
-    auto route = ProjectManagerSurfaceRoute::CreateFormal(
+    auto route = project_manager::SurfaceRoute::CreateFormal(
         temp.Path() / "recent_projects.toml", launchSink, std::nullopt,
         ProjectManagerWorkspaceLaunchRecovery{
             .projectId = duct::core::GenerateProjectIdV4(),
@@ -275,75 +274,75 @@ TEST(ProjectManagerSurfaceRoute, FormalRouteRejectsRecoveryWithoutStartupError) 
 }
 
 TEST(ProjectManagerSurfaceRoute, SelectionRemapsByStableProjectIdAfterContentRebuild) {
-    ProjectManagerSurfaceState state;
+    project_manager::SurfaceState state;
     state.selectedIndex = 0;
-    const std::vector<ProjectManagerProjectView> projects = {
-        ProjectManagerProjectView{.stableId = "project-b"},
-        ProjectManagerProjectView{.stableId = "project-a"},
+    const std::vector<project_manager::ProjectView> projects = {
+        project_manager::ProjectView{.stableId = "project-b"},
+        project_manager::ProjectView{.stableId = "project-a"},
     };
 
-    detail::RemapProjectManagerSelection(state, projects, "project-a");
+    project_manager::RemapSelection(state, projects, "project-a");
 
     EXPECT_EQ(state.selectedIndex, 1);
 }
 
 TEST(ProjectManagerSurfaceRoute, RemovedSelectionFallsBackToFirstOrEmpty) {
-    ProjectManagerSurfaceState state;
+    project_manager::SurfaceState state;
     state.selectedIndex = 1;
-    const std::vector<ProjectManagerProjectView> projects = {
-        ProjectManagerProjectView{.stableId = "project-b"},
+    const std::vector<project_manager::ProjectView> projects = {
+        project_manager::ProjectView{.stableId = "project-b"},
     };
 
-    detail::RemapProjectManagerSelection(state, projects, "removed-project");
+    project_manager::RemapSelection(state, projects, "removed-project");
     EXPECT_EQ(state.selectedIndex, 0);
 
-    detail::RemapProjectManagerSelection(state, {}, "project-b");
+    project_manager::RemapSelection(state, {}, "project-b");
     EXPECT_EQ(state.selectedIndex, -1);
 }
 
 TEST(ProjectManagerSurfaceRoute, LocationEffectCopiesOwnedPathWithoutTruncation) {
-    ProjectManagerSurfaceState state;
-    const auto effect = ProjectManagerLocationSelected{
-        .target = ProjectManagerBrowseTarget::NewProjectLocation,
+    project_manager::SurfaceState state;
+    const auto effect = project_manager::LocationSelected{
+        .target = project_manager::BrowseTarget::NewProjectLocation,
         .path = "D:/Projects/Selected",
     };
 
-    auto applied = detail::ApplyProjectManagerLocationSelection(state, effect);
+    auto applied = project_manager::ApplyProjectManagerLocationSelection(state, effect);
 
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
     EXPECT_EQ(state.newProjectLocation, "D:/Projects/Selected");
 }
 
 TEST(ProjectManagerSurfaceRoute, LocationEffectPreservesLongUnicodePathWithoutCapacityLimit) {
-    ProjectManagerSurfaceState state;
+    project_manager::SurfaceState state;
     const std::string pathText =
         "D:/Projects/\xE9\xA1\xB9\xE7\x9B\xAE/\xF0\x9F\x98\x80/" + std::string(300, 'x');
     auto path = duct::io::PathFromUtf8(pathText);
     ASSERT_TRUE(path.IsOk()) << path.GetError().Message();
-    const auto effect = ProjectManagerLocationSelected{
-        .target = ProjectManagerBrowseTarget::DefaultLocation,
+    const auto effect = project_manager::LocationSelected{
+        .target = project_manager::BrowseTarget::DefaultLocation,
         .path = std::move(path).Unwrap(),
     };
 
-    auto applied = detail::ApplyProjectManagerLocationSelection(state, effect);
+    auto applied = project_manager::ApplyProjectManagerLocationSelection(state, effect);
 
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
     EXPECT_EQ(state.settingsProjectLocation, pathText);
 }
 
 TEST(ProjectManagerSurfaceRoute, NewOperationFeedbackRequestsOneScrollReset) {
-    ProjectManagerSurfaceState state;
+    project_manager::SurfaceState state;
 
-    detail::SyncProjectManagerOperationFeedback(state, true);
+    project_manager::SyncOperationFeedback(state, true);
     EXPECT_TRUE(state.operationFeedbackOpen);
     EXPECT_TRUE(state.operationFeedbackDetailScrollResetPending);
 
     state.operationFeedbackDetailScrollResetPending = false;
-    detail::SyncProjectManagerOperationFeedback(state, true);
+    project_manager::SyncOperationFeedback(state, true);
     EXPECT_TRUE(state.operationFeedbackOpen);
     EXPECT_FALSE(state.operationFeedbackDetailScrollResetPending);
 
-    detail::SyncProjectManagerOperationFeedback(state, false);
+    project_manager::SyncOperationFeedback(state, false);
     EXPECT_FALSE(state.operationFeedbackOpen);
     EXPECT_FALSE(state.operationFeedbackDetailScrollResetPending);
 }
@@ -352,19 +351,19 @@ TEST(ProjectManagerSurfaceRoute, FinalizedDismissClearsFeedbackOwnerAndPresentat
     auto temp = duct::tests::TempDir::Create("project_manager_route_dismiss_feedback").Unwrap();
     ProjectManagerLaunchRequestSink launchSink;
     auto session =
-        ProjectManagerProductSession::Create(temp.Path() / "recent_projects.toml").Unwrap();
+        project_manager::ProductSession::Create(temp.Path() / "recent_projects.toml").Unwrap();
     session.RecordOperationFailure("Open Project Failed",
                                    duct::Error{duct::ErrorCode::FileNotFound,
                                                "Project path does not exist",
                                                duct::ErrorSubsystem::Editor});
-    ProjectManagerSurfaceState state;
-    detail::SyncProjectManagerOperationFeedback(state, true);
+    project_manager::SurfaceState state;
+    project_manager::SyncOperationFeedback(state, true);
     duct::app::EngineContext engine;
-    std::vector<ProjectManagerExternalIntent> actions;
-    actions.emplace_back(ProjectManagerDismissOperationFeedback{});
+    std::vector<project_manager::ExternalIntent> actions;
+    actions.emplace_back(project_manager::DismissOperationFeedback{});
 
-    auto committed = detail::CommitProjectManagerProductActions(state, session, launchSink,
-                                                                std::move(actions), engine);
+    auto committed = project_manager::CommitProductActions(state, session, launchSink,
+                                                           std::move(actions), engine);
 
     ASSERT_TRUE(committed.IsOk()) << committed.GetError().Message();
     EXPECT_FALSE(session.OperationFeedbackView().has_value());
@@ -375,8 +374,8 @@ TEST(ProjectManagerSurfaceRoute, FinalizedDismissClearsFeedbackOwnerAndPresentat
 TEST(ProjectManagerSurfaceRoute, FinalizedEmptyActionFrameCommitsExactlyOnce) {
     auto temp = duct::tests::TempDir::Create("project_manager_route_action_commit").Unwrap();
     ProjectManagerLaunchRequestSink launchSink;
-    auto route = ProjectManagerSurfaceRoute::CreateFormal(temp.Path() / "recent_projects.toml",
-                                                          launchSink, std::nullopt)
+    auto route = project_manager::SurfaceRoute::CreateFormal(temp.Path() / "recent_projects.toml",
+                                                             launchSink, std::nullopt)
                      .Unwrap();
     duct::app::EngineContext engine;
     SettingsSession settings;
@@ -390,8 +389,8 @@ TEST(ProjectManagerSurfaceRoute, FinalizedEmptyActionFrameCommitsExactlyOnce) {
 TEST(ProjectManagerSurfaceRoute, AbortedActionFrameCannotCommit) {
     auto temp = duct::tests::TempDir::Create("project_manager_route_action_abort").Unwrap();
     ProjectManagerLaunchRequestSink launchSink;
-    auto route = ProjectManagerSurfaceRoute::CreateFormal(temp.Path() / "recent_projects.toml",
-                                                          launchSink, std::nullopt)
+    auto route = project_manager::SurfaceRoute::CreateFormal(temp.Path() / "recent_projects.toml",
+                                                             launchSink, std::nullopt)
                      .Unwrap();
     duct::app::EngineContext engine;
     SettingsSession settings;
@@ -405,24 +404,24 @@ TEST(ProjectManagerSurfaceRoute, WorkspaceLaunchRequestsQuitAndStopsRemainingAct
     auto temp = duct::tests::TempDir::Create("project_manager_route_workspace_launch").Unwrap();
     ProjectManagerLaunchRequestSink launchSink;
     auto session =
-        ProjectManagerProductSession::Create(temp.Path() / "recent_projects.toml").Unwrap();
-    ProjectManagerSurfaceState state;
+        project_manager::ProductSession::Create(temp.Path() / "recent_projects.toml").Unwrap();
+    project_manager::SurfaceState state;
     RecordingApplicationControl applicationControl;
     duct::app::EngineContext engine{.applicationControl = &applicationControl};
-    std::vector<ProjectManagerExternalIntent> actions;
-    actions.emplace_back(ProjectManagerCreateProject{
+    std::vector<project_manager::ExternalIntent> actions;
+    actions.emplace_back(project_manager::CreateProject{
         .templateId = "empty-project",
         .projectName = "FirstProject",
         .parentLocation = temp.Path().string(),
     });
-    actions.emplace_back(ProjectManagerCreateProject{
+    actions.emplace_back(project_manager::CreateProject{
         .templateId = "empty-project",
         .projectName = "MustNotRun",
         .parentLocation = temp.Path().string(),
     });
 
-    auto committed = detail::CommitProjectManagerProductActions(state, session, launchSink,
-                                                                std::move(actions), engine);
+    auto committed = project_manager::CommitProductActions(state, session, launchSink,
+                                                           std::move(actions), engine);
 
     ASSERT_TRUE(committed.IsOk()) << committed.GetError().Message();
     EXPECT_EQ(applicationControl.requestCount, 1);
@@ -440,18 +439,18 @@ TEST(ProjectManagerSurfaceRoute, MissingApplicationControlRejectsLaunchBeforeSid
         duct::tests::TempDir::Create("project_manager_route_missing_application_control").Unwrap();
     ProjectManagerLaunchRequestSink launchSink;
     auto session =
-        ProjectManagerProductSession::Create(temp.Path() / "recent_projects.toml").Unwrap();
-    ProjectManagerSurfaceState state;
+        project_manager::ProductSession::Create(temp.Path() / "recent_projects.toml").Unwrap();
+    project_manager::SurfaceState state;
     duct::app::EngineContext engine;
-    std::vector<ProjectManagerExternalIntent> actions;
-    actions.emplace_back(ProjectManagerCreateProject{
+    std::vector<project_manager::ExternalIntent> actions;
+    actions.emplace_back(project_manager::CreateProject{
         .templateId = "empty-project",
         .projectName = "MustNotExist",
         .parentLocation = temp.Path().string(),
     });
 
-    auto committed = detail::CommitProjectManagerProductActions(state, session, launchSink,
-                                                                std::move(actions), engine);
+    auto committed = project_manager::CommitProductActions(state, session, launchSink,
+                                                           std::move(actions), engine);
 
     ASSERT_TRUE(committed.IsErr());
     EXPECT_EQ(committed.GetError().Code(), duct::ErrorCode::InvalidData);
@@ -469,19 +468,19 @@ TEST(ProjectManagerSurfaceRoute, OccupiedLaunchSinkRejectsCreateBeforeSideEffect
     };
     ASSERT_TRUE(launchSink.RequestWorkspace(existingRequest).IsOk());
     auto session =
-        ProjectManagerProductSession::Create(temp.Path() / "recent_projects.toml").Unwrap();
-    ProjectManagerSurfaceState state;
+        project_manager::ProductSession::Create(temp.Path() / "recent_projects.toml").Unwrap();
+    project_manager::SurfaceState state;
     RecordingApplicationControl applicationControl;
     duct::app::EngineContext engine{.applicationControl = &applicationControl};
-    std::vector<ProjectManagerExternalIntent> actions;
-    actions.emplace_back(ProjectManagerCreateProject{
+    std::vector<project_manager::ExternalIntent> actions;
+    actions.emplace_back(project_manager::CreateProject{
         .templateId = "empty-project",
         .projectName = "MustNotExist",
         .parentLocation = temp.Path().string(),
     });
 
-    auto committed = detail::CommitProjectManagerProductActions(state, session, launchSink,
-                                                                std::move(actions), engine);
+    auto committed = project_manager::CommitProductActions(state, session, launchSink,
+                                                           std::move(actions), engine);
 
     ASSERT_TRUE(committed.IsErr());
     EXPECT_EQ(committed.GetError().Code(), duct::ErrorCode::InvalidState);
@@ -496,7 +495,7 @@ TEST(ProjectManagerSurfaceRoute, OccupiedLaunchSinkRejectsCreateBeforeSideEffect
 }
 
 TEST(ProjectManagerSurfaceRoute, PendingNativeDialogDefersCloseUntilOperationCompletes) {
-    detail::ProjectManagerNativeDialogCloseGuard closeGuard;
+    project_manager::NativeDialogCloseGuard closeGuard;
 
     EXPECT_EQ(closeGuard.OnCloseRequested(true), duct::app::CloseDecision::Defer);
     EXPECT_FALSE(closeGuard.TakeDeferredQuitRequest(true));
@@ -507,17 +506,19 @@ TEST(ProjectManagerSurfaceRoute, PendingNativeDialogDefersCloseUntilOperationCom
 TEST(ProjectManagerSurfaceRoute, PendingNativeDialogConsumesInputButPassesWindowLifecycleEvents) {
     using duct::platform::EventType;
 
-    EXPECT_TRUE(detail::ShouldConsumeUiInteractionEvent(EventType::KeyDown));
-    EXPECT_TRUE(detail::ShouldConsumeUiInteractionEvent(EventType::MouseButtonDown));
-    EXPECT_FALSE(detail::ShouldConsumeUiInteractionEvent(EventType::Quit));
-    EXPECT_FALSE(detail::ShouldConsumeUiInteractionEvent(EventType::WindowClose));
-    EXPECT_FALSE(detail::ShouldConsumeUiInteractionEvent(EventType::WindowFramebufferResize));
-    EXPECT_FALSE(detail::ShouldConsumeUiInteractionEvent(EventType::WindowDisplayScaleChanged));
-    EXPECT_FALSE(detail::ShouldConsumeUiInteractionEvent(EventType::WindowMoved));
-    EXPECT_FALSE(detail::ShouldConsumeUiInteractionEvent(EventType::WindowMinimized));
-    EXPECT_FALSE(detail::ShouldConsumeUiInteractionEvent(EventType::WindowRestored));
-    EXPECT_TRUE(detail::ShouldConsumeUiInteractionEvent(EventType::WindowPointerEnter));
-    EXPECT_TRUE(detail::ShouldConsumeUiInteractionEvent(EventType::WindowPointerLeave));
+    EXPECT_TRUE(project_manager::ShouldConsumeUiInteractionEvent(EventType::KeyDown));
+    EXPECT_TRUE(project_manager::ShouldConsumeUiInteractionEvent(EventType::MouseButtonDown));
+    EXPECT_FALSE(project_manager::ShouldConsumeUiInteractionEvent(EventType::Quit));
+    EXPECT_FALSE(project_manager::ShouldConsumeUiInteractionEvent(EventType::WindowClose));
+    EXPECT_FALSE(
+        project_manager::ShouldConsumeUiInteractionEvent(EventType::WindowFramebufferResize));
+    EXPECT_FALSE(
+        project_manager::ShouldConsumeUiInteractionEvent(EventType::WindowDisplayScaleChanged));
+    EXPECT_FALSE(project_manager::ShouldConsumeUiInteractionEvent(EventType::WindowMoved));
+    EXPECT_FALSE(project_manager::ShouldConsumeUiInteractionEvent(EventType::WindowMinimized));
+    EXPECT_FALSE(project_manager::ShouldConsumeUiInteractionEvent(EventType::WindowRestored));
+    EXPECT_TRUE(project_manager::ShouldConsumeUiInteractionEvent(EventType::WindowPointerEnter));
+    EXPECT_TRUE(project_manager::ShouldConsumeUiInteractionEvent(EventType::WindowPointerLeave));
 }
 
 } // namespace

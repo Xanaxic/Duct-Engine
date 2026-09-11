@@ -23,9 +23,9 @@ struct LocalGroupTransaction {
     std::vector<TransientLedgerRecord> ledgerRecords;
 };
 
-[[nodiscard]] auto
-FindAllocationForResource(const std::vector<TransientAllocation>& allocations,
-                          ResourceHandle handle) noexcept -> const TransientAllocation* {
+[[nodiscard]] auto FindAllocationForResource(const std::vector<TransientAllocation>& allocations,
+                                             ResourceHandle handle) noexcept
+    -> const TransientAllocation* {
     for (const auto& alloc : allocations) {
         if (alloc.resource == handle) {
             return &alloc;
@@ -36,8 +36,7 @@ FindAllocationForResource(const std::vector<TransientAllocation>& allocations,
 
 [[nodiscard]] auto
 FindRequirementForResource(const std::vector<PlacedResourceRequirement>& requirements,
-                           ResourceHandle handle) noexcept
-    -> const PlacedResourceRequirement* {
+                           ResourceHandle handle) noexcept -> const PlacedResourceRequirement* {
     for (const auto& requirement : requirements) {
         if (requirement.resource == handle) {
             return &requirement;
@@ -193,16 +192,16 @@ FindRequirementForResource(const std::vector<PlacedResourceRequirement>& require
                                          const PlacedResourceRequirement& requirement,
                                          const TransientAllocation& allocation,
                                          rhi::BackingBlockHandle backingBlock,
-                                         const char* debugName) -> gpu_runtime::GpuAllocationDesc {
-    return gpu_runtime::GpuAllocationDesc{
+                                         const char* debugName) -> gpu_runtime::AllocationDesc {
+    return gpu_runtime::AllocationDesc{
         .size = requirement.requirements.requiredAllocationSize,
         .alignment = requirement.requirements.requiredAllocationAlignment,
         .domain = rhi::GpuMemoryDomain::TransientFrame,
-        .usage = gpu_runtime::GpuAllocationUsage::TransientAliasable,
+        .usage = gpu_runtime::AllocationUsage::TransientAliasable,
         .resourceKind = requirement.kind == ResourceKind::TransientTexture
-                            ? gpu_runtime::GpuAllocationResourceKind::PlacedTransientTexture
-                            : gpu_runtime::GpuAllocationResourceKind::PlacedTransientBuffer,
-        .allocationStrategy = gpu_runtime::GpuAllocationStrategy::BackingBlockPlaced,
+                            ? gpu_runtime::AllocationResourceKind::PlacedTransientTexture
+                            : gpu_runtime::AllocationResourceKind::PlacedTransientBuffer,
+        .allocationStrategy = gpu_runtime::AllocationStrategy::BackingBlockPlaced,
         .budgetClass = group.budgetClass,
         .backingBlock = backingBlock,
         .backingOffset = allocation.backingBlockOffset,

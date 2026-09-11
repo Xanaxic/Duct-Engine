@@ -51,8 +51,8 @@ using duct::resource::ManifestAssetKind;
 using duct::resource::ManifestDependencyUsage;
 using duct::resource::MaterialResource;
 using duct::resource::MeshResource;
-using duct::resource::ResourceHandle;
-using duct::resource::ResourceTraits;
+using duct::resource::Handle;
+using duct::resource::Traits;
 using duct::resource::TextureResource;
 
 void WriteBinaryFile(const std::filesystem::path& path, std::span<const std::byte> bytes) {
@@ -119,7 +119,7 @@ void WriteResourceFiles(const duct::tests::TempDir& tempDir, const MeshResource&
     manifest.assets.push_back(duct::resource::ManifestEntry{
         .assetId = meshId,
         .artifactId = duct::core::ArtifactId{0x4000000000000000ULL, 0x0000000000000001ULL},
-        .typeName = std::string(ResourceTraits<MeshResource>::GetTypeName()),
+        .typeName = std::string(Traits<MeshResource>::GetTypeName()),
         .path = "model.ductmesh",
         .kind = ManifestAssetKind::Mesh,
         .slot = 0,
@@ -127,7 +127,7 @@ void WriteResourceFiles(const duct::tests::TempDir& tempDir, const MeshResource&
     manifest.assets.push_back(duct::resource::ManifestEntry{
         .assetId = textureId,
         .artifactId = duct::core::ArtifactId{0x4000000000000000ULL, 0x0000000000000002ULL},
-        .typeName = std::string(ResourceTraits<TextureResource>::GetTypeName()),
+        .typeName = std::string(Traits<TextureResource>::GetTypeName()),
         .path = "model_0.ducttex",
         .kind = ManifestAssetKind::BaseColorTexture,
         .slot = 0,
@@ -135,7 +135,7 @@ void WriteResourceFiles(const duct::tests::TempDir& tempDir, const MeshResource&
     manifest.assets.push_back(duct::resource::ManifestEntry{
         .assetId = materialId,
         .artifactId = duct::core::ArtifactId{0x4000000000000000ULL, 0x0000000000000003ULL},
-        .typeName = std::string(ResourceTraits<MaterialResource>::GetTypeName()),
+        .typeName = std::string(Traits<MaterialResource>::GetTypeName()),
         .path = "model_0.ductmat",
         .kind = ManifestAssetKind::Material,
         .slot = 0,
@@ -172,12 +172,12 @@ void WriteResourceFiles(const duct::tests::TempDir& tempDir, const MeshResource&
 }
 
 struct LoadedSet {
-    ResourceHandle<MeshResource> mesh;
-    ResourceHandle<TextureResource> texture;
-    ResourceHandle<MaterialResource> material;
+    Handle<MeshResource> mesh;
+    Handle<TextureResource> texture;
+    Handle<MaterialResource> material;
 };
 
-[[nodiscard]] auto LoadInPlanOrder(duct::resource::ResourceRegistry& resources,
+[[nodiscard]] auto LoadInPlanOrder(duct::resource::Registry& resources,
                                    const duct::resource::AssetRegistry& assets,
                                    const duct::resource::LoadPlan& plan) -> LoadedSet {
     LoadedSet loaded;
@@ -185,8 +185,7 @@ struct LoadedSet {
         for (auto nodeIndex : batch.nodeIndices) {
             const auto& node = plan.nodes[nodeIndex];
             if (node.kind == ManifestAssetKind::Mesh) {
-                EXPECT_TRUE(node.request.expectedTypeHash ==
-                            ResourceTraits<MeshResource>::GetTypeHash());
+                EXPECT_TRUE(node.request.expectedTypeHash == Traits<MeshResource>::GetTypeHash());
                 auto result =
                     duct::resource::LoadResourceNow<MeshResource>(resources, assets, node.request);
                 if (result.IsErr()) {
@@ -196,7 +195,7 @@ struct LoadedSet {
                 loaded.mesh = std::move(result).Unwrap();
             } else if (node.kind == ManifestAssetKind::BaseColorTexture) {
                 EXPECT_TRUE(node.request.expectedTypeHash ==
-                            ResourceTraits<TextureResource>::GetTypeHash());
+                            Traits<TextureResource>::GetTypeHash());
                 auto result = duct::resource::LoadResourceNow<TextureResource>(resources, assets,
                                                                                node.request);
                 if (result.IsErr()) {
@@ -206,7 +205,7 @@ struct LoadedSet {
                 loaded.texture = std::move(result).Unwrap();
             } else if (node.kind == ManifestAssetKind::Material) {
                 EXPECT_TRUE(node.request.expectedTypeHash ==
-                            ResourceTraits<MaterialResource>::GetTypeHash());
+                            Traits<MaterialResource>::GetTypeHash());
                 auto result = duct::resource::LoadResourceNow<MaterialResource>(resources, assets,
                                                                                 node.request);
                 if (result.IsErr()) {
@@ -255,7 +254,7 @@ void TestAssetToFrameCpuE2E() {
     EXPECT_TRUE(vfs.Mount(mountDesc).IsOk());
 
     duct::resource::AssetRegistry assets;
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
     auto manifest = MakeManifest(meshId, textureId, materialId);
 
     auto validateResult = duct::resource::ValidateAssetManifest(manifest);
@@ -283,7 +282,7 @@ void TestAssetToFrameCpuE2E() {
     EXPECT_TRUE(loadedMaterialResource.GetBaseColorMap().assetId == textureId);
 
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     duct::scene::ComputeWorldTransforms computeTransforms(world);
     duct::camera::CameraSystem cameraSystem(world);
     duct::scene_renderer::RenderCameraSystem renderCameraSystem(world);
@@ -308,10 +307,10 @@ void TestAssetToFrameCpuE2E() {
     camera.nearPlane = 0.1f;
     camera.farPlane = 1000.0f;
 
-    world.SetSingleton<duct::scene::SceneViewport>(duct::scene::SceneViewport{16.0f / 9.0f});
+    world.SetSingleton<duct::scene::Viewport>(duct::scene::Viewport{16.0f / 9.0f});
     computeTransforms.OnUpdate();
     cameraSystem.OnUpdate();
-    auto cameraView = world.GetSingleton<duct::scene::SceneCameraView>();
+    auto cameraView = world.GetSingleton<duct::scene::CameraView>();
     ASSERT_TRUE(cameraView.IsOk());
     EXPECT_TRUE(cameraView.Unwrap().get().hasActiveCamera);
     EXPECT_TRUE(AllFinite(cameraView.Unwrap().get().viewProjectionMatrix));
@@ -334,7 +333,7 @@ void TestAssetToFrameCpuE2E() {
     camera.active = false;
     computeTransforms.OnUpdate();
     cameraSystem.OnUpdate();
-    auto inactiveView = world.GetSingleton<duct::scene::SceneCameraView>();
+    auto inactiveView = world.GetSingleton<duct::scene::CameraView>();
     ASSERT_TRUE(inactiveView.IsOk());
     EXPECT_TRUE(!inactiveView.Unwrap().get().hasActiveCamera);
     renderCameraSystem.OnUpdate();
@@ -351,7 +350,7 @@ void TestAssetToFrameCpuE2E() {
     EXPECT_TRUE(remountInfo.alreadyPresentCount == 3);
 
     auto secondMesh = duct::resource::LoadResourceNow<MeshResource>(
-        resources, assets, duct::resource::ResourceLoadRequest::For<MeshResource>(meshId));
+        resources, assets, duct::resource::LoadRequest::For<MeshResource>(meshId));
     ASSERT_TRUE(secondMesh.IsOk());
     EXPECT_TRUE(secondMesh.Unwrap() == loaded.mesh);
     auto meshAfterSecondLoad = resources.Get<MeshResource>(loaded.mesh);

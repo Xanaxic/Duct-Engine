@@ -19,7 +19,7 @@ enum class SceneViewportView : std::uint8_t {
 };
 
 struct SceneViewportUiState {
-    SceneViewportLayoutMode layoutMode = SceneViewportLayoutMode::Single;
+    scene_viewport::LayoutMode layoutMode = scene_viewport::LayoutMode::Single;
     SceneViewportView activeView = SceneViewportView::Perspective;
 };
 
@@ -32,12 +32,12 @@ struct SceneProjectorInput {
     ProductFrameView frame{};
     SceneViewportUiState uiState{};
     SceneViewportCapabilities capabilities{};
-    SceneViewportTextureSlot texture{};
+    scene_viewport::TextureSlot texture{};
 };
 
 struct SceneProjectionView {
-    SceneViewportModel viewport{};
-    SceneViewportTextureSlot texture{};
+    scene_viewport::Model viewport{};
+    scene_viewport::TextureSlot texture{};
 };
 
 class SceneProjection final {
@@ -58,8 +58,8 @@ class SceneProjection final {
 
     SceneViewportUiState uiState_{};
     SceneViewportCapabilities capabilities_{};
-    SceneViewportTransportState transport_ = SceneViewportTransportState::Stopped;
-    SceneViewportTextureSlot texture_{};
+    scene_viewport::TransportState transport_ = scene_viewport::TransportState::Stopped;
+    scene_viewport::TextureSlot texture_{};
     std::string textureUnavailableReason_;
     std::string toolLabel_;
     std::string coordinateSummary_;

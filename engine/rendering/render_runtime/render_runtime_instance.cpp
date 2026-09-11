@@ -482,9 +482,9 @@ auto Instance::BindFrameLifecycle(render::FrameLifecycle& lifecycle)
     return Result<void>::Ok();
 }
 
-auto Instance::PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
-                                                  rhi::FrameResourceContext frameResource,
-                                                  rhi::GpuRetirementToken rollbackToken)
+auto Instance::PhysicalizeFrameGraph(frame_graph::Graph& graph,
+                                     rhi::FrameResourceContext frameResource,
+                                     rhi::GpuRetirementToken rollbackToken)
     -> Result<frame_graph::Physicalization> {
     if (!controls_) {
         return Result<frame_graph::Physicalization>::Err(

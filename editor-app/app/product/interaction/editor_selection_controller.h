@@ -11,7 +11,7 @@ struct EditContext;
 } // namespace duct::editor_framework
 
 namespace duct::scene {
-class SceneWorld;
+class World;
 } // namespace duct::scene
 
 namespace duct::editor {
@@ -33,12 +33,11 @@ struct SelectionRequest {
 
 class SelectionController final {
   public:
-    [[nodiscard]] auto Apply(const SelectionRequest& request, scene::SceneWorld* world,
+    [[nodiscard]] auto Apply(const SelectionRequest& request, scene::World* world,
                              editor_framework::EditContext& editContext,
                              SceneInteractionSession& interaction) -> Result<void>;
 
-    [[nodiscard]] auto Reconcile(scene::SceneWorld& world,
-                                 editor_framework::EditContext& editContext,
+    [[nodiscard]] auto Reconcile(scene::World& world, editor_framework::EditContext& editContext,
                                  SceneInteractionSession& interaction) -> Result<void>;
 
     [[nodiscard]] auto Generation() const noexcept -> std::uint64_t;

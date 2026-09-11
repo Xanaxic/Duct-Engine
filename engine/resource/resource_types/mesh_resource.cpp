@@ -260,11 +260,11 @@ static void ValidateSubMeshes([[maybe_unused]] std::span<const std::uint32_t> in
     }
 }
 
-MeshResource::MeshResource() : ResourceBase(ResourceTypeHash("duct.resource.MeshResource")) {
+MeshResource::MeshResource() : Resource(TypeHash("duct.resource.MeshResource")) {
     RebuildStaticSchema();
 }
 
-MeshResource::MeshResource(MeshResource&& other) noexcept : ResourceBase(std::move(other)) {
+MeshResource::MeshResource(MeshResource&& other) noexcept : Resource(std::move(other)) {
     format_ = other.format_;
     boundingBox_ = other.boundingBox_;
     asset_ = std::move(other.asset_);
@@ -276,7 +276,7 @@ MeshResource::MeshResource(MeshResource&& other) noexcept : ResourceBase(std::mo
 
 MeshResource::MeshResource(std::vector<StaticMeshVertex> vertices,
                            std::vector<std::uint32_t> indices, std::vector<SubMesh> subMeshes)
-    : ResourceBase(ResourceTypeHash("duct.resource.MeshResource")), vertices_(std::move(vertices)),
+    : Resource(TypeHash("duct.resource.MeshResource")), vertices_(std::move(vertices)),
       indices_(std::move(indices)), subMeshes_(std::move(subMeshes)) {
     boundingBox_ = ComputeAABB(vertices_);
     if (!subMeshes_.empty()) {
@@ -313,7 +313,7 @@ auto MeshResource::CreateFromCookedAsset(std::vector<StaticMeshVertex> vertices,
 MeshResource::MeshResource(std::vector<StaticMeshVertex> vertices,
                            std::vector<std::uint32_t> indices, duct::math::AABB boundingBox,
                            std::vector<SubMesh> subMeshes)
-    : ResourceBase(ResourceTypeHash("duct.resource.MeshResource")), vertices_(std::move(vertices)),
+    : Resource(TypeHash("duct.resource.MeshResource")), vertices_(std::move(vertices)),
       indices_(std::move(indices)), boundingBox_(boundingBox), subMeshes_(std::move(subMeshes)) {
     if (!subMeshes_.empty()) {
         DUCT_ASSERT(!indices_.empty(), "SubMeshes require an index buffer");
@@ -1076,7 +1076,7 @@ auto MigrateDmshV1ForCook(std::span<const std::byte> data)
 
 } // namespace duct::resource
 
-auto duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(
+auto duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(
     std::span<const std::byte> data) -> duct::Result<duct::resource::MeshResource> {
     using namespace duct::resource;
 

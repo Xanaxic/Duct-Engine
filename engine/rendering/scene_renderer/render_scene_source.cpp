@@ -34,7 +34,7 @@ namespace duct::scene_renderer {
 
 namespace {
 
-[[nodiscard]] auto ToRenderViewData(const scene::SceneCameraView& view) noexcept -> RenderViewData {
+[[nodiscard]] auto ToRenderViewData(const scene::CameraView& view) noexcept -> RenderViewData {
     RenderViewData viewData;
     viewData.hasActiveCamera = view.hasActiveCamera;
     viewData.viewMatrix = view.viewMatrix;
@@ -55,13 +55,13 @@ namespace {
 
 struct RenderSceneSource::Impl {
     ecs::World* world = nullptr;
-    scene::SceneWorld* sceneWorld = nullptr;
+    scene::World* sceneWorld = nullptr;
     scene::ComputeWorldTransforms* computeWorldTransforms = nullptr;
     ecs::System* cameraSystem = nullptr;
     jobs::JobSystem* jobSystem = nullptr;
     io::VFS* vfs = nullptr;
     resource::AssetRegistry* assetRegistry = nullptr;
-    resource::ResourceRegistry* resourceRegistry = nullptr;
+    resource::Registry* resourceRegistry = nullptr;
     RenderSceneCameraMode cameraMode = RenderSceneCameraMode::EcsWorldCamera;
 
     std::unique_ptr<ecs::Scheduler> scheduler;
@@ -71,12 +71,12 @@ struct RenderSceneSource::Impl {
     std::unique_ptr<SceneRenderer> sceneRenderer;
 
     struct EnvironmentLease {
-        resource::ResourceRegistry& registry;
+        resource::Registry& registry;
         core::AssetId assetId;
-        resource::ResourceHandle<resource::EnvironmentResource> handle;
+        resource::Handle<resource::EnvironmentResource> handle;
 
-        EnvironmentLease(resource::ResourceRegistry& owner, core::AssetId id,
-                         resource::ResourceHandle<resource::EnvironmentResource> resource)
+        EnvironmentLease(resource::Registry& owner, core::AssetId id,
+                         resource::Handle<resource::EnvironmentResource> resource)
             : registry(owner), assetId(id), handle(resource) {}
         EnvironmentLease(const EnvironmentLease&) = delete;
         auto operator=(const EnvironmentLease&) -> EnvironmentLease& = delete;
@@ -99,15 +99,14 @@ struct RenderSceneSource::Impl {
 
     [[nodiscard]] auto LoadEnvironmentAsset(core::AssetId assetId, std::string_view label,
                                             std::unique_ptr<EnvironmentLease>& pendingLease)
-        -> Result<resource::ResourceHandle<resource::EnvironmentResource>> {
+        -> Result<resource::Handle<resource::EnvironmentResource>> {
         auto typeResult = assetRegistry->GetRegisteredTypeHash(assetId);
         if (typeResult.IsErr()) {
             return duct::PropagateError(std::move(typeResult).TakeError(),
                                         std::string(label) + " asset is not registered");
         }
-        if (typeResult.Unwrap() !=
-            resource::ResourceTraits<resource::EnvironmentResource>::GetTypeHash()) {
-            return Result<resource::ResourceHandle<resource::EnvironmentResource>>::Err(
+        if (typeResult.Unwrap() != resource::Traits<resource::EnvironmentResource>::GetTypeHash()) {
+            return Result<resource::Handle<resource::EnvironmentResource>>::Err(
                 ErrorCode::ResourceTypeMismatch,
                 std::string(label) + " asset is registered with the wrong type",
                 duct::ErrorSubsystem::Rendering);
@@ -119,7 +118,7 @@ struct RenderSceneSource::Impl {
         }
         if (fallbackLease && fallbackLease->assetId == assetId &&
             resourceRegistry->IsValid(fallbackLease->handle)) {
-            return Result<resource::ResourceHandle<resource::EnvironmentResource>>::Ok(
+            return Result<resource::Handle<resource::EnvironmentResource>>::Ok(
                 fallbackLease->handle);
         }
         auto loadResult =
@@ -130,7 +129,7 @@ struct RenderSceneSource::Impl {
         }
         const auto handle = std::move(loadResult).Unwrap();
         pendingLease = std::make_unique<EnvironmentLease>(*resourceRegistry, assetId, handle);
-        return Result<resource::ResourceHandle<resource::EnvironmentResource>>::Ok(handle);
+        return Result<resource::Handle<resource::EnvironmentResource>>::Ok(handle);
     }
 
     auto CollectCandidates(std::vector<RenderSceneCandidate>& candidates, bool resolveBounds)
@@ -362,8 +361,8 @@ auto RenderSceneSource::Capture(const RenderSceneCaptureRequest& request) -> Res
     InvalidateFrame();
 
     if (impl_->cameraMode == RenderSceneCameraMode::EcsWorldCamera) {
-        impl_->world->SetSingleton<scene::SceneViewport>(
-            scene::SceneViewport{AspectFromExtent(request.extent)});
+        impl_->world->SetSingleton<scene::Viewport>(
+            scene::Viewport{AspectFromExtent(request.extent)});
     }
 
     if (auto execResult = impl_->scheduler->Execute(); execResult.IsErr()) {
@@ -375,7 +374,7 @@ auto RenderSceneSource::Capture(const RenderSceneCaptureRequest& request) -> Res
     if (impl_->cameraMode == RenderSceneCameraMode::ExternalSceneCameraView) {
         viewData = ToRenderViewData(std::get<ExternalCameraRequest>(request.camera).view);
     } else {
-        auto sceneViewResult = impl_->world->GetSingleton<scene::SceneCameraView>();
+        auto sceneViewResult = impl_->world->GetSingleton<scene::CameraView>();
         if (sceneViewResult.IsOk()) {
             viewData = ToRenderViewData(sceneViewResult.Unwrap().get());
         }

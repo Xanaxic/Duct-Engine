@@ -256,13 +256,13 @@ TEST(EditorSelectionOutline, ReferencePairsDepthPerRadiusAndPrefersVisibleEdge) 
 
 TEST(EditorSelectionOutline, EmptyObjectMaskBuildsNoCompositeGpuWork) {
     duct::tests::rendering::MockDevice device;
-    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibrary.IsOk()) << shaderLibrary.GetError().Message();
     auto pass = duct::render_overlays::EditorSelectionOutlinePass::Create(
         {.device = &device, .shaderLibrary = &shaderLibrary.Unwrap()});
     ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
 
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     duct::render::OverlayFrameContext context{
         .frameGraph = graph,
         .expectedIdentity = TestOverlayIdentity(),
@@ -280,13 +280,13 @@ TEST(EditorSelectionOutline, EmptyObjectMaskBuildsNoCompositeGpuWork) {
 
 TEST(EditorSelectionOutline, CompositeConsumesTypedObjectMaskBindings) {
     duct::tests::rendering::MockDevice device;
-    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibrary.IsOk()) << shaderLibrary.GetError().Message();
     auto pass = duct::render_overlays::EditorSelectionOutlinePass::Create(
         {.device = &device, .shaderLibrary = &shaderLibrary.Unwrap()});
     ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
 
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     auto sceneColor = builder.CreateTexture({
         .width = 64,
@@ -385,13 +385,13 @@ TEST(EditorSelectionOutline, CompositeConsumesTypedObjectMaskBindings) {
 
 TEST(EditorSelectionOutline, WrongFrameSerialMaskBindingsFail) {
     duct::tests::rendering::MockDevice device;
-    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibrary.IsOk()) << shaderLibrary.GetError().Message();
     auto pass = duct::render_overlays::EditorSelectionOutlinePass::Create(
         {.device = &device, .shaderLibrary = &shaderLibrary.Unwrap()});
     ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
 
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     auto sceneDepth = builder.CreateTexture({
         .width = 64,
@@ -435,13 +435,13 @@ TEST(EditorSelectionOutline, WrongFrameSerialMaskBindingsFail) {
 
 TEST(EditorSelectionOutline, CompositeRejectsSceneLinearDisplayColor) {
     duct::tests::rendering::MockDevice device;
-    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibrary.IsOk()) << shaderLibrary.GetError().Message();
     auto pass = duct::render_overlays::EditorSelectionOutlinePass::Create(
         {.device = &device, .shaderLibrary = &shaderLibrary.Unwrap()});
     ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
 
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     auto sceneDepth = builder.CreateTexture({
         .width = 64,
@@ -484,13 +484,13 @@ TEST(EditorSelectionOutline, CompositeRejectsSceneLinearDisplayColor) {
 
 TEST(EditorSelectionOutline, FrameGraphAccessFailureDoesNotPublishComposite) {
     duct::tests::rendering::MockDevice device;
-    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibrary.IsOk()) << shaderLibrary.GetError().Message();
     auto pass = duct::render_overlays::EditorSelectionOutlinePass::Create(
         {.device = &device, .shaderLibrary = &shaderLibrary.Unwrap()});
     ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
 
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     auto sceneDepth = builder.CreateTexture({
         .width = 64,

@@ -15,7 +15,7 @@ namespace duct::editor::test_support {
 
 struct BoxResourceHarness {
     io::VFS vfs{};
-    resource::ResourceRegistry resources{vfs};
+    resource::Registry resources{vfs};
     resource::AssetRegistry assets{};
 
     [[nodiscard]] auto Initialize() -> Result<void> {

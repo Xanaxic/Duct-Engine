@@ -28,15 +28,15 @@ the RF-01 `IPipeline` / `PipelineInstance` frame contract and consumes a publish
 `duct_render_runtime`; it depends on both targets, but   `duct_render_runtime` does not depend back on
 Forward. Include-boundary checks forbid `render_runtime` from including `pipelines/`.
 
-RF-11.2 transient physicalization ownership also lives here: `ForwardPipelineInstance` owns the
+RF-11.2 transient physicalization ownership also lives here: `render_pipeline_forward::PipelineInstance` owns the
 `TransientResourcePool`, binds it to the real `FrameLifecycle`, and exposes only neutral
 physicalization controls through render runtime. Application/editor code never owns or directly
 mutates the transient pool.
 
 The module composes indexed geometry, material/frame bindings, HDRI environment, and output
-targets under `ForwardPipelineInstance`. Shader bytecode and pipeline layout come through
+targets under `render_pipeline_forward::PipelineInstance`. Shader bytecode and pipeline layout come through
 the RF-08 ShaderLibrary / ShaderPackage / reflection-owned layout contract. Indexed draw
-submission is owned by `ForwardGeometryPass`; it is not a public pipeline contract.
+submission is owned by `render_pipeline_forward::GeometryPass`; it is not a public pipeline contract.
 
 RF-06 material capability boundary: the current Forward pipeline explicitly supports only the
 current `StandardPBR` material schema. `render_assets/material` owns the StandardPBR color-space
@@ -75,7 +75,7 @@ non-null missing/corrupt texture references are hard extract errors.
 |---|---|
 | `forward_render_pipeline.h` | Public forward pipeline id, device/create/frame settings types, and `IPipeline` implementation. It does not expose shader paths, descriptor layouts, fixed vertex strides, bind-group assumptions, or Forward runtime controls. |
 | `forward_runtime_controls.h` | Forward-internal typed controls. Product code consumes `PipelineControls`; only the Forward provider adapter and Forward unit tests include this header. |
-| `forward_render_pipeline_internal.h/.cpp` | Runtime-only assembly service, concrete `ForwardPipelineInstance`, Begin/Prepare/Build/End composition, transient pool ownership, `PostChain` ownership, and validation of device support/resources. `BuildGraph` is the only Forward composition entry. |
+| `forward_render_pipeline_internal.h/.cpp` | Runtime-only assembly service, concrete `render_pipeline_forward::PipelineInstance`, Begin/Prepare/Build/End composition, transient pool ownership, `PostChain` ownership, and validation of device support/resources. `BuildGraph` is the only Forward composition entry. |
 | `forward_pipeline_frame_state.h/.cpp` | Explicit Forward frame state machine: Ready -> FrameBegun -> Extracted -> GraphBuilt -> Ready/ShutDown. Sub-owners keep only their own resource state. |
 | `forward_material_support.h/.cpp` | Forward StandardPBR support policy: schema plus supported model, alpha mode, and single-sided. Called before GPU cache lookup on the prepare path. |
 | `forward_material_bindings.h/.cpp` | Unique owner of shared frame and material bind-group layouts, the 192-byte frame UBO, and StandardPBR texture/material resolve used by geometry prepare. Geometry and sky borrow layouts/values only. |
@@ -85,43 +85,43 @@ non-null missing/corrupt texture references are hard extract errors.
 | `forward_environment.h/.cpp` | Environment bind-group layout, IBL vs sky visibility as separate prepared facts, BRDF LUT load, and inert no-environment descriptors. |
 | `hdri_sky_pass.h/.cpp` | HDRI sky shaders and PSO. Records the fullscreen sky draw; borrows the geometry pipeline layout. |
 | `forward_frame_target_manager.h/.cpp` | Scene/viewport target declaration, persistent ViewportColor (`OutputTexture`), and this-graph SceneColor/SceneDepth/display bindings. Does not own Tonemap bytecode or Tonemap GPU state. |
-| `../forward_runtime_provider/forward_runtime_provider.h/.cpp` | Runtime provider adapter target. It exposes `CreateForwardRuntimeProvider()`, validates the Forward pipeline id/registry descriptor match, creates the concrete Forward pipeline, and adapts `ForwardRuntimeControls` / frame diagnostics to the neutral render-runtime surface. |
+| `../forward_runtime_provider/forward_runtime_provider.h/.cpp` | Runtime provider adapter target. It exposes `CreateForwardRuntimeProvider()`, validates the Forward pipeline id/registry descriptor match, creates the concrete Forward pipeline, and adapts `render_pipeline_forward::RuntimeControls` / frame diagnostics to the neutral render-runtime surface. |
 
 ## 接口
 
 ```text
 Instance
-  -> PipelineRegistry::Create(kForwardRenderPipelineId)
+  -> PipelineRegistry::Create(render_pipeline_forward::kRenderPipelineId)
   -> Forward runtime provider adapter
-  -> ForwardPipelineInstance::BeginFrame()
-  -> ForwardPipelineInstance::Extract()
+  -> render_pipeline_forward::PipelineInstance::BeginFrame()
+  -> render_pipeline_forward::PipelineInstance::Extract()
        -> RenderSceneSource::ReadFrame(snapshot.serial)
        -> GPU mesh/texture/material/environment prepare (one upload transaction)
        -> geometry draw conversion
-  -> ForwardPipelineInstance::BuildGraph()
+  -> render_pipeline_forward::PipelineInstance::BuildGraph()
        -> scene opaque+alpha-test / optional scene_transparent / indexed object mask when the
           request is non-empty and supported objects exist / overlay SceneColor / PostChain Tonemap /
           overlay ViewportColor / final output slots
-  -> ForwardPipelineInstance::PhysicalizeFrameGraph()
-       -> BuildPhysicalizationPlan / TransientResourcePool / GpuRuntime ledger sink
+  -> render_pipeline_forward::PipelineInstance::PhysicalizeFrameGraph()
+       -> BuildPhysicalizationPlan / TransientResourcePool / gpu_runtime::Runtime ledger sink
        -> resolve physical SceneColor / PostChain binds physical SceneColor
-  -> ForwardPipelineInstance::SubmitPhysicalizedFrame()
-       or ForwardPipelineInstance::AbortPhysicalizedFrame()
-  -> ForwardPipelineInstance::EndFrame()
+  -> render_pipeline_forward::PipelineInstance::SubmitPhysicalizedFrame()
+       or render_pipeline_forward::PipelineInstance::AbortPhysicalizedFrame()
+  -> render_pipeline_forward::PipelineInstance::EndFrame()
 ```
 
 The public forward contract is the pipeline id plus the neutral `PipelineInstance` lifecycle.
-`ForwardRuntimeControls` is Forward-internal (`forward_runtime_controls.h`). Per-frame camera, extent, clear, and
+`render_pipeline_forward::RuntimeControls` is Forward-internal (`forward_runtime_controls.h`). Per-frame camera, extent, clear, and
 environment fallback are consumed from the published `RenderSceneFrame` and `SetFrameSettings`;
 application/editor code does not call Forward or runtime per-frame setters. Forward create takes
 `DeviceServices` plus a borrowed `RenderSceneSource`; it does not borrow World,
 SceneWorld, CameraSystem, JobSystem, or Window.
 
-The runtime-only assembly header carries a required non-null create-only `ShaderLibrary` borrow,
+The runtime-only assembly header carries a required non-null create-only `shader::Library` borrow,
 runtime service pointers, and explicit create options. It does not carry
 raw shader directory strings. Product application/editor code must not include that internal header.
 
-`ForwardPipelineInstance` rejects illegal lifecycle order: Extract before BeginFrame, BuildGraph
+`render_pipeline_forward::PipelineInstance` rejects illegal lifecycle order: Extract before BeginFrame, BuildGraph
 before Extract, submitted EndFrame before BuildGraph, repeated Extract/Build after EndFrame, and any
 call after Shutdown all return `Err`. `EndFrame(submitted=false)` is the abort closure and returns the
 instance to Ready for the next frame.
@@ -131,7 +131,7 @@ instance to Ready for the next frame.
 | 决策 | 理由 |
 |---|---|
 | Consume `RenderItemBatch` instead of public `DrawCommand` | RF-05 moves product rendering onto the RF-04 scene extraction contract; draw commands remain Forward geometry-pass local. |
-| Split Forward domain owners under pipeline composition | Geometry, material/frame bindings, environment/HDRI sky, and the frame target manager are separate owners. `ForwardPipelineInstance::BuildGraph` is the only composition entry. Sub-owners receive only the bindings they need. |
+| Split Forward domain owners under pipeline composition | Geometry, material/frame bindings, environment/HDRI sky, and the frame target manager are separate owners. `render_pipeline_forward::PipelineInstance::BuildGraph` is the only composition entry. Sub-owners receive only the bindings they need. |
 | Use a separate Forward runtime provider adapter | Forward is the current built-in product pipeline, but runtime selection must stay registry/provider-driven. The adapter lets app/editor register Forward explicitly without making `duct_render_runtime` link or expose Forward concrete headers. |
 | Use ShaderLibrary for product shaders | Forward pipeline fails visibly on missing package, missing variant, unsupported bytecode, or reflection/layout mismatch instead of constructing a default shader or manual layout fallback. |
 | Gate product draw backends explicitly | Forward supports the Vulkan and D3D12 product paths only when the RHI feature profile supplies the required push constants, bind-group slots, and combined-image-sampler contract. Unsupported backends or missing capabilities return visible errors; no Vulkan fallback, clear-only path, or helper-only D3D12 gate is allowed. |
@@ -142,7 +142,7 @@ instance to Ready for the next frame.
 | Own transient physicalization below the pipeline boundary | FrameGraph owns the virtual plan and RHI owns native allocation, but pool reuse and GPU Runtime ledger binding must live with the concrete pipeline lifecycle. This keeps application adapters thin and prevents a product frame driver from becoming a renderer memory owner. |
 | Replace changed transient signatures at the Forward owner | A dynamic viewport or presentation topology can change SceneColor/SceneDepth signatures between uses of one frame slot. Forward replaces only a retired/reacquired slot, transfers its old RHI ownership into the transient pool's queued-release list during physicalization, and flushes that list from `EndFrame()` after the presentation batch closes. Active/submitted slots still fail closed, and application/editor code never mutates the pool. |
 | Keep tonemap descriptors runtime-owned and physicalization-aware | RF-10 requires the forward path, render residency and postprocess tonemap to share the same GPU lifecycle owner; postprocess pass code may describe rendering work but must not allocate/free bind groups or samplers directly from RHI. `PostChain` owns Tonemap prepare/build/retire. Forward refreshes the runtime-owned tonemap bind group with the physical SceneColor handle after each successful physicalization and before FrameGraph execution; bind failure aborts the physicalized frame without a persistent-texture fallback. |
-| No material or environment silent fallback | Null material is a hard resource error. Missing environment is a hard product error unless the caller explicitly selects `AllowNoEnvironment`, in which case inert set=2 descriptors preserve shader ABI and `ForwardPipelineFrameDiagnostics.allowedNoEnvironmentUseCount` records the policy use. |
+| No material or environment silent fallback | Null material is a hard resource error. Missing environment is a hard product error unless the caller explicitly selects `AllowNoEnvironment`, in which case inert set=2 descriptors preserve shader ABI and `render_pipeline_forward::PipelineFrameDiagnostics.allowedNoEnvironmentUseCount` records the policy use. |
 
 Forward 的可写 uniform/descriptor 当前由同一实例复用；绑定的生命周期必须使用
 `cpuSubmitLead = 1`，更高值在绑定时返回 `InvalidData`。生命周期先退休旧提交再允许
@@ -150,4 +150,4 @@ Forward 的可写 uniform/descriptor 当前由同一实例复用；绑定的生�
 正常 EndFrame 清除图绑定和 prepared 数据；直接 pipeline 的帧诊断保留为上一帧事实，
 失败输入失效会清除 prepared/object-mask 诊断，避免报告可用发布。
 
-`ForwardFrameTargets` 独占 persistent viewport texture，禁止 copy/move；输出纹理描述仍是可复制的借用值。Forward 在物理化前验证已发布 SceneColor 与传入图的 scope 一致，随后才分配并绑定 transient resources。
+`render_pipeline_forward::FrameTargets` 独占 persistent viewport texture，禁止 copy/move；输出纹理描述仍是可复制的借用值。Forward 在物理化前验证已发布 SceneColor 与传入图的 scope 一致，随后才分配并绑定 transient resources。

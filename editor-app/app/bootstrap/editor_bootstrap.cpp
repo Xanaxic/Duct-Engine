@@ -30,8 +30,8 @@ constexpr log::Category kLogCategory{"EditorBootstrap"};
 
 [[nodiscard]] auto BuildProjectManagerStartupError(const Error& error,
                                                    const std::filesystem::path& projectPath)
-    -> Result<ProjectManagerStartupError> {
-    ProjectManagerStartupError startupError;
+    -> Result<project_manager::StartupError> {
+    project_manager::StartupError startupError;
     switch (error.Code()) {
     case ErrorCode::FileNotFound:
         startupError.summary = "The project file could not be found.";
@@ -54,7 +54,7 @@ constexpr log::Category kLogCategory{"EditorBootstrap"};
 
     auto projectPathText = io::PathToUtf8(projectPath);
     if (projectPathText.IsErr()) {
-        return Result<ProjectManagerStartupError>::Err(std::move(projectPathText).TakeError());
+        return Result<project_manager::StartupError>::Err(std::move(projectPathText).TakeError());
     }
     startupError.detail = projectPathText.Unwrap();
     if (error.Code() != ErrorCode::FileNotFound && error.Code() != ErrorCode::PermissionDenied &&
@@ -65,7 +65,7 @@ constexpr log::Category kLogCategory{"EditorBootstrap"};
             startupError.detail += projectPathText.Unwrap();
         }
     }
-    return Result<ProjectManagerStartupError>::Ok(std::move(startupError));
+    return Result<project_manager::StartupError>::Ok(std::move(startupError));
 }
 
 [[nodiscard]] auto BuildWorkspaceFailurePlan(const WorkspaceLaunchCandidate& candidate,
@@ -251,7 +251,7 @@ auto ResolveBootstrap(const BootstrapDesc& desc) -> Result<BootstrapPlan> {
         BootstrapPlan plan;
         plan.mode = BootstrapMode::ProjectManager;
         if (desc.buildKind == BuildKind::Release) {
-            plan.managerStartupError = ProjectManagerStartupError{
+            plan.managerStartupError = project_manager::StartupError{
                 .summary = "Visual preview is unavailable in release editor builds.",
                 .detail = {},
             };

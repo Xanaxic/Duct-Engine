@@ -14,9 +14,9 @@
 namespace {
 
 using duct::core::ProjectId;
-using duct::editor::ProjectManagerController;
-using duct::editor::ProjectManagerDesc;
-using duct::editor::ProjectManagerProductContent;
+using duct::editor::project_manager::Controller;
+using duct::editor::project_manager::Desc;
+using duct::editor::project_manager::ProductContent;
 using duct::editor_project::ProjectIndex;
 using duct::editor_project::ProjectIndexEntry;
 using duct::editor_project::ProjectIndexEntryState;
@@ -52,10 +52,11 @@ TEST(ProjectManagerProductContent, ProjectsUseStableIdsAndDeterministicProductOr
     index.entries.push_back(MakeEntry(kNewer, "Newer", 200));
     ASSERT_TRUE(duct::editor_project::SaveProjectIndexAtomic(index, indexPath).IsOk());
 
-    ProjectManagerController controller;
-    ASSERT_TRUE(controller.Initialize(ProjectManagerDesc{.indexPath = indexPath}).IsOk());
+    duct::editor::project_manager::Controller controller;
+    ASSERT_TRUE(
+        controller.Initialize(duct::editor::project_manager::Desc{.indexPath = indexPath}).IsOk());
 
-    ProjectManagerProductContent content;
+    duct::editor::project_manager::ProductContent content;
     ASSERT_TRUE(content.Rebuild(controller).IsOk());
     const auto view = content.View();
 
@@ -85,14 +86,14 @@ TEST(ProjectManagerProductContent, ProjectsUseStableIdsAndDeterministicProductOr
 
 TEST(ProjectManagerProductContent, EmptyIndexHasNoSyntheticProjectAndOneSupportedTemplate) {
     auto temp = duct::tests::TempDir::Create("project_manager_product_content_empty").Unwrap();
-    ProjectManagerController controller;
+    duct::editor::project_manager::Controller controller;
     ASSERT_TRUE(controller
-                    .Initialize(ProjectManagerDesc{
+                    .Initialize(duct::editor::project_manager::Desc{
                         .indexPath = temp.Path() / "recent_projects.toml",
                     })
                     .IsOk());
 
-    ProjectManagerProductContent content;
+    duct::editor::project_manager::ProductContent content;
     ASSERT_TRUE(content.Rebuild(controller).IsOk());
     const auto view = content.View();
 
@@ -126,20 +127,21 @@ TEST(ProjectManagerProductContent, HealthRowsPreserveIndexStateAndDiagnostic) {
     index.entries.push_back(std::move(corrupt));
     ASSERT_TRUE(duct::editor_project::SaveProjectIndexAtomic(index, indexPath).IsOk());
 
-    ProjectManagerController controller;
-    ASSERT_TRUE(controller.Initialize(ProjectManagerDesc{.indexPath = indexPath}).IsOk());
+    duct::editor::project_manager::Controller controller;
+    ASSERT_TRUE(
+        controller.Initialize(duct::editor::project_manager::Desc{.indexPath = indexPath}).IsOk());
 
-    ProjectManagerProductContent content;
+    duct::editor::project_manager::ProductContent content;
     ASSERT_TRUE(content.Rebuild(controller).IsOk());
     const auto view = content.View();
 
     ASSERT_EQ(view.projects.size(), 2U);
     EXPECT_EQ(view.projects[0].status, "Corrupt");
-    EXPECT_EQ(view.projects[0].statusTone, duct::editor::ProjectManagerTagTone::Error);
+    EXPECT_EQ(view.projects[0].statusTone, duct::editor::project_manager::TagTone::Error);
     EXPECT_FALSE(view.projects[0].missingPath);
     EXPECT_EQ(view.projects[0].diagnostic, "Project manifest could not be parsed");
     EXPECT_EQ(view.projects[1].status, "Missing");
-    EXPECT_EQ(view.projects[1].statusTone, duct::editor::ProjectManagerTagTone::Warning);
+    EXPECT_EQ(view.projects[1].statusTone, duct::editor::project_manager::TagTone::Warning);
     EXPECT_TRUE(view.projects[1].missingPath);
     EXPECT_EQ(view.projects[1].diagnostic, "Project manifest no longer exists");
     EXPECT_EQ(view.projects[1].engineVersion, "—");
@@ -154,10 +156,12 @@ TEST(ProjectManagerProductContent, OwnsPresentationStorageAfterControllerLifetim
     index.entries.push_back(MakeEntry(kProject, "Owned", 100));
     ASSERT_TRUE(duct::editor_project::SaveProjectIndexAtomic(index, indexPath).IsOk());
 
-    ProjectManagerProductContent content;
+    duct::editor::project_manager::ProductContent content;
     {
-        ProjectManagerController controller;
-        ASSERT_TRUE(controller.Initialize(ProjectManagerDesc{.indexPath = indexPath}).IsOk());
+        duct::editor::project_manager::Controller controller;
+        ASSERT_TRUE(
+            controller.Initialize(duct::editor::project_manager::Desc{.indexPath = indexPath})
+                .IsOk());
         ASSERT_TRUE(content.Rebuild(controller).IsOk());
     }
 

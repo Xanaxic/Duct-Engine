@@ -73,7 +73,7 @@ class FakeDocument final : public editor_framework::IDocument {
     FakeCommandContext context_{};
 };
 
-[[nodiscard]] auto ReadTransform(scene::SceneWorld& world, ecs::EntityHandle entity)
+[[nodiscard]] auto ReadTransform(scene::World& world, ecs::EntityHandle entity)
     -> scene::Transform {
     const auto* transform = world.GetWorld().TryGetComponent<scene::Transform>(entity);
     EXPECT_NE(transform, nullptr);
@@ -99,7 +99,7 @@ class GizmoInteractionFixture : public ::testing::Test {
   protected:
     void SetUp() override {
         world_ = std::make_unique<ecs::World>();
-        sceneWorld_ = std::make_unique<scene::SceneWorld>(*world_);
+        sceneWorld_ = std::make_unique<scene::World>(*world_);
         auto reflResult = editor_framework::ReflectionContext::Create();
         ASSERT_TRUE(reflResult.IsOk()) << reflResult.GetError().Message();
         reflection_ = std::make_unique<editor_framework::ReflectionContext>(
@@ -135,7 +135,7 @@ class GizmoInteractionFixture : public ::testing::Test {
     }
 
     ecs::World& World() { return *world_; }
-    scene::SceneWorld& SceneWorld() { return *sceneWorld_; }
+    scene::World& SceneWorld() { return *sceneWorld_; }
     editor_framework::IDocument& Document() { return *document_; }
 
     editor_framework::EditContext editContext_{};
@@ -145,7 +145,7 @@ class GizmoInteractionFixture : public ::testing::Test {
     ToolManager tools_{};
 
     std::unique_ptr<ecs::World> world_;
-    std::unique_ptr<scene::SceneWorld> sceneWorld_;
+    std::unique_ptr<scene::World> sceneWorld_;
     std::unique_ptr<editor_framework::ReflectionContext> reflection_;
     std::unique_ptr<scene::Serializer> serializer_;
     std::unique_ptr<editor_framework::IDocument> document_;
@@ -420,7 +420,7 @@ TEST_F(GizmoInteractionFixture, ReleaseWithoutEndEdgeCancels) {
 
 TEST(EditorGizmoInteraction, CommitExecuteFailureLeavesSessionIdle) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     auto created = sceneWorld.CreateEntity();
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
     const auto entity = created.Unwrap();

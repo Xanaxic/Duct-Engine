@@ -105,7 +105,7 @@ auto BuildSceneRenderSetupDesc(EngineContext& context) -> Result<render::SetupDe
     }
 
     render::SetupDesc desc;
-    desc.pipelineId = render_pipeline_forward::kForwardRenderPipelineId;
+    desc.pipelineId = render_pipeline_forward::kRenderPipelineId;
     desc.outputSet = std::move(outputSetResult).Unwrap();
     desc.capabilityRequest.required = {
         render::Capability::SwapchainOutput,
@@ -152,7 +152,7 @@ auto SceneRenderPathAdapter::Create(EngineContext& context, const std::string& s
     }
     auto setupReport = std::move(setupValidation).Unwrap();
 
-    auto shaderLibrary = shader::ShaderLibrary::LoadFromPackageRoot(shaderDir);
+    auto shaderLibrary = shader::Library::LoadFromPackageRoot(shaderDir);
     if (shaderLibrary.IsErr()) {
         return duct::PropagateError(std::move(shaderLibrary).TakeError(),
                                     "Scene product shader library load failed");
@@ -168,15 +168,14 @@ auto SceneRenderPathAdapter::Create(EngineContext& context, const std::string& s
     }
 
     auto runtimeContext = ToRenderRuntimeContext(context);
-    auto sceneResult =
-        render_runtime::Instance::Create(render_runtime::CreateDesc{
-            .context = runtimeContext,
-            .shaderLibrary = shaderService,
-            .options = render_runtime::CreateOptions{},
-            .pipelineId = render_pipeline_forward::kForwardRenderPipelineId,
-            .pipelineRegistry = &pipelineRegistry,
-            .capabilities = setupReport.capabilities,
-        });
+    auto sceneResult = render_runtime::Instance::Create(render_runtime::CreateDesc{
+        .context = runtimeContext,
+        .shaderLibrary = shaderService,
+        .options = render_runtime::CreateOptions{},
+        .pipelineId = render_pipeline_forward::kRenderPipelineId,
+        .pipelineRegistry = &pipelineRegistry,
+        .capabilities = setupReport.capabilities,
+    });
     if (sceneResult.IsErr()) {
         return duct::PropagateError(std::move(sceneResult).TakeError(),
                                     "Scene product forward runtime creation failed");
@@ -489,9 +488,9 @@ auto SceneRenderPathAdapter::CurrentFrameSlot() const -> Result<std::uint32_t> {
 
 // ── IFramePhysicalizationPath ────────────────────────────────────────
 
-auto SceneRenderPathAdapter::PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
-                                                      FrameResourceContext frameResource,
-                                                      rhi::GpuRetirementToken rollbackToken)
+auto SceneRenderPathAdapter::PhysicalizeFrameGraph(frame_graph::Graph& graph,
+                                                   FrameResourceContext frameResource,
+                                                   rhi::GpuRetirementToken rollbackToken)
     -> Result<frame_graph::Physicalization> {
     return impl_->renderRuntime->PhysicalizeFrameGraph(
         graph,

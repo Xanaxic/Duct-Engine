@@ -11,29 +11,28 @@
 
 namespace duct::rhi::vulkan {
 
-[[nodiscard]] auto MakeVulkanImageCreateInfo(const TextureDesc& desc) -> Result<VkImageCreateInfo>;
-[[nodiscard]] auto MakeVulkanImageViewCreateInfo(VkImage image, const TextureDesc& desc,
-                                                 VkFormat vkFormat)
-    -> Result<VkImageViewCreateInfo>;
+[[nodiscard]] auto MakeImageCreateInfo(const TextureDesc& desc) -> Result<VkImageCreateInfo>;
+[[nodiscard]] auto MakeImageViewCreateInfo(VkImage image, const TextureDesc& desc,
+                                           VkFormat vkFormat) -> Result<VkImageViewCreateInfo>;
 
 // Vulkan image wrapper; memory allocation policy is owned by GpuAllocator.
 // Move-only. Destructor releases Vulkan resources.
-class VulkanTexture {
+class Texture {
   public:
-    VulkanTexture() noexcept = default;
-    ~VulkanTexture();
+    Texture() noexcept = default;
+    ~Texture();
 
-    VulkanTexture(const VulkanTexture&) = delete;
-    auto operator=(const VulkanTexture&) -> VulkanTexture& = delete;
-    VulkanTexture(VulkanTexture&& other) noexcept;
-    auto operator=(VulkanTexture&& other) noexcept -> VulkanTexture&;
+    Texture(const Texture&) = delete;
+    auto operator=(const Texture&) -> Texture& = delete;
+    Texture(Texture&& other) noexcept;
+    auto operator=(Texture&& other) noexcept -> Texture&;
 
     // Create texture from RHI descriptor.
     static auto Create(GpuAllocator& allocator, VkDevice device, const TextureDesc& desc)
-        -> Result<VulkanTexture>;
+        -> Result<Texture>;
     static auto CreatePlaced(GpuAllocator& allocator, VkDevice device,
                              GpuAllocation& backingAllocation, VkDeviceSize offset,
-                             const TextureDesc& desc) -> Result<VulkanTexture>;
+                             const TextureDesc& desc) -> Result<Texture>;
 
     // Accessors
     [[nodiscard]] VkImage GetVkImage() const noexcept { return image_; }
@@ -47,9 +46,9 @@ class VulkanTexture {
     [[nodiscard]] bool IsValid() const noexcept { return image_ != VK_NULL_HANDLE; }
 
   private:
-    VulkanTexture(VkDevice device, GpuAllocator* allocator, VkImage image, GpuAllocation allocation,
-                  VkImageView imageView, VkFormat format, std::uint32_t width, std::uint32_t height,
-                  std::uint32_t mipLevels, std::uint32_t arrayLayers, TextureDimension dimension);
+    Texture(VkDevice device, GpuAllocator* allocator, VkImage image, GpuAllocation allocation,
+            VkImageView imageView, VkFormat format, std::uint32_t width, std::uint32_t height,
+            std::uint32_t mipLevels, std::uint32_t arrayLayers, TextureDimension dimension);
 
     void Destroy() noexcept;
 

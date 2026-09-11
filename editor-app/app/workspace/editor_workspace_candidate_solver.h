@@ -6,21 +6,20 @@
 
 #include <variant>
 
-namespace duct::editor {
+namespace duct::editor::workspace {
 
-struct WorkspaceDockCandidate {
-    WorkspaceAcceptedState accepted;
-    WorkspaceGeometry geometry;
-    WorkspaceNodeId incomingGroup;
+struct DockCandidate {
+    AcceptedState accepted;
+    Geometry geometry;
+    NodeId incomingGroup;
 };
 
-using WorkspaceDockCandidateOutcome =
-    std::variant<WorkspaceDockCandidate, WorkspaceCandidateUnavailable>;
+using DockCandidateOutcome = std::variant<DockCandidate, CandidateUnavailable>;
 
-[[nodiscard]] auto SolveWorkspaceDockCandidate(
-    WorkspaceAcceptedState candidate, const FrozenPaneRegistry& paneRegistry,
-    const WorkspaceGeometry& currentGeometry, const PaneStableKey& anchorPane,
-    bool alignSideColumn = false, const WorkspaceEqualPaneSplit* equalSplit = nullptr)
-    -> Result<WorkspaceDockCandidateOutcome>;
+[[nodiscard]] auto
+SolveDockCandidate(AcceptedState candidate, const FrozenPaneRegistry& paneRegistry,
+                   const Geometry& currentGeometry, const PaneStableKey& anchorPane,
+                   bool alignSideColumn = false, const EqualPaneSplit* equalSplit = nullptr)
+    -> Result<DockCandidateOutcome>;
 
-} // namespace duct::editor
+} // namespace duct::editor::workspace

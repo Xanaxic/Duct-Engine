@@ -92,9 +92,9 @@ struct ImportedAssetSet {
 };
 
 struct LoadedResourceSet {
-    duct::resource::ResourceHandle<MeshType> mesh;
-    duct::resource::ResourceHandle<TextureType> texture;
-    duct::resource::ResourceHandle<MaterialType> material;
+    duct::resource::Handle<MeshType> mesh;
+    duct::resource::Handle<TextureType> texture;
+    duct::resource::Handle<MaterialType> material;
 };
 
 auto CreateTempDir() -> std::optional<duct::tests::TempDir> {
@@ -421,12 +421,12 @@ auto FindAlbedoDependency(const duct::resource::ManifestMountResult& mountInfo,
 }
 
 template <typename T>
-auto LoadMountedResource(duct::resource::ResourceRegistry& resources,
+auto LoadMountedResource(duct::resource::Registry& resources,
                          const duct::resource::AssetRegistry& assets,
                          const duct::resource::ManifestMountedAsset& mountedAsset)
-    -> duct::resource::ResourceHandle<T> {
+    -> duct::resource::Handle<T> {
     auto loadResult = duct::resource::LoadResourceNow<T>(
-        resources, assets, duct::resource::ResourceLoadRequest::FromMountedAsset(mountedAsset));
+        resources, assets, duct::resource::LoadRequest::FromMountedAsset(mountedAsset));
     if (loadResult.IsErr()) {
         ADD_FAILURE() << loadResult.GetError().Message();
         return {};
@@ -436,7 +436,7 @@ auto LoadMountedResource(duct::resource::ResourceRegistry& resources,
     return handle;
 }
 
-auto LoadAllTexturedResources(duct::resource::ResourceRegistry& resources,
+auto LoadAllTexturedResources(duct::resource::Registry& resources,
                               const duct::resource::AssetRegistry& assets,
                               const duct::resource::ManifestMountResult& mountInfo)
     -> LoadedResourceSet {
@@ -454,7 +454,7 @@ auto LoadAllTexturedResources(duct::resource::ResourceRegistry& resources,
     return loaded;
 }
 
-void VerifyTexturedResourceData(duct::resource::ResourceRegistry& resources,
+void VerifyTexturedResourceData(duct::resource::Registry& resources,
                                 const LoadedResourceSet& loaded,
                                 duct::core::AssetId expectedTextureId) {
     auto meshResult = resources.Get<MeshType>(loaded.mesh);
@@ -525,7 +525,7 @@ void TestFullPipelineImporterManifestMountLoad() {
     duct::io::VFS vfs;
     MountOutputDir(vfs, imported);
     duct::resource::AssetRegistry assets;
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
 
     auto mountInfo = LoadAndMount(imported, vfs, assets);
     EXPECT_TRUE(mountInfo.registeredCount >= 3);
@@ -544,7 +544,7 @@ void TestMaterialTextureDependencyChain() {
     duct::io::VFS vfs;
     MountOutputDir(vfs, imported);
     duct::resource::AssetRegistry assets;
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
 
     auto mountInfo = LoadAndMount(imported, vfs, assets);
     const auto* materialAsset = FindMountedAsset(mountInfo, ManifestAssetKind::Material, 0);
@@ -569,7 +569,7 @@ void TestResolveRefFromLoadedMaterial() {
     duct::io::VFS vfs;
     MountOutputDir(vfs, imported);
     duct::resource::AssetRegistry assets;
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
 
     auto mountInfo = LoadAndMount(imported, vfs, assets);
     auto loaded = LoadAllTexturedResources(resources, assets, mountInfo);
@@ -592,7 +592,7 @@ void TestNoTextureMaterial() {
     duct::io::VFS vfs;
     MountOutputDir(vfs, imported);
     duct::resource::AssetRegistry assets;
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
 
     auto mountInfo = LoadAndMount(imported, vfs, assets);
     EXPECT_TRUE(FindMountedAsset(mountInfo, ManifestAssetKind::BaseColorTexture, 0) == nullptr);
@@ -615,7 +615,7 @@ void TestMountIdempotencyUnderLoad() {
     duct::io::VFS vfs;
     MountOutputDir(vfs, imported);
     duct::resource::AssetRegistry assets;
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
 
     auto firstMount = LoadAndMount(imported, vfs, assets);
     auto loaded = LoadAllTexturedResources(resources, assets, firstMount);
@@ -652,7 +652,7 @@ void TestDependencyDisagreementDetection() {
     duct::io::VFS vfs;
     MountOutputDir(vfs, imported);
     duct::resource::AssetRegistry assets;
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
 
     auto mountInfo = LoadAndMount(imported, vfs, assets);
     const auto* materialAsset = FindMountedAsset(mountInfo, ManifestAssetKind::Material, 0);
@@ -675,7 +675,7 @@ void TestFullLifecycle() {
     duct::io::VFS vfs;
     MountOutputDir(vfs, imported);
     duct::resource::AssetRegistry assets;
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
 
     auto firstMount = LoadAndMount(imported, vfs, assets);
     auto loaded = LoadAllTexturedResources(resources, assets, firstMount);
@@ -704,7 +704,7 @@ void TestTwoManifestsInOneRegistry() {
     MountOutputDir(vfs, importedA);
     MountOutputDir(vfs, importedB);
     duct::resource::AssetRegistry assets;
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
 
     auto mountA = LoadAndMount(importedA, vfs, assets);
     auto mountB = LoadAndMount(importedB, vfs, assets);

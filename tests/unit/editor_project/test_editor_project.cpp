@@ -113,7 +113,7 @@ TEST(EditorProjectTemplate, DefaultSceneRoundTripsAsZeroEntities) {
 
     duct::core::TypeRegistry typeRegistry;
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     duct::scene::Serializer serializer(typeRegistry);
     auto sceneBytes = ReadBinaryFile(scenePath);
     auto loadResult = serializer.Load(sceneWorld, sceneBytes);

@@ -13,21 +13,21 @@ using duct::rhi::Backend;
 using duct::rhi::BindGroupHandle;
 using duct::rhi::BufferHandle;
 using duct::rhi::PipelineHandle;
-using duct::rhi::d3d12::D3D12BackendCapabilitySnapshot;
-using duct::rhi::d3d12::D3D12GraphicsPipelineRecord;
-using duct::rhi::d3d12::D3D12PipelineLayoutRecord;
-using duct::rhi::d3d12::D3D12RegistryRecordState;
-using duct::rhi::d3d12::D3D12RequiredCapabilitySet;
-using duct::rhi::d3d12::D3D12ResourceRegistries;
-using duct::rhi::d3d12::D3D12ShaderModuleRecord;
+using duct::rhi::d3d12::BackendCapabilitySnapshot;
+using duct::rhi::d3d12::GraphicsPipelineRecord;
+using duct::rhi::d3d12::PipelineLayoutRecord;
+using duct::rhi::d3d12::RegistryRecordState;
+using duct::rhi::d3d12::RequiredCapabilitySet;
+using duct::rhi::d3d12::ResourceRegistries;
+using duct::rhi::d3d12::ShaderModuleRecord;
 using duct::rhi::d3d12::MakeRequiredDeviceCapabilities;
-using duct::rhi::d3d12::MakeD3D12FeatureProfile;
+using duct::rhi::d3d12::MakeFeatureProfile;
 using duct::rhi::d3d12::ReleasePlacedBackingReference;
 using duct::rhi::d3d12::ValidateRequiredDeviceCapabilities;
-using duct::rhi::d3d12::ValidateD3D12RequiredCapabilities;
+using duct::rhi::d3d12::ValidateRequiredCapabilities;
 
 TEST(D3D12ResourceRegistry, BufferLookupRejectsInvalidDestroyedAndStaleHandles) {
-    D3D12ResourceRegistries registries;
+    ResourceRegistries registries;
 
     auto invalid = registries.buffers.Lookup(BufferHandle{}, "GetBufferInfo");
     ASSERT_TRUE(invalid.IsErr());
@@ -39,7 +39,7 @@ TEST(D3D12ResourceRegistry, BufferLookupRejectsInvalidDestroyedAndStaleHandles) 
     auto live = registries.buffers.Lookup(handle, "GetBufferInfo");
     ASSERT_TRUE(live.IsOk()) << live.GetError().Message();
     EXPECT_EQ(live.Unwrap().get().generation, handle.generation);
-    EXPECT_EQ(live.Unwrap().get().state, D3D12RegistryRecordState::Live);
+    EXPECT_EQ(live.Unwrap().get().state, RegistryRecordState::Live);
     live.Unwrap().get().info.size = 4096;
     live.Unwrap().get().desc.debugName = "old-buffer-desc";
 
@@ -64,7 +64,7 @@ TEST(D3D12ResourceRegistry, BufferLookupRejectsInvalidDestroyedAndStaleHandles) 
 }
 
 TEST(D3D12ResourceRegistry, PipelineLayoutAndGraphicsPipelineHandlesDoNotAlias) {
-    D3D12ResourceRegistries registries;
+    ResourceRegistries registries;
 
     const PipelineHandle layout = registries.pipelineLayouts.Allocate("main-layout");
     const PipelineHandle pipeline = registries.graphicsPipelines.Allocate("main-pipeline");
@@ -90,7 +90,7 @@ TEST(D3D12ResourceRegistry, PipelineLayoutAndGraphicsPipelineHandlesDoNotAlias) 
 }
 
 TEST(D3D12ResourceRegistry, RetiredBindGroupLookupReturnsExplicitError) {
-    D3D12ResourceRegistries registries;
+    ResourceRegistries registries;
 
     const BindGroupHandle handle = registries.bindGroups.Allocate("frame-bind-group");
     const auto zeroRetire = registries.bindGroups.Retire(handle, duct::rhi::GpuProgressValue{0});
@@ -114,7 +114,7 @@ TEST(D3D12ResourceRegistry, RetiredBindGroupLookupReturnsExplicitError) {
 }
 
 TEST(D3D12ResourceRegistry, AccelerationStructureRecordsAreTrackedSeparately) {
-    D3D12ResourceRegistries registries;
+    ResourceRegistries registries;
 
     const AccelerationStructureHandle handle =
         registries.accelerationStructures.Allocate("scene-tlas");
@@ -129,7 +129,7 @@ TEST(D3D12ResourceRegistry, AccelerationStructureRecordsAreTrackedSeparately) {
 }
 
 TEST(D3D12FeatureProfile, ResourceDrawProfileAdvertisesImplementedCapabilitiesOnly) {
-    D3D12BackendCapabilitySnapshot captured{};
+    BackendCapabilitySnapshot captured{};
     captured.resourceBindingTier = 3;
     captured.rootSignatureVersionMajor = 1;
     captured.rootSignatureVersionMinor = 1;
@@ -141,7 +141,7 @@ TEST(D3D12FeatureProfile, ResourceDrawProfileAdvertisesImplementedCapabilitiesOn
     captured.placedTextureAlignment = 262144;
     captured.backingBlockAlignment = 524288;
 
-    const auto profile = MakeD3D12FeatureProfile(captured);
+    const auto profile = MakeFeatureProfile(captured);
 
     EXPECT_EQ(profile.backend, Backend::D3D12);
     EXPECT_EQ(profile.maxPushConstantBytes, 128u);
@@ -158,7 +158,7 @@ TEST(D3D12FeatureProfile, ResourceDrawProfileAdvertisesImplementedCapabilitiesOn
 }
 
 TEST(D3D12FeatureProfile, RequiredCapabilityValidationProducesSetupTimeErrors) {
-    D3D12BackendCapabilitySnapshot captured{};
+    BackendCapabilitySnapshot captured{};
     captured.resourceBindingTier = 1;
     captured.rootSignatureVersionMajor = 1;
     captured.rootSignatureVersionMinor = 0;
@@ -166,45 +166,44 @@ TEST(D3D12FeatureProfile, RequiredCapabilityValidationProducesSetupTimeErrors) {
     captured.memoryBudgetSupported = false;
     captured.memoryBudgetDiagnostic = "DXGI budget query unavailable";
 
-    D3D12RequiredCapabilitySet tierRequirement{};
+    RequiredCapabilitySet tierRequirement{};
     tierRequirement.minResourceBindingTier = 3;
-    auto tier = ValidateD3D12RequiredCapabilities(captured, tierRequirement, "Forward setup");
+    auto tier = ValidateRequiredCapabilities(captured, tierRequirement, "Forward setup");
     ASSERT_TRUE(tier.IsErr());
     EXPECT_EQ(tier.GetError().Code(), ErrorCode::InvalidData);
     EXPECT_NE(tier.GetError().Message().find("Forward setup"), std::string_view::npos);
     EXPECT_NE(tier.GetError().Message().find("binding tier 1"), std::string_view::npos);
 
-    D3D12RequiredCapabilitySet rootSignatureRequirement{};
+    RequiredCapabilitySet rootSignatureRequirement{};
     rootSignatureRequirement.minRootSignatureVersionMinor = 1;
-    auto root = ValidateD3D12RequiredCapabilities(captured, rootSignatureRequirement, "PSO setup");
+    auto root = ValidateRequiredCapabilities(captured, rootSignatureRequirement, "PSO setup");
     ASSERT_TRUE(root.IsErr());
     EXPECT_NE(root.GetError().Message().find("root signature version 1.0"), std::string_view::npos);
 
-    D3D12RequiredCapabilitySet dxrRequirement{};
+    RequiredCapabilitySet dxrRequirement{};
     dxrRequirement.requireDxr = true;
-    auto dxr = ValidateD3D12RequiredCapabilities(captured, dxrRequirement, "RT setup");
+    auto dxr = ValidateRequiredCapabilities(captured, dxrRequirement, "RT setup");
     ASSERT_TRUE(dxr.IsErr());
     EXPECT_NE(dxr.GetError().Message().find("DXR support is required"), std::string_view::npos);
 
-    D3D12RequiredCapabilitySet budgetRequirement{};
+    RequiredCapabilitySet budgetRequirement{};
     budgetRequirement.requireMemoryBudget = true;
-    auto budget = ValidateD3D12RequiredCapabilities(captured, budgetRequirement, "residency setup");
+    auto budget = ValidateRequiredCapabilities(captured, budgetRequirement, "residency setup");
     ASSERT_TRUE(budget.IsErr());
     EXPECT_NE(budget.GetError().Message().find("DXGI budget query unavailable"), std::string_view::npos);
 
-    D3D12RequiredCapabilitySet resourceDrawRequirement{};
+    RequiredCapabilitySet resourceDrawRequirement{};
     auto resourceDraw =
-        ValidateD3D12RequiredCapabilities(captured, resourceDrawRequirement, "resource-draw setup");
+        ValidateRequiredCapabilities(captured, resourceDrawRequirement, "resource-draw setup");
     EXPECT_TRUE(resourceDraw.IsOk()) << resourceDraw.GetError().Message();
 }
 
 TEST(D3D12FeatureProfile, DeviceCreateContractRequiresRootSignatureOneOne) {
-    const D3D12RequiredCapabilitySet requirements =
-        MakeRequiredDeviceCapabilities();
+    const RequiredCapabilitySet requirements = MakeRequiredDeviceCapabilities();
     EXPECT_EQ(requirements.minRootSignatureVersionMajor, 1u);
     EXPECT_EQ(requirements.minRootSignatureVersionMinor, 1u);
 
-    D3D12BackendCapabilitySnapshot captured{};
+    BackendCapabilitySnapshot captured{};
     captured.rootSignatureVersionMajor = 1;
     captured.rootSignatureVersionMinor = 0;
 
@@ -224,7 +223,7 @@ TEST(D3D12FeatureProfile, DeviceCreateContractRequiresRootSignatureOneOne) {
 }
 
 TEST(D3D12ResourceRegistry, PlacedResourceBackingReferenceReleaseRejectsZeroLiveCount) {
-    duct::rhi::d3d12::D3D12BackingBlockRecord backing{};
+    duct::rhi::d3d12::BackingBlockRecord backing{};
     backing.livePlacedResourceCount = 2;
 
     auto first = ReleasePlacedBackingReference(backing, "ReleaseBuffer backing");
@@ -245,7 +244,7 @@ TEST(D3D12ResourceRegistry, PlacedResourceBackingReferenceReleaseRejectsZeroLive
               std::string_view::npos);
 }
 
-static_assert(!std::is_same_v<D3D12PipelineLayoutRecord, D3D12GraphicsPipelineRecord>);
-static_assert(!std::is_same_v<D3D12ShaderModuleRecord, D3D12GraphicsPipelineRecord>);
+static_assert(!std::is_same_v<PipelineLayoutRecord, GraphicsPipelineRecord>);
+static_assert(!std::is_same_v<ShaderModuleRecord, GraphicsPipelineRecord>);
 
 } // namespace

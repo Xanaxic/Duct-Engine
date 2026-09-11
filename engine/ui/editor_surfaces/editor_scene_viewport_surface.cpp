@@ -12,7 +12,7 @@
 #include <cstddef>
 #include <string>
 
-namespace duct::editor {
+namespace duct::editor::scene_viewport {
 
 namespace {
 
@@ -28,8 +28,8 @@ struct Rect {
 
 struct DrawContext {
     dgui::Canvas& canvas;
-    const SceneViewportDesc& desc;
-    SceneViewportResult result;
+    const Desc& desc;
+    DrawResult result;
 };
 
 [[nodiscard]] auto IsFiniteNonInverted(const dgui::Rect& rect) noexcept -> bool {
@@ -204,15 +204,14 @@ struct DrawContext {
 }
 
 [[nodiscard]] auto DrawLayoutControls(DrawContext& context, const Rect& viewport) -> Result<void> {
-    const bool quad = context.desc.model.layoutMode == SceneViewportLayoutMode::Quad;
+    const bool quad = context.desc.model.layoutMode == LayoutMode::Quad;
     const Rect layoutButton = LayoutButtonRect(viewport, context.desc.uiScale.Value());
     DUCT_TRY_ASSIGN(auto layoutInteraction,
                     Hit(context, "editor.scene_viewport.layout", layoutButton,
                         !context.desc.model.layoutControlEnabled));
     if (layoutInteraction.pressed) {
         context.result.intents.emplace_back(
-            SetSceneViewportLayoutIntent{.mode = quad ? SceneViewportLayoutMode::Single
-                                                            : SceneViewportLayoutMode::Quad});
+            SetLayoutIntent{.mode = quad ? LayoutMode::Single : LayoutMode::Quad});
     }
     DUCT_TRY(OverlayIcon(context, ui_theme::EditorIconRole::EditorViewportLayout,
                          {.x = layoutButton.x,
@@ -253,9 +252,8 @@ struct DrawContext {
                                ui_theme::EditorIconRole::EditorStop};
     const std::array tints{context.desc.style.success, context.desc.style.warning,
                            context.desc.style.error};
-    constexpr std::array actions{SceneViewportTransportAction::Play,
-                                 SceneViewportTransportAction::Pause,
-                                 SceneViewportTransportAction::Stop};
+    constexpr std::array actions{TransportAction::Play, TransportAction::Pause,
+                                 TransportAction::Stop};
     constexpr std::array<std::string_view, 3> ids{
         "editor.scene_viewport.transport.play",
         "editor.scene_viewport.transport.pause",
@@ -263,18 +261,16 @@ struct DrawContext {
     };
     for (std::size_t index = 0; index < roles.size(); ++index) {
         const Rect button = TransportButtonRect(group, context.desc.uiScale.Value(), index);
-        const bool disabledPause = index == 1 && context.desc.model.transport ==
-                                                     SceneViewportTransportState::Stopped;
+        const bool disabledPause =
+            index == 1 && context.desc.model.transport == TransportState::Stopped;
         const bool disabled = disabledPause || !context.desc.model.transportControlsEnabled;
         DUCT_TRY_ASSIGN(auto interaction, Hit(context, ids[index], button, disabled));
         if (interaction.pressed) {
-            context.result.intents.emplace_back(
-                RequestSceneViewportTransportIntent{.action = actions[index]});
+            context.result.intents.emplace_back(RequestTransportIntent{.action = actions[index]});
         }
-        const bool active = (index == 0 && context.desc.model.transport ==
-                                               SceneViewportTransportState::Playing) ||
-                            (index == 1 && context.desc.model.transport ==
-                                               SceneViewportTransportState::Paused);
+        const bool active =
+            (index == 0 && context.desc.model.transport == TransportState::Playing) ||
+            (index == 1 && context.desc.model.transport == TransportState::Paused);
         dgui::Color tint = tints[index];
         if (disabled) {
             tint = context.desc.style.textMuted;
@@ -293,23 +289,19 @@ struct DrawContext {
 
 } // namespace
 
-auto IsValidSceneViewportLayoutMode(SceneViewportLayoutMode mode) noexcept -> bool {
-    return mode == SceneViewportLayoutMode::Single ||
-           mode == SceneViewportLayoutMode::Quad;
+auto IsValidLayoutMode(LayoutMode mode) noexcept -> bool {
+    return mode == LayoutMode::Single || mode == LayoutMode::Quad;
 }
 
-auto IsValidSceneViewportTransportState(SceneViewportTransportState state) noexcept
-    -> bool {
-    return state == SceneViewportTransportState::Stopped ||
-           state == SceneViewportTransportState::Playing ||
-           state == SceneViewportTransportState::Paused;
+auto IsValidTransportState(TransportState state) noexcept -> bool {
+    return state == TransportState::Stopped || state == TransportState::Playing ||
+           state == TransportState::Paused;
 }
 
-auto ValidateSceneViewportModel(const SceneViewportModel& model) -> Result<void> {
+auto ValidateModel(const Model& model) -> Result<void> {
     if (model.cells.size() != 4 || model.stats.size() != 3 || model.activeCellId.empty() ||
         model.toolLabel.empty() || model.coordinateSummary.empty() ||
-        !IsValidSceneViewportLayoutMode(model.layoutMode) ||
-        !IsValidSceneViewportTransportState(model.transport)) {
+        !IsValidLayoutMode(model.layoutMode) || !IsValidTransportState(model.transport)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Scene Viewport model is incomplete or invalid",
                                  ErrorSubsystem::Editor);
@@ -339,7 +331,7 @@ auto ValidateSceneViewportModel(const SceneViewportModel& model) -> Result<void>
     return Result<void>::Ok();
 }
 
-auto ValidateSceneViewportLayout(const SceneViewportLayout& layout) -> Result<void> {
+auto ValidateLayout(const Layout& layout) -> Result<void> {
     if (!IsFiniteNonInverted(layout.viewport) || !std::isfinite(layout.occludedBottom) ||
         layout.occludedBottom < layout.viewport.min.y ||
         layout.occludedBottom > layout.viewport.max.y) {
@@ -367,28 +359,27 @@ auto ValidateSceneViewportLayout(const SceneViewportLayout& layout) -> Result<vo
     return Result<void>::Ok();
 }
 
-auto DrawSceneViewport(dgui::Canvas& canvas, const SceneViewportDesc& desc)
-    -> Result<SceneViewportResult> {
-    DUCT_TRY(ValidateSceneViewportModel(desc.model));
-    DUCT_TRY(ValidateSceneViewportLayout(desc.layout));
+auto Draw(dgui::Canvas& canvas, const Desc& desc) -> Result<DrawResult> {
+    DUCT_TRY(ValidateModel(desc.model));
+    DUCT_TRY(ValidateLayout(desc.layout));
     if (!std::isfinite(desc.uiScale.Value()) || desc.uiScale.Value() <= 0.0F ||
         !IsValidFont(desc.fonts.body)) {
-        return Result<SceneViewportResult>::Err(
-            ErrorCode::InvalidData, "Scene Viewport requires a valid scale and body font",
-            ErrorSubsystem::Editor);
+        return Result<DrawResult>::Err(ErrorCode::InvalidData,
+                                       "Scene Viewport requires a valid scale and body font",
+                                       ErrorSubsystem::Editor);
     }
 
     DrawContext context{.canvas = canvas, .desc = desc, .result = {}};
     const Rect viewport = ToRect(desc.layout.viewport);
     if (viewport.width <= 0.0F || viewport.height <= 0.0F) {
-        return Result<SceneViewportResult>::Ok({});
+        return Result<DrawResult>::Ok({});
     }
     DUCT_TRY_ASSIGN(auto clip, canvas.BeginClipScope({.min = desc.layout.viewport.min,
                                                       .max = desc.layout.viewport.max}));
     DUCT_TRY(canvas.AddRectFilled(Min(viewport), Max(viewport), desc.style.canvas,
                                   Scaled(context, kPanelRounding)));
 
-    const bool quad = desc.model.layoutMode == SceneViewportLayoutMode::Quad;
+    const bool quad = desc.model.layoutMode == LayoutMode::Quad;
     const std::size_t cellCount = quad ? desc.model.cells.size() : 1U;
     const auto active =
         std::find_if(desc.model.cells.begin(), desc.model.cells.end(),
@@ -413,7 +404,7 @@ auto DrawSceneViewport(dgui::Canvas& canvas, const SceneViewportDesc& desc)
                                                        .height = hitBottom - cell.y},
                                                       !desc.model.layoutControlEnabled));
                 if (interaction.pressed) {
-                    context.result.intents.emplace_back(SelectSceneViewportCellIntent{
+                    context.result.intents.emplace_back(SelectCellIntent{
                         .stableId = std::string(desc.model.cells[index].stableId)});
                 }
             }
@@ -431,13 +422,11 @@ auto DrawSceneViewport(dgui::Canvas& canvas, const SceneViewportDesc& desc)
     DUCT_TRY(DrawTransport(context, viewport));
     DUCT_TRY(DrawLayoutControls(context, viewport));
     DUCT_TRY(clip.End());
-    return Result<SceneViewportResult>::Ok(std::move(context.result));
+    return Result<DrawResult>::Ok(std::move(context.result));
 }
 
-auto SceneViewportChromeContainsPointer(const SceneViewportLayout& layout,
-                                              const SceneViewportModel& model,
-                                              ui_runtime::LayoutScale uiScale,
-                                              dgui::Vec2 pointer) noexcept -> bool {
+auto ChromeContainsPointer(const Layout& layout, const Model& model,
+                           ui_runtime::LayoutScale uiScale, dgui::Vec2 pointer) noexcept -> bool {
     const float scale = uiScale.Value();
     if (!std::isfinite(scale) || scale <= 0.0F) {
         return false;
@@ -457,7 +446,7 @@ auto SceneViewportChromeContainsPointer(const SceneViewportLayout& layout,
         return true;
     }
 
-    if (model.layoutMode != SceneViewportLayoutMode::Quad || !model.layoutControlEnabled) {
+    if (model.layoutMode != LayoutMode::Quad || !model.layoutControlEnabled) {
         return false;
     }
     const std::size_t cellCount = std::min(model.cells.size(), layout.cells.size());
@@ -476,4 +465,4 @@ auto SceneViewportChromeContainsPointer(const SceneViewportLayout& layout,
     return false;
 }
 
-} // namespace duct::editor
+} // namespace duct::editor::scene_viewport

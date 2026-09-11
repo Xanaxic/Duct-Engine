@@ -79,7 +79,7 @@ auto BuildSchema(const core::TypeRegistry& typeRegistry,
 
 auto EncodeAnnounce(std::span<const AnnounceEntry> entries) -> Result<std::vector<std::byte>>;
 auto ApplyAnnounce(std::span<const std::byte> bytes,
-                   scene::SceneWorld& clientSceneWorld,
+                   scene::World& clientSceneWorld,
                    IdMap& idMap) -> Result<void>;
 
 auto CaptureSnapshot(const ecs::World& world,

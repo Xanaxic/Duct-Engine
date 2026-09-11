@@ -30,7 +30,7 @@ class World;
 } // namespace duct::ecs
 
 namespace duct::gpu_runtime {
-class GpuRuntime;
+class Runtime;
 } // namespace duct::gpu_runtime
 
 namespace duct::io {
@@ -43,12 +43,12 @@ class JobSystem;
 
 namespace duct::resource {
 class AssetRegistry;
-class ResourceRegistry;
+class Registry;
 } // namespace duct::resource
 
 namespace duct::scene {
 class ComputeWorldTransforms;
-class SceneWorld;
+class World;
 } // namespace duct::scene
 
 namespace duct::scene_renderer {
@@ -56,11 +56,11 @@ class RenderSceneSource;
 } // namespace duct::scene_renderer
 
 namespace duct::shader {
-class ShaderLibrary;
+class Library;
 } // namespace duct::shader
 
 namespace duct::frame_graph {
-class FrameGraph;
+class Graph;
 struct Physicalization;
 } // namespace duct::frame_graph
 
@@ -73,12 +73,12 @@ namespace duct::render_runtime {
 struct Context {
     rhi::Device* rhiDevice = nullptr;
     rhi::PresentationTargetHandle primaryPresentationTarget{};
-    gpu_runtime::GpuRuntime* gpuRuntime = nullptr;
+    gpu_runtime::Runtime* gpuRuntime = nullptr;
     io::VFS* vfs = nullptr;
     resource::AssetRegistry* assetRegistry = nullptr;
-    resource::ResourceRegistry* resourceRegistry = nullptr;
+    resource::Registry* resourceRegistry = nullptr;
     ecs::World* world = nullptr;
-    scene::SceneWorld* sceneWorld = nullptr;
+    scene::World* sceneWorld = nullptr;
     scene::ComputeWorldTransforms* computeWorldTransforms = nullptr;
     ecs::System* cameraSystem = nullptr;
     jobs::JobSystem* jobSystem = nullptr;
@@ -147,7 +147,7 @@ class PipelineControls {
 
     [[nodiscard]] virtual auto BindFrameLifecycle(render::FrameLifecycle& lifecycle)
         -> Result<void> = 0;
-    [[nodiscard]] virtual auto PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
+    [[nodiscard]] virtual auto PhysicalizeFrameGraph(frame_graph::Graph& graph,
                                                      rhi::FrameResourceContext frameResource,
                                                      rhi::GpuRetirementToken rollbackToken)
         -> Result<frame_graph::Physicalization> = 0;
@@ -161,7 +161,7 @@ class PipelineControls {
 
 struct PipelineCreateRequest {
     PipelineDeviceServices device;
-    const shader::ShaderLibrary& shaderLibrary;
+    const shader::Library& shaderLibrary;
     PipelineCreateOptions options;
     render::PipelineId pipelineId;
     render::CapabilityReport capabilities;

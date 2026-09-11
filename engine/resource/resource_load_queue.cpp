@@ -14,26 +14,25 @@
 
 namespace duct::resource {
 
-template <typename T> void ResourceLoadQueue::RegisterDefaultLoader() {
-    loaders_.emplace(ResourceTraits<T>::GetTypeHash(), &ResourceLoadQueue::LoadTypedRequest<T>);
+template <typename T> void LoadQueue::RegisterDefaultLoader() {
+    loaders_.emplace(Traits<T>::GetTypeHash(), &LoadQueue::LoadTypedRequest<T>);
 }
 
 template <typename T>
-auto ResourceLoadQueue::LoadTypedRequest(ResourceLoadQueue& queue, StoredRequest& stored)
-    -> Result<void> {
+auto LoadQueue::LoadTypedRequest(LoadQueue& queue, StoredRequest& stored) -> Result<void> {
     auto result = LoadResourceNow<T>(*queue.resources_, *queue.assets_, stored.request);
     if (result.IsErr()) {
         return Result<void>::Err(std::move(result).TakeError());
     }
 
-    stored.loadedTypeHash = ResourceTraits<T>::GetTypeHash();
-    stored.state = ResourceLoadState::Ready;
+    stored.loadedTypeHash = Traits<T>::GetTypeHash();
+    stored.state = LoadState::Ready;
     stored.progress01 = 1.0f;
     stored.error.reset();
     return Result<void>::Ok();
 }
 
-ResourceLoadQueue::ResourceLoadQueue(ResourceRegistry& resources, const AssetRegistry& assets)
+LoadQueue::LoadQueue(Registry& resources, const AssetRegistry& assets)
     : resources_(&resources), assets_(&assets)
 #if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
       ,
@@ -47,18 +46,18 @@ ResourceLoadQueue::ResourceLoadQueue(ResourceRegistry& resources, const AssetReg
     RegisterDefaultLoader<EnvironmentResource>();
 }
 
-auto ResourceLoadQueue::Submit(ResourceLoadRequest request) -> Result<ResourceLoadTicket> {
+auto LoadQueue::Submit(LoadRequest request) -> Result<LoadTicket> {
     CheckOwnerThread();
 
     if (request.assetId.IsNull()) {
-        return Result<ResourceLoadTicket>::Err(duct::ErrorCode::InvalidData,
-                                               "Submit: request has null AssetId",
-                                               duct::ErrorSubsystem::Resource);
+        return Result<LoadTicket>::Err(duct::ErrorCode::InvalidData,
+                                       "Submit: request has null AssetId",
+                                       duct::ErrorSubsystem::Resource);
     }
     if (request.expectedTypeHash == 0) {
-        return Result<ResourceLoadTicket>::Err(duct::ErrorCode::InvalidData,
-                                               "Submit: request has zero typeHash",
-                                               duct::ErrorSubsystem::Resource);
+        return Result<LoadTicket>::Err(duct::ErrorCode::InvalidData,
+                                       "Submit: request has zero typeHash",
+                                       duct::ErrorSubsystem::Resource);
     }
 
     std::uint64_t id = nextTicketId_++;
@@ -69,29 +68,28 @@ auto ResourceLoadQueue::Submit(ResourceLoadRequest request) -> Result<ResourceLo
     requests_.push_back(std::move(stored));
     ticketIndex_.emplace(id, requestIndex);
 
-    return Result<ResourceLoadTicket>::Ok(ResourceLoadTicket{id});
+    return Result<LoadTicket>::Ok(LoadTicket{id});
 }
 
-auto ResourceLoadQueue::GetProgress(ResourceLoadTicket ticket) const
-    -> Result<ResourceLoadProgress> {
+auto LoadQueue::GetProgress(LoadTicket ticket) const -> Result<LoadProgress> {
     CheckOwnerThread();
 
     const auto* stored = FindRequest(ticket);
     if (!stored) {
-        return Result<ResourceLoadProgress>::Err(duct::ErrorCode::InvalidData,
-                                                 "GetProgress: invalid or unknown ticket",
-                                                 duct::ErrorSubsystem::Resource);
+        return Result<LoadProgress>::Err(duct::ErrorCode::InvalidData,
+                                         "GetProgress: invalid or unknown ticket",
+                                         duct::ErrorSubsystem::Resource);
     }
 
-    ResourceLoadProgress progress;
+    LoadProgress progress;
     progress.state = stored->state;
     progress.assetId = stored->request.assetId;
     progress.progress01 = stored->progress01;
     progress.error = stored->error;
-    return Result<ResourceLoadProgress>::Ok(progress);
+    return Result<LoadProgress>::Ok(progress);
 }
 
-auto ResourceLoadQueue::Cancel(ResourceLoadTicket ticket) -> Result<void> {
+auto LoadQueue::Cancel(LoadTicket ticket) -> Result<void> {
     CheckOwnerThread();
 
     auto* stored = FindRequest(ticket);
@@ -100,28 +98,27 @@ auto ResourceLoadQueue::Cancel(ResourceLoadTicket ticket) -> Result<void> {
                                  duct::ErrorSubsystem::Resource);
     }
 
-    if (stored->state == ResourceLoadState::Ready ||
-        stored->state == ResourceLoadState::Cancelled ||
-        stored->state == ResourceLoadState::Failed) {
+    if (stored->state == LoadState::Ready || stored->state == LoadState::Cancelled ||
+        stored->state == LoadState::Failed) {
         return Result<void>::Ok();
     }
 
-    stored->state = ResourceLoadState::Cancelled;
+    stored->state = LoadState::Cancelled;
     stored->progress01 = 0.0f;
     return Result<void>::Ok();
 }
 
-auto ResourceLoadQueue::DrainReady() -> Result<void> {
+auto LoadQueue::DrainReady() -> Result<void> {
     CheckOwnerThread();
 
     for (auto& stored : requests_) {
-        if (stored.state != ResourceLoadState::Pending) {
+        if (stored.state != LoadState::Pending) {
             continue;
         }
 
         auto loadResult = LoadPendingRequest(stored);
         if (loadResult.IsErr()) {
-            stored.state = ResourceLoadState::Failed;
+            stored.state = LoadState::Failed;
             stored.progress01 = 0.0f;
             stored.error = std::move(loadResult).TakeError();
         }
@@ -130,7 +127,7 @@ auto ResourceLoadQueue::DrainReady() -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto ResourceLoadQueue::FindRequest(ResourceLoadTicket ticket) -> StoredRequest* {
+auto LoadQueue::FindRequest(LoadTicket ticket) -> StoredRequest* {
     auto it = ticketIndex_.find(ticket.id);
     if (it == ticketIndex_.end() || it->second >= requests_.size()) {
         return nullptr;
@@ -140,7 +137,7 @@ auto ResourceLoadQueue::FindRequest(ResourceLoadTicket ticket) -> StoredRequest*
     return stored.ticketId == ticket.id ? &stored : nullptr;
 }
 
-auto ResourceLoadQueue::FindRequest(ResourceLoadTicket ticket) const -> const StoredRequest* {
+auto LoadQueue::FindRequest(LoadTicket ticket) const -> const StoredRequest* {
     auto it = ticketIndex_.find(ticket.id);
     if (it == ticketIndex_.end() || it->second >= requests_.size()) {
         return nullptr;
@@ -150,8 +147,8 @@ auto ResourceLoadQueue::FindRequest(ResourceLoadTicket ticket) const -> const St
     return stored.ticketId == ticket.id ? &stored : nullptr;
 }
 
-auto ResourceLoadQueue::LoadPendingRequest(StoredRequest& stored) -> Result<void> {
-    stored.state = ResourceLoadState::LoadingCpu;
+auto LoadQueue::LoadPendingRequest(StoredRequest& stored) -> Result<void> {
+    stored.state = LoadState::LoadingCpu;
     stored.progress01 = 0.5f;
 
     auto loaderIt = loaders_.find(stored.request.expectedTypeHash);
@@ -164,7 +161,7 @@ auto ResourceLoadQueue::LoadPendingRequest(StoredRequest& stored) -> Result<void
                              duct::ErrorSubsystem::Resource);
 }
 
-void ResourceLoadQueue::CheckOwnerThread() const {
+void LoadQueue::CheckOwnerThread() const {
 #if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
     DUCT_ASSERT(std::this_thread::get_id() == ownerThread_,
                 "ResourceLoadQueue: cross-thread access detected");

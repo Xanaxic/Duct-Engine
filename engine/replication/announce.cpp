@@ -116,8 +116,8 @@ auto DecodeAnnounce(std::span<const std::byte> bytes) -> Result<std::vector<Anno
     return Result<std::vector<AnnounceEntry>>::Ok(std::move(entries));
 }
 
-auto ApplyAnnounce(std::span<const std::byte> bytes, scene::SceneWorld& clientSceneWorld,
-                   IdMap& idMap) -> Result<void> {
+auto ApplyAnnounce(std::span<const std::byte> bytes, scene::World& clientSceneWorld, IdMap& idMap)
+    -> Result<void> {
     auto entriesResult = DecodeAnnounce(bytes);
     if (entriesResult.IsErr()) {
         return Result<void>::Err(std::move(entriesResult).TakeError());

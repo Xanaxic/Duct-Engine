@@ -58,7 +58,7 @@ TEST(AssetManifestJson, RoundtripV3ArtifactIds) {
     mesh.assetId = meshId;
     mesh.artifactId = meshArtifactId;
     mesh.typeName =
-        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+        std::string(duct::resource::Traits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
     mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
@@ -103,7 +103,7 @@ TEST(AssetManifestJson, RoundtripMeshOnly) {
     mesh.assetId = meshId;
     mesh.artifactId = MakeTestArtifactId(0x1000000000008000ULL, 0x8000000000000001ULL);
     mesh.typeName =
-        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+        std::string(duct::resource::Traits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
     mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
@@ -141,7 +141,7 @@ TEST(AssetManifestJson, RoundtripWithDeps) {
     mesh.assetId = meshId;
     mesh.artifactId = MakeTestArtifactId(0x1000000000008000ULL, 0x8000000000000001ULL);
     mesh.typeName =
-        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+        std::string(duct::resource::Traits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
     mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
@@ -151,7 +151,7 @@ TEST(AssetManifestJson, RoundtripWithDeps) {
     tex.assetId = texId;
     tex.artifactId = MakeTestArtifactId(0x1000000000008000ULL, 0x8000000000000002ULL);
     tex.typeName =
-        std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
+        std::string(duct::resource::Traits<duct::resource::TextureResource>::GetTypeName());
     tex.path = "model_0.ducttex";
     tex.kind = duct::resource::ManifestAssetKind::BaseColorTexture;
     tex.slot = 0;
@@ -160,8 +160,8 @@ TEST(AssetManifestJson, RoundtripWithDeps) {
     ManifestEntry mat;
     mat.assetId = matId;
     mat.artifactId = MakeTestArtifactId(0x1000000000008000ULL, 0x8000000000000003ULL);
-    mat.typeName = std::string(
-        duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
+    mat.typeName =
+        std::string(duct::resource::Traits<duct::resource::MaterialResource>::GetTypeName());
     mat.path = "model_0.ductmat";
     mat.kind = duct::resource::ManifestAssetKind::Material;
     mat.slot = 0;
@@ -199,7 +199,7 @@ TEST(AssetManifestJson, RoundtripTextureRoleKindsAndUsages) {
     mesh.assetId = meshId;
     mesh.artifactId = MakeTestArtifactId(0x1000000000008000ULL, 0x8000000000000001ULL);
     mesh.typeName =
-        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+        std::string(duct::resource::Traits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
     mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
@@ -208,8 +208,8 @@ TEST(AssetManifestJson, RoundtripTextureRoleKindsAndUsages) {
     ManifestEntry mat;
     mat.assetId = matId;
     mat.artifactId = MakeTestArtifactId(0x1000000000008000ULL, 0x8000000000000002ULL);
-    mat.typeName = std::string(
-        duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
+    mat.typeName =
+        std::string(duct::resource::Traits<duct::resource::MaterialResource>::GetTypeName());
     mat.path = "model_0.ductmat";
     mat.kind = duct::resource::ManifestAssetKind::Material;
     mat.slot = 0;
@@ -242,8 +242,8 @@ TEST(AssetManifestJson, RoundtripTextureRoleKindsAndUsages) {
         ManifestEntry texture;
         texture.assetId = role.assetId;
         texture.artifactId = MakeTestArtifactId(0x1000000000008000ULL, 0x8000000000000003ULL + i);
-        texture.typeName = std::string(
-            duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
+        texture.typeName =
+            std::string(duct::resource::Traits<duct::resource::TextureResource>::GetTypeName());
         texture.path = role.path;
         texture.kind = role.kind;
         texture.slot = 0;
@@ -280,7 +280,7 @@ TEST(AssetManifestJson, RoundtripNullRoot) {
     mesh.assetId = ParseTestAssetId(kMeshIdText);
     mesh.artifactId = MakeTestArtifactId(0x1000000000008000ULL, 0x8000000000000001ULL);
     mesh.typeName =
-        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+        std::string(duct::resource::Traits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
     mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
@@ -469,7 +469,7 @@ TEST(AssetManifestJson, WriterScalarFields) {
     mesh.assetId = meshId;
     mesh.artifactId = MakeTestArtifactId(0x1000000000008000ULL, 0x8000000000000001ULL);
     mesh.typeName =
-        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+        std::string(duct::resource::Traits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
     mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;

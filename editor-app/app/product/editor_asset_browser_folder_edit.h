@@ -18,7 +18,7 @@ namespace duct::core {
 class TypeRegistry;
 }
 namespace duct::scene {
-class SceneWorld;
+class World;
 }
 
 namespace duct::editor {
@@ -98,9 +98,8 @@ struct FolderTrashConfirmation {
 [[nodiscard]] auto FormatCatalogRefreshFailed(const AssetOperationReceipt& receipt)
     -> std::string;
 
-[[nodiscard]] auto PrepareFolderTrashConfirmation(ProjectAssets& assets,
-                                                  std::string_view folderId,
-                                                  const scene::SceneWorld& scene,
+[[nodiscard]] auto PrepareFolderTrashConfirmation(ProjectAssets& assets, std::string_view folderId,
+                                                  const scene::World& scene,
                                                   core::TypeRegistry& types,
                                                   const std::filesystem::path& activeSceneSource)
     -> Result<FolderTrashConfirmation>;
@@ -117,7 +116,7 @@ void ApplyAssetOperationFailure(AssetPathDialogStatus& dialog, const Error& erro
 
 [[nodiscard]] auto AssetPathDialogBusy(const AssetPathDialogStatus& dialog) noexcept -> bool;
 
-[[nodiscard]] auto AssetPathDialogPrimaryLabel(AssetBrowserAction action,
+[[nodiscard]] auto AssetPathDialogPrimaryLabel(asset_browser::Action action,
                                                const AssetPathDialogStatus& dialog)
     -> std::string_view;
 

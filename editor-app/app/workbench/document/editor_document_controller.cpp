@@ -172,8 +172,8 @@ auto DocumentController::Validate() const -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto DocumentController::ResolveSceneWorld(scene::SceneWorld* sceneWorldOverride) const
-    -> scene::SceneWorld* {
+auto DocumentController::ResolveSceneWorld(scene::World* sceneWorldOverride) const
+    -> scene::World* {
     if (sceneWorldOverride != nullptr) {
         return sceneWorldOverride;
     }
@@ -183,7 +183,7 @@ auto DocumentController::ResolveSceneWorld(scene::SceneWorld* sceneWorldOverride
     return desc_.editContext->sceneWorld;
 }
 
-auto DocumentController::SyncBindingFromActiveDocument(scene::SceneWorld* sceneWorldOverride)
+auto DocumentController::SyncBindingFromActiveDocument(scene::World* sceneWorldOverride)
     -> Result<void> {
     if (auto valid = Validate(); valid.IsErr()) {
         return valid;
@@ -195,7 +195,7 @@ auto DocumentController::SyncBindingFromActiveDocument(scene::SceneWorld* sceneW
     return MakeSceneDocumentController(sceneWorldOverride).SyncBindingFromActiveDocument();
 }
 
-auto DocumentController::MakeSceneDocumentController(scene::SceneWorld* sceneWorldOverride)
+auto DocumentController::MakeSceneDocumentController(scene::World* sceneWorldOverride)
     -> SceneDocumentController {
     auto* editContext = desc_.editContext;
     return SceneDocumentController(SceneDocumentControllerDesc{
@@ -264,7 +264,7 @@ auto DocumentController::BuildOpenSceneDialogDesc(platform::Window& ownerWindow)
 }
 
 auto DocumentController::SaveSceneAsWithDialog(platform::Window* ownerWindow,
-                                                     scene::SceneWorld* sceneWorldOverride)
+                                               scene::World* sceneWorldOverride)
     -> Result<SaveSceneDocumentStatus> {
     (void)sceneWorldOverride;
     DUCT_TRY(BeginSaveSceneAsDialog(ownerWindow, PendingNativeDialogContinuation::None));
@@ -272,7 +272,7 @@ auto DocumentController::SaveSceneAsWithDialog(platform::Window* ownerWindow,
 }
 
 auto DocumentController::SaveSceneNow(platform::Window* ownerWindow,
-                                            scene::SceneWorld* sceneWorldOverride)
+                                      scene::World* sceneWorldOverride)
     -> Result<SaveSceneDocumentStatus> {
     auto saved = MakeSceneDocumentController(sceneWorldOverride).SaveActiveScene();
     if (saved.IsErr()) {
@@ -286,8 +286,8 @@ auto DocumentController::SaveSceneNow(platform::Window* ownerWindow,
 }
 
 auto DocumentController::OpenSceneWithDialog(platform::Window* ownerWindow,
-                                                   OpenSceneDirtyPolicy dirtyPolicy,
-                                                   scene::SceneWorld* sceneWorldOverride)
+                                             OpenSceneDirtyPolicy dirtyPolicy,
+                                             scene::World* sceneWorldOverride)
     -> Result<OpenSceneDocumentStatus> {
     if (ownerWindow == nullptr) {
         return Result<OpenSceneDocumentStatus>::Err(ErrorCode::InvalidData,

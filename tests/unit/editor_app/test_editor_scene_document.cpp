@@ -23,7 +23,7 @@ namespace {
 struct SceneDocumentHarness {
     duct::core::TypeRegistry typeRegistry;
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     duct::scene::Serializer serializer{typeRegistry};
     duct::editor_framework::CommandStack commandStack;
 };
@@ -133,7 +133,7 @@ TEST(EditorSceneDocument, SaveWritesUnknownComponentsBack) {
     ASSERT_TRUE(file.good());
 
     duct::ecs::World loadedWorld;
-    duct::scene::SceneWorld loadedScene(loadedWorld);
+    duct::scene::World loadedScene(loadedWorld);
     auto loaded = harness.serializer.Load(loadedScene, bytes);
     ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
     ASSERT_TRUE(loaded.Unwrap().HasUnknownComponents());

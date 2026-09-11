@@ -33,7 +33,7 @@ using duct::ErrorCode;
 using duct::math::float3;
 using duct::math::float4x4;
 using duct::resource::MeshResource;
-using duct::resource::ResourceTraits;
+using duct::resource::Traits;
 using duct::resource::StaticMeshVertex;
 using duct::tests::rendering::EmptyCulling;
 using duct::tests::rendering::ViewFromWorld;
@@ -85,7 +85,7 @@ using duct::tests::scene::AddTransformDirty;
 }
 
 void RegisterDefaultMaterial(
-    duct::resource::ResourceRegistry& resources, duct::resource::AssetRegistry& assets,
+    duct::resource::Registry& resources, duct::resource::AssetRegistry& assets,
     const std::string& path, const duct::core::AssetId& assetId,
     duct::resource::MaterialAlphaMode alphaMode = duct::resource::MaterialAlphaMode::Opaque) {
     duct::resource::MaterialTextureSlots slots;
@@ -96,7 +96,7 @@ void RegisterDefaultMaterial(
         resources.RegisterLoaded<duct::resource::MaterialResource>(path, std::move(material));
     EXPECT_TRUE(materialRegResult.IsOk());
     auto materialAssetResult = assets.RegisterAsset(
-        assetId, path, ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
+        assetId, path, Traits<duct::resource::MaterialResource>::GetTypeHash());
     EXPECT_TRUE(materialAssetResult.IsOk());
 }
 
@@ -133,7 +133,7 @@ TEST(SceneRenderer, VisibleMeshEmitsRenderItems) {
     duct::ecs::World world;
 
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
     duct::resource::AssetRegistry assets;
 
     auto mesh = MakeSingleSubmeshMesh();
@@ -142,8 +142,7 @@ TEST(SceneRenderer, VisibleMeshEmitsRenderItems) {
     EXPECT_TRUE(regResult.IsOk());
 
     auto assetId = duct::core::AssetId{1, 0};
-    auto assetRegResult =
-        assets.RegisterAsset(assetId, path, ResourceTraits<MeshResource>::GetTypeHash());
+    auto assetRegResult = assets.RegisterAsset(assetId, path, Traits<MeshResource>::GetTypeHash());
     EXPECT_TRUE(assetRegResult.IsOk());
     const auto materialAssetId = duct::core::AssetId{2, 0};
     RegisterDefaultMaterial(resources, assets, "/materials/default", materialAssetId);
@@ -213,7 +212,7 @@ TEST(SceneRenderer, MaterialAlphaModeMapsToRenderQueue) {
     for (const auto& testCase : cases) {
         duct::ecs::World world;
         duct::io::VFS vfs;
-        duct::resource::ResourceRegistry resources(vfs);
+        duct::resource::Registry resources(vfs);
         duct::resource::AssetRegistry assets;
 
         const auto meshPath = std::string{"/meshes/alpha_queue"};
@@ -221,8 +220,8 @@ TEST(SceneRenderer, MaterialAlphaModeMapsToRenderQueue) {
             resources.RegisterLoaded<MeshResource>(meshPath, MakeSingleSubmeshMesh());
         ASSERT_TRUE(meshRegResult.IsOk());
         const auto meshAssetId = duct::core::AssetId{10, 0};
-        auto meshAssetResult = assets.RegisterAsset(meshAssetId, meshPath,
-                                                    ResourceTraits<MeshResource>::GetTypeHash());
+        auto meshAssetResult =
+            assets.RegisterAsset(meshAssetId, meshPath, Traits<MeshResource>::GetTypeHash());
         ASSERT_TRUE(meshAssetResult.IsOk());
         RegisterDefaultMaterial(resources, assets, testCase.materialPath, testCase.materialAssetId,
                                 testCase.alphaMode);
@@ -268,7 +267,7 @@ TEST(SceneRenderer, InvisibleEntitySkipped) {
     duct::ecs::World world;
 
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
     duct::resource::AssetRegistry assets;
 
     auto mesh = MakeSingleSubmeshMesh();
@@ -277,8 +276,7 @@ TEST(SceneRenderer, InvisibleEntitySkipped) {
     EXPECT_TRUE(regResult.IsOk());
 
     auto assetId = duct::core::AssetId{1, 0};
-    auto assetRegResult =
-        assets.RegisterAsset(assetId, path, ResourceTraits<MeshResource>::GetTypeHash());
+    auto assetRegResult = assets.RegisterAsset(assetId, path, Traits<MeshResource>::GetTypeHash());
     EXPECT_TRUE(assetRegResult.IsOk());
     const auto materialAssetId = duct::core::AssetId{2, 0};
     RegisterDefaultMaterial(resources, assets, "/materials/default_multi", materialAssetId);
@@ -322,7 +320,7 @@ TEST(SceneRenderer, EntityMissingLocalToWorldNotIterated) {
     duct::ecs::World world;
 
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
     duct::resource::AssetRegistry assets;
 
     auto mesh = MakeSingleSubmeshMesh();
@@ -331,8 +329,7 @@ TEST(SceneRenderer, EntityMissingLocalToWorldNotIterated) {
     EXPECT_TRUE(regResult.IsOk());
 
     auto assetId = duct::core::AssetId{1, 0};
-    auto assetRegResult =
-        assets.RegisterAsset(assetId, path, ResourceTraits<MeshResource>::GetTypeHash());
+    auto assetRegResult = assets.RegisterAsset(assetId, path, Traits<MeshResource>::GetTypeHash());
     EXPECT_TRUE(assetRegResult.IsOk());
 
     auto entity = world.CreateEntity();
@@ -371,7 +368,7 @@ TEST(SceneRenderer, NullMeshRefSkipped) {
     duct::ecs::World world;
 
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
     duct::resource::AssetRegistry assets;
 
     auto entity = world.CreateEntity();
@@ -420,7 +417,7 @@ TEST(SceneRenderer, ZeroIndexSubmeshFailsHard) {
     duct::ecs::World world;
 
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
     duct::resource::AssetRegistry assets;
 
     auto mesh = MakeZeroIndexSubmeshMesh();
@@ -429,8 +426,7 @@ TEST(SceneRenderer, ZeroIndexSubmeshFailsHard) {
     EXPECT_TRUE(regResult.IsOk());
 
     auto assetId = duct::core::AssetId{7, 0};
-    auto assetRegResult =
-        assets.RegisterAsset(assetId, path, ResourceTraits<MeshResource>::GetTypeHash());
+    auto assetRegResult = assets.RegisterAsset(assetId, path, Traits<MeshResource>::GetTypeHash());
     EXPECT_TRUE(assetRegResult.IsOk());
     const auto materialAssetId = duct::core::AssetId{8, 0};
     RegisterDefaultMaterial(resources, assets, "/materials/zero_submesh", materialAssetId);
@@ -487,7 +483,7 @@ TEST(SceneRenderer, MissingRenderViewDataNoRenderItems) {
     duct::ecs::World world;
 
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
     duct::resource::AssetRegistry assets;
 
     auto mesh = MakeSingleSubmeshMesh();
@@ -496,8 +492,7 @@ TEST(SceneRenderer, MissingRenderViewDataNoRenderItems) {
     EXPECT_TRUE(regResult.IsOk());
 
     auto assetId = duct::core::AssetId{1, 0};
-    auto assetRegResult =
-        assets.RegisterAsset(assetId, path, ResourceTraits<MeshResource>::GetTypeHash());
+    auto assetRegResult = assets.RegisterAsset(assetId, path, Traits<MeshResource>::GetTypeHash());
     EXPECT_TRUE(assetRegResult.IsOk());
 
     auto entity = world.CreateEntity();
@@ -538,7 +533,7 @@ TEST(SceneRenderer, MultipleSubmeshesProduceMultipleRenderItems) {
     duct::ecs::World world;
 
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
     duct::resource::AssetRegistry assets;
 
     auto mesh = MakeMultiSubmeshMesh();
@@ -547,8 +542,7 @@ TEST(SceneRenderer, MultipleSubmeshesProduceMultipleRenderItems) {
     EXPECT_TRUE(regResult.IsOk());
 
     auto assetId = duct::core::AssetId{1, 0};
-    auto assetRegResult =
-        assets.RegisterAsset(assetId, path, ResourceTraits<MeshResource>::GetTypeHash());
+    auto assetRegResult = assets.RegisterAsset(assetId, path, Traits<MeshResource>::GetTypeHash());
     EXPECT_TRUE(assetRegResult.IsOk());
     const auto materialAssetId = duct::core::AssetId{2, 0};
     RegisterDefaultMaterial(resources, assets, "/materials/multi_submesh", materialAssetId);
@@ -597,7 +591,7 @@ TEST(SceneRenderer, RegisteredMaterialAndAlbedoProduceDrawMaterialData) {
     duct::ecs::World world;
 
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
     duct::resource::AssetRegistry assets;
 
     const auto meshPath = std::string{"/meshes/material_test"};
@@ -605,7 +599,7 @@ TEST(SceneRenderer, RegisteredMaterialAndAlbedoProduceDrawMaterialData) {
     EXPECT_TRUE(meshRegResult.IsOk());
     const auto meshAssetId = duct::core::AssetId{1, 0};
     auto meshAssetResult =
-        assets.RegisterAsset(meshAssetId, meshPath, ResourceTraits<MeshResource>::GetTypeHash());
+        assets.RegisterAsset(meshAssetId, meshPath, Traits<MeshResource>::GetTypeHash());
     EXPECT_TRUE(meshAssetResult.IsOk());
 
     const auto texturePath = std::string{"/textures/white"};
@@ -613,9 +607,8 @@ TEST(SceneRenderer, RegisteredMaterialAndAlbedoProduceDrawMaterialData) {
         resources.RegisterLoaded<duct::resource::TextureResource>(texturePath, MakeWhiteTexture());
     EXPECT_TRUE(textureRegResult.IsOk());
     const auto textureAssetId = duct::core::AssetId{2, 0};
-    auto textureAssetResult =
-        assets.RegisterAsset(textureAssetId, texturePath,
-                             ResourceTraits<duct::resource::TextureResource>::GetTypeHash());
+    auto textureAssetResult = assets.RegisterAsset(
+        textureAssetId, texturePath, Traits<duct::resource::TextureResource>::GetTypeHash());
     EXPECT_TRUE(textureAssetResult.IsOk());
 
     duct::resource::MaterialTextureSlots slots;
@@ -629,9 +622,8 @@ TEST(SceneRenderer, RegisteredMaterialAndAlbedoProduceDrawMaterialData) {
         materialPath, std::move(material));
     EXPECT_TRUE(materialRegResult.IsOk());
     const auto materialAssetId = duct::core::AssetId{3, 0};
-    auto materialAssetResult =
-        assets.RegisterAsset(materialAssetId, materialPath,
-                             ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
+    auto materialAssetResult = assets.RegisterAsset(
+        materialAssetId, materialPath, Traits<duct::resource::MaterialResource>::GetTypeHash());
     EXPECT_TRUE(materialAssetResult.IsOk());
 
     auto entity = world.CreateEntity();
@@ -670,7 +662,7 @@ TEST(SceneRenderer, MissingMaterialRefReturnsError) {
     duct::ecs::World world;
 
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
     duct::resource::AssetRegistry assets;
 
     const auto meshPath = std::string{"/meshes/missing_material_test"};
@@ -678,13 +670,13 @@ TEST(SceneRenderer, MissingMaterialRefReturnsError) {
     EXPECT_TRUE(meshRegResult.IsOk());
     const auto meshAssetId = duct::core::AssetId{1, 0};
     auto meshAssetResult =
-        assets.RegisterAsset(meshAssetId, meshPath, ResourceTraits<MeshResource>::GetTypeHash());
+        assets.RegisterAsset(meshAssetId, meshPath, Traits<MeshResource>::GetTypeHash());
     EXPECT_TRUE(meshAssetResult.IsOk());
 
     const auto materialAssetId = duct::core::AssetId{5, 0};
     auto materialAssetResult =
         assets.RegisterAsset(materialAssetId, "/materials/not_loaded",
-                             ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
+                             Traits<duct::resource::MaterialResource>::GetTypeHash());
     EXPECT_TRUE(materialAssetResult.IsOk());
 
     auto entity = world.CreateEntity();
@@ -721,7 +713,7 @@ TEST(SceneRenderer, MaterialTypeMismatchReturnsError) {
     duct::ecs::World world;
 
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
     duct::resource::AssetRegistry assets;
 
     const auto meshPath = std::string{"/meshes/type_mismatch_test"};
@@ -729,13 +721,13 @@ TEST(SceneRenderer, MaterialTypeMismatchReturnsError) {
     EXPECT_TRUE(meshRegResult.IsOk());
     const auto meshAssetId = duct::core::AssetId{1, 0};
     auto meshAssetResult =
-        assets.RegisterAsset(meshAssetId, meshPath, ResourceTraits<MeshResource>::GetTypeHash());
+        assets.RegisterAsset(meshAssetId, meshPath, Traits<MeshResource>::GetTypeHash());
     EXPECT_TRUE(meshAssetResult.IsOk());
 
     const auto materialAssetId = duct::core::AssetId{4, 0};
     auto badMaterialAssetResult =
         assets.RegisterAsset(materialAssetId, "/materials/wrong_type",
-                             ResourceTraits<duct::resource::TextureResource>::GetTypeHash());
+                             Traits<duct::resource::TextureResource>::GetTypeHash());
     EXPECT_TRUE(badMaterialAssetResult.IsOk());
 
     auto entity = world.CreateEntity();
@@ -771,7 +763,7 @@ TEST(SceneRenderer, MaterialTypeMismatchReturnsError) {
 TEST(SceneRenderer, MissingRequiredTextureFailsExtract) {
     duct::ecs::World world;
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
     duct::resource::AssetRegistry assets;
 
     const auto meshPath = std::string{"/meshes/missing_required_texture"};
@@ -779,13 +771,13 @@ TEST(SceneRenderer, MissingRequiredTextureFailsExtract) {
     EXPECT_TRUE(meshRegResult.IsOk());
     const auto meshAssetId = duct::core::AssetId{20, 0};
     auto meshAssetResult =
-        assets.RegisterAsset(meshAssetId, meshPath, ResourceTraits<MeshResource>::GetTypeHash());
+        assets.RegisterAsset(meshAssetId, meshPath, Traits<MeshResource>::GetTypeHash());
     EXPECT_TRUE(meshAssetResult.IsOk());
 
     const auto missingTextureAssetId = duct::core::AssetId{22, 0};
     auto textureAssetResult =
         assets.RegisterAsset(missingTextureAssetId, "/textures/not_loaded",
-                             ResourceTraits<duct::resource::TextureResource>::GetTypeHash());
+                             Traits<duct::resource::TextureResource>::GetTypeHash());
     EXPECT_TRUE(textureAssetResult.IsOk());
 
     duct::resource::MaterialTextureSlots slots;
@@ -799,7 +791,7 @@ TEST(SceneRenderer, MissingRequiredTextureFailsExtract) {
     EXPECT_TRUE(materialRegResult.IsOk());
     auto materialAssetResult =
         assets.RegisterAsset(materialAssetId, "/materials/missing_required_texture",
-                             ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
+                             Traits<duct::resource::MaterialResource>::GetTypeHash());
     EXPECT_TRUE(materialAssetResult.IsOk());
 
     auto entity = world.CreateEntity();
@@ -830,17 +822,17 @@ TEST(SceneRenderer, MissingRequiredTextureFailsExtract) {
 TEST(SceneRenderer, CpuExtractDoesNotRequireGpuServices) {
     duct::ecs::World world;
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
     duct::resource::AssetRegistry assets;
 
     auto meshRegResult =
         resources.RegisterLoaded<MeshResource>("/meshes/cpu_extract", MakeSingleSubmeshMesh());
     ASSERT_TRUE(meshRegResult.IsOk());
     const auto meshAssetId = duct::core::AssetId{30, 0};
-    ASSERT_TRUE(assets
-                    .RegisterAsset(meshAssetId, "/meshes/cpu_extract",
-                                   ResourceTraits<MeshResource>::GetTypeHash())
-                    .IsOk());
+    ASSERT_TRUE(
+        assets
+            .RegisterAsset(meshAssetId, "/meshes/cpu_extract", Traits<MeshResource>::GetTypeHash())
+            .IsOk());
     const auto materialAssetId = duct::core::AssetId{31, 0};
     RegisterDefaultMaterial(resources, assets, "/materials/cpu_extract", materialAssetId);
 
@@ -928,18 +920,18 @@ TEST(SceneRenderer, SerializedAssetPipelineResourcesProduceDrawMaterialData) {
     auto mountResult = vfs.Mount(mount);
     EXPECT_TRUE(mountResult.IsOk());
 
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
     duct::resource::AssetRegistry assets;
     auto meshAssetResult = assets.RegisterAsset(meshAssetId, "/imported/model.ductmesh",
-                                                ResourceTraits<MeshResource>::GetTypeHash());
+                                                Traits<MeshResource>::GetTypeHash());
     EXPECT_TRUE(meshAssetResult.IsOk());
     auto textureAssetResult =
         assets.RegisterAsset(textureAssetId, "/imported/model_0.ducttex",
-                             ResourceTraits<duct::resource::TextureResource>::GetTypeHash());
+                             Traits<duct::resource::TextureResource>::GetTypeHash());
     EXPECT_TRUE(textureAssetResult.IsOk());
     auto materialAssetResult =
         assets.RegisterAsset(materialAssetId, "/imported/model_0.ductmat",
-                             ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
+                             Traits<duct::resource::MaterialResource>::GetTypeHash());
     EXPECT_TRUE(materialAssetResult.IsOk());
 
     auto meshLoadResult = resources.Load<MeshResource>("/imported/model.ductmesh");
@@ -996,7 +988,7 @@ TEST(SceneRenderer, SceneRendererFreshRenderItems) {
     duct::ecs::World world;
 
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
     duct::resource::AssetRegistry assets;
 
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets);

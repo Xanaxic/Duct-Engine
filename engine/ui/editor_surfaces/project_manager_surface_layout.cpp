@@ -7,7 +7,7 @@
 #include <limits>
 #include <string>
 
-namespace duct::editor {
+namespace duct::editor::project_manager {
 
 namespace {
 
@@ -68,24 +68,23 @@ constexpr float kStartupErrorDetailHeight = 59.0F;
 
 } // namespace
 
-auto ResolveProjectManagerSurfaceLayout(float width, float height)
-    -> Result<ProjectManagerSurfaceLayout> {
+auto ResolveSurfaceLayout(float width, float height) -> Result<SurfaceLayout> {
     if (!std::isfinite(width) || !std::isfinite(height) || width < kMinimumWidth ||
         height < kMinimumHeight) {
-        return Result<ProjectManagerSurfaceLayout>::Err(
+        return Result<SurfaceLayout>::Err(
             ErrorCode::InvalidData,
             "ProjectManager surface canvas cannot preserve the reference layout",
             duct::ErrorSubsystem::Editor);
     }
 
-    auto responsive = ui::ResolveProjectManagerResponsiveLayout(width);
+    auto responsive = ResolveResponsiveLayout(width);
     if (responsive.IsErr()) {
-        return Result<ProjectManagerSurfaceLayout>::Err(std::move(responsive).TakeError());
+        return Result<SurfaceLayout>::Err(std::move(responsive).TakeError());
     }
     const auto responsiveMetrics = responsive.Unwrap();
     const auto responsiveClass = responsiveMetrics.layoutClass;
-    const bool wide = responsiveClass == ui::ProjectManagerResponsiveClass::Wide;
-    const bool narrow = responsiveClass == ui::ProjectManagerResponsiveClass::Narrow;
+    const bool wide = responsiveClass == ResponsiveClass::Wide;
+    const bool narrow = responsiveClass == ResponsiveClass::Narrow;
     const float toolbarHeight = wide ? 76.0F : 124.0F;
     const float outerMargin = wide ? 24.0F : 16.0F;
     const float projectRowHeight = responsiveMetrics.projectRowHeight;
@@ -99,43 +98,43 @@ auto ResolveProjectManagerSurfaceLayout(float width, float height)
     const float listWidth =
         narrow ? width - outerMargin * 2.0F : width - outerMargin * 2.0F - kPanelGap - detailWidth;
     if (bodyHeight <= 0.0F || listWidth <= 0.0F) {
-        return Result<ProjectManagerSurfaceLayout>::Err(
+        return Result<SurfaceLayout>::Err(
             ErrorCode::InvalidData, "ProjectManager surface canvas resolved an invalid body region",
             duct::ErrorSubsystem::Editor);
     }
 
-    return Result<ProjectManagerSurfaceLayout>::Ok(ProjectManagerSurfaceLayout{
+    return Result<SurfaceLayout>::Ok(SurfaceLayout{
         .responsiveClass = responsiveClass,
         .navigation =
-            ProjectManagerRect{
+            Rect{
                 .x = 0.0F,
                 .y = 0.0F,
                 .width = width,
                 .height = kNavigationHeight,
             },
         .toolbar =
-            ProjectManagerRect{
+            Rect{
                 .x = 0.0F,
                 .y = kNavigationHeight,
                 .width = width,
                 .height = toolbarHeight,
             },
         .projectList =
-            ProjectManagerRect{
+            Rect{
                 .x = outerMargin,
                 .y = bodyY,
                 .width = listWidth,
                 .height = bodyHeight,
             },
         .detailPanel =
-            ProjectManagerRect{
+            Rect{
                 .x = narrow ? width - detailWidth : outerMargin + listWidth + kPanelGap,
                 .y = bodyY,
                 .width = detailWidth,
                 .height = bodyHeight,
             },
         .statusBar =
-            ProjectManagerRect{
+            Rect{
                 .x = 0.0F,
                 .y = height - kStatusHeight,
                 .width = width,
@@ -151,18 +150,17 @@ auto ResolveProjectManagerSurfaceLayout(float width, float height)
     });
 }
 
-auto ResolveProjectManagerTemplateToolbarLayout(float width,
-                                                ui::ProjectManagerResponsiveClass responsiveClass)
-    -> Result<ProjectManagerTemplateToolbarLayout> {
+auto ResolveTemplateToolbarLayout(float width, ResponsiveClass responsiveClass)
+    -> Result<TemplateToolbarLayout> {
     if (!std::isfinite(width) || width < kMinimumWidth) {
-        return Result<ProjectManagerTemplateToolbarLayout>::Err(
+        return Result<TemplateToolbarLayout>::Err(
             ErrorCode::InvalidData,
             "ProjectManager template toolbar cannot preserve the minimum canvas width",
             duct::ErrorSubsystem::Editor);
     }
 
-    const bool wide = responsiveClass == ui::ProjectManagerResponsiveClass::Wide;
-    const bool narrow = responsiveClass == ui::ProjectManagerResponsiveClass::Narrow;
+    const bool wide = responsiveClass == ResponsiveClass::Wide;
+    const bool narrow = responsiveClass == ResponsiveClass::Narrow;
     const float outerMargin = wide ? 24.0F : 16.0F;
     const float searchWidth = narrow
                                   ? width - outerMargin * 2.0F
@@ -171,30 +169,30 @@ auto ResolveProjectManagerTemplateToolbarLayout(float width,
     const float builtInX = outerMargin + kTemplateAllFilterWidth + kTemplateToolbarControlGap;
     const float customX = builtInX + kTemplateBuiltInFilterWidth + kTemplateToolbarControlGap;
 
-    return Result<ProjectManagerTemplateToolbarLayout>::Ok(ProjectManagerTemplateToolbarLayout{
+    return Result<TemplateToolbarLayout>::Ok(TemplateToolbarLayout{
         .allFilter =
-            ProjectManagerRect{
+            Rect{
                 .x = outerMargin,
                 .y = kTemplateToolbarTop,
                 .width = kTemplateAllFilterWidth,
                 .height = kTemplateToolbarControlHeight,
             },
         .builtInFilter =
-            ProjectManagerRect{
+            Rect{
                 .x = builtInX,
                 .y = kTemplateToolbarTop,
                 .width = kTemplateBuiltInFilterWidth,
                 .height = kTemplateToolbarControlHeight,
             },
         .customFilter =
-            ProjectManagerRect{
+            Rect{
                 .x = customX,
                 .y = kTemplateToolbarTop,
                 .width = kTemplateCustomFilterWidth,
                 .height = kTemplateToolbarControlHeight,
             },
         .search =
-            ProjectManagerRect{
+            Rect{
                 .x = width - outerMargin - searchWidth,
                 .y = searchTop,
                 .width = searchWidth,
@@ -203,11 +201,11 @@ auto ResolveProjectManagerTemplateToolbarLayout(float width,
     });
 }
 
-auto ResolveProjectManagerSettingsModalLayout(float canvasWidth, float canvasHeight)
-    -> Result<ProjectManagerSettingsModalLayout> {
+auto ResolveSettingsModalLayout(float canvasWidth, float canvasHeight)
+    -> Result<SettingsModalLayout> {
     if (!std::isfinite(canvasWidth) || !std::isfinite(canvasHeight) ||
         canvasWidth < kMinimumWidth || canvasHeight < kMinimumHeight) {
-        return Result<ProjectManagerSettingsModalLayout>::Err(
+        return Result<SettingsModalLayout>::Err(
             ErrorCode::InvalidData, "ProjectManager settings modal requires a valid preview canvas",
             duct::ErrorSubsystem::Editor);
     }
@@ -221,36 +219,36 @@ auto ResolveProjectManagerSettingsModalLayout(float canvasWidth, float canvasHei
     const float contentHeight = modalHeight - kSettingsHeaderHeight - kSettingsFooterHeight;
     if (modalWidth <= 0.0F || contentHeight <= 0.0F ||
         kSettingsControlWidth + kSettingsContentPadding * 2.0F >= modalWidth) {
-        return Result<ProjectManagerSettingsModalLayout>::Err(
+        return Result<SettingsModalLayout>::Err(
             ErrorCode::InvalidData,
             "ProjectManager settings modal cannot preserve its content columns",
             duct::ErrorSubsystem::Editor);
     }
 
-    return Result<ProjectManagerSettingsModalLayout>::Ok(ProjectManagerSettingsModalLayout{
+    return Result<SettingsModalLayout>::Ok(SettingsModalLayout{
         .modal =
-            ProjectManagerRect{
+            Rect{
                 .x = modalX,
                 .y = modalY,
                 .width = modalWidth,
                 .height = modalHeight,
             },
         .header =
-            ProjectManagerRect{
+            Rect{
                 .x = modalX,
                 .y = modalY,
                 .width = modalWidth,
                 .height = kSettingsHeaderHeight,
             },
         .content =
-            ProjectManagerRect{
+            Rect{
                 .x = modalX,
                 .y = modalY + kSettingsHeaderHeight,
                 .width = modalWidth,
                 .height = contentHeight,
             },
         .footer =
-            ProjectManagerRect{
+            Rect{
                 .x = modalX,
                 .y = modalY + modalHeight - kSettingsFooterHeight,
                 .width = modalWidth,
@@ -262,13 +260,13 @@ auto ResolveProjectManagerSettingsModalLayout(float canvasWidth, float canvasHei
     });
 }
 
-auto ResolveProjectManagerNewProjectModalLayout(float canvasWidth, float canvasHeight,
-                                                float preferredRightColumnWidth)
-    -> Result<ProjectManagerNewProjectModalLayout> {
+auto ResolveNewProjectModalLayout(float canvasWidth, float canvasHeight,
+                                  float preferredRightColumnWidth)
+    -> Result<NewProjectModalLayout> {
     if (!std::isfinite(canvasWidth) || !std::isfinite(canvasHeight) ||
         !std::isfinite(preferredRightColumnWidth) || preferredRightColumnWidth <= 0.0F ||
         canvasWidth < kMinimumWidth || canvasHeight < kMinimumHeight) {
-        return Result<ProjectManagerNewProjectModalLayout>::Err(
+        return Result<NewProjectModalLayout>::Err(
             ErrorCode::InvalidData,
             "ProjectManager new project modal requires a valid preview canvas",
             duct::ErrorSubsystem::Editor);
@@ -276,7 +274,7 @@ auto ResolveProjectManagerNewProjectModalLayout(float canvasWidth, float canvasH
 
     const float preferredModalWidth =
         kNewProjectModalWidth +
-        std::max(0.0F, preferredRightColumnWidth - kProjectManagerNewProjectRightColumnWidth);
+        std::max(0.0F, preferredRightColumnWidth - kNewProjectRightColumnWidth);
     const float modalWidth =
         std::min(preferredModalWidth, canvasWidth - kNewProjectModalEdgeMargin * 2.0F);
     const float modalHeight =
@@ -291,7 +289,7 @@ auto ResolveProjectManagerNewProjectModalLayout(float canvasWidth, float canvasH
     const float rightColumnWidth = std::min(preferredRightColumnWidth, maximumRightColumnWidth);
     const float leftColumnWidth = innerWidth - kNewProjectColumnGap - rightColumnWidth;
     if (modalWidth <= 0.0F || contentHeight <= 0.0F || leftColumnWidth <= 0.0F) {
-        return Result<ProjectManagerNewProjectModalLayout>::Err(
+        return Result<NewProjectModalLayout>::Err(
             ErrorCode::InvalidData,
             "ProjectManager new project modal cannot preserve its content columns",
             duct::ErrorSubsystem::Editor);
@@ -299,44 +297,44 @@ auto ResolveProjectManagerNewProjectModalLayout(float canvasWidth, float canvasH
 
     const float leftX = modalX + kNewProjectContentPadding;
     const float rightX = leftX + leftColumnWidth + kNewProjectColumnGap;
-    return Result<ProjectManagerNewProjectModalLayout>::Ok(ProjectManagerNewProjectModalLayout{
+    return Result<NewProjectModalLayout>::Ok(NewProjectModalLayout{
         .modal =
-            ProjectManagerRect{
+            Rect{
                 .x = modalX,
                 .y = modalY,
                 .width = modalWidth,
                 .height = modalHeight,
             },
         .header =
-            ProjectManagerRect{
+            Rect{
                 .x = modalX,
                 .y = modalY,
                 .width = modalWidth,
                 .height = kNewProjectHeaderHeight,
             },
         .content =
-            ProjectManagerRect{
+            Rect{
                 .x = modalX,
                 .y = contentY,
                 .width = modalWidth,
                 .height = contentHeight,
             },
         .footer =
-            ProjectManagerRect{
+            Rect{
                 .x = modalX,
                 .y = modalY + modalHeight - kNewProjectFooterHeight,
                 .width = modalWidth,
                 .height = kNewProjectFooterHeight,
             },
         .leftColumn =
-            ProjectManagerRect{
+            Rect{
                 .x = leftX,
                 .y = contentY + kNewProjectContentPadding,
                 .width = leftColumnWidth,
                 .height = contentHeight - kNewProjectContentPadding * 2.0F,
             },
         .rightColumn =
-            ProjectManagerRect{
+            Rect{
                 .x = rightX,
                 .y = contentY + kNewProjectContentPadding,
                 .width = rightColumnWidth,
@@ -347,17 +345,16 @@ auto ResolveProjectManagerNewProjectModalLayout(float canvasWidth, float canvasH
     });
 }
 
-auto ResolveProjectManagerTemplatePreviewHeight(float width) -> Result<float> {
+auto ResolveTemplatePreviewHeight(float width) -> Result<float> {
     if (!std::isfinite(width) || width <= 0.0F) {
         return Result<float>::Err(ErrorCode::InvalidData,
                                   "ProjectManager template preview width must be positive",
                                   duct::ErrorSubsystem::Editor);
     }
-    return Result<float>::Ok(width / kProjectManagerTemplatePreviewAspectRatio);
+    return Result<float>::Ok(width / kTemplatePreviewAspectRatio);
 }
 
-auto ResolveProjectManagerTemplateColumnCount(float availableWidth,
-                                              ui::ProjectManagerResponsiveClass responsiveClass)
+auto ResolveTemplateColumnCount(float availableWidth, ResponsiveClass responsiveClass)
     -> Result<int> {
     if (!std::isfinite(availableWidth) || availableWidth <= 0.0F) {
         return Result<int>::Err(ErrorCode::InvalidData,
@@ -365,14 +362,14 @@ auto ResolveProjectManagerTemplateColumnCount(float availableWidth,
                                 duct::ErrorSubsystem::Editor);
     }
 
-    const int minimumColumns = responsiveClass == ui::ProjectManagerResponsiveClass::Wide ? 3 : 2;
-    if (responsiveClass != ui::ProjectManagerResponsiveClass::Wide) {
+    const int minimumColumns = responsiveClass == ResponsiveClass::Wide ? 3 : 2;
+    if (responsiveClass != ResponsiveClass::Wide) {
         return Result<int>::Ok(minimumColumns);
     }
 
     const double desiredColumns =
-        std::ceil((static_cast<double>(availableWidth) + kProjectManagerTemplateCardGap) /
-                  (kProjectManagerTemplatePreferredMaxCardWidth + kProjectManagerTemplateCardGap));
+        std::ceil((static_cast<double>(availableWidth) + kTemplateCardGap) /
+                  (kTemplatePreferredMaxCardWidth + kTemplateCardGap));
     if (desiredColumns > static_cast<double>(std::numeric_limits<int>::max())) {
         return Result<int>::Err(ErrorCode::InvalidData,
                                 "ProjectManager template grid width exceeds supported columns",
@@ -381,61 +378,60 @@ auto ResolveProjectManagerTemplateColumnCount(float availableWidth,
     return Result<int>::Ok(std::max(minimumColumns, static_cast<int>(desiredColumns)));
 }
 
-auto ResolveProjectManagerActionContentLayout(float buttonWidth)
-    -> Result<ProjectManagerActionContentLayout> {
+auto ResolveActionContentLayout(float buttonWidth) -> Result<ActionContentLayout> {
     if (!std::isfinite(buttonWidth) || buttonWidth < kMinimumActionButtonWidth) {
-        return Result<ProjectManagerActionContentLayout>::Err(
+        return Result<ActionContentLayout>::Err(
             ErrorCode::InvalidData,
             "ProjectManager surface action button cannot preserve aligned content columns",
             duct::ErrorSubsystem::Editor);
     }
 
     const float iconX = buttonWidth * kActionIconColumnRatio;
-    return Result<ProjectManagerActionContentLayout>::Ok(ProjectManagerActionContentLayout{
+    return Result<ActionContentLayout>::Ok(ActionContentLayout{
         .iconX = iconX,
         .textX = iconX + kActionTextColumnOffset,
     });
 }
 
-auto ResolveProjectManagerAdaptiveActionContentLayout(float buttonWidth, float iconWidth, float gap,
-                                                      float textWidth, float horizontalInset)
-    -> Result<ProjectManagerActionContentLayout> {
+auto ResolveAdaptiveActionContentLayout(float buttonWidth, float iconWidth, float gap,
+                                        float textWidth, float horizontalInset)
+    -> Result<ActionContentLayout> {
     if (!std::isfinite(buttonWidth) || !std::isfinite(iconWidth) || !std::isfinite(gap) ||
         !std::isfinite(textWidth) || !std::isfinite(horizontalInset) || buttonWidth <= 0.0F ||
         iconWidth <= 0.0F || gap < 0.0F || textWidth < 0.0F || horizontalInset < 0.0F ||
         horizontalInset * 2.0F >= buttonWidth) {
-        return Result<ProjectManagerActionContentLayout>::Err(
+        return Result<ActionContentLayout>::Err(
             ErrorCode::InvalidData,
             "ProjectManager adaptive action content inputs must preserve the button bounds",
             duct::ErrorSubsystem::Editor);
     }
 
-    auto columns = ResolveProjectManagerActionContentLayout(buttonWidth);
+    auto columns = ResolveActionContentLayout(buttonWidth);
     if (columns.IsErr()) {
-        return Result<ProjectManagerActionContentLayout>::Err(std::move(columns).TakeError());
+        return Result<ActionContentLayout>::Err(std::move(columns).TakeError());
     }
-    const ProjectManagerActionContentLayout columnLayout = columns.Unwrap();
+    const ActionContentLayout columnLayout = columns.Unwrap();
     if (columnLayout.iconX >= horizontalInset &&
         columnLayout.textX + textWidth <= buttonWidth - horizontalInset) {
-        return Result<ProjectManagerActionContentLayout>::Ok(columnLayout);
+        return Result<ActionContentLayout>::Ok(columnLayout);
     }
 
-    auto centered = ResolveProjectManagerCenteredContentLayout(buttonWidth - horizontalInset * 2.0F,
-                                                               iconWidth, gap, textWidth);
+    auto centered = ResolveCenteredContentLayout(buttonWidth - horizontalInset * 2.0F, iconWidth,
+                                                 gap, textWidth);
     if (centered.IsErr()) {
-        return Result<ProjectManagerActionContentLayout>::Err(std::move(centered).TakeError());
+        return Result<ActionContentLayout>::Err(std::move(centered).TakeError());
     }
-    ProjectManagerActionContentLayout centeredLayout = centered.Unwrap();
+    ActionContentLayout centeredLayout = centered.Unwrap();
     centeredLayout.iconX += horizontalInset;
     centeredLayout.textX += horizontalInset;
-    return Result<ProjectManagerActionContentLayout>::Ok(centeredLayout);
+    return Result<ActionContentLayout>::Ok(centeredLayout);
 }
 
-auto ResolveProjectManagerSaveTemplateModalLayout(float canvasWidth, float canvasHeight)
-    -> Result<ProjectManagerSaveTemplateModalLayout> {
+auto ResolveSaveTemplateModalLayout(float canvasWidth, float canvasHeight)
+    -> Result<SaveTemplateModalLayout> {
     if (!std::isfinite(canvasWidth) || !std::isfinite(canvasHeight) ||
         canvasWidth < kMinimumWidth || canvasHeight < kMinimumHeight) {
-        return Result<ProjectManagerSaveTemplateModalLayout>::Err(
+        return Result<SaveTemplateModalLayout>::Err(
             ErrorCode::InvalidData,
             "ProjectManager save template modal requires a valid preview canvas",
             duct::ErrorSubsystem::Editor);
@@ -453,7 +449,7 @@ auto ResolveProjectManagerSaveTemplateModalLayout(float canvasWidth, float canva
     const float leftColumnWidth =
         innerWidth - kSaveTemplateColumnGap - kSaveTemplateRightColumnWidth;
     if (modalWidth <= 0.0F || contentHeight <= 0.0F || leftColumnWidth <= 0.0F) {
-        return Result<ProjectManagerSaveTemplateModalLayout>::Err(
+        return Result<SaveTemplateModalLayout>::Err(
             ErrorCode::InvalidData,
             "ProjectManager save template modal cannot preserve its content columns",
             duct::ErrorSubsystem::Editor);
@@ -461,7 +457,7 @@ auto ResolveProjectManagerSaveTemplateModalLayout(float canvasWidth, float canva
 
     const float leftX = modalX + kSaveTemplateContentPadding;
     const float rightX = leftX + leftColumnWidth + kSaveTemplateColumnGap;
-    return Result<ProjectManagerSaveTemplateModalLayout>::Ok(ProjectManagerSaveTemplateModalLayout{
+    return Result<SaveTemplateModalLayout>::Ok(SaveTemplateModalLayout{
         .modal = {modalX, modalY, modalWidth, modalHeight},
         .header = {modalX, modalY, modalWidth, kSaveTemplateHeaderHeight},
         .content = {modalX, contentY, modalWidth, contentHeight},
@@ -477,34 +473,32 @@ auto ResolveProjectManagerSaveTemplateModalLayout(float canvasWidth, float canva
     });
 }
 
-auto ResolveProjectManagerConfirmationModalLayout(float canvasWidth, float canvasHeight,
-                                                  float preferredModalWidth)
-    -> Result<ProjectManagerConfirmationModalLayout> {
+auto ResolveConfirmationModalLayout(float canvasWidth, float canvasHeight,
+                                    float preferredModalWidth) -> Result<ConfirmationModalLayout> {
     if (!std::isfinite(canvasWidth) || !std::isfinite(canvasHeight) ||
         !std::isfinite(preferredModalWidth) || preferredModalWidth <= 0.0F ||
         canvasWidth < kMinimumWidth || canvasHeight < kMinimumHeight) {
-        return Result<ProjectManagerConfirmationModalLayout>::Err(
+        return Result<ConfirmationModalLayout>::Err(
             ErrorCode::InvalidData,
             "ProjectManager confirmation modal requires a valid preview canvas",
             duct::ErrorSubsystem::Editor);
     }
 
-    const float width =
-        std::min(std::max(kProjectManagerConfirmationModalWidth, preferredModalWidth),
-                 canvasWidth - kConfirmationModalEdgeMargin * 2.0F);
+    const float width = std::min(std::max(kConfirmationModalWidth, preferredModalWidth),
+                                 canvasWidth - kConfirmationModalEdgeMargin * 2.0F);
     const float height =
         std::min(kConfirmationModalHeight, canvasHeight - kConfirmationModalEdgeMargin * 2.0F);
     const float x = (canvasWidth - width) * 0.5F;
     const float y = (canvasHeight - height) * 0.5F;
     const float contentHeight = height - kConfirmationHeaderHeight - kConfirmationFooterHeight;
     if (width <= 0.0F || contentHeight <= 0.0F) {
-        return Result<ProjectManagerConfirmationModalLayout>::Err(
+        return Result<ConfirmationModalLayout>::Err(
             ErrorCode::InvalidData,
             "ProjectManager confirmation modal cannot preserve its content regions",
             duct::ErrorSubsystem::Editor);
     }
 
-    return Result<ProjectManagerConfirmationModalLayout>::Ok(ProjectManagerConfirmationModalLayout{
+    return Result<ConfirmationModalLayout>::Ok(ConfirmationModalLayout{
         .modal = {x, y, width, height},
         .header = {x, y, width, kConfirmationHeaderHeight},
         .content = {x, y + kConfirmationHeaderHeight, width, contentHeight},
@@ -512,11 +506,11 @@ auto ResolveProjectManagerConfirmationModalLayout(float canvasWidth, float canva
     });
 }
 
-auto ResolveProjectManagerFeedbackModalLayout(float canvasWidth, float canvasHeight)
-    -> Result<ProjectManagerFeedbackModalLayout> {
+auto ResolveFeedbackModalLayout(float canvasWidth, float canvasHeight)
+    -> Result<FeedbackModalLayout> {
     if (!std::isfinite(canvasWidth) || !std::isfinite(canvasHeight) ||
         canvasWidth < kMinimumWidth || canvasHeight < kMinimumHeight) {
-        return Result<ProjectManagerFeedbackModalLayout>::Err(
+        return Result<FeedbackModalLayout>::Err(
             ErrorCode::InvalidData,
             "ProjectManager startup error modal requires a valid preview canvas",
             duct::ErrorSubsystem::Editor);
@@ -530,7 +524,7 @@ auto ResolveProjectManagerFeedbackModalLayout(float canvasWidth, float canvasHei
     const float y = (canvasHeight - height) * 0.5F;
     const float contentHeight = height - kConfirmationHeaderHeight - kConfirmationFooterHeight;
     if (width <= 0.0F || contentHeight <= 0.0F) {
-        return Result<ProjectManagerFeedbackModalLayout>::Err(
+        return Result<FeedbackModalLayout>::Err(
             ErrorCode::InvalidData,
             "ProjectManager startup error modal cannot preserve its content regions",
             duct::ErrorSubsystem::Editor);
@@ -538,7 +532,7 @@ auto ResolveProjectManagerFeedbackModalLayout(float canvasWidth, float canvasHei
 
     const float contentY = y + kConfirmationHeaderHeight;
     const float textWidth = width - kStartupErrorContentPadding * 2.0F;
-    return Result<ProjectManagerFeedbackModalLayout>::Ok(ProjectManagerFeedbackModalLayout{
+    return Result<FeedbackModalLayout>::Ok(FeedbackModalLayout{
         .modal = {x, y, width, height},
         .header = {x, y, width, kConfirmationHeaderHeight},
         .content = {x, contentY, width, contentHeight},
@@ -550,12 +544,11 @@ auto ResolveProjectManagerFeedbackModalLayout(float canvasWidth, float canvasHei
     });
 }
 
-auto ResolveProjectManagerTemplateDetailActionsLayout(float panelWidth, float panelHeight,
-                                                      bool customTemplate)
-    -> Result<ProjectManagerTemplateDetailActionsLayout> {
+auto ResolveTemplateDetailActionsLayout(float panelWidth, float panelHeight, bool customTemplate)
+    -> Result<TemplateDetailActionsLayout> {
     if (!std::isfinite(panelWidth) || !std::isfinite(panelHeight) || panelWidth <= 40.0F ||
         panelHeight < 260.0F) {
-        return Result<ProjectManagerTemplateDetailActionsLayout>::Err(
+        return Result<TemplateDetailActionsLayout>::Err(
             ErrorCode::InvalidData,
             "ProjectManager template detail panel cannot preserve its action layout",
             duct::ErrorSubsystem::Editor);
@@ -569,64 +562,59 @@ auto ResolveProjectManagerTemplateDetailActionsLayout(float panelWidth, float pa
     const float startY = panelHeight - 10.0F - totalHeight;
     const float width = panelWidth - 40.0F;
     if (startY <= 0.0F || width <= 0.0F) {
-        return Result<ProjectManagerTemplateDetailActionsLayout>::Err(
+        return Result<TemplateDetailActionsLayout>::Err(
             ErrorCode::InvalidData,
             "ProjectManager template detail actions resolved outside the panel",
             duct::ErrorSubsystem::Editor);
     }
 
-    return Result<ProjectManagerTemplateDetailActionsLayout>::Ok(
-        ProjectManagerTemplateDetailActionsLayout{
-            .create = {20.0F, startY, width, height},
-            .openFolder = {20.0F, startY + height + gap, width, height},
-            .deleteTemplate =
-                customTemplate
-                    ? ProjectManagerRect{20.0F, startY + (height + gap) * 2.0F, width, height}
-                    : ProjectManagerRect{},
-            .compatibleEngineY = startY - 30.0F,
-            .showDelete = customTemplate,
-        });
+    return Result<TemplateDetailActionsLayout>::Ok(TemplateDetailActionsLayout{
+        .create = {20.0F, startY, width, height},
+        .openFolder = {20.0F, startY + height + gap, width, height},
+        .deleteTemplate =
+            customTemplate ? Rect{20.0F, startY + (height + gap) * 2.0F, width, height} : Rect{},
+        .compatibleEngineY = startY - 30.0F,
+        .showDelete = customTemplate,
+    });
 }
 
-auto ResolveProjectManagerCenteredContentLayout(float containerWidth, float iconWidth, float gap,
-                                                float textWidth)
-    -> Result<ProjectManagerActionContentLayout> {
+auto ResolveCenteredContentLayout(float containerWidth, float iconWidth, float gap, float textWidth)
+    -> Result<ActionContentLayout> {
     const float contentWidth = iconWidth + gap + textWidth;
     if (!std::isfinite(containerWidth) || !std::isfinite(iconWidth) || !std::isfinite(gap) ||
         !std::isfinite(textWidth) || containerWidth <= 0.0F || iconWidth <= 0.0F || gap < 0.0F ||
         textWidth < 0.0F || contentWidth > containerWidth) {
-        return Result<ProjectManagerActionContentLayout>::Err(
+        return Result<ActionContentLayout>::Err(
             ErrorCode::InvalidData, "ProjectManager surface cannot center icon and text content",
             duct::ErrorSubsystem::Editor);
     }
 
     const float iconX = (containerWidth - contentWidth) * 0.5F;
-    return Result<ProjectManagerActionContentLayout>::Ok(ProjectManagerActionContentLayout{
+    return Result<ActionContentLayout>::Ok(ActionContentLayout{
         .iconX = iconX,
         .textX = iconX + iconWidth + gap,
     });
 }
 
-auto ResolveProjectManagerButtonVerticalLayout(float buttonHeight, float iconHeight,
-                                               float textHeight)
-    -> Result<ProjectManagerButtonVerticalLayout> {
+auto ResolveButtonVerticalLayout(float buttonHeight, float iconHeight, float textHeight)
+    -> Result<ButtonVerticalLayout> {
     if (!std::isfinite(buttonHeight) || !std::isfinite(iconHeight) || !std::isfinite(textHeight) ||
         buttonHeight <= 0.0F || iconHeight <= 0.0F || textHeight <= 0.0F ||
         iconHeight > buttonHeight || textHeight > buttonHeight) {
-        return Result<ProjectManagerButtonVerticalLayout>::Err(
+        return Result<ButtonVerticalLayout>::Err(
             ErrorCode::InvalidData,
             "ProjectManager surface button content cannot be vertically centered",
             duct::ErrorSubsystem::Editor);
     }
 
-    return Result<ProjectManagerButtonVerticalLayout>::Ok(ProjectManagerButtonVerticalLayout{
+    return Result<ButtonVerticalLayout>::Ok(ButtonVerticalLayout{
         .iconY = (buttonHeight - iconHeight) * 0.5F,
         .textY = (buttonHeight - textHeight) * 0.5F,
     });
 }
 
-auto ResolveProjectManagerTextButtonWidth(float minimumWidth, float labelWidth,
-                                          float horizontalPadding) -> Result<float> {
+auto ResolveTextButtonWidth(float minimumWidth, float labelWidth, float horizontalPadding)
+    -> Result<float> {
     if (!std::isfinite(minimumWidth) || !std::isfinite(labelWidth) ||
         !std::isfinite(horizontalPadding) || minimumWidth <= 0.0F || labelWidth < 0.0F ||
         horizontalPadding < 0.0F) {
@@ -637,4 +625,4 @@ auto ResolveProjectManagerTextButtonWidth(float minimumWidth, float labelWidth,
     return Result<float>::Ok(std::max(minimumWidth, labelWidth + horizontalPadding * 2.0F));
 }
 
-} // namespace duct::editor
+} // namespace duct::editor::project_manager

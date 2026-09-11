@@ -21,7 +21,7 @@ TEST(DguiDockRuntimeTopology, ExtractsReorderAndActiveTabEvents) {
         .nodes = {Leaf(100, {PaneId(102), PaneId(101)}, PaneId(102))},
         .panes = {Pane(101, 100, true), Pane(102, 100, true)},
     };
-    auto events = DiffDguiDockTopology(before, after);
+    auto events = DiffDockTopology(before, after);
     ASSERT_TRUE(events.IsOk()) << events.GetError().Message();
     EXPECT_TRUE(HasEvent(events.Unwrap(), DockTopologyEventKind::PaneTabReordered));
     EXPECT_TRUE(HasEvent(events.Unwrap(), DockTopologyEventKind::ActiveTabChanged));
@@ -41,12 +41,12 @@ TEST(DguiDockRuntimeTopology, ExtractsDockUndockFloatingCollapseAndEmptyEvents) 
         .nodes = {Leaf(112, {}, std::nullopt, true)},
         .panes = {Pane(1111, std::nullopt, false, true)},
     };
-    auto undocked = DiffDguiDockTopology(before, floating);
+    auto undocked = DiffDockTopology(before, floating);
     ASSERT_TRUE(undocked.IsOk()) << undocked.GetError().Message();
     EXPECT_TRUE(HasEvent(undocked.Unwrap(), DockTopologyEventKind::PaneUndocked));
     EXPECT_TRUE(HasEvent(undocked.Unwrap(), DockTopologyEventKind::PaneBecameRawFloating));
     EXPECT_TRUE(HasEvent(undocked.Unwrap(), DockTopologyEventKind::DockNodeCollapsed));
-    auto redocked = DiffDguiDockTopology(floating, before);
+    auto redocked = DiffDockTopology(floating, before);
     ASSERT_TRUE(redocked.IsOk()) << redocked.GetError().Message();
     EXPECT_TRUE(HasEvent(redocked.Unwrap(), DockTopologyEventKind::PaneDocked));
 
@@ -55,7 +55,7 @@ TEST(DguiDockRuntimeTopology, ExtractsDockUndockFloatingCollapseAndEmptyEvents) 
         .root = NodeId(112),
         .nodes = {Leaf(112, {}, std::nullopt, true)},
     };
-    auto emptied = DiffDguiDockTopology(before, empty);
+    auto emptied = DiffDockTopology(before, empty);
     ASSERT_TRUE(emptied.IsOk()) << emptied.GetError().Message();
     EXPECT_TRUE(HasEvent(emptied.Unwrap(), DockTopologyEventKind::HostBecameEmpty));
 }

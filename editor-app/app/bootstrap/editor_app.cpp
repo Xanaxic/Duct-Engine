@@ -307,7 +307,7 @@ auto RunProjectManager(const ProjectManagerLaunchDesc& launchDesc)
         desc.renderPathFactory =
             [launchDesc, &launchRequestSink, windowChromeMode](
                 app::RenderPathCreateContext context) -> Result<app::RenderPathRuntimeContract> {
-            ProjectManagerRenderPathDesc pathDesc{
+            project_manager::RenderPathDesc pathDesc{
                 .startupError = launchDesc.startupError,
                 .workspaceRecovery = launchDesc.workspaceRecovery,
                 .visualPreview = launchDesc.visualPreview,
@@ -318,7 +318,7 @@ auto RunProjectManager(const ProjectManagerLaunchDesc& launchDesc)
                 .windowChromeMode = windowChromeMode,
                 .settings = launchDesc.settings,
             };
-            return ProjectManagerRenderPath::Create(
+            return project_manager::RenderPath::Create(
                        context.engine, std::string(context.shaderDirectory), std::move(pathDesc))
                 .AndThen([&](auto renderPath) {
                     return app::RenderPathRuntimeContract::CreateManagedImported(

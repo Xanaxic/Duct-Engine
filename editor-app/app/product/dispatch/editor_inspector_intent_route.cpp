@@ -22,12 +22,12 @@ auto RouteInspectorIntents(const InspectorIntentRouteDesc& desc) -> Result<void>
                                  ErrorSubsystem::Editor);
     }
 
-    std::vector<InspectorIntent> uiIntents;
-    std::vector<InspectorIntent> propertyIntents;
+    std::vector<inspector::Intent> uiIntents;
+    std::vector<inspector::Intent> propertyIntents;
     uiIntents.reserve(desc.intents.size());
     propertyIntents.reserve(desc.intents.size());
-    for (const InspectorIntent& intent : desc.intents) {
-        if (std::holds_alternative<EditInspectorPropertyIntent>(intent)) {
+    for (const inspector::Intent& intent : desc.intents) {
+        if (std::holds_alternative<inspector::EditPropertyIntent>(intent)) {
             propertyIntents.push_back(intent);
         } else {
             uiIntents.push_back(intent);
@@ -45,8 +45,8 @@ auto RouteInspectorIntents(const InspectorIntentRouteDesc& desc) -> Result<void>
         return Result<void>::Ok();
     }
 
-    InspectorOwnerObservation owner =
-        desc.owner != nullptr ? *desc.owner : InspectorOwnerObservation{};
+    inspector::OwnerObservation owner =
+        desc.owner != nullptr ? *desc.owner : inspector::OwnerObservation{};
     return desc.sceneEdit->DispatchInspector(propertyIntents, owner, *desc.projection,
                                              *desc.reflection);
 }

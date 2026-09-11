@@ -11,18 +11,19 @@ namespace {
 using namespace duct::editor;
 
 TEST(ProjectManagerFinalizedActionQueue, FinalizedActionsPreserveOrderAndConsumeExactlyOnce) {
-    ProjectManagerFinalizedActionQueue queue;
+    project_manager::FinalizedActionQueue queue;
 
     ASSERT_TRUE(queue.BeginFrame().IsOk());
-    ASSERT_TRUE(queue.Stage(ProjectManagerRequestImportProject{}).IsOk());
-    ASSERT_TRUE(queue.Stage(ProjectManagerRequestScanFolder{}).IsOk());
+    ASSERT_TRUE(queue.Stage(project_manager::RequestImportProject{}).IsOk());
+    ASSERT_TRUE(queue.Stage(project_manager::RequestScanFolder{}).IsOk());
     ASSERT_TRUE(queue.FinalizeFrame().IsOk());
 
     auto consumed = queue.ConsumeFinalized();
     ASSERT_TRUE(consumed.IsOk()) << consumed.GetError().Message();
     ASSERT_EQ(consumed.Unwrap().size(), 2U);
-    EXPECT_TRUE(std::holds_alternative<ProjectManagerRequestImportProject>(consumed.Unwrap()[0]));
-    EXPECT_TRUE(std::holds_alternative<ProjectManagerRequestScanFolder>(consumed.Unwrap()[1]));
+    EXPECT_TRUE(
+        std::holds_alternative<project_manager::RequestImportProject>(consumed.Unwrap()[0]));
+    EXPECT_TRUE(std::holds_alternative<project_manager::RequestScanFolder>(consumed.Unwrap()[1]));
 
     auto consumedAgain = queue.ConsumeFinalized();
     ASSERT_TRUE(consumedAgain.IsErr());
@@ -30,10 +31,10 @@ TEST(ProjectManagerFinalizedActionQueue, FinalizedActionsPreserveOrderAndConsume
 }
 
 TEST(ProjectManagerFinalizedActionQueue, AbortedFrameDiscardsStagedActions) {
-    ProjectManagerFinalizedActionQueue queue;
+    project_manager::FinalizedActionQueue queue;
 
     ASSERT_TRUE(queue.BeginFrame().IsOk());
-    ASSERT_TRUE(queue.Stage(ProjectManagerRequestResetRecentIndex{}).IsOk());
+    ASSERT_TRUE(queue.Stage(project_manager::RequestResetRecentIndex{}).IsOk());
     ASSERT_TRUE(queue.AbortFrame().IsOk());
 
     ASSERT_TRUE(queue.BeginFrame().IsOk());
@@ -44,16 +45,16 @@ TEST(ProjectManagerFinalizedActionQueue, AbortedFrameDiscardsStagedActions) {
 }
 
 TEST(ProjectManagerFinalizedActionQueue, InvalidStateTransitionsFailExplicitly) {
-    ProjectManagerFinalizedActionQueue queue;
+    project_manager::FinalizedActionQueue queue;
 
-    EXPECT_TRUE(queue.Stage(ProjectManagerRequestImportProject{}).IsErr());
+    EXPECT_TRUE(queue.Stage(project_manager::RequestImportProject{}).IsErr());
     EXPECT_TRUE(queue.FinalizeFrame().IsErr());
     EXPECT_TRUE(queue.AbortFrame().IsErr());
 
     ASSERT_TRUE(queue.BeginFrame().IsOk());
     EXPECT_TRUE(queue.BeginFrame().IsErr());
     ASSERT_TRUE(queue.FinalizeFrame().IsOk());
-    EXPECT_TRUE(queue.Stage(ProjectManagerRequestScanFolder{}).IsErr());
+    EXPECT_TRUE(queue.Stage(project_manager::RequestScanFolder{}).IsErr());
     EXPECT_TRUE(queue.AbortFrame().IsErr());
 }
 

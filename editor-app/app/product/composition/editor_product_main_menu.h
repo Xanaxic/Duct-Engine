@@ -60,7 +60,7 @@ struct MainMenuResult {
 };
 
 [[nodiscard]] auto BuildMainMenuModel(const FrozenPaneRegistry& paneRegistry,
-                                                const WorkspaceAcceptedState& acceptedState)
+                                      const workspace::AcceptedState& acceptedState)
     -> Result<MainMenuModel>;
 
 [[nodiscard]] auto DrawMainMenu(const dgui::Context& context,

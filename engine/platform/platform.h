@@ -33,7 +33,7 @@ enum class WindowSystemPreference : std::uint8_t {
     PreferWayland,
 };
 
-enum class PlatformEventWaitOutcome : std::uint8_t {
+enum class EventWaitOutcome : std::uint8_t {
     EventAvailable,
     TimedOut,
 };
@@ -58,7 +58,7 @@ struct WindowDesc {
     bool alwaysOnTop = false;
 };
 
-struct PlatformInitDesc {
+struct InitDesc {
     const char* appName = "Duct Engine";
     bool enableGamepad = false;
     WindowSystemPreference windowSystemPreference = WindowSystemPreference::Automatic;
@@ -70,7 +70,7 @@ struct PlatformInitDesc {
 
 class Platform {
   public:
-    static auto Create(const PlatformInitDesc& desc) -> Result<Platform>;
+    static auto Create(const InitDesc& desc) -> Result<Platform>;
 
     Platform() noexcept;
     Platform(Platform&& other) noexcept;
@@ -91,8 +91,7 @@ class Platform {
 
     // Waits for at most timeout without removing the pending event. PollEvents remains the only
     // event consumer and converter. Only bounded, non-negative timeouts are accepted.
-    [[nodiscard]] auto WaitForEvents(std::chrono::milliseconds timeout)
-        -> Result<PlatformEventWaitOutcome>;
+    [[nodiscard]] auto WaitForEvents(std::chrono::milliseconds timeout) -> Result<EventWaitOutcome>;
 
     bool ShouldQuit() const noexcept;
 

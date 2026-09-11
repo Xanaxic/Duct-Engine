@@ -101,7 +101,7 @@ TEST(EditorScenePaneProviders, AbortsFrameAndDiscardsCollectedPaneIntents) {
     ScenePaneIntentCollector intents;
     const ScenePaneFrame frame{.frameSerial = 11U, .intents = intents};
     ASSERT_TRUE(frameContext.BeginFrame(frame).IsOk());
-    intents.hierarchy.emplace_back(SetSceneHierarchyFilterIntent{.filter = "camera"});
+    intents.hierarchy.emplace_back(::duct::editor::hierarchy::SetFilterIntent{.filter = "camera"});
     intents.console.emplace_back(ClearConsoleIntent{});
 
     auto aborted = frameContext.AbortFrame(11U);

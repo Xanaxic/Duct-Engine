@@ -22,7 +22,7 @@ auto MakeRecord(std::uint64_t typeHash, std::uint32_t schemaVersion, std::vector
 
 TEST(SceneUnknownComponentStore, InstalledBySceneWorldConstruction) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
 
     auto storeResult = world.GetSingleton<scene::UnknownComponentStore>();
     ASSERT_TRUE(storeResult.IsOk());
@@ -31,7 +31,7 @@ TEST(SceneUnknownComponentStore, InstalledBySceneWorldConstruction) {
 
 TEST(SceneUnknownComponentStore, HasAndGetUnknownComponents) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     auto entity = sceneWorld.CreateEntity().Unwrap();
     const auto id = sceneWorld.GetSceneId(entity);
     ASSERT_TRUE(id.has_value());
@@ -58,7 +58,7 @@ TEST(SceneUnknownComponentStore, HasAndGetUnknownComponents) {
 
 TEST(SceneUnknownComponentStore, DestroyEntityClearsOwnUnknownRecords) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     auto entity = sceneWorld.CreateEntity().Unwrap();
     const auto id = sceneWorld.GetSceneId(entity);
     ASSERT_TRUE(id.has_value());
@@ -73,7 +73,7 @@ TEST(SceneUnknownComponentStore, DestroyEntityClearsOwnUnknownRecords) {
 
 TEST(SceneUnknownComponentStore, DestroyEntityClearsSubtreeUnknownRecords) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     auto parent = sceneWorld.CreateEntity().Unwrap();
     auto child = sceneWorld.CreateEntity().Unwrap();
     ASSERT_TRUE(sceneWorld.SetParent(child, parent).IsOk());
@@ -96,7 +96,7 @@ TEST(SceneUnknownComponentStore, DestroyEntityClearsSubtreeUnknownRecords) {
 TEST(SceneUnknownComponentStore, RecordsSurviveWorldMoveAssign) {
     // World move-assign (scene switching) must carry the store along.
     ecs::World loadedWorld;
-    scene::SceneWorld loadedSceneWorld(loadedWorld);
+    scene::World loadedSceneWorld(loadedWorld);
     auto entity = loadedSceneWorld.CreateEntity().Unwrap();
     const auto id = loadedSceneWorld.GetSceneId(entity);
     ASSERT_TRUE(id.has_value());
@@ -106,7 +106,7 @@ TEST(SceneUnknownComponentStore, RecordsSurviveWorldMoveAssign) {
     storeResult.Unwrap().get().byEntity[id.value()].push_back(MakeRecord(0x77U, 1U, {}));
 
     ecs::World liveWorld;
-    scene::SceneWorld liveSceneWorld(liveWorld);
+    scene::World liveSceneWorld(liveWorld);
     liveWorld = std::move(loadedWorld);
 
     EXPECT_TRUE(liveSceneWorld.HasUnknownComponents(id.value()));

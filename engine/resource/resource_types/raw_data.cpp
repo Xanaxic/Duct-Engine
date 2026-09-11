@@ -8,8 +8,8 @@ auto RawData::GetSize() const noexcept -> std::size_t { return data_.size(); }
 
 } // namespace duct::resource
 
-auto duct::resource::ResourceTraits<duct::resource::RawData>::LoadFromBytes(
-    std::span<const std::byte> data) -> Result<duct::resource::RawData> {
+auto duct::resource::Traits<duct::resource::RawData>::LoadFromBytes(std::span<const std::byte> data)
+    -> Result<duct::resource::RawData> {
     return Result<duct::resource::RawData>::Ok(
         duct::resource::RawData(std::vector<std::byte>(data.begin(), data.end())));
 }

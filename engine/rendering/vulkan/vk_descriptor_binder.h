@@ -17,9 +17,9 @@
 
 namespace duct::rhi::vulkan {
 
-class VulkanBuffer;
-class VulkanSampler;
-class VulkanTexture;
+class Buffer;
+class Sampler;
+class Texture;
 
 namespace detail {
 
@@ -48,39 +48,39 @@ ValidateBindGroupLayoutSlot(std::span<const BindGroupLayoutHandle> pipelineLayou
 
 } // namespace detail
 
-struct VulkanDescriptorBinderCallbacks {
+struct DescriptorBinderCallbacks {
     std::function<bool()> isDeviceLost;
     std::function<std::string(const char*)> deviceLostMessage;
-    std::function<Result<std::reference_wrapper<VulkanBuffer>>(BufferHandle)> getBuffer;
+    std::function<Result<std::reference_wrapper<Buffer>>(BufferHandle)> getBuffer;
     std::function<Result<BufferInfo>(BufferHandle)> getBufferInfo;
-    std::function<Result<std::reference_wrapper<VulkanTexture>>(TextureHandle)> getTexture;
+    std::function<Result<std::reference_wrapper<Texture>>(TextureHandle)> getTexture;
     std::function<Result<TextureInfo>(TextureHandle)> getTextureInfo;
-    std::function<Result<std::reference_wrapper<VulkanSampler>>(SamplerHandle)> getSampler;
+    std::function<Result<std::reference_wrapper<Sampler>>(SamplerHandle)> getSampler;
 };
 
-struct VulkanDescriptorBinderInitInfo {
+struct DescriptorBinderInitInfo {
     VkDevice device = VK_NULL_HANDLE;
-    VulkanDescriptorBinderCallbacks callbacks;
+    DescriptorBinderCallbacks callbacks;
 };
 
-class VulkanDescriptorBinder {
+class DescriptorBinder {
   public:
-    VulkanDescriptorBinder() noexcept = default;
-    ~VulkanDescriptorBinder();
+    DescriptorBinder() noexcept = default;
+    ~DescriptorBinder();
 
-    VulkanDescriptorBinder(const VulkanDescriptorBinder&) = delete;
-    auto operator=(const VulkanDescriptorBinder&) -> VulkanDescriptorBinder& = delete;
-    VulkanDescriptorBinder(VulkanDescriptorBinder&& other) noexcept = delete;
-    auto operator=(VulkanDescriptorBinder&& other) noexcept -> VulkanDescriptorBinder& = delete;
+    DescriptorBinder(const DescriptorBinder&) = delete;
+    auto operator=(const DescriptorBinder&) -> DescriptorBinder& = delete;
+    DescriptorBinder(DescriptorBinder&& other) noexcept = delete;
+    auto operator=(DescriptorBinder&& other) noexcept -> DescriptorBinder& = delete;
 
-    [[nodiscard]] auto Init(VulkanDescriptorBinderInitInfo info) -> Result<void>;
+    [[nodiscard]] auto Init(DescriptorBinderInitInfo info) -> Result<void>;
     void Shutdown() noexcept;
 
     [[nodiscard]] auto CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
         -> Result<BindGroupLayoutHandle>;
     void DestroyBindGroupLayout(BindGroupLayoutHandle handle) noexcept;
     [[nodiscard]] auto GetDescriptorLayout(BindGroupLayoutHandle handle)
-        -> Result<std::reference_wrapper<VulkanDescriptorLayout>>;
+        -> Result<std::reference_wrapper<DescriptorLayout>>;
 
     [[nodiscard]] auto AllocateBindGroup(BindGroupLayoutHandle layout) -> Result<BindGroupHandle>;
     void FreeBindGroup(BindGroupHandle set) noexcept;
@@ -94,7 +94,7 @@ class VulkanDescriptorBinder {
 
   private:
     struct DescriptorLayoutEntry {
-        VulkanDescriptorLayout layout;
+        DescriptorLayout layout;
         std::vector<BindGroupLayoutEntry> bindings;
         std::uint32_t generation = 0;
         bool inUse = false;
@@ -117,7 +117,7 @@ class VulkanDescriptorBinder {
         -> Result<std::reference_wrapper<DescriptorSetEntry>>;
 
     VkDevice device_ = VK_NULL_HANDLE;
-    VulkanDescriptorBinderCallbacks callbacks_{};
+    DescriptorBinderCallbacks callbacks_{};
     std::vector<DescriptorLayoutEntry> bindGroupLayouts_;
     std::vector<std::uint32_t> freeDescriptorLayoutIndices_;
     std::vector<DescriptorSetEntry> descriptorSets_;

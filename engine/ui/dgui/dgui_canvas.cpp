@@ -361,7 +361,7 @@ auto Canvas::CreateForActiveWindow() const -> Result<Canvas> {
     return Create(*frame_, layer_);
 }
 
-auto Canvas::ValidateActiveCanvas(std::string_view operation) const -> Result<void> {
+auto Canvas::ValidateActive(std::string_view operation) const -> Result<void> {
     if (frame_ == nullptr || !frame_->IsActive() || ImGui::GetCurrentContext() == nullptr ||
         !detail::HasActiveNativeWindow()) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -389,7 +389,7 @@ auto Canvas::ValidateActiveCanvas(std::string_view operation) const -> Result<vo
 
 auto Canvas::MeasureText(const ui_theme::FontBinding& font, std::string_view text) const
     -> Result<Vec2> {
-    DUCT_TRY(ValidateActiveCanvas("DGUI canvas text measurement"));
+    DUCT_TRY(ValidateActive("DGUI canvas text measurement"));
     return ResolveFont(font, "DGUI canvas text measurement").Map([&](auto nativeFont) {
         return ToDguiVec2(nativeFont->CalcTextSizeA(font.sizePx, FLT_MAX, 0.0F, text.data(),
                                                     text.data() + text.size()));
@@ -513,7 +513,7 @@ auto Canvas::HitTarget(const HitTargetDesc& desc) -> Result<HitTargetResult> {
                                                 "DGUI foreground canvas is draw-only",
                                                 duct::ErrorSubsystem::Editor);
     }
-    DUCT_TRY(ValidateActiveCanvas("DGUI hit target"));
+    DUCT_TRY(ValidateActive("DGUI hit target"));
 
     auto recorded =
         frame_->RecordSemanticTarget(desc.id.value, SemanticTargetKind::HitTarget, desc.rect);
@@ -545,7 +545,7 @@ auto Canvas::HitTarget(const HitTargetDesc& desc) -> Result<HitTargetResult> {
 
 auto Canvas::PublishDragDropSource(std::string_view type, std::span<const std::byte> bytes,
                                        std::string_view preview) -> Result<bool> {
-    DUCT_TRY(ValidateActiveCanvas("DGUI drag source"));
+    DUCT_TRY(ValidateActive("DGUI drag source"));
     if (layer_ != CanvasLayer::Window || type.empty() || type.size() > 31 ||
         type.find('\0') != std::string_view::npos || bytes.empty() || bytes.size() > 4096)
         return Result<bool>::Err(ErrorCode::InvalidData, "DGUI drag payload is invalid",
@@ -582,7 +582,7 @@ auto Canvas::PublishDragDropSource(std::string_view type, std::span<const std::b
 
 auto Canvas::AcceptDragDrop(Id id, Rect rect, std::string_view type)
     -> Result<std::optional<DragDropPayload>> {
-    DUCT_TRY(ValidateActiveCanvas("DGUI drag target"));
+    DUCT_TRY(ValidateActive("DGUI drag target"));
     DUCT_TRY(ValidateHitTarget({.id = id, .rect = rect}));
     if (layer_ != CanvasLayer::Window || type.empty() || type.size() > 31 ||
         type.find('\0') != std::string_view::npos)
@@ -620,7 +620,7 @@ auto Canvas::AcceptDragDrop(Id id, Rect rect, std::string_view type)
 auto Canvas::BeginClipScope(const CanvasClipScopeDesc& desc)
     -> Result<CanvasClipScope> {
     DUCT_TRY(ValidateClipScopeDesc(desc));
-    DUCT_TRY(ValidateActiveCanvas("DGUI canvas clip scope"));
+    DUCT_TRY(ValidateActive("DGUI canvas clip scope"));
     auto scopeId = frame_->Context().RegisterSemanticScope(
         SemanticScopeKind::Clip, true, static_cast<std::uint8_t>(layer_), BoundDrawList(*this));
     if (scopeId.IsErr()) {
@@ -632,7 +632,7 @@ auto Canvas::BeginClipScope(const CanvasClipScopeDesc& desc)
 
 auto Canvas::AddRectFilled(Vec2 min, Vec2 max, Color color, float rounding,
                                RectRoundedCorners roundedCorners) -> Result<void> {
-    auto active = ValidateActiveCanvas("DGUI canvas filled rectangle");
+    auto active = ValidateActive("DGUI canvas filled rectangle");
     if (active.IsErr()) {
         return active;
     }
@@ -648,7 +648,7 @@ auto Canvas::AddRectFilledMultiColor(Vec2 min, Vec2 max, Color upperLeft,
     if (rect.IsErr()) {
         return rect;
     }
-    auto active = ValidateActiveCanvas("DGUI canvas multicolor rectangle");
+    auto active = ValidateActive("DGUI canvas multicolor rectangle");
     if (active.IsErr()) {
         return active;
     }
@@ -659,7 +659,7 @@ auto Canvas::AddRectFilledMultiColor(Vec2 min, Vec2 max, Color upperLeft,
 
 auto Canvas::AddRect(Vec2 min, Vec2 max, Color color, float rounding,
                          float thickness) -> Result<void> {
-    auto active = ValidateActiveCanvas("DGUI canvas rectangle");
+    auto active = ValidateActive("DGUI canvas rectangle");
     if (active.IsErr()) {
         return active;
     }
@@ -669,7 +669,7 @@ auto Canvas::AddRect(Vec2 min, Vec2 max, Color color, float rounding,
 
 auto Canvas::AddLine(Vec2 start, Vec2 end, Color color, float thickness)
     -> Result<void> {
-    auto active = ValidateActiveCanvas("DGUI canvas line");
+    auto active = ValidateActive("DGUI canvas line");
     if (active.IsErr()) {
         return active;
     }
@@ -683,7 +683,7 @@ auto Canvas::AddCircleFilled(Vec2 center, float radius, Color color, int segment
     if (circle.IsErr()) {
         return circle;
     }
-    auto active = ValidateActiveCanvas("DGUI canvas filled circle");
+    auto active = ValidateActive("DGUI canvas filled circle");
     if (active.IsErr()) {
         return active;
     }
@@ -702,7 +702,7 @@ auto Canvas::AddCircle(Vec2 center, float radius, Color color, int segments,
                                  "DGUI canvas circle requires positive finite thickness",
                                  duct::ErrorSubsystem::Editor);
     }
-    auto active = ValidateActiveCanvas("DGUI canvas circle");
+    auto active = ValidateActive("DGUI canvas circle");
     if (active.IsErr()) {
         return active;
     }
@@ -716,7 +716,7 @@ auto Canvas::AddEllipseFilled(Vec2 center, Vec2 radius, Color color, float rotat
     if (ellipse.IsErr()) {
         return ellipse;
     }
-    auto active = ValidateActiveCanvas("DGUI canvas filled ellipse");
+    auto active = ValidateActive("DGUI canvas filled ellipse");
     if (active.IsErr()) {
         return active;
     }
@@ -731,7 +731,7 @@ auto Canvas::AddBezierCubic(Vec2 start, Vec2 control1, Vec2 control2, Vec2 end,
     if (bezier.IsErr()) {
         return bezier;
     }
-    auto active = ValidateActiveCanvas("DGUI canvas cubic Bezier");
+    auto active = ValidateActive("DGUI canvas cubic Bezier");
     if (active.IsErr()) {
         return active;
     }
@@ -746,7 +746,7 @@ auto Canvas::AddConvexPolygonFilled(std::span<const Vec2> points, Color color)
     if (polygon.IsErr()) {
         return polygon;
     }
-    auto active = ValidateActiveCanvas("DGUI canvas filled convex polygon");
+    auto active = ValidateActive("DGUI canvas filled convex polygon");
     if (active.IsErr()) {
         return active;
     }
@@ -763,7 +763,7 @@ auto Canvas::AddConvexPolygonFilled(std::span<const Vec2> points, Color color)
 
 auto Canvas::AddText(const ui_theme::FontBinding& font, Vec2 position, Color color,
                          std::string_view text) -> Result<void> {
-    auto active = ValidateActiveCanvas("DGUI canvas text");
+    auto active = ValidateActive("DGUI canvas text");
     if (active.IsErr()) {
         return active;
     }
@@ -790,7 +790,7 @@ auto Canvas::AddText(const ui_theme::FontBinding& font, float expectedDrawSizePx
 auto Canvas::AddTextClipped(const ui_theme::FontBinding& font, Vec2 position,
                                 Color color, std::string_view text, Vec2 clipMin,
                                 Vec2 clipMax) -> Result<void> {
-    auto active = ValidateActiveCanvas("DGUI canvas clipped text");
+    auto active = ValidateActive("DGUI canvas clipped text");
     if (active.IsErr()) {
         return active;
     }
@@ -803,7 +803,7 @@ auto Canvas::AddTextClipped(const ui_theme::FontBinding& font, Vec2 position,
 
 auto Canvas::AddImage(ui_runtime::UiTextureHandle texture, Vec2 min, Vec2 max,
                           UvRect uv, Color tint) -> Result<void> {
-    auto active = ValidateActiveCanvas("DGUI canvas image");
+    auto active = ValidateActive("DGUI canvas image");
     if (active.IsErr()) {
         return active;
     }
@@ -818,7 +818,7 @@ auto Canvas::AddImage(ui_runtime::UiTextureHandle texture, Vec2 min, Vec2 max,
 
 auto Canvas::AddIcon(ui_theme::EditorIconRole role, Vec2 min, Vec2 max, Color tint)
     -> Result<void> {
-    auto active = ValidateActiveCanvas("DGUI canvas icon");
+    auto active = ValidateActive("DGUI canvas icon");
     if (active.IsErr()) {
         return active;
     }
@@ -844,7 +844,7 @@ auto Canvas::AddIcon(ui_theme::EditorIconRole role, Vec2 min, Vec2 max, Color ti
 auto Canvas::AddImageQuad(ui_runtime::UiTextureHandle texture, Vec2 p0, Vec2 p1,
                               Vec2 p2, Vec2 p3, UvRect uv, Color tint)
     -> Result<void> {
-    auto active = ValidateActiveCanvas("DGUI canvas image quad");
+    auto active = ValidateActive("DGUI canvas image quad");
     if (active.IsErr()) {
         return active;
     }

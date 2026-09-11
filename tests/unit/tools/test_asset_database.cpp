@@ -55,17 +55,15 @@ void PublishMetadata(duct::asset_database::AssetDatabase& database) {
 }
 
 [[nodiscard]] auto MeshTypeName() -> std::string {
-    return std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    return std::string(duct::resource::Traits<duct::resource::MeshResource>::GetTypeName());
 }
 
 [[nodiscard]] auto MaterialTypeName() -> std::string {
-    return std::string(
-        duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
+    return std::string(duct::resource::Traits<duct::resource::MaterialResource>::GetTypeName());
 }
 
 [[nodiscard]] auto TextureTypeName() -> std::string {
-    return std::string(
-        duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
+    return std::string(duct::resource::Traits<duct::resource::TextureResource>::GetTypeName());
 }
 
 [[nodiscard]] auto SourceHash(std::string_view text = "source") -> duct::core::Sha256Digest {

@@ -7,7 +7,7 @@
 
 namespace duct::render_pipeline_forward {
 
-struct ForwardPipelineFrameDiagnostics {
+struct PipelineFrameDiagnostics {
     std::size_t allowedNoEnvironmentUseCount = 0;
     scene_renderer::RenderMetrics extraction{};
     std::size_t fallbackTextureUseCount = 0;

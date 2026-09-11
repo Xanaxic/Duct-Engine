@@ -4,7 +4,7 @@
 
 #include <cstddef>
 
-namespace duct::editor {
+namespace duct::editor::project_manager {
 namespace {
 
 constexpr std::size_t kProjectTagCapacity = 4;
@@ -15,19 +15,19 @@ constexpr std::size_t kTemplateIncludeCapacity = 4;
     return Result<void>::Err(ErrorCode::InvalidData, message, ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto HasRequiredProjectText(const ProjectManagerProjectView& project) -> bool {
+[[nodiscard]] auto HasRequiredProjectText(const ProjectView& project) -> bool {
     return !project.stableId.empty() && !project.name.empty() && !project.path.empty() &&
            !project.meta.empty() && !project.engineVersion.empty() && !project.created.empty() &&
            !project.lastEdited.empty() && !project.projectType.empty();
 }
 
-[[nodiscard]] auto HasRequiredTemplateText(const ProjectManagerTemplateView& item) -> bool {
+[[nodiscard]] auto HasRequiredTemplateText(const TemplateView& item) -> bool {
     return !item.stableId.empty() && !item.name.empty() && !item.category.empty() &&
            !item.descriptionLine1.empty() && !item.descriptionLine2.empty() &&
            !item.engineVersion.empty();
 }
 
-[[nodiscard]] auto HasRequiredSummaryText(const ProjectManagerSummaryView& summary) -> bool {
+[[nodiscard]] auto HasRequiredSummaryText(const SummaryView& summary) -> bool {
     return !summary.statusEngineText.empty() && !summary.projectCountText.empty() &&
            !summary.lastScanText.empty() && !summary.updateActionLabel.empty() &&
            !summary.templateCountText.empty() && !summary.newProjectEngineText.empty() &&
@@ -44,7 +44,7 @@ template <typename View>
     return false;
 }
 
-[[nodiscard]] auto HasEmptyTag(std::span<const ProjectManagerTagView> tags) -> bool {
+[[nodiscard]] auto HasEmptyTag(std::span<const TagView> tags) -> bool {
     for (const auto& tag : tags) {
         if (tag.label.empty()) {
             return true;
@@ -53,13 +53,13 @@ template <typename View>
     return false;
 }
 
-[[nodiscard]] auto IsFieldStateCoherent(ProjectManagerDraftFieldState state,
-                                        std::string_view source) noexcept -> bool {
+[[nodiscard]] auto IsFieldStateCoherent(DraftFieldState state, std::string_view source) noexcept
+    -> bool {
     switch (state) {
-    case ProjectManagerDraftFieldState::Missing:
+    case DraftFieldState::Missing:
         return source.empty();
-    case ProjectManagerDraftFieldState::Invalid:
-    case ProjectManagerDraftFieldState::Valid:
+    case DraftFieldState::Invalid:
+    case DraftFieldState::Valid:
         return !source.empty();
     }
     return false;
@@ -67,16 +67,15 @@ template <typename View>
 
 } // namespace
 
-auto IsProjectManagerCreateDraftReady(const ProjectManagerCreateDraftView& draft,
-                                      std::string_view currentProjectName,
-                                      std::string_view currentParentLocation) noexcept -> bool {
-    return draft.canCreate && draft.projectNameState == ProjectManagerDraftFieldState::Valid &&
-           draft.parentLocationState == ProjectManagerDraftFieldState::Valid &&
-           !draft.displayPath.empty() && draft.sourceProjectName == currentProjectName &&
+auto IsCreateDraftReady(const CreateDraftView& draft, std::string_view currentProjectName,
+                        std::string_view currentParentLocation) noexcept -> bool {
+    return draft.canCreate && draft.projectNameState == DraftFieldState::Valid &&
+           draft.parentLocationState == DraftFieldState::Valid && !draft.displayPath.empty() &&
+           draft.sourceProjectName == currentProjectName &&
            draft.sourceParentLocation == currentParentLocation;
 }
 
-auto ValidateProjectManagerContentView(const ProjectManagerContentView& content) -> Result<void> {
+auto ValidateContentView(const ContentView& content) -> Result<void> {
     if (content.templates.empty()) {
         return InvalidContent("ProjectManager surface content requires templates collection");
     }
@@ -100,8 +99,8 @@ auto ValidateProjectManagerContentView(const ProjectManagerContentView& content)
         !IsFieldStateCoherent(draft.parentLocationState, draft.sourceParentLocation)) {
         return InvalidContent("ProjectManager create draft field state is inconsistent");
     }
-    const bool fieldsValid = draft.projectNameState == ProjectManagerDraftFieldState::Valid &&
-                             draft.parentLocationState == ProjectManagerDraftFieldState::Valid;
+    const bool fieldsValid = draft.projectNameState == DraftFieldState::Valid &&
+                             draft.parentLocationState == DraftFieldState::Valid;
     if ((!draft.displayPath.empty() && !fieldsValid) ||
         (draft.canCreate && (!fieldsValid || draft.displayPath.empty()))) {
         return InvalidContent("ProjectManager create draft capability is inconsistent");
@@ -148,4 +147,4 @@ auto ValidateProjectManagerContentView(const ProjectManagerContentView& content)
     return Result<void>::Ok();
 }
 
-} // namespace duct::editor
+} // namespace duct::editor::project_manager

@@ -56,8 +56,8 @@ namespace duct::rhi::d3d12 {
 namespace {
 
 [[nodiscard]] auto ToD3D12DescriptorStorageBudget(const DescriptorHeapBudget& budget) noexcept
-    -> D3D12DescriptorStorageBudget {
-    return D3D12DescriptorStorageBudget{
+    -> DescriptorStorageBudget {
+    return DescriptorStorageBudget{
         .viewDescriptors = budget.viewDescriptors,
         .samplerDescriptors = budget.samplerDescriptors,
     };
@@ -67,11 +67,11 @@ namespace {
 
 using Microsoft::WRL::ComPtr;
 
-D3D12Device::Impl::~Impl() {
+Device::Impl::~Impl() {
     Destroy();
 }
 
-void D3D12Device::Impl::Destroy() noexcept {
+void Device::Impl::Destroy() noexcept {
     if (device_ != nullptr && commandQueue_ != nullptr) {
         auto waitResult = WaitForGpu();
         if (waitResult.IsErr()) {
@@ -96,7 +96,7 @@ void D3D12Device::Impl::Destroy() noexcept {
                 allocatorReset.GetError().Message());
         }
     }
-    descriptorStorage_ = D3D12DescriptorStorage{};
+    descriptorStorage_ = DescriptorStorage{};
     if (validationDiagnostics_.has_value()) {
         validationDiagnostics_->DrainAndReleaseDeviceMessages();
     }
@@ -108,27 +108,25 @@ void D3D12Device::Impl::Destroy() noexcept {
     }
 }
 
-void D3D12Device::Impl::ReleaseAllRegisteredResources() noexcept {
-    registries_.graphicsPipelines.ForEachRecord(
-        [](std::uint32_t, D3D12GraphicsPipelineRecord& record) {
-            record.pipeline = D3D12GraphicsPipeline{};
-        });
-    registries_.pipelineLayouts.ForEachRecord([](std::uint32_t, D3D12PipelineLayoutRecord& record) {
+void Device::Impl::ReleaseAllRegisteredResources() noexcept {
+    registries_.graphicsPipelines.ForEachRecord([](std::uint32_t, GraphicsPipelineRecord& record) {
+        record.pipeline = GraphicsPipeline{};
+    });
+    registries_.pipelineLayouts.ForEachRecord([](std::uint32_t, PipelineLayoutRecord& record) {
         record.rootSignature = RootSignature{};
         record.rootSignaturePlan = RootSignaturePlan{};
         record.bindGroupLayouts.clear();
         record.pushConstantRanges.clear();
     });
-    registries_.shaderModules.ForEachRecord([](std::uint32_t, D3D12ShaderModuleRecord& record) {
-        record.module = D3D12ShaderModule{};
-    });
-    registries_.buffers.ForEachRecord([this](std::uint32_t, D3D12BufferRecord& record) {
+    registries_.shaderModules.ForEachRecord(
+        [](std::uint32_t, ShaderModuleRecord& record) { record.module = ShaderModule{}; });
+    registries_.buffers.ForEachRecord([this](std::uint32_t, BufferRecord& record) {
         record.resource.Reset();
         if (record.allocation.IsValid()) {
             gpuAllocator_.Release(record.allocation);
         }
     });
-    registries_.textures.ForEachRecord([this](std::uint32_t, D3D12TextureRecord& record) {
+    registries_.textures.ForEachRecord([this](std::uint32_t, TextureRecord& record) {
         record.resource.Reset();
         record.rtvHeap.Reset();
         record.dsvHeap.Reset();
@@ -138,15 +136,14 @@ void D3D12Device::Impl::ReleaseAllRegisteredResources() noexcept {
             gpuAllocator_.Release(record.allocation);
         }
     });
-    registries_.backingBlocks.ForEachRecord([this](std::uint32_t, D3D12BackingBlockRecord& record) {
+    registries_.backingBlocks.ForEachRecord([this](std::uint32_t, BackingBlockRecord& record) {
         if (record.allocation.IsValid()) {
             gpuAllocator_.Release(record.allocation);
         }
     });
 }
 
-[[nodiscard]] auto D3D12Device::Impl::DeviceLostMessage(const char* operation) const
-    -> std::string {
+[[nodiscard]] auto Device::Impl::DeviceLostMessage(const char* operation) const -> std::string {
     std::string message = operation;
     message += ": D3D12 device is lost";
     const auto& lostInfo = deviceLostTracker_.LostInfo();
@@ -158,16 +155,16 @@ void D3D12Device::Impl::ReleaseAllRegisteredResources() noexcept {
     return message;
 }
 
-[[nodiscard]] auto D3D12Device::Impl::SignalFence(const char* operation) -> Result<std::uint64_t> {
+[[nodiscard]] auto Device::Impl::SignalFence(const char* operation) -> Result<std::uint64_t> {
     return frameExecutor_.SignalFence(operation);
 }
 
-[[nodiscard]] auto D3D12Device::Impl::WaitForFenceValue(std::uint64_t value, const char* operation)
+[[nodiscard]] auto Device::Impl::WaitForFenceValue(std::uint64_t value, const char* operation)
     -> Result<void> {
     return frameExecutor_.WaitForFenceValue(value, operation);
 }
 
-[[nodiscard]] auto D3D12Device::Impl::BeginFrameExecution() -> Result<void> {
+[[nodiscard]] auto Device::Impl::BeginFrameExecution() -> Result<void> {
     auto beginResult = frameExecutor_.BeginFrame();
     if (beginResult.IsOk()) {
         ReleaseRetired();
@@ -175,7 +172,7 @@ void D3D12Device::Impl::ReleaseAllRegisteredResources() noexcept {
     return beginResult;
 }
 
-[[nodiscard]] auto D3D12Device::Impl::WaitForGpu() -> Result<void> {
+[[nodiscard]] auto Device::Impl::WaitForGpu() -> Result<void> {
     auto waitResult = frameExecutor_.WaitForGpu();
     if (waitResult.IsOk()) {
         ReleaseRetired();
@@ -183,7 +180,7 @@ void D3D12Device::Impl::ReleaseAllRegisteredResources() noexcept {
     return waitResult;
 }
 
-[[nodiscard]] auto D3D12Device::Impl::WaitForFrameCompletion(FrameResourceContext context)
+[[nodiscard]] auto Device::Impl::WaitForFrameCompletion(FrameResourceContext context)
     -> Result<void> {
     auto waitResult = frameExecutor_.WaitForFrameCompletion(context);
     if (waitResult.IsOk()) {
@@ -192,25 +189,25 @@ void D3D12Device::Impl::ReleaseAllRegisteredResources() noexcept {
     return waitResult;
 }
 
-[[nodiscard]] auto D3D12Device::Impl::IsFrameInProgress() const noexcept -> bool {
+[[nodiscard]] auto Device::Impl::IsFrameInProgress() const noexcept -> bool {
     return frameExecutor_.IsFrameInProgress();
 }
 
-[[nodiscard]] auto D3D12Device::Impl::FrameSerial() const noexcept -> std::uint64_t {
+[[nodiscard]] auto Device::Impl::FrameSerial() const noexcept -> std::uint64_t {
     return frameExecutor_.FrameSerial();
 }
 
-void D3D12Device::Impl::EndFrameAfterFailure() noexcept {
+void Device::Impl::EndFrameAfterFailure() noexcept {
     currentCommandList_.reset();
     frameExecutor_.EndFrameAfterFailure();
 }
 
-void D3D12Device::Impl::AbortCurrentFrame() noexcept {
+void Device::Impl::AbortCurrentFrame() noexcept {
     currentCommandList_.reset();
     frameExecutor_.AbortFrame();
 }
 
-void D3D12Device::Impl::CompleteSubmittedFrame() noexcept {
+void Device::Impl::CompleteSubmittedFrame() noexcept {
     currentCommandList_.reset();
     frameExecutor_.CompleteSubmittedFrame();
     if (presentationOwner_ != nullptr) {
@@ -218,14 +215,13 @@ void D3D12Device::Impl::CompleteSubmittedFrame() noexcept {
     }
 }
 
-[[nodiscard]] auto D3D12Device::Impl::BeginInternalCopyCommandList(const char* operation)
-    -> Result<D3D12InternalCopyCommandList> {
+[[nodiscard]] auto Device::Impl::BeginInternalCopyCommandList(const char* operation)
+    -> Result<InternalCopyCommandList> {
     return frameExecutor_.BeginInternalCopyCommandList(operation);
 }
 
-[[nodiscard]] auto
-D3D12Device::Impl::SubmitAndWaitInternalCopy(D3D12InternalCopyCommandList& command,
-                                             const char* operation) -> Result<void> {
+[[nodiscard]] auto Device::Impl::SubmitAndWaitInternalCopy(InternalCopyCommandList& command,
+                                                           const char* operation) -> Result<void> {
     auto submitResult = frameExecutor_.SubmitAndWaitInternalCopy(command, operation);
     if (submitResult.IsOk()) {
         ReleaseRetired();
@@ -233,22 +229,22 @@ D3D12Device::Impl::SubmitAndWaitInternalCopy(D3D12InternalCopyCommandList& comma
     return submitResult;
 }
 
-[[nodiscard]] auto D3D12Device::Impl::RefreshCompletedGpuProgress() noexcept -> GpuProgressValue {
+[[nodiscard]] auto Device::Impl::RefreshCompletedGpuProgress() noexcept -> GpuProgressValue {
     return frameExecutor_.RefreshCompletedGpuProgress();
 }
 
-void D3D12Device::Impl::ReleaseRetired() noexcept {
+void Device::Impl::ReleaseRetired() noexcept {
     ReleaseRetiredResources();
     ReleaseRetiredDescriptors();
 }
 
-D3D12Device::D3D12Device() noexcept = default;
-D3D12Device::~D3D12Device() = default;
-D3D12Device::D3D12Device(D3D12Device&& other) noexcept = default;
-auto D3D12Device::operator=(D3D12Device&& other) noexcept -> D3D12Device& = default;
+Device::Device() noexcept = default;
+Device::~Device() = default;
+Device::Device(Device&& other) noexcept = default;
+auto Device::operator=(Device&& other) noexcept -> Device& = default;
 
-auto D3D12Device::Create(const Config& config, const AdapterInfo& adapter,
-                         const platform::Window& window) -> Result<DeviceCreateResult> {
+auto Device::Create(const Config& config, const AdapterInfo& adapter,
+                    const platform::Window& window) -> Result<DeviceCreateResult> {
     // The adapter resolver probes a native device. Process-global diagnostics must therefore be
     // fixed before FindAdapter, even for the adapter-explicit factory path.
     auto diagnostics = ConfigurePreDeviceDiagnostics(config);
@@ -256,14 +252,14 @@ auto D3D12Device::Create(const Config& config, const AdapterInfo& adapter,
         return Result<DeviceCreateResult>::Err(std::move(diagnostics).TakeError());
     }
 
-    DUCT_TRY_ASSIGN(auto validationSession, D3D12ValidationDiagnosticsSession::Create(config));
+    DUCT_TRY_ASSIGN(auto validationSession, ValidationDiagnosticsSession::Create(config));
 
     auto adapterResult = FindAdapter(adapter);
     if (adapterResult.IsErr()) {
         return Result<DeviceCreateResult>::Err(std::move(adapterResult).TakeError());
     }
 
-    auto factoryResult = CreateD3D12DxgiFactory();
+    auto factoryResult = CreateDxgiFactory();
     if (factoryResult.IsErr()) {
         return Result<DeviceCreateResult>::Err(std::move(factoryResult).TakeError());
     }
@@ -279,18 +275,18 @@ auto D3D12Device::Create(const Config& config, const AdapterInfo& adapter,
     }
     const std::uint32_t framesInFlight = frameSlotCountResult.Unwrap();
     impl->enableDebugLabels_ = config.enableDebugLabels;
-    impl->featureProfile_ = MakeD3D12FeatureProfile();
+    impl->featureProfile_ = MakeFeatureProfile();
 
     HRESULT result = D3D12CreateDevice(impl->adapter_.Get(), D3D_FEATURE_LEVEL_11_0,
                                        IID_PPV_ARGS(impl->device_.GetAddressOf()));
     if (FAILED(result)) {
-        return Result<DeviceCreateResult>::Err(MakeD3D12Error("D3D12CreateDevice", result));
+        return Result<DeviceCreateResult>::Err(MakeError("D3D12CreateDevice", result));
     }
 
     DUCT_TRY(impl->validationDiagnostics_->AttachDevice(*impl->device_.Get()));
-    SetD3D12ObjectName(*impl->device_.Get(), "Duct D3D12 device", config.enableDebugLabels);
+    SetObjectName(*impl->device_.Get(), "Duct D3D12 device", config.enableDebugLabels);
 
-    auto descriptorStorageResult = D3D12DescriptorStorage::Create(
+    auto descriptorStorageResult = DescriptorStorage::Create(
         *impl->device_.Get(), ToD3D12DescriptorStorageBudget(config.descriptorHeapBudget));
     if (descriptorStorageResult.IsErr()) {
         return Result<DeviceCreateResult>::Err(std::move(descriptorStorageResult).TakeError());
@@ -306,9 +302,9 @@ auto D3D12Device::Create(const Config& config, const AdapterInfo& adapter,
     if (allocatorInitResult.IsErr()) {
         return Result<DeviceCreateResult>::Err(std::move(allocatorInitResult).TakeError());
     }
-    impl->capabilities_ = QueryD3D12BackendCapabilities(*impl->device_.Get(), impl->gpuAllocator_);
+    impl->capabilities_ = QueryBackendCapabilities(*impl->device_.Get(), impl->gpuAllocator_);
     DUCT_TRY(ValidateRequiredDeviceCapabilities(impl->capabilities_));
-    impl->featureProfile_ = MakeD3D12FeatureProfile(impl->capabilities_);
+    impl->featureProfile_ = MakeFeatureProfile(impl->capabilities_);
 
     D3D12_COMMAND_QUEUE_DESC queueDesc{};
     queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
@@ -316,14 +312,14 @@ auto D3D12Device::Create(const Config& config, const AdapterInfo& adapter,
     result = impl->device_->CreateCommandQueue(&queueDesc,
                                                IID_PPV_ARGS(impl->commandQueue_.GetAddressOf()));
     if (FAILED(result)) {
-        return Result<DeviceCreateResult>::Err(MakeD3D12Error(impl->deviceLostTracker_,
-                                                                 "ID3D12Device::CreateCommandQueue",
-                                                                 result, impl->device_.Get()));
+        return Result<DeviceCreateResult>::Err(MakeError(impl->deviceLostTracker_,
+                                                         "ID3D12Device::CreateCommandQueue", result,
+                                                         impl->device_.Get()));
     }
-    SetD3D12ObjectName(*impl->commandQueue_.Get(), "Duct D3D12 graphics queue",
-                       config.enableDebugLabels);
+    SetObjectName(*impl->commandQueue_.Get(), "Duct D3D12 graphics queue",
+                  config.enableDebugLabels);
 
-    auto frameExecutorInit = impl->frameExecutor_.Init(D3D12FrameExecutorInitInfo{
+    auto frameExecutorInit = impl->frameExecutor_.Init(FrameExecutorInitInfo{
         .device = *impl->device_.Get(),
         .commandQueue = *impl->commandQueue_.Get(),
         .deviceLostTracker = impl->deviceLostTracker_,
@@ -333,12 +329,12 @@ auto D3D12Device::Create(const Config& config, const AdapterInfo& adapter,
     if (frameExecutorInit.IsErr()) {
         return Result<DeviceCreateResult>::Err(std::move(frameExecutorInit).TakeError());
     }
-    auto presentationOwner = D3D12PresentationOwner::Create(D3D12PresentationOwnerCreateInfo{
+    auto presentationOwner = PresentationOwner::Create(PresentationOwnerCreateInfo{
         .factory = *impl->factory_.Get(),
         .device = *impl->device_.Get(),
         .commandQueue = *impl->commandQueue_.Get(),
         .deviceLostTracker = impl->deviceLostTracker_,
-        .bufferCount = ResolveD3D12PresentationBufferCount(framesInFlight),
+        .bufferCount = ResolvePresentationBufferCount(framesInFlight),
         .enableDebugLabels = config.enableDebugLabels,
     });
     if (presentationOwner.IsErr()) {
@@ -358,34 +354,34 @@ auto D3D12Device::Create(const Config& config, const AdapterInfo& adapter,
     }
 
     DUCT_LOG_INFO(log::Category{"D3D12"}, "D3D12Device initialized successfully");
-    auto device = std::make_unique<D3D12Device>();
+    auto device = std::make_unique<Device>();
     device->impl_ = std::move(impl);
     return Result<DeviceCreateResult>::Ok(
         DeviceCreateResult(std::move(device), primaryTarget.Unwrap()));
 }
 
-Backend D3D12Device::GetBackend() const noexcept {
+Backend Device::GetBackend() const noexcept {
     return Backend::D3D12;
 }
 
-auto D3D12Device::GetFeatureProfile() const noexcept -> const FeatureProfile& {
+auto Device::GetFeatureProfile() const noexcept -> const FeatureProfile& {
     if (!impl_) {
         Fatal("D3D12Device", "D3D12Device::GetFeatureProfile called before initialization");
     }
     return impl_->featureProfile_;
 }
 
-auto D3D12Device::GetValidationDiagnostics() const noexcept -> ValidationDiagnosticsHandle {
+auto Device::GetValidationDiagnostics() const noexcept -> ValidationDiagnosticsHandle {
     return impl_ != nullptr && impl_->validationDiagnostics_.has_value()
                ? impl_->validationDiagnostics_->GetHandle()
                : ValidationDiagnosticsHandle{};
 }
 
-bool D3D12Device::IsDeviceLost() const noexcept {
+bool Device::IsDeviceLost() const noexcept {
     return impl_ != nullptr && impl_->deviceLostTracker_.IsDeviceLost();
 }
 
-auto D3D12Device::RegisterDeviceLostObserver(DeviceLostObserverCallback callback)
+auto Device::RegisterDeviceLostObserver(DeviceLostObserverCallback callback)
     -> Result<DeviceLostObserverId> {
     if (!impl_) {
         return Result<DeviceLostObserverId>::Err(ErrorCode::NotInitialized,
@@ -395,29 +391,29 @@ auto D3D12Device::RegisterDeviceLostObserver(DeviceLostObserverCallback callback
     return impl_->deviceLostTracker_.Register(std::move(callback));
 }
 
-void D3D12Device::UnregisterDeviceLostObserver(DeviceLostObserverId id) noexcept {
+void Device::UnregisterDeviceLostObserver(DeviceLostObserverId id) noexcept {
     if (impl_) {
         impl_->deviceLostTracker_.Unregister(id);
     }
 }
 
-auto D3D12Device::GetPreferredDepthFormat() const noexcept -> Format {
+auto Device::GetPreferredDepthFormat() const noexcept -> Format {
     return Format::D32_SFloat;
 }
 
-auto D3D12Device::IsDepthFormatSupported(Format format) const noexcept -> bool {
+auto Device::IsDepthFormatSupported(Format format) const noexcept -> bool {
     return format == Format::D32_SFloat || format == Format::D16_UNorm;
 }
 
-auto D3D12Device::CaptureResourceLeakReport() const -> ResourceLeakReport {
+auto Device::CaptureResourceLeakReport() const -> ResourceLeakReport {
     ResourceLeakReport report;
     if (!impl_) {
         return report;
     }
 
     impl_->registries_.buffers.ForEachRecord(
-        [&](std::uint32_t index, const D3D12BufferRecord& record) {
-            if (record.state != D3D12RegistryRecordState::Live || record.backingBlock.IsValid()) {
+        [&](std::uint32_t index, const BufferRecord& record) {
+            if (record.state != RegistryRecordState::Live || record.backingBlock.IsValid()) {
                 return;
             }
             report.committedResources.push_back(LiveResourceRecord{
@@ -431,8 +427,8 @@ auto D3D12Device::CaptureResourceLeakReport() const -> ResourceLeakReport {
             });
         });
     impl_->registries_.textures.ForEachRecord(
-        [&](std::uint32_t index, const D3D12TextureRecord& record) {
-            if (record.state != D3D12RegistryRecordState::Live || record.backingBlock.IsValid()) {
+        [&](std::uint32_t index, const TextureRecord& record) {
+            if (record.state != RegistryRecordState::Live || record.backingBlock.IsValid()) {
                 return;
             }
             report.committedResources.push_back(LiveResourceRecord{
@@ -446,8 +442,8 @@ auto D3D12Device::CaptureResourceLeakReport() const -> ResourceLeakReport {
             });
         });
     impl_->registries_.backingBlocks.ForEachRecord(
-        [&](std::uint32_t index, const D3D12BackingBlockRecord& record) {
-            if (record.state != D3D12RegistryRecordState::Live) {
+        [&](std::uint32_t index, const BackingBlockRecord& record) {
+            if (record.state != RegistryRecordState::Live) {
                 return;
             }
             report.backingResources.push_back(LiveResourceRecord{
@@ -463,7 +459,7 @@ auto D3D12Device::CaptureResourceLeakReport() const -> ResourceLeakReport {
     return report;
 }
 
-auto D3D12Device::CaptureDescriptorHeapDiagnostics() const -> DescriptorHeapDiagnostics {
+auto Device::CaptureDescriptorHeapDiagnostics() const -> DescriptorHeapDiagnostics {
     DescriptorHeapDiagnostics diagnostics;
     if (!impl_) {
         diagnostics.diagnostic = "D3D12 descriptor heap diagnostics require an initialized device";
@@ -472,7 +468,7 @@ auto D3D12Device::CaptureDescriptorHeapDiagnostics() const -> DescriptorHeapDiag
     return impl_->descriptorStorage_.CaptureDescriptorHeapDiagnostics();
 }
 
-void D3D12Device::WaitIdle() noexcept {
+void Device::WaitIdle() noexcept {
     if (!impl_) {
         return;
     }
@@ -482,7 +478,7 @@ void D3D12Device::WaitIdle() noexcept {
     }
 }
 
-auto D3D12Device::WaitForFrameCompletion(FrameResourceContext context) -> Result<void> {
+auto Device::WaitForFrameCompletion(FrameResourceContext context) -> Result<void> {
     if (!impl_) {
         return Result<void>::Err(ErrorCode::NotInitialized, "D3D12 device not initialized",
                                  duct::ErrorSubsystem::Rendering);
@@ -495,20 +491,20 @@ auto D3D12Device::WaitForFrameCompletion(FrameResourceContext context) -> Result
     return impl_->WaitForFrameCompletion(context);
 }
 
-auto D3D12Device::GetLastSubmittedGpuProgress() const noexcept -> GpuProgressValue {
+auto Device::GetLastSubmittedGpuProgress() const noexcept -> GpuProgressValue {
     return impl_ ? impl_->frameExecutor_.GetLastSubmittedGpuProgress() : GpuProgressValue{};
 }
 
-auto D3D12Device::GetCompletedGpuProgress() const noexcept -> GpuProgressValue {
+auto Device::GetCompletedGpuProgress() const noexcept -> GpuProgressValue {
     return impl_ ? impl_->frameExecutor_.GetCompletedGpuProgress() : GpuProgressValue{};
 }
 
-auto D3D12Device::IsGpuProgressRetired(GpuProgressValue value) const noexcept -> bool {
+auto Device::IsGpuProgressRetired(GpuProgressValue value) const noexcept -> bool {
     return impl_ ? impl_->frameExecutor_.IsGpuProgressRetired(value) : value.value == 0;
 }
 
-auto D3D12Device::IssueCompletedRetirementToken(
-    GpuQueueClass queue, const char* debugName) -> Result<GpuRetirementToken> {
+auto Device::IssueCompletedRetirementToken(GpuQueueClass queue, const char* debugName)
+    -> Result<GpuRetirementToken> {
     if (!impl_) {
         return Result<GpuRetirementToken>::Err(
             ErrorCode::NotInitialized,
@@ -525,7 +521,7 @@ auto D3D12Device::IssueCompletedRetirementToken(
     return token;
 }
 
-auto D3D12Device::GetFrameResourceContext() const -> Result<FrameResourceContext> {
+auto Device::GetFrameResourceContext() const -> Result<FrameResourceContext> {
     if (!impl_) {
         return Result<FrameResourceContext>::Err(ErrorCode::NotInitialized,
                                                  "D3D12 device not initialized",
@@ -539,7 +535,7 @@ auto D3D12Device::GetFrameResourceContext() const -> Result<FrameResourceContext
     return impl_->frameExecutor_.GetFrameResourceContext();
 }
 
-auto D3D12Device::BeginCommandList() -> Result<CommandList*> {
+auto Device::BeginCommandList() -> Result<CommandList*> {
     if (!impl_ || !impl_->device_) {
         return Result<CommandList*>::Err(ErrorCode::NotInitialized,
                                             "D3D12 BeginCommandList requires an initialized device",
@@ -567,7 +563,7 @@ auto D3D12Device::BeginCommandList() -> Result<CommandList*> {
         return Result<CommandList*>::Err(std::move(nativeCommandList).TakeError());
     }
 
-    impl_->currentCommandList_ = std::make_unique<D3D12Device::Impl::D3D12CommandList>(
+    impl_->currentCommandList_ = std::make_unique<Device::Impl::D3D12CommandList>(
         *impl_, *nativeCommandList.Unwrap(), impl_->FrameSerial());
     return Result<CommandList*>::Ok(impl_->currentCommandList_.get());
 }

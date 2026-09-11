@@ -105,7 +105,7 @@ class Workbench {
     [[nodiscard]] auto PrepareScenePreviewFrame(std::uint32_t fallbackViewportWidth,
                                                 std::uint32_t fallbackViewportHeight)
         -> Result<ViewportSize>;
-    [[nodiscard]] auto SubmitScenePreviewCamera() -> Result<scene::SceneCameraView>;
+    [[nodiscard]] auto SubmitScenePreviewCamera() -> Result<scene::CameraView>;
 
     [[nodiscard]] auto BeginFrame(app::EngineContext& engine, const WorkbenchFrameDesc& frame)
         -> Result<void>;

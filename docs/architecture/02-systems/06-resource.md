@@ -22,7 +22,7 @@ standards:
 
 `duct_resource` 是运行时资源注册、解析和 CPU-side resource storage 模块。它负责把稳定
 `AssetId` 映射到 VFS path/type，加载已注册资源，维护运行时 handle/cache，并为上层 Scene/Renderer
-提供可解析的 `ResourceRef<T>`。
+提供可解析的 `resource::Ref<T>`。
 
 本文是 Resource 总入口。项目资产身份、导入图、cook/pack、运行时挂载和热重载边界已经拆到 06a-06d，
 不要再把所有资产管线细节塞回本文。
@@ -30,7 +30,7 @@ standards:
 ## 依赖
 
 - `02-core-foundation.md` - `Result<T>`、VFS、hash/type utilities、内存基础。
-- `identity-handles.md` - `AssetId`、`ResourceHandle<T>`、`ResourceRef<T>` 的持久/运行时边界。
+- `identity-handles.md` - `AssetId`、`resource::Handle<T>`、`resource::Ref<T>` 的持久/运行时边界。
 - `06a-asset-identity-database.md` - tool/editor 侧项目资产身份来源。
 - `06b-import-graph.md` - import 输出、依赖边、reimport 判定。
 - `06c-cook-pack-pipeline.md` - planned cook cache、bundle/pack、平台 profile。
@@ -45,14 +45,14 @@ standards:
 |---|---|
 | Identity | `duct::core::AssetId` 是 canonical UUID identity；null/invalid identity 显式报错。 |
 | Registry | `AssetRegistry` 保存 `AssetId -> VFS path/typeHash`，并维护 path index 防止不同 `AssetId` 复用同一路径。 |
-| Runtime handles | `ResourceHandle<T>` 是进程内 generation/index handle，不可序列化。 |
-| Persistent refs | `ResourceRef<T>` 只序列化 `AssetId`；`cachedHandle` 是弱运行时缓存。 |
-| Resource storage | `ResourceRegistry` 是 owner-thread v0（无内部同步），会拒绝同路径 loading 中的重入加载，并支持 `Load<T>()`、`RegisterLoaded<T>()`、`FindLoaded<T>()`、`Get<T>()`。 |
+| Runtime handles | `resource::Handle<T>` 是进程内 generation/index handle，不可序列化。 |
+| Persistent refs | `resource::Ref<T>` 只序列化 `AssetId`；`cachedHandle` 是弱运行时缓存。 |
+| Resource storage | `resource::Registry` 是 owner-thread v0（无内部同步），会拒绝同路径 loading 中的重入加载，并支持 `Load<T>()`、`RegisterLoaded<T>()`、`FindLoaded<T>()`、`Get<T>()`。 |
 | Resolve | `ResolveRef<T>()` 顺序为 cache validation -> type/path lookup -> weak loaded lookup -> load fallback。 |
 | Resource types | `RawData`、`MeshResource`、`MaterialResource`、`TextureResource`、`EnvironmentResource`。 |
 | Manifest consumption | `AssetManifest` v3 records import artifact IDs; runtime validation/mount still consumes `AssetId`/path/typeHash. |
 | Manifest type contract | `ResolveManifestAssetTypeHash()` is the public kind/typeName -> resource type hash contract shared by runtime manifest mount and offline tools. |
-| Load request | `ResourceLoadRequest`、`LoadResourceNow<T>()`、`ResourceLoadQueue`/load-plan v0。 |
+| Load request | `resource::LoadRequest`、`LoadResourceNow<T>()`、`resource::LoadQueue`/load-plan v0。 |
 | Tool boundary | `duct_asset_manifest_io`、`duct_asset_database`、`duct_asset_importer` 不属于 shipping runtime dependency。 |
 
 当前 `.ductmesh`、`.ductmat`、`.ducttex`、`.ductenv` 是已实现的 dev/runtime resource formats；
@@ -86,7 +86,7 @@ project-level environment import/cook UI、bundle 集成或 GPU readback/golden 
 
 `.ductmat` 当前 runtime 格式是 DMAT format v3，承载
 `MaterialSchemaVersion::Current` + `MaterialModelId::StandardPBR`。Runtime
-`ResourceTraits<MaterialResource>::LoadFromBytes()` 只接受当前格式；旧 v0/v1 固定 PBR
+`resource::Traits<MaterialResource>::LoadFromBytes()` 只接受当前格式；旧 v0/v1 固定 PBR
 DMAT 必须先由 migration/cook 工具路径转换，不能作为 runtime 双读兼容层继续加载。
 
 `MaterialResource` 的持久合同只包含 schema/model、参数块、texture asset refs、alpha/double-sided
@@ -120,11 +120,11 @@ prepare 阶段显式失败。Residency 只拒绝无法 backing 的 GPU layout，
 
 ## Public Contract Rules
 
-1. Runtime `ResourceHandle<T>` and RHI handles are never persistent identity.
-2. `ResourceRef<T>` may be serialized only through its `AssetId`; cached handle state is ignored.
+1. Runtime `resource::Handle<T>` and RHI handles are never persistent identity.
+2. `resource::Ref<T>` may be serialized only through its `AssetId`; cached handle state is ignored.
 3. Runtime loading failures return explicit `Result<T>` errors. Core runtime must not silently substitute default assets.
 4. Editor/debug fallback resources must be chosen by editor/debug layers, not hidden inside `duct_resource`.
-5. `ResourceRegistry` 在 v0 中是单线程归属；异步/流式调用方在未来同步版落地前必须自行串行化访问。
+5. `resource::Registry` 在 v0 中是单线程归属；异步/流式调用方在未来同步版落地前必须自行串行化访问。
 6. Import/cook tool targets cannot be public dependencies of shipping runtime targets.
 7. `.ductmanifest` v3 can register current import outputs and carry `ArtifactId`, but runtime
    registry/mount semantics remain `AssetId`/path/typeHash and cannot stand in for the project asset database.
@@ -146,7 +146,7 @@ prepare 阶段显式失败。Residency 只拒绝无法 backing 的 GPU layout，
 |---|---|
 | Runtime resource remains separate from import/cook tools | Prevents Assimp/JSON/importer dependencies from leaking into runtime. |
 | `AssetId` is the only persistent resource identity in v0 | Path/name/runtime handles break move/rename and serialization stability. |
-| `ResourceRef<T>` caches weak runtime handles | Lets scene/component data stay persistent while avoiding repeated registry lookups. |
+| `resource::Ref<T>` caches weak runtime handles | Lets scene/component data stay persistent while avoiding repeated registry lookups. |
 | GPU upload is separate glue | Keeps `duct_resource` independent from rendering while still enabling asset-to-frame paths. |
 | Current doc is an index | The pipeline is too broad for one doc; split docs keep agent handoff readable. |
 

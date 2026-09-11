@@ -47,8 +47,8 @@ EnumerateDeviceExtensions(VkPhysicalDevice device,
     return Result<std::vector<VkExtensionProperties>>::Ok(std::move(extensions));
 }
 
-auto VulkanDeviceExtensionSupported(VkPhysicalDevice device, const char* extensionName,
-                                    EnumerateDeviceExtensionPropertiesFunction enumerateExtensions)
+auto DeviceExtensionSupported(VkPhysicalDevice device, const char* extensionName,
+                              EnumerateDeviceExtensionPropertiesFunction enumerateExtensions)
     -> Result<bool> {
     if (extensionName == nullptr || extensionName[0] == '\0') {
         return Result<bool>::Err(ErrorCode::InvalidData,
@@ -193,8 +193,7 @@ template <std::size_t Size>
 }
 
 // Populate Vulkan 1.3 features struct.
-[[nodiscard]] auto GetVulkan13Features(VkPhysicalDevice device)
-    -> VkPhysicalDeviceVulkan13Features {
+[[nodiscard]] auto GetFeatures13(VkPhysicalDevice device) -> VkPhysicalDeviceVulkan13Features {
     VkPhysicalDeviceVulkan13Features features13{};
     features13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
 
@@ -207,8 +206,7 @@ template <std::size_t Size>
     return features13;
 }
 
-[[nodiscard]] auto GetVulkan12Features(VkPhysicalDevice device)
-    -> VkPhysicalDeviceVulkan12Features {
+[[nodiscard]] auto GetFeatures12(VkPhysicalDevice device) -> VkPhysicalDeviceVulkan12Features {
     VkPhysicalDeviceVulkan12Features features12{};
     features12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
 
@@ -270,7 +268,7 @@ template <std::size_t Size>
         return Result<bool>::Ok(false);
     }
 
-    const VkPhysicalDeviceVulkan13Features features13 = GetVulkan13Features(device);
+    const VkPhysicalDeviceVulkan13Features features13 = GetFeatures13(device);
     return Result<bool>::Ok(features13.dynamicRendering == VK_TRUE &&
                             features13.synchronization2 == VK_TRUE);
 }
@@ -380,8 +378,8 @@ auto BuildPhysicalDeviceInfo(VkPhysicalDevice device, VkSurfaceKHR surface)
     info.device = device;
     info.properties = props;
     vkGetPhysicalDeviceFeatures(device, &info.features);
-    info.features12 = GetVulkan12Features(device);
-    info.features13 = GetVulkan13Features(device);
+    info.features12 = GetFeatures12(device);
+    info.features13 = GetFeatures13(device);
     info.descriptorIndexingProperties = GetDescriptorIndexingProperties(device);
     info.graphicsQueueFamily = queues->first;
     info.presentQueueFamily = queues->second;

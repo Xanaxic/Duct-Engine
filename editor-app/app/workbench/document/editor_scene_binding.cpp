@@ -16,7 +16,7 @@ namespace duct::editor {
 
 namespace {
 
-auto RequireEmptyWorld(scene::SceneWorld& sceneWorld, const char* operation) -> Result<void> {
+auto RequireEmptyWorld(scene::World& sceneWorld, const char* operation) -> Result<void> {
     if (sceneWorld.GetWorld().GetEntityCount() != 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string(operation) + " requires an empty world",

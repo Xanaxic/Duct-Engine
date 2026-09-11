@@ -13,7 +13,7 @@
 
 namespace duct::gpu_runtime {
 
-enum class GpuAllocationResourceKind : std::uint8_t {
+enum class AllocationResourceKind : std::uint8_t {
     Unknown,
     StagingChunk,
     ReadbackChunk,
@@ -25,13 +25,13 @@ enum class GpuAllocationResourceKind : std::uint8_t {
     VirtualTexture,
 };
 
-enum class GpuAllocationStrategy : std::uint8_t {
+enum class AllocationStrategy : std::uint8_t {
     CommittedResource,
     BackingBlockPlaced,
     SparseTiledBinding,
 };
 
-enum class GpuAllocationUsage : std::uint32_t {
+enum class AllocationUsage : std::uint32_t {
     None = 0,
     ShaderRead = 1 << 0,
     ShaderWrite = 1 << 1,
@@ -46,21 +46,21 @@ enum class GpuAllocationUsage : std::uint32_t {
     TransientAliasable = 1 << 10,
 };
 
-[[nodiscard]] constexpr auto operator|(GpuAllocationUsage a, GpuAllocationUsage b) noexcept
-    -> GpuAllocationUsage {
-    return static_cast<GpuAllocationUsage>(static_cast<std::uint32_t>(a) |
-                                           static_cast<std::uint32_t>(b));
+[[nodiscard]] constexpr auto operator|(AllocationUsage a, AllocationUsage b) noexcept
+    -> AllocationUsage {
+    return static_cast<AllocationUsage>(static_cast<std::uint32_t>(a) |
+                                        static_cast<std::uint32_t>(b));
 }
 
-[[nodiscard]] constexpr auto operator&(GpuAllocationUsage a, GpuAllocationUsage b) noexcept
-    -> GpuAllocationUsage {
-    return static_cast<GpuAllocationUsage>(static_cast<std::uint32_t>(a) &
-                                           static_cast<std::uint32_t>(b));
+[[nodiscard]] constexpr auto operator&(AllocationUsage a, AllocationUsage b) noexcept
+    -> AllocationUsage {
+    return static_cast<AllocationUsage>(static_cast<std::uint32_t>(a) &
+                                        static_cast<std::uint32_t>(b));
 }
 
-[[nodiscard]] constexpr auto HasAnyFlag(GpuAllocationUsage value, GpuAllocationUsage flag) noexcept
+[[nodiscard]] constexpr auto HasAnyFlag(AllocationUsage value, AllocationUsage flag) noexcept
     -> bool {
-    return (value & flag) != GpuAllocationUsage::None;
+    return (value & flag) != AllocationUsage::None;
 }
 
 enum class DescriptorScope : std::uint8_t {
@@ -91,7 +91,7 @@ enum class UploadPath : std::uint8_t {
     DirectWriteDeviceLocalHostVisible,
 };
 
-enum class GpuTicketState : std::uint8_t {
+enum class TicketState : std::uint8_t {
     Staged,
     Submitted,
     WaitingForGpu,
@@ -102,9 +102,9 @@ enum class GpuTicketState : std::uint8_t {
     Failed,
 };
 
-using GpuMemoryPressureLevel = rhi::GpuMemoryPressureLevel;
+using MemoryPressureLevel = rhi::GpuMemoryPressureLevel;
 
-enum class GpuRuntimeSetupFeature : std::uint8_t {
+enum class SetupFeature : std::uint8_t {
     BufferDeviceAddress,
     AccelerationStructure,
     SparseTiledBinding,
@@ -112,15 +112,15 @@ enum class GpuRuntimeSetupFeature : std::uint8_t {
     DefragRelocation,
 };
 
-struct GpuRuntimeSetupDiagnostic {
-    GpuRuntimeSetupFeature feature = GpuRuntimeSetupFeature::BufferDeviceAddress;
+struct SetupDiagnostic {
+    SetupFeature feature = SetupFeature::BufferDeviceAddress;
     bool supported = false;
     rhi::GpuDiagnosticSeverity severity = rhi::GpuDiagnosticSeverity::Warning;
     std::string owner{};
     std::string message{};
 };
 
-enum class GpuUploadResourceKind : std::uint8_t {
+enum class UploadResourceKind : std::uint8_t {
     Buffer,
     Texture,
 };
@@ -133,16 +133,16 @@ struct QueueOwnershipTransfer {
     std::uint32_t destinationFamilyIndex = 0;
 };
 
-struct GpuAllocationHandle {
+struct AllocationHandle {
     static constexpr std::uint32_t kInvalidIndex = 0xFFFFFFFF;
 
     std::uint32_t index = kInvalidIndex;
     std::uint32_t generation = 0;
-    GpuAllocationResourceKind kind = GpuAllocationResourceKind::Unknown;
+    AllocationResourceKind kind = AllocationResourceKind::Unknown;
 
     [[nodiscard]] auto IsValid() const noexcept -> bool { return index != kInvalidIndex; }
     explicit operator bool() const noexcept { return IsValid(); }
-    [[nodiscard]] auto operator==(const GpuAllocationHandle& other) const noexcept -> bool {
+    [[nodiscard]] auto operator==(const AllocationHandle& other) const noexcept -> bool {
         return index == other.index && generation == other.generation && kind == other.kind;
     }
 };
@@ -177,7 +177,7 @@ struct BindlessSlotHandle {
     }
 };
 
-struct GpuUploadTicket {
+struct UploadTicket {
     static constexpr std::uint32_t kInvalidIndex = 0xFFFFFFFF;
 
     std::uint32_t index = kInvalidIndex;
@@ -185,12 +185,12 @@ struct GpuUploadTicket {
 
     [[nodiscard]] auto IsValid() const noexcept -> bool { return index != kInvalidIndex; }
     explicit operator bool() const noexcept { return IsValid(); }
-    [[nodiscard]] auto operator==(const GpuUploadTicket& other) const noexcept -> bool {
+    [[nodiscard]] auto operator==(const UploadTicket& other) const noexcept -> bool {
         return index == other.index && generation == other.generation;
     }
 };
 
-struct GpuReadbackTicket {
+struct ReadbackTicket {
     static constexpr std::uint32_t kInvalidIndex = 0xFFFFFFFF;
 
     std::uint32_t index = kInvalidIndex;
@@ -198,13 +198,13 @@ struct GpuReadbackTicket {
 
     [[nodiscard]] auto IsValid() const noexcept -> bool { return index != kInvalidIndex; }
     explicit operator bool() const noexcept { return IsValid(); }
-    [[nodiscard]] auto operator==(const GpuReadbackTicket& other) const noexcept -> bool {
+    [[nodiscard]] auto operator==(const ReadbackTicket& other) const noexcept -> bool {
         return index == other.index && generation == other.generation;
     }
 };
 
-struct GpuResourceSubrange {
-    GpuUploadResourceKind kind = GpuUploadResourceKind::Buffer;
+struct ResourceSubrange {
+    UploadResourceKind kind = UploadResourceKind::Buffer;
     rhi::BufferHandle buffer{};
     rhi::TextureHandle texture{};
     rhi::TextureDesc textureDesc{};
@@ -215,9 +215,9 @@ struct GpuResourceSubrange {
     bool resident = false;
 };
 
-struct GpuUploadDesc {
+struct UploadDesc {
     UploadPath path = UploadPath::StagingCopy;
-    GpuResourceSubrange target{};
+    ResourceSubrange target{};
     std::uint64_t size = 0;
     std::uint64_t alignment = 1;
     rhi::GpuMappingCoherency mappingCoherency = rhi::GpuMappingCoherency::PersistentMapped;
@@ -225,14 +225,14 @@ struct GpuUploadDesc {
     const char* debugName = nullptr;
 };
 
-struct GpuBufferUploadRequest {
+struct BufferUploadRequest {
     rhi::BufferHandle dst{};
     std::uint64_t dstOffset = 0;
     std::span<const std::byte> data{};
     const char* debugName = nullptr;
 };
 
-struct GpuTextureUploadRequest {
+struct TextureUploadRequest {
     rhi::TextureHandle dst{};
     std::uint32_t mipLevel = 0;
     std::uint32_t arrayLayer = 0;
@@ -247,7 +247,7 @@ struct GpuTextureUploadRequest {
     const char* debugName = nullptr;
 };
 
-enum class GpuUploadBatchState : std::uint8_t {
+enum class UploadBatchState : std::uint8_t {
     Invalid,
     Open,
     Submitted,
@@ -255,34 +255,34 @@ enum class GpuUploadBatchState : std::uint8_t {
     Failed,
 };
 
-struct GpuUploadBatchCompletion {
+struct UploadBatchCompletion {
     std::uint64_t copyOperationCount = 0;
     std::uint64_t uploadedBytes = 0;
-    std::vector<GpuUploadTicket> tickets{};
+    std::vector<UploadTicket> tickets{};
 };
 
-class GpuUploadBatch {
+class UploadBatch {
   public:
-    ~GpuUploadBatch();
+    ~UploadBatch();
 
-    GpuUploadBatch(GpuUploadBatch&&) noexcept;
-    auto operator=(GpuUploadBatch&&) noexcept -> GpuUploadBatch&;
-    GpuUploadBatch(const GpuUploadBatch&) = delete;
-    auto operator=(const GpuUploadBatch&) -> GpuUploadBatch& = delete;
+    UploadBatch(UploadBatch&&) noexcept;
+    auto operator=(UploadBatch&&) noexcept -> UploadBatch&;
+    UploadBatch(const UploadBatch&) = delete;
+    auto operator=(const UploadBatch&) -> UploadBatch& = delete;
 
-    [[nodiscard]] auto GetState() const noexcept -> GpuUploadBatchState;
-    [[nodiscard]] auto GetTickets() const noexcept -> std::span<const GpuUploadTicket>;
+    [[nodiscard]] auto GetState() const noexcept -> UploadBatchState;
+    [[nodiscard]] auto GetTickets() const noexcept -> std::span<const UploadTicket>;
 
   private:
-    friend class GpuRuntime;
+    friend class Runtime;
     struct Impl;
 
-    explicit GpuUploadBatch(std::unique_ptr<Impl> impl) noexcept;
+    explicit UploadBatch(std::unique_ptr<Impl> impl) noexcept;
 
     std::unique_ptr<Impl> impl_;
 };
 
-struct GpuUploadVisibilityProof {
+struct UploadVisibilityProof {
     bool gpuRetirementComplete = false;
     bool synchronousCopyComplete = false;
     bool directWriteVisible = false;
@@ -291,11 +291,11 @@ struct GpuUploadVisibilityProof {
     std::uint64_t flushSize = 0;
 };
 
-struct GpuUploadTicketInfo {
-    GpuUploadTicket ticket{};
+struct UploadTicketInfo {
+    UploadTicket ticket{};
     UploadPath path = UploadPath::StagingCopy;
-    GpuTicketState state = GpuTicketState::Staged;
-    GpuResourceSubrange target{};
+    TicketState state = TicketState::Staged;
+    ResourceSubrange target{};
     std::uint64_t size = 0;
     std::uint64_t stagingOffset = 0;
     std::uint64_t stagingAllocatedBytes = 0;
@@ -306,15 +306,15 @@ struct GpuUploadTicketInfo {
     QueueOwnershipTransfer ownershipTransfer{};
 };
 
-struct GpuReadbackDesc {
+struct ReadbackDesc {
     std::uint64_t size = 0;
     std::uint64_t byteOffset = 0;
     rhi::GpuMappingCoherency mappingCoherency = rhi::GpuMappingCoherency::PersistentMapped;
     const char* debugName = nullptr;
 };
 
-struct GpuReadbackLease {
-    GpuReadbackTicket ticket{};
+struct ReadbackLease {
+    ReadbackTicket ticket{};
     std::uint32_t generation = 0;
     std::uint64_t size = 0;
     bool invalidateRequired = false;
@@ -322,7 +322,7 @@ struct GpuReadbackLease {
     std::uint64_t invalidateSize = 0;
 };
 
-struct GpuTextureUploadLayoutDesc {
+struct TextureUploadLayoutDesc {
     rhi::Format format = rhi::Format::Undefined;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
@@ -335,7 +335,7 @@ struct GpuTextureUploadLayoutDesc {
     std::uint32_t bytesPerBlock = 0;
 };
 
-struct GpuTextureUploadLayoutInfo {
+struct TextureUploadLayoutInfo {
     std::uint64_t rowPitch = 0;
     std::uint64_t slicePitch = 0;
     std::uint64_t requiredBytes = 0;
@@ -355,13 +355,13 @@ struct BindGroupWriteToken {
     std::uint32_t writeGeneration = 0;
 };
 
-struct GpuAllocationDesc {
+struct AllocationDesc {
     std::uint64_t size = 0;
     std::uint64_t alignment = 1;
     rhi::GpuMemoryDomain domain = rhi::GpuMemoryDomain::DeviceLocal;
-    GpuAllocationUsage usage = GpuAllocationUsage::None;
-    GpuAllocationResourceKind resourceKind = GpuAllocationResourceKind::Unknown;
-    GpuAllocationStrategy allocationStrategy = GpuAllocationStrategy::CommittedResource;
+    AllocationUsage usage = AllocationUsage::None;
+    AllocationResourceKind resourceKind = AllocationResourceKind::Unknown;
+    AllocationStrategy allocationStrategy = AllocationStrategy::CommittedResource;
     rhi::GpuMemoryBudgetClass budgetClass = rhi::GpuMemoryBudgetClass::Default;
     rhi::BackingBlockHandle backingBlock{};
     std::uint64_t backingOffset = 0;
@@ -374,7 +374,7 @@ struct DescriptorSlotDesc {
     const char* debugName = nullptr;
 };
 
-struct RuntimeBindGroupDesc {
+struct BindGroupDesc {
     rhi::BindGroupLayoutHandle layout{};
     DescriptorScope scope = DescriptorScope::Global;
     DescriptorKind kind = DescriptorKind::UniformBuffer;
@@ -401,7 +401,7 @@ struct BindlessTableCapacities {
     std::uint32_t samplers = 1024;
 };
 
-struct GpuRuntimeLedgerSnapshot {
+struct LedgerSnapshot {
     std::uint32_t runtimeAllocationCount = 0;
     std::uint32_t committedRhiResourceMirrorCount = 0;
     std::uint64_t liveRuntimeAllocationBytes = 0;
@@ -418,10 +418,10 @@ struct GpuRuntimeLedgerSnapshot {
     std::uint64_t stagingRingCapacityBytes = 0;
     std::uint64_t stagingRingInFlightBytes = 0;
     std::uint64_t readbackQueueInFlightBytes = 0;
-    GpuMemoryPressureLevel pressureLevel = GpuMemoryPressureLevel::Normal;
+    MemoryPressureLevel pressureLevel = MemoryPressureLevel::Normal;
 };
 
-struct GpuUploadSubmissionDiagnostics {
+struct UploadSubmissionDiagnostics {
     std::uint64_t directWriteOperationCount = 0;
     std::uint64_t directWriteBytes = 0;
     std::uint64_t stagingCopyOperationCount = 0;
@@ -431,7 +431,7 @@ struct GpuUploadSubmissionDiagnostics {
     std::uint64_t maxCopyOperationsPerSubmission = 0;
 };
 
-struct GpuRuntimeLiveRecord {
+struct LiveRecord {
     std::string owner{};
     std::string handleKind{};
     std::string debugName{};
@@ -440,13 +440,13 @@ struct GpuRuntimeLiveRecord {
     std::uint32_t handleGeneration = 0;
 };
 
-struct GpuRuntimeLeakReport {
-    std::vector<GpuRuntimeLiveRecord> poolAllocations{};
-    std::vector<GpuRuntimeLiveRecord> descriptorAllocations{};
-    std::vector<GpuRuntimeLiveRecord> bindlessSlots{};
-    std::vector<GpuRuntimeLiveRecord> uploadTickets{};
-    std::vector<GpuRuntimeLiveRecord> readbackTickets{};
-    std::vector<GpuRuntimeLiveRecord> transientSuballocations{};
+struct LeakReport {
+    std::vector<LiveRecord> poolAllocations{};
+    std::vector<LiveRecord> descriptorAllocations{};
+    std::vector<LiveRecord> bindlessSlots{};
+    std::vector<LiveRecord> uploadTickets{};
+    std::vector<LiveRecord> readbackTickets{};
+    std::vector<LiveRecord> transientSuballocations{};
 
     [[nodiscard]] auto HasLeaks() const noexcept -> bool {
         return !poolAllocations.empty() || !descriptorAllocations.empty() ||
@@ -455,14 +455,14 @@ struct GpuRuntimeLeakReport {
     }
 };
 
-struct GpuRuntimePressureDiagnostics {
+struct PressureDiagnostics {
     rhi::GpuMemoryBudgetSnapshot memoryBudget{};
     std::vector<rhi::GpuPressureDiagnostic> descriptorDiagnostics{};
     std::vector<rhi::GpuPressureDiagnostic> uploadDiagnostics{};
     std::vector<rhi::GpuPressureDiagnostic> evictionRequests{};
 };
 
-struct GpuRuntimeCreateDesc {
+struct CreateDesc {
     rhi::Device* device = nullptr;
     const char* debugName = nullptr;
     DescriptorPoolCapacities descriptorPools{};
@@ -470,19 +470,19 @@ struct GpuRuntimeCreateDesc {
     std::uint64_t stagingRingCapacityBytes = 64u * 1024u * 1024u;
     std::uint64_t stagingRingAlignment = 256;
     std::uint64_t readbackQueueCapacityBytes = 16u * 1024u * 1024u;
-    GpuMemoryPressureLevel deterministicPressureLevel = GpuMemoryPressureLevel::Normal;
+    MemoryPressureLevel deterministicPressureLevel = MemoryPressureLevel::Normal;
     std::function<rhi::GpuMemoryBudgetSnapshot()> budgetProvider{};
 };
 
-class GpuRuntime {
+class Runtime {
   public:
-    GpuRuntime() noexcept = delete;
-    GpuRuntime(GpuRuntime&&) noexcept = default;
-    auto operator=(GpuRuntime&&) noexcept -> GpuRuntime& = default;
-    GpuRuntime(const GpuRuntime&) = delete;
-    auto operator=(const GpuRuntime&) -> GpuRuntime& = delete;
+    Runtime() noexcept = delete;
+    Runtime(Runtime&&) noexcept = default;
+    auto operator=(Runtime&&) noexcept -> Runtime& = default;
+    Runtime(const Runtime&) = delete;
+    auto operator=(const Runtime&) -> Runtime& = delete;
 
-    [[nodiscard]] static auto Create(const GpuRuntimeCreateDesc& desc) -> Result<GpuRuntime>;
+    [[nodiscard]] static auto Create(const CreateDesc& desc) -> Result<Runtime>;
 
     [[nodiscard]] auto GetDevice() const noexcept -> rhi::Device&;
     [[nodiscard]] auto DebugName() const noexcept -> const char*;
@@ -494,9 +494,8 @@ class GpuRuntime {
     [[nodiscard]] auto RetireTexture(rhi::TextureHandle handle, rhi::GpuRetirementToken token)
         -> Result<void>;
 
-    [[nodiscard]] auto TrackAllocation(const GpuAllocationDesc& desc)
-        -> Result<GpuAllocationHandle>;
-    [[nodiscard]] auto ReleaseAllocation(GpuAllocationHandle handle, rhi::GpuRetirementToken token)
+    [[nodiscard]] auto TrackAllocation(const AllocationDesc& desc) -> Result<AllocationHandle>;
+    [[nodiscard]] auto ReleaseAllocation(AllocationHandle handle, rhi::GpuRetirementToken token)
         -> Result<void>;
 
     [[nodiscard]] auto AllocateDescriptor(const DescriptorSlotDesc& desc)
@@ -506,8 +505,7 @@ class GpuRuntime {
     [[nodiscard]] auto CommitDescriptorWrite(DescriptorWriteToken token) -> Result<void>;
     [[nodiscard]] auto RetireDescriptor(DescriptorAllocation allocation,
                                         rhi::GpuRetirementToken token) -> Result<void>;
-    [[nodiscard]] auto AllocateBindGroup(const RuntimeBindGroupDesc& desc)
-        -> Result<rhi::BindGroupHandle>;
+    [[nodiscard]] auto AllocateBindGroup(const BindGroupDesc& desc) -> Result<rhi::BindGroupHandle>;
     [[nodiscard]] auto BeginBindGroupWrite(rhi::BindGroupHandle handle)
         -> Result<BindGroupWriteToken>;
     [[nodiscard]] auto CommitBindGroupWrite(BindGroupWriteToken token) -> Result<void>;
@@ -525,74 +523,72 @@ class GpuRuntime {
     [[nodiscard]] auto ReleaseSampler(rhi::SamplerHandle handle, rhi::GpuRetirementToken token)
         -> Result<void>;
 
-    [[nodiscard]] auto StageUpload(const GpuUploadDesc& desc) -> Result<GpuUploadTicket>;
+    [[nodiscard]] auto StageUpload(const UploadDesc& desc) -> Result<UploadTicket>;
     [[nodiscard]] auto StageUpload(UploadPath path, std::uint64_t size, const char* debugName)
-        -> Result<GpuUploadTicket>;
-    [[nodiscard]] auto UploadBuffer(const GpuBufferUploadRequest& request)
-        -> Result<GpuUploadTicket>;
-    [[nodiscard]] auto UploadTexture2D(const GpuTextureUploadRequest& request)
-        -> Result<GpuUploadTicket>;
-    [[nodiscard]] auto BeginUploadBatch(const char* debugName = nullptr) -> Result<GpuUploadBatch>;
-    [[nodiscard]] auto QueueUpload(GpuUploadBatch& batch, const GpuBufferUploadRequest& request)
+        -> Result<UploadTicket>;
+    [[nodiscard]] auto UploadBuffer(const BufferUploadRequest& request) -> Result<UploadTicket>;
+    [[nodiscard]] auto UploadTexture2D(const TextureUploadRequest& request) -> Result<UploadTicket>;
+    [[nodiscard]] auto BeginUploadBatch(const char* debugName = nullptr) -> Result<UploadBatch>;
+    [[nodiscard]] auto QueueUpload(UploadBatch& batch, const BufferUploadRequest& request)
         -> Result<void>;
-    [[nodiscard]] auto QueueUpload(GpuUploadBatch& batch, const GpuTextureUploadRequest& request)
+    [[nodiscard]] auto QueueUpload(UploadBatch& batch, const TextureUploadRequest& request)
         -> Result<void>;
-    [[nodiscard]] auto SubmitUploadBatch(GpuUploadBatch& batch) -> Result<GpuUploadBatchCompletion>;
-    [[nodiscard]] auto ConsumeUploadBatch(GpuUploadBatch& batch) -> Result<void>;
-    [[nodiscard]] auto AbortUploadBatch(GpuUploadBatch& batch) -> Result<void>;
-    [[nodiscard]] auto AdvanceUploadSubmittedFromWorker(GpuUploadTicket ticket,
+    [[nodiscard]] auto SubmitUploadBatch(UploadBatch& batch) -> Result<UploadBatchCompletion>;
+    [[nodiscard]] auto ConsumeUploadBatch(UploadBatch& batch) -> Result<void>;
+    [[nodiscard]] auto AbortUploadBatch(UploadBatch& batch) -> Result<void>;
+    [[nodiscard]] auto AdvanceUploadSubmittedFromWorker(UploadTicket ticket,
                                                         rhi::GpuRetirementToken token)
         -> Result<void>;
-    [[nodiscard]] auto AdvanceUploadSubmittedByRenderOwner(GpuUploadTicket ticket,
+    [[nodiscard]] auto AdvanceUploadSubmittedByRenderOwner(UploadTicket ticket,
                                                            rhi::GpuRetirementToken token)
         -> Result<void>;
-    [[nodiscard]] auto MarkUploadResident(GpuUploadTicket ticket,
-                                          const GpuUploadVisibilityProof& proof) -> Result<void>;
-    [[nodiscard]] auto GetUploadState(GpuUploadTicket ticket) const -> Result<GpuTicketState>;
-    [[nodiscard]] auto GetUploadInfo(GpuUploadTicket ticket) const -> Result<GpuUploadTicketInfo>;
-    [[nodiscard]] auto ConsumeUpload(GpuUploadTicket ticket) -> Result<void>;
-    [[nodiscard]] auto FailUpload(GpuUploadTicket ticket) -> Result<void>;
-
-    [[nodiscard]] auto EnqueueReadback(const GpuReadbackDesc& desc) -> Result<GpuReadbackTicket>;
-    [[nodiscard]] auto EnqueueReadback(std::uint64_t size, const char* debugName)
-        -> Result<GpuReadbackTicket>;
-    [[nodiscard]] auto SubmitReadback(GpuReadbackTicket ticket, rhi::GpuRetirementToken token)
+    [[nodiscard]] auto MarkUploadResident(UploadTicket ticket, const UploadVisibilityProof& proof)
         -> Result<void>;
-    [[nodiscard]] auto MarkReadbackReady(GpuReadbackTicket ticket) -> Result<void>;
-    [[nodiscard]] auto BeginReadbackAccess(GpuReadbackTicket ticket) -> Result<GpuReadbackLease>;
-    [[nodiscard]] auto EndReadbackAccess(GpuReadbackLease lease) -> Result<void>;
-    [[nodiscard]] auto ConsumeReadback(GpuReadbackTicket ticket) -> Result<void>;
-    [[nodiscard]] auto ValidateTextureUploadLayout(const GpuTextureUploadLayoutDesc& desc) const
-        -> Result<GpuTextureUploadLayoutInfo>;
+    [[nodiscard]] auto GetUploadState(UploadTicket ticket) const -> Result<TicketState>;
+    [[nodiscard]] auto GetUploadInfo(UploadTicket ticket) const -> Result<UploadTicketInfo>;
+    [[nodiscard]] auto ConsumeUpload(UploadTicket ticket) -> Result<void>;
+    [[nodiscard]] auto FailUpload(UploadTicket ticket) -> Result<void>;
+
+    [[nodiscard]] auto EnqueueReadback(const ReadbackDesc& desc) -> Result<ReadbackTicket>;
+    [[nodiscard]] auto EnqueueReadback(std::uint64_t size, const char* debugName)
+        -> Result<ReadbackTicket>;
+    [[nodiscard]] auto SubmitReadback(ReadbackTicket ticket, rhi::GpuRetirementToken token)
+        -> Result<void>;
+    [[nodiscard]] auto MarkReadbackReady(ReadbackTicket ticket) -> Result<void>;
+    [[nodiscard]] auto BeginReadbackAccess(ReadbackTicket ticket) -> Result<ReadbackLease>;
+    [[nodiscard]] auto EndReadbackAccess(ReadbackLease lease) -> Result<void>;
+    [[nodiscard]] auto ConsumeReadback(ReadbackTicket ticket) -> Result<void>;
+    [[nodiscard]] auto ValidateTextureUploadLayout(const TextureUploadLayoutDesc& desc) const
+        -> Result<TextureUploadLayoutInfo>;
 
     void CollectRetired();
 
-    [[nodiscard]] auto CaptureLedgerSnapshot() const -> GpuRuntimeLedgerSnapshot;
-    [[nodiscard]] auto CaptureUploadSubmissionDiagnostics() const -> GpuUploadSubmissionDiagnostics;
+    [[nodiscard]] auto CaptureLedgerSnapshot() const -> LedgerSnapshot;
+    [[nodiscard]] auto CaptureUploadSubmissionDiagnostics() const -> UploadSubmissionDiagnostics;
     [[nodiscard]] auto CaptureMemoryBudgetSnapshot() const -> rhi::GpuMemoryBudgetSnapshot;
-    [[nodiscard]] auto CapturePressureDiagnostics() const -> GpuRuntimePressureDiagnostics;
-    [[nodiscard]] auto CaptureLeakReport() const -> GpuRuntimeLeakReport;
-    [[nodiscard]] auto CaptureSetupDiagnostics() const -> std::vector<GpuRuntimeSetupDiagnostic>;
+    [[nodiscard]] auto CapturePressureDiagnostics() const -> PressureDiagnostics;
+    [[nodiscard]] auto CaptureLeakReport() const -> LeakReport;
+    [[nodiscard]] auto CaptureSetupDiagnostics() const -> std::vector<SetupDiagnostic>;
 
   private:
     struct State;
 
-    explicit GpuRuntime(const GpuRuntimeCreateDesc& desc);
-    [[nodiscard]] auto StageBatchUpload(const GpuUploadDesc& desc) -> Result<GpuUploadTicket>;
-    [[nodiscard]] auto MarkBatchUploadsResident(std::span<const GpuUploadTicket> tickets)
+    explicit Runtime(const CreateDesc& desc);
+    [[nodiscard]] auto StageBatchUpload(const UploadDesc& desc) -> Result<UploadTicket>;
+    [[nodiscard]] auto MarkBatchUploadsResident(std::span<const UploadTicket> tickets)
         -> Result<void>;
-    [[nodiscard]] auto FailBatchUploads(std::span<const GpuUploadTicket> tickets) -> Result<void>;
+    [[nodiscard]] auto FailBatchUploads(std::span<const UploadTicket> tickets) -> Result<void>;
 
     std::shared_ptr<State> state_;
 };
 
-[[nodiscard]] auto RetireAfterCompletedWork(GpuRuntime& runtime, rhi::BufferHandle handle,
-                                                   const char* debugName) -> Result<void>;
-[[nodiscard]] auto RetireAfterCompletedWork(GpuRuntime& runtime, rhi::TextureHandle handle,
-                                                   const char* debugName) -> Result<void>;
-[[nodiscard]] auto RetireAfterCompletedWork(GpuRuntime& runtime, rhi::BindGroupHandle handle,
-                                                   const char* debugName) -> Result<void>;
-[[nodiscard]] auto RetireAfterCompletedWork(GpuRuntime& runtime, rhi::SamplerHandle handle,
-                                                   const char* debugName) -> Result<void>;
+[[nodiscard]] auto RetireAfterCompletedWork(Runtime& runtime, rhi::BufferHandle handle,
+                                            const char* debugName) -> Result<void>;
+[[nodiscard]] auto RetireAfterCompletedWork(Runtime& runtime, rhi::TextureHandle handle,
+                                            const char* debugName) -> Result<void>;
+[[nodiscard]] auto RetireAfterCompletedWork(Runtime& runtime, rhi::BindGroupHandle handle,
+                                            const char* debugName) -> Result<void>;
+[[nodiscard]] auto RetireAfterCompletedWork(Runtime& runtime, rhi::SamplerHandle handle,
+                                            const char* debugName) -> Result<void>;
 
 } // namespace duct::gpu_runtime

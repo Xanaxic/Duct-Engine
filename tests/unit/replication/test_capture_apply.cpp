@@ -25,7 +25,6 @@ using duct::replication::SnapshotEntityPayload;
 using duct::replication::SnapshotPayload;
 using duct::scene::ComputeWorldTransforms;
 using duct::scene::LocalToWorld;
-using duct::scene::SceneWorld;
 using duct::scene::Transform;
 using duct::serial::ReflectionRegistry;
 
@@ -54,9 +53,9 @@ TEST(ReplicationCaptureApply, CapturesAndAppliesTransformWithoutReplicatingScale
     ReplicationFixture fixture;
 
     World hostWorld;
-    SceneWorld hostScene(hostWorld);
+    duct::scene::World hostScene(hostWorld);
     World clientWorld;
-    SceneWorld clientScene(clientWorld);
+    duct::scene::World clientScene(clientWorld);
     const SceneEntityId sceneId{0x100ULL, 0x200ULL};
     auto hostEntity = hostScene.CreateEntityWithId(sceneId);
     auto clientEntity = clientScene.CreateEntityWithId(sceneId);
@@ -126,7 +125,7 @@ TEST(ReplicationCaptureApply, MalformedPayloadDoesNotPartiallyMutateComponent) {
     const auto& componentSchema = fixture.schema.Components()[0];
 
     World clientWorld;
-    SceneWorld clientScene(clientWorld);
+    duct::scene::World clientScene(clientWorld);
     auto entity = clientScene.CreateEntityWithId(SceneEntityId{10, 20});
     ASSERT_TRUE(entity.IsOk()) << entity.GetError().Message();
 

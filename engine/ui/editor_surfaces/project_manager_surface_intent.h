@@ -7,96 +7,89 @@
 #include <variant>
 #include <vector>
 
-namespace duct::editor {
+namespace duct::editor::project_manager {
 
-struct ProjectManagerRequestImportProject {
-    constexpr auto operator==(const ProjectManagerRequestImportProject&) const noexcept
-        -> bool = default;
+struct RequestImportProject {
+    constexpr auto operator==(const RequestImportProject&) const noexcept -> bool = default;
 };
 
-struct ProjectManagerRequestScanFolder {
-    constexpr auto operator==(const ProjectManagerRequestScanFolder&) const noexcept
-        -> bool = default;
+struct RequestScanFolder {
+    constexpr auto operator==(const RequestScanFolder&) const noexcept -> bool = default;
 };
 
-struct ProjectManagerRequestCancelScan {
-    constexpr auto operator==(const ProjectManagerRequestCancelScan&) const noexcept
-        -> bool = default;
+struct RequestCancelScan {
+    constexpr auto operator==(const RequestCancelScan&) const noexcept -> bool = default;
 };
 
-struct ProjectManagerRequestResetRecentIndex {
-    constexpr auto operator==(const ProjectManagerRequestResetRecentIndex&) const noexcept
-        -> bool = default;
+struct RequestResetRecentIndex {
+    constexpr auto operator==(const RequestResetRecentIndex&) const noexcept -> bool = default;
 };
 
-struct ProjectManagerDismissOperationFeedback {
-    constexpr auto operator==(const ProjectManagerDismissOperationFeedback&) const noexcept
-        -> bool = default;
+struct DismissOperationFeedback {
+    constexpr auto operator==(const DismissOperationFeedback&) const noexcept -> bool = default;
 };
 
-struct ProjectManagerOpenProject {
+struct OpenProject {
     std::string projectId;
 
-    auto operator==(const ProjectManagerOpenProject&) const -> bool = default;
+    auto operator==(const OpenProject&) const -> bool = default;
 };
 
-struct ProjectManagerOpenProjectFolder {
+struct OpenProjectFolder {
     std::string projectId;
 
-    auto operator==(const ProjectManagerOpenProjectFolder&) const -> bool = default;
+    auto operator==(const OpenProjectFolder&) const -> bool = default;
 };
 
-struct ProjectManagerRequestDuplicateProject {
+struct RequestDuplicateProject {
     std::string projectId;
 
-    auto operator==(const ProjectManagerRequestDuplicateProject&) const -> bool = default;
+    auto operator==(const RequestDuplicateProject&) const -> bool = default;
 };
 
-struct ProjectManagerRequestRenameProject {
+struct RequestRenameProject {
     std::string projectId;
 
-    auto operator==(const ProjectManagerRequestRenameProject&) const -> bool = default;
+    auto operator==(const RequestRenameProject&) const -> bool = default;
 };
 
-struct ProjectManagerOpenTemplateFolder {
+struct OpenTemplateFolder {
     std::string templateId;
 
-    auto operator==(const ProjectManagerOpenTemplateFolder&) const -> bool = default;
+    auto operator==(const OpenTemplateFolder&) const -> bool = default;
 };
 
-struct ProjectManagerCheckForUpdates {
-    constexpr auto operator==(const ProjectManagerCheckForUpdates&) const noexcept
-        -> bool = default;
+struct CheckForUpdates {
+    constexpr auto operator==(const CheckForUpdates&) const noexcept -> bool = default;
 };
 
-struct ProjectManagerSelectUiScale {
+struct SelectUiScale {
     ui_runtime::UserScale scale = ui_runtime::UserScale::Percent100;
 
-    constexpr auto operator==(const ProjectManagerSelectUiScale&) const noexcept -> bool = default;
+    constexpr auto operator==(const SelectUiScale&) const noexcept -> bool = default;
 };
 
-enum class ProjectManagerBrowseTarget : std::uint8_t {
+enum class BrowseTarget : std::uint8_t {
     DefaultLocation,
     NewProjectLocation,
 };
 
-struct ProjectManagerBrowseProjectLocation {
-    ProjectManagerBrowseTarget target = ProjectManagerBrowseTarget::DefaultLocation;
+struct BrowseProjectLocation {
+    BrowseTarget target = BrowseTarget::DefaultLocation;
 
-    constexpr auto operator==(const ProjectManagerBrowseProjectLocation&) const noexcept
-        -> bool = default;
+    constexpr auto operator==(const BrowseProjectLocation&) const noexcept -> bool = default;
 };
 
-struct ProjectManagerCreateProject {
+struct CreateProject {
     std::string templateId;
     std::string projectName;
     // Owned UTF-8 edit text; the app-private product session decodes it to a native path.
     std::string parentLocation;
 
-    auto operator==(const ProjectManagerCreateProject&) const -> bool = default;
+    auto operator==(const CreateProject&) const -> bool = default;
 };
 
-struct ProjectManagerSaveProjectAsTemplate {
+struct SaveProjectAsTemplate {
     std::string sourceProjectId;
     std::string name;
     std::string description;
@@ -104,34 +97,30 @@ struct ProjectManagerSaveProjectAsTemplate {
     bool includeConfig = false;
     bool includeDefaultScene = false;
 
-    auto operator==(const ProjectManagerSaveProjectAsTemplate&) const -> bool = default;
+    auto operator==(const SaveProjectAsTemplate&) const -> bool = default;
 };
 
-struct ProjectManagerRemoveProject {
+struct RemoveProject {
     std::string projectId;
 
-    auto operator==(const ProjectManagerRemoveProject&) const -> bool = default;
+    auto operator==(const RemoveProject&) const -> bool = default;
 };
 
-struct ProjectManagerDeleteTemplate {
+struct DeleteTemplate {
     std::string templateId;
 
-    auto operator==(const ProjectManagerDeleteTemplate&) const -> bool = default;
+    auto operator==(const DeleteTemplate&) const -> bool = default;
 };
 
-using ProjectManagerExternalIntent =
-    std::variant<ProjectManagerRequestImportProject, ProjectManagerRequestScanFolder,
-                 ProjectManagerRequestCancelScan, ProjectManagerRequestResetRecentIndex,
-                 ProjectManagerDismissOperationFeedback, ProjectManagerOpenProject,
-                 ProjectManagerOpenProjectFolder, ProjectManagerRequestDuplicateProject,
-                 ProjectManagerRequestRenameProject, ProjectManagerOpenTemplateFolder,
-                 ProjectManagerCheckForUpdates, ProjectManagerBrowseProjectLocation,
-                 ProjectManagerCreateProject, ProjectManagerSaveProjectAsTemplate,
-                 ProjectManagerRemoveProject, ProjectManagerDeleteTemplate,
-                 ProjectManagerSelectUiScale>;
+using ExternalIntent =
+    std::variant<RequestImportProject, RequestScanFolder, RequestCancelScan,
+                 RequestResetRecentIndex, DismissOperationFeedback, OpenProject, OpenProjectFolder,
+                 RequestDuplicateProject, RequestRenameProject, OpenTemplateFolder, CheckForUpdates,
+                 BrowseProjectLocation, CreateProject, SaveProjectAsTemplate, RemoveProject,
+                 DeleteTemplate, SelectUiScale>;
 
-struct ProjectManagerSurfaceResult {
-    std::vector<ProjectManagerExternalIntent> intents;
+struct SurfaceResult {
+    std::vector<ExternalIntent> intents;
 };
 
-} // namespace duct::editor
+} // namespace duct::editor::project_manager

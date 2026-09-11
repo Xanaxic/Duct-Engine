@@ -7,39 +7,37 @@
 #include <span>
 #include <utility>
 
-namespace duct::editor::detail {
+namespace duct::editor::project_manager {
 
-[[nodiscard]] auto DrawProjectRow(const DrawContext& context,
-                                  const ProjectManagerSurfaceLayout& layout,
-                                  const dgui::Vec2& min, const dgui::Vec2& max,
-                                  const ProjectManagerProjectView& project, std::size_t index,
-                                  ProjectManagerSurfaceState& state) -> Result<void> {
-    std::array<ProjectManagerTagDesc, 4> tags{};
+[[nodiscard]] auto ComposeProjectRow(const DrawContext& context, const SurfaceLayout& layout,
+                                     const dgui::Vec2& min, const dgui::Vec2& max,
+                                     const ProjectView& project, std::size_t index,
+                                     SurfaceState& state) -> Result<void> {
+    std::array<TagDesc, 4> tags{};
     for (std::size_t tagIndex = 0; tagIndex < project.tags.size(); ++tagIndex) {
-        tags[tagIndex] = ProjectManagerTagDesc{
+        tags[tagIndex] = TagDesc{
             .label = project.tags[tagIndex].label,
             .tone = project.tags[tagIndex].tone,
         };
     }
-    auto row = DrawProjectManagerProjectRow(
-        Controls(context),
-        ProjectManagerProjectRowDesc{
-            .stableId = project.stableId.data(),
-            .name = project.name,
-            .path = project.path,
-            .meta = project.meta,
-            .status = project.status,
-            .statusTone = project.statusTone,
-            .tags = std::span<const ProjectManagerTagDesc>{tags.data(), project.tags.size()},
-            .min = min,
-            .max = max,
-            .responsiveClass = layout.responsiveClass,
-            .thumbnailSize = layout.thumbnailSize,
-            .favorite = project.favorite,
-            .missingPath = project.missingPath,
-            .selected = state.selectedIndex == static_cast<int>(index),
-            .showLowPriorityMeta = layout.showLowPriorityMeta,
-        });
+    auto row = DrawProjectRow(
+        Controls(context), ProjectRowDesc{
+                               .stableId = project.stableId.data(),
+                               .name = project.name,
+                               .path = project.path,
+                               .meta = project.meta,
+                               .status = project.status,
+                               .statusTone = project.statusTone,
+                               .tags = std::span<const TagDesc>{tags.data(), project.tags.size()},
+                               .min = min,
+                               .max = max,
+                               .responsiveClass = layout.responsiveClass,
+                               .thumbnailSize = layout.thumbnailSize,
+                               .favorite = project.favorite,
+                               .missingPath = project.missingPath,
+                               .selected = state.selectedIndex == static_cast<int>(index),
+                               .showLowPriorityMeta = layout.showLowPriorityMeta,
+                           });
     if (row.IsErr()) {
         return Result<void>::Err(std::move(row).TakeError());
     }
@@ -53,13 +51,12 @@ namespace duct::editor::detail {
 }
 
 [[nodiscard]] auto DrawProjectList(const DrawContext& context, const dgui::Vec2& origin,
-                                   const ProjectManagerSurfaceLayout& layout,
-                                   const ProjectManagerContentView& content,
-                                   std::span<const std::size_t> visible,
-                                   ProjectManagerSurfaceState& state) -> Result<void> {
+                                   const SurfaceLayout& layout, const ContentView& content,
+                                   std::span<const std::size_t> visible, SurfaceState& state)
+    -> Result<void> {
     const dgui::Vec2 min = Min(origin, layout.projectList);
     const dgui::Vec2 max = Max(origin, layout.projectList);
-    DrawProjectManagerPanelFrame(Controls(context), min, max, false);
+    DrawPanelFrame(Controls(context), min, max, false);
     auto cursor = SetCanvasCursor(context, min);
     if (cursor.IsErr()) {
         return cursor;
@@ -109,8 +106,8 @@ namespace duct::editor::detail {
                 const dgui::Vec2 rowMin = child.canvas.CursorScreenPosition();
                 const float width = child.canvas.ContentRegionAvailable().x;
                 const dgui::Vec2 rowMax{rowMin.x + width, rowMin.y + layout.projectRowHeight};
-                auto row = DrawProjectRow(child, layout, rowMin, rowMax,
-                                          content.projects[sourceIndex], sourceIndex, state);
+                auto row = ComposeProjectRow(child, layout, rowMin, rowMax,
+                                             content.projects[sourceIndex], sourceIndex, state);
                 if (row.IsErr()) {
                     result = Result<void>::Err(std::move(row).TakeError());
                     break;
@@ -129,17 +126,16 @@ namespace duct::editor::detail {
 }
 
 [[nodiscard]] auto DrawDetailPanel(const DrawContext& context, const dgui::Vec2& origin,
-                                   const ProjectManagerSurfaceLayout& layout,
-                                   const ProjectManagerContentView& content,
-                                   ProjectManagerSurfaceState& state,
-                                   ProjectManagerSurfaceResult& surfaceResult) -> Result<void> {
+                                   const SurfaceLayout& layout, const ContentView& content,
+                                   SurfaceState& state, SurfaceResult& surfaceResult)
+    -> Result<void> {
     if (layout.detailIsDrawer && !state.detailDrawerOpen) {
         return Result<void>::Ok();
     }
     const dgui::Vec2 min = Min(origin, layout.detailPanel);
     const dgui::Vec2 max = Max(origin, layout.detailPanel);
     if (content.projects.empty() || state.selectedIndex < 0) {
-        DrawProjectManagerPanelFrame(Controls(context), min, max);
+        DrawPanelFrame(Controls(context), min, max);
         if (content.projects.empty()) {
             DrawEmptyState(context, "No project selected", "Project details will appear here.", {},
                            min, max);
@@ -151,9 +147,9 @@ namespace duct::editor::detail {
     }
     const int selected =
         std::clamp(state.selectedIndex, 0, static_cast<int>(content.projects.size()) - 1);
-    const ProjectManagerProjectView& project = content.projects[static_cast<std::size_t>(selected)];
-    auto detail = DrawProjectManagerProjectDetail(
-        Controls(context), ProjectManagerProjectDetailDesc{
+    const ProjectView& project = content.projects[static_cast<std::size_t>(selected)];
+    auto detail = DrawProjectDetail(
+        Controls(context), ProjectDetailDesc{
                                .name = project.name,
                                .path = project.path,
                                .engineVersion = project.engineVersion,
@@ -178,14 +174,14 @@ namespace duct::editor::detail {
     if (detail.Unwrap().closeDrawer) {
         state.detailDrawerOpen = false;
     }
-    AppendProjectManagerProjectDetailIntents(detail.Unwrap(), project.stableId, surfaceResult);
+    AppendProjectDetailIntents(detail.Unwrap(), project.stableId, surfaceResult);
     if (detail.Unwrap().saveTemplateClicked) {
         OpenSaveTemplateModal(content, state, selected);
     }
     if (detail.Unwrap().removeProjectClicked) {
-        OpenConfirmationModal(state, ProjectManagerConfirmation::RemoveProject, selected);
+        OpenConfirmationModal(state, Confirmation::RemoveProject, selected);
     }
     return Result<void>::Ok();
 }
 
-} // namespace duct::editor::detail
+} // namespace duct::editor::project_manager

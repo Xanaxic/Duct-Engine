@@ -97,7 +97,7 @@ struct LogScope {
 #if defined(DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12)
     duct::tests::rendering::GpuWindowSetupResult result;
 
-    duct::platform::PlatformInitDesc platformDesc;
+    duct::platform::InitDesc platformDesc;
     platformDesc.appName = desc.appName;
     auto platformResult = duct::platform::Platform::Create(platformDesc);
     if (platformResult.IsErr()) {
@@ -163,8 +163,8 @@ struct LogScope {
         return result;
     }
 
-    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
-        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = result.context.device.get()});
+    auto runtimeResult = duct::gpu_runtime::Runtime::Create(
+        duct::gpu_runtime::CreateDesc{.device = result.context.device.get()});
     if (runtimeResult.IsErr()) {
         result.status = duct::tests::rendering::GpuWindowSetupStatus::Fail;
         result.error = runtimeResult.GetError().Code();
@@ -173,7 +173,7 @@ struct LogScope {
         return result;
     }
     result.context.gpuRuntime =
-        std::make_unique<duct::gpu_runtime::GpuRuntime>(std::move(runtimeResult).Unwrap());
+        std::make_unique<duct::gpu_runtime::Runtime>(std::move(runtimeResult).Unwrap());
     result.status = duct::tests::rendering::GpuWindowSetupStatus::Ready;
     result.step = "CreateForwardPipelineGpuWindowTestContext";
     return result;
@@ -280,30 +280,29 @@ struct ForwardTransparencyRuntimeFrame {
     return MeshResource(std::move(vertices), std::move(indices), std::move(subMeshes));
 }
 
-void RegisterMesh(duct::resource::ResourceRegistry& resources,
-                  duct::resource::AssetRegistry& assets, AssetId assetId, const char* path,
-                  MeshResource mesh) {
+void RegisterMesh(duct::resource::Registry& resources, duct::resource::AssetRegistry& assets,
+                  AssetId assetId, const char* path, MeshResource mesh) {
     auto resourceResult = resources.RegisterLoaded<MeshResource>(path, std::move(mesh));
     ASSERT_TRUE(resourceResult.IsOk()) << resourceResult.GetError().Message();
-    auto assetResult = assets.RegisterAsset(
-        assetId, path, duct::resource::ResourceTraits<MeshResource>::GetTypeHash());
+    auto assetResult =
+        assets.RegisterAsset(assetId, path, duct::resource::Traits<MeshResource>::GetTypeHash());
     ASSERT_TRUE(assetResult.IsOk()) << assetResult.GetError().Message();
 }
 
-void RegisterMaterial(duct::resource::ResourceRegistry& resources,
-                      duct::resource::AssetRegistry& assets, AssetId assetId, const char* path,
-                      float4 baseColor, MaterialAlphaMode alphaMode) {
+void RegisterMaterial(duct::resource::Registry& resources, duct::resource::AssetRegistry& assets,
+                      AssetId assetId, const char* path, float4 baseColor,
+                      MaterialAlphaMode alphaMode) {
     MaterialResource material(baseColor, 0.0f, 1.0f, 1.0f, float3{0.0f, 0.0f, 0.0f},
                               duct::resource::MaterialTextureSlots{}, alphaMode, 0.5f, false);
     auto resourceResult = resources.RegisterLoaded<MaterialResource>(path, std::move(material));
     ASSERT_TRUE(resourceResult.IsOk()) << resourceResult.GetError().Message();
     auto assetResult = assets.RegisterAsset(
-        assetId, path, duct::resource::ResourceTraits<MaterialResource>::GetTypeHash());
+        assetId, path, duct::resource::Traits<MaterialResource>::GetTypeHash());
     ASSERT_TRUE(assetResult.IsOk()) << assetResult.GetError().Message();
 }
 
-void AddRenderable(duct::scene::SceneWorld& sceneWorld, duct::ecs::World& world,
-                   AssetId meshAssetId, AssetId materialAssetId, float z,
+void AddRenderable(duct::scene::World& sceneWorld, duct::ecs::World& world, AssetId meshAssetId,
+                   AssetId materialAssetId, float z,
                    duct::render::ObjectMaskRequest* selection = nullptr) {
     auto entityResult = sceneWorld.CreateEntity();
     ASSERT_TRUE(entityResult.IsOk()) << entityResult.GetError().Message();
@@ -324,7 +323,7 @@ void AddRenderable(duct::scene::SceneWorld& sceneWorld, duct::ecs::World& world,
     }
 }
 
-void AddAmbientOnlyLight(duct::scene::SceneWorld& sceneWorld, duct::ecs::World& world) {
+void AddAmbientOnlyLight(duct::scene::World& sceneWorld, duct::ecs::World& world) {
     auto entityResult = sceneWorld.CreateEntity();
     ASSERT_TRUE(entityResult.IsOk()) << entityResult.GetError().Message();
     auto& light =
@@ -335,20 +334,20 @@ void AddAmbientOnlyLight(duct::scene::SceneWorld& sceneWorld, duct::ecs::World& 
     light.ambientStrength = 1.0f;
 }
 
-[[nodiscard]] auto MakeExternalCameraView() -> duct::Result<duct::scene::SceneCameraView> {
+[[nodiscard]] auto MakeExternalCameraView() -> duct::Result<duct::scene::CameraView> {
     auto view = float4x4::TryLookAt(float3{0.0f, 0.0f, 5.0f}, float3{0.0f, 0.0f, 0.0f},
                                     float3{0.0f, 1.0f, 0.0f});
     if (view.IsErr()) {
-        return duct::Result<duct::scene::SceneCameraView>::Err(std::move(view).TakeError());
+        return duct::Result<duct::scene::CameraView>::Err(std::move(view).TakeError());
     }
 
-    duct::scene::SceneCameraView camera;
+    duct::scene::CameraView camera;
     camera.hasActiveCamera = true;
     camera.viewMatrix = view.Unwrap();
     camera.projectionMatrix = float4x4::Ortho(-1.0f, 1.0f, -1.0f, 1.0f, 0.1f, 20.0f);
     camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
     camera.cameraPosition = float3{0.0f, 0.0f, 5.0f};
-    return duct::Result<duct::scene::SceneCameraView>::Ok(camera);
+    return duct::Result<duct::scene::CameraView>::Ok(camera);
 }
 
 auto FindPass(const duct::frame_graph::CompilePlan& plan, std::string_view name)
@@ -494,14 +493,11 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::CompilePlan& plan)
     return duct::Result<ViewportReadback>::Ok(std::move(image));
 }
 
-[[nodiscard]] auto RenderAndReadViewport(duct::platform::Platform& platform,
-                                         duct::rhi::Device& device,
-                                         duct::rhi::PresentationTargetHandle primaryTarget,
-                                         duct::render_runtime::Instance& runtime,
-                                         duct::render::FrameLifecycle& lifecycle,
-                                         const duct::scene::SceneCameraView& cameraView,
-                                         const duct::render::ObjectMaskRequest& selection = {})
-    -> duct::Result<ViewportReadback> {
+[[nodiscard]] auto RenderAndReadViewport(
+    duct::platform::Platform& platform, duct::rhi::Device& device,
+    duct::rhi::PresentationTargetHandle primaryTarget, duct::render_runtime::Instance& runtime,
+    duct::render::FrameLifecycle& lifecycle, const duct::scene::CameraView& cameraView,
+    const duct::render::ObjectMaskRequest& selection = {}) -> duct::Result<ViewportReadback> {
     (void)platform.PollEvents();
 
     auto frameResult = BeginRuntimeFrame(lifecycle);
@@ -608,7 +604,7 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::CompilePlan& plan)
                               std::string(graphBegin.GetError().Message()));
     }
 
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     duct::render_runtime::FrameGraphContext graphContext{
         .frameGraph = graph,
         .frameResource = active.frame,
@@ -939,9 +935,9 @@ void RunForwardDepthCapture(bool composition) {
 
     duct::io::VFS vfs;
     duct::resource::AssetRegistry assetRegistry;
-    duct::resource::ResourceRegistry resourceRegistry(vfs);
+    duct::resource::Registry resourceRegistry(vfs);
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     duct::scene::ComputeWorldTransforms computeWorldTransforms(world);
     duct::jobs::JobSystem jobSystem;
     auto jobInit = jobSystem.Initialize(duct::jobs::JobSystemDesc{});
@@ -975,7 +971,7 @@ void RunForwardDepthCapture(bool composition) {
     if (composition) {
         AddRenderable(sceneWorld, world, fullQuadMeshId, blueMaterialId, -2.0f, &selection);
     }
-    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_DIR);
+    auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_DIR);
     ASSERT_TRUE(shaderLibrary.IsOk()) << shaderLibrary.GetError().Message();
     auto shaderService = std::move(shaderLibrary).Unwrap();
 
@@ -1007,14 +1003,13 @@ void RunForwardDepthCapture(bool composition) {
     ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetError().Message();
     auto frameLifecycle = std::move(lifecycleResult).Unwrap();
 
-    auto runtimeResult = duct::render_runtime::Instance::Create(
-        duct::render_runtime::CreateDesc{
-            .context = runtimeContext,
-            .shaderLibrary = shaderService,
-            .options = options,
-            .pipelineId = duct::render_pipeline_forward::kForwardRenderPipelineId,
-            .pipelineRegistry = &pipelineRegistry,
-        });
+    auto runtimeResult = duct::render_runtime::Instance::Create(duct::render_runtime::CreateDesc{
+        .context = runtimeContext,
+        .shaderLibrary = shaderService,
+        .options = options,
+        .pipelineId = duct::render_pipeline_forward::kRenderPipelineId,
+        .pipelineRegistry = &pipelineRegistry,
+    });
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
     auto lifecycleBinding = runtime->BindFrameLifecycle(*frameLifecycle);
@@ -1209,17 +1204,17 @@ void VerifyReadOnlyDepthPreservation() {
     auto& device = *setup.context.device;
     auto& gpu = *setup.context.gpuRuntime;
     validation.Arm(device, device.GetBackend());
-    auto library = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_DIR);
+    auto library = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_DIR);
     ASSERT_TRUE(library.IsOk());
-    duct::shader::ShaderVariantKey key{
-        .shader = duct::shader::ShaderId{"postprocess.tonemap"},
+    duct::shader::VariantKey key{
+        .shader = duct::shader::Id{"postprocess.tonemap"},
         .variant = "default",
-        .entryPoint = duct::shader::ShaderEntryPointId{"main"},
+        .entryPoint = duct::shader::EntryPointId{"main"},
     };
-    auto vertex = library.Unwrap().FindVariantStage(key, duct::shader::ShaderStage::Vertex,
-                                                    device.GetBackend());
-    auto fragment = library.Unwrap().FindVariantStage(key, duct::shader::ShaderStage::Fragment,
-                                                      device.GetBackend());
+    auto vertex =
+        library.Unwrap().FindVariantStage(key, duct::shader::Stage::Vertex, device.GetBackend());
+    auto fragment =
+        library.Unwrap().FindVariantStage(key, duct::shader::Stage::Fragment, device.GetBackend());
     ASSERT_TRUE(vertex.IsOk());
     ASSERT_TRUE(fragment.IsOk());
     auto resourcesResult = pp::CreateTonemapPassResources(
@@ -1321,7 +1316,7 @@ void VerifyReadOnlyDepthPreservation() {
             ASSERT_TRUE(cmd.BeginRendering(info).IsOk());
             ASSERT_TRUE(cmd.EndRendering().IsOk());
         }
-        fg::FrameGraph graph;
+        fg::Graph graph;
         auto& builder = graph.GetBuilder();
         const auto input = builder.ImportTexture(
             "SampledDepth", depth.Unwrap(),

@@ -32,7 +32,7 @@
 
 namespace duct::rhi::d3d12 {
 
-struct D3D12Device::Impl {
+struct Device::Impl {
     class D3D12CommandList final : public CommandList {
       public:
         D3D12CommandList(Impl& owner, ID3D12GraphicsCommandList& commandList,
@@ -140,7 +140,7 @@ struct D3D12Device::Impl {
 
     [[nodiscard]] auto ResolveActivePresentationTarget(PresentationTargetHandle handle,
                                                        const char* operation)
-        -> Result<D3D12ActivePresentationTargetView>;
+        -> Result<ActivePresentationTargetView>;
 
     void Destroy() noexcept;
     void ReleaseAllRegisteredResources() noexcept;
@@ -157,42 +157,42 @@ struct D3D12Device::Impl {
     void AbortCurrentFrame() noexcept;
     void CompleteSubmittedFrame() noexcept;
     [[nodiscard]] auto BeginInternalCopyCommandList(const char* operation)
-        -> Result<D3D12InternalCopyCommandList>;
-    [[nodiscard]] auto SubmitAndWaitInternalCopy(D3D12InternalCopyCommandList& command,
+        -> Result<InternalCopyCommandList>;
+    [[nodiscard]] auto SubmitAndWaitInternalCopy(InternalCopyCommandList& command,
                                                  const char* operation) -> Result<void>;
     [[nodiscard]] auto RefreshCompletedGpuProgress() noexcept -> GpuProgressValue;
-    void ReleaseBufferResources(D3D12BufferRecord& record) noexcept;
-    void ReleaseTextureResources(D3D12TextureRecord& record) noexcept;
+    void ReleaseBufferResources(BufferRecord& record) noexcept;
+    void ReleaseTextureResources(TextureRecord& record) noexcept;
     void FinalizeBackingBlockRelease(BackingBlockHandle handle,
-                                              D3D12BackingBlockRecord& record) noexcept;
+                                     BackingBlockRecord& record) noexcept;
     void ReleaseRetiredResources() noexcept;
     void ReleaseRetiredDescriptors() noexcept;
     void ReleaseRetired() noexcept;
-    [[nodiscard]] auto ReleaseDescriptor(D3D12DescriptorAllocation allocation,
+    [[nodiscard]] auto ReleaseDescriptor(DescriptorAllocation allocation,
                                          GpuProgressValue lastUseProgress, const char* operation)
         -> Result<void>;
-    [[nodiscard]] auto ReleaseBindGroupDescriptors(D3D12BindGroupRecord& record,
-                                                   const char* operation) -> Result<void>;
-    [[nodiscard]] auto CreateTextureAttachmentViews(D3D12TextureRecord& record) -> Result<void>;
+    [[nodiscard]] auto ReleaseBindGroupDescriptors(BindGroupRecord& record, const char* operation)
+        -> Result<void>;
+    [[nodiscard]] auto CreateTextureAttachmentViews(TextureRecord& record) -> Result<void>;
 
     Microsoft::WRL::ComPtr<IDXGIFactory6> factory_;
     Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter_;
     Microsoft::WRL::ComPtr<ID3D12Device> device_;
     Microsoft::WRL::ComPtr<ID3D12CommandQueue> commandQueue_;
-    D3D12DeviceLostTracker deviceLostTracker_;
-    std::unique_ptr<D3D12PresentationOwner> presentationOwner_;
-    D3D12FrameExecutor frameExecutor_;
+    DeviceLostTracker deviceLostTracker_;
+    std::unique_ptr<PresentationOwner> presentationOwner_;
+    FrameExecutor frameExecutor_;
     std::unique_ptr<D3D12CommandList> currentCommandList_;
 
     GpuAllocator gpuAllocator_{};
-    D3D12ResourceRegistries registries_{};
-    D3D12DescriptorStorage descriptorStorage_{};
-    std::optional<D3D12ValidationDiagnosticsSession> validationDiagnostics_{};
+    ResourceRegistries registries_{};
+    DescriptorStorage descriptorStorage_{};
+    std::optional<ValidationDiagnosticsSession> validationDiagnostics_{};
 
     bool enableDebugLabels_ = true;
 
     FeatureProfile featureProfile_{};
-    D3D12BackendCapabilitySnapshot capabilities_{};
+    BackendCapabilitySnapshot capabilities_{};
 };
 
 } // namespace duct::rhi::d3d12

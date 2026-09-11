@@ -29,12 +29,12 @@ class JobSystem;
 
 namespace duct::resource {
 class AssetRegistry;
-class ResourceRegistry;
+class Registry;
 } // namespace duct::resource
 
 namespace duct::scene {
 class ComputeWorldTransforms;
-class SceneWorld;
+class World;
 } // namespace duct::scene
 
 namespace duct::scene_renderer {
@@ -46,20 +46,20 @@ enum class RenderSceneCameraMode : std::uint8_t {
 
 struct RenderSceneSourceDesc {
     duct::ecs::World* world = nullptr;
-    duct::scene::SceneWorld* sceneWorld = nullptr;
+    duct::scene::World* sceneWorld = nullptr;
     duct::scene::ComputeWorldTransforms* computeWorldTransforms = nullptr;
     duct::ecs::System* cameraSystem = nullptr;
     duct::jobs::JobSystem* jobSystem = nullptr;
     duct::io::VFS* vfs = nullptr;
     duct::resource::AssetRegistry* assetRegistry = nullptr;
-    duct::resource::ResourceRegistry* resourceRegistry = nullptr;
+    duct::resource::Registry* resourceRegistry = nullptr;
     RenderSceneCameraMode cameraMode = RenderSceneCameraMode::EcsWorldCamera;
 };
 
 struct EcsCameraRequest {};
 
 struct ExternalCameraRequest {
-    duct::scene::SceneCameraView view{};
+    duct::scene::CameraView view{};
 };
 
 using RenderSceneCameraInput = std::variant<EcsCameraRequest, ExternalCameraRequest>;

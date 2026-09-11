@@ -79,7 +79,7 @@ TEST(EnvironmentResource, DuctEnvRoundTripPreservesAllSegments) {
     auto bytes = std::move(bytesResult).Unwrap();
 
     auto loadedResult =
-        duct::resource::ResourceTraits<duct::resource::EnvironmentResource>::LoadFromBytes(bytes);
+        duct::resource::Traits<duct::resource::EnvironmentResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(loadedResult.IsOk()) << loadedResult.GetError().Message();
     auto loaded = std::move(loadedResult).Unwrap();
 
@@ -118,7 +118,7 @@ TEST(EnvironmentResource, BuiltinPolyHavenEnvironmentLoads) {
     ASSERT_FALSE(bytes.empty());
 
     auto loadedResult =
-        duct::resource::ResourceTraits<duct::resource::EnvironmentResource>::LoadFromBytes(bytes);
+        duct::resource::Traits<duct::resource::EnvironmentResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(loadedResult.IsOk()) << loadedResult.GetError().Message();
     const auto& loaded = loadedResult.Unwrap();
 

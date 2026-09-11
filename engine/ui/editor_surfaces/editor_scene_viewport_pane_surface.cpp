@@ -12,7 +12,7 @@
 #include <string_view>
 #include <utility>
 
-namespace duct::editor {
+namespace duct::editor::scene_viewport {
 
 namespace {
 
@@ -26,21 +26,17 @@ namespace {
            point.x < rect.max.x && point.y >= rect.min.y && point.y < rect.max.y;
 }
 
-[[nodiscard]] auto ComputeActivationAllowed(const SceneViewportPaneDesc& desc,
-                                            const dgui::Rect& imageRect,
-                                            const SceneViewportLayout& layout) noexcept
-    -> bool {
+[[nodiscard]] auto ComputeActivationAllowed(const PaneDesc& desc, const dgui::Rect& imageRect,
+                                            const Layout& layout) noexcept -> bool {
     if (!desc.interactionEnabled || !desc.viewportKeyboardOwned ||
-        desc.texture.state != SceneViewportTextureState::Valid ||
+        desc.texture.state != TextureState::Valid ||
         !ContainsPoint(imageRect, desc.input.pointerPosition)) {
         return false;
     }
-    return !SceneViewportChromeContainsPointer(layout, desc.model, desc.uiScale,
-                                                     desc.input.pointerPosition);
+    return !ChromeContainsPointer(layout, desc.model, desc.uiScale, desc.input.pointerPosition);
 }
 
-[[nodiscard]] auto BuildLayout(const SceneViewportPaneDesc& desc)
-    -> Result<SceneViewportLayout> {
+[[nodiscard]] auto BuildLayout(const PaneDesc& desc) -> Result<Layout> {
     const float gap = desc.metrics.quadCellGap * desc.uiScale.Value();
     const float width = desc.contentRect.Width();
     const float height = desc.contentRect.Height();
@@ -50,7 +46,7 @@ namespace {
     const float cellHeight = std::max(0.0F, height - verticalGap) * 0.5F;
     const float rightColumnX = desc.contentRect.min.x + cellWidth + horizontalGap;
     const float bottomRowY = desc.contentRect.min.y + cellHeight + verticalGap;
-    return Result<SceneViewportLayout>::Ok(
+    return Result<Layout>::Ok(
         {.viewport = desc.contentRect,
          .cells = {{{.min = desc.contentRect.min,
                      .max = {.x = desc.contentRect.min.x + cellWidth,
@@ -64,15 +60,13 @@ namespace {
          .occludedBottom = desc.contentRect.max.y});
 }
 
-[[nodiscard]] auto DrawPaneOverlay(dgui::Canvas& canvas,
-                                   const SceneViewportPaneDesc& desc,
-                                   const SceneViewportOverlayFrame& frame)
-    -> Result<SceneViewportOverlayResult> {
+[[nodiscard]] auto DrawPaneOverlay(dgui::Canvas& canvas, const PaneDesc& desc,
+                                   const OverlayFrame& frame) -> Result<OverlayResult> {
     if (desc.overlay == nullptr) {
-        return Result<SceneViewportOverlayResult>::Ok({});
+        return Result<OverlayResult>::Ok({});
     }
     if (!dgui::IsFiniteNonEmptyRect(frame.imageRect)) {
-        return Result<SceneViewportOverlayResult>::Ok({});
+        return Result<OverlayResult>::Ok({});
     }
     DUCT_TRY_ASSIGN(
         auto clip, canvas.BeginClipScope({.min = frame.imageRect.min, .max = frame.imageRect.max}));
@@ -83,32 +77,30 @@ namespace {
         if (clipEnd.IsErr()) {
             error = std::move(error).WithRelated(std::move(clipEnd).TakeError());
         }
-        return Result<SceneViewportOverlayResult>::Err(std::move(error));
+        return Result<OverlayResult>::Err(std::move(error));
     }
     if (clipEnd.IsErr()) {
-        return Result<SceneViewportOverlayResult>::Err(std::move(clipEnd).TakeError());
+        return Result<OverlayResult>::Err(std::move(clipEnd).TakeError());
     }
     return overlayResult;
 }
 
-[[nodiscard]] auto ScenePreviewAvailable(const SceneViewportPaneDesc& desc) noexcept -> bool {
-    return desc.texture.state == SceneViewportTextureState::Valid;
+[[nodiscard]] auto ScenePreviewAvailable(const PaneDesc& desc) noexcept -> bool {
+    return desc.texture.state == TextureState::Valid;
 }
 
-[[nodiscard]] auto ChromePointerClaimed(const SceneViewportLayout& layout,
-                                        const SceneViewportPaneDesc& desc) noexcept -> bool {
-    return SceneViewportChromeContainsPointer(layout, desc.model, desc.uiScale,
-                                                    desc.input.pointerPosition);
+[[nodiscard]] auto ChromePointerClaimed(const Layout& layout, const PaneDesc& desc) noexcept
+    -> bool {
+    return ChromeContainsPointer(layout, desc.model, desc.uiScale, desc.input.pointerPosition);
 }
 
 } // namespace
 
-auto ValidateSceneViewportPane(const SceneViewportPaneDesc& desc) -> Result<void> {
-    const bool product = desc.mode == SceneViewportPaneMode::Product;
-    const bool harness = desc.mode == SceneViewportPaneMode::VisualHarness;
-    const bool textureValid = desc.texture.state == SceneViewportTextureState::Valid;
-    const bool textureUnavailable =
-        desc.texture.state == SceneViewportTextureState::Unavailable;
+auto ValidatePane(const PaneDesc& desc) -> Result<void> {
+    const bool product = desc.mode == PaneMode::Product;
+    const bool harness = desc.mode == PaneMode::VisualHarness;
+    const bool textureValid = desc.texture.state == TextureState::Valid;
+    const bool textureUnavailable = desc.texture.state == TextureState::Unavailable;
     if (!IsFiniteNonInverted(desc.contentRect) || !std::isfinite(desc.uiScale.Value()) ||
         desc.uiScale.Value() <= 0.0F || !std::isfinite(desc.metrics.quadCellGap) ||
         desc.metrics.quadCellGap < 0.0F || (!product && !harness) ||
@@ -127,15 +119,14 @@ auto ValidateSceneViewportPane(const SceneViewportPaneDesc& desc) -> Result<void
                                  "Scene Viewport overlay requires a DGUI context",
                                  ErrorSubsystem::Editor);
     }
-    DUCT_TRY(ValidateSceneViewportModel(desc.model));
+    DUCT_TRY(ValidateModel(desc.model));
     DUCT_TRY_ASSIGN(auto layout, BuildLayout(desc));
-    return ValidateSceneViewportLayout(layout);
+    return ValidateLayout(layout);
 }
 
-auto BuildSceneViewportPaneGeometry(const SceneViewportPaneDesc& desc)
-    -> Result<SceneViewportPaneGeometry> {
-    DUCT_TRY(ValidateSceneViewportPane(desc));
-    SceneViewportPaneGeometry geometry{
+auto BuildPaneGeometry(const PaneDesc& desc) -> Result<PaneGeometry> {
+    DUCT_TRY(ValidatePane(desc));
+    PaneGeometry geometry{
         .paneRect = desc.contentRect,
         .imageRect = desc.contentRect,
         .dpiScale = 1.0F,
@@ -146,33 +137,31 @@ auto BuildSceneViewportPaneGeometry(const SceneViewportPaneDesc& desc)
         .imageFocused = desc.viewportKeyboardOwned,
         .imageHovered = ContainsPoint(desc.contentRect, desc.input.pointerPosition),
     };
-    return Result<SceneViewportPaneGeometry>::Ok(geometry);
+    return Result<PaneGeometry>::Ok(geometry);
 }
 
-auto DrawSceneViewportPane(dgui::Canvas& canvas, const SceneViewportPaneDesc& desc)
-    -> Result<SceneViewportPaneResult> {
-    DUCT_TRY(ValidateSceneViewportPane(desc));
+auto DrawPane(dgui::Canvas& canvas, const PaneDesc& desc) -> Result<PaneResult> {
+    DUCT_TRY(ValidatePane(desc));
     DUCT_TRY_ASSIGN(auto layout, BuildLayout(desc));
     if (desc.contentRect.Width() <= 0.0F || desc.contentRect.Height() <= 0.0F) {
-        DUCT_TRY_ASSIGN(auto geometry, BuildSceneViewportPaneGeometry(desc));
-        return Result<SceneViewportPaneResult>::Ok(
-            {.geometry = geometry,
-             .intents = {},
-             .chromePointerClaimed = false,
-             .scenePreviewAvailable = ScenePreviewAvailable(desc)});
+        DUCT_TRY_ASSIGN(auto geometry, BuildPaneGeometry(desc));
+        return Result<PaneResult>::Ok({.geometry = geometry,
+                                       .intents = {},
+                                       .chromePointerClaimed = false,
+                                       .scenePreviewAvailable = ScenePreviewAvailable(desc)});
     }
-    if (desc.texture.state == SceneViewportTextureState::Valid) {
+    if (desc.texture.state == TextureState::Valid) {
         DUCT_TRY(canvas.AddImage(desc.texture.texture, desc.contentRect.min, desc.contentRect.max,
                                  desc.texture.uv, desc.texture.tint));
-    } else if (desc.mode == SceneViewportPaneMode::Product) {
+    } else if (desc.mode == PaneMode::Product) {
         DUCT_TRY(
             canvas.AddRectFilled(desc.contentRect.min, desc.contentRect.max, desc.style.canvas));
         DUCT_TRY(canvas.AddText(desc.fonts.body,
                                 {.x = desc.contentRect.min.x + 12.0F * desc.uiScale.Value(),
                                  .y = desc.contentRect.min.y + 12.0F * desc.uiScale.Value()},
                                 desc.style.textMuted, desc.texture.unavailableReason));
-        DUCT_TRY_ASSIGN(auto geometry, BuildSceneViewportPaneGeometry(desc));
-        const SceneViewportOverlayFrame overlayFrame{
+        DUCT_TRY_ASSIGN(auto geometry, BuildPaneGeometry(desc));
+        const OverlayFrame overlayFrame{
             .imageRect = geometry.imageRect,
             .dpiScale = geometry.dpiScale,
             .input = desc.input,
@@ -182,18 +171,18 @@ auto DrawSceneViewportPane(dgui::Canvas& canvas, const SceneViewportPaneDesc& de
             .activationAllowed = false,
         };
         DUCT_TRY_ASSIGN(auto overlayClaim, DrawPaneOverlay(canvas, desc, overlayFrame));
-        return Result<SceneViewportPaneResult>::Ok({.geometry = geometry,
-                                                          .intents = {},
-                                                          .chromePointerClaimed = false,
-                                                          .scenePreviewAvailable = false,
-                                                          .overlayClaim = overlayClaim});
+        return Result<PaneResult>::Ok({.geometry = geometry,
+                                       .intents = {},
+                                       .chromePointerClaimed = false,
+                                       .scenePreviewAvailable = false,
+                                       .overlayClaim = overlayClaim});
     }
     auto style = desc.style;
-    if (desc.texture.state == SceneViewportTextureState::Valid) {
+    if (desc.texture.state == TextureState::Valid) {
         style.canvas &= 0x00FFFFFFU;
     }
-    DUCT_TRY_ASSIGN(auto geometry, BuildSceneViewportPaneGeometry(desc));
-    const SceneViewportOverlayFrame overlayFrame{
+    DUCT_TRY_ASSIGN(auto geometry, BuildPaneGeometry(desc));
+    const OverlayFrame overlayFrame{
         .imageRect = geometry.imageRect,
         .dpiScale = geometry.dpiScale,
         .input = desc.input,
@@ -203,36 +192,34 @@ auto DrawSceneViewportPane(dgui::Canvas& canvas, const SceneViewportPaneDesc& de
         .activationAllowed = ComputeActivationAllowed(desc, geometry.imageRect, layout),
     };
     DUCT_TRY_ASSIGN(auto overlayClaim, DrawPaneOverlay(canvas, desc, overlayFrame));
-    DUCT_TRY_ASSIGN(auto drawn, DrawSceneViewport(
-                                    canvas, {.layout = layout,
-                                             .model = desc.model,
-                                             .fonts = desc.fonts,
-                                             .style = style,
-                                             .uiScale = desc.uiScale,
-                                             .interactionEnabled = desc.interactionEnabled}));
-    if (desc.mode == SceneViewportPaneMode::Product && desc.interactionEnabled &&
-        ScenePreviewAvailable(desc) && !ChromePointerClaimed(layout, desc) &&
-        !overlayClaim.pointerHovered && !overlayClaim.pointerActive) {
+    DUCT_TRY_ASSIGN(auto drawn, Draw(canvas, {.layout = layout,
+                                              .model = desc.model,
+                                              .fonts = desc.fonts,
+                                              .style = style,
+                                              .uiScale = desc.uiScale,
+                                              .interactionEnabled = desc.interactionEnabled}));
+    if (desc.mode == PaneMode::Product && desc.interactionEnabled && ScenePreviewAvailable(desc) &&
+        !ChromePointerClaimed(layout, desc) && !overlayClaim.pointerHovered &&
+        !overlayClaim.pointerActive) {
         DUCT_TRY_ASSIGN(auto dropped,
                         canvas.AcceptDragDrop({.value = "editor.scene_viewport.asset_drop"},
                                               geometry.imageRect, kAssetDragPayloadType));
         if (dropped) {
             if (dropped->bytes.size() != sizeof(AssetDragPayload))
-                return Result<SceneViewportPaneResult>::Err(
-                    ErrorCode::InvalidData, "Asset drag payload size is invalid",
-                    ErrorSubsystem::Editor);
+                return Result<PaneResult>::Err(ErrorCode::InvalidData,
+                                               "Asset drag payload size is invalid",
+                                               ErrorSubsystem::Editor);
             AssetDragPayload payload;
             std::memcpy(&payload, dropped->bytes.data(), sizeof(payload));
             drawn.intents.emplace_back(DropAssetIntoSceneIntent{
                 payload, dropped->pointerPosition, geometry.imageRect, geometry.dpiScale});
         }
     }
-    return Result<SceneViewportPaneResult>::Ok(
-        {.geometry = geometry,
-         .intents = std::move(drawn.intents),
-         .chromePointerClaimed = ChromePointerClaimed(layout, desc),
-         .scenePreviewAvailable = ScenePreviewAvailable(desc),
-         .overlayClaim = overlayClaim});
+    return Result<PaneResult>::Ok({.geometry = geometry,
+                                   .intents = std::move(drawn.intents),
+                                   .chromePointerClaimed = ChromePointerClaimed(layout, desc),
+                                   .scenePreviewAvailable = ScenePreviewAvailable(desc),
+                                   .overlayClaim = overlayClaim});
 }
 
-} // namespace duct::editor
+} // namespace duct::editor::scene_viewport

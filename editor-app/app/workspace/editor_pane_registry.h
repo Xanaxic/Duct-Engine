@@ -21,7 +21,7 @@ struct PaneDescriptor {
     ui_theme::EditorIconRole icon = ui_theme::EditorIconRole::EditorPanel;
     PaneCategory category = PaneCategory::Panel;
     PaneCapabilities capabilities = PaneCapabilities::None;
-    WorkspaceSizeContract sizeContract;
+    workspace::SizeContract sizeContract;
     std::unique_ptr<IPaneProvider> provider;
 };
 

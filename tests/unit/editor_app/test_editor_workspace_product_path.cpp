@@ -22,7 +22,7 @@ struct WorkspaceFixture {
     std::optional<FrozenPaneRegistry> paneRegistry;
     std::optional<SceneWorkspacePaneKeys> paneKeys;
     std::optional<ProductLayout> productLayout;
-    std::optional<WorkspaceSession> session;
+    std::optional<::duct::editor::workspace::Session> session;
 };
 
 [[nodiscard]] auto MakeWorkspaceFixture() -> WorkspaceFixture {
@@ -38,14 +38,14 @@ struct WorkspaceFixture {
         std::move(BuildDefaultSceneWorkspaceLayout(*result.paneRegistry, *result.paneKeys,
                                                    result.productLayout->workspaceMetrics))
             .Unwrap();
-    WorkspaceAcceptedState accepted{
+    ::duct::editor::workspace::AcceptedState accepted{
         .layout = std::move(defaults.layout),
         .anchors = defaults.anchors,
-        .toolStation = WorkspaceToolStationState{},
+        .toolStation = ::duct::editor::workspace::ToolStationState{},
     };
-    result.session.emplace(
-        std::move(WorkspaceSession::Create(std::move(accepted), *result.paneRegistry))
-            .Unwrap());
+    result.session.emplace(std::move(::duct::editor::workspace::Session::Create(
+                                         std::move(accepted), *result.paneRegistry))
+                               .Unwrap());
     return result;
 }
 
@@ -123,7 +123,7 @@ TEST(EditorProductMainMenu, ProjectsStablePaneKeysFromRegistryAndAcceptedState) 
     auto fixture = MakeWorkspaceFixture();
     auto geometry =
         std::move(
-            SolveWorkspaceGeometry({
+            ::duct::editor::workspace::SolveGeometry({
                 .layout = fixture.session->AcceptedState().layout,
                 .paneRegistry = *fixture.paneRegistry,
                 .anchors = fixture.session->AcceptedState().anchors,
@@ -162,7 +162,7 @@ TEST(EditorProductMainMenu, ProjectsStablePaneKeysFromRegistryAndAcceptedState) 
 TEST(EditorViewportController, ObservesProductViewportWindowAndGeometry) {
     ViewportController viewport;
     viewport.BeginViewportLayoutFrame();
-    const SceneViewportPaneGeometry geometry{
+    const ::duct::editor::scene_viewport::PaneGeometry geometry{
         .paneRect = {.min = {0.0F, 0.0F}, .max = {800.0F, 600.0F}},
         .imageRect = {.min = {8.0F, 32.0F}, .max = {792.0F, 592.0F}},
         .dpiScale = 1.25F,

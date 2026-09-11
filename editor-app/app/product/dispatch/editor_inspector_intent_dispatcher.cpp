@@ -9,12 +9,12 @@
 namespace duct::editor {
 
 auto InspectorIntentDispatcher::Dispatch(InspectorUiState& state,
-                                               const InspectorProjection& projection,
-                                               std::span<const InspectorIntent> intents)
+                                         const InspectorProjection& projection,
+                                         std::span<const inspector::Intent> intents)
     -> Result<void> {
     InspectorUiState next = state;
-    for (const InspectorIntent& intent : intents) {
-        if (const auto* expanded = std::get_if<SetInspectorSectionExpandedIntent>(&intent)) {
+    for (const inspector::Intent& intent : intents) {
+        if (const auto* expanded = std::get_if<inspector::SetSectionExpandedIntent>(&intent)) {
             DUCT_TRY_ASSIGN(const InspectorSectionAddress address,
                             projection.ResolveSection(expanded->key));
             if (expanded->expanded) {
@@ -24,7 +24,7 @@ auto InspectorIntentDispatcher::Dispatch(InspectorUiState& state,
             }
             continue;
         }
-        if (const auto* scroll = std::get_if<SetInspectorScrollIntent>(&intent)) {
+        if (const auto* scroll = std::get_if<inspector::SetScrollIntent>(&intent)) {
             if (!std::isfinite(scroll->offset) || scroll->offset < 0.0F) {
                 return Result<void>::Err(ErrorCode::InvalidData,
                                          "Inspector scroll intent is invalid",
@@ -33,7 +33,7 @@ auto InspectorIntentDispatcher::Dispatch(InspectorUiState& state,
             next.scrollOffset = scroll->offset;
             continue;
         }
-        if (std::holds_alternative<EditInspectorPropertyIntent>(intent)) {
+        if (std::holds_alternative<inspector::EditPropertyIntent>(intent)) {
             return Result<void>::Err(
                 ErrorCode::InvalidState,
                 "Inspector property edits require EditorSceneEditCoordinator",

@@ -50,7 +50,7 @@ TEST(CameraSystem, ActivePerspectiveCameraWritesValidView) {
     duct::ecs::World world;
 
     // Set SceneViewport singleton.
-    world.SetSingleton<duct::scene::SceneViewport>(duct::scene::SceneViewport{16.0F / 9.0F});
+    world.SetSingleton<duct::scene::Viewport>(duct::scene::Viewport{16.0F / 9.0F});
 
     // Create camera entity.
     auto entity = world.CreateEntity();
@@ -79,7 +79,7 @@ TEST(CameraSystem, ActivePerspectiveCameraWritesValidView) {
     cs.OnUpdate();
 
     // Check SceneCameraView was written.
-    auto viewResult = world.GetSingleton<duct::scene::SceneCameraView>();
+    auto viewResult = world.GetSingleton<duct::scene::CameraView>();
     ASSERT_TRUE(viewResult.IsOk());
     const auto& view = viewResult.Unwrap().get();
 
@@ -119,7 +119,7 @@ TEST(CameraSystem, InactiveCameraNoActiveCamera) {
     duct::camera::CameraSystem cs(world);
     cs.OnUpdate();
 
-    auto viewResult = world.GetSingleton<duct::scene::SceneCameraView>();
+    auto viewResult = world.GetSingleton<duct::scene::CameraView>();
     ASSERT_TRUE(viewResult.IsOk());
     const auto& view = viewResult.Unwrap().get();
     EXPECT_TRUE(view.hasActiveCamera == false);
@@ -135,7 +135,7 @@ TEST(CameraSystem, NoCameraEntityHasNoActiveCamera) {
     duct::camera::CameraSystem cs(world);
     cs.OnUpdate();
 
-    auto viewResult = world.GetSingleton<duct::scene::SceneCameraView>();
+    auto viewResult = world.GetSingleton<duct::scene::CameraView>();
     ASSERT_TRUE(viewResult.IsOk());
     const auto& view = viewResult.Unwrap().get();
     EXPECT_TRUE(view.hasActiveCamera == false);
@@ -172,7 +172,7 @@ TEST(CameraSystem, InvalidFovSkipsCamera) {
     duct::camera::CameraSystem cs(world);
     cs.OnUpdate();
 
-    auto viewResult = world.GetSingleton<duct::scene::SceneCameraView>();
+    auto viewResult = world.GetSingleton<duct::scene::CameraView>();
     ASSERT_TRUE(viewResult.IsOk());
     const auto& view = viewResult.Unwrap().get();
     EXPECT_TRUE(view.hasActiveCamera == false);
@@ -223,7 +223,7 @@ TEST(CameraSystem, HighestPriorityWins) {
     duct::camera::CameraSystem cs(world);
     cs.OnUpdate();
 
-    auto viewResult = world.GetSingleton<duct::scene::SceneCameraView>();
+    auto viewResult = world.GetSingleton<duct::scene::CameraView>();
     ASSERT_TRUE(viewResult.IsOk());
     const auto& view = viewResult.Unwrap().get();
     EXPECT_TRUE(view.hasActiveCamera == true);
@@ -274,7 +274,7 @@ TEST(CameraSystem, PriorityTieResolvedByLowerIndex) {
     duct::camera::CameraSystem cs(world);
     cs.OnUpdate();
 
-    auto viewResult = world.GetSingleton<duct::scene::SceneCameraView>();
+    auto viewResult = world.GetSingleton<duct::scene::CameraView>();
     ASSERT_TRUE(viewResult.IsOk());
     const auto& view = viewResult.Unwrap().get();
     EXPECT_TRUE(view.hasActiveCamera == true);
@@ -289,7 +289,7 @@ TEST(CameraSystem, PriorityTieResolvedByLowerIndex) {
 TEST(CameraSystem, OrthographicProjectionSucceeds) {
     duct::ecs::World world;
 
-    world.SetSingleton<duct::scene::SceneViewport>(duct::scene::SceneViewport{16.0F / 9.0F});
+    world.SetSingleton<duct::scene::Viewport>(duct::scene::Viewport{16.0F / 9.0F});
 
     auto entity = world.CreateEntity();
     EXPECT_TRUE(!entity.IsNull());
@@ -314,7 +314,7 @@ TEST(CameraSystem, OrthographicProjectionSucceeds) {
     duct::camera::CameraSystem cs(world);
     cs.OnUpdate();
 
-    auto viewResult = world.GetSingleton<duct::scene::SceneCameraView>();
+    auto viewResult = world.GetSingleton<duct::scene::CameraView>();
     ASSERT_TRUE(viewResult.IsOk());
     const auto& view = viewResult.Unwrap().get();
     EXPECT_TRUE(view.hasActiveCamera == true);
@@ -332,7 +332,7 @@ TEST(CameraSystem, ViewportAspectChangeReflected) {
     duct::ecs::World world;
 
     // Use a non-default aspect ratio (4:3).
-    world.SetSingleton<duct::scene::SceneViewport>(duct::scene::SceneViewport{4.0F / 3.0F});
+    world.SetSingleton<duct::scene::Viewport>(duct::scene::Viewport{4.0F / 3.0F});
 
     auto entity = world.CreateEntity();
     EXPECT_TRUE(!entity.IsNull());
@@ -354,7 +354,7 @@ TEST(CameraSystem, ViewportAspectChangeReflected) {
     duct::camera::CameraSystem cs(world);
     cs.OnUpdate();
 
-    auto viewResult = world.GetSingleton<duct::scene::SceneCameraView>();
+    auto viewResult = world.GetSingleton<duct::scene::CameraView>();
     ASSERT_TRUE(viewResult.IsOk());
     const auto& view = viewResult.Unwrap().get();
     EXPECT_TRUE(view.hasActiveCamera == true);
@@ -364,11 +364,11 @@ TEST(CameraSystem, ViewportAspectChangeReflected) {
     auto projWithAspect = view.projectionMatrix;
 
     // Now change aspect ratio and re-run.
-    world.SetSingleton<duct::scene::SceneViewport>(duct::scene::SceneViewport{16.0F / 9.0F});
+    world.SetSingleton<duct::scene::Viewport>(duct::scene::Viewport{16.0F / 9.0F});
 
     cs.OnUpdate();
 
-    auto viewResult2 = world.GetSingleton<duct::scene::SceneCameraView>();
+    auto viewResult2 = world.GetSingleton<duct::scene::CameraView>();
     ASSERT_TRUE(viewResult2.IsOk());
     const auto& view2 = viewResult2.Unwrap().get();
     EXPECT_TRUE(view2.hasActiveCamera == true);
@@ -403,7 +403,7 @@ TEST(CameraSystem, WritesEveryFrameNoStaleData) {
         duct::camera::CameraSystem cs(world);
         cs.OnUpdate();
 
-        auto viewResult = world.GetSingleton<duct::scene::SceneCameraView>();
+        auto viewResult = world.GetSingleton<duct::scene::CameraView>();
         ASSERT_TRUE(viewResult.IsOk());
         EXPECT_TRUE(viewResult.Unwrap().get().hasActiveCamera == true);
     }
@@ -419,7 +419,7 @@ TEST(CameraSystem, WritesEveryFrameNoStaleData) {
         duct::camera::CameraSystem cs(world);
         cs.OnUpdate();
 
-        auto viewResult = world.GetSingleton<duct::scene::SceneCameraView>();
+        auto viewResult = world.GetSingleton<duct::scene::CameraView>();
         ASSERT_TRUE(viewResult.IsOk());
         EXPECT_TRUE(viewResult.Unwrap().get().hasActiveCamera == false);
     }
@@ -454,7 +454,7 @@ TEST(CameraSystem, MissingViewportDefaultsTo16by9) {
     duct::camera::CameraSystem cs(world);
     cs.OnUpdate();
 
-    auto viewResult = world.GetSingleton<duct::scene::SceneCameraView>();
+    auto viewResult = world.GetSingleton<duct::scene::CameraView>();
     ASSERT_TRUE(viewResult.IsOk());
     const auto& view = viewResult.Unwrap().get();
     EXPECT_TRUE(view.hasActiveCamera == true);
@@ -469,7 +469,7 @@ TEST(CameraSystem, MissingViewportDefaultsTo16by9) {
 TEST(CameraSystem, InvalidViewportAspectWritesInvalidView) {
     duct::ecs::World world;
 
-    world.SetSingleton<duct::scene::SceneViewport>(duct::scene::SceneViewport{0.0F});
+    world.SetSingleton<duct::scene::Viewport>(duct::scene::Viewport{0.0F});
 
     auto entity = world.CreateEntity();
     EXPECT_TRUE(!entity.IsNull());
@@ -487,7 +487,7 @@ TEST(CameraSystem, InvalidViewportAspectWritesInvalidView) {
     duct::camera::CameraSystem cs(world);
     cs.OnUpdate();
 
-    auto viewResult = world.GetSingleton<duct::scene::SceneCameraView>();
+    auto viewResult = world.GetSingleton<duct::scene::CameraView>();
     ASSERT_TRUE(viewResult.IsOk());
     const auto& view = viewResult.Unwrap().get();
     EXPECT_TRUE(view.hasActiveCamera == false);
@@ -514,7 +514,7 @@ TEST(CameraSystem, CameraWithoutLocalToWorldNotIterated) {
     duct::camera::CameraSystem cs(world);
     cs.OnUpdate();
 
-    auto viewResult = world.GetSingleton<duct::scene::SceneCameraView>();
+    auto viewResult = world.GetSingleton<duct::scene::CameraView>();
     ASSERT_TRUE(viewResult.IsOk());
     EXPECT_TRUE(viewResult.Unwrap().get().hasActiveCamera == false);
 }

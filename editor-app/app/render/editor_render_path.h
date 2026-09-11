@@ -102,7 +102,7 @@ class EditorRenderPath final : public duct::app::IRenderPath,
     ServiceSupplementalRetirements(duct::app::EngineContext& engine)
         -> duct::Result<void> override;
 
-    [[nodiscard]] auto PhysicalizeFrameGraph(duct::frame_graph::FrameGraph& graph,
+    [[nodiscard]] auto PhysicalizeFrameGraph(duct::frame_graph::Graph& graph,
                                              duct::app::FrameResourceContext frameResource,
                                              duct::rhi::GpuRetirementToken rollbackToken)
         -> duct::Result<duct::frame_graph::Physicalization> override;

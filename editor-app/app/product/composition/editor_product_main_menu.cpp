@@ -63,12 +63,11 @@ auto EmitPaneToggle(const MainMenuPaneItem& pane, MainMenuResult& result)
 } // namespace
 
 auto BuildMainMenuModel(const FrozenPaneRegistry& paneRegistry,
-                                  const WorkspaceAcceptedState& acceptedState)
-    -> Result<MainMenuModel> {
-    DUCT_TRY(ValidateWorkspaceAcceptedState(acceptedState, paneRegistry));
+                        const workspace::AcceptedState& acceptedState) -> Result<MainMenuModel> {
+    DUCT_TRY(workspace::ValidateAcceptedState(acceptedState, paneRegistry));
     std::unordered_set<std::string> visiblePanes;
     for (const auto& node : acceptedState.layout.nodes.Nodes()) {
-        const auto* group = std::get_if<WorkspacePaneGroup>(&node.content);
+        const auto* group = std::get_if<workspace::PaneGroup>(&node.content);
         if (group == nullptr) {
             continue;
         }

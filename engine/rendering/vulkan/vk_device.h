@@ -14,18 +14,18 @@
 
 namespace duct::rhi::vulkan {
 
-class VulkanBuffer;
-class VulkanCommandList;
-class VulkanDescriptorLayout;
-class VulkanGraphicsPipeline;
-class VulkanInstance;
-class VulkanPipelineLayout;
-class VulkanSampler;
-class VulkanShaderModule;
-class VulkanSwapchain;
-class VulkanTexture;
+class Buffer;
+class CommandList;
+class DescriptorLayout;
+class GraphicsPipeline;
+class Instance;
+class PipelineLayout;
+class Sampler;
+class ShaderModule;
+class Swapchain;
+class Texture;
 
-struct VulkanPresentationImageBinding {
+struct PresentationImageBinding {
     VkImage image = VK_NULL_HANDLE;
     VkImageView imageView = VK_NULL_HANDLE;
     VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -37,19 +37,19 @@ struct VulkanPresentationImageBinding {
 
 // Full VulkanDevice implementation.
 // PIMPL — Vulkan types are hidden from the public RHI header.
-class VulkanDevice final : public Device {
+class Device final : public rhi::Device {
   public:
     // Factory — creates the device and explicitly named primary presentation target.
     static auto Create(const Config& config, const AdapterInfo& adapter,
                        const platform::Window& window) -> Result<DeviceCreateResult>;
 
-    VulkanDevice() noexcept;
-    ~VulkanDevice() override;
+    Device() noexcept;
+    ~Device() override;
 
-    VulkanDevice(const VulkanDevice&) = delete;
-    auto operator=(const VulkanDevice&) -> VulkanDevice& = delete;
-    VulkanDevice(VulkanDevice&& other) noexcept;
-    auto operator=(VulkanDevice&& other) noexcept -> VulkanDevice&;
+    Device(const Device&) = delete;
+    auto operator=(const Device&) -> Device& = delete;
+    Device(Device&& other) noexcept;
+    auto operator=(Device&& other) noexcept -> Device&;
 
     // ── Device overrides ──────────────────────────────────────
     [[nodiscard]] Backend GetBackend() const noexcept override;
@@ -86,7 +86,7 @@ class VulkanDevice final : public Device {
     [[nodiscard]] auto CaptureDescriptorHeapDiagnostics() const
         -> DescriptorHeapDiagnostics override;
     [[nodiscard]] auto GetFrameResourceContext() const -> Result<FrameResourceContext> override;
-    [[nodiscard]] auto BeginCommandList() -> Result<CommandList*> override;
+    [[nodiscard]] auto BeginCommandList() -> Result<rhi::CommandList*> override;
 
     // ── Resource creation ────────────────────────────────────────
     auto CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> override;
@@ -150,7 +150,7 @@ class VulkanDevice final : public Device {
     auto UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<void> override;
 
     // ── Submit / Present ─────────────────────────────────────────
-    auto SubmitAndPresent(PresentationBatch&& batch, CommandList& cmdList)
+    auto SubmitAndPresent(PresentationBatch&& batch, rhi::CommandList& cmdList)
         -> Result<SubmitPresentationBatchOutcome> override;
     [[nodiscard]] auto ReleasePresentationTarget(PresentationTargetHandle target)
         -> Result<PresentationTargetRetirementTicket> override;
@@ -165,27 +165,24 @@ class VulkanDevice final : public Device {
     [[nodiscard]] VkInstance GetVkInstance() const noexcept;
     [[nodiscard]] std::uint32_t GetGraphicsQueueFamily() const noexcept;
     [[nodiscard]] auto ResolveActivePresentationImage(PresentationTargetHandle target) const
-        -> Result<VulkanPresentationImageBinding>;
+        -> Result<PresentationImageBinding>;
     [[nodiscard]] auto CommitActivePresentationImageLayout(PresentationTargetHandle target,
                                                            VkImageLayout layout) -> Result<void>;
 
     // Internal accessors for Vulkan backend classes.
-    [[nodiscard]] auto GetBuffer(BufferHandle handle)
-        -> Result<std::reference_wrapper<VulkanBuffer>>;
+    [[nodiscard]] auto GetBuffer(BufferHandle handle) -> Result<std::reference_wrapper<Buffer>>;
     [[nodiscard]] auto GetShaderModule(ShaderHandle handle)
-        -> Result<std::reference_wrapper<VulkanShaderModule>>;
+        -> Result<std::reference_wrapper<ShaderModule>>;
     [[nodiscard]] auto GetPipelineLayout(PipelineHandle handle)
-        -> Result<std::reference_wrapper<VulkanPipelineLayout>>;
+        -> Result<std::reference_wrapper<PipelineLayout>>;
     [[nodiscard]] auto GetGraphicsPipeline(PipelineHandle handle)
-        -> Result<std::reference_wrapper<VulkanGraphicsPipeline>>;
-    [[nodiscard]] auto GetTexture(TextureHandle handle)
-        -> Result<std::reference_wrapper<VulkanTexture>>;
+        -> Result<std::reference_wrapper<GraphicsPipeline>>;
+    [[nodiscard]] auto GetTexture(TextureHandle handle) -> Result<std::reference_wrapper<Texture>>;
     [[nodiscard]] auto GetTextureLayout(TextureHandle handle) const -> Result<VkImageLayout>;
     void SetTextureLayout(TextureHandle handle, VkImageLayout layout) noexcept;
-    [[nodiscard]] auto GetSampler(SamplerHandle handle)
-        -> Result<std::reference_wrapper<VulkanSampler>>;
+    [[nodiscard]] auto GetSampler(SamplerHandle handle) -> Result<std::reference_wrapper<Sampler>>;
     [[nodiscard]] auto GetDescriptorLayout(BindGroupLayoutHandle handle)
-        -> Result<std::reference_wrapper<VulkanDescriptorLayout>>;
+        -> Result<std::reference_wrapper<DescriptorLayout>>;
     [[nodiscard]] auto GetDescriptorSet(BindGroupHandle handle) -> Result<VkDescriptorSet>;
     [[nodiscard]] auto ValidateBindGroupBinding(std::uint32_t groupIndex,
                                                 PipelineHandle pipelineLayout,

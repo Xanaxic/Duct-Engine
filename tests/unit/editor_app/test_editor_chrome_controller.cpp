@@ -94,7 +94,7 @@ TEST(ProjectManagerChrome, KeepsNativeMaximizeHitTestWithClientDrawnPresentation
         .rect = duct::platform::WindowChromeRect{.x = 0, .y = 6, .width = 10, .height = 58},
     });
 
-    duct::editor::detail::ConfigureProjectManagerMaximizeButton(provider);
+    duct::editor::project_manager::ConfigureMaximizeButton(provider);
 
     ASSERT_EQ(provider.regions.size(), 2U);
     EXPECT_EQ(provider.maximizeButtonPaintPolicy,
@@ -107,11 +107,11 @@ TEST(ProjectManagerChrome, ExecutesMaximizeOnlyWhenClientOwnsTheAction) {
     duct::platform::WindowChromeCapabilities capabilities;
     capabilities.maximizeButtonActionOwner =
         duct::platform::WindowMaximizeButtonActionOwner::Client;
-    EXPECT_TRUE(duct::editor::detail::ShouldExecuteProjectManagerMaximizeAction(capabilities));
+    EXPECT_TRUE(duct::editor::project_manager::ShouldExecuteMaximizeAction(capabilities));
 
     capabilities.maximizeButtonActionOwner =
         duct::platform::WindowMaximizeButtonActionOwner::Platform;
-    EXPECT_FALSE(duct::editor::detail::ShouldExecuteProjectManagerMaximizeAction(capabilities));
+    EXPECT_FALSE(duct::editor::project_manager::ShouldExecuteMaximizeAction(capabilities));
 }
 
 TEST(EditorChromeController, BuildsCustomChromeHitTestSnapshotFromLayoutTokens) {

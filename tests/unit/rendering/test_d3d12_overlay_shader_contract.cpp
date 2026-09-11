@@ -29,23 +29,23 @@ namespace {
 }
 
 TEST(D3D12OverlayShaderContract, AcceptsCheckedInAnalyticGridDxilPackages) {
-    auto library = duct::shader::ShaderLibrary::LoadFromPackageRoot(ShaderRoot());
+    auto library = duct::shader::Library::LoadFromPackageRoot(ShaderRoot());
     ASSERT_TRUE(library.IsOk()) << std::string(library.GetError().Message());
 
-    duct::shader::ShaderVariantKey key;
-    key.shader = duct::shader::ShaderId{duct::render_overlays::kAnalyticGridShaderId};
+    duct::shader::VariantKey key;
+    key.shader = duct::shader::Id{duct::render_overlays::kAnalyticGridShaderId};
     key.variant = duct::render_overlays::kAnalyticGridShaderVariant;
     key.entryPoint =
-        duct::shader::ShaderEntryPointId{duct::render_overlays::kAnalyticGridShaderEntryPoint};
+        duct::shader::EntryPointId{duct::render_overlays::kAnalyticGridShaderEntryPoint};
 
-    auto vertex = library.Unwrap().FindVariantStage(key, duct::shader::ShaderStage::Vertex,
+    auto vertex = library.Unwrap().FindVariantStage(key, duct::shader::Stage::Vertex,
                                                     duct::rhi::Backend::D3D12);
     ASSERT_TRUE(vertex.IsOk()) << vertex.GetError().Message();
     EXPECT_EQ(vertex.Unwrap().bytecode.format, duct::rhi::ShaderBytecodeFormat::Dxil);
     EXPECT_FALSE(vertex.Unwrap().bytecode.bytes.empty());
     EXPECT_NE(vertex.Unwrap().sourcePath.find(".dxil"), std::string::npos);
 
-    auto fragment = library.Unwrap().FindVariantStage(key, duct::shader::ShaderStage::Fragment,
+    auto fragment = library.Unwrap().FindVariantStage(key, duct::shader::Stage::Fragment,
                                                       duct::rhi::Backend::D3D12);
     ASSERT_TRUE(fragment.IsOk()) << fragment.GetError().Message();
     EXPECT_EQ(fragment.Unwrap().bytecode.format, duct::rhi::ShaderBytecodeFormat::Dxil);
@@ -68,17 +68,16 @@ TEST(D3D12OverlayShaderContract, AnalyticGridPushConstantsFollowZeroBindGroupSpa
 }
 
 TEST(D3D12OverlayShaderContract, AcceptsCheckedInEditorSelectionDxilPackages) {
-    auto library = duct::shader::ShaderLibrary::LoadFromPackageRoot(ShaderRoot());
+    auto library = duct::shader::Library::LoadFromPackageRoot(ShaderRoot());
     ASSERT_TRUE(library.IsOk()) << std::string(library.GetError().Message());
 
-    duct::shader::ShaderVariantKey key;
-    key.shader = duct::shader::ShaderId{duct::render_overlays::kEditorSelectionOutlineShaderId};
+    duct::shader::VariantKey key;
+    key.shader = duct::shader::Id{duct::render_overlays::kEditorSelectionOutlineShaderId};
     key.variant = duct::render_overlays::kEditorSelectionShaderVariant;
     key.entryPoint =
-        duct::shader::ShaderEntryPointId{duct::render_overlays::kEditorSelectionShaderEntryPoint};
+        duct::shader::EntryPointId{duct::render_overlays::kEditorSelectionShaderEntryPoint};
 
-    for (const auto stage :
-         {duct::shader::ShaderStage::Vertex, duct::shader::ShaderStage::Fragment}) {
+    for (const auto stage : {duct::shader::Stage::Vertex, duct::shader::Stage::Fragment}) {
         auto package = library.Unwrap().FindVariantStage(key, stage, duct::rhi::Backend::D3D12);
         ASSERT_TRUE(package.IsOk()) << package.GetError().Message();
         EXPECT_EQ(package.Unwrap().bytecode.format, duct::rhi::ShaderBytecodeFormat::Dxil);

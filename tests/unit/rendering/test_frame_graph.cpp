@@ -173,7 +173,7 @@ auto MakeImportedBufferDesc() -> duct::frame_graph::BufferDesc {
 }
 
 TEST(FrameGraph, BeginPassRejectsEmptyName) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
 
     auto result =
         graph.GetBuilder().BeginPass("", duct::frame_graph::PassType::Graphics, OkCallback());
@@ -183,7 +183,7 @@ TEST(FrameGraph, BeginPassRejectsEmptyName) {
 }
 
 TEST(FrameGraph, BeginPassRejectsNullCallback) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
 
     auto result =
         graph.GetBuilder().BeginPass("no_callback", duct::frame_graph::PassType::Graphics, {});
@@ -193,7 +193,7 @@ TEST(FrameGraph, BeginPassRejectsNullCallback) {
 }
 
 TEST(FrameGraph, CreateResourceDeclarationsRejectInvalidDescriptors) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
 
     auto invalidTexture = MakeTextureDesc();
@@ -218,7 +218,7 @@ TEST(FrameGraph, CreateResourceDeclarationsRejectInvalidDescriptors) {
 }
 
 TEST(FrameGraph, CompileEmptyGraphCreatesEmptyPlan) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
 
     ASSERT_TRUE(graph.Compile().IsOk());
     auto plan = graph.GetCompilePlan();
@@ -229,7 +229,7 @@ TEST(FrameGraph, CompileEmptyGraphCreatesEmptyPlan) {
 }
 
 TEST(FrameGraph, PhysicalizationRequirementNeedsCompiledGraph) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
 
     auto requirement = graph.RequiresTransientPhysicalization();
 
@@ -238,7 +238,7 @@ TEST(FrameGraph, PhysicalizationRequirementNeedsCompiledGraph) {
 }
 
 TEST(FrameGraph, CompiledEmptyGraphDoesNotRequirePhysicalization) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     ASSERT_TRUE(graph.Compile().IsOk());
 
     auto requirement = graph.RequiresTransientPhysicalization();
@@ -248,7 +248,7 @@ TEST(FrameGraph, CompiledEmptyGraphDoesNotRequirePhysicalization) {
 }
 
 TEST(FrameGraph, GetCompilePlanBeforeCompileFails) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
 
     auto plan = graph.GetCompilePlan();
 
@@ -257,7 +257,7 @@ TEST(FrameGraph, GetCompilePlanBeforeCompileFails) {
 }
 
 TEST(FrameGraph, CompileSingleBuilderPassCreatesPlan) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     ASSERT_TRUE(graph.GetBuilder()
                     .BeginPass("single", duct::frame_graph::PassType::Graphics, OkCallback())
                     .IsOk());
@@ -272,7 +272,7 @@ TEST(FrameGraph, CompileSingleBuilderPassCreatesPlan) {
 }
 
 TEST(FrameGraph, CompileDuplicateNameFails) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     ASSERT_TRUE(graph.GetBuilder()
                     .BeginPass("duplicate", duct::frame_graph::PassType::Graphics, OkCallback())
                     .IsOk());
@@ -287,7 +287,7 @@ TEST(FrameGraph, CompileDuplicateNameFails) {
 }
 
 TEST(FrameGraph, ExecuteWithoutCompileFails) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     ASSERT_TRUE(graph.GetBuilder()
                     .BeginPass("test", duct::frame_graph::PassType::Graphics, OkCallback())
                     .IsOk());
@@ -301,7 +301,7 @@ TEST(FrameGraph, ExecuteWithoutCompileFails) {
 }
 
 TEST(FrameGraph, ExecuteCompiledEmptyGraph) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     ASSERT_TRUE(graph.Compile().IsOk());
     MockDevice device;
     MockCommandList cmdList;
@@ -312,7 +312,7 @@ TEST(FrameGraph, ExecuteCompiledEmptyGraph) {
 }
 
 TEST(FrameGraph, ExecuteSinglePass) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     bool executed = false;
     ASSERT_TRUE(graph.GetBuilder()
                     .BeginPass("test_pass", duct::frame_graph::PassType::Graphics,
@@ -331,7 +331,7 @@ TEST(FrameGraph, ExecuteSinglePass) {
 }
 
 TEST(FrameGraph, ExecuteMultiplePassesInPlanOrder) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     std::vector<int> order;
     ASSERT_TRUE(graph.GetBuilder()
                     .BeginPass("first", duct::frame_graph::PassType::Graphics,
@@ -366,7 +366,7 @@ TEST(FrameGraph, ExecuteMultiplePassesInPlanOrder) {
 }
 
 TEST(FrameGraph, ExecuteStopsAtFirstFailureAndReportsPassName) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     bool secondExecuted = false;
     ASSERT_TRUE(graph.GetBuilder()
                     .BeginPass("fail_pass", duct::frame_graph::PassType::Graphics,
@@ -396,7 +396,7 @@ TEST(FrameGraph, ExecuteStopsAtFirstFailureAndReportsPassName) {
 }
 
 TEST(FrameGraph, MutationAfterCompileInvalidatesPlanAndExecute) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     ASSERT_TRUE(graph.GetBuilder()
                     .BeginPass("first", duct::frame_graph::PassType::Graphics, OkCallback())
                     .IsOk());
@@ -412,7 +412,7 @@ TEST(FrameGraph, MutationAfterCompileInvalidatesPlanAndExecute) {
 }
 
 TEST(FrameGraph, ResetClearsCompiledPlan) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     ASSERT_TRUE(graph.GetBuilder()
                     .BeginPass("test", duct::frame_graph::PassType::Graphics, OkCallback())
                     .IsOk());
@@ -456,7 +456,7 @@ TEST(FrameGraph, BackbufferHandleRequiresExplicitImport) {
 }
 
 TEST(FrameGraph, ImportedPresentationTargetCanBeReferencedByPlan) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto backbuffer = ImportPrimaryPresentationTarget(builder, "primary").Unwrap();
     ASSERT_EQ(backbuffer, 0U);
@@ -480,7 +480,7 @@ TEST(FrameGraph, ImportedPresentationTargetCanBeReferencedByPlan) {
 }
 
 TEST(FrameGraph, ImportedTextureCanBeReferencedByPlan) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto texture = duct::rhi::TextureHandle{41, 7};
     const auto imported = builder.ImportTexture("SceneColor", texture, MakeImportedTextureDesc());
@@ -507,7 +507,7 @@ TEST(FrameGraph, ImportedTextureCanBeReferencedByPlan) {
 }
 
 TEST(FrameGraph, TransferPassClosesPresentationSnapshotCopyStates) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto backbuffer = ImportPrimaryPresentationTarget(builder).Unwrap();
     auto snapshotDesc = MakeImportedTextureDesc();
@@ -552,7 +552,7 @@ TEST(FrameGraph, TransferPassClosesPresentationSnapshotCopyStates) {
 }
 
 TEST(FrameGraph, NewlyCreatedImportedSnapshotAllowsExplicitDiscardBeforeCopyWrite) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     auto snapshotDesc = MakeImportedTextureDesc();
     snapshotDesc.initialState = duct::rhi::ResourceState::Undefined;
@@ -572,7 +572,7 @@ TEST(FrameGraph, NewlyCreatedImportedSnapshotAllowsExplicitDiscardBeforeCopyWrit
 }
 
 TEST(FrameGraph, DiscardBeforeFirstWriteRejectsReadOrNonCopyInitialization) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     auto snapshotDesc = MakeImportedTextureDesc();
     snapshotDesc.initialState = duct::rhi::ResourceState::Undefined;
@@ -592,7 +592,7 @@ TEST(FrameGraph, DiscardBeforeFirstWriteRejectsReadOrNonCopyInitialization) {
 }
 
 TEST(FrameGraph, ImportedTextureRequiresConcreteInitialState) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto desc = MakeImportedTextureDesc();
     desc.initialState = duct::rhi::ResourceState::Undefined;
     const auto texture =
@@ -613,7 +613,7 @@ TEST(FrameGraph, ImportedTextureRequiresConcreteInitialState) {
 }
 
 TEST(FrameGraph, TransientBufferCanBeDeclaredAndReferencedByPlan) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto buffer = builder.CreateBuffer(MakeBufferDesc()).Unwrap();
     ASSERT_NE(buffer, duct::frame_graph::kInvalidResourceHandle);
@@ -642,7 +642,7 @@ TEST(FrameGraph, TransientBufferCanBeDeclaredAndReferencedByPlan) {
 }
 
 TEST(FrameGraph, ImportedBufferRequiresOwnershipSizeUsageAndValidHandle) {
-    duct::frame_graph::FrameGraph missingOwnershipGraph;
+    duct::frame_graph::Graph missingOwnershipGraph;
     auto invalid = MakeImportedBufferDesc();
     invalid.importedOwnership = duct::frame_graph::ImportedResourceOwnership::Unknown;
     const auto missingOwnership = missingOwnershipGraph.GetBuilder().ImportBuffer(
@@ -663,7 +663,7 @@ TEST(FrameGraph, ImportedBufferRequiresOwnershipSizeUsageAndValidHandle) {
     EXPECT_NE(std::string(missingOwnershipResult.GetError().Message()).find("ownership"),
               std::string::npos);
 
-    duct::frame_graph::FrameGraph zeroSizeGraph;
+    duct::frame_graph::Graph zeroSizeGraph;
     auto zeroSize = MakeImportedBufferDesc();
     zeroSize.sizeBytes = 0;
     const auto zeroSizeBuffer = zeroSizeGraph.GetBuilder().ImportBuffer(
@@ -684,7 +684,7 @@ TEST(FrameGraph, ImportedBufferRequiresOwnershipSizeUsageAndValidHandle) {
     EXPECT_NE(std::string(zeroSizeResult.GetError().Message()).find("zero size"),
               std::string::npos);
 
-    duct::frame_graph::FrameGraph invalidHandleGraph;
+    duct::frame_graph::Graph invalidHandleGraph;
     const auto invalidHandle = invalidHandleGraph.GetBuilder().ImportBuffer(
         "FrameConstants", duct::rhi::BufferHandle{}, MakeImportedBufferDesc());
     ASSERT_TRUE(
@@ -704,7 +704,7 @@ TEST(FrameGraph, ImportedBufferRequiresOwnershipSizeUsageAndValidHandle) {
         std::string(invalidHandleResult.GetError().Message()).find("invalid RHI buffer handle"),
         std::string::npos);
 
-    duct::frame_graph::FrameGraph missingInitialStateGraph;
+    duct::frame_graph::Graph missingInitialStateGraph;
     auto missingInitialStateDesc = MakeImportedBufferDesc();
     missingInitialStateDesc.initialState = duct::rhi::ResourceState::Undefined;
     const auto missingInitialState = missingInitialStateGraph.GetBuilder().ImportBuffer(
@@ -727,7 +727,7 @@ TEST(FrameGraph, ImportedBufferRequiresOwnershipSizeUsageAndValidHandle) {
 }
 
 TEST(FrameGraph, ExecuteContextResolvesOnlyDeclaredBufferIntent) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto bufferHandle = duct::rhi::BufferHandle{12, 4};
     const auto resource = builder.ImportHistoryBuffer(
@@ -769,7 +769,7 @@ TEST(FrameGraph, ExecuteContextResolvesOnlyDeclaredBufferIntent) {
 }
 
 TEST(FrameGraph, ExecuteAppliesImportedBufferWriteReadBarriersThroughBatchedResourceTransitions) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto buffer = builder.ImportBuffer("FrameConstants", duct::rhi::BufferHandle{15, 2},
                                              MakeImportedBufferDesc());
@@ -814,7 +814,7 @@ TEST(FrameGraph, ExecuteAppliesImportedBufferWriteReadBarriersThroughBatchedReso
 }
 
 TEST(FrameGraph, DepthAttachmentAppearsInCompilePlan) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     auto depthDesc = MakeImportedTextureDesc();
     depthDesc.format = duct::rhi::Format::D32_SFloat;
@@ -842,7 +842,7 @@ TEST(FrameGraph, DepthAttachmentAppearsInCompilePlan) {
 }
 
 TEST(FrameGraph, DepthReadAttachmentAppearsAsReadUseAndTransitionsFromDepthWrite) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     auto depthDesc = MakeImportedTextureDesc();
     depthDesc.format = duct::rhi::Format::D32_SFloat;
@@ -918,7 +918,7 @@ TEST(FrameGraph, DepthReadAttachmentRejectsWriteLikeLoadStoreOps) {
 }
 
 TEST(FrameGraph, TextureReadAccessAppearsInCompilePlan) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto texture = builder.ImportTexture("SampleInput", duct::rhi::TextureHandle{44, 1},
                                                MakeImportedTextureDesc());
@@ -945,7 +945,7 @@ TEST(FrameGraph, TextureReadAccessAppearsInCompilePlan) {
 }
 
 TEST(FrameGraph, InvalidTextureDescFailsDeclaration) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto invalid = MakeTextureDesc();
     invalid.width = 0;
 
@@ -1010,7 +1010,7 @@ TEST(FrameGraph, ReadRequiresExplicitStageAndQueueIntent) {
 }
 
 TEST(FrameGraph, ImportPresentationTargetValidatesIdentityExtentFrameAndUniqueness) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
 
     auto invalidTarget = builder.ImportPresentationTarget(
@@ -1051,7 +1051,7 @@ TEST(FrameGraph, ImportPresentationTargetValidatesIdentityExtentFrameAndUniquene
 }
 
 TEST(FrameGraph, ViewportOneFrameLatencyPolicyOnlyValidForViewportOutput) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto viewport = MakeImportedTextureDesc(duct::frame_graph::FrameOutputKind::Viewport);
     viewport.outputPolicy = duct::frame_graph::FrameOutputPolicy::OneFrameLatencyViewport;
     viewport.frameSerial = 8;
@@ -1071,7 +1071,7 @@ TEST(FrameGraph, ViewportOneFrameLatencyPolicyOnlyValidForViewportOutput) {
 
     EXPECT_TRUE(graph.Compile().IsOk());
 
-    duct::frame_graph::FrameGraph invalidGraph;
+    duct::frame_graph::Graph invalidGraph;
     auto offscreen = viewport;
     offscreen.outputKind = duct::frame_graph::FrameOutputKind::Offscreen;
     const auto invalidResource = invalidGraph.GetBuilder().ImportTexture(
@@ -1092,7 +1092,7 @@ TEST(FrameGraph, ViewportOneFrameLatencyPolicyOnlyValidForViewportOutput) {
 }
 
 TEST(FrameGraph, StaleViewportOutputExtentFailsCompileWhenRepresented) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto viewport = MakeImportedTextureDesc(duct::frame_graph::FrameOutputKind::Viewport);
     viewport.outputPolicy = duct::frame_graph::FrameOutputPolicy::OneFrameLatencyViewport;
     viewport.frameSerial = 8;
@@ -1117,7 +1117,7 @@ TEST(FrameGraph, StaleViewportOutputExtentFailsCompileWhenRepresented) {
 }
 
 TEST(FrameGraph, CompilePlanSynthesizesResourceLifetimeBarriersAndFinalState) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto sceneColor = builder.CreateTexture(MakeTextureDesc()).Unwrap();
     const auto backbuffer = ImportPrimaryPresentationTarget(builder).Unwrap();
@@ -1162,7 +1162,7 @@ TEST(FrameGraph, CompilePlanSynthesizesResourceLifetimeBarriersAndFinalState) {
 }
 
 TEST(FrameGraph, ExecuteAppliesTextureBarriersBeforePassAndFinalState) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     auto outputDesc = MakeImportedTextureDesc(duct::frame_graph::FrameOutputKind::Viewport);
     outputDesc.outputPolicy = duct::frame_graph::FrameOutputPolicy::SameFrame;
@@ -1206,7 +1206,7 @@ TEST(FrameGraph, ExecuteAppliesTextureBarriersBeforePassAndFinalState) {
 }
 
 TEST(FrameGraph, ExecuteAppliesImportedBufferBarriersThroughBatchedResourceTransitions) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     auto bufferDesc = MakeBufferDesc();
     bufferDesc.importedOwnership = duct::frame_graph::ImportedResourceOwnership::ExternalOwner;
@@ -1238,7 +1238,7 @@ TEST(FrameGraph, ExecuteAppliesImportedBufferBarriersThroughBatchedResourceTrans
 }
 
 TEST(FrameGraph, TransientBufferBarrierFailsExplicitlyWhenPhysicalBackingIsAbsent) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto buffer = builder.CreateBuffer(MakeBufferDesc()).Unwrap();
 
@@ -1267,7 +1267,7 @@ TEST(FrameGraph, TransientBufferBarrierFailsExplicitlyWhenPhysicalBackingIsAbsen
 }
 
 TEST(FrameGraph, ExecuteAppliesPresentationBarriersBeforePassAndFinalPresent) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto backbuffer = ImportPrimaryPresentationTarget(builder).Unwrap();
 
@@ -1304,7 +1304,7 @@ TEST(FrameGraph, ExecuteAppliesPresentationBarriersBeforePassAndFinalPresent) {
 }
 
 TEST(FrameGraph, ExecuteRejectsLiveTransientTextureBarrierWithoutPhysicalResource) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto transient = builder.CreateTexture(MakeTextureDesc()).Unwrap();
     bool executed = false;
@@ -1333,7 +1333,7 @@ TEST(FrameGraph, ExecuteRejectsLiveTransientTextureBarrierWithoutPhysicalResourc
 }
 
 TEST(FrameGraph, ReusedTransientPhysicalStateReplacesLogicalUndefinedBarrierSource) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto transient = builder.CreateTexture(MakeTextureDesc()).Unwrap();
     ASSERT_TRUE(builder
@@ -1360,7 +1360,7 @@ TEST(FrameGraph, ReusedTransientPhysicalStateReplacesLogicalUndefinedBarrierSour
 }
 
 TEST(FrameGraph, CompileProducesConservativeNoReuseAliasPolicy) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto first = builder.CreateTexture(MakeTextureDesc()).Unwrap();
     const auto second = builder.CreateTexture(MakeTextureDesc()).Unwrap();
@@ -1397,7 +1397,7 @@ TEST(FrameGraph, CompileProducesConservativeNoReuseAliasPolicy) {
 }
 
 TEST(FrameGraph, TransientReadBeforeWriteFailsWithDebugDump) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto texture = builder.CreateTexture(MakeTextureDesc()).Unwrap();
     ASSERT_TRUE(
@@ -1418,7 +1418,7 @@ TEST(FrameGraph, TransientReadBeforeWriteFailsWithDebugDump) {
 }
 
 TEST(FrameGraph, HistoryTextureReadRequiresInitializedProducerState) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto desc = MakeTextureDesc();
     desc.importedOwnership = duct::frame_graph::ImportedResourceOwnership::ExternalOwner;
     desc.extentSerial = 11;
@@ -1449,7 +1449,7 @@ TEST(FrameGraph, HistoryTextureReadRequiresInitializedProducerState) {
     EXPECT_TRUE(plan.resources[0].historyInitialized);
     EXPECT_EQ(plan.resources[0].initialState, duct::frame_graph::FrameResourceState::ShaderRead);
 
-    duct::frame_graph::FrameGraph uninitializedGraph;
+    duct::frame_graph::Graph uninitializedGraph;
     const auto uninitialized = uninitializedGraph.GetBuilder().ImportHistoryTexture(
         "taa_history", duct::rhi::TextureHandle{22, 1}, desc,
         duct::frame_graph::HistoryResourceDesc{});
@@ -1469,7 +1469,7 @@ TEST(FrameGraph, HistoryTextureReadRequiresInitializedProducerState) {
     EXPECT_NE(std::string(uninitializedResult.GetError().Message()).find("initialized history"),
               std::string::npos);
 
-    duct::frame_graph::FrameGraph staleGraph;
+    duct::frame_graph::Graph staleGraph;
     const auto stale = staleGraph.GetBuilder().ImportHistoryTexture(
         "taa_history", duct::rhi::TextureHandle{23, 1}, desc,
         duct::frame_graph::HistoryResourceDesc{
@@ -1496,7 +1496,7 @@ TEST(FrameGraph, HistoryTextureReadRequiresInitializedProducerState) {
 }
 
 TEST(FrameGraph, UnusedOutputPassIsCulledButSideEffectAndPresentPassesRemainExecutable) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto unused = builder.CreateTexture(MakeTextureDesc()).Unwrap();
     const auto backbuffer = ImportPrimaryPresentationTarget(builder).Unwrap();
@@ -1550,7 +1550,7 @@ TEST(FrameGraph, UnusedOutputPassIsCulledButSideEffectAndPresentPassesRemainExec
 }
 
 TEST(FrameGraph, QueueHazardProducesSyncPlan) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto buffer = builder.CreateBuffer(MakeBufferDesc()).Unwrap();
     ASSERT_TRUE(
@@ -1591,7 +1591,7 @@ TEST(FrameGraph, QueueHazardProducesSyncPlan) {
 }
 
 TEST(FrameGraph, AccelerationStructureBuildReadBarrierAndScratchLifetimeAreValidated) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto accel =
         builder.CreateAccelerationStructure({.sizeBytes = 8192, .debugName = "TLAS"}).Unwrap();
@@ -1635,7 +1635,7 @@ TEST(FrameGraph, AccelerationStructureBuildReadBarrierAndScratchLifetimeAreValid
     EXPECT_EQ(plan.resources[1].lifetimeInterval.firstUsePassIndex, 0U);
     EXPECT_EQ(plan.resources[1].lifetimeInterval.lastUsePassIndex, 0U);
 
-    duct::frame_graph::FrameGraph invalidGraph;
+    duct::frame_graph::Graph invalidGraph;
     auto& invalidBuilder = invalidGraph.GetBuilder();
     auto invalidScratch =
         invalidBuilder.CreateScratchBuffer({.sizeBytes = 0, .debugName = "bad_scratch"});
@@ -1643,7 +1643,7 @@ TEST(FrameGraph, AccelerationStructureBuildReadBarrierAndScratchLifetimeAreValid
     EXPECT_NE(std::string(invalidScratch.GetError().Message()).find("ScratchBuffer"),
               std::string::npos);
 
-    duct::frame_graph::FrameGraph wrongKindGraph;
+    duct::frame_graph::Graph wrongKindGraph;
     auto& wrongKindBuilder = wrongKindGraph.GetBuilder();
     const auto notAccelerationStructure =
         wrongKindBuilder.CreateTexture(MakeTextureDesc()).Unwrap();
@@ -1665,7 +1665,7 @@ TEST(FrameGraph, AccelerationStructureBuildReadBarrierAndScratchLifetimeAreValid
 }
 
 TEST(FrameGraph, AccelerationStructureBarrierFailsExplicitlyWhenPhysicalBackingIsAbsent) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto accel =
         builder.CreateAccelerationStructure({.sizeBytes = 8192, .debugName = "TLAS"}).Unwrap();
@@ -1694,7 +1694,7 @@ TEST(FrameGraph, AccelerationStructureBarrierFailsExplicitlyWhenPhysicalBackingI
 // ── Physicalization planner tests ──────────────────────────────────────────
 
 TEST(Physicalization, NonOverlappingTexturesShareAliasGroup) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto first = builder.CreateTexture(MakeTextureDesc()).Unwrap();
     const auto second = builder.CreateTexture(MakeTextureDesc()).Unwrap();
@@ -1735,7 +1735,7 @@ TEST(Physicalization, NonOverlappingTexturesShareAliasGroup) {
 }
 
 TEST(Physicalization, OverlappingTexturesDoNotShareAliasGroup) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto first = builder.CreateTexture(MakeTextureDesc()).Unwrap();
     const auto second = builder.CreateTexture(MakeTextureDesc()).Unwrap();
@@ -1784,7 +1784,7 @@ TEST(Physicalization, OverlappingTexturesDoNotShareAliasGroup) {
 }
 
 TEST(Physicalization, RhiMergeRejectionSplitsAliasGroup) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto first = builder.CreateTexture(MakeTextureDesc()).Unwrap();
     const auto second = builder.CreateTexture(MakeTextureDesc()).Unwrap();
@@ -1831,7 +1831,7 @@ TEST(Physicalization, RhiMergeRejectionSplitsAliasGroup) {
 }
 
 TEST(Physicalization, BudgetExceededFailsWithDiagnostic) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto tex = builder.CreateTexture(MakeTextureDesc()).Unwrap();
     ASSERT_TRUE(builder
@@ -1856,7 +1856,7 @@ TEST(Physicalization, BudgetExceededFailsWithDiagnostic) {
 }
 
 TEST(Physicalization, AliasingDisabledProducesSoleOccupantGroups) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto first = builder.CreateTexture(MakeTextureDesc()).Unwrap();
     const auto second = builder.CreateTexture(MakeTextureDesc()).Unwrap();
@@ -1899,7 +1899,7 @@ TEST(Physicalization, CulledPassDoesNotExtendAliasGrouping) {
     // A pass that writes to a texture but whose output is never consumed gets culled. The
     // surviving texture's lifetime interval must reflect only live passes, so it can alias with
     // another texture whose lifetime is in a different live pass range.
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto culledTex = builder.CreateTexture(MakeTextureDesc()).Unwrap();
     const auto survivor = builder.CreateTexture(MakeTextureDesc()).Unwrap();
@@ -1953,7 +1953,7 @@ TEST(Physicalization, CulledPassDoesNotExtendAliasGrouping) {
 TEST(Physicalization, ClearLoadOpAllowsAliasing) {
     // Two non-overlapping color-attachment textures with LoadOp::Clear both prove their first
     // use fully initializes the backing range, so they can share an alias group.
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto first = builder.CreateTexture(MakeTextureDesc()).Unwrap();
     const auto second = builder.CreateTexture(MakeTextureDesc()).Unwrap();
@@ -1993,7 +1993,7 @@ TEST(Physicalization, ClearLoadOpAllowsAliasing) {
 TEST(Physicalization, LoadLoadOpRejectsAliasing) {
     // A color attachment with LoadOp::Load does NOT prove initialization — it reads prior
     // content. Two such resources cannot share an alias group even if lifetimes don't overlap.
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto first = builder.CreateTexture(MakeTextureDesc()).Unwrap();
     const auto second = builder.CreateTexture(MakeTextureDesc()).Unwrap();
@@ -2038,7 +2038,7 @@ TEST(Physicalization, LoadLoadOpRejectsAliasing) {
 TEST(Physicalization, LoadFirstThenClearSecondDoesNotAlias) {
     // Alias eligibility is a property of every member in the group, not only the candidate being
     // inserted. A Load first-use member cannot become aliasable just because a later member clears.
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto loadFirst = builder.CreateTexture(MakeTextureDesc()).Unwrap();
     const auto clearSecond = builder.CreateTexture(MakeTextureDesc()).Unwrap();
@@ -2084,7 +2084,7 @@ TEST(Physicalization, LoadFirstThenClearSecondDoesNotAlias) {
 TEST(Physicalization, GenericWriteDoesNotProveFullOverwrite) {
     // A generic Write use (not a color/depth attachment with clear/discard) cannot prove it
     // fully overwrites the backing range. The planner must reject aliasing for such resources.
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto first = builder.CreateTexture(MakeTextureDesc()).Unwrap();
     const auto second = builder.CreateTexture(MakeTextureDesc()).Unwrap();
@@ -2128,7 +2128,7 @@ TEST(Physicalization, GenericWriteDoesNotProveFullOverwrite) {
 
 TEST(Physicalization, DontCareLoadOpAllowsAliasing) {
     // LoadOp::DontCare declares the backing range content is discarded — safe for aliasing.
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto first = builder.CreateTexture(MakeTextureDesc()).Unwrap();
     const auto second = builder.CreateTexture(MakeTextureDesc()).Unwrap();
@@ -2168,7 +2168,7 @@ TEST(Physicalization, DontCareLoadOpAllowsAliasing) {
 } // namespace
 
 TEST(FrameGraph, ExecutionOwnerKeepsRecordedCallbackAliveUntilReset) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto owner = std::make_shared<int>(42);
     std::weak_ptr<int> weak = owner;
     int observed = 0;

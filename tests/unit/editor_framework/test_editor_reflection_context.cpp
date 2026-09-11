@@ -88,7 +88,7 @@ TEST(EditorReflectionContext, EditorsReturnsMutableAccessorForTransform) {
     auto context = std::move(ctxResult).Unwrap();
 
     ecs::World world;
-    scene::SceneWorld sceneWorld{world};
+    scene::World sceneWorld{world};
     auto entity = sceneWorld.CreateEntity().Unwrap();
 
     auto view = context.Editors().GetInstance(world, entity, scene::Transform::StaticTypeHash());

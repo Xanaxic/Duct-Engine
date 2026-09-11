@@ -9,52 +9,51 @@ namespace {
 using namespace duct::editor;
 
 TEST(ProjectManagerMockIntentHandler, RecordsExactIntentAsUnavailable) {
-    ProjectManagerMockIntentHandler handler;
+    project_manager::MockIntentHandler handler;
 
     const auto status =
-        handler.Handle(ProjectManagerOpenProject{.projectId = "preview.project.fft_ocean"});
+        handler.Handle(project_manager::OpenProject{.projectId = "preview.project.fft_ocean"});
 
-    EXPECT_EQ(status, ProjectManagerMockIntentStatus::Unavailable);
+    EXPECT_EQ(status, project_manager::MockIntentStatus::Unavailable);
     ASSERT_TRUE(handler.LastOutcome().has_value());
-    EXPECT_EQ(handler.LastOutcome()->status, ProjectManagerMockIntentStatus::Unavailable);
+    EXPECT_EQ(handler.LastOutcome()->status, project_manager::MockIntentStatus::Unavailable);
     ASSERT_TRUE(
-        std::holds_alternative<ProjectManagerOpenProject>(handler.LastOutcome()->intent));
-    EXPECT_EQ(std::get<ProjectManagerOpenProject>(handler.LastOutcome()->intent).projectId,
+        std::holds_alternative<project_manager::OpenProject>(handler.LastOutcome()->intent));
+    EXPECT_EQ(std::get<project_manager::OpenProject>(handler.LastOutcome()->intent).projectId,
               "preview.project.fft_ocean");
 }
 
 TEST(ProjectManagerMockIntentHandler, ReplacesThePreviousOutcomeDeterministically) {
-    ProjectManagerMockIntentHandler handler;
-    static_cast<void>(handler.Handle(ProjectManagerRequestImportProject{}));
+    project_manager::MockIntentHandler handler;
+    static_cast<void>(handler.Handle(project_manager::RequestImportProject{}));
 
-    const auto status = handler.Handle(ProjectManagerBrowseProjectLocation{
-        .target = ProjectManagerBrowseTarget::NewProjectLocation,
+    const auto status = handler.Handle(project_manager::BrowseProjectLocation{
+        .target = project_manager::BrowseTarget::NewProjectLocation,
     });
 
-    EXPECT_EQ(status, ProjectManagerMockIntentStatus::Unavailable);
+    EXPECT_EQ(status, project_manager::MockIntentStatus::Unavailable);
     ASSERT_TRUE(handler.LastOutcome().has_value());
-    ASSERT_TRUE(std::holds_alternative<ProjectManagerBrowseProjectLocation>(
+    ASSERT_TRUE(std::holds_alternative<project_manager::BrowseProjectLocation>(
         handler.LastOutcome()->intent));
     EXPECT_EQ(
-        std::get<ProjectManagerBrowseProjectLocation>(handler.LastOutcome()->intent).target,
-        ProjectManagerBrowseTarget::NewProjectLocation);
+        std::get<project_manager::BrowseProjectLocation>(handler.LastOutcome()->intent).target,
+        project_manager::BrowseTarget::NewProjectLocation);
 }
 
 TEST(ProjectManagerMockIntentHandler, RecordsModalCommitAsUnavailable) {
-    ProjectManagerMockIntentHandler handler;
+    project_manager::MockIntentHandler handler;
 
-    const auto status = handler.Handle(ProjectManagerDeleteTemplate{
+    const auto status = handler.Handle(project_manager::DeleteTemplate{
         .templateId = "preview.template.custom",
     });
 
-    EXPECT_EQ(status, ProjectManagerMockIntentStatus::Unavailable);
+    EXPECT_EQ(status, project_manager::MockIntentStatus::Unavailable);
     ASSERT_TRUE(handler.LastOutcome().has_value());
-    EXPECT_EQ(handler.LastOutcome()->status, ProjectManagerMockIntentStatus::Unavailable);
+    EXPECT_EQ(handler.LastOutcome()->status, project_manager::MockIntentStatus::Unavailable);
     ASSERT_TRUE(
-        std::holds_alternative<ProjectManagerDeleteTemplate>(handler.LastOutcome()->intent));
-    EXPECT_EQ(
-        std::get<ProjectManagerDeleteTemplate>(handler.LastOutcome()->intent).templateId,
-        "preview.template.custom");
+        std::holds_alternative<project_manager::DeleteTemplate>(handler.LastOutcome()->intent));
+    EXPECT_EQ(std::get<project_manager::DeleteTemplate>(handler.LastOutcome()->intent).templateId,
+              "preview.template.custom");
 }
 
 } // namespace

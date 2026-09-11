@@ -27,8 +27,7 @@ struct ViewportSize {
 // SceneCameraView keeps the preview renderer on its existing render contract
 // without minting a CameraComponent entity that serializer would have to skip.
 [[nodiscard]] auto BuildSceneCameraView(const ViewportCameraState& camera,
-                                              std::uint32_t viewportWidth,
-                                              std::uint32_t viewportHeight)
-    -> Result<scene::SceneCameraView>;
+                                        std::uint32_t viewportWidth, std::uint32_t viewportHeight)
+    -> Result<scene::CameraView>;
 
 } // namespace duct::editor

@@ -12,26 +12,26 @@ namespace duct::rhi::vulkan {
 
 // Vulkan sampler wrapper.
 // Move-only. Destructor releases Vulkan resources.
-class VulkanSampler {
+class Sampler {
   public:
-    VulkanSampler() noexcept = default;
-    ~VulkanSampler();
+    Sampler() noexcept = default;
+    ~Sampler();
 
-    VulkanSampler(const VulkanSampler&) = delete;
-    auto operator=(const VulkanSampler&) -> VulkanSampler& = delete;
-    VulkanSampler(VulkanSampler&& other) noexcept;
-    auto operator=(VulkanSampler&& other) noexcept -> VulkanSampler&;
+    Sampler(const Sampler&) = delete;
+    auto operator=(const Sampler&) -> Sampler& = delete;
+    Sampler(Sampler&& other) noexcept;
+    auto operator=(Sampler&& other) noexcept -> Sampler&;
 
     // Create sampler from RHI descriptor.
     static auto Create(VkPhysicalDevice physicalDevice, VkDevice device, const SamplerDesc& desc)
-        -> Result<VulkanSampler>;
+        -> Result<Sampler>;
 
     // Accessors
     [[nodiscard]] VkSampler GetVkSampler() const noexcept { return sampler_; }
     [[nodiscard]] bool IsValid() const noexcept { return sampler_ != VK_NULL_HANDLE; }
 
   private:
-    VulkanSampler(VkDevice device, VkSampler sampler);
+    Sampler(VkDevice device, VkSampler sampler);
 
     void Destroy() noexcept;
 

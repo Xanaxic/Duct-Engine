@@ -26,9 +26,9 @@ constexpr float kResetConfirmationHeaderHeight = 48.0F;
 constexpr float kResetConfirmationFooterHeight = 56.0F;
 
 [[nodiscard]] auto TakeVerticalRegion(float width, float requestedHeight, float limit,
-                                      float& position) noexcept -> WorkspaceLogicalRect {
+                                      float& position) noexcept -> workspace::LogicalRect {
     const float height = std::min(std::max(0.0F, limit - position), requestedHeight);
-    const WorkspaceLogicalRect rect{
+    const workspace::LogicalRect rect{
         .x = 0.0F,
         .y = position,
         .width = width,
@@ -97,7 +97,7 @@ auto ResolveProductLayout(float width, float height, ui_runtime::LayoutScale lay
     return Result<ProductLayout>::Ok(std::move(result));
 }
 
-auto PlaceProductLayout(ProductLayout layout, WorkspaceLogicalPoint origin)
+auto PlaceProductLayout(ProductLayout layout, workspace::LogicalPoint origin)
     -> Result<ProductLayout> {
     if (!std::isfinite(origin.x) || !std::isfinite(origin.y)) {
         return Result<ProductLayout>::Err(
@@ -105,7 +105,7 @@ auto PlaceProductLayout(ProductLayout layout, WorkspaceLogicalPoint origin)
             ErrorSubsystem::Editor);
     }
 
-    const auto place = [origin](WorkspaceLogicalRect& rect) {
+    const auto place = [origin](workspace::LogicalRect& rect) {
         rect.x += origin.x;
         rect.y += origin.y;
     };
@@ -139,7 +139,7 @@ auto ResolveResetConfirmationLayout(float originX, float originY,
     };
     DUCT_TRY_ASSIGN(const auto regions, editor_widgets::ResolveStructuredModalRegions(
                                             modalRect, headerHeight, footerHeight));
-    const auto toLogical = [](const dgui::Rect& rect) noexcept -> WorkspaceLogicalRect {
+    const auto toLogical = [](const dgui::Rect& rect) noexcept -> workspace::LogicalRect {
         return {
             .x = rect.min.x,
             .y = rect.min.y,

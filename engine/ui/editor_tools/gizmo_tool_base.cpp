@@ -53,7 +53,7 @@ auto GizmoToolBase::Tick(const ToolFrameDesc& desc) -> Result<void> {
                                  duct::ErrorSubsystem::Editor);
     }
 
-    duct::scene::SceneWorld& world = *editCtx.sceneWorld;
+    duct::scene::World& world = *editCtx.sceneWorld;
     duct::ecs::EntityHandle entity = *selection.primary;
 
     if (!world.GetWorld().IsEntityValid(entity)) {

@@ -14,19 +14,15 @@
 #include <utility>
 #include <vector>
 
-namespace duct::editor::detail {
+namespace duct::editor::project_manager {
 
-[[nodiscard]] auto
-DrawConfirmationModal(const DrawContext& context, const dgui::Vec2& origin,
-                      const dgui::Vec2& canvasSize, const ProjectManagerContentView& content,
-                      ProjectManagerSurfaceState& state, ProjectManagerSurfaceResult& surfaceResult)
+[[nodiscard]] auto DrawConfirmationModal(const DrawContext& context, const dgui::Vec2& origin,
+                                         const dgui::Vec2& canvasSize, const ContentView& content,
+                                         SurfaceState& state, SurfaceResult& surfaceResult)
     -> Result<void> {
-    const bool removeProject =
-        state.pendingConfirmation == ProjectManagerConfirmation::RemoveProject;
-    const bool deleteTemplate =
-        state.pendingConfirmation == ProjectManagerConfirmation::DeleteCustomTemplate;
-    const bool resetRecent =
-        state.pendingConfirmation == ProjectManagerConfirmation::ResetRecentProjects;
+    const bool removeProject = state.pendingConfirmation == Confirmation::RemoveProject;
+    const bool deleteTemplate = state.pendingConfirmation == Confirmation::DeleteCustomTemplate;
+    const bool resetRecent = state.pendingConfirmation == Confirmation::ResetRecentProjects;
     if (!removeProject && !deleteTemplate && !resetRecent) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ProjectManager confirmation kind is invalid",
@@ -78,14 +74,14 @@ DrawConfirmationModal(const DrawContext& context, const dgui::Vec2& origin,
         descriptionLineCount = 2;
     }
 
-    auto cancelWidthResult = ResolveProjectManagerTextButtonWidth(
-        Scaled(context, 88.0F), TextSize(context.fonts.ui, "Cancel").x,
-        textButtonHorizontalPadding);
+    auto cancelWidthResult =
+        ResolveTextButtonWidth(Scaled(context, 88.0F), TextSize(context.fonts.ui, "Cancel").x,
+                               textButtonHorizontalPadding);
     if (cancelWidthResult.IsErr()) {
         return Result<void>::Err(std::move(cancelWidthResult).TakeError());
     }
     const float minimumDangerWidth = Scaled(context, removeProject || resetRecent ? 96.0F : 132.0F);
-    auto dangerWidthResult = ResolveProjectManagerTextButtonWidth(
+    auto dangerWidthResult = ResolveTextButtonWidth(
         minimumDangerWidth, TextSize(context.fonts.ui, dangerLabel).x, textButtonHorizontalPadding);
     if (dangerWidthResult.IsErr()) {
         return Result<void>::Err(std::move(dangerWidthResult).TakeError());
@@ -102,7 +98,7 @@ DrawConfirmationModal(const DrawContext& context, const dgui::Vec2& origin,
         std::max(preferredModalWidth, confirmationHorizontalPadding + cancelWidthResult.Unwrap() +
                                           footerButtonGap + dangerWidthResult.Unwrap() +
                                           confirmationHorizontalPadding);
-    auto layoutResult = ResolveProjectManagerConfirmationModalLayout(
+    auto layoutResult = ResolveConfirmationModalLayout(
         canvasSize.x / context.uiScale.Value(), canvasSize.y / context.uiScale.Value(),
         preferredModalWidth / context.uiScale.Value());
     if (layoutResult.IsErr()) {
@@ -200,8 +196,7 @@ DrawConfirmationModal(const DrawContext& context, const dgui::Vec2& origin,
             return Result<void>::Err(std::move(escape).TakeError());
         }
         const bool confirmClicked = confirm.Unwrap();
-        auto appended =
-            AppendProjectManagerConfirmationIntent(confirmClicked, content, state, surfaceResult);
+        auto appended = AppendConfirmationIntent(confirmClicked, content, state, surfaceResult);
         if (appended.IsErr()) {
             return appended;
         }
@@ -226,4 +221,4 @@ DrawConfirmationModal(const DrawContext& context, const dgui::Vec2& origin,
     return result;
 }
 
-} // namespace duct::editor::detail
+} // namespace duct::editor::project_manager

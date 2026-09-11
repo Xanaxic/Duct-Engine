@@ -47,7 +47,7 @@ template <typename Value> [[nodiscard]] auto InvalidState(std::string message) -
     if (!CapabilitiesAreKnown(descriptor.capabilities)) {
         return InvalidData<void>("Editor pane capabilities contain an unknown value");
     }
-    if (!IsValidWorkspaceSizeContract(descriptor.sizeContract)) {
+    if (!workspace::IsValidSizeContract(descriptor.sizeContract)) {
         return InvalidData<void>(
             "Editor pane size contract requires finite positive emergency, usable, and ideal "
             "extents in ascending order");

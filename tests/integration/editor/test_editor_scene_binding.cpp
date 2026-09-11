@@ -65,7 +65,7 @@ auto MountProjectVfs(const duct::config::Project& project) -> duct::io::VFS {
 auto MakeOneEntitySceneBytes() -> std::vector<std::byte> {
     duct::core::TypeRegistry typeRegistry;
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     duct::scene::Serializer serializer(typeRegistry);
 
     auto entity = sceneWorld.CreateEntity().Unwrap();
@@ -98,7 +98,7 @@ void AppendSceneEntityIdLe(std::vector<std::byte>& data, duct::core::SceneEntity
 auto MakeOneEntitySceneBytesWithUnknownRecord() -> std::vector<std::byte> {
     duct::core::TypeRegistry typeRegistry;
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     duct::scene::Serializer serializer(typeRegistry);
     auto entity = sceneWorld.CreateEntity().Unwrap();
     const auto entityId = sceneWorld.GetSceneId(entity).value();
@@ -154,7 +154,7 @@ TEST(EditorSceneBinding, OpensExistingDefaultSceneWithoutEditorCameraEntity) {
 
     duct::core::TypeRegistry typeRegistry;
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     duct::scene::Serializer serializer(typeRegistry);
     duct::editor::SceneBinding binding;
     duct::app::EngineContext engine;
@@ -183,7 +183,7 @@ TEST(EditorSceneBinding, OpensDefaultSceneWithUnknownComponentsAndReportsThem) {
 
     duct::core::TypeRegistry typeRegistry;
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     duct::scene::Serializer serializer(typeRegistry);
     duct::editor::SceneBinding binding;
     duct::app::EngineContext engine;
@@ -215,7 +215,7 @@ TEST(EditorSceneBinding, MissingDefaultSceneCreatesEmptyInitialSaveDocument) {
 
     duct::core::TypeRegistry typeRegistry;
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     duct::scene::Serializer serializer(typeRegistry);
     duct::editor::SceneBinding binding;
     duct::app::EngineContext engine;
@@ -243,7 +243,7 @@ TEST(EditorSceneBinding, MissingDefaultSceneCreatesEmptyInitialSaveDocument) {
     ASSERT_TRUE(std::filesystem::exists(savePath.Unwrap()));
 
     duct::ecs::World reloadedWorld;
-    duct::scene::SceneWorld reloadedSceneWorld(reloadedWorld);
+    duct::scene::World reloadedSceneWorld(reloadedWorld);
     auto reloadResult = serializer.Load(reloadedSceneWorld, bytes.Unwrap());
     ASSERT_TRUE(reloadResult.IsOk()) << reloadResult.GetError().Message();
     EXPECT_EQ(reloadedWorld.GetEntityCount(), 0u);
@@ -258,7 +258,7 @@ TEST(EditorSceneBinding, ExistingDefaultSceneLoadFailureDoesNotCreateReplacement
 
     duct::core::TypeRegistry typeRegistry;
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     duct::scene::Serializer serializer(typeRegistry);
     duct::editor::SceneBinding binding;
     duct::app::EngineContext engine;
@@ -276,7 +276,7 @@ TEST(EditorSceneBinding, ExistingDefaultSceneLoadFailureDoesNotCreateReplacement
 TEST(EditorSceneBinding, NoProjectStartupKeepsTrueEmptySceneAndDisablesSave) {
     duct::core::TypeRegistry typeRegistry;
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     duct::scene::Serializer serializer(typeRegistry);
     duct::editor::SceneBinding binding;
     duct::app::EngineContext engine;

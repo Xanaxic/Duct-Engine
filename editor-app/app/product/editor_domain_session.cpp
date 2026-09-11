@@ -154,7 +154,7 @@ struct DomainSession::Impl {
     bool initialized = false;
     bool frameActive = false;
     std::uint64_t frameSerial = 0;
-    scene::SceneWorld* sceneWorld = nullptr;
+    scene::World* sceneWorld = nullptr;
 
     std::optional<editor_framework::ReflectionContext> reflection;
     std::optional<scene::Serializer> sceneSerializer;
@@ -183,9 +183,9 @@ struct DomainSession::Impl {
     ViewportController viewportController{};
     ViewportPicker viewportPicker{};
     resource::AssetRegistry* assets = nullptr;
-    resource::ResourceRegistry* resources = nullptr;
-    resource::ResourceHandle<resource::MeshResource> editorBoxMesh{};
-    resource::ResourceHandle<resource::MaterialResource> editorBoxMaterial{};
+    resource::Registry* resources = nullptr;
+    resource::Handle<resource::MeshResource> editorBoxMesh{};
+    resource::Handle<resource::MaterialResource> editorBoxMaterial{};
     bool navigationCaptured = false;
 };
 
@@ -223,15 +223,14 @@ auto DomainSession::Initialize(app::EngineContext& engine,
     next->resources = engine.resourceRegistry;
 
     DUCT_TRY(BeginStartupGate(startupGates, InitializeDocumentServicesGate()));
-    DUCT_TRY_ASSIGN(next->editorBoxMesh,
-                    resource::LoadResourceNow<resource::MeshResource>(
-                        *next->resources, *next->assets,
-                        resource::ResourceLoadRequest::For<resource::MeshResource>(
-                            scene_renderer::kEditorBoxMeshAssetId)));
+    DUCT_TRY_ASSIGN(next->editorBoxMesh, resource::LoadResourceNow<resource::MeshResource>(
+                                             *next->resources, *next->assets,
+                                             resource::LoadRequest::For<resource::MeshResource>(
+                                                 scene_renderer::kEditorBoxMeshAssetId)));
     DUCT_TRY_ASSIGN(next->editorBoxMaterial,
                     resource::LoadResourceNow<resource::MaterialResource>(
                         *next->resources, *next->assets,
-                        resource::ResourceLoadRequest::For<resource::MaterialResource>(
+                        resource::LoadRequest::For<resource::MaterialResource>(
                             scene_renderer::kEditorBoxMaterialAssetId)));
     DUCT_TRY_ASSIGN(auto reflection, editor_framework::ReflectionContext::Create());
     next->reflection.emplace(std::move(reflection));
@@ -422,7 +421,7 @@ void DomainSession::Shutdown() noexcept {
     impl_.reset();
 }
 
-auto DomainSession::BeginFrame(scene::SceneWorld& sceneWorld) -> Result<std::uint64_t> {
+auto DomainSession::BeginFrame(scene::World& sceneWorld) -> Result<std::uint64_t> {
     DUCT_TRY(Validate());
     if (impl_->frameActive || &sceneWorld != impl_->sceneWorld ||
         impl_->frameSerial == std::numeric_limits<std::uint64_t>::max()) {
@@ -677,7 +676,7 @@ auto DomainSession::PlaceAsset(const AssetDragPayload& payload,
         {worldPosition, assets.meshId, assets.materialId, std::move(assets.name)});
 }
 
-auto DomainSession::PlaceAssetAtViewport(const DropAssetIntoSceneIntent& drop)
+auto DomainSession::PlaceAssetAtViewport(const scene_viewport::DropAssetIntoSceneIntent& drop)
     -> Result<void> {
     if (!impl_ || !impl_->frameActive || !dgui::IsFiniteNonEmptyRect(drop.imageRect) ||
         !std::isfinite(drop.pointerPosition.x) || !std::isfinite(drop.pointerPosition.y) ||
@@ -787,10 +786,10 @@ auto DomainSession::CameraTuning() noexcept -> ViewportCameraTuning& {
 auto DomainSession::CameraTuning() const noexcept -> const ViewportCameraTuning& {
     return impl_->cameraTuning;
 }
-auto DomainSession::SceneWorld() noexcept -> scene::SceneWorld* {
+auto DomainSession::SceneWorld() noexcept -> scene::World* {
     return impl_ ? impl_->sceneWorld : nullptr;
 }
-auto DomainSession::SceneWorld() const noexcept -> const scene::SceneWorld* {
+auto DomainSession::SceneWorld() const noexcept -> const scene::World* {
     return impl_ ? impl_->sceneWorld : nullptr;
 }
 

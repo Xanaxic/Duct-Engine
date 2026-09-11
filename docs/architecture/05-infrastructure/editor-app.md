@@ -50,15 +50,15 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   `WorkspaceLaunchCandidate`，coordinator 真正进入 Workspace 状态后才加载并校验 manifest，成功才
   创建 workspace。旧 `--dev-empty-workspace` 已删除。
 - Project Manager 的 window chrome policy 只在 `RunProjectManager()` 解析一次，并把同一 mode 传给
-  `ApplicationDesc` 与 `ProjectManagerRenderPathDesc`：Windows/Linux 均使用
+  `ApplicationDesc` 与 `editor::project_manager::RenderPathDesc`：Windows/Linux 均使用
   `CustomEditorChrome`。Workspace Editor policy 保持独立，当前 Windows 使用 custom、Linux 仍使用
   `NativeDecorated`；本合同不把现有 Editor UI 纳入 Project Manager 视觉改造。
 - Linux Project Manager 通过 `ApplicationDesc::windowSystemPreference` 请求 Wayland-first，并保留 X11
   fallback；Workspace Editor 保持 `Automatic`。Manager Application 析构后创建 Workspace Application
   时，Platform 必须清除前一 lifetime 的普通 SDL video-driver hint，不能把 Manager policy 泄漏给
   Workspace。`SDL_VIDEO_DRIVER` 环境覆盖仍用于显式诊断。
-- `ProjectManagerRenderPath` 创建 DGUI frame/window，并固定委托 app-private
-  `ProjectManagerSurfaceRoute` 进入唯一 `DrawProjectManagerSurface` renderer。无参数正式入口、
+- `editor::project_manager::RenderPath` 创建 DGUI frame/window，并固定委托 app-private
+  `editor::project_manager::SurfaceRoute` 进入唯一 `editor::project_manager::DrawSurface` renderer。无参数正式入口、
   startup-error 与 `--pm-visual-preview` 共用同一 Product UI Host、DGUI runtime/backend、GPU
   lifecycle、`EditorGraphite` 主题和 composition tree；dev-only preview 参数只覆盖确定性
   scenario/capture 行为，不得覆盖主题或充当视觉基准。
@@ -101,7 +101,7 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   `EditorWindowHostRuntime` 为每个 Workspace/Tool host 独立配置 Duct custom chrome、提交 hit-test，并把
   Workspace close 映射为 return transaction、Tool close 映射为 hide transaction。状态迁移提交前 host 不得
   销毁；正式 Workspace reducer 对该 runtime 的消费仍由后续任务接入。
-- 正式 `ProjectManagerSurfaceRoute` 拥有 app-private product session，读取 global-user
+- 正式 `editor::project_manager::SurfaceRoute` 拥有 app-private product session，读取 global-user
   `recent_projects.toml`，把真实 ProjectIndex/empty/index-error 映射到唯一 surface，并在 finalized
   DGUI frame 后执行 project IO、owner-window async native dialog、recovery 和 filesystem action。
   native dialog pending 时 RenderPath 消费普通输入并延迟 close；dialog callback 被正常 poll 后，曾延迟
@@ -188,7 +188,7 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   `MultiViewportPolicy::Required`；缺少 CrossWindowDrag、supplemental surface/target 或 backend capability
   时初始化显式失败，不提供 BestEffort 或 silent fallback。Project Manager 继续显式使用 `Disabled`。
 - `EditorRenderPath` 实现正式 supplemental presentation owner；`ProductSurface` 将
-  `WorkspaceSession::floatingRoots` materialize 为 managed Floating Tool Window，并接通 Pane
+  `editor::workspace::Session::floatingRoots` materialize 为 managed Floating Tool Window，并接通 Pane
   detach/redock、custom Chrome、placement persistence、target-local fault 与 safe-point retirement。
   Primary 暂时 inactive/minimized 时，Application 仍可提交可见 auxiliary target；auxiliary Presented
   不推进 Primary startup readiness。完整 Windows 双 backend、多显示器与 mixed-DPI 人工矩阵仍是验收
@@ -219,7 +219,7 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
    `InvalidData`，尚未建立 backend 服务返回 `NotInitialized`。
 6. framebuffer resize 在 `Ready` / `FrameActive` 转发 resize controller；`Cold` / `Destroyed` /
    `RebuildPending` 保持 inactive/frozen no-op，`Failed` 显式返回 `InvalidState`。
-7. `ProjectManagerSurfaceRoute` 只从活动 DGUI frame/theme runtime 借用 generation-bound font
+7. `editor::project_manager::SurfaceRoute` 只从活动 DGUI frame/theme runtime 借用 generation-bound font
    binding；非法状态或缺失 backend 是 fatal invariant violation，不能通过空 resolver 或默认字体继续。
 8. Project Manager typed intents 只有在 `FinalizeFrame()` 成功后才能提交；abort/finalize failure 必须
    丢弃 staged intents，禁止在 Draw 阶段执行真实 IO、dialog、quit 或 index mutation。

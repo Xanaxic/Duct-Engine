@@ -26,7 +26,7 @@ TEST(D3D12Adapter, ResolvesSelectedAdapterWithMatchingInfo) {
 
     auto resolvedResult = duct::rhi::d3d12::FindAdapterWithInfo(selected);
     ASSERT_TRUE(resolvedResult.IsOk()) << resolvedResult.GetError().Message();
-    const duct::rhi::d3d12::ResolvedD3D12Adapter resolved = std::move(resolvedResult).Unwrap();
+    const duct::rhi::d3d12::ResolvedAdapter resolved = std::move(resolvedResult).Unwrap();
 
     ASSERT_NE(resolved.adapter.Get(), nullptr);
     EXPECT_EQ(resolved.info.backend, duct::rhi::Backend::D3D12);

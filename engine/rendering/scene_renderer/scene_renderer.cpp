@@ -37,8 +37,7 @@ static constexpr duct::log::Category kLogCategory{"SceneRenderer"};
                                           duct::ErrorSubsystem::Rendering);
 }
 
-SceneRenderer::SceneRenderer(duct::ecs::World& world,
-                             duct::resource::ResourceRegistry& resourceRegistry,
+SceneRenderer::SceneRenderer(duct::ecs::World& world, duct::resource::Registry& resourceRegistry,
                              const duct::resource::AssetRegistry& assetRegistry)
     : world_(&world), resourceRegistry_(&resourceRegistry), assetRegistry_(&assetRegistry) {}
 
@@ -57,7 +56,7 @@ auto SceneRenderer::OnUpdate(const RenderViewData& view, const ViewCullingResult
     auto extractError = duct::Result<void>::Ok();
 
     auto requireLoadedTexture =
-        [&](const duct::resource::ResourceRef<duct::resource::TextureResource>& textureRef,
+        [&](const duct::resource::Ref<duct::resource::TextureResource>& textureRef,
             const char* role) -> bool {
         if (textureRef.IsNull()) {
             return true;
@@ -171,7 +170,7 @@ auto SceneRenderer::OnUpdate(const RenderViewData& view, const ViewCullingResult
             auto& mesh = meshGetResult.Unwrap().get();
 
             const duct::resource::MaterialResource* material = nullptr;
-            duct::resource::ResourceHandle<duct::resource::MaterialResource> materialHandle{};
+            duct::resource::Handle<duct::resource::MaterialResource> materialHandle{};
 
             if (meshRenderer.materialRef.IsNull()) {
                 ++metrics_.hardResourceErrorCount;

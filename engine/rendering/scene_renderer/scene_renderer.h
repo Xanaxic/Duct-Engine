@@ -13,14 +13,14 @@ namespace duct::ecs {
 class World;
 }
 namespace duct::resource {
-class ResourceRegistry;
+class Registry;
 class AssetRegistry;
 } // namespace duct::resource
 namespace duct::scene_renderer {
 
 class SceneRenderer {
   public:
-    SceneRenderer(duct::ecs::World& world, duct::resource::ResourceRegistry& resourceRegistry,
+    SceneRenderer(duct::ecs::World& world, duct::resource::Registry& resourceRegistry,
                   const duct::resource::AssetRegistry& assetRegistry);
 
     auto OnUpdate(const RenderViewData& view, const ViewCullingResult& culling)
@@ -37,7 +37,7 @@ class SceneRenderer {
 
   private:
     duct::ecs::World* world_ = nullptr;
-    duct::resource::ResourceRegistry* resourceRegistry_ = nullptr;
+    duct::resource::Registry* resourceRegistry_ = nullptr;
     const duct::resource::AssetRegistry* assetRegistry_ = nullptr;
     RenderItemBatch renderItemBatch_;
     std::uint64_t extractionFrameSerial_ = 0;

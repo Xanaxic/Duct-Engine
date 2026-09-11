@@ -7,23 +7,21 @@
 
 namespace duct::shader {
 
-class ShaderLibrary final {
+class Library final {
   public:
     [[nodiscard]] static auto LoadFromPackageRoot(const std::filesystem::path& packageRoot)
-        -> Result<ShaderLibrary>;
+        -> Result<Library>;
 
-    [[nodiscard]] auto FindVariant(const ShaderVariantKey& key, rhi::Backend backend) const
-        -> Result<ShaderPackage>;
-    [[nodiscard]] auto FindVariantStage(const ShaderVariantKey& key, ShaderStage stage,
-                                        rhi::Backend backend) const -> Result<ShaderPackage>;
+    [[nodiscard]] auto FindVariant(const VariantKey& key, rhi::Backend backend) const
+        -> Result<Package>;
+    [[nodiscard]] auto FindVariantStage(const VariantKey& key, Stage stage,
+                                        rhi::Backend backend) const -> Result<Package>;
 
-    [[nodiscard]] auto Packages() const noexcept -> std::span<const ShaderPackage> {
-        return packages_;
-    }
+    [[nodiscard]] auto Packages() const noexcept -> std::span<const Package> { return packages_; }
 
   private:
     std::filesystem::path packageRoot_;
-    std::vector<ShaderPackage> packages_;
+    std::vector<Package> packages_;
 };
 
 } // namespace duct::shader

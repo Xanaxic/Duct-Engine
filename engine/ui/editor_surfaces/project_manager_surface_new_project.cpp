@@ -14,18 +14,17 @@
 #include <utility>
 #include <vector>
 
-namespace duct::editor::detail {
+namespace duct::editor::project_manager {
 
 [[nodiscard]] auto DrawNewProjectModal(const DrawContext& context, const dgui::Vec2& origin,
-                                       const dgui::Vec2& canvasSize,
-                                       const ProjectManagerContentView& content,
-                                       ProjectManagerSurfaceState& state,
-                                       ProjectManagerSurfaceResult& surfaceResult) -> Result<void> {
+                                       const dgui::Vec2& canvasSize, const ContentView& content,
+                                       SurfaceState& state, SurfaceResult& surfaceResult)
+    -> Result<void> {
     state.newProjectTemplateIndex = std::clamp(state.newProjectTemplateIndex, 0,
                                                static_cast<int>(content.templates.size()) - 1);
-    const ProjectManagerTemplateView& selectedTemplate =
+    const TemplateView& selectedTemplate =
         content.templates[static_cast<std::size_t>(state.newProjectTemplateIndex)];
-    float preferredRightColumnWidth = Scaled(context, kProjectManagerNewProjectRightColumnWidth);
+    float preferredRightColumnWidth = Scaled(context, kNewProjectRightColumnWidth);
     preferredRightColumnWidth = std::max(
         preferredRightColumnWidth,
         TextSize(context.fonts.small, selectedTemplate.descriptionLine1).x + Scaled(context, 8.0F));
@@ -37,7 +36,7 @@ namespace duct::editor::detail {
             std::max(preferredRightColumnWidth,
                      TextSize(context.fonts.small, include).x + Scaled(context, 21.0F));
     }
-    auto layoutResult = ResolveProjectManagerNewProjectModalLayout(
+    auto layoutResult = ResolveNewProjectModalLayout(
         canvasSize.x / context.uiScale.Value(), canvasSize.y / context.uiScale.Value(),
         preferredRightColumnWidth / context.uiScale.Value());
     if (layoutResult.IsErr()) {
@@ -177,10 +176,10 @@ namespace duct::editor::detail {
                 const bool draftMatchesFields =
                     content.createDraft.sourceProjectName == state.newProjectName &&
                     content.createDraft.sourceParentLocation == state.newProjectLocation;
-                nameMissing = draftMatchesFields && content.createDraft.projectNameState ==
-                                                  ProjectManagerDraftFieldState::Missing;
-                nameInvalid = draftMatchesFields && content.createDraft.projectNameState ==
-                                                  ProjectManagerDraftFieldState::Invalid;
+                nameMissing = draftMatchesFields &&
+                              content.createDraft.projectNameState == DraftFieldState::Missing;
+                nameInvalid = draftMatchesFields &&
+                              content.createDraft.projectNameState == DraftFieldState::Invalid;
                 if (nameMissing || nameInvalid) {
                     Text(childContext.canvas, context.fonts.small,
                          dgui::Vec2{leftMin.x, nameInputMax.y + Scaled(context, 7.0F)},
@@ -201,19 +200,16 @@ namespace duct::editor::detail {
                 if (result.IsOk() && location.IsErr()) {
                     result = Result<void>::Err(std::move(location).TakeError());
                 } else if (result.IsOk()) {
-                    AppendProjectManagerBrowseIntent(location.Unwrap(),
-                                                     ProjectManagerBrowseTarget::NewProjectLocation,
-                                                     surfaceResult);
+                    AppendBrowseIntent(location.Unwrap(), BrowseTarget::NewProjectLocation,
+                                       surfaceResult);
                 }
                 const bool locationDraftCurrent =
                     content.createDraft.sourceProjectName == state.newProjectName &&
                     content.createDraft.sourceParentLocation == state.newProjectLocation;
-                locationMissing =
-                    locationDraftCurrent && content.createDraft.parentLocationState ==
-                                                ProjectManagerDraftFieldState::Missing;
-                locationInvalid =
-                    locationDraftCurrent && content.createDraft.parentLocationState ==
-                                                ProjectManagerDraftFieldState::Invalid;
+                locationMissing = locationDraftCurrent && content.createDraft.parentLocationState ==
+                                                              DraftFieldState::Missing;
+                locationInvalid = locationDraftCurrent && content.createDraft.parentLocationState ==
+                                                              DraftFieldState::Invalid;
                 if (locationMissing || locationInvalid) {
                     Text(childContext.canvas, context.fonts.small,
                          dgui::Vec2{leftMin.x, locationMax.y + Scaled(context, 7.0F)},
@@ -264,7 +260,7 @@ namespace duct::editor::detail {
                     result = selected;
                 }
 
-                const ProjectManagerTemplateView& currentTemplate =
+                const TemplateView& currentTemplate =
                     content.templates[static_cast<std::size_t>(state.newProjectTemplateIndex)];
                 Text(childContext.canvas, context.fonts.ui,
                      dgui::Vec2{rightMin.x, rightMin.y + Scaled(context, 92.0F)},
@@ -330,7 +326,7 @@ namespace duct::editor::detail {
         CloseDguiScope(childScope, result);
         CloseDguiScope(childStyle, result);
 
-        const ProjectManagerTemplateView& footerTemplate =
+        const TemplateView& footerTemplate =
             content.templates[static_cast<std::size_t>(state.newProjectTemplateIndex)];
         const std::string footerSummary = std::string(content.summary.newProjectEngineText) +
                                           "  ·  " + std::string(footerTemplate.name);
@@ -347,8 +343,8 @@ namespace duct::editor::detail {
                                        createMax.y - Scaled(context, 42.0F)};
         const dgui::Vec2 cancelMax{createMin.x - Scaled(context, 8.0F), createMax.y};
         const dgui::Vec2 cancelMin{cancelMax.x - Scaled(context, 88.0F), createMin.y};
-        const bool createEnabled = IsProjectManagerCreateDraftReady(
-            content.createDraft, state.newProjectName, state.newProjectLocation);
+        const bool createEnabled =
+            IsCreateDraftReady(content.createDraft, state.newProjectName, state.newProjectLocation);
         auto cancel =
             TextAction(modalContext, "pm_new_project_cancel", "Cancel", cancelMin, cancelMax, {});
         auto create =
@@ -360,8 +356,7 @@ namespace duct::editor::detail {
         }
         const bool cancelClicked = cancel.Unwrap();
         const bool createClicked = create.Unwrap();
-        auto appended =
-            AppendProjectManagerCreateProjectIntent(createClicked, content, state, surfaceResult);
+        auto appended = AppendCreateProjectIntent(createClicked, content, state, surfaceResult);
         if (appended.IsErr()) {
             return appended;
         }
@@ -385,4 +380,4 @@ namespace duct::editor::detail {
     return result;
 }
 
-} // namespace duct::editor::detail
+} // namespace duct::editor::project_manager

@@ -49,9 +49,8 @@ TEST(RenderItemBatch, StaticMeshItemStoresBackendNeutralRenderIntent) {
     item.sourceRuntimeEntity = duct::ecs::EntityHandle{3, 4};
     item.meshAssetId = duct::core::AssetId{5, 6};
     item.materialAssetId = duct::core::AssetId{7, 8};
-    item.resolvedMesh = duct::resource::ResourceHandle<duct::resource::MeshResource>{9, 10};
-    item.resolvedMaterial =
-        duct::resource::ResourceHandle<duct::resource::MaterialResource>{11, 12};
+    item.resolvedMesh = duct::resource::Handle<duct::resource::MeshResource>{9, 10};
+    item.resolvedMaterial = duct::resource::Handle<duct::resource::MaterialResource>{11, 12};
     item.worldFromLocal = duct::math::float4x4::Identity();
     item.previousWorldFromLocal = duct::math::float4x4::Identity();
     item.submeshIndex = 2;

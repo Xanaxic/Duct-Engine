@@ -6,73 +6,67 @@
 
 #include <utility>
 
-namespace duct::editor {
+namespace duct::editor::project_manager {
 
-auto ProjectManagerProductSession::HandleIntent(ProjectManagerRequestImportProject,
-                                                const ProjectManagerActionContext& context)
-    -> Result<ProjectManagerProductEffect> {
-    if (controller_.IndexState() == ProjectManagerIndexState::IndexError) {
+auto ProductSession::HandleIntent(RequestImportProject, const ActionContext& context)
+    -> Result<ProductEffect> {
+    if (controller_.IndexState() == IndexState::IndexError) {
         RecordIndexRecoveryRequired();
-        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+        return Result<ProductEffect>::Ok(std::monostate{});
     }
-    return BeginNativeDialog(ProjectManagerPendingDialogKind::ImportProject, context);
+    return BeginNativeDialog(PendingDialogKind::ImportProject, context);
 }
 
-auto ProjectManagerProductSession::HandleIntent(ProjectManagerRequestScanFolder,
-                                                const ProjectManagerActionContext& context)
-    -> Result<ProjectManagerProductEffect> {
-    if (controller_.IndexState() == ProjectManagerIndexState::IndexError) {
+auto ProductSession::HandleIntent(RequestScanFolder, const ActionContext& context)
+    -> Result<ProductEffect> {
+    if (controller_.IndexState() == IndexState::IndexError) {
         RecordIndexRecoveryRequired();
-        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+        return Result<ProductEffect>::Ok(std::monostate{});
     }
-    return BeginNativeDialog(ProjectManagerPendingDialogKind::ScanFolder, context);
+    return BeginNativeDialog(PendingDialogKind::ScanFolder, context);
 }
 
-auto ProjectManagerProductSession::HandleIntent(ProjectManagerBrowseProjectLocation action,
-                                                const ProjectManagerActionContext& context)
-    -> Result<ProjectManagerProductEffect> {
-    const auto kind = action.target == ProjectManagerBrowseTarget::DefaultLocation
-                          ? ProjectManagerPendingDialogKind::BrowseDefaultLocation
-                          : ProjectManagerPendingDialogKind::BrowseNewProjectLocation;
+auto ProductSession::HandleIntent(BrowseProjectLocation action, const ActionContext& context)
+    -> Result<ProductEffect> {
+    const auto kind = action.target == BrowseTarget::DefaultLocation
+                          ? PendingDialogKind::BrowseDefaultLocation
+                          : PendingDialogKind::BrowseNewProjectLocation;
     return BeginNativeDialog(kind, context);
 }
 
-auto ProjectManagerProductSession::BeginNativeDialog(ProjectManagerPendingDialogKind kind,
-                                                     const ProjectManagerActionContext& context)
-    -> Result<ProjectManagerProductEffect> {
-    if (DecideProjectManagerDialogBegin(pendingDialog_.has_value()) ==
-        ProjectManagerDialogBeginDecision::Busy) {
+auto ProductSession::BeginNativeDialog(PendingDialogKind kind, const ActionContext& context)
+    -> Result<ProductEffect> {
+    if (DecideDialogBegin(pendingDialog_.has_value()) == DialogBeginDecision::Busy) {
         RecordFeedback("Dialog Already Open", "Finish or cancel the current dialog first.", {});
-        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+        return Result<ProductEffect>::Ok(std::monostate{});
     }
     if (context.ownerWindow == nullptr) {
-        return Result<ProjectManagerProductEffect>::Err(
-            ErrorCode::InvalidData, "ProjectManager native dialog requires an owner window",
-            ErrorSubsystem::Editor);
+        return Result<ProductEffect>::Err(ErrorCode::InvalidData,
+                                          "ProjectManager native dialog requires an owner window",
+                                          ErrorSubsystem::Editor);
     }
 
-    const std::string_view initialLocationText =
-        kind == ProjectManagerPendingDialogKind::BrowseNewProjectLocation
-            ? context.newProjectLocation
-            : context.defaultLocation;
+    const std::string_view initialLocationText = kind == PendingDialogKind::BrowseNewProjectLocation
+                                                     ? context.newProjectLocation
+                                                     : context.defaultLocation;
     auto initialLocation = io::PathFromUtf8(initialLocationText);
     if (initialLocation.IsErr()) {
         RecordFailure("Project Dialog Failed", initialLocation.GetError());
-        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+        return Result<ProductEffect>::Ok(std::monostate{});
     }
     const std::filesystem::path initialDirectory = std::move(initialLocation).Unwrap();
     Result<platform::NativeDialogOperation> operation = [&]() {
         switch (kind) {
-        case ProjectManagerPendingDialogKind::ImportProject:
+        case PendingDialogKind::ImportProject:
             return platform::BeginOpenFileDialog(
                 BuildImportProjectDialogDesc(context.ownerWindow, initialDirectory));
-        case ProjectManagerPendingDialogKind::ScanFolder:
+        case PendingDialogKind::ScanFolder:
             return platform::BeginSelectFolderDialog(
                 BuildScanProjectFolderDialogDesc(context.ownerWindow, initialDirectory));
-        case ProjectManagerPendingDialogKind::BrowseDefaultLocation:
+        case PendingDialogKind::BrowseDefaultLocation:
             return platform::BeginSelectFolderDialog(
                 BuildBrowseProjectLocationDialogDesc(context.ownerWindow, initialDirectory));
-        case ProjectManagerPendingDialogKind::BrowseNewProjectLocation:
+        case PendingDialogKind::BrowseNewProjectLocation:
             return platform::BeginSelectFolderDialog(
                 BuildBrowseProjectLocationDialogDesc(context.ownerWindow, initialDirectory));
         }
@@ -82,72 +76,70 @@ auto ProjectManagerProductSession::BeginNativeDialog(ProjectManagerPendingDialog
     }();
     if (operation.IsErr()) {
         RecordFailure("Project Dialog Failed", operation.GetError());
-        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+        return Result<ProductEffect>::Ok(std::monostate{});
     }
     ClearFeedback();
     pendingDialog_ = PendingDialog{.kind = kind, .operation = std::move(operation).Unwrap()};
-    return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+    return Result<ProductEffect>::Ok(std::monostate{});
 }
 
-auto ProjectManagerProductSession::HandleDialogResult(ProjectManagerPendingDialogKind kind,
-                                                      platform::NativeDialogOperationResult result)
-    -> Result<ProjectManagerProductEffect> {
+auto ProductSession::HandleDialogResult(PendingDialogKind kind,
+                                        platform::NativeDialogOperationResult result)
+    -> Result<ProductEffect> {
     if (result.status == platform::NativeDialogOperationStatus::Pending) {
         if (result.path.has_value()) {
-            return Result<ProjectManagerProductEffect>::Err(
-                ErrorCode::InvalidData, "Pending ProjectManager dialog cannot contain a path",
-                ErrorSubsystem::Editor);
+            return Result<ProductEffect>::Err(ErrorCode::InvalidData,
+                                              "Pending ProjectManager dialog cannot contain a path",
+                                              ErrorSubsystem::Editor);
         }
-        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+        return Result<ProductEffect>::Ok(std::monostate{});
     }
     if (!result.path.has_value()) {
-        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+        return Result<ProductEffect>::Ok(std::monostate{});
     }
     if (result.path->empty()) {
-        return Result<ProjectManagerProductEffect>::Err(
-            ErrorCode::InvalidPath, "Completed ProjectManager dialog selected an empty path",
-            ErrorSubsystem::Editor);
+        return Result<ProductEffect>::Err(ErrorCode::InvalidPath,
+                                          "Completed ProjectManager dialog selected an empty path",
+                                          ErrorSubsystem::Editor);
     }
     return CompleteSelectedDialog(kind, std::move(*result.path));
 }
 
-auto ProjectManagerProductSession::AdvancePendingNativeDialog()
-    -> Result<ProjectManagerProductEffect> {
+auto ProductSession::AdvancePendingNativeDialog() -> Result<ProductEffect> {
     if (!pendingDialog_.has_value()) {
-        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+        return Result<ProductEffect>::Ok(std::monostate{});
     }
     auto polled = pendingDialog_->operation.Poll();
     if (polled.IsErr()) {
         const auto error = polled.GetError();
         pendingDialog_.reset();
         RecordFailure("Project Dialog Failed", error);
-        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+        return Result<ProductEffect>::Ok(std::monostate{});
     }
     if (polled.Unwrap().status == platform::NativeDialogOperationStatus::Pending) {
-        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+        return Result<ProductEffect>::Ok(std::monostate{});
     }
     const auto kind = pendingDialog_->kind;
     pendingDialog_.reset();
     return HandleDialogResult(kind, std::move(polled).Unwrap());
 }
 
-auto ProjectManagerProductSession::HasPendingNativeDialog() const noexcept -> bool {
+auto ProductSession::HasPendingNativeDialog() const noexcept -> bool {
     return pendingDialog_.has_value();
 }
 
-auto ProjectManagerProductSession::CompleteSelectedDialog(ProjectManagerPendingDialogKind kind,
-                                                          std::filesystem::path path)
-    -> Result<ProjectManagerProductEffect> {
+auto ProductSession::CompleteSelectedDialog(PendingDialogKind kind, std::filesystem::path path)
+    -> Result<ProductEffect> {
     switch (kind) {
-    case ProjectManagerPendingDialogKind::ImportProject: {
+    case PendingDialogKind::ImportProject: {
         InvalidateProjectScan();
         auto imported = controller_.ImportProjectPath(path);
         if (imported.IsErr()) {
             RecordFailure("Import Project Failed", imported.GetError());
-            return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+            return Result<ProductEffect>::Ok(std::monostate{});
         }
         const auto result = std::move(imported).Unwrap();
-        LogProjectManagerIndexWarning("Import project", result.indexWarning);
+        LogIndexWarning("Import project", result.indexWarning);
         if (result.indexWarning.empty()) {
             ClearFeedback();
         } else {
@@ -158,22 +150,22 @@ auto ProjectManagerProductSession::CompleteSelectedDialog(ProjectManagerPendingD
         }
         return RebuildContent();
     }
-    case ProjectManagerPendingDialogKind::ScanFolder:
+    case PendingDialogKind::ScanFolder:
         return QueueProjectScan(std::move(path));
-    case ProjectManagerPendingDialogKind::BrowseDefaultLocation:
-        return Result<ProjectManagerProductEffect>::Ok(ProjectManagerLocationSelected{
-            .target = ProjectManagerBrowseTarget::DefaultLocation,
+    case PendingDialogKind::BrowseDefaultLocation:
+        return Result<ProductEffect>::Ok(LocationSelected{
+            .target = BrowseTarget::DefaultLocation,
             .path = std::move(path),
         });
-    case ProjectManagerPendingDialogKind::BrowseNewProjectLocation:
-        return Result<ProjectManagerProductEffect>::Ok(ProjectManagerLocationSelected{
-            .target = ProjectManagerBrowseTarget::NewProjectLocation,
+    case PendingDialogKind::BrowseNewProjectLocation:
+        return Result<ProductEffect>::Ok(LocationSelected{
+            .target = BrowseTarget::NewProjectLocation,
             .path = std::move(path),
         });
     }
-    return Result<ProjectManagerProductEffect>::Err(ErrorCode::InvalidData,
-                                                    "ProjectManager native dialog kind is invalid",
-                                                    ErrorSubsystem::Editor);
+    return Result<ProductEffect>::Err(ErrorCode::InvalidData,
+                                      "ProjectManager native dialog kind is invalid",
+                                      ErrorSubsystem::Editor);
 }
 
-} // namespace duct::editor
+} // namespace duct::editor::project_manager

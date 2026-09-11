@@ -28,7 +28,7 @@ struct NativeFileDialogDesc;
 
 namespace duct::scene {
 class Serializer;
-class SceneWorld;
+class World;
 } // namespace duct::scene
 
 namespace duct::editor {
@@ -56,16 +56,16 @@ class DocumentController {
     void SetFrameSerial(std::uint64_t frameSerial) noexcept;
 
     [[nodiscard]] auto SaveSceneAsWithDialog(platform::Window* ownerWindow,
-                                             scene::SceneWorld* sceneWorldOverride = nullptr)
+                                             scene::World* sceneWorldOverride = nullptr)
         -> Result<SaveSceneDocumentStatus>;
 
     [[nodiscard]] auto SaveSceneNow(platform::Window* ownerWindow,
-                                    scene::SceneWorld* sceneWorldOverride = nullptr)
+                                    scene::World* sceneWorldOverride = nullptr)
         -> Result<SaveSceneDocumentStatus>;
 
     [[nodiscard]] auto OpenSceneWithDialog(platform::Window* ownerWindow,
                                            OpenSceneDirtyPolicy dirtyPolicy,
-                                           scene::SceneWorld* sceneWorldOverride = nullptr)
+                                           scene::World* sceneWorldOverride = nullptr)
         -> Result<OpenSceneDocumentStatus>;
 
     [[nodiscard]] auto RequestOpenScene(platform::Window* ownerWindow) -> Result<void>;
@@ -89,8 +89,8 @@ class DocumentController {
     [[nodiscard]] auto HasPendingNativeDialog() const noexcept -> bool;
     [[nodiscard]] auto HasUnsavedDocument() const noexcept -> bool;
     [[nodiscard]] auto CanSaveSceneNow() const noexcept -> bool;
-    [[nodiscard]] auto
-    SyncBindingFromActiveDocument(scene::SceneWorld* sceneWorldOverride = nullptr) -> Result<void>;
+    [[nodiscard]] auto SyncBindingFromActiveDocument(scene::World* sceneWorldOverride = nullptr)
+        -> Result<void>;
 
   private:
     enum class PendingNativeDialogKind : std::uint8_t {
@@ -113,9 +113,8 @@ class DocumentController {
     };
 
     [[nodiscard]] auto Validate() const -> Result<void>;
-    [[nodiscard]] auto ResolveSceneWorld(scene::SceneWorld* sceneWorldOverride) const
-        -> scene::SceneWorld*;
-    [[nodiscard]] auto MakeSceneDocumentController(scene::SceneWorld* sceneWorldOverride = nullptr)
+    [[nodiscard]] auto ResolveSceneWorld(scene::World* sceneWorldOverride) const -> scene::World*;
+    [[nodiscard]] auto MakeSceneDocumentController(scene::World* sceneWorldOverride = nullptr)
         -> SceneDocumentController;
     [[nodiscard]] auto ActiveSceneDocumentForDialog() const -> Result<SceneDocument*>;
     [[nodiscard]] auto BuildSaveSceneDialogDesc(platform::Window& ownerWindow)

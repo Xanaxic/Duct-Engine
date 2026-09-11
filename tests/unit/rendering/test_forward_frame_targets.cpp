@@ -21,24 +21,22 @@
 #include <string>
 
 #include <type_traits>
-static_assert(
-    !std::is_copy_constructible_v<duct::render_pipeline_forward::ForwardFrameTargets>);
-static_assert(!std::is_copy_assignable_v<duct::render_pipeline_forward::ForwardFrameTargets>);
-static_assert(
-    !std::is_move_constructible_v<duct::render_pipeline_forward::ForwardFrameTargets>);
-static_assert(!std::is_move_assignable_v<duct::render_pipeline_forward::ForwardFrameTargets>);
+static_assert(!std::is_copy_constructible_v<duct::render_pipeline_forward::FrameTargets>);
+static_assert(!std::is_copy_assignable_v<duct::render_pipeline_forward::FrameTargets>);
+static_assert(!std::is_move_constructible_v<duct::render_pipeline_forward::FrameTargets>);
+static_assert(!std::is_move_assignable_v<duct::render_pipeline_forward::FrameTargets>);
 
 namespace {
 
-using duct::frame_graph::FrameGraph;
+using duct::frame_graph::Graph;
 using duct::frame_graph::CompilePlan;
 using duct::frame_graph::PhysicalizationPlan;
 using duct::postprocess::PostChain;
 using duct::postprocess::PostChainConfig;
 using duct::render::ColorDomain;
 using duct::render::GraphBindingIdentity;
-using duct::render_pipeline_forward::ForwardFrameTargets;
-using duct::render_pipeline_forward::ForwardFrameTargetsConfig;
+using duct::render_pipeline_forward::FrameTargets;
+using duct::render_pipeline_forward::FrameTargetsConfig;
 using duct::render_pipeline_forward::ViewportOutput;
 using duct::render_transient_runtime::GpuRuntimeLedgerSink;
 using duct::render_transient_runtime::PhysicalizePolicy;
@@ -67,10 +65,10 @@ using duct::tests::rendering::MockDevice;
     };
 }
 
-[[nodiscard]] auto ConfigureFrameTargets(ForwardFrameTargets& targets, MockDevice& device,
-                                         duct::gpu_runtime::GpuRuntime& runtime)
+[[nodiscard]] auto ConfigureFrameTargets(FrameTargets& targets, MockDevice& device,
+                                         duct::gpu_runtime::Runtime& runtime)
     -> duct::Result<void> {
-    auto configure = targets.Configure(ForwardFrameTargetsConfig{
+    auto configure = targets.Configure(FrameTargetsConfig{
         .device = &device,
         .gpuRuntime = &runtime,
         .output = ViewportOutput::ViewportTexture,
@@ -85,7 +83,7 @@ using duct::tests::rendering::MockDevice;
     return targets.UpdateRenderTargets(640, 360, 1920, 1080, duct::rhi::Format::B8G8R8A8_UNorm);
 }
 
-[[nodiscard]] auto BuildSceneTargetGraph(ForwardFrameTargets& targets, FrameGraph& graph)
+[[nodiscard]] auto BuildSceneTargetGraph(FrameTargets& targets, Graph& graph)
     -> duct::Result<void> {
     auto declared = targets.DeclareSceneTargets(graph.GetBuilder(), MakeIdentity());
     if (declared.IsErr()) {
@@ -129,11 +127,11 @@ using duct::tests::rendering::MockDevice;
 
 TEST(ForwardFrameTargets, ConfiguresWithoutTonemapBytecode) {
     MockDevice device;
-    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
-        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult =
+        duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
-    ForwardFrameTargets targets;
+    FrameTargets targets;
     auto configured = ConfigureFrameTargets(targets, device, runtime);
     ASSERT_TRUE(configured.IsOk()) << configured.GetError().Message();
     auto persistent = targets.EnsurePersistentTargets();
@@ -145,15 +143,15 @@ TEST(ForwardFrameTargets, ConfiguresWithoutTonemapBytecode) {
 
 TEST(ForwardFrameTargets, DeclaresSceneColorAndDepthAsPhysicalizedTransients) {
     MockDevice device;
-    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
-        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult =
+        duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
-    ForwardFrameTargets targets;
+    FrameTargets targets;
     auto configured = ConfigureFrameTargets(targets, device, runtime);
     ASSERT_TRUE(configured.IsOk()) << configured.GetError().Message();
 
-    FrameGraph graph;
+    Graph graph;
     auto built = BuildSceneTargetGraph(targets, graph);
     ASSERT_TRUE(built.IsOk()) << built.GetError().Message();
     auto compiled = graph.Compile();
@@ -204,17 +202,17 @@ TEST(ForwardFrameTargets, DeclaresSceneColorAndDepthAsPhysicalizedTransients) {
 
 TEST(ForwardFrameTargets, SceneExtentStaysOnViewWhenPresentationExtentDiffers) {
     MockDevice device;
-    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
-        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult =
+        duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
-    ForwardFrameTargets targets;
+    FrameTargets targets;
     auto configured = ConfigureFrameTargets(targets, device, runtime);
     ASSERT_TRUE(configured.IsOk()) << configured.GetError().Message();
     auto persistent = targets.EnsurePersistentTargets();
     ASSERT_TRUE(persistent.IsOk()) << persistent.GetError().Message();
 
-    FrameGraph graph;
+    Graph graph;
     auto declared = targets.DeclareSceneTargets(graph.GetBuilder(), MakeIdentity());
     ASSERT_TRUE(declared.IsOk()) << declared.GetError().Message();
     auto display = targets.ImportDisplayOutput(graph.GetBuilder(), MakeIdentity(),
@@ -237,18 +235,18 @@ TEST(ForwardFrameTargets, SceneExtentStaysOnViewWhenPresentationExtentDiffers) {
 
 TEST(ForwardFrameTargets, EndFrameFalseDoesNotCommitPendingContent) {
     MockDevice device;
-    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
-        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult =
+        duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
-    ForwardFrameTargets targets;
+    FrameTargets targets;
     auto configured = ConfigureFrameTargets(targets, device, runtime);
     ASSERT_TRUE(configured.IsOk()) << configured.GetError().Message();
     auto persistent = targets.EnsurePersistentTargets();
     ASSERT_TRUE(persistent.IsOk()) << persistent.GetError().Message();
     const auto firstTexture = targets.PersistentOutput()->texture;
 
-    FrameGraph graph;
+    Graph graph;
     ASSERT_TRUE(targets.DeclareSceneTargets(graph.GetBuilder(), MakeIdentity()).IsOk());
     ASSERT_TRUE(
         targets
@@ -274,17 +272,17 @@ TEST(ForwardFrameTargets, EndFrameFalseDoesNotCommitPendingContent) {
 
 TEST(ForwardFrameTargets, EndFrameTrueCommitsPendingContent) {
     MockDevice device;
-    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
-        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult =
+        duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
-    ForwardFrameTargets targets;
+    FrameTargets targets;
     auto configured = ConfigureFrameTargets(targets, device, runtime);
     ASSERT_TRUE(configured.IsOk()) << configured.GetError().Message();
     auto persistent = targets.EnsurePersistentTargets();
     ASSERT_TRUE(persistent.IsOk()) << persistent.GetError().Message();
 
-    FrameGraph graph;
+    Graph graph;
     ASSERT_TRUE(targets.DeclareSceneTargets(graph.GetBuilder(), MakeIdentity()).IsOk());
     ASSERT_TRUE(
         targets
@@ -300,17 +298,17 @@ TEST(ForwardFrameTargets, EndFrameTrueCommitsPendingContent) {
 
 TEST(ForwardFrameTargets, ResizePublishesNewGenerationWithoutInheritedContent) {
     MockDevice device;
-    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
-        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult =
+        duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
-    ForwardFrameTargets targets;
+    FrameTargets targets;
     auto configured = ConfigureFrameTargets(targets, device, runtime);
     ASSERT_TRUE(configured.IsOk()) << configured.GetError().Message();
     auto persistent = targets.EnsurePersistentTargets();
     ASSERT_TRUE(persistent.IsOk()) << persistent.GetError().Message();
 
-    FrameGraph firstGraph;
+    Graph firstGraph;
     ASSERT_TRUE(targets.DeclareSceneTargets(firstGraph.GetBuilder(), MakeIdentity()).IsOk());
     ASSERT_TRUE(targets
                     .ImportDisplayOutput(firstGraph.GetBuilder(), MakeIdentity(),
@@ -339,11 +337,11 @@ TEST(ForwardFrameTargets, ResizePublishesNewGenerationWithoutInheritedContent) {
 
 TEST(ForwardFrameTargets, CreateFailureKeepsPreviousPersistentRecord) {
     MockDevice device;
-    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
-        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult =
+        duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
-    ForwardFrameTargets targets;
+    FrameTargets targets;
     auto configured = ConfigureFrameTargets(targets, device, runtime);
     ASSERT_TRUE(configured.IsOk()) << configured.GetError().Message();
     auto persistent = targets.EnsurePersistentTargets();
@@ -366,11 +364,11 @@ TEST(ForwardFrameTargets, CreateFailureKeepsPreviousPersistentRecord) {
 
 TEST(ForwardFrameTargets, PostChainBindsPhysicalizedSceneColor) {
     MockDevice device;
-    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
-        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult =
+        duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
-    ForwardFrameTargets targets;
+    FrameTargets targets;
     auto configured = ConfigureFrameTargets(targets, device, runtime);
     ASSERT_TRUE(configured.IsOk()) << configured.GetError().Message();
     auto persistent = targets.EnsurePersistentTargets();
@@ -406,7 +404,7 @@ TEST(ForwardFrameTargets, PostChainBindsPhysicalizedSceneColor) {
     ASSERT_TRUE(rollbackToken.IsOk()) << rollbackToken.GetError().Message();
 
     for (std::uint32_t frameSlot = 0; frameSlot < 2; ++frameSlot) {
-        FrameGraph graph;
+        Graph graph;
         auto built = BuildSceneTargetGraph(targets, graph);
         ASSERT_TRUE(built.IsOk()) << "frame slot " << frameSlot << ": "
                                   << built.GetError().Message();

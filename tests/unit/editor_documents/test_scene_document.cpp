@@ -33,7 +33,7 @@ class SceneDocumentTest : public ::testing::Test {
 protected:
     void SetUp() override {
         world_ = std::make_unique<duct::ecs::World>();
-        sceneWorld_ = std::make_unique<duct::scene::SceneWorld>(*world_);
+        sceneWorld_ = std::make_unique<duct::scene::World>(*world_);
         auto reflResult = ReflectionContext::Create();
         ASSERT_TRUE(reflResult.IsOk()) << reflResult.GetError().Message();
         reflection_ = std::make_unique<ReflectionContext>(std::move(reflResult).Unwrap());
@@ -42,13 +42,13 @@ protected:
     }
 
     duct::ecs::World& World() { return *world_; }
-    duct::scene::SceneWorld& SceneWorld() { return *sceneWorld_; }
+    duct::scene::World& SceneWorld() { return *sceneWorld_; }
     const duct::scene::Serializer& Serializer() { return *serializer_; }
     ::duct::editor_framework::CommandStack& CommandStack() { return commandStack_; }
 
 private:
     std::unique_ptr<duct::ecs::World> world_;
-    std::unique_ptr<duct::scene::SceneWorld> sceneWorld_;
+    std::unique_ptr<duct::scene::World> sceneWorld_;
     std::unique_ptr<ReflectionContext> reflection_;
     std::unique_ptr<duct::scene::Serializer> serializer_;
     ::duct::editor_framework::CommandStack commandStack_{};
@@ -194,7 +194,7 @@ TEST_F(SceneDocumentTest, SaveWritesUnknownComponentsBack) {
     std::filesystem::remove(savePath);
 
     duct::ecs::World loadedWorld;
-    duct::scene::SceneWorld loadedScene(loadedWorld);
+    duct::scene::World loadedScene(loadedWorld);
     auto loaded = Serializer().Load(loadedScene, bytes);
     ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
     ASSERT_TRUE(loaded.Unwrap().HasUnknownComponents());

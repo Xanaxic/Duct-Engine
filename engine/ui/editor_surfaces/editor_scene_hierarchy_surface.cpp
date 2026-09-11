@@ -21,7 +21,7 @@
 #include <utility>
 #include <vector>
 
-namespace duct::editor {
+namespace duct::editor::hierarchy {
 
 namespace {
 
@@ -35,8 +35,8 @@ struct Rect {
 struct DrawContext {
     dgui::Canvas& canvas;
     const dgui::Context& dguiContext;
-    const SceneHierarchyDesc& desc;
-    SceneHierarchyResult result;
+    const Desc& desc;
+    DrawResult result;
     ui_runtime::LayoutScale scale;
 };
 
@@ -60,51 +60,47 @@ constexpr std::array<std::string_view, 3> kTabIds{
     "editor.scene.hierarchy.tab.sets",
 };
 
-[[nodiscard]] constexpr auto TabIndex(SceneHierarchyTab tab) noexcept -> std::size_t {
+[[nodiscard]] constexpr auto TabIndex(Tab tab) noexcept -> std::size_t {
     return static_cast<std::size_t>(tab);
 }
 
-[[nodiscard]] constexpr auto IsValidTab(SceneHierarchyTab tab) noexcept -> bool {
+[[nodiscard]] constexpr auto IsValidTab(Tab tab) noexcept -> bool {
     return TabIndex(tab) < kTabLabels.size();
 }
 
-[[nodiscard]] constexpr auto IsValidKind(SceneHierarchyRowKind kind) noexcept -> bool {
-    return static_cast<std::size_t>(kind) <=
-           static_cast<std::size_t>(SceneHierarchyRowKind::SelectionSet);
+[[nodiscard]] constexpr auto IsValidKind(RowKind kind) noexcept -> bool {
+    return static_cast<std::size_t>(kind) <= static_cast<std::size_t>(RowKind::SelectionSet);
 }
 
-[[nodiscard]] constexpr auto KindAllowedForTab(SceneHierarchyTab tab,
-                                               SceneHierarchyRowKind kind) noexcept -> bool {
+[[nodiscard]] constexpr auto KindAllowedForTab(Tab tab, RowKind kind) noexcept -> bool {
     switch (tab) {
-    case SceneHierarchyTab::Scene:
-        return kind != SceneHierarchyRowKind::Layer &&
-               kind != SceneHierarchyRowKind::SelectionSet;
-    case SceneHierarchyTab::Layers:
-        return kind == SceneHierarchyRowKind::Layer;
-    case SceneHierarchyTab::Sets:
-        return kind == SceneHierarchyRowKind::SelectionSet;
+    case Tab::Scene:
+        return kind != RowKind::Layer && kind != RowKind::SelectionSet;
+    case Tab::Layers:
+        return kind == RowKind::Layer;
+    case Tab::Sets:
+        return kind == RowKind::SelectionSet;
     }
     return false;
 }
 
-[[nodiscard]] constexpr auto IconForKind(SceneHierarchyRowKind kind) noexcept
-    -> ui_theme::EditorIconRole {
+[[nodiscard]] constexpr auto IconForKind(RowKind kind) noexcept -> ui_theme::EditorIconRole {
     switch (kind) {
-    case SceneHierarchyRowKind::SceneRoot:
+    case RowKind::SceneRoot:
         return ui_theme::EditorIconRole::EditorSceneRoot;
-    case SceneHierarchyRowKind::Collection:
+    case RowKind::Collection:
         return ui_theme::EditorIconRole::EditorCollection;
-    case SceneHierarchyRowKind::Object:
+    case RowKind::Object:
         return ui_theme::EditorIconRole::EditorObject;
-    case SceneHierarchyRowKind::Geometry:
+    case RowKind::Geometry:
         return ui_theme::EditorIconRole::EditorGeometry;
-    case SceneHierarchyRowKind::Prefab:
+    case RowKind::Prefab:
         return ui_theme::EditorIconRole::EditorPrefab;
-    case SceneHierarchyRowKind::Light:
+    case RowKind::Light:
         return ui_theme::EditorIconRole::EditorLight;
-    case SceneHierarchyRowKind::Layer:
+    case RowKind::Layer:
         return ui_theme::EditorIconRole::EditorLayer;
-    case SceneHierarchyRowKind::SelectionSet:
+    case RowKind::SelectionSet:
         return ui_theme::EditorIconRole::EditorSelectionSet;
     }
     return ui_theme::EditorIconRole::EditorObject;
@@ -210,8 +206,8 @@ constexpr std::array<std::string_view, 3> kTabIds{
                                             .scale = context.scale,
                                         }));
         if (drawn.interaction.pressed && index != TabIndex(context.desc.model.activeTab)) {
-            context.result.intents.emplace_back(SelectSceneHierarchyTabIntent{
-                .tab = static_cast<SceneHierarchyTab>(index),
+            context.result.intents.emplace_back(SelectTabIntent{
+                .tab = static_cast<Tab>(index),
             });
         }
         x += Scaled(context, kTabAdvance);
@@ -241,8 +237,7 @@ constexpr std::array<std::string_view, 3> kTabIds{
         return Result<void>::Err(std::move(field).TakeError());
     }
     if (context.desc.interactionEnabled && field.Unwrap().input.edited) {
-        context.result.intents.emplace_back(
-            SetSceneHierarchyFilterIntent{.filter = std::move(filter)});
+        context.result.intents.emplace_back(SetFilterIntent{.filter = std::move(filter)});
     }
     return context.canvas.AddIcon(
         ui_theme::EditorIconRole::EditorVisibility,
@@ -252,8 +247,8 @@ constexpr std::array<std::string_view, 3> kTabIds{
         context.desc.style.textMuted);
 }
 
-[[nodiscard]] auto DrawRow(DrawContext& context, const Rect& rowRect,
-                           const SceneHierarchyRowModel& row) -> Result<void> {
+[[nodiscard]] auto DrawRow(DrawContext& context, const Rect& rowRect, const RowModel& row)
+    -> Result<void> {
     const Rect rowContent{rowRect.x, rowRect.y, rowRect.width - Scaled(context, 48.0F),
                           rowRect.height};
     const Rect eyeRect{rowRect.x + rowRect.width - Scaled(context, 40.0F),
@@ -296,23 +291,23 @@ constexpr std::array<std::string_view, 3> kTabIds{
     const bool chevronClicked = row.expandable && rowInteraction.pressed &&
                                 Contains(chevronRect, context.desc.input.pointerPosition);
     if (chevronClicked || (row.expandable && rowInteraction.doublePressed)) {
-        context.result.intents.emplace_back(SetSceneHierarchyRowExpandedIntent{
+        context.result.intents.emplace_back(SetRowExpandedIntent{
             .key = row.key,
             .expanded = !row.expanded,
         });
     } else if (row.selectable && rowInteraction.pressed) {
-        context.result.intents.emplace_back(SelectSceneHierarchyRowIntent{
+        context.result.intents.emplace_back(SelectRowIntent{
             .key = row.key,
         });
     }
     if (eyeInteraction.Unwrap().pressed) {
-        context.result.intents.emplace_back(SetSceneHierarchyRowVisibleIntent{
+        context.result.intents.emplace_back(SetRowVisibleIntent{
             .key = row.key,
             .visible = !row.visible,
         });
     }
     if (lockInteraction.Unwrap().pressed) {
-        context.result.intents.emplace_back(SetSceneHierarchyRowLockedIntent{
+        context.result.intents.emplace_back(SetRowLockedIntent{
             .key = row.key,
             .locked = !row.locked,
         });
@@ -400,8 +395,7 @@ constexpr std::array<std::string_view, 3> kTabIds{
 
     const bool offsetChanged = std::fabs(scrollOffset - context.desc.model.scrollOffset) > 0.01F;
     if (offsetChanged) {
-        context.result.intents.emplace_back(
-            SetSceneHierarchyScrollIntent{.offset = scrollOffset});
+        context.result.intents.emplace_back(SetScrollIntent{.offset = scrollOffset});
     }
 
     dgui::Vec2 clipMax = Max(viewport);
@@ -449,8 +443,7 @@ constexpr std::array<std::string_view, 3> kTabIds{
                                          .scale = context.scale,
                                          .interactionEnabled = context.desc.interactionEnabled}));
     if (scrollbar.offsetChanged) {
-        context.result.intents.emplace_back(
-            SetSceneHierarchyScrollIntent{.offset = scrollbar.offset});
+        context.result.intents.emplace_back(SetScrollIntent{.offset = scrollbar.offset});
     }
     return Result<void>::Ok();
 }
@@ -476,7 +469,7 @@ constexpr std::array<std::string_view, 3> kTabIds{
 
 } // namespace
 
-auto ValidateSceneHierarchyModel(const SceneHierarchyModel& model) -> Result<void> {
+auto ValidateModel(const Model& model) -> Result<void> {
     if (!IsValidTab(model.activeTab)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Scene hierarchy active tab is outside the supported domain",
@@ -520,7 +513,7 @@ auto ValidateSceneHierarchyModel(const SceneHierarchyModel& model) -> Result<voi
                                      ErrorSubsystem::Editor);
         }
 
-        if (model.activeTab != SceneHierarchyTab::Scene) {
+        if (model.activeTab != Tab::Scene) {
             if (row.depth != 0 || row.expandable || row.expanded) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
@@ -550,9 +543,8 @@ auto ValidateSceneHierarchyModel(const SceneHierarchyModel& model) -> Result<voi
     return Result<void>::Ok();
 }
 
-auto ProjectSceneHierarchyRows(const SceneHierarchyModel& model)
-    -> Result<std::vector<std::size_t>> {
-    DUCT_TRY(ValidateSceneHierarchyModel(model));
+auto ProjectRows(const Model& model) -> Result<std::vector<std::size_t>> {
+    DUCT_TRY(ValidateModel(model));
 
     std::vector<std::size_t> projected;
     projected.reserve(model.rows.size());
@@ -600,27 +592,26 @@ auto ProjectSceneHierarchyRows(const SceneHierarchyModel& model)
     return Result<std::vector<std::size_t>>::Ok(std::move(projected));
 }
 
-auto DrawSceneHierarchy(dgui::Canvas& canvas, const dgui::Context& dguiContext,
-                              const SceneHierarchyDesc& desc)
-    -> Result<SceneHierarchyResult> {
+auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& desc)
+    -> Result<DrawResult> {
     DUCT_TRY_ASSIGN(auto layoutScale, dguiContext.LayoutScale());
-    DUCT_TRY(ValidateSceneHierarchyModel(desc.model));
+    DUCT_TRY(ValidateModel(desc.model));
     const Rect panel = ToRect(desc.rect);
     if (!dgui::IsFiniteRect(desc.rect) || desc.rect.Width() < 0.0F || desc.rect.Height() < 0.0F ||
         !IsValidFont(desc.fonts.body) || !IsValidFont(desc.fonts.annotation) ||
         !IsFinitePoint(desc.input.pointerPosition) || !IsFinitePoint(desc.input.pointerDelta) ||
         !IsFinitePoint(desc.input.scrollDelta)) {
-        return Result<SceneHierarchyResult>::Err(
-            ErrorCode::InvalidData, "Scene hierarchy surface description is invalid",
-            ErrorSubsystem::Editor);
+        return Result<DrawResult>::Err(ErrorCode::InvalidData,
+                                       "Scene hierarchy surface description is invalid",
+                                       ErrorSubsystem::Editor);
     }
     if (panel.width <= 48.0F || panel.height <= 59.0F) {
-        return Result<SceneHierarchyResult>::Ok({});
+        return Result<DrawResult>::Ok({});
     }
 
-    auto projected = ProjectSceneHierarchyRows(desc.model);
+    auto projected = ProjectRows(desc.model);
     if (projected.IsErr()) {
-        return Result<SceneHierarchyResult>::Err(std::move(projected).TakeError());
+        return Result<DrawResult>::Err(std::move(projected).TakeError());
     }
     DrawContext context{
         .canvas = canvas,
@@ -633,7 +624,7 @@ auto DrawSceneHierarchy(dgui::Canvas& canvas, const dgui::Context& dguiContext,
     DUCT_TRY(DrawHeader(context, panel));
     DUCT_TRY(DrawSearch(context, panel));
     DUCT_TRY(DrawRows(context, panel, projected.Unwrap()));
-    return Result<SceneHierarchyResult>::Ok(std::move(context.result));
+    return Result<DrawResult>::Ok(std::move(context.result));
 }
 
-} // namespace duct::editor
+} // namespace duct::editor::hierarchy

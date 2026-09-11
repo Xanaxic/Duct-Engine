@@ -115,14 +115,13 @@ constexpr std::size_t kRgba16fBytesPerTexel = 8;
 namespace duct::resource {
 
 EnvironmentResource::EnvironmentResource()
-    : ResourceBase(ResourceTypeHash("duct.resource.EnvironmentResource")) {}
+    : Resource(TypeHash("duct.resource.EnvironmentResource")) {}
 
 EnvironmentResource::EnvironmentResource(EnvironmentResourceDesc desc)
-    : ResourceBase(ResourceTypeHash("duct.resource.EnvironmentResource")),
-      envCubemapSize_(desc.envCubemapSize), envCubemapMipLevels_(desc.envCubemapMipLevels),
-      irradianceSize_(desc.irradianceSize), prefilterSize_(desc.prefilterSize),
-      prefilterMipLevels_(desc.prefilterMipLevels), maxPrefilterLod_(desc.maxPrefilterLod),
-      envCubemapPixels_(std::move(desc.envCubemapPixels)),
+    : Resource(TypeHash("duct.resource.EnvironmentResource")), envCubemapSize_(desc.envCubemapSize),
+      envCubemapMipLevels_(desc.envCubemapMipLevels), irradianceSize_(desc.irradianceSize),
+      prefilterSize_(desc.prefilterSize), prefilterMipLevels_(desc.prefilterMipLevels),
+      maxPrefilterLod_(desc.maxPrefilterLod), envCubemapPixels_(std::move(desc.envCubemapPixels)),
       irradiancePixels_(std::move(desc.irradiancePixels)),
       prefilterPixels_(std::move(desc.prefilterPixels)) {}
 
@@ -254,7 +253,7 @@ auto WriteEnvironmentToBytes(const EnvironmentResource& environment)
 
 } // namespace duct::resource
 
-auto duct::resource::ResourceTraits<duct::resource::EnvironmentResource>::LoadFromBytes(
+auto duct::resource::Traits<duct::resource::EnvironmentResource>::LoadFromBytes(
     std::span<const std::byte> data) -> duct::Result<duct::resource::EnvironmentResource> {
     using namespace duct::resource;
 

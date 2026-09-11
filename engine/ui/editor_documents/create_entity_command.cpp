@@ -12,19 +12,19 @@ namespace duct::editor_documents {
 namespace {
 
 [[nodiscard]] auto ResolveSceneWorld(editor_framework::ICommandContext& ctx,
-                                     std::string_view commandName) -> Result<scene::SceneWorld*> {
+                                     std::string_view commandName) -> Result<scene::World*> {
     auto* sceneContext = dynamic_cast<SceneCommandContext*>(&ctx);
     if (sceneContext == nullptr) {
-        return Result<scene::SceneWorld*>::Err(ErrorCode::ComponentTypeMismatch,
-                                               std::string(commandName) +
-                                                   ": expected SceneCommandContext",
-                                               duct::ErrorSubsystem::Editor);
+        return Result<scene::World*>::Err(ErrorCode::ComponentTypeMismatch,
+                                          std::string(commandName) +
+                                              ": expected SceneCommandContext",
+                                          duct::ErrorSubsystem::Editor);
     }
-    return Result<scene::SceneWorld*>::Ok(&sceneContext->World());
+    return Result<scene::World*>::Ok(&sceneContext->World());
 }
 
-[[nodiscard]] auto RollbackCreatedEntity(scene::SceneWorld& world, ecs::EntityHandle entity,
-                                         Error error) -> Result<void> {
+[[nodiscard]] auto RollbackCreatedEntity(scene::World& world, ecs::EntityHandle entity, Error error)
+    -> Result<void> {
     auto rollback = world.DestroyEntity(entity);
     if (rollback.IsErr()) {
         error = std::move(error).WithRelated(std::move(rollback).TakeError());
@@ -44,7 +44,7 @@ auto CreateEntityCommand::Apply(editor_framework::ICommandContext& ctx) -> Resul
     if (worldResult.IsErr()) {
         return Result<void>::Err(std::move(worldResult).TakeError());
     }
-    scene::SceneWorld& world = *worldResult.Unwrap();
+    scene::World& world = *worldResult.Unwrap();
 
     std::optional<ecs::EntityHandle> parent;
     if (parentId_.has_value()) {
@@ -90,7 +90,7 @@ auto CreateEntityCommand::Revert(editor_framework::ICommandContext& ctx) -> Resu
     if (worldResult.IsErr()) {
         return Result<void>::Err(std::move(worldResult).TakeError());
     }
-    scene::SceneWorld& world = *worldResult.Unwrap();
+    scene::World& world = *worldResult.Unwrap();
 
     auto entity = world.FindBySceneId(entityId_);
     if (!entity.has_value()) {

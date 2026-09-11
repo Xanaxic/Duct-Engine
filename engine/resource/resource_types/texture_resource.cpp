@@ -83,13 +83,12 @@ static constexpr std::uint32_t kMagicDTEX = 0x58455444; // "DTEX" in LE
 static constexpr std::uint32_t kFormatVersion1 = 1;
 static constexpr std::size_t kHeaderSize = 28;
 
-TextureResource::TextureResource()
-    : ResourceBase(ResourceTypeHash("duct.resource.TextureResource")) {}
+TextureResource::TextureResource() : Resource(TypeHash("duct.resource.TextureResource")) {}
 
 TextureResource::TextureResource(std::uint32_t width, std::uint32_t height, TextureFormat format,
                                  std::vector<std::byte> pixels)
-    : ResourceBase(ResourceTypeHash("duct.resource.TextureResource")), width_(width),
-      height_(height), format_(format), pixels_(std::move(pixels)) {
+    : Resource(TypeHash("duct.resource.TextureResource")), width_(width), height_(height),
+      format_(format), pixels_(std::move(pixels)) {
     DUCT_ASSERT(width > 0 && height > 0 && format != TextureFormat::Unknown,
                 "TextureResource: width and height must be positive, format must not be Unknown");
 
@@ -189,7 +188,7 @@ auto WriteTextureToBytes(const TextureResource& texture) -> Result<std::vector<s
 
 } // namespace duct::resource
 
-auto duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(
+auto duct::resource::Traits<duct::resource::TextureResource>::LoadFromBytes(
     std::span<const std::byte> data) -> duct::Result<duct::resource::TextureResource> {
 
     using namespace duct::resource;

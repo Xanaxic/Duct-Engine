@@ -24,10 +24,10 @@ namespace duct::editor {
 
 struct SceneProductUnitsStyle {
     ToolboxStyle toolbox{};
-    SceneViewportStyle viewport{};
-    SceneHierarchyStyle hierarchy{};
-    InspectorStyle inspector{};
-    AssetBrowserStyle assetBrowser{};
+    scene_viewport::Style viewport{};
+    hierarchy::Style hierarchy{};
+    inspector::Style inspector{};
+    asset_browser::Style assetBrowser{};
     WorkTrayStyle workTray{};
 };
 
@@ -36,7 +36,7 @@ struct SceneProductUnitsDesc {
     DomainSession* domain = nullptr;
     dgui::Frame* frame = nullptr;
     const ProductTypography* typography = nullptr;
-    const WorkspaceGeometry* geometry = nullptr;
+    const workspace::Geometry* geometry = nullptr;
     SceneProjection* scene = nullptr;
     SceneControlsProjection controls{};
     SceneProductUnitsStyle style{};
@@ -49,7 +49,7 @@ struct SceneProductUnitsDesc {
 
 struct SceneProductUnitsResult {
     std::vector<ToolboxIntent> toolboxIntents{};
-    std::vector<SceneViewportIntent> viewportIntents{};
+    std::vector<scene_viewport::Intent> viewportIntents{};
     float nextToolRailScrollOffset = 0.0F;
     // Deck owner drawn this frame; nullopt when the deck was closed or not materialized.
     std::optional<SceneTool> contextDeckTool{std::nullopt};

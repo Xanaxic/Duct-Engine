@@ -10,14 +10,14 @@ namespace {
 using namespace duct::editor;
 
 constexpr std::array kCells{
-    SceneViewportCellModel{"perspective", "Perspective"},
-    SceneViewportCellModel{"top", "Top"},
-    SceneViewportCellModel{"front", "Front"},
-    SceneViewportCellModel{"side", "Side"},
+    ::duct::editor::scene_viewport::CellModel{"perspective", "Perspective"},
+    ::duct::editor::scene_viewport::CellModel{"top", "Top"},
+    ::duct::editor::scene_viewport::CellModel{"front", "Front"},
+    ::duct::editor::scene_viewport::CellModel{"side", "Side"},
 };
 constexpr std::array<std::string_view, 3> kStats{"144 FPS", "2.84 M tris", "1,126 draws"};
 
-[[nodiscard]] auto ValidModel() -> SceneViewportModel {
+[[nodiscard]] auto ValidModel() -> ::duct::editor::scene_viewport::Model {
     return {.cells = kCells,
             .activeCellId = "perspective",
             .stats = kStats,
@@ -25,7 +25,7 @@ constexpr std::array<std::string_view, 3> kStats{"144 FPS", "2.84 M tris", "1,12
             .coordinateSummary = "OBJECT · WORLD  /  Grid 16 cm  Angle 15°"};
 }
 
-[[nodiscard]] auto ValidLayout() -> SceneViewportLayout {
+[[nodiscard]] auto ValidLayout() -> ::duct::editor::scene_viewport::Layout {
     return {
         .viewport = {.min = {.x = 100.0F, .y = 100.0F}, .max = {.x = 1100.0F, .y = 700.0F}},
         .cells = {{{.min = {.x = 100.0F, .y = 100.0F}, .max = {.x = 599.0F, .y = 399.0F}},
@@ -37,45 +37,45 @@ constexpr std::array<std::string_view, 3> kStats{"144 FPS", "2.84 M tris", "1,12
 }
 
 TEST(EditorSceneViewportContract, RequiresStableCellsAndCompleteHudText) {
-    EXPECT_TRUE(ValidateSceneViewportModel(ValidModel()).IsOk());
+    EXPECT_TRUE(::duct::editor::scene_viewport::ValidateModel(ValidModel()).IsOk());
 
     auto missingActive = ValidModel();
     missingActive.activeCellId = "missing";
-    EXPECT_TRUE(ValidateSceneViewportModel(missingActive).IsErr());
+    EXPECT_TRUE(::duct::editor::scene_viewport::ValidateModel(missingActive).IsErr());
 
     constexpr std::array duplicateCells{
-        SceneViewportCellModel{"perspective", "Perspective"},
-        SceneViewportCellModel{"perspective", "Top"},
-        SceneViewportCellModel{"front", "Front"},
-        SceneViewportCellModel{"side", "Side"},
+        ::duct::editor::scene_viewport::CellModel{"perspective", "Perspective"},
+        ::duct::editor::scene_viewport::CellModel{"perspective", "Top"},
+        ::duct::editor::scene_viewport::CellModel{"front", "Front"},
+        ::duct::editor::scene_viewport::CellModel{"side", "Side"},
     };
     auto duplicate = ValidModel();
     duplicate.cells = duplicateCells;
-    EXPECT_TRUE(ValidateSceneViewportModel(duplicate).IsErr());
+    EXPECT_TRUE(::duct::editor::scene_viewport::ValidateModel(duplicate).IsErr());
 
     auto invalidMode = ValidModel();
-    invalidMode.layoutMode = static_cast<SceneViewportLayoutMode>(255);
-    EXPECT_TRUE(ValidateSceneViewportModel(invalidMode).IsErr());
+    invalidMode.layoutMode = static_cast<::duct::editor::scene_viewport::LayoutMode>(255);
+    EXPECT_TRUE(::duct::editor::scene_viewport::ValidateModel(invalidMode).IsErr());
 
     auto invalidTransport = ValidModel();
-    invalidTransport.transport = static_cast<SceneViewportTransportState>(255);
-    EXPECT_TRUE(ValidateSceneViewportModel(invalidTransport).IsErr());
+    invalidTransport.transport = static_cast<::duct::editor::scene_viewport::TransportState>(255);
+    EXPECT_TRUE(::duct::editor::scene_viewport::ValidateModel(invalidTransport).IsErr());
 }
 
 TEST(EditorSceneViewportContract, RequiresFourContainedNonOverlappingCells) {
-    EXPECT_TRUE(ValidateSceneViewportLayout(ValidLayout()).IsOk());
+    EXPECT_TRUE(::duct::editor::scene_viewport::ValidateLayout(ValidLayout()).IsOk());
 
     auto overlapping = ValidLayout();
     overlapping.cells[1].min.x = 500.0F;
-    EXPECT_TRUE(ValidateSceneViewportLayout(overlapping).IsErr());
+    EXPECT_TRUE(::duct::editor::scene_viewport::ValidateLayout(overlapping).IsErr());
 
     auto outside = ValidLayout();
     outside.cells[3].max.x = 1101.0F;
-    EXPECT_TRUE(ValidateSceneViewportLayout(outside).IsErr());
+    EXPECT_TRUE(::duct::editor::scene_viewport::ValidateLayout(outside).IsErr());
 
     auto invalidOcclusion = ValidLayout();
     invalidOcclusion.occludedBottom = 99.0F;
-    EXPECT_TRUE(ValidateSceneViewportLayout(invalidOcclusion).IsErr());
+    EXPECT_TRUE(::duct::editor::scene_viewport::ValidateLayout(invalidOcclusion).IsErr());
 }
 
 TEST(EditorSceneViewportContract, LayoutAndTransportChromeOccupyPointer) {
@@ -85,14 +85,14 @@ TEST(EditorSceneViewportContract, LayoutAndTransportChromeOccupyPointer) {
     model.transportControlsEnabled = false;
     const auto scale = duct::test::MakeLayoutScale();
 
-    EXPECT_TRUE(SceneViewportChromeContainsPointer(
+    EXPECT_TRUE(::duct::editor::scene_viewport::ChromeContainsPointer(
         layout, model, scale,
         {.x = layout.viewport.max.x - 70.0F, .y = layout.viewport.min.y + 10.0F}));
-    EXPECT_TRUE(SceneViewportChromeContainsPointer(
+    EXPECT_TRUE(::duct::editor::scene_viewport::ChromeContainsPointer(
         layout, model, scale,
         {.x = layout.viewport.min.x + layout.viewport.Width() * 0.5F,
          .y = layout.viewport.min.y + 10.0F}));
-    EXPECT_FALSE(SceneViewportChromeContainsPointer(
+    EXPECT_FALSE(::duct::editor::scene_viewport::ChromeContainsPointer(
         layout, model, scale,
         {.x = layout.viewport.min.x + layout.viewport.Width() * 0.5F,
          .y = layout.viewport.min.y + layout.viewport.Height() * 0.5F}));
@@ -101,7 +101,7 @@ TEST(EditorSceneViewportContract, LayoutAndTransportChromeOccupyPointer) {
 TEST(EditorSceneViewportContract, QuadCellChromeFollowsLayoutControl) {
     const auto layout = ValidLayout();
     auto model = ValidModel();
-    model.layoutMode = SceneViewportLayoutMode::Quad;
+    model.layoutMode = ::duct::editor::scene_viewport::LayoutMode::Quad;
     model.layoutControlEnabled = false;
     const auto scale = duct::test::MakeLayoutScale();
     const duct::dgui::Vec2 cellCenter{
@@ -109,10 +109,12 @@ TEST(EditorSceneViewportContract, QuadCellChromeFollowsLayoutControl) {
         .y = (layout.cells[0].min.y + layout.cells[0].max.y) * 0.5F,
     };
 
-    EXPECT_FALSE(SceneViewportChromeContainsPointer(layout, model, scale, cellCenter));
+    EXPECT_FALSE(
+        ::duct::editor::scene_viewport::ChromeContainsPointer(layout, model, scale, cellCenter));
 
     model.layoutControlEnabled = true;
-    EXPECT_TRUE(SceneViewportChromeContainsPointer(layout, model, scale, cellCenter));
+    EXPECT_TRUE(
+        ::duct::editor::scene_viewport::ChromeContainsPointer(layout, model, scale, cellCenter));
 }
 
 } // namespace

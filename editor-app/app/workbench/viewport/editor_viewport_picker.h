@@ -14,11 +14,11 @@
 
 namespace duct::resource {
 class AssetRegistry;
-class ResourceRegistry;
+class Registry;
 } // namespace duct::resource
 
 namespace duct::scene {
-class SceneWorld;
+class World;
 } // namespace duct::scene
 
 namespace duct::editor {
@@ -78,7 +78,7 @@ struct ViewportPointerSelectionRequest {
     bool scenePreviewAvailable = true;
     // Surface-local overlay claim for this frame: real Gizmo hit-test results from the overlay
     // pass. The product arbitration consumes this instead of re-reading the tool manager.
-    SceneViewportOverlayResult gizmoClaim{};
+    scene_viewport::OverlayResult gizmoClaim{};
 };
 
 [[nodiscard]] auto ResolveViewportLmbOwner(const ViewportLmbFacts& facts) noexcept
@@ -89,8 +89,8 @@ struct ViewportPointerSelectionRequest {
 
 class ViewportPicker final {
   public:
-    [[nodiscard]] auto Pick(const ViewportPickRequest& request, scene::SceneWorld& world,
-                            resource::AssetRegistry& assets, resource::ResourceRegistry& resources)
+    [[nodiscard]] auto Pick(const ViewportPickRequest& request, scene::World& world,
+                            resource::AssetRegistry& assets, resource::Registry& resources)
         -> Result<ViewportPickResult>;
 };
 

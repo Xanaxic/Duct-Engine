@@ -16,13 +16,13 @@ RenderCameraSystem::RenderCameraSystem(duct::ecs::World& world)
 auto RenderCameraSystem::DeclareAccess() const -> duct::ecs::SystemAccess {
     // Converts the scene camera view resource into renderer-facing view data.
     return duct::ecs::SystemAccess{}
-        .ReadsResource<duct::scene::SceneCameraView>()
+        .ReadsResource<duct::scene::CameraView>()
         .WritesResource<RenderViewData>();
 }
 
 void RenderCameraSystem::OnUpdate() {
     // Read the shared scene camera snapshot written by the active camera stage.
-    auto sceneViewResult = world_.GetSingleton<duct::scene::SceneCameraView>();
+    auto sceneViewResult = world_.GetSingleton<duct::scene::CameraView>();
     if (sceneViewResult.IsErr()) {
         DUCT_LOG_DEBUG(kLogCategory,
                        "No SceneCameraView singleton, using default identity view data");

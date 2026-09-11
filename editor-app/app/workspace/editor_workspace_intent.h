@@ -9,34 +9,32 @@
 #include <optional>
 #include <variant>
 
-namespace duct::editor {
+namespace duct::editor::workspace {
 
-enum class WorkspaceHostKind : std::uint8_t {
+enum class HostKind : std::uint8_t {
     Primary,
     Floating,
     Outside,
 };
 
-struct WorkspaceHostId {
-    WorkspaceHostKind kind = WorkspaceHostKind::Primary;
+struct HostId {
+    HostKind kind = HostKind::Primary;
     FloatingWindowId floatingWindow{};
 
-    [[nodiscard]] static constexpr auto Primary() noexcept -> WorkspaceHostId {
-        return {.kind = WorkspaceHostKind::Primary};
+    [[nodiscard]] static constexpr auto Primary() noexcept -> HostId {
+        return {.kind = HostKind::Primary};
     }
-    [[nodiscard]] static constexpr auto Floating(FloatingWindowId window) noexcept
-        -> WorkspaceHostId {
-        return {.kind = WorkspaceHostKind::Floating, .floatingWindow = window};
+    [[nodiscard]] static constexpr auto Floating(FloatingWindowId window) noexcept -> HostId {
+        return {.kind = HostKind::Floating, .floatingWindow = window};
     }
-    [[nodiscard]] static constexpr auto Outside() noexcept -> WorkspaceHostId {
-        return {.kind = WorkspaceHostKind::Outside};
+    [[nodiscard]] static constexpr auto Outside() noexcept -> HostId {
+        return {.kind = HostKind::Outside};
     }
-    friend constexpr auto operator==(const WorkspaceHostId&,
-                                     const WorkspaceHostId&) noexcept -> bool = default;
+    friend constexpr auto operator==(const HostId&, const HostId&) noexcept -> bool = default;
 };
 
 struct ActivatePaneTabIntent {
-    WorkspaceNodeId paneGroup;
+    NodeId paneGroup;
     PaneStableKey pane;
     std::uint64_t baseRevision = 0;
 };
@@ -45,82 +43,81 @@ struct ClosePaneIntent {
     PaneStableKey pane;
     std::uint64_t baseRevision = 0;
     std::uint64_t geometryGeneration = 0;
-    WorkspaceSizeTier sizeTier = WorkspaceSizeTier::UsableMinimum;
+    SizeTier sizeTier = SizeTier::UsableMinimum;
 };
 
 struct ShowPaneIntent {
     PaneStableKey pane;
     std::uint64_t baseRevision = 0;
     std::uint64_t geometryGeneration = 0;
-    WorkspaceSizeTier sizeTier = WorkspaceSizeTier::UsableMinimum;
+    SizeTier sizeTier = SizeTier::UsableMinimum;
 };
 
-struct ResetWorkspaceLayoutIntent {
+struct ResetLayoutIntent {
     std::uint64_t baseRevision = 0;
     std::uint64_t geometryGeneration = 0;
-    WorkspaceSizeTier sizeTier = WorkspaceSizeTier::UsableMinimum;
+    SizeTier sizeTier = SizeTier::UsableMinimum;
 };
 
 struct TreeSplitterTarget {
-    WorkspaceNodeId splitNode;
+    NodeId splitNode;
 };
 
 struct ShellSplitterTarget {
-    WorkspaceShellSplitter splitter = WorkspaceShellSplitter::RightSide;
+    ShellSplitter splitter = ShellSplitter::RightSide;
 };
 
-using WorkspaceResizeTarget =
-    std::variant<TreeSplitterTarget, ShellSplitterTarget>;
+using ResizeTarget = std::variant<TreeSplitterTarget, ShellSplitterTarget>;
 
-struct PressWorkspaceResizeIntent {
-    WorkspaceResizeTarget target;
-    WorkspaceLogicalPoint pointer;
+struct PressResizeIntent {
+    ResizeTarget target;
+    LogicalPoint pointer;
     std::uint64_t baseRevision = 0;
     std::uint64_t geometryGeneration = 0;
-    WorkspaceSizeTier sizeTier = WorkspaceSizeTier::UsableMinimum;
+    SizeTier sizeTier = SizeTier::UsableMinimum;
 };
 
-struct MoveWorkspaceResizeIntent {
-    WorkspaceLogicalPoint pointer;
+struct MoveResizeIntent {
+    LogicalPoint pointer;
     std::uint64_t acceptedRevision = 0;
     std::uint64_t geometryGeneration = 0;
 };
 
-struct ReleaseWorkspaceResizeIntent {
+struct ReleaseResizeIntent {
     std::uint64_t acceptedRevision = 0;
 };
 
 struct PressPaneTabIntent {
     PaneStableKey pane;
-    WorkspaceNodeId sourcePaneGroup;
-    WorkspaceLogicalPoint pointer;
+    NodeId sourcePaneGroup;
+    LogicalPoint pointer;
     float dragThreshold = 0.0F;
     std::uint64_t baseRevision = 0;
 };
 
 struct MovePaneTabIntent {
-    WorkspaceLogicalPoint pointer{};
-    WorkspaceHostId pointerHost{};
+    LogicalPoint pointer{};
+    HostId pointerHost{};
     std::optional<std::size_t> destinationIndex{};
-    std::optional<WorkspaceNodeId> destinationPaneGroup{};
+    std::optional<NodeId> destinationPaneGroup{};
     std::uint64_t acceptedRevision = 0;
 };
 
 struct ReleasePaneTabIntent {
     bool releasedOverSourceTab = false;
-    WorkspaceLogicalPoint pointer{};
-    WorkspaceHostId pointerHost{};
+    LogicalPoint pointer{};
+    HostId pointerHost{};
     std::uint64_t baseRevision = 0;
 };
 
 struct PressBottomStripSpanGripIntent {
-    WorkspaceLogicalPoint pointer;
+    LogicalPoint pointer;
     float dragThreshold = 0.0F;
     std::uint64_t baseRevision = 0;
 };
 
 struct MoveBottomStripSpanGripIntent {
-    WorkspaceLogicalPoint pointer;
+    LogicalPoint pointer;
     std::uint64_t acceptedRevision = 0;
     float frameDeltaSeconds = 0.0F;
 };
@@ -130,23 +127,23 @@ struct ReleaseBottomStripSpanGripIntent {
 };
 
 struct PressPaneGroupDragIntent {
-    WorkspaceNodeId sourcePaneGroup;
-    WorkspaceLogicalPoint pointer;
+    NodeId sourcePaneGroup;
+    LogicalPoint pointer;
     float dragThreshold = 0.0F;
     std::uint64_t baseRevision = 0;
 };
 
 struct MovePaneGroupDragIntent {
-    WorkspaceLogicalPoint pointer{};
-    WorkspaceHostId pointerHost{};
+    LogicalPoint pointer{};
+    HostId pointerHost{};
     std::optional<std::size_t> destinationIndex{};
-    std::optional<WorkspaceNodeId> destinationPaneGroup{};
+    std::optional<NodeId> destinationPaneGroup{};
     std::uint64_t acceptedRevision = 0;
 };
 
 struct ReleasePaneGroupDragIntent {
-    WorkspaceLogicalPoint pointer{};
-    WorkspaceHostId pointerHost{};
+    LogicalPoint pointer{};
+    HostId pointerHost{};
     std::uint64_t baseRevision = 0;
 };
 
@@ -159,25 +156,23 @@ struct SetContextDeckExpandedIntent {
     bool expanded = false;
     std::uint64_t baseRevision = 0;
     std::uint64_t geometryGeneration = 0;
-    WorkspaceSizeTier sizeTier = WorkspaceSizeTier::UsableMinimum;
+    SizeTier sizeTier = SizeTier::UsableMinimum;
 };
 
 struct SetBottomStripCollapsedIntent {
     bool collapsed = false;
     std::uint64_t baseRevision = 0;
     std::uint64_t geometryGeneration = 0;
-    WorkspaceSizeTier sizeTier = WorkspaceSizeTier::UsableMinimum;
+    SizeTier sizeTier = SizeTier::UsableMinimum;
 };
 
-using WorkspaceIntent =
-    std::variant<ActivatePaneTabIntent, ClosePaneIntent, ShowPaneIntent,
-                 ResetWorkspaceLayoutIntent, PressWorkspaceResizeIntent,
-                 MoveWorkspaceResizeIntent, ReleaseWorkspaceResizeIntent,
-                 PressPaneTabIntent, MovePaneTabIntent, ReleasePaneTabIntent,
-                 PressBottomStripSpanGripIntent, MoveBottomStripSpanGripIntent,
-                 ReleaseBottomStripSpanGripIntent, PressPaneGroupDragIntent,
-                 MovePaneGroupDragIntent, ReleasePaneGroupDragIntent,
+using Intent =
+    std::variant<ActivatePaneTabIntent, ClosePaneIntent, ShowPaneIntent, ResetLayoutIntent,
+                 PressResizeIntent, MoveResizeIntent, ReleaseResizeIntent, PressPaneTabIntent,
+                 MovePaneTabIntent, ReleasePaneTabIntent, PressBottomStripSpanGripIntent,
+                 MoveBottomStripSpanGripIntent, ReleaseBottomStripSpanGripIntent,
+                 PressPaneGroupDragIntent, MovePaneGroupDragIntent, ReleasePaneGroupDragIntent,
                  CloseFloatingWindowIntent, SetContextDeckExpandedIntent,
                  SetBottomStripCollapsedIntent>;
 
-} // namespace duct::editor
+} // namespace duct::editor::workspace

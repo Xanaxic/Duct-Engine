@@ -210,8 +210,7 @@ struct UnknownReportKeyHash {
 
 Serializer::Serializer(duct::core::TypeRegistry& registry) : registry_(&registry) {}
 
-auto Serializer::Save(const SceneWorld& sceneWorld) const
-    -> duct::Result<std::vector<std::byte>> {
+auto Serializer::Save(const World& sceneWorld) const -> duct::Result<std::vector<std::byte>> {
     DUCT_TRY(RegisterPersistenceDefaults(*registry_));
 
     auto& world = sceneWorld.GetWorld();
@@ -495,7 +494,7 @@ auto Serializer::Save(const SceneWorld& sceneWorld) const
     return duct::Result<std::vector<std::byte>>::Ok(std::move(data));
 }
 
-auto Serializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> data) const
+auto Serializer::Load(World& sceneWorld, std::span<const std::byte> data) const
     -> duct::Result<LoadReport> {
     DUCT_TRY(RegisterPersistenceDefaults(*registry_));
 

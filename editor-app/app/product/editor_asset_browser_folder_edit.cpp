@@ -52,7 +52,7 @@ auto ContentRelativeFolderPath(std::string_view folderId) -> Result<std::filesys
 
 auto SiblingFolderLabels(const AssetBrowserCatalog& catalog, std::string_view parentFolderId)
     -> std::vector<std::string_view> {
-    std::size_t parentIndex = kAssetBrowserNoFolder;
+    std::size_t parentIndex = asset_browser::kNoFolder;
     const auto& folders = catalog.Folders();
     for (std::size_t index = 0; index < folders.size(); ++index) {
         if (folders[index].stableId == parentFolderId) {
@@ -61,7 +61,7 @@ auto SiblingFolderLabels(const AssetBrowserCatalog& catalog, std::string_view pa
         }
     }
     std::vector<std::string_view> labels;
-    if (parentIndex == kAssetBrowserNoFolder) {
+    if (parentIndex == asset_browser::kNoFolder) {
         return labels;
     }
     for (const auto& folder : folders) {
@@ -119,7 +119,7 @@ auto FormatCatalogRefreshFailed(const AssetOperationReceipt& receipt) -> std::st
 }
 
 auto PrepareFolderTrashConfirmation(ProjectAssets& assets, std::string_view folderId,
-                                    const scene::SceneWorld& scene, core::TypeRegistry& types,
+                                    const scene::World& scene, core::TypeRegistry& types,
                                     const std::filesystem::path& activeSceneSource)
     -> Result<FolderTrashConfirmation> {
     DUCT_TRY_ASSIGN(auto relative, ContentRelativeFolderPath(folderId));
@@ -209,13 +209,13 @@ auto AssetPathDialogBusy(const AssetPathDialogStatus& dialog) noexcept -> bool {
            dialog.phase == AssetPathDialogPhase::Executing;
 }
 
-auto AssetPathDialogPrimaryLabel(AssetBrowserAction action,
-                                 const AssetPathDialogStatus& dialog) -> std::string_view {
+auto AssetPathDialogPrimaryLabel(asset_browser::Action action, const AssetPathDialogStatus& dialog)
+    -> std::string_view {
     if (dialog.refreshOnly)
         return "Refresh";
-    if (action == AssetBrowserAction::Trash)
+    if (action == asset_browser::Action::Trash)
         return "Delete";
-    if (action == AssetBrowserAction::Restore)
+    if (action == asset_browser::Action::Restore)
         return "Restore";
     return "Apply";
 }

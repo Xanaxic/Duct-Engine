@@ -40,9 +40,8 @@ namespace {
     }
 }
 
-[[nodiscard]] auto RootSignatureVersionLess(const D3D12BackendCapabilitySnapshot& capabilities,
-                                            const D3D12RequiredCapabilitySet& requirements)
-    -> bool {
+[[nodiscard]] auto RootSignatureVersionLess(const BackendCapabilitySnapshot& capabilities,
+                                            const RequiredCapabilitySet& requirements) -> bool {
     if (capabilities.rootSignatureVersionMajor != requirements.minRootSignatureVersionMajor) {
         return capabilities.rootSignatureVersionMajor < requirements.minRootSignatureVersionMajor;
     }
@@ -56,9 +55,9 @@ namespace {
 
 } // namespace
 
-auto QueryD3D12BackendCapabilities(ID3D12Device& device, const GpuAllocator& gpuAllocator)
-    -> D3D12BackendCapabilitySnapshot {
-    D3D12BackendCapabilitySnapshot snapshot{};
+auto QueryBackendCapabilities(ID3D12Device& device, const GpuAllocator& gpuAllocator)
+    -> BackendCapabilitySnapshot {
+    BackendCapabilitySnapshot snapshot{};
 
     D3D12_FEATURE_DATA_D3D12_OPTIONS options{};
     if (SUCCEEDED(
@@ -93,9 +92,9 @@ auto QueryD3D12BackendCapabilities(ID3D12Device& device, const GpuAllocator& gpu
     return snapshot;
 }
 
-auto ValidateD3D12RequiredCapabilities(const D3D12BackendCapabilitySnapshot& capabilities,
-                                       const D3D12RequiredCapabilitySet& requirements,
-                                       const char* operation) -> Result<void> {
+auto ValidateRequiredCapabilities(const BackendCapabilitySnapshot& capabilities,
+                                  const RequiredCapabilitySet& requirements, const char* operation)
+    -> Result<void> {
     const std::string context =
         operation != nullptr ? operation : "D3D12 required capability validation";
     if (capabilities.resourceBindingTier < requirements.minResourceBindingTier) {
@@ -135,21 +134,20 @@ auto ValidateD3D12RequiredCapabilities(const D3D12BackendCapabilitySnapshot& cap
     return Result<void>::Ok();
 }
 
-auto MakeRequiredDeviceCapabilities() noexcept -> D3D12RequiredCapabilitySet {
-    D3D12RequiredCapabilitySet requirements{};
+auto MakeRequiredDeviceCapabilities() noexcept -> RequiredCapabilitySet {
+    RequiredCapabilitySet requirements{};
     requirements.minRootSignatureVersionMajor = 1;
     requirements.minRootSignatureVersionMinor = 1;
     return requirements;
 }
 
-auto ValidateRequiredDeviceCapabilities(
-    const D3D12BackendCapabilitySnapshot& capabilities) -> Result<void> {
-    return ValidateD3D12RequiredCapabilities(
-        capabilities, MakeRequiredDeviceCapabilities(), "D3D12Device::Create");
+auto ValidateRequiredDeviceCapabilities(const BackendCapabilitySnapshot& capabilities)
+    -> Result<void> {
+    return ValidateRequiredCapabilities(capabilities, MakeRequiredDeviceCapabilities(),
+                                        "D3D12Device::Create");
 }
 
-auto MakeD3D12FeatureProfile(const D3D12BackendCapabilitySnapshot& capabilities) noexcept
-    -> FeatureProfile {
+auto MakeFeatureProfile(const BackendCapabilitySnapshot& capabilities) noexcept -> FeatureProfile {
     return FeatureProfile{
         .backend = Backend::D3D12,
         .maxPushConstantBytes = 128,
@@ -180,8 +178,8 @@ auto MakeD3D12FeatureProfile(const D3D12BackendCapabilitySnapshot& capabilities)
     };
 }
 
-auto ReleasePlacedBackingReference(D3D12BackingBlockRecord& backingRecord,
-                                                const char* operation) -> Result<void> {
+auto ReleasePlacedBackingReference(BackingBlockRecord& backingRecord, const char* operation)
+    -> Result<void> {
     const std::string context =
         operation != nullptr ? operation : "D3D12 placed resource backing release";
     if (backingRecord.livePlacedResourceCount == 0) {

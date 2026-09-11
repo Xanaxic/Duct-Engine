@@ -34,7 +34,6 @@ using duct::replication::ComponentSet;
 using duct::replication::IdMap;
 using duct::scene::ComputeWorldTransforms;
 using duct::scene::LocalToWorld;
-using duct::scene::SceneWorld;
 using duct::scene::Transform;
 using duct::scene::Velocity;
 using duct::scene::VelocityIntegrator;
@@ -57,7 +56,7 @@ struct ReplicationE2EFixture {
     }
 };
 
-auto ApplyAnnounceThroughTransport(LoopbackTransport& transport, SceneWorld& clientScene,
+auto ApplyAnnounceThroughTransport(LoopbackTransport& transport, duct::scene::World& clientScene,
                                    IdMap& clientIds, NetworkEntityId networkId,
                                    SceneEntityId sceneId) -> duct::Result<void> {
     const AnnounceEntry entry{.networkId = networkId, .sceneId = sceneId};
@@ -90,9 +89,9 @@ TEST(ReplicationE2E, DomainStepsCarryIntegratedTransformSnapshotAfterAnnounce) {
     ReplicationE2EFixture fixture;
 
     World hostWorld;
-    SceneWorld hostScene(hostWorld);
+    duct::scene::World hostScene(hostWorld);
     World clientWorld;
-    SceneWorld clientScene(clientWorld);
+    duct::scene::World clientScene(clientWorld);
 
     const SceneEntityId sceneId{0xA001ULL, 0xB002ULL};
     auto hostEntity = hostScene.CreateEntityWithId(sceneId);
@@ -173,9 +172,9 @@ TEST(ReplicationE2E, SnapshotWithoutAnnounceFailsThroughDomainStep) {
     ReplicationE2EFixture fixture;
 
     World hostWorld;
-    SceneWorld hostScene(hostWorld);
+    duct::scene::World hostScene(hostWorld);
     World clientWorld;
-    SceneWorld clientScene(clientWorld);
+    duct::scene::World clientScene(clientWorld);
 
     const SceneEntityId sceneId{0xC001ULL, 0xD002ULL};
     auto hostEntity = hostScene.CreateEntityWithId(sceneId);

@@ -71,7 +71,7 @@ class PresentationBatchAbortGuard final {
 
 [[nodiscard]] auto CreateLiveD3D12Device() -> duct::Result<LiveD3D12Device> {
     auto platformResult = duct::platform::Platform::Create(
-        duct::platform::PlatformInitDesc{.appName = "Duct D3D12 Resource Draw Test"});
+        duct::platform::InitDesc{.appName = "Duct D3D12 Resource Draw Test"});
     if (platformResult.IsErr()) {
         return duct::Result<LiveD3D12Device>::Err(std::move(platformResult).TakeError());
     }

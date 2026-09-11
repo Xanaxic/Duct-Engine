@@ -99,7 +99,7 @@ struct EnumTypeDesc {
 
 - `OffsetTrivialCopy`：只允许 bool / int / uint / float 这类固定宽度标量，以及
   `PropertyType::Enum` 的底层整数；`EntityHandle` 仅允许 transient/test schema。
-- `Callback`：用于 `std::string`、math POD、`AssetId`、`SceneEntityId`、`ResourceRef<T>` 的 AssetId bridge，以及其他非平凡字段。
+- `Callback`：用于 `std::string`、math POD、`AssetId`、`SceneEntityId`、`resource::Ref<T>` 的 AssetId bridge，以及其他非平凡字段。
 
 `TypeRegistry::RegisterComponent()` 是 component/property 集合级不变量入口。它必须拒绝空
 property name、同一 component 内重复 name、property version 0、component schemaVersion 0、
@@ -109,9 +109,9 @@ schemaVersion 小于最大 property version、schemaVersion 超过 object header
 
 `PropertyInfo::size` 是该 property accessor/codec 暴露的 logical value width，不保证等于完整
 C++ 字段 storage size。`OffsetTrivialCopy` 和未绑定 hand-authored metadata 把 `offset + size`
-当作真实 storage range；`Callback` property 可以是 logical view，例如 `ResourceRef<T>` 通过
+当作真实 storage range；`Callback` property 可以是 logical view，例如 `resource::Ref<T>` 通过
 AssetId bridge 暴露为 `PropertyType::AssetId`，`size == sizeof(AssetId)`，实际
-`ResourceRef<T>` 里的 cached runtime handle 不属于该 logical property，也不会落盘。需要真实
+`resource::Ref<T>` 里的 cached runtime handle 不属于该 logical property，也不会落盘。需要真实
 field storage size 的未来 editor/layout 功能必须引入单独 metadata，不能复用
 `PropertyInfo::size` 当完整 C++ 字段范围。
 

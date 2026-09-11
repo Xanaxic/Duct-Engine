@@ -16,17 +16,17 @@ namespace duct::editor {
 
 struct SceneHierarchyPaneFrame {
     SurfaceAvailability availability{};
-    SceneHierarchyDesc surface{};
+    hierarchy::Desc surface{};
 };
 
 struct InspectorPaneFrame {
     SurfaceAvailability availability{};
-    InspectorDesc surface{};
+    inspector::Desc surface{};
 };
 
 struct AssetBrowserPaneFrame {
     SurfaceAvailability availability{};
-    AssetBrowserDesc surface{};
+    asset_browser::Desc surface{};
 };
 
 struct ConsolePaneFrame {
@@ -40,10 +40,10 @@ struct OutputLogPaneFrame {
 };
 
 struct ScenePaneIntentCollector {
-    std::vector<SceneHierarchyIntent> hierarchy;
-    std::vector<InspectorIntent> inspector;
-    InspectorOwnerObservation inspectorOwner{};
-    std::vector<AssetBrowserIntent> assetBrowser;
+    std::vector<hierarchy::Intent> hierarchy;
+    std::vector<inspector::Intent> inspector;
+    inspector::OwnerObservation inspectorOwner{};
+    std::vector<asset_browser::Intent> assetBrowser;
     std::vector<ConsoleIntent> console;
     std::vector<OutputLogIntent> outputLog;
 

@@ -12,46 +12,45 @@
 #include <string_view>
 #include <vector>
 
-namespace duct::editor {
+namespace duct::editor::project_manager {
 
-enum class ProjectManagerIndexState {
+enum class IndexState {
     ReadyEmpty,
     ReadyList,
     IndexError,
 };
 
-struct ProjectManagerDesc {
+struct Desc {
     std::filesystem::path indexPath;
 };
 
-struct ProjectManagerActionResult {
+struct ActionResult {
     config::Project project;
     std::string indexWarning{};
 };
 
-void LogProjectManagerIndexWarning(std::string_view operation, std::string_view indexWarning);
+void LogIndexWarning(std::string_view operation, std::string_view indexWarning);
 
-class ProjectManagerController {
+class Controller {
   public:
-    [[nodiscard]] auto Initialize(ProjectManagerDesc desc) -> Result<void>;
+    [[nodiscard]] auto Initialize(Desc desc) -> Result<void>;
 
-    [[nodiscard]] auto IndexState() const noexcept -> ProjectManagerIndexState;
+    [[nodiscard]] auto IndexState() const noexcept -> project_manager::IndexState;
     [[nodiscard]] auto Index() const noexcept -> const editor_project::ProjectIndex&;
     [[nodiscard]] auto LastError() const noexcept -> const std::string&;
     [[nodiscard]] auto IndexPath() const noexcept -> const std::filesystem::path&;
 
     [[nodiscard]] auto OpenProjectPath(const std::filesystem::path& projectPath)
-        -> Result<ProjectManagerActionResult>;
+        -> Result<ActionResult>;
     [[nodiscard]] auto ImportProjectPath(const std::filesystem::path& projectPath)
-        -> Result<ProjectManagerActionResult>;
+        -> Result<ActionResult>;
     [[nodiscard]] auto PrepareProjectFolderScan(std::filesystem::path rootFolder,
                                                 std::uint64_t generation) const
-        -> Result<ProjectManagerScanRequest>;
-    [[nodiscard]] auto CommitProjectFolderScan(ProjectManagerScanWorkerResult result)
-        -> Result<ProjectManagerScanResult>;
+        -> Result<ScanRequest>;
+    [[nodiscard]] auto CommitProjectFolderScan(ScanWorkerResult result) -> Result<ScanResult>;
     [[nodiscard]] auto CreateProject(std::string projectName,
                                      const std::filesystem::path& targetParentDir)
-        -> Result<ProjectManagerActionResult>;
+        -> Result<ActionResult>;
     [[nodiscard]] auto RecordRecentOpenFailure(core::ProjectId projectId, ErrorCode error,
                                                std::string diagnostic) -> Result<void>;
     [[nodiscard]] auto RecordRecentOpenFailure(core::ProjectId projectId, const Error& error)
@@ -67,8 +66,7 @@ class ProjectManagerController {
 
   private:
     [[nodiscard]] auto LoadProjectForManager(const std::filesystem::path& projectPath,
-                                             std::string_view operation)
-        -> Result<ProjectManagerActionResult>;
+                                             std::string_view operation) -> Result<ActionResult>;
     [[nodiscard]] auto UpsertAndSave(const config::Project& project) -> Result<void>;
     [[nodiscard]] auto UpsertIntoDraft(editor_project::ProjectIndex& draft,
                                        const config::Project& project) const -> Result<void>;
@@ -81,11 +79,11 @@ class ProjectManagerController {
     [[nodiscard]] auto CommitIndex(editor_project::ProjectIndex nextIndex) -> Result<void>;
     [[nodiscard]] auto EnsureIndexWritable() const -> Result<void>;
 
-    ProjectManagerIndexState state_ = ProjectManagerIndexState::ReadyEmpty;
+    project_manager::IndexState state_ = project_manager::IndexState::ReadyEmpty;
     std::filesystem::path indexPath_;
     editor_project::ProjectIndex index_{};
     std::string lastError_;
     std::uint64_t indexRevision_ = 1;
 };
 
-} // namespace duct::editor
+} // namespace duct::editor::project_manager

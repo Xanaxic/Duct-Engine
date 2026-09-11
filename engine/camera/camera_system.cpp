@@ -25,21 +25,21 @@ auto CameraSystem::DeclareAccess() const -> duct::ecs::SystemAccess {
     return duct::ecs::SystemAccess{}
         .Reads<CameraComponent>()
         .Reads<duct::scene::LocalToWorld>()
-        .ReadsResource<duct::scene::SceneViewport>()
-        .WritesResource<duct::scene::SceneCameraView>();
+        .ReadsResource<duct::scene::Viewport>()
+        .WritesResource<duct::scene::CameraView>();
 }
 
 void CameraSystem::OnUpdate() {
     // Read viewport singleton (default 16:9 if missing).
     float aspect = 16.0F / 9.0F;
-    auto vpResult = world_.GetSingleton<duct::scene::SceneViewport>();
+    auto vpResult = world_.GetSingleton<duct::scene::Viewport>();
     if (vpResult.IsOk()) {
         aspect = vpResult.Unwrap().get().aspectRatio;
     }
     if (!std::isfinite(aspect) || aspect <= 0.0F) {
         DUCT_LOG_WARN(kLogCategory, "Invalid SceneViewport aspect ratio %.2f",
                       static_cast<double>(aspect));
-        world_.SetSingleton<duct::scene::SceneCameraView>(duct::scene::SceneCameraView{});
+        world_.SetSingleton<duct::scene::CameraView>(duct::scene::CameraView{});
         return;
     }
 
@@ -125,7 +125,7 @@ void CameraSystem::OnUpdate() {
 
     // Write default (no active camera) first.
     if (!bestCandidate.has_value()) {
-        world_.SetSingleton<duct::scene::SceneCameraView>(duct::scene::SceneCameraView{});
+        world_.SetSingleton<duct::scene::CameraView>(duct::scene::CameraView{});
         return;
     }
 
@@ -140,7 +140,7 @@ void CameraSystem::OnUpdate() {
     auto viewResult = duct::math::float4x4::TryLookAt(best.position, center, up);
     if (viewResult.IsErr()) {
         DUCT_LOG_WARN(kLogCategory, "TryLookAt failed for camera entity %u", best.entity.index);
-        world_.SetSingleton<duct::scene::SceneCameraView>(duct::scene::SceneCameraView{});
+        world_.SetSingleton<duct::scene::CameraView>(duct::scene::CameraView{});
         return;
     }
 
@@ -162,21 +162,21 @@ void CameraSystem::OnUpdate() {
     if (projResult.IsErr()) {
         DUCT_LOG_WARN(kLogCategory, "Projection matrix failed for camera entity %u: %s",
                       best.entity.index, std::string(projResult.GetError().Message()).c_str());
-        world_.SetSingleton<duct::scene::SceneCameraView>(duct::scene::SceneCameraView{});
+        world_.SetSingleton<duct::scene::CameraView>(duct::scene::CameraView{});
         return;
     }
 
     const auto viewMatrix = std::move(viewResult).Unwrap();
     const auto projectionMatrix = std::move(projResult).Unwrap();
 
-    duct::scene::SceneCameraView viewData;
+    duct::scene::CameraView viewData;
     viewData.hasActiveCamera = true;
     viewData.viewMatrix = viewMatrix;
     viewData.projectionMatrix = projectionMatrix;
     viewData.viewProjectionMatrix = projectionMatrix * viewMatrix;
     viewData.cameraPosition = best.position;
 
-    world_.SetSingleton<duct::scene::SceneCameraView>(std::move(viewData));
+    world_.SetSingleton<duct::scene::CameraView>(std::move(viewData));
 }
 
 } // namespace duct::camera

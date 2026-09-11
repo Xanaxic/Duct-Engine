@@ -19,7 +19,7 @@ enum class TextureFormat : std::uint8_t {
     R16G16_SFloat,
 };
 
-class TextureResource : public ResourceBase {
+class TextureResource : public Resource {
   public:
     TextureResource();
     TextureResource(std::uint32_t width, std::uint32_t height, TextureFormat format,

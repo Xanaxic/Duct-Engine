@@ -16,31 +16,31 @@
 
 namespace duct::resource {
 
-struct ResourceLoadRequest {
+struct LoadRequest {
     duct::core::AssetId assetId{};
     std::uint64_t expectedTypeHash = 0;
 
     template <typename T>
-    [[nodiscard]] static auto For(duct::core::AssetId id) noexcept -> ResourceLoadRequest {
-        return {id, ResourceTraits<T>::GetTypeHash()};
+    [[nodiscard]] static auto For(duct::core::AssetId id) noexcept -> LoadRequest {
+        return {id, Traits<T>::GetTypeHash()};
     }
 
     [[nodiscard]] static auto FromMountedAsset(const ManifestMountedAsset& asset) noexcept
-        -> ResourceLoadRequest {
+        -> LoadRequest {
         return {asset.assetId, asset.typeHash};
     }
 };
 
 template <typename T>
-[[nodiscard]] auto LoadResourceNow(ResourceRegistry& resources, const AssetRegistry& assets,
-                                   const ResourceLoadRequest& req) -> Result<ResourceHandle<T>> {
+[[nodiscard]] auto LoadResourceNow(Registry& resources, const AssetRegistry& assets,
+                                   const LoadRequest& req) -> Result<Handle<T>> {
     if (req.assetId.IsNull()) {
-        return Result<ResourceHandle<T>>::Err(ErrorCode::InvalidData,
-                                              "ResourceLoadRequest has null AssetId",
-                                              duct::ErrorSubsystem::Resource);
+        return Result<Handle<T>>::Err(ErrorCode::InvalidData,
+                                      "ResourceLoadRequest has null AssetId",
+                                      duct::ErrorSubsystem::Resource);
     }
-    if (req.expectedTypeHash != ResourceTraits<T>::GetTypeHash()) {
-        return Result<ResourceHandle<T>>::Err(
+    if (req.expectedTypeHash != Traits<T>::GetTypeHash()) {
+        return Result<Handle<T>>::Err(
             ErrorCode::ResourceTypeMismatch,
             "ResourceLoadRequest typeHash does not match ResourceTraits<T>",
             duct::ErrorSubsystem::Resource);
@@ -48,13 +48,12 @@ template <typename T>
 
     auto typeResult = assets.GetRegisteredTypeHash(req.assetId);
     if (!typeResult) {
-        return Result<ResourceHandle<T>>::Err(std::move(typeResult).TakeError());
+        return Result<Handle<T>>::Err(std::move(typeResult).TakeError());
     }
-    if (typeResult.Unwrap() != ResourceTraits<T>::GetTypeHash()) {
-        return Result<ResourceHandle<T>>::Err(
-            ErrorCode::ResourceTypeMismatch,
-            "Registered asset typeHash does not match ResourceTraits<T>",
-            duct::ErrorSubsystem::Resource);
+    if (typeResult.Unwrap() != Traits<T>::GetTypeHash()) {
+        return Result<Handle<T>>::Err(ErrorCode::ResourceTypeMismatch,
+                                      "Registered asset typeHash does not match ResourceTraits<T>",
+                                      duct::ErrorSubsystem::Resource);
     }
 
     return assets.GetPath(req.assetId).AndThen([&](auto path) {

@@ -65,7 +65,7 @@ auto RegisterReflection(duct::core::TypeRegistry& typeRegistry,
     return duct::Result<void>::Ok();
 }
 
-auto RegisterSceneSnapshot(duct::scene::SceneWorld& sceneWorld) -> duct::Result<void> {
+auto RegisterSceneSnapshot(duct::scene::World& sceneWorld) -> duct::Result<void> {
     constexpr std::string_view kDiagnosticName = "duct::camera::CameraComponent";
     const auto type = duct::ecs::ComponentTypeIdOf<CameraComponent>();
     const auto registeredName = sceneWorld.GetSnapshotCodecDiagnosticName(type);

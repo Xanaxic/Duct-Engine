@@ -8,23 +8,23 @@
 
 namespace duct::rhi::vulkan {
 
-class VulkanBuffer;
-class VulkanTexture;
-class VulkanSampler;
+class Buffer;
+class Texture;
+class Sampler;
 
 // RAII wrapper for VkDescriptorSetLayout.
-class VulkanDescriptorLayout {
+class DescriptorLayout {
   public:
-    VulkanDescriptorLayout() noexcept = default;
-    ~VulkanDescriptorLayout();
+    DescriptorLayout() noexcept = default;
+    ~DescriptorLayout();
 
-    VulkanDescriptorLayout(const VulkanDescriptorLayout&) = delete;
-    auto operator=(const VulkanDescriptorLayout&) -> VulkanDescriptorLayout& = delete;
-    VulkanDescriptorLayout(VulkanDescriptorLayout&& other) noexcept;
-    auto operator=(VulkanDescriptorLayout&& other) noexcept -> VulkanDescriptorLayout&;
+    DescriptorLayout(const DescriptorLayout&) = delete;
+    auto operator=(const DescriptorLayout&) -> DescriptorLayout& = delete;
+    DescriptorLayout(DescriptorLayout&& other) noexcept;
+    auto operator=(DescriptorLayout&& other) noexcept -> DescriptorLayout&;
 
     static auto Create(VkDevice device, const BindGroupLayoutDesc& desc)
-        -> Result<VulkanDescriptorLayout>;
+        -> Result<DescriptorLayout>;
 
     [[nodiscard]] VkDescriptorSetLayout GetVkDescriptorSetLayout() const noexcept {
         return layout_;
@@ -32,7 +32,7 @@ class VulkanDescriptorLayout {
     [[nodiscard]] bool IsValid() const noexcept { return layout_ != VK_NULL_HANDLE; }
 
   private:
-    VulkanDescriptorLayout(VkDevice device, VkDescriptorSetLayout layout);
+    DescriptorLayout(VkDevice device, VkDescriptorSetLayout layout);
     void Destroy() noexcept;
 
     VkDevice device_ = VK_NULL_HANDLE;

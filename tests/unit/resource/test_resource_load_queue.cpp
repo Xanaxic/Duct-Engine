@@ -14,10 +14,10 @@
 
 using duct::resource::AssetRegistry;
 using duct::resource::RawData;
-using duct::resource::ResourceLoadQueue;
-using duct::resource::ResourceLoadState;
-using duct::resource::ResourceLoadTicket;
-using duct::resource::ResourceRegistry;
+using duct::resource::LoadQueue;
+using duct::resource::LoadState;
+using duct::resource::LoadTicket;
+using duct::resource::Registry;
 
 // Helpers
 
@@ -48,16 +48,16 @@ TEST(ResourceLoadQueue, SubmitValidRequestReturnsNonZeroTicket) {
 
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
-    ResourceRegistry resources(vfs);
+    Registry resources(vfs);
 
     AssetRegistry assets;
     auto rawId = duct::core::AssetId{1, 1};
     auto regResult = assets.RegisterAsset(rawId, "/test/data.raw",
-                                          duct::resource::ResourceTraits<RawData>::GetTypeHash());
+                                          duct::resource::Traits<RawData>::GetTypeHash());
     EXPECT_TRUE(regResult.IsOk());
 
-    ResourceLoadQueue queue(resources, assets);
-    auto result = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(rawId));
+    LoadQueue queue(resources, assets);
+    auto result = queue.Submit(duct::resource::LoadRequest::For<RawData>(rawId));
     ASSERT_TRUE(result.IsOk());
     auto ticket = std::move(result).Unwrap();
     EXPECT_TRUE(ticket.id != 0);
@@ -74,16 +74,16 @@ TEST(ResourceLoadQueue, GetReadyHandleReachesReadyState) {
 
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
-    ResourceRegistry resources(vfs);
+    Registry resources(vfs);
 
     AssetRegistry assets;
     auto rawId = duct::core::AssetId{1, 1};
     auto regResult = assets.RegisterAsset(rawId, "/test/data.raw",
-                                          duct::resource::ResourceTraits<RawData>::GetTypeHash());
+                                          duct::resource::Traits<RawData>::GetTypeHash());
     EXPECT_TRUE(regResult.IsOk());
 
-    ResourceLoadQueue queue(resources, assets);
-    auto submitResult = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(rawId));
+    LoadQueue queue(resources, assets);
+    auto submitResult = queue.Submit(duct::resource::LoadRequest::For<RawData>(rawId));
     ASSERT_TRUE(submitResult.IsOk());
     auto ticket = std::move(submitResult).Unwrap();
 
@@ -97,7 +97,7 @@ TEST(ResourceLoadQueue, GetReadyHandleReachesReadyState) {
     auto progressResult = queue.GetProgress(ticket);
     ASSERT_TRUE(progressResult.IsOk());
     auto progress = std::move(progressResult).Unwrap();
-    EXPECT_TRUE(progress.state == ResourceLoadState::Ready);
+    EXPECT_TRUE(progress.state == LoadState::Ready);
 }
 
 // GetReadyHandle<T> returns the loaded handle with correct data
@@ -111,16 +111,16 @@ TEST(ResourceLoadQueue, GetReadyHandleReturnsLoadedHandle) {
 
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
-    ResourceRegistry resources(vfs);
+    Registry resources(vfs);
 
     AssetRegistry assets;
     auto rawId = duct::core::AssetId{1, 1};
     auto regResult = assets.RegisterAsset(rawId, "/test/data.raw",
-                                          duct::resource::ResourceTraits<RawData>::GetTypeHash());
+                                          duct::resource::Traits<RawData>::GetTypeHash());
     EXPECT_TRUE(regResult.IsOk());
 
-    ResourceLoadQueue queue(resources, assets);
-    auto submitResult = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(rawId));
+    LoadQueue queue(resources, assets);
+    auto submitResult = queue.Submit(duct::resource::LoadRequest::For<RawData>(rawId));
     ASSERT_TRUE(submitResult.IsOk());
     auto ticket = std::move(submitResult).Unwrap();
 
@@ -150,16 +150,16 @@ TEST(ResourceLoadQueue, GetReadyHandleRejectsMismatchedType) {
 
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
-    ResourceRegistry resources(vfs);
+    Registry resources(vfs);
 
     AssetRegistry assets;
     auto rawId = duct::core::AssetId{1, 1};
     auto regResult = assets.RegisterAsset(rawId, "/test/data.raw",
-                                          duct::resource::ResourceTraits<RawData>::GetTypeHash());
+                                          duct::resource::Traits<RawData>::GetTypeHash());
     EXPECT_TRUE(regResult.IsOk());
 
-    ResourceLoadQueue queue(resources, assets);
-    auto submitResult = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(rawId));
+    LoadQueue queue(resources, assets);
+    auto submitResult = queue.Submit(duct::resource::LoadRequest::For<RawData>(rawId));
     ASSERT_TRUE(submitResult.IsOk());
     auto ticket = std::move(submitResult).Unwrap();
 
@@ -181,11 +181,11 @@ TEST(ResourceLoadQueue, GetProgressInvalidTicket) {
 
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
-    ResourceRegistry resources(vfs);
+    Registry resources(vfs);
     AssetRegistry assets;
 
-    ResourceLoadQueue queue(resources, assets);
-    ResourceLoadTicket bogus{999999};
+    LoadQueue queue(resources, assets);
+    LoadTicket bogus{999999};
     auto result = queue.GetProgress(bogus);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
@@ -202,16 +202,16 @@ TEST(ResourceLoadQueue, CancelPendingTicket) {
 
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
-    ResourceRegistry resources(vfs);
+    Registry resources(vfs);
 
     AssetRegistry assets;
     auto rawId = duct::core::AssetId{1, 1};
     auto regResult = assets.RegisterAsset(rawId, "/test/data.raw",
-                                          duct::resource::ResourceTraits<RawData>::GetTypeHash());
+                                          duct::resource::Traits<RawData>::GetTypeHash());
     EXPECT_TRUE(regResult.IsOk());
 
-    ResourceLoadQueue queue(resources, assets);
-    auto submitResult = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(rawId));
+    LoadQueue queue(resources, assets);
+    auto submitResult = queue.Submit(duct::resource::LoadRequest::For<RawData>(rawId));
     ASSERT_TRUE(submitResult.IsOk());
     auto ticket = std::move(submitResult).Unwrap();
 
@@ -221,7 +221,7 @@ TEST(ResourceLoadQueue, CancelPendingTicket) {
     auto progressResult = queue.GetProgress(ticket);
     ASSERT_TRUE(progressResult.IsOk());
     auto progress = std::move(progressResult).Unwrap();
-    EXPECT_TRUE(progress.state == ResourceLoadState::Cancelled);
+    EXPECT_TRUE(progress.state == LoadState::Cancelled);
 }
 
 // GetReadyHandle on pending ticket returns InvalidData
@@ -235,16 +235,16 @@ TEST(ResourceLoadQueue, GetReadyHandlePendingTicketReturnsError) {
 
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
-    ResourceRegistry resources(vfs);
+    Registry resources(vfs);
 
     AssetRegistry assets;
     auto rawId = duct::core::AssetId{1, 1};
     auto regResult = assets.RegisterAsset(rawId, "/test/data.raw",
-                                          duct::resource::ResourceTraits<RawData>::GetTypeHash());
+                                          duct::resource::Traits<RawData>::GetTypeHash());
     EXPECT_TRUE(regResult.IsOk());
 
-    ResourceLoadQueue queue(resources, assets);
-    auto submitResult = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(rawId));
+    LoadQueue queue(resources, assets);
+    auto submitResult = queue.Submit(duct::resource::LoadRequest::For<RawData>(rawId));
     ASSERT_TRUE(submitResult.IsOk());
     auto ticket = std::move(submitResult).Unwrap();
 
@@ -264,16 +264,16 @@ TEST(ResourceLoadQueue, CancelReadyTicketIsNoop) {
 
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
-    ResourceRegistry resources(vfs);
+    Registry resources(vfs);
 
     AssetRegistry assets;
     auto rawId = duct::core::AssetId{1, 1};
     auto regResult = assets.RegisterAsset(rawId, "/test/data.raw",
-                                          duct::resource::ResourceTraits<RawData>::GetTypeHash());
+                                          duct::resource::Traits<RawData>::GetTypeHash());
     EXPECT_TRUE(regResult.IsOk());
 
-    ResourceLoadQueue queue(resources, assets);
-    auto submitResult = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(rawId));
+    LoadQueue queue(resources, assets);
+    auto submitResult = queue.Submit(duct::resource::LoadRequest::For<RawData>(rawId));
     ASSERT_TRUE(submitResult.IsOk());
     auto ticket = std::move(submitResult).Unwrap();
 
@@ -288,7 +288,7 @@ TEST(ResourceLoadQueue, CancelReadyTicketIsNoop) {
     auto progressResult = queue.GetProgress(ticket);
     ASSERT_TRUE(progressResult.IsOk());
     auto progress = std::move(progressResult).Unwrap();
-    EXPECT_TRUE(progress.state == ResourceLoadState::Ready);
+    EXPECT_TRUE(progress.state == LoadState::Ready);
 }
 
 // Failed load preserves ErrorCode and message
@@ -301,16 +301,16 @@ TEST(ResourceLoadQueue, FailedLoadPreservesErrorAndMessage) {
 
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
-    ResourceRegistry resources(vfs);
+    Registry resources(vfs);
 
     AssetRegistry assets;
     auto rawId = duct::core::AssetId{1, 1};
     auto regResult = assets.RegisterAsset(rawId, "/test/nonexistent.raw",
-                                          duct::resource::ResourceTraits<RawData>::GetTypeHash());
+                                          duct::resource::Traits<RawData>::GetTypeHash());
     EXPECT_TRUE(regResult.IsOk());
 
-    ResourceLoadQueue queue(resources, assets);
-    auto submitResult = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(rawId));
+    LoadQueue queue(resources, assets);
+    auto submitResult = queue.Submit(duct::resource::LoadRequest::For<RawData>(rawId));
     ASSERT_TRUE(submitResult.IsOk());
     auto ticket = std::move(submitResult).Unwrap();
 
@@ -325,7 +325,7 @@ TEST(ResourceLoadQueue, FailedLoadPreservesErrorAndMessage) {
     auto progressResult = queue.GetProgress(ticket);
     ASSERT_TRUE(progressResult.IsOk());
     auto progress = std::move(progressResult).Unwrap();
-    EXPECT_TRUE(progress.state == ResourceLoadState::Failed);
+    EXPECT_TRUE(progress.state == LoadState::Failed);
     EXPECT_TRUE(progress.error.has_value());
     EXPECT_TRUE(progress.error->Code() == duct::ErrorCode::ResourceNotFound);
     EXPECT_FALSE(progress.error->Message().empty());
@@ -349,30 +349,27 @@ TEST(ResourceLoadQueue, MultipleSubmitsUniqueTickets) {
 
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
-    ResourceRegistry resources(vfs);
+    Registry resources(vfs);
 
     AssetRegistry assets;
     auto id1 = duct::core::AssetId{1, 1};
     auto id2 = duct::core::AssetId{2, 2};
     auto id3 = duct::core::AssetId{3, 3};
-    EXPECT_TRUE(assets
-                    .RegisterAsset(id1, "/test/a.raw",
-                                   duct::resource::ResourceTraits<RawData>::GetTypeHash())
-                    .IsOk());
-    EXPECT_TRUE(assets
-                    .RegisterAsset(id2, "/test/b.raw",
-                                   duct::resource::ResourceTraits<RawData>::GetTypeHash())
-                    .IsOk());
-    EXPECT_TRUE(assets
-                    .RegisterAsset(id3, "/test/c.raw",
-                                   duct::resource::ResourceTraits<RawData>::GetTypeHash())
-                    .IsOk());
+    EXPECT_TRUE(
+        assets.RegisterAsset(id1, "/test/a.raw", duct::resource::Traits<RawData>::GetTypeHash())
+            .IsOk());
+    EXPECT_TRUE(
+        assets.RegisterAsset(id2, "/test/b.raw", duct::resource::Traits<RawData>::GetTypeHash())
+            .IsOk());
+    EXPECT_TRUE(
+        assets.RegisterAsset(id3, "/test/c.raw", duct::resource::Traits<RawData>::GetTypeHash())
+            .IsOk());
 
-    ResourceLoadQueue queue(resources, assets);
+    LoadQueue queue(resources, assets);
 
-    auto r1 = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(id1));
-    auto r2 = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(id2));
-    auto r3 = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(id3));
+    auto r1 = queue.Submit(duct::resource::LoadRequest::For<RawData>(id1));
+    auto r2 = queue.Submit(duct::resource::LoadRequest::For<RawData>(id2));
+    auto r3 = queue.Submit(duct::resource::LoadRequest::For<RawData>(id3));
     EXPECT_TRUE(r1.IsOk() && r2.IsOk() && r3.IsOk());
 
     auto t1 = std::move(r1).Unwrap();
@@ -394,16 +391,16 @@ TEST(ResourceLoadQueue, GetReadyHandleOnCancelledTicketReturnsError) {
 
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
-    ResourceRegistry resources(vfs);
+    Registry resources(vfs);
 
     AssetRegistry assets;
     auto rawId = duct::core::AssetId{1, 1};
     auto regResult = assets.RegisterAsset(rawId, "/test/data.raw",
-                                          duct::resource::ResourceTraits<RawData>::GetTypeHash());
+                                          duct::resource::Traits<RawData>::GetTypeHash());
     EXPECT_TRUE(regResult.IsOk());
 
-    ResourceLoadQueue queue(resources, assets);
-    auto submitResult = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(rawId));
+    LoadQueue queue(resources, assets);
+    auto submitResult = queue.Submit(duct::resource::LoadRequest::For<RawData>(rawId));
     ASSERT_TRUE(submitResult.IsOk());
     auto ticket = std::move(submitResult).Unwrap();
 
@@ -427,16 +424,16 @@ TEST(ResourceLoadQueue, CancelOnFailedPreservesState) {
 
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
-    ResourceRegistry resources(vfs);
+    Registry resources(vfs);
 
     AssetRegistry assets;
     auto rawId = duct::core::AssetId{1, 1};
     auto regResult = assets.RegisterAsset(rawId, "/test/nonexistent.raw",
-                                          duct::resource::ResourceTraits<RawData>::GetTypeHash());
+                                          duct::resource::Traits<RawData>::GetTypeHash());
     EXPECT_TRUE(regResult.IsOk());
 
-    ResourceLoadQueue queue(resources, assets);
-    auto submitResult = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(rawId));
+    LoadQueue queue(resources, assets);
+    auto submitResult = queue.Submit(duct::resource::LoadRequest::For<RawData>(rawId));
     ASSERT_TRUE(submitResult.IsOk());
     auto ticket = std::move(submitResult).Unwrap();
 
@@ -451,7 +448,7 @@ TEST(ResourceLoadQueue, CancelOnFailedPreservesState) {
     auto progressResult = queue.GetProgress(ticket);
     ASSERT_TRUE(progressResult.IsOk());
     auto progress = std::move(progressResult).Unwrap();
-    EXPECT_TRUE(progress.state == ResourceLoadState::Failed);
+    EXPECT_TRUE(progress.state == LoadState::Failed);
     EXPECT_TRUE(progress.error.has_value());
     EXPECT_TRUE(progress.error->Code() == duct::ErrorCode::ResourceNotFound);
 
@@ -463,7 +460,7 @@ TEST(ResourceLoadQueue, CancelOnFailedPreservesState) {
     auto progressResult2 = queue.GetProgress(ticket);
     ASSERT_TRUE(progressResult2.IsOk());
     auto progress2 = std::move(progressResult2).Unwrap();
-    EXPECT_TRUE(progress2.state == ResourceLoadState::Failed);
+    EXPECT_TRUE(progress2.state == LoadState::Failed);
     EXPECT_TRUE(progress2.error.has_value());
     EXPECT_TRUE(progress2.error->Code() == duct::ErrorCode::ResourceNotFound);
 }

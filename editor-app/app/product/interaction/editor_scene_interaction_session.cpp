@@ -17,9 +17,8 @@ namespace {
 
 class TransformPreviewMutation final : public editor_framework::IPreviewMutation {
   public:
-    TransformPreviewMutation(scene::SceneWorld& world, core::SceneEntityId entityId,
-                                        const scene::Transform& before,
-                                        const scene::Transform& preview)
+    TransformPreviewMutation(scene::World& world, core::SceneEntityId entityId,
+                             const scene::Transform& before, const scene::Transform& preview)
         : world_(&world), entityId_(entityId), before_(before), preview_(preview) {}
 
     [[nodiscard]] auto Apply() -> Result<void> override { return Write(preview_); }
@@ -37,7 +36,7 @@ class TransformPreviewMutation final : public editor_framework::IPreviewMutation
         return world_->SetTransform(*handle, transform);
     }
 
-    scene::SceneWorld* world_ = nullptr;
+    scene::World* world_ = nullptr;
     core::SceneEntityId entityId_{};
     scene::Transform before_{};
     scene::Transform preview_{};
@@ -188,8 +187,7 @@ auto SceneInteractionSession::BeginGizmo(InteractionIdentity identity,
     return Result<void>::Ok();
 }
 
-auto SceneInteractionSession::PreviewGizmo(scene::SceneWorld& world,
-                                                 const scene::Transform& candidate)
+auto SceneInteractionSession::PreviewGizmo(scene::World& world, const scene::Transform& candidate)
     -> Result<void> {
     if (!gizmo_.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState,

@@ -38,7 +38,7 @@ class SetTransformCommandTest : public ::testing::Test {
   protected:
     void SetUp() override {
         world_ = std::make_unique<ecs::World>();
-        sceneWorld_ = std::make_unique<scene::SceneWorld>(*world_);
+        sceneWorld_ = std::make_unique<scene::World>(*world_);
     }
 
     auto CreateEntity() -> ecs::EntityHandle {
@@ -54,13 +54,13 @@ class SetTransformCommandTest : public ::testing::Test {
     }
 
     ecs::World& World() { return *world_; }
-    scene::SceneWorld& SceneWorld() { return *sceneWorld_; }
+    scene::World& SceneWorld() { return *sceneWorld_; }
 
     SceneCommandContext MakeCtx() { return SceneCommandContext(*sceneWorld_); }
 
   private:
     std::unique_ptr<ecs::World> world_;
-    std::unique_ptr<scene::SceneWorld> sceneWorld_;
+    std::unique_ptr<scene::World> sceneWorld_;
 };
 
 TEST_F(SetTransformCommandTest, ApplyWritesAfterTransform) {

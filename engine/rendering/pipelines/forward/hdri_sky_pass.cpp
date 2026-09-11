@@ -10,10 +10,10 @@
 
 namespace duct::render_pipeline_forward {
 
-auto HdriSkyPass::Create(rhi::Device& device, const shader::ShaderPackage& vertexPackage,
-                         const shader::ShaderPackage& fragmentPackage,
-                         rhi::PipelineHandle pipelineLayout, rhi::Format colorFormat,
-                         rhi::Format depthFormat) -> Result<std::unique_ptr<HdriSkyPass>> {
+auto HdriSkyPass::Create(rhi::Device& device, const shader::Package& vertexPackage,
+                         const shader::Package& fragmentPackage, rhi::PipelineHandle pipelineLayout,
+                         rhi::Format colorFormat, rhi::Format depthFormat)
+    -> Result<std::unique_ptr<HdriSkyPass>> {
     auto pass = std::unique_ptr<HdriSkyPass>(new HdriSkyPass());
     pass->device_ = &device;
 

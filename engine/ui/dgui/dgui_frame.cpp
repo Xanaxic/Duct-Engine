@@ -53,7 +53,7 @@ std::atomic<std::uint64_t> gNextRuntimeGeneration{1};
     return Result<void>::Ok();
 }
 
-[[noreturn]] void TerminateDguiContractViolation() noexcept {
+[[noreturn]] void TerminateContractViolation() noexcept {
     std::terminate();
 }
 
@@ -167,7 +167,7 @@ auto Runtime::BeginFrame(ui_runtime::HostFrameToken hostToken,
         }
     }
     visibleModalStableId_.clear();
-    auto context = detail::BuildDguiContext(*this, hostToken, ui);
+    auto context = detail::BuildContext(*this, hostToken, ui);
     if (context.IsErr()) {
         return Result<Frame>::Err(std::move(context).TakeError());
     }
@@ -187,7 +187,7 @@ auto Runtime::IsFrameActive(std::uint64_t serial) const noexcept -> bool {
 
 void Runtime::Reset() noexcept {
     if (activeSerial_ != 0 || !semanticScopes_.empty()) {
-        TerminateDguiContractViolation();
+        TerminateContractViolation();
     }
     nextScopeId_ = 1;
     generation_ = 0;
@@ -422,7 +422,7 @@ auto Runtime::CloseActiveModal(std::uint64_t serial) -> Result<void> {
 
 Frame::~Frame() {
     if (active_) {
-        TerminateDguiContractViolation();
+        TerminateContractViolation();
     }
 }
 
@@ -544,7 +544,7 @@ auto Frame::operator=(Frame&& other) noexcept -> Frame& {
         return *this;
     }
     if (active_) {
-        TerminateDguiContractViolation();
+        TerminateContractViolation();
     }
     runtime_ = other.runtime_;
     context_ = other.context_;
@@ -649,7 +649,7 @@ WindowScope::~WindowScope() {
     }
     auto result = End();
     if (result.IsErr()) {
-        TerminateDguiContractViolation();
+        TerminateContractViolation();
     }
 }
 
@@ -673,7 +673,7 @@ auto WindowScope::operator=(WindowScope&& other) noexcept -> WindowScope& {
     if (active_) {
         auto result = End();
         if (result.IsErr()) {
-            TerminateDguiContractViolation();
+            TerminateContractViolation();
         }
     }
     frame_ = other.frame_;

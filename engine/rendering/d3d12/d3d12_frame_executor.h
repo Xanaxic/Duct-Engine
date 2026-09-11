@@ -22,32 +22,32 @@
 
 namespace duct::rhi::d3d12 {
 
-class D3D12DeviceLostTracker;
+class DeviceLostTracker;
 
-struct D3D12FrameExecutorInitInfo {
+struct FrameExecutorInitInfo {
     ID3D12Device& device;
     ID3D12CommandQueue& commandQueue;
-    D3D12DeviceLostTracker& deviceLostTracker;
+    DeviceLostTracker& deviceLostTracker;
     std::uint32_t framesInFlight = 1;
     bool enableDebugLabels = true;
 };
 
-struct D3D12InternalCopyCommandList {
+struct InternalCopyCommandList {
     Microsoft::WRL::ComPtr<ID3D12CommandAllocator> allocator;
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> commandList;
 };
 
-class D3D12FrameExecutor {
+class FrameExecutor {
   public:
-    D3D12FrameExecutor() noexcept = default;
-    ~D3D12FrameExecutor();
+    FrameExecutor() noexcept = default;
+    ~FrameExecutor();
 
-    D3D12FrameExecutor(const D3D12FrameExecutor&) = delete;
-    auto operator=(const D3D12FrameExecutor&) -> D3D12FrameExecutor& = delete;
-    D3D12FrameExecutor(D3D12FrameExecutor&& other) noexcept;
-    auto operator=(D3D12FrameExecutor&& other) noexcept -> D3D12FrameExecutor&;
+    FrameExecutor(const FrameExecutor&) = delete;
+    auto operator=(const FrameExecutor&) -> FrameExecutor& = delete;
+    FrameExecutor(FrameExecutor&& other) noexcept;
+    auto operator=(FrameExecutor&& other) noexcept -> FrameExecutor&;
 
-    [[nodiscard]] auto Init(const D3D12FrameExecutorInitInfo& info) -> Result<void>;
+    [[nodiscard]] auto Init(const FrameExecutorInitInfo& info) -> Result<void>;
     void Shutdown() noexcept;
 
     [[nodiscard]] auto FramesInFlight() const noexcept -> std::uint32_t;
@@ -85,8 +85,8 @@ class D3D12FrameExecutor {
         GpuQueueClass queue, const char* debugName) -> Result<GpuRetirementToken>;
 
     [[nodiscard]] auto BeginInternalCopyCommandList(const char* operation)
-        -> Result<D3D12InternalCopyCommandList>;
-    [[nodiscard]] auto SubmitAndWaitInternalCopy(D3D12InternalCopyCommandList& command,
+        -> Result<InternalCopyCommandList>;
+    [[nodiscard]] auto SubmitAndWaitInternalCopy(InternalCopyCommandList& command,
                                                  const char* operation) -> Result<void>;
 
   private:
@@ -96,12 +96,12 @@ class D3D12FrameExecutor {
 
     ID3D12Device* device_ = nullptr;
     ID3D12CommandQueue* commandQueue_ = nullptr;
-    D3D12DeviceLostTracker* deviceLostTracker_ = nullptr;
+    DeviceLostTracker* deviceLostTracker_ = nullptr;
 
     std::vector<Microsoft::WRL::ComPtr<ID3D12CommandAllocator>> commandAllocators_;
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> commandList_;
     Microsoft::WRL::ComPtr<ID3D12Fence> fence_;
-    D3D12FrameFenceTracker frameFences_;
+    FrameFenceTracker frameFences_;
     HANDLE fenceEvent_ = nullptr;
     std::uint64_t fenceValue_ = 0;
     std::uint32_t framesInFlight_ = 1;

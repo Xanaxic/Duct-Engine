@@ -417,34 +417,33 @@ auto ValidateScenePreviewHasNoDefaultEnvironment(duct::ecs::World& world) -> duc
     return duct::Result<void>::Ok();
 }
 
-auto MakeExternalCameraView() -> duct::Result<duct::scene::SceneCameraView> {
+auto MakeExternalCameraView() -> duct::Result<duct::scene::CameraView> {
     auto viewMatrix = duct::math::float4x4::TryLookAt(duct::math::float3{0.0F, 2.0F, -6.0F},
                                                       duct::math::float3{0.0F, 0.0F, 0.0F},
                                                       duct::math::float3{0.0F, 1.0F, 0.0F});
     if (viewMatrix.IsErr()) {
-        return duct::Result<duct::scene::SceneCameraView>::Err(std::move(viewMatrix).TakeError());
+        return duct::Result<duct::scene::CameraView>::Err(std::move(viewMatrix).TakeError());
     }
 
     auto projectionMatrix =
         duct::math::float4x4::TryPerspective(duct::math::kPi / 3.0F, 16.0F / 9.0F, 0.1F, 100.0F);
     if (projectionMatrix.IsErr()) {
-        return duct::Result<duct::scene::SceneCameraView>::Err(
-            std::move(projectionMatrix).TakeError());
+        return duct::Result<duct::scene::CameraView>::Err(std::move(projectionMatrix).TakeError());
     }
 
-    duct::scene::SceneCameraView view;
+    duct::scene::CameraView view;
     view.hasActiveCamera = true;
     view.viewMatrix = viewMatrix.Unwrap();
     view.projectionMatrix = projectionMatrix.Unwrap();
     view.viewProjectionMatrix = view.projectionMatrix * view.viewMatrix;
     view.cameraPosition = duct::math::float3{0.0F, 2.0F, -6.0F};
-    return duct::Result<duct::scene::SceneCameraView>::Ok(view);
+    return duct::Result<duct::scene::CameraView>::Ok(view);
 }
 
 auto RunExternalCameraModeChecks(duct::app::EngineContext baseContext, const std::string& shaderDir)
     -> int {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     duct::scene::ComputeWorldTransforms computeTransforms(world);
 
     duct::app::EngineContext context = baseContext;
@@ -458,7 +457,7 @@ auto RunExternalCameraModeChecks(duct::app::EngineContext baseContext, const std
     options.cameraSource = duct::render_runtime::CameraSource::ExternalSceneCameraView;
     options.environmentPolicy = duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
 
-    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(shaderDir);
+    auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(shaderDir);
     if (shaderLibrary.IsErr()) {
         PrintResultError("ShaderLibrary::LoadFromPackageRoot external", shaderLibrary);
         return IsShaderConfigError(shaderLibrary.GetError().Code()) ? 2 : 1;
@@ -472,14 +471,13 @@ auto RunExternalCameraModeChecks(duct::app::EngineContext baseContext, const std
     auto pipelineRegistration = std::move(pipelineRegistrationResult).Unwrap();
 
     auto runtimeContext = ToRenderRuntimeContext(context);
-    auto scenePathResult = duct::render_runtime::Instance::Create(
-        duct::render_runtime::CreateDesc{
-            .context = runtimeContext,
-            .shaderLibrary = shaderService,
-            .options = options,
-            .pipelineId = duct::render_pipeline_forward::kForwardRenderPipelineId,
-            .pipelineRegistry = &pipelineRegistration.registry,
-        });
+    auto scenePathResult = duct::render_runtime::Instance::Create(duct::render_runtime::CreateDesc{
+        .context = runtimeContext,
+        .shaderLibrary = shaderService,
+        .options = options,
+        .pipelineId = duct::render_pipeline_forward::kRenderPipelineId,
+        .pipelineRegistry = &pipelineRegistration.registry,
+    });
     if (scenePathResult.IsErr()) {
         PrintResultError("RenderRuntimeInstance::Create external", scenePathResult);
         return IsShaderConfigError(scenePathResult.GetError().Code()) ? 2 : 1;
@@ -544,7 +542,7 @@ auto RunExternalCameraModeChecks(duct::app::EngineContext baseContext, const std
         scenePath->Shutdown();
         return 1;
     }
-    auto worldCamera = world.GetSingleton<duct::scene::SceneCameraView>();
+    auto worldCamera = world.GetSingleton<duct::scene::CameraView>();
     if (worldCamera.IsOk() && worldCamera.Unwrap().get().hasActiveCamera) {
         std::printf("[FAIL] External camera must not be written into World SceneCameraView\n");
         scenePath->Shutdown();
@@ -633,7 +631,7 @@ auto RunSceneRendererIntegration() -> duct::tests::rendering::GpuTestOutcome {
 
     duct::io::VFS vfs;
     duct::resource::AssetRegistry assetRegistry;
-    duct::resource::ResourceRegistry resourceRegistry(vfs);
+    duct::resource::Registry resourceRegistry(vfs);
     auto engineResourceResult = MountEngineResources(vfs, assetRegistry);
     if (engineResourceResult.IsErr()) {
         PrintResultError("MountEngineResources", engineResourceResult);
@@ -641,7 +639,7 @@ auto RunSceneRendererIntegration() -> duct::tests::rendering::GpuTestOutcome {
         return duct::tests::rendering::GpuTestOutcome::Failed("Engine resource mount failed");
     }
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     duct::scene::ComputeWorldTransforms computeTransforms(world);
     duct::camera::CameraSystem cameraSystem(world);
 
@@ -678,7 +676,7 @@ auto RunSceneRendererIntegration() -> duct::tests::rendering::GpuTestOutcome {
         return duct::tests::rendering::GpuTestOutcome::Failed("External camera mode checks failed");
     }
 
-    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_DIR);
+    auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_DIR);
     if (shaderLibrary.IsErr()) {
         PrintResultError("ShaderLibrary::LoadFromPackageRoot", shaderLibrary);
         (void)duct::log::Shutdown();
@@ -704,14 +702,13 @@ auto RunSceneRendererIntegration() -> duct::tests::rendering::GpuTestOutcome {
         duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
 
     auto runtimeContext = ToRenderRuntimeContext(context);
-    auto scenePathResult = duct::render_runtime::Instance::Create(
-        duct::render_runtime::CreateDesc{
-            .context = runtimeContext,
-            .shaderLibrary = shaderService,
-            .options = sampleOptions,
-            .pipelineId = duct::render_pipeline_forward::kForwardRenderPipelineId,
-            .pipelineRegistry = &pipelineRegistration.registry,
-        });
+    auto scenePathResult = duct::render_runtime::Instance::Create(duct::render_runtime::CreateDesc{
+        .context = runtimeContext,
+        .shaderLibrary = shaderService,
+        .options = sampleOptions,
+        .pipelineId = duct::render_pipeline_forward::kRenderPipelineId,
+        .pipelineRegistry = &pipelineRegistration.registry,
+    });
     if (scenePathResult.IsErr()) {
         PrintResultError("RenderRuntimeInstance::Create", scenePathResult);
         (void)duct::log::Shutdown();
@@ -823,7 +820,7 @@ auto RunSceneRendererIntegration() -> duct::tests::rendering::GpuTestOutcome {
             submittedFrames.clear();
         }
 
-        duct::frame_graph::FrameGraph graph;
+        duct::frame_graph::Graph graph;
         runtimeContext = ToRenderRuntimeContext(context);
         auto runtimeFrameResult = BeginTestRuntimeFrame(lifecycle, duct::render::FrameKind::Scene);
         if (runtimeFrameResult.IsErr()) {

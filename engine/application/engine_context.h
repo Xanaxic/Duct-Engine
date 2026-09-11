@@ -13,7 +13,7 @@ class World;
 } // namespace duct::ecs
 
 namespace duct::gpu_runtime {
-class GpuRuntime;
+class Runtime;
 } // namespace duct::gpu_runtime
 
 namespace duct::io {
@@ -28,7 +28,7 @@ class Input;
 
 namespace duct::resource {
 class AssetRegistry;
-class ResourceRegistry;
+class Registry;
 } // namespace duct::resource
 
 namespace duct::rhi {
@@ -37,7 +37,7 @@ class Device;
 
 namespace duct::scene {
 class ComputeWorldTransforms;
-class SceneWorld;
+class World;
 } // namespace duct::scene
 
 namespace duct::jobs {
@@ -69,15 +69,15 @@ struct EngineContext {
 
     io::VFS* vfs = nullptr;
     resource::AssetRegistry* assetRegistry = nullptr;
-    resource::ResourceRegistry* resourceRegistry = nullptr;
+    resource::Registry* resourceRegistry = nullptr;
     const config::Project* project = nullptr;
 
     ecs::World* world = nullptr;
-    scene::SceneWorld* sceneWorld = nullptr;
+    scene::World* sceneWorld = nullptr;
     scene::ComputeWorldTransforms* computeWorldTransforms = nullptr;
     camera::CameraSystem* cameraSystem = nullptr;
 
-    gpu_runtime::GpuRuntime* gpuRuntime = nullptr;
+    gpu_runtime::Runtime* gpuRuntime = nullptr;
     jobs::JobSystem* jobSystem = nullptr;
 };
 

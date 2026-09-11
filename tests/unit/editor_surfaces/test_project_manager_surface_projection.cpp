@@ -9,20 +9,20 @@ namespace {
 
 using namespace duct::editor;
 
-constexpr std::array<ProjectManagerProjectView, 3> kProjects{{
-    ProjectManagerProjectView{
+constexpr std::array<project_manager::ProjectView, 3> kProjects{{
+    project_manager::ProjectView{
         .stableId = "project.favorite",
         .name = "Zeta",
         .path = "D:/Zeta",
         .favorite = true,
     },
-    ProjectManagerProjectView{
+    project_manager::ProjectView{
         .stableId = "project.beta",
         .name = "Beta",
         .path = "D:/Work/Beta",
         .searchText = "C:/Manifests/Beta.ductproj",
     },
-    ProjectManagerProjectView{
+    project_manager::ProjectView{
         .stableId = "project.alpha",
         .name = "Alpha",
         .path = "D:/Work/Alpha",
@@ -32,7 +32,7 @@ constexpr std::array<ProjectManagerProjectView, 3> kProjects{{
 } // namespace
 
 TEST(ProjectManagerSurfaceProjection, SearchIsAsciiCaseInsensitiveAndKeepsSourceIdentity) {
-    auto projection = ResolveProjectManagerProjectProjection(kProjects, "WORK/BETA", 0, 2);
+    auto projection = project_manager::ResolveProjectListProjection(kProjects, "WORK/BETA", 0, 2);
 
     ASSERT_TRUE(projection.IsOk()) << projection.GetError().Message();
     ASSERT_EQ(projection.Unwrap().visibleSourceIndices.size(), 1U);
@@ -42,7 +42,7 @@ TEST(ProjectManagerSurfaceProjection, SearchIsAsciiCaseInsensitiveAndKeepsSource
 
 TEST(ProjectManagerSurfaceProjection, SearchIncludesAppOwnedSupplementalPathText) {
     auto projection =
-        ResolveProjectManagerProjectProjection(kProjects, "manifests/beta.ductproj", 0, 0);
+        project_manager::ResolveProjectListProjection(kProjects, "manifests/beta.ductproj", 0, 0);
 
     ASSERT_TRUE(projection.IsOk()) << projection.GetError().Message();
     ASSERT_EQ(projection.Unwrap().visibleSourceIndices.size(), 1U);
@@ -50,7 +50,7 @@ TEST(ProjectManagerSurfaceProjection, SearchIncludesAppOwnedSupplementalPathText
 }
 
 TEST(ProjectManagerSurfaceProjection, NameSortKeepsFavoritePartitionAndStableIdTieBreak) {
-    auto projection = ResolveProjectManagerProjectProjection(kProjects, "", 1, 0);
+    auto projection = project_manager::ResolveProjectListProjection(kProjects, "", 1, 0);
 
     ASSERT_TRUE(projection.IsOk()) << projection.GetError().Message();
     EXPECT_EQ(projection.Unwrap().visibleSourceIndices, (std::vector<std::size_t>{0U, 2U, 1U}));
@@ -58,7 +58,7 @@ TEST(ProjectManagerSurfaceProjection, NameSortKeepsFavoritePartitionAndStableIdT
 }
 
 TEST(ProjectManagerSurfaceProjection, NoMatchHasNoInvalidSelectedSourceIndex) {
-    auto projection = ResolveProjectManagerProjectProjection(kProjects, "not-present", 2, 2);
+    auto projection = project_manager::ResolveProjectListProjection(kProjects, "not-present", 2, 2);
 
     ASSERT_TRUE(projection.IsOk()) << projection.GetError().Message();
     EXPECT_TRUE(projection.Unwrap().visibleSourceIndices.empty());

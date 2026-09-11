@@ -6,18 +6,18 @@
 
 namespace duct::rhi::d3d12 {
 
-class D3D12Device final : public Device {
+class Device final : public rhi::Device {
   public:
     static auto Create(const Config& config, const AdapterInfo& adapter,
                        const platform::Window& window) -> Result<DeviceCreateResult>;
 
-    D3D12Device() noexcept;
-    ~D3D12Device() override;
+    Device() noexcept;
+    ~Device() override;
 
-    D3D12Device(const D3D12Device&) = delete;
-    auto operator=(const D3D12Device&) -> D3D12Device& = delete;
-    D3D12Device(D3D12Device&& other) noexcept;
-    auto operator=(D3D12Device&& other) noexcept -> D3D12Device&;
+    Device(const Device&) = delete;
+    auto operator=(const Device&) -> Device& = delete;
+    Device(Device&& other) noexcept;
+    auto operator=(Device&& other) noexcept -> Device&;
 
     [[nodiscard]] Backend GetBackend() const noexcept override;
     [[nodiscard]] auto GetFeatureProfile() const noexcept -> const FeatureProfile& override;
@@ -98,7 +98,7 @@ class D3D12Device final : public Device {
     [[nodiscard]] auto CreatePipelineLayout(const PipelineLayoutDesc& desc)
         -> Result<PipelineHandle> override;
     void DestroyPipelineLayout(PipelineHandle handle) noexcept override;
-    [[nodiscard]] auto CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
+    [[nodiscard]] auto CreateGraphicsPipeline(const rhi::GraphicsPipelineDesc& desc)
         -> Result<PipelineHandle> override;
     void DestroyGraphicsPipeline(PipelineHandle handle) noexcept override;
 

@@ -246,7 +246,7 @@ SupplementalFaultStageName(imgui_backend::SupplementalFaultStage stage) noexcept
         return Result<render::SetupDesc>::Err(std::move(outputSetResult).TakeError());
     }
     render::SetupDesc desc;
-    desc.pipelineId = render_pipeline_forward::kForwardRenderPipelineId;
+    desc.pipelineId = render_pipeline_forward::kRenderPipelineId;
     desc.outputSet = std::move(outputSetResult).Unwrap();
     desc.capabilityRequest.required = {
         render::Capability::SwapchainOutput, render::Capability::ViewportTextureOutput,
@@ -704,7 +704,7 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
         return duct::PropagateError(std::move(shaderGate).TakeError(),
                                     "EditorRenderPath shader-package startup gate");
     }
-    auto shaderLibrary = shader::ShaderLibrary::LoadFromPackageRoot(shaderDir);
+    auto shaderLibrary = shader::Library::LoadFromPackageRoot(shaderDir);
     if (shaderLibrary.IsErr()) {
         return duct::PropagateError(std::move(shaderLibrary).TakeError(),
                                     "EditorRenderPath shader library load failed");
@@ -747,15 +747,14 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
     auto setupReport = std::move(setupValidation).Unwrap();
 
     auto runtimeContext = ToRenderRuntimeContext(context);
-    auto sceneResult =
-        render_runtime::Instance::Create(render_runtime::CreateDesc{
-            .context = runtimeContext,
-            .shaderLibrary = shaderService,
-            .options = sceneOptions,
-            .pipelineId = render_pipeline_forward::kForwardRenderPipelineId,
-            .pipelineRegistry = &pipelineRegistry,
-            .capabilities = setupReport.capabilities,
-        });
+    auto sceneResult = render_runtime::Instance::Create(render_runtime::CreateDesc{
+        .context = runtimeContext,
+        .shaderLibrary = shaderService,
+        .options = sceneOptions,
+        .pipelineId = render_pipeline_forward::kRenderPipelineId,
+        .pipelineRegistry = &pipelineRegistry,
+        .capabilities = setupReport.capabilities,
+    });
     if (sceneResult.IsErr()) {
         return duct::PropagateError(std::move(sceneResult).TakeError(), "EditorRenderPath scene");
     }
@@ -1822,7 +1821,7 @@ auto EditorRenderPath::HandleEvent(app::EngineContext& engine, const platform::E
     return impl_->workbench->HandleEvent(engine, event);
 }
 
-auto EditorRenderPath::PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
+auto EditorRenderPath::PhysicalizeFrameGraph(frame_graph::Graph& graph,
                                              app::FrameResourceContext frameResource,
                                              rhi::GpuRetirementToken rollbackToken)
     -> Result<frame_graph::Physicalization> {

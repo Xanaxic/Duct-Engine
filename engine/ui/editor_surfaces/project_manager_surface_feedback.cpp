@@ -14,13 +14,12 @@
 #include <utility>
 #include <vector>
 
-namespace duct::editor::detail {
+namespace duct::editor::project_manager {
 
 [[nodiscard]] auto DrawFeedbackModal(const DrawContext& context, const dgui::Vec2& origin,
-                                     const dgui::Vec2& canvasSize,
-                                     ProjectManagerOperationFeedbackView feedback, bool startup,
-                                     ProjectManagerSurfaceState& state,
-                                     ProjectManagerSurfaceResult& surfaceResult) -> Result<void> {
+                                     const dgui::Vec2& canvasSize, OperationFeedbackView feedback,
+                                     bool startup, SurfaceState& state,
+                                     SurfaceResult& surfaceResult) -> Result<void> {
     if (feedback.title.empty() || feedback.summary.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ProjectManager feedback modal requires a title and message",
@@ -28,8 +27,8 @@ namespace duct::editor::detail {
     }
     bool& open = startup ? state.startupErrorOpen : state.operationFeedbackOpen;
     const char* popupId = startup ? kStartupErrorModalId : kOperationFeedbackModalId;
-    auto layoutResult = ResolveProjectManagerFeedbackModalLayout(
-        canvasSize.x / context.uiScale.Value(), canvasSize.y / context.uiScale.Value());
+    auto layoutResult = ResolveFeedbackModalLayout(canvasSize.x / context.uiScale.Value(),
+                                                   canvasSize.y / context.uiScale.Value());
     if (layoutResult.IsErr()) {
         return Result<void>::Err(std::move(layoutResult).TakeError());
     }
@@ -161,12 +160,11 @@ namespace duct::editor::detail {
 
         const dgui::Vec2 actionMax{max.x - Scaled(context, 20.0F),
                                          max.y - Scaled(context, 11.0F)};
-        const bool canReset =
-            feedback.recovery == ProjectManagerRecoveryAction::ResetRecentProjects;
+        const bool canReset = feedback.recovery == RecoveryAction::ResetRecentProjects;
         const std::string_view actionLabel =
             startup ? "Back to Projects" : (canReset ? "Reset Recent List" : "Dismiss");
         const float textButtonHorizontalPadding = Scaled(context, 12.0F);
-        auto actionWidthResult = ResolveProjectManagerTextButtonWidth(
+        auto actionWidthResult = ResolveTextButtonWidth(
             Scaled(context, startup ? 168.0F : (canReset ? 184.0F : 96.0F)),
             TextSize(context.fonts.ui, actionLabel).x, textButtonHorizontalPadding);
         if (actionWidthResult.IsErr()) {
@@ -191,7 +189,7 @@ namespace duct::editor::detail {
         bool dismissClicked = false;
         if (!startup && canReset) {
             const dgui::Vec2 dismissMax{actionMin.x - Scaled(context, 8.0F), actionMax.y};
-            auto dismissWidthResult = ResolveProjectManagerTextButtonWidth(
+            auto dismissWidthResult = ResolveTextButtonWidth(
                 Scaled(context, 88.0F), TextSize(context.fonts.ui, "Dismiss").x,
                 textButtonHorizontalPadding);
             if (dismissWidthResult.IsErr()) {
@@ -211,13 +209,13 @@ namespace duct::editor::detail {
             return Result<void>::Err(std::move(escape).TakeError());
         }
         if (!startup && canReset && actionButton.Unwrap()) {
-            OpenConfirmationModal(state, ProjectManagerConfirmation::ResetRecentProjects, -1);
+            OpenConfirmationModal(state, Confirmation::ResetRecentProjects, -1);
         }
         const bool closeRequested = modalShell.Unwrap().closeClicked || escape.Unwrap().pressed ||
                                     actionButton.Unwrap() || dismissClicked;
         if (closeRequested) {
             if (!startup) {
-                surfaceResult.intents.emplace_back(ProjectManagerDismissOperationFeedback{});
+                surfaceResult.intents.emplace_back(DismissOperationFeedback{});
             }
             open = false;
             auto closed = CloseCurrentPopup(context);
@@ -238,4 +236,4 @@ namespace duct::editor::detail {
     return result;
 }
 
-} // namespace duct::editor::detail
+} // namespace duct::editor::project_manager

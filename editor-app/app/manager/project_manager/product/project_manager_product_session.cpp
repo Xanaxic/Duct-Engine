@@ -11,7 +11,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace duct::editor {
+namespace duct::editor::project_manager {
 
 namespace {
 
@@ -39,15 +39,12 @@ void AppendUserErrorDetail(std::ostringstream& stream, const Error& error, std::
 
 } // namespace
 
-auto DecideProjectManagerDialogBegin(bool hasPending) noexcept
-    -> ProjectManagerDialogBeginDecision {
-    return hasPending ? ProjectManagerDialogBeginDecision::Busy
-                      : ProjectManagerDialogBeginDecision::Start;
+auto DecideDialogBegin(bool hasPending) noexcept -> DialogBeginDecision {
+    return hasPending ? DialogBeginDecision::Busy : DialogBeginDecision::Start;
 }
 
-auto detail::ApplyProjectManagerWorkspaceLaunchRecovery(
-    ProjectManagerController& controller, ProjectManagerWorkspaceLaunchRecovery recovery)
-    -> Result<void> {
+auto project_manager::ApplyProjectManagerWorkspaceLaunchRecovery(
+    Controller& controller, ProjectManagerWorkspaceLaunchRecovery recovery) -> Result<void> {
     auto valid = ValidateProjectManagerWorkspaceLaunchRecovery(recovery);
     if (valid.IsErr()) {
         return valid;
@@ -63,26 +60,24 @@ auto detail::ApplyProjectManagerWorkspaceLaunchRecovery(
     return Result<void>::Ok();
 }
 
-auto ProjectManagerProductSession::Create(
-    std::filesystem::path indexPath,
-    std::optional<ProjectManagerWorkspaceLaunchRecovery> workspaceRecovery)
-    -> Result<ProjectManagerProductSession> {
-    ProjectManagerProductSession session;
-    auto initialized =
-        session.controller_.Initialize(ProjectManagerDesc{.indexPath = std::move(indexPath)});
+auto ProductSession::Create(std::filesystem::path indexPath,
+                            std::optional<ProjectManagerWorkspaceLaunchRecovery> workspaceRecovery)
+    -> Result<ProductSession> {
+    ProductSession session;
+    auto initialized = session.controller_.Initialize(Desc{.indexPath = std::move(indexPath)});
     if (initialized.IsErr()) {
-        return Result<ProjectManagerProductSession>::Err(std::move(initialized).TakeError());
+        return Result<ProductSession>::Err(std::move(initialized).TakeError());
     }
     std::optional<Error> recoveryUpdateFailure;
     if (workspaceRecovery.has_value()) {
-        auto applied = detail::ApplyProjectManagerWorkspaceLaunchRecovery(
+        auto applied = project_manager::ApplyProjectManagerWorkspaceLaunchRecovery(
             session.controller_, std::move(*workspaceRecovery));
         if (applied.IsErr()) {
             recoveryUpdateFailure = std::move(applied).TakeError();
         }
     }
     DUCT_TRY(session.content_.Rebuild(session.controller_));
-    if (session.controller_.IndexState() == ProjectManagerIndexState::IndexError) {
+    if (session.controller_.IndexState() == project_manager::IndexState::IndexError) {
         session.feedbackTitle_ = "Recent Projects List Is Unavailable";
         session.feedbackSummary_ = "Duct couldn't read the recent projects list.";
         session.feedbackDetail_ = session.controller_.LastError();
@@ -90,33 +85,33 @@ auto ProjectManagerProductSession::Create(
             session.feedbackDetail_ += "\n";
         }
         session.feedbackDetail_ += session.controller_.IndexPath().string();
-        session.feedbackRecovery_ = ProjectManagerRecoveryAction::ResetRecentProjects;
+        session.feedbackRecovery_ = RecoveryAction::ResetRecentProjects;
     } else if (recoveryUpdateFailure.has_value()) {
         session.RecordFailure("Recent Project State Not Updated", *recoveryUpdateFailure);
     }
-    return Result<ProjectManagerProductSession>::Ok(std::move(session));
+    return Result<ProductSession>::Ok(std::move(session));
 }
 
-auto ProjectManagerProductSession::ContentView() -> ProjectManagerContentView {
+auto ProductSession::ContentView() -> project_manager::ContentView {
     auto content = content_.View();
     const bool workspaceLaunchAvailable =
-        controller_.IndexState() != ProjectManagerIndexState::IndexError;
+        controller_.IndexState() != project_manager::IndexState::IndexError;
     content.capabilities.openProject = workspaceLaunchAvailable;
     content.capabilities.createProject = workspaceLaunchAvailable;
-    content.scanInProgress = scanPhase_ == ProjectManagerScanPhase::Scanning;
+    content.scanInProgress = scanPhase_ == ScanPhase::Scanning;
     return content;
 }
 
-auto ProjectManagerProductSession::IndexState() const noexcept -> ProjectManagerIndexState {
+auto ProductSession::IndexState() const noexcept -> project_manager::IndexState {
     return controller_.IndexState();
 }
 
-auto ProjectManagerProductSession::OperationFeedbackView() const
-    -> std::optional<ProjectManagerOperationFeedbackView> {
+auto ProductSession::OperationFeedbackView() const
+    -> std::optional<project_manager::OperationFeedbackView> {
     if (feedbackSummary_.empty()) {
         return std::nullopt;
     }
-    return ProjectManagerOperationFeedbackView{
+    return project_manager::OperationFeedbackView{
         .title = feedbackTitle_,
         .summary = feedbackSummary_,
         .detail = feedbackDetail_,
@@ -124,84 +119,81 @@ auto ProjectManagerProductSession::OperationFeedbackView() const
     };
 }
 
-auto ProjectManagerProductSession::HandleFinalizedIntent(ProjectManagerExternalIntent intent,
-                                                         const ProjectManagerActionContext& context)
-    -> Result<ProjectManagerProductEffect> {
+auto ProductSession::HandleFinalizedIntent(ExternalIntent intent, const ActionContext& context)
+    -> Result<ProductEffect> {
     return std::visit(
-        [this, &context](auto&& action) -> Result<ProjectManagerProductEffect> {
+        [this, &context](auto&& action) -> Result<ProductEffect> {
             using Action = std::remove_cvref_t<decltype(action)>;
-            if constexpr (std::is_same_v<Action, ProjectManagerDismissOperationFeedback>) {
+            if constexpr (std::is_same_v<Action, DismissOperationFeedback>) {
                 ClearFeedback();
-                return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
-            } else if constexpr (std::is_same_v<Action, ProjectManagerRequestResetRecentIndex> ||
-                                 std::is_same_v<Action, ProjectManagerRequestImportProject> ||
-                                 std::is_same_v<Action, ProjectManagerRequestScanFolder> ||
-                                 std::is_same_v<Action, ProjectManagerRequestCancelScan> ||
-                                 std::is_same_v<Action, ProjectManagerBrowseProjectLocation> ||
-                                 std::is_same_v<Action, ProjectManagerOpenProject> ||
-                                 std::is_same_v<Action, ProjectManagerCreateProject> ||
-                                 std::is_same_v<Action, ProjectManagerOpenProjectFolder> ||
-                                 std::is_same_v<Action, ProjectManagerRemoveProject>) {
+                return Result<ProductEffect>::Ok(std::monostate{});
+            } else if constexpr (std::is_same_v<Action, RequestResetRecentIndex> ||
+                                 std::is_same_v<Action, RequestImportProject> ||
+                                 std::is_same_v<Action, RequestScanFolder> ||
+                                 std::is_same_v<Action, RequestCancelScan> ||
+                                 std::is_same_v<Action, BrowseProjectLocation> ||
+                                 std::is_same_v<Action, OpenProject> ||
+                                 std::is_same_v<Action, CreateProject> ||
+                                 std::is_same_v<Action, OpenProjectFolder> ||
+                                 std::is_same_v<Action, RemoveProject>) {
                 return HandleIntent(std::forward<decltype(action)>(action), context);
             } else {
                 RecordUnavailable();
-                return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+                return Result<ProductEffect>::Ok(std::monostate{});
             }
         },
         std::move(intent));
 }
 
-void ProjectManagerProductSession::RecordOperationFailure(std::string title, const Error& error) {
+void ProductSession::RecordOperationFailure(std::string title, const Error& error) {
     RecordFailure(std::move(title), error);
 }
 
-auto ProjectManagerProductSession::RebuildContent() -> Result<ProjectManagerProductEffect> {
+auto ProductSession::RebuildContent() -> Result<ProductEffect> {
     DUCT_TRY(content_.Rebuild(controller_));
-    return Result<ProjectManagerProductEffect>::Ok(ProjectManagerContentChanged{});
+    return Result<ProductEffect>::Ok(ContentChanged{});
 }
 
-void ProjectManagerProductSession::RecordFailure(std::string title, const Error& error) {
+void ProductSession::RecordFailure(std::string title, const Error& error) {
     RecordFailure(std::move(title), std::string(error.Message()), error);
 }
 
-void ProjectManagerProductSession::RecordFailure(std::string title, std::string summary,
-                                                 const Error& error) {
+void ProductSession::RecordFailure(std::string title, std::string summary, const Error& error) {
     DUCT_LOG_ERROR_OBJECT(kLogCategory, error);
     feedbackTitle_ = std::move(title);
     feedbackSummary_ = std::move(summary);
     feedbackDetail_ = FormatUserErrorDetail(error);
-    feedbackRecovery_ = ProjectManagerRecoveryAction::None;
+    feedbackRecovery_ = RecoveryAction::None;
 }
 
-void ProjectManagerProductSession::RecordFeedback(std::string title, std::string summary,
-                                                  std::string detail) {
+void ProductSession::RecordFeedback(std::string title, std::string summary, std::string detail) {
     feedbackTitle_ = std::move(title);
     feedbackSummary_ = std::move(summary);
     feedbackDetail_ = std::move(detail);
-    feedbackRecovery_ = ProjectManagerRecoveryAction::None;
+    feedbackRecovery_ = RecoveryAction::None;
 }
 
-void ProjectManagerProductSession::RecordIndexRecoveryRequired() {
+void ProductSession::RecordIndexRecoveryRequired() {
     RecordFeedback("Reset Recent List Required",
                    "Reset the unreadable recent projects list before using this action.",
                    controller_.LastError());
-    feedbackRecovery_ = ProjectManagerRecoveryAction::ResetRecentProjects;
+    feedbackRecovery_ = RecoveryAction::ResetRecentProjects;
 }
 
-void ProjectManagerProductSession::ClearFeedback() {
+void ProductSession::ClearFeedback() {
     feedbackTitle_.clear();
     feedbackSummary_.clear();
     feedbackDetail_.clear();
-    feedbackRecovery_ = ProjectManagerRecoveryAction::None;
+    feedbackRecovery_ = RecoveryAction::None;
 }
 
-void ProjectManagerProductSession::RecordUnavailable() {
+void ProductSession::RecordUnavailable() {
     feedbackTitle_ = "Action Unavailable";
     feedbackSummary_ = "This Project Manager action is not available yet.";
     feedbackDetail_ =
         "The request was not executed because this action is not supported by the current "
         "Project Manager workflow.";
-    feedbackRecovery_ = ProjectManagerRecoveryAction::None;
+    feedbackRecovery_ = RecoveryAction::None;
 }
 
-} // namespace duct::editor
+} // namespace duct::editor::project_manager

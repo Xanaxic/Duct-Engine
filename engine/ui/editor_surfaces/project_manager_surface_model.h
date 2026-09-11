@@ -6,9 +6,9 @@
 #include <span>
 #include <string_view>
 
-namespace duct::editor {
+namespace duct::editor::project_manager {
 
-enum class ProjectManagerTagTone : std::uint8_t {
+enum class TagTone : std::uint8_t {
     Neutral,
     Info,
     Success,
@@ -16,17 +16,17 @@ enum class ProjectManagerTagTone : std::uint8_t {
     Error,
 };
 
-enum class ProjectManagerTemplateSource : std::uint8_t {
+enum class TemplateSource : std::uint8_t {
     BuiltIn,
     Custom,
 };
 
-struct ProjectManagerTagView {
+struct TagView {
     std::string_view label{};
-    ProjectManagerTagTone tone = ProjectManagerTagTone::Neutral;
+    TagTone tone = TagTone::Neutral;
 };
 
-struct ProjectManagerProjectView {
+struct ProjectView {
     std::string_view stableId{};
     std::string_view name{};
     std::string_view path{};
@@ -34,29 +34,29 @@ struct ProjectManagerProjectView {
     std::string_view diagnostic{};
     std::string_view meta{};
     std::string_view status{};
-    ProjectManagerTagTone statusTone = ProjectManagerTagTone::Neutral;
+    TagTone statusTone = TagTone::Neutral;
     bool favorite = false;
     bool missingPath = false;
-    std::span<const ProjectManagerTagView> tags{};
+    std::span<const TagView> tags{};
     std::string_view engineVersion{};
     std::string_view created{};
     std::string_view lastEdited{};
     std::string_view projectType{};
 };
 
-struct ProjectManagerTemplateView {
+struct TemplateView {
     std::string_view stableId{};
     std::string_view name{};
     std::string_view category{};
     std::string_view descriptionLine1{};
     std::string_view descriptionLine2{};
     std::string_view engineVersion{};
-    ProjectManagerTemplateSource source = ProjectManagerTemplateSource::BuiltIn;
-    std::span<const ProjectManagerTagView> tags{};
+    TemplateSource source = TemplateSource::BuiltIn;
+    std::span<const TagView> tags{};
     std::span<const std::string_view> includes{};
 };
 
-struct ProjectManagerSummaryView {
+struct SummaryView {
     std::string_view statusEngineText{};
     std::string_view projectCountText{};
     std::string_view lastScanText{};
@@ -66,19 +66,19 @@ struct ProjectManagerSummaryView {
     std::string_view customTemplateEngineText{};
 };
 
-enum class ProjectManagerRecoveryAction : std::uint8_t {
+enum class RecoveryAction : std::uint8_t {
     None,
     ResetRecentProjects,
 };
 
-struct ProjectManagerOperationFeedbackView {
+struct OperationFeedbackView {
     std::string_view title{};
     std::string_view summary{};
     std::string_view detail{};
-    ProjectManagerRecoveryAction recovery = ProjectManagerRecoveryAction::None;
+    RecoveryAction recovery = RecoveryAction::None;
 };
 
-enum class ProjectManagerDraftFieldState : std::uint8_t {
+enum class DraftFieldState : std::uint8_t {
     Missing,
     Invalid,
     Valid,
@@ -87,16 +87,16 @@ enum class ProjectManagerDraftFieldState : std::uint8_t {
 // App-projected validation for the exact create-project draft snapshot named below.
 // The surface may compare the snapshot with its live input, but must not derive
 // filesystem validity or assemble a native path itself.
-struct ProjectManagerCreateDraftView {
+struct CreateDraftView {
     std::string_view sourceProjectName{};
     std::string_view sourceParentLocation{};
-    ProjectManagerDraftFieldState projectNameState = ProjectManagerDraftFieldState::Missing;
-    ProjectManagerDraftFieldState parentLocationState = ProjectManagerDraftFieldState::Missing;
+    DraftFieldState projectNameState = DraftFieldState::Missing;
+    DraftFieldState parentLocationState = DraftFieldState::Missing;
     std::string_view displayPath{};
     bool canCreate = false;
 };
 
-struct ProjectManagerCapabilityView {
+struct CapabilityView {
     bool newProject = false;
     bool importProject = false;
     bool scanFolder = false;
@@ -114,22 +114,20 @@ struct ProjectManagerCapabilityView {
 
 // All text and nested spans are borrowed for one draw call. Any text projected to an existing
 // DGUI const-char select API must be backed by NUL-terminated catalog storage.
-struct ProjectManagerContentView {
-    std::span<const ProjectManagerProjectView> projects{};
-    std::span<const ProjectManagerTemplateView> templates{};
+struct ContentView {
+    std::span<const ProjectView> projects{};
+    std::span<const TemplateView> templates{};
     std::span<const char* const> projectSortItems{};
-    ProjectManagerSummaryView summary{};
-    ProjectManagerCapabilityView capabilities{};
-    ProjectManagerCreateDraftView createDraft{};
+    SummaryView summary{};
+    CapabilityView capabilities{};
+    CreateDraftView createDraft{};
     bool scanInProgress = false;
 };
 
-[[nodiscard]] auto IsProjectManagerCreateDraftReady(const ProjectManagerCreateDraftView& draft,
-                                                    std::string_view currentProjectName,
-                                                    std::string_view currentParentLocation) noexcept
-    -> bool;
+[[nodiscard]] auto IsCreateDraftReady(const CreateDraftView& draft,
+                                      std::string_view currentProjectName,
+                                      std::string_view currentParentLocation) noexcept -> bool;
 
-[[nodiscard]] auto ValidateProjectManagerContentView(const ProjectManagerContentView& content)
-    -> Result<void>;
+[[nodiscard]] auto ValidateContentView(const ContentView& content) -> Result<void>;
 
-} // namespace duct::editor
+} // namespace duct::editor::project_manager

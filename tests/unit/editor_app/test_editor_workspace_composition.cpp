@@ -50,7 +50,7 @@ class TestFontResolver final : public ui_theme::IFontResolver {
 
 struct PaneDrawProbe {
     std::size_t drawCalls = 0;
-    WorkspaceLogicalRect contentRect;
+    ::duct::editor::workspace::LogicalRect contentRect;
     bool fail = false;
 };
 
@@ -158,10 +158,10 @@ struct CompositionUiFixture {
     }
 };
 
-[[nodiscard]] auto SolveGeometry(const WorkspaceAcceptedState& state,
+[[nodiscard]] auto SolveGeometry(const ::duct::editor::workspace::AcceptedState& state,
                                  const FrozenPaneRegistry& registry)
-    -> WorkspaceGeometry {
-    auto solved = SolveWorkspaceGeometry({
+    -> ::duct::editor::workspace::Geometry {
+    auto solved = ::duct::editor::workspace::SolveGeometry({
         .layout = state.layout,
         .paneRegistry = registry,
         .anchors = state.anchors,
@@ -181,18 +181,19 @@ struct CompositionUiFixture {
     return std::move(solved).Unwrap();
 }
 
-[[nodiscard]] auto DrawComposition(WorkspaceSession& session,
+[[nodiscard]] auto DrawComposition(::duct::editor::workspace::Session& session,
                                    const FrozenPaneRegistry& registry,
-                                   const WorkspaceGeometry& geometry,
+                                   const ::duct::editor::workspace::Geometry& geometry,
                                    dgui::Runtime& runtime, CompositionUiFixture& fixture)
-    -> Result<WorkspaceFrameResult> {
+    -> Result<::duct::editor::workspace::FrameResult> {
     auto frameResult = dgui::test::BeginFrame(runtime, fixture.ui);
     if (frameResult.IsErr()) {
-        return Result<WorkspaceFrameResult>::Err(std::move(frameResult).TakeError());
+        return Result<::duct::editor::workspace::FrameResult>::Err(
+            std::move(frameResult).TakeError());
     }
     auto frame = std::move(frameResult).Unwrap();
     const auto roots = SceneWorkspaceProductRoots(session.AcceptedState().anchors);
-    auto composed = ComposeWorkspaceFrame({
+    auto composed = ::duct::editor::workspace::ComposeFrame({
         .paneRegistry = registry,
         .acceptedState = session.AcceptedState(),
         .geometry = geometry,
@@ -210,12 +211,13 @@ struct CompositionUiFixture {
         return composed;
     }
     if (ended.IsErr()) {
-        return Result<WorkspaceFrameResult>::Err(std::move(ended).TakeError());
+        return Result<::duct::editor::workspace::FrameResult>::Err(std::move(ended).TakeError());
     }
     return composed;
 }
 
-[[nodiscard]] auto Center(const WorkspaceLogicalRect& rect) -> WorkspaceLogicalPoint {
+[[nodiscard]] auto Center(const ::duct::editor::workspace::LogicalRect& rect)
+    -> ::duct::editor::workspace::LogicalPoint {
     return {.x = rect.x + rect.width * 0.5F, .y = rect.y + rect.height * 0.5F};
 }
 
@@ -225,11 +227,12 @@ TEST(EditorWorkspaceComposition, ShellSplitterEmitsTypedShellResizeIntent) {
     dgui::Runtime runtime;
     auto registry = MakeScenePaneRegistry();
     auto state = BuildDefaultWorkspace(registry);
-    auto session = std::move(WorkspaceSession::Create(std::move(state), registry)).Unwrap();
+    auto session =
+        std::move(::duct::editor::workspace::Session::Create(std::move(state), registry)).Unwrap();
     const auto geometry = SolveGeometry(session.AcceptedState(), registry);
-    const auto shell =
-        std::ranges::find(geometry.shellSplitters, WorkspaceShellSplitter::RightSide,
-                          &WorkspaceShellSplitterGeometry::splitter);
+    const auto shell = std::ranges::find(
+        geometry.shellSplitters, ::duct::editor::workspace::ShellSplitter::RightSide,
+        &::duct::editor::workspace::ShellSplitterGeometry::splitter);
     ASSERT_NE(shell, geometry.shellSplitters.end());
     const auto pointer = Center(shell->rect);
     {
@@ -244,12 +247,13 @@ TEST(EditorWorkspaceComposition, ShellSplitterEmitsTypedShellResizeIntent) {
 
     ASSERT_TRUE(composed.IsOk()) << composed.GetError().Message();
     ASSERT_EQ(composed.Unwrap().intents.size(), 1U);
-    const auto* resize =
-        std::get_if<PressWorkspaceResizeIntent>(&composed.Unwrap().intents.front());
+    const auto* resize = std::get_if<::duct::editor::workspace::PressResizeIntent>(
+        &composed.Unwrap().intents.front());
     ASSERT_NE(resize, nullptr);
-    const auto* target = std::get_if<ShellSplitterTarget>(&resize->target);
+    const auto* target =
+        std::get_if<::duct::editor::workspace::ShellSplitterTarget>(&resize->target);
     ASSERT_NE(target, nullptr);
-    EXPECT_EQ(target->splitter, WorkspaceShellSplitter::RightSide);
+    EXPECT_EQ(target->splitter, ::duct::editor::workspace::ShellSplitter::RightSide);
     EXPECT_EQ(resize->baseRevision, session.Revision());
     EXPECT_EQ(resize->geometryGeneration, 7U);
 }
@@ -263,11 +267,12 @@ TEST(EditorWorkspaceComposition, BottomStripShellResizeIntentRequiresExpandedSta
         auto registry = MakeScenePaneRegistry();
         auto state = BuildDefaultWorkspace(registry);
         auto session =
-            std::move(WorkspaceSession::Create(std::move(state), registry)).Unwrap();
+            std::move(::duct::editor::workspace::Session::Create(std::move(state), registry))
+                .Unwrap();
         const auto geometry = SolveGeometry(session.AcceptedState(), registry);
-        const auto shell =
-            std::ranges::find(geometry.shellSplitters, WorkspaceShellSplitter::BottomStrip,
-                              &WorkspaceShellSplitterGeometry::splitter);
+        const auto shell = std::ranges::find(
+            geometry.shellSplitters, ::duct::editor::workspace::ShellSplitter::BottomStrip,
+            &::duct::editor::workspace::ShellSplitterGeometry::splitter);
         ASSERT_NE(shell, geometry.shellSplitters.end());
         {
             dgui::test::ImGuiWindowScope window("expanded bottom shell splitter", 1100.0F, 760.0F);
@@ -283,12 +288,14 @@ TEST(EditorWorkspaceComposition, BottomStripShellResizeIntentRequiresExpandedSta
         ASSERT_TRUE(composed.IsOk()) << composed.GetError().Message();
         expandedEmittedResize =
             std::ranges::any_of(composed.Unwrap().intents, [](const auto& intent) {
-                const auto* resize = std::get_if<PressWorkspaceResizeIntent>(&intent);
-                const auto* target = resize == nullptr
-                                         ? nullptr
-                                         : std::get_if<ShellSplitterTarget>(&resize->target);
+                const auto* resize =
+                    std::get_if<::duct::editor::workspace::PressResizeIntent>(&intent);
+                const auto* target =
+                    resize == nullptr ? nullptr
+                                      : std::get_if<::duct::editor::workspace::ShellSplitterTarget>(
+                                            &resize->target);
                 return target != nullptr &&
-                       target->splitter == WorkspaceShellSplitter::BottomStrip;
+                       target->splitter == ::duct::editor::workspace::ShellSplitter::BottomStrip;
             });
     }
 
@@ -301,11 +308,12 @@ TEST(EditorWorkspaceComposition, BottomStripShellResizeIntentRequiresExpandedSta
         auto state = BuildDefaultWorkspace(registry);
         state.anchors.bottomStrip.collapsed = true;
         auto session =
-            std::move(WorkspaceSession::Create(std::move(state), registry)).Unwrap();
+            std::move(::duct::editor::workspace::Session::Create(std::move(state), registry))
+                .Unwrap();
         const auto geometry = SolveGeometry(session.AcceptedState(), registry);
-        const auto shell =
-            std::ranges::find(geometry.shellSplitters, WorkspaceShellSplitter::BottomStrip,
-                              &WorkspaceShellSplitterGeometry::splitter);
+        const auto shell = std::ranges::find(
+            geometry.shellSplitters, ::duct::editor::workspace::ShellSplitter::BottomStrip,
+            &::duct::editor::workspace::ShellSplitterGeometry::splitter);
         ASSERT_NE(shell, geometry.shellSplitters.end());
         {
             dgui::test::ImGuiWindowScope window("collapsed bottom shell splitter", 1100.0F, 760.0F);
@@ -321,12 +329,14 @@ TEST(EditorWorkspaceComposition, BottomStripShellResizeIntentRequiresExpandedSta
         ASSERT_TRUE(composed.IsOk()) << composed.GetError().Message();
         collapsedEmittedResize =
             std::ranges::any_of(composed.Unwrap().intents, [](const auto& intent) {
-                const auto* resize = std::get_if<PressWorkspaceResizeIntent>(&intent);
-                const auto* target = resize == nullptr
-                                         ? nullptr
-                                         : std::get_if<ShellSplitterTarget>(&resize->target);
+                const auto* resize =
+                    std::get_if<::duct::editor::workspace::PressResizeIntent>(&intent);
+                const auto* target =
+                    resize == nullptr ? nullptr
+                                      : std::get_if<::duct::editor::workspace::ShellSplitterTarget>(
+                                            &resize->target);
                 return target != nullptr &&
-                       target->splitter == WorkspaceShellSplitter::BottomStrip;
+                       target->splitter == ::duct::editor::workspace::ShellSplitter::BottomStrip;
             });
     }
 
@@ -340,7 +350,8 @@ TEST(EditorWorkspaceComposition, BottomStripSpanGripEmitsTypedPressIntent) {
     dgui::Runtime runtime;
     auto registry = MakeScenePaneRegistry();
     auto state = BuildDefaultWorkspace(registry);
-    auto session = std::move(WorkspaceSession::Create(std::move(state), registry)).Unwrap();
+    auto session =
+        std::move(::duct::editor::workspace::Session::Create(std::move(state), registry)).Unwrap();
     const auto geometry = SolveGeometry(session.AcceptedState(), registry);
     ASSERT_TRUE(geometry.scopes.bottomStripSpanGrip.has_value());
     {
@@ -356,10 +367,12 @@ TEST(EditorWorkspaceComposition, BottomStripSpanGripEmitsTypedPressIntent) {
 
     ASSERT_TRUE(composed.IsOk()) << composed.GetError().Message();
     const auto pressed = std::ranges::find_if(composed.Unwrap().intents, [](const auto& intent) {
-        return std::holds_alternative<PressBottomStripSpanGripIntent>(intent);
+        return std::holds_alternative<::duct::editor::workspace::PressBottomStripSpanGripIntent>(
+            intent);
     });
     ASSERT_NE(pressed, composed.Unwrap().intents.end());
-    const auto& intent = std::get<PressBottomStripSpanGripIntent>(*pressed);
+    const auto& intent =
+        std::get<::duct::editor::workspace::PressBottomStripSpanGripIntent>(*pressed);
     EXPECT_EQ(intent.baseRevision, session.Revision());
     EXPECT_FLOAT_EQ(intent.pointer.x, pointer.x);
     EXPECT_FLOAT_EQ(intent.pointer.y, pointer.y);
@@ -371,7 +384,8 @@ TEST(EditorWorkspaceComposition, BottomStripCollapseControlEmitsTypedIntent) {
     dgui::Runtime runtime;
     auto registry = MakeScenePaneRegistry();
     auto state = BuildDefaultWorkspace(registry);
-    auto session = std::move(WorkspaceSession::Create(std::move(state), registry)).Unwrap();
+    auto session =
+        std::move(::duct::editor::workspace::Session::Create(std::move(state), registry)).Unwrap();
     const auto geometry = SolveGeometry(session.AcceptedState(), registry);
     ASSERT_TRUE(geometry.scopes.bottomStripCollapse.has_value());
     {
@@ -387,10 +401,12 @@ TEST(EditorWorkspaceComposition, BottomStripCollapseControlEmitsTypedIntent) {
 
     ASSERT_TRUE(composed.IsOk()) << composed.GetError().Message();
     const auto collapsed = std::ranges::find_if(composed.Unwrap().intents, [](const auto& intent) {
-        return std::holds_alternative<SetBottomStripCollapsedIntent>(intent);
+        return std::holds_alternative<::duct::editor::workspace::SetBottomStripCollapsedIntent>(
+            intent);
     });
     ASSERT_NE(collapsed, composed.Unwrap().intents.end());
-    const auto& intent = std::get<SetBottomStripCollapsedIntent>(*collapsed);
+    const auto& intent =
+        std::get<::duct::editor::workspace::SetBottomStripCollapsedIntent>(*collapsed);
     EXPECT_TRUE(intent.collapsed);
     EXPECT_EQ(intent.baseRevision, session.Revision());
     EXPECT_EQ(intent.geometryGeneration, 7U);
@@ -402,14 +418,17 @@ TEST(EditorWorkspaceComposition, ActiveBottomStripSpanFeedbackEmitsCurrentMoveIn
     dgui::Runtime runtime;
     auto registry = MakeScenePaneRegistry();
     auto state = BuildDefaultWorkspace(registry);
-    auto session = std::move(WorkspaceSession::Create(std::move(state), registry)).Unwrap();
+    auto session =
+        std::move(::duct::editor::workspace::Session::Create(std::move(state), registry)).Unwrap();
     const auto geometry = SolveGeometry(session.AcceptedState(), registry);
     ASSERT_TRUE(geometry.scopes.bottomStripSpanGrip.has_value());
     ASSERT_TRUE(geometry.scopes.bottomStrip.has_value());
-    const auto targets = ResolveBottomStripCoverageTargets(geometry, kBottomStripCoverages);
+    const auto targets = ::duct::editor::workspace::ResolveBottomStripCoverageTargets(
+        geometry, kBottomStripCoverages);
     ASSERT_TRUE(targets.IsOk()) << targets.GetError().Message();
-    const auto full = std::ranges::find(targets.Unwrap(), BottomStripCoverage::Full,
-                                        &BottomStripCoverageTargetGeometry::coverage);
+    const auto full =
+        std::ranges::find(targets.Unwrap(), BottomStripCoverage::Full,
+                          &::duct::editor::workspace::BottomStripCoverageTargetGeometry::coverage);
     ASSERT_NE(full, targets.Unwrap().end());
     const auto pointer = Center(full->hitRect);
     ASSERT_TRUE(
@@ -425,7 +444,7 @@ TEST(EditorWorkspaceComposition, ActiveBottomStripSpanFeedbackEmitsCurrentMoveIn
             .IsOk());
     const auto* feedback = session.Feedback().BottomStripSpanGesture();
     ASSERT_NE(feedback, nullptr);
-    EXPECT_EQ(feedback->state, WorkspaceGestureState::Dragging);
+    EXPECT_EQ(feedback->state, ::duct::editor::workspace::GestureState::Dragging);
     ASSERT_EQ(feedback->targets.size(), kBottomStripCoverages.size());
     ASSERT_TRUE(feedback->highlightedCoverage.has_value());
     EXPECT_EQ(*feedback->highlightedCoverage, BottomStripCoverage::Full);
@@ -439,10 +458,11 @@ TEST(EditorWorkspaceComposition, ActiveBottomStripSpanFeedbackEmitsCurrentMoveIn
 
     ASSERT_TRUE(composed.IsOk()) << composed.GetError().Message();
     const auto moved = std::ranges::find_if(composed.Unwrap().intents, [](const auto& intent) {
-        return std::holds_alternative<MoveBottomStripSpanGripIntent>(intent);
+        return std::holds_alternative<::duct::editor::workspace::MoveBottomStripSpanGripIntent>(
+            intent);
     });
     ASSERT_NE(moved, composed.Unwrap().intents.end());
-    const auto& intent = std::get<MoveBottomStripSpanGripIntent>(*moved);
+    const auto& intent = std::get<::duct::editor::workspace::MoveBottomStripSpanGripIntent>(*moved);
     EXPECT_EQ(intent.acceptedRevision, session.Revision());
     EXPECT_FLOAT_EQ(intent.pointer.x, pointer.x);
     EXPECT_FLOAT_EQ(intent.pointer.y, pointer.y);
@@ -454,7 +474,8 @@ TEST(EditorWorkspaceComposition, NodeSplitterEmitsInternalSplitResizeIntent) {
     dgui::Runtime runtime;
     auto registry = MakeScenePaneRegistry();
     auto state = BuildDefaultWorkspace(registry);
-    auto session = std::move(WorkspaceSession::Create(std::move(state), registry)).Unwrap();
+    auto session =
+        std::move(::duct::editor::workspace::Session::Create(std::move(state), registry)).Unwrap();
     const auto geometry = SolveGeometry(session.AcceptedState(), registry);
     ASSERT_EQ(geometry.tree.splitters.size(), 1U);
     const auto pointer = Center(geometry.tree.splitters.front().rect);
@@ -470,10 +491,11 @@ TEST(EditorWorkspaceComposition, NodeSplitterEmitsInternalSplitResizeIntent) {
 
     ASSERT_TRUE(composed.IsOk()) << composed.GetError().Message();
     ASSERT_EQ(composed.Unwrap().intents.size(), 1U);
-    const auto* resize =
-        std::get_if<PressWorkspaceResizeIntent>(&composed.Unwrap().intents.front());
+    const auto* resize = std::get_if<::duct::editor::workspace::PressResizeIntent>(
+        &composed.Unwrap().intents.front());
     ASSERT_NE(resize, nullptr);
-    const auto* target = std::get_if<TreeSplitterTarget>(&resize->target);
+    const auto* target =
+        std::get_if<::duct::editor::workspace::TreeSplitterTarget>(&resize->target);
     ASSERT_NE(target, nullptr);
     EXPECT_EQ(target->splitNode, geometry.tree.splitters.front().splitNodeId);
     EXPECT_EQ(resize->geometryGeneration, 7U);
@@ -485,7 +507,8 @@ TEST(EditorWorkspaceComposition, ActiveResizeEmitsMoveThenReleaseIntents) {
     dgui::Runtime runtime;
     auto registry = MakeScenePaneRegistry();
     auto state = BuildDefaultWorkspace(registry);
-    auto session = std::move(WorkspaceSession::Create(std::move(state), registry)).Unwrap();
+    auto session =
+        std::move(::duct::editor::workspace::Session::Create(std::move(state), registry)).Unwrap();
     const auto geometry = SolveGeometry(session.AcceptedState(), registry);
     ASSERT_EQ(geometry.tree.splitters.size(), 1U);
     const auto pointer = Center(geometry.tree.splitters.front().rect);
@@ -497,7 +520,7 @@ TEST(EditorWorkspaceComposition, ActiveResizeEmitsMoveThenReleaseIntents) {
     }
     ASSERT_TRUE(session
                     .PressResize({.target =
-                                      TreeSplitterTarget{
+                                      ::duct::editor::workspace::TreeSplitterTarget{
                                           .splitNode = geometry.tree.splitters.front().splitNodeId},
                                   .pointer = pointer,
                                   .baseRevision = 0,
@@ -512,10 +535,10 @@ TEST(EditorWorkspaceComposition, ActiveResizeEmitsMoveThenReleaseIntents) {
         const auto composed = DrawComposition(session, registry, geometry, runtime, ui);
         ASSERT_TRUE(composed.IsOk()) << composed.GetError().Message();
         const auto move = std::ranges::find_if(composed.Unwrap().intents, [](const auto& intent) {
-            return std::holds_alternative<MoveWorkspaceResizeIntent>(intent);
+            return std::holds_alternative<::duct::editor::workspace::MoveResizeIntent>(intent);
         });
         ASSERT_NE(move, composed.Unwrap().intents.end());
-        EXPECT_EQ(std::get<MoveWorkspaceResizeIntent>(*move).acceptedRevision,
+        EXPECT_EQ(std::get<::duct::editor::workspace::MoveResizeIntent>(*move).acceptedRevision,
                   session.Revision());
     }
 
@@ -525,10 +548,10 @@ TEST(EditorWorkspaceComposition, ActiveResizeEmitsMoveThenReleaseIntents) {
     const auto composed = DrawComposition(session, registry, geometry, runtime, ui);
     ASSERT_TRUE(composed.IsOk()) << composed.GetError().Message();
     const auto release = std::ranges::find_if(composed.Unwrap().intents, [](const auto& intent) {
-        return std::holds_alternative<ReleaseWorkspaceResizeIntent>(intent);
+        return std::holds_alternative<::duct::editor::workspace::ReleaseResizeIntent>(intent);
     });
     ASSERT_NE(release, composed.Unwrap().intents.end());
-    EXPECT_EQ(std::get<ReleaseWorkspaceResizeIntent>(*release).acceptedRevision,
+    EXPECT_EQ(std::get<::duct::editor::workspace::ReleaseResizeIntent>(*release).acceptedRevision,
               session.Revision());
 }
 
@@ -539,7 +562,8 @@ TEST(EditorWorkspaceComposition, DrawsOnlyTheActivePaneInEachGroup) {
     auto registry = MakeProbeSceneRegistry();
     auto state = BuildDefaultWorkspace(registry.registry);
     auto session =
-        std::move(WorkspaceSession::Create(std::move(state), registry.registry)).Unwrap();
+        std::move(::duct::editor::workspace::Session::Create(std::move(state), registry.registry))
+            .Unwrap();
     const auto geometry = SolveGeometry(session.AcceptedState(), registry.registry);
     dgui::test::ImGuiWindowScope window("active pane draw", 1100.0F, 760.0F);
 
@@ -563,7 +587,8 @@ TEST(EditorWorkspaceComposition, PropagatesActivePaneDrawFailure) {
     registry.assetBrowser->fail = true;
     auto state = BuildDefaultWorkspace(registry.registry);
     auto session =
-        std::move(WorkspaceSession::Create(std::move(state), registry.registry)).Unwrap();
+        std::move(::duct::editor::workspace::Session::Create(std::move(state), registry.registry))
+            .Unwrap();
     const auto geometry = SolveGeometry(session.AcceptedState(), registry.registry);
     dgui::test::ImGuiWindowScope window("pane draw failure", 1100.0F, 760.0F);
 
@@ -580,7 +605,8 @@ TEST(EditorWorkspaceComposition, EscapeDoesNotPublishAWorkspaceIntent) {
     auto registry = MakeScenePaneRegistry();
     auto state = BuildDefaultWorkspace(registry);
     const auto utilityGroup = *state.anchors.bottomStrip.root;
-    auto session = std::move(WorkspaceSession::Create(std::move(state), registry)).Unwrap();
+    auto session =
+        std::move(::duct::editor::workspace::Session::Create(std::move(state), registry)).Unwrap();
     const auto geometry = SolveGeometry(session.AcceptedState(), registry);
     ASSERT_TRUE(session
                     .PressPaneTab({.pane = ScenePaneKeys().console,

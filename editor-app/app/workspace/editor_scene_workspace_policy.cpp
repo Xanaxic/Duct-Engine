@@ -26,9 +26,9 @@ constexpr std::size_t kMaximumSceneWorkspaceSplitDepth = 24U;
                                               ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto FindNode(const WorkspaceLayout& layout, WorkspaceNodeId id)
-    -> const WorkspaceNode* {
-    const auto found = std::ranges::find(layout.nodes.Nodes(), id, &WorkspaceNode::id);
+[[nodiscard]] auto FindNode(const workspace::Layout& layout, workspace::NodeId id)
+    -> const workspace::Node* {
+    const auto found = std::ranges::find(layout.nodes.Nodes(), id, &workspace::Node::id);
     return found == layout.nodes.Nodes().end() ? nullptr : &*found;
 }
 
@@ -38,14 +38,13 @@ constexpr std::size_t kMaximumSceneWorkspaceSplitDepth = 24U;
            static_cast<std::uint8_t>(required);
 }
 
-[[nodiscard]] auto ValidateSplitDepth(const WorkspaceLayout& layout,
-                                      WorkspaceNodeId nodeId, std::size_t ancestorSplitCount)
-    -> Result<void> {
+[[nodiscard]] auto ValidateSplitDepth(const workspace::Layout& layout, workspace::NodeId nodeId,
+                                      std::size_t ancestorSplitCount) -> Result<void> {
     const auto* node = FindNode(layout, nodeId);
     if (node == nullptr) {
         return PolicyError("Scene workspace split depth found an unknown node");
     }
-    const auto* split = std::get_if<WorkspaceBinarySplit>(&node->content);
+    const auto* split = std::get_if<workspace::BinarySplit>(&node->content);
     if (split == nullptr) {
         return Result<void>::Ok();
     }
@@ -90,11 +89,10 @@ constexpr std::size_t kMaximumSceneWorkspaceSplitDepth = 24U;
     return Result<bool>::Ok(true);
 }
 
-[[nodiscard]] auto ValidateShellTree(const WorkspaceLayout& layout,
-                                     WorkspaceNodeId root,
+[[nodiscard]] auto ValidateShellTree(const workspace::Layout& layout, workspace::NodeId root,
                                      std::optional<PaneCategory> requiredCategory,
                                      const FrozenPaneRegistry& paneRegistry) -> Result<void> {
-    std::vector<WorkspaceNodeId> pending{root};
+    std::vector<workspace::NodeId> pending{root};
     while (!pending.empty()) {
         const auto current = pending.back();
         pending.pop_back();
@@ -102,10 +100,10 @@ constexpr std::size_t kMaximumSceneWorkspaceSplitDepth = 24U;
         if (node == nullptr) {
             return PolicyError("Scene workspace container references an unknown node");
         }
-        if (std::holds_alternative<WorkspaceViewportLeaf>(node->content)) {
+        if (std::holds_alternative<workspace::ViewportLeaf>(node->content)) {
             return PolicyError("Scene workspace non-main container cannot contain the viewport");
         }
-        if (const auto* group = std::get_if<WorkspacePaneGroup>(&node->content)) {
+        if (const auto* group = std::get_if<workspace::PaneGroup>(&node->content)) {
             for (const auto& pane : group->tabs) {
                 DUCT_TRY_ASSIGN(auto descriptor, paneRegistry.Find(pane));
                 if (requiredCategory.has_value() &&
@@ -115,22 +113,21 @@ constexpr std::size_t kMaximumSceneWorkspaceSplitDepth = 24U;
             }
             continue;
         }
-        const auto& split = std::get<WorkspaceBinarySplit>(node->content);
+        const auto& split = std::get<workspace::BinarySplit>(node->content);
         pending.push_back(split.second);
         pending.push_back(split.first);
     }
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ViewportHasOwnedBottom(const WorkspaceLayout& layout,
-                                          WorkspaceNodeId viewportLeaf) -> bool {
+[[nodiscard]] auto ViewportHasOwnedBottom(const workspace::Layout& layout,
+                                          workspace::NodeId viewportLeaf) -> bool {
     for (const auto& node : layout.nodes.Nodes()) {
-        const auto* split = std::get_if<WorkspaceBinarySplit>(&node.content);
-        if (split == nullptr || split->axis != WorkspaceSplitAxis::TopBottom) {
+        const auto* split = std::get_if<workspace::BinarySplit>(&node.content);
+        if (split == nullptr || split->axis != workspace::SplitAxis::TopBottom) {
             continue;
         }
-        auto containsViewport =
-            WorkspaceSubtreeContainsNode(layout, split->first, viewportLeaf);
+        auto containsViewport = workspace::SubtreeContainsNode(layout, split->first, viewportLeaf);
         if (containsViewport.IsOk() && containsViewport.Unwrap()) {
             return true;
         }
@@ -140,7 +137,7 @@ constexpr std::size_t kMaximumSceneWorkspaceSplitDepth = 24U;
 
 } // namespace
 
-auto ValidateSceneWorkspacePolicy(const WorkspaceLayout& candidate,
+auto ValidateSceneWorkspacePolicy(const workspace::Layout& candidate,
                                   const SceneWorkspaceAnchors& anchors,
                                   const FrozenPaneRegistry& paneRegistry) -> Result<void> {
     if (!std::isfinite(anchors.leftSideRememberedWidth) ||
@@ -156,15 +153,15 @@ auto ValidateSceneWorkspacePolicy(const WorkspaceLayout& candidate,
     }
 
     const auto roots = SceneWorkspaceProductRoots(anchors);
-    DUCT_TRY(ValidateWorkspaceLayout(candidate, roots, paneRegistry));
+    DUCT_TRY(workspace::ValidateLayout(candidate, roots, paneRegistry));
     const auto* viewport = FindNode(candidate, anchors.viewportLeaf);
     if (viewport == nullptr ||
-        !std::holds_alternative<WorkspaceViewportLeaf>(viewport->content)) {
+        !std::holds_alternative<workspace::ViewportLeaf>(viewport->content)) {
         return PolicyError("Scene workspace viewport anchor must identify the viewport leaf");
     }
-    DUCT_TRY_ASSIGN(const auto viewportInMain,
-                    WorkspaceSubtreeContainsNode(candidate, anchors.mainWorkAreaRoot,
-                                                       anchors.viewportLeaf));
+    DUCT_TRY_ASSIGN(
+        const auto viewportInMain,
+        workspace::SubtreeContainsNode(candidate, anchors.mainWorkAreaRoot, anchors.viewportLeaf));
     if (!viewportInMain) {
         return PolicyError("Scene workspace main work area must contain the viewport leaf");
     }
@@ -188,7 +185,7 @@ auto ValidateSceneWorkspacePolicy(const WorkspaceLayout& candidate,
     return Result<void>::Ok();
 }
 
-auto EvaluateSceneDockPolicy(const WorkspaceLayout& candidate,
+auto EvaluateSceneDockPolicy(const workspace::Layout& candidate,
                              const SceneWorkspaceAnchors& anchors,
                              const FrozenPaneRegistry& paneRegistry,
                              const SceneDockPolicyProposal& proposal)
@@ -239,7 +236,7 @@ auto EvaluateSceneDockPolicy(const WorkspaceLayout& candidate,
 
     const auto* node = FindNode(candidate, paneTarget->paneGroup);
     const auto* targetGroup =
-        node == nullptr ? nullptr : std::get_if<WorkspacePaneGroup>(&node->content);
+        node == nullptr ? nullptr : std::get_if<workspace::PaneGroup>(&node->content);
     if (targetGroup == nullptr) {
         return DockPolicyError("Scene dock pane target must identify a pane group");
     }
@@ -258,8 +255,8 @@ auto EvaluateSceneDockPolicy(const WorkspaceLayout& candidate,
     if (anchors.bottomStrip.root.has_value() && anchors.bottomStrip.collapsed &&
         paneTarget->placement != SceneDockPlacement::Tab) {
         DUCT_TRY_ASSIGN(const auto targetInBottom,
-                        WorkspaceSubtreeContainsNode(candidate, *anchors.bottomStrip.root,
-                                                           paneTarget->paneGroup));
+                        workspace::SubtreeContainsNode(candidate, *anchors.bottomStrip.root,
+                                                       paneTarget->paneGroup));
         if (targetInBottom) {
             return Result<SceneDockAvailability>::Ok(SceneDockAvailability::Unavailable);
         }

@@ -73,14 +73,13 @@ auto SceneDocument::BuildDocumentIdForSource(const SceneDocumentSource& source,
                                          duct::ErrorSubsystem::Editor);
 }
 
-auto SceneDocument::Create(SceneDocumentSource source, scene::SceneWorld& world,
-                                 const scene::Serializer& serializer,
-                                 editor_framework::CommandStack& commandStack,
-                                 std::optional<std::filesystem::path> projectContentRoot,
-                                 std::uint64_t transientHandle, bool requiresInitialSave,
-                                 std::optional<std::filesystem::path> projectRoot,
-                                 ProjectAssets* projectAssets)
-    -> Result<std::unique_ptr<SceneDocument>> {
+auto SceneDocument::Create(SceneDocumentSource source, scene::World& world,
+                           const scene::Serializer& serializer,
+                           editor_framework::CommandStack& commandStack,
+                           std::optional<std::filesystem::path> projectContentRoot,
+                           std::uint64_t transientHandle, bool requiresInitialSave,
+                           std::optional<std::filesystem::path> projectRoot,
+                           ProjectAssets* projectAssets) -> Result<std::unique_ptr<SceneDocument>> {
     if (source.kind == SceneDocumentSourceKind::ProjectSceneFile) {
         std::error_code ec;
         const bool exists = std::filesystem::exists(asset_database::SourceMetaPathFor(source.absolutePath), ec);
@@ -106,13 +105,12 @@ auto SceneDocument::Create(SceneDocumentSource source, scene::SceneWorld& world,
     return Result<std::unique_ptr<SceneDocument>>::Ok(std::move(document));
 }
 
-SceneDocument::SceneDocument(editor_framework::DocumentId id,
-                                         SceneDocumentSource source, std::string displayName,
-                                         scene::SceneWorld& world,
-                                         const scene::Serializer& serializer,
-                                         editor_framework::CommandStack& commandStack,
-                                         std::optional<std::filesystem::path> projectContentRoot,
-                                         bool requiresInitialSave)
+SceneDocument::SceneDocument(editor_framework::DocumentId id, SceneDocumentSource source,
+                             std::string displayName, scene::World& world,
+                             const scene::Serializer& serializer,
+                             editor_framework::CommandStack& commandStack,
+                             std::optional<std::filesystem::path> projectContentRoot,
+                             bool requiresInitialSave)
     : id_(std::move(id)), source_(std::move(source)), displayName_(std::move(displayName)),
       world_(&world), serializer_(&serializer), commandStack_(&commandStack),
       projectContentRoot_(std::move(projectContentRoot)), commandContext_(world),

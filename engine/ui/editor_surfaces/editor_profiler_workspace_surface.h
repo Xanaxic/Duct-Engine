@@ -16,15 +16,15 @@
 #include <variant>
 #include <vector>
 
-namespace duct::editor {
+namespace duct::editor::profiler {
 
-enum class ProfilerDomain : std::uint8_t {
+enum class Domain : std::uint8_t {
     Cpu,
     Gpu,
     Memory,
 };
 
-enum class ProfilerWorkspaceTool : std::uint8_t {
+enum class WorkspaceTool : std::uint8_t {
     Frame,
     Cpu,
     Gpu,
@@ -33,44 +33,44 @@ enum class ProfilerWorkspaceTool : std::uint8_t {
     Events,
 };
 
-inline constexpr std::size_t kProfilerWorkspaceToolCount = 6;
+inline constexpr std::size_t kWorkspaceToolCount = 6;
 
-enum class ProfilerCaptureState : std::uint8_t {
+enum class CaptureState : std::uint8_t {
     Captured,
     Capturing,
 };
 
-enum class ProfilerCaptureAction : std::uint8_t {
+enum class CaptureAction : std::uint8_t {
     Start,
     Stop,
 };
 
-struct ProfilerFrameSampleModel {
+struct FrameSampleModel {
     std::uint64_t frameId = 0;
     float normalizedValue = 0.0F;
 };
 
-struct ProfilerLaneBlockModel {
+struct LaneBlockModel {
     float normalizedStart = 0.0F;
     float normalizedWidth = 0.0F;
 };
 
-struct ProfilerLaneModel {
+struct LaneModel {
     std::string_view stableId{};
     std::string_view label{};
-    std::span<const ProfilerLaneBlockModel> blocks{};
+    std::span<const LaneBlockModel> blocks{};
 };
 
-struct ProfilerMetricRowModel {
+struct MetricRowModel {
     std::string_view stableId{};
     std::string_view label{};
     std::string_view value{};
 };
 
-struct ProfilerWorkspaceModel {
-    ProfilerDomain domain = ProfilerDomain::Cpu;
-    ProfilerWorkspaceTool tool = ProfilerWorkspaceTool::Frame;
-    ProfilerCaptureState captureState = ProfilerCaptureState::Captured;
+struct WorkspaceModel {
+    Domain domain = Domain::Cpu;
+    WorkspaceTool tool = WorkspaceTool::Frame;
+    CaptureState captureState = CaptureState::Captured;
     std::uint64_t selectedFrameId = 0;
     std::string_view target{};
     std::string_view captureWindow{};
@@ -81,13 +81,13 @@ struct ProfilerWorkspaceModel {
     std::string_view graphTitle{};
     std::string_view graphBudget{};
     std::span<const std::string_view> sessionBudgets{};
-    std::span<const ProfilerFrameSampleModel> frames{};
-    std::span<const ProfilerLaneModel> lanes{};
-    std::span<const ProfilerMetricRowModel> hotspots{};
-    std::span<const ProfilerMetricRowModel> frameTotals{};
+    std::span<const FrameSampleModel> frames{};
+    std::span<const LaneModel> lanes{};
+    std::span<const MetricRowModel> hotspots{};
+    std::span<const MetricRowModel> frameTotals{};
 };
 
-struct ProfilerWorkspaceLayout {
+struct WorkspaceLayout {
     dgui::Rect contextToolbar{};
     dgui::Rect toolRail{};
     dgui::Rect contextDeck{};
@@ -97,13 +97,13 @@ struct ProfilerWorkspaceLayout {
     dgui::Rect inspector{};
 };
 
-struct ProfilerWorkspaceFonts {
+struct WorkspaceFonts {
     ui_theme::FontBinding panelTitle{};
     ui_theme::FontBinding body{};
     ui_theme::FontBinding annotation{};
 };
 
-struct ProfilerWorkspaceStyle {
+struct WorkspaceStyle {
     dgui::Color canvas = 0;
     dgui::Color panel = 0;
     dgui::Color toolbar = 0;
@@ -131,93 +131,75 @@ struct ProfilerWorkspaceStyle {
     std::array<dgui::Color, 5> laneColors{};
 };
 
-struct ProfilerWorkspaceDesc {
-    ProfilerWorkspaceLayout layout{};
-    ProfilerWorkspaceModel model{};
-    ProfilerWorkspaceFonts fonts{};
-    ProfilerWorkspaceStyle style{};
+struct WorkspaceDesc {
+    WorkspaceLayout layout{};
+    WorkspaceModel model{};
+    WorkspaceFonts fonts{};
+    WorkspaceStyle style{};
     SurfaceAvailability availability{};
     ui_runtime::LayoutScale uiScale;
     bool interactionEnabled = true;
 };
 
-struct ProfilerPaneSurfaceMetrics {
+struct PaneSurfaceMetrics {
     float toolRailWidth = 33.0F;
     float paneGap = 4.0F;
     float documentToolbarHeight = 28.0F;
 };
 
-struct ProfilerPaneSurfaceDesc {
+struct PaneSurfaceDesc {
     dgui::Rect contentRect{};
-    ProfilerWorkspaceModel model{};
-    ProfilerWorkspaceFonts fonts{};
-    ProfilerWorkspaceStyle style{};
+    WorkspaceModel model{};
+    WorkspaceFonts fonts{};
+    WorkspaceStyle style{};
     SurfaceAvailability availability{};
-    ProfilerPaneSurfaceMetrics metrics{};
+    PaneSurfaceMetrics metrics{};
     ui_runtime::LayoutScale uiScale;
     bool interactionEnabled = true;
 };
 
-struct SetProfilerDomainIntent {
-    ProfilerDomain domain = ProfilerDomain::Cpu;
+struct SetDomainIntent {
+    Domain domain = Domain::Cpu;
 };
 
-struct SetProfilerWorkspaceToolIntent {
-    ProfilerWorkspaceTool tool = ProfilerWorkspaceTool::Frame;
+struct SetWorkspaceToolIntent {
+    WorkspaceTool tool = WorkspaceTool::Frame;
 };
 
-struct RequestProfilerCaptureIntent {
-    ProfilerCaptureAction action = ProfilerCaptureAction::Start;
+struct RequestCaptureIntent {
+    CaptureAction action = CaptureAction::Start;
 };
 
-struct SelectProfilerFrameIntent {
+struct SelectFrameIntent {
     std::uint64_t frameId = 0;
 };
 
-using ProfilerWorkspaceIntent =
-    std::variant<SetProfilerDomainIntent, SetProfilerWorkspaceToolIntent,
-                 RequestProfilerCaptureIntent, SelectProfilerFrameIntent>;
+using WorkspaceIntent =
+    std::variant<SetDomainIntent, SetWorkspaceToolIntent, RequestCaptureIntent, SelectFrameIntent>;
 
-struct ProfilerWorkspaceResult {
-    std::vector<ProfilerWorkspaceIntent> intents;
+struct WorkspaceResult {
+    std::vector<WorkspaceIntent> intents;
 };
 
-[[nodiscard]] auto IsValidProfilerDomain(ProfilerDomain domain) noexcept -> bool;
-[[nodiscard]] auto IsValidProfilerWorkspaceTool(ProfilerWorkspaceTool tool) noexcept
-    -> bool;
-[[nodiscard]] auto IsValidProfilerCaptureState(ProfilerCaptureState state) noexcept
-    -> bool;
-[[nodiscard]] auto ValidateProfilerWorkspaceModel(const ProfilerWorkspaceModel& model)
-    -> Result<void>;
-[[nodiscard]] auto DrawProfilerContextBar(dgui::Canvas& canvas,
-                                                const dgui::Context& dguiContext,
-                                                const ProfilerPaneSurfaceDesc& desc)
-    -> Result<ProfilerWorkspaceResult>;
-[[nodiscard]] auto DrawProfilerToolboxPane(dgui::Canvas& canvas,
-                                                 dgui::Canvas& foregroundCanvas,
-                                                 const dgui::Context& dguiContext,
-                                                 const ProfilerPaneSurfaceDesc& desc)
-    -> Result<ProfilerWorkspaceResult>;
-[[nodiscard]] auto DrawProfilerFrameGraphPane(dgui::Canvas& canvas,
-                                                    const dgui::Context& dguiContext,
-                                                    const ProfilerPaneSurfaceDesc& desc)
-    -> Result<ProfilerWorkspaceResult>;
-[[nodiscard]] auto DrawProfilerThreadTimelinePane(dgui::Canvas& canvas,
-                                                        const dgui::Context& dguiContext,
-                                                        const ProfilerPaneSurfaceDesc& desc)
-    -> Result<ProfilerWorkspaceResult>;
-[[nodiscard]] auto DrawProfilerHotspotsPane(dgui::Canvas& canvas,
-                                                  const dgui::Context& dguiContext,
-                                                  const ProfilerPaneSurfaceDesc& desc)
-    -> Result<ProfilerWorkspaceResult>;
-[[nodiscard]] auto DrawProfilerFrameInspectorPane(dgui::Canvas& canvas,
-                                                        const dgui::Context& dguiContext,
-                                                        const ProfilerPaneSurfaceDesc& desc)
-    -> Result<ProfilerWorkspaceResult>;
-[[nodiscard]] auto DrawProfilerWorkspace(dgui::Canvas& canvas,
-                                               dgui::Canvas& foregroundCanvas,
-                                               const dgui::Context& dguiContext,
-                                               const ProfilerWorkspaceDesc& desc)
-    -> Result<ProfilerWorkspaceResult>;
+[[nodiscard]] auto IsValidDomain(Domain domain) noexcept -> bool;
+[[nodiscard]] auto IsValidWorkspaceTool(WorkspaceTool tool) noexcept -> bool;
+[[nodiscard]] auto IsValidCaptureState(CaptureState state) noexcept -> bool;
+[[nodiscard]] auto ValidateWorkspaceModel(const WorkspaceModel& model) -> Result<void>;
+[[nodiscard]] auto DrawContextBar(dgui::Canvas& canvas, const dgui::Context& dguiContext,
+                                  const PaneSurfaceDesc& desc) -> Result<WorkspaceResult>;
+[[nodiscard]] auto DrawToolboxPane(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
+                                   const dgui::Context& dguiContext, const PaneSurfaceDesc& desc)
+    -> Result<WorkspaceResult>;
+[[nodiscard]] auto DrawFrameGraphPane(dgui::Canvas& canvas, const dgui::Context& dguiContext,
+                                      const PaneSurfaceDesc& desc) -> Result<WorkspaceResult>;
+[[nodiscard]] auto DrawThreadTimelinePane(dgui::Canvas& canvas, const dgui::Context& dguiContext,
+                                          const PaneSurfaceDesc& desc) -> Result<WorkspaceResult>;
+[[nodiscard]] auto DrawHotspotsPane(dgui::Canvas& canvas, const dgui::Context& dguiContext,
+                                    const PaneSurfaceDesc& desc) -> Result<WorkspaceResult>;
+[[nodiscard]] auto DrawFrameInspectorPane(dgui::Canvas& canvas, const dgui::Context& dguiContext,
+                                          const PaneSurfaceDesc& desc) -> Result<WorkspaceResult>;
+[[nodiscard]] auto DrawWorkspace(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
+                                 const dgui::Context& dguiContext, const WorkspaceDesc& desc)
+    -> Result<WorkspaceResult>;
 
-} // namespace duct::editor
+} // namespace duct::editor::profiler

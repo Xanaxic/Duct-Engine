@@ -37,7 +37,7 @@ enum class AllocationRecordState : std::uint8_t {
     Retiring,
 };
 
-enum class RuntimeRhiRecordState : std::uint8_t {
+enum class RhiRecordState : std::uint8_t {
     Live,
     Writing,
     Retiring,
@@ -202,44 +202,43 @@ enum class SamplerCacheRecordState : std::uint8_t {
     return "BindlessUnknown";
 }
 
-[[nodiscard]] inline auto AllocationResourceKindName(GpuAllocationResourceKind kind) noexcept
-    -> const char* {
+[[nodiscard]] inline auto AllocationResourceKindName(AllocationResourceKind kind) noexcept -> const
+    char* {
     switch (kind) {
-    case GpuAllocationResourceKind::Unknown:
+    case AllocationResourceKind::Unknown:
         return "Unknown";
-    case GpuAllocationResourceKind::StagingChunk:
+    case AllocationResourceKind::StagingChunk:
         return "StagingChunk";
-    case GpuAllocationResourceKind::ReadbackChunk:
+    case AllocationResourceKind::ReadbackChunk:
         return "ReadbackChunk";
-    case GpuAllocationResourceKind::PlacedTransientBuffer:
+    case AllocationResourceKind::PlacedTransientBuffer:
         return "PlacedTransientBuffer";
-    case GpuAllocationResourceKind::PlacedTransientTexture:
+    case AllocationResourceKind::PlacedTransientTexture:
         return "PlacedTransientTexture";
-    case GpuAllocationResourceKind::AccelerationStructure:
+    case AllocationResourceKind::AccelerationStructure:
         return "AccelerationStructure";
-    case GpuAllocationResourceKind::AccelerationStructureScratch:
+    case AllocationResourceKind::AccelerationStructureScratch:
         return "AccelerationStructureScratch";
-    case GpuAllocationResourceKind::TiledTexture:
+    case AllocationResourceKind::TiledTexture:
         return "TiledTexture";
-    case GpuAllocationResourceKind::VirtualTexture:
+    case AllocationResourceKind::VirtualTexture:
         return "VirtualTexture";
     }
     return "Unknown";
 }
 
-[[nodiscard]] inline auto IsTransientSuballocation(GpuAllocationResourceKind kind) noexcept
-    -> bool {
-    return kind == GpuAllocationResourceKind::PlacedTransientBuffer ||
-           kind == GpuAllocationResourceKind::PlacedTransientTexture;
+[[nodiscard]] inline auto IsTransientSuballocation(AllocationResourceKind kind) noexcept -> bool {
+    return kind == AllocationResourceKind::PlacedTransientBuffer ||
+           kind == AllocationResourceKind::PlacedTransientTexture;
 }
 
 [[nodiscard]] inline auto DebugNameOrEmpty(const char* debugName) -> std::string {
     return debugName == nullptr ? std::string{} : std::string(debugName);
 }
 
-[[nodiscard]] inline auto IsCriticalPressure(GpuMemoryPressureLevel level) noexcept -> bool {
+[[nodiscard]] inline auto IsCriticalPressure(MemoryPressureLevel level) noexcept -> bool {
     return static_cast<std::uint8_t>(level) >=
-           static_cast<std::uint8_t>(GpuMemoryPressureLevel::Critical);
+           static_cast<std::uint8_t>(MemoryPressureLevel::Critical);
 }
 
 [[nodiscard]] inline auto DescriptorCapacityFor(const DescriptorPoolCapacities& capacities,
@@ -352,10 +351,10 @@ inline void SetBindlessHighWater(BindlessTableCapacities& highWater, BindlessRes
            lhs.compareOp == rhs.compareOp && lhs.enableCompare == rhs.enableCompare;
 }
 
-[[nodiscard]] inline auto MakeSetupDiagnostic(GpuRuntimeSetupFeature feature, bool supported,
+[[nodiscard]] inline auto MakeSetupDiagnostic(SetupFeature feature, bool supported,
                                               std::string owner, std::string message)
-    -> GpuRuntimeSetupDiagnostic {
-    return GpuRuntimeSetupDiagnostic{
+    -> SetupDiagnostic {
+    return SetupDiagnostic{
         .feature = feature,
         .supported = supported,
         .severity =
@@ -365,33 +364,33 @@ inline void SetBindlessHighWater(BindlessTableCapacities& highWater, BindlessRes
     };
 }
 
-[[nodiscard]] inline auto
-RequiresAccelerationStructureFeature(const GpuAllocationDesc& desc) noexcept -> bool {
-    return desc.resourceKind == GpuAllocationResourceKind::AccelerationStructure ||
-           desc.resourceKind == GpuAllocationResourceKind::AccelerationStructureScratch ||
-           HasAnyFlag(desc.usage, GpuAllocationUsage::AccelerationStructureInput) ||
-           HasAnyFlag(desc.usage, GpuAllocationUsage::AccelerationStructureScratch) ||
-           HasAnyFlag(desc.usage, GpuAllocationUsage::AccelerationStructureOutput);
+[[nodiscard]] inline auto RequiresAccelerationStructureFeature(const AllocationDesc& desc) noexcept
+    -> bool {
+    return desc.resourceKind == AllocationResourceKind::AccelerationStructure ||
+           desc.resourceKind == AllocationResourceKind::AccelerationStructureScratch ||
+           HasAnyFlag(desc.usage, AllocationUsage::AccelerationStructureInput) ||
+           HasAnyFlag(desc.usage, AllocationUsage::AccelerationStructureScratch) ||
+           HasAnyFlag(desc.usage, AllocationUsage::AccelerationStructureOutput);
 }
 
-struct GpuRuntime::State {
+struct Runtime::State {
     struct BufferRecord {
         rhi::BufferHandle handle{};
         rhi::BufferDesc desc{};
-        RuntimeRhiRecordState state = RuntimeRhiRecordState::Live;
+        RhiRecordState state = RhiRecordState::Live;
         rhi::GpuRetirementToken retireToken{};
     };
 
     struct TextureRecord {
         rhi::TextureHandle handle{};
         rhi::TextureDesc desc{};
-        RuntimeRhiRecordState state = RuntimeRhiRecordState::Live;
+        RhiRecordState state = RhiRecordState::Live;
         rhi::GpuRetirementToken retireToken{};
     };
 
     struct AllocationRecord {
-        GpuAllocationHandle handle{};
-        GpuAllocationDesc desc{};
+        AllocationHandle handle{};
+        AllocationDesc desc{};
         AllocationRecordState state = AllocationRecordState::Free;
         rhi::GpuRetirementToken retireToken{};
     };
@@ -414,7 +413,7 @@ struct GpuRuntime::State {
     struct BindGroupRecord {
         rhi::BindGroupHandle handle{};
         DescriptorAllocation descriptor{};
-        RuntimeRhiRecordState state = RuntimeRhiRecordState::Live;
+        RhiRecordState state = RhiRecordState::Live;
         rhi::GpuRetirementToken retireToken{};
         std::uint32_t writeGeneration = 0;
         const char* debugName = nullptr;
@@ -429,11 +428,11 @@ struct GpuRuntime::State {
     };
 
     struct UploadRecord {
-        GpuUploadTicket ticket{};
+        UploadTicket ticket{};
         UploadPath path = UploadPath::StagingCopy;
-        GpuTicketState state = GpuTicketState::Staged;
+        TicketState state = TicketState::Staged;
         rhi::GpuRetirementToken retireToken{};
-        GpuResourceSubrange target{};
+        ResourceSubrange target{};
         std::uint64_t size = 0;
         std::uint64_t stagingOffset = 0;
         std::uint64_t stagingAllocatedBytes = 0;
@@ -448,8 +447,8 @@ struct GpuRuntime::State {
     };
 
     struct ReadbackRecord {
-        GpuReadbackTicket ticket{};
-        GpuTicketState state = GpuTicketState::Staged;
+        ReadbackTicket ticket{};
+        TicketState state = TicketState::Staged;
         rhi::GpuRetirementToken retireToken{};
         std::uint64_t size = 0;
         std::uint64_t byteOffset = 0;
@@ -462,7 +461,7 @@ struct GpuRuntime::State {
     };
 
     struct StagingRingRecord {
-        GpuUploadTicket ticket{};
+        UploadTicket ticket{};
         std::uint64_t offset = 0;
         std::uint64_t size = 0;
         rhi::GpuRetirementToken retireToken{};
@@ -479,9 +478,9 @@ struct GpuRuntime::State {
     std::uint64_t stagingRingCapacityBytes = 0;
     std::uint64_t stagingRingAlignment = 1;
     std::uint64_t readbackQueueCapacityBytes = 0;
-    GpuMemoryPressureLevel pressureLevel = GpuMemoryPressureLevel::Normal;
+    MemoryPressureLevel pressureLevel = MemoryPressureLevel::Normal;
     std::function<rhi::GpuMemoryBudgetSnapshot()> budgetProvider{};
-    GpuUploadSubmissionDiagnostics uploadSubmissionDiagnostics{};
+    UploadSubmissionDiagnostics uploadSubmissionDiagnostics{};
 
     mutable std::mutex mutex;
     std::vector<BufferRecord> buffers;
@@ -511,7 +510,7 @@ struct GpuRuntime::State {
 [[nodiscard]] inline auto ReadbackQueueInFlightBytes(const auto& state) noexcept -> std::uint64_t {
     std::uint64_t inFlight = 0;
     for (const auto& record : state.readbacks) {
-        if (record.state != GpuTicketState::Consumed && record.state != GpuTicketState::Failed) {
+        if (record.state != TicketState::Consumed && record.state != TicketState::Failed) {
             inFlight += record.size;
         }
     }
@@ -542,8 +541,7 @@ inline void QueueReusableReadback(auto& state, auto& record) {
     return Result<void>::Ok();
 }
 
-template <typename T>
-[[nodiscard]] inline auto RuntimeStateError(Result<void>&& validation) -> Result<T> {
+template <typename T> [[nodiscard]] inline auto StateError(Result<void>&& validation) -> Result<T> {
     return Result<T>::Err(std::move(validation).TakeError());
 }
 
@@ -677,7 +675,7 @@ inline void FreeDescriptorRecordLocked(auto& state, DescriptorAllocation allocat
                                       duct::ErrorSubsystem::Rendering);
 }
 
-[[nodiscard]] inline auto ValidateUploadTarget(const GpuUploadDesc& desc) -> Result<void> {
+[[nodiscard]] inline auto ValidateUploadTarget(const UploadDesc& desc) -> Result<void> {
     if (desc.size == 0) {
         return MakeInvalidData("GpuUploadTicket: size must be > 0");
     }
@@ -687,7 +685,7 @@ inline void FreeDescriptorRecordLocked(auto& state, DescriptorAllocation allocat
     if (desc.target.byteSize != 0 && desc.size > desc.target.byteSize) {
         return MakeInvalidData("GpuUploadTicket: upload size exceeds target subrange");
     }
-    if (desc.target.kind == GpuUploadResourceKind::Texture) {
+    if (desc.target.kind == UploadResourceKind::Texture) {
         auto textureValidation = rhi::Validate(desc.target.textureDesc);
         if (textureValidation.IsErr()) {
             return Result<void>::Err(std::move(textureValidation).TakeError());

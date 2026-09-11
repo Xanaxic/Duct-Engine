@@ -19,8 +19,8 @@ enum class SemanticTargetKind : std::uint8_t;
 
 namespace detail {
 struct ContextAccess;
-[[nodiscard]] auto BuildDguiContext(Runtime& runtime, ui_runtime::HostFrameToken hostToken,
-                                    const ui_runtime::UiDrawContext& ui) -> Result<Context>;
+[[nodiscard]] auto BuildContext(Runtime& runtime, ui_runtime::HostFrameToken hostToken,
+                                const ui_runtime::UiDrawContext& ui) -> Result<Context>;
 } // namespace detail
 
 struct Vec2 {
@@ -102,8 +102,8 @@ class Context final {
     std::uint64_t hostFrameSerial_ = 0;
     std::uint64_t runtimeGeneration_ = 0;
 
-    friend auto detail::BuildDguiContext(Runtime&, ui_runtime::HostFrameToken,
-                                         const ui_runtime::UiDrawContext&) -> Result<Context>;
+    friend auto detail::BuildContext(Runtime&, ui_runtime::HostFrameToken,
+                                     const ui_runtime::UiDrawContext&) -> Result<Context>;
     friend struct detail::ContextAccess;
     friend class Frame;
     friend class ChildScope;

@@ -16,8 +16,8 @@
 
 namespace duct::rhi::vulkan {
 
-class VulkanDevice;
-class VulkanBuffer;
+class Device;
+class Buffer;
 
 namespace detail {
 
@@ -177,13 +177,13 @@ ValidatePipelineAttachmentFormats(VkFormat renderingColorFormat, bool renderingH
 // Vulkan implementation of CommandList.
 // Borrows the current frame's VkCommandBuffer from the device/frame.
 // Does NOT own the command buffer — the frame data owns it.
-class VulkanCommandList final : public CommandList {
+class CommandList final : public rhi::CommandList {
   public:
-    VulkanCommandList(VulkanDevice& device, VkCommandBuffer commandBuffer);
-    ~VulkanCommandList() override = default;
+    CommandList(Device& device, VkCommandBuffer commandBuffer);
+    ~CommandList() override = default;
 
-    VulkanCommandList(const VulkanCommandList&) = delete;
-    auto operator=(const VulkanCommandList&) -> VulkanCommandList& = delete;
+    CommandList(const CommandList&) = delete;
+    auto operator=(const CommandList&) -> CommandList& = delete;
 
     // ── CommandList overrides ─────────────────────────────
     auto Begin() -> Result<void> override;
@@ -239,7 +239,7 @@ class VulkanCommandList final : public CommandList {
         Texture,
     };
 
-    VulkanDevice& device_;
+    Device& device_;
     VkCommandBuffer commandBuffer_ = VK_NULL_HANDLE;
     // Color active target
     ActiveTargetKind activeTargetKind_ = ActiveTargetKind::None;

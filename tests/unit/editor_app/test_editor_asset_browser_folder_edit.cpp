@@ -179,7 +179,7 @@ TEST(EditorAssetBrowserFolderEdit, FolderTrashConfirmationListsEntriesAndBlocksW
     pump();
     ASSERT_TRUE(io::WriteTextFileAtomic(project.contentRoot / "Loose" / "orphan.glb", "glb").IsOk());
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     core::TypeRegistry types;
     auto blocked = PrepareFolderTrashConfirmation(assets, "content:/Loose", sceneWorld, types, {});
     ASSERT_TRUE(blocked.IsOk()) << blocked.GetError().Message();
@@ -216,7 +216,7 @@ TEST(EditorAssetBrowserFolderEdit, SuccessfulFolderDeleteHidesLiveCardsAndFillsT
     ASSERT_TRUE(assets.CreateFolder("Scenes").IsOk());
     pump();
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     core::TypeRegistry types;
     scene::Serializer serializer(types);
     auto bytes = serializer.Save(sceneWorld);
@@ -320,7 +320,7 @@ TEST(EditorAssetBrowserFolderEdit, ExternalReferencePreviewDoesNotTrashFolder) {
     pump();
     const auto id = asset_database::LoadSourceMeta(meshes / "mesh.gltf").Unwrap().assetId;
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     core::TypeRegistry types;
     auto entity = sceneWorld.CreateEntity();
     ASSERT_TRUE(entity.IsOk());
@@ -334,7 +334,7 @@ TEST(EditorAssetBrowserFolderEdit, ExternalReferencePreviewDoesNotTrashFolder) {
         io::WriteBinaryFileAtomic(project.contentRoot / "Outside.ductscene", sceneBytes.Unwrap())
             .IsOk());
     ecs::World empty;
-    scene::SceneWorld emptyScene(empty);
+    scene::World emptyScene(empty);
     auto blocked =
         PrepareFolderTrashConfirmation(assets, "content:/Meshes", emptyScene, types, {});
     ASSERT_TRUE(blocked.IsOk()) << blocked.GetError().Message();
@@ -366,7 +366,7 @@ TEST(EditorAssetBrowserFolderEdit, PreviewReturnsImmediatelyAndCancelDoesNotDele
     ASSERT_TRUE(assets.Open(project, jobs).IsOk());
     ASSERT_TRUE(assets.CompleteInitialQuery().IsOk());
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     core::TypeRegistry types;
     auto prepared =
         PrepareFolderTrashConfirmation(assets, "content:/Props", sceneWorld, types, {});
@@ -412,7 +412,7 @@ TEST(EditorAssetBrowserFolderEdit, ClosedSessionDoesNotPublishLatePreview) {
     ASSERT_TRUE(assets.Open(project, jobs).IsOk());
     ASSERT_TRUE(assets.CompleteInitialQuery().IsOk());
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     core::TypeRegistry types;
     auto prepared =
         PrepareFolderTrashConfirmation(assets, "content:/Props", sceneWorld, types, {});
@@ -473,7 +473,7 @@ TEST(EditorAssetBrowserFolderEdit, NewReferenceAfterPreviewBlocksDeleteAndKeepsE
     pump();
     const auto id = asset_database::LoadSourceMeta(meshes / "mesh.gltf").Unwrap().assetId;
     ecs::World world;
-    scene::SceneWorld emptyScene(world);
+    scene::World emptyScene(world);
     core::TypeRegistry types;
     auto prepared =
         PrepareFolderTrashConfirmation(assets, "content:/Meshes", emptyScene, types, {});
@@ -488,7 +488,7 @@ TEST(EditorAssetBrowserFolderEdit, NewReferenceAfterPreviewBlocksDeleteAndKeepsE
     EXPECT_NE(dialog.listing.find("mesh.gltf"), std::string::npos);
 
     ecs::World referenced;
-    scene::SceneWorld referencedScene(referenced);
+    scene::World referencedScene(referenced);
     auto entity = referencedScene.CreateEntity();
     ASSERT_TRUE(entity.IsOk());
     auto mesh = referenced.AddComponent<scene::MeshRenderer>(entity.Unwrap());
@@ -567,7 +567,7 @@ TEST(EditorAssetBrowserFolderEdit, CommittedCatalogRefreshFailureIsRefreshOnly) 
     EXPECT_TRUE(dialog.canCommit);
     EXPECT_NE(dialog.error.find(kAssetBrowserCatalogRefreshFailed), std::string::npos);
     EXPECT_EQ(dialog.listing, "Rename Published");
-    EXPECT_EQ(AssetPathDialogPrimaryLabel(AssetBrowserAction::Trash, dialog), "Refresh");
+    EXPECT_EQ(AssetPathDialogPrimaryLabel(asset_browser::Action::Trash, dialog), "Refresh");
     EXPECT_TRUE(std::filesystem::is_directory(project.contentRoot / "Published"));
     EXPECT_EQ(assets.Snapshot()->revision, catalogRevision);
 

@@ -13,9 +13,9 @@ struct PipelineCacheSchemaVersion {
 };
 
 struct PipelineCacheShaderStage {
-    ShaderStage stage = ShaderStage::Vertex;
+    Stage stage = Stage::Vertex;
     std::uint64_t bytecodeHash = 0;
-    ShaderEntryPointId entryPoint;
+    EntryPointId entryPoint;
 
     [[nodiscard]] friend auto operator==(const PipelineCacheShaderStage&,
                                          const PipelineCacheShaderStage&) noexcept

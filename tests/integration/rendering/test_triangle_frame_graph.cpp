@@ -326,7 +326,7 @@ auto RunTriangleFrameGraphIntegration() -> duct::tests::rendering::GpuTestOutcom
     DUCT_LOG_INFO(duct::log::Category{"Test"}, "Triangle integration test starting...");
 
     // ── Create platform and window ──────────────────────────────────
-    duct::platform::PlatformInitDesc platformDesc;
+    duct::platform::InitDesc platformDesc;
     platformDesc.appName = "Duct Test - Triangle Frame Graph";
 
     auto platformResult = duct::platform::Platform::Create(platformDesc);
@@ -578,7 +578,7 @@ auto RunTriangleFrameGraphIntegration() -> duct::tests::rendering::GpuTestOutcom
                 "Command list recording could not begin");
         }
 
-        duct::frame_graph::FrameGraph graph;
+        duct::frame_graph::Graph graph;
         auto presentationResource = graph.GetBuilder().ImportPresentationTarget(
             "triangle_primary_presentation", acquired.target, acquired.info, active.frame);
         if (presentationResource.IsErr()) {

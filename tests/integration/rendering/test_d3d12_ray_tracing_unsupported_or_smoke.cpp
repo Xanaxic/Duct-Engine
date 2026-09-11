@@ -36,7 +36,7 @@ struct LiveD3D12Device {
 
 [[nodiscard]] auto CreateLiveD3D12Device() -> duct::Result<LiveD3D12Device> {
     auto platformResult = duct::platform::Platform::Create(
-        duct::platform::PlatformInitDesc{.appName = "Duct D3D12 Ray Tracing Unsupported Test"});
+        duct::platform::InitDesc{.appName = "Duct D3D12 Ray Tracing Unsupported Test"});
     if (platformResult.IsErr()) {
         return duct::Result<LiveD3D12Device>::Err(std::move(platformResult).TakeError());
     }

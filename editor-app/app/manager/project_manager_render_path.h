@@ -13,12 +13,10 @@
 #include <utility>
 
 namespace duct::editor {
-
 class SettingsSession;
+namespace project_manager {
 
-namespace detail {
-
-class ProjectManagerNativeDialogCloseGuard {
+class NativeDialogCloseGuard {
   public:
     [[nodiscard]] auto OnCloseRequested(bool hasPendingNativeDialog) noexcept -> app::CloseDecision;
     [[nodiscard]] auto TakeDeferredQuitRequest(bool hasPendingNativeDialog) noexcept -> bool;
@@ -28,37 +26,34 @@ class ProjectManagerNativeDialogCloseGuard {
 };
 
 [[nodiscard]] auto ShouldConsumeUiInteractionEvent(platform::EventType eventType) noexcept -> bool;
-[[nodiscard]] auto CanEnterProjectManagerSurfaceFrame(
-    bool windowMinimized, std::pair<std::uint32_t, std::uint32_t> logicalSize,
-    const platform::WindowSizeConstraints& constraints) noexcept -> bool;
+[[nodiscard]] auto CanEnterSurfaceFrame(bool windowMinimized,
+                                        std::pair<std::uint32_t, std::uint32_t> logicalSize,
+                                        const platform::WindowSizeConstraints& constraints) noexcept
+    -> bool;
 
-} // namespace detail
-
-struct ProjectManagerRenderPathDesc {
-    std::optional<ProjectManagerStartupError> startupError;
+struct RenderPathDesc {
+    std::optional<StartupError> startupError;
     std::optional<ProjectManagerWorkspaceLaunchRecovery> workspaceRecovery;
     // Dev-only deterministic scenario selection. Both false and true use the same renderer.
     bool visualPreview = false;
     bool visualPreviewCaptureSync = false;
-    ProjectManagerPreviewScenario visualPreviewScenario = ProjectManagerPreviewScenario::Projects;
-    std::optional<ProjectManagerVisualTarget> visualPreviewTarget;
+    PreviewScenario visualPreviewScenario = PreviewScenario::Projects;
+    std::optional<VisualTarget> visualPreviewTarget;
     ProjectManagerLaunchRequestSink* launchRequestSink = nullptr;
     platform::WindowChromeMode windowChromeMode = platform::WindowChromeMode::NativeDecorated;
     SettingsSession* settings = nullptr;
 };
 
-class ProjectManagerRenderPath final : public app::IRenderPath,
-                                       public app::IFrameLifecyclePath {
+class RenderPath final : public app::IRenderPath, public app::IFrameLifecyclePath {
   public:
     [[nodiscard]] static auto Create(app::EngineContext& context, const std::string& shaderDir,
-                                     ProjectManagerRenderPathDesc desc)
-        -> Result<std::unique_ptr<ProjectManagerRenderPath>>;
+                                     RenderPathDesc desc) -> Result<std::unique_ptr<RenderPath>>;
 
-    ProjectManagerRenderPath() noexcept;
-    ~ProjectManagerRenderPath() override;
+    RenderPath() noexcept;
+    ~RenderPath() override;
 
-    ProjectManagerRenderPath(const ProjectManagerRenderPath&) = delete;
-    auto operator=(const ProjectManagerRenderPath&) -> ProjectManagerRenderPath& = delete;
+    RenderPath(const RenderPath&) = delete;
+    auto operator=(const RenderPath&) -> RenderPath& = delete;
 
     [[nodiscard]] auto Name() const noexcept -> std::string_view override;
     auto Tick(app::EngineContext& engine) -> Result<void> override;
@@ -91,4 +86,5 @@ class ProjectManagerRenderPath final : public app::IRenderPath,
     std::unique_ptr<Impl> impl_;
 };
 
+} // namespace project_manager
 } // namespace duct::editor

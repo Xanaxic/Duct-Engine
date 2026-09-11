@@ -51,20 +51,20 @@ namespace {
 
 } // namespace
 
-auto ToRhiShaderStage(ShaderStage stage) -> Result<rhi::ShaderStage> {
+auto ToRhiShaderStage(Stage stage) -> Result<rhi::ShaderStage> {
     switch (stage) {
-    case ShaderStage::Vertex:
+    case Stage::Vertex:
         return Result<rhi::ShaderStage>::Ok(rhi::ShaderStage::Vertex);
-    case ShaderStage::Fragment:
+    case Stage::Fragment:
         return Result<rhi::ShaderStage>::Ok(rhi::ShaderStage::Fragment);
-    case ShaderStage::Compute:
+    case Stage::Compute:
         return Result<rhi::ShaderStage>::Ok(rhi::ShaderStage::Compute);
-    case ShaderStage::RayGeneration:
-    case ShaderStage::Miss:
-    case ShaderStage::ClosestHit:
-    case ShaderStage::AnyHit:
-    case ShaderStage::Intersection:
-    case ShaderStage::Callable:
+    case Stage::RayGeneration:
+    case Stage::Miss:
+    case Stage::ClosestHit:
+    case Stage::AnyHit:
+    case Stage::Intersection:
+    case Stage::Callable:
         break;
     }
     return Result<rhi::ShaderStage>::Err(ErrorCode::InvalidData,
@@ -72,20 +72,20 @@ auto ToRhiShaderStage(ShaderStage stage) -> Result<rhi::ShaderStage> {
                                          duct::ErrorSubsystem::Rendering);
 }
 
-auto ToRhiShaderStageMask(ShaderStage stage) noexcept -> rhi::ShaderStageMask {
+auto ToRhiShaderStageMask(Stage stage) noexcept -> rhi::ShaderStageMask {
     switch (stage) {
-    case ShaderStage::Vertex:
+    case Stage::Vertex:
         return rhi::ShaderStageMask::Vertex;
-    case ShaderStage::Fragment:
+    case Stage::Fragment:
         return rhi::ShaderStageMask::Fragment;
-    case ShaderStage::Compute:
+    case Stage::Compute:
         return rhi::ShaderStageMask::Compute;
-    case ShaderStage::RayGeneration:
-    case ShaderStage::Miss:
-    case ShaderStage::ClosestHit:
-    case ShaderStage::AnyHit:
-    case ShaderStage::Intersection:
-    case ShaderStage::Callable:
+    case Stage::RayGeneration:
+    case Stage::Miss:
+    case Stage::ClosestHit:
+    case Stage::AnyHit:
+    case Stage::Intersection:
+    case Stage::Callable:
         return rhi::ShaderStageMask::None;
     }
     return rhi::ShaderStageMask::None;
@@ -95,9 +95,9 @@ auto HashBytes(std::span<const std::byte> bytes) noexcept -> std::uint64_t {
     return core::Fnv1a64HashBytes(bytes);
 }
 
-auto HashReflection(const ShaderReflection& reflection) noexcept -> std::uint64_t {
+auto HashReflection(const Reflection& reflection) noexcept -> std::uint64_t {
     std::uint64_t hash = core::Fnv1a64Init();
-    for (const ShaderResourceBinding& resource : reflection.resources) {
+    for (const ResourceBinding& resource : reflection.resources) {
         hash = core::Fnv1a64AppendLengthPrefixedString(hash, resource.group.value);
         hash = core::Fnv1a64AppendLengthPrefixedString(hash, resource.name);
         hash = core::Fnv1a64AppendU64LE(hash, resource.slot);
@@ -105,13 +105,13 @@ auto HashReflection(const ShaderReflection& reflection) noexcept -> std::uint64_
         hash = core::Fnv1a64AppendU64LE(hash, static_cast<std::uint64_t>(resource.stages));
         hash = core::Fnv1a64AppendU64LE(hash, resource.count);
     }
-    for (const ShaderPushConstantRange& range : reflection.pushConstants) {
+    for (const PushConstantRange& range : reflection.pushConstants) {
         hash = core::Fnv1a64AppendLengthPrefixedString(hash, range.name);
         hash = core::Fnv1a64AppendU64LE(hash, static_cast<std::uint64_t>(range.stages));
         hash = core::Fnv1a64AppendU64LE(hash, range.offset);
         hash = core::Fnv1a64AppendU64LE(hash, range.size);
     }
-    for (const ShaderVertexAttribute& attribute : reflection.vertexInput.attributes) {
+    for (const VertexAttribute& attribute : reflection.vertexInput.attributes) {
         hash = core::Fnv1a64AppendLengthPrefixedString(hash, attribute.semantic);
         hash = core::Fnv1a64AppendU64LE(hash, attribute.location);
         hash = core::Fnv1a64AppendU64LE(hash, static_cast<std::uint64_t>(attribute.format));
@@ -127,7 +127,7 @@ auto HashPipelineLayoutDescriptor(const PipelineLayoutDescriptor& layout) noexce
     std::uint64_t hash = core::Fnv1a64Init();
     for (const PipelineLayoutGroup& group : layout.groups) {
         hash = core::Fnv1a64AppendLengthPrefixedString(hash, group.group.value);
-        for (const ShaderResourceBinding& resource : group.resources) {
+        for (const ResourceBinding& resource : group.resources) {
             hash = core::Fnv1a64AppendLengthPrefixedString(hash, resource.name);
             hash = core::Fnv1a64AppendU64LE(hash, resource.slot);
             hash = core::Fnv1a64AppendU64LE(hash, static_cast<std::uint64_t>(resource.type));
@@ -135,7 +135,7 @@ auto HashPipelineLayoutDescriptor(const PipelineLayoutDescriptor& layout) noexce
             hash = core::Fnv1a64AppendU64LE(hash, resource.count);
         }
     }
-    for (const ShaderPushConstantRange& range : layout.pushConstants) {
+    for (const PushConstantRange& range : layout.pushConstants) {
         hash = core::Fnv1a64AppendLengthPrefixedString(hash, range.name);
         hash = core::Fnv1a64AppendU64LE(hash, static_cast<std::uint64_t>(range.stages));
         hash = core::Fnv1a64AppendU64LE(hash, range.offset);
@@ -144,7 +144,7 @@ auto HashPipelineLayoutDescriptor(const PipelineLayoutDescriptor& layout) noexce
     return hash;
 }
 
-auto ValidatePackageForBackend(const ShaderPackage& package, rhi::Backend backend) -> Result<void> {
+auto ValidatePackageForBackend(const Package& package, rhi::Backend backend) -> Result<void> {
     if (package.id.value.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData, "shader package id must not be empty",
                                  duct::ErrorSubsystem::Rendering);
@@ -182,9 +182,9 @@ auto ValidatePackageForBackend(const ShaderPackage& package, rhi::Backend backen
                              duct::ErrorSubsystem::Rendering);
 }
 
-auto BuildPipelineLayoutDescriptor(const ShaderReflection& reflection) -> PipelineLayoutDescriptor {
+auto BuildPipelineLayoutDescriptor(const Reflection& reflection) -> PipelineLayoutDescriptor {
     PipelineLayoutDescriptor layout;
-    for (const ShaderResourceBinding& resource : reflection.resources) {
+    for (const ResourceBinding& resource : reflection.resources) {
         auto groupIt = std::find_if(layout.groups.begin(), layout.groups.end(),
                                     [&resource](const PipelineLayoutGroup& group) {
                                         return group.group == resource.group;
@@ -202,11 +202,11 @@ auto BuildPipelineLayoutDescriptor(const ShaderReflection& reflection) -> Pipeli
     return layout;
 }
 
-auto ValidatePipelineLayoutCompatibility(const ShaderReflection& reflection,
+auto ValidatePipelineLayoutCompatibility(const Reflection& reflection,
                                          const PipelineLayoutDescriptor& layout)
     -> PipelineCacheCompatibilityReport {
     PipelineCacheCompatibilityReport report;
-    for (const ShaderResourceBinding& reflected : reflection.resources) {
+    for (const ResourceBinding& reflected : reflection.resources) {
         const auto groupIt = std::find_if(layout.groups.begin(), layout.groups.end(),
                                           [&reflected](const PipelineLayoutGroup& group) {
                                               return group.group == reflected.group;
@@ -218,7 +218,7 @@ auto ValidatePipelineLayoutCompatibility(const ShaderReflection& reflection,
             continue;
         }
         const auto resourceIt = std::find_if(groupIt->resources.begin(), groupIt->resources.end(),
-                                             [&reflected](const ShaderResourceBinding& resource) {
+                                             [&reflected](const ResourceBinding& resource) {
                                                  return resource.slot == reflected.slot &&
                                                         resource.name == reflected.name;
                                              });
@@ -234,11 +234,10 @@ auto ValidatePipelineLayoutCompatibility(const ShaderReflection& reflection,
             report.diagnostics.push_back("reflection/resource binding mismatch: " + reflected.name);
         }
     }
-    for (const ShaderPushConstantRange& reflected : reflection.pushConstants) {
-        const auto rangeIt = std::find_if(layout.pushConstants.begin(), layout.pushConstants.end(),
-                                          [&reflected](const ShaderPushConstantRange& range) {
-                                              return range.name == reflected.name;
-                                          });
+    for (const PushConstantRange& reflected : reflection.pushConstants) {
+        const auto rangeIt = std::find_if(
+            layout.pushConstants.begin(), layout.pushConstants.end(),
+            [&reflected](const PushConstantRange& range) { return range.name == reflected.name; });
         if (rangeIt == layout.pushConstants.end() || rangeIt->offset != reflected.offset ||
             rangeIt->size != reflected.size ||
             !rhi::HasAllFlags(rangeIt->stages, reflected.stages)) {
@@ -411,7 +410,7 @@ auto ValidatePipelineLayoutRoles(const PipelineLayoutDescriptor& layout)
             continue;
         }
 
-        for (const ShaderResourceBinding& resource : group.resources) {
+        for (const ResourceBinding& resource : group.resources) {
             if (!(resource.group == group.group)) {
                 report.compatible = false;
                 report.diagnostics.push_back("pipeline layout resource group does not match role " +
@@ -429,7 +428,7 @@ auto ValidatePipelineLayoutRoles(const PipelineLayoutDescriptor& layout)
 }
 
 auto ValidateRayTracingPipelineSetup(const RayTracingPipelineDescriptor& desc, rhi::Backend,
-                                     ShaderFeatureSet supportedFeatures) -> Result<void> {
+                                     FeatureSet supportedFeatures) -> Result<void> {
     if (!supportedFeatures.rayTracing) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ray tracing unsupported by selected backend feature set",

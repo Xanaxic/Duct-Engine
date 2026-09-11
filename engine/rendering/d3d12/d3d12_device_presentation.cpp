@@ -7,19 +7,19 @@
 
 namespace duct::rhi::d3d12 {
 
-auto D3D12Device::Impl::ResolveActivePresentationTarget(PresentationTargetHandle handle,
-                                                        const char* operation)
-    -> Result<D3D12ActivePresentationTargetView> {
+auto Device::Impl::ResolveActivePresentationTarget(PresentationTargetHandle handle,
+                                                   const char* operation)
+    -> Result<ActivePresentationTargetView> {
     if (presentationOwner_ == nullptr) {
-        return Result<D3D12ActivePresentationTargetView>::Err(
+        return Result<ActivePresentationTargetView>::Err(
             ErrorCode::NotInitialized, "D3D12 presentation owner is not initialized",
             ErrorSubsystem::Rendering);
     }
     return presentationOwner_->ResolveActiveTarget(handle, operation);
 }
 
-auto D3D12Device::CreatePresentationTarget(const platform::Window& window,
-                                           const PresentationTargetDesc& desc)
+auto Device::CreatePresentationTarget(const platform::Window& window,
+                                      const PresentationTargetDesc& desc)
     -> Result<PresentationTargetHandle> {
     if (!impl_ || impl_->presentationOwner_ == nullptr) {
         return Result<PresentationTargetHandle>::Err(ErrorCode::NotInitialized,
@@ -40,7 +40,7 @@ auto D3D12Device::CreatePresentationTarget(const platform::Window& window,
     return impl_->presentationOwner_->CreateFollowerTarget(window, desc);
 }
 
-auto D3D12Device::GetPresentationTargetInfo(PresentationTargetHandle target) const
+auto Device::GetPresentationTargetInfo(PresentationTargetHandle target) const
     -> Result<PresentationTargetInfo> {
     if (!impl_ || impl_->presentationOwner_ == nullptr) {
         return Result<PresentationTargetInfo>::Err(ErrorCode::NotInitialized,
@@ -50,8 +50,8 @@ auto D3D12Device::GetPresentationTargetInfo(PresentationTargetHandle target) con
     return impl_->presentationOwner_->GetTargetInfo(target);
 }
 
-auto D3D12Device::NotifyPresentationTargetExtentChanged(PresentationTargetHandle target,
-                                                        std::uint32_t width, std::uint32_t height)
+auto Device::NotifyPresentationTargetExtentChanged(PresentationTargetHandle target,
+                                                   std::uint32_t width, std::uint32_t height)
     -> Result<void> {
     if (!impl_ || impl_->presentationOwner_ == nullptr) {
         return Result<void>::Err(ErrorCode::NotInitialized, "D3D12 device is not initialized",
@@ -66,7 +66,7 @@ auto D3D12Device::NotifyPresentationTargetExtentChanged(PresentationTargetHandle
     return impl_->presentationOwner_->NotifyTargetExtentChanged(target, width, height);
 }
 
-auto D3D12Device::BeginPresentationBatch(std::span<const PresentationTargetRequest> requests)
+auto Device::BeginPresentationBatch(std::span<const PresentationTargetRequest> requests)
     -> Result<BeginPresentationBatchOutcome> {
     if (!impl_ || impl_->presentationOwner_ == nullptr) {
         return Result<BeginPresentationBatchOutcome>::Err(ErrorCode::NotInitialized,
@@ -118,7 +118,7 @@ auto D3D12Device::BeginPresentationBatch(std::span<const PresentationTargetReque
     });
 }
 
-auto D3D12Device::AbortPresentationBatch(PresentationBatch&& batch) -> Result<void> {
+auto Device::AbortPresentationBatch(PresentationBatch&& batch) -> Result<void> {
     if (!impl_ || impl_->presentationOwner_ == nullptr ||
         !impl_->presentationOwner_->HasActiveBatch()) {
         return Result<void>::Err(ErrorCode::InvalidState,
@@ -135,7 +135,7 @@ auto D3D12Device::AbortPresentationBatch(PresentationBatch&& batch) -> Result<vo
     return Result<void>::Ok();
 }
 
-auto D3D12Device::SubmitAndPresent(PresentationBatch&& batch, CommandList& cmdList)
+auto Device::SubmitAndPresent(PresentationBatch&& batch, CommandList& cmdList)
     -> Result<SubmitPresentationBatchOutcome> {
     if (!impl_ || !impl_->device_ || impl_->presentationOwner_ == nullptr) {
         return Result<SubmitPresentationBatchOutcome>::Err(
@@ -325,7 +325,7 @@ auto D3D12Device::SubmitAndPresent(PresentationBatch&& batch, CommandList& cmdLi
     return Result<SubmitPresentationBatchOutcome>::Ok(std::move(submitted).Unwrap());
 }
 
-auto D3D12Device::ReleasePresentationTarget(PresentationTargetHandle target)
+auto Device::ReleasePresentationTarget(PresentationTargetHandle target)
     -> Result<PresentationTargetRetirementTicket> {
     if (!impl_ || impl_->presentationOwner_ == nullptr) {
         return Result<PresentationTargetRetirementTicket>::Err(ErrorCode::NotInitialized,
@@ -341,7 +341,7 @@ auto D3D12Device::ReleasePresentationTarget(PresentationTargetHandle target)
     return impl_->presentationOwner_->ReleaseTarget(target);
 }
 
-auto D3D12Device::ServicePresentationRetirements(PresentationRetirementServiceMode mode)
+auto Device::ServicePresentationRetirements(PresentationRetirementServiceMode mode)
     -> Result<PresentationRetirementServiceResult> {
     if (!impl_ || impl_->presentationOwner_ == nullptr) {
         return Result<PresentationRetirementServiceResult>::Err(ErrorCode::NotInitialized,
@@ -385,7 +385,7 @@ auto D3D12Device::ServicePresentationRetirements(PresentationRetirementServiceMo
     return Result<PresentationRetirementServiceResult>::Ok(result);
 }
 
-auto D3D12Device::IsPresentationTargetRetired(PresentationTargetRetirementTicket ticket) const
+auto Device::IsPresentationTargetRetired(PresentationTargetRetirementTicket ticket) const
     -> Result<bool> {
     if (!impl_ || impl_->presentationOwner_ == nullptr || !ticket.IsValid()) {
         return Result<bool>::Err(ErrorCode::InvalidData,

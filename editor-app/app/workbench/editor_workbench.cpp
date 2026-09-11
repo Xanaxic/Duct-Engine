@@ -90,7 +90,7 @@ constexpr log::Category kLogCategory{"EditorWorkbench"};
 class ScopedSceneWorldBorrow {
   public:
     ScopedSceneWorldBorrow(editor_framework::EditContext& editContext,
-                           scene::SceneWorld* sceneWorld) noexcept
+                           scene::World* sceneWorld) noexcept
         : editContext_(editContext), previous_(editContext.sceneWorld) {
         editContext_.sceneWorld = sceneWorld;
     }
@@ -102,7 +102,7 @@ class ScopedSceneWorldBorrow {
 
   private:
     editor_framework::EditContext& editContext_;
-    scene::SceneWorld* previous_ = nullptr;
+    scene::World* previous_ = nullptr;
 };
 
 } // namespace
@@ -114,7 +114,7 @@ struct Workbench::Impl {
     ScenePaneFrameContext paneFrameContext{};
     std::optional<FrozenPaneRegistry> paneRegistry{};
     SceneWorkspacePaneKeys paneKeys{};
-    std::optional<WorkspaceSession> workspaceSession{};
+    std::optional<workspace::Session> workspaceSession{};
     std::optional<ProductSurface> productSurface{};
 
     InputCaptureState inputCapture{};
@@ -457,16 +457,16 @@ auto Workbench::LoadWorkspaceIfNeeded(platform::Window& window, float paneTabHei
     DUCT_TRY_ASSIGN(auto productLayout, ResolveProductLayout(
                                             static_cast<float>(logicalSize.first),
                                             static_cast<float>(logicalSize.second), layoutScale));
-    const WorkspaceCodecContext codecContext{
+    const workspace::CodecContext codecContext{
         .paneRegistry = *impl_->paneRegistry,
         .workspaceRect = productLayout.workspace,
         .viewportSizeContract = productLayout.viewportSizeContract,
         .splitterThickness = productLayout.workspaceMetrics.splitterThickness,
         .paneTabHeight = paneTabHeight,
         .uiScale = layoutScale,
-        .sizeTier = WorkspaceSizeTier::UsableMinimum,
+        .sizeTier = workspace::SizeTier::UsableMinimum,
     };
-    std::optional<WorkspaceAcceptedState> accepted;
+    std::optional<workspace::AcceptedState> accepted;
     const auto& path = impl_->domainSession.ProjectSession().userWorkspacePath;
     if (!path.empty()) {
         std::error_code existsError;
@@ -476,7 +476,7 @@ auto Workbench::LoadWorkspaceIfNeeded(platform::Window& window, float paneTabHei
                           "Workspace state path query failed; using deterministic Scene layout: %s",
                           existsError.message().c_str());
         } else if (exists) {
-            auto loaded = LoadWorkspace(path, codecContext);
+            auto loaded = workspace::Load(path, codecContext);
             if (loaded.IsOk()) {
                 accepted.emplace(std::move(loaded).Unwrap());
                 DUCT_LOG_INFO(kLogCategory, "Restored product Workspace from %s",
@@ -493,15 +493,15 @@ auto Workbench::LoadWorkspaceIfNeeded(platform::Window& window, float paneTabHei
         DUCT_TRY_ASSIGN(auto defaults,
                         BuildDefaultSceneWorkspaceLayout(*impl_->paneRegistry, impl_->paneKeys,
                                                          productLayout.workspaceMetrics));
-        accepted.emplace(WorkspaceAcceptedState{
+        accepted.emplace(workspace::AcceptedState{
             .layout = std::move(defaults.layout),
             .anchors = defaults.anchors,
-            .toolStation = WorkspaceToolStationState{},
+            .toolStation = workspace::ToolStationState{},
         });
     }
 
     DUCT_TRY_ASSIGN(auto workspaceSession,
-                    WorkspaceSession::Create(std::move(*accepted), *impl_->paneRegistry));
+                    workspace::Session::Create(std::move(*accepted), *impl_->paneRegistry));
     impl_->workspaceSession.emplace(std::move(workspaceSession));
     DUCT_TRY_ASSIGN(auto productSurface,
                     ProductSurface::Create(
@@ -530,11 +530,11 @@ auto Workbench::PrepareScenePreviewFrame(std::uint32_t fallbackViewportWidth,
                                                                    fallbackViewportHeight);
 }
 
-auto Workbench::SubmitScenePreviewCamera() -> Result<scene::SceneCameraView> {
+auto Workbench::SubmitScenePreviewCamera() -> Result<scene::CameraView> {
     if (!impl_ || !impl_->initialized) {
-        return Result<scene::SceneCameraView>::Err(
-            ErrorCode::NotInitialized, "EditorWorkbench is not initialized",
-            duct::ErrorSubsystem::Editor);
+        return Result<scene::CameraView>::Err(ErrorCode::NotInitialized,
+                                              "EditorWorkbench is not initialized",
+                                              duct::ErrorSubsystem::Editor);
     }
     return impl_->domainSession.Viewport().SubmitSceneCameraView();
 }
@@ -1050,8 +1050,8 @@ void Workbench::Shutdown(app::EngineContext& engine,
             const auto& workspacePath = impl_->domainSession.ProjectSession().userWorkspacePath;
             if (!workspacePath.empty()) {
                 const auto snapshot = impl_->workspaceSession->CreatePersistenceSnapshot();
-                auto saved = SaveWorkspaceAtomic(snapshot.acceptedState, workspacePath,
-                                                       *impl_->paneRegistry);
+                auto saved = workspace::SaveAtomic(snapshot.acceptedState, workspacePath,
+                                                   *impl_->paneRegistry);
                 if (saved.IsOk()) {
                     auto acknowledged =
                         impl_->workspaceSession->AcknowledgePersistenceWrite(snapshot.revision);

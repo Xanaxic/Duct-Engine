@@ -529,7 +529,7 @@ struct RenderFrameTransaction::Impl {
                                     render::FrameAbortReason::ValidationFailed);
         }
 
-        frame_graph::FrameGraph graph;
+        frame_graph::Graph graph;
         if (lifecycle != nullptr) {
             auto graphBegin = lifecycle->BeginFrameGraphBuild(context);
             if (graphBegin.IsErr()) {

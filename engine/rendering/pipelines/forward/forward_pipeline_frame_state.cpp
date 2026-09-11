@@ -13,24 +13,24 @@ namespace {
 
 } // namespace
 
-auto ForwardPipelineFrameStateMachine::BeginFrame() -> Result<void> {
-    if (state_ == ForwardPipelineFrameState::ShutDown) {
+auto PipelineFrameStateMachine::BeginFrame() -> Result<void> {
+    if (state_ == PipelineFrameState::ShutDown) {
         return RejectShutDown();
     }
-    if (state_ != ForwardPipelineFrameState::Ready) {
+    if (state_ != PipelineFrameState::Ready) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Forward pipeline BeginFrame called with an active frame",
                                  duct::ErrorSubsystem::Rendering);
     }
-    state_ = ForwardPipelineFrameState::FrameBegun;
+    state_ = PipelineFrameState::FrameBegun;
     return Result<void>::Ok();
 }
 
-auto ForwardPipelineFrameStateMachine::BeginExtract() const -> Result<void> {
-    if (state_ == ForwardPipelineFrameState::ShutDown) {
+auto PipelineFrameStateMachine::BeginExtract() const -> Result<void> {
+    if (state_ == PipelineFrameState::ShutDown) {
         return RejectShutDown();
     }
-    if (state_ != ForwardPipelineFrameState::FrameBegun) {
+    if (state_ != PipelineFrameState::FrameBegun) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Forward pipeline Extract called before BeginFrame",
                                  duct::ErrorSubsystem::Rendering);
@@ -38,20 +38,20 @@ auto ForwardPipelineFrameStateMachine::BeginExtract() const -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto ForwardPipelineFrameStateMachine::CompleteExtract() -> Result<void> {
+auto PipelineFrameStateMachine::CompleteExtract() -> Result<void> {
     auto begin = BeginExtract();
     if (begin.IsErr()) {
         return begin;
     }
-    state_ = ForwardPipelineFrameState::Extracted;
+    state_ = PipelineFrameState::Extracted;
     return Result<void>::Ok();
 }
 
-auto ForwardPipelineFrameStateMachine::BeginBuildGraph() const -> Result<void> {
-    if (state_ == ForwardPipelineFrameState::ShutDown) {
+auto PipelineFrameStateMachine::BeginBuildGraph() const -> Result<void> {
+    if (state_ == PipelineFrameState::ShutDown) {
         return RejectShutDown();
     }
-    if (state_ != ForwardPipelineFrameState::Extracted) {
+    if (state_ != PipelineFrameState::Extracted) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Forward pipeline BuildGraph called before Extract",
                                  duct::ErrorSubsystem::Rendering);
@@ -59,35 +59,35 @@ auto ForwardPipelineFrameStateMachine::BeginBuildGraph() const -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto ForwardPipelineFrameStateMachine::CompleteBuildGraph() -> Result<void> {
+auto PipelineFrameStateMachine::CompleteBuildGraph() -> Result<void> {
     auto begin = BeginBuildGraph();
     if (begin.IsErr()) {
         return begin;
     }
-    state_ = ForwardPipelineFrameState::GraphBuilt;
+    state_ = PipelineFrameState::GraphBuilt;
     return Result<void>::Ok();
 }
 
-auto ForwardPipelineFrameStateMachine::EndFrame(bool submitted) -> Result<void> {
-    if (state_ == ForwardPipelineFrameState::ShutDown) {
+auto PipelineFrameStateMachine::EndFrame(bool submitted) -> Result<void> {
+    if (state_ == PipelineFrameState::ShutDown) {
         return RejectShutDown();
     }
-    if (state_ == ForwardPipelineFrameState::Ready) {
+    if (state_ == PipelineFrameState::Ready) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "Forward pipeline EndFrame called without an active frame",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (submitted && state_ != ForwardPipelineFrameState::GraphBuilt) {
+    if (submitted && state_ != PipelineFrameState::GraphBuilt) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Forward pipeline submitted without BuildGraph",
                                  duct::ErrorSubsystem::Rendering);
     }
-    state_ = ForwardPipelineFrameState::Ready;
+    state_ = PipelineFrameState::Ready;
     return Result<void>::Ok();
 }
 
-void ForwardPipelineFrameStateMachine::Shutdown() noexcept {
-    state_ = ForwardPipelineFrameState::ShutDown;
+void PipelineFrameStateMachine::Shutdown() noexcept {
+    state_ = PipelineFrameState::ShutDown;
 }
 
 } // namespace duct::render_pipeline_forward

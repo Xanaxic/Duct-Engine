@@ -9,11 +9,10 @@
 
 namespace duct::editor {
 
-auto DispatchHierarchyIntents(HierarchyUiState& state,
-                                    const HierarchyProjection& projection,
-                                    std::span<const SceneHierarchyIntent> intents,
-                                    SceneEditCoordinator& sceneEdit,
-                                    HierarchyCapabilities capabilities) -> Result<void> {
+auto DispatchHierarchyIntents(HierarchyUiState& state, const HierarchyProjection& projection,
+                              std::span<const hierarchy::Intent> intents,
+                              SceneEditCoordinator& sceneEdit, HierarchyCapabilities capabilities)
+    -> Result<void> {
     HierarchyUiState next = state;
     if (capabilities.layers || capabilities.selectionSets || capabilities.visibility ||
         capabilities.locking) {
@@ -23,9 +22,9 @@ auto DispatchHierarchyIntents(HierarchyUiState& state,
             ErrorSubsystem::Editor);
     }
 
-    for (const SceneHierarchyIntent& intent : intents) {
-        if (const auto* tab = std::get_if<SelectSceneHierarchyTabIntent>(&intent)) {
-            const bool supported = tab->tab == SceneHierarchyTab::Scene;
+    for (const hierarchy::Intent& intent : intents) {
+        if (const auto* tab = std::get_if<hierarchy::SelectTabIntent>(&intent)) {
+            const bool supported = tab->tab == hierarchy::Tab::Scene;
             if (!supported) {
                 return Result<void>::Err(ErrorCode::InvalidData,
                                          "Hierarchy intent selected an unsupported tab",
@@ -34,11 +33,11 @@ auto DispatchHierarchyIntents(HierarchyUiState& state,
             next.activeTab = tab->tab;
             continue;
         }
-        if (const auto* filter = std::get_if<SetSceneHierarchyFilterIntent>(&intent)) {
+        if (const auto* filter = std::get_if<hierarchy::SetFilterIntent>(&intent)) {
             next.filter = filter->filter;
             continue;
         }
-        if (const auto* scroll = std::get_if<SetSceneHierarchyScrollIntent>(&intent)) {
+        if (const auto* scroll = std::get_if<hierarchy::SetScrollIntent>(&intent)) {
             if (!std::isfinite(scroll->offset) || scroll->offset < 0.0F) {
                 return Result<void>::Err(ErrorCode::InvalidData,
                                          "Hierarchy scroll intent is invalid",
@@ -49,21 +48,18 @@ auto DispatchHierarchyIntents(HierarchyUiState& state,
         }
 
         UiKey key{};
-        if (const auto* selected = std::get_if<SelectSceneHierarchyRowIntent>(&intent)) {
+        if (const auto* selected = std::get_if<hierarchy::SelectRowIntent>(&intent)) {
             key = selected->key;
-        } else if (const auto* expanded =
-                       std::get_if<SetSceneHierarchyRowExpandedIntent>(&intent)) {
+        } else if (const auto* expanded = std::get_if<hierarchy::SetRowExpandedIntent>(&intent)) {
             key = expanded->key;
-        } else if (const auto* visible =
-                       std::get_if<SetSceneHierarchyRowVisibleIntent>(&intent)) {
+        } else if (const auto* visible = std::get_if<hierarchy::SetRowVisibleIntent>(&intent)) {
             if (!capabilities.visibility) {
                 return Result<void>::Err(ErrorCode::InvalidData,
                                          "Hierarchy visibility has no product backend",
                                          ErrorSubsystem::Editor);
             }
             key = visible->key;
-        } else if (const auto* locked =
-                       std::get_if<SetSceneHierarchyRowLockedIntent>(&intent)) {
+        } else if (const auto* locked = std::get_if<hierarchy::SetRowLockedIntent>(&intent)) {
             if (!capabilities.locking) {
                 return Result<void>::Err(ErrorCode::InvalidData,
                                          "Hierarchy locking has no product backend",
@@ -73,7 +69,7 @@ auto DispatchHierarchyIntents(HierarchyUiState& state,
         }
 
         DUCT_TRY_ASSIGN(const HierarchyAddress address, projection.Resolve(key));
-        if (const auto* selected = std::get_if<SelectSceneHierarchyRowIntent>(&intent)) {
+        if (const auto* selected = std::get_if<hierarchy::SelectRowIntent>(&intent)) {
             (void)selected;
             if (address.kind != HierarchyAddressKind::Entity) {
                 return Result<void>::Err(ErrorCode::InvalidData,
@@ -84,7 +80,7 @@ auto DispatchHierarchyIntents(HierarchyUiState& state,
                 .source = SelectionSource::Hierarchy, .target = address.entity}));
             continue;
         }
-        if (const auto* expanded = std::get_if<SetSceneHierarchyRowExpandedIntent>(&intent)) {
+        if (const auto* expanded = std::get_if<hierarchy::SetRowExpandedIntent>(&intent)) {
             if (address.kind == HierarchyAddressKind::SceneRoot) {
                 next.sceneRootExpanded = expanded->expanded;
             } else if (expanded->expanded) {

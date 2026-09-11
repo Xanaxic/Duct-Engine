@@ -115,8 +115,7 @@ TEST(MeshImportCore, ImportMeshMinimalGlb) {
     ASSERT_TRUE(writeResult.IsOk());
     auto& bytes = writeResult.Unwrap();
 
-    auto loadResult =
-        duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(bytes);
+    auto loadResult = duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(bytes);
     EXPECT_TRUE(loadResult.IsOk());
 
     RemoveTempDir(tempDir);
@@ -386,8 +385,8 @@ TEST(MeshImportCore,
     ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
     auto serialized = duct::resource::WriteMeshToBytes(imported.Unwrap().mesh);
     ASSERT_TRUE(serialized.IsOk());
-    auto loaded = duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(
-        serialized.Unwrap());
+    auto loaded =
+        duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(serialized.Unwrap());
     ASSERT_TRUE(loaded.IsOk());
     const auto vertices = loaded.Unwrap().GetVertices();
     ASSERT_EQ(vertices.size(), 3U);

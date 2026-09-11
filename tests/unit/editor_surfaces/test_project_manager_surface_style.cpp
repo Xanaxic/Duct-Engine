@@ -41,7 +41,7 @@ class FontResolver final : public duct::ui_theme::IFontResolver {
 TEST(ProjectManagerSurfaceStyle, EmptyThemeReturnsErr) {
     duct::ui_theme::RuntimeStore theme;
 
-    auto colors = duct::editor::ResolveProjectManagerSurfaceColors(theme);
+    auto colors = duct::editor::project_manager::ResolveSurfaceColors(theme);
 
     ASSERT_TRUE(colors.IsErr());
     EXPECT_EQ(colors.GetError().Code(), duct::ErrorCode::InvalidData);
@@ -52,7 +52,7 @@ TEST(ProjectManagerSurfaceStyle, ResolvesEditorGraphiteSemanticColors) {
     auto applied = ApplyEditorGraphite(theme);
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
 
-    auto colors = duct::editor::ResolveProjectManagerSurfaceColors(theme);
+    auto colors = duct::editor::project_manager::ResolveSurfaceColors(theme);
 
     ASSERT_TRUE(colors.IsOk()) << colors.GetError().Message();
     EXPECT_NE(colors.Unwrap().canvas, 0U);
@@ -71,7 +71,7 @@ TEST(ProjectManagerSurfaceStyle, ResolvesEditorGraphiteSemanticColors) {
 TEST(ProjectManagerSurfaceRuntime, RejectsEmptyTheme) {
     duct::ui_theme::RuntimeStore theme;
 
-    auto resolved = duct::editor::ResolveProjectManagerSurfaceFonts(theme);
+    auto resolved = duct::editor::project_manager::ResolveSurfaceFonts(theme);
 
     ASSERT_TRUE(resolved.IsErr());
     EXPECT_EQ(resolved.GetError().Code(), duct::ErrorCode::InvalidData);
@@ -82,7 +82,7 @@ TEST(ProjectManagerSurfaceRuntime, BorrowsExactThemeRoleBindings) {
     auto applied = ApplyEditorGraphite(theme);
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
 
-    auto resolved = duct::editor::ResolveProjectManagerSurfaceFonts(theme);
+    auto resolved = duct::editor::project_manager::ResolveSurfaceFonts(theme);
 
     ASSERT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
     auto heading = duct::ui_theme::TryFont(theme, duct::ui_theme::FontRole::Heading);

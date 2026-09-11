@@ -22,140 +22,115 @@ namespace duct::jobs {
 class JobSystem;
 }
 
-namespace duct::editor {
+namespace duct::editor::project_manager {
 
-class IProjectManagerWorkspaceTransition {
+class IWorkspaceTransition {
   public:
-    virtual ~IProjectManagerWorkspaceTransition() = default;
+    virtual ~IWorkspaceTransition() = default;
     [[nodiscard]] virtual auto RequestWorkspace(ProjectManagerWorkspaceLaunchRequest request)
         -> Result<void> = 0;
 };
 
-namespace detail {
+[[nodiscard]] auto ApplyProjectManagerWorkspaceLaunchRecovery(
+    Controller& controller, ProjectManagerWorkspaceLaunchRecovery recovery) -> Result<void>;
 
-[[nodiscard]] auto
-ApplyProjectManagerWorkspaceLaunchRecovery(ProjectManagerController& controller,
-                                           ProjectManagerWorkspaceLaunchRecovery recovery)
-    -> Result<void>;
-
-} // namespace detail
-
-struct ProjectManagerActionContext {
+struct ActionContext {
     platform::Window* ownerWindow = nullptr;
-    IProjectManagerWorkspaceTransition* workspaceTransition = nullptr;
+    IWorkspaceTransition* workspaceTransition = nullptr;
     // Borrowed UTF-8 surface text, decoded only when a native dialog is finalized for launch.
     std::string_view defaultLocation;
     std::string_view newProjectLocation;
 };
 
-struct ProjectManagerContentChanged {
-    constexpr auto operator==(const ProjectManagerContentChanged&) const noexcept -> bool = default;
+struct ContentChanged {
+    constexpr auto operator==(const ContentChanged&) const noexcept -> bool = default;
 };
 
-struct ProjectManagerLocationSelected {
-    ProjectManagerBrowseTarget target = ProjectManagerBrowseTarget::DefaultLocation;
+struct LocationSelected {
+    BrowseTarget target = BrowseTarget::DefaultLocation;
     std::filesystem::path path;
 };
 
-struct ProjectManagerWorkspaceLaunchRequested {
-    constexpr auto operator==(const ProjectManagerWorkspaceLaunchRequested&) const noexcept
-        -> bool = default;
+struct WorkspaceLaunchRequested {
+    constexpr auto operator==(const WorkspaceLaunchRequested&) const noexcept -> bool = default;
 };
 
-using ProjectManagerProductEffect =
-    std::variant<std::monostate, ProjectManagerContentChanged, ProjectManagerLocationSelected,
-                 ProjectManagerWorkspaceLaunchRequested>;
+using ProductEffect =
+    std::variant<std::monostate, ContentChanged, LocationSelected, WorkspaceLaunchRequested>;
 
-enum class ProjectManagerPendingDialogKind : std::uint8_t {
+enum class PendingDialogKind : std::uint8_t {
     ImportProject,
     ScanFolder,
     BrowseDefaultLocation,
     BrowseNewProjectLocation,
 };
 
-enum class ProjectManagerDialogBeginDecision : std::uint8_t {
+enum class DialogBeginDecision : std::uint8_t {
     Start,
     Busy,
 };
 
-[[nodiscard]] auto DecideProjectManagerDialogBegin(bool hasPending) noexcept
-    -> ProjectManagerDialogBeginDecision;
+[[nodiscard]] auto DecideDialogBegin(bool hasPending) noexcept -> DialogBeginDecision;
 
-class ProjectManagerProductSession {
+class ProductSession {
   public:
     [[nodiscard]] static auto
     Create(std::filesystem::path indexPath,
            std::optional<ProjectManagerWorkspaceLaunchRecovery> workspaceRecovery = std::nullopt)
-        -> Result<ProjectManagerProductSession>;
+        -> Result<ProductSession>;
 
-    [[nodiscard]] auto ContentView() -> ProjectManagerContentView;
+    [[nodiscard]] auto ContentView() -> project_manager::ContentView;
     [[nodiscard]] auto OperationFeedbackView() const
-        -> std::optional<ProjectManagerOperationFeedbackView>;
-    [[nodiscard]] auto IndexState() const noexcept -> ProjectManagerIndexState;
-    [[nodiscard]] auto HandleFinalizedIntent(ProjectManagerExternalIntent intent,
-                                             const ProjectManagerActionContext& context)
-        -> Result<ProjectManagerProductEffect>;
-    [[nodiscard]] auto HandleDialogResult(ProjectManagerPendingDialogKind kind,
+        -> std::optional<project_manager::OperationFeedbackView>;
+    [[nodiscard]] auto IndexState() const noexcept -> project_manager::IndexState;
+    [[nodiscard]] auto HandleFinalizedIntent(ExternalIntent intent, const ActionContext& context)
+        -> Result<ProductEffect>;
+    [[nodiscard]] auto HandleDialogResult(PendingDialogKind kind,
                                           platform::NativeDialogOperationResult result)
-        -> Result<ProjectManagerProductEffect>;
-    [[nodiscard]] auto AdvancePendingNativeDialog() -> Result<ProjectManagerProductEffect>;
-    [[nodiscard]] auto AdvanceProjectScan(jobs::JobSystem& jobs)
-        -> Result<ProjectManagerProductEffect>;
+        -> Result<ProductEffect>;
+    [[nodiscard]] auto AdvancePendingNativeDialog() -> Result<ProductEffect>;
+    [[nodiscard]] auto AdvanceProjectScan(jobs::JobSystem& jobs) -> Result<ProductEffect>;
     [[nodiscard]] auto HasPendingNativeDialog() const noexcept -> bool;
     [[nodiscard]] bool HasActiveProjectScan() const noexcept;
-    [[nodiscard]] auto CancelProjectScan() -> Result<ProjectManagerProductEffect>;
+    [[nodiscard]] auto CancelProjectScan() -> Result<ProductEffect>;
     void RequestProjectScanCancellation() noexcept;
     void RecordOperationFailure(std::string title, const Error& error);
 
   private:
-    ProjectManagerProductSession() = default;
+    ProductSession() = default;
 
-    [[nodiscard]] auto HandleIntent(ProjectManagerRequestResetRecentIndex action,
-                                    const ProjectManagerActionContext& context)
-        -> Result<ProjectManagerProductEffect>;
-    [[nodiscard]] auto HandleIntent(ProjectManagerRequestImportProject action,
-                                    const ProjectManagerActionContext& context)
-        -> Result<ProjectManagerProductEffect>;
-    [[nodiscard]] auto HandleIntent(ProjectManagerRequestScanFolder action,
-                                    const ProjectManagerActionContext& context)
-        -> Result<ProjectManagerProductEffect>;
-    [[nodiscard]] auto HandleIntent(ProjectManagerRequestCancelScan action,
-                                    const ProjectManagerActionContext& context)
-        -> Result<ProjectManagerProductEffect>;
-    [[nodiscard]] auto HandleIntent(ProjectManagerBrowseProjectLocation action,
-                                    const ProjectManagerActionContext& context)
-        -> Result<ProjectManagerProductEffect>;
-    [[nodiscard]] auto HandleIntent(ProjectManagerOpenProject action,
-                                    const ProjectManagerActionContext& context)
-        -> Result<ProjectManagerProductEffect>;
-    [[nodiscard]] auto HandleIntent(ProjectManagerCreateProject action,
-                                    const ProjectManagerActionContext& context)
-        -> Result<ProjectManagerProductEffect>;
-    [[nodiscard]] auto HandleIntent(ProjectManagerOpenProjectFolder action,
-                                    const ProjectManagerActionContext& context)
-        -> Result<ProjectManagerProductEffect>;
-    [[nodiscard]] auto HandleIntent(ProjectManagerRemoveProject action,
-                                    const ProjectManagerActionContext& context)
-        -> Result<ProjectManagerProductEffect>;
+    [[nodiscard]] auto HandleIntent(RequestResetRecentIndex action, const ActionContext& context)
+        -> Result<ProductEffect>;
+    [[nodiscard]] auto HandleIntent(RequestImportProject action, const ActionContext& context)
+        -> Result<ProductEffect>;
+    [[nodiscard]] auto HandleIntent(RequestScanFolder action, const ActionContext& context)
+        -> Result<ProductEffect>;
+    [[nodiscard]] auto HandleIntent(RequestCancelScan action, const ActionContext& context)
+        -> Result<ProductEffect>;
+    [[nodiscard]] auto HandleIntent(BrowseProjectLocation action, const ActionContext& context)
+        -> Result<ProductEffect>;
+    [[nodiscard]] auto HandleIntent(OpenProject action, const ActionContext& context)
+        -> Result<ProductEffect>;
+    [[nodiscard]] auto HandleIntent(CreateProject action, const ActionContext& context)
+        -> Result<ProductEffect>;
+    [[nodiscard]] auto HandleIntent(OpenProjectFolder action, const ActionContext& context)
+        -> Result<ProductEffect>;
+    [[nodiscard]] auto HandleIntent(RemoveProject action, const ActionContext& context)
+        -> Result<ProductEffect>;
 
     struct PendingDialog {
-        ProjectManagerPendingDialogKind kind = ProjectManagerPendingDialogKind::ImportProject;
+        PendingDialogKind kind = PendingDialogKind::ImportProject;
         platform::NativeDialogOperation operation;
     };
 
-    [[nodiscard]] auto BeginNativeDialog(ProjectManagerPendingDialogKind kind,
-                                         const ProjectManagerActionContext& context)
-        -> Result<ProjectManagerProductEffect>;
-    [[nodiscard]] auto CompleteSelectedDialog(ProjectManagerPendingDialogKind kind,
-                                              std::filesystem::path path)
-        -> Result<ProjectManagerProductEffect>;
-    [[nodiscard]] auto RebuildContent() -> Result<ProjectManagerProductEffect>;
-    [[nodiscard]] auto QueueProjectScan(std::filesystem::path path)
-        -> Result<ProjectManagerProductEffect>;
-    [[nodiscard]] auto StartQueuedProjectScan(jobs::JobSystem& jobs)
-        -> Result<ProjectManagerProductEffect>;
-    [[nodiscard]] auto CompleteProjectScan(ProjectManagerScanWorkerResult result)
-        -> Result<ProjectManagerProductEffect>;
+    [[nodiscard]] auto BeginNativeDialog(PendingDialogKind kind, const ActionContext& context)
+        -> Result<ProductEffect>;
+    [[nodiscard]] auto CompleteSelectedDialog(PendingDialogKind kind, std::filesystem::path path)
+        -> Result<ProductEffect>;
+    [[nodiscard]] auto RebuildContent() -> Result<ProductEffect>;
+    [[nodiscard]] auto QueueProjectScan(std::filesystem::path path) -> Result<ProductEffect>;
+    [[nodiscard]] auto StartQueuedProjectScan(jobs::JobSystem& jobs) -> Result<ProductEffect>;
+    [[nodiscard]] auto CompleteProjectScan(ScanWorkerResult result) -> Result<ProductEffect>;
     void InvalidateProjectScan() noexcept;
     [[nodiscard]] auto NextScanGeneration() noexcept -> std::uint64_t;
     void RecordFeedback(std::string title, std::string summary, std::string detail);
@@ -165,23 +140,23 @@ class ProjectManagerProductSession {
     void ClearFeedback();
     void RecordUnavailable();
 
-    ProjectManagerController controller_{};
-    ProjectManagerProductContent content_{};
+    Controller controller_{};
+    ProductContent content_{};
     std::string feedbackTitle_;
     std::string feedbackSummary_;
     std::string feedbackDetail_;
-    ProjectManagerRecoveryAction feedbackRecovery_ = ProjectManagerRecoveryAction::None;
+    RecoveryAction feedbackRecovery_ = RecoveryAction::None;
     std::optional<PendingDialog> pendingDialog_;
     struct PendingScan {
         std::uint64_t generation = 0;
         std::filesystem::path rootFolder;
     };
-    ProjectManagerScanOperation scanOperation_;
+    ScanOperation scanOperation_;
     std::optional<PendingScan> pendingScan_;
-    ProjectManagerScanPhase scanPhase_ = ProjectManagerScanPhase::Idle;
+    ScanPhase scanPhase_ = ScanPhase::Idle;
     std::uint64_t currentScanGeneration_ = 0;
     std::uint64_t runningScanGeneration_ = 0;
     std::uint64_t nextScanGeneration_ = 1;
 };
 
-} // namespace duct::editor
+} // namespace duct::editor::project_manager

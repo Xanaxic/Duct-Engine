@@ -113,7 +113,7 @@ namespace {
 
 TEST(IndexedObjectMaskPass, EmptyRequestDeclaresNoGpuWork) {
     duct::tests::rendering::MockDevice device;
-    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibrary.IsOk()) << shaderLibrary.GetError().Message();
     auto pass = duct::render_pipeline_forward::IndexedObjectMaskPass::Create(
         {.device = &device, .shaderLibrary = &shaderLibrary.Unwrap()});
@@ -123,7 +123,7 @@ TEST(IndexedObjectMaskPass, EmptyRequestDeclaresNoGpuWork) {
     const std::array records{
         MakeRecord(entity, duct::render_pipeline_forward::IndexedGeometryKind::StaticMesh,
                    duct::render_pipeline_forward::IndexedGeometryCoverage::Opaque)};
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto built = pass.Unwrap()->Build({
         .frameGraph = &graph,
         .identity = TestMaskIdentity(),
@@ -144,7 +144,7 @@ TEST(IndexedObjectMaskPass, EmptyRequestDeclaresNoGpuWork) {
 
 TEST(IndexedObjectMaskPass, OpaqueStaticMeshProducesTypedBindings) {
     duct::tests::rendering::MockDevice device;
-    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibrary.IsOk()) << shaderLibrary.GetError().Message();
     auto pass = duct::render_pipeline_forward::IndexedObjectMaskPass::Create(
         {.device = &device, .shaderLibrary = &shaderLibrary.Unwrap()});
@@ -157,7 +157,7 @@ TEST(IndexedObjectMaskPass, OpaqueStaticMeshProducesTypedBindings) {
     duct::render::ObjectMaskRequest request;
     request.selectedSceneEntityIds = {selected};
 
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto built = pass.Unwrap()->Build({
         .frameGraph = &graph,
         .identity = TestMaskIdentity(),
@@ -186,7 +186,7 @@ TEST(IndexedObjectMaskPass, OpaqueStaticMeshProducesTypedBindings) {
 
 TEST(IndexedObjectMaskPass, UnsupportedCoverageProducesNoMaskDraws) {
     duct::tests::rendering::MockDevice device;
-    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibrary.IsOk()) << shaderLibrary.GetError().Message();
     auto pass = duct::render_pipeline_forward::IndexedObjectMaskPass::Create(
         {.device = &device, .shaderLibrary = &shaderLibrary.Unwrap()});
@@ -204,7 +204,7 @@ TEST(IndexedObjectMaskPass, UnsupportedCoverageProducesNoMaskDraws) {
     duct::render::ObjectMaskRequest request;
     request.selectedSceneEntityIds = {selected};
 
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto built = pass.Unwrap()->Build({
         .frameGraph = &graph,
         .identity = TestMaskIdentity(),
@@ -225,7 +225,7 @@ TEST(IndexedObjectMaskPass, UnsupportedCoverageProducesNoMaskDraws) {
 
 TEST(IndexedObjectMaskPass, RequestCopyIsIndependentOfCallerVector) {
     duct::tests::rendering::MockDevice device;
-    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibrary.IsOk()) << shaderLibrary.GetError().Message();
     auto pass = duct::render_pipeline_forward::IndexedObjectMaskPass::Create(
         {.device = &device, .shaderLibrary = &shaderLibrary.Unwrap()});
@@ -238,7 +238,7 @@ TEST(IndexedObjectMaskPass, RequestCopyIsIndependentOfCallerVector) {
     duct::render::ObjectMaskRequest request;
     request.selectedSceneEntityIds = {selected};
 
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto built = pass.Unwrap()->Build({
         .frameGraph = &graph,
         .identity = TestMaskIdentity(),
@@ -256,7 +256,7 @@ TEST(IndexedObjectMaskPass, RequestCopyIsIndependentOfCallerVector) {
 
 TEST(IndexedObjectMaskPass, InvalidRecordFailsWithoutPublishingBindings) {
     duct::tests::rendering::MockDevice device;
-    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibrary.IsOk()) << shaderLibrary.GetError().Message();
     auto pass = duct::render_pipeline_forward::IndexedObjectMaskPass::Create(
         {.device = &device, .shaderLibrary = &shaderLibrary.Unwrap()});
@@ -271,7 +271,7 @@ TEST(IndexedObjectMaskPass, InvalidRecordFailsWithoutPublishingBindings) {
     duct::render::ObjectMaskRequest request;
     request.selectedSceneEntityIds = {selected};
 
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto built = pass.Unwrap()->Build({
         .frameGraph = &graph,
         .identity = TestMaskIdentity(),
@@ -298,7 +298,7 @@ TEST(IndexedObjectMaskPass, InvalidRecordFailsWithoutPublishingBindings) {
 
 TEST(IndexedObjectMaskPass, FailedExtentDoesNotPublishHalfBuiltMask) {
     duct::tests::rendering::MockDevice device;
-    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibrary.IsOk()) << shaderLibrary.GetError().Message();
     auto pass = duct::render_pipeline_forward::IndexedObjectMaskPass::Create(
         {.device = &device, .shaderLibrary = &shaderLibrary.Unwrap()});
@@ -311,7 +311,7 @@ TEST(IndexedObjectMaskPass, FailedExtentDoesNotPublishHalfBuiltMask) {
     duct::render::ObjectMaskRequest request;
     request.selectedSceneEntityIds = {selected};
 
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto built = pass.Unwrap()->Build({
         .frameGraph = &graph,
         .identity = TestMaskIdentity(),
@@ -328,7 +328,7 @@ TEST(IndexedObjectMaskPass, FailedExtentDoesNotPublishHalfBuiltMask) {
 
 TEST(IndexedObjectMaskPass, OutlineCompositeConsumesProducedBindings) {
     duct::tests::rendering::MockDevice device;
-    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibrary.IsOk()) << shaderLibrary.GetError().Message();
     auto maskPass = duct::render_pipeline_forward::IndexedObjectMaskPass::Create(
         {.device = &device, .shaderLibrary = &shaderLibrary.Unwrap()});
@@ -344,7 +344,7 @@ TEST(IndexedObjectMaskPass, OutlineCompositeConsumesProducedBindings) {
     duct::render::ObjectMaskRequest request;
     request.selectedSceneEntityIds = {selected};
 
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     auto sceneColor = builder.CreateTexture({
         .width = 64,

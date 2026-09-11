@@ -17,20 +17,20 @@ template <typename Value>
     return Result<Value>::Err(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto MaximumWidth(const WorkspaceLogicalExtent& first,
-                                const WorkspaceLogicalExtent& second) noexcept -> float {
+[[nodiscard]] auto MaximumWidth(const workspace::LogicalExtent& first,
+                                const workspace::LogicalExtent& second) noexcept -> float {
     return std::max(first.width, second.width);
 }
 
-[[nodiscard]] auto MaximumHeight(const WorkspaceLogicalExtent& first,
-                                 const WorkspaceLogicalExtent& second,
-                                 const WorkspaceLogicalExtent& third) noexcept -> float {
+[[nodiscard]] auto MaximumHeight(const workspace::LogicalExtent& first,
+                                 const workspace::LogicalExtent& second,
+                                 const workspace::LogicalExtent& third) noexcept -> float {
     return std::max({first.height, second.height, third.height});
 }
 
-[[nodiscard]] auto MaximumWidth(const WorkspaceLogicalExtent& first,
-                                const WorkspaceLogicalExtent& second,
-                                const WorkspaceLogicalExtent& third) noexcept -> float {
+[[nodiscard]] auto MaximumWidth(const workspace::LogicalExtent& first,
+                                const workspace::LogicalExtent& second,
+                                const workspace::LogicalExtent& third) noexcept -> float {
     return std::max({first.width, second.width, third.width});
 }
 
@@ -40,9 +40,9 @@ auto BuildDefaultSceneWorkspaceLayout(const FrozenPaneRegistry& paneRegistry,
                                       const SceneWorkspacePaneKeys& paneKeys,
                                       const SceneWorkspaceLayoutMetrics& metrics)
     -> Result<SceneWorkspaceDefaultLayout> {
-    if (!IsValidWorkspaceLogicalExtent(metrics.workspaceExtent) ||
-        !IsValidWorkspaceLogicalExtent(metrics.viewportUsableMinimum) ||
-        !IsValidWorkspaceLogicalExtent(metrics.toolStationUsableMinimum) ||
+    if (!workspace::IsValidLogicalExtent(metrics.workspaceExtent) ||
+        !workspace::IsValidLogicalExtent(metrics.viewportUsableMinimum) ||
+        !workspace::IsValidLogicalExtent(metrics.toolStationUsableMinimum) ||
         !std::isfinite(metrics.splitterThickness) || metrics.splitterThickness < 0.0F) {
         return InvalidDefaultLayout<SceneWorkspaceDefaultLayout>(
             "Scene workspace default layout requires finite positive extents and a non-negative "
@@ -105,23 +105,23 @@ auto BuildDefaultSceneWorkspaceLayout(const FrozenPaneRegistry& paneRegistry,
                    panelColumnAvailableHeight - inspectorSize.usableMinimum.height);
     const float panelColumnRatio = hierarchyHeight / panelColumnAvailableHeight;
 
-    WorkspaceNodeArena nodes;
-    DUCT_TRY_ASSIGN(const auto viewport, nodes.AddNode(WorkspaceViewportLeaf{}));
+    workspace::NodeArena nodes;
+    DUCT_TRY_ASSIGN(const auto viewport, nodes.AddNode(workspace::ViewportLeaf{}));
     DUCT_TRY_ASSIGN(const auto utilityGroup,
-                    nodes.AddNode(WorkspacePaneGroup{
+                    nodes.AddNode(workspace::PaneGroup{
                         .tabs = {paneKeys.assetBrowser, paneKeys.console, paneKeys.output},
                         .activePane = paneKeys.assetBrowser,
                     }));
-    DUCT_TRY_ASSIGN(const auto hierarchyGroup, nodes.AddNode(WorkspacePaneGroup{
+    DUCT_TRY_ASSIGN(const auto hierarchyGroup, nodes.AddNode(workspace::PaneGroup{
                                                    .tabs = {paneKeys.hierarchy},
                                                    .activePane = paneKeys.hierarchy,
                                                }));
-    DUCT_TRY_ASSIGN(const auto inspectorGroup, nodes.AddNode(WorkspacePaneGroup{
+    DUCT_TRY_ASSIGN(const auto inspectorGroup, nodes.AddNode(workspace::PaneGroup{
                                                    .tabs = {paneKeys.inspector},
                                                    .activePane = paneKeys.inspector,
                                                }));
-    DUCT_TRY_ASSIGN(const auto panelColumn, nodes.AddNode(WorkspaceBinarySplit{
-                                                .axis = WorkspaceSplitAxis::TopBottom,
+    DUCT_TRY_ASSIGN(const auto panelColumn, nodes.AddNode(workspace::BinarySplit{
+                                                .axis = workspace::SplitAxis::TopBottom,
                                                 .first = hierarchyGroup,
                                                 .second = inspectorGroup,
                                                 .ratio = panelColumnRatio,
@@ -141,7 +141,7 @@ auto BuildDefaultSceneWorkspaceLayout(const FrozenPaneRegistry& paneRegistry,
                         }},
     };
     const auto roots = SceneWorkspaceProductRoots(result.anchors);
-    DUCT_TRY(ValidateWorkspaceLayout(result.layout, roots, paneRegistry));
+    DUCT_TRY(workspace::ValidateLayout(result.layout, roots, paneRegistry));
     return Result<SceneWorkspaceDefaultLayout>::Ok(std::move(result));
 }
 

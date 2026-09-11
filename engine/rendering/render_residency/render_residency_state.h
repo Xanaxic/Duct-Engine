@@ -2,7 +2,7 @@
 
 namespace duct::render_residency {
 
-enum class RenderResidencyState {
+enum class State {
     Missing,
     Requested,
     Uploading,
@@ -13,6 +13,6 @@ enum class RenderResidencyState {
     DeviceLost,
 };
 
-[[nodiscard]] auto ToString(RenderResidencyState state) noexcept -> const char*;
+[[nodiscard]] auto ToString(State state) noexcept -> const char*;
 
 } // namespace duct::render_residency

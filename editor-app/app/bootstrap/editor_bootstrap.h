@@ -44,8 +44,9 @@ struct BootstrapDesc {
     bool pmVisualPreview = false;
     // App-private synchronization for the visual capture harness.
     bool pmVisualPreviewCaptureSync = false;
-    ProjectManagerPreviewScenario pmVisualPreviewScenario = ProjectManagerPreviewScenario::Projects;
-    std::optional<ProjectManagerVisualTarget> pmVisualPreviewTarget;
+    project_manager::PreviewScenario pmVisualPreviewScenario =
+        project_manager::PreviewScenario::Projects;
+    std::optional<project_manager::VisualTarget> pmVisualPreviewTarget;
     // Dev-only fixture injected into the formal Editor surface. Product Console readiness remains
     // unavailable because no command service is installed by this option.
     bool consoleVisualReview = false;
@@ -69,7 +70,7 @@ struct WorkspaceLaunchCandidate {
 struct BootstrapPlan {
     BootstrapMode mode = BootstrapMode::ProjectManager;
     std::optional<WorkspaceLaunchCandidate> workspaceCandidate;
-    std::optional<ProjectManagerStartupError> managerStartupError;
+    std::optional<project_manager::StartupError> managerStartupError;
     std::optional<ProjectManagerWorkspaceLaunchRecovery> managerWorkspaceRecovery;
 };
 

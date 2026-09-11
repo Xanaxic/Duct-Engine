@@ -12,7 +12,7 @@
 #include <system_error>
 #include <utility>
 
-namespace duct::editor {
+namespace duct::editor::project_manager {
 
 namespace {
 
@@ -20,7 +20,7 @@ constexpr log::Category kLogCategory{"ProjectManager"};
 
 } // namespace
 
-void LogProjectManagerIndexWarning(std::string_view operation, std::string_view indexWarning) {
+void LogIndexWarning(std::string_view operation, std::string_view indexWarning) {
     if (indexWarning.empty()) {
         return;
     }
@@ -31,7 +31,7 @@ void LogProjectManagerIndexWarning(std::string_view operation, std::string_view 
                   warningText.c_str());
 }
 
-auto ProjectManagerController::Initialize(ProjectManagerDesc desc) -> Result<void> {
+auto Controller::Initialize(Desc desc) -> Result<void> {
     if (desc.indexPath.empty()) {
         return Result<void>::Err(ErrorCode::InvalidPath, "ProjectManager index path is empty",
                                  duct::ErrorSubsystem::Editor);
@@ -42,7 +42,7 @@ auto ProjectManagerController::Initialize(ProjectManagerDesc desc) -> Result<voi
 
     auto loaded = editor_project::LoadProjectIndex(indexPath_);
     if (loaded.IsErr()) {
-        state_ = ProjectManagerIndexState::IndexError;
+        state_ = project_manager::IndexState::IndexError;
         index_ = editor_project::ProjectIndex{};
         if (!lastError_.empty()) {
             lastError_ += "\n";
@@ -53,47 +53,45 @@ auto ProjectManagerController::Initialize(ProjectManagerDesc desc) -> Result<voi
     }
 
     index_ = std::move(loaded).Unwrap();
-    state_ = index_.entries.empty() ? ProjectManagerIndexState::ReadyEmpty
-                                    : ProjectManagerIndexState::ReadyList;
+    state_ = index_.entries.empty() ? project_manager::IndexState::ReadyEmpty
+                                    : project_manager::IndexState::ReadyList;
     return Result<void>::Ok();
 }
 
-auto ProjectManagerController::IndexState() const noexcept -> ProjectManagerIndexState {
+auto Controller::IndexState() const noexcept -> project_manager::IndexState {
     return state_;
 }
 
-auto ProjectManagerController::Index() const noexcept -> const editor_project::ProjectIndex& {
+auto Controller::Index() const noexcept -> const editor_project::ProjectIndex& {
     return index_;
 }
 
-auto ProjectManagerController::LastError() const noexcept -> const std::string& {
+auto Controller::LastError() const noexcept -> const std::string& {
     return lastError_;
 }
 
-auto ProjectManagerController::IndexPath() const noexcept -> const std::filesystem::path& {
+auto Controller::IndexPath() const noexcept -> const std::filesystem::path& {
     return indexPath_;
 }
 
-auto ProjectManagerController::OpenProjectPath(const std::filesystem::path& projectPath)
-    -> Result<ProjectManagerActionResult> {
+auto Controller::OpenProjectPath(const std::filesystem::path& projectPath) -> Result<ActionResult> {
     return LoadProjectForManager(projectPath, "Open project");
 }
 
-auto ProjectManagerController::ImportProjectPath(const std::filesystem::path& projectPath)
-    -> Result<ProjectManagerActionResult> {
+auto Controller::ImportProjectPath(const std::filesystem::path& projectPath)
+    -> Result<ActionResult> {
     return LoadProjectForManager(projectPath, "Import project");
 }
 
-auto ProjectManagerController::PrepareProjectFolderScan(std::filesystem::path rootFolder,
-                                                        std::uint64_t generation) const
-    -> Result<ProjectManagerScanRequest> {
+auto Controller::PrepareProjectFolderScan(std::filesystem::path rootFolder,
+                                          std::uint64_t generation) const -> Result<ScanRequest> {
     DUCT_TRY(EnsureIndexWritable());
     if (rootFolder.empty()) {
-        return Result<ProjectManagerScanRequest>::Err(
-            ErrorCode::InvalidPath, "Scan project folder failed: folder path is empty",
-            duct::ErrorSubsystem::Editor);
+        return Result<ScanRequest>::Err(ErrorCode::InvalidPath,
+                                        "Scan project folder failed: folder path is empty",
+                                        duct::ErrorSubsystem::Editor);
     }
-    return Result<ProjectManagerScanRequest>::Ok(ProjectManagerScanRequest{
+    return Result<ScanRequest>::Ok(ScanRequest{
         .generation = generation,
         .baseIndexRevision = indexRevision_,
         .rootFolder = std::move(rootFolder),
@@ -101,15 +99,14 @@ auto ProjectManagerController::PrepareProjectFolderScan(std::filesystem::path ro
     });
 }
 
-auto ProjectManagerController::CommitProjectFolderScan(ProjectManagerScanWorkerResult result)
-    -> Result<ProjectManagerScanResult> {
+auto Controller::CommitProjectFolderScan(ScanWorkerResult result) -> Result<ScanResult> {
     if (result.cancelled) {
-        return Result<ProjectManagerScanResult>::Err(
-            ErrorCode::InvalidState, "Cancelled ProjectManager scan cannot commit an index draft",
-            duct::ErrorSubsystem::Editor);
+        return Result<ScanResult>::Err(ErrorCode::InvalidState,
+                                       "Cancelled ProjectManager scan cannot commit an index draft",
+                                       duct::ErrorSubsystem::Editor);
     }
     if (result.baseIndexRevision != indexRevision_) {
-        return Result<ProjectManagerScanResult>::Err(
+        return Result<ScanResult>::Err(
             ErrorCode::InvalidState,
             "ProjectManager scan index draft is stale because the live index changed",
             duct::ErrorSubsystem::Editor);
@@ -123,7 +120,7 @@ auto ProjectManagerController::CommitProjectFolderScan(ProjectManagerScanWorkerR
                 "Project scan found valid projects, but recent projects index was not updated: " +
                 std::string(saved.GetError().Message());
             lastError_ = report.indexWarning;
-            return Result<ProjectManagerScanResult>::Ok(std::move(report));
+            return Result<ScanResult>::Ok(std::move(report));
         }
     }
 
@@ -133,38 +130,37 @@ auto ProjectManagerController::CommitProjectFolderScan(ProjectManagerScanWorkerR
     } else {
         lastError_.clear();
     }
-    return Result<ProjectManagerScanResult>::Ok(std::move(report));
+    return Result<ScanResult>::Ok(std::move(report));
 }
 
-auto ProjectManagerController::LoadProjectForManager(const std::filesystem::path& projectPath,
-                                                     std::string_view operation)
-    -> Result<ProjectManagerActionResult> {
+auto Controller::LoadProjectForManager(const std::filesystem::path& projectPath,
+                                       std::string_view operation) -> Result<ActionResult> {
     auto project = config::LoadProject(projectPath);
     if (project.IsErr()) {
         lastError_ =
             std::string(operation) + " failed: " + std::string(project.GetError().Message());
-        return Result<ProjectManagerActionResult>::Err(std::move(project).TakeError().Code(),
-                                                       lastError_, duct::ErrorSubsystem::Editor);
+        return Result<ActionResult>::Err(std::move(project).TakeError().Code(), lastError_,
+                                         duct::ErrorSubsystem::Editor);
     }
 
     auto value = std::move(project).Unwrap();
     auto indexWrite = UpsertAndSave(value);
-    ProjectManagerActionResult result{.project = std::move(value)};
+    ActionResult result{.project = std::move(value)};
     if (indexWrite.IsErr()) {
         result.indexWarning = std::string(operation) +
                               " succeeded, but recent projects index was not updated: " +
                               std::string(indexWrite.GetError().Message());
         lastError_ = result.indexWarning;
-        return Result<ProjectManagerActionResult>::Ok(std::move(result));
+        return Result<ActionResult>::Ok(std::move(result));
     }
 
     lastError_.clear();
-    return Result<ProjectManagerActionResult>::Ok(std::move(result));
+    return Result<ActionResult>::Ok(std::move(result));
 }
 
-auto ProjectManagerController::CreateProject(std::string projectName,
-                                             const std::filesystem::path& targetParentDir)
-    -> Result<ProjectManagerActionResult> {
+auto Controller::CreateProject(std::string projectName,
+                               const std::filesystem::path& targetParentDir)
+    -> Result<ActionResult> {
     auto created =
         editor_project::CreateProjectFromTemplate(editor_project::ProjectCreateDesc{
             .projectName = std::move(projectName),
@@ -175,25 +171,25 @@ auto ProjectManagerController::CreateProject(std::string projectName,
         auto error =
             std::move(created).TakeError().WithContext("ProjectManagerController::CreateProject");
         lastError_ = "Create project failed: " + FormatError(error);
-        return Result<ProjectManagerActionResult>::Err(std::move(error));
+        return Result<ActionResult>::Err(std::move(error));
     }
 
     auto value = std::move(created).Unwrap();
     auto indexWrite = UpsertAndSave(value);
-    ProjectManagerActionResult result{.project = std::move(value)};
+    ActionResult result{.project = std::move(value)};
     if (indexWrite.IsErr()) {
         result.indexWarning = "Project created, but recent projects index was not updated: " +
                               std::string(indexWrite.GetError().Message());
         lastError_ = result.indexWarning;
-        return Result<ProjectManagerActionResult>::Ok(std::move(result));
+        return Result<ActionResult>::Ok(std::move(result));
     }
 
     lastError_.clear();
-    return Result<ProjectManagerActionResult>::Ok(std::move(result));
+    return Result<ActionResult>::Ok(std::move(result));
 }
 
-auto ProjectManagerController::RecordRecentOpenFailure(core::ProjectId projectId, ErrorCode error,
-                                                       std::string diagnostic) -> Result<void> {
+auto Controller::RecordRecentOpenFailure(core::ProjectId projectId, ErrorCode error,
+                                         std::string diagnostic) -> Result<void> {
     if (projectId.IsNull()) {
         lastError_ = "ProjectManager recent failure requires ProjectId";
         return Result<void>::Err(ErrorCode::InvalidData, lastError_, duct::ErrorSubsystem::Editor);
@@ -213,12 +209,12 @@ auto ProjectManagerController::RecordRecentOpenFailure(core::ProjectId projectId
     return Result<void>::Ok();
 }
 
-auto ProjectManagerController::RecordRecentOpenFailure(core::ProjectId projectId,
-                                                       const Error& error) -> Result<void> {
+auto Controller::RecordRecentOpenFailure(core::ProjectId projectId, const Error& error)
+    -> Result<void> {
     return RecordRecentOpenFailure(projectId, error.Code(), FormatError(error));
 }
 
-auto ProjectManagerController::RefreshProjectStatus(core::ProjectId projectId) -> Result<void> {
+auto Controller::RefreshProjectStatus(core::ProjectId projectId) -> Result<void> {
     const auto* entry = FindEntry(projectId);
     if (entry == nullptr) {
         lastError_ = "Refresh project failed: ProjectId not found";
@@ -240,7 +236,7 @@ auto ProjectManagerController::RefreshProjectStatus(core::ProjectId projectId) -
     return RecordRecentOpenFailure(projectId, project.GetError());
 }
 
-auto ProjectManagerController::ToggleFavorite(core::ProjectId projectId) -> Result<void> {
+auto Controller::ToggleFavorite(core::ProjectId projectId) -> Result<void> {
     auto writable = EnsureIndexWritable();
     if (writable.IsErr()) {
         lastError_ = "Favorite update failed: " + std::string(writable.GetError().Message());
@@ -270,7 +266,7 @@ auto ProjectManagerController::ToggleFavorite(core::ProjectId projectId) -> Resu
     return Result<void>::Err(ErrorCode::FileNotFound, lastError_, duct::ErrorSubsystem::Editor);
 }
 
-auto ProjectManagerController::RemoveRecent(core::ProjectId projectId) -> Result<void> {
+auto Controller::RemoveRecent(core::ProjectId projectId) -> Result<void> {
     auto writable = EnsureIndexWritable();
     if (writable.IsErr()) {
         lastError_ = "Remove recent project failed: " + std::string(writable.GetError().Message());
@@ -295,13 +291,12 @@ auto ProjectManagerController::RemoveRecent(core::ProjectId projectId) -> Result
     return Result<void>::Ok();
 }
 
-auto ProjectManagerController::MarkMissing(core::ProjectId projectId, std::string diagnostic)
-    -> Result<void> {
+auto Controller::MarkMissing(core::ProjectId projectId, std::string diagnostic) -> Result<void> {
     return SetRecentStateAndSave(projectId, editor_project::ProjectIndexEntryState::Missing,
                                  std::move(diagnostic), false);
 }
 
-auto ProjectManagerController::ResetRecentIndex() -> Result<void> {
+auto Controller::ResetRecentIndex() -> Result<void> {
     editor_project::ProjectIndex emptyIndex;
     auto saved = CommitIndex(std::move(emptyIndex));
     if (saved.IsErr()) {
@@ -313,7 +308,7 @@ auto ProjectManagerController::ResetRecentIndex() -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto ProjectManagerController::ProjectRootForReveal(core::ProjectId projectId) const
+auto Controller::ProjectRootForReveal(core::ProjectId projectId) const
     -> Result<std::filesystem::path> {
     const auto* entry = FindEntry(projectId);
     if (entry == nullptr) {
@@ -328,7 +323,7 @@ auto ProjectManagerController::ProjectRootForReveal(core::ProjectId projectId) c
     return Result<std::filesystem::path>::Ok(entry->projectRootPath);
 }
 
-auto ProjectManagerController::UpsertAndSave(const config::Project& project) -> Result<void> {
+auto Controller::UpsertAndSave(const config::Project& project) -> Result<void> {
     auto writable = EnsureIndexWritable();
     if (writable.IsErr()) {
         return writable;
@@ -342,15 +337,15 @@ auto ProjectManagerController::UpsertAndSave(const config::Project& project) -> 
     return CommitIndex(std::move(draft));
 }
 
-auto ProjectManagerController::UpsertIntoDraft(editor_project::ProjectIndex& draft,
-                                               const config::Project& project) const
-    -> Result<void> {
-    return UpsertProjectManagerIndexDraft(draft, project);
+auto Controller::UpsertIntoDraft(editor_project::ProjectIndex& draft,
+                                 const config::Project& project) const -> Result<void> {
+    return UpsertIndexDraft(draft, project);
 }
 
-auto ProjectManagerController::SetRecentStateAndSave(
-    core::ProjectId projectId, editor_project::ProjectIndexEntryState state,
-    std::string diagnostic, bool keepDiagnosticVisible) -> Result<void> {
+auto Controller::SetRecentStateAndSave(core::ProjectId projectId,
+                                       editor_project::ProjectIndexEntryState state,
+                                       std::string diagnostic, bool keepDiagnosticVisible)
+    -> Result<void> {
     auto writable = EnsureIndexWritable();
     if (writable.IsErr()) {
         lastError_ =
@@ -382,7 +377,7 @@ auto ProjectManagerController::SetRecentStateAndSave(
     return Result<void>::Ok();
 }
 
-auto ProjectManagerController::FindEntry(core::ProjectId projectId) const
+auto Controller::FindEntry(core::ProjectId projectId) const
     -> const editor_project::ProjectIndexEntry* {
     const auto entry =
         std::find_if(index_.entries.begin(), index_.entries.end(),
@@ -392,15 +387,14 @@ auto ProjectManagerController::FindEntry(core::ProjectId projectId) const
     return entry == index_.entries.end() ? nullptr : &*entry;
 }
 
-auto ProjectManagerController::CommitIndex(editor_project::ProjectIndex nextIndex)
-    -> Result<void> {
+auto Controller::CommitIndex(editor_project::ProjectIndex nextIndex) -> Result<void> {
     auto saved = editor_project::SaveProjectIndexAtomic(nextIndex, indexPath_);
     if (saved.IsErr()) {
         return saved;
     }
     index_ = std::move(nextIndex);
-    state_ = index_.entries.empty() ? ProjectManagerIndexState::ReadyEmpty
-                                    : ProjectManagerIndexState::ReadyList;
+    state_ = index_.entries.empty() ? project_manager::IndexState::ReadyEmpty
+                                    : project_manager::IndexState::ReadyList;
     ++indexRevision_;
     if (indexRevision_ == 0) {
         indexRevision_ = 1;
@@ -408,8 +402,8 @@ auto ProjectManagerController::CommitIndex(editor_project::ProjectIndex nextInde
     return Result<void>::Ok();
 }
 
-auto ProjectManagerController::EnsureIndexWritable() const -> Result<void> {
-    if (state_ == ProjectManagerIndexState::IndexError) {
+auto Controller::EnsureIndexWritable() const -> Result<void> {
+    if (state_ == project_manager::IndexState::IndexError) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "recent projects index repair required before writing " +
                                      indexPath_.string(),
@@ -418,4 +412,4 @@ auto ProjectManagerController::EnsureIndexWritable() const -> Result<void> {
     return Result<void>::Ok();
 }
 
-} // namespace duct::editor
+} // namespace duct::editor::project_manager

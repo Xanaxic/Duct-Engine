@@ -10,23 +10,23 @@
 #include <memory>
 
 namespace duct::gpu_runtime {
-class GpuRuntime;
+class Runtime;
 } // namespace duct::gpu_runtime
 
 namespace duct::resource {
 class AssetRegistry;
-class ResourceRegistry;
+class Registry;
 } // namespace duct::resource
 
 namespace duct::render_pipeline_forward {
 
-inline const render::PipelineId kForwardRenderPipelineId{"duct.forward"};
+inline const render::PipelineId kRenderPipelineId{"duct.forward"};
 
 struct DeviceServices {
     rhi::Device* rhiDevice = nullptr;
-    gpu_runtime::GpuRuntime* gpuRuntime = nullptr;
+    gpu_runtime::Runtime* gpuRuntime = nullptr;
     resource::AssetRegistry* assetRegistry = nullptr;
-    resource::ResourceRegistry* resourceRegistry = nullptr;
+    resource::Registry* resourceRegistry = nullptr;
     rhi::PresentationTargetHandle primaryPresentationTarget{};
 };
 
@@ -40,19 +40,19 @@ enum class EnvironmentPolicy : std::uint8_t {
     AllowNoEnvironment,
 };
 
-struct ForwardPipelineCreateOptions {
+struct PipelineCreateOptions {
     ViewportOutput output = ViewportOutput::Swapchain;
     bool preserveSceneDepth = false;
     EnvironmentPolicy environmentPolicy = EnvironmentPolicy::RequireActiveEnvironment;
 };
 
-struct ForwardPipelineFrameSettings {
+struct PipelineFrameSettings {
     render::FrameSerial serial{};
     rhi::ClearColor clearColor{};
     render::ObjectMaskRequest objectMask{};
 };
 
-class ForwardPipeline final : public render::IPipeline {
+class Pipeline final : public render::IPipeline {
   public:
     [[nodiscard]] auto PipelineId() const noexcept -> render::PipelineId override;
     [[nodiscard]] auto CreateInstance(const render::PipelineCreateContext& context)

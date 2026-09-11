@@ -78,7 +78,7 @@ TEST_F(VulkanDeviceExtensionSupportTest, ReturnsTrueWhenEnumerationContainsReque
     scenario_.extensionNames = {VK_KHR_SWAPCHAIN_EXTENSION_NAME,
                                 VK_EXT_MEMORY_BUDGET_EXTENSION_NAME};
 
-    auto result = duct::rhi::vulkan::detail::VulkanDeviceExtensionSupported(
+    auto result = duct::rhi::vulkan::detail::DeviceExtensionSupported(
         VK_NULL_HANDLE, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME,
         FakeEnumerateDeviceExtensionProperties);
 
@@ -91,7 +91,7 @@ TEST_F(VulkanDeviceExtensionSupportTest, ReturnsTrueWhenEnumerationContainsReque
 TEST_F(VulkanDeviceExtensionSupportTest, ReturnsFalseOnlyAfterSuccessfulEnumerationMiss) {
     scenario_.extensionNames = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
 
-    auto result = duct::rhi::vulkan::detail::VulkanDeviceExtensionSupported(
+    auto result = duct::rhi::vulkan::detail::DeviceExtensionSupported(
         VK_NULL_HANDLE, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME,
         FakeEnumerateDeviceExtensionProperties);
 
@@ -102,7 +102,7 @@ TEST_F(VulkanDeviceExtensionSupportTest, ReturnsFalseOnlyAfterSuccessfulEnumerat
 }
 
 TEST_F(VulkanDeviceExtensionSupportTest, EmptySuccessfulEnumerationSkipsListCall) {
-    auto result = duct::rhi::vulkan::detail::VulkanDeviceExtensionSupported(
+    auto result = duct::rhi::vulkan::detail::DeviceExtensionSupported(
         VK_NULL_HANDLE, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME,
         FakeEnumerateDeviceExtensionProperties);
 
@@ -115,7 +115,7 @@ TEST_F(VulkanDeviceExtensionSupportTest, EmptySuccessfulEnumerationSkipsListCall
 TEST_F(VulkanDeviceExtensionSupportTest, CountFailurePreservesStructuredVulkanError) {
     scenario_.countResult = VK_ERROR_INITIALIZATION_FAILED;
 
-    auto result = duct::rhi::vulkan::detail::VulkanDeviceExtensionSupported(
+    auto result = duct::rhi::vulkan::detail::DeviceExtensionSupported(
         VK_NULL_HANDLE, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME,
         FakeEnumerateDeviceExtensionProperties);
 
@@ -134,7 +134,7 @@ TEST_F(VulkanDeviceExtensionSupportTest, CountFailurePreservesStructuredVulkanEr
 TEST_F(VulkanDeviceExtensionSupportTest, CountIncompleteIsAnError) {
     scenario_.countResult = VK_INCOMPLETE;
 
-    auto result = duct::rhi::vulkan::detail::VulkanDeviceExtensionSupported(
+    auto result = duct::rhi::vulkan::detail::DeviceExtensionSupported(
         VK_NULL_HANDLE, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME,
         FakeEnumerateDeviceExtensionProperties);
 
@@ -148,7 +148,7 @@ TEST_F(VulkanDeviceExtensionSupportTest, ListFailurePreservesStructuredVulkanErr
     scenario_.extensionNames = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
     scenario_.listResult = VK_ERROR_OUT_OF_HOST_MEMORY;
 
-    auto result = duct::rhi::vulkan::detail::VulkanDeviceExtensionSupported(
+    auto result = duct::rhi::vulkan::detail::DeviceExtensionSupported(
         VK_NULL_HANDLE, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME,
         FakeEnumerateDeviceExtensionProperties);
 
@@ -163,7 +163,7 @@ TEST_F(VulkanDeviceExtensionSupportTest, ListIncompleteIsAnError) {
     scenario_.extensionNames = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
     scenario_.listResult = VK_INCOMPLETE;
 
-    auto result = duct::rhi::vulkan::detail::VulkanDeviceExtensionSupported(
+    auto result = duct::rhi::vulkan::detail::DeviceExtensionSupported(
         VK_NULL_HANDLE, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME,
         FakeEnumerateDeviceExtensionProperties);
 

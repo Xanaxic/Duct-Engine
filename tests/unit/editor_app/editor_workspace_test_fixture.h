@@ -33,7 +33,7 @@ struct PaneSpec {
     PaneCategory category = PaneCategory::Panel;
     PaneCapabilities capabilities =
         PaneCapabilities::Close | PaneCapabilities::Tab | PaneCapabilities::Split;
-    WorkspaceSizeContract sizeContract{
+    workspace::SizeContract sizeContract{
         .ideal = {.width = 320.0F, .height = 280.0F},
         .usableMinimum = {.width = 220.0F, .height = 160.0F},
         .emergencyMinimum = {.width = 160.0F, .height = 100.0F},
@@ -95,64 +95,61 @@ struct PaneSpec {
 }
 
 [[nodiscard]] inline auto BuildDefaultWorkspace(const FrozenPaneRegistry& registry)
-    -> WorkspaceAcceptedState {
+    -> workspace::AcceptedState {
     auto built = BuildDefaultSceneWorkspaceLayout(registry, ScenePaneKeys(), DefaultMetrics());
     EXPECT_TRUE(built.IsOk()) << built.GetError().Message();
     auto defaults = std::move(built).Unwrap();
     return {
         .layout = std::move(defaults.layout),
         .anchors = defaults.anchors,
-        .toolStation = WorkspaceToolStationState{},
+        .toolStation = workspace::ToolStationState{},
     };
 }
 
-[[nodiscard]] inline auto AddNode(WorkspaceNodeArena& nodes,
-                                  WorkspaceNodeContent content) -> WorkspaceNodeId {
+[[nodiscard]] inline auto AddNode(workspace::NodeArena& nodes, workspace::NodeContent content)
+    -> workspace::NodeId {
     auto added = nodes.AddNode(std::move(content));
     EXPECT_TRUE(added.IsOk()) << added.GetError().Message();
     return std::move(added).Unwrap();
 }
 
-[[nodiscard]] inline auto FindNode(const WorkspaceLayout& layout,
-                                   WorkspaceNodeId nodeId) -> const WorkspaceNode* {
-    const auto found = std::ranges::find(layout.nodes.Nodes(), nodeId, &WorkspaceNode::id);
+[[nodiscard]] inline auto FindNode(const workspace::Layout& layout, workspace::NodeId nodeId)
+    -> const workspace::Node* {
+    const auto found = std::ranges::find(layout.nodes.Nodes(), nodeId, &workspace::Node::id);
     return found == layout.nodes.Nodes().end() ? nullptr : &*found;
 }
 
-[[nodiscard]] inline auto FindPaneGroup(const WorkspaceLayout& layout,
-                                        WorkspaceNodeId nodeId)
-    -> const WorkspacePaneGroup* {
+[[nodiscard]] inline auto FindPaneGroup(const workspace::Layout& layout, workspace::NodeId nodeId)
+    -> const workspace::PaneGroup* {
     const auto* node = FindNode(layout, nodeId);
-    return node == nullptr ? nullptr : std::get_if<WorkspacePaneGroup>(&node->content);
+    return node == nullptr ? nullptr : std::get_if<workspace::PaneGroup>(&node->content);
 }
 
-[[nodiscard]] inline auto FindSplit(const WorkspaceLayout& layout,
-                                    WorkspaceNodeId nodeId)
-    -> const WorkspaceBinarySplit* {
+[[nodiscard]] inline auto FindSplit(const workspace::Layout& layout, workspace::NodeId nodeId)
+    -> const workspace::BinarySplit* {
     const auto* node = FindNode(layout, nodeId);
-    return node == nullptr ? nullptr : std::get_if<WorkspaceBinarySplit>(&node->content);
+    return node == nullptr ? nullptr : std::get_if<workspace::BinarySplit>(&node->content);
 }
 
 struct BottomStripSplitFixture {
-    WorkspaceNodeId root;
-    WorkspaceNodeId retainedGroup;
-    WorkspaceNodeId movedGroup;
+    workspace::NodeId root;
+    workspace::NodeId retainedGroup;
+    workspace::NodeId movedGroup;
 };
 
 [[nodiscard]] inline auto
-SplitBottomStripUtilityPane(WorkspaceAcceptedState& state,
-                            const PaneStableKey& movedPane,
-                            WorkspaceSplitAxis axis = WorkspaceSplitAxis::LeftRight)
+SplitBottomStripUtilityPane(workspace::AcceptedState& state, const PaneStableKey& movedPane,
+                            workspace::SplitAxis axis = workspace::SplitAxis::LeftRight)
     -> BottomStripSplitFixture {
     EXPECT_TRUE(state.anchors.bottomStrip.root.has_value());
     const auto retainedGroup = *state.anchors.bottomStrip.root;
-    auto removed = RemoveWorkspacePaneTab(state.layout, retainedGroup, movedPane);
+    auto removed = workspace::RemovePaneTab(state.layout, retainedGroup, movedPane);
     EXPECT_TRUE(removed.IsOk()) << removed.GetError().Message();
     const auto movedGroup = AddNode(
-        state.layout.nodes, WorkspacePaneGroup{.tabs = {movedPane}, .activePane = movedPane});
+        state.layout.nodes, workspace::PaneGroup{.tabs = {movedPane}, .activePane = movedPane});
     const auto root =
         AddNode(state.layout.nodes,
-                WorkspaceBinarySplit{
+                workspace::BinarySplit{
                     .axis = axis, .first = retainedGroup, .second = movedGroup, .ratio = 0.5F});
     state.anchors.bottomStrip.root = root;
     return {.root = root, .retainedGroup = retainedGroup, .movedGroup = movedGroup};

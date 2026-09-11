@@ -16,7 +16,8 @@ constexpr auto Window(std::uint32_t index) -> duct::platform::WindowId {
     return {.index = index, .generation = 1};
 }
 
-auto Geometry(float width, float height, float dpi = 1.0F) -> SceneViewportPaneGeometry {
+auto Geometry(float width, float height, float dpi = 1.0F)
+    -> ::duct::editor::scene_viewport::PaneGeometry {
     return {
         .paneRect = {.min = {.x = 0.0F, .y = 0.0F}, .max = {.x = width, .y = height}},
         .imageRect = {.min = {.x = 0.0F, .y = 0.0F}, .max = {.x = width, .y = height}},
@@ -42,7 +43,7 @@ auto Frame() -> ProductFrameView {
 TEST(EditorSceneViewportIntegration, ProjectsOnlyRealFrameAndTextureFacts) {
     auto projection = SceneProjection::Project({
         .frame = Frame(),
-        .texture = {.state = SceneViewportTextureState::Valid,
+        .texture = {.state = ::duct::editor::scene_viewport::TextureState::Valid,
                     .texture = {.index = 4, .generation = 2}},
     });
 
@@ -53,24 +54,25 @@ TEST(EditorSceneViewportIntegration, ProjectsOnlyRealFrameAndTextureFacts) {
     EXPECT_EQ(view.viewport.stats[2], "FOV 90.0°");
     EXPECT_FALSE(view.viewport.layoutControlEnabled);
     EXPECT_FALSE(view.viewport.transportControlsEnabled);
-    EXPECT_EQ(view.texture.state, SceneViewportTextureState::Valid);
+    EXPECT_EQ(view.texture.state, ::duct::editor::scene_viewport::TextureState::Valid);
 
     auto lost = Frame();
     lost.viewportDiagnostic = ViewportPreviewDiagnosticState::DeviceLost;
     lost.viewportDiagnosticMessage = "GPU device lost";
-    EXPECT_TRUE(
-        SceneProjection::Project({.frame = lost,
-                                        .texture = {.state = SceneViewportTextureState::Valid,
-                                                    .texture = {.index = 4, .generation = 2}}})
-            .IsErr());
-    EXPECT_TRUE(
-        SceneProjection::Project({.frame = Frame(),
-                                        .texture = {.state = SceneViewportTextureState::Valid,
-                                                    .texture = {.index = 4, .generation = 2},
-                                                    .unavailableReason = "stale failure"}})
-            .IsErr());
+    EXPECT_TRUE(SceneProjection::Project(
+                    {.frame = lost,
+                     .texture = {.state = ::duct::editor::scene_viewport::TextureState::Valid,
+                                 .texture = {.index = 4, .generation = 2}}})
+                    .IsErr());
+    EXPECT_TRUE(SceneProjection::Project(
+                    {.frame = Frame(),
+                     .texture = {.state = ::duct::editor::scene_viewport::TextureState::Valid,
+                                 .texture = {.index = 4, .generation = 2},
+                                 .unavailableReason = "stale failure"}})
+                    .IsErr());
     auto unavailable = SceneProjection::Project(
-        {.frame = lost, .texture = {.state = SceneViewportTextureState::Unavailable}});
+        {.frame = lost,
+         .texture = {.state = ::duct::editor::scene_viewport::TextureState::Unavailable}});
     ASSERT_TRUE(unavailable.IsOk()) << unavailable.GetError().Message();
     EXPECT_EQ(unavailable.Unwrap().View().texture.unavailableReason, "GPU device lost");
 }
@@ -78,22 +80,24 @@ TEST(EditorSceneViewportIntegration, ProjectsOnlyRealFrameAndTextureFacts) {
 TEST(EditorSceneViewportIntegration, DispatchesUiStateAtomicallyAndRejectsFakeTransport) {
     SceneViewportUiState state{};
     const std::array valid{
-        SceneViewportIntent{
-            SetSceneViewportLayoutIntent{.mode = SceneViewportLayoutMode::Quad}},
-        SceneViewportIntent{SelectSceneViewportCellIntent{.stableId = "front"}},
+        ::duct::editor::scene_viewport::Intent{::duct::editor::scene_viewport::SetLayoutIntent{
+            .mode = ::duct::editor::scene_viewport::LayoutMode::Quad}},
+        ::duct::editor::scene_viewport::Intent{
+            ::duct::editor::scene_viewport::SelectCellIntent{.stableId = "front"}},
     };
     ASSERT_TRUE(
         DispatchSceneViewportIntents(state, valid, {.capabilities = {.layoutControl = true}})
             .IsOk());
-    EXPECT_EQ(state.layoutMode, SceneViewportLayoutMode::Quad);
+    EXPECT_EQ(state.layoutMode, ::duct::editor::scene_viewport::LayoutMode::Quad);
     EXPECT_EQ(state.activeView, SceneViewportView::Front);
 
     const auto before = state;
     const std::array invalid{
-        SceneViewportIntent{
-            SetSceneViewportLayoutIntent{.mode = SceneViewportLayoutMode::Single}},
-        SceneViewportIntent{RequestSceneViewportTransportIntent{
-            .action = SceneViewportTransportAction::Play}},
+        ::duct::editor::scene_viewport::Intent{::duct::editor::scene_viewport::SetLayoutIntent{
+            .mode = ::duct::editor::scene_viewport::LayoutMode::Single}},
+        ::duct::editor::scene_viewport::Intent{
+            ::duct::editor::scene_viewport::RequestTransportIntent{
+                .action = ::duct::editor::scene_viewport::TransportAction::Play}},
     };
     EXPECT_TRUE(
         DispatchSceneViewportIntents(

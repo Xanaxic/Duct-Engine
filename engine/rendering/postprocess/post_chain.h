@@ -14,17 +14,17 @@
 #include <vector>
 
 namespace duct::frame_graph {
-class FrameGraph;
+class Graph;
 } // namespace duct::frame_graph
 
 namespace duct::gpu_runtime {
-class GpuRuntime;
+class Runtime;
 } // namespace duct::gpu_runtime
 
 namespace duct::postprocess {
 
 struct PostChainConfig {
-    gpu_runtime::GpuRuntime* gpuRuntime = nullptr;
+    gpu_runtime::Runtime* gpuRuntime = nullptr;
     ShaderBytecodeView tonemapVertexShader{};
     ShaderBytecodeView tonemapFragmentShader{};
 };
@@ -40,10 +40,9 @@ class PostChain final {
     [[nodiscard]] auto Configure(const PostChainConfig& config) -> Result<void>;
     [[nodiscard]] auto Prepare(rhi::Format outputFormat) -> Result<void>;
     [[nodiscard]] auto BindSceneColor(rhi::TextureHandle physicalizedSceneColor) -> Result<void>;
-    [[nodiscard]] auto Build(frame_graph::FrameGraph& frameGraph,
+    [[nodiscard]] auto Build(frame_graph::Graph& frameGraph,
                              const render::ColorGraphBinding& sceneColor,
-                             const render::ColorGraphBinding& displayColor)
-        -> Result<Image>;
+                             const render::ColorGraphBinding& displayColor) -> Result<Image>;
     void DestroyResourcesOrFatal() noexcept;
 
     [[nodiscard]] auto HasPreparedTonemap() const noexcept -> bool;
@@ -52,7 +51,7 @@ class PostChain final {
   private:
     [[nodiscard]] auto RecreateTonemapResources(rhi::Format outputFormat) -> Result<void>;
 
-    gpu_runtime::GpuRuntime* gpuRuntime_ = nullptr;
+    gpu_runtime::Runtime* gpuRuntime_ = nullptr;
     TonemapPassResources tonemapResources_{};
     std::vector<std::byte> tonemapVertexShaderBytecode_{};
     std::vector<std::byte> tonemapFragmentShaderBytecode_{};

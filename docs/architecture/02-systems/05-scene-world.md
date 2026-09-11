@@ -28,7 +28,7 @@ standards:
 - `04-ecs.md` — 所有数据以 Component 形式存储，通过 System 驱动
 - `02-core-foundation.md` — Math、Job System
 - `14-serialization.md` — Scene v6 使用 TypeRegistry/BinaryWriter/BinaryReader 序列化 Transform、可选渲染组件与场景元数据；Scene 不拥有全局序列化格式演进策略
-- `06-resource.md` — MeshRenderer 组件持有 Mesh/Material 的 `ResourceRef<T>`；Scene 不负责资源加载、GPU 上传或资源序列化
+- `06-resource.md` — MeshRenderer 组件持有 Mesh/Material 的 `resource::Ref<T>`；Scene 不负责资源加载、GPU 上传或资源序列化
 - `identity-handles.md` — 区分 runtime `EntityHandle`、`ResourceHandle<T>` 与可落盘 persistent ID
 - `scene-identity-prefab.md` — 已落地的 `SceneEntityId` foundation，以及 planned Prefab、override 和 save-delta 身份边界
 
@@ -42,13 +42,13 @@ standards:
 |------|---------|----------|
 | Runtime entity | 使用 `ecs::EntityHandle` 访问当前 `ecs::World` 中的实体。 | 仍只作为 runtime handle，不可作为持久身份。 |
 | Serializer | v6 格式（`kSceneFormatVersion == 6`）写入 `SceneEntityId` table + 自描述 component record 流；父子关系以 `SceneEntityId` 重建；可持久化组件为 Transform、MeshRenderer、DirectionalLight、EnvironmentComponent（显式分类表登记，有实例才有记录，无占位行）。当前 build 不认识的组件无损直通：保留 opaque payload，加载成功并逐条进入 `LoadReport`，保存时原样写回。仓库没有历史 record-order scene 资产集，runtime 不维护旧布局兼容分支（无 v5 reader）。 | 后续 prefab/save-delta/cross-scene 引用继续基于 persistent id，不回退到 record index。 |
-| Scene entity identity | 已实现 `SceneEntityId` + `SceneId` 纯数据 Component；`SceneWorld` 维护 `SceneEntityId <-> EntityHandle` runtime remap。 | Prefab instance ID、override path、cross-scene reference、save-delta identity 仍 planned。 |
-| Resource references | `ResourceRef<T>` 可落盘部分仅为 `AssetId`；`cachedHandle` 反序列化后必须重新 resolve。 | 长期可考虑纯 `AssetRef<T>` 与 runtime resolved ref 分离。 |
+| Scene entity identity | 已实现 `SceneEntityId` + `SceneId` 纯数据 Component；`scene::World` 维护 `SceneEntityId <-> EntityHandle` runtime remap。 | Prefab instance ID、override path、cross-scene reference、save-delta identity 仍 planned。 |
+| Resource references | `resource::Ref<T>` 可落盘部分仅为 `AssetId`；`cachedHandle` 反序列化后必须重新 resolve。 | 长期可考虑纯 `AssetRef<T>` 与 runtime resolved ref 分离。 |
 | Name/Tag | Name/Tag 是 lookup/editor metadata。 | 不得用作 persistent scene identity 或 prefab override path。 |
 | Prefab | 尚无 prefab asset、instance、variant、nested prefab 或 override path 格式。 | 以 `scene-identity-prefab.md` 为准。 |
 
 Scene v6 的序列化能力保证 Transform/MeshRenderer/DirectionalLight/EnvironmentComponent 数据与 `SceneEntityId`
-稳定保存/加载，且未知组件按"显式记录、显式呈现、原样保真"直通（`LoadReport` + `SceneWorld`
+稳定保存/加载，且未知组件按"显式记录、显式呈现、原样保真"直通（`LoadReport` + `scene::World`
 unknown store；Inspector 仅以 identity status 字符串标示）。它不保证 record order、runtime
 `EntityHandle`、Name、Tag 或 hierarchy path 在编辑器会话、
 存档、Prefab override、跨场景引用中稳定。
@@ -62,14 +62,14 @@ typeHash 第二条记录的已知类型时，payload 按原样进入 ECS World �
 `UnknownComponentStore`（随 World move 一起换场景）。同一 `(SceneEntityId, typeHash)`
 在文件中最多一次（schemaVersion 不参与唯一性）；当前 typed 实例与同 typeHash 的 unknown
 并存时 Save `Err`。`LoadReport` 仍按 `(typeHash, schemaVersion)` 聚合，Save 原样写回。
-`SceneWorld::DestroyEntity` 在销毁子树时同步清除对应 unknown 记录。store 含不在 live
+`scene::World::DestroyEntity` 在销毁子树时同步清除对应 unknown 记录。store 含不在 live
 save set 的 `SceneEntityId` 时 Save `Err`。
 
 ### CV-6 会话快照与删除原语
 
-`SceneWorld::InitializeSnapshotCodecs()` 是显式、可失败且幂等的会话初始化步骤；它只登记
+`scene::World::InitializeSnapshotCodecs()` 是显式、可失败且幂等的会话初始化步骤；它只登记
 Scene-owned 默认 codec。Camera codec 由 `duct_camera` 的
-`RegisterSceneSnapshot(SceneWorld&)` 从上层会话调用，`duct_scene` 不反向依赖 camera。
+`RegisterSceneSnapshot(scene::World&)` 从上层会话调用，`duct_scene` 不反向依赖 camera。
 codec registry 使用现有 `ComponentTypeIdOf<T>()` 身份域，并提供只读 diagnostic name 查询；不同
 diagnostic name 的同类型冲突会显式失败；同名但不同实现无法通过当前诊断身份区分，这是当前限制。
 
@@ -144,7 +144,7 @@ Component Transform:
 Component LocalToWorld:
   matrix: float4x4
 
-// SceneWorld 创建的 runtime entity 默认带有该组件。
+// scene::World 创建的 runtime entity 默认带有该组件。
 // 由 System "ComputeWorldTransforms" 写入；系统执行期不结构性 add/remove 该组件。
 ```
 
@@ -152,12 +152,12 @@ Component LocalToWorld:
 
 ```
 Component MeshRenderer:
-  meshRef: ResourceRef<MeshResource>
-  materialRef: ResourceRef<MaterialResource>
+  meshRef: resource::Ref<MeshResource>
+  materialRef: resource::Ref<MaterialResource>
   visible: bool = true
 
-// Null ResourceRef 是合法状态；Scene Renderer 跳过未绑定 mesh/material 的实体。
-// Serializer 只保存 ResourceRef 的 AssetId；cached ResourceHandle 是 runtime cache，反序列化后必须重新 resolve。
+// Null resource::Ref 是合法状态；Scene Renderer 跳过未绑定 mesh/material 的实体。
+// Serializer 只保存 resource::Ref 的 AssetId；cached ResourceHandle 是 runtime cache，反序列化后必须重新 resolve。
 // Serializer v6 对存在该组件的实体写一条自描述 record；无组件的实体不写占位行。
 ```
 
@@ -178,11 +178,11 @@ Component DirectionalLight:
 
 ```
 Component EnvironmentComponent:
-  environment: ResourceRef<EnvironmentResource>
+  environment: resource::Ref<EnvironmentResource>
   isActive: bool = true
 
 // 纯数据 Component。Scene 只保存当前 active environment 的资源引用输入；
-// 多 active environment、空 ResourceRef 和 GPU 绑定错误由 Scene Renderer 显式诊断。
+// 多 active environment、空 resource::Ref 和 GPU 绑定错误由 Scene Renderer 显式诊断。
 // Serializer v6 对存在该组件的实体写一条自描述 record；无组件的实体不写占位行。
 ```
 
@@ -196,7 +196,7 @@ Component Children:
   entities: Entity[]  // runtime 子 EntityHandle 列表；不落盘为持久身份
 ```
 
-`Children.entities` 的顺序是当前运行时会话内的显式 sibling order。`SceneWorld::SetParent`
+`Children.entities` 的顺序是当前运行时会话内的显式 sibling order。`scene::World::SetParent`
 保持 append 语义；`SetParentAt(child, parent, siblingIndex)` 在移除 child 后的目标列表中
 按指定序位插入，并在任何结构修改前完成实体、循环、dirty queue、双向层级一致性与索引范围
 校验。Editor undo/redo 通过该 owner 原语恢复会话内顺序，不得直接改写 `Parent` / `Children`。
@@ -204,9 +204,9 @@ Serializer v6 只按持久 parent ID 重建层级，不承诺 sibling order 跨 
 
 **脏标记**：当 `LocalTransform` 被修改时，设置 `TransformDirty.value = true`。
 `TransformDirty` 是稳定运行时状态组件，不通过 add/remove 表示每帧 dirty 状态。
-`SceneWorld` 同步维护 runtime-only `TransformDirtyQueue`（vector + sparse set 去重），
+`scene::World` 同步维护 runtime-only `TransformDirtyQueue`（vector + sparse set 去重），
 使 `ComputeWorldTransforms` 能按本帧实际 dirty entity 集合处理，而不是每帧全量扫描
-所有带 `TransformDirty` 的实体。`SceneWorld` 构造期安装该 queue；公有 dirty API 只消费
+所有带 `TransformDirty` 的实体。`scene::World` 构造期安装该 queue；公有 dirty API 只消费
 已装配 queue，不做缺失兜底。`ValidateTransformDirtyTarget()` 暴露同一组前置检查，供上层编辑命令
 在修改 `Transform` 前预检；它不创建组件或 queue，也不标 dirty。`ComputeWorldTransforms` 要求该 queue singleton 已装配；
 缺失时视为 scene runtime mis-wire，记录错误并在 debug/development 触发断言。
@@ -214,8 +214,8 @@ Serializer v6 只按持久 parent ID 重建层级，不承诺 sibling order 跨 
 
 **编辑入口约束**：Editor / gizmo / inspector 等上层工具不得直接修改 `Transform` 后只手动写
 `TransformDirty.value = true`。所有 transform editing 必须走
-`SceneWorld::MarkTransformDirty(EntityHandle entity)` 或
-`SceneWorld::SetTransform(EntityHandle entity, Transform value)`，由入口同时更新 `Transform` 状态和
+`scene::World::MarkTransformDirty(EntityHandle entity)` 或
+`scene::World::SetTransform(EntityHandle entity, Transform value)`，由入口同时更新 `Transform` 状态和
 dirty queue。
 
 ### Tag
@@ -1195,7 +1195,7 @@ struct RaycastResult {
     uint32_t materialLayer;
 };
 
-class SceneWorld {
+class scene::World {
     // ... existing API ...
 
     // 统一射线检测 — 根据 collisionMask 路由到 Scene Octree / Physics / Terrain
@@ -1246,16 +1246,16 @@ class SceneWorld {
 // 生命周期
 // ═══════════════════════════════════════════
 
-SceneWorld::Create(world: ECSWorld&) → SceneWorld
-  // SceneWorld 绑定到已有 ECS World，不为 Entity 创建独立容器
+scene::World::Create(world: ECSWorld&) → scene::World
+  // scene::World 绑定到已有 ECS World，不为 Entity 创建独立容器
 
-SceneWorld::Shutdown() → void
+scene::World::Shutdown() → void
 
 // ───────────────────────────────────────────
 // Entity 创建（结果型，失败回滚）
 // ───────────────────────────────────────────
 
-SceneWorld:
+scene::World:
   CreateEntity() → Result<Entity>
     // 创建带 fresh SceneEntityId 的 runtime entity，并装配标准组件
     // (Transform / LocalToWorld / TransformDirty / SceneId) + 入队 dirty。
@@ -1270,7 +1270,7 @@ SceneWorld:
 // Transform 层级
 // ═══════════════════════════════════════════
 
-SceneWorld:
+scene::World:
   MarkTransformDirty(entity: Entity) → Result<void>
   SetTransform(entity: Entity, transform: Transform) → Result<void>
   SetParent(child: Entity, parent: Entity?) → Result<void>
@@ -1294,7 +1294,7 @@ Free dirty protocol helper:
 // Tag
 // ═══════════════════════════════════════════
 
-SceneWorld:
+scene::World:
   SetTag(entity: Entity, tag: string) → Result<void>   // 失败若 tag 已被占用
   RemoveTag(entity: Entity) → void
   FindByTag(tag: string) → Entity?                      // O(1)
@@ -1304,7 +1304,7 @@ SceneWorld:
 // 名称
 // ═══════════════════════════════════════════
 
-SceneWorld:
+scene::World:
   SetName(entity: Entity, name: string) → void
   GetName(entity: Entity) → string
   FindByName(name: string) → Entity?                    // 首个匹配（可能有重名）
@@ -1314,7 +1314,7 @@ SceneWorld:
 // Layer
 // ═══════════════════════════════════════════
 
-SceneWorld:
+scene::World:
   SetCollisionLayer(entity: Entity, mask: uint32) → void
   GetCollisionLayer(entity: Entity) → uint32
   SetSceneLayer(entity: Entity, editLayer: uint8, loadLayer: uint8, renderLayer: uint8) → void
@@ -1324,7 +1324,7 @@ SceneWorld:
 // 空间查询
 // ═══════════════════════════════════════════
 
-SceneWorld:
+scene::World:
   Raycast(request: RaycastRequest) → RaycastResult
   RaycastAll(request: RaycastRequest) → vector<RaycastResult>
   SphereOverlap(center: float3, radius: float, layerMask: uint32 = COLLISION_ALL) → vector<Entity>
@@ -1335,7 +1335,7 @@ SceneWorld:
 // 地形委托
 // ═══════════════════════════════════════════
 
-SceneWorld:
+scene::World:
   GetTerrainHeight(worldX: float, worldZ: float) → float
   GetTerrainNormal(worldX: float, worldZ: float) → float3
   GetTerrainMaterialLayer(worldX: float, worldZ: float) → uint32_t
@@ -1344,7 +1344,7 @@ SceneWorld:
 // 导航委托
 // ═══════════════════════════════════════════
 
-SceneWorld:
+scene::World:
   FindPath(start: float3, end: float3) → vector<float3>
   GetClosestNavMeshPoint(point: float3) → float3
 
@@ -1352,7 +1352,7 @@ SceneWorld:
 // Variant
 // ═══════════════════════════════════════════
 
-SceneWorld:
+scene::World:
   SetGlobalVariant(group: VariantGroup, state: uint32) → void
   GetGlobalVariant(group: VariantGroup) → uint32
 
@@ -1360,7 +1360,7 @@ SceneWorld:
 // 空间查询注册
 // ═══════════════════════════════════════════
 
-SceneWorld:
+scene::World:
   RegisterSpatialProvider(provider: ISpatialProvider*) → void
   UnregisterSpatialProvider(provider: ISpatialProvider*) → void
 
@@ -1368,7 +1368,7 @@ SceneWorld:
 // 调试
 // ═══════════════════════════════════════════
 
-SceneWorld:
+scene::World:
   GetOctreeStats() → OctreeStats    // 节点数、深度、Entity 分布
   DrawOctreeDebug(debugRenderer)    // 可视化 Octree 结构（编辑器调试用）
   GetVisibleEntityCount() → int     // 当前帧可见 Entity 数量

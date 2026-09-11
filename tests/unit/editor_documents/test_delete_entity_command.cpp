@@ -41,7 +41,7 @@ class DeleteEntityCommandTest : public ::testing::Test {
     void SetUp() override { ASSERT_TRUE(sceneWorld.InitializeSnapshotCodecs().IsOk()); }
 
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     duct::editor_framework::CommandStack commandStack;
 };
 

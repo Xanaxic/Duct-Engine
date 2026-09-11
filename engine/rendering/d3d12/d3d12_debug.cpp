@@ -17,7 +17,7 @@ namespace {
 
 } // namespace
 
-void SetD3D12ObjectName(ID3D12Object& object, const char* name, bool enableDebugLabels) noexcept {
+void SetObjectName(ID3D12Object& object, const char* name, bool enableDebugLabels) noexcept {
     if (!enableDebugLabels || name == nullptr || name[0] == '\0') {
         return;
     }

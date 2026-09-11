@@ -10,8 +10,8 @@ namespace {
 
 using namespace duct::editor;
 
-void ExpectTag(const ProjectManagerTagView& tag, std::string_view label,
-               ProjectManagerTagTone tone = ProjectManagerTagTone::Neutral) {
+void ExpectTag(const project_manager::TagView& tag, std::string_view label,
+               project_manager::TagTone tone = project_manager::TagTone::Neutral) {
     EXPECT_EQ(tag.label, label);
     EXPECT_EQ(tag.tone, tone);
 }
@@ -19,8 +19,8 @@ void ExpectTag(const ProjectManagerTagView& tag, std::string_view label,
 } // namespace
 
 TEST(ProjectManagerMockCatalog, PreservesExactApprovedProjectFixture) {
-    const auto content = ProjectManagerMockContentView();
-    ASSERT_TRUE(ValidateProjectManagerContentView(content).IsOk());
+    const auto content = project_manager::MockContentView();
+    ASSERT_TRUE(project_manager::ValidateContentView(content).IsOk());
     ASSERT_EQ(content.projects.size(), 5U);
 
     const auto& ocean = content.projects[0];
@@ -34,7 +34,7 @@ TEST(ProjectManagerMockCatalog, PreservesExactApprovedProjectFixture) {
     ASSERT_EQ(ocean.tags.size(), 3U);
     ExpectTag(ocean.tags[0], "C++");
     ExpectTag(ocean.tags[1], "Vulkan");
-    ExpectTag(ocean.tags[2], "WIP", ProjectManagerTagTone::Warning);
+    ExpectTag(ocean.tags[2], "WIP", project_manager::TagTone::Warning);
     EXPECT_EQ(ocean.engineVersion, "0.1.0-dev");
     EXPECT_EQ(ocean.created, "2026-06-18");
     EXPECT_EQ(ocean.lastEdited, "2026-07-02");
@@ -51,7 +51,7 @@ TEST(ProjectManagerMockCatalog, PreservesExactApprovedProjectFixture) {
     ASSERT_EQ(material.tags.size(), 3U);
     ExpectTag(material.tags[0], "C++");
     ExpectTag(material.tags[1], "Vulkan");
-    ExpectTag(material.tags[2], "Sample", ProjectManagerTagTone::Info);
+    ExpectTag(material.tags[2], "Sample", project_manager::TagTone::Info);
     EXPECT_EQ(material.engineVersion, "0.1.0-dev");
     EXPECT_EQ(material.created, "2026-06-20");
     EXPECT_EQ(material.lastEdited, "2026-07-01");
@@ -69,7 +69,7 @@ TEST(ProjectManagerMockCatalog, PreservesExactApprovedProjectFixture) {
     ExpectTag(sandbox.tags[0], "C++");
     ExpectTag(sandbox.tags[1], "Vulkan");
     ExpectTag(sandbox.tags[2], "Jolt");
-    ExpectTag(sandbox.tags[3], "WIP", ProjectManagerTagTone::Warning);
+    ExpectTag(sandbox.tags[3], "WIP", project_manager::TagTone::Warning);
     EXPECT_EQ(sandbox.engineVersion, "0.1.0-dev");
     EXPECT_EQ(sandbox.created, "2026-06-10");
     EXPECT_EQ(sandbox.lastEdited, "2026-06-29");
@@ -81,7 +81,7 @@ TEST(ProjectManagerMockCatalog, PreservesExactApprovedProjectFixture) {
     EXPECT_EQ(desert.path, R"(D:\project\Desert Test)");
     EXPECT_EQ(desert.meta, "Duct 0.0.9   |   Edited 2026-06-20 09:11");
     EXPECT_EQ(desert.status, "Needs Upgrade");
-    EXPECT_EQ(desert.statusTone, ProjectManagerTagTone::Warning);
+    EXPECT_EQ(desert.statusTone, project_manager::TagTone::Warning);
     EXPECT_FALSE(desert.favorite);
     EXPECT_FALSE(desert.missingPath);
     EXPECT_TRUE(desert.tags.empty());
@@ -96,7 +96,7 @@ TEST(ProjectManagerMockCatalog, PreservesExactApprovedProjectFixture) {
     EXPECT_EQ(old.path, R"(D:\backup\old_prototype)");
     EXPECT_EQ(old.meta, "Duct 0.0.7   |   Edited 2026-05-11 22:17");
     EXPECT_EQ(old.status, "Missing Path");
-    EXPECT_EQ(old.statusTone, ProjectManagerTagTone::Error);
+    EXPECT_EQ(old.statusTone, project_manager::TagTone::Error);
     EXPECT_FALSE(old.favorite);
     EXPECT_TRUE(old.missingPath);
     EXPECT_TRUE(old.tags.empty());
@@ -107,7 +107,7 @@ TEST(ProjectManagerMockCatalog, PreservesExactApprovedProjectFixture) {
 }
 
 TEST(ProjectManagerMockCatalog, ExplicitlySupportsEveryApprovedPreviewCapability) {
-    const auto capabilities = ProjectManagerMockContentView().capabilities;
+    const auto capabilities = project_manager::MockContentView().capabilities;
 
     EXPECT_TRUE(capabilities.newProject);
     EXPECT_TRUE(capabilities.importProject);
@@ -126,21 +126,21 @@ TEST(ProjectManagerMockCatalog, ExplicitlySupportsEveryApprovedPreviewCapability
 
 TEST(ProjectManagerMockCatalog, EmptyAndIndexErrorScenariosDoNotSynthesizeProjectRows) {
     const auto empty =
-        ProjectManagerPreviewContentView(ProjectManagerPreviewScenario::ProjectsEmpty);
+        project_manager::PreviewContentView(project_manager::PreviewScenario::ProjectsEmpty);
     const auto indexError =
-        ProjectManagerPreviewContentView(ProjectManagerPreviewScenario::RecentIndexError);
+        project_manager::PreviewContentView(project_manager::PreviewScenario::RecentIndexError);
 
     ASSERT_TRUE(empty.IsOk()) << empty.GetError().Message();
     ASSERT_TRUE(indexError.IsOk()) << indexError.GetError().Message();
     EXPECT_TRUE(empty.Unwrap().projects.empty());
     EXPECT_TRUE(indexError.Unwrap().projects.empty());
-    EXPECT_EQ(empty.Unwrap().templates.size(), ProjectManagerMockContentView().templates.size());
+    EXPECT_EQ(empty.Unwrap().templates.size(), project_manager::MockContentView().templates.size());
     EXPECT_EQ(indexError.Unwrap().templates.size(),
-              ProjectManagerMockContentView().templates.size());
+              project_manager::MockContentView().templates.size());
 }
 
 TEST(ProjectManagerMockCatalog, PreservesExactApprovedTemplateFixture) {
-    const auto content = ProjectManagerMockContentView();
+    const auto content = project_manager::MockContentView();
     ASSERT_EQ(content.templates.size(), 5U);
 
     constexpr std::array expectedIds{
@@ -163,8 +163,8 @@ TEST(ProjectManagerMockCatalog, PreservesExactApprovedTemplateFixture) {
     EXPECT_EQ(empty.category, "Built-in Template");
     EXPECT_EQ(empty.descriptionLine1, "Clean project with an empty");
     EXPECT_EQ(empty.descriptionLine2, "default scene.");
-    EXPECT_EQ(empty.source, ProjectManagerTemplateSource::BuiltIn);
-    ExpectTag(empty.tags[0], "Built-in", ProjectManagerTagTone::Warning);
+    EXPECT_EQ(empty.source, project_manager::TemplateSource::BuiltIn);
+    ExpectTag(empty.tags[0], "Built-in", project_manager::TagTone::Warning);
     ExpectTag(empty.tags[1], "Duct 0.1+");
     EXPECT_EQ(empty.includes[0], "Empty default scene");
     EXPECT_EQ(empty.includes[1], "Content and Config directories");
@@ -174,8 +174,8 @@ TEST(ProjectManagerMockCatalog, PreservesExactApprovedTemplateFixture) {
     EXPECT_EQ(basic.category, "Built-in Template");
     EXPECT_EQ(basic.descriptionLine1, "Starter scene with camera, light,");
     EXPECT_EQ(basic.descriptionLine2, "and test geometry.");
-    EXPECT_EQ(basic.source, ProjectManagerTemplateSource::BuiltIn);
-    ExpectTag(basic.tags[0], "Built-in", ProjectManagerTagTone::Warning);
+    EXPECT_EQ(basic.source, project_manager::TemplateSource::BuiltIn);
+    ExpectTag(basic.tags[0], "Built-in", project_manager::TagTone::Warning);
     ExpectTag(basic.tags[1], "Duct 0.1+");
     EXPECT_EQ(basic.includes[0], "Camera and directional light");
     EXPECT_EQ(basic.includes[1], "Primitive test scene");
@@ -185,9 +185,9 @@ TEST(ProjectManagerMockCatalog, PreservesExactApprovedTemplateFixture) {
     EXPECT_EQ(material.category, "Built-in Template");
     EXPECT_EQ(material.descriptionLine1, "Focused workspace for shader and");
     EXPECT_EQ(material.descriptionLine2, "material iteration.");
-    EXPECT_EQ(material.source, ProjectManagerTemplateSource::BuiltIn);
-    ExpectTag(material.tags[0], "Built-in", ProjectManagerTagTone::Warning);
-    ExpectTag(material.tags[1], "Rendering", ProjectManagerTagTone::Info);
+    EXPECT_EQ(material.source, project_manager::TemplateSource::BuiltIn);
+    ExpectTag(material.tags[0], "Built-in", project_manager::TagTone::Warning);
+    ExpectTag(material.tags[1], "Rendering", project_manager::TagTone::Info);
     EXPECT_EQ(material.includes[0], "Material preview scene");
     EXPECT_EQ(material.includes[1], "Lighting presets");
     EXPECT_EQ(material.includes[2], "Shader sample assets");
@@ -196,9 +196,9 @@ TEST(ProjectManagerMockCatalog, PreservesExactApprovedTemplateFixture) {
     EXPECT_EQ(firstPerson.category, "Custom Template");
     EXPECT_EQ(firstPerson.descriptionLine1, "Movement, camera, and basic");
     EXPECT_EQ(firstPerson.descriptionLine2, "interaction setup.");
-    EXPECT_EQ(firstPerson.source, ProjectManagerTemplateSource::Custom);
+    EXPECT_EQ(firstPerson.source, project_manager::TemplateSource::Custom);
     ExpectTag(firstPerson.tags[0], "Custom");
-    ExpectTag(firstPerson.tags[1], "Gameplay", ProjectManagerTagTone::Success);
+    ExpectTag(firstPerson.tags[1], "Gameplay", project_manager::TagTone::Success);
     EXPECT_EQ(firstPerson.includes[0], "First-person controller");
     EXPECT_EQ(firstPerson.includes[1], "Input action map");
     EXPECT_EQ(firstPerson.includes[2], "Interaction sample");
@@ -207,16 +207,16 @@ TEST(ProjectManagerMockCatalog, PreservesExactApprovedTemplateFixture) {
     EXPECT_EQ(physics.category, "Custom Template");
     EXPECT_EQ(physics.descriptionLine1, "Simple testbed for rigid bodies");
     EXPECT_EQ(physics.descriptionLine2, "and scene experiments.");
-    EXPECT_EQ(physics.source, ProjectManagerTemplateSource::Custom);
+    EXPECT_EQ(physics.source, project_manager::TemplateSource::Custom);
     ExpectTag(physics.tags[0], "Custom");
-    ExpectTag(physics.tags[1], "Jolt", ProjectManagerTagTone::Success);
+    ExpectTag(physics.tags[1], "Jolt", project_manager::TagTone::Success);
     EXPECT_EQ(physics.includes[0], "Rigid-body test scene");
     EXPECT_EQ(physics.includes[1], "Collision layers");
     EXPECT_EQ(physics.includes[2], "Physics debug setup");
 }
 
 TEST(ProjectManagerMockCatalog, PreservesExactApprovedSummaryCopy) {
-    const auto summary = ProjectManagerMockContentView().summary;
+    const auto summary = project_manager::MockContentView().summary;
 
     EXPECT_EQ(summary.statusEngineText, "Duct Engine 0.1.0-dev");
     EXPECT_EQ(summary.projectCountText, "4 projects indexed");

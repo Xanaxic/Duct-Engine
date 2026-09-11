@@ -24,8 +24,8 @@ struct SceneControlsProjection {
 };
 
 [[nodiscard]] auto ProjectSceneControls(ProductFrameView frame,
-                                               const WorkspaceToolStationState& toolStation,
-                                               const SceneControlsUiState& uiState)
+                                        const workspace::ToolStationState& toolStation,
+                                        const SceneControlsUiState& uiState)
     -> Result<SceneControlsProjection>;
 [[nodiscard]] auto ValidateSceneControlsUiState(const SceneControlsUiState& state)
     -> Result<void>;

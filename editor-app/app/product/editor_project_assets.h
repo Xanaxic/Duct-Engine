@@ -21,7 +21,7 @@ namespace duct::core {
 class TypeRegistry;
 }
 namespace duct::scene {
-class SceneWorld;
+class World;
 }
 
 namespace duct::io {
@@ -29,7 +29,7 @@ class VFS;
 }
 namespace duct::resource {
 class AssetRegistry;
-class ResourceRegistry;
+class Registry;
 } // namespace duct::resource
 
 namespace duct::editor_framework {
@@ -119,19 +119,19 @@ class ProjectAssets final {
             {}) -> Result<void>;
     [[nodiscard]] auto RegisterAuthoredSource(const std::filesystem::path& source) -> Result<void>;
     [[nodiscard]] auto PrepareMeshPlacement(const AssetDragPayload& payload,
-                                            resource::ResourceRegistry& resources)
+                                            resource::Registry& resources)
         -> Result<MeshPlacementAssets>;
-    [[nodiscard]] auto Trash(std::string_view stableId, const scene::SceneWorld& scene,
+    [[nodiscard]] auto Trash(std::string_view stableId, const scene::World& scene,
                              core::TypeRegistry& types) -> Result<void>;
     [[nodiscard]] auto PreviewTrashFolder(const std::filesystem::path& contentRelativeFolder,
-                                          const scene::SceneWorld& scene, core::TypeRegistry& types,
+                                          const scene::World& scene, core::TypeRegistry& types,
                                           const std::filesystem::path& activeSceneSource = {})
         -> Result<std::uint64_t>;
     void CancelTrashPreview(std::uint64_t requestId) noexcept;
     [[nodiscard]] auto TrashPreview() const noexcept
         -> const std::optional<FolderTrashPreviewResult>& { return trashPreview_; }
     [[nodiscard]] auto TrashFolder(const std::filesystem::path& contentRelativeFolder,
-                                   const scene::SceneWorld& scene, core::TypeRegistry& types,
+                                   const scene::World& scene, core::TypeRegistry& types,
                                    const std::filesystem::path& activeSceneSource = {})
         -> Result<void>;
     [[nodiscard]] auto Restore(std::string_view stableId) -> Result<void>;

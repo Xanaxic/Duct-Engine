@@ -16,15 +16,15 @@
 
 namespace duct::rhi::vulkan {
 
-class VulkanCommandList;
-class VulkanDevice;
+class CommandList;
+class Device;
 
-struct VulkanAbortPresentationImage {
+struct AbortPresentationImage {
     VkImage image = VK_NULL_HANDLE;
     VkImageLayout currentLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 };
 
-struct VulkanFrameExecutorCallbacks {
+struct FrameExecutorCallbacks {
     std::function<bool()> isDeviceLost;
     std::function<std::string(const char*)> deviceLostMessage;
     std::function<void(std::string)> recordDeviceLost;
@@ -35,26 +35,26 @@ struct VulkanFrameExecutorCallbacks {
     std::function<void(TextureHandle, VkImageLayout)> commitTextureLayout;
 };
 
-struct VulkanFrameExecutorInitInfo {
+struct FrameExecutorInitInfo {
     VkDevice device = VK_NULL_HANDLE;
     VkQueue graphicsQueue = VK_NULL_HANDLE;
     std::uint32_t graphicsQueueFamily = 0;
     std::uint32_t maxFramesInFlight = 1;
-    VulkanDevice& ownerDevice;
-    VulkanFrameExecutorCallbacks callbacks;
+    Device& ownerDevice;
+    FrameExecutorCallbacks callbacks;
 };
 
-class VulkanFrameExecutor {
+class FrameExecutor {
   public:
-    VulkanFrameExecutor() noexcept = default;
-    ~VulkanFrameExecutor();
+    FrameExecutor() noexcept = default;
+    ~FrameExecutor();
 
-    VulkanFrameExecutor(const VulkanFrameExecutor&) = delete;
-    auto operator=(const VulkanFrameExecutor&) -> VulkanFrameExecutor& = delete;
-    VulkanFrameExecutor(VulkanFrameExecutor&& other) = delete;
-    auto operator=(VulkanFrameExecutor&& other) -> VulkanFrameExecutor& = delete;
+    FrameExecutor(const FrameExecutor&) = delete;
+    auto operator=(const FrameExecutor&) -> FrameExecutor& = delete;
+    FrameExecutor(FrameExecutor&& other) = delete;
+    auto operator=(FrameExecutor&& other) -> FrameExecutor& = delete;
 
-    [[nodiscard]] auto Init(VulkanFrameExecutorInitInfo info) -> Result<void>;
+    [[nodiscard]] auto Init(FrameExecutorInitInfo info) -> Result<void>;
     void Shutdown() noexcept;
 
     [[nodiscard]] auto IsInitialized() const noexcept -> bool;
@@ -65,7 +65,7 @@ class VulkanFrameExecutor {
     [[nodiscard]] auto GetFramesInFlight() const noexcept -> std::uint32_t;
     [[nodiscard]] auto GetLastSubmittedFrameSlot() const noexcept -> std::uint32_t;
     [[nodiscard]] auto GetCurrentFrameSlot() const noexcept -> std::uint32_t;
-    [[nodiscard]] auto IsCurrentCommandList(const CommandList& commandList) const noexcept
+    [[nodiscard]] auto IsCurrentCommandList(const rhi::CommandList& commandList) const noexcept
         -> bool;
 
     // Waits for the next device-global frame slot without advancing or resetting its fence. Target
@@ -73,7 +73,7 @@ class VulkanFrameExecutor {
     [[nodiscard]] auto PrepareFrameSlot() -> Result<void>;
     void CancelFrameSlotPreparation() noexcept;
     [[nodiscard]] auto ActivatePreparedFrame() -> Result<FrameResourceContext>;
-    [[nodiscard]] auto AbortFrame(std::span<const VulkanAbortPresentationImage> images,
+    [[nodiscard]] auto AbortFrame(std::span<const AbortPresentationImage> images,
                                   std::span<const VkSemaphore> waitSemaphores,
                                   std::span<const VkSemaphore> signalSemaphores)
         -> Result<GpuProgressValue>;
@@ -89,19 +89,20 @@ class VulkanFrameExecutor {
         GpuQueueClass queue, const char* debugName) -> Result<GpuRetirementToken>;
 
     [[nodiscard]] auto GetFrameResourceContext() const -> Result<FrameResourceContext>;
-    [[nodiscard]] auto BeginCommandList() -> Result<CommandList*>;
-    [[nodiscard]] auto Submit(CommandList& cmdList, std::span<const VkSemaphore> waitSemaphores,
+    [[nodiscard]] auto BeginCommandList() -> Result<rhi::CommandList*>;
+    [[nodiscard]] auto Submit(rhi::CommandList& cmdList,
+                              std::span<const VkSemaphore> waitSemaphores,
                               std::span<const VkSemaphore> signalSemaphores)
         -> Result<GpuProgressValue>;
 
   private:
     [[nodiscard]] auto ValidateCallbacks() const -> Result<void>;
     void ResetFrameTracking(std::uint32_t framesInFlight);
-    [[nodiscard]] auto GetDeviceFrame(std::uint32_t frameSlot) noexcept -> VulkanDeviceFrameData*;
+    [[nodiscard]] auto GetDeviceFrame(std::uint32_t frameSlot) noexcept -> DeviceFrameData*;
     [[nodiscard]] auto GetDeviceFrame(std::uint32_t frameSlot) const noexcept
-        -> const VulkanDeviceFrameData*;
-    [[nodiscard]] auto GetCurrentDeviceFrame() noexcept -> VulkanDeviceFrameData&;
-    [[nodiscard]] auto GetCurrentDeviceFrame() const noexcept -> const VulkanDeviceFrameData&;
+        -> const DeviceFrameData*;
+    [[nodiscard]] auto GetCurrentDeviceFrame() noexcept -> DeviceFrameData&;
+    [[nodiscard]] auto GetCurrentDeviceFrame() const noexcept -> const DeviceFrameData&;
     [[nodiscard]] auto SubmitCommandBuffer(VkCommandBuffer commandBuffer,
                                            std::span<const VkSemaphore> waitSemaphores,
                                            std::span<const VkSemaphore> signalSemaphores)
@@ -118,14 +119,14 @@ class VulkanFrameExecutor {
     VkDevice device_ = VK_NULL_HANDLE;
     VkQueue graphicsQueue_ = VK_NULL_HANDLE;
     std::uint32_t graphicsQueueFamily_ = 0;
-    VulkanDevice* ownerDevice_ = nullptr;
-    VulkanFrameExecutorCallbacks callbacks_{};
+    Device* ownerDevice_ = nullptr;
+    FrameExecutorCallbacks callbacks_{};
 
     std::uint32_t maxFramesInFlight_ = 1;
     std::uint32_t currentFrameSlot_ = 0;
     std::uint32_t lastSubmittedFrameSlot_ = 0;
     bool frameInProgress_ = false;
-    std::vector<VulkanDeviceFrameData> deviceFrames_;
+    std::vector<DeviceFrameData> deviceFrames_;
     std::vector<std::uint64_t> submittedFrameSerials_;
     std::vector<GpuProgressValue> submittedFrameProgress_;
     GpuProgressValue lastSubmittedGpuProgress_{};
@@ -135,7 +136,7 @@ class VulkanFrameExecutor {
     bool gpuIdle_ = true;
     bool frameSlotPrepared_ = false;
 
-    std::unique_ptr<VulkanCommandList> currentCommandList_;
+    std::unique_ptr<CommandList> currentCommandList_;
 };
 
 } // namespace duct::rhi::vulkan

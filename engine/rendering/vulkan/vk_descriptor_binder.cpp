@@ -38,11 +38,11 @@ namespace {
 
 } // namespace
 
-VulkanDescriptorBinder::~VulkanDescriptorBinder() {
+DescriptorBinder::~DescriptorBinder() {
     Shutdown();
 }
 
-auto VulkanDescriptorBinder::Init(VulkanDescriptorBinderInitInfo info) -> Result<void> {
+auto DescriptorBinder::Init(DescriptorBinderInitInfo info) -> Result<void> {
     Shutdown();
 
     device_ = info.device;
@@ -62,13 +62,13 @@ auto VulkanDescriptorBinder::Init(VulkanDescriptorBinderInitInfo info) -> Result
     return Result<void>::Ok();
 }
 
-void VulkanDescriptorBinder::Shutdown() noexcept {
+void DescriptorBinder::Shutdown() noexcept {
     descriptorSets_.clear();
     freeDescriptorSetIndices_.clear();
     descriptorPoolManager_.Destroy();
 
     for (auto& entry : bindGroupLayouts_) {
-        entry.layout = VulkanDescriptorLayout{};
+        entry.layout = DescriptorLayout{};
         entry.bindings.clear();
         entry.inUse = false;
     }
@@ -79,7 +79,7 @@ void VulkanDescriptorBinder::Shutdown() noexcept {
     device_ = VK_NULL_HANDLE;
 }
 
-auto VulkanDescriptorBinder::CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
+auto DescriptorBinder::CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
     -> Result<BindGroupLayoutHandle> {
     if (device_ == VK_NULL_HANDLE) {
         return Result<BindGroupLayoutHandle>::Err(
@@ -91,7 +91,7 @@ auto VulkanDescriptorBinder::CreateBindGroupLayout(const BindGroupLayoutDesc& de
                                                   duct::ErrorSubsystem::Rendering);
     }
 
-    DUCT_TRY_ASSIGN(auto layout, VulkanDescriptorLayout::Create(device_, desc));
+    DUCT_TRY_ASSIGN(auto layout, DescriptorLayout::Create(device_, desc));
     std::vector<BindGroupLayoutEntry> bindings(desc.bindings.begin(), desc.bindings.end());
 
     std::uint32_t index = 0;
@@ -111,7 +111,7 @@ auto VulkanDescriptorBinder::CreateBindGroupLayout(const BindGroupLayoutDesc& de
     return Result<BindGroupLayoutHandle>::Ok(BindGroupLayoutHandle(index, generation));
 }
 
-void VulkanDescriptorBinder::DestroyBindGroupLayout(BindGroupLayoutHandle handle) noexcept {
+void DescriptorBinder::DestroyBindGroupLayout(BindGroupLayoutHandle handle) noexcept {
     if (!handle.IsValid() || handle.index >= bindGroupLayouts_.size()) {
         return;
     }
@@ -121,22 +121,21 @@ void VulkanDescriptorBinder::DestroyBindGroupLayout(BindGroupLayoutHandle handle
         return;
     }
 
-    entry.layout = VulkanDescriptorLayout{};
+    entry.layout = DescriptorLayout{};
     entry.bindings.clear();
     entry.inUse = false;
     ++entry.generation;
     freeDescriptorLayoutIndices_.push_back(handle.index);
 }
 
-auto VulkanDescriptorBinder::GetDescriptorLayout(BindGroupLayoutHandle handle)
-    -> Result<std::reference_wrapper<VulkanDescriptorLayout>> {
+auto DescriptorBinder::GetDescriptorLayout(BindGroupLayoutHandle handle)
+    -> Result<std::reference_wrapper<DescriptorLayout>> {
     return GetDescriptorLayoutEntry(handle, "GetDescriptorLayout").Map([&](auto slot) {
         return std::ref(slot.get().layout);
     });
 }
 
-auto VulkanDescriptorBinder::AllocateBindGroup(BindGroupLayoutHandle layout)
-    -> Result<BindGroupHandle> {
+auto DescriptorBinder::AllocateBindGroup(BindGroupLayoutHandle layout) -> Result<BindGroupHandle> {
     if (device_ == VK_NULL_HANDLE) {
         return Result<BindGroupHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                             duct::ErrorSubsystem::Rendering);
@@ -186,7 +185,7 @@ auto VulkanDescriptorBinder::AllocateBindGroup(BindGroupLayoutHandle layout)
     return Result<BindGroupHandle>::Ok(BindGroupHandle(index, generation));
 }
 
-void VulkanDescriptorBinder::FreeBindGroup(BindGroupHandle set) noexcept {
+void DescriptorBinder::FreeBindGroup(BindGroupHandle set) noexcept {
     if (!set.IsValid() || set.index >= descriptorSets_.size()) {
         return;
     }
@@ -212,13 +211,13 @@ void VulkanDescriptorBinder::FreeBindGroup(BindGroupHandle set) noexcept {
     freeDescriptorSetIndices_.push_back(set.index);
 }
 
-auto VulkanDescriptorBinder::GetDescriptorSet(BindGroupHandle handle) -> Result<VkDescriptorSet> {
+auto DescriptorBinder::GetDescriptorSet(BindGroupHandle handle) -> Result<VkDescriptorSet> {
     return GetDescriptorSetEntry(handle, "GetDescriptorSet").Map([&](auto slot) {
         return slot.get().vkSet;
     });
 }
 
-auto VulkanDescriptorBinder::ValidateBindGroupBinding(
+auto DescriptorBinder::ValidateBindGroupBinding(
     std::uint32_t groupIndex, std::span<const BindGroupLayoutHandle> pipelineLayoutSlots,
     BindGroupHandle bindGroup) -> Result<VkDescriptorSet> {
     auto bindGroupEntryResult = GetDescriptorSetEntry(bindGroup, "SetBindGroup");
@@ -241,8 +240,7 @@ auto VulkanDescriptorBinder::ValidateBindGroupBinding(
     return Result<VkDescriptorSet>::Ok(bindGroupEntry.vkSet);
 }
 
-auto VulkanDescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> writes)
-    -> Result<void> {
+auto DescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<void> {
     if (device_ == VK_NULL_HANDLE) {
         return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                  duct::ErrorSubsystem::Rendering);
@@ -396,7 +394,7 @@ auto VulkanDescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> wri
     return Result<void>::Ok();
 }
 
-auto VulkanDescriptorBinder::ValidateCallbacks() const -> Result<void> {
+auto DescriptorBinder::ValidateCallbacks() const -> Result<void> {
     if (!callbacks_.isDeviceLost || !callbacks_.deviceLostMessage || !callbacks_.getBuffer ||
         !callbacks_.getBufferInfo || !callbacks_.getTexture || !callbacks_.getTextureInfo ||
         !callbacks_.getSampler) {
@@ -407,16 +405,15 @@ auto VulkanDescriptorBinder::ValidateCallbacks() const -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto VulkanDescriptorBinder::IsDeviceLost() const noexcept -> bool {
+auto DescriptorBinder::IsDeviceLost() const noexcept -> bool {
     return callbacks_.isDeviceLost();
 }
 
-auto VulkanDescriptorBinder::DeviceLostMessage(const char* operation) const -> std::string {
+auto DescriptorBinder::DeviceLostMessage(const char* operation) const -> std::string {
     return callbacks_.deviceLostMessage(operation);
 }
 
-auto VulkanDescriptorBinder::GetDescriptorLayoutEntry(BindGroupLayoutHandle handle,
-                                                      const char* operation)
+auto DescriptorBinder::GetDescriptorLayoutEntry(BindGroupLayoutHandle handle, const char* operation)
     -> Result<std::reference_wrapper<DescriptorLayoutEntry>> {
     if (device_ == VK_NULL_HANDLE) {
         return Result<std::reference_wrapper<DescriptorLayoutEntry>>::Err(
@@ -448,7 +445,7 @@ auto VulkanDescriptorBinder::GetDescriptorLayoutEntry(BindGroupLayoutHandle hand
     return Result<std::reference_wrapper<DescriptorLayoutEntry>>::Ok(std::ref(entry));
 }
 
-auto VulkanDescriptorBinder::GetDescriptorSetEntry(BindGroupHandle handle, const char* operation)
+auto DescriptorBinder::GetDescriptorSetEntry(BindGroupHandle handle, const char* operation)
     -> Result<std::reference_wrapper<DescriptorSetEntry>> {
     if (device_ == VK_NULL_HANDLE) {
         return Result<std::reference_wrapper<DescriptorSetEntry>>::Err(

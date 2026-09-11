@@ -141,41 +141,41 @@ auto InitializeEngineResources(resource::AssetRegistry& assetRegistry,
     DUCT_TRY(vfs.Mount(mountDesc), "Failed to mount engine resource root");
 
     DUCT_TRY(assetRegistry.RegisterAsset(
-                scene_renderer::kBrdfLutAssetId, scene_renderer::kBrdfLutVfsPath,
-                resource::ResourceTraits<resource::TextureResource>::GetTypeHash()),
-            "Failed to register BRDF LUT builtin asset");
+                 scene_renderer::kBrdfLutAssetId, scene_renderer::kBrdfLutVfsPath,
+                 resource::Traits<resource::TextureResource>::GetTypeHash()),
+             "Failed to register BRDF LUT builtin asset");
+
+    DUCT_TRY(
+        assetRegistry.RegisterAsset(scene_renderer::kDefaultEnvironmentAssetId,
+                                    scene_renderer::kDefaultEnvironmentVfsPath,
+                                    resource::Traits<resource::EnvironmentResource>::GetTypeHash()),
+        "Failed to register default environment builtin asset");
+
+    DUCT_TRY(assetRegistry.RegisterAsset(scene_renderer::kPreviewMeshAssetId,
+                                         scene_renderer::kPreviewMeshVfsPath,
+                                         resource::Traits<resource::MeshResource>::GetTypeHash()),
+             "Failed to register preview mesh builtin asset");
 
     DUCT_TRY(assetRegistry.RegisterAsset(
-                scene_renderer::kDefaultEnvironmentAssetId,
-                scene_renderer::kDefaultEnvironmentVfsPath,
-                resource::ResourceTraits<resource::EnvironmentResource>::GetTypeHash()),
-            "Failed to register default environment builtin asset");
+                 scene_renderer::kPreviewTextureAssetId, scene_renderer::kPreviewTextureVfsPath,
+                 resource::Traits<resource::TextureResource>::GetTypeHash()),
+             "Failed to register preview texture builtin asset");
 
     DUCT_TRY(assetRegistry.RegisterAsset(
-                scene_renderer::kPreviewMeshAssetId, scene_renderer::kPreviewMeshVfsPath,
-                resource::ResourceTraits<resource::MeshResource>::GetTypeHash()),
-            "Failed to register preview mesh builtin asset");
+                 scene_renderer::kPreviewMaterialAssetId, scene_renderer::kPreviewMaterialVfsPath,
+                 resource::Traits<resource::MaterialResource>::GetTypeHash()),
+             "Failed to register preview material builtin asset");
 
-    DUCT_TRY(assetRegistry.RegisterAsset(
-                scene_renderer::kPreviewTextureAssetId, scene_renderer::kPreviewTextureVfsPath,
-                resource::ResourceTraits<resource::TextureResource>::GetTypeHash()),
-            "Failed to register preview texture builtin asset");
+    DUCT_TRY(assetRegistry.RegisterAsset(scene_renderer::kEditorBoxMeshAssetId,
+                                         scene_renderer::kEditorBoxMeshVfsPath,
+                                         resource::Traits<resource::MeshResource>::GetTypeHash()),
+             "Failed to register editor box mesh builtin asset");
 
-    DUCT_TRY(assetRegistry.RegisterAsset(
-                scene_renderer::kPreviewMaterialAssetId, scene_renderer::kPreviewMaterialVfsPath,
-                resource::ResourceTraits<resource::MaterialResource>::GetTypeHash()),
-            "Failed to register preview material builtin asset");
-
-    DUCT_TRY(assetRegistry.RegisterAsset(
-                scene_renderer::kEditorBoxMeshAssetId, scene_renderer::kEditorBoxMeshVfsPath,
-                resource::ResourceTraits<resource::MeshResource>::GetTypeHash()),
-            "Failed to register editor box mesh builtin asset");
-
-    DUCT_TRY(assetRegistry.RegisterAsset(
-                scene_renderer::kEditorBoxMaterialAssetId,
-                scene_renderer::kEditorBoxMaterialVfsPath,
-                resource::ResourceTraits<resource::MaterialResource>::GetTypeHash()),
-            "Failed to register editor box material builtin asset");
+    DUCT_TRY(
+        assetRegistry.RegisterAsset(scene_renderer::kEditorBoxMaterialAssetId,
+                                    scene_renderer::kEditorBoxMaterialVfsPath,
+                                    resource::Traits<resource::MaterialResource>::GetTypeHash()),
+        "Failed to register editor box material builtin asset");
 
     return Result<void>::Ok();
 }
@@ -491,7 +491,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
 
     // 3. Create Platform
     DUCT_TRY(beginApplicationGate(InitializePlatformGate()));
-    const platform::PlatformInitDesc platformDesc{
+    const platform::InitDesc platformDesc{
         .appName = config.window.title.c_str(),
         .windowSystemPreference = desc.windowSystemPreference,
         .pointerRouting = desc.pointerRoutingPolicy,
@@ -603,9 +603,8 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
     DUCT_TRY(beginApplicationGate(InitializeRuntimeServicesGate()));
     DUCT_TRY(runtimeState->jobSystem.Initialize(jobs::JobSystemDesc{}),
              "Failed to initialize JobSystem");
-    runtimeState->resourceRegistry =
-        std::make_unique<resource::ResourceRegistry>(runtimeState->vfs);
-    runtimeState->sceneWorld = std::make_unique<scene::SceneWorld>(runtimeState->world);
+    runtimeState->resourceRegistry = std::make_unique<resource::Registry>(runtimeState->vfs);
+    runtimeState->sceneWorld = std::make_unique<scene::World>(runtimeState->world);
     runtimeState->computeWorldTransforms =
         std::make_unique<scene::ComputeWorldTransforms>(runtimeState->world);
     runtimeState->cameraSystem = std::make_unique<camera::CameraSystem>(runtimeState->world);
@@ -624,15 +623,14 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
 
     DUCT_TRY(beginApplicationGate(CreateGpuRuntimeGate()));
     if (rhiDevice) {
-        const gpu_runtime::GpuRuntimeCreateDesc gpuRuntimeDesc{
+        const gpu_runtime::CreateDesc gpuRuntimeDesc{
             .device = rhiDevice.get(),
             .debugName = "application_gpu_runtime",
         };
-        DUCT_TRY_ASSIGN(auto createdRuntime,
-                        gpu_runtime::GpuRuntime::Create(gpuRuntimeDesc),
+        DUCT_TRY_ASSIGN(auto createdRuntime, gpu_runtime::Runtime::Create(gpuRuntimeDesc),
                         "Failed to create GpuRuntime");
         runtimeState->gpuRuntime =
-            std::make_unique<gpu_runtime::GpuRuntime>(std::move(createdRuntime));
+            std::make_unique<gpu_runtime::Runtime>(std::move(createdRuntime));
 
         DUCT_TRY(completeApplicationGate());
 

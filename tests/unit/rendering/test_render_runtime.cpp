@@ -100,7 +100,7 @@ struct RuntimePipelineRegistration {
 
 void SelectForwardPipeline(duct::render_runtime::CreateDesc& desc,
                            const RuntimePipelineRegistration& registration) {
-    desc.pipelineId = duct::render_pipeline_forward::kForwardRenderPipelineId;
+    desc.pipelineId = duct::render_pipeline_forward::kRenderPipelineId;
     desc.pipelineRegistry = &registration.registry;
 }
 
@@ -115,13 +115,13 @@ void MountEnvironmentTestResources(duct::io::VFS& vfs,
 
     auto registerBrdf = assetRegistry.RegisterAsset(
         duct::scene_renderer::kBrdfLutAssetId, duct::scene_renderer::kBrdfLutVfsPath,
-        duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeHash());
+        duct::resource::Traits<duct::resource::TextureResource>::GetTypeHash());
     ASSERT_TRUE(registerBrdf.IsOk()) << registerBrdf.GetError().Message();
 
     auto registerEnvironment = assetRegistry.RegisterAsset(
         duct::scene_renderer::kDefaultEnvironmentAssetId,
         duct::scene_renderer::kDefaultEnvironmentVfsPath,
-        duct::resource::ResourceTraits<duct::resource::EnvironmentResource>::GetTypeHash());
+        duct::resource::Traits<duct::resource::EnvironmentResource>::GetTypeHash());
     ASSERT_TRUE(registerEnvironment.IsOk()) << registerEnvironment.GetError().Message();
 }
 
@@ -129,21 +129,21 @@ void MountPreviewSampleAssets(duct::io::VFS& vfs, duct::resource::AssetRegistry&
     MountEnvironmentTestResources(vfs, assetRegistry);
     auto registerMesh = assetRegistry.RegisterAsset(
         duct::scene_renderer::kPreviewMeshAssetId, duct::scene_renderer::kPreviewMeshVfsPath,
-        duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash());
+        duct::resource::Traits<duct::resource::MeshResource>::GetTypeHash());
     ASSERT_TRUE(registerMesh.IsOk()) << registerMesh.GetError().Message();
     auto registerTexture = assetRegistry.RegisterAsset(
         duct::scene_renderer::kPreviewTextureAssetId, duct::scene_renderer::kPreviewTextureVfsPath,
-        duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeHash());
+        duct::resource::Traits<duct::resource::TextureResource>::GetTypeHash());
     ASSERT_TRUE(registerTexture.IsOk()) << registerTexture.GetError().Message();
     auto registerMaterial = assetRegistry.RegisterAsset(
         duct::scene_renderer::kPreviewMaterialAssetId,
         duct::scene_renderer::kPreviewMaterialVfsPath,
-        duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
+        duct::resource::Traits<duct::resource::MaterialResource>::GetTypeHash());
     ASSERT_TRUE(registerMaterial.IsOk()) << registerMaterial.GetError().Message();
 }
 
-[[nodiscard]] auto MakeActiveCameraView() -> duct::scene::SceneCameraView {
-    duct::scene::SceneCameraView view;
+[[nodiscard]] auto MakeActiveCameraView() -> duct::scene::CameraView {
+    duct::scene::CameraView view;
     view.hasActiveCamera = true;
     view.viewMatrix = duct::math::float4x4::Identity();
     view.projectionMatrix = duct::math::float4x4::Identity();
@@ -164,9 +164,8 @@ void MountPreviewSampleAssets(duct::io::VFS& vfs, duct::resource::AssetRegistry&
     };
 }
 
-[[nodiscard]] auto
-MakeExternalViewRequest(duct::scene::SceneCameraView view = MakeActiveCameraView(),
-                        std::uint32_t width = 1280, std::uint32_t height = 720)
+[[nodiscard]] auto MakeExternalViewRequest(duct::scene::CameraView view = MakeActiveCameraView(),
+                                           std::uint32_t width = 1280, std::uint32_t height = 720)
     -> duct::render_runtime::ViewRequest {
     auto request = MakeEcsViewRequest(width, height);
     request.camera = duct::render_runtime::ViewExternalCamera{.view = std::move(view)};
@@ -572,7 +571,7 @@ class RecordingProvider final : public duct::render_runtime::PipelineProvider {
             return duct::Result<void>::Ok();
         }
 
-        [[nodiscard]] auto PhysicalizeFrameGraph(duct::frame_graph::FrameGraph&,
+        [[nodiscard]] auto PhysicalizeFrameGraph(duct::frame_graph::Graph&,
                                                  duct::rhi::FrameResourceContext,
                                                  duct::rhi::GpuRetirementToken)
             -> duct::Result<duct::frame_graph::Physicalization> override {
@@ -645,19 +644,19 @@ TEST(RenderRuntimeInstance, DefaultsDoNotBootstrapSampleScene) {
     duct::tests::rendering::MockDevice device;
     device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
     duct::resource::AssetRegistry assets;
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     duct::scene::ComputeWorldTransforms transforms(world);
     duct::camera::CameraSystem cameraSystem(world);
     duct::jobs::JobSystem jobs;
     ASSERT_TRUE(jobs.Initialize(duct::jobs::JobSystemDesc{}).IsOk());
-    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
-        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult =
+        duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto gpuRuntime = std::move(runtimeResult).Unwrap();
-    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibrary.IsOk()) << std::string(shaderLibrary.GetError().Message());
     auto library = std::move(shaderLibrary).Unwrap();
     auto pipelines = CreateForwardPipelineRegistration();
@@ -682,7 +681,7 @@ TEST(RenderRuntimeInstance, DefaultsDoNotBootstrapSampleScene) {
 
     ASSERT_TRUE(instance.IsOk()) << std::string(instance.GetError().Message());
     auto runtime = std::move(instance).Unwrap();
-    EXPECT_EQ(runtime->PipelineId(), duct::render_pipeline_forward::kForwardRenderPipelineId);
+    EXPECT_EQ(runtime->PipelineId(), duct::render_pipeline_forward::kRenderPipelineId);
     EXPECT_EQ(world.GetEntityCount(), 0U);
 
     runtime->Shutdown();
@@ -693,19 +692,19 @@ TEST(RenderRuntimeInstance, RequireActiveEnvironmentRejectsMissingEnvironmentOnE
     duct::tests::rendering::MockDevice device;
     device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
     duct::resource::AssetRegistry assets;
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     duct::scene::ComputeWorldTransforms transforms(world);
     duct::camera::CameraSystem cameraSystem(world);
     duct::jobs::JobSystem jobs;
     ASSERT_TRUE(jobs.Initialize(duct::jobs::JobSystemDesc{}).IsOk());
-    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
-        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult =
+        duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto gpuRuntime = std::move(runtimeResult).Unwrap();
-    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibrary.IsOk()) << std::string(shaderLibrary.GetError().Message());
     auto library = std::move(shaderLibrary).Unwrap();
     auto pipelines = CreateForwardPipelineRegistration();
@@ -773,19 +772,19 @@ TEST(RenderRuntimeInstance, AllowNoEnvironmentRecordsPolicyDiagnostic) {
     duct::tests::rendering::MockDevice device;
     device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
     duct::resource::AssetRegistry assets;
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     duct::scene::ComputeWorldTransforms transforms(world);
     duct::camera::CameraSystem cameraSystem(world);
     duct::jobs::JobSystem jobs;
     ASSERT_TRUE(jobs.Initialize(duct::jobs::JobSystemDesc{}).IsOk());
-    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
-        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult =
+        duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto gpuRuntime = std::move(runtimeResult).Unwrap();
-    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibrary.IsOk()) << std::string(shaderLibrary.GetError().Message());
     auto library = std::move(shaderLibrary).Unwrap();
     auto pipelines = CreateForwardPipelineRegistration();
@@ -852,20 +851,20 @@ TEST(RenderRuntimeInstance, PreviewEnvironmentOverrideUsesLightingWithoutInertDi
     duct::tests::rendering::MockDevice device;
     device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
     duct::resource::AssetRegistry assets;
     MountEnvironmentTestResources(vfs, assets);
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     duct::scene::ComputeWorldTransforms transforms(world);
     duct::camera::CameraSystem cameraSystem(world);
     duct::jobs::JobSystem jobs;
     ASSERT_TRUE(jobs.Initialize(duct::jobs::JobSystemDesc{}).IsOk());
-    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
-        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult =
+        duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto gpuRuntime = std::move(runtimeResult).Unwrap();
-    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibrary.IsOk()) << std::string(shaderLibrary.GetError().Message());
     auto library = std::move(shaderLibrary).Unwrap();
     auto pipelines = CreateForwardPipelineRegistration();
@@ -932,20 +931,20 @@ TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeT
     duct::tests::rendering::MockDevice device;
     device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
     duct::resource::AssetRegistry assets;
     MountEnvironmentTestResources(vfs, assets);
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     duct::scene::ComputeWorldTransforms transforms(world);
     duct::camera::CameraSystem cameraSystem(world);
     duct::jobs::JobSystem jobs;
     ASSERT_TRUE(jobs.Initialize(duct::jobs::JobSystemDesc{}).IsOk());
-    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
-        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult =
+        duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto gpuRuntime = std::move(runtimeResult).Unwrap();
-    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibrary.IsOk()) << std::string(shaderLibrary.GetError().Message());
     auto library = std::move(shaderLibrary).Unwrap();
     auto pipelines = CreateForwardPipelineRegistration();
@@ -1115,7 +1114,7 @@ TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeT
     EXPECT_EQ(persistentAfterExtract->format, duct::rhi::Format::R8G8B8A8_UNorm);
     EXPECT_EQ(persistentAfterExtract->extent.width, 1280U);
     EXPECT_EQ(persistentAfterExtract->extent.height, 720U);
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     duct::rhi::FrameResourceContext frameResource{
         .frameSlot = 0,
         .framesInFlight = 2,
@@ -1179,7 +1178,7 @@ TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeT
     EXPECT_EQ(overlayDepthUses[0].kind, duct::frame_graph::UseKind::DepthReadAttachment);
     EXPECT_EQ(overlayDepthUses[0].state, duct::frame_graph::FrameResourceState::DepthRead);
 
-    duct::frame_graph::FrameGraph foreignGraph;
+    duct::frame_graph::Graph foreignGraph;
     ASSERT_TRUE(foreignGraph.Compile().IsOk());
     auto foreignPhysicalization = runtime->PhysicalizeFrameGraph(foreignGraph, frameResource, {});
     ASSERT_TRUE(foreignPhysicalization.IsErr());
@@ -1230,7 +1229,7 @@ TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeT
         nextRequest.environmentFallback = MakePreviewEnvironmentFallback();
         auto extract = runtime->Extract(nextSnapshot, nextFrameContext, nextRequest);
         ASSERT_TRUE(extract.IsOk()) << extract.GetError().Message();
-        duct::frame_graph::FrameGraph nextGraph;
+        duct::frame_graph::Graph nextGraph;
         duct::rhi::FrameResourceContext nextFrameResource{
             .frameSlot = nextSlot.Unwrap().value,
             .framesInFlight = 2,
@@ -1310,7 +1309,7 @@ TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeT
 }
 
 TEST(RenderRuntimeInstance, RejectsMissingRhiDevice) {
-    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibrary.IsOk()) << std::string(shaderLibrary.GetError().Message());
     auto library = std::move(shaderLibrary).Unwrap();
     auto pipelines = CreateForwardPipelineRegistration();
@@ -1332,15 +1331,15 @@ TEST(RenderRuntimeInstance, RejectsMissingRhiDevice) {
 struct SceneRuntimeHarness {
     duct::tests::rendering::MockDevice device;
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry resources;
+    duct::resource::Registry resources;
     duct::resource::AssetRegistry assets;
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld;
+    duct::scene::World sceneWorld;
     duct::scene::ComputeWorldTransforms transforms;
     duct::camera::CameraSystem cameraSystem;
     duct::jobs::JobSystem jobs;
-    std::optional<duct::gpu_runtime::GpuRuntime> gpuRuntime;
-    std::optional<duct::shader::ShaderLibrary> library;
+    std::optional<duct::gpu_runtime::Runtime> gpuRuntime;
+    std::optional<duct::shader::Library> library;
     RuntimePipelineRegistration pipelines;
     std::unique_ptr<duct::render_runtime::Instance> runtime;
     std::optional<duct::render::FrameLifecycle> lifecycle;
@@ -1360,15 +1359,14 @@ struct SceneRuntimeHarness {
             ADD_FAILURE() << "JobSystem initialize failed";
             return false;
         }
-        auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
-            duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
+        auto runtimeResult =
+            duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{.device = &device});
         if (!runtimeResult.IsOk()) {
             ADD_FAILURE() << runtimeResult.GetError().Message();
             return false;
         }
         gpuRuntime = std::move(runtimeResult).Unwrap();
-        auto shaderLibrary =
-            duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+        auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
         if (!shaderLibrary.IsOk()) {
             ADD_FAILURE() << std::string(shaderLibrary.GetError().Message());
             return false;
@@ -1438,15 +1436,14 @@ struct SceneRuntimeHarness {
             ADD_FAILURE() << "JobSystem initialize failed";
             return false;
         }
-        auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
-            duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
+        auto runtimeResult =
+            duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{.device = &device});
         if (!runtimeResult.IsOk()) {
             ADD_FAILURE() << runtimeResult.GetError().Message();
             return false;
         }
         gpuRuntime = std::move(runtimeResult).Unwrap();
-        auto shaderLibrary =
-            duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+        auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
         if (!shaderLibrary.IsOk()) {
             ADD_FAILURE() << std::string(shaderLibrary.GetError().Message());
             return false;
@@ -1641,7 +1638,7 @@ TEST(RenderRuntimeInstance, DeviceLossInvalidateClearsPublishedFrameWithoutEndFr
     ASSERT_TRUE(harness.runtime->Extract(snapshot, frameContext, request).IsOk());
     ASSERT_TRUE(harness.runtime->ReadPublishedFrame(snapshot.serial).IsOk());
 
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto primary =
         harness.device.GetPresentationTargetInfo(harness.device.PrimaryPresentationTarget());
     ASSERT_TRUE(primary.IsOk()) << primary.GetError().Message();
@@ -1766,7 +1763,7 @@ TEST(RenderRuntimeInstance, EcsAndExternalCameraAspectDoNotStealEachOther) {
     camera.fovY = duct::math::kPi / 4.0F;
     camera.nearPlane = 0.1F;
     camera.farPlane = 1000.0F;
-    ecsHarness.world.SetSingleton<duct::scene::SceneViewport>(duct::scene::SceneViewport{2.0F});
+    ecsHarness.world.SetSingleton<duct::scene::Viewport>(duct::scene::Viewport{2.0F});
 
     auto begun = ecsHarness.BeginSceneFrame();
     ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
@@ -1777,9 +1774,8 @@ TEST(RenderRuntimeInstance, EcsAndExternalCameraAspectDoNotStealEachOther) {
     auto published = ecsHarness.runtime->ReadPublishedFrame(snapshot.serial);
     ASSERT_TRUE(published.IsOk()) << published.GetError().Message();
     const float ecsAspect = 1280.0F / 720.0F;
-    EXPECT_NEAR(
-        ecsHarness.world.GetSingleton<duct::scene::SceneViewport>().Unwrap().get().aspectRatio,
-        ecsAspect, 1.0e-5F);
+    EXPECT_NEAR(ecsHarness.world.GetSingleton<duct::scene::Viewport>().Unwrap().get().aspectRatio,
+                ecsAspect, 1.0e-5F);
     EXPECT_NEAR(published.Unwrap().get().view.camera.projectionMatrix.m[1][1] /
                     published.Unwrap().get().view.camera.projectionMatrix.m[0][0],
                 -ecsAspect, 1.0e-3F);
@@ -1793,8 +1789,7 @@ TEST(RenderRuntimeInstance, EcsAndExternalCameraAspectDoNotStealEachOther) {
     SceneRuntimeHarness externalHarness;
     ASSERT_TRUE(externalHarness.CreateRuntime(
         duct::render_runtime::CameraSource::ExternalSceneCameraView, true));
-    externalHarness.world.SetSingleton<duct::scene::SceneViewport>(
-        duct::scene::SceneViewport{3.0F});
+    externalHarness.world.SetSingleton<duct::scene::Viewport>(duct::scene::Viewport{3.0F});
     auto externalBegun = externalHarness.BeginSceneFrame();
     ASSERT_TRUE(externalBegun.IsOk()) << externalBegun.GetError().Message();
     auto [externalToken, externalSnapshot] = std::move(externalBegun).Unwrap();
@@ -1807,7 +1802,7 @@ TEST(RenderRuntimeInstance, EcsAndExternalCameraAspectDoNotStealEachOther) {
     request.environmentFallback = MakePreviewEnvironmentFallback();
     ASSERT_TRUE(externalHarness.runtime->Extract(externalSnapshot, frameContext, request).IsOk());
     EXPECT_NEAR(
-        externalHarness.world.GetSingleton<duct::scene::SceneViewport>().Unwrap().get().aspectRatio,
+        externalHarness.world.GetSingleton<duct::scene::Viewport>().Unwrap().get().aspectRatio,
         3.0F, 1.0e-5F);
     auto externalPublished = externalHarness.runtime->ReadPublishedFrame(externalSnapshot.serial);
     ASSERT_TRUE(externalPublished.IsOk()) << externalPublished.GetError().Message();
@@ -1923,7 +1918,7 @@ TEST(RenderRuntimeInstance, SetupValidationFailureDoesNotCreatePipelineAndReport
         duct::render::Capability::FrameGraphBuild,
     };
     duct::render::SetupDesc invalid;
-    invalid.pipelineId = duct::render_pipeline_forward::kForwardRenderPipelineId;
+    invalid.pipelineId = duct::render_pipeline_forward::kRenderPipelineId;
     invalid.outputSet = MakeOutputSet();
     invalid.capabilityRequest.required = {duct::render::Capability::XRViewArrayOutput};
     invalid.framesInFlight = {.maxFramesInFlight = 2, .cpuSubmitLead = 1};
@@ -1937,7 +1932,7 @@ TEST(RenderRuntimeInstance, SetupValidationFailureDoesNotCreatePipelineAndReport
     EXPECT_EQ(recording->createCount, 0);
 
     duct::render::SetupDesc valid;
-    valid.pipelineId = duct::render_pipeline_forward::kForwardRenderPipelineId;
+    valid.pipelineId = duct::render_pipeline_forward::kRenderPipelineId;
     valid.outputSet = MakeOutputSet();
     valid.capabilityRequest.required = {duct::render::Capability::SwapchainOutput,
                                         duct::render::Capability::FrameGraphBuild};
@@ -1948,11 +1943,11 @@ TEST(RenderRuntimeInstance, SetupValidationFailureDoesNotCreatePipelineAndReport
     SceneRuntimeHarness harness;
     harness.device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
     ASSERT_TRUE(harness.jobs.Initialize(duct::jobs::JobSystemDesc{}).IsOk());
-    auto gpu = duct::gpu_runtime::GpuRuntime::Create(
-        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &harness.device});
+    auto gpu = duct::gpu_runtime::Runtime::Create(
+        duct::gpu_runtime::CreateDesc{.device = &harness.device});
     ASSERT_TRUE(gpu.IsOk()) << gpu.GetError().Message();
     harness.gpuRuntime = std::move(gpu).Unwrap();
-    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibrary.IsOk()) << std::string(shaderLibrary.GetError().Message());
     harness.library = std::move(shaderLibrary).Unwrap();
     duct::render_runtime::CreateDesc desc{.shaderLibrary = *harness.library};
@@ -2142,7 +2137,7 @@ TEST(RenderRuntimeInstance, NoActiveCameraSkipsGeometryResourceResolution) {
     auto [token, snapshot] = std::move(begun).Unwrap();
     ASSERT_TRUE(harness.runtime->BeginFrame(snapshot, token).IsOk());
     duct::render::FrameContext frameContext;
-    duct::scene::SceneCameraView emptyView;
+    duct::scene::CameraView emptyView;
     emptyView.hasActiveCamera = false;
     auto request = MakeExternalViewRequest(emptyView);
     request.environmentFallback = MakePreviewEnvironmentFallback();
@@ -2339,7 +2334,7 @@ TEST(RenderRuntimeInstance, RecordingProviderBuildBeforePreparedFails) {
     auto [token, snapshot] = std::move(begun).Unwrap();
     ASSERT_TRUE(harness.runtime->BeginFrame(snapshot, token).IsOk());
 
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     duct::render::FrameContext frameContext;
     auto built = harness.runtime->BuildFrameGraph(
         snapshot, frameContext,
@@ -2378,7 +2373,7 @@ TEST(RenderRuntimeInstance, RecordingProviderBeginExtractBuildPublishesOutputIde
     ASSERT_TRUE(harness.runtime->Extract(snapshot, frameContext, request).IsOk());
     EXPECT_EQ(harness.runtime->InputState(), duct::render_runtime::FrameInputState::Prepared);
 
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     ASSERT_TRUE(harness.runtime
                     ->BuildFrameGraph(
                         snapshot, frameContext,
@@ -2448,7 +2443,7 @@ TEST(RenderRuntimeInstance, RecordingProviderBuildErrorPropagatesAndClearsInputs
     ASSERT_TRUE(harness.runtime->BeginFrame(snapshot, token).IsOk());
     duct::render::FrameContext frameContext;
     ASSERT_TRUE(harness.runtime->Extract(snapshot, frameContext, MakeEcsViewRequest()).IsOk());
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto built = harness.runtime->BuildFrameGraph(
         snapshot, frameContext,
         duct::render_runtime::FrameGraphContext{.frameGraph = graph});
@@ -2472,19 +2467,19 @@ TEST(RenderRuntimeInstance, PipelineCreateFailureDestroysSourceWithoutReturningI
     duct::tests::rendering::MockDevice device;
     device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
     duct::resource::AssetRegistry assets;
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     duct::scene::ComputeWorldTransforms transforms(world);
     duct::camera::CameraSystem cameraSystem(world);
     duct::jobs::JobSystem jobs;
     ASSERT_TRUE(jobs.Initialize(duct::jobs::JobSystemDesc{}).IsOk());
-    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
-        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
+    auto runtimeResult =
+        duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto gpuRuntime = std::move(runtimeResult).Unwrap();
-    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibrary.IsOk()) << std::string(shaderLibrary.GetError().Message());
     auto library = std::move(shaderLibrary).Unwrap();
 
@@ -2572,7 +2567,7 @@ TEST(RenderRuntimeInstance, FailedBuildClearsObjectMaskRequest) {
     ASSERT_TRUE(harness.runtime->Extract(snapshot, frameContext, request).IsOk());
     EXPECT_EQ(harness.runtime->GetFrameDiagnostics().objectMask.requestedEntityCount, 1U);
 
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto failedBuild =
         harness.runtime->BuildFrameGraph(snapshot, frameContext,
                                          duct::render_runtime::FrameGraphContext{
@@ -2610,15 +2605,15 @@ class SceneSourceLeaseTest : public testing::Test {
   protected:
     SceneRuntimeHarness harness;
     std::unique_ptr<duct::scene_renderer::RenderSceneSource> source;
-    duct::resource::ResourceHandle<duct::resource::EnvironmentResource> a;
-    duct::resource::ResourceHandle<duct::resource::EnvironmentResource> b;
+    duct::resource::Handle<duct::resource::EnvironmentResource> a;
+    duct::resource::Handle<duct::resource::EnvironmentResource> b;
     const duct::core::AssetId assetA{0x3301, 1};
     const duct::core::AssetId assetB{0x3302, 1};
 
     void SetUp() override {
         ASSERT_TRUE(harness.jobs.Initialize({}).IsOk());
         const auto type =
-            duct::resource::ResourceTraits<duct::resource::EnvironmentResource>::GetTypeHash();
+            duct::resource::Traits<duct::resource::EnvironmentResource>::GetTypeHash();
         ASSERT_TRUE(harness.assets.RegisterAsset(assetA, "/lease/a.env", type).IsOk());
         ASSERT_TRUE(harness.assets.RegisterAsset(assetB, "/lease/b.env", type).IsOk());
         a = harness.resources.RegisterLoaded("/lease/a.env", duct::resource::EnvironmentResource{})
@@ -2840,7 +2835,7 @@ TEST(RenderRuntimeInstance, RecordedOverlaySurvivesRejectedClearAndExecutesWithU
     ASSERT_TRUE(harness.runtime->BeginFrame(snapshot, token).IsOk());
     duct::render::FrameContext context;
     ASSERT_TRUE(harness.runtime->Extract(snapshot, context, MakeExternalViewRequest()).IsOk());
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     const duct::rhi::FrameResourceContext frame{
         .frameSlot = token.GetFrameSlot().Unwrap().value,
         .framesInFlight = 2,
@@ -2904,7 +2899,7 @@ TEST(RenderRuntimeInstance, CleanupErrorClosesTransactionOnceAndRetainsRelatedFa
     ASSERT_TRUE(harness.runtime->BeginFrame(snapshot, token).IsOk());
     duct::render::FrameContext frameContext;
     ASSERT_TRUE(harness.runtime->Extract(snapshot, frameContext, MakeEcsViewRequest()).IsOk());
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     recording->lastState->failEnd = true;
     auto ended = harness.runtime->EndFrame(snapshot.serial, false);
     ASSERT_TRUE(ended.IsErr());

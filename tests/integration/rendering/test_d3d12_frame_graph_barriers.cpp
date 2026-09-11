@@ -38,7 +38,7 @@ struct LiveD3D12Device {
 
 [[nodiscard]] auto CreateLiveD3D12Device() -> duct::Result<LiveD3D12Device> {
     auto platformResult = duct::platform::Platform::Create(
-        duct::platform::PlatformInitDesc{.appName = "Duct D3D12 FrameGraph Barrier Test"});
+        duct::platform::InitDesc{.appName = "Duct D3D12 FrameGraph Barrier Test"});
     if (platformResult.IsErr()) {
         return duct::Result<LiveD3D12Device>::Err(std::move(platformResult).TakeError());
     }
@@ -153,7 +153,7 @@ TEST(D3D12FrameGraphBarriers, ExecutesTextureAndBufferBarriersThroughFrameGraph)
     auto buffer = device.CreateBuffer(MakeBufferDesc());
     ASSERT_TRUE(buffer.IsOk()) << buffer.GetError().Message();
 
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto importedTexture =
         builder.ImportHistoryTexture("FrameGraphD3D12Color", texture.Unwrap(),
@@ -245,7 +245,7 @@ TEST(D3D12FrameGraphBarriers, AccelerationStructureBarrierFailsBeforeCommonFallb
     auto& device = *live.device;
     ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
 
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto accel =
         builder.CreateAccelerationStructure({.sizeBytes = 8192, .debugName = "TLAS"}).Unwrap();

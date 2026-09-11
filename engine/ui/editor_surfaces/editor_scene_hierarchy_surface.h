@@ -16,15 +16,15 @@
 #include <variant>
 #include <vector>
 
-namespace duct::editor {
+namespace duct::editor::hierarchy {
 
-enum class SceneHierarchyTab : std::uint8_t {
+enum class Tab : std::uint8_t {
     Scene,
     Layers,
     Sets,
 };
 
-enum class SceneHierarchyRowKind : std::uint8_t {
+enum class RowKind : std::uint8_t {
     SceneRoot,
     Collection,
     Object,
@@ -35,11 +35,11 @@ enum class SceneHierarchyRowKind : std::uint8_t {
     SelectionSet,
 };
 
-struct SceneHierarchyRowModel {
+struct RowModel {
     UiKey key{};
     std::string_view label{};
     std::size_t depth = 0;
-    SceneHierarchyRowKind kind = SceneHierarchyRowKind::Object;
+    RowKind kind = RowKind::Object;
     bool expandable = false;
     bool expanded = false;
     bool selected = false;
@@ -50,20 +50,20 @@ struct SceneHierarchyRowModel {
     bool lockActionEnabled = true;
 };
 
-struct SceneHierarchyModel {
-    SceneHierarchyTab activeTab = SceneHierarchyTab::Scene;
+struct Model {
+    Tab activeTab = Tab::Scene;
     std::array<bool, 3> tabEnabled{true, true, true};
-    std::span<const SceneHierarchyRowModel> rows{};
+    std::span<const RowModel> rows{};
     std::string_view filter{};
     float scrollOffset = 0.0F;
 };
 
-struct SceneHierarchyFonts {
+struct Fonts {
     ui_theme::FontBinding body{};
     ui_theme::FontBinding annotation{};
 };
 
-struct SceneHierarchyStyle {
+struct Style {
     dgui::Color panel = 0;
     dgui::Color header = 0;
     dgui::Color headerShadow = 0;
@@ -77,63 +77,56 @@ struct SceneHierarchyStyle {
     dgui::Color textMuted = 0;
 };
 
-struct SceneHierarchyDesc {
+struct Desc {
     dgui::Rect rect{};
-    SceneHierarchyModel model{};
-    SceneHierarchyFonts fonts{};
-    SceneHierarchyStyle style{};
+    Model model{};
+    Fonts fonts{};
+    Style style{};
     dgui::InputState input{};
     bool interactionEnabled = true;
 };
 
-struct SelectSceneHierarchyTabIntent {
-    SceneHierarchyTab tab = SceneHierarchyTab::Scene;
+struct SelectTabIntent {
+    Tab tab = Tab::Scene;
 };
 
-struct SetSceneHierarchyFilterIntent {
+struct SetFilterIntent {
     std::string filter;
 };
 
-struct SelectSceneHierarchyRowIntent {
+struct SelectRowIntent {
     UiKey key{};
 };
 
-struct SetSceneHierarchyRowExpandedIntent {
+struct SetRowExpandedIntent {
     UiKey key{};
     bool expanded = false;
 };
 
-struct SetSceneHierarchyRowVisibleIntent {
+struct SetRowVisibleIntent {
     UiKey key{};
     bool visible = true;
 };
 
-struct SetSceneHierarchyRowLockedIntent {
+struct SetRowLockedIntent {
     UiKey key{};
     bool locked = false;
 };
 
-struct SetSceneHierarchyScrollIntent {
+struct SetScrollIntent {
     float offset = 0.0F;
 };
 
-using SceneHierarchyIntent =
-    std::variant<SelectSceneHierarchyTabIntent, SetSceneHierarchyFilterIntent,
-                 SelectSceneHierarchyRowIntent, SetSceneHierarchyRowExpandedIntent,
-                 SetSceneHierarchyRowVisibleIntent, SetSceneHierarchyRowLockedIntent,
-                 SetSceneHierarchyScrollIntent>;
+using Intent = std::variant<SelectTabIntent, SetFilterIntent, SelectRowIntent, SetRowExpandedIntent,
+                            SetRowVisibleIntent, SetRowLockedIntent, SetScrollIntent>;
 
-struct SceneHierarchyResult {
-    std::vector<SceneHierarchyIntent> intents;
+struct DrawResult {
+    std::vector<Intent> intents;
 };
 
-[[nodiscard]] auto ValidateSceneHierarchyModel(const SceneHierarchyModel& model)
-    -> Result<void>;
-[[nodiscard]] auto ProjectSceneHierarchyRows(const SceneHierarchyModel& model)
-    -> Result<std::vector<std::size_t>>;
-[[nodiscard]] auto DrawSceneHierarchy(dgui::Canvas& canvas,
-                                            const dgui::Context& dguiContext,
-                                            const SceneHierarchyDesc& desc)
-    -> Result<SceneHierarchyResult>;
+[[nodiscard]] auto ValidateModel(const Model& model) -> Result<void>;
+[[nodiscard]] auto ProjectRows(const Model& model) -> Result<std::vector<std::size_t>>;
+[[nodiscard]] auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& desc)
+    -> Result<DrawResult>;
 
-} // namespace duct::editor
+} // namespace duct::editor::hierarchy

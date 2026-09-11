@@ -18,8 +18,8 @@
 #include <vector>
 
 using duct::resource::AssetRegistry;
-using duct::resource::ResourceLoadRequest;
-using duct::resource::ResourceRegistry;
+using duct::resource::LoadRequest;
+using duct::resource::Registry;
 
 // Helpers
 
@@ -78,16 +78,16 @@ TEST(ResourceLoadRequest, ValidLoadViaRequest) {
 
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
-    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::Registry resources(vfs);
 
     duct::resource::AssetRegistry assets;
     auto meshId = duct::core::AssetId{1, 1};
     auto regResult = assets.RegisterAsset(meshId, "/test/model.ductmesh",
-                                          duct::resource::ResourceTraits<MeshType>::GetTypeHash());
+                                          duct::resource::Traits<MeshType>::GetTypeHash());
     EXPECT_TRUE(regResult.IsOk());
 
-    auto result = duct::resource::LoadResourceNow<MeshType>(
-        resources, assets, ResourceLoadRequest::For<MeshType>(meshId));
+    auto result = duct::resource::LoadResourceNow<MeshType>(resources, assets,
+                                                            LoadRequest::For<MeshType>(meshId));
     ASSERT_TRUE(result.IsOk());
     auto handle = std::move(result).Unwrap();
     EXPECT_TRUE(!handle.IsNull());
@@ -99,11 +99,11 @@ TEST(ResourceLoadRequest, ValidLoadViaRequest) {
 // Null AssetId rejected
 TEST(ResourceLoadRequest, NullAssetIdRejected) {
     duct::io::VFS vfs;
-    ResourceRegistry resources(vfs);
+    Registry resources(vfs);
     AssetRegistry assets;
 
     auto result = duct::resource::LoadResourceNow<MeshType>(
-        resources, assets, ResourceLoadRequest::For<MeshType>(duct::core::AssetId::Null()));
+        resources, assets, LoadRequest::For<MeshType>(duct::core::AssetId::Null()));
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
@@ -111,13 +111,13 @@ TEST(ResourceLoadRequest, NullAssetIdRejected) {
 // typeHash mismatch (request vs T)
 TEST(ResourceLoadRequest, TypeHashMismatchRequestVsT) {
     duct::io::VFS vfs;
-    ResourceRegistry resources(vfs);
+    Registry resources(vfs);
     AssetRegistry assets;
 
     auto meshId = duct::core::AssetId{1, 1};
-    ResourceLoadRequest req;
+    LoadRequest req;
     req.assetId = meshId;
-    req.expectedTypeHash = duct::resource::ResourceTraits<TextureType>::GetTypeHash();
+    req.expectedTypeHash = duct::resource::Traits<TextureType>::GetTypeHash();
 
     auto result = duct::resource::LoadResourceNow<MeshType>(resources, assets, req);
     ASSERT_TRUE(result.IsErr());
@@ -127,12 +127,12 @@ TEST(ResourceLoadRequest, TypeHashMismatchRequestVsT) {
 // AssetId not in AssetRegistry
 TEST(ResourceLoadRequest, AssetIdNotInRegistry) {
     duct::io::VFS vfs;
-    ResourceRegistry resources(vfs);
+    Registry resources(vfs);
     AssetRegistry assets;
 
     auto meshId = duct::core::AssetId{1, 1};
-    auto result = duct::resource::LoadResourceNow<MeshType>(
-        resources, assets, ResourceLoadRequest::For<MeshType>(meshId));
+    auto result = duct::resource::LoadResourceNow<MeshType>(resources, assets,
+                                                            LoadRequest::For<MeshType>(meshId));
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::AssetNotFound);
 }
@@ -149,17 +149,17 @@ TEST(ResourceLoadRequest, RegisteredTypeHashMismatch) {
 
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
-    ResourceRegistry resources(vfs);
+    Registry resources(vfs);
 
     AssetRegistry assets;
     auto meshId = duct::core::AssetId{1, 1};
     // Register with Texture typeHash but actual file is a mesh
-    auto regResult = assets.RegisterAsset(
-        meshId, "/test/model.ductmesh", duct::resource::ResourceTraits<TextureType>::GetTypeHash());
+    auto regResult = assets.RegisterAsset(meshId, "/test/model.ductmesh",
+                                          duct::resource::Traits<TextureType>::GetTypeHash());
     EXPECT_TRUE(regResult.IsOk());
 
-    auto result = duct::resource::LoadResourceNow<MeshType>(
-        resources, assets, ResourceLoadRequest::For<MeshType>(meshId));
+    auto result = duct::resource::LoadResourceNow<MeshType>(resources, assets,
+                                                            LoadRequest::For<MeshType>(meshId));
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::ResourceTypeMismatch);
 }
@@ -173,16 +173,16 @@ TEST(ResourceLoadRequest, FileNotFoundAtVfsPath) {
 
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
-    ResourceRegistry resources(vfs);
+    Registry resources(vfs);
 
     AssetRegistry assets;
     auto meshId = duct::core::AssetId{1, 1};
     auto regResult = assets.RegisterAsset(meshId, "/test/nonexistent.ductmesh",
-                                          duct::resource::ResourceTraits<MeshType>::GetTypeHash());
+                                          duct::resource::Traits<MeshType>::GetTypeHash());
     EXPECT_TRUE(regResult.IsOk());
 
-    auto result = duct::resource::LoadResourceNow<MeshType>(
-        resources, assets, ResourceLoadRequest::For<MeshType>(meshId));
+    auto result = duct::resource::LoadResourceNow<MeshType>(resources, assets,
+                                                            LoadRequest::For<MeshType>(meshId));
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::ResourceNotFound);
 }
@@ -200,16 +200,16 @@ TEST(ResourceLoadRequest, CorruptedFile) {
 
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
-    ResourceRegistry resources(vfs);
+    Registry resources(vfs);
 
     AssetRegistry assets;
     auto meshId = duct::core::AssetId{1, 1};
     auto regResult = assets.RegisterAsset(meshId, "/test/bad.ductmesh",
-                                          duct::resource::ResourceTraits<MeshType>::GetTypeHash());
+                                          duct::resource::Traits<MeshType>::GetTypeHash());
     EXPECT_TRUE(regResult.IsOk());
 
-    auto result = duct::resource::LoadResourceNow<MeshType>(
-        resources, assets, ResourceLoadRequest::For<MeshType>(meshId));
+    auto result = duct::resource::LoadResourceNow<MeshType>(resources, assets,
+                                                            LoadRequest::For<MeshType>(meshId));
     EXPECT_TRUE(result.IsErr());
 }
 
@@ -234,7 +234,7 @@ TEST(ResourceLoadRequest, LoadAllThreeResourceTypes) {
 
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
-    ResourceRegistry resources(vfs);
+    Registry resources(vfs);
 
     AssetRegistry assets;
     auto meshId = duct::core::AssetId{1, 1};
@@ -243,38 +243,38 @@ TEST(ResourceLoadRequest, LoadAllThreeResourceTypes) {
 
     EXPECT_TRUE(assets
                     .RegisterAsset(meshId, "/test/model.ductmesh",
-                                   duct::resource::ResourceTraits<MeshType>::GetTypeHash())
+                                   duct::resource::Traits<MeshType>::GetTypeHash())
                     .IsOk());
     EXPECT_TRUE(assets
                     .RegisterAsset(texId, "/test/model_0.ducttex",
-                                   duct::resource::ResourceTraits<TextureType>::GetTypeHash())
+                                   duct::resource::Traits<TextureType>::GetTypeHash())
                     .IsOk());
     EXPECT_TRUE(assets
                     .RegisterAsset(matId, "/test/model_0.ductmat",
-                                   duct::resource::ResourceTraits<MaterialType>::GetTypeHash())
+                                   duct::resource::Traits<MaterialType>::GetTypeHash())
                     .IsOk());
 
-    auto meshResult = duct::resource::LoadResourceNow<MeshType>(
-        resources, assets, ResourceLoadRequest::For<MeshType>(meshId));
+    auto meshResult = duct::resource::LoadResourceNow<MeshType>(resources, assets,
+                                                                LoadRequest::For<MeshType>(meshId));
     EXPECT_TRUE(meshResult.IsOk());
 
     auto texResult = duct::resource::LoadResourceNow<TextureType>(
-        resources, assets, ResourceLoadRequest::For<TextureType>(texId));
+        resources, assets, LoadRequest::For<TextureType>(texId));
     EXPECT_TRUE(texResult.IsOk());
 
     auto matResult = duct::resource::LoadResourceNow<MaterialType>(
-        resources, assets, ResourceLoadRequest::For<MaterialType>(matId));
+        resources, assets, LoadRequest::For<MaterialType>(matId));
     EXPECT_TRUE(matResult.IsOk());
 }
 
 // Request with default (zero) typeHash rejected
 TEST(ResourceLoadRequest, ZeroTypeHashRejected) {
     duct::io::VFS vfs;
-    ResourceRegistry resources(vfs);
+    Registry resources(vfs);
     AssetRegistry assets;
 
     auto meshId = duct::core::AssetId{1, 1};
-    ResourceLoadRequest req{meshId, 0};
+    LoadRequest req{meshId, 0};
 
     auto result = duct::resource::LoadResourceNow<MeshType>(resources, assets, req);
     ASSERT_TRUE(result.IsErr());
@@ -285,17 +285,15 @@ TEST(ResourceLoadRequest, ZeroTypeHashRejected) {
 TEST(ResourceLoadRequest, ForFactoryCorrectTypeHash) {
     auto meshId = duct::core::AssetId{1, 1};
 
-    auto req = ResourceLoadRequest::For<MeshType>(meshId);
+    auto req = LoadRequest::For<MeshType>(meshId);
     EXPECT_TRUE(req.assetId == meshId);
-    EXPECT_TRUE(req.expectedTypeHash == duct::resource::ResourceTraits<MeshType>::GetTypeHash());
+    EXPECT_TRUE(req.expectedTypeHash == duct::resource::Traits<MeshType>::GetTypeHash());
 
-    auto texReq = ResourceLoadRequest::For<TextureType>(duct::core::AssetId{2, 2});
-    EXPECT_TRUE(texReq.expectedTypeHash ==
-                duct::resource::ResourceTraits<TextureType>::GetTypeHash());
+    auto texReq = LoadRequest::For<TextureType>(duct::core::AssetId{2, 2});
+    EXPECT_TRUE(texReq.expectedTypeHash == duct::resource::Traits<TextureType>::GetTypeHash());
 
-    auto matReq = ResourceLoadRequest::For<MaterialType>(duct::core::AssetId{3, 3});
-    EXPECT_TRUE(matReq.expectedTypeHash ==
-                duct::resource::ResourceTraits<MaterialType>::GetTypeHash());
+    auto matReq = LoadRequest::For<MaterialType>(duct::core::AssetId{3, 3});
+    EXPECT_TRUE(matReq.expectedTypeHash == duct::resource::Traits<MaterialType>::GetTypeHash());
 }
 
 // Already-loaded resource (refcount bump)
@@ -310,23 +308,23 @@ TEST(ResourceLoadRequest, AlreadyLoadedRefcountBump) {
 
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
-    ResourceRegistry resources(vfs);
+    Registry resources(vfs);
 
     AssetRegistry assets;
     auto meshId = duct::core::AssetId{1, 1};
     auto regResult = assets.RegisterAsset(meshId, "/test/model.ductmesh",
-                                          duct::resource::ResourceTraits<MeshType>::GetTypeHash());
+                                          duct::resource::Traits<MeshType>::GetTypeHash());
     EXPECT_TRUE(regResult.IsOk());
 
     // First load
     auto r1 = duct::resource::LoadResourceNow<MeshType>(resources, assets,
-                                                        ResourceLoadRequest::For<MeshType>(meshId));
+                                                        LoadRequest::For<MeshType>(meshId));
     ASSERT_TRUE(r1.IsOk());
     auto h1 = std::move(r1).Unwrap();
 
     // Second load — same resource, should bump refcount
     auto r2 = duct::resource::LoadResourceNow<MeshType>(resources, assets,
-                                                        ResourceLoadRequest::For<MeshType>(meshId));
+                                                        LoadRequest::For<MeshType>(meshId));
     ASSERT_TRUE(r2.IsOk());
     auto h2 = std::move(r2).Unwrap();
 
@@ -348,11 +346,11 @@ TEST(ResourceLoadRequest, FromMountedAssetFactoryPreserves) {
     mountedAsset.assetId = assetId;
     mountedAsset.kind = duct::resource::ManifestAssetKind::Mesh;
     mountedAsset.slot = 0;
-    mountedAsset.typeHash = duct::resource::ResourceTraits<MeshType>::GetTypeHash();
+    mountedAsset.typeHash = duct::resource::Traits<MeshType>::GetTypeHash();
     mountedAsset.vfsPath = "/models/model.ductmesh";
     mountedAsset.newlyRegistered = true;
 
-    auto req = ResourceLoadRequest::FromMountedAsset(mountedAsset);
+    auto req = LoadRequest::FromMountedAsset(mountedAsset);
     EXPECT_TRUE(req.assetId == assetId);
-    EXPECT_TRUE(req.expectedTypeHash == duct::resource::ResourceTraits<MeshType>::GetTypeHash());
+    EXPECT_TRUE(req.expectedTypeHash == duct::resource::Traits<MeshType>::GetTypeHash());
 }

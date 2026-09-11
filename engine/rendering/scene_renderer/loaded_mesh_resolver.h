@@ -13,13 +13,13 @@
 namespace duct::scene_renderer {
 
 template <typename T>
-[[nodiscard]] inline auto FindLoadedResourceRef(const duct::resource::ResourceRef<T>& ref,
+[[nodiscard]] inline auto FindLoadedResourceRef(const duct::resource::Ref<T>& ref,
                                                 const duct::resource::AssetRegistry& assets,
-                                                duct::resource::ResourceRegistry& resources)
-    -> duct::Result<duct::resource::ResourceHandle<T>> {
+                                                duct::resource::Registry& resources)
+    -> duct::Result<duct::resource::Handle<T>> {
 
     if (ref.IsNull()) {
-        return duct::Result<duct::resource::ResourceHandle<T>>::Err(
+        return duct::Result<duct::resource::Handle<T>>::Err(
             duct::ErrorCode::InvalidData, "Resource ref is null", duct::ErrorSubsystem::Rendering);
     }
 
@@ -27,18 +27,17 @@ template <typename T>
     auto cached = ref.GetCachedHandle();
     if (!cached.IsNull()) {
         if (resources.IsValid<T>(cached)) {
-            return duct::Result<duct::resource::ResourceHandle<T>>::Ok(cached);
+            return duct::Result<duct::resource::Handle<T>>::Ok(cached);
         }
     }
 
     // Verify asset is registered with correct type.
     auto typeResult = assets.GetRegisteredTypeHash(ref.assetId);
     if (typeResult.IsErr()) {
-        return duct::Result<duct::resource::ResourceHandle<T>>::Err(
-            std::move(typeResult).TakeError());
+        return duct::Result<duct::resource::Handle<T>>::Err(std::move(typeResult).TakeError());
     }
-    if (typeResult.Unwrap() != duct::resource::ResourceTraits<T>::GetTypeHash()) {
-        return duct::Result<duct::resource::ResourceHandle<T>>::Err(
+    if (typeResult.Unwrap() != duct::resource::Traits<T>::GetTypeHash()) {
+        return duct::Result<duct::resource::Handle<T>>::Err(
             duct::ErrorCode::ResourceTypeMismatch,
             "Asset type hash does not match ResourceTraits<T>", duct::ErrorSubsystem::Rendering);
     }
@@ -46,27 +45,25 @@ template <typename T>
     // Get path and find loaded resource.
     auto pathResult = assets.GetPath(ref.assetId);
     if (pathResult.IsErr()) {
-        return duct::Result<duct::resource::ResourceHandle<T>>::Err(
-            std::move(pathResult).TakeError());
+        return duct::Result<duct::resource::Handle<T>>::Err(std::move(pathResult).TakeError());
     }
     std::string_view path = std::move(pathResult).Unwrap();
 
     auto foundResult = resources.FindLoaded<T>(path);
     if (foundResult.IsErr()) {
-        return duct::Result<duct::resource::ResourceHandle<T>>::Err(
-            std::move(foundResult).TakeError());
+        return duct::Result<duct::resource::Handle<T>>::Err(std::move(foundResult).TakeError());
     }
 
     auto handle = std::move(foundResult).Unwrap();
     ref.CacheHandle(handle);
-    return duct::Result<duct::resource::ResourceHandle<T>>::Ok(handle);
+    return duct::Result<duct::resource::Handle<T>>::Ok(handle);
 }
 
 template <typename T>
-[[nodiscard]] inline auto FindLoadedMeshResource(const duct::resource::ResourceRef<T>& ref,
+[[nodiscard]] inline auto FindLoadedMeshResource(const duct::resource::Ref<T>& ref,
                                                  const duct::resource::AssetRegistry& assets,
-                                                 duct::resource::ResourceRegistry& resources)
-    -> duct::Result<duct::resource::ResourceHandle<T>> {
+                                                 duct::resource::Registry& resources)
+    -> duct::Result<duct::resource::Handle<T>> {
     return FindLoadedResourceRef<T>(ref, assets, resources);
 }
 

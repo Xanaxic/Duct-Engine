@@ -43,8 +43,8 @@ using duct::platform::Event;
 using duct::platform::EventQueue;
 using duct::platform::EventType;
 using duct::platform::Platform;
-using duct::platform::PlatformEventWaitOutcome;
-using duct::platform::PlatformInitDesc;
+using duct::platform::EventWaitOutcome;
+using duct::platform::InitDesc;
 using duct::platform::PointerRoutingPolicy;
 using duct::platform::Window;
 using duct::platform::WindowChromeMode;
@@ -83,8 +83,7 @@ LRESULT CALLBACK ConstraintWindowSubclassProc(HWND hwnd, UINT message, WPARAM wP
 #endif
 
 [[nodiscard]] auto TryCreatePlatform(std::optional<Platform>& platform) -> bool {
-    auto platformResult =
-        Platform::Create(PlatformInitDesc{.appName = "M1 Platform Registry Test"});
+    auto platformResult = Platform::Create(InitDesc{.appName = "M1 Platform Registry Test"});
     if (platformResult.IsErr()) {
         return false;
     }
@@ -198,22 +197,22 @@ TEST(SdlPlatformWindowRegistry, EventsQueuedDuringNativeCreationBelongToNewWindo
 }
 
 TEST(SdlPlatformWindowRegistry, PlatformRejectsInvalidApplicationMetadata) {
-    auto nullName = Platform::Create(PlatformInitDesc{.appName = nullptr});
+    auto nullName = Platform::Create(InitDesc{.appName = nullptr});
     ASSERT_TRUE(nullName.IsErr());
     EXPECT_EQ(nullName.GetError().Code(), duct::ErrorCode::InvalidData);
 
-    auto emptyName = Platform::Create(PlatformInitDesc{.appName = ""});
+    auto emptyName = Platform::Create(InitDesc{.appName = ""});
     ASSERT_TRUE(emptyName.IsErr());
     EXPECT_EQ(emptyName.GetError().Code(), duct::ErrorCode::InvalidData);
 
-    auto invalidPointerPolicy = Platform::Create(PlatformInitDesc{
+    auto invalidPointerPolicy = Platform::Create(InitDesc{
         .appName = "M1 Invalid Pointer Policy",
         .pointerRouting = static_cast<PointerRoutingPolicy>(255),
     });
     ASSERT_TRUE(invalidPointerPolicy.IsErr());
     EXPECT_EQ(invalidPointerPolicy.GetError().Code(), duct::ErrorCode::InvalidData);
 
-    auto zeroEventBudget = Platform::Create(PlatformInitDesc{
+    auto zeroEventBudget = Platform::Create(InitDesc{
         .appName = "M1 Zero Event Budget",
         .eventQueueCapacity = 0,
     });
@@ -295,7 +294,7 @@ TEST(SdlPlatformWindowRegistry, PointerRoutingHintsFollowConfiguredPlatformLifet
         GTEST_SKIP() << "SDL pointer hints are externally overridden";
     }
 
-    auto defaultResult = Platform::Create(PlatformInitDesc{
+    auto defaultResult = Platform::Create(InitDesc{
         .appName = "M1 Default Pointer Policy",
         .pointerRouting = PointerRoutingPolicy::SingleWindowDefault,
     });
@@ -311,7 +310,7 @@ TEST(SdlPlatformWindowRegistry, PointerRoutingHintsFollowConfiguredPlatformLifet
     EXPECT_TRUE(SDL_GetHintBoolean(SDL_HINT_MOUSE_AUTO_CAPTURE, false));
     EXPECT_FALSE(SDL_GetHintBoolean(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, true));
 
-    auto crossResult = Platform::Create(PlatformInitDesc{
+    auto crossResult = Platform::Create(InitDesc{
         .appName = "M1 Cross Window Pointer Policy",
         .pointerRouting = PointerRoutingPolicy::CrossWindowDrag,
     });
@@ -334,12 +333,12 @@ TEST(SdlPlatformWindowRegistry, PlatformExclusivelyOwnsProcessGlobalSdlLifetime)
         GTEST_SKIP() << "No display server; cannot create SDL platform";
     }
 
-    auto competing = Platform::Create(PlatformInitDesc{.appName = "M1 Competing Platform"});
+    auto competing = Platform::Create(InitDesc{.appName = "M1 Competing Platform"});
     ASSERT_TRUE(competing.IsErr());
     EXPECT_EQ(competing.GetError().Code(), duct::ErrorCode::AlreadyExists);
 
     platform.reset();
-    auto successor = Platform::Create(PlatformInitDesc{.appName = "M1 Successor Platform"});
+    auto successor = Platform::Create(InitDesc{.appName = "M1 Successor Platform"});
     ASSERT_TRUE(successor.IsOk()) << successor.GetError().Message();
 }
 
@@ -488,7 +487,7 @@ TEST(SdlPlatformWindowRegistry, PointerQueriesRespectCapabilitiesAndTypedOwnersh
 }
 
 TEST(SdlPlatformWindowRegistry, CrossWindowCaptureDefersNonForegroundWindow) {
-    auto platformResult = Platform::Create(PlatformInitDesc{
+    auto platformResult = Platform::Create(InitDesc{
         .appName = "M1 Pointer Capture Guard",
         .pointerRouting = PointerRoutingPolicy::CrossWindowDrag,
     });
@@ -1277,7 +1276,7 @@ TEST(SdlPlatformWindowRegistry, BoundedWaitPreservesTargetedCloseForExactlyOnePo
 
     auto available = platform->WaitForEvents(std::chrono::milliseconds(50));
     ASSERT_TRUE(available.IsOk()) << available.GetError().Message();
-    EXPECT_EQ(available.Unwrap(), PlatformEventWaitOutcome::EventAvailable);
+    EXPECT_EQ(available.Unwrap(), EventWaitOutcome::EventAvailable);
     EXPECT_EQ(CountEvents(*platform, EventType::WindowClose, window.Id()), 0U);
 
     auto firstPoll = platform->PollEvents();
@@ -1447,7 +1446,7 @@ class SdlPlatformCoalescingStormTest : public testing::TestWithParam<std::size_t
 
 TEST_P(SdlPlatformCoalescingStormTest, ResizeAndMouseMotionRemainOrderedWithinBudget) {
     const std::size_t windowCount = GetParam();
-    auto platformResult = Platform::Create(PlatformInitDesc{
+    auto platformResult = Platform::Create(InitDesc{
         .appName = "M1 Event Coalescing Storm Test",
         .eventQueueCapacity = windowCount * EventQueue::kCoalescibleTypeCount,
     });
@@ -1529,7 +1528,7 @@ INSTANTIATE_TEST_SUITE_P(WindowCounts, SdlPlatformCoalescingStormTest,
                          testing::Values(std::size_t{1}, std::size_t{2}, std::size_t{4}));
 
 TEST(SdlPlatformWindowRegistry, EventBudgetFailureNamesTypeWindowAndCounts) {
-    auto platformResult = Platform::Create(PlatformInitDesc{
+    auto platformResult = Platform::Create(InitDesc{
         .appName = "M1 Event Budget Diagnostic Test",
         .eventQueueCapacity = 2,
     });

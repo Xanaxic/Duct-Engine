@@ -12,19 +12,19 @@
 #include <memory>
 
 namespace duct::gpu_runtime {
-class GpuRuntime;
+class Runtime;
 }
 
 namespace duct::render_residency {
-class RenderResidencyManager;
+class Manager;
 class UploadTransaction;
-struct MaterialResidencyRecord;
-struct TextureResidencyRecord;
+struct MaterialRecord;
+struct TextureRecord;
 } // namespace duct::render_residency
 
 namespace duct::resource {
 class AssetRegistry;
-class ResourceRegistry;
+class Registry;
 } // namespace duct::resource
 
 namespace duct::rhi {
@@ -34,29 +34,25 @@ class Device;
 namespace duct::render_pipeline_forward {
 
 struct MaterialTextureFallbacks {
-    std::reference_wrapper<const render_residency::TextureResidencyRecord> albedo;
-    std::reference_wrapper<const render_residency::TextureResidencyRecord> normal;
-    std::reference_wrapper<const render_residency::TextureResidencyRecord> metallicRoughness;
-    std::reference_wrapper<const render_residency::TextureResidencyRecord> emissive;
+    std::reference_wrapper<const render_residency::TextureRecord> albedo;
+    std::reference_wrapper<const render_residency::TextureRecord> normal;
+    std::reference_wrapper<const render_residency::TextureRecord> metallicRoughness;
+    std::reference_wrapper<const render_residency::TextureRecord> emissive;
 };
 
-[[nodiscard]] auto
-CreateStandardPBRFallbackTextures(render_residency::RenderResidencyManager& residency,
-                                  render_residency::UploadTransaction* upload)
+[[nodiscard]] auto CreateStandardPBRFallbackTextures(render_residency::Manager& residency,
+                                                     render_residency::UploadTransaction* upload)
     -> Result<MaterialTextureFallbacks>;
 
-[[nodiscard]] auto ResolveItemMaterial(resource::AssetRegistry& assets,
-                                       resource::ResourceRegistry& resources,
-                                       render_residency::RenderResidencyManager& residency,
-                                       ForwardPipelineFrameDiagnostics& diagnostics,
-                                       const scene_renderer::RenderItem& item,
-                                       const MaterialTextureFallbacks& fallbacks,
-                                       render_residency::UploadTransaction* upload)
-    -> Result<const render_residency::MaterialResidencyRecord*>;
+[[nodiscard]] auto ResolveItemMaterial(
+    resource::AssetRegistry& assets, resource::Registry& resources,
+    render_residency::Manager& residency, PipelineFrameDiagnostics& diagnostics,
+    const scene_renderer::RenderItem& item, const MaterialTextureFallbacks& fallbacks,
+    render_residency::UploadTransaction* upload) -> Result<const render_residency::MaterialRecord*>;
 
 class MaterialBindings final {
   public:
-    static auto Create(rhi::Device& device, gpu_runtime::GpuRuntime& gpuRuntime,
+    static auto Create(rhi::Device& device, gpu_runtime::Runtime& gpuRuntime,
                        const shader::PipelineLayoutDescriptor& sceneLayout)
         -> Result<std::unique_ptr<MaterialBindings>>;
 
@@ -84,7 +80,7 @@ class MaterialBindings final {
     void Destroy() noexcept;
 
     rhi::Device* device_ = nullptr;
-    gpu_runtime::GpuRuntime* gpuRuntime_ = nullptr;
+    gpu_runtime::Runtime* gpuRuntime_ = nullptr;
     rhi::BindGroupLayoutHandle frameBindGroupLayout_{};
     rhi::BindGroupLayoutHandle materialBindGroupLayout_{};
     rhi::BufferHandle frameUbo_{};

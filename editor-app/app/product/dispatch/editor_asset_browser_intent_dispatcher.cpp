@@ -14,21 +14,20 @@ namespace duct::editor {
 
 namespace {
 
-[[nodiscard]] auto IsValidFilter(AssetBrowserFilter value) noexcept -> bool {
+[[nodiscard]] auto IsValidFilter(asset_browser::Filter value) noexcept -> bool {
     return static_cast<std::uint8_t>(value) <=
-           static_cast<std::uint8_t>(AssetBrowserFilter::Texture);
+           static_cast<std::uint8_t>(asset_browser::Filter::Texture);
 }
-[[nodiscard]] auto IsValidSort(AssetBrowserSort value) noexcept -> bool {
-    return static_cast<std::uint8_t>(value) <=
-           static_cast<std::uint8_t>(AssetBrowserSort::Type);
+[[nodiscard]] auto IsValidSort(asset_browser::Sort value) noexcept -> bool {
+    return static_cast<std::uint8_t>(value) <= static_cast<std::uint8_t>(asset_browser::Sort::Type);
 }
-[[nodiscard]] auto IsValidView(AssetBrowserViewMode value) noexcept -> bool {
+[[nodiscard]] auto IsValidView(asset_browser::ViewMode value) noexcept -> bool {
     return static_cast<std::uint8_t>(value) <=
-           static_cast<std::uint8_t>(AssetBrowserViewMode::List);
+           static_cast<std::uint8_t>(asset_browser::ViewMode::List);
 }
-[[nodiscard]] auto IsValidThumbnail(AssetBrowserThumbnailSize value) noexcept -> bool {
+[[nodiscard]] auto IsValidThumbnail(asset_browser::ThumbnailSize value) noexcept -> bool {
     return static_cast<std::uint8_t>(value) <=
-           static_cast<std::uint8_t>(AssetBrowserThumbnailSize::Large);
+           static_cast<std::uint8_t>(asset_browser::ThumbnailSize::Large);
 }
 
 void Navigate(AssetBrowserProductState& state, std::string stableId) {
@@ -38,34 +37,34 @@ void Navigate(AssetBrowserProductState& state, std::string stableId) {
         ++state.historyIndex;
         state.currentFolderId = stableId;
         state.surface.contentScroll = 0.0F;
-        state.surface.openMenu = AssetBrowserMenu::None;
+        state.surface.openMenu = asset_browser::Menu::None;
     }
     state.selectedAssetId.clear();
     state.selectedFolderId = state.currentFolderId;
 }
 
-[[nodiscard]] auto ActionEnabled(AssetBrowserAction action,
-                                 AssetBrowserCapabilities capabilities) noexcept -> bool {
+[[nodiscard]] auto ActionEnabled(asset_browser::Action action,
+                                 asset_browser::Capabilities capabilities) noexcept -> bool {
     switch (action) {
-    case AssetBrowserAction::Refresh:
+    case asset_browser::Action::Refresh:
         return capabilities.refresh;
-    case AssetBrowserAction::Reimport:
+    case asset_browser::Action::Reimport:
         return capabilities.reimport;
-    case AssetBrowserAction::Import:
+    case asset_browser::Action::Import:
         return capabilities.importAssets;
-    case AssetBrowserAction::Trash:
+    case asset_browser::Action::Trash:
         return capabilities.trashAssets;
-    case AssetBrowserAction::Restore:
+    case asset_browser::Action::Restore:
         return capabilities.restoreAssets;
-    case AssetBrowserAction::Rename:
+    case asset_browser::Action::Rename:
         return capabilities.renameAssets;
-    case AssetBrowserAction::Move:
+    case asset_browser::Action::Move:
         return capabilities.moveAssets;
-    case AssetBrowserAction::NewFolder:
+    case asset_browser::Action::NewFolder:
         return capabilities.createFolder;
-    case AssetBrowserAction::NewMaterial:
+    case asset_browser::Action::NewMaterial:
         return capabilities.createMaterial;
-    case AssetBrowserAction::NewPrefab:
+    case asset_browser::Action::NewPrefab:
         return capabilities.createPrefab;
     }
     return false;
@@ -80,13 +79,11 @@ void Navigate(AssetBrowserProductState& state, std::string stableId) {
 } // namespace
 
 auto DispatchAssetBrowserIntents(AssetBrowserProductState& state,
-                                       const AssetBrowserProjection& projection,
-                                       std::span<const AssetBrowserIntent> intents,
-                                       AssetBrowserCapabilities capabilities,
-                                       ProjectAssets* projectAssets,
-                                       platform::Window* dialogOwner,
-                                       AssetBrowserDispatchResult* dispatched)
-    -> Result<void> {
+                                 const AssetBrowserProjection& projection,
+                                 std::span<const asset_browser::Intent> intents,
+                                 asset_browser::Capabilities capabilities,
+                                 ProjectAssets* projectAssets, platform::Window* dialogOwner,
+                                 AssetBrowserDispatchResult* dispatched) -> Result<void> {
     AssetBrowserProductState next = state;
     bool refreshRequested = false;
     bool importRequested = false;
@@ -102,18 +99,18 @@ auto DispatchAssetBrowserIntents(AssetBrowserProductState& state,
         auto applied = std::visit(
             [&](const auto& typed) -> Result<void> {
                 using T = std::decay_t<decltype(typed)>;
-                if constexpr (std::is_same_v<T, NewAssetBrowserFolderIntent>) {
-                    if (!ActionEnabled(AssetBrowserAction::NewFolder, capabilities)) {
+                if constexpr (std::is_same_v<T, asset_browser::NewFolderIntent>) {
+                    if (!ActionEnabled(asset_browser::Action::NewFolder, capabilities)) {
                         return Result<void>::Err(ErrorCode::InvalidState,
                                                  "Requested Asset Browser action is unavailable",
                                                  ErrorSubsystem::Editor);
                     }
                     return takeComposition({
                         .kind = AssetBrowserCompositionKind::CreateFolder,
-                        .action = AssetBrowserAction::NewFolder,
+                        .action = asset_browser::Action::NewFolder,
                         .folderId = typed.parentFolderId,
                     });
-                } else if constexpr (std::is_same_v<T, BeginAssetBrowserFolderRenameIntent>) {
+                } else if constexpr (std::is_same_v<T, asset_browser::BeginFolderRenameIntent>) {
                     if (!capabilities.beginFolderRename) {
                         return Result<void>::Err(ErrorCode::InvalidState,
                                                  "Requested Asset Browser action is unavailable",
@@ -121,16 +118,15 @@ auto DispatchAssetBrowserIntents(AssetBrowserProductState& state,
                     }
                     return takeComposition({
                         .kind = AssetBrowserCompositionKind::BeginFolderRename,
-                        .action = AssetBrowserAction::Rename,
+                        .action = asset_browser::Action::Rename,
                         .folderId = typed.stableId,
                     });
-                } else if constexpr (std::is_same_v<T,
-                                                    SetAssetBrowserFolderRenameDraftIntent>) {
+                } else if constexpr (std::is_same_v<T, asset_browser::SetFolderRenameDraftIntent>) {
                     return takeComposition({
                         .kind = AssetBrowserCompositionKind::SetFolderRenameDraft,
                         .name = typed.name,
                     });
-                } else if constexpr (std::is_same_v<T, CommitAssetBrowserFolderRenameIntent>) {
+                } else if constexpr (std::is_same_v<T, asset_browser::CommitFolderRenameIntent>) {
                     if (projectAssets != nullptr && projectAssets->IsScanning()) {
                         return Result<void>::Err(ErrorCode::InvalidState,
                                                  "Folder rename requires an idle project",
@@ -144,193 +140,197 @@ auto DispatchAssetBrowserIntents(AssetBrowserProductState& state,
                     }
                     return takeComposition({
                         .kind = AssetBrowserCompositionKind::CommitFolderRename,
-                        .action = AssetBrowserAction::Rename,
+                        .action = asset_browser::Action::Rename,
                     });
-                } else if constexpr (std::is_same_v<T, CancelAssetBrowserFolderRenameIntent>) {
+                } else if constexpr (std::is_same_v<T, asset_browser::CancelFolderRenameIntent>) {
                     return takeComposition({
                         .kind = AssetBrowserCompositionKind::CancelFolderRename,
                     });
-                } else if constexpr (std::is_same_v<T, TrashAssetBrowserFolderIntent>) {
-                    if (!ActionEnabled(AssetBrowserAction::Trash, capabilities)) {
+                } else if constexpr (std::is_same_v<T, asset_browser::TrashFolderIntent>) {
+                    if (!ActionEnabled(asset_browser::Action::Trash, capabilities)) {
                         return Result<void>::Err(ErrorCode::InvalidState,
                                                  "Requested Asset Browser action is unavailable",
                                                  ErrorSubsystem::Editor);
                     }
                     return takeComposition({
                         .kind = AssetBrowserCompositionKind::TrashFolder,
-                        .action = AssetBrowserAction::Trash,
+                        .action = asset_browser::Action::Trash,
                         .folderId = typed.stableId,
                     });
                 } else {
-                if constexpr (std::is_same_v<T, NavigateAssetBrowserBackIntent>) {
-                    if (next.historyIndex == 0) {
-                        return Result<void>::Err(ErrorCode::InvalidState,
-                                                 "Asset Browser cannot navigate back",
-                                                 ErrorSubsystem::Editor);
+                    if constexpr (std::is_same_v<T, asset_browser::NavigateBackIntent>) {
+                        if (next.historyIndex == 0) {
+                            return Result<void>::Err(ErrorCode::InvalidState,
+                                                     "Asset Browser cannot navigate back",
+                                                     ErrorSubsystem::Editor);
+                        }
+                        --next.historyIndex;
+                        next.currentFolderId = next.history[next.historyIndex];
+                        next.selectedAssetId.clear();
+                        next.selectedFolderId = next.currentFolderId;
+                        next.surface.contentScroll = 0.0F;
+                    } else if constexpr (std::is_same_v<T, asset_browser::NavigateForwardIntent>) {
+                        if (next.historyIndex + 1 >= next.history.size()) {
+                            return Result<void>::Err(ErrorCode::InvalidState,
+                                                     "Asset Browser cannot navigate forward",
+                                                     ErrorSubsystem::Editor);
+                        }
+                        ++next.historyIndex;
+                        next.currentFolderId = next.history[next.historyIndex];
+                        next.selectedAssetId.clear();
+                        next.selectedFolderId = next.currentFolderId;
+                        next.surface.contentScroll = 0.0F;
+                    } else if constexpr (std::is_same_v<T, asset_browser::NavigateFolderIntent>) {
+                        if (!projection.HasFolder(typed.stableId)) {
+                            return Result<void>::Err(ErrorCode::FileNotFound,
+                                                     "Asset Browser target folder does not exist",
+                                                     ErrorSubsystem::Editor);
+                        }
+                        Navigate(next, typed.stableId);
+                    } else if constexpr (std::is_same_v<T, asset_browser::SetSearchIntent>) {
+                        next.search = typed.search;
+                        next.surface.contentScroll = 0.0F;
+                    } else if constexpr (std::is_same_v<T, asset_browser::SetFilterIntent>) {
+                        if (!IsValidFilter(typed.filter)) {
+                            return Result<void>::Err(ErrorCode::InvalidData,
+                                                     "Asset Browser filter is invalid",
+                                                     ErrorSubsystem::Editor);
+                        }
+                        next.filter = typed.filter;
+                        next.surface.contentScroll = 0.0F;
+                    } else if constexpr (std::is_same_v<T, asset_browser::SetSortIntent>) {
+                        if (!IsValidSort(typed.sort)) {
+                            return Result<void>::Err(ErrorCode::InvalidData,
+                                                     "Asset Browser sort is invalid",
+                                                     ErrorSubsystem::Editor);
+                        }
+                        next.sort = typed.sort;
+                    } else if constexpr (std::is_same_v<T, asset_browser::SetViewModeIntent>) {
+                        if (!IsValidView(typed.viewMode)) {
+                            return Result<void>::Err(ErrorCode::InvalidData,
+                                                     "Asset Browser view is invalid",
+                                                     ErrorSubsystem::Editor);
+                        }
+                        next.viewMode = typed.viewMode;
+                        next.surface.contentScroll = 0.0F;
+                    } else if constexpr (std::is_same_v<T, asset_browser::SetThumbnailSizeIntent>) {
+                        if (!IsValidThumbnail(typed.thumbnailSize)) {
+                            return Result<void>::Err(ErrorCode::InvalidData,
+                                                     "Asset Browser thumbnail size is invalid",
+                                                     ErrorSubsystem::Editor);
+                        }
+                        next.thumbnailSize = typed.thumbnailSize;
+                    } else if constexpr (std::is_same_v<T, asset_browser::SetSourcesOpenIntent>) {
+                        next.surface.sourcesOpen = typed.open;
+                    } else if constexpr (std::is_same_v<T,
+                                                        asset_browser::SetFolderExpandedIntent>) {
+                        DUCT_TRY_ASSIGN(const bool expandable,
+                                        projection.FolderExpandable(typed.stableId));
+                        if (!expandable) {
+                            return Result<void>::Err(ErrorCode::InvalidState,
+                                                     "Asset Browser leaf folder cannot expand",
+                                                     ErrorSubsystem::Editor);
+                        }
+                        if (typed.expanded) {
+                            next.collapsedFolderIds.erase(typed.stableId);
+                        } else {
+                            next.collapsedFolderIds.insert(typed.stableId);
+                        }
+                    } else if constexpr (std::is_same_v<T, asset_browser::SetAssetExpandedIntent>) {
+                        if (!typed.stableId.empty() &&
+                            !projection.HasCurrentFolderAsset(typed.stableId)) {
+                            return Result<void>::Err(
+                                ErrorCode::AssetNotFound,
+                                "Asset Browser expand target is not in this folder",
+                                ErrorSubsystem::Editor);
+                        }
+                        if (typed.expanded) {
+                            next.expandedAssetIds.insert(typed.stableId);
+                        } else {
+                            next.expandedAssetIds.erase(typed.stableId);
+                        }
+                    } else if constexpr (std::is_same_v<T, asset_browser::SelectAssetIntent>) {
+                        if (!typed.stableId.empty() &&
+                            !projection.HasCurrentFolderAsset(typed.stableId)) {
+                            return Result<void>::Err(
+                                ErrorCode::AssetNotFound,
+                                "Asset Browser selection is not in this folder",
+                                ErrorSubsystem::Editor);
+                        }
+                        next.selectedAssetId = typed.stableId;
+                        next.selectedFolderId.clear();
+                    } else if constexpr (std::is_same_v<T, asset_browser::SelectFolderIntent>) {
+                        if (!projection.HasFolder(typed.stableId)) {
+                            return Result<void>::Err(
+                                ErrorCode::FileNotFound,
+                                "Asset Browser folder selection does not exist",
+                                ErrorSubsystem::Editor);
+                        }
+                        next.selectedFolderId = typed.stableId;
+                        next.selectedAssetId.clear();
+                    } else if constexpr (std::is_same_v<T, asset_browser::SetSourceScrollIntent>) {
+                        if (!std::isfinite(typed.offset) || typed.offset < 0.0F) {
+                            return Result<void>::Err(ErrorCode::InvalidData,
+                                                     "Asset Browser source scroll is invalid",
+                                                     ErrorSubsystem::Editor);
+                        }
+                        next.surface.sourceScroll = typed.offset;
+                    } else if constexpr (std::is_same_v<T, asset_browser::SetContentScrollIntent>) {
+                        if (!std::isfinite(typed.offset) || typed.offset < 0.0F) {
+                            return Result<void>::Err(ErrorCode::InvalidData,
+                                                     "Asset Browser content scroll is invalid",
+                                                     ErrorSubsystem::Editor);
+                        }
+                        next.surface.contentScroll = typed.offset;
+                    } else if constexpr (std::is_same_v<T, asset_browser::SetSourcesWidthIntent>) {
+                        if (!std::isfinite(typed.width) || typed.width < 0.0F) {
+                            return Result<void>::Err(ErrorCode::InvalidData,
+                                                     "Asset Browser source width is invalid",
+                                                     ErrorSubsystem::Editor);
+                        }
+                        next.surface.preferredSourcesWidth = typed.width;
+                    } else if constexpr (std::is_same_v<T, asset_browser::SetOpenMenuIntent>) {
+                        if (static_cast<std::uint8_t>(typed.menu) >
+                            static_cast<std::uint8_t>(asset_browser::Menu::Filter)) {
+                            return Result<void>::Err(ErrorCode::InvalidData,
+                                                     "Asset Browser menu is invalid",
+                                                     ErrorSubsystem::Editor);
+                        }
+                        next.surface.openMenu = typed.menu;
+                    } else if constexpr (std::is_same_v<T, asset_browser::RequestActionIntent>) {
+                        if (!ActionEnabled(typed.action, capabilities)) {
+                            return Result<void>::Err(
+                                ErrorCode::InvalidState,
+                                "Requested Asset Browser action is unavailable",
+                                ErrorSubsystem::Editor);
+                        }
+                        if (typed.action == asset_browser::Action::Refresh &&
+                            projectAssets != nullptr) {
+                            refreshRequested = true;
+                        } else if (typed.action == asset_browser::Action::Reimport &&
+                                   projectAssets != nullptr) {
+                            reimportRequested = true;
+                        } else if (typed.action == asset_browser::Action::Import &&
+                                   projectAssets != nullptr && dialogOwner != nullptr) {
+                            importRequested = true;
+                        } else if (typed.action == asset_browser::Action::NewFolder) {
+                            return takeComposition({
+                                .kind = AssetBrowserCompositionKind::CreateFolder,
+                                .action = asset_browser::Action::NewFolder,
+                            });
+                        } else if (typed.action == asset_browser::Action::Rename ||
+                                   typed.action == asset_browser::Action::Move ||
+                                   typed.action == asset_browser::Action::Trash ||
+                                   typed.action == asset_browser::Action::Restore) {
+                            return takeComposition({
+                                .kind = AssetBrowserCompositionKind::OpenAssetPathForm,
+                                .action = typed.action,
+                            });
+                        } else {
+                            return CompositionOwnerMissing();
+                        }
                     }
-                    --next.historyIndex;
-                    next.currentFolderId = next.history[next.historyIndex];
-                    next.selectedAssetId.clear();
-                    next.selectedFolderId = next.currentFolderId;
-                    next.surface.contentScroll = 0.0F;
-                } else if constexpr (std::is_same_v<T, NavigateAssetBrowserForwardIntent>) {
-                    if (next.historyIndex + 1 >= next.history.size()) {
-                        return Result<void>::Err(ErrorCode::InvalidState,
-                                                 "Asset Browser cannot navigate forward",
-                                                 ErrorSubsystem::Editor);
-                    }
-                    ++next.historyIndex;
-                    next.currentFolderId = next.history[next.historyIndex];
-                    next.selectedAssetId.clear();
-                    next.selectedFolderId = next.currentFolderId;
-                    next.surface.contentScroll = 0.0F;
-                } else if constexpr (std::is_same_v<T, NavigateAssetBrowserFolderIntent>) {
-                    if (!projection.HasFolder(typed.stableId)) {
-                        return Result<void>::Err(ErrorCode::FileNotFound,
-                                                 "Asset Browser target folder does not exist",
-                                                 ErrorSubsystem::Editor);
-                    }
-                    Navigate(next, typed.stableId);
-                } else if constexpr (std::is_same_v<T, SetAssetBrowserSearchIntent>) {
-                    next.search = typed.search;
-                    next.surface.contentScroll = 0.0F;
-                } else if constexpr (std::is_same_v<T, SetAssetBrowserFilterIntent>) {
-                    if (!IsValidFilter(typed.filter)) {
-                        return Result<void>::Err(ErrorCode::InvalidData,
-                                                 "Asset Browser filter is invalid",
-                                                 ErrorSubsystem::Editor);
-                    }
-                    next.filter = typed.filter;
-                    next.surface.contentScroll = 0.0F;
-                } else if constexpr (std::is_same_v<T, SetAssetBrowserSortIntent>) {
-                    if (!IsValidSort(typed.sort)) {
-                        return Result<void>::Err(ErrorCode::InvalidData,
-                                                 "Asset Browser sort is invalid",
-                                                 ErrorSubsystem::Editor);
-                    }
-                    next.sort = typed.sort;
-                } else if constexpr (std::is_same_v<T, SetAssetBrowserViewModeIntent>) {
-                    if (!IsValidView(typed.viewMode)) {
-                        return Result<void>::Err(ErrorCode::InvalidData,
-                                                 "Asset Browser view is invalid",
-                                                 ErrorSubsystem::Editor);
-                    }
-                    next.viewMode = typed.viewMode;
-                    next.surface.contentScroll = 0.0F;
-                } else if constexpr (std::is_same_v<T, SetAssetBrowserThumbnailSizeIntent>) {
-                    if (!IsValidThumbnail(typed.thumbnailSize)) {
-                        return Result<void>::Err(ErrorCode::InvalidData,
-                                                 "Asset Browser thumbnail size is invalid",
-                                                 ErrorSubsystem::Editor);
-                    }
-                    next.thumbnailSize = typed.thumbnailSize;
-                } else if constexpr (std::is_same_v<T, SetAssetBrowserSourcesOpenIntent>) {
-                    next.surface.sourcesOpen = typed.open;
-                } else if constexpr (std::is_same_v<T, SetAssetBrowserFolderExpandedIntent>) {
-                    DUCT_TRY_ASSIGN(const bool expandable,
-                                    projection.FolderExpandable(typed.stableId));
-                    if (!expandable) {
-                        return Result<void>::Err(ErrorCode::InvalidState,
-                                                 "Asset Browser leaf folder cannot expand",
-                                                 ErrorSubsystem::Editor);
-                    }
-                    if (typed.expanded) {
-                        next.collapsedFolderIds.erase(typed.stableId);
-                    } else {
-                        next.collapsedFolderIds.insert(typed.stableId);
-                    }
-                } else if constexpr (std::is_same_v<T, SetAssetBrowserAssetExpandedIntent>) {
-                    if (!typed.stableId.empty() &&
-                        !projection.HasCurrentFolderAsset(typed.stableId)) {
-                        return Result<void>::Err(
-                            ErrorCode::AssetNotFound,
-                            "Asset Browser expand target is not in this folder",
-                            ErrorSubsystem::Editor);
-                    }
-                    if (typed.expanded) {
-                        next.expandedAssetIds.insert(typed.stableId);
-                    } else {
-                        next.expandedAssetIds.erase(typed.stableId);
-                    }
-                } else if constexpr (std::is_same_v<T, SelectAssetBrowserAssetIntent>) {
-                    if (!typed.stableId.empty() &&
-                        !projection.HasCurrentFolderAsset(typed.stableId)) {
-                        return Result<void>::Err(ErrorCode::AssetNotFound,
-                                                 "Asset Browser selection is not in this folder",
-                                                 ErrorSubsystem::Editor);
-                    }
-                    next.selectedAssetId = typed.stableId;
-                    next.selectedFolderId.clear();
-                } else if constexpr (std::is_same_v<T, SelectAssetBrowserFolderIntent>) {
-                    if (!projection.HasFolder(typed.stableId)) {
-                        return Result<void>::Err(ErrorCode::FileNotFound,
-                                                 "Asset Browser folder selection does not exist",
-                                                 ErrorSubsystem::Editor);
-                    }
-                    next.selectedFolderId = typed.stableId;
-                    next.selectedAssetId.clear();
-                } else if constexpr (std::is_same_v<T, SetAssetBrowserSourceScrollIntent>) {
-                    if (!std::isfinite(typed.offset) || typed.offset < 0.0F) {
-                        return Result<void>::Err(ErrorCode::InvalidData,
-                                                 "Asset Browser source scroll is invalid",
-                                                 ErrorSubsystem::Editor);
-                    }
-                    next.surface.sourceScroll = typed.offset;
-                } else if constexpr (std::is_same_v<T, SetAssetBrowserContentScrollIntent>) {
-                    if (!std::isfinite(typed.offset) || typed.offset < 0.0F) {
-                        return Result<void>::Err(ErrorCode::InvalidData,
-                                                 "Asset Browser content scroll is invalid",
-                                                 ErrorSubsystem::Editor);
-                    }
-                    next.surface.contentScroll = typed.offset;
-                } else if constexpr (std::is_same_v<T, SetAssetBrowserSourcesWidthIntent>) {
-                    if (!std::isfinite(typed.width) || typed.width < 0.0F) {
-                        return Result<void>::Err(ErrorCode::InvalidData,
-                                                 "Asset Browser source width is invalid",
-                                                 ErrorSubsystem::Editor);
-                    }
-                    next.surface.preferredSourcesWidth = typed.width;
-                } else if constexpr (std::is_same_v<T, SetAssetBrowserOpenMenuIntent>) {
-                    if (static_cast<std::uint8_t>(typed.menu) >
-                        static_cast<std::uint8_t>(AssetBrowserMenu::Filter)) {
-                        return Result<void>::Err(ErrorCode::InvalidData,
-                                                 "Asset Browser menu is invalid",
-                                                 ErrorSubsystem::Editor);
-                    }
-                    next.surface.openMenu = typed.menu;
-                } else if constexpr (std::is_same_v<T, RequestAssetBrowserActionIntent>) {
-                    if (!ActionEnabled(typed.action, capabilities)) {
-                        return Result<void>::Err(ErrorCode::InvalidState,
-                                                 "Requested Asset Browser action is unavailable",
-                                                 ErrorSubsystem::Editor);
-                    }
-                    if (typed.action == AssetBrowserAction::Refresh &&
-                        projectAssets != nullptr) {
-                        refreshRequested = true;
-                    } else if (typed.action == AssetBrowserAction::Reimport &&
-                               projectAssets != nullptr) {
-                        reimportRequested = true;
-                    } else if (typed.action == AssetBrowserAction::Import &&
-                               projectAssets != nullptr && dialogOwner != nullptr) {
-                        importRequested = true;
-                    } else if (typed.action == AssetBrowserAction::NewFolder) {
-                        return takeComposition({
-                            .kind = AssetBrowserCompositionKind::CreateFolder,
-                            .action = AssetBrowserAction::NewFolder,
-                        });
-                    } else if (typed.action == AssetBrowserAction::Rename ||
-                               typed.action == AssetBrowserAction::Move ||
-                               typed.action == AssetBrowserAction::Trash ||
-                               typed.action == AssetBrowserAction::Restore) {
-                        return takeComposition({
-                            .kind = AssetBrowserCompositionKind::OpenAssetPathForm,
-                            .action = typed.action,
-                        });
-                    } else {
-                        return CompositionOwnerMissing();
-                    }
-                }
-                return Result<void>::Ok();
+                    return Result<void>::Ok();
                 }
             },
             intent);

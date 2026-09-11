@@ -46,7 +46,7 @@ TEST(VulkanCubeTextureIntegration, CreatesCubeTextureAndUploadsFacesAndMips) {
     ASSERT_TRUE(logResult.IsOk()) << logResult.GetError().Message();
     logScope.active = true;
 
-    duct::platform::PlatformInitDesc platformDesc;
+    duct::platform::InitDesc platformDesc;
     platformDesc.appName = "Duct Test - Vulkan Cube Texture";
 
     auto platformResult = duct::platform::Platform::Create(platformDesc);
@@ -123,8 +123,8 @@ TEST(VulkanCubeTextureIntegration, CreatesCubeTextureAndUploadsFacesAndMips) {
     ASSERT_TRUE(textureResult.IsOk()) << textureResult.GetError().Message();
     const duct::rhi::TextureHandle cubeTexture = textureResult.Unwrap();
 
-    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
-        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = device.get()});
+    auto runtimeResult =
+        duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{.device = device.get()});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto gpuRuntime = std::move(runtimeResult).Unwrap();
 
@@ -138,7 +138,7 @@ TEST(VulkanCubeTextureIntegration, CreatesCubeTextureAndUploadsFacesAndMips) {
             const std::byte fill{static_cast<unsigned char>(0x20u + face * 4u + mip)};
             std::fill(mipPixels.begin(), mipPixels.end(), fill);
 
-            duct::gpu_runtime::GpuTextureUploadRequest upload{};
+            duct::gpu_runtime::TextureUploadRequest upload{};
             upload.dst = cubeTexture;
             upload.mipLevel = mip;
             upload.arrayLayer = face;

@@ -231,15 +231,15 @@ class Builder {
 
 // FrameGraph compiles builder declarations into an explicit, queryable plan.
 // C2 keeps declaration-order execution and does not generate barriers or allocate resources yet.
-class FrameGraph {
+class Graph {
   public:
-    FrameGraph() = default;
-    ~FrameGraph() = default;
+    Graph() = default;
+    ~Graph() = default;
 
-    FrameGraph(const FrameGraph&) = delete;
-    auto operator=(const FrameGraph&) -> FrameGraph& = delete;
-    FrameGraph(FrameGraph&&) = default;
-    auto operator=(FrameGraph&&) -> FrameGraph& = default;
+    Graph(const Graph&) = delete;
+    auto operator=(const Graph&) -> Graph& = delete;
+    Graph(Graph&&) = default;
+    auto operator=(Graph&&) -> Graph& = default;
 
     // Access the builder for resource declarations (use during setup).
     [[nodiscard]] auto GetBuilder() -> Builder& { return builder_; }

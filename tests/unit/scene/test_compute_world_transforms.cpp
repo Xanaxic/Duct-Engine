@@ -189,7 +189,7 @@ TEST(SceneComputeWorldTransforms, MissingDirtyQueueDoesNotScanComponents) {
 
 TEST(SceneComputeWorldTransforms, SceneDirtyQueueDrivesAndClearsUpdate) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
 
     auto e = sceneWorld.CreateEntity().Unwrap();
     auto& queue = world.GetSingleton<scene::TransformDirtyQueue>().Unwrap().get();

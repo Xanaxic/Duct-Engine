@@ -15,7 +15,7 @@
 
 namespace duct::rhi::vulkan {
 
-VulkanCommandList::VulkanCommandList(VulkanDevice& device, VkCommandBuffer commandBuffer)
+CommandList::CommandList(Device& device, VkCommandBuffer commandBuffer)
     : device_(device), commandBuffer_(commandBuffer) {}
 
 namespace {
@@ -43,7 +43,7 @@ namespace {
     return std::nullopt;
 }
 
-[[nodiscard]] auto ValidatePushConstantRangeCoverage(const VulkanPipelineLayout& layout,
+[[nodiscard]] auto ValidatePushConstantRangeCoverage(const PipelineLayout& layout,
                                                      ShaderStageMask stages, std::uint32_t offset,
                                                      std::span<const std::byte> data)
     -> Result<void> {
@@ -92,7 +92,7 @@ constexpr VkAccessFlags2 kAliasingDstAccess =
 
 // ── Begin / End ──────────────────────────────────────────────────
 
-auto VulkanCommandList::Begin() -> Result<void> {
+auto CommandList::Begin() -> Result<void> {
     if (isRecording_) {
         return Result<void>::Err(ErrorCode::InvalidData, "Command list already recording",
                                  duct::ErrorSubsystem::Rendering);
@@ -130,7 +130,7 @@ auto VulkanCommandList::Begin() -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto VulkanCommandList::End() -> Result<void> {
+auto CommandList::End() -> Result<void> {
     if (!isRecording_) {
         return Result<void>::Err(ErrorCode::InvalidState, "Command list not recording",
                                  duct::ErrorSubsystem::Rendering);
@@ -151,7 +151,7 @@ auto VulkanCommandList::End() -> Result<void> {
 
 // ── Rendering ────────────────────────────────────────────────────
 
-auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void> {
+auto CommandList::BeginRendering(const RenderingInfo& info) -> Result<void> {
     if (!isRecording_) {
         return Result<void>::Err(ErrorCode::InvalidState, "Command list not recording",
                                  duct::ErrorSubsystem::Rendering);
@@ -231,7 +231,7 @@ auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void
         if (bindingResult.IsErr()) {
             return duct::PropagateError(std::move(bindingResult).TakeError(), "BeginRendering");
         }
-        const VulkanPresentationImageBinding binding = bindingResult.Unwrap();
+        const PresentationImageBinding binding = bindingResult.Unwrap();
         targetImage = binding.image;
         targetImageView = binding.imageView;
         oldLayout = binding.layout;
@@ -382,7 +382,7 @@ auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void
     return Result<void>::Ok();
 }
 
-auto VulkanCommandList::EndRendering() -> Result<void> {
+auto CommandList::EndRendering() -> Result<void> {
     if (!isInRendering_) {
         return Result<void>::Err(ErrorCode::InvalidState, "Not in rendering pass",
                                  duct::ErrorSubsystem::Rendering);
@@ -426,7 +426,7 @@ auto VulkanCommandList::EndRendering() -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto VulkanCommandList::TransitionResources(std::span<const ResourceBarrierDesc> barriers)
+auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barriers)
     -> Result<void> {
     if (!isRecording_) {
         return Result<void>::Err(ErrorCode::InvalidState,
@@ -529,9 +529,9 @@ auto VulkanCommandList::TransitionResources(std::span<const ResourceBarrierDesc>
     return Result<void>::Ok();
 }
 
-auto VulkanCommandList::CopyTextureRegion(const RenderingAttachmentTarget& source,
-                                          TextureHandle destination,
-                                          const TextureCopyRegion& region) -> Result<void> {
+auto CommandList::CopyTextureRegion(const RenderingAttachmentTarget& source,
+                                    TextureHandle destination, const TextureCopyRegion& region)
+    -> Result<void> {
     if (!isRecording_ || isInRendering_) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
@@ -713,8 +713,7 @@ auto VulkanCommandList::CopyTextureRegion(const RenderingAttachmentTarget& sourc
     return Result<void>::Ok();
 }
 
-auto VulkanCommandList::RecordAliasingBarrier(const ResourceAliasingBarrierDesc& desc)
-    -> Result<void> {
+auto CommandList::RecordAliasingBarrier(const ResourceAliasingBarrierDesc& desc) -> Result<void> {
     // Validate the before-resource (if present) is resolvable. The barrier uses oldLayout=
     // UNDEFINED which discards prior content regardless of the before-resource's image, but the
     // before handle must still resolve to a live Vulkan resource to prove the alias pair is real.
@@ -794,7 +793,7 @@ auto VulkanCommandList::RecordAliasingBarrier(const ResourceAliasingBarrierDesc&
 
 // ── Pipeline ─────────────────────────────────────────────────────
 
-auto VulkanCommandList::ValidateBoundGraphicsPipeline() const -> Result<void> {
+auto CommandList::ValidateBoundGraphicsPipeline() const -> Result<void> {
     if (!hasBoundGraphicsPipeline_) {
         return Result<void>::Err(ErrorCode::InvalidData, "Draw requires a graphics pipeline bound",
                                  duct::ErrorSubsystem::Rendering);
@@ -811,7 +810,7 @@ auto VulkanCommandList::ValidateBoundGraphicsPipeline() const -> Result<void> {
         boundPipelineColorAttachmentFormat_, boundPipelineDepthAttachmentFormat_);
 }
 
-auto VulkanCommandList::SetPipeline(PipelineHandle pipeline) -> Result<void> {
+auto CommandList::SetPipeline(PipelineHandle pipeline) -> Result<void> {
     if (!isRecording_) {
         return Result<void>::Err(ErrorCode::InvalidState, "Command list not recording",
                                  duct::ErrorSubsystem::Rendering);
@@ -849,7 +848,7 @@ auto VulkanCommandList::SetPipeline(PipelineHandle pipeline) -> Result<void> {
 
 // ── Viewport / Scissor ───────────────────────────────────────────
 
-auto VulkanCommandList::SetViewport(const Viewport& viewport) -> Result<void> {
+auto CommandList::SetViewport(const Viewport& viewport) -> Result<void> {
     if (!isRecording_) {
         return Result<void>::Err(ErrorCode::InvalidState, "Command list not recording",
                                  duct::ErrorSubsystem::Rendering);
@@ -867,7 +866,7 @@ auto VulkanCommandList::SetViewport(const Viewport& viewport) -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto VulkanCommandList::SetScissor(const ScissorRect& rect) -> Result<void> {
+auto CommandList::SetScissor(const ScissorRect& rect) -> Result<void> {
     if (!isRecording_) {
         return Result<void>::Err(ErrorCode::InvalidState, "Command list not recording",
                                  duct::ErrorSubsystem::Rendering);
@@ -883,7 +882,7 @@ auto VulkanCommandList::SetScissor(const ScissorRect& rect) -> Result<void> {
 
 // ── Vertex buffer ────────────────────────────────────────────────
 
-auto VulkanCommandList::SetVertexBuffer(BufferHandle buffer, std::uint64_t offset) -> Result<void> {
+auto CommandList::SetVertexBuffer(BufferHandle buffer, std::uint64_t offset) -> Result<void> {
     if (!isRecording_) {
         return Result<void>::Err(ErrorCode::InvalidState, "Command list not recording",
                                  duct::ErrorSubsystem::Rendering);
@@ -902,8 +901,8 @@ auto VulkanCommandList::SetVertexBuffer(BufferHandle buffer, std::uint64_t offse
 
 // ── Bind group ───────────────────────────────────────────────
 
-auto VulkanCommandList::SetBindGroup(std::uint32_t groupIndex, PipelineHandle pipelineLayout,
-                                     BindGroupHandle bindGroup) -> Result<void> {
+auto CommandList::SetBindGroup(std::uint32_t groupIndex, PipelineHandle pipelineLayout,
+                               BindGroupHandle bindGroup) -> Result<void> {
     if (!isRecording_) {
         return Result<void>::Err(ErrorCode::InvalidState, "Command list not recording",
                                  duct::ErrorSubsystem::Rendering);
@@ -928,7 +927,7 @@ auto VulkanCommandList::SetBindGroup(std::uint32_t groupIndex, PipelineHandle pi
 
 // ── Index buffer ─────────────────────────────────────────────────
 
-auto VulkanCommandList::SetIndexBuffer(BufferHandle buffer, std::uint64_t offset) -> Result<void> {
+auto CommandList::SetIndexBuffer(BufferHandle buffer, std::uint64_t offset) -> Result<void> {
     if (!isRecording_) {
         return Result<void>::Err(ErrorCode::InvalidState, "Command list not recording",
                                  duct::ErrorSubsystem::Rendering);
@@ -953,9 +952,8 @@ auto VulkanCommandList::SetIndexBuffer(BufferHandle buffer, std::uint64_t offset
 
 // ── Draw ─────────────────────────────────────────────────────────
 
-auto VulkanCommandList::Draw(std::uint32_t vertexCount, std::uint32_t instanceCount,
-                             std::uint32_t firstVertex, std::uint32_t firstInstance)
-    -> Result<void> {
+auto CommandList::Draw(std::uint32_t vertexCount, std::uint32_t instanceCount,
+                       std::uint32_t firstVertex, std::uint32_t firstInstance) -> Result<void> {
     if (!isRecording_) {
         return Result<void>::Err(ErrorCode::InvalidState, "Command list not recording",
                                  duct::ErrorSubsystem::Rendering);
@@ -975,9 +973,9 @@ auto VulkanCommandList::Draw(std::uint32_t vertexCount, std::uint32_t instanceCo
 
 // ── Draw indexed ─────────────────────────────────────────────────
 
-auto VulkanCommandList::DrawIndexed(std::uint32_t indexCount, std::uint32_t instanceCount,
-                                    std::uint32_t firstIndex, std::int32_t vertexOffset,
-                                    std::uint32_t firstInstance) -> Result<void> {
+auto CommandList::DrawIndexed(std::uint32_t indexCount, std::uint32_t instanceCount,
+                              std::uint32_t firstIndex, std::int32_t vertexOffset,
+                              std::uint32_t firstInstance) -> Result<void> {
     if (!isRecording_) {
         return Result<void>::Err(ErrorCode::InvalidState, "Command list not recording",
                                  duct::ErrorSubsystem::Rendering);
@@ -1004,8 +1002,8 @@ auto VulkanCommandList::DrawIndexed(std::uint32_t indexCount, std::uint32_t inst
 
 // ── Push constants ───────────────────────────────────────────────
 
-auto VulkanCommandList::PushConstants(PipelineHandle pipelineLayout, ShaderStageMask stages,
-                                      std::uint32_t offset, std::span<const std::byte> data)
+auto CommandList::PushConstants(PipelineHandle pipelineLayout, ShaderStageMask stages,
+                                std::uint32_t offset, std::span<const std::byte> data)
     -> Result<void> {
     if (!isRecording_) {
         return Result<void>::Err(ErrorCode::InvalidState, "Command list not recording",

@@ -15,7 +15,7 @@ class Device;
 } // namespace duct::rhi
 
 namespace duct::shader {
-class ShaderLibrary;
+class Library;
 } // namespace duct::shader
 
 namespace duct::render_overlays {
@@ -41,7 +41,7 @@ struct EditorSelectionOutlineFrameDiagnostics {
 
 struct EditorSelectionOutlinePassCreateDesc {
     rhi::Device* device = nullptr;
-    const shader::ShaderLibrary* shaderLibrary = nullptr;
+    const shader::Library* shaderLibrary = nullptr;
 };
 
 class EditorSelectionOutlinePass final : public render::OverlayPass {

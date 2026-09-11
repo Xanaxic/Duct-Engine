@@ -74,7 +74,7 @@ TEST(EditorProductProjection, DomainSessionRejectsMissingRequiredEngineServices)
 
 TEST(EditorProductProjection, DomainSessionRejectsMissingBoxResourcesBeforeSceneMutation) {
     ecs::World world;
-    scene::SceneWorld sceneWorld{world};
+    scene::World sceneWorld{world};
     app::EngineContext engine{.world = &world, .sceneWorld = &sceneWorld};
     test_support::BoxResourceHarness editorBox;
     editorBox.Bind(engine);
@@ -148,7 +148,7 @@ class EditorWorkbenchProductPathTest : public ::testing::Test {
     std::optional<platform::Platform> platform;
     std::optional<platform::Window> window;
     ecs::World world;
-    scene::SceneWorld sceneWorld{world};
+    scene::World sceneWorld{world};
     test_support::BoxResourceHarness editorBox;
     app::EngineContext engine{};
     SettingsSession settings;

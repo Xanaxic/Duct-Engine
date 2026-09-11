@@ -2,10 +2,10 @@
 
 namespace duct::gpu_runtime {
 
-auto GpuRuntime::AcquireSampler(const rhi::SamplerDesc& desc) -> Result<rhi::SamplerHandle> {
+auto Runtime::AcquireSampler(const rhi::SamplerDesc& desc) -> Result<rhi::SamplerHandle> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::AcquireSampler");
     if (stateValidation.IsErr()) {
-        return RuntimeStateError<rhi::SamplerHandle>(std::move(stateValidation));
+        return StateError<rhi::SamplerHandle>(std::move(stateValidation));
     }
     std::lock_guard lock(state_->mutex);
     for (auto& record : state_->samplers) {
@@ -27,7 +27,7 @@ auto GpuRuntime::AcquireSampler(const rhi::SamplerDesc& desc) -> Result<rhi::Sam
     return Result<rhi::SamplerHandle>::Ok(record.handle);
 }
 
-auto GpuRuntime::ReleaseSampler(rhi::SamplerHandle handle, rhi::GpuRetirementToken token)
+auto Runtime::ReleaseSampler(rhi::SamplerHandle handle, rhi::GpuRetirementToken token)
     -> Result<void> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::ReleaseSampler");
     if (stateValidation.IsErr()) {
@@ -55,6 +55,5 @@ auto GpuRuntime::ReleaseSampler(rhi::SamplerHandle handle, rhi::GpuRetirementTok
     }
     return Result<void>::Ok();
 }
-
 
 } // namespace duct::gpu_runtime

@@ -29,7 +29,7 @@ namespace {
 }
 
 [[nodiscard]] auto PopulatePointerPosition(float localX, float localY,
-                                           const SdlEventWindowContext& windowContext,
+                                           const EventWindowContext& windowContext,
                                            PointerEventPositionData& outPosition) -> Result<void> {
     if (windowContext.relativePointerActive) {
         // Relative mode confines the OS cursor and keeps reporting motion past the edges; the
@@ -177,7 +177,7 @@ static auto AppendTextInputEvents(const char* sdlText, WindowId windowId,
 
 namespace {
 
-enum class SdlWindowIdSource : std::uint8_t {
+enum class WindowIdSource : std::uint8_t {
     None,
     Window,
     Key,
@@ -187,7 +187,7 @@ enum class SdlWindowIdSource : std::uint8_t {
     Text,
 };
 
-[[nodiscard]] auto WindowIdSourceForEvent(Uint32 type) noexcept -> SdlWindowIdSource {
+[[nodiscard]] auto WindowIdSourceForEvent(Uint32 type) noexcept -> WindowIdSource {
     switch (type) {
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
     case SDL_EVENT_WINDOW_MOVED:
@@ -203,45 +203,45 @@ enum class SdlWindowIdSource : std::uint8_t {
     case SDL_EVENT_WINDOW_MINIMIZED:
     case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
     case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
-        return SdlWindowIdSource::Window;
+        return WindowIdSource::Window;
     case SDL_EVENT_KEY_DOWN:
     case SDL_EVENT_KEY_UP:
-        return SdlWindowIdSource::Key;
+        return WindowIdSource::Key;
     case SDL_EVENT_MOUSE_MOTION:
-        return SdlWindowIdSource::Motion;
+        return WindowIdSource::Motion;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_BUTTON_UP:
-        return SdlWindowIdSource::Button;
+        return WindowIdSource::Button;
     case SDL_EVENT_MOUSE_WHEEL:
-        return SdlWindowIdSource::Wheel;
+        return WindowIdSource::Wheel;
     case SDL_EVENT_TEXT_INPUT:
-        return SdlWindowIdSource::Text;
+        return WindowIdSource::Text;
     default:
-        return SdlWindowIdSource::None;
+        return WindowIdSource::None;
     }
 }
 
 [[nodiscard]] auto IsWindowTargetedEventType(Uint32 type) noexcept -> bool {
-    return WindowIdSourceForEvent(type) != SdlWindowIdSource::None;
+    return WindowIdSourceForEvent(type) != WindowIdSource::None;
 }
 
 } // namespace
 
 auto NativeWindowIdForEvent(const SDL_Event& sdlEvent) noexcept -> SDL_WindowID {
     switch (WindowIdSourceForEvent(sdlEvent.type)) {
-    case SdlWindowIdSource::Window:
+    case WindowIdSource::Window:
         return sdlEvent.window.windowID;
-    case SdlWindowIdSource::Key:
+    case WindowIdSource::Key:
         return sdlEvent.key.windowID;
-    case SdlWindowIdSource::Motion:
+    case WindowIdSource::Motion:
         return sdlEvent.motion.windowID;
-    case SdlWindowIdSource::Button:
+    case WindowIdSource::Button:
         return sdlEvent.button.windowID;
-    case SdlWindowIdSource::Wheel:
+    case WindowIdSource::Wheel:
         return sdlEvent.wheel.windowID;
-    case SdlWindowIdSource::Text:
+    case WindowIdSource::Text:
         return sdlEvent.text.windowID;
-    case SdlWindowIdSource::None:
+    case WindowIdSource::None:
         return 0;
     }
     return 0;
@@ -249,13 +249,12 @@ auto NativeWindowIdForEvent(const SDL_Event& sdlEvent) noexcept -> SDL_WindowID 
 
 auto IsUnownedPointerEvent(const SDL_Event& sdlEvent) noexcept -> bool {
     const auto source = WindowIdSourceForEvent(sdlEvent.type);
-    const bool pointerSource = source == SdlWindowIdSource::Motion ||
-                               source == SdlWindowIdSource::Button ||
-                               source == SdlWindowIdSource::Wheel;
+    const bool pointerSource = source == WindowIdSource::Motion ||
+                               source == WindowIdSource::Button || source == WindowIdSource::Wheel;
     return pointerSource && NativeWindowIdForEvent(sdlEvent) == 0;
 }
 
-auto SdlEventTypeName(Uint32 type) noexcept -> const char* {
+auto EventTypeName(Uint32 type) noexcept -> const char* {
     switch (type) {
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
         return "window-close-requested";
@@ -288,7 +287,7 @@ auto SdlEventTypeName(Uint32 type) noexcept -> const char* {
     }
 }
 
-auto ConvertEvent(const SDL_Event& sdlEvent, const SdlEventWindowContext& windowContext,
+auto ConvertEvent(const SDL_Event& sdlEvent, const EventWindowContext& windowContext,
                   std::vector<Event>& outEvents) -> Result<void> {
     const SDL_WindowID eventNativeId = NativeWindowIdForEvent(sdlEvent);
     if (IsWindowTargetedEventType(sdlEvent.type) &&
@@ -296,7 +295,7 @@ auto ConvertEvent(const SDL_Event& sdlEvent, const SdlEventWindowContext& window
          windowContext.nativeId != eventNativeId)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "SDL targeted event does not match its resolved window context: " +
-                                     std::string(SdlEventTypeName(sdlEvent.type)),
+                                     std::string(EventTypeName(sdlEvent.type)),
                                  duct::ErrorSubsystem::Platform);
     }
 

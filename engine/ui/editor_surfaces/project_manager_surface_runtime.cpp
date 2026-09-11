@@ -2,10 +2,9 @@
 
 #include "engine/core/error/result_macros.h"
 
-namespace duct::editor {
+namespace duct::editor::project_manager {
 
-auto ResolveProjectManagerSurfaceFonts(const ui_theme::RuntimeStore& theme)
-    -> Result<ProjectManagerSurfaceFonts> {
+auto ResolveSurfaceFonts(const ui_theme::RuntimeStore& theme) -> Result<SurfaceFonts> {
     auto heading = ui_theme::TryFont(theme, ui_theme::FontRole::Heading);
     auto ui = ui_theme::TryFont(theme, ui_theme::FontRole::Ui);
     auto small = ui_theme::TryFont(theme, ui_theme::FontRole::Small);
@@ -26,7 +25,7 @@ auto ResolveProjectManagerSurfaceFonts(const ui_theme::RuntimeStore& theme)
         return duct::PropagateError(std::move(mono).TakeError(),
                                     "ProjectManager surface theme mono font");
     }
-    return Result<ProjectManagerSurfaceFonts>::Ok(ProjectManagerSurfaceFonts{
+    return Result<SurfaceFonts>::Ok(SurfaceFonts{
         .heading = heading.Unwrap(),
         .ui = ui.Unwrap(),
         .small = small.Unwrap(),
@@ -34,13 +33,12 @@ auto ResolveProjectManagerSurfaceFonts(const ui_theme::RuntimeStore& theme)
     });
 }
 
-auto ResolveProjectManagerSurfaceFonts(const dgui::Context& context)
-    -> Result<ProjectManagerSurfaceFonts> {
+auto ResolveSurfaceFonts(const dgui::Context& context) -> Result<SurfaceFonts> {
     DUCT_TRY_ASSIGN(auto heading, context.ResolveFont(ui_theme::FontRole::Heading));
     DUCT_TRY_ASSIGN(auto ui, context.ResolveFont(ui_theme::FontRole::Ui));
     DUCT_TRY_ASSIGN(auto small, context.ResolveFont(ui_theme::FontRole::Small));
     DUCT_TRY_ASSIGN(auto mono, context.ResolveFont(ui_theme::FontRole::Mono));
-    return Result<ProjectManagerSurfaceFonts>::Ok(ProjectManagerSurfaceFonts{
+    return Result<SurfaceFonts>::Ok(SurfaceFonts{
         .heading = heading,
         .ui = ui,
         .small = small,
@@ -48,4 +46,4 @@ auto ResolveProjectManagerSurfaceFonts(const dgui::Context& context)
     });
 }
 
-} // namespace duct::editor
+} // namespace duct::editor::project_manager

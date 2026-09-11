@@ -109,7 +109,7 @@ namespace {
 [[nodiscard]] auto BuildDefaultSceneBlob() -> Result<std::vector<std::byte>> {
     core::TypeRegistry typeRegistry;
     ecs::World ecsWorld;
-    scene::SceneWorld world{ecsWorld};
+    scene::World world{ecsWorld};
     scene::Serializer serializer{typeRegistry};
     auto bytes = serializer.Save(world);
     if (bytes.IsErr()) {

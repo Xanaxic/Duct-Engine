@@ -12,7 +12,7 @@
 
 namespace duct::rhi::d3d12::device_detail {
 
-[[nodiscard]] inline auto D3D12CopyBytesPerPixel(Format format) -> Result<std::uint32_t> {
+[[nodiscard]] inline auto CopyBytesPerPixel(Format format) -> Result<std::uint32_t> {
     switch (format) {
     case Format::B8G8R8A8_UNorm:
     case Format::R8G8B8A8_UNorm:
@@ -90,7 +90,7 @@ namespace duct::rhi::d3d12::device_detail {
                                               ": region height exceeds texture bounds",
                                           duct::ErrorSubsystem::Rendering);
     }
-    return D3D12CopyBytesPerPixel(texture.format);
+    return CopyBytesPerPixel(texture.format);
 }
 
 [[nodiscard]] inline auto SubresourceIndex(const TextureDesc& texture,

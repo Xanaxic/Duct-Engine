@@ -45,15 +45,14 @@ static constexpr std::size_t kMaterialFileSizeFormat2 = 136;
 static constexpr std::size_t kMaterialFileSizeCurrent = 144;
 static constexpr std::uint32_t kMaterialFlagDoubleSided = 1U << 0U;
 
-MaterialResource::MaterialResource()
-    : ResourceBase(ResourceTypeHash("duct.resource.MaterialResource")) {}
+MaterialResource::MaterialResource() : Resource(TypeHash("duct.resource.MaterialResource")) {}
 
 MaterialResource::MaterialResource(duct::math::float4 albedoFactor, float metallicFactor,
                                    float roughnessFactor, float normalScale,
                                    duct::math::float3 emissiveFactor,
                                    MaterialTextureSlots textureSlots, MaterialAlphaMode alphaMode,
                                    float alphaCutoff, bool doubleSided)
-    : ResourceBase(ResourceTypeHash("duct.resource.MaterialResource")), albedoFactor_(albedoFactor),
+    : Resource(TypeHash("duct.resource.MaterialResource")), albedoFactor_(albedoFactor),
       metallicFactor_(metallicFactor), roughnessFactor_(roughnessFactor), normalScale_(normalScale),
       emissiveFactor_(emissiveFactor), textureSlots_(std::move(textureSlots)),
       alphaMode_(alphaMode), alphaCutoff_(alphaCutoff), doubleSided_(doubleSided) {}
@@ -98,20 +97,19 @@ auto MaterialResource::IsDoubleSided() const noexcept -> bool {
     return doubleSided_;
 }
 
-auto MaterialResource::GetBaseColorMap() const noexcept -> const ResourceRef<TextureResource>& {
+auto MaterialResource::GetBaseColorMap() const noexcept -> const Ref<TextureResource>& {
     return textureSlots_.baseColorMap;
 }
 
-auto MaterialResource::GetNormalMap() const noexcept -> const ResourceRef<TextureResource>& {
+auto MaterialResource::GetNormalMap() const noexcept -> const Ref<TextureResource>& {
     return textureSlots_.normalMap;
 }
 
-auto MaterialResource::GetMetallicRoughnessMap() const noexcept
-    -> const ResourceRef<TextureResource>& {
+auto MaterialResource::GetMetallicRoughnessMap() const noexcept -> const Ref<TextureResource>& {
     return textureSlots_.metallicRoughnessMap;
 }
 
-auto MaterialResource::GetEmissiveMap() const noexcept -> const ResourceRef<TextureResource>& {
+auto MaterialResource::GetEmissiveMap() const noexcept -> const Ref<TextureResource>& {
     return textureSlots_.emissiveMap;
 }
 
@@ -348,7 +346,7 @@ auto duct::resource::MigrateMaterialBytesToCurrent(std::span<const std::byte> da
     return ReadLegacyMaterialForMigration(data);
 }
 
-auto duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(
+auto duct::resource::Traits<duct::resource::MaterialResource>::LoadFromBytes(
     std::span<const std::byte> data) -> duct::Result<duct::resource::MaterialResource> {
 
     using namespace duct::resource;

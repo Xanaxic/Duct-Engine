@@ -22,10 +22,10 @@ TEST(ProjectManagerPreviewScenario, ParsesEverySupportedScenario) {
     };
 
     for (const char* id : kScenarioIds) {
-        auto parsed = ParseProjectManagerPreviewScenario(id);
+        auto parsed = project_manager::ParsePreviewScenario(id);
         EXPECT_TRUE(parsed.IsOk()) << id << ": " << parsed.GetError().Message();
     }
-    EXPECT_TRUE(ParseProjectManagerPreviewScenario("unknown").IsErr());
+    EXPECT_TRUE(project_manager::ParsePreviewScenario("unknown").IsErr());
 }
 
 TEST(ProjectManagerVisualTarget, ParsesEverySupportedTarget) {
@@ -35,18 +35,18 @@ TEST(ProjectManagerVisualTarget, ParsesEverySupportedTarget) {
     };
 
     for (const char* id : kTargetIds) {
-        auto parsed = ParseProjectManagerVisualTarget(id);
+        auto parsed = project_manager::ParseVisualTarget(id);
         ASSERT_TRUE(parsed.IsOk()) << id << ": " << parsed.GetError().Message();
-        EXPECT_EQ(ProjectManagerVisualTargetId(parsed.Unwrap()), id);
+        EXPECT_EQ(project_manager::VisualTargetId(parsed.Unwrap()), id);
     }
-    EXPECT_TRUE(ParseProjectManagerVisualTarget("unknown").IsErr());
+    EXPECT_TRUE(project_manager::ParseVisualTarget("unknown").IsErr());
 }
 
 TEST(ProjectManagerPreviewScenario, RecentIndexErrorOpensOperationFeedback) {
-    ProjectManagerSurfaceState state;
+    project_manager::SurfaceState state;
 
-    auto initialized = InitializeProjectManagerPreviewScenario(
-        ProjectManagerPreviewScenario::RecentIndexError, state);
+    auto initialized = project_manager::InitializePreviewScenario(
+        project_manager::PreviewScenario::RecentIndexError, state);
 
     ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
     EXPECT_TRUE(state.operationFeedbackOpen);
@@ -54,25 +54,25 @@ TEST(ProjectManagerPreviewScenario, RecentIndexErrorOpensOperationFeedback) {
 }
 
 TEST(ProjectManagerPreviewScenario, InitializesDeterministicSurfaceStateOnly) {
-    ProjectManagerSurfaceState state;
-    auto initialized = InitializeProjectManagerPreviewScenario(
-        ProjectManagerPreviewScenario::DeleteTemplateConfirmation, state);
+    project_manager::SurfaceState state;
+    auto initialized = project_manager::InitializePreviewScenario(
+        project_manager::PreviewScenario::DeleteTemplateConfirmation, state);
 
     ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
     EXPECT_EQ(state.activeTab, 1);
     EXPECT_EQ(state.templateFilter, 2);
     EXPECT_TRUE(state.confirmationOpen);
-    EXPECT_EQ(state.pendingConfirmation, ProjectManagerConfirmation::DeleteCustomTemplate);
+    EXPECT_EQ(state.pendingConfirmation, project_manager::Confirmation::DeleteCustomTemplate);
 }
 
 TEST(ProjectManagerPreviewScenario, ProjectsPreservesApprovedDefaultState) {
-    ProjectManagerSurfaceState state;
+    project_manager::SurfaceState state;
     state.activeTab = 1;
     state.settingsOpen = true;
     state.startupErrorOpen = true;
 
-    auto initialized =
-        InitializeProjectManagerPreviewScenario(ProjectManagerPreviewScenario::Projects, state);
+    auto initialized = project_manager::InitializePreviewScenario(
+        project_manager::PreviewScenario::Projects, state);
 
     ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
     EXPECT_EQ(state.activeTab, 0);

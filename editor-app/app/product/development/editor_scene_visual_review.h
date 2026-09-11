@@ -16,18 +16,17 @@ class SceneVisualReview final {
   public:
     [[nodiscard]] static auto Create() -> Result<SceneVisualReview>;
 
-    [[nodiscard]] auto Model() const noexcept -> SceneHierarchyModel;
-    [[nodiscard]] auto InspectorModel() const noexcept -> ::duct::editor::InspectorModel;
-    [[nodiscard]] auto Apply(std::span<const SceneHierarchyIntent> intents) -> Result<void>;
-    [[nodiscard]] auto ApplyInspector(std::span<const InspectorIntent> intents)
-        -> Result<void>;
+    [[nodiscard]] auto Model() const noexcept -> hierarchy::Model;
+    [[nodiscard]] auto InspectorModel() const noexcept -> inspector::Model;
+    [[nodiscard]] auto Apply(std::span<const hierarchy::Intent> intents) -> Result<void>;
+    [[nodiscard]] auto ApplyInspector(std::span<const inspector::Intent> intents) -> Result<void>;
 
   private:
-    [[nodiscard]] auto ApplyOne(const SceneHierarchyIntent& intent) -> Result<void>;
-    [[nodiscard]] auto ApplyInspectorOne(const InspectorIntent& intent) -> Result<void>;
+    [[nodiscard]] auto ApplyOne(const hierarchy::Intent& intent) -> Result<void>;
+    [[nodiscard]] auto ApplyInspectorOne(const inspector::Intent& intent) -> Result<void>;
 
-    std::vector<SceneHierarchyRowModel> rows_;
-    std::vector<InspectorSectionModel> inspectorSections_;
+    std::vector<hierarchy::RowModel> rows_;
+    std::vector<inspector::SectionModel> inspectorSections_;
     std::string filter_;
     float scrollOffset_ = 0.0F;
     float inspectorScrollOffset_ = 0.0F;

@@ -165,7 +165,7 @@ void AppendDredAllocationNodes(std::string& report, std::string_view label,
     }
 }
 
-[[nodiscard]] auto D3D12MessageSeverityName(D3D12_MESSAGE_SEVERITY severity) -> const char* {
+[[nodiscard]] auto MessageSeverityName(D3D12_MESSAGE_SEVERITY severity) -> const char* {
     switch (severity) {
     case D3D12_MESSAGE_SEVERITY_CORRUPTION:
         return "corruption";
@@ -182,12 +182,12 @@ void AppendDredAllocationNodes(std::string& report, std::string_view label,
     }
 }
 
-[[nodiscard]] auto CaptureD3D12InfoQueueDiagnostics(ID3D12Device& device) -> std::string {
+[[nodiscard]] auto CaptureInfoQueueDiagnostics(ID3D12Device& device) -> std::string {
     ComPtr<ID3D12InfoQueue> infoQueue;
     HRESULT result = device.QueryInterface(IID_PPV_ARGS(infoQueue.GetAddressOf()));
     if (FAILED(result)) {
         return "D3D12 InfoQueue unavailable: " +
-               D3D12HResultMessage("ID3D12Device::QueryInterface(ID3D12InfoQueue)", result);
+               HResultMessage("ID3D12Device::QueryInterface(ID3D12InfoQueue)", result);
     }
 
     const UINT64 totalMessages = infoQueue->GetNumStoredMessagesAllowedByRetrievalFilter();
@@ -209,7 +209,7 @@ void AppendDredAllocationNodes(std::string& report, std::string_view label,
             report += "\n  [";
             report += std::to_string(index);
             report += "] ";
-            report += D3D12HResultMessage("ID3D12InfoQueue::GetMessage(size)", result);
+            report += HResultMessage("ID3D12InfoQueue::GetMessage(size)", result);
             continue;
         }
 
@@ -223,14 +223,14 @@ void AppendDredAllocationNodes(std::string& report, std::string_view label,
             report += "\n  [";
             report += std::to_string(index);
             report += "] ";
-            report += D3D12HResultMessage("ID3D12InfoQueue::GetMessage", result);
+            report += HResultMessage("ID3D12InfoQueue::GetMessage", result);
             continue;
         }
 
         report += "\n  [";
         report += std::to_string(index);
         report += "] severity=";
-        report += D3D12MessageSeverityName(message->Severity);
+        report += MessageSeverityName(message->Severity);
         report += " id=";
         report += std::to_string(static_cast<unsigned int>(message->ID));
         report += " text=";
@@ -255,24 +255,24 @@ void AppendDredAllocationNodes(std::string& report, std::string_view label,
 
 } // namespace
 
-auto D3D12HResultMessage(const char* operation, HRESULT result) -> std::string {
+auto HResultMessage(const char* operation, HRESULT result) -> std::string {
     char buffer[176]{};
     std::snprintf(buffer, sizeof(buffer), "%s failed (HRESULT=0x%08X)", operation,
                   static_cast<unsigned int>(static_cast<unsigned long>(result)));
     return std::string(buffer);
 }
 
-auto MakeD3D12Error(const char* operation, HRESULT operationResult, ErrorCode fallbackCode,
-                    std::source_location location) -> Error {
-    return Error(fallbackCode, D3D12HResultMessage(operation, operationResult),
+auto MakeError(const char* operation, HRESULT operationResult, ErrorCode fallbackCode,
+               std::source_location location) -> Error {
+    return Error(fallbackCode, HResultMessage(operation, operationResult),
                  ErrorSubsystem::Rendering,
                  NativeErrorCode{.domain = NativeErrorDomain::HResult,
                                  .value = static_cast<std::int64_t>(operationResult)},
                  location);
 }
 
-auto MakeD3D12Win32Error(const char* operation, DWORD nativeError, ErrorCode fallbackCode,
-                         std::source_location location) -> Error {
+auto MakeWin32Error(const char* operation, DWORD nativeError, ErrorCode fallbackCode,
+                    std::source_location location) -> Error {
     std::string message = operation != nullptr ? operation : "D3D12 Win32 operation";
     message += " failed (Win32=";
     message += std::to_string(nativeError);
@@ -283,7 +283,7 @@ auto MakeD3D12Win32Error(const char* operation, DWORD nativeError, ErrorCode fal
                  location);
 }
 
-auto IsD3D12DeviceRemovedResult(HRESULT result) noexcept -> bool {
+auto IsDeviceRemovedResult(HRESULT result) noexcept -> bool {
     switch (result) {
     case DXGI_ERROR_DEVICE_HUNG:
     case DXGI_ERROR_DEVICE_REMOVED:
@@ -295,8 +295,7 @@ auto IsD3D12DeviceRemovedResult(HRESULT result) noexcept -> bool {
     }
 }
 
-auto FormatD3D12DredAutoBreadcrumbs(const D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT& output)
-    -> std::string {
+auto FormatDredAutoBreadcrumbs(const D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT& output) -> std::string {
     std::string report;
     const D3D12_AUTO_BREADCRUMB_NODE* node = output.pHeadAutoBreadcrumbNode;
     std::size_t nodeCount = 0;
@@ -337,7 +336,7 @@ auto FormatD3D12DredAutoBreadcrumbs(const D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT& ou
     return report;
 }
 
-auto FormatD3D12DredPageFault(const D3D12_DRED_PAGE_FAULT_OUTPUT& output) -> std::string {
+auto FormatDredPageFault(const D3D12_DRED_PAGE_FAULT_OUTPUT& output) -> std::string {
     char virtualAddress[32]{};
     std::snprintf(virtualAddress, sizeof(virtualAddress), "%016llX",
                   static_cast<unsigned long long>(output.PageFaultVA));
@@ -348,55 +347,55 @@ auto FormatD3D12DredPageFault(const D3D12_DRED_PAGE_FAULT_OUTPUT& output) -> std
     return report;
 }
 
-auto CaptureD3D12DredDiagnostics(ID3D12Device& device) -> std::string {
+auto CaptureDredDiagnostics(ID3D12Device& device) -> std::string {
     ComPtr<ID3D12DeviceRemovedExtendedData> dred;
     HRESULT result = device.QueryInterface(IID_PPV_ARGS(dred.GetAddressOf()));
     if (FAILED(result)) {
         return "DRED unavailable: " +
-               D3D12HResultMessage("ID3D12Device::QueryInterface(ID3D12DeviceRemovedExtendedData)",
-                                   result);
+               HResultMessage("ID3D12Device::QueryInterface(ID3D12DeviceRemovedExtendedData)",
+                              result);
     }
 
     D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT breadcrumbs{};
     result = dred->GetAutoBreadcrumbsOutput(&breadcrumbs);
     std::string report;
     if (FAILED(result)) {
-        report = D3D12HResultMessage("ID3D12DeviceRemovedExtendedData::GetAutoBreadcrumbsOutput",
-                                     result);
+        report =
+            HResultMessage("ID3D12DeviceRemovedExtendedData::GetAutoBreadcrumbsOutput", result);
     } else {
-        report = FormatD3D12DredAutoBreadcrumbs(breadcrumbs);
+        report = FormatDredAutoBreadcrumbs(breadcrumbs);
     }
 
     D3D12_DRED_PAGE_FAULT_OUTPUT pageFault{};
     result = dred->GetPageFaultAllocationOutput(&pageFault);
     report += "\n";
     if (FAILED(result)) {
-        report += D3D12HResultMessage(
-            "ID3D12DeviceRemovedExtendedData::GetPageFaultAllocationOutput", result);
+        report +=
+            HResultMessage("ID3D12DeviceRemovedExtendedData::GetPageFaultAllocationOutput", result);
     } else {
-        report += FormatD3D12DredPageFault(pageFault);
+        report += FormatDredPageFault(pageFault);
     }
     return report;
 }
 
-auto D3D12DeviceLostTracker::IsDeviceLost() const noexcept -> bool {
+auto DeviceLostTracker::IsDeviceLost() const noexcept -> bool {
     return observers_.HasDeviceLost();
 }
 
-auto D3D12DeviceLostTracker::LostInfo() const noexcept -> const DeviceLostInfo& {
+auto DeviceLostTracker::LostInfo() const noexcept -> const DeviceLostInfo& {
     return observers_.GetDeviceLostInfo();
 }
 
-auto D3D12DeviceLostTracker::Register(DeviceLostObserverCallback callback)
+auto DeviceLostTracker::Register(DeviceLostObserverCallback callback)
     -> Result<DeviceLostObserverId> {
     return observers_.Register(std::move(callback));
 }
 
-void D3D12DeviceLostTracker::Unregister(DeviceLostObserverId id) noexcept {
+void DeviceLostTracker::Unregister(DeviceLostObserverId id) noexcept {
     observers_.Unregister(id);
 }
 
-void D3D12DeviceLostTracker::RecordDeviceLost(std::string message) {
+void DeviceLostTracker::RecordDeviceLost(std::string message) {
     if (observers_.HasDeviceLost()) {
         return;
     }
@@ -407,8 +406,8 @@ void D3D12DeviceLostTracker::RecordDeviceLost(std::string message) {
     });
 }
 
-auto D3D12DeviceLostTracker::RecordIfDeviceRemoved(const char* operation, HRESULT operationResult,
-                                                   ID3D12Device* device) -> bool {
+auto DeviceLostTracker::RecordIfDeviceRemoved(const char* operation, HRESULT operationResult,
+                                              ID3D12Device* device) -> bool {
     if (observers_.HasDeviceLost()) {
         return true;
     }
@@ -418,42 +417,42 @@ auto D3D12DeviceLostTracker::RecordIfDeviceRemoved(const char* operation, HRESUL
         removedReason = device->GetDeviceRemovedReason();
     }
 
-    if (!IsD3D12DeviceRemovedResult(operationResult) && SUCCEEDED(removedReason)) {
+    if (!IsDeviceRemovedResult(operationResult) && SUCCEEDED(removedReason)) {
         return false;
     }
 
-    std::string message = D3D12HResultMessage(operation, operationResult);
+    std::string message = HResultMessage(operation, operationResult);
     if (device != nullptr) {
         message += "; ";
-        message += D3D12HResultMessage("ID3D12Device::GetDeviceRemovedReason", removedReason);
+        message += HResultMessage("ID3D12Device::GetDeviceRemovedReason", removedReason);
         message += "\n";
-        message += CaptureD3D12InfoQueueDiagnostics(*device);
+        message += CaptureInfoQueueDiagnostics(*device);
         message += "\n";
-        message += CaptureD3D12DredDiagnostics(*device);
+        message += CaptureDredDiagnostics(*device);
     }
     RecordDeviceLost(std::move(message));
     return true;
 }
 
-auto ClassifyD3D12Failure(D3D12DeviceLostTracker& tracker, const char* operation,
-                          HRESULT operationResult, ID3D12Device* device) -> ErrorCode {
+auto ClassifyFailure(DeviceLostTracker& tracker, const char* operation, HRESULT operationResult,
+                     ID3D12Device* device) -> ErrorCode {
     const bool deviceRemoved = tracker.RecordIfDeviceRemoved(operation, operationResult, device);
     return deviceRemoved ? ErrorCode::DeviceLost : ErrorCode::BackendFailure;
 }
 
-auto MakeD3D12Error(D3D12DeviceLostTracker& tracker, const char* operation, HRESULT operationResult,
-                    ID3D12Device* device, ErrorCode fallbackCode, std::source_location location)
+auto MakeError(DeviceLostTracker& tracker, const char* operation, HRESULT operationResult,
+               ID3D12Device* device, ErrorCode fallbackCode, std::source_location location)
     -> Error {
-    const ErrorCode classified = ClassifyD3D12Failure(tracker, operation, operationResult, device);
+    const ErrorCode classified = ClassifyFailure(tracker, operation, operationResult, device);
     const ErrorCode code = classified == ErrorCode::DeviceLost ? classified : fallbackCode;
-    return MakeD3D12Error(operation, operationResult, code, location);
+    return MakeError(operation, operationResult, code, location);
 }
 
-auto HandleCommandListCloseFailure(
-    D3D12DeviceLostTracker& tracker, HRESULT closeResult, ID3D12Device* device,
-    const std::function<Result<void>()>& recreateClosedCommandList) -> Result<void> {
-    Error closeError =
-        MakeD3D12Error(tracker, "ID3D12GraphicsCommandList::Close", closeResult, device);
+auto HandleCommandListCloseFailure(DeviceLostTracker& tracker, HRESULT closeResult,
+                                   ID3D12Device* device,
+                                   const std::function<Result<void>()>& recreateClosedCommandList)
+    -> Result<void> {
+    Error closeError = MakeError(tracker, "ID3D12GraphicsCommandList::Close", closeResult, device);
     if (closeError.Code() == ErrorCode::DeviceLost) {
         return Result<void>::Err(std::move(closeError));
     }
@@ -470,15 +469,14 @@ auto HandleCommandListCloseFailure(
     return Result<void>::Err(std::move(closeError));
 }
 
-auto MakeUntrackableSubmissionError(D3D12DeviceLostTracker& tracker, std::string message,
-                                        Error&& cause) -> Error {
+auto MakeUntrackableSubmissionError(DeviceLostTracker& tracker, std::string message, Error&& cause)
+    -> Error {
     tracker.RecordDeviceLost(message);
     return Error(ErrorCode::DeviceLost, std::move(message), duct::ErrorSubsystem::Rendering)
         .WithRelated(std::move(cause));
 }
 
-auto RecordSubmittedFenceSignalFailure(D3D12DeviceLostTracker& tracker, Error&& signalFailure)
-    -> Error {
+auto RecordSubmittedFenceSignalFailure(DeviceLostTracker& tracker, Error&& signalFailure) -> Error {
     return MakeUntrackableSubmissionError(
         tracker,
         "D3D12 submitted frame fence signal failed after ExecuteCommandLists; frame lifetime "

@@ -8,7 +8,7 @@
 
 namespace duct::resource {
 
-enum class ResourceLoadState : std::uint8_t {
+enum class LoadState : std::uint8_t {
     Pending,
     LoadingCpu,
     WaitingForGpuUpload,
@@ -17,12 +17,12 @@ enum class ResourceLoadState : std::uint8_t {
     Cancelled,
 };
 
-struct ResourceLoadTicket {
+struct LoadTicket {
     std::uint64_t id = 0;
 };
 
-struct ResourceLoadProgress {
-    ResourceLoadState state = ResourceLoadState::Pending;
+struct LoadProgress {
+    LoadState state = LoadState::Pending;
     duct::core::AssetId assetId{};
     float progress01 = 0.0f;
     std::optional<duct::Error> error;

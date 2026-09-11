@@ -12,7 +12,7 @@
 #include <unordered_set>
 #include <utility>
 
-namespace duct::editor {
+namespace duct::editor::asset_browser {
 
 namespace {
 
@@ -22,29 +22,24 @@ constexpr std::array<float, 3> kThumbnailWidths{88.0F, 112.0F, 140.0F};
 constexpr float kListRowHeight = 24.0F;
 constexpr float kSourceRowHeight = 29.0F;
 
-[[nodiscard]] constexpr auto IsValidViewMode(AssetBrowserViewMode viewMode) noexcept -> bool {
-    return static_cast<std::size_t>(viewMode) <=
-           static_cast<std::size_t>(AssetBrowserViewMode::List);
+[[nodiscard]] constexpr auto IsValidViewMode(ViewMode viewMode) noexcept -> bool {
+    return static_cast<std::size_t>(viewMode) <= static_cast<std::size_t>(ViewMode::List);
 }
 
-[[nodiscard]] constexpr auto IsValidFilter(AssetBrowserFilter filter) noexcept -> bool {
-    return static_cast<std::size_t>(filter) <=
-           static_cast<std::size_t>(AssetBrowserFilter::Texture);
+[[nodiscard]] constexpr auto IsValidFilter(Filter filter) noexcept -> bool {
+    return static_cast<std::size_t>(filter) <= static_cast<std::size_t>(Filter::Texture);
 }
 
-[[nodiscard]] constexpr auto IsValidSort(AssetBrowserSort sort) noexcept -> bool {
-    return static_cast<std::size_t>(sort) <= static_cast<std::size_t>(AssetBrowserSort::Type);
+[[nodiscard]] constexpr auto IsValidSort(Sort sort) noexcept -> bool {
+    return static_cast<std::size_t>(sort) <= static_cast<std::size_t>(Sort::Type);
 }
 
-[[nodiscard]] constexpr auto
-IsValidThumbnailSize(AssetBrowserThumbnailSize thumbnailSize) noexcept -> bool {
+[[nodiscard]] constexpr auto IsValidThumbnailSize(ThumbnailSize thumbnailSize) noexcept -> bool {
     return static_cast<std::size_t>(thumbnailSize) < kThumbnailWidths.size();
 }
 
-[[nodiscard]] constexpr auto IsValidPreviewKind(AssetBrowserPreviewKind preview) noexcept
-    -> bool {
-    return static_cast<std::size_t>(preview) <=
-           static_cast<std::size_t>(AssetBrowserPreviewKind::Generic);
+[[nodiscard]] constexpr auto IsValidPreviewKind(PreviewKind preview) noexcept -> bool {
+    return static_cast<std::size_t>(preview) <= static_cast<std::size_t>(PreviewKind::Generic);
 }
 
 [[nodiscard]] auto ContainsCaseInsensitive(std::string_view value, std::string_view query) -> bool {
@@ -58,27 +53,25 @@ IsValidThumbnailSize(AssetBrowserThumbnailSize thumbnailSize) noexcept -> bool {
                        }) != value.end();
 }
 
-[[nodiscard]] auto MatchesFilter(const AssetBrowserAssetModel& asset,
-                                 AssetBrowserFilter filter) noexcept -> bool {
+[[nodiscard]] auto MatchesFilter(const AssetModel& asset, Filter filter) noexcept -> bool {
     switch (filter) {
-    case AssetBrowserFilter::All:
+    case Filter::All:
         return true;
-    case AssetBrowserFilter::StaticMesh:
-        return asset.preview == AssetBrowserPreviewKind::Mesh;
-    case AssetBrowserFilter::Scene:
-        return asset.preview == AssetBrowserPreviewKind::Scene;
-    case AssetBrowserFilter::Material:
-        return asset.preview == AssetBrowserPreviewKind::Material;
-    case AssetBrowserFilter::Texture:
-        return asset.preview == AssetBrowserPreviewKind::Texture;
+    case Filter::StaticMesh:
+        return asset.preview == PreviewKind::Mesh;
+    case Filter::Scene:
+        return asset.preview == PreviewKind::Scene;
+    case Filter::Material:
+        return asset.preview == PreviewKind::Material;
+    case Filter::Texture:
+        return asset.preview == PreviewKind::Texture;
     }
     return false;
 }
 
 [[nodiscard]] auto ComputeGridMetrics(float width, std::size_t itemCount,
-                                      AssetBrowserThumbnailSize thumbnailSize, float uiScale)
-    -> AssetBrowserContentLayout {
-    AssetBrowserContentLayout layout{};
+                                      ThumbnailSize thumbnailSize, float uiScale) -> ContentLayout {
+    ContentLayout layout{};
     layout.contentWidth = width;
     layout.itemWidth = kThumbnailWidths[static_cast<std::size_t>(thumbnailSize)] * uiScale;
     layout.itemHeight = layout.itemWidth * 0.62F + 38.0F * uiScale;
@@ -101,7 +94,7 @@ IsValidThumbnailSize(AssetBrowserThumbnailSize thumbnailSize) noexcept -> bool {
 
 } // namespace
 
-auto ValidateAssetBrowserModel(const AssetBrowserModel& model) -> Result<void> {
+auto ValidateModel(const Model& model) -> Result<void> {
     if (model.folders.empty() || model.currentFolderId.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Asset browser requires folders and a current folder id",
@@ -135,7 +128,7 @@ auto ValidateAssetBrowserModel(const AssetBrowserModel& model) -> Result<void> {
                                      "Asset browser leaf folders cannot be expanded",
                                      ErrorSubsystem::Editor);
         }
-        if (folder.parentIndex == kAssetBrowserNoFolder) {
+        if (folder.parentIndex == kNoFolder) {
             if (folder.depth != 0) {
                 return Result<void>::Err(ErrorCode::InvalidData,
                                          "Asset browser root folders must have zero depth",
@@ -196,16 +189,15 @@ auto ValidateAssetBrowserModel(const AssetBrowserModel& model) -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto ProjectAssetBrowserFolders(const AssetBrowserModel& model)
-    -> Result<std::vector<std::size_t>> {
-    DUCT_TRY(ValidateAssetBrowserModel(model));
+auto ProjectFolders(const Model& model) -> Result<std::vector<std::size_t>> {
+    DUCT_TRY(ValidateModel(model));
 
     std::vector<std::size_t> projected;
     projected.reserve(model.folders.size());
     for (std::size_t index = 0; index < model.folders.size(); ++index) {
         std::size_t parent = model.folders[index].parentIndex;
         bool visible = true;
-        while (parent != kAssetBrowserNoFolder) {
+        while (parent != kNoFolder) {
             if (!model.folders[parent].expanded) {
                 visible = false;
                 break;
@@ -219,13 +211,12 @@ auto ProjectAssetBrowserFolders(const AssetBrowserModel& model)
     return Result<std::vector<std::size_t>>::Ok(std::move(projected));
 }
 
-auto ProjectAssetBrowserAssets(const AssetBrowserModel& model)
-    -> Result<std::vector<std::size_t>> {
-    DUCT_TRY(ValidateAssetBrowserModel(model));
+auto ProjectAssets(const Model& model) -> Result<std::vector<std::size_t>> {
+    DUCT_TRY(ValidateModel(model));
 
     std::vector<std::size_t> projected;
     projected.reserve(model.assets.size());
-    const bool idle = model.filter == AssetBrowserFilter::All && model.search.empty();
+    const bool idle = model.filter == Filter::All && model.search.empty();
     for (std::size_t index = 0; index < model.assets.size(); ++index) {
         const auto& asset = model.assets[index];
         const bool child = !asset.parentStableId.empty();
@@ -244,7 +235,7 @@ auto ProjectAssetBrowserAssets(const AssetBrowserModel& model)
     std::sort(projected.begin(), projected.end(), [&](std::size_t left, std::size_t right) {
         const auto& a = model.assets[left];
         const auto& b = model.assets[right];
-        if (model.sort == AssetBrowserSort::Type && a.type != b.type) {
+        if (model.sort == Sort::Type && a.type != b.type) {
             return a.type < b.type;
         }
         if (a.label != b.label) {
@@ -255,13 +246,12 @@ auto ProjectAssetBrowserAssets(const AssetBrowserModel& model)
     return Result<std::vector<std::size_t>>::Ok(std::move(projected));
 }
 
-auto ProjectAssetBrowserChildFolders(const AssetBrowserModel& model)
-    -> Result<std::vector<std::size_t>> {
-    DUCT_TRY(ValidateAssetBrowserModel(model));
+auto ProjectChildFolders(const Model& model) -> Result<std::vector<std::size_t>> {
+    DUCT_TRY(ValidateModel(model));
     std::vector<std::size_t> projected;
     for (std::size_t index = 0; index < model.folders.size(); ++index) {
         const auto& folder = model.folders[index];
-        if (folder.parentIndex != kAssetBrowserNoFolder &&
+        if (folder.parentIndex != kNoFolder &&
             model.folders[folder.parentIndex].stableId == model.currentFolderId &&
             ContainsCaseInsensitive(folder.label, model.search)) {
             projected.push_back(index);
@@ -275,26 +265,22 @@ auto ProjectAssetBrowserChildFolders(const AssetBrowserModel& model)
     return Result<std::vector<std::size_t>>::Ok(std::move(projected));
 }
 
-auto ComputeAssetBrowserContentLayout(float availableWidth, float availableHeight,
-                                            std::size_t itemCount,
-                                            AssetBrowserViewMode viewMode,
-                                            AssetBrowserThumbnailSize thumbnailSize,
-                                            ui_runtime::LayoutScale uiScale)
-    -> Result<AssetBrowserContentLayout> {
+auto ComputeContentLayout(float availableWidth, float availableHeight, std::size_t itemCount,
+                          ViewMode viewMode, ThumbnailSize thumbnailSize,
+                          ui_runtime::LayoutScale uiScale) -> Result<ContentLayout> {
     if (!std::isfinite(availableWidth) || !std::isfinite(availableHeight) ||
         availableWidth <= 0.0F || availableHeight < 0.0F || !IsValidViewMode(viewMode) ||
         !IsValidThumbnailSize(thumbnailSize)) {
-        return Result<AssetBrowserContentLayout>::Err(
-            ErrorCode::InvalidData, "Asset browser content layout input is invalid",
-            ErrorSubsystem::Editor);
+        return Result<ContentLayout>::Err(ErrorCode::InvalidData,
+                                          "Asset browser content layout input is invalid",
+                                          ErrorSubsystem::Editor);
     }
     const float scale = uiScale.Value();
     if (scale != 1.0F) {
         DUCT_TRY_ASSIGN(auto unitScale,
                         ui_runtime::ResolveLayoutScale(ui_runtime::UserScale::Percent100));
-        auto logical =
-            ComputeAssetBrowserContentLayout(availableWidth / scale, availableHeight / scale,
-                                                   itemCount, viewMode, thumbnailSize, unitScale);
+        auto logical = ComputeContentLayout(availableWidth / scale, availableHeight / scale,
+                                            itemCount, viewMode, thumbnailSize, unitScale);
         if (logical.IsErr()) {
             return logical;
         }
@@ -304,11 +290,11 @@ auto ComputeAssetBrowserContentLayout(float availableWidth, float availableHeigh
         scaled.itemWidth *= scale;
         scaled.itemHeight *= scale;
         scaled.maxScroll *= scale;
-        return Result<AssetBrowserContentLayout>::Ok(scaled);
+        return Result<ContentLayout>::Ok(scaled);
     }
 
-    AssetBrowserContentLayout layout{};
-    if (viewMode == AssetBrowserViewMode::List) {
+    ContentLayout layout{};
+    if (viewMode == ViewMode::List) {
         layout.contentWidth = availableWidth;
         layout.itemWidth = availableWidth;
         layout.itemHeight = kListRowHeight * scale;
@@ -321,7 +307,7 @@ auto ComputeAssetBrowserContentLayout(float availableWidth, float availableHeigh
     layout.scrollbarVisible = layout.contentHeight > availableHeight;
     if (layout.scrollbarVisible) {
         const float reservedWidth = std::max(scale, availableWidth - kScrollbarWidth * scale);
-        if (viewMode == AssetBrowserViewMode::List) {
+        if (viewMode == ViewMode::List) {
             layout.contentWidth = reservedWidth;
             layout.itemWidth = reservedWidth;
         } else {
@@ -330,25 +316,24 @@ auto ComputeAssetBrowserContentLayout(float availableWidth, float availableHeigh
         }
     }
     layout.maxScroll = std::max(0.0F, layout.contentHeight - availableHeight);
-    return Result<AssetBrowserContentLayout>::Ok(layout);
+    return Result<ContentLayout>::Ok(layout);
 }
 
-auto ComputeAssetBrowserSourceLayout(float availableWidth, float availableHeight,
-                                           std::size_t visibleFolderCount,
-                                           ui_runtime::LayoutScale uiScale)
-    -> Result<AssetBrowserSourceLayout> {
+auto ComputeSourceLayout(float availableWidth, float availableHeight,
+                         std::size_t visibleFolderCount, ui_runtime::LayoutScale uiScale)
+    -> Result<SourceLayout> {
     if (!std::isfinite(availableWidth) || !std::isfinite(availableHeight) ||
         availableWidth <= 0.0F || availableHeight < 0.0F) {
-        return Result<AssetBrowserSourceLayout>::Err(
-            ErrorCode::InvalidData, "Asset browser source layout input is invalid",
-            ErrorSubsystem::Editor);
+        return Result<SourceLayout>::Err(ErrorCode::InvalidData,
+                                         "Asset browser source layout input is invalid",
+                                         ErrorSubsystem::Editor);
     }
     const float scale = uiScale.Value();
     if (scale != 1.0F) {
         DUCT_TRY_ASSIGN(auto unitScale,
                         ui_runtime::ResolveLayoutScale(ui_runtime::UserScale::Percent100));
-        auto logical = ComputeAssetBrowserSourceLayout(
-            availableWidth / scale, availableHeight / scale, visibleFolderCount, unitScale);
+        auto logical = ComputeSourceLayout(availableWidth / scale, availableHeight / scale,
+                                           visibleFolderCount, unitScale);
         if (logical.IsErr()) {
             return logical;
         }
@@ -356,33 +341,32 @@ auto ComputeAssetBrowserSourceLayout(float availableWidth, float availableHeight
         scaled.contentHeight *= scale;
         scaled.rowWidth *= scale;
         scaled.maxScroll *= scale;
-        return Result<AssetBrowserSourceLayout>::Ok(scaled);
+        return Result<SourceLayout>::Ok(scaled);
     }
-    AssetBrowserSourceLayout layout{};
+    SourceLayout layout{};
     layout.contentHeight = static_cast<float>(visibleFolderCount) * kSourceRowHeight * scale;
     layout.scrollbarVisible = layout.contentHeight > availableHeight;
     layout.rowWidth = std::max(
         scale, availableWidth - scale - (layout.scrollbarVisible ? kScrollbarWidth * scale : 0.0F));
     layout.maxScroll = std::max(0.0F, layout.contentHeight - availableHeight);
-    return Result<AssetBrowserSourceLayout>::Ok(layout);
+    return Result<SourceLayout>::Ok(layout);
 }
 
-auto ComputeAssetBrowserToolbarLayout(const dgui::Rect& toolbar,
-                                            ui_runtime::LayoutScale uiScale)
-    -> Result<AssetBrowserToolbarLayout> {
+auto ComputeToolbarLayout(const dgui::Rect& toolbar, ui_runtime::LayoutScale uiScale)
+    -> Result<ToolbarLayout> {
     if (!dgui::IsFiniteNonEmptyRect(toolbar)) {
-        return Result<AssetBrowserToolbarLayout>::Err(
-            ErrorCode::InvalidData, "Asset browser toolbar layout input is invalid",
-            ErrorSubsystem::Editor);
+        return Result<ToolbarLayout>::Err(ErrorCode::InvalidData,
+                                          "Asset browser toolbar layout input is invalid",
+                                          ErrorSubsystem::Editor);
     }
     const float scale = uiScale.Value();
     if (scale != 1.0F) {
         DUCT_TRY_ASSIGN(auto unitScale,
                         ui_runtime::ResolveLayoutScale(ui_runtime::UserScale::Percent100));
-        auto logical = ComputeAssetBrowserToolbarLayout(
-            {.min = {.x = toolbar.min.x / scale, .y = toolbar.min.y / scale},
-             .max = {.x = toolbar.max.x / scale, .y = toolbar.max.y / scale}},
-            unitScale);
+        auto logical =
+            ComputeToolbarLayout({.min = {.x = toolbar.min.x / scale, .y = toolbar.min.y / scale},
+                                  .max = {.x = toolbar.max.x / scale, .y = toolbar.max.y / scale}},
+                                 unitScale);
         if (logical.IsErr()) {
             return logical;
         }
@@ -399,7 +383,7 @@ auto ComputeAssetBrowserToolbarLayout(const dgui::Rect& toolbar,
         scaleRect(scaled.grid);
         scaleRect(scaled.list);
         scaleRect(scaled.size);
-        return Result<AssetBrowserToolbarLayout>::Ok(scaled);
+        return Result<ToolbarLayout>::Ok(scaled);
     }
 
     const float height = 24.0F * scale;
@@ -415,7 +399,7 @@ auto ComputeAssetBrowserToolbarLayout(const dgui::Rect& toolbar,
     float x = std::max(toolbar.min.x + 6.0F * scale, toolbar.max.x - controlsWidth - 6.0F * scale);
     const float y = toolbar.min.y + 3.0F * scale;
 
-    AssetBrowserToolbarLayout layout{};
+    ToolbarLayout layout{};
     layout.compact = compact;
     layout.search = MakeRect(x, y, searchWidth, height);
     x += searchWidth + gap;
@@ -428,24 +412,23 @@ auto ComputeAssetBrowserToolbarLayout(const dgui::Rect& toolbar,
     layout.list = MakeRect(x, y, viewWidth, height);
     x += viewWidth + gap;
     layout.size = MakeRect(x, y, sizeWidth, height);
-    return Result<AssetBrowserToolbarLayout>::Ok(layout);
+    return Result<ToolbarLayout>::Ok(layout);
 }
 
-auto ComputeAssetBrowserSplitLayout(float bodyWidth, float preferredSourcesWidth,
-                                          bool sourcesOpen, ui_runtime::LayoutScale uiScale)
-    -> Result<AssetBrowserSplitLayout> {
+auto ComputeSplitLayout(float bodyWidth, float preferredSourcesWidth, bool sourcesOpen,
+                        ui_runtime::LayoutScale uiScale) -> Result<SplitLayout> {
     if (!std::isfinite(bodyWidth) || !std::isfinite(preferredSourcesWidth) || bodyWidth <= 0.0F ||
         preferredSourcesWidth < 0.0F) {
-        return Result<AssetBrowserSplitLayout>::Err(
-            ErrorCode::InvalidData, "Asset browser split layout input is invalid",
-            ErrorSubsystem::Editor);
+        return Result<SplitLayout>::Err(ErrorCode::InvalidData,
+                                        "Asset browser split layout input is invalid",
+                                        ErrorSubsystem::Editor);
     }
     const float scale = uiScale.Value();
     if (scale != 1.0F) {
         DUCT_TRY_ASSIGN(auto unitScale,
                         ui_runtime::ResolveLayoutScale(ui_runtime::UserScale::Percent100));
-        auto logical = ComputeAssetBrowserSplitLayout(
-            bodyWidth / scale, preferredSourcesWidth / scale, sourcesOpen, unitScale);
+        auto logical = ComputeSplitLayout(bodyWidth / scale, preferredSourcesWidth / scale,
+                                          sourcesOpen, unitScale);
         if (logical.IsErr()) {
             return logical;
         }
@@ -454,9 +437,9 @@ auto ComputeAssetBrowserSplitLayout(float bodyWidth, float preferredSourcesWidth
         scaled.effectiveSourcesWidth *= scale;
         scaled.sourcesWidth *= scale;
         scaled.contentWidth *= scale;
-        return Result<AssetBrowserSplitLayout>::Ok(scaled);
+        return Result<SplitLayout>::Ok(scaled);
     }
-    AssetBrowserSplitLayout layout{};
+    SplitLayout layout{};
     const float minimumSourcesWidth = 180.0F * scale;
     layout.maximumSourcesWidth =
         std::max(minimumSourcesWidth, std::min(360.0F * scale, bodyWidth - 260.0F * scale));
@@ -464,7 +447,7 @@ auto ComputeAssetBrowserSplitLayout(float bodyWidth, float preferredSourcesWidth
         std::clamp(preferredSourcesWidth, minimumSourcesWidth, layout.maximumSourcesWidth);
     layout.sourcesWidth = sourcesOpen ? layout.effectiveSourcesWidth : 0.0F;
     layout.contentWidth = std::max(0.0F, bodyWidth - layout.sourcesWidth);
-    return Result<AssetBrowserSplitLayout>::Ok(layout);
+    return Result<SplitLayout>::Ok(layout);
 }
 
-} // namespace duct::editor
+} // namespace duct::editor::asset_browser

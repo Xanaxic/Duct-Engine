@@ -213,8 +213,8 @@ void QueueTransformDirty(duct::ecs::World& world, duct::ecs::EntityHandle entity
 // ── Test T4: Null materialRef is a hard renderer error ──────────────
 
 void TestNullMaterialRefReturnsError(duct::rhi::Device& device,
-                                     duct::gpu_runtime::GpuRuntime& gpuRuntime,
-                                     duct::resource::ResourceRegistry& registry,
+                                     duct::gpu_runtime::Runtime& gpuRuntime,
+                                     duct::resource::Registry& registry,
                                      duct::resource::AssetRegistry& assetRegistry) {
     std::printf("[TEST] T4: NullMaterialRefReturnsError\n");
 
@@ -232,7 +232,7 @@ void TestNullMaterialRefReturnsError(duct::rhi::Device& device,
     constexpr const char* kMeshPath = "/test/t4_mesh.mesh";
     auto registerMeshAssetResult = assetRegistry.RegisterAsset(
         meshAssetId, kMeshPath,
-        duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash());
+        duct::resource::Traits<duct::resource::MeshResource>::GetTypeHash());
     EXPECT_TRUE(registerMeshAssetResult.IsOk());
     auto registerMeshResult =
         registry.RegisterLoaded<duct::resource::MeshResource>(kMeshPath, std::move(mesh));
@@ -278,7 +278,7 @@ void TestNullMaterialRefReturnsError(duct::rhi::Device& device,
     EXPECT_TRUE(cameraResult.IsOk());
 
     // Write SceneViewport before camera update.
-    world.SetSingleton<duct::scene::SceneViewport>(duct::scene::SceneViewport{16.0f / 9.0f});
+    world.SetSingleton<duct::scene::Viewport>(duct::scene::Viewport{16.0f / 9.0f});
 
     duct::scene::ComputeWorldTransforms cwt(world);
     cwt.OnUpdate();
@@ -309,8 +309,8 @@ void TestNullMaterialRefReturnsError(duct::rhi::Device& device,
 // ── Test T5: Registered material + albedo texture reaches material cache ───
 
 void TestAlbedoTextureInMaterialCache(duct::rhi::Device& device,
-                                      duct::gpu_runtime::GpuRuntime& gpuRuntime,
-                                      duct::resource::ResourceRegistry& registry,
+                                      duct::gpu_runtime::Runtime& gpuRuntime,
+                                      duct::resource::Registry& registry,
                                       duct::resource::AssetRegistry& assetRegistry) {
     std::printf("[TEST] T5: AlbedoTextureInMaterialCache\n");
 
@@ -327,7 +327,7 @@ void TestAlbedoTextureInMaterialCache(duct::rhi::Device& device,
     constexpr const char* kMeshPath = "/test/t5_mesh.mesh";
     auto registerMeshAssetResult = assetRegistry.RegisterAsset(
         meshAssetId, kMeshPath,
-        duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash());
+        duct::resource::Traits<duct::resource::MeshResource>::GetTypeHash());
     EXPECT_TRUE(registerMeshAssetResult.IsOk());
     auto registerMeshResult =
         registry.RegisterLoaded<duct::resource::MeshResource>(kMeshPath, std::move(mesh));
@@ -347,7 +347,7 @@ void TestAlbedoTextureInMaterialCache(duct::rhi::Device& device,
     constexpr const char* kTexturePath = "/test/t5_albedo.texture";
     auto registerTextureAssetResult = assetRegistry.RegisterAsset(
         textureAssetId, kTexturePath,
-        duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeHash());
+        duct::resource::Traits<duct::resource::TextureResource>::GetTypeHash());
     EXPECT_TRUE(registerTextureAssetResult.IsOk());
     auto registerTextureResult =
         registry.RegisterLoaded<duct::resource::TextureResource>(kTexturePath, std::move(texture));
@@ -363,7 +363,7 @@ void TestAlbedoTextureInMaterialCache(duct::rhi::Device& device,
     constexpr const char* kMaterialPath = "/test/t5_material.material";
     auto registerMaterialAssetResult = assetRegistry.RegisterAsset(
         materialAssetId, kMaterialPath,
-        duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
+        duct::resource::Traits<duct::resource::MaterialResource>::GetTypeHash());
     EXPECT_TRUE(registerMaterialAssetResult.IsOk());
     auto registerMaterialResult = registry.RegisterLoaded<duct::resource::MaterialResource>(
         kMaterialPath, std::move(material));
@@ -408,7 +408,7 @@ void TestAlbedoTextureInMaterialCache(duct::rhi::Device& device,
     EXPECT_TRUE(cameraResult.IsOk());
 
     // Write SceneViewport before camera update.
-    world.SetSingleton<duct::scene::SceneViewport>(duct::scene::SceneViewport{16.0f / 9.0f});
+    world.SetSingleton<duct::scene::Viewport>(duct::scene::Viewport{16.0f / 9.0f});
 
     duct::scene::ComputeWorldTransforms cwt(world);
     cwt.OnUpdate();
@@ -437,8 +437,8 @@ void TestAlbedoTextureInMaterialCache(duct::rhi::Device& device,
 
 // ── Test T6: Multiple materials produce distinct draw material data ─────────
 
-void TestMultiMaterialDraw(duct::rhi::Device& device, duct::gpu_runtime::GpuRuntime& gpuRuntime,
-                           duct::resource::ResourceRegistry& registry,
+void TestMultiMaterialDraw(duct::rhi::Device& device, duct::gpu_runtime::Runtime& gpuRuntime,
+                           duct::resource::Registry& registry,
                            duct::resource::AssetRegistry& assetRegistry) {
     std::printf("[TEST] T6: MultiMaterialDraw\n");
 
@@ -455,7 +455,7 @@ void TestMultiMaterialDraw(duct::rhi::Device& device, duct::gpu_runtime::GpuRunt
     constexpr const char* kMeshPath = "/test/t6_mesh.mesh";
     auto registerMeshAssetResult = assetRegistry.RegisterAsset(
         meshAssetId, kMeshPath,
-        duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash());
+        duct::resource::Traits<duct::resource::MeshResource>::GetTypeHash());
     EXPECT_TRUE(registerMeshAssetResult.IsOk());
     auto registerMeshResult =
         registry.RegisterLoaded<duct::resource::MeshResource>(kMeshPath, std::move(mesh));
@@ -469,7 +469,7 @@ void TestMultiMaterialDraw(duct::rhi::Device& device, duct::gpu_runtime::GpuRunt
         false);
     auto registerRedAssetResult = assetRegistry.RegisterAsset(
         redMaterialAssetId, kRedMaterialPath,
-        duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
+        duct::resource::Traits<duct::resource::MaterialResource>::GetTypeHash());
     EXPECT_TRUE(registerRedAssetResult.IsOk());
     auto registerRedResult = registry.RegisterLoaded<duct::resource::MaterialResource>(
         kRedMaterialPath, std::move(redMaterial));
@@ -483,7 +483,7 @@ void TestMultiMaterialDraw(duct::rhi::Device& device, duct::gpu_runtime::GpuRunt
         false);
     auto registerGreenAssetResult = assetRegistry.RegisterAsset(
         greenMaterialAssetId, kGreenMaterialPath,
-        duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
+        duct::resource::Traits<duct::resource::MaterialResource>::GetTypeHash());
     EXPECT_TRUE(registerGreenAssetResult.IsOk());
     auto registerGreenResult = registry.RegisterLoaded<duct::resource::MaterialResource>(
         kGreenMaterialPath, std::move(greenMaterial));
@@ -534,7 +534,7 @@ void TestMultiMaterialDraw(duct::rhi::Device& device, duct::gpu_runtime::GpuRunt
     EXPECT_TRUE(cameraResult.IsOk());
 
     // Write SceneViewport before camera update.
-    world.SetSingleton<duct::scene::SceneViewport>(duct::scene::SceneViewport{16.0f / 9.0f});
+    world.SetSingleton<duct::scene::Viewport>(duct::scene::Viewport{16.0f / 9.0f});
 
     duct::scene::ComputeWorldTransforms cwt(world);
     cwt.OnUpdate();
@@ -592,7 +592,7 @@ auto RunTexturedMaterialDrawIntegration() -> duct::tests::rendering::GpuTestOutc
     duct::log::SetLevel(duct::log::Level::Info);
 
     // ── Platform + Window ───────────────────────────────────────────
-    duct::platform::PlatformInitDesc pDesc;
+    duct::platform::InitDesc pDesc;
     pDesc.appName = "Duct Test - Textured Material Draw";
     auto platformResult = duct::platform::Platform::Create(pDesc);
     if (platformResult.IsErr()) {
@@ -650,7 +650,7 @@ auto RunTexturedMaterialDrawIntegration() -> duct::tests::rendering::GpuTestOutc
     }
 
     // ── GPU Runtime ─────────────────────────────────────────────────
-    auto gpuRuntimeResult = duct::gpu_runtime::GpuRuntime::Create({.device = device.get()});
+    auto gpuRuntimeResult = duct::gpu_runtime::Runtime::Create({.device = device.get()});
     if (gpuRuntimeResult.IsErr()) {
         PrintResultError("GpuRuntime", gpuRuntimeResult);
         device->WaitIdle();
@@ -662,7 +662,7 @@ auto RunTexturedMaterialDrawIntegration() -> duct::tests::rendering::GpuTestOutc
     // ── Resource System ─────────────────────────────────────────────
     duct::io::VFS vfs;
     duct::resource::AssetRegistry assetRegistry;
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
 
     // ── Run Test ────────────────────────────────────────────────────
     TestNullMaterialRefReturnsError(*device, gpuRuntime, registry, assetRegistry);

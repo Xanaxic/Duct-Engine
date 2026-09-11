@@ -45,12 +45,12 @@ constexpr std::uint32_t kRootSignatureDwordBudget = 64;
     return D3D12_SHADER_VISIBILITY_ALL;
 }
 
-[[nodiscard]] auto ExpectedBindingType(D3D12ShaderResourceKind kind) -> Result<BindingType> {
+[[nodiscard]] auto ExpectedBindingType(ShaderResourceKind kind) -> Result<BindingType> {
     switch (kind) {
-    case D3D12ShaderResourceKind::ConstantBuffer:
+    case ShaderResourceKind::ConstantBuffer:
         return Result<BindingType>::Ok(BindingType::UniformBuffer);
-    case D3D12ShaderResourceKind::TextureSrv:
-    case D3D12ShaderResourceKind::Sampler:
+    case ShaderResourceKind::TextureSrv:
+    case ShaderResourceKind::Sampler:
         return Result<BindingType>::Ok(BindingType::CombinedImageSampler);
     }
     return Result<BindingType>::Err(ErrorCode::InvalidData,
@@ -58,14 +58,13 @@ constexpr std::uint32_t kRootSignatureDwordBudget = 64;
                                     duct::ErrorSubsystem::Rendering);
 }
 
-[[nodiscard]] auto ShaderResourceKindName(D3D12ShaderResourceKind kind) noexcept
-    -> std::string_view {
+[[nodiscard]] auto ShaderResourceKindName(ShaderResourceKind kind) noexcept -> std::string_view {
     switch (kind) {
-    case D3D12ShaderResourceKind::ConstantBuffer:
+    case ShaderResourceKind::ConstantBuffer:
         return "constant-buffer";
-    case D3D12ShaderResourceKind::TextureSrv:
+    case ShaderResourceKind::TextureSrv:
         return "texture-srv";
-    case D3D12ShaderResourceKind::Sampler:
+    case ShaderResourceKind::Sampler:
         return "sampler";
     }
     return "unknown";
@@ -98,14 +97,14 @@ constexpr std::uint32_t kRootSignatureDwordBudget = 64;
     return it == plan.rootConstants.end() ? nullptr : &(*it);
 }
 
-[[nodiscard]] auto TableKindForResource(D3D12ShaderResourceKind kind)
+[[nodiscard]] auto TableKindForResource(ShaderResourceKind kind)
     -> Result<RootDescriptorTableKind> {
     switch (kind) {
-    case D3D12ShaderResourceKind::ConstantBuffer:
+    case ShaderResourceKind::ConstantBuffer:
         return Result<RootDescriptorTableKind>::Ok(RootDescriptorTableKind::Cbv);
-    case D3D12ShaderResourceKind::TextureSrv:
+    case ShaderResourceKind::TextureSrv:
         return Result<RootDescriptorTableKind>::Ok(RootDescriptorTableKind::Srv);
-    case D3D12ShaderResourceKind::Sampler:
+    case ShaderResourceKind::Sampler:
         return Result<RootDescriptorTableKind>::Ok(RootDescriptorTableKind::Sampler);
     }
     return Result<RootDescriptorTableKind>::Err(
@@ -116,14 +115,13 @@ constexpr std::uint32_t kRootSignatureDwordBudget = 64;
 [[nodiscard]] auto
 ValidateReflectionAgainstLayouts(std::span<const BindGroupLayoutDesc> layouts,
                                  std::span<const PushConstantRange> pushConstantRanges,
-                                 const D3D12ShaderReflection& reflection) -> Result<void> {
-    for (const D3D12ShaderResourceBinding& resource : reflection.resources) {
+                                 const ShaderReflection& reflection) -> Result<void> {
+    for (const ShaderResourceBinding& resource : reflection.resources) {
         if (resource.space >= layouts.size()) {
             const std::size_t pushConstantIndex =
                 static_cast<std::size_t>(resource.space) - layouts.size();
-            if (resource.kind == D3D12ShaderResourceKind::ConstantBuffer &&
-                resource.bindPoint == 0 && resource.count == 1 &&
-                pushConstantIndex < pushConstantRanges.size()) {
+            if (resource.kind == ShaderResourceKind::ConstantBuffer && resource.bindPoint == 0 &&
+                resource.count == 1 && pushConstantIndex < pushConstantRanges.size()) {
                 if (!HasAllFlags(pushConstantRanges[pushConstantIndex].stages, resource.stages)) {
                     return Result<void>::Err(
                         ErrorCode::InvalidData,
@@ -249,7 +247,7 @@ void AppendRootConstant(RootSignaturePlan& plan, std::uint32_t registerSpace,
                                                                 errors.GetAddressOf());
     if (FAILED(result)) {
         Error error =
-            MakeD3D12Error("D3D12SerializeVersionedRootSignature", result, ErrorCode::InvalidData);
+            MakeError("D3D12SerializeVersionedRootSignature", result, ErrorCode::InvalidData);
         std::string errorText = BlobMessage(errors.Get());
         if (!errorText.empty()) {
             error = std::move(error).WithContext("root signature compiler diagnostics " +
@@ -274,7 +272,7 @@ auto BuildRootSignaturePlan(const RootSignatureDesc& desc) -> Result<RootSignatu
     };
     DUCT_TRY(Validate(layoutValidationDesc));
 
-    for (const D3D12ShaderReflection& reflection : desc.shaderReflections) {
+    for (const ShaderReflection& reflection : desc.shaderReflections) {
         auto validation = ValidateReflectionAgainstLayouts(desc.bindGroupLayouts,
                                                            desc.pushConstantRanges, reflection);
         if (validation.IsErr()) {
@@ -318,7 +316,7 @@ auto BuildRootSignaturePlan(const RootSignatureDesc& desc) -> Result<RootSignatu
                                               duct::ErrorSubsystem::Rendering);
     }
 
-    for (const D3D12ShaderReflection& reflection : desc.shaderReflections) {
+    for (const ShaderReflection& reflection : desc.shaderReflections) {
         DUCT_TRY(ValidateRootSignatureCompatibility(plan, reflection));
     }
 
@@ -326,8 +324,8 @@ auto BuildRootSignaturePlan(const RootSignatureDesc& desc) -> Result<RootSignatu
 }
 
 auto ValidateRootSignatureCompatibility(const RootSignaturePlan& plan,
-                                        const D3D12ShaderReflection& reflection) -> Result<void> {
-    for (const D3D12ShaderResourceBinding& resource : reflection.resources) {
+                                        const ShaderReflection& reflection) -> Result<void> {
+    for (const ShaderResourceBinding& resource : reflection.resources) {
         auto tableKind = TableKindForResource(resource.kind);
         if (tableKind.IsErr()) {
             return Result<void>::Err(std::move(tableKind).TakeError());
@@ -356,7 +354,7 @@ auto ValidateRootSignatureCompatibility(const RootSignaturePlan& plan,
                 return Result<void>::Err(ErrorCode::InvalidData, std::move(message),
                                          duct::ErrorSubsystem::Rendering);
             }
-            if (resource.kind != D3D12ShaderResourceKind::ConstantBuffer || resource.count != 1) {
+            if (resource.kind != ShaderResourceKind::ConstantBuffer || resource.count != 1) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
                     "D3D12 root signature push constant reflection must be a single cbuffer",
@@ -406,10 +404,9 @@ auto RootSignature::Create(ID3D12Device& device, const RootSignatureDesc& desc)
         device.CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(),
                                    IID_PPV_ARGS(rootSignature.GetAddressOf()));
     if (FAILED(result)) {
-        return Result<RootSignature>::Err(
-            MakeD3D12Error("ID3D12Device::CreateRootSignature", result));
+        return Result<RootSignature>::Err(MakeError("ID3D12Device::CreateRootSignature", result));
     }
-    SetD3D12ObjectName(*rootSignature.Get(), desc.debugName, desc.enableDebugLabels);
+    SetObjectName(*rootSignature.Get(), desc.debugName, desc.enableDebugLabels);
 
     return Result<RootSignature>::Ok(RootSignature(std::move(rootSignature), std::move(plan)));
 }

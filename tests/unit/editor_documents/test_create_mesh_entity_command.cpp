@@ -39,7 +39,7 @@ MakeBoxDesc(duct::core::SceneEntityId entityId = duct::core::GenerateSceneEntity
     };
 }
 
-void ExpectMeshRenderer(duct::scene::SceneWorld& sceneWorld, duct::ecs::World& world,
+void ExpectMeshRenderer(duct::scene::World& sceneWorld, duct::ecs::World& world,
                         duct::core::SceneEntityId entityId, duct::core::AssetId meshId,
                         duct::core::AssetId materialId) {
     const auto handle = sceneWorld.FindBySceneId(entityId);
@@ -75,7 +75,7 @@ TEST(CreateMeshEntityCommand, CreateRejectsNullStableIdentities) {
 
 TEST(CreateMeshEntityCommand, RepeatedCreateUsesUniqueIdsAndOfficialBoxAssets) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     SceneCommandContext context{sceneWorld};
     CommandStack stack;
 
@@ -100,7 +100,7 @@ TEST(CreateMeshEntityCommand, RepeatedCreateUsesUniqueIdsAndOfficialBoxAssets) {
 
 TEST(CreateMeshEntityCommand, MissingParentRollsBackHalfBuiltEntity) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     SceneCommandContext context{sceneWorld};
     CommandStack stack;
 
@@ -119,7 +119,7 @@ TEST(CreateMeshEntityCommand, MissingParentRollsBackHalfBuiltEntity) {
 
 TEST(CreateMeshEntityCommand, UndoRedoRoundTripPreservesIdentity) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     SceneCommandContext context{sceneWorld};
     CommandStack stack;
 
@@ -149,7 +149,7 @@ TEST(CreateMeshEntityCommand, UndoRedoRoundTripPreservesIdentity) {
 
 TEST(CreateMeshEntityCommand, NewCreateAfterUndoTruncatesRedoBranch) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     SceneCommandContext context{sceneWorld};
     CommandStack stack;
 
@@ -183,7 +183,7 @@ TEST(CreateMeshEntityCommand, SerializerRoundTripPreservesBoxAssetIds) {
     duct::scene::Serializer serializer(reflection.Unwrap().Types());
 
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    duct::scene::World sceneWorld{world};
     SceneCommandContext context{sceneWorld};
     CommandStack stack;
 
@@ -196,7 +196,7 @@ TEST(CreateMeshEntityCommand, SerializerRoundTripPreservesBoxAssetIds) {
     ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
 
     duct::ecs::World loadedWorld;
-    duct::scene::SceneWorld loadedScene{loadedWorld};
+    duct::scene::World loadedScene{loadedWorld};
     auto loaded = serializer.Load(loadedScene, saved.Unwrap());
     ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
     EXPECT_FALSE(loaded.Unwrap().HasUnknownComponents());

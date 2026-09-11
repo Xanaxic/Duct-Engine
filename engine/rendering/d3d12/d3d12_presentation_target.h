@@ -26,18 +26,18 @@
 
 namespace duct::rhi::d3d12 {
 
-class D3D12DeviceLostTracker;
+class DeviceLostTracker;
 
-[[nodiscard]] auto ResolveD3D12PresentationBufferCount(std::uint32_t deviceFrameSlotCount) noexcept
+[[nodiscard]] auto ResolvePresentationBufferCount(std::uint32_t deviceFrameSlotCount) noexcept
     -> std::uint32_t;
-[[nodiscard]] auto ResolveD3D12PresentationMode(PresentMode preferred) -> Result<PresentMode>;
+[[nodiscard]] auto ResolvePresentationMode(PresentMode preferred) -> Result<PresentMode>;
 
-struct D3D12PresentationTargetCreateInfo {
+struct PresentationTargetCreateInfo {
     // Borrowed device-lifetime owners. D3D12PresentationTarget must be destroyed before them.
     IDXGIFactory6* factory = nullptr;
     ID3D12Device* device = nullptr;
     ID3D12CommandQueue* commandQueue = nullptr;
-    D3D12DeviceLostTracker* deviceLostTracker = nullptr;
+    DeviceLostTracker* deviceLostTracker = nullptr;
     HWND hwnd = nullptr;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
@@ -49,17 +49,17 @@ struct D3D12PresentationTargetCreateInfo {
 
 // Owns one D3D12 presentation target. Device-global command allocators, command lists, queues, and
 // fences deliberately stay in D3D12FrameExecutor; HWND ownership stays in Platform.
-class D3D12PresentationTarget {
+class PresentationTarget {
   public:
-    [[nodiscard]] static auto Create(D3D12PresentationTargetCreateInfo info)
-        -> Result<std::unique_ptr<D3D12PresentationTarget>>;
+    [[nodiscard]] static auto Create(PresentationTargetCreateInfo info)
+        -> Result<std::unique_ptr<PresentationTarget>>;
 
-    ~D3D12PresentationTarget();
+    ~PresentationTarget();
 
-    D3D12PresentationTarget(const D3D12PresentationTarget&) = delete;
-    auto operator=(const D3D12PresentationTarget&) -> D3D12PresentationTarget& = delete;
-    D3D12PresentationTarget(D3D12PresentationTarget&&) = delete;
-    auto operator=(D3D12PresentationTarget&&) -> D3D12PresentationTarget& = delete;
+    PresentationTarget(const PresentationTarget&) = delete;
+    auto operator=(const PresentationTarget&) -> PresentationTarget& = delete;
+    PresentationTarget(PresentationTarget&&) = delete;
+    auto operator=(PresentationTarget&&) -> PresentationTarget& = delete;
 
     [[nodiscard]] auto IsInitialized() const noexcept -> bool;
 
@@ -89,14 +89,14 @@ class D3D12PresentationTarget {
     }
 
   private:
-    D3D12PresentationTarget() = default;
+    PresentationTarget() = default;
 
     [[nodiscard]] auto RebuildRenderTargets() -> Result<void>;
 
     IDXGIFactory6* factory_ = nullptr;
     ID3D12Device* device_ = nullptr;
     ID3D12CommandQueue* commandQueue_ = nullptr;
-    D3D12DeviceLostTracker* deviceLostTracker_ = nullptr;
+    DeviceLostTracker* deviceLostTracker_ = nullptr;
     HWND hwnd_ = nullptr;
     HANDLE frameLatencyWaitableObject_ = nullptr;
 

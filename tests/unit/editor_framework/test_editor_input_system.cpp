@@ -126,7 +126,7 @@ TEST(EditorSelection, SetPrimary) {
 
 TEST(EditorSelection, SceneEntityIdRoundtrip) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
 
     auto entityResult = sceneWorld.CreateEntity();
     ASSERT_TRUE(entityResult.IsOk());

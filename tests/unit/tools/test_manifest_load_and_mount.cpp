@@ -92,8 +92,7 @@ static auto BuildMeshTexMatJson(const AssetId& meshId, const AssetId& texId, con
     json += R"(","artifactId":")";
     json += FormatArtifactId(MakeTestArtifactId(0x5000000000000000ULL, 1ULL));
     json += R"(","typeName":")";
-    json +=
-        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    json += std::string(duct::resource::Traits<duct::resource::MeshResource>::GetTypeName());
     json += R"(","path":"model.ductmesh","kind":"mesh","slot":0},)";
 
     // Texture
@@ -102,8 +101,7 @@ static auto BuildMeshTexMatJson(const AssetId& meshId, const AssetId& texId, con
     json += R"(","artifactId":")";
     json += FormatArtifactId(MakeTestArtifactId(0x5000000000000000ULL, 2ULL));
     json += R"(","typeName":")";
-    json +=
-        std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
+    json += std::string(duct::resource::Traits<duct::resource::TextureResource>::GetTypeName());
     json += R"(","path":"model_0.ducttex","kind":"albedo_texture","slot":0},)";
 
     // Material
@@ -112,8 +110,7 @@ static auto BuildMeshTexMatJson(const AssetId& meshId, const AssetId& texId, con
     json += R"(","artifactId":")";
     json += FormatArtifactId(MakeTestArtifactId(0x5000000000000000ULL, 3ULL));
     json += R"(","typeName":")";
-    json += std::string(
-        duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
+    json += std::string(duct::resource::Traits<duct::resource::MaterialResource>::GetTypeName());
     json += R"(","path":"model_0.ductmat","kind":"material","slot":0}]})";
 
     ReplaceJsonPlaceholder(json, "__MESH__", FormatId(meshId));
@@ -208,7 +205,7 @@ TEST(ManifestLoadAndMount, ManifestAtRootLevel) {
         R"({"manifestVersion":3,"rootMeshAssetId":")" + FormatId(meshId) +
         R"(","assets":[{"assetId":")" + FormatId(meshId) + R"(","artifactId":")" +
         FormatArtifactId(MakeTestArtifactId(0x5000000000000000ULL, 4ULL)) + R"(","typeName":")" +
-        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName()) +
+        std::string(duct::resource::Traits<duct::resource::MeshResource>::GetTypeName()) +
         R"(","path":"root_model.ductmesh","kind":"mesh","slot":0}]})";
 
     auto jsonBytes = MakeBytes(json);
@@ -316,7 +313,7 @@ TEST(ManifestLoadAndMount, ManifestWithNullRoot) {
 TEST(ManifestLoadAndMount, InvalidManifestVersion) {
     std::string json =
         R"({"manifestVersion":99,"rootMeshAssetId":"00000000-0000-0001-0000-000000000001","assets":[{"assetId":"00000000-0000-0001-0000-000000000001","artifactId":"50000000-0000-0000-0000-000000000005","typeName":")" +
-        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName()) +
+        std::string(duct::resource::Traits<duct::resource::MeshResource>::GetTypeName()) +
         R"(","path":"model.ductmesh","kind":"mesh","slot":0}]})";
 
     auto jsonBytes = MakeBytes(json);
@@ -400,7 +397,7 @@ TEST(ManifestLoadAndMount, OverrideDescInvalidVirtualRoot) {
 TEST(ManifestLoadAndMount, TrailingSlashOnManifestPath) {
     auto jsonBytes = MakeBytes(
         R"({"manifestVersion":3,"rootMeshAssetId":"00000000-0000-0001-0000-000000000001","assets":[{"assetId":"00000000-0000-0001-0000-000000000001","artifactId":"50000000-0000-0000-0000-000000000006","typeName":")" +
-        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName()) +
+        std::string(duct::resource::Traits<duct::resource::MeshResource>::GetTypeName()) +
         R"(","path":"model.ductmesh","kind":"mesh","slot":0}]})");
 
     auto tdResult = duct::tests::TempDir::Create("lu10");
@@ -500,7 +497,7 @@ TEST(ManifestLoadAndMount, NoLeadingSlashNormalized) {
         R"({"manifestVersion":3,"rootMeshAssetId":")" + FormatId(meshId) +
         R"(","assets":[{"assetId":")" + FormatId(meshId) + R"(","artifactId":")" +
         FormatArtifactId(MakeTestArtifactId(0x5000000000000000ULL, 7ULL)) + R"(","typeName":")" +
-        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName()) +
+        std::string(duct::resource::Traits<duct::resource::MeshResource>::GetTypeName()) +
         R"(","path":"bare.ductmesh","kind":"mesh","slot":0}]})";
 
     auto jsonBytes = MakeBytes(json);

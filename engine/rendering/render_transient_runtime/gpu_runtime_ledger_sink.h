@@ -25,12 +25,12 @@ class ITransientLedgerSink {
     // stores for later release. Reusing a pool slot re-issues Track on the same underlying
     // backing/placed resources — the pool guarantees the prior frame's Release for that slot
     // has already been called before re-tracking.
-    [[nodiscard]] virtual auto Track(const gpu_runtime::GpuAllocationDesc& desc)
-        -> Result<gpu_runtime::GpuAllocationHandle> = 0;
+    [[nodiscard]] virtual auto Track(const gpu_runtime::AllocationDesc& desc)
+        -> Result<gpu_runtime::AllocationHandle> = 0;
 
     // Release a previously tracked allocation. The retirement token is supplied by the physicalize
     // caller from the submit path; when the token retires, the ledger may purge the record.
-    [[nodiscard]] virtual auto Release(gpu_runtime::GpuAllocationHandle handle,
+    [[nodiscard]] virtual auto Release(gpu_runtime::AllocationHandle handle,
                                        rhi::GpuRetirementToken token) -> Result<void> = 0;
 };
 
@@ -39,15 +39,15 @@ class ITransientLedgerSink {
 // handed to the TransientResourcePool / Physicalize step.
 class GpuRuntimeLedgerSink final : public ITransientLedgerSink {
   public:
-    explicit GpuRuntimeLedgerSink(gpu_runtime::GpuRuntime& runtime) noexcept;
+    explicit GpuRuntimeLedgerSink(gpu_runtime::Runtime& runtime) noexcept;
 
-    [[nodiscard]] auto Track(const gpu_runtime::GpuAllocationDesc& desc)
-        -> Result<gpu_runtime::GpuAllocationHandle> override;
-    [[nodiscard]] auto Release(gpu_runtime::GpuAllocationHandle handle,
-                               rhi::GpuRetirementToken token) -> Result<void> override;
+    [[nodiscard]] auto Track(const gpu_runtime::AllocationDesc& desc)
+        -> Result<gpu_runtime::AllocationHandle> override;
+    [[nodiscard]] auto Release(gpu_runtime::AllocationHandle handle, rhi::GpuRetirementToken token)
+        -> Result<void> override;
 
   private:
-    gpu_runtime::GpuRuntime& runtime_;
+    gpu_runtime::Runtime& runtime_;
 };
 
 } // namespace duct::render_transient_runtime

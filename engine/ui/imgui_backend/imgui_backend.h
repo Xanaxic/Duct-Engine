@@ -31,7 +31,7 @@ class CommandList;
 } // namespace duct::rhi
 
 namespace duct::frame_graph {
-class FrameGraph;
+class Graph;
 } // namespace duct::frame_graph
 
 namespace duct::platform {
@@ -231,7 +231,7 @@ class ImGuiBackend {
     ServiceSupplementalRetirements(rhi::PresentationRetirementServiceMode mode)
         -> Result<void>;
     [[nodiscard]] auto BuildMultiViewportFrameGraph(
-        frame_graph::FrameGraph& frameGraph,
+        frame_graph::Graph& frameGraph,
         std::span<const rhi::AcquiredPresentationTarget> acquiredTargets,
         rhi::FrameResourceContext frameResource, std::uint64_t renderFrameSerial,
         FinalizedFrameToken token, rhi::ClearColor clearColor,

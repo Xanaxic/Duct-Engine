@@ -61,8 +61,7 @@ TEST(TextureResource, R16G16SFloatBytesPerPixel) {
 
 TEST(TextureResource, TextureLoadFromBytesError) {
     std::byte dummy[1] = {};
-    auto result =
-        duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(dummy);
+    auto result = duct::resource::Traits<duct::resource::TextureResource>::LoadFromBytes(dummy);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }

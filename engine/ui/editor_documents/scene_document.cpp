@@ -41,10 +41,9 @@ constexpr log::Category kLogCategory{"SceneDocument"};
 // -----------------------------------------------------------------------------
 
 SceneDocument::SceneDocument(editor_framework::DocumentId id, std::string displayName,
-                             std::filesystem::path absoluteSavePath, scene::SceneWorld& world,
+                             std::filesystem::path absoluteSavePath, scene::World& world,
                              const scene::Serializer& serializer,
-                             editor_framework::CommandStack& commandStack,
-                             bool requiresInitialSave)
+                             editor_framework::CommandStack& commandStack, bool requiresInitialSave)
     : id_(std::move(id)), displayName_(std::move(displayName)),
       absoluteSavePath_(std::move(absoluteSavePath)), world_(&world), serializer_(&serializer),
       commandStack_(&commandStack), commandContext_(world),
@@ -55,9 +54,9 @@ SceneDocument::SceneDocument(editor_framework::DocumentId id, std::string displa
 // -----------------------------------------------------------------------------
 
 auto SceneDocument::Create(std::string projectRelativePath, std::filesystem::path absoluteSavePath,
-                           scene::SceneWorld& world, const scene::Serializer& serializer,
-                           editor_framework::CommandStack& commandStack,
-                           bool requiresInitialSave) -> Result<std::unique_ptr<SceneDocument>> {
+                           scene::World& world, const scene::Serializer& serializer,
+                           editor_framework::CommandStack& commandStack, bool requiresInitialSave)
+    -> Result<std::unique_ptr<SceneDocument>> {
     // Validate the path before building the id.
     if (auto valid = editor_framework::DocumentId::ValidateRelativePath(projectRelativePath);
         valid.IsErr()) {

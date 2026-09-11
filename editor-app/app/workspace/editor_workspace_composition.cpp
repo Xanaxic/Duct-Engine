@@ -26,7 +26,7 @@
 #include <utility>
 #include <variant>
 
-namespace duct::editor {
+namespace duct::editor::workspace {
 
 namespace {
 
@@ -46,7 +46,7 @@ template <typename T> [[nodiscard]] auto CompositionError(std::string message) -
     return Result<T>::Err(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto ToDguiRect(const WorkspaceLogicalRect& rect) noexcept -> dgui::Rect {
+[[nodiscard]] auto ToDguiRect(const LogicalRect& rect) noexcept -> dgui::Rect {
     return {
         .min = {.x = rect.x, .y = rect.y},
         .max = {.x = rect.x + rect.width, .y = rect.y + rect.height},
@@ -59,7 +59,7 @@ template <typename T> [[nodiscard]] auto CompositionError(std::string message) -
            point.y <= rect.max.y;
 }
 
-[[nodiscard]] auto IsFiniteNonEmptyRect(const WorkspaceLogicalRect& rect) noexcept -> bool {
+[[nodiscard]] auto IsFiniteNonEmptyRect(const LogicalRect& rect) noexcept -> bool {
     return dgui::IsFiniteNonEmptyRect(ToDguiRect(rect));
 }
 
@@ -68,41 +68,35 @@ template <typename T> [[nodiscard]] auto CompositionError(std::string message) -
     return (static_cast<std::uint8_t>(capabilities) & static_cast<std::uint8_t>(required)) != 0U;
 }
 
-[[nodiscard]] auto FindNode(const WorkspaceLayout& layout, WorkspaceNodeId nodeId)
-    -> const WorkspaceNode* {
-    const auto found = std::ranges::find(layout.nodes.Nodes(), nodeId, &WorkspaceNode::id);
+[[nodiscard]] auto FindNode(const Layout& layout, NodeId nodeId) -> const Node* {
+    const auto found = std::ranges::find(layout.nodes.Nodes(), nodeId, &Node::id);
     return found == layout.nodes.Nodes().end() ? nullptr : &*found;
 }
 
-[[nodiscard]] auto FindNodeGeometry(const WorkspaceGeometry& geometry,
-                                    WorkspaceNodeId nodeId)
-    -> const WorkspaceNodeGeometry* {
-    const auto found =
-        std::ranges::find(geometry.tree.nodes, nodeId, &WorkspaceNodeGeometry::nodeId);
+[[nodiscard]] auto FindNodeGeometry(const Geometry& geometry, NodeId nodeId)
+    -> const NodeGeometry* {
+    const auto found = std::ranges::find(geometry.tree.nodes, nodeId, &NodeGeometry::nodeId);
     return found == geometry.tree.nodes.end() ? nullptr : &*found;
 }
 
-[[nodiscard]] auto BottomStripIsCollapsed(const WorkspaceAcceptedState& state) noexcept
-    -> bool {
+[[nodiscard]] auto BottomStripIsCollapsed(const AcceptedState& state) noexcept -> bool {
     return state.anchors.bottomStrip.root.has_value() && state.anchors.bottomStrip.collapsed;
 }
 
-[[nodiscard]] auto NodeIsInBottomStrip(const WorkspaceAcceptedState& state,
-                                       WorkspaceNodeId nodeId) -> Result<bool> {
+[[nodiscard]] auto NodeIsInBottomStrip(const AcceptedState& state, NodeId nodeId) -> Result<bool> {
     if (!state.anchors.bottomStrip.root.has_value()) {
         return Result<bool>::Ok(false);
     }
-    return WorkspaceSubtreeContainsNode(state.layout, *state.anchors.bottomStrip.root,
-                                              nodeId);
+    return SubtreeContainsNode(state.layout, *state.anchors.bottomStrip.root, nodeId);
 }
 
 struct CompositionContext {
-    const WorkspaceFrameDesc& desc;
+    const FrameDesc& desc;
     dgui::Canvas& canvas;
     dgui::Canvas& foregroundCanvas;
     const dgui::Context& dguiContext;
     const dgui::InputState& input;
-    WorkspaceFrameResult& result;
+    FrameResult& result;
     dgui::Color workspaceBackdrop = 0;
     std::optional<MovePaneTabIntent> paneTabMove{};
     std::optional<ReleasePaneTabIntent> paneTabRelease{};
@@ -112,11 +106,11 @@ struct CompositionContext {
     std::optional<ReleaseBottomStripSpanGripIntent> bottomStripSpanRelease{};
 };
 
-[[nodiscard]] auto NodeBelongsToHost(const CompositionContext& context, WorkspaceNodeId node)
+[[nodiscard]] auto NodeBelongsToHost(const CompositionContext& context, NodeId node)
     -> Result<bool> {
     for (const auto root : context.desc.roots) {
-        DUCT_TRY_ASSIGN(const auto contains, WorkspaceSubtreeContainsNode(
-                                                 context.desc.acceptedState.layout, root, node));
+        DUCT_TRY_ASSIGN(const auto contains,
+                        SubtreeContainsNode(context.desc.acceptedState.layout, root, node));
         if (contains) {
             return Result<bool>::Ok(true);
         }
@@ -139,9 +133,8 @@ struct ResolvedPaneTab {
     std::string controlId{};
 };
 
-[[nodiscard]] auto ResolvePaneTabs(const CompositionContext& context, WorkspaceNodeId nodeId,
-                                   const WorkspacePaneGroup& group)
-    -> Result<std::vector<ResolvedPaneTab>> {
+[[nodiscard]] auto ResolvePaneTabs(const CompositionContext& context, NodeId nodeId,
+                                   const PaneGroup& group) -> Result<std::vector<ResolvedPaneTab>> {
     std::vector<ResolvedPaneTab> tabs;
     tabs.reserve(group.tabs.size());
     for (const auto& pane : group.tabs) {
@@ -162,7 +155,7 @@ struct ResolvedPaneTab {
 }
 
 [[nodiscard]] auto DrawUnavailablePane(const CompositionContext& context,
-                                       const WorkspaceLogicalRect& contentRect,
+                                       const LogicalRect& contentRect,
                                        SurfaceAvailability availability) -> Result<void> {
     DUCT_TRY_ASSIGN(auto titleFont,
                     context.dguiContext.ResolveFont(ui_theme::FontRole::PanelTitle));
@@ -184,8 +177,7 @@ struct ResolvedPaneTab {
 }
 
 [[nodiscard]] auto DrawPaneContent(const CompositionContext& context,
-                                   const PaneDescriptor& descriptor,
-                                   const WorkspaceLogicalRect& contentRect,
+                                   const PaneDescriptor& descriptor, const LogicalRect& contentRect,
                                    SurfaceAvailability availability) -> Result<void> {
     if (availability.state == SurfaceAvailabilityState::Unavailable) {
         return DrawUnavailablePane(context, contentRect, availability);
@@ -219,9 +211,8 @@ struct ResolvedPaneTab {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto DrawPaneGroup(CompositionContext& context, WorkspaceNodeId nodeId,
-                                 const WorkspacePaneGroup& group,
-                                 const WorkspaceLogicalRect& groupRect) -> Result<void> {
+[[nodiscard]] auto DrawPaneGroup(CompositionContext& context, NodeId nodeId, const PaneGroup& group,
+                                 const LogicalRect& groupRect) -> Result<void> {
     if (group.tabs.empty()) {
         return CompositionError<void>("Workspace Pane group requires at least one Pane tab");
     }
@@ -266,7 +257,7 @@ struct ResolvedPaneTab {
     if (!collapsedBottomStripGroup) {
         const float joinOverlap =
             std::min(tabStyle.tabHeight, kPaneTabContentJoinOverlap * context.desc.uiScale.Value());
-        const WorkspaceLogicalRect contentRect{
+        const LogicalRect contentRect{
             .x = groupRect.x,
             .y = groupRect.y + tabStyle.tabHeight - joinOverlap,
             .width = groupRect.width,
@@ -287,7 +278,7 @@ struct ResolvedPaneTab {
     const auto* groupGesture = context.desc.feedback.PaneGroupDragGesture();
     if (groupGesture != nullptr && groupGesture->sourcePaneGroup == nodeId) {
         groupDragSource = true;
-        if (groupGesture->state == WorkspaceGestureState::Dragging) {
+        if (groupGesture->state == GestureState::Dragging) {
             groupDragVisual = editor_widgets::PaneGroupDragVisual{
                 .pointer = context.input.pointerPosition,
             };
@@ -300,13 +291,13 @@ struct ResolvedPaneTab {
                 return CompositionError<void>("Pane Tab gesture source is not in its source group");
             }
             gestureSourceIndex = static_cast<std::size_t>(source - group.tabs.begin());
-            if (gesture->state == WorkspaceGestureState::Dragging) {
+            if (gesture->state == GestureState::Dragging) {
                 dragVisual = editor_widgets::PaneTabDragVisual{
                     .sourceIndex = *gestureSourceIndex,
                     .pointer = context.input.pointerPosition,
                 };
             }
-        } else if (gesture->state == WorkspaceGestureState::Dragging) {
+        } else if (gesture->state == GestureState::Dragging) {
             const SceneDockTarget tabTarget{SceneDockPaneTarget{
                 .paneGroup = nodeId,
                 .placement = SceneDockPlacement::Tab,
@@ -352,16 +343,15 @@ struct ResolvedPaneTab {
         }
     }
     if (groupGesture != nullptr && !groupDragSource &&
-        groupGesture->state == WorkspaceGestureState::Dragging) {
+        groupGesture->state == GestureState::Dragging) {
         const SceneDockTarget tabTarget{SceneDockPaneTarget{
             .paneGroup = nodeId,
             .placement = SceneDockPlacement::Tab,
         }};
         const auto* sourceNode =
             FindNode(context.desc.acceptedState.layout, groupGesture->sourcePaneGroup);
-        const auto* sourceGroup = sourceNode == nullptr
-                                      ? nullptr
-                                      : std::get_if<WorkspacePaneGroup>(&sourceNode->content);
+        const auto* sourceGroup =
+            sourceNode == nullptr ? nullptr : std::get_if<PaneGroup>(&sourceNode->content);
         if (sourceGroup != nullptr) {
             const dgui::Rect stripRect{
                 .min = {.x = groupRect.x, .y = groupRect.y},
@@ -564,26 +554,25 @@ struct ResolvedPaneTab {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto DrawWorkspaceNode(CompositionContext& context, WorkspaceNodeId nodeId)
-    -> Result<void> {
+[[nodiscard]] auto DrawNode(CompositionContext& context, NodeId nodeId) -> Result<void> {
     const auto* node = FindNode(context.desc.acceptedState.layout, nodeId);
     const auto* geometry = FindNodeGeometry(context.desc.geometry, nodeId);
     if (node == nullptr || geometry == nullptr || !IsFiniteNonEmptyRect(geometry->rect)) {
         return CompositionError<void>(
             "Workspace composition requires solved geometry for each node");
     }
-    if (std::holds_alternative<WorkspaceViewportLeaf>(node->content)) {
+    if (std::holds_alternative<ViewportLeaf>(node->content)) {
         return Result<void>::Ok();
     }
-    if (const auto* group = std::get_if<WorkspacePaneGroup>(&node->content)) {
+    if (const auto* group = std::get_if<PaneGroup>(&node->content)) {
         return DrawPaneGroup(context, nodeId, *group, geometry->rect);
     }
-    const auto* split = std::get_if<WorkspaceBinarySplit>(&node->content);
+    const auto* split = std::get_if<BinarySplit>(&node->content);
     if (split == nullptr) {
         return CompositionError<void>("Workspace node content is invalid");
     }
-    DUCT_TRY(DrawWorkspaceNode(context, split->first));
-    return DrawWorkspaceNode(context, split->second);
+    DUCT_TRY(DrawNode(context, split->first));
+    return DrawNode(context, split->second);
 }
 
 [[nodiscard]] auto DrawSplitters(const CompositionContext& context) -> Result<void> {
@@ -600,8 +589,7 @@ struct ResolvedPaneTab {
             return CompositionError<void>("Workspace splitter geometry is invalid");
         }
         const auto* node = FindNode(context.desc.acceptedState.layout, splitter.splitNodeId);
-        const auto* split =
-            node == nullptr ? nullptr : std::get_if<WorkspaceBinarySplit>(&node->content);
+        const auto* split = node == nullptr ? nullptr : std::get_if<BinarySplit>(&node->content);
         if (split == nullptr) {
             return CompositionError<void>(
                 "Workspace splitter geometry must identify a binary split");
@@ -623,8 +611,8 @@ struct ResolvedPaneTab {
                  .disabled = !context.desc.interactionEnabled ||
                              (context.desc.feedback.IsWorkspaceGestureActive() && !ownsResize)}));
         if (interaction.hovered || interaction.active) {
-            const bool isLeftRight = split->axis == WorkspaceSplitAxis::LeftRight;
-            if (!isLeftRight && split->axis != WorkspaceSplitAxis::TopBottom) {
+            const bool isLeftRight = split->axis == SplitAxis::LeftRight;
+            if (!isLeftRight && split->axis != SplitAxis::TopBottom) {
                 return CompositionError<void>("Workspace splitter axis is invalid");
             }
             const auto cursorShape = isLeftRight ? dgui::PointerCursorShape::ResizeEastWest
@@ -651,7 +639,7 @@ struct ResolvedPaneTab {
                                                   interaction.active ? activeColor : hoverColor));
         }
         if (interaction.active && context.input.primaryPointerPressed) {
-            context.result.intents.emplace_back(PressWorkspaceResizeIntent{
+            context.result.intents.emplace_back(PressResizeIntent{
                 .target = TreeSplitterTarget{.splitNode = splitter.splitNodeId},
                 .pointer = {.x = context.input.pointerPosition.x,
                             .y = context.input.pointerPosition.y},
@@ -669,9 +657,9 @@ struct ResolvedPaneTab {
             if (!IsShellSplitter(splitter.splitter)) {
                 return CompositionError<void>("Workspace shell splitter identity is invalid");
             }
-            const bool isLeftRight = splitter.splitter != WorkspaceShellSplitter::BottomStrip;
+            const bool isLeftRight = splitter.splitter != ShellSplitter::BottomStrip;
             const bool collapsedBottomStrip =
-                splitter.splitter == WorkspaceShellSplitter::BottomStrip &&
+                splitter.splitter == ShellSplitter::BottomStrip &&
                 context.desc.acceptedState.anchors.bottomStrip.root.has_value() &&
                 context.desc.acceptedState.anchors.bottomStrip.collapsed;
             const auto rect = ToDguiRect(splitter.rect);
@@ -714,7 +702,7 @@ struct ResolvedPaneTab {
                     line.min, line.max, interaction.active ? activeColor : hoverColor));
             }
             if (interaction.active && context.input.primaryPointerPressed) {
-                context.result.intents.emplace_back(PressWorkspaceResizeIntent{
+                context.result.intents.emplace_back(PressResizeIntent{
                     .target = ShellSplitterTarget{.splitter = splitter.splitter},
                     .pointer = {.x = context.input.pointerPosition.x,
                                 .y = context.input.pointerPosition.y},
@@ -727,7 +715,7 @@ struct ResolvedPaneTab {
     }
     if (context.desc.feedback.IsResizeGestureActive() && context.input.primaryPointerDown &&
         !context.input.primaryPointerPressed) {
-        context.result.intents.emplace_back(MoveWorkspaceResizeIntent{
+        context.result.intents.emplace_back(MoveResizeIntent{
             .pointer = {.x = context.input.pointerPosition.x, .y = context.input.pointerPosition.y},
             .acceptedRevision = context.desc.revision,
             .geometryGeneration = context.desc.geometryGeneration,
@@ -735,7 +723,7 @@ struct ResolvedPaneTab {
     }
     if (context.desc.feedback.IsResizeGestureActive() && context.input.primaryPointerReleased) {
         context.result.intents.emplace_back(
-            ReleaseWorkspaceResizeIntent{.acceptedRevision = context.desc.revision});
+            ReleaseResizeIntent{.acceptedRevision = context.desc.revision});
     }
     return Result<void>::Ok();
 }
@@ -779,13 +767,12 @@ struct ResolvedPaneTab {
     }
     const auto* paneGesture = context.desc.feedback.PaneTabGesture();
     const auto* groupGesture = context.desc.feedback.PaneGroupDragGesture();
-    const std::vector<WorkspaceDockTargetGeometry>* dockTargets = nullptr;
+    const std::vector<DockTargetGeometry>* dockTargets = nullptr;
     const std::optional<SceneDockTarget>* highlightedTarget = nullptr;
-    if (paneGesture != nullptr && paneGesture->state == WorkspaceGestureState::Dragging) {
+    if (paneGesture != nullptr && paneGesture->state == GestureState::Dragging) {
         dockTargets = &paneGesture->dockTargets;
         highlightedTarget = &paneGesture->highlightedTarget;
-    } else if (groupGesture != nullptr &&
-               groupGesture->state == WorkspaceGestureState::Dragging) {
+    } else if (groupGesture != nullptr && groupGesture->state == GestureState::Dragging) {
         dockTargets = &groupGesture->dockTargets;
         highlightedTarget = &groupGesture->highlightedTarget;
     }
@@ -850,7 +837,7 @@ struct ResolvedPaneTab {
         return Result<void>::Ok();
     }
     const auto* gesture = context.desc.feedback.BottomStripSpanGesture();
-    if (gesture == nullptr || gesture->state != WorkspaceGestureState::Dragging) {
+    if (gesture == nullptr || gesture->state != GestureState::Dragging) {
         return Result<void>::Ok();
     }
     const float scale = context.desc.uiScale.Value();
@@ -1076,7 +1063,7 @@ struct BottomStripControlVisual {
             return CompositionError<void>("Workspace dock preview splitter rectangle is invalid");
         }
         auto line = ToDguiRect(splitter);
-        if (*preview->splitterAxis == WorkspaceSplitAxis::LeftRight) {
+        if (*preview->splitterAxis == SplitAxis::LeftRight) {
             const float center = (line.min.x + line.max.x) * 0.5F;
             line.min.x = center - border * 0.5F;
             line.max.x = center + border * 0.5F;
@@ -1103,24 +1090,22 @@ struct BottomStripControlVisual {
 
 } // namespace
 
-auto ComposeWorkspaceFrame(const WorkspaceFrameDesc& desc)
-    -> Result<WorkspaceFrameResult> {
+auto ComposeFrame(const FrameDesc& desc) -> Result<FrameResult> {
     if (!desc.frame.IsActive() || desc.geometryGeneration == 0 || desc.roots.empty() ||
         !std::isfinite(desc.frameDeltaSeconds) || desc.frameDeltaSeconds <= 0.0F ||
         !IsFiniteNonEmptyRect(desc.geometry.scopes.workspace)) {
-        return CompositionError<WorkspaceFrameResult>(
+        return CompositionError<FrameResult>(
             "Workspace composition requires an active frame, solved geometry, and valid scale");
     }
     DUCT_TRY_ASSIGN(auto frameLayoutScale, desc.frame.Context().LayoutScale());
     if (frameLayoutScale != desc.uiScale || desc.geometry.uiScale != desc.uiScale) {
-        return CompositionError<WorkspaceFrameResult>(
+        return CompositionError<FrameResult>(
             "Workspace composition scale must match the active DGUI frame and solved geometry");
     }
-    DUCT_TRY(ValidateWorkspaceAcceptedState(desc.acceptedState, desc.paneRegistry));
+    DUCT_TRY(ValidateAcceptedState(desc.acceptedState, desc.paneRegistry));
     const auto& dguiContext = desc.frame.Context();
     if (!dguiContext.IsActive()) {
-        return CompositionError<WorkspaceFrameResult>(
-            "Workspace composition requires an active UI theme");
+        return CompositionError<FrameResult>("Workspace composition requires an active UI theme");
     }
     DUCT_TRY_ASSIGN(auto input, dgui::QueryInputState(desc.frame.Context()));
     DUCT_TRY_ASSIGN(auto workspaceBackdrop,
@@ -1128,7 +1113,7 @@ auto ComposeWorkspaceFrame(const WorkspaceFrameDesc& desc)
     DUCT_TRY_ASSIGN(auto canvas, dgui::Canvas::Create(desc.frame));
     DUCT_TRY_ASSIGN(auto foregroundCanvas,
                     dgui::Canvas::Create(desc.frame, dgui::CanvasLayer::Foreground));
-    WorkspaceFrameResult result;
+    FrameResult result;
     CompositionContext context{
         .desc = desc,
         .canvas = canvas,
@@ -1142,7 +1127,7 @@ auto ComposeWorkspaceFrame(const WorkspaceFrameDesc& desc)
         DUCT_TRY(DrawToolStationBackdrop(context));
     }
     for (const auto root : desc.roots) {
-        DUCT_TRY(DrawWorkspaceNode(context, root));
+        DUCT_TRY(DrawNode(context, root));
     }
     if (desc.productShell) {
         DUCT_TRY(DrawBottomStripSpanGrip(context));
@@ -1170,7 +1155,7 @@ auto ComposeWorkspaceFrame(const WorkspaceFrameDesc& desc)
     if (context.bottomStripSpanRelease.has_value()) {
         result.intents.emplace_back(*context.bottomStripSpanRelease);
     }
-    return Result<WorkspaceFrameResult>::Ok(std::move(result));
+    return Result<FrameResult>::Ok(std::move(result));
 }
 
-} // namespace duct::editor
+} // namespace duct::editor::workspace

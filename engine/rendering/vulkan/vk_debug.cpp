@@ -7,27 +7,26 @@
 
 namespace duct::rhi::vulkan {
 
-auto ResolveVulkanValidationActivation(ValidationPolicy policy,
-                                       VulkanValidationAvailability availability)
-    -> Result<VulkanValidationActivation> {
+auto ResolveValidationActivation(ValidationPolicy policy, ValidationAvailability availability)
+    -> Result<ValidationActivation> {
     if (policy == ValidationPolicy::Disabled) {
-        return Result<VulkanValidationActivation>::Ok({});
+        return Result<ValidationActivation>::Ok({});
     }
 
     if (policy == ValidationPolicy::Required && !availability.validationLayer) {
-        return Result<VulkanValidationActivation>::Err(
+        return Result<ValidationActivation>::Err(
             ErrorCode::BackendFailure,
             "Required Vulkan validation is unavailable: VK_LAYER_KHRONOS_validation is missing",
             ErrorSubsystem::Rendering);
     }
     if (policy == ValidationPolicy::Required && !availability.debugUtils) {
-        return Result<VulkanValidationActivation>::Err(
+        return Result<ValidationActivation>::Err(
             ErrorCode::BackendFailure,
             "Required Vulkan validation is unavailable: VK_EXT_debug_utils is missing",
             ErrorSubsystem::Rendering);
     }
 
-    return Result<VulkanValidationActivation>::Ok(VulkanValidationActivation{
+    return Result<ValidationActivation>::Ok(ValidationActivation{
         .validationLayer = availability.validationLayer,
         .debugUtils = availability.debugUtils,
         .persistentMessenger = availability.debugUtils,
@@ -36,18 +35,17 @@ auto ResolveVulkanValidationActivation(ValidationPolicy policy,
 
 // ── VulkanDebugMessenger::Create ─────────────────────────────────
 
-auto VulkanDebugMessenger::Create(
-    VkInstance instance, VkDebugUtilsMessageSeverityFlagsEXT severityFlags,
-    VkDebugUtilsMessageTypeFlagsEXT typeFlags,
-    std::shared_ptr<detail::ValidationDiagnosticsCollector> diagnostics)
-    -> Result<std::unique_ptr<VulkanDebugMessenger>> {
+auto DebugMessenger::Create(VkInstance instance, VkDebugUtilsMessageSeverityFlagsEXT severityFlags,
+                            VkDebugUtilsMessageTypeFlagsEXT typeFlags,
+                            std::shared_ptr<detail::ValidationDiagnosticsCollector> diagnostics)
+    -> Result<std::unique_ptr<DebugMessenger>> {
 
     // Load the function pointer
     auto vkCreateDebugUtilsMessengerEXT = reinterpret_cast<PFN_vkCreateDebugUtilsMessengerEXT>(
         vkGetInstanceProcAddr(instance, "vkCreateDebugUtilsMessengerEXT"));
 
     if (!vkCreateDebugUtilsMessengerEXT) {
-        return Result<std::unique_ptr<VulkanDebugMessenger>>::Err(
+        return Result<std::unique_ptr<DebugMessenger>>::Err(
             ErrorCode::BackendFailure, "vkCreateDebugUtilsMessengerEXT not available",
             duct::ErrorSubsystem::Rendering);
     }
@@ -64,23 +62,23 @@ auto VulkanDebugMessenger::Create(
         vkCreateDebugUtilsMessengerEXT(instance, &createInfo, nullptr, &messenger);
 
     if (result != VK_SUCCESS) {
-        return Result<std::unique_ptr<VulkanDebugMessenger>>::Err(
+        return Result<std::unique_ptr<DebugMessenger>>::Err(
             MakeVkError("vkCreateDebugUtilsMessengerEXT", result));
     }
 
     DUCT_LOG_INFO(log::Category{"Vulkan"}, "Debug messenger registered");
-    return Result<std::unique_ptr<VulkanDebugMessenger>>::Ok(
-        std::make_unique<VulkanDebugMessenger>(instance, messenger, std::move(diagnostics)));
+    return Result<std::unique_ptr<DebugMessenger>>::Ok(
+        std::make_unique<DebugMessenger>(instance, messenger, std::move(diagnostics)));
 }
 
 // ── VulkanDebugMessenger::~VulkanDebugMessenger ──────────────────
 
-VulkanDebugMessenger::VulkanDebugMessenger(
+DebugMessenger::DebugMessenger(
     VkInstance instance, VkDebugUtilsMessengerEXT messenger,
     std::shared_ptr<detail::ValidationDiagnosticsCollector> diagnostics) noexcept
     : instance_(instance), messenger_(messenger), diagnostics_(std::move(diagnostics)) {}
 
-VulkanDebugMessenger::~VulkanDebugMessenger() {
+DebugMessenger::~DebugMessenger() {
     if (messenger_ != VK_NULL_HANDLE && instance_ != VK_NULL_HANDLE) {
         auto vkDestroyDebugUtilsMessengerEXT =
             reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(
@@ -94,7 +92,7 @@ VulkanDebugMessenger::~VulkanDebugMessenger() {
 
 // ── DebugCallback ────────────────────────────────────────────────
 
-auto VKAPI_CALL VulkanDebugMessenger::DebugCallback(
+auto VKAPI_CALL DebugMessenger::DebugCallback(
     VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity,
     VkDebugUtilsMessageTypeFlagsEXT /*messageType*/,
     const VkDebugUtilsMessengerCallbackDataEXT* pCallbackData, void* pUserData) -> VkBool32 {

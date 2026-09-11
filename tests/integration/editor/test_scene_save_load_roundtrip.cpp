@@ -15,7 +15,7 @@ TEST(SceneSaveLoadRoundtrip, EditedTransformPersistsAcrossSaveLoad) {
     ASSERT_TRUE(duct::scene::Transform::RegisterReflection(reflection).IsOk());
 
     duct::ecs::World world1;
-    duct::scene::SceneWorld scene1{world1};
+    duct::scene::World scene1{world1};
     duct::scene::Serializer serializer{typeRegistry};
 
     auto entity = scene1.CreateEntity().Unwrap();
@@ -33,7 +33,7 @@ TEST(SceneSaveLoadRoundtrip, EditedTransformPersistsAcrossSaveLoad) {
     ASSERT_FALSE(bytes.Unwrap().empty());
 
     duct::ecs::World world2;
-    duct::scene::SceneWorld scene2{world2};
+    duct::scene::World scene2{world2};
     auto loadResult = serializer.Load(scene2, bytes.Unwrap());
     ASSERT_TRUE(loadResult.IsOk()) << loadResult.GetError().Message();
 

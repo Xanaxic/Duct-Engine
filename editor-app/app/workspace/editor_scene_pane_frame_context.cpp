@@ -15,7 +15,7 @@ template <typename Value> [[nodiscard]] auto FrameError(std::string message) -> 
     return Result<Value>::Err(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto ContentRect(const WorkspaceLogicalRect& rect) -> dgui::Rect {
+[[nodiscard]] auto ContentRect(const workspace::LogicalRect& rect) -> dgui::Rect {
     return {
         .min = {.x = rect.x, .y = rect.y},
         .max = {.x = rect.x + rect.width, .y = rect.y + rect.height},
@@ -153,8 +153,7 @@ auto ScenePaneFrameContext::DrawHierarchy(const PaneDrawContext& context) const
     auto desc = pane.surface;
     desc.rect = ContentRect(context.contentRect);
     desc.interactionEnabled = context.interactionEnabled;
-    DUCT_TRY_ASSIGN(auto result,
-                    DrawSceneHierarchy(context.canvas, context.dguiContext, desc));
+    DUCT_TRY_ASSIGN(auto result, hierarchy::Draw(context.canvas, context.dguiContext, desc));
     AppendIntents(frame.get().intents.hierarchy, std::move(result.intents));
     return Result<void>::Ok();
 }
@@ -170,7 +169,7 @@ auto ScenePaneFrameContext::DrawInspector(const PaneDrawContext& context) const
     auto desc = pane.surface;
     desc.rect = ContentRect(context.contentRect);
     desc.interactionEnabled = context.interactionEnabled;
-    DUCT_TRY_ASSIGN(auto result, ::duct::editor::DrawInspector(context.canvas, context.dguiContext, desc));
+    DUCT_TRY_ASSIGN(auto result, inspector::Draw(context.canvas, context.dguiContext, desc));
     AppendIntents(frame.get().intents.inspector, std::move(result.intents));
     frame.get().intents.inspectorOwner = result.owner;
     return Result<void>::Ok();
@@ -188,7 +187,7 @@ auto ScenePaneFrameContext::DrawAssetBrowser(const PaneDrawContext& context) con
     desc.rect = ContentRect(context.contentRect);
     desc.availability = pane.availability;
     desc.interactionEnabled = context.interactionEnabled;
-    DUCT_TRY_ASSIGN(auto result, ::duct::editor::DrawAssetBrowser(context.canvas, context.dguiContext, desc));
+    DUCT_TRY_ASSIGN(auto result, asset_browser::Draw(context.canvas, context.dguiContext, desc));
     AppendIntents(frame.get().intents.assetBrowser, std::move(result.intents));
     return Result<void>::Ok();
 }

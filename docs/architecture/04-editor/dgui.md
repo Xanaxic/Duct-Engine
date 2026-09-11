@@ -76,7 +76,7 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
 - `Context` 的 public semantic seam 只提供颜色、字体、metric 和 icon-role 校验；完整
   `UiDrawContext` 只能由 `engine/ui/dgui/internal/` 的 DGUI access seam 读取。产品、surface、
   widget 和 public facade 不取得 raw theme/icon/texture-policy 资源，也不存在 public `Ui()`
-  逃生口。`BuildDguiContext()` 在 context/frame 激活前验证完整 `ScaleEnvironment`，失败时
+  逃生口。`dgui::detail::BuildContext()` 在 context/frame 激活前验证完整 `ScaleEnvironment`，失败时
   显式返回带 DGUI context/frame 语义的错误，并留下 no active frame。
 - `Context::LayoutScale()` 是活动 frame 内把 `ScaleEnvironment` 投影为 `LayoutScale` 的唯一
   DGUI seam。surface 和 widget 只能向下传递这个 typed value，不得重新读取 settings、查询平台 DPI、
@@ -199,11 +199,11 @@ Workspace 也仍会消费这些 observation。这个事实在目标迁移完成�
   native ID，合并 leaf 仍继承稳定 target pane 的 semantic identity，split/root identity 不得被重解释成
   populated leaf。Dear ImGui 分阶段提交 dock 操作期间，如果 tree、tab bar 和 window membership 尚未形成
   可验证快照，runtime 返回成功并保留上一份稳定 snapshot，下一帧继续自然收敛；
-- settled native capture 统一经过 `CanonicalizeDguiDockTopology()`：删除非 persistent 空 leaf、递归收折只剩
+- settled native capture 统一经过 `dgui::CanonicalizeDockTopology()`：删除非 persistent 空 leaf、递归收折只剩
   一个 child 的 split，并保留产品 topology 明确声明的 persistent Documents leaf。若 canonical topology 与
   native tree 不同，DGUI 立即裁剪失效 binding，并在下一次 `BeginHost` 从产品提交的 semantic topology 延迟
   rematerialize；active drag 或 `rawFloating` 过渡期间禁止该清理；
-- `InsertDguiDockPaneRelative()` 是与移除/收折对称的纯 semantic topology mutation：调用方提供新 pane、
+- `dgui::InsertDockPaneRelative()` 是与移除/收折对称的纯 semantic topology mutation：调用方提供新 pane、
   已存在 sibling pane 以及 Tab 或相对 Split 描述，DGUI 在 transaction copy 上完成 leaf 插入/包裹、事件 diff
   和完整验证。DGUI 不解释 Editor Pane instance、return anchor、region preset 或产品恢复策略；
 - pane presentation 显式分为 `Hidden`、`Transitioning`、`Ready`。native geometry、viewport 或 DPI 尚未

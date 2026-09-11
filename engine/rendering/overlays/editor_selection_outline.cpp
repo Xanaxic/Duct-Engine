@@ -52,13 +52,13 @@ static_assert(sizeof(SelectionOutlinePushConstants) == 48);
     return rhi::ShaderBytecodeFormat::Undefined;
 }
 
-[[nodiscard]] auto FindPackage(const shader::ShaderLibrary& library, const char* shaderId,
-                               shader::ShaderStage stage, rhi::Backend backend)
-    -> Result<shader::ShaderPackage> {
-    shader::ShaderVariantKey key;
-    key.shader = shader::ShaderId{shaderId};
+[[nodiscard]] auto FindPackage(const shader::Library& library, const char* shaderId,
+                               shader::Stage stage, rhi::Backend backend)
+    -> Result<shader::Package> {
+    shader::VariantKey key;
+    key.shader = shader::Id{shaderId};
     key.variant = kEditorSelectionShaderVariant;
-    key.entryPoint = shader::ShaderEntryPointId{kEditorSelectionShaderEntryPoint};
+    key.entryPoint = shader::EntryPointId{kEditorSelectionShaderEntryPoint};
     auto package = library.FindVariantStage(key, stage, backend);
     if (package.IsErr()) {
         return duct::PropagateError(std::move(package).TakeError(),
@@ -68,7 +68,7 @@ static_assert(sizeof(SelectionOutlinePushConstants) == 48);
     return package;
 }
 
-[[nodiscard]] auto MakeShaderModuleDesc(const shader::ShaderPackage& package, const char* debugName)
+[[nodiscard]] auto MakeShaderModuleDesc(const shader::Package& package, const char* debugName)
     -> Result<rhi::ShaderModuleDesc> {
     auto stage = shader::ToRhiShaderStage(package.stage);
     if (stage.IsErr()) {
@@ -165,7 +165,7 @@ auto EditorSelectionOutlinePass::Initialize(const EditorSelectionOutlinePassCrea
                                  duct::ErrorSubsystem::Rendering);
     }
 
-    auto createShader = [&](const char* shaderId, shader::ShaderStage stage, const char* debugName,
+    auto createShader = [&](const char* shaderId, shader::Stage stage, const char* debugName,
                             rhi::ShaderHandle& destination) -> Result<void> {
         auto package = FindPackage(*desc.shaderLibrary, shaderId, stage, backend);
         if (package.IsErr()) {
@@ -193,12 +193,12 @@ auto EditorSelectionOutlinePass::Initialize(const EditorSelectionOutlinePassCrea
         DestroyResources();
         return Result<void>::Err(std::move(error));
     };
-    auto created = createShader(kEditorSelectionOutlineShaderId, shader::ShaderStage::Vertex,
+    auto created = createShader(kEditorSelectionOutlineShaderId, shader::Stage::Vertex,
                                 "editor_selection_outline_vs", outlineVertexShader_);
     if (created.IsErr()) {
         return fail(std::move(created).TakeError());
     }
-    created = createShader(kEditorSelectionOutlineShaderId, shader::ShaderStage::Fragment,
+    created = createShader(kEditorSelectionOutlineShaderId, shader::Stage::Fragment,
                            "editor_selection_outline_fs", outlineFragmentShader_);
     if (created.IsErr()) {
         return fail(std::move(created).TakeError());

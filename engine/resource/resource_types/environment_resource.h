@@ -25,7 +25,7 @@ struct EnvironmentResourceDesc {
     std::vector<std::byte> prefilterPixels;
 };
 
-class EnvironmentResource : public ResourceBase {
+class EnvironmentResource : public Resource {
   public:
     EnvironmentResource();
     EnvironmentResource(EnvironmentResource&&) noexcept = default;

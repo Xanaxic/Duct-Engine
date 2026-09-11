@@ -22,7 +22,7 @@
 #include <vector>
 
 namespace duct::frame_graph {
-class FrameGraph;
+class Graph;
 struct Physicalization;
 } // namespace duct::frame_graph
 
@@ -43,7 +43,7 @@ enum class FrameInputState : std::uint8_t {
 
 struct CreateDesc {
     Context context{};
-    const shader::ShaderLibrary& shaderLibrary;
+    const shader::Library& shaderLibrary;
     CreateOptions options{};
     render::PipelineId pipelineId{};
     const PipelineRegistry* pipelineRegistry = nullptr;
@@ -51,7 +51,7 @@ struct CreateDesc {
 };
 
 struct FrameGraphContext {
-    frame_graph::FrameGraph& frameGraph;
+    frame_graph::Graph& frameGraph;
     std::optional<rhi::FrameResourceContext> frameResource{};
     std::span<const rhi::AcquiredPresentationTarget> acquiredPresentationTargets{};
     std::span<const rhi::UnavailablePresentationTarget> unavailablePresentationTargets{};
@@ -101,7 +101,7 @@ class Instance final {
     [[nodiscard]] auto ClearOverlayPasses() -> Result<void>;
 
     [[nodiscard]] auto BindFrameLifecycle(render::FrameLifecycle& lifecycle) -> Result<void>;
-    [[nodiscard]] auto PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
+    [[nodiscard]] auto PhysicalizeFrameGraph(frame_graph::Graph& graph,
                                              rhi::FrameResourceContext frameResource,
                                              rhi::GpuRetirementToken rollbackToken)
         -> Result<frame_graph::Physicalization>;

@@ -38,8 +38,8 @@ struct RenderSceneCandidate {
     duct::math::float4x4 worldFromLocal = duct::math::float4x4::Identity();
     duct::math::AABB worldBounds{};
     bool hasWorldBounds = false;
-    duct::resource::ResourceRef<duct::resource::MeshResource> meshRef{};
-    duct::resource::ResourceRef<duct::resource::MaterialResource> materialRef{};
+    duct::resource::Ref<duct::resource::MeshResource> meshRef{};
+    duct::resource::Ref<duct::resource::MaterialResource> materialRef{};
     bool authoringVisible = true;
 };
 
@@ -50,8 +50,8 @@ struct RenderSceneCandidate {
 struct RenderSceneEnvironmentState {
     RenderEnvironmentData scene{};
     RenderEnvironmentStatus resolvedStatus = RenderEnvironmentStatus::NoEnvironment;
-    duct::resource::ResourceRef<duct::resource::EnvironmentResource> resolvedEnvironment{};
-    duct::resource::ResourceHandle<duct::resource::EnvironmentResource> resolvedHandle{};
+    duct::resource::Ref<duct::resource::EnvironmentResource> resolvedEnvironment{};
+    duct::resource::Handle<duct::resource::EnvironmentResource> resolvedHandle{};
     bool drawSkybox = false;
     bool usedFallback = false;
 };

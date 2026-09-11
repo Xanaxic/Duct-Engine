@@ -18,11 +18,11 @@ namespace duct::render_pipeline_forward {
 
 namespace {
 
-auto EnsureBrdfLutLoaded(resource::AssetRegistry& assets, resource::ResourceRegistry& resources,
-                         resource::ResourceHandle<resource::TextureResource>& brdfLutHandle)
-    -> Result<resource::ResourceHandle<resource::TextureResource>> {
+auto EnsureBrdfLutLoaded(resource::AssetRegistry& assets, resource::Registry& resources,
+                         resource::Handle<resource::TextureResource>& brdfLutHandle)
+    -> Result<resource::Handle<resource::TextureResource>> {
     if (!brdfLutHandle.IsNull() && resources.IsValid<resource::TextureResource>(brdfLutHandle)) {
-        return Result<resource::ResourceHandle<resource::TextureResource>>::Ok(brdfLutHandle);
+        return Result<resource::Handle<resource::TextureResource>>::Ok(brdfLutHandle);
     }
 
     auto typeResult = assets.GetRegisteredTypeHash(scene_renderer::kBrdfLutAssetId);
@@ -30,8 +30,8 @@ auto EnsureBrdfLutLoaded(resource::AssetRegistry& assets, resource::ResourceRegi
         return duct::PropagateError(std::move(typeResult).TakeError(),
                                     "BRDF LUT asset is not registered");
     }
-    if (typeResult.Unwrap() != resource::ResourceTraits<resource::TextureResource>::GetTypeHash()) {
-        return Result<resource::ResourceHandle<resource::TextureResource>>::Err(
+    if (typeResult.Unwrap() != resource::Traits<resource::TextureResource>::GetTypeHash()) {
+        return Result<resource::Handle<resource::TextureResource>>::Err(
             ErrorCode::ResourceTypeMismatch, "BRDF LUT asset is registered with the wrong type",
             duct::ErrorSubsystem::Rendering);
     }
@@ -48,15 +48,16 @@ auto EnsureBrdfLutLoaded(resource::AssetRegistry& assets, resource::ResourceRegi
                                     "BRDF LUT resource load failed");
     }
     brdfLutHandle = loadResult.Unwrap();
-    return Result<resource::ResourceHandle<resource::TextureResource>>::Ok(brdfLutHandle);
+    return Result<resource::Handle<resource::TextureResource>>::Ok(brdfLutHandle);
 }
 
-auto ResolveEnvironmentBindGroup(
-    resource::AssetRegistry& assets, resource::ResourceRegistry& resources,
-    render_residency::RenderResidencyManager& residency,
-    resource::ResourceHandle<resource::TextureResource>& brdfLutHandle,
-    resource::ResourceHandle<resource::EnvironmentResource> environmentHandle, std::string_view label,
-    render_residency::UploadTransaction* upload) -> Result<rhi::BindGroupHandle> {
+auto ResolveEnvironmentBindGroup(resource::AssetRegistry& assets, resource::Registry& resources,
+                                 render_residency::Manager& residency,
+                                 resource::Handle<resource::TextureResource>& brdfLutHandle,
+                                 resource::Handle<resource::EnvironmentResource> environmentHandle,
+                                 std::string_view label,
+                                 render_residency::UploadTransaction* upload)
+    -> Result<rhi::BindGroupHandle> {
     auto environmentResult = resources.Get(environmentHandle);
     if (environmentResult.IsErr()) {
         return duct::PropagateError(std::move(environmentResult).TakeError(),
@@ -73,13 +74,13 @@ auto ResolveEnvironmentBindGroup(
                                     std::string(label) + " BRDF LUT lookup failed");
     }
 
-    auto brdfTextureResult = residency.GetOrUploadTexture(
-        brdfHandleResult.Unwrap(), brdfResourceResult.Unwrap(),
-        render_residency::TextureResidencyPolicy{
-            .slot = resource::MaterialTextureSlot::MetallicRoughness,
-            .colorSpace = resource::MaterialColorSpace::Linear,
-        },
-        upload);
+    auto brdfTextureResult =
+        residency.GetOrUploadTexture(brdfHandleResult.Unwrap(), brdfResourceResult.Unwrap(),
+                                     render_residency::TexturePolicy{
+                                         .slot = resource::MaterialTextureSlot::MetallicRoughness,
+                                         .colorSpace = resource::MaterialColorSpace::Linear,
+                                     },
+                                     upload);
     if (brdfTextureResult.IsErr()) {
         return duct::PropagateError(std::move(brdfTextureResult).TakeError(),
                                     std::string(label) + " BRDF LUT GPU upload failed");
@@ -97,32 +98,31 @@ auto ResolveEnvironmentBindGroup(
 
 } // namespace
 
-auto ForwardEnvironment::Create(rhi::Device& device,
-                                const shader::PipelineLayoutDescriptor& sceneLayout)
-    -> Result<std::unique_ptr<ForwardEnvironment>> {
-    auto environment = std::unique_ptr<ForwardEnvironment>(new ForwardEnvironment());
+auto Environment::Create(rhi::Device& device, const shader::PipelineLayoutDescriptor& sceneLayout)
+    -> Result<std::unique_ptr<Environment>> {
+    auto environment = std::unique_ptr<Environment>(new Environment());
     environment->device_ = &device;
 
     auto groupResult = FindLayoutGroup(sceneLayout, "Environment");
     if (groupResult.IsErr()) {
         device.WaitIdle();
-        return Result<std::unique_ptr<ForwardEnvironment>>::Err(std::move(groupResult).TakeError());
+        return Result<std::unique_ptr<Environment>>::Err(std::move(groupResult).TakeError());
     }
     auto layoutResult =
         CreateBindGroupLayout(device, *groupResult.Unwrap(), "scene_environment_layout");
     if (layoutResult.IsErr()) {
         device.WaitIdle();
-        return Result<std::unique_ptr<ForwardEnvironment>>::Err(std::move(layoutResult).TakeError());
+        return Result<std::unique_ptr<Environment>>::Err(std::move(layoutResult).TakeError());
     }
     environment->environmentBindGroupLayout_ = layoutResult.Unwrap();
-    return Result<std::unique_ptr<ForwardEnvironment>>::Ok(std::move(environment));
+    return Result<std::unique_ptr<Environment>>::Ok(std::move(environment));
 }
 
-ForwardEnvironment::~ForwardEnvironment() {
+Environment::~Environment() {
     Destroy();
 }
 
-void ForwardEnvironment::Destroy() noexcept {
+void Environment::Destroy() noexcept {
     if (resourceRegistry_ != nullptr && !brdfLutHandle_.IsNull()) {
         (void)resourceRegistry_->Unload<resource::TextureResource>(brdfLutHandle_);
         brdfLutHandle_ = {};
@@ -139,17 +139,15 @@ void ForwardEnvironment::Destroy() noexcept {
     device_ = nullptr;
 }
 
-void ForwardEnvironment::Invalidate() noexcept {
+void Environment::Invalidate() noexcept {
     prepared_ = {};
 }
 
-auto ForwardEnvironment::Prepare(const scene_renderer::RenderSceneEnvironmentState& environment,
-                                 EnvironmentPolicy policy, resource::AssetRegistry& assets,
-                                 resource::ResourceRegistry& resources,
-                                 render_residency::RenderResidencyManager& residency,
-                                 ForwardPipelineFrameDiagnostics& diagnostics,
-                                 render_residency::UploadTransaction* upload)
-    -> Result<void> {
+auto Environment::Prepare(const scene_renderer::RenderSceneEnvironmentState& environment,
+                          EnvironmentPolicy policy, resource::AssetRegistry& assets,
+                          resource::Registry& resources, render_residency::Manager& residency,
+                          PipelineFrameDiagnostics& diagnostics,
+                          render_residency::UploadTransaction* upload) -> Result<void> {
     resourceRegistry_ = &resources;
     prepared_ = {};
 
@@ -196,7 +194,7 @@ auto ForwardEnvironment::Prepare(const scene_renderer::RenderSceneEnvironmentSta
 
     ++diagnostics.allowedNoEnvironmentUseCount;
     auto inertResult = residency.GetInertEnvironment(
-        render_residency::EnvironmentResidencyPolicy::AllowNoEnvironment, upload);
+        render_residency::EnvironmentPolicy::AllowNoEnvironment, upload);
     if (inertResult.IsErr()) {
         return duct::PropagateError(std::move(inertResult).TakeError(),
                                     "Forward inert environment failed");

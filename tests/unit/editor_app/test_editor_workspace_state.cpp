@@ -17,7 +17,7 @@ TEST(EditorWorkspaceLayoutValidation, AcceptsDisjointExactlyReachableProductRoot
     const auto state = BuildDefaultWorkspace(registry);
     const auto roots = SceneWorkspaceProductRoots(state.anchors);
 
-    const auto validated = ValidateWorkspaceLayout(state.layout, roots, registry);
+    const auto validated = ::duct::editor::workspace::ValidateLayout(state.layout, roots, registry);
 
     EXPECT_TRUE(validated.IsOk()) << validated.GetError().Message();
 }
@@ -29,7 +29,7 @@ TEST(EditorWorkspaceLayoutValidation, RejectsOneNodeOwnedByTwoRoots) {
     const std::array roots{state.anchors.mainWorkAreaRoot, *state.anchors.rightSideRoot,
                            *state.anchors.rightSideRoot};
 
-    const auto validated = ValidateWorkspaceLayout(state.layout, roots, registry);
+    const auto validated = ::duct::editor::workspace::ValidateLayout(state.layout, roots, registry);
 
     EXPECT_TRUE(validated.IsErr());
 }
@@ -38,8 +38,9 @@ TEST(EditorWorkspaceLayoutValidation, RejectsNodeOutsideEveryRoot) {
     auto registry = MakeScenePaneRegistry();
     auto state = BuildDefaultWorkspace(registry);
     const auto orphan =
-        AddNode(state.layout.nodes, WorkspacePaneGroup{.tabs = {PaneKey("test.orphan")},
-                                                             .activePane = PaneKey("test.orphan")});
+        AddNode(state.layout.nodes,
+                ::duct::editor::workspace::PaneGroup{.tabs = {PaneKey("test.orphan")},
+                                                     .activePane = PaneKey("test.orphan")});
     (void)orphan;
     auto registryWithOrphan = MakePaneRegistry({
         {.key = "test.scene.hierarchy", .category = PaneCategory::Panel},
@@ -51,7 +52,8 @@ TEST(EditorWorkspaceLayoutValidation, RejectsNodeOutsideEveryRoot) {
     });
     const auto roots = SceneWorkspaceProductRoots(state.anchors);
 
-    const auto validated = ValidateWorkspaceLayout(state.layout, roots, registryWithOrphan);
+    const auto validated =
+        ::duct::editor::workspace::ValidateLayout(state.layout, roots, registryWithOrphan);
 
     EXPECT_TRUE(validated.IsErr());
 }
@@ -63,7 +65,7 @@ TEST(EditorWorkspaceLayoutValidation, RejectsViewportOutsideMainWorkAreaRoot) {
     const std::array roots{*state.anchors.rightSideRoot, state.anchors.mainWorkAreaRoot,
                            *state.anchors.bottomStrip.root};
 
-    const auto validated = ValidateWorkspaceLayout(state.layout, roots, registry);
+    const auto validated = ::duct::editor::workspace::ValidateLayout(state.layout, roots, registry);
 
     EXPECT_TRUE(validated.IsErr());
 }
@@ -73,15 +75,15 @@ TEST(EditorWorkspaceLayoutValidation, RejectsMixedPaneCategoriesInOneGroup) {
         {.key = "test.panel", .category = PaneCategory::Panel},
         {.key = "test.utility", .category = PaneCategory::Utility},
     });
-    WorkspaceLayout layout;
-    const auto viewport = AddNode(layout.nodes, WorkspaceViewportLeaf{});
+    ::duct::editor::workspace::Layout layout;
+    const auto viewport = AddNode(layout.nodes, ::duct::editor::workspace::ViewportLeaf{});
     const auto mixedGroup =
-        AddNode(layout.nodes,
-                WorkspacePaneGroup{.tabs = {PaneKey("test.panel"), PaneKey("test.utility")},
-                                         .activePane = PaneKey("test.panel")});
+        AddNode(layout.nodes, ::duct::editor::workspace::PaneGroup{
+                                  .tabs = {PaneKey("test.panel"), PaneKey("test.utility")},
+                                  .activePane = PaneKey("test.panel")});
     const std::array roots{viewport, mixedGroup};
 
-    const auto validated = ValidateWorkspaceLayout(layout, roots, registry);
+    const auto validated = ::duct::editor::workspace::ValidateLayout(layout, roots, registry);
 
     EXPECT_TRUE(validated.IsErr());
 }
@@ -93,37 +95,41 @@ TEST(EditorWorkspaceLayoutValidation, RejectsBrokenSplitTopology) {
     });
 
     {
-        WorkspaceLayout layout;
-        const auto viewport = AddNode(layout.nodes, WorkspaceViewportLeaf{});
-        const auto root =
-            AddNode(layout.nodes, WorkspaceBinarySplit{.first = viewport,
-                                                             .second = WorkspaceNodeId{99}});
-        const std::array roots{root};
-        EXPECT_TRUE(ValidateWorkspaceLayout(layout, roots, registry).IsErr());
-    }
-    {
-        WorkspaceLayout layout;
-        const auto viewport = AddNode(layout.nodes, WorkspaceViewportLeaf{});
+        ::duct::editor::workspace::Layout layout;
+        const auto viewport = AddNode(layout.nodes, ::duct::editor::workspace::ViewportLeaf{});
         const auto root = AddNode(
-            layout.nodes, WorkspaceBinarySplit{.first = viewport, .second = viewport});
+            layout.nodes, ::duct::editor::workspace::BinarySplit{
+                              .first = viewport, .second = ::duct::editor::workspace::NodeId{99}});
         const std::array roots{root};
-        EXPECT_TRUE(ValidateWorkspaceLayout(layout, roots, registry).IsErr());
+        EXPECT_TRUE(::duct::editor::workspace::ValidateLayout(layout, roots, registry).IsErr());
     }
     {
-        WorkspaceLayout layout;
-        const auto viewport = AddNode(layout.nodes, WorkspaceViewportLeaf{});
+        ::duct::editor::workspace::Layout layout;
+        const auto viewport = AddNode(layout.nodes, ::duct::editor::workspace::ViewportLeaf{});
+        const auto root =
+            AddNode(layout.nodes,
+                    ::duct::editor::workspace::BinarySplit{.first = viewport, .second = viewport});
+        const std::array roots{root};
+        EXPECT_TRUE(::duct::editor::workspace::ValidateLayout(layout, roots, registry).IsErr());
+    }
+    {
+        ::duct::editor::workspace::Layout layout;
+        const auto viewport = AddNode(layout.nodes, ::duct::editor::workspace::ViewportLeaf{});
         const auto shared =
-            AddNode(layout.nodes, WorkspacePaneGroup{.tabs = {PaneKey("test.panel.a")},
-                                                           .activePane = PaneKey("test.panel.a")});
+            AddNode(layout.nodes,
+                    ::duct::editor::workspace::PaneGroup{.tabs = {PaneKey("test.panel.a")},
+                                                         .activePane = PaneKey("test.panel.a")});
         const auto other =
-            AddNode(layout.nodes, WorkspacePaneGroup{.tabs = {PaneKey("test.panel.b")},
-                                                           .activePane = PaneKey("test.panel.b")});
+            AddNode(layout.nodes,
+                    ::duct::editor::workspace::PaneGroup{.tabs = {PaneKey("test.panel.b")},
+                                                         .activePane = PaneKey("test.panel.b")});
         const auto main =
-            AddNode(layout.nodes, WorkspaceBinarySplit{.first = viewport, .second = shared});
-        const auto side =
-            AddNode(layout.nodes, WorkspaceBinarySplit{.first = shared, .second = other});
+            AddNode(layout.nodes,
+                    ::duct::editor::workspace::BinarySplit{.first = viewport, .second = shared});
+        const auto side = AddNode(
+            layout.nodes, ::duct::editor::workspace::BinarySplit{.first = shared, .second = other});
         const std::array roots{main, side};
-        EXPECT_TRUE(ValidateWorkspaceLayout(layout, roots, registry).IsErr());
+        EXPECT_TRUE(::duct::editor::workspace::ValidateLayout(layout, roots, registry).IsErr());
     }
 }
 
@@ -133,12 +139,12 @@ TEST(EditorWorkspaceLayoutValidation, RejectsInvalidPaneGroupState) {
         {.key = "test.panel.b", .category = PaneCategory::Panel},
     });
 
-    const auto validateSideGroup = [&](WorkspacePaneGroup group) {
-        WorkspaceLayout layout;
-        const auto viewport = AddNode(layout.nodes, WorkspaceViewportLeaf{});
+    const auto validateSideGroup = [&](::duct::editor::workspace::PaneGroup group) {
+        ::duct::editor::workspace::Layout layout;
+        const auto viewport = AddNode(layout.nodes, ::duct::editor::workspace::ViewportLeaf{});
         const auto side = AddNode(layout.nodes, std::move(group));
         const std::array roots{viewport, side};
-        return ValidateWorkspaceLayout(layout, roots, registry);
+        return ::duct::editor::workspace::ValidateLayout(layout, roots, registry);
     };
 
     EXPECT_TRUE(validateSideGroup({}).IsErr());
@@ -157,44 +163,45 @@ TEST(EditorWorkspaceLayoutValidation, RejectsPaneOwnedByMultipleGroups) {
     auto registry = MakePaneRegistry({
         {.key = "test.panel", .category = PaneCategory::Panel},
     });
-    WorkspaceLayout layout;
-    const auto viewport = AddNode(layout.nodes, WorkspaceViewportLeaf{});
-    const auto first =
-        AddNode(layout.nodes, WorkspacePaneGroup{.tabs = {PaneKey("test.panel")},
-                                                       .activePane = PaneKey("test.panel")});
-    const auto second =
-        AddNode(layout.nodes, WorkspacePaneGroup{.tabs = {PaneKey("test.panel")},
-                                                       .activePane = PaneKey("test.panel")});
+    ::duct::editor::workspace::Layout layout;
+    const auto viewport = AddNode(layout.nodes, ::duct::editor::workspace::ViewportLeaf{});
+    const auto first = AddNode(
+        layout.nodes, ::duct::editor::workspace::PaneGroup{.tabs = {PaneKey("test.panel")},
+                                                           .activePane = PaneKey("test.panel")});
+    const auto second = AddNode(
+        layout.nodes, ::duct::editor::workspace::PaneGroup{.tabs = {PaneKey("test.panel")},
+                                                           .activePane = PaneKey("test.panel")});
     const std::array roots{viewport, first, second};
 
-    EXPECT_TRUE(ValidateWorkspaceLayout(layout, roots, registry).IsErr());
+    EXPECT_TRUE(::duct::editor::workspace::ValidateLayout(layout, roots, registry).IsErr());
 }
 
 TEST(EditorWorkspaceLayoutValidation, RejectsInvalidSplitMetadata) {
     auto registry = MakePaneRegistry({
         {.key = "test.panel", .category = PaneCategory::Panel},
     });
-    const auto validateSplit = [&](WorkspaceSplitAxis axis, float ratio) {
-        WorkspaceLayout layout;
-        const auto viewport = AddNode(layout.nodes, WorkspaceViewportLeaf{});
+    const auto validateSplit = [&](::duct::editor::workspace::SplitAxis axis, float ratio) {
+        ::duct::editor::workspace::Layout layout;
+        const auto viewport = AddNode(layout.nodes, ::duct::editor::workspace::ViewportLeaf{});
         const auto panel =
-            AddNode(layout.nodes, WorkspacePaneGroup{.tabs = {PaneKey("test.panel")},
-                                                           .activePane = PaneKey("test.panel")});
-        const auto root = AddNode(layout.nodes, WorkspaceBinarySplit{
+            AddNode(layout.nodes,
+                    ::duct::editor::workspace::PaneGroup{.tabs = {PaneKey("test.panel")},
+                                                         .activePane = PaneKey("test.panel")});
+        const auto root = AddNode(layout.nodes, ::duct::editor::workspace::BinarySplit{
                                                     .axis = axis,
                                                     .first = viewport,
                                                     .second = panel,
                                                     .ratio = ratio,
                                                 });
         const std::array roots{root};
-        return ValidateWorkspaceLayout(layout, roots, registry);
+        return ::duct::editor::workspace::ValidateLayout(layout, roots, registry);
     };
 
-    EXPECT_TRUE(validateSplit(static_cast<WorkspaceSplitAxis>(99), 0.5F).IsErr());
-    EXPECT_TRUE(validateSplit(WorkspaceSplitAxis::LeftRight, 0.0F).IsErr());
-    EXPECT_TRUE(
-        validateSplit(WorkspaceSplitAxis::LeftRight, std::numeric_limits<float>::quiet_NaN())
-            .IsErr());
+    EXPECT_TRUE(validateSplit(static_cast<::duct::editor::workspace::SplitAxis>(99), 0.5F).IsErr());
+    EXPECT_TRUE(validateSplit(::duct::editor::workspace::SplitAxis::LeftRight, 0.0F).IsErr());
+    EXPECT_TRUE(validateSplit(::duct::editor::workspace::SplitAxis::LeftRight,
+                              std::numeric_limits<float>::quiet_NaN())
+                    .IsErr());
 }
 
 TEST(EditorWorkspaceLayoutValidation, RejectsViewportOutsideTheSingleMainTree) {
@@ -203,23 +210,23 @@ TEST(EditorWorkspaceLayoutValidation, RejectsViewportOutsideTheSingleMainTree) {
     });
 
     {
-        WorkspaceLayout layout;
-        const auto first = AddNode(layout.nodes, WorkspaceViewportLeaf{});
-        const auto second = AddNode(layout.nodes, WorkspaceViewportLeaf{});
-        const auto root =
-            AddNode(layout.nodes, WorkspaceBinarySplit{.first = first, .second = second});
+        ::duct::editor::workspace::Layout layout;
+        const auto first = AddNode(layout.nodes, ::duct::editor::workspace::ViewportLeaf{});
+        const auto second = AddNode(layout.nodes, ::duct::editor::workspace::ViewportLeaf{});
+        const auto root = AddNode(
+            layout.nodes, ::duct::editor::workspace::BinarySplit{.first = first, .second = second});
         const std::array roots{root};
-        EXPECT_TRUE(ValidateWorkspaceLayout(layout, roots, registry).IsErr());
+        EXPECT_TRUE(::duct::editor::workspace::ValidateLayout(layout, roots, registry).IsErr());
     }
     {
-        WorkspaceLayout layout;
-        const auto main = AddNode(layout.nodes, WorkspaceViewportLeaf{});
-        const auto floating = AddNode(layout.nodes, WorkspaceViewportLeaf{});
+        ::duct::editor::workspace::Layout layout;
+        const auto main = AddNode(layout.nodes, ::duct::editor::workspace::ViewportLeaf{});
+        const auto floating = AddNode(layout.nodes, ::duct::editor::workspace::ViewportLeaf{});
         layout.floatingRoots.push_back(
             {.root = floating,
              .logicalRect = {.x = 10.0F, .y = 10.0F, .width = 300.0F, .height = 200.0F}});
         const std::array roots{main};
-        EXPECT_TRUE(ValidateWorkspaceLayout(layout, roots, registry).IsErr());
+        EXPECT_TRUE(::duct::editor::workspace::ValidateLayout(layout, roots, registry).IsErr());
     }
 }
 

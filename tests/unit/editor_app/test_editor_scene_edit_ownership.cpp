@@ -86,7 +86,7 @@ struct OwnershipHarness {
     }
 };
 
-[[nodiscard]] auto ReadTransform(scene::SceneWorld& world, ecs::EntityHandle entity)
+[[nodiscard]] auto ReadTransform(scene::World& world, ecs::EntityHandle entity)
     -> scene::Transform {
     const auto* transform = world.GetWorld().TryGetComponent<scene::Transform>(entity);
     EXPECT_NE(transform, nullptr);
@@ -111,7 +111,7 @@ struct OwnershipHarness {
 
 TEST(EditorSceneEditOwnership, HierarchySelectionWritesOnlyThroughTheController) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     auto created = sceneWorld.CreateEntity();
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
     const auto entity = created.Unwrap();
@@ -144,7 +144,7 @@ TEST(EditorSceneEditOwnership, HierarchySelectionWritesOnlyThroughTheController)
 
 TEST(EditorSceneEditOwnership, MissingTargetDoesNotLeaveAPartialSelection) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     OwnershipHarness harness;
     harness.editContext.sceneWorld = &sceneWorld;
     const auto missing = core::GenerateSceneEntityIdV4();
@@ -157,7 +157,7 @@ TEST(EditorSceneEditOwnership, MissingTargetDoesNotLeaveAPartialSelection) {
 
 TEST(EditorSceneEditOwnership, AbortFrameRestoresGizmoPreview) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     auto created = sceneWorld.CreateEntity();
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
     const auto entity = created.Unwrap();
@@ -182,7 +182,7 @@ TEST(EditorSceneEditOwnership, AbortFrameRestoresGizmoPreview) {
 
 TEST(EditorSceneEditOwnership, CancelErrorStillReleasesGizmoSession) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     auto created = sceneWorld.CreateEntity();
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
     const auto entity = created.Unwrap();
@@ -205,7 +205,7 @@ TEST(EditorSceneEditOwnership, CancelErrorStillReleasesGizmoSession) {
 
 TEST(EditorSceneEditOwnership, RequestToolCancelsThenActivates) {
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     auto created = sceneWorld.CreateEntity();
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
     const auto entity = created.Unwrap();
@@ -230,7 +230,7 @@ TEST(EditorSceneEditOwnership, RequestToolSameToolDoesNotCancelActiveGizmo) {
     ASSERT_TRUE(harness.coordinator.RequestTool(ToolId::Move).IsOk());
 
     ecs::World world;
-    scene::SceneWorld sceneWorld(world);
+    scene::World sceneWorld(world);
     auto created = sceneWorld.CreateEntity();
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
     const auto entity = created.Unwrap();

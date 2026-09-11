@@ -120,14 +120,15 @@ using WorkspaceRunOutcome =
     std::variant<WorkspaceUserExit, WorkspaceStartupFailed>;
 
 struct ProjectManagerLaunchDesc {
-    std::optional<ProjectManagerStartupError> startupError;
+    std::optional<project_manager::StartupError> startupError;
     std::optional<ProjectManagerWorkspaceLaunchRecovery> workspaceRecovery;
     std::optional<std::filesystem::path> engineResourceRoot;
     // Selects dev-only deterministic fixtures, not a separate renderer.
     bool visualPreview = false;
     bool visualPreviewCaptureSync = false;
-    ProjectManagerPreviewScenario visualPreviewScenario = ProjectManagerPreviewScenario::Projects;
-    std::optional<ProjectManagerVisualTarget> visualPreviewTarget;
+    project_manager::PreviewScenario visualPreviewScenario =
+        project_manager::PreviewScenario::Projects;
+    std::optional<project_manager::VisualTarget> visualPreviewTarget;
     SettingsSession* settings = nullptr;
 };
 

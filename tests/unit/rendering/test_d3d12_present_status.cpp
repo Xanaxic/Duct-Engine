@@ -7,42 +7,42 @@ namespace {
 
 using duct::ErrorCode;
 using duct::rhi::PresentMode;
-using duct::rhi::d3d12::ResolveD3D12PresentationBufferCount;
-using duct::rhi::d3d12::ResolveD3D12PresentationMode;
-using duct::rhi::d3d12::detail::ClassifyD3D12PresentResult;
-using duct::rhi::d3d12::detail::D3D12PresentDisposition;
-using duct::rhi::d3d12::detail::D3D12PresentationRetirementState;
+using duct::rhi::d3d12::ResolvePresentationBufferCount;
+using duct::rhi::d3d12::ResolvePresentationMode;
+using duct::rhi::d3d12::detail::ClassifyPresentResult;
+using duct::rhi::d3d12::detail::PresentDisposition;
+using duct::rhi::d3d12::detail::PresentationRetirementState;
 
 TEST(D3D12PresentationTargetPolicy, BufferCountStaysWithinFlipModelBounds) {
-    EXPECT_EQ(ResolveD3D12PresentationBufferCount(1), 2U);
-    EXPECT_EQ(ResolveD3D12PresentationBufferCount(2), 2U);
-    EXPECT_EQ(ResolveD3D12PresentationBufferCount(4), 4U);
-    EXPECT_EQ(ResolveD3D12PresentationBufferCount(8), 8U);
-    EXPECT_EQ(ResolveD3D12PresentationBufferCount(9), 8U);
+    EXPECT_EQ(ResolvePresentationBufferCount(1), 2U);
+    EXPECT_EQ(ResolvePresentationBufferCount(2), 2U);
+    EXPECT_EQ(ResolvePresentationBufferCount(4), 4U);
+    EXPECT_EQ(ResolvePresentationBufferCount(8), 8U);
+    EXPECT_EQ(ResolvePresentationBufferCount(9), 8U);
 }
 
 TEST(D3D12PresentationTargetPolicy, PresentModeFallbackIsExplicitAndUnknownFailsClosed) {
-    auto immediate = ResolveD3D12PresentationMode(PresentMode::Immediate);
+    auto immediate = ResolvePresentationMode(PresentMode::Immediate);
     ASSERT_TRUE(immediate.IsOk()) << immediate.GetError().Message();
     EXPECT_EQ(immediate.Unwrap(), PresentMode::Immediate);
 
-    auto fifo = ResolveD3D12PresentationMode(PresentMode::Fifo);
+    auto fifo = ResolvePresentationMode(PresentMode::Fifo);
     ASSERT_TRUE(fifo.IsOk()) << fifo.GetError().Message();
     EXPECT_EQ(fifo.Unwrap(), PresentMode::Fifo);
 
-    auto mailbox = ResolveD3D12PresentationMode(PresentMode::Mailbox);
+    auto mailbox = ResolvePresentationMode(PresentMode::Mailbox);
     ASSERT_TRUE(mailbox.IsOk()) << mailbox.GetError().Message();
     EXPECT_EQ(mailbox.Unwrap(), PresentMode::Fifo);
 
-    auto unknown = ResolveD3D12PresentationMode(static_cast<PresentMode>(0xFF));
+    auto unknown = ResolvePresentationMode(static_cast<PresentMode>(0xFF));
     ASSERT_TRUE(unknown.IsErr());
     EXPECT_EQ(unknown.GetError().Code(), ErrorCode::InvalidData);
 }
 
 TEST(D3D12PresentStatus, OnlySOkProvesPresentedAndAdvancesBackBufferIndex) {
-    const auto status = ClassifyD3D12PresentResult(S_OK);
+    const auto status = ClassifyPresentResult(S_OK);
 
-    EXPECT_EQ(status.disposition, D3D12PresentDisposition::Presented);
+    EXPECT_EQ(status.disposition, PresentDisposition::Presented);
     EXPECT_EQ(status.nativeResult, S_OK);
     EXPECT_TRUE(status.IsPresented());
     EXPECT_TRUE(status.ShouldRefreshBackBufferIndex());
@@ -52,9 +52,9 @@ TEST(D3D12PresentStatus, OnlySOkProvesPresentedAndAdvancesBackBufferIndex) {
 TEST(D3D12PresentStatus, OccludedIsNotPresentedDespiteSuccessfulHresult) {
     static_assert(SUCCEEDED(DXGI_STATUS_OCCLUDED));
 
-    const auto status = ClassifyD3D12PresentResult(DXGI_STATUS_OCCLUDED);
+    const auto status = ClassifyPresentResult(DXGI_STATUS_OCCLUDED);
 
-    EXPECT_EQ(status.disposition, D3D12PresentDisposition::Occluded);
+    EXPECT_EQ(status.disposition, PresentDisposition::Occluded);
     EXPECT_EQ(status.nativeResult, DXGI_STATUS_OCCLUDED);
     EXPECT_FALSE(status.IsPresented());
     EXPECT_FALSE(status.ShouldRefreshBackBufferIndex());
@@ -62,9 +62,9 @@ TEST(D3D12PresentStatus, OccludedIsNotPresentedDespiteSuccessfulHresult) {
 }
 
 TEST(D3D12PresentStatus, StillDrawingIsTargetLocalNotPresented) {
-    const auto status = ClassifyD3D12PresentResult(DXGI_ERROR_WAS_STILL_DRAWING);
+    const auto status = ClassifyPresentResult(DXGI_ERROR_WAS_STILL_DRAWING);
 
-    EXPECT_EQ(status.disposition, D3D12PresentDisposition::StillDrawing);
+    EXPECT_EQ(status.disposition, PresentDisposition::StillDrawing);
     EXPECT_EQ(status.nativeResult, DXGI_ERROR_WAS_STILL_DRAWING);
     EXPECT_FALSE(status.IsPresented());
     EXPECT_FALSE(status.ShouldRefreshBackBufferIndex());
@@ -74,9 +74,9 @@ TEST(D3D12PresentStatus, StillDrawingIsTargetLocalNotPresented) {
 TEST(D3D12PresentStatus, UnknownSuccessfulHresultFailsClosedWithoutAdvancingIndex) {
     static_assert(SUCCEEDED(S_FALSE));
 
-    const auto status = ClassifyD3D12PresentResult(S_FALSE);
+    const auto status = ClassifyPresentResult(S_FALSE);
 
-    EXPECT_EQ(status.disposition, D3D12PresentDisposition::UnknownSuccess);
+    EXPECT_EQ(status.disposition, PresentDisposition::UnknownSuccess);
     EXPECT_EQ(status.nativeResult, S_FALSE);
     EXPECT_FALSE(status.IsPresented());
     EXPECT_FALSE(status.ShouldRefreshBackBufferIndex());
@@ -84,9 +84,9 @@ TEST(D3D12PresentStatus, UnknownSuccessfulHresultFailsClosedWithoutAdvancingInde
 }
 
 TEST(D3D12PresentStatus, FailurePreservesNativeResultForErrorClassification) {
-    const auto status = ClassifyD3D12PresentResult(DXGI_ERROR_DEVICE_REMOVED);
+    const auto status = ClassifyPresentResult(DXGI_ERROR_DEVICE_REMOVED);
 
-    EXPECT_EQ(status.disposition, D3D12PresentDisposition::Failed);
+    EXPECT_EQ(status.disposition, PresentDisposition::Failed);
     EXPECT_EQ(status.nativeResult, DXGI_ERROR_DEVICE_REMOVED);
     EXPECT_FALSE(status.IsPresented());
     EXPECT_FALSE(status.ShouldRefreshBackBufferIndex());
@@ -94,7 +94,7 @@ TEST(D3D12PresentStatus, FailurePreservesNativeResultForErrorClassification) {
 }
 
 TEST(D3D12PresentationRetirementState, SharedQueueDrainWaitsForLatchedFrameLatencyCompletion) {
-    D3D12PresentationRetirementState state;
+    PresentationRetirementState state;
 
     EXPECT_TRUE(state.CanDrainSharedPresentQueue());
 

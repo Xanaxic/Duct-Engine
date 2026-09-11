@@ -2,15 +2,15 @@
 
 namespace duct::render_transient_runtime {
 
-GpuRuntimeLedgerSink::GpuRuntimeLedgerSink(gpu_runtime::GpuRuntime& runtime) noexcept
+GpuRuntimeLedgerSink::GpuRuntimeLedgerSink(gpu_runtime::Runtime& runtime) noexcept
     : runtime_(runtime) {}
 
-auto GpuRuntimeLedgerSink::Track(const gpu_runtime::GpuAllocationDesc& desc)
-    -> Result<gpu_runtime::GpuAllocationHandle> {
+auto GpuRuntimeLedgerSink::Track(const gpu_runtime::AllocationDesc& desc)
+    -> Result<gpu_runtime::AllocationHandle> {
     return runtime_.TrackAllocation(desc);
 }
 
-auto GpuRuntimeLedgerSink::Release(gpu_runtime::GpuAllocationHandle handle,
+auto GpuRuntimeLedgerSink::Release(gpu_runtime::AllocationHandle handle,
                                    rhi::GpuRetirementToken token) -> Result<void> {
     return runtime_.ReleaseAllocation(handle, token);
 }

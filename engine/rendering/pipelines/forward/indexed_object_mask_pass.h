@@ -13,7 +13,7 @@
 #include <vector>
 
 namespace duct::frame_graph {
-class FrameGraph;
+class Graph;
 } // namespace duct::frame_graph
 
 namespace duct::rhi {
@@ -21,7 +21,7 @@ class Device;
 } // namespace duct::rhi
 
 namespace duct::shader {
-class ShaderLibrary;
+class Library;
 } // namespace duct::shader
 
 namespace duct::render_pipeline_forward {
@@ -65,11 +65,11 @@ struct IndexedGeometryRecord {
 
 struct IndexedObjectMaskPassCreateDesc {
     rhi::Device* device = nullptr;
-    const shader::ShaderLibrary* shaderLibrary = nullptr;
+    const shader::Library* shaderLibrary = nullptr;
 };
 
 struct IndexedObjectMaskBuildDesc {
-    frame_graph::FrameGraph* frameGraph = nullptr;
+    frame_graph::Graph* frameGraph = nullptr;
     render::GraphBindingIdentity identity{};
     render::Extent2D extent{};
     math::float4x4 viewProjection = math::float4x4::Identity();

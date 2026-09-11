@@ -327,7 +327,7 @@ auto ProductUiHost::RenderFinalizedFrame(rhi::CommandList& commandList,
 }
 
 auto ProductUiHost::BuildMultiViewportFrameGraph(
-    frame_graph::FrameGraph& frameGraph,
+    frame_graph::Graph& frameGraph,
     std::span<const rhi::AcquiredPresentationTarget> acquiredTargets,
     rhi::FrameResourceContext frameResource, render::FrameSerial renderSerial,
     rhi::ClearColor clearColor, std::span<const frame_graph::ResourceHandle> sampledResources)

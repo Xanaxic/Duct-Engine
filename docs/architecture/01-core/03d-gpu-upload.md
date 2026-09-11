@@ -33,7 +33,7 @@ ArchMap can model the current `duct_gpu_upload` target without forcing the lower
 L2 GPU Runtime module to depend on the L4 Resource module.
 
 RF-10.6 boundary: core upload/readback lifecycle semantics now live in `duct_gpu_runtime`
-(`GpuUploadTicket`, `GpuReadbackTicket`, staging ring records, direct-write retired gate,
+(`gpu_runtime::UploadTicket`, `gpu_runtime::ReadbackTicket`, staging ring records, direct-write retired gate,
 non-coherent visibility ranges, row/slice layout validation, and queue-family ownership-transfer
 fields). `duct_gpu_upload` may use those contracts when converting CPU resources, but it must not
 hide cross-pass barrier policy, silently publish resident resources before GPU retirement, or

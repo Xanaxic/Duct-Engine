@@ -184,7 +184,7 @@ namespace {
 
 } // namespace
 
-auto CreateTonemapPassResources(gpu_runtime::GpuRuntime& runtime, const TonemapPassCreateDesc& desc)
+auto CreateTonemapPassResources(gpu_runtime::Runtime& runtime, const TonemapPassCreateDesc& desc)
     -> Result<TonemapPassResources> {
     if (desc.outputFormat == rhi::Format::Undefined) {
         return Result<TonemapPassResources>::Err(
@@ -249,7 +249,7 @@ auto CreateTonemapPassResources(gpu_runtime::GpuRuntime& runtime, const TonemapP
     }
     resources.bindGroupLayout = bindGroupLayout.Unwrap();
 
-    auto bindGroup = runtime.AllocateBindGroup(gpu_runtime::RuntimeBindGroupDesc{
+    auto bindGroup = runtime.AllocateBindGroup(gpu_runtime::BindGroupDesc{
         .layout = resources.bindGroupLayout,
         .scope = gpu_runtime::DescriptorScope::Global,
         .kind = gpu_runtime::DescriptorKind::SampledTexture,
@@ -306,7 +306,7 @@ auto CreateTonemapPassResources(gpu_runtime::GpuRuntime& runtime, const TonemapP
     return Result<TonemapPassResources>::Ok(resources);
 }
 
-auto BindTonemapPassInput(gpu_runtime::GpuRuntime& runtime, TonemapPassResources& resources,
+auto BindTonemapPassInput(gpu_runtime::Runtime& runtime, TonemapPassResources& resources,
                           rhi::TextureHandle sceneColor) -> Result<void> {
     if (!sceneColor.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -342,7 +342,7 @@ auto BindTonemapPassInput(gpu_runtime::GpuRuntime& runtime, TonemapPassResources
     return Result<void>::Ok();
 }
 
-auto DestroyTonemapPassResources(gpu_runtime::GpuRuntime& runtime, TonemapPassResources& resources,
+auto DestroyTonemapPassResources(gpu_runtime::Runtime& runtime, TonemapPassResources& resources,
                                  rhi::GpuRetirementToken completedToken) -> Result<void> {
     if (!HasTonemapResources(resources)) {
         resources.outputFormat = rhi::Format::Undefined;
@@ -403,7 +403,7 @@ auto DestroyTonemapPassResources(gpu_runtime::GpuRuntime& runtime, TonemapPassRe
     return Result<void>::Ok();
 }
 
-auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resources,
+auto AddTonemapPass(frame_graph::Graph& graph, TonemapPassResources& resources,
                     const TonemapPassDesc& desc) -> Result<Image> {
     auto validation = ValidateTonemapInput(desc);
     if (validation.IsErr()) {

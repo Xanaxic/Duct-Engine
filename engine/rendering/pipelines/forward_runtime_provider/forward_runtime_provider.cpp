@@ -23,24 +23,22 @@ namespace {
     };
 }
 
-[[nodiscard]] auto
-ToForwardOptions(const render_runtime::PipelineCreateOptions& options)
-    -> render_pipeline_forward::ForwardPipelineCreateOptions {
-    return render_pipeline_forward::ForwardPipelineCreateOptions{
+[[nodiscard]] auto ToForwardOptions(const render_runtime::PipelineCreateOptions& options)
+    -> render_pipeline_forward::PipelineCreateOptions {
+    return render_pipeline_forward::PipelineCreateOptions{
         .output = options.output == render_runtime::ViewportOutput::ViewportTexture
                       ? render_pipeline_forward::ViewportOutput::ViewportTexture
                       : render_pipeline_forward::ViewportOutput::Swapchain,
         .preserveSceneDepth = options.preserveSceneDepth,
         .environmentPolicy =
-            options.environmentPolicy ==
-                    render_runtime::EnvironmentPolicy::AllowNoEnvironment
+            options.environmentPolicy == render_runtime::EnvironmentPolicy::AllowNoEnvironment
                 ? render_pipeline_forward::EnvironmentPolicy::AllowNoEnvironment
                 : render_pipeline_forward::EnvironmentPolicy::RequireActiveEnvironment,
     };
 }
 
-[[nodiscard]] auto ToRuntimeDiagnostics(
-    const render_pipeline_forward::ForwardPipelineFrameDiagnostics& diagnostics) noexcept
+[[nodiscard]] auto
+ToRuntimeDiagnostics(const render_pipeline_forward::PipelineFrameDiagnostics& diagnostics) noexcept
     -> render_runtime::FrameDiagnostics {
     return render_runtime::FrameDiagnostics{
         .allowedNoEnvironmentUseCount = diagnostics.allowedNoEnvironmentUseCount,
@@ -52,7 +50,7 @@ ToForwardOptions(const render_runtime::PipelineCreateOptions& options)
 class ForwardRuntimeControlAdapter final : public render_runtime::PipelineControls {
   public:
     explicit ForwardRuntimeControlAdapter(
-        render_pipeline_forward::ForwardRuntimeControls& controls) noexcept
+        render_pipeline_forward::RuntimeControls& controls) noexcept
         : controls_(&controls) {}
 
     void
@@ -95,7 +93,7 @@ class ForwardRuntimeControlAdapter final : public render_runtime::PipelineContro
 
     [[nodiscard]] auto SetFrameSettings(render_runtime::PipelineFrameSettings settings)
         -> Result<void> override {
-        return controls_->SetFrameSettings(render_pipeline_forward::ForwardPipelineFrameSettings{
+        return controls_->SetFrameSettings(render_pipeline_forward::PipelineFrameSettings{
             .serial = settings.serial,
             .clearColor = settings.clearColor,
             .objectMask = settings.objectMask,
@@ -114,7 +112,7 @@ class ForwardRuntimeControlAdapter final : public render_runtime::PipelineContro
         return controls_->BindFrameLifecycle(lifecycle);
     }
 
-    [[nodiscard]] auto PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
+    [[nodiscard]] auto PhysicalizeFrameGraph(frame_graph::Graph& graph,
                                              rhi::FrameResourceContext frameResource,
                                              rhi::GpuRetirementToken rollbackToken)
         -> Result<frame_graph::Physicalization> override {
@@ -134,16 +132,14 @@ class ForwardRuntimeControlAdapter final : public render_runtime::PipelineContro
     }
 
   private:
-    render_pipeline_forward::ForwardRuntimeControls* controls_ = nullptr;
+    render_pipeline_forward::RuntimeControls* controls_ = nullptr;
 };
 
 class ForwardRuntimeProvider final : public render_runtime::PipelineProvider {
   public:
     ForwardRuntimeProvider()
         : descriptor_(render::RegistryDescriptor{
-              .entryId =
-                  render::RegistryEntryId{
-                      render_pipeline_forward::kForwardRenderPipelineId.value},
+              .entryId = render::RegistryEntryId{render_pipeline_forward::kRenderPipelineId.value},
               .extensionDomain = "render.pipeline",
               .declaringModuleId = "duct_render_pipeline_forward",
               .declaringPluginId = "duct.builtin.forward",
@@ -152,7 +148,7 @@ class ForwardRuntimeProvider final : public render_runtime::PipelineProvider {
           }) {}
 
     [[nodiscard]] auto PipelineId() const noexcept -> render::PipelineId override {
-        return render_pipeline_forward::kForwardRenderPipelineId;
+        return render_pipeline_forward::kRenderPipelineId;
     }
 
     [[nodiscard]] auto Descriptor() const noexcept
@@ -163,17 +159,17 @@ class ForwardRuntimeProvider final : public render_runtime::PipelineProvider {
     [[nodiscard]] auto
     Create(const render_runtime::PipelineCreateRequest& request) const
         -> Result<render_runtime::PipelineCreation> override {
-        if (request.pipelineId != render_pipeline_forward::kForwardRenderPipelineId) {
+        if (request.pipelineId != render_pipeline_forward::kRenderPipelineId) {
             return Result<render_runtime::PipelineCreation>::Err(
                 ErrorCode::InvalidData,
                 "ForwardRenderRuntimeProvider requires pipeline id '" +
-                    render_pipeline_forward::kForwardRenderPipelineId.value + "'",
+                    render_pipeline_forward::kRenderPipelineId.value + "'",
                 duct::ErrorSubsystem::Rendering);
         }
 
-        render_pipeline_forward::ForwardPipeline pipeline;
-        render_pipeline_forward::ForwardPipelineAssemblyServices assemblyServices{
-            render_pipeline_forward::ForwardPipelineCreateDesc{
+        render_pipeline_forward::Pipeline pipeline;
+        render_pipeline_forward::PipelineAssemblyServices assemblyServices{
+            render_pipeline_forward::PipelineCreateDesc{
                 .device = ToForwardDevice(request.device),
                 .shaderLibrary = request.shaderLibrary,
                 .options = ToForwardOptions(request.options),
@@ -191,7 +187,7 @@ class ForwardRuntimeProvider final : public render_runtime::PipelineProvider {
 
         auto baseInstance = std::move(instance).Unwrap();
         auto* controls =
-            dynamic_cast<render_pipeline_forward::ForwardRuntimeControls*>(baseInstance.get());
+            dynamic_cast<render_pipeline_forward::RuntimeControls*>(baseInstance.get());
         if (controls == nullptr) {
             return Result<render_runtime::PipelineCreation>::Err(
                 ErrorCode::InvalidData,

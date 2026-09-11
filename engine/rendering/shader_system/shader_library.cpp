@@ -40,36 +40,36 @@ constexpr const char* kPackageManifestName = "shader_packages.ductshader";
     }
 }
 
-[[nodiscard]] auto ParseStage(const std::string& text) -> Result<ShaderStage> {
+[[nodiscard]] auto ParseStage(const std::string& text) -> Result<Stage> {
     if (text == "vertex") {
-        return Result<ShaderStage>::Ok(ShaderStage::Vertex);
+        return Result<Stage>::Ok(Stage::Vertex);
     }
     if (text == "fragment") {
-        return Result<ShaderStage>::Ok(ShaderStage::Fragment);
+        return Result<Stage>::Ok(Stage::Fragment);
     }
     if (text == "compute") {
-        return Result<ShaderStage>::Ok(ShaderStage::Compute);
+        return Result<Stage>::Ok(Stage::Compute);
     }
     if (text == "raygen") {
-        return Result<ShaderStage>::Ok(ShaderStage::RayGeneration);
+        return Result<Stage>::Ok(Stage::RayGeneration);
     }
     if (text == "miss") {
-        return Result<ShaderStage>::Ok(ShaderStage::Miss);
+        return Result<Stage>::Ok(Stage::Miss);
     }
     if (text == "closesthit") {
-        return Result<ShaderStage>::Ok(ShaderStage::ClosestHit);
+        return Result<Stage>::Ok(Stage::ClosestHit);
     }
     if (text == "anyhit") {
-        return Result<ShaderStage>::Ok(ShaderStage::AnyHit);
+        return Result<Stage>::Ok(Stage::AnyHit);
     }
     if (text == "intersection") {
-        return Result<ShaderStage>::Ok(ShaderStage::Intersection);
+        return Result<Stage>::Ok(Stage::Intersection);
     }
     if (text == "callable") {
-        return Result<ShaderStage>::Ok(ShaderStage::Callable);
+        return Result<Stage>::Ok(Stage::Callable);
     }
-    return Result<ShaderStage>::Err(ErrorCode::InvalidData, "unknown shader stage: " + text,
-                                    duct::ErrorSubsystem::Rendering);
+    return Result<Stage>::Err(ErrorCode::InvalidData, "unknown shader stage: " + text,
+                              duct::ErrorSubsystem::Rendering);
 }
 
 [[nodiscard]] auto ParseFormat(const std::string& text) -> Result<rhi::ShaderBytecodeFormat> {
@@ -172,65 +172,62 @@ constexpr const char* kPackageManifestName = "shader_packages.ductshader";
     return rhi::ShaderBytecodeFormat::Undefined;
 }
 
-[[nodiscard]] auto MatchesPackageKey(const ShaderPackage& package, const ShaderId& id,
-                                     const std::string& variant, ShaderStage stage) noexcept
-    -> bool {
+[[nodiscard]] auto MatchesPackageKey(const Package& package, const Id& id,
+                                     const std::string& variant, Stage stage) noexcept -> bool {
     return package.id == id && package.variant == variant && package.stage == stage;
 }
 
-void AddResourceBindingUnique(ShaderPackage& package, ShaderResourceBinding binding) {
-    const auto it = std::find_if(
-        package.reflection.resources.begin(), package.reflection.resources.end(),
-        [&binding](const ShaderResourceBinding& existing) { return existing == binding; });
+void AddResourceBindingUnique(Package& package, ResourceBinding binding) {
+    const auto it =
+        std::find_if(package.reflection.resources.begin(), package.reflection.resources.end(),
+                     [&binding](const ResourceBinding& existing) { return existing == binding; });
     if (it == package.reflection.resources.end()) {
         package.reflection.resources.push_back(std::move(binding));
     }
 }
 
-void AddPushConstantUnique(ShaderPackage& package, ShaderPushConstantRange range) {
+void AddPushConstantUnique(Package& package, PushConstantRange range) {
     const auto it = std::find_if(
         package.reflection.pushConstants.begin(), package.reflection.pushConstants.end(),
-        [&range](const ShaderPushConstantRange& existing) { return existing == range; });
+        [&range](const PushConstantRange& existing) { return existing == range; });
     if (it == package.reflection.pushConstants.end()) {
         package.reflection.pushConstants.push_back(std::move(range));
     }
 }
 
-void AddVertexAttributeUnique(ShaderPackage& package, ShaderVertexAttribute attribute,
-                              std::uint32_t stride) {
+void AddVertexAttributeUnique(Package& package, VertexAttribute attribute, std::uint32_t stride) {
     package.reflection.vertexInput.stride = stride;
     const auto it = std::find_if(
         package.reflection.vertexInput.attributes.begin(),
         package.reflection.vertexInput.attributes.end(),
-        [&attribute](const ShaderVertexAttribute& existing) { return existing == attribute; });
+        [&attribute](const VertexAttribute& existing) { return existing == attribute; });
     if (it == package.reflection.vertexInput.attributes.end()) {
         package.reflection.vertexInput.attributes.push_back(std::move(attribute));
     }
 }
 
-[[nodiscard]] auto CopyReflectionFromExistingPackage(const std::vector<ShaderPackage>& packages,
-                                                     const ShaderId& id, const std::string& variant,
-                                                     ShaderStage stage) -> ShaderReflection {
+[[nodiscard]] auto CopyReflectionFromExistingPackage(const std::vector<Package>& packages,
+                                                     const Id& id, const std::string& variant,
+                                                     Stage stage) -> Reflection {
     const auto it =
         std::find_if(packages.begin(), packages.end(), [&id, &variant, stage](const auto& package) {
             return MatchesPackageKey(package, id, variant, stage);
         });
-    return it == packages.end() ? ShaderReflection{} : it->reflection;
+    return it == packages.end() ? Reflection{} : it->reflection;
 }
 
 } // namespace
 
-auto ShaderLibrary::LoadFromPackageRoot(const std::filesystem::path& packageRoot)
-    -> Result<ShaderLibrary> {
+auto Library::LoadFromPackageRoot(const std::filesystem::path& packageRoot) -> Result<Library> {
     const std::filesystem::path manifestPath = packageRoot / kPackageManifestName;
     std::ifstream manifest(manifestPath);
     if (!manifest) {
-        return Result<ShaderLibrary>::Err(
-            ErrorCode::FileNotFound, "missing shader package manifest: " + manifestPath.string(),
-            duct::ErrorSubsystem::Rendering);
+        return Result<Library>::Err(ErrorCode::FileNotFound,
+                                    "missing shader package manifest: " + manifestPath.string(),
+                                    duct::ErrorSubsystem::Rendering);
     }
 
-    ShaderLibrary library;
+    Library library;
     library.packageRoot_ = packageRoot;
     std::string line;
     std::uint32_t lineNumber = 0;
@@ -248,21 +245,21 @@ auto ShaderLibrary::LoadFromPackageRoot(const std::filesystem::path& packageRoot
         }
         if (parts[0] == "version") {
             if (parts.size() != 2 || parts[1] != "1") {
-                return Result<ShaderLibrary>::Err(ErrorCode::InvalidData,
-                                                  "unsupported shader package manifest version",
-                                                  duct::ErrorSubsystem::Rendering);
+                return Result<Library>::Err(ErrorCode::InvalidData,
+                                            "unsupported shader package manifest version",
+                                            duct::ErrorSubsystem::Rendering);
             }
             continue;
         }
         if (parts[0] == "package") {
             if (parts.size() != 10) {
-                return Result<ShaderLibrary>::Err(ErrorCode::InvalidData,
-                                                  "invalid package row at line " +
-                                                      std::to_string(lineNumber),
-                                                  duct::ErrorSubsystem::Rendering);
+                return Result<Library>::Err(ErrorCode::InvalidData,
+                                            "invalid package row at line " +
+                                                std::to_string(lineNumber),
+                                            duct::ErrorSubsystem::Rendering);
             }
             if (parts[9].empty()) {
-                return Result<ShaderLibrary>::Err(
+                return Result<Library>::Err(
                     ErrorCode::InvalidData,
                     "shader package compiler version must not be empty at line " +
                         std::to_string(lineNumber),
@@ -270,31 +267,31 @@ auto ShaderLibrary::LoadFromPackageRoot(const std::filesystem::path& packageRoot
             }
             auto major = ParseU32(parts[3], "package major");
             if (major.IsErr()) {
-                return Result<ShaderLibrary>::Err(std::move(major).TakeError());
+                return Result<Library>::Err(std::move(major).TakeError());
             }
             auto minor = ParseU32(parts[4], "package minor");
             if (minor.IsErr()) {
-                return Result<ShaderLibrary>::Err(std::move(minor).TakeError());
+                return Result<Library>::Err(std::move(minor).TakeError());
             }
             auto stage = ParseStage(parts[5]);
             if (stage.IsErr()) {
-                return Result<ShaderLibrary>::Err(std::move(stage).TakeError());
+                return Result<Library>::Err(std::move(stage).TakeError());
             }
             auto format = ParseFormat(parts[7]);
             if (format.IsErr()) {
-                return Result<ShaderLibrary>::Err(std::move(format).TakeError());
+                return Result<Library>::Err(std::move(format).TakeError());
             }
             auto bytecode = ReadBinaryFile(packageRoot / parts[8]);
             if (bytecode.IsErr()) {
-                return Result<ShaderLibrary>::Err(std::move(bytecode).TakeError());
+                return Result<Library>::Err(std::move(bytecode).TakeError());
             }
-            ShaderPackage package;
-            package.id = ShaderId{parts[1]};
+            Package package;
+            package.id = Id{parts[1]};
             package.variant = parts[2];
             package.packageVersion =
-                ShaderPackageVersion{std::move(major).Unwrap(), std::move(minor).Unwrap()};
+                PackageVersion{std::move(major).Unwrap(), std::move(minor).Unwrap()};
             package.stage = stage.Unwrap();
-            package.entryPoint = ShaderEntryPointId{parts[6]};
+            package.entryPoint = EntryPointId{parts[6]};
             package.bytecode.format = format.Unwrap();
             package.bytecode.bytes = std::move(bytecode).Unwrap();
             package.bytecode.contentHash = HashBytes(package.bytecode.bytes);
@@ -307,24 +304,24 @@ auto ShaderLibrary::LoadFromPackageRoot(const std::filesystem::path& packageRoot
         }
         if (parts[0] == "resource") {
             if (parts.size() != 9) {
-                return Result<ShaderLibrary>::Err(ErrorCode::InvalidData,
-                                                  "invalid resource row at line " +
-                                                      std::to_string(lineNumber),
-                                                  duct::ErrorSubsystem::Rendering);
+                return Result<Library>::Err(ErrorCode::InvalidData,
+                                            "invalid resource row at line " +
+                                                std::to_string(lineNumber),
+                                            duct::ErrorSubsystem::Rendering);
             }
             auto stage = ParseStage(parts[3]);
             if (stage.IsErr()) {
-                return Result<ShaderLibrary>::Err(std::move(stage).TakeError());
+                return Result<Library>::Err(std::move(stage).TakeError());
             }
             auto slot = ParseU32(parts[6], "resource slot");
             auto type = ParseBindingType(parts[7]);
             auto stages = ParseStageMask(parts[8]);
             if (slot.IsErr() || type.IsErr() || stages.IsErr()) {
-                return Result<ShaderLibrary>::Err(ErrorCode::InvalidData,
-                                                  "invalid shader resource binding row",
-                                                  duct::ErrorSubsystem::Rendering);
+                return Result<Library>::Err(ErrorCode::InvalidData,
+                                            "invalid shader resource binding row",
+                                            duct::ErrorSubsystem::Rendering);
             }
-            const ShaderResourceBinding binding{
+            const ResourceBinding binding{
                 .group = BindingGroupId{parts[4]},
                 .name = parts[5],
                 .slot = slot.Unwrap(),
@@ -333,10 +330,10 @@ auto ShaderLibrary::LoadFromPackageRoot(const std::filesystem::path& packageRoot
                 .count = 1,
             };
             bool applied = false;
-            const ShaderId id{parts[1]};
+            const Id id{parts[1]};
             const std::string& variant = parts[2];
-            const ShaderStage parsedStage = stage.Unwrap();
-            for (ShaderPackage& package : library.packages_) {
+            const Stage parsedStage = stage.Unwrap();
+            for (Package& package : library.packages_) {
                 if (!MatchesPackageKey(package, id, variant, parsedStage)) {
                     continue;
                 }
@@ -344,39 +341,39 @@ auto ShaderLibrary::LoadFromPackageRoot(const std::filesystem::path& packageRoot
                 AddResourceBindingUnique(package, binding);
             }
             if (!applied) {
-                return Result<ShaderLibrary>::Err(ErrorCode::InvalidData,
-                                                  "resource row references missing shader package",
-                                                  duct::ErrorSubsystem::Rendering);
+                return Result<Library>::Err(ErrorCode::InvalidData,
+                                            "resource row references missing shader package",
+                                            duct::ErrorSubsystem::Rendering);
             }
             continue;
         }
         if (parts[0] == "push") {
             if (parts.size() != 8) {
-                return Result<ShaderLibrary>::Err(ErrorCode::InvalidData,
-                                                  "invalid push row at line " +
-                                                      std::to_string(lineNumber),
-                                                  duct::ErrorSubsystem::Rendering);
+                return Result<Library>::Err(ErrorCode::InvalidData,
+                                            "invalid push row at line " +
+                                                std::to_string(lineNumber),
+                                            duct::ErrorSubsystem::Rendering);
             }
             auto stage = ParseStage(parts[3]);
             auto stages = ParseStageMask(parts[5]);
             auto offset = ParseU32(parts[6], "push offset");
             auto size = ParseU32(parts[7], "push size");
             if (stage.IsErr() || stages.IsErr() || offset.IsErr() || size.IsErr()) {
-                return Result<ShaderLibrary>::Err(ErrorCode::InvalidData,
-                                                  "invalid shader push constant row",
-                                                  duct::ErrorSubsystem::Rendering);
+                return Result<Library>::Err(ErrorCode::InvalidData,
+                                            "invalid shader push constant row",
+                                            duct::ErrorSubsystem::Rendering);
             }
-            const ShaderPushConstantRange range{
+            const PushConstantRange range{
                 .name = parts[4],
                 .stages = stages.Unwrap(),
                 .offset = offset.Unwrap(),
                 .size = size.Unwrap(),
             };
             bool applied = false;
-            const ShaderId id{parts[1]};
+            const Id id{parts[1]};
             const std::string& variant = parts[2];
-            const ShaderStage parsedStage = stage.Unwrap();
-            for (ShaderPackage& package : library.packages_) {
+            const Stage parsedStage = stage.Unwrap();
+            for (Package& package : library.packages_) {
                 if (!MatchesPackageKey(package, id, variant, parsedStage)) {
                     continue;
                 }
@@ -384,18 +381,18 @@ auto ShaderLibrary::LoadFromPackageRoot(const std::filesystem::path& packageRoot
                 AddPushConstantUnique(package, range);
             }
             if (!applied) {
-                return Result<ShaderLibrary>::Err(ErrorCode::InvalidData,
-                                                  "push row references missing shader package",
-                                                  duct::ErrorSubsystem::Rendering);
+                return Result<Library>::Err(ErrorCode::InvalidData,
+                                            "push row references missing shader package",
+                                            duct::ErrorSubsystem::Rendering);
             }
             continue;
         }
         if (parts[0] == "vertex") {
             if (parts.size() != 9) {
-                return Result<ShaderLibrary>::Err(ErrorCode::InvalidData,
-                                                  "invalid vertex row at line " +
-                                                      std::to_string(lineNumber),
-                                                  duct::ErrorSubsystem::Rendering);
+                return Result<Library>::Err(ErrorCode::InvalidData,
+                                            "invalid vertex row at line " +
+                                                std::to_string(lineNumber),
+                                            duct::ErrorSubsystem::Rendering);
             }
             auto stage = ParseStage(parts[3]);
             auto location = ParseU32(parts[5], "vertex location");
@@ -404,11 +401,11 @@ auto ShaderLibrary::LoadFromPackageRoot(const std::filesystem::path& packageRoot
             auto stride = ParseU32(parts[8], "vertex stride");
             if (stage.IsErr() || location.IsErr() || format.IsErr() || offset.IsErr() ||
                 stride.IsErr()) {
-                return Result<ShaderLibrary>::Err(ErrorCode::InvalidData,
-                                                  "invalid shader vertex input row",
-                                                  duct::ErrorSubsystem::Rendering);
+                return Result<Library>::Err(ErrorCode::InvalidData,
+                                            "invalid shader vertex input row",
+                                            duct::ErrorSubsystem::Rendering);
             }
-            const ShaderVertexAttribute attribute{
+            const VertexAttribute attribute{
                 .semantic = parts[4],
                 .location = location.Unwrap(),
                 .format = format.Unwrap(),
@@ -416,10 +413,10 @@ auto ShaderLibrary::LoadFromPackageRoot(const std::filesystem::path& packageRoot
             };
             const std::uint32_t parsedStride = stride.Unwrap();
             bool applied = false;
-            const ShaderId id{parts[1]};
+            const Id id{parts[1]};
             const std::string& variant = parts[2];
-            const ShaderStage parsedStage = stage.Unwrap();
-            for (ShaderPackage& package : library.packages_) {
+            const Stage parsedStage = stage.Unwrap();
+            for (Package& package : library.packages_) {
                 if (!MatchesPackageKey(package, id, variant, parsedStage)) {
                     continue;
                 }
@@ -427,51 +424,50 @@ auto ShaderLibrary::LoadFromPackageRoot(const std::filesystem::path& packageRoot
                 AddVertexAttributeUnique(package, attribute, parsedStride);
             }
             if (!applied) {
-                return Result<ShaderLibrary>::Err(ErrorCode::InvalidData,
-                                                  "vertex row references missing shader package",
-                                                  duct::ErrorSubsystem::Rendering);
+                return Result<Library>::Err(ErrorCode::InvalidData,
+                                            "vertex row references missing shader package",
+                                            duct::ErrorSubsystem::Rendering);
             }
             continue;
         }
-        return Result<ShaderLibrary>::Err(ErrorCode::InvalidData,
-                                          "unknown shader package manifest row at line " +
-                                              std::to_string(lineNumber),
-                                          duct::ErrorSubsystem::Rendering);
+        return Result<Library>::Err(ErrorCode::InvalidData,
+                                    "unknown shader package manifest row at line " +
+                                        std::to_string(lineNumber),
+                                    duct::ErrorSubsystem::Rendering);
     }
 
     if (library.packages_.empty()) {
-        return Result<ShaderLibrary>::Err(ErrorCode::InvalidData,
-                                          "shader package manifest contains no packages",
-                                          duct::ErrorSubsystem::Rendering);
+        return Result<Library>::Err(ErrorCode::InvalidData,
+                                    "shader package manifest contains no packages",
+                                    duct::ErrorSubsystem::Rendering);
     }
-    return Result<ShaderLibrary>::Ok(std::move(library));
+    return Result<Library>::Ok(std::move(library));
 }
 
-auto ShaderLibrary::FindVariant(const ShaderVariantKey& key, rhi::Backend backend) const
-    -> Result<ShaderPackage> {
+auto Library::FindVariant(const VariantKey& key, rhi::Backend backend) const -> Result<Package> {
     const rhi::ShaderBytecodeFormat expectedFormat = ExpectedFormatForBackend(backend);
     const auto packageStart =
         std::find_if(packages_.begin(), packages_.end(),
-                     [&key](const ShaderPackage& package) { return package.id == key.shader; });
+                     [&key](const Package& package) { return package.id == key.shader; });
     if (packageStart == packages_.end()) {
-        return Result<ShaderPackage>::Err(ErrorCode::FileNotFound,
-                                          "missing shader package: " + key.shader.value,
-                                          duct::ErrorSubsystem::Rendering);
+        return Result<Package>::Err(ErrorCode::FileNotFound,
+                                    "missing shader package: " + key.shader.value,
+                                    duct::ErrorSubsystem::Rendering);
     }
     const auto matches =
-        std::count_if(packages_.begin(), packages_.end(), [&key](const ShaderPackage& package) {
+        std::count_if(packages_.begin(), packages_.end(), [&key](const Package& package) {
             return package.id == key.shader && package.variant == key.variant &&
                    package.entryPoint == key.entryPoint;
         });
     if (matches == 0) {
-        return Result<ShaderPackage>::Err(ErrorCode::InvalidData,
-                                          "missing shader variant: " + key.shader.value + "/" +
-                                              key.variant,
-                                          duct::ErrorSubsystem::Rendering);
+        return Result<Package>::Err(ErrorCode::InvalidData,
+                                    "missing shader variant: " + key.shader.value + "/" +
+                                        key.variant,
+                                    duct::ErrorSubsystem::Rendering);
     }
-    const ShaderPackage* selected = nullptr;
+    const Package* selected = nullptr;
     std::size_t backendMatches = 0;
-    for (const ShaderPackage& package : packages_) {
+    for (const Package& package : packages_) {
         if (package.id != key.shader || package.variant != key.variant ||
             package.entryPoint != key.entryPoint) {
             continue;
@@ -483,15 +479,15 @@ auto ShaderLibrary::FindVariant(const ShaderVariantKey& key, rhi::Backend backen
     }
     if (backendMatches == 0) {
         const auto variantIt =
-            std::find_if(packages_.begin(), packages_.end(), [&key](const ShaderPackage& package) {
+            std::find_if(packages_.begin(), packages_.end(), [&key](const Package& package) {
                 return package.id == key.shader && package.variant == key.variant &&
                        package.entryPoint == key.entryPoint;
             });
         auto backendValidation = ValidatePackageForBackend(*variantIt, backend);
-        return Result<ShaderPackage>::Err(std::move(backendValidation).TakeError());
+        return Result<Package>::Err(std::move(backendValidation).TakeError());
     }
     if (backendMatches > 1) {
-        return Result<ShaderPackage>::Err(
+        return Result<Package>::Err(
             ErrorCode::InvalidData,
             "shader variant has multiple stages for backend; use FindVariantStage: " +
                 key.shader.value + "/" + key.variant,
@@ -499,26 +495,26 @@ auto ShaderLibrary::FindVariant(const ShaderVariantKey& key, rhi::Backend backen
     }
     auto backendValidation = ValidatePackageForBackend(*selected, backend);
     if (backendValidation.IsErr()) {
-        return Result<ShaderPackage>::Err(std::move(backendValidation).TakeError());
+        return Result<Package>::Err(std::move(backendValidation).TakeError());
     }
-    return Result<ShaderPackage>::Ok(*selected);
+    return Result<Package>::Ok(*selected);
 }
 
-auto ShaderLibrary::FindVariantStage(const ShaderVariantKey& key, ShaderStage stage,
-                                     rhi::Backend backend) const -> Result<ShaderPackage> {
+auto Library::FindVariantStage(const VariantKey& key, Stage stage, rhi::Backend backend) const
+    -> Result<Package> {
     const rhi::ShaderBytecodeFormat expectedFormat = ExpectedFormatForBackend(backend);
     const auto packageStart =
         std::find_if(packages_.begin(), packages_.end(),
-                     [&key](const ShaderPackage& package) { return package.id == key.shader; });
+                     [&key](const Package& package) { return package.id == key.shader; });
     if (packageStart == packages_.end()) {
-        return Result<ShaderPackage>::Err(ErrorCode::FileNotFound,
-                                          "missing shader package: " + key.shader.value,
-                                          duct::ErrorSubsystem::Rendering);
+        return Result<Package>::Err(ErrorCode::FileNotFound,
+                                    "missing shader package: " + key.shader.value,
+                                    duct::ErrorSubsystem::Rendering);
     }
-    const ShaderPackage* firstStageMatch = nullptr;
-    const ShaderPackage* selected = nullptr;
+    const Package* firstStageMatch = nullptr;
+    const Package* selected = nullptr;
     std::size_t backendMatches = 0;
-    for (const ShaderPackage& package : packages_) {
+    for (const Package& package : packages_) {
         if (package.id != key.shader || package.variant != key.variant ||
             package.entryPoint != key.entryPoint || package.stage != stage) {
             continue;
@@ -532,26 +528,26 @@ auto ShaderLibrary::FindVariantStage(const ShaderVariantKey& key, ShaderStage st
         }
     }
     if (firstStageMatch == nullptr) {
-        return Result<ShaderPackage>::Err(ErrorCode::InvalidData,
-                                          "missing shader variant stage: " + key.shader.value +
-                                              "/" + key.variant,
-                                          duct::ErrorSubsystem::Rendering);
+        return Result<Package>::Err(ErrorCode::InvalidData,
+                                    "missing shader variant stage: " + key.shader.value + "/" +
+                                        key.variant,
+                                    duct::ErrorSubsystem::Rendering);
     }
     if (backendMatches == 0) {
         auto backendValidation = ValidatePackageForBackend(*firstStageMatch, backend);
-        return Result<ShaderPackage>::Err(std::move(backendValidation).TakeError());
+        return Result<Package>::Err(std::move(backendValidation).TakeError());
     }
     if (backendMatches > 1) {
-        return Result<ShaderPackage>::Err(ErrorCode::InvalidData,
-                                          "shader variant stage has duplicate backend packages: " +
-                                              key.shader.value + "/" + key.variant,
-                                          duct::ErrorSubsystem::Rendering);
+        return Result<Package>::Err(ErrorCode::InvalidData,
+                                    "shader variant stage has duplicate backend packages: " +
+                                        key.shader.value + "/" + key.variant,
+                                    duct::ErrorSubsystem::Rendering);
     }
     auto backendValidation = ValidatePackageForBackend(*selected, backend);
     if (backendValidation.IsErr()) {
-        return Result<ShaderPackage>::Err(std::move(backendValidation).TakeError());
+        return Result<Package>::Err(std::move(backendValidation).TakeError());
     }
-    return Result<ShaderPackage>::Ok(*selected);
+    return Result<Package>::Ok(*selected);
 }
 
 } // namespace duct::shader

@@ -7,21 +7,21 @@
 #include "engine/rendering/rhi/rhi_types.h"
 
 namespace duct::gpu_runtime {
-class GpuRuntime;
+class Runtime;
 } // namespace duct::gpu_runtime
 
 namespace duct::resource {
 class AssetRegistry;
-class ResourceRegistry;
+class Registry;
 } // namespace duct::resource
 
 namespace duct::render_runtime {
 
 struct PipelineDeviceServices {
     rhi::Device* rhiDevice = nullptr;
-    gpu_runtime::GpuRuntime* gpuRuntime = nullptr;
+    gpu_runtime::Runtime* gpuRuntime = nullptr;
     resource::AssetRegistry* assetRegistry = nullptr;
-    resource::ResourceRegistry* resourceRegistry = nullptr;
+    resource::Registry* resourceRegistry = nullptr;
     rhi::PresentationTargetHandle primaryPresentationTarget{};
 };
 

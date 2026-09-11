@@ -128,7 +128,7 @@ struct IniSection {
 }
 
 [[nodiscard]] auto IsRequestedWindow(std::string_view heading,
-                                     std::span<const detail::DguiScopedDockNativePaneBinding> panes)
+                                     std::span<const detail::ScopedDockNativePaneBinding> panes)
     -> bool {
     if (!heading.starts_with(kWindowPrefix) || !heading.ends_with(']')) {
         return false;
@@ -250,8 +250,8 @@ struct DockLine {
 
 struct DecodedLayout {
     std::uint32_t root = 0;
-    std::vector<detail::DguiScopedDockNativeNodeBinding> nodes;
-    std::vector<detail::DguiScopedDockNativePaneBinding> panes;
+    std::vector<detail::ScopedDockNativeNodeBinding> nodes;
+    std::vector<detail::ScopedDockNativePaneBinding> panes;
     std::string_view ini;
 };
 
@@ -431,7 +431,7 @@ struct DecodedLayout {
             const auto name = section.heading.substr(
                 kWindowPrefix.size(), section.heading.size() - kWindowPrefix.size() - 1);
             const auto pane = std::ranges::find(
-                decoded.panes, name, &detail::DguiScopedDockNativePaneBinding::stableWindowId);
+                decoded.panes, name, &detail::ScopedDockNativePaneBinding::stableWindowId);
             if (pane == decoded.panes.end() || !nativePaneWindows.insert(name).second) {
                 return LayoutError<DecodedLayout>(
                     ErrorCode::InvalidData,
@@ -483,7 +483,7 @@ auto ValidateScopedDockLayoutBlob(const ScopedDockLayoutBlob& blob) -> Result<vo
 
 namespace detail {
 
-auto CaptureDguiScopedDockLayout(const ScopedDockLayoutCaptureDesc& desc)
+auto CaptureScopedDockLayout(const ScopedDockLayoutCaptureDesc& desc)
     -> Result<ScopedDockLayoutBlob> {
     if (ImGui::GetCurrentContext() == nullptr ||
         (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_DockingEnable) == 0) {
@@ -548,20 +548,20 @@ auto CaptureDguiScopedDockLayout(const ScopedDockLayoutCaptureDesc& desc)
     return Result<ScopedDockLayoutBlob>::Ok(std::move(blob));
 }
 
-auto RestoreDguiScopedDockLayout(const ScopedDockLayoutBlob& blob)
-    -> Result<DguiScopedDockLayoutRestoreState> {
+auto RestoreScopedDockLayout(const ScopedDockLayoutBlob& blob)
+    -> Result<ScopedDockLayoutRestoreState> {
     auto decoded = DecodePayload(blob);
     if (decoded.IsErr()) {
-        return Result<DguiScopedDockLayoutRestoreState>::Err(std::move(decoded).TakeError());
+        return Result<ScopedDockLayoutRestoreState>::Err(std::move(decoded).TakeError());
     }
     const auto& state = decoded.Unwrap();
-    return Result<DguiScopedDockLayoutRestoreState>::Ok({.nativeRoot = state.root,
-                                                         .nodes = state.nodes,
-                                                         .panes = state.panes,
-                                                         .nativeIni = std::string(state.ini)});
+    return Result<ScopedDockLayoutRestoreState>::Ok({.nativeRoot = state.root,
+                                                     .nodes = state.nodes,
+                                                     .panes = state.panes,
+                                                     .nativeIni = std::string(state.ini)});
 }
 
-auto ApplyDguiScopedDockLayouts(std::span<const DguiScopedDockLayoutRestoreState* const> states)
+auto ApplyScopedDockLayouts(std::span<const ScopedDockLayoutRestoreState* const> states)
     -> Result<void> {
     if (ImGui::GetCurrentContext() == nullptr ||
         (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_DockingEnable) == 0) {

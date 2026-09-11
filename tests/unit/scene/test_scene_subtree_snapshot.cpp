@@ -38,7 +38,7 @@ struct FailingRestoreComponent {
 using duct::ecs::EntityHandle;
 using Snapshot = duct::scene::SubtreeSnapshot;
 
-auto Initialize(duct::scene::SceneWorld& sceneWorld) -> void {
+auto Initialize(duct::scene::World& sceneWorld) -> void {
     ASSERT_TRUE(sceneWorld.InitializeSnapshotCodecs().IsOk());
 }
 
@@ -52,7 +52,7 @@ auto QueueSnapshot(const duct::ecs::World& world)
     return {queueResult.Unwrap().get().entities, queueResult.Unwrap().get().queued};
 }
 
-auto CaptureAndDestroy(duct::scene::SceneWorld& sceneWorld, EntityHandle entity)
+auto CaptureAndDestroy(duct::scene::World& sceneWorld, EntityHandle entity)
     -> duct::Result<Snapshot> {
     auto captureResult = sceneWorld.CaptureSubtree(entity);
     if (captureResult.IsErr()) {
@@ -68,7 +68,7 @@ auto CaptureAndDestroy(duct::scene::SceneWorld& sceneWorld, EntityHandle entity)
 
 struct SiblingFixture {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld;
+    duct::scene::World sceneWorld;
     EntityHandle external = EntityHandle::Null();
     EntityHandle root = EntityHandle::Null();
     EntityHandle externalSibling = EntityHandle::Null();
@@ -93,7 +93,7 @@ struct SiblingFixture {
 
 TEST(SceneSubtreeSnapshot, CaptureRequiresExplicitInitialization) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     const auto entity = sceneWorld.CreateEntity().Unwrap();
 
     const auto result = sceneWorld.CaptureSubtree(entity);
@@ -106,7 +106,7 @@ TEST(SceneSubtreeSnapshot, CaptureRequiresExplicitInitialization) {
 
 TEST(SceneSubtreeSnapshot, InitializeSnapshotCodecsIsIdempotent) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     Initialize(sceneWorld);
 
     const auto secondInitialization = sceneWorld.InitializeSnapshotCodecs();
@@ -116,7 +116,7 @@ TEST(SceneSubtreeSnapshot, InitializeSnapshotCodecsIsIdempotent) {
 
 TEST(SceneSubtreeSnapshot, CaptureRejectsUnregisteredComponentWithoutMutation) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     Initialize(sceneWorld);
     const auto entity = sceneWorld.CreateEntity().Unwrap();
     ASSERT_TRUE(
@@ -243,7 +243,7 @@ TEST(SceneSubtreeSnapshot, RestoreRestoresTag) {
 
 TEST(SceneSubtreeSnapshot, RestoreIdCollisionDoesNotMutateIndicesOrDirtyQueue) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     Initialize(sceneWorld);
     const auto source = sceneWorld.CreateEntity().Unwrap();
     const auto sourceId = sceneWorld.GetSceneId(source).value();
@@ -267,7 +267,7 @@ TEST(SceneSubtreeSnapshot, RestoreIdCollisionDoesNotMutateIndicesOrDirtyQueue) {
 
 TEST(SceneSubtreeSnapshot, RestoreTagCollisionDoesNotMutateExistingEntity) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     Initialize(sceneWorld);
     const auto source = sceneWorld.CreateEntity().Unwrap();
     ASSERT_TRUE(sceneWorld.SetTag(source, "occupied-tag").IsOk());
@@ -292,7 +292,7 @@ TEST(SceneSubtreeSnapshot, RestoreTagCollisionDoesNotMutateExistingEntity) {
 
 TEST(SceneSubtreeSnapshot, RestoreMissingExternalParentDoesNotMutateWorld) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     Initialize(sceneWorld);
     const auto external = sceneWorld.CreateEntity().Unwrap();
     const auto child = sceneWorld.CreateEntity().Unwrap();
@@ -316,7 +316,7 @@ TEST(SceneSubtreeSnapshot, RestoreMissingExternalParentDoesNotMutateWorld) {
 
 TEST(SceneSubtreeSnapshot, RestoreRollbackRestoresDirtyQueueExactly) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     Initialize(sceneWorld);
     const auto codecResult =
         sceneWorld.RegisterSnapshotCodec<FailingRestoreComponent, std::uint32_t>(
@@ -357,7 +357,7 @@ TEST(SceneSubtreeSnapshot, RestoreRollbackRestoresDirtyQueueExactly) {
 
 TEST(SceneSubtreeSnapshot, RestorePreservesResourceRefAssetIdsAndClearsCachedHandles) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     Initialize(sceneWorld);
     const auto entity = sceneWorld.CreateEntity().Unwrap();
     duct::scene::MeshRenderer mesh;
@@ -392,10 +392,10 @@ TEST(SceneSubtreeSnapshot, RestorePreservesResourceRefAssetIdsAndClearsCachedHan
 
 TEST(SceneSubtreeSnapshot, RestoreDoesNotMutateSceneCameraView) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     Initialize(sceneWorld);
     const auto entity = sceneWorld.CreateEntity().Unwrap();
-    auto& view = world.SetSingleton<duct::scene::SceneCameraView>();
+    auto& view = world.SetSingleton<duct::scene::CameraView>();
     view.hasActiveCamera = true;
     view.cameraPosition = {1.0F, 2.0F, 3.0F};
     const auto viewBefore = view;
@@ -411,10 +411,10 @@ TEST(SceneSubtreeSnapshot, RestoreDoesNotMutateSceneCameraView) {
 
 TEST(SceneSubtreeSnapshot, RestoreDoesNotMutateSceneViewport) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     Initialize(sceneWorld);
     const auto entity = sceneWorld.CreateEntity().Unwrap();
-    auto& viewport = world.SetSingleton<duct::scene::SceneViewport>();
+    auto& viewport = world.SetSingleton<duct::scene::Viewport>();
     viewport.aspectRatio = 1.25F;
     const auto viewportBefore = viewport;
 
@@ -428,7 +428,7 @@ TEST(SceneSubtreeSnapshot, RestoreDoesNotMutateSceneViewport) {
 
 TEST(SceneSubtreeSnapshot, DestroyRejectsStaleChildReferenceBeforeMutation) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     Initialize(sceneWorld);
     const auto root = sceneWorld.CreateEntity().Unwrap();
     const auto countBefore = world.GetEntityCount();
@@ -446,7 +446,7 @@ TEST(SceneSubtreeSnapshot, DestroyRejectsStaleChildReferenceBeforeMutation) {
 
 TEST(SceneSubtreeSnapshot, DestroyRejectsDuplicateChildReferenceBeforeMutation) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     Initialize(sceneWorld);
     const auto root = sceneWorld.CreateEntity().Unwrap();
     const auto child = sceneWorld.CreateEntity().Unwrap();
@@ -466,7 +466,7 @@ TEST(SceneSubtreeSnapshot, DestroyRejectsDuplicateChildReferenceBeforeMutation) 
 
 TEST(SceneSubtreeSnapshot, DestroyRejectsSceneIdIndexMismatchBeforeMutation) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     Initialize(sceneWorld);
     const auto entity = sceneWorld.CreateEntity().Unwrap();
     const auto indexedId = sceneWorld.GetSceneId(entity).value();
@@ -488,7 +488,7 @@ TEST(SceneSubtreeSnapshot, DestroyRejectsSceneIdIndexMismatchBeforeMutation) {
 
 TEST(SceneSubtreeSnapshot, DestroyRejectsDuplicateSceneIdBeforeMutation) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     Initialize(sceneWorld);
     const auto first = sceneWorld.CreateEntity().Unwrap();
     const auto second = sceneWorld.CreateEntity().Unwrap();
@@ -509,7 +509,7 @@ TEST(SceneSubtreeSnapshot, DestroyRejectsDuplicateSceneIdBeforeMutation) {
 
 TEST(SceneSubtreeSnapshot, DestroyRejectsParentChildrenMismatchBeforeMutation) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     Initialize(sceneWorld);
     const auto root = sceneWorld.CreateEntity().Unwrap();
     const auto child = sceneWorld.CreateEntity().Unwrap();
@@ -528,7 +528,7 @@ TEST(SceneSubtreeSnapshot, DestroyRejectsParentChildrenMismatchBeforeMutation) {
 
 TEST(SceneSubtreeSnapshot, DestroyRejectsHierarchyCycleBeforeMutation) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     Initialize(sceneWorld);
     const auto root = sceneWorld.CreateEntity().Unwrap();
     const auto child = sceneWorld.CreateEntity().Unwrap();
@@ -551,7 +551,7 @@ TEST(SceneSubtreeSnapshot, DestroyRejectsHierarchyCycleBeforeMutation) {
 
 TEST(SceneSubtreeSnapshot, DestroyClearsSubtreeUnknownRecords) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     Initialize(sceneWorld);
     const auto root = sceneWorld.CreateEntity().Unwrap();
     const auto child = sceneWorld.CreateEntity().Unwrap();
@@ -570,7 +570,7 @@ TEST(SceneSubtreeSnapshot, DestroyClearsSubtreeUnknownRecords) {
 
 TEST(SceneSubtreeSnapshot, DestroyRemovesSubtreeFromDirtyQueue) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     Initialize(sceneWorld);
     const auto root = sceneWorld.CreateEntity().Unwrap();
     const auto child = sceneWorld.CreateEntity().Unwrap();
@@ -586,7 +586,7 @@ TEST(SceneSubtreeSnapshot, DestroyRemovesSubtreeFromDirtyQueue) {
 
 TEST(SceneSubtreeSnapshot, CameraUnregisteredCaptureFails) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     Initialize(sceneWorld);
     const auto entity = sceneWorld.CreateEntity().Unwrap();
     duct::camera::CameraComponent camera;
@@ -601,7 +601,7 @@ TEST(SceneSubtreeSnapshot, CameraUnregisteredCaptureFails) {
 
 TEST(SceneSubtreeSnapshot, CameraSnapshotRegistrationIsIdempotent) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     Initialize(sceneWorld);
 
     ASSERT_TRUE(duct::camera::RegisterSceneSnapshot(sceneWorld).IsOk());
@@ -616,7 +616,7 @@ TEST(SceneSubtreeSnapshot, CameraSnapshotRegistrationIsIdempotent) {
 
 TEST(SceneSubtreeSnapshot, CameraSnapshotRegistrationRejectsConflictingCodec) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     Initialize(sceneWorld);
     const auto conflictingRegistration =
         sceneWorld
@@ -642,7 +642,7 @@ TEST(SceneSubtreeSnapshot, CameraSnapshotRegistrationRejectsConflictingCodec) {
 
 TEST(SceneSubtreeSnapshot, CameraRoundTripRestoresAllFields) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     Initialize(sceneWorld);
     ASSERT_TRUE(duct::camera::RegisterSceneSnapshot(sceneWorld).IsOk());
     const auto entity = sceneWorld.CreateEntity().Unwrap();
@@ -675,7 +675,7 @@ TEST(SceneSubtreeSnapshot, CameraRoundTripRestoresAllFields) {
 
 TEST(SceneSubtreeSnapshot, CameraPersistenceRemainsForbidden) {
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     Initialize(sceneWorld);
     const auto entity = sceneWorld.CreateEntity().Unwrap();
     duct::camera::CameraComponent camera;

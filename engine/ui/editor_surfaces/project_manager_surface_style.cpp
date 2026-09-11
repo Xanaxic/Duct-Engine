@@ -6,12 +6,11 @@
 #include <array>
 #include <string>
 
-namespace duct::editor {
+namespace duct::editor::project_manager {
 
 namespace {
 
-[[nodiscard]] auto AssignColor(ProjectManagerColor& target,
-                               const ui_theme::RuntimeStore& theme,
+[[nodiscard]] auto AssignColor(Color& target, const ui_theme::RuntimeStore& theme,
                                ui_theme::ColorRole role) -> Result<void> {
     auto color = ui_theme::TryColor(theme, role);
     if (color.IsErr()) {
@@ -23,16 +22,15 @@ namespace {
 
 } // namespace
 
-auto ResolveProjectManagerSurfaceColors(const ui_theme::RuntimeStore& theme)
-    -> Result<ProjectManagerSurfaceColors> {
+auto ResolveSurfaceColors(const ui_theme::RuntimeStore& theme) -> Result<SurfaceColors> {
     if (theme.Current() == nullptr) {
-        return Result<ProjectManagerSurfaceColors>::Err(
-            ErrorCode::InvalidData, "ProjectManager surface requires theme tokens",
-            duct::ErrorSubsystem::Editor);
+        return Result<SurfaceColors>::Err(ErrorCode::InvalidData,
+                                          "ProjectManager surface requires theme tokens",
+                                          duct::ErrorSubsystem::Editor);
     }
 
-    ProjectManagerSurfaceColors colors{};
-    auto assign = [&](ProjectManagerColor& target, ui_theme::ColorRole role) -> Result<void> {
+    SurfaceColors colors{};
+    auto assign = [&](Color& target, ui_theme::ColorRole role) -> Result<void> {
         return AssignColor(target, theme, role);
     };
 
@@ -104,22 +102,21 @@ auto ResolveProjectManagerSurfaceColors(const ui_theme::RuntimeStore& theme)
     };
     for (auto& result : colorResults) {
         if (result.IsErr()) {
-            return Result<ProjectManagerSurfaceColors>::Err(std::move(result).TakeError());
+            return Result<SurfaceColors>::Err(std::move(result).TakeError());
         }
     }
 
-    return Result<ProjectManagerSurfaceColors>::Ok(colors);
+    return Result<SurfaceColors>::Ok(colors);
 }
 
-auto ResolveProjectManagerSurfaceColors(const dgui::Context& context)
-    -> Result<ProjectManagerSurfaceColors> {
+auto ResolveSurfaceColors(const dgui::Context& context) -> Result<SurfaceColors> {
     if (!context.IsActive()) {
-        return Result<ProjectManagerSurfaceColors>::Err(
-            ErrorCode::InvalidState, "ProjectManager surface requires an active DGUI context",
-            duct::ErrorSubsystem::Editor);
+        return Result<SurfaceColors>::Err(ErrorCode::InvalidState,
+                                          "ProjectManager surface requires an active DGUI context",
+                                          duct::ErrorSubsystem::Editor);
     }
-    ProjectManagerSurfaceColors colors{};
-    auto assign = [&](ProjectManagerColor& target, ui_theme::ColorRole role) -> Result<void> {
+    SurfaceColors colors{};
+    auto assign = [&](Color& target, ui_theme::ColorRole role) -> Result<void> {
         auto color = context.ResolveColor(role);
         if (color.IsErr()) {
             return Result<void>::Err(std::move(color).TakeError());
@@ -190,10 +187,10 @@ auto ResolveProjectManagerSurfaceColors(const dgui::Context& context)
     };
     for (auto& result : colorResults) {
         if (result.IsErr()) {
-            return Result<ProjectManagerSurfaceColors>::Err(std::move(result).TakeError());
+            return Result<SurfaceColors>::Err(std::move(result).TakeError());
         }
     }
-    return Result<ProjectManagerSurfaceColors>::Ok(colors);
+    return Result<SurfaceColors>::Ok(colors);
 }
 
-} // namespace duct::editor
+} // namespace duct::editor::project_manager

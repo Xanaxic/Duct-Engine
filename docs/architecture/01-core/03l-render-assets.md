@@ -74,7 +74,7 @@ handles remain outside the persistent render asset contract.
 - `ForwardTraditionalGeometrySupport()` describes the current Forward indexed StaticPBR path:
   static PBR streams are supported; skinning, morph/deformer execution, and meshlets are explicit
   unsupported diagnostics.
-- `RenderResidencyManager` owns typed mesh, texture, material, and environment residency records.
+- `render_residency::Manager` owns typed mesh, texture, material, and environment residency records.
   Texture residency identity is the pair of resource handle and explicit slot/color-space policy;
   reusing the same texture asset as albedo, normal, data, or emissive input must produce distinct
   texture residency handles when the policy differs.
@@ -99,8 +99,8 @@ handles remain outside the persistent render asset contract.
   profile/block layout metadata, streaming mip range, virtual/tiled residency handles, and sparse
   binding shape. They do not execute ray tracing, choose streaming policy, perform live sparse
   binding, or relocate backing blocks.
-- `RenderResidencyManager::Metrics()` exposes typed residency counters and resident bytes.
-- `RenderResidencyManager::CapturePressureSignal()` consumes a normalized GPU budget snapshot and
+- `render_residency::Manager::Metrics()` exposes typed residency counters and resident bytes.
+- `render_residency::Manager::CapturePressureSignal()` consumes a normalized GPU budget snapshot and
   exposes pressure level, diagnostics, eviction-request status, and owner-visible residency
   candidates. It does not decide which asset to evict and does not destroy records.
 - `render_residency::ToString()` maps typed residency states to stable diagnostic names.

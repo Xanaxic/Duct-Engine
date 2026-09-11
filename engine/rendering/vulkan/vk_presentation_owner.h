@@ -21,12 +21,12 @@ class Window;
 
 namespace duct::rhi::vulkan {
 
-struct VulkanPresentationOwnerCallbacks {
+struct PresentationOwnerCallbacks {
     std::function<void(std::string)> recordDeviceLost;
     std::function<void(const char*, VkResult)> recordVkFailure;
 };
 
-struct VulkanPresentationOwnerCreateInfo {
+struct PresentationOwnerCreateInfo {
     VkInstance instance = VK_NULL_HANDLE;
     VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
     VkDevice device = VK_NULL_HANDLE;
@@ -35,10 +35,10 @@ struct VulkanPresentationOwnerCreateInfo {
     std::uint32_t presentQueueFamily = 0;
     std::uint32_t maxFramesInFlight = 0;
     bool presentFenceEnabled = false;
-    VulkanPresentationOwnerCallbacks callbacks;
+    PresentationOwnerCallbacks callbacks;
 };
 
-struct VulkanAcquiredPresentationBatch {
+struct AcquiredPresentationBatch {
     std::vector<AcquiredPresentationTarget> acquired;
     std::vector<UnavailablePresentationTarget> unavailable;
     std::vector<FailedPresentationTargetAcquire> failed;
@@ -46,35 +46,32 @@ struct VulkanAcquiredPresentationBatch {
     std::vector<std::pair<PresentationTargetHandle, std::uint32_t>> acquiredPresentFenceIndices;
 };
 
-struct VulkanPresentationSubmitSynchronization {
+struct PresentationSubmitSynchronization {
     std::vector<VkSemaphore> waitSemaphores;
     std::vector<VkSemaphore> signalSemaphores;
     std::vector<PresentationTargetHandle> acquiredTargets;
 };
 
-struct VulkanPresentationAbortSynchronization {
-    std::vector<VulkanAbortPresentationImage> images;
+struct PresentationAbortSynchronization {
+    std::vector<AbortPresentationImage> images;
     std::vector<VkSemaphore> waitSemaphores;
     std::vector<VkSemaphore> signalSemaphores;
 };
 
-class VulkanPresentationRetirementPoll final {
+class PresentationRetirementPoll final {
   public:
-    VulkanPresentationRetirementPoll(VulkanPresentationRetirementPoll&&) noexcept = default;
-    auto operator=(VulkanPresentationRetirementPoll&&) noexcept
-        -> VulkanPresentationRetirementPoll& = default;
+    PresentationRetirementPoll(PresentationRetirementPoll&&) noexcept = default;
+    auto operator=(PresentationRetirementPoll&&) noexcept -> PresentationRetirementPoll& = default;
 
-    VulkanPresentationRetirementPoll(const VulkanPresentationRetirementPoll&) = delete;
-    auto operator=(const VulkanPresentationRetirementPoll&)
-        -> VulkanPresentationRetirementPoll& = delete;
+    PresentationRetirementPoll(const PresentationRetirementPoll&) = delete;
+    auto operator=(const PresentationRetirementPoll&) -> PresentationRetirementPoll& = delete;
 
     [[nodiscard]] auto PresentQueueDrainRequired() const noexcept -> bool;
 
   private:
-    friend class VulkanPresentationOwner;
+    friend class PresentationOwner;
 
-    explicit VulkanPresentationRetirementPoll(
-        ::duct::rhi::detail::PresentationRetirementStatus result)
+    explicit PresentationRetirementPoll(::duct::rhi::detail::PresentationRetirementStatus result)
         : result_(std::move(result)) {}
 
     ::duct::rhi::detail::PresentationRetirementStatus result_;
@@ -84,19 +81,19 @@ class VulkanPresentationRetirementPoll final {
 // synchronization, active presentation-batch state, and GPU + WSI retirement. VulkanDevice remains
 // the Device facade and owns frame-slot preparation, queue submission, resource tracking, and
 // public tokens.
-class VulkanPresentationOwner final {
+class PresentationOwner final {
     struct Initialization;
 
   public:
-    [[nodiscard]] static auto Create(VulkanPresentationOwnerCreateInfo info)
-        -> Result<std::unique_ptr<VulkanPresentationOwner>>;
+    [[nodiscard]] static auto Create(PresentationOwnerCreateInfo info)
+        -> Result<std::unique_ptr<PresentationOwner>>;
 
-    ~VulkanPresentationOwner();
+    ~PresentationOwner();
 
-    VulkanPresentationOwner(const VulkanPresentationOwner&) = delete;
-    auto operator=(const VulkanPresentationOwner&) -> VulkanPresentationOwner& = delete;
-    VulkanPresentationOwner(VulkanPresentationOwner&&) = delete;
-    auto operator=(VulkanPresentationOwner&&) -> VulkanPresentationOwner& = delete;
+    PresentationOwner(const PresentationOwner&) = delete;
+    auto operator=(const PresentationOwner&) -> PresentationOwner& = delete;
+    PresentationOwner(PresentationOwner&&) = delete;
+    auto operator=(PresentationOwner&&) -> PresentationOwner& = delete;
 
     [[nodiscard]] auto CreatePrimaryTarget(const platform::Window& window,
                                            const PresentationTargetDesc& desc,
@@ -115,7 +112,7 @@ class VulkanPresentationOwner final {
         -> Result<void>;
     [[nodiscard]] auto AcquirePreparedBatch(std::span<const PresentationTargetRequest> requests,
                                             std::uint32_t frameSlot)
-        -> Result<VulkanAcquiredPresentationBatch>;
+        -> Result<AcquiredPresentationBatch>;
     [[nodiscard]] auto ActivatePreparedBatch(
         std::vector<PresentationTargetHandle> acquiredTargets,
         std::vector<std::pair<PresentationTargetHandle, std::uint32_t>> acquiredPresentFenceIndices)
@@ -126,12 +123,12 @@ class VulkanPresentationOwner final {
     void ClearActiveBatch() noexcept;
 
     [[nodiscard]] auto BuildAbortSynchronization(std::uint32_t frameSlot)
-        -> Result<VulkanPresentationAbortSynchronization>;
+        -> Result<PresentationAbortSynchronization>;
     [[nodiscard]] auto ValidateActiveFinalLayouts(
         std::span<const std::pair<PresentationTargetHandle, VkImageLayout>> pendingLayouts) const
         -> Result<void>;
     [[nodiscard]] auto BuildSubmitSynchronization(std::uint32_t frameSlot) const
-        -> Result<VulkanPresentationSubmitSynchronization>;
+        -> Result<PresentationSubmitSynchronization>;
     [[nodiscard]] auto CommitActiveLayouts(
         std::span<const std::pair<PresentationTargetHandle, VkImageLayout>> pendingLayouts)
         -> Result<void>;
@@ -140,18 +137,18 @@ class VulkanPresentationOwner final {
         -> Result<std::vector<PresentationTargetSubmitOutcome>>;
 
     [[nodiscard]] auto ResolveActiveImage(PresentationTargetHandle target) const
-        -> Result<VulkanPresentationImageBinding>;
+        -> Result<PresentationImageBinding>;
     [[nodiscard]] auto CommitActiveImageLayout(PresentationTargetHandle target,
                                                VkImageLayout layout) -> Result<void>;
 
     [[nodiscard]] auto ReleaseTarget(PresentationTargetHandle target)
         -> Result<PresentationTargetRetirementTicket>;
     [[nodiscard]] auto PollRetirements(GpuProgressValue completedGpuProgress)
-        -> Result<VulkanPresentationRetirementPoll>;
+        -> Result<PresentationRetirementPoll>;
     [[nodiscard]] auto DrainPresentQueue() -> Result<void>;
     [[nodiscard]] auto CompleteSharedPresentQueueDrain(GpuProgressValue completedGpuProgress)
-        -> Result<VulkanPresentationRetirementPoll>;
-    [[nodiscard]] auto FinalizeRetirements(VulkanPresentationRetirementPoll&& poll)
+        -> Result<PresentationRetirementPoll>;
+    [[nodiscard]] auto FinalizeRetirements(PresentationRetirementPoll&& poll)
         -> Result<PresentationRetirementServiceResult>;
     [[nodiscard]] auto IsTargetRetired(PresentationTargetRetirementTicket ticket) const
         -> Result<bool>;
@@ -162,7 +159,7 @@ class VulkanPresentationOwner final {
     struct RetirementRecord;
     struct RetiredGenerationRecord;
 
-    explicit VulkanPresentationOwner(Initialization initialization);
+    explicit PresentationOwner(Initialization initialization);
 
     [[nodiscard]] auto CreateTargetRecord(const platform::Window& window,
                                           const PresentationTargetDesc& desc, bool allowPrimary,
@@ -202,7 +199,7 @@ class VulkanPresentationOwner final {
     std::uint32_t presentQueueFamily_ = 0;
     std::uint32_t maxFramesInFlight_ = 0;
     bool presentFenceEnabled_ = false;
-    VulkanPresentationOwnerCallbacks callbacks_;
+    PresentationOwnerCallbacks callbacks_;
 
     ::duct::rhi::detail::PresentationTargetRegistry targetRegistry_;
     ::duct::rhi::detail::PresentationRetirementTracker retirementTracker_;

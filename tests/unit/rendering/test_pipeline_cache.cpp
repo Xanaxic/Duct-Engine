@@ -20,9 +20,9 @@ TEST(PipelineCacheKey, EqualityAndHashCoverShaderLayoutAndDeviceCompatibility) {
     base.depthAttachmentFormat = rhi::Format::D32_SFloat;
     base.topology = rhi::PrimitiveTopology::TriangleList;
     base.stages.push_back(PipelineCacheShaderStage{
-        .stage = ShaderStage::Vertex,
+        .stage = Stage::Vertex,
         .bytecodeHash = 0x100,
-        .entryPoint = ShaderEntryPointId{"main"},
+        .entryPoint = EntryPointId{"main"},
     });
 
     PipelineCacheKey same = base;

@@ -243,13 +243,12 @@ auto ValidateDockTopology(const DockTopologySnapshot& snapshot) -> Result<void> 
     return Result<void>::Ok();
 }
 
-auto ClassifyDguiDockHost(const DockTopologySnapshot& snapshot) noexcept
-    -> DockHostClassification {
+auto ClassifyDockHost(const DockTopologySnapshot& snapshot) noexcept -> DockHostClassification {
     return snapshot.panes.empty() ? DockHostClassification::Empty
                                   : DockHostClassification::Populated;
 }
 
-auto CanonicalizeDguiDockTopology(const DockTopologySnapshot& snapshot)
+auto CanonicalizeDockTopology(const DockTopologySnapshot& snapshot)
     -> Result<DockTopologySnapshot> {
     DUCT_TRY(ValidateDockTopology(snapshot));
 
@@ -326,9 +325,8 @@ auto CanonicalizeDguiDockTopology(const DockTopologySnapshot& snapshot)
     return Result<DockTopologySnapshot>::Ok(std::move(canonical));
 }
 
-auto InsertDguiDockPaneRelative(const DockTopologySnapshot& snapshot,
-                                const DockPaneInsertion& insertion)
-    -> Result<DockTopologyMutation> {
+auto InsertDockPaneRelative(const DockTopologySnapshot& snapshot,
+                            const DockPaneInsertion& insertion) -> Result<DockTopologyMutation> {
     DUCT_TRY(ValidateDockTopology(snapshot));
     if (!insertion.pane.IsValid() || !insertion.sibling.IsValid() ||
         insertion.pane == insertion.sibling ||
@@ -431,11 +429,11 @@ auto InsertDguiDockPaneRelative(const DockTopologySnapshot& snapshot,
     std::ranges::sort(mutation.next.nodes, {}, &DockSemanticNode::id);
     std::ranges::sort(mutation.next.panes, {}, &DockPaneTopology::id);
     DUCT_TRY(ValidateDockTopology(mutation.next));
-    DUCT_TRY_ASSIGN(mutation.events, DiffDguiDockTopology(snapshot, mutation.next));
+    DUCT_TRY_ASSIGN(mutation.events, DiffDockTopology(snapshot, mutation.next));
     return Result<DockTopologyMutation>::Ok(std::move(mutation));
 }
 
-auto RemoveDguiDockPane(const DockTopologySnapshot& snapshot, DockPaneId pane)
+auto RemoveDockPane(const DockTopologySnapshot& snapshot, DockPaneId pane)
     -> Result<DockTopologyMutation> {
     DUCT_TRY(ValidateDockTopology(snapshot));
     if (!pane.IsValid()) {
@@ -518,15 +516,15 @@ auto RemoveDguiDockPane(const DockTopologySnapshot& snapshot, DockPaneId pane)
         }
     }
 
-    if (ClassifyDguiDockHost(snapshot) == DockHostClassification::Populated &&
-        ClassifyDguiDockHost(mutation.next) == DockHostClassification::Empty) {
+    if (ClassifyDockHost(snapshot) == DockHostClassification::Populated &&
+        ClassifyDockHost(mutation.next) == DockHostClassification::Empty) {
         DockTopologyEvent event;
         event.kind = DockTopologyEventKind::HostBecameEmpty;
         event.host = snapshot.host;
         mutation.events.push_back(event);
     }
 
-    auto canonical = CanonicalizeDguiDockTopology(mutation.next);
+    auto canonical = CanonicalizeDockTopology(mutation.next);
     if (canonical.IsErr()) {
         return Result<DockTopologyMutation>::Err(std::move(canonical).TakeError());
     }
@@ -534,8 +532,7 @@ auto RemoveDguiDockPane(const DockTopologySnapshot& snapshot, DockPaneId pane)
     return Result<DockTopologyMutation>::Ok(std::move(mutation));
 }
 
-auto DiffDguiDockTopology(const DockTopologySnapshot& previous,
-                          const DockTopologySnapshot& current)
+auto DiffDockTopology(const DockTopologySnapshot& previous, const DockTopologySnapshot& current)
     -> Result<std::vector<DockTopologyEvent>> {
     auto previousValidation = ValidateDockTopology(previous);
     if (previousValidation.IsErr()) {
@@ -633,8 +630,8 @@ auto DiffDguiDockTopology(const DockTopologySnapshot& previous,
         }
     }
 
-    if (ClassifyDguiDockHost(previous) == DockHostClassification::Populated &&
-        ClassifyDguiDockHost(current) == DockHostClassification::Empty) {
+    if (ClassifyDockHost(previous) == DockHostClassification::Populated &&
+        ClassifyDockHost(current) == DockHostClassification::Empty) {
         DockTopologyEvent event;
         event.kind = DockTopologyEventKind::HostBecameEmpty;
         event.host = current.host;

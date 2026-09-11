@@ -20,32 +20,32 @@
 
 namespace duct::rhi::vulkan {
 
-struct VulkanResourceManagerCallbacks {
+struct ResourceManagerCallbacks {
     std::function<bool()> isDeviceLost;
     std::function<std::string(const char*)> deviceLostMessage;
     std::function<bool()> canDestroyImmediately;
     std::function<std::uint32_t(std::uint32_t)> getRetirementSlot;
 };
 
-struct VulkanResourceManagerInitInfo {
+struct ResourceManagerInitInfo {
     VkDevice device = VK_NULL_HANDLE;
     VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
     std::uint64_t backingBlockAlignment = 1;
     GpuAllocatorInitInfo allocatorInfo{};
-    VulkanResourceManagerCallbacks callbacks;
+    ResourceManagerCallbacks callbacks;
 };
 
-class VulkanResourceManager {
+class ResourceManager {
   public:
-    VulkanResourceManager() noexcept = default;
-    ~VulkanResourceManager();
+    ResourceManager() noexcept = default;
+    ~ResourceManager();
 
-    VulkanResourceManager(const VulkanResourceManager&) = delete;
-    auto operator=(const VulkanResourceManager&) -> VulkanResourceManager& = delete;
-    VulkanResourceManager(VulkanResourceManager&& other) noexcept = delete;
-    auto operator=(VulkanResourceManager&& other) noexcept -> VulkanResourceManager& = delete;
+    ResourceManager(const ResourceManager&) = delete;
+    auto operator=(const ResourceManager&) -> ResourceManager& = delete;
+    ResourceManager(ResourceManager&& other) noexcept = delete;
+    auto operator=(ResourceManager&& other) noexcept -> ResourceManager& = delete;
 
-    [[nodiscard]] auto Init(VulkanResourceManagerInitInfo info) -> Result<void>;
+    [[nodiscard]] auto Init(ResourceManagerInitInfo info) -> Result<void>;
     void Shutdown() noexcept;
 
     [[nodiscard]] auto SupportsDeviceLocalHostVisible() const noexcept -> bool;
@@ -74,24 +74,21 @@ class VulkanResourceManager {
     [[nodiscard]] auto CreatePlacedBuffer(const PlacedBufferDesc& desc) -> Result<BufferHandle>;
     [[nodiscard]] auto CreatePlacedTexture(const PlacedTextureDesc& desc)
         -> Result<TextureHandle>;
-    [[nodiscard]] auto GetBuffer(BufferHandle handle)
-        -> Result<std::reference_wrapper<VulkanBuffer>>;
+    [[nodiscard]] auto GetBuffer(BufferHandle handle) -> Result<std::reference_wrapper<Buffer>>;
     [[nodiscard]] auto GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo>;
     [[nodiscard]] auto WriteBuffer(BufferHandle handle, std::uint64_t offset,
                                    std::span<const std::byte> data) -> Result<void>;
 
     [[nodiscard]] auto CreateTexture(const TextureDesc& desc) -> Result<TextureHandle>;
     void DestroyTexture(TextureHandle handle) noexcept;
-    [[nodiscard]] auto GetTexture(TextureHandle handle)
-        -> Result<std::reference_wrapper<VulkanTexture>>;
+    [[nodiscard]] auto GetTexture(TextureHandle handle) -> Result<std::reference_wrapper<Texture>>;
     [[nodiscard]] auto GetTextureInfo(TextureHandle handle) const -> Result<TextureInfo>;
     [[nodiscard]] auto GetTextureLayout(TextureHandle handle) const -> Result<VkImageLayout>;
     void SetTextureLayout(TextureHandle handle, VkImageLayout layout) noexcept;
 
     [[nodiscard]] auto CreateSampler(const SamplerDesc& desc) -> Result<SamplerHandle>;
     void DestroySampler(SamplerHandle handle) noexcept;
-    [[nodiscard]] auto GetSampler(SamplerHandle handle)
-        -> Result<std::reference_wrapper<VulkanSampler>>;
+    [[nodiscard]] auto GetSampler(SamplerHandle handle) -> Result<std::reference_wrapper<Sampler>>;
 
   private:
     enum class RetiredObjectKind : std::uint8_t {
@@ -106,7 +103,7 @@ class VulkanResourceManager {
     };
 
     struct BufferEntry {
-        VulkanBuffer buffer;
+        Buffer buffer;
         std::uint32_t generation = 0;
         BufferDesc desc;
         std::string debugName;
@@ -116,7 +113,7 @@ class VulkanResourceManager {
     };
 
     struct TextureEntry {
-        VulkanTexture texture;
+        Texture texture;
         std::uint32_t generation = 0;
         TextureDesc desc;
         std::string debugName;
@@ -137,7 +134,7 @@ class VulkanResourceManager {
     };
 
     struct SamplerEntry {
-        VulkanSampler sampler;
+        Sampler sampler;
         std::uint32_t generation = 0;
         bool inUse = false;
         bool retiring = false;
@@ -207,7 +204,7 @@ class VulkanResourceManager {
     VkPhysicalDevice physicalDevice_ = VK_NULL_HANDLE;
     std::uint64_t backingBlockAlignment_ = 1;
     GpuAllocator gpuAllocator_;
-    VulkanResourceManagerCallbacks callbacks_{};
+    ResourceManagerCallbacks callbacks_{};
     std::vector<BufferEntry> buffers_;
     std::vector<std::uint32_t> freeBufferIndices_;
     std::vector<TextureEntry> textures_;

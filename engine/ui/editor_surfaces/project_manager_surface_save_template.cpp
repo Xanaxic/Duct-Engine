@@ -14,15 +14,14 @@
 #include <utility>
 #include <vector>
 
-namespace duct::editor::detail {
+namespace duct::editor::project_manager {
 
-[[nodiscard]] auto
-DrawSaveTemplateModal(const DrawContext& context, const dgui::Vec2& origin,
-                      const dgui::Vec2& canvasSize, const ProjectManagerContentView& content,
-                      ProjectManagerSurfaceState& state, ProjectManagerSurfaceResult& surfaceResult)
+[[nodiscard]] auto DrawSaveTemplateModal(const DrawContext& context, const dgui::Vec2& origin,
+                                         const dgui::Vec2& canvasSize, const ContentView& content,
+                                         SurfaceState& state, SurfaceResult& surfaceResult)
     -> Result<void> {
-    auto layoutResult = ResolveProjectManagerSaveTemplateModalLayout(
-        canvasSize.x / context.uiScale.Value(), canvasSize.y / context.uiScale.Value());
+    auto layoutResult = ResolveSaveTemplateModalLayout(canvasSize.x / context.uiScale.Value(),
+                                                       canvasSize.y / context.uiScale.Value());
     if (layoutResult.IsErr()) {
         return Result<void>::Err(std::move(layoutResult).TakeError());
     }
@@ -158,7 +157,7 @@ DrawSaveTemplateModal(const DrawContext& context, const dgui::Vec2& origin,
                 if (source.IsErr()) {
                     result = source;
                 }
-                const ProjectManagerProjectView& selectedProject =
+                const ProjectView& selectedProject =
                     content
                         .projects[static_cast<std::size_t>(state.saveTemplateSourceProjectIndex)];
                 ClippedText(childContext.canvas, context.fonts.small,
@@ -268,15 +267,15 @@ DrawSaveTemplateModal(const DrawContext& context, const dgui::Vec2& origin,
         CloseDguiScope(childStyle, result);
 
         const float textButtonHorizontalPadding = Scaled(context, 5.0F);
-        auto cancelWidthResult = ResolveProjectManagerTextButtonWidth(
-            Scaled(context, 88.0F), TextSize(context.fonts.ui, "Cancel").x,
-            textButtonHorizontalPadding);
+        auto cancelWidthResult =
+            ResolveTextButtonWidth(Scaled(context, 88.0F), TextSize(context.fonts.ui, "Cancel").x,
+                                   textButtonHorizontalPadding);
         if (cancelWidthResult.IsErr()) {
             return Result<void>::Err(std::move(cancelWidthResult).TakeError());
         }
-        auto saveWidthResult = ResolveProjectManagerTextButtonWidth(
-            Scaled(context, 132.0F), TextSize(context.fonts.ui, "Save Template").x,
-            textButtonHorizontalPadding);
+        auto saveWidthResult = ResolveTextButtonWidth(Scaled(context, 132.0F),
+                                                      TextSize(context.fonts.ui, "Save Template").x,
+                                                      textButtonHorizontalPadding);
         if (saveWidthResult.IsErr()) {
             return Result<void>::Err(std::move(saveWidthResult).TakeError());
         }
@@ -308,8 +307,7 @@ DrawSaveTemplateModal(const DrawContext& context, const dgui::Vec2& origin,
         }
         const bool cancelClicked = cancel.Unwrap();
         const bool saveClicked = save.Unwrap();
-        auto appended =
-            AppendProjectManagerSaveTemplateIntent(saveClicked, content, state, surfaceResult);
+        auto appended = AppendSaveTemplateIntent(saveClicked, content, state, surfaceResult);
         if (appended.IsErr()) {
             return appended;
         }
@@ -333,4 +331,4 @@ DrawSaveTemplateModal(const DrawContext& context, const dgui::Vec2& origin,
     return result;
 }
 
-} // namespace duct::editor::detail
+} // namespace duct::editor::project_manager

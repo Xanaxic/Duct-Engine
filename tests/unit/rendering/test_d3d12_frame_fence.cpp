@@ -7,23 +7,23 @@
 namespace {
 
 TEST(D3D12FenceCompletion, ClassifiesPendingAndCompletedMonotonicValues) {
-    using duct::rhi::d3d12::ClassifyD3D12FenceCompletion;
-    using duct::rhi::d3d12::D3D12FenceCompletionState;
+    using duct::rhi::d3d12::ClassifyFenceCompletion;
+    using duct::rhi::d3d12::FenceCompletionState;
 
-    EXPECT_EQ(ClassifyD3D12FenceCompletion(10, 11), D3D12FenceCompletionState::Pending);
-    EXPECT_EQ(ClassifyD3D12FenceCompletion(11, 11), D3D12FenceCompletionState::Completed);
-    EXPECT_EQ(ClassifyD3D12FenceCompletion(12, 11), D3D12FenceCompletionState::Completed);
+    EXPECT_EQ(ClassifyFenceCompletion(10, 11), FenceCompletionState::Pending);
+    EXPECT_EQ(ClassifyFenceCompletion(11, 11), FenceCompletionState::Completed);
+    EXPECT_EQ(ClassifyFenceCompletion(12, 11), FenceCompletionState::Completed);
 }
 
 TEST(D3D12FenceCompletion, DeviceRemovalSentinelNeverMasqueradesAsCompletion) {
     const auto removed = (std::numeric_limits<std::uint64_t>::max)();
 
-    EXPECT_EQ(duct::rhi::d3d12::ClassifyD3D12FenceCompletion(removed, 11),
-              duct::rhi::d3d12::D3D12FenceCompletionState::DeviceRemoved);
+    EXPECT_EQ(duct::rhi::d3d12::ClassifyFenceCompletion(removed, 11),
+              duct::rhi::d3d12::FenceCompletionState::DeviceRemoved);
 }
 
 TEST(D3D12FrameFenceTracker, RecordsFencePerFrameSlotWithoutImmediateWaitRequirement) {
-    duct::rhi::d3d12::D3D12FrameFenceTracker tracker;
+    duct::rhi::d3d12::FrameFenceTracker tracker;
     tracker.Reset(2);
 
     EXPECT_EQ(tracker.PendingFenceValue(0), 0u);
@@ -41,7 +41,7 @@ TEST(D3D12FrameFenceTracker, RecordsFencePerFrameSlotWithoutImmediateWaitRequire
 }
 
 TEST(D3D12FrameFenceTracker, RetiresFrameSlotAfterWait) {
-    duct::rhi::d3d12::D3D12FrameFenceTracker tracker;
+    duct::rhi::d3d12::FrameFenceTracker tracker;
     tracker.Reset(2);
 
     auto submitted = tracker.MarkSubmitted(0, 11);
@@ -54,7 +54,7 @@ TEST(D3D12FrameFenceTracker, RetiresFrameSlotAfterWait) {
 }
 
 TEST(D3D12FrameFenceTracker, RejectsZeroFenceValue) {
-    duct::rhi::d3d12::D3D12FrameFenceTracker tracker;
+    duct::rhi::d3d12::FrameFenceTracker tracker;
     tracker.Reset(1);
 
     auto result = tracker.MarkSubmitted(0, 0);
@@ -63,7 +63,7 @@ TEST(D3D12FrameFenceTracker, RejectsZeroFenceValue) {
 }
 
 TEST(D3D12FrameFenceTracker, RejectsOutOfRangeFrameSlot) {
-    duct::rhi::d3d12::D3D12FrameFenceTracker tracker;
+    duct::rhi::d3d12::FrameFenceTracker tracker;
     tracker.Reset(1);
 
     auto result = tracker.MarkSubmitted(1, 1);

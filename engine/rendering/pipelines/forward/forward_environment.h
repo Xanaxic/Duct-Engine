@@ -13,13 +13,13 @@
 #include <memory>
 
 namespace duct::render_residency {
-class RenderResidencyManager;
+class Manager;
 class UploadTransaction;
 } // namespace duct::render_residency
 
 namespace duct::resource {
 class AssetRegistry;
-class ResourceRegistry;
+class Registry;
 } // namespace duct::resource
 
 namespace duct::rhi {
@@ -28,50 +28,46 @@ class Device;
 
 namespace duct::render_pipeline_forward {
 
-struct ForwardPreparedEnvironment {
+struct PreparedEnvironment {
     rhi::BindGroupHandle bindGroup{};
     bool useImageBasedLighting = false;
     bool drawSkybox = false;
 };
 
-class ForwardEnvironment final {
+class Environment final {
   public:
     static auto Create(rhi::Device& device, const shader::PipelineLayoutDescriptor& sceneLayout)
-        -> Result<std::unique_ptr<ForwardEnvironment>>;
+        -> Result<std::unique_ptr<Environment>>;
 
-    ~ForwardEnvironment();
+    ~Environment();
 
-    ForwardEnvironment(const ForwardEnvironment&) = delete;
-    auto operator=(const ForwardEnvironment&) -> ForwardEnvironment& = delete;
-    ForwardEnvironment(ForwardEnvironment&&) = delete;
-    auto operator=(ForwardEnvironment&&) -> ForwardEnvironment& = delete;
+    Environment(const Environment&) = delete;
+    auto operator=(const Environment&) -> Environment& = delete;
+    Environment(Environment&&) = delete;
+    auto operator=(Environment&&) -> Environment& = delete;
 
     [[nodiscard]] auto Layout() const noexcept -> rhi::BindGroupLayoutHandle {
         return environmentBindGroupLayout_;
     }
-    [[nodiscard]] auto Prepared() const noexcept -> const ForwardPreparedEnvironment& {
-        return prepared_;
-    }
+    [[nodiscard]] auto Prepared() const noexcept -> const PreparedEnvironment& { return prepared_; }
 
     [[nodiscard]] auto Prepare(const scene_renderer::RenderSceneEnvironmentState& environment,
                                EnvironmentPolicy policy, resource::AssetRegistry& assets,
-                               resource::ResourceRegistry& resources,
-                               render_residency::RenderResidencyManager& residency,
-                               ForwardPipelineFrameDiagnostics& diagnostics,
-                               render_residency::UploadTransaction* upload)
-        -> Result<void>;
+                               resource::Registry& resources, render_residency::Manager& residency,
+                               PipelineFrameDiagnostics& diagnostics,
+                               render_residency::UploadTransaction* upload) -> Result<void>;
 
     void Invalidate() noexcept;
 
   private:
-    ForwardEnvironment() noexcept = default;
+    Environment() noexcept = default;
     void Destroy() noexcept;
 
     rhi::Device* device_ = nullptr;
     rhi::BindGroupLayoutHandle environmentBindGroupLayout_{};
-    resource::ResourceRegistry* resourceRegistry_ = nullptr;
-    resource::ResourceHandle<resource::TextureResource> brdfLutHandle_{};
-    ForwardPreparedEnvironment prepared_{};
+    resource::Registry* resourceRegistry_ = nullptr;
+    resource::Handle<resource::TextureResource> brdfLutHandle_{};
+    PreparedEnvironment prepared_{};
 };
 
 } // namespace duct::render_pipeline_forward

@@ -69,9 +69,9 @@ void RecordUnresolved(std::optional<Error>& unresolvedMesh, Error error) {
     }
 }
 
-[[nodiscard]] auto
-ResolveLoadedMesh(const scene::MeshRenderer& meshRenderer, resource::AssetRegistry& assets,
-                  resource::ResourceRegistry& resources, std::optional<Error>& unresolvedMesh)
+[[nodiscard]] auto ResolveLoadedMesh(const scene::MeshRenderer& meshRenderer,
+                                     resource::AssetRegistry& assets, resource::Registry& resources,
+                                     std::optional<Error>& unresolvedMesh)
     -> std::optional<std::reference_wrapper<const resource::MeshResource>> {
     if (meshRenderer.meshRef.IsNull()) {
         return std::nullopt;
@@ -83,7 +83,7 @@ ResolveLoadedMesh(const scene::MeshRenderer& meshRenderer, resource::AssetRegist
                                              "Viewport pick skipped an unresolved mesh asset"));
         return std::nullopt;
     }
-    if (typeHash.Unwrap() != resource::ResourceTraits<resource::MeshResource>::GetTypeHash()) {
+    if (typeHash.Unwrap() != resource::Traits<resource::MeshResource>::GetTypeHash()) {
         RecordUnresolved(unresolvedMesh,
                          Error(ErrorCode::ResourceTypeMismatch,
                                "Viewport pick skipped a mesh renderer whose asset is not a mesh",
@@ -154,9 +154,8 @@ auto ViewportToolPlacesOnClick(std::string_view toolName) noexcept -> bool {
     return toolName == "create";
 }
 
-auto ViewportPicker::Pick(const ViewportPickRequest& request, scene::SceneWorld& world,
-                                resource::AssetRegistry& assets,
-                                resource::ResourceRegistry& resources)
+auto ViewportPicker::Pick(const ViewportPickRequest& request, scene::World& world,
+                          resource::AssetRegistry& assets, resource::Registry& resources)
     -> Result<ViewportPickResult> {
     const float width = request.imageRect.Width();
     const float height = request.imageRect.Height();

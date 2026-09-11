@@ -219,7 +219,7 @@ auto SceneDocumentController::OpenScene(
     }
 
     ecs::World loadedWorld;
-    scene::SceneWorld loadedSceneWorld{loadedWorld};
+    scene::World loadedSceneWorld{loadedWorld};
     DUCT_TRY_ASSIGN(auto loadReport, desc_.serializer->Load(loadedSceneWorld, bytes.Unwrap()));
     DUCT_TRY(loadedSceneWorld.RebuildIndices());
 

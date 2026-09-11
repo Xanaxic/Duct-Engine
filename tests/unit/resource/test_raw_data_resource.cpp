@@ -41,7 +41,7 @@ TEST(RawDataResource, RawDataLoadAndVerifyContent) {
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
 
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
     auto result = registry.Load<duct::resource::RawData>("/test/hello.txt");
     ASSERT_TRUE(result.IsOk());
     auto handle = std::move(result).Unwrap();
@@ -63,7 +63,7 @@ TEST(RawDataResource, RawDataLoadUnloadReload) {
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
 
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
 
     // First load.
     auto r1 = registry.Load<duct::resource::RawData>("/test/reload.bin");
@@ -93,7 +93,7 @@ TEST(RawDataResource, RawDataLoadUnloadReload) {
 
 TEST(RawDataResource, RawDataLoadMissingFile) {
     duct::io::VFS vfs;
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
 
     auto result = registry.Load<duct::resource::RawData>("/no/such/file.bin");
     ASSERT_TRUE(result.IsErr());
@@ -101,9 +101,9 @@ TEST(RawDataResource, RawDataLoadMissingFile) {
 }
 
 TEST(RawDataResource, RawDataTraits) {
-    auto hash = duct::resource::ResourceTraits<duct::resource::RawData>::GetTypeHash();
-    EXPECT_TRUE(hash == duct::resource::ResourceTypeHash("duct.resource.RawData"));
+    auto hash = duct::resource::Traits<duct::resource::RawData>::GetTypeHash();
+    EXPECT_TRUE(hash == duct::resource::TypeHash("duct.resource.RawData"));
 
-    auto name = duct::resource::ResourceTraits<duct::resource::RawData>::GetTypeName();
+    auto name = duct::resource::Traits<duct::resource::RawData>::GetTypeName();
     EXPECT_TRUE(name == "duct.resource.RawData");
 }

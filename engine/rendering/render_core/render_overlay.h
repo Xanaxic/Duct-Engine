@@ -14,7 +14,7 @@
 #include <vector>
 
 namespace duct::frame_graph {
-class FrameGraph;
+class Graph;
 } // namespace duct::frame_graph
 
 namespace duct::render {
@@ -25,7 +25,7 @@ namespace duct::render {
 #endif
 
 struct OverlayFrameContext {
-    frame_graph::FrameGraph& frameGraph;
+    frame_graph::Graph& frameGraph;
     GraphBindingIdentity expectedIdentity{};
     std::optional<ColorGraphBinding> sceneColor{};
     std::optional<DepthGraphBinding> sceneDepth{};

@@ -60,9 +60,9 @@ SupportsDepthStencilAttachment(VkFormatFeatureFlags optimalTilingFeatures) noexc
 // failure. The injectable function is backend-private test infrastructure for the two-call Vulkan
 // enumeration contract.
 [[nodiscard]] auto
-VulkanDeviceExtensionSupported(VkPhysicalDevice device, const char* extensionName,
-                               EnumerateDeviceExtensionPropertiesFunction enumerateExtensions =
-                                   vkEnumerateDeviceExtensionProperties) -> Result<bool>;
+DeviceExtensionSupported(VkPhysicalDevice device, const char* extensionName,
+                         EnumerateDeviceExtensionPropertiesFunction enumerateExtensions =
+                             vkEnumerateDeviceExtensionProperties) -> Result<bool>;
 
 } // namespace detail
 

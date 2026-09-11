@@ -411,7 +411,7 @@ static void TestDuctTextureValid() {
 
     auto texBytes = ReadBinaryFile(texPath);
     auto loadResult =
-        duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(texBytes);
+        duct::resource::Traits<duct::resource::TextureResource>::LoadFromBytes(texBytes);
     ASSERT_TRUE(loadResult.IsOk());
 
     auto texture = std::move(loadResult).Unwrap();
@@ -442,7 +442,7 @@ static void TestDuctMaterialValid() {
 
     auto matBytes = ReadBinaryFile(matPath);
     auto loadResult =
-        duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(matBytes);
+        duct::resource::Traits<duct::resource::MaterialResource>::LoadFromBytes(matBytes);
     ASSERT_TRUE(loadResult.IsOk());
 
     auto material = std::move(loadResult).Unwrap();
@@ -482,8 +482,7 @@ static void TestFourTextureRolesAndPbrFactorsImported() {
 
     auto loadTexture = [](const std::filesystem::path& path) {
         auto bytes = ReadBinaryFile(path);
-        return duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(
-            bytes);
+        return duct::resource::Traits<duct::resource::TextureResource>::LoadFromBytes(bytes);
     };
     auto albedoTexture = loadTexture(albedoPath);
     auto normalTexture = loadTexture(normalPath);
@@ -502,7 +501,7 @@ static void TestFourTextureRolesAndPbrFactorsImported() {
 
     auto matBytes = ReadBinaryFile(matPath);
     auto materialLoad =
-        duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(matBytes);
+        duct::resource::Traits<duct::resource::MaterialResource>::LoadFromBytes(matBytes);
     ASSERT_TRUE(materialLoad.IsOk());
     auto material = std::move(materialLoad).Unwrap();
     EXPECT_TRUE(!material.GetBaseColorMap().assetId.IsNull());
@@ -538,7 +537,7 @@ static void TestNoTextureUriProducesNullAlbedo() {
 
     auto matBytes = ReadBinaryFile(matPath);
     auto loadResult =
-        duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(matBytes);
+        duct::resource::Traits<duct::resource::MaterialResource>::LoadFromBytes(matBytes);
     ASSERT_TRUE(loadResult.IsOk());
 
     auto material = std::move(loadResult).Unwrap();
@@ -578,7 +577,7 @@ static void TestResourceRegistryLoadChain() {
         EXPECT_TRUE(mountResult.IsOk());
     }
 
-    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::Registry registry(vfs);
 
     // Load MeshResource.
     {
@@ -644,9 +643,9 @@ static void TestAssetRegistryWithGuidIds() {
     EXPECT_TRUE(!(texId == matId));
 
     // Type hashes from ResourceTraits.
-    auto meshHash = duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash();
-    auto texHash = duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeHash();
-    auto matHash = duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeHash();
+    auto meshHash = duct::resource::Traits<duct::resource::MeshResource>::GetTypeHash();
+    auto texHash = duct::resource::Traits<duct::resource::TextureResource>::GetTypeHash();
+    auto matHash = duct::resource::Traits<duct::resource::MaterialResource>::GetTypeHash();
 
     // Register in AssetRegistry.
     duct::resource::AssetRegistry registry;
@@ -797,20 +796,18 @@ static void TestForcePublishesAnotherGeneration() {
     // Every resource in the published generation can be decoded.
     {
         auto bytes = ReadBinaryFile(meshPath);
-        auto result =
-            duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(bytes);
+        auto result = duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(bytes);
         EXPECT_TRUE(result.IsOk());
     }
     {
         auto bytes = ReadBinaryFile(texPath);
-        auto result =
-            duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(bytes);
+        auto result = duct::resource::Traits<duct::resource::TextureResource>::LoadFromBytes(bytes);
         EXPECT_TRUE(result.IsOk());
     }
     {
         auto bytes = ReadBinaryFile(matPath);
         auto result =
-            duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(bytes);
+            duct::resource::Traits<duct::resource::MaterialResource>::LoadFromBytes(bytes);
         EXPECT_TRUE(result.IsOk());
     }
 
@@ -998,14 +995,12 @@ static void TestEmbeddedTexturePayloadsProduceRoleSidecars() {
     EXPECT_TRUE(!normalId.IsNull());
 
     auto albedoLoad =
-        duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(
-            albedoPlan->bytes);
+        duct::resource::Traits<duct::resource::TextureResource>::LoadFromBytes(albedoPlan->bytes);
     ASSERT_TRUE(albedoLoad.IsOk());
     EXPECT_TRUE(albedoLoad.Unwrap().GetFormat() == duct::resource::TextureFormat::R8G8B8A8_SRGB);
 
     auto normalLoad =
-        duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(
-            normalPlan->bytes);
+        duct::resource::Traits<duct::resource::TextureResource>::LoadFromBytes(normalPlan->bytes);
     ASSERT_TRUE(normalLoad.IsOk());
     auto normalTexture = std::move(normalLoad).Unwrap();
     EXPECT_TRUE(normalTexture.GetFormat() == duct::resource::TextureFormat::R8G8B8A8_UNorm);
@@ -1013,9 +1008,8 @@ static void TestEmbeddedTexturePayloadsProduceRoleSidecars() {
     EXPECT_TRUE(normalTexture.GetData()[1] == std::byte{0x20});
     EXPECT_TRUE(normalTexture.GetData()[2] == std::byte{0x10});
 
-    auto materialLoad =
-        duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(
-            materialPlan->bytes);
+    auto materialLoad = duct::resource::Traits<duct::resource::MaterialResource>::LoadFromBytes(
+        materialPlan->bytes);
     ASSERT_TRUE(materialLoad.IsOk());
     auto material = std::move(materialLoad).Unwrap();
     EXPECT_TRUE(material.GetBaseColorMap().assetId == albedoId);

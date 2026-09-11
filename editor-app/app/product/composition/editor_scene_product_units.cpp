@@ -20,26 +20,26 @@ template <typename T> [[nodiscard]] auto CompositionError(std::string message) -
     return Result<T>::Err(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto ToDguiRect(const WorkspaceLogicalRect& rect) noexcept -> dgui::Rect {
+[[nodiscard]] auto ToDguiRect(const workspace::LogicalRect& rect) noexcept -> dgui::Rect {
     return {
         .min = {.x = rect.x, .y = rect.y},
         .max = {.x = rect.x + rect.width, .y = rect.y + rect.height},
     };
 }
 
-[[nodiscard]] auto IsFiniteNonEmptyRect(const WorkspaceLogicalRect& rect) noexcept -> bool {
+[[nodiscard]] auto IsFiniteNonEmptyRect(const workspace::LogicalRect& rect) noexcept -> bool {
     return std::isfinite(rect.x) && std::isfinite(rect.y) && std::isfinite(rect.width) &&
            std::isfinite(rect.height) && rect.width > 0.0F && rect.height > 0.0F;
 }
 
-class SceneViewportOverlay final : public ISceneViewportOverlay {
+class SceneViewportOverlay final : public scene_viewport::IOverlay {
   public:
     SceneViewportOverlay(DomainSession& domain, float deltaSeconds) noexcept
         : domain_(&domain), deltaSeconds_(deltaSeconds) {}
 
     auto Draw(dgui::Canvas& viewportCanvas, const dgui::Context& context,
-              const SceneViewportOverlayFrame& frame)
-        -> Result<SceneViewportOverlayResult> override {
+              const scene_viewport::OverlayFrame& frame)
+        -> Result<scene_viewport::OverlayResult> override {
         const editor_widgets::ViewportRect viewportRect{
             .x = frame.imageRect.min.x,
             .y = frame.imageRect.min.y,
@@ -51,7 +51,7 @@ class SceneViewportOverlay final : public ISceneViewportOverlay {
             GizmoOwnerFacts{.imageFocused = frame.imageFocused,
                                   .activationAllowed = frame.activationAllowed}));
         const auto gizmoClaim = domain_->Tools().ViewportGizmoClaim();
-        return Result<SceneViewportOverlayResult>::Ok(SceneViewportOverlayResult{
+        return Result<scene_viewport::OverlayResult>::Ok(scene_viewport::OverlayResult{
             .pointerHovered = gizmoClaim.hovered,
             .pointerActive = gizmoClaim.active,
         });
@@ -110,9 +110,9 @@ auto ComposeSceneProductUnits(const SceneProductUnitsDesc& desc)
     SceneViewportOverlay overlay{*desc.domain, desc.frameDeltaSeconds};
     DUCT_TRY_ASSIGN(
         auto viewport,
-        DrawSceneViewportPane(
+        scene_viewport::DrawPane(
             canvas, {.contentRect = ToDguiRect(desc.geometry->scopes.viewport),
-                     .mode = SceneViewportPaneMode::Product,
+                     .mode = scene_viewport::PaneMode::Product,
                      .metrics = {.quadCellGap = 2.0F},
                      .model = scene.viewport,
                      .fonts = {.body = desc.typography->body},

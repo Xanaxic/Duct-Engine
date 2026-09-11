@@ -23,45 +23,45 @@ class Window;
 
 namespace duct::rhi::d3d12 {
 
-class D3D12PresentationTarget;
+class PresentationTarget;
 
-struct D3D12PresentationOwnerCreateInfo {
+struct PresentationOwnerCreateInfo {
     IDXGIFactory6& factory;
     ID3D12Device& device;
     ID3D12CommandQueue& commandQueue;
-    D3D12DeviceLostTracker& deviceLostTracker;
+    DeviceLostTracker& deviceLostTracker;
     std::uint32_t bufferCount = 0;
     bool enableDebugLabels = true;
 };
 
-struct D3D12PreparedPresentationBatch {
+struct PreparedPresentationBatch {
     std::vector<AcquiredPresentationTarget> acquired;
     std::vector<UnavailablePresentationTarget> unavailable;
     std::vector<FailedPresentationTargetAcquire> failed;
     std::vector<PresentationTargetHandle> acquiredTargets;
 };
 
-struct D3D12ActivePresentationTargetView {
-    D3D12PresentationTarget* target = nullptr;
+struct ActivePresentationTargetView {
+    PresentationTarget* target = nullptr;
     bool transferSource = false;
 };
 
 // Backend-private owner for all DXGI target identity, native payload, active-batch presentation
 // state, and GPU + WSI retirement. D3D12Device remains the public Device facade and owns frame
 // execution, command submission, queue signaling, and submitted resource tracking.
-class D3D12PresentationOwner final {
+class PresentationOwner final {
     struct Initialization;
 
   public:
-    [[nodiscard]] static auto Create(D3D12PresentationOwnerCreateInfo info)
-        -> Result<std::unique_ptr<D3D12PresentationOwner>>;
+    [[nodiscard]] static auto Create(PresentationOwnerCreateInfo info)
+        -> Result<std::unique_ptr<PresentationOwner>>;
 
-    ~D3D12PresentationOwner();
+    ~PresentationOwner();
 
-    D3D12PresentationOwner(const D3D12PresentationOwner&) = delete;
-    auto operator=(const D3D12PresentationOwner&) -> D3D12PresentationOwner& = delete;
-    D3D12PresentationOwner(D3D12PresentationOwner&&) = delete;
-    auto operator=(D3D12PresentationOwner&&) -> D3D12PresentationOwner& = delete;
+    PresentationOwner(const PresentationOwner&) = delete;
+    auto operator=(const PresentationOwner&) -> PresentationOwner& = delete;
+    PresentationOwner(PresentationOwner&&) = delete;
+    auto operator=(PresentationOwner&&) -> PresentationOwner& = delete;
 
     [[nodiscard]] auto CreatePrimaryTarget(const platform::Window& window,
                                            const PresentationTargetDesc& desc)
@@ -77,7 +77,7 @@ class D3D12PresentationOwner final {
 
     [[nodiscard]] auto PrepareBatch(std::span<const PresentationTargetRequest> requests,
                                     GpuProgressValue completedGpuProgress)
-        -> Result<D3D12PreparedPresentationBatch>;
+        -> Result<PreparedPresentationBatch>;
     [[nodiscard]] auto ActivatePreparedBatch(std::vector<PresentationTargetHandle> acquiredTargets)
         -> Result<std::uint64_t>;
     [[nodiscard]] auto ActiveBatchSerial() const noexcept -> std::uint64_t;
@@ -86,7 +86,7 @@ class D3D12PresentationOwner final {
     void ClearActiveBatch() noexcept;
 
     [[nodiscard]] auto ResolveActiveTarget(PresentationTargetHandle target, const char* operation)
-        -> Result<D3D12ActivePresentationTargetView>;
+        -> Result<ActivePresentationTargetView>;
     [[nodiscard]] auto PresentActiveTargets()
         -> Result<std::vector<PresentationTargetSubmitOutcome>>;
     [[nodiscard]] auto MarkActiveTargetsSubmitted(GpuProgressValue progress) -> Result<void>;
@@ -105,7 +105,7 @@ class D3D12PresentationOwner final {
     struct Record;
     struct RetirementRecord;
 
-    explicit D3D12PresentationOwner(Initialization initialization);
+    explicit PresentationOwner(Initialization initialization);
 
     [[nodiscard]] auto CreateTargetRecord(const platform::Window& window,
                                           const PresentationTargetDesc& desc, bool allowPrimary)
@@ -123,7 +123,7 @@ class D3D12PresentationOwner final {
     IDXGIFactory6* factory_ = nullptr;
     ID3D12Device* device_ = nullptr;
     ID3D12CommandQueue* commandQueue_ = nullptr;
-    D3D12DeviceLostTracker* deviceLostTracker_ = nullptr;
+    DeviceLostTracker* deviceLostTracker_ = nullptr;
     std::uint32_t bufferCount_ = 0;
     bool enableDebugLabels_ = true;
 

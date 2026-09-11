@@ -22,10 +22,10 @@ TEST(MeshRendererComponent, MeshRendererDefault) {
 TEST(MeshRendererComponent, MeshRendererRefAssignment) {
     duct::scene::MeshRenderer renderer;
 
-    duct::resource::ResourceRef<duct::resource::MeshResource> meshRef;
+    duct::resource::Ref<duct::resource::MeshResource> meshRef;
     meshRef.assetId = duct::core::AssetId{42, 1};
 
-    duct::resource::ResourceRef<duct::resource::MaterialResource> matRef;
+    duct::resource::Ref<duct::resource::MaterialResource> matRef;
     matRef.assetId = duct::core::AssetId{7, 3};
 
     renderer.meshRef = meshRef;
@@ -40,8 +40,8 @@ TEST(MeshRendererComponent, MeshRendererRefAssignment) {
 }
 
 TEST(MeshRendererComponent, MeshRendererRefTypeSafety) {
-    using MeshRef = duct::resource::ResourceRef<duct::resource::MeshResource>;
-    using MaterialRef = duct::resource::ResourceRef<duct::resource::MaterialResource>;
+    using MeshRef = duct::resource::Ref<duct::resource::MeshResource>;
+    using MaterialRef = duct::resource::Ref<duct::resource::MaterialResource>;
 
     static_assert(!std::is_assignable_v<MaterialRef&, MeshRef>);
     static_assert(!std::is_assignable_v<MeshRef&, MaterialRef>);

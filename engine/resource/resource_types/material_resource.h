@@ -106,10 +106,10 @@ struct MaterialMigrationReport {
 };
 
 struct MaterialTextureSlots {
-    ResourceRef<TextureResource> baseColorMap{};
-    ResourceRef<TextureResource> normalMap{};
-    ResourceRef<TextureResource> metallicRoughnessMap{};
-    ResourceRef<TextureResource> emissiveMap{};
+    Ref<TextureResource> baseColorMap{};
+    Ref<TextureResource> normalMap{};
+    Ref<TextureResource> metallicRoughnessMap{};
+    Ref<TextureResource> emissiveMap{};
 };
 
 struct MaterialAsset {
@@ -125,7 +125,7 @@ struct MaterialAsset {
 #pragma warning(push)
 #pragma warning(disable : 4324)
 #endif
-class MaterialResource : public ResourceBase {
+class MaterialResource : public Resource {
   public:
     /// Default: white albedo(1,1,1,1), metallic 0, roughness 0.5, normalScale 1, emissive (0,0,0).
     MaterialResource();
@@ -150,11 +150,10 @@ class MaterialResource : public ResourceBase {
     [[nodiscard]] auto GetAlphaCutoff() const noexcept -> float;
     [[nodiscard]] auto IsDoubleSided() const noexcept -> bool;
 
-    [[nodiscard]] auto GetBaseColorMap() const noexcept -> const ResourceRef<TextureResource>&;
-    [[nodiscard]] auto GetNormalMap() const noexcept -> const ResourceRef<TextureResource>&;
-    [[nodiscard]] auto GetMetallicRoughnessMap() const noexcept
-        -> const ResourceRef<TextureResource>&;
-    [[nodiscard]] auto GetEmissiveMap() const noexcept -> const ResourceRef<TextureResource>&;
+    [[nodiscard]] auto GetBaseColorMap() const noexcept -> const Ref<TextureResource>&;
+    [[nodiscard]] auto GetNormalMap() const noexcept -> const Ref<TextureResource>&;
+    [[nodiscard]] auto GetMetallicRoughnessMap() const noexcept -> const Ref<TextureResource>&;
+    [[nodiscard]] auto GetEmissiveMap() const noexcept -> const Ref<TextureResource>&;
 
   private:
     duct::math::float4 albedoFactor_ = {1.0f, 1.0f, 1.0f, 1.0f};

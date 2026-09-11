@@ -8,15 +8,16 @@
 #include <string_view>
 #include <vector>
 
-namespace duct::editor {
+namespace duct::editor::project_manager {
 
-struct ProjectManagerProjectProjection {
+struct ProjectListProjection {
     std::vector<std::size_t> visibleSourceIndices;
     int selectedSourceIndex = -1;
 };
 
-[[nodiscard]] auto ResolveProjectManagerProjectProjection(
-    std::span<const ProjectManagerProjectView> projects, std::string_view searchText,
-    int sortPreset, int selectedSourceIndex) -> Result<ProjectManagerProjectProjection>;
+[[nodiscard]] auto ResolveProjectListProjection(std::span<const ProjectView> projects,
+                                                std::string_view searchText, int sortPreset,
+                                                int selectedSourceIndex)
+    -> Result<ProjectListProjection>;
 
-} // namespace duct::editor
+} // namespace duct::editor::project_manager

@@ -188,28 +188,28 @@ void RefreshChromeMetrics(HWND hwnd, WindowChromeCapabilities& capabilities) noe
     }
 }
 
-auto ResolveCaptionButtonCommand(WPARAM hitTest) noexcept -> Win32CaptionButtonCommand {
+auto ResolveCaptionButtonCommand(WPARAM hitTest) noexcept -> CaptionButtonCommand {
     switch (hitTest) {
     case HTMINBUTTON:
-        return Win32CaptionButtonCommand::Minimize;
+        return CaptionButtonCommand::Minimize;
     case HTMAXBUTTON:
-        return Win32CaptionButtonCommand::ToggleMaximize;
+        return CaptionButtonCommand::ToggleMaximize;
     case HTCLOSE:
-        return Win32CaptionButtonCommand::Close;
+        return CaptionButtonCommand::Close;
     default:
-        return Win32CaptionButtonCommand::None;
+        return CaptionButtonCommand::None;
     }
 }
 
 auto ResolveClientDrawnMaximizeMessage(const std::optional<WindowHitTestProvider>& provider,
                                        UINT message, WPARAM hitTest) noexcept
-    -> Win32MaximizeMessageDecision {
+    -> MaximizeMessageDecision {
     if (!provider.has_value() ||
         provider->maximizeButtonPaintPolicy != WindowMaximizeButtonPaintPolicy::ClientDrawn) {
         return {};
     }
     if (message == WM_NCMOUSELEAVE) {
-        return Win32MaximizeMessageDecision{.action = Win32MaximizeMessageAction::Leave};
+        return MaximizeMessageDecision{.action = MaximizeMessageAction::Leave};
     }
 
     if (hitTest != HTMAXBUTTON) {
@@ -217,16 +217,16 @@ auto ResolveClientDrawnMaximizeMessage(const std::optional<WindowHitTestProvider
     }
     switch (message) {
     case WM_NCMOUSEMOVE:
-        return Win32MaximizeMessageDecision{
-            .action = Win32MaximizeMessageAction::Hover,
+        return MaximizeMessageDecision{
+            .action = MaximizeMessageAction::Hover,
         };
     case WM_NCLBUTTONDOWN:
-        return Win32MaximizeMessageDecision{
-            .action = Win32MaximizeMessageAction::Press,
+        return MaximizeMessageDecision{
+            .action = MaximizeMessageAction::Press,
         };
     case WM_NCLBUTTONUP:
-        return Win32MaximizeMessageDecision{
-            .action = Win32MaximizeMessageAction::Release,
+        return MaximizeMessageDecision{
+            .action = MaximizeMessageAction::Release,
         };
     default:
         return {};

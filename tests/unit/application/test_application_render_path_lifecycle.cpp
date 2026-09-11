@@ -291,7 +291,7 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
         return lifecycle_->PrepareSubmission(*activeToken_);
     }
 
-    auto PhysicalizeFrameGraph(duct::frame_graph::FrameGraph&, FrameResourceContext,
+    auto PhysicalizeFrameGraph(duct::frame_graph::Graph&, FrameResourceContext,
                                duct::rhi::GpuRetirementToken)
         -> Result<duct::frame_graph::Physicalization> override {
         if (cleanupFailures_.failPhysicalize) {
@@ -1654,16 +1654,16 @@ TEST(ApplicationRenderPathLifecycle, SupplementalTargetWindowMustBelongToCapture
 
 TEST(ApplicationRenderPathLifecycle, ProductFramesReuseCompletedGpuRuntimeAllocationRecords) {
     MockDevice device;
-    auto gpu = duct::gpu_runtime::GpuRuntime::Create({.device = &device});
+    auto gpu = duct::gpu_runtime::Runtime::Create({.device = &device});
     ASSERT_TRUE(gpu.IsOk()) << gpu.GetError().Message();
     auto runtime = MakeTestRenderRuntime();
     auto context = MakeProductContext(device);
     context.gpuRuntime = &gpu.Unwrap();
-    const duct::gpu_runtime::GpuAllocationDesc desc{
+    const duct::gpu_runtime::AllocationDesc desc{
         .size = 4096,
         .alignment = 256,
-        .usage = duct::gpu_runtime::GpuAllocationUsage::ShaderRead,
-        .resourceKind = duct::gpu_runtime::GpuAllocationResourceKind::PlacedTransientBuffer,
+        .usage = duct::gpu_runtime::AllocationUsage::ShaderRead,
+        .resourceKind = duct::gpu_runtime::AllocationResourceKind::PlacedTransientBuffer,
         .debugName = "frame allocation",
     };
     std::uint32_t previousGeneration = 0;
@@ -1688,7 +1688,7 @@ TEST(ApplicationRenderPathLifecycle, ProductFramesReuseCompletedGpuRuntimeAlloca
 
 TEST(ApplicationRenderPathLifecycle, ProductFrameKeepsPendingGpuRuntimeAllocationUntilCompletion) {
     MockDevice device;
-    auto gpu = duct::gpu_runtime::GpuRuntime::Create({.device = &device});
+    auto gpu = duct::gpu_runtime::Runtime::Create({.device = &device});
     ASSERT_TRUE(gpu.IsOk()) << gpu.GetError().Message();
     auto runtime = MakeTestRenderRuntime();
     auto context = MakeProductContext(device);
@@ -1696,8 +1696,8 @@ TEST(ApplicationRenderPathLifecycle, ProductFrameKeepsPendingGpuRuntimeAllocatio
     auto allocation = gpu.Unwrap().TrackAllocation({
         .size = 4096,
         .alignment = 256,
-        .usage = duct::gpu_runtime::GpuAllocationUsage::ShaderRead,
-        .resourceKind = duct::gpu_runtime::GpuAllocationResourceKind::PlacedTransientBuffer,
+        .usage = duct::gpu_runtime::AllocationUsage::ShaderRead,
+        .resourceKind = duct::gpu_runtime::AllocationResourceKind::PlacedTransientBuffer,
         .debugName = "pending frame allocation",
     });
     ASSERT_TRUE(allocation.IsOk()) << allocation.GetError().Message();
@@ -1723,7 +1723,7 @@ TEST(ApplicationRenderPathLifecycle, ProductFrameKeepsPendingGpuRuntimeAllocatio
 
 TEST(ApplicationRenderPathLifecycle, ProductFrameCollectsCompletedResourcesBeforeTickFailure) {
     MockDevice device;
-    auto gpu = duct::gpu_runtime::GpuRuntime::Create({.device = &device});
+    auto gpu = duct::gpu_runtime::Runtime::Create({.device = &device});
     ASSERT_TRUE(gpu.IsOk()) << gpu.GetError().Message();
     auto buffer = gpu.Unwrap().CreateBuffer({
         .size = 256,

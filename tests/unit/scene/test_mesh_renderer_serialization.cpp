@@ -105,7 +105,7 @@ TEST(MeshRendererSerialization, ReflectionAssetRefsExposeAssetIdOnly) {
 TEST(MeshRendererSerialization, SceneSaveLoadWithMeshRenderer) {
     duct::core::TypeRegistry typeRegistry;
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     duct::scene::Serializer serializer(typeRegistry);
 
     auto e = sceneWorld.CreateEntity().Unwrap();
@@ -124,7 +124,7 @@ TEST(MeshRendererSerialization, SceneSaveLoadWithMeshRenderer) {
     auto data = saveResult.Unwrap();
 
     duct::ecs::World world2;
-    duct::scene::SceneWorld sceneWorld2(world2);
+    duct::scene::World sceneWorld2(world2);
     ASSERT_TRUE(serializer.Load(sceneWorld2, data).IsOk());
 
     std::size_t found = 0;
@@ -150,7 +150,7 @@ TEST(MeshRendererSerialization, SceneSaveLoadWithMeshRenderer) {
 TEST(MeshRendererSerialization, SceneSaveLoadMixedEntities) {
     duct::core::TypeRegistry typeRegistry;
     duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::World sceneWorld(world);
     duct::scene::Serializer serializer(typeRegistry);
 
     // Entity 1: has MeshRenderer
@@ -168,7 +168,7 @@ TEST(MeshRendererSerialization, SceneSaveLoadMixedEntities) {
     auto data = saveResult.Unwrap();
 
     duct::ecs::World world2;
-    duct::scene::SceneWorld sceneWorld2(world2);
+    duct::scene::World sceneWorld2(world2);
     ASSERT_TRUE(serializer.Load(sceneWorld2, data).IsOk());
 
     // Verify

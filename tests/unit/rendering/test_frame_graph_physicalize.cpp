@@ -68,19 +68,19 @@ using duct::tests::rendering::MockDevice;
 // was called for every tracked allocation.
 class FakeLedgerSink final : public duct::render_transient_runtime::ITransientLedgerSink {
   public:
-    [[nodiscard]] auto Track(const duct::gpu_runtime::GpuAllocationDesc& desc)
-        -> duct::Result<duct::gpu_runtime::GpuAllocationHandle> override {
+    [[nodiscard]] auto Track(const duct::gpu_runtime::AllocationDesc& desc)
+        -> duct::Result<duct::gpu_runtime::AllocationHandle> override {
         const auto index = static_cast<std::uint32_t>(tracked_.size() + 1);
-        duct::gpu_runtime::GpuAllocationHandle handle{
+        duct::gpu_runtime::AllocationHandle handle{
             .index = index,
             .generation = 1,
             .kind = desc.resourceKind,
         };
         tracked_[index] = {handle, false};
         ++trackCount_;
-        return duct::Result<duct::gpu_runtime::GpuAllocationHandle>::Ok(handle);
+        return duct::Result<duct::gpu_runtime::AllocationHandle>::Ok(handle);
     }
-    [[nodiscard]] auto Release(duct::gpu_runtime::GpuAllocationHandle handle,
+    [[nodiscard]] auto Release(duct::gpu_runtime::AllocationHandle handle,
                                duct::rhi::GpuRetirementToken token) -> duct::Result<void> override {
         if (!token.IsValid()) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
@@ -111,7 +111,7 @@ class FakeLedgerSink final : public duct::render_transient_runtime::ITransientLe
 
   private:
     struct Entry {
-        duct::gpu_runtime::GpuAllocationHandle handle{};
+        duct::gpu_runtime::AllocationHandle handle{};
         bool released = false;
     };
     std::unordered_map<std::uint32_t, Entry> tracked_;
@@ -141,7 +141,7 @@ struct BuiltGraph {
     duct::rhi::Format format = duct::rhi::Format::B8G8R8A8_SRGB,
     std::optional<duct::rhi::TextureOptimizedClearValue> optimizedClearValue = std::nullopt)
     -> BuiltGraph {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto transient = builder
                                .CreateTexture(duct::frame_graph::TextureDesc{
@@ -185,7 +185,7 @@ struct BuiltGraph {
 
 [[nodiscard]] auto BuildSingleTransientBufferPhysPlan(MockDevice& device,
                                                       duct::rhi::BufferUsage usage) -> BuiltGraph {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto transient = builder
                                .CreateBuffer(duct::frame_graph::BufferDesc{
@@ -539,7 +539,7 @@ TEST(TransientResourcePool, CancelingNewerPreparedSlotDoesNotRetireOlderGpuSlot)
 }
 
 TEST(Physicalization, PoolHitStillEmitsAliasingBarrier) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto first = builder
                            .CreateTexture(duct::frame_graph::TextureDesc{
@@ -742,7 +742,7 @@ TEST(Physicalization, SameFootprintDifferentBufferUsageDoesNotReusePoolEntry) {
 }
 
 TEST(Physicalization, GroupMembersKeepExactPlacedRequirements) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto small = builder
                            .CreateTexture(duct::frame_graph::TextureDesc{
@@ -964,7 +964,7 @@ TEST(Physicalize, FailedCreatePlacedTextureRollsBackWithoutLeak) {
 }
 
 TEST(TransientResourcePool, ReusedGroupFailureDoesNotDestroyCachedResources) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto cached = builder
                             .CreateTexture(duct::frame_graph::TextureDesc{
@@ -1099,7 +1099,7 @@ TEST(TransientResourcePool, ReusedLedgerHandlesAreReleasedOnSubmitRetire) {
 // ── Empty physicalization: transient resource access fails ────────────────
 
 TEST(EmptyPhysicalization, TransientTextureAccessFailsWithRequiresPhysicalHandle) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto transient = builder
                                .CreateTexture(duct::frame_graph::TextureDesc{
@@ -1143,7 +1143,7 @@ TEST(EmptyPhysicalization, TransientTextureAccessFailsWithRequiresPhysicalHandle
 // group. After Physicalize, Execute must emit a real ResourceBarrierKind::Aliasing barrier
 // before the after-resource's first use — not just record a hazard in the plan.
 TEST(PhysicalizeAliasingBarrier, ExecuteEmitsAliasingBarrierBeforeAfterResourceFirstUse) {
-    duct::frame_graph::FrameGraph graph;
+    duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto first = builder
                            .CreateTexture(duct::frame_graph::TextureDesc{

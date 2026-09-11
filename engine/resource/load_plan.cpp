@@ -62,7 +62,7 @@ auto BuildLoadPlan(const ManifestMountResult& mountResult) -> Result<LoadPlan> {
     plan.nodes.reserve(n);
     for (const auto& asset : mountResult.assets) {
         LoadNode node;
-        node.request = ResourceLoadRequest::FromMountedAsset(asset);
+        node.request = LoadRequest::FromMountedAsset(asset);
         node.kind = asset.kind;
         node.slot = asset.slot;
         node.vfsPath = asset.vfsPath;
