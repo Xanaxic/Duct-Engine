@@ -796,7 +796,7 @@ TEST(ProjectManagerProductSession, ExistingEmptyCreateTargetShowsFailureAndDoesN
     EXPECT_EQ(feedback->title, "Create Project Failed");
     EXPECT_EQ(feedback->summary,
               "That project folder already exists. Choose another name or location.");
-    EXPECT_EQ(feedback->detail.find("ProjectManagerController::CreateProject"),
+    EXPECT_EQ(feedback->detail.find("project_manager::Controller::CreateProject"),
               std::string_view::npos);
     EXPECT_EQ(feedback->detail.find(".cpp:"), std::string_view::npos);
     const auto canonicalTarget = std::filesystem::weakly_canonical(temp.Path() / "ExistingEmpty");

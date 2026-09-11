@@ -259,7 +259,7 @@ TEST(ProjectManagerController, CreateProjectRequiresMissingTargetAndPreservesStr
     EXPECT_TRUE(contexts[0].message.empty());
     EXPECT_NE(std::string_view(contexts[0].location.file_name()).find("project_template.cpp"),
               std::string_view::npos);
-    EXPECT_EQ(contexts[1].message, "ProjectManagerController::CreateProject");
+    EXPECT_EQ(contexts[1].message, "project_manager::Controller::CreateProject");
     EXPECT_TRUE(std::filesystem::is_empty(temp.Path() / "ExistingEmpty"));
 }
 

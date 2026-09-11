@@ -35,7 +35,7 @@ struct PresentationImageBinding {
     bool transferSource = false;
 };
 
-// Full VulkanDevice implementation.
+// Full Device implementation.
 // PIMPL — Vulkan types are hidden from the public RHI header.
 class Device final : public rhi::Device {
   public:

@@ -353,7 +353,7 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
         return Result<DeviceCreateResult>::Err(std::move(primaryTarget).TakeError());
     }
 
-    DUCT_LOG_INFO(log::Category{"D3D12"}, "D3D12Device initialized successfully");
+    DUCT_LOG_INFO(log::Category{"D3D12"}, "Device initialized successfully");
     auto device = std::make_unique<Device>();
     device->impl_ = std::move(impl);
     return Result<DeviceCreateResult>::Ok(
@@ -366,7 +366,7 @@ Backend Device::GetBackend() const noexcept {
 
 auto Device::GetFeatureProfile() const noexcept -> const FeatureProfile& {
     if (!impl_) {
-        Fatal("D3D12Device", "D3D12Device::GetFeatureProfile called before initialization");
+        Fatal("d3d12::Device", "Device::GetFeatureProfile called before initialization");
     }
     return impl_->featureProfile_;
 }
@@ -563,7 +563,7 @@ auto Device::BeginCommandList() -> Result<CommandList*> {
         return Result<CommandList*>::Err(std::move(nativeCommandList).TakeError());
     }
 
-    impl_->currentCommandList_ = std::make_unique<Device::Impl::D3D12CommandList>(
+    impl_->currentCommandList_ = std::make_unique<Device::Impl::CommandList>(
         *impl_, *nativeCommandList.Unwrap(), impl_->FrameSerial());
     return Result<CommandList*>::Ok(impl_->currentCommandList_.get());
 }

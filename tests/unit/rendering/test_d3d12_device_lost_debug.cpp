@@ -46,7 +46,7 @@ TEST(D3D12Device, UninitializedDeviceFeatureProfileFailsLoudly) {
             Device device;
             (void)device.GetFeatureProfile();
         },
-        "D3D12Device::GetFeatureProfile called before initialization");
+        "Device::GetFeatureProfile called before initialization");
 }
 
 TEST(D3D12DeviceLost, ClassifiesDeviceRemovedHresults) {

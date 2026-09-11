@@ -78,7 +78,7 @@ auto Device::CreateShaderModule(const ShaderModuleDesc& desc) -> Result<ShaderHa
     auto moduleResult = ShaderModule::Create(desc);
     if (moduleResult.IsErr()) {
         return duct::PropagateError(std::move(moduleResult).TakeError(),
-                                    "D3D12Device::CreateShaderModule");
+                                    "Device::CreateShaderModule");
     }
 
     const ShaderHandle handle = impl_->registries_.shaderModules.Allocate(desc.debugName);
@@ -157,7 +157,7 @@ auto Device::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Result<Pipe
     auto rootSignatureResult = RootSignature::Create(*impl_->device_.Get(), rootSignatureDesc);
     if (rootSignatureResult.IsErr()) {
         return duct::PropagateError(std::move(rootSignatureResult).TakeError(),
-                                    "D3D12Device::CreatePipelineLayout");
+                                    "Device::CreatePipelineLayout");
     }
     RootSignature rootSignature = std::move(rootSignatureResult).Unwrap();
     RootSignaturePlan rootSignaturePlan = rootSignature.Plan();
@@ -284,7 +284,7 @@ auto Device::CreateGraphicsPipeline(const rhi::GraphicsPipelineDesc& desc)
     auto pipelineResult = GraphicsPipeline::Create(*impl_->device_.Get(), pipelineDesc);
     if (pipelineResult.IsErr()) {
         return duct::PropagateError(std::move(pipelineResult).TakeError(),
-                                    "D3D12Device::CreateGraphicsPipeline");
+                                    "Device::CreateGraphicsPipeline");
     }
 
     const PipelineHandle handle = impl_->registries_.graphicsPipelines.Allocate(desc.debugName);

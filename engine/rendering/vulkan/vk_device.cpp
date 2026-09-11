@@ -96,7 +96,7 @@ auto Device::Impl::DeviceLostMessage(const char* operation) const -> std::string
     return message;
 }
 
-// ── VulkanDevice ────────────────────────────────────────────────
+// ── Device ────────────────────────────────────────────────
 
 Device::Device() noexcept = default;
 
@@ -118,7 +118,7 @@ Backend Device::GetBackend() const noexcept {
 }
 
 auto Device::GetFeatureProfile() const noexcept -> const FeatureProfile& {
-    assert(impl_ && "VulkanDevice::GetFeatureProfile called before initialization");
+    assert(impl_ && "Device::GetFeatureProfile called before initialization");
     return impl_->featureProfile_;
 }
 
@@ -157,7 +157,7 @@ auto Device::IsDepthFormatSupported(Format format) const noexcept -> bool {
     return detail::ProbeDepthAttachmentSupport(impl_->physicalDevice_, format);
 }
 
-// ── VulkanDevice::Create ────────────────────────────────────────
+// ── Device::Create ────────────────────────────────────────
 
 auto Device::Create(const Config& config, const AdapterInfo& adapter,
                     const platform::Window& window) -> Result<DeviceCreateResult> {
@@ -607,7 +607,7 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
     const PresentationTargetHandle primaryHandle = primaryTarget.Unwrap();
     device->impl_ = std::move(impl);
 
-    DUCT_LOG_INFO(log::Category{"Vulkan"}, "VulkanDevice initialized successfully");
+    DUCT_LOG_INFO(log::Category{"Vulkan"}, "Device initialized successfully");
     std::unique_ptr<rhi::Device> rhiDevice = std::move(device);
     return Result<DeviceCreateResult>::Ok(
         DeviceCreateResult(std::move(rhiDevice), primaryHandle));

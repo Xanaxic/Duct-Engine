@@ -33,10 +33,10 @@
 namespace duct::rhi::d3d12 {
 
 struct Device::Impl {
-    class D3D12CommandList final : public CommandList {
+    class CommandList final : public rhi::CommandList {
       public:
-        D3D12CommandList(Impl& owner, ID3D12GraphicsCommandList& commandList,
-                         std::uint64_t frameSerial) noexcept
+        CommandList(Impl& owner, ID3D12GraphicsCommandList& commandList,
+                    std::uint64_t frameSerial) noexcept
             : owner_(owner), commandList_(commandList), frameSerial_(frameSerial) {}
 
         auto Begin() -> Result<void> override;
@@ -182,7 +182,7 @@ struct Device::Impl {
     DeviceLostTracker deviceLostTracker_;
     std::unique_ptr<PresentationOwner> presentationOwner_;
     FrameExecutor frameExecutor_;
-    std::unique_ptr<D3D12CommandList> currentCommandList_;
+    std::unique_ptr<CommandList> currentCommandList_;
 
     GpuAllocator gpuAllocator_{};
     ResourceRegistries registries_{};

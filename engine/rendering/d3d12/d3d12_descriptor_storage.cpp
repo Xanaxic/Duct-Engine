@@ -33,18 +33,18 @@ namespace {
     case DescriptorHeapKind::Sampler:
         return D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER;
     }
-    ::duct::Fatal("D3D12DescriptorStorage", "unknown descriptor heap kind");
+    ::duct::Fatal("DescriptorStorage", "unknown descriptor heap kind");
 }
 
 [[nodiscard]] auto ValidateBudget(const DescriptorStorageBudget& budget) -> Result<void> {
     if (budget.viewDescriptors == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12DescriptorStorageBudget.viewDescriptors must be > 0",
+                                 "DescriptorStorageBudget.viewDescriptors must be > 0",
                                  duct::ErrorSubsystem::Rendering);
     }
     if (budget.samplerDescriptors == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12DescriptorStorageBudget.samplerDescriptors must be > 0",
+                                 "DescriptorStorageBudget.samplerDescriptors must be > 0",
                                  duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
@@ -293,7 +293,7 @@ auto DescriptorStorage::Heap(DescriptorHeapKind kind) noexcept -> HeapState& {
     case DescriptorHeapKind::Sampler:
         return samplerHeap_;
     }
-    ::duct::Fatal("D3D12DescriptorStorage", "unknown descriptor heap kind");
+    ::duct::Fatal("DescriptorStorage", "unknown descriptor heap kind");
 }
 
 auto DescriptorStorage::Heap(DescriptorHeapKind kind) const noexcept -> const HeapState& {
@@ -303,7 +303,7 @@ auto DescriptorStorage::Heap(DescriptorHeapKind kind) const noexcept -> const He
     case DescriptorHeapKind::Sampler:
         return samplerHeap_;
     }
-    ::duct::Fatal("D3D12DescriptorStorage", "unknown descriptor heap kind");
+    ::duct::Fatal("DescriptorStorage", "unknown descriptor heap kind");
 }
 
 auto DescriptorStorage::HandleFor(DescriptorHeapKind kind, std::uint32_t index) const

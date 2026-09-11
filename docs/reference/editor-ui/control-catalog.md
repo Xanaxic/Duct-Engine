@@ -155,7 +155,7 @@ ratio。所有类型共享同一套视觉和指针反馈，也都不依赖 DGUI 
 - hover 只改变临时 presentation 和 cursor，不提交产品状态；
 - pointer press 捕获对应 splitter，drag 期间即使 pointer 离开命中区域也保持 active 橙色反馈和
   resize cursor；
-- pointer release 结束 capture；Side splitter 由 `WorkspaceSession` 根据 finalized Accepted
+- pointer release 结束 capture；Side splitter 由 `editor::workspace::Session` 根据 finalized Accepted
   topology 提交 remembered width，Local Side 同时提交 ratio；Bottom shell 提交 remembered height，
   其余二叉产品树 splitter 只提交 ratio；
 - Panels 外层 splitter 的用户拖动宽度实时停在 `120` logical px，按住时即停止，不在 release 后回弹；
@@ -397,7 +397,7 @@ Dock Target 和 Dock Preview 使用 Editor Graphite 的克制工业风格。Targ
   完整 Workspace 的活动 minimum 仍放不下时 Target disabled；
 - target highlight 与 Preview 必须表达同一个 PreparedProposal；离开目标立即清除两者；release 时
   没有 PreparedProposal 就取消，不能从邻近宿主猜测或补投；
-- 宿主判定、目标集合与 PreparedProposal 属于 `WorkspaceSession` 的 Interaction 状态；Geometry
+- 宿主判定、目标集合与 PreparedProposal 属于 `editor::workspace::Session` 的 Interaction 状态；Geometry
   只输出无状态矩形，Immediate Dock View 只绘制并回传 typed intent，不得各自保存第二份交互真值。
 
 Bottom Strip Span Grip 保留 Main、LeftAndMain、MainAndRight、Full 四个固定语义槽位，每个 Target

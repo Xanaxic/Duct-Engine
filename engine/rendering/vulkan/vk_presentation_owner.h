@@ -78,7 +78,7 @@ class PresentationRetirementPoll final {
 };
 
 // Backend-private owner for Vulkan surfaces, swapchain generations, acquire/present
-// synchronization, active presentation-batch state, and GPU + WSI retirement. VulkanDevice remains
+// synchronization, active presentation-batch state, and GPU + WSI retirement. Device remains
 // the Device facade and owns frame-slot preparation, queue submission, resource tracking, and
 // public tokens.
 class PresentationOwner final {

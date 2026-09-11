@@ -144,7 +144,7 @@ auto MakeRequiredDeviceCapabilities() noexcept -> RequiredCapabilitySet {
 auto ValidateRequiredDeviceCapabilities(const BackendCapabilitySnapshot& capabilities)
     -> Result<void> {
     return ValidateRequiredCapabilities(capabilities, MakeRequiredDeviceCapabilities(),
-                                        "D3D12Device::Create");
+                                        "Device::Create");
 }
 
 auto MakeFeatureProfile(const BackendCapabilitySnapshot& capabilities) noexcept -> FeatureProfile {

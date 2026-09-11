@@ -512,7 +512,7 @@ GpuAllocation::GpuAllocation(D3D12MA::Allocation* allocation, std::uint64_t size
       committedResourceHeap_(committedResourceHeap) {}
 
 GpuAllocation::~GpuAllocation() {
-    DUCT_ASSERT(!IsValid(), "D3D12GpuAllocation must be released before destruction");
+    DUCT_ASSERT(!IsValid(), "GpuAllocation must be released before destruction");
 }
 
 GpuAllocation::GpuAllocation(GpuAllocation&& other) noexcept
@@ -527,7 +527,7 @@ GpuAllocation::GpuAllocation(GpuAllocation&& other) noexcept
 auto GpuAllocation::operator=(GpuAllocation&& other) noexcept -> GpuAllocation& {
     if (this != &other) {
         DUCT_ASSERT(!IsValid(),
-                    "D3D12GpuAllocation must be released before move assignment overwrites it");
+                    "GpuAllocation must be released before move assignment overwrites it");
         allocation_ = other.allocation_;
         size_ = other.size_;
         offset_ = other.offset_;
@@ -562,10 +562,10 @@ GpuAllocator::~GpuAllocator() {
     }
     if (stats_.liveAllocationCount != 0) {
         DUCT_LOG_ERROR(log::Category{"D3D12"},
-                       "D3D12GpuAllocator destroyed with %u live allocations (%llu bytes)",
+                       "GpuAllocator destroyed with %u live allocations (%llu bytes)",
                        stats_.liveAllocationCount,
                        static_cast<unsigned long long>(stats_.liveBytes));
-        DUCT_ASSERT(false, "D3D12GpuAllocator destroyed with live allocations");
+        DUCT_ASSERT(false, "GpuAllocator destroyed with live allocations");
         allocator_->Release();
         allocator_ = nullptr;
         stats_ = {};
@@ -578,9 +578,9 @@ GpuAllocator::~GpuAllocator() {
     auto reset = Reset();
     if (reset.IsErr()) {
         DUCT_LOG_ERROR(
-            log::Category{"D3D12"}, "D3D12GpuAllocator reset failed during destruction: %.*s",
+            log::Category{"D3D12"}, "GpuAllocator reset failed during destruction: %.*s",
             static_cast<int>(reset.GetError().Message().size()), reset.GetError().Message().data());
-        DUCT_ASSERT(false, "D3D12GpuAllocator reset failed during destruction");
+        DUCT_ASSERT(false, "GpuAllocator reset failed during destruction");
     }
 }
 
@@ -601,19 +601,19 @@ auto GpuAllocator::operator=(GpuAllocator&& other) noexcept -> GpuAllocator& {
             if (stats_.liveAllocationCount != 0) {
                 DUCT_LOG_ERROR(
                     log::Category{"D3D12"},
-                    "D3D12GpuAllocator move assignment rejected with %u live allocations "
+                    "GpuAllocator move assignment rejected with %u live allocations "
                     "(%llu bytes)",
                     stats_.liveAllocationCount, static_cast<unsigned long long>(stats_.liveBytes));
-                DUCT_ASSERT(false, "D3D12GpuAllocator move assignment overwrites live allocator");
+                DUCT_ASSERT(false, "GpuAllocator move assignment overwrites live allocator");
                 return *this;
             }
             auto reset = Reset();
             if (reset.IsErr()) {
                 DUCT_LOG_ERROR(log::Category{"D3D12"},
-                               "D3D12GpuAllocator reset failed before move assignment: %.*s",
+                               "GpuAllocator reset failed before move assignment: %.*s",
                                static_cast<int>(reset.GetError().Message().size()),
                                reset.GetError().Message().data());
-                DUCT_ASSERT(false, "D3D12GpuAllocator reset failed before move assignment");
+                DUCT_ASSERT(false, "GpuAllocator reset failed before move assignment");
                 return *this;
             }
         }
@@ -636,11 +636,11 @@ auto GpuAllocator::operator=(GpuAllocator&& other) noexcept -> GpuAllocator& {
 auto GpuAllocator::Init(const GpuAllocatorInitInfo& initInfo) -> Result<void> {
     if (stats_.liveAllocationCount != 0) {
         DUCT_LOG_ERROR(log::Category{"D3D12"},
-                       "D3D12GpuAllocator::Init rejected with %u live allocations",
+                       "GpuAllocator::Init rejected with %u live allocations",
                        stats_.liveAllocationCount);
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "D3D12GpuAllocator::Init requires all allocations to be released first",
+            "GpuAllocator::Init requires all allocations to be released first",
             duct::ErrorSubsystem::Rendering);
     }
     if (allocator_ != nullptr) {
@@ -649,7 +649,7 @@ auto GpuAllocator::Init(const GpuAllocatorInitInfo& initInfo) -> Result<void> {
     }
     if (initInfo.adapter == nullptr || initInfo.device == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12GpuAllocator::Init requires IDXGIAdapter and ID3D12Device",
+                                 "GpuAllocator::Init requires IDXGIAdapter and ID3D12Device",
                                  duct::ErrorSubsystem::Rendering);
     }
 
@@ -692,12 +692,12 @@ auto GpuAllocator::Init(const GpuAllocatorInitInfo& initInfo) -> Result<void> {
 auto GpuAllocator::Reset() -> Result<void> {
     if (stats_.liveAllocationCount != 0) {
         DUCT_LOG_ERROR(log::Category{"D3D12"},
-                       "D3D12GpuAllocator::Reset rejected with %u live allocations (%llu bytes)",
+                       "GpuAllocator::Reset rejected with %u live allocations (%llu bytes)",
                        stats_.liveAllocationCount,
                        static_cast<unsigned long long>(stats_.liveBytes));
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "D3D12GpuAllocator::Reset requires all allocations to be released first",
+            "GpuAllocator::Reset requires all allocations to be released first",
             duct::ErrorSubsystem::Rendering);
     }
     if (allocator_ != nullptr) {
@@ -729,7 +729,7 @@ auto GpuAllocator::AllocateBackingBlock(const BackingBlockDesc& desc) -> Result<
         !capabilities_.cpuVisibleDeviceLocalDirectWrite) {
         return Result<GpuAllocation>::Err(
             ErrorCode::InvalidData,
-            "D3D12GpuAllocator: DeviceLocalHostVisible requested but this adapter does not "
+            "GpuAllocator: DeviceLocalHostVisible requested but this adapter does not "
             "expose a D3D12MA-backed UMA/GPU-upload direct-write path",
             duct::ErrorSubsystem::Rendering);
     }
@@ -785,14 +785,14 @@ auto GpuAllocator::CreateCommittedResource(const GpuAllocationCreateInfo& create
     if (allocator_ == nullptr) {
         return Result<GpuResourceAllocation>::Err(
             ErrorCode::NotInitialized,
-            "D3D12GpuAllocator::CreateCommittedResource requires initialized D3D12MA allocator",
+            "GpuAllocator::CreateCommittedResource requires initialized D3D12MA allocator",
             duct::ErrorSubsystem::Rendering);
     }
     if (createInfo.domain == GpuAllocationDomain::DeviceLocalHostVisible &&
         !capabilities_.cpuVisibleDeviceLocalDirectWrite) {
         return Result<GpuResourceAllocation>::Err(
             ErrorCode::InvalidData,
-            "D3D12GpuAllocator: DeviceLocalHostVisible requested but this adapter does not "
+            "GpuAllocator: DeviceLocalHostVisible requested but this adapter does not "
             "expose a D3D12MA-backed UMA/GPU-upload direct-write path",
             duct::ErrorSubsystem::Rendering);
     }
@@ -854,19 +854,19 @@ auto GpuAllocator::CreatePlacedResource(GpuAllocation& backingAllocation, std::u
     if (allocator_ == nullptr) {
         return Result<Microsoft::WRL::ComPtr<ID3D12Resource>>::Err(
             ErrorCode::NotInitialized,
-            "D3D12GpuAllocator::CreatePlacedResource requires initialized D3D12MA allocator",
+            "GpuAllocator::CreatePlacedResource requires initialized D3D12MA allocator",
             duct::ErrorSubsystem::Rendering);
     }
     if (!backingAllocation.IsValid()) {
         return Result<Microsoft::WRL::ComPtr<ID3D12Resource>>::Err(
             ErrorCode::InvalidData,
-            "D3D12GpuAllocator::CreatePlacedResource requires a live D3D12MA backing allocation",
+            "GpuAllocator::CreatePlacedResource requires a live D3D12MA backing allocation",
             duct::ErrorSubsystem::Rendering);
     }
     if (backingAllocation.IsCommittedResourceHeap()) {
         return Result<Microsoft::WRL::ComPtr<ID3D12Resource>>::Err(
             ErrorCode::InvalidData,
-            "D3D12GpuAllocator::CreatePlacedResource requires a D3D12MA allocation with an "
+            "GpuAllocator::CreatePlacedResource requires a D3D12MA allocation with an "
             "explicit heap; committed-resource backing cannot host placed resources",
             duct::ErrorSubsystem::Rendering);
     }
@@ -903,12 +903,12 @@ void GpuAllocator::Release(GpuAllocation& allocation) noexcept {
     }
     if (allocator_ == nullptr) {
         DUCT_LOG_ERROR(log::Category{"D3D12"},
-                       "D3D12GpuAllocator::Release rejected valid allocation after allocator "
+                       "GpuAllocator::Release rejected valid allocation after allocator "
                        "device was reset: serial=%llu size=%llu name=%s",
                        static_cast<unsigned long long>(allocation.creationSerial_),
                        static_cast<unsigned long long>(allocation.size_),
                        allocation.debugName_.empty() ? "(unnamed)" : allocation.debugName_.c_str());
-        DUCT_ASSERT(false, "D3D12GpuAllocator::Release called after Reset");
+        DUCT_ASSERT(false, "GpuAllocator::Release called after Reset");
         return;
     }
 
@@ -926,7 +926,7 @@ auto GpuAllocator::SampleBudget() const -> GpuBudgetSnapshot {
     GpuBudgetSnapshot snapshot{};
     if (allocator_ == nullptr) {
         snapshot.diagnostic =
-            "D3D12GpuAllocator budget sampling requires an initialized D3D12MA allocator";
+            "GpuAllocator budget sampling requires an initialized D3D12MA allocator";
         return snapshot;
     }
 

@@ -32,7 +32,7 @@ constexpr std::uint32_t kRootSignatureDwordBudget = 64;
     case RootDescriptorTableKind::Sampler:
         return D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER;
     }
-    ::duct::Fatal("D3D12RootSignature", "unknown descriptor table kind");
+    ::duct::Fatal("RootSignature", "unknown descriptor table kind");
 }
 
 [[nodiscard]] auto ToShaderVisibility(ShaderStageMask stages) noexcept -> D3D12_SHADER_VISIBILITY {

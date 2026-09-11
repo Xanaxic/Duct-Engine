@@ -33,7 +33,7 @@ class DeviceLostTracker;
 [[nodiscard]] auto ResolvePresentationMode(PresentMode preferred) -> Result<PresentMode>;
 
 struct PresentationTargetCreateInfo {
-    // Borrowed device-lifetime owners. D3D12PresentationTarget must be destroyed before them.
+    // Borrowed device-lifetime owners. PresentationTarget must be destroyed before them.
     IDXGIFactory6* factory = nullptr;
     ID3D12Device* device = nullptr;
     ID3D12CommandQueue* commandQueue = nullptr;

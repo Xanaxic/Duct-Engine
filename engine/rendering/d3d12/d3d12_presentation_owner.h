@@ -47,7 +47,7 @@ struct ActivePresentationTargetView {
 };
 
 // Backend-private owner for all DXGI target identity, native payload, active-batch presentation
-// state, and GPU + WSI retirement. D3D12Device remains the public Device facade and owns frame
+// state, and GPU + WSI retirement. Device remains the public RHI facade and owns frame
 // execution, command submission, queue signaling, and submitted resource tracking.
 class PresentationOwner final {
     struct Initialization;

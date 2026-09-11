@@ -169,7 +169,7 @@ auto Controller::CreateProject(std::string projectName,
         });
     if (created.IsErr()) {
         auto error =
-            std::move(created).TakeError().WithContext("ProjectManagerController::CreateProject");
+            std::move(created).TakeError().WithContext("project_manager::Controller::CreateProject");
         lastError_ = "Create project failed: " + FormatError(error);
         return Result<ActionResult>::Err(std::move(error));
     }

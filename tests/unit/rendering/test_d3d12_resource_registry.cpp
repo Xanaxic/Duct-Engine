@@ -210,7 +210,7 @@ TEST(D3D12FeatureProfile, DeviceCreateContractRequiresRootSignatureOneOne) {
     auto missingRootSignature = ValidateRequiredDeviceCapabilities(captured);
     ASSERT_TRUE(missingRootSignature.IsErr());
     EXPECT_EQ(missingRootSignature.GetError().Code(), ErrorCode::InvalidData);
-    EXPECT_NE(missingRootSignature.GetError().Message().find("D3D12Device::Create"),
+    EXPECT_NE(missingRootSignature.GetError().Message().find("Device::Create"),
               std::string_view::npos);
     EXPECT_NE(missingRootSignature.GetError().Message().find("root signature version 1.0"),
               std::string_view::npos);
