@@ -66,6 +66,46 @@ struct AssetBrowserFolderEdit {
 [[nodiscard]] auto FolderLabel(const AssetBrowserCatalog& catalog, std::string_view folderId)
     -> Result<std::string_view>;
 
+struct BeginExistingFolderRenameResult {
+    std::optional<AssetBrowserFolderEdit> edit{};
+    std::string rejection{};
+};
+
+[[nodiscard]] auto BeginExistingFolderRename(std::string_view folderId,
+                                             const AssetBrowserCatalog* catalog, bool scanning,
+                                             bool editActive) -> BeginExistingFolderRenameResult;
+
+struct BeginNewFolderResult {
+    std::optional<AssetBrowserFolderEdit> edit{};
+    std::string rejection{};
+    std::string parentId{};
+    bool navigateToParent = false;
+};
+
+[[nodiscard]] auto BeginNewFolder(std::string_view requestedParentId,
+                                  std::string_view currentFolderId,
+                                  const AssetBrowserCatalog* catalog, ProjectAssets& assets,
+                                  bool editActive) -> Result<BeginNewFolderResult>;
+
+void ApplyFolderRenameDraft(AssetBrowserFolderEdit& edit, std::string draft);
+
+[[nodiscard]] auto CommitFolderRename(std::optional<AssetBrowserFolderEdit>& edit,
+                                      ProjectAssets& assets, std::string& feedback)
+    -> Result<void>;
+
+struct FolderEditAfterWrite {
+    bool clearEdit = false;
+    bool selectFolder = false;
+    std::string selectedFolderId{};
+    std::optional<std::string> feedback{};
+};
+
+[[nodiscard]] auto PollFolderEditAfterWrite(AssetBrowserFolderEdit& edit,
+                                            const ProjectAssetSnapshot* snapshot,
+                                            const AssetOperationReceipt& receipt,
+                                            std::string_view diagnostic)
+    -> Result<FolderEditAfterWrite>;
+
 enum class AssetPathDialogPhase : std::uint8_t {
     Ready,
     Preparing,

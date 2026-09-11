@@ -107,8 +107,8 @@ class ProjectAssets final {
                                     const std::filesystem::path& contentFolder,
                                     std::optional<core::AssetId> expectedSourceId = {})
         -> Result<void>;
-    [[nodiscard]] auto Reimport(std::string_view stableId) -> Result<void>;
-    [[nodiscard]] auto Move(std::string_view stableId,
+    [[nodiscard]] auto Reimport(core::AssetId selectedId) -> Result<void>;
+    [[nodiscard]] auto Move(core::AssetId selectedId,
                             const std::filesystem::path& contentRelativeDestination)
         -> Result<void>;
     [[nodiscard]] auto CreateFolder(const std::filesystem::path& contentRelativePath)
@@ -121,7 +121,7 @@ class ProjectAssets final {
     [[nodiscard]] auto PrepareMeshPlacement(const AssetDragPayload& payload,
                                             resource::Registry& resources)
         -> Result<MeshPlacementAssets>;
-    [[nodiscard]] auto Trash(std::string_view stableId, const scene::World& scene,
+    [[nodiscard]] auto Trash(core::AssetId selectedId, const scene::World& scene,
                              core::TypeRegistry& types) -> Result<void>;
     [[nodiscard]] auto PreviewTrashFolder(const std::filesystem::path& contentRelativeFolder,
                                           const scene::World& scene, core::TypeRegistry& types,
@@ -134,7 +134,7 @@ class ProjectAssets final {
                                    const scene::World& scene, core::TypeRegistry& types,
                                    const std::filesystem::path& activeSceneSource = {})
         -> Result<void>;
-    [[nodiscard]] auto Restore(std::string_view stableId) -> Result<void>;
+    [[nodiscard]] auto Restore(core::AssetId selectedId) -> Result<void>;
     [[nodiscard]] auto IsSceneMutationBlocked() const noexcept -> bool {
         return sceneMutationBlocked_;
     }
@@ -167,7 +167,7 @@ class ProjectAssets final {
 
   private:
     struct Operation;
-    [[nodiscard]] auto ResolveSource(std::string_view stableId, bool allowTrashed = false) const
+    [[nodiscard]] auto ResolveSource(core::AssetId selectedId, bool allowTrashed = false) const
         -> Result<asset_database::CatalogRecord>;
     [[nodiscard]] auto
     SubmitWrite(std::function<Result<std::string>(const std::atomic_bool&)> write) -> Result<void>;

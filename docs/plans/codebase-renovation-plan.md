@@ -1035,12 +1035,12 @@ git diff --check
 
 | 字段 | 当前状态 |
 |---|---|
-| 施工 baseline | 本地 `main` HEAD `85426b2b`；`origin/main` 仍为 `f320596e`（本地超前 1：命名自我限定收口） |
+| 施工 baseline | 本地 `main` HEAD `9a32ae2c`（含 R00 工具清理提交）；`origin/main` 仍为 `f320596e` |
 | 计划审查基线 | 编制时远程 `f320596e`；第八章索引行号/符号以该点为准，开工包按当前 HEAD 重核 |
-| 当前施工包 | R00.4 已完成；下一包 R01.1 |
-| 受保护 dirty | 本总计划；R00.2–R00.4 工具/文档；`.gitignore`；已归档的命名整改计划。浏览页 html 已 ignore。无 C++ dirty |
-| 代码修改/提交/推送 | R00.2–R00.4 均未提交、未推送 |
-| C++/CTest/平台/GPU/人工UI | R00 不要求；未运行 |
+| 当前施工包 | R01.3 已完成；下一包 R01.4 |
+| 受保护 dirty | 本总计划进度；R01.1–R01.3 Asset Browser 工作流。无其它会话 C++ dirty |
+| 代码修改/提交/推送 | R01.1–R01.3 未提交、未推送 |
+| C++/CTest/平台/GPU/人工UI | R01.3 已跑 `duct_editor_app` 构建与 `duct_test_editor_utility_pane_integration` 103 passed。未跑 GPU/人工 UI |
 | 最早的安全前置 | 触及对应生命周期前，按 R15.1 分别重核并执行 M1 / M2a |
 | 既有完成、不重做 | Result 能力与代表性 `DUCT_TRY` 迁移；域命名空间承载身份（`7d9c8b1b` / `f320596e` / `85426b2b`）；已废弃全仓命名扫描流程及对应棘轮工具 |
 
@@ -1080,6 +1080,42 @@ R00.4 | 已验收 | HEAD 85426b2b / 未提交 naming 工具删除与 .workbuddy 
 缺口：日志里“CI 正在跑命名棘轮”是过时假事实，未写入正式合同。
 ```
 
+```text
+R01.1 | 已验收 | HEAD 9a32ae2c / 未提交 dispatcher 穷尽性
+删除的维护障碍：新增 `asset_browser::Intent` 成员不再在 dispatcher / visual review visitor 里默默 `Ok()`。
+保留合同：folder/file 仍显式交还 composition；非法动作仍 `Err`；原生 modal 不进 dispatcher；NewMaterial/NewPrefab 仍无 owner。未改 C-1 产品功能、未搬 rename 流程。
+验证：临时 `UnhandledIntentProbe` 使两处 visitor 报 `C2338` `unhandled asset_browser::Intent alternative`（含 `UnhandledIntentProbe` 实例化），不是缺头文件。撤探针后 `duct_editor_app` 构建通过；`duct_test_editor_utility_pane_integration` 91 passed。未跑 GPU。
+阅读：visitor 按 variant 声明顺序一条 `if constexpr` 链，末尾 `kUnhandledIntent<T>`。
+缺口：`RequestActionIntent` 内 NewMaterial/NewPrefab 仍走 `CompositionOwnerMissing`；同一不可用错误文案仍重复。R01.2 再收 rename 流程。
+```
+
+```text
+R01.2 | 已验收 | HEAD 9a32ae2c / 未提交 folder_edit rename 归位
+删除的维护障碍：开始/提交/失败恢复/catalog 回执不再写在 ProductSurface 的嵌套 if 里；“重命名失败保留输入并恢复编辑”在 `PollFolderEditAfterWrite` / `CommitFolderRename`。
+保留合同：composition 仍拥有选择、form、`NotifyModalOpening`、原生窗口；未把 modal 或 `Impl&` 塞进 folder_edit；未改持久字段；create 启动与 trash 确认仍在 Surface（trash 已用既有 `PrepareFolderTrashConfirmation`）。
+验证：`duct_editor_app` 构建通过；`duct_test_editor_utility_pane_integration` 97 passed（含非法名保留编辑、awaitingCatalog 拒绝二次提交、epoch 过期不改选择）。未跑 GPU。
+阅读：Commit 里 Begin/ApplyDraft/Commit；Draw 里 Poll。失败恢复与过期清会话可在 folder_edit 直读。
+缺口：当时 create 启动仍是 Surface 嵌套链；trash 打开 form 仍在 Surface。未把 create/trash/move 压成同一多布尔函数。create 启动后由 R01.2 leftover 收口。R01.3 处理 `"asset:"` 字符串身份。
+```
+
+```text
+R01.3 | 已验收 | HEAD 9a32ae2c / 未提交 AssetId 业务边界
+删除的维护障碍：`Reimport/Move/Trash/Restore/ResolveSource` 不再拼接或比较 `"asset:" + FormatGuid`。UI key 只在 projector 铸造，边界用 `AssetIdFromBrowserKey` 一次解析。
+保留合同：文件夹仍是 `content:/` / `trash:/` 路径；未跟踪行仍用 `source:` 展示 locator；源/子资产仍按当前 catalog 回源；拖放继续用 payload 的 `AssetId` + epoch 再验证。未留字符串业务双接口。持久 schema 不变。
+验证：`duct_editor_app` 构建通过；`duct_test_editor_utility_pane_integration` 103 passed（含合法 key、目录 key、展示 locator、非法文本、未知 AssetId、子资产回源）。未跑 GPU。
+阅读：业务 API 收 `core::AssetId`；composition form 存 AssetId；dispatcher Reimport 先解析再调用。
+缺口：UI 选择状态仍是 string key（展示层）。R01.4 收 `SubmitWrite` 重复准入与 receipt 解读。
+```
+
+```text
+R01.2 leftover | 已验收 | HEAD 9a32ae2c / 未提交 BeginNewFolder
+删除的维护障碍：New Folder 启动规则不再写在 ProductSurface 的嵌套 if；busy / 无 catalog / 未知 parent / CreateFolder 失败 / 成功写 edit 都在 `BeginNewFolder`。
+保留合同：composition 仍应用导航与展开；soft reject 仍是 Commit `Ok` + feedback；`ContentRelativeFolderPath` 失败仍是硬 `Err`；CreateFolder 失败仍导航/展开但不写 edit；未传 `Impl&`；未把 create/trash 压成同一多布尔函数；trash 打开确认 form 仍在 Surface（C-2）。未改持久字段。
+验证：`duct_editor_app` 构建通过；`duct_test_editor_utility_pane_integration` 107 passed（缺 catalog、busy edit、未知 parent、成功创建并要求导航）。未跑 GPU。
+阅读：Commit 里 `BeginNewFolder` 后按 `parentId` / `navigateToParent` / `rejection` / `edit` 应用。
+缺口：无。trash 打开 form 按 C-2 留在 Surface。
+```
+
 ### R00.1 未完义务索引
 
 **仍未完（行为 / 人工门 / 已裁定未施工）**
@@ -1088,7 +1124,7 @@ R00.4 | 已验收 | HEAD 85426b2b / 未提交 naming 工具删除与 .workbuddy 
 |---|---|---|
 | 内存 M1 staging 记录、M2a 启动失败析构序 | [memory-observation-plan.md](memory-observation-plan.md) | 合同已固定，代码/采样未开始；M2b/c 先补合同 |
 | PM 布局试点 A/B/C | [batch-project-manager-layout-spec.md](batch-project-manager-layout-spec.md) | 已裁定，未施工；R05.1 |
-| Asset Browser 穷尽分发、文件夹编辑归位 | [architecture-correction](asset-browser-architecture-correction-plan.md) C-2 边界 + 本计划 R01 | dispatcher 已有 composition 交接；`Capabilities()` 已按 catalog 事实分支。计划里旧“erase_if / 几乎全关”过时。R01.1 visitor 穷尽性、R01.2 仍把文件夹流程留在 ProductSurface，待该包重核 |
+| Asset Browser 穷尽分发、文件夹编辑归位 | [architecture-correction](asset-browser-architecture-correction-plan.md) C-2 边界 + 本计划 R01 | R01.1–R01.3 已落地。R01.2 遗留的 create 启动已收进 `folder_edit`。R01.4 收重复准入/`SubmitWrite`。trash 打开 form 仍在 ProductSurface（C-2） |
 | Asset Browser 工作区产品面 / 人工门 | [workspace-plan](asset-browser-workspace-plan.md)、[PRD](asset-browser-workspace-prd.md)、[interaction](asset-browser-interaction-correction-plan.md)、[closure](asset-browser-product-closure-plan.md) | 产品接线 AB-1～4 已落地；交互计划称 A/B/C 已落地、I-1～I-4 executing。源码已有 `EditorAssetTrash`、`SurfacePopupBorder=#383838`。用户视觉/交互门仍开放 |
 
 **已完成，不重做：** Result 批次；命名空间改名与自我限定收口；全仓词表/baseline 流程（计划已废弃）；命名棘轮工具与跟踪的 agent 日记退出。

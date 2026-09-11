@@ -171,7 +171,7 @@ TEST_F(EditorProjectAssetsTest, UnchangedReimportRetainsBindingsAcrossReopen) {
     ASSERT_TRUE(registry.IsRegistered(id));
     const auto oldPath = std::string(registry.GetPath(id).Unwrap());
     EXPECT_TRUE(vfs.Exists(oldPath));
-    ASSERT_TRUE(assets.Reimport("asset:" + core::FormatGuid(id)).IsOk());
+    ASSERT_TRUE(assets.Reimport(id).IsOk());
     Complete();
     EXPECT_EQ(oldPath, registry.GetPath(id).Unwrap());
     EXPECT_EQ(std::ranges::find(assets.Snapshot()->reloadRequired, id),
@@ -523,7 +523,7 @@ TEST_F(EditorProjectAssetsTest, MoveRepublishesIdentityLocationAndRetainsRuntime
     ASSERT_TRUE(metadata.IsOk());
     const auto id = metadata.Unwrap().assetId;
     const auto oldPath = std::string(registry.GetPath(id).Unwrap());
-    ASSERT_TRUE(assets.Move("asset:" + core::FormatGuid(id), "Models/renamed.gltf").IsOk());
+    ASSERT_TRUE(assets.Move(id, "Models/renamed.gltf").IsOk());
     Complete();
     const auto& catalog = assets.Snapshot()->catalog;
     EXPECT_TRUE(std::ranges::any_of(catalog.assets, [&](const auto& record) {
@@ -542,7 +542,7 @@ TEST_F(EditorProjectAssetsTest, TrashAndRestorePublishIdentityStatesAndKeepArtif
     auto meta = asset_database::LoadSourceMeta(project.contentRoot / "mesh.gltf");
     ASSERT_TRUE(meta.IsOk());
     const auto id = meta.Unwrap().assetId;
-    const auto stableId = "asset:" + core::FormatGuid(id);
+    const auto stableId = id;
     const auto artifactPath = std::string(registry.GetPath(id).Unwrap());
     ecs::World world;
     scene::World sceneWorld(world);
@@ -575,7 +575,7 @@ TEST_F(EditorProjectAssetsTest, OpenAndSavedSceneReferencesPreventTrash) {
     auto meta = asset_database::LoadSourceMeta(project.contentRoot / "mesh.gltf");
     ASSERT_TRUE(meta.IsOk());
     const auto id = meta.Unwrap().assetId;
-    const auto stableId = "asset:" + core::FormatGuid(id);
+    const auto stableId = id;
     ecs::World world;
     scene::World sceneWorld(world);
     core::TypeRegistry types;
@@ -621,7 +621,7 @@ TEST_F(EditorProjectAssetsTest, MeshPlacementValidatesSessionSourceAndRuntimeGen
     stale.projectId = core::GenerateProjectIdV4();
     EXPECT_TRUE(assets.PrepareMeshPlacement(stale, resources).IsErr());
     const auto boundPath = std::string(registry.GetPath(id).Unwrap());
-    ASSERT_TRUE(assets.Reimport("asset:" + core::FormatGuid(id)).IsOk());
+    ASSERT_TRUE(assets.Reimport(id).IsOk());
     Complete();
     EXPECT_TRUE(assets.Snapshot()->reloadRequired.empty());
     auto retained = assets.PrepareMeshPlacement(payload, resources);
@@ -633,7 +633,7 @@ TEST_F(EditorProjectAssetsTest, MeshPlacementValidatesSessionSourceAndRuntimeGen
         changed << '\n';
         ASSERT_TRUE(changed.good());
     }
-    ASSERT_TRUE(assets.Reimport("asset:" + core::FormatGuid(id)).IsOk());
+    ASSERT_TRUE(assets.Reimport(id).IsOk());
     Complete();
     EXPECT_TRUE(assets.PrepareMeshPlacement(payload, resources).IsErr());
     assets.Close();
@@ -724,7 +724,7 @@ TEST_F(EditorProjectAssetsTest, UnknownContentBlocksTrashAndRestoreConflictPrese
     Complete();
     const auto id =
         asset_database::LoadSourceMeta(project.contentRoot / "mesh.gltf").Unwrap().assetId;
-    const auto stableId = "asset:" + core::FormatGuid(id);
+    const auto stableId = id;
     ecs::World world;
     scene::World sceneWorld(world);
     core::TypeRegistry types;
@@ -949,7 +949,7 @@ TEST_F(EditorProjectAssetsTest, RegisteredSceneTrashRestoreAndRemovalValidation)
     auto meta = asset_database::LoadSourceMeta(scenePath);
     ASSERT_TRUE(meta.IsOk());
     const auto id = meta.Unwrap().assetId;
-    const auto stableId = "asset:" + core::FormatGuid(id);
+    const auto stableId = id;
     std::atomic_bool cancelled = false;
     auto validated =
         ValidateProjectAssetRemoval(project.projectRoot, project.contentRoot, scenePath,
@@ -1431,7 +1431,7 @@ TEST_F(EditorProjectAssetsTest, MoveRelocatesOpenSceneThenSaveCloseReopen) {
     ASSERT_TRUE(assets.RegisterAuthoredSource(scenePath).IsOk());
     Complete();
     const auto assetId = asset_database::LoadSourceMeta(scenePath).Unwrap().assetId;
-    const auto stableId = "asset:" + core::FormatGuid(assetId);
+    const auto stableId = assetId;
     auto document = SceneDocument::Create(
         SceneDocumentSource::ProjectSceneFile(scenePath, "Scenes/Main.ductscene"), sceneWorld,
         serializer, commandStack, project.contentRoot, 0, true, project.projectRoot, &assets);
@@ -1476,7 +1476,7 @@ TEST_F(EditorProjectAssetsTest, TrashOpenDirtySceneRefusesAndKeepsBinding) {
     ASSERT_TRUE(assets.RegisterAuthoredSource(scenePath).IsOk());
     Complete();
     const auto assetId = asset_database::LoadSourceMeta(scenePath).Unwrap().assetId;
-    const auto stableId = "asset:" + core::FormatGuid(assetId);
+    const auto stableId = assetId;
     auto document = SceneDocument::Create(
         SceneDocumentSource::ProjectSceneFile(scenePath, "Scenes/Main.ductscene"), sceneWorld,
         serializer, commandStack, project.contentRoot, 0, true, project.projectRoot, &assets);
@@ -1515,7 +1515,7 @@ TEST_F(EditorProjectAssetsTest, ClosedDefaultSceneMoveRewritesManifestAndTrashRe
     ASSERT_TRUE(assets.RegisterAuthoredSource(scenePath).IsOk());
     Complete();
     const auto assetId = asset_database::LoadSourceMeta(scenePath).Unwrap().assetId;
-    const auto stableId = "asset:" + core::FormatGuid(assetId);
+    const auto stableId = assetId;
     auto trashed = assets.Trash(stableId, sceneWorld, types);
     ASSERT_TRUE(trashed.IsErr());
     EXPECT_NE(std::string(trashed.GetError().Message()).find("default scene"), std::string::npos);
@@ -1547,7 +1547,7 @@ TEST_F(EditorProjectAssetsTest, OrdinaryClosedSceneMoveTrashAndRestore) {
     ASSERT_TRUE(assets.RegisterAuthoredSource(scenePath).IsOk());
     Complete();
     const auto assetId = asset_database::LoadSourceMeta(scenePath).Unwrap().assetId;
-    const auto stableId = "asset:" + core::FormatGuid(assetId);
+    const auto stableId = assetId;
     ASSERT_TRUE(assets.Move(stableId, "Levels/Side.ductscene").IsOk());
     Complete();
     const auto moved = project.contentRoot / "Levels/Side.ductscene";
@@ -1581,10 +1581,10 @@ TEST_F(EditorProjectAssetsTest, NativeSceneReimportIsRejectedWhileGltfReimports)
     Complete();
     const auto sceneId = asset_database::LoadSourceMeta(scenePath).Unwrap().assetId;
     const auto meshId = asset_database::LoadSourceMeta(project.contentRoot / "mesh.gltf").Unwrap().assetId;
-    auto reimportScene = assets.Reimport("asset:" + core::FormatGuid(sceneId));
+    auto reimportScene = assets.Reimport(sceneId);
     ASSERT_TRUE(reimportScene.IsErr());
     EXPECT_NE(std::string(reimportScene.GetError().Message()).find("importable"), std::string::npos);
-    ASSERT_TRUE(assets.Reimport("asset:" + core::FormatGuid(meshId)).IsOk());
+    ASSERT_TRUE(assets.Reimport(meshId).IsOk());
     Complete();
 }
 
@@ -1680,6 +1680,35 @@ TEST_F(EditorProjectAssetsTest, RenameFolderRejectsADifferentDirectoryAtTheDesti
 #endif
     Complete(true);
     EXPECT_TRUE(std::filesystem::is_directory(project.contentRoot / "Meshes"));
+}
+
+TEST_F(EditorProjectAssetsTest, ReimportRejectsUnknownAssetId) {
+    WriteMeshSource();
+    ASSERT_TRUE(assets.Open(project, jobs, &registry, &vfs).IsOk());
+    Complete();
+    ASSERT_TRUE(assets.ImportSource(project.contentRoot / "mesh.gltf", {}).IsOk());
+    Complete();
+    auto missing = assets.Reimport(core::GenerateAssetIdV4());
+    ASSERT_TRUE(missing.IsErr());
+    EXPECT_EQ(missing.GetError().Message(), "Asset operation asset is no longer present");
+}
+
+TEST_F(EditorProjectAssetsTest, ReimportFollowsSubassetIdentityToSource) {
+    WriteMeshSource();
+    ASSERT_TRUE(assets.Open(project, jobs, &registry, &vfs).IsOk());
+    Complete();
+    ASSERT_TRUE(assets.ImportSource(project.contentRoot / "mesh.gltf", {}).IsOk());
+    Complete();
+    const auto sourceId =
+        asset_database::LoadSourceMeta(project.contentRoot / "mesh.gltf").Unwrap().assetId;
+    const auto child =
+        std::ranges::find_if(assets.Snapshot()->catalog.assets, [&](const auto& record) {
+            return record.sourceAssetId == sourceId && record.assetId &&
+                   *record.assetId != sourceId;
+        });
+    ASSERT_NE(child, assets.Snapshot()->catalog.assets.end());
+    ASSERT_TRUE(assets.Reimport(*child->assetId).IsOk());
+    Complete();
 }
 
 } // namespace duct::editor

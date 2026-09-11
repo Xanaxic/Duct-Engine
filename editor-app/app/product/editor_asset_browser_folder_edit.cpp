@@ -90,6 +90,174 @@ auto FolderLabel(const AssetBrowserCatalog& catalog, std::string_view folderId)
     return Result<std::string_view>::Ok(found->label);
 }
 
+namespace {
+
+[[nodiscard]] auto InvalidFolderEditState(std::string message) -> Result<void> {
+    return Result<void>::Err(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor);
+}
+
+[[nodiscard]] auto CatalogContainsRelativeFolder(const ProjectAssetSnapshot& snapshot,
+                                                 std::string_view folderId) -> Result<bool> {
+    DUCT_TRY_ASSIGN(auto relative, ContentRelativeFolderPath(folderId));
+    DUCT_TRY_ASSIGN(auto path, io::PathToGenericUtf8(relative));
+    return Result<bool>::Ok(std::ranges::find(snapshot.catalog.folders, path) !=
+                            snapshot.catalog.folders.end());
+}
+
+} // namespace
+
+auto BeginExistingFolderRename(std::string_view folderId, const AssetBrowserCatalog* catalog,
+                               bool scanning, bool editActive) -> BeginExistingFolderRenameResult {
+    if (scanning || editActive)
+        return {.rejection = "Folder rename requires an idle project"};
+    if (catalog == nullptr)
+        return {.rejection = "Folder rename requires a catalog"};
+    if (!CatalogHasFolder(*catalog, folderId))
+        return {.rejection = "Folder rename target does not exist"};
+    const auto folder =
+        std::ranges::find(catalog->Folders(), folderId, &ProjectContentFolder::stableId);
+    if (folder->parentIndex == asset_browser::kNoFolder)
+        return {.rejection = "Content root cannot be renamed"};
+    return {.edit = AssetBrowserFolderEdit{
+                .folderId = std::string(folderId),
+                .parentFolderId = catalog->Folders()[folder->parentIndex].stableId,
+                .previousName = std::string(folder->label),
+                .draft = std::string(folder->label),
+                .kind = AssetBrowserFolderEditKind::Existing,
+                .focusRequested = true,
+            }};
+}
+
+auto BeginNewFolder(std::string_view requestedParentId, std::string_view currentFolderId,
+                    const AssetBrowserCatalog* catalog, ProjectAssets& assets, bool editActive)
+    -> Result<BeginNewFolderResult> {
+    if (assets.IsScanning() || editActive) {
+        return Result<BeginNewFolderResult>::Ok(
+            {.rejection = "Folder creation requires an idle project"});
+    }
+    if (catalog == nullptr) {
+        return Result<BeginNewFolderResult>::Ok(
+            {.rejection = "Folder creation requires a catalog"});
+    }
+    std::string parentId = requestedParentId.empty() ? std::string(currentFolderId)
+                                                     : std::string(requestedParentId);
+    if (!catalog->Folders().empty() && !CatalogHasFolder(*catalog, parentId)) {
+        return Result<BeginNewFolderResult>::Ok(
+            {.rejection = "Folder creation target does not exist"});
+    }
+    BeginNewFolderResult result;
+    result.parentId = parentId;
+    result.navigateToParent = parentId != currentFolderId;
+    const auto siblings = SiblingFolderLabels(*catalog, parentId);
+    const auto label = NextNewFolderLabel(siblings);
+    const auto folderId = MakeContentFolderStableId(parentId, label);
+    DUCT_TRY_ASSIGN(auto relative, ContentRelativeFolderPath(folderId));
+    const auto& snapshot = assets.Snapshot();
+    if (!snapshot) {
+        result.rejection = "Folder creation requires a catalog";
+        return Result<BeginNewFolderResult>::Ok(std::move(result));
+    }
+    auto created = assets.CreateFolder(relative);
+    if (created.IsErr()) {
+        result.rejection = FormatError(created.GetError());
+        return Result<BeginNewFolderResult>::Ok(std::move(result));
+    }
+    result.edit = AssetBrowserFolderEdit{
+        .folderId = folderId,
+        .parentFolderId = std::move(parentId),
+        .previousName = label,
+        .draft = label,
+        .kind = AssetBrowserFolderEditKind::Created,
+        .awaitingCatalog = true,
+        .sessionEpoch = snapshot->sessionEpoch,
+        .operationId = assets.OperationReceipt().operationId,
+    };
+    return Result<BeginNewFolderResult>::Ok(std::move(result));
+}
+
+void ApplyFolderRenameDraft(AssetBrowserFolderEdit& edit, std::string draft) {
+    if (!edit.awaitingCatalog)
+        edit.draft = std::move(draft);
+}
+
+auto CommitFolderRename(std::optional<AssetBrowserFolderEdit>& edit, ProjectAssets& assets,
+                        std::string& feedback) -> Result<void> {
+    if (!edit || edit->awaitingCatalog)
+        return InvalidFolderEditState("Folder rename commit requires an active folder rename");
+    if (assets.IsScanning())
+        return InvalidFolderEditState("Folder rename requires an idle project");
+    if (edit->draft == edit->previousName) {
+        edit.reset();
+        return Result<void>::Ok();
+    }
+    if (auto name = asset_database::ValidateContentName(edit->draft); name.IsErr()) {
+        feedback = FormatError(name.GetError());
+        edit->focusRequested = true;
+        return Result<void>::Ok();
+    }
+    const auto& snapshot = assets.Snapshot();
+    if (!snapshot) {
+        feedback = "Folder rename requires a catalog";
+        edit->focusRequested = true;
+        return Result<void>::Ok();
+    }
+    DUCT_TRY_ASSIGN(auto relative, ContentRelativeFolderPath(edit->folderId));
+    auto renamed = assets.RenameFolder(relative, edit->draft);
+    if (renamed.IsErr()) {
+        feedback = FormatError(renamed.GetError());
+        edit->focusRequested = true;
+        return Result<void>::Ok();
+    }
+    edit->kind = AssetBrowserFolderEditKind::Existing;
+    edit->awaitingCatalog = true;
+    edit->sessionEpoch = snapshot->sessionEpoch;
+    edit->operationId = assets.OperationReceipt().operationId;
+    return Result<void>::Ok();
+}
+
+auto PollFolderEditAfterWrite(AssetBrowserFolderEdit& edit, const ProjectAssetSnapshot* snapshot,
+                              const AssetOperationReceipt& receipt, std::string_view diagnostic)
+    -> Result<FolderEditAfterWrite> {
+    if (snapshot == nullptr || snapshot->sessionEpoch != edit.sessionEpoch) {
+        return Result<FolderEditAfterWrite>::Ok(
+            {.clearEdit = true, .feedback = "Asset project session changed"});
+    }
+    if (receipt.terminal && receipt.operationId == edit.operationId &&
+        receipt.commitState == AssetCommitState::Committed) {
+        if (receipt.catalogState == AssetCatalogState::Failed) {
+            return Result<FolderEditAfterWrite>::Ok(
+                {.clearEdit = true, .feedback = FormatCatalogRefreshFailed(receipt)});
+        }
+        if (edit.kind == AssetBrowserFolderEditKind::Created) {
+            DUCT_TRY_ASSIGN(const bool found,
+                            CatalogContainsRelativeFolder(*snapshot, edit.folderId));
+            if (found) {
+                edit.awaitingCatalog = false;
+                edit.focusRequested = true;
+                return Result<FolderEditAfterWrite>::Ok(
+                    {.selectFolder = true, .selectedFolderId = edit.folderId});
+            }
+            return Result<FolderEditAfterWrite>::Ok(
+                {.clearEdit = true, .feedback = std::string(diagnostic)});
+        }
+        FolderEditAfterWrite result{.clearEdit = true};
+        const auto nextId = MakeContentFolderStableId(edit.parentFolderId, edit.draft);
+        DUCT_TRY_ASSIGN(const bool found, CatalogContainsRelativeFolder(*snapshot, nextId));
+        if (found) {
+            result.selectFolder = true;
+            result.selectedFolderId = nextId;
+        }
+        return Result<FolderEditAfterWrite>::Ok(std::move(result));
+    }
+    if (edit.kind == AssetBrowserFolderEditKind::Created) {
+        return Result<FolderEditAfterWrite>::Ok(
+            {.clearEdit = true, .feedback = std::string(diagnostic)});
+    }
+    edit.awaitingCatalog = false;
+    edit.focusRequested = true;
+    return Result<FolderEditAfterWrite>::Ok({.feedback = std::string(diagnostic)});
+}
+
 auto FormatFolderTrashConfirmation(const FolderTrashPreview& preview) -> std::string {
     std::string text = "Delete folder \"" + preview.folderName + "\"?\n";
     text += std::to_string(preview.entries.size());

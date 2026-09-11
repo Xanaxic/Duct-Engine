@@ -530,7 +530,7 @@ auto ProjectAssets::SubmitWrite(
     return Result<void>::Ok();
 }
 
-auto ProjectAssets::ResolveSource(std::string_view stableId, bool allowTrashed) const
+auto ProjectAssets::ResolveSource(core::AssetId selectedId, bool allowTrashed) const
     -> Result<asset_database::CatalogRecord> {
     if (!project_ || IsScanning() || !snapshot_)
         return Result<asset_database::CatalogRecord>::Err(
@@ -538,7 +538,7 @@ auto ProjectAssets::ResolveSource(std::string_view stableId, bool allowTrashed) 
             ErrorSubsystem::Editor);
     const auto& records = snapshot_->catalog.assets;
     const auto selected = std::ranges::find_if(records, [&](const auto& record) {
-        return record.assetId && "asset:" + core::FormatGuid(*record.assetId) == stableId;
+        return record.assetId && *record.assetId == selectedId;
     });
     if (selected == records.end())
         return Result<asset_database::CatalogRecord>::Err(
@@ -557,8 +557,8 @@ auto ProjectAssets::ResolveSource(std::string_view stableId, bool allowTrashed) 
     return Result<asset_database::CatalogRecord>::Ok(*source);
 }
 
-auto ProjectAssets::Reimport(std::string_view stableId) -> Result<void> {
-    DUCT_TRY_ASSIGN(auto source, ResolveSource(stableId));
+auto ProjectAssets::Reimport(core::AssetId selectedId) -> Result<void> {
+    DUCT_TRY_ASSIGN(auto source, ResolveSource(selectedId));
     DUCT_TRY_ASSIGN(auto path, io::PathFromUtf8(source.sourcePath));
     auto extension = path.extension().string();
     std::ranges::transform(extension, extension.begin(), [](unsigned char value) {
@@ -571,10 +571,10 @@ auto ProjectAssets::Reimport(std::string_view stableId) -> Result<void> {
     return ImportSource(project_->projectRoot / path, {}, source.assetId);
 }
 
-auto ProjectAssets::Move(std::string_view stableId,
+auto ProjectAssets::Move(core::AssetId selectedId,
                                const std::filesystem::path& contentRelativeDestination)
     -> Result<void> {
-    DUCT_TRY_ASSIGN(auto source, ResolveSource(stableId));
+    DUCT_TRY_ASSIGN(auto source, ResolveSource(selectedId));
     if (contentRelativeDestination.is_absolute() || contentRelativeDestination.has_root_name())
         return Result<void>::Err(ErrorCode::InvalidPath,
                                  "Asset destination must be relative to Content",
@@ -619,9 +619,9 @@ auto ProjectAssets::Move(std::string_view stableId,
     return submitted;
 }
 
-auto ProjectAssets::Trash(std::string_view stableId, const scene::World& sceneWorld,
+auto ProjectAssets::Trash(core::AssetId selectedId, const scene::World& sceneWorld,
                           core::TypeRegistry& types) -> Result<void> {
-    DUCT_TRY_ASSIGN(auto source, ResolveSource(stableId));
+    DUCT_TRY_ASSIGN(auto source, ResolveSource(selectedId));
     DUCT_TRY_ASSIGN(auto path, io::PathFromUtf8(source.sourcePath));
     const auto contentRelativeSource =
         (project_->projectRoot / path).lexically_relative(project_->contentRoot);
@@ -761,8 +761,8 @@ auto ProjectAssets::TrashFolder(const std::filesystem::path& contentRelativeFold
     return submitted;
 }
 
-auto ProjectAssets::Restore(std::string_view stableId) -> Result<void> {
-    DUCT_TRY_ASSIGN(auto source, ResolveSource(stableId, true));
+auto ProjectAssets::Restore(core::AssetId selectedId) -> Result<void> {
+    DUCT_TRY_ASSIGN(auto source, ResolveSource(selectedId, true));
     if (source.presence != asset_database::AssetSourcePresence::Trashed)
         return Result<void>::Err(ErrorCode::InvalidState, "Asset is not in Trash",
                                  ErrorSubsystem::Editor);

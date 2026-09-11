@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/core/identity/guid.h"
 #include "engine/core/io/path_codec.h"
 #include "engine/resource/resource_file_extensions.h"
 
@@ -19,6 +20,31 @@
 #include <utility>
 
 namespace duct::editor {
+
+auto AssetIdFromBrowserKey(std::string_view key) -> Result<core::AssetId> {
+    if (key.starts_with(kProjectContentRootId) || key.starts_with(kProjectTrashRootId)) {
+        return Result<core::AssetId>::Err(ErrorCode::InvalidData,
+                                          "Asset action cannot use a folder key",
+                                          ErrorSubsystem::Editor);
+    }
+    if (key.starts_with("source:")) {
+        return Result<core::AssetId>::Err(ErrorCode::InvalidData,
+                                          "Asset action cannot use a presentation locator",
+                                          ErrorSubsystem::Editor);
+    }
+    if (!key.starts_with(kAssetBrowserAssetKeyPrefix)) {
+        return Result<core::AssetId>::Err(ErrorCode::InvalidData,
+                                          "Asset Browser key is not an asset identity",
+                                          ErrorSubsystem::Editor);
+    }
+    auto parsed = core::ParseAssetId(key.substr(kAssetBrowserAssetKeyPrefix.size()));
+    if (parsed.IsErr()) {
+        return Result<core::AssetId>::Err(ErrorCode::InvalidData,
+                                          "Asset Browser key is not an asset identity",
+                                          ErrorSubsystem::Editor);
+    }
+    return parsed;
+}
 
 namespace {
 
@@ -256,7 +282,7 @@ auto AssetBrowserCatalog::FromCatalog(const asset_database::Catalog& source,
         // Untracked/conflicting rows use scoped locators only for presentation selection.
         const auto key =
             asset.identity == asset_database::AssetIdentityState::Valid && asset.assetId
-                ? "asset:" + core::FormatGuid(*asset.assetId)
+                ? std::string(kAssetBrowserAssetKeyPrefix) + core::FormatGuid(*asset.assetId)
                 : "source:" + std::to_string(asset.sourcePath.size()) + ":" + asset.sourcePath +
                       ":" + asset.subassetKey +
                       (asset.presence == asset_database::AssetSourcePresence::Trashed ? ":trash:" : ":content:") +

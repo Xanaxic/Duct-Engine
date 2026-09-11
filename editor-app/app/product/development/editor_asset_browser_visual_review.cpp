@@ -348,6 +348,9 @@ auto AssetBrowserVisualReview::ApplyOne(const asset_browser::Intent& intent) -> 
                 state_.surface.openMenu = value.menu;
             } else if constexpr (std::is_same_v<Intent, asset_browser::RequestActionIntent>) {
                 outcome = InvalidIntent("Asset Browser visual review rejects IO actions");
+            } else {
+                static_assert(asset_browser::kUnhandledIntent<Intent>,
+                              "unhandled asset_browser::Intent alternative");
             }
             return outcome;
         },

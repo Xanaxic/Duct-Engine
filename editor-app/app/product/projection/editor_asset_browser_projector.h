@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/core/identity/asset_id.h"
 #include "engine/ui/editor_surfaces/editor_asset_browser_surface.h"
 #include "tools/asset_database/project_asset_catalog.h"
 
@@ -16,6 +17,9 @@ namespace duct::editor {
 
 inline constexpr std::string_view kProjectContentRootId = "content:/";
 inline constexpr std::string_view kProjectTrashRootId = "trash:/";
+inline constexpr std::string_view kAssetBrowserAssetKeyPrefix = "asset:";
+
+[[nodiscard]] auto AssetIdFromBrowserKey(std::string_view key) -> Result<core::AssetId>;
 
 struct ProjectContentFolder {
     std::string stableId{};

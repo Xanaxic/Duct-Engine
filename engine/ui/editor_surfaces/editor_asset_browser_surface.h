@@ -199,6 +199,10 @@ using Intent =
                  TrashFolderIntent, SetSourceScrollIntent, SetContentScrollIntent,
                  SetSourcesWidthIntent, SetOpenMenuIntent, RequestActionIntent>;
 
+// Visitors must static_assert this for any new alternative.
+template <typename>
+inline constexpr bool kUnhandledIntent = false;
+
 struct DrawResult {
     std::vector<Intent> intents;
 };

@@ -1167,7 +1167,7 @@ ResolveChromeInteractions(dgui::Canvas& canvas, const ProductChromeGeometry& geo
 
 struct AssetPathForm {
     asset_browser::Action action = asset_browser::Action::Rename;
-    std::string assetId{};
+    core::AssetId assetId{};
     std::string value{};
     std::string parentFolderId{};
     AssetPathDialogStatus dialog{};
@@ -1645,51 +1645,19 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
     }
     if (impl_->folderEdit && impl_->folderEdit->awaitingCatalog &&
         !desc.domain->ProjectAssets().IsScanning()) {
-        const auto& snapshot = desc.domain->ProjectAssets().Snapshot();
-        auto& edit = *impl_->folderEdit;
-        if (!snapshot || snapshot->sessionEpoch != edit.sessionEpoch) {
-            impl_->assetPlacementFeedback = "Asset project session changed";
-            impl_->folderEdit.reset();
-        } else if (const auto& receipt = desc.domain->ProjectAssets().OperationReceipt();
-                   receipt.terminal && receipt.operationId == edit.operationId &&
-                   receipt.commitState == AssetCommitState::Committed) {
-            if (receipt.catalogState == AssetCatalogState::Failed) {
-                impl_->assetPlacementFeedback = FormatCatalogRefreshFailed(receipt);
-                impl_->folderEdit.reset();
-            } else {
-            DUCT_TRY_ASSIGN(auto relative, ContentRelativeFolderPath(edit.folderId));
-            DUCT_TRY_ASSIGN(auto path, io::PathToGenericUtf8(relative));
-            const bool found =
-                std::ranges::find(snapshot->catalog.folders, path) != snapshot->catalog.folders.end();
-            if (edit.kind == AssetBrowserFolderEditKind::Created && found) {
-                edit.awaitingCatalog = false;
-                edit.focusRequested = true;
-                impl_->state.assetBrowser.selectedFolderId = edit.folderId;
-                impl_->state.assetBrowser.selectedAssetId.clear();
-            } else if (edit.kind == AssetBrowserFolderEditKind::Created) {
-                impl_->assetPlacementFeedback =
-                    std::string(desc.domain->ProjectAssets().Diagnostic());
-                impl_->folderEdit.reset();
-            } else {
-                const auto nextId = MakeContentFolderStableId(edit.parentFolderId, edit.draft);
-                DUCT_TRY_ASSIGN(auto nextRelative, ContentRelativeFolderPath(nextId));
-                DUCT_TRY_ASSIGN(auto nextPath, io::PathToGenericUtf8(nextRelative));
-                if (std::ranges::find(snapshot->catalog.folders, nextPath) !=
-                    snapshot->catalog.folders.end()) {
-                    impl_->state.assetBrowser.selectedFolderId = nextId;
-                    impl_->state.assetBrowser.selectedAssetId.clear();
-                }
-                impl_->folderEdit.reset();
-            }
-            }
-        } else if (edit.kind == AssetBrowserFolderEditKind::Created) {
-            impl_->assetPlacementFeedback = std::string(desc.domain->ProjectAssets().Diagnostic());
-            impl_->folderEdit.reset();
-        } else {
-            edit.awaitingCatalog = false;
-            edit.focusRequested = true;
-            impl_->assetPlacementFeedback = std::string(desc.domain->ProjectAssets().Diagnostic());
+        DUCT_TRY_ASSIGN(auto afterWrite,
+                        PollFolderEditAfterWrite(*impl_->folderEdit,
+                                                 desc.domain->ProjectAssets().Snapshot().get(),
+                                                 desc.domain->ProjectAssets().OperationReceipt(),
+                                                 desc.domain->ProjectAssets().Diagnostic()));
+        if (afterWrite.feedback)
+            impl_->assetPlacementFeedback = std::move(*afterWrite.feedback);
+        if (afterWrite.selectFolder) {
+            impl_->state.assetBrowser.selectedFolderId = std::move(afterWrite.selectedFolderId);
+            impl_->state.assetBrowser.selectedAssetId.clear();
         }
+        if (afterWrite.clearEdit)
+            impl_->folderEdit.reset();
     }
     const bool productInteractionEnabled =
         desc.interactionEnabled && !impl_->resetConfirmationOpen && !impl_->assetPathForm;
@@ -2287,8 +2255,8 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                 }
                 if (pathAction && desc.domain->ProjectAssets().IsScanning())
                     return InvalidState<void>("Asset operation requires an idle project");
-                if (renameDraft && impl_->folderEdit && !impl_->folderEdit->awaitingCatalog)
-                    impl_->folderEdit->draft = std::move(*renameDraft);
+                if (renameDraft && impl_->folderEdit)
+                    ApplyFolderRenameDraft(*impl_->folderEdit, std::move(*renameDraft));
                 if (cancelRename)
                     impl_->folderEdit.reset();
                 const auto rejectFolderCommand = [&](std::string message) {
@@ -2296,120 +2264,45 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                     return Result<void>::Ok();
                 };
                 if (newFolderParent) {
-                    if (desc.domain->ProjectAssets().IsScanning() || impl_->folderEdit)
-                        DUCT_TRY(rejectFolderCommand("Folder creation requires an idle project"));
-                    else if (!impl_->assetCatalog)
-                        DUCT_TRY(rejectFolderCommand("Folder creation requires a catalog"));
-                    else {
-                        auto parentId = newFolderParent->empty()
-                                            ? next.assetBrowser.currentFolderId
-                                            : *newFolderParent;
-                        if (!impl_->assetCatalog->Folders().empty() &&
-                            !CatalogHasFolder(*impl_->assetCatalog, parentId))
-                            DUCT_TRY(rejectFolderCommand("Folder creation target does not exist"));
-                        else {
-                            if (parentId != next.assetBrowser.currentFolderId) {
-                                next.assetBrowser.history.resize(next.assetBrowser.historyIndex + 1);
-                                next.assetBrowser.history.push_back(parentId);
-                                ++next.assetBrowser.historyIndex;
-                                next.assetBrowser.currentFolderId = parentId;
-                                next.assetBrowser.selectedAssetId.clear();
-                                next.assetBrowser.surface.contentScroll = 0.0F;
-                            }
-                            next.assetBrowser.collapsedFolderIds.erase(parentId);
-                            const auto siblings =
-                                SiblingFolderLabels(*impl_->assetCatalog, parentId);
-                            const auto label = NextNewFolderLabel(siblings);
-                            const auto folderId = MakeContentFolderStableId(parentId, label);
-                            DUCT_TRY_ASSIGN(auto relative, ContentRelativeFolderPath(folderId));
-                            const auto& snapshot = desc.domain->ProjectAssets().Snapshot();
-                            if (!snapshot)
-                                DUCT_TRY(rejectFolderCommand("Folder creation requires a catalog"));
-                            else {
-                                auto created = desc.domain->ProjectAssets().CreateFolder(relative);
-                                if (created.IsErr())
-                                    impl_->assetPlacementFeedback =
-                                        FormatError(created.GetError());
-                                else {
-                                    impl_->folderEdit = AssetBrowserFolderEdit{
-                                        .folderId = folderId,
-                                        .parentFolderId = std::move(parentId),
-                                        .previousName = label,
-                                        .draft = label,
-                                        .kind = AssetBrowserFolderEditKind::Created,
-                                        .awaitingCatalog = true,
-                                        .sessionEpoch = snapshot->sessionEpoch,
-                                        .operationId = desc.domain->ProjectAssets()
-                                                           .OperationReceipt()
-                                                           .operationId,
-                                    };
-                                }
-                            }
+                    DUCT_TRY_ASSIGN(auto begun,
+                                    BeginNewFolder(*newFolderParent,
+                                                   next.assetBrowser.currentFolderId,
+                                                   impl_->assetCatalog ? &*impl_->assetCatalog
+                                                                       : nullptr,
+                                                   desc.domain->ProjectAssets(),
+                                                   impl_->folderEdit.has_value()));
+                    if (!begun.parentId.empty()) {
+                        if (begun.navigateToParent) {
+                            next.assetBrowser.history.resize(next.assetBrowser.historyIndex + 1);
+                            next.assetBrowser.history.push_back(begun.parentId);
+                            ++next.assetBrowser.historyIndex;
+                            next.assetBrowser.currentFolderId = begun.parentId;
+                            next.assetBrowser.selectedAssetId.clear();
+                            next.assetBrowser.surface.contentScroll = 0.0F;
                         }
+                        next.assetBrowser.collapsedFolderIds.erase(begun.parentId);
                     }
+                    if (!begun.rejection.empty())
+                        impl_->assetPlacementFeedback = std::move(begun.rejection);
+                    else if (begun.edit)
+                        impl_->folderEdit = std::move(begun.edit);
                 }
                 if (beginRenameId) {
-                    if (desc.domain->ProjectAssets().IsScanning() || impl_->folderEdit)
-                        DUCT_TRY(rejectFolderCommand("Folder rename requires an idle project"));
-                    else if (!impl_->assetCatalog)
-                        DUCT_TRY(rejectFolderCommand("Folder rename requires a catalog"));
-                    else if (!CatalogHasFolder(*impl_->assetCatalog, *beginRenameId))
-                        DUCT_TRY(rejectFolderCommand("Folder rename target does not exist"));
-                    else {
-                        const auto folder = std::ranges::find(impl_->assetCatalog->Folders(),
-                                                              *beginRenameId,
-                                                              &ProjectContentFolder::stableId);
-                        if (folder->parentIndex == asset_browser::kNoFolder)
-                            DUCT_TRY(rejectFolderCommand("Content root cannot be renamed"));
-                        else {
-                            impl_->folderEdit = AssetBrowserFolderEdit{
-                                .folderId = *beginRenameId,
-                                .parentFolderId =
-                                    impl_->assetCatalog->Folders()[folder->parentIndex].stableId,
-                                .previousName = std::string(folder->label),
-                                .draft = std::string(folder->label),
-                                .kind = AssetBrowserFolderEditKind::Existing,
-                                .focusRequested = true,
-                            };
-                            next.assetBrowser.selectedFolderId = *beginRenameId;
-                            next.assetBrowser.selectedAssetId.clear();
-                        }
+                    auto begun = BeginExistingFolderRename(
+                        *beginRenameId,
+                        impl_->assetCatalog ? &*impl_->assetCatalog : nullptr,
+                        desc.domain->ProjectAssets().IsScanning(), impl_->folderEdit.has_value());
+                    if (!begun.rejection.empty())
+                        impl_->assetPlacementFeedback = std::move(begun.rejection);
+                    else if (begun.edit) {
+                        impl_->folderEdit = std::move(begun.edit);
+                        next.assetBrowser.selectedFolderId = impl_->folderEdit->folderId;
+                        next.assetBrowser.selectedAssetId.clear();
                     }
                 }
                 if (commitRename) {
-                    if (!impl_->folderEdit || impl_->folderEdit->awaitingCatalog)
-                        return InvalidState<void>(
-                            "Folder rename commit requires an active folder rename");
-                    if (desc.domain->ProjectAssets().IsScanning())
-                        return InvalidState<void>("Folder rename requires an idle project");
-                    auto& edit = *impl_->folderEdit;
-                    if (edit.draft == edit.previousName)
-                        impl_->folderEdit.reset();
-                    else if (auto name = asset_database::ValidateContentName(edit.draft);
-                             name.IsErr()) {
-                        impl_->assetPlacementFeedback = FormatError(name.GetError());
-                        edit.focusRequested = true;
-                    } else {
-                        const auto& snapshot = desc.domain->ProjectAssets().Snapshot();
-                        if (!snapshot) {
-                            impl_->assetPlacementFeedback = "Folder rename requires a catalog";
-                            edit.focusRequested = true;
-                        } else {
-                            DUCT_TRY_ASSIGN(auto relative, ContentRelativeFolderPath(edit.folderId));
-                            auto renamed =
-                                desc.domain->ProjectAssets().RenameFolder(relative, edit.draft);
-                            if (renamed.IsErr()) {
-                                impl_->assetPlacementFeedback =
-                                    FormatError(renamed.GetError());
-                                edit.focusRequested = true;
-                            } else {
-                                edit.kind = AssetBrowserFolderEditKind::Existing;
-                                edit.awaitingCatalog = true;
-                                edit.sessionEpoch = snapshot->sessionEpoch;
-                                edit.operationId = desc.domain->ProjectAssets().OperationReceipt().operationId;
-                            }
-                        }
-                    }
+                    DUCT_TRY(CommitFolderRename(impl_->folderEdit, desc.domain->ProjectAssets(),
+                                                impl_->assetPlacementFeedback));
                 }
                 if (trashFolderId) {
                     if (desc.domain->ProjectAssets().IsScanning() || impl_->folderEdit)
@@ -2465,30 +2358,33 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                     const auto& snapshot = desc.domain->ProjectAssets().Snapshot();
                     if (!snapshot)
                         return InvalidState<void>("Asset operation requires a catalog");
-                    impl_->assetPathForm =
-                        AssetPathForm{.action = *pathAction,
-                                      .assetId = next.assetBrowser.selectedAssetId,
-                                      .parentFolderId = next.assetBrowser.currentFolderId,
-                                      .dialog = {.sessionEpoch = snapshot->sessionEpoch},
-                                      .revision = snapshot->revision};
+                    core::AssetId assetId{};
+                    std::string value;
                     if (*pathAction != asset_browser::Action::NewFolder) {
+                        DUCT_TRY_ASSIGN(assetId,
+                                        AssetIdFromBrowserKey(next.assetBrowser.selectedAssetId));
                         const auto selected =
                             std::ranges::find_if(snapshot->catalog.assets, [&](const auto& record) {
-                                return record.assetId &&
-                                       "asset:" + core::FormatGuid(*record.assetId) ==
-                                           next.assetBrowser.selectedAssetId;
+                                return record.assetId && *record.assetId == assetId;
                             });
                         if (selected == snapshot->catalog.assets.end())
                             return InvalidState<void>("Asset selection is stale");
                         DUCT_TRY_ASSIGN(auto sourcePath, io::PathFromUtf8(selected->sourcePath));
                         DUCT_TRY_ASSIGN(
-                            impl_->assetPathForm->value,
+                            value,
                             io::PathToGenericUtf8(
                                 *pathAction == asset_browser::Action::Rename
                                     ? sourcePath.filename()
                                     : (snapshot->catalog.projectRoot / sourcePath)
                                           .lexically_relative(snapshot->catalog.contentRoot)));
                     }
+                    impl_->assetPathForm =
+                        AssetPathForm{.action = *pathAction,
+                                      .assetId = assetId,
+                                      .value = std::move(value),
+                                      .parentFolderId = next.assetBrowser.currentFolderId,
+                                      .dialog = {.sessionEpoch = snapshot->sessionEpoch},
+                                      .revision = snapshot->revision};
                     DUCT_TRY(desc.domain->SceneEdit().NotifyModalOpening());
                 }
                 if (desc.domain->ProjectAssets().HasPendingNativeDialog())

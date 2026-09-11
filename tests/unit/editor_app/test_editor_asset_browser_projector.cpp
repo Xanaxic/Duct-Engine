@@ -1,5 +1,7 @@
 #include "editor-app/app/product/projection/editor_asset_browser_projector.h"
+#include "engine/core/error/error.h"
 #include "engine/core/identity/asset_id.h"
+#include "engine/core/identity/guid.h"
 #include "engine/resource/asset_manifest.h"
 
 #include <gtest/gtest.h>
@@ -566,6 +568,32 @@ TEST(EditorAssetBrowserProjector, ActiveFolderRenameOpensCommitAndClosesNewFolde
     EXPECT_FALSE(busy.createFolder);
     EXPECT_FALSE(busy.beginFolderRename);
     EXPECT_FALSE(busy.completeFolderRename);
+}
+
+TEST(EditorAssetBrowserProjector, AssetIdFromBrowserKeyReadsMintedAssetRow) {
+    const auto id = core::GenerateAssetIdV4();
+    const auto key = std::string(kAssetBrowserAssetKeyPrefix) + core::FormatGuid(id);
+    auto parsed = AssetIdFromBrowserKey(key);
+    ASSERT_TRUE(parsed.IsOk()) << parsed.GetError().Message();
+    EXPECT_EQ(std::move(parsed).Unwrap(), id);
+}
+
+TEST(EditorAssetBrowserProjector, AssetIdFromBrowserKeyRejectsFolderKey) {
+    auto parsed = AssetIdFromBrowserKey("content:/Meshes");
+    ASSERT_TRUE(parsed.IsErr());
+    EXPECT_EQ(parsed.GetError().Message(), "Asset action cannot use a folder key");
+}
+
+TEST(EditorAssetBrowserProjector, AssetIdFromBrowserKeyRejectsPresentationLocator) {
+    auto parsed = AssetIdFromBrowserKey("source:14:Content/a.glb::content:");
+    ASSERT_TRUE(parsed.IsErr());
+    EXPECT_EQ(parsed.GetError().Message(), "Asset action cannot use a presentation locator");
+}
+
+TEST(EditorAssetBrowserProjector, AssetIdFromBrowserKeyRejectsMalformedText) {
+    auto parsed = AssetIdFromBrowserKey("asset:not-a-guid");
+    ASSERT_TRUE(parsed.IsErr());
+    EXPECT_EQ(parsed.GetError().Message(), "Asset Browser key is not an asset identity");
 }
 
 } // namespace
