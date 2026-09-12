@@ -76,18 +76,15 @@ namespace duct::editor::project_manager {
         descriptionLineCount = 2;
     }
 
-    auto cancelWidthResult =
-        ResolveTextButtonWidth(Scaled(context, 88.0F), TextSize(context.fonts.ui, "Cancel").x,
-                               textButtonHorizontalPadding);
-    if (cancelWidthResult.IsErr()) {
-        return Result<void>::Err(std::move(cancelWidthResult).TakeError());
-    }
+    DUCT_TRY_ASSIGN(const float cancelWidth,
+                    ResolveTextButtonWidth(Scaled(context, 88.0F),
+                                           TextSize(context.fonts.ui, "Cancel").x,
+                                           textButtonHorizontalPadding));
     const float minimumDangerWidth = Scaled(context, removeProject || resetRecent ? 96.0F : 132.0F);
-    auto dangerWidthResult = ResolveTextButtonWidth(
-        minimumDangerWidth, TextSize(context.fonts.ui, dangerLabel).x, textButtonHorizontalPadding);
-    if (dangerWidthResult.IsErr()) {
-        return Result<void>::Err(std::move(dangerWidthResult).TakeError());
-    }
+    DUCT_TRY_ASSIGN(const float dangerWidth,
+                    ResolveTextButtonWidth(minimumDangerWidth,
+                                           TextSize(context.fonts.ui, dangerLabel).x,
+                                           textButtonHorizontalPadding));
 
     float preferredModalWidth =
         TextSize(context.fonts.ui, question).x + confirmationHorizontalPadding * 2.0F;
@@ -96,130 +93,94 @@ namespace duct::editor::project_manager {
             std::max(preferredModalWidth, TextSize(context.fonts.small, descriptionLines[index]).x +
                                               confirmationHorizontalPadding * 2.0F);
     }
-    preferredModalWidth =
-        std::max(preferredModalWidth, confirmationHorizontalPadding + cancelWidthResult.Unwrap() +
-                                          footerButtonGap + dangerWidthResult.Unwrap() +
-                                          confirmationHorizontalPadding);
-    auto layoutResult = ResolveConfirmationModalLayout(
-        canvasSize.x / context.uiScale.Value(), canvasSize.y / context.uiScale.Value(),
-        preferredModalWidth / context.uiScale.Value());
-    if (layoutResult.IsErr()) {
-        return Result<void>::Err(std::move(layoutResult).TakeError());
-    }
-    const auto layout = ScaleLayout(layoutResult.Unwrap(), context.uiScale);
+    preferredModalWidth = std::max(preferredModalWidth,
+                                   confirmationHorizontalPadding + cancelWidth + footerButtonGap +
+                                       dangerWidth + confirmationHorizontalPadding);
+    DUCT_TRY_ASSIGN(auto layoutUnscaled,
+                    ResolveConfirmationModalLayout(canvasSize.x / context.uiScale.Value(),
+                                                   canvasSize.y / context.uiScale.Value(),
+                                                   preferredModalWidth / context.uiScale.Value()));
+    const auto layout = ScaleLayout(layoutUnscaled, context.uiScale);
 
     const dgui::Vec2 modalPos{origin.x + layout.modal.x, origin.y + layout.modal.y};
-    auto modalPlacement = SetCanvasWindowPlacement(
-        context, modalPos, dgui::Vec2{layout.modal.width, layout.modal.height});
-    if (modalPlacement.IsErr()) {
-        return modalPlacement;
-    }
-    auto modalStyleResult =
-        dgui::StyleScope::Begin(*context.dgui, dgui::StyleScopeDesc{
-                                                   .preset = dgui::StylePreset::ModalPopup,
-                                                   .padding = dgui::Vec2{0.0F, 0.0F},
-                                                   .firstColor = context.colors.modal,
-                                                   .secondColor = context.colors.popupBorder,
-                                                   .thirdColor = context.colors.dimOverlay,
-                                               });
-    if (modalStyleResult.IsErr()) {
-        return Result<void>::Err(std::move(modalStyleResult).TakeError());
-    }
-    auto modalStyle = std::move(modalStyleResult).Unwrap();
-    if (state.confirmationOpen) {
-        auto opened = OpenPopup(context, kConfirmationModalId);
-        if (opened.IsErr()) {
-            return opened;
+    DUCT_TRY(SetCanvasWindowPlacement(context, modalPos,
+                                      dgui::Vec2{layout.modal.width, layout.modal.height}));
+    {
+        DUCT_TRY_ASSIGN(
+            auto modalStyle,
+            dgui::StyleScope::Begin(*context.dgui, dgui::StyleScopeDesc{
+                                                       .preset = dgui::StylePreset::ModalPopup,
+                                                       .padding = dgui::Vec2{0.0F, 0.0F},
+                                                       .firstColor = context.colors.modal,
+                                                       .secondColor = context.colors.popupBorder,
+                                                       .thirdColor = context.colors.dimOverlay,
+                                                   }));
+        (void)modalStyle;
+        if (state.confirmationOpen) {
+            DUCT_TRY(OpenPopup(context, kConfirmationModalId));
         }
-    }
-    auto result = Result<void>::Ok();
-    auto modalScopeResult =
-        dgui::PopupScope::BeginModal(*context.dgui, dgui::PopupDesc{
-                                                        .stableId = kConfirmationModalId,
-                                                        .noCollapse = true,
-                                                        .autoResize = false,
-                                                        .applyDefaultModalStyle = false,
-                                                    });
-    if (modalScopeResult.IsErr()) {
-        return Result<void>::Err(std::move(modalScopeResult).TakeError());
-    }
-    auto modalScope = std::move(modalScopeResult).Unwrap();
-    if (modalScope.IsVisible()) {
-        auto modalBound = BindCurrentWindow(context);
-        if (modalBound.IsErr()) {
-            return Result<void>::Err(std::move(modalBound).TakeError());
-        }
-        const DrawContext modalContext = std::move(modalBound).Unwrap();
+        DUCT_TRY_ASSIGN(auto modalScope, dgui::PopupScope::BeginModal(
+                                             *context.dgui, dgui::PopupDesc{
+                                                                .stableId = kConfirmationModalId,
+                                                                .noCollapse = true,
+                                                                .autoResize = false,
+                                                                .applyDefaultModalStyle = false,
+                                                            }));
+        if (modalScope.IsVisible()) {
+            DUCT_TRY_ASSIGN(const DrawContext modalContext, BindCurrentWindow(context));
 
-        const dgui::Vec2 min = modalContext.canvas.WindowPosition();
-        const dgui::Vec2 max{min.x + layout.modal.width, min.y + layout.modal.height};
-        const dgui::Vec2 headerMax{max.x, min.y + layout.header.height};
-        const dgui::Vec2 footerMin{min.x, max.y - layout.footer.height};
+            const dgui::Vec2 min = modalContext.canvas.WindowPosition();
+            const dgui::Vec2 max{min.x + layout.modal.width, min.y + layout.modal.height};
+            const dgui::Vec2 headerMax{max.x, min.y + layout.header.height};
+            const dgui::Vec2 footerMin{min.x, max.y - layout.footer.height};
 
-        auto modalShell = DrawStructuredModalShell(modalContext, "pm.confirmation.close_header",
-                                                   title, min, max, headerMax, footerMin);
-        if (modalShell.IsErr()) {
-            return Result<void>::Err(std::move(modalShell).TakeError());
-        }
+            DUCT_TRY_ASSIGN(auto modalShell,
+                            DrawStructuredModalShell(modalContext, "pm.confirmation.close_header",
+                                                     title, min, max, headerMax, footerMin));
 
-        DUCT_TRY(ClippedText(
-            modalContext.canvas, context.fonts.ui,
-            dgui::Vec2{min.x + confirmationHorizontalPadding, headerMax.y + Scaled(context, 17.0F)},
-            context.colors.text, question,
-            dgui::Vec2{min.x + confirmationHorizontalPadding, headerMax.y},
-            dgui::Vec2{max.x - confirmationHorizontalPadding, footerMin.y}));
-        for (std::size_t index = 0; index < descriptionLineCount; ++index) {
-            const float textY = headerMax.y + descriptionTopOffset +
-                                static_cast<float>(index) * Scaled(context, 20.0F);
-            DUCT_TRY(ClippedText(modalContext.canvas, context.fonts.small,
-                                 dgui::Vec2{min.x + confirmationHorizontalPadding, textY},
-                                 context.colors.secondary, descriptionLines[index],
+            DUCT_TRY(ClippedText(modalContext.canvas, context.fonts.ui,
+                                 dgui::Vec2{min.x + confirmationHorizontalPadding,
+                                            headerMax.y + Scaled(context, 17.0F)},
+                                 context.colors.text, question,
                                  dgui::Vec2{min.x + confirmationHorizontalPadding, headerMax.y},
                                  dgui::Vec2{max.x - confirmationHorizontalPadding, footerMin.y}));
-        }
+            for (std::size_t index = 0; index < descriptionLineCount; ++index) {
+                const float textY = headerMax.y + descriptionTopOffset +
+                                    static_cast<float>(index) * Scaled(context, 20.0F);
+                DUCT_TRY(
+                    ClippedText(modalContext.canvas, context.fonts.small,
+                                dgui::Vec2{min.x + confirmationHorizontalPadding, textY},
+                                context.colors.secondary, descriptionLines[index],
+                                dgui::Vec2{min.x + confirmationHorizontalPadding, headerMax.y},
+                                dgui::Vec2{max.x - confirmationHorizontalPadding, footerMin.y}));
+            }
 
-        const dgui::Vec2 dangerMax{max.x - Scaled(context, 20.0F), max.y - Scaled(context, 11.0F)};
-        const dgui::Vec2 dangerMin{dangerMax.x - dangerWidthResult.Unwrap(),
-                                   dangerMax.y - Scaled(context, 42.0F)};
-        const dgui::Vec2 cancelMax{dangerMin.x - footerButtonGap, dangerMax.y};
-        const dgui::Vec2 cancelMin{cancelMax.x - cancelWidthResult.Unwrap(), dangerMin.y};
-        auto cancel =
-            TextAction(modalContext, "pm_confirmation_cancel", "Cancel", cancelMin, cancelMax, {});
-        auto confirm =
-            TextAction(modalContext, "pm_confirmation_confirm", dangerLabel, dangerMin, dangerMax,
-                       {.effect = editor_widgets::ActionEffect::DestructiveCommit});
-        if (cancel.IsErr() || confirm.IsErr()) {
-            auto& error = cancel.IsErr() ? cancel : confirm;
-            return Result<void>::Err(std::move(error).TakeError());
-        }
-        auto escape = EscapePressed(context);
-        if (escape.IsErr()) {
-            return Result<void>::Err(std::move(escape).TakeError());
-        }
-        const bool confirmClicked = confirm.Unwrap();
-        auto appended = AppendConfirmationIntent(confirmClicked, content, state, surfaceResult);
-        if (appended.IsErr()) {
-            return appended;
-        }
-        if (modalShell.Unwrap().closeClicked || escape.Unwrap().pressed || cancel.Unwrap() ||
-            confirmClicked) {
-            ClearConfirmation(state);
-            auto closed = CloseCurrentPopup(context);
-            if (closed.IsErr()) {
-                return closed;
+            const dgui::Vec2 dangerMax{max.x - Scaled(context, 20.0F),
+                                       max.y - Scaled(context, 11.0F)};
+            const dgui::Vec2 dangerMin{dangerMax.x - dangerWidth,
+                                       dangerMax.y - Scaled(context, 42.0F)};
+            const dgui::Vec2 cancelMax{dangerMin.x - footerButtonGap, dangerMax.y};
+            const dgui::Vec2 cancelMin{cancelMax.x - cancelWidth, dangerMin.y};
+            DUCT_TRY_ASSIGN(const bool cancelClicked,
+                            TextAction(modalContext, "pm_confirmation_cancel", "Cancel", cancelMin,
+                                       cancelMax, {}));
+            DUCT_TRY_ASSIGN(
+                const bool confirmClicked,
+                TextAction(modalContext, "pm_confirmation_confirm", dangerLabel, dangerMin,
+                           dangerMax, {.effect = editor_widgets::ActionEffect::DestructiveCommit}));
+            DUCT_TRY_ASSIGN(auto escape, EscapePressed(context));
+            DUCT_TRY(AppendConfirmationIntent(confirmClicked, content, state, surfaceResult));
+            if (modalShell.closeClicked || escape.pressed || cancelClicked || confirmClicked) {
+                ClearConfirmation(state);
+                DUCT_TRY(CloseCurrentPopup(context));
             }
         }
     }
-    CloseDguiScope(modalScope, result);
-    CloseDguiScope(modalStyle, result);
-    auto popupOpen = IsPopupOpen(context, kConfirmationModalId);
-    if (popupOpen.IsErr()) {
-        return Result<void>::Err(std::move(popupOpen).TakeError());
-    }
-    if (!popupOpen.Unwrap()) {
+    DUCT_TRY_ASSIGN(const bool popupOpen, IsPopupOpen(context, kConfirmationModalId));
+    if (!popupOpen) {
         state.confirmationOpen = false;
     }
-    return result;
+    return Result<void>::Ok();
 }
 
 } // namespace duct::editor::project_manager

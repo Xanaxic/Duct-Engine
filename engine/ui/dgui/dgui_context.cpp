@@ -144,6 +144,21 @@ auto ContextAccess::DrawContext(const Context& context) noexcept
     return context.IsActive() ? &context.ui_ : nullptr;
 }
 
+void ContextAccess::RecordScopeCleanupFailure(const Context& context,
+                                              Result<void> failure) noexcept {
+    if (context.runtime_ == nullptr) {
+        return;
+    }
+    context.runtime_->RecordScopeCleanupFailure(std::move(failure));
+}
+
+void ContextAccess::RecordScopeCleanupFailure(Frame& frame, Result<void> failure) noexcept {
+    if (frame.runtime_ == nullptr) {
+        return;
+    }
+    frame.runtime_->RecordScopeCleanupFailure(std::move(failure));
+}
+
 auto BuildContext(Runtime& runtime, ui_runtime::HostFrameToken hostToken,
                   const ui_runtime::UiDrawContext& ui) -> Result<Context> {
     if (!hostToken.IsValid()) {

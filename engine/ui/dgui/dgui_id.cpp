@@ -2,11 +2,11 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/ui/dgui/internal/dgui_context_internal.h"
 #include "engine/ui/dgui/internal/dgui_native_window.h"
 
 #include <imgui.h>
 
-#include <exception>
 #include <string>
 #include <utility>
 
@@ -24,10 +24,6 @@ namespace {
     return Result<void>::Ok();
 }
 
-[[noreturn]] void TerminateScopeViolation() noexcept {
-    std::terminate();
-}
-
 } // namespace
 
 IdScope::~IdScope() {
@@ -40,9 +36,10 @@ IdScope::~IdScope() {
         active_ = false;
         return;
     }
+    const Context* context = context_;
     auto ended = End();
     if (ended.IsErr()) {
-        TerminateScopeViolation();
+        detail::ContextAccess::RecordScopeCleanupFailure(*context, std::move(ended));
     }
 }
 
@@ -58,9 +55,16 @@ auto IdScope::operator=(IdScope&& other) noexcept -> IdScope& {
         return *this;
     }
     if (active_) {
-        auto ended = End();
-        if (ended.IsErr()) {
-            TerminateScopeViolation();
+        if (context_ == nullptr || !context_->IsActive()) {
+            context_ = nullptr;
+            scopeId_ = 0;
+            active_ = false;
+        } else {
+            const Context* context = context_;
+            auto ended = End();
+            if (ended.IsErr()) {
+                detail::ContextAccess::RecordScopeCleanupFailure(*context, std::move(ended));
+            }
         }
     }
     context_ = other.context_;

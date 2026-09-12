@@ -2159,6 +2159,108 @@ TEST(DguiDrawContracts, FrameAbortUnwindsDisabledScope) {
     EndTestWindow();
 }
 
+TEST(DguiDrawContracts, NestedScopeDestructorClosesWhileFrameAlive) {
+    ImGuiContextGuard guard;
+    duct::dgui::Runtime runtime;
+    duct::ui_theme::RuntimeStore theme;
+    duct::ui_runtime::IconRegistry icons;
+    duct::ui_runtime::TexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+
+    {
+        auto childResult = duct::dgui::ChildScope::Begin(
+            frame.Context(), duct::dgui::ChildDesc{
+                                 .stableId = "duct.test.scope.rollback.child",
+                                 .size = duct::dgui::Vec2{48.0F, 48.0F},
+                             });
+        ASSERT_TRUE(childResult.IsOk()) << childResult.GetError().Message();
+        auto child = std::move(childResult).Unwrap();
+        (void)child;
+    }
+
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    EndTestWindow();
+}
+
+TEST(DguiDrawContracts, WindowScopeDestructorSkipsEndAfterFrameAbort) {
+    ImGuiContextGuard guard;
+    duct::dgui::Runtime runtime;
+    duct::ui_theme::RuntimeStore theme;
+    duct::ui_runtime::IconRegistry icons;
+    duct::ui_runtime::TexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+
+    {
+        auto windowResult = duct::dgui::WindowScope::Begin(
+            frame, duct::dgui::WindowDesc{
+                       .stableId = "duct.test.scope.rollback.window",
+                       .title = "Scope Rollback Window",
+                       .noSavedState = true,
+                   });
+        ASSERT_TRUE(windowResult.IsOk()) << windowResult.GetError().Message();
+        auto window = std::move(windowResult).Unwrap();
+
+        auto aborted = frame.Abort();
+        EXPECT_TRUE(aborted.IsOk()) << aborted.GetError().Message();
+        (void)window;
+    }
+
+    EndTestWindow();
+}
+
+TEST(DguiDrawContracts, ReverseOrderScopeMoveAssignRecordsWithoutTerminating) {
+    ImGuiContextGuard guard;
+    duct::dgui::Runtime runtime;
+    duct::ui_theme::RuntimeStore theme;
+    duct::ui_runtime::IconRegistry icons;
+    duct::ui_runtime::TexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+
+    auto styleResult = duct::dgui::StyleScope::Begin(
+        frame.Context(), duct::dgui::StyleScopeDesc{
+                             .preset = duct::dgui::StylePreset::ChildList,
+                             .padding = duct::dgui::Vec2{2.0F, 2.0F},
+                         });
+    ASSERT_TRUE(styleResult.IsOk()) << styleResult.GetError().Message();
+    auto style = std::move(styleResult).Unwrap();
+    auto childResult = duct::dgui::ChildScope::Begin(
+        frame.Context(), duct::dgui::ChildDesc{
+                             .stableId = "duct.test.scope.rollback.reverse.child",
+                             .size = duct::dgui::Vec2{48.0F, 48.0F},
+                         });
+    ASSERT_TRUE(childResult.IsOk()) << childResult.GetError().Message();
+    auto child = std::move(childResult).Unwrap();
+
+    style = duct::dgui::StyleScope{};
+    auto closedChild = child.End();
+    EXPECT_TRUE(closedChild.IsOk()) << closedChild.GetError().Message();
+
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsErr());
+    auto aborted = frame.Abort();
+    EXPECT_TRUE(aborted.IsOk()) << aborted.GetError().Message();
+    EndTestWindow();
+}
+
 TEST(DguiDrawContracts, CanvasClipScopeValidatesRectangle) {
     ImGuiContextGuard guard;
     duct::dgui::Runtime runtime;

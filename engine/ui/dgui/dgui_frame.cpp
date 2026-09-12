@@ -16,6 +16,7 @@
 #include <cmath>
 #include <exception>
 #include <limits>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -197,6 +198,7 @@ void Runtime::Reset() noexcept {
     activeModalNativeId_ = 0;
     observedSemanticTargetId_.clear();
     observedSemanticTarget_.reset();
+    deferredScopeCleanupError_.reset();
 }
 
 auto Runtime::CompleteFrame(std::uint64_t serial) -> Result<void> {
@@ -284,6 +286,23 @@ auto Runtime::ObservedSemanticTarget(std::uint64_t serial) const -> Result<Seman
             duct::ErrorSubsystem::Editor);
     }
     return Result<SemanticTarget>::Ok(*observedSemanticTarget_);
+}
+
+void Runtime::RecordScopeCleanupFailure(Result<void> failure) noexcept {
+    if (failure.IsErr() && !deferredScopeCleanupError_.has_value()) {
+        deferredScopeCleanupError_ =
+            std::move(failure).TakeError().WithContext("DGUI scope rollback failed");
+    }
+}
+
+auto Runtime::TakeScopeCleanupFailure() noexcept -> std::optional<Error> {
+    std::optional<Error> failure = std::move(deferredScopeCleanupError_);
+    deferredScopeCleanupError_.reset();
+    return failure;
+}
+
+void Runtime::ClearScopeCleanupFailure() noexcept {
+    deferredScopeCleanupError_.reset();
 }
 
 auto Runtime::AbortFrame(std::uint64_t serial) -> Result<void> {
@@ -577,11 +596,15 @@ auto Frame::End() -> Result<ui_runtime::SemanticFrameToken> {
             duct::ErrorSubsystem::Editor);
     }
     DUCT_TRY(runtime_->CompleteFrame(hostToken_.Serial()));
+    auto deferredCleanup = runtime_->TakeScopeCleanupFailure();
 
     const std::uint64_t serial = hostToken_.Serial();
     active_ = false;
     runtime_ = nullptr;
     hostToken_ = ui_runtime::HostFrameToken{};
+    if (deferredCleanup.has_value()) {
+        return Result<ui_runtime::SemanticFrameToken>::Err(std::move(*deferredCleanup));
+    }
     return Result<ui_runtime::SemanticFrameToken>::Ok(ui_runtime::SemanticFrameToken{serial});
 }
 
@@ -606,6 +629,7 @@ auto Frame::Abort() -> Result<void> {
         windowScopes_.pop_back();
     }
     auto aborted = runtime_->AbortFrame(hostToken_.Serial());
+    runtime_->ClearScopeCleanupFailure();
     if (aborted.IsErr()) {
         return aborted;
     }
@@ -647,9 +671,20 @@ WindowScope::~WindowScope() {
     if (!active_) {
         return;
     }
+    if (frame_ == nullptr || !frame_->IsActive()) {
+        frame_ = nullptr;
+        kind_ = WindowKind::Normal;
+        active_ = false;
+        visible_ = false;
+        nativeEndRequired_ = false;
+        nativeStyleToken_ = 0;
+        scopeId_ = 0;
+        return;
+    }
+    Frame* frame = frame_;
     auto result = End();
     if (result.IsErr()) {
-        TerminateContractViolation();
+        detail::ContextAccess::RecordScopeCleanupFailure(*frame, std::move(result));
     }
 }
 
@@ -671,9 +706,20 @@ auto WindowScope::operator=(WindowScope&& other) noexcept -> WindowScope& {
         return *this;
     }
     if (active_) {
-        auto result = End();
-        if (result.IsErr()) {
-            TerminateContractViolation();
+        if (frame_ == nullptr || !frame_->IsActive()) {
+            frame_ = nullptr;
+            kind_ = WindowKind::Normal;
+            active_ = false;
+            visible_ = false;
+            nativeEndRequired_ = false;
+            nativeStyleToken_ = 0;
+            scopeId_ = 0;
+        } else {
+            Frame* frame = frame_;
+            auto result = End();
+            if (result.IsErr()) {
+                detail::ContextAccess::RecordScopeCleanupFailure(*frame, std::move(result));
+            }
         }
     }
     frame_ = other.frame_;

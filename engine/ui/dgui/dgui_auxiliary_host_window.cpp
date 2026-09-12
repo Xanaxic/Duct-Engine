@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/hash/fnv1a.h"
+#include "engine/ui/dgui/internal/dgui_context_internal.h"
 #include "engine/ui/dgui/internal/dgui_native_style.h"
 
 #include <imgui.h>
@@ -11,7 +12,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <exception>
 #include <limits>
 #include <string>
 #include <utility>
@@ -59,9 +59,18 @@ AuxiliaryHostWindowScope::~AuxiliaryHostWindowScope() {
     if (!active_) {
         return;
     }
+    if (context_ == nullptr || !context_->IsActive()) {
+        context_ = nullptr;
+        semanticScopeId_ = 0;
+        result_ = {};
+        active_ = false;
+        return;
+    }
+    const Context* context = context_;
     auto ended = End();
     if (ended.IsErr()) {
-        std::terminate();
+        detail::ContextAccess::RecordScopeCleanupFailure(
+            *context, Result<void>::Err(std::move(ended).TakeError()));
     }
 }
 
@@ -81,9 +90,18 @@ auto AuxiliaryHostWindowScope::operator=(AuxiliaryHostWindowScope&& other) noexc
         return *this;
     }
     if (active_) {
-        auto ended = End();
-        if (ended.IsErr()) {
-            std::terminate();
+        if (context_ == nullptr || !context_->IsActive()) {
+            context_ = nullptr;
+            semanticScopeId_ = 0;
+            result_ = {};
+            active_ = false;
+        } else {
+            const Context* context = context_;
+            auto ended = End();
+            if (ended.IsErr()) {
+                detail::ContextAccess::RecordScopeCleanupFailure(
+                    *context, Result<void>::Err(std::move(ended).TakeError()));
+            }
         }
     }
     context_ = other.context_;

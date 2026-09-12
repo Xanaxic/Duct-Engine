@@ -59,11 +59,9 @@ namespace duct::editor::project_manager {
     const dgui::Vec2 min = Min(origin, layout.projectList);
     const dgui::Vec2 max = Max(origin, layout.projectList);
     DUCT_TRY(DrawPanelFrame(Controls(context), min, max, false));
-    auto cursor = SetCanvasCursor(context, min);
-    if (cursor.IsErr()) {
-        return cursor;
-    }
-    auto childStyleResult =
+    DUCT_TRY(SetCanvasCursor(context, min));
+    DUCT_TRY_ASSIGN(
+        auto childStyle,
         dgui::StyleScope::Begin(*context.dgui, dgui::StyleScopeDesc{
                                                    .preset = dgui::StylePreset::ChildList,
                                                    .padding = dgui::Vec2{0.0F, 0.0F},
@@ -71,60 +69,39 @@ namespace duct::editor::project_manager {
                                                    .secondColor = context.colors.modalSidebarInset,
                                                    .thirdColor = context.colors.scrollbarGrab,
                                                    .fourthColor = context.colors.modalAccentHover,
-                                               });
-    if (childStyleResult.IsErr()) {
-        return Result<void>::Err(std::move(childStyleResult).TakeError());
-    }
-    auto childStyle = std::move(childStyleResult).Unwrap();
-    auto result = Result<void>::Ok();
-    auto childScopeResult = dgui::ChildScope::Begin(
-        *context.dgui, dgui::ChildDesc{
-                           .stableId = "pm_visual_project_list",
-                           .size = dgui::Vec2{max.x - min.x, max.y - min.y},
-                           .border = false,
-                           .verticalScrollbarSemanticTarget = "pm.project_list.scrollbar.thumb",
-                       });
-    if (childScopeResult.IsErr()) {
-        return Result<void>::Err(std::move(childScopeResult).TakeError());
-    }
-    auto childScope = std::move(childScopeResult).Unwrap();
+                                               }));
+    (void)childStyle;
+    DUCT_TRY_ASSIGN(
+        auto childScope,
+        dgui::ChildScope::Begin(
+            *context.dgui, dgui::ChildDesc{
+                               .stableId = "pm_visual_project_list",
+                               .size = dgui::Vec2{max.x - min.x, max.y - min.y},
+                               .border = false,
+                               .verticalScrollbarSemanticTarget = "pm.project_list.scrollbar.thumb",
+                           }));
     if (childScope.IsVisible()) {
-        auto childBound = BindCurrentWindow(context);
-        if (childBound.IsErr()) {
-            result = Result<void>::Err(std::move(childBound).TakeError());
-        } else {
-            const DrawContext child = std::move(childBound).Unwrap();
-            if (visible.empty()) {
-                if (content.projects.empty()) {
-                    DUCT_TRY(DrawEmptyState(child, "No recent projects",
-                                            "Create a new project or import an existing",
-                                            ".ductproj file to get started.", min, max));
-                } else {
-                    DUCT_TRY(DrawEmptyState(child, "No matching projects",
-                                            "Try a different project name or path.", {}, min, max));
-                }
-            }
-            for (const std::size_t sourceIndex : visible) {
-                const dgui::Vec2 rowMin = child.canvas.CursorScreenPosition();
-                const float width = child.canvas.ContentRegionAvailable().x;
-                const dgui::Vec2 rowMax{rowMin.x + width, rowMin.y + layout.projectRowHeight};
-                auto row = ComposeProjectRow(child, layout, rowMin, rowMax,
-                                             content.projects[sourceIndex], sourceIndex, state);
-                if (row.IsErr()) {
-                    result = Result<void>::Err(std::move(row).TakeError());
-                    break;
-                }
-                auto dummy = AddCanvasDummy(child, dgui::Vec2{0.0F, layout.projectRowGap});
-                if (dummy.IsErr()) {
-                    result = dummy;
-                    break;
-                }
+        DUCT_TRY_ASSIGN(const DrawContext child, BindCurrentWindow(context));
+        if (visible.empty()) {
+            if (content.projects.empty()) {
+                DUCT_TRY(DrawEmptyState(child, "No recent projects",
+                                        "Create a new project or import an existing",
+                                        ".ductproj file to get started.", min, max));
+            } else {
+                DUCT_TRY(DrawEmptyState(child, "No matching projects",
+                                        "Try a different project name or path.", {}, min, max));
             }
         }
+        for (const std::size_t sourceIndex : visible) {
+            const dgui::Vec2 rowMin = child.canvas.CursorScreenPosition();
+            const float width = child.canvas.ContentRegionAvailable().x;
+            const dgui::Vec2 rowMax{rowMin.x + width, rowMin.y + layout.projectRowHeight};
+            DUCT_TRY(ComposeProjectRow(child, layout, rowMin, rowMax, content.projects[sourceIndex],
+                                       sourceIndex, state));
+            DUCT_TRY(AddCanvasDummy(child, dgui::Vec2{0.0F, layout.projectRowGap}));
+        }
     }
-    CloseDguiScope(childScope, result);
-    CloseDguiScope(childStyle, result);
-    return result;
+    return Result<void>::Ok();
 }
 
 [[nodiscard]] auto DrawDetailPanel(const DrawContext& context, const dgui::Vec2& origin,

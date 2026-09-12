@@ -86,6 +86,7 @@ class Frame final {
     friend class Runtime;
     friend class WindowScope;
     friend class Canvas;
+    friend struct detail::ContextAccess;
 };
 
 class Runtime final {
@@ -135,6 +136,9 @@ class Runtime final {
         -> Result<void>;
     [[nodiscard]] auto ObservedSemanticTarget(std::uint64_t serial) const
         -> Result<SemanticTarget>;
+    void RecordScopeCleanupFailure(Result<void> failure) noexcept;
+    [[nodiscard]] auto TakeScopeCleanupFailure() noexcept -> std::optional<Error>;
+    void ClearScopeCleanupFailure() noexcept;
 
     std::uint64_t activeSerial_ = 0;
     // Process-unique lifecycle identity allocated lazily by BeginFrame and
@@ -147,9 +151,11 @@ class Runtime final {
     std::uint32_t activeModalNativeId_ = 0;
     std::string observedSemanticTargetId_{};
     std::optional<SemanticTarget> observedSemanticTarget_{};
+    std::optional<Error> deferredScopeCleanupError_{};
 
     friend class Frame;
     friend class Context;
+    friend struct detail::ContextAccess;
     friend auto detail::BuildContext(Runtime&, ui_runtime::HostFrameToken,
                                      const ui_runtime::UiDrawContext&) -> Result<Context>;
 };

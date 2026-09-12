@@ -17,7 +17,6 @@
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
-#include <exception>
 #include <limits>
 #include <span>
 #include <string>
@@ -308,9 +307,12 @@ auto CanvasClipScope::End() -> Result<void> {
 void CanvasClipScope::Reset() noexcept {
     if (canvas_ != nullptr) {
         if (canvas_->frame_ != nullptr && canvas_->frame_->IsActive()) {
+            Frame* frame = canvas_->frame_;
             auto ended = End();
             if (ended.IsErr()) {
-                std::terminate();
+                canvas_ = nullptr;
+                scopeId_ = 0;
+                detail::ContextAccess::RecordScopeCleanupFailure(*frame, std::move(ended));
             }
             return;
         }

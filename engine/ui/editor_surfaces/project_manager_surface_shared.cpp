@@ -159,16 +159,6 @@ namespace duct::editor::project_manager {
     return Result<void>::Ok();
 }
 
-void CloseDguiScope(dgui::PopupScope& scope, Result<void>& result) {
-    if (!scope.IsActive()) {
-        return;
-    }
-    auto ended = scope.End();
-    if (result.IsOk() && ended.IsErr()) {
-        result = Result<void>::Err(std::move(ended).TakeError());
-    }
-}
-
 [[nodiscard]] auto EscapePressed(const DrawContext& context) -> Result<dgui::KeyPressResult> {
     return dgui::KeyPressed(*context.dgui, dgui::Key::Escape);
 }

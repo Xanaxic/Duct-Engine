@@ -175,16 +175,8 @@ struct DrawContext {
                                             dgui::Vec2 size) -> Result<void>;
 [[nodiscard]] auto AddCanvasDummy(const DrawContext& context, dgui::Vec2 size) -> Result<void>;
 
-template <typename Scope> void CloseDguiScope(Scope& scope, Result<void>& result) {
-    auto ended = scope.End();
-    if (result.IsOk() && ended.IsErr()) {
-        result = Result<void>::Err(std::move(ended).TakeError());
-    }
-}
-
 [[nodiscard]] auto ValidateChromeDesc(const ChromeDesc& desc, dgui::Vec2 windowSize)
     -> Result<void>;
-void CloseDguiScope(dgui::PopupScope& scope, Result<void>& result);
 [[nodiscard]] auto EscapePressed(const DrawContext& context) -> Result<dgui::KeyPressResult>;
 [[nodiscard]] auto Icon(const DrawContext& context, ui_theme::EditorIconRole role,
                         const dgui::Vec2& min, const dgui::Vec2& max, dgui::Color tint)

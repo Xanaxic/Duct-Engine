@@ -4,14 +4,21 @@
 #include "engine/ui/dgui/dgui_context.h"
 #include "engine/ui/ui_runtime/ui_draw_context.h"
 
-namespace duct::dgui::detail {
+namespace duct::dgui {
+
+class Frame;
+
+namespace detail {
 
 struct ContextAccess final {
     [[nodiscard]] static auto DrawContext(const Context& context) noexcept
         -> const ui_runtime::UiDrawContext*;
+    static void RecordScopeCleanupFailure(const Context& context, Result<void> failure) noexcept;
+    static void RecordScopeCleanupFailure(Frame& frame, Result<void> failure) noexcept;
 };
 
 [[nodiscard]] auto BuildContext(Runtime& runtime, ui_runtime::HostFrameToken hostToken,
                                 const ui_runtime::UiDrawContext& ui) -> Result<Context>;
 
-} // namespace duct::dgui::detail
+} // namespace detail
+} // namespace duct::dgui

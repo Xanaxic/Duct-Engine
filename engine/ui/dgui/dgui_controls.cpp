@@ -16,7 +16,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <exception>
 #include <optional>
 #include <string>
 #include <utility>
@@ -330,8 +329,15 @@ class ScopedControlFont final {
     return std::string(desc.title) + "###" + std::string(desc.stableId);
 }
 
-[[noreturn]] void TerminateScopeViolation() noexcept {
-    std::terminate();
+[[nodiscard]] auto ScopeFrameAlive(const Context* context) noexcept -> bool {
+    return context != nullptr && context->IsActive();
+}
+
+void RecordScopeUnwindFailure(const Context* context, Result<void> ended) noexcept {
+    if (ended.IsOk() || context == nullptr) {
+        return;
+    }
+    detail::ContextAccess::RecordScopeCleanupFailure(*context, std::move(ended));
 }
 } // namespace
 
@@ -557,15 +563,14 @@ auto LabelValue(const Context& context, std::string_view label, std::string_view
 GroupScope::~GroupScope() {
     if (!active_)
         return;
-    if (context_ != nullptr && !context_->IsActive()) {
+    if (!ScopeFrameAlive(context_)) {
         context_ = nullptr;
         scopeId_ = 0;
         active_ = false;
         return;
     }
-    auto ended = End();
-    if (ended.IsErr())
-        TerminateScopeViolation();
+    const Context* context = context_;
+    RecordScopeUnwindFailure(context, End());
 }
 GroupScope::GroupScope(GroupScope&& other) noexcept
     : context_(other.context_), scopeId_(other.scopeId_), active_(other.active_) {
@@ -577,9 +582,14 @@ auto GroupScope::operator=(GroupScope&& other) noexcept -> GroupScope& {
     if (this == &other)
         return *this;
     if (active_) {
-        auto ended = End();
-        if (ended.IsErr())
-            TerminateScopeViolation();
+        if (!ScopeFrameAlive(context_)) {
+            context_ = nullptr;
+            scopeId_ = 0;
+            active_ = false;
+        } else {
+            const Context* context = context_;
+            RecordScopeUnwindFailure(context, End());
+        }
     }
     context_ = other.context_;
     scopeId_ = other.scopeId_;
@@ -623,15 +633,14 @@ auto GroupScope::End() -> Result<void> {
 DisabledScope::~DisabledScope() {
     if (!active_)
         return;
-    if (context_ != nullptr && !context_->IsActive()) {
+    if (!ScopeFrameAlive(context_)) {
         context_ = nullptr;
         scopeId_ = 0;
         active_ = false;
         return;
     }
-    auto ended = End();
-    if (ended.IsErr())
-        TerminateScopeViolation();
+    const Context* context = context_;
+    RecordScopeUnwindFailure(context, End());
 }
 DisabledScope::DisabledScope(DisabledScope&& other) noexcept
     : context_(other.context_), scopeId_(other.scopeId_), active_(other.active_) {
@@ -643,9 +652,14 @@ auto DisabledScope::operator=(DisabledScope&& other) noexcept -> DisabledScope& 
     if (this == &other)
         return *this;
     if (active_) {
-        auto ended = End();
-        if (ended.IsErr())
-            TerminateScopeViolation();
+        if (!ScopeFrameAlive(context_)) {
+            context_ = nullptr;
+            scopeId_ = 0;
+            active_ = false;
+        } else {
+            const Context* context = context_;
+            RecordScopeUnwindFailure(context, End());
+        }
     }
     context_ = other.context_;
     scopeId_ = other.scopeId_;
@@ -689,15 +703,15 @@ auto DisabledScope::End() -> Result<void> {
 StyleScope::~StyleScope() {
     if (!active_)
         return;
-    if (context_ != nullptr && !context_->IsActive()) {
+    if (!ScopeFrameAlive(context_)) {
         context_ = nullptr;
+        nativeStyleToken_ = 0;
         scopeId_ = 0;
         active_ = false;
         return;
     }
-    auto ended = End();
-    if (ended.IsErr())
-        TerminateScopeViolation();
+    const Context* context = context_;
+    RecordScopeUnwindFailure(context, End());
 }
 StyleScope::StyleScope(StyleScope&& other) noexcept
     : context_(other.context_), nativeStyleToken_(other.nativeStyleToken_),
@@ -711,9 +725,15 @@ auto StyleScope::operator=(StyleScope&& other) noexcept -> StyleScope& {
     if (this == &other)
         return *this;
     if (active_) {
-        auto ended = End();
-        if (ended.IsErr())
-            TerminateScopeViolation();
+        if (!ScopeFrameAlive(context_)) {
+            context_ = nullptr;
+            nativeStyleToken_ = 0;
+            scopeId_ = 0;
+            active_ = false;
+        } else {
+            const Context* context = context_;
+            RecordScopeUnwindFailure(context, End());
+        }
     }
     context_ = other.context_;
     nativeStyleToken_ = other.nativeStyleToken_;
@@ -769,16 +789,15 @@ auto StyleScope::End() -> Result<void> {
 PopupScope::~PopupScope() {
     if (!active_)
         return;
-    if (context_ != nullptr && !context_->IsActive()) {
+    if (!ScopeFrameAlive(context_)) {
         context_ = nullptr;
         scopeId_ = 0;
         active_ = false;
         interaction_ = {};
         return;
     }
-    auto ended = End();
-    if (ended.IsErr())
-        TerminateScopeViolation();
+    const Context* context = context_;
+    RecordScopeUnwindFailure(context, End());
 }
 PopupScope::PopupScope(PopupScope&& other) noexcept
     : context_(other.context_), scopeId_(other.scopeId_), active_(other.active_),
@@ -795,9 +814,15 @@ auto PopupScope::operator=(PopupScope&& other) noexcept -> PopupScope& {
     if (this == &other)
         return *this;
     if (active_) {
-        auto ended = End();
-        if (ended.IsErr())
-            TerminateScopeViolation();
+        if (!ScopeFrameAlive(context_)) {
+            context_ = nullptr;
+            scopeId_ = 0;
+            active_ = false;
+            interaction_ = {};
+        } else {
+            const Context* context = context_;
+            RecordScopeUnwindFailure(context, End());
+        }
     }
     context_ = other.context_;
     scopeId_ = other.scopeId_;
@@ -961,16 +986,15 @@ auto PopupScope::End() -> Result<void> {
 ChildScope::~ChildScope() {
     if (!active_)
         return;
-    if (context_ != nullptr && !context_->IsActive()) {
+    if (!ScopeFrameAlive(context_)) {
         context_ = nullptr;
         scopeId_ = 0;
         active_ = false;
         visible_ = false;
         return;
     }
-    auto ended = End();
-    if (ended.IsErr())
-        TerminateScopeViolation();
+    const Context* context = context_;
+    RecordScopeUnwindFailure(context, End());
 }
 ChildScope::ChildScope(ChildScope&& other) noexcept
     : context_(other.context_), scopeId_(other.scopeId_), active_(other.active_),
@@ -984,9 +1008,15 @@ auto ChildScope::operator=(ChildScope&& other) noexcept -> ChildScope& {
     if (this == &other)
         return *this;
     if (active_) {
-        auto ended = End();
-        if (ended.IsErr())
-            TerminateScopeViolation();
+        if (!ScopeFrameAlive(context_)) {
+            context_ = nullptr;
+            scopeId_ = 0;
+            active_ = false;
+            visible_ = false;
+        } else {
+            const Context* context = context_;
+            RecordScopeUnwindFailure(context, End());
+        }
     }
     context_ = other.context_;
     scopeId_ = other.scopeId_;
@@ -1063,16 +1093,15 @@ auto ChildScope::End() -> Result<void> {
 MenuBarScope::~MenuBarScope() {
     if (!active_)
         return;
-    if (context_ != nullptr && !context_->IsActive()) {
+    if (!ScopeFrameAlive(context_)) {
         context_ = nullptr;
         scopeId_ = 0;
         active_ = false;
         visible_ = false;
         return;
     }
-    auto ended = End();
-    if (ended.IsErr())
-        TerminateScopeViolation();
+    const Context* context = context_;
+    RecordScopeUnwindFailure(context, End());
 }
 
 MenuBarScope::MenuBarScope(MenuBarScope&& other) noexcept
@@ -1088,9 +1117,15 @@ auto MenuBarScope::operator=(MenuBarScope&& other) noexcept -> MenuBarScope& {
     if (this == &other)
         return *this;
     if (active_) {
-        auto ended = End();
-        if (ended.IsErr())
-            TerminateScopeViolation();
+        if (!ScopeFrameAlive(context_)) {
+            context_ = nullptr;
+            scopeId_ = 0;
+            active_ = false;
+            visible_ = false;
+        } else {
+            const Context* context = context_;
+            RecordScopeUnwindFailure(context, End());
+        }
     }
     context_ = other.context_;
     scopeId_ = other.scopeId_;
@@ -1143,16 +1178,15 @@ auto MenuBarScope::End() -> Result<void> {
 MenuScope::~MenuScope() {
     if (!active_)
         return;
-    if (context_ != nullptr && !context_->IsActive()) {
+    if (!ScopeFrameAlive(context_)) {
         context_ = nullptr;
         scopeId_ = 0;
         active_ = false;
         visible_ = false;
         return;
     }
-    auto ended = End();
-    if (ended.IsErr())
-        TerminateScopeViolation();
+    const Context* context = context_;
+    RecordScopeUnwindFailure(context, End());
 }
 
 MenuScope::MenuScope(MenuScope&& other) noexcept
@@ -1168,9 +1202,15 @@ auto MenuScope::operator=(MenuScope&& other) noexcept -> MenuScope& {
     if (this == &other)
         return *this;
     if (active_) {
-        auto ended = End();
-        if (ended.IsErr())
-            TerminateScopeViolation();
+        if (!ScopeFrameAlive(context_)) {
+            context_ = nullptr;
+            scopeId_ = 0;
+            active_ = false;
+            visible_ = false;
+        } else {
+            const Context* context = context_;
+            RecordScopeUnwindFailure(context, End());
+        }
     }
     context_ = other.context_;
     scopeId_ = other.scopeId_;
@@ -1574,7 +1614,7 @@ auto Float3Edit(const Context& context, const Float3EditDesc& desc)
 TreeNodeScope::~TreeNodeScope() {
     if (!active_)
         return;
-    if (context_ != nullptr && !context_->IsActive()) {
+    if (!ScopeFrameAlive(context_)) {
         context_ = nullptr;
         scopeId_ = 0;
         active_ = false;
@@ -1583,9 +1623,8 @@ TreeNodeScope::~TreeNodeScope() {
         popRequired_ = false;
         return;
     }
-    auto ended = End();
-    if (ended.IsErr())
-        TerminateScopeViolation();
+    const Context* context = context_;
+    RecordScopeUnwindFailure(context, End());
 }
 
 TreeNodeScope::TreeNodeScope(TreeNodeScope&& other) noexcept
@@ -1604,9 +1643,17 @@ auto TreeNodeScope::operator=(TreeNodeScope&& other) noexcept -> TreeNodeScope& 
     if (this == &other)
         return *this;
     if (active_) {
-        auto ended = End();
-        if (ended.IsErr())
-            TerminateScopeViolation();
+        if (!ScopeFrameAlive(context_)) {
+            context_ = nullptr;
+            scopeId_ = 0;
+            active_ = false;
+            open_ = false;
+            clicked_ = false;
+            popRequired_ = false;
+        } else {
+            const Context* context = context_;
+            RecordScopeUnwindFailure(context, End());
+        }
     }
     context_ = other.context_;
     scopeId_ = other.scopeId_;
