@@ -4,17 +4,161 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/platform/window.h"
 #include "engine/ui/dgui/dgui_canvas.h"
+#include "engine/ui/dgui/dgui_color.h"
+#include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_tools/editor_tool_manager.h"
 #include "engine/ui/editor_widgets/editor_viewport_rect.h"
+#include "engine/ui/ui_theme/ui_theme.h"
 
 #include <cmath>
+#include <cstdint>
 #include <string>
 #include <utility>
 
 namespace duct::editor {
 
 namespace {
+
+[[nodiscard]] auto Srgb(std::uint8_t red, std::uint8_t green, std::uint8_t blue,
+                        std::uint8_t alpha = 255) noexcept -> dgui::Color {
+    return dgui::PackColor(
+        ui_theme::MakeLinearColorFromSrgb8(red, green, blue, static_cast<float>(alpha) / 255.0F));
+}
+
+[[nodiscard]] auto BuildToolboxStyle(const ProductPalette& palette) noexcept -> ToolboxStyle {
+    return {.toolRail = {.surface = palette.toolbar,
+                         .selectedSurface = palette.surfaceSelected,
+                         .accent = palette.accent,
+                         .primaryText = palette.text,
+                         .secondaryText = palette.textSecondary,
+                         .mutedText = palette.textMuted,
+                         .tooltipSurface = dgui::WithAlpha(palette.popup, 248),
+                         .tooltipBorder = dgui::WithAlpha(palette.borderStrong, 210),
+                         .tooltipShortcut = palette.accentHigh},
+            .contextDeck = {.panel = palette.panel,
+                            .header = palette.toolbar,
+                            .headerShadow = palette.shadow,
+                            .raised = palette.raised,
+                            .raisedHover = palette.raisedHover,
+                            .surfaceSelected = palette.surfaceSelected,
+                            .control = palette.control,
+                            .controlHover = palette.controlHover,
+                            .inset = palette.inset,
+                            .border = palette.border,
+                            .borderStrong = palette.borderStrong,
+                            .accent = palette.accent,
+                            .accentHigh = palette.accentHigh,
+                            .accentBorder = palette.accentBorder,
+                            .axisText = {palette.accent, Srgb(104, 160, 108), Srgb(98, 130, 186)},
+                            .text = palette.text,
+                            .textSecondary = palette.textSecondary,
+                            .textMuted = palette.textMuted,
+                            .textOnAccent = palette.textOnAccent}};
+}
+
+[[nodiscard]] auto BuildViewportStyle(const ProductPalette& palette) noexcept
+    -> scene_viewport::Style {
+    return {.canvas = palette.canvas,
+            .borderStrong = palette.borderStrong,
+            .text = palette.text,
+            .textSecondary = palette.textSecondary,
+            .textMuted = palette.textMuted,
+            .accent = palette.accent,
+            .accentHigh = palette.accentHigh,
+            .shadow = palette.shadow,
+            .success = palette.success,
+            .warning = palette.warning,
+            .error = palette.error};
+}
+
+[[nodiscard]] auto BuildHierarchyStyle(const ProductPalette& palette) noexcept -> hierarchy::Style {
+    return {.panel = palette.browser,
+            .header = palette.toolbar,
+            .headerShadow = palette.shadow,
+            .border = palette.border,
+            .raisedHover = palette.raisedHover,
+            .tabSelected = palette.surfaceActive,
+            .surfaceSelected = palette.surfaceSelected,
+            .accent = palette.accent,
+            .text = palette.text,
+            .textSecondary = palette.textSecondary,
+            .textMuted = palette.textMuted};
+}
+
+[[nodiscard]] auto BuildInspectorStyle(const ProductPalette& palette) noexcept -> inspector::Style {
+    return {
+        .panel = palette.panel,
+        .toolbar = palette.toolbar,
+        .border = palette.border,
+        .borderStrong = palette.borderStrong,
+        .surfaceActive = palette.surfaceActive,
+        .raised = palette.raised,
+        .headerShadow = palette.shadow,
+        .sectionShadow = Srgb(0, 0, 0),
+        .accent = palette.accent,
+        .accentHigh = palette.accentHigh,
+        .text = palette.text,
+        .textSecondary = palette.textSecondary,
+        .textMuted = palette.textMuted,
+        .axisColors = {palette.accent, Srgb(104, 160, 108), Srgb(98, 130, 186)},
+        .meshGradient = {Srgb(101, 112, 113), Srgb(48, 55, 56), Srgb(25, 29, 30), Srgb(62, 70, 71)},
+        .materialBase = Srgb(53, 51, 47),
+        .materialMid = Srgb(91, 87, 78),
+        .materialHighlight = Srgb(145, 140, 125),
+        .materialOutline = Srgb(118, 115, 105)};
+}
+
+[[nodiscard]] auto BuildAssetBrowserStyle(const ProductPalette& palette) noexcept
+    -> asset_browser::Style {
+    return {.canvas = palette.canvas,
+            .browser = palette.browser,
+            .toolbar = palette.toolbar,
+            .raised = palette.raised,
+            .raisedHover = palette.raisedHover,
+            .control = palette.control,
+            .thumbnail = palette.thumbnail,
+            .popup = palette.popup,
+            .border = palette.border,
+            .borderStrong = palette.borderStrong,
+            .divider = palette.divider,
+            .text = palette.text,
+            .textSecondary = palette.textSecondary,
+            .textMuted = palette.textMuted,
+            .accent = palette.accent,
+            .accentHigh = palette.accentHigh,
+            .surfaceSelected = palette.surfaceSelected,
+            .folder = Srgb(201, 164, 73),
+            .meshStrip = Srgb(91, 132, 172, 200),
+            .prefabStrip = Srgb(79, 163, 160, 200),
+            .materialBase = Srgb(25, 25, 23),
+            .materialMid = Srgb(58, 58, 54),
+            .materialHighlight = Srgb(112, 112, 105),
+            .textureNeutral = Srgb(66, 61, 53)};
+}
+
+[[nodiscard]] auto BuildWorkTrayStyle(const ProductPalette& palette) noexcept -> WorkTrayStyle {
+    return {.canvas = palette.canvas,
+            .browser = palette.browser,
+            .panel = palette.panel,
+            .toolbar = palette.toolbar,
+            .raised = palette.raised,
+            .raisedHover = palette.raisedHover,
+            .inset = palette.inset,
+            .border = palette.border,
+            .borderStrong = palette.borderStrong,
+            .divider = palette.divider,
+            .shadow = palette.shadow,
+            .text = palette.text,
+            .textSecondary = palette.textSecondary,
+            .textMuted = palette.textMuted,
+            .accent = palette.accent,
+            .accentHigh = palette.accentHigh,
+            .surfaceSelected = palette.surfaceSelected,
+            .warning = palette.warning,
+            .error = palette.error,
+            .success = palette.success};
+}
 
 template <typename T> [[nodiscard]] auto CompositionError(std::string message) -> Result<T> {
     return Result<T>::Err(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor);
@@ -49,7 +193,7 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
         DUCT_TRY(domain_->DrawViewportOverlay(
             viewportCanvas, context, viewportRect, frame.dpiScale, deltaSeconds_,
             GizmoOwnerFacts{.imageFocused = frame.imageFocused,
-                                  .activationAllowed = frame.activationAllowed}));
+                            .activationAllowed = frame.activationAllowed}));
         const auto gizmoClaim = domain_->Tools().ViewportGizmoClaim();
         return Result<scene_viewport::OverlayResult>::Ok(scene_viewport::OverlayResult{
             .pointerHovered = gizmoClaim.hovered,
@@ -63,6 +207,15 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
 };
 
 } // namespace
+
+auto BuildSceneProductUnitsStyle(const ProductPalette& palette) -> SceneProductUnitsStyle {
+    return {.toolbox = BuildToolboxStyle(palette),
+            .viewport = BuildViewportStyle(palette),
+            .hierarchy = BuildHierarchyStyle(palette),
+            .inspector = BuildInspectorStyle(palette),
+            .assetBrowser = BuildAssetBrowserStyle(palette),
+            .workTray = BuildWorkTrayStyle(palette)};
+}
 
 auto ComposeSceneProductUnits(const SceneProductUnitsDesc& desc)
     -> Result<SceneProductUnitsResult> {
@@ -90,17 +243,17 @@ auto ComposeSceneProductUnits(const SceneProductUnitsDesc& desc)
         DUCT_TRY_ASSIGN(
             auto toolbox,
             DrawToolbox(canvas, foreground, desc.frame->Context(),
-                              {.contentRect = ToDguiRect(*desc.geometry->scopes.toolStation),
-                               .model = desc.controls.toolbox,
-                               .fonts = {.panelTitle = desc.typography->panelTitle,
-                                         .deckSectionTitle = desc.typography->deckSectionTitle,
-                                         .body = desc.typography->body,
-                                         .annotation = desc.typography->annotation},
-                               .style = desc.style.toolbox,
-                               .input = desc.input,
-                               .uiScale = desc.uiScale,
-                               .toolRailScrollOffset = desc.toolRailScrollOffset,
-                               .interactionEnabled = desc.interactionEnabled}));
+                        {.contentRect = ToDguiRect(*desc.geometry->scopes.toolStation),
+                         .model = desc.controls.toolbox,
+                         .fonts = {.panelTitle = desc.typography->panelTitle,
+                                   .deckSectionTitle = desc.typography->deckSectionTitle,
+                                   .body = desc.typography->body,
+                                   .annotation = desc.typography->annotation},
+                         .style = desc.style.toolbox,
+                         .input = desc.input,
+                         .uiScale = desc.uiScale,
+                         .toolRailScrollOffset = desc.toolRailScrollOffset,
+                         .interactionEnabled = desc.interactionEnabled}));
         result.toolboxIntents = std::move(toolbox.intents);
         result.nextToolRailScrollOffset = toolbox.nextToolRailScrollOffset;
         result.contextDeckTool = toolbox.contextDeckTool;

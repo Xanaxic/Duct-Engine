@@ -58,4 +58,7 @@ struct SceneProductUnitsResult {
 [[nodiscard]] auto ComposeSceneProductUnits(const SceneProductUnitsDesc& desc)
     -> Result<SceneProductUnitsResult>;
 
+[[nodiscard]] auto BuildSceneProductUnitsStyle(const ProductPalette& palette)
+    -> SceneProductUnitsStyle;
+
 } // namespace duct::editor

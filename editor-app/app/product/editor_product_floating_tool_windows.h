@@ -1,7 +1,7 @@
 #pragma once
 
 #include "editor-app/app/product/composition/editor_product_layout.h"
-#include "editor-app/app/workspace/editor_workspace_composition.h"
+#include "editor-app/app/product/composition/editor_workspace_intent_accumulator.h"
 #include "editor-app/app/workspace/editor_workspace_session.h"
 
 #include "engine/core/error/result.h"
@@ -28,19 +28,6 @@ struct FloatingToolWindowRuntime {
     dgui::PlatformViewportId viewport{};
     std::optional<platform::WindowId> platformWindow{};
     std::optional<workspace::LogicalRect> contentRect{};
-};
-
-// Created by ProductSurface for the current Draw. Floating compose appends into the same
-// instance so primary and floating hosts share move-before-release ordering.
-struct WorkspaceIntentAccumulator {
-    std::vector<workspace::Intent> intents;
-    std::optional<workspace::MovePaneTabIntent> paneTabMove;
-    std::optional<workspace::ReleasePaneTabIntent> paneTabRelease;
-    std::optional<workspace::MovePaneGroupDragIntent> paneGroupMove;
-    std::optional<workspace::ReleasePaneGroupDragIntent> paneGroupRelease;
-
-    void Absorb(workspace::FrameResult result);
-    [[nodiscard]] auto Finish() -> std::vector<workspace::Intent>;
 };
 
 struct FloatingToolWindowFrame {

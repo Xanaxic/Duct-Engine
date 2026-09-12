@@ -20,6 +20,39 @@ struct ProductTypography {
     ui_theme::FontBinding annotation{};
 };
 
+struct ProductPalette {
+    dgui::Color chrome = 0;
+    dgui::Color canvas = 0;
+    dgui::Color browser = 0;
+    dgui::Color panel = 0;
+    dgui::Color contextToolbar = 0;
+    dgui::Color toolbar = 0;
+    dgui::Color raised = 0;
+    dgui::Color raisedHover = 0;
+    dgui::Color control = 0;
+    dgui::Color controlHover = 0;
+    dgui::Color inset = 0;
+    dgui::Color thumbnail = 0;
+    dgui::Color popup = 0;
+    dgui::Color border = 0;
+    dgui::Color borderStrong = 0;
+    dgui::Color divider = 0;
+    dgui::Color text = 0;
+    dgui::Color textSecondary = 0;
+    dgui::Color textMuted = 0;
+    dgui::Color textOnAccent = 0;
+    dgui::Color accent = 0;
+    dgui::Color accentHigh = 0;
+    dgui::Color accentBorder = 0;
+    dgui::Color surfaceActive = 0;
+    dgui::Color surfaceSelected = 0;
+    dgui::Color shadow = 0;
+    dgui::Color success = 0;
+    dgui::Color warning = 0;
+    dgui::Color error = 0;
+    dgui::Color dangerHover = 0;
+};
+
 struct ProductResolvedStyle {
     std::array<dgui::Color, ui_theme::kColorRoleCount> colors{};
     std::array<float, ui_theme::kMetricRoleCount> metrics{};
