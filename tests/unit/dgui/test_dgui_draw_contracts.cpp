@@ -43,9 +43,9 @@ class FontResolver final : public duct::ui_theme::IFontResolver {
     auto ResolveFont(const duct::ui_theme::FontSpec& spec)
         -> duct::Result<duct::ui_theme::FontBinding> override {
         if (spec.family.empty() || spec.style.empty() || spec.sizePx <= 0.0F) {
-            return duct::Result<duct::ui_theme::FontBinding>::Err(
-                duct::ErrorCode::InvalidData, "FontResolver: invalid font spec",
-                duct::ErrorSubsystem::Editor);
+            return duct::Result<duct::ui_theme::FontBinding>::Err(duct::ErrorCode::InvalidData,
+                                                                  "FontResolver: invalid font spec",
+                                                                  duct::ErrorSubsystem::Editor);
         }
         return duct::Result<duct::ui_theme::FontBinding>::Ok(duct::ui_theme::FontBinding{
             .handle = duct::ui_theme::FontHandle{.slot = 1, .generation = 1},
@@ -327,10 +327,10 @@ TEST(DguiDrawContracts, MainViewportResizePresentationRejectsOpenDguiWindowScope
     auto frame = std::move(frameResult).Unwrap();
     auto scopeResult =
         duct::dgui::WindowScope::Begin(frame, duct::dgui::WindowDesc{
-                                                      .stableId = "duct.test.resize.overlay.scope",
-                                                      .title = "Resize Overlay Scope",
-                                                      .noSavedState = true,
-                                                  });
+                                                  .stableId = "duct.test.resize.overlay.scope",
+                                                  .title = "Resize Overlay Scope",
+                                                  .noSavedState = true,
+                                              });
     ASSERT_TRUE(scopeResult.IsOk()) << scopeResult.GetError().Message();
     auto scope = std::move(scopeResult).Unwrap();
 
@@ -420,12 +420,11 @@ TEST(DguiDrawContracts, ValidDrawInsideImGuiFrameReturnsOk) {
     auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
-    EXPECT_TRUE(
-        duct::dgui::DrawSurface(frame.Context(),
-                                duct::dgui::SurfaceDesc{.rect = TestRect(), .radius = 4.0F})
-            .IsOk());
-    EXPECT_TRUE(duct::dgui::DrawBorder(frame.Context(), TestRect(),
-                                       duct::dgui::StrokeRole::Accent, 4.0F, 1.0F)
+    EXPECT_TRUE(duct::dgui::DrawSurface(frame.Context(),
+                                        duct::dgui::SurfaceDesc{.rect = TestRect(), .radius = 4.0F})
+                    .IsOk());
+    EXPECT_TRUE(duct::dgui::DrawBorder(frame.Context(), TestRect(), duct::dgui::StrokeRole::Accent,
+                                       4.0F, 1.0F)
                     .IsOk());
     EXPECT_TRUE(duct::dgui::DrawVerticalAccent(frame.Context(), TestRect(),
                                                duct::dgui::StrokeRole::Accent, 3.0F)
@@ -500,8 +499,7 @@ TEST(DguiDrawContracts, TextElisionIsMeasuredUtf8SafeAndSupportsEndAndMiddleMode
     ASSERT_TRUE(endWidth.IsOk()) << endWidth.GetError().Message();
     EXPECT_LE(endWidth.Unwrap().x, narrowWidth);
 
-    auto middle =
-        canvas.ElideText(font, kAscii, narrowWidth, duct::dgui::TextElideMode::Middle);
+    auto middle = canvas.ElideText(font, kAscii, narrowWidth, duct::dgui::TextElideMode::Middle);
     ASSERT_TRUE(middle.IsOk()) << middle.GetError().Message();
     EXPECT_TRUE(middle.Unwrap().elided);
     EXPECT_NE(middle.Unwrap().text.find("\xE2\x80\xA6"), std::string::npos);
@@ -514,8 +512,8 @@ TEST(DguiDrawContracts, TextElisionIsMeasuredUtf8SafeAndSupportsEndAndMiddleMode
         auto sampleWidth = canvas.MeasureText(font, sample);
         ASSERT_TRUE(sampleWidth.IsOk()) << sampleWidth.GetError().Message();
         const float sampleMaximumWidth = sampleWidth.Unwrap().x * 0.5F;
-        auto elided = canvas.ElideText(font, sample, sampleMaximumWidth,
-                                       duct::dgui::TextElideMode::Middle);
+        auto elided =
+            canvas.ElideText(font, sample, sampleMaximumWidth, duct::dgui::TextElideMode::Middle);
         ASSERT_TRUE(elided.IsOk()) << elided.GetError().Message();
         EXPECT_TRUE(elided.Unwrap().elided);
         EXPECT_TRUE(IsValidUtf8(elided.Unwrap().text));
@@ -701,8 +699,7 @@ TEST(DguiDrawContracts, ForegroundCanvasRoutesDrawsAndRejectsInteraction) {
     const int windowVerticesBefore = window->VtxBuffer.Size;
     const int foregroundVerticesBefore = foreground->VtxBuffer.Size;
 
-    auto canvasResult =
-        duct::dgui::Canvas::Create(frame, duct::dgui::CanvasLayer::Foreground);
+    auto canvasResult = duct::dgui::Canvas::Create(frame, duct::dgui::CanvasLayer::Foreground);
     ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
     auto canvas = std::move(canvasResult).Unwrap();
     EXPECT_EQ(canvas.Layer(), duct::dgui::CanvasLayer::Foreground);
@@ -745,8 +742,7 @@ TEST(DguiDrawContracts, ForegroundCanvasClipScopeUsesForegroundStack) {
     ASSERT_NE(foreground, nullptr);
     const int windowClipDepth = window->_ClipRectStack.Size;
     const int foregroundClipDepth = foreground->_ClipRectStack.Size;
-    auto canvasResult =
-        duct::dgui::Canvas::Create(frame, duct::dgui::CanvasLayer::Foreground);
+    auto canvasResult = duct::dgui::Canvas::Create(frame, duct::dgui::CanvasLayer::Foreground);
     ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
     auto canvas = std::move(canvasResult).Unwrap();
 
@@ -943,17 +939,16 @@ TEST(DguiDrawContracts, CanvasDrawPrimitivesReturnResultAndValidateResources) {
     duct::dgui::Canvas inactiveCanvas;
 
     EXPECT_TRUE(inactiveCanvas
-                    .AddRectFilled(duct::dgui::Vec2{1.0F, 1.0F},
-                                   duct::dgui::Vec2{10.0F, 10.0F}, 0xFFFFFFFFU)
+                    .AddRectFilled(duct::dgui::Vec2{1.0F, 1.0F}, duct::dgui::Vec2{10.0F, 10.0F},
+                                   0xFFFFFFFFU)
                     .IsErr());
     EXPECT_TRUE(inactiveCanvas
                     .AddRectFilledMultiColor(duct::dgui::Vec2{1.0F, 1.0F},
                                              duct::dgui::Vec2{10.0F, 10.0F}, 0xFFFFFFFFU,
                                              0xFFFFFFFFU, 0xFFFFFFFFU, 0xFFFFFFFFU)
                     .IsErr());
-    EXPECT_TRUE(
-        inactiveCanvas.AddCircle(duct::dgui::Vec2{5.0F, 5.0F}, 4.0F, 0xFFFFFFFFU, 16, 1.0F)
-            .IsErr());
+    EXPECT_TRUE(inactiveCanvas.AddCircle(duct::dgui::Vec2{5.0F, 5.0F}, 4.0F, 0xFFFFFFFFU, 16, 1.0F)
+                    .IsErr());
     EXPECT_TRUE(
         inactiveCanvas.AddEllipseFilled({.x = 5.0F, .y = 5.0F}, {.x = 4.0F, .y = 2.0F}, 0xFFFFFFFFU)
             .IsErr());
@@ -990,8 +985,8 @@ TEST(DguiDrawContracts, CanvasDrawPrimitivesReturnResultAndValidateResources) {
     const auto font = themeTokens->fonts[static_cast<std::size_t>(duct::ui_theme::FontRole::Ui)];
 
     EXPECT_TRUE(canvas
-                    .AddRectFilled(duct::dgui::Vec2{1.0F, 1.0F},
-                                   duct::dgui::Vec2{10.0F, 10.0F}, 0xFFFFFFFFU)
+                    .AddRectFilled(duct::dgui::Vec2{1.0F, 1.0F}, duct::dgui::Vec2{10.0F, 10.0F},
+                                   0xFFFFFFFFU)
                     .IsOk());
     EXPECT_TRUE(canvas
                     .AddRectFilledMultiColor(duct::dgui::Vec2{1.0F, 1.0F},
@@ -1003,12 +998,9 @@ TEST(DguiDrawContracts, CanvasDrawPrimitivesReturnResultAndValidateResources) {
                                              duct::dgui::Vec2{1.0F, 10.0F}, 0xFF0000FFU,
                                              0xFF00FF00U, 0xFFFF0000U, 0xFFFFFFFFU)
                     .IsErr());
-    EXPECT_TRUE(
-        canvas.AddCircleFilled(duct::dgui::Vec2{5.0F, 5.0F}, 4.0F, 0xFFFFFFFFU, 16).IsOk());
-    EXPECT_TRUE(
-        canvas.AddCircle(duct::dgui::Vec2{5.0F, 5.0F}, 4.0F, 0xFFFFFFFFU, 16, 1.0F).IsOk());
-    EXPECT_TRUE(
-        canvas.AddCircle(duct::dgui::Vec2{5.0F, 5.0F}, 4.0F, 0xFFFFFFFFU, 2, 1.0F).IsErr());
+    EXPECT_TRUE(canvas.AddCircleFilled(duct::dgui::Vec2{5.0F, 5.0F}, 4.0F, 0xFFFFFFFFU, 16).IsOk());
+    EXPECT_TRUE(canvas.AddCircle(duct::dgui::Vec2{5.0F, 5.0F}, 4.0F, 0xFFFFFFFFU, 16, 1.0F).IsOk());
+    EXPECT_TRUE(canvas.AddCircle(duct::dgui::Vec2{5.0F, 5.0F}, 4.0F, 0xFFFFFFFFU, 2, 1.0F).IsErr());
     EXPECT_TRUE(
         canvas
             .AddEllipseFilled({.x = 5.0F, .y = 5.0F}, {.x = 4.0F, .y = 2.0F}, 0xFFFFFFFFU, 0.0F, 16)
@@ -1063,18 +1055,16 @@ TEST(DguiDrawContracts, CanvasDrawPrimitivesReturnResultAndValidateResources) {
                     .IsOk());
     EXPECT_TRUE(canvas.MeasureText(font, font.sizePx + 1.0F, "resampled draw size").IsErr());
     EXPECT_TRUE(canvas
-                    .AddText(font, font.sizePx + 1.0F, duct::dgui::Vec2{1.0F, 1.0F},
-                             0xFFFFFFFFU, "resampled draw size")
+                    .AddText(font, font.sizePx + 1.0F, duct::dgui::Vec2{1.0F, 1.0F}, 0xFFFFFFFFU,
+                             "resampled draw size")
                     .IsErr());
     EXPECT_TRUE(canvas.MeasureText(font, 0.0F, "invalid draw size").IsErr());
     EXPECT_TRUE(
-        canvas
-            .AddText(font, 0.0F, duct::dgui::Vec2{1.0F, 1.0F}, 0xFFFFFFFFU, "invalid draw size")
+        canvas.AddText(font, 0.0F, duct::dgui::Vec2{1.0F, 1.0F}, 0xFFFFFFFFU, "invalid draw size")
             .IsErr());
     EXPECT_TRUE(canvas
                     .AddImage(duct::ui_runtime::UiTextureHandle{}, duct::dgui::Vec2{1.0F, 1.0F},
-                              duct::dgui::Vec2{10.0F, 10.0F}, duct::dgui::UvRect{},
-                              0xFFFFFFFFU)
+                              duct::dgui::Vec2{10.0F, 10.0F}, duct::dgui::UvRect{}, 0xFFFFFFFFU)
                     .IsErr());
 
     auto ended = frame.End();
@@ -1159,8 +1149,7 @@ TEST(DguiDrawContracts, CanvasHitTargetRejectsMissingStableId) {
     auto canvas = std::move(canvasResult).Unwrap();
 
     auto hit = canvas.HitTarget(duct::dgui::HitTargetDesc{
-        .rect =
-            duct::dgui::Rect{.min = {.x = 1.0F, .y = 1.0F}, .max = {.x = 20.0F, .y = 20.0F}},
+        .rect = duct::dgui::Rect{.min = {.x = 1.0F, .y = 1.0F}, .max = {.x = 20.0F, .y = 20.0F}},
     });
     EXPECT_TRUE(hit.IsErr());
 
@@ -1222,22 +1211,21 @@ TEST(DguiDrawContracts, MainWorkAreaPlacementSupportsBorderlessCustomChromeRoot)
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     auto windowResult = duct::dgui::WindowScope::Begin(
-        frame,
-        duct::dgui::WindowDesc{.stableId = "duct.test.main_work_area",
-                                   .title = "Main Work Area",
-                                   .placement = duct::dgui::WindowPlacement::MainWorkArea,
-                                   .topInset = 32.0F,
-                                   .noSavedState = true,
-                                   .noTitleBar = true,
-                                   .noCollapse = true,
-                                   .noResize = true,
-                                   .noMove = true,
-                                   .noBringToFront = true,
-                                   .noNavigation = true,
-                                   .noScrollbar = true,
-                                   .noScrollWithMouse = true,
-                                   .noWindowBorder = true,
-                                   .menuBar = true});
+        frame, duct::dgui::WindowDesc{.stableId = "duct.test.main_work_area",
+                                      .title = "Main Work Area",
+                                      .placement = duct::dgui::WindowPlacement::MainWorkArea,
+                                      .topInset = 32.0F,
+                                      .noSavedState = true,
+                                      .noTitleBar = true,
+                                      .noCollapse = true,
+                                      .noResize = true,
+                                      .noMove = true,
+                                      .noBringToFront = true,
+                                      .noNavigation = true,
+                                      .noScrollbar = true,
+                                      .noScrollWithMouse = true,
+                                      .noWindowBorder = true,
+                                      .menuBar = true});
     ASSERT_TRUE(windowResult.IsOk()) << windowResult.GetError().Message();
     auto window = std::move(windowResult).Unwrap();
     ASSERT_TRUE(window.IsVisible());
@@ -1279,11 +1267,11 @@ TEST(DguiDrawContracts, NonModalPopupHonorsWindowBehaviorDescriptor) {
     ASSERT_TRUE(duct::dgui::OpenPopup(frame.Context(), "duct.test.popup.behavior").IsOk());
     auto popupResult = duct::dgui::PopupScope::Begin(
         frame.Context(), duct::dgui::PopupDesc{.stableId = "duct.test.popup.behavior",
-                                                   .initialSize = {173.0F, 91.0F},
-                                                   .noCollapse = true,
-                                                   .noSavedState = true,
-                                                   .noTitleBar = true,
-                                                   .noMove = true});
+                                               .initialSize = {173.0F, 91.0F},
+                                               .noCollapse = true,
+                                               .noSavedState = true,
+                                               .noTitleBar = true,
+                                               .noMove = true});
     ASSERT_TRUE(popupResult.IsOk()) << popupResult.GetError().Message();
     auto popup = std::move(popupResult).Unwrap();
     ASSERT_TRUE(popup.IsVisible());
@@ -1345,8 +1333,7 @@ TEST(DguiDrawContracts, ControlScopesRejectMissingStableId) {
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     auto popup = duct::dgui::PopupScope::Begin(frame.Context(), duct::dgui::PopupDesc{});
-    auto modal =
-        duct::dgui::PopupScope::BeginModal(frame.Context(), duct::dgui::PopupDesc{});
+    auto modal = duct::dgui::PopupScope::BeginModal(frame.Context(), duct::dgui::PopupDesc{});
     auto child = duct::dgui::ChildScope::Begin(
         frame.Context(), duct::dgui::ChildDesc{.size = duct::dgui::Vec2{40.0F, 40.0F}});
     auto open = duct::dgui::OpenPopup(frame.Context(), {});
@@ -1483,8 +1470,8 @@ TEST(DguiDrawContracts, ModalPopupRepeatOpenIsIdempotentAndPreservesDraft) {
     ASSERT_TRUE(duct::dgui::OpenPopup(firstFrame.Context(), "duct.test.modal.repeat").IsOk());
     auto firstModalResult = duct::dgui::PopupScope::BeginModal(
         firstFrame.Context(), duct::dgui::PopupDesc{.stableId = "duct.test.modal.repeat",
-                                                        .title = "Repeat Modal",
-                                                        .initialSize = {.x = 240.0F, .y = 120.0F}});
+                                                    .title = "Repeat Modal",
+                                                    .initialSize = {.x = 240.0F, .y = 120.0F}});
     ASSERT_TRUE(firstModalResult.IsOk()) << firstModalResult.GetError().Message();
     auto firstModal = std::move(firstModalResult).Unwrap();
     ASSERT_TRUE(firstModal.IsVisible());
@@ -1507,10 +1494,9 @@ TEST(DguiDrawContracts, ModalPopupRepeatOpenIsIdempotentAndPreservesDraft) {
     auto secondFrame = std::move(secondFrameResult).Unwrap();
     ASSERT_TRUE(duct::dgui::OpenPopup(secondFrame.Context(), "duct.test.modal.repeat").IsOk());
     auto secondModalResult = duct::dgui::PopupScope::BeginModal(
-        secondFrame.Context(),
-        duct::dgui::PopupDesc{.stableId = "duct.test.modal.repeat",
-                                  .title = "Repeat Modal",
-                                  .initialSize = {.x = 240.0F, .y = 120.0F}});
+        secondFrame.Context(), duct::dgui::PopupDesc{.stableId = "duct.test.modal.repeat",
+                                                     .title = "Repeat Modal",
+                                                     .initialSize = {.x = 240.0F, .y = 120.0F}});
     ASSERT_TRUE(secondModalResult.IsOk()) << secondModalResult.GetError().Message();
     auto secondModal = std::move(secondModalResult).Unwrap();
     ASSERT_TRUE(secondModal.IsVisible());
@@ -1538,14 +1524,14 @@ TEST(DguiDrawContracts, ModalPopupHonorsWindowBehaviorDescriptor) {
     ASSERT_TRUE(duct::dgui::OpenPopup(frame.Context(), "duct.test.modal.behavior").IsOk());
     auto modalResult = duct::dgui::PopupScope::BeginModal(
         frame.Context(), duct::dgui::PopupDesc{.stableId = "duct.test.modal.behavior",
-                                                   .title = "Behavior Modal",
-                                                   .initialSize = {.x = 240.0F, .y = 120.0F},
-                                                   .noSavedState = true,
-                                                   .noResize = true,
-                                                   .noMove = true,
-                                                   .noScrollbar = true,
-                                                   .noScrollWithMouse = true,
-                                                   .autoResize = false});
+                                               .title = "Behavior Modal",
+                                               .initialSize = {.x = 240.0F, .y = 120.0F},
+                                               .noSavedState = true,
+                                               .noResize = true,
+                                               .noMove = true,
+                                               .noScrollbar = true,
+                                               .noScrollWithMouse = true,
+                                               .autoResize = false});
     ASSERT_TRUE(modalResult.IsOk()) << modalResult.GetError().Message();
     auto modal = std::move(modalResult).Unwrap();
     ASSERT_TRUE(modal.IsVisible());
@@ -1621,8 +1607,8 @@ TEST(DguiDrawContracts, ModalPopupReportsEscapeAndEnterInteractions) {
     ASSERT_TRUE(duct::dgui::OpenPopup(enterFrame.Context(), "duct.test.modal.enter").IsOk());
     auto enterModalResult = duct::dgui::PopupScope::BeginModal(
         enterFrame.Context(), duct::dgui::PopupDesc{.stableId = "duct.test.modal.enter",
-                                                        .title = "Enter Modal",
-                                                        .activateDefaultActionOnEnter = true});
+                                                    .title = "Enter Modal",
+                                                    .activateDefaultActionOnEnter = true});
     ASSERT_TRUE(enterModalResult.IsOk()) << enterModalResult.GetError().Message();
     auto enterModal = std::move(enterModalResult).Unwrap();
     ASSERT_TRUE(enterModal.IsVisible());
@@ -1641,8 +1627,8 @@ TEST(DguiDrawContracts, ModalPopupReportsEscapeAndEnterInteractions) {
     ASSERT_TRUE(duct::dgui::OpenPopup(escapeFrame.Context(), "duct.test.modal.escape").IsOk());
     auto escapeModalResult = duct::dgui::PopupScope::BeginModal(
         escapeFrame.Context(), duct::dgui::PopupDesc{.stableId = "duct.test.modal.escape",
-                                                         .title = "Escape Modal",
-                                                         .closeOnEscape = true});
+                                                     .title = "Escape Modal",
+                                                     .closeOnEscape = true});
     ASSERT_TRUE(escapeModalResult.IsOk()) << escapeModalResult.GetError().Message();
     auto escapeModal = std::move(escapeModalResult).Unwrap();
     ASSERT_TRUE(escapeModal.IsVisible());
@@ -1704,10 +1690,10 @@ TEST(DguiDrawContracts, ControlsInputAndSelectValidatePublicDesc) {
     auto missingId = duct::dgui::SelectOption(frame.Context(), duct::dgui::SelectOptionDesc{
                                                                    .label = "Option",
                                                                });
-    auto missingLabel = duct::dgui::SelectOption(
-        frame.Context(), duct::dgui::SelectOptionDesc{
-                             .id = duct::dgui::Id{.value = "test.option"},
-                         });
+    auto missingLabel =
+        duct::dgui::SelectOption(frame.Context(), duct::dgui::SelectOptionDesc{
+                                                      .id = duct::dgui::Id{.value = "test.option"},
+                                                  });
     auto invalidFont = duct::dgui::SelectOption(
         frame.Context(), duct::dgui::SelectOptionDesc{
                              .id = duct::dgui::Id{.value = "test.option.invalid_font"},
@@ -1988,8 +1974,8 @@ TEST(DguiDrawContracts, StyleScopeRejectsInvalidDescriptionWithoutPushingNativeS
     EXPECT_TRUE(invalidPadding.IsErr());
     auto invalidScrollbar =
         duct::dgui::StyleScope::Begin(frame.Context(), duct::dgui::StyleScopeDesc{
-                                                               .scrollbarSize = -1.0F,
-                                                           });
+                                                           .scrollbarSize = -1.0F,
+                                                       });
     EXPECT_TRUE(invalidScrollbar.IsErr());
     EXPECT_EQ(GImGui->ColorStack.Size, initialColorStackSize);
     EXPECT_EQ(GImGui->StyleVarStack.Size, initialStyleVarStackSize);
@@ -2020,11 +2006,11 @@ TEST(DguiDrawContracts, FrameAbortUnwindsSemanticScopes) {
                              });
         ASSERT_TRUE(styleResult.IsOk()) << styleResult.GetError().Message();
         auto style = std::move(styleResult).Unwrap();
-        auto childResult = duct::dgui::ChildScope::Begin(
-            frame.Context(), duct::dgui::ChildDesc{
-                                 .stableId = "duct.test.abort.child",
-                                 .size = duct::dgui::Vec2{48.0F, 48.0F},
-                             });
+        auto childResult = duct::dgui::ChildScope::Begin(frame.Context(),
+                                                         duct::dgui::ChildDesc{
+                                                             .stableId = "duct.test.abort.child",
+                                                             .size = duct::dgui::Vec2{48.0F, 48.0F},
+                                                         });
         ASSERT_TRUE(childResult.IsOk()) << childResult.GetError().Message();
         auto child = std::move(childResult).Unwrap();
 
@@ -2204,12 +2190,12 @@ TEST(DguiDrawContracts, WindowScopeDestructorSkipsEndAfterFrameAbort) {
     auto frame = std::move(frameResult).Unwrap();
 
     {
-        auto windowResult = duct::dgui::WindowScope::Begin(
-            frame, duct::dgui::WindowDesc{
-                       .stableId = "duct.test.scope.rollback.window",
-                       .title = "Scope Rollback Window",
-                       .noSavedState = true,
-                   });
+        auto windowResult =
+            duct::dgui::WindowScope::Begin(frame, duct::dgui::WindowDesc{
+                                                      .stableId = "duct.test.scope.rollback.window",
+                                                      .title = "Scope Rollback Window",
+                                                      .noSavedState = true,
+                                                  });
         ASSERT_TRUE(windowResult.IsOk()) << windowResult.GetError().Message();
         auto window = std::move(windowResult).Unwrap();
 
@@ -2256,6 +2242,8 @@ TEST(DguiDrawContracts, ReverseOrderScopeMoveAssignRecordsWithoutTerminating) {
 
     auto ended = frame.End();
     EXPECT_TRUE(ended.IsErr());
+    EXPECT_EQ(ended.GetError().Message(), "DGUI semantic scopes must close in reverse order");
+    EXPECT_TRUE(frame.IsActive());
     auto aborted = frame.Abort();
     EXPECT_TRUE(aborted.IsOk()) << aborted.GetError().Message();
     EndTestWindow();
@@ -2367,18 +2355,15 @@ TEST(DguiDrawContracts, ControlLayoutRequiresActiveContext) {
     auto inactiveFrame = duct::dgui::Frame{};
     const auto& context = inactiveFrame.Context();
 
+    EXPECT_TRUE(duct::dgui::SetCursorScreenPosition(context, duct::dgui::Vec2{1.0F, 1.0F}).IsErr());
     EXPECT_TRUE(
-        duct::dgui::SetCursorScreenPosition(context, duct::dgui::Vec2{1.0F, 1.0F}).IsErr());
-    EXPECT_TRUE(duct::dgui::SetPointerCursorShape(
-                    context, duct::dgui::PointerCursorShape::ResizeEastWest)
-                    .IsErr());
+        duct::dgui::SetPointerCursorShape(context, duct::dgui::PointerCursorShape::ResizeEastWest)
+            .IsErr());
     EXPECT_TRUE(duct::dgui::SetNextItemWidth(context, 10.0F).IsErr());
-    EXPECT_TRUE(
-        duct::dgui::SetNextWindowPosition(context, duct::dgui::Vec2{1.0F, 1.0F}).IsErr());
+    EXPECT_TRUE(duct::dgui::SetNextWindowPosition(context, duct::dgui::Vec2{1.0F, 1.0F}).IsErr());
     EXPECT_TRUE(duct::dgui::SetNextWindowSize(context, duct::dgui::Vec2{10.0F, 10.0F}).IsErr());
     EXPECT_TRUE(duct::dgui::Spacing(context).IsErr());
-    EXPECT_TRUE(
-        duct::dgui::KeyPressed(inactiveFrame.Context(), duct::dgui::Key::Escape).IsErr());
+    EXPECT_TRUE(duct::dgui::KeyPressed(inactiveFrame.Context(), duct::dgui::Key::Escape).IsErr());
     EXPECT_TRUE(duct::dgui::QueryInputState(inactiveFrame.Context()).IsErr());
     EXPECT_TRUE(duct::dgui::Dummy(context, duct::dgui::Vec2{1.0F, 1.0F}).IsErr());
 }
@@ -2399,28 +2384,26 @@ TEST(DguiDrawContracts, CanvasLayoutAndDguiKeyQueriesValidatePublicInputs) {
 
     const float nan = std::numeric_limits<float>::quiet_NaN();
     EXPECT_TRUE(
-        duct::dgui::SetCursorScreenPosition(frame.Context(), duct::dgui::Vec2{nan, 0.0F})
-            .IsErr());
+        duct::dgui::SetCursorScreenPosition(frame.Context(), duct::dgui::Vec2{nan, 0.0F}).IsErr());
     EXPECT_TRUE(duct::dgui::SetNextItemWidth(frame.Context(), -1.0F).IsErr());
-    EXPECT_TRUE(duct::dgui::SetNextWindowPosition(frame.Context(), duct::dgui::Vec2{0.0F, nan})
-                    .IsErr());
+    EXPECT_TRUE(
+        duct::dgui::SetNextWindowPosition(frame.Context(), duct::dgui::Vec2{0.0F, nan}).IsErr());
     EXPECT_TRUE(
         duct::dgui::SetNextWindowSize(frame.Context(), duct::dgui::Vec2{-1.0F, 10.0F}).IsErr());
     EXPECT_TRUE(duct::dgui::Dummy(frame.Context(), duct::dgui::Vec2{1.0F, -1.0F}).IsErr());
 
     EXPECT_TRUE(
-        duct::dgui::SetCursorScreenPosition(frame.Context(), duct::dgui::Vec2{4.0F, 4.0F})
-            .IsOk());
-    EXPECT_TRUE(duct::dgui::SetPointerCursorShape(
-                    frame.Context(), duct::dgui::PointerCursorShape::ResizeEastWest)
+        duct::dgui::SetCursorScreenPosition(frame.Context(), duct::dgui::Vec2{4.0F, 4.0F}).IsOk());
+    EXPECT_TRUE(duct::dgui::SetPointerCursorShape(frame.Context(),
+                                                  duct::dgui::PointerCursorShape::ResizeEastWest)
                     .IsOk());
     EXPECT_EQ(ImGui::GetMouseCursor(), ImGuiMouseCursor_ResizeEW);
-    EXPECT_TRUE(duct::dgui::SetPointerCursorShape(
-                    frame.Context(), static_cast<duct::dgui::PointerCursorShape>(255))
+    EXPECT_TRUE(duct::dgui::SetPointerCursorShape(frame.Context(),
+                                                  static_cast<duct::dgui::PointerCursorShape>(255))
                     .IsErr());
     EXPECT_TRUE(duct::dgui::SetNextItemWidth(frame.Context(), 20.0F).IsOk());
-    EXPECT_TRUE(duct::dgui::SetNextWindowPosition(frame.Context(), duct::dgui::Vec2{8.0F, 8.0F})
-                    .IsOk());
+    EXPECT_TRUE(
+        duct::dgui::SetNextWindowPosition(frame.Context(), duct::dgui::Vec2{8.0F, 8.0F}).IsOk());
     EXPECT_TRUE(
         duct::dgui::SetNextWindowSize(frame.Context(), duct::dgui::Vec2{40.0F, 0.0F}).IsOk());
     EXPECT_TRUE(duct::dgui::Spacing(frame.Context()).IsOk());
@@ -2471,11 +2454,10 @@ TEST(DguiDrawContracts, TypedInputQueriesExposeKeysModifiersAndTextInputOwnershi
     io.MouseWheel = 1.25F;
     io.DisplayFramebufferScale = ImVec2{2.0F, 2.0F};
 
-    for (const auto key :
-         {duct::dgui::Key::Q, duct::dgui::Key::A, duct::dgui::Key::N,
-          duct::dgui::Key::Insert, duct::dgui::Key::Enter, duct::dgui::Key::Tab,
-          duct::dgui::Key::Backspace, duct::dgui::Key::Delete, duct::dgui::Key::F2,
-          duct::dgui::Key::UpArrow, duct::dgui::Key::DownArrow}) {
+    for (const auto key : {duct::dgui::Key::Q, duct::dgui::Key::A, duct::dgui::Key::N,
+                           duct::dgui::Key::Insert, duct::dgui::Key::Enter, duct::dgui::Key::Tab,
+                           duct::dgui::Key::Backspace, duct::dgui::Key::Delete, duct::dgui::Key::F2,
+                           duct::dgui::Key::UpArrow, duct::dgui::Key::DownArrow}) {
         auto pressed = duct::dgui::KeyPressed(frame.Context(), key, false);
         ASSERT_TRUE(pressed.IsOk()) << pressed.GetError().Message();
         EXPECT_TRUE(pressed.Unwrap().pressed);
@@ -2484,8 +2466,7 @@ TEST(DguiDrawContracts, TypedInputQueriesExposeKeysModifiersAndTextInputOwnershi
     ASSERT_TRUE(notPressed.IsOk()) << notPressed.GetError().Message();
     EXPECT_FALSE(notPressed.Unwrap().pressed);
     EXPECT_TRUE(
-        duct::dgui::KeyPressed(frame.Context(), static_cast<duct::dgui::Key>(255), false)
-            .IsErr());
+        duct::dgui::KeyPressed(frame.Context(), static_cast<duct::dgui::Key>(255), false).IsErr());
 
     auto input = duct::dgui::QueryInputState(frame.Context());
     ASSERT_TRUE(input.IsOk()) << input.GetError().Message();
@@ -2525,9 +2506,9 @@ TEST(DguiDrawContracts, MenuScopesRequireActiveWindowAndUseRaii) {
     auto frame = std::move(frameResult).Unwrap();
     auto windowResult = duct::dgui::WindowScope::Begin(
         frame, duct::dgui::WindowDesc{.stableId = "duct.test.menu.window",
-                                          .title = "Menu Window",
-                                          .noSavedState = true,
-                                          .menuBar = true});
+                                      .title = "Menu Window",
+                                      .noSavedState = true,
+                                      .menuBar = true});
     ASSERT_TRUE(windowResult.IsOk()) << windowResult.GetError().Message();
     auto window = std::move(windowResult).Unwrap();
     ASSERT_TRUE(window.IsActive());
@@ -2543,12 +2524,10 @@ TEST(DguiDrawContracts, MenuScopesRequireActiveWindowAndUseRaii) {
         ASSERT_TRUE(menuResult.IsOk()) << menuResult.GetError().Message();
         auto menu = std::move(menuResult).Unwrap();
         if (menu.IsVisible()) {
-            auto missingItem =
-                duct::dgui::MenuItem(frame.Context(), duct::dgui::MenuItemDesc{});
+            auto missingItem = duct::dgui::MenuItem(frame.Context(), duct::dgui::MenuItemDesc{});
             EXPECT_TRUE(missingItem.IsErr());
             auto item = duct::dgui::MenuItem(
-                frame.Context(),
-                duct::dgui::MenuItemDesc{.label = "Save", .shortcut = "Ctrl+S"});
+                frame.Context(), duct::dgui::MenuItemDesc{.label = "Save", .shortcut = "Ctrl+S"});
             ASSERT_TRUE(item.IsOk()) << item.GetError().Message();
             EXPECT_FALSE(item.Unwrap().activated);
             EXPECT_TRUE(menu.End().IsOk());
@@ -2576,8 +2555,8 @@ TEST(DguiDrawContracts, TreeNodeScopeRequiresStableIdentityAndUsesRaii) {
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
 
-    auto missingId = duct::dgui::TreeNodeScope::Begin(
-        frame.Context(), duct::dgui::TreeNodeDesc{.label = "Entity"});
+    auto missingId = duct::dgui::TreeNodeScope::Begin(frame.Context(),
+                                                      duct::dgui::TreeNodeDesc{.label = "Entity"});
     auto missingLabel = duct::dgui::TreeNodeScope::Begin(
         frame.Context(), duct::dgui::TreeNodeDesc{
                              .id = duct::dgui::Id{.value = "scene.entity.test"},
@@ -2622,20 +2601,20 @@ TEST(DguiDrawContracts, PropertyEditControlsRequireStableIdentity) {
         frame.Context(), duct::dgui::Int32EditDesc{.label = "Count", .value = 1});
     auto missingFloat = duct::dgui::FloatEdit(
         frame.Context(), duct::dgui::FloatEditDesc{.label = "Speed", .value = 1.0F});
-    auto missingFloat3 = duct::dgui::Float3Edit(
-        frame.Context(), duct::dgui::Float3EditDesc{.label = "Position"});
+    auto missingFloat3 =
+        duct::dgui::Float3Edit(frame.Context(), duct::dgui::Float3EditDesc{.label = "Position"});
 
     EXPECT_TRUE(missingBool.IsErr());
     EXPECT_TRUE(missingInt.IsErr());
     EXPECT_TRUE(missingFloat.IsErr());
     EXPECT_TRUE(missingFloat3.IsErr());
 
-    auto valid = duct::dgui::FloatEdit(frame.Context(),
-                                       duct::dgui::FloatEditDesc{
-                                           .id = duct::dgui::Id{.value = "inspector.speed"},
-                                           .label = "Speed",
-                                           .value = 1.0F,
-                                       });
+    auto valid =
+        duct::dgui::FloatEdit(frame.Context(), duct::dgui::FloatEditDesc{
+                                                   .id = duct::dgui::Id{.value = "inspector.speed"},
+                                                   .label = "Speed",
+                                                   .value = 1.0F,
+                                               });
     ASSERT_TRUE(valid.IsOk()) << valid.GetError().Message();
     EXPECT_FALSE(valid.Unwrap().interaction.edited);
 

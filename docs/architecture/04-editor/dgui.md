@@ -220,8 +220,9 @@ Workspace 也仍会消费这些 observation。这个事实在目标迁移完成�
 Host/pane 与 nested DGUI scope（Child、Style、Popup、Group、Id、Menu、Tree、Window、Clip、
 Auxiliary）的显式 `End()` 保持严格且可失败；析构与 move-overwrite 只执行 no-throw rollback。dock
 host/pane 把 cleanup failure 延迟到下一次 `BeginHost`；普通 nested scope 把第一个失败记在 Runtime
-上，由随后的 `Frame::End()` 返回，`Frame::Abort()` 丢弃该槽。帧已经 Abort/失效时析构只松手，不记新
-错误。RAII cleanup 不得调用 `terminate`，所以 surface/UI frame 错误仍能进入 Editor 的
+上，由随后的 `Frame::End()` 返回——栈上仍有残留时也优先交出该槽，帧保持 active、栈不动，交给
+`Abort()` 收摊；没有槽才报 open scopes。`Frame::Abort()` 丢弃该槽。帧已经 Abort/失效时析构只松手，
+不记新错误。RAII cleanup 不得调用 `terminate`，所以 surface/UI frame 错误仍能进入 Editor 的
 abort-current-frame、保留上一帧并显示错误横幅的恢复路径。`Frame` 漏调用 `End()` 仍是 contract
 violation。
 
