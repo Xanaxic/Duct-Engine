@@ -73,6 +73,8 @@ set(DUCT_EDITOR_APP_SOURCES
     product/editor_product_frame_snapshot.cpp
     product/editor_product_style_sheet.h
     product/editor_product_style_sheet.cpp
+    product/editor_product_floating_tool_windows.h
+    product/editor_product_floating_tool_windows.cpp
     product/editor_product_surface.h
     product/editor_product_surface.cpp
     product/composition/editor_product_main_menu.h

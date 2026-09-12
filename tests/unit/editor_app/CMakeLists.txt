@@ -213,7 +213,9 @@ if(UNIX AND NOT APPLE)
 endif()
 
 duct_add_gtest(duct_test_editor_product_projection
-    SOURCES test_editor_product_projection.cpp
+    SOURCES
+        test_editor_product_projection.cpp
+        test_editor_product_floating_tool_windows.cpp
     LIBS
         duct_editor_app
         duct_application

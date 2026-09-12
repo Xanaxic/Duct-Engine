@@ -67,7 +67,8 @@ Application / platform / RHI
 
 当前实现位于：
 
-- `editor-app/app/product/editor_product_surface.cpp`：浮窗 materialization、Chrome、命中、动作路由；
+- `editor-app/app/product/editor_product_floating_tool_windows.*`：accepted root 对照、Chrome 登记/注销、运行态映射、placement 过滤、辅窗/标题栏/内容组合；
+- `editor-app/app/product/editor_product_surface.cpp`：主窗组合、当帧意图累加器、调用浮窗 Compose；
 - `editor-app/app/workspace/editor_workspace_session.*`：detach、redock、close、placement 与持久化 dirty；
 - `engine/ui/dgui/dgui_auxiliary_host_window.*`：Duct-owned auxiliary host scope；
 - `editor-app/app/render/editor_product_ui_host.*`：managed viewport query、Chrome 配置、maximize/restore；
@@ -85,9 +86,7 @@ Application / platform / RHI
 | `platform::WindowId` | Platform / backend | native Window | 否 |
 | presentation target | RHI / Application / backend | GPU presentation | 否 |
 
-`ProductSurface` 只保留当前帧所需的 `FloatingToolWindowRuntime` 映射：product floating id、DGUI viewport、
-platform Window 和内容矩形。它不是第二份布局状态；根从 Accepted State 消失后映射随即注销并交给 backend
-退休。
+`ProductSurface` 持有 app-private `FloatingToolWindows`，其中的 `FloatingToolWindowRuntime` 只映射当前进程所需的 product floating id、DGUI viewport、platform Window 和内容矩形。它不是第二份布局状态；根从 Accepted State 消失后映射随即注销并交给 backend 退休。
 
 ## 4. Drag 与 redock
 
