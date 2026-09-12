@@ -161,6 +161,26 @@ constexpr log::Category kLogCategory{"EditorApp"};
 }
 } // namespace
 
+auto detail::ResolveFailedWorkspaceRunOutcome(
+    Error failure, const std::shared_ptr<app::StartupTransaction>& startupTransaction)
+    -> Result<WorkspaceRunOutcome> {
+    if (startupTransaction == nullptr) {
+        return Result<WorkspaceRunOutcome>::Err(std::move(failure));
+    }
+    if (failure.Code() == ErrorCode::OperationCancelled &&
+        startupTransaction->PendingAbortReason().has_value()) {
+        return Result<WorkspaceRunOutcome>::Ok(WorkspaceUserExit{});
+    }
+    auto activeGate = startupTransaction->ActiveGateId();
+    if (!activeGate.has_value()) {
+        return Result<WorkspaceRunOutcome>::Err(std::move(failure));
+    }
+    return Result<WorkspaceRunOutcome>::Ok(WorkspaceStartupFailed{
+        .gateId = std::move(*activeGate),
+        .failure = std::move(failure),
+    });
+}
+
 auto detail::ResolveSuccessfulWorkspaceRunOutcome(
     const std::shared_ptr<app::StartupTransaction>& startupTransaction)
     -> Result<WorkspaceRunOutcome> {
@@ -246,40 +266,14 @@ auto RunEditor(const WorkspaceLaunchDesc& launchDesc) -> duct::Result<WorkspaceR
 
     auto appResult = app::Application::Create(desc);
     if (appResult.IsErr()) {
-        if (launchDesc.startupTransaction != nullptr &&
-            appResult.GetError().Code() == ErrorCode::OperationCancelled &&
-            launchDesc.startupTransaction->PendingAbortReason().has_value()) {
-            return Result<WorkspaceRunOutcome>::Ok(WorkspaceUserExit{});
-        }
-        if (launchDesc.startupTransaction != nullptr) {
-            auto activeGate = launchDesc.startupTransaction->ActiveGateId();
-            if (activeGate.has_value()) {
-                return Result<WorkspaceRunOutcome>::Ok(WorkspaceStartupFailed{
-                    .gateId = std::move(*activeGate),
-                    .failure = std::move(appResult).TakeError(),
-                });
-            }
-        }
-        return Result<WorkspaceRunOutcome>::Err(std::move(appResult).TakeError());
+        return detail::ResolveFailedWorkspaceRunOutcome(std::move(appResult).TakeError(),
+                                                        launchDesc.startupTransaction);
     }
     auto application = std::move(appResult).Unwrap();
     auto runResult = application.Run();
     if (runResult.IsErr()) {
-        if (launchDesc.startupTransaction != nullptr &&
-            runResult.GetError().Code() == ErrorCode::OperationCancelled &&
-            launchDesc.startupTransaction->PendingAbortReason().has_value()) {
-            return Result<WorkspaceRunOutcome>::Ok(WorkspaceUserExit{});
-        }
-        if (launchDesc.startupTransaction != nullptr) {
-            auto activeGate = launchDesc.startupTransaction->ActiveGateId();
-            if (activeGate.has_value()) {
-                return Result<WorkspaceRunOutcome>::Ok(WorkspaceStartupFailed{
-                    .gateId = std::move(*activeGate),
-                    .failure = std::move(runResult).TakeError(),
-                });
-            }
-        }
-        return Result<WorkspaceRunOutcome>::Err(std::move(runResult).TakeError());
+        return detail::ResolveFailedWorkspaceRunOutcome(std::move(runResult).TakeError(),
+                                                        launchDesc.startupTransaction);
     }
     return detail::ResolveSuccessfulWorkspaceRunOutcome(launchDesc.startupTransaction);
 }

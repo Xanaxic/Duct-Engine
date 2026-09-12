@@ -1134,6 +1134,15 @@ R02.1 | 已验收 | HEAD 9a32ae2c / 未提交 pending 入口消费
 缺口：无。
 ```
 
+```text
+R06.1 | 已验收（局部翻译重构） | HEAD afab0841 / 未提交启动失败结果翻译
+删除的维护障碍：RunEditor 的 Create/Run 失败不再各自维护取消、active gate 与普通错误三路规则；两处立即调用已有 app-private detail 接缝中的 ResolveFailedWorkspaceRunOutcome。
+保留合同：取消且有 pending abort 优先返回 UserExit；否则按当前 active gate 返回 StartupFailed 或传播原 Error。未预缓存事务状态；成功状态判定、Application 存活期和后端合同不变。
+验证：duct_test_editor_run_outcome 及依赖 duct_editor_app 增量构建成功；CTest 15/15（8 个既有成功状态、7 个失败翻译用例）；error policy、diff check 通过。新增改动格式已核对；editor_app.cpp:117 的既有格式问题保留。未启动真实窗口/GPU，本批不以单元测试证明端到端启动。
+阅读验收：DeepSeek 执行，Codex 核对实际 diff、两个产品调用点、事务查询及 Ninja/CTest 原始记录；失败规则集中，未向调用方转移新状态或协议。
+摩擦：watchdog 需 PowerShell 7，Windows PowerShell 5.1 的 ArgumentList 不兼容；本批使用 pwsh 7 完成验证。
+```
+
 ### R00.1 未完义务索引
 
 **仍未完（行为 / 人工门 / 已裁定未施工）**

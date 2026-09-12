@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <memory>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -10,10 +11,18 @@
 
 namespace {
 
+constexpr std::string_view kFailureMessage = "injected application failure";
+constexpr std::string_view kFailureContext = "starting editor application";
+
 struct StartupFixture final {
     std::shared_ptr<duct::app::StartupTransaction> transaction;
     std::vector<duct::app::StartupGateSpec> plan;
 };
+
+auto MakeFailure(duct::ErrorCode code, duct::ErrorSubsystem subsystem) -> duct::Error {
+    return duct::Error(code, std::string(kFailureMessage), subsystem)
+        .WithContext(std::string(kFailureContext));
+}
 
 auto CreateStartupFixture() -> StartupFixture {
     std::vector<duct::app::StartupGateSpec> plan;
@@ -38,6 +47,31 @@ void ExpectInvariantFailure(duct::Result<duct::editor::WorkspaceRunOutcome>& res
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidState);
     EXPECT_EQ(result.GetError().Subsystem(), duct::ErrorSubsystem::Editor);
     EXPECT_NE(result.GetError().Message().find(stateName), std::string_view::npos);
+}
+
+void ExpectOriginalFailure(duct::Result<duct::editor::WorkspaceRunOutcome>& result,
+                           duct::ErrorCode code, duct::ErrorSubsystem subsystem) {
+    ASSERT_TRUE(result.IsErr());
+    const auto& error = result.GetError();
+    EXPECT_EQ(error.Code(), code);
+    EXPECT_EQ(error.Subsystem(), subsystem);
+    EXPECT_EQ(error.Message(), kFailureMessage);
+    ASSERT_EQ(error.Contexts().size(), 1u);
+    EXPECT_EQ(error.Contexts().front().message, kFailureContext);
+}
+
+void ExpectStartupFailure(duct::Result<duct::editor::WorkspaceRunOutcome>& result,
+                          const duct::app::StartupGateId& gateId, duct::ErrorCode code,
+                          duct::ErrorSubsystem subsystem) {
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    const auto* startupFailed = std::get_if<duct::editor::WorkspaceStartupFailed>(&result.Unwrap());
+    ASSERT_NE(startupFailed, nullptr);
+    EXPECT_EQ(startupFailed->gateId, gateId);
+    EXPECT_EQ(startupFailed->failure.Code(), code);
+    EXPECT_EQ(startupFailed->failure.Subsystem(), subsystem);
+    EXPECT_EQ(startupFailed->failure.Message(), kFailureMessage);
+    ASSERT_EQ(startupFailed->failure.Contexts().size(), 1u);
+    EXPECT_EQ(startupFailed->failure.Contexts().front().message, kFailureContext);
 }
 
 } // namespace
@@ -120,4 +154,84 @@ TEST(EditorRunOutcomeTest, FailedSuccessfulRunIsInvariantFailure) {
     auto result = duct::editor::detail::ResolveSuccessfulWorkspaceRunOutcome(startup.transaction);
 
     ExpectInvariantFailure(result, "Failed");
+}
+
+TEST(EditorRunOutcomeTest, UnmanagedFailurePropagatesOriginalError) {
+    std::shared_ptr<duct::app::StartupTransaction> unmanaged;
+
+    auto result = duct::editor::detail::ResolveFailedWorkspaceRunOutcome(
+        MakeFailure(duct::ErrorCode::BackendFailure, duct::ErrorSubsystem::Rendering), unmanaged);
+
+    ExpectOriginalFailure(result, duct::ErrorCode::BackendFailure, duct::ErrorSubsystem::Rendering);
+}
+
+TEST(EditorRunOutcomeTest, ManagedFailureWithoutActiveGatePropagatesOriginalError) {
+    auto startup = CreateStartupFixture();
+
+    auto result = duct::editor::detail::ResolveFailedWorkspaceRunOutcome(
+        MakeFailure(duct::ErrorCode::BackendFailure, duct::ErrorSubsystem::Rendering),
+        startup.transaction);
+
+    ExpectOriginalFailure(result, duct::ErrorCode::BackendFailure, duct::ErrorSubsystem::Rendering);
+}
+
+TEST(EditorRunOutcomeTest, CancelledFailureWithPendingAbortIsUserExit) {
+    auto startup = CreateStartupFixture();
+    startup.transaction->RequestUserQuit();
+
+    auto result = duct::editor::detail::ResolveFailedWorkspaceRunOutcome(
+        MakeFailure(duct::ErrorCode::OperationCancelled, duct::ErrorSubsystem::Application),
+        startup.transaction);
+
+    ExpectUserExit(result);
+}
+
+TEST(EditorRunOutcomeTest, CancelledFailureWithoutPendingAbortOrActiveGatePropagatesOriginalError) {
+    auto startup = CreateStartupFixture();
+
+    auto result = duct::editor::detail::ResolveFailedWorkspaceRunOutcome(
+        MakeFailure(duct::ErrorCode::OperationCancelled, duct::ErrorSubsystem::Application),
+        startup.transaction);
+
+    ExpectOriginalFailure(result, duct::ErrorCode::OperationCancelled,
+                          duct::ErrorSubsystem::Application);
+}
+
+TEST(EditorRunOutcomeTest, CancelledFailureWithoutPendingAbortUsesActiveGate) {
+    auto startup = CreateStartupFixture();
+    auto writer = startup.transaction->CreateGateWriter(startup.plan).Unwrap();
+    ASSERT_TRUE(writer.BeginGate(startup.plan.front().id).IsOk());
+
+    auto result = duct::editor::detail::ResolveFailedWorkspaceRunOutcome(
+        MakeFailure(duct::ErrorCode::OperationCancelled, duct::ErrorSubsystem::Application),
+        startup.transaction);
+
+    ExpectStartupFailure(result, startup.plan.front().id, duct::ErrorCode::OperationCancelled,
+                         duct::ErrorSubsystem::Application);
+}
+
+TEST(EditorRunOutcomeTest, ActiveGateFailureUsesStartupFailure) {
+    auto startup = CreateStartupFixture();
+    auto writer = startup.transaction->CreateGateWriter(startup.plan).Unwrap();
+    ASSERT_TRUE(writer.BeginGate(startup.plan.front().id).IsOk());
+
+    auto result = duct::editor::detail::ResolveFailedWorkspaceRunOutcome(
+        MakeFailure(duct::ErrorCode::BackendFailure, duct::ErrorSubsystem::Rendering),
+        startup.transaction);
+
+    ExpectStartupFailure(result, startup.plan.front().id, duct::ErrorCode::BackendFailure,
+                         duct::ErrorSubsystem::Rendering);
+}
+
+TEST(EditorRunOutcomeTest, CancellationWithPendingAbortTakesPriorityOverActiveGate) {
+    auto startup = CreateStartupFixture();
+    auto writer = startup.transaction->CreateGateWriter(startup.plan).Unwrap();
+    ASSERT_TRUE(writer.BeginGate(startup.plan.front().id).IsOk());
+    startup.transaction->RequestUserQuit();
+
+    auto result = duct::editor::detail::ResolveFailedWorkspaceRunOutcome(
+        MakeFailure(duct::ErrorCode::OperationCancelled, duct::ErrorSubsystem::Application),
+        startup.transaction);
+
+    ExpectUserExit(result);
 }
