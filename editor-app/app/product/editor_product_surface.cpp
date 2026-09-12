@@ -145,6 +145,8 @@ struct ProductChromeInteractions {
     dgui::Vec2 windowMenuPopupOrigin{};
 };
 
+// Cross-frame UI preference. Commit writes it back only after intents apply; Abort
+// leaves it unchanged.
 struct ProductUiState {
     WorkspacePage activePage = WorkspacePage::Scene;
     BuildConfiguration buildConfiguration = BuildConfiguration::Debug;
@@ -160,6 +162,7 @@ struct ProductUiState {
     std::optional<AssetBrowserVisualReview> assetBrowserVisualReview{};
 };
 
+// This Draw's solved geometry plus the generation stamped into Workspace intents.
 struct PendingWorkspaceGeometry {
     std::optional<workspace::Geometry> geometry{};
     std::uint64_t generation = 0;
@@ -172,6 +175,9 @@ struct FloatingToolWindowRuntime {
     std::optional<workspace::LogicalRect> contentRect{};
 };
 
+// This-frame freeze: projections and intents from Draw. Created on Draw success, taken
+// by Commit on entry, discarded by Abort. outputLog borrows Impl::outputLogStore only
+// while this object is alive.
 struct PendingProductFrame {
     std::uint64_t sceneDocumentGeneration = 0;
     std::optional<SceneProjection> scene{};
@@ -1450,6 +1456,8 @@ struct ProductSurface::Impl {
     workspace::Session* workspaceSession = nullptr;
     ScenePaneFrameContext* paneFrameContext = nullptr;
     SceneWorkspacePaneKeys paneKeys{};
+    // Cross-frame waits (catalog, path form, folder edit). Draw may poll these
+    // before pending exists; Abort does not roll them back.
     std::optional<AssetBrowserCatalog> assetCatalog{};
     std::shared_ptr<const ProjectAssetSnapshot> assetSnapshot{};
     std::string assetUnavailableReason{};
@@ -1614,6 +1622,7 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
                                  ErrorSubsystem::Editor);
     }
     const float uiScale = layoutScale.Value();
+    // Receipts for in-flight asset waits are applied here, before this frame's pending exists.
     if (impl_->assetPathForm &&
         impl_->assetPathForm->dialog.phase == AssetPathDialogPhase::Preparing) {
         if (PublishFolderTrashPreview(impl_->assetPathForm->dialog,
@@ -2057,6 +2066,8 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
     if (!impl_ || !impl_->pending.has_value()) {
         return InvalidState<void>("Editor product surface has no frame to commit");
     }
+    auto pending = std::move(*impl_->pending);
+    impl_->pending.reset();
     if (desc.engine == nullptr || desc.engine->window == nullptr ||
         desc.engine->sceneWorld == nullptr || desc.domain == nullptr || desc.chrome == nullptr ||
         desc.services == nullptr || desc.settings == nullptr ||
@@ -2065,7 +2076,6 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                                  "Editor product commit requires live product services",
                                  ErrorSubsystem::Editor);
     }
-    auto& pending = *impl_->pending;
     if (impl_->folderEdit)
         impl_->folderEdit->focusRequested = false;
     if (impl_->assetPathForm && pending.assetPathCancelled) {
@@ -2544,11 +2554,11 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
     }
     DUCT_TRY(std::move(windowAction));
     impl_->state = std::move(next);
-    impl_->pending.reset();
     return Result<void>::Ok();
 }
 
 void ProductSurface::AbortFrame() noexcept {
+    // Discards this-frame pending only; cross-frame waits and ProductUiState stay.
     if (impl_) {
         impl_->pending.reset();
     }

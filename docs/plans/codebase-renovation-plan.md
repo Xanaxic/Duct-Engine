@@ -124,7 +124,7 @@
 | 编号 | 证据级别 | 当前观察 | 处置 |
 |---|---|---|---|
 | F01 | 源码确认 | Asset Browser dispatcher 泛型 visitor 的未匹配路径可返回 `Ok()`，新增 variant 成员可能静默漏处理；不代表当前已有成员必然漏掉 | R01.1：编译期穷尽性 |
-| F02 | 源码确认 | `ProjectAssets::SubmitWrite()` 调用 `ValidateWriteAdmission()` 后立即重复检查项目是否打开及是否在扫描 | R01.4：局部去重复保证 |
+| F02 | 源码确认，R01.4 已删 | `ProjectAssets::SubmitWrite()` 曾在 `ValidateWriteAdmission()` 后立即重复检查项目是否打开及是否在扫描 | R01.4：已删除该死分支，准入错误合同保留 |
 | F03 | 源码确认 | `ResolveSource()` 把 `asset:` 加格式化 GUID 与 UI `stableId` 比较，业务接口接收字符串身份 | R01.3：UI/业务身份边界 |
 | F04 | 源码抽读与结构确认 | ProductSurface 包含产品组合、浮动窗口运行态、Workspace 意图、资产编辑/反馈等多个职责；文件约 145 KB 只作导航信号 | R01、R02：先归业务，再整理组合层 |
 | F05 | 独立最小复现 | error checker 将数字分隔符当字符 literal 起点；同一示例的可见 GetError 匹配从 1 变 0 | R00.2：测试先行修扫描 |
@@ -1037,10 +1037,10 @@ git diff --check
 |---|---|
 | 施工 baseline | 本地 `main` HEAD `9a32ae2c`（含 R00 工具清理提交）；`origin/main` 仍为 `f320596e` |
 | 计划审查基线 | 编制时远程 `f320596e`；第八章索引行号/符号以该点为准，开工包按当前 HEAD 重核 |
-| 当前施工包 | R01.3 已完成；下一包 R01.4 |
-| 受保护 dirty | 本总计划进度；R01.1–R01.3 Asset Browser 工作流。无其它会话 C++ dirty |
-| 代码修改/提交/推送 | R01.1–R01.3 未提交、未推送 |
-| C++/CTest/平台/GPU/人工UI | R01.3 已跑 `duct_editor_app` 构建与 `duct_test_editor_utility_pane_integration` 103 passed。未跑 GPU/人工 UI |
+| 当前施工包 | R02.1 已完成；下一包 R02.2 |
+| 受保护 dirty | 本总计划进度；R01.1–R01.4 Asset Browser 工作流；R02.1 帧状态寿命。无其它会话 C++ dirty |
+| 代码修改/提交/推送 | R01.1–R01.4、R02.1 未提交、未推送 |
+| C++/CTest/平台/GPU/人工UI | R02.1 已跑 `duct_editor_app` 构建；`duct_test_editor_product_projection` + `duct_test_editor_utility_pane_integration` 共 115 passed。未跑 GPU/人工 UI |
 | 最早的安全前置 | 触及对应生命周期前，按 R15.1 分别重核并执行 M1 / M2a |
 | 既有完成、不重做 | Result 能力与代表性 `DUCT_TRY` 迁移；域命名空间承载身份（`7d9c8b1b` / `f320596e` / `85426b2b`）；已废弃全仓命名扫描流程及对应棘轮工具 |
 
@@ -1104,7 +1104,7 @@ R01.3 | 已验收 | HEAD 9a32ae2c / 未提交 AssetId 业务边界
 保留合同：文件夹仍是 `content:/` / `trash:/` 路径；未跟踪行仍用 `source:` 展示 locator；源/子资产仍按当前 catalog 回源；拖放继续用 payload 的 `AssetId` + epoch 再验证。未留字符串业务双接口。持久 schema 不变。
 验证：`duct_editor_app` 构建通过；`duct_test_editor_utility_pane_integration` 103 passed（含合法 key、目录 key、展示 locator、非法文本、未知 AssetId、子资产回源）。未跑 GPU。
 阅读：业务 API 收 `core::AssetId`；composition form 存 AssetId；dispatcher Reimport 先解析再调用。
-缺口：UI 选择状态仍是 string key（展示层）。R01.4 收 `SubmitWrite` 重复准入与 receipt 解读。
+缺口：UI 选择状态仍是 string key（展示层）。
 ```
 
 ```text
@@ -1116,6 +1116,24 @@ R01.2 leftover | 已验收 | HEAD 9a32ae2c / 未提交 BeginNewFolder
 缺口：无。trash 打开 form 按 C-2 留在 Surface。
 ```
 
+```text
+R01.4 | 已验收 | HEAD 9a32ae2c / 未提交 SubmitWrite 去重复准入
+删除的维护障碍：`SubmitWrite()` 在 `ValidateWriteAdmission()` 成功后不再死查 `!project_ || IsScanning()`；写入拒绝只从准入那一句出来。
+保留合同：`CreateFolder`/`RenameFolder`/`TrashFolder`/`PreviewTrashFolder` 的空闲文案仍在各自入口；`ResolveSource` 仍要求快照；dispatcher/Surface 扫盘拒绝仍在；`Poll()` 仍是回执权威；`PollFolderEditAfterWrite` 与 `ApplyAssetOperationReceipt` 仍分开（匹配键分别是快照 epoch 与回执 epoch）；`FormatCatalogRefreshFailed` 继续共用；未做无失效 catalog 缓存。未改持久字段。
+验证：`duct_editor_app` 构建通过；`duct_test_editor_utility_pane_integration` 107 passed（含恢复会话拒绝写入、catalog 刷新失败、改名失败恢复编辑、过期会话不改选择）。未跑 GPU。
+阅读：改名提交 → `CommitFolderRename` 非法名/写失败留 edit+focus；写盘后失败恢复在 `PollFolderEditAfterWrite`。不必先读完整 ProductSurface。
+缺口：无。
+```
+
+```text
+R02.1 | 已验收 | HEAD 9a32ae2c / 未提交 pending 入口消费
+删除的维护障碍：`Commit` 半路失败不再把上一帧 pending 留给下一帧 Draw；`ProductUiState` / 跨帧等待 / `PendingProductFrame` 的寿命写在类型上。
+保留合同：`Draw`→冻结→`Commit` 时序不变；Abort 仍只丢 pending，不回滚 catalog/folderEdit/path form；未合并 reset/path 开着与本帧确认；未拆 ProductSurface；未改持久字段。
+验证：`duct_editor_app` 构建通过；`duct_test_editor_product_projection` + `duct_test_editor_utility_pane_integration` 115 passed（含 `FailedCommitAllowsTheNextDrawWithoutAbort`）。未跑 GPU。
+阅读：Draw 成功写入 pending；Commit 入口 move 走 pending；Abort 只 reset pending。改名失败留输入仍在 folder_edit。
+缺口：无。
+```
+
 ### R00.1 未完义务索引
 
 **仍未完（行为 / 人工门 / 已裁定未施工）**
@@ -1124,7 +1142,7 @@ R01.2 leftover | 已验收 | HEAD 9a32ae2c / 未提交 BeginNewFolder
 |---|---|---|
 | 内存 M1 staging 记录、M2a 启动失败析构序 | [memory-observation-plan.md](memory-observation-plan.md) | 合同已固定，代码/采样未开始；M2b/c 先补合同 |
 | PM 布局试点 A/B/C | [batch-project-manager-layout-spec.md](batch-project-manager-layout-spec.md) | 已裁定，未施工；R05.1 |
-| Asset Browser 穷尽分发、文件夹编辑归位 | [architecture-correction](asset-browser-architecture-correction-plan.md) C-2 边界 + 本计划 R01 | R01.1–R01.3 已落地。R01.2 遗留的 create 启动已收进 `folder_edit`。R01.4 收重复准入/`SubmitWrite`。trash 打开 form 仍在 ProductSurface（C-2） |
+| Asset Browser 穷尽分发、文件夹编辑归位 | [architecture-correction](asset-browser-architecture-correction-plan.md) C-2 边界 + 本计划 R01 | R01.1–R01.4 已落地。trash 打开 form 仍在 ProductSurface（C-2） |
 | Asset Browser 工作区产品面 / 人工门 | [workspace-plan](asset-browser-workspace-plan.md)、[PRD](asset-browser-workspace-prd.md)、[interaction](asset-browser-interaction-correction-plan.md)、[closure](asset-browser-product-closure-plan.md) | 产品接线 AB-1～4 已落地；交互计划称 A/B/C 已落地、I-1～I-4 executing。源码已有 `EditorAssetTrash`、`SurfacePopupBorder=#383838`。用户视觉/交互门仍开放 |
 
 **已完成，不重做：** Result 批次；命名空间改名与自我限定收口；全仓词表/baseline 流程（计划已废弃）；命名棘轮工具与跟踪的 agent 日记退出。

@@ -472,10 +472,6 @@ void ProjectAssets::NotifyAuthoredSourceCommitted(std::string cleanupDiagnostic)
 auto ProjectAssets::SubmitWrite(
     std::function<Result<std::string>(const std::atomic_bool&)> write) -> Result<void> {
     DUCT_TRY(ValidateWriteAdmission());
-    if (!project_ || IsScanning())
-        return Result<void>::Err(ErrorCode::InvalidState,
-                                 "Asset operation requires an idle project",
-                                 ErrorSubsystem::Editor);
     auto operation = std::make_shared<Operation>();
     operation->epoch = epoch_;
     operation->receipt.operationId = nextOperationId_++;

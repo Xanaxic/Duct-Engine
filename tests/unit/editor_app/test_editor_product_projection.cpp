@@ -178,5 +178,30 @@ TEST_F(EditorWorkbenchProductPathTest, RepeatedAbortDoesNotStickTheWorkbenchFram
     EXPECT_TRUE(workbench.UiScale().IsOk());
 }
 
+TEST_F(EditorWorkbenchProductPathTest, FailedCommitAllowsTheNextDrawWithoutAbort) {
+    dgui::test::BeginNativeFrame();
+    auto dguiFrame = dgui::test::BeginFrame(dguiRuntime, fixture.draw);
+    ASSERT_TRUE(dguiFrame.IsOk()) << dguiFrame.GetError().Message();
+    auto begun = workbench.BeginFrame(engine, {.dguiFrame = &dguiFrame.Unwrap(),
+                                                    .theme = &fixture.theme,
+                                                    .scenePreview = TestScenePreview()});
+    ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
+    WorkbenchDrawContext draw{.scenePreview = TestScenePreview()};
+    auto drawn = workbench.Draw(engine, draw);
+    ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+    ASSERT_TRUE(dguiFrame.Unwrap().End().IsOk());
+    dgui::test::EndNativeFrame();
+
+    platform::Window* const restoredWindow = engine.window;
+    engine.window = nullptr;
+    auto committed = workbench.EndFrame(engine);
+    engine.window = restoredWindow;
+    ASSERT_TRUE(committed.IsErr());
+    EXPECT_EQ(committed.GetError().Code(), ErrorCode::InvalidData);
+
+    RunFrame(true);
+    EXPECT_TRUE(workbench.UiScale().IsOk());
+}
+
 } // namespace
 } // namespace duct::editor
