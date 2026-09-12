@@ -17,7 +17,7 @@ namespace duct::editor {
 class FrozenPaneRegistry;
 struct SceneWorkspacePaneKeys;
 struct SceneWorkspaceLayoutMetrics;
-}
+} // namespace duct::editor
 
 namespace duct::editor::workspace {
 
@@ -57,6 +57,18 @@ class Session final {
     [[nodiscard]] auto Revision() const noexcept -> std::uint64_t { return revision_; }
     [[nodiscard]] auto PersistenceDirty() const noexcept -> bool { return persistenceDirty_; }
 
+    // Frozen facts for this Commit. Only some intents need geometry, pane keys, or metrics.
+    struct ApplyIntentDesc {
+        const Geometry* geometry = nullptr;
+        const SceneWorkspacePaneKeys* paneKeys = nullptr;
+        const SceneWorkspaceLayoutMetrics* metrics = nullptr;
+    };
+
+    [[nodiscard]] auto Apply(const Intent& intent, const ApplyIntentDesc& desc = {})
+        -> Result<void>;
+    [[nodiscard]] auto Apply(std::span<const Intent> intents, const ApplyIntentDesc& desc = {})
+        -> Result<void>;
+
     [[nodiscard]] auto ActivatePaneTab(const ActivatePaneTabIntent& intent) -> Result<void>;
     [[nodiscard]] auto ClosePane(const ClosePaneIntent& intent, const Geometry& geometry)
         -> Result<void>;
@@ -78,17 +90,14 @@ class Session final {
         -> Result<void>;
     [[nodiscard]] auto MoveBottomStripSpanGrip(const MoveBottomStripSpanGripIntent& intent,
                                                const Geometry& geometry) -> Result<void>;
-    [[nodiscard]] auto
-    ReleaseBottomStripSpanGrip(const ReleaseBottomStripSpanGripIntent& intent)
+    [[nodiscard]] auto ReleaseBottomStripSpanGrip(const ReleaseBottomStripSpanGripIntent& intent)
         -> Result<void>;
-    [[nodiscard]] auto PressPaneGroupDrag(const PressPaneGroupDragIntent& intent)
-        -> Result<void>;
+    [[nodiscard]] auto PressPaneGroupDrag(const PressPaneGroupDragIntent& intent) -> Result<void>;
     [[nodiscard]] auto MovePaneGroupDrag(const MovePaneGroupDragIntent& intent,
                                          const Geometry* geometry = nullptr) -> Result<void>;
     [[nodiscard]] auto ReleasePaneGroupDrag(const ReleasePaneGroupDragIntent& intent,
                                             const Geometry* geometry = nullptr) -> Result<void>;
-    [[nodiscard]] auto CloseFloatingWindow(const CloseFloatingWindowIntent& intent)
-        -> Result<void>;
+    [[nodiscard]] auto CloseFloatingWindow(const CloseFloatingWindowIntent& intent) -> Result<void>;
     [[nodiscard]] auto
     UpdateFloatingWindowPlacements(std::span<const FloatingWindowPlacement> placements)
         -> Result<void>;

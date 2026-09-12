@@ -16,6 +16,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -280,8 +281,7 @@ void ReplaceContainerRoot(SceneWorkspaceAnchors& anchors, NodeId oldRoot, NodeId
         if (coverage == BottomStripCoverage::Full) {
             return Result<BottomStripCoverage>::Ok(BottomStripCoverage::LeftAndMain);
         }
-        if (coverage == BottomStripCoverage::Main ||
-            coverage == BottomStripCoverage::LeftAndMain) {
+        if (coverage == BottomStripCoverage::Main || coverage == BottomStripCoverage::LeftAndMain) {
             return Result<BottomStripCoverage>::Ok(coverage);
         }
     }
@@ -313,8 +313,7 @@ void ReplaceContainerRoot(SceneWorkspaceAnchors& anchors, NodeId oldRoot, NodeId
 }
 
 [[nodiscard]] auto MovingPaneCategory(const FrozenPaneRegistry& paneRegistry,
-                                      const PaneStableKey& pane)
-    -> Result<PaneCategory> {
+                                      const PaneStableKey& pane) -> Result<PaneCategory> {
     DUCT_TRY_ASSIGN(auto descriptor, paneRegistry.Find(pane));
     return Result<PaneCategory>::Ok(descriptor.get().category);
 }
@@ -1422,6 +1421,96 @@ auto Session::AllocateFloatingWindowId() -> Result<FloatingWindowId> {
     return Result<FloatingWindowId>::Ok(FloatingWindowId{nextFloatingWindowId_++});
 }
 
+auto Session::Apply(const Intent& intent, const ApplyIntentDesc& desc) -> Result<void> {
+    return std::visit(
+        [&](const auto& typed) -> Result<void> {
+            using T = std::decay_t<decltype(typed)>;
+            if constexpr (std::is_same_v<T, ActivatePaneTabIntent>) {
+                return ActivatePaneTab(typed);
+            } else if constexpr (std::is_same_v<T, ClosePaneIntent>) {
+                if (desc.geometry == nullptr) {
+                    return SessionError<void>("Workspace Pane close requires solved geometry");
+                }
+                return ClosePane(typed, *desc.geometry);
+            } else if constexpr (std::is_same_v<T, ShowPaneIntent>) {
+                if (desc.geometry == nullptr) {
+                    return SessionError<void>("Workspace Pane show requires solved geometry");
+                }
+                if (desc.paneKeys == nullptr) {
+                    return SessionError<void>("Workspace Pane show requires pane keys");
+                }
+                return ShowPane(typed, *desc.geometry, *desc.paneKeys);
+            } else if constexpr (std::is_same_v<T, ResetLayoutIntent>) {
+                if (desc.geometry == nullptr) {
+                    return SessionError<void>("Workspace reset requires solved geometry");
+                }
+                if (desc.paneKeys == nullptr) {
+                    return SessionError<void>("Workspace reset requires pane keys");
+                }
+                if (desc.metrics == nullptr) {
+                    return SessionError<void>("Workspace reset requires layout metrics");
+                }
+                return ResetWorkspace(typed, *desc.geometry, *desc.paneKeys, *desc.metrics);
+            } else if constexpr (std::is_same_v<T, PressResizeIntent>) {
+                if (desc.geometry == nullptr) {
+                    return SessionError<void>("Workspace resize press requires solved geometry");
+                }
+                return PressResize(typed, *desc.geometry);
+            } else if constexpr (std::is_same_v<T, MoveResizeIntent>) {
+                return MoveResize(typed);
+            } else if constexpr (std::is_same_v<T, ReleaseResizeIntent>) {
+                ReleaseResize(typed);
+                return Result<void>::Ok();
+            } else if constexpr (std::is_same_v<T, PressPaneTabIntent>) {
+                return PressPaneTab(typed);
+            } else if constexpr (std::is_same_v<T, MovePaneTabIntent>) {
+                return MovePaneTab(typed, desc.geometry);
+            } else if constexpr (std::is_same_v<T, ReleasePaneTabIntent>) {
+                return ReleasePaneTab(typed, desc.geometry);
+            } else if constexpr (std::is_same_v<T, PressBottomStripSpanGripIntent>) {
+                return PressBottomStripSpanGrip(typed);
+            } else if constexpr (std::is_same_v<T, MoveBottomStripSpanGripIntent>) {
+                if (desc.geometry == nullptr) {
+                    return SessionError<void>(
+                        "Bottom Strip span move requires solved Workspace geometry");
+                }
+                return MoveBottomStripSpanGrip(typed, *desc.geometry);
+            } else if constexpr (std::is_same_v<T, ReleaseBottomStripSpanGripIntent>) {
+                return ReleaseBottomStripSpanGrip(typed);
+            } else if constexpr (std::is_same_v<T, PressPaneGroupDragIntent>) {
+                return PressPaneGroupDrag(typed);
+            } else if constexpr (std::is_same_v<T, MovePaneGroupDragIntent>) {
+                return MovePaneGroupDrag(typed, desc.geometry);
+            } else if constexpr (std::is_same_v<T, ReleasePaneGroupDragIntent>) {
+                return ReleasePaneGroupDrag(typed, desc.geometry);
+            } else if constexpr (std::is_same_v<T, CloseFloatingWindowIntent>) {
+                return CloseFloatingWindow(typed);
+            } else if constexpr (std::is_same_v<T, SetContextDeckExpandedIntent>) {
+                if (desc.geometry == nullptr) {
+                    return SessionError<void>(
+                        "Context Deck expansion requires solved Workspace geometry");
+                }
+                return SetContextDeckExpanded(typed, *desc.geometry);
+            } else if constexpr (std::is_same_v<T, SetBottomStripCollapsedIntent>) {
+                if (desc.geometry == nullptr) {
+                    return SessionError<void>(
+                        "Bottom Strip collapse requires solved Workspace geometry");
+                }
+                return SetBottomStripCollapsed(typed, *desc.geometry);
+            } else {
+                static_assert(kUnhandledIntent<T>, "unhandled workspace::Intent alternative");
+            }
+        },
+        intent);
+}
+
+auto Session::Apply(std::span<const Intent> intents, const ApplyIntentDesc& desc) -> Result<void> {
+    for (const auto& intent : intents) {
+        DUCT_TRY(Apply(intent, desc));
+    }
+    return Result<void>::Ok();
+}
+
 auto Session::ActivatePaneTab(const ActivatePaneTabIntent& intent) -> Result<void> {
     if (intent.baseRevision != revision_) {
         return SessionError<void>("Workspace Pane activation is based on a stale revision");
@@ -1906,8 +1995,7 @@ auto Session::MoveResize(const MoveResizeIntent& intent) -> Result<void> {
             DUCT_TRY(SetSideRememberedWidth(candidate.anchors, localSide->edge,
                                             resolvedWidth / geometry.uiScale.Value()));
         }
-    } else if (const auto* shell =
-                   std::get_if<ShellSplitterTarget>(&gesture->feedback.target)) {
+    } else if (const auto* shell = std::get_if<ShellSplitterTarget>(&gesture->feedback.target)) {
         if (shell->splitter == ShellSplitter::BottomStrip) {
             if (!geometry.scopes.bottomStrip.has_value()) {
                 return SessionError<void>("Workspace resize lost the Bottom Strip");

@@ -1035,12 +1035,12 @@ git diff --check
 
 | 字段 | 当前状态 |
 |---|---|
-| 施工 baseline | 本地 `main` HEAD `9a32ae2c`（含 R00 工具清理提交）；`origin/main` 仍为 `f320596e` |
+| 施工 baseline | 本地 `main` HEAD `0fe2435b`；`origin/main` 为 `abb192ae`（本地超前 11，含返回类型/格式化等非本翻新提交） |
 | 计划审查基线 | 编制时远程 `f320596e`；第八章索引行号/符号以该点为准，开工包按当前 HEAD 重核 |
-| 当前施工包 | R02.1 已完成；下一包 R02.2 |
-| 受保护 dirty | 本总计划进度；R01.1–R01.4 Asset Browser 工作流；R02.1 帧状态寿命。无其它会话 C++ dirty |
-| 代码修改/提交/推送 | R01.1–R01.4、R02.1 未提交、未推送 |
-| C++/CTest/平台/GPU/人工UI | R02.1 已跑 `duct_editor_app` 构建；`duct_test_editor_product_projection` + `duct_test_editor_utility_pane_integration` 共 115 passed。未跑 GPU/人工 UI |
+| 当前施工包 | R03.1 施工完成、待验证；下一包 R03.2。门 A 未开 |
+| 受保护 dirty | 本总计划进度；R03.1 Workspace Intent 分发。无其它会话 C++ dirty |
+| 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1 已提交；R02.4 进度与 R03.1 代码未提交；未推送 |
+| C++/CTest/平台/GPU/人工UI | R03.1：`duct_editor_app` 构建通过；session/composition/projection 过滤后 84 passed（含 3 个 Apply 用例）。漏类型探针 `C2338 unhandled workspace::Intent alternative` 后已撤。未跑 GPU |
 | 最早的安全前置 | 触及对应生命周期前，按 R15.1 分别重核并执行 M1 / M2a |
 | 既有完成、不重做 | Result 能力与代表性 `DUCT_TRY` 迁移；域命名空间承载身份（`7d9c8b1b` / `f320596e` / `85426b2b`）；已废弃全仓命名扫描流程及对应棘轮工具 |
 
@@ -1054,7 +1054,7 @@ R00.1 | 已验收 | HEAD 85426b2b / 本文件 §7.1
 ```
 
 ```text
-R00.2 | 已验收 | HEAD 85426b2b / 未提交 tools/check_error_policy.py
+R00.2 | 已验收 | HEAD 9a32ae2c / tools/check_error_policy.py
 删除的维护障碍：`1'000` / `0xFFFF'FFFF` 不再把后续代码当字符字面量吃掉；形式正确的 raw string 内嵌引号不再误报 GetError。
 保留合同：门禁规则本身未改；失败仍报告发现，不跳过读不懂的输入。扫描不是完整 C++ lexer（UCN、残缺 raw string 回退成普通字符串）。
 验证：新回归先失败后通过；`test_check_error_policy.py` + `test_check_naming_budget.py` 39 passed；全仓 `python tools/check_error_policy.py --root .` 修前修后均为 0 条。抽查 codec / resource_binary_io / startup_session / mesh_import 无新增 GetError 命中。未跑 C++。
@@ -1063,7 +1063,7 @@ R00.2 | 已验收 | HEAD 85426b2b / 未提交 tools/check_error_policy.py
 ```
 
 ```text
-R00.3 | 已验收 | HEAD 85426b2b / 未提交 tools/check_ui_architecture_boundaries.py
+R00.3 | 已验收 | HEAD 9a32ae2c / tools/check_ui_architecture_boundaries.py
 删除的维护障碍：布局文件里的域内 `HostId` 不再被当成原生窗口句柄；composition 对 `workspace::Session` / session 头文件的持有能被扫到，旧扁平名 `EditorWorkspaceSession` 仍算违规。
 保留合同：未给 workspace 开白名单；未改 `HostId` 产品名；未改 Dock 模型。DGUI/ImGui/`EditorWindowHostId`/`NativeHost*` 泄漏仍失败。
 验证：新回归先失败后通过；`test_check_ui_architecture_boundaries.py` 58 passed。真实 layout/dock 相关文件修前 11 条 HostId 误报、修后 0。全仓 checker 仍有 83 条既有其它规则命中，未为绿灯关掉扫描。未跑 C++。
@@ -1072,7 +1072,7 @@ R00.3 | 已验收 | HEAD 85426b2b / 未提交 tools/check_ui_architecture_bounda
 ```
 
 ```text
-R00.4 | 已验收 | HEAD 85426b2b / 未提交 naming 工具删除与 .workbuddy 退跟踪
+R00.4 | 已验收 | HEAD 9a32ae2c / naming 工具删除与 .workbuddy 退跟踪
 删除的维护障碍：已退役的 `check_naming_budget.py` / baseline / allowlist / `check_rename_only_diff.py` 及其测试不再冒充门禁；`.workbuddy/memory/2026-09-10.md` 不再是 git 跟踪的事实入口。
 保留合同：命名规则仍有效；未完义务仍在本表；`.codex` skills、`.cursor` 规则、构建设置未动。`plans/evidence/**` 本轮不搬。
 验证：活跃消费者核查 CI/CMake/AGENTS/skills 无引用。V0：`test_check_error_policy.py` + `test_check_ui_architecture_boundaries.py` + `test_ci_workflow_contract.py` 84 passed；`git diff --check`。未跑 C++。
@@ -1081,7 +1081,7 @@ R00.4 | 已验收 | HEAD 85426b2b / 未提交 naming 工具删除与 .workbuddy 
 ```
 
 ```text
-R01.1 | 已验收 | HEAD 9a32ae2c / 未提交 dispatcher 穷尽性
+R01.1 | 已验收 | HEAD ecb9ffca / dispatcher 穷尽性
 删除的维护障碍：新增 `asset_browser::Intent` 成员不再在 dispatcher / visual review visitor 里默默 `Ok()`。
 保留合同：folder/file 仍显式交还 composition；非法动作仍 `Err`；原生 modal 不进 dispatcher；NewMaterial/NewPrefab 仍无 owner。未改 C-1 产品功能、未搬 rename 流程。
 验证：临时 `UnhandledIntentProbe` 使两处 visitor 报 `C2338` `unhandled asset_browser::Intent alternative`（含 `UnhandledIntentProbe` 实例化），不是缺头文件。撤探针后 `duct_editor_app` 构建通过；`duct_test_editor_utility_pane_integration` 91 passed。未跑 GPU。
@@ -1090,7 +1090,7 @@ R01.1 | 已验收 | HEAD 9a32ae2c / 未提交 dispatcher 穷尽性
 ```
 
 ```text
-R01.2 | 已验收 | HEAD 9a32ae2c / 未提交 folder_edit rename 归位
+R01.2 | 已验收 | HEAD ecb9ffca / folder_edit rename 归位
 删除的维护障碍：开始/提交/失败恢复/catalog 回执不再写在 ProductSurface 的嵌套 if 里；“重命名失败保留输入并恢复编辑”在 `PollFolderEditAfterWrite` / `CommitFolderRename`。
 保留合同：composition 仍拥有选择、form、`NotifyModalOpening`、原生窗口；未把 modal 或 `Impl&` 塞进 folder_edit；未改持久字段；create 启动与 trash 确认仍在 Surface（trash 已用既有 `PrepareFolderTrashConfirmation`）。
 验证：`duct_editor_app` 构建通过；`duct_test_editor_utility_pane_integration` 97 passed（含非法名保留编辑、awaitingCatalog 拒绝二次提交、epoch 过期不改选择）。未跑 GPU。
@@ -1099,7 +1099,7 @@ R01.2 | 已验收 | HEAD 9a32ae2c / 未提交 folder_edit rename 归位
 ```
 
 ```text
-R01.3 | 已验收 | HEAD 9a32ae2c / 未提交 AssetId 业务边界
+R01.3 | 已验收 | HEAD ecb9ffca / AssetId 业务边界
 删除的维护障碍：`Reimport/Move/Trash/Restore/ResolveSource` 不再拼接或比较 `"asset:" + FormatGuid`。UI key 只在 projector 铸造，边界用 `AssetIdFromBrowserKey` 一次解析。
 保留合同：文件夹仍是 `content:/` / `trash:/` 路径；未跟踪行仍用 `source:` 展示 locator；源/子资产仍按当前 catalog 回源；拖放继续用 payload 的 `AssetId` + epoch 再验证。未留字符串业务双接口。持久 schema 不变。
 验证：`duct_editor_app` 构建通过；`duct_test_editor_utility_pane_integration` 103 passed（含合法 key、目录 key、展示 locator、非法文本、未知 AssetId、子资产回源）。未跑 GPU。
@@ -1108,7 +1108,7 @@ R01.3 | 已验收 | HEAD 9a32ae2c / 未提交 AssetId 业务边界
 ```
 
 ```text
-R01.2 leftover | 已验收 | HEAD 9a32ae2c / 未提交 BeginNewFolder
+R01.2 leftover | 已验收 | HEAD ecb9ffca / BeginNewFolder
 删除的维护障碍：New Folder 启动规则不再写在 ProductSurface 的嵌套 if；busy / 无 catalog / 未知 parent / CreateFolder 失败 / 成功写 edit 都在 `BeginNewFolder`。
 保留合同：composition 仍应用导航与展开；soft reject 仍是 Commit `Ok` + feedback；`ContentRelativeFolderPath` 失败仍是硬 `Err`；CreateFolder 失败仍导航/展开但不写 edit；未传 `Impl&`；未把 create/trash 压成同一多布尔函数；trash 打开确认 form 仍在 Surface（C-2）。未改持久字段。
 验证：`duct_editor_app` 构建通过；`duct_test_editor_utility_pane_integration` 107 passed（缺 catalog、busy edit、未知 parent、成功创建并要求导航）。未跑 GPU。
@@ -1117,7 +1117,7 @@ R01.2 leftover | 已验收 | HEAD 9a32ae2c / 未提交 BeginNewFolder
 ```
 
 ```text
-R01.4 | 已验收 | HEAD 9a32ae2c / 未提交 SubmitWrite 去重复准入
+R01.4 | 已验收 | HEAD ecb9ffca / SubmitWrite 去重复准入
 删除的维护障碍：`SubmitWrite()` 在 `ValidateWriteAdmission()` 成功后不再死查 `!project_ || IsScanning()`；写入拒绝只从准入那一句出来。
 保留合同：`CreateFolder`/`RenameFolder`/`TrashFolder`/`PreviewTrashFolder` 的空闲文案仍在各自入口；`ResolveSource` 仍要求快照；dispatcher/Surface 扫盘拒绝仍在；`Poll()` 仍是回执权威；`PollFolderEditAfterWrite` 与 `ApplyAssetOperationReceipt` 仍分开（匹配键分别是快照 epoch 与回执 epoch）；`FormatCatalogRefreshFailed` 继续共用；未做无失效 catalog 缓存。未改持久字段。
 验证：`duct_editor_app` 构建通过；`duct_test_editor_utility_pane_integration` 107 passed（含恢复会话拒绝写入、catalog 刷新失败、改名失败恢复编辑、过期会话不改选择）。未跑 GPU。
@@ -1126,7 +1126,7 @@ R01.4 | 已验收 | HEAD 9a32ae2c / 未提交 SubmitWrite 去重复准入
 ```
 
 ```text
-R02.1 | 已验收 | HEAD 9a32ae2c / 未提交 pending 入口消费
+R02.1 | 已验收 | HEAD afab0841 / pending 入口消费
 删除的维护障碍：`Commit` 半路失败不再把上一帧 pending 留给下一帧 Draw；`ProductUiState` / 跨帧等待 / `PendingProductFrame` 的寿命写在类型上。
 保留合同：`Draw`→冻结→`Commit` 时序不变；Abort 仍只丢 pending，不回滚 catalog/folderEdit/path form；未合并 reset/path 开着与本帧确认；未拆 ProductSurface；未改持久字段。
 验证：`duct_editor_app` 构建通过；`duct_test_editor_product_projection` + `duct_test_editor_utility_pane_integration` 115 passed（含 `FailedCommitAllowsTheNextDrawWithoutAbort`）。未跑 GPU。
@@ -1135,12 +1135,52 @@ R02.1 | 已验收 | HEAD 9a32ae2c / 未提交 pending 入口消费
 ```
 
 ```text
-R06.1 | 已验收（局部翻译重构） | HEAD afab0841 / 未提交启动失败结果翻译
+R02.2 | 待验证 | HEAD 03bfce82 / FloatingToolWindows 运行态
+删除的维护障碍：浮窗对照 accepted roots、Chrome 注册/注销、pointer host、placement 过滤和 Compose 不再散在 ProductSurface。
+保留合同：Workspace / DGUI viewport / platform 三种窗口身份未合并；原生窗口创建销毁仍归 DGUI/backend；Workspace 不存原生句柄；未造 FloatingWindowManager。析构不 Unregister Chrome（chrome 比 surface 后死）。累加器当时仍由 Surface 创建。
+验证：`duct_editor_app` 构建通过；`duct_test_editor_product_projection` 含 3 个浮窗用例（新 root 无平台窗、root 消失注销 chrome、关闭后不再回写 placement）。未跑 GPU/人工 UI。
+阅读：`editor_product_floating_tool_windows.*`；Draw 调 Reconcile → ApplyRuntimeGeometry → Compose；Commit 用 FilterLivePlacements。
+缺口：阅读/人工并入 R02.4 与门 A。未拆累加器合并队列。
+```
+
+```text
+R02.3 | 待验证 | HEAD 0fe2435b / 累加器与场景样式归位
+删除的维护障碍：`WorkspaceIntentAccumulator` 离开浮窗头文件；Absorb/Finish 顺序有行为测试；场景六套样式随 `BuildSceneProductUnitsStyle` 进 units。
+保留合同：Finish 顺序未改（普通意图按吸收顺序，其后 tab 移动 → group 移动 → tab 释放 → group 释放）；有目标移动不能被无目标覆盖；两 host 合成一条序列。未抽 Draw 壳/route；未建 pane 字符串注册表；未拆合并队列；关闭/placement/浮窗身份未改。上下文工具条和状态栏样式仍在 Surface。`Draw` 仍是产品入口。
+验证：`duct_editor_app` + `duct_test_editor_product_projection` + `duct_test_editor_workspace_session` + `duct_test_editor_utility_pane_integration` 构建通过；过滤后 178 passed（含 5 个累加器用例）。clang-format 仅改动文件；`git diff --check`。未跑 GPU/人工 UI。
+阅读：累加器在 `product/composition/editor_workspace_intent_accumulator.*`；Surface 创建实例，浮窗 Compose 追加同一对象。
+缺口：阅读/人工并入 R02.4 与门 A。
+```
+
+```text
+R06.1 | 已验收（局部翻译重构） | HEAD 50f1690b / 启动失败结果翻译
 删除的维护障碍：RunEditor 的 Create/Run 失败不再各自维护取消、active gate 与普通错误三路规则；两处立即调用已有 app-private detail 接缝中的 ResolveFailedWorkspaceRunOutcome。
 保留合同：取消且有 pending abort 优先返回 UserExit；否则按当前 active gate 返回 StartupFailed 或传播原 Error。未预缓存事务状态；成功状态判定、Application 存活期和后端合同不变。
 验证：duct_test_editor_run_outcome 及依赖 duct_editor_app 增量构建成功；CTest 15/15（8 个既有成功状态、7 个失败翻译用例）；error policy、diff check 通过。新增改动格式已核对；editor_app.cpp:117 的既有格式问题保留。未启动真实窗口/GPU，本批不以单元测试证明端到端启动。
 阅读验收：DeepSeek 执行，Codex 核对实际 diff、两个产品调用点、事务查询及 Ninja/CTest 原始记录；失败规则集中，未向调用方转移新状态或协议。
 摩擦：watchdog 需 PowerShell 7，Windows PowerShell 5.1 的 ArgumentList 不兼容；本批使用 pwsh 7 完成验证。
+```
+
+```text
+R02.4 | 待验证 | HEAD 0fe2435b / 覆盖复核（无产品 diff）
+删除的维护障碍：无。三个维护实验能落到已有职责，没有发现该再抽的产品壳或共有 Impl。
+保留合同：`Draw` 仍编排整帧。局部 `BuildProductPalette` / 上下文工具条与状态栏样式仍服务当前主题，不升全局调色。C-2 对话框/folderEdit 所有权仍在 composition。Workspace 意图在 Commit 里逐类型转发，留给 R03.1，本包不提前抽 dispatch。未拆文件、未改外观数字、未造 ProductShell。
+验证：`duct_test_editor_product_projection`、`duct_test_editor_utility_pane_integration`、`duct_test_editor_workspace_session`、`duct_test_editor_inspector_interaction` 过滤后 197 passed（含非法名保留编辑、写盘失败恢复、浮窗关闭 Session 用例）。`git diff --check`。未跑 GPU。门 A（追一条文件夹重命名）仍需人工。
+阅读：三个实验如下。
+- 文件夹失败恢复：规则在 `editor_asset_browser_folder_edit.cpp` 的 `CommitFolderRename`（非法名/写失败留 edit+focus）和 `PollFolderEditAfterWrite`（写盘未提交则恢复编辑）。Surface Draw 只应用 `FolderEditAfterWrite`（选择/feedback/清会话）；Commit 只调用 `CommitFolderRename`。测试 `CommitKeepsEditAndFocusWhenNameIsIllegal`、`PollRestoresExistingRenameWhenWriteDoesNotCommit`。
+- Pane 模型字段：以 Inspector `emptyMessage` 为例。字段在 `inspector::Model`；赋值在 `InspectorProjection::Project`；Draw 只把 `next.inspector->Model()` 填进 `ScenePaneFrame`。改文案或加字段不必读 chrome/浮窗。绘制消费在 `editor_inspector_surface`。
+- 浮窗关闭回调：chrome 关闭和 OS `closeRequested` 在 `editor_product_floating_tool_windows.cpp` 入队 `CloseFloatingWindowIntent`；累加器当普通意图保留；Commit 转发 `Session::CloseFloatingWindow`（恢复 blueprint + FinalizeCommand）；下一帧 `Reconcile` 注销 runtime，`FilterLivePlacements` 阻止回写。改“点关闭发生什么”读 Session；改“谁发出关闭”读浮窗 Compose。
+保留子职责：帧 pending；主窗 chrome/菜单/工具条/状态栏；资产/重置模态；当帧投影组装；pane 功能 dispatch；浮窗运行态协调（原生仍 backend）；跨帧 catalog/folderEdit 等待。
+缺口：门 A 人工未做。无失效 helper/include/CMake 可删而不伤职责。Workspace 意图分发已由 R03.1 收回 Session。
+```
+
+```text
+R03.1 | 待验证 | 未提交 Session::Apply
+删除的维护障碍：ProductSurface Commit 不再按 press/move/release/close/show 逐个点名调用 Session。
+保留合同：各操作原方法仍在，测试可直接调用。stale revision 行为未改。菜单 Show/Hide 仍先译成 workspace Intent 再 Apply；重置确认、chrome、浮窗最大化仍在产品层。`UpdateFloatingWindowPlacements` 不是 Intent。Apply 只收当帧 geometry / pane keys / metrics，未扩 Context。
+验证：临时 `UnhandledIntentProbe` 使 `Session::Apply` 报 `C2338` `unhandled workspace::Intent alternative`（含 Probe 实例化），不是缺头文件。撤探针后 `duct_editor_app` 构建通过；session/composition/projection 84 passed（含缺 geometry 的 ShowPane、Apply 激活 Tab、非法浮窗关闭走 CloseFloatingWindow）。
+阅读：`Session::Apply` 按 variant 声明顺序 `if constexpr`，末尾 `kUnhandledIntent<T>`。Commit 把冻结帧事实交给 Apply。
+缺口：无。恢复算法仍在 ShowPane/ClosePane 内，R03.2。
 ```
 
 ### R00.1 未完义务索引

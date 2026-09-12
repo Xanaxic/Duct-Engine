@@ -1864,77 +1864,14 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
         }
     }
 
-    for (const auto& intent : pending.workspaceIntents) {
-        if (const auto* activate = std::get_if<workspace::ActivatePaneTabIntent>(&intent)) {
-            DUCT_TRY(impl_->workspaceSession->ActivatePaneTab(*activate));
-        } else if (const auto* close = std::get_if<workspace::ClosePaneIntent>(&intent)) {
-            DUCT_TRY(
-                impl_->workspaceSession->ClosePane(*close, *pending.workspaceGeometry.geometry));
-        } else if (const auto* show = std::get_if<workspace::ShowPaneIntent>(&intent)) {
-            DUCT_TRY(impl_->workspaceSession->ShowPane(*show, *pending.workspaceGeometry.geometry,
-                                                       impl_->paneKeys));
-        } else if (const auto* reset = std::get_if<workspace::ResetLayoutIntent>(&intent)) {
-            DUCT_TRY(impl_->workspaceSession->ResetWorkspace(
-                *reset, *pending.workspaceGeometry.geometry, impl_->paneKeys,
-                pending.productLayout.workspaceMetrics));
-        } else if (const auto* resizePress = std::get_if<workspace::PressResizeIntent>(&intent)) {
-            DUCT_TRY(impl_->workspaceSession->PressResize(*resizePress,
-                                                          *pending.workspaceGeometry.geometry));
-        } else if (const auto* resizeMove = std::get_if<workspace::MoveResizeIntent>(&intent)) {
-            DUCT_TRY(impl_->workspaceSession->MoveResize(*resizeMove));
-        } else if (const auto* resizeRelease =
-                       std::get_if<workspace::ReleaseResizeIntent>(&intent)) {
-            impl_->workspaceSession->ReleaseResize(*resizeRelease);
-        } else if (const auto* press = std::get_if<workspace::PressPaneTabIntent>(&intent)) {
-            DUCT_TRY(impl_->workspaceSession->PressPaneTab(*press));
-        } else if (const auto* move = std::get_if<workspace::MovePaneTabIntent>(&intent)) {
-            const workspace::Geometry* geometry = pending.workspaceGeometry.geometry.has_value()
-                                                      ? &*pending.workspaceGeometry.geometry
-                                                      : nullptr;
-            DUCT_TRY(impl_->workspaceSession->MovePaneTab(*move, geometry));
-        } else if (const auto* release = std::get_if<workspace::ReleasePaneTabIntent>(&intent)) {
-            const workspace::Geometry* geometry = pending.workspaceGeometry.geometry.has_value()
-                                                      ? &*pending.workspaceGeometry.geometry
-                                                      : nullptr;
-            DUCT_TRY(impl_->workspaceSession->ReleasePaneTab(*release, geometry));
-        } else if (const auto* spanPress =
-                       std::get_if<workspace::PressBottomStripSpanGripIntent>(&intent)) {
-            DUCT_TRY(impl_->workspaceSession->PressBottomStripSpanGrip(*spanPress));
-        } else if (const auto* spanMove =
-                       std::get_if<workspace::MoveBottomStripSpanGripIntent>(&intent)) {
-            DUCT_TRY(impl_->workspaceSession->MoveBottomStripSpanGrip(
-                *spanMove, *pending.workspaceGeometry.geometry));
-        } else if (const auto* spanRelease =
-                       std::get_if<workspace::ReleaseBottomStripSpanGripIntent>(&intent)) {
-            DUCT_TRY(impl_->workspaceSession->ReleaseBottomStripSpanGrip(*spanRelease));
-        } else if (const auto* groupPress =
-                       std::get_if<workspace::PressPaneGroupDragIntent>(&intent)) {
-            DUCT_TRY(impl_->workspaceSession->PressPaneGroupDrag(*groupPress));
-        } else if (const auto* groupMove =
-                       std::get_if<workspace::MovePaneGroupDragIntent>(&intent)) {
-            const workspace::Geometry* geometry = pending.workspaceGeometry.geometry.has_value()
-                                                      ? &*pending.workspaceGeometry.geometry
-                                                      : nullptr;
-            DUCT_TRY(impl_->workspaceSession->MovePaneGroupDrag(*groupMove, geometry));
-        } else if (const auto* groupRelease =
-                       std::get_if<workspace::ReleasePaneGroupDragIntent>(&intent)) {
-            const workspace::Geometry* geometry = pending.workspaceGeometry.geometry.has_value()
-                                                      ? &*pending.workspaceGeometry.geometry
-                                                      : nullptr;
-            DUCT_TRY(impl_->workspaceSession->ReleasePaneGroupDrag(*groupRelease, geometry));
-        } else if (const auto* closeFloating =
-                       std::get_if<workspace::CloseFloatingWindowIntent>(&intent)) {
-            DUCT_TRY(impl_->workspaceSession->CloseFloatingWindow(*closeFloating));
-        } else if (const auto* deck =
-                       std::get_if<workspace::SetContextDeckExpandedIntent>(&intent)) {
-            DUCT_TRY(impl_->workspaceSession->SetContextDeckExpanded(
-                *deck, *pending.workspaceGeometry.geometry));
-        } else if (const auto* collapse =
-                       std::get_if<workspace::SetBottomStripCollapsedIntent>(&intent)) {
-            DUCT_TRY(impl_->workspaceSession->SetBottomStripCollapsed(
-                *collapse, *pending.workspaceGeometry.geometry));
-        }
-    }
+    const workspace::Session::ApplyIntentDesc workspaceApply{
+        .geometry = pending.workspaceGeometry.geometry.has_value()
+                        ? &*pending.workspaceGeometry.geometry
+                        : nullptr,
+        .paneKeys = &impl_->paneKeys,
+        .metrics = &pending.productLayout.workspaceMetrics,
+    };
+    DUCT_TRY(impl_->workspaceSession->Apply(pending.workspaceIntents, workspaceApply));
 
     if (!pending.floatingWindowMaximizeRequests.empty() && desc.managedWindows == nullptr) {
         return InvalidState<void>("Floating Tool Window actions require a managed window platform");
@@ -1951,12 +1888,15 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
     }
 
     if (pending.resetConfirmed) {
-        DUCT_TRY(impl_->workspaceSession->ResetWorkspace(
-            {.baseRevision = impl_->workspaceSession->Revision(),
-             .geometryGeneration = pending.workspaceGeometry.generation,
-             .sizeTier = pending.workspaceGeometry.geometry->sizeTier},
-            *pending.workspaceGeometry.geometry, impl_->paneKeys,
-            pending.productLayout.workspaceMetrics));
+        DUCT_TRY(impl_->workspaceSession->Apply(
+            workspace::ResetLayoutIntent{
+                .baseRevision = impl_->workspaceSession->Revision(),
+                .geometryGeneration = pending.workspaceGeometry.generation,
+                .sizeTier = pending.workspaceGeometry.geometry.has_value()
+                                ? pending.workspaceGeometry.geometry->sizeTier
+                                : workspace::SizeTier::UsableMinimum,
+            },
+            workspaceApply));
         impl_->resetConfirmationOpen = false;
     } else if (pending.resetCancelled) {
         impl_->resetConfirmationOpen = false;
@@ -1968,19 +1908,27 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
             break;
         }
         if (const auto* show = std::get_if<ShowWorkspacePaneIntent>(&intent)) {
-            DUCT_TRY(impl_->workspaceSession->ShowPane(
-                {.pane = show->pane,
-                 .baseRevision = impl_->workspaceSession->Revision(),
-                 .geometryGeneration = pending.workspaceGeometry.generation,
-                 .sizeTier = pending.workspaceGeometry.geometry->sizeTier},
-                *pending.workspaceGeometry.geometry, impl_->paneKeys));
+            DUCT_TRY(impl_->workspaceSession->Apply(
+                workspace::ShowPaneIntent{
+                    .pane = show->pane,
+                    .baseRevision = impl_->workspaceSession->Revision(),
+                    .geometryGeneration = pending.workspaceGeometry.generation,
+                    .sizeTier = pending.workspaceGeometry.geometry.has_value()
+                                    ? pending.workspaceGeometry.geometry->sizeTier
+                                    : workspace::SizeTier::UsableMinimum,
+                },
+                workspaceApply));
         } else if (const auto* hide = std::get_if<HideWorkspacePaneIntent>(&intent)) {
-            DUCT_TRY(impl_->workspaceSession->ClosePane(
-                {.pane = hide->pane,
-                 .baseRevision = impl_->workspaceSession->Revision(),
-                 .geometryGeneration = pending.workspaceGeometry.generation,
-                 .sizeTier = pending.workspaceGeometry.geometry->sizeTier},
-                *pending.workspaceGeometry.geometry));
+            DUCT_TRY(impl_->workspaceSession->Apply(
+                workspace::ClosePaneIntent{
+                    .pane = hide->pane,
+                    .baseRevision = impl_->workspaceSession->Revision(),
+                    .geometryGeneration = pending.workspaceGeometry.generation,
+                    .sizeTier = pending.workspaceGeometry.geometry.has_value()
+                                    ? pending.workspaceGeometry.geometry->sizeTier
+                                    : workspace::SizeTier::UsableMinimum,
+                },
+                workspaceApply));
         } else if (std::holds_alternative<ResetWorkspaceIntent>(intent)) {
             impl_->resetConfirmationOpen = true;
         }

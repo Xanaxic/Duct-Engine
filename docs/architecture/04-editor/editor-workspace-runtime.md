@@ -348,11 +348,11 @@ Show、Reset、Close 与 Recovery 使用显式容器身份，不复用屏幕位�
 | `editor_scene_workspace_policy.*` | Pane 类别、capability 与 Target 合法性 |
 | `editor_workspace_layout_ops.*` | Tab/Group 抽取、合并、Split、Normalize |
 | `editor_workspace_geometry.*` | 固定 Workspace 外壳、Pane tree、Target、Preview 与 Resize |
-| `editor_workspace_session.*` | 手势、Candidate、Prepared Proposal 与原子提交 |
+| `editor_workspace_session.*` | 手势、Candidate、Prepared Proposal、Intent 穷尽分发与原子提交 |
 | `editor_workspace_composition.*` | DGUI 绘制与 typed intent 收集 |
 | `editor_workspace_codec.*` | schema v4 精确编解码与原子 IO |
 | `editor_scene_workspace_layout_defaults.*` | deterministic Scene 默认布局 |
-| `editor_product_surface.cpp` | Primary/floating host materialization、Chrome 与 platform intent 路由 |
+| `editor_product_surface.cpp` | Primary/floating host materialization、Chrome 与 platform 动作；Workspace intents 交给 Session::Apply |
 
 每项状态只有一个 owner。不得为错误中间模型保留 wrapper、别名、兼容转换或重复 Geometry truth。
 

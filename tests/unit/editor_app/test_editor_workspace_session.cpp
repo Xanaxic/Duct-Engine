@@ -3601,4 +3601,43 @@ TEST(EditorWorkspaceSession, OlderPersistenceAcknowledgementKeepsDirtyState) {
     EXPECT_FALSE(session.PersistenceDirty());
 }
 
+TEST(EditorWorkspaceSession, ApplyShowPaneWithoutGeometryFails) {
+    auto registry = MakeScenePaneRegistry();
+    auto session =
+        std::move(::duct::editor::workspace::Session::Create(BuildDefaultWorkspace(registry),
+                                                             registry))
+            .Unwrap();
+    const auto keys = ScenePaneKeys();
+    const auto shown = session.Apply(
+        ::duct::editor::workspace::ShowPaneIntent{.pane = keys.hierarchy, .baseRevision = 0},
+        {.paneKeys = &keys});
+    ASSERT_TRUE(shown.IsErr());
+    EXPECT_EQ(shown.GetError().Message(), "Workspace Pane show requires solved geometry");
+}
+
+TEST(EditorWorkspaceSession, ApplyDispatchesActivatePaneTab) {
+    auto registry = MakeScenePaneRegistry();
+    auto state = BuildDefaultWorkspace(registry);
+    const auto utilityGroup = *state.anchors.bottomStrip.root;
+    auto session =
+        std::move(::duct::editor::workspace::Session::Create(std::move(state), registry)).Unwrap();
+    const auto applied = session.Apply(::duct::editor::workspace::ActivatePaneTabIntent{
+        .paneGroup = utilityGroup, .pane = ScenePaneKeys().console, .baseRevision = 0});
+    ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
+    EXPECT_TRUE(session.PersistenceDirty());
+}
+
+TEST(EditorWorkspaceSession, ApplyRoutesUnknownFloatingWindowClose) {
+    auto registry = MakeScenePaneRegistry();
+    auto session =
+        std::move(::duct::editor::workspace::Session::Create(BuildDefaultWorkspace(registry),
+                                                             registry))
+            .Unwrap();
+    const auto closed = session.Apply(::duct::editor::workspace::CloseFloatingWindowIntent{
+        .window = {}, .baseRevision = 0});
+    ASSERT_TRUE(closed.IsErr());
+    EXPECT_EQ(closed.GetError().Message(),
+              "Floating Window close requires an idle initialized Workspace Session");
+}
+
 } // namespace

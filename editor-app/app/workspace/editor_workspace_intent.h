@@ -175,4 +175,6 @@ using Intent =
                  CloseFloatingWindowIntent, SetContextDeckExpandedIntent,
                  SetBottomStripCollapsedIntent>;
 
+template <typename> inline constexpr bool kUnhandledIntent = false;
+
 } // namespace duct::editor::workspace
