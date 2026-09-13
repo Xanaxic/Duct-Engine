@@ -1035,12 +1035,12 @@ git diff --check
 
 | 字段 | 当前状态 |
 |---|---|
-| 施工 baseline | 本地 `main` HEAD `0fe2435b`；`origin/main` 为 `abb192ae`（本地超前 11，含返回类型/格式化等非本翻新提交） |
+| 施工 baseline | 本地 `main` HEAD `79bbb207`；`origin/main` 为 `abb192ae`（本地超前 12） |
 | 计划审查基线 | 编制时远程 `f320596e`；第八章索引行号/符号以该点为准，开工包按当前 HEAD 重核 |
-| 当前施工包 | R03.1 施工完成、待验证；下一包 R03.2。门 A 未开 |
-| 受保护 dirty | 本总计划进度；R03.1 Workspace Intent 分发。无其它会话 C++ dirty |
-| 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1 已提交；R02.4 进度与 R03.1 代码未提交；未推送 |
-| C++/CTest/平台/GPU/人工UI | R03.1：`duct_editor_app` 构建通过；session/composition/projection 过滤后 84 passed（含 3 个 Apply 用例）。漏类型探针 `C2338 unhandled workspace::Intent alternative` 后已撤。未跑 GPU |
+| 当前施工包 | R03 已施工、待用户验收。不开 R04。门 A 未开 |
+| 受保护 dirty | 本总计划进度；R03.2–R03.4 Workspace 恢复/手势/提交（未提交，含 Show 规划收口）。无其它会话 C++ dirty |
+| 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）已提交；R02.4 进度与 R03.2–R03.4 代码未提交；未推送 |
+| C++/CTest/平台/GPU/人工UI | 本收口：`duct_editor_app` + `duct_test_editor_workspace_session` 构建通过；session 61 passed；clang-format 仅 recovery/session 源文件；`git diff --check`。未跑 GPU/人工 UI，未跑 editor_app 全量 |
 | 最早的安全前置 | 触及对应生命周期前，按 R15.1 分别重核并执行 M1 / M2a |
 | 既有完成、不重做 | Result 能力与代表性 `DUCT_TRY` 迁移；域命名空间承载身份（`7d9c8b1b` / `f320596e` / `85426b2b`）；已废弃全仓命名扫描流程及对应棘轮工具 |
 
@@ -1175,12 +1175,39 @@ R02.4 | 待验证 | HEAD 0fe2435b / 覆盖复核（无产品 diff）
 ```
 
 ```text
-R03.1 | 待验证 | 未提交 Session::Apply
-删除的维护障碍：ProductSurface Commit 不再按 press/move/release/close/show 逐个点名调用 Session。
+R03.1 | 已验收 | HEAD 79bbb207 / Session::Apply
+删除的维护障碍：ProductSurface Commit 不再按 press/move/release/close/show 逐个点名调用 Session；新增 Workspace Intent 未处理在编译期暴露。
 保留合同：各操作原方法仍在，测试可直接调用。stale revision 行为未改。菜单 Show/Hide 仍先译成 workspace Intent 再 Apply；重置确认、chrome、浮窗最大化仍在产品层。`UpdateFloatingWindowPlacements` 不是 Intent。Apply 只收当帧 geometry / pane keys / metrics，未扩 Context。
-验证：临时 `UnhandledIntentProbe` 使 `Session::Apply` 报 `C2338` `unhandled workspace::Intent alternative`（含 Probe 实例化），不是缺头文件。撤探针后 `duct_editor_app` 构建通过；session/composition/projection 84 passed（含缺 geometry 的 ShowPane、Apply 激活 Tab、非法浮窗关闭走 CloseFloatingWindow）。
+验证：临时 `UnhandledIntentProbe` 使 `Session::Apply` 报 `C2338` `unhandled workspace::Intent alternative`（含 Probe 实例化），不是缺头文件；撤探针后构建通过；workspace 域 + projection 过滤后 159 passed。未跑 GPU。
 阅读：`Session::Apply` 按 variant 声明顺序 `if constexpr`，末尾 `kUnhandledIntent<T>`。Commit 把冻结帧事实交给 Apply。
 缺口：无。恢复算法仍在 ShowPane/ClosePane 内，R03.2。
+```
+
+```text
+R03.2 | 待验收 | 未提交 / editor_workspace_recovery.*
+删除的维护障碍：Close/Show/关闭浮窗的恢复规划从 Session 分到 `editor_workspace_recovery.*`。公开入口只有 `PrepareCloseCandidate`、`PrepareShowPane`、`PrepareCloseFloatingWindow`、`FindVisiblePaneLocation`（后者仍给 Detach 等「必须找到」的查找用）。`PrepareShowPane` 内直读兜底顺序；对手 pane 找不到是 `nullopt`，树损坏是 `Err`。容器已占用算不可用。头文件不再摊开内部扳手。
+保留合同：成功布局仍只经 Session 接受；浮窗 ID 仍由 Session 在 `newWindowRect` 有值时分配；`Session::Create` 双校验保留。未建 RecoveryManager。
+验证：见本批构建/测试记录。循环 blueprint 由 `CreateRejectsCyclicFloatingRecoveryBlueprint` 覆盖 Create 门，不伪装成 ShowPane 路径。
+阅读：ClosePane / ShowPane / CloseFloatingWindow 都是门槛 → Prepare* → 提交。恢复顺序在 `PrepareShowPane`。
+缺口：用户验收前不标已验收。
+```
+
+```text
+R03.3 | 待验收 | 未提交 / 手势共享助手
+删除的维护障碍：三个手势 press 的输入检查、三个 move 的阈值越过公式、两个 move 的 proposal 应用与两个 release 的 insert/split 提交判断各自只有一份实现（`PointerAndThresholdAreValid`/`CrossesDragThreshold`/`ApplyPaneDragProposal`/`Session::CommitPreparedPaneAction`）。`const auto*` 后 `std::move(candidate)` 的非预期拷贝（对 const 对象 move 实际复制）在 5 处修复为真 move。
+保留合同：source identity（Tab 单 Pane 校验 vs Group 多 Pane 校验）、可 float 条件（DetachPaneTab/DetachPaneGroup）、hold duration 与 bottom strip coverage、Resize 的 baseAccepted/baseGeometry 结构、ResolvePaneTabProposal/ResolvePaneGroupProposal 各自保持；未造 GesturePolicy。公共 API 未变。
+验证：新增 `PreparedDockCommitClearsTheActiveGesture`（提交后手势清除）。构建四目标通过；162 passed。clang-format 仅改动文件；`git diff --check`。未跑 GPU。
+阅读：Move 段先求 proposal（含已 Finalize 的候选）再应用到反馈；Release 段 CommitPreparedPaneAction 匹配后才提交，一次提交只更新一次 revision 与 dirty。
+缺口：用户验收前不标已验收。
+```
+
+```text
+R03.4 | 待验收 | 未提交 / AdvanceAcceptedState
+删除的维护障碍：AcceptCandidate/ApplyResizeCandidate 的提交核心重复（max 检查+move+revision+++dirty）收敛到 `AdvanceAcceptedState`；ClosePane/Reset/SetContextDeckExpanded 与 ShowPane 的 FinalizeCommand+ValidateCommandGeometry+AcceptCandidate 序列收敛到 `AcceptValidatedCandidate`。一次有效提交只更新一次 revision 与持久脏标记。
+保留合同：失败路径（revision 到顶）仍取消手势并 Err；成功时 AcceptCandidate 取消手势、ApplyResizeCandidate 保留手势（resize 连续 move）。`Session::Create` 分配浮窗 ID 前后双校验保留（加原因注释）。预览候选不提前写 persisted state；AcknowledgePersistenceWrite 旧 ACK 不清较新 dirty。ActivatePaneTab（无几何验证）与 SetBottomStripCollapsed（验证在 ApplyBottomStripCollapsed 内）形状不同未强合并。未改持久结构。
+验证：构建四目标通过；workspace 域 + projection 162 passed；editor_app 全量 1081 passed；clang-format 仅改动文件；`git diff --check`。未跑 GPU。
+阅读：close/show/drag 三条流程均落到唯一提交核心：前置检查→准备/候选→（验证）→AdvanceAcceptedState。
+缺口：用户验收前不标已验收。
 ```
 
 ### R00.1 未完义务索引

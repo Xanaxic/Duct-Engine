@@ -3640,4 +3640,133 @@ TEST(EditorWorkspaceSession, ApplyRoutesUnknownFloatingWindowClose) {
               "Floating Window close requires an idle initialized Workspace Session");
 }
 
+TEST(EditorWorkspaceSession, CreateRejectsCyclicFloatingRecoveryBlueprint) {
+    const auto pane = PaneKey("test.plugin.cyclic");
+    auto registry = MakePaneRegistry({
+        {.key = ScenePaneKeys().hierarchy.value, .category = PaneCategory::Panel},
+        {.key = ScenePaneKeys().inspector.value, .category = PaneCategory::Panel},
+        {.key = ScenePaneKeys().assetBrowser.value, .category = PaneCategory::Utility},
+        {.key = ScenePaneKeys().console.value, .category = PaneCategory::Utility},
+        {.key = ScenePaneKeys().output.value, .category = PaneCategory::Utility},
+        {.key = pane.value,
+         .category = PaneCategory::Panel,
+         .capabilities = PaneCapabilities::Close | PaneCapabilities::Tab |
+                         PaneCapabilities::Split | PaneCapabilities::Float},
+    });
+    auto state = BuildDefaultWorkspace(registry);
+
+    ::duct::editor::workspace::NodeArena blueprintNodes;
+    const auto group = AddNode(blueprintNodes,
+                               ::duct::editor::workspace::PaneGroup{.tabs = {pane},
+                                                                    .activePane = pane});
+    const auto cyclicSplit = AddNode(
+        blueprintNodes,
+        ::duct::editor::workspace::BinarySplit{
+            .axis = ::duct::editor::workspace::SplitAxis::LeftRight,
+            .first = group,
+            .second = ::duct::editor::workspace::NodeId{2},
+            .ratio = 0.5F,
+        });
+    state.hidden.floatingGroups.push_back({
+        .id = ::duct::editor::workspace::RecoveryGroupId{1},
+        .blueprint = ::duct::editor::workspace::RecoveryTreeBlueprint{
+            .root = cyclicSplit,
+            .nodes = std::move(blueprintNodes),
+        },
+        .placement = ::duct::editor::workspace::StoredFloatingRecoveryPlacement{
+            .logicalRect = {.x = 80.0F, .y = 90.0F, .width = 320.0F, .height = 280.0F},
+        },
+    });
+    state.hidden.panes.push_back({
+        .pane = pane,
+        .recovery = ::duct::editor::workspace::FloatingPaneRecovery{
+            .group = ::duct::editor::workspace::RecoveryGroupId{1},
+        },
+    });
+
+    const auto created = ::duct::editor::workspace::Session::Create(std::move(state), registry);
+    ASSERT_TRUE(created.IsErr());
+    EXPECT_NE(created.GetError().Message().find("cycle"), std::string_view::npos);
+}
+
+TEST(EditorWorkspaceSession, ShowPaneFallsThroughWhenTabRecoveryTargetIsUnavailable) {
+    const auto pane = PaneKey("test.plugin.panel");
+    auto registry = MakePaneRegistry({
+        {.key = ScenePaneKeys().hierarchy.value, .category = PaneCategory::Panel},
+        {.key = ScenePaneKeys().inspector.value, .category = PaneCategory::Panel},
+        {.key = ScenePaneKeys().assetBrowser.value, .category = PaneCategory::Utility},
+        {.key = ScenePaneKeys().console.value, .category = PaneCategory::Utility},
+        {.key = ScenePaneKeys().output.value, .category = PaneCategory::Utility},
+        {.key = pane.value, .category = PaneCategory::Panel},
+    });
+    auto state = BuildDefaultWorkspace(registry);
+    const auto utilityGroup = *state.anchors.bottomStrip.root;
+    state.hidden.panes.push_back({
+        .pane = pane,
+        .recovery = ::duct::editor::workspace::DockedPaneRecovery{
+            .candidates =
+                {
+                    ::duct::editor::workspace::TabRecoveryCandidate{
+                        .paneGroup = utilityGroup,
+                        .tabIndex = 0,
+                    },
+                },
+        },
+    });
+    const auto geometry = SolveGeometry(state, registry);
+    ASSERT_TRUE(geometry.IsOk()) << geometry.GetError().Message();
+    auto sessionResult = ::duct::editor::workspace::Session::Create(std::move(state), registry);
+    ASSERT_TRUE(sessionResult.IsOk()) << sessionResult.GetError().Message();
+    auto session = std::move(sessionResult).Unwrap();
+
+    const auto shown =
+        session.ShowPane({.pane = pane, .baseRevision = 0, .geometryGeneration = 1},
+                         geometry.Unwrap(), ScenePaneKeys());
+    ASSERT_TRUE(shown.IsOk()) << shown.GetError().Message();
+    ASSERT_TRUE(session.AcceptedState().anchors.rightSideRoot.has_value());
+    const auto recoveredGroup = FindPaneGroupContaining(session.AcceptedState().layout, pane);
+    ASSERT_TRUE(recoveredGroup.has_value());
+    EXPECT_TRUE(::duct::editor::workspace::SubtreeContainsNode(
+                    session.AcceptedState().layout,
+                    *session.AcceptedState().anchors.rightSideRoot, *recoveredGroup)
+                    .Unwrap());
+}
+
+TEST(EditorWorkspaceSession, PreparedDockCommitClearsTheActiveGesture) {
+    auto registry = MakeScenePaneRegistry();
+    auto state = BuildDefaultWorkspace(registry);
+    const auto sourceGroup = *state.anchors.bottomStrip.root;
+    const auto geometry = SolveGeometry(state, registry);
+    ASSERT_TRUE(geometry.IsOk()) << geometry.GetError().Message();
+    auto session =
+        std::move(::duct::editor::workspace::Session::Create(std::move(state), registry)).Unwrap();
+
+    ASSERT_TRUE(session
+                    .PressPaneTab({.pane = ScenePaneKeys().assetBrowser,
+                                   .sourcePaneGroup = sourceGroup,
+                                   .pointer = {.x = 0.0F, .y = 0.0F},
+                                   .dragThreshold = 1.0F,
+                                   .baseRevision = 0})
+                    .IsOk());
+    ASSERT_TRUE(
+        session
+            .MovePaneTab({.pointer = LocalTargetPoint(geometry.Unwrap(), SceneDockPlacement::Left),
+                          .acceptedRevision = 0},
+                         &geometry.Unwrap())
+            .IsOk());
+    const auto* feedback = session.Feedback().PaneTabGesture();
+    ASSERT_NE(feedback, nullptr);
+    ASSERT_TRUE(feedback->highlightedTarget.has_value());
+    ASSERT_TRUE(feedback->preview.has_value());
+
+    ASSERT_TRUE(session.ReleasePaneTab({.baseRevision = 0}, &geometry.Unwrap()).IsOk());
+
+    EXPECT_EQ(session.Revision(), 1U);
+    EXPECT_FALSE(session.Feedback().IsWorkspaceGestureActive());
+    EXPECT_EQ(session.Feedback().PaneTabGesture(), nullptr);
+    EXPECT_TRUE(
+        FindPaneGroupContaining(session.AcceptedState().layout, ScenePaneKeys().assetBrowser)
+            .has_value());
+}
+
 } // namespace

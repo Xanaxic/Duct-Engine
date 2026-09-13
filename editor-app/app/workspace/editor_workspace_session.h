@@ -207,6 +207,17 @@ class Session final {
     Session(workspace::AcceptedState accepted, const FrozenPaneRegistry& paneRegistry);
 
     [[nodiscard]] auto AcceptCandidate(workspace::AcceptedState candidate) -> Result<void>;
+    [[nodiscard]] auto AdvanceAcceptedState(workspace::AcceptedState candidate) -> Result<void>;
+    [[nodiscard]] auto AcceptValidatedCandidate(workspace::AcceptedState candidate,
+                                                const Geometry& geometry, SizeTier sizeTier,
+                                                std::optional<NodeId> discardedRoot = std::nullopt)
+        -> Result<void>;
+    [[nodiscard]] auto
+    CommitPreparedPaneAction(std::optional<PreparedPaneAction>& action,
+                             const std::optional<std::size_t>& destinationIndex,
+                             const std::optional<NodeId>& destinationPaneGroup,
+                             const std::optional<SceneDockTarget>& highlightedTarget)
+        -> std::optional<workspace::AcceptedState>;
     [[nodiscard]] auto ApplyResizeCandidate(workspace::AcceptedState candidate) -> Result<void>;
     [[nodiscard]] auto ResolvePaneGroupProposal(const MovePaneGroupDragIntent& intent,
                                                 const Geometry* geometry,
