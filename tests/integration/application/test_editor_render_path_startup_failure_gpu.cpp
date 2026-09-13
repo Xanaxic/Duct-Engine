@@ -1,0 +1,235 @@
+#include "editor-app/app/bootstrap/editor_settings_session.h"
+#include "editor-app/app/render/editor_render_path.h"
+
+#include "engine/application/application.h"
+#include "engine/application/engine_context.h"
+#include "engine/application/render_path_runtime_contract.h"
+#include "engine/core/config/project_config.h"
+#include "engine/core/error/error.h"
+#include "engine/core/identity/project_id.h"
+#include "engine/platform/window.h"
+#include "engine/rendering/rhi/rhi_device.h"
+#include "tests/shared/rendering/required_validation_diagnostics_guard.h"
+#include "tests/shared/temp_dir.h"
+
+#include <gtest/gtest.h>
+
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace {
+
+struct EditorRenderPathStartupFailureObservation final {
+    bool factoryCalled = false;
+    duct::rhi::ValidationDiagnosticsHandle validationDiagnostics;
+};
+
+struct EditorRenderPathStartupFailureScenario final {
+    bool mountEngineResources = true;
+    bool writeCorruptDefaultScene = false;
+};
+
+[[nodiscard]] auto CreateEditorRenderPathFactory(
+    duct::editor::SettingsSession& settings, EditorRenderPathStartupFailureObservation& observation,
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard& validationDiagnostics)
+    -> duct::app::RenderPathFactory {
+    return [&settings, &observation,
+            &validationDiagnostics](duct::app::RenderPathCreateContext context)
+               -> duct::Result<duct::app::RenderPathRuntimeContract> {
+        if (context.engine.window == nullptr || context.engine.rhiDevice == nullptr) {
+            return duct::Result<duct::app::RenderPathRuntimeContract>::Err(
+                duct::ErrorCode::NotInitialized,
+                "Editor render path startup-failure GPU test requires the Application Window and "
+                "RHI device",
+                duct::ErrorSubsystem::Application);
+        }
+        observation.factoryCalled = true;
+        observation.validationDiagnostics = context.engine.rhiDevice->GetValidationDiagnostics();
+        validationDiagnostics.Arm(observation.validationDiagnostics, duct::rhi::Backend::Vulkan);
+        return duct::editor::EditorRenderPath::Create(std::move(context), {.settings = &settings})
+            .AndThen([](auto renderPath) {
+                return duct::app::RenderPathRuntimeContract::CreateManagedPhysicalized(
+                    std::move(renderPath));
+            });
+    };
+}
+
+[[nodiscard]] auto WriteEngineConfig(duct::tests::TempDir& tempDir)
+    -> duct::Result<std::filesystem::path> {
+    const std::filesystem::path configPath = tempDir.Subpath("engine.toml");
+    std::ofstream output(configPath, std::ios::binary | std::ios::trunc);
+    if (!output.is_open()) {
+        return duct::Result<std::filesystem::path>::Err(
+            duct::ErrorCode::PermissionDenied,
+            "Failed to create editor render path startup failure engine config",
+            duct::ErrorSubsystem::Application);
+    }
+    output << "[window]\n"
+              "title = \"Editor Render Path Startup Failure GPU Test\"\n"
+              "width = 1280\n"
+              "height = 720\n"
+              "resizable = true\n"
+              "high_dpi = true\n\n"
+              "[rendering]\n"
+              "backend = \"vulkan\"\n"
+              "validation = \"required\"\n"
+              "vsync = \"off\"\n"
+              "mode = \"scene\"\n";
+    output.close();
+    if (!output) {
+        return duct::Result<std::filesystem::path>::Err(
+            duct::ErrorCode::DiskFull,
+            "Failed to write editor render path startup failure engine config",
+            duct::ErrorSubsystem::Application);
+    }
+    return duct::Result<std::filesystem::path>::Ok(configPath);
+}
+
+[[nodiscard]] auto CreateEditorRenderPathStartupFailureApplication(
+    duct::editor::SettingsSession& settings, EditorRenderPathStartupFailureScenario scenario,
+    EditorRenderPathStartupFailureObservation& observation,
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard& validationDiagnostics)
+    -> duct::Result<duct::app::Application> {
+    auto tempDirResult = duct::tests::TempDir::Create("editor_render_path_startup_failure_gpu");
+    if (tempDirResult.IsErr()) {
+        return duct::Result<duct::app::Application>::Err(std::move(tempDirResult).TakeError());
+    }
+    auto tempDir = std::move(tempDirResult).Unwrap();
+    auto configPathResult = WriteEngineConfig(tempDir);
+    if (configPathResult.IsErr()) {
+        return duct::Result<duct::app::Application>::Err(std::move(configPathResult).TakeError());
+    }
+    const std::filesystem::path configPath = std::move(configPathResult).Unwrap();
+    const std::filesystem::path contentRoot = tempDir.Subpath("Content");
+    std::error_code directoryError;
+    std::filesystem::create_directories(contentRoot, directoryError);
+    if (directoryError) {
+        return duct::Result<duct::app::Application>::Err(
+            duct::ErrorCode::PermissionDenied,
+            "Failed to create editor render path startup failure project content directory",
+            duct::ErrorSubsystem::Application);
+    }
+
+    const std::filesystem::path manifestPath = tempDir.Subpath("StartupFailure.ductproj");
+    const duct::core::ProjectId projectId = duct::core::GenerateProjectIdV4();
+    const duct::config::Project project{
+        .id = projectId,
+        .name = "EditorRenderPathStartupFailureGpu",
+        .projectPath = manifestPath,
+        .projectRoot = tempDir.Path(),
+        .contentRoot = contentRoot,
+        .defaultScene = "Scenes/start.ductscene",
+        .engineConfigPath = configPath,
+    };
+    auto saved = duct::config::SaveProjectManifest(project, manifestPath);
+    if (saved.IsErr()) {
+        return duct::Result<duct::app::Application>::Err(std::move(saved).TakeError());
+    }
+
+    if (scenario.writeCorruptDefaultScene) {
+        const std::filesystem::path sceneDir = contentRoot / "Scenes";
+        std::error_code sceneDirectoryError;
+        std::filesystem::create_directories(sceneDir, sceneDirectoryError);
+        if (sceneDirectoryError) {
+            return duct::Result<duct::app::Application>::Err(
+                duct::ErrorCode::PermissionDenied,
+                "Failed to create editor render path startup failure scene directory",
+                duct::ErrorSubsystem::Application);
+        }
+        const std::filesystem::path scenePath = sceneDir / "start.ductscene";
+        std::ofstream sceneOutput(scenePath, std::ios::binary | std::ios::trunc);
+        if (!sceneOutput.is_open()) {
+            return duct::Result<duct::app::Application>::Err(
+                duct::ErrorCode::PermissionDenied, "Failed to create corrupt editor startup scene",
+                duct::ErrorSubsystem::Application);
+        }
+        sceneOutput << "this is not a duct scene file";
+        sceneOutput.close();
+        if (!sceneOutput) {
+            return duct::Result<duct::app::Application>::Err(
+                duct::ErrorCode::DiskFull, "Failed to write corrupt editor startup scene",
+                duct::ErrorSubsystem::Application);
+        }
+    }
+
+    duct::app::ApplicationDesc desc;
+    desc.projectPath = manifestPath;
+    desc.expectedProjectId = projectId;
+    desc.renderPathFactory =
+        CreateEditorRenderPathFactory(settings, observation, validationDiagnostics);
+    desc.renderPathRequiresEngineResources = scenario.mountEngineResources;
+    if (scenario.mountEngineResources) {
+        desc.engineResourceRoot = std::filesystem::path(DUCT_ENGINE_RESOURCE_DIR);
+    }
+    desc.initialFramePolicy = duct::app::ApplicationInitialFramePolicy::Immediate;
+#if defined(_WIN32)
+    desc.windowChromeMode = duct::platform::WindowChromeMode::CustomEditorChrome;
+#endif
+    return duct::app::Application::Create(desc);
+}
+
+void VerifyEditorRenderPathStartupFailure(EditorRenderPathStartupFailureScenario scenario,
+                                          duct::ErrorSubsystem expectedSubsystem,
+                                          duct::ErrorCode expectedCode,
+                                          std::string_view expectedMessageFragment) {
+    duct::editor::SettingsSession settings;
+    EditorRenderPathStartupFailureObservation observation;
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard validationDiagnostics;
+    auto createResult = CreateEditorRenderPathStartupFailureApplication(
+        settings, scenario, observation, validationDiagnostics);
+    ASSERT_TRUE(createResult.IsErr())
+        << "Editor render path startup-failure GPU test expected Application::Create to fail";
+    EXPECT_TRUE(observation.factoryCalled);
+    EXPECT_EQ(createResult.GetError().Subsystem(), expectedSubsystem);
+    EXPECT_EQ(createResult.GetError().Code(), expectedCode);
+    EXPECT_NE(createResult.GetError().Message().find(expectedMessageFragment),
+              std::string_view::npos)
+        << "Editor render path startup-failure error was: "
+        << duct::FormatError(createResult.GetError());
+}
+
+TEST(EditorRenderPathStartupFailureGpu, VulkanCreateFailsOnCorruptDefaultSceneAndDestructsSafely) {
+    VerifyEditorRenderPathStartupFailure(
+        EditorRenderPathStartupFailureScenario{
+            .mountEngineResources = true,
+            .writeCorruptDefaultScene = true,
+        },
+        duct::ErrorSubsystem::Serialization, duct::ErrorCode::InvalidData, "scene");
+}
+
+TEST(EditorRenderPathStartupFailureGpu, VulkanCreateFailsWithoutEngineResourcesAndDestructsSafely) {
+    VerifyEditorRenderPathStartupFailure(
+        EditorRenderPathStartupFailureScenario{
+            .mountEngineResources = false,
+            .writeCorruptDefaultScene = false,
+        },
+        duct::ErrorSubsystem::Asset, duct::ErrorCode::AssetNotFound, "not found in registry");
+}
+
+TEST(EditorRenderPathStartupFailureGpu, VulkanCreateSucceedsWithEngineResourcesAndDestructsSafely) {
+    duct::editor::SettingsSession settings;
+    EditorRenderPathStartupFailureObservation observation;
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard validationDiagnostics;
+    auto createResult =
+        CreateEditorRenderPathStartupFailureApplication(settings,
+                                                        EditorRenderPathStartupFailureScenario{
+                                                            .mountEngineResources = true,
+                                                            .writeCorruptDefaultScene = false,
+                                                        },
+                                                        observation, validationDiagnostics);
+    ASSERT_TRUE(createResult.IsOk())
+        << "Editor render path smoke expected Application::Create to succeed: "
+        << duct::FormatError(createResult.GetError());
+    EXPECT_TRUE(observation.factoryCalled);
+    // The Application (and its real EditorRenderPath) is destroyed at scope end without
+    // Application::Run(); this exercises the managed shutdown + Impl destruction path.
+}
+
+} // namespace
