@@ -653,6 +653,10 @@ struct RenderFrameTransaction::Impl {
 
         auto submitOutcome = std::move(submitResult).Unwrap();
         if (auto* untrackable = std::get_if<rhi::UntrackableSubmission>(&submitOutcome)) {
+            // Untrackable path: the physicalized frame's transient resources are neither submitted
+            // (SubmitPhysicalizedFrame) nor aborted (AbortPhysicalizedFrame) here. Ownership falls
+            // to the pool's device-owned generation teardown after this device-lost transition;
+            // do not add a submit/abort here or the resources are released twice.
             phase = Phase::SubmittedUntrackable;
             auto error = std::move(*untrackable)
                              .TakeError()
@@ -837,11 +841,11 @@ struct RenderFrameTransaction::Impl {
         auto factsValid = ValidateTargetFactSet(std::span<const rhi::AcquiredPresentationTarget>{},
                                                 inactive.unavailable, inactive.failed);
         if (factsValid.IsErr()) {
-            phase = Phase::Aborted;
-            return Result<FrameOutcome>::Err(
+            return AbortUnsubmitted(
                 std::move(factsValid)
                     .TakeError()
-                    .WithContext("Inactive presentation batch returned invalid target facts"));
+                    .WithContext("Inactive presentation batch returned invalid target facts"),
+                render::FrameAbortReason::ResizeRequired);
         }
 
         bool primaryUnavailable = false;
@@ -856,11 +860,11 @@ struct RenderFrameTransaction::Impl {
             }
         }
         if (!primaryUnavailable && !primaryFailure.has_value()) {
-            phase = Phase::Aborted;
-            return Result<FrameOutcome>::Err(
-                ErrorCode::InvalidState,
-                "Inactive presentation batch omitted the primary target fact",
-                ErrorSubsystem::Application);
+            return AbortUnsubmitted(
+                Error(ErrorCode::InvalidState,
+                      "Inactive presentation batch omitted the primary target fact",
+                      ErrorSubsystem::Application),
+                render::FrameAbortReason::ResizeRequired);
         }
 
         Result<void> lifecycleAbort = Result<void>::Ok();

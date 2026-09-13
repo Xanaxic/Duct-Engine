@@ -463,11 +463,11 @@ auto SceneRenderPathAdapter::RetireFrame() -> Result<void> {
     impl_->activeToken.reset();
     impl_->activeSnapshot.reset();
     impl_->activeFrameResource.reset();
-    auto trackResult =
-        impl_->retirementWaiter.TrackSubmittedFrame(impl_->activeSerial, frameResource);
     if (retireResult.IsErr()) {
         return retireResult;
     }
+    auto trackResult =
+        impl_->retirementWaiter.TrackSubmittedFrame(impl_->activeSerial, frameResource);
     return trackResult;
 }
 

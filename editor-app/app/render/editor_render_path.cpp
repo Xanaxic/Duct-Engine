@@ -304,13 +304,17 @@ SupplementalFaultStageName(imgui_backend::SupplementalFaultStage stage) noexcept
 struct EditorRenderPath::Impl {
     std::string shaderDir;
 
+    // Destruction runs in reverse declaration order: the frame lifecycle must outlive every
+    // borrower (scene, uiHost, workbench), and the retirement waiter must outlive the lifecycle
+    // it serves. Keep both ahead of all borrowers.
+    app::RhiFrameRetirementWaiter retirementWaiter;
+    std::optional<render::FrameLifecycle> lifecycle;
+
     std::unique_ptr<render_runtime::Instance> scene;
     std::unique_ptr<ProductUiHost> uiHost;
     std::optional<ui_runtime::UserScale> windowSizeScaleChoice;
     bool uiHostRetirementSubscriberRegistered = false;
     render::SetupDesc setupDesc;
-    app::RhiFrameRetirementWaiter retirementWaiter;
-    std::optional<render::FrameLifecycle> lifecycle;
     std::optional<render::FrameToken> activeToken;
     std::optional<app::FrameResourceContext> activeFrameResource;
     std::optional<render::FrameSnapshot> activeSnapshot;
@@ -1431,8 +1435,6 @@ void EditorRenderPath::Shutdown(app::RenderPathShutdownContext context) {
     if (impl_->selectionOutline) {
         impl_->selectionOutline->Shutdown();
         impl_->selectionOutline.reset();
-    }
-    if (impl_->scene) {
     }
     impl_->activeToken.reset();
     impl_->activeFrameResource.reset();

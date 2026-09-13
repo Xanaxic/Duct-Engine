@@ -538,6 +538,10 @@ class MockDevice final : public duct::rhi::Device {
                 duct::ErrorCode::BackendFailure, "mock begin presentation batch failed",
                 duct::ErrorSubsystem::Rendering);
         }
+        if (forcedInactiveOutcome_.has_value()) {
+            return duct::Result<duct::rhi::BeginPresentationBatchOutcome>::Ok(
+                std::move(*forcedInactiveOutcome_));
+        }
 
         std::vector<duct::rhi::AcquiredPresentationTarget> acquired;
         std::vector<duct::rhi::UnavailablePresentationTarget> unavailable;
@@ -2043,6 +2047,18 @@ class MockDevice final : public duct::rhi::Device {
     void SetSubmitAndPresentBehavior(MockSubmitAndPresentBehavior behavior) noexcept {
         submitAndPresentBehavior_ = behavior;
     }
+    // Test injection: force BeginPresentationBatch to return an inactive batch with exactly these
+    // target facts. Lets tests exercise malformed inactive fact sets (e.g. omitting the primary
+    // target fact) that the real backends never produce.
+    void
+    SetForcedInactiveBatchForTest(std::vector<duct::rhi::UnavailablePresentationTarget> unavailable,
+                                  std::vector<duct::rhi::FailedPresentationTargetAcquire> failed) {
+        forcedInactiveOutcome_ = duct::rhi::PresentationBatchInactive{
+            .unavailable = std::move(unavailable),
+            .failed = std::move(failed),
+        };
+    }
+    void ClearForcedInactiveBatchForTest() noexcept { forcedInactiveOutcome_.reset(); }
     [[nodiscard]] auto AddSupplementalPresentationTargetForTest(
         duct::platform::WindowId windowId, std::uint32_t width = 1280, std::uint32_t height = 720,
         duct::rhi::Format format = duct::rhi::Format::B8G8R8A8_UNorm)
@@ -2245,6 +2261,7 @@ class MockDevice final : public duct::rhi::Device {
     bool failNextCreatePlacedTexture_ = false;
     MockSubmitAndPresentBehavior submitAndPresentBehavior_ =
         MockSubmitAndPresentBehavior::Presented;
+    std::optional<duct::rhi::PresentationBatchInactive> forcedInactiveOutcome_;
 
     std::size_t failAllocateBackingBlockOnCall_ = 0;
     std::size_t failCreatePlacedBufferOnCall_ = 0;

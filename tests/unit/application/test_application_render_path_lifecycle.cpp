@@ -854,6 +854,39 @@ TEST(ApplicationRenderPathLifecycle,
     EXPECT_EQ(path.LifecycleState(), duct::render::FrameLifecycleState::Idle);
 }
 
+// Covers the malformed-inactive fact-count path. The sibling missing-primary-fact branch is
+// unreachable under the current RHI contract (an inactive batch carries no acquired targets) and
+// stays defensive; this test does not exercise it.
+TEST(ApplicationRenderPathLifecycle,
+     InactiveBatchFactCountMismatchFailsAndStillEndsLifecycleFrame) {
+    MockDevice device;
+    device.SetForcedInactiveBatchForTest({}, {});
+    auto runtime = MakeTestRenderRuntime();
+    auto& path = *runtime.path;
+    auto context = MakeProductContext(device);
+
+    auto rendered = duct::app::product_render_runtime::detail::RunFrame(
+        device, runtime.contract, context);
+
+    ASSERT_TRUE(rendered.IsErr());
+    EXPECT_EQ(rendered.GetError().Code(), ErrorCode::InvalidState);
+    EXPECT_EQ(rendered.GetError().Message(),
+              "Presentation batch fact count does not match the requested target count");
+    EXPECT_EQ(device.GetAbortPresentationBatchCount(), 0U)
+        << "an inactive batch has no live RHI frame to abort";
+    EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
+    EXPECT_EQ(path.LifecycleState(), duct::render::FrameLifecycleState::Idle)
+        << "the malformed inactive batch must still terminate the lifecycle frame";
+    EXPECT_EQ(path.InFlightCount(), 0U);
+
+    device.ClearForcedInactiveBatchForTest();
+    auto restored = duct::app::product_render_runtime::detail::RunFrame(
+        device, runtime.contract, context);
+    ASSERT_TRUE(restored.IsOk()) << restored.GetError().Message();
+    EXPECT_TRUE(std::holds_alternative<duct::app::FramePresented>(restored.Unwrap()))
+        << "the aborted lifecycle frame must not block the next frame's BeginFrame";
+}
+
 TEST(ApplicationRenderPathLifecycle, InvalidBatchFrameContextAbortsActiveRhiAndLifecycleFrames) {
     MockDevice device;
     device.SetFrameConfig(0);
