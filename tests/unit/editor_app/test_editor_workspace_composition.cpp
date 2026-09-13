@@ -221,6 +221,64 @@ struct CompositionUiFixture {
     return {.x = rect.x + rect.width * 0.5F, .y = rect.y + rect.height * 0.5F};
 }
 
+[[nodiscard]] auto FindPaneGroupContaining(const ::duct::editor::workspace::Layout& layout,
+                                           const PaneStableKey& pane)
+    -> std::optional<::duct::editor::workspace::NodeId> {
+    for (const auto& node : layout.nodes.Nodes()) {
+        const auto* group = std::get_if<::duct::editor::workspace::PaneGroup>(&node.content);
+        if (group != nullptr && std::ranges::find(group->tabs, pane) != group->tabs.end()) {
+            return node.id;
+        }
+    }
+    return std::nullopt;
+}
+
+[[nodiscard]] auto NodeRect(const ::duct::editor::workspace::Geometry& geometry,
+                            ::duct::editor::workspace::NodeId nodeId)
+    -> ::duct::editor::workspace::LogicalRect {
+    const auto found = std::ranges::find(geometry.tree.nodes, nodeId,
+                                         &::duct::editor::workspace::NodeGeometry::nodeId);
+    EXPECT_NE(found, geometry.tree.nodes.end());
+    return found == geometry.tree.nodes.end() ? ::duct::editor::workspace::LogicalRect{}
+                                              : found->rect;
+}
+
+[[nodiscard]] auto PaneTargetPoint(const ::duct::editor::workspace::Geometry& geometry,
+                                   ::duct::editor::workspace::NodeId paneGroup,
+                                   SceneDockPlacement placement)
+    -> ::duct::editor::workspace::LogicalPoint {
+    const std::array targets{
+        SceneDockTarget{SceneDockPaneTarget{
+            .paneGroup = paneGroup,
+            .placement = SceneDockPlacement::Tab,
+        }},
+        SceneDockTarget{SceneDockPaneTarget{
+            .paneGroup = paneGroup,
+            .placement = SceneDockPlacement::Left,
+        }},
+        SceneDockTarget{SceneDockPaneTarget{
+            .paneGroup = paneGroup,
+            .placement = SceneDockPlacement::Right,
+        }},
+        SceneDockTarget{SceneDockPaneTarget{
+            .paneGroup = paneGroup,
+            .placement = SceneDockPlacement::Top,
+        }},
+        SceneDockTarget{SceneDockPaneTarget{
+            .paneGroup = paneGroup,
+            .placement = SceneDockPlacement::Bottom,
+        }},
+    };
+    auto resolved = ::duct::editor::workspace::ResolveDockTargets(geometry, targets);
+    EXPECT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
+    const auto found = std::ranges::find_if(resolved.Unwrap(), [&](const auto& target) {
+        const auto* pane = std::get_if<SceneDockPaneTarget>(&target.target);
+        return pane != nullptr && pane->paneGroup == paneGroup && pane->placement == placement;
+    });
+    EXPECT_NE(found, resolved.Unwrap().end());
+    return Center(found->hitRect);
+}
+
 TEST(EditorWorkspaceComposition, ShellSplitterEmitsTypedShellResizeIntent) {
     dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
     CompositionUiFixture ui;
@@ -622,6 +680,199 @@ TEST(EditorWorkspaceComposition, EscapeDoesNotPublishAWorkspaceIntent) {
 
     ASSERT_TRUE(composed.IsOk()) << composed.GetError().Message();
     EXPECT_TRUE(composed.Unwrap().intents.empty());
+}
+
+TEST(EditorWorkspaceComposition, TabDragOverDestinationStripEmitsTargetedMoveIntent) {
+    dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
+    CompositionUiFixture ui;
+    dgui::Runtime runtime;
+    auto registry = MakeScenePaneRegistry();
+    auto state = BuildDefaultWorkspace(registry);
+    auto session =
+        std::move(::duct::editor::workspace::Session::Create(std::move(state), registry)).Unwrap();
+    const auto geometry = SolveGeometry(session.AcceptedState(), registry);
+    const auto sourceGroup =
+        FindPaneGroupContaining(session.AcceptedState().layout, ScenePaneKeys().hierarchy);
+    const auto destinationGroup =
+        FindPaneGroupContaining(session.AcceptedState().layout, ScenePaneKeys().inspector);
+    ASSERT_TRUE(sourceGroup.has_value());
+    ASSERT_TRUE(destinationGroup.has_value());
+    const auto destinationRect = NodeRect(geometry, *destinationGroup);
+
+    ASSERT_TRUE(session
+                    .PressPaneTab({.pane = ScenePaneKeys().hierarchy,
+                                   .sourcePaneGroup = *sourceGroup,
+                                   .pointer = {.x = 0.0F, .y = 0.0F},
+                                   .dragThreshold = 1.0F,
+                                   .baseRevision = 0})
+                    .IsOk());
+    ASSERT_TRUE(session
+                    .MovePaneTab({.pointer = PaneTargetPoint(geometry, *destinationGroup,
+                                                             SceneDockPlacement::Tab),
+                                  .acceptedRevision = 0},
+                                 &geometry)
+                    .IsOk());
+    const auto* feedback = session.Feedback().PaneTabGesture();
+    ASSERT_NE(feedback, nullptr);
+    EXPECT_EQ(feedback->state, ::duct::editor::workspace::GestureState::Dragging);
+    ASSERT_EQ(feedback->destinationPaneGroup, destinationGroup);
+    ASSERT_TRUE(feedback->destinationIndex.has_value());
+
+    const auto stripPointer = ::duct::editor::workspace::LogicalPoint{
+        .x = destinationRect.x + destinationRect.width * 0.5F, .y = destinationRect.y + 10.0F};
+    dgui::test::QueueMousePosition(stripPointer.x, stripPointer.y);
+    {
+        dgui::test::ImGuiWindowScope window("tab drag warm up", 1100.0F, 760.0F);
+        ASSERT_TRUE(DrawComposition(session, registry, geometry, runtime, ui).IsOk());
+    }
+    dgui::test::QueueMousePosition(stripPointer.x, stripPointer.y);
+    dgui::test::QueuePrimaryMouseButton(true);
+    dgui::test::ImGuiWindowScope window("tab drag over destination strip", 1100.0F, 760.0F);
+
+    const auto composed = DrawComposition(session, registry, geometry, runtime, ui);
+
+    ASSERT_TRUE(composed.IsOk()) << composed.GetError().Message();
+    const auto move = std::ranges::find_if(composed.Unwrap().intents, [](const auto& intent) {
+        return std::holds_alternative<::duct::editor::workspace::MovePaneTabIntent>(intent);
+    });
+    ASSERT_NE(move, composed.Unwrap().intents.end());
+    const auto& intent = std::get<::duct::editor::workspace::MovePaneTabIntent>(*move);
+    EXPECT_EQ(intent.destinationPaneGroup, destinationGroup);
+    ASSERT_TRUE(intent.destinationIndex.has_value());
+    EXPECT_LE(*intent.destinationIndex, 1U);
+    EXPECT_EQ(intent.acceptedRevision, session.Revision());
+}
+
+[[nodiscard]] auto BuildGroupDragWorkspace() -> ::duct::editor::workspace::AcceptedState {
+    ::duct::editor::workspace::AcceptedState state;
+    state.anchors.viewportLeaf =
+        AddNode(state.layout.nodes, ::duct::editor::workspace::ViewportLeaf{});
+    const auto sourceGroup = AddNode(
+        state.layout.nodes, ::duct::editor::workspace::PaneGroup{
+                                .tabs = {ScenePaneKeys().hierarchy, ScenePaneKeys().inspector},
+                                .activePane = ScenePaneKeys().hierarchy});
+    const auto localPanel = PaneKey("test.scene.local_panel");
+    const auto destinationGroup =
+        AddNode(state.layout.nodes, ::duct::editor::workspace::PaneGroup{.tabs = {localPanel},
+                                                                         .activePane = localPanel});
+    state.anchors.rightSideRoot =
+        AddNode(state.layout.nodes, ::duct::editor::workspace::BinarySplit{
+                                        .axis = ::duct::editor::workspace::SplitAxis::TopBottom,
+                                        .first = sourceGroup,
+                                        .second = destinationGroup,
+                                        .ratio = 0.5F});
+    const auto utilityGroup = AddNode(
+        state.layout.nodes,
+        ::duct::editor::workspace::PaneGroup{
+            .tabs = {ScenePaneKeys().assetBrowser, ScenePaneKeys().console, ScenePaneKeys().output},
+            .activePane = ScenePaneKeys().assetBrowser});
+    state.anchors.mainWorkAreaRoot = state.anchors.viewportLeaf;
+    state.anchors.bottomStrip = {.root = utilityGroup, .rememberedHeight = 220.0F};
+    state.anchors.leftSideRememberedWidth = 320.0F;
+    state.anchors.rightSideRememberedWidth = 320.0F;
+    return state;
+}
+
+TEST(EditorWorkspaceComposition, GroupDragOverDestinationStripEmitsTargetedMoveIntent) {
+    dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
+    CompositionUiFixture ui;
+    dgui::Runtime runtime;
+    auto registry = MakePaneRegistry({
+        {.key = "test.scene.hierarchy", .category = PaneCategory::Panel},
+        {.key = "test.scene.inspector", .category = PaneCategory::Panel},
+        {.key = "test.scene.local_panel", .category = PaneCategory::Panel},
+        {.key = "test.scene.asset_browser", .category = PaneCategory::Utility},
+        {.key = "test.scene.console", .category = PaneCategory::Utility},
+        {.key = "test.scene.output", .category = PaneCategory::Utility},
+    });
+    auto session =
+        std::move(::duct::editor::workspace::Session::Create(BuildGroupDragWorkspace(), registry))
+            .Unwrap();
+    const auto geometry = SolveGeometry(session.AcceptedState(), registry);
+    const auto sourceGroup =
+        FindPaneGroupContaining(session.AcceptedState().layout, ScenePaneKeys().hierarchy);
+    const auto destinationGroup =
+        FindPaneGroupContaining(session.AcceptedState().layout, PaneKey("test.scene.local_panel"));
+    ASSERT_TRUE(sourceGroup.has_value());
+    ASSERT_TRUE(destinationGroup.has_value());
+    const auto destinationRect = NodeRect(geometry, *destinationGroup);
+
+    ASSERT_TRUE(session
+                    .PressPaneGroupDrag({.sourcePaneGroup = *sourceGroup,
+                                         .pointer = {.x = 0.0F, .y = 0.0F},
+                                         .dragThreshold = 1.0F,
+                                         .baseRevision = 0})
+                    .IsOk());
+    ASSERT_TRUE(session
+                    .MovePaneGroupDrag({.pointer = PaneTargetPoint(geometry, *destinationGroup,
+                                                                   SceneDockPlacement::Tab),
+                                        .acceptedRevision = 0},
+                                       &geometry)
+                    .IsOk());
+    const auto* feedback = session.Feedback().PaneGroupDragGesture();
+    ASSERT_NE(feedback, nullptr);
+    EXPECT_EQ(feedback->state, ::duct::editor::workspace::GestureState::Dragging);
+    ASSERT_EQ(feedback->destinationPaneGroup, destinationGroup);
+    ASSERT_TRUE(feedback->destinationIndex.has_value());
+
+    const auto stripPointer = ::duct::editor::workspace::LogicalPoint{
+        .x = destinationRect.x + destinationRect.width * 0.5F, .y = destinationRect.y + 10.0F};
+    dgui::test::QueueMousePosition(stripPointer.x, stripPointer.y);
+    {
+        dgui::test::ImGuiWindowScope window("group drag warm up", 1100.0F, 760.0F);
+        ASSERT_TRUE(DrawComposition(session, registry, geometry, runtime, ui).IsOk());
+    }
+    dgui::test::QueueMousePosition(stripPointer.x, stripPointer.y);
+    dgui::test::QueuePrimaryMouseButton(true);
+    dgui::test::ImGuiWindowScope window("group drag over destination strip", 1100.0F, 760.0F);
+
+    const auto composed = DrawComposition(session, registry, geometry, runtime, ui);
+
+    ASSERT_TRUE(composed.IsOk()) << composed.GetError().Message();
+    const auto move = std::ranges::find_if(composed.Unwrap().intents, [](const auto& intent) {
+        return std::holds_alternative<::duct::editor::workspace::MovePaneGroupDragIntent>(intent);
+    });
+    ASSERT_NE(move, composed.Unwrap().intents.end());
+    const auto& intent = std::get<::duct::editor::workspace::MovePaneGroupDragIntent>(*move);
+    EXPECT_EQ(intent.destinationPaneGroup, destinationGroup);
+    ASSERT_TRUE(intent.destinationIndex.has_value());
+    EXPECT_LE(*intent.destinationIndex, 1U);
+    EXPECT_EQ(intent.acceptedRevision, session.Revision());
+}
+
+TEST(EditorWorkspaceComposition, ActiveSpanGripDisablesCollapseControlIntent) {
+    dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
+    CompositionUiFixture ui;
+    dgui::Runtime runtime;
+    auto registry = MakeScenePaneRegistry();
+    auto state = BuildDefaultWorkspace(registry);
+    auto session =
+        std::move(::duct::editor::workspace::Session::Create(std::move(state), registry)).Unwrap();
+    const auto geometry = SolveGeometry(session.AcceptedState(), registry);
+    ASSERT_TRUE(geometry.scopes.bottomStripCollapse.has_value());
+    ASSERT_TRUE(geometry.scopes.bottomStripSpanGrip.has_value());
+    ASSERT_TRUE(
+        session
+            .PressBottomStripSpanGrip({.pointer = Center(*geometry.scopes.bottomStripSpanGrip),
+                                       .dragThreshold = 1.0F,
+                                       .baseRevision = 0})
+            .IsOk());
+    const auto pointer = Center(*geometry.scopes.bottomStripCollapse);
+    {
+        dgui::test::ImGuiWindowScope window("span grip disabled warm up", 1100.0F, 760.0F);
+        ASSERT_TRUE(DrawComposition(session, registry, geometry, runtime, ui).IsOk());
+    }
+    dgui::test::QueueMousePosition(pointer.x, pointer.y);
+    dgui::test::QueuePrimaryMouseButton(true);
+    dgui::test::ImGuiWindowScope window("span grip disabled collapse control", 1100.0F, 760.0F);
+
+    const auto composed = DrawComposition(session, registry, geometry, runtime, ui);
+
+    ASSERT_TRUE(composed.IsOk()) << composed.GetError().Message();
+    EXPECT_FALSE(std::ranges::any_of(composed.Unwrap().intents, [](const auto& intent) {
+        return std::holds_alternative<::duct::editor::workspace::SetBottomStripCollapsedIntent>(
+            intent);
+    }));
 }
 
 } // namespace

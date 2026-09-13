@@ -2,6 +2,7 @@
 
 #include "editor_pane_identity.h"
 #include "editor_pane_provider.h"
+#include "editor_workspace_size.h"
 #include "engine/core/error/result.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 

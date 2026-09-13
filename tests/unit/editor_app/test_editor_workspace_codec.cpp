@@ -248,6 +248,60 @@ TEST(EditorWorkspaceCodec, RejectsOrphanTopology) {
     EXPECT_TRUE(decoded.IsErr());
 }
 
+TEST(EditorWorkspaceCodec, RejectsTruncatedDocument) {
+    auto registry = MakeScenePaneRegistry();
+    const auto state = BuildDefaultWorkspace(registry);
+    const auto encoded = ::duct::editor::workspace::Encode(state, registry);
+    ASSERT_TRUE(encoded.IsOk());
+    const std::string json = encoded.Unwrap();
+    const auto truncated = json.substr(0U, json.size() / 2U);
+
+    const auto decoded = ::duct::editor::workspace::Decode(truncated, CodecContext(registry));
+
+    ASSERT_TRUE(decoded.IsErr());
+    EXPECT_EQ(decoded.GetError().Code(), ErrorCode::InvalidData);
+}
+
+TEST(EditorWorkspaceCodec, RejectsNodeReferenceOutsideNodeArray) {
+    auto registry = MakeScenePaneRegistry();
+    const auto state = BuildDefaultWorkspace(registry);
+    const auto encoded = ::duct::editor::workspace::Encode(state, registry);
+    ASSERT_TRUE(encoded.IsOk());
+    const auto outOfRange =
+        ReplaceOnce(encoded.Unwrap(), "\"second\": 3", "\"second\": 99");
+
+    const auto decoded = ::duct::editor::workspace::Decode(outOfRange, CodecContext(registry));
+
+    EXPECT_TRUE(decoded.IsErr());
+}
+
+TEST(EditorWorkspaceCodec, RejectsUnknownFieldInAnchors) {
+    auto registry = MakeScenePaneRegistry();
+    const auto state = BuildDefaultWorkspace(registry);
+    auto encoded = ::duct::editor::workspace::Encode(state, registry);
+    ASSERT_TRUE(encoded.IsOk());
+    const auto withExtra = ReplaceOnce(std::move(encoded).Unwrap(), "\"anchors\": {",
+                                       "\"anchors\": {\n      \"extra\": true,");
+
+    const auto decoded = ::duct::editor::workspace::Decode(withExtra, CodecContext(registry));
+
+    EXPECT_TRUE(decoded.IsErr());
+}
+
+TEST(EditorWorkspaceCodec, RejectsWrongScalarFieldType) {
+    auto registry = MakeScenePaneRegistry();
+    const auto state = BuildDefaultWorkspace(registry);
+    const auto encoded = ::duct::editor::workspace::Encode(state, registry);
+    ASSERT_TRUE(encoded.IsOk());
+    const auto wrongType =
+        ReplaceOnce(encoded.Unwrap(), "\"version\": 4", "\"version\": \"4\"");
+
+    const auto decoded = ::duct::editor::workspace::Decode(wrongType, CodecContext(registry));
+
+    ASSERT_TRUE(decoded.IsErr());
+    EXPECT_EQ(decoded.GetError().Code(), ErrorCode::InvalidData);
+}
+
 TEST(EditorWorkspaceCodec, RejectsStateThatCannotFitCurrentGeometry) {
     auto registry = MakeScenePaneRegistry();
     const auto state = BuildDefaultWorkspace(registry);

@@ -11,6 +11,11 @@ namespace {
     return inner.width <= outer.width && inner.height <= outer.height;
 }
 
+[[nodiscard]] auto MinimumExtent(const SizeContract& contract, SizeTier tier) noexcept
+    -> const LogicalExtent& {
+    return tier == SizeTier::UsableMinimum ? contract.usableMinimum : contract.emergencyMinimum;
+}
+
 } // namespace
 
 auto IsValidLogicalExtent(const LogicalExtent& extent) noexcept -> bool {
@@ -23,6 +28,25 @@ auto IsValidSizeContract(const SizeContract& contract) noexcept -> bool {
            IsValidLogicalExtent(contract.emergencyMinimum) &&
            ExtentFitsWithin(contract.emergencyMinimum, contract.usableMinimum) &&
            ExtentFitsWithin(contract.usableMinimum, contract.ideal);
+}
+
+auto AxisMinimum(const SizeContract& contract, SplitAxis axis, SizeTier tier) noexcept -> float {
+    const auto& minimum = MinimumExtent(contract, tier);
+    return axis == SplitAxis::LeftRight ? minimum.width : minimum.height;
+}
+
+auto AxisCrossMinimum(const SizeContract& contract, SplitAxis axis, SizeTier tier) noexcept
+    -> float {
+    const auto& minimum = MinimumExtent(contract, tier);
+    return axis == SplitAxis::LeftRight ? minimum.height : minimum.width;
+}
+
+auto AxisLength(const LogicalRect& rect, SplitAxis axis) noexcept -> float {
+    return axis == SplitAxis::LeftRight ? rect.width : rect.height;
+}
+
+auto AxisCrossLength(const LogicalRect& rect, SplitAxis axis) noexcept -> float {
+    return axis == SplitAxis::LeftRight ? rect.height : rect.width;
 }
 
 } // namespace duct::editor::workspace

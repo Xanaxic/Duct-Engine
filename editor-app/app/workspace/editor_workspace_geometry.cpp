@@ -1,6 +1,7 @@
 #include "editor_workspace_geometry.h"
 
 #include "editor_pane_registry.h"
+#include "editor_workspace_layout_ops.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 
@@ -78,17 +79,6 @@ template <typename Value> [[nodiscard]] auto InvalidGeometry(std::string message
     -> bool {
     return first.x < RectRight(second) && RectRight(first) > second.x &&
            first.y < RectBottom(second) && RectBottom(first) > second.y;
-}
-
-[[nodiscard]] auto FindNode(const Layout& layout, NodeId id) -> const Node* {
-    const auto found = std::ranges::find(layout.nodes.Nodes(), id, &Node::id);
-    return found == layout.nodes.Nodes().end() ? nullptr : &*found;
-}
-
-[[nodiscard]] auto FindNodeGeometry(const TreeGeometry& geometry, NodeId id)
-    -> const NodeGeometry* {
-    const auto found = std::ranges::find(geometry.nodes, id, &NodeGeometry::nodeId);
-    return found == geometry.nodes.end() ? nullptr : &*found;
 }
 
 [[nodiscard]] auto MinimumExtent(const SizeContract& contract, SizeTier tier) noexcept
@@ -283,8 +273,7 @@ ResolveNodeContract(const Layout& layout, NodeId id, const FrozenPaneRegistry& r
 
     const auto axis = collapsedContainer ? SplitAxis::LeftRight : split->axis;
     const float laidSplitter = collapsedContainer ? 0.0F : splitterThickness;
-    const float axisLength = axis == SplitAxis::LeftRight ? rect.width : rect.height;
-    const float available = axisLength - laidSplitter;
+    const float available = AxisLength(rect, axis) - laidSplitter;
     if (available <= 0.0F) {
         return Result<bool>::Ok(false);
     }
@@ -292,16 +281,11 @@ ResolveNodeContract(const Layout& layout, NodeId id, const FrozenPaneRegistry& r
     if (!collapsedContainer) {
         DUCT_TRY_ASSIGN(auto firstContract, ContractAt(contracts, split->first));
         DUCT_TRY_ASSIGN(auto secondContract, ContractAt(contracts, split->second));
-        const auto& firstMinimum = MinimumExtent(firstContract.get(), tier);
-        const auto& secondMinimum = MinimumExtent(secondContract.get(), tier);
-        const float firstAxis =
-            axis == SplitAxis::LeftRight ? firstMinimum.width : firstMinimum.height;
-        const float secondAxis =
-            axis == SplitAxis::LeftRight ? secondMinimum.width : secondMinimum.height;
-        const float cross = axis == SplitAxis::LeftRight ? rect.height : rect.width;
-        const float crossMinimum = axis == SplitAxis::LeftRight
-                                       ? std::max(firstMinimum.height, secondMinimum.height)
-                                       : std::max(firstMinimum.width, secondMinimum.width);
+        const float firstAxis = AxisMinimum(firstContract.get(), axis, tier);
+        const float secondAxis = AxisMinimum(secondContract.get(), axis, tier);
+        const float cross = AxisCrossLength(rect, axis);
+        const float crossMinimum = std::max(AxisCrossMinimum(firstContract.get(), axis, tier),
+                                            AxisCrossMinimum(secondContract.get(), axis, tier));
         if (available < firstAxis + secondAxis || cross < crossMinimum) {
             return Result<bool>::Ok(false);
         }
@@ -380,16 +364,12 @@ void AppendGeometry(TreeGeometry& destination, TreeGeometry source) {
     };
 }
 
-[[nodiscard]] constexpr auto CoverageIncludesLeft(BottomStripCoverage coverage) noexcept
-    -> bool {
-    return coverage == BottomStripCoverage::LeftAndMain ||
-           coverage == BottomStripCoverage::Full;
+[[nodiscard]] constexpr auto CoverageIncludesLeft(BottomStripCoverage coverage) noexcept -> bool {
+    return coverage == BottomStripCoverage::LeftAndMain || coverage == BottomStripCoverage::Full;
 }
 
-[[nodiscard]] constexpr auto CoverageIncludesRight(BottomStripCoverage coverage) noexcept
-    -> bool {
-    return coverage == BottomStripCoverage::MainAndRight ||
-           coverage == BottomStripCoverage::Full;
+[[nodiscard]] constexpr auto CoverageIncludesRight(BottomStripCoverage coverage) noexcept -> bool {
+    return coverage == BottomStripCoverage::MainAndRight || coverage == BottomStripCoverage::Full;
 }
 
 struct SolvedShell {
@@ -417,7 +397,7 @@ using ShellCandidate = std::variant<SolvedShell, CandidateUnavailable>;
     const auto toolContract =
         ToolStationContract(request.toolStation, request.workspaceRect, scale);
     const float toolMinimum =
-        toolVisible ? MinimumExtent(toolContract, request.sizeTier).width : 0.0F;
+        toolVisible ? AxisMinimum(toolContract, SplitAxis::LeftRight, request.sizeTier) : 0.0F;
 
     const bool hasLeft = request.anchors.leftSideRoot.has_value();
     const bool hasRight = request.anchors.rightSideRoot.has_value();
@@ -425,11 +405,11 @@ using ShellCandidate = std::variant<SolvedShell, CandidateUnavailable>;
     float rightMinimum = 0.0F;
     if (hasLeft) {
         DUCT_TRY_ASSIGN(auto contract, ContractAt(contracts, *request.anchors.leftSideRoot));
-        leftMinimum = MinimumExtent(contract.get(), request.sizeTier).width;
+        leftMinimum = AxisMinimum(contract.get(), SplitAxis::LeftRight, request.sizeTier);
     }
     if (hasRight) {
         DUCT_TRY_ASSIGN(auto contract, ContractAt(contracts, *request.anchors.rightSideRoot));
-        rightMinimum = MinimumExtent(contract.get(), request.sizeTier).width;
+        rightMinimum = AxisMinimum(contract.get(), SplitAxis::LeftRight, request.sizeTier);
     }
     const float shellSplitterWidth =
         static_cast<float>(static_cast<unsigned>(hasLeft) + static_cast<unsigned>(hasRight)) *
@@ -503,12 +483,10 @@ using ShellCandidate = std::variant<SolvedShell, CandidateUnavailable>;
     if (toolVisible) {
         const float maximumToolWidth =
             center.width - shellSplitterWidth - leftWidth - rightWidth - mainReservedWidth;
-        const auto& toolMin = MinimumExtent(toolContract, request.sizeTier);
-        if (maximumToolWidth < toolMin.width) {
+        if (maximumToolWidth < toolMinimum) {
             return Result<ShellCandidate>::Ok(CandidateUnavailable{});
         }
-        const float toolWidth =
-            std::clamp(toolContract.ideal.width, toolMin.width, maximumToolWidth);
+        const float toolWidth = std::clamp(toolContract.ideal.width, toolMinimum, maximumToolWidth);
         solved.toolStation = LogicalRect{
             .x = center.x,
             .y = center.y,
@@ -578,22 +556,23 @@ using ShellCandidate = std::variant<SolvedShell, CandidateUnavailable>;
         float maximum =
             request.workspaceRect.height - request.splitterThickness - mainMinimum.height;
         if (includeTool) {
-            maximum = std::min(maximum, request.workspaceRect.height - request.splitterThickness -
-                                            MinimumExtent(toolContract, request.sizeTier).height);
+            maximum = std::min(
+                maximum, request.workspaceRect.height - request.splitterThickness -
+                             AxisMinimum(toolContract, SplitAxis::TopBottom, request.sizeTier));
         }
         if (includeLeft && request.anchors.leftSideRoot.has_value()) {
             DUCT_TRY_ASSIGN(auto leftContract,
                             ContractAt(contracts, *request.anchors.leftSideRoot));
-            maximum =
-                std::min(maximum, request.workspaceRect.height - request.splitterThickness -
-                                      MinimumExtent(leftContract.get(), request.sizeTier).height);
+            maximum = std::min(maximum, request.workspaceRect.height - request.splitterThickness -
+                                            AxisMinimum(leftContract.get(), SplitAxis::TopBottom,
+                                                        request.sizeTier));
         }
         if (includeRight && request.anchors.rightSideRoot.has_value()) {
             DUCT_TRY_ASSIGN(auto rightContract,
                             ContractAt(contracts, *request.anchors.rightSideRoot));
-            maximum =
-                std::min(maximum, request.workspaceRect.height - request.splitterThickness -
-                                      MinimumExtent(rightContract.get(), request.sizeTier).height);
+            maximum = std::min(maximum, request.workspaceRect.height - request.splitterThickness -
+                                            AxisMinimum(rightContract.get(), SplitAxis::TopBottom,
+                                                        request.sizeTier));
         }
         if (maximum < stripMinimum || stripWidth < stripMinimumContract.width) {
             return Result<ShellCandidate>::Ok(CandidateUnavailable{});
@@ -640,10 +619,20 @@ using ShellCandidate = std::variant<SolvedShell, CandidateUnavailable>;
     return {.x = x - extent * 0.5F, .y = y - extent * 0.5F, .width = extent, .height = extent};
 }
 
+struct CenteredTargetRects {
+    LogicalRect visibleRect;
+    LogicalRect hitRect;
+};
+
+[[nodiscard]] auto MakeCenteredTargetRects(float x, float y, float visibleSize,
+                                           float hitSize) noexcept -> CenteredTargetRects {
+    return {.visibleRect = CenteredRect(x, y, visibleSize), .hitRect = CenteredRect(x, y, hitSize)};
+}
+
 [[nodiscard]] auto TargetScope(const Geometry& geometry, const SceneDockTarget& target)
     -> Result<LogicalRect> {
     if (const auto* pane = std::get_if<SceneDockPaneTarget>(&target)) {
-        const auto* node = FindNodeGeometry(geometry.tree, pane->paneGroup);
+        const auto* node = FindNodeGeometry(geometry, pane->paneGroup);
         return node == nullptr
                    ? InvalidGeometry<LogicalRect>("Dock target Pane is absent from geometry")
                    : Result<LogicalRect>::Ok(node->rect);
@@ -668,16 +657,6 @@ using ShellCandidate = std::variant<SolvedShell, CandidateUnavailable>;
     return placement == SceneDockPlacement::Left || placement == SceneDockPlacement::Top;
 }
 
-[[nodiscard]] auto ParentSplit(const Layout& layout, NodeId child) -> std::optional<NodeId> {
-    for (const auto& node : layout.nodes.Nodes()) {
-        const auto* split = std::get_if<BinarySplit>(&node.content);
-        if (split != nullptr && (split->first == child || split->second == child)) {
-            return node.id;
-        }
-    }
-    return std::nullopt;
-}
-
 [[nodiscard]] auto FindGroupContainingPane(const Layout& layout, const PaneStableKey& pane)
     -> const PaneGroup* {
     for (const auto& node : layout.nodes.Nodes()) {
@@ -689,28 +668,9 @@ using ShellCandidate = std::variant<SolvedShell, CandidateUnavailable>;
     return nullptr;
 }
 
-[[nodiscard]] auto AxisMinimum(const SizeContract& contract, SplitAxis axis, SizeTier tier) noexcept
-    -> float {
-    const auto& minimum = MinimumExtent(contract, tier);
-    return axis == SplitAxis::LeftRight ? minimum.width : minimum.height;
-}
-
-[[nodiscard]] auto AxisCrossMinimum(const SizeContract& contract, SplitAxis axis,
-                                    SizeTier tier) noexcept -> float {
-    const auto& minimum = MinimumExtent(contract, tier);
-    return axis == SplitAxis::LeftRight ? minimum.height : minimum.width;
-}
-
-[[nodiscard]] auto AxisLength(const LogicalRect& rect, SplitAxis axis) noexcept -> float {
-    return axis == SplitAxis::LeftRight ? rect.width : rect.height;
-}
-
-[[nodiscard]] auto AxisCrossLength(const LogicalRect& rect, SplitAxis axis) noexcept -> float {
-    return axis == SplitAxis::LeftRight ? rect.height : rect.width;
-}
-
-[[nodiscard]] auto CollectSameAxisTiles(const Layout& layout, NodeId nodeId, SplitAxis axis,
-                                        std::vector<NodeId>& tiles) -> Result<void> {
+[[nodiscard]] auto CollectAlignedRun(const Layout& layout, NodeId nodeId, SplitAxis axis,
+                                     std::vector<NodeId>& tiles, std::vector<NodeId>& splits)
+    -> Result<void> {
     const auto* node = FindNode(layout, nodeId);
     if (node == nullptr) {
         return InvalidGeometry<void>("Dock preview aligned run references an unknown node");
@@ -720,26 +680,17 @@ using ShellCandidate = std::variant<SolvedShell, CandidateUnavailable>;
         tiles.push_back(nodeId);
         return Result<void>::Ok();
     }
-    DUCT_TRY(CollectSameAxisTiles(layout, split->first, axis, tiles));
-    return CollectSameAxisTiles(layout, split->second, axis, tiles);
-}
-
-[[nodiscard]] auto CollectSameAxisSplits(const Layout& layout, NodeId nodeId, SplitAxis axis,
-                                         std::vector<NodeId>& splits) -> Result<void> {
-    const auto* node = FindNode(layout, nodeId);
-    if (node == nullptr) {
-        return InvalidGeometry<void>("Dock preview aligned run references an unknown node");
-    }
-    const auto* split = std::get_if<BinarySplit>(&node->content);
-    if (split == nullptr || split->axis != axis) {
-        return Result<void>::Ok();
-    }
     splits.push_back(nodeId);
-    DUCT_TRY(CollectSameAxisSplits(layout, split->first, axis, splits));
-    return CollectSameAxisSplits(layout, split->second, axis, splits);
+    DUCT_TRY(CollectAlignedRun(layout, split->first, axis, tiles, splits));
+    return CollectAlignedRun(layout, split->second, axis, tiles, splits);
 }
 
 } // namespace
+
+auto FindNodeGeometry(const Geometry& geometry, NodeId nodeId) -> const NodeGeometry* {
+    const auto found = std::ranges::find(geometry.tree.nodes, nodeId, &NodeGeometry::nodeId);
+    return found == geometry.tree.nodes.end() ? nullptr : &*found;
+}
 
 auto SolveTreeGeometry(const Layout& layout, NodeId root, LogicalRect rootRect,
                        float splitterThickness) -> Result<TreeGeometry> {
@@ -838,11 +789,6 @@ auto SolveCandidateGeometry(const GeometryRequest& request) -> Result<GeometryCa
         AppendGeometry(tree, std::move(std::get<TreeGeometry>(floatingCandidate)));
     }
 
-    const auto* viewport = FindNodeGeometry(tree, request.anchors.viewportLeaf);
-    if (viewport == nullptr) {
-        return InvalidGeometry<GeometryCandidate>(
-            "Workspace geometry did not solve the viewport leaf");
-    }
     std::optional<LogicalRect> grip;
     std::optional<LogicalRect> collapse;
     if (shell.bottomStrip.has_value()) {
@@ -864,8 +810,6 @@ auto SolveCandidateGeometry(const GeometryRequest& request) -> Result<GeometryCa
         .tree = std::move(tree),
         .shellSplitters = std::move(shell.splitters),
         .scopes = {.workspace = request.workspaceRect,
-                   .viewport = viewport->rect,
-                   .viewportDockHost = viewport->rect,
                    .mainWorkArea = shell.mainWorkArea,
                    .leftSide = shell.leftSide,
                    .rightSide = shell.rightSide,
@@ -880,6 +824,13 @@ auto SolveCandidateGeometry(const GeometryRequest& request) -> Result<GeometryCa
         .uiScale = request.uiScale,
         .sizeTier = request.sizeTier,
     };
+    const auto* viewport = FindNodeGeometry(geometry, request.anchors.viewportLeaf);
+    if (viewport == nullptr) {
+        return InvalidGeometry<GeometryCandidate>(
+            "Workspace geometry did not solve the viewport leaf");
+    }
+    geometry.scopes.viewport = viewport->rect;
+    geometry.scopes.viewportDockHost = viewport->rect;
     for (std::size_t index = 0; index < contracts.size(); ++index) {
         if (contracts[index].has_value()) {
             geometry.nodeSizeContracts.push_back(
@@ -960,18 +911,19 @@ auto ResolveDockTargets(const Geometry& geometry, std::span<const SceneDockTarge
             (edge != nullptr && edge->scope == SceneDockScope::Outer ? kOuterTargetSize
                                                                      : kLocalTargetSize) *
             scale;
-        const auto visibleRect = CenteredRect(centerX, centerY, visibleSize);
-        const auto hitRect = CenteredRect(centerX, centerY, hitSize);
-        if (!Contains(scope, hitRect)) {
+        const auto targetRects = MakeCenteredTargetRects(centerX, centerY, visibleSize, hitSize);
+        if (!Contains(scope, targetRects.hitRect)) {
             return Result<std::vector<DockTargetGeometry>>::Ok({});
         }
         if (std::ranges::any_of(targets, [&](const auto& existing) {
-                return Overlaps(existing.hitRect, hitRect);
+                return Overlaps(existing.hitRect, targetRects.hitRect);
             })) {
             return Result<std::vector<DockTargetGeometry>>::Ok({});
         }
-        targets.push_back(
-            {.target = target, .visibleRect = visibleRect, .hitRect = hitRect, .enabled = true});
+        targets.push_back({.target = target,
+                           .visibleRect = targetRects.visibleRect,
+                           .hitRect = targetRects.hitRect,
+                           .enabled = true});
     }
     return Result<std::vector<DockTargetGeometry>>::Ok(std::move(targets));
 }
@@ -1012,9 +964,10 @@ auto ResolveBottomStripCoverageTargets(const Geometry& geometry,
             groupCenterX + (static_cast<float>(index) -
                             static_cast<float>(publishedCoverages.size() - 1U) * 0.5F) *
                                centerDistance;
+        const auto targetRects = MakeCenteredTargetRects(centerX, centerY, visibleSize, hitSize);
         targets.push_back({.coverage = coverage,
-                           .visibleRect = CenteredRect(centerX, centerY, visibleSize),
-                           .hitRect = CenteredRect(centerX, centerY, hitSize),
+                           .visibleRect = targetRects.visibleRect,
+                           .hitRect = targetRects.hitRect,
                            .enabled = true});
     }
     return Result<std::vector<BottomStripCoverageTargetGeometry>>::Ok(std::move(targets));
@@ -1026,7 +979,7 @@ auto ResolveSplitRatio(const SplitRatioRequest& request) -> Result<float> {
     }
     const auto* node = FindNode(request.layout, request.splitNode);
     const auto* split = node == nullptr ? nullptr : std::get_if<BinarySplit>(&node->content);
-    const auto* rootGeometry = FindNodeGeometry(request.geometry.tree, request.splitNode);
+    const auto* rootGeometry = FindNodeGeometry(request.geometry, request.splitNode);
     if (split == nullptr || rootGeometry == nullptr) {
         return InvalidGeometry<float>("Workspace split resize target is invalid");
     }
@@ -1039,14 +992,13 @@ auto ResolveSplitRatio(const SplitRatioRequest& request) -> Result<float> {
         return InvalidGeometry<float>("Workspace split resize lacks child size contracts");
     }
     const bool horizontal = split->axis == SplitAxis::LeftRight;
-    const float available = (horizontal ? rootGeometry->rect.width : rootGeometry->rect.height) -
-                            request.geometry.splitterThickness;
+    const float available =
+        AxisLength(rootGeometry->rect, split->axis) - request.geometry.splitterThickness;
     const float pointer = horizontal ? request.pointer.x - rootGeometry->rect.x
                                      : request.pointer.y - rootGeometry->rect.y;
-    const auto& firstMin = MinimumExtent(firstContract->contract, request.sizeTier);
-    const auto& secondMin = MinimumExtent(secondContract->contract, request.sizeTier);
-    const float minimum = horizontal ? firstMin.width : firstMin.height;
-    const float maximum = available - (horizontal ? secondMin.width : secondMin.height);
+    const float minimum = AxisMinimum(firstContract->contract, split->axis, request.sizeTier);
+    const float maximum =
+        available - AxisMinimum(secondContract->contract, split->axis, request.sizeTier);
     if (maximum < minimum) {
         return InvalidGeometry<float>("Workspace split cannot satisfy child minimums");
     }
@@ -1089,7 +1041,8 @@ auto ResolveSidePreferredWidth(const SceneWorkspaceAnchors& anchors, const Geome
                                SceneDockEdge edge, const SizeContract& columnContract)
     -> Result<float> {
     DUCT_TRY_ASSIGN(const float rememberedWidth, ResolveSideWidth(anchors, geometry, edge));
-    const float columnMinimum = MinimumExtent(columnContract, geometry.sizeTier).width;
+    const float columnMinimum =
+        AxisMinimum(columnContract, SplitAxis::LeftRight, geometry.sizeTier);
     if (!std::isfinite(columnMinimum) || columnMinimum <= 0.0F) {
         return InvalidGeometry<float>("Workspace Side column minimum is invalid");
     }
@@ -1102,20 +1055,15 @@ namespace {
                              const SizeContract& movingContract, SceneDockPlacement placement)
     -> Result<SplitCandidate> {
     DUCT_TRY_ASSIGN(auto axis, AxisForPlacement(placement));
-    const auto* targetGeometry = FindNodeGeometry(geometry.tree, targetNode);
+    const auto* targetGeometry = FindNodeGeometry(geometry, targetNode);
     const auto targetContract =
         std::ranges::find(geometry.nodeSizeContracts, targetNode, &NodeSizeContract::nodeId);
     if (targetGeometry == nullptr || targetContract == geometry.nodeSizeContracts.end()) {
         return InvalidGeometry<SplitCandidate>("Workspace split target is unsolved");
     }
-    const bool horizontal = axis == SplitAxis::LeftRight;
-    const float available =
-        (horizontal ? targetGeometry->rect.width : targetGeometry->rect.height) -
-        geometry.splitterThickness;
-    const auto& targetMinimum = MinimumExtent(targetContract->contract, geometry.sizeTier);
-    const auto& movingMinimum = MinimumExtent(movingContract, geometry.sizeTier);
-    const float targetAxis = horizontal ? targetMinimum.width : targetMinimum.height;
-    const float movingAxis = horizontal ? movingMinimum.width : movingMinimum.height;
+    const float available = AxisLength(targetGeometry->rect, axis) - geometry.splitterThickness;
+    const float targetAxis = AxisMinimum(targetContract->contract, axis, geometry.sizeTier);
+    const float movingAxis = AxisMinimum(movingContract, axis, geometry.sizeTier);
     if (!std::isfinite(available) || available < targetAxis + movingAxis) {
         return Result<SplitCandidate>::Ok(CandidateUnavailable{});
     }
@@ -1192,7 +1140,7 @@ auto ResolveEqualPaneSplit(const Layout& layout, const Geometry& geometry,
                            NodeId targetGroup, SceneDockPlacement placement,
                            bool moveEntireSourceGroup) -> Result<EqualPaneSplitCandidate> {
     DUCT_TRY_ASSIGN(auto axis, AxisForPlacement(placement));
-    const auto* target = FindNodeGeometry(geometry.tree, targetGroup);
+    const auto* target = FindNodeGeometry(geometry, targetGroup);
     const auto targetContract =
         std::ranges::find(geometry.nodeSizeContracts, targetGroup, &NodeSizeContract::nodeId);
     if (target == nullptr || targetContract == geometry.nodeSizeContracts.end()) {
@@ -1245,7 +1193,7 @@ auto ResolveEqualPaneSplit(const Layout& layout, const Geometry& geometry,
     }
 
     auto current = targetGroup;
-    while (const auto parentId = ParentSplit(layout, current)) {
+    while (const auto parentId = FindParentSplit(layout, current)) {
         const auto* parentNode = FindNode(layout, *parentId);
         const auto* parent =
             parentNode == nullptr ? nullptr : std::get_if<BinarySplit>(&parentNode->content);
@@ -1268,7 +1216,7 @@ auto ResolveEqualPaneSplit(const Layout& layout, const Geometry& geometry,
 
 auto ResolveDockPreviewGeometry(const Layout& candidate, const Geometry& candidateGeometry,
                                 NodeId incomingGroup) -> Result<DockPreviewGeometry> {
-    const auto* incoming = FindNodeGeometry(candidateGeometry.tree, incomingGroup);
+    const auto* incoming = FindNodeGeometry(candidateGeometry, incomingGroup);
     if (incoming == nullptr || !RectIsValid(incoming->rect)) {
         return InvalidGeometry<DockPreviewGeometry>(
             "Dock preview incoming group is absent from geometry");
@@ -1276,7 +1224,7 @@ auto ResolveDockPreviewGeometry(const Layout& candidate, const Geometry& candida
     DockPreviewGeometry preview{.affectedRect = incoming->rect, .incomingRect = incoming->rect};
     auto runRoot = incomingGroup;
     std::optional<SplitAxis> runAxis;
-    while (const auto parentId = ParentSplit(candidate, runRoot)) {
+    while (const auto parentId = FindParentSplit(candidate, runRoot)) {
         const auto* parentNode = FindNode(candidate, *parentId);
         const auto* parent =
             parentNode == nullptr ? nullptr : std::get_if<BinarySplit>(&parentNode->content);
@@ -1295,7 +1243,7 @@ auto ResolveDockPreviewGeometry(const Layout& candidate, const Geometry& candida
         return Result<DockPreviewGeometry>::Ok(std::move(preview));
     }
 
-    const auto* affectedGeometry = FindNodeGeometry(candidateGeometry.tree, runRoot);
+    const auto* affectedGeometry = FindNodeGeometry(candidateGeometry, runRoot);
     if (affectedGeometry == nullptr || !RectIsValid(affectedGeometry->rect)) {
         return InvalidGeometry<DockPreviewGeometry>(
             "Dock preview aligned run is absent from solved geometry");
@@ -1304,12 +1252,13 @@ auto ResolveDockPreviewGeometry(const Layout& candidate, const Geometry& candida
     preview.splitterAxis = runAxis;
 
     std::vector<NodeId> tiles;
-    DUCT_TRY(CollectSameAxisTiles(candidate, runRoot, *runAxis, tiles));
+    std::vector<NodeId> splits;
+    DUCT_TRY(CollectAlignedRun(candidate, runRoot, *runAxis, tiles, splits));
     for (const auto tile : tiles) {
         if (tile == incomingGroup) {
             continue;
         }
-        const auto* tileGeometry = FindNodeGeometry(candidateGeometry.tree, tile);
+        const auto* tileGeometry = FindNodeGeometry(candidateGeometry, tile);
         if (tileGeometry == nullptr || !RectIsValid(tileGeometry->rect)) {
             return InvalidGeometry<DockPreviewGeometry>(
                 "Dock preview aligned run has an unsolved neighbor");
@@ -1317,8 +1266,6 @@ auto ResolveDockPreviewGeometry(const Layout& candidate, const Geometry& candida
         preview.neighborRects.push_back(tileGeometry->rect);
     }
 
-    std::vector<NodeId> splits;
-    DUCT_TRY(CollectSameAxisSplits(candidate, runRoot, *runAxis, splits));
     for (const auto splitId : splits) {
         const auto splitter = std::ranges::find(candidateGeometry.tree.splitters, splitId,
                                                 &SplitterGeometry::splitNodeId);

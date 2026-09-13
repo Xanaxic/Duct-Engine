@@ -1077,4 +1077,19 @@ auto SplitPaneGroup(Layout& layout, NodeId sourceGroup, NodeId targetNode, Split
     });
 }
 
+auto FindNode(const Layout& layout, NodeId nodeId) -> const Node* {
+    const auto found = std::ranges::find(layout.nodes.Nodes(), nodeId, &Node::id);
+    return found == layout.nodes.Nodes().end() ? nullptr : &*found;
+}
+
+auto FindParentSplit(const Layout& layout, NodeId child) -> std::optional<NodeId> {
+    for (const auto& node : layout.nodes.Nodes()) {
+        const auto* split = std::get_if<BinarySplit>(&node.content);
+        if (split != nullptr && (split->first == child || split->second == child)) {
+            return node.id;
+        }
+    }
+    return std::nullopt;
+}
+
 } // namespace duct::editor::workspace

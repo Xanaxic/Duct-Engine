@@ -26,12 +26,6 @@ constexpr std::size_t kMaximumSceneWorkspaceSplitDepth = 24U;
                                               ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto FindNode(const workspace::Layout& layout, workspace::NodeId id)
-    -> const workspace::Node* {
-    const auto found = std::ranges::find(layout.nodes.Nodes(), id, &workspace::Node::id);
-    return found == layout.nodes.Nodes().end() ? nullptr : &*found;
-}
-
 [[nodiscard]] constexpr auto HasCapability(PaneCapabilities capabilities,
                                            PaneCapabilities required) noexcept -> bool {
     return (static_cast<std::uint8_t>(capabilities) & static_cast<std::uint8_t>(required)) ==
@@ -40,7 +34,7 @@ constexpr std::size_t kMaximumSceneWorkspaceSplitDepth = 24U;
 
 [[nodiscard]] auto ValidateSplitDepth(const workspace::Layout& layout, workspace::NodeId nodeId,
                                       std::size_t ancestorSplitCount) -> Result<void> {
-    const auto* node = FindNode(layout, nodeId);
+    const auto* node = workspace::FindNode(layout, nodeId);
     if (node == nullptr) {
         return PolicyError("Scene workspace split depth found an unknown node");
     }
@@ -96,7 +90,7 @@ constexpr std::size_t kMaximumSceneWorkspaceSplitDepth = 24U;
     while (!pending.empty()) {
         const auto current = pending.back();
         pending.pop_back();
-        const auto* node = FindNode(layout, current);
+        const auto* node = workspace::FindNode(layout, current);
         if (node == nullptr) {
             return PolicyError("Scene workspace container references an unknown node");
         }
@@ -154,7 +148,7 @@ auto ValidateSceneWorkspacePolicy(const workspace::Layout& candidate,
 
     const auto roots = SceneWorkspaceProductRoots(anchors);
     DUCT_TRY(workspace::ValidateLayout(candidate, roots, paneRegistry));
-    const auto* viewport = FindNode(candidate, anchors.viewportLeaf);
+    const auto* viewport = workspace::FindNode(candidate, anchors.viewportLeaf);
     if (viewport == nullptr ||
         !std::holds_alternative<workspace::ViewportLeaf>(viewport->content)) {
         return PolicyError("Scene workspace viewport anchor must identify the viewport leaf");
@@ -234,7 +228,7 @@ auto EvaluateSceneDockPolicy(const workspace::Layout& candidate,
         return DockPolicyError("Scene dock pane target has an unknown placement");
     }
 
-    const auto* node = FindNode(candidate, paneTarget->paneGroup);
+    const auto* node = workspace::FindNode(candidate, paneTarget->paneGroup);
     const auto* targetGroup =
         node == nullptr ? nullptr : std::get_if<workspace::PaneGroup>(&node->content);
     if (targetGroup == nullptr) {

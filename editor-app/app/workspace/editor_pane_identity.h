@@ -1,7 +1,5 @@
 #pragma once
 
-#include "editor_workspace_size.h"
-
 #include <cstdint>
 #include <string>
 

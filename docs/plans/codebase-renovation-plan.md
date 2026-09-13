@@ -1037,10 +1037,10 @@ git diff --check
 |---|---|
 | 施工 baseline | 本地 `main` HEAD `79bbb207`；`origin/main` 为 `abb192ae`（本地超前 12） |
 | 计划审查基线 | 编制时远程 `f320596e`；第八章索引行号/符号以该点为准，开工包按当前 HEAD 重核 |
-| 当前施工包 | R03 已施工、待用户验收。不开 R04。门 A 未开 |
-| 受保护 dirty | 本总计划进度；R03.2–R03.4 Workspace 恢复/手势/提交（未提交，含 Show 规划收口）。无其它会话 C++ dirty |
-| 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）已提交；R02.4 进度与 R03.2–R03.4 代码未提交；未推送 |
-| C++/CTest/平台/GPU/人工UI | 本收口：`duct_editor_app` + `duct_test_editor_workspace_session` 构建通过；session 61 passed；clang-format 仅 recovery/session 源文件；`git diff --check`。未跑 GPU/人工 UI，未跑 editor_app 全量 |
+| 当前施工包 | R03.1–R03.4 已提交 `0d6a503a`、待用户验收；R04.2/R04.3/助手收敛方向已认可；R04.1 P1（drop id 悬空）已修、待复验。不开 R05.1，门 A/B 不开 |
+| 受保护 dirty | 本总计划进度；R04.1–R04.3 Workspace 绘制/几何/codec（未提交）。无其它会话 C++ dirty |
+| 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）、R03.2–R03.4（`0d6a503a`）已提交；R02.4 进度与 R04.1–R04.3 代码未提交；未推送 |
+| C++/CTest/平台/GPU/人工UI | R04 本批：`duct_editor_app` 相关目标构建通过；editor_app 全量 1092 passed；clang-format 22.1.4 对 geometry/candidate_solver 通过、composition/codec 为既有全仓格式欠账（新增行合规）；`git diff --check`。未跑 GPU/人工 UI |
 | 最早的安全前置 | 触及对应生命周期前，按 R15.1 分别重核并执行 M1 / M2a |
 | 既有完成、不重做 | Result 能力与代表性 `DUCT_TRY` 迁移；域命名空间承载身份（`7d9c8b1b` / `f320596e` / `85426b2b`）；已废弃全仓命名扫描流程及对应棘轮工具 |
 
@@ -1184,7 +1184,7 @@ R03.1 | 已验收 | HEAD 79bbb207 / Session::Apply
 ```
 
 ```text
-R03.2 | 待验收 | 未提交 / editor_workspace_recovery.*
+R03.2 | 待验收 | 已提交 0d6a503a / editor_workspace_recovery.*
 删除的维护障碍：Close/Show/关闭浮窗的恢复规划从 Session 分到 `editor_workspace_recovery.*`。公开入口只有 `PrepareCloseCandidate`、`PrepareShowPane`、`PrepareCloseFloatingWindow`、`FindVisiblePaneLocation`（后者仍给 Detach 等「必须找到」的查找用）。`PrepareShowPane` 内直读兜底顺序；对手 pane 找不到是 `nullopt`，树损坏是 `Err`。容器已占用算不可用。头文件不再摊开内部扳手。
 保留合同：成功布局仍只经 Session 接受；浮窗 ID 仍由 Session 在 `newWindowRect` 有值时分配；`Session::Create` 双校验保留。未建 RecoveryManager。
 验证：见本批构建/测试记录。循环 blueprint 由 `CreateRejectsCyclicFloatingRecoveryBlueprint` 覆盖 Create 门，不伪装成 ShowPane 路径。
@@ -1193,7 +1193,7 @@ R03.2 | 待验收 | 未提交 / editor_workspace_recovery.*
 ```
 
 ```text
-R03.3 | 待验收 | 未提交 / 手势共享助手
+R03.3 | 待验收 | 已提交 0d6a503a / 手势共享助手
 删除的维护障碍：三个手势 press 的输入检查、三个 move 的阈值越过公式、两个 move 的 proposal 应用与两个 release 的 insert/split 提交判断各自只有一份实现（`PointerAndThresholdAreValid`/`CrossesDragThreshold`/`ApplyPaneDragProposal`/`Session::CommitPreparedPaneAction`）。`const auto*` 后 `std::move(candidate)` 的非预期拷贝（对 const 对象 move 实际复制）在 5 处修复为真 move。
 保留合同：source identity（Tab 单 Pane 校验 vs Group 多 Pane 校验）、可 float 条件（DetachPaneTab/DetachPaneGroup）、hold duration 与 bottom strip coverage、Resize 的 baseAccepted/baseGeometry 结构、ResolvePaneTabProposal/ResolvePaneGroupProposal 各自保持；未造 GesturePolicy。公共 API 未变。
 验证：新增 `PreparedDockCommitClearsTheActiveGesture`（提交后手势清除）。构建四目标通过；162 passed。clang-format 仅改动文件；`git diff --check`。未跑 GPU。
@@ -1202,12 +1202,51 @@ R03.3 | 待验收 | 未提交 / 手势共享助手
 ```
 
 ```text
-R03.4 | 待验收 | 未提交 / AdvanceAcceptedState
+R03.4 | 待验收 | 已提交 0d6a503a / AdvanceAcceptedState
 删除的维护障碍：AcceptCandidate/ApplyResizeCandidate 的提交核心重复（max 检查+move+revision+++dirty）收敛到 `AdvanceAcceptedState`；ClosePane/Reset/SetContextDeckExpanded 与 ShowPane 的 FinalizeCommand+ValidateCommandGeometry+AcceptCandidate 序列收敛到 `AcceptValidatedCandidate`。一次有效提交只更新一次 revision 与持久脏标记。
 保留合同：失败路径（revision 到顶）仍取消手势并 Err；成功时 AcceptCandidate 取消手势、ApplyResizeCandidate 保留手势（resize 连续 move）。`Session::Create` 分配浮窗 ID 前后双校验保留（加原因注释）。预览候选不提前写 persisted state；AcknowledgePersistenceWrite 旧 ACK 不清较新 dirty。ActivatePaneTab（无几何验证）与 SetBottomStripCollapsed（验证在 ApplyBottomStripCollapsed 内）形状不同未强合并。未改持久结构。
 验证：构建四目标通过；workspace 域 + projection 162 passed；editor_app 全量 1081 passed；clang-format 仅改动文件；`git diff --check`。未跑 GPU。
 阅读：close/show/drag 三条流程均落到唯一提交核心：前置检查→准备/候选→（验证）→AdvanceAcceptedState。
 缺口：用户验收前不标已验收。
+```
+
+```text
+R04.1 | P1 已修、待复验 | 未提交 / composition 只读重构
+删除的维护障碍：DrawPaneGroup 内 PaneTab/PaneGroupDrag 两组几乎相同的 Tab 插入目标判定（stripRect 命中→policy→incoming tabs→dropVisual）合并为 `ResolveTabStripDrop`；DrawSplitters 内 tree/shell 两组 splitter 交互绘制（光标/加粗线/press 意图）合并为 `DrawSplitterHit`。
+保留合同修正（P1 已修，可读性已收口）：`incomingTabIds` 是 `dropVisual` 内 `dgui::Id`（string_view）所借用字符串的**所有者**，不是死代码。首版合并后 helper 返回的 `TabStripDropResolution` 在调用点被局部销毁，`PaneTabStrip` 读取悬空 id（use-after-free，MSVC 测试可绿）。最终形状：删除 `TabStripDropResolution` 结构，`incomingTabIds` 与 `dropVisual` 都声明在 `DrawPaneGroup` 作用域并由 helper 填充（注释写明所有权），helper 只返回「指针是否在目标条上」；无用的 `group` 参数删除；所有权与失效点在调用点直读。`dgui::Id` 未改。另 `layout_ops.h` 在 `FindNode`/`FindParentSplit` 旁注明是 const 布局查找，结构突变在下方操作。
+保留合同：ComposeFrame 只读保证（acceptedState const&，变异仅经 intents）；EvaluateSceneDockPolicy 仍是绘制端与 Session 共享的唯一政策入口；HitTarget disabled 语义由 dgui DisabledScope 保证（核对，未改）；意图收集顺序与 KeepTargetedMove 语义不变。本包裁定不拆文件（合并后单文件区域顺序清晰，拆文件需共享 internal 头，成本>收益）。
+验证：新增 `TabDragOverDestinationStripEmitsTargetedMoveIntent`、`GroupDragOverDestinationStripEmitsTargetedMoveIntent`、`ActiveSpanGripDisablesCollapseControlIntent`；构建四目标通过；1092 passed（editor_app 全量）。clang-format 新增区域合规（整文件为既有欠账）；`git diff --check`。未跑 GPU。
+阅读：DrawPaneGroup=Tab 条绘制→两个 ResolveTabStripDrop 调用→意图收集；DrawSplitters=tree 循环→shell 循环→move/release 收集。
+缺口：无。
+```
+
+```text
+R04.2 | 待验收 | 未提交 / 几何算法内聚
+删除的维护障碍：轴尺寸公式（AxisMinimum/AxisCrossMinimum/AxisLength/AxisCrossLength）内联散落 10+ 处全部改走统一助手；CollectSameAxisTiles/CollectSameAxisSplits 两次 DFS 合并为 `CollectAlignedRun`；目标槽矩形构造合并为 `MakeCenteredTargetRects`；SolveShell 工具站最小宽度二次求值去重。
+保留合同：数值公式逐 token 一致（不换 double、不改 emergency/usable 分支顺序）；不可合并项保留（ResolveSplitRatio vs PlanSplit、ResolveRatioMinimum、EqualPaneSplit 祖先走查 vs preview runRoot 走查——语义不同）；candidate_solver 确认只是 SolveGeometry 失败重试循环，无第二份布局算法。跨文件同名助手（FindNode ×6、AxisMinimum ×3、ParentSplit 两名等）只报告未动，留待单独裁定（禁建公共头）。
+验证：新增 4 测试（极窄整解拒绝、极高窗口 strip 贴底、浮窗负坐标保持、NaN/∞ 拒绝）；1 个新增测试 fixture 曾误用主布局重复 pane key（console 已存在），修正为独立 pane 后全绿；editor_app 全量 1092 passed。clang-format 通过；`git diff --check`。未跑 GPU。
+阅读：SolveGeometry 现按"轴助手→树求解→shell 求解→目标解析"直读。
+缺口：跨文件助手收敛方式待裁定（FindNode/AxisMinimum 等 6 份全同副本）。
+```
+
+```text
+R04.3 | 待验收 | 未提交 / codec 职责收敛
+删除的维护障碍：SplitAxis/SplitPlacement 枚举↔字符串映射内联 4 处合并为 `SplitAxisName`/`ParseSplitAxis`/`SplitPlacementName`/`ParseSplitPlacement`（对齐既有 Coverage/Container 惯例）；可空节点引用解码 ×3 合并为 `OptionalGraphNode`；EncodeGraph 内 lambda 与自由 `LocalIndex` 重复合并。
+保留合同：schema/版本/字段名/错误分类/未知字段处理/布局恢复策略全部未动；kind 分派分支（recovery/placement/candidate）形状相似但领域不同，未泛化成通用 JSON 框架；recovery candidate 的组合校验与专有文案保留。
+核对结论：职责分层干净（codec 不提供默认值，缺字段显式 Err；默认只在产品入口 editor_workbench.cpp）；持久不夹带原生窗口 ID（floatingRoots 只写 root 索引+logicalRect，windowId 由 Session::Create 解码后重分配，有测试 `FloatingTreeAndPlacementRoundTripWithoutPersistingRuntimeIdentity`）；"加载失败"非静默（WARN+保留源文件+deterministic 默认，符合 editor-workspace-runtime.md §9）。
+验证：新增 4 测试（截断文档、错误标量类型、anchors 层未知字段、节点引用越界）；editor_app 全量 1092 passed。clang-format 新增区域合规（整文件为既有欠账）；`git diff --check`。未跑 GPU。
+阅读：Encode/Decode 各段职责（字段解析→结构验证→ID 重建）可分层直读。
+缺口：无。
+```
+
+```text
+R04 收敛 | 待验收 | 未提交 / 跨文件同名助手归位
+删除的维护障碍：TU 局部助手副本消除——`FindNode`（6 份→`layout_ops` 唯一）、`FindParentSplit`（3 份两名→`layout_ops` 唯一，geometry 的 `ParentSplit` 改名）、`FindNodeGeometry`（2 份→`geometry` 唯一）、`AxisMinimum`/`AxisCrossMinimum`/`AxisLength`/`AxisCrossLength`（多份→`size` 唯一）。测试 fixture 的 `test::FindNode` 副本删除后经 ADL 解析到公共版；`policy.cpp` 的限定副本一并收敛（计划的 grep 模式未覆盖，执行者全目录核对后处理）。
+附带修正：`editor_pane_identity.h` 的无用 `size.h` include 删除（制造了 `state → identity → size` 假环）；`SizeTier`/`IsSizeTier` 从 `geometry.h` 归位 `size.h`；`size` 模块不再反向依赖 geometry（`size.h → state.h` 与 `geometry.h → size.h` 均单向）；`editor_pane_registry.h` 补显式 `size.h`（公共头自包含）。
+保留合同：行为/数值/错误文案零变化；`CollectLocalSideColumns`、`FindNodeRect`/`FindNodeContract`（错误语义不同）未合并；codec 的 `FindNode(NodeArena)` 非同族未动；未建新头文件。
+验证：9 目标构建通过；editor_app 全量 1092 passed；clang-format 改动文件通过（pane_identity.h 为既有格式欠账）；`git diff --check`。未跑 GPU。
+阅读：布局查找在 `layout_ops.h`、尺寸换算在 `size.h`、几何节点查找在 `geometry.h`，各归其位。
+缺口：无。
 ```
 
 ### R00.1 未完义务索引

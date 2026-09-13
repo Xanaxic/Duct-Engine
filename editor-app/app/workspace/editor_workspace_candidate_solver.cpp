@@ -20,21 +20,6 @@ template <typename Value> [[nodiscard]] auto CandidateError(std::string message)
     return Result<Value>::Err(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto FindNode(const Layout& layout, NodeId nodeId) -> const Node* {
-    const auto found = std::ranges::find(layout.nodes.Nodes(), nodeId, &Node::id);
-    return found == layout.nodes.Nodes().end() ? nullptr : &*found;
-}
-
-[[nodiscard]] auto FindParentSplit(const Layout& layout, NodeId child) -> std::optional<NodeId> {
-    for (const auto& node : layout.nodes.Nodes()) {
-        const auto* split = std::get_if<BinarySplit>(&node.content);
-        if (split != nullptr && (split->first == child || split->second == child)) {
-            return node.id;
-        }
-    }
-    return std::nullopt;
-}
-
 [[nodiscard]] auto FindNodeRect(const Geometry& geometry, NodeId nodeId) -> Result<LogicalRect> {
     const auto found = std::ranges::find(geometry.tree.nodes, nodeId, &NodeGeometry::nodeId);
     if (found == geometry.tree.nodes.end()) {
@@ -64,17 +49,6 @@ template <typename Value> [[nodiscard]] auto CandidateError(std::string message)
         }
     }
     return CandidateError<NodeId>("Dock candidate lost the moving Pane after normalization");
-}
-
-[[nodiscard]] auto AxisLength(const LogicalRect& rect, SplitAxis axis) noexcept -> float {
-    return axis == SplitAxis::LeftRight ? rect.width : rect.height;
-}
-
-[[nodiscard]] auto AxisMinimum(const SizeContract& contract, SplitAxis axis,
-                               SizeTier sizeTier) noexcept -> float {
-    const auto& minimum =
-        sizeTier == SizeTier::UsableMinimum ? contract.usableMinimum : contract.emergencyMinimum;
-    return axis == SplitAxis::LeftRight ? minimum.width : minimum.height;
 }
 
 struct SideColumn {

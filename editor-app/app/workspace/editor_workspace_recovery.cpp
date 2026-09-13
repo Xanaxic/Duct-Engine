@@ -26,11 +26,6 @@ template <typename Value> [[nodiscard]] auto SessionError(std::string message) -
     return Result<Value>::Err(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto FindNode(const Layout& layout, NodeId nodeId) -> const Node* {
-    const auto found = std::ranges::find(layout.nodes.Nodes(), nodeId, &Node::id);
-    return found == layout.nodes.Nodes().end() ? nullptr : &*found;
-}
-
 [[nodiscard]] constexpr auto HasCapability(PaneCapabilities capabilities,
                                            PaneCapabilities required) noexcept -> bool {
     return (static_cast<std::uint8_t>(capabilities) & static_cast<std::uint8_t>(required)) != 0U;

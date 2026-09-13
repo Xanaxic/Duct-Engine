@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <limits>
 
 namespace {
 
@@ -762,6 +763,92 @@ TEST(EditorWorkspaceGeometry, CoverageSlotsRemainSelectableWithoutSideRoots) {
     for (const auto& target : targets.Unwrap()) {
         EXPECT_TRUE(target.enabled);
     }
+}
+
+TEST(EditorWorkspaceGeometry, ExtremeNarrowWorkspaceRejectsWholeSolve) {
+    auto registry = MakeScenePaneRegistry();
+    const auto state = BuildDefaultWorkspace(registry);
+
+    const auto solved = SolveDefaultGeometry(
+        state, registry, {.x = 0.0F, .y = 0.0F, .width = 60.0F, .height = 900.0F});
+
+    EXPECT_TRUE(solved.IsErr());
+}
+
+TEST(EditorWorkspaceGeometry, VeryTallWorkspaceSolvesWithBottomStripAtTheBottom) {
+    auto registry = MakeScenePaneRegistry();
+    const auto state = BuildDefaultWorkspace(registry);
+    const ::duct::editor::workspace::LogicalRect tall{
+        .x = 0.0F, .y = 0.0F, .width = 1600.0F, .height = 20000.0F};
+
+    const auto solved = SolveDefaultGeometry(state, registry, tall);
+
+    ASSERT_TRUE(solved.IsOk()) << solved.GetError().Message();
+    const auto& geometry = solved.Unwrap();
+    ASSERT_TRUE(geometry.scopes.toolStation.has_value());
+    ASSERT_TRUE(geometry.scopes.rightSide.has_value());
+    ASSERT_TRUE(geometry.scopes.bottomStrip.has_value());
+    EXPECT_FLOAT_EQ(geometry.scopes.bottomStrip->y + geometry.scopes.bottomStrip->height,
+                    tall.y + tall.height);
+    EXPECT_GE(geometry.scopes.bottomStrip->y,
+              geometry.scopes.mainWorkArea.y + geometry.scopes.mainWorkArea.height);
+    EXPECT_FLOAT_EQ(geometry.scopes.toolStation->height, geometry.scopes.mainWorkArea.height);
+    EXPECT_FLOAT_EQ(geometry.scopes.rightSide->height, tall.height);
+}
+
+TEST(EditorWorkspaceGeometry, RejectsNonFiniteWorkspaceRect) {
+    auto registry = MakeScenePaneRegistry();
+    const auto state = BuildDefaultWorkspace(registry);
+
+    const auto nan = SolveDefaultGeometry(
+        state, registry,
+        {.x = std::numeric_limits<float>::quiet_NaN(),
+         .y = 0.0F,
+         .width = 1600.0F,
+         .height = 900.0F});
+    const auto infinite = SolveDefaultGeometry(
+        state, registry,
+        {.x = 0.0F,
+         .y = 0.0F,
+         .width = std::numeric_limits<float>::infinity(),
+         .height = 900.0F});
+
+    EXPECT_TRUE(nan.IsErr());
+    EXPECT_TRUE(infinite.IsErr());
+}
+
+TEST(EditorWorkspaceGeometry, FloatingRootNegativePlacementKeepsItsLogicalRect) {
+    const auto plugin = PaneKey("test.plugin.floating");
+    auto registry = MakePaneRegistry({
+        {.key = "test.scene.hierarchy", .category = PaneCategory::Panel},
+        {.key = "test.scene.inspector", .category = PaneCategory::Panel},
+        {.key = "test.scene.asset_browser", .category = PaneCategory::Utility},
+        {.key = "test.scene.console", .category = PaneCategory::Utility},
+        {.key = "test.scene.output", .category = PaneCategory::Utility},
+        {.key = plugin.value, .category = PaneCategory::Panel},
+    });
+    auto state = BuildDefaultWorkspace(registry);
+    const auto floating =
+        AddNode(state.layout.nodes,
+                ::duct::editor::workspace::PaneGroup{.tabs = {plugin}, .activePane = plugin});
+    const ::duct::editor::workspace::LogicalRect placement{
+        .x = -480.0F, .y = -120.0F, .width = 420.0F, .height = 300.0F};
+    state.layout.floatingRoots.push_back({
+        .windowId = ::duct::editor::workspace::FloatingWindowId{71},
+        .root = floating,
+        .logicalRect = placement,
+    });
+
+    const auto solved = SolveDefaultGeometry(state, registry);
+
+    ASSERT_TRUE(solved.IsOk()) << solved.GetError().Message();
+    const auto node = std::ranges::find(solved.Unwrap().tree.nodes, floating,
+                                        &::duct::editor::workspace::NodeGeometry::nodeId);
+    ASSERT_NE(node, solved.Unwrap().tree.nodes.end());
+    EXPECT_FLOAT_EQ(node->rect.x, placement.x);
+    EXPECT_FLOAT_EQ(node->rect.y, placement.y);
+    EXPECT_FLOAT_EQ(node->rect.width, placement.width);
+    EXPECT_FLOAT_EQ(node->rect.height, placement.height);
 }
 
 } // namespace

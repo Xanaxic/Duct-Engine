@@ -130,6 +130,46 @@ struct JsonValue {
     return CodecError<Container>("Editor Workspace recovery container is unsupported");
 }
 
+[[nodiscard]] auto SplitAxisName(SplitAxis axis) -> Result<std::string_view> {
+    switch (axis) {
+    case SplitAxis::LeftRight:
+        return Result<std::string_view>::Ok("left_right");
+    case SplitAxis::TopBottom:
+        return Result<std::string_view>::Ok("top_bottom");
+    }
+    return CodecError<std::string_view>("Editor Workspace split axis is unsupported");
+}
+
+[[nodiscard]] auto ParseSplitAxis(std::string_view name) -> Result<SplitAxis> {
+    if (name == "left_right") {
+        return Result<SplitAxis>::Ok(SplitAxis::LeftRight);
+    }
+    if (name == "top_bottom") {
+        return Result<SplitAxis>::Ok(SplitAxis::TopBottom);
+    }
+    return CodecError<SplitAxis>("Editor Workspace split axis is unsupported");
+}
+
+[[nodiscard]] auto SplitPlacementName(SplitPlacement placement) -> Result<std::string_view> {
+    switch (placement) {
+    case SplitPlacement::Before:
+        return Result<std::string_view>::Ok("before");
+    case SplitPlacement::After:
+        return Result<std::string_view>::Ok("after");
+    }
+    return CodecError<std::string_view>("Editor Workspace split placement is unsupported");
+}
+
+[[nodiscard]] auto ParseSplitPlacement(std::string_view name) -> Result<SplitPlacement> {
+    if (name == "before") {
+        return Result<SplitPlacement>::Ok(SplitPlacement::Before);
+    }
+    if (name == "after") {
+        return Result<SplitPlacement>::Ok(SplitPlacement::After);
+    }
+    return CodecError<SplitPlacement>("Editor Workspace split placement is unsupported");
+}
+
 void AppendUtf8(std::string& output, std::uint32_t codePoint) {
     if (codePoint <= 0x7FU) {
         output.push_back(static_cast<char>(codePoint));
@@ -621,6 +661,14 @@ struct EncodedGraph {
     std::unordered_map<std::uint32_t, std::size_t> localIndexByNode;
 };
 
+[[nodiscard]] auto LocalIndex(const EncodedGraph& graph, NodeId id) -> Result<std::size_t> {
+    const auto found = graph.localIndexByNode.find(id.Value());
+    if (found == graph.localIndexByNode.end()) {
+        return CodecError<std::size_t>("Editor Workspace codec cannot encode a node reference");
+    }
+    return Result<std::size_t>::Ok(found->second);
+}
+
 [[nodiscard]] auto EncodeGraph(const NodeArena& arena,
                                const std::vector<NodeId>& roots)
     -> Result<EncodedGraph> {
@@ -653,13 +701,6 @@ struct EncodedGraph {
     for (std::size_t index = 0; index < ordered.size(); ++index) {
         encoded.localIndexByNode.emplace(ordered[index].Value(), index);
     }
-    const auto localIndex = [&](NodeId id) -> Result<std::size_t> {
-        const auto found = encoded.localIndexByNode.find(id.Value());
-        if (found == encoded.localIndexByNode.end()) {
-            return CodecError<std::size_t>("Editor Workspace codec lost a node reference");
-        }
-        return Result<std::size_t>::Ok(found->second);
-    };
     for (const auto id : ordered) {
         const auto* node = FindNode(arena, id);
         if (std::holds_alternative<ViewportLeaf>(node->content)) {
@@ -676,12 +717,12 @@ struct EncodedGraph {
             }));
         } else {
             const auto& split = std::get<BinarySplit>(node->content);
-            DUCT_TRY_ASSIGN(auto first, localIndex(split.first));
-            DUCT_TRY_ASSIGN(auto second, localIndex(split.second));
+            DUCT_TRY_ASSIGN(auto first, LocalIndex(encoded, split.first));
+            DUCT_TRY_ASSIGN(auto second, LocalIndex(encoded, split.second));
+            DUCT_TRY_ASSIGN(auto axisName, SplitAxisName(split.axis));
             encoded.nodes.push_back(JsonObjectValue({
                 {"type", JsonString("split")},
-                {"axis",
-                 JsonString(split.axis == SplitAxis::LeftRight ? "left_right" : "top_bottom")},
+                {"axis", JsonString(std::string(axisName))},
                 {"first", JsonNumber(static_cast<double>(first))},
                 {"second", JsonNumber(static_cast<double>(second))},
                 {"ratio", JsonNumber(split.ratio)},
@@ -689,15 +730,6 @@ struct EncodedGraph {
         }
     }
     return Result<EncodedGraph>::Ok(std::move(encoded));
-}
-
-[[nodiscard]] auto LocalIndex(const EncodedGraph& graph, NodeId id)
-    -> Result<std::size_t> {
-    const auto found = graph.localIndexByNode.find(id.Value());
-    if (found == graph.localIndexByNode.end()) {
-        return CodecError<std::size_t>("Editor Workspace codec cannot encode a node reference");
-    }
-    return Result<std::size_t>::Ok(found->second);
 }
 
 struct DecodedGraph {
@@ -752,14 +784,7 @@ PaneGroup group;
             DUCT_TRY(RequireFields(objectRef.get(), {"type", "axis", "first", "second", "ratio"}));
             DUCT_TRY_ASSIGN(auto axisField, Field(objectRef.get(), "axis"));
             DUCT_TRY_ASSIGN(auto axisName, String(axisField.get(), "axis"));
-SplitAxis axis;
-            if (axisName == "left_right") {
-                axis = SplitAxis::LeftRight;
-            } else if (axisName == "top_bottom") {
-                axis = SplitAxis::TopBottom;
-            } else {
-                return CodecError<NodeId>("Editor Workspace split axis is unsupported");
-            }
+            DUCT_TRY_ASSIGN(auto axis, ParseSplitAxis(axisName));
             DUCT_TRY_ASSIGN(auto firstField, Field(objectRef.get(), "first"));
             DUCT_TRY_ASSIGN(auto secondField, Field(objectRef.get(), "second"));
             DUCT_TRY_ASSIGN(auto ratioField, Field(objectRef.get(), "ratio"));
@@ -797,6 +822,15 @@ SplitAxis axis;
         return CodecError<NodeId>("Editor Workspace node reference is invalid");
     }
     return Result<NodeId>::Ok(graph.nodesByLocalIndex[index]);
+}
+
+[[nodiscard]] auto OptionalGraphNode(const DecodedGraph& graph, const JsonValue& value,
+                                     std::string_view field) -> Result<std::optional<NodeId>> {
+    if (std::holds_alternative<std::nullptr_t>(value.data)) {
+        return Result<std::optional<NodeId>>::Ok(std::nullopt);
+    }
+    DUCT_TRY_ASSIGN(auto node, GraphNode(graph, value, field));
+    return Result<std::optional<NodeId>>::Ok(std::optional<NodeId>{node});
 }
 
 [[nodiscard]] auto EncodeToolStation(const ToolStationState& station) -> JsonValue {
@@ -874,15 +908,13 @@ SplitAxis axis;
                 } else if (const auto* split =
                                std::get_if<SplitRecoveryCandidate>(&candidate)) {
                     DUCT_TRY_ASSIGN(auto target, LocalIndex(graph, split->targetNode));
+                    DUCT_TRY_ASSIGN(auto axisName, SplitAxisName(split->axis));
+                    DUCT_TRY_ASSIGN(auto placementName, SplitPlacementName(split->placement));
                     candidates.push_back(JsonObjectValue({
                         {"kind", JsonString("split")},
                         {"targetNode", JsonNumber(static_cast<double>(target))},
-                        {"axis",
-                         JsonString(split->axis == SplitAxis::LeftRight ? "left_right"
-                                                                       : "top_bottom")},
-                        {"placement",
-                         JsonString(split->placement == SplitPlacement::Before ? "before"
-                                                                               : "after")},
+                        {"axis", JsonString(std::string(axisName))},
+                        {"placement", JsonString(std::string(placementName))},
                         {"firstChildRatio", JsonNumber(split->firstChildRatio)},
                     }));
                 } else {
@@ -999,16 +1031,10 @@ Layout layout{.nodes = std::move(graph.arena)};
     DUCT_TRY_ASSIGN(auto bottomField, Field(anchorsObject, "bottomStrip"));
     DUCT_TRY_ASSIGN(auto viewport, GraphNode(graph, viewportField.get(), "viewportLeaf"));
     DUCT_TRY_ASSIGN(auto mainWorkArea, GraphNode(graph, mainField.get(), "mainWorkAreaRoot"));
-    std::optional<NodeId> leftSideRoot;
-    if (!std::holds_alternative<std::nullptr_t>(leftSideField.get().data)) {
-        DUCT_TRY_ASSIGN(auto root, GraphNode(graph, leftSideField.get(), "leftSideRoot"));
-        leftSideRoot = root;
-    }
-    std::optional<NodeId> rightSideRoot;
-    if (!std::holds_alternative<std::nullptr_t>(rightSideField.get().data)) {
-        DUCT_TRY_ASSIGN(auto root, GraphNode(graph, rightSideField.get(), "rightSideRoot"));
-        rightSideRoot = root;
-    }
+    DUCT_TRY_ASSIGN(auto leftSideRoot,
+                    OptionalGraphNode(graph, leftSideField.get(), "leftSideRoot"));
+    DUCT_TRY_ASSIGN(auto rightSideRoot,
+                    OptionalGraphNode(graph, rightSideField.get(), "rightSideRoot"));
     DUCT_TRY_ASSIGN(auto leftSideRememberedWidth,
                     FloatValue(leftWidthField.get(), "leftSideRememberedWidth"));
     DUCT_TRY_ASSIGN(auto rightSideRememberedWidth,
@@ -1021,11 +1047,8 @@ Layout layout{.nodes = std::move(graph.arena)};
     DUCT_TRY_ASSIGN(auto coverageField, Field(bottomObject, "coverage"));
     DUCT_TRY_ASSIGN(auto collapsedField, Field(bottomObject, "collapsed"));
     DUCT_TRY_ASSIGN(auto rememberedField, Field(bottomObject, "rememberedHeight"));
-    std::optional<NodeId> bottomRoot;
-    if (!std::holds_alternative<std::nullptr_t>(bottomRootField.get().data)) {
-        DUCT_TRY_ASSIGN(auto root, GraphNode(graph, bottomRootField.get(), "bottomStrip.root"));
-        bottomRoot = root;
-    }
+    DUCT_TRY_ASSIGN(auto bottomRoot,
+                    OptionalGraphNode(graph, bottomRootField.get(), "bottomStrip.root"));
     DUCT_TRY_ASSIGN(auto coverageName, String(coverageField.get(), "bottomStrip.coverage"));
     DUCT_TRY_ASSIGN(auto bottomCoverage, ParseBottomCoverage(coverageName));
     DUCT_TRY_ASSIGN(auto bottomCollapsed, Boolean(collapsedField.get(), "bottomStrip.collapsed"));
@@ -1105,17 +1128,16 @@ DockedPaneRecovery docked;
                     DUCT_TRY_ASSIGN(auto axisName, String(axisField.get(), "axis"));
                     DUCT_TRY_ASSIGN(auto placementName, String(placementField.get(), "placement"));
                     DUCT_TRY_ASSIGN(auto ratio, FloatValue(ratioField.get(), "firstChildRatio"));
-                    if ((axisName != "left_right" && axisName != "top_bottom") ||
-                        (placementName != "before" && placementName != "after")) {
+                    const auto axis = ParseSplitAxis(axisName);
+                    const auto placement = ParseSplitPlacement(placementName);
+                    if (axis.IsErr() || placement.IsErr()) {
                         return CodecError<AcceptedState>(
                             "Editor Workspace Split recovery enum is unsupported");
                     }
                     docked.candidates.emplace_back(SplitRecoveryCandidate{
                         .targetNode = target,
-                        .axis = axisName == "left_right" ? SplitAxis::LeftRight
-                                                         : SplitAxis::TopBottom,
-                        .placement = placementName == "before" ? SplitPlacement::Before
-                                                               : SplitPlacement::After,
+                        .axis = axis.Unwrap(),
+                        .placement = placement.Unwrap(),
                         .firstChildRatio = ratio,
                     });
                 } else if (candidateKind == "container") {

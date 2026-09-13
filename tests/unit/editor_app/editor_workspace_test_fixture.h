@@ -113,12 +113,6 @@ struct PaneSpec {
     return std::move(added).Unwrap();
 }
 
-[[nodiscard]] inline auto FindNode(const workspace::Layout& layout, workspace::NodeId nodeId)
-    -> const workspace::Node* {
-    const auto found = std::ranges::find(layout.nodes.Nodes(), nodeId, &workspace::Node::id);
-    return found == layout.nodes.Nodes().end() ? nullptr : &*found;
-}
-
 [[nodiscard]] inline auto FindPaneGroup(const workspace::Layout& layout, workspace::NodeId nodeId)
     -> const workspace::PaneGroup* {
     const auto* node = FindNode(layout, nodeId);

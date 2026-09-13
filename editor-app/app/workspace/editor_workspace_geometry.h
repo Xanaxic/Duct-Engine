@@ -45,15 +45,6 @@ struct ShellSplitterGeometry {
     LogicalRect rect;
 };
 
-enum class SizeTier : std::uint8_t {
-    UsableMinimum,
-    EmergencyMinimum,
-};
-
-[[nodiscard]] constexpr auto IsSizeTier(SizeTier tier) noexcept -> bool {
-    return tier == SizeTier::UsableMinimum || tier == SizeTier::EmergencyMinimum;
-}
-
 [[nodiscard]] constexpr auto IsShellSplitter(ShellSplitter splitter) noexcept -> bool {
     return splitter == ShellSplitter::LeftSide || splitter == ShellSplitter::RightSide ||
            splitter == ShellSplitter::BottomStrip;
@@ -181,6 +172,8 @@ struct CandidateUnavailable {};
 using GeometryCandidate = std::variant<Geometry, CandidateUnavailable>;
 using SplitCandidate = std::variant<SplitPlan, CandidateUnavailable>;
 using EqualPaneSplitCandidate = std::variant<EqualPaneSplit, CandidateUnavailable>;
+
+[[nodiscard]] auto FindNodeGeometry(const Geometry& geometry, NodeId nodeId) -> const NodeGeometry*;
 
 [[nodiscard]] auto SolveTreeGeometry(const Layout& layout, NodeId root, LogicalRect rootRect,
                                      float splitterThickness) -> Result<TreeGeometry>;

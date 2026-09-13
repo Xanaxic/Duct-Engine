@@ -120,21 +120,6 @@ void ApplyPaneDragProposal(Proposal proposal, Gesture& gesture) {
     return found == targets.end() ? nullptr : &*found;
 }
 
-[[nodiscard]] auto FindNode(const Layout& layout, NodeId nodeId) -> const Node* {
-    const auto found = std::ranges::find(layout.nodes.Nodes(), nodeId, &Node::id);
-    return found == layout.nodes.Nodes().end() ? nullptr : &*found;
-}
-
-[[nodiscard]] auto FindParentSplit(const Layout& layout, NodeId child) -> std::optional<NodeId> {
-    for (const auto& node : layout.nodes.Nodes()) {
-        const auto* split = std::get_if<BinarySplit>(&node.content);
-        if (split != nullptr && (split->first == child || split->second == child)) {
-            return node.id;
-        }
-    }
-    return std::nullopt;
-}
-
 struct SideColumn {
     SceneDockEdge edge = SceneDockEdge::Left;
     NodeId root;
@@ -217,13 +202,6 @@ struct SideColumn {
     }
     candidate.anchors.mainWorkAreaRoot = split;
     return Result<void>::Ok();
-}
-
-[[nodiscard]] auto AxisMinimum(const SizeContract& contract, SplitAxis axis,
-                               SizeTier sizeTier) noexcept -> float {
-    const auto& minimum =
-        sizeTier == SizeTier::UsableMinimum ? contract.usableMinimum : contract.emergencyMinimum;
-    return axis == SplitAxis::LeftRight ? minimum.width : minimum.height;
 }
 
 void ReplaceContainerRoot(SceneWorkspaceAnchors& anchors, NodeId oldRoot, NodeId newRoot) {

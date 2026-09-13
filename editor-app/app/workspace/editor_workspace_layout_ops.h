@@ -63,6 +63,11 @@ struct PaneSplit {
 [[nodiscard]] auto SubtreeContainsNode(const Layout& layout, NodeId root, NodeId candidate)
     -> Result<bool>;
 
+// Const layout lookups; structural mutation lives in the operations below.
+[[nodiscard]] auto FindNode(const Layout& layout, NodeId nodeId) -> const Node*;
+
+[[nodiscard]] auto FindParentSplit(const Layout& layout, NodeId child) -> std::optional<NodeId>;
+
 // Layout operations apply to a caller-owned candidate. Discard the candidate after an error;
 // structural normalization belongs to the workspace session transaction.
 [[nodiscard]] auto ActivatePaneTab(Layout& layout, NodeId paneGroup, const PaneStableKey& pane)
