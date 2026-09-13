@@ -687,16 +687,20 @@ struct RenderFrameTransaction::Impl {
             return FailSubmittedTracking(std::move(outcomesValid).TakeError());
         }
         const rhi::PresentationTargetSubmitOutcome* primaryOutcome = nullptr;
+        bool supplementalPresented = false;
         for (const auto& outcome : targetOutcomes) {
             const auto target = std::visit([](const auto& fact) { return fact.target; }, outcome);
             if (target == context.primaryPresentationTarget) {
                 primaryOutcome = &outcome;
+            } else if (std::holds_alternative<rhi::PresentedTarget>(outcome)) {
+                supplementalPresented = true;
             }
         }
 
         std::optional<Error> primaryFailure;
         FrameOutcome completion = FrameNotPresented{
             .reason = FrameNotPresentedReason::PresentationUnavailableBeforeSubmission,
+            .supplementalPresented = supplementalPresented,
         };
         for (const auto& failedAcquire : failedAcquires) {
             if (failedAcquire.target == context.primaryPresentationTarget) {
@@ -723,6 +727,7 @@ struct RenderFrameTransaction::Impl {
             const auto* notPresented = std::get_if<rhi::NotPresentedTarget>(primaryOutcome);
             completion = FrameNotPresented{
                 .reason = MapNotPresentedReason(notPresented->reason),
+                .supplementalPresented = supplementalPresented,
             };
         } else if (primaryOutcome != nullptr) {
             const auto* failed = std::get_if<rhi::FailedPresentationTarget>(primaryOutcome);

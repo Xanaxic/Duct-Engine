@@ -1089,7 +1089,8 @@ auto RenderPath::HandleEvent(app::EngineContext& engine, const platform::Event& 
     return Result<ER>::Ok(ER::PassThrough);
 }
 
-auto RenderPath::OnCloseRequested(app::EngineContext& /*engine*/) -> Result<app::CloseDecision> {
+auto RenderPath::OnCloseRequested(app::EngineContext& /*engine*/, app::CloseRequestOrigin)
+    -> Result<app::CloseDecision> {
     if (impl_ == nullptr || impl_->surfaceRoute == nullptr) {
         return Result<app::CloseDecision>::Err(ErrorCode::NotInitialized,
                                                "ProjectManager surface route is not initialized",

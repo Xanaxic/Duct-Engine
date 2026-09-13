@@ -65,7 +65,7 @@ class EditorRenderPath final : public duct::app::IRenderPath,
     void OnFramebufferResized(duct::app::EngineContext& engine, std::uint32_t width,
                               std::uint32_t height) override;
     void Shutdown(duct::app::RenderPathShutdownContext context) override;
-    auto OnCloseRequested(duct::app::EngineContext& engine)
+    auto OnCloseRequested(duct::app::EngineContext& engine, duct::app::CloseRequestOrigin origin)
         -> duct::Result<duct::app::CloseDecision> override;
     auto HandleEvent(duct::app::EngineContext& engine, const duct::platform::Event& event)
         -> duct::Result<duct::app::EventDisposition> override;

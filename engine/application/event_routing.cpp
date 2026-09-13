@@ -50,7 +50,10 @@ auto RouteEventDecision(const platform::Event& event, IRenderPath* renderPath, E
     if (isCloseRequest) {
         if (renderPath != nullptr) {
             d.closeRequested = true;
-            auto closeDecision = renderPath->OnCloseRequested(ctx);
+            const auto origin = event.type == platform::EventType::Quit
+                                    ? CloseRequestOrigin::OperatingSystemShutdown
+                                    : CloseRequestOrigin::UserWindowClose;
+            auto closeDecision = renderPath->OnCloseRequested(ctx, origin);
             if (closeDecision.IsErr()) {
                 d.closeRequestErrored = true;
                 d.requestQuit = true;

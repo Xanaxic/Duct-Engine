@@ -563,7 +563,7 @@ auto RenderPath::HandleEvent(app::EngineContext&, const platform::Event& event)
     return Result<ER>::Ok(ER::PassThrough);
 }
 
-auto RenderPath::OnCloseRequested(app::EngineContext&)
+auto RenderPath::OnCloseRequested(app::EngineContext&, app::CloseRequestOrigin)
     -> Result<app::CloseDecision> {
     if (!impl_->dirty) {
         return Result<app::CloseDecision>::Ok(app::CloseDecision::Proceed);

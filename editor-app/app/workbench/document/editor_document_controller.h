@@ -72,6 +72,13 @@ class DocumentController {
 
     [[nodiscard]] auto RequestClose(CloseRequestSource source) -> app::CloseDecision;
 
+    // Best-effort shutdown path: the OS does not wait for interactive confirmation, so save what
+    // can be saved without a dialog and otherwise let the process exit. Returns Defer only while an
+    // asynchronous save is still in flight. This deliberately bypasses the interactive dirty-close
+    // workflow (CloseRequestSource, PendingCloseState); that workflow is for user-initiated closes.
+    [[nodiscard]] auto RequestOperatingSystemShutdown(app::EngineContext& engine)
+        -> app::CloseDecision;
+
     [[nodiscard]] auto CompletePendingClose(app::EngineContext& engine,
                                             PendingCloseAction action) -> Result<void>;
 

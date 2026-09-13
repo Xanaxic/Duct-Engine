@@ -1532,6 +1532,8 @@ TEST(ApplicationRenderPathLifecycle,
     ASSERT_NE(completion, nullptr);
     EXPECT_EQ(completion->reason,
               duct::app::FrameNotPresentedReason::PresentationUnavailableBeforeSubmission);
+    EXPECT_TRUE(completion->supplementalPresented)
+        << "a presented supplemental target must keep the game loop pacing from presentation";
     EXPECT_EQ(device.GetSubmitAndPresentCount(), 1U);
     EXPECT_EQ(runtime.path->buildCount, 1U);
     EXPECT_FALSE(runtime.path->primaryWasAcquired);
@@ -1565,6 +1567,10 @@ TEST(ApplicationRenderPathLifecycle,
         device, runtime.contract, context);
 
     ASSERT_TRUE(rendered.IsOk()) << rendered.GetError().Message();
+    const auto* completion = std::get_if<duct::app::FrameNotPresented>(&rendered.Unwrap());
+    ASSERT_NE(completion, nullptr);
+    EXPECT_FALSE(completion->supplementalPresented)
+        << "no target presented, so the game loop may idle-wait";
     EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
     EXPECT_EQ(runtime.path->buildCount, 0U);
     ASSERT_EQ(runtime.path->reports.size(), 1U);

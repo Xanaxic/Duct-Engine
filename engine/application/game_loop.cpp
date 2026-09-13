@@ -348,7 +348,11 @@ auto Run(Application& app) -> Result<void> {
                 break;
             }
             }
-        } else if (std::holds_alternative<FrameNotPresented>(completion)) {
+        } else if (const auto* notPresented = std::get_if<FrameNotPresented>(&completion);
+                   notPresented != nullptr && !notPresented->supplementalPresented) {
+            // Idle-wait only when nothing was presented this frame. A supplemental target (for
+            // example a tool window) that presented still paces the loop from its own present;
+            // sleeping here would make the visible supplemental window wait on the hidden primary.
             auto waited = waitForLifecycleOpportunity();
             if (waited.IsErr()) {
                 return waited;

@@ -57,7 +57,7 @@ class RenderPath final : public app::IRenderPath,
     void Shutdown(app::RenderPathShutdownContext context) override;
     [[nodiscard]] auto HandleEvent(app::EngineContext& engine, const platform::Event& event)
         -> Result<app::EventDisposition> override;
-    [[nodiscard]] auto OnCloseRequested(app::EngineContext& engine)
+    [[nodiscard]] auto OnCloseRequested(app::EngineContext& engine, app::CloseRequestOrigin origin)
         -> Result<app::CloseDecision> override;
 
     // ISupplementalPresentationPath

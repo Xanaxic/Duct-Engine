@@ -23,6 +23,10 @@ struct FramePresented {
 struct FrameNotPresented {
     FrameNotPresentedReason reason =
         FrameNotPresentedReason::PresentationUnavailableBeforeSubmission;
+    // True when a non-primary presentation target (for example a supplemental tool window)
+    // presented this frame even though the primary target did not. The game loop uses this to keep
+    // pacing from presentation instead of sleeping.
+    bool supplementalPresented = false;
 };
 
 struct FrameNoDevice {};

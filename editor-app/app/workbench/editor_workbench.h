@@ -119,7 +119,8 @@ class Workbench {
     [[nodiscard]] auto HandleEvent(app::EngineContext& engine, const platform::Event& event)
         -> Result<app::EventDisposition>;
 
-    [[nodiscard]] auto OnCloseRequested(app::EngineContext& engine) -> Result<app::CloseDecision>;
+    [[nodiscard]] auto OnCloseRequested(app::EngineContext& engine, app::CloseRequestOrigin origin)
+        -> Result<app::CloseDecision>;
 
     [[nodiscard]] auto CompletePendingClose(app::EngineContext& engine,
                                             PendingCloseAction action) -> Result<void>;

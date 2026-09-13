@@ -113,6 +113,33 @@ TEST(WindowResizeCoalescer, SupplementalRestoreDoesNotRequestPrimaryReconciliati
     EXPECT_FALSE(coordinator.NeedsFramebufferExtentReconciliation());
 }
 
+TEST(WindowResizeCoalescer, PrimaryDisplayScaleChangeRequestsLiveFramebufferReconciliation) {
+    const duct::platform::WindowId primary{1, 4};
+    WindowResizeCoalescer coordinator(primary);
+    auto scaled = SystemEvent(EventType::WindowDisplayScaleChanged);
+    scaled.windowId = primary;
+    scaled.data.windowDisplayScale.scale = 1.5F;
+
+    coordinator.Observe(scaled);
+
+    EXPECT_TRUE(coordinator.NeedsFramebufferExtentReconciliation());
+    coordinator.ConfirmFramebufferExtentReconciled();
+    EXPECT_FALSE(coordinator.NeedsFramebufferExtentReconciliation());
+}
+
+TEST(WindowResizeCoalescer, SupplementalDisplayScaleChangeDoesNotRequestPrimaryReconciliation) {
+    const duct::platform::WindowId primary{1, 4};
+    const duct::platform::WindowId supplemental{2, 7};
+    WindowResizeCoalescer coordinator(primary);
+    auto scaled = SystemEvent(EventType::WindowDisplayScaleChanged);
+    scaled.windowId = supplemental;
+    scaled.data.windowDisplayScale.scale = 1.25F;
+
+    coordinator.Observe(scaled);
+
+    EXPECT_FALSE(coordinator.NeedsFramebufferExtentReconciliation());
+}
+
 TEST(WindowResizeCoalescer, NonZeroResizeSupersedesRestoreReconciliationRequest) {
     const duct::platform::WindowId primary{1, 4};
     WindowResizeCoalescer coordinator(primary);

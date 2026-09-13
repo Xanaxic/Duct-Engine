@@ -985,12 +985,18 @@ auto Workbench::HandleEvent(app::EngineContext& engine, const platform::Event& e
     }
 }
 
-auto Workbench::OnCloseRequested(app::EngineContext& /*engine*/)
+auto Workbench::OnCloseRequested(app::EngineContext& engine, app::CloseRequestOrigin origin)
     -> Result<app::CloseDecision> {
     if (!impl_ || !impl_->initialized) {
         return Result<app::CloseDecision>::Err(ErrorCode::NotInitialized,
                                                "EditorWorkbench is not initialized",
                                                duct::ErrorSubsystem::Editor);
+    }
+    if (origin == app::CloseRequestOrigin::OperatingSystemShutdown) {
+        // The OS will not wait for an interactive dirty prompt. Save best-effort without a dialog
+        // and let the process exit; never enter the interactive close workflow.
+        return Result<app::CloseDecision>::Ok(
+            impl_->domainSession.DocumentController().RequestOperatingSystemShutdown(engine));
     }
     if (impl_->domainSession.ProjectAssets().HasPendingNativeDialog() ||
         impl_->domainSession.ProjectAssets().IsSceneMutationBlocked()) {

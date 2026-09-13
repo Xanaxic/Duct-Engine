@@ -62,6 +62,14 @@ enum class CloseDecision : std::uint8_t {
     Defer = 1,
 };
 
+/// Why the application is being asked to close. The operating-system shutdown origin means the OS
+/// is tearing the process down and will not wait for interactive confirmation, so implementations
+/// must not block on a user decision.
+enum class CloseRequestOrigin : std::uint8_t {
+    UserWindowClose,
+    OperatingSystemShutdown,
+};
+
 /// Application-owned reason for tearing down a render path. This separates resource cleanup from
 /// product persistence policy without exposing startup-transaction types below Application.
 enum class RenderPathShutdownDisposition : std::uint8_t {
@@ -121,9 +129,15 @@ class IRenderPath {
     /// the render path owns a product-level guard such as an editor dirty-close
     /// decision that must keep the application running.
     ///
+    /// The origin distinguishes a user closing the window from an operating-system
+    /// shutdown (EventType::Quit). An operating-system shutdown means the OS will not wait
+    /// for interactive confirmation, so implementations must not open a modal dirty
+    /// prompt; they may save best-effort and otherwise let the process exit.
+    ///
     /// Implementations must not cache EngineContext or borrowed services from
     /// this callback. Default implementation returns Proceed.
-    virtual auto OnCloseRequested(EngineContext& engine) -> Result<CloseDecision>;
+    virtual auto OnCloseRequested(EngineContext& engine, CloseRequestOrigin origin)
+        -> Result<CloseDecision>;
 };
 
 class IFrameLifecyclePath {

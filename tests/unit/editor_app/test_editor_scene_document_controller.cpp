@@ -719,6 +719,119 @@ TEST(EditorDocumentController, SaveAndCloseBusyWriterKeepsPendingClose) {
     EXPECT_FALSE(std::filesystem::exists(path));
 }
 
+TEST(EditorDocumentController, OperatingSystemShutdownSavesSilentlyWithoutInteractiveClose) {
+    auto temp = duct::tests::TempDir::Create("editor_doc_controller_os_shutdown_save").Unwrap();
+    const auto contentRoot = temp.Subpath("Project/Content");
+    const auto path = contentRoot / "Scenes" / "Main.ductscene";
+    ControllerHarness harness;
+    harness.SetProject(temp.Subpath("Project"), contentRoot);
+    auto doc = duct::editor::SceneDocument::Create(
+        duct::editor::SceneDocumentSource::ProjectSceneFile(path, "Scenes/Main.ductscene"),
+        harness.sceneWorld, harness.serializer, harness.commandStack, contentRoot, 0, true,
+        temp.Subpath("Project"));
+    ASSERT_TRUE(doc.IsOk());
+    auto handle = harness.documents.Register(std::move(doc).Unwrap());
+    ASSERT_TRUE(handle.IsOk());
+    harness.documents.SetActiveDocument(handle.Unwrap());
+    harness.binding.requiresInitialSave = true;
+
+    duct::editor::DocumentController controller;
+    ASSERT_TRUE(controller
+                    .Initialize(duct::editor::DocumentControllerDesc{
+                        .documents = &harness.documents,
+                        .editContext = &harness.editContext,
+                        .serializer = &harness.serializer,
+                        .binding = &harness.binding,
+                        .projectSession = &harness.projectSession,
+                        .sceneEdit = &*harness.sceneEdit,
+                    })
+                    .IsOk());
+    duct::app::EngineContext engine{.sceneWorld = &harness.sceneWorld};
+
+    auto decision = controller.RequestOperatingSystemShutdown(engine);
+
+    EXPECT_EQ(decision, duct::app::CloseDecision::Proceed);
+    EXPECT_FALSE(controller.PendingClose().has_value())
+        << "OS shutdown must never enter the interactive close workflow";
+    EXPECT_FALSE(harness.documents.GetActiveDocument()->IsDirty());
+    auto metadata = duct::asset_database::LoadSourceMeta(path);
+    ASSERT_TRUE(metadata.IsOk());
+    EXPECT_FALSE(metadata.Unwrap().assetId.IsNull());
+
+    // Idempotent: a second shutdown request finds nothing left to save.
+    EXPECT_EQ(controller.RequestOperatingSystemShutdown(engine), duct::app::CloseDecision::Proceed);
+}
+
+TEST(EditorDocumentController, OperatingSystemShutdownDiscardsUnsavableSceneWithoutPrompt) {
+    auto temp = duct::tests::TempDir::Create("editor_doc_controller_os_shutdown_discard").Unwrap();
+    const auto contentRoot = temp.Subpath("Project/Content");
+    ControllerHarness harness;
+    harness.SetProject(temp.Subpath("Project"), contentRoot);
+    const auto handle = harness.RegisterUnsaved(true);
+    ASSERT_TRUE(handle.IsValid());
+
+    duct::editor::DocumentController controller;
+    ASSERT_TRUE(controller
+                    .Initialize(duct::editor::DocumentControllerDesc{
+                        .documents = &harness.documents,
+                        .editContext = &harness.editContext,
+                        .serializer = &harness.serializer,
+                        .binding = &harness.binding,
+                        .projectSession = &harness.projectSession,
+                        .sceneEdit = &*harness.sceneEdit,
+                    })
+                    .IsOk());
+    duct::app::EngineContext engine{.sceneWorld = &harness.sceneWorld};
+
+    auto decision = controller.RequestOperatingSystemShutdown(engine);
+
+    // The unsaved doc has no path: no silent save is possible, so the shutdown discards the
+    // changes instead of blocking on a Save-As dialog the OS will not wait for.
+    EXPECT_EQ(decision, duct::app::CloseDecision::Proceed);
+    EXPECT_FALSE(controller.PendingClose().has_value());
+    EXPECT_TRUE(harness.documents.GetActiveDocument()->IsDirty());
+}
+
+TEST(EditorDocumentController, OperatingSystemShutdownSaveFailureStillProceeds) {
+    auto temp = duct::tests::TempDir::Create("editor_doc_controller_os_shutdown_fail").Unwrap();
+    const auto contentRoot = temp.Subpath("Project/Content");
+    const auto path = contentRoot / "Scenes" / "Main.ductscene";
+    ControllerHarness harness;
+    harness.SetProject(temp.Subpath("Project"), contentRoot);
+    auto doc = duct::editor::SceneDocument::Create(
+        duct::editor::SceneDocumentSource::ProjectSceneFile(path, "Scenes/Main.ductscene"),
+        harness.sceneWorld, harness.serializer, harness.commandStack, contentRoot, 0, true,
+        temp.Subpath("Project"));
+    ASSERT_TRUE(doc.IsOk());
+    auto handle = harness.documents.Register(std::move(doc).Unwrap());
+    ASSERT_TRUE(handle.IsOk());
+    harness.documents.SetActiveDocument(handle.Unwrap());
+    harness.binding.requiresInitialSave = true;
+    auto writer = duct::asset_database::WriteSession::Begin(temp.Subpath("Project"));
+    ASSERT_TRUE(writer.IsOk());
+
+    duct::editor::DocumentController controller;
+    ASSERT_TRUE(controller
+                    .Initialize(duct::editor::DocumentControllerDesc{
+                        .documents = &harness.documents,
+                        .editContext = &harness.editContext,
+                        .serializer = &harness.serializer,
+                        .binding = &harness.binding,
+                        .projectSession = &harness.projectSession,
+                        .sceneEdit = &*harness.sceneEdit,
+                    })
+                    .IsOk());
+    duct::app::EngineContext engine{.sceneWorld = &harness.sceneWorld};
+
+    auto decision = controller.RequestOperatingSystemShutdown(engine);
+
+    // A failed silent save must not block shutdown; the process exits and loses the edits.
+    EXPECT_EQ(decision, duct::app::CloseDecision::Proceed);
+    EXPECT_FALSE(controller.PendingClose().has_value());
+    EXPECT_TRUE(harness.documents.GetActiveDocument()->IsDirty());
+    EXPECT_FALSE(std::filesystem::exists(path));
+}
+
 TEST(EditorSceneDocumentController, RepeatedSceneReplacementKeepsOneDocumentAndReleasesEntities) {
     auto temp = duct::tests::TempDir::Create("editor_scene_replacement_lifetime").Unwrap();
     const auto contentRoot = temp.Subpath("Project/Content");

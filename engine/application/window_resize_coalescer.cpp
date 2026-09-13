@@ -25,6 +25,11 @@ void WindowResizeCoalescer::Observe(const platform::Event& event) noexcept {
     case platform::EventType::WindowRestored:
         framebufferExtentReconciliationPending_ = true;
         break;
+    case platform::EventType::WindowDisplayScaleChanged:
+        // A DPI/display-scale change (e.g. the window moved to another monitor) is not guaranteed
+        // to emit a framebuffer-resize event. Reconcile the live framebuffer on the next loop.
+        framebufferExtentReconciliationPending_ = true;
+        break;
     case platform::EventType::WindowFramebufferResize: {
         const auto width = event.data.windowFramebufferResize.width;
         const auto height = event.data.windowFramebufferResize.height;

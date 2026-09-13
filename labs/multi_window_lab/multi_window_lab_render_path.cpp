@@ -1130,7 +1130,8 @@ auto RenderPath::HandleEvent(app::EngineContext&, const platform::Event& event)
                                                  : app::EventDisposition::PassThrough);
 }
 
-auto RenderPath::OnCloseRequested(app::EngineContext&) -> Result<app::CloseDecision> {
+auto RenderPath::OnCloseRequested(app::EngineContext&, app::CloseRequestOrigin)
+    -> Result<app::CloseDecision> {
     return Result<app::CloseDecision>::Ok(app::CloseDecision::Proceed);
 }
 

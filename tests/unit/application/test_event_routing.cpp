@@ -25,6 +25,7 @@
 
 #include <cstdint>
 #include <gtest/gtest.h>
+#include <optional>
 #include <vector>
 
 using namespace duct;
@@ -78,8 +79,10 @@ class ControlledRenderPath final : public IRenderPath {
         }
     }
 
-    auto OnCloseRequested(EngineContext&) -> Result<CloseDecision> override {
+    auto OnCloseRequested(EngineContext&, CloseRequestOrigin origin)
+        -> Result<CloseDecision> override {
         ++closeRequestCallCount;
+        lastCloseOrigin = origin;
         switch (closeBehaviour) {
         case CloseBehaviour::Defer:
             return Result<CloseDecision>::Ok(CloseDecision::Defer);
@@ -96,6 +99,7 @@ class ControlledRenderPath final : public IRenderPath {
     int handleEventCallCount = 0;
     int closeRequestCallCount = 0;
     CloseBehaviour closeBehaviour = CloseBehaviour::Proceed;
+    std::optional<CloseRequestOrigin> lastCloseOrigin;
 
   private:
     Behaviour behaviour_;
@@ -335,6 +339,43 @@ TEST(EventRouting, WindowCloseDeferDoesNotQuit) {
     EXPECT_FALSE(decision.requestQuit) << "Deferred close must keep the app running";
     EXPECT_EQ(path.handleEventCallCount, 0);
     EXPECT_EQ(path.closeRequestCallCount, 1);
+}
+
+TEST(EventRouting, QuitRoutesOperatingSystemShutdownOrigin) {
+    ControlledRenderPath path{ControlledRenderPath::Behaviour::ReturnConsumed};
+    EngineContext ctx{};
+
+    auto decision = RouteEventDecision(MakeQuit(), &path, ctx);
+    EXPECT_TRUE(decision.closeRequested);
+    EXPECT_TRUE(decision.requestQuit);
+    ASSERT_TRUE(path.lastCloseOrigin.has_value());
+    EXPECT_EQ(*path.lastCloseOrigin, CloseRequestOrigin::OperatingSystemShutdown);
+    EXPECT_EQ(path.closeRequestCallCount, 1);
+}
+
+TEST(EventRouting, WindowCloseRoutesUserWindowCloseOrigin) {
+    ControlledRenderPath path{ControlledRenderPath::Behaviour::ReturnConsumed};
+    EngineContext ctx{};
+
+    auto decision = RouteEventDecision(MakeWindowClose(), &path, ctx);
+    EXPECT_TRUE(decision.closeRequested);
+    EXPECT_TRUE(decision.requestQuit);
+    ASSERT_TRUE(path.lastCloseOrigin.has_value());
+    EXPECT_EQ(*path.lastCloseOrigin, CloseRequestOrigin::UserWindowClose);
+    EXPECT_EQ(path.closeRequestCallCount, 1);
+}
+
+TEST(EventRouting, QuitDeferKeepsAppRunning) {
+    ControlledRenderPath path;
+    path.closeBehaviour = ControlledRenderPath::CloseBehaviour::Defer;
+    EngineContext ctx{};
+
+    auto decision = RouteEventDecision(MakeQuit(), &path, ctx);
+    EXPECT_TRUE(decision.closeRequested);
+    EXPECT_TRUE(decision.closeDeferred);
+    EXPECT_FALSE(decision.requestQuit);
+    ASSERT_TRUE(path.lastCloseOrigin.has_value());
+    EXPECT_EQ(*path.lastCloseOrigin, CloseRequestOrigin::OperatingSystemShutdown);
 }
 
 TEST(EventRouting, CloseRequestErrorFallsBackToQuit) {

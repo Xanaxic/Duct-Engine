@@ -63,7 +63,8 @@ class RenderPath final : public app::IRenderPath, public app::IFrameLifecyclePat
     void Shutdown(app::RenderPathShutdownContext context) override;
     auto HandleEvent(app::EngineContext& engine, const platform::Event& event)
         -> Result<app::EventDisposition> override;
-    auto OnCloseRequested(app::EngineContext& engine) -> Result<app::CloseDecision> override;
+    auto OnCloseRequested(app::EngineContext& engine, app::CloseRequestOrigin origin)
+        -> Result<app::CloseDecision> override;
     [[nodiscard]] auto BeginFrame(app::EngineContext& engine) -> Result<void> override;
     [[nodiscard]] auto BindFrameResourceContext(app::FrameResourceContext context)
         -> Result<void> override;

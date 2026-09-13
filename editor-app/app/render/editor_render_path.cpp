@@ -1447,13 +1447,14 @@ void EditorRenderPath::Shutdown(app::RenderPathShutdownContext context) {
     DUCT_LOG_INFO(kLogCategory, "Editor render path destroyed");
 }
 
-auto EditorRenderPath::OnCloseRequested(app::EngineContext& engine) -> Result<app::CloseDecision> {
+auto EditorRenderPath::OnCloseRequested(app::EngineContext& engine, app::CloseRequestOrigin origin)
+    -> Result<app::CloseDecision> {
     if (!impl_ || !impl_->workbench) {
         return Result<app::CloseDecision>::Err(ErrorCode::InvalidData,
                                                "EditorRenderPath close requested before workbench",
                                                duct::ErrorSubsystem::Editor);
     }
-    return impl_->workbench->OnCloseRequested(engine);
+    return impl_->workbench->OnCloseRequested(engine, origin);
 }
 
 auto EditorRenderPath::BeginFrame(app::EngineContext& engine) -> Result<void> {

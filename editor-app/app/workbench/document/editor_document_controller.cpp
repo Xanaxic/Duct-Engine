@@ -443,6 +443,37 @@ auto DocumentController::RequestClose(CloseRequestSource source) -> app::CloseDe
     return app::CloseDecision::Defer;
 }
 
+auto DocumentController::RequestOperatingSystemShutdown(app::EngineContext& engine)
+    -> app::CloseDecision {
+    if (!HasUnsavedDocument()) {
+        pendingClose_.reset();
+        return app::CloseDecision::Proceed;
+    }
+
+    auto saved = MakeSceneDocumentController(engine.sceneWorld).SaveActiveScene();
+    if (saved.IsErr()) {
+        DUCT_LOG_WARN(kLogCategory,
+                      "Operating system shutdown: unsaved scene could not be saved: %s",
+                      std::string(saved.GetError().Message()).c_str());
+        return app::CloseDecision::Proceed;
+    }
+
+    switch (ClassifyPendingSaveStatus(saved.Unwrap())) {
+    case PendingSaveFollowUp::Completed:
+        return app::CloseDecision::Proceed;
+    case PendingSaveFollowUp::Wait:
+        return app::CloseDecision::Defer;
+    case PendingSaveFollowUp::SaveAsRequired:
+    case PendingSaveFollowUp::Cancelled:
+    case PendingSaveFollowUp::Failed:
+        DUCT_LOG_WARN(kLogCategory,
+                      "Operating system shutdown: discarding unsaved scene changes: %s",
+                      IncompleteSaveMessage(saved.Unwrap()).c_str());
+        return app::CloseDecision::Proceed;
+    }
+    return app::CloseDecision::Proceed;
+}
+
 auto DocumentController::CompletePendingClose(app::EngineContext& engine,
                                                     PendingCloseAction action)
     -> Result<void> {

@@ -190,7 +190,7 @@ L0 平台
   UI0 已删除旧的 `--dev-empty-workspace` 空 workspace 试跑入口；project workspace 启动加载/创建项目默认场景，
   Save 到达 document/source 边界后显式要求 SaveAs，不静默写默认路径；
   File -> Save 项目默认场景 atomic replace 写出；Edit 菜单/Ctrl+Z/Ctrl+Y 接 `CommandStack`；
-  dirty document close 通过 `Workbench::OnCloseRequested()` 委托 `DocumentController` 扫描 registry dirty document 并 defer 到 pending close state，Workbench 下一帧显示 `EditorDirtyDocumentDialog`（`StructuredModal` shell），pending 期间阻断背景命令输入，Escape/Enter 分别映射 Cancel/Save，Cancel/Discard/SaveAndClose 显式处理，保存失败不退出；
+  dirty document close 通过 `Workbench::OnCloseRequested()` 委托 `DocumentController` 扫描 registry dirty document 并 defer 到 pending close state，Workbench 下一帧显示 `EditorDirtyDocumentDialog`（`StructuredModal` shell），pending 期间阻断背景命令输入，Escape/Enter 分别映射 Cancel/Save，Cancel/Discard/SaveAndClose 显式处理，保存失败不退出；OS 关机来源（`EventType::Quit` → `CloseRequestOrigin::OperatingSystemShutdown`）不进入交互确认，改走 `DocumentController::RequestOperatingSystemShutdown`：能无对话框保存则保存，异步写盘返回 Defer，无法静默保存时放弃未保存修改并 Proceed；
   `ProductSurface` + product projection/dispatch 接线，E7.5 产品 caption/menu/toolbar/status chrome 走认证 widgets；
   正式 Workspace 使用 project-scoped `editor_workspace.json` 保存 Accepted product state；启动首帧前由
   `Workbench` 加载，缺失/损坏时使用 deterministic Scene default，坏文件不改写。Workbench 拥有

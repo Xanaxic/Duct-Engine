@@ -11,7 +11,8 @@ auto IRenderPath::HandleEvent(EngineContext& /*engine*/, const platform::Event& 
     return Result<EventDisposition>::Ok(EventDisposition::PassThrough);
 }
 
-auto IRenderPath::OnCloseRequested(EngineContext& /*engine*/) -> Result<CloseDecision> {
+auto IRenderPath::OnCloseRequested(EngineContext& /*engine*/, CloseRequestOrigin /*origin*/)
+    -> Result<CloseDecision> {
     return Result<CloseDecision>::Ok(CloseDecision::Proceed);
 }
 
