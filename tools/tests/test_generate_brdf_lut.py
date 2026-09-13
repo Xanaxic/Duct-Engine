@@ -53,7 +53,8 @@ def test_generator_version_matches_cpp_texture_loader():
         / "resource_types"
         / "texture_resource.cpp"
     )
-    match = re.search(r"kVersionV0\s*=\s*(\d+)", texture_resource.read_text(encoding="utf-8"))
+    match = re.search(r"kFormatVersion1\s*=\s*(\d+)",
+                      texture_resource.read_text(encoding="utf-8"))
 
     assert match is not None
     assert generator.VERSION == int(match.group(1))
