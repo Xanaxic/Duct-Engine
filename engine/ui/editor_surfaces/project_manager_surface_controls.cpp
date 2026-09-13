@@ -22,6 +22,55 @@
 
 namespace duct::editor::detail::controls {
 
+namespace {
+
+struct InputOutline {
+    dgui::Color color = 0;
+    float thickness = 0.0F;
+};
+
+[[nodiscard]] auto ResolveInputOutlineColor(const project_manager::CanvasContext& context,
+                                            const dgui::InteractionResult& interaction) noexcept
+    -> InputOutline {
+    if (interaction.active) {
+        return {context.colors.accent, Scaled(context, 1.5F)};
+    }
+    return interaction.hovered ? InputOutline{context.colors.borderStrong, Scaled(context, 1.0F)}
+                               : InputOutline{context.colors.border, Scaled(context, 1.0F)};
+}
+
+template <typename Desc>
+[[nodiscard]] auto DrawTextInputChrome(const project_manager::CanvasContext& context,
+                                       const dgui::Vec2& min, const dgui::Vec2& max,
+                                       const dgui::Vec2& padding, const Desc& desc)
+    -> Result<void> {
+    DUCT_TRY(context.canvas.AddRectFilled(min, max, context.colors.control, Scaled(context, 4.0F)));
+    DUCT_TRY(dgui::SetCursorScreenPosition(*context.dgui, min));
+    DUCT_TRY(dgui::SetNextItemWidth(*context.dgui, max.x - min.x));
+    auto inputStyleResult =
+        dgui::StyleScope::Begin(*context.dgui, dgui::StyleScopeDesc{
+                                                   .preset = dgui::StylePreset::TransparentInput,
+                                                   .padding = padding,
+                                                   .firstColor = context.colors.transparentOverlay,
+                                               });
+    if (inputStyleResult.IsErr()) {
+        return Result<void>::Err(std::move(inputStyleResult).TakeError());
+    }
+    auto inputStyle = std::move(inputStyleResult).Unwrap();
+    auto input = dgui::TextInput(*context.dgui, desc);
+    if (input.IsErr()) {
+        return Result<void>::Err(std::move(input).TakeError());
+    }
+    const dgui::InteractionResult interaction = input.Unwrap();
+    DUCT_TRY(inputStyle.End());
+    const InputOutline outline = ResolveInputOutlineColor(context, interaction);
+    DUCT_TRY(
+        context.canvas.AddRect(min, max, outline.color, Scaled(context, 4.0F), outline.thickness));
+    return Result<void>::Ok();
+}
+
+} // namespace
+
 [[nodiscard]] auto TextSize(const ui_theme::FontBinding& font, std::string_view text) noexcept
     -> dgui::Vec2 {
     auto measured = dgui::MeasureText(font, text);
@@ -71,12 +120,11 @@ auto DrawControlFrame(const project_manager::CanvasContext& context, const dgui:
     const dgui::Color fill = active
                                  ? context.colors.surfaceActive
                                  : (hovered ? context.colors.controlHover : context.colors.control);
-    const dgui::Color border =
-        active ? context.colors.accent
-               : (hovered ? context.colors.borderStrong : context.colors.border);
+    const dgui::InteractionResult interaction{.hovered = hovered, .active = active};
+    const InputOutline outline = ResolveInputOutlineColor(context, interaction);
     DUCT_TRY(context.canvas.AddRectFilled(min, max, fill, Scaled(context, 4.0F)));
-    DUCT_TRY(context.canvas.AddRect(min, max, border, Scaled(context, 4.0F),
-                                    active ? Scaled(context, 1.5F) : Scaled(context, 1.0F)));
+    DUCT_TRY(
+        context.canvas.AddRect(min, max, outline.color, Scaled(context, 4.0F), outline.thickness));
     return Result<void>::Ok();
 }
 
@@ -269,40 +317,15 @@ auto DrawPathField(const CanvasContext& context, const char* stableId, std::stri
     const float controlGap = Scaled(context, 8.0F);
     const dgui::Vec2 fieldMax{max.x - browseWidth - controlGap, max.y};
 
-    DUCT_TRY(
-        context.canvas.AddRectFilled(min, fieldMax, context.colors.control, Scaled(context, 4.0F)));
-    DUCT_TRY(dgui::SetCursorScreenPosition(*context.dgui, min));
-    DUCT_TRY(dgui::SetNextItemWidth(*context.dgui, fieldMax.x - min.x));
-    auto inputStyleResult = dgui::StyleScope::Begin(
-        *context.dgui,
-        dgui::StyleScopeDesc{
-            .preset = dgui::StylePreset::TransparentInput,
-            .padding =
-                dgui::Vec2{Scaled(context, 12.0F),
-                           std::max(0.0F, (fieldMax.y - min.y - context.fonts.ui.sizePx) * 0.5F)},
-            .firstColor = context.colors.transparentOverlay,
-        });
-    if (inputStyleResult.IsErr()) {
-        return Result<PathFieldResult>::Err(std::move(inputStyleResult).TakeError());
-    }
-    auto inputStyle = std::move(inputStyleResult).Unwrap();
     const std::string fieldId = std::string(stableId) + ".location";
-    auto input = dgui::TextInput(*context.dgui, dgui::DynamicTextInputDesc{
-                                                    .id = dgui::Id{.value = fieldId},
-                                                    .value = &value,
-                                                    .width = fieldMax.x - min.x,
-                                                });
-    if (input.IsErr()) {
-        return Result<PathFieldResult>::Err(std::move(input).TakeError());
-    }
-    const bool fieldHovered = input.Unwrap().hovered;
-    const bool fieldActive = input.Unwrap().active;
-    DUCT_TRY(inputStyle.End());
-    DUCT_TRY(context.canvas.AddRect(
-        min, fieldMax,
-        fieldActive ? context.colors.accent
-                    : (fieldHovered ? context.colors.borderStrong : context.colors.border),
-        Scaled(context, 4.0F), fieldActive ? Scaled(context, 1.5F) : Scaled(context, 1.0F)));
+    const dgui::Vec2 padding{Scaled(context, 12.0F),
+                             std::max(0.0F, (fieldMax.y - min.y - context.fonts.ui.sizePx) * 0.5F)};
+    DUCT_TRY(DrawTextInputChrome(context, min, fieldMax, padding,
+                                 dgui::DynamicTextInputDesc{
+                                     .id = dgui::Id{.value = fieldId},
+                                     .value = &value,
+                                     .width = fieldMax.x - min.x,
+                                 }));
 
     const dgui::Vec2 browseMin{max.x - browseWidth, min.y};
     const std::string browseId = std::string(stableId) + ".browse";
@@ -330,84 +353,28 @@ auto DrawPathField(const CanvasContext& context, const char* stableId, std::stri
 
 auto DrawTextField(const CanvasContext& context, const char* stableId, char* buffer,
                    std::size_t bufferSize, dgui::Vec2 min, dgui::Vec2 max) -> Result<void> {
-    DUCT_TRY(context.canvas.AddRectFilled(min, max, context.colors.control, Scaled(context, 4.0F)));
-    auto cursor = dgui::SetCursorScreenPosition(*context.dgui, min);
-    if (cursor.IsErr()) {
-        return cursor;
-    }
-    auto itemWidth = dgui::SetNextItemWidth(*context.dgui, max.x - min.x);
-    if (itemWidth.IsErr()) {
-        return itemWidth;
-    }
-    auto inputStyleResult = dgui::StyleScope::Begin(
-        *context.dgui,
-        dgui::StyleScopeDesc{
-            .preset = dgui::StylePreset::TransparentInput,
-            .padding = dgui::Vec2{Scaled(context, 12.0F),
-                                  std::max(0.0F, (max.y - min.y - context.fonts.ui.sizePx) * 0.5F)},
-            .firstColor = context.colors.transparentOverlay,
-        });
-    if (inputStyleResult.IsErr()) {
-        return Result<void>::Err(std::move(inputStyleResult).TakeError());
-    }
-    auto inputStyle = std::move(inputStyleResult).Unwrap();
-    auto input = dgui::TextInput(*context.dgui, dgui::TextInputDesc{
-                                                    .id = dgui::Id{.value = stableId},
-                                                    .buffer = buffer,
-                                                    .bufferSize = bufferSize,
-                                                    .width = max.x - min.x,
-                                                });
-    if (input.IsErr()) {
-        return Result<void>::Err(std::move(input).TakeError());
-    }
-    const bool hovered = input.Unwrap().hovered;
-    const bool active = input.Unwrap().active;
-    DUCT_TRY(inputStyle.End());
-    DUCT_TRY(context.canvas.AddRect(
-        min, max,
-        active ? context.colors.accent
-               : (hovered ? context.colors.borderStrong : context.colors.border),
-        Scaled(context, 4.0F), active ? Scaled(context, 1.5F) : Scaled(context, 1.0F)));
-    return Result<void>::Ok();
+    const dgui::Vec2 padding{Scaled(context, 12.0F),
+                             std::max(0.0F, (max.y - min.y - context.fonts.ui.sizePx) * 0.5F)};
+    return DrawTextInputChrome(context, min, max, padding,
+                               dgui::TextInputDesc{
+                                   .id = dgui::Id{.value = stableId},
+                                   .buffer = buffer,
+                                   .bufferSize = bufferSize,
+                                   .width = max.x - min.x,
+                               });
 }
 
 auto DrawMultilineField(const CanvasContext& context, const char* stableId, char* buffer,
                         std::size_t bufferSize, dgui::Vec2 min, dgui::Vec2 max) -> Result<void> {
-    DUCT_TRY(context.canvas.AddRectFilled(min, max, context.colors.control, Scaled(context, 4.0F)));
-    auto cursor = dgui::SetCursorScreenPosition(*context.dgui, min);
-    if (cursor.IsErr()) {
-        return cursor;
-    }
-    auto inputStyleResult = dgui::StyleScope::Begin(
-        *context.dgui, dgui::StyleScopeDesc{
-                           .preset = dgui::StylePreset::TransparentInput,
-                           .padding = dgui::Vec2{Scaled(context, 12.0F), Scaled(context, 10.0F)},
-                           .firstColor = context.colors.transparentOverlay,
-                       });
-    if (inputStyleResult.IsErr()) {
-        return Result<void>::Err(std::move(inputStyleResult).TakeError());
-    }
-    auto inputStyle = std::move(inputStyleResult).Unwrap();
-    auto input = dgui::TextInput(*context.dgui,
-                                 dgui::TextInputDesc{
-                                     .id = dgui::Id{.value = stableId},
-                                     .buffer = buffer,
-                                     .bufferSize = bufferSize,
-                                     .multilineSize = dgui::Vec2{max.x - min.x, max.y - min.y},
-                                     .multiline = true,
-                                 });
-    if (input.IsErr()) {
-        return Result<void>::Err(std::move(input).TakeError());
-    }
-    const bool hovered = input.Unwrap().hovered;
-    const bool active = input.Unwrap().active;
-    DUCT_TRY(inputStyle.End());
-    DUCT_TRY(context.canvas.AddRect(
-        min, max,
-        active ? context.colors.accent
-               : (hovered ? context.colors.borderStrong : context.colors.border),
-        Scaled(context, 4.0F), active ? Scaled(context, 1.5F) : Scaled(context, 1.0F)));
-    return Result<void>::Ok();
+    const dgui::Vec2 padding{Scaled(context, 12.0F), Scaled(context, 10.0F)};
+    return DrawTextInputChrome(context, min, max, padding,
+                               dgui::TextInputDesc{
+                                   .id = dgui::Id{.value = stableId},
+                                   .buffer = buffer,
+                                   .bufferSize = bufferSize,
+                                   .multilineSize = dgui::Vec2{max.x - min.x, max.y - min.y},
+                                   .multiline = true,
+                               });
 }
 
 auto DrawCheckboxRow(const CanvasContext& context, const char* stableId, std::string_view label,

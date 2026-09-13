@@ -152,12 +152,6 @@ ResolveConfirmationModalLayout(float canvasWidth, float canvasHeight,
 [[nodiscard]] auto ResolveTemplateColumnCount(float availableWidth, ResponsiveClass responsiveClass)
     -> Result<int>;
 
-[[nodiscard]] auto ResolveActionContentLayout(float buttonWidth) -> Result<ActionContentLayout>;
-
-[[nodiscard]] auto ResolveAdaptiveActionContentLayout(float buttonWidth, float iconWidth, float gap,
-                                                      float textWidth, float horizontalInset)
-    -> Result<ActionContentLayout>;
-
 [[nodiscard]] auto ResolveCenteredContentLayout(float containerWidth, float iconWidth, float gap,
                                                 float textWidth) -> Result<ActionContentLayout>;
 

@@ -289,6 +289,72 @@ TEST(ProjectManagerControls, DisabledProjectDetailActionDoesNotReturnClick) {
     EXPECT_FALSE(duplicate.Unwrap().duplicateProjectClicked);
 }
 
+TEST(ProjectManagerControls, NavigationPropagatesCenteredLayoutRootErrorWhenLabelOverflows) {
+    duct::dgui::test::ImGuiContextGuard guard{800.0F, 760.0F};
+    ControlsFixture fixture{6.0F};
+    duct::dgui::Runtime runtime;
+    constexpr std::array tabs{
+        duct::editor::project_manager::NavigationTabDesc{
+            .stableId = "templates",
+            .label = "Templates",
+            .width = 120.0F,
+            .index = 0,
+        },
+    };
+    const auto draw = [&](const duct::editor::project_manager::CanvasContext& context) {
+        return duct::editor::project_manager::DrawNavigation(
+            context, duct::editor::project_manager::NavigationDesc{
+                         .min = duct::dgui::Vec2{0.0F, 0.0F},
+                         .max = duct::dgui::Vec2{760.0F, 52.0F},
+                         .tabs = tabs,
+                         .outerMargin = 16.0F,
+                         .activeTab = 0,
+                     });
+    };
+
+    auto result = DrawControlFrame<duct::editor::project_manager::NavigationResult>(runtime,
+                                                                                    fixture, draw);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Subsystem(), duct::ErrorSubsystem::Editor);
+    EXPECT_EQ(result.GetError().Message(),
+              "ProjectManager surface cannot center icon and text content");
+}
+
+TEST(ProjectManagerControls, NavigationPropagatesVerticalLayoutRootErrorWhenHeightIsTight) {
+    duct::dgui::test::ImGuiContextGuard guard{800.0F, 760.0F};
+    ControlsFixture fixture;
+    duct::dgui::Runtime runtime;
+    constexpr std::array tabs{
+        duct::editor::project_manager::NavigationTabDesc{
+            .stableId = "templates",
+            .label = "Templates",
+            .width = 120.0F,
+            .index = 0,
+        },
+    };
+    const auto draw = [&](const duct::editor::project_manager::CanvasContext& context) {
+        return duct::editor::project_manager::DrawNavigation(
+            context, duct::editor::project_manager::NavigationDesc{
+                         .min = duct::dgui::Vec2{0.0F, 0.0F},
+                         .max = duct::dgui::Vec2{760.0F, 4.0F},
+                         .tabs = tabs,
+                         .outerMargin = 16.0F,
+                         .activeTab = 0,
+                     });
+    };
+
+    auto result = DrawControlFrame<duct::editor::project_manager::NavigationResult>(runtime,
+                                                                                    fixture, draw);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Subsystem(), duct::ErrorSubsystem::Editor);
+    EXPECT_EQ(result.GetError().Message(),
+              "ProjectManager surface button content cannot be vertically centered");
+}
+
 TEST(ProjectManagerControls, TemplateDetailReturnsOpenFolderClick) {
     duct::dgui::test::ImGuiContextGuard guard{800.0F, 760.0F};
     ControlsFixture fixture;

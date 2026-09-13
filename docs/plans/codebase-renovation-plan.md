@@ -1035,12 +1035,12 @@ git diff --check
 
 | 字段 | 当前状态 |
 |---|---|
-| 施工 baseline | 本地 `main` HEAD `79bbb207`；`origin/main` 为 `abb192ae`（本地超前 12） |
+| 施工 baseline | 本地 `main` HEAD `79fdd604`；`origin/main` 为 `abb192ae` |
 | 计划审查基线 | 编制时远程 `f320596e`；第八章索引行号/符号以该点为准，开工包按当前 HEAD 重核 |
-| 当前施工包 | R03.1–R03.4 已提交 `0d6a503a`、待用户验收；R04.2/R04.3/助手收敛方向已认可；R04.1 P1（drop id 悬空）已修、待复验。不开 R05.1，门 A/B 不开 |
-| 受保护 dirty | 本总计划进度；R04.1–R04.3 Workspace 绘制/几何/codec（未提交）。无其它会话 C++ dirty |
-| 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）、R03.2–R03.4（`0d6a503a`）已提交；R02.4 进度与 R04.1–R04.3 代码未提交；未推送 |
-| C++/CTest/平台/GPU/人工UI | R04 本批：`duct_editor_app` 相关目标构建通过；editor_app 全量 1092 passed；clang-format 22.1.4 对 geometry/candidate_solver 通过、composition/codec 为既有全仓格式欠账（新增行合规）；`git diff --check`。未跑 GPU/人工 UI |
+| 当前施工包 | R03/R04 已提交、待用户验收；R05.1–R05.4 施工完成、本批待验收；轴色收口叠在同一 dirty（用户裁定后落地）。下一包 R06.2（Application 局部所有权；R06.1 已提交）。门 A/B 不开 |
+| 受保护 dirty | 本总计划进度；R05.1–R05.4 UI 表达层与 spec 状态；轴色 `GizmoX/Y/Z` 收口（未提交）。无其它会话 C++ dirty |
+| 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）、R03.2–R03.4（`0d6a503a`）、R04.1–R04.3 与助手收敛（`79fdd604`）已提交；R02.4 进度、R05.1–R05.4 与轴色收口未提交；未推送 |
+| C++/CTest/平台/GPU/人工UI | R05 本批：UI 相关目标构建通过（widgets/surfaces/ui_runtime/dgui/editor_app；CMake reconfigure 后新 manifest verify 目标运行通过）；R05.1 两 target 208/208；R05.2–R05.4 四 target 448/448；clang-format 新增行合规（既有欠账未混入 diff）；`git diff --check`。未跑 GPU/全量 CTest/人工视觉 |
 | 最早的安全前置 | 触及对应生命周期前，按 R15.1 分别重核并执行 M1 / M2a |
 | 既有完成、不重做 | Result 能力与代表性 `DUCT_TRY` 迁移；域命名空间承载身份（`7d9c8b1b` / `f320596e` / `85426b2b`）；已废弃全仓命名扫描流程及对应棘轮工具 |
 
@@ -1249,6 +1249,48 @@ R04 收敛 | 待验收 | 未提交 / 跨文件同名助手归位
 缺口：无。
 ```
 
+```text
+R05.1 | 待验收 | 未提交 / PM 布局试点（spec A/B/C）
+删除的维护障碍：`project_manager_responsive.cpp` 整文件删除并移出 CMake；`ResponsiveLayout` 公开结构与 resolver 收回为 layout.cpp 匿名 namespace 的 `ResponsiveMetrics`/`GetResponsiveMetrics`（无 Result），只由 `ResolveSurfaceLayout` 在入口有限性/760×560 成功后调用；六处入口已证明冗余的派生检查删除（Surface/Settings/SaveTemplate/Confirmation/Feedback/TemplateDetailActions，NewProject 第二个 if 按 spec 反例保留）；无生产消费者的 `ResolveActionContentLayout`/`ResolveAdaptiveActionContentLayout` 与三个私有常量删除；Navigation 改先水平后垂直两个 `DUCT_TRY_ASSIGN`，泛化根错误删除、子错误保留；Toolbar/Detail actions 改用已有 `ScaleLayout`。
+保留合同：ResponsiveClass 枚举、ActionContentLayout 结构（CenteredContentLayout 仍返回）、五个 modal 入口与全部对外 Result/错误码/文案、视觉数字、Button/Canvas 生命周期；入口 `kMinimumWidth/kMinimumHeight` 单点；测试新增 6 场景（760×559、759 工具栏、Compact 搜索几何、2^34 NewProject 反例、两个真实 DrawNavigation 根错误）。可读性复查删除私有死字段 `ResponsiveMetrics::detailIsDrawer`（无读取点）。
+验证：`duct_editor_surfaces` + 两个测试 target 构建通过；208/208 passed；error policy、clang-format（5 源文件）、`git diff --check`。未跑 GPU/全量 CTest/人工视觉。
+阅读：入口检查 → `GetResponsiveMetrics` → 布局计算 → 输出；Navigation 两行解析后直接用；缩放一处 `ScaleLayout`。
+缺口：人工视觉未签。
+```
+
+```text
+R05.2 | 待验收 | 未提交 / Canvas 有效期裁定（无产品行为改动）
+裁定（合同已证明，写入 dgui_canvas.h 类注释）：Canvas 在 `Create` 时绑定 frame + host frame serial + 当时的 active native window + 该 layer 的 draw list；每次绘制操作 `ValidateActive` 复验四元组。失效原因：帧结束/AbortFrame、跨帧 serial 陈旧、嵌套/切换到其他 native window、draw list 变化、无 ImGui context。跨窗口合法用法：`CreateForActiveWindow()`（同 frame/layer 重绑）或在新窗口内 `Create`；单个 Canvas 只对一个 native window 的连续绘制段有效。Clip 作用域绑定 canvas+scopeId，End 要求帧 active，Reset 在帧失效时放弃并记录清理失败。
+结论：**不批量施工**。理由：无法静态保证"作用域内不切换 native window"（widget 可开 WindowScope/菜单）；把 `ValidateActive` 改为断言会把已由测试锁定的公共失败合同降级为 release UB；去掉每次操作的四元组比较收益不成比例。若未来出现具体热路径痛点，按本裁定在单个绘制区域论证后试点。
+验证：`duct_dgui` + `duct_test_dgui` 构建通过；129/129 passed（含 CanvasBindsActiveFrameSerial / CanvasRejectsInactiveFrame / CanvasDrawRejectsAForeignNativeWindow / CanvasCreatedInsideAChildWindowDraws / ClipScopeClosesTheBoundDrawListWhenCurrentWindowChanges / CanvasDrawPrimitivesReturnResultAndValidateResources）。未跑 GPU。
+缺口：无。
+```
+
+```text
+R05.3 | 待验收 | 未提交 / 控件重复合并（A+B）
+删除的维护障碍：A——PM 三个文本输入函数（Text/Path/Multiline）各自抄写的"填充+TransparentInput padding+native 输入+焦点边框"recipe 与 DrawControlFrame 的边框映射（共 4 处）合并为 `ResolveInputOutlineColor` + `DrawTextInputChrome`（模板复用两个既有 desc 类型），删重复约 107 行；三个函数现只保留各自差异（buffer/多行/path 浏览按钮）。B——Pane/Workspace 两个 Tab 条的插入点 midpoint 解析与插入线矩形几何合并为 `editor_widgets::detail::ResolveStripInsertion` + `InsertionLineRect`，调用点逐行直读；各条自身的 clamp、ghost、backdrop、drag 阈值保留。
+保留的差异：duct_search_field（SurfaceSearch+icon 语义不同）、dock empty state 的按钮 chrome（raised+border 与 Button 家族不同）、global toolbar workspace tab、PM modal scaffold（候选 C，跨 8 文件，留第二刀）、PM toggle/checkbox 行。未造 facade/万能 StyleDesc。
+验证：`duct_test_editor_widgets` + `duct_test_editor_surfaces` + `duct_test_project_manager_surface_layout` + `duct_test_dgui` 构建通过；448/448 passed。格式噪音已还原：pane strip 42/81→6/42、workspace strip 32/48→5/16、widget_internal.h 38/11→29/0（既有行与 HEAD 逐字节一致，新增行 22.1.4 合规）。未跑 GPU/人工视觉。
+缺口：无。
+```
+
+```text
+R05.4 | 待验收 | 未提交 / 主题路径收口 + 覆盖复核
+删除的维护障碍：`ResolveSurfaceColors` 同表双写（RuntimeStore 版与 Context 版各抄一份 ~65 项 role→color 表）合并为匿名 namespace 模板 `AssignSurfaceColors` + 两个薄入口；入口检查与错误码/文案不变。`ui_runtime` 补 `duct_verify_ui_runtime_icon_manifest`（生成器 `--check`，构建期运行），与 ui_theme 的 role 检查对称，覆盖 manifest header/atlas/provenance 新鲜度。
+复核结论：scale 未发现双乘实证（authored×userScale 一次、fb 只做光栅密度与像素吸附、icon variant 不参与布局）；`BuildProductPalette` 按 R02.4 保留为局部投影；`duct_toolbar` 私有色仍保留（未收进主题）；场景轴色当时只报告，用户随后裁定并由下一记录落地；preview-only 消费者清单（workspace host/empty surface、WorkspaceTabStrip、DockEmptyState、DialogButtonRow、profiler/material/animation 三 surface）只报告不删；generator 来源/许可/deterministic 记录完整，gallery/tool-shell 无残留。
+验证：构建（含 CMake reconfigure 与新增 verify 目标运行成功）+ 四 target 448/448。未跑 GPU/人工视觉。
+缺口：render 层人工视觉未签；工具条私有色仍待目视。
+```
+
+```text
+轴色收口 | 待验收 | 未提交 / Gizmo 与 Inspector 共用主题轴色
+删除的维护障碍：视口网格/3D gizmo 走 CAD 红绿蓝，Inspector 细条走 Accent + 另一组绿蓝。
+保留合同：轴色数字只写在 `MakeEditorGraphiteSource` 的 `GizmoX`/`GizmoY`/`GizmoZ`；`GizmoX` 复制 `Accent`；Y/Z 为原 Inspector 细条 (104,160,108)/(98,130,186)；Inspector 与 Context Deck 读 `ProductPalette.gizmo*`；`duct_toolbar` 私有色不动；preview-only 表面不删。
+验证：`duct_test_ui_theme` 9/9；`duct_editor` 重链。未跑 GPU；人工视觉待签。
+阅读：改轴色只动主题 Gizmo 角色；产品侧从 palette 投影，不再手写 RGB。
+缺口：人工视觉未签。
+```
+
 ### R00.1 未完义务索引
 
 **仍未完（行为 / 人工门 / 已裁定未施工）**
@@ -1256,7 +1298,7 @@ R04 收敛 | 待验收 | 未提交 / 跨文件同名助手归位
 | 义务 | 唯一合同 | 状态（2026-09-11 对照源码） |
 |---|---|---|
 | 内存 M1 staging 记录、M2a 启动失败析构序 | [memory-observation-plan.md](memory-observation-plan.md) | 合同已固定，代码/采样未开始；M2b/c 先补合同 |
-| PM 布局试点 A/B/C | [batch-project-manager-layout-spec.md](batch-project-manager-layout-spec.md) | 已裁定，未施工；R05.1 |
+| PM 布局试点 A/B/C | [batch-project-manager-layout-spec.md](batch-project-manager-layout-spec.md) | 已施工待验收；R05.1 |
 | Asset Browser 穷尽分发、文件夹编辑归位 | [architecture-correction](asset-browser-architecture-correction-plan.md) C-2 边界 + 本计划 R01 | R01.1–R01.4 已落地。trash 打开 form 仍在 ProductSurface（C-2） |
 | Asset Browser 工作区产品面 / 人工门 | [workspace-plan](asset-browser-workspace-plan.md)、[PRD](asset-browser-workspace-prd.md)、[interaction](asset-browser-interaction-correction-plan.md)、[closure](asset-browser-product-closure-plan.md) | 产品接线 AB-1～4 已落地；交互计划称 A/B/C 已落地、I-1～I-4 executing。源码已有 `EditorAssetTrash`、`SurfacePopupBorder=#383838`。用户视觉/交互门仍开放 |
 

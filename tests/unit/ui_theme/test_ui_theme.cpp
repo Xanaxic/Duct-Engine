@@ -10,36 +10,35 @@
 
 namespace {
 
-using duct::ui_theme::IFontResolver;
-using duct::ui_theme::MakeEditorGraphiteSource;
-using duct::ui_theme::MakeLinearColorFromSrgb8;
-using duct::ui_theme::MakeThemeSource;
-using duct::ui_theme::ResolveThemeTokens;
-using duct::ui_theme::Srgb8ChannelToLinear;
-using duct::ui_theme::TryColor;
-using duct::ui_theme::TryFont;
-using duct::ui_theme::TryMetric;
 using duct::ui_theme::ColorRole;
 using duct::ui_theme::FontBinding;
 using duct::ui_theme::FontHandle;
 using duct::ui_theme::FontRole;
+using duct::ui_theme::IFontResolver;
+using duct::ui_theme::MakeEditorGraphiteSource;
+using duct::ui_theme::MakeLinearColorFromSrgb8;
+using duct::ui_theme::MakeThemeSource;
 using duct::ui_theme::MetricRole;
-using duct::ui_theme::ThemeId;
+using duct::ui_theme::ResolveThemeTokens;
 using duct::ui_theme::RuntimeStore;
 using duct::ui_theme::SourceTokens;
+using duct::ui_theme::Srgb8ChannelToLinear;
+using duct::ui_theme::ThemeId;
+using duct::ui_theme::TryColor;
+using duct::ui_theme::TryFont;
+using duct::ui_theme::TryMetric;
 
 class RecordingFontResolver final : public IFontResolver {
   public:
     std::vector<duct::ui_theme::FontSpec> requests;
     bool fail = false;
 
-    auto ResolveFont(const duct::ui_theme::FontSpec& spec)
-        -> duct::Result<FontBinding> override {
+    auto ResolveFont(const duct::ui_theme::FontSpec& spec) -> duct::Result<FontBinding> override {
         requests.push_back(spec);
         if (fail) {
             return duct::Result<FontBinding>::Err(duct::ErrorCode::ResourceNotFound,
-                                                    "font is not registered",
-                                                    duct::ErrorSubsystem::Editor);
+                                                  "font is not registered",
+                                                  duct::ErrorSubsystem::Editor);
         }
         return duct::Result<FontBinding>::Ok(FontBinding{
             FontHandle{.slot = static_cast<std::uint32_t>(requests.size()), .generation = 1},
@@ -67,6 +66,24 @@ TEST(UiTheme, EditorSourceUsesTheFormalSurfaceRamp) {
     EXPECT_FLOAT_EQ(source.fonts[static_cast<std::size_t>(FontRole::Ui)].sizePx, 19.0F);
     EXPECT_FLOAT_EQ(source.fonts[static_cast<std::size_t>(FontRole::ResizePresentation)].sizePx,
                     duct::platform::kInteractiveResizeLabelLogicalSize);
+}
+
+TEST(UiTheme, EditorSourceOwnsGizmoAxisColors) {
+    const SourceTokens source = MakeEditorGraphiteSource();
+    const auto accent = source.colors[static_cast<std::size_t>(ColorRole::Accent)];
+    const auto gizmoX = source.colors[static_cast<std::size_t>(ColorRole::GizmoX)];
+    const auto gizmoY = source.colors[static_cast<std::size_t>(ColorRole::GizmoY)];
+    const auto gizmoZ = source.colors[static_cast<std::size_t>(ColorRole::GizmoZ)];
+    EXPECT_EQ(gizmoX.r, accent.r);
+    EXPECT_EQ(gizmoX.g, accent.g);
+    EXPECT_EQ(gizmoX.b, accent.b);
+    EXPECT_FLOAT_EQ(gizmoX.a, accent.a);
+    EXPECT_EQ(gizmoY.r, 104);
+    EXPECT_EQ(gizmoY.g, 160);
+    EXPECT_EQ(gizmoY.b, 108);
+    EXPECT_EQ(gizmoZ.r, 98);
+    EXPECT_EQ(gizmoZ.g, 130);
+    EXPECT_EQ(gizmoZ.b, 186);
 }
 
 TEST(UiTheme, EditorSourceKeepsSelectionAndScrollbarsNeutral) {
@@ -136,8 +153,7 @@ TEST(UiTheme, ResolverFailureIsPropagatedAndInvalidBindingIsRejected) {
 
     class InvalidResolver final : public IFontResolver {
       public:
-        auto ResolveFont(const duct::ui_theme::FontSpec&)
-            -> duct::Result<FontBinding> override {
+        auto ResolveFont(const duct::ui_theme::FontSpec&) -> duct::Result<FontBinding> override {
             return duct::Result<FontBinding>::Ok(FontBinding{});
         }
     } invalid;

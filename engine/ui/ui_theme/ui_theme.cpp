@@ -111,7 +111,7 @@ auto MakeLinearColorFromSrgb8(std::uint8_t r, std::uint8_t g, std::uint8_t b, fl
 
 auto LinearColorToSrgb8(const duct::math::float4& linear) noexcept -> Srgb8Color {
     return Srgb8Color{LinearChannelToSrgb8(linear.x), LinearChannelToSrgb8(linear.y),
-                        LinearChannelToSrgb8(linear.z), linear.w};
+                      LinearChannelToSrgb8(linear.z), linear.w};
 }
 
 auto MakeEditorGraphiteSource() -> SourceTokens {
@@ -206,9 +206,11 @@ auto MakeEditorGraphiteSource() -> SourceTokens {
     SourceColor(tokens, C::Viewport, 0x16, 0x16, 0x16);
     SourceColor(tokens, C::GridMinor, 0x66, 0x66, 0x66, 0.40F);
     SourceColor(tokens, C::GridMajor, 0x77, 0x77, 0x77, 0.55F);
-    SourceColor(tokens, C::GizmoX, 0xE1, 0x46, 0x46);
-    SourceColor(tokens, C::GizmoY, 0x60, 0xBE, 0x69);
-    SourceColor(tokens, C::GizmoZ, 0x46, 0x8A, 0xE1);
+    // World-axis colors live on GizmoX/Y/Z. X copies Accent; Inspector ticks and gizmos read these.
+    tokens.colors[static_cast<std::size_t>(C::GizmoX)] =
+        tokens.colors[static_cast<std::size_t>(C::Accent)];
+    SourceColor(tokens, C::GizmoY, 104, 160, 108);
+    SourceColor(tokens, C::GizmoZ, 98, 130, 186);
     SourceColor(tokens, C::SelectionOutline, 0xF5, 0x80, 0x20);
 
     tokens.metrics[static_cast<std::size_t>(M::PanelPadding)] = 16.0F;
@@ -242,8 +244,8 @@ auto MakeThemeSource(ThemeId id) -> Result<SourceTokens> {
     case ThemeId::EditorGraphite:
         return Result<SourceTokens>::Ok(MakeEditorGraphiteSource());
     }
-    return Result<SourceTokens>::Err(
-        ErrorCode::InvalidData, "MakeThemeSource: unknown UiThemeId", duct::ErrorSubsystem::Editor);
+    return Result<SourceTokens>::Err(ErrorCode::InvalidData, "MakeThemeSource: unknown UiThemeId",
+                                     duct::ErrorSubsystem::Editor);
 }
 
 auto ResolveThemeTokens(const SourceTokens& source, IFontResolver& fonts, float userScale,
@@ -357,13 +359,13 @@ auto TryMetric(const RuntimeStore& store, MetricRole role) -> Result<float> {
 auto TryFont(const RuntimeStore& store, FontRole role) -> Result<FontBinding> {
     if (!IsValidFontRole(role)) {
         return Result<FontBinding>::Err(ErrorCode::InvalidData, "TryFont: invalid UiFontRole",
-                                          duct::ErrorSubsystem::Editor);
+                                        duct::ErrorSubsystem::Editor);
     }
     const RuntimeTokens* tokens = store.Current();
     if (tokens == nullptr) {
         return Result<FontBinding>::Err(ErrorCode::InvalidData,
-                                          "TryFont: theme runtime store is empty",
-                                          duct::ErrorSubsystem::Editor);
+                                        "TryFont: theme runtime store is empty",
+                                        duct::ErrorSubsystem::Editor);
     }
     return Result<FontBinding>::Ok(tokens->fonts[static_cast<std::size_t>(role)]);
 }

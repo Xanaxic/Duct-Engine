@@ -38,11 +38,6 @@ struct MeasuredPaneTab {
     std::optional<std::size_t> incomingIndex{};
 };
 
-struct MeasuredTabInsertion {
-    std::size_t index = 0;
-    float lineX = 0.0F;
-};
-
 [[nodiscard]] auto ValidateDesc(const PaneTabStripDesc& desc) -> Result<void> {
     if (!dgui::IsFiniteNonEmptyRect(desc.availableRect)) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -136,29 +131,6 @@ struct MeasuredTabInsertion {
            point.y <= rect.max.y;
 }
 
-[[nodiscard]] auto ResolveMeasuredTabInsertion(std::span<const PaneTabLayout> tabs,
-                                               float pointerX) -> MeasuredTabInsertion {
-    if (tabs.empty()) {
-        return {};
-    }
-
-    MeasuredTabInsertion insertion{
-        .index = 0U,
-        .lineX = tabs.front().rect.min.x,
-    };
-    for (const auto& tab : tabs) {
-        const float midpoint = (tab.rect.min.x + tab.rect.max.x) * 0.5F;
-        if (pointerX < midpoint) {
-            insertion.index = tab.sourceIndex;
-            insertion.lineX = tab.rect.min.x;
-            return insertion;
-        }
-        insertion.index = tab.sourceIndex + 1U;
-        insertion.lineX = tab.rect.max.x;
-    }
-    return insertion;
-}
-
 [[nodiscard]] auto MeasurePaneTabWidth(dgui::Canvas& canvas, const PaneTabStyle& style,
                                        std::string_view label, float fixedContentWidth)
     -> Result<float> {
@@ -211,7 +183,7 @@ void ResolveDragLayout(PaneTabStripLayout& layout, const PaneTabStripDesc& desc)
         return;
     }
 
-    const auto measuredInsertion = ResolveMeasuredTabInsertion(layout.tabs, drag.pointer.x);
+    const auto measuredInsertion = detail::ResolveStripInsertion(layout.tabs, drag.pointer.x);
     std::size_t insertion = measuredInsertion.index;
     const float lineX = measuredInsertion.lineX;
     if (insertion > drag.sourceIndex) {
@@ -223,12 +195,8 @@ void ResolveDragLayout(PaneTabStripLayout& layout, const PaneTabStripDesc& desc)
         return;
     }
     const float thickness = 2.0F * desc.scale.Value();
-    layout.insertionLineRect = dgui::Rect{
-        .min = {.x = lineX - thickness * 0.5F,
-                .y = layout.stripRect.min.y + 2.0F * desc.scale.Value()},
-        .max = {.x = lineX + thickness * 0.5F,
-                .y = layout.stripRect.max.y - 2.0F * desc.scale.Value()},
-    };
+    layout.insertionLineRect =
+        detail::InsertionLineRect(lineX, thickness, layout.stripRect, desc.scale.Value());
 }
 
 [[nodiscard]] auto InsertionLineX(const PaneTabStripLayout& layout, std::size_t insertion)
@@ -252,7 +220,7 @@ void ResolveDropLayout(PaneTabStripLayout& layout, const PaneTabStripDesc& desc)
     const auto& drop = *desc.drop;
     std::optional<std::size_t> insertion = drop.insertionIndex;
     if (Contains(layout.stripRect, drop.pointer)) {
-        insertion = ResolveMeasuredTabInsertion(layout.tabs, drop.pointer.x).index;
+        insertion = detail::ResolveStripInsertion(layout.tabs, drop.pointer.x).index;
     }
     if (!insertion.has_value()) {
         return;
@@ -261,12 +229,8 @@ void ResolveDropLayout(PaneTabStripLayout& layout, const PaneTabStripDesc& desc)
     layout.insertionIndex = insertion;
     const float lineX = InsertionLineX(layout, *insertion);
     const float thickness = 2.0F * desc.scale.Value();
-    layout.insertionLineRect = dgui::Rect{
-        .min = {.x = lineX - thickness * 0.5F,
-                .y = layout.stripRect.min.y + 2.0F * desc.scale.Value()},
-        .max = {.x = lineX + thickness * 0.5F,
-                .y = layout.stripRect.max.y - 2.0F * desc.scale.Value()},
-    };
+    layout.insertionLineRect =
+        detail::InsertionLineRect(lineX, thickness, layout.stripRect, desc.scale.Value());
 }
 
 void FitMeasuredTabs(std::vector<MeasuredPaneTab>& measuredTabs, float stripWidth,

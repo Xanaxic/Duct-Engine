@@ -234,6 +234,9 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
     DUCT_TRY(assign(palette.warning, ui_theme::ColorRole::Warning));
     DUCT_TRY(assign(palette.error, ui_theme::ColorRole::Error));
     DUCT_TRY(assign(palette.dangerHover, ui_theme::ColorRole::DangerHovered));
+    DUCT_TRY(assign(palette.gizmoX, ui_theme::ColorRole::GizmoX));
+    DUCT_TRY(assign(palette.gizmoY, ui_theme::ColorRole::GizmoY));
+    DUCT_TRY(assign(palette.gizmoZ, ui_theme::ColorRole::GizmoZ));
     return Result<ProductPalette>::Ok(palette);
 }
 

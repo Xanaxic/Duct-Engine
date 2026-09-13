@@ -18,9 +18,6 @@ constexpr float kStatusHeight = 52.0F;
 constexpr float kBodyBottomGap = 20.0F;
 constexpr float kPanelGap = 12.0F;
 constexpr float kProjectRowGap = 8.0F;
-constexpr float kMinimumActionButtonWidth = 160.0F;
-constexpr float kActionIconColumnRatio = 0.28F;
-constexpr float kActionTextColumnOffset = 30.0F;
 constexpr float kTemplateToolbarTop = 14.0F;
 constexpr float kTemplateToolbarSecondRowTop = 70.0F;
 constexpr float kTemplateToolbarControlHeight = 48.0F;
@@ -66,6 +63,36 @@ constexpr float kStartupErrorSummaryHeight = 24.0F;
 constexpr float kStartupErrorDetailTop = 47.0F;
 constexpr float kStartupErrorDetailHeight = 59.0F;
 
+struct ResponsiveMetrics {
+    ResponsiveClass layoutClass = ResponsiveClass::Wide;
+    float detailWidth = 300.0F;
+    float thumbnailSize = 112.0F;
+    float projectRowHeight = 136.0F;
+    bool showLowPriorityMeta = true;
+};
+
+[[nodiscard]] auto GetResponsiveMetrics(float width) noexcept -> ResponsiveMetrics {
+    if (width >= 1160.0F) {
+        return ResponsiveMetrics{};
+    }
+    if (width >= 900.0F) {
+        return ResponsiveMetrics{
+            .layoutClass = ResponsiveClass::Compact,
+            .detailWidth = 300.0F,
+            .thumbnailSize = 80.0F,
+            .projectRowHeight = 112.0F,
+            .showLowPriorityMeta = false,
+        };
+    }
+    return ResponsiveMetrics{
+        .layoutClass = ResponsiveClass::Narrow,
+        .detailWidth = 320.0F,
+        .thumbnailSize = 80.0F,
+        .projectRowHeight = 112.0F,
+        .showLowPriorityMeta = false,
+    };
+}
+
 } // namespace
 
 auto ResolveSurfaceLayout(float width, float height) -> Result<SurfaceLayout> {
@@ -77,11 +104,7 @@ auto ResolveSurfaceLayout(float width, float height) -> Result<SurfaceLayout> {
             duct::ErrorSubsystem::Editor);
     }
 
-    auto responsive = ResolveResponsiveLayout(width);
-    if (responsive.IsErr()) {
-        return Result<SurfaceLayout>::Err(std::move(responsive).TakeError());
-    }
-    const auto responsiveMetrics = responsive.Unwrap();
+    const ResponsiveMetrics responsiveMetrics = GetResponsiveMetrics(width);
     const auto responsiveClass = responsiveMetrics.layoutClass;
     const bool wide = responsiveClass == ResponsiveClass::Wide;
     const bool narrow = responsiveClass == ResponsiveClass::Narrow;
@@ -97,11 +120,6 @@ auto ResolveSurfaceLayout(float width, float height) -> Result<SurfaceLayout> {
                : (wide ? std::clamp((width - outerMargin * 2.0F) * 0.25F, 300.0F, 360.0F) : 300.0F);
     const float listWidth =
         narrow ? width - outerMargin * 2.0F : width - outerMargin * 2.0F - kPanelGap - detailWidth;
-    if (bodyHeight <= 0.0F || listWidth <= 0.0F) {
-        return Result<SurfaceLayout>::Err(
-            ErrorCode::InvalidData, "ProjectManager surface canvas resolved an invalid body region",
-            duct::ErrorSubsystem::Editor);
-    }
 
     return Result<SurfaceLayout>::Ok(SurfaceLayout{
         .responsiveClass = responsiveClass,
@@ -217,13 +235,6 @@ auto ResolveSettingsModalLayout(float canvasWidth, float canvasHeight)
     const float modalX = (canvasWidth - modalWidth) * 0.5F;
     const float modalY = (canvasHeight - modalHeight) * 0.5F;
     const float contentHeight = modalHeight - kSettingsHeaderHeight - kSettingsFooterHeight;
-    if (modalWidth <= 0.0F || contentHeight <= 0.0F ||
-        kSettingsControlWidth + kSettingsContentPadding * 2.0F >= modalWidth) {
-        return Result<SettingsModalLayout>::Err(
-            ErrorCode::InvalidData,
-            "ProjectManager settings modal cannot preserve its content columns",
-            duct::ErrorSubsystem::Editor);
-    }
 
     return Result<SettingsModalLayout>::Ok(SettingsModalLayout{
         .modal =
@@ -378,55 +389,6 @@ auto ResolveTemplateColumnCount(float availableWidth, ResponsiveClass responsive
     return Result<int>::Ok(std::max(minimumColumns, static_cast<int>(desiredColumns)));
 }
 
-auto ResolveActionContentLayout(float buttonWidth) -> Result<ActionContentLayout> {
-    if (!std::isfinite(buttonWidth) || buttonWidth < kMinimumActionButtonWidth) {
-        return Result<ActionContentLayout>::Err(
-            ErrorCode::InvalidData,
-            "ProjectManager surface action button cannot preserve aligned content columns",
-            duct::ErrorSubsystem::Editor);
-    }
-
-    const float iconX = buttonWidth * kActionIconColumnRatio;
-    return Result<ActionContentLayout>::Ok(ActionContentLayout{
-        .iconX = iconX,
-        .textX = iconX + kActionTextColumnOffset,
-    });
-}
-
-auto ResolveAdaptiveActionContentLayout(float buttonWidth, float iconWidth, float gap,
-                                        float textWidth, float horizontalInset)
-    -> Result<ActionContentLayout> {
-    if (!std::isfinite(buttonWidth) || !std::isfinite(iconWidth) || !std::isfinite(gap) ||
-        !std::isfinite(textWidth) || !std::isfinite(horizontalInset) || buttonWidth <= 0.0F ||
-        iconWidth <= 0.0F || gap < 0.0F || textWidth < 0.0F || horizontalInset < 0.0F ||
-        horizontalInset * 2.0F >= buttonWidth) {
-        return Result<ActionContentLayout>::Err(
-            ErrorCode::InvalidData,
-            "ProjectManager adaptive action content inputs must preserve the button bounds",
-            duct::ErrorSubsystem::Editor);
-    }
-
-    auto columns = ResolveActionContentLayout(buttonWidth);
-    if (columns.IsErr()) {
-        return Result<ActionContentLayout>::Err(std::move(columns).TakeError());
-    }
-    const ActionContentLayout columnLayout = columns.Unwrap();
-    if (columnLayout.iconX >= horizontalInset &&
-        columnLayout.textX + textWidth <= buttonWidth - horizontalInset) {
-        return Result<ActionContentLayout>::Ok(columnLayout);
-    }
-
-    auto centered = ResolveCenteredContentLayout(buttonWidth - horizontalInset * 2.0F, iconWidth,
-                                                 gap, textWidth);
-    if (centered.IsErr()) {
-        return Result<ActionContentLayout>::Err(std::move(centered).TakeError());
-    }
-    ActionContentLayout centeredLayout = centered.Unwrap();
-    centeredLayout.iconX += horizontalInset;
-    centeredLayout.textX += horizontalInset;
-    return Result<ActionContentLayout>::Ok(centeredLayout);
-}
-
 auto ResolveSaveTemplateModalLayout(float canvasWidth, float canvasHeight)
     -> Result<SaveTemplateModalLayout> {
     if (!std::isfinite(canvasWidth) || !std::isfinite(canvasHeight) ||
@@ -448,12 +410,6 @@ auto ResolveSaveTemplateModalLayout(float canvasWidth, float canvasHeight)
     const float innerWidth = modalWidth - kSaveTemplateContentPadding * 2.0F;
     const float leftColumnWidth =
         innerWidth - kSaveTemplateColumnGap - kSaveTemplateRightColumnWidth;
-    if (modalWidth <= 0.0F || contentHeight <= 0.0F || leftColumnWidth <= 0.0F) {
-        return Result<SaveTemplateModalLayout>::Err(
-            ErrorCode::InvalidData,
-            "ProjectManager save template modal cannot preserve its content columns",
-            duct::ErrorSubsystem::Editor);
-    }
 
     const float leftX = modalX + kSaveTemplateContentPadding;
     const float rightX = leftX + leftColumnWidth + kSaveTemplateColumnGap;
@@ -491,12 +447,6 @@ auto ResolveConfirmationModalLayout(float canvasWidth, float canvasHeight,
     const float x = (canvasWidth - width) * 0.5F;
     const float y = (canvasHeight - height) * 0.5F;
     const float contentHeight = height - kConfirmationHeaderHeight - kConfirmationFooterHeight;
-    if (width <= 0.0F || contentHeight <= 0.0F) {
-        return Result<ConfirmationModalLayout>::Err(
-            ErrorCode::InvalidData,
-            "ProjectManager confirmation modal cannot preserve its content regions",
-            duct::ErrorSubsystem::Editor);
-    }
 
     return Result<ConfirmationModalLayout>::Ok(ConfirmationModalLayout{
         .modal = {x, y, width, height},
@@ -523,12 +473,6 @@ auto ResolveFeedbackModalLayout(float canvasWidth, float canvasHeight)
     const float x = (canvasWidth - width) * 0.5F;
     const float y = (canvasHeight - height) * 0.5F;
     const float contentHeight = height - kConfirmationHeaderHeight - kConfirmationFooterHeight;
-    if (width <= 0.0F || contentHeight <= 0.0F) {
-        return Result<FeedbackModalLayout>::Err(
-            ErrorCode::InvalidData,
-            "ProjectManager startup error modal cannot preserve its content regions",
-            duct::ErrorSubsystem::Editor);
-    }
 
     const float contentY = y + kConfirmationHeaderHeight;
     const float textWidth = width - kStartupErrorContentPadding * 2.0F;
@@ -561,12 +505,6 @@ auto ResolveTemplateDetailActionsLayout(float panelWidth, float panelHeight, boo
     const float totalHeight = height * actionCount + gap * (actionCount - 1.0F);
     const float startY = panelHeight - 10.0F - totalHeight;
     const float width = panelWidth - 40.0F;
-    if (startY <= 0.0F || width <= 0.0F) {
-        return Result<TemplateDetailActionsLayout>::Err(
-            ErrorCode::InvalidData,
-            "ProjectManager template detail actions resolved outside the panel",
-            duct::ErrorSubsystem::Editor);
-    }
 
     return Result<TemplateDetailActionsLayout>::Ok(TemplateDetailActionsLayout{
         .create = {20.0F, startY, width, height},

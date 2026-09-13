@@ -232,18 +232,9 @@ auto BuildWorkspaceTabStripLayout(const WorkspaceTabStripDesc& desc)
         return Result<WorkspaceTabStripLayout>::Ok(std::move(layout));
     }
 
-    std::size_t insertion = firstVisible;
-    float lineX = layout.visibleTabs.front().rect.min.x;
-    for (const auto& item : layout.visibleTabs) {
-        const float midpoint = (item.rect.min.x + item.rect.max.x) * 0.5F;
-        if (drag.pointer.x < midpoint) {
-            insertion = item.sourceIndex;
-            lineX = item.rect.min.x;
-            break;
-        }
-        insertion = item.sourceIndex + 1;
-        lineX = item.rect.max.x;
-    }
+    const auto resolved = detail::ResolveStripInsertion(layout.visibleTabs, drag.pointer.x);
+    std::size_t insertion = resolved.index;
+    const float lineX = resolved.lineX;
     if (drag.sourceIsThisHost) {
         const std::size_t source = *FindTabIndex(desc.tabs, drag.workspace);
         if (insertion > source) {
@@ -255,10 +246,8 @@ auto BuildWorkspaceTabStripLayout(const WorkspaceTabStripDesc& desc)
     }
     const float thickness = Scale(desc.metrics.insertionLineThickness, desc);
     layout.insertionIndex = insertion;
-    layout.insertionLineRect = dgui::Rect{
-        .min = {.x = lineX - thickness * 0.5F, .y = dropRect.min.y + 2.0F * desc.scale.Value()},
-        .max = {.x = lineX + thickness * 0.5F, .y = dropRect.max.y - 2.0F * desc.scale.Value()},
-    };
+    layout.insertionLineRect =
+        detail::InsertionLineRect(lineX, thickness, dropRect, desc.scale.Value());
     return Result<WorkspaceTabStripLayout>::Ok(std::move(layout));
 }
 

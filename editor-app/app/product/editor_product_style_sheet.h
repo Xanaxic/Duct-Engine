@@ -51,6 +51,9 @@ struct ProductPalette {
     dgui::Color warning = 0;
     dgui::Color error = 0;
     dgui::Color dangerHover = 0;
+    dgui::Color gizmoX = 0;
+    dgui::Color gizmoY = 0;
+    dgui::Color gizmoZ = 0;
 };
 
 struct ProductResolvedStyle {

@@ -2,12 +2,11 @@
 
 修订日期：2026-09-10。适用仓库：`D:\project\Duct Engine`。
 
-**状态：Codex 已核对源码并完成 A/B/C 裁定；未施工、未构建、未运行 CTest、未提交。**
+**状态：Codex 已核对源码并完成 A/B/C 裁定；2026-09-13 A/B/C 已施工并验证，待用户验收；未提交。**
 本文是布局试点的唯一施工合同。[翻新总计划](codebase-renovation-plan.md)只维护入口和进度。
 
-**2026-09-11 接续：全仓命名计划已撤销，布局试点不再等待词汇裁定；本批仍未施工。**
+**2026-09-11 接续：全仓命名计划已撤销，布局试点不再等待词汇裁定。**
 沿用现有 `ProjectManager` 家族，局部命名按[命名规则](../engineering/naming-contract.md)处理，不应用旧 `Pm` patch，也不清理命名 baseline。
-本轮只解除过期依赖，不启动布局 C++ 修改；开工时核对本合同定位与当前源码，不并发改同一文件。
 
 ## 1. 目标、起点与边界
 
@@ -280,3 +279,13 @@ binary32 算术复核 NewProject 的可达失败，没有编译/运行引擎或�
 对初稿的实质更正：NewProject 浮点反例否定“一律不可达”；SaveTemplate 左列为 408 而非 416；
 不新增公共最低尺寸常量；responsive 计算私有化；无产品消费者的两个按钮 helper 删除；
 补 Navigation 根错误回归；取消要求保留长名称的旧限制，命名和布局按明确顺序实施。
+
+2026-09-13：A/B/C 施工完成并验证（起点 HEAD `79fdd604`，工作树原干净，未提交）。
+responsive.cpp 整文件删除并移出 CMake，指标/三档计算私有为 `ResponsiveMetrics`/`GetResponsiveMetrics`；
+§4 六项派生检查删除、NewProject 第二 if 保留；两个 Action helper、三个私有常量和三个测试用例删除；
+Navigation 改两个 `DUCT_TRY_ASSIGN` 并保留子错误；Toolbar/Detail actions 复用 `ScaleLayout`；
+新增 §7 六个回归场景（含 2^34 NewProject 反例与两个真实 DrawNavigation 根错误）。
+构建 `duct_editor_surfaces`/`duct_test_project_manager_surface_layout`/`duct_test_editor_surfaces` 通过，
+208/208 用例通过；error policy、clang-format（5 源文件）、`git diff --check` 通过。
+可读性复查删除私有 `ResponsiveMetrics::detailIsDrawer`（无读取点，与 `twoRowToolbar` 同类）。
+未跑 GPU/全量 CTest/人工视觉；未提交。

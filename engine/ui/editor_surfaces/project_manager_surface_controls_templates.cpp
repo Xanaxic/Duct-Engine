@@ -4,6 +4,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/ui/editor_surfaces/project_manager_surface_internal.h"
 #include "engine/ui/editor_surfaces/project_manager_surface_layout.h"
 #include "engine/ui/editor_widgets/duct_card.h"
 
@@ -72,16 +73,10 @@ auto DrawTemplateToolbar(const CanvasContext& context, const TemplateToolbarDesc
     TemplateToolbarResult result{.filter = std::clamp(desc.filter, 0, 2)};
     DUCT_TRY(context.canvas.AddRectFilled(desc.min, desc.max, context.colors.toolbar));
 
-    auto toolbar = ResolveTemplateToolbarLayout((desc.max.x - desc.min.x) / context.uiScale.Value(),
-                                                desc.responsiveClass);
-    if (toolbar.IsErr()) {
-        return Result<TemplateToolbarResult>::Err(std::move(toolbar).TakeError());
-    }
-    auto controls = toolbar.Unwrap();
-    controls.allFilter = ScaleRect(controls.allFilter, context.uiScale);
-    controls.builtInFilter = ScaleRect(controls.builtInFilter, context.uiScale);
-    controls.customFilter = ScaleRect(controls.customFilter, context.uiScale);
-    controls.search = ScaleRect(controls.search, context.uiScale);
+    DUCT_TRY_ASSIGN(auto controls,
+                    ResolveTemplateToolbarLayout(
+                        (desc.max.x - desc.min.x) / context.uiScale.Value(), desc.responsiveClass));
+    controls = ScaleLayout(controls, context.uiScale);
     const auto controlMin = [desc](const Rect& rect) {
         return dgui::Vec2{desc.min.x + rect.x, desc.min.y + rect.y};
     };
@@ -186,17 +181,11 @@ auto DrawTemplateDetail(const CanvasContext& context, const TemplateDetailDesc& 
         return Result<TemplateDetailResult>::Ok(result);
     }
 
-    auto actionsResult = ResolveTemplateDetailActionsLayout(
-        (desc.max.x - desc.min.x) / context.uiScale.Value(),
-        (desc.max.y - desc.min.y) / context.uiScale.Value(), desc.customTemplate);
-    if (actionsResult.IsErr()) {
-        return Result<TemplateDetailResult>::Err(std::move(actionsResult).TakeError());
-    }
-    auto actions = actionsResult.Unwrap();
-    actions.create = ScaleRect(actions.create, context.uiScale);
-    actions.openFolder = ScaleRect(actions.openFolder, context.uiScale);
-    actions.deleteTemplate = ScaleRect(actions.deleteTemplate, context.uiScale);
-    actions.compatibleEngineY *= context.uiScale.Value();
+    DUCT_TRY_ASSIGN(auto actions,
+                    ResolveTemplateDetailActionsLayout(
+                        (desc.max.x - desc.min.x) / context.uiScale.Value(),
+                        (desc.max.y - desc.min.y) / context.uiScale.Value(), desc.customTemplate));
+    actions = ScaleLayout(actions, context.uiScale);
     const auto actionMin = [desc](const Rect& rect) {
         return dgui::Vec2{desc.min.x + rect.x, desc.min.y + rect.y};
     };

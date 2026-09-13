@@ -24,6 +24,13 @@ TEST(ProjectManagerSurfaceLayout, RejectsCanvasThatCannotPreserveInspector) {
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
+TEST(ProjectManagerSurfaceLayout, RejectsSurfaceBelowMinimumHeight) {
+    auto result = duct::editor::project_manager::ResolveSurfaceLayout(760.0F, 559.0F);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+}
+
 TEST(ProjectManagerSurfaceLayout, ClassifiesResponsiveBreakpointsWithoutGaps) {
     using duct::editor::project_manager::ResponsiveClass;
     const auto narrow = duct::editor::project_manager::ResolveSurfaceLayout(899.0F, 916.0F);
@@ -88,6 +95,24 @@ TEST(ProjectManagerSurfaceLayout, MovesTemplateSearchToFullSecondRowWhenNarrow) 
     EXPECT_FLOAT_EQ(result.Unwrap().search.x, 16.0F);
     EXPECT_FLOAT_EQ(result.Unwrap().search.y, 70.0F);
     EXPECT_FLOAT_EQ(result.Unwrap().search.width, 728.0F);
+}
+
+TEST(ProjectManagerSurfaceLayout, RejectsToolbarBelowMinimumWidth) {
+    auto result = duct::editor::project_manager::ResolveTemplateToolbarLayout(
+        759.0F, duct::editor::project_manager::ResponsiveClass::Wide);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+}
+
+TEST(ProjectManagerSurfaceLayout, CompactTemplateSearchKeepsSecondRowGeometry) {
+    using duct::editor::project_manager::ResponsiveClass;
+    auto result = duct::editor::project_manager::ResolveTemplateToolbarLayout(
+        1000.0F, duct::editor::project_manager::ResponsiveClass::Compact);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_FLOAT_EQ(result.Unwrap().search.width, 320.0F);
+    EXPECT_FLOAT_EQ(result.Unwrap().search.y, 70.0F);
 }
 
 TEST(ProjectManagerSurfaceLayout, CentersSettingsModalAtPreferredSize) {
@@ -173,6 +198,18 @@ TEST(ProjectManagerSurfaceLayout, RejectsNewProjectModalCanvasBelowProductMinimu
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+}
+
+TEST(ProjectManagerSurfaceLayout, RejectsNewProjectFloatPrecisionColumnCollapse) {
+    constexpr float kTwoToThirtyFour = 17179869184.0F;
+    auto result = duct::editor::project_manager::ResolveNewProjectModalLayout(
+        kTwoToThirtyFour, 560.0F, kTwoToThirtyFour);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Subsystem(), duct::ErrorSubsystem::Editor);
+    EXPECT_EQ(result.GetError().Message(),
+              "ProjectManager new project modal cannot preserve its content columns");
 }
 
 TEST(ProjectManagerSurfaceLayout, CentersSaveTemplateModalAtPreferredSize) {
@@ -451,33 +488,6 @@ TEST(ProjectManagerSurfaceLayout, RejectsInvalidTemplateGridWidth) {
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
-}
-
-TEST(ProjectManagerSurfaceLayout, AlignsDetailActionsToOneIconAndTextColumn) {
-    auto result = duct::editor::project_manager::ResolveActionContentLayout(288.0F);
-
-    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
-    EXPECT_FLOAT_EQ(result.Unwrap().iconX, 80.64F);
-    EXPECT_FLOAT_EQ(result.Unwrap().textX, 110.64F);
-}
-
-TEST(ProjectManagerSurfaceLayout, KeepsDetailActionColumnsWhenMeasuredTextFits) {
-    auto result = duct::editor::project_manager::ResolveAdaptiveActionContentLayout(
-        288.0F, 24.0F, 10.0F, 140.0F, 8.0F);
-
-    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
-    EXPECT_FLOAT_EQ(result.Unwrap().iconX, 80.64F);
-    EXPECT_FLOAT_EQ(result.Unwrap().textX, 110.64F);
-}
-
-TEST(ProjectManagerSurfaceLayout, CentersDetailActionGroupWhenDpiScaledTextWouldOverflow) {
-    auto result = duct::editor::project_manager::ResolveAdaptiveActionContentLayout(
-        288.0F, 24.0F, 10.0F, 190.0F, 8.0F);
-
-    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
-    EXPECT_FLOAT_EQ(result.Unwrap().iconX, 32.0F);
-    EXPECT_FLOAT_EQ(result.Unwrap().textX, 66.0F);
-    EXPECT_LE(result.Unwrap().textX + 190.0F, 280.0F);
 }
 
 TEST(ProjectManagerSurfaceLayout, CentersIconAndTextGroupInsideNavigationAction) {

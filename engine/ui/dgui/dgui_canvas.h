@@ -94,6 +94,15 @@ class CanvasClipScope final {
 
 /// DGUI's bounded canvas adapter for bespoke product surfaces.
 ///
+/// A canvas binds at creation to its frame, host frame serial, active native window and the draw
+/// list of its layer. Every draw operation re-validates that binding; it fails explicitly after the
+/// frame ends or aborts, after a frame serial change, or whenever the active native window or draw
+/// list differs. A nested child window is a different native window, so a parent canvas cannot
+/// draw while that child is current; after the child closes, the same parent canvas may draw
+/// again in the window that created it. Drawing into any other native window requires
+/// `CreateForActiveWindow()` (same frame and layer, rebound window) or a new `Canvas::Create()`
+/// inside that window.
+///
 /// The adapter deliberately exposes Duct-owned geometry, colors, font
 /// bindings, texture handles and interaction results only. Native draw-list,
 /// popup, child-window and style calls are implemented in dgui_canvas.cpp.

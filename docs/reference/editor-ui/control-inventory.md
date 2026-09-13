@@ -248,9 +248,9 @@ Project Manager palette 映射见
 | 类型 | 层级 | 位置 | 视觉描述 | 颜色 | 交互行为 | 备注 |
 |---|---|---|---|---|---|---|
 | 定义 | dgui | [Int32Edit](../../../engine/ui/dgui/dgui_controls.cpp#L1532) / [FloatEdit](../../../engine/ui/dgui/dgui_controls.cpp#L1561) / [Float3Edit](../../../engine/ui/dgui/dgui_controls.cpp#L1590) | 原生 drag/input numeric | token / native mapping | 编辑并返回 changed | DGUI 属性原语 |
-| 调用 | Inspector | [axis row](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp#L387) / [scalar/int/float/float3](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp#L567) | label + inset fields；axis 色条；lock utility | token + 内联语义色/透明度 | commit property edit intent | X 使用 Duct Accent 橙色，Y / Z 保持绿色 / 蓝色；surface 自绘字段，不调用 DGUI numeric primitives |
+| 调用 | Inspector | [axis row](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp#L387) / [scalar/int/float/float3](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp#L567) | label + inset fields；axis 色条；lock utility | token + 内联语义色/透明度 | commit property edit intent | XYZ 使用 `GizmoX`/`GizmoY`/`GizmoZ`（X 同 Accent）；surface 自绘字段，不调用 DGUI numeric primitives |
 | 调用 | Inspector | [asset row](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp#L428) / [tags](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp#L725) | thumbnail/asset select、tag chips、utility buttons | token + 内联语义色 | 资产/标签动作 | property-specific |
-| 调用 | Context Deck | [field](../../../engine/ui/editor_surfaces/editor_scene_context_deck_surface.cpp#L518) / [axis fields](../../../engine/ui/editor_surfaces/editor_scene_context_deck_surface.cpp#L561) | 静态 inset field 与 XYZ fields | token | 命中后发 intent 或仅显示 | X 使用 Duct Accent 橙色，Y / Z 保持绿色 / 蓝色；dispatcher 能力受限 |
+| 调用 | Context Deck | [field](../../../engine/ui/editor_surfaces/editor_scene_context_deck_surface.cpp#L518) / [axis fields](../../../engine/ui/editor_surfaces/editor_scene_context_deck_surface.cpp#L561) | 静态 inset field 与 XYZ fields | token | 命中后发 intent 或仅显示 | XYZ 使用 `GizmoX`/`GizmoY`/`GizmoZ`（与 Inspector 轴色同一套）；dispatcher 能力受限 |
 | 调用 | Materials / Animation / Profiler | [material field](../../../engine/ui/editor_surfaces/editor_material_workspace_surface.cpp#L279) / [animation field](../../../engine/ui/editor_surfaces/editor_animation_workspace_surface.cpp#L294) / [profiler field](../../../engine/ui/editor_surfaces/editor_profiler_workspace_surface.cpp#L271) | 各 workspace 局部 inset field | token + 内联透明度 | 多数为展示性 placeholder | 不复用 Inspector/DGUI property editor |
 | 调用 | Project Manager | [表单字段组](../../../engine/ui/editor_surfaces/project_manager_surface_controls.cpp#L475) | path/text/multiline + checkbox/toggle | token | 编辑 modal 数据 | PM 表单体系 |
 
@@ -489,7 +489,7 @@ Project Manager palette 映射见
 | 发现 | 位置 | 现状描述 |
 |---|---|---|
 | 主菜单 trigger 语义 | [ProductChrome File…Help](../../../editor-app/app/product/editor_product_surface.cpp#L993) | 视觉上是菜单栏文字，但没有对应 HitTarget/MenuBar 调用；既不是已工作的 popup menu，也不是普通动作按钮 |
-| Viewport gizmo | [EditorViewGizmo](../../../engine/ui/editor_widgets/editor_view_gizmo.cpp#L1) / [EditorGizmo](../../../engine/ui/editor_widgets/editor_gizmo.cpp#L1) | 具有轴/面命中、hover/active 与 3D orientation 语义；不属于锁定的 20 个编号 UI 控件类别 |
+| Viewport gizmo | [EditorViewGizmo](../../../engine/ui/editor_widgets/editor_view_gizmo.cpp#L1) / [EditorGizmo](../../../engine/ui/editor_widgets/editor_gizmo.cpp#L1) | 具有轴/面命中、hover/active 与 3D orientation 语义；不属于锁定的 20 个编号 UI 控件类别。世界 XYZ / `GizmoX`/`GizmoY`/`GizmoZ` 与 Inspector 轴色同一套 |
 | Native menu bar abstraction | [DguiMenuBarScope](../../../engine/ui/dgui/dgui_controls.cpp#L1112) | DGUI 有定义，生产范围没有调用；Editor 主菜单没有走该 abstraction |
 
 ## 10. 验证记录

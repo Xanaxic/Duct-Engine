@@ -55,7 +55,6 @@ add_library(duct_editor_surfaces STATIC
     editor_material_workspace_surface.cpp
     editor_workspace_page.h
     project_manager_responsive.h
-    project_manager_responsive.cpp
     project_manager_surface_actions_internal.h
     project_manager_surface_actions_internal.cpp
     project_manager_surface_intent.h

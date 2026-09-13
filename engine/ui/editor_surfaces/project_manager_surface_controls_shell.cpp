@@ -91,17 +91,13 @@ auto DrawNavigation(const CanvasContext& context, const NavigationDesc& desc)
     const float settingsIconTextGap = Scaled(context, 10.0F);
     constexpr std::string_view kSettingsLabel = "Settings";
     const dgui::Vec2 settingsLabelSize = TextSize(context.fonts.ui, kSettingsLabel);
-    auto horizontal = ResolveCenteredContentLayout(settingsWidth, settingsIconSize,
-                                                   settingsIconTextGap, settingsLabelSize.x);
-    auto vertical = ResolveButtonVerticalLayout(settingsMax.y - settingsMin.y, settingsIconSize,
-                                                settingsLabelSize.y);
-    if (horizontal.IsErr() || vertical.IsErr()) {
-        return Result<NavigationResult>::Err(
-            ErrorCode::InvalidData, "ProjectManager surface navigation settings content is invalid",
-            duct::ErrorSubsystem::Editor);
-    }
-    const dgui::Vec2 iconMin{settingsMin.x + horizontal.Unwrap().iconX,
-                             settingsMin.y + vertical.Unwrap().iconY};
+    DUCT_TRY_ASSIGN(const auto horizontal,
+                    ResolveCenteredContentLayout(settingsWidth, settingsIconSize,
+                                                 settingsIconTextGap, settingsLabelSize.x));
+    DUCT_TRY_ASSIGN(const auto vertical,
+                    ResolveButtonVerticalLayout(settingsMax.y - settingsMin.y, settingsIconSize,
+                                                settingsLabelSize.y));
+    const dgui::Vec2 iconMin{settingsMin.x + horizontal.iconX, settingsMin.y + vertical.iconY};
     auto icon = DrawIcon(context, ui_theme::EditorIconRole::ProjectManagerSettings, iconMin,
                          dgui::Vec2{iconMin.x + settingsIconSize, iconMin.y + settingsIconSize},
                          settingsHovered ? context.colors.text : context.colors.secondary);
@@ -109,8 +105,7 @@ auto DrawNavigation(const CanvasContext& context, const NavigationDesc& desc)
         return Result<NavigationResult>::Err(std::move(icon).TakeError());
     }
     DUCT_TRY(DrawText(context.canvas, context.fonts.ui,
-                      dgui::Vec2{settingsMin.x + horizontal.Unwrap().textX,
-                                 settingsMin.y + vertical.Unwrap().textY},
+                      dgui::Vec2{settingsMin.x + horizontal.textX, settingsMin.y + vertical.textY},
                       settingsHovered ? context.colors.text : context.colors.secondary,
                       kSettingsLabel));
     return Result<NavigationResult>::Ok(result);

@@ -27,6 +27,15 @@ constexpr float kProjectManagerSelectableSelectedStrokeWidth = 1.5F;
 
 } // namespace
 
+auto InsertionLineRect(float lineX, float thickness, const dgui::Rect& stripRect,
+                       float scale) noexcept -> dgui::Rect {
+    const float halfThickness = thickness * 0.5F;
+    return dgui::Rect{
+        .min = {.x = lineX - halfThickness, .y = stripRect.min.y + 2.0F * scale},
+        .max = {.x = lineX + halfThickness, .y = stripRect.max.y - 2.0F * scale},
+    };
+}
+
 auto ValidateStableLabel(const char* label, const char* owner) -> Result<void> {
     if (label == nullptr || label[0] == '\0') {
         return Result<void>::Err(ErrorCode::InvalidData,
